@@ -9,6 +9,7 @@ import { memo } from "react"
 
 import { mapCanvas } from "./map-canvas"
 import { LOWERED } from "./map-emphasis"
+import { DOT, PLACED } from "./map-paint"
 import {
   OFF_LIST_OPACITY,
   type Scene,
@@ -16,7 +17,8 @@ import {
   SURFACE,
 } from "./map-scene"
 
-// An Off list dot's ring: 12 dashes round it, whatever its size.
+// An Off list dot's ring: 12 dashes round it, whatever its size. Its stroke
+// scales with it, so a frame writes its radius (map-paint.ts).
 const RING_DASHES = {
   pathLength: 24,
   strokeDasharray: "1 1",
@@ -52,9 +54,21 @@ function Dot({ node }: { node: SceneNode }) {
       />
     )
   return node.look === "outlined" ? (
-    <circle fill={SURFACE} stroke={color} strokeWidth={2} />
+    <circle
+      r={DOT}
+      vectorEffect="non-scaling-stroke"
+      fill={SURFACE}
+      stroke={color}
+      strokeWidth={2}
+    />
   ) : (
-    <circle fill={color} stroke={SURFACE} strokeWidth={1} />
+    <circle
+      r={DOT}
+      vectorEffect="non-scaling-stroke"
+      fill={color}
+      stroke={SURFACE}
+      strokeWidth={1}
+    />
   )
 }
 
@@ -67,7 +81,12 @@ const Node = memo(function Node({ node }: { node: SceneNode }) {
     {
       "aria-label": node.text.replaceAll("\n", ", "),
       className: "cursor-pointer outline-none",
-      children: <Dot node={node} />,
+      children: (
+        // A frame writes its `viewBox` (map-paint.ts).
+        <svg width={PLACED} height={PLACED} overflow="visible">
+          <Dot node={node} />
+        </svg>
+      ),
     },
     "g"
   )
@@ -83,7 +102,7 @@ const Links = memo(function Links({ scene }: { scene: Scene }) {
     <g aria-hidden fill="none" strokeLinecap="round">
       <Leavers of="link" />
       {scene.links.map((link) => (
-        <path
+        <line
           key={link.id}
           data-link={link.id}
           stroke={link.color}
@@ -95,14 +114,26 @@ const Links = memo(function Links({ scene }: { scene: Scene }) {
   )
 })
 
-const Texts = memo(function Texts({ scene }: { scene: Scene }) {
+// In a layer of their own, moved with the world but not zoomed.
+function Texts({ scene }: { scene: Scene }) {
+  return usePart(
+    mapCanvas,
+    "texts",
+    {},
+    {
+      "aria-hidden": true,
+      className: "pointer-events-none",
+      textAnchor: "middle",
+      dominantBaseline: "middle",
+      children: <TextRows scene={scene} />,
+    },
+    "g"
+  )
+}
+
+const TextRows = memo(function TextRows({ scene }: { scene: Scene }) {
   return (
-    <g
-      aria-hidden
-      className="pointer-events-none"
-      textAnchor="middle"
-      dominantBaseline="middle"
-    >
+    <>
       <g fontSize={10} fontWeight={650}>
         <Leavers of="code" />
         {scene.nodes.map(
@@ -111,7 +142,6 @@ const Texts = memo(function Texts({ scene }: { scene: Scene }) {
               <text
                 key={node.id}
                 data-code={node.id}
-                y={3.5}
                 fill={Effect.runSync(codeFill(node))}
               >
                 {node.code}
@@ -127,12 +157,11 @@ const Texts = memo(function Texts({ scene }: { scene: Scene }) {
           </text>
         ))}
       </g>
-    </g>
+    </>
   )
 })
 
-// The scene's parts, painted in this order: the links under the dots, and
-// every text over every dot.
+// The scene's links, under its dots.
 function World({ scene }: { scene: Scene }) {
   return usePart(
     mapCanvas,
@@ -156,7 +185,6 @@ function World({ scene }: { scene: Scene }) {
             stroke="var(--text-primary)"
             strokeWidth={2}
           />
-          <Texts scene={scene} />
         </>
       ),
     },
@@ -185,6 +213,7 @@ export function MapDrawing({
       className="block size-full aria-busy:[&_[data-node]]:cursor-progress"
     >
       <World scene={scene} />
+      <Texts scene={scene} />
     </svg>
   )
 }

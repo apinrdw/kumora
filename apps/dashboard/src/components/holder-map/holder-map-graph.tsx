@@ -178,6 +178,7 @@ export function HolderMapGraph({
     extent,
     showOffList,
     width,
+    height: HEIGHT,
     scene: drawn,
     searched: searchedNode?.id,
     onActivate: busy

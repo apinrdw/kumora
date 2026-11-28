@@ -16,6 +16,7 @@ export function useMapCanvas({
   extent,
   showOffList,
   width,
+  height,
   scene,
   searched,
   onActivate,
@@ -24,6 +25,7 @@ export function useMapCanvas({
   readonly extent: CanvasRect | undefined
   readonly showOffList: boolean
   readonly width: number | undefined
+  readonly height: number
   readonly scene: Scene | undefined
   readonly searched: string | undefined
   // None while its next picture is laid out.
@@ -32,6 +34,7 @@ export function useMapCanvas({
   const [tooltip] = useState(() => createTooltipController<string>())
   const canvas = usePrimitive(mapCanvas, {
     extent: width === undefined ? undefined : extent,
+    size: width === undefined ? undefined : { width, height },
     fitOn: [layout, showOffList, width],
     tooltip,
     onActivate,

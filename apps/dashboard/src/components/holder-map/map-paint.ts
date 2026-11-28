@@ -23,6 +23,10 @@ import {
   type SceneNode,
 } from "./map-scene"
 
+// The radius a dot's circle is rendered at, in its own units, which its
+// viewBox scales to the dot's.
+export const DOT = 16
+
 // A point in layout units.
 export interface Place {
   readonly x: number
@@ -41,7 +45,7 @@ export interface Frame {
 }
 
 // What a frame writes to, by the attribute that names it: a node's is its
-// slot's, the rest `map-drawing.tsx`'s.
+// slot's, the rest `map-drawing.tsx`'s. A dot is in an SVG of its own.
 export interface MapParts {
   readonly nodes: ReadonlyMap<string, SVGElement>
   readonly codes: ReadonlyMap<string, SVGElement>
@@ -50,29 +54,33 @@ export interface MapParts {
   readonly ring: SVGElement | null
 }
 
+// The sides a dot's SVG is rendered with, in the world's units.
+export const PLACED = 100
+// How far a code's baseline is under its dot's centre, in px.
+const CODE_DROP = 3.5
 // The gap between a dot and its label's middle, and its ring, in px.
 const LABEL_GAP = 12
 const RING_GAP = 3
 
-// The elements of `world` that carry `data-<key>`, by its value.
-const byKey = (world: Element, key: string) =>
+// The elements of `map` that carry `data-<key>`, by its value.
+const byKey = (map: Element, key: string) =>
   Effect.sync(
     () =>
       new Map(
         Array.from(
-          world.querySelectorAll<SVGElement>(`[data-${key}]`),
+          map.querySelectorAll<SVGElement>(`[data-${key}]`),
           (el): [string, SVGElement] => [el.dataset[key] ?? "", el]
         )
       )
   )
 
-export const mapParts = Effect.fnUntraced(function* (world: Element) {
+export const mapParts = Effect.fnUntraced(function* (map: Element) {
   return {
-    nodes: yield* byKey(world, "node"),
-    codes: yield* byKey(world, "code"),
-    labels: yield* byKey(world, "label"),
-    links: yield* byKey(world, "link"),
-    ring: world.querySelector<SVGElement>("[data-ring]"),
+    nodes: yield* byKey(map, "node"),
+    codes: yield* byKey(map, "code"),
+    labels: yield* byKey(map, "label"),
+    links: yield* byKey(map, "link"),
+    ring: map.querySelector<SVGElement>("[data-ring]"),
   } satisfies MapParts as MapParts
 })
 
@@ -102,9 +110,29 @@ const lowerBy = (el: SVGElement | undefined, by: number) => {
     el.style.setProperty(LOWERED, value)
 }
 
-// Each of `nodes`: its dot, its code and its label. What is drawn at a node is
-// in px, its place scaled back from the world's zoom, so it keeps its size on
-// screen as the world zooms.
+// Places a dot of `radius` px at `at`, whatever the world's zoom, in an SVG of
+// its own. A `viewBox` is no CSS property, as a `transform` and an `r` are: a
+// browser matches every style rule of the app again for an element whose
+// `transform` changes, 19 ms a frame for 1,000 nodes against under 1. An Off
+// list dot's ring is dashed by its circle's own length, so its `r` is written
+// all the same (map-drawing.tsx).
+const placeDot = (
+  el: Element | null | undefined,
+  { look }: Pick<SceneNode, "look">,
+  at: Place,
+  radius: number,
+  zoom: number
+) => {
+  const own = look === "off list"
+  if (own) write(el?.firstElementChild, "r", `${radius}`)
+  const scale = own ? zoom : (zoom * DOT) / radius
+  const size = PLACED * scale
+  write(el, "viewBox", `${-at.x * scale} ${-at.y * scale} ${size} ${size}`)
+}
+
+// Each of `nodes`: its dot, its code and its label. A dot is scaled back from
+// the world's zoom, and a text is in a layer that isn't zoomed, so both keep
+// their sizes on screen.
 export const paintNodes = (
   parts: MapParts,
   nodes: Iterable<SceneNode>,
@@ -114,20 +142,19 @@ export const paintNodes = (
     const { zoom, emphasis } = frame
     for (const node of nodes) {
       const at = frame.places.get(node.id) ?? node
-      const transform = `translate(${at.x} ${at.y}) scale(${1 / zoom})`
       const weight = emphasis.nodes.get(node.id) ?? 0
       const radius = dotRadius(node, zoom) + nodeRaise(weight)
       const presence = frame.presence.get(node.id) ?? 1
       const group = parts.nodes.get(node.id)
-      write(group, "transform", transform)
-      write(group?.firstElementChild, "r", `${radius}`)
+      placeDot(group?.firstElementChild, node, at, radius, zoom)
       writeOpacity(group, presence)
       lowerBy(group, loweredBy(weight))
       const code = parts.codes.get(node.id)
       writeOpacity(code, presence)
       if (codePrinted(node, zoom)) {
         write(code, "display", null)
-        write(code, "transform", transform)
+        write(code, "x", `${at.x * zoom}`)
+        write(code, "y", `${at.y * zoom + CODE_DROP}`)
         lowerBy(code, loweredBy(weight))
       } else write(code, "display", "none")
       const label = parts.labels.get(node.id)
@@ -137,8 +164,8 @@ export const paintNodes = (
       })
       if (shown > 0) {
         write(label, "display", null)
-        write(label, "transform", transform)
-        write(label, "y", `${radius + LABEL_GAP}`)
+        write(label, "x", `${at.x * zoom}`)
+        write(label, "y", `${at.y * zoom + radius + LABEL_GAP}`)
         writeOpacity(label, shown * labelFactor(weight) * presence)
       } else write(label, "display", "none")
     }
@@ -153,7 +180,11 @@ export const paintLinks = (parts: MapParts, scene: Scene, frame: Frame) =>
       const from = frame.places.get(link.source)
       const to = frame.places.get(link.target)
       if (el === undefined || from === undefined || to === undefined) continue
-      write(el, "d", `M${from.x} ${from.y}L${to.x} ${to.y}`)
+      // A line's ends, as a path's `d` is a CSS property (`place`).
+      write(el, "x1", `${from.x}`)
+      write(el, "y1", `${from.y}`)
+      write(el, "x2", `${to.x}`)
+      write(el, "y2", `${to.y}`)
       const weight = frame.emphasis.links.get(link.id) ?? 0
       const width = linkWidth(link, frame.zoom) + linkRaise(weight)
       write(el, "stroke-width", `${width}`)

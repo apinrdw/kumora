@@ -54,6 +54,9 @@ type MapCanvasOptions = {
   // What a fit shows, in layout units; none while the map is laid out, when
   // the frame takes no gesture.
   extent?: CanvasRect
+  // The frame's size in px, as laid out. None measures it, which lays the page
+  // out again when React has just changed it.
+  size?: { readonly width: number; readonly height: number }
   // What else refits the map as it changes: an extent equal to the last one
   // doesn't.
   fitOn?: ReadonlyArray<unknown>
@@ -130,12 +133,36 @@ const between = (from: Viewport, to: Viewport, done: number) =>
     }
   })
 
+// The viewport that shows all of `extent`, centred.
+const fitted = (
+  { left, top, right, bottom }: CanvasRect,
+  { width, height }: { readonly width: number; readonly height: number }
+) =>
+  Effect.sync((): Viewport => {
+    const zoom = Math.min(
+      MAX_ZOOM,
+      Math.max(
+        MIN_ZOOM,
+        Math.min(
+          width / Math.max(right - left, 1),
+          height / Math.max(bottom - top, 1)
+        )
+      )
+    )
+    return {
+      x: width / 2 - ((left + right) / 2) * zoom,
+      y: height / 2 - ((top + bottom) / 2) * zoom,
+      zoom,
+    }
+  })
+
 const IDLE: Gesture = { _tag: "Idle" }
 
 export const mapCanvas = definePrimitive({
   name: "holder-map-canvas",
   options: {
     extent: "value",
+    size: "value",
     fitOn: "value",
     tooltip: "value",
     onActivate: "callback",
@@ -201,9 +228,13 @@ export const mapCanvas = definePrimitive({
     let gesture: Gesture = IDLE
 
     const fit = (details?: { reason: ViewportReason; event?: Event }) => {
-      const { extent } = context.options()
+      const { extent, size } = context.options()
       if (extent === undefined) return
-      goal.fit(extent, { padding: 0, maxZoom: MAX_ZOOM }, details)
+      if (size === undefined) {
+        goal.fit(extent, { padding: 0, maxZoom: MAX_ZOOM }, details)
+        return
+      }
+      goal.setViewport(Effect.runSync(fitted(extent, size)), details)
     }
 
     let last: MapCanvasOptions = {}
@@ -331,7 +362,7 @@ export const mapCanvas = definePrimitive({
 
     // Draws `picture`, from what is shown now: a new layout's nodes glide, and
     // what it, or the Off list toggle, shows or hides fades.
-    const morphTo = (picture: Picture, world: Element) => {
+    const morphTo = (picture: Picture, map: Element) => {
       const was = drawn
       const { scene, layout } = picture
       const large = was !== undefined && Effect.runSync(jumps(was.scene, scene))
@@ -348,7 +379,7 @@ export const mapCanvas = definePrimitive({
       const jump = was === undefined || large || change === "none"
       const leave = (leavers: Scene, drawnOn: ReadonlyArray<MapParts>) => ({
         leaving: leavers,
-        leavingParts: Effect.runSync(putUpLeavers(world, leavers, drawnOn)),
+        leavingParts: Effect.runSync(putUpLeavers(map, leavers, drawnOn)),
       })
       drawn = {
         ...picture,
@@ -359,7 +390,7 @@ export const mapCanvas = definePrimitive({
         ),
         byId: new Map(scene.nodes.map((node) => [node.id, node])),
         gliding: change === "glide",
-        parts: Effect.runSync(mapParts(world)),
+        parts: Effect.runSync(mapParts(map)),
       }
       const step = (done: number) => {
         if (drawn === undefined) return
@@ -459,13 +490,13 @@ export const mapCanvas = definePrimitive({
       // Takes up `picture` as rendered, none until the first is laid out, and
       // paints it: React's markup has none of what a frame writes.
       draw(picture: Picture | undefined) {
-        const world = context.element("world")
-        if (picture === undefined || !world) return
+        const map = context.element("root")
+        if (picture === undefined || !map) return
         const { active } = context.store.get()
         const told = drawn?.byId.get(active ?? "")?.text
         if (drawn?.scene === picture.scene)
           drawn = { ...drawn, searched: picture.searched }
-        else morphTo(picture, world)
+        else morphTo(picture, map)
         if (drawn === undefined) return
         if (keyed !== null && !drawn.byId.has(keyed)) keyed = null
         keepFocus(drawn)
@@ -678,7 +709,18 @@ export const mapCanvas = definePrimitive({
       },
     }),
     world: slot({
-      live: live((state, { api }) => ({ style: api.viewport.style(state) })),
+      // The viewport's own `style` less its `--canvas-zoom`: nothing reads it,
+      // and a CSS variable changed here has the browser match every rule of
+      // the app again for all that is under it, 46 ms a frame at 1,000 nodes.
+      live: live(({ viewport: { x, y, zoom } }) => ({
+        style: `transform:translate(${x}px,${y}px) scale(${zoom});transform-origin:0 0`,
+      })),
+    }),
+    // The texts', which are drawn in px.
+    texts: slot({
+      live: live(({ viewport: { x, y } }) => ({
+        style: `transform:translate(${x}px,${y}px)`,
+      })),
     }),
     node: slot<{ value: string; focus: boolean }>({
       props: { value: "string", focus: "boolean" },

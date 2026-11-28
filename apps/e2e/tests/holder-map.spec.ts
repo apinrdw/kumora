@@ -714,10 +714,12 @@ test.describe.serial("Holder map", () => {
       await expect(map).toBeVisible()
       const picture = () =>
         map
-          .locator("[transform], path")
+          .locator("[viewBox], text, line")
           .evaluateAll((parts) =>
-            parts.map(
-              (part) => part.getAttribute("transform") ?? part.getAttribute("d")
+            parts.map((part) =>
+              ["viewBox", "x", "y", "x1", "y1", "x2", "y2"].map((name) =>
+                part.getAttribute(name)
+              )
             )
           )
       const before = await picture()
@@ -981,11 +983,20 @@ test.describe.serial("Holder map", () => {
         })
         const look = () => {
           const places: Record<string, string> = {}
-          for (const el of document.querySelectorAll<SVGElement>("[data-node]"))
-            places[el.dataset["node"] ?? ""] =
-              /translate\([^)]*\)/.exec(
-                el.getAttribute("transform") ?? ""
-              )?.[0] ?? ""
+          // Its dot's place in layout units, as the viewBox of its 100 by 100
+          // SVG has it whatever the zoom.
+          for (const el of document.querySelectorAll<SVGElement>(
+            "[data-node]"
+          )) {
+            const [x = 0, y = 0, size = 1] = (
+              el.firstElementChild?.getAttribute("viewBox") ?? ""
+            )
+              .split(" ")
+              .map(Number)
+            places[el.dataset["node"] ?? ""] = [x, y]
+              .map((from) => Math.round((-from / size) * 1e5) / 1e3 + 0)
+              .join(" ")
+          }
           seen.push(
             Object.keys(places).length === 0
               ? undefined
@@ -1048,7 +1059,7 @@ test.describe.serial("Holder map", () => {
       await expect(bpjsMap).toBeVisible()
       const refocus = await morph(BPJS_NODE)
       expect(refocus.places.size).toBeGreaterThan(4)
-      expect([...refocus.places].at(-1)).toBe("translate(0 0)")
+      expect([...refocus.places].at(-1)).toBe("0 0")
       expect(refocus.left).toBeGreaterThan(0)
       await expect(nodeOf(bpjsMap, new RegExp(`^${BPJS}`))).toBeFocused()
       await expect(page.getByRole("tooltip")).toContainText(BPJS)

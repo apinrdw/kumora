@@ -22,7 +22,7 @@ const copyOf = (el: SVGElement) =>
 // Puts up the copies of `leaving`, in place of the last ones, from the
 // elements it was drawn on, live or copies themselves.
 export const putUpLeavers = Effect.fnUntraced(function* (
-  world: Element,
+  map: Element,
   leaving: Scene,
   drawnOn: ReadonlyArray<MapParts>
 ) {
@@ -36,7 +36,7 @@ export const putUpLeavers = Effect.fnUntraced(function* (
       const el = drawnOn.map((on) => on[parts].get(id)).find(Boolean)
       if (el !== undefined) copies.set(id, yield* copyOf(el))
     }
-    world
+    map
       .querySelector(`[data-leaving="${kind}"]`)
       ?.replaceChildren(...copies.values())
     return copies

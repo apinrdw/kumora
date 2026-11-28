@@ -277,22 +277,40 @@ const nodeOf = (id: string) => {
   if (el === null) throw new Error(`no node ${id}`)
   return el
 }
-// Where an element is drawn in the frame, in px, and at what scale: its place
-// under the world's transform.
+// Where an element is drawn in its world, in layout units, how wide its own
+// unit is there: what its SVG's viewBox says of its 100 by 100.
+// Off the last digits a viewBox rounds off, and of no -0.
+const rounded = (value: number) => Math.round(value * 1e6) / 1e6 + 0
+const viewBoxOf = (el: Element | null) => {
+  const box = el?.hasAttribute("viewBox") ? el : el?.querySelector("svg")
+  const [x, y, size] = (box?.getAttribute("viewBox") ?? "")
+    .split(" ")
+    .map(Number)
+  const unit = 100 / (size ?? NaN)
+  return { x: -(x ?? NaN) * unit, y: -(y ?? NaN) * unit, unit }
+}
+// In the frame, in px, and at what scale: under the world's transform.
 const onScreen = (el: Element | null) => {
-  const [, x, y, scale] =
-    /translate\((\S+) (\S+)\) scale\((\S+)\)/.exec(
-      el?.getAttribute("transform") ?? ""
-    ) ?? []
   const { x: left, y: top, zoom } = drawn()
+  const { x, y, unit } = viewBoxOf(el)
+  return { x: left + x * zoom, y: top + y * zoom, scale: unit * zoom }
+}
+// A label's, under the texts' transform, which isn't zoomed.
+const textAt = (id: string) => {
+  const el = host.querySelector(`[data-label="${id}"]`)
+  const layer = host.querySelector('[data-slot="holder-map-canvas-texts"]')
+  expect(layer?.getAttribute("style")).not.toContain("scale")
+  const { x: left, y: top } = drawn()
   return {
-    x: left + Number(x) * zoom,
-    y: top + Number(y) * zoom,
-    scale: Number(scale) * zoom,
+    x: left + Number(el?.getAttribute("x")),
+    y: top + Number(el?.getAttribute("y")),
   }
 }
 const radiusOf = (id: string) =>
+  onScreen(nodeOf(id)).scale *
   Number(nodeOf(id).querySelector("circle")?.getAttribute("r"))
+const linkEnds = (el: Element | null | undefined) =>
+  ["x1", "y1", "x2", "y2"].map((name) => Number(el?.getAttribute(name)))
 // The codes or labels shown, by node.
 const shownTexts = (kind: "code" | "label") =>
   [...host.querySelectorAll<SVGElement>(`[data-${kind}]`)]
@@ -360,11 +378,8 @@ describe("HolderMapGraph's drawing", () => {
     await render(true)
     for (let zoom = 0; zoom < 12; zoom++) await press("Zoom out")
     expect(drawn().zoom).toBeLessThan(0.1)
-    expect(radiusOf(BSDE)).toBe(13)
-    expect(onScreen(nodeOf(BSDE)).scale).toBeCloseTo(1)
-    expect(
-      onScreen(host.querySelector(`[data-label="${DJONI}"]`)).scale
-    ).toBeCloseTo(1)
+    expect(radiusOf(BSDE)).toBeCloseTo(13)
+    expect(textAt(DJONI).x).toBeCloseTo(onScreen(nodeOf(DJONI)).x)
     const widths = [...host.querySelectorAll("[data-link]")].map((el) => [
       el.getAttribute("stroke-width"),
       el.getAttribute("vector-effect"),
@@ -375,6 +390,46 @@ describe("HolderMapGraph's drawing", () => {
     ])
     // The focus's dot is too small for its type, a stock's never for its code.
     expect(shownTexts("code")).toEqual([BSDE, TRUE])
+  })
+
+  test("draws an Off list dot's ring in 12 dashes, whatever its size", async () => {
+    await render(true)
+    const ring = () => nodeOf(TRUE).querySelector("circle")
+    for (const zoom of ["Zoom in", "Zoom in", "Zoom out"]) {
+      await press(zoom)
+      expect(ring()?.getAttribute("pathLength")).toBe("24")
+      expect(ring()?.getAttribute("stroke-dasharray")).toBe("1 1")
+      // Its stroke scales with it: one that doesn't is dashed in px.
+      expect(ring()?.getAttribute("vector-effect")).toBeNull()
+      expect(onScreen(nodeOf(TRUE)).scale).toBeCloseTo(1)
+    }
+  })
+
+  // A browser matches every style rule of the app again for an element whose
+  // `transform`, `r` or CSS variable changes, and for all under it for a
+  // variable, as `--canvas-zoom` on the world: 46 ms a frame for 1,000 nodes.
+  test("writes no attribute a browser styles by as the map zooms, but its layers' transforms", async () => {
+    await render(true)
+    for (let zoom = 0; zoom < 12; zoom++) await press("Zoom out")
+    const written = new Set<string | null>()
+    const observer = new MutationObserver((records) => {
+      for (const { target, attributeName } of records)
+        written.add(
+          attributeName === "style" && target instanceof Element
+            ? target.getAttribute("style")
+            : attributeName
+        )
+    })
+    observer.observe(host, { attributes: true, subtree: true })
+    await press("Zoom in")
+    observer.disconnect()
+    const styles = [...written].filter((each) => each?.includes(":"))
+    // The world's and the texts'.
+    expect(styles).toHaveLength(2)
+    expect(styles.join()).not.toContain("--")
+    expect(
+      new Set([...written].filter((each) => !each?.includes(":")))
+    ).toEqual(new Set(["viewBox", "x", "y"]))
   })
 
   test("draws the same picture when it is drawn again", async () => {
@@ -393,8 +448,8 @@ describe("HolderMapGraph's drawing", () => {
     await render(true)
     const { x } = LAYOUT.positions[BSDE] ?? {}
     expect(
-      host.querySelector(`[data-link="${DJONI}->${BSDE}"]`)?.getAttribute("d")
-    ).toBe(`M0 0L${x} 0`)
+      linkEnds(host.querySelector(`[data-link="${DJONI}->${BSDE}"]`))
+    ).toEqual([0, 0, x, 0])
   })
 })
 
@@ -425,8 +480,9 @@ describe("HolderMapGraph under the mouse", () => {
     expect(ring()?.getAttribute("display")).toBe("none")
     await at("pointermove", onScreen(nodeOf(TRUE)))
     expect(shownTexts("label")).toEqual([DJONI, TRUE])
+    const { x } = LAYOUT.positions[TRUE] ?? {}
     expect(ring()?.getAttribute("transform")).toBe(
-      nodeOf(TRUE).getAttribute("transform")
+      `translate(${x} 0) scale(${1 / drawn().zoom})`
     )
     await at("pointermove", { x: 1, y: 1 })
     expect(shownTexts("label")).toEqual([DJONI])
@@ -609,10 +665,8 @@ describe("HolderMapGraph's eases", () => {
         passes(16)
       })
       const { zoom } = drawn()
-      expect(onScreen(nodeOf(BSDE)).scale).toBeCloseTo(1)
-      expect(
-        onScreen(host.querySelector(`[data-label="${DJONI}"]`)).scale
-      ).toBeCloseTo(1)
+      expect(textAt(DJONI).x).toBeCloseTo(onScreen(nodeOf(DJONI)).x)
+      expect(textAt(DJONI).y).toBeGreaterThan(onScreen(nodeOf(DJONI)).y)
       const node = nodes.find(({ id }) => id === BSDE)
       expect(radiusOf(BSDE)).toBeCloseTo(
         Math.max(13, (node?.radius ?? NaN) * zoom)
@@ -694,11 +748,8 @@ describe("HolderMapGraph's morph", () => {
   }
   // Where a node is drawn, in layout units, and how far in it is.
   const placeOf = (id: string) => {
-    const [, x, y] =
-      /translate\((\S+) (\S+)\)/.exec(
-        nodeOf(id).getAttribute("transform") ?? ""
-      ) ?? []
-    return { x: Number(x), y: Number(y) }
+    const { x, y } = viewBoxOf(nodeOf(id))
+    return { x: rounded(x), y: rounded(y) }
   }
   const opacityOf = (el: Element | null | undefined) =>
     el ? Number(el.getAttribute("opacity") ?? 1) : undefined
@@ -761,7 +812,7 @@ describe("HolderMapGraph's morph", () => {
     expect(host.querySelector(`[data-node="${TRUE}"]`)).toBeNull()
     expect(leaving("node")).toHaveLength(1)
     expect(leaving("link")).toHaveLength(1)
-    const gone = `translate(${LAYOUT.positions[TRUE]?.x} 0)`
+    const gone = LAYOUT.positions[TRUE]?.x ?? NaN
 
     for (let frame = 0; frame < 4; frame++) {
       await pass(32)
@@ -770,8 +821,8 @@ describe("HolderMapGraph's morph", () => {
       expect(from.x).toBeLessThan(x)
       expect(to.y).toBeGreaterThan(0)
       expect(to.y).toBeLessThan(200)
-      expect(linkEl(`${BSDE}->${DJONI}`)?.getAttribute("d")).toBe(
-        `M${from.x} ${from.y}L${to.x} ${to.y}`
+      expect(linkEnds(linkEl(`${BSDE}->${DJONI}`))).toEqual(
+        [from.x, from.y, to.x, to.y].map((each) => expect.closeTo(each))
       )
       expect(opacityOf(linkEl(`${BSDE}->${DJONI}`))).toBe(1)
       const inBy = opacityOf(nodeOf(ANI)) ?? NaN
@@ -779,14 +830,14 @@ describe("HolderMapGraph's morph", () => {
       expect(inBy).toBeLessThan(1)
       expect(opacityOf(linkEl(`${BSDE}->${ANI}`))).toBe(inBy)
       const [dot] = leaving("node")
-      expect(dot?.getAttribute("transform")).toContain(gone)
+      expect(viewBoxOf(dot ?? null).x).toBeCloseTo(gone)
       for (const kind of ["node", "code", "link"] as const)
         expect(opacityOf(leaving(kind)[0])).toBeCloseTo(1 - inBy)
       // Its code is printed, so its label is hidden throughout.
       expect(leaving("label")[0]?.getAttribute("display")).toBe("none")
       // Its link stays on the node it is drawn to.
-      expect(leaving("link")[0]?.getAttribute("d")).toBe(
-        `M${to.x} ${to.y}L${LAYOUT.positions[TRUE]?.x} 0`
+      expect(linkEnds(leaving("link")[0])).toEqual(
+        [to.x, to.y, gone, 0].map((each) => expect.closeTo(each))
       )
     }
     await pass(1_000)
@@ -796,6 +847,17 @@ describe("HolderMapGraph's morph", () => {
       expect(leaving(kind)).toEqual([])
     expect(host.querySelectorAll("[opacity]")).toHaveLength(0)
     expect(drawn()).toEqual(fits(bsde?.graph.nodes ?? []))
+  })
+
+  // Measured between React's changes and the painter's, the frame would have
+  // the browser style and lay out the whole map twice.
+  test("doesn't measure the frame as it takes up a new layout", async () => {
+    await render(true)
+    await refocus()
+    const measured = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect")
+    measured.mockClear()
+    await laidOut()
+    expect(measured).not.toHaveBeenCalled()
   })
 
   test("starts a second change mid-morph from what is shown", async () => {
@@ -1145,12 +1207,7 @@ describe("HolderMapGraph's morph of a hub", () => {
       (of?.graph.nodes ?? []).map(({ id }, n) => [id, { x: 10 * n, y }])
     ),
   })
-  const y = () =>
-    Number(
-      /translate\(\S+ (\S+)\)/.exec(
-        nodeOf(DJONI).getAttribute("transform") ?? ""
-      )?.[1]
-    )
+  const y = () => rounded(viewBoxOf(nodeOf(DJONI)).y)
 
   test.for([
     [1_000, 3, 0],
