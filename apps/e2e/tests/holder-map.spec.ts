@@ -606,6 +606,125 @@ test.describe.serial("Holder map", () => {
       )
     })
 
+    test("zooms by wheel, pinch and key, and drags from a node a press in place refocuses on", async ({
+      page,
+    }) => {
+      await page.goto(`${HOLDER_MAP}?stock=BSDE&day=2026-11-20`)
+      const map = mapOf(page, "BSDE", 7, 4, "1 other stock")
+      await expect(map).toBeVisible()
+      // A ring stock's code, printed inside its dot.
+      const code = map.locator("text", { hasText: /^TLKM$/ })
+      await code.scrollIntoViewIfNeeded()
+      const boxOf = async (locator: Locator) => {
+        const box = await locator.boundingBox()
+        if (box === null) throw new Error("not drawn")
+        return box
+      }
+      // The code's centre from the map's top left, which a click on a button
+      // above may scroll.
+      const at = async () => {
+        const [frame, box] = [await boxOf(map), await boxOf(code)]
+        return {
+          x: box.x + box.width / 2 - frame.x,
+          y: box.y + box.height / 2 - frame.y,
+        }
+      }
+      type Point = Awaited<ReturnType<typeof at>>
+      // On the page, a point from the map's top left.
+      const onPage = async ({ x, y }: Point) => {
+        const frame = await boxOf(map)
+        return { x: frame.x + x, y: frame.y + y }
+      }
+      const away = (from: Point) => async () => {
+        const to = await at()
+        return Math.hypot(to.x - from.x, to.y - from.y)
+      }
+      const moved = (from: Point) => expect.poll(away(from)).toBeGreaterThan(5)
+      // A code is drawn about 2 px off its dot, which no zoom scales.
+      const near = (to: Point) => expect.poll(away(to)).toBeLessThan(3)
+      const point = async (to: Point) => {
+        const { x, y } = await onPage(to)
+        await page.mouse.move(x, y)
+      }
+      const fit = () =>
+        page.getByRole("button", { name: "Fit to view" }).click()
+
+      // A wheel zooms round the pointer, and the page stays.
+      const fitted = await at()
+      const { width, height } = await boxOf(map)
+      const centre = { x: width / 2, y: height / 2 }
+      await point(centre)
+      const top = await page.evaluate(() => window.scrollY)
+      await page.mouse.wheel(0, -100)
+      await moved(fitted)
+      expect(await page.evaluate(() => window.scrollY)).toBe(top)
+      await fit()
+      await near(fitted)
+      await point(fitted)
+      await page.mouse.wheel(0, -100)
+      await near(fitted)
+
+      // + and - zoom round the centre, and 0 fits.
+      await map.focus()
+      await page.keyboard.press("0")
+      await near(fitted)
+      await page.keyboard.press("+")
+      await moved(fitted)
+      await page.keyboard.press("-")
+      await near(fitted)
+      await page.keyboard.press("+")
+      await moved(fitted)
+      await page.keyboard.press("0")
+      await near(fitted)
+
+      // A pinch zooms: fingers 100 px apart spread to 200.
+      const cdp = await page.context().newCDPSession(page)
+      const middle = await onPage(centre)
+      const touch = (
+        type: "touchStart" | "touchMove" | "touchEnd",
+        half?: number
+      ) =>
+        cdp.send("Input.dispatchTouchEvent", {
+          type,
+          touchPoints:
+            half === undefined
+              ? []
+              : [
+                  { x: middle.x - half, y: middle.y, id: 1 },
+                  { x: middle.x + half, y: middle.y, id: 2 },
+                ],
+        })
+      await touch("touchStart", 50)
+      await touch("touchMove", 75)
+      await touch("touchMove", 100)
+      await touch("touchEnd")
+      await near({
+        x: centre.x + (fitted.x - centre.x) * 2,
+        y: centre.y + (fitted.y - centre.y) * 2,
+      })
+      await fit()
+      await near(fitted)
+
+      // A drag from the node pans the map, and its click refocuses nothing.
+      const dragged = { x: fitted.x + 40, y: fitted.y + 10 }
+      await point(fitted)
+      await page.mouse.down()
+      const end = await onPage(dragged)
+      await page.mouse.move(end.x, end.y, { steps: 4 })
+      await page.mouse.up()
+      await near(dragged)
+      await expect(page).toHaveURL(/stock=BSDE/)
+
+      // A press that moves within the click slop refocuses.
+      await point(dragged)
+      await page.mouse.down()
+      await page.mouse.move(end.x + 2, end.y + 1)
+      await page.mouse.up()
+      await expect(page).toHaveURL(
+        /\/holder-map\?(?=.*stock=TLKM)(?=.*day=2026-11-20)/
+      )
+    })
+
     test("focuses a custodian from a stock's side panel, the search and the URL", async ({
       page,
     }) => {
