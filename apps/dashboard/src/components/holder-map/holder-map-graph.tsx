@@ -1,16 +1,13 @@
 // The Holder map's graph (spec apinrdw/kumora#733, "Rendering";
-// apinrdw/kumora#735): the view model's nodes and links, laid out in a web
-// worker, drawn with TanStack Charts, links and dots on Canvas and labels
-// in SVG, over the viewport its frame pans and zooms (map-canvas.ts). A
-// click on a node refocuses the map on it.
-import type { ChartPoint } from "@tanstack/charts"
-import { Chart } from "@tanstack/charts/react"
+// apinrdw/kumora#735, apinrdw/kumora#770): the view model's nodes and links,
+// laid out in a web worker and drawn as one SVG (map-drawing.tsx) in the
+// viewport its frame pans and zooms (map-canvas.ts). A click on a node
+// refocuses the map on it.
 import { IconFocusCentered, IconMinus, IconPlus } from "@tabler/icons-react"
 import { Effect } from "effect"
 import {
   type CSSProperties,
   type RefObject,
-  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -19,7 +16,11 @@ import {
 
 import { usePart } from "@ui-sdk/react/primitive"
 import { Toolbar, ToolbarButton } from "@ui-sdk/react/toolbar"
+import { Tooltip, TooltipContent } from "@ui-sdk/react/tooltip"
+import { cn } from "@workspace/ui/lib/utils"
+
 import { KButton } from "@/components/k/button"
+import { kTooltip } from "@/components/k/styles"
 import type { HolderMapView } from "@/lib/holder-map"
 import {
   type LegendEntry,
@@ -29,13 +30,14 @@ import {
 } from "@/lib/holder-map-graph"
 import { fitExtent, type Layout } from "@/lib/holder-map-layout"
 
+import { MapDrawing } from "./map-drawing"
 import {
   CUSTODIAN_COLOR,
-  mapDefinition,
+  mapScene,
   MOVE_COLOR,
   ORIGIN_COLOR,
   STOCK_COLOR,
-} from "./map-definition"
+} from "./map-scene"
 import { useHolderMapLayout } from "./use-holder-map-layout"
 import { useMapCanvas } from "./use-map-canvas"
 
@@ -76,7 +78,7 @@ const HOPS: Record<
   custodian: ["holder", "stock"],
 }
 
-// The chart's name: what it is of, its first hop's holdings, its Off list
+// The map's name: what it is of, its first hop's holdings, its Off list
 // while shown, and the hop beyond: a custodian focus's holders, then the
 // stocks it holds for them.
 const mapLabel = Effect.fnUntraced(function* (
@@ -144,10 +146,6 @@ export function HolderMapGraph({
   const { graph, legend } = focus
   const frame = useRef<HTMLDivElement>(null)
   const width = useWidth(frame)
-  const size = useMemo(
-    () => (width === undefined ? undefined : { width, height: HEIGHT }),
-    [width]
-  )
   const layout = useHolderMapLayout(graph)
   const { extent, searchedNode } = useShown(
     graph,
@@ -155,38 +153,23 @@ export function HolderMapGraph({
     showOffList,
     searched
   )
-  const { canvas, view } = useMapCanvas({ layout, extent, showOffList, width })
-  const [hovered, setHovered] = useState<string>()
-  const nodeById = useMemo(
-    () => new Map(graph.nodes.map((node) => [node.id, node])),
-    [graph]
+  const scene = useMemo(
+    () => layout && Effect.runSync(mapScene(graph, layout, showOffList)),
+    [graph, layout, showOffList]
   )
-  // The node a chart point draws.
-  const nodeOf = useCallback(
-    (datum: unknown) =>
-      typeof datum === "object" && datum !== null && "id" in datum
-        ? nodeById.get(String(datum.id))
-        : undefined,
-    [nodeById]
-  )
-  const definition = useMemo(
-    () =>
-      layout &&
-      size &&
-      Effect.runSync(
-        mapDefinition({
-          graph,
-          layout,
-          view,
-          size,
-          hovered,
-          searched: searchedNode?.id,
-          showOffList,
-          nodeOf,
-        })
-      ),
-    [layout, view, size, graph, hovered, searchedNode, showOffList, nodeOf]
-  )
+  const drawn = width === undefined ? undefined : scene
+  const { canvas, tooltip } = useMapCanvas({
+    layout,
+    extent,
+    showOffList,
+    width,
+    scene: drawn,
+    searched: searchedNode?.id,
+    onActivate: (id) => {
+      const node = graph.nodes.find((each) => each.id === id)
+      if (node?.refocus !== undefined && !node.focus) onRefocus(node.refocus)
+    },
+  })
   const ariaLabel = useMemo(
     () => Effect.runSync(mapLabel(focus, showOffList)),
     [focus, showOffList]
@@ -200,20 +183,8 @@ export function HolderMapGraph({
       className:
         "relative cursor-grab touch-none overflow-clip select-none active:cursor-grabbing",
       style: { height: HEIGHT },
-      children: definition ? (
-        <Chart
-          definition={definition}
-          ariaLabel={ariaLabel}
-          height={HEIGHT}
-          onFocusChange={(point: ChartPoint | null) =>
-            setHovered(nodeOf(point?.datum)?.id)
-          }
-          onSelect={(point) => {
-            const node = nodeOf(point?.datum)
-            if (node?.refocus !== undefined && !node.focus)
-              onRefocus(node.refocus)
-          }}
-        />
+      children: drawn ? (
+        <MapDrawing scene={drawn} label={ariaLabel} />
       ) : (
         <p className="flex h-full items-center justify-center text-[13px] text-muted-foreground">
           Laying out the map…
@@ -231,7 +202,7 @@ export function HolderMapGraph({
         <Toolbar aria-label="Map view" className="flex gap-1">
           <ToolbarButton
             aria-label="Zoom in"
-            disabled={!definition}
+            disabled={!drawn}
             onClick={() => canvas.api.viewport.zoomBy(BUTTON_ZOOM)}
             render={
               <KButton
@@ -244,7 +215,7 @@ export function HolderMapGraph({
           />
           <ToolbarButton
             aria-label="Zoom out"
-            disabled={!definition}
+            disabled={!drawn}
             onClick={() => canvas.api.viewport.zoomBy(1 / BUTTON_ZOOM)}
             render={
               <KButton
@@ -256,7 +227,7 @@ export function HolderMapGraph({
             }
           />
           <ToolbarButton
-            disabled={!definition}
+            disabled={!drawn}
             onClick={() => canvas.api.fit()}
             render={
               <KButton
@@ -301,6 +272,14 @@ export function HolderMapGraph({
       <div className="overflow-hidden rounded-md border border-border">
         {map}
       </div>
+      <Tooltip controller={tooltip}>
+        <TooltipContent<string>
+          sideOffset={8}
+          className={cn(kTooltip, "pointer-events-none whitespace-pre-line")}
+        >
+          {(state) => state.payload}
+        </TooltipContent>
+      </Tooltip>
       <Legend entries={legend} />
     </section>
   )

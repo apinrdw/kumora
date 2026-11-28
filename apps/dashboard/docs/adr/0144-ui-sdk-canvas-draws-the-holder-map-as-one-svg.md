@@ -1,0 +1,17 @@
+# ui-sdk's Canvas behaviours draw the Holder map as one SVG
+
+The Holder map was drawn with TanStack Charts: links and dots on its Canvas renderer, labels in SVG. That renderer paints only the final state, so a refocus, a trading-day change, a fit and the Off list toggle all jumped, and a chart can't be animated between two of its definitions. The map is now one SVG in the frame of ui-sdk's `createViewport` (apinrdw/kumora#770): links are paths, nodes are focusable `<g>`s with one roving tab stop (`createRovingFocus`, `spatialMove`), and every node shares one ui-sdk Tooltip. No map component imports TanStack's `Chart` or its marks. Its `forceLayout` still lays the map out in the worker, and Holding composition is still a TanStack chart, so the dependency stays. TanStack's own SVG `motion` renderer was the alternative; the owner turned it down for ui-sdk on 29 Nov 2026, and accepted that `createViewport` is marked `@experimental` in a beta.
+
+React renders what a frame never changes: the elements, their colours, names and texts. Everything a zoom, a tween or the active node moves is written to the SVG by `paintNodes`, `paintLinks` and `paintRing` (`map-paint.ts`) from a frame of the zoom and each node's place, and React renders none of those attributes, so a frame costs no render and a render never undoes a frame. A pan writes the world's one transform. What is drawn at a node sits in a group scaled back by the zoom, and a link's stroke doesn't scale, so dots, codes, labels and links keep their sizes in px.
+
+The mouse picks as the chart did, the topmost dot under it, else the nearest edge within 48 px, so a dot of a few px on a zoomed-out hub can still be pointed at. The map is a group, no longer an image, under the same summary: an image's parts are hidden from a screen reader, and here each node is a button named by its tooltip's text.
+
+The cost is DOM: up to four elements a node and one a link, which Canvas had none of. Undoing this means a drawing with its own hit testing, keyboard, tooltip and animation.
+
+Sites:
+
+- `apps/dashboard/src/components/holder-map/map-canvas.ts`
+- `apps/dashboard/src/components/holder-map/map-drawing.tsx`
+- `apps/dashboard/src/components/holder-map/map-paint.ts`
+
+Source: apinrdw/kumora#770, apinrdw/kumora#772

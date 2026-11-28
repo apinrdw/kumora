@@ -6,10 +6,9 @@ import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 
 import { HolderMapGraph } from "@/components/holder-map/holder-map-graph"
-import { mapDefinition } from "@/components/holder-map/map-definition"
 import { HolderKey } from "@/domain/holdings"
 import { holderMapView } from "@/lib/holder-map"
-import type { MapNode } from "@/lib/holder-map-graph"
+import type { MapNode, Refocus } from "@/lib/holder-map-graph"
 import { fitExtent, type Layout } from "@/lib/holder-map-layout"
 
 // The layout the worker would give, set below: the focus at the centre,
@@ -21,9 +20,6 @@ const mocks = vi.hoisted((): { layout: Layout } => ({
 vi.mock("@/components/holder-map/use-holder-map-layout", () => ({
   useHolderMapLayout: () => mocks.layout,
 }))
-vi.mock("@/components/holder-map/map-definition", { spy: true })
-// The chart draws to a canvas, which happy-dom has none of.
-vi.mock("@tanstack/charts/react", () => ({ Chart: () => <svg /> }))
 
 // React's `act` warns outside a test environment that declares itself.
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
@@ -103,8 +99,16 @@ const resize = (to: number) =>
     for (const notify of observers) notify()
   })
 
-// The viewport the map was last drawn at.
-const drawn = () => vi.mocked(mapDefinition).mock.calls.at(-1)?.[0].view
+// The viewport the map is drawn at, as its world's transform.
+const drawn = () => {
+  const style = host
+    .querySelector('[data-slot="holder-map-canvas-world"]')
+    ?.getAttribute("style")
+  const [x, y, zoom] = [
+    ...(style?.matchAll(/(?:translate\(|px,\s*|scale\()(-?[\d.e-]+)/g) ?? []),
+  ].map(([, value]) => Number(value))
+  return { x, y, zoom }
+}
 
 // What of the layout the map last showed, side to side or top to bottom.
 const fits = (shown: ReadonlyArray<MapNode>) => {
@@ -134,21 +138,27 @@ beforeEach(() => {
   )
 })
 afterEach(async () => {
+  onRefocus.mockClear()
   await act(async () => root.unmount())
   host.remove()
-  vi.mocked(mapDefinition).mockClear()
 })
 
+const onRefocus = vi.fn<(refocus: Refocus) => void>()
+
 // Rendered again into the same map when called again.
-const render = (showOffList: boolean, graphFocus: typeof focus = focus) =>
+const render = (
+  showOffList: boolean,
+  graphFocus: typeof focus = focus,
+  searched?: string
+) =>
   act(async () =>
     root.render(
       graphFocus && (
         <HolderMapGraph
           focus={graphFocus}
           showOffList={showOffList}
-          onRefocus={() => undefined}
-          searched={undefined}
+          onRefocus={onRefocus}
+          searched={searched}
           onClearSearched={() => undefined}
         />
       )
@@ -237,5 +247,251 @@ describe("HolderMapGraph's viewport", () => {
     await render(true, structuredClone(focus))
     expect(drawn()).toEqual(zoomed)
     expect(drawn()).not.toEqual(fits(nodes))
+  })
+})
+
+const DJONI = "holder:DJONI"
+const BSDE = "stock:BSDE"
+const TRUE = "stock:TRUE"
+
+const nodeOf = (id: string) => {
+  const el = host.querySelector<SVGElement>(`[data-node="${id}"]`)
+  if (el === null) throw new Error(`no node ${id}`)
+  return el
+}
+// Where an element is drawn in the frame, in px, and at what scale: its place
+// under the world's transform.
+const onScreen = (el: Element | null) => {
+  const [, x, y, scale] =
+    /translate\((\S+) (\S+)\) scale\((\S+)\)/.exec(
+      el?.getAttribute("transform") ?? ""
+    ) ?? []
+  const { x: left, y: top, zoom } = drawn()
+  return {
+    x: left + Number(x) * zoom,
+    y: top + Number(y) * zoom,
+    scale: Number(scale) * zoom,
+  }
+}
+const radiusOf = (id: string) =>
+  Number(nodeOf(id).querySelector("circle")?.getAttribute("r"))
+// The codes or labels shown, by node.
+const shownTexts = (kind: "code" | "label") =>
+  [...host.querySelectorAll<SVGElement>(`[data-${kind}]`)]
+    .filter((el) => el.getAttribute("display") !== "none")
+    .map((el) => el.dataset[kind])
+// A pointer or click at (x, y) in the frame, which is at the page's origin.
+const at = (
+  type: "pointermove" | "click",
+  { x, y }: { x: number; y: number }
+) =>
+  act(async () => {
+    const init = { bubbles: true, clientX: x, clientY: y, detail: 1 }
+    host
+      .querySelector('svg[role="group"]')
+      ?.dispatchEvent(
+        type === "click"
+          ? new MouseEvent(type, init)
+          : new PointerEvent(type, { ...init, pointerType: "mouse" })
+      )
+  })
+const key = (name: string) =>
+  act(async () => {
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: name,
+        bubbles: true,
+        cancelable: true,
+      })
+    )
+  })
+const focusedNode = () =>
+  document.activeElement instanceof SVGElement
+    ? document.activeElement.dataset["node"]
+    : undefined
+// The tab stop, focused as a Tab into the map would.
+const tabIn = () =>
+  act(async () => {
+    const [stop] = host.querySelectorAll<SVGElement>(
+      '[data-node][tabindex="0"]'
+    )
+    document.body.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Tab", bubbles: true })
+    )
+    stop?.focus()
+  })
+const tooltip = () => {
+  const el = document.querySelector('[role="tooltip"]')
+  return el === null || el.hasAttribute("hidden") ? undefined : el.textContent
+}
+
+describe("HolderMapGraph's drawing", () => {
+  test("is one group named by what it draws, its nodes named by their tooltips", async () => {
+    await render(true)
+    const svg = host.querySelector('svg[role="group"]')
+    expect(svg?.getAttribute("aria-label")).toBe(
+      "Holder map of DJONI: 1 stock and 1 Off list. The tables below list each."
+    )
+    expect(nodeOf(BSDE).getAttribute("role")).toBe("button")
+    expect(nodeOf(BSDE).getAttribute("aria-label")).toBe(
+      "BSDE, 2.00% held by DJONI, Unchanged"
+    )
+  })
+
+  test("keeps the dots' smallest sizes, texts and links in px as the map zooms", async () => {
+    await render(true)
+    for (let zoom = 0; zoom < 12; zoom++) await press("Zoom out")
+    expect(drawn().zoom).toBeLessThan(0.1)
+    expect(radiusOf(BSDE)).toBe(13)
+    expect(onScreen(nodeOf(BSDE)).scale).toBeCloseTo(1)
+    expect(
+      onScreen(host.querySelector(`[data-label="${DJONI}"]`)).scale
+    ).toBeCloseTo(1)
+    const widths = [...host.querySelectorAll("[data-link]")].map((el) => [
+      el.getAttribute("stroke-width"),
+      el.getAttribute("vector-effect"),
+    ])
+    expect(widths).toEqual([
+      ["1", "non-scaling-stroke"],
+      ["0.5", "non-scaling-stroke"],
+    ])
+    // The focus's dot is too small for its type, a stock's never for its code.
+    expect(shownTexts("code")).toEqual([BSDE, TRUE])
+  })
+
+  test("draws the same picture when it is drawn again", async () => {
+    await render(true)
+    const before = host.querySelector('svg[role="group"]')?.outerHTML
+    await act(async () => root.unmount())
+    root = createRoot(host)
+    await render(true)
+    const ids = /(id|aria-[a-z]+)="[^"]*"/g
+    expect(
+      host.querySelector('svg[role="group"]')?.outerHTML.replace(ids, "")
+    ).toBe(before?.replace(ids, ""))
+  })
+
+  test("links each node from end to end", async () => {
+    await render(true)
+    const { x } = LAYOUT.positions[BSDE] ?? {}
+    expect(
+      host.querySelector(`[data-link="${DJONI}->${BSDE}"]`)?.getAttribute("d")
+    ).toBe(`M0 0L${x} 0`)
+  })
+})
+
+describe("HolderMapGraph under the mouse", () => {
+  test("shows the nearest node's tooltip within 48 px of its dot", async () => {
+    await render(true)
+    const { x, y } = onScreen(nodeOf(TRUE))
+    const edge = { x, y: y + radiusOf(TRUE) }
+    await at("pointermove", { ...edge, y: edge.y + 47 })
+    expect(tooltip()).toContain("TRUE")
+    await at("pointermove", { ...edge, y: edge.y + 49 })
+    expect(tooltip()).toBeUndefined()
+  })
+
+  test("labels and rings a node with no code while it is hovered", async () => {
+    const bare = focus && {
+      ...focus,
+      graph: {
+        ...focus.graph,
+        nodes: nodes.map((node) =>
+          node.id === TRUE ? { ...node, inside: undefined } : node
+        ),
+      },
+    }
+    await render(true, bare)
+    const ring = () => host.querySelector("[data-ring]")
+    expect(shownTexts("label")).toEqual([DJONI])
+    expect(ring()?.getAttribute("display")).toBe("none")
+    await at("pointermove", onScreen(nodeOf(TRUE)))
+    expect(shownTexts("label")).toEqual([DJONI, TRUE])
+    expect(ring()?.getAttribute("transform")).toBe(
+      nodeOf(TRUE).getAttribute("transform")
+    )
+    await at("pointermove", { x: 1, y: 1 })
+    expect(shownTexts("label")).toEqual([DJONI])
+    expect(ring()?.getAttribute("display")).toBe("none")
+  })
+
+  test("refocuses on a node clicked, and not on the focus or empty space", async () => {
+    await render(true)
+    await at("click", onScreen(nodeOf(DJONI)))
+    await at("click", { x: 1, y: 1 })
+    expect(onRefocus).not.toHaveBeenCalled()
+    await at("click", onScreen(nodeOf(BSDE)))
+    expect(onRefocus.mock.calls).toEqual([[{ stock: "BSDE" }]])
+  })
+
+  test("labels the node a search picked, whatever it prints", async () => {
+    await render(true, focus, BSDE)
+    expect(shownTexts("label")).toContain(BSDE)
+    await render(true)
+    expect(shownTexts("label")).not.toContain(BSDE)
+  })
+})
+
+describe("HolderMapGraph's keyboard", () => {
+  test("is one tab stop, the focus's node first", async () => {
+    await render(true)
+    const stops = host.querySelectorAll('[data-node][tabindex="0"]')
+    expect(stops).toHaveLength(1)
+    await tabIn()
+    expect(focusedNode()).toBe(DJONI)
+  })
+
+  test("moves by where the nodes are, with the tooltip on the one focused", async () => {
+    mocks.layout = {
+      positions: {
+        [DJONI]: { x: 0, y: 0 },
+        [BSDE]: { x: -100, y: 0 },
+        [TRUE]: { x: 0, y: 100 },
+      },
+    }
+    await render(true)
+    await tabIn()
+    expect(tooltip()).toContain("DJONI")
+    await key("ArrowLeft")
+    expect(focusedNode()).toBe(BSDE)
+    expect(tooltip()).toContain("BSDE")
+    await key("ArrowRight")
+    expect(focusedNode()).toBe(DJONI)
+    await key("ArrowDown")
+    expect(focusedNode()).toBe(TRUE)
+    expect(host.querySelectorAll('[data-node][tabindex="0"]')).toHaveLength(1)
+    await act(async () => nodeOf(TRUE).blur())
+    expect(tooltip()).toBeUndefined()
+  })
+
+  test("refocuses on the node focused with Enter or Space, and not on the focus", async () => {
+    await render(true)
+    await tabIn()
+    await key("Enter")
+    expect(onRefocus).not.toHaveBeenCalled()
+    await key("ArrowRight")
+    await key("Enter")
+    await key(" ")
+    expect(onRefocus.mock.calls).toEqual([
+      [{ stock: "BSDE" }],
+      [{ stock: "BSDE" }],
+    ])
+  })
+
+  test("reveals the node focused, and zooms and fits from it", async () => {
+    await render(true)
+    await tabIn()
+    for (let zoom = 0; zoom < 4; zoom++) await key("+")
+    const inView = () => {
+      const { x } = onScreen(nodeOf(TRUE))
+      return x > 0 && x < width
+    }
+    expect(inView()).toBe(false)
+    await key("ArrowRight")
+    await key("ArrowRight")
+    expect(focusedNode()).toBe(TRUE)
+    expect(inView()).toBe(true)
+    await key("0")
+    expect(drawn()).toEqual(fits(nodes))
   })
 })

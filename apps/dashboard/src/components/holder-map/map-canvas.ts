@@ -2,24 +2,46 @@
 // apinrdw/kumora#770, "Kept where ui-sdk's defaults differ"). Its drag,
 // pinch and `+`/`-` are used as they are; what differs is held here: a
 // press waits for the click slop before it drags, a plain wheel zooms, and
-// `0` fits.
+// `0` fits. Its nodes are one tab stop, and share one tooltip.
+// Decision: ui-sdk's Canvas behaviours draw the Holder map as one SVG
+// (apps/dashboard/docs/adr/0144-ui-sdk-canvas-draws-the-holder-map-as-one-svg.md)
 import {
   type CanvasRect,
-  type ChangeDetails,
-  createChange,
+  createRovingFocus,
   createViewport,
   definePrimitive,
+  isFocusFromKeyboard,
+  live,
+  selects,
+  spatialMove,
   type Viewport,
   type ViewportReason,
 } from "@ui-sdk/core"
+import type { TooltipController } from "@ui-sdk/core/tooltip"
+import { Effect } from "effect"
 
 import { CLICK_SLOP } from "@/lib/bubble-drag"
+
+import {
+  type Frame,
+  type MapParts,
+  mapParts,
+  paintLinks,
+  paintNodes,
+  paintRing,
+  type Place,
+} from "./map-paint"
+import { dotRadius, type Scene, type SceneNode } from "./map-scene"
 
 // A plain wheel's zoom, per px of its delta.
 const WHEEL_ZOOM = 0.0015
 // A zoom's limits, in px per layout unit.
 const MIN_ZOOM = 0.001
 const MAX_ZOOM = 100
+// The mouse picks the dot under it, else the nearest within this, in px.
+const PICK_WITHIN = 48
+// The room a reveal leaves round a dot, in px.
+const REVEAL_PADDING = 32
 
 type MapCanvasOptions = {
   // What a fit shows, in layout units; none while the map is laid out, when
@@ -28,10 +50,10 @@ type MapCanvasOptions = {
   // What else refits the map as it changes: an extent equal to the last one
   // doesn't.
   fitOn?: ReadonlyArray<unknown>
-  onViewportChange?: (
-    viewport: Viewport,
-    details: ChangeDetails<ViewportReason>
-  ) => void
+  // The nodes' one tooltip.
+  tooltip?: TooltipController<string>
+  // A node clicked, or pressed from the keyboard.
+  onActivate?: (id: string) => void
 }
 
 // The frame's one gesture: none; a press not yet past the click slop, which
@@ -44,24 +66,49 @@ type Gesture =
   | { readonly _tag: "Moving"; readonly pointers: ReadonlySet<number> }
   | { readonly _tag: "Released" }
 
+type MapCanvasState = {
+  viewport: Viewport
+  // The node with the tab stop.
+  focused: string | null
+  // The node under the pointer, else the one focused from the keyboard: it is
+  // ringed, labelled, and shows its tooltip.
+  active: string | null
+}
+
+// A scene as drawn now: its nodes by id, where each is, and the elements
+// they are painted on.
+type Drawn = {
+  readonly scene: Scene
+  // The node a search picked.
+  readonly searched: string | undefined
+  readonly byId: ReadonlyMap<string, SceneNode>
+  readonly places: ReadonlyMap<string, Place>
+  readonly parts: MapParts
+}
+
 // The viewport until the first fit.
-export const UNFITTED: Viewport = { x: 0, y: 0, zoom: 1 }
+const UNFITTED: Viewport = { x: 0, y: 0, zoom: 1 }
 
 const IDLE: Gesture = { _tag: "Idle" }
 
 export const mapCanvas = definePrimitive({
   name: "holder-map-canvas",
-  options: { extent: "value", fitOn: "value", onViewportChange: "callback" },
-  live: ["viewport"],
-  state: (_options: MapCanvasOptions) => ({
+  options: {
+    extent: "value",
+    fitOn: "value",
+    tooltip: "value",
+    onActivate: "callback",
+  },
+  live: ["viewport", "active"],
+  state: (_options: MapCanvasOptions): MapCanvasState => ({
     viewport: UNFITTED,
+    focused: null,
+    active: null,
   }),
   api: (context) => {
-    const change = createChange(context)
     const viewport = createViewport(context, {
       key: "viewport",
       surface: () => context.element("root"),
-      set: (value, details) => change("viewport", value, details),
       minZoom: () => MIN_ZOOM,
       maxZoom: () => MAX_ZOOM,
     })
@@ -87,6 +134,116 @@ export const mapCanvas = definePrimitive({
       if (!same) fit()
     })
 
+    let drawn: Drawn | undefined
+
+    const frameOf = ({ places, searched }: Drawn): Frame => {
+      const { active, viewport: view } = context.store.get()
+      return { zoom: view.zoom, places, active, searched }
+    }
+
+    // The whole picture, at the zoom now. A pan needs none: it moves the
+    // world.
+    const paint = () => {
+      if (drawn === undefined) return
+      const frame = frameOf(drawn)
+      const { parts, scene, byId } = drawn
+      Effect.runSync(paintLinks(parts, scene, frame))
+      Effect.runSync(paintNodes(parts, scene.nodes, frame))
+      Effect.runSync(paintRing(parts, byId.get(frame.active ?? ""), frame))
+    }
+
+    let hovered: string | null = null
+    let keyed: string | null = null
+
+    // Makes the node hovered, else focused from the keyboard, the active one.
+    const activate = () => {
+      const { active: before } = context.store.get()
+      const active = hovered ?? keyed
+      if (active === before) return
+      context.store.set({ active })
+      const { tooltip } = context.options()
+      const node = drawn?.byId.get(active ?? "")
+      if (drawn !== undefined) {
+        const frame = frameOf(drawn)
+        const changed = [drawn.byId.get(before ?? ""), node].filter(
+          (each) => each !== undefined
+        )
+        Effect.runSync(paintNodes(drawn.parts, changed, frame))
+        Effect.runSync(paintRing(drawn.parts, node, frame))
+      }
+      const el = node && drawn?.parts.nodes.get(node.id)
+      if (node === undefined || el === undefined) {
+        tooltip?.close()
+        return
+      }
+      // Read as it opens and as it moves: the node's place on the page then.
+      const anchor = { getBoundingClientRect: () => el.getBoundingClientRect() }
+      void tooltip?.open({ payload: node.text, anchor })
+    }
+
+    // The node a pointer at (x, y) on the page is on: the topmost dot under
+    // it, else the one whose edge is nearest.
+    const pick = (x: number, y: number) => {
+      if (drawn === undefined) return null
+      const { zoom } = viewport.get()
+      const at = viewport.toCanvas(x, y)
+      let under: string | null = null
+      let nearest: string | null = null
+      let least = PICK_WITHIN
+      for (const node of drawn.scene.nodes) {
+        const place = drawn.places.get(node.id) ?? node
+        const away =
+          Math.hypot(place.x - at.x, place.y - at.y) * zoom -
+          dotRadius(node, zoom)
+        if (away <= 0) under = node.id
+        else if (away <= least) {
+          if (away < least || nearest === null) nearest = node.id
+          least = away
+        }
+      }
+      return under ?? nearest
+    }
+
+    // Where the pointer last was, to pick again as the map moves under it.
+    let pointer: { readonly x: number; readonly y: number } | undefined
+    const hover = () => {
+      hovered =
+        pointer === undefined || gesture._tag === "Moving"
+          ? null
+          : pick(pointer.x, pointer.y)
+      activate()
+    }
+
+    const roving = createRovingFocus<MapCanvasState, { focus: boolean }>(
+      context,
+      {
+        slot: "node",
+        key: "focused",
+        preferred: ({ props }) => props.focus,
+        claims: (_state, { props }) => props.focus,
+        move: spatialMove({
+          rect: (el, key) => {
+            const at = drawn?.places.get(key)
+            return at === undefined
+              ? el.getBoundingClientRect()
+              : { left: at.x, right: at.x, top: at.y, bottom: at.y }
+          },
+        }),
+      }
+    )
+
+    let painted = context.store.get().viewport
+    context.onDestroy(
+      context.store.subscribe(() => {
+        const { viewport: now } = context.store.get()
+        if (now === painted) return
+        const zoomed = now.zoom !== painted.zoom
+        painted = now
+        if (zoomed) paint()
+        hover()
+      })
+    )
+
     // Ends the viewport's drag or pinch by `pointers`: it ends one only on
     // its pointer's own end.
     const cancel = (pointers: Iterable<number>) => {
@@ -98,7 +255,64 @@ export const mapCanvas = definePrimitive({
 
     return {
       viewport,
+      roving,
       fit: () => fit(),
+      // Takes up `scene` as rendered, none while it is laid out, and paints
+      // it: React's markup has none of what a frame writes.
+      draw(scene: Scene | undefined, searched: string | undefined) {
+        const world = context.element("world")
+        drawn =
+          scene && world
+            ? {
+                scene,
+                searched,
+                byId: new Map(scene.nodes.map((node) => [node.id, node])),
+                places: new Map(
+                  scene.nodes.map(({ id, x, y }) => [id, { x, y }])
+                ),
+                parts: Effect.runSync(mapParts(world)),
+              }
+            : undefined
+        if (keyed !== null && !drawn?.byId.has(keyed)) keyed = null
+        paint()
+        hover()
+      },
+      focus(id: string, event: Event) {
+        const node = drawn?.byId.get(id)
+        if (node === undefined || !isFocusFromKeyboard()) return
+        const { zoom } = viewport.get()
+        const { x, y } = drawn?.places.get(id) ?? node
+        const by = dotRadius(node, zoom) / zoom
+        viewport.reveal(
+          { left: x - by, right: x + by, top: y - by, bottom: y + by },
+          { padding: REVEAL_PADDING },
+          { reason: "focus-in", event }
+        )
+        // A mouse left resting on the map doesn't outrank the keyboard.
+        pointer = undefined
+        hovered = null
+        keyed = id
+        activate()
+      },
+      blur() {
+        keyed = null
+        activate()
+      },
+      press(id: string, event: KeyboardEvent) {
+        if (event.ctrlKey || event.metaKey || event.altKey) return false
+        if (event.key !== "Enter" && event.key !== " ") return false
+        event.preventDefault()
+        if (!event.repeat) context.options().onActivate?.(id)
+        return true
+      },
+      hover(event: PointerEvent) {
+        // A finger doesn't hover, and a browser repeats a move the mouse
+        // never made as what is under it moves.
+        if (event.pointerType === "touch") return
+        if (pointer?.x === event.clientX && pointer.y === event.clientY) return
+        pointer = { x: event.clientX, y: event.clientY }
+        hover()
+      },
       keydown(event: KeyboardEvent) {
         if (context.options().extent === undefined) return
         if (event.ctrlKey || event.metaKey || event.altKey) return
@@ -173,6 +387,7 @@ export const mapCanvas = definePrimitive({
         // hears this move too once it bubbles.
         viewport.pointerdown(press)
         gesture = { _tag: "Moving", pointers: new Set([press.pointerId]) }
+        hover()
       },
       pointerend(event: PointerEvent) {
         if (gesture._tag === "Pressed") {
@@ -193,11 +408,23 @@ export const mapCanvas = definePrimitive({
       // outside the frame: it ends on leaving.
       pointerleave() {
         if (gesture._tag === "Pressed") gesture = IDLE
+        pointer = undefined
+        hover()
       },
       click(event: MouseEvent) {
-        if (gesture._tag !== "Released") return
-        gesture = IDLE
-        event.stopPropagation()
+        if (gesture._tag === "Released") {
+          gesture = IDLE
+          event.stopPropagation()
+          return
+        }
+        if (drawn === undefined) return
+        // A screen reader's click is on a node, at no point on the page.
+        const on =
+          event.detail === 0 && event.target instanceof Element
+            ? event.target.closest<SVGElement>("[data-node]")?.dataset["node"]
+            : undefined
+        const id = on ?? pick(event.clientX, event.clientY)
+        if (id !== null) context.options().onActivate?.(id)
       },
     }
   },
@@ -215,7 +442,10 @@ export const mapCanvas = definePrimitive({
       // drag before a node hears it, wherever the browser sends it. React's
       // own wheel listener is passive, and the page would scroll.
       bind: (el, { api }) => {
-        const onMove = (event: PointerEvent) => api.pointermove(event)
+        const onMove = (event: PointerEvent) => {
+          api.pointermove(event)
+          api.hover(event)
+        }
         const onClick = (event: MouseEvent) => api.click(event)
         const onWheel = (event: WheelEvent) => api.wheel(event)
         el.addEventListener("pointermove", onMove, true)
@@ -227,6 +457,28 @@ export const mapCanvas = definePrimitive({
           el.removeEventListener("wheel", onWheel)
         }
       },
+    }),
+    world: slot({
+      live: live((state, { api }) => ({ style: api.viewport.style(state) })),
+    }),
+    node: slot<{ value: string; focus: boolean }>({
+      props: { value: "string", focus: "boolean" },
+      role: "button",
+      focus: "roving",
+      press: { none: "A click picks the nearest node, in the root's click." },
+      selects: selects({ focused: ({ key }) => [key, null] }),
+      attrs: (state, part) => ({
+        "data-node": part.key,
+        tabindex: part.api.roving.tabIndex(state, part),
+      }),
+      on: {
+        keydown: (event, { el, api, key }) => {
+          if (el && !api.press(key, event)) api.roving.keydown(event, el)
+        },
+        focus: (event, { api, key }) => api.focus(key, event),
+        blur: (_event, { api }) => api.blur(),
+      },
+      bind: (el, part) => part.api.roving.bind(el, part),
     }),
   }),
 })

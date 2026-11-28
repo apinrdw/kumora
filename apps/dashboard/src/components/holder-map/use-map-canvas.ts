@@ -1,30 +1,44 @@
-// The Holder map's frame (map-canvas.ts) as the map uses it: the viewport
-// drawn, refitted on a new layout, a resize or the Off list toggled. A
-// reload or revalidation of the same picture keeps it.
+// The Holder map's frame (map-canvas.ts) as the map uses it: refitted on a new
+// layout, a resize or the Off list toggled, and drawn anew with its scene. A
+// reload or revalidation of the same picture keeps its viewport.
 import type { CanvasRect } from "@ui-sdk/core"
 import { usePrimitive } from "@ui-sdk/react/primitive"
-import { useState } from "react"
+import { createTooltipController } from "@ui-sdk/react/tooltip"
+import { useLayoutEffect, useState } from "react"
 
 import type { Layout } from "@/lib/holder-map-layout"
 
-import { mapCanvas, UNFITTED } from "./map-canvas"
+import { mapCanvas } from "./map-canvas"
+import type { Scene } from "./map-scene"
 
 export function useMapCanvas({
   layout,
   extent,
   showOffList,
   width,
+  scene,
+  searched,
+  onActivate,
 }: {
   readonly layout: Layout | undefined
   readonly extent: CanvasRect | undefined
   readonly showOffList: boolean
   readonly width: number | undefined
+  readonly scene: Scene | undefined
+  readonly searched: string | undefined
+  readonly onActivate: (id: string) => void
 }) {
-  const [view, setView] = useState(UNFITTED)
+  const [tooltip] = useState(() => createTooltipController<string>())
   const canvas = usePrimitive(mapCanvas, {
     extent: width === undefined ? undefined : extent,
     fitOn: [layout, showOffList, width],
-    onViewportChange: setView,
+    tooltip,
+    onActivate,
   })
-  return { canvas, view }
+  // Before the browser paints what React rendered.
+  useLayoutEffect(
+    () => canvas.api.draw(scene, searched),
+    [canvas, scene, searched]
+  )
+  return { canvas, tooltip }
 }

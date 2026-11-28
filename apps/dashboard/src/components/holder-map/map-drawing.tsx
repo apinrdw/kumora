@@ -1,0 +1,153 @@
+// The Holder map's graph as one SVG in its frame's world (map-canvas.ts). It
+// renders what a frame never changes; `map-paint.ts` writes the rest, so a
+// pan, a zoom or a tween renders nothing here.
+// Decision: ui-sdk's Canvas behaviours draw the Holder map as one SVG
+// (apps/dashboard/docs/adr/0144-ui-sdk-canvas-draws-the-holder-map-as-one-svg.md)
+import { usePart } from "@ui-sdk/react/primitive"
+import { memo } from "react"
+
+import { mapCanvas } from "./map-canvas"
+import {
+  OFF_LIST_OPACITY,
+  type Scene,
+  type SceneNode,
+  SURFACE,
+} from "./map-scene"
+
+// An Off list dot's ring: 12 dashes round it, whatever its size.
+const RING_DASHES = {
+  pathLength: 24,
+  strokeDasharray: "1 1",
+  strokeLinecap: "round",
+} as const
+
+function Dot({ node }: { node: SceneNode }) {
+  if (node.look === "off list")
+    return (
+      <circle
+        fill={SURFACE}
+        stroke={node.color}
+        strokeOpacity={OFF_LIST_OPACITY + 0.2}
+        strokeWidth={1.5}
+        {...RING_DASHES}
+      />
+    )
+  return node.look === "outlined" ? (
+    <circle fill={SURFACE} stroke={node.color} strokeWidth={2} />
+  ) : (
+    <circle fill={node.color} stroke={SURFACE} strokeWidth={1} />
+  )
+}
+
+// Keeps its element, and the focus on it, from one scene to the next.
+const Node = memo(function Node({ node }: { node: SceneNode }) {
+  return usePart(
+    mapCanvas,
+    "node",
+    { value: node.id, focus: node.focus },
+    {
+      "aria-label": node.text.replaceAll("\n", ", "),
+      className: "cursor-pointer outline-none",
+      children: <Dot node={node} />,
+    },
+    "g"
+  )
+})
+
+const Links = memo(function Links({ scene }: { scene: Scene }) {
+  return (
+    <g aria-hidden fill="none" strokeLinecap="round">
+      {scene.links.map((link) => (
+        <path
+          key={link.id}
+          data-link={link.id}
+          stroke={link.color}
+          strokeOpacity={link.opacity}
+          strokeDasharray={link.dashed ? "3 3" : undefined}
+          vectorEffect="non-scaling-stroke"
+        />
+      ))}
+    </g>
+  )
+})
+
+const Texts = memo(function Texts({ scene }: { scene: Scene }) {
+  return (
+    <g
+      aria-hidden
+      className="pointer-events-none"
+      textAnchor="middle"
+      dominantBaseline="middle"
+    >
+      <g fontSize={10} fontWeight={650}>
+        {scene.nodes.map(
+          (node) =>
+            node.code !== undefined && (
+              <text
+                key={node.id}
+                data-code={node.id}
+                y={3.5}
+                fill={node.look === "filled" ? "var(--bg-canvas)" : node.color}
+              >
+                {node.code}
+              </text>
+            )
+        )}
+      </g>
+      <g fontSize={11} fontWeight={550} fill="var(--text-primary)">
+        {scene.nodes.map((node) => (
+          <text key={node.id} data-label={node.id}>
+            {node.label}
+          </text>
+        ))}
+      </g>
+    </g>
+  )
+})
+
+// The scene's parts, painted in this order: the links under the dots, and
+// every text over every dot.
+function World({ scene }: { scene: Scene }) {
+  return usePart(
+    mapCanvas,
+    "world",
+    {},
+    {
+      children: (
+        <>
+          <Links scene={scene} />
+          <g>
+            {scene.nodes.map((node) => (
+              <Node key={node.id} node={node} />
+            ))}
+          </g>
+          <circle
+            data-ring=""
+            aria-hidden
+            className="pointer-events-none"
+            fill="none"
+            stroke="var(--text-primary)"
+            strokeWidth={2}
+          />
+          <Texts scene={scene} />
+        </>
+      ),
+    },
+    "g"
+  )
+}
+
+// A group, not an image: an image's parts are hidden from a screen reader,
+// and its nodes take the focus.
+export function MapDrawing({ scene, label }: { scene: Scene; label: string }) {
+  return (
+    <svg
+      role="group"
+      aria-roledescription="chart"
+      aria-label={label}
+      className="block size-full"
+    >
+      <World scene={scene} />
+    </svg>
+  )
+}
