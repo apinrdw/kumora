@@ -14,6 +14,8 @@ interface Run {
   began: number | undefined
 }
 
+// The most nodes a scene eases its places or its emphasis at.
+export const MOST_EASED = 1_000
 // The most an ease is in at its first frame, in ms.
 const FIRST = 32
 

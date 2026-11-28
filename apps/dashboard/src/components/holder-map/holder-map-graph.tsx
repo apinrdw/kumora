@@ -126,6 +126,19 @@ function useShown(
   return { extent, searchedNode: shown.find(({ id }) => id === searched) }
 }
 
+// What the map draws: the focus, once laid out, and until then the one before
+// it, which takes no click or Enter.
+function usePicture(focus: Focus) {
+  const layout = useHolderMapLayout(focus.graph)
+  const [last, setLast] = useState<{ focus: Focus; layout: Layout }>()
+  if (layout === undefined) return { picture: last, busy: true }
+  if (last?.focus === focus && last.layout === layout)
+    return { picture: last, busy: false }
+  const picture = { focus, layout }
+  setLast(picture)
+  return { picture, busy: false }
+}
+
 export type HolderMapGraphProps = {
   focus: Focus
   // The page's Off list toggle, which hides the Off list holders' nodes.
@@ -143,10 +156,12 @@ export function HolderMapGraph({
   searched,
   onClearSearched,
 }: HolderMapGraphProps) {
-  const { graph, legend } = focus
   const frame = useRef<HTMLDivElement>(null)
   const width = useWidth(frame)
-  const layout = useHolderMapLayout(graph)
+  const { picture, busy } = usePicture(focus)
+  const layout = picture?.layout
+  const shown = picture?.focus ?? focus
+  const { graph, legend } = shown
   const { extent, searchedNode } = useShown(
     graph,
     layout,
@@ -165,14 +180,17 @@ export function HolderMapGraph({
     width,
     scene: drawn,
     searched: searchedNode?.id,
-    onActivate: (id) => {
-      const node = graph.nodes.find((each) => each.id === id)
-      if (node?.refocus !== undefined && !node.focus) onRefocus(node.refocus)
-    },
+    onActivate: busy
+      ? undefined
+      : (id) => {
+          const node = graph.nodes.find((each) => each.id === id)
+          if (node?.refocus !== undefined && !node.focus)
+            onRefocus(node.refocus)
+        },
   })
   const ariaLabel = useMemo(
-    () => Effect.runSync(mapLabel(focus, showOffList)),
-    [focus, showOffList]
+    () => Effect.runSync(mapLabel(shown, showOffList)),
+    [shown, showOffList]
   )
   const map = usePart(
     canvas,
@@ -184,7 +202,7 @@ export function HolderMapGraph({
         "relative cursor-grab touch-none overflow-clip select-none active:cursor-grabbing",
       style: { height: HEIGHT },
       children: drawn ? (
-        <MapDrawing scene={drawn} label={ariaLabel} />
+        <MapDrawing scene={drawn} label={ariaLabel} busy={busy} />
       ) : (
         <p className="flex h-full items-center justify-center text-[13px] text-muted-foreground">
           Laying out the map…

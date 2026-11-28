@@ -73,9 +73,15 @@ const Node = memo(function Node({ node }: { node: SceneNode }) {
   )
 })
 
+// Where what leaves fades out (map-leavers.ts): React renders nothing in it.
+function Leavers({ of }: { of: "node" | "code" | "label" | "link" }) {
+  return <g data-leaving={of} aria-hidden className="pointer-events-none" />
+}
+
 const Links = memo(function Links({ scene }: { scene: Scene }) {
   return (
     <g aria-hidden fill="none" strokeLinecap="round">
+      <Leavers of="link" />
       {scene.links.map((link) => (
         <path
           key={link.id}
@@ -98,6 +104,7 @@ const Texts = memo(function Texts({ scene }: { scene: Scene }) {
       dominantBaseline="middle"
     >
       <g fontSize={10} fontWeight={650}>
+        <Leavers of="code" />
         {scene.nodes.map(
           (node) =>
             node.code !== undefined && (
@@ -113,6 +120,7 @@ const Texts = memo(function Texts({ scene }: { scene: Scene }) {
         )}
       </g>
       <g fontSize={11} fontWeight={550} fill="var(--text-primary)">
+        <Leavers of="label" />
         {scene.nodes.map((node) => (
           <text key={node.id} data-label={node.id}>
             {node.label}
@@ -135,6 +143,7 @@ function World({ scene }: { scene: Scene }) {
         <>
           <Links scene={scene} />
           <g>
+            <Leavers of="node" />
             {scene.nodes.map((node) => (
               <Node key={node.id} node={node} />
             ))}
@@ -156,14 +165,24 @@ function World({ scene }: { scene: Scene }) {
 }
 
 // A group, not an image: an image's parts are hidden from a screen reader,
-// and its nodes take the focus.
-export function MapDrawing({ scene, label }: { scene: Scene; label: string }) {
+// and its nodes take the focus. `busy` while its next picture is laid out,
+// when its nodes refocus nothing.
+export function MapDrawing({
+  scene,
+  label,
+  busy,
+}: {
+  scene: Scene
+  label: string
+  busy: boolean
+}) {
   return (
     <svg
       role="group"
       aria-roledescription="chart"
       aria-label={label}
-      className="block size-full"
+      aria-busy={busy || undefined}
+      className="block size-full aria-busy:[&_[data-node]]:cursor-progress"
     >
       <World scene={scene} />
     </svg>

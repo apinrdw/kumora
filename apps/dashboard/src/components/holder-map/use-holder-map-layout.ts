@@ -51,7 +51,12 @@ export function useHolderMapLayout(graph: Graph): Layout | undefined {
           const current = job.current
           if (current?.worker !== worker || !current.busy) return
           job.current = { ...current, busy: false }
-          setAnswer({ key: current.key, layout: event.data.layout })
+          // One it has already, of a graph that came back, is kept: the same.
+          setAnswer((before) =>
+            before?.key === current.key
+              ? before
+              : { key: current.key, layout: event.data.layout }
+          )
         }
       )
       return worker

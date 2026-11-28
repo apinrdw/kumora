@@ -34,6 +34,9 @@ export interface Frame {
   readonly zoom: number
   // Where each node is drawn, by id.
   readonly places: ReadonlyMap<string, Place>
+  // How far each node and link still fading is in, as a morph has it
+  // (map-morph.ts).
+  readonly presence: ReadonlyMap<string, number>
   readonly emphasis: Emphasis
 }
 
@@ -73,8 +76,8 @@ export const mapParts = Effect.fnUntraced(function* (world: Element) {
   } satisfies MapParts as MapParts
 })
 
-// Its opacity, none of 1, as most are.
-const fade = (el: SVGElement | null | undefined, opacity: number) => {
+// Plain functions: called for every element of every frame.
+const writeOpacity = (el: SVGElement | null | undefined, opacity: number) => {
   if (opacity === 1) el?.removeAttribute("opacity")
   else el?.setAttribute("opacity", `${opacity}`)
 }
@@ -100,11 +103,14 @@ export const paintNodes = (
       const transform = `translate(${at.x} ${at.y}) scale(${1 / zoom})`
       const weight = emphasis.nodes.get(node.id) ?? 0
       const radius = dotRadius(node, zoom) + nodeRaise(weight)
+      const presence = frame.presence.get(node.id) ?? 1
       const group = parts.nodes.get(node.id)
       group?.setAttribute("transform", transform)
       group?.firstElementChild?.setAttribute("r", `${radius}`)
+      writeOpacity(group, presence)
       lowerBy(group, loweredBy(weight))
       const code = parts.codes.get(node.id)
+      writeOpacity(code, presence)
       if (codePrinted(node, zoom)) {
         code?.removeAttribute("display")
         code?.setAttribute("transform", transform)
@@ -119,7 +125,7 @@ export const paintNodes = (
         label?.removeAttribute("display")
         label?.setAttribute("transform", transform)
         label?.setAttribute("y", `${radius + LABEL_GAP}`)
-        fade(label, shown * labelFactor(weight))
+        writeOpacity(label, shown * labelFactor(weight) * presence)
       } else label?.setAttribute("display", "none")
     }
   })
@@ -138,6 +144,7 @@ export const paintLinks = (parts: MapParts, scene: Scene, frame: Frame) =>
       const width = linkWidth(link, frame.zoom) + linkRaise(weight)
       el.setAttribute("stroke-width", `${width}`)
       el.setAttribute("stroke-opacity", `${linkOpacity(link, weight)}`)
+      writeOpacity(el, frame.presence.get(link.id) ?? 1)
     }
   })
 
@@ -145,9 +152,10 @@ export const paintLinks = (parts: MapParts, scene: Scene, frame: Frame) =>
 export const paintRing = (
   parts: MapParts,
   node: SceneNode | undefined,
-  { zoom, places, emphasis }: Frame
+  frame: Frame
 ) =>
   Effect.sync(() => {
+    const { zoom, places, emphasis } = frame
     if (node === undefined) {
       parts.ring?.setAttribute("display", "none")
       return
@@ -161,5 +169,6 @@ export const paintRing = (
     const raise = nodeRaise(emphasis.nodes.get(node.id) ?? 0)
     const radius = dotRadius(node, zoom) + raise + RING_GAP
     parts.ring?.setAttribute("r", `${radius}`)
-    fade(parts.ring, emphasis.active.get(node.id) ?? 0)
+    const presence = frame.presence.get(node.id) ?? 1
+    writeOpacity(parts.ring, (emphasis.active.get(node.id) ?? 0) * presence)
   })

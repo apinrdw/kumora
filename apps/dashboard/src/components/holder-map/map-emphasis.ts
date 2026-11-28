@@ -6,13 +6,11 @@
 // (apps/dashboard/docs/adr/0144-ui-sdk-canvas-draws-the-holder-map-as-one-svg.md)
 import { Effect } from "effect"
 
-import type { FrameLoop } from "./frame-loop"
+import { type FrameLoop, MOST_EASED } from "./frame-loop"
 import type { Scene, SceneLink } from "./map-scene"
 
 // An ease of it, in ms: short, as a pointer crosses nodes on its way.
 const EASE = 200
-// The most nodes it eases; over them it jumps to its end.
-const MOST_EASED = 1_000
 // How faint the rest is drawn: a label's and a link's opacity. A dot's is
 // `dotFill`'s (map-drawing.tsx).
 const LOWERED_LABEL = 0.6
@@ -142,11 +140,6 @@ export const makeEmphasis = Effect.fnUntraced(function* (loop: FrameLoop) {
         },
         first || scene.nodes.length > MOST_EASED
       )
-    }),
-    // The map is unmounted: the next picture starts at its end.
-    clear: Effect.suspend(() => {
-      aimed = undefined
-      return ease.stop
     }),
   }
 })

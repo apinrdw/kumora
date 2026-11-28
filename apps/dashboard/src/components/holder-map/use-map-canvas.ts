@@ -26,7 +26,8 @@ export function useMapCanvas({
   readonly width: number | undefined
   readonly scene: Scene | undefined
   readonly searched: string | undefined
-  readonly onActivate: (id: string) => void
+  // None while its next picture is laid out.
+  readonly onActivate: ((id: string) => void) | undefined
 }) {
   const [tooltip] = useState(() => createTooltipController<string>())
   const canvas = usePrimitive(mapCanvas, {
@@ -37,8 +38,8 @@ export function useMapCanvas({
   })
   // Before the browser paints what React rendered.
   useLayoutEffect(
-    () => canvas.api.draw(scene, searched),
-    [canvas, scene, searched]
+    () => canvas.api.draw(scene && layout && { scene, layout, searched }),
+    [canvas, scene, layout, searched]
   )
   return { canvas, tooltip }
 }
