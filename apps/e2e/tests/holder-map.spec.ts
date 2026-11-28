@@ -808,6 +808,71 @@ test.describe.serial("Holder map", () => {
       )
     })
 
+    test("starts fitted, then eases its fits, zooms and reveals, unless motion is reduced", async ({
+      page,
+    }) => {
+      const world = '[data-slot="holder-map-canvas-world"]'
+      // Every transform the map was drawn at, frame by frame.
+      await page.addInitScript((selector) => {
+        const seen: Array<string> = []
+        Object.assign(window, { seen })
+        const look = () => {
+          const at = document.querySelector<SVGElement>(selector)?.style
+          if (at?.transform && at.transform !== seen.at(-1))
+            seen.push(at.transform)
+          requestAnimationFrame(look)
+        }
+        requestAnimationFrame(look)
+      }, world)
+      const seen = () =>
+        page.evaluate(() => Reflect.get(window, "seen") as Array<string>)
+      const drawn = () =>
+        page.locator(world).evaluate((el) => (el as SVGElement).style.transform)
+      // The frames `act` took the map through, once it is at rest.
+      const frames = async (act: () => Promise<void>) => {
+        const before = (await seen()).length
+        await act()
+        let last = ""
+        await expect
+          .poll(async () => {
+            const was = last
+            last = await drawn()
+            return last === was
+          })
+          .toBe(true)
+        return (await seen()).slice(before)
+      }
+      await page.goto(`${HOLDER_MAP}?stock=BSDE&day=2026-11-20`)
+      const map = mapOf(page, "BSDE", 7, 4, "1 other stock")
+      await expect(map).toBeVisible()
+      await page.waitForTimeout(500)
+      expect(await seen()).toHaveLength(1)
+
+      const fitted = await drawn()
+      const button = (name: string) => () =>
+        page.getByRole("button", { name }).click()
+      expect((await frames(button("Zoom in"))).length).toBeGreaterThan(2)
+      expect((await frames(button("Fit to view"))).length).toBeGreaterThan(2)
+      expect(await drawn()).toBe(fitted)
+
+      // A reveal brings the node in, its tooltip with it.
+      await tabStop(map).focus()
+      await frames(async () => {
+        for (let zoom = 0; zoom < 4; zoom++) await page.keyboard.press("+")
+      })
+      await page.keyboard.press("ArrowRight")
+      const revealed = await frames(() => page.keyboard.press("ArrowDown"))
+      expect(revealed.length).toBeGreaterThan(2)
+      const focused = await map.locator("[data-node]:focus").boundingBox()
+      const tooltip = await page.getByRole("tooltip").boundingBox()
+      if (focused === null || tooltip === null) throw new Error("not drawn")
+      const middle = (box: typeof focused) => box.x + box.width / 2
+      expect(Math.abs(middle(focused) - middle(tooltip))).toBeLessThan(3)
+
+      await page.emulateMedia({ reducedMotion: "reduce" })
+      expect(await frames(() => page.keyboard.press("0"))).toEqual([fitted])
+    })
+
     test("focuses a custodian from a stock's side panel, the search and the URL", async ({
       page,
     }) => {
