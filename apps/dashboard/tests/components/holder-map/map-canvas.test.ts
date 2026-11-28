@@ -1,8 +1,16 @@
 // @vitest-environment happy-dom
 import { mount } from "@ui-sdk/core/testing"
-import { afterEach, expect, test, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 
 import { mapCanvas } from "@/components/holder-map/map-canvas"
+
+import {
+  holdFrames,
+  passes,
+  prefersReducedMotion,
+  releaseFrames,
+  SETTLED,
+} from "./motion"
 
 // The frame's place on the page, so a pointer's page point isn't its point
 // in the frame.
@@ -12,12 +20,19 @@ const EXTENT = { left: -100, top: -50, right: 100, bottom: 50 }
 const FITTED = { x: 200, y: 100, zoom: 2 }
 
 let unmount: (() => void) | undefined
-afterEach(() => unmount?.())
+// Every ease at its end: the gestures below are of a map at rest.
+beforeEach(() => {
+  prefersReducedMotion(true)
+})
+afterEach(() => {
+  unmount?.()
+  releaseFrames()
+})
 
 // The frame with a node in it, fitted, as the map draws it: `reached` hears
 // the clicks that reach the node.
 const mountMap = (extent: typeof EXTENT | undefined = EXTENT) => {
-  const view = mount(mapCanvas, { extent }, "<root></root>")
+  const view = mount(mapCanvas, { extent }, "<root><world></world></root>")
   unmount = view.unmount
   const { root } = view
   root.getBoundingClientRect = () =>
@@ -31,6 +46,7 @@ const mountMap = (extent: typeof EXTENT | undefined = EXTENT) => {
   const reached = vi.fn<() => void>()
   node.addEventListener("click", reached)
   view.api.fit()
+  view.api.draw({ nodes: [], links: [] }, undefined)
   // A pointer event on the node, at (x, y) in the frame.
   const pointer = (
     type: string,
@@ -311,4 +327,219 @@ test("a map still laying out takes no gesture, and lets the page scroll", () => 
   view.api.fit()
   expect(event.defaultPrevented).toBe(false)
   expect(view.state.viewport).toEqual(before)
+})
+
+describe("an ease", () => {
+  beforeEach(() => {
+    holdFrames()
+  })
+
+  // Zoomed off its fit by a wheel, which is direct.
+  const zoomed = () => {
+    const map = mountMap()
+    map.wheel({ deltaY: -400 })
+    return { map, from: map.viewport() }
+  }
+  // Part of the way through the ease of a key's zoom.
+  const easing = () => {
+    const map = mountMap()
+    map.key("+")
+    passes(100)
+    const shown = map.viewport()
+    expect(shown.zoom).toBeGreaterThan(FITTED.zoom)
+    return { map, shown }
+  }
+  // Where a wheel zooms, in the frame.
+  const POINTER = [100, 50] as const
+
+  test("fits from the viewport shown, frame by frame", () => {
+    const { map, from } = zoomed()
+    map.key("0")
+    expect(map.viewport()).toEqual(from)
+    let before = from.zoom
+    for (let frame = 0; frame < 8; frame++) {
+      passes(32)
+      const { zoom } = map.viewport()
+      expect(zoom).toBeLessThan(before)
+      expect(zoom).toBeGreaterThan(FITTED.zoom)
+      before = zoom
+    }
+    passes(SETTLED)
+    expect(map.viewport()).toEqual(FITTED)
+  })
+
+  test("a button zooms round the centre throughout", () => {
+    const map = mountMap()
+    const centre = under(map.viewport(), [200, 100])
+    map.api.goal.zoomBy(1.5)
+    for (let frame = 0; frame < 30; frame++) {
+      passes(16)
+      const [x, y] = under(map.viewport(), [200, 100])
+      expect(x).toBeCloseTo(centre[0] ?? NaN)
+      expect(y).toBeCloseTo(centre[1] ?? NaN)
+    }
+    expect(map.viewport().zoom).toBeCloseTo(3)
+  })
+
+  test("takes no wheel, drag or pinch: each moves the map at once", () => {
+    const map = mountMap()
+    map.wheel({ deltaY: -100 })
+    map.drag([100, 100], [160, 90])
+    map.pointer("pointerdown", [150, 100], first)
+    map.pointer("pointerdown", [250, 100], second)
+    map.pointer("pointermove", [350, 100], second)
+    const at = map.viewport()
+    expect(at.zoom).toBeCloseTo(4 * Math.exp(0.15))
+    passes(SETTLED)
+    expect(map.viewport()).toEqual(at)
+  })
+
+  test("adds a zoom up on the one still easing", () => {
+    const map = mountMap()
+    map.api.goal.zoomBy(1.5)
+    passes(50)
+    map.api.goal.zoomBy(1.5)
+    passes(SETTLED)
+    expect(map.viewport().zoom).toBeCloseTo(2 * 1.5 * 1.5)
+  })
+
+  test("a zoom key announces the zoom it goes to", () => {
+    const map = mountMap()
+    map.key("+")
+    expect(map.announced.at(-1)).toBe("Zoom 250%")
+  })
+
+  test("goes on from the viewport shown when another starts", () => {
+    const { map, shown } = easing()
+    map.key("0")
+    expect(map.viewport()).toEqual(shown)
+    passes(16)
+    expect(map.viewport().zoom).toBeLessThan(shown.zoom)
+    expect(map.viewport().zoom).toBeGreaterThan(FITTED.zoom)
+    passes(SETTLED)
+    expect(map.viewport()).toEqual(FITTED)
+  })
+
+  test("still moves when one starts each frame, as a resize does", () => {
+    const map = mountMap()
+    for (let frame = 0; frame < 20; frame++) {
+      map.api.goal.panBy(10, 0)
+      passes(16)
+    }
+    expect(map.viewport().x).toBeGreaterThan(FITTED.x + 100)
+  })
+
+  test("a wheel interrupts it, zooming from the viewport shown", () => {
+    const { map, shown } = easing()
+    map.wheel({ deltaY: -100 })
+    const at = map.viewport()
+    expect(at.zoom).toBeCloseTo(shown.zoom * Math.exp(0.15))
+    const before = under(shown, POINTER)
+    expect(under(at, POINTER)[0]).toBeCloseTo(before[0] ?? NaN)
+    passes(SETTLED)
+    expect(map.viewport()).toEqual(at)
+    // A zoom after it starts from there too, not from where it was going.
+    map.api.goal.zoomBy(2)
+    passes(SETTLED)
+    expect(map.viewport().zoom).toBeCloseTo(at.zoom * 2)
+  })
+
+  test("a wheel that can zoom no further interrupts it too", () => {
+    const map = mountMap()
+    map.api.viewport.zoomBy(1e9)
+    map.api.goal.panBy(100, 0)
+    passes(100)
+    const shown = map.viewport()
+    map.wheel({ deltaY: -100 })
+    passes(SETTLED)
+    expect(map.viewport()).toEqual(shown)
+  })
+
+  test("a drag interrupts it, panning from the viewport shown", () => {
+    const { map, shown } = easing()
+    map.pointer("pointerdown", [100, 100])
+    map.pointer("pointermove", [160, 90])
+    const at = { ...shown, x: shown.x + 60, y: shown.y - 10 }
+    expect(map.viewport()).toEqual(at)
+    passes(SETTLED)
+    expect(map.viewport()).toEqual(at)
+  })
+
+  test("a press within the click slop lets it finish", () => {
+    const { map, shown } = easing()
+    map.drag([100, 100], [102, 102])
+    passes(SETTLED)
+    expect(map.viewport().zoom).toBeGreaterThan(shown.zoom)
+  })
+
+  test("a pinch interrupts it as its second finger lands", () => {
+    const { map, shown } = easing()
+    map.pointer("pointerdown", [150, 100], first)
+    map.pointer("pointerdown", [250, 100], second)
+    passes(SETTLED)
+    expect(map.viewport()).toEqual(shown)
+    map.pointer("pointermove", [350, 100], second)
+    expect(map.viewport().zoom).toBeCloseTo(shown.zoom * 2)
+  })
+
+  test.for([100, SETTLED])(
+    "a drag holding through one for %i ms goes on from where it had come",
+    (ms) => {
+      const map = mountMap()
+      map.pointer("pointerdown", [100, 100])
+      map.pointer("pointermove", [150, 100])
+      map.key("+")
+      passes(ms)
+      const shown = map.viewport()
+      expect(shown.zoom).toBeGreaterThan(FITTED.zoom)
+      map.pointer("pointermove", [160, 110])
+      const at = { ...shown, x: shown.x + 10, y: shown.y + 10 }
+      expect(map.viewport()).toEqual(at)
+      map.pointer("pointermove", [170, 110])
+      expect(map.viewport()).toEqual({ ...at, x: at.x + 10 })
+      map.pointer("pointerup", [170, 110])
+      expect(map.click()).toBe(0)
+      passes(SETTLED)
+      expect(map.viewport()).toEqual({ ...at, x: at.x + 10 })
+    }
+  )
+
+  test("a pinch holding through one goes on from where it had come", () => {
+    const map = mountMap()
+    map.pointer("pointerdown", [150, 100], first)
+    map.pointer("pointerdown", [250, 100], second)
+    map.pointer("pointermove", [350, 100], second)
+    map.key("0")
+    passes(100)
+    const shown = map.viewport()
+    // 200 px apart, now 300.
+    map.pointer("pointermove", [450, 100], second)
+    expect(map.viewport().zoom).toBeCloseTo(shown.zoom * 1.5)
+    map.pointer("pointerup", [450, 100], second)
+    map.pointer("pointerup", [150, 100], first)
+    expect(map.click()).toBe(0)
+  })
+
+  test("jumps to its end under reduced motion, even part of the way", () => {
+    const { map, from } = zoomed()
+    prefersReducedMotion(true)
+    map.key("0")
+    expect(map.viewport()).toEqual(FITTED)
+    prefersReducedMotion(false)
+    map.wheel({ deltaY: -400 })
+    map.key("0")
+    passes(50)
+    expect(map.viewport().zoom).toBeLessThan(from.zoom)
+    prefersReducedMotion(true)
+    passes(16)
+    expect(map.viewport()).toEqual(FITTED)
+  })
+
+  test("stops with its map", () => {
+    const { map } = easing()
+    expect(vi.getTimerCount()).toBe(1)
+    map.unmount()
+    unmount = undefined
+    expect(vi.getTimerCount()).toBe(0)
+  })
 })

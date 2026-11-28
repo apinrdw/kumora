@@ -11,9 +11,16 @@ import { holderMapView } from "@/lib/holder-map"
 import type { MapNode, Refocus } from "@/lib/holder-map-graph"
 import { fitExtent, type Layout } from "@/lib/holder-map-layout"
 
+import {
+  holdFrames,
+  passes,
+  prefersReducedMotion,
+  releaseFrames,
+} from "./motion"
+
 // The layout the worker would give, set below: the focus at the centre,
 // each other node further out to the right.
-const mocks = vi.hoisted((): { layout: Layout } => ({
+const mocks = vi.hoisted((): { layout: Layout | undefined } => ({
   layout: { positions: {} },
 }))
 
@@ -112,7 +119,7 @@ const drawn = () => {
 
 // What of the layout the map last showed, side to side or top to bottom.
 const fits = (shown: ReadonlyArray<MapNode>) => {
-  const extent = Effect.runSync(fitExtent(mocks.layout, shown))
+  const extent = Effect.runSync(fitExtent(mocks.layout ?? LAYOUT, shown))
   const zoom = Math.min(
     width / (extent.right - extent.left),
     HEIGHT / (extent.bottom - extent.top)
@@ -128,6 +135,8 @@ const listed = nodes.filter(({ offList }) => !offList)
 let root: Root
 let host: HTMLElement
 beforeEach(() => {
+  // Every ease at its end, but where a test lets its frames pass.
+  prefersReducedMotion(true)
   mocks.layout = LAYOUT
   width = 800
   host = document.createElement("div")
@@ -141,6 +150,7 @@ afterEach(async () => {
   onRefocus.mockClear()
   await act(async () => root.unmount())
   host.remove()
+  releaseFrames()
 })
 
 const onRefocus = vi.fn<(refocus: Refocus) => void>()
@@ -224,7 +234,7 @@ describe("HolderMapGraph's viewport", () => {
       ),
     }
     const span = (shown: ReadonlyArray<MapNode>) =>
-      Effect.runSync(fitExtent(mocks.layout, shown))
+      Effect.runSync(fitExtent(mocks.layout ?? LAYOUT, shown))
     expect(span(listed)).toEqual(span(nodes))
     await render(true)
     await press("Zoom in")
@@ -493,5 +503,126 @@ describe("HolderMapGraph's keyboard", () => {
     expect(inView()).toBe(true)
     await key("0")
     expect(drawn()).toEqual(fits(nodes))
+  })
+})
+
+describe("HolderMapGraph's eases", () => {
+  beforeEach(() => {
+    holdFrames()
+  })
+
+  // The zoom drawn, frame by frame, until the map is at rest.
+  const zooms = async () => {
+    const seen: Array<number> = []
+    for (let frame = 0; frame < 30; frame++) {
+      await act(async () => {
+        passes(16)
+      })
+      seen.push(drawn().zoom)
+    }
+    return seen
+  }
+  // That they glide from one to another: neither end at once.
+  const glides = (seen: ReadonlyArray<number>, from: number, to: number) => {
+    const between = new Set(
+      seen.filter((zoom) => (zoom - from) * (zoom - to) < 0)
+    )
+    expect(between.size).toBeGreaterThan(5)
+  }
+
+  test("starts fitted, and is fitted at once when it is laid out anew", async () => {
+    await render(true)
+    expect(drawn()).toEqual(fits(nodes))
+    await press("Zoom in")
+    await zooms()
+    // Laid out to the same fit it was on its way to.
+    await press("Fit to view")
+    await act(async () => {
+      passes(50)
+    })
+    expect(drawn()).not.toEqual(fits(nodes))
+    mocks.layout = undefined
+    await render(true)
+    mocks.layout = { positions: { ...LAYOUT.positions } }
+    await render(true)
+    expect(drawn()).toEqual(fits(nodes))
+  })
+
+  test("eases the zoom buttons and Fit to view", async () => {
+    await render(true)
+    const { zoom } = drawn()
+    await press("Zoom in")
+    expect(drawn().zoom).toBe(zoom)
+    glides(await zooms(), zoom, zoom * 1.5)
+    expect(drawn().zoom).toBeCloseTo(zoom * 1.5)
+    await press("Fit to view")
+    glides(await zooms(), zoom * 1.5, zoom)
+    expect(drawn()).toEqual(fits(nodes))
+  })
+
+  test("eases the refit on a resize, and on the Off list toggle", async () => {
+    await render(true)
+    const wide = drawn()
+    await resize(300)
+    expect(drawn()).toEqual(wide)
+    glides(await zooms(), wide.zoom, (wide.zoom * 300) / 800)
+    expect(drawn()).toEqual(fits(nodes))
+    const all = drawn()
+    await render(false)
+    expect(drawn()).toEqual(all)
+    const seen = await zooms()
+    expect(drawn()).toEqual(fits(listed))
+    glides(seen, all.zoom, drawn().zoom)
+  })
+
+  test("eases the reveal of a node focused", async () => {
+    await render(true)
+    await tabIn()
+    for (let zoom = 0; zoom < 4; zoom++) await key("+")
+    await zooms()
+    await key("ArrowRight")
+    await zooms()
+    await key("ArrowRight")
+    const { x } = drawn()
+    const seen = new Set<number | undefined>()
+    for (let frame = 0; frame < 30; frame++) {
+      await act(async () => {
+        passes(16)
+      })
+      seen.add(drawn().x)
+    }
+    expect(seen.size).toBeGreaterThan(5)
+    expect(drawn().x).not.toBe(x)
+    const centre = onScreen(nodeOf(focusedNode() ?? "")).x
+    expect(centre).toBeGreaterThan(0)
+    expect(centre).toBeLessThan(width)
+  })
+
+  test("keeps the dots, labels and links their sizes on screen throughout", async () => {
+    await render(true)
+    for (let zoom = 0; zoom < 12; zoom++) await press("Zoom out")
+    for (let frame = 0; frame < 30; frame++) {
+      await act(async () => {
+        passes(16)
+      })
+      const { zoom } = drawn()
+      expect(onScreen(nodeOf(BSDE)).scale).toBeCloseTo(1)
+      expect(
+        onScreen(host.querySelector(`[data-label="${DJONI}"]`)).scale
+      ).toBeCloseTo(1)
+      const node = nodes.find(({ id }) => id === BSDE)
+      expect(radiusOf(BSDE)).toBeCloseTo(
+        Math.max(13, (node?.radius ?? NaN) * zoom)
+      )
+      const link = focus?.graph.links.find(({ target }) => target === BSDE)
+      expect(
+        Number(
+          host
+            .querySelector(`[data-link="${DJONI}->${BSDE}"]`)
+            ?.getAttribute("stroke-width")
+        )
+      ).toBeCloseTo(Math.max(0.5, (link?.width ?? NaN) * zoom))
+    }
+    expect(drawn().zoom).toBeLessThan(0.1)
   })
 })

@@ -203,7 +203,7 @@ export function HolderMapGraph({
           <ToolbarButton
             aria-label="Zoom in"
             disabled={!drawn}
-            onClick={() => canvas.api.viewport.zoomBy(BUTTON_ZOOM)}
+            onClick={() => canvas.api.goal.zoomBy(BUTTON_ZOOM)}
             render={
               <KButton
                 variant="secondary"
@@ -216,7 +216,7 @@ export function HolderMapGraph({
           <ToolbarButton
             aria-label="Zoom out"
             disabled={!drawn}
-            onClick={() => canvas.api.viewport.zoomBy(1 / BUTTON_ZOOM)}
+            onClick={() => canvas.api.goal.zoomBy(1 / BUTTON_ZOOM)}
             render={
               <KButton
                 variant="secondary"
