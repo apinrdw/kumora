@@ -7,6 +7,7 @@ import { decorative } from "@tanstack/charts/mark/decorative"
 import { scaleLinear } from "@tanstack/charts/scales/linear"
 import { tooltip } from "@tanstack/charts/tooltip"
 import { portal } from "@tanstack/charts/tooltip/portal"
+import type { Viewport } from "@ui-sdk/core"
 import { Effect } from "effect"
 
 import { percentChangeText, percentOf } from "@/components/stocks/holder-cells"
@@ -21,7 +22,6 @@ import {
   ORIGIN_LABEL,
 } from "@/lib/holder-map-graph"
 import type { Layout } from "@/lib/holder-map-layout"
-import { type Viewport, viewportDomains } from "@/lib/holder-map-viewport"
 import { dayDateLabel, monthLabel } from "@/lib/stock-page-display"
 
 type Graph = NonNullable<HolderMapView["focus"]>["graph"]
@@ -138,7 +138,7 @@ const placed = (
           : node.kind === "custodian"
             ? CUSTODIAN_COLOR
             : ORIGIN_COLOR[node.origin ?? "unknown"]
-      const r = node.radius / view.unit
+      const r = node.radius * view.zoom
       return [
         {
           ...node,
@@ -154,7 +154,7 @@ const placed = (
       const target = byId.get(each.target)
       if (source === undefined || target === undefined) return []
       const ends = { x1: source.x, y1: source.y, x2: target.x, y2: target.y }
-      return [{ ...each, ...ends, strokeWidth: each.width / view.unit }]
+      return [{ ...each, ...ends, strokeWidth: each.width * view.zoom }]
     })
     return { nodes, links }
   })
@@ -229,7 +229,7 @@ export const printedInside = Effect.fnUntraced(function* (
 // An Off list holder's dashed ring: every other chord of a polygon round
 // its dot, in layout units, so it zooms with the dot.
 const RING_CHORDS = 24
-const rings = (nodes: ReadonlyArray<NodeRow>, unit: number) =>
+const rings = (nodes: ReadonlyArray<NodeRow>, zoom: number) =>
   Effect.sync(() =>
     nodes
       .filter(({ offList }) => offList)
@@ -239,10 +239,10 @@ const rings = (nodes: ReadonlyArray<NodeRow>, unit: number) =>
           const to = from + (2 * Math.PI) / RING_CHORDS
           return {
             id: `${node.id} ring ${index}`,
-            x1: node.x + node.r * unit * Math.cos(from),
-            y1: node.y + node.r * unit * Math.sin(from),
-            x2: node.x + node.r * unit * Math.cos(to),
-            y2: node.y + node.r * unit * Math.sin(to),
+            x1: node.x + (node.r / zoom) * Math.cos(from),
+            y1: node.y + (node.r / zoom) * Math.sin(from),
+            x2: node.x + (node.r / zoom) * Math.cos(to),
+            y2: node.y + (node.r / zoom) * Math.sin(to),
           }
         })
       )
@@ -261,7 +261,6 @@ export const mapDefinition = Effect.fnUntraced(function* (options: {
 }) {
   const { graph, layout, view, size, hovered, searched, showOffList, nodeOf } =
     options
-  const domains = yield* viewportDomains(view, size)
   const { nodes, links } = yield* placed(graph, layout, view, showOffList)
   const held = links.flatMap((each) =>
     each.move === undefined || each.move === "off list"
@@ -327,7 +326,7 @@ export const mapDefinition = Effect.fnUntraced(function* (options: {
       ),
       ...(yield* dots(nodes)),
       decorative(
-        link(yield* rings(nodes, view.unit), {
+        link(yield* rings(nodes, view.zoom), {
           x1: "x1",
           y1: "y1",
           x2: "x2",
@@ -368,10 +367,19 @@ export const mapDefinition = Effect.fnUntraced(function* (options: {
       ),
     ],
     scales: {
-      x: { scale: scaleLinear().domain(domains.x), axis: false },
+      x: {
+        scale: scaleLinear().domain([
+          -view.x / view.zoom,
+          (size.width - view.x) / view.zoom,
+        ]),
+        axis: false,
+      },
       // Layout y runs down, as the screen does.
       y: {
-        scale: scaleLinear().domain(domains.y),
+        scale: scaleLinear().domain([
+          -view.y / view.zoom,
+          (size.height - view.y) / view.zoom,
+        ]),
         axis: false,
         reverse: true,
       },

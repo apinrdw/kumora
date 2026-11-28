@@ -5,6 +5,7 @@
 // other node starts at a seeded place on a ring, in the graph's order, so a
 // reload of one focus and day gives the same picture.
 import { forceLayout } from "@tanstack/charts/network/force"
+import type { CanvasRect } from "@ui-sdk/core"
 import { Effect } from "effect"
 
 // What the layout needs of a node and a link.
@@ -44,11 +45,6 @@ export const layoutInputOf = (graph: LayoutGraph) =>
 
 export interface Layout {
   readonly positions: Readonly<Record<string, { x: number; y: number }>>
-}
-
-export interface Extent {
-  readonly x: readonly [number, number]
-  readonly y: readonly [number, number]
 }
 
 // The seeded ring's radius, the gap a link keeps between its dots, the
@@ -109,7 +105,7 @@ export const fitExtent = (
   layout: Layout,
   nodes: ReadonlyArray<{ readonly id: string; readonly radius: number }>
 ) =>
-  Effect.sync((): Extent => {
+  Effect.sync((): CanvasRect => {
     let x0 = Infinity
     let x1 = -Infinity
     let y0 = Infinity
@@ -124,7 +120,9 @@ export const fitExtent = (
     }
     if (x0 > x1) x0 = x1 = y0 = y1 = 0
     return {
-      x: [x0 - MARGIN, x1 + MARGIN],
-      y: [y0 - MARGIN, y1 + MARGIN],
+      left: x0 - MARGIN,
+      top: y0 - MARGIN,
+      right: x1 + MARGIN,
+      bottom: y1 + MARGIN,
     }
   })

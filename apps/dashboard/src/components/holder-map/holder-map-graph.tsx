@@ -1,8 +1,8 @@
 // The Holder map's graph (spec apinrdw/kumora#733, "Rendering";
 // apinrdw/kumora#735): the view model's nodes and links, laid out in a web
 // worker, drawn with TanStack Charts, links and dots on Canvas and labels
-// in SVG. The page pans and zooms both axes itself, since the library zooms
-// x only, and a click on a node refocuses the map on it.
+// in SVG, over the viewport its frame pans and zooms (map-canvas.ts). A
+// click on a node refocuses the map on it.
 import type { ChartPoint } from "@tanstack/charts"
 import { Chart } from "@tanstack/charts/react"
 import { IconFocusCentered, IconMinus, IconPlus } from "@tabler/icons-react"
@@ -17,6 +17,7 @@ import {
   useState,
 } from "react"
 
+import { usePart } from "@ui-sdk/react/primitive"
 import { Toolbar, ToolbarButton } from "@ui-sdk/react/toolbar"
 import { KButton } from "@/components/k/button"
 import type { HolderMapView } from "@/lib/holder-map"
@@ -36,7 +37,7 @@ import {
   STOCK_COLOR,
 } from "./map-definition"
 import { useHolderMapLayout } from "./use-holder-map-layout"
-import { useMapViewport } from "./use-map-viewport"
+import { useMapCanvas } from "./use-map-canvas"
 
 type Focus = NonNullable<HolderMapView["focus"]>
 
@@ -154,8 +155,7 @@ export function HolderMapGraph({
     showOffList,
     searched
   )
-  const viewport = useMapViewport(frame, extent, size)
-  const { view } = viewport
+  const { canvas, view } = useMapCanvas({ layout, extent, showOffList, width })
   const [hovered, setHovered] = useState<string>()
   const nodeById = useMemo(
     () => new Map(graph.nodes.map((node) => [node.id, node])),
@@ -172,7 +172,6 @@ export function HolderMapGraph({
   const definition = useMemo(
     () =>
       layout &&
-      view &&
       size &&
       Effect.runSync(
         mapDefinition({
@@ -192,6 +191,37 @@ export function HolderMapGraph({
     () => Effect.runSync(mapLabel(focus, showOffList)),
     [focus, showOffList]
   )
+  const map = usePart(
+    canvas,
+    "root",
+    {},
+    {
+      ref: frame,
+      className:
+        "relative cursor-grab touch-none overflow-clip select-none active:cursor-grabbing",
+      style: { height: HEIGHT },
+      children: definition ? (
+        <Chart
+          definition={definition}
+          ariaLabel={ariaLabel}
+          height={HEIGHT}
+          onFocusChange={(point: ChartPoint | null) =>
+            setHovered(nodeOf(point?.datum)?.id)
+          }
+          onSelect={(point) => {
+            const node = nodeOf(point?.datum)
+            if (node?.refocus !== undefined && !node.focus)
+              onRefocus(node.refocus)
+          }}
+        />
+      ) : (
+        <p className="flex h-full items-center justify-center text-[13px] text-muted-foreground">
+          Laying out the map…
+        </p>
+      ),
+    },
+    "div"
+  )
   return (
     <section aria-labelledby="holder-map-graph" className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -202,7 +232,7 @@ export function HolderMapGraph({
           <ToolbarButton
             aria-label="Zoom in"
             disabled={!definition}
-            onClick={() => viewport.zoom(BUTTON_ZOOM)}
+            onClick={() => canvas.api.viewport.zoomBy(BUTTON_ZOOM)}
             render={
               <KButton
                 variant="secondary"
@@ -215,7 +245,7 @@ export function HolderMapGraph({
           <ToolbarButton
             aria-label="Zoom out"
             disabled={!definition}
-            onClick={() => viewport.zoom(1 / BUTTON_ZOOM)}
+            onClick={() => canvas.api.viewport.zoomBy(1 / BUTTON_ZOOM)}
             render={
               <KButton
                 variant="secondary"
@@ -227,7 +257,7 @@ export function HolderMapGraph({
           />
           <ToolbarButton
             disabled={!definition}
-            onClick={viewport.fit}
+            onClick={() => canvas.api.fit()}
             render={
               <KButton
                 variant="secondary"
@@ -268,31 +298,8 @@ export function HolderMapGraph({
           </KButton>
         </p>
       )}
-      <div
-        ref={frame}
-        className="relative cursor-grab touch-none overflow-hidden rounded-md border border-border select-none active:cursor-grabbing"
-        style={{ height: HEIGHT }}
-        {...viewport.frameHandlers}
-      >
-        {definition ? (
-          <Chart
-            definition={definition}
-            ariaLabel={ariaLabel}
-            height={HEIGHT}
-            onFocusChange={(point: ChartPoint | null) =>
-              setHovered(nodeOf(point?.datum)?.id)
-            }
-            onSelect={(point) => {
-              const node = nodeOf(point?.datum)
-              if (node?.refocus !== undefined && !node.focus)
-                onRefocus(node.refocus)
-            }}
-          />
-        ) : (
-          <p className="flex h-full items-center justify-center text-[13px] text-muted-foreground">
-            Laying out the map…
-          </p>
-        )}
+      <div className="overflow-hidden rounded-md border border-border">
+        {map}
       </div>
       <Legend entries={legend} />
     </section>

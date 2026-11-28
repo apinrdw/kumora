@@ -176,21 +176,21 @@ describe("printedInside", () => {
       "holder:PERINTIS": { x: 40, y: 0 },
     },
   }
-  const printed = (unit: number) =>
+  const printed = (zoom: number) =>
     Effect.map(
-      printedInside(graph, layout, { cx: 0, cy: 0, unit }, true),
+      printedInside(graph, layout, { x: 0, y: 0, zoom }, true),
       (nodes) => nodes.map(({ id, inside }) => [id, inside])
     )
 
   it.effect("prints a stock's code however far the map is zoomed out", () =>
     Effect.gen(function* () {
-      expect(yield* printed(4)).toEqual([["stock:BSDE", "BSDE"]])
+      expect(yield* printed(0.25)).toEqual([["stock:BSDE", "BSDE"]])
     })
   )
 
   it.effect("prints a holder's type once zoomed in to fit it", () =>
     Effect.gen(function* () {
-      expect(yield* printed(0.25)).toEqual([
+      expect(yield* printed(4)).toEqual([
         ["stock:BSDE", "BSDE"],
         ["holder:PERINTIS", "CP"],
       ])
@@ -219,7 +219,7 @@ describe("mapDefinition", () => {
       yield* mapDefinition({
         graph,
         layout,
-        view: { cx: 150, cy: 100, unit: 1 },
+        view: { x: 250, y: 200, zoom: 1 },
         size: { width: 800, height: 600 },
         hovered: undefined,
         searched: undefined,
