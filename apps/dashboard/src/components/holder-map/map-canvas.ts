@@ -22,8 +22,11 @@ import type { TooltipController } from "@ui-sdk/core/tooltip"
 import { Effect } from "effect"
 
 import { CLICK_SLOP } from "@/lib/bubble-drag"
+import type { Layout } from "@/lib/holder-map-layout"
 
 import { makeFrameLoop } from "./frame-loop"
+import { putUpLeavers } from "./map-leavers"
+import { jumps, morphOf, type Shown } from "./map-morph"
 import {
   type Frame,
   type MapParts,
@@ -31,7 +34,6 @@ import {
   paintLinks,
   paintNodes,
   paintRing,
-  type Place,
 } from "./map-paint"
 import { dotRadius, type Scene, type SceneNode } from "./map-scene"
 
@@ -44,7 +46,7 @@ const MAX_ZOOM = 100
 const PICK_WITHIN = 48
 // The room a reveal leaves round a dot, in px.
 const REVEAL_PADDING = 32
-// An ease of the viewport, in ms.
+// An ease of the viewport, and a morph, in ms.
 const EASE = 300
 
 type MapCanvasOptions = {
@@ -84,16 +86,27 @@ type MapCanvasState = {
   active: string | null
 }
 
-// A scene as drawn now: its nodes by id, where each is, and the elements
-// they are painted on.
-type Drawn = {
+// What the map is told to draw.
+type Picture = {
   readonly scene: Scene
+  readonly layout: Layout
   // The node a search picked.
   readonly searched: string | undefined
-  readonly byId: ReadonlyMap<string, SceneNode>
-  readonly places: ReadonlyMap<string, Place>
-  readonly parts: MapParts
 }
+
+// A picture as drawn now, on its way from the one before: its nodes by id,
+// where each is and how far in, and the elements they are painted on; and
+// those of what still leaves.
+type Drawn = Picture &
+  Shown & {
+    readonly byId: ReadonlyMap<string, SceneNode>
+    readonly parts: MapParts
+    readonly leaving: Scene
+    readonly leavingParts: MapParts
+  }
+
+const NOTHING: Scene = { nodes: [], links: [] }
+const UNSHOWN: Shown = { places: new Map(), presence: new Map() }
 
 // The viewport until the first fit.
 const UNFITTED: Viewport = { x: 0, y: 0, zoom: 1 }
@@ -137,6 +150,7 @@ export const mapCanvas = definePrimitive({
     const loop = Effect.runSync(makeFrameLoop(() => paint()))
     context.onDestroy(() => Effect.runSync(loop.destroy))
     const ease = Effect.runSync(loop.tween(EASE))
+    const morph = Effect.runSync(loop.tween(EASE))
     const limits = {
       surface: () => context.element("root"),
       minZoom: () => MIN_ZOOM,
@@ -202,9 +216,9 @@ export const mapCanvas = definePrimitive({
       if (!same) fit()
     })
 
-    const frameOf = ({ places, searched }: Drawn): Frame => {
+    const frameOf = ({ places, presence, searched }: Drawn): Frame => {
       const { active, viewport: view } = context.store.get()
-      return { zoom: view.zoom, places, active, searched }
+      return { zoom: view.zoom, places, presence, active, searched }
     }
 
     // The whole picture, at the zoom now. A pan needs none: it moves the
@@ -212,7 +226,9 @@ export const mapCanvas = definePrimitive({
     const paint = () => {
       if (drawn === undefined) return
       const frame = frameOf(drawn)
-      const { parts, scene, byId } = drawn
+      const { parts, scene, byId, leaving, leavingParts } = drawn
+      Effect.runSync(paintLinks(leavingParts, leaving, frame))
+      Effect.runSync(paintNodes(leavingParts, leaving.nodes, frame))
       Effect.runSync(paintLinks(parts, scene, frame))
       Effect.runSync(paintNodes(parts, scene.nodes, frame))
       Effect.runSync(paintRing(parts, byId.get(frame.active ?? ""), frame))
@@ -221,13 +237,18 @@ export const mapCanvas = definePrimitive({
     let hovered: string | null = null
     let keyed: string | null = null
 
+    const tell = (node: SceneNode, el: Element) => {
+      // Read as it opens and as it moves: the node's place on the page then.
+      const anchor = { getBoundingClientRect: () => el.getBoundingClientRect() }
+      void context.options().tooltip?.open({ payload: node.text, anchor })
+    }
+
     // Makes the node hovered, else focused from the keyboard, the active one.
     const activate = () => {
       const { active: before } = context.store.get()
       const active = hovered ?? keyed
       if (active === before) return
       context.store.set({ active })
-      const { tooltip } = context.options()
       const node = drawn?.byId.get(active ?? "")
       if (drawn !== undefined) {
         const frame = frameOf(drawn)
@@ -239,12 +260,10 @@ export const mapCanvas = definePrimitive({
       }
       const el = node && drawn?.parts.nodes.get(node.id)
       if (node === undefined || el === undefined) {
-        tooltip?.close()
+        context.options().tooltip?.close()
         return
       }
-      // Read as it opens and as it moves: the node's place on the page then.
-      const anchor = { getBoundingClientRect: () => el.getBoundingClientRect() }
-      void tooltip?.open({ payload: node.text, anchor })
+      tell(node, el)
     }
 
     // The node a pointer at (x, y) on the page is on: the topmost dot under
@@ -270,11 +289,12 @@ export const mapCanvas = definePrimitive({
       return under ?? nearest
     }
 
-    // Where the pointer last was, to pick again as the map moves under it.
+    // Where the pointer last was, to pick again as the map moves under it; not
+    // in a morph, whose nodes only pass under it.
     let pointer: { readonly x: number; readonly y: number } | undefined
     const hover = () => {
       hovered =
-        pointer === undefined || gesture._tag === "Moving"
+        pointer === undefined || gesture._tag === "Moving" || morph.running()
           ? null
           : pick(pointer.x, pointer.y)
       activate()
@@ -297,6 +317,69 @@ export const mapCanvas = definePrimitive({
         }),
       }
     )
+
+    // Draws `picture`, from what is shown now: a new layout's morphs. The Off
+    // list toggle keeps the layout, and what it shows or hides pops.
+    const morphTo = (picture: Picture, world: Element) => {
+      const was = drawn
+      const { scene, layout } = picture
+      const large = was !== undefined && Effect.runSync(jumps(was.scene, scene))
+      const laidOut = was?.layout !== layout
+      const jump = was === undefined || large || (!laidOut && !morph.running())
+      const before = was
+        ? {
+            nodes: [...was.scene.nodes, ...was.leaving.nodes],
+            links: [...was.scene.links, ...was.leaving.links],
+          }
+        : scene
+      const { leaving, at } = Effect.runSync(
+        morphOf(before, was ?? UNSHOWN, scene)
+      )
+      const leave = (leavers: Scene, drawnOn: ReadonlyArray<MapParts>) => ({
+        leaving: leavers,
+        leavingParts: Effect.runSync(putUpLeavers(world, leavers, drawnOn)),
+      })
+      drawn = {
+        ...picture,
+        ...at(jump ? 1 : 0),
+        ...leave(
+          jump ? NOTHING : leaving,
+          was ? [was.parts, was.leavingParts] : []
+        ),
+        byId: new Map(scene.nodes.map((node) => [node.id, node])),
+        parts: Effect.runSync(mapParts(world)),
+      }
+      const step = (done: number) => {
+        if (drawn === undefined) return
+        drawn = { ...drawn, ...at(done) }
+        if (done === 1) {
+          drawn = { ...drawn, ...leave(NOTHING, []) }
+          hover()
+        }
+        Effect.runSync(loop.paint)
+      }
+      Effect.runSync(morph.start(step, jump))
+      if (morph.running()) paint()
+      // Fitted at once, as the rest of it.
+      if (large && laidOut) {
+        Effect.runSync(ease.stop)
+        shifted = true
+        context.store.set({ viewport: goal.get() })
+      }
+    }
+
+    // The node with the focus. One the browser takes the focus from as it is
+    // removed keeps it until the draw that removed it is done.
+    let holder: string | null = null
+    // Keeps the focus on the map as the node with it leaves.
+    const keepFocus = ({ byId, scene, parts }: Drawn) => {
+      if (holder === null || byId.has(holder)) return
+      holder = null
+      const centre = scene.nodes.find(({ focus }) => focus)
+      const { activeElement } = document
+      if (centre && (activeElement ?? document.body) === document.body)
+        parts.nodes.get(centre.id)?.focus()
+    }
 
     let painted = context.store.get().viewport
     context.onDestroy(
@@ -361,32 +444,40 @@ export const mapCanvas = definePrimitive({
       goal,
       roving,
       fit: () => fit(),
-      // Takes up `scene` as rendered, none while it is laid out, and paints
-      // it: React's markup has none of what a frame writes.
-      draw(scene: Scene | undefined, searched: string | undefined) {
+      // Takes up `picture` as rendered, none until the first is laid out, and
+      // paints it: React's markup has none of what a frame writes.
+      draw(picture: Picture | undefined) {
         const world = context.element("world")
-        drawn =
-          scene && world
-            ? {
-                scene,
-                searched,
-                byId: new Map(scene.nodes.map((node) => [node.id, node])),
-                places: new Map(
-                  scene.nodes.map(({ id, x, y }) => [id, { x, y }])
-                ),
-                parts: Effect.runSync(mapParts(world)),
-              }
-            : undefined
-        if (keyed !== null && !drawn?.byId.has(keyed)) keyed = null
-        if (drawn === undefined) halt()
-        paint()
+        if (picture === undefined || !world) return
+        const { active } = context.store.get()
+        const told = drawn?.byId.get(active ?? "")?.text
+        if (drawn?.scene === picture.scene) {
+          drawn = { ...drawn, searched: picture.searched }
+          paint()
+        } else morphTo(picture, world)
+        if (drawn === undefined) return
+        if (keyed !== null && !drawn.byId.has(keyed)) keyed = null
+        keepFocus(drawn)
         hover()
+        // The same node's text may be another's by now: a refocus's holder is
+        // the focus.
+        const node = drawn.byId.get(active ?? "")
+        const el = node && drawn.parts.nodes.get(node.id)
+        if (
+          el &&
+          node.id === context.store.get().active &&
+          node.text !== told &&
+          context.options().tooltip?.isOpen()
+        )
+          tell(node, el)
       },
       focus(id: string, event: Event) {
+        holder = id
         const node = drawn?.byId.get(id)
         if (node === undefined || !isFocusFromKeyboard()) return
         const { zoom } = goal.get()
-        const { x, y } = drawn?.places.get(id) ?? node
+        // Where a morph is taking it, as `goal` is where the viewport goes.
+        const { x, y } = node
         const by = dotRadius(node, zoom) / zoom
         goal.reveal(
           { left: x - by, right: x + by, top: y - by, bottom: y + by },
@@ -400,6 +491,10 @@ export const mapCanvas = definePrimitive({
         activate()
       },
       blur() {
+        queueMicrotask(() => {
+          const on = document.activeElement
+          if (!on || on !== drawn?.parts.nodes.get(holder ?? "")) holder = null
+        })
         keyed = null
         activate()
       },

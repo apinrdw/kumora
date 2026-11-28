@@ -46,7 +46,11 @@ const mountMap = (extent: typeof EXTENT | undefined = EXTENT) => {
   const reached = vi.fn<() => void>()
   node.addEventListener("click", reached)
   view.api.fit()
-  view.api.draw({ nodes: [], links: [] }, undefined)
+  view.api.draw({
+    scene: { nodes: [], links: [] },
+    layout: { positions: {} },
+    searched: undefined,
+  })
   // A pointer event on the node, at (x, y) in the frame.
   const pointer = (
     type: string,

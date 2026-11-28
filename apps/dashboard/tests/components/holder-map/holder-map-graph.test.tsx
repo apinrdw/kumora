@@ -118,15 +118,23 @@ const drawn = () => {
 }
 
 // What of the layout the map last showed, side to side or top to bottom.
-const fits = (shown: ReadonlyArray<MapNode>) => {
+const fitted = (shown: ReadonlyArray<MapNode>) => {
   const extent = Effect.runSync(fitExtent(mocks.layout ?? LAYOUT, shown))
   const zoom = Math.min(
     width / (extent.right - extent.left),
     HEIGHT / (extent.bottom - extent.top)
   )
   return {
-    x: expect.closeTo(width / 2 - ((extent.left + extent.right) / 2) * zoom),
-    y: expect.closeTo(HEIGHT / 2 - ((extent.top + extent.bottom) / 2) * zoom),
+    x: width / 2 - ((extent.left + extent.right) / 2) * zoom,
+    y: HEIGHT / 2 - ((extent.top + extent.bottom) / 2) * zoom,
+    zoom,
+  }
+}
+const fits = (shown: ReadonlyArray<MapNode>) => {
+  const { x, y, zoom } = fitted(shown)
+  return {
+    x: expect.closeTo(x),
+    y: expect.closeTo(y),
     zoom: expect.closeTo(zoom),
   }
 }
@@ -530,21 +538,16 @@ describe("HolderMapGraph's eases", () => {
     expect(between.size).toBeGreaterThan(5)
   }
 
-  test("starts fitted, and is fitted at once when it is laid out anew", async () => {
+  test("starts fitted, and eases to a new layout's fit", async () => {
     await render(true)
     expect(drawn()).toEqual(fits(nodes))
     await press("Zoom in")
     await zooms()
-    // Laid out to the same fit it was on its way to.
-    await press("Fit to view")
-    await act(async () => {
-      passes(50)
-    })
-    expect(drawn()).not.toEqual(fits(nodes))
-    mocks.layout = undefined
-    await render(true)
+    const { zoom } = drawn()
     mocks.layout = { positions: { ...LAYOUT.positions } }
     await render(true)
+    expect(drawn().zoom).toBe(zoom)
+    glides(await zooms(), zoom, zoom / 1.5)
     expect(drawn()).toEqual(fits(nodes))
   })
 
@@ -625,4 +628,372 @@ describe("HolderMapGraph's eases", () => {
     }
     expect(drawn().zoom).toBeLessThan(0.1)
   })
+})
+
+const ANI = "holder:ANI"
+// DJONI's BSDE as the focus, with another holder of it: a refocus of the map
+// above, which TRUE leaves and Ani joins.
+const bsdeHolder = (name: string) => ({
+  code: StockCode.make("BSDE"),
+  band: "1%" as const,
+  holder: HolderKey.make(name),
+  name,
+  percentageHundredths: 200,
+  shares: 1_000,
+  origin: "local" as const,
+  investorType: "ID" as const,
+  move: undefined,
+  crossing: undefined,
+  gap: false,
+})
+const bsde = Effect.runSync(
+  holderMapView({
+    day: WibDate.make("2026-11-20"),
+    month: WibDate.make("2026-10-30"),
+    refused: undefined,
+    days: [WibDate.make("2026-11-20")],
+    focus: {
+      kind: "stock",
+      code: StockCode.make("BSDE"),
+      issuerName: "BSDE",
+    },
+    links: ["DJONI", "ANI"].map(bsdeHolder),
+    hops: [],
+    custodians: [],
+    issuers: [],
+    offList: [],
+    offListCut: false,
+    mostHeld: [],
+  })
+).focus
+const BSDE_LAYOUT: Layout = {
+  positions: {
+    [BSDE]: { x: 0, y: 0 },
+    [DJONI]: { x: 0, y: 200 },
+    [ANI]: { x: 0, y: -200 },
+  },
+}
+
+describe("HolderMapGraph's morph", () => {
+  beforeEach(() => {
+    holdFrames()
+  })
+
+  const pass = (ms: number) =>
+    act(async () => {
+      passes(ms)
+    })
+  // The refocus on BSDE, as its data arrives and as it is laid out.
+  const refocus = async () => {
+    mocks.layout = undefined
+    await render(true, bsde)
+  }
+  const laidOut = async () => {
+    mocks.layout = BSDE_LAYOUT
+    await render(true, bsde)
+  }
+  // Where a node is drawn, in layout units, and how far in it is.
+  const placeOf = (id: string) => {
+    const [, x, y] =
+      /translate\((\S+) (\S+)\)/.exec(
+        nodeOf(id).getAttribute("transform") ?? ""
+      ) ?? []
+    return { x: Number(x), y: Number(y) }
+  }
+  const opacityOf = (el: Element | null | undefined) =>
+    el ? Number(el.getAttribute("opacity") ?? 1) : undefined
+  const linkEl = (id: string) => host.querySelector(`[data-link="${id}"]`)
+  const leaving = (kind: "node" | "code" | "label" | "link") => [
+    ...host.querySelectorAll(`[data-leaving="${kind}"] > *`),
+  ]
+  const labelOf = () =>
+    host.querySelector('svg[role="group"]')?.getAttribute("aria-label")
+
+  test("keeps the old map up, taking no click or Enter, until the new one is laid out", async () => {
+    await render(true)
+    const before = drawn()
+    await tabIn()
+    await key("ArrowRight")
+    expect(focusedNode()).toBe(BSDE)
+    await refocus()
+    expect(labelOf()).toContain("Holder map of DJONI")
+    expect(
+      host.querySelector('svg[role="group"]')?.getAttribute("aria-busy")
+    ).toBe("true")
+    expect(drawn()).toEqual(before)
+    await key("Enter")
+    await key(" ")
+    await at("click", onScreen(nodeOf(TRUE)))
+    expect(onRefocus).not.toHaveBeenCalled()
+    // It can still be moved round.
+    await press("Zoom in")
+    await pass(1_000)
+    expect(drawn().zoom).toBeCloseTo(before.zoom * 1.5)
+    await key("ArrowRight")
+    expect(focusedNode()).toBe(TRUE)
+
+    await laidOut()
+    expect(labelOf()).toContain("Holder map of BSDE")
+    expect(
+      host.querySelector('svg[role="group"]')?.hasAttribute("aria-busy")
+    ).toBe(false)
+    await pass(1_000)
+    await at("click", onScreen(nodeOf(ANI)))
+    expect(onRefocus.mock.calls).toEqual([[{ holder: "ANI" }]])
+  })
+
+  test("glides the nodes of both with their link, fading the rest out and in", async () => {
+    await render(true)
+    const x = LAYOUT.positions[BSDE]?.x ?? NaN
+    const bsdeEl = nodeOf(BSDE)
+    await refocus()
+    await laidOut()
+    // As it was, to begin with.
+    expect(nodeOf(BSDE)).toBe(bsdeEl)
+    expect(placeOf(BSDE)).toEqual({ x, y: 0 })
+    expect(placeOf(DJONI)).toEqual({ x: 0, y: 0 })
+    expect(opacityOf(nodeOf(BSDE))).toBe(1)
+    expect(opacityOf(nodeOf(ANI))).toBe(0)
+    expect(placeOf(ANI)).toEqual(BSDE_LAYOUT.positions[ANI])
+    expect(opacityOf(linkEl(`${BSDE}->${DJONI}`))).toBe(1)
+    expect(opacityOf(linkEl(`${BSDE}->${ANI}`))).toBe(0)
+    // TRUE is a node no longer, only drawn.
+    expect(host.querySelector(`[data-node="${TRUE}"]`)).toBeNull()
+    expect(leaving("node")).toHaveLength(1)
+    expect(leaving("link")).toHaveLength(1)
+    const gone = `translate(${LAYOUT.positions[TRUE]?.x} 0)`
+
+    for (let frame = 0; frame < 4; frame++) {
+      await pass(32)
+      const [from, to] = [placeOf(BSDE), placeOf(DJONI)]
+      expect(from.x).toBeGreaterThan(0)
+      expect(from.x).toBeLessThan(x)
+      expect(to.y).toBeGreaterThan(0)
+      expect(to.y).toBeLessThan(200)
+      expect(linkEl(`${BSDE}->${DJONI}`)?.getAttribute("d")).toBe(
+        `M${from.x} ${from.y}L${to.x} ${to.y}`
+      )
+      expect(opacityOf(linkEl(`${BSDE}->${DJONI}`))).toBe(1)
+      const inBy = opacityOf(nodeOf(ANI)) ?? NaN
+      expect(inBy).toBeGreaterThan(0)
+      expect(inBy).toBeLessThan(1)
+      expect(opacityOf(linkEl(`${BSDE}->${ANI}`))).toBe(inBy)
+      const [dot] = leaving("node")
+      expect(dot?.getAttribute("transform")).toContain(gone)
+      for (const kind of ["node", "code", "label", "link"] as const)
+        expect(opacityOf(leaving(kind)[0])).toBeCloseTo(1 - inBy)
+      // Its link stays on the node it is drawn to.
+      expect(leaving("link")[0]?.getAttribute("d")).toBe(
+        `M${to.x} ${to.y}L${LAYOUT.positions[TRUE]?.x} 0`
+      )
+    }
+    await pass(1_000)
+    for (const id of [BSDE, DJONI, ANI])
+      expect(placeOf(id)).toEqual(BSDE_LAYOUT.positions[id])
+    for (const kind of ["node", "code", "label", "link"] as const)
+      expect(leaving(kind)).toEqual([])
+    expect(host.querySelectorAll("[opacity]")).toHaveLength(0)
+    expect(drawn()).toEqual(fits(bsde?.graph.nodes ?? []))
+  })
+
+  test("starts a second change mid-morph from what is shown", async () => {
+    await render(true)
+    const x = LAYOUT.positions[BSDE]?.x ?? NaN
+    await laidOut()
+    await pass(16)
+    await pass(64)
+    const shown = { at: placeOf(BSDE), djoni: placeOf(DJONI), view: drawn() }
+    const ani = opacityOf(nodeOf(ANI))
+    const out = opacityOf(leaving("node")[0])
+    expect(shown.at.x).toBeLessThan(x)
+    mocks.layout = LAYOUT
+    await render(true)
+    expect(placeOf(BSDE)).toEqual(shown.at)
+    expect(placeOf(DJONI)).toEqual(shown.djoni)
+    expect(drawn()).toEqual(shown.view)
+    expect(opacityOf(nodeOf(TRUE))).toBe(out)
+    expect(leaving("node")).toHaveLength(1)
+    expect(opacityOf(leaving("node")[0])).toBe(ani)
+    await pass(32)
+    expect(placeOf(BSDE).x).toBeGreaterThan(shown.at.x)
+    expect(placeOf(BSDE).x).toBeLessThan(x)
+    await pass(1_000)
+    for (const id of [DJONI, BSDE, TRUE])
+      expect(placeOf(id)).toEqual(LAYOUT.positions[id])
+    expect(drawn()).toEqual(fits(nodes))
+  })
+
+  test("goes on while a wheel takes the viewport", async () => {
+    await render(true)
+    await laidOut()
+    await pass(16)
+    await pass(64)
+    const before = drawn()
+    await act(async () => {
+      host.querySelector('svg[role="group"]')?.dispatchEvent(
+        Object.assign(new MouseEvent("wheel", { bubbles: true }), {
+          deltaX: 0,
+          deltaY: -100,
+          deltaMode: 0,
+        })
+      )
+    })
+    const zoomed = drawn()
+    expect(zoomed.zoom).toBeCloseTo(before.zoom * Math.exp(0.15))
+    await pass(1_000)
+    expect(drawn()).toEqual(zoomed)
+    expect(placeOf(BSDE)).toEqual(BSDE_LAYOUT.positions[BSDE])
+  })
+
+  test("goes on through a search picked meanwhile", async () => {
+    await render(true)
+    await laidOut()
+    await pass(16)
+    await pass(64)
+    const { x } = placeOf(BSDE)
+    await render(true, bsde, ANI)
+    expect(placeOf(BSDE).x).toBe(x)
+    expect(shownTexts("label")).toContain(ANI)
+    await pass(32)
+    expect(placeOf(BSDE).x).toBeLessThan(x)
+    await pass(1_000)
+    expect(placeOf(BSDE)).toEqual(BSDE_LAYOUT.positions[BSDE])
+  })
+
+  test("jumps under reduced motion", async () => {
+    prefersReducedMotion(true)
+    await render(true)
+    await laidOut()
+    for (const id of [BSDE, DJONI, ANI])
+      expect(placeOf(id)).toEqual(BSDE_LAYOUT.positions[id])
+    expect(leaving("node")).toEqual([])
+    expect(host.querySelectorAll("[opacity]")).toHaveLength(0)
+    expect(drawn()).toEqual(fits(bsde?.graph.nodes ?? []))
+  })
+
+  test("pops the Off list on its toggle, while the map refits", async () => {
+    await render(true)
+    const { zoom } = drawn()
+    await render(false)
+    expect(host.querySelector(`[data-node="${TRUE}"]`)).toBeNull()
+    expect(leaving("node")).toEqual([])
+    expect(drawn().zoom).toBe(zoom)
+    await render(true)
+    expect(opacityOf(nodeOf(TRUE))).toBe(1)
+  })
+
+  test("shows no tooltip of what glides under the mouse, and one once it stops", async () => {
+    await render(true)
+    await at("pointermove", onScreen(nodeOf(BSDE)))
+    expect(tooltip()).toContain("BSDE")
+    await laidOut()
+    expect(tooltip()).toBeUndefined()
+    await pass(16)
+    await at("pointermove", onScreen(nodeOf(BSDE)))
+    expect(tooltip()).toBeUndefined()
+    // Where DJONI comes to rest.
+    const end = fitted(bsde?.graph.nodes ?? [])
+    await at("pointermove", { x: end.x, y: end.y + 200 * end.zoom })
+    await pass(1_000)
+    expect(tooltip()).toContain("DJONI")
+  })
+
+  describe("under the keyboard", () => {
+    test("keeps the focus on a node of both, its tooltip the new one's", async () => {
+      await render(true)
+      await tabIn()
+      await key("ArrowRight")
+      await key("Enter")
+      expect(onRefocus.mock.calls).toEqual([[{ stock: "BSDE" }]])
+      await refocus()
+      expect(focusedNode()).toBe(BSDE)
+      expect(tooltip()).toContain("2.00% held by DJONI")
+      await laidOut()
+      expect(focusedNode()).toBe(BSDE)
+      expect(tooltip()).toBe("BSDE · focus stock")
+      await pass(1_000)
+      expect(focusedNode()).toBe(BSDE)
+      expect(tooltip()).toBe("BSDE · focus stock")
+    })
+
+    test("puts the focus on the new focus when its node leaves", async () => {
+      await render(true)
+      await tabIn()
+      await key("ArrowRight")
+      await key("ArrowRight")
+      expect(focusedNode()).toBe(TRUE)
+      await refocus()
+      expect(focusedNode()).toBe(TRUE)
+      await laidOut()
+      expect(focusedNode()).toBe(BSDE)
+      expect(host.querySelectorAll('[data-node][tabindex="0"]')).toHaveLength(1)
+      await pass(1_000)
+      expect(focusedNode()).toBe(BSDE)
+      expect(tooltip()).toBe("BSDE · focus stock")
+    })
+
+    test("takes no focus that wasn't on the map", async () => {
+      await render(true)
+      await tabIn()
+      await key("ArrowRight")
+      await key("ArrowRight")
+      await act(async () => nodeOf(TRUE).blur())
+      await laidOut()
+      await pass(1_000)
+      expect(focusedNode()).toBeUndefined()
+    })
+  })
+})
+
+describe("HolderMapGraph's morph of a hub", () => {
+  beforeEach(() => {
+    holdFrames()
+  })
+
+  // DJONI's map with `size` nodes in all.
+  const hub = (size: number) =>
+    focus && {
+      ...focus,
+      graph: {
+        ...focus.graph,
+        links: [],
+        nodes: Array.from({ length: size }, (_, n) => {
+          const node = nodes[n] ?? nodes[1]
+          if (node === undefined) throw new Error("no nodes")
+          return n < nodes.length ? node : { ...node, id: `stock:${n}` }
+        }),
+      },
+    }
+  const layoutOf = (of: typeof focus, y: number): Layout => ({
+    positions: Object.fromEntries(
+      (of?.graph.nodes ?? []).map(({ id }, n) => [id, { x: 10 * n, y }])
+    ),
+  })
+  const y = () =>
+    Number(
+      /translate\(\S+ (\S+)\)/.exec(
+        nodeOf(DJONI).getAttribute("transform") ?? ""
+      )?.[1]
+    )
+
+  test.for([
+    [1_000, 3, 0],
+    [1_001, 3, 500],
+    [3, 1_001, 500],
+  ] as const)(
+    "from %i nodes to %i starts at %i",
+    { timeout: 20_000 },
+    async ([from, to, start]) => {
+      const old = hub(from)
+      mocks.layout = layoutOf(old, 0)
+      await render(true, old)
+      const next = hub(to)
+      mocks.layout = layoutOf(next, 500)
+      await render(true, next)
+      expect(y()).toBe(start)
+      // A jump is fitted at once too.
+      const fit = fitted(next?.graph.nodes ?? [])
+      expect(Math.abs(drawn().zoom - fit.zoom) < 1e-6).toBe(start === 500)
+    }
+  )
 })

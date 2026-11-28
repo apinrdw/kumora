@@ -28,6 +28,9 @@ export interface Frame {
   // The node hovered or focused from the keyboard, and the one a search picked.
   readonly active: string | null
   readonly searched: string | undefined
+  // How far each node and link still fading is in, as a morph has it
+  // (map-morph.ts).
+  readonly presence: ReadonlyMap<string, number>
 }
 
 // What a frame writes to, by the attribute that names it: a node's is its
@@ -66,6 +69,12 @@ export const mapParts = Effect.fnUntraced(function* (world: Element) {
   } satisfies MapParts as MapParts
 })
 
+// A plain function: called for every element of every frame.
+const writeOpacity = (el: SVGElement | undefined, opacity: number) => {
+  if (opacity === 1) el?.removeAttribute("opacity")
+  else el?.setAttribute("opacity", `${opacity}`)
+}
+
 // Each of `nodes`: its dot, its code and its label. What is drawn at a node is
 // in px, its place scaled back from the world's zoom, so it keeps its size on
 // screen as the world zooms.
@@ -80,15 +89,19 @@ export const paintNodes = (
       const at = frame.places.get(node.id) ?? node
       const transform = `translate(${at.x} ${at.y}) scale(${1 / zoom})`
       const radius = dotRadius(node, zoom)
+      const presence = frame.presence.get(node.id) ?? 1
       const group = parts.nodes.get(node.id)
       group?.setAttribute("transform", transform)
       group?.firstElementChild?.setAttribute("r", `${radius}`)
+      writeOpacity(group, presence)
       const code = parts.codes.get(node.id)
+      writeOpacity(code, presence)
       if (codePrinted(node, zoom)) {
         code?.removeAttribute("display")
         code?.setAttribute("transform", transform)
       } else code?.setAttribute("display", "none")
       const label = parts.labels.get(node.id)
+      writeOpacity(label, presence)
       if (labelShown(node, zoom, frame)) {
         label?.removeAttribute("display")
         label?.setAttribute("transform", transform)
@@ -108,6 +121,7 @@ export const paintLinks = (parts: MapParts, scene: Scene, frame: Frame) =>
       if (el === undefined || from === undefined || to === undefined) continue
       el.setAttribute("d", `M${from.x} ${from.y}L${to.x} ${to.y}`)
       el.setAttribute("stroke-width", `${linkWidth(link, frame.zoom)}`)
+      writeOpacity(el, frame.presence.get(link.id) ?? 1)
     }
   })
 
