@@ -873,6 +873,134 @@ test.describe.serial("Holder map", () => {
       expect(await frames(() => page.keyboard.press("0"))).toEqual([fitted])
     })
 
+    test("morphs to a refocus and to another trading day, the focus kept on the map, unless motion is reduced", async ({
+      page,
+    }) => {
+      // Frame by frame since `restart`: where each node of the map was, how
+      // many copies of leavers it had, and whether it was up at all.
+      await page.addInitScript(() => {
+        type Look = { places: Record<string, string>; leaving: number }
+        let seen: Array<Look | undefined> = []
+        Object.assign(window, {
+          looks: () => seen,
+          restart: () => {
+            seen = []
+          },
+        })
+        const look = () => {
+          const places: Record<string, string> = {}
+          for (const el of document.querySelectorAll<SVGElement>("[data-node]"))
+            places[el.dataset["node"] ?? ""] =
+              /translate\([^)]*\)/.exec(
+                el.getAttribute("transform") ?? ""
+              )?.[0] ?? ""
+          seen.push(
+            Object.keys(places).length === 0
+              ? undefined
+              : {
+                  places,
+                  leaving: document.querySelectorAll(
+                    '[data-leaving="node"] > *'
+                  ).length,
+                }
+          )
+          requestAnimationFrame(look)
+        }
+        requestAnimationFrame(look)
+      })
+      const looks = () =>
+        page.evaluate(() =>
+          (
+            Reflect.get(window, "looks") as () => Array<
+              { places: Record<string, string>; leaving: number } | undefined
+            >
+          )()
+        )
+      const restart = () =>
+        page.evaluate(() => (Reflect.get(window, "restart") as () => void)())
+      // The places `id` was drawn at since, once at rest, and what left.
+      const morph = async (id: string) => {
+        await page.waitForTimeout(800)
+        const seen = await looks()
+        expect(seen).not.toContain(undefined)
+        expect(seen.at(-1)?.leaving).toBe(0)
+        const placesOf = (node: string) =>
+          new Set(seen.flatMap((look) => look?.places[node] ?? []))
+        return {
+          places: placesOf(id),
+          // The places of the node drawn at the most.
+          most: Math.max(
+            ...Array.from(
+              new Set(seen.flatMap((look) => Object.keys(look?.places ?? {}))),
+              (node) => placesOf(node).size
+            )
+          ),
+          left: Math.max(...seen.map((look) => look?.leaving ?? 0)),
+        }
+      }
+      const BPJS_NODE = "holder:DJS HARI JAMINAN KETENAGAKERJAAN PROGRAM TUA"
+      const bpjsMap = page.getByRole("group", {
+        name: new RegExp(`^Holder map of ${BPJS}: `),
+      })
+
+      // Enter on a node: it glides to the centre, the focus on it.
+      await page.goto(`${HOLDER_MAP}?stock=BSDE&day=2026-11-20`)
+      const map = mapOf(page, "BSDE", 7, 4, "1 other stock")
+      await expect(map).toBeVisible()
+      await tabStop(map).focus()
+      await page.keyboard.press("ArrowRight")
+      await page.keyboard.press("ArrowDown")
+      await expect(nodeOf(map, new RegExp(BPJS))).toBeFocused()
+      await restart()
+      await page.keyboard.press("Enter")
+      await expect(bpjsMap).toBeVisible()
+      const refocus = await morph(BPJS_NODE)
+      expect(refocus.places.size).toBeGreaterThan(4)
+      expect([...refocus.places].at(-1)).toBe("translate(0 0)")
+      expect(refocus.left).toBeGreaterThan(0)
+      await expect(nodeOf(bpjsMap, new RegExp(`^${BPJS}`))).toBeFocused()
+      await expect(page.getByRole("tooltip")).toContainText(BPJS)
+
+      // Back: BSDE glides back to the centre.
+      await restart()
+      await page.goBack()
+      await expect(map).toBeVisible()
+      expect((await morph("stock:BSDE")).places.size).toBeGreaterThan(4)
+
+      // ASRI's Maybank, on November's list and not June's, leaves with its
+      // day: the focus it had stays on the map.
+      await page.goto(`${HOLDER_MAP}?stock=ASRI&day=2026-06-25`)
+      const asri = mapOf(page, "ASRI")
+      await expect(asri).toBeVisible()
+      const day = page.getByRole("combobox", { name: "Trading day" })
+      await until(
+        () => day.selectOption("2026-11-20").then(() => undefined),
+        () => expect(page).toHaveURL(/day=2026-11-20/, { timeout: 1000 })
+      )
+      const maybank = nodeOf(asri, /^MAYBANK SEKURITAS INDONESIA, /)
+      await expect(maybank).toBeVisible()
+      await page.waitForTimeout(800)
+      await maybank.focus()
+      await restart()
+      await page.goBack()
+      await expect(page).toHaveURL(/day=2026-06-25/)
+      await expect(day).toHaveValue("2026-06-25")
+      await expect(maybank).toHaveCount(0)
+      const june = await morph("stock:ASRI")
+      expect(june.left).toBeGreaterThan(0)
+      expect(june.most).toBeGreaterThan(4)
+      await expect(nodeOf(asri, /^ASRI · /)).toBeFocused()
+
+      // Forward again, at once.
+      await page.emulateMedia({ reducedMotion: "reduce" })
+      await restart()
+      await page.goForward()
+      await expect(maybank).toBeVisible()
+      const jumped = await morph("stock:ASRI")
+      expect(jumped.left).toBe(0)
+      expect(jumped.most).toBe(2)
+    })
+
     test("focuses a custodian from a stock's side panel, the search and the URL", async ({
       page,
     }) => {
