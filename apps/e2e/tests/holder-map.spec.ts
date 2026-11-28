@@ -12,7 +12,7 @@ const search = (page: Page) => page.getByRole("combobox", { name: "Focus" })
 const band = (page: Page, name: "5% and above" | "1% to 5%") =>
   page.getByRole("table", { name }).locator("tbody tr")
 
-// The map's chart, named by its focus and how many holders and Off list
+// The map, named by its focus and how many holders and Off list
 // holders it draws; never its pixels. Off list left out matches any, and
 // the hop beyond any unless named.
 const mapOf = (
@@ -22,7 +22,7 @@ const mapOf = (
   offList?: number,
   beyond?: string
 ) =>
-  page.getByRole("img", {
+  page.getByRole("group", {
     name:
       holders === undefined
         ? new RegExp(`^Holder map of ${code}: `)
@@ -32,6 +32,13 @@ const mapOf = (
             )
           : `Holder map of ${code}: ${holders} holders${offList === 0 ? "" : ` and ${offList} Off list`}${beyond === undefined ? "" : `, ${beyond} a hop beyond`}. The tables below list each.`,
   })
+
+// A node of the map, named by its tooltip's lines.
+const nodeOf = (map: Locator, name: string | RegExp) =>
+  map.getByRole("button", { name })
+
+// The map's one tab stop.
+const tabStop = (map: Locator) => map.locator('[role="button"][tabindex="0"]')
 
 const BPJS = "DJS KETENAGAKERJAAN PROGRAM JAMINAN HARI TUA"
 // Its holder key in the URL, spaces encoded either way.
@@ -166,12 +173,10 @@ test.describe.serial("Holder map", () => {
         page.getByRole("button", { name: "Fit to view" })
       ).toBeEnabled()
 
-      // The keyboard steps through the nodes, and the tooltip names each.
-      await map.focus()
-      await page.keyboard.press("ArrowRight")
-      await expect(page.getByRole("status")).toContainText(
-        /TRUE|AGUNG|PERINTIS|VALTOS|VINCENT/
-      )
+      // One node for each drawn: the stock, its holders, the Off list and
+      // Mirae. One of them is the map's tab stop.
+      await expect(map.getByRole("button")).toHaveCount(8)
+      await expect(tabStop(map)).toHaveCount(1)
     })
 
     test("picks a search match with Enter, and steps the view buttons with the arrows", async ({
@@ -496,7 +501,7 @@ test.describe.serial("Holder map", () => {
       ).toContainText("2 stocks · 5.10% · Oct 2026")
       // BSDE's six other ≥1% holders and TLKM's four.
       await expect(
-        page.getByRole("img", {
+        page.getByRole("group", {
           name: `Holder map of ${BPJS}: 2 stocks, 10 other holders a hop beyond. The tables below list each.`,
         })
       ).toBeVisible()
@@ -551,21 +556,100 @@ test.describe.serial("Holder map", () => {
       ).toBeVisible()
     })
 
-    test("refocuses on a ring stock picked on the map with the keyboard", async ({
+    test("moves through the map by where its nodes are, and refocuses with Enter", async ({
       page,
     }) => {
       await page.goto(`${HOLDER_MAP}?stock=BSDE&day=2026-11-20`)
       const map = mapOf(page, "BSDE", 7, 4, "1 other stock")
       await expect(map).toBeVisible()
-      await map.focus()
-      // The arrow keys step through the nodes until the tooltip names TLKM.
-      await expect(async () => {
-        await page.keyboard.press("ArrowRight")
-        await expect(page.getByRole("status")).toContainText("TLKM", {
-          timeout: 200,
-        })
-      }).toPass()
+      const tooltip = page.getByRole("tooltip")
+      // One Tab from the view's buttons into the map, onto its focus.
+      await page.getByRole("button", { name: "Fit to view" }).focus()
+      await page.keyboard.press("Tab")
+      await expect(nodeOf(map, /^BSDE · /)).toBeFocused()
+      await expect(tooltip).toHaveText(/^BSDE · focus stock$/)
+      // Right, down and right again to TLKM, at the map's lower right.
+      await page.keyboard.press("ArrowRight")
+      await expect(nodeOf(map, /EKACENTRA/)).toBeFocused()
+      await expect(tooltip).toContainText("of BSDE")
+      await page.keyboard.press("ArrowDown")
+      await expect(nodeOf(map, new RegExp(BPJS))).toBeFocused()
+      await page.keyboard.press("ArrowRight")
+      const telkom = nodeOf(map, /^TLKM · /)
+      await expect(telkom).toBeFocused()
+      await expect(tooltip).toHaveText(/^TLKM · TELKOM INDONESIA/)
+      await page.keyboard.press("Escape")
+      await expect(tooltip).toBeHidden()
+
+      // Zoomed in from it, it leaves the view; focus brings it back.
+      const inView = async () => {
+        const [frame, box] = [
+          await map.boundingBox(),
+          await telkom.boundingBox(),
+        ]
+        if (frame === null || box === null) return false
+        return (
+          box.x >= frame.x &&
+          box.y >= frame.y &&
+          box.x + box.width <= frame.x + frame.width &&
+          box.y + box.height <= frame.y + frame.height
+        )
+      }
+      for (let zoom = 0; zoom < 4; zoom++) await page.keyboard.press("+")
+      await expect.poll(inView).toBe(false)
+      await page.keyboard.press("ArrowLeft")
+      await page.keyboard.press("ArrowRight")
+      await expect(telkom).toBeFocused()
+      await expect.poll(inView).toBe(true)
+
+      // Tab leaves the map, and Shift+Tab comes back to the node left.
+      await page.keyboard.press("Tab")
+      await expect(telkom).not.toBeFocused()
+      await expect(tooltip).toBeHidden()
+      await page.keyboard.press("Shift+Tab")
+      await expect(telkom).toBeFocused()
       await page.keyboard.press("Enter")
+      await expect(page).toHaveURL(
+        /\/holder-map\?(?=.*stock=TLKM)(?=.*day=2026-11-20)/
+      )
+    })
+
+    test("refocuses on a node clicked, and draws the same picture on a reload", async ({
+      page,
+    }) => {
+      await page.goto(`${HOLDER_MAP}?stock=BSDE&day=2026-11-20`)
+      const map = mapOf(page, "BSDE", 7, 4, "1 other stock")
+      await expect(map).toBeVisible()
+      const picture = () =>
+        map
+          .locator("[transform], path")
+          .evaluateAll((parts) =>
+            parts.map(
+              (part) => part.getAttribute("transform") ?? part.getAttribute("d")
+            )
+          )
+      const before = await picture()
+      await page.reload()
+      await expect(map).toBeVisible()
+      expect(await picture()).toEqual(before)
+
+      const telkom = nodeOf(map, /^TLKM · /)
+      await telkom.hover()
+      const tooltip = page.getByRole("tooltip")
+      await expect(tooltip).toHaveText(/^TLKM · TELKOM INDONESIA/)
+      // Its edge is near enough, and the empty map above isn't.
+      const box = await telkom.boundingBox()
+      const frame = await map.boundingBox()
+      if (box === null || frame === null) throw new Error("not drawn")
+      await page.mouse.move(box.x + box.width + 30, box.y + box.height / 2)
+      await expect(tooltip).toHaveText(/^TLKM · TELKOM INDONESIA/)
+      await page.mouse.move(frame.x + 10, frame.y + 10)
+      await expect(tooltip).toBeHidden()
+
+      // The focus's own node refocuses nothing.
+      await nodeOf(map, /^BSDE · /).click()
+      await expect(page).toHaveURL(/\/holder-map\?(?=.*stock=BSDE)/)
+      await telkom.click()
       await expect(page).toHaveURL(
         /\/holder-map\?(?=.*stock=TLKM)(?=.*day=2026-11-20)/
       )
@@ -593,13 +677,10 @@ test.describe.serial("Holder map", () => {
       await map.dispatchEvent("pointercancel")
       await page.mouse.up()
       await expect(page).toHaveURL(/\/holder-map\?(?=.*stock=BSDE)/)
-      await map.focus()
-      await expect(async () => {
-        await page.keyboard.press("ArrowRight")
-        await expect(page.getByRole("status")).toContainText("TLKM", {
-          timeout: 200,
-        })
-      }).toPass()
+      await tabStop(map).focus()
+      for (const arrow of ["ArrowRight", "ArrowDown", "ArrowRight"])
+        await page.keyboard.press(arrow)
+      await expect(nodeOf(map, /^TLKM · /)).toBeFocused()
       await page.keyboard.press("Enter")
       await expect(page).toHaveURL(
         /\/holder-map\?(?=.*stock=TLKM)(?=.*day=2026-11-20)/
@@ -613,7 +694,9 @@ test.describe.serial("Holder map", () => {
       const map = mapOf(page, "BSDE", 7, 4, "1 other stock")
       await expect(map).toBeVisible()
       // A ring stock's code, printed inside its dot.
-      const code = map.locator("text", { hasText: /^TLKM$/ })
+      const code = map
+        .locator("text", { hasText: /^TLKM$/ })
+        .filter({ visible: true })
       await code.scrollIntoViewIfNeeded()
       const boxOf = async (locator: Locator) => {
         const box = await locator.boundingBox()
@@ -665,7 +748,7 @@ test.describe.serial("Holder map", () => {
       await near(fitted)
 
       // + and - zoom round the centre, and 0 fits.
-      await map.focus()
+      await tabStop(map).focus()
       await page.keyboard.press("0")
       await near(fitted)
       await page.keyboard.press("+")
@@ -759,7 +842,7 @@ test.describe.serial("Holder map", () => {
       await expect(stocks).toHaveCount(1)
       await expect(stocks).toContainText(/TRUE.*2\s*45,259,395\.84/)
       await expect(
-        page.getByRole("img", {
+        page.getByRole("group", {
           name: `Holder map of ${MIRAE}: 2 holders, in 1 stock. The tables below list each.`,
         })
       ).toBeVisible()
