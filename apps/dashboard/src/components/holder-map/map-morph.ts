@@ -6,11 +6,9 @@
 // (apps/dashboard/docs/adr/0144-ui-sdk-canvas-draws-the-holder-map-as-one-svg.md)
 import { Effect } from "effect"
 
+import { MOST_EASED } from "./frame-loop"
 import type { Place } from "./map-paint"
 import type { Scene, SceneLink } from "./map-scene"
-
-// The most nodes a scene morphs at.
-const MOST_NODES = 1_000
 
 // What a frame of a morph shows: where each node is, by id, and how far each
 // node and link still fading is in, from 0 to 1, by id. One not in `presence`
@@ -31,7 +29,7 @@ export interface Morph {
 
 // Whether a change between the two, drawn, has too many nodes to animate.
 export const jumps = (was: Scene, scene: Scene) =>
-  Effect.succeed(Math.max(was.nodes.length, scene.nodes.length) > MOST_NODES)
+  Effect.succeed(Math.max(was.nodes.length, scene.nodes.length) > MOST_EASED)
 
 // A refocus may turn a link round, so it is matched by its ends in either
 // order.

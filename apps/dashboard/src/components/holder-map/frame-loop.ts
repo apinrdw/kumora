@@ -14,6 +14,8 @@ interface Run {
   began: number | undefined
 }
 
+// The most nodes a scene eases its places or its emphasis at.
+export const MOST_EASED = 1_000
 // The most an ease is in at its first frame, in ms.
 const FIRST = 32
 
@@ -21,6 +23,8 @@ const reducedMotion = () =>
   window.matchMedia("(prefers-reduced-motion: reduce)").matches
 
 const easeOut = (time: number) => 1 - (1 - time) ** 3
+
+export type FrameLoop = Effect.Success<ReturnType<typeof makeFrameLoop>>
 
 // `paint` draws the map as it is.
 export const makeFrameLoop = Effect.fnUntraced(function* (paint: () => void) {

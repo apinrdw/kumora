@@ -4,9 +4,11 @@
 // Decision: ui-sdk's Canvas behaviours draw the Holder map as one SVG
 // (apps/dashboard/docs/adr/0144-ui-sdk-canvas-draws-the-holder-map-as-one-svg.md)
 import { usePart } from "@ui-sdk/react/primitive"
+import { Effect } from "effect"
 import { memo } from "react"
 
 import { mapCanvas } from "./map-canvas"
+import { LOWERED } from "./map-emphasis"
 import {
   OFF_LIST_OPACITY,
   type Scene,
@@ -21,21 +23,38 @@ const RING_DASHES = {
   strokeLinecap: "round",
 } as const
 
+// A dot's colour, mixed into the map's as it is lowered, so that it still hides
+// the links under it.
+const dotFill = (color: string) =>
+  Effect.succeed(
+    `color-mix(in srgb, ${SURFACE} calc(0.6 * var(${LOWERED}, 0%)), ${color})`
+  )
+
+// The colour of a code inside its dot: a filled dot's turns from dark to light
+// as the dot is lowered, to be read on it.
+const codeFill = (node: SceneNode) =>
+  Effect.succeed(
+    node.look === "filled"
+      ? `color-mix(in srgb, var(--text-primary) var(${LOWERED}, 0%), var(--bg-canvas))`
+      : node.color
+  )
+
 function Dot({ node }: { node: SceneNode }) {
+  const color = Effect.runSync(dotFill(node.color))
   if (node.look === "off list")
     return (
       <circle
         fill={SURFACE}
-        stroke={node.color}
+        stroke={color}
         strokeOpacity={OFF_LIST_OPACITY + 0.2}
         strokeWidth={1.5}
         {...RING_DASHES}
       />
     )
   return node.look === "outlined" ? (
-    <circle fill={SURFACE} stroke={node.color} strokeWidth={2} />
+    <circle fill={SURFACE} stroke={color} strokeWidth={2} />
   ) : (
-    <circle fill={node.color} stroke={SURFACE} strokeWidth={1} />
+    <circle fill={color} stroke={SURFACE} strokeWidth={1} />
   )
 }
 
@@ -68,7 +87,6 @@ const Links = memo(function Links({ scene }: { scene: Scene }) {
           key={link.id}
           data-link={link.id}
           stroke={link.color}
-          strokeOpacity={link.opacity}
           strokeDasharray={link.dashed ? "3 3" : undefined}
           vectorEffect="non-scaling-stroke"
         />
@@ -94,7 +112,7 @@ const Texts = memo(function Texts({ scene }: { scene: Scene }) {
                 key={node.id}
                 data-code={node.id}
                 y={3.5}
-                fill={node.look === "filled" ? "var(--bg-canvas)" : node.color}
+                fill={Effect.runSync(codeFill(node))}
               >
                 {node.code}
               </text>

@@ -5,7 +5,7 @@ import { Effect } from "effect"
 import {
   codePrinted,
   dotRadius,
-  labelShown,
+  labelOpacity,
   linkWidth,
   mapScene,
   tooltipText,
@@ -331,13 +331,28 @@ describe("sizes in px", () => {
       radius: 12,
       minRadius: 0,
     }
-    const none = { active: null, searched: undefined }
-    expect(labelShown(stock, 0.25, none)).toBe(true)
-    expect(labelShown(stock, 4, none)).toBe(false)
-    expect(labelShown(stock, 4, { ...none, searched: "a" })).toBe(true)
+    const none = { active: 0, searched: 0 }
+    expect(labelOpacity(stock, 0.25, none)).toBe(1)
+    expect(labelOpacity(stock, 4, none)).toBe(0)
+    expect(labelOpacity(stock, 4, { ...none, searched: 1 })).toBe(1)
     const other = { ...stock, labelled: false }
-    expect(labelShown(other, 0.25, none)).toBe(false)
-    expect(labelShown(other, 0.25, { ...none, active: "a" })).toBe(true)
-    expect(labelShown(other, 4, { ...none, active: "a" })).toBe(false)
+    expect(labelOpacity(other, 0.25, none)).toBe(0)
+    expect(labelOpacity(other, 0.25, { ...none, active: 1 })).toBe(1)
+    expect(labelOpacity(other, 4, { ...none, active: 1 })).toBe(0)
+  })
+
+  it("fades a label in as its node becomes the active or the searched, and one always shown never", () => {
+    const other = {
+      id: "a",
+      code: undefined,
+      label: "DJONI",
+      labelled: false,
+      radius: 5,
+      minRadius: 0,
+    }
+    expect(labelOpacity(other, 1, { active: 0.3, searched: 0 })).toBe(0.3)
+    expect(labelOpacity(other, 1, { active: 0.3, searched: 0.6 })).toBe(0.6)
+    const labelled = { ...other, labelled: true }
+    expect(labelOpacity(labelled, 1, { active: 0.3, searched: 0 })).toBe(1)
   })
 })

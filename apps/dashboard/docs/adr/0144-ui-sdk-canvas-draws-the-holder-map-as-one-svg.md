@@ -8,6 +8,8 @@ Every ease runs in one frame loop (`makeFrameLoop`, `frame-loop.ts`), not in CSS
 
 A new layout, a refocus's or a trading day's, morphs, and so does the Off list toggle, which keeps its layout and so only fades: `morphOf` (`map-morph.ts`) matches nodes by id and links by their two ends, glides what is in both scenes, and fades the rest. What it fades is its own factor of a part's opacity, `presence`, apart from its look's. The old picture stays up, taking no click or Enter, until the worker answers, and the scene React renders is then the new one only: what leaves is a copy of its elements (`map-leavers.ts`), which has no focus, name or pointer, so a fade needs no render to end. Over 1,000 nodes drawn, in the old picture or the new, the change jumps, and a new layout's fit with it; a refit that changes no layout, as the toggle's, still eases.
 
+The emphasis of the hovered, focused or searched node is a factor of its own (`map-emphasis.ts`): a frame multiplies a label's and a link's opacity by it, and mixes a lowered dot's colour into the map's through a CSS variable on its group. A lowered dot isn't faded, as the links under it would show through its code, so its group's opacity is `presence` alone. A graph over 1,000 nodes jumps to its emphasis.
+
 The mouse picks as the chart did, the topmost dot under it, else the nearest edge within 48 px, so a dot of a few px on a zoomed-out hub can still be pointed at. The map is a group, no longer an image, under the same summary: an image's parts are hidden from a screen reader, and here each node is a button named by its tooltip's text.
 
 The cost is DOM: up to four elements a node and one a link, which Canvas had none of. Undoing this means a drawing with its own hit testing, keyboard, tooltip and animation.
@@ -17,8 +19,9 @@ Sites:
 - `apps/dashboard/src/components/holder-map/frame-loop.ts`
 - `apps/dashboard/src/components/holder-map/map-canvas.ts`
 - `apps/dashboard/src/components/holder-map/map-drawing.tsx`
+- `apps/dashboard/src/components/holder-map/map-emphasis.ts`
 - `apps/dashboard/src/components/holder-map/map-leavers.ts`
 - `apps/dashboard/src/components/holder-map/map-morph.ts`
 - `apps/dashboard/src/components/holder-map/map-paint.ts`
 
-Source: apinrdw/kumora#770, apinrdw/kumora#772, apinrdw/kumora#773, apinrdw/kumora#774, apinrdw/kumora#775
+Source: apinrdw/kumora#770, apinrdw/kumora#772, apinrdw/kumora#773, apinrdw/kumora#774, apinrdw/kumora#775, apinrdw/kumora#776

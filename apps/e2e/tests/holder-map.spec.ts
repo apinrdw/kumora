@@ -1093,6 +1093,129 @@ test.describe.serial("Holder map", () => {
       expect(jumped.most).toBe(2)
     })
 
+    test("eases the hovered, focused and searched node up and the rest down, and back", async ({
+      page,
+    }) => {
+      // How far each node was lowered, frame by frame.
+      await page.addInitScript(() => {
+        const seen: Array<string> = []
+        Object.assign(window, { seen })
+        const look = () => {
+          const at = Array.from(
+            document.querySelectorAll<SVGElement>("[data-node]"),
+            (el) => el.style.getPropertyValue("--lowered") || "0%"
+          ).join(" ")
+          if (at !== "" && at !== seen.at(-1)) seen.push(at)
+          requestAnimationFrame(look)
+        }
+        requestAnimationFrame(look)
+      })
+      const count = () =>
+        page.evaluate(
+          () => (Reflect.get(window, "seen") as Array<string>).length
+        )
+      // How many frames `act` took it through, `then` once it holds.
+      const frames = async (
+        act: () => Promise<void>,
+        then: () => Promise<void>
+      ) => {
+        const before = await count()
+        await act()
+        await then()
+        return (await count()) - before
+      }
+      await page.goto(`${HOLDER_MAP}?stock=TRUE&day=2026-11-20`)
+      const map = mapOf(page, "TRUE", 4, 2)
+      await expect(map).toBeVisible()
+      const perintis = nodeOf(map, /PERINTIS/)
+      const agung = nodeOf(map, /AGUNG PERKASA/)
+      const djoni = nodeOf(map, /DJONI/)
+      const label = map.locator('[data-label="holder:DJONI"]')
+      const lowered = (node: Locator) =>
+        expect(node).toHaveCSS("--lowered", "100%")
+      const full = (node: Locator) => expect(node).toHaveCSS("--lowered", "")
+      // Off every node.
+      const away = async () => {
+        const frame = await map.boundingBox()
+        if (frame === null) throw new Error("not drawn")
+        await page.mouse.move(frame.x + 4, frame.y + 4)
+      }
+
+      // Hovered, and left.
+      expect(
+        await frames(
+          () => perintis.hover(),
+          () => lowered(agung)
+        )
+      ).toBeGreaterThan(2)
+      await full(perintis)
+      await page.waitForTimeout(400)
+      expect(await frames(away, () => full(agung))).toBeGreaterThan(2)
+      await full(agung)
+
+      // An Off list holder, labelled only so.
+      await expect(label).toBeHidden()
+      await djoni.hover()
+      await lowered(perintis)
+      await expect(label).toBeVisible()
+      await full(djoni)
+      await page.waitForTimeout(400)
+      await away()
+      await expect(label).toBeHidden()
+
+      // Focused from the keyboard.
+      await page.getByRole("button", { name: "Fit to view" }).focus()
+      await page.keyboard.press("Tab")
+      await page.keyboard.press("ArrowRight")
+      await expect(map.locator("[data-node]:focus")).toHaveCount(1)
+      await expect(
+        map.locator('[data-node][style*="--lowered: 100%"]')
+      ).not.toHaveCount(0)
+      await full(map.locator("[data-node]:focus"))
+      await page.keyboard.press("Shift+Tab")
+      await expect(map.locator('[data-node][style*="--lowered"]')).toHaveCount(
+        0
+      )
+
+      // Searched, its code printed, so labelled only so: it stays found under
+      // a hover, until cleared.
+      await page.goto(`${HOLDER_MAP}?stock=BSDE&day=2026-11-20`)
+      const hub = mapOf(page, "BSDE", 7, 4, "1 other stock")
+      await expect(hub).toBeVisible()
+      const telkom = nodeOf(hub, /^TLKM · /)
+      const ekacentra = nodeOf(hub, /EKACENTRA/)
+      const found = hub.locator('[data-label="stock:TLKM"]')
+      const none = () =>
+        expect(hub.locator('[data-node][style*="--lowered"]')).toHaveCount(0)
+      await expect(found).toBeHidden()
+      await pick(page, "TLKM", page.getByRole("option", { name: /^TLKM/ }))
+      await lowered(ekacentra)
+      await full(telkom)
+      await expect(found).toBeVisible()
+      await page.waitForTimeout(400)
+      await ekacentra.hover()
+      await full(ekacentra)
+      await lowered(nodeOf(hub, new RegExp(BPJS)))
+      await full(telkom)
+      await expect(found).toBeVisible()
+      await page.waitForTimeout(400)
+      expect(
+        await frames(
+          () => page.getByRole("button", { name: "Clear" }).click(),
+          none
+        )
+      ).toBeGreaterThan(2)
+      await expect(found).toBeHidden()
+
+      await page.emulateMedia({ reducedMotion: "reduce" })
+      expect(
+        await frames(
+          () => ekacentra.hover(),
+          () => lowered(telkom)
+        )
+      ).toBe(1)
+    })
+
     test("focuses a custodian from a stock's side panel, the search and the URL", async ({
       page,
     }) => {
