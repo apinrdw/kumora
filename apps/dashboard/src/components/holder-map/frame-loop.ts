@@ -22,6 +22,8 @@ const reducedMotion = () =>
 
 const easeOut = (time: number) => 1 - (1 - time) ** 3
 
+export type FrameLoop = Effect.Success<ReturnType<typeof makeFrameLoop>>
+
 // `paint` draws the map as it is.
 export const makeFrameLoop = Effect.fnUntraced(function* (paint: () => void) {
   const runs = new Map<symbol, Run>()

@@ -626,3 +626,299 @@ describe("HolderMapGraph's eases", () => {
     expect(drawn().zoom).toBeLessThan(0.1)
   })
 })
+
+describe("HolderMapGraph's emphasis", () => {
+  const LINK = { [BSDE]: `${DJONI}->${BSDE}`, [TRUE]: `${DJONI}->${TRUE}` }
+  const partOf = (kind: "code" | "label" | "link", id: string) => {
+    const el = host.querySelector<SVGElement>(`[data-${kind}="${id}"]`)
+    if (el === null) throw new Error(`no ${kind} ${id}`)
+    return el
+  }
+  const opacity = (el: Element | null) =>
+    Number(el?.getAttribute("opacity") ?? 1)
+  // How far it is lowered, in %.
+  const loweredOf = (el: SVGElement) =>
+    parseFloat(el.style.getPropertyValue("--lowered") || "0")
+  const numberOf = (el: Element, name: string) => Number(el.getAttribute(name))
+  // What is drawn fainter or stronger, as drawn now.
+  const picture = () => ({
+    nodes: [DJONI, BSDE, TRUE].map((id) => loweredOf(nodeOf(id))),
+    radii: [DJONI, BSDE, TRUE].map(radiusOf),
+    links: [LINK[BSDE], LINK[TRUE]].map((id) => [
+      numberOf(partOf("link", id), "stroke-opacity"),
+      numberOf(partOf("link", id), "stroke-width"),
+    ]),
+    labels: shownTexts("label"),
+    ring: host.querySelector("[data-ring]")?.getAttribute("display"),
+  })
+  const strength = (id: string) =>
+    numberOf(partOf("link", id), "stroke-opacity")
+  const pass = (ms: number) =>
+    act(async () => {
+      passes(ms)
+    })
+  const settle = () => pass(1_000)
+  const NOWHERE = { x: 1, y: 1 }
+  const hoverOn = (id: string) => at("pointermove", onScreen(nodeOf(id)))
+  // The same graph, its holder of no code, so that it is labelled when active.
+  const bare = focus && {
+    ...focus,
+    graph: {
+      ...focus.graph,
+      nodes: nodes.map((node) =>
+        node.id === TRUE ? { ...node, inside: undefined } : node
+      ),
+    },
+  }
+
+  test("raises the node hovered and its link, keeps its other end, and lowers the rest", async () => {
+    await render(true, bare)
+    const rest = picture()
+    await hoverOn(BSDE)
+    expect(loweredOf(nodeOf(BSDE))).toBe(0)
+    expect(radiusOf(BSDE)).toBeGreaterThan(rest.radii[1] ?? NaN)
+    expect(loweredOf(nodeOf(DJONI))).toBe(0)
+    expect(radiusOf(DJONI)).toBe(rest.radii[0])
+    expect(loweredOf(nodeOf(TRUE))).toBe(100)
+    const [[held, heldWidth] = [], [left, leftWidth] = []] = rest.links
+    expect(strength(LINK[BSDE])).toBeGreaterThan(held ?? NaN)
+    expect(strength(LINK[TRUE])).toBeLessThan(left ?? NaN)
+    expect(
+      numberOf(partOf("link", LINK[BSDE]), "stroke-width")
+    ).toBeGreaterThan(heldWidth ?? NaN)
+    expect(numberOf(partOf("link", LINK[TRUE]), "stroke-width")).toBe(leftWidth)
+    // A lowered dot's code goes with it.
+    await hoverOn(TRUE)
+    expect(loweredOf(partOf("code", BSDE))).toBe(100)
+    await at("pointermove", NOWHERE)
+    expect(picture()).toEqual(rest)
+  })
+
+  test("raises the node focused from the keyboard, until focus leaves the map", async () => {
+    await render(true)
+    const rest = picture()
+    await tabIn()
+    await key("ArrowRight")
+    expect(focusedNode()).toBe(BSDE)
+    expect(loweredOf(nodeOf(BSDE))).toBe(0)
+    expect(loweredOf(nodeOf(TRUE))).toBe(100)
+    await act(async () => nodeOf(BSDE).blur())
+    expect(picture()).toEqual(rest)
+  })
+
+  test("raises the searched node until it is cleared, and follows a hover meanwhile", async () => {
+    await render(true)
+    const rest = picture()
+    await render(true, focus, BSDE)
+    const found = picture()
+    expect(loweredOf(nodeOf(TRUE))).toBe(100)
+    expect(found.labels).toContain(BSDE)
+    await hoverOn(TRUE)
+    expect(loweredOf(nodeOf(TRUE))).toBe(0)
+    expect(strength(LINK[TRUE])).toBeGreaterThan(strength(LINK[BSDE]))
+    // Still found.
+    expect(loweredOf(nodeOf(BSDE))).toBe(0)
+    expect(shownTexts("label")).toContain(BSDE)
+    await at("pointermove", NOWHERE)
+    expect(picture()).toEqual(found)
+    await render(true)
+    expect(picture()).toEqual(rest)
+  })
+
+  test("keeps an Off list link dashed and fainter than any other raised", async () => {
+    await render(true)
+    await hoverOn(TRUE)
+    const left = partOf("link", LINK[TRUE])
+    expect(left.getAttribute("stroke-dasharray")).toBe("3 3")
+    const raised = strength(LINK[TRUE])
+    await hoverOn(BSDE)
+    expect(raised).toBeLessThan(strength(LINK[BSDE]))
+  })
+
+  test("draws the node's links in their own move's colour throughout", async () => {
+    await render(true)
+    const colors = () =>
+      [LINK[BSDE], LINK[TRUE]].map((id) =>
+        partOf("link", id).getAttribute("stroke")
+      )
+    const rest = colors()
+    await hoverOn(TRUE)
+    expect(colors()).toEqual(rest)
+  })
+
+  // Frame by frame, what `read` gives, until the map is at rest.
+  const through = async (read: () => number) => {
+    const seen: Array<number> = []
+    for (let frame = 0; frame < 30; frame++) {
+      await pass(16)
+      seen.push(read())
+    }
+    return seen
+  }
+  // That they go from one to another, each frame at or past the one before.
+  const expectEase = (
+    seen: ReadonlyArray<number>,
+    from: number,
+    to: number
+  ) => {
+    const between = seen.filter((each) => (each - from) * (each - to) < 0)
+    expect(new Set(between).size).toBeGreaterThan(3)
+    const sorted = [...seen].sort((a, b) => (to > from ? a - b : b - a))
+    expect(sorted).toEqual(seen)
+    expect(seen.at(-1)).toBe(to)
+  }
+
+  test("eases up, and back", async () => {
+    holdFrames()
+    await render(true)
+    const rest = picture()
+    await hoverOn(TRUE)
+    expect(picture()).toEqual({ ...rest, ring: expect.anything() })
+    expectEase(await through(() => loweredOf(nodeOf(BSDE))), 0, 100)
+    const up = picture()
+    await at("pointermove", NOWHERE)
+    expect(picture()).toEqual(up)
+    expectEase(await through(() => loweredOf(nodeOf(BSDE))), 100, 0)
+    expect(picture()).toEqual(rest)
+  })
+
+  test("fades its label and its ring in, and out", async () => {
+    holdFrames()
+    await render(true, bare)
+    const label = partOf("label", TRUE)
+    const ring = host.querySelector("[data-ring]")
+    const shownAs = (el: Element | null) =>
+      el?.getAttribute("display") === "none" ? 0 : opacity(el)
+    expect(shownAs(label)).toBe(0)
+    await hoverOn(TRUE)
+    expectEase(await through(() => shownAs(label)), 0, 1)
+    expect(shownAs(ring)).toBe(1)
+    await at("pointermove", NOWHERE)
+    const rings: Array<number> = []
+    expectEase(
+      await through(() => {
+        rings.push(shownAs(ring))
+        return shownAs(label)
+      }),
+      1,
+      0
+    )
+    expectEase(rings, 1, 0)
+  })
+
+  test("fades a searched node's label in, though its code is printed", async () => {
+    holdFrames()
+    await render(true)
+    await render(true, focus, BSDE)
+    const label = partOf("label", BSDE)
+    expect(label.textContent).toBe("BSDE")
+    const shownAs = () =>
+      label.getAttribute("display") === "none" ? 0 : opacity(label)
+    expectEase(await through(shownAs), 0, 1)
+    await render(true)
+    expectEase(await through(shownAs), 1, 0)
+  })
+
+  test("goes on from where it is shown when another node is hovered", async () => {
+    holdFrames()
+    await render(true)
+    await hoverOn(BSDE)
+    await pass(60)
+    const shown = loweredOf(nodeOf(TRUE))
+    expect(shown).toBeGreaterThan(0)
+    await at("pointermove", NOWHERE)
+    expect(loweredOf(nodeOf(TRUE))).toBe(shown)
+    expectEase(await through(() => loweredOf(nodeOf(TRUE))), shown, 0)
+  })
+
+  test("jumps to its end where reduced motion is preferred", async () => {
+    await render(true)
+    holdFrames()
+    prefersReducedMotion(true)
+    const rest = picture()
+    await hoverOn(BSDE)
+    expect(loweredOf(nodeOf(TRUE))).toBe(100)
+    const up = picture()
+    await settle()
+    expect(picture()).toEqual(up)
+    await at("pointermove", NOWHERE)
+    expect(picture()).toEqual(rest)
+  })
+
+  test("stays as it is shown on a zoom and the same picture read again", async () => {
+    holdFrames()
+    await render(true)
+    await hoverOn(BSDE)
+    await settle()
+    const faint = loweredOf(nodeOf(TRUE))
+    expect(faint).toBe(100)
+    await render(true, structuredClone(focus))
+    expect(loweredOf(nodeOf(TRUE))).toBe(faint)
+    await press("Zoom in")
+    await pass(16)
+    expect(loweredOf(nodeOf(TRUE))).toBe(faint)
+  })
+
+  test("stays on the searched node when the Off list is toggled, and eases the new in", async () => {
+    holdFrames()
+    await render(false, focus, BSDE)
+    expect(partOf("label", BSDE).getAttribute("display")).toBeNull()
+    const raised = strength(LINK[BSDE])
+    await render(true, focus, BSDE)
+    expect(strength(LINK[BSDE])).toBe(raised)
+    await settle()
+    expect(strength(LINK[BSDE])).toBe(raised)
+    expect(loweredOf(nodeOf(TRUE))).toBe(100)
+  })
+
+  test("starts at its end on a map laid out anew", async () => {
+    holdFrames()
+    await render(true)
+    const rest = picture()
+    await render(true, focus, BSDE)
+    await settle()
+    expect(picture()).not.toEqual(rest)
+    mocks.layout = undefined
+    await render(true, focus, BSDE)
+    mocks.layout = LAYOUT
+    await render(true)
+    expect(picture()).toEqual(rest)
+  })
+
+  // A hub, its holders past what is eased.
+  const hub = (holders: number) => {
+    const [centre, held] = nodes
+    if (!focus || !centre || !held) throw new Error("no focus")
+    const graph = {
+      ...focus.graph,
+      nodes: [
+        centre,
+        ...Array.from({ length: holders }, (_, index) => ({
+          ...held,
+          id: `holder:${index}`,
+        })),
+      ],
+      links: [],
+    }
+    mocks.layout = {
+      positions: Object.fromEntries(
+        graph.nodes.map(({ id }, index) => [id, { x: 100 * index, y: 0 }])
+      ),
+    }
+    return { ...focus, graph }
+  }
+
+  test.each([
+    [999, false],
+    [1_000, true],
+  ])(
+    "with %i nodes round the focus, jumps to its end: %s",
+    async (holders, jumps) => {
+      holdFrames()
+      await render(true, hub(holders))
+      await hoverOn("holder:500")
+      expect(loweredOf(nodeOf("holder:400"))).toBe(jumps ? 100 : 0)
+    },
+    10_000
+  )
+})

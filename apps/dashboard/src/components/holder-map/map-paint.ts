@@ -6,9 +6,18 @@
 import { Effect } from "effect"
 
 import {
+  type Emphasis,
+  linkOpacity,
+  linkRaise,
+  labelFactor,
+  nodeRaise,
+  LOWERED,
+  loweredBy,
+} from "./map-emphasis"
+import {
   codePrinted,
   dotRadius,
-  labelShown,
+  labelOpacity,
   linkWidth,
   type Scene,
   type SceneNode,
@@ -25,9 +34,7 @@ export interface Frame {
   readonly zoom: number
   // Where each node is drawn, by id.
   readonly places: ReadonlyMap<string, Place>
-  // The node hovered or focused from the keyboard, and the one a search picked.
-  readonly active: string | null
-  readonly searched: string | undefined
+  readonly emphasis: Emphasis
 }
 
 // What a frame writes to, by the attribute that names it: a node's is its
@@ -66,6 +73,18 @@ export const mapParts = Effect.fnUntraced(function* (world: Element) {
   } satisfies MapParts as MapParts
 })
 
+// Its opacity, none of 1, as most are.
+const fade = (el: SVGElement | null | undefined, opacity: number) => {
+  if (opacity === 1) el?.removeAttribute("opacity")
+  else el?.setAttribute("opacity", `${opacity}`)
+}
+
+// How far it is lowered, in %; none of 0, as most are.
+const lowerBy = (el: SVGElement | undefined, by: number) => {
+  if (by === 0) el?.style.removeProperty(LOWERED)
+  else el?.style.setProperty(LOWERED, `${by}%`)
+}
+
 // Each of `nodes`: its dot, its code and its label. What is drawn at a node is
 // in px, its place scaled back from the world's zoom, so it keeps its size on
 // screen as the world zooms.
@@ -75,24 +94,32 @@ export const paintNodes = (
   frame: Frame
 ) =>
   Effect.sync(() => {
-    const { zoom } = frame
+    const { zoom, emphasis } = frame
     for (const node of nodes) {
       const at = frame.places.get(node.id) ?? node
       const transform = `translate(${at.x} ${at.y}) scale(${1 / zoom})`
-      const radius = dotRadius(node, zoom)
+      const weight = emphasis.nodes.get(node.id) ?? 0
+      const radius = dotRadius(node, zoom) + nodeRaise(weight)
       const group = parts.nodes.get(node.id)
       group?.setAttribute("transform", transform)
       group?.firstElementChild?.setAttribute("r", `${radius}`)
+      lowerBy(group, loweredBy(weight))
       const code = parts.codes.get(node.id)
       if (codePrinted(node, zoom)) {
         code?.removeAttribute("display")
         code?.setAttribute("transform", transform)
+        lowerBy(code, loweredBy(weight))
       } else code?.setAttribute("display", "none")
       const label = parts.labels.get(node.id)
-      if (labelShown(node, zoom, frame)) {
+      const shown = labelOpacity(node, zoom, {
+        active: emphasis.active.get(node.id) ?? 0,
+        searched: emphasis.searched.get(node.id) ?? 0,
+      })
+      if (shown > 0) {
         label?.removeAttribute("display")
         label?.setAttribute("transform", transform)
         label?.setAttribute("y", `${radius + LABEL_GAP}`)
+        fade(label, shown * labelFactor(weight))
       } else label?.setAttribute("display", "none")
     }
   })
@@ -107,26 +134,32 @@ export const paintLinks = (parts: MapParts, scene: Scene, frame: Frame) =>
       const to = frame.places.get(link.target)
       if (el === undefined || from === undefined || to === undefined) continue
       el.setAttribute("d", `M${from.x} ${from.y}L${to.x} ${to.y}`)
-      el.setAttribute("stroke-width", `${linkWidth(link, frame.zoom)}`)
+      const weight = frame.emphasis.links.get(link.id) ?? 0
+      const width = linkWidth(link, frame.zoom) + linkRaise(weight)
+      el.setAttribute("stroke-width", `${width}`)
+      el.setAttribute("stroke-opacity", `${linkOpacity(link, weight)}`)
     }
   })
 
-// The ring round the active node.
+// The ring round the active node, or the one it is fading out from.
 export const paintRing = (
   parts: MapParts,
-  active: SceneNode | undefined,
-  { zoom, places }: Frame
+  node: SceneNode | undefined,
+  { zoom, places, emphasis }: Frame
 ) =>
   Effect.sync(() => {
-    if (active === undefined) {
+    if (node === undefined) {
       parts.ring?.setAttribute("display", "none")
       return
     }
-    const at = places.get(active.id) ?? active
+    const at = places.get(node.id) ?? node
     parts.ring?.removeAttribute("display")
     parts.ring?.setAttribute(
       "transform",
       `translate(${at.x} ${at.y}) scale(${1 / zoom})`
     )
-    parts.ring?.setAttribute("r", `${dotRadius(active, zoom) + RING_GAP}`)
+    const raise = nodeRaise(emphasis.nodes.get(node.id) ?? 0)
+    const radius = dotRadius(node, zoom) + raise + RING_GAP
+    parts.ring?.setAttribute("r", `${radius}`)
+    fade(parts.ring, emphasis.active.get(node.id) ?? 0)
   })

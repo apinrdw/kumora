@@ -249,23 +249,17 @@ export const codePrinted = (
   zoom: number
 ) => node.code !== undefined && dotRadius(node, zoom) >= INSIDE_FROM
 
-// Whether the node is labelled beside its dot: the focus and its neighbours,
-// and the active node. A stock whose code is printed inside needs no label,
-// but the node a search picked is labelled whatever it prints, to be found.
-export const labelShown = (
-  node: Pick<
-    SceneNode,
-    "id" | "code" | "label" | "labelled" | "radius" | "minRadius"
-  >,
+// How far the node's label is shown beside its dot, from 0 to 1: the focus's
+// and its neighbours' always, and as far as the node is the active. A stock
+// whose code is printed inside needs no label, but the node a search picked is
+// labelled whatever it prints, to be found.
+export const labelOpacity = (
+  node: Pick<SceneNode, "code" | "label" | "labelled" | "radius" | "minRadius">,
   zoom: number,
-  {
-    active,
-    searched,
-  }: {
-    readonly active: string | null
-    readonly searched: string | undefined
-  }
+  { active, searched }: { readonly active: number; readonly searched: number }
 ) =>
-  node.id === searched ||
-  ((node.labelled || node.id === active) &&
-    !(node.label === node.code && codePrinted(node, zoom)))
+  node.label === node.code && codePrinted(node, zoom)
+    ? searched
+    : node.labelled
+      ? 1
+      : Math.max(active, searched)

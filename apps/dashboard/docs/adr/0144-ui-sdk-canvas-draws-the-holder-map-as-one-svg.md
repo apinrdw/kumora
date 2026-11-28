@@ -6,6 +6,8 @@ React renders what a frame never changes: the elements, their colours, names and
 
 Every ease runs in one frame loop (`makeFrameLoop`, `frame-loop.ts`), not in CSS transitions: the drawing is written in px from the zoom and each place, so a frame needs the value in between, and an interruption needs the value shown. Each thing that eases is a tween of it, and the loop paints once after all have stepped. The viewport is two of `createViewport`: `viewport` is the one shown, which a wheel, drag or pinch moves at once, and `goal` is where it is easing to, which every other change is told, so a zoom during an ease adds up.
 
+The emphasis of the hovered, focused or searched node is a factor of its own (`map-emphasis.ts`): a frame multiplies a label's and a link's opacity by it, and mixes a lowered dot's colour into the map's through a CSS variable on its group. A lowered dot isn't faded, as the links under it would show through its code, and its group's opacity is left to other eases. A graph over 1,000 nodes jumps to its emphasis.
+
 The mouse picks as the chart did, the topmost dot under it, else the nearest edge within 48 px, so a dot of a few px on a zoomed-out hub can still be pointed at. The map is a group, no longer an image, under the same summary: an image's parts are hidden from a screen reader, and here each node is a button named by its tooltip's text.
 
 The cost is DOM: up to four elements a node and one a link, which Canvas had none of. Undoing this means a drawing with its own hit testing, keyboard, tooltip and animation.
@@ -15,6 +17,7 @@ Sites:
 - `apps/dashboard/src/components/holder-map/frame-loop.ts`
 - `apps/dashboard/src/components/holder-map/map-canvas.ts`
 - `apps/dashboard/src/components/holder-map/map-drawing.tsx`
+- `apps/dashboard/src/components/holder-map/map-emphasis.ts`
 - `apps/dashboard/src/components/holder-map/map-paint.ts`
 
-Source: apinrdw/kumora#770, apinrdw/kumora#772, apinrdw/kumora#773
+Source: apinrdw/kumora#770, apinrdw/kumora#772, apinrdw/kumora#773, apinrdw/kumora#776

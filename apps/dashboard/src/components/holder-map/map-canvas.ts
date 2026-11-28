@@ -24,6 +24,7 @@ import { Effect } from "effect"
 import { CLICK_SLOP } from "@/lib/bubble-drag"
 
 import { makeFrameLoop } from "./frame-loop"
+import { makeEmphasis, ringed } from "./map-emphasis"
 import {
   type Frame,
   type MapParts,
@@ -137,6 +138,7 @@ export const mapCanvas = definePrimitive({
     const loop = Effect.runSync(makeFrameLoop(() => paint()))
     context.onDestroy(() => Effect.runSync(loop.destroy))
     const ease = Effect.runSync(loop.tween(EASE))
+    const emphasis = Effect.runSync(makeEmphasis(loop))
     const limits = {
       surface: () => context.element("root"),
       minZoom: () => MIN_ZOOM,
@@ -202,10 +204,11 @@ export const mapCanvas = definePrimitive({
       if (!same) fit()
     })
 
-    const frameOf = ({ places, searched }: Drawn): Frame => {
-      const { active, viewport: view } = context.store.get()
-      return { zoom: view.zoom, places, active, searched }
-    }
+    const frameOf = ({ places }: Drawn): Frame => ({
+      zoom: context.store.get().viewport.zoom,
+      places,
+      emphasis: emphasis.shown(),
+    })
 
     // The whole picture, at the zoom now. A pan needs none: it moves the
     // world.
@@ -215,7 +218,18 @@ export const mapCanvas = definePrimitive({
       const { parts, scene, byId } = drawn
       Effect.runSync(paintLinks(parts, scene, frame))
       Effect.runSync(paintNodes(parts, scene.nodes, frame))
-      Effect.runSync(paintRing(parts, byId.get(frame.active ?? ""), frame))
+      const ring = Effect.runSync(
+        ringed(frame.emphasis, context.store.get().active)
+      )
+      Effect.runSync(paintRing(parts, byId.get(ring ?? ""), frame))
+    }
+    // Emphasises the active node and the searched one.
+    const emphasise = () => {
+      const { active } = context.store.get()
+      const aim = drawn
+        ? emphasis.aim(drawn.scene, { active, searched: drawn.searched })
+        : emphasis.clear
+      Effect.runSync(aim)
     }
 
     let hovered: string | null = null
@@ -227,16 +241,9 @@ export const mapCanvas = definePrimitive({
       const active = hovered ?? keyed
       if (active === before) return
       context.store.set({ active })
+      emphasise()
       const { tooltip } = context.options()
       const node = drawn?.byId.get(active ?? "")
-      if (drawn !== undefined) {
-        const frame = frameOf(drawn)
-        const changed = [drawn.byId.get(before ?? ""), node].filter(
-          (each) => each !== undefined
-        )
-        Effect.runSync(paintNodes(drawn.parts, changed, frame))
-        Effect.runSync(paintRing(drawn.parts, node, frame))
-      }
       const el = node && drawn?.parts.nodes.get(node.id)
       if (node === undefined || el === undefined) {
         tooltip?.close()
@@ -379,8 +386,9 @@ export const mapCanvas = definePrimitive({
             : undefined
         if (keyed !== null && !drawn?.byId.has(keyed)) keyed = null
         if (drawn === undefined) halt()
-        paint()
         hover()
+        emphasise()
+        paint()
       },
       focus(id: string, event: Event) {
         const node = drawn?.byId.get(id)
