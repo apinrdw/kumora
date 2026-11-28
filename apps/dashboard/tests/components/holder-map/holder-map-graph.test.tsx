@@ -1287,6 +1287,29 @@ describe("HolderMapGraph's emphasis", () => {
     expect(picture()).toEqual(rest)
   })
 
+  // A write the same as the last makes a browser style its element again.
+  test("writes only what the hover changes", async () => {
+    await render(true, bare)
+    const written: Array<readonly [Node, string | null]> = []
+    const observer = new MutationObserver((records) => {
+      for (const { target, attributeName } of records)
+        written.push([target, attributeName])
+    })
+    observer.observe(host, { attributes: true, subtree: true })
+    await hoverOn(BSDE)
+    observer.disconnect()
+    const on = (el: Element) => [
+      ...new Set(written.flatMap(([to, name]) => (to === el ? [name] : []))),
+    ]
+    const { [TRUE]: left } = LINK
+    expect(on(nodeOf(TRUE))).toEqual(["style"])
+    expect(on(partOf("code", BSDE))).toEqual([])
+    expect(on(partOf("link", left))).toEqual(["stroke-opacity"])
+    // The link's other end.
+    expect(on(nodeOf(DJONI))).toEqual([])
+    expect(on(partOf("label", DJONI))).toEqual([])
+  })
+
   test("raises the node focused from the keyboard, until focus leaves the map", async () => {
     await render(true)
     const rest = picture()

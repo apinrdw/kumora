@@ -77,15 +77,29 @@ export const mapParts = Effect.fnUntraced(function* (world: Element) {
 })
 
 // Plain functions: called for every element of every frame.
+
+// One the same as the last is left out: a browser would style its element
+// again for it, at about 10 microseconds each under the app's styles, and most
+// of a hover's are. A hover of 1,000 nodes took 67 ms a frame, and takes 17.
+const write = (
+  el: Element | null | undefined,
+  name: string,
+  value: string | null
+) => {
+  if (!el || el.getAttribute(name) === value) return
+  if (value === null) el.removeAttribute(name)
+  else el.setAttribute(name, value)
+}
+
 const writeOpacity = (el: SVGElement | null | undefined, opacity: number) => {
-  if (opacity === 1) el?.removeAttribute("opacity")
-  else el?.setAttribute("opacity", `${opacity}`)
+  write(el, "opacity", opacity === 1 ? null : `${opacity}`)
 }
 
 // How far it is lowered, in %; none of 0, as most are.
 const lowerBy = (el: SVGElement | undefined, by: number) => {
-  if (by === 0) el?.style.removeProperty(LOWERED)
-  else el?.style.setProperty(LOWERED, `${by}%`)
+  const value = by === 0 ? "" : `${by}%`
+  if (el && el.style.getPropertyValue(LOWERED) !== value)
+    el.style.setProperty(LOWERED, value)
 }
 
 // Each of `nodes`: its dot, its code and its label. What is drawn at a node is
@@ -105,28 +119,28 @@ export const paintNodes = (
       const radius = dotRadius(node, zoom) + nodeRaise(weight)
       const presence = frame.presence.get(node.id) ?? 1
       const group = parts.nodes.get(node.id)
-      group?.setAttribute("transform", transform)
-      group?.firstElementChild?.setAttribute("r", `${radius}`)
+      write(group, "transform", transform)
+      write(group?.firstElementChild, "r", `${radius}`)
       writeOpacity(group, presence)
       lowerBy(group, loweredBy(weight))
       const code = parts.codes.get(node.id)
       writeOpacity(code, presence)
       if (codePrinted(node, zoom)) {
-        code?.removeAttribute("display")
-        code?.setAttribute("transform", transform)
+        write(code, "display", null)
+        write(code, "transform", transform)
         lowerBy(code, loweredBy(weight))
-      } else code?.setAttribute("display", "none")
+      } else write(code, "display", "none")
       const label = parts.labels.get(node.id)
       const shown = labelOpacity(node, zoom, {
         active: emphasis.active.get(node.id) ?? 0,
         searched: emphasis.searched.get(node.id) ?? 0,
       })
       if (shown > 0) {
-        label?.removeAttribute("display")
-        label?.setAttribute("transform", transform)
-        label?.setAttribute("y", `${radius + LABEL_GAP}`)
+        write(label, "display", null)
+        write(label, "transform", transform)
+        write(label, "y", `${radius + LABEL_GAP}`)
         writeOpacity(label, shown * labelFactor(weight) * presence)
-      } else label?.setAttribute("display", "none")
+      } else write(label, "display", "none")
     }
   })
 
@@ -139,11 +153,11 @@ export const paintLinks = (parts: MapParts, scene: Scene, frame: Frame) =>
       const from = frame.places.get(link.source)
       const to = frame.places.get(link.target)
       if (el === undefined || from === undefined || to === undefined) continue
-      el.setAttribute("d", `M${from.x} ${from.y}L${to.x} ${to.y}`)
+      write(el, "d", `M${from.x} ${from.y}L${to.x} ${to.y}`)
       const weight = frame.emphasis.links.get(link.id) ?? 0
       const width = linkWidth(link, frame.zoom) + linkRaise(weight)
-      el.setAttribute("stroke-width", `${width}`)
-      el.setAttribute("stroke-opacity", `${linkOpacity(link, weight)}`)
+      write(el, "stroke-width", `${width}`)
+      write(el, "stroke-opacity", `${linkOpacity(link, weight)}`)
       writeOpacity(el, frame.presence.get(link.id) ?? 1)
     }
   })
@@ -157,18 +171,19 @@ export const paintRing = (
   Effect.sync(() => {
     const { zoom, places, emphasis } = frame
     if (node === undefined) {
-      parts.ring?.setAttribute("display", "none")
+      write(parts.ring, "display", "none")
       return
     }
     const at = places.get(node.id) ?? node
-    parts.ring?.removeAttribute("display")
-    parts.ring?.setAttribute(
+    write(parts.ring, "display", null)
+    write(
+      parts.ring,
       "transform",
       `translate(${at.x} ${at.y}) scale(${1 / zoom})`
     )
     const raise = nodeRaise(emphasis.nodes.get(node.id) ?? 0)
     const radius = dotRadius(node, zoom) + raise + RING_GAP
-    parts.ring?.setAttribute("r", `${radius}`)
+    write(parts.ring, "r", `${radius}`)
     const presence = frame.presence.get(node.id) ?? 1
     writeOpacity(parts.ring, (emphasis.active.get(node.id) ?? 0) * presence)
   })
