@@ -282,6 +282,98 @@ test.describe.serial("Holder map", () => {
       await expect(page).toHaveURL(/offList=hide/)
     })
 
+    test("fades the Off list on its toggle, and back from mid-fade, unless motion is reduced", async ({
+      page,
+    }) => {
+      const DJONI = "holder:DJONI"
+      // Frame by frame since `restart`: how far in Djoni was, whether as a
+      // node of the map or only fading out, and the toggle clicked again once
+      // it was under `undoAt`.
+      await page.addInitScript((id) => {
+        type Look = { opacity: number; node: boolean }
+        let seen: Array<Look | undefined> = []
+        let undoAt = -1
+        Object.assign(window, {
+          looks: () => seen,
+          restart: (undo: number) => {
+            seen = []
+            undoAt = undo
+          },
+        })
+        const look = () => {
+          const node = document.querySelector(`[data-node="${id}"]`)
+          const copy = document.querySelector('[data-leaving="node"] > *')
+          const el = node ?? copy
+          const opacity = Number(el?.getAttribute("opacity") ?? 1)
+          seen.push(el ? { opacity, node: el === node } : undefined)
+          if (el && opacity < undoAt) {
+            undoAt = -1
+            Array.from(document.querySelectorAll("button"))
+              .find((button) => button.textContent.startsWith("Show Off list"))
+              ?.click()
+          }
+          requestAnimationFrame(look)
+        }
+        requestAnimationFrame(look)
+      }, DJONI)
+      const toggled = async (undoAt = -1) => {
+        await page.evaluate(
+          (at) => (Reflect.get(window, "restart") as (at: number) => void)(at),
+          undoAt
+        )
+        await toggle.click()
+        await page.waitForTimeout(1_000)
+        return page.evaluate(() =>
+          (
+            Reflect.get(window, "looks") as () => Array<
+              { opacity: number; node: boolean } | undefined
+            >
+          )()
+        )
+      }
+      const fading = (seen: Awaited<ReturnType<typeof toggled>>) =>
+        seen.filter((look) => look && look.opacity > 0 && look.opacity < 1)
+
+      await page.goto(`${HOLDER_MAP}?stock=TRUE&day=2026-11-20`)
+      const toggle = page.getByRole("button", { name: /^Show Off list/ })
+      await expect(mapOf(page, "TRUE", 4, 2)).toBeVisible()
+      await until(
+        () => toggle.click(),
+        () => expect(mapOf(page, "TRUE", 4, 0)).toBeVisible({ timeout: 1_000 })
+      )
+
+      // Its fade over.
+      await page.waitForTimeout(1_000)
+
+      const shown = await toggled()
+      expect(fading(shown).length).toBeGreaterThan(2)
+      expect(fading(shown).every((look) => look?.node)).toBe(true)
+      expect(shown.at(-1)).toEqual({ opacity: 1, node: true })
+      await expect(mapOf(page, "TRUE", 4, 2)).toBeVisible()
+
+      // Fading out, it is no node, only drawn.
+      const hidden = await toggled()
+      expect(fading(hidden).length).toBeGreaterThan(2)
+      expect(fading(hidden).some((look) => look?.node)).toBe(false)
+      expect(hidden.at(-1)).toBeUndefined()
+      await expect(mapOf(page, "TRUE", 4, 0)).toBeVisible()
+
+      // Hidden and shown again part of the way: never wholly gone.
+      await toggled()
+      const undone = await toggled(0.9)
+      expect(undone).not.toContain(undefined)
+      expect(fading(undone).some((look) => look?.node)).toBe(true)
+      expect(fading(undone).some((look) => !look?.node)).toBe(true)
+      expect(undone.every((look) => look && look.opacity > 0)).toBe(true)
+      expect(undone.at(-1)).toEqual({ opacity: 1, node: true })
+
+      await page.emulateMedia({ reducedMotion: "reduce" })
+      expect(fading(await toggled())).toEqual([])
+      await expect(mapOf(page, "TRUE", 4, 0)).toBeVisible()
+      expect(fading(await toggled())).toEqual([])
+      await expect(mapOf(page, "TRUE", 4, 2)).toBeVisible()
+    })
+
     test("lists the hop beyond in the side panel, each end refocusing the map", async ({
       page,
     }) => {
