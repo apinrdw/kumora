@@ -871,15 +871,144 @@ describe("HolderMapGraph's morph", () => {
     expect(drawn()).toEqual(fits(bsde?.graph.nodes ?? []))
   })
 
-  test("pops the Off list on its toggle, while the map refits", async () => {
+  describe("on the Off list toggle", () => {
+    const TRUE_LINK = `${DJONI}->${TRUE}`
+    const KINDS = ["node", "code", "label", "link"] as const
+    const left = () => KINDS.map((kind) => leaving(kind).length)
+
+    test("fades its nodes, rings and links out, then in, as the map refits", async () => {
+      await render(true)
+      const all = drawn()
+      const ring = nodeOf(TRUE).innerHTML
+      expect(ring).toContain("stroke-dasharray")
+      await render(false)
+      expect(drawn()).toEqual(all)
+      expect(left()).toEqual([1, 1, 1, 1])
+      expect(leaving("node")[0]?.innerHTML).toBe(ring)
+      expect(leaving("link")[0]?.getAttribute("stroke-dasharray")).toBe("3 3")
+      let last = 1
+      for (let frame = 0; frame < 4; frame++) {
+        await pass(32)
+        const shown = opacityOf(leaving("node")[0]) ?? NaN
+        expect(shown).toBeLessThan(last)
+        expect(shown).toBeGreaterThan(0)
+        for (const kind of KINDS)
+          expect(opacityOf(leaving(kind)[0])).toBe(shown)
+        // The rest neither moves nor fades.
+        expect(placeOf(BSDE)).toEqual(LAYOUT.positions[BSDE])
+        expect(opacityOf(nodeOf(BSDE))).toBe(1)
+        last = shown
+      }
+      expect(drawn().zoom).toBeGreaterThan(all.zoom)
+      await pass(1_000)
+      expect(left()).toEqual([0, 0, 0, 0])
+      expect(drawn()).toEqual(fits(listed))
+
+      await render(true)
+      expect(opacityOf(nodeOf(TRUE))).toBe(0)
+      expect(opacityOf(linkEl(TRUE_LINK))).toBe(0)
+      await pass(32)
+      const shown = opacityOf(nodeOf(TRUE)) ?? NaN
+      expect(shown).toBeGreaterThan(0)
+      expect(shown).toBeLessThan(1)
+      expect(opacityOf(linkEl(TRUE_LINK))).toBe(shown)
+      expect(placeOf(TRUE)).toEqual(LAYOUT.positions[TRUE])
+      await pass(1_000)
+      expect(host.querySelectorAll("[opacity]")).toHaveLength(0)
+      expect(drawn()).toEqual(fits(nodes))
+    })
+
+    test("reverses from what is shown, toggled again mid-fade", async () => {
+      await render(true)
+      await render(false)
+      await pass(32)
+      await pass(64)
+      const view = drawn()
+      const out = opacityOf(leaving("node")[0]) ?? NaN
+      expect(out).toBeGreaterThan(0)
+      expect(out).toBeLessThan(1)
+      await render(true)
+      expect(left()).toEqual([0, 0, 0, 0])
+      expect(drawn()).toEqual(view)
+      expect(opacityOf(nodeOf(TRUE))).toBe(out)
+      expect(opacityOf(linkEl(TRUE_LINK))).toBe(out)
+      await pass(32)
+      const back = opacityOf(nodeOf(TRUE)) ?? NaN
+      expect(back).toBeGreaterThan(out)
+      // And again, the other way.
+      await render(false)
+      expect(opacityOf(leaving("node")[0])).toBe(back)
+      await pass(32)
+      expect(opacityOf(leaving("node")[0])).toBeLessThan(back)
+      await pass(1_000)
+      expect(left()).toEqual([0, 0, 0, 0])
+      expect(drawn()).toEqual(fits(listed))
+    })
+
+    test("shows nothing of what it hides again before a frame", async () => {
+      await render(false)
+      await render(true)
+      await render(false)
+      for (const kind of KINDS)
+        for (const el of leaving(kind)) expect(opacityOf(el)).toBe(0)
+      await pass(1_000)
+      expect(left()).toEqual([0, 0, 0, 0])
+    })
+
+    test("gives no pointer or focus to a node fading out", async () => {
+      await render(true)
+      await tabIn()
+      await key("ArrowRight")
+      await key("ArrowRight")
+      expect(focusedNode()).toBe(TRUE)
+      await render(false)
+      // The focus it had goes to the map's focus.
+      expect(focusedNode()).toBe(DJONI)
+      await pass(32)
+      const [dot] = leaving("node")
+      const on = onScreen(dot ?? null)
+      expect(dot?.hasAttribute("tabindex")).toBe(false)
+      expect(dot?.hasAttribute("role")).toBe(false)
+      expect(dot?.closest(".pointer-events-none")).not.toBeNull()
+      await at("pointermove", on)
+      expect(tooltip() ?? "").not.toContain("TRUE")
+      await at("click", on)
+      expect(onRefocus).not.toHaveBeenCalledWith({ stock: "TRUE" })
+      await key("ArrowRight")
+      await key("ArrowRight")
+      expect(focusedNode()).toBe(BSDE)
+    })
+
+    test("keeps the tooltip of a node that stays", async () => {
+      await render(true)
+      await at("pointermove", onScreen(nodeOf(DJONI)))
+      expect(tooltip()).toContain("DJONI")
+      await render(false)
+      await pass(16)
+      await at("pointermove", onScreen(nodeOf(BSDE)))
+      expect(tooltip()).toContain("BSDE")
+    })
+
+    test("jumps under reduced motion, its refit too", async () => {
+      prefersReducedMotion(true)
+      await render(true)
+      await render(false)
+      expect(left()).toEqual([0, 0, 0, 0])
+      expect(drawn()).toEqual(fits(listed))
+      await render(true)
+      expect(host.querySelectorAll("[opacity]")).toHaveLength(0)
+      expect(drawn()).toEqual(fits(nodes))
+    })
+  })
+
+  test("leaves the mouse its node on a reload of the same picture", async () => {
     await render(true)
-    const { zoom } = drawn()
-    await render(false)
-    expect(host.querySelector(`[data-node="${TRUE}"]`)).toBeNull()
-    expect(leaving("node")).toEqual([])
-    expect(drawn().zoom).toBe(zoom)
-    await render(true)
-    expect(opacityOf(nodeOf(TRUE))).toBe(1)
+    await at("pointermove", onScreen(nodeOf(BSDE)))
+    expect(tooltip()).toContain("BSDE")
+    await render(true, focus && { ...focus, graph: { ...focus.graph } })
+    expect(tooltip()).toContain("BSDE")
+    await at("pointermove", onScreen(nodeOf(DJONI)))
+    expect(tooltip()).toContain("DJONI")
   })
 
   test("shows no tooltip of what glides under the mouse, and one once it stops", async () => {
@@ -994,6 +1123,52 @@ describe("HolderMapGraph's morph of a hub", () => {
       // A jump is fitted at once too.
       const fit = fitted(next?.graph.nodes ?? [])
       expect(Math.abs(drawn().zoom - fit.zoom) < 1e-6).toBe(start === 500)
+    }
+  )
+
+  // DJONI's map with `size` nodes drawn, TRUE on the Off list.
+  test.for([
+    [1_000, 0],
+    [1_001, 1],
+  ] as const)(
+    "the Off list toggle of %i nodes starts at %i, and its refit eases",
+    { timeout: 20_000 },
+    async ([size, start]) => {
+      const whole = hub(size)
+      const hidden = (whole?.graph.nodes ?? []).filter(
+        ({ offList }) => !offList
+      )
+      // Far out, so the toggle refits.
+      mocks.layout = {
+        positions: {
+          ...layoutOf(whole, 0).positions,
+          [TRUE]: { x: -5_000, y: 0 },
+        },
+      }
+      await render(false, whole)
+      const { zoom } = drawn()
+      expect(zoom).toBeCloseTo(fitted(hidden).zoom)
+      await render(true, whole)
+      expect(Number(nodeOf(TRUE).getAttribute("opacity") ?? 1)).toBe(start)
+      expect(drawn().zoom).toBe(zoom)
+      await act(async () => {
+        passes(16)
+      })
+      await act(async () => {
+        passes(64)
+      })
+      const end = fitted(whole?.graph.nodes ?? []).zoom
+      expect(drawn().zoom).toBeLessThan(zoom)
+      expect(drawn().zoom).toBeGreaterThan(end)
+      await act(async () => {
+        passes(1_000)
+      })
+      expect(drawn().zoom).toBeCloseTo(end)
+
+      prefersReducedMotion(true)
+      await render(false, whole)
+      expect(drawn().zoom).toBeCloseTo(zoom)
+      expect(host.querySelectorAll('[data-leaving="node"] > *')).toHaveLength(0)
     }
   )
 })

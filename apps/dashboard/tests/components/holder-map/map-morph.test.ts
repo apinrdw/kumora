@@ -115,6 +115,33 @@ describe("morphOf", () => {
     })
   )
 
+  it.effect("leaves what was not yet in out of sight", () =>
+    Effect.gen(function* () {
+      const first = yield* morphOf(FIRST, REST, SECOND)
+      const was = {
+        nodes: [...SECOND.nodes, ...first.leaving.nodes],
+        links: [...SECOND.links, ...first.leaving.links],
+      }
+      const back = yield* morphOf(was, first.at(0), FIRST)
+      expect(half(back).presence.get("d")).toBe(0)
+      expect(half(back).presence.get("b->d")).toBe(0)
+      expect(back.change).toBe("none")
+    })
+  )
+
+  it.effect("tells a glide from a fade, and from no change", () =>
+    Effect.gen(function* () {
+      const without: Scene = {
+        nodes: FIRST.nodes.filter(({ id }) => id !== "c"),
+        links: FIRST.links.filter(({ target }) => target !== "c"),
+      }
+      expect((yield* morphOf(FIRST, REST, SECOND)).change).toBe("glide")
+      expect((yield* morphOf(FIRST, REST, without)).change).toBe("fade")
+      expect((yield* morphOf(without, REST, FIRST)).change).toBe("fade")
+      expect((yield* morphOf(FIRST, REST, FIRST)).change).toBe("none")
+    })
+  )
+
   it.effect("starts a second change from what is shown", () =>
     Effect.gen(function* () {
       const first = yield* morphOf(FIRST, REST, SECOND)

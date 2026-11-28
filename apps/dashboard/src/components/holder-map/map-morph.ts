@@ -1,7 +1,7 @@
-// The Holder map's change from one scene to the next, a refocus's or a
-// trading day's: a node of both glides from where it is shown, what leaves
-// fades out where it is, and what arrives fades in where it is to be. It is
-// the frame loop's to step (frame-loop.ts).
+// The Holder map's change from one scene to the next, a refocus's, a trading
+// day's or the Off list toggle's: a node of both glides from where it is
+// shown, what leaves fades out where it is, and what arrives fades in where it
+// is to be. It is the frame loop's to step (frame-loop.ts).
 // Decision: ui-sdk's Canvas behaviours draw the Holder map as one SVG
 // (apps/dashboard/docs/adr/0144-ui-sdk-canvas-draws-the-holder-map-as-one-svg.md)
 import { Effect } from "effect"
@@ -21,6 +21,8 @@ export interface Shown {
 }
 
 export interface Morph {
+  // What it animates: nodes moving, or nothing but what fades, or nothing.
+  readonly change: "glide" | "fade" | "none"
   // What fades out, until the end.
   readonly leaving: Scene
   // At 0 what was shown, at 1 the new scene at rest.
@@ -60,10 +62,11 @@ export const morphOf = Effect.fnUntraced(function* (
       .filter(([key]) => !linkAfter.has(key))
       .map(([, link]) => link),
   }
-  // Each presence that changes, from and to.
+  // The presence of each not wholly in throughout, from and to: a leaver not
+  // yet in stays out of sight.
   const fades: Array<readonly [string, number, number]> = []
   const fade = (id: string, from: number, to: number) => {
-    if (from !== to) fades.push([id, from, to])
+    if (from < 1 || to < 1) fades.push([id, from, to])
   }
   const presenceOf = (id: string | undefined) =>
     id === undefined ? 0 : (shown.presence.get(id) ?? 1)
@@ -99,5 +102,12 @@ export const morphOf = Effect.fnUntraced(function* (
         : []
     ),
   })
-  return { leaving, at } satisfies Morph as Morph
+  const change = glides.some(
+    ([, from, to]) => from.x !== to.x || from.y !== to.y
+  )
+    ? "glide"
+    : fades.some(([, from, to]) => from !== to)
+      ? "fade"
+      : "none"
+  return { change, leaving, at } satisfies Morph as Morph
 })

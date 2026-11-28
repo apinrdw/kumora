@@ -100,6 +100,8 @@ type Picture = {
 type Drawn = Picture &
   Shown & {
     readonly byId: ReadonlyMap<string, SceneNode>
+    // Whether its morph, while one runs, moves nodes.
+    readonly gliding: boolean
     readonly parts: MapParts
     readonly leaving: Scene
     readonly leavingParts: MapParts
@@ -290,11 +292,13 @@ export const mapCanvas = definePrimitive({
     }
 
     // Where the pointer last was, to pick again as the map moves under it; not
-    // in a morph, whose nodes only pass under it.
+    // as a morph's nodes glide, which only pass under it.
     let pointer: { readonly x: number; readonly y: number } | undefined
     const hover = () => {
       hovered =
-        pointer === undefined || gesture._tag === "Moving" || morph.running()
+        pointer === undefined ||
+        gesture._tag === "Moving" ||
+        (drawn?.gliding === true && morph.running())
           ? null
           : pick(pointer.x, pointer.y)
       activate()
@@ -318,23 +322,23 @@ export const mapCanvas = definePrimitive({
       }
     )
 
-    // Draws `picture`, from what is shown now: a new layout's morphs. The Off
-    // list toggle keeps the layout, and what it shows or hides pops.
+    // Draws `picture`, from what is shown now: a new layout's nodes glide, and
+    // what it, or the Off list toggle, shows or hides fades.
     const morphTo = (picture: Picture, world: Element) => {
       const was = drawn
       const { scene, layout } = picture
       const large = was !== undefined && Effect.runSync(jumps(was.scene, scene))
       const laidOut = was?.layout !== layout
-      const jump = was === undefined || large || (!laidOut && !morph.running())
       const before = was
         ? {
             nodes: [...was.scene.nodes, ...was.leaving.nodes],
             links: [...was.scene.links, ...was.leaving.links],
           }
         : scene
-      const { leaving, at } = Effect.runSync(
+      const { change, leaving, at } = Effect.runSync(
         morphOf(before, was ?? UNSHOWN, scene)
       )
+      const jump = was === undefined || large || change === "none"
       const leave = (leavers: Scene, drawnOn: ReadonlyArray<MapParts>) => ({
         leaving: leavers,
         leavingParts: Effect.runSync(putUpLeavers(world, leavers, drawnOn)),
@@ -347,6 +351,7 @@ export const mapCanvas = definePrimitive({
           was ? [was.parts, was.leavingParts] : []
         ),
         byId: new Map(scene.nodes.map((node) => [node.id, node])),
+        gliding: change === "glide",
         parts: Effect.runSync(mapParts(world)),
       }
       const step = (done: number) => {
