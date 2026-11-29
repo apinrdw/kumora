@@ -57,3 +57,32 @@ test("the rule editor lists order flow kinds between book event and heavy side k
   ).toContain(NOTE)
   act(() => root.unmount())
 })
+
+test("the new rule's scope and minimum value are radio groups, and saving keeps what they picked", async () => {
+  const root = createRoot(
+    document.body.appendChild(document.createElement("div"))
+  )
+  await act(async () => root.render(<AlertRules />))
+  await act(async () => buttonNamed("Alert rules").click())
+  const radios = (group: string) => [
+    ...document.querySelectorAll<HTMLElement>(
+      `[role="radiogroup"][aria-label="${group}"] button[role="radio"]`
+    ),
+  ]
+  expect(radios("Scope").map((each) => each.textContent)).toEqual([
+    "Watchlist",
+    "Named codes",
+    "Every scanner code",
+  ])
+  expect(
+    radios("Minimum value").map((each) => each.getAttribute("aria-checked"))
+  ).toEqual(["true", "false", "false", "false"])
+  await act(async () => buttonNamed("Eaten").click())
+  await act(async () => buttonNamed("Every scanner code").click())
+  await act(async () => buttonNamed("Rp5 B").click())
+  await act(async () => buttonNamed("Save rule").click())
+  expect(document.querySelector('[aria-label="Rules"]')?.textContent).toContain(
+    "Eaten · Every scanner code · Rp5 B and up"
+  )
+  act(() => root.unmount())
+})

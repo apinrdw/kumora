@@ -1,273 +1,244 @@
-// Hover, drag and click on Market Bubbles' canvas (spec apinrdw/kumora#427,
-// "Hover" and "Drag"), as listeners the canvas's frame loop attaches.
+// The pointer on Market Bubbles' canvas (spec apinrdw/kumora#427, "Hover" and
+// "Drag"; apinrdw/kumora#780, "Pointer"): which bubble it is on, and the one
+// press that clicks or drags. Its handlers are the canvas's (bubble-map.ts).
+// Decision: the bubble map is a canvas with ui-sdk nodes over it
+// (apps/dashboard/docs/adr/0145-the-bubble-map-is-a-canvas-with-ui-sdk-nodes-over-it.md)
+import { bindDrag } from "@ui-sdk/core"
 import type { SectorName, StockCode } from "@workspace/relay"
 import { Effect } from "effect"
 
-import { CLICK_SLOP, releaseVelocity, RETURN_FRAMES } from "@/lib/bubble-drag"
-import type { BubbleFigures } from "@/lib/bubbles"
+import { CLICK_SLOP, type Velocity } from "@/lib/bubble-drag"
 
-// What the pointer needs of a bubble on the canvas: where it is and how big,
-// its velocity, to fling it on release, and its frames left of the return.
-interface PointerBody {
-  readonly code: StockCode
-  readonly x: number
-  readonly y: number
-  readonly r: number
-  // The radius drawn: r, or the hover's 1.7×, eased.
-  readonly shownR: number
-  readonly leaving: boolean
-  readonly figures: BubbleFigures
-  vx: number
-  vy: number
-  returning: number
-}
+import {
+  liftedCircle,
+  type Body,
+  type Held,
+  type Point,
+  type Room,
+} from "./bubble-physics"
 
-// A press on a bubble, in CSS px within the canvas: where it began, where
-// the pointer is and how fast it moves (px a frame), and whether it has
-// moved past a click.
+// A press, in CSS px within the canvas: what it is on, where it began, where
+// the pointer is and how fast it moves (px a frame), and whether it has moved
+// past a click.
 interface Press {
-  readonly code: StockCode
-  readonly fromX: number
-  readonly fromY: number
+  readonly on:
+    | { readonly _tag: "Bubble"; readonly code: StockCode }
+    | { readonly _tag: "Label"; readonly sector: SectorName }
+  readonly from: Point
   x: number
   y: number
   vx: number
   vy: number
   at: number
-  moved: boolean
+  dragged: boolean
 }
-
-// What the frame loop reads each frame: the hovered code, which it grows,
-// and the press, whose bubble it holds under the pointer once dragged.
-export interface Pointer {
-  hovered: StockCode | undefined
-  press: Press | undefined
-}
-
-// What a pointer is over, for the tooltip.
-export interface Hovered {
-  readonly figures: BubbleFigures
-  readonly x: number
-  readonly y: number
-  // The canvas's size, to keep the tooltip inside it.
-  readonly width: number
-  readonly height: number
-}
-
-// What the component renders of the pointer: the tooltip and the cursor.
-export interface PointerView {
-  readonly tip: Hovered | undefined
-  readonly cursor: "default" | "pointer" | "grabbing"
-}
-
-export const NO_POINTER: PointerView = { tip: undefined, cursor: "default" }
 
 // A pointer's move, in ms, as one frame.
 const FRAME_MS = 16
 
-// The press being dragged, once it has moved past a click.
-export const draggedOf = (pointer: Pointer) =>
-  Effect.sync(() => (pointer.press?.moved === true ? pointer.press : undefined))
+const within = (circle: Point & { readonly r: number }, at: Point) =>
+  Effect.succeed(Math.hypot(circle.x - at.x, circle.y - at.y) <= circle.r)
 
-// The hovered bubble's circle as drawn on a `width` × `height` canvas: grown,
-// its centre moved in so all of it shows. The canvas draws it and the
-// pointer hits it here.
-export const liftedCircle = (
-  body: Pick<PointerBody, "x" | "y" | "shownR">,
-  width: number,
-  height: number
-) =>
-  Effect.sync(() => {
-    const r = body.shownR
-    return {
-      x: Math.min(Math.max(body.x, r), width - r),
-      y: Math.min(Math.max(body.y, r), height - r),
-      r,
-    }
-  })
+const isClick = (from: Point, to: Point) =>
+  Effect.succeed(Math.hypot(to.x - from.x, to.y - from.y) <= CLICK_SLOP)
 
-// The bubble under a point on a `width` × `height` canvas: the hovered one
-// while the point is inside its grown circle, so moving over it never
-// flickers to a neighbour it covers, else the smallest when they overlap.
-const bubbleAt = <Body extends PointerBody>(
+// The bubble under a point: the active one while the point is inside its grown
+// circle, so moving over it never flickers to a neighbour it covers, else the
+// smallest when they overlap.
+const bubbleAt = Effect.fnUntraced(function* (
   bodies: ReadonlyMap<StockCode, Body>,
-  hovered: StockCode | undefined,
-  at: { x: number; y: number; width: number; height: number }
-) =>
-  Effect.gen(function* () {
-    const within = (circle: { x: number; y: number; r: number }) =>
-      Math.hypot(circle.x - at.x, circle.y - at.y) <= circle.r
-    const hovering = hovered === undefined ? undefined : bodies.get(hovered)
+  active: Body | undefined,
+  at: Point,
+  room: Room
+) {
+  if (active && (yield* within(yield* liftedCircle(active, room), at)))
+    return active
+  let found: Body | undefined
+  for (const body of bodies.values())
     if (
-      hovering !== undefined &&
-      !hovering.leaving &&
-      within(yield* liftedCircle(hovering, at.width, at.height))
+      !body.leaving &&
+      (found === undefined || body.r < found.r) &&
+      (yield* within(body, at))
     )
-      return hovering
-    let found: Body | undefined
-    for (const body of bodies.values())
-      if (
-        !body.leaving &&
-        within(body) &&
-        (found === undefined || body.r < found.r)
-      )
-        found = body
-    return found
-  })
+      found = body
+  return found
+})
 
-// A drag's bubble let go: it keeps a little of the drag's speed and eases
-// home.
-const fling = (body: PointerBody, held: Press) =>
-  Effect.map(releaseVelocity(held), ({ vx, vy }) => {
-    body.vx = vx
-    body.vy = vy
-    body.returning = RETURN_FRAMES
-  })
+// `changed` hears that what the pointer is on, or its drag, has changed,
+// `dropped` the bubble a drag lets go and its speed, none when it is cancelled,
+// and `pick` the bubble a click opens, in a new tab or not. A label is above its
+// cluster, so it is tried first.
+export const makeBubblePointer = (given: {
+  readonly surface: () => HTMLElement | undefined
+  readonly bodies: ReadonlyMap<StockCode, Body>
+  readonly room: () => Room
+  readonly active: () => Body | undefined
+  readonly labelAt: (x: number, y: number) => SectorName | undefined
+  readonly changed: () => void
+  readonly dropped: (code: StockCode, drag: Velocity) => void
+  readonly pick: (code: StockCode, newTab: boolean) => void
+  readonly pickSector: (sector: SectorName) => void
+}) =>
+  Effect.sync(() => {
+    const { bodies, labelAt, changed } = given
+    let hovered: StockCode | undefined
+    // The bubble a finger, which doesn't hover, tapped.
+    let tapped: StockCode | undefined
+    let overLabel = false
+    let press: Press | undefined
+    let stop: (() => void) | undefined
+    let middle: { readonly code: StockCode; readonly from: Point } | undefined
+    // Where the pointer last was, on the page.
+    let last: Point | undefined
 
-// Follows the pointer on `surface` over `bodies` until the returned cleanup.
-// Hovering a bubble names it in `pointer` and shows its tooltip; a press that
-// moves past CLICK_SLOP drags it, captured so the drag follows the pointer
-// outside the canvas; a press that doesn't hands its code to `pick`. A
-// finger has no hover, so its tap names and grows the bubble, and only a tap
-// on the bubble it already names picks it; a tap off the bubbles clears it. A click
-// on the sector label `labelAt` finds hands its sector to `pickSector`; a
-// label is above its cluster, so it is tried first.
-export function followPointer<Body extends PointerBody>({
-  surface,
-  bodies,
-  pointer,
-  show,
-  pick,
-  labelAt,
-  pickSector,
-}: {
-  surface: HTMLCanvasElement
-  bodies: ReadonlyMap<StockCode, Body>
-  pointer: Pointer
-  show: (view: PointerView) => void
-  pick: (code: StockCode) => void
-  labelAt: (x: number, y: number) => SectorName | undefined
-  pickSector: (sector: SectorName) => void
-}) {
-  // A press on a sector label: which, and where it began.
-  let onLabel: { sector: SectorName; x: number; y: number } | undefined
-  const pointAt = (event: PointerEvent) => {
-    const box = surface.getBoundingClientRect()
-    return {
-      x: event.clientX - box.left,
-      y: event.clientY - box.top,
-      width: box.width,
-      height: box.height,
+    const pointAt = (event: { clientX: number; clientY: number }): Point => {
+      const box = given.surface()?.getBoundingClientRect()
+      return {
+        x: event.clientX - (box?.left ?? 0),
+        y: event.clientY - (box?.top ?? 0),
+      }
     }
-  }
-  const hover = (
-    body: PointerBody | undefined,
-    at: ReturnType<typeof pointAt>
-  ) => {
-    pointer.hovered = body?.code
-    if (body !== undefined)
-      return show({ tip: { figures: body.figures, ...at }, cursor: "pointer" })
-    show(
-      labelAt(at.x, at.y) === undefined
-        ? NO_POINTER
-        : { tip: undefined, cursor: "pointer" }
-    )
-  }
+    const bodyAt = (at: Point) =>
+      Effect.runSync(bubbleAt(bodies, given.active(), at, given.room()))
 
-  const down = (event: PointerEvent) => {
-    const at = pointAt(event)
-    const sector = labelAt(at.x, at.y)
-    if (sector !== undefined) {
-      onLabel = { sector, x: at.x, y: at.y }
-      return
+    const letGo = () => {
+      hovered = undefined
+      tapped = undefined
+      overLabel = false
     }
-    const body = Effect.runSync(bubbleAt(bodies, pointer.hovered, at))
-    if (body === undefined) {
-      if (event.pointerType === "touch") hover(undefined, at)
-      return
-    }
-    surface.setPointerCapture(event.pointerId)
-    pointer.press = {
-      code: body.code,
-      fromX: at.x,
-      fromY: at.y,
-      x: at.x,
-      y: at.y,
-      vx: 0,
-      vy: 0,
-      at: event.timeStamp,
-      moved: false,
-    }
-  }
 
-  // The dragged bubble follows the pointer, at its speed in px a frame; past
-  // CLICK_SLOP the press is a drag, and the hover and its tooltip go.
-  const drag = (held: Press, event: PointerEvent) => {
-    const at = pointAt(event)
-    const frames = Math.max(1, event.timeStamp - held.at) / FRAME_MS
-    held.vx = (at.x - held.x) / frames
-    held.vy = (at.y - held.y) / frames
-    held.x = at.x
-    held.y = at.y
-    held.at = event.timeStamp
-    const far = Math.hypot(at.x - held.fromX, at.y - held.fromY) > CLICK_SLOP
-    if (held.moved || !far) return
-    held.moved = true
-    pointer.hovered = undefined
-    show({ tip: undefined, cursor: "grabbing" })
-  }
-
-  const move = (event: PointerEvent) => {
-    if (pointer.press !== undefined) return drag(pointer.press, event)
-    const at = pointAt(event)
-    hover(Effect.runSync(bubbleAt(bodies, pointer.hovered, at)), at)
-  }
-
-  // A finger leaves as it lifts: what its tap named stays.
-  const leave = (event: PointerEvent) => {
-    if (pointer.press === undefined && event.pointerType !== "touch")
-      hover(undefined, pointAt(event))
-  }
-
-  // A click picks its bubble; a finger's tap picks only the bubble it
-  // already names, and names any other.
-  const click = (body: PointerBody, event: PointerEvent) => {
-    if (event.pointerType !== "touch" || pointer.hovered === body.code)
-      return pick(body.code)
-    hover(body, pointAt(event))
-  }
-
-  // A press that never moved past CLICK_SLOP is a click; a drag lets its
-  // bubble go.
-  const release = (event: PointerEvent) => {
-    const label = onLabel
-    onLabel = undefined
-    if (label !== undefined && event.type === "pointerup") {
+    const drag = (held: Press, event: PointerEvent) => {
       const at = pointAt(event)
-      if (Math.hypot(at.x - label.x, at.y - label.y) <= CLICK_SLOP)
-        pickSector(label.sector)
+      const spent = Math.max(1, event.timeStamp - held.at) / FRAME_MS
+      held.vx = (at.x - held.x) / spent
+      held.vy = (at.y - held.y) / spent
+      held.x = at.x
+      held.y = at.y
+      held.at = event.timeStamp
+      if (held.dragged || Effect.runSync(isClick(held.from, at))) return
+      held.dragged = true
+      letGo()
+      changed()
     }
-    const held = pointer.press
-    pointer.press = undefined
-    if (held === undefined) return
-    if (held.moved) show(NO_POINTER)
-    const body = bodies.get(held.code)
-    if (body === undefined) return
-    if (held.moved) return Effect.runSync(fling(body, held))
-    if (event.type === "pointerup") click(body, event)
-  }
 
-  const listeners = [
-    ["pointerdown", down],
-    ["pointermove", move],
-    ["pointerleave", leave],
-    ["pointerup", release],
-    ["pointercancel", release],
-  ] as const
-  for (const [type, listener] of listeners)
-    surface.addEventListener(type, listener)
-  return () => {
-    for (const [type, listener] of listeners)
-      surface.removeEventListener(type, listener)
-  }
-}
+    // A finger's tap opens only the active bubble, and names any other.
+    const click = (code: StockCode, event: PointerEvent) => {
+      if (event.pointerType !== "touch" || given.active()?.code === code)
+        return given.pick(code, event.ctrlKey || event.metaKey)
+      hovered = undefined
+      tapped = code
+      changed()
+    }
+
+    const release = (event: PointerEvent, canceled: boolean) => {
+      const held = press
+      press = undefined
+      stop = undefined
+      if (held === undefined) return
+      if (held.on._tag === "Label") {
+        if (!canceled && Effect.runSync(isClick(held.from, pointAt(event))))
+          given.pickSector(held.on.sector)
+        return
+      }
+      const { code } = held.on
+      if (held.dragged) {
+        given.dropped(code, canceled ? { vx: 0, vy: 0 } : held)
+        return changed()
+      }
+      if (bodies.has(code) && !canceled) click(code, event)
+    }
+
+    const targetAt = (at: Point): Press["on"] | undefined => {
+      const sector = labelAt(at.x, at.y)
+      if (sector !== undefined) return { _tag: "Label", sector }
+      const body = bodyAt(at)
+      return body && { _tag: "Bubble", code: body.code }
+    }
+
+    // Ends a press as cancelled, for one whose end was never heard.
+    const cancel = (event: PointerEvent) => {
+      stop?.()
+      release(event, true)
+    }
+
+    return {
+      // The bubble it hovers or has tapped.
+      pointed: () => hovered ?? tapped,
+      // The bubble it drags, and where.
+      held: (): Held | undefined =>
+        press?.dragged === true && press.on._tag === "Bubble"
+          ? { code: press.on.code, x: press.x, y: press.y }
+          : undefined,
+      cursor: () =>
+        press?.dragged === true
+          ? "grabbing"
+          : hovered !== undefined || overLabel
+            ? "pointer"
+            : "default",
+      letGo: Effect.sync(letGo),
+      // Stops following a press, as the map goes.
+      stop: Effect.sync(() => stop?.()),
+      pointerdown(event: PointerEvent, el: HTMLElement) {
+        if (event.button !== 0 || !event.isPrimary) return
+        cancel(event)
+        const at = pointAt(event)
+        const on = targetAt(at)
+        if (on === undefined) {
+          if (event.pointerType !== "touch") return
+          tapped = undefined
+          return changed()
+        }
+        press = {
+          on,
+          from: at,
+          ...at,
+          vx: 0,
+          vy: 0,
+          at: event.timeStamp,
+          dragged: false,
+        }
+        // Its own threshold is not CLICK_SLOP's circle.
+        stop = bindDrag(el, event, {
+          cancelOnEscape: true,
+          onMove: (sample) => {
+            if (press?.on._tag === "Bubble") drag(press, sample.event)
+          },
+          onEnd: release,
+        })
+      },
+      pointermove(event: PointerEvent) {
+        if (press !== undefined || event.pointerType === "touch") return
+        // A browser repeats a move the mouse never made as what is under it
+        // changes.
+        if (last?.x === event.clientX && last.y === event.clientY) return
+        last = { x: event.clientX, y: event.clientY }
+        const at = pointAt(event)
+        tapped = undefined
+        hovered = bodyAt(at)?.code
+        overLabel = hovered === undefined && labelAt(at.x, at.y) !== undefined
+        changed()
+      },
+      // A finger leaves as it lifts: what its tap named stays.
+      pointerleave(event: PointerEvent) {
+        if (press !== undefined || event.pointerType === "touch") return
+        letGo()
+        last = undefined
+        changed()
+      },
+      // A middle press on a bubble, which would scroll the page, and its click.
+      mousedown(event: MouseEvent) {
+        if (event.button !== 1) return
+        const from = pointAt(event)
+        const on = targetAt(from)
+        middle = on?._tag === "Bubble" ? { code: on.code, from } : undefined
+        if (middle) event.preventDefault()
+      },
+      auxclick(event: MouseEvent) {
+        const pressed = middle
+        if (event.button !== 1 || pressed === undefined) return
+        middle = undefined
+        if (Effect.runSync(isClick(pressed.from, pointAt(event))))
+          given.pick(pressed.code, true)
+      },
+    }
+  })

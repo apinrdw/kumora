@@ -1,11 +1,13 @@
-import { IconChevronDown } from "@tabler/icons-react"
+import { IconCheck, IconChevronDown } from "@tabler/icons-react"
 import {
   Select,
   SelectContent,
   SelectItem,
+  SelectItemIndicator,
+  SelectItemText,
   SelectTrigger,
   SelectValue,
-} from "@workspace/ui/components/select"
+} from "@ui-sdk/react/select"
 import { cn } from "@workspace/ui/lib/utils"
 import { useId } from "react"
 
@@ -13,11 +15,10 @@ import { KField, fieldControl } from "./input"
 import type { KFieldSize } from "./input"
 import { kFocus } from "./styles"
 
-// The primitive sizes via data-[size=default]:h-8, so heights must use the same variant to win.
 const TRIGGER_SIZE = {
-  xs: "px-2 data-[size=default]:h-8",
-  sm: "px-3 data-[size=default]:h-9",
-  md: "px-3 data-[size=default]:h-10",
+  xs: "h-8 px-2",
+  sm: "h-9 px-3",
+  md: "h-10 px-3",
 } as const satisfies Record<KFieldSize | "xs", string>
 
 export type KSelectOption<TValue extends string> = {
@@ -68,9 +69,10 @@ export function KSelect<TValue extends string>({
       className={className}
     >
       <Select
-        items={options}
+        items={[...options]}
         value={value}
         defaultValue={defaultValue}
+        placeholder={placeholder}
         disabled={disabled}
         onValueChange={(v) => {
           const picked = options.find((o) => o.value === v)
@@ -85,13 +87,11 @@ export function KSelect<TValue extends string>({
             fieldControl,
             kFocus,
             TRIGGER_SIZE[size],
-            // Swap the primitive's trailing selector icon for KUMORA's chevron.
-            "[&>svg:last-child]:hidden",
-            "flex items-center gap-2 py-0 data-placeholder:text-muted-foreground",
+            "flex min-w-0 items-center gap-2 py-0 whitespace-nowrap select-none disabled:cursor-not-allowed data-placeholder:text-muted-foreground dark:hover:bg-input/50",
             triggerClassName
           )}
         >
-          <SelectValue placeholder={placeholder} />
+          <SelectValue className="min-w-0 flex-1 truncate" />
           <IconChevronDown
             aria-hidden
             stroke={1.75}
@@ -99,16 +99,20 @@ export function KSelect<TValue extends string>({
           />
         </SelectTrigger>
         <SelectContent
-          alignItemWithTrigger={false}
-          className="**:data-[slot$=-item]:data-highlighted:bg-selected rounded-sm border border-border bg-popover ring-0 shadow-popover before:hidden"
+          sideOffset={4}
+          align="center"
+          className="w-(--anchor-width) min-w-36 rounded-sm border-border bg-popover p-1 text-[13px] leading-[22px] text-popover-foreground shadow-popover"
         >
           {options.map((o) => (
             <SelectItem
               key={o.value}
               value={o.value}
-              className="focus:bg-selected rounded-xs text-[13px]"
+              className="data-highlighted:bg-selected relative gap-1.5 rounded-xs py-1 pr-8 pl-1.5 whitespace-nowrap"
             >
-              {o.label}
+              <SelectItemText>{o.label}</SelectItemText>
+              <SelectItemIndicator className="absolute right-2 flex size-4 items-center justify-center">
+                <IconCheck aria-hidden />
+              </SelectItemIndicator>
             </SelectItem>
           ))}
         </SelectContent>
