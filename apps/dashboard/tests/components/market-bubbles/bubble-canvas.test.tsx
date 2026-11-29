@@ -19,6 +19,7 @@ Object.assign(globalThis, {
 // The frame's place on the page, so a pointer's page point isn't its point
 // on the canvas.
 const FRAME = { left: 10, top: 20, width: 800, height: 600 }
+let canvasAt = { x: FRAME.left, y: FRAME.top }
 const RING = "rgb(1, 2, 3)"
 
 // What the canvas was last told to stroke, in the ring's colour.
@@ -219,6 +220,7 @@ const focus = (el: HTMLElement) => act(async () => el.focus())
 beforeEach(async () => {
   vi.stubGlobal("open", openTab)
   reduced = false
+  canvasAt = { x: FRAME.left, y: FRAME.top }
   vi.spyOn(window, "matchMedia").mockImplementation(
     (media) =>
       ({
@@ -243,7 +245,7 @@ beforeEach(async () => {
     HTMLCanvasElement.prototype,
     "getBoundingClientRect"
   ).mockImplementation(
-    () => new DOMRect(FRAME.left, FRAME.top, FRAME.width, FRAME.height)
+    () => new DOMRect(canvasAt.x, canvasAt.y, FRAME.width, FRAME.height)
   )
   Element.prototype.setPointerCapture = () => undefined
   Element.prototype.hasPointerCapture = () => true
@@ -538,11 +540,7 @@ describe("the active bubble", () => {
       for (let x = r; x <= width - r; x += 10)
         for (let y = r; y <= height - r; y += 30) {
           // The page scrolled so that the bubble is there.
-          vi.mocked(
-            HTMLCanvasElement.prototype.getBoundingClientRect
-          ).mockImplementation(
-            () => new DOMRect(x - on.x, y - on.y, FRAME.width, FRAME.height)
-          )
+          canvasAt = { x: x - on.x, y: y - on.y }
           await frames(1)
           const box = tipBox()
           if (
@@ -570,6 +568,41 @@ describe("the active bubble", () => {
       expect(covered).toEqual([])
     }
   )
+
+  test("a focus handed on to what is nearest doesn't outrank a hover", async () => {
+    await focus(link("CCCC"))
+    await point("pointermove", placeOf(link("BBBB")), { buttons: 0 })
+    await draw(MARKET.filter(({ code }) => code !== "CCCC"))
+    expect(focused()).toBe("DDDD")
+    expect(tipOf()).toBe("BBBB figures")
+    // A key moves on from there.
+    await press("Home")
+    expect(tipOf()).toBe("AAAA figures")
+  })
+
+  test("nor does a focus the window gets back", async () => {
+    await focus(link("CCCC"))
+    // The window's own blur and focus, with the link still the page's focus.
+    await act(async () => link("CCCC").dispatchEvent(new FocusEvent("blur")))
+    await point("pointermove", placeOf(link("AAAA")), { buttons: 0 })
+    await act(async () => link("CCCC").dispatchEvent(new FocusEvent("focus")))
+    expect(tipOf()).toBe("AAAA figures")
+    await press("End")
+    expect(tipOf()).toBe("DDDD figures")
+  })
+
+  test("a focus that Find or Tab moves outranks a hover", async () => {
+    const handle = createRef<BubbleMapHandle>()
+    await draw(MARKET, { ref: handle, search: "BBBB" })
+    await point("pointermove", placeOf(link("AAAA")), { buttons: 0 })
+    await act(async () => handle.current?.match()?.focus())
+    expect(tipOf()).toBe("BBBB figures")
+    await act(async () => link("BBBB").blur())
+    await point("pointermove", placeOf(link("CCCC")), { buttons: 0 })
+    expect(tipOf()).toBe("CCCC figures")
+    await focus(link("BBBB"))
+    expect(tipOf()).toBe("BBBB figures")
+  })
 
   test("only one tooltip is ever open", async () => {
     await focus(link("CCCC"))
