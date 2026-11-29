@@ -174,8 +174,9 @@ test.describe.serial("Holder map", () => {
       ).toBeEnabled()
 
       // One node for each drawn: the stock, its holders, the Off list and
-      // Mirae. One of them is the map's tab stop.
-      await expect(map.getByRole("button")).toHaveCount(8)
+      // Mirae, which opens nothing. One of them is the map's tab stop.
+      await expect(map.getByRole("button")).toHaveCount(7)
+      await expect(map.getByRole("img", { name: /^MIRAE/ })).toHaveCount(1)
       await expect(tabStop(map)).toHaveCount(1)
     })
 
@@ -969,7 +970,9 @@ test.describe.serial("Holder map", () => {
           .poll(async () => {
             const was = last
             last = await drawn()
-            return last === was
+            // Not at rest before its first frame, which a busy page is late
+            // to run.
+            return last === was && (await seen()).length > before
           })
           .toBe(true)
         return (await seen()).slice(before)
