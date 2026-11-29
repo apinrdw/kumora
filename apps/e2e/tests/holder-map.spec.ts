@@ -380,9 +380,8 @@ test.describe.serial("Holder map", () => {
         () => lowered(telkom)
       )
       await full(ekacentra)
-      await expect(
-        page.getByRole("tooltip", { name: /EKACENTRA/ })
-      ).toHaveCount(0)
+      // The row's own tooltip may show, not the map's.
+      await expect(page.getByText("25.63% of BSDE")).toHaveCount(0)
       await page.mouse.move(4, 4)
       await full(telkom)
 
