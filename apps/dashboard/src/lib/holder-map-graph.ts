@@ -86,7 +86,7 @@ export interface MapNode {
   // 0 the focus, 1 its own holdings and Off list, 2 the hop beyond, 3 a
   // custodian: the ring it is laid out on.
   // Decision: the Holder map is laid out on band rings, by figures and ids alone
-  // (apps/dashboard/docs/adr/0145-the-holder-map-is-laid-out-on-band-rings-by-figures-and-ids-alone.md)
+  // (apps/dashboard/docs/adr/0148-the-holder-map-is-laid-out-on-band-rings-by-figures-and-ids-alone.md)
   readonly hop: 0 | 1 | 2 | 3
   // A holding the focus left: drawn faded and dashed, hidden by the Off
   // list toggle.

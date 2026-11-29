@@ -241,7 +241,7 @@ const RING_LABEL: Record<Ring, string> = {
 
 // The layout's rings that one of `nodes` is on.
 // Decision: the Holder map is laid out on band rings, by figures and ids alone
-// (apps/dashboard/docs/adr/0145-the-holder-map-is-laid-out-on-band-rings-by-figures-and-ids-alone.md)
+// (apps/dashboard/docs/adr/0148-the-holder-map-is-laid-out-on-band-rings-by-figures-and-ids-alone.md)
 const ringsOf = Effect.fnUntraced(function* (
   nodes: ReadonlyArray<MapNode>,
   layout: Layout,

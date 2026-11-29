@@ -5,7 +5,7 @@
 // figures and ids alone, never by the order its nodes arrive in, so a reload of
 // one focus and day gives the same picture.
 // Decision: the Holder map is laid out on band rings, by figures and ids alone
-// (apps/dashboard/docs/adr/0145-the-holder-map-is-laid-out-on-band-rings-by-figures-and-ids-alone.md)
+// (apps/dashboard/docs/adr/0148-the-holder-map-is-laid-out-on-band-rings-by-figures-and-ids-alone.md)
 import type { CanvasRect } from "@ui-sdk/core"
 import { Effect, Order } from "effect"
 
