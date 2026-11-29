@@ -1,4 +1,4 @@
-// A holding's move, as the side panel's rows show it.
+// A holding's holder move, as the side panel's rows show it.
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 
@@ -55,8 +55,8 @@ export function ShownMoveChip({ move }: { move: ShownMove }) {
   )
 }
 
-// The chip of a holding's shown move, and under it what changed: a crossing's
-// other side, or the move's change in % and lots.
+// The chip of a holding's holder move, and under it what changed: a crossing's
+// other side, or the holder move's change in % and lots.
 export function ShownMoveCell({ holder }: { holder: MapHolder }) {
   const { crossing, move } = holder
   return (

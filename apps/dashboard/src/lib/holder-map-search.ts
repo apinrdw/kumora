@@ -170,11 +170,11 @@ const matchKey = (match: FocusMatch) =>
   )
 
 /**
- * What picking a search match does (spec apinrdw/kumora#733, "a label
- * flag: focus and first hop always, others on hover or search"): a match
- * the map draws, but its focus, is highlighted in place, labelled; any
- * other refocuses the map on it, so the search still reaches what is out
- * of view. A node the legend's filters hide isn't shown.
+ * What picking a search match does (spec apinrdw/kumora#790, "Drawing"):
+ * a match the map draws, but its focus, is highlighted in place, labelled
+ * though the map draws too many nodes to label each; any other refocuses
+ * the map on it, so the search still reaches what is out of view. A node
+ * the legend's filters hide isn't shown.
  */
 export const pickOf = Effect.fnUntraced(function* (
   graph: Pick<MapGraph, "nodes" | "links"> | undefined,
