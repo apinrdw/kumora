@@ -1,7 +1,7 @@
 // What /holder-map reads from its URL (spec apinrdw/kumora#733, "Route"):
 // the focus and the as-of trading day, each left out when absent, so a plain
 // link opens the landing view on the newest day.
-import { type BrokerCode, StockCode, WibDate } from "@workspace/relay"
+import { StockCode, WibDate } from "@workspace/relay"
 import { Effect, Schema } from "effect"
 
 import {
@@ -71,13 +71,7 @@ export const parseHolderMapSearch = Effect.fnUntraced(function* (
 
 // A refocus's search over the one before: the new focus, the others
 // cleared, the day and the Off list filter kept.
-export const refocused = (
-  previous: HolderMapSearch,
-  focus:
-    | { readonly stock: StockCode }
-    | { readonly holder: HolderKey }
-    | { readonly custodian: CustodianId }
-) =>
+export const refocused = (previous: HolderMapSearch, focus: Refocus) =>
   Effect.succeed<HolderMapSearch>({
     stock: undefined,
     holder: undefined,
@@ -112,11 +106,6 @@ export interface FocusList {
     readonly key: HolderKey
     readonly name: string
   }>
-  readonly custodians: ReadonlyArray<{
-    readonly id: CustodianId
-    readonly broker: BrokerCode | undefined
-    readonly name: string
-  }>
 }
 
 // One match of the search.
@@ -131,19 +120,11 @@ export type FocusMatch =
       readonly key: HolderKey
       readonly name: string
     }
-  | {
-      readonly kind: "custodian"
-      readonly id: CustodianId
-      readonly broker: BrokerCode | undefined
-      readonly name: string
-    }
 
 /**
  * The search's first `shown` matches of `query`: stocks whose code starts
  * with it, then stocks whose code or issuer name holds every word typed,
- * then custodians whose broker code is the word typed or whose name holds
- * every word, then holders whose name does. An empty query lists the
- * stocks.
+ * then holders whose name does. An empty query lists the stocks.
  */
 export const findFoci = (list: FocusList, query: string, shown: number) =>
   Effect.sync((): ReadonlyArray<FocusMatch> => {
@@ -167,17 +148,6 @@ export const findFoci = (list: FocusList, query: string, shown: number) =>
         !byCode.includes(each) && holds(`${each.code} ${each.issuerName}`)
     )
     const matches: Array<FocusMatch> = [...byCode, ...byName].map(stock)
-    for (const custodian of list.custodians)
-      if (
-        (typed.length === 1 && custodian.broker === first) ||
-        holds(custodian.name)
-      )
-        matches.push({
-          kind: "custodian",
-          id: custodian.id,
-          broker: custodian.broker,
-          name: custodian.name,
-        })
     for (const holder of list.holders) {
       if (matches.length >= shown) break
       if (holds(holder.name))
@@ -195,9 +165,7 @@ const matchKey = (match: FocusMatch) =>
   Effect.succeed<{ readonly key: string; readonly refocus: Refocus }>(
     match.kind === "stock"
       ? { key: match.code, refocus: { stock: match.code } }
-      : match.kind === "holder"
-        ? { key: match.key, refocus: { holder: match.key } }
-        : { key: match.id, refocus: { custodian: match.id } }
+      : { key: match.key, refocus: { holder: match.key } }
   )
 
 /**

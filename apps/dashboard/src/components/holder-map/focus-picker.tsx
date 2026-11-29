@@ -1,6 +1,5 @@
 // The Holder map's search (spec apinrdw/kumora#733, story 2): a combobox
-// over the stocks, holders and custodians the newest reports list, by code
-// or name.
+// over the stocks and holders the newest reports list, by code or name.
 // Type to filter, arrows to move, Enter or a click to pick.
 import { IconSearch } from "@tabler/icons-react"
 import {
@@ -25,16 +24,12 @@ import type { FocusListState } from "./use-focus-list"
 const SHOWN = 50
 
 const EMPTY_TEXT: Record<FocusListState["_tag"], string> = {
-  Loading: "Loading stocks, holders and custodians…",
-  Ready: "No stock, holder or custodian matches.",
+  Loading: "Loading stocks and holders…",
+  Ready: "No stock or holder matches.",
 }
 
 const valueOf = (match: FocusMatch) =>
-  match.kind === "stock"
-    ? match.code
-    : match.kind === "holder"
-      ? `holder ${match.key}`
-      : `custodian ${match.id}`
+  match.kind === "stock" ? match.code : `holder ${match.key}`
 
 export type FocusPickerProps = {
   state: FocusListState
@@ -80,7 +75,7 @@ export function FocusPicker({ state, onPick, className }: FocusPickerProps) {
           className="pointer-events-none absolute left-3 size-4.5 text-muted-foreground"
         />
         <ComboboxInput
-          placeholder="Search a stock, holder or custodian"
+          placeholder="Search a stock or holder"
           spellCheck={false}
           onFocus={() => setOpen(true)}
           className={cn(fieldControl, FIELD_HEIGHT.sm, "pr-3 pl-9")}
@@ -114,11 +109,7 @@ export function FocusPicker({ state, onPick, className }: FocusPickerProps) {
                 <>
                   <span className="truncate">{match.name}</span>
                   <span className="ml-auto shrink-0 rounded-xs border border-border px-1 text-[11px] text-muted-foreground">
-                    {match.kind === "holder"
-                      ? "Holder"
-                      : match.broker === undefined
-                        ? "Custodian"
-                        : `Custodian ${match.broker}`}
+                    Holder
                   </span>
                 </>
               )}

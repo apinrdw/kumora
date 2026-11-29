@@ -33,7 +33,6 @@ const THURSDAY = WibDate.make("2026-11-19")
 const FRIDAYS: FocusList = {
   stocks: [{ code: StockCode.make("TRUE"), issuerName: "TRUE" }],
   holders: [],
-  custodians: [],
 }
 
 test("loads again, not the day before's list, when the day changes and its load fails", async () => {
@@ -64,7 +63,6 @@ test("loads again, not the day before's list, when the day changes and its load 
 const THURSDAYS: FocusList = {
   stocks: [{ code: StockCode.make("ASRI"), issuerName: "ASRI" }],
   holders: [],
-  custodians: [],
 }
 
 test("loads the newer day's list when the map with no day asked moves onto it", async () => {

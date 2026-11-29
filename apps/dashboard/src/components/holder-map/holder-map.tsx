@@ -82,7 +82,7 @@ const emptyText = Effect.fnUntraced(function* (
   if (focus.kind === "custodian")
     return {
       title: `Nothing held through ${focus.title}${on}`,
-      description: `No securities account on the day's above-5% report is at ${focus.title}. Search another custodian, or pick another day.`,
+      description: `No securities account on the day's above-5% report is at ${focus.title}. Search a stock or holder, or pick another day.`,
     }
   return {
     title: `${focus.kind === "stock" ? "No holders of" : "No stocks held by"} ${focus.title}${on}`,
@@ -466,7 +466,7 @@ function Book({ book }: { book: CustodianBook }) {
   )
 }
 
-// The custodians the map draws, each a link refocusing the map on it.
+// The custodians the map draws.
 function Custodians({
   custodians,
   focus,
@@ -496,11 +496,7 @@ function Custodians({
               {(custodian) => (
                 <tr key={custodian.id}>
                   <th scope="row" className="text-left font-normal">
-                    <div className="font-medium">
-                      <RefocusLink to={{ custodian: custodian.id }}>
-                        {custodian.name}
-                      </RefocusLink>
-                    </div>
+                    <div className="font-medium">{custodian.name}</div>
                     <div className="mt-0.5 text-[12px] text-muted-foreground">
                       {custodian.broker ?? "No broker code"}
                     </div>

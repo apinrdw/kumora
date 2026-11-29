@@ -682,9 +682,11 @@ export const mapCanvas = definePrimitive({
         style: `transform:translate(${x}px,${y}px)`,
       })),
     }),
-    node: slot<{ value: string; focus: boolean }>({
-      props: { value: "string", focus: "boolean" },
-      role: "button",
+    node: slot<{ value: string; focus: boolean; opens: boolean }>({
+      props: { value: "string", focus: "boolean", opens: "boolean" },
+      // One that opens nothing still takes the focus, for its tooltip.
+      role: (_state, { props }) => (props.opens ? "button" : "img"),
+      roles: ["button", "img"],
       focus: "roving",
       press: { none: "A click picks the nearest node, in the root's click." },
       selects: selects({ focused: ({ key }) => [key, null] }),

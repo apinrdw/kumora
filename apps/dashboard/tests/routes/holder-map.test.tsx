@@ -92,7 +92,7 @@ test("opens a holder focus the read took under another key on that key, in place
   // ASRI's later Manunggal blocks repeat its first under another name: the
   // read of that name's key is Manunggal's.
   mocks.read.mockImplementation(() => Promise.resolve(holderRead(MANUNGGAL)))
-  mocks.list.mockResolvedValue({ stocks: [], holders: [], custodians: [] })
+  mocks.list.mockResolvedValue({ stocks: [], holders: [] })
   const { router, close } = await open(
     `/holder-map?holder=${encodeURIComponent(ALIAS)}`
   )
@@ -108,7 +108,7 @@ test("opens a holder focus the read took under another key on that key, in place
 
 test("loads the search list as of the day the map was read as of when no day is asked", async () => {
   mocks.read.mockImplementation(() => Promise.resolve(holderRead(MANUNGGAL)))
-  mocks.list.mockResolvedValue({ stocks: [], holders: [], custodians: [] })
+  mocks.list.mockResolvedValue({ stocks: [], holders: [] })
   const { close } = await open(
     `/holder-map?holder=${encodeURIComponent(MANUNGGAL)}`
   )

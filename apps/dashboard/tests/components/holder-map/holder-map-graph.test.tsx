@@ -1,12 +1,12 @@
 // @vitest-environment happy-dom
-import { StockCode, WibDate } from "@workspace/relay"
+import { BrokerCode, StockCode, WibDate } from "@workspace/relay"
 import { Effect } from "effect"
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 
 import { HolderMapGraph } from "@/components/holder-map/holder-map-graph"
-import { HolderKey } from "@/domain/holdings"
+import { CustodianId, HolderKey } from "@/domain/holdings"
 import { holderMapView } from "@/lib/holder-map"
 import type { MapNode, Refocus } from "@/lib/holder-map-graph"
 import { fitExtent, type Layout } from "@/lib/holder-map-layout"
@@ -666,6 +666,90 @@ describe("HolderMapGraph under a finger", () => {
     await tap(onScreen(nodeOf(BSDE)))
     expect(onRefocus.mock.calls).toEqual([[{ stock: "BSDE" }]])
     expect(tooltip()).toBeUndefined()
+  })
+})
+
+describe("HolderMapGraph's custodians", () => {
+  const YP = "custodian:YP"
+  const through = Effect.runSync(
+    holderMapView({
+      day: WibDate.make("2026-11-20"),
+      month: WibDate.make("2026-10-30"),
+      refused: undefined,
+      days: [WibDate.make("2026-11-20")],
+      focus: {
+        kind: "stock",
+        code: StockCode.make("TRUE"),
+        issuerName: "TRINITI",
+      },
+      links: [
+        {
+          code: StockCode.make("TRUE"),
+          band: "5%",
+          holder: HolderKey.make("DJONI"),
+          name: "DJONI",
+          percentageHundredths: 600,
+          shares: 600_000,
+          origin: "local",
+          investorType: "ID",
+          move: undefined,
+          crossing: undefined,
+          gap: false,
+        },
+      ],
+      hops: [],
+      custodians: [
+        {
+          code: StockCode.make("TRUE"),
+          holder: HolderKey.make("DJONI"),
+          custodian: CustodianId.make("YP"),
+          broker: BrokerCode.make("YP"),
+          name: "MIRAE",
+          shares: 600_000,
+        },
+      ],
+      issuers: [],
+      offList: [],
+      offListCut: false,
+      mostHeld: [],
+    })
+  ).focus
+  beforeEach(() => {
+    mocks.layout = {
+      positions: {
+        "stock:TRUE": { x: 0, y: 0 },
+        "holder:DJONI": { x: -100, y: 0 },
+        [YP]: { x: 100, y: 0 },
+      },
+    }
+  })
+
+  test("take no click", async () => {
+    await render(true, through)
+    await at("click", onScreen(nodeOf(YP)))
+    expect(onRefocus).not.toHaveBeenCalled()
+    await at("click", onScreen(nodeOf("holder:DJONI")))
+    expect(onRefocus.mock.calls).toEqual([[{ holder: "DJONI" }]])
+  })
+
+  test("take the focus and show their tooltip, but no Enter", async () => {
+    await render(true, through)
+    await tabIn()
+    await key("ArrowRight")
+    expect(focusedNode()).toBe(YP)
+    expect(tooltip()).toContain("MIRAE · YP")
+    await key("Enter")
+    expect(onRefocus).not.toHaveBeenCalled()
+  })
+
+  test("are no buttons, and show no pointer cursor", async () => {
+    await render(true, through)
+    const look = (id: string) => [
+      nodeOf(id).getAttribute("role"),
+      nodeOf(id).classList.contains("cursor-pointer"),
+    ]
+    expect(look(YP)).toEqual(["img", false])
+    expect(look("holder:DJONI")).toEqual(["button", true])
   })
 })
 
