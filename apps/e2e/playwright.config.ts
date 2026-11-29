@@ -148,6 +148,11 @@ const config = defineConfig({
   // (PR #768), as it timed out on the old 2-core shards (apinrdw/kumora#190).
   // Locally the 30 s stays, so a slow test still shows up here first.
   timeout: process.env.CI ? 60_000 : 30_000,
+  // And an assertion 10 s, not the default 5 s: a page's first load in a new
+  // context fetches about 450 modules from the dev server, so on a slow runner
+  // Market Bubbles took 5.3 s to go live and an admin page 5 s to hydrate after
+  // a reload (PR #787).
+  expect: { timeout: process.env.CI ? 10_000 : 5_000 },
   reporter: "list",
   use: { browserName: "chromium" },
   projects: selected([

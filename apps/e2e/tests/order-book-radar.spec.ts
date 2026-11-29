@@ -168,13 +168,13 @@ test("the watchlist, search and price band filter the halves", async ({
   await expect
     .poll(() => codesOf(page, "Bid-heavy"))
     .toEqual(expect.arrayContaining([watched, cheap]))
-  await page.getByRole("button", { name: "Watchlist", exact: true }).click()
+  await page.getByRole("radio", { name: "Watchlist", exact: true }).click()
   await expect.poll(() => codesOf(page, "Bid-heavy")).toEqual([watched])
   await expect(
     half(page, "Bid-heavy").getByLabel("On the watchlist")
   ).toBeVisible()
   await page
-    .getByRole("button", { name: "All above floor", exact: true })
+    .getByRole("radio", { name: "All above floor", exact: true })
     .click()
   await page.getByLabel("Lowest price").fill("500")
   await page.getByLabel("Highest price").fill("5000")
