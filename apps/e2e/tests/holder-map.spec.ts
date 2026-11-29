@@ -64,8 +64,10 @@ async function until(act: () => Promise<void>, then: () => Promise<void>) {
 const entry = (page: Page, name: string) =>
   page.getByRole("checkbox", { name, exact: true })
 
-// How many dots of `map` the legend lies over.
-async function underLegend(page: Page, map: Locator) {
+const DOTS = "[data-node] :is(polygon, circle)"
+
+// How many of `dots` the legend lies over.
+async function underLegend(page: Page, dots: Locator) {
   const over = await page
     .getByRole("button", { name: "Legend" })
     .evaluate((el) => {
@@ -75,15 +77,13 @@ async function underLegend(page: Page, map: Locator) {
       const { right, top } = box.getBoundingClientRect()
       return { right, top }
     })
-  return map
-    .locator("[data-node] :is(polygon, circle)")
-    .evaluateAll(
-      (dots, { right, top }) =>
-        dots
-          .map((dot) => dot.getBoundingClientRect())
-          .filter((dot) => dot.left < right && dot.bottom > top).length,
-      over
-    )
+  return dots.evaluateAll(
+    (all, { right, top }) =>
+      all
+        .map((dot) => dot.getBoundingClientRect())
+        .filter((dot) => dot.left < right && dot.bottom > top).length,
+    over
+  )
 }
 
 async function pick(page: Page, typed: string, option: Locator) {
@@ -1703,7 +1703,7 @@ test.describe.serial("Holder map", () => {
         page.getByRole("button", { name: "Legend" })
       ).toHaveAttribute("aria-expanded", "true")
       await atRest(map)
-      expect(await underLegend(page, map)).toBe(0)
+      expect(await underLegend(page, map.locator(DOTS))).toBe(0)
 
       const five = entry(page, "5% and above")
       const mirae = page.getByRole("img", { name: /^MIRAE/ })
@@ -1718,7 +1718,7 @@ test.describe.serial("Holder map", () => {
       await expect(fewer).toBeVisible()
       await expect(mirae).toHaveCount(0)
       await atRest(fewer)
-      expect(await underLegend(page, fewer)).toBe(0)
+      expect(await underLegend(page, fewer.locator(DOTS))).toBe(0)
       await expect(band(page, "5% and above")).toHaveCount(2)
 
       // From the keyboard: the Off list is the panel's toggle and the URL's.
@@ -1807,9 +1807,47 @@ test.describe.serial("Holder map", () => {
                 timeout: 1000,
               })
           )
-          await expect.poll(() => underLegend(page, map)).toBe(0)
+          await expect.poll(() => underLegend(page, map.locator(DOTS))).toBe(0)
         }
       })
+
+    test("reveals a node focused from the keyboard clear of its legend and its search", async ({
+      page,
+    }) => {
+      await page.emulateMedia({ reducedMotion: "reduce" })
+      await page.setViewportSize({ width: 1280, height: 720 })
+      await page.goto(`${HOLDER_MAP}?stock=BSDE&day=2026-11-20`)
+      const map = mapOf(page, "BSDE")
+      await expect(map).toBeVisible()
+      await atRest(map)
+      await expect(
+        page.getByRole("button", { name: "Legend" })
+      ).toHaveAttribute("aria-expanded", "true")
+      // Into the map's bottom left, then its top left.
+      await tabStop(map).focus()
+      for (let zoom = 0; zoom < 6; zoom++) await page.keyboard.press("+")
+      const seen = new Set<string | null>()
+      for (const arrow of ["ArrowDown", "ArrowLeft", "ArrowUp"])
+        for (let step = 0; step < 4; step++) {
+          await page.keyboard.press(arrow)
+          const focused = map.locator("[data-node]:focus")
+          await expect(focused).toHaveCount(1)
+          seen.add(await focused.getAttribute("data-node"))
+          const dots = focused.locator("polygon, circle")
+          expect(
+            await underLegend(page, dots),
+            `under the legend after ${arrow}`
+          ).toBe(0)
+          const [dot, over] = [
+            await dots.first().boundingBox(),
+            await search(page).boundingBox(),
+          ]
+          expect(dot?.y, `under the search after ${arrow}`).toBeGreaterThan(
+            (over?.y ?? NaN) + (over?.height ?? NaN)
+          )
+        }
+      expect(seen.size).toBeGreaterThan(3)
+    })
 
     test.describe("on a tablet", () => {
       test.use({ viewport: { width: 1366, height: 1024 }, hasTouch: true })
@@ -1843,7 +1881,7 @@ test.describe.serial("Holder map", () => {
         const legend = page.getByRole("button", { name: "Legend" })
         await expect(legend).toHaveAttribute("aria-expanded", "false")
         await atRest(map)
-        expect(await underLegend(page, map)).toBe(0)
+        expect(await underLegend(page, map.locator(DOTS))).toBe(0)
         await expect(entry(page, "Local")).toHaveCount(0)
         await until(
           () => legend.tap(),

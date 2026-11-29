@@ -436,6 +436,17 @@ const DJONI = "holder:DJONI"
 const BSDE = "stock:BSDE"
 const TRUE = "stock:TRUE"
 
+// BSDE under the open legend, not the folded, of a map as wide as the frame,
+// and TRUE by the view's buttons.
+const CORNERED: Layout = {
+  rings: [],
+  positions: {
+    [DJONI]: { x: 0, y: 0 },
+    [BSDE]: { x: -300, y: 90 },
+    [TRUE]: { x: 300, y: -180 },
+  },
+}
+
 const nodeOf = (id: string) => {
   const el = host.querySelector<SVGElement>(`[data-node="${id}"]`)
   if (el === null) throw new Error(`no node ${id}`)
@@ -1024,15 +1035,7 @@ describe("HolderMapGraph's legend", () => {
   })
 
   test("a fit clears it, open or folded, unless the reader moved the map", async () => {
-    // BSDE under the open legend, not the folded, of a map as wide as the frame.
-    mocks.layout = {
-      rings: [],
-      positions: {
-        [DJONI]: { x: 0, y: 0 },
-        [BSDE]: { x: -300, y: 90 },
-        [TRUE]: { x: 300, y: -180 },
-      },
-    }
+    mocks.layout = CORNERED
     await render(true)
     // Its note, its two rows, its trigger, padding and borders, and its gap.
     const clear = (tall: number) => {
@@ -1116,6 +1119,65 @@ describe("HolderMapGraph's keyboard", () => {
     expect(inView()).toBe(true)
     await key("0")
     expect(drawn()).toEqual(fits(nodes))
+  })
+
+  describe("reveals the node focused clear of", () => {
+    beforeEach(async () => {
+      mocks.layout = CORNERED
+      await render(true)
+      await tabIn()
+    })
+    const box = (id: string) => {
+      const { x, y } = onScreen(nodeOf(id))
+      const radius = radiusOf(id)
+      return {
+        left: x - radius,
+        right: x + radius,
+        top: y - radius,
+        bottom: y + radius,
+      }
+    }
+    const reveal = async (id: string) => {
+      for (let zoom = 0; zoom < 4; zoom++) await key("+")
+      await act(async () => nodeOf(id).focus())
+      expect(focusedNode()).toBe(id)
+    }
+    const inFrame = ({ left, right, top, bottom }: ReturnType<typeof box>) =>
+      left > 0 && right < 800 && top > 0 && bottom < 480
+
+    test("the open legend", async () => {
+      await reveal(BSDE)
+      const dot = box(BSDE)
+      expect(inFrame(dot)).toBe(true)
+      expect(dot.left > 188 || dot.bottom < 480 - 138).toBe(true)
+    })
+
+    test("the folded legend", async () => {
+      await press("Legend")
+      await tabIn()
+      await reveal(BSDE)
+      const dot = box(BSDE)
+      expect(inFrame(dot)).toBe(true)
+      expect(dot.left > 188 || dot.bottom < 480 - 50).toBe(true)
+    })
+
+    test("the search and the view's buttons", async () => {
+      await reveal(TRUE)
+      const dot = box(TRUE)
+      expect(inFrame(dot)).toBe(true)
+      expect(dot.top).toBeGreaterThan(60)
+    })
+  })
+
+  test("leaves a node where a fit shows it", async () => {
+    mocks.layout = CORNERED
+    await render(true)
+    const fit = drawn()
+    await tabIn()
+    for (const id of [BSDE, TRUE, DJONI]) {
+      await act(async () => nodeOf(id).focus())
+      expect(drawn()).toEqual(fit)
+    }
   })
 })
 
