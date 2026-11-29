@@ -1,7 +1,8 @@
 // Market Bubbles' physics (spec apinrdw/kumora#427, "Motion" and "Drag"): where
 // each bubble is and how it moves, with no DOM and no canvas. Bubbles collide,
 // each is pulled to its sector's anchor, and their radii and tones ease to what
-// the last recompute set.
+// the last recompute set. Under reduced motion they are settled there at once
+// instead (spec apinrdw/kumora#780, "Reduced motion").
 import type { SectorName, StockCode } from "@workspace/relay"
 import { Effect } from "effect"
 
@@ -90,6 +91,30 @@ const DAMPING = 0.75
 // Room above the bubbles for the top clusters' sector labels: two lines in
 // 28 px, 4 px over the cluster. The pack and the bubbles keep below it.
 const LABEL_BAND = 32
+
+// Settling a layout unseen. The live map's frame, pull against two passes of
+// collisions, never rests at All, nor does one of 30 passes: the pull pushes in
+// more than they part. So the pull fades to nothing over a fixed count of steps,
+// with more passes in each: every layout ends, at rest and apart.
+const SETTLE_STEPS = 120
+const SETTLE_PASSES = 8
+// A step that moves no bubble further, in px, is the last.
+const SETTLED = 0.05
+// What a frame of the live map moves a bubble at rest by its pull alone.
+const SETTLE_PULL = (ANCHOR_PULL * DAMPING) / (1 - DAMPING)
+// The pull's first share: least for a layout that barely changed, whose
+// bubbles would otherwise wander, and up to all of it as the radii change more.
+const SETTLE_HEAT = 0.2
+const SETTLE_HEAT_OF_CHANGE = 5
+// Pairs of bubbles this near, in px, may touch within one step.
+const SETTLE_REACH = 4
+// A pack relaxes by about half of what is left: packed again until no sector
+// moves this far, in px, and no more often than this.
+const PACKED = 0.5
+const PACKS = 12
+// Joining bubbles start on a spiral round their sector's centre.
+const SPIRAL_STEP = 12
+const SPIRAL_ANGLE = Math.PI * (3 - Math.sqrt(5))
 
 // With no room, as behind a hidden tab, the clamps would stack every bubble on
 // one point that no collision can part.
@@ -193,16 +218,26 @@ export type BubblePhysics = Effect.Success<typeof makeBubblePhysics>
 export const makeBubblePhysics = Effect.sync(() => {
   const bodies = new Map<StockCode, Body>()
   const anchors = new Map<SectorName, Anchor>()
+  // What the bodies last settled for: each one's sector, in which room. None
+  // once a frame of the live map has moved them.
+  const settled = new Map<StockCode, SectorName>()
+  let settledIn: Room = { width: 0, height: 0 }
+  // The bubble drawn off its settled place, at the pointer, and that place.
+  let away:
+    | { readonly body: Body; readonly x: number; readonly y: number }
+    | undefined
+
+  // The radius a body is drawn at: 1.7 times its own when hovered.
+  const shownAt = (body: Body, hovered: StockCode | undefined) =>
+    body.code === hovered
+      ? Math.max(body.r * HOVER_SCALE, HOVER_MIN_RADIUS)
+      : body.r
 
   // One body's radius, tone and hover ease.
   const ease = (body: Body, hovered: StockCode | undefined) => {
     body.r += ((body.leaving ? 0 : body.targetR) - body.r) * RADIUS_EASE
     body.tone += (body.targetTone - body.tone) * TONE_EASE
-    const shown =
-      body.code === hovered
-        ? Math.max(body.r * HOVER_SCALE, HOVER_MIN_RADIUS)
-        : body.r
-    body.shownR += (shown - body.shownR) * HOVER_EASE
+    body.shownR += (shownAt(body, hovered) - body.shownR) * HOVER_EASE
   }
 
   // A released bubble's way home: a soft, damped pull, capped in speed, so
@@ -279,6 +314,140 @@ export const makeBubblePhysics = Effect.sync(() => {
     }
   }
 
+  const keepIn = (body: Body, { width, height }: Room) => {
+    body.x = Math.min(Math.max(body.x, body.r), width - body.r)
+    body.y = Math.min(Math.max(body.y, body.r + LABEL_BAND), height - body.r)
+  }
+
+  // Whether the bodies are as they last settled, for the same targets.
+  const isSettled = ({ width, height }: Room) => {
+    if (width !== settledIn.width || height !== settledIn.height) return false
+    if (settled.size !== bodies.size) return false
+    for (const body of bodies.values())
+      if (
+        body.leaving ||
+        body.r !== body.targetR ||
+        settled.get(body.code) !== body.sector
+      )
+        return false
+    return true
+  }
+
+  // Packs the sectors until they are at rest too.
+  const packToRest = (room: Room) => {
+    for (let pack = 0; pack < PACKS; pack++) {
+      const from = [...anchors.values()].map((anchor) => ({
+        anchor,
+        x: anchor.tx,
+        y: anchor.ty,
+      }))
+      Effect.runSync(placeSectors(anchors, bodies, room))
+      if (
+        from.every(
+          ({ anchor, x, y }) =>
+            Math.hypot(anchor.tx - x, anchor.ty - y) < PACKED
+        )
+      )
+        return
+    }
+  }
+
+  // Jumps every body to its target radius, near its sector's centre: the
+  // leaving ones go, the joining ones and those of another sector now start
+  // round it, and the rest move as it does. How much of the radii changed, as a
+  // share of them.
+  const jump = () => {
+    let changed = 0
+    let total = 0
+    const joined = new Map<SectorName, number>()
+    for (const body of bodies.values()) {
+      if (body.leaving) {
+        changed += body.r
+        bodies.delete(body.code)
+        continue
+      }
+      const { sector, code, targetR } = body
+      const anchor = anchors.get(sector)!
+      const joins = body.r === 0 || (settled.get(code) ?? sector) !== sector
+      changed += joins ? targetR : Math.abs(targetR - body.r)
+      total += targetR
+      if (joins) {
+        const nth = (joined.get(sector) ?? 0) + 1
+        joined.set(sector, nth)
+        const from = SPIRAL_STEP * Math.sqrt(nth)
+        body.x = anchor.tx + Math.cos(nth * SPIRAL_ANGLE) * from
+        body.y = anchor.ty + Math.sin(nth * SPIRAL_ANGLE) * from
+      } else {
+        body.x += anchor.tx - anchor.x
+        body.y += anchor.ty - anchor.y
+      }
+      body.r = targetR
+      body.vx = 0
+      body.vy = 0
+      body.returning = 0
+    }
+    for (const anchor of anchors.values()) {
+      anchor.x = anchor.tx
+      anchor.y = anchor.ty
+    }
+    return total === 0 ? 0 : changed / total
+  }
+
+  // Every two bodies within reach of touching, by the same sweep as `collide`,
+  // in turn: a step's passes go over these alone.
+  const nearPairs = (list: Array<Body>) => {
+    const pairs: Array<Body> = []
+    list.sort((a, b) => a.x - a.r - (b.x - b.r))
+    for (let i = 0; i < list.length; i++) {
+      const a = list[i]!
+      const right = a.x + a.r + GAP + SETTLE_REACH
+      for (let j = i + 1; j < list.length; j++) {
+        const b = list[j]!
+        if (b.x - b.r > right) break
+        const near = a.r + b.r + GAP + SETTLE_REACH
+        if (Math.hypot(b.x - a.x, b.y - a.y) < near) pairs.push(a, b)
+      }
+    }
+    return pairs
+  }
+
+  // One step of settling, at a share of the pull; the furthest it moved a body.
+  const settleStep = (list: Array<Body>, room: Room, share: number) => {
+    const from = list.map((body) => ({ body, x: body.x, y: body.y }))
+    for (const body of list) {
+      const { x, y } = anchors.get(body.sector)!
+      body.x += (x - body.x) * SETTLE_PULL * share
+      body.y += (y - body.y) * SETTLE_PULL * share
+    }
+    const pairs = nearPairs(list)
+    for (let pass = 0; pass < SETTLE_PASSES; pass++) {
+      for (let i = 0; i < pairs.length; i += 2)
+        separate(pairs[i]!, pairs[i + 1]!, undefined)
+      for (const body of list) keepIn(body, room)
+    }
+    let furthest = 0
+    for (const { body, x, y } of from)
+      furthest = Math.max(furthest, Math.hypot(body.x - x, body.y - y))
+    return furthest
+  }
+
+  const settle = (room: Room) => {
+    const fromLive = settled.size === 0
+    packToRest(room)
+    const changed = jump()
+    const heat = fromLive
+      ? 1
+      : Math.min(1, Math.max(SETTLE_HEAT, changed * SETTLE_HEAT_OF_CHANGE))
+    const list = [...bodies.values()]
+    for (let step = 0; step < SETTLE_STEPS; step++) {
+      const share = heat * (1 - step / SETTLE_STEPS) ** 2
+      if (settleStep(list, room, share) < SETTLED) break
+    }
+    settled.clear()
+    for (const { code, sector } of list) settled.set(code, sector)
+    settledIn = room
+  }
+
   // A recompute, or a resize: new targets, joining bubbles in, the ones not in
   // `targets` on their way out. False, with nothing changed, without room.
   const retarget = Effect.fnUntraced(function* (
@@ -312,7 +481,8 @@ export const makeBubblePhysics = Effect.sync(() => {
   const step = (room: Room, touch: Touch) =>
     Effect.gen(function* () {
       if (!(yield* hasRoom(room))) return undefined
-      const { width, height } = room
+      settled.clear()
+      away = undefined
       const held = touch.held?.code
       const list = [...bodies.values()]
       for (const anchor of anchors.values()) {
@@ -324,18 +494,38 @@ export const makeBubblePhysics = Effect.sync(() => {
       collide(list, held)
       // The held bubble stays under the pointer, past the canvas's edge too.
       for (const body of list) {
-        if (body.code !== held) {
-          body.x = Math.min(Math.max(body.x, body.r), width - body.r)
-          body.y = Math.min(
-            Math.max(body.y, body.r + LABEL_BAND),
-            height - body.r
-          )
-        }
+        if (body.code !== held) keepIn(body, room)
         if (body.leaving && body.r < 0.5) bodies.delete(body.code)
       }
       return list
     })
 
+  // One frame under reduced motion, in `step`'s place: every body at rest at its
+  // targets, settled anew when a recompute or a resize changed them. The held
+  // bubble alone leaves its place, and is back once let go.
+  const rest = (room: Room, { hovered, held }: Touch) =>
+    Effect.gen(function* () {
+      if (!(yield* hasRoom(room))) return undefined
+      if (away) {
+        const { body, x, y } = away
+        Object.assign(body, { x, y, vx: 0, vy: 0, returning: 0 })
+        away = undefined
+      }
+      if (!isSettled(room)) settle(room)
+      const dragged = held && bodies.get(held.code)
+      if (held && dragged) {
+        away = { body: dragged, x: dragged.x, y: dragged.y }
+        dragged.x = held.x
+        dragged.y = held.y
+      }
+      const list = [...bodies.values()]
+      for (const body of list) {
+        body.tone = body.targetTone
+        body.shownR = shownAt(body, hovered)
+      }
+      return list
+    })
+
   const shown: ReadonlyMap<StockCode, Body> = bodies
-  return { bodies: shown, retarget, step }
+  return { bodies: shown, retarget, step, rest }
 })

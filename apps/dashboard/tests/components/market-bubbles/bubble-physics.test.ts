@@ -1,6 +1,6 @@
-import { StockCode, UNCLASSIFIED } from "@workspace/relay"
+import { StockCode, UNCLASSIFIED, type SectorName } from "@workspace/relay"
 import { Effect } from "effect"
-import { expect, test } from "vitest"
+import { describe, expect, test, vi } from "vitest"
 
 import {
   makeBubblePhysics,
@@ -163,4 +163,254 @@ test("a hovered bubble is drawn 1.7 times its radius, and keeps its place", () =
   expect(body.shownR).toBeCloseTo(r * 1.7, 1)
   expect(Math.hypot(body.x - x, body.y - y)).toBeLessThan(0.5)
   expect(body.r).toBeCloseTo(r, 3)
+})
+
+// Under reduced motion.
+describe("the settled layout", () => {
+  const SECTORS: ReadonlyArray<SectorName> = [
+    "Energy",
+    "Financials",
+    "Technology",
+    "Healthcare",
+    "Industrials",
+    UNCLASSIFIED,
+  ]
+  const WIDE = { width: 1280, height: 720 }
+  const still = { hovered: undefined, held: undefined }
+
+  const market = (count: number, scale = (_index: number) => 1) =>
+    Array.from({ length: count }, (_, index) => ({
+      ...target(
+        StockCode.make(
+          `A${String.fromCharCode(65 + index / 676, 65 + ((index / 26) % 26), 65 + (index % 26))}`
+        ),
+        // Skewed, as a market's values are.
+        Math.exp(((index * 7) % 20) / 3) * scale(index)
+      ),
+      sector: SECTORS[index % SECTORS.length]!,
+    }))
+
+  const rest = (
+    physics: BubblePhysics,
+    touch: Parameters<BubblePhysics["rest"]>[1] = still
+  ) => Effect.runSync(physics.rest(WIDE, touch))!
+  const drawn = (
+    targets: ReadonlyArray<BubbleTarget>,
+    physics = Effect.runSync(makeBubblePhysics)
+  ) => {
+    Effect.runSync(physics.retarget(targets, WIDE))
+    rest(physics)
+    return physics
+  }
+  const places = (physics: BubblePhysics) =>
+    new Map(
+      [...physics.bodies.values()].map(({ code, x, y, r }) => [
+        code,
+        { x, y, r },
+      ])
+    )
+  const moved = (from: ReturnType<typeof places>, to: typeof from) =>
+    [...to].map(([code, { x, y }]) => {
+      const was = from.get(code)!
+      return Math.hypot(x - was.x, y - was.y)
+    })
+  const mean = (list: ReadonlyArray<number>) =>
+    list.reduce((sum, each) => sum + each, 0) / list.length
+  const worstOverlap = (physics: BubblePhysics) => {
+    const list = [...physics.bodies.values()]
+    let worst = 0
+    list.forEach((a, i) => {
+      for (const b of list.slice(0, i)) worst = Math.max(worst, overlap(a, b))
+    })
+    return worst
+  }
+
+  test("a recompute's bubbles are at their target sizes and tones, and no frame moves them", () => {
+    const targets = market(100)
+    const physics = drawn(targets)
+    const before = places(physics)
+    for (const body of physics.bodies.values()) {
+      expect(body.r).toBe(body.targetR)
+      expect(body.shownR).toBe(body.targetR)
+    }
+    for (let frame = 0; frame < 10; frame++) rest(physics)
+    expect(places(physics)).toEqual(before)
+
+    drawn(
+      targets.map((each) => ({ ...each, tone: 1 })),
+      physics
+    )
+    for (const { tone } of physics.bodies.values()) expect(tone).toBe(1)
+  })
+
+  test("bubbles rest apart, by their sector, inside the map", () => {
+    const physics = drawn(market(100))
+    expect(worstOverlap(physics)).toBeLessThan(1)
+    const list = [...physics.bodies.values()]
+    for (const { x, y, r } of list) {
+      expect(x - r).toBeGreaterThanOrEqual(-1e-9)
+      expect(x + r).toBeLessThanOrEqual(1280 + 1e-9)
+      expect(y - r).toBeGreaterThanOrEqual(32 - 1e-9)
+      expect(y + r).toBeLessThanOrEqual(720 + 1e-9)
+    }
+    // A bubble is nearer to its own sector's middle than to any other's.
+    const middles = SECTORS.map((sector) => {
+      const own = list.filter((body) => body.sector === sector)
+      return {
+        sector,
+        x: mean(own.map(({ x }) => x)),
+        y: mean(own.map(({ y }) => y)),
+      }
+    })
+    const strays = list.filter((body) => {
+      const away = middles.map(({ x, y }) => Math.hypot(body.x - x, body.y - y))
+      return middles[away.indexOf(Math.min(...away))]!.sector !== body.sector
+    })
+    expect(strays.length).toBeLessThanOrEqual(5)
+  })
+
+  test("All stays put through a recompute that changes nothing, and nearly through one that changes little", () => {
+    const physics = drawn(market(900))
+    expect(worstOverlap(physics)).toBeLessThan(4)
+    const before = places(physics)
+    drawn(market(900), physics)
+    expect(places(physics)).toEqual(before)
+
+    drawn(
+      market(900, (index) => 1 + (index % 3) / 100),
+      physics
+    )
+    const by = moved(before, places(physics))
+    expect(Math.max(...by)).toBeGreaterThan(0)
+    expect(mean(by)).toBeLessThan(6)
+    expect(worstOverlap(physics)).toBeLessThan(4)
+  })
+
+  test("a code joins and leaves within one recompute", () => {
+    const targets = market(60)
+    const physics = drawn(targets.slice(0, 59))
+    drawn(targets, physics)
+    const joined = physics.bodies.get(targets[59]!.code)!
+    expect(joined.r).toBe(joined.targetR)
+    expect(joined.r).toBeGreaterThan(0)
+    expect(worstOverlap(physics)).toBeLessThan(1)
+    drawn(targets.slice(1), physics)
+    expect(physics.bodies.has(targets[0]!.code)).toBe(false)
+  })
+
+  test("a code that changes sector is with its new one at the next recompute", () => {
+    const targets = market(60)
+    const physics = drawn(targets)
+    const [first] = targets
+    drawn([{ ...first!, sector: "Financials" }, ...targets.slice(1)], physics)
+    const at = physics.bodies.get(first!.code)!
+    const away = (sector: SectorName) => {
+      const own = [...physics.bodies.values()].filter(
+        (body) => body !== at && body.sector === sector
+      )
+      return Math.hypot(
+        at.x - mean(own.map(({ x }) => x)),
+        at.y - mean(own.map(({ y }) => y))
+      )
+    }
+    expect(away("Financials")).toBeLessThan(away("Energy"))
+  })
+
+  test("an active bubble is grown at once, and back at once", () => {
+    const physics = drawn(market(40))
+    const body = [...physics.bodies.values()].find(({ r }) => r > 30)!
+    const before = places(physics)
+    rest(physics, { hovered: body.code, held: undefined })
+    expect(body.shownR).toBe(body.r * 1.7)
+    expect(places(physics)).toEqual(before)
+    rest(physics)
+    expect(body.shownR).toBe(body.r)
+  })
+
+  test("a dragged bubble follows the pointer alone, and is home once let go, a recompute or not", () => {
+    const targets = market(40)
+    const physics = drawn(targets)
+    const before = places(physics)
+    const { code } = targets[3]!
+    const held = { code, x: 1400, y: 10 }
+    rest(physics, { hovered: undefined, held })
+    expect(physics.bodies.get(code)).toMatchObject({ x: 1400, y: 10 })
+    expect(moved(before, places(physics)).filter((by) => by > 0)).toHaveLength(
+      1
+    )
+    // As a fling leaves it.
+    Object.assign(physics.bodies.get(code)!, { vx: 2, vy: 2, returning: 90 })
+    rest(physics)
+    expect(places(physics)).toEqual(before)
+    expect(physics.bodies.get(code)).toMatchObject({
+      vx: 0,
+      vy: 0,
+      returning: 0,
+    })
+
+    // A layout settled as it is held is the same as one settled without.
+    rest(physics, { hovered: undefined, held })
+    Effect.runSync(
+      physics.retarget(
+        market(40, (index) => 1 + (index % 3)),
+        WIDE
+      )
+    )
+    rest(physics, { hovered: undefined, held })
+    expect(physics.bodies.get(code)).toMatchObject({ x: 1400, y: 10 })
+    rest(physics)
+    expect(worstOverlap(physics)).toBeLessThan(1)
+    expect(physics.bodies.get(code)!.x).toBeLessThan(1280)
+  })
+
+  test("a dragged code that leaves and comes back meanwhile isn't moved by its release", () => {
+    const targets = market(40)
+    const physics = drawn(targets)
+    const { code } = targets[3]!
+    rest(physics, { hovered: undefined, held: { code, x: 5, y: 5 } })
+    drawn(
+      targets.filter((each) => each.code !== code),
+      physics
+    )
+    drawn(targets, physics)
+    expect(worstOverlap(physics)).toBeLessThan(1)
+  })
+
+  test("the live map goes on from it, and it from the live map", () => {
+    const physics = drawn(market(60))
+    const before = places(physics)
+    const liveStep = () => Effect.runSync(physics.step(WIDE, still))
+    for (let step = 0; step < 300; step++) liveStep()
+    expect(Math.max(...moved(before, places(physics)))).toBeGreaterThan(0)
+    rest(physics)
+    expect(worstOverlap(physics)).toBeLessThan(1)
+  })
+
+  test("a resize settles in the new room, and a hidden map waits", () => {
+    const targets = market(60)
+    const physics = drawn(targets)
+    const before = places(physics)
+    expect(
+      Effect.runSync(physics.rest({ width: 0, height: 0 }, still))
+    ).toBeUndefined()
+    expect(places(physics)).toEqual(before)
+    const narrow = { width: 390, height: 600 }
+    Effect.runSync(physics.retarget(targets, narrow))
+    Effect.runSync(physics.rest(narrow, still))
+    for (const { x, y, r } of physics.bodies.values()) {
+      expect(x + r).toBeLessThanOrEqual(390 + 1e-9)
+      expect(y + r).toBeLessThanOrEqual(600 + 1e-9)
+    }
+    expect(worstOverlap(physics)).toBeLessThan(1)
+  })
+
+  test("the first recompute is one layout, whatever Math.random says", () => {
+    const random = vi.spyOn(Math, "random")
+    const layouts = [0.1, 0.8].map((value) => {
+      random.mockReturnValue(value)
+      return places(drawn(market(60)))
+    })
+    random.mockRestore()
+    expect(layouts[0]).toEqual(layouts[1])
+  })
 })
