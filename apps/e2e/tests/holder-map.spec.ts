@@ -1648,11 +1648,11 @@ test.describe.serial("Holder map", () => {
       await expect(map).toBeVisible()
       await expect(closeOf).toHaveCount(1)
       await expect(band(page, "5% and above").first()).toContainText(
-        /4 B\sshares · Rp600\sB/
+        /4\sB\sshares · Rp600\sB/
       )
       // The month's shares at the same day's close.
       await expect(band(page, "1% to 5%").first()).toContainText(
-        /205\.59 M\sshares · Rp30\.84\sB/
+        /205\.59\sM\sshares · Rp30\.84\sB/
       )
       await expect(
         nodeOf(map, /52\.83% of TRUE · Rp600 B, Local · Corporate/)

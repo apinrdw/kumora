@@ -351,6 +351,14 @@ describe("The side panel's values", () => {
     expect(named()).toBe(1)
   })
 
+  test("are never in what a rung cuts off", async () => {
+    await mount(viewOf({ ...stockRead, closes: [close("TRUE", 150)] }))
+    const row = rung("5% and above", "DJONI")
+    expect(textOf(row)).toContain("Rp104.25 B")
+    for (const cut of row.querySelectorAll("[data-cut]"))
+      expect(cut.textContent).not.toContain("Rp")
+  })
+
   test("sum a holder focus's on each tile, the stocks without one counted", async () => {
     await mount(
       viewOf({

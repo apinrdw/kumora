@@ -175,12 +175,8 @@ const detailsOf = Effect.fnUntraced(function* (
   focus: FocusKind,
   absent: string | undefined
 ) {
-  // Never parted from their units.
+  // Never parted from its unit.
   const held = (yield* shares(holder.shares)).replaceAll(" ", "\u00a0")
-  const value =
-    holder.value === undefined
-      ? undefined
-      : (yield* rupiah(holder.value)).replaceAll(" ", "\u00a0")
   const about =
     focus === "holder"
       ? []
@@ -193,10 +189,19 @@ const detailsOf = Effect.fnUntraced(function* (
             : KSEI_TYPE_LABELS[holder.investorType],
           `in ${yield* count(holder.stocks ?? 1, "stock", "stocks")}`,
         ]
-  return [yield* crossingText(holder), ...about, held, value, absent]
+  return [yield* crossingText(holder), ...about, held, absent]
     .filter((each) => each !== undefined)
     .join(" · ")
 })
+
+// A rung's value, its last detail, which is never cut off.
+const valueText = ({ value }: BandHolder) =>
+  value === undefined
+    ? Effect.succeed(undefined)
+    : Effect.map(
+        rupiah(value),
+        (figure) => ` · ${figure.replaceAll(" ", "\u00a0")}`
+      )
 
 // Cut off, and reachable in the panel's tooltip (`cutOff` in pointing.ts),
 // where the panel has room for two lines; wrapped where it has less.
@@ -246,6 +251,7 @@ function Rung({
   const node = nodes.get(id)
   const move = holder.crossing === undefined ? holder.move : undefined
   const absent = Effect.runSync(absentText(holder, day))
+  const value = Effect.runSync(valueText(holder))
   const details = Effect.runSync(detailsOf(holder, focus, absent))
   return (
     <li
@@ -272,8 +278,13 @@ function Rung({
           )}
         </div>
         <div className={cn(LINE, "text-[12px] text-muted-foreground")}>
-          <span data-cut className={CUT}>
-            {details}
+          <span className="min-w-0 @min-[26rem]:flex">
+            <span data-cut className={CUT}>
+              {details}
+            </span>
+            {value !== undefined && (
+              <span className="shrink-0 whitespace-pre-wrap">{value}</span>
+            )}
           </span>
           {move?.shareChange !== undefined && (
             <span className="num shrink-0 whitespace-nowrap">
