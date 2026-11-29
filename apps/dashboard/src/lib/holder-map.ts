@@ -144,6 +144,8 @@ const shownOf = Effect.fnUntraced(function* (
 })
 
 // A band's values, summed.
+// Decision: a stake is valued at the as-of day's close, and no other
+// (apps/dashboard/docs/adr/0149-a-stake-is-valued-at-the-as-of-days-close-and-no-other.md)
 const totalOf = (holders: ReadonlyArray<Pick<BandHolder, "value">>) =>
   Effect.sync((): BandSection["value"] => {
     const values = holders.flatMap(({ value }) => value ?? [])

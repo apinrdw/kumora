@@ -1,7 +1,7 @@
 // The Holder map's side panel (spec apinrdw/kumora#733, apinrdw/kumora#790,
-// "Side panel"): the focus's two bands, each with its move, its hop beyond,
-// the custodians drawn, a custodian focus's book, and its Off list: a row of
-// every node the map draws but the focus.
+// "Side panel"): the focus's two bands, each with its holder moves, its hop
+// beyond, the custodians drawn, a custodian focus's book, and its Off list: a
+// row of every node the map draws but the focus.
 import { Link } from "@tanstack/react-router"
 import {
   createTooltipController,
@@ -64,7 +64,8 @@ const emptyText = Effect.fnUntraced(function* (
   }
 })
 
-// The focus's side panel, which scrolls on its own beside the map.
+// The focus's side panel, which scrolls on its own beside the map; on a phone,
+// under it, the `md:` line being `PHONE`'s (phone.ts).
 export function Panel({
   id,
   focus,
@@ -143,6 +144,8 @@ export function Panel({
               <BandTiles bands={focus.bands} focus={focus.kind} />
               {day !== undefined &&
                 focus.bands.some(({ value }) => value !== undefined) && (
+                  // Decision: a stake is valued at the as-of day's close, and no other
+                  // (apps/dashboard/docs/adr/0149-a-stake-is-valued-at-the-as-of-days-close-and-no-other.md)
                   <p className="-mt-2 text-[12px] text-muted-foreground">
                     {`Values are at the close of ${Effect.runSync(dayDateLabel(day))}.`}
                   </p>

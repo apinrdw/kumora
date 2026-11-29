@@ -39,6 +39,8 @@ export const periodLabel = (band: BandSection["band"], date: WibDate) =>
 
 // A band's figure and what it counts: a stock focus's total % and holders, a
 // holder focus's value and stocks, or its stocks alone when none has a value.
+// Decision: a stake is valued at the as-of day's close, and no other
+// (apps/dashboard/docs/adr/0149-a-stake-is-valued-at-the-as-of-days-close-and-no-other.md)
 const figuresOf = Effect.fnUntraced(function* (
   { holders, totalHundredths, value }: BandSection,
   focus: FocusKind
@@ -214,7 +216,7 @@ function RungName({ holder, focus }: { holder: BandHolder; focus: FocusKind }) {
 }
 
 // A stock focus's holder, or a holder focus's stock: its %, its change under
-// it, its node's dot, its name with its move, and its details.
+// it, its node's dot, its name with its holder move, and its details.
 function Rung({
   holder,
   day,

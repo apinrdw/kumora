@@ -19,6 +19,9 @@ const CloseRow = Schema.Struct({ stock_code: StockCode, close: Schema.Number })
 // without its built-days row reads as a gap, whatever candles it holds. A
 // day's candles are a thousand or so; no parse caps them, so `LIMIT` does.
 //
+// Decision: a stake is valued at the as-of day's close, and no other
+// (apps/dashboard/docs/adr/0149-a-stake-is-valued-at-the-as-of-days-close-and-no-other.md)
+//
 // Decision: a stock's holders are read from its newest periods that fit a
 // row budget (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md)
 const CLOSES_SQL = {

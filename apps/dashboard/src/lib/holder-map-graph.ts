@@ -210,7 +210,9 @@ export const shownMoveOf = (link: HolderMapLink) =>
   )
 
 // A holding's value in rupiah: its shares at its stock's close of the as-of
-// day; undefined when it has none. No other day's close stands in.
+// day; undefined when it has none.
+// Decision: a stake is valued at the as-of day's close, and no other
+// (apps/dashboard/docs/adr/0149-a-stake-is-valued-at-the-as-of-days-close-and-no-other.md)
 export const valueOf = (
   { code, shares }: Pick<HolderMapLink, "code" | "shares">,
   closes: ReadonlyMap<StockCode, number>
