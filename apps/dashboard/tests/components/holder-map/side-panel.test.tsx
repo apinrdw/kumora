@@ -82,6 +82,7 @@ const viewOf = (
       hops: [],
       custodians: [],
       issuers: [],
+      closes: [],
       offList: [],
       offListCut: false,
       mostHeld: [],

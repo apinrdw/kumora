@@ -14,8 +14,10 @@ import {
 } from "@/domain/holdings"
 import { placeOf } from "@/lib/holder-map-ids"
 
+import type { BrokerTotalsDb } from "../broker-totals/db.ts"
 import { decodeRows } from "../d1.ts"
 import { HoldingsDb, type HoldingsDbError } from "./db.ts"
+import { closesInView } from "./holder-map-closes.ts"
 import {
   custodianLinks,
   custodianNames,
@@ -596,13 +598,13 @@ const mostHeldOf = Effect.fnUntraced(function* (
   )
 })
 
-// The map of `query`, in one batch, so a parse run replacing a period
-// mid-read can't mix two versions of it.
-export const holderMapRead = Effect.fnUntraced(function* ({
+// The map of `query` without its closes, in one batch, so a parse run
+// replacing a period mid-read can't mix two versions of it.
+const holdingsRead = Effect.fnUntraced(function* ({
   focus,
   day,
 }: HolderMapQuery): Effect.fn.Return<
-  HolderMapRead,
+  Omit<HolderMapRead, "closes">,
   HoldingsDbError,
   HoldingsDb
 > {
@@ -625,7 +627,7 @@ export const holderMapRead = Effect.fnUntraced(function* ({
     month,
   }
   if (focus === undefined)
-    return HolderMapRead.make({
+    return {
       ...dated,
       focus: undefined,
       links: [],
@@ -635,7 +637,7 @@ export const holderMapRead = Effect.fnUntraced(function* ({
       offList: [],
       offListCut: false,
       mostHeld: yield* mostHeldOf(rest[0] ?? []),
-    })
+    }
   const { links, issuers, custodians, folded } = yield* linksInView(
     { day: shownDay, month },
     rest.slice(0, IN_VIEW_ROWS.length)
@@ -648,7 +650,7 @@ export const holderMapRead = Effect.fnUntraced(function* ({
       ? folded.get(focus.key)
       : undefined
   if (into !== undefined)
-    return yield* holderMapRead({ focus: { kind: "holder", key: into }, day })
+    return yield* holdingsRead({ focus: { kind: "holder", key: into }, day })
   const { first, second } = yield* hopsOf(focus, links, custodians)
   const offRead = yield* offListRead(focus, rest.slice(IN_VIEW_ROWS.length))
   const offListCut = offRead.cut
@@ -660,7 +662,7 @@ export const holderMapRead = Effect.fnUntraced(function* ({
   for (const link of custodians)
     if (inView.has(yield* placeOf(link.code, link.holder)))
       custodiansInView.push(link)
-  return HolderMapRead.make({
+  return {
     ...dated,
     focus: yield* focusOf(
       focus,
@@ -679,7 +681,20 @@ export const holderMapRead = Effect.fnUntraced(function* ({
     offList,
     offListCut,
     mostHeld: [],
-  })
+  }
+})
+
+// The map of `query`, with the closes of its stocks on the day it is drawn
+// as of.
+export const holderMapRead = Effect.fnUntraced(function* (
+  query: HolderMapQuery
+): Effect.fn.Return<
+  HolderMapRead,
+  HoldingsDbError,
+  HoldingsDb | BrokerTotalsDb
+> {
+  const read = yield* holdingsRead(query)
+  return HolderMapRead.make({ ...read, closes: yield* closesInView(read) })
 })
 
 const focusOf = Effect.fnUntraced(function* (

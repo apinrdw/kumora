@@ -12,7 +12,7 @@ const MIGRATIONS = import.meta.glob<string>(
   { query: "?raw", import: "default", eager: true }
 )
 
-interface MemoryBrokerTotalsDb extends MemoryD1 {
+export interface MemoryBrokerTotalsDb extends MemoryD1 {
   readonly layer: Layer.Layer<BrokerTotalsDb>
 }
 

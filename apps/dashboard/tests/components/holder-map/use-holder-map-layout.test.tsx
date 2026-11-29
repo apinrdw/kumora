@@ -92,6 +92,7 @@ const graphOf = (names: ReadonlyArray<string>) => {
       hops: [],
       custodians: [],
       issuers: [],
+      closes: [],
       offList: [],
       offListCut: false,
       mostHeld: [],
