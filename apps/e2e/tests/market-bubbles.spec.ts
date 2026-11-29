@@ -453,6 +453,85 @@ test.describe("on a phone", () => {
     await expect(page).toHaveURL(`${DASHBOARD}${PAGE}?top=100`)
   })
 
+  test("the Filters drawer closes by dragging, Escape, outside press and Close", async ({
+    page,
+  }) => {
+    await page.goto(`${DASHBOARD}${PAGE}`)
+    await expect(page.locator('[data-flow="live"]')).toHaveCount(1)
+    const trigger = page.getByRole("button", { name: "Filters" })
+    const drawer = page.getByRole("dialog", { name: "Filters" })
+    const open = async () => {
+      await trigger.click()
+      await expect(drawer).toBeInViewport({ ratio: 1 })
+    }
+
+    // It rests on the bottom edge, across the screen.
+    await open()
+    await expect
+      .poll(async () => {
+        const { x, y, width, height } = (await drawer.boundingBox())!
+        return [x, width, Math.round(y + height)]
+      })
+      .toEqual([0, 390, 844])
+
+    const { y } = (await drawer.boundingBox())!
+    await page.mouse.move(195, y + 20)
+    await page.mouse.down()
+    await page.mouse.move(195, y + 300, { steps: 10 })
+    await page.mouse.up()
+    await expect(drawer).toHaveCount(0)
+
+    // Escape closes an open select first, then the drawer.
+    await open()
+    await drawer.getByRole("combobox", { name: "Sector" }).click()
+    await expect(page.getByRole("option", { name: "Energy" })).toBeVisible()
+    await page.keyboard.press("Escape")
+    await expect(page.getByRole("option")).toHaveCount(0)
+    await expect(drawer).toBeVisible()
+    await page.keyboard.press("Escape")
+    await expect(drawer).toHaveCount(0)
+    await expect(trigger).toBeFocused()
+
+    await open()
+    await page.mouse.click(195, 60)
+    await expect(drawer).toHaveCount(0)
+
+    await open()
+    await drawer.getByRole("button", { name: "Close" }).click()
+    await expect(drawer).toHaveCount(0)
+  })
+
+  test("a finger's swipe down closes the Filters drawer, its choices kept", async ({
+    page,
+  }) => {
+    await page.goto(`${DASHBOARD}${PAGE}`)
+    await expect(page.locator('[data-flow="live"]')).toHaveCount(1)
+    await page.getByRole("button", { name: "Filters" }).tap()
+    const drawer = page.getByRole("dialog", { name: "Filters" })
+    await expect(drawer).toBeInViewport({ ratio: 1 })
+    await drawer.getByRole("combobox", { name: "Sector" }).tap()
+    await page.getByRole("option", { name: "Energy" }).tap()
+    await expect(page).toHaveURL(`${DASHBOARD}${PAGE}?sector=Energy`)
+    const { y } = (await drawer.boundingBox())!
+    const touch = await page.context().newCDPSession(page)
+    const at = (by: number) => ({ x: 195, y: Math.round(y + 20 + by) })
+    await touch.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [at(0)],
+    })
+    for (let by = 25; by <= 250; by += 25)
+      await touch.send("Input.dispatchTouchEvent", {
+        type: "touchMove",
+        touchPoints: [at(by)],
+      })
+    await touch.send("Input.dispatchTouchEvent", {
+      type: "touchEnd",
+      touchPoints: [],
+    })
+    await expect(drawer).toHaveCount(0)
+    await expect(page).toHaveURL(`${DASHBOARD}${PAGE}?sector=Energy`)
+  })
+
   test("the Filters drawer opens on Top 50, a tap shows a bubble's figures, a tap on another moves them, and a second tap opens Market Live", async ({
     page,
   }) => {
