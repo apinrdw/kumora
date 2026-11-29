@@ -98,9 +98,9 @@ const RING_GAP = 64
 // How far apart two of the outer ring are at least, by its radius. Its stocks
 // are drawn no smaller than their codes, however far out the map is zoomed
 // (map-scene.ts), and the larger the ring the further out a fit is: so spaced,
-// none touch up to 390 nodes of the bench's hub (bench/holder-map/hub.ts) fitted
-// to a desktop's 950 by 840 px, 230 at 700 by 660 and 60 at 390 by 480.
-const OUTER_SPACING = 0.08
+// none touch up to 460 nodes of the bench's hub (bench/holder-map/hub.ts) fitted
+// to a desktop's 950 by 840 px, 200 at 700 by 660 and 60 at 390 by 480.
+const OUTER_SPACING = 0.09
 // Room beyond the outermost dots for their labels, in layout units.
 const MARGIN = 40
 

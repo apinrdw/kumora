@@ -170,16 +170,28 @@ test.describe.serial("Holder map", () => {
         /^Stock/,
         /^Holder/,
         // Mirae, the custodian of both its above-5% holders.
-        /^Custodian/,
+        /^Broker/,
         /^5% and above/,
         /^1% to 5%/,
-        /^Local/,
-        // The links' moves: Perintis down on the day, the rest unchanged,
-        // and the dashed Off list.
-        /^Down/,
-        /^Unchanged/,
         /^Off list/,
+        /^Local/,
       ])
+      // Each kind in its shape, and every node named under it but the stock,
+      // whose code is inside.
+      const corners = async (name: RegExp, role: "button" | "img" = "button") =>
+        (
+          await map
+            .getByRole(role, { name })
+            .locator("polygon, circle")
+            .getAttribute("points")
+        )?.split(" ").length
+      expect(await corners(/^TRUE · /)).toBeUndefined()
+      expect(await corners(/^PT PERINTIS/)).toBe(4)
+      expect(await corners(/DJONI/)).toBe(4)
+      expect(await corners(/^MIRAE/, "img")).toBe(6)
+      await expect(
+        map.locator("[data-label]").filter({ visible: true })
+      ).toHaveCount(7)
       await expect(
         page.getByRole("button", { name: "Fit to view" })
       ).toBeEnabled()
@@ -1356,15 +1368,14 @@ test.describe.serial("Holder map", () => {
       expect(await frames(away, () => full(agung))).toBeGreaterThan(2)
       await full(agung)
 
-      // An Off list holder, labelled only so.
-      await expect(label).toBeHidden()
+      // An Off list holder, labelled as every node of so few.
+      await expect(label).toBeVisible()
       await djoni.hover()
       await lowered(perintis)
       await expect(label).toBeVisible()
       await full(djoni)
       await page.waitForTimeout(400)
       await away()
-      await expect(label).toBeHidden()
 
       // Focused from the keyboard.
       await page.getByRole("button", { name: "Fit to view" }).focus()
@@ -1433,7 +1444,7 @@ test.describe.serial("Holder map", () => {
       await expect(custodians).toContainText(/YP\s*2\s*45,259,395\.84/)
       await openLegend(page)
       await expect(
-        page.getByRole("list", { name: "Legend" }).getByText("Custodian")
+        page.getByRole("list", { name: "Legend" }).getByText("Broker")
       ).toBeVisible()
       await expect(custodians.getByText(MIRAE)).toBeVisible()
       await expect(custodians.getByRole("link")).toHaveCount(0)

@@ -33,7 +33,7 @@ const INSIDE_FROM = 10
 // four-letter code takes at the 10 px it is printed in, so an outer-ring
 // stock's code reads on a map fitted to view however many nodes it has
 // (spec apinrdw/kumora#733, story 27).
-const CODE_RADIUS = 13
+const CODE_RADIUS = 14
 // The focus's, whose code is printed larger.
 const FOCUS_CODE_RADIUS = 20
 // Every node is labelled up to this many drawn (spec apinrdw/kumora#790,

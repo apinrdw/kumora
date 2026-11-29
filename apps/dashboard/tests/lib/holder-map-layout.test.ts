@@ -459,7 +459,7 @@ describe("holderMapLayout", () => {
     )
 
   // A desktop's map, less what lies over its top. A stock's dot is drawn at
-  // least 13 px in radius, the room its code takes (map-scene.ts).
+  // least 14 px in radius, the room its code takes (map-scene.ts).
   for (const size of [10, 40, 100, 200, 300, 400])
     it.effect(`overlaps no two of ${size} dots as fitted, in px`, () =>
       Effect.gen(function* () {
@@ -480,7 +480,7 @@ describe("holderMapLayout", () => {
         )
         const dots = nodes.map(({ id, radius }) => ({
           ...placeOf(layout, id),
-          radius: Math.max(id.startsWith("stock:") ? 13 : 0, radius * zoom),
+          radius: Math.max(id.startsWith("stock:") ? 14 : 0, radius * zoom),
         }))
         let least = Infinity
         for (const [at, one] of dots.entries())

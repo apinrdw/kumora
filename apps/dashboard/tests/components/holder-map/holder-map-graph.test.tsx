@@ -533,7 +533,7 @@ describe("HolderMapGraph's drawing", () => {
     await render(true)
     for (let zoom = 0; zoom < 12; zoom++) await press("Zoom out")
     expect(drawn().zoom).toBeLessThan(0.1)
-    expect(radiusOf(BSDE)).toBeCloseTo(13)
+    expect(radiusOf(BSDE)).toBeCloseTo(14)
     expect(textAt(DJONI).x).toBeCloseTo(onScreen(nodeOf(DJONI)).x)
     const widths = [...host.querySelectorAll("[data-link]")].map((el) => [
       el.getAttribute("stroke-width"),
