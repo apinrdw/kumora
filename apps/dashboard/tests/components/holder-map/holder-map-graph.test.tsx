@@ -1094,7 +1094,7 @@ describe("HolderMapGraph's eases", () => {
       expect(textAt(DJONI).y).toBeGreaterThan(onScreen(nodeOf(DJONI)).y)
       const node = nodes.find(({ id }) => id === BSDE)
       expect(radiusOf(BSDE)).toBeCloseTo(
-        Math.max(13, (node?.radius ?? NaN) * zoom)
+        Math.max(14, (node?.radius ?? NaN) * zoom)
       )
       const link = focus?.graph.links.find(({ target }) => target === BSDE)
       expect(
