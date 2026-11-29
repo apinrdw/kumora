@@ -264,6 +264,7 @@ afterEach(async () => {
   vi.useRealTimers()
   vi.restoreAllMocks()
   vi.clearAllMocks()
+  vi.unstubAllGlobals()
 })
 
 describe("the nodes", () => {
@@ -483,6 +484,92 @@ describe("the active bubble", () => {
     await press("End")
     expect(tipOf()).toBe("DDDD figures")
   })
+
+  test.each([
+    ["a phone", 390, 844],
+    ["a phone on its side", 844, 390],
+    ["a phone with its keyboard up", 390, 300],
+    ["a desktop", 1600, 900],
+  ])(
+    "its tooltip shows whole on %s, wherever the bubble is",
+    async (_screen, width, height) => {
+      const TIP = { width: 200, height: 150 }
+      vi.stubGlobal(
+        "visualViewport",
+        Object.assign(new EventTarget(), {
+          offsetLeft: 0,
+          offsetTop: 0,
+          width,
+          height,
+        })
+      )
+      vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(
+        TIP.width
+      )
+      vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(
+        TIP.height
+      )
+      const tipBox = () => {
+        const { left, top } = tip()!.style
+        return new DOMRect(
+          Number.parseFloat(left) || 0,
+          Number.parseFloat(top) || 0,
+          TIP.width,
+          TIP.height
+        )
+      }
+      vi.spyOn(
+        HTMLElement.prototype,
+        "getBoundingClientRect"
+      ).mockImplementation(function (this: HTMLElement) {
+        return this === tip() ? tipBox() : new DOMRect()
+      })
+      // A bubble at the least a hover grows one to, 34 px.
+      const market = [...MARKET, figuresOf("EEEE", 0.1)]
+      await draw(market)
+      await settle(market)
+      const on = placeOf(link("EEEE"))
+      await point("pointermove", on, { buttons: 0 })
+      await frames(60)
+      const r = rings[0]!.r
+      expect(r).toBeCloseTo(34, 0)
+      const cutOff: Array<string> = []
+      const covered: Array<string> = []
+      for (let x = r; x <= width - r; x += 10)
+        for (let y = r; y <= height - r; y += 30) {
+          // The page scrolled so that the bubble is there.
+          vi.mocked(
+            HTMLCanvasElement.prototype.getBoundingClientRect
+          ).mockImplementation(
+            () => new DOMRect(x - on.x, y - on.y, FRAME.width, FRAME.height)
+          )
+          await frames(1)
+          const box = tipBox()
+          if (
+            box.left < 0 ||
+            box.top < 0 ||
+            box.right > width ||
+            box.bottom > height
+          )
+            cutOff.push(`${x},${y}`)
+          // Beside the bubble, with a side of it that has the room.
+          const gap = r + 18
+          const room =
+            x + gap + TIP.width <= width ||
+            x - gap - TIP.width >= 0 ||
+            y + gap + TIP.height <= height ||
+            y - gap - TIP.height >= 0
+          const apart =
+            box.left >= x + r ||
+            box.right <= x - r ||
+            box.top >= y + r ||
+            box.bottom <= y - r
+          if (room && !apart) covered.push(`${x},${y}`)
+        }
+      expect(cutOff).toEqual([])
+      expect(covered).toEqual([])
+    }
+  )
 
   test("only one tooltip is ever open", async () => {
     await focus(link("CCCC"))

@@ -917,6 +917,35 @@ test.describe("on a phone", () => {
     await expect(page).toHaveURL(`${DASHBOARD}/market-live?code=${second}`)
   })
 
+  test("each bubble of a crowd shows its figures whole", async ({ page }) => {
+    // A sector no other test seeds, shown alone.
+    const sector = "Transportation & Logistic"
+    const codes = Array.from({ length: 12 }, () => freshCode("BT"))
+    seedStockSectors(Object.fromEntries(codes.map((code) => [code, sector])))
+    await page.goto(`${DASHBOARD}${PAGE}?sector=${encodeURIComponent(sector)}`)
+    await expect(page.locator('[data-flow="live"]')).toHaveCount(1)
+    const relay = await openIngest()
+    const base = freshTradeNumbers()
+    const time = wibTime(marketNow())
+    await relay.sendAjaib(
+      codes.map((ticker, index) =>
+        ajaibTradeToday({
+          seq: base + index + 1,
+          time,
+          ticker,
+          price: 50_000,
+          lot: 50_000,
+        })
+      )
+    )
+    relay.close()
+    await Promise.all(codes.map((code) => settledAt(bubbleOf(page, code))))
+    for (const code of codes) {
+      await bubbleOf(page, code).focus()
+      await expect(tipOf(page, code)).toBeInViewport({ ratio: 1 })
+    }
+  })
+
   test("Enter in the drawer's Find a code closes it and focuses the largest match, and a tap opens Market Live", async ({
     page,
   }) => {
