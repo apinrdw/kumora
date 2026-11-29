@@ -157,7 +157,8 @@ function Page({
       <search
         className={
           drawn
-            ? // Over the map's top left, short of its view buttons.
+            ? // Over the map's top left, short of its view buttons. Its field
+              // between its margins is `OVER_TOP` tall (use-map-canvas.ts).
               "z-10 col-start-1 row-start-2 m-3 w-[min(21rem,calc(100%-9.5rem))] self-start"
             : "w-full sm:w-80"
         }
@@ -238,10 +239,12 @@ function PageHeader({
 }
 
 // The page with a map: the header, then the map beside its side panel in what
-// the shell leaves of the screen, or on a phone above it, where the map leaves
-// room to scroll the page past it.
+// the shell leaves of the screen, or on a phone above it: the map then takes what
+// the shell's header and nav leave, less 7.5rem for the page's own header, as a
+// phone wraps it (108 to 130 px at 360 to 430 px wide). A finger on the map moves
+// the map, so the header is what scrolls the page.
 const DRAWN =
-  "grid grid-cols-1 grid-rows-[auto_max(12rem,calc(100svh-15rem-var(--banner-h,0px)))_auto] md:h-[calc(100svh-var(--header-h)-var(--banner-h,0px))] md:min-h-120 md:grid-cols-[minmax(0,1fr)_min(490px,45%)] md:grid-rows-[auto_minmax(0,1fr)]"
+  "grid grid-cols-1 grid-rows-[auto_max(12rem,calc(100svh-var(--header-h)-var(--nav-h)-7.5rem-var(--banner-h,0px)))_auto] md:h-[calc(100svh-var(--header-h)-var(--banner-h,0px))] md:min-h-120 md:grid-cols-[minmax(0,1fr)_min(490px,45%)] md:grid-rows-[auto_minmax(0,1fr)]"
 // And with none: a column.
 const UNDRAWN =
   "mx-auto flex w-full max-w-[1080px] flex-wrap items-center gap-x-2 gap-y-4 py-2"
