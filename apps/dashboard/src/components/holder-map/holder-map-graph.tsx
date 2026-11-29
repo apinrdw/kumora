@@ -40,6 +40,7 @@ import {
 import { fitExtent, type Layout } from "@/lib/holder-map-layout"
 
 import { Dot, MapDrawing } from "./map-drawing"
+import type { Place } from "./map-paint"
 import {
   KIND_COLOR,
   KIND_SHAPE,
@@ -122,7 +123,7 @@ const mapLabel = Effect.fnUntraced(function* (
 
 // What the map shows with the Off list toggle as set: the extent fit to
 // view, the shown nodes', so the toggle refits the map and keeps its
-// layout; and the searched node while shown, so one the toggle hid since
+// layout, and the same over the places a reader dragged them to; and the searched node while shown, so one the toggle hid since
 // is neither labelled nor named.
 function useShown(
   graph: Focus["graph"],
@@ -138,7 +139,13 @@ function useShown(
     () => layout && Effect.runSync(fitExtent(layout, shown)),
     [layout, shown]
   )
-  return { extent, searchedNode: shown.find(({ id }) => id === searched) }
+  const extentOver = (moved: ReadonlyMap<string, Place>) =>
+    layout && Effect.runSync(fitExtent(layout, shown, moved))
+  return {
+    extent,
+    extentOver,
+    searchedNode: shown.find(({ id }) => id === searched),
+  }
 }
 
 // What the map draws: the focus, once laid out, and until then the one before
@@ -180,7 +187,7 @@ export function HolderMapGraph({
   const layout = picture?.layout
   const shown = picture?.focus ?? focus
   const { graph, legend } = shown
-  const { extent, searchedNode } = useShown(
+  const { extent, extentOver, searchedNode } = useShown(
     graph,
     layout,
     showOffList,
@@ -192,8 +199,10 @@ export function HolderMapGraph({
   )
   const drawn = size === undefined ? undefined : scene
   const { canvas, tooltip } = useMapCanvas({
+    map: graph.key,
     layout,
     extent,
+    extentOver,
     showOffList,
     size,
     scene: drawn,

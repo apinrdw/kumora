@@ -26,6 +26,7 @@ const node = (id: string, x: number, y = 0): SceneNode => ({
   labelled: false,
   focus: false,
   opens: false,
+  hangs: undefined,
   text: id,
 })
 const link = (source: string, target: string): SceneLink => ({
@@ -78,6 +79,53 @@ describe("morphOf", () => {
       expect(morph.at(0).presence.get("d")).toBe(0)
       expect(half(morph).places.get("d")).toEqual({ x: 40, y: 0 })
       expect(half(morph).presence.get("d")).toBe(0.5)
+    })
+  )
+
+  it.effect("grows an arrival out of what it hangs on, as that moves", () =>
+    Effect.gen(function* () {
+      // D hangs on B, which glides, and E on D, which arrives too.
+      const grown: Scene = {
+        ...SECOND,
+        nodes: [
+          node("b", 0),
+          { ...node("e", 80), hangs: "d" },
+          node("a", 0, 80),
+          { ...node("d", 40), hangs: "b" },
+        ],
+      }
+      const morph = yield* morphOf(FIRST, REST, grown, true)
+      expect(morph.at(0).places.get("d")).toEqual({ x: 100, y: 0 })
+      expect(morph.at(0).places.get("e")).toEqual({ x: 100, y: 0 })
+      expect(half(morph).places.get("d")).toEqual({ x: 70, y: 0 })
+      expect(half(morph).places.get("e")).toEqual({ x: 90, y: 0 })
+      expect(half(morph).places.get("a")).toEqual({ x: 0, y: 40 })
+      expect(half(morph).presence.get("e")).toBe(0.5)
+      expect(morph.at(1).places.get("e")).toEqual({ x: 80, y: 0 })
+      // Not where nothing is said to grow, as on the Off list's toggle.
+      const faded = yield* morphOf(FIRST, REST, grown)
+      expect(half(faded).places.get("d")).toEqual({ x: 40, y: 0 })
+    })
+  )
+
+  it.effect("opens a map out of its focus", () =>
+    Effect.gen(function* () {
+      const opened: Scene = {
+        ...FIRST,
+        nodes: FIRST.nodes.map((each) =>
+          each.id === "a" ? each : { ...each, hangs: "a" }
+        ),
+      }
+      const nothing: Scene = { rings: [], nodes: [], links: [] }
+      const unshown: Shown = { places: new Map(), presence: new Map() }
+      const morph = yield* morphOf(nothing, unshown, opened, true)
+      expect(morph.change).toBe("glide")
+      expect(Object.fromEntries(half(morph).places)).toEqual({
+        a: { x: 0, y: 0 },
+        b: { x: 50, y: 0 },
+        c: { x: -50, y: 0 },
+      })
+      expect(half(morph).presence.get("a->b")).toBe(0.5)
     })
   )
 

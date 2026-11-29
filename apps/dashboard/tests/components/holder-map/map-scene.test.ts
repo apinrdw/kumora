@@ -247,6 +247,22 @@ describe("mapScene", () => {
   }
   const sceneOf = (showOffList: boolean) => mapScene(graph, layout, showOffList)
 
+  it.effect("hangs each node on what it fans out from, else on the focus", () =>
+    Effect.gen(function* () {
+      const hangs = (nodes: ReadonlyArray<{ id: string; hangs?: string }>) =>
+        Object.fromEntries(nodes.map(({ id, hangs: on }) => [id, on]))
+      const { nodes } = yield* sceneOf(true)
+      expect(hangs(nodes)).toEqual({
+        "stock:BSDE": undefined,
+        "holder:PERINTIS": "stock:BSDE",
+        "holder:LEFT": "stock:BSDE",
+        "holder:ONE": "stock:BSDE",
+        "custodian:YP": "holder:PERINTIS",
+        "custodian:CITI": "stock:BSDE",
+      })
+    })
+  )
+
   it.effect(
     "places each node, shaped by its kind, coloured by it or its origin and drawn by its band",
     () =>

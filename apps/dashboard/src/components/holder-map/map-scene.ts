@@ -155,6 +155,9 @@ export interface SceneNode {
   readonly focus: boolean
   // Whether a click on it may refocus the map.
   readonly opens: boolean
+  // The node it hangs on: what it fans out from, else the focus, which hangs
+  // on none.
+  readonly hangs: string | undefined
   // Its tooltip, and its name to a screen reader.
   readonly text: string
 }
@@ -264,6 +267,21 @@ const ringsOf = Effect.fnUntraced(function* (
   return rings
 })
 
+// What each of `nodes` hangs on.
+const hangsOf = Effect.fnUntraced(function* (
+  nodes: ReadonlyArray<MapNode>,
+  parents: Effect.Success<ReturnType<typeof parentsOf>>
+) {
+  const ids = new Set(nodes.map(({ id }) => id))
+  const focus = nodes.find((node) => node.focus)?.id
+  const hangs = new Map<string, string | undefined>()
+  for (const { id, focus: none } of nodes) {
+    const parent = parents.get(id)?.node.id ?? ""
+    hangs.set(id, none ? undefined : ids.has(parent) ? parent : focus)
+  }
+  return { focus, hangs }
+})
+
 export const mapScene = Effect.fnUntraced(function* (
   graph: MapGraph,
   layout: Layout,
@@ -273,6 +291,8 @@ export const mapScene = Effect.fnUntraced(function* (
     ({ id, offList }) =>
       layout.positions[id] !== undefined && (showOffList || !offList)
   )
+  const parents = yield* parentsOf(graph)
+  const { focus, hangs } = yield* hangsOf(shown, parents)
   const nodes: Array<SceneNode> = []
   for (const node of shown) {
     const at = layout.positions[node.id]
@@ -291,13 +311,12 @@ export const mapScene = Effect.fnUntraced(function* (
       labelled: node.labelled || shown.length <= LABELLED_TO,
       focus: node.focus,
       opens: node.refocus !== undefined,
+      hangs: hangs.get(node.id),
       text: yield* tooltipText(node),
     })
   }
   const drawn = new Map(nodes.map((node) => [node.id, node]))
   const rings = yield* ringsOf(graph.nodes, layout, drawn)
-  const focus = graph.nodes.find((node) => node.focus)?.id
-  const parents = yield* parentsOf(graph)
   const links: Array<SceneLink & { readonly order: number }> = []
   for (const link of graph.links) {
     if (!drawn.has(link.source) || !drawn.has(link.target)) continue

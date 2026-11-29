@@ -140,6 +140,47 @@ test("paints at once outside a step", () => {
   expect(paint).toHaveBeenCalledTimes(1)
 })
 
+test("a run steps by the time since the last frame until it ends, then runs no frame", () => {
+  const run = Effect.runSync(loop.run)
+  const steps: Array<number> = []
+  const begin = () => Effect.runSync(run.start((ms) => steps.push(ms) < 4))
+  begin()
+  // Started again as it runs, it only goes on.
+  passes(20)
+  begin()
+  passes(SETTLED)
+  expect(steps).toEqual([16, 16, 16, 16])
+  expect(vi.getTimerCount()).toBe(0)
+  expect(run.running()).toBe(false)
+  begin()
+  expect(run.running()).toBe(true)
+  Effect.runSync(run.stop)
+  passes(SETTLED)
+  expect(steps).toHaveLength(4)
+})
+
+test("a run's step is never longer than a held-up page's, and paints once with the tweens'", () => {
+  const frames: Array<FrameRequestCallback> = []
+  vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((frame) =>
+    frames.push(frame)
+  )
+  const steps: Array<number> = []
+  const run = Effect.runSync(loop.run)
+  Effect.runSync(
+    run.start((ms) => {
+      steps.push(ms)
+      Effect.runSync(loop.paint)
+      return true
+    })
+  )
+  tween(200).start()
+  frames.shift()?.(0)
+  expect(paint).toHaveBeenCalledTimes(1)
+  frames.shift()?.(500)
+  expect(steps).toEqual([16, 32])
+  vi.restoreAllMocks()
+})
+
 // A scene of so many nodes, of which the limits read nothing else.
 const sized = (size: number): Scene => ({
   rings: [],
@@ -157,6 +198,7 @@ const sized = (size: number): Scene => ({
     labelled: false,
     focus: false,
     opens: false,
+    hangs: undefined,
     text: "",
   })),
   links: [],
