@@ -47,6 +47,8 @@ export const bubbleName = Effect.fnUntraced(function* (
 // The one tooltip, of the bubble `controller` opens it on. `dismisses` says
 // whether it may close itself, given why and where. Its corner is at the anchor
 // it is opened on (tip-place.ts).
+// Decision: the bubble map places its tooltip itself
+// (apps/dashboard/docs/adr/0147-the-bubble-map-places-its-tooltip-itself.md)
 export function BubbleTooltip({
   ref,
   controller,

@@ -229,6 +229,8 @@ export const bubbleMap = definePrimitive({
     const showTooltip = (body: Body) => {
       // Read each frame it is open: where it shows beside the bubble's grown
       // circle then.
+      // Decision: the bubble map places its tooltip itself
+      // (apps/dashboard/docs/adr/0147-the-bubble-map-places-its-tooltip-itself.md)
       const anchor = {
         getBoundingClientRect: () => {
           const { x, y, r } = Effect.runSync(liftedCircle(body, room))

@@ -1,6 +1,8 @@
 // Where the bubbles' tooltip shows. ui-sdk flips a popup to the other side but
 // moves it in along that side only, so a phone, with no room at either side of
 // a bubble, cut it off.
+// Decision: the bubble map places its tooltip itself
+// (apps/dashboard/docs/adr/0147-the-bubble-map-places-its-tooltip-itself.md)
 import { Effect } from "effect"
 
 import type { Point, Room } from "./bubble-physics"

@@ -38,6 +38,8 @@ export interface BubbleMapHandle {
 // hands to `onPick`, and a click on a sector label hands its sector to
 // `onPickSector`, unless `view` shows it alone. A `search` rings the codes that
 // contain it and dims the rest, without moving any.
+// Decision: the bubble map is a canvas with ui-sdk nodes over it
+// (apps/dashboard/docs/adr/0145-the-bubble-map-is-a-canvas-with-ui-sdk-nodes-over-it.md)
 export function BubbleCanvas({
   ref,
   bubbles,

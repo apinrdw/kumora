@@ -14,7 +14,7 @@ export interface BubbleLabels {
 }
 
 // A sector's label above its cluster: its name, then its total and its
-// delta or change %, toned by that %'s sign. And its group's name for a screen
+// Buy/Sell delta % or change %, toned by that %'s sign. And its group's name for a screen
 // reader, of the same.
 export interface SectorLabel {
   readonly name: string
@@ -61,7 +61,7 @@ export const bubbleLabels = Effect.fnUntraced(function* (
 })
 
 // Each sector's label: its name, then its total of the size metric and its
-// delta % or change %.
+// Buy/Sell delta % or change %.
 export const sectorLabels = Effect.fnUntraced(function* (
   bubbles: ReadonlyArray<BubbleFigures>,
   sectors: SectorLookup,

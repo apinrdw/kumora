@@ -96,9 +96,9 @@ const ANCHOR_EASE = 0.02
 const ANCHOR_PULL = 0.012
 const DAMPING = 0.75
 
-// Settling a layout unseen. The live map's frame, pull against two passes of
+// Settling a layout unseen. The moving map's frame, pull against two passes of
 // collisions, never rests at All, nor does one of 30 passes: the pull pushes in
-// more than they part. So the pull fades to nothing over a fixed count of steps,
+// more than they part. So the pull fades to nothing over a bounded count of steps,
 // with more passes in each: every layout ends, at rest and apart.
 // Decision: under reduced motion the map draws a settled layout
 // (apps/dashboard/docs/adr/0146-under-reduced-motion-the-bubble-map-draws-a-settled-layout.md)
@@ -106,7 +106,7 @@ const SETTLE_STEPS = 120
 const SETTLE_PASSES = 8
 // A step that moves no bubble further, in px, is the last.
 const SETTLED = 0.05
-// What a frame of the live map moves a bubble at rest by its pull alone.
+// What a frame of the moving map moves a bubble at rest by its pull alone.
 const SETTLE_PULL = (ANCHOR_PULL * DAMPING) / (1 - DAMPING)
 // The pull's first share: least for a layout that barely changed, whose
 // bubbles would otherwise wander, and up to all of it as the radii change more.
@@ -225,7 +225,7 @@ export const makeBubblePhysics = Effect.sync(() => {
   const bodies = new Map<StockCode, Body>()
   const anchors = new Map<SectorName, Anchor>()
   // What the bodies last settled for: each one's sector, in which room. None
-  // once a frame of the live map has moved them.
+  // once a frame of the moving map has moved them.
   const settled = new Map<StockCode, SectorName>()
   let settledIn: Room = { width: 0, height: 0 }
   // The bubble drawn off its settled place, at the pointer, and that place.

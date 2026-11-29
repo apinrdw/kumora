@@ -4,6 +4,7 @@ A `<canvas>` gives a keyboard or a screen reader nothing to reach, and the Holde
 
 Sites:
 
+- `apps/dashboard/src/components/market-bubbles/bubble-canvas.tsx`
 - `apps/dashboard/src/components/market-bubbles/bubble-map.ts`
 - `apps/dashboard/src/components/market-bubbles/bubble-nodes.tsx`
 - `apps/dashboard/src/components/market-bubbles/bubble-painter.ts`

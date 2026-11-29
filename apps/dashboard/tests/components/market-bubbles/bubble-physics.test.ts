@@ -376,7 +376,7 @@ describe("the settled layout", () => {
     expect(worstOverlap(physics)).toBeLessThan(1)
   })
 
-  test("the live map goes on from it, and it from the live map", () => {
+  test("the moving map goes on from it, and it from the moving map", () => {
     const physics = drawn(market(60))
     const before = places(physics)
     const liveStep = () => Effect.runSync(physics.step(WIDE, still))
