@@ -14,11 +14,13 @@ export interface BubbleLabels {
 }
 
 // A sector's label above its cluster: its name, then its total and its
-// delta or change %, toned by that %'s sign.
+// delta or change %, toned by that %'s sign. And its group's name for a screen
+// reader, of the same.
 export interface SectorLabel {
   readonly name: string
   readonly figures: string
   readonly sign: number
+  readonly groupName: string
 }
 
 // A sector label's two lines, in px, its gap to its cluster, and the least it
@@ -68,12 +70,13 @@ export const sectorLabels = Effect.fnUntraced(function* (
   const labels = new Map<SectorName, SectorLabel>()
   for (const group of yield* sectorGroups(bubbles, sectors)) {
     const metric = view.colour === "delta" ? group.buySellDelta : group.change
+    const total = yield* sizeFigure(view.size, group.total)
+    const percent = metric === undefined ? "—" : yield* pct(metric)
     labels.set(group.sector, {
       name: SHORT_SECTOR[group.sector] ?? group.sector,
-      figures: `${yield* sizeFigure(view.size, group.total)} · ${
-        metric === undefined ? "—" : yield* pct(metric)
-      }`,
+      figures: `${total} · ${percent}`,
       sign: metric ?? 0,
+      groupName: `${group.sector}, ${total}, ${percent}`,
     })
   }
   return labels

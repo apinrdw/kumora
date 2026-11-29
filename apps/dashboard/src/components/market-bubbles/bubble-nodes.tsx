@@ -39,7 +39,7 @@ const groupsOf = Effect.fnUntraced(function* (
 })
 
 // In SVG, as its name is then a text and its place a shape's points: the map
-// writes both without a style to match, which at 900 links takes 18 ms.
+// writes both without a style to match.
 const BubbleLink = memo(function BubbleLink({
   code,
   hrefOf,
@@ -105,7 +105,7 @@ export function BubbleNodes({
         <div
           key={sector}
           role="group"
-          aria-label={`${sector}, ${labels.get(sector)?.figures.replace(" · ", ", ")}`}
+          aria-label={labels.get(sector)?.groupName ?? sector}
         >
           <LabelButton sector={sector} />
           <svg role="presentation" className="absolute inset-0 size-full">
