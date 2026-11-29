@@ -41,8 +41,9 @@ interface Hold {
   readonly y: number
 }
 
-// The helpers below are plain functions: a frame asks them of each node a drag
-// moves.
+// The helpers below are plain functions: a frame asks both of each spring
+// going, 3,000 in 0.06 ms a frame against 1.7 with an Effect each, or 0.5 with
+// the frame's loop in one Effect (Node).
 
 // `seconds` on, exactly: a frame's length changes nothing of the swing.
 const swung = ({ x, y, vx, vy }: Spring, seconds: number): Spring => {

@@ -11,6 +11,7 @@ import type {
 } from "@/server/holdings/holder-map-schema"
 
 import { type NodeKind, nodeId, placeOf } from "./holder-map-ids"
+import type { Hop } from "./holder-map-layout"
 
 export type Band = HolderMapLink["band"]
 
@@ -83,11 +84,10 @@ export interface MapNode {
   // stake.
   readonly radius: number
   readonly focus: boolean
-  // 0 the focus, 1 its own holdings and Off list, 2 the hop beyond, 3 a
-  // custodian: the ring it is laid out on.
+  // The ring it is laid out on goes by it.
   // Decision: the Holder map is laid out on band rings, by figures and ids alone
   // (apps/dashboard/docs/adr/0148-the-holder-map-is-laid-out-on-band-rings-by-figures-and-ids-alone.md)
-  readonly hop: 0 | 1 | 2 | 3
+  readonly hop: Hop
   // A holding the focus left: drawn faded and dashed, hidden by the Off
   // list toggle.
   readonly offList: boolean
@@ -280,7 +280,7 @@ const holderNode = (holder: HolderKey, name: string) =>
 
 // What the read says of the stocks in view, by code: each one's issuer name
 // and its close of the as-of day.
-interface Stocks {
+export interface Stocks {
   readonly issuers: ReadonlyMap<StockCode, string>
   readonly closes: ReadonlyMap<StockCode, number>
 }

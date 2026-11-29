@@ -12,14 +12,16 @@ import { Effect, Order } from "effect"
 // The rings drawn, from the centre out.
 export type Ring = "5%" | "1%" | "off list"
 
+// How far a node is from the focus: 0 the focus, 1 its own holdings and Off
+// list, 2 the hop beyond, 3 a custodian.
+export type Hop = 0 | 1 | 2 | 3
+
 // What the layout needs of a node and a link.
 export interface LayoutGraph {
   readonly nodes: ReadonlyArray<{
     readonly id: string
     readonly radius: number
-    // 0 the focus, 1 its own holdings and Off list, 2 the hop beyond, 3 a
-    // custodian.
-    readonly hop: 0 | 1 | 2 | 3
+    readonly hop: Hop
     readonly band: "5%" | "1%" | undefined
     readonly offList: boolean
     readonly stakeHundredths: number | undefined

@@ -43,7 +43,8 @@ type HubFocus = "stock" | "holder"
 
 // The hub of `size` nodes. The second shares every other node with the first, a
 // node of the hop beyond of both under another, as a refocus does, but the
-// large fan's.
+// large fan's. The bench (apps/e2e/bench/holder-map.bench.ts) knows the focus and
+// the first of its own, which that fan hangs on, by their ids.
 export function hub(size: number, which: 0 | 1, kind: HubFocus): Focus {
   const own = Math.round((size - 1) * 0.4)
   const beyond = size - 1 - own

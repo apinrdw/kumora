@@ -203,6 +203,7 @@ const changeOf = Effect.fnUntraced(function* (
 })
 
 export const mapCanvas = definePrimitive({
+  // The bench finds the frame by it (apps/e2e/bench/holder-map.bench.ts).
   name: "holder-map-canvas",
   options: {
     extent: "value",

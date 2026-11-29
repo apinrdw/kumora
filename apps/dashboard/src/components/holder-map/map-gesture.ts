@@ -34,9 +34,6 @@ const moved = (
     pointers: new Map([...pointers, [event.pointerId, event]]),
   }))
 
-// Whether the primary button, or a finger, is down.
-const held = ({ buttons }: PointerEvent) => (buttons & 1) !== 0
-
 // A press where a pointer already down last was.
 const pressAt = ({ pointerId, pointerType, clientX, clientY }: PointerEvent) =>
   Effect.sync(
@@ -109,13 +106,15 @@ export const makeGesture = (given: {
       }
     }
 
-    // A move of each gesture, and whether it started or ended a drag.
+    // A move of each gesture, the primary button, or a finger, `held` down or
+    // not, and whether it started or ended a drag.
     const move = (
       { pointers }: Extract<Gesture, { _tag: "Moving" }>,
-      event: PointerEvent
+      event: PointerEvent,
+      held: boolean
     ) => {
       if (!pointers.has(event.pointerId)) return false
-      if (held(event)) {
+      if (held) {
         if (shifted) regrab(pointers)
         gesture = Effect.runSync(moved(pointers, event))
       }
@@ -125,10 +124,11 @@ export const makeGesture = (given: {
     }
     const drag = (
       { last }: Extract<Gesture, { _tag: "Dragging" }>,
-      event: PointerEvent
+      event: PointerEvent,
+      held: boolean
     ) => {
       if (last.pointerId !== event.pointerId) return false
-      if (held(event)) {
+      if (held) {
         given.nodes.carry(event)
         gesture = { _tag: "Dragging", last: event }
         return false
@@ -140,10 +140,11 @@ export const makeGesture = (given: {
     }
     const slip = (
       { press }: Extract<Gesture, { _tag: "Pressed" }>,
-      event: PointerEvent
+      event: PointerEvent,
+      held: boolean
     ) => {
       if (press.pointerId !== event.pointerId) return false
-      if (!held(event)) {
+      if (!held) {
         gesture = IDLE
         return false
       }
@@ -199,13 +200,14 @@ export const makeGesture = (given: {
       },
       // Whether the move started or ended a drag.
       pointermove(event: PointerEvent) {
+        const held = (event.buttons & 1) !== 0
         switch (gesture._tag) {
           case "Moving":
-            return move(gesture, event)
+            return move(gesture, event, held)
           case "Dragging":
-            return drag(gesture, event)
+            return drag(gesture, event, held)
           case "Pressed":
-            return slip(gesture, event)
+            return slip(gesture, event, held)
           default:
             return false
         }

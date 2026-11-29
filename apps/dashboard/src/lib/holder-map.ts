@@ -22,6 +22,7 @@ import {
   type MapGraph,
   type ShownMove,
   shownMoveOf,
+  type Stocks,
   valueOf,
 } from "./holder-map-graph"
 
@@ -158,16 +159,15 @@ const section = Effect.fnUntraced(function* (
   band: Band,
   date: WibDate | undefined,
   links: ReadonlyArray<HolderMapLink>,
-  issuers: ReadonlyMap<StockCode, string>,
-  closes: ReadonlyMap<StockCode, number>,
-  stocks: ReadonlyMap<HolderKey, ReadonlySet<StockCode>> | undefined
+  { issuers, closes }: Stocks,
+  held: ReadonlyMap<HolderKey, ReadonlySet<StockCode>> | undefined
 ) {
   const holders: Array<BandHolder> = []
   for (const link of links)
     if (link.band === band)
       holders.push({
         ...(yield* shownOf(link, issuers)),
-        stocks: stocks?.get(link.holder)?.size,
+        stocks: held?.get(link.holder)?.size,
         value: yield* valueOf(link, closes),
       })
   holders.sort(
@@ -368,16 +368,17 @@ export const holderMapView = Effect.fnUntraced(function* (
     read.issuers.map(({ code, issuerName }) => [code, issuerName])
   )
   const closes = new Map(read.closes.map(({ code, close }) => [code, close]))
+  const stocks: Stocks = { issuers, closes }
   const bands: Array<BandSection> = []
   if (focus.kind !== "custodian") {
-    const stocks =
+    const held =
       focus.kind === "stock"
         ? yield* stocksBy([...links, ...read.hops])
         : undefined
     if (day !== undefined)
-      bands.push(yield* section("5%", day, links, issuers, closes, stocks))
+      bands.push(yield* section("5%", day, links, stocks, held))
     if (month !== undefined)
-      bands.push(yield* section("1%", month, links, issuers, closes, stocks))
+      bands.push(yield* section("1%", month, links, stocks, held))
   }
   const earlier = [...offList].sort(
     (a, b) =>
@@ -400,8 +401,7 @@ export const holderMapView = Effect.fnUntraced(function* (
     hops: read.hops,
     custodians,
     custodianLinks: read.custodians,
-    issuers,
-    closes,
+    ...stocks,
   })
   return {
     day,

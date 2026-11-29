@@ -62,9 +62,14 @@ const PATIENCE = 600_000
 // A drag's and a wheel's length, and a mouse's report rate, in ms.
 const GESTURE = 3_000
 const REPORT = 8
-// The map's frame: its primitive's root, or, in a build from before it, by its
+// The map's frame: its primitive's root, by the name that
+// apps/dashboard/src/components/holder-map/map-canvas.ts gives it, or, in a build from before it, by its
 // height.
 const FRAME = '[data-slot="holder-map-canvas"], [style*="height: 480px"]'
+// What apps/dashboard/bench/holder-map/hub.ts has in a hub's ids: of its focus,
+// and of the node the large fan hangs on.
+const FOCUS_ID = ":FOC"
+const FAN_ID = FOCUS === "stock" ? "holder:HOLDER 0" : "stock:AAAA"
 const REPEATS = 10
 // What is let settle between two.
 const REST = 700
@@ -236,7 +241,7 @@ async function open(page: Page, nodes: number, slowdown: number) {
   // The dot but the focus's that is nearest a point.
   const dotBy = (at: Point) =>
     dots
-      .filter(({ id }) => !id.includes(":FOC"))
+      .filter(({ id }) => !id.includes(FOCUS_ID))
       .sort((a, b) => away(a, at) - away(b, at))
       .at(0) ?? at
   // The point of the map nearest its centre that is on no dot and under nothing,
@@ -331,8 +336,7 @@ type Opened = Awaited<ReturnType<typeof open>>
 
 // A drag of the node the large fan hangs on, if its build drags nodes.
 async function fanDrag(page: Page, { cdp, dots }: Opened, label: string) {
-  const own = FOCUS === "stock" ? "holder:HOLDER 0" : "stock:AAAA"
-  const node = dots.find(({ id }) => id === own)
+  const node = dots.find(({ id }) => id === FAN_ID)
   if (node !== undefined)
     await report(label, await drag(page, cdp, node, "node"))
   await page.getByRole("button", { name: "Fit to view" }).click()
