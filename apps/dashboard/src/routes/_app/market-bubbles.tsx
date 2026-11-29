@@ -7,7 +7,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import { KButton } from "@/components/k/button"
 import { KEmptyState } from "@/components/k/empty-state"
-import { BubbleCanvas } from "@/components/market-bubbles/bubble-canvas"
+import {
+  BubbleCanvas,
+  type BubbleMapHandle,
+} from "@/components/market-bubbles/bubble-canvas"
 import { Filters } from "@/components/market-bubbles/filters"
 import { MarketStripBar } from "@/components/market-bubbles/market-strip-bar"
 import { snapshotMap } from "@/components/market-bubbles/snapshot"
@@ -154,6 +157,7 @@ function MarketBubblesPage() {
     [change]
   )
   const [find, setFind] = useState("")
+  const bubbleMap = useRef<BubbleMapHandle>(null)
   const { map, snapshot } = useSnapshot(view, clockOffset)
   const names = useCodeNames(useStockCodeList(undefined, today))
   return (
@@ -191,6 +195,7 @@ function MarketBubblesPage() {
         frame={frame}
         find={find}
         onFind={setFind}
+        findMatch={() => bubbleMap.current?.match()}
         onSnapshot={snapshot}
       />
       {frame._tag === "Empty" ? (
@@ -204,6 +209,7 @@ function MarketBubblesPage() {
         // The snapshot reads the map's canvas from here.
         <div ref={map}>
           <BubbleCanvas
+            ref={bubbleMap}
             bubbles={frame._tag === "Shown" ? frame.bubbles : []}
             view={view}
             names={names}

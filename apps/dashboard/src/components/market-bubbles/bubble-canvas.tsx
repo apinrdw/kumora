@@ -3,7 +3,13 @@ import { createTooltipController } from "@ui-sdk/react/tooltip"
 import type { SectorName, StockCode } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
-import { useLayoutEffect, useMemo, useState } from "react"
+import {
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useState,
+  type Ref,
+} from "react"
 
 import { sectorOf, type SectorLookup } from "@/lib/bubble-sectors"
 import { bubbleTone, type BubbleFigures, type BubbleView } from "@/lib/bubbles"
@@ -17,6 +23,11 @@ import { BubbleTooltip } from "./bubble-tip"
 const NO_NAMES: ReadonlyMap<StockCode, string> = new Map()
 const NO_SECTORS: SectorLookup = new Map()
 
+export interface BubbleMapHandle {
+  // The link of the largest bubble the search rings, to focus.
+  readonly match: () => HTMLElement | undefined
+}
+
 // Every bubble of `bubbles` on one canvas, sized by `view`'s size metric and
 // toned by its colour metric, easing between the figures each recompute
 // brings, one cluster per sector of `sectors`, each labelled. A code that
@@ -27,6 +38,7 @@ const NO_SECTORS: SectorLookup = new Map()
 // `onPickSector`, unless `view` shows it alone. A `search` rings the codes that
 // contain it and dims the rest, without moving any.
 export function BubbleCanvas({
+  ref,
   bubbles,
   view,
   names = NO_NAMES,
@@ -37,6 +49,7 @@ export function BubbleCanvas({
   onPickSector,
   className,
 }: {
+  ref?: Ref<BubbleMapHandle>
   bubbles: ReadonlyArray<BubbleFigures>
   view: BubbleView
   names?: ReadonlyMap<StockCode, string>
@@ -65,6 +78,7 @@ export function BubbleCanvas({
     [bubbles, sectors, view]
   )
   useLayoutEffect(() => map.api.draw(picture), [map, picture])
+  useImperativeHandle(ref, () => ({ match: () => map.api.match() }), [map])
   const frame = usePart(
     map,
     "root",

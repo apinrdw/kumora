@@ -610,6 +610,78 @@ test("under reduced motion the map is still, a drag jumps home, and the setting 
   expect(eased).toBeGreaterThan(5)
 })
 
+// Two codes with "BF", the second the larger, sent to the live map of `sector`,
+// which no other test seeds, shown alone.
+async function showTwo(page: Page, sector: string) {
+  const small = freshCode("BF")
+  const large = freshCode("BF")
+  seedStockSectors({ [small]: sector, [large]: sector })
+  const shownPage = `${DASHBOARD}${PAGE}?sector=${sector}`
+  await page.goto(shownPage)
+  await expect(page.locator('[data-flow="live"]')).toHaveCount(1)
+  const relay = await openIngest()
+  const base = freshTradeNumbers()
+  const time = wibTime(marketNow())
+  await relay.sendAjaib(
+    [small, large].map((ticker, index) =>
+      ajaibTradeToday({
+        seq: base + index + 1,
+        time,
+        ticker,
+        price: 50_000,
+        lot: index === 0 ? 40_000 : 80_000,
+      })
+    )
+  )
+  relay.close()
+  await expect(bubbleOf(page, small)).toHaveCount(1)
+  await expect(bubbleOf(page, large)).toHaveCount(1)
+  return { small, large, shownPage }
+}
+
+test("Enter in Find a code focuses the largest match, and Escape clears the search", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1600, height: 1000 })
+  const { large, shownPage } = await showTwo(page, "Infrastructures")
+  const canvas = canvasOf(page)
+  const field = page.getByRole("searchbox", { name: "Find a stock code" })
+
+  // Nothing matches: the focus stays.
+  await field.fill("QQQQQ")
+  await field.press("Enter")
+  await expect(field).toBeFocused()
+  await expect(page.getByRole("tooltip")).toHaveCount(0)
+
+  // Typing only rings.
+  await field.fill("bf")
+  await expect(canvas).toHaveAttribute("data-matches", "2")
+  await expect(field).toBeFocused()
+  await expect(page.getByRole("tooltip")).toHaveCount(0)
+
+  await field.press("Enter")
+  await expect(bubbleOf(page, large)).toBeFocused()
+  await expect(tipOf(page, large)).toBeVisible()
+  await expect(canvas).toHaveAttribute("data-matches", "2")
+
+  await field.focus()
+  await field.press("Escape")
+  await expect(field).toHaveValue("")
+  await expect(field).toBeFocused()
+  await expect(canvas).toHaveAttribute("data-matches", "0")
+
+  // With nothing to find, Enter stays too.
+  await field.press("Enter")
+  await expect(field).toBeFocused()
+
+  await field.fill(large)
+  await field.press("Enter")
+  await expect(bubbleOf(page, large)).toBeFocused()
+  await expect(page).toHaveURL(shownPage)
+  await page.keyboard.press("Enter")
+  await expect(page).toHaveURL(`${DASHBOARD}/market-live?code=${large}`)
+})
+
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true })
 
@@ -790,5 +862,46 @@ test.describe("on a phone", () => {
 
     await page.touchscreen.tap(next.x, next.y)
     await expect(page).toHaveURL(`${DASHBOARD}/market-live?code=${second}`)
+  })
+
+  test("Enter in the drawer's Find a code closes it and focuses the largest match, and a tap opens Market Live", async ({
+    page,
+  }) => {
+    const { large, shownPage } = await showTwo(page, "Industrials")
+    const canvas = canvasOf(page)
+    const trigger = page.getByRole("button", { name: "Filters" })
+    const drawer = page.getByRole("dialog", { name: "Filters" })
+    const field = drawer.getByRole("searchbox", { name: "Find a stock code" })
+    await trigger.tap()
+    await expect(drawer).toBeInViewport({ ratio: 1 })
+
+    // Nothing matches: the drawer stays.
+    await field.fill("QQQQQ")
+    await field.press("Enter")
+    await expect(field).toBeFocused()
+    await expect(drawer).toBeInViewport({ ratio: 1 })
+
+    // Escape clears the search, then closes the drawer.
+    await field.press("Escape")
+    await expect(field).toHaveValue("")
+    await expect(drawer).toBeInViewport({ ratio: 1 })
+    await field.press("Escape")
+    await expect(drawer).toHaveCount(0)
+    await expect(trigger).toBeFocused()
+
+    await trigger.tap()
+    await expect(drawer).toBeInViewport({ ratio: 1 })
+    await field.fill("bf")
+    await field.press("Enter")
+    await expect(drawer).toHaveCount(0)
+    await expect(bubbleOf(page, large)).toBeFocused()
+    await expect(tipOf(page, large)).toBeVisible()
+    await expect(canvas).toHaveAttribute("data-matches", "2")
+    await expect(page).toHaveURL(shownPage)
+
+    const at = await settledAt(bubbleOf(page, large))
+    await expect(bubbleOf(page, large)).toBeFocused()
+    await page.touchscreen.tap(at.x, at.y)
+    await expect(page).toHaveURL(`${DASHBOARD}/market-live?code=${large}`)
   })
 })
