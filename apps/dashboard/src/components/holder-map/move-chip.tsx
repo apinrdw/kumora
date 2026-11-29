@@ -43,8 +43,10 @@ export function ShownMoveChip({ move }: { move: ShownMove }) {
   return (
     <span
       className={cn(
-        "inline-flex h-5 shrink-0 items-center rounded-full px-2 text-[11px] font-semibold whitespace-nowrap",
+        "inline-flex h-5 shrink-0 items-center rounded-full text-[11px] font-semibold whitespace-nowrap",
         text,
+        // Unchanged has no chip to be inset in.
+        chip !== "" && "px-2",
         chip
       )}
     >

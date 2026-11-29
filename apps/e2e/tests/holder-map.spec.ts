@@ -140,7 +140,7 @@ test.describe.serial("Holder map", () => {
       // in both reports, shows once, in the 5% band.
       await expect(band(page, "5% and above")).toHaveCount(2)
       await expect(band(page, "5% and above").nth(0)).toContainText(
-        /52\.83%\s*PT AGUNG PERKASA INVESTINDO.*Local · Corporate · in \d+ stocks? · [\d.]+ [BM] shares/
+        /52\.83%\s*PT AGUNG PERKASA INVESTINDO.*Local · Corporate · in \d+ stocks? · [\d.]+\s[BM]\sshares/
       )
       await expect(band(page, "5% and above").nth(1)).toContainText(
         /6\.95%.*PT PERINTIS TRINITI PROPERTI TBK.*Local · Corporate/
@@ -692,7 +692,7 @@ test.describe.serial("Holder map", () => {
     }) => {
       await page.goto(`${HOLDER_MAP}?stock=TRUE&day=2026-06-25`)
       await expect(band(page, "1% to 5%").nth(0)).toContainText(
-        /PT PERINTIS TRINITI PROPERTI TBK.*≥5% at month-end, not on 25 Jun 2026's above-5% list/
+        /PT PERINTIS TRINITI PROPERTI TBK.*≥5% at month-end.*not on 25 Jun 2026's above-5% list/
       )
       await expect(band(page, "1% to 5%").nth(3)).not.toContainText(
         "≥5% at month-end"

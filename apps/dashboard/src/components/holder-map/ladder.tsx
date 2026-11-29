@@ -139,23 +139,40 @@ export function Band({
   )
 }
 
-// What a rung says on its second line, after what marks it.
+// A gap holder's missing side of its mark, "≥5% at month-end".
+const absentText = Effect.fnUntraced(function* (
+  { gap }: BandHolder,
+  day: WibDate | undefined
+) {
+  return gap && day !== undefined
+    ? `not on ${yield* dayDateLabel(day)}'s above-5% list`
+    : undefined
+})
+
+// What a rung says on its second line. A crossing's other side comes first:
+// the line's end is what is cut off.
 const detailsOf = Effect.fnUntraced(function* (
   holder: BandHolder,
-  focus: FocusKind
+  focus: FocusKind,
+  absent: string | undefined
 ) {
-  const held = yield* shares(holder.shares)
-  if (focus === "holder") return held
-  return [
-    holder.origin === undefined
-      ? "Origin unknown"
-      : ORIGIN_LABEL[holder.origin],
-    holder.investorType === undefined
-      ? "Type unknown"
-      : KSEI_TYPE_LABELS[holder.investorType],
-    `in ${yield* count(holder.stocks ?? 1, "stock", "stocks")}`,
-    held,
-  ].join(" · ")
+  // Never parted from its unit.
+  const held = (yield* shares(holder.shares)).replaceAll(" ", "\u00a0")
+  const about =
+    focus === "holder"
+      ? []
+      : [
+          holder.origin === undefined
+            ? "Origin unknown"
+            : ORIGIN_LABEL[holder.origin],
+          holder.investorType === undefined
+            ? "Type unknown"
+            : KSEI_TYPE_LABELS[holder.investorType],
+          `in ${yield* count(holder.stocks ?? 1, "stock", "stocks")}`,
+        ]
+  return [yield* crossingText(holder), ...about, held, absent]
+    .filter((each) => each !== undefined)
+    .join(" · ")
 })
 
 // Cut off, and reachable in the panel's tooltip (`cutOff` in pointing.ts),
@@ -184,29 +201,6 @@ function RungName({ holder, focus }: { holder: BandHolder; focus: FocusKind }) {
   )
 }
 
-// What marks a holding over its details: that the day's list lacks it, or the
-// other side of 5% it crossed from.
-function Marks({
-  holder,
-  day,
-}: {
-  holder: BandHolder
-  day: WibDate | undefined
-}) {
-  const crossing = Effect.runSync(crossingText(holder))
-  return (
-    <>
-      {holder.gap && day !== undefined && (
-        <span className="text-warning">
-          ≥5% at month-end, not on {Effect.runSync(dayDateLabel(day))}'s
-          above-5% list ·{" "}
-        </span>
-      )}
-      {crossing !== undefined && `${crossing} · `}
-    </>
-  )
-}
-
 // A stock focus's holder, or a holder focus's stock: its %, its change under
 // it, its node's dot, its name with its move, and its details.
 function Rung({
@@ -228,7 +222,8 @@ function Rung({
   const points = usePoints(id)
   const node = nodes.get(id)
   const move = holder.crossing === undefined ? holder.move : undefined
-  const details = Effect.runSync(detailsOf(holder, focus))
+  const absent = Effect.runSync(absentText(holder, day))
+  const details = Effect.runSync(detailsOf(holder, focus, absent))
   return (
     <li
       {...points}
@@ -247,10 +242,14 @@ function Rung({
         <div className={cn(LINE, "leading-5")}>
           <RungName holder={holder} focus={focus} />
           <ShownMoveChip move={holder.shownMove} />
+          {absent !== undefined && (
+            <span className="text-warning shrink-0 text-[11px] font-semibold whitespace-nowrap">
+              ≥5% at month-end
+            </span>
+          )}
         </div>
         <div className={cn(LINE, "text-[12px] text-muted-foreground")}>
           <span data-cut className={CUT}>
-            <Marks holder={holder} day={day} />
             {details}
           </span>
           {move?.shareChange !== undefined && (
