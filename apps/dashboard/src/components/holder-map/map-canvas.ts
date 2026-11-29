@@ -388,11 +388,14 @@ export const mapCanvas = definePrimitive({
       const was = last
       last = options
       const { size, dragOn = [] } = options
+      const other = Effect.runSync(differs(was.dragOn ?? [], dragOn))
+      // The map may be fitted to where a drag had taken them.
+      const home = other && drag.active()
       // What is drawn next starts from where each is shown.
-      if (Effect.runSync(differs(was.dragOn ?? [], dragOn))) release()
+      if (other) release()
       const change = Effect.runSync(changeOf(was, options))
-      if (change === undefined) return
-      if (change === "frame" && byReader && was.size && size)
+      if (change === undefined && !home) return
+      if (change === "frame" && !home && byReader && was.size && size)
         recentre(was.size, size)
       else refit()
     })
