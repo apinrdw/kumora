@@ -4,7 +4,9 @@ import { Effect } from "effect"
 
 import { CustodianId, HolderKey } from "@/domain/holdings"
 
+import { holderMapView } from "@/lib/holder-map"
 import {
+  type FocusMatch,
   holderMapMoveSearch,
   parseHolderMapSearch,
   pickOf,
@@ -13,7 +15,7 @@ import {
   refocused,
   resolvedHolder,
 } from "@/lib/holder-map-search"
-import { mapDrawn } from "@/lib/holder-map-graph"
+import type { Filter } from "@/lib/holder-map-filters"
 
 describe("parseHolderMapSearch", () => {
   it.effect("keeps a stock focus, in any case, and an as-of day", () =>
@@ -313,101 +315,91 @@ describe("findFoci", () => {
 })
 
 describe("pickOf", () => {
-  // A map of TRUE: its focus, a holder, and a custodian.
-  const nodes = ["stock:TRUE", "holder:DJONI", "custodian:YP"].map((id) => ({
-    id,
-    focus: id === "stock:TRUE",
-    offList: false,
-  }))
-  const TRUE = StockCode.make("TRUE")
+  // A map of TRUE: its focus, a local holder of above 5%, one on its Off list,
+  // and a custodian.
+  const { focus } = Effect.runSync(
+    holderMapView({
+      day: WibDate.make("2026-11-20"),
+      month: WibDate.make("2026-10-30"),
+      refused: undefined,
+      days: [],
+      focus: { kind: "stock", code: StockCode.make("TRUE"), issuerName: "T" },
+      links: [
+        {
+          code: StockCode.make("TRUE"),
+          band: "5%",
+          holder: HolderKey.make("DJONI"),
+          name: "DJONI",
+          percentageHundredths: 600,
+          shares: 600,
+          origin: "local",
+          investorType: "ID",
+          move: undefined,
+          crossing: undefined,
+          gap: false,
+        },
+      ],
+      hops: [],
+      custodians: [],
+      issuers: [],
+      closes: [],
+      offList: [
+        {
+          code: StockCode.make("TRUE"),
+          band: "5%",
+          holder: HolderKey.make("ABADI"),
+          name: "ABADI",
+          since: WibDate.make("2026-11-19"),
+          percentageHundredths: 600,
+        },
+      ],
+      offListCut: false,
+      mostHeld: [],
+    })
+  )
+  const stock = (code: string) =>
+    ({ kind: "stock", code: StockCode.make(code), name: code }) as const
+  const holder = (key: string) =>
+    ({ kind: "holder", key: HolderKey.make(key), name: key }) as const
+  const pick = (
+    match: FocusMatch,
+    hidden: ReadonlyArray<Filter> = [],
+    graph = focus?.graph
+  ) => pickOf(graph, match, new Set(hidden))
 
   it.effect("highlights a match the map draws, in place", () =>
     Effect.gen(function* () {
-      expect(
-        yield* pickOf(
-          nodes,
-          {
-            kind: "holder",
-            key: HolderKey.make("DJONI"),
-            name: "DJONI",
-          },
-          { showOffList: true }
-        )
-      ).toEqual({ highlight: "holder:DJONI" })
+      expect(yield* pick(holder("DJONI"))).toEqual({
+        highlight: "holder:DJONI",
+      })
+      expect(yield* pick(holder("ABADI"))).toEqual({
+        highlight: "holder:ABADI",
+      })
     })
   )
 
   it.effect("refocuses on a match the map doesn't draw, or its focus", () =>
     Effect.gen(function* () {
-      expect(
-        yield* pickOf(
-          nodes,
-          {
-            kind: "stock",
-            code: StockCode.make("BSDE"),
-            name: "BUMI",
-          },
-          { showOffList: true }
-        )
-      ).toEqual({ refocus: { stock: "BSDE" } })
-      expect(
-        yield* pickOf(
-          nodes,
-          { kind: "stock", code: TRUE, name: "TRUE" },
-          { showOffList: true }
-        )
-      ).toEqual({ refocus: { stock: "TRUE" } })
-      expect(
-        yield* pickOf(
-          undefined,
-          { kind: "stock", code: TRUE, name: "TRUE" },
-          { showOffList: true }
-        )
-      ).toEqual({ refocus: { stock: "TRUE" } })
+      expect(yield* pick(stock("BSDE"))).toEqual({ refocus: { stock: "BSDE" } })
+      expect(yield* pick(stock("TRUE"))).toEqual({ refocus: { stock: "TRUE" } })
+      expect(yield* pickOf(undefined, stock("TRUE"), new Set())).toEqual({
+        refocus: { stock: "TRUE" },
+      })
     })
   )
 
-  it.effect(
-    "refocuses on an Off list match the map hides, highlights it shown",
-    () =>
-      Effect.gen(function* () {
-        const left = [
-          ...nodes,
-          { id: "holder:ABADI", focus: false, offList: true },
-        ]
-        const abadi = {
-          kind: "holder",
-          key: HolderKey.make("ABADI"),
-          name: "ABADI",
-        } as const
-        expect(yield* pickOf(left, abadi, { showOffList: false })).toEqual({
-          refocus: { holder: "ABADI" },
-        })
-        expect(yield* pickOf(left, abadi, { showOffList: true })).toEqual({
-          highlight: "holder:ABADI",
-        })
+  it.effect("refocuses on a match the legend's filters hide", () =>
+    Effect.gen(function* () {
+      expect(yield* pick(holder("ABADI"), ["off list"])).toEqual({
+        refocus: { holder: "ABADI" },
       })
-  )
-
-  it.effect(
-    "highlights only on a map the page draws, as a holder that left all its stocks",
-    () =>
-      Effect.gen(function* () {
-        // A holder focus whose only stock is on its Off list.
-        const left = [
-          { id: "holder:DJONI", focus: true, offList: false },
-          { id: "stock:TRUE", focus: false, offList: true },
-        ]
-        const pick = { kind: "stock", code: TRUE, name: "TRUE" } as const
-        for (const showOffList of [true, false]) {
-          const picked = yield* pickOf(left, pick, { showOffList })
-          expect(yield* mapDrawn(left, showOffList)).toBe(showOffList)
-          expect(picked).toEqual(
-            showOffList
-              ? { highlight: "stock:TRUE" }
-              : { refocus: { stock: "TRUE" } }
-          )
-        }
+      for (const filter of ["5%", "local"] as const)
+        expect(yield* pick(holder("DJONI"), [filter])).toEqual({
+          refocus: { holder: "DJONI" },
+        })
+      expect(yield* pick(holder("DJONI"), ["off list", "1%"])).toEqual({
+        highlight: "holder:DJONI",
       })
+    })
   )
 })

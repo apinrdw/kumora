@@ -15,10 +15,11 @@ export function AppSidebar({ viewer }: { viewer: Viewer }) {
       aria-label="Main navigation"
       className="sticky top-(--banner-h,0px) hidden h-[calc(100svh-var(--banner-h,0px))] w-16 shrink-0 flex-col border-r border-sidebar-border bg-sidebar md:flex xl:w-[244px]"
     >
-      {/* An <a>, not a Link: with no routes yet, `/` is not a typed target. */}
+      {/* An <a>, not a Link: with no routes yet, `/` is not a typed target. As
+          tall as the header beside it, whose border its own goes on. */}
       <a
         href="/"
-        className="flex h-14 items-center justify-center gap-2.5 border-b border-sidebar-border px-0 xl:justify-start xl:px-4"
+        className="flex h-(--header-h) items-center justify-center gap-2.5 border-b border-sidebar-border px-0 xl:justify-start xl:px-4"
       >
         <img
           src="/kumora-mark.png"

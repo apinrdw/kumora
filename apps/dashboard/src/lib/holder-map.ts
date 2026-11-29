@@ -13,16 +13,17 @@ import type {
   HolderMapRead,
 } from "@/server/holdings/holder-map-schema"
 
+import { type LegendEntry, legendOf } from "./holder-map-filters"
 import {
   type Band,
   type GraphFocus,
   graphOf,
-  type LegendEntry,
-  legendOf,
   type MapCustodian,
   type MapGraph,
   type ShownMove,
   shownMoveOf,
+  type Stocks,
+  valueOf,
 } from "./holder-map-graph"
 
 // A holding as the side panel lists it: a stock focus's holder, or a
@@ -33,6 +34,15 @@ export interface MapHolder extends HolderMapLink {
   readonly issuerName: string | undefined
 }
 
+// One of a band's.
+export interface BandHolder extends MapHolder {
+  // How many stocks a stock focus's holder is in, the focus with them;
+  // undefined for a holder focus's stock.
+  readonly stocks: number | undefined
+  // In rupiah; undefined when its stock has no close (`valueOf`).
+  readonly value: number | undefined
+}
+
 // One band's section of the side panel.
 export interface BandSection {
   readonly band: Band
@@ -40,9 +50,12 @@ export interface BandSection {
   // report; undefined when none is parsed.
   readonly date: WibDate | undefined
   // Most % first, then by name and stock.
-  readonly holders: ReadonlyArray<MapHolder>
+  readonly holders: ReadonlyArray<BandHolder>
   // Their summed % × 100.
   readonly totalHundredths: number
+  // The values there are, summed, and how many holdings have none;
+  // undefined when none has one.
+  readonly value: { readonly sum: number; readonly without: number } | undefined
 }
 
 // A custodian focus's book: what it holds, for whom.
@@ -101,7 +114,7 @@ export type FocusView = (
   // The custodians the graph draws, but the focus; most shares first.
   readonly custodians: ReadonlyArray<MapCustodian>
   readonly graph: MapGraph
-  // In the legend's order, only what the graph draws.
+  // In the legend's order, only those with nodes to hide.
   readonly legend: ReadonlyArray<LegendEntry>
   // Its earlier holdings, latest to leave first, then by name and stock.
   readonly offList: ReadonlyArray<HolderMapOffList>
@@ -130,15 +143,35 @@ const shownOf = Effect.fnUntraced(function* (
   } satisfies MapHolder as MapHolder
 })
 
+// A band's values, summed.
+// Decision: a stake is valued at the as-of day's close, and no other
+// (apps/dashboard/docs/adr/0149-a-stake-is-valued-at-the-as-of-days-close-and-no-other.md)
+const totalOf = (holders: ReadonlyArray<Pick<BandHolder, "value">>) =>
+  Effect.sync((): BandSection["value"] => {
+    const values = holders.flatMap(({ value }) => value ?? [])
+    return values.length === 0
+      ? undefined
+      : {
+          sum: values.reduce((sum, value) => sum + value, 0),
+          without: holders.length - values.length,
+        }
+  })
+
 const section = Effect.fnUntraced(function* (
   band: Band,
   date: WibDate | undefined,
   links: ReadonlyArray<HolderMapLink>,
-  issuers: ReadonlyMap<StockCode, string>
+  { issuers, closes }: Stocks,
+  held: ReadonlyMap<HolderKey, ReadonlySet<StockCode>> | undefined
 ) {
-  const holders: Array<MapHolder> = []
+  const holders: Array<BandHolder> = []
   for (const link of links)
-    if (link.band === band) holders.push(yield* shownOf(link, issuers))
+    if (link.band === band)
+      holders.push({
+        ...(yield* shownOf(link, issuers)),
+        stocks: held?.get(link.holder)?.size,
+        value: yield* valueOf(link, closes),
+      })
   holders.sort(
     (a, b) =>
       b.percentageHundredths - a.percentageHundredths ||
@@ -153,8 +186,18 @@ const section = Effect.fnUntraced(function* (
       (sum, { percentageHundredths }) => sum + percentageHundredths,
       0
     ),
+    value: yield* totalOf(holders),
   } satisfies BandSection as BandSection
 })
+
+// The stocks of each holder of `holdings`.
+const stocksBy = (holdings: ReadonlyArray<HolderMapLink>) =>
+  Effect.sync(() => {
+    const stocks = new Map<HolderKey, Set<StockCode>>()
+    for (const { holder, code } of holdings)
+      stocks.set(holder, (stocks.get(holder) ?? new Set()).add(code))
+    return stocks
+  })
 
 // The hop beyond in the side panel's order: grouped by the first-hop row
 // it hangs off, a holder of a stock focus or a stock of a holder focus.
@@ -326,11 +369,18 @@ export const holderMapView = Effect.fnUntraced(function* (
   const issuers = new Map(
     read.issuers.map(({ code, issuerName }) => [code, issuerName])
   )
+  const closes = new Map(read.closes.map(({ code, close }) => [code, close]))
+  const stocks: Stocks = { issuers, closes }
   const bands: Array<BandSection> = []
   if (focus.kind !== "custodian") {
-    if (day !== undefined) bands.push(yield* section("5%", day, links, issuers))
+    const held =
+      focus.kind === "stock"
+        ? yield* stocksBy([...links, ...read.hops])
+        : undefined
+    if (day !== undefined)
+      bands.push(yield* section("5%", day, links, stocks, held))
     if (month !== undefined)
-      bands.push(yield* section("1%", month, links, issuers))
+      bands.push(yield* section("1%", month, links, stocks, held))
   }
   const earlier = [...offList].sort(
     (a, b) =>
@@ -353,7 +403,7 @@ export const holderMapView = Effect.fnUntraced(function* (
     hops: read.hops,
     custodians,
     custodianLinks: read.custodians,
-    issuers,
+    ...stocks,
   })
   return {
     day,

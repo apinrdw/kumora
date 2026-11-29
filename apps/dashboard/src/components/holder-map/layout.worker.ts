@@ -1,6 +1,6 @@
 // Lays out the Holder map off the main thread (spec apinrdw/kumora#733,
-// "Rendering"): a hub focus can draw thousands of nodes, and the force
-// layout's ticks would freeze the page. It lays out one graph at a time;
+// "Rendering"): a hub focus can draw thousands of nodes, and their
+// layout would hold the page up. It lays out one graph at a time;
 // the page terminates it to drop a graph it has replaced.
 import { Effect } from "effect"
 

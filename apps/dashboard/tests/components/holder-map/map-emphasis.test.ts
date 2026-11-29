@@ -22,6 +22,7 @@ const node = (id: string): SceneNode => ({
   y: 0,
   radius: 5,
   minRadius: 0,
+  shape: "circle" as const,
   look: "filled",
   color: "red",
   code: undefined,
@@ -29,6 +30,7 @@ const node = (id: string): SceneNode => ({
   labelled: false,
   focus: false,
   opens: false,
+  hangs: undefined,
   text: id,
 })
 const link = (source: string, target: string): SceneLink => ({
@@ -36,12 +38,12 @@ const link = (source: string, target: string): SceneLink => ({
   source,
   target,
   width: 1,
-  color: "red",
   opacity: 0.5,
   dashed: false,
 })
 // A holder of two stocks, one of them another's too.
 const scene: Scene = {
+  rings: [],
   nodes: ["centre", "one", "two", "far"].map(node),
   links: [link("centre", "one"), link("centre", "two"), link("two", "far")],
 }
@@ -107,25 +109,24 @@ describe("blend", () => {
 })
 
 describe("how an emphasis is drawn", () => {
-  // Each move's opacity at rest (map-scene.ts), the Off list's dashes its own.
-  const move = { opacity: 0.85 }
-  const unchanged = { opacity: 0.55 }
-  const offList = { opacity: 0.5 }
+  const own = { opacity: 0.65 }
+  const beyond = { opacity: 0.48 }
+  const offList = { opacity: 0.4 }
 
-  it("keeps a move's link over an unchanged one, and that over the Off list's, raised, at rest and lowered", () => {
+  it("keeps the focus's own link over one beyond, and that over the Off list's, raised, at rest and lowered", () => {
     for (const weight of [-1, -0.5, 0, 0.5, 1]) {
-      const [up, kept, left] = [move, unchanged, offList].map((each) =>
+      const [held, far, left] = [own, beyond, offList].map((each) =>
         linkOpacity(each, weight)
       )
-      expect(up).toBeGreaterThan(kept ?? NaN)
-      expect(kept).toBeGreaterThan(left ?? NaN)
+      expect(held).toBeGreaterThan(far ?? NaN)
+      expect(far).toBeGreaterThan(left ?? NaN)
     }
-    expect(linkOpacity(unchanged, 0)).toBe(0.55)
+    expect(linkOpacity(beyond, 0)).toBe(0.48)
   })
 
   it("raises an Off list link short of any other raised", () => {
-    expect(linkOpacity(offList, 1)).toBeGreaterThan(0.5)
-    expect(linkOpacity(offList, 1)).toBeLessThan(linkOpacity(move, 1))
+    expect(linkOpacity(offList, 1)).toBeGreaterThan(0.4)
+    expect(linkOpacity(offList, 1)).toBeLessThan(linkOpacity(own, 1))
   })
 
   it("widens a raised link only", () => {
@@ -134,6 +135,6 @@ describe("how an emphasis is drawn", () => {
 
   it("lowers a lowered dot only, and fades its label", () => {
     expect([1, 0, -0.5, -1].map(loweredBy)).toEqual([0, 0, 50, 100])
-    expect([1, 0, -1].map(labelFactor)).toEqual([1, 1, 0.6])
+    expect([1, 0, -1].map(labelFactor)).toEqual([1, 1, 0.25])
   })
 })

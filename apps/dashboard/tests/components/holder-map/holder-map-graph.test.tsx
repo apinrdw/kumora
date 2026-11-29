@@ -8,11 +8,13 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 import { HolderMapGraph } from "@/components/holder-map/holder-map-graph"
 import { CustodianId, HolderKey } from "@/domain/holdings"
 import { holderMapView } from "@/lib/holder-map"
+import type { Filter } from "@/lib/holder-map-filters"
 import type { MapNode, Refocus } from "@/lib/holder-map-graph"
 import { fitExtent, type Layout } from "@/lib/holder-map-layout"
 
 import {
   holdFrames,
+  onPhone,
   passes,
   prefersReducedMotion,
   releaseFrames,
@@ -21,7 +23,7 @@ import {
 // The layout the worker would give, set below: the focus at the centre,
 // each other node further out to the right.
 const mocks = vi.hoisted((): { layout: Layout | undefined } => ({
-  layout: { positions: {} },
+  layout: { positions: {}, rings: [] },
 }))
 
 vi.mock("@/components/holder-map/use-holder-map-layout", () => ({
@@ -57,6 +59,7 @@ const focus = Effect.runSync(
     hops: [],
     custodians: [],
     issuers: [],
+    closes: [],
     offList: [
       {
         code: StockCode.make("TRUE"),
@@ -74,20 +77,25 @@ const focus = Effect.runSync(
 
 const nodes = focus?.graph.nodes ?? []
 const LAYOUT: Layout = {
+  rings: [
+    { ring: "1%", radius: 100 },
+    { ring: "off list", radius: 200 },
+  ],
   positions: Object.fromEntries(
     nodes.map((node, at) => [node.id, { x: node.focus ? 0 : 100 * at, y: 0 }])
   ),
 }
 
-// The frame's width, and the observer that tells the map of it.
+// The frame's size, and the observer that tells the map of it.
 let width = 800
+let height = 480
 const observers = new Set<() => void>()
 vi.stubGlobal(
   "ResizeObserver",
   class {
     private readonly notify: () => void
     constructor(callback: (entries: ReadonlyArray<object>) => void) {
-      this.notify = () => callback([{ contentRect: { width } }])
+      this.notify = () => callback([{ contentRect: { width, height } }])
     }
     observe() {
       observers.add(this.notify)
@@ -98,11 +106,11 @@ vi.stubGlobal(
     }
   }
 )
-const HEIGHT = 480
 
-const resize = (to: number) =>
+const resize = (to: number, tall = height) =>
   act(async () => {
     width = to
+    height = tall
     for (const notify of observers) notify()
   })
 
@@ -117,16 +125,17 @@ const drawn = () => {
   return { x, y, zoom }
 }
 
-// What of the layout the map last showed, side to side or top to bottom.
+// What of the layout the map last showed, side to side or top to bottom, below
+// the 60 px that the search and the view's buttons take.
 const fitted = (shown: ReadonlyArray<MapNode>) => {
   const extent = Effect.runSync(fitExtent(mocks.layout ?? LAYOUT, shown))
   const zoom = Math.min(
     width / (extent.right - extent.left),
-    HEIGHT / (extent.bottom - extent.top)
+    (height - 60) / (extent.bottom - extent.top)
   )
   return {
     x: width / 2 - ((extent.left + extent.right) / 2) * zoom,
-    y: HEIGHT / 2 - ((extent.top + extent.bottom) / 2) * zoom,
+    y: 60 + (height - 60) / 2 - ((extent.top + extent.bottom) / 2) * zoom,
     zoom,
   }
 }
@@ -147,11 +156,12 @@ beforeEach(() => {
   prefersReducedMotion(true)
   mocks.layout = LAYOUT
   width = 800
+  height = 480
   host = document.createElement("div")
   document.body.append(host)
   root = createRoot(host)
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
-    () => new DOMRect(0, 0, width, HEIGHT)
+    () => new DOMRect(0, 0, width, height)
   )
 })
 afterEach(async () => {
@@ -162,10 +172,33 @@ afterEach(async () => {
 })
 
 const onRefocus = vi.fn<(refocus: Refocus) => void>()
+const onHide = vi.fn<(filter: Filter, hide: boolean) => void>()
+
+const NONE: ReadonlySet<Filter> = new Set()
+const OFF_LIST: ReadonlySet<Filter> = new Set(["off list"])
 
 // Rendered again into the same map when called again.
-const render = (
+const render = async (
   showOffList: boolean,
+  graphFocus: typeof focus = focus,
+  searched?: string
+) => {
+  const opens = host.childElementCount === 0
+  await renderOpening(showOffList, graphFocus, searched)
+  // Grown in, where frames are held.
+  if (opens && vi.isFakeTimers())
+    await act(async () => {
+      passes(1_000)
+    })
+}
+// The same, the map it opens yet to grow in.
+const renderOpening = (
+  showOffList: boolean,
+  graphFocus: typeof focus = focus,
+  searched?: string
+) => renderHiding(showOffList ? NONE : OFF_LIST, graphFocus, searched)
+const renderHiding = (
+  hidden: ReadonlySet<Filter>,
   graphFocus: typeof focus = focus,
   searched?: string
 ) =>
@@ -174,7 +207,8 @@ const render = (
       graphFocus && (
         <HolderMapGraph
           focus={graphFocus}
-          showOffList={showOffList}
+          hidden={hidden}
+          onHide={onHide}
           onRefocus={onRefocus}
           searched={searched}
           onClearSearched={() => undefined}
@@ -232,6 +266,39 @@ describe("HolderMapGraph's viewport", () => {
     await key("ArrowRight")
     await resize(700)
     expect(drawn()).toEqual(fits(nodes))
+  })
+
+  test("refits on a change of height until it is moved, then keeps its centre", async () => {
+    await render(true)
+    await resize(800, 900)
+    expect(drawn()).toEqual(fits(nodes))
+    await press("Zoom in")
+    const { x, y, zoom } = drawn()
+    await resize(800, 600)
+    expect(drawn()).toEqual({ x, y: expect.closeTo(y - 150), zoom })
+  })
+
+  test("folds its legend away", async () => {
+    await render(true)
+    const trigger = () =>
+      [...host.querySelectorAll("button")].find(
+        (each) => each.textContent === "Legend"
+      )
+    expect(trigger()?.getAttribute("aria-expanded")).toBe("true")
+    await act(async () => trigger()?.click())
+    expect(trigger()?.getAttribute("aria-expanded")).toBe("false")
+  })
+
+  test("starts with its legend open on a wide screen, however narrow the map", async () => {
+    width = 360
+    await render(true)
+    expect(host.querySelector('[aria-expanded="true"]')).not.toBeNull()
+  })
+
+  test("starts with its legend folded on a phone", async () => {
+    onPhone()
+    await render(true)
+    expect(host.querySelector('[aria-expanded="true"]')).toBeNull()
   })
 
   // A mouse's pointer event at `x`.
@@ -327,7 +394,10 @@ describe("HolderMapGraph's viewport", () => {
   })
 
   test("refits on the toggle, though the Off list lies inside the rest", async () => {
+    // Its legend folded, clear of them all.
+    onPhone()
     mocks.layout = {
+      rings: [],
       positions: Object.fromEntries(
         nodes.map(({ id, focus: centre, offList }) => [
           id,
@@ -347,7 +417,7 @@ describe("HolderMapGraph's viewport", () => {
   test("refits a new layout, though it spans the same", async () => {
     await render(true)
     await press("Zoom in")
-    mocks.layout = { positions: { ...LAYOUT.positions } }
+    mocks.layout = { ...LAYOUT }
     await render(true)
     expect(drawn()).toEqual(fits(nodes))
   })
@@ -365,6 +435,17 @@ describe("HolderMapGraph's viewport", () => {
 const DJONI = "holder:DJONI"
 const BSDE = "stock:BSDE"
 const TRUE = "stock:TRUE"
+
+// BSDE under the open legend, not the folded, of a map as wide as the frame,
+// and TRUE by the view's buttons.
+const CORNERED: Layout = {
+  rings: [],
+  positions: {
+    [DJONI]: { x: 0, y: 0 },
+    [BSDE]: { x: -300, y: 90 },
+    [TRUE]: { x: 300, y: -180 },
+  },
+}
 
 const nodeOf = (id: string) => {
   const el = host.querySelector<SVGElement>(`[data-node="${id}"]`)
@@ -455,12 +536,38 @@ const tooltip = () => {
   return el === null || el.hasAttribute("hidden") ? undefined : el.textContent
 }
 
+// Among more nodes than are all labelled, far out to the right.
+const crowded = (graphFocus: typeof focus) => {
+  const [, held] = nodes
+  if (!graphFocus || !held) return undefined
+  const crowd = Array.from({ length: 301 }, (_, index): MapNode => ({
+    ...held,
+    id: `stock:CROWD${index}`,
+    labelled: false,
+    inside: undefined,
+  }))
+  mocks.layout = {
+    ...LAYOUT,
+    positions: {
+      ...LAYOUT.positions,
+      ...Object.fromEntries(crowd.map(({ id }) => [id, { x: 400, y: 0 }])),
+    },
+  }
+  return {
+    ...graphFocus,
+    graph: {
+      ...graphFocus.graph,
+      nodes: [...graphFocus.graph.nodes, ...crowd],
+    },
+  }
+}
+
 describe("HolderMapGraph's drawing", () => {
   test("is one group named by what it draws, its nodes named by their tooltips", async () => {
     await render(true)
     const svg = host.querySelector('svg[role="group"]')
     expect(svg?.getAttribute("aria-label")).toBe(
-      "Holder map of DJONI: 1 stock and 1 Off list. The tables below list each."
+      "Holder map of DJONI: 1 stock and 1 Off list. The side panel lists each."
     )
     expect(nodeOf(BSDE).getAttribute("role")).toBe("button")
     expect(nodeOf(BSDE).getAttribute("aria-label")).toBe(
@@ -472,7 +579,7 @@ describe("HolderMapGraph's drawing", () => {
     await render(true)
     for (let zoom = 0; zoom < 12; zoom++) await press("Zoom out")
     expect(drawn().zoom).toBeLessThan(0.1)
-    expect(radiusOf(BSDE)).toBeCloseTo(13)
+    expect(radiusOf(BSDE)).toBeCloseTo(14)
     expect(textAt(DJONI).x).toBeCloseTo(onScreen(nodeOf(DJONI)).x)
     const widths = [...host.querySelectorAll("[data-link]")].map((el) => [
       el.getAttribute("stroke-width"),
@@ -497,6 +604,44 @@ describe("HolderMapGraph's drawing", () => {
       expect(ring()?.getAttribute("vector-effect")).toBeNull()
       expect(onScreen(nodeOf(TRUE)).scale).toBeCloseTo(1)
     }
+  })
+
+  test("draws each kind in its shape, an Off list one's outline in px", async () => {
+    const [centre, , left] = nodes
+    if (!focus || !centre || !left) throw new Error("no nodes")
+    const bank: MapNode = { ...centre, id: "bank", kind: "custodian" }
+    const gone: MapNode = { ...left, id: "gone", kind: "holder", radius: 20 }
+    mocks.layout = {
+      rings: [],
+      positions: Object.fromEntries(
+        [...nodes, bank, gone].map(({ id }, n) => [id, { x: 100 * n, y: 0 }])
+      ),
+    }
+    await render(true, {
+      ...focus,
+      graph: { ...focus.graph, nodes: [...nodes, bank, gone] },
+    })
+    const shapeOf = (id: string) => nodeOf(id).querySelector("svg > *")
+    const cornersOf = (id: string) =>
+      shapeOf(id)?.getAttribute("points")?.split(" ").length
+    expect(shapeOf(BSDE)?.tagName).toBe("circle")
+    expect([DJONI, "bank", "gone"].map(cornersOf)).toEqual([4, 6, 4])
+    const written = new Set<string | null>()
+    const observer = new MutationObserver((records) => {
+      for (const { attributeName } of records) written.add(attributeName)
+    })
+    observer.observe(nodeOf("gone"), { attributes: true, subtree: true })
+    for (const zoom of ["Zoom in", "Zoom out", "Zoom out"]) {
+      await press(zoom)
+      expect(onScreen(nodeOf("gone")).scale).toBeCloseTo(1)
+      const [, y] = (
+        shapeOf("gone")?.getAttribute("points")?.split(" ")[0] ?? ""
+      ).split(",")
+      expect(Number(y)).toBeCloseTo(-20 * drawn().zoom, 2)
+    }
+    observer.disconnect()
+    // No CSS property among them.
+    expect(written).toEqual(new Set(["viewBox", "points"]))
   })
 
   // A browser matches every style rule of the app again for an element whose
@@ -538,6 +683,39 @@ describe("HolderMapGraph's drawing", () => {
     ).toBe(before?.replace(ids, ""))
   })
 
+  test("draws a dashed, labelled circle for each ring with a node shown", async () => {
+    const rings = () =>
+      [...host.querySelectorAll<SVGElement>("[data-circle]")].map((el) => {
+        const id = el.dataset["circle"]
+        const caption = host.querySelector(`[data-caption="${id}"]`)
+        return [
+          caption?.textContent,
+          Number(el.getAttribute("r")),
+          // Over the ring's top, clear of its dots, in px.
+          -Number(caption?.getAttribute("y")) > 100 * drawn().zoom,
+        ]
+      })
+    await render(true)
+    expect(rings()).toEqual([
+      ["1% to 5%", 100, true],
+      ["Off list", 200, true],
+    ])
+    const circle = host.querySelector("[data-circle]")
+    expect(
+      circle?.parentElement?.getAttribute("stroke-dasharray")
+    ).not.toBeNull()
+    expect(circle?.closest("[aria-hidden]")).not.toBeNull()
+    await render(false)
+    expect(rings()).toEqual([["1% to 5%", 100, true]])
+    const gap = () =>
+      -Number(host.querySelector("[data-caption]")?.getAttribute("y")) -
+      100 * drawn().zoom -
+      radiusOf(BSDE)
+    const before = gap()
+    await press("Zoom in")
+    expect(gap()).toBeCloseTo(before)
+  })
+
   test("links each node from end to end", async () => {
     await render(true)
     const { x } = LAYOUT.positions[BSDE] ?? {}
@@ -558,6 +736,27 @@ describe("HolderMapGraph under the mouse", () => {
     expect(tooltip()).toBeUndefined()
   })
 
+  test("picks by the edges of the dots' shapes", async () => {
+    mocks.layout = {
+      rings: [],
+      positions: {
+        [DJONI]: { x: 0, y: 0 },
+        [BSDE]: { x: 45, y: 45 },
+        [TRUE]: { x: 300, y: 0 },
+      },
+    }
+    await render(true)
+    // Off a side of DJONI's diamond, which a circle of its size would nearly
+    // reach, so BSDE's circle is nearer.
+    const { x, y } = onScreen(nodeOf(DJONI))
+    const by = 25 * drawn().zoom
+    await at("pointermove", { x: x + by, y: y + by })
+    expect(tooltip()).toContain("BSDE")
+    // As far off a corner of it, in DJONI.
+    await at("pointermove", { x: x + by, y })
+    expect(tooltip()).toContain("DJONI")
+  })
+
   test("labels and rings a node with no code while it is hovered", async () => {
     const bare = focus && {
       ...focus,
@@ -568,12 +767,12 @@ describe("HolderMapGraph under the mouse", () => {
         ),
       },
     }
-    await render(true, bare)
+    await render(true, crowded(bare))
     const ring = () => host.querySelector("[data-ring]")
     expect(shownTexts("label")).toEqual([DJONI])
     expect(ring()?.getAttribute("display")).toBe("none")
     await at("pointermove", onScreen(nodeOf(TRUE)))
-    expect(shownTexts("label")).toEqual([DJONI, TRUE])
+    expect(shownTexts("label")).toEqual([TRUE, DJONI])
     const { x } = LAYOUT.positions[TRUE] ?? {}
     expect(ring()?.getAttribute("transform")).toBe(
       `translate(${x} 0) scale(${1 / drawn().zoom})`
@@ -709,6 +908,7 @@ describe("HolderMapGraph's custodians", () => {
         },
       ],
       issuers: [],
+      closes: [],
       offList: [],
       offListCut: false,
       mostHeld: [],
@@ -716,6 +916,7 @@ describe("HolderMapGraph's custodians", () => {
   ).focus
   beforeEach(() => {
     mocks.layout = {
+      rings: [],
       positions: {
         "stock:TRUE": { x: 0, y: 0 },
         "holder:DJONI": { x: -100, y: 0 },
@@ -753,6 +954,109 @@ describe("HolderMapGraph's custodians", () => {
   })
 })
 
+describe("HolderMapGraph's legend", () => {
+  const entries = () =>
+    [...host.querySelectorAll('[role="checkbox"]')].map((el) => [
+      el.textContent,
+      el.getAttribute("aria-checked"),
+    ])
+  const entry = (label: string) =>
+    [...host.querySelectorAll<HTMLElement>('[role="checkbox"]')].find(
+      (el) => el.textContent === label
+    )
+  const says = () => host.querySelector('[role="status"]')?.textContent
+  const shownIds = () =>
+    [...host.querySelectorAll<SVGElement>("[data-node]")].map(
+      (el) => el.dataset["node"]
+    )
+  beforeEach(() => onHide.mockClear())
+
+  test("has an entry for each filter, checked while it shows", async () => {
+    await renderHiding(new Set(["1%"]))
+    expect(entries()).toEqual([
+      ["1% to 5%", "false"],
+      ["Off list", "true"],
+    ])
+  })
+
+  test("hides and shows by a click", async () => {
+    await render(true)
+    await act(async () => entry("1% to 5%")?.click())
+    expect(onHide.mock.calls).toEqual([["1%", true]])
+    onHide.mockClear()
+    await renderHiding(new Set(["1%"]))
+    await act(async () => entry("1% to 5%")?.click())
+    expect(onHide.mock.calls).toEqual([["1%", false]])
+  })
+
+  test("leaves out what is hidden: its node, link and ring, and the map's name", async () => {
+    await renderHiding(new Set(["1%"]))
+    expect(shownIds()).toEqual([DJONI, TRUE])
+    expect(host.querySelectorAll("[data-link]")).toHaveLength(1)
+    expect(
+      [...host.querySelectorAll("[data-caption]")].map((el) => el.textContent)
+    ).toEqual(["Off list"])
+    expect(
+      host.querySelector('svg[role="group"]')?.getAttribute("aria-label")
+    ).toBe(
+      "Holder map of DJONI: 0 stocks and 1 Off list. The side panel lists each."
+    )
+    expect(drawn()).toEqual(fits(nodes.filter(({ band }) => band !== "1%")))
+  })
+
+  test("refits as a filter changes", async () => {
+    await render(true)
+    await press("Zoom in")
+    await renderHiding(new Set(["off list"]))
+    expect(drawn()).toEqual(fits(listed))
+  })
+
+  test("says when all but the focus is hidden", async () => {
+    await renderHiding(new Set(["1%"]))
+    expect(says()).toBe("")
+    await renderHiding(new Set(["1%", "off list"]))
+    expect(says()).toBe("The legend hides every node but DJONI.")
+    expect(shownIds()).toEqual([DJONI])
+  })
+
+  test("a fade takes no pointer, focus or name, and reverses", async () => {
+    holdFrames()
+    await render(true)
+    await renderHiding(new Set(["1%"]))
+    await act(async () => {
+      passes(100)
+    })
+    const copy = host.querySelector('[data-leaving="node"] > *')
+    expect(Number(copy?.getAttribute("opacity"))).toBeLessThan(1)
+    for (const name of ["role", "tabindex", "aria-label", "data-node"])
+      expect(copy?.hasAttribute(name)).toBe(false)
+    await render(true)
+    expect(Number(nodeOf(BSDE).getAttribute("opacity"))).toBeGreaterThan(0)
+  })
+
+  test("a fit clears it, open or folded, unless the reader moved the map", async () => {
+    mocks.layout = CORNERED
+    await render(true)
+    // Its note, its two rows, its trigger, padding and borders, and its gap.
+    const clear = (tall: number) => {
+      const { x, y } = onScreen(nodeOf(BSDE))
+      const radius = radiusOf(BSDE)
+      return x - radius >= 188 || y + radius <= 480 - 12 - tall
+    }
+    expect(clear(126)).toBe(true)
+    const opened = drawn()
+    await press("Legend")
+    expect(clear(38)).toBe(true)
+    expect(drawn()).not.toEqual(opened)
+    await press("Legend")
+    expect(drawn()).toEqual(opened)
+    await press("Zoom in")
+    const zoomed = drawn()
+    await press("Legend")
+    expect(drawn()).toEqual(zoomed)
+  })
+})
+
 describe("HolderMapGraph's keyboard", () => {
   test("is one tab stop, the focus's node first", async () => {
     await render(true)
@@ -764,6 +1068,7 @@ describe("HolderMapGraph's keyboard", () => {
 
   test("moves by where the nodes are, with the tooltip on the one focused", async () => {
     mocks.layout = {
+      rings: [],
       positions: {
         [DJONI]: { x: 0, y: 0 },
         [BSDE]: { x: -100, y: 0 },
@@ -815,6 +1120,65 @@ describe("HolderMapGraph's keyboard", () => {
     await key("0")
     expect(drawn()).toEqual(fits(nodes))
   })
+
+  describe("reveals the node focused clear of", () => {
+    beforeEach(async () => {
+      mocks.layout = CORNERED
+      await render(true)
+      await tabIn()
+    })
+    const box = (id: string) => {
+      const { x, y } = onScreen(nodeOf(id))
+      const radius = radiusOf(id)
+      return {
+        left: x - radius,
+        right: x + radius,
+        top: y - radius,
+        bottom: y + radius,
+      }
+    }
+    const reveal = async (id: string) => {
+      for (let zoom = 0; zoom < 4; zoom++) await key("+")
+      await act(async () => nodeOf(id).focus())
+      expect(focusedNode()).toBe(id)
+    }
+    const inFrame = ({ left, right, top, bottom }: ReturnType<typeof box>) =>
+      left > 0 && right < 800 && top > 0 && bottom < 480
+
+    test("the open legend", async () => {
+      await reveal(BSDE)
+      const dot = box(BSDE)
+      expect(inFrame(dot)).toBe(true)
+      expect(dot.left > 188 || dot.bottom < 480 - 138).toBe(true)
+    })
+
+    test("the folded legend", async () => {
+      await press("Legend")
+      await tabIn()
+      await reveal(BSDE)
+      const dot = box(BSDE)
+      expect(inFrame(dot)).toBe(true)
+      expect(dot.left > 188 || dot.bottom < 480 - 50).toBe(true)
+    })
+
+    test("the search and the view's buttons", async () => {
+      await reveal(TRUE)
+      const dot = box(TRUE)
+      expect(inFrame(dot)).toBe(true)
+      expect(dot.top).toBeGreaterThan(60)
+    })
+  })
+
+  test("leaves a node where a fit shows it", async () => {
+    mocks.layout = CORNERED
+    await render(true)
+    const fit = drawn()
+    await tabIn()
+    for (const id of [BSDE, TRUE, DJONI]) {
+      await act(async () => nodeOf(id).focus())
+      expect(drawn()).toEqual(fit)
+    }
+  })
 })
 
 describe("HolderMapGraph's eases", () => {
@@ -847,7 +1211,7 @@ describe("HolderMapGraph's eases", () => {
     await press("Zoom in")
     await zooms()
     const { zoom } = drawn()
-    mocks.layout = { positions: { ...LAYOUT.positions } }
+    mocks.layout = { ...LAYOUT }
     await render(true)
     expect(drawn().zoom).toBe(zoom)
     glides(await zooms(), zoom, zoom / 1.5)
@@ -886,7 +1250,7 @@ describe("HolderMapGraph's eases", () => {
     const from = drawn()
     const centre = () => {
       const { x, y, zoom } = drawn()
-      return [(width / 2 - x) / zoom, (HEIGHT / 2 - y) / zoom].map(rounded)
+      return [(width / 2 - x) / zoom, (height / 2 - y) / zoom].map(rounded)
     }
     const middle = centre()
     await press("Zoom in")
@@ -939,7 +1303,7 @@ describe("HolderMapGraph's eases", () => {
       expect(textAt(DJONI).y).toBeGreaterThan(onScreen(nodeOf(DJONI)).y)
       const node = nodes.find(({ id }) => id === BSDE)
       expect(radiusOf(BSDE)).toBeCloseTo(
-        Math.max(13, (node?.radius ?? NaN) * zoom)
+        Math.max(14, (node?.radius ?? NaN) * zoom)
       )
       const link = focus?.graph.links.find(({ target }) => target === BSDE)
       expect(
@@ -985,12 +1349,14 @@ const bsde = Effect.runSync(
     hops: [],
     custodians: [],
     issuers: [],
+    closes: [],
     offList: [],
     offListCut: false,
     mostHeld: [],
   })
 ).focus
 const BSDE_LAYOUT: Layout = {
+  rings: [{ ring: "1%", radius: 200 }],
   positions: {
     [BSDE]: { x: 0, y: 0 },
     [DJONI]: { x: 0, y: 200 },
@@ -1075,7 +1441,8 @@ describe("HolderMapGraph's morph", () => {
     expect(placeOf(DJONI)).toEqual({ x: 0, y: 0 })
     expect(opacityOf(nodeOf(BSDE))).toBe(1)
     expect(opacityOf(nodeOf(ANI))).toBe(0)
-    expect(placeOf(ANI)).toEqual(BSDE_LAYOUT.positions[ANI])
+    // It grows out of BSDE.
+    expect(placeOf(ANI)).toEqual({ x, y: 0 })
     expect(opacityOf(linkEl(`${BSDE}->${DJONI}`))).toBe(1)
     expect(opacityOf(linkEl(`${BSDE}->${ANI}`))).toBe(0)
     // TRUE is a node no longer, only drawn.
@@ -1095,6 +1462,10 @@ describe("HolderMapGraph's morph", () => {
         [from.x, from.y, to.x, to.y].map((each) => expect.closeTo(each))
       )
       expect(opacityOf(linkEl(`${BSDE}->${DJONI}`))).toBe(1)
+      const grown = placeOf(ANI)
+      expect(grown.x).toBeCloseTo(from.x)
+      expect(grown.y).toBeLessThan(0)
+      expect(grown.y).toBeGreaterThan(-200)
       const inBy = opacityOf(nodeOf(ANI)) ?? NaN
       expect(inBy).toBeGreaterThan(0)
       expect(inBy).toBeLessThan(1)
@@ -1117,6 +1488,25 @@ describe("HolderMapGraph's morph", () => {
       expect(leaving(kind)).toEqual([])
     expect(host.querySelectorAll("[opacity]")).toHaveLength(0)
     expect(drawn()).toEqual(fits(bsde?.graph.nodes ?? []))
+  })
+
+  test("grows a ring of both to its new place, fading the rest out", async () => {
+    const radius = () =>
+      Number(host.querySelector('[data-circle="ring 1%"]')?.getAttribute("r"))
+    await render(true)
+    await refocus()
+    await laidOut()
+    expect(radius()).toBe(100)
+    await pass(32)
+    await pass(64)
+    expect(radius()).toBeGreaterThan(100)
+    expect(radius()).toBeLessThan(200)
+    const gone = host.querySelector('[data-leaving="circle"] > *')
+    expect(opacityOf(gone)).toBeLessThan(1)
+    expect(gone?.getAttribute("r")).toBe("200")
+    await pass(1_000)
+    expect(radius()).toBe(200)
+    expect(host.querySelector('[data-leaving="circle"] > *')).toBeNull()
   })
 
   // Measured between React's changes and the painter's, the frame would have
@@ -1252,6 +1642,39 @@ describe("HolderMapGraph's morph", () => {
       await pass(1_000)
       expect(host.querySelectorAll("[opacity]")).toHaveLength(0)
       expect(drawn()).toEqual(fits(nodes))
+    })
+
+    test("fades the Off list's ring and its label with its nodes", async () => {
+      const ringEls = () =>
+        ["circle", "caption"].map((part) =>
+          host.querySelector(`[data-${part}="ring off list"]`)
+        )
+      await render(true)
+      expect(ringEls().map(opacityOf)).toEqual([1, 1])
+      await render(false)
+      await pass(32)
+      const fading = ["circle", "caption"].map((part) =>
+        host.querySelector(`[data-leaving="${part}"] > *`)
+      )
+      const shown = opacityOf(leaving("node")[0])
+      expect(shown).toBeLessThan(1)
+      expect(fading.map(opacityOf)).toEqual([shown, shown])
+      expect(fading[0]?.getAttribute("r")).toBe("200")
+      expect(fading[1]?.textContent).toBe("Off list")
+      await pass(1_000)
+      expect(ringEls()).toEqual([null, null])
+      await render(true)
+      expect(ringEls().map(opacityOf)).toEqual([0, 0])
+      await pass(1_000)
+      expect(ringEls().map(opacityOf)).toEqual([1, 1])
+      // Toggled again mid-fade, it comes back from what is shown.
+      await render(false)
+      await pass(32)
+      const part = opacityOf(host.querySelector('[data-leaving="circle"] > *'))
+      expect(part).toBeLessThan(1)
+      await render(true)
+      expect(ringEls().map(opacityOf)).toEqual([part, part])
+      expect(part).toBeGreaterThan(0)
     })
 
     test("reverses from what is shown, toggled again mid-fade", async () => {
@@ -1453,6 +1876,519 @@ describe("HolderMapGraph's morph", () => {
   })
 })
 
+describe("HolderMapGraph's opening", () => {
+  beforeEach(() => {
+    holdFrames()
+  })
+
+  const pass = (ms: number) =>
+    act(async () => {
+      passes(ms)
+    })
+  const opacityOf = (id: string) => Number(nodeOf(id).getAttribute("opacity"))
+
+  test("grows its nodes out of the focus, at the viewport it keeps", async () => {
+    await renderOpening(true)
+    expect(drawn()).toEqual(fits(nodes))
+    const link = host.querySelector(`[data-link="${DJONI}->${BSDE}"]`)
+    for (const id of [BSDE, TRUE]) {
+      expect(viewBoxOf(nodeOf(id)).x).toBeCloseTo(0)
+      expect(opacityOf(id)).toBe(0)
+    }
+    await pass(32)
+    await pass(64)
+    const { x } = viewBoxOf(nodeOf(BSDE))
+    expect(x).toBeGreaterThan(0)
+    expect(x).toBeLessThan(100)
+    expect(opacityOf(BSDE)).toBeGreaterThan(0)
+    expect(linkEnds(link)[2]).toBeCloseTo(x)
+    // The arrows go by where they are to be.
+    await tabIn()
+    await key("ArrowRight")
+    expect(focusedNode()).toBe(BSDE)
+    await pass(1_000)
+    expect(viewBoxOf(nodeOf(BSDE)).x).toBeCloseTo(100)
+    expect(host.querySelectorAll("[opacity]")).toHaveLength(0)
+    expect(drawn()).toEqual(fits(nodes))
+  })
+
+  test.for([
+    ["reduced motion", 100],
+    ["more than 300 nodes", 400],
+  ] as const)("opens at once under %s", async ([why, x]) => {
+    if (why === "reduced motion") prefersReducedMotion(true)
+    await renderOpening(true, why === "reduced motion" ? focus : crowded(focus))
+    expect(host.querySelectorAll("[opacity]")).toHaveLength(0)
+    const last = [...host.querySelectorAll<SVGElement>("[data-node]")].map(
+      (el) => rounded(viewBoxOf(el).x)
+    )
+    expect(last).toContain(x)
+  })
+})
+
+describe("HolderMapGraph's dragged nodes", () => {
+  const CUSTODIAN = "custodian:YP"
+  // BSDE with Djoni and Ani, Djoni's TLKM a hop beyond, and Ani's custodian.
+  const held = Effect.runSync(
+    holderMapView({
+      day: WibDate.make("2026-11-20"),
+      month: WibDate.make("2026-10-30"),
+      refused: undefined,
+      days: [WibDate.make("2026-11-20")],
+      focus: {
+        kind: "stock",
+        code: StockCode.make("BSDE"),
+        issuerName: "BSDE",
+      },
+      links: ["DJONI", "ANI"].map(bsdeHolder),
+      hops: [{ ...bsdeHolder("DJONI"), code: StockCode.make("TLKM") }],
+      custodians: [],
+      issuers: [],
+      closes: [],
+      offList: [
+        {
+          code: StockCode.make("BSDE"),
+          band: "5%",
+          holder: HolderKey.make("LEFT"),
+          name: "LEFT",
+          since: WibDate.make("2026-11-19"),
+          percentageHundredths: 600,
+        },
+      ],
+      offListCut: false,
+      mostHeld: [],
+    })
+  ).focus
+  const TLKM = "stock:TLKM"
+  const LEFT = "holder:LEFT"
+  const HELD_LAYOUT: Layout = {
+    rings: [{ ring: "1%", radius: 200 }],
+    positions: {
+      [BSDE]: { x: 0, y: 0 },
+      [DJONI]: { x: 0, y: -200 },
+      [ANI]: { x: 200, y: 0 },
+      [TLKM]: { x: 0, y: -400 },
+      [LEFT]: { x: -300, y: 0 },
+    },
+  }
+
+  beforeEach(async () => {
+    holdFrames()
+    mocks.layout = HELD_LAYOUT
+    await render(true, held)
+  })
+
+  const pass = (ms: number) =>
+    act(async () => {
+      passes(ms)
+    })
+  type Point = { readonly x: number; readonly y: number }
+  const pointer = (type: string, on: Point, init: PointerEventInit = {}) =>
+    act(async () => {
+      const moves = type === "pointerdown" || type === "pointermove"
+      host.querySelector('svg[role="group"]')?.dispatchEvent(
+        new PointerEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          pointerId: 1,
+          pointerType: "mouse",
+          isPrimary: true,
+          buttons: moves ? 1 : 0,
+          clientX: on.x,
+          clientY: on.y,
+          ...init,
+        })
+      )
+    })
+  const by = ({ x, y }: Point, dx: number, dy = 0) => ({ x: x + dx, y: y + dy })
+  const hold = async (id: string, dx: number, dy = 0) => {
+    const from = onScreen(nodeOf(id))
+    await pointer("pointerdown", from)
+    await pointer("pointermove", by(from, dx, dy))
+    await pass(16)
+    return by(from, dx, dy)
+  }
+  const drag = async (id: string, dx: number, dy = 0) => {
+    const to = await hold(id, dx, dy)
+    await pointer("pointerup", to)
+    await at("click", to)
+    await pass(2_000)
+    return to
+  }
+  const placeOf = (id: string) => {
+    const { x, y } = viewBoxOf(nodeOf(id))
+    return { x: rounded(x), y: rounded(y) }
+  }
+  const home = (id: string) => HELD_LAYOUT.positions[id]
+  const isAt = async (id: string, to: Point) => {
+    const { x, y } = onScreen(nodeOf(id))
+    expect({ x, y }).toEqual({
+      x: expect.closeTo(to.x),
+      y: expect.closeTo(to.y),
+    })
+  }
+  const all = [BSDE, DJONI, ANI, TLKM, LEFT]
+  const emphasised = () => ({
+    lowered: all.filter((id) => nodeOf(id).style.getPropertyValue("--lowered")),
+    ring: host.querySelector("[data-ring]")?.getAttribute("display") ?? "shown",
+  })
+
+  test("follow the pointer, stay where dropped, and refocus nothing", async () => {
+    const view = drawn()
+    await isAt(ANI, await drag(ANI, 60, 40))
+    expect(drawn()).toEqual(view)
+    expect(onRefocus).not.toHaveBeenCalled()
+    for (const id of [BSDE, DJONI, TLKM, LEFT])
+      expect(placeOf(id)).toEqual(home(id))
+  })
+
+  test("take their fan along on springs, and the focus goes alone", async () => {
+    await hold(DJONI, 80)
+    const behind = onScreen(nodeOf(TLKM)).x
+    await pass(2_000)
+    expect(onScreen(nodeOf(TLKM)).x).toBeGreaterThan(behind + 20)
+    expect(placeOf(TLKM).x).toBeCloseTo(placeOf(DJONI).x)
+    expect(placeOf(TLKM).y).toBeCloseTo(-400)
+    expect(vi.getTimerCount()).toBe(0)
+    await pointer("pointerup", onScreen(nodeOf(DJONI)))
+    const before = [DJONI, ANI, TLKM, LEFT].map(placeOf)
+    await drag(BSDE, 30, 30)
+    expect([DJONI, ANI, TLKM, LEFT].map(placeOf)).toEqual(before)
+    expect(placeOf(BSDE).x).toBeGreaterThan(0)
+  })
+
+  test("carry their links, name, ring, tooltip and hit testing", async () => {
+    const to = await drag(LEFT, -20, 60)
+    await at("pointermove", { x: 799, y: 479 })
+    expect(tooltip()).toBeUndefined()
+    await at("pointermove", { x: to.x + 1, y: to.y })
+    await pass(1_000)
+    expect(tooltip()).toContain("LEFT")
+    const { x, y } = placeOf(LEFT)
+    const [ring] = host.querySelectorAll("[data-ring]")
+    const [ringX, ringY] = (
+      ring?.getAttribute("transform")?.match(/-?[\d.]+/g) ?? []
+    ).map(Number)
+    expect([ringX, ringY]).toEqual([expect.closeTo(x), expect.closeTo(y)])
+    expect(textAt(LEFT).x).toBeCloseTo(to.x)
+    expect(textAt(LEFT).y).toBeGreaterThan(to.y)
+    const link = host.querySelector(`[data-link*="${LEFT}"]`)
+    expect(linkEnds(link)).toEqual(
+      expect.arrayContaining([expect.closeTo(x), expect.closeTo(y)])
+    )
+    await drag(ANI, -100, -100)
+    await at("click", onScreen(nodeOf(ANI)))
+    expect(onRefocus.mock.calls).toEqual([[{ holder: "ANI" }]])
+  })
+
+  test("are where the arrows go and what a focus reveals", async () => {
+    // Ani, to the right, now to the left and out of the frame.
+    await drag(LEFT, 0, 200)
+    await drag(ANI, -700)
+    await pointer("pointermove", { x: 799, y: 479 }, { buttons: 0 })
+    expect(onScreen(nodeOf(ANI)).x).toBeLessThan(0)
+    await tabIn()
+    await key("ArrowRight")
+    expect(focusedNode()).not.toBe(ANI)
+    await act(async () => nodeOf(BSDE).focus())
+    await key("ArrowLeft")
+    expect(focusedNode()).toBe(ANI)
+    await pass(1_000)
+    expect(onScreen(nodeOf(ANI)).x).toBeGreaterThan(0)
+  })
+
+  test("keep one emphasis and no tooltip through a drag, whatever they pass", async () => {
+    const from = onScreen(nodeOf(ANI))
+    await pointer("pointermove", from, { buttons: 0 })
+    await pass(1_000)
+    const before = emphasised()
+    expect(before).toEqual({ lowered: [DJONI, TLKM, LEFT], ring: "shown" })
+    expect(tooltip()).toContain("ANI")
+    await pointer("pointerdown", from)
+    const to = onScreen(nodeOf(BSDE))
+    for (let part = 1; part <= 10; part++) {
+      const along = (part / 10) * (to.x - from.x)
+      await pointer("pointermove", by(from, along))
+      await pass(16)
+      expect(emphasised()).toEqual(before)
+      expect(tooltip()).toBeUndefined()
+    }
+    await pointer("pointerup", to)
+    await pass(2_000)
+    // The press closed it.
+    expect(tooltip()).toContain("ANI")
+  })
+
+  test("are picked up only by a press on the node itself", async () => {
+    const view = drawn()
+    const { x, y } = onScreen(nodeOf(ANI))
+    await pointer("pointerdown", { x: x + 40, y })
+    await pointer("pointermove", { x: x + 70, y })
+    await pointer("pointerup", { x: x + 70, y })
+    expect(drawn()).toEqual({ ...view, x: expect.closeTo((view.x ?? 0) + 30) })
+    expect(placeOf(ANI)).toEqual(home(ANI))
+  })
+
+  test("go nowhere within the click slop, which refocuses", async () => {
+    const { x, y } = onScreen(nodeOf(ANI))
+    await pointer("pointerdown", { x, y })
+    await pointer("pointermove", { x: x + 2, y: y + 2 })
+    await pointer("pointerup", { x: x + 2, y: y + 2 })
+    await at("click", { x: x + 2, y: y + 2 })
+    expect(placeOf(ANI)).toEqual(home(ANI))
+    expect(onRefocus.mock.calls).toEqual([[{ holder: "ANI" }]])
+  })
+
+  test("stay under the pointer through a wheel, a key's zoom and a resize", async () => {
+    const to = await hold(ANI, 50, 10)
+    const zoom = drawn().zoom ?? NaN
+    await act(async () => {
+      host.querySelector('svg[role="group"]')?.dispatchEvent(
+        Object.assign(
+          new MouseEvent("wheel", {
+            bubbles: true,
+            cancelable: true,
+            clientX: to.x,
+            clientY: to.y,
+          }),
+          { deltaX: 0, deltaY: -300, deltaMode: 0 }
+        )
+      )
+    })
+    await pass(16)
+    expect(drawn().zoom).toBeGreaterThan(zoom)
+    await isAt(ANI, to)
+    await press("Zoom out")
+    for (let frame = 0; frame < 30; frame++) {
+      await pass(16)
+      await isAt(ANI, to)
+    }
+    await resize(700)
+    await pass(1_000)
+    await isAt(ANI, to)
+    await pointer("pointermove", by(to, 20))
+    await pass(16)
+    await isAt(ANI, by(to, 20))
+  })
+
+  const finger = { pointerType: "touch", pointerId: 1 }
+  const second = { pointerType: "touch", pointerId: 2, isPrimary: false }
+
+  test("are left by a second finger, which pinches", async () => {
+    const from = onScreen(nodeOf(ANI))
+    await pointer("pointerdown", from, finger)
+    await pointer("pointermove", by(from, -50), finger)
+    await pass(16)
+    const left = placeOf(ANI)
+    expect(left).not.toEqual(home(ANI))
+    const zoom = drawn().zoom ?? NaN
+    await pointer("pointerdown", by(from, -150), second)
+    await pointer("pointermove", by(from, -250), second)
+    expect(drawn().zoom).toBeCloseTo(zoom * 2)
+    expect(placeOf(ANI)).toEqual(left)
+    await pass(1_000)
+    expect(emphasised()).toEqual({ lowered: [], ring: "none" })
+  })
+
+  test.for(["pointercancel", "lostpointercapture", "no button"])(
+    "are dropped on a pointer lost: %s",
+    async (how) => {
+      const to = await hold(ANI, -50)
+      if (how === "no button") await pointer("pointermove", to, { buttons: 0 })
+      else
+        await act(async () => {
+          host
+            .querySelector('[data-slot="holder-map-canvas"]')
+            ?.dispatchEvent(new PointerEvent(how, { pointerId: 1 }))
+        })
+      await pointer("pointermove", by(to, -80))
+      await pass(1_000)
+      await isAt(ANI, to)
+      // No drag's click to swallow.
+      await at("click", to)
+      expect(onRefocus.mock.calls).toEqual([[{ holder: "ANI" }]])
+    }
+  )
+
+  test("keep a finger's drag when its press's own capture is lost", async () => {
+    const from = onScreen(nodeOf(ANI))
+    await pointer("pointerdown", from, finger)
+    await pointer("pointermove", by(from, -50), finger)
+    await pointer("lostpointercapture", by(from, -50), finger)
+    await pointer("pointermove", by(from, -90), finger)
+    await pass(16)
+    await isAt(ANI, by(from, -90))
+    await pointer("pointerup", by(from, -90), finger)
+    await pass(1_000)
+    expect(emphasised()).toEqual({ lowered: [], ring: "none" })
+    expect(tooltip()).toBeUndefined()
+  })
+
+  test("keep their places through the Off list toggle, a resize and the same picture read again", async () => {
+    await drag(ANI, 40, 40)
+    await drag(LEFT, -20, 60)
+    const places = () => all.map(placeOf)
+    const before = places()
+    await render(false, held)
+    await pass(16)
+    const [, , ...ani] = before
+    expect(placeOf(ANI)).toEqual(ani[0])
+    await pass(1_000)
+    expect(placeOf(ANI)).toEqual(ani[0])
+    await render(true, held)
+    await pass(1_000)
+    expect(places()).toEqual(before)
+    await resize(600)
+    await pass(1_000)
+    expect(places()).toEqual(before)
+    await render(true, held && { ...held, graph: { ...held.graph } })
+    await pass(1_000)
+    expect(places()).toEqual(before)
+  })
+
+  test("are within what the Off list toggle refits, and a resize", async () => {
+    await drag(ANI, 350)
+    expect(onScreen(nodeOf(ANI)).x).toBeGreaterThan(width)
+    await render(false, held)
+    await pass(1_000)
+    expect(onScreen(nodeOf(ANI)).x).toBeLessThan(width)
+    const { x } = placeOf(ANI)
+    const extent = Effect.runSync(
+      fitExtent(
+        HELD_LAYOUT,
+        (held?.graph.nodes ?? []).filter(({ offList }) => !offList)
+      )
+    )
+    expect(onScreen(nodeOf(ANI)).x).toBeGreaterThan(width / 2)
+    expect(drawn().zoom).toBeLessThan(width / (x - extent.left))
+    await resize(500)
+    await pass(1_000)
+    expect(onScreen(nodeOf(ANI)).x).toBeLessThan(500)
+  })
+
+  test.for(["Fit to view", "0"])("go home on %s, gliding", async (how) => {
+    const { x, y, zoom } = drawn()
+    await drag(DJONI, 60, 30)
+    const left = placeOf(DJONI)
+    if (how === "0") {
+      await act(async () => nodeOf(DJONI).focus())
+      await key("0")
+    } else await press(how)
+    expect(placeOf(DJONI)).toEqual(left)
+    await pass(32)
+    await pass(64)
+    expect(placeOf(DJONI).x).toBeGreaterThan(0)
+    expect(placeOf(DJONI).x).toBeLessThan(left.x)
+    await pass(1_000)
+    for (const id of all) expect(placeOf(id)).toEqual(home(id))
+    expect(drawn()).toEqual({
+      x: expect.closeTo(x ?? NaN),
+      y: expect.closeTo(y ?? NaN),
+      zoom: expect.closeTo(zoom ?? NaN),
+    })
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  test("go home at once on Fit to view under reduced motion", async () => {
+    prefersReducedMotion(true)
+    await drag(DJONI, 60, 30)
+    expect(placeOf(TLKM).x).toBeCloseTo(placeOf(DJONI).x)
+    await press("Fit to view")
+    for (const id of all) expect(placeOf(id)).toEqual(home(id))
+  })
+
+  test("go home on another trading day, though laid out the same", async () => {
+    await drag(DJONI, 60, 30)
+    const left = placeOf(DJONI)
+    const next = held && {
+      ...held,
+      graph: { ...held.graph, key: "stock:BSDE@2026-11-21" },
+    }
+    await render(true, next)
+    expect(placeOf(DJONI)).toEqual(left)
+    await pass(1_000)
+    for (const id of all) expect(placeOf(id)).toEqual(home(id))
+  })
+
+  test("are refitted as another trading day, laid out the same, takes them home", async () => {
+    await render(false, held)
+    await pass(1_000)
+    const { x, y, zoom } = drawn()
+    await drag(ANI, 350)
+    await render(true, held)
+    await pass(1_000)
+    await render(false, held)
+    await pass(1_000)
+    expect(drawn().x).not.toBeCloseTo(x ?? NaN)
+    await render(
+      false,
+      held && {
+        ...held,
+        graph: { ...held.graph, key: "stock:BSDE@2026-11-21" },
+      }
+    )
+    await pass(1_000)
+    expect(placeOf(ANI)).toEqual(home(ANI))
+    expect(drawn()).toEqual({
+      x: expect.closeTo(x ?? NaN),
+      y: expect.closeTo(y ?? NaN),
+      zoom: expect.closeTo(zoom ?? NaN),
+    })
+  })
+
+  test("glide from where they were left on a refocus, held or not", async () => {
+    await drag(ANI, 60, 30)
+    const left = placeOf(ANI)
+    const to = await hold(DJONI, 40)
+    const carried = placeOf(DJONI)
+    mocks.layout = BSDE_LAYOUT
+    await render(true, bsde)
+    expect(placeOf(ANI)).toEqual(left)
+    expect(placeOf(DJONI)).toEqual(carried)
+    await pass(1_000)
+    // The pointer still down, its drag is over, and its click.
+    await pointer("pointermove", by(to, 30))
+    await pointer("pointerup", by(to, 30))
+    await at("click", by(to, 30))
+    await pass(1_000)
+    for (const id of [BSDE, DJONI, ANI])
+      expect(placeOf(id)).toEqual(BSDE_LAYOUT.positions[id])
+    expect(onRefocus).not.toHaveBeenCalled()
+  })
+
+  test("include a custodian, which opens nothing", async () => {
+    const custodian = held?.graph.nodes.find(({ id }) => id === ANI)
+    const through = held &&
+      custodian && {
+        ...held,
+        graph: {
+          ...held.graph,
+          key: "other",
+          nodes: [
+            ...held.graph.nodes,
+            {
+              ...custodian,
+              id: CUSTODIAN,
+              kind: "custodian" as const,
+              hop: 3 as const,
+              refocus: undefined,
+            },
+          ],
+        },
+      }
+    mocks.layout = {
+      ...HELD_LAYOUT,
+      positions: { ...HELD_LAYOUT.positions, [CUSTODIAN]: { x: 300, y: 200 } },
+    }
+    await render(true, through)
+    await pass(1_000)
+    const to = await drag(CUSTODIAN, -60, -20)
+    await isAt(CUSTODIAN, to)
+    await at("click", to)
+    expect(onRefocus).not.toHaveBeenCalled()
+  })
+})
+
 describe("HolderMapGraph's morph of a hub", () => {
   beforeEach(() => {
     holdFrames()
@@ -1473,6 +2409,7 @@ describe("HolderMapGraph's morph of a hub", () => {
       },
     }
   const layoutOf = (of: typeof focus, y: number): Layout => ({
+    rings: [],
     positions: Object.fromEntries(
       (of?.graph.nodes ?? []).map(({ id }, n) => [id, { x: 10 * n, y }])
     ),
@@ -1541,10 +2478,21 @@ describe("HolderMapGraph's morph of a hub", () => {
     }
   )
 
+  test("a filter after a refocus of 400 nodes fades, as its end is the layout's", async () => {
+    const whole = hub(400)
+    // 1.7 + (0.1 - 1.7) is not 0.1.
+    mocks.layout = layoutOf(whole, 1.7)
+    await render(true, whole)
+    mocks.layout = layoutOf(whole, 0.1)
+    await render(true, whole)
+    await render(false, whole)
+    expect(host.querySelectorAll('[data-leaving="node"] > *')).toHaveLength(1)
+  })
+
   // DJONI's map with `size` nodes drawn, TRUE on the Off list.
   test.for([
-    [1_000, 0],
-    [1_001, 1],
+    [700, 0],
+    [701, 1],
   ] as const)(
     "the Off list toggle of %i nodes starts at %i, and its refit eases",
     { timeout: 20_000 },
@@ -1555,6 +2503,7 @@ describe("HolderMapGraph's morph of a hub", () => {
       )
       // Far out, so the toggle refits.
       mocks.layout = {
+        rings: [],
         positions: {
           ...layoutOf(whole, 0).positions,
           [TRUE]: { x: -5_000, y: 0 },
@@ -1779,7 +2728,7 @@ describe("HolderMapGraph's emphasis", () => {
 
   test("fades its label and its ring in, and out", async () => {
     holdFrames()
-    await render(true, bare)
+    await render(true, crowded(bare))
     const label = partOf("label", TRUE)
     const ring = host.querySelector("[data-ring]")
     const shownAs = (el: Element | null) =>
@@ -1876,6 +2825,7 @@ describe("HolderMapGraph's emphasis", () => {
     mocks.layout = undefined
     await render(true, bsde)
     mocks.layout = {
+      rings: [],
       positions: {
         [BSDE]: { x: 0, y: 0 },
         [DJONI]: { x: 100, y: 0 },
@@ -1891,12 +2841,12 @@ describe("HolderMapGraph's emphasis", () => {
     expect(lowered).toBeGreaterThan(0)
     expect(lowered).toBeLessThan(100)
     expect(opacity(partOf("label", ANI))).toBeCloseTo(
-      presence * (1 - 0.4 * (lowered / 100))
+      presence * (1 - 0.75 * (lowered / 100))
     )
     await settle()
     expect(nodeOf(ANI).getAttribute("opacity")).toBeNull()
     expect(loweredOf(nodeOf(ANI))).toBe(100)
-    expect(opacity(partOf("label", ANI))).toBeCloseTo(0.6)
+    expect(opacity(partOf("label", ANI))).toBeCloseTo(0.25)
     expect(loweredOf(nodeOf(DJONI))).toBe(0)
   })
 
@@ -1916,6 +2866,7 @@ describe("HolderMapGraph's emphasis", () => {
       links: [],
     }
     mocks.layout = {
+      rings: [],
       positions: Object.fromEntries(
         graph.nodes.map(({ id }, index) => [id, { x: 100 * index, y: 0 }])
       ),

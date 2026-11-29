@@ -4,6 +4,7 @@ import { describe, expect, test } from "vitest"
 
 import { HolderMapPage } from "@/components/holder-map/holder-map"
 import { HolderMapGraph } from "@/components/holder-map/holder-map-graph"
+import type { FocusListState } from "@/components/holder-map/use-focus-list"
 import { CustodianId, HolderKey } from "@/domain/holdings"
 import { type HolderMapView, holderMapView } from "@/lib/holder-map"
 
@@ -28,6 +29,41 @@ const page = () => (
     onShowOffList={() => undefined}
   />
 )
+
+const listed = {
+  _tag: "Ready",
+  list: {
+    stocks: [{ code: StockCode.make("FLMC"), issuerName: "FLMC" }],
+    holders: Array.from({ length: 1_234 }, (_none, at) => ({
+      key: HolderKey.make(`HOLDER ${at}`),
+      name: `HOLDER ${at}`,
+    })),
+  },
+} as const
+
+const at = (map: HolderMapView, list: FocusListState) =>
+  renderAt("/holder-map", () => (
+    <HolderMapPage
+      map={map}
+      list={list}
+      onRefocus={() => undefined}
+      onDay={() => undefined}
+      showOffList
+      onShowOffList={() => undefined}
+    />
+  ))
+
+describe("HolderMapPage's header", () => {
+  test("counts what the search lists for the day", async () => {
+    expect(await at(landing, listed)).toContain("1,234 holders · 1 stock")
+  })
+
+  test("counts nothing until the list loads, or on a refused day", async () => {
+    expect(await at(landing, { _tag: "Loading" })).not.toMatch(/\d holders ·/)
+    const refused = { ...landing, refused: WibDate.make("2026-06-27") }
+    expect(await at(refused, listed)).not.toMatch(/\d holders ·/)
+  })
+})
 
 const mostHeldHref = (html: string) =>
   /href="([^"]*stock=FLMC[^"]*)"/.exec(html)?.[1]?.replaceAll("&amp;", "&")
@@ -82,6 +118,7 @@ const throughCustodian = Effect.runSync(
       },
     ],
     issuers: [],
+    closes: [],
     offList: [],
     offListCut: false,
     mostHeld: [],
@@ -104,6 +141,20 @@ test("HolderMapPage lists custodians without a link", async () => {
   expect(html).not.toContain("custodian=")
 })
 
+test("HolderMapPage puts the search before the map, and the map before its side panel", async () => {
+  const html = await at(throughCustodian, { _tag: "Loading" })
+  const places = [
+    'role="combobox"',
+    'id="holder-map-graph"',
+    'aria-label="Map view"',
+    ">Legend<",
+    'id="holder-map-focus"',
+    'id="band-5"',
+  ].map((each) => html.indexOf(each))
+  expect(places).not.toContain(-1)
+  expect(places).toEqual([...places].sort((one, other) => one - other))
+})
+
 // A holder that left its only stock: no bands' holdings, one Off list
 // holding.
 const leftEverything = Effect.runSync(
@@ -117,6 +168,7 @@ const leftEverything = Effect.runSync(
     hops: [],
     custodians: [],
     issuers: [],
+    closes: [],
     offList: [
       {
         code: StockCode.make("TRUE"),
@@ -150,12 +202,12 @@ describe("HolderMapPage's focus with only Off list holdings", () => {
     expect(html).toContain("No stocks held by DJONI")
   })
 
-  test("draws no map while the Off list is hidden", async () => {
+  test("draws it with the Off list hidden too, for the legend to show it again", async () => {
     const html = await renderAt(
       "/holder-map?holder=DJONI&offList=hide",
       leftPage(false)
     )
-    expect(html).not.toContain('id="holder-map-graph"')
+    expect(html).toContain('id="holder-map-graph"')
     expect(html).toContain("No stocks held by DJONI")
   })
 })
@@ -166,7 +218,8 @@ describe("HolderMapGraph's search note", () => {
     focus && (
       <HolderMapGraph
         focus={focus}
-        showOffList={showOffList}
+        hidden={new Set(showOffList ? [] : ["off list" as const])}
+        onHide={() => undefined}
         onRefocus={() => undefined}
         searched="stock:TRUE"
         onClearSearched={() => undefined}
@@ -198,6 +251,7 @@ const cutEmpty = Effect.runSync(
     hops: [],
     custodians: [],
     issuers: [],
+    closes: [],
     offList: [],
     offListCut: true,
     mostHeld: [],

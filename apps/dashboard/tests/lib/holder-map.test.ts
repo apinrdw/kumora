@@ -39,6 +39,7 @@ const read = (links: ReadonlyArray<HolderMapLink>): HolderMapRead => ({
   hops: [],
   custodians: [],
   issuers: [],
+  closes: [],
   offList: [],
   offListCut: false,
   mostHeld: [],
@@ -78,6 +79,96 @@ const off = (
   percentageHundredths: 300,
 })
 
+describe("holderMapView, values", () => {
+  const BBCA = StockCode.make("BBCA")
+  const at = (code: string, close: number) => ({
+    code: StockCode.make(code),
+    close,
+  })
+  const valuesOf = (view: HolderMapView) =>
+    view.focus?.bands.map(({ holders, value }) => [
+      holders.map((holder) => [holder.code, holder.value]),
+      value,
+    ])
+  const nodeValues = (view: HolderMapView) =>
+    view.focus?.graph.nodes.map(({ name, value }) => [name, value])
+
+  it.effect(
+    "values each of a stock focus's holdings at its close, a 1% band's month's shares at the same one",
+    () =>
+      Effect.gen(function* () {
+        const view = yield* holderMapView({
+          ...read([link("5%", "A", 900), link("1%", "B", 200)]),
+          hops: [{ ...link("5%", "A", 600), code: BBCA }],
+          closes: [at("BBCA", 8_000), at("TRUE", 150)],
+          offList: [off("5%", "GONE", "2026-11-19")],
+        })
+        expect(valuesOf(view)).toEqual([
+          [[["TRUE", 135_000_000]], { sum: 135_000_000, without: 0 }],
+          [[["TRUE", 30_000_000]], { sum: 30_000_000, without: 0 }],
+        ])
+        // The focus and the stock a hop beyond are no holding, and an Off
+        // list holder's shares aren't known.
+        expect(nodeValues(view)).toEqual([
+          ["TRUE", undefined],
+          ["A", 135_000_000],
+          ["B", 30_000_000],
+          ["GONE", undefined],
+          ["BBCA", undefined],
+        ])
+      })
+  )
+
+  const ofHolder = (closes: HolderMapRead["closes"]): HolderMapRead => ({
+    ...read([
+      link("5%", "A", 900),
+      { ...link("5%", "A", 600), code: BBCA },
+      { ...link("5%", "A", 500), code: StockCode.make("ANTM") },
+      { ...link("1%", "A", 200), code: StockCode.make("BSDE") },
+    ]),
+    focus: { kind: "holder", key: HolderKey.make("A"), name: "A" },
+    hops: [{ ...link("5%", "B", 700), code: BBCA }],
+    closes,
+  })
+
+  it.effect(
+    "sums a holder focus's stocks that have a close, and counts the ones without",
+    () =>
+      Effect.gen(function* () {
+        const view = yield* holderMapView(
+          ofHolder([at("BBCA", 8_000), at("TRUE", 150)])
+        )
+        expect(valuesOf(view)).toEqual([
+          [
+            [
+              ["TRUE", 135_000_000],
+              ["BBCA", 4_800_000_000],
+              ["ANTM", undefined],
+            ],
+            { sum: 4_935_000_000, without: 1 },
+          ],
+          // None of the band's has one: no total.
+          [[["BSDE", undefined]], undefined],
+        ])
+        // A holder a hop beyond is valued in the stock its stake is of.
+        expect(nodeValues(view)).toContainEqual(["B", 5_600_000_000])
+      })
+  )
+
+  it.effect("has no values and no totals with no close", () =>
+    Effect.gen(function* () {
+      const view = yield* holderMapView(ofHolder([]))
+      expect(view.focus?.bands.map(({ value }) => value)).toEqual([
+        undefined,
+        undefined,
+      ])
+      expect(
+        view.focus?.graph.nodes.filter(({ value }) => value !== undefined)
+      ).toEqual([])
+    })
+  )
+})
+
 describe("holderMapView", () => {
   it.effect(
     "splits the links into the 5% band then the 1% band, each dated by its report",
@@ -111,6 +202,31 @@ describe("holderMapView", () => {
         "B",
       ])
     })
+  )
+
+  it.effect(
+    "counts the stocks each of a stock focus's holders is in, each once",
+    () =>
+      Effect.gen(function* () {
+        const hop = (name: string, code: string) => ({
+          ...link("1%", name, 200),
+          code: StockCode.make(code),
+        })
+        const view = yield* holderMapView({
+          ...read([link("5%", "A", 900), link("1%", "B", 200)]),
+          hops: [hop("A", "BSDE"), hop("A", "TLKM"), hop("A", "TLKM")],
+          // One it left isn't counted.
+          offList: [off("5%", "B", "2026-11-19")],
+        })
+        expect(
+          view.focus?.bands.flatMap(({ holders }) =>
+            holders.map(({ name, stocks }) => [name, stocks])
+          )
+        ).toEqual([
+          ["A", 3],
+          ["B", 1],
+        ])
+      })
   )
 
   it.effect("has empty bands for a focus with no holders", () =>
@@ -219,7 +335,7 @@ describe("holderMapView", () => {
       })
   )
 
-  it.effect("colours each holder's link by the move its row shows", () =>
+  it.effect("gives each holder's node the move its row shows", () =>
     Effect.gen(function* () {
       const view = yield* holderMapView(
         read([
@@ -236,7 +352,7 @@ describe("holderMapView", () => {
         ])
       )
       expect(
-        view.focus?.graph.links.map(({ target, move }) => [target, move])
+        view.focus?.graph.nodes.slice(1).map(({ id, move }) => [id, move?.kind])
       ).toEqual([
         ["holder:A", "up into 5%"],
         ["holder:B", "transfer"],
@@ -309,19 +425,16 @@ describe("holderMapView", () => {
             { kind: "off list", band: "1%", since: WibDate.make("2026-08-31") },
           ],
         ])
-        expect(graph?.links.map(({ target, move }) => [target, move])).toEqual([
-          ["holder:A", "unchanged"],
+        expect(graph?.links.map(({ target, kind }) => [target, kind])).toEqual([
+          ["holder:A", "holding"],
           ["holder:C", "off list"],
           ["holder:B", "off list"],
         ])
         // An Off list holder's band and unknown origin aren't drawn.
         expect(view.focus?.legend.map(({ label }) => label)).toEqual([
-          "Stock",
-          "Holder",
           "5% and above",
-          "Local",
-          "Unchanged",
           "Off list",
+          "Local",
         ])
       })
   )
@@ -465,17 +578,17 @@ describe("holderMapView", () => {
         expect(
           graph?.links
             .slice(2)
-            .map(({ source, target, band, move }) => [
+            .map(({ source, target, band, kind }) => [
               source,
               target,
               band,
-              move,
+              kind,
             ])
           // By stock, then holder: a stable order for the layout.
         ).toEqual([
-          ["holder:B", "stock:BSDE", "5%", "up"],
-          ["holder:A", "stock:TLKM", "1%", "unchanged"],
-          ["holder:B", "stock:TLKM", "1%", "unchanged"],
+          ["holder:B", "stock:BSDE", "5%", "holding"],
+          ["holder:A", "stock:TLKM", "1%", "holding"],
+          ["holder:B", "stock:TLKM", "1%", "holding"],
         ])
         expect(graph?.links.map(({ id }) => id)).toEqual([
           ...new Set(graph?.links.map(({ id }) => id)),
@@ -548,18 +661,18 @@ describe("holderMapView", () => {
           { code: "TLKM", holderName: "B" },
         ])
         expect(
-          held?.graph.links.map(({ source, target, move }) => [
+          held?.graph.links.map(({ source, target, kind }) => [
             source,
             target,
-            move,
+            kind,
           ])
         ).toEqual([
-          ["holder:A", "stock:BSDE", "unchanged"],
-          ["holder:A", "stock:TLKM", "unchanged"],
+          ["holder:A", "stock:BSDE", "holding"],
+          ["holder:A", "stock:TLKM", "holding"],
           ["holder:A", "stock:TRUE", "off list"],
-          ["stock:BSDE", "holder:B", "unchanged"],
-          ["stock:TLKM", "holder:B", "unchanged"],
-          ["stock:TLKM", "holder:C", "unchanged"],
+          ["stock:BSDE", "holder:B", "holding"],
+          ["stock:TLKM", "holder:B", "holding"],
+          ["stock:TLKM", "holder:C", "holding"],
         ])
         expect(held?.graph.key).toBe("holder:A@2026-11-20")
       })
@@ -605,24 +718,22 @@ describe("holderMapView", () => {
           source.startsWith("custodian:")
         )
         expect(
-          custodianLinks.map(({ source, target, move, stakeHundredths }) => [
+          custodianLinks.map(({ source, target, kind, stakeHundredths }) => [
             source,
             target,
-            move,
+            kind,
             stakeHundredths,
           ])
         ).toEqual([
-          ["custodian:CITIBANK", "holder:A", undefined, 300],
-          ["custodian:YP", "holder:A", undefined, 600],
-          ["custodian:YP", "holder:B", undefined, 600],
+          ["custodian:CITIBANK", "holder:A", "custodian", 300],
+          ["custodian:YP", "holder:A", "custodian", 600],
+          ["custodian:YP", "holder:B", "custodian", 600],
         ])
         expect(view.focus?.legend.map(({ label }) => label)).toEqual([
-          "Stock",
-          "Holder",
-          "Custodian",
           "5% and above",
+          "Broker",
+          "Custodian bank",
           "Local",
-          "Unchanged",
         ])
         // The side panel lists them, most shares first.
         expect(
@@ -636,6 +747,29 @@ describe("holderMapView", () => {
           ["CITIBANK", 300_000, 1],
         ])
       })
+  )
+
+  it.effect("tells each node's hop, by which it is laid out", () =>
+    Effect.gen(function* () {
+      const view = yield* holderMapView({
+        ...read([link("5%", "A", 900), link("1%", "B", 300)]),
+        hops: [{ ...link("1%", "A", 200), code: StockCode.make("BSDE") }],
+        custodians: [through("A", "YP", 600_000)],
+        offList: [off("5%", "D", "2026-11-19")],
+      })
+      expect(
+        Object.fromEntries(
+          (view.focus?.graph.nodes ?? []).map(({ id, hop }) => [id, hop])
+        )
+      ).toEqual({
+        "stock:TRUE": 0,
+        "holder:A": 1,
+        "holder:B": 1,
+        "holder:D": 1,
+        "stock:BSDE": 2,
+        "custodian:YP": 3,
+      })
+    })
   )
 
   it.effect(
@@ -706,34 +840,37 @@ describe("holderMapView", () => {
         // Its other custodians, not itself.
         expect(custodian?.custodians.map(({ id }) => id)).toEqual(["PD"])
         expect(
-          custodian?.graph.nodes.map(({ id, focus, labelled, refocus }) => [
-            id,
-            focus,
-            labelled,
-            refocus,
-          ])
+          custodian?.graph.nodes.map(
+            ({ id, focus, hop, labelled, refocus }) => [
+              id,
+              focus,
+              hop,
+              labelled,
+              refocus,
+            ]
+          )
         ).toEqual([
-          ["custodian:ZP", true, true, undefined],
-          ["holder:M", false, true, { holder: "M" }],
-          ["holder:T", false, true, { holder: "T" }],
-          ["stock:ASRI", false, false, { stock: "ASRI" }],
-          ["stock:ENRG", false, false, { stock: "ENRG" }],
-          ["custodian:PD", false, false, undefined],
+          ["custodian:ZP", true, 0, true, undefined],
+          ["holder:M", false, 1, true, { holder: "M" }],
+          ["holder:T", false, 1, true, { holder: "T" }],
+          ["stock:ASRI", false, 2, false, { stock: "ASRI" }],
+          ["stock:ENRG", false, 2, false, { stock: "ENRG" }],
+          ["custodian:PD", false, 3, false, undefined],
         ])
         expect(
-          custodian?.graph.links.map(({ source, target, move }) => [
+          custodian?.graph.links.map(({ source, target, kind }) => [
             source,
             target,
-            move,
+            kind,
           ])
         ).toEqual([
-          ["holder:M", "stock:ASRI", "unchanged"],
-          ["holder:T", "stock:ASRI", "unchanged"],
-          ["holder:M", "stock:ENRG", "up"],
-          ["custodian:PD", "holder:M", undefined],
-          ["custodian:PD", "holder:T", undefined],
-          ["custodian:ZP", "holder:M", undefined],
-          ["custodian:ZP", "holder:T", undefined],
+          ["holder:M", "stock:ASRI", "holding"],
+          ["holder:T", "stock:ASRI", "holding"],
+          ["holder:M", "stock:ENRG", "holding"],
+          ["custodian:PD", "holder:M", "custodian"],
+          ["custodian:PD", "holder:T", "custodian"],
+          ["custodian:ZP", "holder:M", "custodian"],
+          ["custodian:ZP", "holder:T", "custodian"],
         ])
         expect(custodian?.graph.key).toBe("custodian:ZP@2026-11-20")
       })
@@ -770,7 +907,7 @@ describe("holderMapView", () => {
         ])
         expect(
           graph?.links
-            .filter(({ move }) => move === "off list")
+            .filter(({ kind }) => kind === "off list")
             .map(({ source, target }) => [source, target])
         ).toEqual([["custodian:ZP", "holder:D"]])
       })
@@ -787,73 +924,25 @@ describe("holderMapView", () => {
     })
   )
 
-  it.effect(
-    "names in the legend each node kind, band, origin and move the map draws",
-    () =>
-      Effect.gen(function* () {
-        const view = yield* holderMapView(
-          read([
-            link("5%", "A", 900),
-            { ...link("1%", "B", 200), origin: "foreign" },
-            { ...link("1%", "C", 150), origin: undefined },
-          ])
-        )
-        expect(view.focus?.legend.map(({ label }) => label)).toEqual([
-          "Stock",
-          "Holder",
-          "5% and above",
-          "1% to 5%",
-          "Local",
-          "Foreign",
-          "Origin unknown",
-          "Unchanged",
-        ])
-        const only5 = yield* holderMapView(read([link("5%", "A", 900)]))
-        expect(only5.focus?.legend.map(({ label }) => label)).toEqual([
-          "Stock",
-          "Holder",
-          "5% and above",
-          "Local",
-          "Unchanged",
-        ])
-      })
-  )
-
-  it.effect("names each move the links show, in Holder moves' order", () =>
+  it.effect("names in the legend each filter the map has nodes of", () =>
     Effect.gen(function* () {
-      const moved = (kind: "new" | "up" | "down" | "transfer") => ({
-        kind,
-        shareChange: 1000,
-        percentageChange: 10,
-      })
       const view = yield* holderMapView(
         read([
-          { ...link("5%", "A", 900), move: moved("transfer") },
-          {
-            ...link("5%", "B", 800),
-            crossing: {
-              kind: "down out of 5%",
-              since: WibDate.make("2026-11-20"),
-            },
-          },
-          { ...link("5%", "C", 700), move: moved("new") },
-          { ...link("1%", "D", 300), move: moved("down") },
-          {
-            ...link("5%", "E", 600),
-            crossing: { kind: "up into 5%", monthHundredths: 450 },
-          },
+          link("5%", "A", 900),
+          { ...link("1%", "B", 200), origin: "foreign" },
+          { ...link("1%", "C", 150), origin: undefined },
         ])
       )
-      expect(
-        view.focus?.legend
-          .filter(({ kind }) => kind === "move")
-          .map(({ key, label }) => [key, label])
-      ).toEqual([
-        ["new", "New"],
-        ["down", "Down"],
-        ["transfer", "Transfer"],
-        ["up into 5%", "Up into 5%"],
-        ["down out of 5%", "Down out of 5%"],
+      expect(view.focus?.legend.map(({ label }) => label)).toEqual([
+        "5% and above",
+        "1% to 5%",
+        "Local",
+        "Foreign",
+      ])
+      const only5 = yield* holderMapView(read([link("5%", "A", 900)]))
+      expect(only5.focus?.legend.map(({ label }) => label)).toEqual([
+        "5% and above",
+        "Local",
       ])
     })
   )

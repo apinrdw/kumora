@@ -15,6 +15,7 @@ import {
   idr,
   pct,
   plain,
+  rupiah,
   shares,
   signed,
 } from "@/lib/format"
@@ -84,6 +85,13 @@ describe("K, M and B suffixes", () => {
       expect(yield* compactIdr(4.2e6)).toBe("+Rp4.2 M")
       expect(yield* compactIdr(950)).toBe("+Rp950")
       expect(yield* compactIdr(0)).toBe("Rp0")
+    })
+  )
+
+  it.effect("rupiah is unsigned", () =>
+    Effect.gen(function* () {
+      expect(yield* rupiah(1.23e9)).toBe("Rp1.23 B")
+      expect(yield* rupiah(0)).toBe("Rp0")
     })
   )
 

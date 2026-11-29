@@ -103,6 +103,10 @@ export const compactIdr = Effect.fnUntraced(function* (n: number) {
   return (yield* sign(n)) + "Rp" + (yield* compact(n))
 })
 
+/** An amount, not a change, so unsigned: Rp1.23 B */
+export const rupiah = (n: number) =>
+  Effect.map(compact(n), (figure) => `Rp${figure}`)
+
 /** 1,250 or 0.25: a lot is SHARES_PER_LOT shares, so an odd lot needs its hundredths */
 export const lots = (n: number) => Effect.sync(() => nfUpTo2.format(n))
 

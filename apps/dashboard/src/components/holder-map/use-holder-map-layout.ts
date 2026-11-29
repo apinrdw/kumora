@@ -61,7 +61,7 @@ export function useHolderMapLayout(graph: Graph): Layout | undefined {
       )
       return worker
     }
-    // The force layout runs to its end once started, so a graph still
+    // A layout runs to its end once started, so a graph still
     // laying out is stopped with its worker, and the new one laid out
     // without waiting behind it.
     if (last?.busy) last.worker.terminate()

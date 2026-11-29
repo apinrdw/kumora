@@ -1,8 +1,8 @@
 // The Holder map's frame: ui-sdk's `createViewport` pans and zooms it (spec
 // apinrdw/kumora#770, "Kept where ui-sdk's defaults differ"). Its drag,
 // pinch and `+`/`-` are used as they are; what differs is held here: a
-// press waits for the click slop before it drags (map-gesture.ts), a plain
-// wheel zooms, and `0` fits. A wheel, drag or pinch moves it at once, as do
+// press waits for the click slop before it drags (map-gesture.ts), one on a
+// node drags the node (map-drag.ts), a plain wheel zooms, and `0` fits. A wheel, drag or pinch moves it at once, as do
 // the first fit, a resize of a map the reader moved and the fit of a glide
 // over its limit; every other change of it eases (frame-loop.ts). Its nodes
 // are one tab stop, and share one tooltip.
@@ -26,7 +26,16 @@ import { Effect } from "effect"
 import type { Layout } from "@/lib/holder-map-layout"
 
 import { EASE, jumps, makeFrameLoop } from "./frame-loop"
+import { makeDrag } from "./map-drag"
 import { makeEmphasis, ringed } from "./map-emphasis"
+import {
+  fitted,
+  MAX_ZOOM,
+  MIN_ZOOM,
+  type Over,
+  revealed,
+  type Size,
+} from "./map-fit"
 import { makeGesture } from "./map-gesture"
 import { putUpLeavers } from "./map-leavers"
 import { morphOf, type Shown } from "./map-morph"
@@ -34,32 +43,40 @@ import {
   type Frame,
   type MapParts,
   mapParts,
+  type Place,
   paintLinks,
   paintNodes,
   paintRing,
+  paintRings,
 } from "./map-paint"
-import { dotRadius, type Scene, type SceneNode } from "./map-scene"
+import { dotDistance, type Scene, type SceneNode } from "./map-scene"
 
 // A plain wheel's zoom, per px of its delta.
 const WHEEL_ZOOM = 0.0015
-// A zoom's limits, in px per layout unit.
-const MIN_ZOOM = 0.001
-const MAX_ZOOM = 100
 // The mouse picks the dot under it, else the nearest within this, in px.
 const PICK_WITHIN = 48
-// The room a reveal leaves round a dot, in px.
-const REVEAL_PADDING = 32
-
-type Size = { readonly width: number; readonly height: number }
 
 type MapCanvasOptions = {
   // What a fit shows, in layout units; none while the map is laid out, when
   // the frame takes no gesture.
   extent?: CanvasRect
+  // The same with nodes where a drag has moved them, by id.
+  extentOver?: (moved: ReadonlyMap<string, Place>) => CanvasRect | undefined
+  // What nodes are dragged over: as it changes they go back to their own
+  // places, and the map is refitted if any was away from its own. Compared as
+  // `fitOn` is.
+  dragOn?: ReadonlyArray<unknown>
   // The frame's size in px, as laid out, with the extent: measuring it would
   // lay the page out again when React has just changed it. A change of it
-  // refits the map, but one the reader has moved keeps its centre and scale.
+  // refits the map, but one the reader has moved keeps its centre and scale
+  // unless `dragOn` refits it.
   size?: Size
+  // What lies over the frame, which a fit and a reveal keep clear of, compared
+  // as `size` is.
+  // A map the reader has moved stays as it is as it changes.
+  over?: Over
+  // What is to be drawn, whose dots a fit keeps out from under it.
+  scene?: Scene
   // What else refits the map as it changes: an extent equal to the last one
   // doesn't.
   fitOn?: ReadonlyArray<unknown>
@@ -67,6 +84,8 @@ type MapCanvasOptions = {
   tooltip?: TooltipController<string>
   // A node clicked, or pressed from the keyboard: whether it did anything.
   onActivate?: (id: string) => boolean
+  // The active node, as it changes.
+  onActive?: (id: string | null) => void
 }
 
 type MapCanvasState = {
@@ -75,8 +94,9 @@ type MapCanvasState = {
   goal: Viewport
   // The node with the tab stop.
   focused: string | null
-  // The node under the pointer or tapped, else the one focused from the
-  // keyboard: it is ringed, labelled, and shows its tooltip.
+  // The node under the pointer or tapped, else the side panel's, else the one
+  // focused from the keyboard: it is ringed and labelled, and shows its
+  // tooltip, the panel's none.
   active: string | null
 }
 
@@ -90,10 +110,11 @@ type Picture = {
 
 // A picture as drawn now, on its way from the one before: its nodes by id,
 // where each is and how far in, and the elements they are painted on; and
-// those of what still leaves.
+// those of what still leaves. `base` is where each would be but for a drag.
 type Drawn = Picture &
   Shown & {
     readonly byId: ReadonlyMap<string, SceneNode>
+    readonly base: ReadonlyMap<string, Place>
     // Whether its morph, while one runs, moves nodes.
     readonly gliding: boolean
     readonly parts: MapParts
@@ -101,7 +122,8 @@ type Drawn = Picture &
     readonly leavingParts: MapParts
   }
 
-const NOTHING: Scene = { nodes: [], links: [] }
+const OVER_NOTHING: Over = { top: 0, corner: { width: 0, height: 0 } }
+const NOTHING: Scene = { rings: [], nodes: [], links: [] }
 const UNSHOWN: Shown = { places: new Map(), presence: new Map() }
 
 // The viewport until the first fit.
@@ -120,29 +142,6 @@ const between = (from: Viewport, to: Viewport, done: number) =>
       x: from.x + (to.x - from.x) * along,
       y: from.y + (to.y - from.y) * along,
       zoom: from.zoom + (to.zoom - from.zoom) * along,
-    }
-  })
-
-// The viewport that shows all of `extent`, centred.
-const fitted = (
-  { left, top, right, bottom }: CanvasRect,
-  { width, height }: Size
-) =>
-  Effect.sync((): Viewport => {
-    const zoom = Math.min(
-      MAX_ZOOM,
-      Math.max(
-        MIN_ZOOM,
-        Math.min(
-          width / Math.max(right - left, 1),
-          height / Math.max(bottom - top, 1)
-        )
-      )
-    )
-    return {
-      x: width / 2 - ((left + right) / 2) * zoom,
-      y: height / 2 - ((top + bottom) / 2) * zoom,
-      zoom,
     }
   })
 
@@ -168,30 +167,63 @@ const fitBy = ({ extent, fitOn = [] }: MapCanvasOptions) =>
       : [extent.left, extent.top, extent.right, extent.bottom, ...fitOn]
   )
 
+const differs = (
+  before: ReadonlyArray<unknown>,
+  after: ReadonlyArray<unknown>
+) =>
+  Effect.succeed(
+    before.length !== after.length ||
+      after.some((each, at) => each !== before[at])
+  )
+
 // Whether the options now have something else to fit, or to fit on.
 const refits = Effect.fnUntraced(function* (
   was: MapCanvasOptions,
   now: MapCanvasOptions
 ) {
-  const before = yield* fitBy(was)
-  const after = yield* fitBy(now)
-  return (
-    before.length !== after.length ||
-    after.some((each, at) => each !== before[at])
-  )
+  return yield* differs(yield* fitBy(was), yield* fitBy(now))
 })
 
 const resized = (was: Size | undefined, now: Size) =>
   Effect.succeed(was?.width !== now.width || was.height !== now.height)
 
+// Whether something else lies over the map than did.
+const uncovered = (
+  was: Over = OVER_NOTHING,
+  { top, corner }: Over = OVER_NOTHING
+) =>
+  Effect.map(
+    resized(was.corner, corner),
+    (changed) => changed || was.top !== top
+  )
+
+// What of the options changed that a fit goes by: what it fits, or the frame it
+// fits it in.
+const changeOf = Effect.fnUntraced(function* (
+  was: MapCanvasOptions,
+  now: MapCanvasOptions
+) {
+  if (yield* refits(was, now)) return "extent"
+  const changed =
+    (now.size !== undefined && (yield* resized(was.size, now.size))) ||
+    (yield* uncovered(was.over, now.over))
+  return changed ? "frame" : undefined
+})
+
 export const mapCanvas = definePrimitive({
+  // The bench finds the frame by it (apps/e2e/bench/holder-map.bench.ts).
   name: "holder-map-canvas",
   options: {
     extent: "value",
+    extentOver: "callback",
+    dragOn: "value",
     size: "value",
+    over: "value",
+    scene: "value",
     fitOn: "value",
     tooltip: "value",
     onActivate: "callback",
+    onActive: "callback",
   },
   live: ["viewport", "goal", "active"],
   state: (_options: MapCanvasOptions): MapCanvasState => ({
@@ -264,19 +296,85 @@ export const mapCanvas = definePrimitive({
         halt,
         hold: (press) => viewport.pointerdown(press),
         frame: () => context.element("root"),
+        nodes: {
+          press: (event) => {
+            const id = under(event.clientX, event.clientY)
+            drag.press(
+              drawn?.byId.get(id ?? ""),
+              viewport.toCanvas(event.clientX, event.clientY)
+            )
+          },
+          take: () => drag.take(),
+          carry: (event) => {
+            carried = { x: event.clientX, y: event.clientY }
+            carry()
+          },
+          drop: () => drag.drop(),
+        },
       })
     )
 
-    const fit = (details?: { reason: ViewportReason; event?: Event }) => {
-      const { extent, size } = context.options()
+    // Draws each node where a drag has it, over where it would be.
+    const overlay = () => {
+      if (drawn !== undefined)
+        drawn = { ...drawn, places: drag.over(drawn.base) }
+    }
+    const drag = Effect.runSync(
+      makeDrag({
+        loop,
+        drawn: () => drawn,
+        zoom: () => viewport.get().zoom,
+        changed: overlay,
+        rested: () => hover(),
+      })
+    )
+    // Where the pointer that drags a node was last, to bring the node to it
+    // again as the map moves under it.
+    let carried = { x: 0, y: 0 }
+    const carry = () => {
+      if (drag.held() !== undefined)
+        drag.carry(viewport.toCanvas(carried.x, carried.y))
+    }
+    // Lets go of what a drag holds and has moved, each shown where it was.
+    const release = () => {
+      if (drawn !== undefined) drawn = { ...drawn, base: drawn.places }
+      Effect.runSync(drag.clear)
+    }
+
+    // Refitted, with the nodes a drag has moved where they are.
+    const refit = (details?: { reason: ViewportReason; event?: Event }) => {
+      const { extent, extentOver, size, scene } = context.options()
+      const { over = OVER_NOTHING } = context.options()
       if (extent === undefined || size === undefined) return
-      goal.setViewport(Effect.runSync(fitted(extent, size)), details)
+      const moved = drag.moved()
+      const shown = (moved.size > 0 && extentOver?.(moved)) || extent
+      const dots = scene?.nodes ?? []
+      const fit = Effect.runSync(fitted(shown, size, over, dots, moved))
+      goal.setViewport(fit, details)
       byReader = false
+    }
+    // Brings a node into view.
+    const reveal = (node: SceneNode, event: Event) => {
+      const { size, over = OVER_NOTHING } = context.options()
+      if (size === undefined) return
+      const to = Effect.runSync(revealed(goal.get(), size, over, node))
+      goal.setViewport(to, { reason: "focus-in", event })
+    }
+    // The reader's Fit, which puts the nodes a drag has moved back.
+    const fit = (details?: { reason: ViewportReason; event?: Event }) => {
+      const map = context.element("root")
+      if (drag.active() && drawn !== undefined && map) {
+        release()
+        morphTo(drawn, map)
+        hover()
+      }
+      refit(details)
     }
 
     // Takes a frame of `was` to one of `size` about the map's centre, an ease
     // going on to its end about it too.
     const recentre = (was: Size, size: Size) => {
+      if (!Effect.runSync(resized(was, size))) return
       const { viewport: shown, goal: to } = context.store.get()
       const end = Effect.runSync(recentred(to, was, size))
       context.store.set({
@@ -291,12 +389,17 @@ export const mapCanvas = definePrimitive({
     context.onOptions((options) => {
       const was = last
       last = options
-      const { size } = options
-      if (Effect.runSync(refits(was, options))) fit()
-      else if (size && Effect.runSync(resized(was.size, size))) {
-        if (byReader && was.size) recentre(was.size, size)
-        else fit()
-      }
+      const { size, dragOn = [] } = options
+      const other = Effect.runSync(differs(was.dragOn ?? [], dragOn))
+      // Nodes about to go home, so a fit to where a drag had them is stale.
+      const home = other && drag.active()
+      // What is drawn next starts from where each is shown.
+      if (other) release()
+      const change = Effect.runSync(changeOf(was, options))
+      if (change === undefined && !home) return
+      if (change === "frame" && !home && byReader && was.size && size)
+        recentre(was.size, size)
+      else refit()
     })
 
     const frameOf = ({ places, presence }: Drawn): Frame => ({
@@ -312,6 +415,8 @@ export const mapCanvas = definePrimitive({
       if (drawn === undefined) return
       const frame = frameOf(drawn)
       const { parts, scene, byId, leaving, leavingParts } = drawn
+      Effect.runSync(paintRings(leavingParts, leaving.rings, frame))
+      Effect.runSync(paintRings(parts, scene.rings, frame))
       Effect.runSync(paintLinks(leavingParts, leaving, frame))
       Effect.runSync(paintNodes(leavingParts, leaving.nodes, frame))
       Effect.runSync(paintLinks(parts, scene, frame))
@@ -336,6 +441,10 @@ export const mapCanvas = definePrimitive({
     // next press.
     let tapped: string | null = null
     let keyed: string | null = null
+    // The node of the side panel's row that is hovered or focused.
+    let pointed: string | null = null
+    // The active node's, if it shows its tooltip.
+    let telling: string | null = null
 
     const tell = (node: SceneNode, el: Element) => {
       // Read as it opens and as it moves: the node's place on the page then.
@@ -343,61 +452,70 @@ export const mapCanvas = definePrimitive({
       void context.options().tooltip?.open({ payload: node.text, anchor })
     }
 
-    // Shows the active node's tooltip.
+    // Shows the active node's tooltip; none of one being dragged.
     const show = () => {
-      const node = drawn?.byId.get(context.store.get().active ?? "")
+      const node = drawn?.byId.get(telling ?? "")
       const el = node && drawn?.parts.nodes.get(node.id)
-      if (node === undefined || el === undefined) {
+      const dragged = drag.held() !== undefined
+      if (node === undefined || el === undefined || dragged) {
         context.options().tooltip?.close()
         return
       }
       tell(node, el)
     }
 
-    // Makes the node hovered, tapped or focused from the keyboard, in that
-    // order, the active one.
+    // Makes the node hovered, tapped, the side panel's or focused from the
+    // keyboard, in that order, the active one.
     const activate = () => {
       const { active: before } = context.store.get()
-      const active = hovered ?? tapped ?? keyed
-      if (active === before) return
-      context.store.set({ active })
-      emphasise()
-      show()
+      const told = telling
+      const own = hovered ?? tapped
+      const active = own ?? pointed ?? keyed
+      telling = own ?? (pointed === null ? keyed : null)
+      if (active !== before) {
+        context.store.set({ active })
+        emphasise()
+        context.options().onActive?.(active)
+      }
+      if (active !== before || telling !== told) show()
     }
 
     // The node a pointer at (x, y) on the page is on: the topmost dot under
-    // it, else the one whose edge is nearest.
-    const pick = (x: number, y: number) => {
+    // it, else the one whose edge is nearest, `within` px.
+    const pick = (x: number, y: number, within = PICK_WITHIN) => {
       if (drawn === undefined) return null
       const { zoom } = viewport.get()
       const at = viewport.toCanvas(x, y)
-      let under: string | null = null
+      let on: string | null = null
       let nearest: string | null = null
-      let least = PICK_WITHIN
+      let least = within
       for (const node of drawn.scene.nodes) {
         const place = drawn.places.get(node.id) ?? node
-        const away =
-          Math.hypot(place.x - at.x, place.y - at.y) * zoom -
-          dotRadius(node, zoom)
-        if (away <= 0) under = node.id
+        const away = dotDistance(node, place, at, zoom)
+        if (away <= 0) on = node.id
         else if (away <= least) {
           if (away < least || nearest === null) nearest = node.id
           least = away
         }
       }
-      return under ?? nearest
+      return on ?? nearest
     }
+    // The topmost dot under the pointer alone, as a press on empty map drags
+    // the map, however near a node.
+    const under = (x: number, y: number) => pick(x, y, 0)
 
     // Where the pointer last was, to pick again as the map moves under it; not
-    // as a morph's nodes glide, which only pass under it.
+    // as a morph's nodes glide, which only pass under it. A node dragged stays
+    // the one hovered, whatever it passes.
     let pointer: { readonly x: number; readonly y: number } | undefined
     const hover = () => {
       hovered =
-        pointer === undefined ||
+        drag.held() ??
+        (pointer === undefined ||
         gesture.moving() ||
         (drawn?.gliding === true && morph.running())
           ? null
-          : pick(pointer.x, pointer.y)
+          : pick(pointer.x, pointer.y))
       activate()
     }
 
@@ -410,7 +528,8 @@ export const mapCanvas = definePrimitive({
         claims: (_state, { props }) => props.focus,
         move: spatialMove({
           rect: (el, key) => {
-            const at = drawn?.places.get(key)
+            // Where a morph or a drag is taking it.
+            const at = drag.moved().get(key) ?? drawn?.byId.get(key)
             return at === undefined
               ? el.getBoundingClientRect()
               : { left: at.x, right: at.x, top: at.y, bottom: at.y }
@@ -419,33 +538,40 @@ export const mapCanvas = definePrimitive({
       }
     )
 
-    // Draws `picture`, from what is shown now: a new layout's nodes glide, and
-    // what it, or the Off list toggle, shows or hides fades.
+    // Draws `picture`, from what is shown now: a new layout's nodes glide, its
+    // arrivals out of what they hang on, and what it, or a filter,
+    // shows or hides fades. The first picture is all arrivals.
     const morphTo = (picture: Picture, map: Element) => {
       const was = drawn
       const { scene, layout } = picture
       const laidOut = was?.layout !== layout
       const before = was
         ? {
+            rings: [...was.scene.rings, ...was.leaving.rings],
             nodes: [...was.scene.nodes, ...was.leaving.nodes],
             links: [...was.scene.links, ...was.leaving.links],
           }
-        : scene
+        : NOTHING
+      // A drag's places lie over either.
+      const shown = was ? { places: was.base, presence: was.presence } : UNSHOWN
       const { change, leaving, at } = Effect.runSync(
-        morphOf(before, was ?? UNSHOWN, scene)
+        morphOf(before, shown, scene, laidOut)
       )
       // A new layout's is a glide's, though nothing of it moves.
       const kind = laidOut || change === "glide" ? "glide" : "fade"
-      const large =
-        was !== undefined && Effect.runSync(jumps(was.scene, scene, kind))
-      const jump = was === undefined || large || change === "none"
+      const large = Effect.runSync(jumps(was?.scene ?? NOTHING, scene, kind))
+      const jump = large || change === "none"
+      const drawnAt = (done: number) => {
+        const { places, presence } = at(done)
+        return { base: places, places: drag.over(places), presence }
+      }
       const leave = (leavers: Scene, drawnOn: ReadonlyArray<MapParts>) => ({
         leaving: leavers,
         leavingParts: Effect.runSync(putUpLeavers(map, leavers, drawnOn)),
       })
       drawn = {
         ...picture,
-        ...at(jump ? 1 : 0),
+        ...drawnAt(jump ? 1 : 0),
         ...leave(
           jump ? NOTHING : leaving,
           was ? [was.parts, was.leavingParts] : []
@@ -456,7 +582,7 @@ export const mapCanvas = definePrimitive({
       }
       const step = (done: number) => {
         if (drawn === undefined) return
-        drawn = { ...drawn, ...at(done) }
+        drawn = { ...drawn, ...drawnAt(done) }
         if (done === 1) {
           drawn = { ...drawn, ...leave(NOTHING, []) }
           hover()
@@ -466,11 +592,18 @@ export const mapCanvas = definePrimitive({
       Effect.runSync(morph.start(step, jump))
       if (morph.running()) paint()
       // Fitted at once, as the rest of it.
-      if (large && laidOut) {
+      if (was !== undefined && large && laidOut) {
         Effect.runSync(ease.stop)
         Effect.runSync(gesture.shift)
         context.store.set({ viewport: goal.get() })
       }
+    }
+
+    // Lets go of what is no longer drawn.
+    const letGo = ({ byId }: Drawn) => {
+      if (keyed !== null && !byId.has(keyed)) keyed = null
+      if (tapped !== null && !byId.has(tapped)) tapped = null
+      if (!byId.has(drag.held() ?? "")) drag.drop()
     }
 
     // The node with the focus. One the browser takes the focus from as it is
@@ -494,6 +627,7 @@ export const mapCanvas = definePrimitive({
         const zoomed = now.zoom !== painted.zoom
         painted = now
         if (zoomed) Effect.runSync(loop.paint)
+        carry()
         hover()
       })
     )
@@ -515,8 +649,7 @@ export const mapCanvas = definePrimitive({
           drawn = { ...drawn, searched: picture.searched }
         else morphTo(picture, map)
         if (drawn === undefined) return
-        if (keyed !== null && !drawn.byId.has(keyed)) keyed = null
-        if (tapped !== null && !drawn.byId.has(tapped)) tapped = null
+        letGo(drawn)
         keepFocus(drawn)
         hover()
         emphasise()
@@ -526,7 +659,7 @@ export const mapCanvas = definePrimitive({
         const el = node && drawn.parts.nodes.get(node.id)
         if (
           el &&
-          node.id === context.store.get().active &&
+          node.id === telling &&
           node.text !== told &&
           context.options().tooltip?.isOpen()
         )
@@ -536,19 +669,14 @@ export const mapCanvas = definePrimitive({
         withFocus = id
         const node = drawn?.byId.get(id)
         if (node === undefined || !isFocusFromKeyboard()) return
-        const { zoom } = goal.get()
-        // Where a morph is taking it, as `goal` is where the viewport goes.
-        const { x, y } = node
-        const by = dotRadius(node, zoom) / zoom
-        goal.reveal(
-          { left: x - by, right: x + by, top: y - by, bottom: y + by },
-          { padding: REVEAL_PADDING },
-          { reason: "focus-in", event }
-        )
+        // Where a morph or a drag is taking it, as `goal` is where the viewport
+        // goes.
+        reveal({ ...node, ...drag.moved().get(id) }, event)
         // A mouse left resting on the map doesn't outrank the keyboard.
         pointer = undefined
         hovered = null
         tapped = null
+        pointed = null
         keyed = id
         activate()
       },
@@ -559,6 +687,17 @@ export const mapCanvas = definePrimitive({
             withFocus = null
         })
         keyed = null
+        activate()
+      },
+      // The side panel's node, none once its row is left.
+      point(id: string | null) {
+        pointed = id
+        if (id !== null) {
+          // As the keyboard's, over a mouse left resting on the map.
+          pointer = undefined
+          hovered = null
+          tapped = null
+        }
         activate()
       },
       press(id: string, event: KeyboardEvent) {
@@ -609,11 +748,18 @@ export const mapCanvas = definePrimitive({
         activate()
         if (context.options().extent === undefined) return
         gesture.pointerdown(event)
+        // A second finger makes a pinch of a node's drag.
+        hover()
       },
       pointermove(event: PointerEvent) {
         if (gesture.pointermove(event)) hover()
       },
-      pointerend: (event: PointerEvent) => gesture.pointerend(event),
+      pointerend(event: PointerEvent) {
+        if (!gesture.pointerend(event)) return
+        hover()
+        // Closed by the press, though its node stayed the active one.
+        show()
+      },
       pointerleave() {
         gesture.pointerleave()
         pointer = undefined
@@ -644,6 +790,11 @@ export const mapCanvas = definePrimitive({
         pointerdown: (event, { api }) => api.pointerdown(event),
         pointerup: (event, { api }) => api.pointerend(event),
         pointercancel: (event, { api }) => api.pointerend(event),
+        // A node's drag holds the frame's capture, not one a finger's press
+        // gave what it was on.
+        lostpointercapture: (event, { api }) => {
+          if (event.target === event.currentTarget) api.pointerend(event)
+        },
         pointerleave: (_event, { api }) => api.pointerleave(),
         keydown: (event, { api }) => api.keydown(event),
       },

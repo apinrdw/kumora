@@ -11,12 +11,12 @@ import type { Scene, SceneLink } from "./map-scene"
 
 // How faint the rest is drawn: a label's and a link's opacity. A dot's is
 // `dotFill`'s (map-drawing.tsx).
-const LOWERED_LABEL = 0.6
-const LOWERED_LINK = 0.5
-// How much of what a raised link lacks in opacity it gains, so that a move
-// stays over an unchanged holding, and that over the Off list's; and its gain
-// in width, and a raised dot's in radius, in px.
-const RAISED_LINK = 0.5
+const LOWERED_LABEL = 0.25
+const LOWERED_LINK = 0.4
+// How much of what a raised link lacks in opacity it gains, so that each stays
+// over a fainter one; and its gain in width, and a raised dot's in radius, in
+// px.
+const RAISED_LINK = 0.8
 const RAISE_WIDTH = 1
 const RAISE_RADIUS = 2
 

@@ -4,12 +4,16 @@ import { Effect } from "effect"
 
 import {
   codePrinted,
+  dotDistance,
   dotRadius,
   labelOpacity,
   linkWidth,
   mapScene,
+  type Scene,
   tooltipText,
 } from "@/components/holder-map/map-scene"
+import { type Filter, shownNodes } from "@/lib/holder-map-filters"
+import type { Layout } from "@/lib/holder-map-layout"
 import type { MapGraph, MapLink, MapNode } from "@/lib/holder-map-graph"
 
 const holder = (move: MapNode["move"]): MapNode => ({
@@ -22,14 +26,16 @@ const holder = (move: MapNode["move"]): MapNode => ({
   },
   name: "PT PERINTIS TRINITI PROPERTI TBK",
   label: "PT PERINTIS TRINITI PROPERTI…",
-  inside: "CP",
+  inside: undefined,
   band: "5%",
   origin: "local",
   investorType: "CP",
   stakeHundredths: 1234,
   shares: 1_000_000,
+  value: undefined,
   radius: 10,
   focus: false,
+  hop: 1,
   offList: move?.kind === "off list",
   move,
   labelled: true,
@@ -48,6 +54,16 @@ describe("tooltipText", () => {
         "Local · Corporate",
         "Down −0.77%",
       ])
+    })
+  )
+
+  it.effect("names a holding's value beside its stake", () =>
+    Effect.gen(function* () {
+      const text = yield* tooltipText({
+        ...holder(undefined),
+        value: 135_400_000_000,
+      })
+      expect(text.split("\n")[1]).toBe("12.34% of TRUE · Rp135.4 B")
     })
   )
 
@@ -159,33 +175,39 @@ describe("mapScene", () => {
     ...holder(undefined),
     id: "stock:BSDE",
     kind: "stock",
+    hop: 0,
     name: "BSDE",
     label: "BSDE",
     inside: "BSDE",
     band: undefined,
     move: undefined,
     radius: 12,
+    focus: true,
     labelled: false,
   }
   const custodian: MapNode = {
     ...stock,
     id: "custodian:YP",
     kind: "custodian",
+    hop: 3,
+    focus: false,
+    name: "MIRAE",
+    label: "MIRAE",
     inside: "YP",
   }
   const link = (
     id: string,
     target: string,
-    move: MapLink["move"],
-    width = 2
+    kind: MapLink["kind"],
+    source = stock.id
   ): MapLink => ({
     id,
-    source: stock.id,
+    source,
     target,
     band: "5%",
     stakeHundredths: 0,
-    width,
-    move,
+    width: 2,
+    kind,
   })
   const graph = {
     key: "stock:BSDE@2026-11-20",
@@ -199,75 +221,262 @@ describe("mapScene", () => {
           since: WibDate.make("2026-09-30"),
         }),
         id: "holder:LEFT",
-        inside: undefined,
         labelled: false,
       },
       { ...holder(undefined), id: "holder:ONE", band: "1%", origin: "foreign" },
       custodian,
+      { ...custodian, id: "custodian:CITI", inside: undefined },
     ],
     links: [
-      link("held", "holder:PERINTIS", "up"),
-      link("kept", "holder:ONE", "unchanged"),
-      link("through", "custodian:YP", undefined),
+      link("held", "holder:PERINTIS", "holding"),
+      link("kept", "holder:ONE", "holding"),
       link("left", "holder:LEFT", "off list"),
+      {
+        ...link("through", "holder:PERINTIS", "custodian", "custodian:YP"),
+        stakeHundredths: 50,
+      },
+      {
+        ...link("also", "holder:ONE", "custodian", "custodian:YP"),
+        stakeHundredths: 20,
+      },
     ],
   } satisfies MapGraph
   const layout = {
+    rings: [],
     positions: Object.fromEntries(
       graph.nodes.map(({ id }, at) => [id, { x: 40 * at, y: at }])
     ),
   }
-  const sceneOf = (showOffList: boolean) => mapScene(graph, layout, showOffList)
+  const sceneFor = Effect.fnUntraced(function* (
+    of: MapGraph,
+    on: Layout,
+    showOffList: boolean
+  ) {
+    const hidden = new Set<Filter>(showOffList ? [] : ["off list"])
+    return yield* mapScene(of, on, yield* shownNodes(of, hidden))
+  })
+  const sceneOf = (showOffList: boolean) => sceneFor(graph, layout, showOffList)
+
+  it.effect("hangs each node on what it fans out from, else on the focus", () =>
+    Effect.gen(function* () {
+      const hangs = (nodes: ReadonlyArray<{ id: string; hangs?: string }>) =>
+        Object.fromEntries(nodes.map(({ id, hangs: on }) => [id, on]))
+      const { nodes } = yield* sceneOf(true)
+      expect(hangs(nodes)).toEqual({
+        "stock:BSDE": undefined,
+        "holder:PERINTIS": "stock:BSDE",
+        "holder:LEFT": "stock:BSDE",
+        "holder:ONE": "stock:BSDE",
+        "custodian:YP": "holder:PERINTIS",
+        "custodian:CITI": "stock:BSDE",
+      })
+    })
+  )
 
   it.effect(
-    "places each node, coloured by its kind or origin and drawn by its band",
+    "places each node, shaped by its kind, coloured by it or its origin and drawn by its band",
     () =>
       Effect.gen(function* () {
         const { nodes } = yield* sceneOf(true)
         expect(
-          nodes.map(({ id, x, y, color, look, code }) => [
+          nodes.map(({ id, x, y, shape, color, look, code }) => [
             id,
             x,
             y,
+            shape,
             color,
             look,
             code,
           ])
         ).toEqual([
-          ["stock:BSDE", 0, 0, "var(--accent-primary)", "filled", "BSDE"],
-          ["holder:PERINTIS", 40, 1, "var(--origin-local)", "filled", "CP"],
+          [
+            "stock:BSDE",
+            0,
+            0,
+            "circle",
+            "var(--accent-primary)",
+            "filled",
+            "BSDE",
+          ],
+          [
+            "holder:PERINTIS",
+            40,
+            1,
+            "diamond",
+            "var(--origin-local)",
+            "filled",
+            undefined,
+          ],
           [
             "holder:LEFT",
             80,
             2,
+            "diamond",
             "var(--semantic-neutral)",
             "off list",
             undefined,
           ],
-          ["holder:ONE", 120, 3, "var(--origin-foreign)", "outlined", "CP"],
-          ["custodian:YP", 160, 4, "var(--semantic-warning)", "filled", "YP"],
+          [
+            "holder:ONE",
+            120,
+            3,
+            "diamond",
+            "var(--origin-foreign)",
+            "outlined",
+            undefined,
+          ],
+          [
+            "custodian:YP",
+            160,
+            4,
+            "hexagon",
+            "var(--semantic-warning)",
+            "filled",
+            "YP",
+          ],
+          [
+            "custodian:CITI",
+            200,
+            5,
+            "hexagon",
+            "var(--semantic-info)",
+            "filled",
+            undefined,
+          ],
         ])
       })
   )
 
   it.effect(
-    "draws the Off list's links under the custodians', under the held",
+    "hangs a node on what its hidden one hangs on, and the hidden the same",
+    () =>
+      Effect.gen(function* () {
+        // YP's holder, of the hop beyond PERINTIS.
+        const far: MapNode = {
+          ...holder(undefined),
+          id: "holder:FAR",
+          hop: 2,
+          band: undefined,
+        }
+        const of: MapGraph = {
+          ...graph,
+          nodes: [...graph.nodes, far],
+          links: [
+            ...graph.links,
+            link("far", far.id, "holding", "holder:PERINTIS"),
+            {
+              ...link("most", far.id, "custodian", "custodian:YP"),
+              stakeHundredths: 90,
+            },
+          ],
+        }
+        const on = {
+          rings: [],
+          positions: { ...layout.positions, [far.id]: { x: 7, y: 8 } },
+        }
+        const all = yield* mapScene(of, on, of.nodes)
+        expect(all.hidden).toEqual([])
+        expect(all.nodes.find(({ id }) => id === custodian.id)?.hangs).toBe(
+          far.id
+        )
+        const shown = of.nodes.filter((node) => node !== far)
+        const without = yield* mapScene(of, on, shown)
+        expect(without.hidden).toEqual([
+          { id: far.id, x: 7, y: 8, hangs: "holder:PERINTIS" },
+        ])
+        expect(without.nodes.find(({ id }) => id === custodian.id)?.hangs).toBe(
+          "holder:PERINTIS"
+        )
+        expect(without.links.map(({ id }) => id)).not.toContain("far")
+      })
+  )
+
+  it.effect("keeps an Off list stock's own shape", () =>
+    Effect.gen(function* () {
+      const { nodes } = yield* sceneFor(
+        {
+          ...graph,
+          nodes: [
+            { ...stock, hop: 1, band: "5%", focus: false, offList: true },
+          ],
+        },
+        layout,
+        true
+      )
+      expect(
+        nodes.map(({ shape, look, color }) => [shape, look, color])
+      ).toEqual([["circle", "off list", "var(--semantic-neutral)"]])
+    })
+  )
+
+  it.effect(
+    "dashes the Off list's links and the custodians', and paints the faintest first",
     () =>
       Effect.gen(function* () {
         const { links } = yield* sceneOf(true)
-        expect(
-          links.map(({ id, color, opacity, dashed }) => [
-            id,
-            color,
-            opacity,
-            dashed,
-          ])
-        ).toEqual([
-          ["left", "var(--semantic-neutral)", 0.5, true],
-          ["through", "var(--semantic-warning)", 0.45, false],
-          ["held", "var(--semantic-up)", 0.85, false],
-          ["kept", "var(--text-muted)", 0.55, false],
+        expect(links.map(({ id, dashed }) => [id, dashed])).toEqual([
+          ["left", true],
+          // YP hangs on PERINTIS, by its heavier link.
+          ["also", true],
+          ["through", true],
+          ["held", false],
+          ["kept", false],
         ])
+        const of = (id: string) =>
+          links.find((each) => each.id === id)?.opacity ?? NaN
+        expect(of("held")).toBe(of("kept"))
+        expect(of("held")).toBeGreaterThan(of("through"))
+        expect(of("through")).toBeGreaterThan(of("also"))
+        expect(of("held")).toBeGreaterThan(of("left"))
+      })
+  )
+
+  // Beside the focus and its first hop, as many of the hop beyond as make up
+  // `count` drawn.
+  const named = Effect.fnUntraced(function* (
+    count: number,
+    showOffList = false
+  ) {
+    const first = graph.nodes.filter(({ hop }) => hop < 2)
+    const drawn = first.filter(({ offList }) => showOffList || !offList)
+    const nodes: Array<MapNode> = [
+      ...first,
+      ...Array.from({ length: count - drawn.length }, (_, at) => ({
+        ...custodian,
+        id: `custodian:${at}`,
+      })),
+    ]
+    const scene = yield* sceneFor(
+      { ...graph, nodes },
+      {
+        rings: [],
+        positions: Object.fromEntries(
+          nodes.map(({ id }, at) => [id, { x: at, y: 0 }])
+        ),
+      },
+      showOffList
+    )
+    return {
+      drawn: scene.nodes.length,
+      labelled: scene.nodes
+        .filter(({ labelled }) => labelled)
+        .map(({ id }) => id),
+    }
+  })
+
+  it.effect(
+    "names every node up to 300 drawn, and above that its first hop",
+    () =>
+      Effect.gen(function* () {
+        const all = yield* named(300)
+        expect([all.drawn, all.labelled.length]).toEqual([300, 300])
+        const most = yield* named(301)
+        expect(most.drawn).toBe(301)
+        expect(most.labelled).toEqual(["holder:PERINTIS", "holder:ONE"])
+        // The Off list counts only while it is shown.
+        const left = yield* named(300, true)
+        expect([left.drawn, left.labelled.length]).toEqual([300, 300])
+        expect((yield* named(301, true)).labelled).toEqual(most.labelled)
       })
   )
 
@@ -278,9 +487,9 @@ describe("mapScene", () => {
         const hidden = yield* sceneOf(false)
         expect(hidden.nodes.map(({ id }) => id)).not.toContain("holder:LEFT")
         expect(hidden.links.map(({ id }) => id)).not.toContain("left")
-        const partial = yield* mapScene(
+        const partial = yield* sceneFor(
           graph,
-          { positions: { "stock:BSDE": { x: 0, y: 0 } } },
+          { rings: [], positions: { "stock:BSDE": { x: 0, y: 0 } } },
           true
         )
         expect(partial.nodes.map(({ id }) => id)).toEqual(["stock:BSDE"])
@@ -288,12 +497,58 @@ describe("mapScene", () => {
       })
   )
 
+  it.effect("draws each ring with a node shown, and its label", () =>
+    Effect.gen(function* () {
+      const ringed = {
+        ...layout,
+        rings: [
+          { ring: "5%" as const, radius: 100 },
+          { ring: "1%" as const, radius: 180 },
+          { ring: "off list" as const, radius: 260 },
+        ],
+      }
+      const labels = (scene: Scene) => scene.rings.map(({ label }) => label)
+      const all = yield* sceneFor(graph, ringed, true)
+      expect(all.rings.map(({ id, x, y, label }) => [id, x, y, label])).toEqual(
+        [
+          ["ring 5%", 0, -100, "5% and above"],
+          ["ring 1%", 0, -180, "1% to 5%"],
+          ["ring off list", 0, -260, "Off list"],
+        ]
+      )
+      expect(labels(yield* sceneFor(graph, ringed, false))).toEqual([
+        "5% and above",
+        "1% to 5%",
+      ])
+      // Its label is drawn clear of the largest of its dots.
+      const five = graph.nodes.find(({ band }) => band === "5%")!
+      const sized = (id: string, radius: number) => ({ ...five, id, radius })
+      const { rings } = yield* sceneFor(
+        { ...graph, nodes: [sized("a", 9), sized("b", 30), sized("c", 4)] },
+        {
+          ...ringed,
+          positions: Object.fromEntries(
+            ["a", "b", "c"].map((id) => [id, { x: 0, y: 0 }])
+          ),
+        },
+        true
+      )
+      expect(rings[0]?.largest.radius).toBe(30)
+      const fewer = {
+        ...graph,
+        nodes: graph.nodes.filter(({ band }) => band !== "1%"),
+      }
+      expect(labels(yield* sceneFor(fewer, ringed, true))).toEqual([
+        "5% and above",
+        "Off list",
+      ])
+    })
+  )
+
   it.effect("names each node with its tooltip", () =>
     Effect.gen(function* () {
       const { nodes } = yield* sceneOf(true)
-      expect(nodes[0]?.text).toBe(
-        "BSDE\n12.34% held by PT PERINTIS TRINITI PROPERTI TBK"
-      )
+      expect(nodes[0]?.text).toBe("BSDE · focus stock")
     })
   )
 })
@@ -308,11 +563,25 @@ describe("sizes in px", () => {
     expect([dotRadius(stock, 4), dotRadius(other, 4)]).toEqual([48, 20])
   })
 
-  it("draws a link at least 0.5 px wide, and an Off list one always 1", () => {
+  it("draws a link at least 0.5 px wide, and a dashed one always 1", () => {
     const held = { width: 1, dashed: false }
     const left = { width: 1, dashed: true }
     expect([linkWidth(held, 0.25), linkWidth(held, 4)]).toEqual([0.5, 4])
     expect([linkWidth(left, 0.25), linkWidth(left, 4)]).toEqual([1, 1])
+  })
+
+  it("is picked by the edge of its shape, at any zoom", () => {
+    const at = (shape: "circle" | "diamond" | "hexagon", zoom: number) =>
+      dotDistance(
+        { shape, radius: 10, minRadius: 20 },
+        { x: 100, y: 100 },
+        { x: 115, y: 115 },
+        zoom
+      )
+    expect(at("circle", 1)).toBeCloseTo(21.21 - 20, 2)
+    expect(at("diamond", 1)).toBeCloseTo(21.21 - 14.14, 2)
+    expect(at("circle", 4)).toBeCloseTo(84.85 - 40, 2)
+    expect(at("diamond", 4)).toBeCloseTo(84.85 - 28.28, 2)
   })
 
   it("prints a code inside from 10 px", () => {

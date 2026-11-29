@@ -31,6 +31,22 @@ afterEach(() => {
 
 // The frame with a node in it, fitted, as the map draws it: `reached` hears
 // the clicks that reach the node.
+test("fits below what lies over its top", () => {
+  const { width, height } = FRAME
+  const view = mount(
+    mapCanvas,
+    {
+      extent: EXTENT,
+      size: { width, height },
+      over: { top: 50, corner: { width: 0, height: 0 } },
+    },
+    "<root><world></world></root>"
+  )
+  unmount = view.unmount
+  view.api.fit()
+  expect(view.state.viewport).toEqual({ x: 200, y: 125, zoom: 1.5 })
+})
+
 const mountMap = (extent: typeof EXTENT | undefined = EXTENT) => {
   const { width, height } = FRAME
   const view = mount(
@@ -52,8 +68,8 @@ const mountMap = (extent: typeof EXTENT | undefined = EXTENT) => {
   node.addEventListener("click", reached)
   view.api.fit()
   view.api.draw({
-    scene: { nodes: [], links: [] },
-    layout: { positions: {} },
+    scene: { rings: [], nodes: [], links: [] },
+    layout: { positions: {}, rings: [] },
     searched: undefined,
   })
   // A pointer event on the node, at (x, y) in the frame.

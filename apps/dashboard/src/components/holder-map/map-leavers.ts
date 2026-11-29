@@ -27,8 +27,8 @@ export const putUpLeavers = Effect.fnUntraced(function* (
   drawnOn: ReadonlyArray<MapParts>
 ) {
   const put = Effect.fnUntraced(function* (
-    kind: "node" | "code" | "label" | "link",
-    parts: "nodes" | "codes" | "labels" | "links",
+    kind: "circle" | "caption" | "node" | "code" | "label" | "link",
+    parts: "circles" | "captions" | "nodes" | "codes" | "labels" | "links",
     drawn: ReadonlyArray<{ readonly id: string }>
   ) {
     const copies = new Map<string, SVGElement>()
@@ -42,6 +42,8 @@ export const putUpLeavers = Effect.fnUntraced(function* (
     return copies
   })
   return {
+    circles: yield* put("circle", "circles", leaving.rings),
+    captions: yield* put("caption", "captions", leaving.rings),
     nodes: yield* put("node", "nodes", leaving.nodes),
     codes: yield* put("code", "codes", leaving.nodes),
     labels: yield* put("label", "labels", leaving.nodes),
