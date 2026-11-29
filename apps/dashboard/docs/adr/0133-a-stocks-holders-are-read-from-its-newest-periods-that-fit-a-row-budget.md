@@ -55,7 +55,7 @@ Undoing this means another bound on the read, such as reading by the selected pe
 Sites:
 
 - `apps/dashboard/src/components/k/bounded-rows.tsx`
-- `apps/dashboard/src/components/holder-map/holder-map.tsx`
+- `apps/dashboard/src/components/holder-map/side-panel.tsx`
 - `apps/dashboard/src/components/holder-moves/holder-moves.tsx`
 - `apps/dashboard/src/components/stocks/daily-holders.tsx`
 - `apps/dashboard/src/components/stocks/every-month.tsx`
