@@ -12,15 +12,23 @@ export function RefocusLink({
   to,
   children,
   className,
+  cut,
+  points,
 }: {
   to: Refocus
   children: ReactNode
   className?: string
+  // Whether its text may be cut off, as `pointing.ts` shows it whole.
+  cut?: boolean
+  // The map's node it is of, where its row is another's.
+  points?: string
 }) {
   return (
     <Link
       to="/holder-map"
       search={(previous) => Effect.runSync(refocused(previous, to))}
+      data-cut={cut ? "" : undefined}
+      data-points={points}
       className={cn("hover:underline", kFocus, className)}
     >
       {children}

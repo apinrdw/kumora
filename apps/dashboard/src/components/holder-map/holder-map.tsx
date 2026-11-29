@@ -21,6 +21,7 @@ import { dayDateLabel, monthLabel } from "@/lib/stock-page-display"
 
 import { FocusPicker } from "./focus-picker"
 import { HolderMapGraph } from "./holder-map-graph"
+import { makePointing, PointingContext } from "./pointing"
 import { RefocusLink } from "./refocus-link"
 import { Panel } from "./side-panel"
 import type { FocusListState } from "./use-focus-list"
@@ -68,7 +69,16 @@ const listedLine = Effect.fnUntraced(function* ({
   return `${held} ${holders.length === 1 ? "holder" : "holders"} · ${of} ${stocks.length === 1 ? "stock" : "stocks"}`
 })
 
-export function HolderMapPage({
+export function HolderMapPage(props: HolderMapPageProps) {
+  const [pointing] = useState(() => Effect.runSync(makePointing))
+  return (
+    <PointingContext value={pointing}>
+      <Page {...props} />
+    </PointingContext>
+  )
+}
+
+function Page({
   map,
   list,
   onRefocus,

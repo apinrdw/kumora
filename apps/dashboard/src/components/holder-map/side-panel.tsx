@@ -3,40 +3,35 @@
 // the custodians drawn, a custodian focus's book, and its Off list: a row of
 // every node the map draws but the focus.
 import { Link } from "@tanstack/react-router"
+import {
+  createTooltipController,
+  Tooltip,
+  TooltipContent,
+} from "@ui-sdk/react/tooltip"
 import type { WibDate } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
+import { useMemo, useState } from "react"
 
 import { BoundedRows } from "@/components/k/bounded-rows"
 import { KChip } from "@/components/k/chip"
 import { KEmptyState } from "@/components/k/empty-state"
-import { kCard, kFocus } from "@/components/k/styles"
+import { kCard, kFocus, kTooltip } from "@/components/k/styles"
 import {
-  Delta,
-  lotsChangeText,
   MoveChip,
   offListText,
-  percentChangeText,
   percentOf,
 } from "@/components/stocks/holder-cells"
-import { MOVEMENT } from "@/components/stocks/holder-movement"
-import { KSEI_TYPE_LABELS } from "@/domain/holdings"
 import { count, lotsOfShares } from "@/lib/format"
-import type {
-  BandSection,
-  CustodianBook,
-  FocusView,
-  MapHolder,
-} from "@/lib/holder-map"
-import {
-  BAND_TITLE,
-  type MapCustodian,
-  ORIGIN_LABEL,
-  type ShownMove,
-} from "@/lib/holder-map-graph"
-import { dayDateLabel, monthLabel } from "@/lib/stock-page-display"
+import type { CustodianBook, FocusView, MapHolder } from "@/lib/holder-map"
+import type { MapCustodian } from "@/lib/holder-map-graph"
+import { nodeId } from "@/lib/holder-map-ids"
+import { dayDateLabel } from "@/lib/stock-page-display"
 import type { HolderMapOffList } from "@/server/holdings/holder-map-schema"
 
+import { Band, BandTiles, periodLabel } from "./ladder"
+import { ShownMoveCell } from "./move-chip"
+import { usePanelPointing, usePoints } from "./pointing"
 import { RefocusLink } from "./refocus-link"
 
 // What a focus's heading says it is.
@@ -69,25 +64,6 @@ const emptyText = Effect.fnUntraced(function* (
   }
 })
 
-// A link's move as the side panel's chip shows it: Holder moves' chips,
-// and a crossing of 5% toned as the Up or Down it is.
-const SHOWN_MOVE: Record<
-  ShownMove,
-  { readonly label: string; readonly text: string; readonly chip: string }
-> = {
-  new: MOVEMENT.new,
-  up: MOVEMENT.up,
-  down: MOVEMENT.down,
-  transfer: MOVEMENT.transfer,
-  unchanged: MOVEMENT.unchanged,
-  "up into 5%": { ...MOVEMENT.up, label: "Up into 5%" },
-  "down out of 5%": { ...MOVEMENT.down, label: "Down out of 5%" },
-}
-
-// The period a band's report is of: a trading day or an above-1% month.
-const periodLabel = (band: BandSection["band"], date: WibDate) =>
-  band === "5%" ? dayDateLabel(date) : monthLabel(date)
-
 // The focus's side panel, which scrolls on its own beside the map.
 export function Panel({
   id,
@@ -108,6 +84,12 @@ export function Panel({
   showOffList: boolean
   onShowOffList: (shown: boolean) => void
 }) {
+  const [tooltip] = useState(() => createTooltipController<string>())
+  const pointing = usePanelPointing(tooltip)
+  const nodes = useMemo(
+    () => new Map(focus.graph.nodes.map((node) => [node.id, node])),
+    [focus]
+  )
   const empty =
     focus.kind === "custodian"
       ? focus.book.holders.length === 0
@@ -117,8 +99,9 @@ export function Panel({
     <section
       aria-labelledby="holder-map-focus"
       data-scroll-restoration-id={id}
+      {...pointing}
       className={cn(
-        "flex flex-col gap-4",
+        "@container flex flex-col gap-4",
         beside
           ? "bg-surface relative p-4 text-sm max-md:border-t md:overflow-y-auto md:overscroll-contain md:border-l"
           : cn(kCard, "w-full")
@@ -155,11 +138,20 @@ export function Panel({
         />
       ) : (
         <>
-          {focus.bands.map((band) => (
-            <Band key={band.band} band={band} day={day} focus={focus} />
-          ))}
           {focus.kind !== "custodian" && (
-            <Beyond holdings={focus.beyond} focus={focus.kind} />
+            <>
+              <BandTiles bands={focus.bands} focus={focus.kind} />
+              {focus.bands.map((band) => (
+                <Band
+                  key={band.band}
+                  band={band}
+                  day={day}
+                  focus={focus.kind}
+                  nodes={nodes}
+                />
+              ))}
+              <Beyond holdings={focus.beyond} focus={focus.kind} />
+            </>
           )}
           {focus.kind === "custodian" && <Book book={focus.book} />}
           <Custodians custodians={focus.custodians} focus={focus.kind} />
@@ -172,6 +164,14 @@ export function Panel({
         shown={showOffList}
         onShown={onShowOffList}
       />
+      <Tooltip controller={tooltip}>
+        <TooltipContent<string>
+          sideOffset={4}
+          className={cn(kTooltip, "pointer-events-none whitespace-pre-line")}
+        >
+          {(state) => state.payload}
+        </TooltipContent>
+      </Tooltip>
     </section>
   )
 }
@@ -220,27 +220,7 @@ function Book({ book }: { book: CustodianBook }) {
               {/* Decision: a page renders a list of stored rows through BoundedRows
                   (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md) */}
               <BoundedRows rows={book.holders}>
-                {(holder) => (
-                  <tr key={holder.key}>
-                    <th scope="row" className="text-left font-medium">
-                      <RefocusLink to={{ holder: holder.key }}>
-                        {holder.name}
-                      </RefocusLink>
-                    </th>
-                    <td className="text-right">
-                      <span className="flex flex-wrap justify-end gap-x-2">
-                        {holder.stocks.map((code) => (
-                          <RefocusLink key={code} to={{ stock: code }}>
-                            {code}
-                          </RefocusLink>
-                        ))}
-                      </span>
-                    </td>
-                    <td className="num text-right whitespace-nowrap">
-                      {Effect.runSync(lotsOfShares(holder.shares))}
-                    </td>
-                  </tr>
-                )}
+                {(holder) => <BookHolder key={holder.key} holder={holder} />}
               </BoundedRows>
             </tbody>
           </table>
@@ -257,30 +237,62 @@ function Book({ book }: { book: CustodianBook }) {
               {/* Decision: a page renders a list of stored rows through BoundedRows
                   (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md) */}
               <BoundedRows rows={book.stocks}>
-                {(stock) => (
-                  <tr key={stock.code}>
-                    <th scope="row" className="text-left font-normal">
-                      <div className="font-medium">
-                        <RefocusLink to={{ stock: stock.code }}>
-                          {stock.code}
-                        </RefocusLink>
-                      </div>
-                      <div className="mt-0.5 text-[12px] text-muted-foreground">
-                        {stock.issuerName ?? "Issuer unknown"}
-                      </div>
-                    </th>
-                    <td className="num text-right">{stock.holders}</td>
-                    <td className="num text-right whitespace-nowrap">
-                      {Effect.runSync(lotsOfShares(stock.shares))}
-                    </td>
-                  </tr>
-                )}
+                {(stock) => <BookStock key={stock.code} stock={stock} />}
               </BoundedRows>
             </tbody>
           </table>
         </div>
       </section>
     </>
+  )
+}
+
+const ROW = "data-on:bg-selected hover:bg-muted/50"
+
+function BookHolder({ holder }: { holder: CustodianBook["holders"][number] }) {
+  const points = usePoints(Effect.runSync(nodeId("holder", holder.key)))
+  return (
+    <tr {...points} className={ROW}>
+      <th scope="row" className="text-left font-medium">
+        <RefocusLink to={{ holder: holder.key }}>{holder.name}</RefocusLink>
+      </th>
+      <td className="text-right">
+        <span className="flex flex-wrap justify-end gap-x-2">
+          {holder.stocks.map((code) => (
+            <RefocusLink
+              key={code}
+              to={{ stock: code }}
+              points={Effect.runSync(nodeId("stock", code))}
+            >
+              {code}
+            </RefocusLink>
+          ))}
+        </span>
+      </td>
+      <td className="num text-right whitespace-nowrap">
+        {Effect.runSync(lotsOfShares(holder.shares))}
+      </td>
+    </tr>
+  )
+}
+
+function BookStock({ stock }: { stock: CustodianBook["stocks"][number] }) {
+  const points = usePoints(Effect.runSync(nodeId("stock", stock.code)))
+  return (
+    <tr {...points} className={ROW}>
+      <th scope="row" className="text-left font-normal">
+        <div className="font-medium">
+          <RefocusLink to={{ stock: stock.code }}>{stock.code}</RefocusLink>
+        </div>
+        <div className="mt-0.5 text-[12px] text-muted-foreground">
+          {stock.issuerName ?? "Issuer unknown"}
+        </div>
+      </th>
+      <td className="num text-right">{stock.holders}</td>
+      <td className="num text-right whitespace-nowrap">
+        {Effect.runSync(lotsOfShares(stock.shares))}
+      </td>
+    </tr>
   )
 }
 
@@ -312,18 +324,7 @@ function Custodians({
                 (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md) */}
             <BoundedRows rows={custodians}>
               {(custodian) => (
-                <tr key={custodian.id}>
-                  <th scope="row" className="text-left font-normal">
-                    <div className="font-medium">{custodian.name}</div>
-                    <div className="mt-0.5 text-[12px] text-muted-foreground">
-                      {custodian.broker ?? "No broker code"}
-                    </div>
-                  </th>
-                  <td className="num text-right">{custodian.holders}</td>
-                  <td className="num text-right whitespace-nowrap">
-                    {Effect.runSync(lotsOfShares(custodian.shares))}
-                  </td>
-                </tr>
+                <CustodianRow key={custodian.id} custodian={custodian} />
               )}
             </BoundedRows>
           </tbody>
@@ -333,79 +334,21 @@ function Custodians({
   )
 }
 
-function Band({
-  band,
-  day,
-  focus,
-}: {
-  band: BandSection
-  day: WibDate | undefined
-  focus: FocusView
-}) {
-  const title = BAND_TITLE[band.band]
-  const noun = focus.kind === "stock" ? "holder" : "stock"
-  const id = `band-${band.band === "5%" ? "5" : "1"}`
+function CustodianRow({ custodian }: { custodian: MapCustodian }) {
+  const points = usePoints(Effect.runSync(nodeId("custodian", custodian.id)))
   return (
-    <section aria-labelledby={id} className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h3 id={id} className="text-[15px] font-semibold">
-          {title}
-        </h3>
-        <p className="text-[13px] text-muted-foreground">
-          {Effect.runSync(count(band.holders.length, noun, `${noun}s`))} ·{" "}
-          {Effect.runSync(percentOf(band.totalHundredths))}
-          {band.date &&
-            ` · ${Effect.runSync(
-              band.band === "5%"
-                ? dayDateLabel(band.date)
-                : monthLabel(band.date)
-            )}`}
-        </p>
-      </div>
-      {band.holders.length === 0 ? (
-        <p className="text-[13px] text-muted-foreground">
-          No {noun} in this band.
-        </p>
-      ) : (
-        <div className="overflow-x-auto">
-          <table
-            aria-label={title}
-            className="w-full text-[13px] [&_td]:px-2 [&_td]:py-1.5 [&_td]:align-top [&_th]:px-2 [&_th]:py-1.5 [&_th]:align-top [&_tr]:border-b [&_tr]:border-border"
-          >
-            <thead className="[&_th]:font-medium [&_th]:whitespace-nowrap [&_th]:text-muted-foreground">
-              <tr>
-                <th scope="col" className="text-left">
-                  {focus.kind === "stock" ? "Holder" : "Stock"}
-                </th>
-                <th scope="col" className="text-left">
-                  Move
-                </th>
-                <th scope="col" className="text-right">
-                  % of listed
-                </th>
-                <th scope="col" className="text-right">
-                  Lots
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {/* Decision: a page renders a list of stored rows through BoundedRows
-                  (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md) */}
-              <BoundedRows rows={band.holders}>
-                {(holder) => (
-                  <HolderRow
-                    key={`${holder.code} ${holder.holder}`}
-                    holder={holder}
-                    day={day}
-                    focus={focus.kind}
-                  />
-                )}
-              </BoundedRows>
-            </tbody>
-          </table>
+    <tr {...points} className={ROW}>
+      <th scope="row" className="text-left font-normal">
+        <div className="font-medium">{custodian.name}</div>
+        <div className="mt-0.5 text-[12px] text-muted-foreground">
+          {custodian.broker ?? "No broker code"}
         </div>
-      )}
-    </section>
+      </th>
+      <td className="num text-right">{custodian.holders}</td>
+      <td className="num text-right whitespace-nowrap">
+        {Effect.runSync(lotsOfShares(custodian.shares))}
+      </td>
+    </tr>
   )
 }
 
@@ -434,19 +377,6 @@ function Beyond({
 }) {
   if (holdings.length === 0) return null
   const { title, columns } = BEYOND[focus]
-  const holderCell = (holding: MapHolder) => (
-    <RefocusLink to={{ holder: holding.holder }}>{holding.name}</RefocusLink>
-  )
-  const stockCell = (holding: MapHolder) => (
-    <>
-      <RefocusLink to={{ stock: holding.code }}>{holding.code}</RefocusLink>
-      <div className="mt-0.5 text-[12px] font-normal text-muted-foreground">
-        {holding.issuerName ?? "Issuer unknown"}
-      </div>
-    </>
-  )
-  const [near, far] =
-    focus === "stock" ? [holderCell, stockCell] : [stockCell, holderCell]
   return (
     <section aria-labelledby="beyond" className="flex flex-col gap-2">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -465,18 +395,11 @@ function Beyond({
                 (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md) */}
             <BoundedRows rows={holdings}>
               {(holding) => (
-                <tr key={`${holding.code} ${holding.holder}`}>
-                  <th scope="row" className="text-left font-medium">
-                    {near(holding)}
-                  </th>
-                  <td className="text-left font-medium">{far(holding)}</td>
-                  <td className="text-left">
-                    <ShownMoveCell holder={holding} />
-                  </td>
-                  <td className="num text-right whitespace-nowrap">
-                    {Effect.runSync(percentOf(holding.percentageHundredths))}
-                  </td>
-                </tr>
+                <BeyondRow
+                  key={`${holding.code} ${holding.holder}`}
+                  holding={holding}
+                  focus={focus}
+                />
               )}
             </BoundedRows>
           </tbody>
@@ -486,97 +409,49 @@ function Beyond({
   )
 }
 
-// A holding's row: a stock focus's holder, or a holder focus's stock,
-// each a link refocusing the map on it.
-function HolderRow({
-  holder,
-  day,
+// A holding of the hop beyond: its far end's row, its near end's link its own.
+function BeyondRow({
+  holding,
   focus,
 }: {
-  holder: MapHolder
-  day: WibDate | undefined
-  focus: FocusView["kind"]
+  holding: MapHolder
+  focus: "stock" | "holder"
 }) {
-  const meta =
-    focus === "stock"
-      ? [
-          holder.origin === undefined
-            ? "Origin unknown"
-            : ORIGIN_LABEL[holder.origin],
-          holder.investorType === undefined
-            ? "Type unknown"
-            : KSEI_TYPE_LABELS[holder.investorType],
-        ]
-      : [holder.issuerName ?? "Issuer unknown"]
+  const ends = {
+    holder: Effect.runSync(nodeId("holder", holding.holder)),
+    stock: Effect.runSync(nodeId("stock", holding.code)),
+  }
+  const points = usePoints(focus === "stock" ? ends.stock : ends.holder)
+  const holderCell = (
+    <RefocusLink to={{ holder: holding.holder }} points={ends.holder}>
+      {holding.name}
+    </RefocusLink>
+  )
+  const stockCell = (
+    <>
+      <RefocusLink to={{ stock: holding.code }} points={ends.stock}>
+        {holding.code}
+      </RefocusLink>
+      <div className="mt-0.5 text-[12px] font-normal text-muted-foreground">
+        {holding.issuerName ?? "Issuer unknown"}
+      </div>
+    </>
+  )
   return (
-    <tr>
-      <th scope="row" className="text-left font-normal">
-        <div className="font-medium">
-          {focus === "stock" ? (
-            <RefocusLink to={{ holder: holder.holder }}>
-              {holder.name}
-            </RefocusLink>
-          ) : (
-            <RefocusLink to={{ stock: holder.code }}>{holder.code}</RefocusLink>
-          )}
-        </div>
-        <div className="mt-0.5 text-[12px] text-muted-foreground">
-          {meta.join(" · ")}
-        </div>
-        {holder.gap && day !== undefined && (
-          <div className="text-warning mt-0.5 text-[12px]">
-            ≥5% at month-end, not on {Effect.runSync(dayDateLabel(day))}'s
-            above-5% list
-          </div>
-        )}
+    <tr {...points} className={ROW}>
+      <th scope="row" className="text-left font-medium">
+        {focus === "stock" ? holderCell : stockCell}
       </th>
+      <td className="text-left font-medium">
+        {focus === "stock" ? stockCell : holderCell}
+      </td>
       <td className="text-left">
-        <ShownMoveCell holder={holder} />
+        <ShownMoveCell holder={holding} />
       </td>
       <td className="num text-right whitespace-nowrap">
-        {Effect.runSync(percentOf(holder.percentageHundredths))}
-      </td>
-      <td className="num text-right whitespace-nowrap">
-        {Effect.runSync(lotsOfShares(holder.shares))}
+        {Effect.runSync(percentOf(holding.percentageHundredths))}
       </td>
     </tr>
-  )
-}
-
-// The chip of a holder's shown move, and under it what changed: a crossing's
-// other side, or the move's change in % and lots.
-function ShownMoveCell({ holder }: { holder: MapHolder }) {
-  const { label, text, chip } = SHOWN_MOVE[holder.shownMove]
-  const { crossing, move } = holder
-  return (
-    <div className="flex flex-col items-start gap-0.5">
-      <span
-        className={cn(
-          "inline-flex h-5 items-center rounded-full px-2 text-[11px] font-semibold whitespace-nowrap",
-          text,
-          chip
-        )}
-      >
-        {label}
-      </span>
-      {crossing?.kind === "up into 5%" && (
-        <div className="text-[12px] text-muted-foreground">
-          {Effect.runSync(percentOf(crossing.monthHundredths))} at month-end
-        </div>
-      )}
-      {crossing?.kind === "down out of 5%" && (
-        <div className="text-[12px] text-muted-foreground">
-          Off the above-5% list since{" "}
-          {Effect.runSync(dayDateLabel(crossing.since))}
-        </div>
-      )}
-      {crossing === undefined && move !== undefined && (
-        <>
-          <Delta value={move.percentageChange} text={percentChangeText} />
-          <Delta value={move.shareChange} text={lotsChangeText} />
-        </>
-      )}
-    </div>
   )
 }
 
@@ -660,8 +535,18 @@ function OffListRow({
   focus: FocusView["kind"]
 }) {
   const since = Effect.runSync(periodLabel(holder.band, holder.since))
+  const points = usePoints(
+    Effect.runSync(
+      focus === "holder"
+        ? nodeId("stock", holder.code)
+        : nodeId("holder", holder.holder)
+    )
+  )
   return (
-    <li className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border py-1.5 text-muted-foreground opacity-80 last:border-0">
+    <li
+      {...points}
+      className="data-on:bg-selected flex flex-wrap items-baseline justify-between gap-2 border-b border-border py-1.5 text-muted-foreground opacity-80 last:border-0 hover:bg-muted/50"
+    >
       <span className="font-medium">
         {focus !== "holder" && (
           <RefocusLink to={{ holder: holder.holder }}>

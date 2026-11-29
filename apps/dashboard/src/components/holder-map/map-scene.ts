@@ -197,6 +197,16 @@ const lookOf = (node: MapNode) =>
     node.offList ? "off list" : node.band === "1%" ? "outlined" : "filled"
   )
 
+// A node's dot but for its size.
+export const dotOf = Effect.fnUntraced(function* (node: MapNode) {
+  const kind = yield* mapKindOf(node)
+  return {
+    shape: KIND_SHAPE[kind],
+    look: yield* lookOf(node),
+    color: yield* colorOf(node, kind),
+  }
+})
+
 // A link's opacity, and its place in the order painted, the faintest first:
 // the Off list's, those of a node that hangs on another (`parentsOf`), the rest
 // of the hop beyond's and the custodians', and the focus's own.
@@ -271,9 +281,7 @@ export const mapScene = Effect.fnUntraced(function* (
       radius: node.radius,
       minRadius:
         kind !== "stock" ? 0 : node.focus ? FOCUS_CODE_RADIUS : CODE_RADIUS,
-      shape: KIND_SHAPE[kind],
-      look: yield* lookOf(node),
-      color: yield* colorOf(node, kind),
+      ...(yield* dotOf(node)),
       code: node.inside,
       label: node.label,
       labelled: node.labelled || shown.length <= LABELLED_TO,
