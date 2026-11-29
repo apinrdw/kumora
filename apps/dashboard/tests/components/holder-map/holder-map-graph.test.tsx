@@ -2383,10 +2383,21 @@ describe("HolderMapGraph's morph of a hub", () => {
     }
   )
 
+  test("a filter after a refocus of 400 nodes fades, as its end is the layout's", async () => {
+    const whole = hub(400)
+    // 1.7 + (0.1 - 1.7) is not 0.1.
+    mocks.layout = layoutOf(whole, 1.7)
+    await render(true, whole)
+    mocks.layout = layoutOf(whole, 0.1)
+    await render(true, whole)
+    await render(false, whole)
+    expect(host.querySelectorAll('[data-leaving="node"] > *')).toHaveLength(1)
+  })
+
   // DJONI's map with `size` nodes drawn, TRUE on the Off list.
   test.for([
-    [1_000, 0],
-    [1_001, 1],
+    [700, 0],
+    [701, 1],
   ] as const)(
     "the Off list toggle of %i nodes starts at %i, and its refit eases",
     { timeout: 20_000 },

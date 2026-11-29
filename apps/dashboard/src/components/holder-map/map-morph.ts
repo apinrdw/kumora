@@ -107,10 +107,14 @@ export const morphOf = Effect.fnUntraced(function* (
         .filter(([id]) => done < 1 || after.has(id))
         .map(([id, from, to]) => [
           id,
-          {
-            x: from.x + (to.x - from.x) * done,
-            y: from.y + (to.y - from.y) * done,
-          },
+          // Its end to the last bit, which the sum may round off: the next
+          // change would count it as a move.
+          done === 1
+            ? to
+            : {
+                x: from.x + (to.x - from.x) * done,
+                y: from.y + (to.y - from.y) * done,
+              },
         ])
     ),
     presence: new Map(

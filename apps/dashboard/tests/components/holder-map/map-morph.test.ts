@@ -165,6 +165,23 @@ describe("morphOf", () => {
     })
   )
 
+  it.effect("ends where the new scene has each node, to the last bit", () =>
+    Effect.gen(function* () {
+      const to = { x: 0.3, y: 2.3 }
+      const moved = [{ ...node("a", to.x), y: to.y }]
+      const before: Scene = { rings: [], nodes: [node("a", 0)], links: [] }
+      const scene: Scene = { rings: [], nodes: moved, links: [] }
+      const shown = new Map([["a", { x: 1.1, y: -7.7 }]])
+      const rest = { places: shown, presence: new Map<string, number>() }
+      const end = (yield* morphOf(before, rest, scene)).at(1)
+      expect(end.places.get("a")).toEqual(to)
+      // So what is hidden next only fades.
+      const none: Scene = { rings: [], nodes: [], links: [] }
+      expect((yield* morphOf(scene, end, scene)).change).toBe("none")
+      expect((yield* morphOf(scene, end, none)).change).toBe("fade")
+    })
+  )
+
   it.effect("leaves what was not yet in out of sight", () =>
     Effect.gen(function* () {
       const first = yield* morphOf(FIRST, REST, SECOND)

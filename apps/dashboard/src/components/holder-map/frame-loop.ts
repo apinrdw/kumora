@@ -23,16 +23,17 @@ export const EMPHASIS_EASE = 200
 // The most nodes drawn that each of these eases is run at; over it, it jumps.
 // The viewport's have none, but a glide that jumps takes its fit along. The
 // owner's, 29 Nov 2026, from `vp run bench:holder-map` on synthetic hubs, whose
-// figures are on apinrdw/kumora#777: about 30 frames a second, and at least 3
-// frames an ease with the CPU 4x slower. The bench's build
+// figures are on apinrdw/kumora#777 and #798: about 30 frames a second, and at
+// least 3 frames an ease with the CPU 4x slower. The bench's build
 // (apps/dashboard/bench/holder-map/vite.config.ts) rewrites its numbers by a
 // regex of this declaration.
 export const MOST_EASED = {
   // A new layout's, whose nodes glide.
   glide: 300,
   // A filter's, the Off list toggle's with them.
-  fade: 1_000,
-  // The hovered, focused or searched node's.
+  fade: 700,
+  // The hovered, focused or searched node's: the fade's by measurement, not by
+  // rule, as a fade draws leavers and an emphasis restyles what stays.
   emphasis: 700,
 } as const
 

@@ -207,7 +207,7 @@ const sized = (size: number): Scene => ({
 test.for([
   ["glide", 300],
   ["emphasis", 700],
-  ["fade", 1_000],
+  ["fade", 700],
 ] as const)(
   "a %s jumps when the old or the new scene has more than %i nodes",
   ([kind, most]) => {
