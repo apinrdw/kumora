@@ -1571,6 +1571,17 @@ describe("HolderMapGraph's emphasis", () => {
     expect(picture()).toEqual(rest)
   })
 
+  test("stays at rest when the pointer leaves a node before a frame", async () => {
+    holdFrames()
+    await render(true, bare)
+    await settle()
+    const rest = picture()
+    await hoverOn(BSDE)
+    await at("pointermove", NOWHERE)
+    await settle()
+    expect(picture()).toEqual(rest)
+  })
+
   // A write the same as the last makes a browser style its element again.
   test("writes only what the hover changes", async () => {
     await render(true, bare)
