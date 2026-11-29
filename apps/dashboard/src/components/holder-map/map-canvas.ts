@@ -77,6 +77,8 @@ type MapCanvasOptions = {
   tooltip?: TooltipController<string>
   // A node clicked, or pressed from the keyboard: whether it did anything.
   onActivate?: (id: string) => boolean
+  // The active node, as it changes.
+  onActive?: (id: string | null) => void
 }
 
 type MapCanvasState = {
@@ -85,8 +87,9 @@ type MapCanvasState = {
   goal: Viewport
   // The node with the tab stop.
   focused: string | null
-  // The node under the pointer or tapped, else the one focused from the
-  // keyboard: it is ringed, labelled, and shows its tooltip.
+  // The node under the pointer or tapped, else the side panel's, else the one
+  // focused from the keyboard: it is ringed and labelled, and shows its
+  // tooltip, the panel's none.
   active: string | null
 }
 
@@ -213,6 +216,7 @@ export const mapCanvas = definePrimitive({
     fitOn: "value",
     tooltip: "value",
     onActivate: "callback",
+    onActive: "callback",
   },
   live: ["viewport", "goal", "active"],
   state: (_options: MapCanvasOptions): MapCanvasState => ({
@@ -416,6 +420,10 @@ export const mapCanvas = definePrimitive({
     // next press.
     let tapped: string | null = null
     let keyed: string | null = null
+    // The node of the side panel's row that is hovered or focused.
+    let pointed: string | null = null
+    // The active node's, if it shows its tooltip.
+    let telling: string | null = null
 
     const tell = (node: SceneNode, el: Element) => {
       // Read as it opens and as it moves: the node's place on the page then.
@@ -425,7 +433,7 @@ export const mapCanvas = definePrimitive({
 
     // Shows the active node's tooltip; none of one being dragged.
     const show = () => {
-      const node = drawn?.byId.get(context.store.get().active ?? "")
+      const node = drawn?.byId.get(telling ?? "")
       const el = node && drawn?.parts.nodes.get(node.id)
       const dragged = drag.held() !== undefined
       if (node === undefined || el === undefined || dragged) {
@@ -435,15 +443,20 @@ export const mapCanvas = definePrimitive({
       tell(node, el)
     }
 
-    // Makes the node hovered, tapped or focused from the keyboard, in that
-    // order, the active one.
+    // Makes the node hovered, tapped, the side panel's or focused from the
+    // keyboard, in that order, the active one.
     const activate = () => {
       const { active: before } = context.store.get()
-      const active = hovered ?? tapped ?? keyed
-      if (active === before) return
-      context.store.set({ active })
-      emphasise()
-      show()
+      const told = telling
+      const own = hovered ?? tapped
+      const active = own ?? pointed ?? keyed
+      telling = own ?? (pointed === null ? keyed : null)
+      if (active !== before) {
+        context.store.set({ active })
+        emphasise()
+        context.options().onActive?.(active)
+      }
+      if (active !== before || telling !== told) show()
     }
 
     // The node a pointer at (x, y) on the page is on: the topmost dot under
@@ -625,7 +638,7 @@ export const mapCanvas = definePrimitive({
         const el = node && drawn.parts.nodes.get(node.id)
         if (
           el &&
-          node.id === context.store.get().active &&
+          node.id === telling &&
           node.text !== told &&
           context.options().tooltip?.isOpen()
         )
@@ -649,6 +662,7 @@ export const mapCanvas = definePrimitive({
         pointer = undefined
         hovered = null
         tapped = null
+        pointed = null
         keyed = id
         activate()
       },
@@ -659,6 +673,17 @@ export const mapCanvas = definePrimitive({
             withFocus = null
         })
         keyed = null
+        activate()
+      },
+      // The side panel's node, none once its row is left.
+      point(id: string | null) {
+        pointed = id
+        if (id !== null) {
+          // As the keyboard's, over a mouse left resting on the map.
+          pointer = undefined
+          hovered = null
+          tapped = null
+        }
         activate()
       },
       press(id: string, event: KeyboardEvent) {

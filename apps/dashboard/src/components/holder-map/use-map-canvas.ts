@@ -8,13 +8,15 @@
 import type { CanvasRect } from "@ui-sdk/core"
 import { usePrimitive } from "@ui-sdk/react/primitive"
 import { createTooltipController } from "@ui-sdk/react/tooltip"
-import { useLayoutEffect, useState } from "react"
+import { Effect } from "effect"
+import { useContext, useEffect, useLayoutEffect, useState } from "react"
 
 import type { Layout } from "@/lib/holder-map-layout"
 
 import { mapCanvas } from "./map-canvas"
 import type { Place } from "./map-paint"
 import type { Scene } from "./map-scene"
+import { PointingContext } from "./pointing"
 
 // The search and the view's buttons, over the map's top (holder-map.tsx,
 // holder-map-graph.tsx): to the line `top-15`, below which a fit shows the map.
@@ -46,6 +48,7 @@ export function useMapCanvas({
   readonly onActivate: ((id: string) => boolean) | undefined
 }) {
   const [tooltip] = useState(() => createTooltipController<string>())
+  const pointing = useContext(PointingContext)
   const canvas = usePrimitive(mapCanvas, {
     extent: size && extent,
     extentOver,
@@ -55,7 +58,18 @@ export function useMapCanvas({
     fitOn: [layout, showOffList],
     tooltip,
     onActivate,
+    onActive: (id) => pointing && Effect.runSync(pointing.mark(id)),
   })
+  useEffect(() => {
+    if (pointing === undefined) return
+    const point = () => canvas.api.point(pointing.row())
+    const stop = pointing.onRow(point)
+    point()
+    return () => {
+      stop()
+      Effect.runSync(pointing.mark(null))
+    }
+  }, [canvas, pointing])
   // Before the browser paints what React rendered.
   useLayoutEffect(
     () => canvas.api.draw(scene && layout && { scene, layout, searched }),

@@ -10,7 +10,11 @@ const HOLDER_MAP = `${DASHBOARD}/holder-map`
 const search = (page: Page) => page.getByRole("combobox", { name: "Focus" })
 
 const band = (page: Page, name: "5% and above" | "1% to 5%") =>
-  page.getByRole("table", { name }).locator("tbody tr")
+  page.getByRole("list", { name, exact: true }).getByRole("listitem")
+
+// The side panel's tile of a band.
+const tile = (page: Page, name: "5% and above" | "1% to 5%") =>
+  page.locator("dl > div").filter({ hasText: name })
 
 // The map, named by its focus and how many holders and Off list
 // holders it draws; never its pixels. Off list left out matches any, and
@@ -140,24 +144,28 @@ test.describe.serial("Holder map", () => {
       // in both reports, shows once, in the 5% band.
       await expect(band(page, "5% and above")).toHaveCount(2)
       await expect(band(page, "5% and above").nth(0)).toContainText(
-        /PT AGUNG PERKASA INVESTINDO\s*Local · Corporate.*52\.83%/
+        /52\.83%\s*PT AGUNG PERKASA INVESTINDO.*Local · Corporate · in \d+ stocks? · [\d.]+\s[BM]\sshares/
       )
       await expect(band(page, "5% and above").nth(1)).toContainText(
-        /PT PERINTIS TRINITI PROPERTI TBK\s*Local · Corporate.*6\.95%/
+        /6\.95%.*PT PERINTIS TRINITI PROPERTI TBK.*Local · Corporate/
       )
       await expect(band(page, "1% to 5%")).toHaveCount(2)
       await expect(band(page, "1% to 5%").nth(0)).toContainText(
-        /VALTOS GLOBALINDO PT\s*Local · Type unknown.*2\.72%/
+        /2\.72%.*VALTOS GLOBALINDO PT.*Local · Type unknown/
       )
       await expect(band(page, "1% to 5%").nth(1)).toContainText(
-        /VINCENT YO\s*Local · Individual.*1\.42%/
+        /1\.42%.*VINCENT YO.*Local · Individual/
       )
       await expect(
         page.getByRole("region", { name: "5% and above" })
-      ).toContainText("2 holders · 59.78% · 20 Nov 2026")
+      ).toContainText("20 Nov 2026")
+      await expect(tile(page, "5% and above")).toContainText(
+        /59\.78%\s*2 holders/
+      )
       await expect(
         page.getByRole("region", { name: "1% to 5%" })
-      ).toContainText("2 holders · 4.14% · Oct 2026")
+      ).toContainText("Oct 2026")
+      await expect(tile(page, "1% to 5%")).toContainText(/4\.14%\s*2 holders/)
     })
 
     test("draws the focus and its holders as a map with a legend", async ({
@@ -304,6 +312,106 @@ test.describe.serial("Holder map", () => {
       expect(await place()).toBe(0)
     })
 
+    test("lists each holding in two lines, wrapped on a phone, what a row cuts off in its tooltip", async ({
+      page,
+    }) => {
+      const rows = page.locator("section ol > li")
+      const heights = () =>
+        rows.evaluateAll((all) => all.map((row) => row.clientHeight))
+      const cut = () =>
+        rows
+          .locator("[data-cut]")
+          .evaluateAll((all) =>
+            all.flatMap(({ scrollWidth, clientWidth, textContent }) =>
+              scrollWidth > clientWidth ? [textContent] : []
+            )
+          )
+      await page.setViewportSize({ width: 1280, height: 800 })
+      await page.goto(`${HOLDER_MAP}?stock=BSDE&day=2026-11-20`)
+      await expect(mapOf(page, "BSDE", 7, 4, "1 other stock")).toBeVisible()
+      await expect(rows).toHaveCount(7)
+      // Two lines of 20 and 18 px, and the row's padding.
+      expect(Math.max(...(await heights()))).toBeLessThanOrEqual(52)
+      const [first] = await cut()
+      expect(first).toBeDefined()
+      const row = rows.filter({ hasText: first ?? "" }).first()
+      const tooltip = page.getByRole("tooltip")
+      await until(
+        async () => {
+          await page.mouse.move(4, 4)
+          await row.hover()
+        },
+        () => expect(tooltip).toContainText(first ?? "", { timeout: 1000 })
+      )
+      await page.mouse.move(4, 4)
+      await expect(tooltip).toHaveCount(0)
+
+      await page.setViewportSize({ width: 360, height: 740 })
+      await expect(mapOf(page, "BSDE", 7, 4, "1 other stock")).toBeVisible()
+      expect(await cut()).toEqual([])
+      expect(
+        await rows.evaluateAll((all) =>
+          all.filter(
+            ({ scrollWidth, clientWidth }) => scrollWidth > clientWidth
+          )
+        )
+      ).toEqual([])
+    })
+
+    test("emphasises a row's node, and marks a node's row, without scrolling the panel", async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 1280, height: 480 })
+      await page.goto(`${HOLDER_MAP}?stock=BSDE&day=2026-11-20`)
+      const map = mapOf(page, "BSDE", 7, 4, "1 other stock")
+      await expect(map).toBeVisible()
+      const ekacentra = nodeOf(map, /EKACENTRA/)
+      const telkom = nodeOf(map, /^TLKM · /)
+      const bpjs = nodeOf(map, new RegExp(BPJS))
+      const row = (name: string) =>
+        page.locator("section ol > li").filter({ hasText: name })
+      const lowered = (node: Locator) =>
+        expect(node).toHaveCSS("--lowered", "100%", { timeout: 1000 })
+      const full = (node: Locator) => expect(node).toHaveCSS("--lowered", "")
+      const panel = page.locator("[data-scroll-restoration-id]")
+      const place = () => panel.evaluate((el) => el.scrollTop)
+
+      await until(
+        async () => {
+          await page.mouse.move(4, 4)
+          await row("EKACENTRA").hover()
+        },
+        () => lowered(telkom)
+      )
+      await full(ekacentra)
+      // The row's own tooltip may show, not the map's.
+      await expect(page.getByText("25.63% of BSDE")).toHaveCount(0)
+      await page.mouse.move(4, 4)
+      await full(telkom)
+
+      // Focused from the keyboard.
+      await page.getByRole("link", { name: "Open stock page" }).focus()
+      await page.keyboard.press("Tab")
+      await expect(page.locator("section ol a:focus")).toHaveCount(1)
+      await lowered(telkom)
+      await page.keyboard.press("Shift+Tab")
+      await full(telkom)
+
+      // The other way round, though the row is out of the panel's view.
+      const before = await place()
+      await telkom.hover()
+      const beyond = page
+        .getByRole("table", { name: "Its holders' other stocks" })
+        .locator("tbody tr")
+      await expect(beyond).toHaveAttribute("data-on", "")
+      await expect(page.locator("[data-on]")).toHaveCount(1)
+      await lowered(ekacentra)
+      await bpjs.hover()
+      await expect(row(BPJS)).toHaveAttribute("data-on", "")
+      await expect(beyond).not.toHaveAttribute("data-on", "")
+      expect(await place()).toBe(before)
+    })
+
     test("goes from the search to the map to its side panel with Tab", async ({
       page,
     }) => {
@@ -388,7 +496,7 @@ test.describe.serial("Holder map", () => {
       // Perintis is down on 19 Nov; Agung holds as it did.
       await expect(band(page, "5% and above").nth(0)).toContainText("Unchanged")
       await expect(band(page, "5% and above").nth(1)).toContainText(
-        /Down\s*−0\.77%/
+        /−0\.77%.*Down.* lots/
       )
 
       // Panca left Sep's ≥1% list and Djoni Aug's.
@@ -587,7 +695,7 @@ test.describe.serial("Holder map", () => {
     }) => {
       await page.goto(`${HOLDER_MAP}?stock=TRUE&day=2026-06-25`)
       await expect(band(page, "1% to 5%").nth(0)).toContainText(
-        /PT PERINTIS TRINITI PROPERTI TBK.*≥5% at month-end, not on 25 Jun 2026's above-5% list/
+        /PT PERINTIS TRINITI PROPERTI TBK.*≥5% at month-end.*not on 25 Jun 2026's above-5% list/
       )
       await expect(band(page, "1% to 5%").nth(3)).not.toContainText(
         "≥5% at month-end"
@@ -734,14 +842,15 @@ test.describe.serial("Holder map", () => {
       // Its stocks in Oct's report, each with its issuer.
       await expect(band(page, "1% to 5%")).toHaveCount(2)
       await expect(band(page, "1% to 5%").nth(0)).toContainText(
-        /BSDE\s*BUMI SERPONG DAMAI Tbk.*2\.70%/
+        /2\.70%.*BSDE\s*BUMI SERPONG DAMAI Tbk/
       )
       await expect(band(page, "1% to 5%").nth(1)).toContainText(
-        /TLKM\s*TELKOM INDONESIA \(PERSERO\) Tbk.*2\.40%/
+        /2\.40%.*TLKM\s*TELKOM INDONESIA \(PERSERO\) Tbk/
       )
       await expect(
         page.getByRole("region", { name: "1% to 5%" })
-      ).toContainText("2 stocks · 5.10% · Oct 2026")
+      ).toContainText("Oct 2026")
+      await expect(tile(page, "1% to 5%")).toContainText(/2\s*stocks/)
       // BSDE's six other ≥1% holders and TLKM's four.
       await expect(
         page.getByRole("group", {
