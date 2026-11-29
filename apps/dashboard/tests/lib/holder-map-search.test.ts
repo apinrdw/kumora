@@ -342,6 +342,7 @@ describe("pickOf", () => {
       hops: [],
       custodians: [],
       issuers: [],
+      closes: [],
       offList: [
         {
           code: StockCode.make("TRUE"),
