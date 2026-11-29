@@ -163,6 +163,33 @@ describe("holderMapLayout", () => {
     })
   )
 
+  it.effect("puts a holding of no band on the 5% ring", () =>
+    Effect.gen(function* () {
+      const layout = yield* holderMapLayout({
+        nodes: [focus(), held("holder:A", undefined, 300)],
+        links: [],
+      })
+      expect(layout.rings.map(({ ring }) => ring)).toEqual(["5%"])
+    })
+  )
+
+  it.effect("keeps rings of large dots clear of each other", () =>
+    Effect.gen(function* () {
+      const layout = yield* holderMapLayout({
+        nodes: [
+          focus(),
+          held("holder:A", "5%", 900, { radius: 60 }),
+          held("holder:B", "1%", 400, { radius: 60 }),
+        ],
+        links: [],
+      })
+      expect(radiusOf(layout, "5%")).toBeGreaterThan(22 + 60)
+      expect(radiusOf(layout, "1%")).toBeGreaterThan(
+        radiusOf(layout, "5%") + 120
+      )
+    })
+  )
+
   it.effect("leaves no ring for an empty band", () =>
     Effect.gen(function* () {
       const ones = [held("holder:ONE", "1%", 200)]
@@ -269,11 +296,54 @@ describe("holderMapLayout", () => {
             link("custodian:BOTH", "holder:FAR", 50),
           ],
         })
+        for (const id of ["FAR", "OWN", "BOTH"])
+          expect(awayOf(layout, `custodian:${id}`)).toBeGreaterThan(
+            radiusOf(layout, "5%") + 20
+          )
         expect(apart(layout, "custodian:FAR", "stock:C")).toBeLessThan(20)
         // Its heavier link is the focus's own.
         expect(apart(layout, "custodian:BOTH", "stock:A")).toBeLessThan(20)
         expect(apart(layout, "custodian:OWN", "stock:A")).toBeLessThan(20)
       })
+  )
+
+  it.effect("fans by id from one of two links as heavy", () =>
+    Effect.gen(function* () {
+      const ids = ["A", "B", "C", "D"]
+      const both = [link("holder:B", "stock:X"), link("holder:C", "stock:X")]
+      for (const links of [both, [...both].reverse()]) {
+        const layout = yield* holderMapLayout({
+          nodes: [
+            focus(),
+            ...ids.map((id, at) => held(`holder:${id}`, "5%", 900 - at)),
+            beyond("stock:X"),
+          ],
+          links,
+        })
+        expect(apart(layout, "stock:X", "holder:B")).toBeLessThan(1)
+      }
+    })
+  )
+
+  it.effect("moves two fans apart by as little as they overlap", () =>
+    Effect.gen(function* () {
+      const ids = Array.from({ length: 24 }, (_, at) => at)
+      const stocks = ids.slice(0, 12).map((at) => `stock:${at}`)
+      const layout = yield* holderMapLayout({
+        nodes: [
+          focus(),
+          ...ids.map((at) => held(`holder:${at}`, "5%", 900 - at)),
+          ...stocks.map((id) => beyond(id)),
+        ],
+        // Six of each of two neighbours', at 75 and 90 degrees.
+        links: stocks.map((id, at) => link(`holder:${5 + (at % 2)}`, id)),
+      })
+      const turns = stocks.map((id) => turnOf(layout, id))
+      const mean = turns.reduce((sum, at) => sum + at, 0) / turns.length
+      expect(mean).toBeCloseTo(82.5)
+      for (const [at, turn] of turns.entries())
+        expect(turn < 82.5).toBe(at % 2 === 0)
+    })
   )
 
   it.effect("keeps a fan together round its node where there is room", () =>

@@ -1337,6 +1337,14 @@ describe("HolderMapGraph's morph", () => {
       expect(ringEls().map(opacityOf)).toEqual([0, 0])
       await pass(1_000)
       expect(ringEls().map(opacityOf)).toEqual([1, 1])
+      // Toggled again mid-fade, it comes back from what is shown.
+      await render(false)
+      await pass(32)
+      const part = opacityOf(host.querySelector('[data-leaving="circle"] > *'))
+      expect(part).toBeLessThan(1)
+      await render(true)
+      expect(ringEls().map(opacityOf)).toEqual([part, part])
+      expect(part).toBeGreaterThan(0)
     })
 
     test("reverses from what is shown, toggled again mid-fade", async () => {

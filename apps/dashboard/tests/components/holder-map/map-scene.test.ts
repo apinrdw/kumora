@@ -316,6 +316,20 @@ describe("mapScene", () => {
         "5% and above",
         "1% to 5%",
       ])
+      // Its label is drawn clear of the largest of its dots.
+      const five = graph.nodes.find(({ band }) => band === "5%")!
+      const sized = (id: string, radius: number) => ({ ...five, id, radius })
+      const { rings } = yield* mapScene(
+        { ...graph, nodes: [sized("a", 9), sized("b", 30), sized("c", 4)] },
+        {
+          ...ringed,
+          positions: Object.fromEntries(
+            ["a", "b", "c"].map((id) => [id, { x: 0, y: 0 }])
+          ),
+        },
+        true
+      )
+      expect(rings[0]?.largest.radius).toBe(30)
       const fewer = {
         ...graph,
         nodes: graph.nodes.filter(({ band }) => band !== "1%"),

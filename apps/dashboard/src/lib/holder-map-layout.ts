@@ -90,9 +90,12 @@ export interface Layout {
 
 const RINGS = ["5%", "1%", "off list"] as const
 
-// The gap between two dots of a ring, and between the dots of one ring and
-// those of the next, in layout units.
+// The gap between two dots of a ring, between two of the outer ring, whose
+// stocks are drawn no smaller than their codes however far out the map is
+// zoomed (map-scene.ts), and between the dots of one ring and those of the
+// next, in layout units.
 const DOT_GAP = 12
+const OUTER_GAP = 24
 const RING_GAP = 64
 // Room beyond the outermost dots for their labels, in layout units.
 const MARGIN = 40
@@ -262,7 +265,7 @@ const placeOuter = Effect.fnUntraced(function* (
   const away = new Map<string, number>()
   if (outer.length === 0) return { angle, away }
   const largest = yield* largestOf(outer)
-  const gap = 2 * largest + DOT_GAP
+  const gap = 2 * largest + OUTER_GAP
   const floor = edge + RING_GAP + largest
   // More rows as a ring at the floor would crowd, until they take more room
   // than a wider ring would.
@@ -291,8 +294,7 @@ const placeOuter = Effect.fnUntraced(function* (
   const around = [["", TOP] as const, ...angles]
     .map(([id, at]) => ({ at, nodes: fanOf(id) }))
     .filter(({ nodes }) => nodes.length > 0)
-    // Two fans at one angle, as rings' first nodes may be: by first node.
-    .sort((a, b) => a.at - b.at || byId(a.nodes[0]!, b.nodes[0]!))
+    .sort((a, b) => a.at - b.at)
   const runs = around.map(({ at, nodes }): Run => ({
     start: at - ((nodes.length - 1) / 2) * step,
     steps: nodes.length,
