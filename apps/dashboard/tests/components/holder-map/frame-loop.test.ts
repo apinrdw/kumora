@@ -142,6 +142,7 @@ test("paints at once outside a step", () => {
 
 // A scene of so many nodes, of which the limits read nothing else.
 const sized = (size: number): Scene => ({
+  rings: [],
   nodes: Array.from({ length: size }, (_, at) => ({
     id: `${at}`,
     x: at,

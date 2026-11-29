@@ -94,9 +94,30 @@ const Node = memo(function Node({ node }: { node: SceneNode }) {
 })
 
 // Where what leaves fades out (map-leavers.ts): React renders nothing in it.
-function Leavers({ of }: { of: "node" | "code" | "label" | "link" }) {
+function Leavers({
+  of,
+}: {
+  of: "circle" | "caption" | "node" | "code" | "label" | "link"
+}) {
   return <g data-leaving={of} aria-hidden className="pointer-events-none" />
 }
+
+const Circles = memo(function Circles({ scene }: { scene: Scene }) {
+  return (
+    <g
+      aria-hidden
+      className="pointer-events-none"
+      fill="none"
+      stroke="var(--border-strong)"
+      strokeDasharray="2 6"
+    >
+      <Leavers of="circle" />
+      {scene.rings.map(({ id }) => (
+        <circle key={id} data-circle={id} vectorEffect="non-scaling-stroke" />
+      ))}
+    </g>
+  )
+})
 
 const Links = memo(function Links({ scene }: { scene: Scene }) {
   return (
@@ -135,6 +156,21 @@ function Texts({ scene }: { scene: Scene }) {
 const TextRows = memo(function TextRows({ scene }: { scene: Scene }) {
   return (
     <>
+      <g
+        fontSize={11}
+        fill="var(--text-muted)"
+        stroke={SURFACE}
+        strokeWidth={3}
+        strokeLinejoin="round"
+        paintOrder="stroke"
+      >
+        <Leavers of="caption" />
+        {scene.rings.map(({ id, label }) => (
+          <text key={id} data-caption={id}>
+            {label}
+          </text>
+        ))}
+      </g>
       <g fontSize={10} fontWeight={650}>
         <Leavers of="code" />
         {scene.nodes.map(
@@ -162,7 +198,7 @@ const TextRows = memo(function TextRows({ scene }: { scene: Scene }) {
   )
 })
 
-// The scene's links, under its dots.
+// The scene's rings, under its links, under its dots.
 function World({ scene }: { scene: Scene }) {
   return usePart(
     mapCanvas,
@@ -171,6 +207,7 @@ function World({ scene }: { scene: Scene }) {
     {
       children: (
         <>
+          <Circles scene={scene} />
           <Links scene={scene} />
           <g>
             <Leavers of="node" />

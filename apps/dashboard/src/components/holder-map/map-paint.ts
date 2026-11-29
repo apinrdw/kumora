@@ -21,6 +21,7 @@ import {
   linkWidth,
   type Scene,
   type SceneNode,
+  type SceneRing,
 } from "./map-scene"
 
 // The radius a dot's circle is rendered at, in its own units, which its
@@ -36,9 +37,9 @@ export interface Place {
 // What a frame shows of a scene.
 export interface Frame {
   readonly zoom: number
-  // Where each node is drawn, by id.
+  // Where each node and ring is drawn, by id.
   readonly places: ReadonlyMap<string, Place>
-  // How far each node and link still fading is in, as a morph has it
+  // How far each of them and each link still fading is in, as a morph has it
   // (map-morph.ts).
   readonly presence: ReadonlyMap<string, number>
   readonly emphasis: Emphasis
@@ -47,10 +48,14 @@ export interface Frame {
 // What a frame writes to, by the attribute that names it: a node's is its
 // slot's, the rest `map-drawing.tsx`'s. A dot is in an SVG of its own.
 export interface MapParts {
+  // A ring's circle, and its label.
+  readonly circles: ReadonlyMap<string, SVGElement>
+  readonly captions: ReadonlyMap<string, SVGElement>
   readonly nodes: ReadonlyMap<string, SVGElement>
   readonly codes: ReadonlyMap<string, SVGElement>
   readonly labels: ReadonlyMap<string, SVGElement>
   readonly links: ReadonlyMap<string, SVGElement>
+  // The one round the active node.
   readonly ring: SVGElement | null
 }
 
@@ -61,6 +66,8 @@ const CODE_DROP = 3.5
 // The gap between a dot and its label's middle, and its ring, in px.
 const LABEL_GAP = 12
 const RING_GAP = 3
+// The gap between a ring's largest dot and the middle of its label, in px.
+const CAPTION_GAP = 10
 
 // The elements of `map` that carry `data-<key>`, by its value.
 const byKey = (map: Element, key: string) =>
@@ -76,6 +83,8 @@ const byKey = (map: Element, key: string) =>
 
 export const mapParts = Effect.fnUntraced(function* (map: Element) {
   return {
+    circles: yield* byKey(map, "circle"),
+    captions: yield* byKey(map, "caption"),
     nodes: yield* byKey(map, "node"),
     codes: yield* byKey(map, "code"),
     labels: yield* byKey(map, "label"),
@@ -84,7 +93,7 @@ export const mapParts = Effect.fnUntraced(function* (map: Element) {
   } satisfies MapParts as MapParts
 })
 
-// The four helpers below are plain functions: a frame of `paintNodes` and
+// The helpers below are plain functions: a frame of `paintNodes` and
 // `paintLinks` calls them for each element, 3,000 nodes and links in 1.0 ms a
 // frame against 5.9 with an Effect each (Node, elements stubbed).
 
@@ -132,6 +141,27 @@ const placeDot = (
   const size = PLACED * scale
   write(el, "viewBox", `${-at.x * scale} ${-at.y * scale} ${size} ${size}`)
 }
+
+// Each of `rings`: its circle, and its label over its top.
+export const paintRings = (
+  parts: MapParts,
+  rings: ReadonlyArray<SceneRing>,
+  frame: Frame
+) =>
+  Effect.sync(() => {
+    const { zoom, places } = frame
+    for (const ring of rings) {
+      const { y } = places.get(ring.id) ?? ring
+      const presence = frame.presence.get(ring.id) ?? 1
+      const circle = parts.circles.get(ring.id)
+      write(circle, "r", `${-y}`)
+      writeOpacity(circle, presence)
+      const caption = parts.captions.get(ring.id)
+      const over = dotRadius(ring.largest, zoom) + CAPTION_GAP
+      write(caption, "y", `${y * zoom - over}`)
+      writeOpacity(caption, presence)
+    }
+  })
 
 // Each of `nodes`: its dot, its code and its label. A dot is scaled back from
 // the world's zoom, and a text is in a layer that isn't zoomed, so both keep

@@ -7,6 +7,7 @@ import { percentChangeText, percentOf } from "@/components/stocks/holder-cells"
 import { KSEI_TYPE_LABELS } from "@/domain/holdings"
 import { lotsOfShares } from "@/lib/format"
 import {
+  BAND_TITLE,
   type LinkMove,
   type MapGraph,
   type MapLink,
@@ -15,7 +16,7 @@ import {
   type NodeMove,
   ORIGIN_LABEL,
 } from "@/lib/holder-map-graph"
-import type { Layout } from "@/lib/holder-map-layout"
+import { type Layout, type Ring, ringOf } from "@/lib/holder-map-layout"
 import { dayDateLabel, monthLabel } from "@/lib/stock-page-display"
 
 // A dot prints its code or type inside only from this radius in px.
@@ -151,7 +152,19 @@ export interface SceneLink {
   readonly dashed: boolean
 }
 
+// A ring as drawn, round (0, 0): its place is its top, in layout units.
+export interface SceneRing {
+  readonly id: string
+  readonly x: 0
+  readonly y: number
+  readonly label: string
+  // The largest of its dots, which its label is drawn clear of.
+  readonly largest: Pick<SceneNode, "radius" | "minRadius">
+}
+
 export interface Scene {
+  // From the centre out.
+  readonly rings: ReadonlyArray<SceneRing>
   readonly nodes: ReadonlyArray<SceneNode>
   // In the order painted.
   readonly links: ReadonlyArray<SceneLink>
@@ -188,6 +201,42 @@ const strokeOf = ({ move }: MapLink) =>
           }
   )
 
+const RING_LABEL: Record<Ring, string> = {
+  ...BAND_TITLE,
+  "off list": MOVE_LABEL["off list"],
+}
+
+// The layout's rings that one of `nodes` is on.
+// Decision: the Holder map is laid out on band rings, by figures and ids alone
+// (apps/dashboard/docs/adr/0145-the-holder-map-is-laid-out-on-band-rings-by-figures-and-ids-alone.md)
+const ringsOf = Effect.fnUntraced(function* (
+  nodes: ReadonlyArray<MapNode>,
+  layout: Layout,
+  dots: ReadonlyMap<string, SceneNode>
+) {
+  const largest = new Map<Ring, SceneNode>()
+  for (const node of nodes) {
+    const ring = yield* ringOf(node)
+    const dot = dots.get(node.id)
+    if (ring === undefined || dot === undefined) continue
+    const known = largest.get(ring)
+    if (known === undefined || dot.radius > known.radius) largest.set(ring, dot)
+  }
+  const rings: Array<SceneRing> = []
+  for (const { ring, radius } of layout.rings) {
+    const dot = largest.get(ring)
+    if (dot === undefined) continue
+    rings.push({
+      id: `ring ${ring}`,
+      x: 0,
+      y: -radius,
+      label: RING_LABEL[ring],
+      largest: { radius: dot.radius, minRadius: dot.minRadius },
+    })
+  }
+  return rings
+})
+
 export const mapScene = Effect.fnUntraced(function* (
   graph: MapGraph,
   layout: Layout,
@@ -213,7 +262,8 @@ export const mapScene = Effect.fnUntraced(function* (
       text: yield* tooltipText(node),
     })
   }
-  const drawn = new Set(nodes.map(({ id }) => id))
+  const drawn = new Map(nodes.map((node) => [node.id, node]))
+  const rings = yield* ringsOf(graph.nodes, layout, drawn)
   const links: Array<SceneLink & { readonly order: number }> = []
   for (const link of graph.links) {
     if (!drawn.has(link.source) || !drawn.has(link.target)) continue
@@ -227,7 +277,7 @@ export const mapScene = Effect.fnUntraced(function* (
     })
   }
   links.sort((a, b) => a.order - b.order)
-  return { nodes, links } satisfies Scene as Scene
+  return { rings, nodes, links } satisfies Scene as Scene
 })
 
 // The sizes below are plain functions: a frame of `paintNodes` and

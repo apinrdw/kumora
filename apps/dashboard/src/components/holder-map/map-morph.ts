@@ -1,7 +1,7 @@
 // The Holder map's change from one scene to the next, a refocus's, a trading
 // day's or the Off list toggle's: a node of both glides from where it is
 // shown, what leaves fades out where it is, and what arrives fades in where it
-// is to be. It is the frame loop's to step (frame-loop.ts).
+// is to be; a ring does as a node. It is the frame loop's to step (frame-loop.ts).
 // Decision: ui-sdk's Canvas behaviours draw the Holder map as one SVG
 // (apps/dashboard/docs/adr/0144-ui-sdk-canvas-draws-the-holder-map-as-one-svg.md)
 import { Effect } from "effect"
@@ -9,8 +9,8 @@ import { Effect } from "effect"
 import type { Place } from "./map-paint"
 import type { Scene, SceneLink } from "./map-scene"
 
-// What a frame of a morph shows: where each node is, by id, and how far each
-// node and link still fading is in, from 0 to 1, by id. One not in `presence`
+// What a frame of a morph shows: where each node and ring is, by id, and how
+// far each of them and each link still fading is in, from 0 to 1, by id. One not in `presence`
 // is wholly there.
 export interface Shown {
   readonly places: ReadonlyMap<string, Place>
@@ -45,11 +45,13 @@ export const morphOf = Effect.fnUntraced(function* (
   shown: Shown,
   scene: Scene
 ) {
-  const before = new Set(was.nodes.map(({ id }) => id))
-  const after = new Set(scene.nodes.map(({ id }) => id))
+  const placed = [...scene.rings, ...scene.nodes]
+  const before = new Set([...was.rings, ...was.nodes].map(({ id }) => id))
+  const after = new Set(placed.map(({ id }) => id))
   const linkBefore = yield* byEnds(was.links)
   const linkAfter = yield* byEnds(scene.links)
   const leaving: Scene = {
+    rings: was.rings.filter(({ id }) => !after.has(id)),
     nodes: was.nodes.filter(({ id }) => !after.has(id)),
     links: [...linkBefore]
       .filter(([key]) => !linkAfter.has(key))
@@ -64,16 +66,16 @@ export const morphOf = Effect.fnUntraced(function* (
   const presenceOf = (id: string | undefined) =>
     id === undefined ? 0 : (shown.presence.get(id) ?? 1)
   const glides: Array<readonly [string, Place, Place]> = []
-  for (const { id, x, y } of scene.nodes) {
+  for (const { id, x, y } of placed) {
     glides.push([id, shown.places.get(id) ?? { x, y }, { x, y }])
     fade(id, presenceOf(before.has(id) ? id : undefined), 1)
   }
   for (const [key, { id }] of linkAfter)
     fade(id, presenceOf(linkBefore.get(key)?.id), 1)
-  for (const node of leaving.nodes) {
-    const at = shown.places.get(node.id) ?? node
-    glides.push([node.id, at, at])
-    fade(node.id, presenceOf(node.id), 0)
+  for (const each of [...leaving.rings, ...leaving.nodes]) {
+    const at = shown.places.get(each.id) ?? each
+    glides.push([each.id, at, at])
+    fade(each.id, presenceOf(each.id), 0)
   }
   for (const { id } of leaving.links) fade(id, presenceOf(id), 0)
 

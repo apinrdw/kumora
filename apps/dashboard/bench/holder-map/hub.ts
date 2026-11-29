@@ -26,6 +26,7 @@ const REST = {
   stakeHundredths: undefined,
   shares: undefined,
   focus: false,
+  hop: 2,
   offList: false,
   move: undefined,
   labelled: false,
@@ -54,6 +55,7 @@ export function hub(size: number, which: 0 | 1): Focus {
       inside: focusCode,
       radius: 26,
       focus: true,
+      hop: 0,
       labelled: true,
     },
   ]
@@ -65,6 +67,7 @@ export function hub(size: number, which: 0 | 1): Focus {
       ...REST,
       id: holderId(at),
       kind: "holder",
+      hop: 1,
       name: `HOLDER NUMBER ${key(at)} PT`,
       label: `HOLDER NUMBER ${key(at)}`,
       inside: "CP",

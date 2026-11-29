@@ -42,6 +42,7 @@ const link = (source: string, target: string): SceneLink => ({
 })
 // A holder of two stocks, one of them another's too.
 const scene: Scene = {
+  rings: [],
   nodes: ["centre", "one", "two", "far"].map(node),
   links: [link("centre", "one"), link("centre", "two"), link("two", "far")],
 }

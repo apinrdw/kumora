@@ -638,6 +638,29 @@ describe("holderMapView", () => {
       })
   )
 
+  it.effect("tells each node's hop, by which it is laid out", () =>
+    Effect.gen(function* () {
+      const view = yield* holderMapView({
+        ...read([link("5%", "A", 900), link("1%", "B", 300)]),
+        hops: [{ ...link("1%", "A", 200), code: StockCode.make("BSDE") }],
+        custodians: [through("A", "YP", 600_000)],
+        offList: [off("5%", "D", "2026-11-19")],
+      })
+      expect(
+        Object.fromEntries(
+          (view.focus?.graph.nodes ?? []).map(({ id, hop }) => [id, hop])
+        )
+      ).toEqual({
+        "stock:TRUE": 0,
+        "holder:A": 1,
+        "holder:B": 1,
+        "holder:D": 1,
+        "stock:BSDE": 2,
+        "custodian:YP": 3,
+      })
+    })
+  )
+
   it.effect(
     "draws a custodian focus linked to its holders, once each, and their stocks through it",
     () =>
@@ -706,19 +729,22 @@ describe("holderMapView", () => {
         // Its other custodians, not itself.
         expect(custodian?.custodians.map(({ id }) => id)).toEqual(["PD"])
         expect(
-          custodian?.graph.nodes.map(({ id, focus, labelled, refocus }) => [
-            id,
-            focus,
-            labelled,
-            refocus,
-          ])
+          custodian?.graph.nodes.map(
+            ({ id, focus, hop, labelled, refocus }) => [
+              id,
+              focus,
+              hop,
+              labelled,
+              refocus,
+            ]
+          )
         ).toEqual([
-          ["custodian:ZP", true, true, undefined],
-          ["holder:M", false, true, { holder: "M" }],
-          ["holder:T", false, true, { holder: "T" }],
-          ["stock:ASRI", false, false, { stock: "ASRI" }],
-          ["stock:ENRG", false, false, { stock: "ENRG" }],
-          ["custodian:PD", false, false, undefined],
+          ["custodian:ZP", true, 0, true, undefined],
+          ["holder:M", false, 1, true, { holder: "M" }],
+          ["holder:T", false, 1, true, { holder: "T" }],
+          ["stock:ASRI", false, 2, false, { stock: "ASRI" }],
+          ["stock:ENRG", false, 2, false, { stock: "ENRG" }],
+          ["custodian:PD", false, 3, false, undefined],
         ])
         expect(
           custodian?.graph.links.map(({ source, target, move }) => [

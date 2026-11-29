@@ -39,10 +39,12 @@ const link = (source: string, target: string): SceneLink => ({
 
 // A's map: B and C round it. B's map: A and D round it, A far off.
 const FIRST: Scene = {
+  rings: [],
   nodes: [node("a", 0), node("b", 100), node("c", -100)],
   links: [link("a", "b"), link("a", "c")],
 }
 const SECOND: Scene = {
+  rings: [],
   nodes: [node("b", 0), node("a", 0, 80), node("d", 40)],
   links: [link("b", "a"), link("b", "d")],
 }
@@ -119,6 +121,7 @@ describe("morphOf", () => {
     Effect.gen(function* () {
       const first = yield* morphOf(FIRST, REST, SECOND)
       const was = {
+        rings: [],
         nodes: [...SECOND.nodes, ...first.leaving.nodes],
         links: [...SECOND.links, ...first.leaving.links],
       }
@@ -132,6 +135,7 @@ describe("morphOf", () => {
   it.effect("tells a glide from a fade, and from no change", () =>
     Effect.gen(function* () {
       const without: Scene = {
+        rings: [],
         nodes: FIRST.nodes.filter(({ id }) => id !== "c"),
         links: FIRST.links.filter(({ target }) => target !== "c"),
       }
@@ -148,6 +152,7 @@ describe("morphOf", () => {
       const shown = first.at(0.25)
       // Back to the first: all it draws is in SECOND or leaving it.
       const was = {
+        rings: [],
         nodes: [...SECOND.nodes, ...first.leaving.nodes],
         links: [...SECOND.links, ...first.leaving.links],
       }

@@ -37,6 +37,7 @@ import {
   paintLinks,
   paintNodes,
   paintRing,
+  paintRings,
 } from "./map-paint"
 import { dotRadius, type Scene, type SceneNode } from "./map-scene"
 
@@ -101,7 +102,7 @@ type Drawn = Picture &
     readonly leavingParts: MapParts
   }
 
-const NOTHING: Scene = { nodes: [], links: [] }
+const NOTHING: Scene = { rings: [], nodes: [], links: [] }
 const UNSHOWN: Shown = { places: new Map(), presence: new Map() }
 
 // The viewport until the first fit.
@@ -312,6 +313,8 @@ export const mapCanvas = definePrimitive({
       if (drawn === undefined) return
       const frame = frameOf(drawn)
       const { parts, scene, byId, leaving, leavingParts } = drawn
+      Effect.runSync(paintRings(leavingParts, leaving.rings, frame))
+      Effect.runSync(paintRings(parts, scene.rings, frame))
       Effect.runSync(paintLinks(leavingParts, leaving, frame))
       Effect.runSync(paintNodes(leavingParts, leaving.nodes, frame))
       Effect.runSync(paintLinks(parts, scene, frame))
@@ -427,6 +430,7 @@ export const mapCanvas = definePrimitive({
       const laidOut = was?.layout !== layout
       const before = was
         ? {
+            rings: [...was.scene.rings, ...was.leaving.rings],
             nodes: [...was.scene.nodes, ...was.leaving.nodes],
             links: [...was.scene.links, ...was.leaving.links],
           }

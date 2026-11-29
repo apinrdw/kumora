@@ -42,6 +42,7 @@ class FakeWorker extends EventTarget {
     const request = this.queue.shift()
     if (request === undefined || this.terminated) return
     const layout: Layout = {
+      rings: [],
       positions: Object.fromEntries(
         request.graph.nodes.map(({ id }) => [id, { x: 0, y: 0 }])
       ),

@@ -80,6 +80,11 @@ export interface MapNode {
   // In layout units, following the stake.
   readonly radius: number
   readonly focus: boolean
+  // 0 the focus, 1 its own holdings and Off list, 2 the hop beyond, 3 a
+  // custodian: the ring it is laid out on.
+  // Decision: the Holder map is laid out on band rings, by figures and ids alone
+  // (apps/dashboard/docs/adr/0145-the-holder-map-is-laid-out-on-band-rings-by-figures-and-ids-alone.md)
+  readonly hop: 0 | 1 | 2 | 3
   // A holding the focus left: drawn faded and dashed, hidden by the Off
   // list toggle.
   readonly offList: boolean
@@ -246,6 +251,7 @@ const bare = Effect.fnUntraced(function* (
     shares: undefined,
     radius: BARE_RADIUS[kind],
     focus: false,
+    hop: kind === "custodian" ? 3 : 2,
     offList: false,
     move: undefined,
     labelled: false,
@@ -321,6 +327,7 @@ const offListNode = Effect.fnUntraced(function* (
     band: left.band,
     holding: { code: left.code, holderName: left.name },
     stakeHundredths: left.percentageHundredths,
+    hop: 1,
     offList: true,
     move: { kind: "off list", band: left.band, since: left.since },
   } satisfies MapNode as MapNode
@@ -501,6 +508,7 @@ const headOf = Effect.fnUntraced(function* (
     ...head,
     radius: FOCUS_RADIUS,
     focus: true,
+    hop: 0,
     labelled: true,
   } satisfies MapNode as MapNode
 })
@@ -535,6 +543,7 @@ const hopsGraph = Effect.fnUntraced(function* (
       if (holding !== undefined)
         nodes.push({
           ...(yield* heldNode(holding, near, issuers)),
+          hop: 1,
           labelled: true,
         })
     }
@@ -542,6 +551,7 @@ const hopsGraph = Effect.fnUntraced(function* (
     for (const holding of holdings) {
       nodes.push({
         ...(yield* heldNode(holding, near, issuers)),
+        hop: 1,
         labelled: true,
       })
       links.push(yield* holdingLink(holding, focus.kind))
@@ -568,7 +578,7 @@ export const graphOf = Effect.fnUntraced(function* (
 ): Effect.fn.Return<MapGraph> {
   const head = yield* headOf(input.focus, input.holdings, input.issuers)
   const { nodes, links } = yield* hopsGraph(head, input)
-  // The custodians after the rest, by id: the layout's stable order.
+  // The custodians after the rest, by id: a stable order.
   for (const custodian of [...input.custodians].sort((a, b) =>
     a.id.localeCompare(b.id)
   ))

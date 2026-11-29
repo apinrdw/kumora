@@ -8,6 +8,7 @@ import {
   labelOpacity,
   linkWidth,
   mapScene,
+  type Scene,
   tooltipText,
 } from "@/components/holder-map/map-scene"
 import type { MapGraph, MapLink, MapNode } from "@/lib/holder-map-graph"
@@ -30,6 +31,7 @@ const holder = (move: MapNode["move"]): MapNode => ({
   shares: 1_000_000,
   radius: 10,
   focus: false,
+  hop: 1,
   offList: move?.kind === "off list",
   move,
   labelled: true,
@@ -159,6 +161,7 @@ describe("mapScene", () => {
     ...holder(undefined),
     id: "stock:BSDE",
     kind: "stock",
+    hop: 0,
     name: "BSDE",
     label: "BSDE",
     inside: "BSDE",
@@ -171,6 +174,7 @@ describe("mapScene", () => {
     ...stock,
     id: "custodian:YP",
     kind: "custodian",
+    hop: 3,
     inside: "YP",
   }
   const link = (
@@ -213,6 +217,7 @@ describe("mapScene", () => {
     ],
   } satisfies MapGraph
   const layout = {
+    rings: [],
     positions: Object.fromEntries(
       graph.nodes.map(({ id }, at) => [id, { x: 40 * at, y: at }])
     ),
@@ -280,12 +285,46 @@ describe("mapScene", () => {
         expect(hidden.links.map(({ id }) => id)).not.toContain("left")
         const partial = yield* mapScene(
           graph,
-          { positions: { "stock:BSDE": { x: 0, y: 0 } } },
+          { rings: [], positions: { "stock:BSDE": { x: 0, y: 0 } } },
           true
         )
         expect(partial.nodes.map(({ id }) => id)).toEqual(["stock:BSDE"])
         expect(partial.links).toEqual([])
       })
+  )
+
+  it.effect("draws each ring with a node shown, and its label", () =>
+    Effect.gen(function* () {
+      const ringed = {
+        ...layout,
+        rings: [
+          { ring: "5%" as const, radius: 100 },
+          { ring: "1%" as const, radius: 180 },
+          { ring: "off list" as const, radius: 260 },
+        ],
+      }
+      const labels = (scene: Scene) => scene.rings.map(({ label }) => label)
+      const all = yield* mapScene(graph, ringed, true)
+      expect(all.rings.map(({ id, x, y, label }) => [id, x, y, label])).toEqual(
+        [
+          ["ring 5%", 0, -100, "5% and above"],
+          ["ring 1%", 0, -180, "1% to 5%"],
+          ["ring off list", 0, -260, "Off list"],
+        ]
+      )
+      expect(labels(yield* mapScene(graph, ringed, false))).toEqual([
+        "5% and above",
+        "1% to 5%",
+      ])
+      const fewer = {
+        ...graph,
+        nodes: graph.nodes.filter(({ band }) => band !== "1%"),
+      }
+      expect(labels(yield* mapScene(fewer, ringed, true))).toEqual([
+        "5% and above",
+        "Off list",
+      ])
+    })
   )
 
   it.effect("names each node with its tooltip", () =>

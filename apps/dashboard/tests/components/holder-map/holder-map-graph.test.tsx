@@ -21,7 +21,7 @@ import {
 // The layout the worker would give, set below: the focus at the centre,
 // each other node further out to the right.
 const mocks = vi.hoisted((): { layout: Layout | undefined } => ({
-  layout: { positions: {} },
+  layout: { positions: {}, rings: [] },
 }))
 
 vi.mock("@/components/holder-map/use-holder-map-layout", () => ({
@@ -74,6 +74,10 @@ const focus = Effect.runSync(
 
 const nodes = focus?.graph.nodes ?? []
 const LAYOUT: Layout = {
+  rings: [
+    { ring: "1%", radius: 100 },
+    { ring: "off list", radius: 200 },
+  ],
   positions: Object.fromEntries(
     nodes.map((node, at) => [node.id, { x: node.focus ? 0 : 100 * at, y: 0 }])
   ),
@@ -328,6 +332,7 @@ describe("HolderMapGraph's viewport", () => {
 
   test("refits on the toggle, though the Off list lies inside the rest", async () => {
     mocks.layout = {
+      rings: [],
       positions: Object.fromEntries(
         nodes.map(({ id, focus: centre, offList }) => [
           id,
@@ -347,7 +352,7 @@ describe("HolderMapGraph's viewport", () => {
   test("refits a new layout, though it spans the same", async () => {
     await render(true)
     await press("Zoom in")
-    mocks.layout = { positions: { ...LAYOUT.positions } }
+    mocks.layout = { ...LAYOUT }
     await render(true)
     expect(drawn()).toEqual(fits(nodes))
   })
@@ -538,6 +543,39 @@ describe("HolderMapGraph's drawing", () => {
     ).toBe(before?.replace(ids, ""))
   })
 
+  test("draws a dashed, labelled circle for each ring with a node shown", async () => {
+    const rings = () =>
+      [...host.querySelectorAll<SVGElement>("[data-circle]")].map((el) => {
+        const id = el.dataset["circle"]
+        const caption = host.querySelector(`[data-caption="${id}"]`)
+        return [
+          caption?.textContent,
+          Number(el.getAttribute("r")),
+          // Over the ring's top, clear of its dots, in px.
+          -Number(caption?.getAttribute("y")) > 100 * drawn().zoom,
+        ]
+      })
+    await render(true)
+    expect(rings()).toEqual([
+      ["1% to 5%", 100, true],
+      ["Off list", 200, true],
+    ])
+    const circle = host.querySelector("[data-circle]")
+    expect(
+      circle?.parentElement?.getAttribute("stroke-dasharray")
+    ).not.toBeNull()
+    expect(circle?.closest("[aria-hidden]")).not.toBeNull()
+    await render(false)
+    expect(rings()).toEqual([["1% to 5%", 100, true]])
+    const gap = () =>
+      -Number(host.querySelector("[data-caption]")?.getAttribute("y")) -
+      100 * drawn().zoom -
+      radiusOf(BSDE)
+    const before = gap()
+    await press("Zoom in")
+    expect(gap()).toBeCloseTo(before)
+  })
+
   test("links each node from end to end", async () => {
     await render(true)
     const { x } = LAYOUT.positions[BSDE] ?? {}
@@ -716,6 +754,7 @@ describe("HolderMapGraph's custodians", () => {
   ).focus
   beforeEach(() => {
     mocks.layout = {
+      rings: [],
       positions: {
         "stock:TRUE": { x: 0, y: 0 },
         "holder:DJONI": { x: -100, y: 0 },
@@ -764,6 +803,7 @@ describe("HolderMapGraph's keyboard", () => {
 
   test("moves by where the nodes are, with the tooltip on the one focused", async () => {
     mocks.layout = {
+      rings: [],
       positions: {
         [DJONI]: { x: 0, y: 0 },
         [BSDE]: { x: -100, y: 0 },
@@ -847,7 +887,7 @@ describe("HolderMapGraph's eases", () => {
     await press("Zoom in")
     await zooms()
     const { zoom } = drawn()
-    mocks.layout = { positions: { ...LAYOUT.positions } }
+    mocks.layout = { ...LAYOUT }
     await render(true)
     expect(drawn().zoom).toBe(zoom)
     glides(await zooms(), zoom, zoom / 1.5)
@@ -991,6 +1031,7 @@ const bsde = Effect.runSync(
   })
 ).focus
 const BSDE_LAYOUT: Layout = {
+  rings: [{ ring: "1%", radius: 200 }],
   positions: {
     [BSDE]: { x: 0, y: 0 },
     [DJONI]: { x: 0, y: 200 },
@@ -1117,6 +1158,25 @@ describe("HolderMapGraph's morph", () => {
       expect(leaving(kind)).toEqual([])
     expect(host.querySelectorAll("[opacity]")).toHaveLength(0)
     expect(drawn()).toEqual(fits(bsde?.graph.nodes ?? []))
+  })
+
+  test("grows a ring of both to its new place, fading the rest out", async () => {
+    const radius = () =>
+      Number(host.querySelector('[data-circle="ring 1%"]')?.getAttribute("r"))
+    await render(true)
+    await refocus()
+    await laidOut()
+    expect(radius()).toBe(100)
+    await pass(32)
+    await pass(64)
+    expect(radius()).toBeGreaterThan(100)
+    expect(radius()).toBeLessThan(200)
+    const gone = host.querySelector('[data-leaving="circle"] > *')
+    expect(opacityOf(gone)).toBeLessThan(1)
+    expect(gone?.getAttribute("r")).toBe("200")
+    await pass(1_000)
+    expect(radius()).toBe(200)
+    expect(host.querySelector('[data-leaving="circle"] > *')).toBeNull()
   })
 
   // Measured between React's changes and the painter's, the frame would have
@@ -1252,6 +1312,31 @@ describe("HolderMapGraph's morph", () => {
       await pass(1_000)
       expect(host.querySelectorAll("[opacity]")).toHaveLength(0)
       expect(drawn()).toEqual(fits(nodes))
+    })
+
+    test("fades the Off list's ring and its label with its nodes", async () => {
+      const ringEls = () =>
+        ["circle", "caption"].map((part) =>
+          host.querySelector(`[data-${part}="ring off list"]`)
+        )
+      await render(true)
+      expect(ringEls().map(opacityOf)).toEqual([1, 1])
+      await render(false)
+      await pass(32)
+      const fading = ["circle", "caption"].map((part) =>
+        host.querySelector(`[data-leaving="${part}"] > *`)
+      )
+      const shown = opacityOf(leaving("node")[0])
+      expect(shown).toBeLessThan(1)
+      expect(fading.map(opacityOf)).toEqual([shown, shown])
+      expect(fading[0]?.getAttribute("r")).toBe("200")
+      expect(fading[1]?.textContent).toBe("Off list")
+      await pass(1_000)
+      expect(ringEls()).toEqual([null, null])
+      await render(true)
+      expect(ringEls().map(opacityOf)).toEqual([0, 0])
+      await pass(1_000)
+      expect(ringEls().map(opacityOf)).toEqual([1, 1])
     })
 
     test("reverses from what is shown, toggled again mid-fade", async () => {
@@ -1473,6 +1558,7 @@ describe("HolderMapGraph's morph of a hub", () => {
       },
     }
   const layoutOf = (of: typeof focus, y: number): Layout => ({
+    rings: [],
     positions: Object.fromEntries(
       (of?.graph.nodes ?? []).map(({ id }, n) => [id, { x: 10 * n, y }])
     ),
@@ -1555,6 +1641,7 @@ describe("HolderMapGraph's morph of a hub", () => {
       )
       // Far out, so the toggle refits.
       mocks.layout = {
+        rings: [],
         positions: {
           ...layoutOf(whole, 0).positions,
           [TRUE]: { x: -5_000, y: 0 },
@@ -1876,6 +1963,7 @@ describe("HolderMapGraph's emphasis", () => {
     mocks.layout = undefined
     await render(true, bsde)
     mocks.layout = {
+      rings: [],
       positions: {
         [BSDE]: { x: 0, y: 0 },
         [DJONI]: { x: 100, y: 0 },
@@ -1916,6 +2004,7 @@ describe("HolderMapGraph's emphasis", () => {
       links: [],
     }
     mocks.layout = {
+      rings: [],
       positions: Object.fromEntries(
         graph.nodes.map(({ id }, index) => [id, { x: 100 * index, y: 0 }])
       ),
