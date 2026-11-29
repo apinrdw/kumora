@@ -1,7 +1,7 @@
 // The Holder map page (spec apinrdw/kumora#733; apinrdw/kumora#734,
 // #735, #736, #737, #738, #739): a stock, holder and custodian search and
 // an as-of day picker, then the focus's holdings as of one trading day,
-// drawn as a map above a side panel of two bands, each with its move, the
+// drawn as a map beside a side panel of two bands, each with its move, the
 // custodians drawn, and its Off list, or, with no focus, the stocks with
 // the most ≥1% holders. A stock focus's holdings are its holders, a holder
 // focus's its stocks, and a custodian focus's book its holders and stocks.
@@ -26,7 +26,7 @@ import {
 } from "@/components/stocks/holder-cells"
 import { MOVEMENT } from "@/components/stocks/holder-movement"
 import { KSEI_TYPE_LABELS } from "@/domain/holdings"
-import { count, lotsOfShares } from "@/lib/format"
+import { count, lotsOfShares, plain } from "@/lib/format"
 import type {
   BandSection,
   CustodianBook,
@@ -42,7 +42,7 @@ import {
   type Refocus,
   type ShownMove,
 } from "@/lib/holder-map-graph"
-import { pickOf, refocused } from "@/lib/holder-map-search"
+import { type FocusList, pickOf, refocused } from "@/lib/holder-map-search"
 import { dayDateLabel, monthLabel } from "@/lib/stock-page-display"
 import type { HolderMapOffList } from "@/server/holdings/holder-map-schema"
 
@@ -59,6 +59,13 @@ export type HolderMapPageProps = {
   showOffList: boolean
   onShowOffList: (shown: boolean) => void
 }
+
+// The focus whatever the day: what a refocus changes. It is read in a
+// selector (`Panel`), so it is encoded.
+const focusKey = (focus: FocusView) =>
+  Effect.sync(() =>
+    encodeURIComponent(focus.graph.nodes.find((node) => node.focus)?.id ?? "")
+  )
 
 // What a focus's heading says it is.
 const kindLabel = (focus: FocusView) =>
@@ -146,6 +153,16 @@ const datesLine = Effect.fnUntraced(function* (
   return parts.join(" · ")
 })
 
+// How many holders and stocks the search lists.
+const listedLine = Effect.fnUntraced(function* ({
+  holders,
+  stocks,
+}: FocusList) {
+  const held = yield* plain(holders.length)
+  const of = yield* plain(stocks.length)
+  return `${held} ${holders.length === 1 ? "holder" : "holders"} · ${of} ${stocks.length === 1 ? "stock" : "stocks"}`
+})
+
 export function HolderMapPage({
   map,
   list,
@@ -154,67 +171,127 @@ export function HolderMapPage({
   showOffList,
   onShowOffList,
 }: HolderMapPageProps) {
-  const shown = map.day ?? map.refused
   // The node a search highlighted, on the map it was picked on.
   const [searched, setSearched] = useState<{ map: string; node: string }>()
+  const focus = map.refused === undefined ? map.focus : undefined
   const graph = map.focus?.graph
+  const panel = focus && Effect.runSync(focusKey(focus))
+  const drawn =
+    focus !== undefined &&
+    Effect.runSync(mapDrawn(focus.graph.nodes, showOffList))
   return (
-    <div className="mx-auto flex w-full max-w-[1080px] flex-col gap-4 py-2">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex flex-col gap-1">
-          <h1 className="text-[22px] font-semibold tracking-tight">
-            Holder map
-          </h1>
-          {map.refused === undefined && (
-            <p className="text-[13px] text-muted-foreground">
-              {Effect.runSync(datesLine(map.day, map.month))}
-            </p>
-          )}
-        </div>
-        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-          {shown !== undefined && (
-            <DayPicker days={map.days} day={shown} onDay={onDay} />
-          )}
-          <FocusPicker
-            state={list}
-            className="w-full sm:w-80"
-            onPick={(match) => {
-              const pick = Effect.runSync(
-                pickOf(graph?.nodes, match, { showOffList })
-              )
-              if ("refocus" in pick) onRefocus(pick.refocus)
-              else if (graph !== undefined)
-                setSearched({ map: graph.key, node: pick.highlight })
-            }}
+    <div
+      data-edge-to-edge={drawn ? "" : undefined}
+      className={drawn ? DRAWN : UNDRAWN}
+    >
+      <PageHeader map={map} list={list} onDay={onDay} drawn={drawn} />
+      <search
+        className={
+          drawn
+            ? // Over the map's top left, short of its view buttons.
+              "z-10 col-start-1 row-start-2 m-3 w-[min(21rem,calc(100%-9.5rem))] self-start"
+            : "w-full sm:w-80"
+        }
+      >
+        <FocusPicker
+          state={list}
+          onPick={(match) => {
+            const pick = Effect.runSync(
+              pickOf(graph?.nodes, match, { showOffList })
+            )
+            if ("refocus" in pick) onRefocus(pick.refocus)
+            else if (graph !== undefined)
+              setSearched({ map: graph.key, node: pick.highlight })
+          }}
+        />
+      </search>
+      {drawn && (
+        <div className="col-start-1 row-start-2 min-h-0 min-w-0">
+          <HolderMapGraph
+            focus={focus}
+            showOffList={showOffList}
+            onRefocus={onRefocus}
+            searched={
+              searched?.map === focus.graph.key ? searched.node : undefined
+            }
+            onClearSearched={() => setSearched(undefined)}
           />
         </div>
-      </header>
+      )}
       {map.refused !== undefined ? (
         <Refused day={map.refused} />
-      ) : map.focus === undefined ? (
+      ) : focus === undefined || panel === undefined ? (
         <MostHeld map={map} />
       ) : (
-        <Focus
-          focus={map.focus}
+        // Another focus's starts at the top: a panel of its own, by an id of
+        // its own, as the router carries an id's scroll on to a new entry.
+        <Panel
+          key={panel}
+          id={panel}
+          focus={focus}
           day={map.day}
           month={map.month}
-          onRefocus={onRefocus}
+          beside={drawn}
           showOffList={showOffList}
           onShowOffList={onShowOffList}
-          searched={
-            searched?.map === map.focus.graph.key ? searched.node : undefined
-          }
-          onClearSearched={() => setSearched(undefined)}
         />
       )}
     </div>
   )
 }
 
+// The page's title, what the search lists, the bands' dates and the day picker.
+function PageHeader({
+  map,
+  list,
+  onDay,
+  drawn,
+}: Pick<HolderMapPageProps, "map" | "list" | "onDay"> & { drawn: boolean }) {
+  const shown = map.day ?? map.refused
+  return (
+    <header
+      className={cn(
+        "flex min-w-72 flex-1 flex-wrap items-center justify-between gap-x-3 gap-y-2",
+        drawn && "col-span-full border-b border-border px-4 py-2.5"
+      )}
+    >
+      <div className="flex flex-col gap-0.5">
+        <div className="flex flex-wrap items-baseline gap-x-3">
+          <h1 className="text-[22px] font-semibold tracking-tight">
+            Holder map
+          </h1>
+          {map.refused === undefined && list._tag === "Ready" && (
+            <p className="num text-[13px] text-muted-foreground">
+              {Effect.runSync(listedLine(list.list))}
+            </p>
+          )}
+        </div>
+        {map.refused === undefined && (
+          <p className="text-[13px] text-muted-foreground">
+            {Effect.runSync(datesLine(map.day, map.month))}
+          </p>
+        )}
+      </div>
+      {shown !== undefined && (
+        <DayPicker days={map.days} day={shown} onDay={onDay} />
+      )}
+    </header>
+  )
+}
+
+// The page with a map: the header, then the map beside its side panel in what
+// the shell leaves of the screen, or on a phone above it, where the map leaves
+// room to scroll the page past it.
+const DRAWN =
+  "grid grid-cols-1 grid-rows-[auto_max(12rem,calc(100svh-15rem-var(--banner-h,0px)))_auto] md:h-[calc(100svh-var(--header-h)-var(--banner-h,0px))] md:min-h-120 md:grid-cols-[minmax(0,1fr)_min(490px,45%)] md:grid-rows-[auto_minmax(0,1fr)]"
+// And with none: a column.
+const UNDRAWN =
+  "mx-auto flex w-full max-w-[1080px] flex-wrap items-center gap-x-2 gap-y-4 py-2"
+
 // A day asked for in the URL that has no above-5% report.
 function Refused({ day }: { day: WibDate }) {
   return (
-    <section className={kCard}>
+    <section className={cn(kCard, "w-full")}>
       <KEmptyState
         bare
         kind="no-data"
@@ -230,7 +307,7 @@ function MostHeld({ map }: { map: HolderMapView }) {
   return (
     <section
       aria-labelledby="most-held"
-      className={cn(kCard, "flex flex-col gap-3")}
+      className={cn(kCard, "flex w-full flex-col gap-3")}
     >
       <h2 id="most-held" className="text-[15px] font-semibold">
         Stocks with the most ≥1% holders
@@ -267,35 +344,41 @@ function MostHeld({ map }: { map: HolderMapView }) {
   )
 }
 
-function Focus({
+// The focus's side panel, which scrolls on its own beside the map.
+function Panel({
+  id,
   focus,
   day,
   month,
-  onRefocus,
+  beside,
   showOffList,
   onShowOffList,
-  searched,
-  onClearSearched,
 }: {
+  // Its focus's, by which the router restores its scroll.
+  id: string
   focus: FocusView
   day: WibDate | undefined
   month: WibDate | undefined
-  onRefocus: (refocus: Refocus) => void
+  // Whether a map is drawn.
+  beside: boolean
   showOffList: boolean
   onShowOffList: (shown: boolean) => void
-  searched: string | undefined
-  onClearSearched: () => void
 }) {
   const empty =
     focus.kind === "custodian"
       ? focus.book.holders.length === 0
       : focus.bands.every(({ holders }) => holders.length === 0)
   const nothing = Effect.runSync(emptyText(focus, day))
-  const drawn = Effect.runSync(mapDrawn(focus.graph.nodes, showOffList))
   return (
     <section
       aria-labelledby="holder-map-focus"
-      className={cn(kCard, "flex flex-col gap-4")}
+      data-scroll-restoration-id={id}
+      className={cn(
+        "flex flex-col gap-4",
+        beside
+          ? "bg-surface relative p-4 text-sm max-md:border-t md:overflow-y-auto md:overscroll-contain md:border-l"
+          : cn(kCard, "w-full")
+      )}
     >
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 id="holder-map-focus" className="text-[17px] font-semibold">
@@ -318,15 +401,6 @@ function Focus({
         <p role="note" className="text-[13px] text-muted-foreground">
           {`No above-1% report is parsed on or before ${Effect.runSync(dayDateLabel(day))}, so the map shows the 5% band only.`}
         </p>
-      )}
-      {drawn && (
-        <HolderMapGraph
-          focus={focus}
-          showOffList={showOffList}
-          onRefocus={onRefocus}
-          searched={searched}
-          onClearSearched={onClearSearched}
-        />
       )}
       {empty ? (
         <KEmptyState

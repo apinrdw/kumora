@@ -63,13 +63,16 @@ function Page() {
   }, [which, offList])
   return (
     <main style={{ padding: 24 }}>
-      <HolderMapGraph
-        focus={hubs[which]}
-        showOffList={offList}
-        onRefocus={() => undefined}
-        searched={undefined}
-        onClearSearched={() => undefined}
-      />
+      {/* 480 px, as the frame was when apinrdw/kumora#777 was measured. */}
+      <div style={{ height: "30rem" }}>
+        <HolderMapGraph
+          focus={hubs[which]}
+          showOffList={offList}
+          onRefocus={() => undefined}
+          searched={undefined}
+          onClearSearched={() => undefined}
+        />
+      </div>
     </main>
   )
 }

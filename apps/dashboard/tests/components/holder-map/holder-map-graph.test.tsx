@@ -83,15 +83,16 @@ const LAYOUT: Layout = {
   ),
 }
 
-// The frame's width, and the observer that tells the map of it.
+// The frame's size, and the observer that tells the map of it.
 let width = 800
+let height = 480
 const observers = new Set<() => void>()
 vi.stubGlobal(
   "ResizeObserver",
   class {
     private readonly notify: () => void
     constructor(callback: (entries: ReadonlyArray<object>) => void) {
-      this.notify = () => callback([{ contentRect: { width } }])
+      this.notify = () => callback([{ contentRect: { width, height } }])
     }
     observe() {
       observers.add(this.notify)
@@ -102,11 +103,11 @@ vi.stubGlobal(
     }
   }
 )
-const HEIGHT = 480
 
-const resize = (to: number) =>
+const resize = (to: number, tall = height) =>
   act(async () => {
     width = to
+    height = tall
     for (const notify of observers) notify()
   })
 
@@ -126,11 +127,11 @@ const fitted = (shown: ReadonlyArray<MapNode>) => {
   const extent = Effect.runSync(fitExtent(mocks.layout ?? LAYOUT, shown))
   const zoom = Math.min(
     width / (extent.right - extent.left),
-    HEIGHT / (extent.bottom - extent.top)
+    height / (extent.bottom - extent.top)
   )
   return {
     x: width / 2 - ((extent.left + extent.right) / 2) * zoom,
-    y: HEIGHT / 2 - ((extent.top + extent.bottom) / 2) * zoom,
+    y: height / 2 - ((extent.top + extent.bottom) / 2) * zoom,
     zoom,
   }
 }
@@ -151,11 +152,12 @@ beforeEach(() => {
   prefersReducedMotion(true)
   mocks.layout = LAYOUT
   width = 800
+  height = 480
   host = document.createElement("div")
   document.body.append(host)
   root = createRoot(host)
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
-    () => new DOMRect(0, 0, width, HEIGHT)
+    () => new DOMRect(0, 0, width, height)
   )
 })
 afterEach(async () => {
@@ -236,6 +238,33 @@ describe("HolderMapGraph's viewport", () => {
     await key("ArrowRight")
     await resize(700)
     expect(drawn()).toEqual(fits(nodes))
+  })
+
+  test("refits on a change of height until it is moved, then keeps its centre", async () => {
+    await render(true)
+    await resize(800, 900)
+    expect(drawn()).toEqual(fits(nodes))
+    await press("Zoom in")
+    const { x, y, zoom } = drawn()
+    await resize(800, 600)
+    expect(drawn()).toEqual({ x, y: expect.closeTo(y - 150), zoom })
+  })
+
+  test("folds its legend away", async () => {
+    await render(true)
+    const trigger = () =>
+      [...host.querySelectorAll("button")].find(
+        (each) => each.textContent === "Legend"
+      )
+    expect(trigger()?.getAttribute("aria-expanded")).toBe("true")
+    await act(async () => trigger()?.click())
+    expect(trigger()?.getAttribute("aria-expanded")).toBe("false")
+  })
+
+  test("starts with its legend folded where the map is narrow", async () => {
+    width = 360
+    await render(true)
+    expect(host.querySelector('[aria-expanded="true"]')).toBeNull()
   })
 
   // A mouse's pointer event at `x`.
@@ -465,7 +494,7 @@ describe("HolderMapGraph's drawing", () => {
     await render(true)
     const svg = host.querySelector('svg[role="group"]')
     expect(svg?.getAttribute("aria-label")).toBe(
-      "Holder map of DJONI: 1 stock and 1 Off list. The tables below list each."
+      "Holder map of DJONI: 1 stock and 1 Off list. The side panel lists each."
     )
     expect(nodeOf(BSDE).getAttribute("role")).toBe("button")
     expect(nodeOf(BSDE).getAttribute("aria-label")).toBe(
@@ -926,7 +955,7 @@ describe("HolderMapGraph's eases", () => {
     const from = drawn()
     const centre = () => {
       const { x, y, zoom } = drawn()
-      return [(width / 2 - x) / zoom, (HEIGHT / 2 - y) / zoom].map(rounded)
+      return [(width / 2 - x) / zoom, (height / 2 - y) / zoom].map(rounded)
     }
     const middle = centre()
     await press("Zoom in")
