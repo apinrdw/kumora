@@ -77,7 +77,6 @@ export const morphOf = Effect.fnUntraced(function* (
   }
   for (const { id } of leaving.links) fade(id, presenceOf(id), 0)
 
-  // Plain, as the frame loop's steps are: one call a frame.
   const at = (done: number): Shown => ({
     places: new Map(
       glides
