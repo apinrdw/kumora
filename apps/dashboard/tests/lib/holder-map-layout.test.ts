@@ -225,6 +225,40 @@ describe("holderMapLayout", () => {
     })
   )
 
+  it.effect("leaves the names of a ring and of the rings beside it room", () =>
+    Effect.gen(function* () {
+      const layoutOf = (count: number) =>
+        holderMapLayout({
+          nodes: [
+            focus(),
+            ...Array.from({ length: count }, (_, at) => [
+              held(`five:${at}`, "5%", 900 - at, { radius: 18 }),
+              held(`one:${at}`, "1%", 400 - at, { radius: 18 }),
+              held(`left:${at}`, "1%", 300 - at, { radius: 18, offList: true }),
+            ]).flat(),
+            beyond("stock:BSDE", { radius: 18 }),
+          ],
+          links: [link("five:0", "stock:BSDE")],
+        })
+      const few = yield* layoutOf(3)
+      expect(ringsOf(few)).toEqual([
+        ["5%", 150],
+        ["1%", 300],
+        ["off list", 380],
+      ])
+      expect(awayOf(few, "stock:BSDE")).toBeCloseTo(490)
+      const many = yield* layoutOf(30)
+      const between = (ring: string) => {
+        const one = placeOf(many, `${ring}:0`)
+        const next = placeOf(many, `${ring}:1`)
+        return Math.hypot(one.x - next.x, one.y - next.y)
+      }
+      expect(between("five")).toBeCloseTo(110)
+      expect(between("one")).toBeGreaterThanOrEqual(92)
+      expect(radiusOf(many, "1%")).toBeCloseTo(radiusOf(many, "5%") + 150)
+    })
+  )
+
   it.effect("lays out a focus alone", () =>
     Effect.gen(function* () {
       const layout = yield* holderMapLayout({ nodes: [focus()], links: [] })

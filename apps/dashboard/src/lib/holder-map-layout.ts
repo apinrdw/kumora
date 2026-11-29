@@ -91,15 +91,26 @@ export interface Layout {
 const RINGS = ["5%", "1%", "off list"] as const
 
 // The gap between two dots of a ring, between two of the outer ring, and
-// between the dots of one ring and those of the next, in layout units.
+// between the dots of one ring and those of the next, in layout units: the
+// least, for dots too large for the room below.
 const DOT_GAP = 12
-const OUTER_GAP = 36
-const RING_GAP = 64
+const OUTER_GAP = 64
+const RING_GAP = 40
+// How far out a ring is from the one inside it, or the first from the focus, and
+// how far apart two of its dots are, in layout units: room for the names under
+// the dots, but of the Off list's, which the owner's prototype leaves none.
+const FIRST_AWAY = 150
+const ROOM: Record<Ring, { readonly away: number; readonly apart: number }> = {
+  "5%": { away: FIRST_AWAY, apart: 110 },
+  "1%": { away: 150, apart: 92 },
+  "off list": { away: 80, apart: 0 },
+}
+const OUTER_AWAY = 110
 // How far apart two of the outer ring are at least, by its radius. Its stocks
 // are drawn no smaller than their codes, however far out the map is zoomed
 // (map-scene.ts), and the larger the ring the further out a fit is: so spaced,
 // none touch up to 460 nodes of the bench's hub (bench/holder-map/hub.ts) fitted
-// to a desktop's 950 by 840 px, 200 at 700 by 660 and 60 at 390 by 480.
+// to a desktop's 950 by 840 px, 200 at 700 by 660 and 90 at 390 by 480.
 const OUTER_SPACING = 0.09
 // Room beyond the outermost dots for their labels, in layout units.
 const MARGIN = 40
@@ -142,7 +153,8 @@ const largestOf = (nodes: ReadonlyArray<{ readonly radius: number }>) =>
 const roomFor = (count: number, gap: number) =>
   Effect.succeed(count < 2 ? 0 : gap / (2 * Math.sin(Math.PI / count)))
 
-// The bands' and the Off list's rings, and the radius all of it is within.
+// The bands' and the Off list's rings, the last one's radius, and the radius all
+// of it is within.
 const placeRings = Effect.fnUntraced(function* (graph: LayoutGraph) {
   const on = new Map<Ring, Array<LayoutNode>>()
   for (const node of graph.nodes) {
@@ -153,14 +165,18 @@ const placeRings = Effect.fnUntraced(function* (graph: LayoutGraph) {
   const aways = new Map<string, number>()
   const rings: Array<Layout["rings"][number]> = []
   let edge = yield* largestOf(graph.nodes.filter(({ hop }) => hop === 0))
+  let last: number | undefined
   for (const ring of RINGS) {
     const nodes = on.get(ring)
     if (nodes === undefined) continue
     const largest = yield* largestOf(nodes)
+    const { away, apart } = ROOM[ring]
     const radius = Math.max(
+      last === undefined ? FIRST_AWAY : last + away,
       edge + RING_GAP + largest,
-      yield* roomFor(nodes.length, 2 * largest + DOT_GAP)
+      yield* roomFor(nodes.length, Math.max(apart, 2 * largest + DOT_GAP))
     )
+    last = radius
     const step = TURN / nodes.length
     const { step: part, most } = STARTS[ring]
     const start = TOP + Math.min(part * step, most)
@@ -175,7 +191,7 @@ const placeRings = Effect.fnUntraced(function* (graph: LayoutGraph) {
     rings.push({ ring, radius })
     edge = radius + largest
   }
-  return { angles, aways, rings, edge }
+  return { angles, aways, rings, edge, last: last ?? 0 }
 })
 
 // What each outer node fans out from: the node at the other end of its
@@ -256,20 +272,20 @@ const spread = Effect.fnUntraced(function* (
   return apart
 })
 
-// The hop beyond's and the custodians' ring, outside `edge`: each in the fan of
-// its parent, the fans moved apart only as they overlap. Each next node is a
+// The hop beyond's and the custodians' ring, outside `edge` and the ring at
+// `last`: each in the fan of its parent, the fans moved apart only as they overlap. Each next node is a
 // step further round and a row further out, so a row's are several steps apart.
 const placeOuter = Effect.fnUntraced(function* (
   graph: LayoutGraph,
   angles: ReadonlyMap<string, number>,
-  edge: number
+  { edge, last: inside }: { readonly edge: number; readonly last: number }
 ) {
   const outer = graph.nodes.filter(({ hop }) => hop >= 2)
   const angle = new Map<string, number>()
   const away = new Map<string, number>()
   if (outer.length === 0) return { angle, away }
   const largest = yield* largestOf(outer)
-  const floor = edge + RING_GAP + largest
+  const floor = Math.max(inside + OUTER_AWAY, edge + RING_GAP + largest)
   const gap = Math.max(2 * largest + OUTER_GAP, OUTER_SPACING * floor)
   // More rows as a ring at the floor would crowd, until they take more room
   // than a wider ring would.
@@ -325,8 +341,8 @@ const placeOuter = Effect.fnUntraced(function* (
 export const holderMapLayout = Effect.fnUntraced(function* (
   graph: LayoutGraph
 ) {
-  const { angles, aways, rings, edge } = yield* placeRings(graph)
-  const outer = yield* placeOuter(graph, angles, edge)
+  const { angles, aways, rings, ...within } = yield* placeRings(graph)
+  const outer = yield* placeOuter(graph, angles, within)
   const positions: Record<string, { x: number; y: number }> = {}
   for (const { id } of graph.nodes) {
     const angle = angles.get(id) ?? outer.angle.get(id) ?? 0
