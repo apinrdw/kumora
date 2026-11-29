@@ -1,8 +1,8 @@
 // The Holder map's frame: ui-sdk's `createViewport` pans and zooms it (spec
 // apinrdw/kumora#770, "Kept where ui-sdk's defaults differ"). Its drag,
 // pinch and `+`/`-` are used as they are; what differs is held here: a
-// press waits for the click slop before it drags, a plain wheel zooms, and
-// `0` fits. A wheel, drag or pinch moves it at once; every other change of it
+// press waits for the click slop before it drags (map-gesture.ts), a plain
+// wheel zooms, and `0` fits. A wheel, drag or pinch moves it at once; every other change of it
 // eases (frame-loop.ts). Its nodes are one tab stop, and share one tooltip.
 // Decision: ui-sdk's Canvas behaviours draw the Holder map as one SVG
 // (apps/dashboard/docs/adr/0144-ui-sdk-canvas-draws-the-holder-map-as-one-svg.md)
@@ -21,11 +21,11 @@ import {
 import type { TooltipController } from "@ui-sdk/core/tooltip"
 import { Effect } from "effect"
 
-import { CLICK_SLOP } from "@/lib/bubble-drag"
 import type { Layout } from "@/lib/holder-map-layout"
 
 import { EASE, jumps, makeFrameLoop } from "./frame-loop"
 import { makeEmphasis, ringed } from "./map-emphasis"
+import { makeGesture } from "./map-gesture"
 import { putUpLeavers } from "./map-leavers"
 import { morphOf, type Shown } from "./map-morph"
 import {
@@ -66,19 +66,6 @@ type MapCanvasOptions = {
   // A node clicked, or pressed from the keyboard: whether it did anything.
   onActivate?: (id: string) => boolean
 }
-
-// The frame's one gesture: none; a press not yet past the click slop, which
-// may still be a click on a node; a drag or pinch, handed to the viewport,
-// and its pointers still down, each by its last event; or one just released,
-// whose click the frame swallows.
-type Gesture =
-  | { readonly _tag: "Idle" }
-  | { readonly _tag: "Pressed"; readonly press: PointerEvent }
-  | {
-      readonly _tag: "Moving"
-      readonly pointers: ReadonlyMap<number, PointerEvent>
-    }
-  | { readonly _tag: "Released" }
 
 type MapCanvasState = {
   // As shown, and where it is easing to: the same at rest.
@@ -195,8 +182,6 @@ const refits = Effect.fnUntraced(function* (
 const resized = (was: Size | undefined, now: Size) =>
   Effect.succeed(was?.width !== now.width || was.height !== now.height)
 
-const IDLE: Gesture = { _tag: "Idle" }
-
 export const mapCanvas = definePrimitive({
   name: "holder-map-canvas",
   options: {
@@ -226,9 +211,6 @@ export const mapCanvas = definePrimitive({
       minZoom: () => MIN_ZOOM,
       maxZoom: () => MAX_ZOOM,
     }
-    // Whether an ease, or a wheel, has moved the map since the gesture took
-    // hold of it.
-    let shifted = false
     // Whether the reader has moved the map since it was last fitted.
     let byReader = false
     // The viewport shown. What it is told it shows at once, from where an ease
@@ -251,7 +233,7 @@ export const mapCanvas = definePrimitive({
       // Nothing shown yet to ease from.
       const jump = drawn === undefined
       const step = (done: number) => {
-        shifted = true
+        Effect.runSync(gesture.shift)
         context.store.set({
           viewport: Effect.runSync(between(from, to, done)),
         })
@@ -275,7 +257,13 @@ export const mapCanvas = definePrimitive({
       Effect.runSync(ease.stop)
       context.store.set({ goal: viewport.get() })
     }
-    let gesture: Gesture = IDLE
+    const gesture = Effect.runSync(
+      makeGesture({
+        halt,
+        hold: (press) => viewport.pointerdown(press),
+        frame: () => context.element("root"),
+      })
+    )
 
     const fit = (details?: { reason: ViewportReason; event?: Event }) => {
       const { extent, size } = context.options()
@@ -293,7 +281,7 @@ export const mapCanvas = definePrimitive({
         viewport: Effect.runSync(recentred(shown, was, size)),
         goal: end,
       })
-      shifted = true
+      Effect.runSync(gesture.shift)
       if (ease.running()) easeTo(end)
     }
 
@@ -404,7 +392,7 @@ export const mapCanvas = definePrimitive({
     const hover = () => {
       hovered =
         pointer === undefined ||
-        gesture._tag === "Moving" ||
+        gesture.moving() ||
         (drawn?.gliding === true && morph.running())
           ? null
           : pick(pointer.x, pointer.y)
@@ -478,7 +466,7 @@ export const mapCanvas = definePrimitive({
       // Fitted at once, as the rest of it.
       if (large && laidOut) {
         Effect.runSync(ease.stop)
-        shifted = true
+        Effect.runSync(gesture.shift)
         context.store.set({ viewport: goal.get() })
       }
     }
@@ -507,51 +495,6 @@ export const mapCanvas = definePrimitive({
         hover()
       })
     )
-
-    // Hands the pointers pressed at `presses` to the viewport, which drags or
-    // pinches from where it is shown.
-    const grab = (presses: ReadonlyArray<PointerEvent>) => {
-      halt()
-      shifted = false
-      for (const press of presses) viewport.pointerdown(press)
-    }
-
-    // Ends the viewport's drag or pinch by `pointers`: it ends one only on
-    // its pointer's own end.
-    const cancel = (pointers: Iterable<number>) => {
-      for (const pointerId of pointers)
-        context
-          .element("root")
-          ?.dispatchEvent(new PointerEvent("pointercancel", { pointerId }))
-    }
-
-    // The drag or pinch with `event` its pointer's last.
-    const moved = (
-      pointers: ReadonlyMap<number, PointerEvent>,
-      event: PointerEvent
-    ): Gesture => ({
-      _tag: "Moving",
-      pointers: new Map([...pointers, [event.pointerId, event]]),
-    })
-
-    // Takes the drag or pinch up again from where it is shown, after an ease,
-    // as by a key or a refit, or a wheel moved the map in its hands: the viewport would
-    // drag it from where it was first held.
-    const regrab = (pointers: ReadonlyMap<number, PointerEvent>) => {
-      cancel(pointers.keys())
-      grab(
-        Array.from(
-          pointers.values(),
-          ({ pointerId, pointerType, clientX, clientY }) =>
-            new PointerEvent("pointerdown", {
-              pointerId,
-              pointerType,
-              clientX,
-              clientY,
-            })
-        )
-      )
-    }
 
     return {
       viewport,
@@ -645,7 +588,7 @@ export const mapCanvas = definePrimitive({
       wheel(event: WheelEvent) {
         if (context.options().extent === undefined) return
         halt()
-        shifted = true
+        Effect.runSync(gesture.shift)
         // A trackpad's pinch, which browsers send as Ctrl.
         if (event.ctrlKey || event.metaKey) {
           viewport.wheel(event)
@@ -663,90 +606,19 @@ export const mapCanvas = definePrimitive({
         tapped = null
         activate()
         if (context.options().extent === undefined) return
-        if (event.button !== 0) return
-        // A second finger makes the press or drag a pinch at once; the
-        // first finger, or a mouse, starts afresh.
-        if (!event.isPrimary && gesture._tag === "Pressed") {
-          const { press } = gesture
-          grab([press, event])
-          gesture = {
-            _tag: "Moving",
-            pointers: new Map([
-              [press.pointerId, press],
-              [event.pointerId, event],
-            ]),
-          }
-          return
-        }
-        if (!event.isPrimary && gesture._tag === "Moving") {
-          grab([event])
-          gesture = moved(gesture.pointers, event)
-          return
-        }
-        if (gesture._tag === "Moving") cancel(gesture.pointers.keys())
-        gesture = event.isPrimary ? { _tag: "Pressed", press: event } : IDLE
+        gesture.pointerdown(event)
       },
       pointermove(event: PointerEvent) {
-        const held = (event.buttons & 1) !== 0
-        if (gesture._tag === "Moving") {
-          const { pointers } = gesture
-          if (!pointers.has(event.pointerId)) return
-          if (held) {
-            if (shifted) regrab(pointers)
-            gesture = moved(pointers, event)
-            return
-          }
-          // The button came up where the frame never heard it.
-          cancel([event.pointerId])
-          return
-        }
-        if (gesture._tag !== "Pressed") return
-        const { press } = gesture
-        if (press.pointerId !== event.pointerId) return
-        if (!held) {
-          gesture = IDLE
-          return
-        }
-        const by = Math.hypot(
-          event.clientX - press.clientX,
-          event.clientY - press.clientY
-        )
-        if (by <= CLICK_SLOP) return
-        // It captures the pointer, so a press handed over before it is a
-        // drag would never click its node. It starts from the press, and
-        // hears this move too once it bubbles.
-        grab([press])
-        gesture = moved(new Map(), event)
-        hover()
+        if (gesture.pointermove(event)) hover()
       },
-      pointerend(event: PointerEvent) {
-        if (gesture._tag === "Pressed") {
-          if (gesture.press.pointerId === event.pointerId) gesture = IDLE
-          return
-        }
-        if (gesture._tag !== "Moving") return
-        const pointers = new Map(gesture.pointers)
-        pointers.delete(event.pointerId)
-        gesture =
-          pointers.size > 0
-            ? { _tag: "Moving", pointers }
-            : event.type === "pointerup"
-              ? { _tag: "Released" }
-              : IDLE
-      },
-      // A press not yet a drag isn't captured, so its pointerup may land
-      // outside the frame: it ends on leaving.
+      pointerend: (event: PointerEvent) => gesture.pointerend(event),
       pointerleave() {
-        if (gesture._tag === "Pressed") gesture = IDLE
+        gesture.pointerleave()
         pointer = undefined
         hover()
       },
       click(event: MouseEvent) {
-        if (gesture._tag === "Released") {
-          gesture = IDLE
-          event.stopPropagation()
-          return
-        }
+        if (gesture.click(event)) return
         if (drawn === undefined) return
         // A screen reader's click is on a node, at no point on the page.
         const on =

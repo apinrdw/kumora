@@ -9,6 +9,7 @@ Sites:
 - `apps/dashboard/src/components/holder-map/map-canvas.ts`
 - `apps/dashboard/src/components/holder-map/map-drawing.tsx`
 - `apps/dashboard/src/components/holder-map/map-emphasis.ts`
+- `apps/dashboard/src/components/holder-map/map-gesture.ts`
 - `apps/dashboard/src/components/holder-map/map-leavers.ts`
 - `apps/dashboard/src/components/holder-map/map-morph.ts`
 - `apps/dashboard/src/components/holder-map/map-paint.ts`
