@@ -17,7 +17,7 @@ import { useState } from "react"
 
 import { KButton, KIconButton } from "@/components/k/button"
 import { KInput } from "@/components/k/input"
-import { Pressed } from "@/components/market-bubbles/pressed"
+import { KSegmentedControl } from "@/components/k/segmented-control"
 import {
   ALERT_KIND_NAMES,
   alertLink,
@@ -153,7 +153,12 @@ function NewRule() {
           )
         })}
       </div>
-      <Pressed label="Scope" options={SCOPES} value={scope} onPick={setScope} />
+      <KSegmentedControl
+        label="Scope"
+        options={SCOPES}
+        value={scope}
+        onPick={setScope}
+      />
       {scope === "codes" && (
         <KInput
           label="Codes"
@@ -162,7 +167,7 @@ function NewRule() {
           onChange={(event) => setCodesText(event.target.value)}
         />
       )}
-      <Pressed
+      <KSegmentedControl
         label="Minimum value"
         options={MIN_VALUE_OPTIONS}
         value={minValue}

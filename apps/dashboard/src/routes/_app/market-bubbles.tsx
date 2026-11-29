@@ -28,7 +28,7 @@ import { KInput } from "@/components/k/input"
 import { KSelect } from "@/components/k/select"
 import { BubbleCanvas } from "@/components/market-bubbles/bubble-canvas"
 import { MarketStripBar } from "@/components/market-bubbles/market-strip-bar"
-import { Pressed } from "@/components/market-bubbles/pressed"
+import { KSegmentedControl } from "@/components/k/segmented-control"
 import { snapshotMap } from "@/components/market-bubbles/snapshot"
 import {
   useBubbleFrame,
@@ -357,7 +357,7 @@ function Controls({
         onValueChange={(colour) => onChange({ colour })}
         className="w-44"
       />
-      <Pressed
+      <KSegmentedControl
         label="Window"
         options={BUBBLE_WINDOWS.map((window) => ({
           value: window,
@@ -366,7 +366,7 @@ function Controls({
         value={view.window}
         onPick={(window) => onChange({ window })}
       />
-      <Pressed
+      <KSegmentedControl
         label="Codes shown"
         options={TOP_OPTIONS}
         value={view.top}

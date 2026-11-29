@@ -87,10 +87,10 @@ const sectorLabels = async (canvas: Locator) =>
     JSON.parse((await canvas.getAttribute("data-sector-labels")) ?? "{}")
   )
 
-const windowButton = (page: Page, name: string) =>
+const windowOption = (page: Page, name: string) =>
   page
-    .getByRole("group", { name: "Window" })
-    .getByRole("button", { name, exact: true })
+    .getByRole("radiogroup", { name: "Window" })
+    .getByRole("radio", { name, exact: true })
 
 test("the map draws the market's trades, keeps its view in the URL, and a click opens Market Live", async ({
   page,
@@ -132,21 +132,40 @@ test("the map draws the market's trades, keeps its view in the URL, and a click 
 
   const canvas = page.getByRole("img", { name: /^Market Bubbles:/ })
   await expect(canvas).toHaveAttribute("data-largest", code)
-  await expect(windowButton(page, "5m")).toHaveAttribute("aria-pressed", "true")
+  await expect(windowOption(page, "5m")).toBeChecked()
 
   // Each window keeps it, and lands in the URL; the default leaves it.
   for (const window of ["1m", "30s", "D"]) {
-    await windowButton(page, window).click()
+    await windowOption(page, window).click()
     await expect(page).toHaveURL(new RegExp(`[?&]window=${window}(&|$)`))
     await expect(canvas).toHaveAttribute("data-largest", code)
   }
   await page
-    .getByRole("group", { name: "Codes shown" })
-    .getByRole("button", { name: "Top 50" })
+    .getByRole("radiogroup", { name: "Codes shown" })
+    .getByRole("radio", { name: "Top 50" })
     .click()
   await expect(page).toHaveURL(/[?&]top=50(&|$)/)
-  await windowButton(page, "5m").click()
+  await windowOption(page, "5m").click()
   await expect(page).toHaveURL(`${DASHBOARD}${PAGE}?top=50`)
+
+  // The keyboard picks too: one tab stop in, the arrows move and pick.
+  await expect(windowOption(page, "5m")).toBeChecked()
+  await page.getByRole("combobox", { name: "Colour" }).focus()
+  await page.keyboard.press("Tab")
+  await expect(windowOption(page, "5m")).toBeFocused()
+  await page.keyboard.press("ArrowRight")
+  await expect(windowOption(page, "15m")).toBeFocused()
+  await expect(windowOption(page, "15m")).toBeChecked()
+  await expect(page).toHaveURL(/[?&]window=15m(&|$)/)
+  await page.keyboard.press("ArrowLeft")
+  await expect(page).toHaveURL(`${DASHBOARD}${PAGE}?top=50`)
+  await expect(windowOption(page, "5m")).toBeChecked()
+  await page.keyboard.press("Tab")
+  await expect(
+    page
+      .getByRole("radiogroup", { name: "Codes shown" })
+      .getByRole("radio", { name: "Top 50" })
+  ).toBeFocused()
 
   // Hovering shows its figures: Rp2.00 T of value, half of it bought over the
   // sold, so a delta of +50.00%.
@@ -184,14 +203,14 @@ test("a link's Top N leaves the URL when it is the device's default, and stays w
 }) => {
   await page.setViewportSize({ width: 1600, height: 1000 })
   const top = (n: string) =>
-    page.getByRole("group", { name: "Codes shown" }).getByRole("button", {
-      name: n,
-    })
+    page
+      .getByRole("radiogroup", { name: "Codes shown" })
+      .getByRole("radio", { name: n })
   await page.goto(`${DASHBOARD}${PAGE}?top=100&window=1m`)
   await expect(page).toHaveURL(`${DASHBOARD}${PAGE}?window=1m`)
-  await expect(top("Top 100")).toHaveAttribute("aria-pressed", "true")
+  await expect(top("Top 100")).toBeChecked()
   await page.goto(`${DASHBOARD}${PAGE}?top=50`)
-  await expect(top("Top 50")).toHaveAttribute("aria-pressed", "true")
+  await expect(top("Top 50")).toBeChecked()
   await expect(page).toHaveURL(`${DASHBOARD}${PAGE}?top=50`)
 })
 
@@ -412,29 +431,29 @@ test.describe("on a phone", () => {
   test("a link's Top 50 leaves the URL, and its Top 100 stays", async ({
     page,
   }) => {
-    const pressed = async (n: string) => {
+    const checked = async (n: string) => {
       await page.getByRole("button", { name: "Filters" }).tap()
-      const sheet = page.getByRole("dialog", { name: "Filters" })
+      const drawer = page.getByRole("dialog", { name: "Filters" })
       await expect(
-        sheet.getByRole("group", { name: "Codes shown" }).getByRole("button", {
-          name: n,
-        })
-      ).toHaveAttribute("aria-pressed", "true")
-      await sheet.getByRole("button", { name: "Close" }).tap()
-      await expect(sheet).toHaveCount(0)
+        drawer
+          .getByRole("radiogroup", { name: "Codes shown" })
+          .getByRole("radio", { name: n })
+      ).toBeChecked()
+      await drawer.getByRole("button", { name: "Close" }).tap()
+      await expect(drawer).toHaveCount(0)
     }
     const live = page.locator('[data-flow="live"]')
     await page.goto(`${DASHBOARD}${PAGE}?top=50`)
     await expect(live).toHaveCount(1)
     await expect(page).toHaveURL(`${DASHBOARD}${PAGE}`)
-    await pressed("Top 50")
+    await checked("Top 50")
     await page.goto(`${DASHBOARD}${PAGE}?top=100`)
     await expect(live).toHaveCount(1)
-    await pressed("Top 100")
+    await checked("Top 100")
     await expect(page).toHaveURL(`${DASHBOARD}${PAGE}?top=100`)
   })
 
-  test("the Filters sheet opens on Top 50, a tap shows a bubble's figures, a tap on another moves them, and a second tap opens Market Live", async ({
+  test("the Filters drawer opens on Top 50, a tap shows a bubble's figures, a tap on another moves them, and a second tap opens Market Live", async ({
     page,
   }) => {
     // Two sectors, and the second twice the first's radius, so the first's
@@ -462,26 +481,26 @@ test.describe("on a phone", () => {
     )
     relay.close()
 
-    // Every control is in the sheet, and the phone's Top 50 stays out of the
+    // Every control is in the drawer, and the phone's Top 50 stays out of the
     // URL.
     const canvas = page.getByRole("img", { name: /^Market Bubbles:/ })
     expect((await canvas.boundingBox())!.width).toBeGreaterThan(340)
     const find = async (code: string) => {
       await page.getByRole("button", { name: "Filters" }).tap()
-      const sheet = page.getByRole("dialog", { name: "Filters" })
+      const drawer = page.getByRole("dialog", { name: "Filters" })
       await expect(
-        sheet
-          .getByRole("group", { name: "Codes shown" })
-          .getByRole("button", { name: "Top 50" })
-      ).toHaveAttribute("aria-pressed", "true")
+        drawer
+          .getByRole("radiogroup", { name: "Codes shown" })
+          .getByRole("radio", { name: "Top 50" })
+      ).toBeChecked()
       await expect(
-        sheet.getByRole("combobox", { name: "Sector" })
+        drawer.getByRole("combobox", { name: "Sector" })
       ).toBeVisible()
-      await sheet
+      await drawer
         .getByRole("searchbox", { name: "Find a stock code" })
         .fill(code)
-      await sheet.getByRole("button", { name: "Close" }).tap()
-      await expect(sheet).toHaveCount(0)
+      await drawer.getByRole("button", { name: "Close" }).tap()
+      await expect(drawer).toHaveCount(0)
       await expect(canvas).toHaveAttribute("data-matches", "1")
       return settledAt(canvas, "data-match-at")
     }
