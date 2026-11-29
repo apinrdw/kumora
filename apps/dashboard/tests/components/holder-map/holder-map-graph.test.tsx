@@ -58,6 +58,7 @@ const focus = Effect.runSync(
     hops: [],
     custodians: [],
     issuers: [],
+    closes: [],
     offList: [
       {
         code: StockCode.make("TRUE"),
@@ -889,6 +890,7 @@ describe("HolderMapGraph's custodians", () => {
         },
       ],
       issuers: [],
+      closes: [],
       offList: [],
       offListCut: false,
       mostHeld: [],
@@ -1278,6 +1280,7 @@ const bsde = Effect.runSync(
     hops: [],
     custodians: [],
     issuers: [],
+    closes: [],
     offList: [],
     offListCut: false,
     mostHeld: [],
@@ -1872,6 +1875,7 @@ describe("HolderMapGraph's dragged nodes", () => {
       hops: [{ ...bsdeHolder("DJONI"), code: StockCode.make("TLKM") }],
       custodians: [],
       issuers: [],
+      closes: [],
       offList: [
         {
           code: StockCode.make("BSDE"),

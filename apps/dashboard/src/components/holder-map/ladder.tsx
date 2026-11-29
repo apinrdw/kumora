@@ -13,7 +13,7 @@ import {
   percentOf,
 } from "@/components/stocks/holder-cells"
 import { KSEI_TYPE_LABELS } from "@/domain/holdings"
-import { count, plain, shares } from "@/lib/format"
+import { count, plain, rupiah, shares } from "@/lib/format"
 import type { BandHolder, BandSection } from "@/lib/holder-map"
 import { BAND_TITLE, type MapNode, ORIGIN_LABEL } from "@/lib/holder-map-graph"
 import { nodeId } from "@/lib/holder-map-ids"
@@ -43,8 +43,31 @@ const TILE_COLOR: Record<FocusKind, string> = {
 export const periodLabel = (band: BandSection["band"], date: WibDate) =>
   band === "5%" ? dayDateLabel(date) : monthLabel(date)
 
-// Each 5% and 1% band's figures: a stock focus's total % and holders, a
-// holder focus's stocks.
+// A band's figure and what it counts: a stock focus's total % and holders, a
+// holder focus's value and stocks, or its stocks alone when none has a value.
+const figuresOf = Effect.fnUntraced(function* (
+  { holders, totalHundredths, value }: BandSection,
+  focus: FocusKind
+) {
+  const [one, many] = NOUN[focus]
+  const counted = yield* count(holders.length, one, many)
+  if (focus === "stock")
+    return { figure: yield* percentOf(totalHundredths), counted }
+  if (value === undefined)
+    return {
+      figure: yield* plain(holders.length),
+      counted: holders.length === 1 ? one : many,
+    }
+  return {
+    figure: yield* rupiah(value.sum),
+    counted:
+      value.without === 0
+        ? counted
+        : `${counted}, ${value.without} without a close`,
+  }
+})
+
+// Each 5% and 1% band's figures.
 export function BandTiles({
   bands,
   focus,
@@ -52,38 +75,34 @@ export function BandTiles({
   bands: ReadonlyArray<BandSection>
   focus: FocusKind
 }) {
-  const [one, many] = NOUN[focus]
+  const [one] = NOUN[focus]
   return (
     <dl className="grid auto-cols-fr grid-flow-col divide-x divide-border rounded-md border border-border bg-background">
-      {bands.map(({ band, holders, totalHundredths }) => (
-        <div key={band} className="px-3.5 py-2.5">
-          <dt className="flex items-center gap-2 text-[13px] text-muted-foreground">
-            <svg aria-hidden viewBox="-8 -8 16 16" className="size-4 shrink-0">
-              <Dot
-                shape={KIND_SHAPE[one]}
-                look={band === "5%" ? "filled" : "outlined"}
-                color={TILE_COLOR[focus]}
-                radius={6}
-              />
-            </svg>
-            {BAND_TITLE[band]}
-          </dt>
-          <dd className="num text-[20px] leading-7 font-bold">
-            {Effect.runSync(
-              focus === "stock"
-                ? percentOf(totalHundredths)
-                : plain(holders.length)
-            )}
-          </dd>
-          <dd className="text-[13px] text-muted-foreground">
-            {focus === "stock"
-              ? Effect.runSync(count(holders.length, one, many))
-              : holders.length === 1
-                ? one
-                : many}
-          </dd>
-        </div>
-      ))}
+      {bands.map((section) => {
+        const { band } = section
+        const { figure, counted } = Effect.runSync(figuresOf(section, focus))
+        return (
+          <div key={band} className="px-3.5 py-2.5">
+            <dt className="flex items-center gap-2 text-[13px] text-muted-foreground">
+              <svg
+                aria-hidden
+                viewBox="-8 -8 16 16"
+                className="size-4 shrink-0"
+              >
+                <Dot
+                  shape={KIND_SHAPE[one]}
+                  look={band === "5%" ? "filled" : "outlined"}
+                  color={TILE_COLOR[focus]}
+                  radius={6}
+                />
+              </svg>
+              {BAND_TITLE[band]}
+            </dt>
+            <dd className="num text-[20px] leading-7 font-bold">{figure}</dd>
+            <dd className="text-[13px] text-muted-foreground">{counted}</dd>
+          </div>
+        )
+      })}
     </dl>
   )
 }
@@ -175,6 +194,15 @@ const detailsOf = Effect.fnUntraced(function* (
     .join(" · ")
 })
 
+// A rung's value, its last detail, which is never cut off.
+const valueText = ({ value }: BandHolder) =>
+  value === undefined
+    ? Effect.succeed(undefined)
+    : Effect.map(
+        rupiah(value),
+        (figure) => ` · ${figure.replaceAll(" ", "\u00a0")}`
+      )
+
 // Cut off, and reachable in the panel's tooltip (`cutOff` in pointing.ts),
 // where the panel has room for two lines; wrapped where it has less.
 const CUT = "min-w-0 wrap-anywhere @min-[26rem]:truncate"
@@ -223,6 +251,7 @@ function Rung({
   const node = nodes.get(id)
   const move = holder.crossing === undefined ? holder.move : undefined
   const absent = Effect.runSync(absentText(holder, day))
+  const value = Effect.runSync(valueText(holder))
   const details = Effect.runSync(detailsOf(holder, focus, absent))
   return (
     <li
@@ -249,8 +278,13 @@ function Rung({
           )}
         </div>
         <div className={cn(LINE, "text-[12px] text-muted-foreground")}>
-          <span data-cut className={CUT}>
-            {details}
+          <span className="min-w-0 @min-[26rem]:flex">
+            <span data-cut className={CUT}>
+              {details}
+            </span>
+            {value !== undefined && (
+              <span className="shrink-0 whitespace-pre-wrap">{value}</span>
+            )}
           </span>
           {move?.shareChange !== undefined && (
             <span className="num shrink-0 whitespace-nowrap">

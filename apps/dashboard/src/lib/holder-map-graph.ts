@@ -76,6 +76,9 @@ export interface MapNode {
   readonly stakeHundredths: number | undefined
   // Its holding's; a custodian's, its links' summed.
   readonly shares: number | undefined
+  // Its holding's, in rupiah at the as-of day's close; undefined without a
+  // holding or a close, and on the Off list.
+  readonly value: number | undefined
   // How far the dot reaches from its centre, in layout units, following the
   // stake.
   readonly radius: number
@@ -206,6 +209,17 @@ export const shownMoveOf = (link: HolderMapLink) =>
     link.crossing?.kind ?? link.move?.kind ?? "unchanged"
   )
 
+// A holding's value in rupiah: its shares at its stock's close of the as-of
+// day; undefined when it has none. No other day's close stands in.
+export const valueOf = (
+  { code, shares }: Pick<HolderMapLink, "code" | "shares">,
+  closes: ReadonlyMap<StockCode, number>
+) =>
+  Effect.sync(() => {
+    const close = closes.get(code)
+    return close === undefined ? undefined : shares * close
+  })
+
 const labelOf = (name: string) =>
   Effect.succeed(
     name.length > LABEL_LENGTH ? `${name.slice(0, LABEL_LENGTH)}…` : name
@@ -239,6 +253,7 @@ const bare = Effect.fnUntraced(function* (
     holding: undefined,
     stakeHundredths: undefined,
     shares: undefined,
+    value: undefined,
     radius: BARE_RADIUS[kind],
     focus: false,
     hop: kind === "custodian" ? 3 : 2,
@@ -263,12 +278,19 @@ const stockNode = Effect.fnUntraced(function* (
 const holderNode = (holder: HolderKey, name: string) =>
   bare("holder", holder, name, { holder })
 
+// What the read says of the stocks in view, by code: each one's issuer name
+// and its close of the as-of day.
+interface Stocks {
+  readonly issuers: ReadonlyMap<StockCode, string>
+  readonly closes: ReadonlyMap<StockCode, number>
+}
+
 // A holding's node at its other end: a holder of a stock, or a stock of a
 // holder.
 const heldNode = Effect.fnUntraced(function* (
   link: HolderMapLink,
   end: "holder" | "stock",
-  issuers: ReadonlyMap<StockCode, string>
+  { issuers, closes }: Stocks
 ) {
   const radius = yield* radiusOf(link.percentageHundredths)
   const base: MapNode =
@@ -289,6 +311,7 @@ const heldNode = Effect.fnUntraced(function* (
     holding: { code: link.code, holderName: link.name },
     stakeHundredths: link.percentageHundredths,
     shares: link.shares,
+    value: yield* valueOf(link, closes),
     // A crossing is across the bands' periods: the stored move's change,
     // the day's or the month's alone, is not its.
     move: {
@@ -384,7 +407,7 @@ const largestBy = Effect.fnUntraced(function* (
 const outerNodes = Effect.fnUntraced(function* (
   hops: ReadonlyArray<HolderMapLink>,
   end: "holder" | "stock",
-  issuers: ReadonlyMap<StockCode, string>
+  stocks: Stocks
 ) {
   const nodes: Array<MapNode> = []
   const largest = [...(yield* largestBy(hops, end))].sort(([a], [b]) =>
@@ -393,8 +416,8 @@ const outerNodes = Effect.fnUntraced(function* (
   for (const [, hop] of largest)
     nodes.push(
       end === "stock"
-        ? yield* stockNode(hop.code, issuers)
-        : yield* heldNode(hop, end, issuers)
+        ? yield* stockNode(hop.code, stocks.issuers)
+        : yield* heldNode(hop, end, stocks)
     )
   return nodes
 })
@@ -451,7 +474,7 @@ const custodianLinksOf = Effect.fnUntraced(function* (
   return links
 })
 
-export interface GraphInput {
+export interface GraphInput extends Stocks {
   readonly focus: GraphFocus
   readonly asOf: WibDate | undefined
   // The first hop in the side panel's order: a stock focus's holders, a
@@ -463,7 +486,6 @@ export interface GraphInput {
   // The custodians drawn but the focus, and their links.
   readonly custodians: ReadonlyArray<MapCustodian>
   readonly custodianLinks: ReadonlyArray<HolderMapCustodianLink>
-  readonly issuers: ReadonlyMap<StockCode, string>
 }
 
 // The focus's node.
@@ -529,7 +551,7 @@ const hopsGraph = Effect.fnUntraced(function* (
       const holding = largest.get(yield* nodeId("holder", key))
       if (holding !== undefined)
         nodes.push({
-          ...(yield* heldNode(holding, near, issuers)),
+          ...(yield* heldNode(holding, near, input)),
           hop: 1,
           labelled: true,
         })
@@ -537,7 +559,7 @@ const hopsGraph = Effect.fnUntraced(function* (
   } else
     for (const holding of holdings) {
       nodes.push({
-        ...(yield* heldNode(holding, near, issuers)),
+        ...(yield* heldNode(holding, near, input)),
         hop: 1,
         labelled: true,
       })
@@ -555,7 +577,7 @@ const hopsGraph = Effect.fnUntraced(function* (
     links.push(yield* linkOf(head.id, node.id, left.band, 0, "off list"))
   }
   const beyond = yield* byPlace(focus.kind === "custodian" ? holdings : hops)
-  nodes.push(...(yield* outerNodes(beyond, far, issuers)))
+  nodes.push(...(yield* outerNodes(beyond, far, input)))
   for (const hop of beyond) links.push(yield* holdingLink(hop, near))
   return { nodes, links }
 })

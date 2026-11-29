@@ -141,6 +141,12 @@ export function Panel({
           {focus.kind !== "custodian" && (
             <>
               <BandTiles bands={focus.bands} focus={focus.kind} />
+              {day !== undefined &&
+                focus.bands.some(({ value }) => value !== undefined) && (
+                  <p className="-mt-2 text-[12px] text-muted-foreground">
+                    {`Values are at the close of ${Effect.runSync(dayDateLabel(day))}.`}
+                  </p>
+                )}
               {focus.bands.map((band) => (
                 <Band
                   key={band.band}

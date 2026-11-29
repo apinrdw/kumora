@@ -32,6 +32,7 @@ const holder = (move: MapNode["move"]): MapNode => ({
   investorType: "CP",
   stakeHundredths: 1234,
   shares: 1_000_000,
+  value: undefined,
   radius: 10,
   focus: false,
   hop: 1,
@@ -53,6 +54,16 @@ describe("tooltipText", () => {
         "Local · Corporate",
         "Down −0.77%",
       ])
+    })
+  )
+
+  it.effect("names a holding's value beside its stake", () =>
+    Effect.gen(function* () {
+      const text = yield* tooltipText({
+        ...holder(undefined),
+        value: 135_400_000_000,
+      })
+      expect(text.split("\n")[1]).toBe("12.34% of TRUE · Rp135.4 B")
     })
   )
 
