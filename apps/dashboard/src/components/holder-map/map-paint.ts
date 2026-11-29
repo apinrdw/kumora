@@ -87,8 +87,9 @@ export const mapParts = Effect.fnUntraced(function* (map: Element) {
 // Plain functions: called for every element of every frame.
 
 // One the same as the last is left out: a browser would style its element
-// again for it, at about 10 microseconds each under the app's styles, and most
-// of a hover's are. A hover of 1,000 nodes took 67 ms a frame, and takes 17.
+// again for it, at about 10 microseconds each under the app's styles. A hover
+// from one of 1,000 nodes to another took 67 ms a frame, and takes 17. On to
+// the map or off it, it lowers every node all the same, at 46.
 const write = (
   el: Element | null | undefined,
   name: string,

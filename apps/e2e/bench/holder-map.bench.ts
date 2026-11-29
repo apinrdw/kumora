@@ -257,6 +257,15 @@ for (const slowdown of SLOWDOWNS)
           return page.mouse.move(x, y)
         })
       await report(label("hover"), await hover())
+      // On to the map and off it, which lowers or lets up every node.
+      await page.mouse.move(1, 1)
+      await report(
+        label("hover in and out"),
+        await eased(page, EMPHASIS, (at) => {
+          const { x, y } = at % 2 === 0 ? point(0.5, 0.5) : { x: 1, y: 1 }
+          return page.mouse.move(x, y)
+        })
+      )
       if (!eases) return
       await page.mouse.move(1, 1)
       const changes = async (how: string) => {
