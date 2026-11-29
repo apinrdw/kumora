@@ -1,6 +1,8 @@
 // The pointer on Market Bubbles' canvas (spec apinrdw/kumora#427, "Hover" and
 // "Drag"; apinrdw/kumora#780, "Pointer"): which bubble it is on, and the one
 // press that clicks or drags. Its handlers are the canvas's (bubble-map.ts).
+// Decision: the bubble map is a canvas with ui-sdk nodes over it
+// (apps/dashboard/docs/adr/0145-the-bubble-map-is-a-canvas-with-ui-sdk-nodes-over-it.md)
 import { bindDrag } from "@ui-sdk/core"
 import type { SectorName, StockCode } from "@workspace/relay"
 import { Effect } from "effect"

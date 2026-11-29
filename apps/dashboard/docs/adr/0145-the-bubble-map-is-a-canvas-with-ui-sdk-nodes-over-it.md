@@ -7,5 +7,6 @@ Sites:
 - `apps/dashboard/src/components/market-bubbles/bubble-map.ts`
 - `apps/dashboard/src/components/market-bubbles/bubble-nodes.tsx`
 - `apps/dashboard/src/components/market-bubbles/bubble-painter.ts`
+- `apps/dashboard/src/components/market-bubbles/bubble-pointer.ts`
 
 Source: apinrdw/kumora#780, apinrdw/kumora#783
