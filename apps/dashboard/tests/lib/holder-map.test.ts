@@ -113,6 +113,31 @@ describe("holderMapView", () => {
     })
   )
 
+  it.effect(
+    "counts the stocks each of a stock focus's holders is in, each once",
+    () =>
+      Effect.gen(function* () {
+        const hop = (name: string, code: string) => ({
+          ...link("1%", name, 200),
+          code: StockCode.make(code),
+        })
+        const view = yield* holderMapView({
+          ...read([link("5%", "A", 900), link("1%", "B", 200)]),
+          hops: [hop("A", "BSDE"), hop("A", "TLKM"), hop("A", "TLKM")],
+          // One it left isn't counted.
+          offList: [off("5%", "B", "2026-11-19")],
+        })
+        expect(
+          view.focus?.bands.flatMap(({ holders }) =>
+            holders.map(({ name, stocks }) => [name, stocks])
+          )
+        ).toEqual([
+          ["A", 3],
+          ["B", 1],
+        ])
+      })
+  )
+
   it.effect("has empty bands for a focus with no holders", () =>
     Effect.gen(function* () {
       const view = yield* holderMapView(read([]))
