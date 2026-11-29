@@ -4,16 +4,11 @@
 // Decision: the bubble map is a canvas with ui-sdk nodes over it
 // (apps/dashboard/docs/adr/0145-the-bubble-map-is-a-canvas-with-ui-sdk-nodes-over-it.md)
 import { usePart } from "@ui-sdk/react/primitive"
-import {
-  IDX_SECTORS,
-  UNCLASSIFIED,
-  type SectorName,
-  type StockCode,
-} from "@workspace/relay"
+import type { SectorName, StockCode } from "@workspace/relay"
 import { Effect } from "effect"
 import { memo, useMemo } from "react"
 
-import { sectorOf, type SectorLookup } from "@/lib/bubble-sectors"
+import { sectorOf, SECTORS, type SectorLookup } from "@/lib/bubble-sectors"
 import type { BubbleFigures } from "@/lib/bubbles"
 
 import type { SectorLabel } from "./bubble-labels"
@@ -26,7 +21,7 @@ const groupsOf = Effect.fnUntraced(function* (
   sectors: SectorLookup
 ) {
   const groups = new Map<SectorName, Array<BubbleFigures>>(
-    [...IDX_SECTORS, UNCLASSIFIED].map((sector) => [sector, []])
+    SECTORS.map((sector) => [sector, []])
   )
   for (const bubble of bubbles)
     groups.get(yield* sectorOf(sectors, bubble.code))?.push(bubble)

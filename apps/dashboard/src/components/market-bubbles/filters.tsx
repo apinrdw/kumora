@@ -12,7 +12,7 @@ import {
   DrawerTitle,
   DrawerTrigger,
 } from "@ui-sdk/react/drawer"
-import { IDX_SECTORS, UNCLASSIFIED, type SectorName } from "@workspace/relay"
+import type { SectorName } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
 import { useRef, useState, type KeyboardEvent } from "react"
 
@@ -20,6 +20,7 @@ import { KButton, KIconButton } from "@/components/k/button"
 import { KInput } from "@/components/k/input"
 import { KSegmentedControl } from "@/components/k/segmented-control"
 import { KSelect } from "@/components/k/select"
+import { SECTORS } from "@/lib/bubble-sectors"
 import {
   BUBBLE_WINDOWS,
   type BubbleView,
@@ -53,10 +54,7 @@ const SECTOR_OPTIONS: ReadonlyArray<{
   label: string
 }> = [
   { value: ALL_SECTORS, label: "All sectors" },
-  ...[...IDX_SECTORS, UNCLASSIFIED].map((sector: SectorName) => ({
-    value: sector,
-    label: sector,
-  })),
+  ...SECTORS.map((sector) => ({ value: sector, label: sector })),
 ]
 
 interface FiltersProps {
