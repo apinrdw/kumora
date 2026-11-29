@@ -1,13 +1,15 @@
 // The Holder map's change from one scene to the next, a refocus's, a trading
 // day's or the Off list toggle's: a node of both glides from where it is
-// shown, what leaves fades out where it is, and what arrives fades in where it
-// is to be; a ring does as a node. It is the frame loop's to step (frame-loop.ts).
+// shown, what leaves fades out where it is, and what arrives fades in, growing
+// out of what it hangs on when the layout is new, else where it is to be; a ring
+// does as a node but grows out of nothing. It is the frame loop's to step
+// (frame-loop.ts).
 // Decision: ui-sdk's Canvas behaviours draw the Holder map as one SVG
 // (apps/dashboard/docs/adr/0144-ui-sdk-canvas-draws-the-holder-map-as-one-svg.md)
 import { Effect } from "effect"
 
 import type { Place } from "./map-paint"
-import type { Scene, SceneLink } from "./map-scene"
+import type { Scene, SceneLink, SceneNode } from "./map-scene"
 
 // What a frame of a morph shows: where each node and ring is, by id, and how
 // far each of them and each link still fading is in, from 0 to 1, by id. One not in `presence`
@@ -38,12 +40,30 @@ const byEnds = (links: ReadonlyArray<SceneLink>) =>
     Effect.map(ends(link), (key): [string, SceneLink] => [key, link])
   ).pipe(Effect.map((entries) => new Map(entries)))
 
+// Where each node of `scene` starts: where it is shown, else, if arrivals grow,
+// where what it hangs on starts, so it is in line with that as it moves.
+const startsOf = (scene: Scene, { places }: Shown, grow: boolean) =>
+  Effect.sync(() => {
+    const nodes = new Map(scene.nodes.map((node) => [node.id, node]))
+    const starts = new Map<string, Place>()
+    const startOf = (node: SceneNode): Place => {
+      const known = starts.get(node.id) ?? places.get(node.id)
+      if (known !== undefined) return known
+      const on = grow ? nodes.get(node.hangs ?? "") : undefined
+      const start = on === undefined ? { x: node.x, y: node.y } : startOf(on)
+      starts.set(node.id, start)
+      return start
+    }
+    return new Map(scene.nodes.map((node) => [node.id, startOf(node)]))
+  })
+
 // From `was`, all that is drawn now, what still leaves included, as `shown`,
-// to `scene`.
+// to `scene`; whether what arrives grows out of what it hangs on.
 export const morphOf = Effect.fnUntraced(function* (
   was: Scene,
   shown: Shown,
-  scene: Scene
+  scene: Scene,
+  grow = false
 ) {
   const placed = [...scene.rings, ...scene.nodes]
   const before = new Set([...was.rings, ...was.nodes].map(({ id }) => id))
@@ -65,9 +85,11 @@ export const morphOf = Effect.fnUntraced(function* (
   }
   const presenceOf = (id: string | undefined) =>
     id === undefined ? 0 : (shown.presence.get(id) ?? 1)
+  const starts = yield* startsOf(scene, shown, grow)
   const glides: Array<readonly [string, Place, Place]> = []
   for (const { id, x, y } of placed) {
-    glides.push([id, shown.places.get(id) ?? { x, y }, { x, y }])
+    const from = starts.get(id) ?? shown.places.get(id) ?? { x, y }
+    glides.push([id, from, { x, y }])
     fade(id, presenceOf(before.has(id) ? id : undefined), 1)
   }
   for (const [key, { id }] of linkAfter)
