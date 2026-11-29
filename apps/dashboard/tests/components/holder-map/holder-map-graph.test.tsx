@@ -14,6 +14,7 @@ import { fitExtent, type Layout } from "@/lib/holder-map-layout"
 
 import {
   holdFrames,
+  onPhone,
   passes,
   prefersReducedMotion,
   releaseFrames,
@@ -288,8 +289,14 @@ describe("HolderMapGraph's viewport", () => {
     expect(trigger()?.getAttribute("aria-expanded")).toBe("false")
   })
 
-  test("starts with its legend folded where the map is narrow", async () => {
+  test("starts with its legend open on a wide screen, however narrow the map", async () => {
     width = 360
+    await render(true)
+    expect(host.querySelector('[aria-expanded="true"]')).not.toBeNull()
+  })
+
+  test("starts with its legend folded on a phone", async () => {
+    onPhone()
     await render(true)
     expect(host.querySelector('[aria-expanded="true"]')).toBeNull()
   })
@@ -388,7 +395,7 @@ describe("HolderMapGraph's viewport", () => {
 
   test("refits on the toggle, though the Off list lies inside the rest", async () => {
     // Its legend folded, clear of them all.
-    width = 600
+    onPhone()
     mocks.layout = {
       rings: [],
       positions: Object.fromEntries(

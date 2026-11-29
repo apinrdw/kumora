@@ -61,16 +61,6 @@ async function until(act: () => Promise<void>, then: () => Promise<void>) {
   }).toPass()
 }
 
-// A map this narrow starts with its legend folded.
-async function openLegend(page: Page) {
-  const legend = page.getByRole("button", { name: "Legend" })
-  await until(
-    () => legend.click(),
-    () =>
-      expect(legend).toHaveAttribute("aria-expanded", "true", { timeout: 1000 })
-  )
-}
-
 const entry = (page: Page, name: string) =>
   page.getByRole("checkbox", { name, exact: true })
 
@@ -201,7 +191,6 @@ test.describe.serial("Holder map", () => {
       // One node per holder the side panel lists.
       const map = mapOf(page, "TRUE", 4, 2)
       await expect(map).toBeVisible()
-      await openLegend(page)
       await expect(
         page.getByRole("list", { name: "Legend" }).getByRole("listitem")
       ).toHaveText([
@@ -456,6 +445,16 @@ test.describe.serial("Holder map", () => {
       await expect(tabStop(map)).toBeFocused()
       await page.keyboard.press("Tab")
       await expect(page.getByRole("button", { name: "Legend" })).toBeFocused()
+      for (const name of [
+        "5% and above",
+        "1% to 5%",
+        "Broker",
+        "Off list",
+        "Local",
+      ]) {
+        await page.keyboard.press("Tab")
+        await expect(entry(page, name)).toBeFocused()
+      }
       await page.keyboard.press("Tab")
       await expect(
         page.getByRole("link", { name: "Open stock page" })
@@ -1024,7 +1023,7 @@ test.describe.serial("Holder map", () => {
       const box = await telkom.boundingBox()
       const frame = await map.boundingBox()
       if (box === null || frame === null) throw new Error("not drawn")
-      await page.mouse.move(box.x + box.width + 30, box.y + box.height / 2)
+      await page.mouse.move(box.x - 30, box.y + box.height / 2)
       await expect(tooltip).toHaveText(/^TLKM · TELKOM INDONESIA/)
       await page.mouse.move(frame.x + 10, frame.y + 10)
       await expect(tooltip).toBeHidden()
@@ -1699,7 +1698,7 @@ test.describe.serial("Holder map", () => {
       await page.goto(`${HOLDER_MAP}?stock=TRUE&day=2026-11-20`)
       const map = mapOf(page, "TRUE", 4, 2)
       await expect(map).toBeVisible()
-      // Open where the map is wide, and clear of every node.
+      // Open, and clear of every node.
       await expect(
         page.getByRole("button", { name: "Legend" })
       ).toHaveAttribute("aria-expanded", "true")
@@ -1783,9 +1782,11 @@ test.describe.serial("Holder map", () => {
       ["TRUE", 1280, 720],
       ["BSDE", 1280, 720],
       ["BSDE", 1680, 1050],
+      ["BSDE", 1440, 900],
       ["BSDE", 1024, 768],
+      ["BSDE", 768, 1024],
     ] as const)
-      test(`fits ${focus} clear of its legend at ${width} by ${height}, open and folded`, async ({
+      test(`fits ${focus} clear of its legend at ${width} by ${height}, open as it starts and folded`, async ({
         page,
       }) => {
         await page.emulateMedia({ reducedMotion: "reduce" })
@@ -1794,6 +1795,7 @@ test.describe.serial("Holder map", () => {
         const map = mapOf(page, focus)
         await expect(map).toBeVisible()
         const legend = page.getByRole("button", { name: "Legend" })
+        await expect(legend).toHaveAttribute("aria-expanded", "true")
         for (const open of ["true", "false", "true"]) {
           await until(
             async () => {
@@ -1809,16 +1811,39 @@ test.describe.serial("Holder map", () => {
         }
       })
 
+    test.describe("on a tablet", () => {
+      test.use({ viewport: { width: 1366, height: 1024 }, hasTouch: true })
+
+      test("wraps the ladder's rows, where no tooltip shows what is cut off", async ({
+        page,
+      }) => {
+        await page.goto(`${HOLDER_MAP}?stock=BSDE&day=2026-11-20`)
+        await expect(mapOf(page, "BSDE", 7, 4, "1 other stock")).toBeVisible()
+        const cut = page.locator("section ol > li [data-cut]")
+        expect(await cut.count()).toBeGreaterThan(0)
+        expect(
+          await cut.evaluateAll((all) =>
+            all.flatMap(({ scrollWidth, clientWidth, textContent }) =>
+              scrollWidth > clientWidth ? [textContent] : []
+            )
+          )
+        ).toEqual([])
+      })
+    })
+
     test.describe("on a phone", () => {
-      test.use({ viewport: { width: 390, height: 844 }, hasTouch: true })
+      test.use({ viewport: { width: 360, height: 740 }, hasTouch: true })
 
       test("starts with its legend folded, and hides by a tap", async ({
         page,
       }) => {
         await page.goto(`${HOLDER_MAP}?stock=TRUE&day=2026-11-20`)
-        await expect(mapOf(page, "TRUE", 4, 2)).toBeVisible()
+        const map = mapOf(page, "TRUE", 4, 2)
+        await expect(map).toBeVisible()
         const legend = page.getByRole("button", { name: "Legend" })
         await expect(legend).toHaveAttribute("aria-expanded", "false")
+        await atRest(map)
+        expect(await underLegend(page, map)).toBe(0)
         await expect(entry(page, "Local")).toHaveCount(0)
         await until(
           () => legend.tap(),
@@ -1842,7 +1867,6 @@ test.describe.serial("Holder map", () => {
       const custodians = page.getByRole("table", { name: "Custodians" })
       await expect(custodians.locator("tbody tr")).toHaveCount(1)
       await expect(custodians).toContainText(/YP\s*2\s*45,259,395\.84/)
-      await openLegend(page)
       await expect(
         page.getByRole("list", { name: "Legend" }).getByText("Broker")
       ).toBeVisible()

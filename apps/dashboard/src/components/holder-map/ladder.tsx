@@ -19,11 +19,11 @@ import { BAND_TITLE, type MapNode, ORIGIN_LABEL } from "@/lib/holder-map-graph"
 import { nodeId } from "@/lib/holder-map-ids"
 import { dayDateLabel, monthLabel } from "@/lib/stock-page-display"
 
-import { Dot } from "./map-drawing"
-import { dotOf, KIND_COLOR, KIND_SHAPE } from "./map-scene"
+import { dotOf } from "./map-scene"
 import { crossingText, ShownMoveChip } from "./move-chip"
 import { usePoints } from "./pointing"
 import { RefocusLink } from "./refocus-link"
+import { BAND_SWATCH, Swatch } from "./swatch"
 
 type FocusKind = "stock" | "holder"
 
@@ -31,12 +31,6 @@ type FocusKind = "stock" | "holder"
 const NOUN: Record<FocusKind, readonly ["holder" | "stock", string]> = {
   stock: ["holder", "holders"],
   holder: ["stock", "stocks"],
-}
-
-// A tile's swatch, of no one origin.
-const TILE_COLOR: Record<FocusKind, string> = {
-  stock: "var(--text-secondary)",
-  holder: KIND_COLOR.stock,
 }
 
 // The period a band's report is of: a trading day or an above-1% month.
@@ -75,7 +69,6 @@ export function BandTiles({
   bands: ReadonlyArray<BandSection>
   focus: FocusKind
 }) {
-  const [one] = NOUN[focus]
   return (
     <dl className="grid auto-cols-fr grid-flow-col divide-x divide-border rounded-md border border-border bg-background">
       {bands.map((section) => {
@@ -84,18 +77,7 @@ export function BandTiles({
         return (
           <div key={band} className="px-3.5 py-2.5">
             <dt className="flex items-center gap-2 text-[13px] text-muted-foreground">
-              <svg
-                aria-hidden
-                viewBox="-8 -8 16 16"
-                className="size-4 shrink-0"
-              >
-                <Dot
-                  shape={KIND_SHAPE[one]}
-                  look={band === "5%" ? "filled" : "outlined"}
-                  color={TILE_COLOR[focus]}
-                  radius={6}
-                />
-              </svg>
+              <Swatch dot={BAND_SWATCH[focus][band]} />
               {BAND_TITLE[band]}
             </dt>
             <dd className="num text-[20px] leading-7 font-bold">{figure}</dd>
@@ -204,9 +186,11 @@ const valueText = ({ value }: BandHolder) =>
       )
 
 // Cut off, and reachable in the panel's tooltip (`cutOff` in pointing.ts),
-// where the panel has room for two lines; wrapped where it has less.
-const CUT = "min-w-0 wrap-anywhere @min-[26rem]:truncate"
-const LINE = "flex flex-wrap items-baseline gap-x-2 @min-[26rem]:flex-nowrap"
+// where the panel has room for two lines; wrapped where it has less, or where
+// the pointer is a finger, which no tooltip shows for.
+const CUT = "min-w-0 wrap-anywhere not-pointer-coarse:@min-[26rem]:truncate"
+const LINE =
+  "flex flex-wrap items-baseline gap-x-2 not-pointer-coarse:@min-[26rem]:flex-nowrap"
 
 function RungName({ holder, focus }: { holder: BandHolder; focus: FocusKind }) {
   return focus === "stock" ? (
@@ -264,9 +248,10 @@ function Rung({
         </div>
         <Delta value={move?.percentageChange} text={percentChangeText} />
       </div>
-      <svg aria-hidden viewBox="-8 -8 16 16" className="relative mt-0.5 size-4">
-        {node && <Dot {...Effect.runSync(dotOf(node))} radius={6} />}
-      </svg>
+      <Swatch
+        dot={node && Effect.runSync(dotOf(node))}
+        className="relative mt-0.5"
+      />
       <div className="min-w-0">
         <div className={cn(LINE, "leading-5")}>
           <RungName holder={holder} focus={focus} />
@@ -278,7 +263,7 @@ function Rung({
           )}
         </div>
         <div className={cn(LINE, "text-[12px] text-muted-foreground")}>
-          <span className="min-w-0 @min-[26rem]:flex">
+          <span className="min-w-0 not-pointer-coarse:@min-[26rem]:flex">
             <span data-cut className={CUT}>
               {details}
             </span>

@@ -9,12 +9,11 @@ import {
 } from "@ui-sdk/react/collapsible"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
-import type { ComponentProps } from "react"
 
 import { kFocus } from "@/components/k/styles"
 import type { Filter, LegendEntry } from "@/lib/holder-map-filters"
+import type { Band } from "@/lib/holder-map-graph"
 
-import { Dot } from "./map-drawing"
 import type { Size } from "./map-fit"
 import {
   KIND_COLOR,
@@ -22,12 +21,16 @@ import {
   OFF_LIST_COLOR,
   ORIGIN_COLOR,
 } from "./map-scene"
+import {
+  BAND_SWATCH,
+  type DotSwatch,
+  HOLDER_SWATCH,
+  STOCK_SWATCH,
+  Swatch,
+} from "./swatch"
 
-// What lies over the map.
-export const OVER = "absolute z-10 bg-surface/92"
-
-// The least width in px of a map whose legend starts open.
-export const LEGEND_OPEN_FROM = 720
+// The classes of what lies over the map.
+export const OVER_CLASSES = "absolute z-10 bg-surface/92"
 
 // The legend's sizes in px, which its classes below give it: where it is from
 // the corner, its width, its borders, and its trigger's, its note's, a row's,
@@ -44,19 +47,8 @@ const RULE = 9
 const PADDING = 8
 const LEAVES = 120
 
-type Swatch = Pick<ComponentProps<typeof Dot>, "shape" | "look" | "color">
-
-const HOLDER = {
-  shape: KIND_SHAPE.holder,
-  look: "filled",
-  // Of no one origin.
-  color: "var(--text-secondary)",
-} as const
-
-const SWATCH: Record<Filter, Swatch> = {
-  stock: { shape: KIND_SHAPE.stock, look: "filled", color: KIND_COLOR.stock },
-  "5%": HOLDER,
-  "1%": { ...HOLDER, look: "outlined" },
+const SWATCH: Record<Exclude<Filter, Band>, DotSwatch> = {
+  stock: STOCK_SWATCH,
   broker: {
     shape: KIND_SHAPE.broker,
     look: "filled",
@@ -67,9 +59,9 @@ const SWATCH: Record<Filter, Swatch> = {
     look: "filled",
     color: KIND_COLOR["custodian bank"],
   },
-  "off list": { ...HOLDER, look: "off list", color: OFF_LIST_COLOR },
-  local: { ...HOLDER, color: ORIGIN_COLOR.local },
-  foreign: { ...HOLDER, color: ORIGIN_COLOR.foreign },
+  "off list": { ...HOLDER_SWATCH, look: "off list", color: OFF_LIST_COLOR },
+  local: { ...HOLDER_SWATCH, color: ORIGIN_COLOR.local },
+  foreign: { ...HOLDER_SWATCH, color: ORIGIN_COLOR.foreign },
 }
 
 const isOrigin = ({ key }: LegendEntry) =>
@@ -106,12 +98,15 @@ export const legendSize = Effect.fnUntraced(function* (
 
 export function Legend({
   entries,
+  focus,
   hidden,
   onHide,
   open,
   onOpen,
 }: {
   entries: ReadonlyArray<LegendEntry>
+  // The focus's kind.
+  focus: keyof typeof BAND_SWATCH
   hidden: ReadonlySet<Filter>
   onHide: (filter: Filter, hide: boolean) => void
   open: boolean
@@ -119,12 +114,13 @@ export function Legend({
 }) {
   if (entries.length === 0) return null
   const ruled = Effect.runSync(ruledOf(entries))
+  const swatches = { ...SWATCH, ...BAND_SWATCH[focus] }
   return (
     <Collapsible
       open={open}
       onOpenChange={(next) => onOpen(next)}
       className={cn(
-        OVER,
+        OVER_CLASSES,
         "bottom-[12px] left-[12px] flex max-h-[calc(100%-120px)] w-[176px] flex-col rounded-md border border-border text-[13px]"
       )}
     >
@@ -161,13 +157,10 @@ export function Legend({
                   "focus-visible:outline-offset-[-2px]"
                 )}
               >
-                <svg
-                  aria-hidden
-                  viewBox="-8 -8 16 16"
-                  className="size-4 shrink-0 group-aria-[checked=false]:opacity-35"
-                >
-                  <Dot {...SWATCH[entry.key]} radius={6} />
-                </svg>
+                <Swatch
+                  dot={swatches[entry.key]}
+                  className="group-aria-[checked=false]:opacity-35"
+                />
                 {entry.label}
               </Checkbox>
             </li>

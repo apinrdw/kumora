@@ -1,15 +1,23 @@
-// The Holder map's frames and motion preference, as a test sets them.
+// The Holder map's frames, motion preference and screen, as a test sets them.
 import { vi } from "vitest"
 
 // Well past an ease's end, in ms.
 export const SETTLED = 2_000
 
-export const prefersReducedMotion = (reduced: boolean) =>
+const matches = (queries: ReadonlyArray<string>) =>
   vi.stubGlobal("matchMedia", (query: string) => ({
-    matches: reduced && query === "(prefers-reduced-motion: reduce)",
+    matches: queries.includes(query),
     addEventListener: () => undefined,
     removeEventListener: () => undefined,
   }))
+
+const REDUCED = "(prefers-reduced-motion: reduce)"
+
+export const prefersReducedMotion = (reduced: boolean) =>
+  matches(reduced ? [REDUCED] : [])
+
+// A phone's screen, its motion reduced.
+export const onPhone = () => matches([REDUCED, "(width < 48rem)"])
 
 // The frames run only as `passes` lets time by.
 export const holdFrames = () => {

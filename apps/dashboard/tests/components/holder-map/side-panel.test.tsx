@@ -249,6 +249,32 @@ describe("The side panel's tiles", () => {
     ])
   })
 
+  test("draw the swatch that the legend's bands do, by what the focus's are", async () => {
+    const swatch = (of: Element | undefined) => {
+      const dot = of?.querySelector("svg > *")
+      return [dot?.tagName, dot?.getAttribute("stroke")]
+    }
+    const entry = (label: string) =>
+      [...host.querySelectorAll('[role="checkbox"]')].find(
+        (each) => each.textContent === label
+      )
+    const swatches = async (view: View) => {
+      await mount(view)
+      const [five, one] = panel()?.querySelectorAll("dl > div") ?? []
+      expect(swatch(five)).toEqual(swatch(entry("5% and above")))
+      expect(swatch(one)).toEqual(swatch(entry("1% to 5%")))
+      return swatch(one)
+    }
+    expect(await swatches(stock)).toEqual([
+      "polygon",
+      expect.stringContaining("var(--text-secondary)"),
+    ])
+    expect(await swatches(holder)).toEqual([
+      "circle",
+      expect.stringContaining("var(--accent-primary)"),
+    ])
+  })
+
   test("are none for a custodian's book", async () => {
     await mount(custodian)
     expect(tiles()).toEqual([])

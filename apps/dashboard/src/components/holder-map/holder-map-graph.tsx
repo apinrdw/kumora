@@ -21,18 +21,18 @@ import { cn } from "@workspace/ui/lib/utils"
 
 import { KButton } from "@/components/k/button"
 import { kTooltip } from "@/components/k/styles"
+import { useMedia } from "@/components/use-media"
 import type { HolderMapView } from "@/lib/holder-map"
 import { type Filter, shownNodes } from "@/lib/holder-map-filters"
 import type { MapNode, Refocus } from "@/lib/holder-map-graph"
 import { fitExtent, type Layout } from "@/lib/holder-map-layout"
 
-import { LEGEND_OPEN_FROM, Legend, legendSize, OVER } from "./legend"
+import { Legend, legendSize, OVER_CLASSES } from "./legend"
 import { MapDrawing } from "./map-drawing"
-import type { Size } from "./map-fit"
 import type { Place } from "./map-paint"
 import { mapScene, type Scene } from "./map-scene"
 import { useHolderMapLayout } from "./use-holder-map-layout"
-import { useMapCanvas } from "./use-map-canvas"
+import { OVER_TOP, useMapCanvas } from "./use-map-canvas"
 
 type Focus = NonNullable<HolderMapView["focus"]>
 
@@ -125,11 +125,16 @@ function useShown(
   }
 }
 
-// Whether the legend is open: as the map's width starts it until the reader says.
-function useLegendOpen(size: Size | undefined) {
+// Where the page stacks the map over its panel, as the `md:` classes have it
+// (holder-map.tsx): below Tailwind's default `--breakpoint-md`, which styles.css
+// keeps.
+const PHONE = "(width < 48rem)"
+
+// Whether the legend is open: until the reader says, unless on a phone.
+function useLegendOpen() {
   const [chosen, setChosen] = useState<boolean>()
-  const open = chosen ?? (size !== undefined && size.width >= LEGEND_OPEN_FROM)
-  return [open, setChosen] as const
+  const phone = useMedia(PHONE)
+  return [chosen ?? phone === false, setChosen] as const
 }
 
 // What the map draws: the focus, once laid out, and until then the one before
@@ -196,7 +201,7 @@ export function HolderMapGraph({
     () => layout && Effect.runSync(mapScene(graph, layout, nodes)),
     [graph, layout, nodes]
   )
-  const [open, setOpen] = useLegendOpen(size)
+  const [open, setOpen] = useLegendOpen()
   const drawn = size === undefined ? undefined : scene
   const { canvas, tooltip } = useMapCanvas({
     map: graph.key,
@@ -253,6 +258,7 @@ export function HolderMapGraph({
       </Tooltip>
       <Legend
         entries={legend}
+        focus={shown.kind}
         hidden={hidden}
         onHide={onHide}
         open={open}
@@ -346,9 +352,10 @@ function Searched({
   return (
     <p
       aria-live="polite"
+      style={{ top: OVER_TOP }}
       className={cn(
-        OVER,
-        "top-15 left-3 flex max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-2 rounded-md border border-border px-3 py-1.5 text-[13px] text-muted-foreground"
+        OVER_CLASSES,
+        "left-3 flex max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-2 rounded-md border border-border px-3 py-1.5 text-[13px] text-muted-foreground"
       )}
     >
       <span>
@@ -384,7 +391,8 @@ function AllHidden({
   return (
     <div
       role="status"
-      className={cn(OVER, "top-15 left-3 max-w-[calc(100%-1.5rem)]")}
+      style={{ top: OVER_TOP }}
+      className={cn(OVER_CLASSES, "left-3 max-w-[calc(100%-1.5rem)]")}
     >
       {nodes === 1 && (
         <p className="rounded-md border border-border px-3 py-1.5 text-[13px] text-muted-foreground">

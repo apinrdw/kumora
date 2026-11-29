@@ -20,9 +20,10 @@ import type { Place } from "./map-paint"
 import type { Scene } from "./map-scene"
 import { PointingContext } from "./pointing"
 
-// The search and the view's buttons, over the map's top (holder-map.tsx,
-// holder-map-graph.tsx): to the line `top-15`, below which a fit shows the map.
-const OVER_TOP = 60
+// The px of the map's top that the search (holder-map.tsx) and the view's buttons
+// (holder-map-graph.tsx) lie over: a fit shows the map below it, and the notes
+// over the map start there.
+export const OVER_TOP = 60
 
 export function useMapCanvas({
   map,
