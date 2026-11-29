@@ -122,16 +122,17 @@ const drawn = () => {
   return { x, y, zoom }
 }
 
-// What of the layout the map last showed, side to side or top to bottom.
+// What of the layout the map last showed, side to side or top to bottom, below
+// the 60 px that the search and the view's buttons take.
 const fitted = (shown: ReadonlyArray<MapNode>) => {
   const extent = Effect.runSync(fitExtent(mocks.layout ?? LAYOUT, shown))
   const zoom = Math.min(
     width / (extent.right - extent.left),
-    height / (extent.bottom - extent.top)
+    (height - 60) / (extent.bottom - extent.top)
   )
   return {
     x: width / 2 - ((extent.left + extent.right) / 2) * zoom,
-    y: height / 2 - ((extent.top + extent.bottom) / 2) * zoom,
+    y: 60 + (height - 60) / 2 - ((extent.top + extent.bottom) / 2) * zoom,
     zoom,
   }
 }

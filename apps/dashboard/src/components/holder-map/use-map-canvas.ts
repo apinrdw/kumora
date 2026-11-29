@@ -13,6 +13,10 @@ import type { Layout } from "@/lib/holder-map-layout"
 import { mapCanvas } from "./map-canvas"
 import type { Scene } from "./map-scene"
 
+// The search and the view's buttons, over the map's top (holder-map.tsx,
+// holder-map-graph.tsx): to the line `top-15`, below which a fit shows the map.
+const OVER = 60
+
 export function useMapCanvas({
   layout,
   extent,
@@ -35,6 +39,7 @@ export function useMapCanvas({
   const canvas = usePrimitive(mapCanvas, {
     extent: size && extent,
     size,
+    over: OVER,
     fitOn: [layout, showOffList],
     tooltip,
     onActivate,

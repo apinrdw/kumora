@@ -31,6 +31,18 @@ afterEach(() => {
 
 // The frame with a node in it, fitted, as the map draws it: `reached` hears
 // the clicks that reach the node.
+test("fits below what lies over its top", () => {
+  const { width, height } = FRAME
+  const view = mount(
+    mapCanvas,
+    { extent: EXTENT, size: { width, height }, over: 50 },
+    "<root><world></world></root>"
+  )
+  unmount = view.unmount
+  view.api.fit()
+  expect(view.state.viewport).toEqual({ x: 200, y: 125, zoom: 1.5 })
+})
+
 const mountMap = (extent: typeof EXTENT | undefined = EXTENT) => {
   const { width, height } = FRAME
   const view = mount(

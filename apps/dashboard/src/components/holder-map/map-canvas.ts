@@ -61,6 +61,8 @@ type MapCanvasOptions = {
   // lay the page out again when React has just changed it. A change of it
   // refits the map, but one the reader has moved keeps its centre and scale.
   size?: Size
+  // How many px of the frame's top a fit leaves to what lies over it.
+  over?: number
   // What else refits the map as it changes: an extent equal to the last one
   // doesn't.
   fitOn?: ReadonlyArray<unknown>
@@ -124,12 +126,15 @@ const between = (from: Viewport, to: Viewport, done: number) =>
     }
   })
 
-// The viewport that shows all of `extent`, centred.
+// The viewport that shows all of `extent`, centred below what lies `over` the
+// frame's top.
 const fitted = (
   { left, top, right, bottom }: CanvasRect,
-  { width, height }: Size
+  { width, height: whole }: Size,
+  over: number
 ) =>
   Effect.sync((): Viewport => {
+    const height = Math.max(1, whole - over)
     const zoom = Math.min(
       MAX_ZOOM,
       Math.max(
@@ -142,7 +147,7 @@ const fitted = (
     )
     return {
       x: width / 2 - ((left + right) / 2) * zoom,
-      y: height / 2 - ((top + bottom) / 2) * zoom,
+      y: over + height / 2 - ((top + bottom) / 2) * zoom,
       zoom,
     }
   })
@@ -190,6 +195,7 @@ export const mapCanvas = definePrimitive({
   options: {
     extent: "value",
     size: "value",
+    over: "value",
     fitOn: "value",
     tooltip: "value",
     onActivate: "callback",
@@ -269,9 +275,9 @@ export const mapCanvas = definePrimitive({
     )
 
     const fit = (details?: { reason: ViewportReason; event?: Event }) => {
-      const { extent, size } = context.options()
+      const { extent, size, over = 0 } = context.options()
       if (extent === undefined || size === undefined) return
-      goal.setViewport(Effect.runSync(fitted(extent, size)), details)
+      goal.setViewport(Effect.runSync(fitted(extent, size, over)), details)
       byReader = false
     }
 
