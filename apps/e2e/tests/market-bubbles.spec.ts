@@ -529,10 +529,17 @@ async function picturesDuring(page: Page, act: () => Promise<unknown>) {
   const counted = canvasOf(page).evaluate(
     (surface: HTMLCanvasElement) =>
       new Promise<number>((resolve) => {
+        // Small, so that reading it each frame holds nothing up.
+        const small = document.createElement("canvas")
+        small.width = 320
+        small.height = 200
+        const context = small.getContext("2d")!
         const pictures = new Set<string>()
         const until = performance.now() + 1_500
         const look = () => {
-          pictures.add(surface.toDataURL())
+          context.clearRect(0, 0, 320, 200)
+          context.drawImage(surface, 0, 0, 320, 200)
+          pictures.add(small.toDataURL())
           if (performance.now() < until) requestAnimationFrame(look)
           else resolve(pictures.size)
         }
@@ -549,18 +556,19 @@ test("under reduced motion the map is still, a drag jumps home, and the setting 
   await page.emulateMedia({ reducedMotion: "reduce" })
   await page.setViewportSize({ width: 1600, height: 1000 })
   // A sector no other test seeds, shown alone, over the whole day: no trade
-  // leaves it while the test runs.
+  // leaves it while the test runs. Small trades, so their bubbles barely move
+  // the other tests' whole market.
   const large = freshCode("BR")
   const small = freshCode("BR")
-  seedStockSectors({ [large]: "Industrials", [small]: "Industrials" })
-  await page.goto(`${DASHBOARD}${PAGE}?sector=Industrials&window=D`)
+  seedStockSectors({ [large]: "Financials", [small]: "Financials" })
+  await page.goto(`${DASHBOARD}${PAGE}?sector=Financials&window=D`)
   await expect(page.locator('[data-flow="live"]')).toHaveCount(1)
   const relay = await openIngest()
   const base = freshTradeNumbers()
   const time = wibTime(marketNow())
   const trade = (seq: number, ticker: string, lot: number) =>
     ajaibTradeToday({ seq: base + seq, time, ticker, price: 50_000, lot })
-  await relay.sendAjaib([trade(1, large, 80_000), trade(2, small, 20_000)])
+  await relay.sendAjaib([trade(1, large, 8_000), trade(2, small, 2_000)])
   const bubble = bubbleOf(page, large)
   await expect(bubble).toBeVisible()
   await expect(bubbleOf(page, small)).toBeVisible()
@@ -569,7 +577,7 @@ test("under reduced motion the map is still, a drag jumps home, and the setting 
   // The recompute that brings a trade draws one picture, a hover another; a
   // map that eased would draw dozens. Some room for the page's own.
   const joined = await picturesDuring(page, () =>
-    relay.sendAjaib([trade(3, small, 40_000)])
+    relay.sendAjaib([trade(3, small, 4_000)])
   )
   relay.close()
   expect(joined).toBeLessThanOrEqual(5)
