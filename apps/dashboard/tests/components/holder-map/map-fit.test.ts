@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest"
 import { Effect } from "effect"
 
-import { fitted } from "@/components/holder-map/map-fit"
+import { fitted, revealed } from "@/components/holder-map/map-fit"
 
 const SIZE = { width: 800, height: 600 }
 const EXTENT = { left: -300, top: -300, right: 300, bottom: 300 }
@@ -112,6 +112,66 @@ describe("fitted", () => {
       expect(x - 260 * zoom - 14 >= 200 || y + 260 * zoom + 14 <= 500).toBe(
         true
       )
+    })
+  )
+})
+
+describe("revealed", () => {
+  // At the frame's origin, so a dot is on screen where it is.
+  const VIEWPORT = { x: 0, y: 0, zoom: 1 }
+  const OVER = { top: 60, corner: { width: 190, height: 280 } }
+  // Where a dot at (x, y) is, revealed: its radius is 14.
+  const at = (x: number, y: number, size = SIZE, over = OVER) =>
+    Effect.map(revealed(VIEWPORT, size, over, dot("a", x, y)), (to) => [
+      x + to.x,
+      y + to.y,
+    ])
+
+  it.effect.each([
+    ["in the middle", 400, 300],
+    ["just below what lies over the top", 400, 78],
+    ["just above the corner", 100, 302],
+    ["just beside the corner", 208, 500],
+  ] as const)("moves nothing for a dot %s", ([, x, y]) =>
+    Effect.gen(function* () {
+      expect(yield* revealed(VIEWPORT, SIZE, OVER, dot("a", x, y))).toEqual(
+        VIEWPORT
+      )
+    })
+  )
+
+  it.effect.each([
+    ["the top", [400, 30], [400, 78]],
+    ["the corner, above where that is nearer", [100, 340], [100, 302]],
+    ["the corner, beside where that is nearer", [170, 500], [208, 500]],
+    ["the left edge, above the corner", [-100, 400], [46, 302]],
+    ["the bottom edge, beside the corner", [150, 700], [208, 554]],
+    ["the right edge", [900, 300], [754, 300]],
+    ["the frame, off two edges", [900, 700], [754, 554]],
+  ] as const)("brings a dot out from %s", ([, [x, y], to]) =>
+    Effect.gen(function* () {
+      expect(yield* at(x, y)).toEqual(to)
+    })
+  )
+
+  it.effect("goes beside a corner with no room above it", () =>
+    Effect.gen(function* () {
+      const low = { width: 400, height: 320 }
+      expect(yield* at(100, 300, low)).toEqual([208, 274])
+    })
+  )
+
+  it.effect("goes under a corner with room nowhere else", () =>
+    Effect.gen(function* () {
+      const small = { width: 230, height: 320 }
+      expect(yield* at(-50, 400, small)).toEqual([46, 274])
+    })
+  )
+
+  it.effect("centres a dot too big for the frame", () =>
+    Effect.gen(function* () {
+      const tiny = { width: 60, height: 120 }
+      expect(yield* at(500, 500, tiny)).toEqual([30, 76])
     })
   )
 })

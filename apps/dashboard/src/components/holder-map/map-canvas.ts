@@ -28,7 +28,14 @@ import type { Layout } from "@/lib/holder-map-layout"
 import { EASE, jumps, makeFrameLoop } from "./frame-loop"
 import { makeDrag } from "./map-drag"
 import { makeEmphasis, ringed } from "./map-emphasis"
-import { fitted, MAX_ZOOM, MIN_ZOOM, type Over, type Size } from "./map-fit"
+import {
+  fitted,
+  MAX_ZOOM,
+  MIN_ZOOM,
+  type Over,
+  revealed,
+  type Size,
+} from "./map-fit"
 import { makeGesture } from "./map-gesture"
 import { putUpLeavers } from "./map-leavers"
 import { morphOf, type Shown } from "./map-morph"
@@ -42,14 +49,12 @@ import {
   paintRing,
   paintRings,
 } from "./map-paint"
-import { dotDistance, dotRadius, type Scene, type SceneNode } from "./map-scene"
+import { dotDistance, type Scene, type SceneNode } from "./map-scene"
 
 // A plain wheel's zoom, per px of its delta.
 const WHEEL_ZOOM = 0.0015
 // The mouse picks the dot under it, else the nearest within this, in px.
 const PICK_WITHIN = 48
-// The room a reveal leaves round a dot, in px.
-const REVEAL_PADDING = 32
 
 type MapCanvasOptions = {
   // What a fit shows, in layout units; none while the map is laid out, when
@@ -64,7 +69,8 @@ type MapCanvasOptions = {
   // lay the page out again when React has just changed it. A change of it
   // refits the map, but one the reader has moved keeps its centre and scale.
   size?: Size
-  // What lies over the frame, which a fit leaves clear, compared as `size` is.
+  // What lies over the frame, which a fit and a reveal keep clear of, compared
+  // as `size` is.
   // A map the reader has moved stays as it is as it changes.
   over?: Over
   // What is to be drawn, whose dots a fit keeps out from under it.
@@ -344,6 +350,13 @@ export const mapCanvas = definePrimitive({
       const fit = Effect.runSync(fitted(shown, size, over, dots, moved))
       goal.setViewport(fit, details)
       byReader = false
+    }
+    // Brings a node into view.
+    const reveal = (node: SceneNode, event: Event) => {
+      const { size, over = OVER_NOTHING } = context.options()
+      if (size === undefined) return
+      const to = Effect.runSync(revealed(goal.get(), size, over, node))
+      goal.setViewport(to, { reason: "focus-in", event })
     }
     // The reader's Fit, which puts the nodes a drag has moved back.
     const fit = (details?: { reason: ViewportReason; event?: Event }) => {
@@ -651,16 +664,9 @@ export const mapCanvas = definePrimitive({
         withFocus = id
         const node = drawn?.byId.get(id)
         if (node === undefined || !isFocusFromKeyboard()) return
-        const { zoom } = goal.get()
         // Where a morph or a drag is taking it, as `goal` is where the viewport
         // goes.
-        const { x, y } = drag.moved().get(id) ?? node
-        const by = dotRadius(node, zoom) / zoom
-        goal.reveal(
-          { left: x - by, right: x + by, top: y - by, bottom: y + by },
-          { padding: REVEAL_PADDING },
-          { reason: "focus-in", event }
-        )
+        reveal({ ...node, ...drag.moved().get(id) }, event)
         // A mouse left resting on the map doesn't outrank the keyboard.
         pointer = undefined
         hovered = null
