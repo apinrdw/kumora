@@ -15,16 +15,17 @@ import {
   type SectorLabel,
 } from "./bubble-labels"
 import { liftedCircle, type Body, type Room } from "./bubble-physics"
+import type { SearchMatch } from "./bubble-search"
 
 // What a frame shows: the bodies, the smallest first, the sectors' labels, the
-// active bubble, what else the focus rings (a bubble or a label), and the
-// search, as a code would contain it.
+// active bubble, what else the focus rings (a bubble or a label), and what the
+// search matches.
 interface Frame {
   readonly bodies: ReadonlyArray<Body>
   readonly labels: ReadonlyMap<SectorName, SectorLabel>
   readonly active: StockCode | undefined
   readonly focusRing: Body | LabelBox | undefined
-  readonly query: string
+  readonly matches: SearchMatch
 }
 
 type Rgb = readonly [number, number, number]
@@ -243,14 +244,13 @@ export const makeBubblePainter = Effect.fnUntraced(function* (
     context.stroke()
   }
 
-  // A bubble as the search leaves it: ringed when its code contains the
-  // search, dimmed and unlit when it doesn't, as it is with no search.
-  const searched = (body: Body, query: string, glow: boolean) => {
-    const searching = query !== ""
-    const match = searching && body.code.includes(query)
-    context.globalAlpha = searching && !match ? DIMMED : 1
-    disc(body, body.r, glow && (!searching || match))
-    if (match) ring(body.x, body.y, body.r, body.r > 16 ? 3 : 2)
+  // A bubble as the search leaves it: ringed when it matches, dimmed and unlit
+  // when it doesn't, as it is with no search.
+  const searched = (body: Body, matches: SearchMatch, glow: boolean) => {
+    const match = matches?.(body.code)
+    context.globalAlpha = match === false ? DIMMED : 1
+    disc(body, body.r, glow && match !== false)
+    if (match === true) ring(body.x, body.y, body.r, body.r > 16 ? 3 : 2)
     label(body, body.r)
   }
 
@@ -296,7 +296,7 @@ export const makeBubblePainter = Effect.fnUntraced(function* (
         surface.height = Math.round(room.height * ratio)
       }),
     // Draws a frame; where it drew the sector labels.
-    paint: ({ bodies, labels, active, focusRing, query }: Frame) =>
+    paint: ({ bodies, labels, active, focusRing, matches }: Frame) =>
       Effect.sync((): ReadonlyArray<LabelBox> => {
         context.setTransform(ratio, 0, 0, ratio, 0, 0)
         context.clearRect(0, 0, room.width, room.height)
@@ -309,7 +309,7 @@ export const makeBubblePainter = Effect.fnUntraced(function* (
             continue
           }
           if (body.r >= 0.6)
-            searched(body, query, body.r >= glowFrom && body.r > 14)
+            searched(body, matches, body.r >= glowFrom && body.r > 14)
         }
         context.globalAlpha = 1
         const boxes = drawSectorLabels(bodies, labels)

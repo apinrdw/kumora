@@ -31,6 +31,7 @@ import {
   type Room,
 } from "./bubble-physics"
 import { makeBubblePointer } from "./bubble-pointer"
+import { searchMatch, type SearchMatch } from "./bubble-search"
 import { bubbleName } from "./bubble-tip"
 import { tipPlace } from "./tip-place"
 
@@ -115,31 +116,30 @@ const extremes = (targets: ReadonlyArray<BubbleTarget>) =>
   })
 
 // The largest bubble the search rings.
-const largestMatch = (targets: ReadonlyArray<BubbleTarget>, query: string) =>
-  Effect.sync(() => {
-    let largest: BubbleTarget | undefined
-    if (query === "") return largest
-    for (const target of targets)
-      if (
-        target.code.includes(query) &&
-        target.figures.size > (largest?.figures.size ?? -Infinity)
-      )
-        largest = target
-    return largest
-  })
+const largestMatch = Effect.fnUntraced(function* (
+  targets: ReadonlyArray<BubbleTarget>,
+  query: string
+) {
+  const matches = yield* searchMatch(query)
+  let largest: BubbleTarget | undefined
+  for (const target of targets)
+    if (
+      matches?.(target.code) &&
+      target.figures.size > (largest?.figures.size ?? -Infinity)
+    )
+      largest = target
+  return largest
+})
 
 // How many bubbles the search rings, for the e2e: no node says it.
 const expose = (
   surface: HTMLElement,
   bodies: ReadonlyArray<Body>,
-  query: string
+  matches: SearchMatch
 ) =>
   Effect.sync(() => {
     surface.dataset["matches"] = String(
-      query === ""
-        ? 0
-        : bodies.filter((body) => !body.leaving && body.code.includes(query))
-            .length
+      bodies.filter((body) => !body.leaving && matches?.(body.code)).length
     )
   })
 
@@ -393,17 +393,19 @@ export const bubbleMap = definePrimitive({
           )
           if (stepped === undefined) return
           stepped.sort((a, b) => a.r - b.r)
-          const query = context.options().query ?? ""
+          const { query = "" } = context.options()
+          const matches = Effect.runSync(searchMatch(query))
           boxes = Effect.runSync(
             painter.paint({
               bodies: stepped,
               labels: picture.labels,
               active: active ?? undefined,
               focusRing: focusRing(),
-              query,
+              matches,
             })
           )
-          if (tick++ % 10 === 0) Effect.runSync(expose(surface, stepped, query))
+          if (tick++ % 10 === 0)
+            Effect.runSync(expose(surface, stepped, matches))
           const before = heldStill
           heldStill = reduced ? (held?.code ?? "") : undefined
           if (heldStill !== undefined && heldStill !== before) place()
