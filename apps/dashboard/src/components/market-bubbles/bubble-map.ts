@@ -169,6 +169,9 @@ export const bubbleMap = definePrimitive({
     const nodes = new Map<string, HTMLElement>()
     // The node with the focus.
     let withFocus: string | null = null
+    // The node whose next focus no key moves: the one it is handed on to, or
+    // that the window gets it back on.
+    let unmoved: HTMLElement | null = null
     // Draws a frame now, on the canvas there is.
     let drawNow: (() => void) | undefined
     let reducedMotion = () => false
@@ -322,6 +325,7 @@ export const bubbleMap = definePrimitive({
           nearest = el
           least = away
         }
+        unmoved = nearest ?? null
         return nearest ?? context.element("root")
       },
     })
@@ -427,13 +431,16 @@ export const bubbleMap = definePrimitive({
         }
       },
       recovery,
-      focus(key: string) {
+      focus(key: string, el: HTMLElement) {
         withFocus = key
         // A mouse left resting on the map doesn't outrank the keyboard.
-        Effect.runSync(pointer.letGo)
+        if (el !== unmoved) Effect.runSync(pointer.letGo)
+        unmoved = null
         activate()
       },
-      blur(key: string) {
+      blur(key: string, el: HTMLElement) {
+        // Still the page's focus: the window's own blur.
+        unmoved = document.activeElement === el ? el : null
         if (withFocus !== key) return
         withFocus = null
         activate()
@@ -503,8 +510,12 @@ export const bubbleMap = definePrimitive({
         tabindex: part.api.roving.tabIndex(state, part),
       }),
       on: {
-        focus: (_event, { api, key }) => api.focus(key),
-        blur: (_event, { api, key }) => api.blur(key),
+        focus: (_event, { api, el, key }) => {
+          if (el) api.focus(key, el)
+        },
+        blur: (_event, { api, el, key }) => {
+          if (el) api.blur(key, el)
+        },
         click: (event, { api, props }) => api.press(props, event),
         keydown: (event, { el, api }) => {
           if (el) api.roving.keydown(event, el)
