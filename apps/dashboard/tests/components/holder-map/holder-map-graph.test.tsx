@@ -1210,9 +1210,9 @@ describe("HolderMapGraph's morph of a hub", () => {
   const y = () => rounded(viewBoxOf(nodeOf(DJONI)).y)
 
   test.for([
-    [1_000, 3, 0],
-    [1_001, 3, 500],
-    [3, 1_001, 500],
+    [300, 3, 0],
+    [301, 3, 500],
+    [3, 301, 500],
   ] as const)(
     "from %i nodes to %i starts at %i",
     { timeout: 20_000 },
@@ -1227,6 +1227,47 @@ describe("HolderMapGraph's morph of a hub", () => {
       // A jump is fitted at once too.
       const fit = fitted(next?.graph.nodes ?? [])
       expect(Math.abs(drawn().zoom - fit.zoom) < 1e-6).toBe(start === 500)
+    }
+  )
+
+  test("counts the nodes drawn, not the Off list's while it is hidden", async () => {
+    const old = hub(301)
+    mocks.layout = layoutOf(old, 0)
+    await render(false, old)
+    expect(host.querySelectorAll("[data-node]")).toHaveLength(300)
+    mocks.layout = layoutOf(old, 500)
+    await render(false, old)
+    expect(y()).toBe(0)
+    // Shown, it makes one too many.
+    await act(async () => {
+      passes(1_000)
+    })
+    await render(true, old)
+    mocks.layout = layoutOf(old, 0)
+    await render(true, old)
+    expect(y()).toBe(0)
+    expect(drawn().zoom).toBeCloseTo(fitted(old?.graph.nodes ?? []).zoom)
+    expect(host.querySelectorAll("[opacity]")).toHaveLength(0)
+  })
+
+  // A new layout's change is a refocus's, though none of its nodes move.
+  test.for([
+    [300, 0],
+    [301, 1],
+  ] as const)(
+    "a new layout of %i nodes that only fades starts at %i",
+    async ([size, start]) => {
+      const whole = hub(size)
+      const [centre] = whole?.graph.nodes ?? []
+      const alone = whole && {
+        ...whole,
+        graph: { ...whole.graph, nodes: centre ? [centre] : [] },
+      }
+      mocks.layout = layoutOf(alone, 0)
+      await render(true, alone)
+      mocks.layout = layoutOf(whole, 0)
+      await render(true, whole)
+      expect(Number(nodeOf(BSDE).getAttribute("opacity") ?? 1)).toBe(start)
     }
   )
 
@@ -1602,8 +1643,8 @@ describe("HolderMapGraph's emphasis", () => {
   }
 
   test.each([
-    [999, false],
-    [1_000, true],
+    [699, false],
+    [700, true],
   ])(
     "with %i nodes round the focus, jumps to its end: %s",
     async (holders, jumps) => {

@@ -14,8 +14,18 @@ interface Run {
   began: number | undefined
 }
 
-// The most nodes a scene eases its places or its emphasis at.
-export const MOST_EASED = 1_000
+// The most nodes drawn that each ease is run at; over it, the map jumps. The
+// owner's, 29 Nov 2026, from `vp run bench:holder-map` on synthetic hubs, whose
+// figures are on apinrdw/kumora#777: about 30 frames a second, and at least 3
+// frames an ease with the CPU 4x slower.
+export const MOST_EASED = {
+  // A new layout's, whose nodes glide.
+  glide: 300,
+  // The Off list toggle's.
+  fade: 1_000,
+  // The hovered, focused or searched node's.
+  emphasis: 700,
+} as const
 // The most an ease is in at its first frame, in ms.
 const FIRST = 32
 

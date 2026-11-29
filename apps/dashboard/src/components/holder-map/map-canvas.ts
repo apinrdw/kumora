@@ -365,7 +365,6 @@ export const mapCanvas = definePrimitive({
     const morphTo = (picture: Picture, map: Element) => {
       const was = drawn
       const { scene, layout } = picture
-      const large = was !== undefined && Effect.runSync(jumps(was.scene, scene))
       const laidOut = was?.layout !== layout
       const before = was
         ? {
@@ -376,6 +375,10 @@ export const mapCanvas = definePrimitive({
       const { change, leaving, at } = Effect.runSync(
         morphOf(before, was ?? UNSHOWN, scene)
       )
+      // A new layout's is a glide's, though nothing of it moves.
+      const kind = laidOut || change === "glide" ? "glide" : "fade"
+      const large =
+        was !== undefined && Effect.runSync(jumps(was.scene, scene, kind))
       const jump = was === undefined || large || change === "none"
       const leave = (leavers: Scene, drawnOn: ReadonlyArray<MapParts>) => ({
         leaving: leavers,

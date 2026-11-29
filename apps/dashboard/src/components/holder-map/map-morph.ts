@@ -27,9 +27,12 @@ export interface Morph {
   readonly at: (done: number) => Shown
 }
 
-// Whether a change between the two, drawn, has too many nodes to animate.
-export const jumps = (was: Scene, scene: Scene) =>
-  Effect.succeed(Math.max(was.nodes.length, scene.nodes.length) > MOST_EASED)
+// Whether a change of `kind` between the two, drawn, has too many nodes to
+// animate.
+export const jumps = (was: Scene, scene: Scene, kind: "glide" | "fade") =>
+  Effect.succeed(
+    Math.max(was.nodes.length, scene.nodes.length) > MOST_EASED[kind]
+  )
 
 // A refocus may turn a link round, so it is matched by its ends in either
 // order.

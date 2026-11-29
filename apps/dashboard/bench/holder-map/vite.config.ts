@@ -6,16 +6,21 @@ import tailwindcss from "@tailwindcss/vite"
 import viteReact from "@vitejs/plugin-react"
 import { defineConfig, type Plugin } from "vite"
 
-// Lets the bench lift the 1,000 nodes a change is eased at, to time what the
-// map would do without it. Its own value holds unless the bench sets one.
+// Lets the bench lift the most nodes each ease is run at, to time what the map
+// would do without them. Their own values hold unless the bench sets one. An
+// older commit has one number for all.
 const liftable = (): Plugin => ({
   name: "liftable-threshold",
   transform(code, id) {
     if (!id.endsWith("/holder-map/frame-loop.ts")) return undefined
-    const own = /(export const MOST_EASED = )([\d_]+)/
+    const own = /export const MOST_EASED = (?:\{[^}]*\}|[\d_]+)/
     if (!own.test(code))
       return this.error("frame-loop.ts has no MOST_EASED to lift")
-    return code.replace(own, "$1(globalThis.__mostEased ?? $2)")
+    return code.replace(own, (declared) =>
+      declared
+        .replace(/\/\/.*/g, "")
+        .replace(/\b\d[\d_]*/g, "(globalThis.__mostEased ?? $&)")
+    )
   },
 })
 

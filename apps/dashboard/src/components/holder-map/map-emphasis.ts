@@ -138,7 +138,7 @@ export const makeEmphasis = Effect.fnUntraced(function* (loop: FrameLoop) {
           shown = Effect.runSync(blend(from, to, done))
           Effect.runSync(loop.paint)
         },
-        first || scene.nodes.length > MOST_EASED
+        first || scene.nodes.length > MOST_EASED.emphasis
       )
     }),
   }

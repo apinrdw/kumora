@@ -171,11 +171,21 @@ describe("jumps", () => {
     links: [],
   })
 
-  it.effect("when the old or the new scene has more than 1,000 nodes", () =>
+  it.effect(
+    "a glide when the old or the new scene has more than 300 nodes",
+    () =>
+      Effect.gen(function* () {
+        expect(yield* jumps(sized(300), sized(300), "glide")).toBe(false)
+        expect(yield* jumps(sized(301), sized(1), "glide")).toBe(true)
+        expect(yield* jumps(sized(1), sized(301), "glide")).toBe(true)
+      })
+  )
+
+  it.effect("a fade when either has more than 1,000", () =>
     Effect.gen(function* () {
-      expect(yield* jumps(sized(1_000), sized(1_000))).toBe(false)
-      expect(yield* jumps(sized(1_001), sized(1))).toBe(true)
-      expect(yield* jumps(sized(1), sized(1_001))).toBe(true)
+      expect(yield* jumps(sized(1_000), sized(1_000), "fade")).toBe(false)
+      expect(yield* jumps(sized(1_001), sized(1), "fade")).toBe(true)
+      expect(yield* jumps(sized(1), sized(1_001), "fade")).toBe(true)
     })
   )
 })

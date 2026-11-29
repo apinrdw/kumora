@@ -283,8 +283,9 @@ for (const slowdown of SLOWDOWNS)
         )
       }
       await changes("as it is")
-      if (nodes <= 1_000) return
-      // What the map would do without its threshold.
+      // The least of the limits it eases at (frame-loop.ts).
+      if (nodes <= 300) return
+      // What the map would do without its limits.
       await page.addInitScript(() => {
         window.__mostEased = Infinity
       })
