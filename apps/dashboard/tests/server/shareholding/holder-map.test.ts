@@ -1555,32 +1555,13 @@ describe("Holder map, no focus", () => {
       })
   )
 
-  it.effect(
-    "searches every custodian of the newest day, once each, by name",
-    () =>
-      Effect.gen(function* () {
-        const w = yield* parsed
-        addAccount(w, "ASRI", 1, "MAYBANK SEKURITAS INDONESIA, PT", 1_000)
-        const { custodians } = yield* holderMapSearchList(undefined).pipe(
-          Effect.provide(w.holdings.layer)
-        )
-        const ids = custodians.map(({ id }) => id)
-        assert.strictEqual(new Set(ids).size, ids.length)
-        assert.includeDeepMembers(custodians, [
-          {
-            id: "ZP",
-            broker: "ZP",
-            name: "MAYBANK SEKURITAS INDONESIA",
-          },
-          {
-            id: "NAME:A CITIBANK N",
-            broker: undefined,
-            name: "CITIBANK, N. A",
-          },
-        ])
-        const names = custodians.map(({ name }) => name)
-        assert.deepStrictEqual(names, [...names].sort())
-      })
+  it.effect("searches no custodian", () =>
+    Effect.gen(function* () {
+      const list = yield* holderMapSearchList(undefined).pipe(
+        Effect.provide((yield* parsed).holdings.layer)
+      )
+      assert.hasAllKeys(list, ["stocks", "holders"])
+    })
   )
 })
 

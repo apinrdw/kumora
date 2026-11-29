@@ -88,9 +88,9 @@ const decodeSearchListDay = Schema.decodeUnknownSync(
   Schema.Struct({ day: Schema.UndefinedOr(WibDate) })
 )
 
-// The Holder map search's stocks, holders and custodians as of the map's
-// `day` (the newest when undefined); `href` is the page the visitor returns
-// to after signing in again.
+// The Holder map search's stocks and holders as of the map's `day` (the
+// newest when undefined); `href` is the page the visitor returns to after
+// signing in again.
 export const holderMapSearchListFn = createServerFn({ method: "GET" })
   .validator((data: unknown) => ({
     href: Effect.runSync(

@@ -28,6 +28,7 @@ const node = (id: string): SceneNode => ({
   label: id,
   labelled: false,
   focus: false,
+  opens: false,
   text: id,
 })
 const link = (source: string, target: string): SceneLink => ({

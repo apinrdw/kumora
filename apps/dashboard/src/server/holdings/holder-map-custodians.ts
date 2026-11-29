@@ -38,7 +38,7 @@ export interface HoldingAccounts {
   readonly accounts: ReadonlyArray<Account>
 }
 
-export const SpellingRow = Schema.Struct({ custodian: Schema.String })
+const SpellingRow = Schema.Struct({ custodian: Schema.String })
 
 // A name-keyed custodian's id starts with this, so a custodian with no
 // code whose name keys to two letters (`PT ZP`) is never a broker's.
@@ -114,7 +114,7 @@ export const custodianLinks = Effect.fnUntraced(function* (
 //
 // Decision: a stock's holders are read from its newest periods that fit a
 // row budget (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md)
-export const DAY_SPELLINGS_SQL = {
+const DAY_SPELLINGS_SQL = {
   sql: `${PERIODS}
   SELECT DISTINCT custodian FROM above_5_account
   WHERE data_date = (SELECT day FROM asof) AND ${DRAWABLE_STOCK}`,

@@ -4,6 +4,7 @@
 // Decision: ui-sdk's Canvas behaviours draw the Holder map as one SVG
 // (apps/dashboard/docs/adr/0144-ui-sdk-canvas-draws-the-holder-map-as-one-svg.md)
 import { usePart } from "@ui-sdk/react/primitive"
+import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 import { memo } from "react"
 
@@ -77,10 +78,10 @@ const Node = memo(function Node({ node }: { node: SceneNode }) {
   return usePart(
     mapCanvas,
     "node",
-    { value: node.id, focus: node.focus },
+    { value: node.id, focus: node.focus, opens: node.opens },
     {
       "aria-label": node.text.replaceAll("\n", ", "),
-      className: "cursor-pointer outline-none",
+      className: cn("outline-none", node.opens && "cursor-pointer"),
       children: (
         // A frame writes its `viewBox` (map-paint.ts).
         <svg width={PLACED} height={PLACED} overflow="visible">

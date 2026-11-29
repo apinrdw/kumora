@@ -42,11 +42,11 @@ export type NodeMove =
       readonly since: WibDate
     }
 
-// The search a node's click navigates to.
+// The search a node's click navigates to: a stock's or a holder's. A
+// custodian focus is reached by its URL alone.
 export type Refocus =
   | { readonly stock: StockCode }
   | { readonly holder: HolderKey }
-  | { readonly custodian: CustodianId }
 
 // One dot of the graph.
 export interface MapNode {
@@ -88,6 +88,7 @@ export interface MapNode {
   // Always labelled: the focus and its direct neighbours. Any other node is
   // labelled only while hovered or searched.
   readonly labelled: boolean
+  // Undefined on a custodian, which takes no click.
   readonly refocus: Refocus | undefined
 }
 
@@ -228,7 +229,7 @@ const bare = Effect.fnUntraced(function* (
   kind: NodeKind,
   key: string,
   name: string,
-  refocus: Refocus
+  refocus: Refocus | undefined
 ) {
   return {
     id: yield* nodeId(kind, key),
@@ -413,9 +414,7 @@ const byPlace = (holdings: ReadonlyArray<HolderMapLink>) =>
 // A custodian's node: its broker code inside, unlabelled but as the focus.
 const custodianNode = Effect.fnUntraced(function* (custodian: MapCustodian) {
   return {
-    ...(yield* bare("custodian", custodian.id, custodian.name, {
-      custodian: custodian.id,
-    })),
+    ...(yield* bare("custodian", custodian.id, custodian.name, undefined)),
     inside: custodian.broker,
     shares: custodian.shares,
   } satisfies MapNode as MapNode
