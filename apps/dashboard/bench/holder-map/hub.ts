@@ -1,10 +1,16 @@
-// A synthetic hub for the Holder map bench. Real hubs' sizes are unmeasured,
-// so this is the worst that reads alike: 40% of the nodes are the focus stock's
-// holders, each labelled, the rest the other stocks they hold, whose codes are
-// printed at any zoom; a fifth of the stocks have a second holder; a tenth of
-// the holders are Off list.
+// A synthetic hub for the Holder map bench. Real hubs' sizes are unmeasured, so
+// this is the worst that reads alike: 40% of the nodes are the focus's own, on
+// its bands' rings, the rest the hop beyond; a fifth of those are held twice,
+// and a quarter fan out from the first of the focus's own, as from a holder of
+// a hundred stocks; a tenth of the focus's own are Off list. Of a stock focus,
+// the focus's own are holders, each labelled, and the hop beyond stocks, whose
+// codes are printed at any zoom. Of a holder focus it is the other way round,
+// so the hop beyond has names, shown up to 300 nodes.
+import { Effect } from "effect"
+
 import type { HolderMapView } from "@/lib/holder-map"
-import type { MapLink, MapNode } from "@/lib/holder-map-graph"
+import { legendOf } from "@/lib/holder-map-filters"
+import type { MapGraph, MapLink, MapNode } from "@/lib/holder-map-graph"
 
 type Focus = NonNullable<HolderMapView["focus"]>
 
@@ -33,26 +39,51 @@ const REST = {
   refocus: undefined,
 } satisfies Partial<MapNode>
 
-// The hub of `size` nodes. The second shares every other holder and stock with
-// the first, a stock of both under another holder, as a refocus does.
-export function hub(size: number, which: 0 | 1): Focus {
-  const holders = Math.round((size - 1) * 0.4)
-  const stocks = size - 1 - holders
+type HubFocus = "stock" | "holder"
+
+// The hub of `size` nodes. The second shares every other node with the first, a
+// node of the hop beyond of both under another, as a refocus does, but the
+// large fan's.
+export function hub(size: number, which: 0 | 1, kind: HubFocus): Focus {
+  const own = Math.round((size - 1) * 0.4)
+  const beyond = size - 1 - own
   // The same key in both hubs for every other one.
   const key = (at: number) => (at % 2 === 0 ? at : at + which * size)
   const focusCode = `FOC${which}`
-  const focusId = `stock:${focusCode}`
-  const holderId = (at: number) => `holder:HOLDER ${key(at)}`
-  const stockId = (at: number) => `stock:${codeOf(key(at))}`
+  const focusId = `${kind}:${focusCode}`
+  const holder = (at: number) =>
+    ({
+      ...REST,
+      id: `holder:HOLDER ${key(at)}`,
+      kind: "holder",
+      name: `HOLDER NUMBER ${key(at)} PT`,
+      label: `HOLDER NUMBER ${key(at)}`,
+      origin: ORIGINS[at % 4],
+      radius: 18,
+    }) satisfies MapNode as MapNode
+  const stock = (at: number) => {
+    const code = codeOf(key(at))
+    return {
+      ...REST,
+      id: `stock:${code}`,
+      kind: "stock",
+      name: code,
+      issuerName: `ISSUER ${code} Tbk`,
+      label: code,
+      inside: code,
+      radius: 18,
+    } satisfies MapNode as MapNode
+  }
+  const [near, far] = kind === "stock" ? [holder, stock] : [stock, holder]
   const nodes: Array<MapNode> = [
     {
       ...REST,
       id: focusId,
-      kind: "stock",
+      kind,
       name: focusCode,
       issuerName: `FOCUS ${which} Tbk`,
       label: focusCode,
-      inside: focusCode,
+      inside: kind === "stock" ? focusCode : undefined,
       radius: 34,
       focus: true,
       hop: 0,
@@ -60,62 +91,52 @@ export function hub(size: number, which: 0 | 1): Focus {
     },
   ]
   const links: Array<MapLink> = []
-  for (let at = 0; at < holders; at++) {
+  for (let at = 0; at < own; at++) {
     const offList = at % 10 === 9
-    const stakeHundredths = 100 + ((at * 37) % 900)
+    const band = at % 3 === 0 ? "5%" : "1%"
+    const stakeHundredths = (band === "5%" ? 500 : 100) + ((at * 37) % 400)
+    const node = near(at)
     nodes.push({
-      ...REST,
-      id: holderId(at),
-      kind: "holder",
+      ...node,
       hop: 1,
-      name: `HOLDER NUMBER ${key(at)} PT`,
-      label: `HOLDER NUMBER ${key(at)}`,
-      band: at % 3 === 0 ? "5%" : "1%",
-      origin: ORIGINS[at % 4],
+      band,
       radius: 14 + (at % 9),
       stakeHundredths,
       labelled: true,
       offList,
     })
     links.push({
-      id: `${focusId} ${holderId(at)}`,
-      source: holderId(at),
+      id: `${focusId} ${node.id}`,
+      source: node.id,
       target: focusId,
-      band: at % 3 === 0 ? "5%" : "1%",
+      band,
       stakeHundredths,
       width: 0.5 + stakeHundredths / 400,
       kind: offList ? "off list" : "holding",
     })
   }
-  const hold = (holder: number, stock: number) =>
+  const hold = (by: number, at: number, stakeHundredths: number) =>
     links.push({
-      id: `${stockId(stock)} ${holderId(holder)}`,
-      source: holderId(holder),
-      target: stockId(stock),
+      id: `${far(at).id} ${near(by).id}`,
+      source: near(by).id,
+      target: far(at).id,
       band: "1%",
-      stakeHundredths: 150,
+      stakeHundredths,
       width: 1,
       kind: "holding",
     })
-  for (let at = 0; at < stocks; at++) {
-    const code = codeOf(key(at))
-    nodes.push({
-      ...REST,
-      id: stockId(at),
-      kind: "stock",
-      name: code,
-      issuerName: `ISSUER ${code} Tbk`,
-      label: code,
-      inside: code,
-      radius: 18,
-    })
-    hold((at + which * 7) % holders, at)
-    if (at % 5 === 0) hold((at * 13 + 5) % holders, at)
+  for (let at = 0; at < beyond; at++) {
+    nodes.push(far(at))
+    const by = at % 4 === 1 ? 0 : 1 + ((at + which * 7) % (own - 1))
+    hold(by, at, 150)
+    const also = 1 + ((at * 13 + 5) % (own - 1))
+    if (at % 5 === 0 && also !== by) hold(also, at, 120)
   }
+  const graph: MapGraph = { key: `${kind} ${size} ${which}`, nodes, links }
   return {
-    kind: "stock",
+    kind,
     title: focusCode,
-    graph: { key: `${size} ${which}`, nodes, links },
-    legend: [],
+    graph,
+    legend: Effect.runSync(legendOf(graph)),
   } as unknown as Focus
 }
