@@ -94,6 +94,9 @@ const onPick = vi.fn<(code: StockCode) => void>()
 const onPickSector = vi.fn<(sector: SectorName) => void>()
 const openTab = vi.fn<typeof window.open>()
 
+// Whether the person asks for reduced motion.
+let reduced = false
+
 let root: Root
 let host: HTMLElement
 
@@ -212,6 +215,16 @@ const focus = (el: HTMLElement) => act(async () => el.focus())
 
 beforeEach(async () => {
   vi.stubGlobal("open", openTab)
+  reduced = false
+  vi.spyOn(window, "matchMedia").mockImplementation(
+    (media) =>
+      ({
+        media,
+        get matches() {
+          return reduced && media === "(prefers-reduced-motion: reduce)"
+        },
+      }) as MediaQueryList
+  )
   vi.spyOn(Math, "random").mockReturnValue(0.3)
   document.documentElement.style.setProperty("--bubble-ring", RING)
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
@@ -622,5 +635,134 @@ describe("the pointer", () => {
     await point("pointermove", inGrown, { buttons: 0 })
     expect(surface().style.cursor).toBe("pointer")
     expect(tipOf()).toBe("AAAA figures")
+  })
+})
+
+describe("under reduced motion", () => {
+  beforeEach(async () => {
+    reduced = true
+    await frames(1)
+  })
+
+  const CODES = ["AAAA", "BBBB", "CCCC", "DDDD"]
+  const all = () => CODES.map((code) => placeOf(link(code)))
+  // Where the ring of the focused or searched bubble was drawn.
+  const ringed = async (query: string) => {
+    await draw(undefined, { search: query })
+    await frames(1)
+    return rings[0]!
+  }
+
+  test("the setting, changed on the open page, stops the map at once, and starts it again", async () => {
+    const before = await ringed("AAAA")
+    await frames(30)
+    expect(rings[0]).toEqual(before)
+    reduced = false
+    await frames(30)
+    expect(rings[0]).not.toEqual(before)
+  })
+
+  test("a recompute draws its bubbles at rest and places their links there, with no frame between", async () => {
+    const before = await ringed("AAAA")
+    await draw([figuresOf("AAAA", 400), ...MARKET.slice(1)], { search: "AAAA" })
+    const drawn = rings[0]!
+    expect(drawn.r).toBeGreaterThan(before.r)
+    const at = placeOf(link("AAAA"))
+    expect(Math.hypot(at.x - drawn.x, at.y - drawn.y)).toBeLessThan(1)
+    const placed = all()
+    const labelled = placeOf(host.querySelector<HTMLElement>("button")!)
+    await frames(60)
+    expect(rings[0]).toEqual(drawn)
+    await draw([figuresOf("AAAA", 400), ...MARKET.slice(1)])
+    expect(all()).toEqual(placed)
+    expect(placeOf(host.querySelector<HTMLElement>("button")!)).toEqual(
+      labelled
+    )
+  })
+
+  test("a code that joins is there at once, at its size", async () => {
+    await draw(MARKET.slice(0, 3))
+    await draw(MARKET, { search: "DDDD" })
+    const drawn = rings[0]!
+    expect(drawn.r).toBeCloseTo(placeOf(link("DDDD")).width / 2, 0)
+    await frames(30)
+    expect(rings[0]).toEqual(drawn)
+  })
+
+  test("a hover and the focus grow a bubble at once, and let it go at once", async () => {
+    const at = placeOf(link("AAAA"))
+    const grown = (at.width / 2) * 1.7
+    await point("pointermove", at, { buttons: 0 })
+    await frames(1)
+    expect(rings[0]?.r).toBeCloseTo(grown, 0)
+    expect(tipOf()).toBe("AAAA figures")
+    await point("pointerleave", at, { buttons: 0 })
+    await frames(1)
+    expect(rings).toEqual([])
+    await focus(link("AAAA"))
+    await frames(1)
+    expect(rings[0]?.r).toBeCloseTo(grown, 0)
+    expect((await ringed("")).r).toBeCloseTo(grown, 0)
+  })
+
+  test("a drag follows the pointer, moves no other, and jumps home on release or Escape", async () => {
+    const at = placeOf(link("AAAA"))
+    const home = all()
+    for (const end of [
+      () => point("pointerup", { x: 400, y: 500 }),
+      () => press("Escape"),
+    ]) {
+      await point("pointerdown", at)
+      await point("pointermove", { x: at.x + 60, y: at.y + 60 })
+      await point("pointermove", { x: 400, y: 500 })
+      await frames(1)
+      expect(await ringed("AAAA")).toMatchObject({ x: 400, y: 500 })
+      await draw([...MARKET])
+      expect(all().slice(1)).toEqual(home.slice(1))
+      await end()
+      await frames(1)
+      expect(all()).toEqual(home)
+      const ring = await ringed("AAAA")
+      expect(Math.hypot(ring.x - at.x, ring.y - at.y)).toBeLessThan(1)
+      await point("pointerup", { x: 400, y: 500 })
+    }
+    expect(onPick).not.toHaveBeenCalled()
+  })
+
+  // The nodes by how near they are to a place, the nearest first.
+  const byNearness = (from: { x: number; y: number }) =>
+    [...host.querySelectorAll<HTMLElement>("[data-node]")]
+      .map((el) => {
+        const { x, y } = placeOf(el)
+        return { el, away: Math.hypot(x - from.x, y - from.y) }
+      })
+      .sort((a, b) => a.away - b.away)
+      .map(({ el }) => el)
+
+  // Both at the right: what is nearest to a lost place is not what is nearest
+  // to the corner.
+  test("a bubble or a label that leaves hands the focus to the nearest to where it was", async () => {
+    const order = byNearness({ x: 0, y: 0 })
+    const last = order.filter((el) => el.matches("a")).at(-1)!
+    await focus(last)
+    const from = placeOf(last)
+    await draw(MARKET.filter(({ code }) => code !== last.dataset["node"]))
+    expect(byNearness(from)[0]).not.toBe(byNearness({ x: 0, y: 0 })[0])
+    expect(document.activeElement).toBe(byNearness(from)[0])
+
+    await draw()
+    const right = [label("Energy"), label("Financials")].sort(
+      (a, b) => placeOf(b).x - placeOf(a).x
+    )[0]!
+    await focus(right)
+    const was = placeOf(right)
+    const gone = new Set(
+      SECTORS.filter(([, sector]) => sector === right.dataset["node"]).map(
+        ([code]) => code
+      )
+    )
+    await draw(MARKET.filter(({ code }) => !gone.has(code)))
+    expect(byNearness(was)[0]).not.toBe(byNearness({ x: 0, y: 0 })[0])
+    expect(document.activeElement).toBe(byNearness(was)[0])
   })
 })

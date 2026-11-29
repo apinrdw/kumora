@@ -1,7 +1,8 @@
 // Market Bubbles' map (spec apinrdw/kumora#780): the canvas painted each
 // frame, and over it a link per bubble and a button per sector label, which the
 // pointer goes through. They are one tab stop, named and placed only as a
-// recompute comes; a frame writes nothing but the canvas.
+// recompute comes; a frame writes nothing but the canvas. Under reduced motion
+// each recompute draws a settled layout, and no frame moves it but a drag.
 // Decision: the bubble map is a canvas with ui-sdk nodes over it
 // (apps/dashboard/docs/adr/0145-the-bubble-map-is-a-canvas-with-ui-sdk-nodes-over-it.md)
 import {
@@ -66,6 +67,7 @@ interface Centre {
   readonly y: number
 }
 
+const REDUCED_MOTION = "(prefers-reduced-motion: reduce)"
 const NO_SIZE: Room = { width: 0, height: 0 }
 const NOTHING: Picture = { targets: [], labels: new Map(), view: DEFAULT_VIEW }
 
@@ -149,6 +151,12 @@ export const bubbleMap = definePrimitive({
     const nodes = new Map<string, HTMLElement>()
     // The node with the focus.
     let withFocus: string | null = null
+    // Draws a frame now, on the canvas there is.
+    let drawNow: (() => void) | undefined
+    let reducedMotion = () => false
+    // Where the bubbles and labels the last recompute dropped were drawn:
+    // settling deletes them before the focus is handed on.
+    const dropped = new Map<string, Centre>()
 
     // A bubble on the map, but not one on its way out.
     const staying = (key: string | null | undefined) => {
@@ -158,7 +166,7 @@ export const bubbleMap = definePrimitive({
     const boxOf = (key: string) => boxes.find(({ sector }) => sector === key)
     // Where a node was last drawn, if it was.
     const centreOf = (key: string): Centre | undefined => {
-      const at = bodies.get(key)
+      const at = bodies.get(key) ?? dropped.get(key)
       if (at !== undefined) return at
       const label = boxOf(key)
       return (
@@ -189,6 +197,14 @@ export const bubbleMap = definePrimitive({
 
     const retarget = () => {
       if (!Effect.runSync(physics.retarget(picture.targets, room))) return
+      dropped.clear()
+      for (const { code, leaving, x, y } of bodies.values())
+        if (leaving) dropped.set(code, { x, y })
+      for (const { sector, left, top, right, bottom } of boxes)
+        if (!picture.labels.has(sector))
+          dropped.set(sector, { x: (left + right) / 2, y: (top + bottom) / 2 })
+      // Settled before the nodes are placed, so they are exact.
+      if (reducedMotion()) drawNow?.()
       place()
       roving.check()
     }
@@ -315,23 +331,25 @@ export const bubbleMap = definePrimitive({
         const context2d = surface.getContext("2d")
         if (context2d === null) return undefined
         const painter = Effect.runSync(makeBubblePainter(surface, context2d))
+        const motion = window.matchMedia(REDUCED_MOTION)
+        reducedMotion = () => motion.matches
         const resize = () => {
           room = { width: surface.clientWidth, height: surface.clientHeight }
           Effect.runSync(painter.resize(room))
           retarget()
         }
-        resize()
-        const observer = new ResizeObserver(resize)
-        observer.observe(surface)
-        let frame = 0
         let tick = 0
+        // The bubble held in a settled layout, "" for none, undefined for the
+        // live map: a change moves bubbles with no recompute to place them.
+        let heldStill: string | undefined
         const paint = () => {
-          frame = requestAnimationFrame(paint)
           const { active } = context.store.get()
+          const reduced = reducedMotion()
+          const held = pointer.held()
           const stepped = Effect.runSync(
-            physics.step(room, {
+            (reduced ? physics.rest : physics.step)(room, {
               hovered: active ?? undefined,
-              held: pointer.held(),
+              held,
             })
           )
           if (stepped === undefined) return
@@ -347,11 +365,24 @@ export const bubbleMap = definePrimitive({
             })
           )
           if (tick++ % 10 === 0) Effect.runSync(expose(surface, stepped, query))
+          const before = heldStill
+          heldStill = reduced ? (held?.code ?? "") : undefined
+          if (heldStill !== undefined && heldStill !== before) place()
         }
-        frame = requestAnimationFrame(paint)
+        drawNow = paint
+        resize()
+        const observer = new ResizeObserver(resize)
+        observer.observe(surface)
+        let frame = 0
+        const loop = () => {
+          frame = requestAnimationFrame(loop)
+          paint()
+        }
+        frame = requestAnimationFrame(loop)
         return () => {
           cancelAnimationFrame(frame)
           observer.disconnect()
+          drawNow = undefined
         }
       },
       bindNode(el: HTMLElement, key: string) {
