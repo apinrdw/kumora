@@ -5,6 +5,7 @@ import type { TooltipController } from "@ui-sdk/core/tooltip"
 import type { StockCode } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
+import type { Ref } from "react"
 
 import { sectorOf, type SectorLookup } from "@/lib/bubble-sectors"
 import { sizeFigure, type BubbleFigures, type BubbleView } from "@/lib/bubbles"
@@ -44,14 +45,17 @@ export const bubbleName = Effect.fnUntraced(function* (
 })
 
 // The one tooltip, of the bubble `controller` opens it on. `dismisses` says
-// whether it may close itself, given why and where.
+// whether it may close itself, given why and where. Its corner is at the anchor
+// it is opened on (tip-place.ts).
 export function BubbleTooltip({
+  ref,
   controller,
   dismisses,
   view,
   names,
   sectors,
 }: {
+  ref: Ref<HTMLDivElement>
   controller: TooltipController<BubbleFigures>
   dismisses: (reason: string, target: EventTarget | null | undefined) => boolean
   view: BubbleView
@@ -67,9 +71,11 @@ export function BubbleTooltip({
       }}
     >
       <TooltipContent<BubbleFigures>
-        side="right"
-        align="center"
-        sideOffset={8}
+        ref={ref}
+        side="bottom"
+        align="start"
+        sideOffset={0}
+        collisionPadding={0}
         className="border-strong pointer-events-none w-[200px] rounded-md border bg-popover px-2.5 py-2 text-xs text-foreground shadow-popover"
         render={(props, { payload }) => (
           <div {...props} aria-label={payload && `${payload.code} figures`} />

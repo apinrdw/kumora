@@ -32,12 +32,15 @@ import {
 } from "./bubble-physics"
 import { makeBubblePointer } from "./bubble-pointer"
 import { bubbleName } from "./bubble-tip"
+import { tipPlace } from "./tip-place"
 
 type MapOptions = {
   // The search, as a code would contain it; "" for none.
   query?: string
   // The bubbles' one tooltip.
   tooltip?: TooltipController<BubbleFigures>
+  // Its element, while there is one.
+  tip?: { readonly current: HTMLElement | null }
   onPick?: (code: StockCode) => void
   onPickSector?: (sector: SectorName) => void
 }
@@ -145,6 +148,7 @@ export const bubbleMap = definePrimitive({
   options: {
     query: "string",
     tooltip: "value",
+    tip: "value",
     onPick: "callback",
     onPickSector: "callback",
   },
@@ -224,17 +228,28 @@ export const bubbleMap = definePrimitive({
     }
 
     const tell = (body: Body) => {
-      // Read each frame it is open: the bubble's grown circle on the page then.
+      // Read each frame it is open: where it shows beside the bubble's grown
+      // circle then.
       const anchor = {
         getBoundingClientRect: () => {
           const { x, y, r } = Effect.runSync(liftedCircle(body, room))
           const on = context.element("surface")?.getBoundingClientRect()
-          return {
-            x: (on?.left ?? 0) + x - r,
-            y: (on?.top ?? 0) + y - r,
-            width: 2 * r,
-            height: 2 * r,
-          }
+          const tip = context.options().tip?.current
+          const screen = window.visualViewport
+          const root = document.documentElement
+          const at = Effect.runSync(
+            tipPlace(
+              { x: (on?.left ?? 0) + x, y: (on?.top ?? 0) + y, r },
+              { width: tip?.offsetWidth ?? 0, height: tip?.offsetHeight ?? 0 },
+              {
+                x: screen?.offsetLeft ?? 0,
+                y: screen?.offsetTop ?? 0,
+                width: screen?.width ?? root.clientWidth,
+                height: screen?.height ?? root.clientHeight,
+              }
+            )
+          )
+          return { ...at, width: 0, height: 0 }
         },
       }
       void context.options().tooltip?.open({ payload: body.figures, anchor })

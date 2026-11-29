@@ -7,6 +7,7 @@ import {
   useImperativeHandle,
   useLayoutEffect,
   useMemo,
+  useRef,
   useState,
   type Ref,
 } from "react"
@@ -61,9 +62,11 @@ export function BubbleCanvas({
   className?: string
 }) {
   const [tooltip] = useState(() => createTooltipController<BubbleFigures>())
+  const tip = useRef<HTMLDivElement>(null)
   const map = usePrimitive(bubbleMap, {
     query: search.trim().toUpperCase(),
     tooltip,
+    tip,
     onPick,
     onPickSector: (sector) => {
       if (sector !== view.sector) onPickSector(sector)
@@ -107,6 +110,7 @@ export function BubbleCanvas({
     <>
       {frame}
       <BubbleTooltip
+        ref={tip}
         controller={tooltip}
         dismisses={(reason, target) => map.api.dismisses(reason, target)}
         view={view}
