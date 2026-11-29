@@ -24,10 +24,10 @@ import { Effect } from "effect"
 import { CLICK_SLOP } from "@/lib/bubble-drag"
 import type { Layout } from "@/lib/holder-map-layout"
 
-import { makeFrameLoop } from "./frame-loop"
+import { EASE, jumps, makeFrameLoop } from "./frame-loop"
 import { makeEmphasis, ringed } from "./map-emphasis"
 import { putUpLeavers } from "./map-leavers"
-import { jumps, morphOf, type Shown } from "./map-morph"
+import { morphOf, type Shown } from "./map-morph"
 import {
   type Frame,
   type MapParts,
@@ -47,8 +47,6 @@ const MAX_ZOOM = 100
 const PICK_WITHIN = 48
 // The room a reveal leaves round a dot, in px.
 const REVEAL_PADDING = 32
-// An ease of the viewport, and a morph, in ms.
-const EASE = 300
 
 type Size = { readonly width: number; readonly height: number }
 
@@ -487,11 +485,11 @@ export const mapCanvas = definePrimitive({
 
     // The node with the focus. One the browser takes the focus from as it is
     // removed keeps it until the draw that removed it is done.
-    let holder: string | null = null
+    let withFocus: string | null = null
     // Keeps the focus on the map as the node with it leaves.
     const keepFocus = ({ byId, scene, parts }: Drawn) => {
-      if (holder === null || byId.has(holder)) return
-      holder = null
+      if (withFocus === null || byId.has(withFocus)) return
+      withFocus = null
       const centre = scene.nodes.find(({ focus }) => focus)
       const { activeElement } = document
       if (centre && (activeElement ?? document.body) === document.body)
@@ -590,7 +588,7 @@ export const mapCanvas = definePrimitive({
           tell(node, el)
       },
       focus(id: string, event: Event) {
-        holder = id
+        withFocus = id
         const node = drawn?.byId.get(id)
         if (node === undefined || !isFocusFromKeyboard()) return
         const { zoom } = goal.get()
@@ -612,7 +610,8 @@ export const mapCanvas = definePrimitive({
       blur() {
         queueMicrotask(() => {
           const on = document.activeElement
-          if (!on || on !== drawn?.parts.nodes.get(holder ?? "")) holder = null
+          if (!on || on !== drawn?.parts.nodes.get(withFocus ?? ""))
+            withFocus = null
         })
         keyed = null
         activate()

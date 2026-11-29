@@ -7,8 +7,9 @@ import viteReact from "@vitejs/plugin-react"
 import { defineConfig, type Plugin } from "vite"
 
 // Lets the bench lift the most nodes each ease is run at, to time what the map
-// would do without them. Their own values hold unless the bench sets one. An
-// older commit has one number for all.
+// would do without them. Their own values hold unless the bench sets one. The
+// declaration it rewrites by this regex, frame-loop.ts's, names this; an older
+// commit's is one number for all.
 const liftable = (): Plugin => ({
   name: "liftable-threshold",
   transform(code, id) {

@@ -18,6 +18,12 @@
 import { expect, test, type CDPSession, type Page } from "@playwright/test"
 import { loadavg } from "node:os"
 
+import {
+  EASE,
+  EMPHASIS_EASE,
+  MOST_EASED,
+} from "../../dashboard/src/components/holder-map/frame-loop.ts"
+
 // A stamp's shape, and the page's `window.holderMapBench`, are
 // apps/dashboard/bench/holder-map/main.tsx's.
 interface Stamp {
@@ -43,10 +49,9 @@ const SLOWDOWNS = [1, 4]
 // A drag's and a wheel's length, and a mouse's report rate, in ms.
 const GESTURE = 3_000
 const REPORT = 8
-// What a morph and a fade, and an emphasis, ease over: map-canvas.ts's and
-// map-emphasis.ts's `EASE`.
-const MORPH = 300
-const EMPHASIS = 200
+// The map's frame, by its height: holder-map-graph.tsx's `HEIGHT`, which names
+// this, as that module can't be loaded here.
+const FRAME = '[style*="height: 480px"]'
 const REPEATS = 10
 // What is let settle between two.
 const REST = 700
@@ -179,7 +184,7 @@ async function open(page: Page, nodes: number, slowdown: number) {
   await expect(page.getByText("Laying out the map…")).toHaveCount(0, {
     timeout: 120_000,
   })
-  const frame = page.locator('[style*="height: 480px"]').first()
+  const frame = page.locator(FRAME).first()
   await expect(frame.locator("svg").first()).toBeVisible()
   await page.waitForTimeout(REST)
   const cdp = await page.context().newCDPSession(page)
@@ -226,6 +231,13 @@ const zoom = (page: Page, cdp: CDPSession, centre: Point) =>
     })
   )
 
+// From one node to another.
+const hover = (page: Page, point: (x: number, y: number) => Point) =>
+  eased(page, EMPHASIS_EASE, (at) => {
+    const { x, y } = point(at % 2 === 0 ? 0.35 : 0.65, 0.5)
+    return page.mouse.move(x, y)
+  })
+
 const report = async (label: string, run: Run) => {
   const load = loadavg()[0]!.toFixed(1)
   const line = `${label}: ${JSON.stringify({ ...summary(run), load })}`
@@ -251,17 +263,12 @@ for (const slowdown of SLOWDOWNS)
       await report(label("zoom"), await zoom(page, cdp, point(0.5, 0.5)))
       await page.waitForTimeout(REST)
       await page.getByRole("button", { name: "Fit to view" }).click()
-      const hover = () =>
-        eased(page, EMPHASIS, (at) => {
-          const { x, y } = point(at % 2 === 0 ? 0.35 : 0.65, 0.5)
-          return page.mouse.move(x, y)
-        })
-      await report(label("hover"), await hover())
+      await report(label("hover"), await hover(page, point))
       // On to the map and off it, which lowers or lets up every node.
       await page.mouse.move(1, 1)
       await report(
         label("hover in and out"),
-        await eased(page, EMPHASIS, (at) => {
+        await eased(page, EMPHASIS_EASE, (at) => {
           const { x, y } = at % 2 === 0 ? point(0.5, 0.5) : { x: 1, y: 1 }
           return page.mouse.move(x, y)
         })
@@ -271,32 +278,26 @@ for (const slowdown of SLOWDOWNS)
       const changes = async (how: string) => {
         await report(
           label(`Off list toggle, ${how}`),
-          await eased(page, MORPH, () =>
+          await eased(page, EASE, () =>
             page.evaluate(() => window.holderMapBench?.toggleOffList())
           )
         )
         await report(
           label(`refocus, ${how}`),
-          await eased(page, MORPH, () =>
+          await eased(page, EASE, () =>
             page.evaluate(() => window.holderMapBench?.refocus())
           )
         )
       }
       await changes("as it is")
-      // The least of the limits it eases at (frame-loop.ts).
-      if (nodes <= 300) return
+      // The least of the limits it eases at.
+      if (nodes <= MOST_EASED.glide) return
       // What the map would do without its limits.
       await page.addInitScript(() => {
         window.__mostEased = Infinity
       })
       const lifted = await open(page, nodes, slowdown)
-      await report(
-        label("hover, eased"),
-        await eased(page, EMPHASIS, (at) => {
-          const { x, y } = lifted.point(at % 2 === 0 ? 0.35 : 0.65, 0.5)
-          return page.mouse.move(x, y)
-        })
-      )
+      await report(label("hover, eased"), await hover(page, lifted.point))
       await page.mouse.move(1, 1)
       await changes("eased")
     })

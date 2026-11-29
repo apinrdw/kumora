@@ -227,8 +227,8 @@ export const mapScene = Effect.fnUntraced(function* (
   return { nodes, links } satisfies Scene as Scene
 })
 
-// The sizes below are plain functions: a frame of `paintMap` (map-paint.ts)
-// asks each of every node or link, 3,000 nodes in 0.03 ms a frame against 1.7
+// The sizes below are plain functions: a frame of `paintNodes` and
+// `paintLinks` (map-paint.ts) asks each of every node or link, 3,000 nodes in 0.03 ms a frame against 1.7
 // with an Effect each.
 
 // A dot's radius in px at `zoom`.

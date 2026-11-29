@@ -2,7 +2,8 @@
 import { Effect } from "effect"
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
 
-import { makeFrameLoop } from "@/components/holder-map/frame-loop"
+import { jumps, makeFrameLoop } from "@/components/holder-map/frame-loop"
+import type { Scene } from "@/components/holder-map/map-scene"
 
 import {
   holdFrames,
@@ -138,3 +139,37 @@ test("paints at once outside a step", () => {
   Effect.runSync(loop.paint)
   expect(paint).toHaveBeenCalledTimes(1)
 })
+
+// A scene of so many nodes, of which the limits read nothing else.
+const sized = (size: number): Scene => ({
+  nodes: Array.from({ length: size }, (_, at) => ({
+    id: `${at}`,
+    x: at,
+    y: 0,
+    radius: 10,
+    minRadius: 0,
+    look: "filled",
+    color: "red",
+    code: undefined,
+    label: "",
+    labelled: false,
+    focus: false,
+    text: "",
+  })),
+  links: [],
+})
+
+test.for([
+  ["glide", 300],
+  ["emphasis", 700],
+  ["fade", 1_000],
+] as const)(
+  "a %s jumps when the old or the new scene has more than %i nodes",
+  ([kind, most]) => {
+    const over = (was: number, now: number) =>
+      Effect.runSync(jumps(sized(was), sized(now), kind))
+    expect(over(most, most)).toBe(false)
+    expect(over(most + 1, 1)).toBe(true)
+    expect(over(1, most + 1)).toBe(true)
+  }
+)

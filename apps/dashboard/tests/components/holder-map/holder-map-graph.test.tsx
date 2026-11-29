@@ -1841,4 +1841,22 @@ describe("HolderMapGraph's emphasis", () => {
     },
     10_000
   )
+
+  // Both ways, as a morph's limit counts.
+  test.each([
+    [699, 10, false],
+    [700, 10, true],
+    [10, 699, false],
+    [10, 700, true],
+  ])(
+    "from %i nodes round the focus to %i, jumps to its end: %s",
+    async (from, to, jumps) => {
+      holdFrames()
+      await render(true, hub(from), "holder:5")
+      await settle()
+      await render(true, hub(to), "holder:6")
+      expect(loweredOf(nodeOf("holder:5"))).toBe(jumps ? 100 : 0)
+    },
+    10_000
+  )
 })

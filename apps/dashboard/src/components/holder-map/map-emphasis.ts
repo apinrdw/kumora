@@ -6,11 +6,9 @@
 // (apps/dashboard/docs/adr/0144-ui-sdk-canvas-draws-the-holder-map-as-one-svg.md)
 import { Effect } from "effect"
 
-import { type FrameLoop, MOST_EASED } from "./frame-loop"
+import { EMPHASIS_EASE, type FrameLoop, jumps } from "./frame-loop"
 import type { Scene, SceneLink } from "./map-scene"
 
-// An ease of it, in ms: short, as a pointer crosses nodes on its way.
-const EASE = 200
 // How faint the rest is drawn: a label's and a link's opacity. A dot's is
 // `dotFill`'s (map-drawing.tsx).
 const LOWERED_LABEL = 0.6
@@ -114,7 +112,7 @@ export const blend = Effect.fnUntraced(function* (
 
 // What eases from emphasis to emphasis, in `loop`, and paints.
 export const makeEmphasis = Effect.fnUntraced(function* (loop: FrameLoop) {
-  const ease = yield* loop.tween(EASE)
+  const ease = yield* loop.tween(EMPHASIS_EASE)
   let shown = REST
   let aimed: (Picked & { readonly scene: Scene }) | undefined
   return {
@@ -122,7 +120,7 @@ export const makeEmphasis = Effect.fnUntraced(function* (loop: FrameLoop) {
     // Eases to `scene`'s, from what is shown of the scene before it; at once
     // when there was none.
     aim: Effect.fnUntraced(function* (scene: Scene, picked: Picked) {
-      const first = aimed === undefined
+      const was = aimed?.scene
       if (
         aimed?.scene === scene &&
         aimed.active === picked.active &&
@@ -130,16 +128,14 @@ export const makeEmphasis = Effect.fnUntraced(function* (loop: FrameLoop) {
       )
         return
       aimed = { scene, ...picked }
+      const jump = was === undefined || (yield* jumps(was, scene, "emphasis"))
       const from = shown
       const to = yield* emphasisOf(scene, picked)
       if (to === REST && from === REST) return
-      yield* ease.start(
-        (done) => {
-          shown = Effect.runSync(blend(from, to, done))
-          Effect.runSync(loop.paint)
-        },
-        first || scene.nodes.length > MOST_EASED.emphasis
-      )
+      yield* ease.start((done) => {
+        shown = Effect.runSync(blend(from, to, done))
+        Effect.runSync(loop.paint)
+      }, jump)
     }),
   }
 })
@@ -154,8 +150,10 @@ export const ringed = ({ active }: Emphasis, on: string | null) =>
     return last
   })
 
-// The factors below are plain functions, as map-scene.ts's sizes are: a frame
-// asks each of every node or link. `weight` is the emphasis's, 0 at rest.
+// The factors below are plain functions: a frame of `paintNodes` and
+// `paintLinks` (map-paint.ts) asks each of every node or link, 3,000 in 0.03 ms
+// a frame against 0.66 with an Effect each. `weight` is the emphasis's, 0 at
+// rest.
 
 const lowered = (weight: number, to: number) =>
   weight < 0 ? 1 + weight * (1 - to) : 1
