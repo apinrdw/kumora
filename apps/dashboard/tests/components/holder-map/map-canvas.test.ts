@@ -32,7 +32,12 @@ afterEach(() => {
 // The frame with a node in it, fitted, as the map draws it: `reached` hears
 // the clicks that reach the node.
 const mountMap = (extent: typeof EXTENT | undefined = EXTENT) => {
-  const view = mount(mapCanvas, { extent }, "<root><world></world></root>")
+  const { width, height } = FRAME
+  const view = mount(
+    mapCanvas,
+    { extent, size: { width, height } },
+    "<root><world></world></root>"
+  )
   unmount = view.unmount
   const { root } = view
   root.getBoundingClientRect = () =>

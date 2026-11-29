@@ -50,13 +50,16 @@ const REVEAL_PADDING = 32
 // An ease of the viewport, and a morph, in ms.
 const EASE = 300
 
+type Size = { readonly width: number; readonly height: number }
+
 type MapCanvasOptions = {
   // What a fit shows, in layout units; none while the map is laid out, when
   // the frame takes no gesture.
   extent?: CanvasRect
-  // The frame's size in px, as laid out. None measures it, which lays the page
-  // out again when React has just changed it.
-  size?: { readonly width: number; readonly height: number }
+  // The frame's size in px, as laid out, with the extent: measuring it would
+  // lay the page out again when React has just changed it. A change of it
+  // refits the map, but one the reader has moved keeps its centre and scale.
+  size?: Size
   // What else refits the map as it changes: an extent equal to the last one
   // doesn't.
   fitOn?: ReadonlyArray<unknown>
@@ -136,7 +139,7 @@ const between = (from: Viewport, to: Viewport, done: number) =>
 // The viewport that shows all of `extent`, centred.
 const fitted = (
   { left, top, right, bottom }: CanvasRect,
-  { width, height }: { readonly width: number; readonly height: number }
+  { width, height }: Size
 ) =>
   Effect.sync((): Viewport => {
     const zoom = Math.min(
@@ -155,6 +158,44 @@ const fitted = (
       zoom,
     }
   })
+
+// The viewport that shows in a frame of `size` what it did in one of `was`,
+// about the same centre.
+const recentred = (viewport: Viewport, was: Size, size: Size) =>
+  Effect.succeed<Viewport>({
+    ...viewport,
+    x: viewport.x + (size.width - was.width) / 2,
+    y: viewport.y + (size.height - was.height) / 2,
+  })
+
+const sameViewport = (one: Viewport, other: Viewport) =>
+  Effect.succeed(
+    one.x === other.x && one.y === other.y && one.zoom === other.zoom
+  )
+
+// What the options refit by, as a list.
+const fitBy = ({ extent, fitOn = [] }: MapCanvasOptions) =>
+  Effect.succeed<ReadonlyArray<unknown>>(
+    extent === undefined
+      ? fitOn
+      : [extent.left, extent.top, extent.right, extent.bottom, ...fitOn]
+  )
+
+// Whether the options now have something else to fit, or to fit on.
+const refits = Effect.fnUntraced(function* (
+  was: MapCanvasOptions,
+  now: MapCanvasOptions
+) {
+  const before = yield* fitBy(was)
+  const after = yield* fitBy(now)
+  return (
+    before.length !== after.length ||
+    after.some((each, at) => each !== before[at])
+  )
+})
+
+const resized = (was: Size | undefined, now: Size) =>
+  Effect.succeed(was?.width !== now.width || was.height !== now.height)
 
 const IDLE: Gesture = { _tag: "Idle" }
 
@@ -190,39 +231,49 @@ export const mapCanvas = definePrimitive({
     // Whether an ease, or a wheel, has moved the map since the gesture took
     // hold of it.
     let shifted = false
+    // Whether the reader has moved the map since it was last fitted.
+    let byReader = false
     // The viewport shown. What it is told it shows at once, from where an ease
     // has brought it.
     const viewport = createViewport(context, {
       ...limits,
       key: "viewport",
       set: (value) => {
+        if (!Effect.runSync(sameViewport(value, viewport.get())))
+          byReader = true
         Effect.runSync(ease.stop)
         context.store.set({ viewport: value, goal: value })
         return true
       },
     })
+    // Eases from the viewport shown to `to`.
+    const easeTo = (to: Viewport) => {
+      const from = viewport.get()
+      context.store.set({ goal: to })
+      // Nothing shown yet to ease from.
+      const jump = drawn === undefined
+      const step = (done: number) => {
+        shifted = true
+        context.store.set({
+          viewport: Effect.runSync(between(from, to, done)),
+        })
+      }
+      Effect.runSync(ease.start(step, jump))
+    }
     // What it is told the viewport eases to, so a zoom or a reveal during an
     // ease starts from its end.
     const goal = createViewport(context, {
       ...limits,
       key: "goal",
       set: (to) => {
-        const from = viewport.get()
-        context.store.set({ goal: to })
-        // Nothing shown yet to ease from.
-        const jump = drawn === undefined
-        const step = (done: number) => {
-          shifted = true
-          context.store.set({
-            viewport: Effect.runSync(between(from, to, done)),
-          })
-        }
-        Effect.runSync(ease.start(step, jump))
+        if (!Effect.runSync(sameViewport(to, goal.get()))) byReader = true
+        easeTo(to)
         return true
       },
     })
     // Ends an ease where it is shown.
     const halt = () => {
+      if (ease.running()) byReader = true
       Effect.runSync(ease.stop)
       context.store.set({ goal: viewport.get() })
     }
@@ -230,26 +281,34 @@ export const mapCanvas = definePrimitive({
 
     const fit = (details?: { reason: ViewportReason; event?: Event }) => {
       const { extent, size } = context.options()
-      if (extent === undefined) return
-      if (size === undefined) {
-        goal.fit(extent, { padding: 0, maxZoom: MAX_ZOOM }, details)
-        return
-      }
+      if (extent === undefined || size === undefined) return
       goal.setViewport(Effect.runSync(fitted(extent, size)), details)
+      byReader = false
+    }
+
+    // Takes a frame of `was` to one of `size` about the map's centre, an ease
+    // going on to its end about it too.
+    const recentre = (was: Size, size: Size) => {
+      const { viewport: shown, goal: to } = context.store.get()
+      const end = Effect.runSync(recentred(to, was, size))
+      context.store.set({
+        viewport: Effect.runSync(recentred(shown, was, size)),
+        goal: end,
+      })
+      shifted = true
+      if (ease.running()) easeTo(end)
     }
 
     let last: MapCanvasOptions = {}
     context.onOptions((options) => {
-      const { extent, fitOn } = options
-      const same =
-        extent?.left === last.extent?.left &&
-        extent?.top === last.extent?.top &&
-        extent?.right === last.extent?.right &&
-        extent?.bottom === last.extent?.bottom &&
-        fitOn?.length === last.fitOn?.length &&
-        (fitOn ?? []).every((each, at) => each === last.fitOn?.[at])
+      const was = last
       last = options
-      if (!same) fit()
+      const { size } = options
+      if (Effect.runSync(refits(was, options))) fit()
+      else if (size && Effect.runSync(resized(was.size, size))) {
+        if (byReader && was.size) recentre(was.size, size)
+        else fit()
+      }
     })
 
     const frameOf = ({ places, presence }: Drawn): Frame => ({

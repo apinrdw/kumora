@@ -1,6 +1,6 @@
 // The Holder map's frame (map-canvas.ts) as the map uses it: refitted on a new
-// layout, a resize or the Off list toggled, and drawn anew with its scene. A
-// reload or revalidation of the same picture keeps its viewport.
+// layout or the Off list toggled, and drawn anew with its scene. A reload or
+// revalidation of the same picture keeps its viewport.
 import type { CanvasRect } from "@ui-sdk/core"
 import { usePrimitive } from "@ui-sdk/react/primitive"
 import { createTooltipController } from "@ui-sdk/react/tooltip"
@@ -35,7 +35,7 @@ export function useMapCanvas({
   const canvas = usePrimitive(mapCanvas, {
     extent: width === undefined ? undefined : extent,
     size: width === undefined ? undefined : { width, height },
-    fitOn: [layout, showOffList, width],
+    fitOn: [layout, showOffList],
     tooltip,
     onActivate,
   })

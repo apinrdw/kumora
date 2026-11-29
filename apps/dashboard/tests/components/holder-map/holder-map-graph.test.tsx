@@ -215,11 +215,105 @@ describe("HolderMapGraph's viewport", () => {
     expect(drawn()).toEqual(fits(nodes))
   })
 
-  test("refits on a resize", async () => {
+  test("refits on a resize until it is moved, and once fitted again", async () => {
     await render(true)
-    await press("Zoom in")
     await resize(300)
     expect(drawn()).toEqual(fits(nodes))
+    await press("Zoom in")
+    await press("Fit to view")
+    await resize(500)
+    expect(drawn()).toEqual(fits(nodes))
+    await tabIn()
+    await key("+")
+    await key("0")
+    await resize(600)
+    expect(drawn()).toEqual(fits(nodes))
+    // A node revealed where it is moves nothing.
+    await key("ArrowRight")
+    await resize(700)
+    expect(drawn()).toEqual(fits(nodes))
+  })
+
+  // A mouse's pointer event at `x`.
+  const pan = (type: "pointerdown" | "pointermove" | "pointerup", x: number) =>
+    act(async () => {
+      const on = host.querySelector('svg[role="group"]')
+      if (on?.parentElement)
+        Object.assign(on.parentElement, { setPointerCapture: () => undefined })
+      on?.dispatchEvent(
+        new PointerEvent(type, {
+          bubbles: true,
+          pointerId: 1,
+          isPrimary: true,
+          button: type === "pointermove" ? -1 : 0,
+          buttons: type === "pointerup" ? 0 : 1,
+          clientX: x,
+          clientY: 100,
+        })
+      )
+    })
+  const MOVES: Record<string, () => Promise<void>> = {
+    "zoom button": () => press("Zoom in"),
+    "zoom key": async () => {
+      await tabIn()
+      await key("+")
+    },
+    wheel: () =>
+      act(async () => {
+        host.querySelector('svg[role="group"]')?.dispatchEvent(
+          // happy-dom's WheelEvent leaves out its pointer.
+          Object.assign(
+            new MouseEvent("wheel", {
+              bubbles: true,
+              cancelable: true,
+              clientX: 100,
+              clientY: 100,
+            }),
+            { deltaX: 0, deltaY: -100, deltaMode: 0 }
+          )
+        )
+      }),
+    pan: async () => {
+      await pan("pointerdown", 100)
+      await pan("pointermove", 150)
+      await pan("pointerup", 150)
+    },
+    reveal: async () => {
+      await tabIn()
+      for (let zoom = 0; zoom < 4; zoom++) await key("+")
+      await key("ArrowRight")
+      await key("ArrowRight")
+    },
+  }
+
+  test.for(Object.keys(MOVES))(
+    "keeps its centre and its scale on a resize after a %s",
+    async (by) => {
+      await render(true)
+      const fit = drawn()
+      await MOVES[by]?.()
+      const before = drawn()
+      expect(before).not.toEqual(fit)
+      await resize(300)
+      expect(drawn()).toEqual({ ...before, x: before.x - 250 })
+      await resize(900)
+      expect(drawn()).toEqual({ ...before, x: before.x + 50 })
+      // A new extent refits it, and it is untouched again.
+      await render(false)
+      expect(drawn()).toEqual(fits(listed))
+      await resize(400)
+      expect(drawn()).toEqual(fits(listed))
+    }
+  )
+
+  test("goes on with a drag from where a resize put it", async () => {
+    await render(true)
+    await pan("pointerdown", 100)
+    await pan("pointermove", 150)
+    const dragged = drawn()
+    await resize(300)
+    await pan("pointermove", 160)
+    expect(drawn()).toEqual({ ...dragged, x: dragged.x - 240 })
   })
 
   test("refits when the Off list is toggled", async () => {
@@ -701,6 +795,29 @@ describe("HolderMapGraph's eases", () => {
     const seen = await zooms()
     expect(drawn()).toEqual(fits(listed))
     glides(seen, all.zoom, drawn().zoom)
+  })
+
+  test("keeps its centre through a resize while a zoom eases, and goes on with it", async () => {
+    await render(true)
+    const from = drawn()
+    const centre = () => {
+      const { x, y, zoom } = drawn()
+      return [(width / 2 - x) / zoom, (HEIGHT / 2 - y) / zoom].map(rounded)
+    }
+    const middle = centre()
+    await press("Zoom in")
+    await act(async () => {
+      passes(100)
+    })
+    const { zoom } = drawn()
+    expect(zoom).toBeGreaterThan(from.zoom)
+    await resize(300)
+    expect(drawn().zoom).toBe(zoom)
+    expect(centre()).toEqual(middle)
+    const seen = await zooms()
+    expect(drawn().zoom).toBeCloseTo(from.zoom * 1.5)
+    expect(centre()).toEqual(middle)
+    glides(seen, zoom, from.zoom * 1.5)
   })
 
   test("eases the reveal of a node focused", async () => {
