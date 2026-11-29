@@ -43,7 +43,9 @@ import { useMapCanvas } from "./use-map-canvas"
 
 type Focus = NonNullable<HolderMapView["focus"]>
 
-// The map's height in px, and a zoom button's step.
+// The map's height in px, by which the bench
+// (apps/e2e/bench/holder-map.bench.ts) finds its frame, and a zoom button's
+// step.
 const HEIGHT = 480
 const BUTTON_ZOOM = 1.5
 
@@ -128,6 +130,8 @@ function useShown(
 
 // What the map draws: the focus, once laid out, and until then the one before
 // it, which takes no click or Enter.
+// Decision: ui-sdk's Canvas behaviours draw the Holder map as one SVG
+// (apps/dashboard/docs/adr/0144-ui-sdk-canvas-draws-the-holder-map-as-one-svg.md)
 function usePicture(focus: Focus) {
   const layout = useHolderMapLayout(focus.graph)
   const [last, setLast] = useState<{ focus: Focus; layout: Layout }>()
