@@ -1,0 +1,617 @@
+// @vitest-environment happy-dom
+import { StockCode, type SectorName } from "@workspace/relay"
+import { act } from "react"
+import { createRoot, type Root } from "react-dom/client"
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
+
+import { BubbleCanvas } from "@/components/market-bubbles/bubble-canvas"
+import type { BubbleFigures } from "@/lib/bubbles"
+import { DEFAULT_VIEW } from "@/lib/market-bubbles-search"
+
+Object.assign(globalThis, {
+  IS_REACT_ACT_ENVIRONMENT: true,
+  __UI_SDK_STRICT__: true,
+})
+
+// The frame's place on the page, so a pointer's page point isn't its point
+// on the canvas.
+const FRAME = { left: 10, top: 20, width: 800, height: 600 }
+const RING = "rgb(1, 2, 3)"
+
+// What the canvas was last told to stroke, in the ring's colour.
+let rings: Array<{ x: number; y: number; r: number }> = []
+let boxRings = 0
+
+const surfaceContext = () => {
+  let arc = { x: 0, y: 0, r: 0 }
+  let boxed = false
+  const held: Record<string, unknown> = {
+    strokeStyle: "",
+    clearRect: () => {
+      rings = []
+      boxRings = 0
+    },
+    beginPath: () => {
+      boxed = false
+    },
+    arc: (x: number, y: number, r: number) => {
+      arc = { x, y, r }
+    },
+    roundRect: () => {
+      boxed = true
+    },
+    stroke: () => {
+      if (held["strokeStyle"] !== RING) return
+      if (boxed) boxRings++
+      else rings.push(arc)
+    },
+    measureText: (text: string) => ({ width: text.length * 6 }),
+    createRadialGradient: () => ({ addColorStop: () => undefined }),
+  }
+  return new Proxy(held, {
+    get: (target, name: string) => target[name] ?? (() => undefined),
+  })
+}
+
+const figuresOf = (
+  code: string,
+  size: number,
+  more: Partial<BubbleFigures> = {}
+): BubbleFigures => ({
+  code: StockCode.make(code),
+  value: size * 1e9,
+  volume: 1_000,
+  frequency: 20,
+  buyValue: size * 1e9,
+  sellValue: 0,
+  buySellDelta: 100,
+  change: 1.5,
+  dayChange: -2,
+  last: 9_000,
+  size: size * 1e9,
+  ...more,
+})
+
+const SECTORS: ReadonlyArray<readonly [string, SectorName]> = [
+  ["AAAA", "Energy"],
+  ["BBBB", "Energy"],
+  ["CCCC", "Financials"],
+  ["DDDD", "Financials"],
+]
+const sectorsOf = (pairs: typeof SECTORS) =>
+  new Map(
+    pairs.map(([code, sector]) => [StockCode.make(code), sector] as const)
+  )
+
+const MARKET = [
+  figuresOf("AAAA", 100),
+  figuresOf("CCCC", 60),
+  figuresOf("BBBB", 30),
+  figuresOf("DDDD", 10),
+]
+
+const onPick = vi.fn<(code: StockCode) => void>()
+const onPickSector = vi.fn<(sector: SectorName) => void>()
+const openTab = vi.fn<typeof window.open>()
+
+let root: Root
+let host: HTMLElement
+
+const draw = (
+  bubbles: ReadonlyArray<BubbleFigures> = MARKET,
+  more: Partial<Parameters<typeof BubbleCanvas>[0]> = {}
+) =>
+  act(async () =>
+    root.render(
+      <BubbleCanvas
+        bubbles={bubbles}
+        view={DEFAULT_VIEW}
+        sectors={sectorsOf(SECTORS)}
+        hrefOf={(code) => `/market-live?code=${code}`}
+        onPick={onPick}
+        onPickSector={onPickSector}
+        {...more}
+      />
+    )
+  )
+
+const frames = (count: number) =>
+  act(async () => {
+    await vi.advanceTimersByTimeAsync(16 * count)
+  })
+
+// At rest, its links' places refreshed by a recompute.
+const settle = async (bubbles?: ReadonlyArray<BubbleFigures>) => {
+  await frames(400)
+  await draw(bubbles && [...bubbles])
+}
+
+const frame = () => host.querySelector<HTMLElement>("[role=group]")!
+const surface = () => host.querySelector("canvas")!
+const link = (code: string) =>
+  host.querySelector<HTMLAnchorElement>(`a[data-node="${code}"]`)!
+const label = (sector: string) =>
+  host.querySelector<HTMLButtonElement>(`button[data-node="${sector}"]`)!
+const focused = () =>
+  document.activeElement?.getAttribute("data-node") ??
+  document.activeElement?.getAttribute("role") ??
+  null
+
+// Where a node was placed, in the frame.
+const placeOf = (el: HTMLElement) => {
+  const [left = 0, top = 0, width = 0, height = 0] = [
+    el.style.left,
+    el.style.top,
+    el.style.width,
+    el.style.height,
+  ].map(Number.parseFloat)
+  return { x: left + width / 2, y: top + height / 2, width, height }
+}
+
+const tip = () =>
+  document.querySelector<HTMLElement>("[role=tooltip][data-open]")
+const tipOf = () => tip()?.getAttribute("aria-label") ?? null
+
+const point = (
+  type: string,
+  at: { x: number; y: number },
+  init: PointerEventInit = {}
+) =>
+  act(async () => {
+    surface().dispatchEvent(
+      new PointerEvent(type, {
+        pointerId: 1,
+        isPrimary: true,
+        pointerType: "mouse",
+        button: type === "pointermove" ? -1 : 0,
+        buttons: type === "pointerup" ? 0 : 1,
+        clientX: FRAME.left + at.x,
+        clientY: FRAME.top + at.y,
+        bubbles: true,
+        cancelable: true,
+        ...init,
+      })
+    )
+  })
+
+const click = async (
+  at: { x: number; y: number },
+  init: PointerEventInit = {}
+) => {
+  await point("pointerdown", at, init)
+  await point("pointerup", at, init)
+}
+const TOUCH: PointerEventInit = { pointerType: "touch" }
+
+const press = (key: string, init: KeyboardEventInit = {}) =>
+  act(async () => {
+    const on = document.activeElement ?? document.body
+    const event = new KeyboardEvent("keydown", {
+      key,
+      bubbles: true,
+      cancelable: true,
+      ...init,
+    })
+    on.dispatchEvent(event)
+    // What a browser does with Enter on a link or a button.
+    if (key === "Enter" && !event.defaultPrevented)
+      on.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true, ...init })
+      )
+  })
+const focus = (el: HTMLElement) => act(async () => el.focus())
+
+beforeEach(async () => {
+  vi.stubGlobal("open", openTab)
+  vi.spyOn(Math, "random").mockReturnValue(0.3)
+  document.documentElement.style.setProperty("--bubble-ring", RING)
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
+    surfaceContext as never
+  )
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(
+    FRAME.width
+  )
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(
+    FRAME.height
+  )
+  vi.spyOn(
+    HTMLCanvasElement.prototype,
+    "getBoundingClientRect"
+  ).mockImplementation(
+    () => new DOMRect(FRAME.left, FRAME.top, FRAME.width, FRAME.height)
+  )
+  Element.prototype.setPointerCapture = () => undefined
+  Element.prototype.hasPointerCapture = () => true
+  Element.prototype.releasePointerCapture = () => undefined
+  vi.useFakeTimers({
+    toFake: ["requestAnimationFrame", "cancelAnimationFrame", "performance"],
+  })
+  host = document.createElement("div")
+  document.body.append(host)
+  root = createRoot(host)
+  await draw()
+  await settle()
+})
+
+afterEach(async () => {
+  await act(async () => root.unmount())
+  host.remove()
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+  vi.clearAllMocks()
+})
+
+describe("the nodes", () => {
+  test("the frame is a group named by its count, its canvas hidden", () => {
+    expect(frame().getAttribute("aria-label")).toBe(
+      "Market Bubbles: 4 stock codes"
+    )
+    expect(surface().getAttribute("aria-hidden")).toBe("true")
+  })
+
+  test("each bubble is a link to its code, named by it and its figures", async () => {
+    expect(link("AAAA").getAttribute("href")).toBe("/market-live?code=AAAA")
+    expect(link("AAAA").getAttribute("aria-label")).toBe(
+      "AAAA −2.00%, Price 9,000, Value (5m) Rp100.00 B, Volume 1,000 lots, Frequency 20, Buy/Sell delta +100.00%, Change (5m) +1.50%"
+    )
+    await draw([figuresOf("AAAA", 200), ...MARKET.slice(1)])
+    expect(link("AAAA").getAttribute("aria-label")).toContain("Rp200.00 B")
+  })
+
+  test("each sector is a group named by its name, total and %, with a label button", () => {
+    const group = link("AAAA").closest("[role=group]")!
+    expect(group.getAttribute("aria-label")).toBe(
+      "Energy, Rp130.00 B, +100.00%"
+    )
+    expect(group.contains(link("BBBB"))).toBe(true)
+    expect(group.contains(link("CCCC"))).toBe(false)
+    expect(group.contains(label("Energy"))).toBe(true)
+    expect(label("Energy").getAttribute("aria-label")).toBe("Energy")
+  })
+
+  test("a recompute places each node where it is drawn", () => {
+    const large = placeOf(link("AAAA"))
+    expect(large.width).toBeGreaterThan(placeOf(link("DDDD")).width)
+    expect(placeOf(label("Energy")).y).toBeLessThan(large.y)
+    expect(placeOf(label("Energy")).width).toBeGreaterThan(0)
+  })
+
+  test("a code that leaves takes its link, and its sector its group", async () => {
+    await draw(MARKET.slice(0, 1))
+    expect(host.querySelectorAll("a")).toHaveLength(1)
+    expect(label("Financials")).toBeNull()
+  })
+})
+
+describe("the keyboard", () => {
+  test("there is one tab stop, at first the largest bubble", () => {
+    const stops = host.querySelectorAll("[tabindex='0']")
+    expect([...stops].map((el) => el.getAttribute("data-node"))).toEqual([
+      "AAAA",
+    ])
+  })
+
+  test("Home and End go to the largest and smallest bubble", async () => {
+    await focus(link("CCCC"))
+    await press("End")
+    expect(focused()).toBe("DDDD")
+    await press("Home")
+    expect(focused()).toBe("AAAA")
+  })
+
+  test("the arrows go to the nearest node that way, bubbles and labels alike", async () => {
+    await focus(link("AAAA"))
+    const visited = new Set<string | null>()
+    const moves: Array<boolean> = []
+    for (const key of [
+      "ArrowUp",
+      "ArrowRight",
+      "ArrowDown",
+      "ArrowLeft",
+    ] as const)
+      for (let times = 0; times < 4; times++) {
+        const from = placeOf(document.activeElement as HTMLElement)
+        const before = focused()
+        await press(key)
+        const to = placeOf(document.activeElement as HTMLElement)
+        visited.add(focused())
+        const along = {
+          ArrowUp: from.y - to.y,
+          ArrowDown: to.y - from.y,
+          ArrowLeft: from.x - to.x,
+          ArrowRight: to.x - from.x,
+        }[key]
+        moves.push(focused() === before || along > 0)
+      }
+    expect(moves).not.toContain(false)
+    expect([...visited].some((key) => key === "Energy")).toBe(true)
+    expect(visited.size).toBeGreaterThan(3)
+  })
+
+  test("the arrows go by where bubbles are drawn now, not at the last recompute", async () => {
+    const onLeft = placeOf(link("AAAA")).x < placeOf(link("CCCC")).x
+    const [left, right] = onLeft
+      ? [link("AAAA"), link("CCCC")]
+      : [link("CCCC"), link("AAAA")]
+    const at = placeOf(left)
+    // Past the other, with no recompute since.
+    await point("pointerdown", at)
+    await point("pointermove", { x: 700, y: placeOf(right).y })
+    await frames(2)
+    await focus(right)
+    await press("ArrowRight")
+    expect(document.activeElement).toBe(left)
+  })
+
+  test("Enter on a bubble opens it, and with Ctrl is left to the link", async () => {
+    await focus(link("CCCC"))
+    await press("Enter")
+    expect(onPick).toHaveBeenCalledExactlyOnceWith("CCCC")
+    const ctrl = new MouseEvent("click", {
+      bubbles: true,
+      cancelable: true,
+      ctrlKey: true,
+    })
+    // As a browser would open a tab, and happy-dom a page.
+    host.addEventListener("click", (event) => {
+      expect(event.defaultPrevented).toBe(false)
+      event.preventDefault()
+    })
+    link("CCCC").dispatchEvent(ctrl)
+    expect(onPick).toHaveBeenCalledTimes(1)
+  })
+
+  test("Enter on a label picks its sector and keeps the focus", async () => {
+    await focus(label("Energy"))
+    await press("Enter")
+    expect(onPickSector).toHaveBeenCalledExactlyOnceWith("Energy")
+    await draw([MARKET[0]!, MARKET[2]!], {
+      view: { ...DEFAULT_VIEW, sector: "Energy" },
+    })
+    expect(focused()).toBe("Energy")
+    expect(boxRings).toBe(0)
+    await frames(1)
+    expect(boxRings).toBe(1)
+    await press("Enter")
+    expect(onPickSector).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("focus as the map changes", () => {
+  test("a recompute keeps it on a bubble that stays, in its sector or another", async () => {
+    await focus(link("BBBB"))
+    await draw([...MARKET].reverse())
+    expect(focused()).toBe("BBBB")
+    await draw(MARKET, {
+      sectors: sectorsOf([...SECTORS, ["BBBB", "Technology"]]),
+    })
+    expect(focused()).toBe("BBBB")
+    expect(
+      link("BBBB").closest("[role=group]")?.contains(label("Technology"))
+    ).toBe(true)
+    expect(tipOf()).toBe("BBBB figures")
+  })
+
+  test("a bubble that leaves hands it to the nearest node, with its tooltip", async () => {
+    await focus(link("AAAA"))
+    const from = placeOf(link("AAAA"))
+    const left = MARKET.slice(1)
+    const nearest = [
+      link("BBBB"),
+      link("CCCC"),
+      link("DDDD"),
+      label("Energy"),
+      label("Financials"),
+    ].sort((a, b) => {
+      const away = (el: HTMLElement) =>
+        Math.hypot(placeOf(el).x - from.x, placeOf(el).y - from.y)
+      return away(a) - away(b)
+    })[0]!
+    await draw(left)
+    expect(document.activeElement).toBe(nearest)
+    expect(tipOf()).toBe(
+      nearest.matches("a") ? `${nearest.dataset["node"]} figures` : null
+    )
+  })
+
+  test("the last node's leaving hands it to the frame", async () => {
+    await focus(link("AAAA"))
+    await draw([])
+    expect(document.activeElement).toBe(frame())
+    expect(tipOf()).toBeNull()
+  })
+})
+
+describe("the active bubble", () => {
+  test("a hover grows it and shows its figures beside it, following its drift", async () => {
+    const at = placeOf(link("AAAA"))
+    await point("pointermove", at, { buttons: 0 })
+    expect(tipOf()).toBe("AAAA figures")
+    expect(tip()?.textContent).toContain("Rp100.00 B")
+    await frames(60)
+    expect(rings[0]?.r).toBeCloseTo((at.width / 2) * 1.7, 0)
+    await draw([figuresOf("AAAA", 200), ...MARKET.slice(1)])
+    expect(tip()?.textContent).toContain("Rp200.00 B")
+    await point("pointerleave", at, { buttons: 0 })
+    expect(tipOf()).toBeNull()
+  })
+
+  test("the keyboard's shows its figures, and Escape closes them", async () => {
+    await focus(link("CCCC"))
+    expect(tipOf()).toBe("CCCC figures")
+    await press("Escape")
+    expect(tipOf()).toBeNull()
+    expect(focused()).toBe("CCCC")
+    await draw([...MARKET])
+    expect(tipOf()).toBeNull()
+  })
+
+  test("a hover outranks the focus, which keeps a ring, until a key moves on", async () => {
+    await focus(link("CCCC"))
+    await point("pointermove", placeOf(link("AAAA")), { buttons: 0 })
+    expect(tipOf()).toBe("AAAA figures")
+    await frames(30)
+    const at = placeOf(link("CCCC"))
+    expect(rings.some(({ x, y }) => Math.hypot(x - at.x, y - at.y) < 3)).toBe(
+      true
+    )
+    await press("End")
+    expect(tipOf()).toBe("DDDD figures")
+  })
+
+  test("only one tooltip is ever open", async () => {
+    await focus(link("CCCC"))
+    await point("pointermove", placeOf(link("AAAA")), { buttons: 0 })
+    expect(document.querySelectorAll("[role=tooltip][data-open]")).toHaveLength(
+      1
+    )
+  })
+})
+
+describe("the pointer", () => {
+  test("a click opens the bubble; with Ctrl or Cmd, or a middle click, in a new tab", async () => {
+    const at = placeOf(link("AAAA"))
+    await click(at)
+    expect(onPick).toHaveBeenCalledExactlyOnceWith("AAAA")
+    await click(at, { ctrlKey: true })
+    await click(at, { metaKey: true })
+    for (const type of ["mousedown", "auxclick"])
+      await act(async () => {
+        surface().dispatchEvent(
+          new MouseEvent(type, {
+            button: 1,
+            clientX: FRAME.left + at.x,
+            clientY: FRAME.top + at.y,
+            bubbles: true,
+            cancelable: true,
+          })
+        )
+      })
+    expect(onPick).toHaveBeenCalledTimes(1)
+    expect(openTab.mock.calls.map(([href]) => String(href))).toEqual([
+      link("AAAA").href,
+      link("AAAA").href,
+      link("AAAA").href,
+    ])
+  })
+
+  test("a right press is no click", async () => {
+    await click(placeOf(link("AAAA")), { button: 2 })
+    expect(onPick).not.toHaveBeenCalled()
+  })
+
+  test("a click on a label picks its sector", async () => {
+    await click(placeOf(label("Financials")))
+    expect(onPickSector).toHaveBeenCalledExactlyOnceWith("Financials")
+    expect(onPick).not.toHaveBeenCalled()
+  })
+
+  test("a finger's first tap shows figures, the second opens, a tap off clears", async () => {
+    const at = placeOf(link("AAAA"))
+    await click(at, TOUCH)
+    expect(tipOf()).toBe("AAAA figures")
+    expect(onPick).not.toHaveBeenCalled()
+    await click(placeOf(link("CCCC")), TOUCH)
+    expect(tipOf()).toBe("CCCC figures")
+    await click({ x: 2, y: 598 }, TOUCH)
+    expect(tipOf()).toBeNull()
+    await click(at, TOUCH)
+    await click(at, TOUCH)
+    expect(onPick).toHaveBeenCalledExactlyOnceWith("AAAA")
+  })
+
+  test("a tap on the focused bubble opens it", async () => {
+    await focus(link("CCCC"))
+    await click(placeOf(link("CCCC")), TOUCH)
+    expect(onPick).toHaveBeenCalledExactlyOnceWith("CCCC")
+  })
+
+  test("a click on the map that leaves it up keeps its tooltip", async () => {
+    const at = placeOf(link("AAAA"))
+    await point("pointermove", at, { buttons: 0 })
+    await click(at, { ctrlKey: true })
+    expect(tipOf()).toBe("AAAA figures")
+  })
+
+  test("a drag by a finger hides the focused bubble's figures until it ends", async () => {
+    await focus(link("CCCC"))
+    const at = placeOf(link("AAAA"))
+    await point("pointerdown", at, TOUCH)
+    await point("pointermove", { x: at.x, y: at.y + 40 }, TOUCH)
+    await frames(2)
+    expect(tipOf()).toBeNull()
+    await point("pointerup", { x: at.x, y: at.y + 40 }, TOUCH)
+    expect(tipOf()).toBe("CCCC figures")
+  })
+
+  test("a press elsewhere on the page lets the tapped bubble go", async () => {
+    const at = placeOf(link("AAAA"))
+    await click(at, TOUCH)
+    await act(async () => {
+      const init = { bubbles: true, pointerType: "touch", isPrimary: true }
+      document.body.dispatchEvent(new PointerEvent("pointerdown", init))
+      document.body.dispatchEvent(new PointerEvent("pointerup", init))
+      document.body.dispatchEvent(new MouseEvent("click", { bubbles: true }))
+    })
+    expect(tipOf()).toBeNull()
+    await click(at, TOUCH)
+    expect(tipOf()).toBe("AAAA figures")
+    expect(onPick).not.toHaveBeenCalled()
+  })
+
+  test("a press that moves within the slop is a click, past it a drag that opens nothing", async () => {
+    const at = placeOf(link("AAAA"))
+    await point("pointerdown", at)
+    await point("pointermove", { x: at.x + 4, y: at.y })
+    await point("pointerup", { x: at.x + 4, y: at.y })
+    expect(onPick).toHaveBeenCalledTimes(1)
+
+    await point("pointermove", at, { buttons: 0 })
+    await point("pointerdown", at)
+    const to = { x: 400, y: 900 }
+    await point("pointermove", to)
+    await frames(2)
+    expect(tipOf()).toBeNull()
+    expect(surface().style.cursor).toBe("grabbing")
+    await draw([...MARKET])
+    expect(placeOf(link("AAAA"))).toMatchObject(to)
+    await point("pointerup", to)
+    expect(onPick).toHaveBeenCalledTimes(1)
+    expect(surface().style.cursor).toBe("default")
+    await settle()
+    const home = placeOf(link("AAAA"))
+    expect(Math.hypot(home.x - to.x, home.y - to.y)).toBeGreaterThan(400)
+  })
+
+  test("Escape cancels a drag: the bubble eases home from there, the pointer still down", async () => {
+    const at = placeOf(link("AAAA"))
+    const to = { x: at.x - 30, y: at.y + 40 }
+    await point("pointerdown", at)
+    await point("pointermove", to)
+    await frames(2)
+    await press("Escape")
+    await frames(1)
+    await draw([...MARKET])
+    const now = placeOf(link("AAAA"))
+    expect(Math.hypot(now.x - to.x, now.y - to.y)).toBeLessThan(4)
+    await frames(60)
+    await draw([...MARKET])
+    const later = placeOf(link("AAAA"))
+    expect(Math.hypot(later.x - to.x, later.y - to.y)).toBeGreaterThan(10)
+    await point("pointerup", to)
+    expect(onPick).not.toHaveBeenCalled()
+  })
+
+  // The drawn circle of a grown bubble at an edge is moved in, off its body.
+  test("a grown bubble is hit where it is drawn", async () => {
+    await focus(link("AAAA"))
+    await frames(60)
+    const at = placeOf(link("AAAA"))
+    const grown = rings[0]!
+    const inGrown = { x: grown.x - grown.r + 2, y: grown.y }
+    expect(at.x - inGrown.x).toBeGreaterThan(at.width / 2)
+    await point("pointermove", inGrown, { buttons: 0 })
+    expect(surface().style.cursor).toBe("pointer")
+    expect(tipOf()).toBe("AAAA figures")
+  })
+})

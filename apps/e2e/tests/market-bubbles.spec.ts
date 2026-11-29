@@ -15,33 +15,52 @@ const PAGE = "/market-bubbles"
 
 test.use({ storageState: MEMBER.storageState })
 
-// The viewport point of a canvas centre the `attribute` names, once the
-// layout has about stopped moving it: within 2 px of where it was a poll ago.
-async function settledAt(canvas: Locator, attribute: string) {
-  let last: string | null = null
+// The map, and what it paints on.
+const mapOf = (page: Page) =>
+  page.getByRole("group", { name: /^Market Bubbles:/ })
+const canvasOf = (page: Page) => mapOf(page).locator("canvas")
+
+const bubbleOf = (page: Page, code: string) =>
+  mapOf(page).getByRole("link", { name: new RegExp(`^${code} `) })
+
+const tipOf = (page: Page, code: string) =>
+  page.getByRole("tooltip", { name: `${code} figures` })
+
+// The viewport point of a link's or a label button's centre, once the layout
+// has about stopped moving it: within 2 px of where the recompute before
+// placed it.
+async function settledAt(node: Locator) {
+  let last = { x: 1e9, y: 1e9 }
   await expect
     .poll(
       async () => {
-        const at = await canvas.getAttribute(attribute)
-        const [x = 0, y = 0] = (at ?? "").split(",").map(Number)
-        const [px = 1e9, py = 1e9] = (last ?? "").split(",").map(Number)
-        last = at
-        return at !== null && Math.hypot(x - px, y - py) <= 2
+        const box = await node.boundingBox()
+        if (box === null) return false
+        const now = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+        const moved = Math.hypot(now.x - last.x, now.y - last.y)
+        last = now
+        return box.width > 0 && moved <= 2
       },
-      { intervals: [300], timeout: 15_000 }
+      // Past a recompute, which places the nodes anew.
+      { intervals: [1_200], timeout: 30_000 }
     )
     .toBe(true)
-  const [x, y] = last!.split(",").map(Number)
-  const box = (await canvas.boundingBox())!
-  return { x: box.x + x!, y: box.y + y! }
+  return last
 }
 
-// The largest bubble's centre in the viewport, once it is `code`'s and the
-// layout has about stopped moving it.
-async function largestBubble(canvas: Locator, code: string) {
-  await expect(canvas).toHaveAttribute("data-largest", code)
-  return settledAt(canvas, "data-largest-at")
-}
+// The largest bubble's code.
+const largest = (page: Page) =>
+  mapOf(page)
+    .getByRole("link")
+    .evaluateAll(
+      (links) =>
+        links
+          .map((link) => ({
+            code: link.getAttribute("data-node"),
+            width: link.getBoundingClientRect().width,
+          }))
+          .sort((a, b) => b.width - a.width)[0]?.code
+    )
 
 // A PNG's width and height, from its IHDR chunk.
 const pngSize = (png: Buffer) => ({
@@ -55,37 +74,15 @@ const LOGO = Buffer.from(
   "base64"
 )
 
-// Where `sector`'s label sits in the viewport, once its cluster has about
-// stopped moving.
-async function sectorLabel(canvas: Locator, sector: string) {
-  let last: string | undefined
-  const at = async () => {
-    const labels = JSON.parse(
-      (await canvas.getAttribute("data-sector-labels")) ?? "{}"
-    ) as Record<string, string>
-    return labels[sector]
-  }
-  await expect
-    .poll(
-      async () => {
-        const now = await at()
-        const [x = 0, y = 0] = (now ?? "").split(",").map(Number)
-        const [px = 1e9, py = 1e9] = (last ?? "").split(",").map(Number)
-        last = now
-        return now !== undefined && Math.hypot(x - px, y - py) <= 2
-      },
-      { intervals: [300], timeout: 15_000 }
-    )
-    .toBe(true)
-  const [x, y] = last!.split(",").map(Number)
-  const box = (await canvas.boundingBox())!
-  return { x: box.x + x!, y: box.y + y! }
-}
+const sectorLabel = (page: Page, sector: string) =>
+  mapOf(page).getByRole("button", { name: sector, exact: true })
 
-const sectorLabels = async (canvas: Locator) =>
-  Object.keys(
-    JSON.parse((await canvas.getAttribute("data-sector-labels")) ?? "{}")
-  )
+const sectorLabels = (page: Page) =>
+  mapOf(page)
+    .getByRole("button")
+    .evaluateAll((labels) =>
+      labels.map((label) => label.getAttribute("data-node"))
+    )
 
 const windowButton = (page: Page, name: string) =>
   page
@@ -130,15 +127,14 @@ test("the map draws the market's trades, keeps its view in the URL, and a click 
   ])
   relay.close()
 
-  const canvas = page.getByRole("img", { name: /^Market Bubbles:/ })
-  await expect(canvas).toHaveAttribute("data-largest", code)
+  await expect.poll(() => largest(page)).toBe(code)
   await expect(windowButton(page, "5m")).toHaveAttribute("aria-pressed", "true")
 
   // Each window keeps it, and lands in the URL; the default leaves it.
   for (const window of ["1m", "30s", "D"]) {
     await windowButton(page, window).click()
     await expect(page).toHaveURL(new RegExp(`[?&]window=${window}(&|$)`))
-    await expect(canvas).toHaveAttribute("data-largest", code)
+    await expect.poll(() => largest(page)).toBe(code)
   }
   await page
     .getByRole("group", { name: "Codes shown" })
@@ -150,11 +146,27 @@ test("the map draws the market's trades, keeps its view in the URL, and a click 
 
   // Hovering shows its figures: Rp2.00 T of value, half of it bought over the
   // sold, so a delta of +50.00%.
-  const centre = await largestBubble(canvas, code)
+  const centre = await settledAt(bubbleOf(page, code))
   await page.mouse.move(centre.x, centre.y)
-  const tip = page.getByRole("tooltip", { name: `${code} figures` })
+  const tip = tipOf(page, code)
   await expect(tip).toContainText("Rp2.00 T")
   await expect(tip).toContainText("+50.00%")
+
+  // Ctrl and the middle button open it in a new tab.
+  for (const press of [
+    async () => {
+      await page.keyboard.down("Control")
+      await page.mouse.click(centre.x, centre.y)
+      await page.keyboard.up("Control")
+    },
+    () => page.mouse.click(centre.x, centre.y, { button: "middle" }),
+  ]) {
+    const opened = page.context().waitForEvent("page")
+    await press()
+    const tab = await opened
+    await expect(tab).toHaveURL(`${DASHBOARD}/market-live?code=${code}`)
+    await tab.close()
+  }
 
   await page.mouse.click(centre.x, centre.y)
   await expect(page).toHaveURL(`${DASHBOARD}/market-live?code=${code}`)
@@ -239,7 +251,7 @@ test("a large bubble draws its logo from the dashboard's own origin, and the map
 
   // Big enough for a logo, beside the other test's, which leads the map.
   await served
-  const canvas = page.getByRole("img", { name: /^Market Bubbles:/ })
+  const canvas = canvasOf(page)
   expect(requested).toContain(`/logos/${code}`)
   // A tainted canvas throws here. Two frames, so the logo has been drawn.
   const exported = await canvas.evaluate(
@@ -285,20 +297,21 @@ test("search rings a code without moving the map, a drag lets it go home, and th
   await expect(strip.getByLabel("Value")).toContainText("Rp")
   await expect(strip.getByLabel("Market clock")).toContainText("WIB")
 
-  const canvas = page.getByRole("img", { name: /^Market Bubbles:/ })
+  const canvas = canvasOf(page)
+  const bubble = bubbleOf(page, code)
   await expect(canvas).toHaveAttribute("data-matches", "0")
-  await settledAt(canvas, "data-largest-at")
-  const shown = await canvas.getAttribute("data-bubbles")
+  await settledAt(bubble)
+  const shown = await mapOf(page).getByRole("link").count()
   await page.getByRole("searchbox", { name: "Find a stock code" }).fill(code)
   await expect(canvas).toHaveAttribute("data-matches", "1")
   // Search only highlights: every bubble stays on the map.
-  expect(await canvas.getAttribute("data-bubbles")).toBe(shown)
-  const found = await settledAt(canvas, "data-match-at")
+  expect(await mapOf(page).getByRole("link").count()).toBe(shown)
+  const found = await settledAt(bubble)
 
   // Hovering shows its figures; its bubble grows without moving away from
   // under the pointer, so the tooltip stays.
   await page.mouse.move(found.x, found.y)
-  const tip = page.getByRole("tooltip", { name: `${code} figures` })
+  const tip = tipOf(page, code)
   await expect(tip).toBeVisible()
   await page.waitForTimeout(1000)
   await expect(tip).toBeVisible()
@@ -310,17 +323,26 @@ test("search rings a code without moving the map, a drag lets it go home, and th
   await page.mouse.move(to.x, to.y, { steps: 12 })
   await expect
     .poll(async () => {
-      const box = (await canvas.boundingBox())!
-      const [x = 0, y = 0] = (await canvas.getAttribute("data-match-at"))!
-        .split(",")
-        .map(Number)
-      return Math.hypot(box.x + x - to.x, box.y + y - to.y)
+      const box = (await bubble.boundingBox())!
+      return Math.hypot(
+        box.x + box.width / 2 - to.x,
+        box.y + box.height / 2 - to.y
+      )
     })
     .toBeLessThan(3)
   await expect(page.getByRole("tooltip")).toHaveCount(0)
   await page.mouse.up()
-  const home = await settledAt(canvas, "data-match-at")
+  const home = await settledAt(bubble)
   expect(Math.hypot(home.x - to.x, home.y - to.y)).toBeGreaterThan(60)
+
+  // Escape lets a drag go, its button still down.
+  await page.mouse.move(home.x, home.y)
+  await page.mouse.down()
+  await page.mouse.move(to.x, to.y, { steps: 12 })
+  await page.keyboard.press("Escape")
+  const again = await settledAt(bubble)
+  expect(Math.hypot(again.x - to.x, again.y - to.y)).toBeGreaterThan(60)
+  await page.mouse.up()
   await expect(page).toHaveURL(shownPage)
 
   // The snapshot: the canvas at its pixel ratio, with the caption strip
@@ -379,15 +401,14 @@ test("a sector label's click shows that sector alone, and the Sector filter brin
   ])
   relay.close()
 
-  const canvas = page.getByRole("img", { name: /^Market Bubbles:/ })
-  await expect.poll(() => sectorLabels(canvas)).toContain("Energy")
-  await expect.poll(() => sectorLabels(canvas)).toContain("Unclassified")
+  await expect.poll(() => sectorLabels(page)).toContain("Energy")
+  await expect.poll(() => sectorLabels(page)).toContain("Unclassified")
 
-  const label = await sectorLabel(canvas, "Energy")
+  const label = await settledAt(sectorLabel(page, "Energy"))
   await page.mouse.click(label.x, label.y)
   await expect(page).toHaveURL(`${DASHBOARD}${PAGE}?sector=Energy`)
-  await expect.poll(() => sectorLabels(canvas)).toEqual(["Energy"])
-  await expect(canvas).toHaveAttribute("data-largest", code)
+  await expect.poll(() => sectorLabels(page)).toEqual(["Energy"])
+  await expect.poll(() => largest(page)).toBe(code)
   await expect(page.getByRole("combobox", { name: "Sector" })).toContainText(
     "Energy"
   )
@@ -396,14 +417,91 @@ test("a sector label's click shows that sector alone, and the Sector filter brin
   await page.getByRole("combobox", { name: "Sector" }).click()
   await page.getByRole("option", { name: "Unclassified" }).click()
   await expect(page).toHaveURL(`${DASHBOARD}${PAGE}?sector=Unclassified`)
-  await expect.poll(() => sectorLabels(canvas)).toEqual(["Unclassified"])
-  await expect(canvas).not.toHaveAttribute("data-largest", code)
+  await expect.poll(() => sectorLabels(page)).toEqual(["Unclassified"])
+  await expect(bubbleOf(page, code)).toHaveCount(0)
 
   await page.getByRole("combobox", { name: "Sector" }).click()
   await page.getByRole("option", { name: "All sectors" }).click()
   await expect(page).toHaveURL(`${DASHBOARD}${PAGE}`)
-  await expect.poll(() => sectorLabels(canvas)).toContain("Energy")
-  await expect.poll(() => sectorLabels(canvas)).toContain("Unclassified")
+  await expect.poll(() => sectorLabels(page)).toContain("Energy")
+  await expect.poll(() => sectorLabels(page)).toContain("Unclassified")
+})
+
+test("the keyboard reaches each bubble and sector label, shows its figures and opens it", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1600, height: 1000 })
+  // A sector no other test seeds, shown alone.
+  const large = freshCode("BK")
+  const small = freshCode("BK")
+  seedStockSectors({ [large]: "Technology", [small]: "Technology" })
+  const shownPage = `${DASHBOARD}${PAGE}?sector=Technology`
+  await page.goto(`${DASHBOARD}${PAGE}`)
+  await expect(page.locator('[data-flow="live"]')).toHaveCount(1)
+  const relay = await openIngest()
+  const base = freshTradeNumbers()
+  const time = wibTime(marketNow())
+  await relay.sendAjaib(
+    [large, small].map((ticker, index) =>
+      ajaibTradeToday({
+        seq: base + index + 1,
+        time,
+        ticker,
+        price: 50_000,
+        lot: index === 0 ? 80_000 : 20_000,
+      })
+    )
+  )
+  relay.close()
+
+  // A label's Enter shows its sector alone, the focus still on it.
+  const label = sectorLabel(page, "Technology")
+  await expect(label).toBeVisible()
+  await label.focus()
+  await page.keyboard.press("Enter")
+  await expect(page).toHaveURL(shownPage)
+  await expect.poll(() => sectorLabels(page)).toEqual(["Technology"])
+  await expect(label).toBeFocused()
+  await settledAt(bubbleOf(page, large))
+  await settledAt(bubbleOf(page, small))
+
+  // One tab stop, between Snapshot and what follows the map: the node last
+  // focused.
+  await page.keyboard.press("Home")
+  await page.getByRole("button", { name: "Snapshot" }).focus()
+  await page.keyboard.press("Tab")
+  await expect(bubbleOf(page, large)).toBeFocused()
+  await expect(tipOf(page, large)).toBeVisible()
+  await expect(page.getByRole("tooltip")).toHaveCount(1)
+  await page.keyboard.press("Tab")
+  expect(
+    await mapOf(page).evaluate((map) => map.contains(document.activeElement))
+  ).toBe(false)
+  await page.keyboard.press("Shift+Tab")
+
+  await page.keyboard.press("End")
+  await expect(bubbleOf(page, small)).toBeFocused()
+  await expect(tipOf(page, small)).toBeVisible()
+  // A few recomputes leave the focus where it is.
+  await page.waitForTimeout(2_500)
+  await expect(bubbleOf(page, small)).toBeFocused()
+  await expect(tipOf(page, small)).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(page.getByRole("tooltip")).toHaveCount(0)
+  await expect(bubbleOf(page, small)).toBeFocused()
+
+  // The label is above its cluster; shown alone, it does nothing.
+  for (let press = 0; press < 3; press++) await page.keyboard.press("ArrowUp")
+  await expect(label).toBeFocused()
+  await page.keyboard.press("Enter")
+  await expect(page).toHaveURL(shownPage)
+  await page.keyboard.press("ArrowDown")
+  await expect(label).not.toBeFocused()
+
+  await page.keyboard.press("Home")
+  await expect(bubbleOf(page, large)).toBeFocused()
+  await page.keyboard.press("Enter")
+  await expect(page).toHaveURL(`${DASHBOARD}/market-live?code=${large}`)
 })
 
 test.describe("on a phone", () => {
@@ -464,7 +562,7 @@ test.describe("on a phone", () => {
 
     // Every control is in the sheet, and the phone's Top 50 stays out of the
     // URL.
-    const canvas = page.getByRole("img", { name: /^Market Bubbles:/ })
+    const canvas = canvasOf(page)
     expect((await canvas.boundingBox())!.width).toBeGreaterThan(340)
     const find = async (code: string) => {
       await page.getByRole("button", { name: "Filters" }).tap()
@@ -483,7 +581,7 @@ test.describe("on a phone", () => {
       await sheet.getByRole("button", { name: "Close" }).tap()
       await expect(sheet).toHaveCount(0)
       await expect(canvas).toHaveAttribute("data-matches", "1")
-      return settledAt(canvas, "data-match-at")
+      return settledAt(bubbleOf(page, code))
     }
     expect(page.url()).toBe(`${DASHBOARD}${PAGE}`)
 
@@ -497,15 +595,11 @@ test.describe("on a phone", () => {
 
     const at = await find(first)
     await page.touchscreen.tap(at.x, at.y)
-    await expect(
-      page.getByRole("tooltip", { name: `${first} figures` })
-    ).toBeVisible()
+    await expect(tipOf(page, first)).toBeVisible()
 
     const next = await find(second)
     await page.touchscreen.tap(next.x, next.y)
-    await expect(
-      page.getByRole("tooltip", { name: `${second} figures` })
-    ).toBeVisible()
+    await expect(tipOf(page, second)).toBeVisible()
     await expect(page.getByRole("tooltip")).toHaveCount(1)
     await expect(page).toHaveURL(`${DASHBOARD}${PAGE}`)
 

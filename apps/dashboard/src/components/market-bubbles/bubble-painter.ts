@@ -1,5 +1,7 @@
 // Market Bubbles' painter (spec apinrdw/kumora#427): draws the bubbles the
 // physics placed, and the sector labels, on one canvas.
+// Decision: the bubble map is a canvas with ui-sdk nodes over it
+// (apps/dashboard/docs/adr/0145-the-bubble-map-is-a-canvas-with-ui-sdk-nodes-over-it.md)
 import type { SectorName, StockCode } from "@workspace/relay"
 import { Effect } from "effect"
 
@@ -9,11 +11,13 @@ import type { LabelBox, SectorLabel } from "./bubble-labels"
 import { liftedCircle, type Body, type Room } from "./bubble-physics"
 
 // What a frame shows: the bodies, the smallest first, the sectors' labels, the
-// hovered bubble, and the search, as a code would contain it.
+// active bubble, what else the focus rings (a bubble or a label), and the
+// search, as a code would contain it.
 interface Frame {
   readonly bodies: ReadonlyArray<Body>
   readonly labels: ReadonlyMap<SectorName, SectorLabel>
-  readonly hovered: StockCode | undefined
+  readonly active: StockCode | undefined
+  readonly focusRing: Body | LabelBox | undefined
   readonly query: string
 }
 
@@ -224,7 +228,7 @@ export const makeBubblePainter = Effect.fnUntraced(function* (
     return boxes
   }
 
-  // A white ring round a bubble: the hovered one's, or a search match's.
+  // A white ring round a bubble: the active one's, or a search match's.
   const ring = (x: number, y: number, radius: number, thickness: number) => {
     context.beginPath()
     context.arc(x, y, radius, 0, Math.PI * 2)
@@ -244,7 +248,7 @@ export const makeBubblePainter = Effect.fnUntraced(function* (
     label(body, body.r)
   }
 
-  // The hovered bubble, grown, ringed and over its neighbours, kept inside
+  // The active bubble, grown, ringed and over its neighbours, kept inside
   // the canvas; the layout under it doesn't move.
   const lifted = (body: Body) => {
     const { x, y, r: radius } = Effect.runSync(liftedCircle(body, room))
@@ -260,6 +264,22 @@ export const makeBubblePainter = Effect.fnUntraced(function* (
     label(shown, radius)
   }
 
+  // Round what has the focus: a bubble, off its own edge, or a label.
+  const ringFocus = (on: Body | LabelBox) => {
+    if ("code" in on) return ring(on.x, on.y, on.r + 2, 2.5)
+    context.beginPath()
+    context.roundRect(
+      on.left - 4,
+      on.top - 2,
+      on.right - on.left + 8,
+      on.bottom - on.top + 4,
+      4
+    )
+    context.lineWidth = 2
+    context.strokeStyle = palette.ring
+    context.stroke()
+  }
+
   return {
     // The canvas's pixels, for its size and the display's.
     resize: (size: Room) =>
@@ -270,7 +290,7 @@ export const makeBubblePainter = Effect.fnUntraced(function* (
         surface.height = Math.round(room.height * ratio)
       }),
     // Draws a frame; where it drew the sector labels.
-    paint: ({ bodies, labels, hovered, query }: Frame) =>
+    paint: ({ bodies, labels, active, focusRing, query }: Frame) =>
       Effect.sync((): ReadonlyArray<LabelBox> => {
         context.setTransform(ratio, 0, 0, ratio, 0, 0)
         context.clearRect(0, 0, room.width, room.height)
@@ -278,7 +298,7 @@ export const makeBubblePainter = Effect.fnUntraced(function* (
           bodies.length > GLOWING ? bodies[bodies.length - GLOWING]!.r : 0
         let top: Body | undefined
         for (const body of bodies) {
-          if (body.code === hovered) {
+          if (body.code === active) {
             top = body
             continue
           }
@@ -287,6 +307,7 @@ export const makeBubblePainter = Effect.fnUntraced(function* (
         }
         context.globalAlpha = 1
         const boxes = drawSectorLabels(bodies, labels)
+        if (focusRing !== undefined) ringFocus(focusRing)
         if (top !== undefined) lifted(top)
         return boxes
       }),

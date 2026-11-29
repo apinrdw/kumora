@@ -165,7 +165,7 @@ function useBubbleView() {
   useEffect(() => {
     if (phone !== undefined && top === defaults.top) change({ top })
   }, [phone, top, defaults, change])
-  return { view, change, navigate }
+  return { view, change }
 }
 
 // The loader's live day, asked again once its date turns, as Market Live's
@@ -182,14 +182,26 @@ function useLiveDay() {
   return day
 }
 
-function MarketBubblesPage() {
-  const { today, clockOffset } = useLiveDay()
-  const { view, change, navigate } = useBubbleView()
+// Market Live on a code: its address, and going there.
+function useLiveLink() {
+  const router = useRouter()
+  const hrefOf = useCallback(
+    (code: StockCode) =>
+      router.buildLocation({ to: "/market-live", search: { code } }).href,
+    [router]
+  )
   const openLive = useCallback(
     (code: StockCode) =>
-      void navigate({ to: "/market-live", search: { code } }),
-    [navigate]
+      void router.navigate({ to: "/market-live", search: { code } }),
+    [router]
   )
+  return { hrefOf, openLive }
+}
+
+function MarketBubblesPage() {
+  const { today, clockOffset } = useLiveDay()
+  const { view, change } = useBubbleView()
+  const { hrefOf, openLive } = useLiveLink()
   const { flow, status, ihsg } = useMarketFlow(today, clockOffset)
   const { frame, sectors, phase } = useSectorFrame(flow, view, clockOffset)
   const showSector = useCallback(
@@ -252,6 +264,7 @@ function MarketBubblesPage() {
             names={names}
             sectors={sectors}
             search={find}
+            hrefOf={hrefOf}
             onPick={openLive}
             onPickSector={showSector}
             className="h-[calc(100dvh-15rem)] min-h-[420px] border-t border-border"
