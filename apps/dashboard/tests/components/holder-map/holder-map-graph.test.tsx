@@ -171,7 +171,21 @@ afterEach(async () => {
 const onRefocus = vi.fn<(refocus: Refocus) => void>()
 
 // Rendered again into the same map when called again.
-const render = (
+const render = async (
+  showOffList: boolean,
+  graphFocus: typeof focus = focus,
+  searched?: string
+) => {
+  const opens = host.childElementCount === 0
+  await renderOpening(showOffList, graphFocus, searched)
+  // Grown in, where frames are held.
+  if (opens && vi.isFakeTimers())
+    await act(async () => {
+      passes(1_000)
+    })
+}
+// The same, the map it opens yet to grow in.
+const renderOpening = (
   showOffList: boolean,
   graphFocus: typeof focus = focus,
   searched?: string
@@ -1231,7 +1245,8 @@ describe("HolderMapGraph's morph", () => {
     expect(placeOf(DJONI)).toEqual({ x: 0, y: 0 })
     expect(opacityOf(nodeOf(BSDE))).toBe(1)
     expect(opacityOf(nodeOf(ANI))).toBe(0)
-    expect(placeOf(ANI)).toEqual(BSDE_LAYOUT.positions[ANI])
+    // It grows out of BSDE.
+    expect(placeOf(ANI)).toEqual({ x, y: 0 })
     expect(opacityOf(linkEl(`${BSDE}->${DJONI}`))).toBe(1)
     expect(opacityOf(linkEl(`${BSDE}->${ANI}`))).toBe(0)
     // TRUE is a node no longer, only drawn.
@@ -1251,6 +1266,10 @@ describe("HolderMapGraph's morph", () => {
         [from.x, from.y, to.x, to.y].map((each) => expect.closeTo(each))
       )
       expect(opacityOf(linkEl(`${BSDE}->${DJONI}`))).toBe(1)
+      const grown = placeOf(ANI)
+      expect(grown.x).toBeCloseTo(from.x)
+      expect(grown.y).toBeLessThan(0)
+      expect(grown.y).toBeGreaterThan(-200)
       const inBy = opacityOf(nodeOf(ANI)) ?? NaN
       expect(inBy).toBeGreaterThan(0)
       expect(inBy).toBeLessThan(1)
@@ -1658,6 +1677,492 @@ describe("HolderMapGraph's morph", () => {
       await pass(1_000)
       expect(focusedNode()).toBeUndefined()
     })
+  })
+})
+
+describe("HolderMapGraph's opening", () => {
+  beforeEach(() => {
+    holdFrames()
+  })
+
+  const pass = (ms: number) =>
+    act(async () => {
+      passes(ms)
+    })
+  const opacityOf = (id: string) => Number(nodeOf(id).getAttribute("opacity"))
+
+  test("grows its nodes out of the focus, at the viewport it keeps", async () => {
+    await renderOpening(true)
+    expect(drawn()).toEqual(fits(nodes))
+    const link = host.querySelector(`[data-link="${DJONI}->${BSDE}"]`)
+    for (const id of [BSDE, TRUE]) {
+      expect(viewBoxOf(nodeOf(id)).x).toBeCloseTo(0)
+      expect(opacityOf(id)).toBe(0)
+    }
+    await pass(32)
+    await pass(64)
+    const { x } = viewBoxOf(nodeOf(BSDE))
+    expect(x).toBeGreaterThan(0)
+    expect(x).toBeLessThan(100)
+    expect(opacityOf(BSDE)).toBeGreaterThan(0)
+    expect(linkEnds(link)[2]).toBeCloseTo(x)
+    // The arrows go by where they are to be.
+    await tabIn()
+    await key("ArrowRight")
+    expect(focusedNode()).toBe(BSDE)
+    await pass(1_000)
+    expect(viewBoxOf(nodeOf(BSDE)).x).toBeCloseTo(100)
+    expect(host.querySelectorAll("[opacity]")).toHaveLength(0)
+    expect(drawn()).toEqual(fits(nodes))
+  })
+
+  test.for([
+    ["reduced motion", 100],
+    ["more than 300 nodes", 400],
+  ] as const)("opens at once under %s", async ([why, x]) => {
+    if (why === "reduced motion") prefersReducedMotion(true)
+    await renderOpening(true, why === "reduced motion" ? focus : crowded(focus))
+    expect(host.querySelectorAll("[opacity]")).toHaveLength(0)
+    const last = [...host.querySelectorAll<SVGElement>("[data-node]")].map(
+      (el) => rounded(viewBoxOf(el).x)
+    )
+    expect(last).toContain(x)
+  })
+})
+
+describe("HolderMapGraph's dragged nodes", () => {
+  const CUSTODIAN = "custodian:YP"
+  // BSDE with Djoni and Ani, Djoni's TLKM a hop beyond, and Ani's custodian.
+  const held = Effect.runSync(
+    holderMapView({
+      day: WibDate.make("2026-11-20"),
+      month: WibDate.make("2026-10-30"),
+      refused: undefined,
+      days: [WibDate.make("2026-11-20")],
+      focus: {
+        kind: "stock",
+        code: StockCode.make("BSDE"),
+        issuerName: "BSDE",
+      },
+      links: ["DJONI", "ANI"].map(bsdeHolder),
+      hops: [{ ...bsdeHolder("DJONI"), code: StockCode.make("TLKM") }],
+      custodians: [],
+      issuers: [],
+      offList: [
+        {
+          code: StockCode.make("BSDE"),
+          band: "5%",
+          holder: HolderKey.make("LEFT"),
+          name: "LEFT",
+          since: WibDate.make("2026-11-19"),
+          percentageHundredths: 600,
+        },
+      ],
+      offListCut: false,
+      mostHeld: [],
+    })
+  ).focus
+  const TLKM = "stock:TLKM"
+  const LEFT = "holder:LEFT"
+  const HELD_LAYOUT: Layout = {
+    rings: [{ ring: "1%", radius: 200 }],
+    positions: {
+      [BSDE]: { x: 0, y: 0 },
+      [DJONI]: { x: 0, y: -200 },
+      [ANI]: { x: 200, y: 0 },
+      [TLKM]: { x: 0, y: -400 },
+      [LEFT]: { x: -300, y: 0 },
+    },
+  }
+
+  beforeEach(async () => {
+    holdFrames()
+    mocks.layout = HELD_LAYOUT
+    await render(true, held)
+  })
+
+  const pass = (ms: number) =>
+    act(async () => {
+      passes(ms)
+    })
+  type Point = { readonly x: number; readonly y: number }
+  const pointer = (type: string, on: Point, init: PointerEventInit = {}) =>
+    act(async () => {
+      const moves = type === "pointerdown" || type === "pointermove"
+      host.querySelector('svg[role="group"]')?.dispatchEvent(
+        new PointerEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          pointerId: 1,
+          pointerType: "mouse",
+          isPrimary: true,
+          buttons: moves ? 1 : 0,
+          clientX: on.x,
+          clientY: on.y,
+          ...init,
+        })
+      )
+    })
+  const by = ({ x, y }: Point, dx: number, dy = 0) => ({ x: x + dx, y: y + dy })
+  const hold = async (id: string, dx: number, dy = 0) => {
+    const from = onScreen(nodeOf(id))
+    await pointer("pointerdown", from)
+    await pointer("pointermove", by(from, dx, dy))
+    await pass(16)
+    return by(from, dx, dy)
+  }
+  const drag = async (id: string, dx: number, dy = 0) => {
+    const to = await hold(id, dx, dy)
+    await pointer("pointerup", to)
+    await at("click", to)
+    await pass(2_000)
+    return to
+  }
+  const placeOf = (id: string) => {
+    const { x, y } = viewBoxOf(nodeOf(id))
+    return { x: rounded(x), y: rounded(y) }
+  }
+  const home = (id: string) => HELD_LAYOUT.positions[id]
+  const isAt = async (id: string, to: Point) => {
+    const { x, y } = onScreen(nodeOf(id))
+    expect({ x, y }).toEqual({
+      x: expect.closeTo(to.x),
+      y: expect.closeTo(to.y),
+    })
+  }
+  const all = [BSDE, DJONI, ANI, TLKM, LEFT]
+  const emphasised = () => ({
+    lowered: all.filter((id) => nodeOf(id).style.getPropertyValue("--lowered")),
+    ring: host.querySelector("[data-ring]")?.getAttribute("display") ?? "shown",
+  })
+
+  test("follow the pointer, stay where dropped, and refocus nothing", async () => {
+    const view = drawn()
+    await isAt(ANI, await drag(ANI, 60, 40))
+    expect(drawn()).toEqual(view)
+    expect(onRefocus).not.toHaveBeenCalled()
+    for (const id of [BSDE, DJONI, TLKM, LEFT])
+      expect(placeOf(id)).toEqual(home(id))
+  })
+
+  test("take their fan along on springs, and the focus goes alone", async () => {
+    await hold(DJONI, 80)
+    const behind = onScreen(nodeOf(TLKM)).x
+    await pass(2_000)
+    expect(onScreen(nodeOf(TLKM)).x).toBeGreaterThan(behind + 20)
+    expect(placeOf(TLKM).x).toBeCloseTo(placeOf(DJONI).x)
+    expect(placeOf(TLKM).y).toBeCloseTo(-400)
+    expect(vi.getTimerCount()).toBe(0)
+    await pointer("pointerup", onScreen(nodeOf(DJONI)))
+    const before = [DJONI, ANI, TLKM, LEFT].map(placeOf)
+    await drag(BSDE, 30, 30)
+    expect([DJONI, ANI, TLKM, LEFT].map(placeOf)).toEqual(before)
+    expect(placeOf(BSDE).x).toBeGreaterThan(0)
+  })
+
+  test("carry their links, name, ring, tooltip and hit testing", async () => {
+    const to = await drag(LEFT, -20, 60)
+    await at("pointermove", { x: 799, y: 479 })
+    expect(tooltip()).toBeUndefined()
+    await at("pointermove", { x: to.x + 1, y: to.y })
+    await pass(1_000)
+    expect(tooltip()).toContain("LEFT")
+    const { x, y } = placeOf(LEFT)
+    const [ring] = host.querySelectorAll("[data-ring]")
+    const [ringX, ringY] = (
+      ring?.getAttribute("transform")?.match(/-?[\d.]+/g) ?? []
+    ).map(Number)
+    expect([ringX, ringY]).toEqual([expect.closeTo(x), expect.closeTo(y)])
+    expect(textAt(LEFT).x).toBeCloseTo(to.x)
+    expect(textAt(LEFT).y).toBeGreaterThan(to.y)
+    const link = host.querySelector(`[data-link*="${LEFT}"]`)
+    expect(linkEnds(link)).toEqual(
+      expect.arrayContaining([expect.closeTo(x), expect.closeTo(y)])
+    )
+    await drag(ANI, -100, -100)
+    await at("click", onScreen(nodeOf(ANI)))
+    expect(onRefocus.mock.calls).toEqual([[{ holder: "ANI" }]])
+  })
+
+  test("are where the arrows go and what a focus reveals", async () => {
+    // Ani, to the right, now to the left and out of the frame.
+    await drag(LEFT, 0, 200)
+    await drag(ANI, -700)
+    await pointer("pointermove", { x: 799, y: 479 }, { buttons: 0 })
+    expect(onScreen(nodeOf(ANI)).x).toBeLessThan(0)
+    await tabIn()
+    await key("ArrowRight")
+    expect(focusedNode()).not.toBe(ANI)
+    await act(async () => nodeOf(BSDE).focus())
+    await key("ArrowLeft")
+    expect(focusedNode()).toBe(ANI)
+    await pass(1_000)
+    expect(onScreen(nodeOf(ANI)).x).toBeGreaterThan(0)
+  })
+
+  test("keep one emphasis and no tooltip through a drag, whatever they pass", async () => {
+    const from = onScreen(nodeOf(ANI))
+    await pointer("pointermove", from, { buttons: 0 })
+    await pass(1_000)
+    const before = emphasised()
+    expect(before).toEqual({ lowered: [DJONI, TLKM, LEFT], ring: "shown" })
+    expect(tooltip()).toContain("ANI")
+    await pointer("pointerdown", from)
+    const to = onScreen(nodeOf(BSDE))
+    for (let part = 1; part <= 10; part++) {
+      const along = (part / 10) * (to.x - from.x)
+      await pointer("pointermove", by(from, along))
+      await pass(16)
+      expect(emphasised()).toEqual(before)
+      expect(tooltip()).toBeUndefined()
+    }
+    await pointer("pointerup", to)
+    await pass(2_000)
+    // The press closed it.
+    expect(tooltip()).toContain("ANI")
+  })
+
+  test("are picked up only by a press on the node itself", async () => {
+    const view = drawn()
+    const { x, y } = onScreen(nodeOf(ANI))
+    await pointer("pointerdown", { x: x + 40, y })
+    await pointer("pointermove", { x: x + 70, y })
+    await pointer("pointerup", { x: x + 70, y })
+    expect(drawn()).toEqual({ ...view, x: expect.closeTo((view.x ?? 0) + 30) })
+    expect(placeOf(ANI)).toEqual(home(ANI))
+  })
+
+  test("go nowhere within the click slop, which refocuses", async () => {
+    const { x, y } = onScreen(nodeOf(ANI))
+    await pointer("pointerdown", { x, y })
+    await pointer("pointermove", { x: x + 2, y: y + 2 })
+    await pointer("pointerup", { x: x + 2, y: y + 2 })
+    await at("click", { x: x + 2, y: y + 2 })
+    expect(placeOf(ANI)).toEqual(home(ANI))
+    expect(onRefocus.mock.calls).toEqual([[{ holder: "ANI" }]])
+  })
+
+  test("stay under the pointer through a wheel, a key's zoom and a resize", async () => {
+    const to = await hold(ANI, 50, 10)
+    const zoom = drawn().zoom ?? NaN
+    await act(async () => {
+      host.querySelector('svg[role="group"]')?.dispatchEvent(
+        Object.assign(
+          new MouseEvent("wheel", {
+            bubbles: true,
+            cancelable: true,
+            clientX: to.x,
+            clientY: to.y,
+          }),
+          { deltaX: 0, deltaY: -300, deltaMode: 0 }
+        )
+      )
+    })
+    await pass(16)
+    expect(drawn().zoom).toBeGreaterThan(zoom)
+    await isAt(ANI, to)
+    await press("Zoom out")
+    for (let frame = 0; frame < 30; frame++) {
+      await pass(16)
+      await isAt(ANI, to)
+    }
+    await resize(700)
+    await pass(1_000)
+    await isAt(ANI, to)
+    await pointer("pointermove", by(to, 20))
+    await pass(16)
+    await isAt(ANI, by(to, 20))
+  })
+
+  const finger = { pointerType: "touch", pointerId: 1 }
+  const second = { pointerType: "touch", pointerId: 2, isPrimary: false }
+
+  test("are left by a second finger, which pinches", async () => {
+    const from = onScreen(nodeOf(ANI))
+    await pointer("pointerdown", from, finger)
+    await pointer("pointermove", by(from, -50), finger)
+    await pass(16)
+    const left = placeOf(ANI)
+    expect(left).not.toEqual(home(ANI))
+    const zoom = drawn().zoom ?? NaN
+    await pointer("pointerdown", by(from, -150), second)
+    await pointer("pointermove", by(from, -250), second)
+    expect(drawn().zoom).toBeCloseTo(zoom * 2)
+    expect(placeOf(ANI)).toEqual(left)
+    await pass(1_000)
+    expect(emphasised()).toEqual({ lowered: [], ring: "none" })
+  })
+
+  test.for(["pointercancel", "lostpointercapture", "no button"])(
+    "are dropped on a pointer lost: %s",
+    async (how) => {
+      const to = await hold(ANI, -50)
+      if (how === "no button") await pointer("pointermove", to, { buttons: 0 })
+      else
+        await act(async () => {
+          host
+            .querySelector('[data-slot="holder-map-canvas"]')
+            ?.dispatchEvent(new PointerEvent(how, { pointerId: 1 }))
+        })
+      await pointer("pointermove", by(to, -80))
+      await pass(1_000)
+      await isAt(ANI, to)
+      // No drag's click to swallow.
+      await at("click", to)
+      expect(onRefocus.mock.calls).toEqual([[{ holder: "ANI" }]])
+    }
+  )
+
+  test("keep a finger's drag when its press's own capture is lost", async () => {
+    const from = onScreen(nodeOf(ANI))
+    await pointer("pointerdown", from, finger)
+    await pointer("pointermove", by(from, -50), finger)
+    await pointer("lostpointercapture", by(from, -50), finger)
+    await pointer("pointermove", by(from, -90), finger)
+    await pass(16)
+    await isAt(ANI, by(from, -90))
+    await pointer("pointerup", by(from, -90), finger)
+    await pass(1_000)
+    expect(emphasised()).toEqual({ lowered: [], ring: "none" })
+    expect(tooltip()).toBeUndefined()
+  })
+
+  test("keep their places through the Off list toggle, a resize and the same picture read again", async () => {
+    await drag(ANI, 40, 40)
+    await drag(LEFT, -20, 60)
+    const places = () => all.map(placeOf)
+    const before = places()
+    await render(false, held)
+    await pass(16)
+    const [, , ...ani] = before
+    expect(placeOf(ANI)).toEqual(ani[0])
+    await pass(1_000)
+    expect(placeOf(ANI)).toEqual(ani[0])
+    await render(true, held)
+    await pass(1_000)
+    expect(places()).toEqual(before)
+    await resize(600)
+    await pass(1_000)
+    expect(places()).toEqual(before)
+    await render(true, held && { ...held, graph: { ...held.graph } })
+    await pass(1_000)
+    expect(places()).toEqual(before)
+  })
+
+  test("are within what the Off list toggle refits, and a resize", async () => {
+    await drag(ANI, 350)
+    expect(onScreen(nodeOf(ANI)).x).toBeGreaterThan(width)
+    await render(false, held)
+    await pass(1_000)
+    expect(onScreen(nodeOf(ANI)).x).toBeLessThan(width)
+    const { x } = placeOf(ANI)
+    const extent = Effect.runSync(
+      fitExtent(
+        HELD_LAYOUT,
+        (held?.graph.nodes ?? []).filter(({ offList }) => !offList)
+      )
+    )
+    expect(onScreen(nodeOf(ANI)).x).toBeGreaterThan(width / 2)
+    expect(drawn().zoom).toBeLessThan(width / (x - extent.left))
+    await resize(500)
+    await pass(1_000)
+    expect(onScreen(nodeOf(ANI)).x).toBeLessThan(500)
+  })
+
+  test.for(["Fit to view", "0"])("go home on %s, gliding", async (how) => {
+    const { x, y, zoom } = drawn()
+    await drag(DJONI, 60, 30)
+    const left = placeOf(DJONI)
+    if (how === "0") {
+      await act(async () => nodeOf(DJONI).focus())
+      await key("0")
+    } else await press(how)
+    expect(placeOf(DJONI)).toEqual(left)
+    await pass(32)
+    await pass(64)
+    expect(placeOf(DJONI).x).toBeGreaterThan(0)
+    expect(placeOf(DJONI).x).toBeLessThan(left.x)
+    await pass(1_000)
+    for (const id of all) expect(placeOf(id)).toEqual(home(id))
+    expect(drawn()).toEqual({
+      x: expect.closeTo(x ?? NaN),
+      y: expect.closeTo(y ?? NaN),
+      zoom: expect.closeTo(zoom ?? NaN),
+    })
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  test("go home at once on Fit to view under reduced motion", async () => {
+    prefersReducedMotion(true)
+    await drag(DJONI, 60, 30)
+    expect(placeOf(TLKM).x).toBeCloseTo(placeOf(DJONI).x)
+    await press("Fit to view")
+    for (const id of all) expect(placeOf(id)).toEqual(home(id))
+  })
+
+  test("go home on another trading day, though laid out the same", async () => {
+    await drag(DJONI, 60, 30)
+    const left = placeOf(DJONI)
+    const next = held && {
+      ...held,
+      graph: { ...held.graph, key: "stock:BSDE@2026-11-21" },
+    }
+    await render(true, next)
+    expect(placeOf(DJONI)).toEqual(left)
+    await pass(1_000)
+    for (const id of all) expect(placeOf(id)).toEqual(home(id))
+  })
+
+  test("glide from where they were left on a refocus, held or not", async () => {
+    await drag(ANI, 60, 30)
+    const left = placeOf(ANI)
+    const to = await hold(DJONI, 40)
+    const carried = placeOf(DJONI)
+    mocks.layout = BSDE_LAYOUT
+    await render(true, bsde)
+    expect(placeOf(ANI)).toEqual(left)
+    expect(placeOf(DJONI)).toEqual(carried)
+    await pass(1_000)
+    // The pointer still down, its drag is over, and its click.
+    await pointer("pointermove", by(to, 30))
+    await pointer("pointerup", by(to, 30))
+    await at("click", by(to, 30))
+    await pass(1_000)
+    for (const id of [BSDE, DJONI, ANI])
+      expect(placeOf(id)).toEqual(BSDE_LAYOUT.positions[id])
+    expect(onRefocus).not.toHaveBeenCalled()
+  })
+
+  test("include a custodian, which opens nothing", async () => {
+    const custodian = held?.graph.nodes.find(({ id }) => id === ANI)
+    const through = held &&
+      custodian && {
+        ...held,
+        graph: {
+          ...held.graph,
+          key: "other",
+          nodes: [
+            ...held.graph.nodes,
+            {
+              ...custodian,
+              id: CUSTODIAN,
+              kind: "custodian" as const,
+              hop: 3 as const,
+              refocus: undefined,
+            },
+          ],
+        },
+      }
+    mocks.layout = {
+      ...HELD_LAYOUT,
+      positions: { ...HELD_LAYOUT.positions, [CUSTODIAN]: { x: 300, y: 200 } },
+    }
+    await render(true, through)
+    await pass(1_000)
+    const to = await drag(CUSTODIAN, -60, -20)
+    await isAt(CUSTODIAN, to)
+    await at("click", to)
+    expect(onRefocus).not.toHaveBeenCalled()
   })
 })
 

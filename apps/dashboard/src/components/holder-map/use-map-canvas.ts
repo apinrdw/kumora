@@ -1,6 +1,8 @@
 // The Holder map's frame (map-canvas.ts) as the map uses it: refitted on a new
 // layout or the Off list toggled, and drawn anew with its scene. A reload or
-// revalidation of the same picture keeps its viewport.
+// revalidation of the same picture keeps its viewport, and a revalidation what
+// the reader has dragged; another focus or trading day doesn't, though it may be
+// laid out the same.
 // Decision: ui-sdk's Canvas behaviours draw the Holder map as one SVG
 // (apps/dashboard/docs/adr/0144-ui-sdk-canvas-draws-the-holder-map-as-one-svg.md)
 import type { CanvasRect } from "@ui-sdk/core"
@@ -11,6 +13,7 @@ import { useLayoutEffect, useState } from "react"
 import type { Layout } from "@/lib/holder-map-layout"
 
 import { mapCanvas } from "./map-canvas"
+import type { Place } from "./map-paint"
 import type { Scene } from "./map-scene"
 
 // The search and the view's buttons, over the map's top (holder-map.tsx,
@@ -18,16 +21,23 @@ import type { Scene } from "./map-scene"
 const OVER = 60
 
 export function useMapCanvas({
+  map,
   layout,
   extent,
+  extentOver,
   showOffList,
   size,
   scene,
   searched,
   onActivate,
 }: {
+  // The focus and trading day drawn, as the graph's key names them.
+  readonly map: string
   readonly layout: Layout | undefined
   readonly extent: CanvasRect | undefined
+  readonly extentOver: (
+    moved: ReadonlyMap<string, Place>
+  ) => CanvasRect | undefined
   readonly showOffList: boolean
   readonly size: { readonly width: number; readonly height: number } | undefined
   readonly scene: Scene | undefined
@@ -38,6 +48,8 @@ export function useMapCanvas({
   const [tooltip] = useState(() => createTooltipController<string>())
   const canvas = usePrimitive(mapCanvas, {
     extent: size && extent,
+    extentOver,
+    dragOn: [layout, map],
     size,
     over: OVER,
     fitOn: [layout, showOffList],

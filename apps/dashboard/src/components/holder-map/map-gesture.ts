@@ -1,5 +1,6 @@
 // The Holder map's one gesture: a press that waits for the click slop before it
-// drags, and a pinch, each then ui-sdk's viewport's (map-canvas.ts). Its
+// drags the node it is on, or else the map, and a pinch. The map's drag and
+// pinch are ui-sdk's viewport's (map-canvas.ts), a node's map-drag.ts's. Its
 // handlers are the frame's.
 // Decision: ui-sdk's Canvas behaviours draw the Holder map as one SVG
 // (apps/dashboard/docs/adr/0144-ui-sdk-canvas-draws-the-holder-map-as-one-svg.md)
@@ -8,11 +9,13 @@ import { Effect } from "effect"
 import { CLICK_SLOP } from "@/lib/bubble-drag"
 
 // None; a press not yet past the click slop, which may still be a click on a
-// node; a drag or pinch, handed to the viewport, and its pointers still down,
-// each by its last event; or one just released, whose click the frame swallows.
+// node; a drag of a node, by its pointer's last event; a drag or pinch, handed to
+// the viewport, and its pointers still down, each by its last event; or one just
+// released, whose click the frame swallows.
 type Gesture =
   | { readonly _tag: "Idle" }
   | { readonly _tag: "Pressed"; readonly press: PointerEvent }
+  | { readonly _tag: "Dragging"; readonly last: PointerEvent }
   | {
       readonly _tag: "Moving"
       readonly pointers: ReadonlyMap<number, PointerEvent>
@@ -31,12 +34,35 @@ const moved = (
     pointers: new Map([...pointers, [event.pointerId, event]]),
   }))
 
+// Whether the primary button, or a finger, is down.
+const held = ({ buttons }: PointerEvent) => (buttons & 1) !== 0
+
+// A press where a pointer already down last was.
+const pressAt = ({ pointerId, pointerType, clientX, clientY }: PointerEvent) =>
+  Effect.sync(
+    () =>
+      new PointerEvent("pointerdown", {
+        pointerId,
+        pointerType,
+        clientX,
+        clientY,
+      })
+  )
+
 // `halt` ends an ease where it is shown, `hold` hands the viewport a press, and
-// `frame` is the element that hears the pointers.
+// `frame` is the element that hears the pointers. Of the nodes, `press` notes
+// the one a press is on, `take` takes hold of it, if any, `carry` brings it to
+// the pointer and `drop` leaves it.
 export const makeGesture = (given: {
   readonly halt: () => void
   readonly hold: (press: PointerEvent) => void
   readonly frame: () => Element | null | undefined
+  readonly nodes: {
+    readonly press: (press: PointerEvent) => void
+    readonly take: () => boolean
+    readonly carry: (move: PointerEvent) => void
+    readonly drop: () => void
+  }
 }) =>
   Effect.sync(() => {
     let gesture: Gesture = IDLE
@@ -67,22 +93,82 @@ export const makeGesture = (given: {
     const regrab = (pointers: ReadonlyMap<number, PointerEvent>) => {
       cancel(pointers.keys())
       grab(
-        Array.from(
-          pointers.values(),
-          ({ pointerId, pointerType, clientX, clientY }) =>
-            new PointerEvent("pointerdown", {
-              pointerId,
-              pointerType,
-              clientX,
-              clientY,
-            })
-        )
+        Array.from(pointers.values(), (event) => Effect.runSync(pressAt(event)))
       )
     }
 
+    // Makes a pinch of the pointer last at `one` and the one now at `other`.
+    const pinch = (one: PointerEvent, other: PointerEvent) => {
+      grab([one, other])
+      gesture = {
+        _tag: "Moving",
+        pointers: new Map([
+          [one.pointerId, one],
+          [other.pointerId, other],
+        ]),
+      }
+    }
+
+    // A move of each gesture, and whether it started or ended a drag.
+    const move = (
+      { pointers }: Extract<Gesture, { _tag: "Moving" }>,
+      event: PointerEvent
+    ) => {
+      if (!pointers.has(event.pointerId)) return false
+      if (held(event)) {
+        if (shifted) regrab(pointers)
+        gesture = Effect.runSync(moved(pointers, event))
+      }
+      // The button came up where the frame never heard it.
+      else cancel([event.pointerId])
+      return false
+    }
+    const drag = (
+      { last }: Extract<Gesture, { _tag: "Dragging" }>,
+      event: PointerEvent
+    ) => {
+      if (last.pointerId !== event.pointerId) return false
+      if (held(event)) {
+        given.nodes.carry(event)
+        gesture = { _tag: "Dragging", last: event }
+        return false
+      }
+      // As above.
+      given.nodes.drop()
+      gesture = IDLE
+      return true
+    }
+    const slip = (
+      { press }: Extract<Gesture, { _tag: "Pressed" }>,
+      event: PointerEvent
+    ) => {
+      if (press.pointerId !== event.pointerId) return false
+      if (!held(event)) {
+        gesture = IDLE
+        return false
+      }
+      const by = Math.hypot(
+        event.clientX - press.clientX,
+        event.clientY - press.clientY
+      )
+      if (by <= CLICK_SLOP) return false
+      // Either drag captures the pointer, so a press that did before it was
+      // one would never click its node.
+      if (given.nodes.take()) {
+        given.frame()?.setPointerCapture(event.pointerId)
+        given.nodes.carry(event)
+        gesture = { _tag: "Dragging", last: event }
+        return true
+      }
+      // It starts from the press, and hears this move too once it bubbles.
+      grab([press])
+      gesture = Effect.runSync(moved(new Map(), event))
+      return true
+    }
+
     return {
-      // Whether it drags or pinches the map.
-      moving: () => gesture._tag === "Moving",
+      // Whether it drags a node, or drags or pinches the map.
+      moving: () => gesture._tag === "Moving" || gesture._tag === "Dragging",
       // Told of a move of the map that isn't the gesture's.
       shift: Effect.sync(() => {
         shifted = true
@@ -92,15 +178,13 @@ export const makeGesture = (given: {
         // A second finger makes the press or drag a pinch at once; the
         // first finger, or a mouse, starts afresh.
         if (!event.isPrimary && gesture._tag === "Pressed") {
-          const { press } = gesture
-          grab([press, event])
-          gesture = {
-            _tag: "Moving",
-            pointers: new Map([
-              [press.pointerId, press],
-              [event.pointerId, event],
-            ]),
-          }
+          pinch(gesture.press, event)
+          return
+        }
+        if (!event.isPrimary && gesture._tag === "Dragging") {
+          const { last } = gesture
+          given.nodes.drop()
+          pinch(Effect.runSync(pressAt(last)), event)
           return
         }
         if (!event.isPrimary && gesture._tag === "Moving") {
@@ -109,48 +193,40 @@ export const makeGesture = (given: {
           return
         }
         if (gesture._tag === "Moving") cancel(gesture.pointers.keys())
+        if (gesture._tag === "Dragging") given.nodes.drop()
         gesture = event.isPrimary ? { _tag: "Pressed", press: event } : IDLE
+        if (event.isPrimary) given.nodes.press(event)
       },
-      // Whether the move made its press a drag.
+      // Whether the move started or ended a drag.
       pointermove(event: PointerEvent) {
-        const held = (event.buttons & 1) !== 0
-        if (gesture._tag === "Moving") {
-          const { pointers } = gesture
-          if (!pointers.has(event.pointerId)) return false
-          if (held) {
-            if (shifted) regrab(pointers)
-            gesture = Effect.runSync(moved(pointers, event))
+        switch (gesture._tag) {
+          case "Moving":
+            return move(gesture, event)
+          case "Dragging":
+            return drag(gesture, event)
+          case "Pressed":
+            return slip(gesture, event)
+          default:
             return false
-          }
-          // The button came up where the frame never heard it.
-          cancel([event.pointerId])
-          return false
         }
-        if (gesture._tag !== "Pressed") return false
-        const { press } = gesture
-        if (press.pointerId !== event.pointerId) return false
-        if (!held) {
-          gesture = IDLE
-          return false
-        }
-        const by = Math.hypot(
-          event.clientX - press.clientX,
-          event.clientY - press.clientY
-        )
-        if (by <= CLICK_SLOP) return false
-        // It captures the pointer, so a press handed over before it is a
-        // drag would never click its node. It starts from the press, and
-        // hears this move too once it bubbles.
-        grab([press])
-        gesture = Effect.runSync(moved(new Map(), event))
-        return true
       },
+      // Whether it ended a node's drag.
       pointerend(event: PointerEvent) {
         if (gesture._tag === "Pressed") {
           if (gesture.press.pointerId === event.pointerId) gesture = IDLE
-          return
+          return false
         }
-        if (gesture._tag !== "Moving") return
+        if (gesture._tag === "Dragging") {
+          if (gesture.last.pointerId !== event.pointerId) return false
+          const released = event.type === "pointerup"
+          if (released) given.nodes.carry(event)
+          given.nodes.drop()
+          gesture = released ? { _tag: "Released" } : IDLE
+          return true
+        }
+        // The frame's capture is the viewport's own.
+        if (gesture._tag !== "Moving" || event.type === "lostpointercapture")
+          return false
         const pointers = new Map(gesture.pointers)
         pointers.delete(event.pointerId)
         gesture =
@@ -159,6 +235,7 @@ export const makeGesture = (given: {
             : event.type === "pointerup"
               ? { _tag: "Released" }
               : IDLE
+        return false
       },
       // A press not yet a drag isn't captured, so its pointerup may land
       // outside the frame: it ends on leaving.
