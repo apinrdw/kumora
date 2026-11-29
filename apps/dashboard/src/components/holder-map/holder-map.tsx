@@ -1,9 +1,9 @@
 // The Holder map page (spec apinrdw/kumora#733; apinrdw/kumora#734,
-// #735, #736, #737, #738, #739): a stock, holder and custodian search and
-// an as-of day picker, then the focus's holdings as of one trading day,
-// drawn as a map beside a side panel of two bands, each with its move, the
-// custodians drawn, and its Off list, or, with no focus, the stocks with
-// the most ≥1% holders. A stock focus's holdings are its holders, a holder
+// #735, #736, #737, #738, #739): a stock and holder search and an as-of day
+// picker, then the focus's holdings as of one trading day, drawn as a map
+// beside a side panel of two bands, each with its holder moves, the custodians
+// drawn, and its Off list, or, with no focus, the stocks with the most
+// ≥1% holders. A stock focus's holdings are its holders, a holder
 // focus's its stocks, and a custodian focus's book its holders and stocks.
 import type { WibDate } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
@@ -91,7 +91,8 @@ function useFilters(
   showOffList: boolean,
   onShowOffList: (shown: boolean) => void
 ) {
-  // What the legend hides but the Off list: kept until the page is left.
+  // What the legend hides but the Off list. Not in the URL, as a filter would
+  // be: they last until the page is left (apinrdw/kumora#790, "Legend").
   const [filters, setFilters] = useState<ReadonlySet<Filter>>(NONE)
   const hidden = useMemo(
     () => (showOffList ? filters : new Set([...filters, "off list" as const])),
@@ -150,6 +151,7 @@ function Page({
     focus !== undefined && Effect.runSync(mapDrawn(focus.graph.nodes))
   return (
     <div
+      // Takes the shell's padding off (shell/app-shell.tsx).
       data-edge-to-edge={drawn ? "" : undefined}
       className={drawn ? DRAWN : UNDRAWN}
     >
@@ -242,7 +244,7 @@ function PageHeader({
 // the shell leaves of the screen, or on a phone above it: the map then takes what
 // the shell's header and nav leave, less 7.5rem for the page's own header, as a
 // phone wraps it (108 to 130 px at 360 to 430 px wide). A finger on the map moves
-// the map, so the header is what scrolls the page.
+// the map, so the header is what scrolls the page. The `md:` line is `PHONE`'s (phone.ts).
 const DRAWN =
   "grid grid-cols-1 grid-rows-[auto_max(12rem,calc(100svh-var(--header-h)-var(--nav-h)-7.5rem-var(--banner-h,0px)))_auto] md:h-[calc(100svh-var(--header-h)-var(--banner-h,0px))] md:min-h-120 md:grid-cols-[minmax(0,1fr)_min(490px,45%)] md:grid-rows-[auto_minmax(0,1fr)]"
 // And with none: a column.

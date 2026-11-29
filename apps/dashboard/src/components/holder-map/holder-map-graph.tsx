@@ -31,6 +31,7 @@ import { Legend, legendSize, OVER_CLASSES } from "./legend"
 import { MapDrawing } from "./map-drawing"
 import type { Place } from "./map-paint"
 import { mapScene, type Scene } from "./map-scene"
+import { PHONE } from "./phone"
 import { useHolderMapLayout } from "./use-holder-map-layout"
 import { OVER_TOP, useMapCanvas } from "./use-map-canvas"
 
@@ -124,11 +125,6 @@ function useShown(
     searchedNode: shown.find(({ id }) => id === searched),
   }
 }
-
-// Where the page stacks the map over its panel, as the `md:` classes have it
-// (holder-map.tsx): below Tailwind's default `--breakpoint-md`, which styles.css
-// keeps.
-const PHONE = "(width < 48rem)"
 
 // Whether the legend is open: until the reader says, unless on a phone.
 function useLegendOpen() {

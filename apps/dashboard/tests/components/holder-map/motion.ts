@@ -1,6 +1,8 @@
 // The Holder map's frames, motion preference and screen, as a test sets them.
 import { vi } from "vitest"
 
+import { PHONE } from "@/components/holder-map/phone"
+
 // Well past an ease's end, in ms.
 export const SETTLED = 2_000
 
@@ -17,7 +19,7 @@ export const prefersReducedMotion = (reduced: boolean) =>
   matches(reduced ? [REDUCED] : [])
 
 // A phone's screen, its motion reduced.
-export const onPhone = () => matches([REDUCED, "(width < 48rem)"])
+export const onPhone = () => matches([REDUCED, PHONE])
 
 // The frames run only as `passes` lets time by.
 export const holdFrames = () => {

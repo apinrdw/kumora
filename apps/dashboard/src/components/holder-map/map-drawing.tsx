@@ -254,7 +254,8 @@ function World({ scene }: { scene: Scene }) {
 
 // A group, not an image: an image's parts are hidden from a screen reader,
 // and its nodes take the focus. `busy` while its next picture is laid out,
-// when its nodes refocus nothing.
+// when its nodes refocus nothing. The bench finds it by its role description
+// (bench/holder-map/main.tsx).
 export function MapDrawing({
   scene,
   label,

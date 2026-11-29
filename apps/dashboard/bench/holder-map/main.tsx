@@ -22,7 +22,8 @@ const stamps: Array<Stamp> = []
 const NONE: ReadonlySet<Filter> = new Set()
 
 let recording = false
-// Nothing drawn yet, or the next picture still laid out.
+// Nothing drawn yet, or the next picture still laid out: the map, as
+// map-drawing.tsx describes its role.
 const busy = () => {
   const map = document.querySelector('svg[aria-roledescription="chart"]')
   return map === null || map.hasAttribute("aria-busy")
