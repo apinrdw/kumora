@@ -75,7 +75,7 @@ function HolderMapRoute() {
         void navigate({ search: (previous) => ({ ...previous, day }) })
       }
       // A filter, so a new entry too; it hides the map's Off list nodes
-      // and its Off list rows.
+      // and its Off list rows. The page stays where it is scrolled to.
       showOffList={search.offList !== "hide"}
       onShowOffList={(shown) =>
         void navigate({
@@ -83,6 +83,7 @@ function HolderMapRoute() {
             ...previous,
             offList: shown ? undefined : "hide",
           }),
+          resetScroll: false,
         })
       }
     />

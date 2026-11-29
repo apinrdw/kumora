@@ -3,7 +3,17 @@
 // laid out in a web worker and drawn as one SVG (map-drawing.tsx) in the
 // viewport its frame pans and zooms (map-canvas.ts). A click on a node
 // refocuses the map on it.
-import { IconFocusCentered, IconMinus, IconPlus } from "@tabler/icons-react"
+import {
+  IconChevronDown,
+  IconFocusCentered,
+  IconMinus,
+  IconPlus,
+} from "@tabler/icons-react"
+import {
+  Collapsible,
+  CollapsiblePanel,
+  CollapsibleTrigger,
+} from "@ui-sdk/react/collapsible"
 import { Effect } from "effect"
 import {
   type CSSProperties,
@@ -20,7 +30,7 @@ import { Tooltip, TooltipContent } from "@ui-sdk/react/tooltip"
 import { cn } from "@workspace/ui/lib/utils"
 
 import { KButton } from "@/components/k/button"
-import { kTooltip } from "@/components/k/styles"
+import { kFocus, kTooltip } from "@/components/k/styles"
 import type { HolderMapView } from "@/lib/holder-map"
 import {
   type LegendEntry,
@@ -43,28 +53,32 @@ import { useMapCanvas } from "./use-map-canvas"
 
 type Focus = NonNullable<HolderMapView["focus"]>
 
-// The map's height in px, by which the bench
-// (apps/e2e/bench/holder-map.bench.ts) finds its frame, and a zoom button's
-// step.
-const HEIGHT = 480
+// A zoom button's step.
 const BUTTON_ZOOM = 1.5
+// The least width in px of a map whose legend starts open.
+const LEGEND_OPEN_FROM = 720
 
 // A disabled toolbar button keeps its focus, with aria-disabled.
 const TOOL = "aria-disabled:pointer-events-none aria-disabled:opacity-50"
 
-// The map's width in px, as laid out.
-function useWidth(element: RefObject<HTMLDivElement | null>) {
-  const [width, setWidth] = useState<number>()
+// What lies over the map.
+const OVER = "absolute z-10 bg-surface/92"
+
+// The map's size in px, as laid out.
+function useSize(element: RefObject<HTMLDivElement | null>) {
+  const [size, setSize] = useState<{ width: number; height: number }>()
   useEffect(() => {
     const current = element.current
     if (current === null) return
     const observer = new ResizeObserver(([entry]) => {
-      if (entry) setWidth(entry.contentRect.width)
+      if (entry === undefined) return
+      const { width, height } = entry.contentRect
+      setSize({ width, height })
     })
     observer.observe(current)
     return () => observer.disconnect()
   }, [element])
-  return width
+  return size
 }
 
 const counted = (count: number, one: string, many: string) =>
@@ -103,7 +117,7 @@ const mapLabel = Effect.fnUntraced(function* (
       : focus.kind === "custodian"
         ? `, in ${yield* counted(beyond, "stock", "stocks")}`
         : `, ${yield* counted(beyond, `other ${far}`, `other ${far}s`)} a hop beyond`,
-    ". The tables below list each.",
+    ". The side panel lists each.",
   ].join("")
 })
 
@@ -148,11 +162,12 @@ export type HolderMapGraphProps = {
   // The page's Off list toggle, which hides the Off list holders' nodes.
   showOffList: boolean
   onRefocus: (refocus: Refocus) => void
-  // The node a search highlighted: labelled, and named above the map.
+  // The node a search highlighted: labelled, and named over the map.
   searched: string | undefined
   onClearSearched: () => void
 }
 
+// Fills what holds it.
 export function HolderMapGraph({
   focus,
   showOffList,
@@ -161,7 +176,7 @@ export function HolderMapGraph({
   onClearSearched,
 }: HolderMapGraphProps) {
   const frame = useRef<HTMLDivElement>(null)
-  const width = useWidth(frame)
+  const size = useSize(frame)
   const { picture, busy } = usePicture(focus)
   const layout = picture?.layout
   const shown = picture?.focus ?? focus
@@ -176,13 +191,12 @@ export function HolderMapGraph({
     () => layout && Effect.runSync(mapScene(graph, layout, showOffList)),
     [graph, layout, showOffList]
   )
-  const drawn = width === undefined ? undefined : scene
+  const drawn = size === undefined ? undefined : scene
   const { canvas, tooltip } = useMapCanvas({
     layout,
     extent,
     showOffList,
-    width,
-    height: HEIGHT,
+    size,
     scene: drawn,
     searched: searchedNode?.id,
     onActivate: busy
@@ -205,8 +219,7 @@ export function HolderMapGraph({
     {
       ref: frame,
       className:
-        "relative cursor-grab touch-none overflow-clip select-none active:cursor-grabbing",
-      style: { height: HEIGHT },
+        "relative h-full cursor-grab touch-none overflow-clip select-none active:cursor-grabbing",
       children: drawn ? (
         <MapDrawing scene={drawn} label={ariaLabel} busy={busy} />
       ) : (
@@ -218,58 +231,61 @@ export function HolderMapGraph({
     "div"
   )
   return (
-    <section aria-labelledby="holder-map-graph" className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 id="holder-map-graph" className="text-[15px] font-semibold">
-          Map
-        </h3>
-        <Toolbar aria-label="Map view" className="flex gap-1">
-          <ToolbarButton
-            aria-label="Zoom in"
-            disabled={!drawn}
-            onClick={() => canvas.api.goal.zoomBy(BUTTON_ZOOM)}
-            render={
-              <KButton
-                variant="secondary"
-                size="sm"
-                icon={IconPlus}
-                className={TOOL}
-              />
-            }
-          />
-          <ToolbarButton
-            aria-label="Zoom out"
-            disabled={!drawn}
-            onClick={() => canvas.api.goal.zoomBy(1 / BUTTON_ZOOM)}
-            render={
-              <KButton
-                variant="secondary"
-                size="sm"
-                icon={IconMinus}
-                className={TOOL}
-              />
-            }
-          />
-          <ToolbarButton
-            disabled={!drawn}
-            onClick={() => canvas.api.fit()}
-            render={
-              <KButton
-                variant="secondary"
-                size="sm"
-                icon={IconFocusCentered}
-                className={TOOL}
-              />
-            }
-          >
-            Fit to view
-          </ToolbarButton>
-        </Toolbar>
-      </div>
+    <section aria-labelledby="holder-map-graph" className="relative size-full">
+      <h2 id="holder-map-graph" className="sr-only">
+        Map
+      </h2>
+      <Toolbar
+        aria-label="Map view"
+        className="absolute top-3 right-3 z-10 flex gap-1"
+      >
+        <ToolbarButton
+          aria-label="Zoom in"
+          disabled={!drawn}
+          onClick={() => canvas.api.goal.zoomBy(BUTTON_ZOOM)}
+          render={
+            <KButton
+              variant="secondary"
+              size="sm"
+              icon={IconPlus}
+              className={TOOL}
+            />
+          }
+        />
+        <ToolbarButton
+          aria-label="Zoom out"
+          disabled={!drawn}
+          onClick={() => canvas.api.goal.zoomBy(1 / BUTTON_ZOOM)}
+          render={
+            <KButton
+              variant="secondary"
+              size="sm"
+              icon={IconMinus}
+              className={TOOL}
+            />
+          }
+        />
+        <ToolbarButton
+          aria-label="Fit to view"
+          disabled={!drawn}
+          onClick={() => canvas.api.fit()}
+          render={
+            <KButton
+              variant="secondary"
+              size="sm"
+              icon={IconFocusCentered}
+              className={TOOL}
+            />
+          }
+        />
+      </Toolbar>
       {searchedNode !== undefined && (
         <p
           aria-live="polite"
-          className="flex flex-wrap items-center gap-2 text-[13px] text-muted-foreground"
+          className={cn(
+            OVER,
+            "top-15 left-3 flex max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-2 rounded-md border border-border px-3 py-1.5 text-[13px] text-muted-foreground"
+          )}
         >
           <span>
             <span className="font-medium text-foreground">
@@ -293,9 +309,7 @@ export function HolderMapGraph({
           </KButton>
         </p>
       )}
-      <div className="overflow-hidden rounded-md border border-border">
-        {map}
-      </div>
+      {map}
       <Tooltip controller={tooltip}>
         <TooltipContent<string>
           sideOffset={8}
@@ -304,7 +318,10 @@ export function HolderMapGraph({
           {(state) => state.payload}
         </TooltipContent>
       </Tooltip>
-      <Legend entries={legend} />
+      <Legend
+        entries={legend}
+        startsOpen={size !== undefined && size.width >= LEGEND_OPEN_FROM}
+      />
     </section>
   )
 }
@@ -344,36 +361,72 @@ const LEGEND_NOTE: Partial<Record<string, string>> = {
   "1%": "outlined",
 }
 
-function Legend({ entries }: { entries: ReadonlyArray<LegendEntry> }) {
+// Open or folded as it starts until the reader says.
+function Legend({
+  entries,
+  startsOpen,
+}: {
+  entries: ReadonlyArray<LegendEntry>
+  startsOpen: boolean
+}) {
+  const [chosen, setChosen] = useState<boolean>()
   return (
-    <ul
-      aria-label="Legend"
-      className="flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-muted-foreground"
+    <Collapsible
+      open={chosen ?? startsOpen}
+      onOpenChange={(open) => setChosen(open)}
+      className={cn(
+        OVER,
+        "bottom-3 left-3 flex max-h-[calc(100%-7.5rem)] max-w-[calc(100%-1.5rem)] min-w-40 flex-col rounded-md border border-border text-[12px]"
+      )}
     >
-      {entries.map((entry) => (
-        <li
-          key={`${entry.kind} ${entry.key}`}
-          className="flex items-center gap-1.5"
+      <CollapsibleTrigger
+        className={cn(
+          "group flex items-center justify-between gap-4 rounded-md px-3 py-2 font-semibold",
+          kFocus
+        )}
+      >
+        Legend
+        <IconChevronDown
+          aria-hidden
+          className="size-4 group-aria-expanded:rotate-180"
+        />
+      </CollapsibleTrigger>
+      <CollapsiblePanel className="min-h-0 overflow-y-auto px-3 pb-2">
+        <ul
+          aria-label="Legend"
+          className="flex flex-col gap-1.5 text-muted-foreground"
         >
-          {entry.kind === "move" ? (
-            <span
-              aria-hidden
-              className="inline-block shrink-0"
-              style={MOVE_SWATCH[entry.key]}
-            />
-          ) : (
-            <span
-              aria-hidden
-              className="inline-block size-2.5 shrink-0 rounded-full"
-              style={SWATCH[entry.key]}
-            />
-          )}
-          {entry.label}
-          {LEGEND_NOTE[entry.key] && (
-            <span className="text-[11px]">({LEGEND_NOTE[entry.key]})</span>
-          )}
-        </li>
-      ))}
-    </ul>
+          {entries.map((entry) => (
+            <li
+              key={`${entry.kind} ${entry.key}`}
+              className="flex items-center gap-2"
+            >
+              <span
+                aria-hidden
+                className="grid w-3 shrink-0 place-items-center"
+              >
+                {entry.kind === "move" ? (
+                  <span style={MOVE_SWATCH[entry.key]} />
+                ) : (
+                  <span
+                    className="size-2.5 rounded-full"
+                    style={SWATCH[entry.key]}
+                  />
+                )}
+              </span>
+              <span>
+                {entry.label}
+                {LEGEND_NOTE[entry.key] && (
+                  <span className="text-[11px]">
+                    {" "}
+                    ({LEGEND_NOTE[entry.key]})
+                  </span>
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </CollapsiblePanel>
+    </Collapsible>
   )
 }

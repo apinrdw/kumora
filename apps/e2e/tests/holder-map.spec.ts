@@ -30,7 +30,7 @@ const mapOf = (
           ? new RegExp(
               `^Holder map of ${code}: ${holders} holders( and \\d+ Off list)?(, [^.]* a hop beyond)?\\. `
             )
-          : `Holder map of ${code}: ${holders} holders${offList === 0 ? "" : ` and ${offList} Off list`}${beyond === undefined ? "" : `, ${beyond} a hop beyond`}. The tables below list each.`,
+          : `Holder map of ${code}: ${holders} holders${offList === 0 ? "" : ` and ${offList} Off list`}${beyond === undefined ? "" : `, ${beyond} a hop beyond`}. The side panel lists each.`,
   })
 
 // A node of the map, named by its tooltip's lines.
@@ -50,6 +50,16 @@ async function until(act: () => Promise<void>, then: () => Promise<void>) {
     await act()
     await then()
   }).toPass()
+}
+
+// A map this narrow starts with its legend folded.
+async function openLegend(page: Page) {
+  const legend = page.getByRole("button", { name: "Legend" })
+  await until(
+    () => legend.click(),
+    () =>
+      expect(legend).toHaveAttribute("aria-expanded", "true", { timeout: 1000 })
+  )
 }
 
 async function pick(page: Page, typed: string, option: Locator) {
@@ -153,6 +163,7 @@ test.describe.serial("Holder map", () => {
       // One node per holder the side panel lists.
       const map = mapOf(page, "TRUE", 4, 2)
       await expect(map).toBeVisible()
+      await openLegend(page)
       await expect(
         page.getByRole("list", { name: "Legend" }).getByRole("listitem")
       ).toHaveText([
@@ -178,6 +189,129 @@ test.describe.serial("Holder map", () => {
       await expect(map.getByRole("button")).toHaveCount(7)
       await expect(map.getByRole("img", { name: /^MIRAE/ })).toHaveCount(1)
       await expect(tabStop(map)).toHaveCount(1)
+    })
+
+    test("counts in its header what the search lists for the day", async ({
+      page,
+    }) => {
+      await page.goto(`${HOLDER_MAP}?stock=TRUE&day=2026-11-20`)
+      await expect(page.getByText(/^\d+ holders · \d+ stocks?$/)).toBeVisible()
+    })
+
+    test("fits the map and its side panel to the screen, the panel scrolling on its own", async ({
+      page,
+    }) => {
+      const overflow = () =>
+        page.evaluate(() => {
+          const { scrollWidth, clientWidth, scrollHeight, clientHeight } =
+            document.documentElement
+          return {
+            across: scrollWidth - clientWidth,
+            down: scrollHeight - clientHeight,
+          }
+        })
+      const panel = page.getByRole("region", { name: /^FLMC / })
+      const boxes = async () => {
+        const [map, side] = [
+          await mapOf(page, "FLMC").boundingBox(),
+          await panel.boundingBox(),
+        ]
+        if (map === null || side === null) throw new Error("not drawn")
+        return { map, side }
+      }
+
+      for (const width of [768, 1280, 1680]) {
+        await page.setViewportSize({ width, height: 800 })
+        await page.goto(`${HOLDER_MAP}?stock=FLMC`)
+        await expect(mapOf(page, "FLMC")).toBeVisible()
+        expect(await overflow()).toEqual({ across: 0, down: 0 })
+        const { map, side } = await boxes()
+        expect(map.x + map.width).toBeLessThanOrEqual(side.x)
+        expect(Math.round(map.y + map.height)).toBe(800)
+        expect(Math.round(side.x + side.width)).toBe(width)
+      }
+
+      // A phone's map lies above its panel, and neither ends behind the nav.
+      await page.setViewportSize({ width: 360, height: 740 })
+      await page.goto(`${HOLDER_MAP}?stock=FLMC`)
+      await expect(mapOf(page, "FLMC")).toBeVisible()
+      expect((await overflow()).across).toBe(0)
+      const { map, side } = await boxes()
+      expect(map.y + map.height).toBeLessThanOrEqual(side.y)
+      const nav = await page
+        .getByRole("navigation", { name: "Main navigation" })
+        .last()
+        .boundingBox()
+      await page.evaluate(() => window.scrollTo(0, 1e6))
+      const end = (await boxes()).side
+      expect(end.y + end.height).toBeLessThanOrEqual((nav?.y ?? NaN) + 1)
+    })
+
+    test("keeps the side panel's place on the Off list toggle and starts it at the top on a refocus", async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 1280, height: 600 })
+      await page.goto(`${HOLDER_MAP}?stock=BSDE&day=2026-11-20`)
+      await expect(mapOf(page, "BSDE", 7, 4, "1 other stock")).toBeVisible()
+      const panel = page.locator("[data-scroll-restoration-id]")
+      const place = () => panel.evaluate((el) => el.scrollTop)
+      // Clicked where it is, so nothing scrolls it into view.
+      const toggle = () =>
+        page
+          .getByRole("button", { name: /^Show Off list/ })
+          .evaluate((el) => (el as HTMLElement).click())
+      await until(toggle, () =>
+        expect(mapOf(page, "BSDE", 7, 0, "1 other stock")).toBeVisible({
+          timeout: 1000,
+        })
+      )
+      await panel.evaluate((el) => el.scrollTo(0, 150))
+      await toggle()
+      await expect(mapOf(page, "BSDE", 7, 4, "1 other stock")).toBeVisible()
+      expect(await place()).toBe(150)
+      await toggle()
+      await expect(mapOf(page, "BSDE", 7, 0, "1 other stock")).toBeVisible()
+      expect(await place()).toBe(150)
+
+      await panel
+        .getByRole("link", { name: BPJS })
+        .first()
+        .evaluate((el) => (el as HTMLElement).click())
+      await expect(
+        page.getByRole("region", { name: `${BPJS} Holder` })
+      ).toBeVisible()
+      await expect
+        .poll(() => panel.evaluate((el) => el.scrollHeight - el.clientHeight))
+        .toBeGreaterThan(150)
+      // Past the router's own restoring.
+      await page.waitForTimeout(500)
+      expect(await place()).toBe(0)
+    })
+
+    test("goes from the search to the map to its side panel with Tab", async ({
+      page,
+    }) => {
+      await page.goto(`${HOLDER_MAP}?stock=TRUE&day=2026-11-20`)
+      const map = mapOf(page, "TRUE", 4, 2)
+      await expect(map).toBeVisible()
+      await until(
+        async () => {
+          await search(page).focus()
+          await page.keyboard.press("Tab")
+        },
+        () =>
+          expect(page.getByRole("button", { name: "Zoom in" })).toBeFocused({
+            timeout: 1000,
+          })
+      )
+      await page.keyboard.press("Tab")
+      await expect(tabStop(map)).toBeFocused()
+      await page.keyboard.press("Tab")
+      await expect(page.getByRole("button", { name: "Legend" })).toBeFocused()
+      await page.keyboard.press("Tab")
+      await expect(
+        page.getByRole("link", { name: "Open stock page" })
+      ).toBeFocused()
     })
 
     test("picks a search match with Enter, and steps the view buttons with the arrows", async ({
@@ -595,7 +729,7 @@ test.describe.serial("Holder map", () => {
       // BSDE's six other ≥1% holders and TLKM's four.
       await expect(
         page.getByRole("group", {
-          name: `Holder map of ${BPJS}: 2 stocks, 10 other holders a hop beyond. The tables below list each.`,
+          name: `Holder map of ${BPJS}: 2 stocks, 10 other holders a hop beyond. The side panel lists each.`,
         })
       ).toBeVisible()
     })
@@ -926,8 +1060,11 @@ test.describe.serial("Holder map", () => {
       await expect
         .poll(async () => (await boxOf(map)).width)
         .toBeLessThan(width - 50)
-      const lost = width - (await boxOf(map)).width
-      await near({ x: dragged.x - lost / 2, y: dragged.y })
+      const narrower = await boxOf(map)
+      await near({
+        x: dragged.x - (width - narrower.width) / 2,
+        y: dragged.y - (height - narrower.height) / 2,
+      })
       await page.setViewportSize({ width: wide, height: tall })
       await near(dragged)
 
@@ -1280,6 +1417,7 @@ test.describe.serial("Holder map", () => {
       const custodians = page.getByRole("table", { name: "Custodians" })
       await expect(custodians.locator("tbody tr")).toHaveCount(1)
       await expect(custodians).toContainText(/YP\s*2\s*45,259,395\.84/)
+      await openLegend(page)
       await expect(
         page.getByRole("list", { name: "Legend" }).getByText("Custodian")
       ).toBeVisible()
@@ -1314,7 +1452,7 @@ test.describe.serial("Holder map", () => {
       await expect(stocks).toContainText(/TRUE.*2\s*45,259,395\.84/)
       await expect(
         page.getByRole("group", {
-          name: `Holder map of ${MIRAE}: 2 holders, in 1 stock. The tables below list each.`,
+          name: `Holder map of ${MIRAE}: 2 holders, in 1 stock. The side panel lists each.`,
         })
       ).toBeVisible()
 

@@ -51,9 +51,9 @@ const SLOWDOWNS = [1, 4]
 // A drag's and a wheel's length, and a mouse's report rate, in ms.
 const GESTURE = 3_000
 const REPORT = 8
-// The map's frame, by its height: holder-map-graph.tsx's `HEIGHT`, which names
-// this, as that module can't be loaded here.
-const FRAME = '[style*="height: 480px"]'
+// The map's frame: its primitive's root, or, in a build from before it, by its
+// height.
+const FRAME = '[data-slot="holder-map-canvas"], [style*="height: 480px"]'
 const REPEATS = 10
 // What is let settle between two.
 const REST = 700
