@@ -28,6 +28,7 @@ import {
   makeBubblePhysics,
   type Body,
   type BubbleTarget,
+  type Point,
   type Room,
 } from "./bubble-physics"
 import { makeBubblePointer } from "./bubble-pointer"
@@ -66,11 +67,6 @@ type NodeProps =
   | { readonly kind: "bubble"; readonly value: StockCode }
   | { readonly kind: "label"; readonly value: SectorName }
 
-interface Centre {
-  readonly x: number
-  readonly y: number
-}
-
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)"
 const NO_SIZE: Room = { width: 0, height: 0 }
 const NOTHING: Picture = { targets: [], labels: new Map(), view: DEFAULT_VIEW }
@@ -85,6 +81,9 @@ const placeLink = (link: Element, { x, y, targetR: r }: Body) =>
         [x - r, y - r, x + r, y + r].map(Math.round).join(" ")
       )
   )
+
+const middleOf = ({ left, top, right, bottom }: LabelBox) =>
+  Effect.sync((): Point => ({ x: (left + right) / 2, y: (top + bottom) / 2 }))
 
 const placeLabel = (
   button: HTMLElement,
@@ -177,7 +176,7 @@ export const bubbleMap = definePrimitive({
     let reducedMotion = () => false
     // Where the bubbles and labels the last recompute dropped were drawn:
     // settling deletes them before the focus is handed on.
-    const dropped = new Map<string, Centre>()
+    const dropped = new Map<string, Point>()
 
     // A bubble on the map, but not one on its way out.
     const staying = (key: string | null | undefined) => {
@@ -186,16 +185,11 @@ export const bubbleMap = definePrimitive({
     }
     const boxOf = (key: string) => boxes.find(({ sector }) => sector === key)
     // Where a node was last drawn, if it was.
-    const centreOf = (key: string): Centre | undefined => {
+    const centreOf = (key: string): Point | undefined => {
       const at = bodies.get(key) ?? dropped.get(key)
       if (at !== undefined) return at
       const label = boxOf(key)
-      return (
-        label && {
-          x: (label.left + label.right) / 2,
-          y: (label.top + label.bottom) / 2,
-        }
-      )
+      return label && Effect.runSync(middleOf(label))
     }
 
     // Writes where each node is, for a screen reader's outline of it.
@@ -221,9 +215,9 @@ export const bubbleMap = definePrimitive({
       dropped.clear()
       for (const { code, leaving, x, y } of bodies.values())
         if (leaving) dropped.set(code, { x, y })
-      for (const { sector, left, top, right, bottom } of boxes)
-        if (!picture.labels.has(sector))
-          dropped.set(sector, { x: (left + right) / 2, y: (top + bottom) / 2 })
+      for (const label of boxes)
+        if (!picture.labels.has(label.sector))
+          dropped.set(label.sector, Effect.runSync(middleOf(label)))
       // Settled before the nodes are placed, so they are exact.
       // Decision: under reduced motion the map draws a settled layout
       // (apps/dashboard/docs/adr/0146-under-reduced-motion-the-bubble-map-draws-a-settled-layout.md)
@@ -232,7 +226,7 @@ export const bubbleMap = definePrimitive({
       roving.check()
     }
 
-    const tell = (body: Body) => {
+    const showTooltip = (body: Body) => {
       // Read each frame it is open: where it shows beside the bubble's grown
       // circle then.
       const anchor = {
@@ -271,7 +265,7 @@ export const bubbleMap = definePrimitive({
       context.store.set({ active, cursor: pointer.cursor() })
       if (active === before) return
       if (body === undefined) context.options().tooltip?.close()
-      else tell(body)
+      else showTooltip(body)
     }
 
     const open = (code: StockCode, newTab: boolean) => {
@@ -288,6 +282,7 @@ export const bubbleMap = definePrimitive({
         active: () => staying(context.store.get().active),
         labelAt: (x, y) => Effect.runSync(labelUnder(boxes, x, y)),
         changed: activate,
+        dropped: (code, drag) => Effect.runSync(physics.release(code, drag)),
         pick: open,
         pickSector: (sector) => context.options().onPickSector?.(sector),
       })
@@ -322,10 +317,12 @@ export const bubbleMap = definePrimitive({
         let least = Infinity
         for (const [other, el] of nodes) {
           const at = centreOf(other)
-          const away = at ? Math.hypot(at.x - from.x, at.y - from.y) : Infinity
-          if (nearest !== undefined && away >= least) continue
+          const distance = at
+            ? Math.hypot(at.x - from.x, at.y - from.y)
+            : Infinity
+          if (nearest !== undefined && distance >= least) continue
           nearest = el
-          least = away
+          least = distance
         }
         unmoved = nearest ?? null
         return nearest ?? context.element("root")
@@ -358,7 +355,7 @@ export const bubbleMap = definePrimitive({
           body.code === before &&
           context.options().tooltip?.isOpen()
         )
-          tell(body)
+          showTooltip(body)
       },
       // The link of the largest bubble the search rings.
       match() {
@@ -380,9 +377,10 @@ export const bubbleMap = definePrimitive({
           retarget()
         }
         let tick = 0
-        // The bubble held in a settled layout, "" for none, undefined for the
-        // live map: a change moves bubbles with no recompute to place them.
-        let heldStill: string | undefined
+        // Whether the last frame was a settled layout's, and the bubble it held:
+        // a change moves bubbles with no recompute to place them.
+        let wasReduced = false
+        let wasHeld: StockCode | undefined
         const paint = () => {
           const { active } = context.store.get()
           const reduced = reducedMotion()
@@ -408,9 +406,9 @@ export const bubbleMap = definePrimitive({
           )
           if (tick++ % 10 === 0)
             Effect.runSync(expose(surface, stepped, matches))
-          const before = heldStill
-          heldStill = reduced ? (held?.code ?? "") : undefined
-          if (heldStill !== undefined && heldStill !== before) place()
+          if (reduced && (!wasReduced || held?.code !== wasHeld)) place()
+          wasReduced = reduced
+          wasHeld = held?.code
         }
         drawNow = paint
         resize()

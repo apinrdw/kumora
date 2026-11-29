@@ -7,14 +7,15 @@ import { bindDrag } from "@ui-sdk/core"
 import type { SectorName, StockCode } from "@workspace/relay"
 import { Effect } from "effect"
 
-import { CLICK_SLOP, releaseVelocity, RETURN_FRAMES } from "@/lib/bubble-drag"
+import { CLICK_SLOP, type Velocity } from "@/lib/bubble-drag"
 
-import { liftedCircle, type Body, type Held, type Room } from "./bubble-physics"
-
-interface Point {
-  readonly x: number
-  readonly y: number
-}
+import {
+  liftedCircle,
+  type Body,
+  type Held,
+  type Point,
+  type Room,
+} from "./bubble-physics"
 
 // A press, in CSS px within the canvas: what it is on, where it began, where
 // the pointer is and how fast it moves (px a frame), and whether it has moved
@@ -63,20 +64,9 @@ const bubbleAt = Effect.fnUntraced(function* (
   return found
 })
 
-// A drag's bubble let go: it keeps a little of the drag's speed, none when the
-// drag is cancelled, and eases home.
-const fling = (body: Body, press: Press, canceled: boolean) =>
-  Effect.map(
-    releaseVelocity(canceled ? { vx: 0, vy: 0 } : press),
-    ({ vx, vy }) => {
-      body.vx = vx
-      body.vy = vy
-      body.returning = RETURN_FRAMES
-    }
-  )
-
-// `changed` hears that what the pointer is on, or its drag, has changed, and
-// `pick` the bubble a click opens, in a new tab or not. A label is above its
+// `changed` hears that what the pointer is on, or its drag, has changed,
+// `dropped` the bubble a drag lets go and its speed, none when it is cancelled,
+// and `pick` the bubble a click opens, in a new tab or not. A label is above its
 // cluster, so it is tried first.
 export const makeBubblePointer = (given: {
   readonly surface: () => HTMLElement | undefined
@@ -85,6 +75,7 @@ export const makeBubblePointer = (given: {
   readonly active: () => Body | undefined
   readonly labelAt: (x: number, y: number) => SectorName | undefined
   readonly changed: () => void
+  readonly dropped: (code: StockCode, drag: Velocity) => void
   readonly pick: (code: StockCode, newTab: boolean) => void
   readonly pickSector: (sector: SectorName) => void
 }) =>
@@ -149,12 +140,12 @@ export const makeBubblePointer = (given: {
           given.pickSector(held.on.sector)
         return
       }
-      const body = bodies.get(held.on.code)
+      const { code } = held.on
       if (held.dragged) {
-        if (body) Effect.runSync(fling(body, held, canceled))
+        given.dropped(code, canceled ? { vx: 0, vy: 0 } : held)
         return changed()
       }
-      if (body && !canceled) click(body.code, event)
+      if (bodies.has(code) && !canceled) click(code, event)
     }
 
     const targetAt = (at: Point): Press["on"] | undefined => {

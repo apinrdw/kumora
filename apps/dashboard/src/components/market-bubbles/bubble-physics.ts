@@ -7,14 +7,23 @@ import type { SectorName, StockCode } from "@workspace/relay"
 import { Effect } from "effect"
 
 import {
+  releaseVelocity,
   RETURN_DAMPING,
+  RETURN_FRAMES,
   RETURN_MAX_SPEED,
   RETURN_PULL,
+  type Velocity,
 } from "@/lib/bubble-drag"
 import { packSectors } from "@/lib/bubble-sectors"
 import { bubbleScale, type BubbleFigures } from "@/lib/bubbles"
 
 import { LABEL_BAND, type BubbleLabels } from "./bubble-labels"
+
+// A place on the map, or on the page, in CSS px.
+export interface Point {
+  readonly x: number
+  readonly y: number
+}
 
 // The map's size, in CSS px.
 export interface Room {
@@ -63,10 +72,8 @@ interface Anchor {
 }
 
 // A dragged bubble, and where the pointer has it.
-export interface Held {
+export interface Held extends Point {
   readonly code: StockCode
-  readonly x: number
-  readonly y: number
 }
 
 // What a step reads of the pointer: the bubble it grows and the one it holds.
@@ -141,7 +148,7 @@ const retargetOne = Effect.fnUntraced(function* (
   held: Map<StockCode, Body>,
   { code, sector, tone, figures, labels }: BubbleTarget,
   targetR: number,
-  near: { readonly x: number; readonly y: number }
+  near: Point
 ) {
   const body = held.get(code)
   if (body === undefined) {
@@ -222,9 +229,7 @@ export const makeBubblePhysics = Effect.sync(() => {
   const settled = new Map<StockCode, SectorName>()
   let settledIn: Room = { width: 0, height: 0 }
   // The bubble drawn off its settled place, at the pointer, and that place.
-  let away:
-    | { readonly body: Body; readonly x: number; readonly y: number }
-    | undefined
+  let displaced: { readonly body: Body; readonly from: Point } | undefined
 
   // The radius a body is drawn at: 1.7 times its own when hovered.
   const shownAt = (body: Body, hovered: StockCode | undefined) =>
@@ -475,13 +480,26 @@ export const makeBubblePhysics = Effect.sync(() => {
     return true
   })
 
+  // A drag's bubble let go: it keeps a little of the drag's speed and eases home.
+  const release = Effect.fnUntraced(function* (
+    code: StockCode,
+    drag: Velocity
+  ) {
+    const body = bodies.get(code)
+    if (body === undefined) return
+    const { vx, vy } = yield* releaseVelocity(drag)
+    body.vx = vx
+    body.vy = vy
+    body.returning = RETURN_FRAMES
+  })
+
   // One frame: every body stepped, by its left edge, or undefined without room,
   // when they wait where they are.
   const step = (room: Room, touch: Touch) =>
     Effect.gen(function* () {
       if (!(yield* hasRoom(room))) return undefined
       settled.clear()
-      away = undefined
+      displaced = undefined
       const held = touch.held?.code
       const list = [...bodies.values()]
       for (const anchor of anchors.values()) {
@@ -505,15 +523,15 @@ export const makeBubblePhysics = Effect.sync(() => {
   const rest = (room: Room, { hovered, held }: Touch) =>
     Effect.gen(function* () {
       if (!(yield* hasRoom(room))) return undefined
-      if (away) {
-        const { body, x, y } = away
-        Object.assign(body, { x, y, vx: 0, vy: 0, returning: 0 })
-        away = undefined
+      if (displaced) {
+        const { body, from } = displaced
+        Object.assign(body, { ...from, vx: 0, vy: 0, returning: 0 })
+        displaced = undefined
       }
       if (!isSettled(room)) yield* settle(room)
       const dragged = held && bodies.get(held.code)
       if (held && dragged) {
-        away = { body: dragged, x: dragged.x, y: dragged.y }
+        displaced = { body: dragged, from: { x: dragged.x, y: dragged.y } }
         dragged.x = held.x
         dragged.y = held.y
       }
@@ -526,5 +544,5 @@ export const makeBubblePhysics = Effect.sync(() => {
     })
 
   const shown: ReadonlyMap<StockCode, Body> = bodies
-  return { bodies: shown, retarget, step, rest }
+  return { bodies: shown, retarget, release, step, rest }
 })

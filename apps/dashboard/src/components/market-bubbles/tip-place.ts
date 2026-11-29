@@ -3,10 +3,7 @@
 // a bubble, cut it off.
 import { Effect } from "effect"
 
-interface Size {
-  readonly width: number
-  readonly height: number
-}
+import type { Point, Room } from "./bubble-physics"
 
 // The gap to the bubble, and to the edges of the screen.
 const OFFSET = 8
@@ -19,9 +16,9 @@ const within = (value: number, least: number, most: number) =>
 // left, above or below, wherever it fits on the `screen`. Where it fits nowhere,
 // over the bubble, from the roomier of its two sides.
 export const tipPlace = Effect.fnUntraced(function* (
-  circle: { readonly x: number; readonly y: number; readonly r: number },
-  tip: Size,
-  screen: Size & { readonly x: number; readonly y: number }
+  circle: Point & { readonly r: number },
+  tip: Room,
+  screen: Room & Point
 ) {
   const leastX = screen.x + EDGE
   const mostX = screen.x + screen.width - EDGE - tip.width
