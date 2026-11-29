@@ -1751,6 +1751,7 @@ describe("HolderMapGraph's dragged nodes", () => {
       hops: [{ ...bsdeHolder("DJONI"), code: StockCode.make("TLKM") }],
       custodians: [],
       issuers: [],
+      closes: [],
       offList: [
         {
           code: StockCode.make("BSDE"),
