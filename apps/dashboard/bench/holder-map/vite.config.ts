@@ -10,6 +10,7 @@ import { defineConfig, type Plugin } from "vite"
 // would do without them. Their own values hold unless the bench sets one. The
 // declaration it rewrites by this regex, frame-loop.ts's, names this; an older
 // commit's is one number for all.
+// The bench sets `__mostEased`.
 const liftable = (): Plugin => ({
   name: "liftable-threshold",
   transform(code, id) {

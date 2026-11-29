@@ -21,7 +21,8 @@ interface Run {
 export const EASE = 300
 export const EMPHASIS_EASE = 200
 
-// The most nodes drawn that each ease is run at; over it, the map jumps. The
+// The most nodes drawn that each of these eases is run at; over it, it jumps.
+// The viewport's have none, but a glide that jumps takes its fit along. The
 // owner's, 29 Nov 2026, from `vp run bench:holder-map` on synthetic hubs, whose
 // figures are on apinrdw/kumora#777: about 30 frames a second, and at least 3
 // frames an ease with the CPU 4x slower. The bench's build

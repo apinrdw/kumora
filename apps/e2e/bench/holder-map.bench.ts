@@ -7,9 +7,10 @@
 //
 //   vp run bench:holder-map
 //
-// `-g "3000 nodes"` runs some, `HOLDER_MAP_BENCH_NODES=300,500` other sizes. To time another commit by the same method,
-// check it out elsewhere, `vp install`, copy this commit's
-// apps/dashboard/bench there, and name that page:
+// `-g "3000 nodes"` runs some, `HOLDER_MAP_BENCH_NODES=300,500` other sizes.
+// To time another commit by the same method, check it out elsewhere,
+// `vp install`, copy this commit's apps/dashboard/bench there, and name that
+// page:
 //
 //   HOLDER_MAP_BENCH_PAGE=<checkout>/apps/dashboard/bench/holder-map vp run bench:holder-map
 //
@@ -38,6 +39,7 @@ declare global {
       start: () => void
       stop: () => ReadonlyArray<Stamp>
     }
+    // Read by what apps/dashboard/bench/holder-map/vite.config.ts writes.
     __mostEased?: number
   }
 }

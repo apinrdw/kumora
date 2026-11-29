@@ -1,6 +1,8 @@
 // The Holder map's frame (map-canvas.ts) as the map uses it: refitted on a new
 // layout or the Off list toggled, and drawn anew with its scene. A reload or
 // revalidation of the same picture keeps its viewport.
+// Decision: ui-sdk's Canvas behaviours draw the Holder map as one SVG
+// (apps/dashboard/docs/adr/0144-ui-sdk-canvas-draws-the-holder-map-as-one-svg.md)
 import type { CanvasRect } from "@ui-sdk/core"
 import { usePrimitive } from "@ui-sdk/react/primitive"
 import { createTooltipController } from "@ui-sdk/react/tooltip"

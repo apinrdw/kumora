@@ -1,6 +1,6 @@
 // A synthetic hub for the Holder map bench. Real hubs' sizes are unmeasured,
-// so this is the worst that reads alike: 40% of the nodes are the focus's own
-// holders, each labelled, the rest the stocks they hold, whose codes are
+// so this is the worst that reads alike: 40% of the nodes are the focus stock's
+// holders, each labelled, the rest the other stocks they hold, whose codes are
 // printed at any zoom; a fifth of the stocks have a second holder; a tenth of
 // the holders are Off list.
 import type { HolderMapView } from "@/lib/holder-map"
@@ -39,16 +39,19 @@ export function hub(size: number, which: 0 | 1): Focus {
   const stocks = size - 1 - holders
   // The same key in both hubs for every other one.
   const key = (at: number) => (at % 2 === 0 ? at : at + which * size)
-  const focusId = `holder:FOCUS ${which}`
+  const focusCode = `FOC${which}`
+  const focusId = `stock:${focusCode}`
   const holderId = (at: number) => `holder:HOLDER ${key(at)}`
   const stockId = (at: number) => `stock:${codeOf(key(at))}`
   const nodes: Array<MapNode> = [
     {
       ...REST,
       id: focusId,
-      kind: "holder",
-      name: `FOCUS ${which}`,
-      label: `FOCUS ${which}`,
+      kind: "stock",
+      name: focusCode,
+      issuerName: `FOCUS ${which} Tbk`,
+      label: focusCode,
+      inside: focusCode,
       radius: 26,
       focus: true,
       labelled: true,
@@ -108,8 +111,8 @@ export function hub(size: number, which: 0 | 1): Focus {
     if (at % 5 === 0) hold((at * 13 + 5) % holders, at)
   }
   return {
-    kind: "holder",
-    title: `FOCUS ${which}`,
+    kind: "stock",
+    title: focusCode,
     graph: { key: `${size} ${which}`, nodes, links },
     legend: [],
   } as unknown as Focus

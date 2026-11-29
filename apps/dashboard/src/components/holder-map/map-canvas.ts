@@ -2,8 +2,9 @@
 // apinrdw/kumora#770, "Kept where ui-sdk's defaults differ"). Its drag,
 // pinch and `+`/`-` are used as they are; what differs is held here: a
 // press waits for the click slop before it drags (map-gesture.ts), a plain
-// wheel zooms, and `0` fits. A wheel, drag or pinch moves it at once; every other change of it
-// eases (frame-loop.ts). Its nodes are one tab stop, and share one tooltip.
+// wheel zooms, and `0` fits. A wheel, drag or pinch moves it at once, as do
+// the first fit, a resize of a map the reader moved and the fit of a glide
+// over its limit; every other change of it eases (frame-loop.ts). Its nodes are one tab stop, and share one tooltip.
 // Decision: ui-sdk's Canvas behaviours draw the Holder map as one SVG
 // (apps/dashboard/docs/adr/0144-ui-sdk-canvas-draws-the-holder-map-as-one-svg.md)
 import {
