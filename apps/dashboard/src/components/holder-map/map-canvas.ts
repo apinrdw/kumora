@@ -63,11 +63,13 @@ type MapCanvasOptions = {
   // The same with nodes where a drag has moved them, by id.
   extentOver?: (moved: ReadonlyMap<string, Place>) => CanvasRect | undefined
   // What nodes are dragged over: as it changes they go back to their own
-  // places. Compared as `fitOn` is.
+  // places, and the map is refitted if any was away from its own. Compared as
+  // `fitOn` is.
   dragOn?: ReadonlyArray<unknown>
   // The frame's size in px, as laid out, with the extent: measuring it would
   // lay the page out again when React has just changed it. A change of it
-  // refits the map, but one the reader has moved keeps its centre and scale.
+  // refits the map, but one the reader has moved keeps its centre and scale
+  // unless `dragOn` refits it.
   size?: Size
   // What lies over the frame, which a fit and a reveal keep clear of, compared
   // as `size` is.
@@ -389,7 +391,7 @@ export const mapCanvas = definePrimitive({
       last = options
       const { size, dragOn = [] } = options
       const other = Effect.runSync(differs(was.dragOn ?? [], dragOn))
-      // The map may be fitted to where a drag had taken them.
+      // Nodes about to go home, so a fit to where a drag had them is stale.
       const home = other && drag.active()
       // What is drawn next starts from where each is shown.
       if (other) release()
