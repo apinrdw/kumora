@@ -656,4 +656,30 @@ describe("fitExtent", () => {
         expect(all.bottom).toBe(radiusOf(layout, "off list") + 40)
       })
   )
+
+  it.effect("takes a node shown where a drag has it, and none hidden", () =>
+    Effect.gen(function* () {
+      const listed = [focus(), held("holder:A", "5%", 900)]
+      const left = held("holder:LEFT", "1%", 300, { offList: true })
+      const layout = yield* holderMapLayout({
+        nodes: [...listed, left],
+        links: [],
+      })
+      const extent = yield* fitExtent(
+        layout,
+        listed,
+        new Map([
+          ["holder:A", { x: 5_000, y: 0 }],
+          ["holder:LEFT", { x: 0, y: 9_000 }],
+        ])
+      )
+      const radius = radiusOf(layout, "5%")
+      expect(extent).toEqual({
+        left: -radius - 40,
+        top: -radius - 40,
+        right: 5_000 + 8 + 40,
+        bottom: radius + 40,
+      })
+    })
+  )
 })
