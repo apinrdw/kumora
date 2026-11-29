@@ -1,0 +1,294 @@
+// Market Bubbles' painter (spec apinrdw/kumora#427): draws the bubbles the
+// physics placed, and the sector labels, on one canvas.
+import type { SectorName, StockCode } from "@workspace/relay"
+import { Effect } from "effect"
+
+import { LABEL_RADII } from "@/lib/bubbles"
+
+import type { LabelBox, SectorLabel } from "./bubble-labels"
+import { liftedCircle, type Body, type Room } from "./bubble-physics"
+
+// What a frame shows: the bodies, the smallest first, the sectors' labels, the
+// hovered bubble, and the search, as a code would contain it.
+interface Frame {
+  readonly bodies: ReadonlyArray<Body>
+  readonly labels: ReadonlyMap<SectorName, SectorLabel>
+  readonly hovered: StockCode | undefined
+  readonly query: string
+}
+
+type Rgb = readonly [number, number, number]
+
+interface Palette {
+  readonly up: Rgb
+  readonly down: Rgb
+  readonly neutral: Rgb
+  readonly core: Rgb
+  readonly ring: string
+  readonly label: string
+  readonly labelSecondary: string
+  readonly labelMuted: string
+  readonly font: string
+}
+
+// Only this many of the largest bubbles get a blurred glow.
+const GLOWING = 120
+// What a search leaves of a code that doesn't match it.
+const DIMMED = 0.18
+
+// A logo's width, as a share of its bubble's radius up to a cap, and the
+// gap below it, as a share of its width.
+const LOGO_SHARE = 0.55
+const LOGO_MAX = 64
+const LOGO_GAP = 0.12
+
+export const makeBubblePainter = Effect.fnUntraced(function* (
+  surface: HTMLCanvasElement,
+  context: CanvasRenderingContext2D
+) {
+  const css = getComputedStyle(document.documentElement)
+  const token = (name: string) => css.getPropertyValue(name).trim()
+  const rgb = (name: string): Rgb => {
+    const hex = token(name).replace("#", "")
+    return [0, 2, 4].map((at) =>
+      Number.parseInt(hex.slice(at, at + 2), 16)
+    ) as unknown as Rgb
+  }
+  const palette: Palette = {
+    up: rgb("--bubble-up"),
+    down: rgb("--bubble-down"),
+    neutral: rgb("--bubble-neutral"),
+    core: rgb("--bubble-core"),
+    ring: token("--bubble-ring"),
+    label: token("--bubble-label"),
+    labelSecondary: token("--bubble-label-secondary"),
+    labelMuted: token("--bubble-label-muted"),
+    font: getComputedStyle(surface).fontFamily,
+  }
+  let room: Room = { width: 0, height: 0 }
+  let ratio = 1
+  // Each code's logo once asked for: loading or loaded, or null once it
+  // failed (no logo for the code), so it is asked for once a page.
+  const logos = new Map<StockCode, HTMLImageElement | null>()
+
+  // The tone's colour: neutral toward up or down, by |t|^0.6.
+  const mix = (tone: number): Rgb => {
+    const strength = Math.abs(tone) ** 0.6
+    const to = tone >= 0 ? palette.up : palette.down
+    return [0, 1, 2].map((i) =>
+      Math.round(
+        palette.neutral[i]! + (to[i]! - palette.neutral[i]!) * strength
+      )
+    ) as unknown as Rgb
+  }
+
+  // The code's logo, once it has loaded; the first ask starts the load.
+  const logoOf = (code: StockCode) => {
+    const held = logos
+    if (!held.has(code)) {
+      const image = new Image()
+      image.addEventListener("error", () => held.set(code, null))
+      // Served by the dashboard itself (src/routes/logos/$code.ts).
+      // Same origin, so drawing it never taints the canvas and
+      // the snapshot still exports. See apinrdw/kumora#432.
+      image.src = `/logos/${encodeURIComponent(code)}`
+      held.set(code, image)
+    }
+    const image = held.get(code)
+    return image?.complete === true && image.naturalWidth > 0
+      ? image
+      : undefined
+  }
+
+  // How wide a bubble draws its logo, or 0 without one.
+  const logoWidth = (body: Body, radius: number) =>
+    radius >= LABEL_RADII.logo && logoOf(body.code) !== undefined
+      ? Math.min(radius * LOGO_SHARE, LOGO_MAX)
+      : 0
+
+  const label = (body: Body, radius: number) => {
+    if (radius < LABEL_RADII.code) return
+    const lines =
+      radius >= LABEL_RADII.figure ? 3 : radius >= LABEL_RADII.metric ? 2 : 1
+    const size = Math.max(8, Math.min(30, radius * 0.36))
+    const lineHeight = size * 0.95
+    // The logo sits above the code, and the whole block stays centred.
+    const across = logoWidth(body, radius)
+    const above = across * (1 + LOGO_GAP)
+    const top = body.y - (lines - 1) * lineHeight * 0.5 + above / 2
+    if (across > 0)
+      context.drawImage(
+        logoOf(body.code)!,
+        body.x - across / 2,
+        top - lineHeight * 0.5 - above,
+        across,
+        across
+      )
+    context.textAlign = "center"
+    context.textBaseline = "middle"
+    context.fillStyle = palette.label
+    context.font = `800 ${size}px ${palette.font}`
+    context.fillText(body.code, body.x, top)
+    if (lines >= 2) {
+      context.font = `700 ${size * 0.58}px ${palette.font}`
+      context.fillStyle = palette.labelSecondary
+      context.fillText(body.labels.metric, body.x, top + lineHeight * 0.9)
+    }
+    if (lines >= 3) {
+      context.font = `600 ${size * 0.5}px ${palette.font}`
+      context.fillStyle = palette.labelMuted
+      context.fillText(body.labels.size, body.x, top + lineHeight * 1.65)
+    }
+  }
+
+  const disc = (body: Body, radius: number, glow: boolean) => {
+    const [red, green, blue] = mix(body.tone)
+    const strength = 0.35 + 0.65 * Math.abs(body.tone) ** 0.6
+    const [coreRed, coreGreen, coreBlue] = palette.core
+    const fill = context.createRadialGradient(
+      body.x,
+      body.y,
+      radius * 0.2,
+      body.x,
+      body.y,
+      radius
+    )
+    fill.addColorStop(0, `rgba(${coreRed},${coreGreen},${coreBlue},0.95)`)
+    fill.addColorStop(0.75, `rgba(${red},${green},${blue},${0.08 * strength})`)
+    fill.addColorStop(1, `rgba(${red},${green},${blue},${0.32 * strength})`)
+    context.beginPath()
+    context.arc(body.x, body.y, radius, 0, Math.PI * 2)
+    context.fillStyle = fill
+    context.fill()
+    if (glow) {
+      context.shadowBlur = Math.min(22, radius * 0.3)
+      context.shadowColor = `rgba(${red},${green},${blue},${0.9 * strength})`
+    }
+    context.lineWidth = radius > 40 ? 3 : radius > 16 ? 2 : 1.2
+    context.strokeStyle = `rgba(${red},${green},${blue},${0.55 + 0.45 * strength})`
+    context.stroke()
+    context.shadowBlur = 0
+  }
+
+  // Each sector's cluster: the mean x of its staying bubbles and their top.
+  const clusterTops = (list: ReadonlyArray<Body>) => {
+    const tops = new Map<SectorName, { sum: number; n: number; top: number }>()
+    for (const body of list) {
+      if (body.leaving || body.r < 0.6) continue
+      const held = tops.get(body.sector) ?? { sum: 0, n: 0, top: Infinity }
+      held.sum += body.x
+      held.n += 1
+      held.top = Math.min(held.top, body.y - body.r)
+      tops.set(body.sector, held)
+    }
+    return [...tops].map(
+      ([sector, { sum, n, top }]) => [sector, { x: sum / n, top }] as const
+    )
+  }
+
+  // Each sector's label, centred above its bubbles.
+  const drawSectorLabels = (
+    list: ReadonlyArray<Body>,
+    labels: Frame["labels"]
+  ) => {
+    const boxes: Array<LabelBox> = []
+    for (const [sector, { x, top }] of clusterTops(list)) {
+      const heading = labels.get(sector)
+      if (heading === undefined) continue
+      const bottom = Math.max(30, top - 4)
+      context.textAlign = "center"
+      context.textBaseline = "bottom"
+      context.font = `700 12px ${palette.font}`
+      context.fillStyle = palette.labelSecondary
+      context.fillText(heading.name, x, bottom - 13)
+      const nameWidth = context.measureText(heading.name).width
+      context.font = `600 11px ${palette.font}`
+      const [red, green, blue] =
+        heading.sign > 0
+          ? palette.up
+          : heading.sign < 0
+            ? palette.down
+            : palette.neutral
+      context.fillStyle = `rgb(${red},${green},${blue})`
+      context.fillText(heading.figures, x, bottom)
+      const half =
+        Math.max(nameWidth, context.measureText(heading.figures).width) / 2
+      boxes.push({
+        sector,
+        left: x - half,
+        right: x + half,
+        top: bottom - 28,
+        bottom,
+      })
+    }
+    return boxes
+  }
+
+  // A white ring round a bubble: the hovered one's, or a search match's.
+  const ring = (x: number, y: number, radius: number, thickness: number) => {
+    context.beginPath()
+    context.arc(x, y, radius, 0, Math.PI * 2)
+    context.lineWidth = thickness
+    context.strokeStyle = palette.ring
+    context.stroke()
+  }
+
+  // A bubble as the search leaves it: ringed when its code contains the
+  // search, dimmed and unlit when it doesn't, as it is with no search.
+  const searched = (body: Body, query: string, glow: boolean) => {
+    const searching = query !== ""
+    const match = searching && body.code.includes(query)
+    context.globalAlpha = searching && !match ? DIMMED : 1
+    disc(body, body.r, glow && (!searching || match))
+    if (match) ring(body.x, body.y, body.r, body.r > 16 ? 3 : 2)
+    label(body, body.r)
+  }
+
+  // The hovered bubble, grown, ringed and over its neighbours, kept inside
+  // the canvas; the layout under it doesn't move.
+  const lifted = (body: Body) => {
+    const { x, y, r: radius } = Effect.runSync(liftedCircle(body, room))
+    const shown = { ...body, x, y }
+    // Opaque, so the neighbours it covers don't show through.
+    const [coreRed, coreGreen, coreBlue] = palette.core
+    context.beginPath()
+    context.arc(x, y, radius, 0, Math.PI * 2)
+    context.fillStyle = `rgb(${coreRed},${coreGreen},${coreBlue})`
+    context.fill()
+    disc(shown, radius, true)
+    ring(x, y, radius, 2.5)
+    label(shown, radius)
+  }
+
+  return {
+    // The canvas's pixels, for its size and the display's.
+    resize: (size: Room) =>
+      Effect.sync(() => {
+        room = size
+        ratio = Math.min(2, window.devicePixelRatio || 1)
+        surface.width = Math.round(room.width * ratio)
+        surface.height = Math.round(room.height * ratio)
+      }),
+    // Draws a frame; where it drew the sector labels.
+    paint: ({ bodies, labels, hovered, query }: Frame) =>
+      Effect.sync((): ReadonlyArray<LabelBox> => {
+        context.setTransform(ratio, 0, 0, ratio, 0, 0)
+        context.clearRect(0, 0, room.width, room.height)
+        const glowFrom =
+          bodies.length > GLOWING ? bodies[bodies.length - GLOWING]!.r : 0
+        let top: Body | undefined
+        for (const body of bodies) {
+          if (body.code === hovered) {
+            top = body
+            continue
+          }
+          if (body.r >= 0.6)
+            searched(body, query, body.r >= glowFrom && body.r > 14)
+        }
+        context.globalAlpha = 1
+        const boxes = drawSectorLabels(bodies, labels)
+        if (top !== undefined) lifted(top)
+        return boxes
+      }),
+  }
+})

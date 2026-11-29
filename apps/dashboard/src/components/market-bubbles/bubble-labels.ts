@@ -1,0 +1,86 @@
+// What Market Bubbles writes on its map: each bubble's figures and each
+// sector's label, made once a recompute, not each frame.
+import type { SectorName } from "@workspace/relay"
+import { Effect } from "effect"
+
+import { sectorGroups, type SectorLookup } from "@/lib/bubble-sectors"
+import { sizeFigure, type BubbleFigures, type BubbleView } from "@/lib/bubbles"
+import { pct } from "@/lib/format"
+
+// A bubble's figures: its colour metric's, then its size metric's.
+export interface BubbleLabels {
+  readonly metric: string
+  readonly size: string
+}
+
+// A sector's label above its cluster: its name, then its total and its
+// delta or change %, toned by that %'s sign.
+export interface SectorLabel {
+  readonly name: string
+  readonly figures: string
+  readonly sign: number
+}
+
+// Where a sector label was last drawn, for a click.
+export interface LabelBox {
+  readonly sector: SectorName
+  readonly left: number
+  readonly top: number
+  readonly right: number
+  readonly bottom: number
+}
+
+// The long sector names, shortened above a cluster.
+const SHORT_SECTOR: Partial<Record<SectorName, string>> = {
+  "Consumer Non-Cyclicals": "Non-Cyclicals",
+  "Consumer Cyclicals": "Cyclicals",
+  "Properties & Real Estate": "Property",
+  "Transportation & Logistic": "Transport",
+}
+
+export const bubbleLabels = Effect.fnUntraced(function* (
+  figures: BubbleFigures,
+  view: BubbleView
+) {
+  const metric = view.colour === "delta" ? figures.buySellDelta : figures.change
+  const labels: BubbleLabels = {
+    metric: metric === undefined ? "—" : yield* pct(metric),
+    size: yield* sizeFigure(view.size, figures.size),
+  }
+  return labels
+})
+
+// Each sector's label: its name, then its total of the size metric and its
+// delta % or change %.
+export const sectorLabels = Effect.fnUntraced(function* (
+  bubbles: ReadonlyArray<BubbleFigures>,
+  sectors: SectorLookup,
+  view: BubbleView
+) {
+  const labels = new Map<SectorName, SectorLabel>()
+  for (const group of yield* sectorGroups(bubbles, sectors)) {
+    const metric = view.colour === "delta" ? group.buySellDelta : group.change
+    labels.set(group.sector, {
+      name: SHORT_SECTOR[group.sector] ?? group.sector,
+      figures: `${yield* sizeFigure(view.size, group.total)} · ${
+        metric === undefined ? "—" : yield* pct(metric)
+      }`,
+      sign: metric ?? 0,
+    })
+  }
+  return labels
+})
+
+// The sector label under a point, if any.
+export const labelUnder = (
+  boxes: ReadonlyArray<LabelBox>,
+  x: number,
+  y: number
+) =>
+  Effect.sync(
+    () =>
+      boxes.find(
+        (box) =>
+          x >= box.left && x <= box.right && y >= box.top && y <= box.bottom
+      )?.sector
+  )
