@@ -39,7 +39,7 @@ import {
   paintRing,
   paintRings,
 } from "./map-paint"
-import { dotRadius, type Scene, type SceneNode } from "./map-scene"
+import { dotDistance, dotRadius, type Scene, type SceneNode } from "./map-scene"
 
 // A plain wheel's zoom, per px of its delta.
 const WHEEL_ZOOM = 0.0015
@@ -385,9 +385,7 @@ export const mapCanvas = definePrimitive({
       let least = PICK_WITHIN
       for (const node of drawn.scene.nodes) {
         const place = drawn.places.get(node.id) ?? node
-        const away =
-          Math.hypot(place.x - at.x, place.y - at.y) * zoom -
-          dotRadius(node, zoom)
+        const away = dotDistance(node, place, at, zoom)
         if (away <= 0) under = node.id
         else if (away <= least) {
           if (away < least || nearest === null) nearest = node.id

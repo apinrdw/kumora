@@ -23,8 +23,9 @@ import {
   type SceneNode,
   type SceneRing,
 } from "./map-scene"
+import { pointsOf } from "./map-shape"
 
-// The radius a dot's circle is rendered at, in its own units, which its
+// The radius a dot is rendered at, in its own units, which its
 // viewBox scales to the dot's.
 export const DOT = 16
 
@@ -126,17 +127,20 @@ const lowerBy = (el: SVGElement | undefined, by: number) => {
 // its own. A `viewBox` is no CSS property, as a `transform` and an `r` are: a
 // browser matches every style rule of the app again for an element whose
 // `transform` changes, 19 ms a frame for 1,000 nodes against under 1. An Off
-// list dot's ring is dashed by its circle's own length, so its `r` is written
-// all the same (map-drawing.tsx).
+// list dot's outline is dashed by its own length, so its size is written all
+// the same (map-drawing.tsx): a circle's `r`, or a polygon's `points`, which
+// is no CSS property.
 const placeDot = (
   el: Element | null | undefined,
-  { look }: Pick<SceneNode, "look">,
+  { look, shape }: Pick<SceneNode, "look" | "shape">,
   at: Place,
   radius: number,
   zoom: number
 ) => {
   const own = look === "off list"
-  if (own) write(el?.firstElementChild, "r", `${radius}`)
+  const outline = own ? el?.firstElementChild : null
+  if (shape === "circle") write(outline, "r", `${radius}`)
+  else if (own) write(outline, "points", pointsOf(shape, radius))
   const scale = own ? zoom : (zoom * DOT) / radius
   const size = PLACED * scale
   write(el, "viewBox", `${-at.x * scale} ${-at.y * scale} ${size} ${size}`)

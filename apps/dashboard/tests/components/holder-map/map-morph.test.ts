@@ -18,6 +18,7 @@ const node = (id: string, x: number, y = 0): SceneNode => ({
   y,
   radius: 10,
   minRadius: 0,
+  shape: "circle" as const,
   look: "filled",
   color: "red",
   code: undefined,
@@ -32,7 +33,6 @@ const link = (source: string, target: string): SceneLink => ({
   source,
   target,
   width: 1,
-  color: "red",
   opacity: 1,
   dashed: false,
 })

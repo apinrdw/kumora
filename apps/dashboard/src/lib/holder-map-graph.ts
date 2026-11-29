@@ -17,15 +17,16 @@ export type Band = HolderMapLink["band"]
 
 type Origin = HolderMapLink["origin"]
 
-// What a holding shows, and the graph colours its link by: its crossing of
-// 5% between the bands' periods, else its stored move, else Unchanged.
+// What a holding shows: its crossing of 5% between the bands' periods, else
+// its stored move, else Unchanged.
 export type ShownMove =
   | NonNullable<HolderMapLink["move"]>["kind"]
   | NonNullable<HolderMapLink["crossing"]>["kind"]
   | "unchanged"
 
-// What a link shows: its holding's move, or Off list for one that left.
-export type LinkMove = ShownMove | "off list"
+// What a link is of: a holding, one the focus left, or a holder's shares at a
+// custodian.
+export type LinkKind = "holding" | "off list" | "custodian"
 
 // A node's move, as its tooltip names it.
 export type NodeMove =
@@ -58,10 +59,9 @@ export interface MapNode {
   readonly name: string
   // A stock's issuer name; undefined on a holder.
   readonly issuerName: string | undefined
-  // The name shortened for a label beside the dot.
+  // The name shortened for a label under the dot.
   readonly label: string
-  // What the dot prints inside: a stock's code, a holder's KSEI type, a
-  // custodian's broker code.
+  // What the dot prints inside: a stock's code, a custodian's broker code.
   readonly inside: string | undefined
   // Its holding's band, filled or outlined; undefined on the focus and a
   // stock of the outer ring.
@@ -77,7 +77,8 @@ export interface MapNode {
   readonly stakeHundredths: number | undefined
   // Its holding's; a custodian's, its links' summed.
   readonly shares: number | undefined
-  // In layout units, following the stake.
+  // How far the dot reaches from its centre, in layout units, following the
+  // stake.
   readonly radius: number
   readonly focus: boolean
   // 0 the focus, 1 its own holdings and Off list, 2 the hop beyond, 3 a
@@ -90,8 +91,8 @@ export interface MapNode {
   readonly offList: boolean
   // Its holding's; undefined without one.
   readonly move: NodeMove | undefined
-  // Always labelled: the focus and its direct neighbours. Any other node is
-  // labelled only while hovered or searched.
+  // The focus and its direct neighbours, labelled however many nodes are
+  // drawn (map-scene.ts).
   readonly labelled: boolean
   // Undefined on a custodian, which takes no click.
   readonly refocus: Refocus | undefined
@@ -108,18 +109,14 @@ export interface MapLink {
   readonly stakeHundredths: number
   // In layout units, following the stake.
   readonly width: number
-  // What its holding's row shows, the link's colour; undefined on a
-  // custodian link.
-  readonly move: LinkMove | undefined
+  readonly kind: LinkKind
 }
 
-export type LegendEntry =
-  | {
-      readonly kind: "node" | "band" | "origin"
-      readonly key: string
-      readonly label: string
-    }
-  | { readonly kind: "move"; readonly key: LinkMove; readonly label: string }
+export interface LegendEntry {
+  readonly kind: "node" | "band" | "origin"
+  readonly key: string
+  readonly label: string
+}
 
 // A custodian the map draws, as its side panel lists it.
 export interface MapCustodian {
@@ -179,7 +176,7 @@ export const ORIGIN_LABEL: Record<NonNullable<Origin>, string> = {
 }
 
 // Holder moves' order, then the crossings of 5%, then Off list.
-export const MOVE_LABEL: Record<LinkMove, string> = {
+export const MOVE_LABEL: Record<NodeMove["kind"], string> = {
   new: "New",
   up: "Up",
   down: "Down",
@@ -196,10 +193,10 @@ const LABEL_LENGTH = 28
 // The focus's radius, a holder's at 0%, plus its growth with the square
 // root of its %, so a dot's area follows the stake. A stock of the outer
 // ring or a holder focus's stock is at least big enough for its code.
-const FOCUS_RADIUS = 22
-const HOLDER_RADIUS = 5
-const STOCK_RADIUS = 12
-const RADIUS_PER_ROOT_PERCENT = 2
+const FOCUS_RADIUS = 34
+const HOLDER_RADIUS = 12
+const STOCK_RADIUS = 18
+const RADIUS_PER_ROOT_PERCENT = 2.5
 // A link's width at 0% and per %.
 const LINK_WIDTH = 0.6
 const WIDTH_PER_PERCENT = 0.12
@@ -285,7 +282,6 @@ const heldNode = Effect.fnUntraced(function* (
     end === "holder"
       ? {
           ...(yield* holderNode(link.holder, link.name)),
-          inside: link.investorType,
           origin: link.origin,
           investorType: link.investorType,
           radius,
@@ -310,8 +306,7 @@ const heldNode = Effect.fnUntraced(function* (
   } satisfies MapNode as MapNode
 })
 
-// A holding the focus left, labelled only while hovered: it no longer
-// holds.
+// A holding the focus left, no neighbour of it: it no longer holds.
 const offListNode = Effect.fnUntraced(function* (
   left: HolderMapOffList,
   end: "holder" | "stock",
@@ -338,7 +333,7 @@ const linkOf = Effect.fnUntraced(function* (
   target: string,
   band: Band,
   hundredths: number,
-  move: LinkMove | undefined
+  kind: LinkKind
 ) {
   return {
     id: `${source}->${target}`,
@@ -347,7 +342,7 @@ const linkOf = Effect.fnUntraced(function* (
     band,
     stakeHundredths: hundredths,
     width: yield* widthOf(hundredths),
-    move,
+    kind,
   } satisfies MapLink as MapLink
 })
 
@@ -364,7 +359,7 @@ const holdingLink = Effect.fnUntraced(function* (
     target,
     link.band,
     link.percentageHundredths,
-    yield* shownMoveOf(link)
+    "holding"
   )
 })
 
@@ -418,7 +413,7 @@ const byPlace = (holdings: ReadonlyArray<HolderMapLink>) =>
     )
   )
 
-// A custodian's node: its broker code inside, unlabelled but as the focus.
+// A custodian's node: its broker code inside.
 const custodianNode = Effect.fnUntraced(function* (custodian: MapCustodian) {
   return {
     ...(yield* bare("custodian", custodian.id, custodian.name, undefined)),
@@ -459,7 +454,7 @@ const custodianLinksOf = Effect.fnUntraced(function* (
   for (const [, { source, target, hundredths }] of [...stakes].sort(
     ([a], [b]) => a.localeCompare(b)
   ))
-    links.push(yield* linkOf(source, target, "5%", hundredths, undefined))
+    links.push(yield* linkOf(source, target, "5%", hundredths, "custodian"))
   return links
 })
 
@@ -493,7 +488,6 @@ const headOf = Effect.fnUntraced(function* (
       : focus.kind === "holder"
         ? {
             ...(yield* holderNode(focus.key, focus.title)),
-            inside: holdings[0]?.investorType,
             origin: holdings[0]?.origin,
             investorType: holdings[0]?.investorType,
           }
@@ -613,10 +607,23 @@ export const mapDrawn = Effect.fnUntraced(function* (
 
 const ORIGIN_ORDER = ["local", "foreign", "mixed", undefined] as const
 
-const NODE_LABEL: Record<NodeKind, string> = {
+// A custodian with a broker code is a broker, one without a custodian bank.
+export type MapKind = "stock" | "holder" | "broker" | "custodian bank"
+
+export const mapKindOf = ({ kind, inside }: Pick<MapNode, "kind" | "inside">) =>
+  Effect.succeed<MapKind>(
+    kind !== "custodian"
+      ? kind
+      : inside === undefined
+        ? "custodian bank"
+        : "broker"
+  )
+
+const KIND_LABEL: Record<MapKind, string> = {
   stock: "Stock",
   holder: "Holder",
-  custodian: "Custodian",
+  broker: "Broker",
+  "custodian bank": "Custodian bank",
 }
 
 // In the legend's order, only what the graph draws. Off list nodes don't
@@ -624,14 +631,13 @@ const NODE_LABEL: Record<NodeKind, string> = {
 export const legendOf = Effect.fnUntraced(function* (graph: MapGraph) {
   const drawn = graph.nodes.filter(({ offList }) => !offList)
   const holders = drawn.filter(({ kind }) => kind === "holder")
-  const kinds = (["stock", "holder", "custodian"] as const)
-    .filter(
-      (kind) => kind === "stock" || drawn.some((node) => node.kind === kind)
-    )
+  const drawnKinds = new Set(yield* Effect.forEach(drawn, mapKindOf))
+  const kinds = (["stock", "holder", "broker", "custodian bank"] as const)
+    .filter((kind) => kind === "stock" || drawnKinds.has(kind))
     .map((kind): LegendEntry => ({
       kind: "node",
       key: kind,
-      label: NODE_LABEL[kind],
+      label: KIND_LABEL[kind],
     }))
   const bands = (["5%", "1%"] as const)
     .filter((band) => drawn.some((node) => node.band === band))
@@ -640,6 +646,14 @@ export const legendOf = Effect.fnUntraced(function* (graph: MapGraph) {
       key: band,
       label: BAND_TITLE[band],
     }))
+  const offList = graph.nodes
+    .filter((node) => node.offList)
+    .slice(0, 1)
+    .map((): LegendEntry => ({
+      kind: "node",
+      key: "off list",
+      label: MOVE_LABEL["off list"],
+    }))
   const origins = ORIGIN_ORDER.filter((origin) =>
     holders.some((node) => node.origin === origin)
   ).map((origin): LegendEntry => ({
@@ -647,17 +661,5 @@ export const legendOf = Effect.fnUntraced(function* (graph: MapGraph) {
     key: origin ?? "unknown",
     label: origin === undefined ? "Origin unknown" : ORIGIN_LABEL[origin],
   }))
-  const moves = (Object.keys(MOVE_LABEL) as Array<LinkMove>)
-    .filter((move) => graph.links.some((each) => each.move === move))
-    .map((move): LegendEntry => ({
-      kind: "move",
-      key: move,
-      label: MOVE_LABEL[move],
-    }))
-  return [
-    ...kinds,
-    ...bands,
-    ...origins,
-    ...moves,
-  ] as ReadonlyArray<LegendEntry>
+  return [...kinds, ...bands, ...offList, ...origins]
 })

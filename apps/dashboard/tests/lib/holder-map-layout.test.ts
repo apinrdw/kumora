@@ -328,14 +328,14 @@ describe("holderMapLayout", () => {
   it.effect("moves two fans apart by as little as they overlap", () =>
     Effect.gen(function* () {
       const ids = Array.from({ length: 24 }, (_, at) => at)
-      const stocks = ids.slice(0, 12).map((at) => `stock:${at}`)
+      const stocks = ids.slice(0, 10).map((at) => `stock:${at}`)
       const layout = yield* holderMapLayout({
         nodes: [
           focus(),
           ...ids.map((at) => held(`holder:${at}`, "5%", 900 - at)),
           ...stocks.map((id) => beyond(id)),
         ],
-        // Six of each of two neighbours', at 75 and 90 degrees.
+        // Five of each of two neighbours', at 75 and 90 degrees.
         links: stocks.map((id, at) => link(`holder:${5 + (at % 2)}`, id)),
       })
       const turns = stocks.map((id) => turnOf(layout, id))
@@ -454,6 +454,43 @@ describe("holderMapLayout", () => {
               other.radius
             least = Math.min(least, gap)
           }
+        expect(least).toBeGreaterThan(0)
+      })
+    )
+
+  // A desktop's map, less what lies over its top. A stock's dot is drawn at
+  // least 13 px in radius, the room its code takes (map-scene.ts).
+  for (const size of [10, 40, 100, 200, 300, 400])
+    it.effect(`overlaps no two of ${size} dots as fitted, in px`, () =>
+      Effect.gen(function* () {
+        const { nodes: all, links } = hub(size)
+        // As large as the map's own (holder-map-graph.ts), the holders on one
+        // ring, the largest they make.
+        const nodes = all.map((node): Node => ({
+          ...node,
+          band: node.hop === 1 ? "1%" : undefined,
+          offList: false,
+          radius: node.hop === 0 ? 34 : node.hop === 1 ? 23 : 18,
+        }))
+        const layout = yield* holderMapLayout({ nodes, links })
+        const extent = yield* fitExtent(layout, nodes)
+        const zoom = Math.min(
+          950 / (extent.right - extent.left),
+          840 / (extent.bottom - extent.top)
+        )
+        const dots = nodes.map(({ id, radius }) => ({
+          ...placeOf(layout, id),
+          radius: Math.max(id.startsWith("stock:") ? 13 : 0, radius * zoom),
+        }))
+        let least = Infinity
+        for (const [at, one] of dots.entries())
+          for (const other of dots.slice(at + 1))
+            least = Math.min(
+              least,
+              Math.hypot(one.x - other.x, one.y - other.y) * zoom -
+                one.radius -
+                other.radius
+            )
         expect(least).toBeGreaterThan(0)
       })
     )

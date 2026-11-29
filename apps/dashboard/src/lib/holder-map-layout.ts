@@ -90,13 +90,17 @@ export interface Layout {
 
 const RINGS = ["5%", "1%", "off list"] as const
 
-// The gap between two dots of a ring, between two of the outer ring, whose
-// stocks are drawn no smaller than their codes however far out the map is
-// zoomed (map-scene.ts), and between the dots of one ring and those of the
-// next, in layout units.
+// The gap between two dots of a ring, between two of the outer ring, and
+// between the dots of one ring and those of the next, in layout units.
 const DOT_GAP = 12
-const OUTER_GAP = 24
+const OUTER_GAP = 36
 const RING_GAP = 64
+// How far apart two of the outer ring are at least, by its radius. Its stocks
+// are drawn no smaller than their codes, however far out the map is zoomed
+// (map-scene.ts), and the larger the ring the further out a fit is: so spaced,
+// none touch up to 390 nodes of the bench's hub (bench/holder-map/hub.ts) fitted
+// to a desktop's 950 by 840 px, 230 at 700 by 660 and 60 at 390 by 480.
+const OUTER_SPACING = 0.08
 // Room beyond the outermost dots for their labels, in layout units.
 const MARGIN = 40
 
@@ -176,7 +180,7 @@ const placeRings = Effect.fnUntraced(function* (graph: LayoutGraph) {
 
 // What each outer node fans out from: the node at the other end of its
 // heaviest link to one nearer the focus, which may be the focus itself.
-const parentsOf = (graph: LayoutGraph) =>
+export const parentsOf = (graph: LayoutGraph) =>
   Effect.sync(() => {
     const nodes = new Map(graph.nodes.map((node) => [node.id, node]))
     const parents = new Map<string, { node: LayoutNode; weight: number }>()
@@ -265,8 +269,8 @@ const placeOuter = Effect.fnUntraced(function* (
   const away = new Map<string, number>()
   if (outer.length === 0) return { angle, away }
   const largest = yield* largestOf(outer)
-  const gap = 2 * largest + OUTER_GAP
   const floor = edge + RING_GAP + largest
+  const gap = Math.max(2 * largest + OUTER_GAP, OUTER_SPACING * floor)
   // More rows as a ring at the floor would crowd, until they take more room
   // than a wider ring would.
   const rows = Math.max(

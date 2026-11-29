@@ -490,6 +490,32 @@ const tooltip = () => {
   return el === null || el.hasAttribute("hidden") ? undefined : el.textContent
 }
 
+// Among more nodes than are all labelled, far out to the right.
+const crowded = (graphFocus: typeof focus) => {
+  const [, held] = nodes
+  if (!graphFocus || !held) return undefined
+  const crowd = Array.from({ length: 301 }, (_, index): MapNode => ({
+    ...held,
+    id: `stock:CROWD${index}`,
+    labelled: false,
+    inside: undefined,
+  }))
+  mocks.layout = {
+    ...LAYOUT,
+    positions: {
+      ...LAYOUT.positions,
+      ...Object.fromEntries(crowd.map(({ id }) => [id, { x: 400, y: 0 }])),
+    },
+  }
+  return {
+    ...graphFocus,
+    graph: {
+      ...graphFocus.graph,
+      nodes: [...graphFocus.graph.nodes, ...crowd],
+    },
+  }
+}
+
 describe("HolderMapGraph's drawing", () => {
   test("is one group named by what it draws, its nodes named by their tooltips", async () => {
     await render(true)
@@ -532,6 +558,44 @@ describe("HolderMapGraph's drawing", () => {
       expect(ring()?.getAttribute("vector-effect")).toBeNull()
       expect(onScreen(nodeOf(TRUE)).scale).toBeCloseTo(1)
     }
+  })
+
+  test("draws each kind in its shape, an Off list one's outline in px", async () => {
+    const [centre, , left] = nodes
+    if (!focus || !centre || !left) throw new Error("no nodes")
+    const bank: MapNode = { ...centre, id: "bank", kind: "custodian" }
+    const gone: MapNode = { ...left, id: "gone", kind: "holder", radius: 20 }
+    mocks.layout = {
+      rings: [],
+      positions: Object.fromEntries(
+        [...nodes, bank, gone].map(({ id }, n) => [id, { x: 100 * n, y: 0 }])
+      ),
+    }
+    await render(true, {
+      ...focus,
+      graph: { ...focus.graph, nodes: [...nodes, bank, gone] },
+    })
+    const shapeOf = (id: string) => nodeOf(id).querySelector("svg > *")
+    const cornersOf = (id: string) =>
+      shapeOf(id)?.getAttribute("points")?.split(" ").length
+    expect(shapeOf(BSDE)?.tagName).toBe("circle")
+    expect([DJONI, "bank", "gone"].map(cornersOf)).toEqual([4, 6, 4])
+    const written = new Set<string | null>()
+    const observer = new MutationObserver((records) => {
+      for (const { attributeName } of records) written.add(attributeName)
+    })
+    observer.observe(nodeOf("gone"), { attributes: true, subtree: true })
+    for (const zoom of ["Zoom in", "Zoom out", "Zoom out"]) {
+      await press(zoom)
+      expect(onScreen(nodeOf("gone")).scale).toBeCloseTo(1)
+      const [, y] = (
+        shapeOf("gone")?.getAttribute("points")?.split(" ")[0] ?? ""
+      ).split(",")
+      expect(Number(y)).toBeCloseTo(-20 * drawn().zoom, 2)
+    }
+    observer.disconnect()
+    // No CSS property among them.
+    expect(written).toEqual(new Set(["viewBox", "points"]))
   })
 
   // A browser matches every style rule of the app again for an element whose
@@ -626,6 +690,27 @@ describe("HolderMapGraph under the mouse", () => {
     expect(tooltip()).toBeUndefined()
   })
 
+  test("picks by the edges of the dots' shapes", async () => {
+    mocks.layout = {
+      rings: [],
+      positions: {
+        [DJONI]: { x: 0, y: 0 },
+        [BSDE]: { x: 45, y: 45 },
+        [TRUE]: { x: 300, y: 0 },
+      },
+    }
+    await render(true)
+    // Off a side of DJONI's diamond, which a circle of its size would nearly
+    // reach, so BSDE's circle is nearer.
+    const { x, y } = onScreen(nodeOf(DJONI))
+    const by = 25 * drawn().zoom
+    await at("pointermove", { x: x + by, y: y + by })
+    expect(tooltip()).toContain("BSDE")
+    // As far off a corner of it, in DJONI.
+    await at("pointermove", { x: x + by, y })
+    expect(tooltip()).toContain("DJONI")
+  })
+
   test("labels and rings a node with no code while it is hovered", async () => {
     const bare = focus && {
       ...focus,
@@ -636,12 +721,12 @@ describe("HolderMapGraph under the mouse", () => {
         ),
       },
     }
-    await render(true, bare)
+    await render(true, crowded(bare))
     const ring = () => host.querySelector("[data-ring]")
     expect(shownTexts("label")).toEqual([DJONI])
     expect(ring()?.getAttribute("display")).toBe("none")
     await at("pointermove", onScreen(nodeOf(TRUE)))
-    expect(shownTexts("label")).toEqual([DJONI, TRUE])
+    expect(shownTexts("label")).toEqual([TRUE, DJONI])
     const { x } = LAYOUT.positions[TRUE] ?? {}
     expect(ring()?.getAttribute("transform")).toBe(
       `translate(${x} 0) scale(${1 / drawn().zoom})`
@@ -1904,7 +1989,7 @@ describe("HolderMapGraph's emphasis", () => {
 
   test("fades its label and its ring in, and out", async () => {
     holdFrames()
-    await render(true, bare)
+    await render(true, crowded(bare))
     const label = partOf("label", TRUE)
     const ring = host.querySelector("[data-ring]")
     const shownAs = (el: Element | null) =>
@@ -2017,12 +2102,12 @@ describe("HolderMapGraph's emphasis", () => {
     expect(lowered).toBeGreaterThan(0)
     expect(lowered).toBeLessThan(100)
     expect(opacity(partOf("label", ANI))).toBeCloseTo(
-      presence * (1 - 0.4 * (lowered / 100))
+      presence * (1 - 0.75 * (lowered / 100))
     )
     await settle()
     expect(nodeOf(ANI).getAttribute("opacity")).toBeNull()
     expect(loweredOf(nodeOf(ANI))).toBe(100)
-    expect(opacity(partOf("label", ANI))).toBeCloseTo(0.6)
+    expect(opacity(partOf("label", ANI))).toBeCloseTo(0.25)
     expect(loweredOf(nodeOf(DJONI))).toBe(0)
   })
 

@@ -6,21 +6,23 @@
 import { usePart } from "@ui-sdk/react/primitive"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
-import { memo } from "react"
+import { memo, type SVGAttributes } from "react"
 
 import { mapCanvas } from "./map-canvas"
 import { LOWERED } from "./map-emphasis"
 import { DOT, PLACED } from "./map-paint"
 import {
-  OFF_LIST_OPACITY,
+  GROUND,
+  LINK_COLOR,
+  type DotLook,
   type Scene,
   type SceneNode,
-  SURFACE,
 } from "./map-scene"
+import { pointsOf } from "./map-shape"
 
-// An Off list dot's ring: 12 dashes round it, whatever its size. Its stroke
-// scales with it, so a frame writes its radius (map-paint.ts).
-const RING_DASHES = {
+// An Off list dot's outline: 12 dashes round it, whatever its size. Its stroke
+// scales with it, so a frame writes its size (map-paint.ts).
+const OUTLINE_DASHES = {
   pathLength: 24,
   strokeDasharray: "1 1",
   strokeLinecap: "round",
@@ -30,7 +32,7 @@ const RING_DASHES = {
 // the links under it.
 const dotFill = (color: string) =>
   Effect.succeed(
-    `color-mix(in srgb, ${SURFACE} calc(0.6 * var(${LOWERED}, 0%)), ${color})`
+    `color-mix(in srgb, ${GROUND} calc(0.6 * var(${LOWERED}, 0%)), ${color})`
   )
 
 // The colour of a code inside its dot: a filled dot's turns from dark to light
@@ -42,35 +44,48 @@ const codeFill = (node: SceneNode) =>
       : node.color
   )
 
-function Dot({ node }: { node: SceneNode }) {
-  const color = Effect.runSync(dotFill(node.color))
-  if (node.look === "off list")
-    return (
-      <circle
-        fill={SURFACE}
-        stroke={color}
-        strokeOpacity={OFF_LIST_OPACITY + 0.2}
-        strokeWidth={1.5}
-        {...RING_DASHES}
-      />
-    )
-  return node.look === "outlined" ? (
-    <circle
-      r={DOT}
-      vectorEffect="non-scaling-stroke"
-      fill={SURFACE}
-      stroke={color}
-      strokeWidth={2}
-    />
-  ) : (
-    <circle
-      r={DOT}
-      vectorEffect="non-scaling-stroke"
-      fill={color}
-      stroke={SURFACE}
-      strokeWidth={1}
-    />
+// How each look is drawn in `color`. A dot's outline keeps its width as the
+// dot, drawn at `DOT`, is scaled.
+const strokeOf = (look: DotLook, color: string) =>
+  Effect.sync((): SVGAttributes<SVGElement> => {
+    if (look === "off list")
+      return {
+        fill: GROUND,
+        stroke: color,
+        strokeOpacity: 0.7,
+        strokeWidth: 2,
+        ...OUTLINE_DASHES,
+      }
+    return look === "outlined"
+      ? {
+          fill: GROUND,
+          stroke: color,
+          strokeWidth: 2,
+          vectorEffect: "non-scaling-stroke",
+        }
+      : {
+          fill: color,
+          stroke: GROUND,
+          strokeWidth: 1,
+          vectorEffect: "non-scaling-stroke",
+        }
+  })
+
+// Round (0, 0). One of no `radius` has its size written by the painter.
+export function Dot({
+  shape,
+  look,
+  color,
+  radius,
+}: Pick<SceneNode, "shape" | "look" | "color"> & {
+  radius: number | undefined
+}) {
+  const stroke = Effect.runSync(
+    Effect.flatMap(dotFill(color), (fill) => strokeOf(look, fill))
   )
+  if (shape === "circle") return <circle r={radius} {...stroke} />
+  const points = radius === undefined ? undefined : pointsOf(shape, radius)
+  return <polygon points={points} {...stroke} />
 }
 
 // Keeps its element, and the focus on it, from one scene to the next.
@@ -85,7 +100,12 @@ const Node = memo(function Node({ node }: { node: SceneNode }) {
       children: (
         // A frame writes its `viewBox` (map-paint.ts).
         <svg width={PLACED} height={PLACED} overflow="visible">
-          <Dot node={node} />
+          <Dot
+            shape={node.shape}
+            look={node.look}
+            color={node.color}
+            radius={node.look === "off list" ? undefined : DOT}
+          />
         </svg>
       ),
     },
@@ -121,13 +141,12 @@ const Circles = memo(function Circles({ scene }: { scene: Scene }) {
 
 const Links = memo(function Links({ scene }: { scene: Scene }) {
   return (
-    <g aria-hidden fill="none" strokeLinecap="round">
+    <g aria-hidden fill="none" stroke={LINK_COLOR}>
       <Leavers of="link" />
       {scene.links.map((link) => (
         <line
           key={link.id}
           data-link={link.id}
-          stroke={link.color}
           strokeDasharray={link.dashed ? "3 3" : undefined}
           vectorEffect="non-scaling-stroke"
         />
@@ -135,6 +154,14 @@ const Links = memo(function Links({ scene }: { scene: Scene }) {
     </g>
   )
 })
+
+// Round a text, to be read over the links.
+const HALO = {
+  stroke: GROUND,
+  strokeWidth: 3,
+  strokeLinejoin: "round",
+  paintOrder: "stroke",
+} as const
 
 // In a layer of their own, moved with the world but not zoomed.
 function Texts({ scene }: { scene: Scene }) {
@@ -156,14 +183,7 @@ function Texts({ scene }: { scene: Scene }) {
 const TextRows = memo(function TextRows({ scene }: { scene: Scene }) {
   return (
     <>
-      <g
-        fontSize={11}
-        fill="var(--text-muted)"
-        stroke={SURFACE}
-        strokeWidth={3}
-        strokeLinejoin="round"
-        paintOrder="stroke"
-      >
+      <g fontSize={11} fill="var(--text-muted)" {...HALO}>
         <Leavers of="caption" />
         {scene.rings.map(({ id, label }) => (
           <text key={id} data-caption={id}>
@@ -179,6 +199,7 @@ const TextRows = memo(function TextRows({ scene }: { scene: Scene }) {
               <text
                 key={node.id}
                 data-code={node.id}
+                fontSize={node.focus ? 14 : undefined}
                 fill={Effect.runSync(codeFill(node))}
               >
                 {node.code}
@@ -186,9 +207,10 @@ const TextRows = memo(function TextRows({ scene }: { scene: Scene }) {
             )
         )}
       </g>
-      <g fontSize={11} fontWeight={550} fill="var(--text-primary)">
+      <g fontSize={13} fontWeight={550} fill="var(--text-primary)" {...HALO}>
         <Leavers of="label" />
-        {scene.nodes.map((node) => (
+        {/* The focus's over its neighbours', and theirs over the rest. */}
+        {[...scene.nodes].reverse().map((node) => (
           <text key={node.id} data-label={node.id}>
             {node.label}
           </text>

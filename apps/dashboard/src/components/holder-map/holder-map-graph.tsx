@@ -16,7 +16,7 @@ import {
 } from "@ui-sdk/react/collapsible"
 import { Effect } from "effect"
 import {
-  type CSSProperties,
+  type ComponentProps,
   type RefObject,
   useEffect,
   useMemo,
@@ -34,19 +34,18 @@ import { kFocus, kTooltip } from "@/components/k/styles"
 import type { HolderMapView } from "@/lib/holder-map"
 import {
   type LegendEntry,
-  type LinkMove,
   type Refocus,
   shownNodes,
 } from "@/lib/holder-map-graph"
 import { fitExtent, type Layout } from "@/lib/holder-map-layout"
 
-import { MapDrawing } from "./map-drawing"
+import { Dot, MapDrawing } from "./map-drawing"
 import {
-  CUSTODIAN_COLOR,
+  KIND_COLOR,
+  KIND_SHAPE,
   mapScene,
-  MOVE_COLOR,
+  OFF_LIST_COLOR,
   ORIGIN_COLOR,
-  STOCK_COLOR,
 } from "./map-scene"
 import { useHolderMapLayout } from "./use-holder-map-layout"
 import { useMapCanvas } from "./use-map-canvas"
@@ -326,39 +325,45 @@ export function HolderMapGraph({
   )
 }
 
-const SWATCH: Record<string, CSSProperties> = {
-  stock: { background: STOCK_COLOR },
-  holder: { background: "var(--text-secondary)" },
-  custodian: { background: CUSTODIAN_COLOR },
-  "5%": { background: "var(--text-secondary)" },
-  "1%": { border: "2px solid var(--text-secondary)" },
-  local: { background: ORIGIN_COLOR.local },
-  foreign: { background: ORIGIN_COLOR.foreign },
-  mixed: { background: ORIGIN_COLOR.mixed },
-  unknown: { background: ORIGIN_COLOR.unknown },
-}
+type Swatch = Pick<ComponentProps<typeof Dot>, "shape" | "look" | "color">
 
-// A move's swatch is a short stroke, as its link is drawn: Off list's
-// dashed.
-const MOVE_SWATCH = Object.fromEntries(
-  Object.entries(MOVE_COLOR).map(([move, color]) => [
-    move,
-    move === "off list"
-      ? {
-          height: 2,
-          width: 12,
-          background: `repeating-linear-gradient(90deg, ${color} 0 3px, transparent 3px 5px)`,
-        }
-      : { height: 3, width: 12, borderRadius: 2, background: color },
-  ])
-) as Record<LinkMove, CSSProperties>
+const HOLDER = {
+  shape: KIND_SHAPE.holder,
+  look: "filled",
+  // Of no one origin.
+  color: "var(--text-secondary)",
+} as const
+
+const SWATCH: Record<string, Swatch> = {
+  stock: {
+    shape: KIND_SHAPE.stock,
+    look: "filled",
+    color: KIND_COLOR.stock,
+  },
+  holder: HOLDER,
+  broker: {
+    shape: KIND_SHAPE.broker,
+    look: "filled",
+    color: KIND_COLOR.broker,
+  },
+  "custodian bank": {
+    shape: KIND_SHAPE["custodian bank"],
+    look: "filled",
+    color: KIND_COLOR["custodian bank"],
+  },
+  "5%": HOLDER,
+  "1%": { ...HOLDER, look: "outlined" },
+  "off list": { ...HOLDER, look: "off list", color: OFF_LIST_COLOR },
+  local: { ...HOLDER, color: ORIGIN_COLOR.local },
+  foreign: { ...HOLDER, color: ORIGIN_COLOR.foreign },
+  mixed: { ...HOLDER, color: ORIGIN_COLOR.mixed },
+  unknown: { ...HOLDER, color: ORIGIN_COLOR.unknown },
+}
 
 const LEGEND_NOTE: Partial<Record<string, string>> = {
   stock: "code inside",
-  holder: "KSEI type inside, size by stake",
-  custodian: "broker code inside, links by shares held",
-  "5%": "filled",
-  "1%": "outlined",
+  holder: "size by stake",
+  broker: "code inside",
 }
 
 // Open or folded as it starts until the reader says.
@@ -401,19 +406,13 @@ function Legend({
               key={`${entry.kind} ${entry.key}`}
               className="flex items-center gap-2"
             >
-              <span
+              <svg
                 aria-hidden
-                className="grid w-3 shrink-0 place-items-center"
+                viewBox="-8 -8 16 16"
+                className="size-4 shrink-0"
               >
-                {entry.kind === "move" ? (
-                  <span style={MOVE_SWATCH[entry.key]} />
-                ) : (
-                  <span
-                    className="size-2.5 rounded-full"
-                    style={SWATCH[entry.key]}
-                  />
-                )}
-              </span>
+                {SWATCH[entry.key] && <Dot {...SWATCH[entry.key]} radius={6} />}
+              </svg>
               <span>
                 {entry.label}
                 {LEGEND_NOTE[entry.key] && (

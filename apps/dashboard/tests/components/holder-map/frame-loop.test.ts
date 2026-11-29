@@ -149,6 +149,7 @@ const sized = (size: number): Scene => ({
     y: 0,
     radius: 10,
     minRadius: 0,
+    shape: "circle" as const,
     look: "filled",
     color: "red",
     code: undefined,

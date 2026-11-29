@@ -8,7 +8,6 @@ import type { MapLink, MapNode } from "@/lib/holder-map-graph"
 
 type Focus = NonNullable<HolderMapView["focus"]>
 
-const MOVES = ["unchanged", "up", "down", "new", "transfer"] as const
 const ORIGINS = ["local", "foreign", "mixed", undefined] as const
 
 const codeOf = (at: number) =>
@@ -53,7 +52,7 @@ export function hub(size: number, which: 0 | 1): Focus {
       issuerName: `FOCUS ${which} Tbk`,
       label: focusCode,
       inside: focusCode,
-      radius: 26,
+      radius: 34,
       focus: true,
       hop: 0,
       labelled: true,
@@ -70,10 +69,9 @@ export function hub(size: number, which: 0 | 1): Focus {
       hop: 1,
       name: `HOLDER NUMBER ${key(at)} PT`,
       label: `HOLDER NUMBER ${key(at)}`,
-      inside: "CP",
       band: at % 3 === 0 ? "5%" : "1%",
       origin: ORIGINS[at % 4],
-      radius: 5 + (at % 9),
+      radius: 14 + (at % 9),
       stakeHundredths,
       labelled: true,
       offList,
@@ -85,7 +83,7 @@ export function hub(size: number, which: 0 | 1): Focus {
       band: at % 3 === 0 ? "5%" : "1%",
       stakeHundredths,
       width: 0.5 + stakeHundredths / 400,
-      move: offList ? "off list" : MOVES[at % MOVES.length],
+      kind: offList ? "off list" : "holding",
     })
   }
   const hold = (holder: number, stock: number) =>
@@ -96,7 +94,7 @@ export function hub(size: number, which: 0 | 1): Focus {
       band: "1%",
       stakeHundredths: 150,
       width: 1,
-      move: MOVES[stock % MOVES.length],
+      kind: "holding",
     })
   for (let at = 0; at < stocks; at++) {
     const code = codeOf(key(at))
@@ -108,7 +106,7 @@ export function hub(size: number, which: 0 | 1): Focus {
       issuerName: `ISSUER ${code} Tbk`,
       label: code,
       inside: code,
-      radius: 8,
+      radius: 18,
     })
     hold((at + which * 7) % holders, at)
     if (at % 5 === 0) hold((at * 13 + 5) % holders, at)
