@@ -1,7 +1,7 @@
 // Market Bubbles' map (spec apinrdw/kumora#780): the canvas painted each
 // frame, and over it a link per bubble and a button per sector label, which the
-// pointer goes through. They are one tab stop, placed only as a recompute comes;
-// a frame writes nothing but the canvas.
+// pointer goes through. They are one tab stop, named and placed only as a
+// recompute comes; a frame writes nothing but the canvas.
 // Decision: the bubble map is a canvas with ui-sdk nodes over it
 // (apps/dashboard/docs/adr/0145-the-bubble-map-is-a-canvas-with-ui-sdk-nodes-over-it.md)
 import {
@@ -16,7 +16,9 @@ import type { TooltipController } from "@ui-sdk/core/tooltip"
 import type { SectorName, StockCode } from "@workspace/relay"
 import { Effect } from "effect"
 
-import type { BubbleFigures } from "@/lib/bubbles"
+import type { BubbleFigures, BubbleView } from "@/lib/bubbles"
+
+import { DEFAULT_VIEW } from "@/lib/market-bubbles-search"
 
 import { labelUnder, type LabelBox, type SectorLabel } from "./bubble-labels"
 import { makeBubblePainter } from "./bubble-painter"
@@ -28,6 +30,7 @@ import {
   type Room,
 } from "./bubble-physics"
 import { makeBubblePointer } from "./bubble-pointer"
+import { bubbleName } from "./bubble-tip"
 
 type MapOptions = {
   // The search, as a code would contain it; "" for none.
@@ -51,6 +54,7 @@ type MapState = {
 interface Picture {
   readonly targets: ReadonlyArray<BubbleTarget>
   readonly labels: ReadonlyMap<SectorName, SectorLabel>
+  readonly view: BubbleView
 }
 
 type NodeProps =
@@ -63,12 +67,36 @@ interface Centre {
 }
 
 const NO_SIZE: Room = { width: 0, height: 0 }
-const NOTHING: Picture = { targets: [], labels: new Map() }
+const NOTHING: Picture = { targets: [], labels: new Map(), view: DEFAULT_VIEW }
 
-const box = (left: number, top: number, width: number, height: number) =>
-  Effect.succeed(
-    `left:${Math.round(left)}px;top:${Math.round(top)}px;width:${Math.round(width)}px;height:${Math.round(height)}px`
+// Places a bubble's link (bubble-nodes.tsx), as a shape's corners.
+const placeLink = (link: Element, { x, y, targetR: r }: Body) =>
+  Effect.sync(() =>
+    link
+      .querySelector("polyline")
+      ?.setAttribute(
+        "points",
+        [x - r, y - r, x + r, y + r].map(Math.round).join(" ")
+      )
   )
+
+const placeLabel = (
+  button: HTMLElement,
+  { left, top, right, bottom }: LabelBox
+) =>
+  Effect.sync(() => {
+    button.style.cssText = `left:${left}px;top:${top}px;width:${right - left}px;height:${bottom - top}px`
+  })
+
+// Names a bubble's link by its code and figures.
+const nameLink = Effect.fnUntraced(function* (
+  link: Element,
+  figures: BubbleFigures,
+  view: BubbleView
+) {
+  const text = link.querySelector("title")?.firstChild
+  if (text) text.nodeValue = yield* bubbleName(figures, view)
+})
 
 // The largest and the smallest of the bubbles.
 const extremes = (targets: ReadonlyArray<BubbleTarget>) =>
@@ -143,18 +171,19 @@ export const bubbleMap = definePrimitive({
 
     // Writes where each node is, for a screen reader's outline of it.
     const place = () => {
-      for (const [key, el] of nodes) {
-        const body = bodies.get(key)
-        const label = boxOf(key)
-        if (body !== undefined) {
-          const { x, y, targetR: r } = body
-          el.style.cssText = Effect.runSync(box(x - r, y - r, 2 * r, 2 * r))
-        } else if (label !== undefined) {
-          const { left, top, right, bottom } = label
-          el.style.cssText = Effect.runSync(
-            box(left, top, right - left, bottom - top)
-          )
-        }
+      for (const body of bodies.values()) {
+        const link = nodes.get(body.code)
+        if (link) Effect.runSync(placeLink(link, body))
+      }
+      for (const label of boxes) {
+        const button = nodes.get(label.sector)
+        if (button) Effect.runSync(placeLabel(button, label))
+      }
+    }
+    const name = () => {
+      for (const { code, figures } of picture.targets) {
+        const link = nodes.get(code)
+        if (link) Effect.runSync(nameLink(link, figures, picture.view))
       }
     }
 
@@ -196,10 +225,9 @@ export const bubbleMap = definePrimitive({
     }
 
     const open = (code: StockCode, newTab: boolean) => {
-      const link = nodes.get(code)
-      if (!newTab) context.options().onPick?.(code)
-      else if (link instanceof HTMLAnchorElement)
-        window.open(link.href, "_blank", "noopener")
+      if (!newTab) return context.options().onPick?.(code)
+      const href = nodes.get(code)?.getAttribute("href")
+      if (href) window.open(href, "_blank", "noopener")
     }
 
     const pointer = Effect.runSync(
@@ -268,6 +296,7 @@ export const bubbleMap = definePrimitive({
       draw(next: Picture) {
         picture = next
         ends = Effect.runSync(extremes(next.targets))
+        name()
         retarget()
         const before = context.store.get().active
         activate()
@@ -389,7 +418,7 @@ export const bubbleMap = definePrimitive({
       },
       bind: (el, { api }) => api.run(el),
     }),
-    // A native link or button. `place` writes its style.
+    // A native link, in SVG, or button. `place` and `name` write the rest of it.
     node: slot<NodeProps>({
       props: { kind: "string", value: "string" },
       bind: (el, part) => {

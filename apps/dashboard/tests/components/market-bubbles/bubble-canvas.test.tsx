@@ -129,7 +129,8 @@ const settle = async (bubbles?: ReadonlyArray<BubbleFigures>) => {
 const frame = () => host.querySelector<HTMLElement>("[role=group]")!
 const surface = () => host.querySelector("canvas")!
 const link = (code: string) =>
-  host.querySelector<HTMLAnchorElement>(`a[data-node="${code}"]`)!
+  host.querySelector<HTMLElement>(`a[data-node="${code}"]`)!
+const nameOf = (code: string) => link(code).querySelector("title")?.textContent
 const label = (sector: string) =>
   host.querySelector<HTMLButtonElement>(`button[data-node="${sector}"]`)!
 const focused = () =>
@@ -139,6 +140,14 @@ const focused = () =>
 
 // Where a node was placed, in the frame.
 const placeOf = (el: HTMLElement) => {
+  const points = el.querySelector("polyline")?.getAttribute("points")
+  if (points) {
+    const [left = 0, top = 0, right = 0, bottom = 0] = points
+      .split(" ")
+      .map(Number)
+    const [width, height] = [right - left, bottom - top]
+    return { x: left + width / 2, y: top + height / 2, width, height }
+  }
   const [left = 0, top = 0, width = 0, height = 0] = [
     el.style.left,
     el.style.top,
@@ -251,11 +260,11 @@ describe("the nodes", () => {
 
   test("each bubble is a link to its code, named by it and its figures", async () => {
     expect(link("AAAA").getAttribute("href")).toBe("/market-live?code=AAAA")
-    expect(link("AAAA").getAttribute("aria-label")).toBe(
+    expect(nameOf("AAAA")).toBe(
       "AAAA −2.00%, Price 9,000, Value (5m) Rp100.00 B, Volume 1,000 lots, Frequency 20, Buy/Sell delta +100.00%, Change (5m) +1.50%"
     )
     await draw([figuresOf("AAAA", 200), ...MARKET.slice(1)])
-    expect(link("AAAA").getAttribute("aria-label")).toContain("Rp200.00 B")
+    expect(nameOf("AAAA")).toContain("Rp200.00 B")
   })
 
   test("each sector is a group named by its name, total and %, with a label button", () => {
@@ -489,9 +498,9 @@ describe("the pointer", () => {
       })
     expect(onPick).toHaveBeenCalledTimes(1)
     expect(openTab.mock.calls.map(([href]) => String(href))).toEqual([
-      link("AAAA").href,
-      link("AAAA").href,
-      link("AAAA").href,
+      "/market-live?code=AAAA",
+      "/market-live?code=AAAA",
+      "/market-live?code=AAAA",
     ])
   })
 

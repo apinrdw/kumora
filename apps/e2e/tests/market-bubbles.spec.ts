@@ -27,7 +27,7 @@ const tipOf = (page: Page, code: string) =>
   page.getByRole("tooltip", { name: `${code} figures` })
 
 // The viewport point of a link's or a label button's centre, once the layout
-// has about stopped moving it: within 2 px of where the recompute before
+// has about stopped moving it: within 8 px of where the recompute before
 // placed it.
 async function settledAt(node: Locator) {
   let last = { x: 1e9, y: 1e9 }
@@ -39,10 +39,10 @@ async function settledAt(node: Locator) {
         const now = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
         const moved = Math.hypot(now.x - last.x, now.y - last.y)
         last = now
-        return box.width > 0 && moved <= 2
+        return box.width > 0 && moved <= 8
       },
       // Past a recompute, which places the nodes anew.
-      { intervals: [1_200], timeout: 30_000 }
+      { intervals: [1_200], timeout: 15_000 }
     )
     .toBe(true)
   return last

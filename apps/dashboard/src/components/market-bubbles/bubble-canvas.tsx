@@ -60,6 +60,7 @@ export function BubbleCanvas({
     () => ({
       targets: Effect.runSync(targetsOf(bubbles, sectors, view)),
       labels: Effect.runSync(sectorLabels(bubbles, sectors, view)),
+      view,
     }),
     [bubbles, sectors, view]
   )
@@ -81,7 +82,6 @@ export function BubbleCanvas({
             bubbles={bubbles}
             sectors={sectors}
             labels={picture.labels}
-            view={view}
             hrefOf={hrefOf}
           />
         </>

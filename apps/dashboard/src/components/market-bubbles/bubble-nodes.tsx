@@ -1,6 +1,6 @@
 // Market Bubbles' nodes (spec apinrdw/kumora#780, "Nodes"): what a keyboard or
 // a screen reader reaches of the map, invisible over its canvas. The pointer
-// goes through them, and the map places them (bubble-map.ts).
+// goes through them, and the map names the links and places each (bubble-map.ts).
 // Decision: the bubble map is a canvas with ui-sdk nodes over it
 // (apps/dashboard/docs/adr/0145-the-bubble-map-is-a-canvas-with-ui-sdk-nodes-over-it.md)
 import { usePart } from "@ui-sdk/react/primitive"
@@ -14,13 +14,10 @@ import { Effect } from "effect"
 import { memo, useMemo } from "react"
 
 import { sectorOf, type SectorLookup } from "@/lib/bubble-sectors"
-import type { BubbleFigures, BubbleView } from "@/lib/bubbles"
+import type { BubbleFigures } from "@/lib/bubbles"
 
 import type { SectorLabel } from "./bubble-labels"
 import { bubbleMap } from "./bubble-map"
-import { bubbleName } from "./bubble-tip"
-
-const NODE = "absolute outline-none"
 
 // Each shown sector's bubbles, in the market's order of sectors and by code:
 // an order the figures don't change, so a recompute moves no element.
@@ -41,13 +38,13 @@ const groupsOf = Effect.fnUntraced(function* (
     )
 })
 
+// In SVG, as its name is then a text and its place a shape's points: the map
+// writes both without a style to match, which at 900 links takes 18 ms.
 const BubbleLink = memo(function BubbleLink({
   code,
-  name,
   hrefOf,
 }: {
   code: StockCode
-  name: string
   hrefOf: (code: StockCode) => string
 }) {
   const href = useMemo(() => hrefOf(code), [hrefOf, code])
@@ -55,7 +52,16 @@ const BubbleLink = memo(function BubbleLink({
     bubbleMap,
     "node",
     { kind: "bubble", value: code },
-    { href, "aria-label": name, className: NODE },
+    {
+      href,
+      className: "outline-none",
+      children: (
+        <>
+          <title>{code}</title>
+          <polyline fill="none" />
+        </>
+      ),
+    },
     "a"
   )
 })
@@ -69,7 +75,11 @@ const LabelButton = memo(function LabelButton({
     bubbleMap,
     "node",
     { kind: "label", value: sector },
-    { type: "button", "aria-label": sector, className: NODE },
+    {
+      type: "button",
+      "aria-label": sector,
+      className: "absolute outline-none",
+    },
     "button"
   )
 })
@@ -78,13 +88,11 @@ export function BubbleNodes({
   bubbles,
   sectors,
   labels,
-  view,
   hrefOf,
 }: {
   bubbles: ReadonlyArray<BubbleFigures>
   sectors: SectorLookup
   labels: ReadonlyMap<SectorName, SectorLabel>
-  view: BubbleView
   hrefOf: (code: StockCode) => string
 }) {
   const groups = useMemo(
@@ -100,14 +108,11 @@ export function BubbleNodes({
           aria-label={`${sector}, ${labels.get(sector)?.figures.replace(" · ", ", ")}`}
         >
           <LabelButton sector={sector} />
-          {group.map((figures) => (
-            <BubbleLink
-              key={figures.code}
-              code={figures.code}
-              name={Effect.runSync(bubbleName(figures, view))}
-              hrefOf={hrefOf}
-            />
-          ))}
+          <svg role="presentation" className="absolute inset-0 size-full">
+            {group.map(({ code }) => (
+              <BubbleLink key={code} code={code} hrefOf={hrefOf} />
+            ))}
+          </svg>
         </div>
       ))}
     </div>

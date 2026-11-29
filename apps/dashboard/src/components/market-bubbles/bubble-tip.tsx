@@ -68,7 +68,7 @@ export function BubbleTooltip({
     >
       <TooltipContent<BubbleFigures>
         side="right"
-        align="start"
+        align="center"
         sideOffset={8}
         className="border-strong pointer-events-none w-[200px] rounded-md border bg-popover px-2.5 py-2 text-xs text-foreground shadow-popover"
         render={(props, { payload }) => (
