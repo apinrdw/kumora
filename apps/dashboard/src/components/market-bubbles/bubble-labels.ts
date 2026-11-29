@@ -21,6 +21,14 @@ export interface SectorLabel {
   readonly sign: number
 }
 
+// A sector label's two lines, in px, its gap to its cluster, and the least it
+// keeps to the canvas's top. The bubbles, and the pack, keep below the band they
+// leave for the top clusters' labels.
+export const LABEL_HEIGHT = 28
+export const LABEL_GAP = 4
+export const LABEL_EDGE = 2
+export const LABEL_BAND = LABEL_HEIGHT + LABEL_GAP
+
 // Where a sector label was last drawn, for a click.
 export interface LabelBox {
   readonly sector: SectorName

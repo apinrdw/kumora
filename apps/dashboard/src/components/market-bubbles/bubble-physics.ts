@@ -14,7 +14,7 @@ import {
 import { packSectors } from "@/lib/bubble-sectors"
 import { bubbleScale, type BubbleFigures } from "@/lib/bubbles"
 
-import type { BubbleLabels } from "./bubble-labels"
+import { LABEL_BAND, type BubbleLabels } from "./bubble-labels"
 
 // The map's size, in CSS px.
 export interface Room {
@@ -88,9 +88,6 @@ const GAP = 1.5
 const ANCHOR_EASE = 0.02
 const ANCHOR_PULL = 0.012
 const DAMPING = 0.75
-// Room above the bubbles for the top clusters' sector labels: two lines in
-// 28 px, 4 px over the cluster. The pack and the bubbles keep below it.
-const LABEL_BAND = 32
 
 // Settling a layout unseen. The live map's frame, pull against two passes of
 // collisions, never rests at All, nor does one of 30 passes: the pull pushes in

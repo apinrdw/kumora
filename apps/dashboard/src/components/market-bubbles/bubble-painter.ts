@@ -7,7 +7,13 @@ import { Effect } from "effect"
 
 import { LABEL_RADII } from "@/lib/bubbles"
 
-import type { LabelBox, SectorLabel } from "./bubble-labels"
+import {
+  LABEL_EDGE,
+  LABEL_GAP,
+  LABEL_HEIGHT,
+  type LabelBox,
+  type SectorLabel,
+} from "./bubble-labels"
 import { liftedCircle, type Body, type Room } from "./bubble-physics"
 
 // What a frame shows: the bodies, the smallest first, the sectors' labels, the
@@ -199,7 +205,7 @@ export const makeBubblePainter = Effect.fnUntraced(function* (
     for (const [sector, { x, top }] of clusterTops(list)) {
       const heading = labels.get(sector)
       if (heading === undefined) continue
-      const bottom = Math.max(30, top - 4)
+      const bottom = Math.max(LABEL_HEIGHT + LABEL_EDGE, top - LABEL_GAP)
       context.textAlign = "center"
       context.textBaseline = "bottom"
       context.font = `700 12px ${palette.font}`
@@ -221,7 +227,7 @@ export const makeBubblePainter = Effect.fnUntraced(function* (
         sector,
         left: x - half,
         right: x + half,
-        top: bottom - 28,
+        top: bottom - LABEL_HEIGHT,
         bottom,
       })
     }
