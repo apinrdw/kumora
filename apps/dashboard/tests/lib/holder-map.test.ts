@@ -79,6 +79,96 @@ const off = (
   percentageHundredths: 300,
 })
 
+describe("holderMapView, values", () => {
+  const BBCA = StockCode.make("BBCA")
+  const at = (code: string, close: number) => ({
+    code: StockCode.make(code),
+    close,
+  })
+  const valuesOf = (view: HolderMapView) =>
+    view.focus?.bands.map(({ holders, value }) => [
+      holders.map((holder) => [holder.code, holder.value]),
+      value,
+    ])
+  const nodeValues = (view: HolderMapView) =>
+    view.focus?.graph.nodes.map(({ name, value }) => [name, value])
+
+  it.effect(
+    "values each of a stock focus's holdings at its close, a 1% band's month's shares at the same one",
+    () =>
+      Effect.gen(function* () {
+        const view = yield* holderMapView({
+          ...read([link("5%", "A", 900), link("1%", "B", 200)]),
+          hops: [{ ...link("5%", "A", 600), code: BBCA }],
+          closes: [at("BBCA", 8_000), at("TRUE", 150)],
+          offList: [off("5%", "GONE", "2026-11-19")],
+        })
+        expect(valuesOf(view)).toEqual([
+          [[["TRUE", 135_000_000]], { sum: 135_000_000, without: 0 }],
+          [[["TRUE", 30_000_000]], { sum: 30_000_000, without: 0 }],
+        ])
+        // The focus and the stock a hop beyond are no holding, and an Off
+        // list holder's shares aren't known.
+        expect(nodeValues(view)).toEqual([
+          ["TRUE", undefined],
+          ["A", 135_000_000],
+          ["B", 30_000_000],
+          ["GONE", undefined],
+          ["BBCA", undefined],
+        ])
+      })
+  )
+
+  const ofHolder = (closes: HolderMapRead["closes"]): HolderMapRead => ({
+    ...read([
+      link("5%", "A", 900),
+      { ...link("5%", "A", 600), code: BBCA },
+      { ...link("5%", "A", 500), code: StockCode.make("ANTM") },
+      { ...link("1%", "A", 200), code: StockCode.make("BSDE") },
+    ]),
+    focus: { kind: "holder", key: HolderKey.make("A"), name: "A" },
+    hops: [{ ...link("5%", "B", 700), code: BBCA }],
+    closes,
+  })
+
+  it.effect(
+    "sums a holder focus's stocks that have a close, and counts the ones without",
+    () =>
+      Effect.gen(function* () {
+        const view = yield* holderMapView(
+          ofHolder([at("BBCA", 8_000), at("TRUE", 150)])
+        )
+        expect(valuesOf(view)).toEqual([
+          [
+            [
+              ["TRUE", 135_000_000],
+              ["BBCA", 4_800_000_000],
+              ["ANTM", undefined],
+            ],
+            { sum: 4_935_000_000, without: 1 },
+          ],
+          // None of the band's has one: no total.
+          [[["BSDE", undefined]], undefined],
+        ])
+        // A holder a hop beyond is valued in the stock its stake is of.
+        expect(nodeValues(view)).toContainEqual(["B", 5_600_000_000])
+      })
+  )
+
+  it.effect("has no values and no totals with no close", () =>
+    Effect.gen(function* () {
+      const view = yield* holderMapView(ofHolder([]))
+      expect(view.focus?.bands.map(({ value }) => value)).toEqual([
+        undefined,
+        undefined,
+      ])
+      expect(
+        view.focus?.graph.nodes.filter(({ value }) => value !== undefined)
+      ).toEqual([])
+    })
+  )
+})
+
 describe("holderMapView", () => {
   it.effect(
     "splits the links into the 5% band then the 1% band, each dated by its report",

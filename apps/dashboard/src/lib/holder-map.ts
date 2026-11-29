@@ -23,6 +23,7 @@ import {
   type MapGraph,
   type ShownMove,
   shownMoveOf,
+  valueOf,
 } from "./holder-map-graph"
 
 // A holding as the side panel lists it: a stock focus's holder, or a
@@ -38,6 +39,8 @@ export interface BandHolder extends MapHolder {
   // How many stocks a stock focus's holder is in, the focus with them;
   // undefined for a holder focus's stock.
   readonly stocks: number | undefined
+  // In rupiah; undefined when its stock has no close (`valueOf`).
+  readonly value: number | undefined
 }
 
 // One band's section of the side panel.
@@ -50,6 +53,9 @@ export interface BandSection {
   readonly holders: ReadonlyArray<BandHolder>
   // Their summed % × 100.
   readonly totalHundredths: number
+  // The values there are, summed, and how many holdings have none;
+  // undefined when none has one.
+  readonly value: { readonly sum: number; readonly without: number } | undefined
 }
 
 // A custodian focus's book: what it holds, for whom.
@@ -137,11 +143,24 @@ const shownOf = Effect.fnUntraced(function* (
   } satisfies MapHolder as MapHolder
 })
 
+// A band's values, summed.
+const totalOf = (holders: ReadonlyArray<Pick<BandHolder, "value">>) =>
+  Effect.sync((): BandSection["value"] => {
+    const values = holders.flatMap(({ value }) => value ?? [])
+    return values.length === 0
+      ? undefined
+      : {
+          sum: values.reduce((sum, value) => sum + value, 0),
+          without: holders.length - values.length,
+        }
+  })
+
 const section = Effect.fnUntraced(function* (
   band: Band,
   date: WibDate | undefined,
   links: ReadonlyArray<HolderMapLink>,
   issuers: ReadonlyMap<StockCode, string>,
+  closes: ReadonlyMap<StockCode, number>,
   stocks: ReadonlyMap<HolderKey, ReadonlySet<StockCode>> | undefined
 ) {
   const holders: Array<BandHolder> = []
@@ -150,6 +169,7 @@ const section = Effect.fnUntraced(function* (
       holders.push({
         ...(yield* shownOf(link, issuers)),
         stocks: stocks?.get(link.holder)?.size,
+        value: yield* valueOf(link, closes),
       })
   holders.sort(
     (a, b) =>
@@ -165,6 +185,7 @@ const section = Effect.fnUntraced(function* (
       (sum, { percentageHundredths }) => sum + percentageHundredths,
       0
     ),
+    value: yield* totalOf(holders),
   } satisfies BandSection as BandSection
 })
 
@@ -347,6 +368,7 @@ export const holderMapView = Effect.fnUntraced(function* (
   const issuers = new Map(
     read.issuers.map(({ code, issuerName }) => [code, issuerName])
   )
+  const closes = new Map(read.closes.map(({ code, close }) => [code, close]))
   const bands: Array<BandSection> = []
   if (focus.kind !== "custodian") {
     const stocks =
@@ -354,9 +376,9 @@ export const holderMapView = Effect.fnUntraced(function* (
         ? yield* stocksBy([...links, ...read.hops])
         : undefined
     if (day !== undefined)
-      bands.push(yield* section("5%", day, links, issuers, stocks))
+      bands.push(yield* section("5%", day, links, issuers, closes, stocks))
     if (month !== undefined)
-      bands.push(yield* section("1%", month, links, issuers, stocks))
+      bands.push(yield* section("1%", month, links, issuers, closes, stocks))
   }
   const earlier = [...offList].sort(
     (a, b) =>
@@ -380,6 +402,7 @@ export const holderMapView = Effect.fnUntraced(function* (
     custodians,
     custodianLinks: read.custodians,
     issuers,
+    closes,
   })
   return {
     day,

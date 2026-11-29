@@ -5,7 +5,7 @@ import { Effect } from "effect"
 
 import { percentChangeText, percentOf } from "@/components/stocks/holder-cells"
 import { KSEI_TYPE_LABELS } from "@/domain/holdings"
-import { lotsOfShares } from "@/lib/format"
+import { lotsOfShares, rupiah } from "@/lib/format"
 import {
   BAND_TITLE,
   type MapGraph,
@@ -78,7 +78,8 @@ const moveText = Effect.fnUntraced(function* (move: NodeMove) {
     : `${MOVE_LABEL[move.kind]} ${yield* percentChangeText(move.percentageChange)}`
 })
 
-// A node's holding: a holder's % of a stock, or a stock's held by a holder.
+// A node's holding: a holder's % of a stock, or a stock's held by a holder,
+// and what it is worth. The side panel names the day of its close.
 const stakeText = Effect.fnUntraced(function* (node: MapNode) {
   if (node.stakeHundredths === undefined || node.holding === undefined)
     return undefined
@@ -86,7 +87,10 @@ const stakeText = Effect.fnUntraced(function* (node: MapNode) {
     node.kind === "stock"
       ? `held by ${node.holding.holderName}`
       : `of ${node.holding.code}`
-  return `${yield* percentOf(node.stakeHundredths)} ${of}${node.offList ? " last" : ""}`
+  const stake = `${yield* percentOf(node.stakeHundredths)} ${of}${node.offList ? " last" : ""}`
+  return node.value === undefined
+    ? stake
+    : `${stake} · ${yield* rupiah(node.value)}`
 })
 
 // A listed holder's origin and KSEI type; none for a stock, a custodian or
@@ -105,7 +109,7 @@ const metaText = (node: MapNode) =>
         ].join(" · ")
   )
 
-// A node's tooltip: its name, its holding's stake, a holder's origin and
+// A node's tooltip: its name, its holding's stake and value, a holder's origin and
 // type, and its move.
 export const tooltipText = Effect.fnUntraced(function* (node: MapNode) {
   if (node.kind === "stock" && node.focus) return `${node.name} · focus stock`

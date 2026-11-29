@@ -24,6 +24,7 @@ const REST = {
   holding: undefined,
   stakeHundredths: undefined,
   shares: undefined,
+  value: undefined,
   focus: false,
   hop: 2,
   offList: false,

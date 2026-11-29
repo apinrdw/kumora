@@ -92,7 +92,7 @@ const viewOf = (
 
 const LONG = "PT SUMBER KEMAKMURAN NUSANTARA SENTOSA ABADI PERKASA"
 
-const stock = viewOf({
+const stockRead: Parameters<typeof viewOf>[0] = {
   focus: { kind: "stock", code: StockCode.make("TRUE"), issuerName: "TRINITI" },
   links: [
     held(LONG, "TRUE", 5_283),
@@ -116,9 +116,11 @@ const stock = viewOf({
   hops: [held("DJONI", "TLKM", 240), held("DJONI", "BSDE", 270)],
   custodians: [through("DJONI", "TRUE", "YP")],
   offList: [left("GONE", "TRUE")],
-})
+}
 
-const holder = viewOf({
+const stock = viewOf(stockRead)
+
+const holderRead: Parameters<typeof viewOf>[0] = {
   focus: { kind: "holder", key: HolderKey.make("DJONI"), name: "DJONI" },
   links: [
     held("DJONI", "TRUE", 695),
@@ -129,7 +131,9 @@ const holder = viewOf({
   custodians: [through("DJONI", "TRUE", "YP")],
   issuers: [{ code: StockCode.make("TRUE"), issuerName: "TRINITI Tbk" }],
   offList: [left("DJONI", "ASRI")],
-})
+}
+
+const holder = viewOf(holderRead)
 
 const custodian = viewOf({
   focus: {
@@ -322,6 +326,56 @@ describe("The side panel's ladder", () => {
       onMap("holder:FALLEN"),
       onMap("holder:MISSING"),
     ])
+  })
+})
+
+describe("The side panel's values", () => {
+  const close = (code: string, at: number) => ({
+    code: StockCode.make(code),
+    close: at,
+  })
+  const named = () =>
+    textOf(panel())?.match(/at the close of 20 Nov 2026/g)?.length ?? 0
+
+  test("show a stock focus's on each rung, the day named once", async () => {
+    await mount(
+      viewOf({ ...stockRead, closes: [close("TRUE", 150), close("TLKM", 9)] })
+    )
+    expect(textOf(rung("5% and above", "DJONI"))).toContain(
+      "in 3 stocks · 695 M shares · Rp104.25 B"
+    )
+    expect(textOf(rung("1% to 5%", "FALLEN"))).toContain(
+      "490 M shares · Rp73.5 B"
+    )
+    expect(tiles()[0]).toEqual(["5% and above", "64.88%", "3 holders"])
+    expect(named()).toBe(1)
+  })
+
+  test("sum a holder focus's on each tile, the stocks without one counted", async () => {
+    await mount(
+      viewOf({
+        ...holderRead,
+        closes: [close("TRUE", 150), close("TLKM", 2_800)],
+      })
+    )
+    expect(tiles()).toEqual([
+      ["5% and above", "Rp104.25 B", "1 stock"],
+      ["1% to 5%", "Rp672 B", "2 stocks, 1 without a close"],
+    ])
+    expect(textOf(rung("1% to 5%", "TLKM"))).toContain("240 M shares · Rp672 B")
+    expect(textOf(rung("1% to 5%", "BSDE"))).toMatch(/270 M shares$/)
+    expect(named()).toBe(1)
+  })
+
+  test("show no total on a tile of no close", async () => {
+    await mount(viewOf({ ...holderRead, closes: [close("TRUE", 150)] }))
+    expect(tiles()[1]).toEqual(["1% to 5%", "2", "stocks"])
+  })
+
+  test("show none with no close, and name no day for them", async () => {
+    await mount(holder)
+    expect(textOf(panel())).not.toContain("Rp")
+    expect(named()).toBe(0)
   })
 })
 
