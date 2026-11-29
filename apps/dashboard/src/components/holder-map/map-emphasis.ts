@@ -131,7 +131,11 @@ export const makeEmphasis = Effect.fnUntraced(function* (loop: FrameLoop) {
       const jump = was === undefined || (yield* jumps(was, scene, "emphasis"))
       const from = shown
       const to = yield* emphasisOf(scene, picked)
-      if (to === REST && from === REST) return
+      if (to === REST && from === REST) {
+        // One aimed at since the last frame has yet to step.
+        yield* ease.stop
+        return
+      }
       yield* ease.start((done) => {
         shown = Effect.runSync(blend(from, to, done))
         Effect.runSync(loop.paint)
