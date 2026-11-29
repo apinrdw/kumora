@@ -37,6 +37,10 @@ const mapOf = (
 const nodeOf = (map: Locator, name: string | RegExp) =>
   map.getByRole("button", { name })
 
+// Once the map has grown in, or morphed: nothing of it still fades.
+const atRest = (map: Locator) =>
+  expect(map.locator("[data-node][opacity], [data-leaving] > *")).toHaveCount(0)
+
 // The map's one tab stop.
 const tabStop = (map: Locator) => map.locator('[role="button"][tabindex="0"]')
 
@@ -872,9 +876,11 @@ test.describe.serial("Holder map", () => {
               )
             )
           )
+      await atRest(map)
       const before = await picture()
       await page.reload()
       await expect(map).toBeVisible()
+      await atRest(map)
       expect(await picture()).toEqual(before)
 
       const telkom = nodeOf(map, /^TLKM · /)
@@ -936,12 +942,13 @@ test.describe.serial("Holder map", () => {
       )
     })
 
-    test("zooms by wheel, pinch and key, and drags from a node a press in place refocuses on", async ({
+    test("zooms by wheel, pinch and key, and drags from empty map, a press in place on a node refocusing", async ({
       page,
     }) => {
       await page.goto(`${HOLDER_MAP}?stock=BSDE&day=2026-11-20`)
       const map = mapOf(page, "BSDE", 7, 4, "1 other stock")
       await expect(map).toBeVisible()
+      await atRest(map)
       // A ring stock's code, printed inside its dot.
       const code = map
         .locator("text", { hasText: /^TLKM$/ })
@@ -1067,12 +1074,13 @@ test.describe.serial("Holder map", () => {
       await expect(tooltip).toBeHidden()
       await expect(page).toHaveURL(/stock=BSDE/)
 
-      // A drag from the node pans the map, and its click refocuses nothing.
+      // A drag from empty map pans it.
       const dragged = { x: fitted.x + 40, y: fitted.y + 10 }
-      await point(fitted)
+      const corner = { x: width - 60, y: height - 30 }
+      await point(corner)
       await page.mouse.down()
-      const end = await onPage(dragged)
-      await page.mouse.move(end.x, end.y, { steps: 4 })
+      const to = await onPage({ x: corner.x + 40, y: corner.y + 10 })
+      await page.mouse.move(to.x, to.y, { steps: 4 })
       await page.mouse.up()
       await near(dragged)
       await expect(page).toHaveURL(/stock=BSDE/)
@@ -1095,6 +1103,7 @@ test.describe.serial("Holder map", () => {
       await near(dragged)
 
       // A press that moves within the click slop refocuses.
+      const end = await onPage(dragged)
       await point(dragged)
       await page.mouse.down()
       await page.mouse.move(end.x + 2, end.y + 1)
@@ -1102,6 +1111,122 @@ test.describe.serial("Holder map", () => {
       await expect(page).toHaveURL(
         /\/holder-map\?(?=.*stock=TLKM)(?=.*day=2026-11-20)/
       )
+    })
+
+    test("drags a node with its fan, keeps it through the Off list toggle, and fits it back", async ({
+      page,
+    }) => {
+      await page.goto(`${HOLDER_MAP}?stock=BSDE&day=2026-11-20`)
+      const map = mapOf(page, "BSDE")
+      await expect(map).toBeVisible()
+      await atRest(map)
+      const telkom = nodeOf(map, /^TLKM · /)
+      // The holder TLKM fans out from: its one link's other end.
+      const [link] = await map
+        .locator('[data-link*="stock:TLKM"]')
+        .evaluateAll((links) =>
+          links.map((each) => each.getAttribute("data-link") ?? "")
+        )
+      const holder = map.locator(
+        `[data-node="${link?.split("->").find((end) => end !== "stock:TLKM")}"]`
+      )
+      const centreOf = async (node: Locator) => {
+        const box = await node.boundingBox()
+        if (box === null) throw new Error("not drawn")
+        return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+      }
+      type Point = Awaited<ReturnType<typeof centreOf>>
+      const isAt = (node: Locator, to: Point) =>
+        expect
+          .poll(async () => {
+            const { x, y } = await centreOf(node)
+            return Math.hypot(x - to.x, y - to.y)
+          })
+          .toBeLessThan(2)
+      const by = ({ x, y }: Point, dx: number, dy: number) => ({
+        x: x + dx,
+        y: y + dy,
+      })
+      const homes = {
+        holder: await centreOf(holder),
+        telkom: await centreOf(telkom),
+        focus: await centreOf(nodeOf(map, /^BSDE · /)),
+      }
+
+      // The holder is under the pointer, its stock after it.
+      const to = by(homes.holder, -70, 50)
+      await page.mouse.move(homes.holder.x, homes.holder.y)
+      await page.mouse.down()
+      await page.mouse.move(to.x, to.y, { steps: 8 })
+      await isAt(holder, to)
+      await isAt(telkom, by(homes.telkom, -70, 50))
+      await isAt(nodeOf(map, /^BSDE · /), homes.focus)
+      // A wheel holds it there.
+      await page.mouse.wheel(0, -100)
+      await isAt(holder, to)
+      await page.mouse.wheel(0, 100)
+      await isAt(holder, to)
+      await page.mouse.up()
+      await isAt(holder, to)
+      await expect(page).toHaveURL(/stock=BSDE/)
+      await expect(page.getByRole("tooltip")).toBeVisible()
+      // Its place takes a hover, and its old one none.
+      await page.mouse.move(to.x + 2, to.y)
+      await expect(page.getByRole("tooltip")).toBeVisible()
+
+      // The Off list's toggle refits the map, and leaves it where it is.
+      const placeOf = async () => {
+        const viewBox = await holder.locator("svg").getAttribute("viewBox")
+        const [x = NaN, y = NaN, size = NaN] = (viewBox ?? "")
+          .split(" ")
+          .map(Number)
+        return [(x / size).toFixed(3), (y / size).toFixed(3)]
+      }
+      const place = await placeOf()
+      const off = page.getByRole("button", { name: /^Show Off list/ })
+      await off.click()
+      await expect(off).toHaveAttribute("aria-pressed", "false")
+      await atRest(map)
+      expect(await placeOf()).toEqual(place)
+      await off.click()
+      await atRest(map)
+
+      // Fit puts all back, and so does 0.
+      const fit = page.getByRole("button", { name: "Fit to view" })
+      await fit.click()
+      await isAt(holder, homes.holder)
+      await isAt(telkom, homes.telkom)
+      await page.mouse.move(homes.telkom.x, homes.telkom.y)
+      await page.mouse.down()
+      await page.mouse.move(homes.telkom.x + 30, homes.telkom.y + 30, {
+        steps: 4,
+      })
+      await page.mouse.up()
+      await isAt(telkom, by(homes.telkom, 30, 30))
+      await tabStop(map).focus()
+      await page.keyboard.press("0")
+      await isAt(telkom, homes.telkom)
+
+      // A finger drags it too, and the page stays.
+      const cdp = await page.context().newCDPSession(page)
+      const touch = (
+        type: "touchStart" | "touchMove" | "touchEnd",
+        at?: Point
+      ) =>
+        cdp.send("Input.dispatchTouchEvent", {
+          type,
+          touchPoints: at === undefined ? [] : [{ ...at, id: 1 }],
+        })
+      await page.mouse.move(1, 1)
+      const top = await page.evaluate(() => window.scrollY)
+      await touch("touchStart", homes.telkom)
+      for (const part of [0.25, 0.5, 0.75, 1])
+        await touch("touchMove", by(homes.telkom, 20 * part, -60 * part))
+      await isAt(telkom, by(homes.telkom, 20, -60))
+      await touch("touchEnd")
+      await isAt(telkom, by(homes.telkom, 20, -60))
+      expect(await page.evaluate(() => window.scrollY)).toBe(top)
+      await expect(page).toHaveURL(/stock=BSDE/)
     })
 
     test("starts fitted, then eases its fits, zooms and reveals, unless motion is reduced", async ({
@@ -1421,6 +1546,8 @@ test.describe.serial("Holder map", () => {
       ).toBeGreaterThan(2)
       await expect(found).toBeHidden()
 
+      // The ease out's last frame seen too.
+      await page.waitForTimeout(400)
       await page.emulateMedia({ reducedMotion: "reduce" })
       expect(
         await frames(
