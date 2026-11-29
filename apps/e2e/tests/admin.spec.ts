@@ -51,6 +51,28 @@ test.describe("an admin", () => {
     ).toBeVisible()
   })
 
+  test("the Role filter lives in the URL", async ({ page }) => {
+    await page.goto(USERS)
+    const table = page.getByRole("table", { name: "Accounts" })
+    await expect(
+      table.getByRole("cell", { name: MEMBER.email, exact: true })
+    ).toBeVisible()
+    const role = page.getByRole("combobox", { name: "Role" })
+    // A click before the page hydrates opens nothing.
+    await expect(async () => {
+      await role.click()
+      await expect(page.getByRole("option", { name: "Admin" })).toBeVisible({
+        timeout: 1_000,
+      })
+    }).toPass()
+    await page.getByRole("option", { name: "Admin" }).click()
+    await expect(page).toHaveURL(/role=admin/)
+    await expect(role).toHaveText("Admin")
+    await expect(
+      table.getByRole("cell", { name: MEMBER.email, exact: true })
+    ).toHaveCount(0)
+  })
+
   test("the accounts table's sort lives in the URL, so it survives a reload", async ({
     page,
   }) => {

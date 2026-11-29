@@ -1,34 +1,15 @@
 import { createFileRoute, useRouter } from "@tanstack/react-router"
-import {
-  IDX_SECTORS,
-  UNCLASSIFIED,
-  type SectorName,
-  type StockCode,
-} from "@workspace/relay"
+import type { SectorName, StockCode } from "@workspace/relay"
 import { clientRuntime } from "@workspace/client"
 import { loadServerFn, runLoader } from "@workspace/server/loader"
-import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
-import {
-  IconAdjustmentsHorizontal,
-  IconCamera,
-  IconSearch,
-} from "@tabler/icons-react"
-import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-} from "@workspace/ui/components/sheet"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import { KButton } from "@/components/k/button"
 import { KEmptyState } from "@/components/k/empty-state"
-import { KInput } from "@/components/k/input"
-import { KSelect } from "@/components/k/select"
 import { BubbleCanvas } from "@/components/market-bubbles/bubble-canvas"
+import { Filters } from "@/components/market-bubbles/filters"
 import { MarketStripBar } from "@/components/market-bubbles/market-strip-bar"
-import { Pressed } from "@/components/market-bubbles/pressed"
 import { snapshotMap } from "@/components/market-bubbles/snapshot"
 import {
   useBubbleFrame,
@@ -41,15 +22,7 @@ import { useSectors } from "@/components/market-bubbles/use-sectors"
 import { useMarketPhase } from "@/components/market-live/market-conditions"
 import { useStockCodeList } from "@/components/market-live/use-stock-code-list"
 import { inSector } from "@/lib/bubble-sectors"
-import {
-  BUBBLE_WINDOWS,
-  type BubbleFigures,
-  type BubbleView,
-  type ColourMetric,
-  type MarketFlow,
-  type SizeMetric,
-  type TopN,
-} from "@/lib/bubbles"
+import type { BubbleFigures, BubbleView, MarketFlow } from "@/lib/bubbles"
 import { tapeTime } from "@/lib/format"
 import {
   DEFAULT_VIEW,
@@ -72,34 +45,6 @@ export const Route = createFileRoute("/_app/market-bubbles")({
   head: () => ({ meta: [{ title: "Market Bubbles · KUMORA Terminal" }] }),
   component: MarketBubblesPage,
 })
-
-const SIZE_OPTIONS: ReadonlyArray<{ value: SizeMetric; label: string }> = [
-  { value: "value", label: "Value" },
-  { value: "volume", label: "Volume" },
-  { value: "freq", label: "Frequency" },
-]
-const COLOUR_OPTIONS: ReadonlyArray<{ value: ColourMetric; label: string }> = [
-  { value: "delta", label: "Buy/Sell delta %" },
-  { value: "change", label: "Price change %" },
-]
-const TOP_OPTIONS: ReadonlyArray<{ value: TopN; label: string }> = [
-  { value: 100, label: "Top 100" },
-  { value: 50, label: "Top 50" },
-  { value: "all", label: "All" },
-]
-
-// "All sectors" is no sector in the URL.
-const ALL_SECTORS = "all"
-const SECTOR_OPTIONS: ReadonlyArray<{
-  value: SectorName | typeof ALL_SECTORS
-  label: string
-}> = [
-  { value: ALL_SECTORS, label: "All sectors" },
-  ...[...IDX_SECTORS, UNCLASSIFIED].map((sector: SectorName) => ({
-    value: sector,
-    label: sector,
-  })),
-]
 
 // The map's bubbles each second, the view's sector cut from the ranked ones.
 function useSectorFrame(
@@ -282,144 +227,5 @@ function SessionLabel({ frame }: { frame: BubbleFrame }) {
     <p role="status" className="text-warning text-xs">
       Session closed, showing up to {Effect.runSync(tapeTime(frame.end))}
     </p>
-  )
-}
-
-interface ControlsProps {
-  view: BubbleView
-  onChange: (patch: MarketBubblesSearch) => void
-  frame: BubbleFrame
-  find: string
-  onFind: (find: string) => void
-  onSnapshot: () => void
-}
-
-// The controls in a row, or below `lg` one Filters row that opens them in a
-// sheet, so the map keeps the phone's screen.
-function Filters(props: ControlsProps) {
-  const [open, setOpen] = useState(false)
-  const { view, frame } = props
-  return (
-    <>
-      <Controls {...props} className="max-lg:hidden" />
-      <div className="flex items-center gap-3 text-xs lg:hidden">
-        <KButton
-          variant="secondary"
-          size="sm"
-          icon={IconAdjustmentsHorizontal}
-          onClick={() => setOpen(true)}
-        >
-          Filters
-        </KButton>
-        <span className="truncate text-muted-foreground">
-          {[
-            SIZE_OPTIONS.find((option) => option.value === view.size)?.label,
-            view.window,
-            TOP_OPTIONS.find((option) => option.value === view.top)?.label,
-            view.sector,
-            frame._tag === "Shown" && `${frame.bubbles.length} codes`,
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-        </span>
-      </div>
-      <Sheet open={open} onOpenChange={setOpen}>
-        <SheetContent side="bottom" className="lg:hidden">
-          <SheetHeader className="pb-0">
-            <SheetTitle>Filters</SheetTitle>
-          </SheetHeader>
-          <Controls
-            {...props}
-            className="px-4 pb-[calc(1rem+env(safe-area-inset-bottom))]"
-          />
-        </SheetContent>
-      </Sheet>
-    </>
-  )
-}
-
-function Controls({
-  view,
-  onChange,
-  frame,
-  find,
-  onFind,
-  onSnapshot,
-  className,
-}: ControlsProps & { className: string }) {
-  return (
-    <div
-      className={cn(
-        "flex flex-wrap items-end gap-x-3 gap-y-2 text-xs",
-        className
-      )}
-    >
-      <KSelect
-        label="Size"
-        size="xs"
-        options={SIZE_OPTIONS}
-        value={view.size}
-        onValueChange={(size) => onChange({ size })}
-        className="w-36"
-      />
-      <KSelect
-        label="Colour"
-        size="xs"
-        options={COLOUR_OPTIONS}
-        value={view.colour}
-        onValueChange={(colour) => onChange({ colour })}
-        className="w-44"
-      />
-      <Pressed
-        label="Window"
-        options={BUBBLE_WINDOWS.map((window) => ({
-          value: window,
-          label: window,
-        }))}
-        value={view.window}
-        onPick={(window) => onChange({ window })}
-      />
-      <Pressed
-        label="Codes shown"
-        options={TOP_OPTIONS}
-        value={view.top}
-        onPick={(top) => onChange({ top })}
-      />
-      <KSelect
-        label="Sector"
-        size="xs"
-        options={SECTOR_OPTIONS}
-        value={view.sector ?? ALL_SECTORS}
-        onValueChange={(sector) =>
-          onChange({ sector: sector === ALL_SECTORS ? undefined : sector })
-        }
-        className="w-52"
-      />
-      <KInput
-        type="search"
-        label="Find a stock code"
-        hideLabel
-        icon={IconSearch}
-        placeholder="Find a code"
-        value={find}
-        onChange={(event) => onFind(event.target.value)}
-        className="w-36"
-      />
-      {frame._tag === "Shown" && (
-        <span className="pb-2 text-muted-foreground">
-          {frame.bubbles.length} codes
-        </span>
-      )}
-      <KButton
-        variant="secondary"
-        size="sm"
-        icon={IconCamera}
-        onClick={onSnapshot}
-        disabled={frame._tag !== "Shown"}
-        className="ml-auto"
-      >
-        Snapshot
-      </KButton>
-    </div>
   )
 }

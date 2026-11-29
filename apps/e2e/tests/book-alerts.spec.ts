@@ -180,7 +180,7 @@ const savePulledRule = async (page: Page, codes: ReadonlyArray<string>) => {
   const sheet = page.getByRole("dialog", { name: "Alert rules" })
   const rule = sheet.getByRole("region", { name: "New rule" })
   await rule.getByRole("button", { name: "Wall pulled" }).click()
-  await rule.getByRole("button", { name: "Named codes" }).click()
+  await rule.getByRole("radio", { name: "Named codes" }).click()
   await rule.getByLabel("Codes").fill(codes.join(", "))
   await rule.getByRole("button", { name: "Save rule" }).click()
   await expect(sheet.getByRole("list", { name: "Rules" })).toContainText(
@@ -355,7 +355,7 @@ test("a code turning offer-heavy with big orders toasts once while the tag stays
   await expect(rule).toContainText(
     "Minimum value applies only to book event kinds."
   )
-  await rule.getByRole("button", { name: "Named codes" }).click()
+  await rule.getByRole("radio", { name: "Named codes" }).click()
   await rule.getByLabel("Codes").fill(code)
   await rule.getByRole("button", { name: "Save rule" }).click()
   await expect(sheet.getByRole("list", { name: "Rules" })).toContainText(
@@ -390,7 +390,7 @@ test("an order flow event toasts with its title and figures, and Open goes to it
   await expect(rule).toContainText(
     "Minimum value applies only to book event kinds."
   )
-  await rule.getByRole("button", { name: "Named codes" }).click()
+  await rule.getByRole("radio", { name: "Named codes" }).click()
   await rule.getByLabel("Codes").fill(code)
   await rule.getByRole("button", { name: "Save rule" }).click()
   await expect(sheet.getByRole("list", { name: "Rules" })).toContainText(
