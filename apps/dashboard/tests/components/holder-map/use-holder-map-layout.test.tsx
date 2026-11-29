@@ -150,3 +150,25 @@ test("lays out a refocus as soon as one layout's time passes, not behind the gra
   ])
   act(() => root.unmount())
 })
+
+test("keeps its layout when the graph it was of comes back before the next is laid out", async () => {
+  const seen: Array<Layout | undefined> = []
+  const Probe = ({ graph }: { graph: Graph }) => {
+    seen.push(useHolderMapLayout(graph))
+    return null
+  }
+  const root = createRoot(document.createElement("div"))
+  const settle = () =>
+    act(() => new Promise((settled) => setTimeout(settled, 20)))
+  act(() => root.render(<Probe graph={graphOf(["A"])} />))
+  await settle()
+  const first = seen.at(-1)
+  answering = false
+  act(() => root.render(<Probe graph={graphOf(["B"])} />))
+  expect(seen.at(-1)).toBeUndefined()
+  answering = true
+  act(() => root.render(<Probe graph={graphOf(["A"])} />))
+  await settle()
+  expect(seen.at(-1)).toBe(first)
+  act(() => root.unmount())
+})

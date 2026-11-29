@@ -54,8 +54,8 @@ describe("holderMapLayout", () => {
       const layout = yield* holderMapLayout(graph(0))
       expect(layout.positions).toEqual({ "stock:TRUE": { x: 0, y: 0 } })
       const extent = yield* fitExtent(layout, graph(0).nodes)
-      expect(extent.x[0]).toBeLessThan(extent.x[1])
-      expect(extent.y[0]).toBeLessThan(extent.y[1])
+      expect(extent.left).toBeLessThan(extent.right)
+      expect(extent.top).toBeLessThan(extent.bottom)
     })
   )
 })
@@ -67,10 +67,10 @@ describe("fitExtent", () => {
       const layout = yield* holderMapLayout(all)
       const extent = yield* fitExtent(layout, all.nodes)
       for (const { x, y } of Object.values(layout.positions)) {
-        expect(x).toBeGreaterThanOrEqual(extent.x[0])
-        expect(x).toBeLessThanOrEqual(extent.x[1])
-        expect(y).toBeGreaterThanOrEqual(extent.y[0])
-        expect(y).toBeLessThanOrEqual(extent.y[1])
+        expect(x).toBeGreaterThanOrEqual(extent.left)
+        expect(x).toBeLessThanOrEqual(extent.right)
+        expect(y).toBeGreaterThanOrEqual(extent.top)
+        expect(y).toBeLessThanOrEqual(extent.bottom)
       }
     })
   )
@@ -90,14 +90,10 @@ describe("fitExtent", () => {
             return pick(at, radius)
           })
         expect(yield* fitExtent(layout, shown)).toEqual({
-          x: [
-            Math.min(...bound(({ x }, r) => x - r)) - 40,
-            Math.max(...bound(({ x }, r) => x + r)) + 40,
-          ],
-          y: [
-            Math.min(...bound(({ y }, r) => y - r)) - 40,
-            Math.max(...bound(({ y }, r) => y + r)) + 40,
-          ],
+          left: Math.min(...bound(({ x }, r) => x - r)) - 40,
+          top: Math.min(...bound(({ y }, r) => y - r)) - 40,
+          right: Math.max(...bound(({ x }, r) => x + r)) + 40,
+          bottom: Math.max(...bound(({ y }, r) => y + r)) + 40,
         })
       })
   )

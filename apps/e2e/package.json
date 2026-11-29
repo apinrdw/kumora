@@ -5,6 +5,7 @@
   "private": true,
   "scripts": {
     "e2e": "vp run --filter extension build && playwright test",
+    "bench:holder-map": "playwright test --config bench/playwright.config.ts",
     "test": "vitest run"
   },
   "devDependencies": {

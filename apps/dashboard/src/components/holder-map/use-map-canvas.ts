@@ -1,0 +1,50 @@
+// The Holder map's frame (map-canvas.ts) as the map uses it: refitted on a new
+// layout or the Off list toggled, and drawn anew with its scene. A reload or
+// revalidation of the same picture keeps its viewport.
+// Decision: ui-sdk's Canvas behaviours draw the Holder map as one SVG
+// (apps/dashboard/docs/adr/0144-ui-sdk-canvas-draws-the-holder-map-as-one-svg.md)
+import type { CanvasRect } from "@ui-sdk/core"
+import { usePrimitive } from "@ui-sdk/react/primitive"
+import { createTooltipController } from "@ui-sdk/react/tooltip"
+import { useLayoutEffect, useState } from "react"
+
+import type { Layout } from "@/lib/holder-map-layout"
+
+import { mapCanvas } from "./map-canvas"
+import type { Scene } from "./map-scene"
+
+export function useMapCanvas({
+  layout,
+  extent,
+  showOffList,
+  width,
+  height,
+  scene,
+  searched,
+  onActivate,
+}: {
+  readonly layout: Layout | undefined
+  readonly extent: CanvasRect | undefined
+  readonly showOffList: boolean
+  readonly width: number | undefined
+  readonly height: number
+  readonly scene: Scene | undefined
+  readonly searched: string | undefined
+  // None while its next picture is laid out.
+  readonly onActivate: ((id: string) => boolean) | undefined
+}) {
+  const [tooltip] = useState(() => createTooltipController<string>())
+  const canvas = usePrimitive(mapCanvas, {
+    extent: width === undefined ? undefined : extent,
+    size: width === undefined ? undefined : { width, height },
+    fitOn: [layout, showOffList],
+    tooltip,
+    onActivate,
+  })
+  // Before the browser paints what React rendered.
+  useLayoutEffect(
+    () => canvas.api.draw(scene && layout && { scene, layout, searched }),
+    [canvas, scene, layout, searched]
+  )
+  return { canvas, tooltip }
+}
