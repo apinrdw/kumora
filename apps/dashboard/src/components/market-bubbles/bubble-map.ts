@@ -225,6 +225,8 @@ export const bubbleMap = definePrimitive({
         if (!picture.labels.has(sector))
           dropped.set(sector, { x: (left + right) / 2, y: (top + bottom) / 2 })
       // Settled before the nodes are placed, so they are exact.
+      // Decision: under reduced motion the map draws a settled layout
+      // (apps/dashboard/docs/adr/0146-under-reduced-motion-the-bubble-map-draws-a-settled-layout.md)
       if (reducedMotion()) drawNow?.()
       place()
       roving.check()

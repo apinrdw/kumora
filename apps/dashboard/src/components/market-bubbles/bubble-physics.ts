@@ -93,6 +93,8 @@ const DAMPING = 0.75
 // collisions, never rests at All, nor does one of 30 passes: the pull pushes in
 // more than they part. So the pull fades to nothing over a fixed count of steps,
 // with more passes in each: every layout ends, at rest and apart.
+// Decision: under reduced motion the map draws a settled layout
+// (apps/dashboard/docs/adr/0146-under-reduced-motion-the-bubble-map-draws-a-settled-layout.md)
 const SETTLE_STEPS = 120
 const SETTLE_PASSES = 8
 // A step that moves no bubble further, in px, is the last.
@@ -331,14 +333,14 @@ export const makeBubblePhysics = Effect.sync(() => {
   }
 
   // Packs the sectors until they are at rest too.
-  const packToRest = (room: Room) => {
+  const packToRest = Effect.fnUntraced(function* (room: Room) {
     for (let pack = 0; pack < PACKS; pack++) {
       const from = [...anchors.values()].map((anchor) => ({
         anchor,
         x: anchor.tx,
         y: anchor.ty,
       }))
-      Effect.runSync(placeSectors(anchors, bodies, room))
+      yield* placeSectors(anchors, bodies, room)
       if (
         from.every(
           ({ anchor, x, y }) =>
@@ -347,7 +349,7 @@ export const makeBubblePhysics = Effect.sync(() => {
       )
         return
     }
-  }
+  })
 
   // Jumps every body to its target radius, near its sector's centre: the
   // leaving ones go, the joining ones and those of another sector now start
@@ -428,9 +430,9 @@ export const makeBubblePhysics = Effect.sync(() => {
     return furthest
   }
 
-  const settle = (room: Room) => {
+  const settle = Effect.fnUntraced(function* (room: Room) {
     const fromLive = settled.size === 0
-    packToRest(room)
+    yield* packToRest(room)
     const changed = jump()
     const heat = fromLive
       ? 1
@@ -443,7 +445,7 @@ export const makeBubblePhysics = Effect.sync(() => {
     settled.clear()
     for (const { code, sector } of list) settled.set(code, sector)
     settledIn = room
-  }
+  })
 
   // A recompute, or a resize: new targets, joining bubbles in, the ones not in
   // `targets` on their way out. False, with nothing changed, without room.
@@ -508,7 +510,7 @@ export const makeBubblePhysics = Effect.sync(() => {
         Object.assign(body, { x, y, vx: 0, vy: 0, returning: 0 })
         away = undefined
       }
-      if (!isSettled(room)) settle(room)
+      if (!isSettled(room)) yield* settle(room)
       const dragged = held && bodies.get(held.code)
       if (held && dragged) {
         away = { body: dragged, x: dragged.x, y: dragged.y }
