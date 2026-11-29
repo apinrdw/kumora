@@ -27,25 +27,59 @@ const tipOf = (page: Page, code: string) =>
   page.getByRole("tooltip", { name: `${code} figures` })
 
 // The viewport point of a link's or a label button's centre, once the layout
-// has about stopped moving it: within 8 px of where the recompute before
-// placed it.
-async function settledAt(node: Locator) {
-  let last = { x: 1e9, y: 1e9 }
-  await expect
-    .poll(
-      async () => {
-        const box = await node.boundingBox()
-        if (box === null) return false
-        const now = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
-        const moved = Math.hypot(now.x - last.x, now.y - last.y)
-        last = now
-        return box.width > 0 && moved <= 8
-      },
-      // Past a recompute, which places the nodes anew.
-      { intervals: [1_200], timeout: 15_000 }
-    )
-    .toBe(true)
-  return last
+// has about stopped moving it: two recomputes running placed it within 8 px. A
+// node keeps the place its last recompute gave it, so reading that twice on a
+// timer agrees on a bubble already on its way.
+const settledAt = (node: Locator) =>
+  node.evaluate(
+    (el) =>
+      new Promise<{ x: number; y: number }>((resolve, reject) => {
+        let last: { x: number; y: number; at: number } | undefined
+        const observer = new MutationObserver(() => {
+          const box = el.getBoundingClientRect()
+          const now = {
+            x: box.x + box.width / 2,
+            y: box.y + box.height / 2,
+            at: performance.now(),
+          }
+          // A changed view or size recomputes at once, with no time to move.
+          if (last !== undefined && now.at - last.at < 500) return
+          const moved =
+            last && box.width > 0
+              ? Math.hypot(now.x - last.x, now.y - last.y)
+              : Infinity
+          last = now
+          if (moved > 8) return
+          observer.disconnect()
+          resolve({ x: now.x, y: now.y })
+        })
+        // What a recompute writes to place a node, the same place or not.
+        observer.observe(el, {
+          attributes: true,
+          attributeFilter: ["points", "style"],
+          subtree: true,
+        })
+        setTimeout(() => reject(new Error("The node never settled.")), 15_000)
+      })
+  )
+
+// Lets the test stop the market on its page: the specs share one day, and
+// another test's codes joining the whole market would move the test's own from
+// under the pointer. Before the page loads.
+async function stoppableMarket(page: Page) {
+  let stopped = false
+  await page.routeWebSocket(/\/market-live\/live$/, (socket) => {
+    const server = socket.connectToServer()
+    server.onMessage((message) => {
+      if (!stopped) socket.send(message)
+    })
+  })
+  await page.route(/\/bubbles(\?|$)/, (route) =>
+    stopped ? route.abort() : route.continue()
+  )
+  return () => {
+    stopped = true
+  }
 }
 
 // The largest bubble's code.
@@ -93,6 +127,7 @@ test("the map draws the market's trades, keeps its view in the URL, and a click 
   page,
 }) => {
   await page.setViewportSize({ width: 1600, height: 1000 })
+  const stopMarket = await stoppableMarket(page)
   await page.goto(`${DASHBOARD}/account`)
   await page
     .getByRole("navigation", { name: "Main navigation" })
@@ -165,6 +200,7 @@ test("the map draws the market's trades, keeps its view in the URL, and a click 
 
   // Hovering shows its figures: Rp2.00 T of value, half of it bought over the
   // sold, so a delta of +50.00%.
+  stopMarket()
   const centre = await settledAt(bubbleOf(page, code))
   await page.mouse.move(centre.x, centre.y)
   const tip = tipOf(page, code)
@@ -393,6 +429,7 @@ test("a sector label's click shows that sector alone, and the Sector filter brin
   // Before the page loads: it reads the sector map once a visit.
   const code = freshCode("BS")
   seedStockSectors({ [code]: "Energy" })
+  const stopMarket = await stoppableMarket(page)
   await page.goto(`${DASHBOARD}${PAGE}`)
   await expect(page.locator('[data-flow="live"]')).toHaveCount(1)
 
@@ -422,7 +459,10 @@ test("a sector label's click shows that sector alone, and the Sector filter brin
 
   await expect.poll(() => sectorLabels(page)).toContain("Energy")
   await expect.poll(() => sectorLabels(page)).toContain("Unclassified")
+  await expect(bubbleOf(page, code)).toHaveCount(1)
+  await expect(bubbleOf(page, other)).toHaveCount(1)
 
+  stopMarket()
   const label = await settledAt(sectorLabel(page, "Energy"))
   await page.mouse.click(label.x, label.y)
   await expect(page).toHaveURL(`${DASHBOARD}${PAGE}?sector=Energy`)
@@ -800,12 +840,17 @@ test.describe("on a phone", () => {
   test("the Filters drawer opens on Top 50, a tap shows a bubble's figures, a tap on another moves them, and a second tap opens Market Live", async ({
     page,
   }) => {
-    // Two sectors, and the second twice the first's radius, so the first's
-    // grown bubble, drawn in from an edge, never reaches the second's centre.
+    // A sector no other test seeds, shown alone. The second is twice the
+    // first's radius, so the first's grown bubble, drawn in from an edge, never
+    // reaches the second's centre.
     const first = freshCode("BP")
     const second = freshCode("BQ")
-    seedStockSectors({ [first]: "Energy" })
-    await page.goto(`${DASHBOARD}${PAGE}`)
+    seedStockSectors({
+      [first]: "Basic Materials",
+      [second]: "Basic Materials",
+    })
+    const shownPage = `${DASHBOARD}${PAGE}?sector=Basic+Materials`
+    await page.goto(shownPage)
     await expect(page.locator('[data-flow="live"]')).toHaveCount(1)
 
     // Big enough to tap, under the first test's Rp2.00 T.
@@ -848,7 +893,7 @@ test.describe("on a phone", () => {
       await expect(canvas).toHaveAttribute("data-matches", "1")
       return settledAt(bubbleOf(page, code))
     }
-    expect(page.url()).toBe(`${DASHBOARD}${PAGE}`)
+    expect(page.url()).toBe(shownPage)
 
     // Only the canvas takes the finger's drag; the page scrolls elsewhere.
     expect(
@@ -866,7 +911,7 @@ test.describe("on a phone", () => {
     await page.touchscreen.tap(next.x, next.y)
     await expect(tipOf(page, second)).toBeVisible()
     await expect(page.getByRole("tooltip")).toHaveCount(1)
-    await expect(page).toHaveURL(`${DASHBOARD}${PAGE}`)
+    await expect(page).toHaveURL(shownPage)
 
     await page.touchscreen.tap(next.x, next.y)
     await expect(page).toHaveURL(`${DASHBOARD}/market-live?code=${second}`)
