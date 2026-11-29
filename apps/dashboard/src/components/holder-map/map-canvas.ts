@@ -62,8 +62,8 @@ type MapCanvasOptions = {
   fitOn?: ReadonlyArray<unknown>
   // The nodes' one tooltip.
   tooltip?: TooltipController<string>
-  // A node clicked, or pressed from the keyboard.
-  onActivate?: (id: string) => void
+  // A node clicked, or pressed from the keyboard: whether it did anything.
+  onActivate?: (id: string) => boolean
 }
 
 // The frame's one gesture: none; a press not yet past the click slop, which
@@ -85,8 +85,8 @@ type MapCanvasState = {
   goal: Viewport
   // The node with the tab stop.
   focused: string | null
-  // The node under the pointer, else the one focused from the keyboard: it is
-  // ringed, labelled, and shows its tooltip.
+  // The node under the pointer or tapped, else the one focused from the
+  // keyboard: it is ringed, labelled, and shows its tooltip.
   active: string | null
 }
 
@@ -187,7 +187,8 @@ export const mapCanvas = definePrimitive({
       minZoom: () => MIN_ZOOM,
       maxZoom: () => MAX_ZOOM,
     }
-    // Whether an ease has moved the map since the gesture took hold of it.
+    // Whether an ease, or a wheel, has moved the map since the gesture took
+    // hold of it.
     let shifted = false
     // The viewport shown. What it is told it shows at once, from where an ease
     // has brought it.
@@ -281,7 +282,12 @@ export const mapCanvas = definePrimitive({
       Effect.runSync(emphasis.aim(scene, { active, searched }))
     }
 
+    // Whether the last press was a finger's.
+    let touched = false
     let hovered: string | null = null
+    // The node a finger, which doesn't hover, tapped to no effect, until the
+    // next press.
+    let tapped: string | null = null
     let keyed: string | null = null
 
     const tell = (node: SceneNode, el: Element) => {
@@ -290,20 +296,26 @@ export const mapCanvas = definePrimitive({
       void context.options().tooltip?.open({ payload: node.text, anchor })
     }
 
-    // Makes the node hovered, else focused from the keyboard, the active one.
-    const activate = () => {
-      const { active: before } = context.store.get()
-      const active = hovered ?? keyed
-      if (active === before) return
-      context.store.set({ active })
-      emphasise()
-      const node = drawn?.byId.get(active ?? "")
+    // Shows the active node's tooltip.
+    const show = () => {
+      const node = drawn?.byId.get(context.store.get().active ?? "")
       const el = node && drawn?.parts.nodes.get(node.id)
       if (node === undefined || el === undefined) {
         context.options().tooltip?.close()
         return
       }
       tell(node, el)
+    }
+
+    // Makes the node hovered, tapped or focused from the keyboard, in that
+    // order, the active one.
+    const activate = () => {
+      const { active: before } = context.store.get()
+      const active = hovered ?? tapped ?? keyed
+      if (active === before) return
+      context.store.set({ active })
+      emphasise()
+      show()
     }
 
     // The node a pointer at (x, y) on the page is on: the topmost dot under
@@ -466,7 +478,7 @@ export const mapCanvas = definePrimitive({
     })
 
     // Takes the drag or pinch up again from where it is shown, after an ease,
-    // as by a key or a refit, moved the map in its hands: the viewport would
+    // as by a key or a refit, or a wheel moved the map in its hands: the viewport would
     // drag it from where it was first held.
     const regrab = (pointers: ReadonlyMap<number, PointerEvent>) => {
       cancel(pointers.keys())
@@ -502,6 +514,7 @@ export const mapCanvas = definePrimitive({
         else morphTo(picture, map)
         if (drawn === undefined) return
         if (keyed !== null && !drawn.byId.has(keyed)) keyed = null
+        if (tapped !== null && !drawn.byId.has(tapped)) tapped = null
         keepFocus(drawn)
         hover()
         emphasise()
@@ -533,6 +546,7 @@ export const mapCanvas = definePrimitive({
         // A mouse left resting on the map doesn't outrank the keyboard.
         pointer = undefined
         hovered = null
+        tapped = null
         keyed = id
         activate()
       },
@@ -557,6 +571,7 @@ export const mapCanvas = definePrimitive({
         if (event.pointerType === "touch") return
         if (pointer?.x === event.clientX && pointer.y === event.clientY) return
         pointer = { x: event.clientX, y: event.clientY }
+        tapped = null
         hover()
       },
       keydown(event: KeyboardEvent) {
@@ -572,6 +587,7 @@ export const mapCanvas = definePrimitive({
       wheel(event: WheelEvent) {
         if (context.options().extent === undefined) return
         halt()
+        shifted = true
         // A trackpad's pinch, which browsers send as Ctrl.
         if (event.ctrlKey || event.metaKey) {
           viewport.wheel(event)
@@ -585,6 +601,9 @@ export const mapCanvas = definePrimitive({
         )
       },
       pointerdown(event: PointerEvent) {
+        touched = event.pointerType === "touch"
+        tapped = null
+        activate()
         if (context.options().extent === undefined) return
         if (event.button !== 0) return
         // A second finger makes the press or drag a pinch at once; the
@@ -677,7 +696,13 @@ export const mapCanvas = definePrimitive({
             ? event.target.closest<SVGElement>("[data-node]")?.dataset["node"]
             : undefined
         const id = on ?? pick(event.clientX, event.clientY)
-        if (id !== null) context.options().onActivate?.(id)
+        if (id === null || context.options().onActivate?.(id)) return
+        if (on !== undefined || !touched) return
+        // The press closed the tooltip, though its node may have stayed the
+        // active one.
+        tapped = id
+        activate()
+        show()
       },
     }
   },

@@ -185,8 +185,9 @@ export function HolderMapGraph({
       ? undefined
       : (id) => {
           const node = graph.nodes.find((each) => each.id === id)
-          if (node?.refocus !== undefined && !node.focus)
-            onRefocus(node.refocus)
+          if (node?.refocus === undefined || node.focus) return false
+          onRefocus(node.refocus)
+          return true
         },
   })
   const ariaLabel = useMemo(

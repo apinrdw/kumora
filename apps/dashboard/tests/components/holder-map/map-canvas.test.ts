@@ -248,6 +248,26 @@ test("a press whose drag never ended starts afresh, not a pinch with it", () => 
   expect(map.viewport()).toEqual({ ...FITTED, x: 300 })
 })
 
+test.for([
+  { deltaY: -200, ctrlKey: false },
+  { deltaY: -10, ctrlKey: true },
+])("a drag goes on at the zoom a wheel of %o gave it", (wheel) => {
+  const map = mountMap()
+  map.pointer("pointerdown", [100, 100])
+  map.pointer("pointermove", [150, 100])
+  map.wheel(wheel)
+  const zoomed = map.viewport()
+  expect(zoomed.zoom).toBeGreaterThan(FITTED.zoom)
+  map.pointer("pointermove", [160, 110])
+  expect(map.viewport()).toEqual({
+    x: expect.closeTo(zoomed.x + 10),
+    y: expect.closeTo(zoomed.y + 10),
+    zoom: zoomed.zoom,
+  })
+  map.pointer("pointerup", [160, 110])
+  expect(map.click()).toBe(0)
+})
+
 test("another button's press pans nothing", () => {
   const map = mountMap()
   map.pointer("pointerdown", [100, 100], { button: 2, buttons: 2 })

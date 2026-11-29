@@ -506,6 +506,75 @@ describe("HolderMapGraph under the mouse", () => {
   })
 })
 
+describe("HolderMapGraph under a finger", () => {
+  // As a browser sends a tap: its pointer's events, the finger gone, then the
+  // click.
+  const tap = async ({ x, y }: { x: number; y: number }) => {
+    const on = host.querySelector('svg[role="group"]')
+    const pointer = (type: string, buttons: number) =>
+      on?.dispatchEvent(
+        new PointerEvent(type, {
+          bubbles: type !== "pointerleave",
+          pointerId: 2,
+          pointerType: "touch",
+          isPrimary: true,
+          buttons,
+          clientX: x,
+          clientY: y,
+        })
+      )
+    await act(async () => {
+      pointer("pointerdown", 1)
+      pointer("pointerup", 0)
+      on?.parentElement?.dispatchEvent(
+        new PointerEvent("pointerleave", { pointerId: 2, pointerType: "touch" })
+      )
+    })
+    await at("click", { x, y })
+  }
+
+  test("shows a node's tooltip on a tap that refocuses nothing, until one on empty map", async () => {
+    await render(true)
+    await tap(onScreen(nodeOf(DJONI)))
+    expect(onRefocus).not.toHaveBeenCalled()
+    expect(tooltip()).toContain("DJONI")
+    // Again on the same node: still up.
+    await tap(onScreen(nodeOf(DJONI)))
+    expect(tooltip()).toContain("DJONI")
+    await tap({ x: 1, y: 1 })
+    expect(tooltip()).toBeUndefined()
+    expect(host.querySelector("[data-ring]")?.getAttribute("display")).toBe(
+      "none"
+    )
+  })
+
+  test("shows it though the keyboard left its node the active one", async () => {
+    await render(true)
+    await tabIn()
+    expect(tooltip()).toContain("DJONI")
+    await tap(onScreen(nodeOf(DJONI)))
+    expect(tooltip()).toContain("DJONI")
+  })
+
+  test("keeps its node the active one as the map zooms under it", async () => {
+    await render(true)
+    await tap(onScreen(nodeOf(DJONI)))
+    await press("Zoom in")
+    await press("Zoom in")
+    expect(host.querySelector("[data-ring]")?.hasAttribute("display")).toBe(
+      false
+    )
+    expect(tooltip()).toContain("DJONI")
+  })
+
+  test("refocuses on a tap on a node that can be, and shows no tooltip", async () => {
+    await render(true)
+    await tap(onScreen(nodeOf(BSDE)))
+    expect(onRefocus.mock.calls).toEqual([[{ stock: "BSDE" }]])
+    expect(tooltip()).toBeUndefined()
+  })
+})
+
 describe("HolderMapGraph's keyboard", () => {
   test("is one tab stop, the focus's node first", async () => {
     await render(true)

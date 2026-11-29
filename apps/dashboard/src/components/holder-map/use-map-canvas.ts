@@ -29,7 +29,7 @@ export function useMapCanvas({
   readonly scene: Scene | undefined
   readonly searched: string | undefined
   // None while its next picture is laid out.
-  readonly onActivate: ((id: string) => void) | undefined
+  readonly onActivate: ((id: string) => boolean) | undefined
 }) {
   const [tooltip] = useState(() => createTooltipController<string>())
   const canvas = usePrimitive(mapCanvas, {
