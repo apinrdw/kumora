@@ -523,6 +523,93 @@ test("the keyboard reaches each bubble and sector label, shows its figures and o
   await expect(page).toHaveURL(`${DASHBOARD}/market-live?code=${large}`)
 })
 
+// How many different pictures the canvas shows while `act` runs and for a
+// second and a half after, longer than a recompute.
+async function picturesDuring(page: Page, act: () => Promise<unknown>) {
+  const counted = canvasOf(page).evaluate(
+    (surface: HTMLCanvasElement) =>
+      new Promise<number>((resolve) => {
+        const pictures = new Set<string>()
+        const until = performance.now() + 1_500
+        const look = () => {
+          pictures.add(surface.toDataURL())
+          if (performance.now() < until) requestAnimationFrame(look)
+          else resolve(pictures.size)
+        }
+        look()
+      })
+  )
+  await act()
+  return counted
+}
+
+test("under reduced motion the map is still, a drag jumps home, and the setting takes effect on the open page", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" })
+  await page.setViewportSize({ width: 1600, height: 1000 })
+  // A sector no other test seeds, shown alone, over the whole day: no trade
+  // leaves it while the test runs.
+  const large = freshCode("BR")
+  const small = freshCode("BR")
+  seedStockSectors({ [large]: "Industrials", [small]: "Industrials" })
+  await page.goto(`${DASHBOARD}${PAGE}?sector=Industrials&window=D`)
+  await expect(page.locator('[data-flow="live"]')).toHaveCount(1)
+  const relay = await openIngest()
+  const base = freshTradeNumbers()
+  const time = wibTime(marketNow())
+  const trade = (seq: number, ticker: string, lot: number) =>
+    ajaibTradeToday({ seq: base + seq, time, ticker, price: 50_000, lot })
+  await relay.sendAjaib([trade(1, large, 80_000), trade(2, small, 20_000)])
+  const bubble = bubbleOf(page, large)
+  await expect(bubble).toBeVisible()
+  await expect(bubbleOf(page, small)).toBeVisible()
+  const home = await settledAt(bubble)
+
+  // The recompute that brings a trade draws one picture, a hover another; a
+  // map that eased would draw dozens. Some room for the page's own.
+  const joined = await picturesDuring(page, () =>
+    relay.sendAjaib([trade(3, small, 40_000)])
+  )
+  relay.close()
+  expect(joined).toBeLessThanOrEqual(5)
+  const at = await settledAt(bubble)
+  expect(Math.hypot(at.x - home.x, at.y - home.y)).toBeLessThan(400)
+  const hovered = await picturesDuring(page, () => page.mouse.move(at.x, at.y))
+  expect(hovered).toBeLessThanOrEqual(5)
+  await expect(tipOf(page, large)).toBeVisible()
+
+  const centre = async () => {
+    const box = (await bubble.boundingBox())!
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+  }
+  const offFrom = async (from: { x: number; y: number }) => {
+    const now = await centre()
+    return Math.hypot(now.x - from.x, now.y - from.y)
+  }
+  const other = await bubbleOf(page, small).boundingBox()
+  const to = { x: at.x - 240, y: at.y + 60 }
+  for (const release of [
+    () => page.mouse.up(),
+    () => page.keyboard.press("Escape"),
+  ]) {
+    await page.mouse.move(at.x, at.y)
+    await page.mouse.down()
+    await page.mouse.move(to.x, to.y, { steps: 12 })
+    await expect.poll(() => offFrom(to)).toBeLessThan(3)
+    expect(await bubbleOf(page, small).boundingBox()).toEqual(other)
+    await release()
+    // At once, not eased: a live map's takes a second and more.
+    await expect.poll(() => offFrom(at), { timeout: 500 }).toBeLessThan(3)
+    await page.mouse.up()
+  }
+  await page.mouse.move(5, 5)
+
+  await page.emulateMedia({ reducedMotion: "no-preference" })
+  const eased = await picturesDuring(page, () => page.mouse.move(at.x, at.y))
+  expect(eased).toBeGreaterThan(5)
+})
+
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true })
 
