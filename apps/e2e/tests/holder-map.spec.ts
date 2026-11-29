@@ -882,6 +882,30 @@ test.describe.serial("Holder map", () => {
       await fit()
       await near(fitted)
 
+      // A tap on the focus, which refocuses nothing, shows its tooltip, until
+      // one on empty map.
+      const tap = async (on: { x: number; y: number }) => {
+        await cdp.send("Input.dispatchTouchEvent", {
+          type: "touchStart",
+          touchPoints: [{ ...on, id: 1 }],
+        })
+        await touch("touchEnd")
+      }
+      const tooltip = page.getByRole("tooltip")
+      const focusBox = await boxOf(nodeOf(map, /^BSDE · focus stock/))
+      await page.mouse.move(1, 1)
+      await tap({
+        x: focusBox.x + focusBox.width / 2,
+        y: focusBox.y + focusBox.height / 2,
+      })
+      await expect(tooltip).toHaveText(/^BSDE · focus stock$/)
+      // Past the mouse events a browser sends after a tap.
+      await page.waitForTimeout(500)
+      await expect(tooltip).toBeVisible()
+      await tap(await onPage({ x: 5, y: 5 }))
+      await expect(tooltip).toBeHidden()
+      await expect(page).toHaveURL(/stock=BSDE/)
+
       // A drag from the node pans the map, and its click refocuses nothing.
       const dragged = { x: fitted.x + 40, y: fitted.y + 10 }
       await point(fitted)
@@ -891,6 +915,20 @@ test.describe.serial("Holder map", () => {
       await page.mouse.up()
       await near(dragged)
       await expect(page).toHaveURL(/stock=BSDE/)
+
+      // A window's resize keeps the dragged map's centre, and its scale.
+      const { width: wide, height: tall } = page.viewportSize() ?? {
+        width: 1280,
+        height: 720,
+      }
+      await page.setViewportSize({ width: wide - 350, height: tall })
+      await expect
+        .poll(async () => (await boxOf(map)).width)
+        .toBeLessThan(width - 50)
+      const lost = width - (await boxOf(map)).width
+      await near({ x: dragged.x - lost / 2, y: dragged.y })
+      await page.setViewportSize({ width: wide, height: tall })
+      await near(dragged)
 
       // A press that moves within the click slop refocuses.
       await point(dragged)
@@ -939,6 +977,7 @@ test.describe.serial("Holder map", () => {
       await page.goto(`${HOLDER_MAP}?stock=BSDE&day=2026-11-20`)
       const map = mapOf(page, "BSDE", 7, 4, "1 other stock")
       await expect(map).toBeVisible()
+      // Past the mouse events a browser sends after a tap.
       await page.waitForTimeout(500)
       expect(await seen()).toHaveLength(1)
 
