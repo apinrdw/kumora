@@ -70,6 +70,31 @@ async function openLegend(page: Page) {
   )
 }
 
+const entry = (page: Page, name: string) =>
+  page.getByRole("checkbox", { name, exact: true })
+
+// How many dots of `map` the legend lies over.
+async function underLegend(page: Page, map: Locator) {
+  const over = await page
+    .getByRole("button", { name: "Legend" })
+    .evaluate((el) => {
+      let box: Element = el
+      while (getComputedStyle(box).position !== "absolute")
+        box = box.parentElement!
+      const { right, top } = box.getBoundingClientRect()
+      return { right, top }
+    })
+  return map
+    .locator("[data-node] :is(polygon, circle)")
+    .evaluateAll(
+      (dots, { right, top }) =>
+        dots
+          .map((dot) => dot.getBoundingClientRect())
+          .filter((dot) => dot.left < right && dot.bottom > top).length,
+      over
+    )
+}
+
 async function pick(page: Page, typed: string, option: Locator) {
   await until(
     async () => {
@@ -179,14 +204,12 @@ test.describe.serial("Holder map", () => {
       await expect(
         page.getByRole("list", { name: "Legend" }).getByRole("listitem")
       ).toHaveText([
-        /^Stock/,
-        /^Holder/,
+        "5% and above",
+        "1% to 5%",
         // Mirae, the custodian of both its above-5% holders.
-        /^Broker/,
-        /^5% and above/,
-        /^1% to 5%/,
-        /^Off list/,
-        /^Local/,
+        "Broker",
+        "Off list",
+        "Local",
       ])
       // Each kind in its shape, and every node named under it but the stock,
       // whose code is inside.
@@ -1539,7 +1562,9 @@ test.describe.serial("Holder map", () => {
       await expect(maybank).toBeVisible()
       const jumped = await morph("stock:ASRI")
       expect(jumped.left).toBe(0)
-      expect(jumped.most).toBe(2)
+      // Where it was and where it is at the most: the rings may not have moved,
+      // and what arrives is in its place from the first.
+      expect(jumped.most).toBeLessThanOrEqual(2)
     })
 
     test("eases the hovered, focused and searched node up and the rest down, and back", async ({
@@ -1664,6 +1689,144 @@ test.describe.serial("Holder map", () => {
           () => lowered(telkom)
         )
       ).toBe(1)
+    })
+
+    test("hides and shows nodes by the legend, the Off list in the URL and the panel", async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 1680, height: 1050 })
+      await page.goto(`${HOLDER_MAP}?stock=TRUE&day=2026-11-20`)
+      const map = mapOf(page, "TRUE", 4, 2)
+      await expect(map).toBeVisible()
+      // Open where the map is wide, and clear of every node.
+      await expect(
+        page.getByRole("button", { name: "Legend" })
+      ).toHaveAttribute("aria-expanded", "true")
+      await atRest(map)
+      expect(await underLegend(page, map)).toBe(0)
+
+      const five = entry(page, "5% and above")
+      const mirae = page.getByRole("img", { name: /^MIRAE/ })
+      await expect(five).toBeChecked()
+      await expect(mirae).toHaveCount(1)
+      await until(
+        () => five.click(),
+        () => expect(five).not.toBeChecked({ timeout: 1000 })
+      )
+      // Mirae goes with the holders it is the custodian of.
+      const fewer = mapOf(page, "TRUE", 2, 2)
+      await expect(fewer).toBeVisible()
+      await expect(mirae).toHaveCount(0)
+      await atRest(fewer)
+      expect(await underLegend(page, fewer)).toBe(0)
+      await expect(band(page, "5% and above")).toHaveCount(2)
+
+      // From the keyboard: the Off list is the panel's toggle and the URL's.
+      const off = entry(page, "Off list")
+      const toggle = page.getByRole("button", { name: /^Show Off list/ })
+      await off.focus()
+      await page.keyboard.press("Space")
+      await expect(off).not.toBeChecked()
+      await expect(off).toBeFocused()
+      await expect(toggle).toHaveAttribute("aria-pressed", "false")
+      await expect(page).toHaveURL(/offList=hide/)
+      await expect(mapOf(page, "TRUE", 2, 0)).toBeVisible()
+      await page.goBack()
+      await expect(off).toBeChecked()
+      await expect(toggle).toHaveAttribute("aria-pressed", "true")
+      await page.goForward()
+      await expect(off).not.toBeChecked()
+      await toggle.click()
+      await expect(off).toBeChecked()
+      await toggle.click()
+      await expect(off).not.toBeChecked()
+
+      // All but the focus.
+      await entry(page, "1% to 5%").click()
+      await expect(
+        page.getByText("The legend hides every node but TRUE")
+      ).toBeVisible()
+      await expect(
+        mapOf(page, "TRUE", 0, 0).locator("[data-node]")
+      ).toHaveCount(1)
+      await entry(page, "1% to 5%").click()
+      await expect(
+        page.getByText("The legend hides every node but TRUE")
+      ).toHaveCount(0)
+
+      // A search of what is hidden refocuses, and the filters stay.
+      const agung = "PT AGUNG PERKASA INVESTINDO"
+      await pick(
+        page,
+        agung,
+        page.getByRole("option", { name: new RegExp(`^${agung}`) })
+      )
+      await expect(page).toHaveURL(/holder=/)
+      await expect(
+        page.getByRole("group", { name: new RegExp(`^Holder map of ${agung}`) })
+      ).toBeVisible()
+      await expect(five).not.toBeChecked()
+      // Until the page is left.
+      await page.getByRole("link", { name: "Holder moves" }).first().click()
+      // The URL is another before the page is.
+      await expect(
+        page.getByRole("heading", { name: "Holder moves", level: 1 })
+      ).toBeVisible()
+      await expect(five).toHaveCount(0)
+      await page.goBack()
+      await expect(five).toBeChecked()
+      await expect(page).toHaveURL(/offList=hide/)
+    })
+
+    for (const [focus, width, height] of [
+      ["TRUE", 1280, 720],
+      ["BSDE", 1280, 720],
+      ["BSDE", 1680, 1050],
+      ["BSDE", 1024, 768],
+    ] as const)
+      test(`fits ${focus} clear of its legend at ${width} by ${height}, open and folded`, async ({
+        page,
+      }) => {
+        await page.emulateMedia({ reducedMotion: "reduce" })
+        await page.setViewportSize({ width, height })
+        await page.goto(`${HOLDER_MAP}?stock=${focus}&day=2026-11-20`)
+        const map = mapOf(page, focus)
+        await expect(map).toBeVisible()
+        const legend = page.getByRole("button", { name: "Legend" })
+        for (const open of ["true", "false", "true"]) {
+          await until(
+            async () => {
+              if ((await legend.getAttribute("aria-expanded")) !== open)
+                await legend.click()
+            },
+            () =>
+              expect(legend).toHaveAttribute("aria-expanded", open, {
+                timeout: 1000,
+              })
+          )
+          await expect.poll(() => underLegend(page, map)).toBe(0)
+        }
+      })
+
+    test.describe("on a phone", () => {
+      test.use({ viewport: { width: 390, height: 844 }, hasTouch: true })
+
+      test("starts with its legend folded, and hides by a tap", async ({
+        page,
+      }) => {
+        await page.goto(`${HOLDER_MAP}?stock=TRUE&day=2026-11-20`)
+        await expect(mapOf(page, "TRUE", 4, 2)).toBeVisible()
+        const legend = page.getByRole("button", { name: "Legend" })
+        await expect(legend).toHaveAttribute("aria-expanded", "false")
+        await expect(entry(page, "Local")).toHaveCount(0)
+        await until(
+          () => legend.tap(),
+          () => expect(entry(page, "Local")).toBeVisible({ timeout: 1000 })
+        )
+        await entry(page, "1% to 5%").tap()
+        await expect(entry(page, "1% to 5%")).not.toBeChecked()
+        await expect(mapOf(page, "TRUE", 2, 2)).toBeVisible()
+      })
     })
 
     test("opens no custodian from the map, its side panel or the search, and one from its URL", async ({
