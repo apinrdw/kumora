@@ -661,12 +661,15 @@ test.describe.serial("Holder map", () => {
       await page.keyboard.press("Tab")
       await expect(nodeOf(map, /^BSDE · /)).toBeFocused()
       await expect(tooltip).toHaveText(/^BSDE · focus stock$/)
-      // Right, down and right again to TLKM, at the map's lower right.
+      // Right, down, and right again past the Off list to TLKM, at the map's
+      // lower right.
       await page.keyboard.press("ArrowRight")
       await expect(nodeOf(map, /EKACENTRA/)).toBeFocused()
       await expect(tooltip).toContainText("of BSDE")
       await page.keyboard.press("ArrowDown")
       await expect(nodeOf(map, new RegExp(BPJS))).toBeFocused()
+      await page.keyboard.press("ArrowRight")
+      await expect(nodeOf(map, /EUROTRADE/)).toBeFocused()
       await page.keyboard.press("ArrowRight")
       const telkom = nodeOf(map, /^TLKM · /)
       await expect(telkom).toBeFocused()
@@ -690,8 +693,8 @@ test.describe.serial("Holder map", () => {
       }
       for (let zoom = 0; zoom < 4; zoom++) await page.keyboard.press("+")
       await expect.poll(inView).toBe(false)
-      await page.keyboard.press("ArrowLeft")
-      await page.keyboard.press("ArrowRight")
+      await page.keyboard.press("ArrowUp")
+      await page.keyboard.press("ArrowDown")
       await expect(telkom).toBeFocused()
       await expect.poll(inView).toBe(true)
 
@@ -715,10 +718,10 @@ test.describe.serial("Holder map", () => {
       await expect(map).toBeVisible()
       const picture = () =>
         map
-          .locator("[viewBox], text, line")
+          .locator("[viewBox], text, line, [data-circle]")
           .evaluateAll((parts) =>
             parts.map((part) =>
-              ["viewBox", "x", "y", "x1", "y1", "x2", "y2"].map((name) =>
+              ["viewBox", "x", "y", "x1", "y1", "x2", "y2", "r"].map((name) =>
                 part.getAttribute(name)
               )
             )
@@ -773,7 +776,12 @@ test.describe.serial("Holder map", () => {
       await page.mouse.up()
       await expect(page).toHaveURL(/\/holder-map\?(?=.*stock=BSDE)/)
       await tabStop(map).focus()
-      for (const arrow of ["ArrowRight", "ArrowDown", "ArrowRight"])
+      for (const arrow of [
+        "ArrowRight",
+        "ArrowDown",
+        "ArrowRight",
+        "ArrowRight",
+      ])
         await page.keyboard.press(arrow)
       await expect(nodeOf(map, /^TLKM · /)).toBeFocused()
       await page.keyboard.press("Enter")
@@ -818,8 +826,10 @@ test.describe.serial("Holder map", () => {
         return Math.hypot(to.x - from.x, to.y - from.y)
       }
       const moved = (from: Point) => expect.poll(away(from)).toBeGreaterThan(5)
-      // A code is drawn about 2 px off its dot, which no zoom scales.
-      const near = (to: Point) => expect.poll(away(to)).toBeLessThan(3)
+      // Within less than an ease's last frames, which one that interrupts it
+      // would carry on from.
+      const near = (to: Point, within = 1) =>
+        expect.poll(away(to)).toBeLessThan(within)
       const point = async (to: Point) => {
         const { x, y } = await onPage(to)
         await page.mouse.move(x, y)
@@ -876,10 +886,14 @@ test.describe.serial("Holder map", () => {
       await touch("touchMove", 75)
       await touch("touchMove", 100)
       await touch("touchEnd")
-      await near({
-        x: centre.x + (fitted.x - centre.x) * 2,
-        y: centre.y + (fitted.y - centre.y) * 2,
-      })
+      // A code is drawn about 2 px off its dot, which no zoom scales.
+      await near(
+        {
+          x: centre.x + (fitted.x - centre.x) * 2,
+          y: centre.y + (fitted.y - centre.y) * 2,
+        },
+        4
+      )
       await fit()
       await near(fitted)
 
@@ -995,8 +1009,8 @@ test.describe.serial("Holder map", () => {
       await frames(async () => {
         for (let zoom = 0; zoom < 4; zoom++) await page.keyboard.press("+")
       })
-      await page.keyboard.press("ArrowRight")
-      const revealed = await frames(() => page.keyboard.press("ArrowDown"))
+      await page.keyboard.press("ArrowUp")
+      const revealed = await frames(() => page.keyboard.press("ArrowUp"))
       expect(revealed.length).toBeGreaterThan(2)
       const focused = await map.locator("[data-node]:focus").boundingBox()
       const tooltip = await page.getByRole("tooltip").boundingBox()
