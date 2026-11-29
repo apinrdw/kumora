@@ -1,10 +1,13 @@
 // @vitest-environment happy-dom
 import { StockCode, type SectorName } from "@workspace/relay"
-import { act } from "react"
+import { act, createRef } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 
-import { BubbleCanvas } from "@/components/market-bubbles/bubble-canvas"
+import {
+  BubbleCanvas,
+  type BubbleMapHandle,
+} from "@/components/market-bubbles/bubble-canvas"
 import type { BubbleFigures } from "@/lib/bubbles"
 import { DEFAULT_VIEW } from "@/lib/market-bubbles-search"
 
@@ -533,6 +536,27 @@ describe("the pointer", () => {
     await focus(link("CCCC"))
     await click(placeOf(link("CCCC")), TOUCH)
     expect(onPick).toHaveBeenCalledExactlyOnceWith("CCCC")
+  })
+
+  test("the search's match is the largest bubble whose code contains it", async () => {
+    const ref = createRef<BubbleMapHandle>()
+    const bubbles = [
+      figuresOf("ABBA", 30),
+      figuresOf("XABB", 70),
+      figuresOf("CCCC", 100),
+    ]
+    const match = async (search: string) => {
+      await draw(bubbles, { ref, search })
+      return ref.current?.match()
+    }
+    expect(await match(" abb ")).toBe(link("XABB"))
+    expect(await match("ABBA")).toBe(link("ABBA"))
+    expect(await match("ZZ")).toBeUndefined()
+    expect(await match("")).toBeUndefined()
+    // Its focus is the map's: its figures show, and a tap opens it.
+    await focus((await match("ABB"))!)
+    expect(tipOf()).toBe("XABB figures")
+    expect(link("XABB").getAttribute("tabindex")).toBe("0")
   })
 
   test("a click on the map that leaves it up keeps its tooltip", async () => {

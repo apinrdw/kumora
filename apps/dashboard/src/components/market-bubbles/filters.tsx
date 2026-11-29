@@ -14,6 +14,7 @@ import {
 } from "@ui-sdk/react/drawer"
 import { IDX_SECTORS, UNCLASSIFIED, type SectorName } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
+import { useRef, useState, type KeyboardEvent } from "react"
 
 import { KButton, KIconButton } from "@/components/k/button"
 import { KInput } from "@/components/k/input"
@@ -64,18 +65,34 @@ interface FiltersProps {
   frame: BubbleFrame
   find: string
   onFind: (find: string) => void
+  // The link of the largest bubble `find` matches.
+  findMatch: () => HTMLElement | undefined
   onSnapshot: () => void
 }
 
 // The controls in a row, or below `lg` one Filters row that opens them in a
 // drawer, so the map keeps the phone's screen.
 export function Filters(props: FiltersProps) {
-  const { view, frame } = props
+  const { view, frame, findMatch } = props
+  const [open, setOpen] = useState(false)
+  // Whether the drawer closes onto the match.
+  const toMatch = useRef(false)
   return (
     <>
-      <Controls {...props} className="max-lg:hidden" />
+      <Controls
+        {...props}
+        onFindEnter={() => findMatch()?.focus()}
+        className="max-lg:hidden"
+      />
       {/* The touch default, scroll-snap, takes no mouse or pen drag. */}
-      <Drawer driver="pointer">
+      <Drawer
+        driver="pointer"
+        open={open}
+        onOpenChange={(next) => {
+          toMatch.current = false
+          setOpen(next)
+        }}
+      >
         <div className="flex items-center gap-3 text-xs lg:hidden">
           <DrawerTrigger
             render={
@@ -101,7 +118,10 @@ export function Filters(props: FiltersProps) {
           </span>
         </div>
         <DrawerBackdrop className="bg-black/10 supports-backdrop-filter:backdrop-blur-xs" />
-        <DrawerContent className="max-w-none gap-4 border-x-0 bg-popover p-0 text-sm text-popover-foreground">
+        <DrawerContent
+          finalFocus={() => (toMatch.current ? findMatch() : undefined)}
+          className="max-w-none gap-4 border-x-0 bg-popover p-0 text-sm text-popover-foreground"
+        >
           <div
             aria-hidden
             className="absolute inset-x-0 top-1.5 mx-auto h-1 w-9 rounded-full bg-border"
@@ -122,6 +142,11 @@ export function Filters(props: FiltersProps) {
           />
           <Controls
             {...props}
+            onFindEnter={() => {
+              // The page is inert until the drawer lets go of the focus.
+              toMatch.current = findMatch() !== undefined
+              if (toMatch.current) setOpen(false)
+            }}
             className="min-h-0 overflow-y-auto px-4 pt-1 pb-[calc(1rem+env(safe-area-inset-bottom))]"
           />
         </DrawerContent>
@@ -136,9 +161,18 @@ function Controls({
   frame,
   find,
   onFind,
+  onFindEnter,
   onSnapshot,
   className,
-}: FiltersProps & { className: string }) {
+}: FiltersProps & { onFindEnter: () => void; className: string }) {
+  const findKey = (event: KeyboardEvent) => {
+    if (event.key === "Enter") onFindEnter()
+    if (event.key !== "Escape" || find === "") return
+    // Not the drawer's, while there is a search to clear.
+    event.preventDefault()
+    event.stopPropagation()
+    onFind("")
+  }
   return (
     <div
       className={cn(
@@ -194,7 +228,9 @@ function Controls({
         icon={IconSearch}
         placeholder="Find a code"
         value={find}
+        enterKeyHint="search"
         onChange={(event) => onFind(event.target.value)}
+        onKeyDown={findKey}
         className="w-36"
       />
       {frame._tag === "Shown" && (

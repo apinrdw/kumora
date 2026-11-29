@@ -109,6 +109,20 @@ const extremes = (targets: ReadonlyArray<BubbleTarget>) =>
     return { largest: largest?.code, smallest: smallest?.code }
   })
 
+// The largest bubble the search rings.
+const largestMatch = (targets: ReadonlyArray<BubbleTarget>, query: string) =>
+  Effect.sync(() => {
+    let largest: BubbleTarget | undefined
+    if (query === "") return largest
+    for (const target of targets)
+      if (
+        target.code.includes(query) &&
+        target.figures.size > (largest?.figures.size ?? -Infinity)
+      )
+        largest = target
+    return largest
+  })
+
 // How many bubbles the search rings, for the e2e: no node says it.
 const expose = (
   surface: HTMLElement,
@@ -308,6 +322,12 @@ export const bubbleMap = definePrimitive({
           context.options().tooltip?.isOpen()
         )
           tell(body)
+      },
+      // The link of the largest bubble the search rings.
+      match() {
+        const { query = "" } = context.options()
+        const found = Effect.runSync(largestMatch(picture.targets, query))
+        return found && nodes.get(found.code)
       },
       // Paints `surface` each frame, until the returned cleanup.
       run(surface: HTMLElement) {
