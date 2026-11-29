@@ -6,6 +6,8 @@ import { Effect } from "effect"
 import { CLICK_SLOP, releaseVelocity, RETURN_FRAMES } from "@/lib/bubble-drag"
 import type { BubbleFigures } from "@/lib/bubbles"
 
+import { liftedCircle } from "./bubble-physics"
+
 // What the pointer needs of a bubble on the canvas: where it is and how big,
 // its velocity, to fling it on release, and its frames left of the return.
 interface PointerBody {
@@ -69,23 +71,6 @@ const FRAME_MS = 16
 export const draggedOf = (pointer: Pointer) =>
   Effect.sync(() => (pointer.press?.moved === true ? pointer.press : undefined))
 
-// The hovered bubble's circle as drawn on a `width` × `height` canvas: grown,
-// its centre moved in so all of it shows. The canvas draws it and the
-// pointer hits it here.
-export const liftedCircle = (
-  body: Pick<PointerBody, "x" | "y" | "shownR">,
-  width: number,
-  height: number
-) =>
-  Effect.sync(() => {
-    const r = body.shownR
-    return {
-      x: Math.min(Math.max(body.x, r), width - r),
-      y: Math.min(Math.max(body.y, r), height - r),
-      r,
-    }
-  })
-
 // The bubble under a point on a `width` × `height` canvas: the hovered one
 // while the point is inside its grown circle, so moving over it never
 // flickers to a neighbour it covers, else the smallest when they overlap.
@@ -101,7 +86,7 @@ const bubbleAt = <Body extends PointerBody>(
     if (
       hovering !== undefined &&
       !hovering.leaving &&
-      within(yield* liftedCircle(hovering, at.width, at.height))
+      within(yield* liftedCircle(hovering, at))
     )
       return hovering
     let found: Body | undefined
