@@ -977,7 +977,6 @@ test.describe.serial("Holder map", () => {
       await page.goto(`${HOLDER_MAP}?stock=BSDE&day=2026-11-20`)
       const map = mapOf(page, "BSDE", 7, 4, "1 other stock")
       await expect(map).toBeVisible()
-      // Past the mouse events a browser sends after a tap.
       await page.waitForTimeout(500)
       expect(await seen()).toHaveLength(1)
 
