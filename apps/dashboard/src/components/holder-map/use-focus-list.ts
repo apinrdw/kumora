@@ -1,5 +1,4 @@
-// The Holder map search's stocks, holders and custodians as of the map's
-// day, loaded once the page opens and again for each day picked.
+// The Holder map search's stocks and holders as of the map's day, loaded once the page opens and again for each day picked.
 import { isRedirect } from "@tanstack/react-router"
 import { clientRuntime } from "@workspace/client"
 import { Effect, Fiber } from "effect"

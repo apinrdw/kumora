@@ -154,6 +154,7 @@ const sized = (size: number): Scene => ({
     label: "",
     labelled: false,
     focus: false,
+    opens: false,
     text: "",
   })),
   links: [],

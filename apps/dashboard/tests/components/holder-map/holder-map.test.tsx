@@ -1,10 +1,10 @@
-import { StockCode, WibDate } from "@workspace/relay"
+import { BrokerCode, StockCode, WibDate } from "@workspace/relay"
 import { Effect } from "effect"
 import { describe, expect, test } from "vitest"
 
 import { HolderMapPage } from "@/components/holder-map/holder-map"
 import { HolderMapGraph } from "@/components/holder-map/holder-map-graph"
-import { HolderKey } from "@/domain/holdings"
+import { CustodianId, HolderKey } from "@/domain/holdings"
 import { type HolderMapView, holderMapView } from "@/lib/holder-map"
 
 import { renderAt } from "../../support/render-at"
@@ -42,6 +42,66 @@ describe("HolderMapPage's stocks most held", () => {
     const html = await renderAt("/holder-map", page)
     expect(mostHeldHref(html)).toBe("/holder-map?stock=FLMC")
   })
+})
+
+const throughCustodian = Effect.runSync(
+  holderMapView({
+    day: WibDate.make("2026-11-20"),
+    month: WibDate.make("2026-10-30"),
+    refused: undefined,
+    days: [WibDate.make("2026-11-20")],
+    focus: {
+      kind: "stock",
+      code: StockCode.make("TRUE"),
+      issuerName: "TRINITI",
+    },
+    links: [
+      {
+        code: StockCode.make("TRUE"),
+        band: "5%",
+        holder: HolderKey.make("DJONI"),
+        name: "DJONI",
+        percentageHundredths: 600,
+        shares: 600_000,
+        origin: "local",
+        investorType: "ID",
+        move: undefined,
+        crossing: undefined,
+        gap: false,
+      },
+    ],
+    hops: [],
+    custodians: [
+      {
+        code: StockCode.make("TRUE"),
+        holder: HolderKey.make("DJONI"),
+        custodian: CustodianId.make("YP"),
+        broker: BrokerCode.make("YP"),
+        name: "MIRAE",
+        shares: 600_000,
+      },
+    ],
+    issuers: [],
+    offList: [],
+    offListCut: false,
+    mostHeld: [],
+  })
+)
+
+test("HolderMapPage lists custodians without a link", async () => {
+  const html = await renderAt("/holder-map?stock=TRUE", () => (
+    <HolderMapPage
+      map={throughCustodian}
+      list={{ _tag: "Loading" }}
+      onRefocus={() => undefined}
+      onDay={() => undefined}
+      showOffList
+      onShowOffList={() => undefined}
+    />
+  ))
+  expect(html).toContain("MIRAE")
+  expect(html).toContain("holder=DJONI")
+  expect(html).not.toContain("custodian=")
 })
 
 // A holder that left its only stock: no bands' holdings, one Off list

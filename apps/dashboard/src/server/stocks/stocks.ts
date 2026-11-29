@@ -75,7 +75,7 @@ export const holderMapPageView = Effect.fn("holderMapPageView")(function* (
   return yield* holderMapRead(query)
 })
 
-// The Holder map search's stocks, holders and custodians as of `day`;
+// The Holder map search's stocks and holders as of `day`;
 // `href` is the page the visitor returns to after signing in again.
 export const holderMapSearchListView = Effect.fn("holderMapSearchListView")(
   function* (headers: Headers, href: string, day: WibDate | undefined) {

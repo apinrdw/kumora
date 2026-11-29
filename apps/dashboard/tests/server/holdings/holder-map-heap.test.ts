@@ -440,7 +440,7 @@ describe("the Holder map's read of a hub", () => {
   )
 
   it.effect(
-    "lists the picker's days and the search's stocks, holders and custodians in each statement's budget",
+    "lists the picker's days and the search's stocks and holders in each statement's budget",
     () =>
       Effect.gen(function* () {
         const db = hub()

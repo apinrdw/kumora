@@ -1265,7 +1265,7 @@ test.describe.serial("Holder map", () => {
       ).toBe(1)
     })
 
-    test("focuses a custodian from a stock's side panel, the search and the URL", async ({
+    test("opens no custodian from the map, its side panel or the search, and one from its URL", async ({
       page,
     }) => {
       const MIRAE = "MIRAE ASSET SEKURITAS INDONESIA"
@@ -1280,12 +1280,23 @@ test.describe.serial("Holder map", () => {
       await expect(
         page.getByRole("list", { name: "Legend" }).getByText("Custodian")
       ).toBeVisible()
-      await until(
-        () => custodians.getByRole("link", { name: MIRAE }).click(),
-        () => expect(page).toHaveURL(/custodian=YP/, { timeout: 1000 })
-      )
-      await expect(page).toHaveURL(/day=2026-11-20/)
-      await expect(page).not.toHaveURL(/stock=/)
+      await expect(custodians.getByText(MIRAE)).toBeVisible()
+      await expect(custodians.getByRole("link")).toHaveCount(0)
+      // Its node shows its tooltip, and a click on it opens nothing.
+      const node = mapOf(page, "TRUE").getByRole("img", {
+        name: new RegExp(`^${MIRAE} · YP`),
+      })
+      await node.hover()
+      await expect(page.getByRole("tooltip")).toContainText(`${MIRAE} · YP`)
+      await node.click()
+      await expect(page).toHaveURL(/stock=TRUE/)
+      await expect(page).not.toHaveURL(/custodian=/)
+      await expect(
+        mapOf(page, "TRUE").getByRole("button", { name: new RegExp(MIRAE) })
+      ).toHaveCount(0)
+
+      // A link to it still opens it.
+      await page.goto(`${HOLDER_MAP}?custodian=YP&day=2026-11-20`)
       await expect(heading).toBeVisible()
       // Its book: the two holders, and TRUE, with the lots held through it.
       await expect(
@@ -1313,22 +1324,25 @@ test.describe.serial("Holder map", () => {
       await page.goBack()
       await expect(page).toHaveURL(/custodian=YP/)
       await expect(heading).toBeVisible()
-      await page.goBack()
-      await expect(page).toHaveURL(/stock=TRUE/)
-      await expect(page).not.toHaveURL(/custodian=/)
       await page.goForward()
-      await expect(page).toHaveURL(/custodian=YP/)
-      await expect(heading).toBeVisible()
+      await expect(page).toHaveURL(/stock=TRUE/)
 
-      // The search finds it by its broker code.
+      // The search lists no custodian, by its broker code or its name.
       await page.goto(`${HOLDER_MAP}?stock=ASRI`)
-      await pick(
-        page,
-        "yp",
-        page.getByRole("option", { name: new RegExp(`^${MIRAE}`) })
+      await until(
+        () => search(page).fill("bsde"),
+        () =>
+          expect(page.getByRole("option", { name: /^BSDE/ })).toBeVisible({
+            timeout: 1000,
+          })
       )
-      await expect(page).toHaveURL(/\/holder-map\?custodian=YP$/)
-      await expect(heading).toBeVisible()
+      for (const query of ["yp", MIRAE]) {
+        await search(page).fill(query)
+        await expect(page.getByRole("option", { name: /^BSDE/ })).toHaveCount(0)
+        await expect(
+          page.getByRole("option", { name: /Custodian/ })
+        ).toHaveCount(0)
+      }
 
       // Naming a custodian and a stock names neither.
       await page.goto(`${HOLDER_MAP}?custodian=YP&stock=TRUE`)

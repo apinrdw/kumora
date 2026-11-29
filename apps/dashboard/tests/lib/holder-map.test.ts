@@ -596,17 +596,10 @@ describe("holderMapView", () => {
             "CITIBANK",
             undefined,
             false,
-            { custodian: "CITIBANK" },
+            undefined,
             300_000,
           ],
-          [
-            "custodian:YP",
-            "BROKER YP",
-            "YP",
-            false,
-            { custodian: "YP" },
-            1_200_000,
-          ],
+          ["custodian:YP", "BROKER YP", "YP", false, undefined, 1_200_000],
         ])
         const custodianLinks = (graph?.links ?? []).filter(({ source }) =>
           source.startsWith("custodian:")
@@ -720,12 +713,12 @@ describe("holderMapView", () => {
             refocus,
           ])
         ).toEqual([
-          ["custodian:ZP", true, true, { custodian: "ZP" }],
+          ["custodian:ZP", true, true, undefined],
           ["holder:M", false, true, { holder: "M" }],
           ["holder:T", false, true, { holder: "T" }],
           ["stock:ASRI", false, false, { stock: "ASRI" }],
           ["stock:ENRG", false, false, { stock: "ENRG" }],
-          ["custodian:PD", false, false, { custodian: "PD" }],
+          ["custodian:PD", false, false, undefined],
         ])
         expect(
           custodian?.graph.links.map(({ source, target, move }) => [

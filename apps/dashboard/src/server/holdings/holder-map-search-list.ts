@@ -1,18 +1,12 @@
 // What the Holder map's search offers (spec apinrdw/kumora#733, story 2):
-// the stocks, holders and custodians it can focus.
-import { type BrokerCode, StockCode, type WibDate } from "@workspace/relay"
+// the stocks and holders it can focus.
+import { StockCode, type WibDate } from "@workspace/relay"
 import { Effect, Schema } from "effect"
 
-import type { CustodianId, HolderKey } from "@/domain/holdings"
+import type { HolderKey } from "@/domain/holdings"
 
 import { decodeRows } from "../d1.ts"
 import { HoldingsDb } from "./db.ts"
-import {
-  custodianNames,
-  custodianOf,
-  DAY_SPELLINGS_SQL,
-  SpellingRow,
-} from "./holder-map-custodians.ts"
 import {
   Above1MapRow,
   Above5AccountMapRow,
@@ -29,13 +23,6 @@ import {
   storedRows,
 } from "./holder-map-schema.ts"
 import { byStock, linkRows, stockLinks } from "./holder-map.ts"
-
-// A custodian as the search lists it.
-interface HolderMapCustodian {
-  readonly id: CustodianId
-  readonly broker: BrokerCode | undefined
-  readonly name: string
-}
 
 const SearchStockRow = Schema.Struct({
   stock_code: StockCode,
@@ -103,40 +90,24 @@ const holdersOf = Effect.fnUntraced(function* ([
 // map in view is drawn (`PERIODS`: `day` or the newest, none for a day
 // with no above-5% report), stocks by code, holders by key as the map
 // links them (`holdersOf`), a code that isn't a stock code's shape left
-// out, and the custodians of that day's securities accounts, one each. The stock page's list comes
-// from the classification, KSEI and investor-type reports, which can miss a
-// stock with holders. At most one day's and one month's rows, each within
+// out. The stock page's list comes from the classification, KSEI and
+// investor-type reports, which can miss a stock with holders. At most one day's and one month's rows, each within
 // its parse cap (ADR 0045).
 export const holderMapSearchList = Effect.fnUntraced(function* (
   day: WibDate | undefined
 ) {
   const params = [day ?? null]
-  const [stockRows = [], spellingRows = [], ...holderRows] =
-    yield* (yield* HoldingsDb).batch([
-      { ...STOCKS_SQL, params },
-      { ...DAY_SPELLINGS_SQL, params },
-      { ...PERIODS_SQL, params },
-      ...linkRows().map(({ sql, rows }) => ({
-        sql: `${PERIODS} ${sql}`,
-        params,
-        rows,
-      })),
-    ])
+  const [stockRows = [], ...holderRows] = yield* (yield* HoldingsDb).batch([
+    { ...STOCKS_SQL, params },
+    { ...PERIODS_SQL, params },
+    ...linkRows().map(({ sql, rows }) => ({
+      sql: `${PERIODS} ${sql}`,
+      params,
+      rows,
+    })),
+  ])
   const isStock = Schema.is(SearchStockRow)
-  const isSpelling = Schema.is(SpellingRow)
-  const spellings = spellingRows.flatMap((row) =>
-    isSpelling(row) ? [row.custodian] : []
-  )
-  const names = yield* custodianNames(spellings)
-  const custodians = new Map<CustodianId, HolderMapCustodian>()
-  for (const spelling of spellings) {
-    const { id, broker } = yield* custodianOf(spelling)
-    custodians.set(id, { id, broker, name: names.get(id) ?? spelling })
-  }
   return {
-    custodians: [...custodians.values()].sort((a, b) =>
-      a.name.localeCompare(b.name)
-    ),
     stocks: stockRows.flatMap((row) =>
       isStock(row)
         ? [{ code: row.stock_code, issuerName: row.issuer_name }]

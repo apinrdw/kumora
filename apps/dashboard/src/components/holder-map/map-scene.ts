@@ -134,6 +134,8 @@ export interface SceneNode {
   readonly label: string
   readonly labelled: boolean
   readonly focus: boolean
+  // Whether a click on it may refocus the map.
+  readonly opens: boolean
   // Its tooltip, and its name to a screen reader.
   readonly text: string
 }
@@ -207,6 +209,7 @@ export const mapScene = Effect.fnUntraced(function* (
       label: node.label,
       labelled: node.labelled,
       focus: node.focus,
+      opens: node.refocus !== undefined,
       text: yield* tooltipText(node),
     })
   }
