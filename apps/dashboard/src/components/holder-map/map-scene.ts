@@ -151,8 +151,8 @@ export interface SceneNode {
   readonly focus: boolean
   // Whether a click on it may refocus the map.
   readonly opens: boolean
-  // The node it hangs on: what it fans out from, else the focus, which hangs
-  // on none.
+  // The node it hangs on: what it fans out from, or while that is hidden what
+  // that hangs on, at the last the focus, which hangs on none.
   readonly hangs: string | undefined
   // Its tooltip, and its name to a screen reader.
   readonly text: string
@@ -184,6 +184,9 @@ export interface Scene {
   readonly nodes: ReadonlyArray<SceneNode>
   // In the order painted.
   readonly links: ReadonlyArray<SceneLink>
+  // What the filters hide, which a drag of what it hangs on moves all the
+  // same, to be found there once shown.
+  readonly hidden?: ReadonlyArray<Pick<SceneNode, "id" | "x" | "y" | "hangs">>
 }
 
 const colorOf = (node: MapNode, kind: MapKind) =>
@@ -263,32 +266,46 @@ const ringsOf = Effect.fnUntraced(function* (
   return rings
 })
 
-// What each of `nodes` hangs on.
+// The node of `shown` that each of `nodes` hangs on.
 const hangsOf = Effect.fnUntraced(function* (
   nodes: ReadonlyArray<MapNode>,
+  shown: ReadonlyArray<MapNode>,
   parents: Effect.Success<ReturnType<typeof parentsOf>>
 ) {
-  const ids = new Set(nodes.map(({ id }) => id))
+  const ids = new Set(shown.map(({ id }) => id))
   const focus = nodes.find((node) => node.focus)?.id
   const hangs = new Map<string, string | undefined>()
   for (const { id, focus: none } of nodes) {
-    const parent = parents.get(id)?.node.id ?? ""
-    hangs.set(id, none ? undefined : ids.has(parent) ? parent : focus)
+    let parent = parents.get(id)?.node.id
+    // Each is nearer the focus than the one before.
+    while (parent !== undefined && !ids.has(parent))
+      parent = parents.get(parent)?.node.id
+    hangs.set(id, none ? undefined : (parent ?? focus))
   }
   return { focus, hangs }
 })
 
+const hiddenOf = (
+  nodes: ReadonlyArray<MapNode>,
+  { positions }: Layout,
+  hangs: ReadonlyMap<string, string | undefined>
+) =>
+  Effect.sync(() =>
+    nodes.flatMap(({ id }) => {
+      const at = positions[id]
+      return at === undefined ? [] : [{ id, ...at, hangs: hangs.get(id) }]
+    })
+  )
+
+// What is drawn of `graph`: `nodesShown` of its nodes (`shownNodes`).
 export const mapScene = Effect.fnUntraced(function* (
   graph: MapGraph,
   layout: Layout,
-  showOffList: boolean
+  nodesShown: ReadonlyArray<MapNode>
 ) {
-  const shown = graph.nodes.filter(
-    ({ id, offList }) =>
-      layout.positions[id] !== undefined && (showOffList || !offList)
-  )
+  const shown = nodesShown.filter(({ id }) => layout.positions[id])
   const parents = yield* parentsOf(graph)
-  const { focus, hangs } = yield* hangsOf(shown, parents)
+  const { focus, hangs } = yield* hangsOf(graph.nodes, shown, parents)
   const nodes: Array<SceneNode> = []
   for (const node of shown) {
     const at = layout.positions[node.id]
@@ -326,7 +343,12 @@ export const mapScene = Effect.fnUntraced(function* (
     })
   }
   links.sort((a, b) => a.order - b.order)
-  return { rings, nodes, links } satisfies Scene as Scene
+  const hidden = yield* hiddenOf(
+    graph.nodes.filter(({ id }) => !drawn.has(id)),
+    layout,
+    hangs
+  )
+  return { rings, nodes, links, hidden } satisfies Scene as Scene
 })
 
 // The sizes below are plain functions: a frame of `paintNodes` and

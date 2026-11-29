@@ -1,5 +1,5 @@
 // The Holder map's change from one scene to the next, a refocus's, a trading
-// day's or the Off list toggle's: a node of both glides from where it is
+// day's or a filter's: a node of both glides from where it is
 // shown, what leaves fades out where it is, and what arrives fades in, growing
 // out of what it hangs on when the layout is new, else where it is to be; a ring
 // does as a node but grows out of nothing. It is the frame loop's to step

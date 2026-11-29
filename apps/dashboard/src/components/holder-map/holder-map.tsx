@@ -8,15 +8,20 @@
 import type { WibDate } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
-import { useState } from "react"
+import { useMemo, useState } from "react"
 
 import { KEmptyState } from "@/components/k/empty-state"
 import { kCard } from "@/components/k/styles"
 import { DayPicker } from "@/components/stocks/day-picker"
 import { count, plain } from "@/lib/format"
 import type { FocusView, HolderMapView } from "@/lib/holder-map"
-import { mapDrawn, type Refocus } from "@/lib/holder-map-graph"
-import { type FocusList, pickOf } from "@/lib/holder-map-search"
+import type { Filter } from "@/lib/holder-map-filters"
+import { type MapGraph, mapDrawn, type Refocus } from "@/lib/holder-map-graph"
+import {
+  type FocusList,
+  type FocusMatch,
+  pickOf,
+} from "@/lib/holder-map-search"
 import { dayDateLabel, monthLabel } from "@/lib/stock-page-display"
 
 import { FocusPicker } from "./focus-picker"
@@ -31,10 +36,13 @@ export type HolderMapPageProps = {
   list: FocusListState
   onRefocus: (refocus: Refocus) => void
   onDay: (day: WibDate) => void
-  // The URL's Off list filter: shown unless `offList=hide`.
+  // The URL's Off list filter, shown unless `offList=hide`: the legend's entry
+  // and the side panel's toggle are it.
   showOffList: boolean
   onShowOffList: (shown: boolean) => void
 }
+
+const NONE: ReadonlySet<Filter> = new Set()
 
 // The focus whatever the day: what a refocus changes. It is read in a
 // selector (`Panel`), so it is encoded.
@@ -78,6 +86,50 @@ export function HolderMapPage(props: HolderMapPageProps) {
   )
 }
 
+// What the legend hides, and how its entries hide it.
+function useFilters(
+  showOffList: boolean,
+  onShowOffList: (shown: boolean) => void
+) {
+  // What the legend hides but the Off list: kept until the page is left.
+  const [filters, setFilters] = useState<ReadonlySet<Filter>>(NONE)
+  const hidden = useMemo(
+    () => (showOffList ? filters : new Set([...filters, "off list" as const])),
+    [filters, showOffList]
+  )
+  const onHide = (filter: Filter, hide: boolean) => {
+    if (filter === "off list") return onShowOffList(!hide)
+    setFilters((before) => {
+      const next = new Set(before)
+      if (hide) next.add(filter)
+      else next.delete(filter)
+      return next
+    })
+  }
+  return { hidden, onHide }
+}
+
+// The node a search highlighted, on the map it was picked on, and what a pick
+// of the search does.
+function useSearched(
+  graph: MapGraph | undefined,
+  hidden: ReadonlySet<Filter>,
+  onRefocus: (refocus: Refocus) => void
+) {
+  const [searched, setSearched] = useState<{ map: string; node: string }>()
+  const onPick = (match: FocusMatch) => {
+    const pick = Effect.runSync(pickOf(graph, match, hidden))
+    if ("refocus" in pick) onRefocus(pick.refocus)
+    else if (graph !== undefined)
+      setSearched({ map: graph.key, node: pick.highlight })
+  }
+  return {
+    searched: searched?.map === graph?.key ? searched?.node : undefined,
+    onPick,
+    onClearSearched: () => setSearched(undefined),
+  }
+}
+
 function Page({
   map,
   list,
@@ -86,14 +138,16 @@ function Page({
   showOffList,
   onShowOffList,
 }: HolderMapPageProps) {
-  // The node a search highlighted, on the map it was picked on.
-  const [searched, setSearched] = useState<{ map: string; node: string }>()
+  const { hidden, onHide } = useFilters(showOffList, onShowOffList)
+  const { searched, onPick, onClearSearched } = useSearched(
+    map.focus?.graph,
+    hidden,
+    onRefocus
+  )
   const focus = map.refused === undefined ? map.focus : undefined
-  const graph = map.focus?.graph
   const panel = focus && Effect.runSync(focusKey(focus))
   const drawn =
-    focus !== undefined &&
-    Effect.runSync(mapDrawn(focus.graph.nodes, showOffList))
+    focus !== undefined && Effect.runSync(mapDrawn(focus.graph.nodes))
   return (
     <div
       data-edge-to-edge={drawn ? "" : undefined}
@@ -108,28 +162,17 @@ function Page({
             : "w-full sm:w-80"
         }
       >
-        <FocusPicker
-          state={list}
-          onPick={(match) => {
-            const pick = Effect.runSync(
-              pickOf(graph?.nodes, match, { showOffList })
-            )
-            if ("refocus" in pick) onRefocus(pick.refocus)
-            else if (graph !== undefined)
-              setSearched({ map: graph.key, node: pick.highlight })
-          }}
-        />
+        <FocusPicker state={list} onPick={onPick} />
       </search>
       {drawn && (
         <div className="col-start-1 row-start-2 min-h-0 min-w-0">
           <HolderMapGraph
             focus={focus}
-            showOffList={showOffList}
+            hidden={hidden}
+            onHide={onHide}
             onRefocus={onRefocus}
-            searched={
-              searched?.map === focus.graph.key ? searched.node : undefined
-            }
-            onClearSearched={() => setSearched(undefined)}
+            searched={searched}
+            onClearSearched={onClearSearched}
           />
         </div>
       )}

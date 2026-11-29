@@ -13,12 +13,11 @@ import type {
   HolderMapRead,
 } from "@/server/holdings/holder-map-schema"
 
+import { type LegendEntry, legendOf } from "./holder-map-filters"
 import {
   type Band,
   type GraphFocus,
   graphOf,
-  type LegendEntry,
-  legendOf,
   type MapCustodian,
   type MapGraph,
   type ShownMove,
@@ -108,7 +107,7 @@ export type FocusView = (
   // The custodians the graph draws, but the focus; most shares first.
   readonly custodians: ReadonlyArray<MapCustodian>
   readonly graph: MapGraph
-  // In the legend's order, only what the graph draws.
+  // In the legend's order, only those with nodes to hide.
   readonly legend: ReadonlyArray<LegendEntry>
   // Its earlier holdings, latest to leave first, then by name and stock.
   readonly offList: ReadonlyArray<HolderMapOffList>

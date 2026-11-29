@@ -12,6 +12,8 @@ import {
   type Scene,
   tooltipText,
 } from "@/components/holder-map/map-scene"
+import { type Filter, shownNodes } from "@/lib/holder-map-filters"
+import type { Layout } from "@/lib/holder-map-layout"
 import type { MapGraph, MapLink, MapNode } from "@/lib/holder-map-graph"
 
 const holder = (move: MapNode["move"]): MapNode => ({
@@ -234,7 +236,15 @@ describe("mapScene", () => {
       graph.nodes.map(({ id }, at) => [id, { x: 40 * at, y: at }])
     ),
   }
-  const sceneOf = (showOffList: boolean) => mapScene(graph, layout, showOffList)
+  const sceneFor = Effect.fnUntraced(function* (
+    of: MapGraph,
+    on: Layout,
+    showOffList: boolean
+  ) {
+    const hidden = new Set<Filter>(showOffList ? [] : ["off list"])
+    return yield* mapScene(of, on, yield* shownNodes(of, hidden))
+  })
+  const sceneOf = (showOffList: boolean) => sceneFor(graph, layout, showOffList)
 
   it.effect("hangs each node on what it fans out from, else on the focus", () =>
     Effect.gen(function* () {
@@ -326,9 +336,53 @@ describe("mapScene", () => {
       })
   )
 
+  it.effect(
+    "hangs a node on what its hidden one hangs on, and the hidden the same",
+    () =>
+      Effect.gen(function* () {
+        // YP's holder, of the hop beyond PERINTIS.
+        const far: MapNode = {
+          ...holder(undefined),
+          id: "holder:FAR",
+          hop: 2,
+          band: undefined,
+        }
+        const of: MapGraph = {
+          ...graph,
+          nodes: [...graph.nodes, far],
+          links: [
+            ...graph.links,
+            link("far", far.id, "holding", "holder:PERINTIS"),
+            {
+              ...link("most", far.id, "custodian", "custodian:YP"),
+              stakeHundredths: 90,
+            },
+          ],
+        }
+        const on = {
+          rings: [],
+          positions: { ...layout.positions, [far.id]: { x: 7, y: 8 } },
+        }
+        const all = yield* mapScene(of, on, of.nodes)
+        expect(all.hidden).toEqual([])
+        expect(all.nodes.find(({ id }) => id === custodian.id)?.hangs).toBe(
+          far.id
+        )
+        const shown = of.nodes.filter((node) => node !== far)
+        const without = yield* mapScene(of, on, shown)
+        expect(without.hidden).toEqual([
+          { id: far.id, x: 7, y: 8, hangs: "holder:PERINTIS" },
+        ])
+        expect(without.nodes.find(({ id }) => id === custodian.id)?.hangs).toBe(
+          "holder:PERINTIS"
+        )
+        expect(without.links.map(({ id }) => id)).not.toContain("far")
+      })
+  )
+
   it.effect("keeps an Off list stock's own shape", () =>
     Effect.gen(function* () {
-      const { nodes } = yield* mapScene(
+      const { nodes } = yield* sceneFor(
         {
           ...graph,
           nodes: [
@@ -381,7 +435,7 @@ describe("mapScene", () => {
         id: `custodian:${at}`,
       })),
     ]
-    const scene = yield* mapScene(
+    const scene = yield* sceneFor(
       { ...graph, nodes },
       {
         rings: [],
@@ -422,7 +476,7 @@ describe("mapScene", () => {
         const hidden = yield* sceneOf(false)
         expect(hidden.nodes.map(({ id }) => id)).not.toContain("holder:LEFT")
         expect(hidden.links.map(({ id }) => id)).not.toContain("left")
-        const partial = yield* mapScene(
+        const partial = yield* sceneFor(
           graph,
           { rings: [], positions: { "stock:BSDE": { x: 0, y: 0 } } },
           true
@@ -443,7 +497,7 @@ describe("mapScene", () => {
         ],
       }
       const labels = (scene: Scene) => scene.rings.map(({ label }) => label)
-      const all = yield* mapScene(graph, ringed, true)
+      const all = yield* sceneFor(graph, ringed, true)
       expect(all.rings.map(({ id, x, y, label }) => [id, x, y, label])).toEqual(
         [
           ["ring 5%", 0, -100, "5% and above"],
@@ -451,14 +505,14 @@ describe("mapScene", () => {
           ["ring off list", 0, -260, "Off list"],
         ]
       )
-      expect(labels(yield* mapScene(graph, ringed, false))).toEqual([
+      expect(labels(yield* sceneFor(graph, ringed, false))).toEqual([
         "5% and above",
         "1% to 5%",
       ])
       // Its label is drawn clear of the largest of its dots.
       const five = graph.nodes.find(({ band }) => band === "5%")!
       const sized = (id: string, radius: number) => ({ ...five, id, radius })
-      const { rings } = yield* mapScene(
+      const { rings } = yield* sceneFor(
         { ...graph, nodes: [sized("a", 9), sized("b", 30), sized("c", 4)] },
         {
           ...ringed,
@@ -473,7 +527,7 @@ describe("mapScene", () => {
         ...graph,
         nodes: graph.nodes.filter(({ band }) => band !== "1%"),
       }
-      expect(labels(yield* mapScene(fewer, ringed, true))).toEqual([
+      expect(labels(yield* sceneFor(fewer, ringed, true))).toEqual([
         "5% and above",
         "Off list",
       ])

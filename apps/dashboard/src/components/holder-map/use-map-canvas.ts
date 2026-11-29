@@ -1,5 +1,5 @@
 // The Holder map's frame (map-canvas.ts) as the map uses it: refitted on a new
-// layout or the Off list toggled, and drawn anew with its scene. A reload or
+// layout or what its filters hide, and drawn anew with its scene. A reload or
 // revalidation of the same picture keeps its viewport, and a revalidation what
 // the reader has dragged; another focus or trading day doesn't, though it may be
 // laid out the same.
@@ -11,24 +11,27 @@ import { createTooltipController } from "@ui-sdk/react/tooltip"
 import { Effect } from "effect"
 import { useContext, useEffect, useLayoutEffect, useState } from "react"
 
+import type { Filter } from "@/lib/holder-map-filters"
 import type { Layout } from "@/lib/holder-map-layout"
 
 import { mapCanvas } from "./map-canvas"
+import type { Size } from "./map-fit"
 import type { Place } from "./map-paint"
 import type { Scene } from "./map-scene"
 import { PointingContext } from "./pointing"
 
 // The search and the view's buttons, over the map's top (holder-map.tsx,
 // holder-map-graph.tsx): to the line `top-15`, below which a fit shows the map.
-const OVER = 60
+const OVER_TOP = 60
 
 export function useMapCanvas({
   map,
   layout,
   extent,
   extentOver,
-  showOffList,
+  hidden,
   size,
+  legend,
   scene,
   searched,
   onActivate,
@@ -40,8 +43,11 @@ export function useMapCanvas({
   readonly extentOver: (
     moved: ReadonlyMap<string, Place>
   ) => CanvasRect | undefined
-  readonly showOffList: boolean
-  readonly size: { readonly width: number; readonly height: number } | undefined
+  // What the legend's filters hide: another set, whatever is in it, refits.
+  readonly hidden: ReadonlySet<Filter>
+  readonly size: Size | undefined
+  // The room the legend takes in the bottom left corner.
+  readonly legend: Size
   readonly scene: Scene | undefined
   readonly searched: string | undefined
   // None while its next picture is laid out.
@@ -54,8 +60,9 @@ export function useMapCanvas({
     extentOver,
     dragOn: [layout, map],
     size,
-    over: OVER,
-    fitOn: [layout, showOffList],
+    over: { top: OVER_TOP, corner: legend },
+    scene,
+    fitOn: [layout, hidden],
     tooltip,
     onActivate,
     onActive: (id) => pointing && Effect.runSync(pointing.mark(id)),

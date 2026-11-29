@@ -1,6 +1,5 @@
 // The Holder map's graph (spec apinrdw/kumora#733, "View model"): the
-// read's holdings as the nodes and links the map draws, and the legend of
-// what it draws.
+// read's holdings as the nodes and links the map draws.
 import type { BrokerCode, StockCode, WibDate } from "@workspace/relay"
 import { Effect } from "effect"
 
@@ -110,12 +109,6 @@ export interface MapLink {
   // In layout units, following the stake.
   readonly width: number
   readonly kind: LinkKind
-}
-
-export interface LegendEntry {
-  readonly kind: "node" | "band" | "origin"
-  readonly key: string
-  readonly label: string
 }
 
 // A custodian the map draws, as its side panel lists it.
@@ -586,26 +579,12 @@ export const graphOf = Effect.fnUntraced(function* (
   return { key: `${head.id}@${input.asOf ?? ""}`, nodes, links }
 })
 
-// The nodes the map shows: every node, but the Off list's while its toggle
-// hides them.
-export const shownNodes = <Node extends { readonly offList: boolean }>(
-  nodes: ReadonlyArray<Node>,
-  showOffList: boolean
-) =>
-  Effect.succeed(showOffList ? nodes : nodes.filter(({ offList }) => !offList))
-
-// Whether the page draws the map: only while it shows a node but its
-// focus, so a holder that left all its stocks keeps it while its Off list
-// is shown. A search highlights only such a node (`pickOf` in
-// lib/holder-map-search.ts), so a highlight always has a map to show it.
-export const mapDrawn = Effect.fnUntraced(function* (
-  nodes: ReadonlyArray<{ readonly focus: boolean; readonly offList: boolean }>,
-  showOffList: boolean
-) {
-  return (yield* shownNodes(nodes, showOffList)).some(({ focus }) => !focus)
-})
-
-const ORIGIN_ORDER = ["local", "foreign", "mixed", undefined] as const
+// Whether the page draws the map: only with a node but its focus, hidden or
+// not, as the legend over the map shows them again. A search highlights only
+// such a node (`pickOf` in lib/holder-map-search.ts), so a highlight always
+// has a map to show it.
+export const mapDrawn = (nodes: ReadonlyArray<{ readonly focus: boolean }>) =>
+  Effect.succeed(nodes.some(({ focus }) => !focus))
 
 // A custodian with a broker code is a broker, one without a custodian bank.
 export type MapKind = "stock" | "holder" | "broker" | "custodian bank"
@@ -618,48 +597,3 @@ export const mapKindOf = ({ kind, inside }: Pick<MapNode, "kind" | "inside">) =>
         ? "custodian bank"
         : "broker"
   )
-
-const KIND_LABEL: Record<MapKind, string> = {
-  stock: "Stock",
-  holder: "Holder",
-  broker: "Broker",
-  "custodian bank": "Custodian bank",
-}
-
-// In the legend's order, only what the graph draws. Off list nodes don't
-// count toward its kinds, bands or origins.
-export const legendOf = Effect.fnUntraced(function* (graph: MapGraph) {
-  const drawn = graph.nodes.filter(({ offList }) => !offList)
-  const holders = drawn.filter(({ kind }) => kind === "holder")
-  const drawnKinds = new Set(yield* Effect.forEach(drawn, mapKindOf))
-  const kinds = (["stock", "holder", "broker", "custodian bank"] as const)
-    .filter((kind) => kind === "stock" || drawnKinds.has(kind))
-    .map((kind): LegendEntry => ({
-      kind: "node",
-      key: kind,
-      label: KIND_LABEL[kind],
-    }))
-  const bands = (["5%", "1%"] as const)
-    .filter((band) => drawn.some((node) => node.band === band))
-    .map((band): LegendEntry => ({
-      kind: "band",
-      key: band,
-      label: BAND_TITLE[band],
-    }))
-  const offList = graph.nodes
-    .filter((node) => node.offList)
-    .slice(0, 1)
-    .map((): LegendEntry => ({
-      kind: "node",
-      key: "off list",
-      label: MOVE_LABEL["off list"],
-    }))
-  const origins = ORIGIN_ORDER.filter((origin) =>
-    holders.some((node) => node.origin === origin)
-  ).map((origin): LegendEntry => ({
-    kind: "origin",
-    key: origin ?? "unknown",
-    label: origin === undefined ? "Origin unknown" : ORIGIN_LABEL[origin],
-  }))
-  return [...kinds, ...bands, ...offList, ...origins]
-})

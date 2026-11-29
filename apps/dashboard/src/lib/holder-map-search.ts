@@ -13,7 +13,8 @@ import {
 
 import type { HolderMapRead } from "@/server/holdings/holder-map-schema"
 
-import { type Refocus, shownNodes } from "./holder-map-graph"
+import { type Filter, shownNodes } from "./holder-map-filters"
+import type { MapGraph, Refocus } from "./holder-map-graph"
 import { nodeId } from "./holder-map-ids"
 import { field } from "./search-field"
 
@@ -173,25 +174,18 @@ const matchKey = (match: FocusMatch) =>
  * flag: focus and first hop always, others on hover or search"): a match
  * the map draws, but its focus, is highlighted in place, labelled; any
  * other refocuses the map on it, so the search still reaches what is out
- * of view. An Off list node the toggle hides isn't shown, and a map
- * that shows no node but its focus isn't drawn (`mapDrawn`).
+ * of view. A node the legend's filters hide isn't shown.
  */
 export const pickOf = Effect.fnUntraced(function* (
-  nodes:
-    | ReadonlyArray<{
-        readonly id: string
-        readonly focus: boolean
-        readonly offList: boolean
-      }>
-    | undefined,
+  graph: Pick<MapGraph, "nodes" | "links"> | undefined,
   match: FocusMatch,
-  { showOffList }: { readonly showOffList: boolean }
+  hidden: ReadonlySet<Filter>
 ): Effect.fn.Return<
   { readonly highlight: string } | { readonly refocus: Refocus }
 > {
   const { key, refocus } = yield* matchKey(match)
   const id = yield* nodeId(match.kind, key)
-  const shown = yield* shownNodes(nodes ?? [], showOffList)
+  const shown = graph === undefined ? [] : yield* shownNodes(graph, hidden)
   return shown.some((node) => node.id === id && !node.focus)
     ? { highlight: id }
     : { refocus }

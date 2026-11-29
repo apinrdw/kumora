@@ -200,12 +200,12 @@ describe("HolderMapPage's focus with only Off list holdings", () => {
     expect(html).toContain("No stocks held by DJONI")
   })
 
-  test("draws no map while the Off list is hidden", async () => {
+  test("draws it with the Off list hidden too, for the legend to show it again", async () => {
     const html = await renderAt(
       "/holder-map?holder=DJONI&offList=hide",
       leftPage(false)
     )
-    expect(html).not.toContain('id="holder-map-graph"')
+    expect(html).toContain('id="holder-map-graph"')
     expect(html).toContain("No stocks held by DJONI")
   })
 })
@@ -216,7 +216,8 @@ describe("HolderMapGraph's search note", () => {
     focus && (
       <HolderMapGraph
         focus={focus}
-        showOffList={showOffList}
+        hidden={new Set(showOffList ? [] : ["off list" as const])}
+        onHide={() => undefined}
         onRefocus={() => undefined}
         searched="stock:TRUE"
         onClearSearched={() => undefined}

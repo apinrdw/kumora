@@ -670,6 +670,15 @@ describe("fitExtent", () => {
     })
   )
 
+  it.effect("leaves a focus shown alone the room of a ring", () =>
+    Effect.gen(function* () {
+      const nodes = [focus(), held("holder:A", "5%", 900)]
+      const layout = yield* holderMapLayout({ nodes, links: [] })
+      const { left, right } = yield* fitExtent(layout, [focus()])
+      expect([left, right]).toEqual([-190, 190])
+    })
+  )
+
   it.effect(
     "fits the nodes shown only, as with the Off list hidden, on the same layout",
     () =>

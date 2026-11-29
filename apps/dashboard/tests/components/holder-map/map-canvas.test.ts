@@ -35,7 +35,11 @@ test("fits below what lies over its top", () => {
   const { width, height } = FRAME
   const view = mount(
     mapCanvas,
-    { extent: EXTENT, size: { width, height }, over: 50 },
+    {
+      extent: EXTENT,
+      size: { width, height },
+      over: { top: 50, corner: { width: 0, height: 0 } },
+    },
     "<root><world></world></root>"
   )
   unmount = view.unmount

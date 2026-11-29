@@ -3,17 +3,7 @@
 // laid out in a web worker and drawn as one SVG (map-drawing.tsx) in the
 // viewport its frame pans and zooms (map-canvas.ts). A click on a node
 // refocuses the map on it.
-import {
-  IconChevronDown,
-  IconFocusCentered,
-  IconMinus,
-  IconPlus,
-} from "@tabler/icons-react"
-import {
-  Collapsible,
-  CollapsiblePanel,
-  CollapsibleTrigger,
-} from "@ui-sdk/react/collapsible"
+import { IconFocusCentered, IconMinus, IconPlus } from "@tabler/icons-react"
 import { Effect } from "effect"
 import {
   type ComponentProps,
@@ -30,24 +20,17 @@ import { Tooltip, TooltipContent } from "@ui-sdk/react/tooltip"
 import { cn } from "@workspace/ui/lib/utils"
 
 import { KButton } from "@/components/k/button"
-import { kFocus, kTooltip } from "@/components/k/styles"
+import { kTooltip } from "@/components/k/styles"
 import type { HolderMapView } from "@/lib/holder-map"
-import {
-  type LegendEntry,
-  type Refocus,
-  shownNodes,
-} from "@/lib/holder-map-graph"
+import { type Filter, shownNodes } from "@/lib/holder-map-filters"
+import type { MapNode, Refocus } from "@/lib/holder-map-graph"
 import { fitExtent, type Layout } from "@/lib/holder-map-layout"
 
-import { Dot, MapDrawing } from "./map-drawing"
+import { LEGEND_OPEN_FROM, Legend, legendSize, OVER } from "./legend"
+import { MapDrawing } from "./map-drawing"
+import type { Size } from "./map-fit"
 import type { Place } from "./map-paint"
-import {
-  KIND_COLOR,
-  KIND_SHAPE,
-  mapScene,
-  OFF_LIST_COLOR,
-  ORIGIN_COLOR,
-} from "./map-scene"
+import { mapScene, type Scene } from "./map-scene"
 import { useHolderMapLayout } from "./use-holder-map-layout"
 import { useMapCanvas } from "./use-map-canvas"
 
@@ -55,14 +38,9 @@ type Focus = NonNullable<HolderMapView["focus"]>
 
 // A zoom button's step.
 const BUTTON_ZOOM = 1.5
-// The least width in px of a map whose legend starts open.
-const LEGEND_OPEN_FROM = 720
 
 // A disabled toolbar button keeps its focus, with aria-disabled.
 const TOOL = "aria-disabled:pointer-events-none aria-disabled:opacity-50"
-
-// What lies over the map.
-const OVER = "absolute z-10 bg-surface/92"
 
 // The map's size in px, as laid out.
 function useSize(element: RefObject<HTMLDivElement | null>) {
@@ -94,20 +72,18 @@ const HOPS: Record<
   custodian: ["holder", "stock"],
 }
 
-// The map's name: what it is of, its first hop's holdings, its Off list
-// while shown, and the hop beyond: a custodian focus's holders, then the
+// The map's name: what it is of, and of what it shows its first hop's holdings,
+// its Off list, and the hop beyond: a custodian focus's holders, then the
 // stocks it holds for them.
 const mapLabel = Effect.fnUntraced(function* (
   focus: Focus,
-  showOffList: boolean
+  shown: ReadonlyArray<MapNode>
 ) {
   const [near, far] = HOPS[focus.kind]
-  const drawn = focus.graph.nodes.filter((node) => !node.focus && !node.offList)
+  const drawn = shown.filter((node) => !node.focus && !node.offList)
   const first = drawn.filter(({ kind }) => kind === near).length
   const beyond = drawn.filter(({ kind }) => kind === far).length
-  const offList = showOffList
-    ? focus.graph.nodes.filter((node) => node.offList).length
-    : 0
+  const offList = shown.filter((node) => node.offList).length
   return [
     `Holder map of ${focus.title}: `,
     yield* counted(first, near, `${near}s`),
@@ -121,19 +97,19 @@ const mapLabel = Effect.fnUntraced(function* (
   ].join("")
 })
 
-// What the map shows with the Off list toggle as set: the extent fit to
-// view, the shown nodes', so the toggle refits the map and keeps its
-// layout, and the same over the places a reader dragged them to; and the searched node while shown, so one the toggle hid since
-// is neither labelled nor named.
+// What the map shows with its filters as set: its nodes; the extent fit to
+// view, theirs, so a filter refits the map and keeps its layout, and the same
+// over the places a reader dragged them to; and the searched node while shown,
+// so one a filter hid since is neither labelled nor named.
 function useShown(
   graph: Focus["graph"],
   layout: Layout | undefined,
-  showOffList: boolean,
+  hidden: ReadonlySet<Filter>,
   searched: string | undefined
 ) {
   const shown = useMemo(
-    () => Effect.runSync(shownNodes(graph.nodes, showOffList)),
-    [graph, showOffList]
+    () => Effect.runSync(shownNodes(graph, hidden)),
+    [graph, hidden]
   )
   const extent = useMemo(
     () => layout && Effect.runSync(fitExtent(layout, shown)),
@@ -142,10 +118,18 @@ function useShown(
   const extentOver = (moved: ReadonlyMap<string, Place>) =>
     layout && Effect.runSync(fitExtent(layout, shown, moved))
   return {
+    nodes: shown,
     extent,
     extentOver,
     searchedNode: shown.find(({ id }) => id === searched),
   }
+}
+
+// Whether the legend is open: as the map's width starts it until the reader says.
+function useLegendOpen(size: Size | undefined) {
+  const [chosen, setChosen] = useState<boolean>()
+  const open = chosen ?? (size !== undefined && size.width >= LEGEND_OPEN_FROM)
+  return [open, setChosen] as const
 }
 
 // What the map draws: the focus, once laid out, and until then the one before
@@ -163,10 +147,24 @@ function usePicture(focus: Focus) {
   return { picture, busy: false }
 }
 
+// Refocuses on the node of `id`, if it opens anything: whether it did.
+const activate = (
+  { nodes }: Focus["graph"],
+  id: string,
+  onRefocus: (refocus: Refocus) => void
+) =>
+  Effect.sync(() => {
+    const node = nodes.find((each) => each.id === id)
+    if (node?.refocus === undefined || node.focus) return false
+    onRefocus(node.refocus)
+    return true
+  })
+
 export type HolderMapGraphProps = {
   focus: Focus
-  // The page's Off list toggle, which hides the Off list holders' nodes.
-  showOffList: boolean
+  // What the legend's entries hide, the same set until one is clicked.
+  hidden: ReadonlySet<Filter>
+  onHide: (filter: Filter, hide: boolean) => void
   onRefocus: (refocus: Refocus) => void
   // The node a search highlighted: labelled, and named over the map.
   searched: string | undefined
@@ -176,7 +174,8 @@ export type HolderMapGraphProps = {
 // Fills what holds it.
 export function HolderMapGraph({
   focus,
-  showOffList,
+  hidden,
+  onHide,
   onRefocus,
   searched,
   onClearSearched,
@@ -187,38 +186,35 @@ export function HolderMapGraph({
   const layout = picture?.layout
   const shown = picture?.focus ?? focus
   const { graph, legend } = shown
-  const { extent, extentOver, searchedNode } = useShown(
+  const { nodes, extent, extentOver, searchedNode } = useShown(
     graph,
     layout,
-    showOffList,
+    hidden,
     searched
   )
   const scene = useMemo(
-    () => layout && Effect.runSync(mapScene(graph, layout, showOffList)),
-    [graph, layout, showOffList]
+    () => layout && Effect.runSync(mapScene(graph, layout, nodes)),
+    [graph, layout, nodes]
   )
+  const [open, setOpen] = useLegendOpen(size)
   const drawn = size === undefined ? undefined : scene
   const { canvas, tooltip } = useMapCanvas({
     map: graph.key,
     layout,
     extent,
     extentOver,
-    showOffList,
+    hidden,
     size,
+    legend: Effect.runSync(legendSize(legend, open, size)),
     scene: drawn,
     searched: searchedNode?.id,
     onActivate: busy
       ? undefined
-      : (id) => {
-          const node = graph.nodes.find((each) => each.id === id)
-          if (node?.refocus === undefined || node.focus) return false
-          onRefocus(node.refocus)
-          return true
-        },
+      : (id) => Effect.runSync(activate(graph, id, onRefocus)),
   })
   const ariaLabel = useMemo(
-    () => Effect.runSync(mapLabel(shown, showOffList)),
-    [shown, showOffList]
+    () => Effect.runSync(mapLabel(shown, nodes)),
+    [shown, nodes]
   )
   const map = usePart(
     canvas,
@@ -228,13 +224,7 @@ export function HolderMapGraph({
       ref: frame,
       className:
         "relative h-full cursor-grab touch-none overflow-clip select-none active:cursor-grabbing",
-      children: drawn ? (
-        <MapDrawing scene={drawn} label={ariaLabel} busy={busy} />
-      ) : (
-        <p className="flex h-full items-center justify-center text-[13px] text-muted-foreground">
-          Laying out the map…
-        </p>
-      ),
+      children: <Drawing scene={drawn} label={ariaLabel} busy={busy} />,
     },
     "div"
   )
@@ -243,80 +233,15 @@ export function HolderMapGraph({
       <h2 id="holder-map-graph" className="sr-only">
         Map
       </h2>
-      <Toolbar
-        aria-label="Map view"
-        className="absolute top-3 right-3 z-10 flex gap-1"
-      >
-        <ToolbarButton
-          aria-label="Zoom in"
-          disabled={!drawn}
-          onClick={() => canvas.api.goal.zoomBy(BUTTON_ZOOM)}
-          render={
-            <KButton
-              variant="secondary"
-              size="sm"
-              icon={IconPlus}
-              className={TOOL}
-            />
-          }
-        />
-        <ToolbarButton
-          aria-label="Zoom out"
-          disabled={!drawn}
-          onClick={() => canvas.api.goal.zoomBy(1 / BUTTON_ZOOM)}
-          render={
-            <KButton
-              variant="secondary"
-              size="sm"
-              icon={IconMinus}
-              className={TOOL}
-            />
-          }
-        />
-        <ToolbarButton
-          aria-label="Fit to view"
-          disabled={!drawn}
-          onClick={() => canvas.api.fit()}
-          render={
-            <KButton
-              variant="secondary"
-              size="sm"
-              icon={IconFocusCentered}
-              className={TOOL}
-            />
-          }
-        />
-      </Toolbar>
+      <ViewButtons canvas={canvas} disabled={!drawn} />
       {searchedNode !== undefined && (
-        <p
-          aria-live="polite"
-          className={cn(
-            OVER,
-            "top-15 left-3 flex max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-2 rounded-md border border-border px-3 py-1.5 text-[13px] text-muted-foreground"
-          )}
-        >
-          <span>
-            <span className="font-medium text-foreground">
-              {searchedNode.name}
-            </span>{" "}
-            is labelled on the map.
-          </span>
-          {searchedNode.refocus !== undefined && (
-            <KButton
-              variant="secondary"
-              size="sm"
-              onClick={() =>
-                searchedNode.refocus && onRefocus(searchedNode.refocus)
-              }
-            >
-              Focus it
-            </KButton>
-          )}
-          <KButton variant="ghost" size="sm" onClick={onClearSearched}>
-            Clear
-          </KButton>
-        </p>
+        <Searched
+          node={searchedNode}
+          onRefocus={onRefocus}
+          onClear={onClearSearched}
+        />
       )}
+      <AllHidden but={shown.title} nodes={nodes.length} />
       {map}
       <Tooltip controller={tooltip}>
         <TooltipContent<string>
@@ -328,113 +253,145 @@ export function HolderMapGraph({
       </Tooltip>
       <Legend
         entries={legend}
-        startsOpen={size !== undefined && size.width >= LEGEND_OPEN_FROM}
+        hidden={hidden}
+        onHide={onHide}
+        open={open}
+        onOpen={setOpen}
       />
     </section>
   )
 }
 
-type Swatch = Pick<ComponentProps<typeof Dot>, "shape" | "look" | "color">
-
-const HOLDER = {
-  shape: KIND_SHAPE.holder,
-  look: "filled",
-  // Of no one origin.
-  color: "var(--text-secondary)",
-} as const
-
-const SWATCH: Record<string, Swatch> = {
-  stock: {
-    shape: KIND_SHAPE.stock,
-    look: "filled",
-    color: KIND_COLOR.stock,
-  },
-  holder: HOLDER,
-  broker: {
-    shape: KIND_SHAPE.broker,
-    look: "filled",
-    color: KIND_COLOR.broker,
-  },
-  "custodian bank": {
-    shape: KIND_SHAPE["custodian bank"],
-    look: "filled",
-    color: KIND_COLOR["custodian bank"],
-  },
-  "5%": HOLDER,
-  "1%": { ...HOLDER, look: "outlined" },
-  "off list": { ...HOLDER, look: "off list", color: OFF_LIST_COLOR },
-  local: { ...HOLDER, color: ORIGIN_COLOR.local },
-  foreign: { ...HOLDER, color: ORIGIN_COLOR.foreign },
-  mixed: { ...HOLDER, color: ORIGIN_COLOR.mixed },
-  unknown: { ...HOLDER, color: ORIGIN_COLOR.unknown },
-}
-
-const LEGEND_NOTE: Partial<Record<string, string>> = {
-  stock: "code inside",
-  holder: "size by stake",
-  broker: "code inside",
-}
-
-// Open or folded as it starts until the reader says.
-function Legend({
-  entries,
-  startsOpen,
-}: {
-  entries: ReadonlyArray<LegendEntry>
-  startsOpen: boolean
+// The map, once laid out.
+function Drawing({
+  scene,
+  ...rest
+}: Omit<ComponentProps<typeof MapDrawing>, "scene"> & {
+  scene: Scene | undefined
 }) {
-  const [chosen, setChosen] = useState<boolean>()
+  if (scene !== undefined) return <MapDrawing scene={scene} {...rest} />
   return (
-    <Collapsible
-      open={chosen ?? startsOpen}
-      onOpenChange={(open) => setChosen(open)}
+    <p className="flex h-full items-center justify-center text-[13px] text-muted-foreground">
+      Laying out the map…
+    </p>
+  )
+}
+
+// Zoom the map, and fit it.
+function ViewButtons({
+  canvas,
+  disabled,
+}: {
+  canvas: ReturnType<typeof useMapCanvas>["canvas"]
+  disabled: boolean
+}) {
+  return (
+    <Toolbar
+      aria-label="Map view"
+      className="absolute top-3 right-3 z-10 flex gap-1"
+    >
+      <ToolbarButton
+        aria-label="Zoom in"
+        disabled={disabled}
+        onClick={() => canvas.api.goal.zoomBy(BUTTON_ZOOM)}
+        render={
+          <KButton
+            variant="secondary"
+            size="sm"
+            icon={IconPlus}
+            className={TOOL}
+          />
+        }
+      />
+      <ToolbarButton
+        aria-label="Zoom out"
+        disabled={disabled}
+        onClick={() => canvas.api.goal.zoomBy(1 / BUTTON_ZOOM)}
+        render={
+          <KButton
+            variant="secondary"
+            size="sm"
+            icon={IconMinus}
+            className={TOOL}
+          />
+        }
+      />
+      <ToolbarButton
+        aria-label="Fit to view"
+        disabled={disabled}
+        onClick={() => canvas.api.fit()}
+        render={
+          <KButton
+            variant="secondary"
+            size="sm"
+            icon={IconFocusCentered}
+            className={TOOL}
+          />
+        }
+      />
+    </Toolbar>
+  )
+}
+
+// Names the node a search highlighted.
+function Searched({
+  node: { name, refocus },
+  onRefocus,
+  onClear,
+}: {
+  node: MapNode
+  onRefocus: (refocus: Refocus) => void
+  onClear: () => void
+}) {
+  return (
+    <p
+      aria-live="polite"
       className={cn(
         OVER,
-        "bottom-3 left-3 flex max-h-[calc(100%-7.5rem)] max-w-[calc(100%-1.5rem)] min-w-40 flex-col rounded-md border border-border text-[12px]"
+        "top-15 left-3 flex max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-2 rounded-md border border-border px-3 py-1.5 text-[13px] text-muted-foreground"
       )}
     >
-      <CollapsibleTrigger
-        className={cn(
-          "group flex items-center justify-between gap-4 rounded-md px-3 py-2 font-semibold",
-          kFocus
-        )}
-      >
-        Legend
-        <IconChevronDown
-          aria-hidden
-          className="size-4 group-aria-expanded:rotate-180"
-        />
-      </CollapsibleTrigger>
-      <CollapsiblePanel className="min-h-0 overflow-y-auto px-3 pb-2">
-        <ul
-          aria-label="Legend"
-          className="flex flex-col gap-1.5 text-muted-foreground"
+      <span>
+        <span className="font-medium text-foreground">{name}</span> is labelled
+        on the map.
+      </span>
+      {refocus !== undefined && (
+        <KButton
+          variant="secondary"
+          size="sm"
+          onClick={() => onRefocus(refocus)}
         >
-          {entries.map((entry) => (
-            <li
-              key={`${entry.kind} ${entry.key}`}
-              className="flex items-center gap-2"
-            >
-              <svg
-                aria-hidden
-                viewBox="-8 -8 16 16"
-                className="size-4 shrink-0"
-              >
-                {SWATCH[entry.key] && <Dot {...SWATCH[entry.key]} radius={6} />}
-              </svg>
-              <span>
-                {entry.label}
-                {LEGEND_NOTE[entry.key] && (
-                  <span className="text-[11px]">
-                    {" "}
-                    ({LEGEND_NOTE[entry.key]})
-                  </span>
-                )}
-              </span>
-            </li>
-          ))}
-        </ul>
-      </CollapsiblePanel>
-    </Collapsible>
+          Focus it
+        </KButton>
+      )}
+      <KButton variant="ghost" size="sm" onClick={onClear}>
+        Clear
+      </KButton>
+    </p>
+  )
+}
+
+// Says that the legend hides every node `but` one; always there, so that a
+// screen reader hears it.
+function AllHidden({
+  but,
+  nodes,
+}: {
+  but: string
+  // How many the map shows.
+  nodes: number
+}) {
+  return (
+    <div
+      role="status"
+      className={cn(OVER, "top-15 left-3 max-w-[calc(100%-1.5rem)]")}
+    >
+      {nodes === 1 && (
+        <p className="rounded-md border border-border px-3 py-1.5 text-[13px] text-muted-foreground">
+          The legend hides every node but{" "}
+          <span className="font-medium text-foreground">{but}</span>.
+        </p>
+      )}
+    </div>
   )
 }

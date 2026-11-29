@@ -30,7 +30,7 @@ export const EMPHASIS_EASE = 200
 export const MOST_EASED = {
   // A new layout's, whose nodes glide.
   glide: 300,
-  // The Off list toggle's.
+  // A filter's, the Off list toggle's with them.
   fade: 1_000,
   // The hovered, focused or searched node's.
   emphasis: 700,

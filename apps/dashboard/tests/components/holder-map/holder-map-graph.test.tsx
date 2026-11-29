@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 import { HolderMapGraph } from "@/components/holder-map/holder-map-graph"
 import { CustodianId, HolderKey } from "@/domain/holdings"
 import { holderMapView } from "@/lib/holder-map"
+import type { Filter } from "@/lib/holder-map-filters"
 import type { MapNode, Refocus } from "@/lib/holder-map-graph"
 import { fitExtent, type Layout } from "@/lib/holder-map-layout"
 
@@ -169,6 +170,10 @@ afterEach(async () => {
 })
 
 const onRefocus = vi.fn<(refocus: Refocus) => void>()
+const onHide = vi.fn<(filter: Filter, hide: boolean) => void>()
+
+const NONE: ReadonlySet<Filter> = new Set()
+const OFF_LIST: ReadonlySet<Filter> = new Set(["off list"])
 
 // Rendered again into the same map when called again.
 const render = async (
@@ -189,13 +194,19 @@ const renderOpening = (
   showOffList: boolean,
   graphFocus: typeof focus = focus,
   searched?: string
+) => renderHiding(showOffList ? NONE : OFF_LIST, graphFocus, searched)
+const renderHiding = (
+  hidden: ReadonlySet<Filter>,
+  graphFocus: typeof focus = focus,
+  searched?: string
 ) =>
   act(async () =>
     root.render(
       graphFocus && (
         <HolderMapGraph
           focus={graphFocus}
-          showOffList={showOffList}
+          hidden={hidden}
+          onHide={onHide}
           onRefocus={onRefocus}
           searched={searched}
           onClearSearched={() => undefined}
@@ -375,6 +386,8 @@ describe("HolderMapGraph's viewport", () => {
   })
 
   test("refits on the toggle, though the Off list lies inside the rest", async () => {
+    // Its legend folded, clear of them all.
+    width = 600
     mocks.layout = {
       rings: [],
       positions: Object.fromEntries(
@@ -918,6 +931,117 @@ describe("HolderMapGraph's custodians", () => {
     ]
     expect(look(YP)).toEqual(["img", false])
     expect(look("holder:DJONI")).toEqual(["button", true])
+  })
+})
+
+describe("HolderMapGraph's legend", () => {
+  const entries = () =>
+    [...host.querySelectorAll('[role="checkbox"]')].map((el) => [
+      el.textContent,
+      el.getAttribute("aria-checked"),
+    ])
+  const entry = (label: string) =>
+    [...host.querySelectorAll<HTMLElement>('[role="checkbox"]')].find(
+      (el) => el.textContent === label
+    )
+  const says = () => host.querySelector('[role="status"]')?.textContent
+  const shownIds = () =>
+    [...host.querySelectorAll<SVGElement>("[data-node]")].map(
+      (el) => el.dataset["node"]
+    )
+  beforeEach(() => onHide.mockClear())
+
+  test("has an entry for each filter, checked while it shows", async () => {
+    await renderHiding(new Set(["1%"]))
+    expect(entries()).toEqual([
+      ["1% to 5%", "false"],
+      ["Off list", "true"],
+    ])
+  })
+
+  test("hides and shows by a click", async () => {
+    await render(true)
+    await act(async () => entry("1% to 5%")?.click())
+    expect(onHide.mock.calls).toEqual([["1%", true]])
+    onHide.mockClear()
+    await renderHiding(new Set(["1%"]))
+    await act(async () => entry("1% to 5%")?.click())
+    expect(onHide.mock.calls).toEqual([["1%", false]])
+  })
+
+  test("leaves out what is hidden: its node, link and ring, and the map's name", async () => {
+    await renderHiding(new Set(["1%"]))
+    expect(shownIds()).toEqual([DJONI, TRUE])
+    expect(host.querySelectorAll("[data-link]")).toHaveLength(1)
+    expect(
+      [...host.querySelectorAll("[data-caption]")].map((el) => el.textContent)
+    ).toEqual(["Off list"])
+    expect(
+      host.querySelector('svg[role="group"]')?.getAttribute("aria-label")
+    ).toBe(
+      "Holder map of DJONI: 0 stocks and 1 Off list. The side panel lists each."
+    )
+    expect(drawn()).toEqual(fits(nodes.filter(({ band }) => band !== "1%")))
+  })
+
+  test("refits as a filter changes", async () => {
+    await render(true)
+    await press("Zoom in")
+    await renderHiding(new Set(["off list"]))
+    expect(drawn()).toEqual(fits(listed))
+  })
+
+  test("says when all but the focus is hidden", async () => {
+    await renderHiding(new Set(["1%"]))
+    expect(says()).toBe("")
+    await renderHiding(new Set(["1%", "off list"]))
+    expect(says()).toBe("The legend hides every node but DJONI.")
+    expect(shownIds()).toEqual([DJONI])
+  })
+
+  test("a fade takes no pointer, focus or name, and reverses", async () => {
+    holdFrames()
+    await render(true)
+    await renderHiding(new Set(["1%"]))
+    await act(async () => {
+      passes(100)
+    })
+    const copy = host.querySelector('[data-leaving="node"] > *')
+    expect(Number(copy?.getAttribute("opacity"))).toBeLessThan(1)
+    for (const name of ["role", "tabindex", "aria-label", "data-node"])
+      expect(copy?.hasAttribute(name)).toBe(false)
+    await render(true)
+    expect(Number(nodeOf(BSDE).getAttribute("opacity"))).toBeGreaterThan(0)
+  })
+
+  test("a fit clears it, open or folded, unless the reader moved the map", async () => {
+    // BSDE under the open legend, not the folded, of a map as wide as the frame.
+    mocks.layout = {
+      rings: [],
+      positions: {
+        [DJONI]: { x: 0, y: 0 },
+        [BSDE]: { x: -300, y: 90 },
+        [TRUE]: { x: 300, y: -180 },
+      },
+    }
+    await render(true)
+    // Its note, its two rows, its trigger, padding and borders, and its gap.
+    const clear = (tall: number) => {
+      const { x, y } = onScreen(nodeOf(BSDE))
+      const radius = radiusOf(BSDE)
+      return x - radius >= 188 || y + radius <= 480 - 12 - tall
+    }
+    expect(clear(126)).toBe(true)
+    const opened = drawn()
+    await press("Legend")
+    expect(clear(38)).toBe(true)
+    expect(drawn()).not.toEqual(opened)
+    await press("Legend")
+    expect(drawn()).toEqual(opened)
+    await press("Zoom in")
+    const zoomed = drawn()
+    await press("Legend")
+    expect(drawn()).toEqual(zoomed)
   })
 })
 

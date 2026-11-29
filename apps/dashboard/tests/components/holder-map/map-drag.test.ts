@@ -156,6 +156,27 @@ test("the whole fan follows on springs, past its place and back to rest", () => 
   expect(place("custodian")).toEqual(at(350))
 })
 
+test("what the filters hide of its fan comes with it, to be there once shown", () => {
+  const custodian = node("custodian", 300, "stock")
+  scene = {
+    ...SCENE,
+    nodes: SCENE.nodes.filter(({ id }) => id === "focus" || id === "holder"),
+    links: [link("holder", "focus")],
+    hidden: [node("other", -100), node("stock", 200, "holder"), custodian],
+  }
+  base = new Map(scene.nodes.map(({ id, x, y }) => [id, { x, y }]))
+  pick("holder", at(100))
+  drag.carry(at(150))
+  drag.drop()
+  passes(SETTLED)
+  expect([...drag.over(base).keys()]).toEqual(["focus", "holder"])
+  scene = SCENE
+  base = new Map(SCENE.nodes.map(({ id, x, y }) => [id, { x, y }]))
+  expect(place("stock")).toEqual(at(250))
+  expect(place("custodian")).toEqual(at(350))
+  expect(place("other")).toEqual(at(-100))
+})
+
 test("neighbours sway and come home, and the rest stays", () => {
   pick("stock", at(200))
   drag.carry(at(250))

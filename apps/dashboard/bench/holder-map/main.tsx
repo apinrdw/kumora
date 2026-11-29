@@ -8,6 +8,8 @@ import { createRoot } from "react-dom/client"
 import "@/styles.css"
 import { HolderMapGraph } from "@/components/holder-map/holder-map-graph"
 
+import type { Filter } from "@/lib/holder-map-filters"
+
 import { hub } from "./hub"
 
 // A frame's stamp, and whether the next picture was still laid out in it.
@@ -17,6 +19,9 @@ interface Stamp {
 }
 
 const stamps: Array<Stamp> = []
+const NONE: ReadonlySet<Filter> = new Set()
+const OFF_LIST: ReadonlySet<Filter> = new Set(["off list"])
+
 let recording = false
 const busy = () => document.querySelector("svg[aria-busy]") !== null
 
@@ -67,7 +72,8 @@ function Page() {
       <div style={{ height: "30rem" }}>
         <HolderMapGraph
           focus={hubs[which]}
-          showOffList={offList}
+          hidden={offList ? NONE : OFF_LIST}
+          onHide={() => undefined}
           onRefocus={() => undefined}
           searched={undefined}
           onClearSearched={() => undefined}

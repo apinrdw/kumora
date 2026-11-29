@@ -341,8 +341,6 @@ describe("holderMapView", () => {
         ])
         // An Off list holder's band and unknown origin aren't drawn.
         expect(view.focus?.legend.map(({ label }) => label)).toEqual([
-          "Stock",
-          "Holder",
           "5% and above",
           "Off list",
           "Local",
@@ -641,11 +639,9 @@ describe("holderMapView", () => {
           ["custodian:YP", "holder:B", "custodian", 600],
         ])
         expect(view.focus?.legend.map(({ label }) => label)).toEqual([
-          "Stock",
-          "Holder",
+          "5% and above",
           "Broker",
           "Custodian bank",
-          "5% and above",
           "Local",
         ])
         // The side panel lists them, most shares first.
@@ -837,34 +833,27 @@ describe("holderMapView", () => {
     })
   )
 
-  it.effect(
-    "names in the legend each node kind, band and origin the map draws",
-    () =>
-      Effect.gen(function* () {
-        const view = yield* holderMapView(
-          read([
-            link("5%", "A", 900),
-            { ...link("1%", "B", 200), origin: "foreign" },
-            { ...link("1%", "C", 150), origin: undefined },
-          ])
-        )
-        expect(view.focus?.legend.map(({ label }) => label)).toEqual([
-          "Stock",
-          "Holder",
-          "5% and above",
-          "1% to 5%",
-          "Local",
-          "Foreign",
-          "Origin unknown",
+  it.effect("names in the legend each filter the map has nodes of", () =>
+    Effect.gen(function* () {
+      const view = yield* holderMapView(
+        read([
+          link("5%", "A", 900),
+          { ...link("1%", "B", 200), origin: "foreign" },
+          { ...link("1%", "C", 150), origin: undefined },
         ])
-        const only5 = yield* holderMapView(read([link("5%", "A", 900)]))
-        expect(only5.focus?.legend.map(({ label }) => label)).toEqual([
-          "Stock",
-          "Holder",
-          "5% and above",
-          "Local",
-        ])
-      })
+      )
+      expect(view.focus?.legend.map(({ label }) => label)).toEqual([
+        "5% and above",
+        "1% to 5%",
+        "Local",
+        "Foreign",
+      ])
+      const only5 = yield* holderMapView(read([link("5%", "A", 900)]))
+      expect(only5.focus?.legend.map(({ label }) => label)).toEqual([
+        "5% and above",
+        "Local",
+      ])
+    })
   )
 
   it.effect("has no focus on the landing view, only the stocks most held", () =>

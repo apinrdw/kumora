@@ -67,18 +67,21 @@ const atRest = ({ x, y, vx, vy }: Spring, zoom: number) =>
   Math.hypot(x, y) * zoom < REST_WITHIN &&
   Math.hypot(vx, vy) * zoom < REST_SPEED
 
-// All that fans out from `lead`, and from that; nothing from the focus, which
-// moves alone.
+// A node a drag moves: one drawn, or one the filters hide.
+type Fanned = Pick<SceneNode, "id" | "x" | "y" | "hangs">
+
+// All that fans out from `lead`, and from that, shown or not; nothing from the
+// focus, which moves alone.
 const fanOf = (scene: Scene, lead: SceneNode) =>
   Effect.sync(() => {
-    const children = new Map<string, Array<SceneNode>>()
-    for (const node of scene.nodes) {
+    const children = new Map<string, Array<Fanned>>()
+    for (const node of [...scene.nodes, ...(scene.hidden ?? [])]) {
       if (node.hangs === undefined) continue
       const of = children.get(node.hangs)
       if (of === undefined) children.set(node.hangs, [node])
       else of.push(node)
     }
-    const all = (id: string): ReadonlyArray<SceneNode> =>
+    const all = (id: string): ReadonlyArray<Fanned> =>
       (children.get(id) ?? []).flatMap((node) => [node, ...all(node.id)])
     return lead.focus ? [] : all(lead.id)
   })
@@ -87,7 +90,7 @@ const fanOf = (scene: Scene, lead: SceneNode) =>
 const neighboursOf = (
   scene: Scene,
   lead: SceneNode,
-  fan: ReadonlyArray<SceneNode>
+  fan: ReadonlyArray<Fanned>
 ) =>
   Effect.sync(() => {
     const ends = new Set<string>()
@@ -114,7 +117,7 @@ export const makeDrag = Effect.fnUntraced(function* (given: {
   const run = yield* given.loop.run
   let pressed: Hold | undefined
   let held: Hold | undefined
-  let fan: ReadonlyArray<SceneNode> = []
+  let fan: ReadonlyArray<Fanned> = []
   let neighbours: ReadonlySet<string> = new Set()
   // Where each moved by a drag is, or springs to, in layout units, by id.
   const moved = new Map<string, Place>()

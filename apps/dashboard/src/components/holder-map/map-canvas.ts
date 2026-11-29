@@ -28,6 +28,7 @@ import type { Layout } from "@/lib/holder-map-layout"
 import { EASE, jumps, makeFrameLoop } from "./frame-loop"
 import { makeDrag } from "./map-drag"
 import { makeEmphasis, ringed } from "./map-emphasis"
+import { fitted, MAX_ZOOM, MIN_ZOOM, type Over, type Size } from "./map-fit"
 import { makeGesture } from "./map-gesture"
 import { putUpLeavers } from "./map-leavers"
 import { morphOf, type Shown } from "./map-morph"
@@ -45,15 +46,10 @@ import { dotDistance, dotRadius, type Scene, type SceneNode } from "./map-scene"
 
 // A plain wheel's zoom, per px of its delta.
 const WHEEL_ZOOM = 0.0015
-// A zoom's limits, in px per layout unit.
-const MIN_ZOOM = 0.001
-const MAX_ZOOM = 100
 // The mouse picks the dot under it, else the nearest within this, in px.
 const PICK_WITHIN = 48
 // The room a reveal leaves round a dot, in px.
 const REVEAL_PADDING = 32
-
-type Size = { readonly width: number; readonly height: number }
 
 type MapCanvasOptions = {
   // What a fit shows, in layout units; none while the map is laid out, when
@@ -68,8 +64,11 @@ type MapCanvasOptions = {
   // lay the page out again when React has just changed it. A change of it
   // refits the map, but one the reader has moved keeps its centre and scale.
   size?: Size
-  // How many px of the frame's top a fit leaves to what lies over it.
-  over?: number
+  // What lies over the frame, which a fit leaves clear, compared as `size` is.
+  // A map the reader has moved stays as it is as it changes.
+  over?: Over
+  // What is to be drawn, whose dots a fit keeps out from under it.
+  scene?: Scene
   // What else refits the map as it changes: an extent equal to the last one
   // doesn't.
   fitOn?: ReadonlyArray<unknown>
@@ -115,6 +114,7 @@ type Drawn = Picture &
     readonly leavingParts: MapParts
   }
 
+const OVER_NOTHING: Over = { top: 0, corner: { width: 0, height: 0 } }
 const NOTHING: Scene = { rings: [], nodes: [], links: [] }
 const UNSHOWN: Shown = { places: new Map(), presence: new Map() }
 
@@ -134,32 +134,6 @@ const between = (from: Viewport, to: Viewport, done: number) =>
       x: from.x + (to.x - from.x) * along,
       y: from.y + (to.y - from.y) * along,
       zoom: from.zoom + (to.zoom - from.zoom) * along,
-    }
-  })
-
-// The viewport that shows all of `extent`, centred below what lies `over` the
-// frame's top.
-const fitted = (
-  { left, top, right, bottom }: CanvasRect,
-  { width, height: whole }: Size,
-  over: number
-) =>
-  Effect.sync((): Viewport => {
-    const height = Math.max(1, whole - over)
-    const zoom = Math.min(
-      MAX_ZOOM,
-      Math.max(
-        MIN_ZOOM,
-        Math.min(
-          width / Math.max(right - left, 1),
-          height / Math.max(bottom - top, 1)
-        )
-      )
-    )
-    return {
-      x: width / 2 - ((left + right) / 2) * zoom,
-      y: over + height / 2 - ((top + bottom) / 2) * zoom,
-      zoom,
     }
   })
 
@@ -205,6 +179,29 @@ const refits = Effect.fnUntraced(function* (
 const resized = (was: Size | undefined, now: Size) =>
   Effect.succeed(was?.width !== now.width || was.height !== now.height)
 
+// Whether something else lies over the map than did.
+const uncovered = (
+  was: Over = OVER_NOTHING,
+  { top, corner }: Over = OVER_NOTHING
+) =>
+  Effect.map(
+    resized(was.corner, corner),
+    (changed) => changed || was.top !== top
+  )
+
+// What of the options changed that a fit goes by: what it fits, or the frame it
+// fits it in.
+const changeOf = Effect.fnUntraced(function* (
+  was: MapCanvasOptions,
+  now: MapCanvasOptions
+) {
+  if (yield* refits(was, now)) return "extent"
+  const changed =
+    (now.size !== undefined && (yield* resized(was.size, now.size))) ||
+    (yield* uncovered(was.over, now.over))
+  return changed ? "frame" : undefined
+})
+
 export const mapCanvas = definePrimitive({
   name: "holder-map-canvas",
   options: {
@@ -213,6 +210,7 @@ export const mapCanvas = definePrimitive({
     dragOn: "value",
     size: "value",
     over: "value",
+    scene: "value",
     fitOn: "value",
     tooltip: "value",
     onActivate: "callback",
@@ -336,11 +334,14 @@ export const mapCanvas = definePrimitive({
 
     // Refitted, with the nodes a drag has moved where they are.
     const refit = (details?: { reason: ViewportReason; event?: Event }) => {
-      const { extent, extentOver, size, over = 0 } = context.options()
+      const { extent, extentOver, size, scene } = context.options()
+      const { over = OVER_NOTHING } = context.options()
       if (extent === undefined || size === undefined) return
       const moved = drag.moved()
       const shown = (moved.size > 0 && extentOver?.(moved)) || extent
-      goal.setViewport(Effect.runSync(fitted(shown, size, over)), details)
+      const dots = scene?.nodes ?? []
+      const fit = Effect.runSync(fitted(shown, size, over, dots, moved))
+      goal.setViewport(fit, details)
       byReader = false
     }
     // The reader's Fit, which puts the nodes a drag has moved back.
@@ -357,6 +358,7 @@ export const mapCanvas = definePrimitive({
     // Takes a frame of `was` to one of `size` about the map's centre, an ease
     // going on to its end about it too.
     const recentre = (was: Size, size: Size) => {
+      if (!Effect.runSync(resized(was, size))) return
       const { viewport: shown, goal: to } = context.store.get()
       const end = Effect.runSync(recentred(to, was, size))
       context.store.set({
@@ -374,11 +376,11 @@ export const mapCanvas = definePrimitive({
       const { size, dragOn = [] } = options
       // What is drawn next starts from where each is shown.
       if (Effect.runSync(differs(was.dragOn ?? [], dragOn))) release()
-      if (Effect.runSync(refits(was, options))) refit()
-      else if (size && Effect.runSync(resized(was.size, size))) {
-        if (byReader && was.size) recentre(was.size, size)
-        else refit()
-      }
+      const change = Effect.runSync(changeOf(was, options))
+      if (change === undefined) return
+      if (change === "frame" && byReader && was.size && size)
+        recentre(was.size, size)
+      else refit()
     })
 
     const frameOf = ({ places, presence }: Drawn): Frame => ({
@@ -518,7 +520,7 @@ export const mapCanvas = definePrimitive({
     )
 
     // Draws `picture`, from what is shown now: a new layout's nodes glide, its
-    // arrivals out of what they hang on, and what it, or the Off list toggle,
+    // arrivals out of what they hang on, and what it, or a filter,
     // shows or hides fades. The first picture is all arrivals.
     const morphTo = (picture: Picture, map: Element) => {
       const was = drawn

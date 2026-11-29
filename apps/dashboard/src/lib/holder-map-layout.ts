@@ -353,8 +353,8 @@ export const holderMapLayout = Effect.fnUntraced(function* (
 })
 
 // What fit-to-view shows of `layout`: the nodes shown, each dot plus a
-// margin for its label, and the rings they are on. The Off list toggle changes
-// what is shown, never the layout, so the map refits without moving a node. A
+// margin for its label, and the rings they are on. A filter changes what is
+// shown, never the layout, so the map refits without moving a node. A
 // node in `moved`, where a drag has it, is there instead.
 export const fitExtent = Effect.fnUntraced(function* (
   layout: Layout,
@@ -386,7 +386,9 @@ export const fitExtent = Effect.fnUntraced(function* (
   }
   for (const { ring, radius } of layout.rings)
     if (shown.has(ring)) cover(0, 0, radius)
-  if (x0 > x1) x0 = x1 = y0 = y1 = 0
+  // With no ring to go by, as with all but the focus hidden, the room of the
+  // first: a dot alone would fill the frame.
+  if (shown.size === 0) cover(0, 0, FIRST_AWAY)
   return {
     left: x0 - MARGIN,
     top: y0 - MARGIN,
