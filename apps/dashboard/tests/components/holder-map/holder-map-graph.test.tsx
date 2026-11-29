@@ -2310,6 +2310,32 @@ describe("HolderMapGraph's dragged nodes", () => {
     for (const id of all) expect(placeOf(id)).toEqual(home(id))
   })
 
+  test("are refitted as another trading day, laid out the same, takes them home", async () => {
+    await render(false, held)
+    await pass(1_000)
+    const { x, y, zoom } = drawn()
+    await drag(ANI, 350)
+    await render(true, held)
+    await pass(1_000)
+    await render(false, held)
+    await pass(1_000)
+    expect(drawn().x).not.toBeCloseTo(x ?? NaN)
+    await render(
+      false,
+      held && {
+        ...held,
+        graph: { ...held.graph, key: "stock:BSDE@2026-11-21" },
+      }
+    )
+    await pass(1_000)
+    expect(placeOf(ANI)).toEqual(home(ANI))
+    expect(drawn()).toEqual({
+      x: expect.closeTo(x ?? NaN),
+      y: expect.closeTo(y ?? NaN),
+      zoom: expect.closeTo(zoom ?? NaN),
+    })
+  })
+
   test("glide from where they were left on a refocus, held or not", async () => {
     await drag(ANI, 60, 30)
     const left = placeOf(ANI)
