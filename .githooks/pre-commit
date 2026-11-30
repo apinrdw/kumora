@@ -1,5 +1,9 @@
 #!/bin/sh
 # The fast, offline part of `vp run check`, which CI (.github/workflows/ci.yml) runs in full.
 # KUMORA_LINT_UNTYPED leaves type checking to `vp check` (vite.config.ts, ADR 0023).
+# Silent when it passes, so nobody discards its output and misses a refusal.
 cd "$(git rev-parse --show-toplevel)" || exit 1
-KUMORA_LINT_UNTYPED=1 vp lint --deny-warnings && vp fmt --check
+out="$({ KUMORA_LINT_UNTYPED=1 vp lint --deny-warnings && vp fmt --check; } 2>&1)" && exit 0
+printf '%s\n' "$out" >&2
+echo "pre-commit: refused, nothing was committed." >&2
+exit 1
