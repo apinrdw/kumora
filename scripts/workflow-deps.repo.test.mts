@@ -12,6 +12,7 @@ import { Effect, FileSystem, Path, Schema } from "effect"
 import { ChildProcess } from "effect/process"
 import { parse } from "yaml"
 
+import { isSetup } from "../apps/e2e/support/projects.ts"
 import { collect } from "./lib/command.mts"
 
 const Manifest = Schema.fromJsonString(
@@ -45,6 +46,7 @@ const Job = Schema.Struct({
 })
 
 const Workflow = Schema.Struct({
+  concurrency: Schema.optional(Schema.Struct({ group: Schema.String })),
   jobs: Schema.Record(Schema.String, Job),
 })
 
@@ -157,6 +159,17 @@ layer(NodeServices.layer)("workflow dependencies", (it) => {
       })
   )
 
+  // Pushes sharing a group cancel each other's runs, even with
+  // cancel-in-progress off: GitHub keeps one run pending per group.
+  it.effect("no push to staging cancels another's CI run", () =>
+    Effect.gen(function* () {
+      assert.include(
+        (yield* ciWorkflow).concurrency?.group,
+        "github.event_name == 'push' && github.sha"
+      )
+    })
+  )
+
   it.effect(
     "only e2e.yml's suite job runs test:e2e, on the free runner, by project",
     () =>
@@ -201,12 +214,8 @@ layer(NodeServices.layer)("workflow dependencies", (it) => {
           .map(([, name]) => name as string)
           .filter(
             (name) =>
-              ![
-                "setup",
-                "holdings-setup",
-                "chromium-video",
-                "repaint-bench",
-              ].includes(name)
+              !isSetup(name) &&
+              !["chromium-video", "repaint-bench"].includes(name)
           )
         assert.isAbove(projects.length, 0, "found the config's projects")
         const matrix = (yield* e2eWorkflow).jobs.suite?.strategy?.matrix.include

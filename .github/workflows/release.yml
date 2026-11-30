@@ -1,6 +1,6 @@
 # Release tags (scripts/release-tag.mts). The owner pushes a Release tag,
-# v<version>-<YYYYMMDD>, on a staging commit whose Release version it names;
-# this run deletes one it refuses. Publishing a GitHub Release on that tag
+# v<version>-<YYYYMMDD>, on a staging commit whose Release version it names and
+# which passed CI; this run waits for that CI and deletes a tag it refuses. Publishing a GitHub Release on that tag
 # fast-forwards main to its commit, and Workers Builds deploys main to
 # Production.
 name: Release
@@ -15,6 +15,7 @@ concurrency:
   group: release
 
 permissions:
+  actions: read # the tagged commit's CI run
   contents: write
   statuses: write
 
@@ -23,7 +24,8 @@ jobs:
     # A draft or a pre-release releases nothing.
     if: github.event_name == 'push' || !github.event.release.prerelease
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Waits up to 25 minutes for the commit's CI (scripts/release-ci.mts).
+    timeout-minutes: 35
     env:
       TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || github.ref_name }}
       GH_TOKEN: ${{ github.token }}

@@ -137,6 +137,7 @@ export const checkReleaseTag = Effect.fn("checkReleaseTag")(function* (
     today
   )
   yield* Console.log(`${name} names the Release version at ${tag.sha}.`)
+  return tag.sha
 })
 
 export const checkReleaseVersions = Effect.fn("checkReleaseVersions")(
