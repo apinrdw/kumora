@@ -32,7 +32,11 @@ const unset = APPS.filter((app) => {
   return false
 })
 if (unset.length > 0) {
-  const ports = freePorts(unset.length)
+  // Not a port the other app was given, which nothing listens on yet.
+  const preset = APPS.flatMap(
+    (app) => process.env[DEV_PORT_VARIABLES[app]] || []
+  )
+  const ports = freePorts(unset.length, preset)
   unset.forEach((app, i) => {
     process.env[DEV_PORT_VARIABLES[app]] = ports[i]
   })
