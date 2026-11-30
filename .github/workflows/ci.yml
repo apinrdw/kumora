@@ -21,6 +21,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The ruleset requires each of these jobs by name, so a job added, renamed or
+  # removed here changes the ruleset with it.
+  # Decision: main and staging require every CI job
+  # (docs/adr/0025-main-and-staging-require-every-ci-job.md)
+  #
   # The static checks and the unit tests each get a runner's 2 cores; each
   # job runs one root check:* script, and `vp run check` runs them all.
   # Every job's name is an expression, which GitHub shows unevaluated on a

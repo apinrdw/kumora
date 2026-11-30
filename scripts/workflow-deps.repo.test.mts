@@ -47,6 +47,12 @@ const Job = Schema.Struct({
 })
 
 const Workflow = Schema.Struct({
+  on: Schema.Union([
+    Schema.String,
+    Schema.Array(Schema.String),
+    Schema.Record(Schema.String, Schema.Unknown),
+  ]),
+  permissions: Schema.optional(Schema.Unknown),
   concurrency: Schema.optional(Schema.Struct({ group: Schema.String })),
   jobs: Schema.Record(Schema.String, Job),
 })
@@ -286,6 +292,29 @@ layer(NodeServices.layer)("workflow dependencies", (it) => {
         names.map(nameOffDrafts)
       )
     })
+  )
+
+  it.effect(
+    "a Sync PR's head gets e2e from a run sync-staging.yml starts",
+    () =>
+      Effect.gen(function* () {
+        const dir = yield* workflowsDir
+        const sync = yield* readWorkflow(`${dir}/sync-staging.yml`)
+        const steps = [...jobSteps(sync).values()].flat()
+        assert.isTrue(
+          steps.some((step) =>
+            runs(step, /^gh workflow run e2e\.yml --ref main$/m)
+          )
+        )
+        assert.propertyVal(sync.permissions, "actions", "write")
+        const { on, concurrency } = yield* e2eWorkflow
+        assert.property(on, "workflow_dispatch")
+        // With no PR number, every dispatched run shares one group.
+        assert.include(
+          concurrency?.group,
+          "github.event.pull_request.number ||"
+        )
+      })
   )
 
   it.effect(

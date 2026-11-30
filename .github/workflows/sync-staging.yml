@@ -10,6 +10,7 @@ concurrency:
   group: sync-staging
 
 permissions:
+  actions: write # starts e2e.yml
   contents: read
   pull-requests: write
   statuses: write
@@ -41,3 +42,7 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" \
             -f state=success -f context=e2e-evidence \
             -f description="moves main into staging, whose PRs passed this gate"
+          # It starts no e2e either, unlike CI, which main's push runs.
+          # Decision: e2e runs on GitHub's free runners; local evidence is video only
+          # (docs/adr/0024-e2e-runs-on-github-s-free-runners-and-local-evidence-is-video-only.md)
+          gh workflow run e2e.yml --ref main

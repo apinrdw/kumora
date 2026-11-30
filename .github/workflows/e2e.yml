@@ -1,4 +1,5 @@
-# The Playwright suite, on every ready PR that touches app code. The `e2e`
+# The Playwright suite, on every ready PR that touches app code, and on main
+# when sync-staging.yml dispatches it for a Sync PR's head. The `e2e`
 # job is the one the ruleset requires; the jobs it waits on run the suite.
 # A PR's video still comes from `vp run e2e:evidence` and its own
 # e2e-evidence status (e2e-evidence.yml).
@@ -11,13 +12,16 @@ on:
   # (docs/adr/0004-drafts-run-no-checks.md)
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+  # A Sync PR's head, which no pull_request event reaches.
+  workflow_dispatch:
 
 concurrency:
-  group: e2e-${{ github.event.pull_request.number }}
+  group: e2e-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
-  # Whether the PR touches app code, by the e2e-evidence gate's rule: a
+  # Whether the PR touches app code (a dispatched run has no PR and counts as
+  # if it does), by the e2e-evidence gate's rule: a
   # changed or renamed path under apps/{web,dashboard,extension,e2e} or
   # packages/. Change the two together.
   changes:
@@ -34,6 +38,7 @@ jobs:
         with:
           result-encoding: string
           script: |
+            if (context.eventName === "workflow_dispatch") return "true"
             const files = await github.paginate(github.rest.pulls.listFiles, {
               ...context.repo,
               pull_number: context.payload.pull_request.number,
