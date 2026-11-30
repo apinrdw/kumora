@@ -73,7 +73,7 @@ export const judgeTag = Effect.fn("judgeTag")(function* (
   )
   if (mismatched.length > 0)
     return yield* new CheckFailed({
-      summary: `Refusing ${tag.name}: its commit's Release version is not ${show(release.version)}. Bump "version" in every file below on staging, then tag the bump's commit:`,
+      summary: `Refusing ${tag.name}: its commit's Release version is not ${show(release.version)}. Bump "version" in every file below on staging, then tag the bump's merge:`,
       findings: mismatched.map(([file, version]) => `${file}: ${version}`),
     })
   const production = released
@@ -107,6 +107,48 @@ const versionsAt = Effect.fn("versionsAt")(function* (
   )
 })
 
+// e2e passes without its suite when a PR touches no app code, and a bump always
+// does, so the tagged merge is the bump's own.
+// Decision: a Release tag's commit merges its bump, with the bump head's files
+// (docs/adr/0020-a-release-tag-names-the-release-version-on-a-staging-commit.md)
+export const judgeBumpMerge = Effect.fn("judgeBumpMerge")(function* (
+  root: string,
+  sha: string
+) {
+  const [line = ""] = yield* gitLines(root, [
+    "rev-list",
+    "--parents",
+    "-n1",
+    sha,
+  ])
+  // The commit, staging before the merge, then the PR's head.
+  const [, before, head] = line.split(" ")
+  if (before === undefined || head === undefined)
+    return yield* refuse(
+      `${sha}: it is no merge of a PR, so no e2e result covers it. Tag the merge of the PR that bumps the Release version.`
+    )
+  const old = new Map(yield* versionsAt(root, before))
+  const unchanged = (yield* versionsAt(root, sha)).filter(
+    ([file, version]) => old.get(file) === version
+  )
+  if (unchanged.length > 0)
+    return yield* refuse(
+      `${sha}: it doesn't bump the Release version, so e2e may have skipped its suite. Tag the merge of the PR that does.`
+    )
+  const moved = yield* gitLines(root, [
+    "diff",
+    "--no-renames",
+    "--name-only",
+    head,
+    sha,
+  ])
+  if (moved.length > 0)
+    return yield* new CheckFailed({
+      summary: `Refusing ${sha}: staging moved while its PR was open, so e2e may never have run on these files together. Bump the Release version again, and merge that PR before staging moves:`,
+      findings: moved,
+    })
+})
+
 const tagRefs = Effect.fn("tagRefs")(function* (
   root: string,
   extra: ReadonlyArray<string>
@@ -136,6 +178,7 @@ export const checkReleaseTag = Effect.fn("checkReleaseTag")(function* (
     yield* versionsAt(root, tag.sha),
     today
   )
+  yield* judgeBumpMerge(root, tag.sha)
   yield* Console.log(`${name} names the Release version at ${tag.sha}.`)
   return tag.sha
 })

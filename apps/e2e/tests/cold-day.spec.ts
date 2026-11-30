@@ -249,37 +249,35 @@ test("a cold day replays, is never rechecked, and reloads from the browser's cac
   await page.waitForTimeout(35_000)
   expect(gets.slice(loaded)).toEqual([])
 
-  // Reloaded, the browser's copies answer the day's GETs.
-  // Reloaded twice, the second read. The dev build mounts the
-  // page's effects twice, interrupting the first loads, and an interrupted
-  // GET of the selected code's candles, which two loads ask for at once,
-  // can leave no copy, so the first reload may ask it again.
-  const reload = async () => {
+  // Reloaded, the browser's copies answer the day's GETs. The dev build mounts
+  // the page's effects twice, interrupting the first loads, and an interrupted
+  // GET of the selected code's candles, which two loads ask for at once, can
+  // leave no copy on any load, so one of a few reloads shows it. An answer the
+  // browser never keeps fails them all.
+  await expect(async () => {
+    const reloadedFrom = gets.length
     await page.reload()
     await expect(page.getByText("One-minute candles: 2")).toBeAttached()
     await expect(rows).toHaveCount(2)
     await expect(rows.nth(1)).toContainText("AK [F]")
-  }
-  await reload()
-  const reloadedFrom = gets.length
-  await reload()
-  const reloaded = gets.slice(reloadedFrom).filter((get) => get.answered)
-  expect(new Set(reloaded.map((get) => get.resource))).toEqual(
-    new Set([
-      "codes",
-      "trades",
-      "broker-codes",
-      "candles",
-      "sweeps",
-      "sweep-brokers",
-      "books",
-      "gaps",
-      "heatmap",
-      "book-events",
-      "order-flow-events",
-    ])
-  )
-  expect(
-    reloaded.filter((get) => !get.cached && !NOT_KEPT.has(get.resource))
-  ).toEqual([])
+    const reloaded = gets.slice(reloadedFrom).filter((get) => get.answered)
+    expect(new Set(reloaded.map((get) => get.resource))).toEqual(
+      new Set([
+        "codes",
+        "trades",
+        "broker-codes",
+        "candles",
+        "sweeps",
+        "sweep-brokers",
+        "books",
+        "gaps",
+        "heatmap",
+        "book-events",
+        "order-flow-events",
+      ])
+    )
+    expect(
+      reloaded.filter((get) => !get.cached && !NOT_KEPT.has(get.resource))
+    ).toEqual([])
+  }).toPass({ timeout: 40_000 })
 })

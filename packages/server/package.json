@@ -13,7 +13,7 @@
     "./workflow": "./src/workflow.ts"
   },
   "dependencies": {
-    "@tanstack/react-router": "latest",
+    "@tanstack/react-router": "^1.170.46",
     "effect": "catalog:"
   },
   "devDependencies": {
@@ -21,6 +21,6 @@
     "@effect/vitest": "catalog:",
     "@types/node": "^22",
     "typescript": "7.0.2",
-    "vitest": "^5.0.5"
+    "vitest": "^5.1.1"
   }
 }

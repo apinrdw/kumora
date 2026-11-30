@@ -1,6 +1,7 @@
 # Release tags (scripts/release-tag.mts). The owner pushes a Release tag,
 # v<version>-<YYYYMMDD>, on a staging commit whose Release version it names and
-# which passed CI; this run waits for that CI and deletes a tag it refuses.
+# which passed CI and merges that version's bump; this run waits for that CI
+# and deletes a tag it refuses.
 # Publishing a GitHub Release on that tag fast-forwards main to its commit, and
 # Workers Builds deploys main to Production.
 name: Release
@@ -68,9 +69,10 @@ jobs:
             echo REFUSED=true >> "$GITHUB_ENV"
             exit 1
           fi
-          # Of the checks the release branches' ruleset requires, e2e-evidence
-          # is the status no run sets on a staging commit, and every commit this
-          # moves passed it on its own PR.
+          # The release branches' ruleset requires five checks. CI's three ran on
+          # this commit, e2e on its PR head, whose files are the same
+          # (judgeBumpMerge), and e2e-evidence is a status no run sets here: every
+          # commit this moves passed it on its own PR.
           gh api "repos/$GITHUB_REPOSITORY/statuses/$sha" \
             -f state=success -f context=e2e-evidence \
             -f description="released as $TAG; its PRs passed this gate"
