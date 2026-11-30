@@ -13,8 +13,10 @@ on:
 
 # A tag's push and its Release run one after the other. Other tags have groups
 # of their own: GitHub keeps one run pending per group, so a tag pushed while
-# another waits for CI would cancel a queued Release. Two Releases at once are
-# safe, since main only fast-forwards.
+# another waits for CI would cancel a queued Release. The judge fetches main
+# again after its wait, so it sees another tag's Release.
+# Decision: each tag's Release runs have a concurrency group of their own
+# (docs/adr/0020-a-release-tag-names-the-release-version-on-a-staging-commit.md)
 concurrency:
   group: release-${{ github.event.release.tag_name || github.ref_name }}
 
@@ -73,8 +75,10 @@ jobs:
             -f description="released as $TAG; its PRs passed this gate"
           git push origin "$sha:refs/heads/main"
       # A refused push deletes its tag. A refused Release deletes the Release
-      # and keeps its tag, which deploys nothing. A run that broke before its
-      # verdict (an install, a GitHub call) deletes nothing: rerun it.
+      # and keeps its tag, which deploys nothing. REFUSED comes from the steps
+      # above and markRefusal in scripts/release-ci.mts.
+      # Decision: a Release run that broke before its verdict deletes nothing
+      # (docs/adr/0020-a-release-tag-names-the-release-version-on-a-staging-commit.md)
       - if: failure() && env.REFUSED == 'true'
         run: |
           if [ "$GITHUB_EVENT_NAME" = release ]; then

@@ -162,7 +162,8 @@ const config = defineConfig({
   // a reload (PR #787).
   expect: { timeout: process.env.CI ? 10_000 : 5_000 },
   // Here, not by --reporter, which would replace them all. JSON only for an
-  // evidence run, which names its file (scripts/e2e-evidence.mts).
+  // evidence run, which names its file (scripts/e2e-evidence.mts). It is a
+  // one-item tuple, which Playwright's types need `satisfies` to keep.
   reporter: [
     ["list"],
     ...(process.env.PLAYWRIGHT_JSON_OUTPUT_FILE

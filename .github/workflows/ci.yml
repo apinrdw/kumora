@@ -13,7 +13,8 @@ on:
 
 concurrency:
   # A push gets a group of its own, since a staging push that passed CI is up
-  # for release and release.yml reads its run: with the ref alone, the next push cancels it.
+  # for release and release.yml reads its run: with the ref alone, the next
+  # push cancels it.
   # Decision: a Release tag's commit passed CI on staging
   # (docs/adr/0020-a-release-tag-names-the-release-version-on-a-staging-commit.md)
   group: ci-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || 'pr' }}
