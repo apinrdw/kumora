@@ -278,7 +278,11 @@ layer(NodeServices.layer)("workflow dependencies", (it) => {
       Effect.gen(function* () {
         const { jobs } = yield* e2eWorkflow
         const { e2e } = jobs
-        assert.strictEqual(e2e?.name, "e2e")
+        // A draft's skipped job must not carry the required check's name.
+        assert.strictEqual(
+          e2e?.name,
+          "${{ github.event.pull_request.draft && 'e2e (draft)' || 'e2e' }}"
+        )
         assert.match(e2e?.if ?? "", /^always\(\) && /)
         assert.deepStrictEqual(
           [e2e?.needs ?? []].flat().sort(),
