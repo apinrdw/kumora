@@ -5,7 +5,12 @@ import { readdirSync } from "node:fs"
 import { ADMIN, testUrl } from "./support/accounts"
 import { MARKET_CLOCK_OFFSET } from "./support/clock"
 import { TEST_INGEST_TOKEN } from "./support/ingest"
-import { onlyFiles, onlyProjects, PROJECTS_SWITCH } from "./support/projects"
+import {
+  isSetup,
+  onlyFiles,
+  onlyProjects,
+  PROJECTS_SWITCH,
+} from "./support/projects"
 import {
   COLD_DAY_SPEC,
   HOLDER_MAP_SPEC,
@@ -32,10 +37,16 @@ if (process.argv.includes("--")) {
 const testFiles = readdirSync(new URL("tests", import.meta.url))
 const recorded = recording(process.env[SWITCH], testFiles)
 
+// The projects the chromium specs run in, for one that waits on them all.
+const afterChromium = [
+  "chromium",
+  ...(recorded.chromium.length > 0 ? ["chromium-video"] : []),
+]
+
 const projects = [
   // Signs up and verifies the shared accounts through the UI and saves
   // their signed-in state (support/accounts.ts) for the specs.
-  { name: "setup", testMatch: /\.setup\.ts$/ },
+  { name: "setup", testMatch: /accounts\.setup\.ts$/ },
   {
     name: "chromium",
     dependencies: ["setup"],
@@ -80,48 +91,45 @@ const projects = [
   // window.
   {
     name: "cold-day",
-    dependencies: [
-      "setup",
-      "chromium",
-      "trading-day",
-      ...(recorded.chromium.length > 0 ? ["chromium-video"] : []),
-    ],
+    dependencies: ["setup", ...afterChromium, "trading-day"],
     testMatch: COLD_DAY_SPEC,
     ...(recorded.coldDay ? { use: { video } } : {}),
   },
-  // The Holder moves spec runs after every chromium spec too. It parses
-  // fixtures into the one HoldingsDb with Parse now, which the shareholding
-  // admin spec expects no run of yet, and which the stocks spec's seed
-  // empties.
+  // Named `-setup` so a run of part of the suite keeps it (support/projects.ts).
+  // Parses the fixtures the Holder moves and Holder map specs read, once and
+  // before either, so `-g` on one of their tests still finds them. It runs
+  // after every chromium spec too: it parses into the one HoldingsDb with
+  // Parse now, which the shareholding admin spec expects no run of yet, and
+  // which the stocks spec's seed empties.
+  {
+    name: "holdings-setup",
+    dependencies: ["setup", ...afterChromium],
+    testMatch: /holdings\.setup\.ts$/,
+  },
   {
     name: "holder-moves",
-    dependencies: [
-      "setup",
-      "chromium",
-      ...(recorded.chromium.length > 0 ? ["chromium-video"] : []),
-    ],
+    dependencies: ["setup", ...afterChromium, "holdings-setup"],
     testMatch: HOLDER_MOVES_SPEC,
     ...(recorded.holderMoves ? { use: { video } } : {}),
   },
-  // The Holder map spec parses the same fixtures with Parse now, so it runs
-  // after the Holder moves spec, whose runs would otherwise overlap its own.
   {
     name: "holder-map",
-    dependencies: [
-      "setup",
-      "chromium",
-      ...(recorded.chromium.length > 0 ? ["chromium-video"] : []),
-      "holder-moves",
-    ],
+    dependencies: ["setup", ...afterChromium, "holdings-setup"],
     testMatch: HOLDER_MAP_SPEC,
     ...(recorded.holderMap ? { use: { video } } : {}),
   },
 ]
 
-// An evidence run runs only its picked specs, after setup; a CI job runs
+// Every project a timed one runs after. A `-setup` project is left out: the
+// projects that read it wait on it, and a timed spec run alone reads none.
+const beforeTimed = projects
+  .map((project) => project.name)
+  .filter((name) => name === "setup" || !isSetup(name))
+
+// An evidence run runs only its picked specs, after their setup; a CI job runs
 // only the projects E2E_PROJECTS names (.github/workflows/e2e.yml). Neither
 // waits on a project it leaves out, so each starts from setup's accounts and
-// otherwise empty stores.
+// otherwise empty stores, but for what a setup project it waits on seeds.
 // Decision: e2e runs on GitHub's free runners; local evidence is video only
 // (docs/adr/0024-e2e-runs-on-github-s-free-runners-and-local-evidence-is-video-only.md)
 function selected<P extends { readonly name: string }>(all: ReadonlyArray<P>) {
@@ -162,7 +170,7 @@ const config = defineConfig({
     // share the CPU it measures (apinrdw/kumora#233).
     {
       name: "relay-load",
-      dependencies: projects.map((project) => project.name),
+      dependencies: beforeTimed,
       testMatch: RELAY_LOAD_SPEC,
       workers: 1,
     },
@@ -172,7 +180,7 @@ const config = defineConfig({
     // spec is reading by then (apinrdw/kumora#272).
     {
       name: "repaint-bench",
-      dependencies: [...projects.map((project) => project.name), "relay-load"],
+      dependencies: [...beforeTimed, "relay-load"],
       testMatch: REPAINT_BENCH_SPEC,
       workers: 1,
     },
@@ -225,7 +233,7 @@ const named = process.argv.filter((arg) => arg.endsWith(".spec.ts"))
 const waitingFor = (file: string) =>
   (config.projects ?? []).find(
     ({ dependencies = [], testMatch }) =>
-      dependencies.some((name) => name !== "setup") &&
+      dependencies.some((name) => !isSetup(name)) &&
       testMatch instanceof RegExp &&
       testMatch.test(file)
   )

@@ -5,7 +5,7 @@ import { onlyFiles, onlyProjects } from "./projects"
 // The config's shape in small: setup, a chromium project that ignores
 // what other projects run, and projects that wait on it.
 const PROJECTS = [
-  { name: "setup", testMatch: /\.setup\.ts$/ },
+  { name: "setup", testMatch: /accounts\.setup\.ts$/ },
   {
     name: "chromium",
     dependencies: ["setup"],
@@ -30,6 +30,34 @@ const PROJECTS = [
   },
 ]
 
+// Two projects that read what a setup project of their own seeds.
+const SEEDED = [
+  PROJECTS[0]!,
+  {
+    name: "chromium",
+    dependencies: ["setup"],
+    testIgnore: [/cold-day\.spec\.ts$/, /holder-\w+\.spec\.ts$/],
+  },
+  ...PROJECTS.slice(2),
+  {
+    name: "holdings-setup",
+    dependencies: ["setup", "chromium"],
+    testMatch: /holdings\.setup\.ts$/,
+  },
+  {
+    name: "holder-moves",
+    dependencies: ["setup", "chromium", "holdings-setup"],
+    testMatch: /holder-moves\.spec\.ts$/,
+  },
+  {
+    name: "holder-map",
+    dependencies: ["setup", "chromium", "holdings-setup"],
+    testMatch: /holder-map\.spec\.ts$/,
+  },
+]
+const HOLDINGS_SETUP = SEEDED[5]!
+const HOLDER_MAP = SEEDED[7]!
+
 const names = (projects: ReadonlyArray<{ name: string }>) =>
   projects.map(({ name }) => name)
 
@@ -45,6 +73,21 @@ describe("onlyProjects", () => {
     const kept = onlyProjects(PROJECTS, ["relay-load", "cold-day"])
     expect(names(kept)).toEqual(["setup", "cold-day", "relay-load"])
     expect(kept.at(-1)?.dependencies).toEqual(["setup", "cold-day"])
+  })
+
+  it("keeps the setup project a named project waits on, waiting on setup alone", () => {
+    expect(onlyProjects(SEEDED, ["holder-map"])).toEqual([
+      PROJECTS[0],
+      { ...HOLDINGS_SETUP, dependencies: ["setup"] },
+      { ...HOLDER_MAP, dependencies: ["setup", "holdings-setup"] },
+    ])
+  })
+
+  it("leaves out a setup project no named project waits on", () => {
+    expect(names(onlyProjects(SEEDED, ["cold-day"]))).toEqual([
+      "setup",
+      "cold-day",
+    ])
   })
 
   it("refuses a project the config does not have", () => {
@@ -80,6 +123,18 @@ describe("onlyFiles", () => {
     expect(names(onlyFiles(PROJECTS, ["cold-day.spec.ts"]))).toEqual([
       "setup",
       "cold-day",
+    ])
+  })
+
+  it("keeps the setup project a picked spec's project waits on, whole", () => {
+    expect(onlyFiles(SEEDED, ["holder-map.spec.ts"])).toEqual([
+      PROJECTS[0],
+      { ...HOLDINGS_SETUP, dependencies: ["setup"] },
+      {
+        ...HOLDER_MAP,
+        dependencies: ["setup", "holdings-setup"],
+        testMatch: ["holder-map.spec.ts"],
+      },
     ])
   })
 })

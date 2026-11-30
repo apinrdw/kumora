@@ -187,7 +187,7 @@ layer(NodeServices.layer)("workflow dependencies", (it) => {
   )
 
   it.effect(
-    "e2e.yml's matrix runs every Playwright project but setup and the repaint bench",
+    "e2e.yml's matrix runs every Playwright project but the setups and the repaint bench",
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
@@ -201,7 +201,12 @@ layer(NodeServices.layer)("workflow dependencies", (it) => {
           .map(([, name]) => name as string)
           .filter(
             (name) =>
-              !["setup", "chromium-video", "repaint-bench"].includes(name)
+              ![
+                "setup",
+                "holdings-setup",
+                "chromium-video",
+                "repaint-bench",
+              ].includes(name)
           )
         assert.isAbove(projects.length, 0, "found the config's projects")
         const matrix = (yield* e2eWorkflow).jobs.suite?.strategy?.matrix.include
