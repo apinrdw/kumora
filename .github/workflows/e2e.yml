@@ -12,7 +12,7 @@ on:
   # (docs/adr/0004-drafts-run-no-checks.md)
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-  # A Sync PR's head, which no pull_request event reaches.
+  # For a Sync PR's head, on which no pull_request run starts unapproved.
   workflow_dispatch:
 
 concurrency:

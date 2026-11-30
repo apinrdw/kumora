@@ -37,12 +37,12 @@ jobs:
               --title "Sync main into staging" \
               --body "main has commits staging lacks, most likely a hotfix. Merge with a merge commit, never a squash: a Release can fast-forward main only once staging contains it."
           fi
-          # A PR this token opens or updates starts no workflow, so the
+          # A PR this token opens or updates starts no job unapproved, so the
           # e2e-evidence gate never marks its head.
           gh api "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" \
             -f state=success -f context=e2e-evidence \
             -f description="moves main into staging, whose PRs passed this gate"
-          # It starts no e2e either, unlike CI, which main's push runs.
+          # Nor does e2e.yml run there. CI does: main's push starts it.
           # Decision: e2e runs on GitHub's free runners; local evidence is video only
           # (docs/adr/0024-e2e-runs-on-github-s-free-runners-and-local-evidence-is-video-only.md)
           gh workflow run e2e.yml --ref main

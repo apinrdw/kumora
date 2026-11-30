@@ -1,9 +1,9 @@
 # main and staging require every CI job
 
-A merge-gate hook held `gh pr merge` until every check was green (ADR-0001), but it saw only `Bash`, and agents now merge with T3's `pull_request_merge`. So the ruleset "release branches require e2e-evidence" requires `static`, `unit-tests` and `fallow`, every job in `ci.yml`, beside `e2e` and `e2e-evidence`, and GitHub holds every merge and push, whatever makes it. The hook is deleted. Nothing holds a merge for the Workers Builds checks any more. A Sync PR and a Release still pass: `ci.yml` also runs on each push to `main` and `staging`, so their commits carry the three results. A draft's skipped jobs can't stand in for them (ADR-0004). The ruleset names the jobs, so adding, renaming or removing one in `ci.yml` means editing the ruleset too: a required check that no job reports blocks every merge.
+A merge-gate hook held `gh pr merge` until every check was green (ADR-0001), but it saw only `Bash`, and agents now merge with T3's `pull_request_merge`. So the ruleset "release branches require e2e-evidence" requires `static`, `unit-tests` and `fallow`, every job in `ci.yml`, beside `e2e` and `e2e-evidence`, and GitHub holds every merge and push, whatever makes it. The hook is deleted. Nothing holds a merge for the Workers Builds checks any more. The three don't stop a Sync or a Release: `ci.yml` also runs on each push to `main` and `staging`, so their commits carry the results. `e2e`, required since 2026-11-28, has no run on a `staging` merge commit; the Releases since then passed on commits whose tree equals their PR head's, where it ran. A draft's skipped jobs can't stand in for them (ADR-0004). The ruleset names the jobs, so adding, renaming or removing one in `ci.yml` means editing the ruleset too: a required check that no job reports blocks every merge.
 
 Sites:
 
 - `.github/workflows/ci.yml`
 
-Source: apinrdw/kumora#811
+Source: apinrdw/kumora#813

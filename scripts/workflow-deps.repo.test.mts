@@ -2,7 +2,7 @@
 // dependencies, so it has to install them first on a clean runner. CI runs the
 // same checks as `vp run check`, one root `check:*` script per job. Only
 // e2e.yml's suite jobs run e2e, on the free runner, behind one required `e2e`
-// job.
+// job, which sync-staging.yml also starts for a Sync PR's head.
 // Workflows are read as YAML, so comments and layout never change a verdict.
 // Decision: e2e runs on GitHub's free runners; local evidence is video only
 // (docs/adr/0024-e2e-runs-on-github-s-free-runners-and-local-evidence-is-video-only.md)
@@ -47,11 +47,7 @@ const Job = Schema.Struct({
 })
 
 const Workflow = Schema.Struct({
-  on: Schema.Union([
-    Schema.String,
-    Schema.Array(Schema.String),
-    Schema.Record(Schema.String, Schema.Unknown),
-  ]),
+  on: Schema.Record(Schema.String, Schema.Unknown),
   permissions: Schema.optional(Schema.Unknown),
   concurrency: Schema.optional(Schema.Struct({ group: Schema.String })),
   jobs: Schema.Record(Schema.String, Job),

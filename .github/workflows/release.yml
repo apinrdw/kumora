@@ -68,8 +68,9 @@ jobs:
             echo REFUSED=true >> "$GITHUB_ENV"
             exit 1
           fi
-          # The release branches' ruleset requires e2e-evidence on main's new
-          # head, and every commit this moves passed it on its own PR.
+          # Of the checks the release branches' ruleset requires, e2e-evidence
+          # is the status no run sets on a staging commit, and every commit this
+          # moves passed it on its own PR.
           gh api "repos/$GITHUB_REPOSITORY/statuses/$sha" \
             -f state=success -f context=e2e-evidence \
             -f description="released as $TAG; its PRs passed this gate"
