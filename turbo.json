@@ -73,6 +73,7 @@
         "pnpm-lock.yaml",
         ".github/workflows/**",
         "apps/e2e/playwright.config.ts",
+        "apps/e2e/support/projects.ts",
         ".claude/hooks/fallow-gate.sh",
         ".claude/hooks/merge-gate.sh"
       ]

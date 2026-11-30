@@ -42,7 +42,7 @@ _Avoid_: Build trigger, pipeline
 The product's version, `version` in the root, `apps/dashboard` and `apps/web` `package.json`, always equal to each other. A Release tag names it, so it is bumped on `staging` before the tag is pushed.
 
 **Release tag**:
-A tag `v<version>-<YYYYMMDD>` pushed on a `staging` commit, waiting for its Release. Its version equals the Release version at that commit and is above Production's; its date is the day it is pushed in WIB. One never released stays and deploys nothing.
+A tag `v<version>-<YYYYMMDD>` pushed on a `staging` commit, waiting for its Release. Its version equals the Release version at that commit and is above Production's, and that commit passed CI; its date is the day it is pushed in WIB. One never released stays and deploys nothing.
 _Avoid_: Candidate, RC, Production tag
 
 **Release**:

@@ -152,7 +152,7 @@ Every `staging` commit is up for release; there is no Candidate tag any more. To
 
 1. Bump the Release version: set the same `version` in the root, `apps/dashboard` and `apps/web` `package.json`, above Production's last, in a PR into `staging`. `scripts/check-release-version.mts` fails a PR whose three differ.
 2. Once Staging has run the commit you want to ship, push a Release tag on it. Its version is that commit's Release version and its date is today in WIB.
-3. Wait for that tag's `release.yml` run to pass, then publish a GitHub Release on the existing tag.
+3. Wait for that tag's `release.yml` run to pass (it waits for the commit's CI), then publish a GitHub Release on the existing tag.
 
 ```sh
 git fetch origin --tags
@@ -162,4 +162,4 @@ gh release create v0.7.47-20261126 --verify-tag --generate-notes
 
 On the web, Releases → Draft a new release does step 3: choose the existing tag and publish. A draft or a pre-release does nothing.
 
-`.github/workflows/release.yml` checks each tag with `scripts/release-tag.mts` and deletes one it refuses; its run log says why. A tag is refused when its version differs from its commit's Release version, is not above Production's, or is not dated today, and a new `-<N>` tag is refused. A Release is judged again, without the date; a refused one is deleted and its tag stays, deploying nothing. On a published Release it fast-forwards `main` to the tag, which Workers Builds deploys. It refuses a Release while `main` holds a Hotfix that `staging` lacks: merge the open Sync PR, bump the Release version, and push a new Release tag. Publish after 16:35 WIB or on a non-trading day (step 9.2). Never open a `staging` into `main` PR: its merge commit would stop every later fast-forward.
+`.github/workflows/release.yml` checks each tag with `scripts/release-tag.mts` and deletes one it refuses; its run log says why. A tag is refused when its version differs from its commit's Release version, is not above Production's, or is not dated today, or when its commit's CI run on `staging` failed, was cancelled or never ran, and a new `-<N>` tag is refused. A Release is judged again, without the date; a refused one is deleted and its tag stays, deploying nothing. On a published Release it fast-forwards `main` to the tag, which Workers Builds deploys. It refuses a Release while `main` holds a Hotfix that `staging` lacks: merge the open Sync PR, bump the Release version, and push a new Release tag. Publish after 16:35 WIB or on a non-trading day (step 9.2). Never open a `staging` into `main` PR: its merge commit would stop every later fast-forward.

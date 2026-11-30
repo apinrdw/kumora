@@ -161,7 +161,7 @@ const config = defineConfig({
   // Market Bubbles took 5.3 s to go live and an admin page 5 s to hydrate after
   // a reload (PR #787).
   expect: { timeout: process.env.CI ? 10_000 : 5_000 },
-  reporter: "list",
+  reporter: [["list"], ["./support/source-changes.ts"]],
   use: { browserName: "chromium" },
   projects: selected([
     ...projects,
