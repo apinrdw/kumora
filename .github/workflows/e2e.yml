@@ -1,6 +1,6 @@
-# The Playwright suite, on every ready PR that touches app code, and on main
-# when sync-staging.yml dispatches it for a Sync PR's head. The `e2e`
-# job is the one the ruleset requires; the jobs it waits on run the suite.
+# The Playwright suite, on every ready PR that touches app code, and on every
+# Hotfix that lands on main. The `e2e` job is the one the ruleset requires; the
+# jobs it waits on run the suite.
 # A PR's video still comes from `vp run e2e:evidence` and its own
 # e2e-evidence status (e2e-evidence.yml).
 name: e2e
@@ -12,16 +12,19 @@ on:
   # (docs/adr/0004-drafts-run-no-checks.md)
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-  # For a Sync PR's head, on which no pull_request run starts unapproved.
-  workflow_dispatch:
+  # A Hotfix's landing is its Sync PR's head, on which no pull_request run
+  # starts unapproved. A Release's push, made with the workflow token, starts
+  # nothing. GitHub counts a push's checks on a PR, never a dispatch's (#814).
+  push:
+    branches: [main]
 
 concurrency:
   group: e2e-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
-  # Whether the PR touches app code (a dispatched run has no PR and counts as
-  # if it does), by the e2e-evidence gate's rule: a
+  # Whether the PR touches app code (a push has no PR and counts as if it
+  # does), by the e2e-evidence gate's rule: a
   # changed or renamed path under apps/{web,dashboard,extension,e2e} or
   # packages/. Change the two together.
   changes:
@@ -38,7 +41,7 @@ jobs:
         with:
           result-encoding: string
           script: |
-            if (context.eventName === "workflow_dispatch") return "true"
+            if (context.eventName === "push") return "true"
             const files = await github.paginate(github.rest.pulls.listFiles, {
               ...context.repo,
               pull_number: context.payload.pull_request.number,

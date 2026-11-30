@@ -2,7 +2,7 @@
 // dependencies, so it has to install them first on a clean runner. CI runs the
 // same checks as `vp run check`, one root `check:*` script per job. Only
 // e2e.yml's suite jobs run e2e, on the free runner, behind one required `e2e`
-// job, which sync-staging.yml also starts for a Sync PR's head.
+// job, which a push to main also runs for a Sync PR's head.
 // Workflows are read as YAML, so comments and layout never change a verdict.
 // Decision: e2e runs on GitHub's free runners; local evidence is video only
 // (docs/adr/0024-e2e-runs-on-github-s-free-runners-and-local-evidence-is-video-only.md)
@@ -48,7 +48,6 @@ const Job = Schema.Struct({
 
 const Workflow = Schema.Struct({
   on: Schema.Record(Schema.String, Schema.Unknown),
-  permissions: Schema.optional(Schema.Unknown),
   concurrency: Schema.optional(Schema.Struct({ group: Schema.String })),
   jobs: Schema.Record(Schema.String, Job),
 })
@@ -290,27 +289,13 @@ layer(NodeServices.layer)("workflow dependencies", (it) => {
     })
   )
 
-  it.effect(
-    "a Sync PR's head gets e2e from a run sync-staging.yml starts",
-    () =>
-      Effect.gen(function* () {
-        const dir = yield* workflowsDir
-        const sync = yield* readWorkflow(`${dir}/sync-staging.yml`)
-        const steps = [...jobSteps(sync).values()].flat()
-        assert.isTrue(
-          steps.some((step) =>
-            runs(step, /^gh workflow run e2e\.yml --ref main$/m)
-          )
-        )
-        assert.propertyVal(sync.permissions, "actions", "write")
-        const { on, concurrency } = yield* e2eWorkflow
-        assert.property(on, "workflow_dispatch")
-        // With no PR number, every dispatched run shares one group.
-        assert.include(
-          concurrency?.group,
-          "github.event.pull_request.number ||"
-        )
-      })
+  it.effect("a Sync PR's head gets e2e from main's push", () =>
+    Effect.gen(function* () {
+      const { on, concurrency } = yield* e2eWorkflow
+      assert.deepPropertyVal(on, "push", { branches: ["main"] })
+      // With no PR number, every push to main shares one group.
+      assert.include(concurrency?.group, "github.event.pull_request.number ||")
+    })
   )
 
   it.effect(
