@@ -1,9 +1,10 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, Fiber } from "effect"
+import { NodeServices } from "@effect/platform-node"
+import { Effect, Fiber, FileSystem, Path } from "effect"
 import { TestClock } from "effect/testing"
 
 import { CheckFailed } from "./lib/check.mts"
-import { awaitCi } from "./release-ci.mts"
+import { awaitCi, markRefusal } from "./release-ci.mts"
 
 const run = (status: string, conclusion: string | null = null) => ({
   status,
@@ -71,5 +72,24 @@ describe("awaitCi", () => {
     Effect.gen(function* () {
       assert.match(yield* judged([run("in_progress")]), /hasn't ended/)
     })
+  )
+})
+
+describe("markRefusal", () => {
+  it.effect.each([
+    ["a refusal", new CheckFailed({ summary: "no", findings: [] }), true],
+    ["a command that broke", new Error("gh: HTTP 502"), false],
+  ] as const)("on %s", ([, error, marked]) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const file = path.join(yield* fs.makeTempDirectoryScoped(), "env")
+      yield* fs.writeFileString(file, "A=1\n")
+      yield* Effect.flip(markRefusal(Effect.fail(error), file))
+      assert.strictEqual(
+        yield* fs.readFileString(file),
+        marked ? "A=1\nREFUSED=true\n" : "A=1\n"
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
   )
 })

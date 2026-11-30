@@ -1,8 +1,8 @@
 # Release tags (scripts/release-tag.mts). The owner pushes a Release tag,
 # v<version>-<YYYYMMDD>, on a staging commit whose Release version it names and
-# which passed CI; this run waits for that CI and deletes a tag it refuses. Publishing a GitHub Release on that tag
-# fast-forwards main to its commit, and Workers Builds deploys main to
-# Production.
+# which passed CI; this run waits for that CI and deletes a tag it refuses.
+# Publishing a GitHub Release on that tag fast-forwards main to its commit, and
+# Workers Builds deploys main to Production.
 name: Release
 
 on:
@@ -11,8 +11,12 @@ on:
   release:
     types: [published]
 
+# A tag's push and its Release run one after the other. Other tags have groups
+# of their own: GitHub keeps one run pending per group, so a tag pushed while
+# another waits for CI would cancel a queued Release. Two Releases at once are
+# safe, since main only fast-forwards.
 concurrency:
-  group: release
+  group: release-${{ github.event.release.tag_name || github.ref_name }}
 
 permissions:
   actions: read # the tagged commit's CI run
@@ -44,11 +48,12 @@ jobs:
       - run: vp install --frozen-lockfile
       # Decision: a Release tag names the Release version on a staging commit
       # (docs/adr/0020-a-release-tag-names-the-release-version-on-a-staging-commit.md)
-      - run: node scripts/judge-release-tag.mts "$TAG" "$GITHUB_EVENT_NAME"
+      - run: node scripts/judge-release-tag.mts "$TAG" "$GITHUB_EVENT_NAME" "$GITHUB_ENV"
       - run: |
           sha="$(git rev-parse "$TAG^{commit}")"
           if ! git merge-base --is-ancestor "$sha" origin/staging; then
             echo "::error::$TAG ($sha) is not on staging."
+            echo REFUSED=true >> "$GITHUB_ENV"
             exit 1
           fi
       # Decision: publishing a Release fast-forwards main; no PR reaches Production
@@ -58,6 +63,7 @@ jobs:
           sha="$(git rev-parse "$TAG^{commit}")"
           if ! git merge-base --is-ancestor origin/main "$sha"; then
             echo "::error::main has commits $TAG lacks. Merge the open Sync PR into staging, bump the Release version, then push a new Release tag."
+            echo REFUSED=true >> "$GITHUB_ENV"
             exit 1
           fi
           # The release branches' ruleset requires e2e-evidence on main's new
@@ -67,8 +73,9 @@ jobs:
             -f description="released as $TAG; its PRs passed this gate"
           git push origin "$sha:refs/heads/main"
       # A refused push deletes its tag. A refused Release deletes the Release
-      # and keeps its tag, which deploys nothing.
-      - if: failure()
+      # and keeps its tag, which deploys nothing. A run that broke before its
+      # verdict (an install, a GitHub call) deletes nothing: rerun it.
+      - if: failure() && env.REFUSED == 'true'
         run: |
           if [ "$GITHUB_EVENT_NAME" = release ]; then
             gh release delete "$TAG" --yes
