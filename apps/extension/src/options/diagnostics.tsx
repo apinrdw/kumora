@@ -1,4 +1,4 @@
-import { Button } from "@workspace/ui/components/button"
+import { Button } from "@ui-sdk/react/button"
 import {
   Card,
   CardContent,
@@ -80,16 +80,12 @@ export function DiagnosticsCard() {
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-4">
-        <p className="text-sm">
+        <p>
           Errors kept: <output aria-label="Errors kept">{errors.length}</output>
         </p>
         <div className="flex items-center gap-4">
-          <Button type="button" variant="outline" onClick={copy}>
-            Copy diagnostics
-          </Button>
-          <p role="status" className="text-sm">
-            {message}
-          </p>
+          <Button onClick={copy}>Copy diagnostics</Button>
+          <p role="status">{message}</p>
         </div>
       </CardContent>
     </Card>

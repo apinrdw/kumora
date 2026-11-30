@@ -27,7 +27,7 @@ const wibClock = (epochMs: number) =>
     })
   )
 
-const causeLabels: Record<PauseCause, string> = {
+export const causeLabels: Record<PauseCause, string> = {
   "streaming-hours":
     "Streaming hours: walks resume when the live relay stops at 16:35 WIB.",
   "no-tab": "No broker tab: open a signed-in Stockbit or Ajaib tab.",
@@ -133,6 +133,8 @@ const orderNumbersLabel = Effect.fnUntraced(function* ({
 // One of the last 10 days: complete or how many trades are missing and
 // which, which site supplied it, its cross-check, its trades with order
 // numbers, and whether the extra target's copy is behind Production's.
+// `incomplete`, `crossCheckDiffers` and `orderNumbersDiffer` mark what
+// stands out.
 export const dayView = Effect.fnUntraced(function* (
   production: Option.Option<BrokerCodesStatus>,
   extra: Option.Option<BrokerCodesStatus>
@@ -140,20 +142,28 @@ export const dayView = Effect.fnUntraced(function* (
   if (Option.isNone(production))
     return {
       held: "Unknown",
+      incomplete: false,
       missing: [],
       more: 0,
       sites: "",
       crossCheck: "",
+      crossCheckDiffers: false,
       orderNumbers: "",
+      orderNumbersDiffer: false,
       behind: false,
     }
   const status = production.value
   return {
     held: yield* heldLabel(status),
+    incomplete: !status.complete,
     ...(yield* missingLabels(status)),
     sites: yield* sitesLabel(status.sources),
     crossCheck: yield* crossCheckLabel(status.crossCheck),
+    crossCheckDiffers:
+      status.crossCheck.state === "compared" &&
+      status.crossCheck.differences > 0,
     orderNumbers: yield* orderNumbersLabel(status.orderNumbers),
+    orderNumbersDiffer: status.orderNumbers.differences > 0,
     behind:
       Option.isSome(extra) &&
       !extra.value.complete &&
@@ -254,6 +264,21 @@ export const walkView = Effect.fnUntraced(function* (
     pace: perSecond === null ? "" : `${yield* count(perSecond)} trades/s`,
     left: yield* leftLabel(of === null ? null : of - trades.fetched, perSecond),
   }
+})
+
+// How far the walk is: the Done Details walk's codes, else the trades; none
+// until their total is known.
+export const walkProgress = Effect.fnUntraced(function* (
+  progress: Extract<BrokerCodesProgress, { state: "walking" }>
+) {
+  const { stockCodes, trades } = progress
+  const [done, of, unit] =
+    stockCodes === undefined
+      ? [trades?.fetched ?? 0, trades?.of ?? 0, "trades"]
+      : [stockCodes.done, stockCodes.of, "codes"]
+  if (of <= 0) return Option.none()
+  const text = `${yield* count(done)} of ${yield* count(of)} ${unit}`
+  return Option.some({ done, of, text })
 })
 
 // The History walk is finished once its position says it ended,

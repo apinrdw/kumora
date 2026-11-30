@@ -169,7 +169,7 @@ export const lockReasons: Record<
 > = {
   "no-pin": {
     cause: "no PIN entered",
-    fix: "enter the PIN below, or unlock the Ajaib tab.",
+    fix: "enter the PIN, or unlock the Ajaib tab.",
   },
   refused: {
     cause: "the PIN was refused",
