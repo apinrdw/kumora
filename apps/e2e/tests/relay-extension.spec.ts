@@ -132,6 +132,34 @@ test("the relay streams only in IDX hours and subscribes Ajaib's on-demand codes
   }
 })
 
+test("the options page's fields and buttons are readable on a light system", async () => {
+  const brokers = await startFakeBrokers()
+  const { context, optionsUrl } = await launchWithExtension(brokers.port)
+  try {
+    const options = await context.newPage()
+    await options.emulateMedia({ colorScheme: "light" })
+    await options.goto(optionsUrl)
+    // The page is always dark, so its text is light: its red channel, as
+    // canvas paints the computed color, which may be oklch.
+    const textRed = (locator: ReturnType<typeof options.locator>) =>
+      locator.evaluate((element) => {
+        const paint = document.createElement("canvas").getContext("2d")!
+        paint.fillStyle = getComputedStyle(element).color
+        paint.fillRect(0, 0, 1, 1)
+        return paint.getImageData(0, 0, 1, 1).data[0]
+      })
+    for (const locator of [
+      options.getByLabel("Production ingest token"),
+      options.getByRole("button", { name: "Pause" }),
+      options.getByRole("button", { name: "Copy diagnostics" }),
+    ])
+      await expect.poll(() => textRed(locator)).toBeGreaterThan(200)
+  } finally {
+    await context.close()
+    await brokers.close()
+  }
+})
+
 test("a PIN from the options page signs in to Ajaib once, and Ajaib's frames carry the account id", async () => {
   test.setTimeout(150_000)
   const brokers = await startFakeBrokers()
