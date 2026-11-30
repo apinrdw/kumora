@@ -3,6 +3,7 @@
 import { NodeServices } from "@effect/platform-node"
 import { assert, layer } from "@effect/vitest"
 import { Effect, FileSystem, Path, Schema } from "effect"
+import { parse } from "yaml"
 
 import { stdoutOf } from "./lib/command.mts"
 
@@ -61,6 +62,35 @@ const workspaceDependencies = Effect.gen(function* () {
   )
   return listed.flat()
 })
+
+const Specs = Schema.Record(Schema.String, Schema.String)
+const WorkspaceFile = Schema.Struct({
+  catalog: Schema.optional(Specs),
+  catalogs: Schema.optional(Schema.Record(Schema.String, Specs)),
+  overrides: Schema.optional(Specs),
+})
+
+// The specs pnpm-workspace.yaml holds, which a manifest's `catalog:` hides.
+const workspaceFileSpecs = Effect.fnUntraced(function* (text: string) {
+  const file = yield* Schema.decodeUnknownEffect(WorkspaceFile)(parse(text))
+  const named = Object.entries(file.catalogs ?? {}).map(
+    ([name, specs]) => [`catalogs.${name}`, specs] as const
+  )
+  const sections = [
+    ["catalog", file.catalog] as const,
+    ...named,
+    ["overrides", file.overrides] as const,
+  ]
+  return sections.flatMap(([section, specs]) =>
+    Object.entries(specs ?? {}).map(([name, spec]) => ({
+      spec,
+      where: `pnpm-workspace.yaml ${section} ${name}: ${spec}`,
+    }))
+  )
+})
+
+const isDistTag = ({ spec }: { readonly spec: string }) =>
+  /^\*?$|(^|@)[a-z][\w.-]*$/i.test(spec)
 
 // In-process deploys import the app stacks from packages/deploy, so a second
 // alchemy or effect copy (a peer variant) would split their services.
@@ -122,6 +152,20 @@ snapshots:
   effect@4.1.2: {}
 `
 
+const taggedWorkspaceFile = `packages: ["apps/*"]
+catalog:
+  effect: &effect latest
+  alchemy: 2.0.0-beta.85
+catalogs:
+  next:
+    react: rc
+    react-dom: ^19.0.0
+overrides:
+  ws: npm:ws@latest
+  vite: "-"
+  zod: $zod
+`
+
 layer(NodeServices.layer)("catalog pins", (it) => {
   it.effect("pnpm lists the workspace projects", () =>
     Effect.gen(function* () {
@@ -146,12 +190,32 @@ layer(NodeServices.layer)("catalog pins", (it) => {
   // (docs/adr/0026-an-install-moves-no-version-its-pr-does-not-name.md)
   it.effect("no dependency is specified by a dist tag", () =>
     Effect.gen(function* () {
-      const tagged = (yield* workspaceDependencies).filter(({ spec }) =>
-        /^\*?$|(^|@)[a-z][\w.-]*$/i.test(spec)
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const workspaceFile = yield* fs.readFileString(
+        path.resolve(import.meta.dirname, "../pnpm-workspace.yaml")
       )
+      const tagged = [
+        ...(yield* workspaceDependencies),
+        ...(yield* workspaceFileSpecs(workspaceFile)),
+      ].filter(isDistTag)
       assert.deepStrictEqual(
         tagged.map(({ where }) => where),
         []
+      )
+    })
+  )
+
+  it.effect("a dist tag in the catalogs or the overrides is reported", () =>
+    Effect.gen(function* () {
+      const specs = yield* workspaceFileSpecs(taggedWorkspaceFile)
+      assert.deepStrictEqual(
+        specs.filter(isDistTag).map(({ where }) => where),
+        [
+          "pnpm-workspace.yaml catalog effect: latest",
+          "pnpm-workspace.yaml catalogs.next react: rc",
+          "pnpm-workspace.yaml overrides ws: npm:ws@latest",
+        ]
       )
     })
   )
@@ -171,6 +235,21 @@ layer(NodeServices.layer)("catalog pins", (it) => {
         ),
         1,
         'Set every "vitest" to the version vite-plus pins'
+      )
+    })
+  )
+
+  it.effect("the lockfile pins pnpm as the packageManager pnpm writes it", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const lockfile = yield* fs.readFileString(
+        path.resolve(import.meta.dirname, "../pnpm-lock.yaml")
+      )
+      assert.notMatch(
+        lockfile,
+        /^ {6}'@pnpm\/exe':$/m,
+        "A global pnpm 11 added @pnpm/exe. Remove that entry and call pnpm as `vp exec pnpm`"
       )
     })
   )
