@@ -1,7 +1,6 @@
 // Whether CI passed on a Release tag's commit, for
-// .github/workflows/release.yml. The branch rules require only e2e and its
-// evidence, so a red or cancelled CI run once reached Production (v0.7.46,
-// v0.7.49).
+// .github/workflows/release.yml. A push to staging gets its CI after the merge,
+// and a red or cancelled run of it once reached Production (v0.7.46, v0.7.49).
 // Decision: a Release tag's commit passed CI on staging
 // (docs/adr/0020-a-release-tag-names-the-release-version-on-a-staging-commit.md)
 import { Duration, Effect, FileSystem, Schedule, Schema } from "effect"
