@@ -23,8 +23,8 @@ concurrency:
 jobs:
   # The static checks and the unit tests each get a runner's 2 cores; each
   # job runs one root check:* script, and `vp run check` runs them all.
-  # Each job's name is an expression, so a draft's skipped job never carries the
-  # real job's name.
+  # Every job's name is an expression, which GitHub shows unevaluated on a
+  # draft's skipped job, so that job never carries the real one's name.
   # Decision: a draft PR runs no CI and gets no status until ready for review
   # (docs/adr/0004-drafts-run-no-checks.md)
   static:
