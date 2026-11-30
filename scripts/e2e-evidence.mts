@@ -184,7 +184,8 @@ const e2eEvidence = Effect.fn("e2eEvidence")(function* (
     `--workers=${workers}`,
     // A failure keeps its trace, which a red run prints (apinrdw/kumora#207).
     "--trace=retain-on-failure",
-    "--reporter=list,json",
+    // No --reporter: it would replace the config's, which adds the JSON one
+    // for the output file named below.
   ]
   const exitCode = yield* runOnTerminal(
     ChildProcess.make("vp", playwright, {

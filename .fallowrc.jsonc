@@ -2,9 +2,10 @@
   // A throwaway prototype folder on a `prototype/*` branch (the prototype
   // skill's static pages) holds pages and helper scripts that nothing imports.
   "ignorePatterns": ["repos/**", "apps/*/prototype-*/**"],
-  // Playwright loads its reporter by path (apps/e2e/playwright.config.ts).
+  // Playwright loads its reporters by path (apps/e2e/playwright.config.ts).
   "ignoreExports": [
     { "file": "apps/e2e/support/source-changes.ts", "exports": ["default"] },
+    { "file": "apps/e2e/support/failed-runs.ts", "exports": ["default"] },
   ],
   // Workers Builds runs deploy.ts by path (docs/runbooks/deploy.md, step 4),
   // so no module imports it. The row budgets bundle

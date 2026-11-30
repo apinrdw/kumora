@@ -19,6 +19,13 @@ const namesUnder = async (switches: Record<string, string>) =>
 const FULL = await projectsUnder({})
 const PARTS = FULL.map(({ name = "" }) => name).filter((name) => !isSetup(name))
 
+const reportersUnder = async (jsonFile: string) => {
+  vi.resetModules()
+  vi.stubEnv("PLAYWRIGHT_JSON_OUTPUT_FILE", jsonFile)
+  const { default: config } = await import("../playwright.config")
+  return [config.reporter ?? []].flat().map(([name]) => name)
+}
+
 afterEach(() => {
   vi.unstubAllEnvs()
 })
@@ -36,6 +43,18 @@ describe("the Playwright config", () => {
       ...(SEEDS[name] ?? []),
       name,
     ])
+  })
+
+  it("adds the JSON reporter to its own only for a run that names its file", async () => {
+    const own = [
+      "list",
+      "./support/source-changes.ts",
+      "./support/failed-runs.ts",
+    ]
+    expect(await reportersUnder("")).toEqual(own)
+    expect(await reportersUnder("report.json")).toEqual(
+      expect.arrayContaining([...own, "json"])
+    )
   })
 
   it("seeds nothing for an evidence run of a timed spec", async () => {

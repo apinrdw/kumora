@@ -24,6 +24,7 @@ todos.json
 
 # playwright
 test-results
+failed-runs
 playwright-report
 
 # e2e shared-account state

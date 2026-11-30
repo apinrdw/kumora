@@ -4,7 +4,7 @@
 // v0.7.49).
 // Decision: a Release tag's commit passed CI on staging
 // (docs/adr/0020-a-release-tag-names-the-release-version-on-a-staging-commit.md)
-import { Duration, Effect, Schedule, Schema } from "effect"
+import { Duration, Effect, FileSystem, Schedule, Schema } from "effect"
 
 import { CheckFailed } from "./lib/check.mts"
 import { stdoutOf } from "./lib/command.mts"
@@ -54,6 +54,23 @@ export const awaitCi = Effect.fn("awaitCi")(function* <E, R>(
     yield* Effect.sleep(poll)
   }
   return yield* refuse(sha, "its CI run on staging hasn't ended. Tag it later.")
+})
+
+// release.yml deletes the tag or Release only of a run that set REFUSED, so a
+// refusal does and a command that broke doesn't.
+// Decision: a Release run that broke before its verdict deletes nothing
+// (docs/adr/0020-a-release-tag-names-the-release-version-on-a-staging-commit.md)
+export const markRefusal = Effect.fn("markRefusal")(function* <A, E, R>(
+  judging: Effect.Effect<A, E | CheckFailed, R>,
+  envFile: string
+) {
+  return yield* Effect.tapError(judging, (error) =>
+    Effect.gen(function* () {
+      if (!(error instanceof CheckFailed)) return
+      const fs = yield* FileSystem.FileSystem
+      yield* fs.writeFileString(envFile, "REFUSED=true\n", { flag: "a" })
+    })
+  )
 })
 
 // A rerun keeps its run, so the newest run carries the last attempt's result.
