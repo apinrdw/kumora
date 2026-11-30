@@ -117,16 +117,21 @@ export function LiveTape({
       ),
     })
     const fiber = clientRuntime.runFork(
-      Stream.runForEach(messages, (message) =>
-        tapeChangeOf(message, firstOnSocket.current).pipe(
-          Effect.map((change) => {
-            listener.current?.(message)
-            apply(change)
-            if (message._tag === "Snapshot") firstOnSocket.current = false
-          }),
+      Stream.runForEach(messages, (message) => {
+        // Read and cleared at once: a drop in between sets it for the next
+        // socket, whose mark must not be cleared here.
+        const first = firstOnSocket.current
+        if (message._tag === "Snapshot") firstOnSocket.current = false
+        return tapeChangeOf(message, first).pipe(
+          Effect.tap((change) =>
+            Effect.sync(() => {
+              listener.current?.(message)
+              apply(change)
+            })
+          ),
           Effect.andThen(applyConditions(message))
         )
-      ).pipe(
+      }).pipe(
         Effect.catchTags({
           SignInRequired: () => signInAgain,
           NewVersion: () => Effect.sync(() => newVersion.current()),
