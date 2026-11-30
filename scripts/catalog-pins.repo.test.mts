@@ -1,4 +1,5 @@
-// Enforces the catalog Decision in pnpm-workspace.yaml.
+// Enforces the catalog Decision in pnpm-workspace.yaml, and that an install
+// moves no version its PR doesn't name.
 import { NodeServices } from "@effect/platform-node"
 import { assert, layer } from "@effect/vitest"
 import { Effect, FileSystem, Path, Schema } from "effect"
@@ -38,6 +39,27 @@ const workspaceProjects = Effect.gen(function* () {
   )
   const projects = yield* Schema.decodeEffect(Projects)(listed)
   return { root, dirs: projects.map((project) => project.path) }
+})
+
+const workspaceDependencies = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const { root, dirs } = yield* workspaceProjects
+  const listed = yield* Effect.forEach(dirs, (dir) =>
+    Effect.gen(function* () {
+      const manifest = yield* Schema.decodeEffect(Manifest)(
+        yield* fs.readFileString(path.join(dir, "package.json"))
+      )
+      return dependencyFields.flatMap((field) =>
+        Object.entries(manifest[field] ?? {}).map(([name, spec]) => ({
+          name,
+          spec,
+          where: `${path.relative(root, dir) || "."} ${field} ${name}: ${spec}`,
+        }))
+      )
+    })
+  )
+  return listed.flat()
 })
 
 // In-process deploys import the app stacks from packages/deploy, so a second
@@ -110,28 +132,47 @@ layer(NodeServices.layer)("catalog pins", (it) => {
 
   it.effect("every Effect and Alchemy dependency comes from the catalog", () =>
     Effect.gen(function* () {
+      const uncataloged = (yield* workspaceDependencies).filter(
+        ({ name, spec }) => pinned.test(name) && !spec.startsWith("catalog:")
+      )
+      assert.deepStrictEqual(
+        uncataloged.map(({ where }) => where),
+        []
+      )
+    })
+  )
+
+  // A dist tag such as "latest" is resolved again by every install that
+  // changes the lockfile: a relay feature and an oxc bump each moved TanStack
+  // Start in Production unasked. A range keeps its locked version.
+  it.effect("no dependency is specified by a dist tag", () =>
+    Effect.gen(function* () {
+      const tagged = (yield* workspaceDependencies).filter(({ spec }) =>
+        /^[a-z][\w.-]*$/i.test(spec)
+      )
+      assert.deepStrictEqual(
+        tagged.map(({ where }) => where),
+        []
+      )
+    })
+  )
+
+  // Parallel turbo tasks share one Vitest cache, and an older copy crashes when
+  // two of them clear it (below 5.1). vite-plus pins Vitest exactly, so match it.
+  it.effect("the lockfile holds one Vitest version", () =>
+    Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const { root, dirs } = yield* workspaceProjects
-      const uncataloged = yield* Effect.forEach(dirs, (dir) =>
-        Effect.gen(function* () {
-          const manifest = yield* Schema.decodeEffect(Manifest)(
-            yield* fs.readFileString(path.join(dir, "package.json"))
-          )
-          return dependencyFields.flatMap((field) =>
-            Object.entries(manifest[field] ?? {})
-              .filter(
-                ([name, spec]) =>
-                  pinned.test(name) && !spec.startsWith("catalog:")
-              )
-              .map(
-                ([name, spec]) =>
-                  `${path.relative(root, dir) || "."} ${field} ${name}: ${spec}`
-              )
-          )
-        })
+      const lockfile = yield* fs.readFileString(
+        path.resolve(import.meta.dirname, "../pnpm-lock.yaml")
       )
-      assert.deepStrictEqual(uncataloged.flat(), [])
+      assert.lengthOf(
+        [...lockfile.matchAll(/^ {2}vitest@([\d.]+):$/gm)].map(
+          ([, version]) => version
+        ),
+        1,
+        'Set every "vitest" to the version vite-plus pins'
+      )
     })
   )
 
