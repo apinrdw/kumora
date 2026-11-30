@@ -35,6 +35,10 @@
     "paneViews",
     "hitTest",
   ],
+  // Every worktree's audits keep base snapshots in /tmp, a tmpfs on the dev
+  // machine. At the default 30 days they filled its memory and inodes while
+  // agents ran e2e beside them (spec #790's first implementer was killed).
+  "audit": { "cacheMaxAgeDays": 1 },
   // Decision: the root declares the optional peers alchemy loads at runtime
   // (docs/adr/0002-the-root-declares-alchemy-s-optional-runtime-peers.md)
   "ignoreDependencies": [

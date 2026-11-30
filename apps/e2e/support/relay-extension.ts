@@ -17,7 +17,7 @@ import {
 } from "@playwright/test"
 import { Effect } from "effect"
 import { execFileSync } from "node:child_process"
-import { appendFileSync, mkdtempSync, readFileSync } from "node:fs"
+import { appendFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
 import {
   createServer as createHttpServer,
   type ServerResponse,
@@ -133,10 +133,12 @@ function selfSignedCertificate() {
     ],
     { stdio: "ignore" }
   )
-  return {
+  const pair = {
     key: readFileSync(join(dir, "key.pem")),
     cert: readFileSync(join(dir, "cert.pem")),
   }
+  rmSync(dir, { recursive: true })
+  return pair
 }
 
 const base64Url = (value: unknown) =>

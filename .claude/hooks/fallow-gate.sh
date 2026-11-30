@@ -65,6 +65,9 @@ else
   exit 0
 fi
 
+# A blocked command keeps its report for the agent to query. /tmp is a tmpfs on
+# the dev machine, so every later gate clears the ones over an hour old.
+find "${TMPDIR:-/tmp}" -maxdepth 1 -type f -name 'fallow-gate-??????' -mmin +60 -delete 2>/dev/null
 REPORT="$(mktemp "${TMPDIR:-/tmp}/fallow-gate-XXXXXX")"
 "$FALLOW" audit --format json --quiet --explain --gate-marker agent >"$REPORT" 2>/dev/null
 STATUS=$?
