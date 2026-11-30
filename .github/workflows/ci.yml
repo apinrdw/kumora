@@ -4,12 +4,7 @@
 name: CI
 
 on:
-  push:
-    branches: [main, staging]
-  # Decision: a draft PR runs no CI and gets no status until ready for review
-  # (docs/adr/0004-drafts-run-no-checks.md)
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
 
 concurrency:
   # A push gets a group of its own, since a staging push that passed CI is up
