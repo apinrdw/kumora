@@ -82,6 +82,10 @@ const jobSteps = (workflow: typeof Workflow.Type) =>
 
 const runs = (step: Step, pattern: RegExp) => pattern.test(step.run ?? "")
 
+// A job's name expression that keeps its own name off a draft's skipped run.
+const nameOffDrafts = (job: string) =>
+  `\${{ github.event.pull_request.draft && '${job} (draft)' || '${job}' }}`
+
 layer(NodeServices.layer)("workflow dependencies", (it) => {
   it.effect(
     "every job running a packages/deploy entry point installs dependencies first",
@@ -272,17 +276,25 @@ layer(NodeServices.layer)("workflow dependencies", (it) => {
       })
   )
 
+  it.effect("a draft's skipped CI job never carries the job's own name", () =>
+    Effect.gen(function* () {
+      const { jobs } = yield* ciWorkflow
+      const names = Object.keys(jobs)
+      assert.isAbove(names.length, 0, "found ci.yml's jobs")
+      assert.deepStrictEqual(
+        names.map((job) => jobs[job]?.name),
+        names.map(nameOffDrafts)
+      )
+    })
+  )
+
   it.effect(
     "the required e2e job always runs and waits on every other job",
     () =>
       Effect.gen(function* () {
         const { jobs } = yield* e2eWorkflow
         const { e2e } = jobs
-        // A draft's skipped job must not carry the required check's name.
-        assert.strictEqual(
-          e2e?.name,
-          "${{ github.event.pull_request.draft && 'e2e (draft)' || 'e2e' }}"
-        )
+        assert.strictEqual(e2e?.name, nameOffDrafts("e2e"))
         assert.match(e2e?.if ?? "", /^always\(\) && /)
         assert.deepStrictEqual(
           [e2e?.needs ?? []].flat().sort(),
