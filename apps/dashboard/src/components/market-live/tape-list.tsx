@@ -40,8 +40,8 @@ import { INVESTOR_TEXT } from "./investor-text"
 // The page's tape as an external store, drawn at most once per animation
 // frame however many deltas arrive in it: each message goes into the tape at
 // once, and the next frame tells React to draw them all.
-const makeFramedTapeStore = Effect.sync(() => {
-  let tape = Effect.runSync(emptyTape())
+const makeFramedTapeStore = Effect.gen(function* () {
+  let tape = yield* emptyTape()
   let frame = 0
   let scheduled: number | undefined
   const listeners = new Set<() => void>()
