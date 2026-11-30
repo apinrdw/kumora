@@ -43,7 +43,7 @@ A PR that changes `apps/extension` bumps `version` in its `package.json`, the ow
 
 ### ui-sdk
 
-`@ui-sdk/core` sits in `packages/ui`, whose `src/styles/globals.css` loads its styles once, in the `ui-sdk` and `components` layers. `@ui-sdk/react` sits in `apps/dashboard`; add both to another workspace when it first imports them, since fallow rejects an unused dependency. Before using ui-sdk, follow the `ui-sdk` skill if it's installed, and read `apps/dashboard/node_modules/@ui-sdk/react/docs/llms.txt`. To build a new component, also search `apps/dashboard/node_modules/@ui-sdk/react/docs/core.md` by heading, and read `rendering.md` next to it.
+`@ui-sdk/core` sits in `packages/ui`, whose `src/styles/globals.css` loads its styles once, in the `ui-sdk` and `components` layers. `@ui-sdk/react` sits in `apps/dashboard` and `apps/extension`; add both to another workspace when it first imports them, since fallow rejects an unused dependency. Before using ui-sdk, follow the `ui-sdk` skill if it's installed, and read `apps/dashboard/node_modules/@ui-sdk/react/docs/llms.txt`. To build a new component, also search `apps/dashboard/node_modules/@ui-sdk/react/docs/core.md` by heading, and read `rendering.md` next to it.
 
 ### Briefing a subagent
 
