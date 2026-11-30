@@ -1,5 +1,5 @@
 // Enforces the catalog Decision in pnpm-workspace.yaml, then the
-// rules of ADR-0026.
+// rules of ADR-0026 and ADR-0021's rule on the lockfile's pnpm.
 import { NodeServices } from "@effect/platform-node"
 import { assert, layer } from "@effect/vitest"
 import { Effect, FileSystem, Path, Schema } from "effect"
@@ -15,9 +15,8 @@ const dependencyFields = [
   "optionalDependencies",
 ] as const
 
-const Dependencies = Schema.optional(
-  Schema.Record(Schema.String, Schema.String)
-)
+const Specs = Schema.Record(Schema.String, Schema.String)
+const Dependencies = Schema.optional(Specs)
 const Manifest = Schema.fromJsonString(
   Schema.Struct({
     dependencies: Dependencies,
@@ -29,6 +28,12 @@ const Manifest = Schema.fromJsonString(
 const Projects = Schema.fromJsonString(
   Schema.Array(Schema.Struct({ path: Schema.String }))
 )
+
+const rootFile = Effect.fnUntraced(function* (name: string) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  return yield* fs.readFileString(path.resolve(import.meta.dirname, "..", name))
+})
 
 const workspaceProjects = Effect.gen(function* () {
   const path = yield* Path.Path
@@ -63,11 +68,10 @@ const workspaceDependencies = Effect.gen(function* () {
   return listed.flat()
 })
 
-const Specs = Schema.Record(Schema.String, Schema.String)
 const WorkspaceFile = Schema.Struct({
-  catalog: Schema.optional(Specs),
+  catalog: Dependencies,
   catalogs: Schema.optional(Schema.Record(Schema.String, Specs)),
-  overrides: Schema.optional(Specs),
+  overrides: Dependencies,
 })
 
 // The specs pnpm-workspace.yaml holds, which a manifest's `catalog:` hides.
@@ -89,8 +93,17 @@ const workspaceFileSpecs = Effect.fnUntraced(function* (text: string) {
   )
 })
 
-const isDistTag = ({ spec }: { readonly spec: string }) =>
-  /^\*?$|(^|@)[a-z][\w.-]*$/i.test(spec)
+// An npm alias without a version means latest, as an empty spec does.
+const isDistTag = ({ spec }: { readonly spec: string }) => {
+  const alias = /^npm:@?[^@]+(?:@(.*))?$/.exec(spec)
+  const version = alias ? (alias[1] ?? "") : spec
+  return /^\*?$|^(?!v\d|x(?:\.|$))[a-z][\w.-]*$/i.test(version)
+}
+
+// What pnpm 11 adds when it downloads the packageManager pnpm: an importer
+// entry, a package and a snapshot, which pnpm 12 neither writes nor prunes.
+const pnpmExeEntries = (lockfile: string) =>
+  lockfile.match(/^ +'@pnpm\/exe(?:@[^']*)?':$/gm) ?? []
 
 // In-process deploys import the app stacks from packages/deploy, so a second
 // alchemy or effect copy (a peer variant) would split their services.
@@ -164,6 +177,28 @@ overrides:
   ws: npm:ws@latest
   vite: "-"
   zod: $zod
+  a: npm:@scope/b
+  c: npm:@scope/b@^1.0.0
+  d: link:../d@next
+  e: workspace:*
+  f: v1.2.3
+`
+
+const pnpm11Lockfile = `importers:
+
+  .:
+    packageManagerDependencies:
+      '@pnpm/exe':
+        specifier: 12.23.0
+        version: 12.23.0
+
+packages:
+
+  '@pnpm/exe.linux-x64@12.23.0':
+    cpu: [x64]
+
+  '@pnpm/exe@12.23.0':
+    hasBin: true
 `
 
 layer(NodeServices.layer)("catalog pins", (it) => {
@@ -190,11 +225,7 @@ layer(NodeServices.layer)("catalog pins", (it) => {
   // (docs/adr/0026-an-install-moves-no-version-its-pr-does-not-name.md)
   it.effect("no dependency is specified by a dist tag", () =>
     Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem
-      const path = yield* Path.Path
-      const workspaceFile = yield* fs.readFileString(
-        path.resolve(import.meta.dirname, "../pnpm-workspace.yaml")
-      )
+      const workspaceFile = yield* rootFile("pnpm-workspace.yaml")
       const tagged = [
         ...(yield* workspaceDependencies),
         ...(yield* workspaceFileSpecs(workspaceFile)),
@@ -215,6 +246,7 @@ layer(NodeServices.layer)("catalog pins", (it) => {
           "pnpm-workspace.yaml catalog effect: latest",
           "pnpm-workspace.yaml catalogs.next react: rc",
           "pnpm-workspace.yaml overrides ws: npm:ws@latest",
+          "pnpm-workspace.yaml overrides a: npm:@scope/b",
         ]
       )
     })
@@ -224,11 +256,7 @@ layer(NodeServices.layer)("catalog pins", (it) => {
   // (docs/adr/0026-an-install-moves-no-version-its-pr-does-not-name.md)
   it.effect("the lockfile holds one Vitest version", () =>
     Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem
-      const path = yield* Path.Path
-      const lockfile = yield* fs.readFileString(
-        path.resolve(import.meta.dirname, "../pnpm-lock.yaml")
-      )
+      const lockfile = yield* rootFile("pnpm-lock.yaml")
       assert.lengthOf(
         [...lockfile.matchAll(/^ {2}vitest@([^\s(]+):$/gm)].map(
           ([, version]) => version
@@ -239,28 +267,27 @@ layer(NodeServices.layer)("catalog pins", (it) => {
     })
   )
 
-  it.effect("the lockfile pins pnpm as the packageManager pnpm writes it", () =>
+  // Decision: vp is the CLI; pnpm resolves underneath; turbo still runs the tasks
+  // (docs/adr/0021-vp-is-the-cli-pnpm-resolves-underneath-turbo-still-runs-the-tasks.md)
+  it.effect("the lockfile holds no @pnpm/exe entry", () =>
     Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem
-      const path = yield* Path.Path
-      const lockfile = yield* fs.readFileString(
-        path.resolve(import.meta.dirname, "../pnpm-lock.yaml")
+      assert.deepStrictEqual(
+        pnpmExeEntries(yield* rootFile("pnpm-lock.yaml")),
+        [],
+        "A global pnpm 11 wrote these. Delete the lockfile's first YAML document, then run `vp exec pnpm install --lockfile-only`, and call pnpm as `vp exec pnpm`"
       )
-      assert.notMatch(
-        lockfile,
-        /^ {6}'@pnpm\/exe':$/m,
-        "A global pnpm 11 added @pnpm/exe. Remove that entry and call pnpm as `vp exec pnpm`"
-      )
+    })
+  )
+
+  it.effect("each @pnpm/exe entry pnpm 11 writes is reported", () =>
+    Effect.sync(() => {
+      assert.lengthOf(pnpmExeEntries(pnpm11Lockfile), 2)
     })
   )
 
   it.effect("the lockfile holds one alchemy and one effect snapshot", () =>
     Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem
-      const path = yield* Path.Path
-      const lockfile = yield* fs.readFileString(
-        path.resolve(import.meta.dirname, "../pnpm-lock.yaml")
-      )
+      const lockfile = yield* rootFile("pnpm-lock.yaml")
       assert.deepStrictEqual(yield* snapshotSplits(lockfile), [])
     })
   )
