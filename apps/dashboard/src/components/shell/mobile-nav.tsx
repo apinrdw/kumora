@@ -4,6 +4,9 @@ import { Effect } from "effect"
 import { NAV, visibleNav } from "@/lib/nav"
 import type { Feature } from "@/server/auth/policy"
 
+/** Its height, the room a page leaves it at its end. */
+export const NAV_HEIGHT = "4rem"
+
 /** Below 768px the sidebar gives way to a bottom bar: monitoring and alerts first. */
 export function MobileNav({ features }: { features: ReadonlyArray<Feature> }) {
   const items = Effect.runSync(visibleNav(NAV, features))
@@ -13,7 +16,7 @@ export function MobileNav({ features }: { features: ReadonlyArray<Feature> }) {
   return (
     <nav
       aria-label="Main navigation"
-      className="fixed inset-x-0 bottom-0 z-30 grid h-16 border-t border-border bg-sidebar pb-[env(safe-area-inset-bottom)] md:hidden"
+      className="fixed inset-x-0 bottom-0 z-30 grid h-(--nav-h) border-t border-border bg-sidebar pb-[env(safe-area-inset-bottom)] md:hidden"
       style={{ gridTemplateColumns: `repeat(${items.length}, 1fr)` }}
     >
       {items.map((item) => {

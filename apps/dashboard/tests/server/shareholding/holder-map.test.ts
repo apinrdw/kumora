@@ -5,7 +5,7 @@
 // model.
 import { assert, describe, it } from "@effect/vitest"
 import { BrokerCode, StockCode, WibDate } from "@workspace/relay"
-import { Effect } from "effect"
+import { Effect, Layer } from "effect"
 
 import { CustodianId, HolderKey } from "@/domain/holdings"
 import { holderMapView } from "@/lib/holder-map"
@@ -35,6 +35,7 @@ import {
   listedSharesItems,
 } from "./fake-idx.ts"
 import { memoryBucket } from "../archive/memory-bucket.ts"
+import { memoryBrokerTotalsDb } from "../broker-totals/memory-broker-totals-db.ts"
 import { memoryHoldingsDb } from "../holdings/memory-holdings-db.ts"
 
 const parsed = Effect.gen(function* () {
@@ -43,6 +44,10 @@ const parsed = Effect.gen(function* () {
   yield* runParse(above1ParseRuns)(w, "cron-2026-11-25")
   return w
 })
+
+// Its holdings, with no day built.
+const layerOf = (w: World) =>
+  Layer.merge(w.holdings.layer, memoryBrokerTotalsDb().layer)
 
 const mapOf = Effect.fnUntraced(function* (
   w: World,
@@ -56,7 +61,7 @@ const mapOf = Effect.fnUntraced(function* (
           ? undefined
           : { kind: "stock", code: StockCode.make(code) },
       day: day === undefined ? undefined : WibDate.make(day),
-    }).pipe(Effect.provide(w.holdings.layer))
+    }).pipe(Effect.provide(layerOf(w)))
   )
 })
 
@@ -480,14 +485,14 @@ const holderReadOf = Effect.fnUntraced(function* (
   return yield* holderMapRead({
     focus: { kind: "holder", key: HolderKey.make(yield* holderKey(name)) },
     day: day === undefined ? undefined : WibDate.make(day),
-  }).pipe(Effect.provide(w.holdings.layer))
+  }).pipe(Effect.provide(layerOf(w)))
 })
 
 const stockReadOf = (w: World, code: string) =>
   holderMapRead({
     focus: { kind: "stock", code: StockCode.make(code) },
     day: undefined,
-  }).pipe(Effect.provide(w.holdings.layer))
+  }).pipe(Effect.provide(layerOf(w)))
 
 // Links as a reader sees them: stock, band, name, %.
 const linksOf = (links: ReadonlyArray<HolderMapLink>) =>
@@ -671,7 +676,7 @@ const custodianReadOf = (w: World, id: string, day?: string) =>
   holderMapRead({
     focus: { kind: "custodian", id: CustodianId.make(id) },
     day: day === undefined ? undefined : WibDate.make(day),
-  }).pipe(Effect.provide(w.holdings.layer))
+  }).pipe(Effect.provide(layerOf(w)))
 
 // Custodian links as a reader sees them: stock, holder key, custodian id
 // and name, shares through it.
@@ -1555,32 +1560,13 @@ describe("Holder map, no focus", () => {
       })
   )
 
-  it.effect(
-    "searches every custodian of the newest day, once each, by name",
-    () =>
-      Effect.gen(function* () {
-        const w = yield* parsed
-        addAccount(w, "ASRI", 1, "MAYBANK SEKURITAS INDONESIA, PT", 1_000)
-        const { custodians } = yield* holderMapSearchList(undefined).pipe(
-          Effect.provide(w.holdings.layer)
-        )
-        const ids = custodians.map(({ id }) => id)
-        assert.strictEqual(new Set(ids).size, ids.length)
-        assert.includeDeepMembers(custodians, [
-          {
-            id: "ZP",
-            broker: "ZP",
-            name: "MAYBANK SEKURITAS INDONESIA",
-          },
-          {
-            id: "NAME:A CITIBANK N",
-            broker: undefined,
-            name: "CITIBANK, N. A",
-          },
-        ])
-        const names = custodians.map(({ name }) => name)
-        assert.deepStrictEqual(names, [...names].sort())
-      })
+  it.effect("searches no custodian", () =>
+    Effect.gen(function* () {
+      const list = yield* holderMapSearchList(undefined).pipe(
+        Effect.provide((yield* parsed).holdings.layer)
+      )
+      assert.hasAllKeys(list, ["stocks", "holders"])
+    })
   )
 })
 

@@ -3,7 +3,7 @@ import { Effect } from "effect"
 import { KButton } from "@/components/k/button"
 import { KInput } from "@/components/k/input"
 import { KSelect } from "@/components/k/select"
-import { Pressed } from "@/components/market-bubbles/pressed"
+import { KSegmentedControl } from "@/components/k/segmented-control"
 import { compact } from "@/lib/format"
 import {
   FLOORS,
@@ -97,7 +97,7 @@ export function Toolbar({
         onValueChange={(floor) => onChange({ floor: Number(floor) as Floor })}
         className="w-28"
       />
-      <Pressed
+      <KSegmentedControl
         label="Codes"
         options={CODES_OPTIONS}
         value={settings.codes}

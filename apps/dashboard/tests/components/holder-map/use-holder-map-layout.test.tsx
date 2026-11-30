@@ -42,6 +42,7 @@ class FakeWorker extends EventTarget {
     const request = this.queue.shift()
     if (request === undefined || this.terminated) return
     const layout: Layout = {
+      rings: [],
       positions: Object.fromEntries(
         request.graph.nodes.map(({ id }) => [id, { x: 0, y: 0 }])
       ),
@@ -91,6 +92,7 @@ const graphOf = (names: ReadonlyArray<string>) => {
       hops: [],
       custodians: [],
       issuers: [],
+      closes: [],
       offList: [],
       offListCut: false,
       mostHeld: [],
@@ -148,5 +150,27 @@ test("lays out a refocus as soon as one layout's time passes, not behind the gra
     "stock:TRUE",
     "holder:D",
   ])
+  act(() => root.unmount())
+})
+
+test("keeps its layout when the graph it was of comes back before the next is laid out", async () => {
+  const seen: Array<Layout | undefined> = []
+  const Probe = ({ graph }: { graph: Graph }) => {
+    seen.push(useHolderMapLayout(graph))
+    return null
+  }
+  const root = createRoot(document.createElement("div"))
+  const settle = () =>
+    act(() => new Promise((settled) => setTimeout(settled, 20)))
+  act(() => root.render(<Probe graph={graphOf(["A"])} />))
+  await settle()
+  const first = seen.at(-1)
+  answering = false
+  act(() => root.render(<Probe graph={graphOf(["B"])} />))
+  expect(seen.at(-1)).toBeUndefined()
+  answering = true
+  act(() => root.render(<Probe graph={graphOf(["A"])} />))
+  await settle()
+  expect(seen.at(-1)).toBe(first)
   act(() => root.unmount())
 })

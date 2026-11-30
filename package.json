@@ -1,6 +1,6 @@
 {
   "name": "kumora",
-  "version": "0.7.50",
+  "version": "0.7.52",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -13,6 +13,7 @@
     "build": "turbo run build",
     "test": "turbo run test test:root test:repo",
     "test:e2e": "vp run --filter e2e e2e",
+    "bench:holder-map": "vp run --filter e2e bench:holder-map",
     "ci-timings": "node scripts/report-ci-timings.mts",
     "e2e:evidence": "node scripts/e2e-evidence.mts",
     "idx:exchange-members": "node scripts/write-exchange-members.mts",

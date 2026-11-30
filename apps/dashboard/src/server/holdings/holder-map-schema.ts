@@ -169,6 +169,12 @@ export const HolderMapRead = Schema.Struct({
   issuers: Schema.Array(
     Schema.Struct({ code: StockCode, issuerName: Schema.String })
   ),
+  // The as-of day's close of each stock of a stock or holder focus's two
+  // hops; none for a stock with no candle of that day, and none at all for
+  // a custodian focus, which shows no values.
+  closes: Schema.Array(
+    Schema.Struct({ code: StockCode, close: Schema.Number })
+  ),
   // The focus's earlier holdings: off their list in their band's period and
   // in neither band now, each once, by its latest leaving. None without a
   // focus.

@@ -8,11 +8,14 @@ import { Effect, Layer, Schema } from "effect"
 
 import { CustodianId, HolderKey } from "@/domain/holdings"
 import { holderMapView } from "@/lib/holder-map"
+import { BrokerTotalsDb } from "@/server/broker-totals/db"
+import type { Statement } from "@/server/d1"
 import { HoldingsDb } from "@/server/holdings/db"
 import { holderMapRead } from "@/server/holdings/holder-map"
 import { holderMapSearchList } from "@/server/holdings/holder-map-search-list"
 
 import { retainedHeap } from "../../support/retained-heap.ts"
+import { memoryBrokerTotalsDb } from "../broker-totals/memory-broker-totals-db.ts"
 import { seedAbove1AtCap } from "./above-1-at-cap.ts"
 import { ABOVE_5_DAY_ROWS, seedAbove5AtCap } from "./above-5-at-cap.ts"
 import {
@@ -84,34 +87,66 @@ const isBudgeted = Schema.is(
   Schema.Struct({ sql: Schema.String, rows: Schema.Number })
 )
 
-// `db`, and each statement it ran that has no row budget or returned more
-// rows than it (`Budgeted` in holder-map-schema.ts), by its SQL's end.
+// A built DAY of a candle of every stock of STOCKS, and of as many codes
+// again past a day's rows at the cap: no parse caps a day's candles.
+const closes = () => {
+  const db = memoryBrokerTotalsDb()
+  const candle = db.database.prepare(
+    "INSERT INTO candles VALUES (?, ?, 1, 1, 1, 1000, 1, 1, 1)"
+  )
+  db.database.exec("BEGIN")
+  for (const code of STOCKS) candle.run(code, DAY)
+  for (let at = 0; at < ABOVE_5_DAY_ROWS; at++) candle.run(`T${at}`, DAY)
+  db.database.exec("COMMIT")
+  db.database
+    .prepare("INSERT INTO built_days VALUES (?, 1, '2026-01-05T10:00:00Z', 0)")
+    .run(DAY)
+  return db
+}
+
+type Rows = ReadonlyArray<ReadonlyArray<Record<string, unknown>>>
+
+// `db` with every stock's close of DAY, and each statement it ran that has
+// no row budget or returned more rows than it (`Budgeted` in
+// holder-map-schema.ts), by its SQL's end.
 const budgeted = (db: MemoryHoldingsDb) => {
   const over: Array<string> = []
-  const layer = Layer.effect(
+  const check = (statements: ReadonlyArray<Statement>, rows: Rows) =>
+    Effect.sync(() => {
+      statements.forEach((statement, at) => {
+        const returned = rows[at]?.length ?? 0
+        const budget = isBudgeted(statement) ? statement.rows : undefined
+        if (budget === undefined || returned > budget)
+          over.push(
+            `…${statement.sql.replaceAll(/\s+/g, " ").slice(-60)}: ${returned} rows, budget ${budget ?? "none"}`
+          )
+      })
+    })
+  const holdings = Layer.effect(
     HoldingsDb,
     Effect.gen(function* () {
       const inner = yield* HoldingsDb
       return HoldingsDb.of({
         batch: (statements) =>
           Effect.tap(inner.batch(statements), (rows) =>
-            Effect.sync(() => {
-              statements.forEach((statement, at) => {
-                const returned = rows[at]?.length ?? 0
-                const budget = isBudgeted(statement)
-                  ? statement.rows
-                  : undefined
-                if (budget === undefined || returned > budget)
-                  over.push(
-                    `…${statement.sql.replaceAll(/\s+/g, " ").slice(-60)}: ${returned} rows, budget ${budget ?? "none"}`
-                  )
-              })
-            })
+            check(statements, rows)
           ),
       })
     })
   ).pipe(Layer.provide(db.layer))
-  return { over, layer }
+  const totals = Layer.effect(
+    BrokerTotalsDb,
+    Effect.gen(function* () {
+      const inner = yield* BrokerTotalsDb
+      return BrokerTotalsDb.of({
+        batch: (statements) =>
+          Effect.tap(inner.batch(statements), ({ rows }) =>
+            check(statements, rows)
+          ),
+      })
+    })
+  ).pipe(Layer.provide(closes().layer))
+  return { over, layer: Layer.merge(holdings, totals) }
 }
 
 describe("the Holder map's read of a hub", () => {
@@ -129,6 +164,7 @@ describe("the Holder map's read of a hub", () => {
         const retained = ((yield* retainedHeap) - before) / 2 ** 20
         // Every stock, in the 5% band, and every other block and row.
         assert.strictEqual(read.links.length, STOCKS.length)
+        assert.strictEqual(read.closes.length, STOCKS.length)
         assert.strictEqual(
           read.hops.length,
           STOCKS.length * (BLOCKS - 1 + MONTH_HOLDERS - 1)
@@ -440,7 +476,7 @@ describe("the Holder map's read of a hub", () => {
   )
 
   it.effect(
-    "lists the picker's days and the search's stocks, holders and custodians in each statement's budget",
+    "lists the picker's days and the search's stocks and holders in each statement's budget",
     () =>
       Effect.gen(function* () {
         const db = hub()
@@ -520,7 +556,7 @@ describe("the Holder map's Off list in time", () => {
                 id: CustodianId.make("NAME:CUSTODIAN HUB"),
               },
               day: undefined,
-            }).pipe(Effect.provide(db.layer))
+            }).pipe(Effect.provide(budgeted(db).layer))
           )
           assert.isNotEmpty(read.offList)
           assert.isBelow(seconds, OFF_LIST_SECONDS, `${seconds.toFixed(1)} s`)
@@ -552,7 +588,7 @@ describe("the Holder map's Off list in time", () => {
               id: CustodianId.make("NAME:CUSTODIAN HUB"),
             },
             day: undefined,
-          }).pipe(Effect.provide(db.layer))
+          }).pipe(Effect.provide(budgeted(db).layer))
         )
         assert.isTrue(read.offListCut)
         assert.isBelow(seconds, OFF_LIST_SECONDS, `${seconds.toFixed(1)} s`)
@@ -579,7 +615,7 @@ describe("the Holder map's Off list in time", () => {
           holderMapRead({
             focus: { kind: "holder", key: HolderKey.make(HUB) },
             day: undefined,
-          }).pipe(Effect.provide(db.layer))
+          }).pipe(Effect.provide(budgeted(db).layer))
         )
         assert.isTrue(read.offListCut)
         assert.isBelow(seconds, OFF_LIST_SECONDS, `${seconds.toFixed(1)} s`)

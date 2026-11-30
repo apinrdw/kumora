@@ -1,6 +1,5 @@
 // The Holder map's graph (spec apinrdw/kumora#733, "View model"): the
-// read's holdings as the nodes and links the map draws, and the legend of
-// what it draws.
+// read's holdings as the nodes and links the map draws.
 import type { BrokerCode, StockCode, WibDate } from "@workspace/relay"
 import { Effect } from "effect"
 
@@ -12,20 +11,22 @@ import type {
 } from "@/server/holdings/holder-map-schema"
 
 import { type NodeKind, nodeId, placeOf } from "./holder-map-ids"
+import type { Hop } from "./holder-map-layout"
 
 export type Band = HolderMapLink["band"]
 
 type Origin = HolderMapLink["origin"]
 
-// What a holding shows, and the graph colours its link by: its crossing of
-// 5% between the bands' periods, else its stored move, else Unchanged.
+// What a holding shows: its crossing of 5% between the bands' periods, else
+// its stored move, else Unchanged.
 export type ShownMove =
   | NonNullable<HolderMapLink["move"]>["kind"]
   | NonNullable<HolderMapLink["crossing"]>["kind"]
   | "unchanged"
 
-// What a link shows: its holding's move, or Off list for one that left.
-export type LinkMove = ShownMove | "off list"
+// What a link is of: a holding, one the focus left, or a holder's shares at a
+// custodian.
+export type LinkKind = "holding" | "off list" | "custodian"
 
 // A node's move, as its tooltip names it.
 export type NodeMove =
@@ -42,11 +43,11 @@ export type NodeMove =
       readonly since: WibDate
     }
 
-// The search a node's click navigates to.
+// The search a node's click navigates to: a stock's or a holder's. A
+// custodian focus is reached by its URL alone.
 export type Refocus =
   | { readonly stock: StockCode }
   | { readonly holder: HolderKey }
-  | { readonly custodian: CustodianId }
 
 // One dot of the graph.
 export interface MapNode {
@@ -58,10 +59,9 @@ export interface MapNode {
   readonly name: string
   // A stock's issuer name; undefined on a holder.
   readonly issuerName: string | undefined
-  // The name shortened for a label beside the dot.
+  // The name shortened for a label under the dot.
   readonly label: string
-  // What the dot prints inside: a stock's code, a holder's KSEI type, a
-  // custodian's broker code.
+  // What the dot prints inside: a stock's code, a custodian's broker code.
   readonly inside: string | undefined
   // Its holding's band, filled or outlined; undefined on the focus and a
   // stock of the outer ring.
@@ -77,17 +77,26 @@ export interface MapNode {
   readonly stakeHundredths: number | undefined
   // Its holding's; a custodian's, its links' summed.
   readonly shares: number | undefined
-  // In layout units, following the stake.
+  // Its holding's, in rupiah at the as-of day's close; undefined without a
+  // holding or a close, and on the Off list.
+  readonly value: number | undefined
+  // How far the dot reaches from its centre, in layout units, following the
+  // stake.
   readonly radius: number
   readonly focus: boolean
+  // The ring it is laid out on goes by it.
+  // Decision: the Holder map is laid out on band rings, by figures and ids alone
+  // (apps/dashboard/docs/adr/0148-the-holder-map-is-laid-out-on-band-rings-by-figures-and-ids-alone.md)
+  readonly hop: Hop
   // A holding the focus left: drawn faded and dashed, hidden by the Off
   // list toggle.
   readonly offList: boolean
   // Its holding's; undefined without one.
   readonly move: NodeMove | undefined
-  // Always labelled: the focus and its direct neighbours. Any other node is
-  // labelled only while hovered or searched.
+  // The focus and its direct neighbours, labelled however many nodes are
+  // drawn (map-scene.ts).
   readonly labelled: boolean
+  // Undefined on a custodian, which takes no click.
   readonly refocus: Refocus | undefined
 }
 
@@ -102,18 +111,8 @@ export interface MapLink {
   readonly stakeHundredths: number
   // In layout units, following the stake.
   readonly width: number
-  // What its holding's row shows, the link's colour; undefined on a
-  // custodian link.
-  readonly move: LinkMove | undefined
+  readonly kind: LinkKind
 }
-
-export type LegendEntry =
-  | {
-      readonly kind: "node" | "band" | "origin"
-      readonly key: string
-      readonly label: string
-    }
-  | { readonly kind: "move"; readonly key: LinkMove; readonly label: string }
 
 // A custodian the map draws, as its side panel lists it.
 export interface MapCustodian {
@@ -173,7 +172,7 @@ export const ORIGIN_LABEL: Record<NonNullable<Origin>, string> = {
 }
 
 // Holder moves' order, then the crossings of 5%, then Off list.
-export const MOVE_LABEL: Record<LinkMove, string> = {
+export const MOVE_LABEL: Record<NodeMove["kind"], string> = {
   new: "New",
   up: "Up",
   down: "Down",
@@ -190,10 +189,10 @@ const LABEL_LENGTH = 28
 // The focus's radius, a holder's at 0%, plus its growth with the square
 // root of its %, so a dot's area follows the stake. A stock of the outer
 // ring or a holder focus's stock is at least big enough for its code.
-const FOCUS_RADIUS = 22
-const HOLDER_RADIUS = 5
-const STOCK_RADIUS = 12
-const RADIUS_PER_ROOT_PERCENT = 2
+const FOCUS_RADIUS = 34
+const HOLDER_RADIUS = 12
+const STOCK_RADIUS = 18
+const RADIUS_PER_ROOT_PERCENT = 2.5
 // A link's width at 0% and per %.
 const LINK_WIDTH = 0.6
 const WIDTH_PER_PERCENT = 0.12
@@ -209,6 +208,19 @@ export const shownMoveOf = (link: HolderMapLink) =>
   Effect.succeed<ShownMove>(
     link.crossing?.kind ?? link.move?.kind ?? "unchanged"
   )
+
+// A holding's value in rupiah: its shares at its stock's close of the as-of
+// day; undefined when it has none.
+// Decision: a stake is valued at the as-of day's close, and no other
+// (apps/dashboard/docs/adr/0149-a-stake-is-valued-at-the-as-of-days-close-and-no-other.md)
+export const valueOf = (
+  { code, shares }: Pick<HolderMapLink, "code" | "shares">,
+  closes: ReadonlyMap<StockCode, number>
+) =>
+  Effect.sync(() => {
+    const close = closes.get(code)
+    return close === undefined ? undefined : shares * close
+  })
 
 const labelOf = (name: string) =>
   Effect.succeed(
@@ -228,7 +240,7 @@ const bare = Effect.fnUntraced(function* (
   kind: NodeKind,
   key: string,
   name: string,
-  refocus: Refocus
+  refocus: Refocus | undefined
 ) {
   return {
     id: yield* nodeId(kind, key),
@@ -243,8 +255,10 @@ const bare = Effect.fnUntraced(function* (
     holding: undefined,
     stakeHundredths: undefined,
     shares: undefined,
+    value: undefined,
     radius: BARE_RADIUS[kind],
     focus: false,
+    hop: kind === "custodian" ? 3 : 2,
     offList: false,
     move: undefined,
     labelled: false,
@@ -266,19 +280,25 @@ const stockNode = Effect.fnUntraced(function* (
 const holderNode = (holder: HolderKey, name: string) =>
   bare("holder", holder, name, { holder })
 
+// What the read says of the stocks in view, by code: each one's issuer name
+// and its close of the as-of day.
+export interface Stocks {
+  readonly issuers: ReadonlyMap<StockCode, string>
+  readonly closes: ReadonlyMap<StockCode, number>
+}
+
 // A holding's node at its other end: a holder of a stock, or a stock of a
 // holder.
 const heldNode = Effect.fnUntraced(function* (
   link: HolderMapLink,
   end: "holder" | "stock",
-  issuers: ReadonlyMap<StockCode, string>
+  { issuers, closes }: Stocks
 ) {
   const radius = yield* radiusOf(link.percentageHundredths)
   const base: MapNode =
     end === "holder"
       ? {
           ...(yield* holderNode(link.holder, link.name)),
-          inside: link.investorType,
           origin: link.origin,
           investorType: link.investorType,
           radius,
@@ -293,6 +313,7 @@ const heldNode = Effect.fnUntraced(function* (
     holding: { code: link.code, holderName: link.name },
     stakeHundredths: link.percentageHundredths,
     shares: link.shares,
+    value: yield* valueOf(link, closes),
     // A crossing is across the bands' periods: the stored move's change,
     // the day's or the month's alone, is not its.
     move: {
@@ -303,8 +324,7 @@ const heldNode = Effect.fnUntraced(function* (
   } satisfies MapNode as MapNode
 })
 
-// A holding the focus left, labelled only while hovered: it no longer
-// holds.
+// A holding the focus left, no neighbour of it: it no longer holds.
 const offListNode = Effect.fnUntraced(function* (
   left: HolderMapOffList,
   end: "holder" | "stock",
@@ -320,6 +340,7 @@ const offListNode = Effect.fnUntraced(function* (
     band: left.band,
     holding: { code: left.code, holderName: left.name },
     stakeHundredths: left.percentageHundredths,
+    hop: 1,
     offList: true,
     move: { kind: "off list", band: left.band, since: left.since },
   } satisfies MapNode as MapNode
@@ -330,7 +351,7 @@ const linkOf = Effect.fnUntraced(function* (
   target: string,
   band: Band,
   hundredths: number,
-  move: LinkMove | undefined
+  kind: LinkKind
 ) {
   return {
     id: `${source}->${target}`,
@@ -339,7 +360,7 @@ const linkOf = Effect.fnUntraced(function* (
     band,
     stakeHundredths: hundredths,
     width: yield* widthOf(hundredths),
-    move,
+    kind,
   } satisfies MapLink as MapLink
 })
 
@@ -356,7 +377,7 @@ const holdingLink = Effect.fnUntraced(function* (
     target,
     link.band,
     link.percentageHundredths,
-    yield* shownMoveOf(link)
+    "holding"
   )
 })
 
@@ -388,7 +409,7 @@ const largestBy = Effect.fnUntraced(function* (
 const outerNodes = Effect.fnUntraced(function* (
   hops: ReadonlyArray<HolderMapLink>,
   end: "holder" | "stock",
-  issuers: ReadonlyMap<StockCode, string>
+  stocks: Stocks
 ) {
   const nodes: Array<MapNode> = []
   const largest = [...(yield* largestBy(hops, end))].sort(([a], [b]) =>
@@ -397,8 +418,8 @@ const outerNodes = Effect.fnUntraced(function* (
   for (const [, hop] of largest)
     nodes.push(
       end === "stock"
-        ? yield* stockNode(hop.code, issuers)
-        : yield* heldNode(hop, end, issuers)
+        ? yield* stockNode(hop.code, stocks.issuers)
+        : yield* heldNode(hop, end, stocks)
     )
   return nodes
 })
@@ -410,12 +431,10 @@ const byPlace = (holdings: ReadonlyArray<HolderMapLink>) =>
     )
   )
 
-// A custodian's node: its broker code inside, unlabelled but as the focus.
+// A custodian's node: its broker code inside.
 const custodianNode = Effect.fnUntraced(function* (custodian: MapCustodian) {
   return {
-    ...(yield* bare("custodian", custodian.id, custodian.name, {
-      custodian: custodian.id,
-    })),
+    ...(yield* bare("custodian", custodian.id, custodian.name, undefined)),
     inside: custodian.broker,
     shares: custodian.shares,
   } satisfies MapNode as MapNode
@@ -453,11 +472,11 @@ const custodianLinksOf = Effect.fnUntraced(function* (
   for (const [, { source, target, hundredths }] of [...stakes].sort(
     ([a], [b]) => a.localeCompare(b)
   ))
-    links.push(yield* linkOf(source, target, "5%", hundredths, undefined))
+    links.push(yield* linkOf(source, target, "5%", hundredths, "custodian"))
   return links
 })
 
-export interface GraphInput {
+export interface GraphInput extends Stocks {
   readonly focus: GraphFocus
   readonly asOf: WibDate | undefined
   // The first hop in the side panel's order: a stock focus's holders, a
@@ -469,7 +488,6 @@ export interface GraphInput {
   // The custodians drawn but the focus, and their links.
   readonly custodians: ReadonlyArray<MapCustodian>
   readonly custodianLinks: ReadonlyArray<HolderMapCustodianLink>
-  readonly issuers: ReadonlyMap<StockCode, string>
 }
 
 // The focus's node.
@@ -487,7 +505,6 @@ const headOf = Effect.fnUntraced(function* (
       : focus.kind === "holder"
         ? {
             ...(yield* holderNode(focus.key, focus.title)),
-            inside: holdings[0]?.investorType,
             origin: holdings[0]?.origin,
             investorType: holdings[0]?.investorType,
           }
@@ -502,6 +519,7 @@ const headOf = Effect.fnUntraced(function* (
     ...head,
     radius: FOCUS_RADIUS,
     focus: true,
+    hop: 0,
     labelled: true,
   } satisfies MapNode as MapNode
 })
@@ -535,14 +553,16 @@ const hopsGraph = Effect.fnUntraced(function* (
       const holding = largest.get(yield* nodeId("holder", key))
       if (holding !== undefined)
         nodes.push({
-          ...(yield* heldNode(holding, near, issuers)),
+          ...(yield* heldNode(holding, near, input)),
+          hop: 1,
           labelled: true,
         })
     }
   } else
     for (const holding of holdings) {
       nodes.push({
-        ...(yield* heldNode(holding, near, issuers)),
+        ...(yield* heldNode(holding, near, input)),
+        hop: 1,
         labelled: true,
       })
       links.push(yield* holdingLink(holding, focus.kind))
@@ -559,7 +579,7 @@ const hopsGraph = Effect.fnUntraced(function* (
     links.push(yield* linkOf(head.id, node.id, left.band, 0, "off list"))
   }
   const beyond = yield* byPlace(focus.kind === "custodian" ? holdings : hops)
-  nodes.push(...(yield* outerNodes(beyond, far, issuers)))
+  nodes.push(...(yield* outerNodes(beyond, far, input)))
   for (const hop of beyond) links.push(yield* holdingLink(hop, near))
   return { nodes, links }
 })
@@ -569,7 +589,7 @@ export const graphOf = Effect.fnUntraced(function* (
 ): Effect.fn.Return<MapGraph> {
   const head = yield* headOf(input.focus, input.holdings, input.issuers)
   const { nodes, links } = yield* hopsGraph(head, input)
-  // The custodians after the rest, by id: the layout's stable order.
+  // The custodians after the rest, by id: a stable order.
   for (const custodian of [...input.custodians].sort((a, b) =>
     a.id.localeCompare(b.id)
   ))
@@ -583,72 +603,21 @@ export const graphOf = Effect.fnUntraced(function* (
   return { key: `${head.id}@${input.asOf ?? ""}`, nodes, links }
 })
 
-// The nodes the map shows: every node, but the Off list's while its toggle
-// hides them.
-export const shownNodes = <Node extends { readonly offList: boolean }>(
-  nodes: ReadonlyArray<Node>,
-  showOffList: boolean
-) =>
-  Effect.succeed(showOffList ? nodes : nodes.filter(({ offList }) => !offList))
+// Whether the page draws the map: only with a node but its focus, hidden or
+// not, as the legend over the map shows them again. A search highlights only
+// such a node (`pickOf` in lib/holder-map-search.ts), so a highlight always
+// has a map to show it.
+export const mapDrawn = (nodes: ReadonlyArray<{ readonly focus: boolean }>) =>
+  Effect.succeed(nodes.some(({ focus }) => !focus))
 
-// Whether the page draws the map: only while it shows a node but its
-// focus, so a holder that left all its stocks keeps it while its Off list
-// is shown. A search highlights only such a node (`pickOf` in
-// lib/holder-map-search.ts), so a highlight always has a map to show it.
-export const mapDrawn = Effect.fnUntraced(function* (
-  nodes: ReadonlyArray<{ readonly focus: boolean; readonly offList: boolean }>,
-  showOffList: boolean
-) {
-  return (yield* shownNodes(nodes, showOffList)).some(({ focus }) => !focus)
-})
+// A custodian with a broker code is a broker, one without a custodian bank.
+export type MapKind = "stock" | "holder" | "broker" | "custodian bank"
 
-const ORIGIN_ORDER = ["local", "foreign", "mixed", undefined] as const
-
-const NODE_LABEL: Record<NodeKind, string> = {
-  stock: "Stock",
-  holder: "Holder",
-  custodian: "Custodian",
-}
-
-// In the legend's order, only what the graph draws. Off list nodes don't
-// count toward its kinds, bands or origins.
-export const legendOf = Effect.fnUntraced(function* (graph: MapGraph) {
-  const drawn = graph.nodes.filter(({ offList }) => !offList)
-  const holders = drawn.filter(({ kind }) => kind === "holder")
-  const kinds = (["stock", "holder", "custodian"] as const)
-    .filter(
-      (kind) => kind === "stock" || drawn.some((node) => node.kind === kind)
-    )
-    .map((kind): LegendEntry => ({
-      kind: "node",
-      key: kind,
-      label: NODE_LABEL[kind],
-    }))
-  const bands = (["5%", "1%"] as const)
-    .filter((band) => drawn.some((node) => node.band === band))
-    .map((band): LegendEntry => ({
-      kind: "band",
-      key: band,
-      label: BAND_TITLE[band],
-    }))
-  const origins = ORIGIN_ORDER.filter((origin) =>
-    holders.some((node) => node.origin === origin)
-  ).map((origin): LegendEntry => ({
-    kind: "origin",
-    key: origin ?? "unknown",
-    label: origin === undefined ? "Origin unknown" : ORIGIN_LABEL[origin],
-  }))
-  const moves = (Object.keys(MOVE_LABEL) as Array<LinkMove>)
-    .filter((move) => graph.links.some((each) => each.move === move))
-    .map((move): LegendEntry => ({
-      kind: "move",
-      key: move,
-      label: MOVE_LABEL[move],
-    }))
-  return [
-    ...kinds,
-    ...bands,
-    ...origins,
-    ...moves,
-  ] as ReadonlyArray<LegendEntry>
-})
+export const mapKindOf = ({ kind, inside }: Pick<MapNode, "kind" | "inside">) =>
+  Effect.succeed<MapKind>(
+    kind !== "custodian"
+      ? kind
+      : inside === undefined
+        ? "custodian bank"
+        : "broker"
+  )
