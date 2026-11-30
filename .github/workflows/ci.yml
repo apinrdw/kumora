@@ -12,8 +12,8 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
 
 concurrency:
-  # A push gets a group of its own, since a staging push that passed CI is up
-  # for release and release.yml reads its run: with the ref alone, the next
+  # A push gets a group of its own, since release.yml reads the run of the
+  # staging push it releases: with the ref alone, the next
   # push cancels it.
   # Decision: a Release tag's commit passed CI on staging
   # (docs/adr/0020-a-release-tag-names-the-release-version-on-a-staging-commit.md)

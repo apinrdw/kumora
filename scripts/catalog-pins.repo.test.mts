@@ -1,5 +1,5 @@
-// Enforces the catalog Decision in pnpm-workspace.yaml, and that an install
-// moves no version its PR doesn't name.
+// Enforces the catalog Decision in pnpm-workspace.yaml, then the
+// rules of ADR-0026.
 import { NodeServices } from "@effect/platform-node"
 import { assert, layer } from "@effect/vitest"
 import { Effect, FileSystem, Path, Schema } from "effect"
@@ -142,13 +142,12 @@ layer(NodeServices.layer)("catalog pins", (it) => {
     })
   )
 
-  // A dist tag such as "latest" is resolved again by every install that
-  // changes the lockfile: a relay feature and an oxc bump each moved TanStack
-  // Start in Production unasked. A range keeps its locked version.
+  // Decision: an install moves no version its PR does not name
+  // (docs/adr/0026-an-install-moves-no-version-its-pr-does-not-name.md)
   it.effect("no dependency is specified by a dist tag", () =>
     Effect.gen(function* () {
       const tagged = (yield* workspaceDependencies).filter(({ spec }) =>
-        /^[a-z][\w.-]*$/i.test(spec)
+        /^\*?$|(^|@)[a-z][\w.-]*$/i.test(spec)
       )
       assert.deepStrictEqual(
         tagged.map(({ where }) => where),
@@ -157,8 +156,8 @@ layer(NodeServices.layer)("catalog pins", (it) => {
     })
   )
 
-  // Parallel turbo tasks share one Vitest cache, and an older copy crashes when
-  // two of them clear it (below 5.1). vite-plus pins Vitest exactly, so match it.
+  // Decision: an install moves no version its PR does not name
+  // (docs/adr/0026-an-install-moves-no-version-its-pr-does-not-name.md)
   it.effect("the lockfile holds one Vitest version", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
@@ -167,7 +166,7 @@ layer(NodeServices.layer)("catalog pins", (it) => {
         path.resolve(import.meta.dirname, "../pnpm-lock.yaml")
       )
       assert.lengthOf(
-        [...lockfile.matchAll(/^ {2}vitest@([\d.]+):$/gm)].map(
+        [...lockfile.matchAll(/^ {2}vitest@([^\s(]+):$/gm)].map(
           ([, version]) => version
         ),
         1,
