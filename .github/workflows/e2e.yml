@@ -59,7 +59,7 @@ jobs:
     timeout-minutes: 15
     strategy:
       fail-fast: false
-      # Each job runs setup and its projects alone (E2E_PROJECTS,
+      # Each job runs its projects and their setup alone (E2E_PROJECTS,
       # apps/e2e/support/projects.ts): Playwright runs in full every project
       # another waits on, so --shard alone would run the whole suite on every
       # job. A project in a job of its own starts from empty stores, which is

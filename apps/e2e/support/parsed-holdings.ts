@@ -1,6 +1,6 @@
 // The parsed holdings the Holder moves and Holder map specs read: the
 // dashboard's trimmed report fixtures, archived as an archive run would and
-// parsed by the admin's Parse now.
+// parsed by the admin's Parse now (tests/holdings.setup.ts).
 import type { Page } from "@playwright/test"
 
 import { expect } from "./test"

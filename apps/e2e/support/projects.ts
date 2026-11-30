@@ -11,6 +11,13 @@ export const PROJECTS_SWITCH = "E2E_PROJECTS"
 /** The project every other waits on: it signs up the shared accounts. */
 const SETUP = "setup"
 
+/**
+ * Whether a project only prepares what others read: `setup`, or one named
+ * `<what>-setup`, which the projects that read it wait on.
+ */
+export const isSetup = (name: string) =>
+  name === SETUP || name.endsWith("-setup")
+
 type Pattern = RegExp | string
 
 interface Project {
@@ -36,19 +43,21 @@ const runs = (project: Project, file: string) => {
   )
 }
 
-// Setup and the kept projects, in config order, each waiting only on kept
-// ones. Dropping the rest is what lets a run cover part of the suite:
+// Setup, the kept projects and the setup projects these wait on, in config
+// order, each waiting only on those. Dropping the rest is what lets a run cover part of the suite:
 // Playwright runs every test of a project another one waits on, even with
 // --shard, so a project waiting on chromium would bring all of it along.
 const keep = <P extends Project>(
   projects: ReadonlyArray<P>,
   kept: (project: P) => boolean
 ) => {
-  const names = new Set(
-    projects
-      .filter((project) => project.name === SETUP || kept(project))
-      .map(({ name }) => name)
-  )
+  const wanted = projects.filter(kept)
+  const waitedOn = wanted.flatMap(({ dependencies = [] }) => dependencies)
+  const names = new Set([
+    SETUP,
+    ...wanted.map(({ name }) => name),
+    ...waitedOn.filter(isSetup),
+  ])
   return projects
     .filter(({ name }) => names.has(name))
     .map((project) =>
@@ -63,7 +72,7 @@ const keep = <P extends Project>(
     )
 }
 
-/** Setup and the named projects, for a CI job that runs a part of the suite. */
+/** The named projects and their setup, for a CI job that runs a part of the suite. */
 export function onlyProjects<P extends Project>(
   projects: ReadonlyArray<P>,
   named: ReadonlyArray<string>
@@ -79,8 +88,8 @@ export function onlyProjects<P extends Project>(
 }
 
 /**
- * Setup and the projects that run the picked files, each narrowed to its
- * picked files, for an evidence run's video of them alone.
+ * The projects that run the picked files, each narrowed to its picked files,
+ * and their setup whole, for an evidence run's video of them alone.
  */
 export function onlyFiles<P extends Project>(
   projects: ReadonlyArray<P>,
@@ -88,6 +97,6 @@ export function onlyFiles<P extends Project>(
 ) {
   const own = (project: P) => files.filter((file) => runs(project, file))
   return keep(projects, (project) => own(project).length > 0).map((project) =>
-    project.name === SETUP ? project : { ...project, testMatch: own(project) }
+    isSetup(project.name) ? project : { ...project, testMatch: own(project) }
   )
 }
