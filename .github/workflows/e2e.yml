@@ -131,9 +131,13 @@ jobs:
 
   # The required check. It always runs, so a PR with no app code gets a
   # green `e2e` rather than one left pending, and the ruleset names one check
-  # however the suite is split.
+  # however the suite is split. A draft's is skipped under another name: a
+  # skipped `e2e` would stay on the head once the PR is ready, and pass for the
+  # required check until the real one reports.
+  # Decision: a draft PR runs no CI and gets no status until ready for review
+  # (docs/adr/0004-drafts-run-no-checks.md)
   e2e:
-    name: e2e
+    name: ${{ github.event.pull_request.draft && 'e2e (draft)' || 'e2e' }}
     needs: [changes, suite]
     if: always() && !github.event.pull_request.draft
     runs-on: ubuntu-latest
