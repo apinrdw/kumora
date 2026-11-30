@@ -73,6 +73,15 @@ function Problem({ children }: { children: ReactNode }) {
   )
 }
 
+const columns = [
+  "Day",
+  "Codes",
+  "Site",
+  "Cross-check",
+  "Order numbers",
+  "Extra target",
+]
+
 const cell = "px-2 py-1.5 align-top first:pl-0 last:pr-0"
 
 function DayCells({ row, held }: { row: DayRow; held: ReactNode }) {
@@ -124,7 +133,7 @@ function Day({ row }: { row: DayRow }) {
         }
       />
       <CollapsiblePanel render={<tr />}>
-        <td colSpan={6} className="pb-3">
+        <td colSpan={columns.length} className="pb-3">
           <p
             aria-label={`Missing trades on ${row.day}`}
             className="max-h-40 overflow-auto text-muted-foreground"
@@ -175,12 +184,11 @@ export function RecentDays({
       >
         <thead>
           <tr className="text-left text-muted-foreground *:px-2 *:pb-1.5 *:font-medium *:whitespace-nowrap *:first:pl-0">
-            <th scope="col">Day</th>
-            <th scope="col">Codes</th>
-            <th scope="col">Site</th>
-            <th scope="col">Cross-check</th>
-            <th scope="col">Order numbers</th>
-            <th scope="col">Extra target</th>
+            {columns.map((column) => (
+              <th key={column} scope="col">
+                {column}
+              </th>
+            ))}
           </tr>
         </thead>
         {days.map((row) => (

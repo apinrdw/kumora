@@ -83,12 +83,10 @@ const walkDetails = (walk: Effect.Success<ReturnType<typeof walkView>>) =>
     ] as const
   ).filter(([, text]) => text !== "")
 
+type Walking = Extract<BrokerCodesProgress, { state: "walking" }>
+
 // How far the walk is, once its total is known.
-function WalkBar({
-  walking,
-}: {
-  walking: Extract<BrokerCodesProgress, { state: "walking" }>
-}) {
+function WalkBar({ walking }: { walking: Walking }) {
   const bar = Option.getOrUndefined(Effect.runSync(walkProgress(walking)))
   if (bar === undefined) return null
   return (
@@ -105,26 +103,20 @@ function WalkBar({
   )
 }
 
-function WalkLine({
-  progress,
-}: {
-  progress: Option.Option<BrokerCodesProgress>
-}) {
-  const walking = Option.getOrUndefined(progress)
-  const walk =
-    walking?.state === "walking" ? Effect.runSync(walkView(walking)) : undefined
-  const details = walk === undefined ? [] : walkDetails(walk)
+function WalkName({ children }: { children: string }) {
+  return (
+    <p>
+      Walking: <output aria-label="Broker codes walk">{children}</output>
+    </p>
+  )
+}
+
+function Walk({ walking }: { walking: Walking }) {
+  const walk = Effect.runSync(walkView(walking))
+  const details = walkDetails(walk)
   return (
     <div className="grid gap-2">
-      <p>
-        Walking:{" "}
-        <output aria-label="Broker codes walk">
-          {walk?.walk ??
-            (walking?.state === "catching-up"
-              ? "The extra target's catch-up"
-              : "Nothing")}
-        </output>
-      </p>
+      <WalkName>{walk.walk}</WalkName>
       {details.length > 0 && (
         <p>
           {details.map(([label, text], at) => (
@@ -135,8 +127,24 @@ function WalkLine({
           ))}
         </p>
       )}
-      {walking?.state === "walking" && <WalkBar walking={walking} />}
+      <WalkBar walking={walking} />
     </div>
+  )
+}
+
+function WalkLine({
+  progress,
+}: {
+  progress: Option.Option<BrokerCodesProgress>
+}) {
+  const stored = Option.getOrUndefined(progress)
+  if (stored?.state === "walking") return <Walk walking={stored} />
+  return (
+    <WalkName>
+      {stored?.state === "catching-up"
+        ? "The extra target's catch-up"
+        : "Nothing"}
+    </WalkName>
   )
 }
 
