@@ -1,8 +1,15 @@
-import { assert, describe, it } from "@effect/vitest"
-import { Effect } from "effect"
+import { NodeServices } from "@effect/platform-node"
+import { assert, layer } from "@effect/vitest"
+import { Effect, FileSystem, Path } from "effect"
 
 import { CheckFailed } from "./lib/check.mts"
-import { judgeTag, releaseVersionFiles, wibDate } from "./release-tag.mts"
+import { stdoutOf } from "./lib/command.mts"
+import {
+  judgeTag,
+  judgeTested,
+  releaseVersionFiles,
+  wibDate,
+} from "./release-tag.mts"
 
 const today = "20261114"
 const tag = (name: string, sha = "c0ffee") => ({ name, sha })
@@ -23,7 +30,7 @@ const refusal = (
     return [error.summary, ...error.findings].join("\n")
   })
 
-describe("judgeTag", () => {
+layer(NodeServices.layer)("judgeTag", (it) => {
   it.effect("takes a tag naming its commit's Release version", () =>
     judgeTag(tag("v0.1.10-20261114"), [], at("0.1.10"), today)
   )
@@ -106,6 +113,59 @@ describe("judgeTag", () => {
         yield* wibDate(new Date("2026-11-13T16:30:00Z")),
         "20261113"
       )
+    })
+  )
+})
+
+// A repo whose `staging` merges the PR branch `bump`, after `between` put a
+// commit of its own on staging.
+const merged = Effect.fnUntraced(function* (between: boolean) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: "release-tag-" })
+  const git = (...args: ReadonlyArray<string>) =>
+    stdoutOf("git", args, { cwd: root })
+  const commit = (file: string) =>
+    Effect.gen(function* () {
+      yield* fs.writeFileString(path.join(root, file), "x\n")
+      yield* git("add", "-A")
+      yield* git("commit", "-q", "-m", file)
+    })
+  yield* git("init", "-q", "-b", "staging")
+  yield* git("config", "user.email", "test@example.com")
+  yield* git("config", "user.name", "test")
+  yield* commit("base.txt")
+  yield* git("checkout", "-q", "-b", "bump")
+  yield* commit("bump.txt")
+  yield* git("checkout", "-q", "staging")
+  if (between) yield* commit("other-pr.txt")
+  yield* git("merge", "-q", "--no-ff", "--no-edit", "bump")
+  return root
+})
+
+layer(NodeServices.layer)("judgeTested", (it) => {
+  it.effect("takes a merge whose files equal its PR head's", () =>
+    Effect.gen(function* () {
+      yield* judgeTested(yield* merged(false), "HEAD")
+    })
+  )
+
+  it.effect("refuses a merge made after staging moved, naming the files", () =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(judgeTested(yield* merged(true), "HEAD"))
+      assert.instanceOf(error, CheckFailed)
+      assert.match(error.summary, /staging moved/)
+      assert.deepStrictEqual(error.findings, ["other-pr.txt"])
+    })
+  )
+
+  it.effect("refuses a commit that merges no PR", () =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(
+        judgeTested(yield* merged(false), "HEAD^1")
+      )
+      assert.instanceOf(error, CheckFailed)
+      assert.match(error.summary, /merges no PR/)
     })
   )
 })

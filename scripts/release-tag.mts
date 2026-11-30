@@ -107,6 +107,37 @@ const versionsAt = Effect.fn("versionsAt")(function* (
   )
 })
 
+// Decision: a Release tag's commit holds the files its PR's checks ran on
+// (docs/adr/0020-a-release-tag-names-the-release-version-on-a-staging-commit.md)
+export const judgeTested = Effect.fn("judgeTested")(function* (
+  root: string,
+  sha: string
+) {
+  const [line = ""] = yield* gitLines(root, [
+    "rev-list",
+    "--parents",
+    "-n1",
+    sha,
+  ])
+  const [, , head] = line.split(" ")
+  if (head === undefined)
+    return yield* refuse(
+      `${sha}: it merges no PR, so no e2e result covers it. Tag the merge of the Release version's bump.`
+    )
+  const untested = yield* gitLines(root, [
+    "diff",
+    "--no-renames",
+    "--name-only",
+    head,
+    sha,
+  ])
+  if (untested.length > 0)
+    return yield* new CheckFailed({
+      summary: `Refusing ${sha}: staging moved while its PR was open, so e2e never ran on these files together. Merge staging into a new Release version bump, merge that PR before staging moves again, then tag its merge:`,
+      findings: untested,
+    })
+})
+
 const tagRefs = Effect.fn("tagRefs")(function* (
   root: string,
   extra: ReadonlyArray<string>
@@ -136,6 +167,7 @@ export const checkReleaseTag = Effect.fn("checkReleaseTag")(function* (
     yield* versionsAt(root, tag.sha),
     today
   )
+  yield* judgeTested(root, tag.sha)
   yield* Console.log(`${name} names the Release version at ${tag.sha}.`)
   return tag.sha
 })
