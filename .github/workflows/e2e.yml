@@ -62,8 +62,9 @@ jobs:
       # Each job runs its projects and their setup alone (E2E_PROJECTS,
       # apps/e2e/support/projects.ts): Playwright runs in full every project
       # another waits on, so --shard alone would run the whole suite on every
-      # job. A project in a job of its own starts from empty stores, which is
-      # what waiting on chromium bought on one machine. chromium and
+      # job. A project in a job of its own starts from empty stores but for
+      # what its setup seeds, which is what waiting on chromium bought on one
+      # machine. chromium and
       # trading-day split further by --shard: trading-day's workers: 1 keeps
       # its specs off one shared trading day at once, and each shard has a
       # trading day of its own. The counts, and Playwright's default workers

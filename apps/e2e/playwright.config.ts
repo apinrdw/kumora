@@ -95,6 +95,7 @@ const projects = [
     testMatch: COLD_DAY_SPEC,
     ...(recorded.coldDay ? { use: { video } } : {}),
   },
+  // Named `-setup` so a run of part of the suite keeps it (support/projects.ts).
   // Parses the fixtures the Holder moves and Holder map specs read, once and
   // before either, so `-g` on one of their tests still finds them. It runs
   // after every chromium spec too: it parses into the one HoldingsDb with
@@ -118,6 +119,12 @@ const projects = [
     ...(recorded.holderMap ? { use: { video } } : {}),
   },
 ]
+
+// Every project a timed one runs after. A `-setup` project is left out: the
+// projects that read it wait on it, and a timed spec run alone reads none.
+const beforeTimed = projects
+  .map((project) => project.name)
+  .filter((name) => name === "setup" || !isSetup(name))
 
 // An evidence run runs only its picked specs, after their setup; a CI job runs
 // only the projects E2E_PROJECTS names (.github/workflows/e2e.yml). Neither
@@ -163,7 +170,7 @@ const config = defineConfig({
     // share the CPU it measures (apinrdw/kumora#233).
     {
       name: "relay-load",
-      dependencies: projects.map((project) => project.name),
+      dependencies: beforeTimed,
       testMatch: RELAY_LOAD_SPEC,
       workers: 1,
     },
@@ -173,7 +180,7 @@ const config = defineConfig({
     // spec is reading by then (apinrdw/kumora#272).
     {
       name: "repaint-bench",
-      dependencies: [...projects.map((project) => project.name), "relay-load"],
+      dependencies: [...beforeTimed, "relay-load"],
       testMatch: REPAINT_BENCH_SPEC,
       workers: 1,
     },

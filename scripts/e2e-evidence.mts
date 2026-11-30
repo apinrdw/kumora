@@ -1,5 +1,5 @@
-// `vp run e2e:evidence [--pr <n>] [--dry-run] [spec...]`: runs setup and the
-// picked specs alone, recording their video, posts the videos to the PR as
+// `vp run e2e:evidence [--pr <n>] [--dry-run] [spec...]`: runs the
+// picked specs and their setup alone, recording their video, posts the videos to the PR as
 // comments of at most 50 videos each and, once every one is up, marks the PR
 // head `e2e-evidence: success`, linking to the first. The whole suite runs in
 // CI, as the `e2e` check (.github/workflows/e2e.yml), which this never reads. Every decision

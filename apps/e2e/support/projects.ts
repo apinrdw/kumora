@@ -13,7 +13,8 @@ const SETUP = "setup"
 
 /**
  * Whether a project only prepares what others read: `setup`, or one named
- * `<what>-setup`, which the projects that read it wait on.
+ * `<what>-setup`, which the projects that read it wait on and which itself
+ * waits on no other setup. scripts/workflow-deps.repo.test.mts names each.
  */
 export const isSetup = (name: string) =>
   name === SETUP || name.endsWith("-setup")
