@@ -1,1 +1,6 @@
 @import "@workspace/ui/globals.css";
+
+/* The page is always dark; web.css follows the system's scheme unless told. */
+:root {
+  color-scheme: dark;
+}
