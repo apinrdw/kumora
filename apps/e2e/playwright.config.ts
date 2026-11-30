@@ -161,7 +161,18 @@ const config = defineConfig({
   // Market Bubbles took 5.3 s to go live and an admin page 5 s to hydrate after
   // a reload (PR #787).
   expect: { timeout: process.env.CI ? 10_000 : 5_000 },
-  reporter: [["list"], ["./support/source-changes.ts"]],
+  // Here, not by --reporter, which would replace them all. JSON only for an
+  // evidence run, which names its file (scripts/e2e-evidence.mts).
+  reporter: [
+    ["list"],
+    ...(process.env.PLAYWRIGHT_JSON_OUTPUT_FILE
+      ? [["json"] satisfies [string]]
+      : []),
+    ["./support/source-changes.ts"],
+    ["./support/failed-runs.ts"],
+  ],
+  // No trace by default: with "retain-on-failure" the chromium project took 2.8
+  // min at 8 workers, not 2.1, and one of two runs failed two tests.
   use: { browserName: "chromium" },
   projects: selected([
     ...projects,

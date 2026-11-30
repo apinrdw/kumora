@@ -22,6 +22,7 @@ const Manifest = Schema.fromJsonString(
 const Step = Schema.Struct({
   uses: Schema.optional(Schema.String),
   run: Schema.optional(Schema.String),
+  if: Schema.optional(Schema.String),
   env: Schema.optional(Schema.Record(Schema.String, Schema.String)),
 })
 type Step = typeof Step.Type
@@ -63,6 +64,10 @@ const workflowsDir = Effect.map(Path.Path, (path) =>
 
 const ciWorkflow = Effect.flatMap(workflowsDir, (dir) =>
   readWorkflow(`${dir}/ci.yml`)
+)
+
+const releaseWorkflow = Effect.flatMap(workflowsDir, (dir) =>
+  readWorkflow(`${dir}/release.yml`)
 )
 
 const e2eWorkflow = Effect.flatMap(workflowsDir, (dir) =>
@@ -167,6 +172,47 @@ layer(NodeServices.layer)("workflow dependencies", (it) => {
         (yield* ciWorkflow).concurrency?.group,
         "github.event_name == 'push' && github.sha"
       )
+    })
+  )
+
+  it.effect("a tag waiting for its CI cancels no other tag's Release", () =>
+    Effect.gen(function* () {
+      const { concurrency } = yield* releaseWorkflow
+      assert.include(
+        concurrency?.group,
+        "github.event.release.tag_name || github.ref_name"
+      )
+    })
+  )
+
+  it.effect("a Release run deletes only what a step refused", () =>
+    Effect.gen(function* () {
+      const steps = [...jobSteps(yield* releaseWorkflow).values()].flat()
+      const deletes = steps.filter((step) => runs(step, /delete "\$TAG"/))
+      assert.deepStrictEqual(
+        deletes.map((step) => step.if),
+        ["failure() && env.REFUSED == 'true'"]
+      )
+      const refusals = steps.filter((step) => runs(step, /exit 1/))
+      assert.isAbove(refusals.length, 0, "found a step that refuses")
+      for (const { run = "" } of refusals)
+        assert.match(run, /REFUSED=true >> "\$GITHUB_ENV"\s+exit 1/)
+      const judge = steps.find((step) => runs(step, /judge-release-tag/))
+      assert.include(judge?.run, '"$GITHUB_ENV"')
+    })
+  )
+
+  // Playwright's --reporter replaces the config's reporters.
+  it.effect("no run of the suite passes --reporter", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const evidence = yield* fs.readFileString(
+        path.join(import.meta.dirname, "e2e-evidence.mts")
+      )
+      assert.notMatch(evidence, /"--reporter/)
+      for (const steps of jobSteps(yield* e2eWorkflow).values())
+        for (const step of steps) assert.notMatch(step.run ?? "", /--reporter/)
     })
   )
 
