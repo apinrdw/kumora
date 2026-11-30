@@ -23,7 +23,12 @@ concurrency:
 jobs:
   # The static checks and the unit tests each get a runner's 2 cores; each
   # job runs one root check:* script, and `vp run check` runs them all.
+  # Every job's name is an expression, which GitHub shows unevaluated on a
+  # draft's skipped job, so that job never carries the real one's name.
+  # Decision: a draft PR runs no CI and gets no status until ready for review
+  # (docs/adr/0004-drafts-run-no-checks.md)
   static:
+    name: ${{ github.event.pull_request.draft && 'static (draft)' || 'static' }}
     if: github.event_name == 'push' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -49,6 +54,7 @@ jobs:
       - run: vp run check:static
 
   unit-tests:
+    name: ${{ github.event.pull_request.draft && 'unit-tests (draft)' || 'unit-tests' }}
     if: github.event_name == 'push' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -75,6 +81,7 @@ jobs:
       - run: vp run check:test --concurrency=1
 
   fallow:
+    name: ${{ github.event.pull_request.draft && 'fallow (draft)' || 'fallow' }}
     if: github.event_name == 'push' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 10
