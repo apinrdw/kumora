@@ -170,12 +170,13 @@ const e2eEvidence = Effect.fn("e2eEvidence")(function* (
   const results = path.join(root, "apps/e2e/test-results")
   const reportFile = path.join(results, "e2e-evidence-report.json")
   yield* fs.remove(reportFile, { force: true })
-  // Half the cores, Playwright's default: the run is setup and the picked
-  // specs, each recording video. The quarter a full-suite run took
-  // (apinrdw/kumora#210) was for the whole suite's load.
+  // A quarter of the cores. At Playwright's default, half, a fresh page took
+  // about 4.6 s of the 5 s an assertion waits to load its 450 unbundled
+  // modules: 14 and then 8 of 38 specs failed on a quiet 16-core machine, and
+  // all passed at a quarter (PR #787).
   // Decision: e2e runs on GitHub's free runners; local evidence is video only
   // (docs/adr/0024-e2e-runs-on-github-s-free-runners-and-local-evidence-is-video-only.md)
-  const workers = Math.max(1, Math.floor(availableParallelism() / 2))
+  const workers = Math.max(1, Math.floor(availableParallelism() / 4))
   const playwright = [
     "run",
     "test:e2e",
