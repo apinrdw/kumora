@@ -131,7 +131,8 @@ jobs:
 
   # The required check. It always runs on a ready PR, so one with no app code
   # gets a green `e2e` rather than one left pending, and the ruleset names one
-  # check however the suite is split. A draft's is skipped under another name.
+  # check however the suite is split. A draft's is skipped under another
+  # name: GitHub shows a skipped job's name expression unevaluated (PR #809).
   # Decision: a draft PR runs no CI and gets no status until ready for review
   # (docs/adr/0004-drafts-run-no-checks.md)
   e2e:
