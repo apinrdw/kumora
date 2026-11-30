@@ -631,7 +631,11 @@ test.describe("the tape at peak", () => {
         .sort((a, b) => a - b)
     )
     const p99 = frames[Math.floor(frames.length * 0.99)]!
-    expect(p99, `p99 of ${frames.length} frames`).toBeLessThan(50)
+    // A CI runner's frames get twice the dev machine's 50 ms: PR #800, which
+    // changed only version numbers, read 50.1 ms there and passed on a rerun.
+    expect(p99, `p99 of ${frames.length} frames`).toBeLessThan(
+      process.env.CI ? 100 : 50
+    )
 
     // Expanded, the fold lists its prints newest first, without a side.
     await expect(fold).toHaveAttribute("aria-expanded", "false")
