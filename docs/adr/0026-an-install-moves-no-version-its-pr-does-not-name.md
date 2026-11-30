@@ -6,4 +6,4 @@ Sites:
 
 - `scripts/catalog-pins.repo.test.mts`
 
-Source: none
+Source: apinrdw/kumora#816
