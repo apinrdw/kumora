@@ -10,6 +10,7 @@ import { DateTime, Effect, Option } from "effect"
 import {
   dayView,
   historyView,
+  walkProgress,
   walkView,
 } from "../src/options/broker-codes-view.ts"
 import { recentClosedDays } from "../src/worker/broker-codes/hours.ts"
@@ -48,11 +49,14 @@ describe("the options page's broker codes section", () => {
         yield* dayView(Option.some(COMPLETE), Option.none()),
         {
           held: "Complete",
+          incomplete: false,
           missing: [],
           more: 0,
           sites: "Ajaib and Stockbit",
           crossCheck: "matches",
+          crossCheckDiffers: false,
           orderNumbers: "",
+          orderNumbersDiffer: false,
           behind: false,
         }
       )
@@ -71,11 +75,14 @@ describe("the options page's broker codes section", () => {
         yield* dayView(Option.some(partial), Option.none()),
         {
           held: "6 missing",
+          incomplete: true,
           missing: ["5–9", "262,370"],
           more: 0,
           sites: "Stockbit",
           crossCheck: "no cross-check",
+          crossCheckDiffers: false,
           orderNumbers: "",
+          orderNumbersDiffer: false,
           behind: false,
         }
       )
@@ -102,14 +109,18 @@ describe("the options page's broker codes section", () => {
       }
       assert.include(yield* dayView(Option.some(differs), Option.none()), {
         crossCheck: "3 differences",
+        crossCheckDiffers: true,
       })
       assert.deepStrictEqual(yield* dayView(Option.none(), Option.none()), {
         held: "Unknown",
+        incomplete: false,
         missing: [],
         more: 0,
         sites: "",
         crossCheck: "",
+        crossCheckDiffers: false,
         orderNumbers: "",
+        orderNumbersDiffer: false,
         behind: false,
       })
     })
@@ -143,6 +154,52 @@ describe("the options page's broker codes section", () => {
           ""
         )
       })
+  )
+
+  it.effect("marks a day whose order numbers differ", () =>
+    Effect.gen(function* () {
+      const differs: BrokerCodesStatus = {
+        ...COMPLETE,
+        orderNumbers: { ajaib: 10, stockbit: 5, differences: 4 },
+      }
+      assert.isTrue(
+        (yield* dayView(Option.some(differs), Option.none())).orderNumbersDiffer
+      )
+    })
+  )
+
+  it.effect("measures a walk by its codes, else its trades' total", () =>
+    Effect.gen(function* () {
+      const walk = {
+        state: "walking",
+        walk: "newest",
+        day: DAY,
+        feed: "Ajaib",
+      } as const
+      const trades = { fetched: 460_000, of: 1_000_000, perSecond: null }
+      assert.deepStrictEqual(
+        yield* walkProgress({ ...walk, trades }),
+        Option.some({
+          done: 460_000,
+          of: 1_000_000,
+          text: "460,000 of 1,000,000 trades",
+        })
+      )
+      assert.deepStrictEqual(
+        yield* walkProgress({
+          ...walk,
+          trades,
+          stockCodes: { done: 12, of: 900 },
+        }),
+        Option.some({ done: 12, of: 900, text: "12 of 900 codes" })
+      )
+      // Until the total is known.
+      assert.deepStrictEqual(
+        yield* walkProgress({ ...walk, trades: { ...trades, of: null } }),
+        Option.none()
+      )
+      assert.deepStrictEqual(yield* walkProgress(walk), Option.none())
+    })
   )
 
   it.effect("marks a day the extra target holds less of", () =>

@@ -160,6 +160,31 @@ test("the options page's fields and buttons are readable on a light system", asy
   }
 })
 
+test("the options page's Fix link moves focus to the token, and Show reveals it until saved", async () => {
+  const brokers = await startFakeBrokers()
+  const { context, optionsUrl } = await launchWithExtension(brokers.port)
+  try {
+    const options = await context.newPage()
+    await options.goto(optionsUrl)
+    await options.getByRole("link", { name: "Fix Production token" }).click()
+    const token = options.getByLabel("Production ingest token")
+    await expect(token).toBeFocused()
+    await token.fill("any")
+    await options.getByRole("button", { name: "Show Production token" }).click()
+    await expect(token).toHaveAttribute("type", "text")
+    await options.getByRole("button", { name: "Save" }).click()
+    await expect(token).toHaveAttribute("type", "password")
+
+    await options.getByLabel("Extra target URL").fill("not a url")
+    await options.getByRole("button", { name: "Save" }).click()
+    await expect(options.getByLabel("Extra target URL")).toBeFocused()
+    await expect(options.getByText("Saved.")).toHaveCount(0)
+  } finally {
+    await context.close()
+    await brokers.close()
+  }
+})
+
 test("a PIN from the options page signs in to Ajaib once, and Ajaib's frames carry the account id", async () => {
   test.setTimeout(150_000)
   const brokers = await startFakeBrokers()
@@ -440,7 +465,7 @@ test("the options page shows the broker codes walks, and Pause and Run now steer
     const days = options.getByRole("table", { name: "Last 10 trading days" })
     await expect(days.locator("tbody tr")).toHaveCount(10)
     await expect(days.locator(`tr[data-day="${newest}"]`)).toHaveText(
-      `${newest}6 missing5–10Stockbitno cross-check`
+      `${newest}6 missingStockbitno cross-check`
     )
     await expect(days.locator(`tr[data-day="${before}"]`)).toHaveText(
       `${before}CompleteAjaib and StockbitmatchesBehind`
@@ -1012,7 +1037,7 @@ test("the options page asks the last 10 days again when the targets change", asy
     await options.getByLabel("Extra target ingest token").fill("any")
     await options.getByRole("button", { name: "Save" }).click()
     await expect(days.locator(`tr[data-day="${newest}"]`)).toHaveText(
-      `${newest}6 missing5–10Stockbitno cross-check`
+      `${newest}6 missingStockbitno cross-check`
     )
     await expect(days.locator(`tr[data-day="${before}"]`)).toHaveText(
       `${before}CompleteAjaib and StockbitmatchesBehind`

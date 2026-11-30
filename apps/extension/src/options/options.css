@@ -3,4 +3,24 @@
 /* The page is always dark; web.css follows the system's scheme unless told. */
 :root {
   color-scheme: dark;
+
+  --ui-background: var(--card);
+  --ui-foreground: var(--foreground);
+  --ui-muted: var(--muted);
+  --ui-muted-foreground: var(--muted-foreground);
+  --ui-border: var(--border);
+  /* Control edges and the focus ring need 3:1; --input and --border don't. */
+  --ui-input: var(--ring);
+  --ui-ring: var(--ring);
+  --ui-ring-border: var(--foreground);
+  --ui-primary: var(--primary);
+  --ui-primary-foreground: var(--primary-foreground);
+  --ui-destructive: var(--destructive);
+  --ui-radius: var(--radius);
+  --ui-font-size: 0.875rem;
+  --ui-font-sans: var(--font-sans);
+}
+
+[data-slot="progress"] {
+  width: 100%;
 }
