@@ -57,8 +57,8 @@ test.describe.serial("an admin's register reports", () => {
     await expect(card).toContainText("Partial")
     await expect(card).toContainText("Started Nov 13, 21:00 WIB")
     await expect(card).toContainText("took 6 min 30 s")
-    await expect(stat(page, "Reports parsed")).toHaveText("940")
-    await expect(stat(page, "Reports failed")).toHaveText("2")
+    await expect(stat(page, "Register reports parsed")).toHaveText("940")
+    await expect(stat(page, "Register reports failed")).toHaveText("2")
     await expect(stat(page, "Passed over")).toHaveText("3")
     await expect(
       card.getByRole("list", { name: "Reports not parsed" })

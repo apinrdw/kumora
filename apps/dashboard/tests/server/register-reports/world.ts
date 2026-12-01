@@ -56,17 +56,25 @@ const PARSED_AT = new Date("2026-12-01T14:00:00Z")
 export const reportsWorld = (holdings = memoryHoldingsDb()) => {
   const { idx, bucket, db, run: archive } = disclosureWorld()
   let runs = 0
+  // Each step a parse run was given, in order.
+  const stepNames: Array<string> = []
+  const inProcess = localSteps(
+    Layer.mergeAll(bucket.layer, db.layer, holdings.layer)
+  )
+  const recorded: typeof inProcess = {
+    do: (name, effect) => {
+      stepNames.push(name)
+      return inProcess.do(name, effect)
+    },
+  }
   const parse = TestClock.setTime(PARSED_AT.getTime()).pipe(
     Effect.andThen(
       Effect.suspend(() =>
-        registerReportRun(
-          localSteps(Layer.mergeAll(bucket.layer, db.layer, holdings.layer)),
-          {
-            id: RunId.make(`admin-${PARSED_AT.getTime() + runs++}`),
-            trigger: "admin",
-            startedAt: PARSED_AT,
-          }
-        )
+        registerReportRun(recorded, {
+          id: RunId.make(`admin-${PARSED_AT.getTime() + runs++}`),
+          trigger: "admin",
+          startedAt: PARSED_AT,
+        })
       )
     )
   )
@@ -86,6 +94,7 @@ export const reportsWorld = (holdings = memoryHoldingsDb()) => {
     },
     archive,
     parse,
+    stepNames,
     // What is stored, for a reader of it.
     reports: () =>
       rowsOf(

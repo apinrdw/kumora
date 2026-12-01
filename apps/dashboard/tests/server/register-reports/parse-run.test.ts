@@ -848,7 +848,7 @@ describe("a report the run can't parse", () => {
 
       const failure = yield* Effect.flip(w.parse)
 
-      assert.strictEqual(failure.step, "plan")
+      assert.strictEqual(failure.step, "plan:2026-11")
       const row = w.db.database
         .prepare("SELECT outcome FROM run WHERE run_kind = ?")
         .get("parse-register-report")
@@ -877,6 +877,45 @@ const seedCandidates = (w: ReturnType<typeof reportsWorld>, count: number) => {
 }
 
 describe("a run's limits", () => {
+  it.effect("lists a month a step, back to the first month with fields", () =>
+    Effect.gen(function* () {
+      const w = reportsWorld()
+      w.publish(reportOf("BBCA"), fixture("bbca-2026-04"))
+      yield* w.archive()
+
+      yield* w.parse
+
+      assert.deepStrictEqual(w.stepNames, [
+        "plan",
+        "plan:2026-12",
+        "plan:2026-11",
+        "plan:2026-10",
+        "plan:2026-09",
+        "plan:2026-08",
+        "plan:2026-07",
+        "plan:2026-06",
+        "plan:2026-05",
+        "plan:2026-04",
+        "parse:1",
+        "summary",
+      ])
+    })
+  )
+
+  it.effect("lists no month beyond a full run", () =>
+    Effect.gen(function* () {
+      const w = reportsWorld()
+      seedCandidates(w, MAX_REPORTS_PER_RUN + 1)
+
+      yield* w.parse
+
+      assert.deepStrictEqual(
+        w.stepNames.filter((name) => name.startsWith("plan")),
+        ["plan", "plan:2026-12", "plan:2026-11"]
+      )
+    })
+  )
+
   it.effect("lists a month's reports a page at a time", () =>
     Effect.gen(function* () {
       const w = reportsWorld()

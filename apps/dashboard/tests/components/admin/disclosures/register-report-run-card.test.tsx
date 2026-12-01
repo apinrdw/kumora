@@ -59,8 +59,8 @@ describe("the register-report parse run card", () => {
     const html = await card(COMPLETE)
     expect(html).toContain("Complete")
     expect(html).toContain("took 6 min 30 s")
-    expect(html).toContain("Reports parsed 1940")
-    expect(html).toContain("Reports failed 0")
+    expect(html).toContain("Register reports parsed 1940")
+    expect(html).toContain("Register reports failed 0")
     expect(html).toContain("Passed over 4")
     expect(html).not.toContain("could not be parsed")
     expect(html).not.toContain("wait for the next run")
@@ -92,7 +92,7 @@ describe("the register-report parse run card", () => {
       ],
     })
     expect(html).toContain("Partial")
-    expect(html).toContain("Reports failed 4")
+    expect(html).toContain("Register reports failed 4")
     expect(html).toContain("4 register reports could not be parsed.")
     expect(html).toContain(
       "The register report has no ultimate-beneficial-owner table: BTEL, AADI"
