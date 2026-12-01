@@ -111,6 +111,7 @@ function OwnersToggle({
   return (
     <KChip selected={shown} onSelectedChange={(next) => onShown(next)}>
       Show on map
+      <span className="sr-only">: reported beneficial owners</span>
     </KChip>
   )
 }

@@ -596,7 +596,7 @@ describe("The side panel's reported beneficial owners", () => {
 
   const chip = () =>
     [...(panel()?.querySelectorAll("button") ?? [])].find(
-      (each) => textOf(each) === "Show on map"
+      (each) => textOf(each) === "Show on map: reported beneficial owners"
     )
   const entry = () =>
     [...host.querySelectorAll<HTMLElement>('[role="checkbox"]')].find(
@@ -980,7 +980,7 @@ describe("The side panel's stocks that report a focus", () => {
       "Reported beneficial owner"
     )
     expect(textOf(rung("1% to 5%", "TLKM"))).not.toContain("beneficial")
-    expect(toggles()).toEqual(["Show on map"])
+    expect(toggles()).toEqual(["Show on map: reported beneficial owners"])
     expect(mapName()).toContain(
       "Holder map of DJONI: 3 stocks and 1 Off list, 1 other holder a hop beyond, 1 stock that reports it as a beneficial owner."
     )
