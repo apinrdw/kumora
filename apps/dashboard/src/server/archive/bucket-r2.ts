@@ -11,6 +11,7 @@ import {
   type ListedObject,
   type ListOptions,
   PUT_PART_BYTES,
+  STAGING_PREFIX,
 } from "./bucket.ts"
 
 // The binding's members this layer uses. The admin pages' server functions
@@ -37,19 +38,22 @@ interface R2Binding {
   readonly get: (key: string) => Promise<{
     readonly httpEtag: string
     readonly uploaded: Date
+    // The object's bytes as they stream out, at a length R2 knows.
+    readonly body: ReadableStream
     readonly text: () => Promise<string>
     readonly arrayBuffer: () => Promise<ArrayBuffer>
   } | null>
   // Null when `onlyIf` doesn't hold.
   readonly put: (
     key: string,
-    body: Uint8Array | string,
+    body: Uint8Array | string | ReadableStream,
     options: {
       readonly httpMetadata: { readonly contentType: string }
       readonly customMetadata: Record<string, string>
       readonly onlyIf?: Headers
     }
   ) => Promise<unknown>
+  readonly delete: (key: string) => Promise<void>
   readonly createMultipartUpload: (
     key: string,
     options: {
@@ -130,6 +134,45 @@ export const r2ArchiveBucket = (binding: (env: WorkerEnvShape) => R2Binding) =>
               : attempt("get", key, () => read(object))
           )
         )
+      // Writes `body` at `key` only while it holds no object: R2 checks
+      // and writes in one step, and answers null when it holds one.
+      // Decision: a stored disclosure version or attachment is never fetched again
+      // (apps/dashboard/docs/adr/0137-a-stored-disclosure-is-never-fetched-again.md)
+      const putIfEmpty = (
+        operation: string,
+        key: string,
+        body: Uint8Array | ReadableStream,
+        metadata: {
+          readonly httpMetadata: { readonly contentType: string }
+          readonly customMetadata: Record<string, string>
+        }
+      ) =>
+        attempt(operation, key, () =>
+          bucket.put(key, body, {
+            ...metadata,
+            onlyIf: new Headers({ "if-none-match": "*" }),
+          })
+        )
+      // The bytes of the object `key` holds after a putIfEmpty of `size`
+      // bytes answered `put`: the body's, or those of the object R2
+      // refused the put for.
+      const held = Effect.fnUntraced(function* (
+        key: string,
+        put: unknown,
+        size: number
+      ) {
+        if (put !== null) return size
+        const object = yield* attempt("head", key, () => bucket.head(key))
+        if (object === null)
+          return yield* new BucketError({
+            operation: "put",
+            key,
+            cause: new Error(
+              "R2 refused the put for an object it doesn't hold"
+            ),
+          })
+        return object.size
+      })
       return ArchiveBucket.of({
         list,
         exists: (key) =>
@@ -158,61 +201,78 @@ export const r2ArchiveBucket = (binding: (env: WorkerEnvShape) => R2Binding) =>
               customMetadata: customMetadata ?? {},
             })
           ).pipe(Effect.asVoid),
-        putStream: (key, body, { contentType, customMetadata }) => {
-          const metadata = {
-            httpMetadata: { contentType },
-            customMetadata: customMetadata ?? {},
-          }
-          // Started by the first full part; a body within one part is a
-          // put.
-          let upload: R2Upload | undefined
-          const uploaded: Array<R2UploadedPart> = []
-          const uploadPart = Effect.fnUntraced(function* (
-            bytes: Uint8Array,
-            partNumber: number
-          ) {
-            const started =
-              upload ??
-              (yield* attempt("createMultipartUpload", key, () =>
-                bucket.createMultipartUpload(key, metadata)
-              ))
-            upload = started
-            uploaded.push(
-              yield* attempt("uploadPart", key, () =>
-                started.uploadPart(partNumber, bytes)
-              )
-            )
-          })
-          return Effect.gen(function* () {
-            const { rest, size } = yield* forEachPart(
-              body,
-              PUT_PART_BYTES,
-              uploadPart
-            )
-            if (upload === undefined) {
-              yield* attempt("put", key, () => bucket.put(key, rest, metadata))
-              return size
+        putStream: (key, body, { contentType, customMetadata }) =>
+          Effect.suspend(() => {
+            const metadata = {
+              httpMetadata: { contentType },
+              customMetadata: customMetadata ?? {},
             }
-            if (rest.length > 0) yield* uploadPart(rest, uploaded.length + 1)
-            const parts = [...uploaded]
-            const finished = upload
-            yield* attempt("completeMultipartUpload", key, () =>
-              finished.complete(parts)
-            )
-            return size
-          }).pipe(
-            // A body or write that fails, or a step cut off, aborts the
-            // upload, so no part of it is left behind.
-            Effect.onError(() => {
-              const started = upload
-              return started === undefined
-                ? Effect.void
-                : attempt("abortMultipartUpload", key, () =>
-                    started.abort()
-                  ).pipe(Effect.ignore)
+            const staging = `${STAGING_PREFIX}${crypto.randomUUID()}`
+            // Started by the first full part; a body within one part is a
+            // put.
+            let upload: R2Upload | undefined
+            let completed = false
+            const uploaded: Array<R2UploadedPart> = []
+            const uploadPart = Effect.fnUntraced(function* (
+              bytes: Uint8Array,
+              partNumber: number
+            ) {
+              const started =
+                upload ??
+                (yield* attempt("createMultipartUpload", key, () =>
+                  bucket.createMultipartUpload(staging, metadata)
+                ))
+              upload = started
+              uploaded.push(
+                yield* attempt("uploadPart", key, () =>
+                  started.uploadPart(partNumber, bytes)
+                )
+              )
             })
-          )
-        },
+            // The staged parts as one object, then that object put at
+            // `key` only if it is empty.
+            const copy = Effect.fnUntraced(function* (started: R2Upload) {
+              yield* attempt("completeMultipartUpload", key, () =>
+                started.complete([...uploaded])
+              )
+              completed = true
+              const staged = yield* attempt("copy", key, () =>
+                bucket.get(staging)
+              )
+              if (staged === null)
+                return yield* new BucketError({
+                  operation: "copy",
+                  key,
+                  cause: new Error(`No staged object at ${staging}`),
+                })
+              return yield* putIfEmpty("copy", key, staged.body, metadata)
+            })
+            // A body or write that fails, or a step cut off, aborts the
+            // upload, and a completed one is deleted whatever came of its
+            // copy, so no part of it is left behind.
+            const discard = Effect.suspend(() => {
+              const started = upload
+              if (started === undefined) return Effect.void
+              return completed
+                ? attempt("delete", key, () => bucket.delete(staging))
+                : attempt("abortMultipartUpload", key, () => started.abort())
+            }).pipe(Effect.ignore)
+            return Effect.gen(function* () {
+              const { rest, size } = yield* forEachPart(
+                body,
+                PUT_PART_BYTES,
+                uploadPart
+              )
+              if (upload === undefined)
+                return yield* held(
+                  key,
+                  yield* putIfEmpty("put", key, rest, metadata),
+                  size
+                )
+              if (rest.length > 0) yield* uploadPart(rest, uploaded.length + 1)
+              return yield* held(key, yield* copy(upload), size)
+            }).pipe(Effect.ensuring(discard))
+          }),
       })
     })
   )
