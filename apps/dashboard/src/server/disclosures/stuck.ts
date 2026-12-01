@@ -78,8 +78,8 @@ export interface StuckDay {
   readonly attachments: {
     readonly total: number
     readonly downloads: number
-    // ISO instants: the first failure, and when the first stuck download may
-    // become unavailable; null without a stuck download.
+    // ISO instants: the first failure, and when the first attachment whose
+    // download is stuck may become unavailable; null without one.
     readonly since: string
     readonly unavailableFrom: string | null
   } | null
