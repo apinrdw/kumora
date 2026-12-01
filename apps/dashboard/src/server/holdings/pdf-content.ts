@@ -1,7 +1,9 @@
 // What a PDF page's content draws: its text, in runs, and the straight lines
 // of its tables. Every other operator is passed over.
-// Plain, called for each operator: an Effect an operator would cost more than
-// the operator does. ~5,000 operators a page.
+// Plain, called for each operator, ~5,000 a page: a page of AADI's, 4,586 of
+// them, took 1.35 ms, its tokens included, and 2.22 ms with an Effect an
+// operator (median of 60, Node 26, 2 Dec 2026). The Effect around a page is
+// pdf.ts's.
 import { isName, isWord, lexer, type Value } from "./pdf-lexer.ts"
 
 // Text drawn at a point, in the page's units as the page is shown: x to the

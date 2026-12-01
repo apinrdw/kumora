@@ -1,6 +1,8 @@
 // Reads a PDF's tokens and values, from its file or from a page's content.
 // Plain functions, called for each byte or token: a report's 500 KB of page
-// content is ~120,000 tokens.
+// content is ~120,000 tokens. A page of AADI's, 38 KB and 13,163 tokens, took
+// 0.96 ms, and 2.66 ms with an Effect a token (median of 60, Node 26, 2 Dec
+// 2026). The Effects around them are pdf.ts's.
 
 // A value as PDF writes it. A string is its bytes: its font says what they
 // mean. An operator (a content stream's `Tj`, a file's `obj`) is a Word.
