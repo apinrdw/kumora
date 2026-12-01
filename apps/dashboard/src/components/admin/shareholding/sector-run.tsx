@@ -21,6 +21,7 @@ import {
 import { KButton } from "@/components/k"
 import { runSectorSyncNowFn } from "@/server/admin/sectors.functions"
 import type { RecordedSectorRun } from "@/server/sectors/sync"
+import type { Attention } from "@/server/shareholding/archive-status"
 
 // Up to the 90 % gate's ~94 profiles can be skipped; ten name the cause.
 const SKIPPED_SHOWN = 10
@@ -66,13 +67,18 @@ const runNow: Effect.Effect<Outcome> = Effect.flatMap(
 )
 
 // Where an action sits: its outcome shows where it was pressed.
-type Place = "row" | "attention"
+type Place = "row" | "attention" | "missed"
 
-/** The page's one sector run. `listed` is whether the last one has an
- * attention item: without it, the row says the outcome. */
-export function useSectorRun(listed: boolean) {
+/** The page's one sector run. Its outcome shows in the row when `attention`
+ * no longer lists the item it was pressed in. */
+export function useSectorRun(attention: ReadonlyArray<Attention>) {
   const { pending, outcome, run } = useAccountAction()
   const [pressed, setPressed] = useState<Place>("row")
+  const listed = attention.some((each) =>
+    each._tag === "MissedRun"
+      ? pressed === "missed" && each.job === "sectors"
+      : pressed === "attention" && each._tag === "Sectors"
+  )
   return {
     pending,
     outcome: { place: listed ? pressed : "row", says: outcome },
@@ -85,7 +91,7 @@ export function useSectorRun(listed: boolean) {
 
 export type SectorRunNow = ReturnType<typeof useSectorRun>
 
-/** Run now, quiet in the row and outlined in the attention item. */
+/** Run now, quiet in the row and outlined in an attention item. */
 export function SectorRunAction({
   sectorRun: { pending, outcome, start },
   place,

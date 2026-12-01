@@ -92,10 +92,7 @@ const show = (
         <button type="button" onClick={() => setShown(then)}>
           Reload
         </button>
-        <NeedsAttention
-          attention={shown}
-          sectorRun={useSectorRun(shown.some(({ _tag }) => _tag === "Sectors"))}
-        />
+        <NeedsAttention attention={shown} sectorRun={useSectorRun(shown)} />
       </>
     )
   }
@@ -143,6 +140,12 @@ const parseRun = (
   run: { ...PARSE_RUN, ...run },
   rerunning,
 })
+
+const SECTORS_FAILED: Attention = {
+  _tag: "Sectors",
+  run: { _tag: "Failed", message: "IDX answered 503" },
+  ranAt: "2026-11-17T15:00:00.000Z",
+}
 
 const urls = (n: number) =>
   Array.from({ length: n }, (_, i) => `https://www.idx.co.id/Media/${i}.xlsx`)
@@ -347,21 +350,84 @@ test("an action starts its own job", async () => {
   expect(started).toEqual(["archive", "above-5"])
 })
 
+describe("a missed run's item", () => {
+  const missed = (
+    job: Extract<Attention, { _tag: "MissedRun" }>["job"]
+  ): Attention => ({
+    _tag: "MissedRun",
+    job,
+    at: "2026-11-14T13:00:00.000Z",
+    next: "2026-11-15T06:00:00.000Z",
+  })
+
+  test("says what was due and when the next is, with its job's action", async () => {
+    await show([missed("archive"), missed("above-5"), missed("sectors")])
+    expect(items().map((_, i) => title(i))).toEqual([
+      "The scheduled archive run didn't start",
+      "Holders above 5%: the scheduled parse run didn't start",
+      "The scheduled sector run wasn't recorded",
+    ])
+    expect(meta()).toBe(
+      "Due Nov 14, 20:00 WIB, and none since. The next is due Nov 15, 13:00 WIB."
+    )
+    expect(items().map((_, i) => actions(i).map(words))).toEqual([
+      ["Run now Archive run"],
+      ["Parse now Holders above 5%"],
+      ["Run now Sectors"],
+    ])
+    for (const i of [0, 1, 2]) {
+      expect(actions(i)[0]?.className).toContain("border-strong")
+      expect(actions(i)[0]?.disabled).toBe(false)
+      expect(alert(i)).toBeNull()
+    }
+  })
+
+  test("starts its own job", async () => {
+    started.length = 0
+    await show([missed("archive"), missed("above-1")])
+    await press(actions(0)[0])
+    await press(actions(1)[0])
+    await vi.waitFor(() => expect(started).toEqual(["archive", "above-1"]))
+  })
+
+  test("says a sector run's outcome in the item pressed, then in the row once it is gone", async () => {
+    function Page() {
+      const [listed, setListed] = useState<ReadonlyArray<Attention>>([
+        SECTORS_FAILED,
+        missed("archive"),
+        missed("sectors"),
+      ])
+      const sectorRun = useSectorRun(listed)
+      return (
+        <>
+          <button type="button" onClick={() => setListed(listed.slice(0, 2))}>
+            Reload
+          </button>
+          <NeedsAttention attention={listed} sectorRun={sectorRun} />
+          <div id="row">
+            <SectorRunAction sectorRun={sectorRun} place="row" />
+          </div>
+        </>
+      )
+    }
+    await mountAt(root, "/", () => <Page />)
+    await press(actions(2)[0])
+    expect(actions(0)[0]?.disabled).toBe(true)
+    await act(async () => sectors.end())
+    await vi.waitFor(() => expect(words(item(2))).toContain("IDX is down"))
+    expect(words(item(0))).not.toContain("IDX is down")
+    await press(button("Reload"))
+    expect(words(item(0))).not.toContain("IDX is down")
+    expect(words(container.querySelector("#row"))).toContain("IDX is down")
+  })
+})
+
 test("a sector run pressed in the item disables it in both places, and says its outcome once", async () => {
   function Page() {
-    const sectorRun = useSectorRun(true)
+    const sectorRun = useSectorRun([SECTORS_FAILED])
     return (
       <>
-        <NeedsAttention
-          attention={[
-            {
-              _tag: "Sectors",
-              run: { _tag: "Failed", message: "IDX answered 503" },
-              ranAt: "2026-11-17T15:00:00.000Z",
-            },
-          ]}
-          sectorRun={sectorRun}
-        />
+        <NeedsAttention attention={[SECTORS_FAILED]} sectorRun={sectorRun} />
         <div id="row">
           <SectorRunAction sectorRun={sectorRun} place="row" />
         </div>

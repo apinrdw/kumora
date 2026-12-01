@@ -12,7 +12,10 @@ import {
 import { NoteItem } from "@/components/admin/archive/notes"
 import { RowRunAction } from "@/components/admin/archive/row-action"
 import { count, dateTime } from "@/lib/format"
-import type { Attention } from "@/server/shareholding/archive-status"
+import type {
+  Attention,
+  ScheduledJob,
+} from "@/server/shareholding/archive-status"
 import { KIND_LABEL, PARSED_UNIT } from "@/server/shareholding/kind"
 
 import { JOB_START } from "./job-starts"
@@ -176,11 +179,56 @@ function SectorsItem({
   )
 }
 
+// A sector run is recorded only at its end, so one that died reads as one
+// that never started.
+const missedTitle = Effect.fnUntraced(function* (job: ScheduledJob) {
+  if (job === "archive") return "The scheduled archive run didn't start"
+  if (job === "sectors") return "The scheduled sector run wasn't recorded"
+  return `${KIND_LABEL[job]}: the scheduled parse run didn't start`
+})
+
+function MissedRunItem({
+  job,
+  at,
+  next,
+  sectorRun,
+}: Of<"MissedRun"> & { sectorRun: SectorRunNow }) {
+  return (
+    <AttentionItem
+      title={Effect.runSync(missedTitle(job))}
+      meta={`Due ${Effect.runSync(dateTime(at))}, and none since. The next is due ${Effect.runSync(dateTime(next))}.`}
+      action={
+        job === "sectors" ? (
+          <SectorRunAction sectorRun={sectorRun} place="missed" />
+        ) : (
+          <RowRunAction
+            {...(job === "archive"
+              ? { label: "Run now", job: "Archive run" }
+              : {
+                  label: "Parse now",
+                  job: KIND_LABEL[job],
+                  icon: IconFileAnalytics,
+                })}
+            inProgress={false}
+            start={JOB_START[job]}
+            outlined
+          />
+        )
+      }
+    />
+  )
+}
+
 // Each problem is its job's one, so a refresh keeps its item as it stands.
 const keyOf = Effect.fnUntraced(function* (attention: Attention) {
-  return attention._tag === "ParseRun"
-    ? `${attention._tag}/${attention.kind}`
-    : attention._tag
+  switch (attention._tag) {
+    case "ParseRun":
+      return `${attention._tag}/${attention.kind}`
+    case "MissedRun":
+      return `${attention._tag}/${attention.job}`
+    default:
+      return attention._tag
+  }
 })
 
 /** What needs an admin, nothing when nothing does. */
@@ -205,6 +253,8 @@ export function NeedsAttention({
             return <ParseRunItem key={key} {...each} />
           case "Sectors":
             return <SectorsItem key={key} {...each} sectorRun={sectorRun} />
+          case "MissedRun":
+            return <MissedRunItem key={key} {...each} sectorRun={sectorRun} />
         }
       })}
     </AttentionList>

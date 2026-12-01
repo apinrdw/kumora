@@ -2,19 +2,25 @@
 // what the admin page read, so it can't disagree with the page. A job is
 // judged by its last finished run, so a problem stays listed while its rerun
 // is in progress. Spec apinrdw/kumora#824, "Archive status".
-import { Effect } from "effect"
+import { DateTime, Effect } from "effect"
 
 import type { LastSectorRun } from "../admin/sectors.ts"
 import type { LastRuns } from "../archive/runs.ts"
 import type { ParseCoverageCell } from "../holdings/parse-coverage.ts"
 import type { ParseRunResult } from "../holdings/parse-run-result.ts"
+import { SECTOR_CRON } from "../sectors/schedule.ts"
 import type { RecordedSectorRun } from "../sectors/sync.ts"
 import { PARSED_KINDS, type ParsedKind } from "./kind.ts"
+import { type LastRun, missedRun, type MissedRunTimes } from "./missed-runs.ts"
 import type { ArchiveRunResult } from "./run-result.ts"
+import { ARCHIVE_CRON, nextParseRun, PARSE_CRON } from "./schedule.ts"
 
 /** A job whose runs ArchiveDb records: the archive run, or a kind's parse
  * run. */
 export type RunJob = "archive" | ParsedKind
+
+/** A job a cron starts. */
+export type ScheduledJob = RunJob | "sectors"
 
 /** One problem. Its wording is the page's (needs-attention.tsx). */
 export type Attention =
@@ -44,6 +50,12 @@ export type Attention =
       // An ISO instant.
       readonly ranAt: string
     }
+  // The schedule should have started a run of the job and didn't. No recorded
+  // run of it is in progress.
+  | ({
+      readonly _tag: "MissedRun"
+      readonly job: ScheduledJob
+    } & MissedRunTimes)
 
 export interface ArchiveStatus {
   readonly state: "nothing-archived" | "needs-attention" | "waiting" | "current"
@@ -57,6 +69,9 @@ export interface ArchiveStatus {
       readonly dates: number
     }>
   }
+  // When the schedule next parses, an ISO instant. Null on a stage that runs
+  // no schedule.
+  readonly schedule: { readonly nextParseRun: string } | null
 }
 
 /** What the status is judged from. */
@@ -72,6 +87,10 @@ export interface ArchiveFacts {
   readonly lastSectorRun: LastSectorRun | null
   // Archived reports, each version counted.
   readonly reports: number
+  readonly now: DateTime.Utc
+  // Whether this stage runs the schedule (../stage.ts). Where it doesn't, no
+  // run is missed.
+  readonly runsSchedule: boolean
 }
 
 const archiveAttention = Effect.fnUntraced(function* ({
@@ -126,16 +145,59 @@ const sectorAttention = Effect.fnUntraced(function* (
     : [{ _tag: "Sectors", run: last.run, ranAt: last.ranAt }]
 })
 
+const missedAttention = Effect.fnUntraced(function* (
+  { now, runsSchedule }: ArchiveFacts,
+  job: ScheduledJob,
+  cron: string,
+  last: LastRun | null
+): Effect.fn.Return<ReadonlyArray<Attention>> {
+  if (!runsSchedule) return []
+  const times = yield* missedRun(cron, last, DateTime.toDateUtc(now))
+  return times === null ? [] : [{ _tag: "MissedRun", job, ...times }]
+})
+
+const scheduleOf = Effect.fnUntraced(function* ({
+  now,
+  runsSchedule,
+}: ArchiveFacts): Effect.fn.Return<ArchiveStatus["schedule"]> {
+  if (!runsSchedule) return null
+  const next = yield* nextParseRun(DateTime.toDateUtc(now))
+  return { nextParseRun: next.toISOString() }
+})
+
 export const archiveStatus = Effect.fnUntraced(function* (
   facts: ArchiveFacts
 ): Effect.fn.Return<ArchiveStatus> {
   const { archiveRuns, kinds, lastSectorRun, reports } = facts
   const attention = [
     ...(yield* archiveAttention(archiveRuns)),
+    ...(yield* missedAttention(
+      facts,
+      "archive",
+      ARCHIVE_CRON,
+      archiveRuns.last?.result ?? null
+    )),
     ...(yield* Effect.forEach(PARSED_KINDS, (kind) =>
-      parseAttention(kind, kinds[kind].runs)
-    )).flat(),
+      Effect.all([
+        parseAttention(kind, kinds[kind].runs),
+        missedAttention(
+          facts,
+          kind,
+          PARSE_CRON,
+          kinds[kind].runs.last?.result ?? null
+        ),
+      ])
+    )).flat(2),
     ...(yield* sectorAttention(lastSectorRun)),
+    ...(yield* missedAttention(
+      facts,
+      "sectors",
+      SECTOR_CRON,
+      // Its start is all that is recorded.
+      lastSectorRun === null
+        ? null
+        : { startedAt: lastSectorRun.ranAt, finishedAt: lastSectorRun.ranAt }
+    )),
   ]
   const inProgress: ReadonlyArray<RunJob> = [
     ...(archiveRuns.last?.inProgress ? (["archive"] as const) : []),
@@ -158,5 +220,6 @@ export const archiveStatus = Effect.fnUntraced(function* (
             : "current",
     attention,
     waiting: { inProgress, toParse },
+    schedule: yield* scheduleOf(facts),
   }
 })

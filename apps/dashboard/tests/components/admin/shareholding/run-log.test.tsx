@@ -7,6 +7,7 @@ import { ShareholdingDayLog } from "@/components/admin/shareholding/run-log"
 import { ROWS_SHOWN } from "@/components/k/bounded-rows"
 import { RunId } from "@/server/archive/run"
 import type { LoggedRun, OpenedRun } from "@/server/shareholding/logged-runs"
+import type { ScheduledRuns } from "@/server/shareholding/schedule"
 
 import { mountAt, renderAt } from "../../../support/render-at.tsx"
 
@@ -82,14 +83,23 @@ afterEach(async () => {
 })
 
 let runs: ReadonlyArray<LoggedRun> = []
-const show = async (shown: ReadonlyArray<LoggedRun>) => {
+const show = async (
+  shown: ReadonlyArray<LoggedRun>,
+  scheduled: ReadonlyArray<ScheduledRuns> = []
+) => {
   runs = shown
-  await mountAt(root, "/", () => <ShareholdingDayLog runs={runs} now={NOW} />)
+  await mountAt(root, "/", () => (
+    <ShareholdingDayLog runs={runs} scheduled={scheduled} now={NOW} />
+  ))
 }
 
-// A row's cells, inside the button that opens it.
+// A row's cells, inside the button that opens it: a scheduled row has none.
 const rowText = (row: Element) =>
-  [...row.querySelectorAll("button > :not(svg)")]
+  [
+    ...(row.querySelector("button") ?? row).querySelectorAll(
+      ":scope > :not(svg)"
+    ),
+  ]
     .map((cell) => cell.textContent.trim())
     .join(" | ")
 
@@ -134,6 +144,55 @@ describe("the day log", () => {
       "Mon, Nov 30",
       "23:59 | Archive run | Complete | Stored 1 report",
     ])
+  })
+
+  const TO_COME: ReadonlyArray<ScheduledRuns> = [
+    { job: "parse", at: "2026-12-01T14:00:00.000Z" },
+    { job: "archive", at: "2026-12-01T13:00:00.000Z" },
+  ]
+
+  test("puts today's runs still to come above its runs", async () => {
+    await show(
+      [
+        archiveRun("2026-12-01T06:00:00.000Z"),
+        archiveRun("2026-11-30T13:00:00.000Z", { reportsAdded: 1 }),
+      ],
+      TO_COME
+    )
+    expect(log()).toEqual([
+      "Today Tue, Dec 1",
+      "21:00 | Parse runs, all four | Scheduled",
+      "20:00 | Archive run | Scheduled",
+      "13:00 | Archive run | Complete | Nothing new",
+      "Mon, Nov 30",
+      "20:00 | Archive run | Complete | Stored 1 report",
+    ])
+    expect(container.querySelector("ol")?.getAttribute("aria-label")).toBe(
+      "Still to come"
+    )
+  })
+
+  test("shows today for its runs still to come alone", async () => {
+    await show([], TO_COME)
+    expect(log()).toEqual([
+      "Today Tue, Dec 1",
+      "21:00 | Parse runs, all four | Scheduled",
+      "20:00 | Archive run | Scheduled",
+    ])
+    await click("Archive")
+    expect(container.textContent).toContain(
+      "No archive run in the past 30 days."
+    )
+  })
+
+  test("a filter shows no run still to come", async () => {
+    await show([archiveRun("2026-12-01T06:00:00.000Z")], TO_COME)
+    for (const filter of ["Archive", "Parse", "Not complete"]) {
+      await click(filter)
+      expect(container.textContent).not.toContain("Scheduled")
+    }
+    await click("All")
+    expect(container.textContent).toContain("Scheduled")
   })
 
   test("words each run by the counts it recorded", async () => {
@@ -322,7 +381,7 @@ describe("the day log", () => {
     const Page = () => {
       const [, set] = useState(0)
       update = () => set((n) => n + 1)
-      return <ShareholdingDayLog runs={runs} now={NOW} />
+      return <ShareholdingDayLog runs={runs} scheduled={[]} now={NOW} />
     }
     await mountAt(root, "/", () => <Page />)
     await click("Show all 30 days")
@@ -358,6 +417,7 @@ describe("the day log", () => {
             )
           )
         )}
+        scheduled={[]}
         now={NOW}
       />
     ))
@@ -373,7 +433,7 @@ const follow = async (
   const Page = () => {
     const [shown, setShown] = useState(first)
     set = setShown
-    return <ShareholdingDayLog runs={shown} now={NOW} />
+    return <ShareholdingDayLog runs={shown} scheduled={[]} now={NOW} />
   }
   await mountAt(root, "/", () => <Page />)
   return (next) => act(async () => set(next))
@@ -647,7 +707,7 @@ describe("opening a run", () => {
     const Page = () => {
       const [, set] = useState(0)
       update = () => set((n) => n + 1)
-      return <ShareholdingDayLog runs={runs} now={NOW} />
+      return <ShareholdingDayLog runs={runs} scheduled={[]} now={NOW} />
     }
     await mountAt(root, "/", () => <Page />)
     await act(async () => row().click())

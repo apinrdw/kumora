@@ -179,11 +179,13 @@ test.describe.serial("an admin's last archive run", () => {
     )
     // A classification parse run parses, not the archive run.
     await expect(row).not.toContainText("parsed")
-    await expect(
-      page.getByText(
-        /^Production runs next: archive run \w{3} \d{2}, (13|20):00 WIB, parse runs \w{3} \d{2}, 21:00 WIB, sectors \w{3} \d{2}, 22:00 WIB\.$/
-      )
-    ).toBeVisible()
+    // The Test stage runs no schedule, so none of its runs is to come or
+    // missed.
+    await expect(page.getByText(/This stage runs no schedule\.$/)).toBeVisible()
+    await expect(page.getByRole("list", { name: "Still to come" })).toHaveCount(
+      0
+    )
+    await expect(attention(page, /scheduled .* run/)).toHaveCount(0)
     await expect(row.getByRole("button", { name: "Run now" })).toBeEnabled()
     // Another spec's parse run or the sector run may ask for attention
     // meanwhile; this run doesn't.
@@ -579,7 +581,7 @@ test.describe.serial("an admin's report kinds and parse runs", () => {
     await expect(status(page)).toHaveText(/^(Waiting|Needs attention)$/)
     await expect(
       page.getByText(
-        /1 day of Holders above 5% is stale or not parsed yet\. Parse now takes it\./
+        /1 day of Holders above 5% is stale or not parsed yet\. Parse now takes it\. This stage runs no schedule\./
       )
     ).toBeVisible()
     const held = jobRow(page, ABOVE_5).getByRole("cell")

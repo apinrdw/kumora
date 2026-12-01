@@ -1,6 +1,9 @@
 // The crons a stage's Worker runs, for alchemy.run.ts. Free of server
 // imports, as the schedules it reads are; runCron (./crons.ts) tells them
 // apart by expression.
+import type { StageKind } from "@workspace/deploy"
+import { Effect } from "effect"
+
 import { RECONCILE_CRON } from "./broker-totals/schedule.ts"
 import { DISCLOSURE_CRON } from "./disclosures/schedule.ts"
 import { KSEI_CRON, KSEI_PARSE_CRON } from "./ksei/schedule.ts"
@@ -9,13 +12,20 @@ import { SECTOR_CRON } from "./sectors/schedule.ts"
 import { ARCHIVE_CRON, PARSE_CRON } from "./shareholding/schedule.ts"
 import { SPECIAL_BOARD_CRON } from "./special-board/schedule.ts"
 
-export const stageCrons = (production: boolean) => [
+// Whether a stage runs the crons that read outside sources. Its stack sets
+// the crons by it, and its Worker judges them by it (./stage.ts).
+// Decision: crons that call outside sources run on Production only
+// (apps/dashboard/docs/adr/0007-crons-that-read-outside-sources-run-on-production-only.md)
+export const runsSourceCrons = (kind: StageKind) =>
+  Effect.succeed(kind === "production")
+
+export const stageCrons = (runsSources: boolean) => [
   // Decision: crons that call outside sources run on Production only
   // (apps/dashboard/docs/adr/0007-crons-that-read-outside-sources-run-on-production-only.md)
   RECONCILE_CRON,
   // Decision: crons that call outside sources run on Production only
   // (apps/dashboard/docs/adr/0007-crons-that-read-outside-sources-run-on-production-only.md)
-  ...(production
+  ...(runsSources
     ? [
         ARCHIVE_CRON,
         // Decision: crons that call outside sources run on Production only
