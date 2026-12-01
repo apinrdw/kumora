@@ -21,7 +21,7 @@ import {
 } from "@/components/account/account-section"
 import { KButton, type KButtonVariant, KDialog } from "@/components/k"
 import { dateTime, duration } from "@/lib/format"
-import type { RunBase } from "@/server/archive/run"
+import type { RunBase, RunId } from "@/server/archive/run"
 import type { RunView } from "@/server/archive/run-view"
 
 import {
@@ -34,7 +34,7 @@ import {
 
 // The badge's words; Run now's refusal in server/admin/ksei.ts and
 // server/admin/shareholding.ts says the same.
-const IN_PROGRESS = "A run is in progress"
+export const RUN_IN_PROGRESS = "A run is in progress"
 
 /** What a button asks before it starts a run. */
 interface RunConfirm {
@@ -49,30 +49,41 @@ interface RunConfirm {
  * words it: a run is in progress, or the archive's runs are still being
  * copied into ArchiveDb. With `confirm`, it asks first. `note` says beside
  * it that a run is in progress; a second button beside the first leaves it
- * to the first.
+ * to the first. With `keepsFocus`, the run that starts doesn't take the focus.
  */
 export function RunArchiveButton({
   inProgress,
   start,
+  onStarted,
   icon = IconPlayerPlay,
   variant = "primary",
   confirm,
   note = true,
+  keepsFocus = false,
+  className,
   children,
 }: {
   inProgress: boolean
-  start: () => Promise<{ readonly id: string }>
+  start: () => Promise<{ readonly id: RunId }>
+  // Told the run's id before the page's data reloads.
+  onStarted?: (id: RunId) => void
   icon?: TablerIcon
   variant?: KButtonVariant
   confirm?: RunConfirm
   note?: boolean
+  keepsFocus?: boolean
+  className?: string
   children: ReactNode
 }) {
   const hydrated = useHydrated()
   const [asking, setAsking] = useState(false)
   const { pending, outcome, run } = useAccountAction()
   const started: Effect.Effect<Outcome> = Effect.map(
-    Effect.exit(loadServerFn(start)),
+    Effect.exit(
+      Effect.tap(loadServerFn(start), ({ id }) =>
+        Effect.sync(() => onStarted?.(id))
+      )
+    ),
     (exit) =>
       Exit.match(exit, {
         onSuccess: ({ id }) => ({ _tag: "Done", message: `Started ${id}.` }),
@@ -92,15 +103,17 @@ export function RunArchiveButton({
       <div className="flex items-center gap-3">
         {note && inProgress && (
           <span className="text-[13px] text-muted-foreground">
-            {IN_PROGRESS}
+            {RUN_IN_PROGRESS}
           </span>
         )}
         <KButton
           icon={icon}
           variant={variant}
+          className={className}
           disabled={!hydrated || inProgress}
+          focusableWhenDisabled={keepsFocus && hydrated}
           loading={pending}
-          title={inProgress ? IN_PROGRESS : undefined}
+          title={inProgress ? RUN_IN_PROGRESS : undefined}
           onClick={() =>
             confirm === undefined
               ? clientRuntime.runFork(run(started))
@@ -165,7 +178,7 @@ function Stat({ value, label, tone }: RunStat) {
   )
 }
 
-function Failed({ error }: { error: string | null }) {
+function RunFailed({ error }: { error: string | null }) {
   return (
     <div
       role="alert"
@@ -303,7 +316,7 @@ export function ArchiveLastRunCard({
   const notes =
     result === undefined ? null : (
       <>
-        {result.outcome === "failed" && <Failed error={result.error} />}
+        {result.outcome === "failed" && <RunFailed error={result.error} />}
         {details}
       </>
     )

@@ -13,6 +13,7 @@ import { type Context, DateTime, Effect } from "effect"
 import type { ArchiveDb } from "../archive/archive-db.ts"
 import type { ArchiveBucket } from "../archive/bucket.ts"
 import { failingRun } from "../archive/failing-run.ts"
+import { recentRunsRead } from "../archive/history.ts"
 import {
   type ArchiveSource,
   dailyRunIdAt,
@@ -23,15 +24,16 @@ import {
   runError,
 } from "../archive/run.ts"
 import {
-  allReads,
   bothReads,
   mapRead,
   type PageRead,
   type Rows,
 } from "../archive/page-read.ts"
 import {
+  lastRecordedRead,
   lastRunRead,
-  latestRunWhereRead,
+  lastRunsRead,
+  runRead,
   scheduledRun,
   startRunOf,
 } from "../archive/runs.ts"
@@ -39,10 +41,7 @@ import { writeRunRow } from "../archive/run-rows.ts"
 import type { NewestVersion } from "../archive/report-index.ts"
 import { ArchiveWorkflow } from "../archive/workflow.ts"
 import type { HoldingsDb } from "./db.ts"
-import {
-  type ParseCoverageMonth,
-  parseCoverageCells,
-} from "./parse-coverage.ts"
+import { parseCoverageCells } from "./parse-coverage.ts"
 import {
   ParseRunResult,
   ParseRunSummary,
@@ -59,8 +58,8 @@ import {
 
 type ParseRun = Run<ParseTrigger>
 
-// Each trigger's last finished run: a run in progress is passed over for the
-// one before it.
+// The cutover import brings along each trigger's last finished run, however
+// old, so the newest of them, which the parse coverage reads, is in ArchiveDb.
 const finished = (run: ParseRunResult) => run.outcome !== "running"
 const FINISHED = { cron: finished, admin: finished } satisfies Record<
   ParseTrigger,
@@ -78,7 +77,7 @@ type ParseWorkflow<Self> = Context.Key<
 // Effects, doing no work and never failing. As an Effect, each caller would
 // only Effect.runSync it at module load, the reason CODING_STANDARDS spares
 // a Layer's `make`.
-export const parseRunsOf = <Self, Coverage>(kind: {
+export const parseRunsOf = <Self>(kind: {
   // How a log line names one of its runs, as "KSEI parse run".
   readonly runName: string
   readonly archive: RunArchive
@@ -91,12 +90,6 @@ export const parseRunsOf = <Self, Coverage>(kind: {
   // from the report index: what the parse coverage reads in place of a
   // listing of the months' prefix.
   readonly newestVersions: PageRead<ReadonlyArray<NewestVersion>>
-  // How the parse coverage lays out its cells: year by month
-  // (parseCoverageByMonth) or, for a daily kind, month by day
-  // (parseCoverageByDay).
-  readonly coverageLayout: (
-    cells: ReadonlyArray<ParseCoverageMonth>
-  ) => Effect.Effect<Coverage>
   readonly workflow: ParseWorkflow<Self>
   // What it derives from its parsed holdings once they are parsed, if
   // anything.
@@ -111,6 +104,7 @@ export const parseRunsOf = <Self, Coverage>(kind: {
     runIdAt: dailyRunIdAt,
     result: ParseRunResult,
     summary: ParseRunSummary,
+    summaryCounts: { parseFailureCount: "parseFailures" },
     readersPastRetention: FINISHED,
     running: runningParseResult,
   } satisfies ArchiveSource<ParseTrigger, ParseRunSummary, ParseRunResult>
@@ -161,34 +155,18 @@ export const parseRunsOf = <Self, Coverage>(kind: {
     return result
   })
 
-  // Each trigger's last finished run.
-  const lastFinished = ParseTrigger.literals.map((trigger) =>
-    latestRunWhereRead(source, trigger)
-  )
-
   const lastRun = lastRunRead(source)
+  const lastRuns = lastRunsRead(source)
 
   return {
-    // The kind's parse coverage, for the admin page, laid out by
-    // `coverageLayout`: the months' newest
-    // versions, and its last finished run, of either trigger, whose parse
-    // failures mark months failed. A run in progress is passed over for the
-    // one before it.
-    parseCoverage: mapRead(
-      bothReads(kind.newestVersions, allReads(lastFinished)),
-      ([newestVersions, runs]) =>
-        parseCoverageCells(
-          kind.months,
-          newestVersions,
-          runs.reduce<ParseRunResult | undefined>(
-            (latest, run) =>
-              run !== undefined &&
-              (latest === undefined || run.startedAt > latest.startedAt)
-                ? run
-                : latest,
-            undefined
-          )
-        ).pipe(Effect.flatMap(kind.coverageLayout))
+    // The cells of the kind's parse coverage, for the admin page, which lays
+    // them out (parse-coverage.ts): the months' newest versions, and its last
+    // finished run, of either trigger, whose parse failures mark months
+    // failed. A run in progress is passed over for the one before it.
+    parseCoverageCells: mapRead(
+      bothReads(kind.newestVersions, lastRecordedRead(source)),
+      ([newestVersions, lastRecorded]) =>
+        parseCoverageCells(kind.months, newestVersions, lastRecorded)
     ),
     // The run its Workflow runs.
     run: Effect.fn(kind.runName)(function* (
@@ -221,6 +199,27 @@ export const parseRunsOf = <Self, Coverage>(kind: {
       ...lastRun,
       read: (rows: ReadonlyArray<Rows>) => onWorkflow(lastRun.read(rows)),
     },
+    // The last run and the last finished one.
+    lastRuns: {
+      ...lastRuns,
+      read: (rows: ReadonlyArray<Rows>) => onWorkflow(lastRuns.read(rows)),
+    },
+    // The runs started in the 30 days to `now`, newest first.
+    recent: (now: DateTime.Utc) => {
+      const recent = recentRunsRead(source, now)
+      return {
+        ...recent,
+        read: (rows: ReadonlyArray<Rows>) => onWorkflow(recent.read(rows)),
+      }
+    },
+    // The run with `id`, for the day log to open: undefined without one.
+    byId: (id: RunId) => {
+      const one = runRead(source, id)
+      return {
+        ...one,
+        read: (rows: ReadonlyArray<Rows>) => onWorkflow(one.read(rows)),
+      }
+    },
     start: (id: RunId, trigger: ParseTrigger) =>
       onWorkflow(startRunOf(source, id, trigger)),
     // What each cron firing runs: one run a day, named after its scheduled
@@ -230,4 +229,4 @@ export const parseRunsOf = <Self, Coverage>(kind: {
   }
 }
 
-export type ParseRuns<Self> = ReturnType<typeof parseRunsOf<Self, unknown>>
+export type ParseRuns<Self> = ReturnType<typeof parseRunsOf<Self>>

@@ -1,10 +1,11 @@
 // A parse run's last run card (../../../server/holdings/parse-runs.ts), with
-// Parse now. Every kind of parse run shows the same card; the kind passes its
-// title, its Parse now server function and its schedule.
+// Parse now. The kind passes its title,
+// its Parse now server function and its schedule.
 import { IconFileAnalytics } from "@tabler/icons-react"
 import { Effect } from "effect"
 
 import { count } from "@/lib/format"
+import type { RunId } from "@/server/archive/run"
 import type { RunView } from "@/server/archive/run-view"
 import type { ParseRunResult } from "@/server/holdings/parse-run-result"
 
@@ -15,12 +16,8 @@ import {
 } from "./last-run-card"
 import { Callout, Note, NoteItem, NoteList } from "./notes"
 
-// What a kind parses a report of: a month, or the above-5% kind's trading
-// day.
-type Unit = "month" | "day"
-
-// The months or days a partial run couldn't parse, each with why.
-function Failures({ result, unit }: { result: ParseRunResult; unit: Unit }) {
+// The months a partial run couldn't parse, each with why.
+function ParseFailures({ result }: { result: ParseRunResult }) {
   const { parseFailures } = result
   if (parseFailures.length === 0) return null
   return (
@@ -29,8 +26,8 @@ function Failures({ result, unit }: { result: ParseRunResult; unit: Unit }) {
         lead={Effect.runSync(
           count(
             parseFailures.length,
-            `${unit} could not be parsed.`,
-            `${unit}s could not be parsed.`
+            "month could not be parsed.",
+            "months could not be parsed."
           )
         )}
       >
@@ -58,7 +55,6 @@ export function ParseRunCard({
   nextParseRun,
   now,
   frame = "card",
-  unit = "month",
 }: {
   // As "Last parse run".
   title: string
@@ -66,7 +62,7 @@ export function ParseRunCard({
   emptyMessage: string
   lastParseRun: RunView<ParseRunResult> | undefined
   // The kind's Parse now server function.
-  parseNow: () => Promise<{ readonly id: string }>
+  parseNow: () => Promise<{ readonly id: RunId }>
   // When its cron starts a run, as "11:00 WIB".
   times: string
   nextParseRun: string
@@ -74,7 +70,6 @@ export function ParseRunCard({
   now: string
   // A ledger row's action is secondary: the ledger holds several.
   frame?: RunFrame
-  unit?: Unit
 }) {
   const result = lastParseRun?.result
   return (
@@ -89,7 +84,7 @@ export function ParseRunCard({
           : [
               {
                 value: result.monthsParsed,
-                label: unit === "day" ? "Days parsed" : "Months parsed",
+                label: "Months parsed",
               },
               {
                 value: result.parseFailures.length,
@@ -98,9 +93,7 @@ export function ParseRunCard({
               },
             ]
       }
-      details={
-        result === undefined ? null : <Failures result={result} unit={unit} />
-      }
+      details={result === undefined ? null : <ParseFailures result={result} />}
       actions={
         <RunArchiveButton
           inProgress={lastParseRun?.inProgress ?? false}

@@ -3,8 +3,9 @@
 // and the last run the page shows. Spec apinrdw/kumora#303, "Starting a
 // run", and #659. Each archive passes its ArchiveSource (run.ts) and
 // provides its own ArchiveBucket, for the cutover import (run-import.ts), and
-// its own ArchiveWorkflow. Its page parts (`lastRunRead`, `latestRunWhereRead`)
-// and their statements are plain functions, not Effects, as reportIndexOf
+// its own ArchiveWorkflow. Its page parts (`lastRunRead`, `runRead`,
+// `lastRunsRead`, `lastRecordedRead`, `latestRunWhereRead`) and their
+// statements are plain functions, not Effects, as reportIndexOf
 // (report-index.ts) is: each archive builds them once at module load, and
 // they only return a part (page-read.ts), whose `read` is the Effect.
 import { DateTime, Effect, Schema } from "effect"
@@ -28,14 +29,16 @@ import {
   decodeRuns,
   kindParams,
   lastRunStatement,
+  finishedRunsStatement,
   OF_KIND,
   RUN_COLUMNS,
   runRow,
+  runsBeforeStatement,
   runStatement,
   triggerRunsStatement,
   writeRunRow,
 } from "./run-rows.ts"
-import { isInProgress, viewRun } from "./run-view.ts"
+import { isInProgress, type RunView, viewRun } from "./run-view.ts"
 import {
   ArchiveWorkflow,
   DuplicateRunId,
@@ -55,7 +58,7 @@ class RunInProgress extends Schema.TaggedError<RunInProgress>()(
 const judgeLatest = <
   Trigger extends string,
   Summary extends RunSummaryBase,
-  RunRecord extends RunBase & Summary,
+  RunRecord extends RunBase,
 >(
   source: ArchiveSource<Trigger, Summary, RunRecord>,
   rows: Rows
@@ -68,37 +71,99 @@ const judgeLatest = <
     return { result, inProgress: yield* isInProgress(result, instance, now) }
   })
 
+// `result` as an admin page shows it, judged against its Workflow instance's
+// status, which only a record that still says running needs.
+const judged = <RunRecord extends RunBase>(result: RunRecord) =>
+  Effect.gen(function* () {
+    const instance =
+      result.outcome === "running"
+        ? yield* (yield* ArchiveWorkflow).status(result.id)
+        : undefined
+    return yield* viewRun(
+      result,
+      instance,
+      DateTime.toEpochMillis(yield* DateTime.now)
+    )
+  })
+
+// The one run `statement` selects, judged as the admin page shows it:
+// undefined without one.
+const viewedRunRead = <
+  Trigger extends string,
+  Summary extends RunSummaryBase,
+  RunRecord extends RunBase,
+>(
+  source: ArchiveSource<Trigger, Summary, RunRecord>,
+  statement: Statement
+) => ({
+  kinds: [importedKind(source)],
+  statements: [statement],
+  read: ([rows = []]: ReadonlyArray<Rows>) =>
+    Effect.gen(function* () {
+      const result = yield* decodeRun(source.result, rows)
+      return result === undefined ? undefined : yield* judged(result)
+    }),
+})
+
 // The last run, for the admin page: undefined before any run.
 export const lastRunRead = <
   Trigger extends string,
   Summary extends RunSummaryBase,
-  RunRecord extends RunBase & Summary,
+  RunRecord extends RunBase,
 >(
   source: ArchiveSource<Trigger, Summary, RunRecord>
-) => ({
-  kinds: [importedKind(source)],
-  statements: [lastRunStatement(source)],
-  read: ([rows = []]: ReadonlyArray<Rows>) =>
-    Effect.gen(function* () {
-      const result = yield* decodeRun(source.result, rows)
-      if (result === undefined) return undefined
-      // Only a record that still says running needs its instance's status.
-      const instance =
-        result.outcome === "running"
-          ? yield* (yield* ArchiveWorkflow).status(result.id)
-          : undefined
-      return yield* viewRun(
-        result,
-        instance,
-        DateTime.toEpochMillis(yield* DateTime.now)
-      )
-    }),
-})
+) => viewedRunRead(source, lastRunStatement(source))
 
-// Rows read at a time while looking for the newest run `accept` takes: the
-// newest, and the one before should the newest still run, as one run of a
-// kind runs at a time. Each row holds a whole record, and a page rides in
-// the admin page's batch with every other kind's.
+// The run with `id`, for a day log to open: undefined when the kind has none.
+export const runRead = <
+  Trigger extends string,
+  Summary extends RunSummaryBase,
+  RunRecord extends RunBase,
+>(
+  source: ArchiveSource<Trigger, Summary, RunRecord>,
+  id: RunId
+) => viewedRunRead(source, runStatement(source, id))
+
+// The last run and the last finished one, each undefined when there is none:
+// the same run unless the last is in progress. A run that ended without its
+// summary finished as failed, though its record says running.
+export interface LastRuns<RunRecord extends RunBase> {
+  readonly last: RunView<RunRecord> | undefined
+  readonly lastFinished: RunView<RunRecord> | undefined
+}
+
+export const lastRunsRead = <
+  Trigger extends string,
+  Summary extends RunSummaryBase,
+  RunRecord extends RunBase,
+>(
+  source: ArchiveSource<Trigger, Summary, RunRecord>
+) => {
+  const lastRun = lastRunRead(source)
+  return {
+    kinds: lastRun.kinds,
+    statements: [...lastRun.statements, runsBeforeStatement(source)],
+    read: ([latest = [], before = []]: ReadonlyArray<Rows>) =>
+      Effect.gen(function* () {
+        const last = yield* lastRun.read([latest])
+        const finished = (view: RunView<RunRecord>) =>
+          view.result.outcome !== "running"
+        const lastFinished =
+          last !== undefined && finished(last)
+            ? last
+            : (yield* Effect.forEach(
+                yield* decodeRuns(source.result, before),
+                judged
+              )).find(finished)
+        return { last, lastFinished } satisfies LastRuns<RunRecord>
+      }),
+  }
+}
+
+// Rows read at a time while looking for the newest run a reader takes: the
+// newest, and the one before should the newest be passed over. Each row
+// holds a whole record, and a page rides in the admin page's batch with
+// every other kind's.
 // Decision: ArchiveDb is the source of truth for runs
 // (apps/dashboard/docs/adr/0128-archivedb-is-the-source-of-truth-for-runs.md)
 const PAGE_ROWS = 2
@@ -119,7 +184,7 @@ const triggerPage = <Trigger extends string>(
 export const latestRunWhereRead = <
   Trigger extends string,
   Summary extends RunSummaryBase,
-  RunRecord extends RunBase & Summary,
+  RunRecord extends RunBase,
   Kept extends Trigger,
 >(
   source: ArchiveSource<Trigger, Summary, RunRecord> & {
@@ -148,6 +213,38 @@ export const latestRunWhereRead = <
     }),
 })
 
+// The newest run whose record says it finished, undefined when none does: a
+// run that is in progress, or died unrecorded, is passed over for the one
+// before it, and so is a record that no longer decodes. It reads the rows
+// lastRunsRead does. A batch of its own follows only when no run before the
+// last decodes.
+export const lastRecordedRead = <
+  Trigger extends string,
+  Summary extends RunSummaryBase,
+  RunRecord extends RunBase,
+>(
+  source: ArchiveSource<Trigger, Summary, RunRecord>
+) => ({
+  kinds: [importedKind(source)],
+  statements: [lastRunStatement(source), runsBeforeStatement(source)],
+  read: ([latest = [], before = []]: ReadonlyArray<Rows>) =>
+    Effect.gen(function* () {
+      const finishedOf = (rows: Rows) =>
+        Effect.map(decodeRuns(source.result, rows), (runs) =>
+          runs.find(({ outcome }) => outcome !== "running")
+        )
+      const newest = yield* finishedOf([...latest, ...before])
+      if (newest !== undefined || before.length === 0) return newest
+      for (let offset = 0; ; offset += PAGE_ROWS) {
+        const [rows = []] = yield* (yield* ArchiveDb).batch([
+          finishedRunsStatement(source, { offset, limit: PAGE_ROWS }),
+        ])
+        const older = yield* finishedOf(rows)
+        if (older !== undefined || rows.length < PAGE_ROWS) return older
+      }
+    }),
+})
+
 // Claims lost to other starts before a start gives up. Each loss is to a
 // start that claimed after this one judged the holder, so losing again
 // means that start's run ended before this one judged it in turn.
@@ -164,7 +261,7 @@ const CLAIM_ATTEMPTS = 3
 const claim = <
   Trigger extends string,
   Summary extends RunSummaryBase,
-  RunRecord extends RunBase & Summary,
+  RunRecord extends RunBase,
 >(
   source: ArchiveSource<Trigger, Summary, RunRecord>,
   running: RunRecord,
@@ -249,7 +346,7 @@ const lostClaim = <RunRecord extends RunBase>(
 export const startRunOf = <
   Trigger extends string,
   Summary extends RunSummaryBase,
-  RunRecord extends RunBase & Summary,
+  RunRecord extends RunBase,
 >(
   source: ArchiveSource<Trigger, Summary, RunRecord>,
   id: RunId,
@@ -292,7 +389,7 @@ export const startRunOf = <
 export const scheduledRun = <
   Trigger extends string,
   Summary extends RunSummaryBase,
-  RunRecord extends RunBase & Summary,
+  RunRecord extends RunBase,
 >(
   source: ArchiveSource<Trigger | "cron", Summary, RunRecord>,
   scheduledTime: number
