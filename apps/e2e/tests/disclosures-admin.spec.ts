@@ -1274,11 +1274,11 @@ test.describe("an admin's disclosure run history", () => {
       for (const card of [
         backfill,
         recent,
-        jobs,
-        reports,
         months,
         log,
         unavailable,
+        jobs,
+        reports,
       ])
         places.push(await place(card))
       const [one] = places

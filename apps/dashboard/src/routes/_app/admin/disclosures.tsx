@@ -144,11 +144,6 @@ function DisclosuresPage() {
               readAt={now}
               readDay={readDay}
             />
-            <DisclosureOtherJobs
-              registerReportRun={registerReportRun}
-              now={now}
-            />
-            <RegisterReportCoverageCard coverage={registerReports.coverage} />
           </>
         }
         months={
@@ -178,11 +173,18 @@ function DisclosuresPage() {
           />
         }
         foot={
-          <DisclosureUnavailableCard
-            unavailable={unavailable}
-            inProgress={inProgress}
-            retry={retry}
-          />
+          <>
+            <DisclosureUnavailableCard
+              unavailable={unavailable}
+              inProgress={inProgress}
+              retry={retry}
+            />
+            <DisclosureOtherJobs
+              registerReportRun={registerReportRun}
+              now={now}
+            />
+            <RegisterReportCoverageCard coverage={registerReports.coverage} />
+          </>
         }
       />
     </div>
