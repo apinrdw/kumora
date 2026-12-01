@@ -199,6 +199,19 @@ describe("the last 7 days", () => {
     expect(bars(/Nov 28/)).toEqual([])
   })
 
+  test("color red only what a failed run stored, of a slot with others", async () => {
+    await mount(answer, {
+      runs: [
+        run("2026-12-01T03:20:00.000Z", "failed", 10),
+        run("2026-12-01T03:15:00.000Z", "complete", 30),
+      ],
+    })
+    const [bar] = bars(/^Today/)
+    expect(bar).toMatchObject({ slot: 41, failed: true, height: 24 })
+    const red = row(/^Today/).querySelector("[data-failed-part]")
+    expect(red?.getAttribute("height")).toBe("6")
+  })
+
   test("say what the tallest bar stored, and that only Production has a schedule", async () => {
     await mount()
     expect(container.textContent).toContain("The tallest stored 40 attachments")

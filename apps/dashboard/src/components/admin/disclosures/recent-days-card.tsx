@@ -42,8 +42,8 @@ const HEIGHT = 24
 const LOWEST = 2
 
 // A bar per slot a run started in, on one scale for every day: `most` is the
-// tallest. A failed slot's is red on a ground of the full height, so it
-// differs in shape as well as color. The row's label says the same in words.
+// tallest. What failed runs stored is red, and their slot has a ground of the
+// full height, so it differs in shape as well as color. The row's label says the same in words.
 function RunBars({
   slots,
   most,
@@ -68,12 +68,17 @@ function RunBars({
           className="fill-grid"
         />
       ))}
-      {slots.map(({ slot, stored, failed }) => {
-        const height =
-          most === 0 ? LOWEST : Math.max(LOWEST, (stored / most) * HEIGHT)
+      {slots.map(({ slot, stored, failedStored }) => {
+        const bar = (attachments: number) => {
+          const height =
+            most === 0
+              ? LOWEST
+              : Math.max(LOWEST, (attachments / most) * HEIGHT)
+          return { x: slot, y: HEIGHT - height, width: 0.75, height }
+        }
         return (
           <g key={slot}>
-            {failed && (
+            {failedStored !== null && (
               <rect
                 x={slot}
                 width={0.75}
@@ -83,13 +88,17 @@ function RunBars({
             )}
             <rect
               data-slot-of-day={slot}
-              data-outcome={failed ? "failed" : "ended"}
-              x={slot}
-              y={HEIGHT - height}
-              width={0.75}
-              height={height}
-              className={failed ? "fill-down" : "fill-volume"}
+              data-outcome={failedStored === null ? "ended" : "failed"}
+              {...bar(stored)}
+              className="fill-volume"
             />
+            {failedStored !== null && (
+              <rect
+                data-failed-part
+                {...bar(failedStored)}
+                className="fill-down"
+              />
+            )}
           </g>
         )
       })}
@@ -264,7 +273,7 @@ export function DisclosureRecentDaysCard({
           className="flex w-full max-w-none flex-col divide-y divide-border border-0"
         >
           {recent.map((day) => (
-            <AccordionItem key={day.date} value={day.date} className="border-0">
+            <AccordionItem key={day.date} value={day.date}>
               <AccordionHeader className="m-0">
                 <DayRow day={day} most={most} />
               </AccordionHeader>

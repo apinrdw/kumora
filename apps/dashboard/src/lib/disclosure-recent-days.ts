@@ -17,10 +17,10 @@ export const DAY_SLOTS = (24 * 60 * 60 * 1000) / DISCLOSURE_EVERY_MS
 // The runs of one slot, the first slot starting at midnight WIB.
 export interface RunSlot {
   readonly slot: number
-  // Attachments they stored.
+  // Attachments they stored, and those of them its failed runs stored: null
+  // when none failed.
   readonly stored: number
-  // Whether one of them failed.
-  readonly failed: boolean
+  readonly failedStored: number | null
 }
 
 export interface RecentDay {
@@ -61,10 +61,14 @@ const slotsOf = Effect.fnUntraced(function* (
       (Date.parse(startedAt) - start) / DISCLOSURE_EVERY_MS
     )
     const held = slots.get(slot)
+    const failedStored = held?.failedStored ?? null
     slots.set(slot, {
       slot,
       stored: (held?.stored ?? 0) + attachmentsStored,
-      failed: held?.failed === true || outcome === "failed",
+      failedStored:
+        outcome === "failed"
+          ? (failedStored ?? 0) + attachmentsStored
+          : failedStored,
     })
   }
   return [...slots.values()].sort((a, b) => a.slot - b.slot)
