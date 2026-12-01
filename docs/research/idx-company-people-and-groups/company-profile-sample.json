@@ -1,0 +1,82 @@
+{
+  "_source": "IDX, https://www.idx.id/primary/ListedCompany/GetCompanyProfilesDetail?KodeEmiten=<code>&language=id-id, read 2026-12-01. Trimmed: company, secretary, audit committee, auditor, dividend and bond lists dropped, and rows cut to holders of 1% or more.",
+  "BYAN": {
+    "Direktur": [
+      {
+        "Nama": "Dato' Dr. Low Tuck Kwong",
+        "Jabatan": "DIREKTUR UTAMA",
+        "Afiliasi": true
+      },
+      {
+        "Nama": "Jenny Quantero",
+        "Jabatan": "DIREKTUR",
+        "Afiliasi": true
+      }
+    ],
+    "Komisaris": [],
+    "PemegangSaham": [
+      {
+        "Jumlah": 3333380000.0,
+        "Kategori": "Lebih dari 5%",
+        "Nama": "PT SUMBER SURYADANA PRIMA",
+        "Pengendali": false,
+        "Persentase": 10.0
+      },
+      {
+        "Jumlah": 994975000.0,
+        "Kategori": "Direksi",
+        "Nama": "JENNY QUANTERO",
+        "Pengendali": false,
+        "Persentase": 2.985
+      },
+      {
+        "Jumlah": 2766667800.0,
+        "Kategori": "Direksi",
+        "Nama": "DATO'            DR LOW TUCK KWONG",
+        "Pengendali": true,
+        "Persentase": 8.3
+      }
+    ]
+  },
+  "CUAN": {
+    "AnakPerusahaan": [
+      {
+        "BidangUsaha": "Aktivitas penunjang pertambangan dan penggalian lainnya\r\n",
+        "JumlahAset": 222532.0,
+        "Lokasi": "Jakarta",
+        "MataUang": "USD",
+        "Nama": "PT Kreasi Jasa Persada\r\n",
+        "Persentase": 100.0,
+        "Satuan": "RIBUAN",
+        "StatusOperasi": "Belum",
+        "TahunKomersil": ""
+      }
+    ]
+  },
+  "TLKM": {
+    "AnakPerusahaan": [
+      {
+        "BidangUsaha": "Penyewaan menara telekomunikasi dan jasa telekomunikasi lainnya",
+        "JumlahAset": 56790.0,
+        "Lokasi": "Jakarta",
+        "MataUang": "IDR",
+        "Nama": "PT Dayamitra Telekomunikasi Tbk.",
+        "Persentase": 72.0,
+        "Satuan": "MILYARAN",
+        "StatusOperasi": "Aktif",
+        "TahunKomersil": "1995"
+      },
+      {
+        "BidangUsaha": "Penyewaan menara telekomunikasi dan jasa telekomunikasi lainnya",
+        "JumlahAset": 57010.0,
+        "Lokasi": "Jakarta",
+        "MataUang": "IDR",
+        "Nama": "PT Dayamitra Telekomunikasi Tbk.",
+        "Persentase": 72.0,
+        "Satuan": "MILYARAN",
+        "StatusOperasi": "Aktif",
+        "TahunKomersil": "1995"
+      }
+    ]
+  }
+}
