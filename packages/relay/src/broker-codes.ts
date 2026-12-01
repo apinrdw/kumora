@@ -176,12 +176,17 @@ export const batchRow = (
         : [number, codes]
   )
 
-// The day's trades holding order numbers from each site, and the Stockbit
-// rows whose order numbers differed from Ajaib's held ones.
+// The day's trades by the site whose order numbers are kept, the trades the
+// two sites differed on, and how many of those keep Stockbit's: `corrected`,
+// which a status or stored fact from before it leaves out.
+//
+// Decision: Stockbit's order numbers stand where the two sites differ
+// (packages/relay/docs/adr/0028-stockbit-s-order-numbers-stand-where-the-two-sites-differ.md)
 export const OrderNumberCounts = Schema.Struct({
   ajaib: Schema.Int,
   stockbit: Schema.Int,
   differences: Schema.Int,
+  corrected: Schema.Int.pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),
 })
 export type OrderNumberCounts = typeof OrderNumberCounts.Type
 
@@ -190,6 +195,7 @@ export const NO_ORDER_NUMBERS: OrderNumberCounts = {
   ajaib: 0,
   stockbit: 0,
   differences: 0,
+  corrected: 0,
 }
 
 // The day's cross-check: Ajaib supplied nothing, so Stockbit's copy has
@@ -219,9 +225,8 @@ export const MISSING_RANGES = 1_000
 // `missing` lists the first MISSING_RANGES ranges of them past the GET's
 // `after`, clipped to start after it. `complete` is n known and none
 // missing. `sources` counts the kept codes each site supplied, and
-// `orderNumbers` the trades holding order numbers from each site and the
-// Stockbit rows that disagreed with Ajaib's; order numbers never decide
-// `complete` or `missing`.
+// `orderNumbers` is OrderNumberCounts; order numbers never decide `complete`
+// or `missing`.
 const BrokerCodesStatus = Schema.Struct({
   version: Schema.Literal(BrokerCodesProtocolVersion),
   day: WibDate,

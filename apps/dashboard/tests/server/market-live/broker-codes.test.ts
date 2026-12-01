@@ -568,7 +568,7 @@ describe("a day's order numbers", () => {
   const HOPE_8801 = orders(276_574, 79_327)
 
   it.effect(
-    "Ajaib's stand: Stockbit's agreeing marks both, differing counts one difference, and fills a trade Ajaib's lack",
+    "Stockbit's agreeing marks both, differing replaces Ajaib's and counts one corrected difference, and fills a trade Ajaib's lack",
     () =>
       Effect.gen(function* () {
         const day = yield* tradingDay()
@@ -581,6 +581,7 @@ describe("a day's order numbers", () => {
           ajaib: 2,
           stockbit: 0,
           differences: 0,
+          corrected: 0,
         })
         const stockbit = [
           [1, YP_CC, FIELDS, HOPE_8799],
@@ -588,7 +589,7 @@ describe("a day's order numbers", () => {
           [3, YP_CC, FIELDS, HOPE_8801],
         ] as const
         yield* day.post("Stockbit", stockbit)
-        const counts = { ajaib: 2, stockbit: 1, differences: 1 }
+        const counts = { ajaib: 1, stockbit: 2, differences: 1, corrected: 1 }
         assert.deepStrictEqual(yield* day.orderNumbers, counts)
         assert.deepStrictEqual(
           yield* day.heldOrders(1),
@@ -596,7 +597,7 @@ describe("a day's order numbers", () => {
         )
         assert.deepStrictEqual(
           yield* day.heldOrders(2),
-          Option.some({ orders: HOPE_8800, source: "Ajaib" as const })
+          Option.some({ orders: HOPE_8801, source: "Stockbit" as const })
         )
         assert.deepStrictEqual(
           yield* day.heldOrders(3),
@@ -613,7 +614,7 @@ describe("a day's order numbers", () => {
   )
 
   it.effect(
-    "Ajaib's replace Stockbit's, counting a difference when they differ",
+    "Ajaib's never replace Stockbit's, counting a corrected difference when they differ, however often they are sent",
     () =>
       Effect.gen(function* () {
         const day = yield* tradingDay()
@@ -626,15 +627,102 @@ describe("a day's order numbers", () => {
           [2, YP_CC, null, HOPE_8800],
         ])
         assert.deepStrictEqual(yield* day.orderNumbers, {
-          ajaib: 2,
-          stockbit: 0,
+          ajaib: 1,
+          stockbit: 1,
           differences: 1,
+          corrected: 1,
         })
         assert.deepStrictEqual(
           yield* day.heldOrders(2),
-          Option.some({ orders: HOPE_8800, source: "Ajaib" as const })
+          Option.some({ orders: HOPE_8801, source: "Stockbit" as const })
         )
+        const before = yield* day.statusText
+        yield* day.post("Ajaib", [[2, YP_CC, null, HOPE_8800]])
+        assert.strictEqual(yield* day.statusText, before)
+
+        // Ajaib's differing from an agreed copy leaves Stockbit's, and
+        // agreeing again clears the difference.
+        yield* day.post("Ajaib", [[1, YP_CC, null, HOPE_8800]])
+        assert.deepStrictEqual(
+          yield* day.heldOrders(1),
+          Option.some({ orders: HOPE_8799, source: "Stockbit" as const })
+        )
+        yield* day.post("Ajaib", [
+          [1, YP_CC, null, HOPE_8799],
+          [2, YP_CC, null, HOPE_8801],
+        ])
+        assert.deepStrictEqual(yield* day.orderNumbers, {
+          ajaib: 2,
+          stockbit: 0,
+          differences: 0,
+          corrected: 0,
+        })
       })
+  )
+
+  // A day walked while Ajaib's stood: its fact has no `corrected`, and its
+  // differing trade a `D` record of Ajaib's.
+  it.effect("a Stockbit row corrects a difference Ajaib's once stood in", () =>
+    Effect.gen(function* () {
+      const sql = memorySql()
+      const day = yield* tradingDay({ sql })
+      yield* day.post("Ajaib", [
+        [1, YP_CC, null, HOPE_8800],
+        [2, YP_CC, null, HOPE_8800],
+      ])
+      const [row] = sql.exec("SELECT orders FROM order_number_chunks")
+      const records = new Uint8Array(row!.orders as Uint8Array)
+      records[8] = "D".charCodeAt(0)
+      records[17] = "D".charCodeAt(0)
+      sql.exec("UPDATE order_number_chunks SET orders = ?", records)
+      sql.exec(
+        "UPDATE facts SET value = ? WHERE key = 'order-numbers'",
+        JSON.stringify({ ajaib: 2, stockbit: 0, differences: 2 })
+      )
+      assert.deepStrictEqual(yield* day.orderNumbers, {
+        ajaib: 2,
+        stockbit: 0,
+        differences: 2,
+        corrected: 0,
+      })
+      yield* day.post("Ajaib", [[1, YP_CC, null, HOPE_8800]])
+      assert.strictEqual((yield* day.orderNumbers).differences, 2)
+      yield* day.post("Stockbit", [
+        [1, YP_CC, FIELDS, HOPE_8801],
+        [2, YP_CC, FIELDS, HOPE_8800],
+      ])
+      assert.deepStrictEqual(yield* day.orderNumbers, {
+        ajaib: 1,
+        stockbit: 1,
+        differences: 1,
+        corrected: 1,
+      })
+      assert.deepStrictEqual(
+        yield* day.heldOrders(1),
+        Option.some({ orders: HOPE_8801, source: "Stockbit" as const })
+      )
+    })
+  )
+
+  it.effect("Stockbit's newest replaces an agreed or corrected copy", () =>
+    Effect.gen(function* () {
+      const day = yield* tradingDay()
+      yield* day.post("Ajaib", [[1, YP_CC, null, HOPE_8799]])
+      yield* day.post("Stockbit", [[1, YP_CC, FIELDS, HOPE_8799]])
+      for (const newest of [HOPE_8800, HOPE_8801]) {
+        yield* day.post("Stockbit", [[1, YP_CC, FIELDS, newest]])
+        assert.deepStrictEqual(
+          yield* day.heldOrders(1),
+          Option.some({ orders: newest, source: "Stockbit" as const })
+        )
+        assert.deepStrictEqual(yield* day.orderNumbers, {
+          ajaib: 0,
+          stockbit: 1,
+          differences: 1,
+          corrected: 1,
+        })
+      }
+    })
   )
 
   it.effect(
@@ -664,6 +752,7 @@ describe("a day's order numbers", () => {
           ajaib: 0,
           stockbit: 2,
           differences: 0,
+          corrected: 0,
         })
       })
   )
@@ -685,6 +774,7 @@ describe("a day's order numbers", () => {
           ajaib: 0,
           stockbit: 0,
           differences: 0,
+          corrected: 0,
         })
         assert.isTrue(Option.isNone(yield* day.heldOrders(1)))
 
@@ -704,7 +794,7 @@ describe("a day's held order numbers page", () => {
   ]
 
   it.effect(
-    "answers each held trade with its source's letter: a D record carries Ajaib's numbers, Stockbit's not being kept",
+    "answers each held trade with its source's letter: a C record carries Stockbit's numbers, Ajaib's not being kept",
     () =>
       Effect.gen(function* () {
         const day = yield* tradingDay()
@@ -728,7 +818,7 @@ describe("a day's held order numbers page", () => {
             next: null,
             rows: [
               [1, 276_574, 53_352, "B"],
-              [2, 276_574, 125_666, "D"],
+              [2, 276_574, 79_327, "C"],
               [3, 276_574, 79_327, "S"],
               [4, 11, 12, "A"],
             ],

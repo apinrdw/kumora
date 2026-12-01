@@ -115,18 +115,26 @@ const crossCheckLabel = Effect.fnUntraced(function* (
   return `${yield* count(crossCheck.differences)} differences`
 })
 
-// The trades holding order numbers from each site and how many of
-// Stockbit's differed, as "1,311 from Ajaib, 23 from Stockbit, 4 differ";
-// blank for a day holding none, as every day recorded before them.
+// The trades holding order numbers from each site and how many the two
+// differed on, as "1,311 from Ajaib, 23 from Stockbit, 4 differ, Stockbit's
+// kept", or "4 differ, 3 corrected" while some keep Ajaib's; blank for a day
+// holding none, as every day recorded before them.
 const orderNumbersLabel = Effect.fnUntraced(function* ({
   ajaib,
   stockbit,
   differences,
+  corrected,
 }: BrokerCodesStatus["orderNumbers"]) {
   const parts: Array<string> = []
   if (ajaib > 0) parts.push(`${yield* count(ajaib)} from Ajaib`)
   if (stockbit > 0) parts.push(`${yield* count(stockbit)} from Stockbit`)
   if (differences > 0) parts.push(`${yield* count(differences)} differ`)
+  if (corrected > 0)
+    parts.push(
+      corrected === differences
+        ? `${siteNames.stockbit}'s kept`
+        : `${yield* count(corrected)} corrected`
+    )
   return parts.join(", ")
 })
 
