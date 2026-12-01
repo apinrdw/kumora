@@ -196,7 +196,8 @@ export default defineConfig({
     ],
     // Overrides replace a rule's root options, they don't merge, so every
     // override that sets no-restricted-imports restates the root paths and
-    // patterns. scripts/check-oxlint-overrides.mts fails when one is missing.
+    // patterns, and one that sets a rule an earlier override set restates its
+    // bans. scripts/check-oxlint-overrides.mts fails when one is missing.
     // Decision: packages/ui/src is in no lint override, so shadcn output lints as is
     // (docs/adr/0012-shadcn-output-in-packages-ui-lints-unedited.md)
     overrides: [

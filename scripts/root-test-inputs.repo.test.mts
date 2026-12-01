@@ -119,28 +119,31 @@ const taskInputs = Effect.fnUntraced(function* (task: string) {
   return new Set(Object.keys(planned?.inputs ?? {}))
 })
 
+// Each file the tests read, with what reads it.
 const filesRead = Effect.fnUntraced(function* (tests: ReadonlyArray<string>) {
   const fs = yield* FileSystem.FileSystem
   const root = yield* repoRoot
   const tools = yield* toolReads
-  const read = new Set(
-    (yield* fs.readDirectory(root)).filter((name) =>
-      /^vitest\.config\.[cm]?[jt]s$/.test(name)
-    )
+  const read = new Map<string, string>(
+    (yield* fs.readDirectory(root))
+      .filter((name) => /^vitest\.config\.[cm]?[jt]s$/.test(name))
+      .map((name) => [name, "the root Vitest config"])
   )
   assert.isAbove(read.size, 0, "found the root Vitest config")
   for (const test of tests) {
     const modules = yield* importedModules(root, test)
     for (const [module, source] of modules) {
-      read.add(module)
+      read.set(module, `imported by ${test}`)
       for (const [, tool] of source.matchAll(spawned))
         if (scratchSpawns[module] !== tool)
-          for (const file of tools[tool as string] ?? []) read.add(file)
+          for (const file of tools[tool as string] ?? [])
+            if (!read.has(file)) read.set(file, `"${tool}" in ${module}`)
     }
     // A module in scripts/lib resolves `../` from there, so only the test's
     // own reads by path are taken.
     for (const [, target] of (modules.get(test) ?? "").matchAll(repoRead))
-      for (const file of yield* filesAt(root, target as string)) read.add(file)
+      for (const file of yield* filesAt(root, target as string))
+        read.set(file, `opened by ${test}`)
   }
   return read
 })
@@ -168,7 +171,10 @@ layer(NodeServices.layer)("root test inputs", (it) => {
         assert.isAbove(tests.length, 0, `${task} runs a test`)
         const read = yield* filesRead(tests)
         assert.deepStrictEqual(
-          [...read].filter((file) => !inputs.has(file)).sort(),
+          [...read]
+            .filter(([file]) => !inputs.has(file))
+            .map(([file, why]) => `${file} (${why})`)
+            .sort(),
           []
         )
       })
