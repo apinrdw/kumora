@@ -111,6 +111,32 @@ function Paths<Row extends { readonly disclosure: string; path: string }>({
   )
 }
 
+// What failed of a waiting attachment: its download, storing it, or both.
+function WaitingReasons({
+  firstFailedAt,
+  lastError,
+  storageFirstFailedAt,
+  storageError,
+}: DisclosureDayDetail["waitingAttachments"][number]) {
+  if (firstFailedAt === null && storageFirstFailedAt === null)
+    return <span className="text-secondary-text">Waits to be downloaded</span>
+  return (
+    <>
+      {firstFailedAt !== null && (
+        <span className="text-warning break-words">
+          {lastError}, failing since <Instant at={firstFailedAt} />
+        </span>
+      )}
+      {storageFirstFailedAt !== null && (
+        <span className="text-warning break-words">
+          Not stored: {storageError}, failing since{" "}
+          <Instant at={storageFirstFailedAt} />
+        </span>
+      )}
+    </>
+  )
+}
+
 function Detail({ detail }: { detail: DisclosureDayDetail }) {
   const { state } = detail
   return (
@@ -147,15 +173,7 @@ function Detail({ detail }: { detail: DisclosureDayDetail }) {
         total={detail.waiting}
         rows={detail.waitingAttachments}
       >
-        {({ firstFailedAt, lastError }) =>
-          firstFailedAt === null ? (
-            <span className="text-secondary-text">Waits to be downloaded</span>
-          ) : (
-            <span className="text-warning break-words">
-              {lastError}, failing since <Instant at={firstFailedAt} />
-            </span>
-          )
-        }
+        {(row) => <WaitingReasons {...row} />}
       </Paths>
       <Paths
         label="Unavailable attachments"

@@ -94,12 +94,16 @@ const DETAIL: DisclosureDayDetail = {
       path: "/StaticData/a.pdf",
       firstFailedAt: "2025-12-04T03:00:00.000Z",
       lastError: "IDX answered 503",
+      storageFirstFailedAt: null,
+      storageError: null,
     },
     {
       disclosure: DisclosureKey.make("20251203090000-A/1"),
       path: "/StaticData/b.pdf",
       firstFailedAt: null,
       lastError: null,
+      storageFirstFailedAt: null,
+      storageError: null,
     },
   ],
   unavailableAttachments: [
@@ -308,6 +312,48 @@ describe("the months of every disclosure day", () => {
 
     await press(/^3 December 2025/)
     expect(region("3 December 2025")).toBeUndefined()
+  })
+
+  test("say why a waiting attachment couldn't be stored, beside its failed downloads", async () => {
+    const row = {
+      disclosure: DisclosureKey.make("20251203090000-A/1"),
+      storageFirstFailedAt: "2025-12-05T03:00:00.000Z",
+      storageError: "The bucket's put failed",
+    }
+    await mount((date) =>
+      Effect.succeed({
+        ...DETAIL,
+        date,
+        waitingAttachments: [
+          {
+            ...row,
+            path: "/both.pdf",
+            firstFailedAt: "2025-12-04T03:00:00.000Z",
+            lastError: "IDX answered 503",
+          },
+          {
+            ...row,
+            path: "/refused.pdf",
+            firstFailedAt: null,
+            lastError: null,
+          },
+        ],
+      })
+    )
+    await press(/^December 2025/)
+    await press(/^3 December 2025/)
+
+    const items = [
+      ...(region("3 December 2025")?.querySelectorAll(
+        'ul[aria-label="Waiting attachments"] > li'
+      ) ?? []),
+    ].map(({ textContent }) => textContent)
+    const refused =
+      "Not stored: The bucket's put failed, failing since Dec 05, 2025, 10:00 WIB"
+    expect(items[0]).toContain("IDX answered 503, failing since Dec 04, 2025")
+    expect(items[0]).toContain(refused)
+    expect(items[1]).toContain(refused)
+    expect(items[1]).not.toContain("Waits to be downloaded")
   })
 
   test("show only the last day opened, however its reads end", async () => {
