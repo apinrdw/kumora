@@ -9,7 +9,7 @@ import {
 } from "@tanstack/react-router"
 import { WibDate } from "@workspace/relay"
 import { Schema } from "effect"
-import { act, useRef } from "react"
+import { act, useRef, useState } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { renderToString } from "react-dom/server"
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
@@ -22,6 +22,7 @@ import {
   ReportKindsTable,
   type ReportKindRowProps,
 } from "@/components/admin/archive/report-kinds-table"
+import type { DayLogFilter } from "@/lib/day-log"
 import { RunId } from "@/server/archive/run"
 import type { ParseCoverageMonth } from "@/server/holdings/parse-coverage"
 
@@ -87,6 +88,7 @@ function Page() {
   const panes = usePanes(heading)
   const three = panes.three === true
   const grids = useKindGrids<string>()
+  const [filter, setFilter] = useState<DayLogFilter>("all")
   return (
     <>
       <h1 ref={heading} tabIndex={-1}>
@@ -110,6 +112,8 @@ function Page() {
             runs={[RUN]}
             scheduled={[]}
             today={TODAY}
+            filter={filter}
+            onFilter={setFilter}
             detail={() => <p>The run in full</p>}
           />
         }

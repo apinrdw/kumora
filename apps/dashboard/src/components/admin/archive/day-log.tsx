@@ -16,7 +16,7 @@ import { type ReactNode, useState } from "react"
 import { BoundedRows, ROWS_SHOWN } from "@/components/k/bounded-rows"
 import { kFocus } from "@/components/k/styles"
 import {
-  type DayLogFilter,
+  DayLogFilter,
   type DayLogRun,
   type LoggedDay,
   loggedDays,
@@ -29,12 +29,12 @@ import { RETENTION_DAYS } from "@/server/archive/retention"
 import { ArchiveCard, RunStatus } from "./archive-card"
 import { RunEnds } from "./run-ends"
 
-const FILTERS: ReadonlyArray<{ value: DayLogFilter; label: string }> = [
-  { value: "all", label: "All" },
-  { value: "archive", label: "Archive" },
-  { value: "parse", label: "Parse" },
-  { value: "not-complete", label: "Not complete" },
-]
+const FILTER_LABEL = {
+  all: "All",
+  archive: "Archive",
+  parse: "Parse",
+  "not-complete": "Not complete",
+} as const satisfies Record<DayLogFilter, string>
 
 const EMPTY = {
   all: `No run in the past ${RETENTION_DAYS} days.`,
@@ -246,6 +246,8 @@ export function DayLog({
   runs,
   scheduled,
   today,
+  filter,
+  onFilter,
   detail,
 }: {
   // Newest first.
@@ -253,11 +255,13 @@ export function DayLog({
   // Today's runs still to come, the latest first.
   scheduled: ReadonlyArray<ScheduledLogRun>
   today: WibDate
+  // The page's URL holds it.
+  filter: DayLogFilter
+  onFilter: (filter: DayLogFilter) => void
   // What opening a run shows.
   detail: (run: DayLogRun) => ReactNode
 }) {
   const hydrated = useHydrated()
-  const [filter, setFilter] = useState<DayLogFilter>("all")
   const [allDays, setAllDays] = useState(false)
   // The earlier days whose quiet runs show, by date, so they stay open over a
   // filter, over fewer days and when the page reloads its data.
@@ -266,24 +270,28 @@ export function DayLog({
   const [openKeys, setOpenKeys] = useState<ReadonlySet<string>>(new Set())
   // Those opened while they showed: a running one that ends out of the
   // filter, or quiet, keeps its row until the filter changes.
-  const [held, setHeld] = useState(NONE)
-  const days = Effect.runSync(loggedDays(runs, filter, today, held, scheduled))
+  const [held, setHeld] = useState({ filter, keys: NONE })
+  if (held.filter !== filter) {
+    const shown = Effect.runSync(
+      Effect.flatMap(loggedDays(runs, filter, today, NONE, []), shownKeys)
+    )
+    setHeld({
+      filter,
+      keys: new Set([...openKeys].filter((key) => shown.has(key))),
+    })
+  }
+  const days = Effect.runSync(
+    loggedDays(runs, filter, today, held.keys, scheduled)
+  )
   const openRuns: OpenRuns = {
     has: (run) => openKeys.has(Effect.runSync(dayLogKey(run))),
     onOpen: (run, open) => {
       const key = Effect.runSync(dayLogKey(run))
       setOpenKeys(Effect.runSync(toggled(openKeys, key, open)))
       if (open && Effect.runSync(shownKeys(days)).has(key))
-        setHeld(new Set([...held, key]))
+        setHeld({ filter, keys: new Set([...held.keys, key]) })
     },
     detail,
-  }
-  const pick = (next: DayLogFilter) => {
-    const shown = Effect.runSync(
-      Effect.flatMap(loggedDays(runs, next, today, NONE, []), shownKeys)
-    )
-    setFilter(next)
-    setHeld(new Set([...openKeys].filter((key) => shown.has(key))))
   }
   const newest = filter === "all" ? days.slice(0, DAYS_SHOWN) : days
   const older = days.slice(newest.length)
@@ -318,14 +326,16 @@ export function DayLog({
           disabled={!hydrated}
           value={[filter]}
           onValueChange={([picked]) =>
-            pick(FILTERS.find(({ value }) => value === picked)?.value ?? "all")
+            onFilter(
+              DayLogFilter.literals.find((each) => each === picked) ?? "all"
+            )
           }
           className="border-strong inline-flex max-w-full overflow-hidden rounded-sm border p-0"
         >
-          {FILTERS.map(({ value, label }) => (
+          {DayLogFilter.literals.map((each) => (
             <Toggle
-              key={value}
-              value={value}
+              key={each}
+              value={each}
               className={cn(
                 "text-secondary-text hover:bg-elevated border-strong data-pressed:bg-selected m-0 h-8 cursor-pointer rounded-none border-0 bg-transparent px-3 text-[13px] leading-[18px] font-medium not-first:border-l data-pressed:text-foreground",
                 kFocus,
@@ -333,7 +343,7 @@ export function DayLog({
                 "focus-visible:-outline-offset-2"
               )}
             >
-              {label}
+              {FILTER_LABEL[each]}
             </Toggle>
           ))}
         </ToggleGroup>

@@ -2,7 +2,7 @@
 // runs by WIB day, which of a day's runs fold away, and which a filter keeps.
 // Spec apinrdw/kumora#824, "Day log".
 import { type WibDate, wibDateAt } from "@workspace/relay"
-import { DateTime, Effect } from "effect"
+import { DateTime, Effect, Schema } from "effect"
 
 import type { RunId, RunKind, RunOutcome } from "@/server/archive/run"
 
@@ -34,7 +34,13 @@ export interface ScheduledLogRun {
 export const dayLogKey = ({ kind, id }: Pick<DayLogRun, "kind" | "id">) =>
   Effect.succeed(`${kind}/${id}`)
 
-export type DayLogFilter = "all" | "archive" | "parse" | "not-complete"
+export const DayLogFilter = Schema.Literals([
+  "all",
+  "archive",
+  "parse",
+  "not-complete",
+])
+export type DayLogFilter = typeof DayLogFilter.Type
 
 export interface LoggedDay {
   readonly date: WibDate

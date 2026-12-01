@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
-import { act, useState } from "react"
+import { act, type ComponentProps, useEffect, useState } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 
 import { ShareholdingDayLog } from "@/components/admin/shareholding/run-log"
 import { ROWS_SHOWN } from "@/components/k/bounded-rows"
+import type { DayLogFilter } from "@/lib/day-log"
 import { RunId } from "@/server/archive/run"
 import type { LoggedRun, OpenedRun } from "@/server/shareholding/logged-runs"
 import type { ScheduledRuns } from "@/server/shareholding/schedule"
@@ -70,6 +71,14 @@ const quietDay = (date: string): ReadonlyArray<LoggedRun> => [
   archiveRun(`${date}T06:00:00.000Z`),
 ]
 
+// The log as its page holds it, its filter in the URL.
+function Log(
+  log: Omit<ComponentProps<typeof ShareholdingDayLog>, "filter" | "onFilter">
+) {
+  const [filter, setFilter] = useState<DayLogFilter>("all")
+  return <ShareholdingDayLog {...log} filter={filter} onFilter={setFilter} />
+}
+
 let root: Root
 let container: HTMLElement
 beforeEach(() => {
@@ -89,7 +98,7 @@ const show = async (
 ) => {
   runs = shown
   await mountAt(root, "/", () => (
-    <ShareholdingDayLog runs={runs} scheduled={scheduled} now={NOW} />
+    <Log runs={runs} scheduled={scheduled} now={NOW} />
   ))
 }
 
@@ -380,8 +389,10 @@ describe("the day log", () => {
     runs = days
     const Page = () => {
       const [, set] = useState(0)
-      update = () => set((n) => n + 1)
-      return <ShareholdingDayLog runs={runs} scheduled={[]} now={NOW} />
+      useEffect(() => {
+        update = () => set((n) => n + 1)
+      }, [])
+      return <Log runs={runs} scheduled={[]} now={NOW} />
     }
     await mountAt(root, "/", () => <Page />)
     await click("Show all 30 days")
@@ -403,7 +414,7 @@ describe("the day log", () => {
 
   test("server-renders at most the bound of rows over all its days", async () => {
     const html = await renderAt("/", () => (
-      <ShareholdingDayLog
+      <Log
         runs={["2026-12-01", "2026-11-30", "2026-11-29"].flatMap((date) =>
           Array.from({ length: 150 }, (_, at) =>
             archiveRun(
@@ -432,8 +443,10 @@ const follow = async (
   let set = (_: ReadonlyArray<LoggedRun>) => {}
   const Page = () => {
     const [shown, setShown] = useState(first)
-    set = setShown
-    return <ShareholdingDayLog runs={shown} scheduled={[]} now={NOW} />
+    useEffect(() => {
+      set = setShown
+    }, [])
+    return <Log runs={shown} scheduled={[]} now={NOW} />
   }
   await mountAt(root, "/", () => <Page />)
   return (next) => act(async () => set(next))
@@ -706,8 +719,10 @@ describe("opening a run", () => {
     )
     const Page = () => {
       const [, set] = useState(0)
-      update = () => set((n) => n + 1)
-      return <ShareholdingDayLog runs={runs} scheduled={[]} now={NOW} />
+      useEffect(() => {
+        update = () => set((n) => n + 1)
+      }, [])
+      return <Log runs={runs} scheduled={[]} now={NOW} />
     }
     await mountAt(root, "/", () => <Page />)
     await act(async () => row().click())

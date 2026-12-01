@@ -4,7 +4,7 @@ import { wibDateAt } from "@workspace/relay"
 import { DateTime, Effect } from "effect"
 
 import { DayLog } from "@/components/admin/archive/day-log"
-import type { DayLogRun } from "@/lib/day-log"
+import type { DayLogFilter, DayLogRun } from "@/lib/day-log"
 import { count } from "@/lib/format"
 import { PARSED_UNIT } from "@/server/shareholding/kind"
 import { type LoggedRun, PARSED_KIND } from "@/server/shareholding/logged-runs"
@@ -81,11 +81,15 @@ export function ShareholdingDayLog({
   runs,
   scheduled,
   now,
+  filter,
+  onFilter,
 }: {
   runs: ReadonlyArray<LoggedRun>
   scheduled: ReadonlyArray<ScheduledRuns>
   // When the page read the runs, an ISO instant.
   now: string
+  filter: DayLogFilter
+  onFilter: (filter: DayLogFilter) => void
 }) {
   return (
     <DayLog
@@ -95,6 +99,8 @@ export function ShareholdingDayLog({
         at,
       }))}
       today={Effect.runSync(wibDateAt(DateTime.makeUnsafe(now)))}
+      filter={filter}
+      onFilter={onFilter}
       detail={(run) => <ShareholdingRunDetail run={run} />}
     />
   )

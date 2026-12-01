@@ -366,6 +366,7 @@ test.describe.serial("an admin's last archive run", () => {
     await expect(
       log.getByRole("button", { name: "Not complete" })
     ).toHaveAttribute("aria-pressed", "true")
+    await expect(page).toHaveURL(`${SHAREHOLDING}?runs=not-complete`)
     await expect(
       jobRow(page, ABOVE_1).getByRole("button", { name: ABOVE_1, exact: true })
     ).toHaveAttribute("aria-expanded", "true")
@@ -464,9 +465,17 @@ test.describe("an admin's archive history", () => {
     await expect(fold).toHaveAttribute("aria-expanded", "true")
     await expect(row(quiet)).toContainText("Nothing new")
 
-    await log.getByRole("button", { name: "Not complete" }).click()
+    const notComplete = log.getByRole("button", { name: "Not complete" })
+    await notComplete.click()
+    await expect(page).toHaveURL(`${SHAREHOLDING}?runs=not-complete`)
     await expect(row(partial)).toBeVisible()
     await expect(row(failed)).toBeVisible()
+    await expect(row(complete)).toHaveCount(0)
+    // Its URL opens on the same filter.
+    await page.reload()
+    await expect(notComplete).toHaveAttribute("aria-pressed", "true")
+    await expect(notComplete).toBeEnabled()
+    await expect(row(partial)).toBeVisible()
     await expect(row(complete)).toHaveCount(0)
     await log.getByRole("button", { name: "Parse", exact: true }).click()
     await expect(row(parse)).toBeVisible()
@@ -809,6 +818,7 @@ test.describe.serial("an admin's report kinds and parse runs", () => {
       await expect(
         log.getByRole("button", { name: "Not complete" })
       ).toHaveAttribute("aria-pressed", "true")
+      await expect(page).toHaveURL(`${SHAREHOLDING}?runs=not-complete`)
     }
     await page.setViewportSize({ width: 2880 + outside, height: 1440 })
     await expect(coverage).toBeVisible()
