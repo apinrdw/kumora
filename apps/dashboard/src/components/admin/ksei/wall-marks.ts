@@ -13,6 +13,7 @@ import { Effect } from "effect"
 
 import type { MarkStyle } from "@/components/admin/archive/month-grid"
 import type { CoverageMonth, KseiMonth } from "@/server/ksei/coverage"
+import { FIRST_MONTH } from "@/server/ksei/first-month"
 import { KIND_LABEL, KseiReportKind } from "@/server/ksei/kind"
 
 const COMPLETE = {
@@ -83,6 +84,9 @@ const MONTH_NAME = new Intl.DateTimeFormat("en-US", {
 /** A `YYYY-MM` month: November 2018 */
 export const monthName = (month: string) =>
   Effect.sync(() => MONTH_NAME.format(new Date(`${month}-01T00:00:00Z`)))
+
+/** The KSEI archive's first month. */
+export const FIRST_MONTH_NAME = Effect.runSync(monthName(FIRST_MONTH))
 
 /** A month's button: its name and both kinds' states. */
 export const monthLabel = Effect.fnUntraced(function* ({

@@ -4,6 +4,7 @@
 // is in progress. Spec apinrdw/kumora#836, "KSEI archive status".
 import { DateTime, Effect } from "effect"
 
+import type { ArchiveState, ParseSchedule } from "../archive/archive-status.ts"
 import {
   type LastRun,
   missedRun,
@@ -11,8 +12,8 @@ import {
 } from "../archive/missed-runs.ts"
 import type { LastRuns } from "../archive/runs.ts"
 import type { ParseRunResult } from "../holdings/parse-run-result.ts"
-import type { ArchiveStatus } from "../shareholding/archive-status.ts"
 import type { CoverageMonth, KseiCoverage } from "./coverage.ts"
+import { coverageMonths, heldOrAbsent } from "./coverage-months.ts"
 import { KseiReportKind } from "./kind.ts"
 import type { KseiRunResult } from "./run-result.ts"
 import {
@@ -56,10 +57,10 @@ export type KseiAttention =
       }>
     }
 
-export type KseiRunInProgress = "archive-run" | "deep-backfill" | "parse-run"
+export type KseiRunInProgress = "archive" | "deep" | "parse"
 
 export interface KseiArchiveStatus {
-  readonly state: ArchiveStatus["state"]
+  readonly state: ArchiveState
   readonly attention: ReadonlyArray<KseiAttention>
   // What the next runs are expected to settle.
   readonly waiting: {
@@ -74,7 +75,7 @@ export interface KseiArchiveStatus {
   // The month after it, YYYY-MM, and its reports' deadline, an ISO instant:
   // null once that is past.
   readonly due: { readonly month: string; readonly deadline: string } | null
-  readonly schedule: ArchiveStatus["schedule"]
+  readonly schedule: ParseSchedule
 }
 
 /** What the status is judged from. */
@@ -142,19 +143,18 @@ const runsInProgress = Effect.fnUntraced(function* ({
 }: KseiFacts): Effect.fn.Return<ReadonlyArray<KseiRunInProgress>> {
   return [
     ...(archive?.inProgress
-      ? ([
-          archive.result.trigger === "deep" ? "deep-backfill" : "archive-run",
-        ] as const)
+      ? ([archive.result.trigger === "deep" ? "deep" : "archive"] as const)
       : []),
-    ...(parse?.inProgress ? (["parse-run"] as const) : []),
+    ...(parse?.inProgress ? (["parse"] as const) : []),
   ]
 })
 
-const isSettled = ({ kinds }: CoverageMonth) =>
-  Effect.succeed(
-    "versions" in kinds["securities-statistics"] &&
-      kinds["securities-holdings"].state === "parsed"
+const isSettled = Effect.fnUntraced(function* ({ kinds }: CoverageMonth) {
+  return (
+    (yield* heldOrAbsent(kinds["securities-statistics"])).held !== null &&
+    kinds["securities-holdings"].state === "parsed"
   )
+})
 
 const dueAfter = Effect.fnUntraced(function* (
   newest: string | null,
@@ -173,7 +173,7 @@ const dueAfter = Effect.fnUntraced(function* (
 const scheduleOf = Effect.fnUntraced(function* ({
   now,
   runsSchedule,
-}: KseiFacts): Effect.fn.Return<KseiArchiveStatus["schedule"]> {
+}: KseiFacts): Effect.fn.Return<ParseSchedule> {
   if (!runsSchedule) return null
   const next = yield* nextKseiParseRun(DateTime.toDateUtc(now))
   return { nextParseRun: next.toISOString() }
@@ -183,9 +183,7 @@ export const kseiArchiveStatus = Effect.fnUntraced(function* (
   facts: KseiFacts
 ): Effect.fn.Return<KseiArchiveStatus> {
   const { archiveRuns, parseRuns, coverage, reports, now } = facts
-  const months = coverage.years
-    .flatMap((year) => year.months)
-    .filter((month) => month !== null)
+  const months = yield* coverageMonths(coverage)
   const attention: ReadonlyArray<KseiAttention> = [
     ...(yield* problemOf(archiveRuns)).map((problem) => ({
       _tag: "ArchiveRun" as const,
@@ -203,8 +201,9 @@ export const kseiArchiveStatus = Effect.fnUntraced(function* (
   ]
   const inProgress = yield* runsInProgress(facts)
   const toParse = months
-    .filter(({ kinds: { "securities-holdings": holdings } }) =>
-      ["stale", "not-parsed"].includes(holdings.state)
+    .filter(
+      ({ kinds: { "securities-holdings": holdings } }) =>
+        holdings.state === "stale" || holdings.state === "not-parsed"
     )
     .map(({ month }) => month)
   const newest = (yield* Effect.filter(months, isSettled)).at(-1)?.month ?? null

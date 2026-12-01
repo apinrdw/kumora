@@ -17,6 +17,7 @@ import type {
   HeldMonth,
   KseiMonth,
 } from "@/server/ksei/coverage"
+import { heldOrAbsent } from "@/server/ksei/coverage-months"
 import { KIND_LABEL, KseiReportKind } from "@/server/ksei/kind"
 
 import { MONTH_STATE, monthName } from "./wall-marks"
@@ -35,10 +36,15 @@ function DataFace({ children }: { children: ReactNode }) {
 // The period ends a month's held reports bear, each once, and whose each is
 // should they differ.
 const periodEnds = Effect.fnUntraced(function* ({ kinds }: CoverageMonth) {
-  const held = KseiReportKind.literals.flatMap((kind) => {
-    const month = kinds[kind]
-    return "versions" in month ? [{ kind, date: month.versions[0].date }] : []
-  })
+  const held = (yield* Effect.forEach(
+    KseiReportKind.literals,
+    Effect.fnUntraced(function* (kind) {
+      const month = yield* heldOrAbsent(kinds[kind])
+      return month.held === null
+        ? []
+        : [{ kind, date: month.held.versions[0].date }]
+    })
+  )).flat()
   const [first, second] = held
   if (first === undefined) return null
   return second === undefined || first.date === second.date
@@ -263,6 +269,7 @@ function KindMonth({
 }) {
   const id = useId()
   const { label, className, Icon } = MONTH_STATE[month.state]
+  const { held, absent } = Effect.runSync(heldOrAbsent(month))
   return (
     <section
       aria-labelledby={id}
@@ -286,12 +293,11 @@ function KindMonth({
           {label}
         </span>
       </h4>
-      {"versions" in month ? (
-        <HeldDetails label={KIND_LABEL[kind]} month={month} />
-      ) : (
+      {held !== null && <HeldDetails label={KIND_LABEL[kind]} month={held} />}
+      {absent !== null && (
         <div className="text-secondary-text text-pretty">
           <AbsentDetails
-            month={month}
+            month={absent}
             deep={deep}
             runsSchedule={runsSchedule}
           />

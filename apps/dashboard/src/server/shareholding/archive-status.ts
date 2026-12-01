@@ -5,6 +5,7 @@
 import { DateTime, Effect } from "effect"
 
 import type { LastSectorRun } from "../admin/sectors.ts"
+import type { ArchiveState, ParseSchedule } from "../archive/archive-status.ts"
 import {
   type LastRun,
   missedRun,
@@ -79,7 +80,7 @@ export type Attention =
     }
 
 export interface ArchiveStatus {
-  readonly state: "nothing-archived" | "needs-attention" | "waiting" | "current"
+  readonly state: ArchiveState
   readonly attention: ReadonlyArray<Attention>
   // What the next runs are expected to settle.
   readonly waiting: {
@@ -90,9 +91,7 @@ export interface ArchiveStatus {
       readonly dates: number
     }>
   }
-  // When the schedule next parses, an ISO instant. Null on a stage that runs
-  // no schedule.
-  readonly schedule: { readonly nextParseRun: string } | null
+  readonly schedule: ParseSchedule
 }
 
 /** What the status is judged from. */

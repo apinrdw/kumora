@@ -7,18 +7,17 @@ import { dateTime, duration } from "@/lib/format"
 import type { RunBase } from "@/server/archive/run"
 import type { RunView } from "@/server/archive/run-view"
 import type { ParseRunResult } from "@/server/holdings/parse-run-result"
-import type { KseiTrigger } from "@/server/ksei/run-result"
-import type { ArchiveTrigger } from "@/server/shareholding/run-result"
 
 import { RunningFor } from "./archive-card"
 import { Detail, DetailList } from "./detail-list"
 import { NoteItem, NoteList } from "./notes"
 
+// Every archive's triggers.
 const STARTED_BY = {
   cron: "The schedule",
   admin: "An admin",
   deep: "An admin",
-} as const satisfies Record<ArchiveTrigger | KseiTrigger, string>
+} as const
 
 export function Data({ children }: { children: ReactNode }) {
   return <span className="num">{children}</span>

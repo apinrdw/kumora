@@ -110,10 +110,10 @@ describe("Current", () => {
 
 describe("Waiting", () => {
   test("says which runs are in progress", async () => {
-    expect(await waits({ inProgress: ["archive-run"] })).toBe(
+    expect(await waits({ inProgress: ["archive"] })).toBe(
       "Waiting An archive run is in progress."
     )
-    expect(await waits({ inProgress: ["deep-backfill", "parse-run"] })).toBe(
+    expect(await waits({ inProgress: ["deep", "parse"] })).toBe(
       "Waiting A Deep backfill and a parse run are in progress."
     )
   })
@@ -125,9 +125,7 @@ describe("Waiting", () => {
     expect(await waits({ toParse: ["2026-10", "2026-11"] })).toBe(
       "Waiting 2 months of Securities holdings are stale or not parsed yet. The scheduled parse run at Dec 02, 11:00 WIB takes them."
     )
-    expect(
-      await waits({ inProgress: ["parse-run"], toParse: ["2026-11"] })
-    ).toBe(
+    expect(await waits({ inProgress: ["parse"], toParse: ["2026-11"] })).toBe(
       "Waiting A parse run is in progress. November 2026's holdings are stale or not parsed yet. The parse run in progress takes them."
     )
   })
@@ -155,7 +153,7 @@ test("Needs attention counts its items, then what waits", async () => {
       await line({
         state: "needs-attention",
         attention: [ATTENTION],
-        waiting: { inProgress: ["archive-run"], toParse: ["2026-11"] },
+        waiting: { inProgress: ["archive"], toParse: ["2026-11"] },
       })
     ).text
   ).toBe(
@@ -173,7 +171,7 @@ describe("Nothing archived", () => {
   })
 
   test("says its first run is in progress, or what failed", async () => {
-    for (const run of ["archive-run", "deep-backfill"] as const) {
+    for (const run of ["archive", "deep"] as const) {
       const { html } = await line({
         state: "nothing-archived",
         waiting: { inProgress: [run], toParse: [] },

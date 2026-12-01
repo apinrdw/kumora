@@ -1,7 +1,8 @@
 // The KSEI archive's admin page, /admin/ksei: the KSEI archive status, the
 // last KSEI archive run, Run now and Deep backfill, the last KSEI parse run
-// and Parse now, the day log's runs and those still to come today, the KSEI coverage with the parse coverage
-// in it, the last deep run and the totals (spec apinrdw/kumora#836).
+// and Parse now, the day log's runs and those still to come today, the KSEI
+// coverage with the parse coverage in it, the last deep run and the totals
+// (spec apinrdw/kumora#836).
 import { Conflict, NotFound } from "@workspace/server"
 import { DateTime, Effect } from "effect"
 

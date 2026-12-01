@@ -3,7 +3,7 @@
 import { cn } from "@workspace/ui/lib/utils"
 import type { ReactNode } from "react"
 
-import type { ArchiveStatus } from "@/server/shareholding/archive-status"
+import type { ArchiveState } from "@/server/archive/archive-status"
 
 const STATE = {
   "nothing-archived": {
@@ -13,17 +13,14 @@ const STATE = {
   "needs-attention": { label: "Needs attention", className: "text-warning" },
   waiting: { label: "Waiting", className: "text-info" },
   current: { label: "Current", className: "text-up" },
-} as const satisfies Record<
-  ArchiveStatus["state"],
-  { label: string; className: string }
->
+} as const satisfies Record<ArchiveState, { label: string; className: string }>
 
 export function StatusLine({
   state,
   action,
   children,
 }: {
-  state: ArchiveStatus["state"]
+  state: ArchiveState
   action?: ReactNode
   // Why.
   children: ReactNode

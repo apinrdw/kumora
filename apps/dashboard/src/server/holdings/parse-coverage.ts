@@ -2,8 +2,8 @@
 // reads, a Report kind or a KSEI report kind: each archived month's state,
 // laid out year by month (../archive/month-grid.ts), or each archived
 // trading day's, laid out month by day; the KSEI archive's goes on its
-// months wall instead (../ksei/coverage.ts). Any parse run's kind has one (parse-runs.ts). Spec
-// apinrdw/kumora#458, and #673, "Admin".
+// months wall instead (../ksei/coverage.ts). Any parse run's kind has one
+// (parse-runs.ts). Spec apinrdw/kumora#458, and #673, "Admin".
 import { wibDateAt } from "@workspace/relay"
 import { DateTime, Effect, Schema } from "effect"
 

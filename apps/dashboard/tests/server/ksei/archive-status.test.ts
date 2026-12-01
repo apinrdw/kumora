@@ -249,7 +249,7 @@ describe("the KSEI archive status", () => {
         { _tag: "ArchiveRun", run: DEEP_PARTIAL, rerunning: true },
         { _tag: "ParseRun", run: PARTIAL_PARSE, rerunning: true },
       ])
-      assert.deepStrictEqual(waiting.inProgress, ["deep-backfill", "parse-run"])
+      assert.deepStrictEqual(waiting.inProgress, ["deep", "parse"])
     })
   )
 
@@ -271,7 +271,7 @@ describe("the KSEI archive status", () => {
       })
       assert.strictEqual(state, "waiting")
       assert.deepStrictEqual(waiting, {
-        inProgress: ["archive-run"],
+        inProgress: ["archive"],
         toParse: [],
       })
     })
@@ -534,7 +534,7 @@ describe("the KSEI archive status", () => {
         archiveRuns: rerunning(ARCHIVE_RUN),
       })
       assert.strictEqual(running.state, "nothing-archived")
-      assert.deepStrictEqual(running.waiting.inProgress, ["archive-run"])
+      assert.deepStrictEqual(running.waiting.inProgress, ["archive"])
     })
   )
 })

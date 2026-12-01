@@ -10,6 +10,9 @@ import {
 } from "@/server/admin/ksei.functions"
 import type { RunId } from "@/server/archive/run"
 
+import { JOB_NAME } from "./job"
+import { FIRST_MONTH_NAME } from "./wall-marks"
+
 interface JobActionProps {
   // Whether a run of the job is in progress: a KSEI archive run or a Deep
   // backfill, which are one job, or a KSEI parse run.
@@ -23,7 +26,7 @@ export function RunNowAction(props: JobActionProps) {
   return (
     <RowRunAction
       label="Run now"
-      job="Archive run"
+      job={JOB_NAME.archive}
       start={runKseiNowFn}
       {...props}
     />
@@ -34,7 +37,7 @@ export function ParseNowAction(props: JobActionProps) {
   return (
     <RowRunAction
       label="Parse now"
-      job="Parse run"
+      job={JOB_NAME.parse}
       icon={IconFileAnalytics}
       start={parseKseiNowFn}
       {...props}
@@ -45,14 +48,13 @@ export function ParseNowAction(props: JobActionProps) {
 export function DeepBackfillAction(props: JobActionProps) {
   return (
     <RowRunAction
-      label="Deep backfill"
+      label={JOB_NAME.deep}
       icon={IconHistory}
       start={deepBackfillKseiFn}
       confirm={{
         title: "Start a deep backfill?",
-        description:
-          "Probes ksei.co.id for each month since November 2018 that the archive lacks and KSEI no longer lists.",
-        confirmLabel: "Deep backfill",
+        description: `Probes ksei.co.id for each month since ${FIRST_MONTH_NAME} that the archive lacks and KSEI no longer lists.`,
+        confirmLabel: JOB_NAME.deep,
       }}
       {...props}
     />

@@ -7,6 +7,7 @@ import type { RunView } from "@/server/archive/run-view"
 import type { ParseRunResult } from "@/server/holdings/parse-run-result"
 import type { KseiRunResult } from "@/server/ksei/run-result"
 
+import { JOB_NAME } from "./job"
 import { ParseNowAction, RunNowAction } from "./job-actions"
 
 function Job({
@@ -67,18 +68,18 @@ export function KseiJobs({
       </h2>
       <div className="grid grid-cols-[minmax(0,1fr)] divide-y divide-border @2xl:grid-cols-2 @2xl:divide-x @2xl:divide-y-0">
         <Job
-          name="Archive run"
+          name={JOB_NAME.archive}
           action={<RunNowAction inProgress={lastRun?.inProgress ?? false} />}
         >
           <LastRunOutcome lastRun={lastRun} now={now} />
-          {lastRun?.result.trigger === "deep" && <Fact>Deep backfill</Fact>}
+          {lastRun?.result.trigger === "deep" && <Fact>{JOB_NAME.deep}</Fact>}
           {/* A run records its counts when it ends. */}
           {lastRun !== undefined && lastRun.result.finishedAt !== null && (
             <Fact>{lastRun.result.reportsChecked} checked</Fact>
           )}
         </Job>
         <Job
-          name="Parse run"
+          name={JOB_NAME.parse}
           action={
             <ParseNowAction inProgress={lastParseRun?.inProgress ?? false} />
           }

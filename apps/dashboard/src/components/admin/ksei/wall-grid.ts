@@ -17,15 +17,13 @@ const STEP = {
   ArrowLeft: [0, -1],
 } as const
 
-// A type guard, which an Effect can't be.
-const isArrow = (key: string): key is keyof typeof STEP => key in STEP
-
 // The month (YYYY-MM) that arrow `key` reaches from `month`, undefined for
 // another key. It can be one the wall lacks.
 const reached = (month: string, key: string, rtl: boolean) =>
   Effect.sync(() => {
-    if (!isArrow(key)) return undefined
-    const [years, months] = STEP[key]
+    const step = Object.entries(STEP).find(([arrow]) => arrow === key)
+    if (step === undefined) return undefined
+    const [, [years, months]] = step
     const [year = "", of = ""] = month.split("-")
     const to = Number(of) + (rtl ? -months : months)
     return `${Number(year) + years}-${String(to).padStart(2, "0")}`
@@ -92,5 +90,4 @@ export const wallGrid = definePrimitive({
       bind: (el, part) => part.api.roving.bind(el, part),
     }),
   }),
-  agent: { actions: ["select"] },
 })

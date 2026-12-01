@@ -1803,7 +1803,7 @@ describe("the KSEI archive status of the page's own reads", () => {
               { _tag: "ParseRun", run: PARSED, rerunning: true },
             ],
             waiting: {
-              inProgress: ["archive-run", "parse-run"],
+              inProgress: ["archive", "parse"],
               // October failed to parse, so it doesn't wait.
               toParse: ["2026-09"],
             },

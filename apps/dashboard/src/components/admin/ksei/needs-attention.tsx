@@ -10,15 +10,18 @@ import {
   AttentionRows,
 } from "@/components/admin/archive/attention"
 import { NoteItem } from "@/components/admin/archive/notes"
+import {
+  type StartedRun,
+  StartedRunLine,
+} from "@/components/admin/archive/started-run"
 import { count, dateTime, datedTime } from "@/lib/format"
-import type { RunId } from "@/server/archive/run"
 import type { KseiAttention } from "@/server/ksei/archive-status"
 import { KIND_LABEL } from "@/server/ksei/kind"
 import type { KseiLoggedRun } from "@/server/ksei/logged-runs"
 import type { DeepFinds, KseiRunResult } from "@/server/ksei/run-result"
-
 import type { ScheduledKseiRun } from "@/server/ksei/schedule"
 
+import { JOB_NAME } from "./job"
 import { DeepBackfillAction, ParseNowAction, RunNowAction } from "./job-actions"
 import { monthName } from "./wall-marks"
 
@@ -134,13 +137,13 @@ function ProbesFailed({ failures }: { failures: DeepFinds["probeFailures"] }) {
 
 const ARCHIVE_JOB = {
   run: {
-    name: "Archive run",
+    name: JOB_NAME.archive,
     the: "The archive run",
     failed: " The next run will try again.",
     Action: RunNowAction,
   },
   deep: {
-    name: "Deep backfill",
+    name: JOB_NAME.deep,
     the: "The Deep backfill",
     failed:
       " Only another Deep backfill looks for the months KSEI no longer lists.",
@@ -175,7 +178,7 @@ function ParseRunItem({ run, rerunning }: Of<"ParseRun">) {
     <AttentionItem
       failed={failed}
       title={`The parse run ${failed ? "failed" : "was partial"}`}
-      meta={`Parse run, ${Effect.runSync(dateTime(startedAt))}.${failed ? " The next run will try again." : ""}`}
+      meta={`${JOB_NAME.parse}, ${Effect.runSync(dateTime(startedAt))}.${failed ? " The next run will try again." : ""}`}
       action={<ParseNowAction inProgress={rerunning} outlined />}
     >
       {failed && <AttentionError>{error ?? NO_ERROR}</AttentionError>}
@@ -205,12 +208,10 @@ function ParseRunItem({ run, rerunning }: Of<"ParseRun">) {
 
 const MISSED_JOB = {
   archive: {
-    name: "Archive run",
     title: "The scheduled archive run didn't start",
     Action: RunNowAction,
   },
   parse: {
-    name: "Parse run",
     title: "The scheduled parse run didn't start",
     Action: ParseNowAction,
   },
@@ -222,7 +223,7 @@ function MissedRunItem({
   next,
   onStarted,
 }: Of<"MissedRun"> & {
-  onStarted: (started: StartedRun) => void
+  onStarted: (started: StartedRun<ScheduledKseiRun["job"]>) => void
 }) {
   const { title, Action } = MISSED_JOB[job]
   return (
@@ -250,11 +251,12 @@ function LateReportsItem({ kind, months }: Of<"LateReports">) {
       )}`}
       meta={`The archive doesn't hold ${them}. KSEI may not have published ${them}.`}
     >
-      <AttentionRows label="Late reports" rows={months} data>
+      <AttentionRows label="Late reports" rows={months}>
         {({ month, deadline }) => (
           <NoteItem key={month}>
             <b className="font-semibold">{Effect.runSync(monthName(month))}:</b>{" "}
-            due {Effect.runSync(datedTime(deadline))}
+            due{" "}
+            <span className="num">{Effect.runSync(datedTime(deadline))}</span>
           </NoteItem>
         )}
       </AttentionRows>
@@ -275,26 +277,6 @@ const keyOf = Effect.fnUntraced(function* (attention: KseiAttention) {
   }
 })
 
-// A run started from a missed run's item, which says it did. Its item goes
-// once the run is listed, and the page then says it until the run ends.
-interface StartedRun {
-  readonly job: ScheduledKseiRun["job"]
-  readonly id: RunId
-}
-
-// Whether `runs` say that the started run has ended, as RunEnds announces.
-const hasEnded = Effect.fnUntraced(function* (
-  { job, id }: StartedRun,
-  runs: ReadonlyArray<KseiLoggedRun>
-) {
-  return runs.some(
-    (run) =>
-      (run.kind === "archive" ? "archive" : "parse") === job &&
-      run.id === id &&
-      run.outcome !== "running"
-  )
-})
-
 /** What needs an admin, nothing when nothing does. */
 export function KseiNeedsAttention({
   attention,
@@ -304,13 +286,7 @@ export function KseiNeedsAttention({
   // The day log's.
   runs: ReadonlyArray<KseiLoggedRun>
 }) {
-  const [started, setStarted] = useState<StartedRun>()
-  const says =
-    started !== undefined &&
-    !attention.some(
-      (each) => each._tag === "MissedRun" && each.job === started.job
-    ) &&
-    !Effect.runSync(hasEnded(started, runs))
+  const [started, setStarted] = useState<StartedRun<ScheduledKseiRun["job"]>>()
   const list = attention.length > 0 && (
     <AttentionList>
       {attention.map((each) => {
@@ -331,10 +307,18 @@ export function KseiNeedsAttention({
   return (
     <>
       {list}
-      {/* Mounted before it has words, so they are announced. */}
-      <p role="status" className={says ? "text-up text-[13px]" : "sr-only"}>
-        {says && `${MISSED_JOB[started.job].name}: started ${started.id}.`}
-      </p>
+      <StartedRunLine
+        started={started}
+        names={JOB_NAME}
+        missed={attention.flatMap((each) =>
+          each._tag === "MissedRun" ? [each.job] : []
+        )}
+        runs={runs.map(({ kind, id, outcome }) => ({
+          job: kind === "archive" ? "archive" : "parse",
+          id,
+          outcome,
+        }))}
+      />
     </>
   )
 }

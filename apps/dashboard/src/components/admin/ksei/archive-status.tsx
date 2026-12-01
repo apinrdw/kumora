@@ -12,21 +12,24 @@ import type {
   KseiRunInProgress,
 } from "@/server/ksei/archive-status"
 
+import { JOB_NAME } from "./job"
 import { monthName } from "./wall-marks"
 
 const LIST = new Intl.ListFormat("en", { type: "conjunction" })
 
-const RUN = {
-  "archive-run": "an archive run",
-  "deep-backfill": "a Deep backfill",
-  "parse-run": "a parse run",
-} as const satisfies Record<KseiRunInProgress, string>
+// A run of the job inside a sentence: an archive run. "Deep backfill" is a
+// name, and keeps its capital.
+const aRun = Effect.fnUntraced(function* (run: KseiRunInProgress) {
+  const name = JOB_NAME[run]
+  if (run === "deep") return `a ${name}`
+  return `${run === "archive" ? "an" : "a"} ${name.toLowerCase()}`
+})
 
 type Waiting = KseiArchiveStatus["waiting"]
 
 const inProgressLine = Effect.fnUntraced(function* ({ inProgress }: Waiting) {
   if (inProgress.length === 0) return []
-  const listed = LIST.format(inProgress.map((run) => RUN[run]))
+  const listed = LIST.format(yield* Effect.forEach(inProgress, aRun))
   return [
     `${listed.charAt(0).toUpperCase()}${listed.slice(1)} ${inProgress.length === 1 ? "is" : "are"} in progress.`,
   ]
@@ -38,7 +41,7 @@ const takerOf = Effect.fnUntraced(function* ({
   waiting: { inProgress },
   schedule,
 }: KseiArchiveStatus) {
-  if (inProgress.includes("parse-run")) return "The parse run in progress"
+  if (inProgress.includes("parse")) return "The parse run in progress"
   if (schedule === null) return "Parse now"
   return `The scheduled parse run at ${yield* dateTime(schedule.nextParseRun)}`
 })
@@ -109,10 +112,11 @@ export function KseiStatusLine({ status }: { status: KseiArchiveStatus }) {
       action={
         state === "nothing-archived" && (
           <RunArchiveButton
-            inProgress={waiting.inProgress.some((run) => run !== "parse-run")}
+            inProgress={waiting.inProgress.some((run) => run !== "parse")}
             start={runKseiNowFn}
+            keepsFocus
           >
-            <RowActionLabel label="Run now" job="Archive run" />
+            <RowActionLabel label="Run now" job={JOB_NAME.archive} />
           </RunArchiveButton>
         )
       }

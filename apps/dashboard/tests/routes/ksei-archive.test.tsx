@@ -131,7 +131,7 @@ const at = (second: number, page: Partial<Page> = {}): Page => ({
 })
 
 // `at`, its archive run running, or `run` in its place.
-const running = (second: number, run: KseiRunInProgress = "archive-run") => {
+const running = (second: number, run: KseiRunInProgress = "archive") => {
   const page = at(second)
   return {
     ...page,
@@ -142,7 +142,7 @@ const running = (second: number, run: KseiRunInProgress = "archive-run") => {
     },
     lastRun: {
       result: result({ outcome: "running", finishedAt: null }),
-      inProgress: run !== "parse-run",
+      inProgress: run !== "parse",
       workflowStatus: null,
     },
     recentRuns: [logged({ outcome: "running", finishedAt: null }), ...QUIET],
@@ -224,7 +224,7 @@ const announced = () =>
     .filter((text) => text !== "")
 
 describe("the KSEI archive page", () => {
-  test.each(["archive-run", "deep-backfill", "parse-run"] as const)(
+  test.each(["archive", "deep", "parse"] as const)(
     "follows a running %s to its end, and reads no more",
     async (run) => {
       await open(running(1, run))

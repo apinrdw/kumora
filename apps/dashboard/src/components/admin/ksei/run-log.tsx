@@ -9,16 +9,12 @@ import { count } from "@/lib/format"
 import type { KseiLoggedRun } from "@/server/ksei/logged-runs"
 import type { ScheduledKseiRun } from "@/server/ksei/schedule"
 
+import { JOB_NAME } from "./job"
 import { KseiRunDetail } from "./run-detail"
-
-const JOB_NAME = {
-  archive: "Archive run",
-  parse: "Parse run",
-} as const satisfies Record<ScheduledKseiRun["job"], string>
 
 const name = Effect.fnUntraced(function* (run: KseiLoggedRun) {
   if (run.kind === "parse-securities-holdings") return JOB_NAME.parse
-  return run.trigger === "deep" ? "Deep backfill" : JOB_NAME.archive
+  return JOB_NAME[run.trigger === "deep" ? "deep" : "archive"]
 })
 
 // What a run did, as phrases of its counts above 0: none of a run that did

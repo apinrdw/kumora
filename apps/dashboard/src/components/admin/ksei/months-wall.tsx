@@ -16,12 +16,19 @@ import type {
   KseiCoverage,
   KseiMonth,
 } from "@/server/ksei/coverage"
+import { coverageMonths } from "@/server/ksei/coverage-months"
 import { KIND_LABEL, KseiReportKind } from "@/server/ksei/kind"
 
 import { DeepBackfillAction } from "./job-actions"
 import { type DeepBackfill, MonthPanel } from "./month-panel"
 import { wallGrid } from "./wall-grid"
-import { LEGEND, MONTH_STATE, monthLabel, monthName } from "./wall-marks"
+import {
+  FIRST_MONTH_NAME,
+  LEGEND,
+  MONTH_STATE,
+  monthLabel,
+  monthName,
+} from "./wall-marks"
 
 const { Root: Grid, Month: MonthButton } = createParts(wallGrid, {
   root: "table",
@@ -34,10 +41,6 @@ const MONTHS = Array.from({ length: 12 }, (_, i) =>
     ""
   )
 )
-
-const monthsOf = Effect.fnUntraced(function* ({ years }: KseiCoverage) {
-  return years.flatMap(({ months }) => months.filter((month) => month !== null))
-})
 
 function Marks({ month: { kinds } }: { month: CoverageMonth }) {
   return KseiReportKind.literals.map((kind) => {
@@ -134,23 +137,34 @@ function Wall({
   )
 }
 
-// The counts' states, in the order they read.
-const COUNTED = [
-  ["held", (month: KseiMonth) => "versions" in month],
-  ["not found", ({ state }: KseiMonth) => state === "not-found"],
-  ["never looked for", ({ state }: KseiMonth) => state === "never-looked-for"],
-] as const
+// What each state counts as, null for one that isn't counted.
+const COUNTED_AS = {
+  held: "held",
+  parsed: "held",
+  stale: "held",
+  "parse-failed": "held",
+  "not-parsed": "held",
+  "not-archived-yet": null,
+  late: null,
+  "not-found": "not found",
+  "never-looked-for": "never looked for",
+} as const satisfies Record<KseiMonth["state"], string | null>
+
+// In the order they read.
+const COUNTS = ["held", "not found", "never looked for"] as const
 
 function Counts({ coverage }: { coverage: KseiCoverage }) {
-  const months = Effect.runSync(monthsOf(coverage))
+  const months = Effect.runSync(coverageMonths(coverage))
   return (
     <ul aria-label="Months per kind" className="flex flex-col">
       {KseiReportKind.literals.map((kind) => (
         <li key={kind}>
           {KIND_LABEL[kind]}:{" "}
-          {COUNTED.map(([label, counted]) => ({
+          {COUNTS.map((label) => ({
             label,
-            n: months.filter(({ kinds }) => counted(kinds[kind])).length,
+            n: months.filter(
+              ({ kinds }) => COUNTED_AS[kinds[kind].state] === label
+            ).length,
           }))
             .filter(({ label, n }) => n > 0 || label === "held")
             .map(({ label, n }) => `${n} ${label}`)
@@ -203,7 +217,7 @@ export function MonthsWall({
   const id = useId()
   // By month, so a refresh keeps it.
   const [selected, setSelected] = useState(coverage.newestEnded)
-  const month = Effect.runSync(monthsOf(coverage)).find(
+  const month = Effect.runSync(coverageMonths(coverage)).find(
     (each) => each.month === selected
   )
   return (
@@ -213,7 +227,7 @@ export function MonthsWall({
     >
       <header className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 px-4 py-3">
         <h2 id={id} className="text-[15px] leading-[22px] font-semibold">
-          Months since November 2018
+          Months since {FIRST_MONTH_NAME}
         </h2>
         <p className="text-secondary-text text-[13px]">
           Securities statistics above, Securities holdings below.
