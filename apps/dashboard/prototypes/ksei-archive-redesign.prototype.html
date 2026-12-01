@@ -1,0 +1,1833 @@
+<title>KSEI Archive Redesign</title>
+<meta name="claude:viewport-fit-sides" content="cover" />
+<!-- PROTOTYPE, throwaway. Three structures for /admin/ksei, at #a #b #c. Sample data; actions are stubs. Never merge. -->
+<link
+  href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Manrope:wght@400;450;500;600;650;700;800&display=swap"
+  rel="stylesheet"
+/>
+<style>
+  /* VOICE work. IDEA the Night Desk, the same family as Shareholding archive. PICTURE the months since November 2018.
+   COLOUR DESIGN.md tokens, dark only. TYPE Manrope + JetBrains Mono.
+   LAYOUT status first, then A kinds table, B one history wall with a month panel, C this month's report then a month ledger. */
+
+  :root {
+    color-scheme: dark;
+    --canvas: #0b1421;
+    --side: #0e1a29;
+    --surface: #142234;
+    --raised: #1b2c40;
+    --sel: #173a43;
+    --line: #26394e;
+    --strong: #3e566b;
+    --t1: #edf4fb;
+    --t2: #b0c2d2;
+    --t3: #839aae;
+    --teal: #55d9c7;
+    --onteal: #09242a;
+    --up: #51dda2;
+    --down: #ff7987;
+    --warn: #f4c36e;
+    --info: #7dbcf5;
+    --mono: "JetBrains Mono", ui-monospace, monospace;
+  }
+  * {
+    box-sizing: border-box;
+    min-width: 0;
+  }
+  body {
+    background: var(--canvas);
+    color: var(--t1);
+    font:
+      14px/22px Manrope,
+      Arial,
+      sans-serif;
+    overflow-x: clip;
+    padding-bottom: 88px;
+    caret-color: var(--teal);
+  }
+  ::selection {
+    background: var(--sel);
+  }
+  h1,
+  h2,
+  h3,
+  h4,
+  p,
+  ul,
+  dl,
+  dd {
+    margin: 0;
+    padding: 0;
+  }
+  ul {
+    list-style: none;
+  }
+  button,
+  select {
+    font:
+      500 13px/18px Manrope,
+      Arial,
+      sans-serif;
+    color: inherit;
+  }
+  button {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--teal);
+    outline-offset: 2px;
+  }
+  .shell {
+    display: grid;
+    grid-template-columns: 200px minmax(0, 1fr);
+  }
+  .side {
+    background: var(--side);
+    border-right: 1px solid var(--line);
+    padding: 16px 10px;
+    min-height: 100vh;
+  }
+  .side b {
+    display: block;
+    font-weight: 800;
+    font-size: 15px;
+    padding: 0 8px 18px;
+  }
+  .side b i {
+    font-style: normal;
+    color: var(--teal);
+  }
+  .side small {
+    display: block;
+    color: var(--t3);
+    font-size: 11px;
+    padding: 8px;
+  }
+  .side span {
+    display: block;
+    padding: 8px;
+    border-radius: 6px;
+    color: var(--t2);
+    font-size: 13.5px;
+    line-height: 20px;
+  }
+  .side .on {
+    background: var(--sel);
+    color: var(--t1);
+    font-weight: 600;
+  }
+  .top {
+    height: 56px;
+    border-bottom: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 24px;
+    color: var(--t2);
+    font-size: 13px;
+  }
+  .top b {
+    color: var(--t1);
+    font-weight: 600;
+  }
+  main {
+    padding: 24px;
+    max-width: 1500px;
+  }
+  .num,
+  .mono {
+    font-variant-numeric: tabular-nums;
+  }
+  .mono {
+    font-family: var(--mono);
+    font-size: 12px;
+  }
+  h1 {
+    font-size: 24px;
+    line-height: 32px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+  h2 {
+    font-size: 15px;
+    line-height: 22px;
+    font-weight: 600;
+  }
+  h3 {
+    font-size: 14px;
+    line-height: 22px;
+    font-weight: 600;
+  }
+  .muted {
+    color: var(--t3);
+  }
+  .sec {
+    color: var(--t2);
+  }
+  .sm {
+    font-size: 13px;
+    line-height: 20px;
+  }
+  .xs {
+    font-size: 12px;
+    line-height: 18px;
+  }
+  .btn {
+    height: 32px;
+    padding: 0 12px;
+    border-radius: 6px;
+    border: 1px solid var(--strong);
+    background: var(--surface);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+    transition: background 0.15s;
+  }
+  .btn:hover {
+    background: var(--raised);
+  }
+  .btn:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  .btn.p {
+    background: var(--teal);
+    border-color: var(--teal);
+    color: var(--onteal);
+  }
+  .btn.p:hover {
+    background: #7be6d8;
+  }
+  .btn.g {
+    background: none;
+    border-color: transparent;
+    color: var(--t2);
+  }
+  .btn.g:hover {
+    background: var(--raised);
+    color: var(--t1);
+  }
+  svg.i {
+    width: 16px;
+    height: 16px;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    overflow: hidden;
+  }
+  .ph {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--line);
+  }
+  .st {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: 600;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  .st::before {
+    content: "";
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: currentColor;
+    flex: none;
+  }
+  .complete,
+  .Current {
+    color: var(--up);
+  }
+  .partial {
+    color: var(--warn);
+  }
+  .failed,
+  .late {
+    color: var(--down);
+  }
+  .running,
+  .Waiting {
+    color: var(--info);
+  }
+  .Needs {
+    color: var(--warn);
+  }
+  .none {
+    color: var(--t3);
+  }
+  .running::before {
+    animation: pl 1.4s infinite;
+  }
+  @keyframes pl {
+    50% {
+      opacity: 0.3;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * {
+      animation: none !important;
+      transition: none !important;
+    }
+  }
+  /* verdict */
+  .verdict {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 24px;
+    align-items: baseline;
+    margin: 20px 0 16px;
+  }
+  .verdict .big {
+    font-size: 20px;
+    line-height: 28px;
+    font-weight: 650;
+    display: inline-flex;
+    gap: 10px;
+    align-items: center;
+  }
+  .verdict .big::before {
+    content: "";
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+  .issues li {
+    display: grid;
+    grid-template-columns: 20px minmax(0, 1fr) auto;
+    gap: 4px 12px;
+    padding: 12px 16px;
+    border-top: 1px solid var(--line);
+    align-items: start;
+  }
+  .issues li:first-child {
+    border-top: 0;
+  }
+  .issues svg.i {
+    margin-top: 3px;
+  }
+  .issues code,
+  .k {
+    font-family: var(--mono);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+    color: var(--t2);
+  }
+  /* table */
+  .scroll {
+    overflow-x: auto;
+  }
+  table {
+    border-collapse: collapse;
+    width: 100%;
+  }
+  th {
+    font-weight: 450;
+    font-size: 12px;
+    color: var(--t3);
+    text-align: left;
+    height: 36px;
+    padding: 0 12px;
+    white-space: nowrap;
+  }
+  td {
+    padding: 12px;
+    border-top: 1px solid var(--line);
+    vertical-align: middle;
+    font-size: 13px;
+    line-height: 20px;
+  }
+  th:first-child,
+  td:first-child {
+    padding-left: 16px;
+  }
+  th:last-child,
+  td:last-child {
+    padding-right: 16px;
+  }
+  .r {
+    text-align: right;
+  }
+  tr.row:hover td {
+    background: color-mix(in srgb, var(--raised) 60%, transparent);
+  }
+  tr.open td {
+    background: var(--raised);
+  }
+  .tog {
+    background: none;
+    border: 0;
+    padding: 0;
+    font: 600 14px/20px Manrope;
+    text-align: left;
+    display: inline-flex;
+    gap: 8px;
+    align-items: center;
+  }
+  .tog svg {
+    transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
+    color: var(--t3);
+  }
+  .tog[aria-expanded="true"] svg {
+    transform: rotate(90deg);
+  }
+  td.x {
+    padding: 16px;
+    background: color-mix(in srgb, var(--canvas) 55%, var(--surface));
+  }
+  /* strip and grid */
+  .strip {
+    display: flex;
+    gap: 2px;
+  }
+  .strip i {
+    width: 7px;
+    height: 20px;
+    border-radius: 2px;
+  }
+  .m {
+    width: 18px;
+    height: 18px;
+    border-radius: 3px;
+    border: 1px solid;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    background: none;
+  }
+  .m svg {
+    width: 12px;
+    height: 12px;
+    stroke-width: 2.5;
+  }
+  .parsed {
+    border-color: color-mix(in srgb, var(--up) 70%, transparent);
+    background: color-mix(in srgb, var(--up) 25%, transparent);
+    color: var(--up);
+  }
+  .stale {
+    border-color: color-mix(in srgb, var(--warn) 70%, transparent);
+    background: color-mix(in srgb, var(--warn) 20%, transparent);
+    color: var(--warn);
+  }
+  .fail {
+    border-color: var(--down);
+    color: var(--down);
+  }
+  .notp {
+    border: 1px dashed var(--info);
+    color: var(--info);
+  }
+  .miss {
+    border-color: transparent;
+    color: var(--t3);
+  }
+  .lateM {
+    border-color: transparent;
+    color: var(--down);
+    background: color-mix(in srgb, var(--down) 16%, transparent);
+  }
+  .strip .parsed {
+    background: color-mix(in srgb, var(--up) 55%, transparent);
+  }
+  .strip .fail,
+  .strip .lateM {
+    background: var(--down);
+  }
+  .strip .notp {
+    border: 1px dashed var(--info);
+  }
+  .strip .miss {
+    background: var(--line);
+  }
+  button.m:hover {
+    background-color: color-mix(in srgb, currentColor 40%, transparent);
+  }
+  button.m[aria-pressed="true"] {
+    outline: 2px solid var(--t1);
+    outline-offset: 1px;
+  }
+  .grid {
+    border-collapse: separate;
+    border-spacing: 4px;
+    width: auto;
+  }
+  .grid th,
+  .grid td {
+    padding: 0;
+    border: 0;
+    height: auto;
+    background: none !important;
+  }
+  .grid thead th {
+    font: 500 11px/14px var(--mono);
+    text-align: center;
+    width: 18px;
+  }
+  .grid tbody th {
+    font: 500 11px/18px var(--mono);
+    padding-right: 8px;
+  }
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 16px;
+    font-size: 12px;
+    color: var(--t2);
+  }
+  .legend li {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+  }
+  .det {
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 12px 16px;
+    background: var(--surface);
+    margin-top: 12px;
+    max-width: 640px;
+  }
+  dl.f {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 2px 20px;
+    font-size: 13px;
+  }
+  dl.f dt {
+    color: var(--t2);
+  }
+  dl.f dd {
+    overflow-wrap: anywhere;
+  }
+  .stack {
+    display: grid;
+    gap: 20px;
+  }
+  .gap {
+    display: grid;
+    gap: 12px;
+  }
+  .seg {
+    display: inline-flex;
+    flex-wrap: wrap;
+    border: 1px solid var(--strong);
+    border-radius: 6px;
+    overflow: hidden;
+  }
+  .seg button {
+    border: 0;
+    background: none;
+    height: 30px;
+    padding: 0 10px;
+    color: var(--t2);
+  }
+  .seg button[aria-pressed="true"] {
+    background: var(--sel);
+    color: var(--t1);
+  }
+  .empty {
+    border: 1px dashed var(--strong);
+    border-radius: 6px;
+    padding: 20px;
+    text-align: center;
+    color: var(--t2);
+  }
+  /* B */
+  .md {
+    display: grid;
+    grid-template-columns: 300px minmax(0, 1fr);
+    align-items: start;
+  }
+  .md .list {
+    border-right: 1px solid var(--line);
+    align-self: stretch;
+  }
+  .pick {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 8px;
+    width: 100%;
+    text-align: left;
+    background: none;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    padding: 12px 16px;
+  }
+  .pick:hover {
+    background: var(--raised);
+  }
+  .pick[aria-current="true"] {
+    background: var(--sel);
+  }
+  .pick:focus-visible {
+    outline-offset: -2px;
+  }
+  .pick b {
+    font-weight: 600;
+    font-size: 14px;
+    line-height: 22px;
+  }
+  .pick span {
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--t2);
+    grid-column: 1;
+  }
+  .pick em {
+    font-style: normal;
+    grid-row: 1/3;
+    grid-column: 2;
+    align-self: center;
+  }
+  .pane {
+    padding: 20px;
+    display: grid;
+    gap: 20px;
+  }
+  .facts {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    border-block: 1px solid var(--line);
+  }
+  .facts div {
+    padding: 12px 16px;
+    border-left: 1px solid var(--line);
+  }
+  .facts div:first-child {
+    border: 0;
+    padding-left: 0;
+  }
+  .facts dt {
+    font-size: 12px;
+    color: var(--t2);
+  }
+  .facts dd {
+    font-size: 15px;
+    line-height: 24px;
+    font-weight: 600;
+  }
+  /* C */
+  .cols {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 400px;
+    gap: 24px;
+    align-items: start;
+  }
+  .day {
+    display: grid;
+    grid-template-columns: 104px minmax(0, 1fr);
+    border-top: 1px solid var(--line);
+    padding: 12px 16px;
+  }
+  .day:first-of-type {
+    border: 0;
+  }
+  .day h3 small {
+    display: block;
+    font-weight: 450;
+    color: var(--t3);
+    font-size: 12px;
+  }
+  .ev {
+    display: grid;
+    grid-template-columns: 52px 190px 92px minmax(0, 1fr);
+    gap: 0 12px;
+    padding: 5px 0;
+    font-size: 13px;
+    line-height: 20px;
+    width: 100%;
+    text-align: left;
+    background: none;
+    border: 0;
+    align-items: start;
+  }
+  button.ev:hover {
+    background: var(--raised);
+  }
+  .ev.next {
+    color: var(--t3);
+  }
+  .day.quiet {
+    padding-block: 6px;
+  }
+  .day.quiet .btn {
+    margin-block: 0;
+  }
+  .kc {
+    padding: 14px 16px;
+    border-top: 1px solid var(--line);
+  }
+  .kc:first-of-type {
+    border: 0;
+  }
+  .kc .h {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    align-items: center;
+  }
+  /* switcher */
+  .sw {
+    position: fixed;
+    left: 50%;
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    transform: translateX(-50%);
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    background: #f7f1d5;
+    color: #1b1a12;
+    border-radius: 999px;
+    padding: 6px 8px;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
+    z-index: 9;
+    max-width: calc(100vw - 24px);
+  }
+  .sw button {
+    border: 0;
+    background: #1b1a12;
+    color: #f7f1d5;
+    border-radius: 999px;
+    width: 32px;
+    height: 32px;
+    flex: none;
+  }
+  .sw select {
+    background: transparent;
+    border: 1px solid #1b1a12;
+    border-radius: 999px;
+    height: 32px;
+    padding: 0 8px;
+    max-width: 150px;
+  }
+  .sw option {
+    color: #111;
+    background: #fff;
+  }
+  .sw b {
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  @media (max-width: 1180px) {
+    .cols {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .ev {
+      grid-template-columns: 48px 160px 84px minmax(0, 1fr);
+    }
+  }
+  @media (max-width: 900px) {
+    .shell {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .side {
+      display: none;
+    }
+    .md {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .md .list {
+      border: 0;
+    }
+    .facts {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .facts div:nth-child(3) {
+      border-left: 0;
+      padding-left: 0;
+    }
+  }
+  @media (max-width: 600px) {
+    main {
+      padding: 16px;
+    }
+    .top {
+      padding: 0 16px;
+    }
+    .issues li {
+      grid-template-columns: 20px minmax(0, 1fr);
+    }
+    .issues li > .act {
+      grid-column: 2;
+    }
+    .day {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .ev {
+      grid-template-columns: 48px minmax(0, 1fr) auto;
+    }
+    .ev > :nth-child(4) {
+      grid-column: 2/4;
+    }
+    .kt thead {
+      display: none;
+    }
+    .kt tr.row {
+      display: grid;
+      padding: 10px 0;
+      border-top: 1px solid var(--line);
+    }
+    .kt tr.row td {
+      border: 0;
+      padding: 3px 16px;
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      text-align: right;
+    }
+    .kt tr.row td[data-l]::before {
+      content: attr(data-l);
+      color: var(--t3);
+    }
+    .strip i:nth-last-child(n + 16) {
+      display: none;
+    }
+  }
+  .heldnp {
+    border-color: var(--info);
+    color: var(--info);
+    background: color-mix(in srgb, var(--info) 14%, transparent);
+  }
+  .nf {
+    border-color: var(--strong);
+    color: var(--t3);
+  }
+  .never {
+    border: 1px dashed var(--strong);
+    color: var(--t3);
+  }
+  .strip .heldnp {
+    background: color-mix(in srgb, var(--info) 55%, transparent);
+  }
+  .strip .nf {
+    border: 1px solid var(--strong);
+  }
+  .verdict + .panel {
+    margin-bottom: 20px;
+  }
+  .foot {
+    margin-top: 16px;
+    color: var(--t3);
+    font-size: 13px;
+  }
+  .wall {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 336px;
+  }
+  .wall .pn {
+    border-left: 1px solid var(--line);
+    padding: 16px;
+  }
+  .wt {
+    table-layout: fixed;
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+  }
+  .wt th {
+    padding: 0;
+    height: 30px;
+    font: 500 12px/18px Manrope;
+    text-align: center;
+  }
+  .wt tbody th {
+    text-align: left;
+    font-weight: 600;
+    color: var(--t2);
+    padding-left: 16px;
+  }
+  .wt th:first-child {
+    width: 72px;
+  }
+  .wt td {
+    padding: 3px !important;
+    border: 0;
+  }
+
+  .cell {
+    display: grid;
+    gap: 2px;
+    width: 100%;
+    border: 1px solid transparent;
+    background: none;
+    border-radius: 6px;
+    padding: 3px;
+  }
+  .cell:hover {
+    background: var(--raised);
+  }
+  .cell[aria-pressed="true"] {
+    background: var(--sel);
+    border-color: var(--teal);
+  }
+  .cell i {
+    height: 16px;
+    border-radius: 3px;
+    border: 1px solid;
+    display: grid;
+    place-items: center;
+  }
+  .cell i.never {
+    border-style: dashed;
+  }
+  .cell svg {
+    width: 11px;
+    height: 11px;
+    stroke-width: 2.5;
+  }
+  .key {
+    display: inline-grid;
+    gap: 2px;
+    width: 34px;
+    vertical-align: middle;
+    margin-right: 8px;
+  }
+  .key i {
+    height: 8px;
+    border-radius: 2px;
+    background: var(--strong);
+  }
+  .key i.off {
+    opacity: 0.35;
+  }
+  .hb {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 20px;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 16px;
+    border-top: 1px solid var(--line);
+  }
+  .jobs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .jobs > div {
+    padding: 14px 16px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px 12px;
+    align-items: center;
+  }
+  .jobs > div + div {
+    border-left: 1px solid var(--line);
+  }
+  .kind {
+    padding-block: 12px;
+    border-top: 1px solid var(--line);
+  }
+  .kind:first-of-type {
+    margin-top: 8px;
+  }
+  .kind .h {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 6px;
+    font-weight: 600;
+  }
+  .cst {
+    font-weight: 600;
+    font-size: 13px;
+  }
+  .t-ok {
+    color: var(--up);
+  }
+  .t-info {
+    color: var(--info);
+  }
+  .t-bad {
+    color: var(--down);
+  }
+  .t-warn {
+    color: var(--warn);
+  }
+  .t-mu {
+    color: var(--t3);
+  }
+  .lane {
+    display: grid;
+    grid-template-columns: 190px repeat(3, minmax(0, 1fr));
+    border-top: 1px solid var(--line);
+    align-items: stretch;
+  }
+  .lane > * {
+    padding: 14px 16px;
+  }
+  .lane .sn {
+    position: relative;
+    padding-left: 40px;
+  }
+  .lane .sn::before {
+    content: "";
+    position: absolute;
+    left: 8px;
+    top: 25px;
+    width: calc(100% - 0px);
+    height: 1px;
+    background: var(--line);
+  }
+  .lane .sn:last-child::before {
+    width: 0;
+  }
+  .lane .sn > .m {
+    position: absolute;
+    left: 12px;
+    top: 16px;
+    background-color: var(--surface);
+    z-index: 1;
+  }
+  .lane .sn b,
+  .lane .sn span {
+    position: relative;
+    background: var(--surface);
+  }
+  .lane .sn b {
+    font-weight: 600;
+    padding-right: 8px;
+  }
+  .lane .sn span {
+    display: block;
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--t2);
+  }
+  .yr td {
+    font-weight: 600;
+  }
+  .led td {
+    padding-block: 8px;
+  }
+  .mk {
+    display: inline-flex;
+    gap: 8px;
+    align-items: center;
+  }
+  .mk .m {
+    flex: none;
+  }
+  .ev {
+    border-radius: 4px;
+  }
+  .rd {
+    margin: 4px 0 8px 64px;
+    padding: 10px 14px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--canvas) 55%, var(--surface));
+    font-size: 13px;
+  }
+  .rd ul.k {
+    border-left: 1px solid var(--strong);
+    padding-left: 10px;
+    margin: 2px 0 8px;
+  }
+  .toast {
+    position: fixed;
+    right: 16px;
+    top: 72px;
+    background: var(--raised);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 12px 16px;
+    box-shadow: 0 4px 16px rgba(4, 10, 18, 0.45);
+    z-index: 10;
+  }
+  dialog {
+    background: var(--raised);
+    color: var(--t1);
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    padding: 24px;
+    width: min(440px, calc(100vw - 32px));
+  }
+  dialog::backdrop {
+    background: rgba(4, 10, 18, 0.6);
+  }
+  dialog p {
+    margin: 8px 0 20px;
+    color: var(--t2);
+  }
+  dialog div {
+    display: flex;
+    gap: 8px;
+    justify-content: flex-end;
+  }
+  .more {
+    padding: 8px 16px;
+    border-top: 1px solid var(--line);
+  }
+  .kt .act {
+    display: flex;
+    gap: 4px;
+    justify-content: flex-end;
+  }
+  @media (max-width: 1180px) {
+    .wall {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .wall .pn {
+      border-left: 0;
+      border-top: 1px solid var(--line);
+    }
+    .lane {
+      grid-template-columns: 150px repeat(3, minmax(0, 1fr));
+    }
+  }
+  @media (max-width: 700px) {
+    .jobs {
+      grid-template-columns: 1fr;
+    }
+    .jobs > div + div {
+      border-left: 0;
+      border-top: 1px solid var(--line);
+    }
+    .wt th:first-child {
+      width: 44px;
+    }
+    .wt tbody th {
+      padding-left: 10px;
+    }
+    .wt td {
+      padding: 1px !important;
+    }
+    .cell {
+      padding: 2px;
+    }
+    .cell svg {
+      width: 9px;
+      height: 9px;
+    }
+    .lane {
+      grid-template-columns: 1fr;
+      gap: 0;
+    }
+    .lane > * {
+      padding-block: 8px;
+    }
+    .lane .sn::before {
+      display: none;
+    }
+    .lane .sn > .m {
+      top: 10px;
+    }
+    .rd {
+      margin-left: 0;
+    }
+  }
+
+  .waitm {
+    border: 1px solid var(--info);
+    color: var(--info);
+  }
+  .strip .waitm {
+    border: 1px solid var(--info);
+  }
+  .nw {
+    white-space: nowrap;
+  }
+  .dt2 {
+    margin-left: 8px;
+  }
+  .shr {
+    display: none;
+  }
+  .wt {
+    padding-right: 12px;
+  }
+  .day {
+    grid-template-columns: 136px minmax(0, 1fr);
+  }
+  @media (max-width: 700px) {
+    .wt {
+      padding-right: 4px;
+    }
+    .lg {
+      position: absolute;
+      clip-path: inset(50%);
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+    }
+    .shr {
+      display: inline;
+    }
+    .sw b {
+      font-size: 12px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .sw select {
+      max-width: 104px;
+    }
+    .day {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>
+<div class="shell">
+  <aside class="side">
+    <b>KUMORA <i>Terminal</i></b
+    ><small>Market</small><span>Market Live</span><span>Holder moves</span
+    ><span>Stocks</span><small>Admin</small><span>Accounts</span
+    ><span>Shareholding archive</span><span class="on">KSEI archive</span
+    ><span>Disclosures</span>
+  </aside>
+  <div>
+    <div class="top">
+      <span>Admin / <b>KSEI archive</b></span
+      ><span class="num" id="clock"></span>
+    </div>
+    <main id="app"></main>
+  </div>
+</div>
+<div class="sw">
+  <button data-v="-1" aria-label="Previous variant">←</button><b id="vn"></b
+  ><button data-v="1" aria-label="Next variant">→</button>
+  <select id="sc" aria-label="Scenario">
+    <option value="current">Current</option>
+    <option value="waiting">Waiting</option>
+    <option value="attention">Needs attention</option>
+    <option value="late">Late report</option>
+    <option value="running">Deep backfill running</option>
+    <option value="empty">Preview stage, empty</option>
+  </select>
+</div>
+<dialog id="dlg" aria-labelledby="dt">
+  <h2 id="dt">Start a deep backfill?</h2>
+  <p>Probes every month the archive lacks on ksei.co.id, about 70 URLs now.</p>
+  <div>
+    <button class="btn g" data-x>Cancel</button
+    ><button class="btn p" data-go>Deep backfill</button>
+  </div>
+</dialog>
+<div id="toast" class="toast" role="status" hidden></div>
+<script>
+  {
+    const P = {
+      chev: '<path d="M9 6l6 6-6 6"/>',
+      play: '<path d="M7 4v16l13-8z"/>',
+      doc: '<path d="M14 3v5h5M6 3h8l5 5v13H6z"/><path d="M9 17v-4M12 17v-2M15 17v-6"/>',
+      alert: '<path d="M12 9v4M12 17h.01M4 20h16L12 4z"/>',
+      x: '<path d="M18 6L6 18M6 6l12 12"/>',
+      check: '<path d="M5 12l5 5L20 7"/>',
+      ref: '<path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/>',
+      clock: '<path d="M12 7v5l3 2"/>',
+      dash: '<path d="M7 12h10"/>',
+      hist: '<path d="M12 8v4l2 2M3.05 11a9 9 0 1 1 .5 4M3 20v-5h5"/>',
+    }
+    const I = (n) =>
+      `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${P[n] || ""}</svg>`
+    const M = {
+      parsed: ["Parsed", "check", "t-ok"],
+      held: ["Held", "check", "t-ok"],
+      stale: ["Stale", "ref", "t-warn"],
+      fail: ["Parse failed", "x", "t-bad"],
+      heldnp: ["Held, not parsed yet", "clock", "t-info"],
+      nf: ["Not found", "x", "t-mu"],
+      never: ["Never looked for", null, "t-mu"],
+      late: ["Late", "dash", "t-bad"],
+      wait: ["Not archived yet", "clock", "t-info"],
+    }
+    const C = {
+      parsed: "parsed",
+      held: "parsed",
+      stale: "stale",
+      fail: "fail",
+      heldnp: "heldnp",
+      nf: "nf",
+      never: "never",
+      late: "lateM",
+      wait: "waitm",
+    }
+    const MN = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" "),
+      WD = "Sun Mon Tue Wed Thu Fri Sat".split(" "),
+      FM =
+        "January February March April May June July August September October November December".split(
+          " "
+        )
+    const D = (s) => new Date(s + "T00:00:00Z"),
+      iso = (d) => d.toISOString().slice(0, 10),
+      fs = (s) => {
+        const d = D(s)
+        return `${WD[d.getUTCDay()]} ${d.getUTCDate()} ${MN[d.getUTCMonth()]}`
+      },
+      fd = (s) => {
+        const d = D(s)
+        return `${d.getUTCDate()} ${MN[d.getUTCMonth()]} ${d.getUTCFullYear()}`
+      }
+    const pe = (ym) => {
+      const [y, m] = ym.split("-").map(Number),
+        d = new Date(Date.UTC(y, m, 0))
+      while (!(d.getUTCDay() % 6)) d.setUTCDate(d.getUTCDate() - 1)
+      return iso(d)
+    }
+    const name = (ym) => `${FM[+ym.slice(5) - 1]} ${ym.slice(0, 4)}`
+    const KL = { s: "Securities statistics", h: "Securities holdings" }
+    const VN = {
+      a: "A · Kinds table",
+      b: "B · History wall",
+      c: "C · This month first",
+    }
+    const S = {
+      v: location.hash.slice(1)[0] || "b",
+      sc: "current",
+      open: {},
+      m: "2026-11",
+      run: null,
+      f: "all",
+      all: false,
+      yr: {},
+    }
+    if (!VN[S.v]) S.v = "b"
+    const YM = []
+    for (let y = 2018; y <= 2026; y++)
+      for (let m = 1; m <= 12; m++) {
+        const k = `${y}-${String(m).padStart(2, "0")}`
+        if (k >= "2018-11" && k <= "2026-11") YM.push(k)
+      }
+    const NF = { s: ["2019-05", "2019-07", "2020-03"], h: ["2020-03"] },
+      NL = { s: [], h: ["2021-08", "2021-09"] }
+    const at = (k, ym) => {
+      const sc = S.sc
+      if (sc === "empty") return { st: "never" }
+      if (NF[k].includes(ym)) return { st: "nf" }
+      if (NL[k].includes(ym)) return { st: "never" }
+      const last = ym === "2026-11"
+      if (sc === "late" && last)
+        return { st: k === "s" ? "late" : "parsed", ...info(k, ym) }
+      if (sc === "attention" && last)
+        return k === "s"
+          ? { st: "wait", wait: true }
+          : { st: "fail", ...info(k, ym) }
+      if (sc === "waiting" && last && k === "h")
+        return { st: "heldnp", ...info(k, ym) }
+      return { st: k === "s" ? "held" : "parsed", ...info(k, ym) }
+    }
+    const info = (k, ym) => ({
+      date: pe(ym),
+      file:
+        (k === "s" ? "StatisEfek" : "BalanceposEfek") +
+        pe(ym).replaceAll("-", "") +
+        (k === "s" ? ".txt.zip" : ".zip"),
+      vers: ym === "2025-06" ? 2 : 1,
+      kb: (k === "s" ? 138 : 118) + +ym.slice(5),
+      sha: (parseInt(ym.replace("-", "")) * (k === "s" ? 7919 : 6133) * 99991)
+        .toString(16)
+        .padEnd(12, "a3f")
+        .slice(0, 12),
+      got:
+        ym >= "2026-11"
+          ? "1 Dec 2026 10:00"
+          : ym >= "2026-10"
+            ? "2 Nov 2026 10:00"
+            : "15 Nov 2026 09:12",
+    })
+    const NOW = {
+      current: "Tue 1 Dec 14:20",
+      waiting: "Tue 1 Dec 10:20",
+      attention: "Tue 1 Dec 14:20",
+      late: "Mon 7 Dec 10:30",
+      running: "Tue 1 Dec 14:20",
+      empty: "Tue 1 Dec 14:20",
+    }
+    const ct = (k, ...st) => YM.filter((m) => st.includes(at(k, m).st)).length
+    const heldOf = (k) => ct(k, "held", "parsed", "stale", "fail", "heldnp")
+    const btn = (l, i, c = "g", d) =>
+      `<button class="btn ${c}" data-act="${l}" ${d ? "disabled" : ""}>${I(i)}${l}</button>`
+    const run = () => S.sc === "running"
+    const A = {
+      run: (c) => btn("Run now", "play", c, run()),
+      parse: (c) => btn("Parse now", "doc", c),
+      deep: (c) => btn("Deep backfill", "hist", c, run()),
+    }
+    const st = (o) => `<span class="st ${o.toLowerCase()}">${o}</span>`
+    function verdict() {
+      const sc = S.sc
+      const t = {
+        current: [
+          "Current",
+          "November 2026 is held and its holdings are parsed. December's reports are due by Thu 7 Jan 10:00.",
+        ],
+        waiting: [
+          "Waiting",
+          "November 2026's holdings are held, not parsed yet. The 11:00 parse run takes them.",
+        ],
+        attention: ["Needs attention", "2 problems."],
+        late: ["Needs attention", "1 report is late."],
+        running: [
+          "Waiting",
+          "A deep backfill is in progress, running for 12 min.",
+        ],
+        empty: ["Nothing archived", "This stage runs no schedule."],
+      }[sc]
+      const cls =
+        { Current: "Current", Waiting: "Waiting", "Needs attention": "Needs" }[
+          t[0]
+        ] || "none"
+      const it =
+        sc === "attention"
+          ? [
+              [
+                "1 report could not be stored.",
+                "The next archive run, Wed 10:00, retries it.",
+                "StatisEfek20261130.txt.zip",
+                A.run(""),
+              ],
+              [
+                "1 month could not be parsed.",
+                "It has no earlier parsed holdings; the next parse run, Wed 11:00, tries again.",
+                "2026-11-30: row 214: holdings add up to 1,204,551,300, total says 1,204,551,900",
+                A.parse(""),
+              ],
+            ]
+          : sc === "late"
+            ? [
+                [
+                  "Securities statistics for November 2026 is late.",
+                  "It was due by Mon 7 Dec 10:00. KSEI's list was read and doesn't have it.",
+                  "StatisEfek20261130.txt.zip",
+                  "",
+                ],
+              ]
+            : []
+      return (
+        `<h1>KSEI archive</h1><div class="verdict"><span class="big ${cls}">${t[0]}</span><span class="sec">${t[1]}</span></div>` +
+        (it.length
+          ? `<section class="panel" aria-label="Needs attention"><ul class="issues">${it.map(([a, b, c, d]) => `<li><span class="t-warn">${I("alert")}</span><div><b>${a}</b> <span class="sec">${b}</span><br><code>${c}</code></div><span class="act">${d}</span></li>`).join("")}</ul></section>`
+          : "") +
+        (sc === "empty"
+          ? `<section class="panel" style="padding:24px 16px;display:grid;gap:12px;justify-items:center;text-align:center;margin-bottom:20px"><span class="sec">No KSEI report is archived on this stage yet. Run now reads KSEI's list, the last 36 months.</span>${A.run("p")}</section>`
+          : "")
+      )
+    }
+    const mark = (k, ym, tag = "i") => {
+      const s = at(k, ym).st
+      return `<${tag} class="${tag === "i" ? "" : "m "}${C[s]}" aria-hidden="true">${M[s][1] ? I(M[s][1]) : ""}</${tag}>`
+    }
+    const legend = (ks) =>
+      `<ul class="legend" aria-label="Legend">${ks.map((s) => `<li><span class="m ${C[s]}">${M[s][1] ? I(M[s][1]) : ""}</span>${s === "parsed" ? "Parsed, or held" : M[s][0]}</li>`).join("")}</ul>`
+    const LEG = [
+      "parsed",
+      "stale",
+      "heldnp",
+      "fail",
+      "wait",
+      "late",
+      "nf",
+      "never",
+    ]
+    function detail(k, ym) {
+      const c = at(k, ym),
+        [l, , t] = M[c.st]
+      const none = {
+        wait: "KSEI lists it; the 10:00 run could not store it and the next retries.",
+        nf: "Deep backfill, 16 Nov 2026, probed this month and KSEI had no file.",
+        never: "Deep backfill's probe of 2021 failed, so no run has looked.",
+        late: "Due by Mon 7 Dec 10:00.",
+      }[c.st]
+      return `<div class="kind"><div class="h"><span>${KL[k]}</span><span class="cst ${t}">${c.wait ? "Not stored" : l}</span></div>${none ? `<p class="sm sec">${none}</p>` : `<dl class="f"><dt>File</dt><dd class="mono">${c.file}</dd><dt>Archived</dt><dd>${c.got}</dd><dt>Version</dt><dd><span class="mono">${c.sha}</span>${c.vers > 1 ? `, newest of ${c.vers}` : ""} · ${c.kb} KB</dd>${k === "h" ? (c.st === "parsed" ? `<dt>Parsed</dt><dd>${c.got.replace("10:00", "11:00")}, 953 stocks, parser 3</dd>` : c.st === "fail" ? `<dt>Failure</dt><dd class="t-bad">Row 214: holdings don't add up to its total</dd>` : `<dt>Parsed</dt><dd>Not yet</dd>`) : ""}</dl>`}</div>`
+    }
+    const gap = (k) => {
+      const n = ct(k, "nf"),
+        v = ct(k, "never")
+      return [n && `${n} not found`, v && `${v} never looked for`]
+        .filter(Boolean)
+        .join(", ")
+    }
+    /* runs */
+    function runs() {
+      if (S.sc === "empty") return []
+      const out = []
+      for (let i = 0; i < 30; i++) {
+        const d = new Date(Date.UTC(2026, 11, S.sc === "late" ? 7 : 1))
+        d.setUTCDate(d.getUTCDate() - i)
+        const s = iso(d),
+          dm = d.getUTCDate(),
+          mo = d.getUTCMonth()
+        const first = s === "2026-12-01" || s === "2026-11-02"
+        const late = S.sc === "late" && s === "2026-12-01"
+        let ar = {
+          t: "10:00",
+          k: "Archive run",
+          o: "Complete",
+          r: first
+            ? late
+              ? "Stored 1 report"
+              : "Stored 2 reports"
+            : "Nothing new",
+          q: !first,
+          id: `cron-${s}`,
+          c: 72,
+        }
+        let pa = {
+          t: "11:00",
+          k: "Parse run",
+          o: "Complete",
+          r: first ? "Parsed 1 month" : "Nothing new",
+          q: !first,
+          id: `cron-${s}`,
+        }
+        if (s === "2026-12-01" && S.sc === "attention") {
+          ar = {
+            ...ar,
+            o: "Partial",
+            r: "Stored 1 report, 1 not stored",
+            ns: ["StatisEfek20261130.txt.zip"],
+          }
+          pa = {
+            ...pa,
+            o: "Partial",
+            r: "1 month could not be parsed",
+            pf: [
+              "2026-11-30: row 214: holdings add up to 1,204,551,300, total says 1,204,551,900",
+            ],
+          }
+        }
+        if (s === "2026-11-20")
+          ar = {
+            ...ar,
+            o: "Partial",
+            q: false,
+            r: "Nothing new, 1 listing not read",
+            lf: ["Securities holdings: KSEI's listing answered 503"],
+          }
+        if (s === "2026-12-01" && S.sc !== "attention" && !late)
+          ar.md = ["BalanceposEfek20261130.zip"]
+        const day = []
+        if (!(S.sc === "waiting" && i === 0)) day.push(pa)
+        day.push(ar)
+        if (s === "2026-11-16")
+          day.unshift(
+            {
+              t: "09:12",
+              k: "Deep backfill",
+              o: "Partial",
+              r: "Stored 3 reports, 2 probes failed",
+              id: "deep-1763258000000",
+              deep: 1,
+            },
+            {
+              t: "15:40",
+              k: "Parse run",
+              o: "Complete",
+              r: "Parsed 2 months",
+              id: "admin-1763281200000",
+            }
+          )
+        if (i === 0 && run())
+          day.unshift({
+            t: "14:08",
+            k: "Deep backfill",
+            o: "Running",
+            r: "Probing 2019 of 2018 to 2023",
+            id: "deep-1764572880000",
+          })
+        day.sort((a, b) => (a.t < b.t ? 1 : -1))
+        out.push({ s, day })
+      }
+      return out
+    }
+    const rid = (s, e) => s + e.t + e.k
+    const ev = (s, e) => {
+      const id = rid(s, e),
+        op = S.run === id
+      return `<button class="ev" data-run="${id}" aria-expanded="${op}"><span class="num sec">${e.t}</span><span>${e.k}</span>${st(e.o)}<span class="sec">${e.r}${e.md ? `, <span class="t-warn">1 MD5 differs</span>` : ""}</span></button>${
+        op
+          ? `<div class="rd"><dl class="f"><dt>Run</dt><dd class="mono">${e.id}</dd><dt>Started by</dt><dd>${e.id.startsWith("cron") ? "Schedule" : "Admin"}</dd>${e.k === "Archive run" ? `<dt>Took</dt><dd>1 min 12 s</dd><dt>Checked</dt><dd>${e.c} reports</dd>` : `<dt>Took</dt><dd>${e.deep ? "41 min" : "9 s"}</dd>`}</dl>${[
+              ["ns", "Not stored"],
+              ["pf", "Parse failures"],
+              ["lf", "Listings not read"],
+              ["md", "MD5 differs from KSEI's ETag, stored anyway"],
+            ]
+              .filter(([k]) => e[k])
+              .map(
+                ([k, l]) =>
+                  `<p class="sm" style="margin-top:8px"><b>${l}</b></p><ul class="k">${e[k].map((x) => `<li>${x}</li>`).join("")}</ul>`
+              )
+              .join(
+                ""
+              )}${e.deep ? `<p class="sm" style="margin-top:8px">2 from the seed, 1 by probing. 4 months not found. Probes failed: Securities holdings 2021.</p>` : ""}</div>`
+          : ""
+      }`
+    }
+    const match = (e) =>
+      S.f === "all" ||
+      (S.f === "arc" && e.k !== "Parse run") ||
+      (S.f === "par" && e.k === "Parse run") ||
+      (S.f === "bad" && e.o !== "Complete")
+    const filt = () =>
+      `<div class="seg" role="group" aria-label="Filter">${[
+        ["all", "All"],
+        ["arc", "Archive"],
+        ["par", "Parse"],
+        ["bad", "Not complete"],
+      ]
+        .map(
+          ([k, l]) =>
+            `<button data-f="${k}" aria-pressed="${S.f === k}">${l}</button>`
+        )
+        .join("")}</div>`
+    const sched = () =>
+      S.sc === "waiting"
+        ? `<div class="ev next"><span class="num">11:00</span><span>Parse run</span><span>Scheduled</span><span>Takes 1 month</span></div>`
+        : ""
+    function log(merge) {
+      const R = runs()
+      if (!R.length) return ""
+      let h = "",
+        buf = []
+      const flush = () => {
+        if (!buf.length) return
+        const a = buf[buf.length - 1].s,
+          b = buf[0].s,
+          n = buf.reduce((x, d) => x + d.day.length, 0),
+          key = "q" + b
+        h += `<div class="day quiet"><h3 class="sm">${a === b ? fs(a) : `${fs(a).split(" ").slice(1).join(" ")} to ${fs(b).split(" ").slice(1).join(" ")}`}</h3><div><button class="btn g" style="height:24px;padding:0 6px;margin-left:-6px" data-q="${key}" aria-expanded="${!!S.open[key]}">${buf.length > 1 ? `${buf.length} days, ` : ""}${n} runs, nothing new</button>${S.open[key] ? buf.map((d) => (buf.length > 1 ? `<p class="xs muted">${fs(d.s)}</p>` : "") + d.day.map((e) => ev(d.s, e)).join("")).join("") : ""}</div></div>`
+        buf = []
+      }
+      const list = merge || S.all || S.f !== "all" ? R : R.slice(0, 7)
+      let any = 0
+      list.forEach((d, i) => {
+        const es = d.day.filter(match)
+        if (S.f !== "all") {
+          if (!es.length) return
+          any = 1
+          h += `<div class="day"><h3 class="sm">${fs(d.s)}</h3><div>${es.map((e) => ev(d.s, e)).join("")}</div></div>`
+          return
+        }
+        const loud = i === 0 ? d.day : es.filter((e) => !e.q),
+          q = d.day.length - loud.length
+        if (!loud.length) {
+          buf.push(d)
+          if (!merge) flush()
+          return
+        }
+        flush()
+        const key = "q" + d.s
+        h += `<div class="day"><h3 class="sm">${i === 0 ? `Today<small>${fs(d.s)}</small>` : fs(d.s)}</h3><div>${i === 0 ? sched() : ""}${loud.map((e) => ev(d.s, e)).join("")}${
+          q
+            ? S.open[key]
+              ? d.day
+                  .filter((e) => e.q)
+                  .map((e) => ev(d.s, e))
+                  .join("")
+              : `<button class="btn g" style="height:24px;padding:0 6px;margin-left:-6px" data-q="${key}">${q} more, nothing new</button>`
+            : ""
+        }</div></div>`
+      })
+      flush()
+      if (S.f !== "all" && !any)
+        h = `<p class="sec" style="padding:16px">No run matches.</p>`
+      return `<section class="panel" aria-labelledby="lg"><div class="ph"><h2 id="lg">Day log</h2>${filt()}</div>${h}${!merge && S.f === "all" && !S.all ? `<div class="more"><button class="btn g" data-all>Show all 30 days</button></div>` : ""}</section>`
+    }
+    const foot = () =>
+      S.sc === "empty"
+        ? ""
+        : `<p class="foot">The archive holds ${heldOf("s") + heldOf("h")} reports from November 2018 on, 23.6 MB. Runs are kept 30 days.</p>`
+    const lastA = () => ({
+      o: run() ? "Running" : S.sc === "attention" ? "Partial" : "Complete",
+      t:
+        S.sc === "late" ? "7 Dec 10:00" : run() ? "1 Dec 14:08" : "1 Dec 10:00",
+    })
+    const lastP = () => ({
+      o: S.sc === "attention" ? "Partial" : "Complete",
+      t:
+        S.sc === "late"
+          ? "7 Dec 11:00"
+          : S.sc === "waiting"
+            ? "30 Nov 11:00"
+            : "1 Dec 11:00",
+    })
+    /* A */
+    function vA() {
+      const e = S.sc === "empty"
+      const g = (k) =>
+        `<table class="grid" aria-label="${KL[k]} coverage"><thead><tr><th></th>${MN.map((_, i) => `<th scope="col">${String(i + 1).padStart(2, "0")}</th>`).join("")}</tr></thead><tbody>${yrs()
+          .map(
+            (y) =>
+              `<tr><th scope="row">${y}</th>${MN.map((_, i) => {
+                const ym = `${y}-${String(i + 1).padStart(2, "0")}`
+                return `<td>${YM.includes(ym) ? `<button class="m ${C[at(k, ym).st]}" data-m="${ym}" aria-pressed="${S.m === ym}" aria-label="${name(ym)}: ${M[at(k, ym).st][0]}">${M[at(k, ym).st][1] ? I(M[at(k, ym).st][1]) : ""}</button>` : ""}</td>`
+              }).join("")}</tr>`
+          )
+          .join("")}</tbody></table>`
+      const row = (k) => {
+        const nw = [...YM]
+            .reverse()
+            .find((m) => at(k, m).date && !["late"].includes(at(k, m).st)),
+          op = S.open[k]
+        return (
+          `<tr class="row ${op ? "open" : ""}"><td><button class="tog" data-o="${k}" aria-expanded="${!!op}">${I("chev")}${KL[k]}</button></td><td data-l="Newest report"><div>${e ? "—" : fs(at(k, nw).date)}<div class="xs muted">${e ? "" : nw === "2026-11" ? "Dec report due by Thu 7 Jan 10:00" : "Nov report due by Mon 7 Dec 10:00"}</div></div></td><td class="r num nw" data-l="Held">${e ? "—" : heldOf(k) + " months"}</td><td data-l="Last 12 months"><div class="strip" role="img" aria-label="Last 12 months">${YM.slice(
+            -12
+          )
+            .map((m) => `<i class="${C[at(k, m).st]}"></i>`)
+            .join(
+              ""
+            )}</div></td><td data-l="Gaps" class="sec">${e ? "—" : gap(k) || "None"}</td><td data-l="Last parse run">${k === "s" ? `<span class="muted">Not parsed, kept as published</span>` : e ? "—" : st(lastP().o) + `<div class="xs muted">${lastP().t}</div>`}</td><td><div class="act">${k === "h" ? A.parse("g") : ""}</div></td></tr>` +
+          (op
+            ? `<tr><td class="x" colspan="7"><div class="gap">${legend(k === "s" ? ["parsed", "wait", "late", "nf", "never"] : LEG)}<div class="scroll">${g(k)}</div>${S.m && YM.includes(S.m) ? `<div class="det"><h3>${name(S.m)}</h3>${detail(k, S.m)}</div>` : ""}</div></td></tr>`
+            : "")
+        )
+      }
+      return `<div class="stack"><section class="panel"><div class="ph"><h2>Report kinds</h2><span class="sm muted">Open a kind for its months since November 2018</span></div><div class="scroll"><table class="kt"><thead><tr><th>Kind</th><th>Newest report</th><th class="r">Held</th><th>Last 12 months</th><th>Gaps</th><th>Last parse run</th><th></th></tr></thead><tbody>${row("s")}${row("h")}</tbody></table></div></section>
+ <section class="panel"><div class="ph"><h2>Other jobs</h2></div><div class="scroll"><table class="kt"><tbody><tr class="row"><td><b>Archive run</b><div class="xs muted">Stores what KSEI lists, 10:00</div></td><td>${e ? "—" : st(lastA().o) + `<div class="xs muted">${lastA().t}</div>`}</td><td class="sec">${e ? "" : "72 checked"}</td><td><div class="act">${A.run("g")}</div></td></tr><tr class="row"><td><b>Deep backfill</b><div class="xs muted">Looks for months KSEI no longer lists</div></td><td>${e ? "Never run" : st(run() ? "Running" : "Partial") + `<div class="xs muted">${run() ? "1 Dec 14:08" : "16 Nov 09:12"}</div>`}</td><td class="sec">${e ? "" : "3 found, 4 not found, 2 never looked for"}</td><td><div class="act">${A.deep("g")}</div></td></tr></tbody></table></div></section>${log(false)}</div>`
+    }
+    const yrs = () => [2026, 2025, 2024, 2023, 2022, 2021, 2020, 2019, 2018]
+    /* B */
+    function vB() {
+      const e = S.sc === "empty"
+      return `<div class="stack"><section class="panel jobs" aria-label="Jobs"><div><b>Archive run</b><span style="grid-row:1/3;grid-column:2">${A.run("g")}</span><span class="sm sec">${e ? "Never run" : st(lastA().o) + `<span class="dt2">${lastA().t}, 72 checked</span>`}</span></div><div><b>Parse run</b><span style="grid-row:1/3;grid-column:2">${A.parse("g")}</span><span class="sm sec">${e ? "Never run" : st(lastP().o) + `<span class="dt2">${lastP().t}</span>`}</span></div></section>
+ <section class="panel" aria-labelledby="hs"><div class="ph"><h2 id="hs">Months since November 2018</h2><span class="sm sec"><span class="key" aria-hidden="true"><i></i><i class="off"></i></span>Statistics above, holdings below</span></div>
+ <div class="wall"><div style="padding:6px 0 8px"><table class="wt" aria-label="Months held and parsed"><thead><tr><th><span hidden>Year</span></th>${MN.map((m) => `<th scope="col"><span class="lg">${m}</span><span class="shr" aria-hidden="true">${m[0]}</span></th>`).join("")}</tr></thead><tbody>${yrs()
+   .map(
+     (y) =>
+       `<tr><th scope="row" class="num">${y}</th>${MN.map((_, i) => {
+         const ym = `${y}-${String(i + 1).padStart(2, "0")}`
+         return `<td>${YM.includes(ym) ? `<button class="cell" data-m="${ym}" aria-pressed="${S.m === ym}" aria-label="${name(ym)}. Statistics: ${M[at("s", ym).st][0]}. Holdings: ${M[at("h", ym).st][0]}">${mark("s", ym)}${mark("h", ym)}</button>` : ""}</td>`
+       }).join("")}</tr>`
+   )
+   .join("")}</tbody></table></div>
+ <aside class="pn" aria-label="Selected month"><h3 style="font-size:15px">${name(S.m)}</h3><p class="sm sec">Period end ${fd(pe(S.m))}</p>${detail("s", S.m)}${detail("h", S.m)}</aside></div>
+ <div class="hb">${legend(LEG)}</div>
+ <div class="hb"><span class="sm sec">${e ? "No deep backfill has run, so nothing outside KSEI's 36-month list has been looked for." : `Statistics: ${heldOf("s")} held${gap("s") ? ", " + gap("s") : ""}. Holdings: ${heldOf("h")} held${gap("h") ? ", " + gap("h") : ""}. Last deep backfill 16 Nov 2026, partial.`}</span>${A.deep("g")}</div></section>${log(true)}</div>`
+    }
+    /* C */
+    function vC() {
+      const e = S.sc === "empty",
+        ym = "2026-11",
+        s = at("s", ym),
+        h = at("h", ym)
+      const sn = (ok, cls, ic, t, sub) =>
+        `<div class="sn"><span class="m ${cls}">${ic ? I(ic) : ""}</span><b>${t}</b><span>${sub}</span></div>`
+      const arch = (c, k) =>
+        c.st === "late"
+          ? sn(0, "lateM", "dash", "Late", "due by Mon 7 Dec 10:00")
+          : c.wait
+            ? sn(0, "fail", "x", "Not stored", "retried Wed 10:00")
+            : e
+              ? sn(0, "never", null, "Not archived", "")
+              : sn(
+                  1,
+                  "parsed",
+                  "check",
+                  "Archived",
+                  "Tue 1 Dec 10:00, " + c.kb + " KB"
+                )
+      const lanes = `<section class="panel" aria-labelledby="tm"><div class="ph"><h2 id="tm">${name(ym)}</h2><div style="display:flex;gap:4px">${A.run("g")}${A.parse("g")}</div></div>
+ <div class="lane" style="border:0"><b>${KL.s}</b>${sn(1, "parsed", "check", "Period end", "Mon 30 Nov")}${arch(s, "s")}<div class="sm muted" style="align-self:start">Kept as published, not parsed</div></div>
+ <div class="lane"><b>${KL.h}</b>${sn(1, "parsed", "check", "Period end", "Mon 30 Nov")}${arch(h, "h")}${e ? sn(0, "never", null, "Not parsed", "") : h.st === "fail" ? sn(0, "fail", "x", "Parse failed", "row 214, retried Wed 11:00") : h.st === "heldnp" ? sn(0, "heldnp", "clock", "Not parsed yet", "the 11:00 run takes it") : sn(1, "parsed", "check", "Parsed", "Tue 1 Dec 11:00, 953 stocks")}</div>
+ <div class="hb"><span class="sm sec">Next: December 2026, period end Wed 30 Dec, due by Thu 7 Jan 10:00.</span></div></section>`
+      const row = (m) =>
+        `<tr class="row" data-m="${m}"><td><button class="tog" data-m="${m}" data-t="1" aria-expanded="${S.open["m" + m] ? "true" : "false"}" style="font-weight:450;padding-left:24px">${name(m)}</button></td><td data-l="Period end" class="num sec">${fd(pe(m))}</td>${["s", "h"].map((k) => `<td data-l="${KL[k]}"><span class="mk">${mark(k, m, "span")}${M[at(k, m).st][0]}</span></td>`).join("")}</tr>${S.open["m" + m] ? `<tr><td class="x" colspan="4"><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:0 32px">${detail("s", m)}${detail("h", m)}</div></td></tr>` : ""}`
+      const led = yrs()
+        .map((y) => {
+          const ms = YM.filter((m) => m.startsWith(y))
+              .reverse()
+              .filter((m) => y < 2026 || m !== "2026-11"),
+            op = S.yr[y]
+          const sm = (k) => {
+            const all = YM.filter((m) => m.startsWith(y)),
+              n = all.filter((m) =>
+                ["held", "parsed", "stale", "fail", "heldnp"].includes(
+                  at(k, m).st
+                )
+              ).length
+            return `<span class="mk"><span class="strip">${all.map((m) => `<i class="${C[at(k, m).st]}"></i>`).join("")}</span><span class="num ${n < all.length ? "" : "sec"}">${n} of ${all.length}</span></span>`
+          }
+          return `<tr class="row yr"><td><button class="tog" data-y="${y}" aria-expanded="${!!op}">${I("chev")}${y}</button></td><td></td><td data-l="Statistics">${sm("s")}</td><td data-l="Holdings">${sm("h")}</td></tr>${op ? ms.map(row).join("") : ""}`
+        })
+        .join("")
+      return `<div class="stack">${e ? "" : lanes}<section class="panel" aria-labelledby="ml"><div class="ph"><h2 id="ml">History</h2>${A.deep("g")}</div><div class="scroll"><table class="led kt"><thead><tr><th>Month</th><th>Period end</th><th>${KL.s}</th><th>${KL.h}</th></tr></thead><tbody>${led}</tbody></table></div><div class="hb"><span class="sm sec">${e ? "No deep backfill has run." : "Last deep backfill 16 Nov 2026, partial: 3 found, 4 not found, 2 never looked for."}</span></div></section>${log(true)}</div>`
+    }
+    const render = () => {
+      const f = document.activeElement?.dataset,
+        key = f && Object.entries(f)[0]
+      document.getElementById("app").innerHTML =
+        verdict() + { a: vA, b: vB, c: vC }[S.v]() + foot()
+      document.getElementById("vn").textContent = VN[S.v]
+      document.getElementById("clock").textContent = NOW[S.sc] + " WIB"
+      if (key) {
+        const el = document.querySelector(
+          `#app [data-${key[0]}="${CSS.escape(key[1])}"]`
+        )
+        if (el) el.focus({ preventScroll: true })
+      }
+    }
+    const go = (n) => {
+      const k = Object.keys(VN)
+      S.v = k[(k.indexOf(S.v) + n + k.length) % k.length]
+      location.hash = S.v
+      render()
+    }
+    let tt
+    const toast = (t) => {
+      const e = document.getElementById("toast")
+      e.textContent = t
+      e.hidden = false
+      clearTimeout(tt)
+      tt = setTimeout(() => (e.hidden = true), 2500)
+    }
+    const dlg = document.getElementById("dlg")
+    document.addEventListener("click", (x) => {
+      const b = x.target.closest("button")
+      if (!b) return
+      const d = b.dataset
+      if (d.v) return go(+d.v)
+      if ("x" in d) return dlg.close()
+      if ("go" in d) {
+        dlg.close()
+        return toast("Prototype: nothing started")
+      }
+      if (d.act)
+        return d.act === "Deep backfill"
+          ? dlg.showModal()
+          : toast(`Prototype: ${d.act} started nothing`)
+      if (d.o) S.open[d.o] = !S.open[d.o]
+      else if (d.q) S.open[d.q] = !S.open[d.q]
+      else if (d.y) S.yr[d.y] = !S.yr[d.y]
+      else if (d.t) S.open["m" + d.m] = !S.open["m" + d.m]
+      else if (d.m) S.m = d.m
+      else if (d.run) S.run = S.run === d.run ? null : d.run
+      else if (d.f) S.f = d.f
+      else if ("all" in d) S.all = true
+      else return
+      render()
+    })
+    document.getElementById("sc").onchange = (e) => {
+      S.sc = e.target.value
+      S.run = null
+      render()
+    }
+    addEventListener("keydown", (e) => {
+      if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || dlg.open) return
+      if (e.key === "ArrowLeft") go(-1)
+      if (e.key === "ArrowRight") go(1)
+    })
+    addEventListener("hashchange", () => {
+      const v = location.hash.slice(1)[0]
+      if (VN[v] && v !== S.v) {
+        S.v = v
+        render()
+      }
+    })
+    render()
+  }
+</script>
