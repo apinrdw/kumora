@@ -6,6 +6,7 @@ import { archiveRun, MAX_REPORT_BYTES } from "@/server/shareholding/archive-run"
 import type { ArchiveDb } from "@/server/archive/archive-db"
 import { MAX_ETAG_BYTES } from "@/server/archive/head"
 import { RunId, MAX_RUN_ERROR_LENGTH } from "@/server/archive/run"
+import type { ParsedKind } from "@/server/shareholding/kind"
 import { RunSummary } from "@/server/shareholding/run-result"
 import { archiveTotals } from "@/server/shareholding/totals"
 import {
@@ -13,7 +14,6 @@ import {
   MAX_LISTED_REPORT_BYTES,
   MAX_LISTED_REPORTS,
   MAX_LISTING_BYTES,
-  ReportKind,
 } from "@/server/shareholding/listing"
 
 import {
@@ -955,20 +955,29 @@ describe("an archive run at the largest size it accepts", () => {
 const indexed = (db: MemoryArchiveDb) =>
   readAlone(archiveTotals).pipe(Effect.provide(db.layer))
 
-// The totals a listing of reports/ gives: each .xlsx per kind, and every
-// object's bytes.
+// The totals a listing of reports/ gives: each kind's dates, every .xlsx, and
+// every object's bytes.
 const listedTotals = (bucket: MemoryBucket) => {
   const objects = [...bucket.objects].filter(([key]) =>
     key.startsWith("reports/")
   )
   const files = objects.filter(([key]) => key.endsWith(".xlsx"))
+  const held = (kind: ParsedKind) => {
+    const dates = files
+      .filter(([key]) => key.startsWith(`reports/${kind}/`))
+      .map(([key]) => key.split("/")[2])
+      .sort()
+    return { dates: new Set(dates).size, newest: dates.at(-1) ?? null }
+  }
   return {
-    kinds: ReportKind.literals.map((kind) => ({
-      kind,
-      reports: files.filter(([key]) => key.startsWith(`reports/${kind}/`))
-        .length,
-    })),
+    kinds: {
+      "above-5": held("above-5"),
+      "above-1": held("above-1"),
+      "investor-type": held("investor-type"),
+      "investor-classification": held("investor-classification"),
+    },
     reports: files.length,
+    other: files.filter(([key]) => key.startsWith("reports/other/")).length,
     bytes: objects.reduce(
       (sum, [, { body, bytes }]) =>
         sum + (bytes?.length ?? new TextEncoder().encode(body).length),

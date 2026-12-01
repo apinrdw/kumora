@@ -1,4 +1,4 @@
-// The Sectors card on /admin/shareholding: how many rows stock_sector holds,
+// The Sectors row on /admin/shareholding: how many rows stock_sector holds,
 // when a sector run last filled it, the last run's outcome, and Run now,
 // which runs the sector run (../sectors/sync.ts) inline.
 import { Clock, Effect, Schema } from "effect"

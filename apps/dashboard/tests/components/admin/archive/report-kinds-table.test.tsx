@@ -1,0 +1,311 @@
+// @vitest-environment happy-dom
+// The Report kinds table (spec apinrdw/kumora#824, "Report kinds table and
+// grids"). Its layout at each width is e2e's.
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router"
+import { act, useState } from "react"
+import { createRoot, type Root } from "react-dom/client"
+import { afterEach, beforeEach, expect, test } from "vitest"
+
+import {
+  ReportKindsTable,
+  type ReportKindRowProps,
+} from "@/components/admin/archive/report-kinds-table"
+import { RunId } from "@/server/archive/run"
+import type {
+  ParseCoverageMonth,
+  ParseCoverageState,
+} from "@/server/holdings/parse-coverage"
+import type { ParseRunResult } from "@/server/holdings/parse-run-result"
+
+// React's `act` warns outside a test environment that declares itself.
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+// What happy-dom lacks of the panel's exit.
+Element.prototype.getAnimations = () => []
+
+const cell = (
+  date: string,
+  state: ParseCoverageState = "parsed"
+): ParseCoverageMonth => ({
+  date,
+  state,
+  newestSha256: "a".repeat(64),
+  parsed: null,
+  staleCauses: [],
+  failure: null,
+})
+
+const COMPLETE: ParseRunResult = {
+  id: RunId.make("cron-2026-11-14"),
+  trigger: "cron",
+  startedAt: "2026-11-14T14:00:00.000Z",
+  finishedAt: "2026-11-14T14:00:40.000Z",
+  outcome: "complete",
+  monthsParsed: 1,
+  parseFailures: [],
+  error: null,
+}
+
+const ran = (
+  result: Partial<ParseRunResult>,
+  inProgress = false
+): ReportKindRowProps["lastParseRun"] => ({
+  result: { ...COMPLETE, ...result },
+  inProgress,
+  workflowStatus: inProgress ? "running" : null,
+})
+
+const parseNow = () => Promise.resolve({ id: "admin-1763125032000" })
+
+const DAILY: ReportKindRowProps = {
+  grid: {
+    title: "Holders above 5%",
+    layout: "day",
+    parseCoverage: [
+      {
+        month: "2026-11",
+        days: Array.from({ length: 13 }, (_, i) =>
+          i === 10
+            ? cell("2026-11-11", "failed")
+            : i === 12
+              ? cell("2026-11-13")
+              : null
+        ),
+      },
+    ],
+  },
+  held: { dates: 2, newest: "2026-11-13" },
+  lastParseRun: ran({
+    outcome: "partial",
+    parseFailures: [{ date: "2026-11-11", message: "No sheet" }],
+  }),
+  parseNow,
+}
+
+const MONTHLY: ReportKindRowProps = {
+  grid: {
+    title: "Holders above 1%",
+    layout: "month",
+    parseCoverage: [
+      {
+        year: 2026,
+        months: [
+          ...Array.from({ length: 8 }, () => null),
+          cell("2026-09-30", "stale"),
+          cell("2026-10-30", "not-parsed"),
+        ],
+      },
+    ],
+  },
+  held: { dates: 2, newest: "2026-10-30" },
+  lastParseRun: ran({ outcome: "running", finishedAt: null }, true),
+  parseNow,
+}
+
+const EMPTY: ReportKindRowProps = {
+  grid: {
+    title: "Holdings by investor type",
+    layout: "month",
+    parseCoverage: [],
+  },
+  held: { dates: 0, newest: null },
+  lastParseRun: undefined,
+  parseNow,
+}
+
+const FAILED: ReportKindRowProps = {
+  grid: {
+    title: "Holdings by investor classification",
+    layout: "month",
+    parseCoverage: [],
+  },
+  held: { dates: 1, newest: "2026-10-30" },
+  lastParseRun: ran({ outcome: "failed", error: "ArchiveDb is down" }),
+  parseNow,
+}
+
+// The kinds once the above-1% run has ended and parsed September.
+const RELOADED: ReadonlyArray<ReportKindRowProps> = [
+  DAILY,
+  {
+    ...MONTHLY,
+    grid: {
+      title: "Holders above 1%",
+      layout: "month",
+      parseCoverage: [
+        {
+          year: 2026,
+          months: [
+            ...Array.from({ length: 8 }, () => null),
+            cell("2026-09-30", "parsed"),
+          ],
+        },
+      ],
+    },
+    lastParseRun: ran({}),
+  },
+]
+
+let root: Root
+let container: HTMLElement
+
+// The table, and a button that gives it RELOADED, as a reload of the page's
+// data does.
+function Page() {
+  const [kinds, setKinds] = useState<ReadonlyArray<ReportKindRowProps>>([
+    DAILY,
+    MONTHLY,
+    EMPTY,
+    FAILED,
+  ])
+  return (
+    <>
+      <button type="button" onClick={() => setKinds(RELOADED)}>
+        Reload
+      </button>
+      <ReportKindsTable kinds={kinds} now="2026-11-14T14:00:48.000Z" />
+    </>
+  )
+}
+
+beforeEach(async () => {
+  container = document.body.appendChild(document.createElement("div"))
+  root = createRoot(container)
+  const router = createRouter({
+    routeTree: createRootRoute({ component: Page }),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  })
+  await act(() => router.load())
+  await act(async () => root.render(<RouterProvider router={router} />))
+})
+afterEach(async () => {
+  await act(async () => root.unmount())
+  container.remove()
+})
+
+// A kind's row group, by the name its row header gives it.
+const row = (name: string) => {
+  const group = [...container.querySelectorAll("tbody[aria-labelledby]")].find(
+    (each) =>
+      document.getElementById(each.getAttribute("aria-labelledby") ?? "")
+        ?.textContent === name
+  )
+  if (group === undefined) throw new Error(`no ${name} row`)
+  return group
+}
+
+const button = (within: Element, name: string) => {
+  const found = [...within.querySelectorAll("button")].find((each) =>
+    (each.getAttribute("aria-label") ?? each.textContent ?? "").startsWith(name)
+  )
+  if (found === undefined) throw new Error(`no ${name} button`)
+  return found
+}
+
+const trigger = (name: string) => button(row(name), name)
+
+const press = (target: HTMLElement) => act(async () => target.click())
+
+// A row's cells after its name, each without its stacked label.
+const cells = (name: string) =>
+  [...row(name).querySelectorAll("tr:first-child > td > div")].map((each) =>
+    each.textContent?.replace(/\s+/g, " ").trim()
+  )
+
+test("a kind's row says what it holds, its coverage and its last parse run", () => {
+  expect(cells("Holders above 5%").slice(0, 4)).toEqual([
+    "2026-11-13",
+    "2 days",
+    "Last 3 trading days: 1 parsed, 1 failed, 1 not held",
+    "PartialNov 14, 21:00 WIB",
+  ])
+  expect(cells("Holders above 1%").slice(0, 3)).toEqual([
+    "2026-10-30",
+    "2 months",
+    "Last 2 months: 1 stale, 1 not parsed yet",
+  ])
+  expect(cells("Holdings by investor classification")[1]).toBe("1 month")
+})
+
+test("a kind with nothing held shows a dash, never a 0, and its empty state", async () => {
+  const name = "Holdings by investor type"
+  expect(cells(name).slice(0, 4)).toEqual(["—", "—", "—", "Never"])
+  await press(trigger(name))
+  expect(row(name).textContent).toContain(
+    "No Holdings by investor type report is archived yet."
+  )
+})
+
+test("what a last parse run couldn't do stays under its closed row", () => {
+  expect(row("Holders above 5%").textContent).toContain(
+    "1 day could not be parsed. It keeps its earlier parsed holdings; the next run tries again.2026-11-11: No sheet"
+  )
+  expect(
+    row("Holdings by investor classification").querySelector('[role="alert"]')
+      ?.textContent
+  ).toContain("Run failed: ArchiveDb is down")
+  expect(
+    row("Holders above 1%").querySelectorAll('[role="alert"], ul')
+  ).toHaveLength(0)
+})
+
+test("every row has its own quiet Parse now, disabled and said so while a run is in progress", () => {
+  const daily = button(row("Holders above 5%"), "Parse now")
+  expect(daily.textContent).toBe("Parse now Holders above 5%")
+  expect(daily.disabled).toBe(false)
+  const monthly = button(row("Holders above 1%"), "Parse now")
+  expect(monthly.disabled).toBe(true)
+  expect(row("Holders above 1%").textContent).toContain("A run is in progress")
+  expect(row("Holders above 5%").textContent).not.toContain(
+    "A run is in progress"
+  )
+  // How the run in progress stands.
+  expect(cells("Holders above 1%")[3]).toBe(
+    "RunningNov 14, 21:00 WIBRunning for 48 s, Workflow running"
+  )
+})
+
+test("a row opens its grid, legend and cell detail, and leaves the others as they are", async () => {
+  expect(container.querySelector('[aria-label="Legend"]')).toBeNull()
+  await press(trigger("Holders above 5%"))
+  await press(trigger("Holders above 1%"))
+  for (const name of ["Holders above 5%", "Holders above 1%"]) {
+    expect(trigger(name).getAttribute("aria-expanded")).toBe("true")
+    expect(
+      row(name).querySelector(`[aria-label="${name} parse coverage"]`)
+    ).not.toBeNull()
+    expect(row(name).querySelector('[aria-label="Legend"]')).not.toBeNull()
+  }
+  expect(
+    trigger("Holdings by investor type").getAttribute("aria-expanded")
+  ).toBe("false")
+
+  await press(button(row("Holders above 1%"), "September 2026"))
+  expect(
+    row("Holders above 1%").querySelector(
+      '[aria-label="Holders above 1% month detail"]'
+    )?.textContent
+  ).toContain("2026-09-30 Stale")
+
+  await press(trigger("Holders above 5%"))
+  expect(trigger("Holders above 5%").getAttribute("aria-expanded")).toBe(
+    "false"
+  )
+  expect(trigger("Holders above 1%").getAttribute("aria-expanded")).toBe("true")
+})
+
+test("an open row and its selected cell survive a reload of the page's data", async () => {
+  await press(trigger("Holders above 1%"))
+  await press(button(row("Holders above 1%"), "September 2026"))
+  await press(button(container, "Reload"))
+  expect(trigger("Holders above 1%").getAttribute("aria-expanded")).toBe("true")
+  expect(
+    row("Holders above 1%").querySelector(
+      '[aria-label="Holders above 1% month detail"]'
+    )?.textContent
+  ).toContain("2026-09-30 Parsed")
+})
