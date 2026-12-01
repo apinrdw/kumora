@@ -684,57 +684,53 @@ describe("the Done Details walk", () => {
       })
   )
 
-  // An NG trade of a fractional lot reads 1 lot on the tape and 0 in Done
-  // Details. Trade 2, of 1 lot on both, takes the 1-lot row first.
+  // The negotiated board's fractional lots, as the tape rounds them and Done
+  // Details cuts them.
+  const negotiated = (number: string, lots: number): KeptTrade => ({
+    ...tied(number),
+    board: "NG",
+    lots,
+  })
+  const negotiatedRow = (buy: number, qty: number) => ({
+    ...tiedDetail(buy, 50),
+    board: "NG",
+    qty,
+  })
+
   it.effect(
-    "pairs the rows and trades the first round of pairing left without their lots",
+    "pairs a negotiated row alone with one trade, whatever its lots",
     () =>
       Effect.gen(function* () {
-        const negotiated = (number: string): KeptTrade => ({
-          ...tied(number),
-          board: "NG",
-          lots: 1,
-        })
-        const row = (buy: number, qty: number) => ({
-          ...tiedDetail(buy, 50),
-          board: "NG",
-          qty,
-        })
         const orders = yield* tiedOrders(
-          [negotiated("1"), negotiated("2")],
-          [row(102, 0), row(101, 1)]
+          [negotiated("1", 1), tied("2")],
+          [negotiatedRow(102, 0), tiedDetail(101, 50)]
         )
-        assert.deepStrictEqual(orders.get("2"), orderPair(101, 50))
         assert.deepStrictEqual(orders.get("1"), orderPair(102, 50))
+        assert.deepStrictEqual(orders.get("2"), orderPair(101, 50))
       })
   )
 
-  // BRPT's odd lots at 16:06:39 on 2026-11-30: one second, price and broker
-  // pair, each of its own size, which the tape reads as 1 and Done Details
-  // as 0.
-  it.effect("leaves odd lots alike without their lots to Stockbit", () =>
-    Effect.gen(function* () {
-      const oddLot = (number: string): KeptTrade => ({
-        ...tied(number),
-        board: "NG",
-        lots: 1,
-      })
-      const row = (buy: number) => ({
-        ...tiedDetail(buy, 50),
-        board: "NG",
-        qty: 0,
-      })
-      const several = yield* tiedOrders(
-        [oddLot("1"), oddLot("2")],
-        [row(102), row(101)]
-      )
-      assert.strictEqual(several.size, 0)
-      const oneTrade = yield* tiedOrders([oddLot("1")], [row(102), row(101)])
-      assert.strictEqual(oneTrade.size, 0)
-      const oneRow = yield* tiedOrders([oddLot("1"), oddLot("2")], [row(102)])
-      assert.strictEqual(oneRow.size, 0)
-    })
-  )
+  // Odd lots alike but for their lots: BRPT's at 16:06:39 on 2026-11-30,
+  // INDF's 0.22 and 0.62 at 10:52:48 and SMMA's 19.68 and 20.66 at 10:06:57
+  // on 2026-12-01, where one trade's lots on the tape are the other's row's.
+  for (const { name, trades, rows } of [
+    { name: "1 and 1 lot", trades: [1, 1], rows: [0, 0] },
+    { name: "0.22 and 0.62 lots", trades: [0, 1], rows: [0, 0] },
+    { name: "19.68 and 20.66 lots", trades: [20, 21], rows: [19, 20] },
+    { name: "two rows for one trade", trades: [1], rows: [0, 0] },
+    { name: "one row for two trades", trades: [1, 1], rows: [0] },
+  ])
+    it.effect(
+      `leaves negotiated trades alike without lots to Stockbit: ${name}`,
+      () =>
+        Effect.gen(function* () {
+          const orders = yield* tiedOrders(
+            trades.map((lots, at) => negotiated(String(at + 1), lots)),
+            rows.map((qty, at) => negotiatedRow(102 - at, qty))
+          )
+          assert.strictEqual(orders.size, 0)
+        })
+    )
 
   it.effect(
     "posts every code's matched trades after the last code, in trade order, so each batch touches a narrow run of minutes",
