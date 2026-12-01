@@ -122,28 +122,39 @@ export async function seedRegisterReportFixtures() {
   )
 }
 
-const parseCard = (page: Page, kind: string) =>
-  page.getByRole("region", { name: new RegExp(`Last ${kind} parse run`) })
+const KIND_ROW = {
+  "investor-type": "Holdings by investor type",
+  "above-1%": "Holders above 1%",
+  "above-5%": "Holders above 5%",
+} as const
 
-/** Presses the card's Parse now and waits for that run to end. */
+type Parsed = keyof typeof KIND_ROW | "register-report"
+
+// The kind's row of the Shareholding archive, or the register-report card of
+// Disclosures.
+const parseOf = (page: Page, kind: Parsed) =>
+  kind === "register-report"
+    ? page.getByRole("region", { name: /Last register-report parse run/ })
+    : page.getByRole("rowgroup", { name: KIND_ROW[kind], exact: true })
+
+/** Presses the kind's Parse now and waits for that run to end. */
 export async function parseNow(
   page: Page,
-  kind: string,
+  kind: Parsed,
   outcome: "Complete" | "Partial" = "Complete"
 ) {
   await page.goto(kind === "register-report" ? DISCLOSURES : SHAREHOLDING)
-  await parseCard(page, kind).getByRole("button", { name: "Parse now" }).click()
-  await expect(parseCard(page, kind)).toContainText(/Started admin-\d+\./)
+  const parse = parseOf(page, kind)
+  await parse.getByRole("button", { name: "Parse now" }).click()
+  await expect(parse).toContainText(/Started admin-\d+\./)
   // The run ends on its own; the page shows it once reloaded.
   await expect(async () => {
     await page.reload()
-    await expect(parseCard(page, kind)).toContainText(outcome, {
+    await expect(parse).toContainText(outcome, {
       timeout: 1000,
     })
   }).toPass({ timeout: 25_000 })
   // Outside the reload loop: the button stays disabled until the page
   // hydrates, which under load takes longer than one retry's second.
-  await expect(
-    parseCard(page, kind).getByRole("button", { name: "Parse now" })
-  ).toBeEnabled()
+  await expect(parse.getByRole("button", { name: "Parse now" })).toBeEnabled()
 }

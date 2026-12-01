@@ -82,7 +82,7 @@ const filtersOf = Effect.fnUntraced(function* (
 // Whether any of a node's entries is hidden; on the Off list, all: an owner
 // that left is still an owner with the Off list hidden.
 // Decision: an ultimate beneficial owner's link carries no stake
-// (apps/dashboard/docs/adr/0153-an-ultimate-beneficial-owners-link-carries-no-stake.md)
+// (apps/dashboard/docs/adr/0155-an-ultimate-beneficial-owners-link-carries-no-stake.md)
 const hiddenBy = Effect.fnUntraced(function* (
   node: Hideable,
   hidden: ReadonlySet<Filter>

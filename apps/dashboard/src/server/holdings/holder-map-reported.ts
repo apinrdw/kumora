@@ -33,7 +33,7 @@ const DRAWABLE_OWNER = drawable({ code: "stock_code", key: "holder_key" })
 // (@/domain/holdings), as SQL can't call it.
 //
 // Decision: a one-word ultimate beneficial owner is matched within its stock
-// (apps/dashboard/docs/adr/0155-a-one-word-ultimate-beneficial-owner-is-matched-within-its-stock.md)
+// (apps/dashboard/docs/adr/0157-a-one-word-ultimate-beneficial-owner-is-matched-within-its-stock.md)
 const SEVERAL_WORDS = "instr(holder_key, ' ') > 0"
 
 // Every key a stock's blocks of the day list at the shares a block of `keys`
@@ -67,7 +67,7 @@ const OWNER_KEYS: Record<"stock" | "holder", string> = {
 // `PERIODS`.
 //
 // Decision: a register report's row is drawn only when its name reads as one person's
-// (apps/dashboard/docs/adr/0156-a-register-reports-row-is-drawn-only-when-its-name-reads-as-one-persons.md)
+// (apps/dashboard/docs/adr/0158-a-register-reports-row-is-drawn-only-when-its-name-reads-as-one-persons.md)
 const reportedOf = (kind: "stock" | "holder") => `${OWNER_KEYS[kind]},
   owner_pair AS (
     SELECT stock_code, holder_key
@@ -131,7 +131,7 @@ const ReportedRow = Schema.Struct({
 // alone: the one `of` names, or one that lists the holder.
 //
 // Decision: a one-word ultimate beneficial owner is matched within its stock
-// (apps/dashboard/docs/adr/0155-a-one-word-ultimate-beneficial-owner-is-matched-within-its-stock.md)
+// (apps/dashboard/docs/adr/0157-a-one-word-ultimate-beneficial-owner-is-matched-within-its-stock.md)
 const namesFocus = Effect.fnUntraced(function* (
   focus: Focus,
   owners: ReadonlyArray<HolderMapOwner>,

@@ -35,7 +35,7 @@ const rowOf = <const Field extends string>(fields: ReadonlyArray<Field>) =>
 // decoded: not its secretary, contacts, address, tax number, audit
 // committee, auditors or dividends, nor a field IDX adds to a list.
 // Decision: a snapshot stores a profile's lists on change, without contact fields
-// (apps/dashboard/docs/adr/0150-a-profile-snapshot-is-stored-on-change-without-contact-fields.md)
+// (apps/dashboard/docs/adr/0152-a-profile-snapshot-is-stored-on-change-without-contact-fields.md)
 const FIELDS = {
   listing: ["KodeEmiten", "NamaEmiten", "PapanPencatatan", "TanggalPencatatan"],
   directors: ["Nama", "Jabatan", "Afiliasi"],

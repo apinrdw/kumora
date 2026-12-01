@@ -2,12 +2,18 @@
 // rows in ArchiveDb, starts and last run. They are a run kind of the shareholding
 // archive, IDX's, whose bucket the cutover import lists: it never held a
 // profile snapshot run's record, so the import only marks the kind imported.
-import { Context, Effect } from "effect"
+import { Context, type DateTime, Effect } from "effect"
 
-import type { Rows } from "../archive/page-read.ts"
+import { recentRunsRead } from "../archive/history.ts"
+import type { PageRead, Rows } from "../archive/page-read.ts"
 import { type ArchiveSource, dailyRunIdAt, type RunId } from "../archive/run.ts"
 import { writeRunRow } from "../archive/run-rows.ts"
-import { lastRunRead, scheduledRun, startRunOf } from "../archive/runs.ts"
+import {
+  lastRunsRead,
+  runRead,
+  scheduledRun,
+  startRunOf,
+} from "../archive/runs.ts"
 import { type ArchiveWorkflow, onWorkflow } from "../archive/workflow.ts"
 import {
   ProfileSnapshotResult,
@@ -34,6 +40,7 @@ const PROFILE_SNAPSHOT_RUNS = {
   runIdAt: dailyRunIdAt,
   result: ProfileSnapshotResult,
   summary: ProfileSnapshotSummary,
+  summaryCounts: { failureCount: "failures", keptCount: "kept" },
   readersPastRetention: {},
   running: runningProfileSnapshot,
 } satisfies ArchiveSource<
@@ -45,13 +52,28 @@ const PROFILE_SNAPSHOT_RUNS = {
 export const writeProfileSnapshotRun = (result: ProfileSnapshotResult) =>
   writeRunRow(PROFILE_SNAPSHOT_RUNS, result)
 
-const lastRun = lastRunRead(PROFILE_SNAPSHOT_RUNS)
+// `read` with the run's own Workflow as its ArchiveWorkflow.
+const onOwn = <Kinds, A, E>(
+  read: Omit<PageRead<A, E, ArchiveWorkflow>, "kinds"> & {
+    readonly kinds: Kinds
+  }
+) => ({
+  ...read,
+  read: (rows: ReadonlyArray<Rows>) => onSnapshotWorkflow(read.read(rows)),
+})
 
-// The last run, for the admin page: undefined before any run.
-export const lastProfileSnapshotRun = {
-  ...lastRun,
-  read: (rows: ReadonlyArray<Rows>) => onSnapshotWorkflow(lastRun.read(rows)),
-}
+// The last run and the last finished one, for the admin page.
+export const lastProfileSnapshotRuns = onOwn(
+  lastRunsRead(PROFILE_SNAPSHOT_RUNS)
+)
+
+// The runs started in the 30 days to `now`, newest first, for the day log.
+export const recentProfileSnapshotRuns = (now: DateTime.Utc) =>
+  onOwn(recentRunsRead(PROFILE_SNAPSHOT_RUNS, now))
+
+// The run with `id`, for the day log to open: undefined without one.
+export const profileSnapshotRunById = (id: RunId) =>
+  onOwn(runRead(PROFILE_SNAPSHOT_RUNS, id))
 
 export const startProfileSnapshotRun = (
   id: RunId,

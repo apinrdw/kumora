@@ -63,7 +63,7 @@ const trimmed = (max: number) => Schema.Trim.check(Schema.isMaxLength(max))
 // A reply's fields, read apart from Reply: one without them is listed and
 // stored all the same.
 // Decision: a disclosure version's fields are read from what is stored, and fail no run
-// (apps/dashboard/docs/adr/0151-a-disclosure-versions-fields-are-read-from-what-is-stored.md)
+// (apps/dashboard/docs/adr/0153-a-disclosure-versions-fields-are-read-from-what-is-stored.md)
 const Fields = Schema.Struct({
   pengumuman: Schema.Struct({
     JudulPengumuman: trimmed(MAX_TITLE_LENGTH).check(Schema.isNonEmpty()),

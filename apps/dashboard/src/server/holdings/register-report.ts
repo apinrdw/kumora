@@ -205,7 +205,7 @@ const checkCell = Effect.fnUntraced(function* (
 // Each column's text in a row from `top` down to `bottom`. The address
 // column's is left out here, so no address leaves this function.
 // Decision: a register report's addresses are cut as the table is read
-// (apps/dashboard/docs/adr/0152-a-register-reports-addresses-are-cut-as-its-table-is-read.md)
+// (apps/dashboard/docs/adr/0154-a-register-reports-addresses-are-cut-as-its-table-is-read.md)
 const cellsOf = Effect.fnUntraced(function* (
   page: PdfPage,
   edges: ReadonlyArray<number>,

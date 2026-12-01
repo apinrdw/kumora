@@ -66,7 +66,7 @@ vi.mock("@/server/shareholding/cron", () => ({ runArchiveCron, runParseCron }))
 vi.mock("@/server/broker-totals/cron", () => ({ runReconcileCron }))
 
 const { runCron } = await import("@/server/crons")
-const { stageCrons } = await import("@/server/stage-crons")
+const { runsSourceCrons, stageCrons } = await import("@/server/stage-crons")
 
 const scheduledTime = Date.parse("2026-11-14T03:00:00Z")
 
@@ -155,6 +155,9 @@ describe("a cron firing", () => {
     "sets the reconcile cron on every stage, the archive, parse, sector, logo, board, disclosure and profile snapshot crons on Production only",
     () =>
       Effect.gen(function* () {
+        assert.isTrue(yield* runsSourceCrons("production"))
+        for (const kind of ["staging", "preview", "dev", "test"] as const)
+          assert.isFalse(yield* runsSourceCrons(kind))
         assert.deepStrictEqual(stageCrons(false), [RECONCILE_CRON])
         assert.sameMembers(stageCrons(true), [
           RECONCILE_CRON,

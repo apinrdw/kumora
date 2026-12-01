@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
 import { runServerEffect } from "@workspace/server"
-import { Effect, Layer } from "effect"
+import { Effect, Layer, Schema } from "effect"
 
 import { archiveDbD1 } from "@/server/archive/archive-db"
 import { Auth } from "@/server/auth/auth"
@@ -15,6 +15,7 @@ import {
   classificationParseWorkflowBinding,
   investorTypeParseWorkflowBinding,
 } from "@/server/shareholding/bindings"
+import { LoggedRunKey } from "@/server/shareholding/logged-runs"
 
 import {
   parseAbove1Now,
@@ -23,6 +24,7 @@ import {
   parseInvestorTypeNow,
   runArchiveNow,
   shareholdingArchivePage,
+  shareholdingRun,
 } from "./shareholding.ts"
 
 const services = Layer.mergeAll(
@@ -46,6 +48,15 @@ export const shareholdingArchiveFn = createServerFn({ method: "GET" }).handler(
       )
     )
 )
+
+// A run of the day log, when an admin opens it.
+export const shareholdingRunFn = createServerFn({ method: "GET" })
+  .validator(Schema.decodeUnknownSync(LoggedRunKey))
+  .handler(({ data }) =>
+    runServerEffect(
+      shareholdingRun(getRequest().headers, data).pipe(Effect.provide(services))
+    )
+  )
 
 export const runArchiveNowFn = createServerFn({ method: "POST" }).handler(() =>
   runServerEffect(

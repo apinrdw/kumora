@@ -48,6 +48,8 @@ export interface IndexedKindTotals<Kind extends string> {
   readonly kind: Kind
   // Report dates held, each once.
   readonly dates: number
+  // Its newest report date held, YYYY-MM-DD.
+  readonly newest: string
   // Stored files, each version of a report counted.
   readonly files: number
   // Its files and their records.
@@ -152,6 +154,7 @@ export const reportIndexOf = <Kind extends string>(
   const KindTotalsRow = Schema.Struct({
     kind: archive.kind,
     dates: Schema.Number,
+    newest: Schema.String,
     files: Schema.Number,
     bytes: Schema.Number,
   })
@@ -236,6 +239,7 @@ export const reportIndexOf = <Kind extends string>(
         {
           sql:
             "SELECT kind, COUNT(DISTINCT report_date) AS dates, " +
+            "MAX(report_date) AS newest, " +
             "COUNT(*) AS files, SUM(file_bytes + record_bytes) AS bytes " +
             "FROM (SELECT kind, report_date, MAX(file_bytes) AS file_bytes, " +
             "SUM(record_bytes) AS record_bytes FROM archived_report " +

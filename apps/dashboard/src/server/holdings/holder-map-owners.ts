@@ -26,7 +26,7 @@ import {
 // parsed, the map is drawn as of the month.
 //
 // Decision: a register report counts from its publish day
-// (apps/dashboard/docs/adr/0154-a-register-report-counts-from-its-publish-day.md)
+// (apps/dashboard/docs/adr/0156-a-register-report-counts-from-its-publish-day.md)
 export const PUBLISHED_BY = `COALESCE(
       (SELECT day FROM asof), (SELECT month FROM band_month)
     )`
@@ -36,7 +36,7 @@ export const PUBLISHED_BY = `COALESCE(
 // period's last published. After `PERIODS`.
 //
 // Decision: a register report counts from its publish day
-// (apps/dashboard/docs/adr/0154-a-register-report-counts-from-its-publish-day.md)
+// (apps/dashboard/docs/adr/0156-a-register-report-counts-from-its-publish-day.md)
 export const reportInForce = (code: string) => `(
     SELECT disclosure_key FROM register_report AS of_stock
     WHERE of_stock.stock_code = ${code} AND of_stock.day <= ${PUBLISHED_BY}
@@ -54,7 +54,7 @@ export const REPORT = `${PERIODS},
 // A stock focus's: the report, then its rows that name one person.
 //
 // Decision: a register report's row is drawn only when its name reads as one person's
-// (apps/dashboard/docs/adr/0156-a-register-reports-row-is-drawn-only-when-its-name-reads-as-one-persons.md)
+// (apps/dashboard/docs/adr/0158-a-register-reports-row-is-drawn-only-when-its-name-reads-as-one-persons.md)
 //
 // Decision: a stock's holders are read from its newest periods that fit a
 // row budget (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md)
@@ -111,7 +111,7 @@ export const OwnerRow = Schema.Struct({
 // can have a day's holders at the cap, and its report a table's routes.
 //
 // Decision: an ultimate beneficial owner's link carries no stake
-// (apps/dashboard/docs/adr/0153-an-ultimate-beneficial-owners-link-carries-no-stake.md)
+// (apps/dashboard/docs/adr/0155-an-ultimate-beneficial-owners-link-carries-no-stake.md)
 const routesOf = Effect.fnUntraced(function* (
   holders: ReadonlyArray<HolderMapLink>
 ) {

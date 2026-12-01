@@ -10,7 +10,7 @@ import { type OwnerRow, ownerRowText } from "@/lib/holder-map-owners"
 
 // What the map draws by, where the report says otherwise.
 // Decision: an ultimate beneficial owner's link carries no stake
-// (apps/dashboard/docs/adr/0153-an-ultimate-beneficial-owners-link-carries-no-stake.md)
+// (apps/dashboard/docs/adr/0155-an-ultimate-beneficial-owners-link-carries-no-stake.md)
 const bandText = Effect.fnUntraced(function* (
   { band, percentageHundredths }: BandFigure,
   direct: boolean

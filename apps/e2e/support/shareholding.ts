@@ -48,6 +48,23 @@ export async function seedLatestRun(run: SeededRun) {
   seedRunRow("shareholding", "archive", run, { latest: true })
 }
 
+/** A parse run's result, as its ArchiveDb row holds it. */
+interface SeededParseRun {
+  readonly id: string
+  readonly trigger: "cron" | "admin"
+  readonly startedAt: string
+  readonly finishedAt: string | null
+  readonly outcome: SeededRun["outcome"]
+  readonly monthsParsed: number
+  readonly parseFailures: NonNullable<SeededRun["parseFailures"]>
+  readonly error: string | null
+}
+
+/** Writes an above-1% parse run's row and leaves the last run alone. */
+export async function seedAbove1ParseRun(run: SeededParseRun) {
+  seedRunRow("shareholding", "parse-above-1", run, { latest: false })
+}
+
 // The spreadsheet type the archive stores its files as.
 const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 

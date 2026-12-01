@@ -38,13 +38,13 @@ import {
 // counts in. A disclosure's key starts with its publish time.
 //
 // Decision: a register report counts from its publish day
-// (apps/dashboard/docs/adr/0154-a-register-report-counts-from-its-publish-day.md)
+// (apps/dashboard/docs/adr/0156-a-register-report-counts-from-its-publish-day.md)
 //
 // Decision: a stock's holders are read from its newest periods that fit a
 // row budget (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md)
 //
 // Decision: a register report's row is drawn only when its name reads as one person's
-// (apps/dashboard/docs/adr/0156-a-register-reports-row-is-drawn-only-when-its-name-reads-as-one-persons.md)
+// (apps/dashboard/docs/adr/0158-a-register-reports-row-is-drawn-only-when-its-name-reads-as-one-persons.md)
 const STOCK_UNDRAWN: ReadonlyArray<Budgeted> = [
   {
     sql: `${REPORT}

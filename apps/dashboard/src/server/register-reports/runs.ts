@@ -34,6 +34,7 @@ const REGISTER_REPORT_RUNS = {
   runIdAt: dailyRunIdAt,
   result: RegisterReportResult,
   summary: RegisterReportSummary,
+  summaryCounts: {},
   readersPastRetention: {},
   running: runningRegisterReportResult,
 } satisfies ArchiveSource<

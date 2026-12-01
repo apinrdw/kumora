@@ -124,7 +124,7 @@ export type HolderMapCustodianLink = typeof HolderMapCustodianLink.Type
 // beneficial owner: no holding, so no shares, value or move.
 //
 // Decision: an ultimate beneficial owner's link carries no stake
-// (apps/dashboard/docs/adr/0153-an-ultimate-beneficial-owners-link-carries-no-stake.md)
+// (apps/dashboard/docs/adr/0155-an-ultimate-beneficial-owners-link-carries-no-stake.md)
 const HolderMapOwner = Schema.Struct({
   // The stock whose report it is of.
   code: StockCode,
@@ -152,7 +152,7 @@ export type HolderMapOwner = typeof HolderMapOwner.Type
 // person, or nothing a holder is matched by.
 //
 // Decision: an ultimate beneficial owner's link carries no stake
-// (apps/dashboard/docs/adr/0153-an-ultimate-beneficial-owners-link-carries-no-stake.md)
+// (apps/dashboard/docs/adr/0155-an-ultimate-beneficial-owners-link-carries-no-stake.md)
 const HolderMapUndrawnRow = Schema.Struct({
   ...HolderMapOwner.fields,
   // The stock's holder of the name; undefined when it has none.

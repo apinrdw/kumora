@@ -17,7 +17,7 @@ export const FIRST_DISCLOSURE_DAY = WibDate.make("2023-07-03")
 // period (apinrdw/kumora#835). A version stored since has its fields
 // whatever its day.
 // Decision: a disclosure version's fields are read from what is stored, and fail no run
-// (apps/dashboard/docs/adr/0151-a-disclosure-versions-fields-are-read-from-what-is-stored.md)
+// (apps/dashboard/docs/adr/0153-a-disclosure-versions-fields-are-read-from-what-is-stored.md)
 export const FIELDS_FROM_DAY = WibDate.make("2026-04-01")
 
 // The disclosure days each run lists again: today in WIB and the 6 before,

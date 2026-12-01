@@ -62,7 +62,7 @@ const kindLabel = (focus: FocusView) =>
 // What the register reports say of a holder focus that nothing lists.
 //
 // Decision: a one-word ultimate beneficial owner is matched within its stock
-// (apps/dashboard/docs/adr/0155-a-one-word-ultimate-beneficial-owner-is-matched-within-its-stock.md)
+// (apps/dashboard/docs/adr/0157-a-one-word-ultimate-beneficial-owner-is-matched-within-its-stock.md)
 const unreportedText = Effect.fnUntraced(function* ({
   key,
   of,

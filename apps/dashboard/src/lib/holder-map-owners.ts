@@ -43,7 +43,7 @@ export interface MapOwner {
   // stock's holders, now or before.
   //
   // Decision: a one-word ultimate beneficial owner is matched within its stock
-  // (apps/dashboard/docs/adr/0155-a-one-word-ultimate-beneficial-owner-is-matched-within-its-stock.md)
+  // (apps/dashboard/docs/adr/0157-a-one-word-ultimate-beneficial-owner-is-matched-within-its-stock.md)
   readonly of: StockCode | undefined
   // In its order.
   readonly rows: ReadonlyArray<OwnerRow>

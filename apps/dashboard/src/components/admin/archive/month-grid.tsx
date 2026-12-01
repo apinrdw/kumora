@@ -1,11 +1,19 @@
 // The year × month grid an archive admin page's month cards share: one row
 // per year, a mark per month, blank where there is none; and its month × day
 // grid, for a kind published by the trading day. Each kind of mark
-// differs in shape as well as color, and a legend names each. A grid with
+// differs in shape as well as color, or in its name and tooltip where a card
+// gives two one shape, and a legend names each. A grid with
 // a detail panel makes each mark a button that selects its month.
 import type { IconCheck } from "@tabler/icons-react"
 import { cn } from "@workspace/ui/lib/utils"
-import { type ReactNode, useState } from "react"
+import type { ReactNode } from "react"
+
+import {
+  type GridViewState,
+  MonthFoldButton,
+  RECENT_MONTHS,
+  useMonthFold,
+} from "@/components/admin/archive/month-fold"
 
 const MONTHS = [
   "January",
@@ -122,6 +130,7 @@ function MarkTable<Cell>({
   describe,
   detail,
   empty,
+  view: given,
 }: {
   title: ReactNode
   label: string
@@ -133,18 +142,22 @@ function MarkTable<Cell>({
     readonly header: string
     readonly cells: ReadonlyArray<Cell | null>
     readonly name: (index: number) => string
+    // Whether the row can fold behind "Show earlier months".
+    readonly foldable: boolean
   }>
   mark: (cell: Cell) => MarkStyle
   describe?: (cell: Cell) => string
   detail?: (cell: Cell, name: string) => ReactNode
   empty?: string
+  view?: GridViewState
 }) {
-  // Selected by position (row, cell index), not by the cell's value, so a
-  // cell stays selected when the page reloads its data.
-  const [selected, setSelected] = useState<{ row: string; index: number }>()
-  const selectedRow = rows.find(({ key }) => key === selected?.row)
+  const { shown, view, onView, fold } = useMonthFold(rows, given)
+  const { selected } = view
+  // Among the rows shown: a selected cell that folds hides its detail with
+  // it, and unfolding brings both back.
+  const selectedRow = shown.find(({ key }) => key === selected?.row)
   const selectedCell =
-    selected === undefined ? null : (selectedRow?.cells[selected.index] ?? null)
+    selected === null ? null : (selectedRow?.cells[selected.index] ?? null)
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <h3 className="text-[15px] leading-6 font-semibold">{title}</h3>
@@ -177,7 +190,7 @@ function MarkTable<Cell>({
               </tr>
             </thead>
             <tbody>
-              {rows.map(({ key, header, cells, name }) => (
+              {shown.map(({ key, header, cells, name }) => (
                 <tr key={key}>
                   <th
                     scope="row"
@@ -206,9 +219,13 @@ function MarkTable<Cell>({
                               label={tooltip}
                               pressed={pressed}
                               onToggle={() =>
-                                setSelected(
-                                  pressed ? undefined : { row: key, index: i }
-                                )
+                                onView({
+                                  ...view,
+                                  held: key,
+                                  selected: pressed
+                                    ? null
+                                    : { row: key, index: i },
+                                })
                               }
                             />
                           ))}
@@ -221,8 +238,9 @@ function MarkTable<Cell>({
           </table>
         </div>
       )}
+      <MonthFoldButton fold={fold} />
       {detail !== undefined &&
-        selected !== undefined &&
+        selected !== null &&
         selectedCell !== null &&
         detail(selectedCell, selectedRow?.name(selected.index) ?? "")}
     </div>
@@ -230,16 +248,19 @@ function MarkTable<Cell>({
 }
 
 /**
- * `years`, oldest first, each with its months from January; a month that is
- * null, or past the end of its year's list, is blank. `mark` styles a month,
+ * `years`, oldest first and listed so unless `newestFirst`, each with its
+ * months from January; a month that is null, or past the end of its year's
+ * list, is blank. `mark` styles a month,
  * and `describe` adds to its tooltip after the month and its mark's label.
  * With `detail`, clicking or tapping a month selects it, nothing at first,
  * and `detail` renders the selected month, named like `August 2026`, under
  * the grid. With no years, `empty` shows under the title instead of the
- * grid.
+ * grid. What is selected and unfolded is the grid's own unless it is given a
+ * `view`.
  */
 export function MonthGrid<Month>({
   years,
+  newestFirst = false,
   ...table
 }: {
   title: ReactNode
@@ -248,22 +269,27 @@ export function MonthGrid<Month>({
     readonly year: number
     readonly months: ReadonlyArray<Month | null>
   }>
+  newestFirst?: boolean
   mark: (month: Month) => MarkStyle
   describe?: (month: Month) => string
   detail?: (month: Month, name: string) => ReactNode
   empty?: string
+  view?: GridViewState
 }) {
   return (
     <MarkTable
       {...table}
       rowHeader="Year"
       columns={MONTH_COLUMNS}
-      rows={years.map(({ year, months }) => ({
-        key: String(year),
-        header: String(year),
-        cells: months,
-        name: (index) => `${MONTHS[index]} ${year}`,
-      }))}
+      rows={(newestFirst ? [...years].reverse() : years).map(
+        ({ year, months }) => ({
+          key: String(year),
+          header: String(year),
+          cells: months,
+          name: (index) => `${MONTHS[index]} ${year}`,
+          foldable: false,
+        })
+      )}
     />
   )
 }
@@ -271,10 +297,14 @@ export function MonthGrid<Month>({
 /**
  * `months`, oldest first, each a month (YYYY-MM) with its days from the 1st;
  * a day that is null, or past the end of its month's list, is blank. As
- * MonthGrid, with a day named like `20 November 2026`.
+ * MonthGrid, with a day named like `20 November 2026`. With `keeps`, the
+ * newest month comes first, and a month older than the last RECENT_MONTHS
+ * folds until the admin asks for it, unless it holds a day `keeps` is true
+ * of.
  */
 export function DayGrid<Day>({
   months,
+  keeps,
   ...table
 }: {
   title: ReactNode
@@ -283,26 +313,34 @@ export function DayGrid<Day>({
     readonly month: string
     readonly days: ReadonlyArray<Day | null>
   }>
+  keeps?: (day: Day) => boolean
   mark: (day: Day) => MarkStyle
   describe?: (day: Day) => string
   detail?: (day: Day, name: string) => ReactNode
   empty?: string
+  view?: GridViewState
 }) {
   return (
     <MarkTable
       {...table}
       rowHeader="Month"
       columns={DAY_COLUMNS}
-      rows={months.map(({ month, days }) => {
-        const year = month.slice(0, 4)
-        const name = MONTHS[Number(month.slice(5, 7)) - 1] ?? month
-        return {
-          key: month,
-          header: `${name.slice(0, 3)} ${year}`,
-          cells: days,
-          name: (index) => `${index + 1} ${name} ${year}`,
+      rows={(keeps ? [...months].reverse() : months).map(
+        ({ month, days }, row) => {
+          const year = month.slice(0, 4)
+          const name = MONTHS[Number(month.slice(5, 7)) - 1] ?? month
+          return {
+            key: month,
+            header: `${name.slice(0, 3)} ${year}`,
+            cells: days,
+            name: (index) => `${index + 1} ${name} ${year}`,
+            foldable:
+              keeps !== undefined &&
+              row >= RECENT_MONTHS &&
+              !days.some((day) => day !== null && keeps(day)),
+          }
         }
-      })}
+      )}
     />
   )
 }

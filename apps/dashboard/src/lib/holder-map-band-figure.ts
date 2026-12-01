@@ -19,7 +19,7 @@ const SAME_THOUSANDTHS = 10
 // and the route's when not, when the two differ. `holders` are the stock's.
 //
 // Decision: an ultimate beneficial owner's link carries no stake
-// (apps/dashboard/docs/adr/0153-an-ultimate-beneficial-owners-link-carries-no-stake.md)
+// (apps/dashboard/docs/adr/0155-an-ultimate-beneficial-owners-link-carries-no-stake.md)
 export const bandFigureOf = (
   {
     direct,

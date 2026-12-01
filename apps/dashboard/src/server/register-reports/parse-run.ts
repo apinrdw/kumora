@@ -130,7 +130,7 @@ const unreadable = (message: string, period: Month | null = null) =>
 
 // Why a file's read failed, when the parse itself broke.
 // Decision: a register report's addresses are cut as its table is read
-// (apps/dashboard/docs/adr/0152-a-register-reports-addresses-are-cut-as-its-table-is-read.md)
+// (apps/dashboard/docs/adr/0154-a-register-reports-addresses-are-cut-as-its-table-is-read.md)
 const BROKEN = "The reader broke on the register report"
 
 // The candidate's file. Its size is checked before it is read: a main

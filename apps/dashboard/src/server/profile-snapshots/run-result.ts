@@ -61,10 +61,22 @@ export const ProfileSnapshotResult = Schema.Struct({
 })
 export type ProfileSnapshotResult = typeof ProfileSnapshotResult.Type
 
-// A run as a recent runs table shows it.
-export const ProfileSnapshotSummary = ProfileSnapshotResult.mapFields(
-  Struct.pick(["id", "trigger", "startedAt", "outcome", "changed", "unchanged"])
-)
+// A run as the day log shows it.
+export const ProfileSnapshotSummary = Schema.Struct({
+  ...ProfileSnapshotResult.mapFields(
+    Struct.pick([
+      "id",
+      "trigger",
+      "startedAt",
+      "finishedAt",
+      "outcome",
+      "changed",
+    ])
+  ).fields,
+  // How many companies failed, and how many had a list kept.
+  failureCount: Schema.Number,
+  keptCount: Schema.Number,
+})
 export type ProfileSnapshotSummary = typeof ProfileSnapshotSummary.Type
 
 export const runningProfileSnapshot = Effect.fnUntraced(function* (

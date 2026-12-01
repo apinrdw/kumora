@@ -143,7 +143,7 @@ const VERSION_CONCURRENCY = 10
 // FIELDS_CONCURRENCY versions at once, each at most the page it came in
 // (MAX_PAGE_BYTES in listing.ts).
 // Decision: a disclosure version's fields are read from what is stored, and fail no run
-// (apps/dashboard/docs/adr/0151-a-disclosure-versions-fields-are-read-from-what-is-stored.md)
+// (apps/dashboard/docs/adr/0153-a-disclosure-versions-fields-are-read-from-what-is-stored.md)
 export const FIELDS_PER_RUN = 250
 const FIELDS_CONCURRENCY = 2
 
@@ -210,7 +210,7 @@ const fillVersion = Effect.fnUntraced(
 // in a write of its own, so a retry goes on from where its first attempt
 // stopped. Answers how many it read.
 // Decision: a disclosure version's fields are read from what is stored, and fail no run
-// (apps/dashboard/docs/adr/0151-a-disclosure-versions-fields-are-read-from-what-is-stored.md)
+// (apps/dashboard/docs/adr/0153-a-disclosure-versions-fields-are-read-from-what-is-stored.md)
 const fillPending = Effect.gen(function* () {
   const keys = yield* pendingFields(FIELDS_PER_RUN)
   yield* Effect.forEach(keys, fillVersion, {

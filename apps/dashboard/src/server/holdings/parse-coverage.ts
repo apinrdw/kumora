@@ -47,11 +47,31 @@ const ParseCoverageMonth = Schema.Struct({
 })
 export type ParseCoverageMonth = typeof ParseCoverageMonth.Type
 
+// An expected report the archive lacks, as a cell: a missing report, a late
+// one, or both (GLOSSARY.md, "Missing report", "Late report"). Either is marked
+// Missing. Only a kind whose layout adds them has any
+// (../shareholding/expected-reports.ts).
+export const AbsentReport = Schema.Struct({
+  // Its trading day, YYYY-MM-DD, or a monthly kind's month, YYYY-MM.
+  date: Schema.String,
+  state: Schema.Literal("missing"),
+  // The start of the archive run it should be held by, an ISO instant; null
+  // when no trading calendar reaches it.
+  deadline: Schema.NullOr(Schema.String),
+  // Whether it is a late report (GLOSSARY.md): never where no schedule runs.
+  late: Schema.Boolean,
+})
+export type AbsentReport = typeof AbsentReport.Type
+
+const ParseCoverageCell = Schema.Union([ParseCoverageMonth, AbsentReport])
+export type ParseCoverageCell = typeof ParseCoverageCell.Type
+
 const ParseCoverage = Schema.Array(
   Schema.Struct({
     year: Schema.Number,
-    // January to December; null for a month with no archived report.
-    months: Schema.Array(Schema.NullOr(ParseCoverageMonth)),
+    // January to December; null for a month with no archived report that
+    // isn't missing.
+    months: Schema.Array(Schema.NullOr(ParseCoverageCell)),
   })
 )
 export type ParseCoverage = typeof ParseCoverage.Type
@@ -112,7 +132,7 @@ export const parseCoverageCells = Effect.fnUntraced(function* (
 // The last year or month (by `length` of an ISO date) to lay out: the current
 // one in WIB, or the last cell's, if later.
 const lastPeriod = Effect.fnUntraced(function* (
-  cells: ReadonlyArray<ParseCoverageMonth>,
+  cells: ReadonlyArray<Pick<ParseCoverageCell, "date">>,
   length: 4 | 7
 ) {
   const today = (yield* wibDateAt(yield* DateTime.now)).slice(0, length)
@@ -122,23 +142,22 @@ const lastPeriod = Effect.fnUntraced(function* (
 
 // A monthly kind's cells, laid out year by month, from its first archived
 // month's year through the last year; empty before any month is archived.
-export const parseCoverageByMonth = Effect.fnUntraced(function* (
-  cells: ReadonlyArray<ParseCoverageMonth>
-) {
+// Only a kind given absent reports' cells has any.
+export const parseCoverageByMonth = Effect.fnUntraced(function* <
+  Cell extends ParseCoverageCell,
+>(cells: ReadonlyArray<Cell>) {
   const first = cells.at(0)
-  if (first === undefined) return ParseCoverage.make([])
+  if (first === undefined) return []
   // A cell is a month, and each kind publishes at most one report
   // a month. Should two archived dates share one, the cell shows the later:
   // `cells` is oldest first, so the later date overwrites the earlier.
   const byMonth = new Map(cells.map((cell) => [cell.date.slice(0, 7), cell]))
-  return ParseCoverage.make(
-    yield* monthGrid(
-      Number(first.date.slice(0, 4)),
-      `${yield* lastPeriod(cells, 4)}-12`,
-      Effect.fnUntraced(function* (month) {
-        return byMonth.get(month) ?? null
-      })
-    )
+  return yield* monthGrid(
+    Number(first.date.slice(0, 4)),
+    `${yield* lastPeriod(cells, 4)}-12`,
+    Effect.fnUntraced(function* (month) {
+      return byMonth.get(month) ?? null
+    })
   )
 })
 
@@ -150,20 +169,21 @@ const DailyParseCoverage = Schema.Array(
     // YYYY-MM.
     month: Schema.String,
     // Its days from the 1st, each its archived trading day; null for a day
-    // with no archived report, and none past the last archived day.
-    days: Schema.Array(Schema.NullOr(ParseCoverageMonth)),
+    // with no archived report that isn't missing, and none past the last
+    // archived day.
+    days: Schema.Array(Schema.NullOr(ParseCoverageCell)),
   })
 )
 export type DailyParseCoverage = typeof DailyParseCoverage.Type
 
 // A daily kind's cells, laid out month by day; empty before any day is
 // archived.
-export const parseCoverageByDay = Effect.fnUntraced(function* (
-  cells: ReadonlyArray<ParseCoverageMonth>
-) {
+export const parseCoverageByDay = Effect.fnUntraced(function* <
+  Cell extends ParseCoverageCell,
+>(cells: ReadonlyArray<Cell>) {
   const first = cells.at(0)
-  if (first === undefined) return DailyParseCoverage.make([])
-  const byMonth = new Map<string, Array<ParseCoverageMonth | null>>()
+  if (first === undefined) return []
+  const byMonth = new Map<string, Array<Cell | null>>()
   for (const cell of cells) {
     const days = byMonth.get(cell.date.slice(0, 7)) ?? []
     days[Number(cell.date.slice(8, 10)) - 1] = cell
@@ -176,11 +196,9 @@ export const parseCoverageByDay = Effect.fnUntraced(function* (
   ))
     .flatMap(({ months: ofYear }) => ofYear)
     .filter((month) => month >= first.date.slice(0, 7))
-  return DailyParseCoverage.make(
-    months.map((month) => ({
-      month,
-      // Array.from fills a sparse array's holes with undefined.
-      days: Array.from(byMonth.get(month) ?? [], (day) => day ?? null),
-    }))
-  )
+  return months.map((month) => ({
+    month,
+    // Array.from fills a sparse array's holes with undefined.
+    days: Array.from(byMonth.get(month) ?? [], (day) => day ?? null),
+  }))
 })

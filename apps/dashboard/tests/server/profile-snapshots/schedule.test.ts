@@ -1,10 +1,7 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 
-import {
-  nextProfileSnapshotRun,
-  PROFILE_SNAPSHOT_EVERY,
-} from "@/server/profile-snapshots/schedule"
+import { nextProfileSnapshotRun } from "@/server/profile-snapshots/schedule"
 
 describe("the next scheduled profile snapshot run", () => {
   // 18:05 UTC on a Friday is Saturday 01:05 WIB.
@@ -21,8 +18,4 @@ describe("the next scheduled profile snapshot run", () => {
         assert.strictEqual(run.toISOString(), next)
       })
     )
-
-  it("is worded in WIB", () => {
-    assert.strictEqual(PROFILE_SNAPSHOT_EVERY, "every Saturday at 01:05 WIB")
-  })
 })

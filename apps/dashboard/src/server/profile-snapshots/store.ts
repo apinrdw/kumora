@@ -43,7 +43,7 @@ const digestOf = (rows: ProfileRows) =>
 // digest differs, so the newest has rows, leaves it as it is, and any other
 // is a new version.
 // Decision: a snapshot stores a profile's lists on change, without contact fields
-// (apps/dashboard/docs/adr/0150-a-profile-snapshot-is-stored-on-change-without-contact-fields.md)
+// (apps/dashboard/docs/adr/0152-a-profile-snapshot-is-stored-on-change-without-contact-fields.md)
 export const storeProfile = Effect.fnUntraced(function* (
   run: RunId,
   code: StockCode,

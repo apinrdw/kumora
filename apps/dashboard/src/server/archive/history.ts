@@ -17,7 +17,7 @@ import { ArchiveWorkflow, type WorkflowError } from "./workflow.ts"
 export const recentRunsRead = <
   Trigger extends string,
   Summary extends RunSummaryBase,
-  RunRecord extends RunBase & Summary,
+  RunRecord extends RunBase,
 >(
   source: ArchiveSource<Trigger, Summary, RunRecord>,
   now: DateTime.Utc
@@ -27,6 +27,7 @@ export const recentRunsRead = <
     recentRunsStatement(
       source,
       Object.keys(source.summary.fields),
+      source.summaryCounts,
       DateTime.toEpochMillis(now) - RETENTION_MS
     ),
   ],

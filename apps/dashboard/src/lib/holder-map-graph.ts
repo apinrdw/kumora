@@ -628,7 +628,7 @@ const rowsByEnd = Effect.fnUntraced(function* ({ rows }: MapOwner) {
 // stock it holds, whose holding's link stays as it is.
 //
 // Decision: an ultimate beneficial owner's link carries no stake
-// (apps/dashboard/docs/adr/0153-an-ultimate-beneficial-owners-link-carries-no-stake.md)
+// (apps/dashboard/docs/adr/0155-an-ultimate-beneficial-owners-link-carries-no-stake.md)
 const withOwners = Effect.fnUntraced(function* (
   nodes: ReadonlyArray<MapNode>,
   owners: ReadonlyArray<MapOwner>
@@ -715,7 +715,7 @@ const reportingNode = Effect.fnUntraced(function* (
 // link an owner, but none to a stock it holds.
 //
 // Decision: an ultimate beneficial owner's link carries no stake
-// (apps/dashboard/docs/adr/0153-an-ultimate-beneficial-owners-link-carries-no-stake.md)
+// (apps/dashboard/docs/adr/0155-an-ultimate-beneficial-owners-link-carries-no-stake.md)
 const withReported = Effect.fnUntraced(function* (
   graph: Pick<MapGraph, "nodes" | "links">,
   { reported, issuers }: GraphInput

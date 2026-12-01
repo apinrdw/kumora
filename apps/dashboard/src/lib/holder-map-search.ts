@@ -30,7 +30,7 @@ export interface HolderMapSearch {
   // the key is the focus, not the holder of it.
   //
   // Decision: a one-word ultimate beneficial owner is matched within its stock
-  // (apps/dashboard/docs/adr/0155-a-one-word-ultimate-beneficial-owner-is-matched-within-its-stock.md)
+  // (apps/dashboard/docs/adr/0157-a-one-word-ultimate-beneficial-owner-is-matched-within-its-stock.md)
   readonly of?: StockCode | undefined
   // The focus custodian, by its broker code or its name's key.
   readonly custodian?: CustodianId | undefined

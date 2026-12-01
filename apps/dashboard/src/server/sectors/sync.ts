@@ -182,7 +182,7 @@ export const syncSectors = Effect.fn("syncSectors")(function* (
   return replaced
 })
 
-// The run, with its outcome kept in sector_run for the Sectors card. A
+// The run, with its outcome kept in sector_run for the Sectors row. A
 // NonRetryable is IDX failing, so it becomes Failed rather than an error.
 export const recordedSectorRun = Effect.fn("recordedSectorRun")(function* (
   ranAt: Date
