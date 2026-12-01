@@ -52,19 +52,13 @@ export const disclosureArchivePage = Effect.fn("disclosureArchivePage")(
       },
       timed
     ).pipe(timed("reads"), importingAsConflict)
-    const { earliestDay, recentFrom, backfillLeft, months } = read.coverage
+    const { earliestDay, recentWaiting, backfillLeft } = read.coverage
     return {
       status: yield* disclosureStatus({
         runs: read.lastRuns,
         recentRuns: read.recentRuns,
         earliestDay,
-        recentWaiting: months
-          .flatMap(({ days }) => days)
-          .reduce(
-            (sum, day) =>
-              day !== null && day.date >= recentFrom ? sum + day.waiting : sum,
-            0
-          ),
+        recentWaiting,
         backfillLeft,
         stuck: read.stuck,
         stuckPaths: read.stuckPaths,

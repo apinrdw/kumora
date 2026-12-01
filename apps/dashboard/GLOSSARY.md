@@ -438,7 +438,7 @@ The disclosure days older than the recent ones that aren't complete yet, back to
 _Avoid_: Backlog, history sync
 
 **Disclosure status**:
-What the disclosure archive as a whole asks of an admin. **Current**: the recent days have nothing waiting and the backfill is done. **Waiting**: the next runs are expected to settle what is left. **Needs attention**: no run has read IDX's lists for an hour (off Production, the last finished run failed), something is stuck, an attachment became unavailable in the last 7 days, or the last finished run skipped a listing entry. Needs attention outranks waiting; a run in progress changes nothing.
+What the disclosure archive as a whole asks of an admin. **Nothing archived**: it holds no disclosure yet, so it asks for its first run. **Current**: the recent days have nothing waiting and the backfill is done. **Waiting**: the next runs are expected to settle what is left. **Needs attention**: no run has read IDX's lists for an hour (off Production, the last finished run failed), something is stuck, an attachment became unavailable in the last 7 days, or the last finished run skipped a listing entry. Nothing archived outranks the others, and needs attention outranks waiting; a run in progress changes nothing.
 _Avoid_: Archive status, which is the shareholding archive's; health
 
 ### KSEI

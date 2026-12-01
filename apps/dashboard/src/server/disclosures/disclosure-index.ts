@@ -460,6 +460,8 @@ export const markStorageFailed = Effect.fnUntraced(function* (
 // that the step storing it failed with `message`. One whose download failed
 // in that step has that failure, and one the bucket refused its own, so
 // neither is given the step's.
+// Decision: a storage failure is recorded apart and never makes an attachment unavailable
+// (apps/dashboard/docs/adr/0157-a-storage-failure-never-makes-an-attachment-unavailable.md)
 export const markStepNotStored = Effect.fnUntraced(function* (
   attachments: ReadonlyArray<WaitingAttachment>,
   failedAt: string,

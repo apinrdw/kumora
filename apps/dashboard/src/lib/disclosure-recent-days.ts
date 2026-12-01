@@ -97,7 +97,7 @@ const runsText = Effect.fnUntraced(function* (
 })
 
 const countsOf = (
-  { state, waiting, stuck }: CoverageDay,
+  { state, waiting, stuckAttachments }: CoverageDay,
   held: RecentDayCounts | undefined
 ): Effect.Effect<RecentDay["counts"]> =>
   Effect.succeed(
@@ -107,7 +107,7 @@ const countsOf = (
           disclosures: held?.disclosures ?? 0,
           stored: held?.stored ?? 0,
           waiting,
-          stuck,
+          stuck: stuckAttachments,
         }
   )
 

@@ -30,7 +30,7 @@ import {
 import { DisclosureKey } from "@/server/disclosures/key"
 import { MAX_KEY_LENGTH, MAX_PATH_LENGTH } from "@/server/disclosures/listing"
 import type { DisclosureRunResult } from "@/server/disclosures/run-result"
-import { MAX_STUCK_BYTES } from "@/server/disclosures/stuck"
+import { MAX_STUCK_BYTES, MAX_STUCK_DAYS } from "@/server/disclosures/stuck"
 
 import {
   ADMIN_EMAIL,
@@ -511,31 +511,31 @@ describe("the Disclosures admin page", () => {
             date: WibDate.make("2023-07-03"),
             state: "complete",
             waiting: 0,
-            stuck: 0,
+            stuckAttachments: 0,
           },
           {
             date: WibDate.make("2023-07-04"),
             state: "incomplete",
             waiting: 2,
-            stuck: 0,
+            stuckAttachments: 0,
           },
           {
             date: WibDate.make("2023-07-05"),
             state: "not-listed",
             waiting: 0,
-            stuck: 0,
+            stuckAttachments: 0,
           },
           {
             date: WibDate.make("2023-07-06"),
             state: "recent",
             waiting: 1,
-            stuck: 0,
+            stuckAttachments: 0,
           },
           {
             date: WibDate.make("2023-07-07"),
             state: "not-listed",
             waiting: 0,
-            stuck: 0,
+            stuckAttachments: 0,
           },
         ])
       }).pipe(Effect.provide(layer))
@@ -822,7 +822,7 @@ describe("one disclosure day, for the admin page", () => {
         disclosures: 2,
         stored: 2,
         waiting: 2,
-        stuck: 0,
+        stuckAttachments: 0,
         unlisted: null,
         unavailable: 1,
         listedAt: "2026-11-10T20:00:00.000Z",
@@ -1280,12 +1280,12 @@ describe("what is stuck, for the admin page", () => {
         date: WibDate.make("2026-11-24"),
         state: "stuck",
         waiting: 2,
-        stuck: 1,
+        stuckAttachments: 1,
       })
       assert.deepInclude(yield* page.detail("2026-11-24"), {
         state: "stuck",
         waiting: 2,
-        stuck: 1,
+        stuckAttachments: 1,
       })
     }).pipe(Effect.provide(stage.layer))
   })
@@ -1380,7 +1380,7 @@ describe("what is stuck, for the admin page", () => {
       assert.strictEqual(page.stateOf("2026-11-11")?.state, "not-listed")
       assert.deepInclude(yield* page.detail("2026-11-10"), {
         state: "stuck",
-        stuck: 0,
+        stuckAttachments: 0,
         unlisted: {
           since: "2026-11-24T02:00:00.000Z",
           days: 2,
@@ -1530,8 +1530,8 @@ describe("what is stuck, for the admin page", () => {
     () => {
       const stage = archive()
       return Effect.gen(function* () {
-        // 3,000 over 30 days, each with its key, path and errors at their
-        // longest.
+        // 3,000 over 60 days, each with its key, path and errors at their
+        // longest, and as many days as a read answers not listed.
         stage.db.database
           .prepare(
             "WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 2999) " +
@@ -1539,7 +1539,7 @@ describe("what is stuck, for the admin page", () => {
               "first_failed_at, last_error, storage_first_failed_at, storage_error) " +
               "SELECT '20261010090000-' || printf('%.*c', ?, 'k') || printf('%04d', i), " +
               "'/' || printf('%.*c', ?, 'p') || printf('%04d', i), " +
-              "date('2026-10-10', '+' || (i % 30) || ' days'), 'x/' || i, " +
+              "date('2026-09-20', '+' || (i % 60) || ' days'), 'x/' || i, " +
               "'2026-11-22T03:00:00.000Z', printf('%.*c', ?, 'e'), " +
               "'2026-11-22T03:00:00.000Z', printf('%.*c', ?, 'e') FROM n"
           )
@@ -1549,10 +1549,25 @@ describe("what is stuck, for the admin page", () => {
             MAX_RUN_ERROR_LENGTH,
             MAX_RUN_ERROR_LENGTH
           )
+        const unlisted = Array.from({ length: MAX_STUCK_DAYS + 1 }, (_, day) =>
+          new Date(Date.UTC(2026, 8, 1 + day)).toISOString().slice(0, 10)
+        )
+        for (const at of ["2026-11-23", "2026-11-25"])
+          named(
+            stage.db,
+            `${at}T02:00:00.000Z`,
+            unlisted,
+            "e".repeat(MAX_RUN_ERROR_LENGTH)
+          )
         const { stuck } = yield* pageAt(stage)
-        assert.lengthOf(stuck, 30)
-        for (const { attachments } of stuck)
-          assert.strictEqual(attachments?.total, 100)
+        const held = stuck.filter(({ attachments }) => attachments !== null)
+        assert.lengthOf(held, MAX_STUCK_DAYS)
+        for (const { attachments } of held)
+          assert.strictEqual(attachments?.total, 50)
+        assert.lengthOf(
+          stuck.filter((day) => day.unlisted !== null),
+          MAX_STUCK_DAYS
+        )
         assert.deepStrictEqual(
           stuck.map(({ paths }) => paths.length).slice(0, 11),
           [...Array.from({ length: 10 }, () => 5), 0]

@@ -87,12 +87,12 @@ const dayLabel = Effect.fnUntraced(function* ({
   date,
   state,
   waiting,
-  stuck,
+  stuckAttachments,
 }: CoverageDay) {
   const waits =
     waiting === 0
       ? ""
-      : ` (${yield* count(waiting, "attachment waits", "attachments wait")}${stuck === 0 ? "" : `, ${stuck} stuck`})`
+      : ` (${yield* count(waiting, "attachment waits", "attachments wait")}${stuckAttachments === 0 ? "" : `, ${stuckAttachments} stuck`})`
   return `${yield* disclosureDayName(date)}: ${DAY_STATE[state].label}${waits}`
 })
 
@@ -251,7 +251,7 @@ export function DisclosureAllDaysCard({
     coverage
   return (
     <ArchiveCard title="All days" aside={<DayLegend />}>
-      <p className="text-secondary-text max-w-[65ch] text-[13px] leading-5 text-pretty">
+      <p className="num text-secondary-text max-w-[65ch] text-[13px] leading-5 text-pretty">
         {earliestDay === null ? (
           "The archive holds no disclosure yet."
         ) : (

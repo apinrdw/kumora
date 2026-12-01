@@ -39,7 +39,7 @@ const DisclosureCoverageDay = Schema.Struct({
   // Its attachments waiting to be stored.
   waiting: Schema.Number,
   // Those of them that are stuck.
-  stuck: Schema.Number,
+  stuckAttachments: Schema.Number,
 })
 type DisclosureCoverageDay = typeof DisclosureCoverageDay.Type
 
@@ -49,6 +49,8 @@ const DisclosureCoverage = Schema.Struct({
   earliestDay: Schema.NullOr(WibDate),
   // The first of the last RECENT_DAYS days.
   recentFrom: WibDate,
+  // The attachments of the days from then on waiting to be stored.
+  recentWaiting: Schema.Number,
   // Days in each state, from FIRST_DISCLOSURE_DAY to today.
   complete: Schema.Number,
   recent: Schema.Number,
@@ -70,8 +72,8 @@ const DisclosureCoverage = Schema.Struct({
 export type DisclosureCoverage = typeof DisclosureCoverage.Type
 
 // The most bytes the coverage may take as JSON in the admin page's load: it
-// grows by a day's ~65 bytes a day, ~80 KB on 2026-12-01, so this holds
-// until about 2034. Its ArchiveDb read is a row a listed day too.
+// grows by a day's ~74 bytes a day, ~92 KB on 2026-12-01, so this holds
+// until about 2033. Its ArchiveDb read is a row a listed day too.
 export const MAX_COVERAGE_BYTES = 256 * 1024
 
 // The state of `day`, from its row in the index, if a run has listed it.
@@ -97,7 +99,7 @@ const coverageDay = Effect.fnUntraced(function* (
     date,
     state: yield* dayStateOf(date, row, recentFrom, stuck !== undefined),
     waiting: row?.waiting ?? 0,
-    stuck: stuck?.attachments?.total ?? 0,
+    stuckAttachments: stuck?.attachments?.total ?? 0,
   }
 })
 
@@ -118,6 +120,7 @@ const coverageOf = Effect.fnUntraced(function* (
     stuck: 0,
     notListed: 0,
   }
+  let recentWaiting = 0
   let backfillLeft = 0
   const months = new Map<string, Array<DisclosureCoverageDay | null>>()
   for (
@@ -132,7 +135,8 @@ const coverageOf = Effect.fnUntraced(function* (
       recentFrom
     )
     counts[day.state === "not-listed" ? "notListed" : day.state] += 1
-    if (date < recentFrom && day.state !== "complete") backfillLeft += 1
+    if (date >= recentFrom) recentWaiting += day.waiting
+    else if (day.state !== "complete") backfillLeft += 1
     const days = months.get(date.slice(0, 7)) ?? []
     days[Number(date.slice(8, 10)) - 1] = day
     months.set(date.slice(0, 7), days)
@@ -140,6 +144,7 @@ const coverageOf = Effect.fnUntraced(function* (
   return DisclosureCoverage.make({
     earliestDay,
     recentFrom,
+    recentWaiting,
     ...counts,
     backfillLeft,
     months: [...months].map(([month, days]) => ({

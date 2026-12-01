@@ -16,14 +16,15 @@ import { DISCLOSURE_RUNS, keptFrom } from "./runs.ts"
 // How long a failure lasts before what failed is stuck.
 const STUCK_AFTER = Duration.hours(24)
 
-// The most days whose listing is stuck that a read answers, newest first. A
-// run names at most the 31 older days it takes up.
-const MAX_UNLISTED_DAYS = 50
+// The most days with stuck attachments, and the most whose listing is stuck,
+// that a read answers, newest first. Runs list the 7 recent days, and take up
+// or name at most 31 older ones.
+export const MAX_STUCK_DAYS = 50
 
 // The most stuck attachments a page names: of each day, and in all. Their
 // days count them all.
-const MAX_DAY_PATHS = 5
-const MAX_STUCK_PATHS = 50
+const MAX_PATHS_A_DAY = 5
+const MAX_PATHS = 50
 
 // The most bytes they may take as JSON in the admin page's load, with their
 // days: each attachment's key, path and both errors at their longest, ~2,750
@@ -101,8 +102,9 @@ const attachmentsStatement = (before: string, day?: WibDate): Statement => ({
     `SELECT day, COUNT(*) AS total, MIN(${FIRST_FAILURE}) AS since, ` +
     "MIN(first_failed_at) FILTER (WHERE first_failed_at <= ?1) AS downloadSince, " +
     "COUNT(*) FILTER (WHERE first_failed_at <= ?1) AS downloads " +
-    `${FROM_STUCK}${day === undefined ? "" : " AND day = ?2"} GROUP BY day`,
-  params: [before, ...(day === undefined ? [] : [day])],
+    `${FROM_STUCK}${day === undefined ? "" : " AND day = ?3"} GROUP BY day ` +
+    "ORDER BY day DESC LIMIT ?2",
+  params: [before, MAX_STUCK_DAYS, ...(day === undefined ? [] : [day])],
 })
 
 // The first run that may name ?7 as not listed, if it isn't complete: those
@@ -148,7 +150,7 @@ const unlistedStatement = (
     sinceMs,
     recentFrom,
     Duration.toMillis(STUCK_AFTER),
-    MAX_UNLISTED_DAYS,
+    MAX_STUCK_DAYS,
     ...(day === undefined ? [] : [day]),
   ],
 })
@@ -270,7 +272,7 @@ export const stuckPaths = (now: DateTime.Utc) =>
           `ROW_NUMBER() OVER (PARTITION BY day ORDER BY ${FIRST_FAILURE}, ` +
           `disclosure_key, path) AS nth ${FROM_STUCK}) ` +
           "WHERE nth <= ?2 ORDER BY day DESC, nth LIMIT ?3",
-        params: [stuckBefore(now), MAX_DAY_PATHS, MAX_STUCK_PATHS],
+        params: [stuckBefore(now), MAX_PATHS_A_DAY, MAX_PATHS],
       },
     ],
     read: ([rows = []]) => decodePaths(rows),

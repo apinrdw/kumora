@@ -52,7 +52,7 @@ const DisclosureDayDetail = Schema.Struct({
   unavailable: Schema.Number,
   // Its waiting attachments that are stuck, and when its listing is, the runs
   // that couldn't read it.
-  stuck: Schema.Number,
+  stuckAttachments: Schema.Number,
   unlisted: Schema.NullOr(UnlistedSince),
   // ISO instants; null before a run listed it, and while it isn't complete.
   listedAt: Schema.NullOr(Schema.String),
@@ -162,7 +162,7 @@ export const disclosureDayDetail = Effect.fn("disclosureDayDetail")(function* (
       stored: attachments?.stored ?? 0,
       waiting: attachments?.waiting ?? 0,
       unavailable: attachments?.unavailable ?? 0,
-      stuck: stuck?.attachments?.total ?? 0,
+      stuckAttachments: stuck?.attachments?.total ?? 0,
       unlisted: stuck?.unlisted ?? null,
       listedAt: row?.listed_at ?? null,
       completeAt: row?.complete_at ?? null,

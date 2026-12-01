@@ -58,6 +58,7 @@ const pageOf = (outcome: RunOutcome, inProgress: boolean): Page => ({
   coverage: {
     earliestDay: null,
     recentFrom: WibDate.make("2026-11-25"),
+    recentWaiting: 0,
     complete: 0,
     recent: 0,
     incomplete: 0,

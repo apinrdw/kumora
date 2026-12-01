@@ -19,6 +19,7 @@ import { kFocus } from "@/components/k/styles"
 import { disclosureDayName } from "@/lib/disclosure-days"
 import { count, fullDateTime, plain } from "@/lib/format"
 import type { DisclosureDayDetail } from "@/server/disclosures/day-detail"
+import type { DisclosureKey } from "@/server/disclosures/key"
 
 import { DAY_STATE, DayMark } from "./day-marks"
 
@@ -105,7 +106,9 @@ function Instant({ at }: { at: string | null }) {
 
 // The attachments of one list: their paths, each with its disclosure and
 // what happened to it.
-function Paths<Row extends { readonly disclosure: string; path: string }>({
+function Paths<
+  Row extends { readonly disclosure: DisclosureKey; readonly path: string },
+>({
   label,
   total,
   rows,
@@ -120,6 +123,8 @@ function Paths<Row extends { readonly disclosure: string; path: string }>({
   return (
     <div className="flex flex-col gap-1.5">
       <ul aria-label={label} className="flex flex-col gap-2">
+        {/* Decision: a page renders a list of stored rows through BoundedRows
+            (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md) */}
         <BoundedRows rows={rows}>
           {(row) => (
             <li
@@ -206,9 +211,9 @@ function Detail({ detail }: { detail: DisclosureDayDetail }) {
         </Figure>
         <Figure label="Waiting">
           {Effect.runSync(plain(detail.waiting))}
-          {detail.stuck > 0 && (
+          {detail.stuckAttachments > 0 && (
             <span className="text-down">
-              , {Effect.runSync(plain(detail.stuck))} stuck
+              , {Effect.runSync(plain(detail.stuckAttachments))} stuck
             </span>
           )}
         </Figure>

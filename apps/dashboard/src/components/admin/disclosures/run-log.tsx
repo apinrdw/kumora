@@ -285,7 +285,7 @@ function OpenDay({
           </CollapsiblePanel>
           <CollapsibleTrigger
             className={cn(
-              "text-secondary-text hover:bg-elevated group ml-6 inline-flex h-8 min-h-8 items-center gap-1.5 rounded-sm px-2 text-[13px] font-medium hover:text-foreground",
+              "num text-secondary-text hover:bg-elevated group ml-6 inline-flex h-8 min-h-8 items-center gap-1.5 rounded-sm px-2 text-[13px] font-medium hover:text-foreground",
               kFocus,
               "focus-visible:-outline-offset-2"
             )}

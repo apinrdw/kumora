@@ -30,13 +30,14 @@ const day = (
   date: WibDate.make(date),
   state,
   waiting,
-  stuck,
+  stuckAttachments: stuck,
 })
 
 // 1 December 2026 in WIB, the recent days from 25 November.
 const COVERAGE: DisclosureCoverage = {
   earliestDay: WibDate.make("2026-11-24"),
   recentFrom: WibDate.make("2026-11-25"),
+  recentWaiting: 0,
   complete: 0,
   recent: 5,
   incomplete: 1,
@@ -103,7 +104,7 @@ const DETAIL: DisclosureDayDetail = {
   disclosures: 1204,
   stored: 2410,
   waiting: 0,
-  stuck: 0,
+  stuckAttachments: 0,
   unlisted: null,
   unavailable: 0,
   listedAt: "2026-12-01T03:15:00.000Z",
