@@ -1,3 +1,5 @@
+import { clientRuntime } from "@workspace/client"
+import { Effect } from "effect"
 import {
   type RefObject,
   useCallback,
@@ -10,20 +12,21 @@ import {
 const land = (
   focused: Element | null,
   landing: RefObject<HTMLElement | null>
-) => {
-  if (
-    focused?.isConnected === false &&
-    document.activeElement === document.body
-  )
-    landing.current?.focus({ preventScroll: true })
-}
+) =>
+  Effect.sync(() => {
+    if (
+      focused?.isConnected === false &&
+      document.activeElement === document.body
+    )
+      landing.current?.focus({ preventScroll: true })
+  })
 
 /** Gives the focus to `landing` when an update takes the focused element
  * away. Call what it returns just before the update. */
 export function useLanding(landing: RefObject<HTMLElement | null>) {
   const focused = useRef<Element | null>(null)
   useLayoutEffect(() => {
-    land(focused.current, landing)
+    clientRuntime.runSync(land(focused.current, landing))
     focused.current = null
   })
   return useCallback(() => {
@@ -42,5 +45,8 @@ export function useLandingOn(
   }>({ value, focused: null })
   // Rendered, but not yet shown.
   if (seen.value !== value) setSeen({ value, focused: document.activeElement })
-  useLayoutEffect(() => land(seen.focused, landing), [seen, landing])
+  useLayoutEffect(
+    () => clientRuntime.runSync(land(seen.focused, landing)),
+    [seen, landing]
+  )
 }
