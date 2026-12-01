@@ -6,7 +6,8 @@ import { DateTime, Effect } from "effect"
 import { DayLog } from "@/components/admin/archive/day-log"
 import type { DayLogRun } from "@/lib/day-log"
 import { count } from "@/lib/format"
-import type { LoggedRun } from "@/server/shareholding/logged-runs"
+import { PARSED_UNIT } from "@/server/shareholding/kind"
+import { type LoggedRun, PARSED_KIND } from "@/server/shareholding/logged-runs"
 import type { ScheduledRuns } from "@/server/shareholding/schedule"
 
 import { ShareholdingRunDetail } from "./run-detail"
@@ -41,10 +42,8 @@ const did = Effect.fnUntraced(function* (run: LoggedRun) {
       ...(run.notStoredCount > 0 ? [`${run.notStoredCount} not stored`] : []),
     ]
   }
-  const parsed =
-    run.kind === "parse-above-5"
-      ? yield* count(run.monthsParsed, "day", "days")
-      : yield* count(run.monthsParsed, "month", "months")
+  const unit = PARSED_UNIT[PARSED_KIND[run.kind]]
+  const parsed = yield* count(run.monthsParsed, unit, `${unit}s`)
   return [
     ...(run.monthsParsed > 0 ? [`parsed ${parsed}`] : []),
     ...(run.parseFailureCount > 0

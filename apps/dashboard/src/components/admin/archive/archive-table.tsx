@@ -8,9 +8,9 @@ import { type ReactNode, useId } from "react"
 
 import type { RunBase } from "@/server/archive/run"
 import type { RunView } from "@/server/archive/run-view"
-import { dateTime, duration } from "@/lib/format"
+import { dateTime } from "@/lib/format"
 
-import { RunStatus } from "./archive-card"
+import { RunningFor, RunStatus } from "./archive-card"
 
 export interface ArchiveColumn {
   readonly label: string
@@ -155,7 +155,7 @@ export function LastRunOutcome({
   now: string
 }) {
   if (lastRun === undefined) return <Nothing>Never</Nothing>
-  const { result, workflowStatus } = lastRun
+  const { result } = lastRun
   return (
     <>
       <RunStatus outcome={result.outcome} />
@@ -164,11 +164,7 @@ export function LastRunOutcome({
       </p>
       {result.outcome === "running" && (
         <p className="num text-xs leading-[18px] text-muted-foreground">
-          Running for{" "}
-          {Effect.runSync(
-            duration(Date.parse(now) - Date.parse(result.startedAt))
-          )}
-          {workflowStatus !== null && `, Workflow ${workflowStatus}`}
+          <RunningFor run={lastRun} now={now} />
         </p>
       )}
     </>

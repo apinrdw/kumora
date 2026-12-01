@@ -4,6 +4,7 @@ import { loadServerFn } from "@workspace/server/loader"
 import { Effect } from "effect"
 import type { ReactNode } from "react"
 
+import { RunningFor } from "@/components/admin/archive/archive-card"
 import { Detail, DetailList } from "@/components/admin/archive/detail-list"
 import { NoteItem, NoteList } from "@/components/admin/archive/notes"
 import { OpenedRun } from "@/components/admin/archive/opened-run"
@@ -13,7 +14,11 @@ import { shareholdingRunFn } from "@/server/admin/shareholding.functions"
 import type { RunBase } from "@/server/archive/run"
 import type { RunView } from "@/server/archive/run-view"
 import type { ParseRunResult } from "@/server/holdings/parse-run-result"
-import type { OpenedRun as Opened } from "@/server/shareholding/logged-runs"
+import { PARSED_UNIT, type ParsedKind } from "@/server/shareholding/kind"
+import {
+  type OpenedRun as Opened,
+  PARSED_KIND,
+} from "@/server/shareholding/logged-runs"
 import type { ArchiveRunResult } from "@/server/shareholding/run-result"
 
 const loadRun = ({ kind, id }: Pick<DayLogRun, "kind" | "id">) =>
@@ -31,7 +36,7 @@ function Data({ children }: { children: ReactNode }) {
 // What both run kinds record, around `children`, their own counts. A run
 // records its counts when it ends.
 function RunDetails({
-  run: { result, workflowStatus },
+  run,
   now,
   children,
 }: {
@@ -39,8 +44,7 @@ function RunDetails({
   now: string
   children: ReactNode
 }) {
-  const { id, trigger, startedAt, finishedAt, outcome, error } = result
-  const started = Date.parse(startedAt)
+  const { id, trigger, startedAt, finishedAt, outcome, error } = run.result
   return (
     <DetailList>
       <Detail label="Run">
@@ -53,12 +57,13 @@ function RunDetails({
       <Detail label="Took">
         {finishedAt !== null ? (
           <Data>
-            {Effect.runSync(duration(Date.parse(finishedAt) - started))}
+            {Effect.runSync(
+              duration(Date.parse(finishedAt) - Date.parse(startedAt))
+            )}
           </Data>
         ) : outcome === "running" ? (
           <Data>
-            Running for {Effect.runSync(duration(Date.parse(now) - started))}
-            {workflowStatus !== null && `, Workflow ${workflowStatus}`}
+            <RunningFor run={run} now={now} />
           </Data>
         ) : (
           "Not recorded"
@@ -80,6 +85,8 @@ function RunDetails({
   )
 }
 
+// Its lists, as an archive run's below, aren't BoundedRows, which bounds what
+// the server renders: an opened run loads in the browser alone.
 function ParseFailures({
   failures,
 }: {
@@ -151,6 +158,11 @@ function ArchiveCounts({ result }: { result: ArchiveRunResult }) {
   )
 }
 
+const PARSED_LABEL = {
+  day: "Days parsed",
+  month: "Months parsed",
+} as const satisfies Record<(typeof PARSED_UNIT)[ParsedKind], string>
+
 function OpenedDetails({ opened }: { opened: Opened }) {
   const { run, now } = opened
   return (
@@ -159,11 +171,7 @@ function OpenedDetails({ opened }: { opened: Opened }) {
         <ArchiveCounts result={opened.run.result} />
       ) : (
         <>
-          <Detail
-            label={
-              opened.kind === "parse-above-5" ? "Days parsed" : "Months parsed"
-            }
-          >
+          <Detail label={PARSED_LABEL[PARSED_UNIT[PARSED_KIND[opened.kind]]]}>
             <Data>{opened.run.result.monthsParsed}</Data>
           </Detail>
           <ParseFailures failures={opened.run.result.parseFailures} />

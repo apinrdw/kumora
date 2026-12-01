@@ -20,7 +20,7 @@ import type {
   ScheduledJob,
 } from "@/server/shareholding/archive-status"
 import { KIND_LABEL, PARSED_UNIT } from "@/server/shareholding/kind"
-import type { LoggedRun } from "@/server/shareholding/logged-runs"
+import { type LoggedRun, PARSED_KIND } from "@/server/shareholding/logged-runs"
 
 import { JOB_START } from "./job-starts"
 import { type SectorRunNow, SectorRunAction } from "./sector-run"
@@ -280,9 +280,11 @@ const hasEnded = Effect.fnUntraced(function* (
   { job, id }: StartedRun,
   runs: ReadonlyArray<LoggedRun>
 ) {
-  const kind = job === "archive" ? job : (`parse-${job}` as const)
   return runs.some(
-    (run) => run.kind === kind && run.id === id && run.outcome !== "running"
+    (run) =>
+      (run.kind === "archive" ? "archive" : PARSED_KIND[run.kind]) === job &&
+      run.id === id &&
+      run.outcome !== "running"
   )
 })
 
