@@ -225,9 +225,8 @@ export const MISSING_RANGES = 1_000
 // `missing` lists the first MISSING_RANGES ranges of them past the GET's
 // `after`, clipped to start after it. `complete` is n known and none
 // missing. `sources` counts the kept codes each site supplied, and
-// `orderNumbers` the trades holding order numbers from each site and the
-// Stockbit rows that disagreed with Ajaib's; order numbers never decide
-// `complete` or `missing`.
+// `orderNumbers` is OrderNumberCounts; order numbers never decide `complete`
+// or `missing`.
 const BrokerCodesStatus = Schema.Struct({
   version: Schema.Literal(BrokerCodesProtocolVersion),
   day: WibDate,

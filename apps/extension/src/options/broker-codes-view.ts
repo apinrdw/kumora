@@ -117,7 +117,8 @@ const crossCheckLabel = Effect.fnUntraced(function* (
 
 // The trades holding order numbers from each site and how many the two
 // differed on, as "1,311 from Ajaib, 23 from Stockbit, 4 differ, Stockbit's
-// kept", or "4 differ, 3 corrected" while some keep Ajaib's; blank for a day holding none, as every day recorded before them.
+// kept", or "4 differ, 3 corrected" while some keep Ajaib's; blank for a day
+// holding none, as every day recorded before them.
 const orderNumbersLabel = Effect.fnUntraced(function* ({
   ajaib,
   stockbit,

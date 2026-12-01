@@ -653,6 +653,41 @@ describe("the extra target", () => {
       })
   )
 
+  // Its lane dropped Stockbit's copy of trades 4 and 5, so it keeps Ajaib's.
+  it.effect(
+    "gets the Stockbit order numbers its lane dropped of trades Production corrected",
+    () =>
+      Effect.gen(function* () {
+        const walks = orderWalks([], [])
+        const target = yield* harness({
+          production: fakeDashboard({
+            status: {
+              ...COMPLETE,
+              orderNumbers: {
+                ajaib: 3,
+                stockbit: 2,
+                differences: 2,
+                corrected: 2,
+              },
+            },
+          }),
+          extra: fakeDashboard({
+            status: {
+              ...COMPLETE,
+              orderNumbers: {
+                ajaib: 5,
+                stockbit: 0,
+                differences: 0,
+                corrected: 0,
+              },
+            },
+          }),
+        })
+        yield* target.extra.ordersCatchUp(walks).walk(DAY)
+        assert.deepStrictEqual(walks.walks, { ajaib: 0, stockbit: 1 })
+      })
+  )
+
   it.effect(
     "walks nothing for order numbers when it holds as many from each site as Production",
     () =>

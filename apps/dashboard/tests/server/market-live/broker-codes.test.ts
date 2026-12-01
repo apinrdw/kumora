@@ -704,6 +704,27 @@ describe("a day's order numbers", () => {
     })
   )
 
+  it.effect("Stockbit's newest replaces an agreed or corrected copy", () =>
+    Effect.gen(function* () {
+      const day = yield* tradingDay()
+      yield* day.post("Ajaib", [[1, YP_CC, null, HOPE_8799]])
+      yield* day.post("Stockbit", [[1, YP_CC, FIELDS, HOPE_8799]])
+      for (const newest of [HOPE_8800, HOPE_8801]) {
+        yield* day.post("Stockbit", [[1, YP_CC, FIELDS, newest]])
+        assert.deepStrictEqual(
+          yield* day.heldOrders(1),
+          Option.some({ orders: newest, source: "Stockbit" as const })
+        )
+        assert.deepStrictEqual(yield* day.orderNumbers, {
+          ajaib: 0,
+          stockbit: 1,
+          differences: 1,
+          corrected: 1,
+        })
+      }
+    })
+  )
+
   it.effect(
     "never decide whether the day is complete or which trades are missing",
     () =>

@@ -466,7 +466,7 @@ const main = Effect.gen(function* () {
       makeAjaibWalk({ tab: ajaibWalkTab, post, store })
     )
   )
-  // Then the order numbers it holds fewer of than Production: the Done
+  // Then the order numbers its counts say it lacks of Production's: the Done
   // Details walk's held trades, then Stockbit's whole day.
   const ordersCatchUp = extra.ordersCatchUp({
     ajaib: doneDetailsWalk.resend,

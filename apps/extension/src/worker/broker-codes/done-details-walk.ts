@@ -321,19 +321,18 @@ const matchOf = (trade: KeptTrade, row: ReadRow) =>
   })
 
 // The first round of pairing: each of `rows`, in Ajaib's order, takes the
-// highest-numbered trade left of its key of `names`, and the rows and
+// highest-numbered trade left of its key, and the rows and
 // trades still unpaired are left for the next round.
 const pairByRowOrder = Effect.fnUntraced(function* (
   rows: ReadonlyArray<ReadRow>,
-  trades: ReadonlyArray<KeptTrade>,
-  names: ReadonlyArray<MatchField>
+  trades: ReadonlyArray<KeptTrade>
 ) {
   const left = new Map<string, Array<KeptTrade>>()
   const inTradeOrder = [...trades].sort(
     (a, b) => Number(a.number) - Number(b.number)
   )
   for (const trade of inTradeOrder) {
-    const at = yield* keyOf(names, yield* tradeFields(trade))
+    const at = yield* keyOf(MATCH_FIELDS, yield* tradeFields(trade))
     const group = left.get(at) ?? []
     group.push(trade)
     left.set(at, group)
@@ -341,7 +340,7 @@ const pairByRowOrder = Effect.fnUntraced(function* (
   const found: Array<MatchedTrade> = []
   const unpaired: Array<ReadRow> = []
   for (const row of rows) {
-    const trade = left.get(yield* keyOf(names, row.fields))?.pop()
+    const trade = left.get(yield* keyOf(MATCH_FIELDS, row.fields))?.pop()
     if (trade === undefined) {
       unpaired.push(row)
       continue
@@ -400,11 +399,7 @@ const matched = Effect.fnUntraced(function* (
   )
   const readRows = rows.flatMap((row) => (row._tag === "Read" ? [row] : []))
   if (readRows.length < rows.length) return []
-  const first = yield* pairByRowOrder(
-    yield* distinct(readRows),
-    trades,
-    MATCH_FIELDS
-  )
+  const first = yield* pairByRowOrder(yield* distinct(readRows), trades)
   const second = yield* pairAlone(first.rows, first.trades, NO_LOT_FIELDS)
   return [...first.found, ...second]
 })

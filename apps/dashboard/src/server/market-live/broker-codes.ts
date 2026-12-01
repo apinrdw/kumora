@@ -533,8 +533,7 @@ const sameOrders = (held: Uint8Array, at: number, orders: Uint8Array) =>
 
 // A row's order numbers into the held record at `at`, by `feed`'s rule
 // (ORDER_SOURCES): Stockbit's always land, Ajaib's only where no Stockbit
-// copy is held. Answers the rule of the record's
-// source byte before it.
+// copy is held. Answers the rule of the record's source byte before it.
 const mergeOrders = Effect.fnUntraced(function* (
   feed: Feed,
   held: Uint8Array,
