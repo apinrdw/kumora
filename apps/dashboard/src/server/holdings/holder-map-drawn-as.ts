@@ -14,17 +14,18 @@ export interface Folded {
 }
 
 const largestFirst = (folded: ReadonlyArray<Folded>) =>
-  [...folded].sort((a, b) => b.hundredths - a.hundredths)
+  Effect.sync(() => [...folded].sort((a, b) => b.hundredths - a.hundredths))
 
 // Of repeat blocks' keys, the key of the largest holding each folded into, in
 // any stock.
-export const largestFolded = (folded: ReadonlyArray<Folded>) =>
-  Effect.sync(() => {
-    const keys = new Map<HolderKey, HolderKey>()
-    for (const { alias, key } of largestFirst(folded))
-      if (!keys.has(alias)) keys.set(alias, key)
-    return keys
-  })
+export const largestFolded = Effect.fnUntraced(function* (
+  folded: ReadonlyArray<Folded>
+) {
+  const keys = new Map<HolderKey, HolderKey>()
+  for (const { alias, key } of yield* largestFirst(folded))
+    if (!keys.has(alias)) keys.set(alias, key)
+  return keys
+})
 
 // The holder of a stock a name's key is there: itself where it holds the
 // stock, else the largest holding its repeat blocks fold into. Undefined when
@@ -39,19 +40,18 @@ export type HolderIn = (
 //
 // Decision: the Holder map matches holders across stocks and reports by
 // holder key (apps/dashboard/docs/adr/0143-holder-map-matches-holders-across-stocks-and-reports-by-holder-key.md)
-export const holderInOf = (
+export const holderInOf = Effect.fnUntraced(function* (
   links: Iterable<{ readonly code: StockCode; readonly holder: HolderKey }>,
   folded: ReadonlyArray<Folded>
-) =>
-  Effect.sync((): HolderIn => {
-    const stocks = new Map<StockCode, Map<string, HolderKey>>()
-    const add = (code: StockCode, key: HolderKey, holder: HolderKey) => {
-      const holders = stocks.get(code) ?? new Map<string, HolderKey>()
-      stocks.set(code, holders)
-      if (!holders.has(key)) holders.set(key, holder)
-    }
-    for (const { code, holder } of links) add(code, holder, holder)
-    for (const { code, alias, key } of largestFirst(folded))
-      add(code, alias, key)
-    return (code, key) => Effect.sync(() => stocks.get(code)?.get(key))
-  })
+): Effect.fn.Return<HolderIn> {
+  const stocks = new Map<StockCode, Map<string, HolderKey>>()
+  const add = (code: StockCode, key: HolderKey, holder: HolderKey) => {
+    const holders = stocks.get(code) ?? new Map<string, HolderKey>()
+    stocks.set(code, holders)
+    if (!holders.has(key)) holders.set(key, holder)
+  }
+  for (const { code, holder } of links) add(code, holder, holder)
+  for (const { code, alias, key } of yield* largestFirst(folded))
+    add(code, alias, key)
+  return (code, key) => Effect.sync(() => stocks.get(code)?.get(key))
+})

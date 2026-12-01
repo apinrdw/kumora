@@ -140,15 +140,17 @@ const utf16 = new TextDecoder("utf-16be")
 
 // A code of a ToUnicode map, of two bytes.
 const codeOf = (value: Value | undefined) =>
-  value instanceof Uint8Array && value.length === 2
-    ? (value[0] ?? 0) * 256 + (value[1] ?? 0)
-    : undefined
+  Effect.sync(() =>
+    value instanceof Uint8Array && value.length === 2
+      ? (value[0] ?? 0) * 256 + (value[1] ?? 0)
+      : undefined
+  )
 
 // A `bfchar` pair or `bfrange` triple: the codes `first` to `last` stand for
 // `text` and what follows it, its last character one up a code.
-const mapping = (entry: ReadonlyArray<Value>) => {
-  const first = codeOf(entry[0])
-  const last = codeOf(entry.at(-2))
+const mapping = Effect.fnUntraced(function* (entry: ReadonlyArray<Value>) {
+  const first = yield* codeOf(entry[0])
+  const last = yield* codeOf(entry.at(-2))
   const text = entry.at(-1)
   if (first === undefined || last === undefined) return undefined
   if (!(text instanceof Uint8Array) || text.length > 2 * MAX_CODE_TEXT)
@@ -156,7 +158,7 @@ const mapping = (entry: ReadonlyArray<Value>) => {
   return last - first < MAX_CODES
     ? { first, last, text: utf16.decode(text) }
     : undefined
-}
+})
 
 // The values an entry takes, by the operator that ends its section.
 const ENTRY_VALUES: ReadonlyMap<string, number> = new Map([
@@ -171,7 +173,7 @@ const addCodes = Effect.fnUntraced(function* (
   codes: Map<number, string>
 ) {
   for (let index = 0; index + size <= values.length; index += size) {
-    const entry = mapping(values.slice(index, index + size))
+    const entry = yield* mapping(values.slice(index, index + size))
     if (entry === undefined || codes.size >= MAX_CODES)
       return yield* unreadable(
         "A font of the PDF maps its codes in a way the reader doesn't know"

@@ -8,7 +8,8 @@ import { type ReactNode, useId } from "react"
 
 import { ArchiveCard } from "@/components/admin/archive/archive-card"
 import { plain } from "@/lib/format"
-import type { CoveredPeriod } from "@/server/register-reports/coverage"
+import type { Month } from "@/domain/holdings"
+import type { Company, CoveredPeriod } from "@/server/register-reports/coverage"
 
 const MONTH = DateTime.formatIntl(
   new Intl.DateTimeFormat("en-US", {
@@ -19,7 +20,7 @@ const MONTH = DateTime.formatIntl(
 )
 
 // October 2026
-const monthName = (period: string) =>
+const monthName = (period: Month) =>
   Effect.sync(() => MONTH(DateTime.makeUnsafe(`${period}-01T00:00:00Z`)))
 
 function Count({
@@ -49,7 +50,7 @@ function Count({
 }
 
 // Up to a thousand codes, in columns where there is room.
-function Companies({ codes }: { codes: ReadonlyArray<string> }) {
+function Companies({ codes }: { codes: ReadonlyArray<Company> }) {
   return (
     <p className="font-data columns-[26rem] gap-8 text-xs leading-5 [overflow-wrap:anywhere]">
       {codes.join(", ")}

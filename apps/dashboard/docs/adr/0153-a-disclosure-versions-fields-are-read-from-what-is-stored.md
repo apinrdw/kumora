@@ -12,6 +12,8 @@ Sites:
 
 - `apps/dashboard/src/server/disclosures/archive-run.ts`
 - `apps/dashboard/src/server/disclosures/disclosure-day.ts`
+- `apps/dashboard/src/server/disclosures/disclosure-index.ts`
 - `apps/dashboard/src/server/disclosures/listing.ts`
+- `apps/dashboard/src/server/register-reports/parse-run.ts`
 
 Source: apinrdw/kumora#835, apinrdw/kumora#846

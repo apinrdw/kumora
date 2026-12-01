@@ -15,6 +15,7 @@ import { ReadOutcome } from "./store.ts"
 
 // A stock, or the disclosure of a report IDX names none for.
 const Company = Schema.Union([StockCode, DisclosureKey])
+export type Company = typeof Company.Type
 const isStockCode = Schema.is(StockCode)
 
 // Failed reads of a period that share their reason.

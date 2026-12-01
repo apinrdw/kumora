@@ -95,8 +95,10 @@ const OwnerRow = Schema.Struct({
   name: Schema.String,
 })
 
-const byName = (a: { readonly name: string }, b: { readonly name: string }) =>
-  a.name < b.name ? -1 : a.name > b.name ? 1 : 0
+const byName = <A extends { readonly name: string }>(named: ReadonlyArray<A>) =>
+  Effect.sync(() =>
+    [...named].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+  )
 
 // The holders of every stock by key, each with the greatest name of its links:
 // the keys the map links (`stockLinks`), so none of a repeat block the map folds
@@ -177,8 +179,8 @@ const namedOf = Effect.fnUntraced(function* (
     listed.names.has(key) ? [] : [{ key, name }]
   )
   return {
-    holders: holders.sort(byName),
-    owners: [...owners, ...within].sort(byName),
+    holders: yield* byName(holders),
+    owners: yield* byName([...owners, ...within]),
   }
 })
 

@@ -78,18 +78,16 @@ export interface ParsedReport extends Candidate {
   readonly rows: ReadonlyArray<OwnerRow>
 }
 
-const upsert = (
-  table: string,
-  values: Readonly<Record<string, SqlValue>>
-): Statement => {
-  const columns = Object.keys(values)
-  return {
-    sql:
-      `INSERT OR REPLACE INTO ${table} (${columns.join(", ")}) ` +
-      `VALUES (${columns.map(() => "?").join(", ")})`,
-    params: Object.values(values),
-  }
-}
+const upsert = (table: string, values: Readonly<Record<string, SqlValue>>) =>
+  Effect.sync((): Statement => {
+    const columns = Object.keys(values)
+    return {
+      sql:
+        `INSERT OR REPLACE INTO ${table} (${columns.join(", ")}) ` +
+        `VALUES (${columns.map(() => "?").join(", ")})`,
+      params: Object.values(values),
+    }
+  })
 
 // What a read of `candidate` found, replacing the last's.
 const readStatement = (
@@ -110,11 +108,13 @@ const readStatement = (
     read_at: readAt,
   })
 
-const deleteRows = (disclosure: DisclosureKey): ReadonlyArray<Statement> =>
-  ["register_report_owner", "register_report"].map((table) => ({
-    sql: `DELETE FROM ${table} WHERE disclosure_key = ?`,
-    params: [disclosure],
-  }))
+const deleteRows = (disclosure: DisclosureKey) =>
+  Effect.sync((): ReadonlyArray<Statement> =>
+    ["register_report_owner", "register_report"].map((table) => ({
+      sql: `DELETE FROM ${table} WHERE disclosure_key = ?`,
+      params: [disclosure],
+    }))
+  )
 
 // Replaces `report` whole, in one batch: a reader sees the old rows or the
 // new.
@@ -142,7 +142,7 @@ export const storeReport = Effect.fnUntraced(function* (
       Number(yield* namesOnePerson(row.name)),
     ])
   yield* (yield* HoldingsDb).batch([
-    ...deleteRows(report.disclosure),
+    ...(yield* deleteRows(report.disclosure)),
     ...(yield* jsonChunks(rows)).map((chunk) => ({
       sql:
         "INSERT INTO register_report_owner (disclosure_key, number, name, " +
@@ -152,7 +152,7 @@ export const storeReport = Effect.fnUntraced(function* (
         "FROM json_each(?)",
       params: [chunk],
     })),
-    upsert("register_report", {
+    yield* upsert("register_report", {
       disclosure_key: report.disclosure,
       stock_code: report.stockCode,
       period: report.period,
@@ -163,7 +163,7 @@ export const storeReport = Effect.fnUntraced(function* (
       parser_version: REGISTER_REPORT_PARSER_VERSION,
       parsed_at: parsedAt,
     }),
-    readStatement(report, "parsed", report.period, null, parsedAt),
+    yield* readStatement(report, "parsed", report.period, null, parsedAt),
   ])
 })
 
@@ -176,8 +176,8 @@ export const storePassedOver = Effect.fnUntraced(function* (
   readAt: string
 ) {
   yield* (yield* HoldingsDb).batch([
-    ...deleteRows(candidate.disclosure),
-    readStatement(candidate, outcome, period, null, readAt),
+    ...(yield* deleteRows(candidate.disclosure)),
+    yield* readStatement(candidate, outcome, period, null, readAt),
   ])
 })
 
@@ -189,6 +189,6 @@ export const storeFailed = Effect.fnUntraced(function* (
   readAt: string
 ) {
   yield* (yield* HoldingsDb).batch([
-    readStatement(candidate, "failed", period, message, readAt),
+    yield* readStatement(candidate, "failed", period, message, readAt),
   ])
 })

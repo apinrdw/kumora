@@ -219,6 +219,9 @@ const parseCandidate = Effect.fnUntraced(function* (
 // Whether a candidate that failed to be read, at `period`, is known to be a
 // register report: by its title, by the sentence that names its period, or by
 // an earlier read that parsed it.
+//
+// Decision: a disclosure version's fields are read from what is stored, and fail no run
+// (apps/dashboard/docs/adr/0153-a-disclosure-versions-fields-are-read-from-what-is-stored.md)
 const isKnownReport = Effect.fnUntraced(function* (
   { title, disclosure }: RegisterReport,
   period: Month | null

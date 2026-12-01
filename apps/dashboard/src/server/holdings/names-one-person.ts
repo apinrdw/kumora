@@ -128,24 +128,25 @@ const DOTTED_TITLE = /^\p{L}{1,4}(?:\.\p{L}{1,4})+\.?$/u
 
 // `part` of a name without the marks and brackets around it.
 const bare = (part: string) =>
-  part.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}.]+$/gu, "")
+  Effect.sync(() => part.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}.]+$/gu, ""))
 
 // Whether all that follows a comma, to the next or the end, is titles.
-const isTitles = (after: string) =>
-  after
-    .split(" ")
-    .map(bare)
-    .every(
-      (part) =>
-        part === "" ||
-        DOTTED_TITLE.test(part) ||
-        TITLES.has(part.replace(/\.$/, ""))
-    )
+const isTitles = Effect.fnUntraced(function* (after: string) {
+  const parts = yield* Effect.forEach(after.split(" "), bare)
+  return parts.every(
+    (part) =>
+      part === "" ||
+      DOTTED_TITLE.test(part) ||
+      TITLES.has(part.replace(/\.$/, ""))
+  )
+})
 
 // Whether `parts` hold a legal form or another word no person's name does. A
 // form's dots (`P.T.`, `N.V`) are no initials'.
-const namesABody = (parts: ReadonlyArray<string>) => {
-  const forms = parts.map((part) => bare(part).replaceAll(".", ""))
+const namesABody = Effect.fnUntraced(function* (parts: ReadonlyArray<string>) {
+  const forms = (yield* Effect.forEach(parts, bare)).map((part) =>
+    part.replaceAll(".", "")
+  )
   return (
     forms.some((form) => NOT_A_PERSON.has(form)) ||
     (forms.length > 1 && ENDING_FORMS.has(forms.at(-1) ?? "")) ||
@@ -153,22 +154,17 @@ const namesABody = (parts: ReadonlyArray<string>) => {
       .flatMap((part) => part.split(/[^\p{L}\p{N}]+/u))
       .some((word) => NOT_A_PERSON.has(word))
   )
-}
+})
 
 // Decision: a register report's row is drawn only when its name reads as one person's
 // (apps/dashboard/docs/adr/0158-a-register-reports-row-is-drawn-only-when-its-name-reads-as-one-persons.md)
-export const namesOnePerson = (name: string) =>
-  Effect.sync(() => {
-    const upper = name.toUpperCase().replace(/\s+/g, " ").trim()
-    return (
-      /\p{L}/u.test(upper) &&
-      !namesABody(upper.split(" ")) &&
-      upper
-        .split(",")
-        .slice(1)
-        .every((after) => isTitles(after.trim())) &&
-      ![PHRASES, DASH_JOINED, JOINED, NUMBERED].some((pattern) =>
-        pattern.test(upper)
-      )
-    )
-  })
+export const namesOnePerson = Effect.fnUntraced(function* (name: string) {
+  const upper = name.toUpperCase().replace(/\s+/g, " ").trim()
+  if (!/\p{L}/u.test(upper) || (yield* namesABody(upper.split(" "))))
+    return false
+  for (const after of upper.split(",").slice(1))
+    if (!(yield* isTitles(after.trim()))) return false
+  return ![PHRASES, DASH_JOINED, JOINED, NUMBERED].some((pattern) =>
+    pattern.test(upper)
+  )
+})

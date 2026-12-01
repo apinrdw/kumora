@@ -433,6 +433,55 @@ describe("the register-report coverage", () => {
     },
     { timeout: 60_000 }
   )
+
+  it.effect(
+    "keeps the newest 2,000 companies of each of five years' months, within 4 MiB",
+    () => {
+      const { layer, mails, holdings } = reports()
+      // Each month lists 2,000 stocks and has a read of 2,050 others', its last
+      // 40 failed, so every list is at its most.
+      holdings.database.exec(`
+        CREATE TEMP TABLE month AS WITH RECURSIVE n(at) AS (
+          SELECT 0 UNION ALL SELECT at + 1 FROM n WHERE at < 59
+        ) SELECT strftime('%Y-%m', '2027-04-01', '+' || at || ' months') AS month
+        FROM n;
+        CREATE TEMP TABLE stock AS WITH RECURSIVE n(at) AS (
+          SELECT 0 UNION ALL SELECT at + 1 FROM n WHERE at < 2049
+        ) SELECT at, printf('%04d', at) AS code FROM n;
+        INSERT INTO classification_month
+          (data_date, sha256, parser_version, parsed_at)
+          SELECT month || '-28', 'x', 1, '2026-11-14T13:00:00.000Z' FROM month;
+        INSERT INTO classification_stock_month
+          SELECT month || '-28', 'L' || code, 'PT X Tbk', 1
+          FROM month, stock WHERE at < 2000;
+        INSERT INTO register_report_read (disclosure_key, day, stock_code,
+          outcome, period, message, parser_version, read_at)
+          SELECT replace(month, '-', '') || '28090000-' || code, month || '-28',
+            'R' || code, iif(at < 2010, 'parsed', 'failed'), month,
+            iif(at < 2010, NULL, 'It broke'), 1, '2026-12-01T14:00:00.000Z'
+          FROM month, stock;
+        DROP TABLE month; DROP TABLE stock;`)
+      return Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2032-04-05T00:00:00.000Z"))
+        const { coverage } = yield* adminPage(mails)
+        assert.lengthOf(coverage, 60)
+        assert.deepStrictEqual(
+          [coverage[0]?.period, coverage[59]?.period],
+          ["2032-03", "2027-04"]
+        )
+        for (const { parsed, failed, missing, listed } of coverage) {
+          assert.strictEqual(listed, 2000)
+          assert.lengthOf(missing ?? [], 2000)
+          // The 50 first published are left out.
+          assert.lengthOf(parsed, 1960)
+          assert.strictEqual(parsed[0], "R0050")
+          assert.lengthOf(failed[0]?.companies ?? [], 40)
+        }
+        assert.isAtMost(yield* jsonBytes(coverage), 4 * 1024 * 1024)
+      }).pipe(Effect.provide(layer))
+    },
+    { timeout: 60_000 }
+  )
 })
 
 describe("Parse now", () => {

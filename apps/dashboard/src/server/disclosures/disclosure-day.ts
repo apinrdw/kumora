@@ -13,9 +13,10 @@ import { type DisclosureKey, publishDateOf } from "./key.ts"
 export const FIRST_DISCLOSURE_DAY = WibDate.make("2023-07-03")
 
 // The first day whose versions stored without their fields are filled: the
-// register reports' ultimate-beneficial-owner table starts with the April 2026
-// period (apinrdw/kumora#835). A version stored since has its fields
-// whatever its day.
+// first of FIRST_PERIOD (../holdings/register-report.ts), the first period
+// whose register reports hold the ultimate-beneficial-owner table
+// (apinrdw/kumora#835). A version stored since has its fields whatever its
+// day.
 // Decision: a disclosure version's fields are read from what is stored, and fail no run
 // (apps/dashboard/docs/adr/0153-a-disclosure-versions-fields-are-read-from-what-is-stored.md)
 export const FIELDS_FROM_DAY = WibDate.make("2026-04-01")

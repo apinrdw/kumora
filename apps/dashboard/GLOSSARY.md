@@ -620,7 +620,7 @@ A ≥1% holder IDX marks as a listed company's controller, or as an affiliate of
 _Avoid_: Ultimate beneficial owner, owner, insider, majority holder
 
 **Ultimate beneficial owner**:
-An individual controller a company names in its register report's table, with the holder it holds the stock through when it doesn't hold it directly. It is what the company itself reports, never a holding: an indirect row's percentage is the holder's it goes through. A row may name no single person, such as the public, a family, the state or a company. Every public text says "ultimate beneficial owner", and names the report it is from by its month and publish day.
+An individual controller a company names in its register report's table, with the holder it holds the stock through when it doesn't hold it directly. It is what the company itself reports, never a holding: an indirect row's percentage is the holder's it goes through. A row may name no single person, such as the public, a family, the state or a company. Every public text says "ultimate beneficial owner"; the Holder map's side panel also names the report it is from by its month and publish day.
 _Avoid_: Reported beneficial owner, Beneficial owner, Controller, which is IDX's mark on a ≥1% holder; ultimate owner, UBO, holder
 
 **Holding composition**:

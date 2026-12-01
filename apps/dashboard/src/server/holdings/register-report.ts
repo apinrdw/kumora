@@ -26,7 +26,8 @@ export class RegisterReportUnreadable extends Schema.TaggedError<RegisterReportU
 const unreadable = (message: string) =>
   new RegisterReportUnreadable({ message, period: null })
 
-// The first period whose reports hold the table.
+// The first period whose reports hold the table. FIELDS_FROM_DAY
+// (../disclosures/disclosure-day.ts) is its first day.
 export const FIRST_PERIOD = Month.make("2026-04")
 
 // The most rows a table has, and the longest name, route and percentage.
@@ -112,8 +113,11 @@ const LABELS: ReadonlyArray<ReadonlyArray<string>> = [
 // Lines this close are one, in points.
 const NEAR = 2.5
 
-const between = (value: number, from: number, to: number) =>
-  value >= from - NEAR && value <= to + NEAR
+// The rules that cross `value` on the other axis.
+const crossing = (rules: ReadonlyArray<Rule>, value: number) =>
+  Effect.sync(() =>
+    rules.filter(({ from, to }) => value >= from - NEAR && value <= to + NEAR)
+  )
 
 interface Line {
   readonly y: number
@@ -121,36 +125,42 @@ interface Line {
 }
 
 const textOf = (runs: ReadonlyArray<TextRun>) =>
-  runs
-    .map(({ text }) => text)
-    .join(" ")
-    .replace(/\s+/g, " ")
-    .trim()
+  Effect.sync(() =>
+    runs
+      .map(({ text }) => text)
+      .join(" ")
+      .replace(/\s+/g, " ")
+      .trim()
+  )
 
 // Runs from the top down, and from the left in a line.
 const inOrder = (runs: ReadonlyArray<TextRun>) =>
-  [...runs].sort((a, b) => (Math.abs(a.y - b.y) <= 1 ? a.x - b.x : b.y - a.y))
+  Effect.sync(() =>
+    [...runs].sort((a, b) => (Math.abs(a.y - b.y) <= 1 ? a.x - b.x : b.y - a.y))
+  )
 
 // `runs` as lines, from the top down.
 const linesOf = Effect.fnUntraced(function* (runs: ReadonlyArray<TextRun>) {
   const lines: Array<{ y: number; runs: Array<TextRun> }> = []
-  for (const run of inOrder(runs)) {
+  for (const run of yield* inOrder(runs)) {
     const last = lines.at(-1)
     if (last !== undefined && Math.abs(last.y - run.y) <= 1) last.runs.push(run)
     else lines.push({ y: run.y, runs: [run] })
   }
-  return lines
-    .map(({ y, runs: each }): Line => ({ y, text: textOf(each) }))
-    .filter(({ text }) => text !== "")
+  const read = yield* Effect.forEach(lines, ({ y, runs: each }) =>
+    Effect.map(textOf(each), (text): Line => ({ y, text }))
+  )
+  return read.filter(({ text }) => text !== "")
 })
 
 // The places of `rules` on their own axis, each once, in order.
-const places = (rules: ReadonlyArray<Rule>) => {
-  const found: Array<number> = []
-  for (const at of rules.map((rule) => rule.at).sort((a, b) => a - b))
-    if (found.length === 0 || at - (found.at(-1) ?? 0) > NEAR) found.push(at)
-  return found
-}
+const places = (rules: ReadonlyArray<Rule>) =>
+  Effect.sync(() => {
+    const found: Array<number> = []
+    for (const at of rules.map((rule) => rule.at).sort((a, b) => a - b))
+      if (found.length === 0 || at - (found.at(-1) ?? 0) > NEAR) found.push(at)
+    return found
+  })
 
 // A table row as one page draws it: the text of each of READ_COLUMNS.
 type Cells = ReadonlyArray<string>
@@ -163,9 +173,7 @@ interface TablePart {
 }
 
 const columnsAt = Effect.fnUntraced(function* (page: PdfPage, label: TextRun) {
-  const edges = places(
-    page.vertical.filter((rule) => between(label.y, rule.from, rule.to))
-  )
+  const edges = yield* places(yield* crossing(page.vertical, label.y))
   if (edges.length !== LABELS.length + 1)
     return yield* unreadable(
       `The ultimate-beneficial-owner table's header has ${edges.length} borders, not ${LABELS.length + 1}`
@@ -213,7 +221,9 @@ const cellsOf = Effect.fnUntraced(function* (
   bottom: number,
   columns: ReadonlyArray<number>
 ) {
-  const inRow = inOrder(page.runs.filter(({ y }) => y <= top && y > bottom))
+  const inRow = yield* inOrder(
+    page.runs.filter(({ y }) => y <= top && y > bottom)
+  )
   if (
     inRow.some(
       ({ x }) => x < (edges[0] ?? 0) - NEAR || x > (edges.at(-1) ?? 0) + NEAR
@@ -230,7 +240,7 @@ const cellsOf = Effect.fnUntraced(function* (
         ({ x }) => x >= (edges[column] ?? 0) - 0.5 && x < right - 0.5
       )
       if (column !== ADDRESS) yield* checkCell(cell, right)
-      return textOf(cell)
+      return yield* textOf(cell)
     })
   )
 })
@@ -279,9 +289,9 @@ const tablePart = Effect.fnUntraced(function* (
   const edges = yield* columnsAt(page, label)
   const [left = 0, second = 0] = edges
   const middle = (left + second) / 2
-  const lines = places(
-    page.horizontal.filter((rule) => between(middle, rule.from, rule.to))
-  ).reverse()
+  const lines = (yield* places(
+    yield* crossing(page.horizontal, middle)
+  )).reverse()
   const top = lines.filter((at) => at > label.y).at(-1)
   const bottom = lines.find((at) => at < label.y)
   if (top === undefined || bottom === undefined)
@@ -305,21 +315,22 @@ const tablePart = Effect.fnUntraced(function* (
 
 // Whether a page's last row and the next page's first are one, split by the
 // page's end: only one of the two has the row's number.
-const joined = (rows: Array<Cells>, part: ReadonlyArray<Cells>) => {
-  const last = rows.at(-1)
-  const [first, ...rest] = part
-  if (
-    last === undefined ||
-    first === undefined ||
-    (last[0] !== "") === (first[0] !== "")
-  )
-    return [...rows, ...part]
-  return [
-    ...rows.slice(0, -1),
-    last.map((text, column) => `${text} ${first[column] ?? ""}`.trim()),
-    ...rest,
-  ]
-}
+const joined = (rows: Array<Cells>, part: ReadonlyArray<Cells>) =>
+  Effect.sync(() => {
+    const last = rows.at(-1)
+    const [first, ...rest] = part
+    if (
+      last === undefined ||
+      first === undefined ||
+      (last[0] !== "") === (first[0] !== "")
+    )
+      return [...rows, ...part]
+    return [
+      ...rows.slice(0, -1),
+      last.map((text, column) => `${text} ${first[column] ?? ""}`.trim()),
+      ...rest,
+    ]
+  })
 
 // What one page holds of the table, from y `below` down.
 interface PageView {
@@ -395,7 +406,7 @@ const tableRows = Effect.fnUntraced(function* (
       const part = yield* tablePart(view.page, view.label, view.floor)
       yield* checkNothingAfter(view, part)
       begun = true
-      rows = joined(rows, part.rows)
+      rows = yield* joined(rows, part.rows)
     }
     if (rows.length > MAX_OWNER_ROWS)
       return yield* unreadable(
@@ -410,12 +421,13 @@ const tableRows = Effect.fnUntraced(function* (
 const PERCENTAGE_TEXT = /^(\d{1,3})(?:[.,](\d+))?\s*%?$/
 const THOUSANDS = /^[1-9]\d{0,2}\.\d{3}\s*%?$/
 
-const thousandthsOf = (text: string) => {
-  const [, whole, fraction = ""] = PERCENTAGE_TEXT.exec(text) ?? []
-  if (whole === undefined || THOUSANDS.test(text)) return null
-  const thousandths = Math.round(Number(`${whole}.${fraction || "0"}`) * 1000)
-  return thousandths <= 100_000 ? thousandths : null
-}
+const thousandthsOf = (text: string) =>
+  Effect.sync(() => {
+    const [, whole, fraction = ""] = PERCENTAGE_TEXT.exec(text) ?? []
+    if (whole === undefined || THOUSANDS.test(text)) return null
+    const thousandths = Math.round(Number(`${whole}.${fraction || "0"}`) * 1000)
+    return thousandths <= 100_000 ? thousandths : null
+  })
 
 const DIRECT_FLAGS: ReadonlyMap<string, boolean> = new Map([
   ["Ya", true],
@@ -438,19 +450,20 @@ const ownerRow = Effect.fnUntraced(function* (cells: Cells, index: number) {
     direct,
     route: route === "" ? null : route,
     percentage,
-    thousandths: thousandthsOf(percentage),
+    thousandths: yield* thousandthsOf(percentage),
   } satisfies OwnerRow
 })
 
-const periodOf = (text: string) => {
-  const [, month = "", year] = PERIOD.exec(text) ?? []
-  const index = MONTHS.indexOf(month.toLowerCase())
-  return year === undefined
-    ? undefined
-    : index === -1
-      ? null
-      : Month.make(`${year}-${String(index + 1).padStart(2, "0")}`)
-}
+const periodOf = (text: string) =>
+  Effect.sync(() => {
+    const [, month = "", year] = PERIOD.exec(text) ?? []
+    const index = MONTHS.indexOf(month.toLowerCase())
+    return year === undefined
+      ? undefined
+      : index === -1
+        ? null
+        : Month.make(`${year}-${String(index + 1).padStart(2, "0")}`)
+  })
 
 // What the file holds. One that isn't a PDF this reads fails: what it holds
 // isn't known.
@@ -479,7 +492,7 @@ export const readRegisterReport = Effect.fnUntraced(function* (
     const lines = yield* linesOf((yield* ofPeriod(pageAt(index))).runs)
     if (period === undefined) {
       const text = `${carried} ${lines.map((line) => line.text).join(" ")}`
-      const found = periodOf(text)
+      const found = yield* periodOf(text)
       carried = text.slice(-CARRIED)
       if (found === null)
         return yield* unreadable("The register report's period isn't a month")

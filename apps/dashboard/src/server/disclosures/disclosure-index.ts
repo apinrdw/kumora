@@ -153,6 +153,9 @@ export const indexVersions = Effect.fnUntraced(function* (
 // A version the backfill fills: an Indonesian one stored without its fields.
 // The index disclosure_version_fields_pending has the same terms
 // (archive-migrations/0010_disclosure_fields.sql).
+//
+// Decision: a disclosure version's fields are read from what is stored, and fail no run
+// (apps/dashboard/docs/adr/0153-a-disclosure-versions-fields-are-read-from-what-is-stored.md)
 const FIELDS_PENDING = `language = 'id' AND fields IS NULL AND day >= '${FIELDS_FROM_DAY}'`
 
 // The disclosure keys of up to `limit` versions the backfill fills, the
@@ -235,6 +238,9 @@ const isStockCode = Schema.is(StockCode)
 // September 2026`, or the other use of the same IDX form, `Perubahan Struktur
 // Pemegang Saham`. IDX listed 41 from April to November 2026. LIKE takes no
 // index, so this reads every version of the days: ~12,000 a month.
+//
+// Decision: a disclosure version's fields are read from what is stored, and fail no run
+// (apps/dashboard/docs/adr/0153-a-disclosure-versions-fields-are-read-from-what-is-stored.md)
 const MAY_BE_REGISTER_REPORT =
   "language = 'id' " +
   "AND (title LIKE '%registrasi%' OR title LIKE '%LBRE%' " +
