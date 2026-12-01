@@ -2,10 +2,15 @@ import { createFileRoute } from "@tanstack/react-router"
 import { Effect } from "effect"
 import { loadServerFn, runLoader } from "@workspace/server/loader"
 
-import { DisclosureCoverageCard } from "@/components/admin/disclosures/coverage-card"
+import {
+  DisclosureAllDaysCard,
+  type ReadDisclosureDay,
+} from "@/components/admin/disclosures/all-days-card"
+import { DisclosureBackfillCard } from "@/components/admin/disclosures/backfill-card"
 import { DisclosureLastRunCard } from "@/components/admin/disclosures/last-run-card"
 import { DisclosureRecentRunsCard } from "@/components/admin/disclosures/recent-runs-card"
 import { DisclosureUnavailableCard } from "@/components/admin/disclosures/unavailable-card"
+import { disclosureDayFn } from "@/server/admin/disclosure-days.functions"
 import { disclosureArchiveFn } from "@/server/admin/disclosures.functions"
 import { RECENT_DAYS } from "@/server/disclosures/disclosure-day"
 
@@ -19,6 +24,9 @@ export const Route = createFileRoute("/_app/admin/disclosures")({
   head: () => ({ meta: [{ title: "Disclosures · KUMORA Terminal" }] }),
   component: DisclosuresPage,
 })
+
+const readDay: ReadDisclosureDay = (day) =>
+  loadServerFn(() => disclosureDayFn({ data: { day } }))
 
 function DisclosuresPage() {
   const { coverage, lastRun, nextRun, now, recentRuns, unavailable } =
@@ -37,7 +45,12 @@ function DisclosuresPage() {
         </p>
       </header>
       <DisclosureLastRunCard lastRun={lastRun} nextRun={nextRun} now={now} />
-      <DisclosureCoverageCard coverage={coverage} />
+      <DisclosureBackfillCard coverage={coverage} />
+      <DisclosureAllDaysCard
+        coverage={coverage}
+        readAt={now}
+        readDay={readDay}
+      />
       <DisclosureUnavailableCard unavailable={unavailable} />
       <DisclosureRecentRunsCard runs={recentRuns} />
     </div>
