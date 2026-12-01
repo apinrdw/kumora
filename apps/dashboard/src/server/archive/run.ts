@@ -166,7 +166,7 @@ export type RunKind =
 // A kind's readers past retention, by trigger: each takes or passes over a
 // run of its trigger, for a read of the newest run taken, however old: the
 // trigger's (latestRunWhereRead, runs.ts) or every trigger's (lastRecordedRead,
-// runs.ts; lastDoneStatement, run-rows.ts). Keyed by trigger, so a trigger has
+// runs.ts; lastDoneStatement, run-rows.ts; kseiListsRead, ../ksei/runs.ts). Keyed by trigger, so a trigger has
 // at most one: the cutover import keeps a reader's progress by its trigger
 // (run-import.ts).
 export type ReadersPastRetention<Trigger extends string, RunRecord> = {
@@ -202,12 +202,13 @@ export interface ArchiveSource<
     readonly fields: Schema.Struct.Fields
   }
   // The summary's fields that aren't the record's, each by the record's list
-  // whose length it is. ArchiveDb counts it, so the list is never read.
+  // whose length it is, or the path of one inside a field, as `deep.probes`:
+  // null in a record without it. ArchiveDb counts it, so the list is never
+  // read.
   readonly summaryCounts: {
-    readonly [Field in Exclude<keyof Summary, keyof RunRecord>]: Extract<
-      keyof RunRecord,
-      string
-    >
+    readonly [Field in Exclude<keyof Summary, keyof RunRecord>]:
+      | Extract<keyof RunRecord, string>
+      | `${Extract<keyof RunRecord, string>}.${string}`
   }
   // The runs older than 30 days a reader still finds: the cutover import
   // brings along the newest each takes.

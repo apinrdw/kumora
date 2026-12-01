@@ -44,7 +44,7 @@ interface IndexedReport<Kind extends string> {
 }
 
 // A kind's totals in the index.
-export interface IndexedKindTotals<Kind extends string> {
+interface IndexedKindTotals<Kind extends string> {
   readonly kind: Kind
   // Report dates held, each once.
   readonly dates: number

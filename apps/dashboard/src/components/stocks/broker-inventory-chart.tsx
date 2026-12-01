@@ -21,7 +21,7 @@ import {
   useState,
 } from "react"
 
-import { compact, dayLabel, price, sign } from "@/lib/format"
+import { compact, price, shortDay, sign } from "@/lib/format"
 import { labelPrices } from "@/lib/price-axis"
 import type { CandleColumns } from "@/server/broker-totals/inventory"
 
@@ -173,10 +173,6 @@ const chartFrame = Effect.fnUntraced(function* (
 const netLabel = Effect.fnUntraced(function* (net: number) {
   return (yield* sign(net)) + (yield* compact(net))
 })
-
-/** Nov 6 */
-const shortDay = (day: WibDate) =>
-  Effect.map(dayLabel(day), (label) => label.slice(label.indexOf(" ") + 1))
 
 // Runs of consecutive unbuilt days, as [first, last] day indexes.
 const gapRuns = Effect.fnUntraced(function* (built: ReadonlyArray<boolean>) {

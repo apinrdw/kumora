@@ -208,8 +208,8 @@ const decodePage = Schema.decodeUnknownOption(DetailsPage)
 const decodeKeyRow = Schema.decodeUnknownOption(DetailKeyRow)
 
 // The key a trade and a row pair under: every one of `MatchFields`, read
-// from the struct's own list, so none can be left out. The second round of
-// pairing leaves out the lots.
+// from the struct's own list, so none can be left out. A negotiated
+// trade's leaves out the lots.
 type MatchField = keyof MatchFields
 const MATCH_FIELDS = Object.keys(
   MatchFields.fields
@@ -320,9 +320,8 @@ const matchOf = (trade: KeptTrade, row: ReadRow) =>
     sell: row.sell,
   })
 
-// The first round of pairing: each of `rows`, in Ajaib's order, takes the
-// highest-numbered trade left of its key, and the rows and
-// trades still unpaired are left for the next round.
+// Each of `rows`, in Ajaib's order, takes the highest-numbered trade left of
+// its key.
 const pairByRowOrder = Effect.fnUntraced(function* (
   rows: ReadonlyArray<ReadRow>,
   trades: ReadonlyArray<KeptTrade>
@@ -338,30 +337,25 @@ const pairByRowOrder = Effect.fnUntraced(function* (
     left.set(at, group)
   }
   const found: Array<MatchedTrade> = []
-  const unpaired: Array<ReadRow> = []
   for (const row of rows) {
     const trade = left.get(yield* keyOf(MATCH_FIELDS, row.fields))?.pop()
-    if (trade === undefined) {
-      unpaired.push(row)
-      continue
-    }
+    if (trade === undefined) continue
     found.push(yield* matchOf(trade, row))
   }
-  return { found, rows: unpaired, trades: [...left.values()].flat() }
+  return found
 })
 
-// The pairs of `rows` and `trades` alone on their key of `names`.
+// The pairs of `rows` and `trades` alone on their key without lots.
 const pairAlone = Effect.fnUntraced(function* (
   rows: ReadonlyArray<ReadRow>,
-  trades: ReadonlyArray<KeptTrade>,
-  names: ReadonlyArray<MatchField>
+  trades: ReadonlyArray<KeptTrade>
 ) {
   const groups = new Map<
     string,
     { readonly rows: Array<ReadRow>; readonly trades: Array<KeptTrade> }
   >()
   const groupOf = Effect.fnUntraced(function* (fields: MatchFields) {
-    const at = yield* keyOf(names, fields)
+    const at = yield* keyOf(NO_LOT_FIELDS, fields)
     const group = groups.get(at) ?? { rows: [], trades: [] }
     groups.set(at, group)
     return group
@@ -384,12 +378,13 @@ const pairAlone = Effect.fnUntraced(function* (
 // (apps/extension/docs/adr/0026-done-details-rows-pair-with-trades-in-ajaib-s-row-order.md)
 //
 // Ajaib answers a code's rows newest first, so each takes the newest trade
-// left of its key. A second round leaves out the lots, for the NG trades
-// whose fractional lot reads 0 in Done Details and 1 on the tape. Their rows
-// alike without lots say nothing of which is which, so only a row alone on
-// its key with one trade pairs, and Stockbit's walk fills the rest. A code
-// with a row the walk can't read gets nothing: that row could be any key's,
-// and every pairing of its key after it would shift by one.
+// left of its key. Not on the negotiated board, whose fractional lots the
+// tape and Done Details read as unlike whole ones: 19.68 as 20 and 19, 0.62
+// as 1 and 0. A row's whole lots can be another trade's there, so a
+// negotiated row pairs only alone with one trade on its key without lots,
+// and Stockbit's walk fills the rest. A code with a row the walk can't read
+// gets nothing: that row could be any key's, and every pairing of its key
+// after it would shift by one.
 const matched = Effect.fnUntraced(function* (
   record: ReadonlyArray<TapeTrade>,
   rows: ReadonlyArray<DetailRow>
@@ -399,9 +394,16 @@ const matched = Effect.fnUntraced(function* (
   )
   const readRows = rows.flatMap((row) => (row._tag === "Read" ? [row] : []))
   if (readRows.length < rows.length) return []
-  const first = yield* pairByRowOrder(yield* distinct(readRows), trades)
-  const second = yield* pairAlone(first.rows, first.trades, NO_LOT_FIELDS)
-  return [...first.found, ...second]
+  const once = yield* distinct(readRows)
+  const lotted = yield* pairByRowOrder(
+    once.filter(({ fields }) => fields.board !== "NG"),
+    trades.filter(({ board }) => board !== "NG")
+  )
+  const negotiated = yield* pairAlone(
+    once.filter(({ fields }) => fields.board === "NG"),
+    trades.filter(({ board }) => board === "NG")
+  )
+  return [...lotted, ...negotiated]
 })
 
 const detailsPath = (
