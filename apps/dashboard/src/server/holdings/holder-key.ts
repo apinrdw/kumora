@@ -4,12 +4,8 @@
 // and #673, "Storage".
 import { Effect } from "effect"
 
-// Words the holder key drops once punctuation is spaces: legal forms, then
-// honorifics.
-// `DR` is kept: it marks TLKM's depositary-receipt account at BNY
-// Mellon, `THE BANK OF NEW YORK MELLON DR`, and dropping it merges that with
-// BNY Mellon's own holding in the same month. Without it the list merges no
-// two holders within any month of Feb–Oct 2026. See apinrdw/kumora#478.
+// Words the holder key drops wherever they are, once punctuation is spaces:
+// legal forms, then honorifics. `DR` isn't one (`holderKey`).
 const DROPPED_WORDS: ReadonlySet<string> = new Set([
   "PT",
   "TBK",
@@ -33,22 +29,49 @@ const DROPPED_WORDS: ReadonlySet<string> = new Set([
   "ME",
   "MSI",
   "SKED",
+  "DATO",
+  "DATUK",
+])
+
+// Degrees the holder key drops where a name spells one with dots, its last
+// dot or not: as words they would leave initials. Spec apinrdw/kumora#835,
+// "Holder key".
+const DOTTED_DEGREES: ReadonlySet<string> = new Set([
+  "S.H",
+  "S.E",
+  "M.M",
+  "M.H",
+  "M.SC",
+  "PH.D",
 ])
 
 // The name a ≥1% holder is matched by, from one month to the next and
 // across a month's rows, and an above-5% holder from one trading day to the
-// next (above-5.ts): INVESTOR_NAME uppercased, each of .,;:'"()-/& a
-// space, DROPPED_WORDS dropped, and the words sorted. `IR. T. PERMADI
-// RACHMAT` and `T PERMADI RACHMAT` are both `PERMADI RACHMAT T`.
+// next (above-5.ts): INVESTOR_NAME uppercased, its DOTTED_DEGREES dropped,
+// each of .,;:'"()-/&* a space, DROPPED_WORDS and a leading `DR` dropped,
+// and the words sorted. `IR. T. PERMADI RACHMAT` and `T PERMADI RACHMAT` are
+// both `PERMADI RACHMAT T`.
+// A degree follows a name, so one before any of its words is initials
+// (`M.H. THAMRIN`). A `DR` after one is kept: it marks TLKM's
+// depositary-receipt account at BNY Mellon, `THE BANK OF NEW YORK MELLON DR`,
+// and dropping it merges that with BNY Mellon's own holding in the same
+// month (apinrdw/kumora#478).
 // Both parsers store it, so a change here bumps ABOVE_1_PARSER_VERSION and
 // ABOVE_5_PARSER_VERSION.
+//
+// Decision: the Holder map matches holders across stocks and reports by
+// holder key (apps/dashboard/docs/adr/0143-holder-map-matches-holders-across-stocks-and-reports-by-holder-key.md)
 export const holderKey = (name: string) =>
-  Effect.sync(() =>
-    name
-      .toUpperCase()
-      .replaceAll(/[.,;:'"()\-/&]/g, " ")
-      .split(/\s+/)
-      .filter((word) => word !== "" && !DROPPED_WORDS.has(word))
-      .sort()
-      .join(" ")
-  )
+  Effect.sync(() => {
+    const words: Array<string> = []
+    for (const part of name.toUpperCase().split(/[\s,]+/)) {
+      if (words.length > 0 && DOTTED_DEGREES.has(part.replace(/\.$/, "")))
+        continue
+      for (const word of part.split(/[.,;:'"()\-/&*]/)) {
+        if (word === "" || DROPPED_WORDS.has(word)) continue
+        if (word === "DR" && words.length === 0) continue
+        words.push(word)
+      }
+    }
+    return words.sort().join(" ")
+  })

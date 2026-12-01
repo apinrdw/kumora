@@ -550,7 +550,7 @@ The broker codes of the securities accounts an above-5% holder moved through: th
 _Avoid_: Broker of record
 
 **≥1% holder**:
-One investor IDX lists as holding at least 1% of a stock's listed shares, scrip included, as of an above-1% report's data date. The report names each holder, sometimes on several rows; rows whose names match once case, punctuation, legal forms, titles and word order are ignored count as one holder, summed. A holder that leaves the list and later returns under a matching name is the same holder. A holder can still appear under an unrelated name from one month to the next, so a few look like one leaving and another arriving.
+One investor IDX lists as holding at least 1% of a stock's listed shares, scrip included, as of an above-1% report's data date. The report names each holder, sometimes on several rows; rows whose names match once case, punctuation, legal forms, titles, degrees and word order are ignored count as one holder, summed. A holder that leaves the list and later returns under a matching name is the same holder. A holder can still appear under an unrelated name from one month to the next, so a few look like one leaving and another arriving.
 _Avoid_: Major holder, shareholder, ≥5% holder (scripless, of shares outstanding)
 
 **Off list**:

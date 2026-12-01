@@ -1,4 +1,8 @@
+import { assert } from "@effect/vitest"
+import { Effect } from "effect"
+
 import { CLASSIFICATIONS } from "@/domain/holdings"
+import { entryText, zipEntries } from "@/server/holdings/zip"
 
 import { zipOf } from "./zip-of.ts"
 
@@ -18,6 +22,23 @@ export const workbook = (rows: string, strings: ReadonlyArray<string> = []) =>
     [SHARED_STRINGS, text(`<sst>${sharedItems(strings)}</sst>`)],
     [SHEET, text(`<worksheet><sheetData>${rows}</sheetData></worksheet>`)],
   ])
+
+// `report`'s shared strings and first worksheet, its shared string `from`
+// reading `to`.
+export const withString = Effect.fnUntraced(function* (
+  report: Uint8Array<ArrayBuffer>,
+  from: string,
+  to: string
+) {
+  const entries = yield* zipEntries(report)
+  const strings = yield* entryText(report, entries, SHARED_STRINGS)
+  const replaced = strings.replaceAll(`>${from}</t>`, `>${to}</t>`)
+  assert.notStrictEqual(replaced, strings, from)
+  return yield* zipOf([
+    [SHARED_STRINGS, text(replaced)],
+    [SHEET, text(yield* entryText(report, entries, SHEET))],
+  ])
+})
 
 // 27 → "AB", a 0-based column's letters.
 export const columnLetters = (column: number) => {

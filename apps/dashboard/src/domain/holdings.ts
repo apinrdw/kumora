@@ -314,7 +314,7 @@ const NameKey = Schema.String.check(
 
 // A holder's name as matched across periods, stocks and reports
 // (server/holdings/holder-key.ts): its words upper-cased, sorted, with
-// punctuation and legal-form words dropped.
+// punctuation, legal forms, titles and degrees dropped.
 export const HolderKey = NameKey.pipe(Schema.brand("HolderKey"))
 export type HolderKey = typeof HolderKey.Type
 
