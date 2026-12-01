@@ -54,7 +54,7 @@ export const MONTH_STATE = {
   },
   "never-looked-for": {
     label: "Never looked for",
-    className: "border-dashed border-strong",
+    className: "border-dashed border-muted-foreground",
     Icon: null,
   },
 } as const satisfies Record<KseiMonth["state"], MarkStyle>

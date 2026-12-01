@@ -108,32 +108,37 @@ const stat = (card: Locator, label: string) =>
     })
     .getByRole("definition")
 
+const wall = (page: Page) =>
+  page.getByRole("region", { name: "Months since November 2018" })
+
+const deepBackfill = (page: Page) =>
+  wall(page).getByRole("button", { name: "Deep backfill" })
+
+// A month on the wall, as `October 2026`.
+const month = (page: Page, name: string) =>
+  wall(page).getByRole("button", { name: new RegExp(`^${name}\\.`) })
+
+// Expects the month's button to name both kinds' states.
+const expectStates = (
+  page: Page,
+  name: string,
+  statistics: string,
+  holdings: string
+) =>
+  expect(month(page, name)).toHaveAccessibleName(
+    `${name}. Securities statistics: ${statistics}. Securities holdings: ${holdings}.`
+  )
+
 const NEVER = "Never looked for"
 
-const never = (n: number) => Array.from({ length: n }, () => NEVER)
-
-// Blank cells: the months of 2018 before the archive's first, November.
-const BEFORE_FIRST = Array.from({ length: 10 }, () => "")
-
-// One kind's coverage table on the page.
-const coverage = (page: Page, kind: string) =>
-  page
-    .getByRole("region", { name: "Coverage", exact: true })
-    .getByRole("table", { name: `${kind} coverage` })
-
-// The month cells of `year` in a kind's coverage table, January first.
-const months = (table: Locator, year: number) =>
-  table
-    .getByRole("row")
-    .filter({
-      has: table
-        .page()
-        .getByRole("rowheader", { name: String(year), exact: true }),
-    })
-    .getByRole("cell")
-
-const cellsIn = (table: Locator, state: string) =>
-  table.getByRole("cell", { name: state, exact: true })
+// The last month to end in WIB, as `October 2026`.
+const lastEnded = () => {
+  const [year, running] = wibDate(Date.now()).split("-").map(Number)
+  return new Date(Date.UTC(year ?? 0, (running ?? 0) - 2, 1)).toLocaleString(
+    "en-US",
+    { month: "long", year: "numeric", timeZone: "UTC" }
+  )
+}
 
 test.describe("a member", () => {
   test.use({ storageState: MEMBER.storageState })
@@ -154,35 +159,27 @@ test.describe("a member", () => {
 
 // Serial, since these tests share the Test stage's KSEI bucket.
 // Each last-run test makes its own run the last one, the
-// totals count all of reports/, and the coverage reads all of reports/ and
-// the newest deep run with finds. So the totals and the coverage before any
-// deep backfill come first, DEEP and the coverage's own deep run after.
+// footer line counts all of reports/, and the wall reads all of reports/ and
+// the newest deep run with finds. So the footer line and the wall before any
+// deep backfill come first, DEEP and the wall's own deep run after.
 test.describe.serial("an admin's KSEI archive", () => {
   test.use({ storageState: ADMIN.storageState })
 
-  test("the totals count reports, versions and size per kind", async ({
-    page,
-  }) => {
+  test("the footer line gives the reports and their size", async ({ page }) => {
     const statistics = "securities-statistics"
     await seedKseiReport(`${statistics}/2026-10-30`, "a".repeat(64), 1_200)
-    // A second version of October counts as a version, not a report.
+    // A second version of October is no second report.
     await seedKseiReport(`${statistics}/2026-10-30`, "b".repeat(64), 1_300)
     await seedKseiReport(`${statistics}/2026-09-30`, "c".repeat(64), 1_400)
 
     await page.goto(KSEI)
-    const totals = page.getByRole("region", { name: "Archive totals" })
     // 3,900 bytes of zips and three 77-byte records: 4,131.
-    await expect(totals).toContainText("2 reports · 4.1 KB")
-    await expect(
-      totals.getByRole("table", { name: "Reports per kind" }).getByRole("row")
-    ).toHaveText([
-      "KSEI report kindKey prefixReportsVersionsSize",
-      "Securities statisticsreports/securities-statistics/234.1 KB",
-      "Securities holdingsreports/securities-holdings/000 B",
-    ])
+    await expect(page.getByRole("main")).toContainText(
+      "The archive holds 2 reports, 4.1 KB."
+    )
   })
 
-  test("with no deep backfill yet, every month without a KSEI report was never looked for", async ({
+  test("a phone's wall has every month since November 2018, held or never looked for before a deep backfill", async ({
     page,
   }) => {
     await seedKseiReport("securities-statistics/2018-11-30", "d".repeat(64), 10)
@@ -191,46 +188,115 @@ test.describe.serial("an admin's KSEI archive", () => {
     await page.setViewportSize({ width: 390, height: 844 })
     await page.goto(KSEI)
     await expect(
-      page.getByRole("region", { name: "Coverage", exact: true })
-    ).toContainText("No Deep backfill has run yet")
-    const statistics = coverage(page, "Securities statistics")
-    const holdings = coverage(page, "Securities holdings")
-    await expect(months(statistics, 2018)).toHaveText([
-      ...BEFORE_FIRST,
-      "Held",
-      NEVER,
-    ])
-    await expect(months(holdings, 2018)).toHaveText([
-      ...BEFORE_FIRST,
-      ...never(2),
-    ])
-    await expect(months(holdings, 2019)).toHaveText([
-      ...never(2),
-      "Held",
-      ...never(9),
-    ])
-    // The totals' September and October.
-    await expect(months(statistics, 2026).nth(8)).toHaveText("Held")
-    await expect(months(statistics, 2026).nth(9)).toHaveText("Held")
-    await expect(cellsIn(statistics, "Held")).toHaveCount(3)
-    await expect(cellsIn(holdings, "Held")).toHaveCount(1)
-    for (const table of [statistics, holdings])
-      await expect(cellsIn(table, "Not found")).toHaveCount(0)
-    // From November 2018 to the current month in WIB.
-    const today = wibDate(Date.now())
-    const thisYear = Number(today.slice(0, 4))
-    await expect(statistics.getByRole("rowheader")).toHaveCount(
-      thisYear - 2018 + 1
+      wall(page).getByRole("list", { name: "Months per kind" })
+    ).toContainText(/Securities statistics: 3 held, \d+ never looked for\./)
+    await expectStates(page, "November 2018", "Held", NEVER)
+    await expectStates(page, "December 2018", NEVER, NEVER)
+    await expect(month(page, "October 2018")).toHaveCount(0)
+    await expectStates(page, "March 2019", NEVER, "Held, not parsed yet")
+
+    // From November 2018's year to the last ended month's, which is selected.
+    const last = lastEnded()
+    await expect(wall(page).getByRole("rowheader")).toHaveCount(
+      Number(last.slice(-4)) - 2018 + 1
     )
+    await expect(month(page, last)).toHaveAttribute("aria-pressed", "true")
     await expect(
-      months(statistics, thisYear).filter({ hasText: /./ })
-    ).toHaveCount(Number(today.slice(5, 7)))
-    // At phone width the grid scrolls inside its card, never the page.
+      wall(page).getByRole("region", { name: last, exact: true })
+    ).toBeVisible()
+
+    // Twelve months fit: each a 24px target, and no sideways scroll.
+    const months = await wall(page).getByRole("grid").getByRole("button").all()
+    for (const button of months) {
+      const box = await button.boundingBox()
+      expect(box?.width).toBeGreaterThanOrEqual(24)
+      expect(box?.height).toBeGreaterThanOrEqual(24)
+    }
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= window.innerWidth
       )
     ).toBe(true)
+  })
+
+  test("a month's panel lists its versions, and the arrow keys move between months", async ({
+    page,
+  }) => {
+    await page.goto(KSEI)
+    const october = month(page, "October 2026")
+    // Hydrated once a press selects it.
+    await expect(async () => {
+      await october.click()
+      await expect(october).toHaveAttribute("aria-pressed", "true", {
+        timeout: 500,
+      })
+    }).toPass()
+    const panel = wall(page).getByRole("region", {
+      name: "October 2026",
+      exact: true,
+    })
+    await expect(panel).toContainText("Period end 2026-10-30")
+    // Fetched at once, so in the order a parse run picks by.
+    await expect(
+      panel
+        .getByRole("list", { name: "Securities statistics versions" })
+        .getByRole("listitem")
+    ).toHaveText([
+      "Nov 14, 2026, 10:00 WIBaaaaaaaaaaaa1.2 KB",
+      "Nov 14, 2026, 10:00 WIBbbbbbbbbbbbb1.3 KB",
+    ])
+    await expect(panel).toContainText(
+      `reports/securities-statistics/2026-10-30/${"a".repeat(64)}.zip`
+    )
+    await expect(
+      panel.getByRole("region", { name: /^Securities holdings/ })
+    ).toContainText("Due by the archive run at Nov 07, 2026, 10:00 WIB.")
+
+    await page.keyboard.press("ArrowLeft")
+    await expect(month(page, "September 2026")).toBeFocused()
+    await page.keyboard.press("ArrowDown")
+    await expect(month(page, "September 2025")).toBeFocused()
+    await expect(october).toHaveAttribute("aria-pressed", "true")
+    await page.keyboard.press("Enter")
+    await expect(month(page, "September 2025")).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+    // One tab stop.
+    await page.keyboard.press("Tab")
+    await expect(deepBackfill(page)).toBeFocused()
+  })
+
+  test("a wide screen has the wall and the panel side by side, and from 3200px both kinds too", async ({
+    page,
+  }) => {
+    const kinds = wall(page).getByRole("region", { name: /^Securities / })
+    const mark = month(page, "November 2018").locator("span").first()
+    const boxes = async () => {
+      const at = await Promise.all(
+        [month(page, "December 2018"), kinds.nth(0), kinds.nth(1), mark].map(
+          (each) => each.boundingBox()
+        )
+      )
+      const [last, statistics, holdings, height] = at
+      if (!last || !statistics || !holdings || !height)
+        throw new Error("the wall is not shown")
+      return { last, statistics, holdings, height: height.height }
+    }
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto(KSEI)
+    const desktop = await boxes()
+    expect(desktop.statistics.x).toBeGreaterThan(
+      desktop.last.x + desktop.last.width
+    )
+    expect(desktop.holdings.x).toBe(desktop.statistics.x)
+    await page.setViewportSize({ width: 5120, height: 1440 })
+    const wide = await boxes()
+    expect(wide.holdings.x).toBeGreaterThan(
+      wide.statistics.x + wide.statistics.width
+    )
+    expect(wide.holdings.y).toBe(wide.statistics.y)
+    expect(wide.height).toBeGreaterThan(desktop.height)
   })
 
   test("a complete run shows its pill, times and counts", async ({ page }) => {
@@ -265,16 +331,14 @@ test.describe.serial("an admin's KSEI archive", () => {
   test("Deep backfill asks before it starts", async ({ page }) => {
     await seedLatestKseiRun(COMPLETE)
     await page.goto(KSEI)
-    await lastRunCard(page)
-      .getByRole("button", { name: "Deep backfill" })
-      .click()
+    await deepBackfill(page).click()
     const dialog = page.getByRole("dialog", { name: "Start a deep backfill?" })
     await expect(dialog).toContainText(
       "Probes ksei.co.id for each month since November 2018 that the archive lacks and KSEI no longer lists."
     )
     await dialog.getByRole("button", { name: "Cancel" }).click()
     await expect(dialog).toBeHidden()
-    await expect(lastRunCard(page)).not.toContainText("Started deep-")
+    await expect(wall(page)).not.toContainText("Started deep-")
   })
 
   test("a deep run shows what it found and the months not found", async ({
@@ -356,15 +420,13 @@ test.describe.serial("an admin's KSEI archive", () => {
     await expect(card).toContainText("Running")
     await expect(card).toContainText("A run is in progress")
     await expect(card.getByRole("button", { name: "Run now" })).toBeDisabled()
-    await expect(
-      card.getByRole("button", { name: "Deep backfill" })
-    ).toBeDisabled()
+    await expect(deepBackfill(page)).toBeDisabled()
   })
 
-  test("the coverage shows held, not found and never looked for per kind", async ({
+  test("the wall shows what the latest deep backfill looked for", async ({
     page,
   }) => {
-    // Newer than DEEP, so the coverage reads this run's months not found.
+    // Newer than DEEP, so the wall reads this run's months not found.
     const started = Math.floor(Date.now() / 1000) * 1000
     const id = `deep-${started}`
     await seedKseiRun({
@@ -387,40 +449,44 @@ test.describe.serial("an admin's KSEI archive", () => {
     })
 
     await page.goto(KSEI)
+    await expect(wall(page)).toContainText(
+      /Last Deep backfill ended .* WIB\s*Complete/
+    )
+    await expectStates(page, "November 2018", "Held", NEVER)
+    await expectStates(page, "December 2018", "Not found", NEVER)
+    await expectStates(page, "January 2019", "Not found", "Not found")
+    await expectStates(page, "March 2019", NEVER, "Held, not parsed yet")
+    await expectStates(page, "December 2020", NEVER, "Not found")
+    await expectStates(page, "June 2021", NEVER, NEVER)
     await expect(
-      page.getByRole("region", { name: "Coverage", exact: true })
-    ).toContainText(`Not found by the latest Deep backfill, ${id}, finished`)
-    const statistics = coverage(page, "Securities statistics")
-    const holdings = coverage(page, "Securities holdings")
-    await expect(months(statistics, 2018)).toHaveText([
-      ...BEFORE_FIRST,
-      "Held",
-      "Not found",
-    ])
-    await expect(months(statistics, 2019)).toHaveText([
-      "Not found",
-      ...never(11),
-    ])
-    await expect(months(holdings, 2019)).toHaveText([
-      "Not found",
-      NEVER,
-      "Held",
-      ...never(9),
-    ])
-    await expect(months(holdings, 2020)).toHaveText([...never(11), "Not found"])
-    await expect(months(holdings, 2021)).toHaveText(never(12))
-    await expect(cellsIn(statistics, "Not found")).toHaveCount(2)
-    await expect(cellsIn(holdings, "Not found")).toHaveCount(2)
-    await expect(cellsIn(statistics, "Held")).toHaveCount(3)
-    await expect(cellsIn(holdings, "Held")).toHaveCount(1)
+      wall(page).getByRole("list", { name: "Months per kind" })
+    ).toContainText(
+      /Securities statistics: 3 held, 2 not found, \d+ never looked for\.Securities holdings: 1 held, 2 not found/
+    )
+    // The panel says why each is absent.
+    const pick = (name: string) =>
+      expect(async () => {
+        await month(page, name).click()
+        await expect(
+          wall(page).getByRole("region", { name, exact: true })
+        ).toBeVisible({ timeout: 500 })
+      }).toPass()
+    await pick("June 2021")
+    await expect(
+      wall(page).getByRole("region", { name: /^Securities holdings/ })
+    ).toContainText("timed out")
+    await pick("December 2020")
+    await expect(
+      wall(page).getByRole("region", { name: /^Securities holdings/ })
+    ).toContainText("looked for it, and KSEI had no file.")
   })
 
-  // Last: its Securities holdings reports would change the totals and
-  // coverage above.
+  // Last: its Securities holdings reports would change the footer line and
+  // the wall above.
   // Its parse writes the Test stage's one HoldingsDb, which
   // stocks.spec.ts seeds and reads, unserialized: it replaces only KSEI's
   // 2026-09-30 and 2026-10-30, whose BBCA rows equal that spec's seed, and
-  // its Parse coverage check accepts the mark that seed leaves after it.
+  // its check of the wall accepts the mark that seed leaves after it.
   test("Parse now parses the held Securities holdings reports", async ({
     page,
   }) => {
@@ -451,19 +517,10 @@ test.describe.serial("an admin's KSEI archive", () => {
 
     // Stale when stocks.spec.ts's seed, which holds both months under its own
     // SHA-256, lands after the parse.
-    const parseCoverage = page
-      .getByRole("region", { name: "Parse coverage", exact: true })
-      .getByRole("table", { name: "Securities holdings parse coverage" })
-    await expect(
-      parseCoverage.getByRole("button", {
-        name: /^September 2026: (Parsed|Stale) /,
-      })
-    ).toBeVisible()
-    await expect(
-      parseCoverage.getByRole("button", {
-        name: /^October 2026: (Parsed|Stale) /,
-      })
-    ).toBeVisible()
+    for (const name of ["September 2026", "October 2026"])
+      await expect(month(page, name)).toHaveAccessibleName(
+        /Securities holdings: (Parsed|Stale)\./
+      )
   })
 })
 
@@ -481,7 +538,7 @@ test.describe("an admin's KSEI archive history", () => {
     const complete = runAgo(2 * DAY, { reportsAdded: 3, newVersions: 2 })
     const old = runAgo(40 * DAY, {})
     const started = Math.floor((Date.now() - 3 * DAY) / 1000) * 1000
-    // Its plan failed, so it has no finds for the coverage to read.
+    // Its plan failed, so it has no finds for the wall to read.
     const deep = runAgo(3 * DAY, {
       id: `deep-${started}`,
       trigger: "deep",

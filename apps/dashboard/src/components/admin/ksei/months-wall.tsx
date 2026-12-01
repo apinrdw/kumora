@@ -50,7 +50,7 @@ function Marks({ month: { kinds } }: { month: CoverageMonth }) {
         key={kind}
         aria-hidden
         className={cn(
-          "flex h-3.5 w-full items-center justify-center rounded-[3px] border min-[3200px]:h-6.5 @2xl:h-4",
+          "flex h-3.5 w-full items-center justify-center rounded-[3px] border @2xl:h-4 min-[3200px]:@2xl:h-6.5",
           className
         )}
       >

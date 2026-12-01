@@ -1,5 +1,7 @@
 // The months wall's panel: both KSEI report kinds of the selected month.
+import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
+import { type ReactNode, useId } from "react"
 
 import { Detail, DetailList } from "@/components/admin/archive/detail-list"
 import {
@@ -15,8 +17,6 @@ import type {
   KseiMonth,
 } from "@/server/ksei/coverage"
 import { KIND_LABEL, KseiReportKind } from "@/server/ksei/kind"
-import { cn } from "@workspace/ui/lib/utils"
-import { type ReactNode, useId } from "react"
 
 import { MONTH_STATE, monthName } from "./wall-marks"
 
