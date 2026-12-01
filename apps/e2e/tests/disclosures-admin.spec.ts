@@ -1112,13 +1112,23 @@ test.describe("an admin's disclosure run history", () => {
     await expectNoSidewaysScroll(page, main)
 
     before = await others("log")
-    const older = await place(log)
-    await rowOf(log, PROBLEM).getByRole("button").click()
-    const run = log.getByRole("region", { name: /^Disclosure run .* detail$/ })
-    await expect(run).toContainText(/Versions added\s*4,321/)
+    const runs = log.getByRole("region", { name: /^Disclosure run .* detail$/ })
+    for (const versions of [PROBLEM, BUDGET, STORED]) {
+      await rowOf(log, versions).getByRole("button").click()
+      await expect(
+        runs.filter({
+          hasText: new RegExp(
+            `Versions added\\s*${versions.toLocaleString("en-US")}`
+          ),
+        })
+      ).toBeVisible()
+    }
     await log.getByRole("button", { name: "Show 30 days" }).click()
     await expect(log.getByRole("status")).toHaveText("The past 30 days.")
-    expect((await place(log)).height).toBeGreaterThan(older.height)
+    // Far past the first column's foot.
+    expect((await place(log)).height).toBeGreaterThan(
+      foot.y + foot.height - top.y + 300
+    )
     expect(await others("log")).toEqual(before)
     await expectNoSidewaysScroll(page, main)
 
@@ -1168,7 +1178,7 @@ test.describe("an admin's disclosure run history", () => {
           expect(each.y).toBeCloseTo(over.y + over.height + 24, 0)
       }
       await expect(day).toBeVisible()
-      await expect(run).toBeVisible()
+      await expect(runs).toHaveCount(3)
       await expectNoSidewaysScroll(page, main)
     }
   })
