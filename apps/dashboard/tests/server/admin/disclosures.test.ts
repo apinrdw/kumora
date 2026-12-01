@@ -433,11 +433,13 @@ describe("the Disclosures admin page", () => {
 
         assert.strictEqual(db.batches - before, 1)
         assert.lengthOf(recentDays, 7)
+        const plans: Array<string> = []
         for (const { sql, params } of db.statements.slice(sent)) {
           const plan = db.database
             .prepare(`EXPLAIN QUERY PLAN ${sql}`)
             .all(...(params as Array<string | number>))
             .map(({ detail }) => String(detail))
+          plans.push(...plan)
           for (const step of plan)
             // MIN reads the first entry of its index.
             if (
@@ -449,6 +451,18 @@ describe("the Disclosures admin page", () => {
             )
               assert.fail(`${sql}: ${step}`)
         }
+        // Each index made for it is one a read of it takes.
+        const made = db.database
+          .prepare(
+            "SELECT name FROM sqlite_master WHERE type = 'index' " +
+              "AND tbl_name = 'disclosure_attachment' AND sql IS NOT NULL"
+          )
+          .all()
+          .map(({ name }) => String(name))
+        assert.deepStrictEqual(
+          made.filter((name) => !plans.some((step) => step.includes(name))),
+          []
+        )
       }).pipe(Effect.provide(layer))
     },
     { timeout: 60_000 }
