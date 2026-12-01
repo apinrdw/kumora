@@ -9,13 +9,17 @@ import {
 import { DisclosureBackfillCard } from "@/components/admin/disclosures/backfill-card"
 import { DisclosureLastRunCard } from "@/components/admin/disclosures/last-run-card"
 import { DisclosureRecentDaysCard } from "@/components/admin/disclosures/recent-days-card"
+import type { ReadDisclosureRun } from "@/components/admin/disclosures/run-detail"
 import {
   DisclosureRunLog,
   type ReadOlderRuns,
 } from "@/components/admin/disclosures/run-log"
 import { DisclosureUnavailableCard } from "@/components/admin/disclosures/unavailable-card"
 import { disclosureDayFn } from "@/server/admin/disclosure-days.functions"
-import { olderDisclosureRunsFn } from "@/server/admin/disclosure-runs.functions"
+import {
+  disclosureRunFn,
+  olderDisclosureRunsFn,
+} from "@/server/admin/disclosure-runs.functions"
 import { disclosureArchiveFn } from "@/server/admin/disclosures.functions"
 import { RECENT_DAYS } from "@/server/disclosures/disclosure-day"
 
@@ -35,6 +39,9 @@ const readDay: ReadDisclosureDay = (day) =>
 
 const readOlderRuns: ReadOlderRuns = () =>
   loadServerFn(() => olderDisclosureRunsFn())
+
+const readRun: ReadDisclosureRun = ({ id }) =>
+  loadServerFn(() => disclosureRunFn({ data: { id } }))
 
 function DisclosuresPage() {
   const {
@@ -78,6 +85,7 @@ function DisclosuresPage() {
         now={now}
         recentFrom={coverage.recentFrom}
         readOlder={readOlderRuns}
+        readRun={readRun}
       />
       <DisclosureUnavailableCard unavailable={unavailable} />
     </div>

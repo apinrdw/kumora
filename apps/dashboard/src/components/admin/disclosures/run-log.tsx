@@ -1,6 +1,7 @@
 // The Disclosures page's runs by WIB day (lib/disclosure-run-log.ts): spec
 // apinrdw/kumora#854, "Run log".
-import { IconChevronDown } from "@tabler/icons-react"
+import { IconChevronDown, IconChevronRight } from "@tabler/icons-react"
+import { useHydrated } from "@tanstack/react-router"
 import {
   Collapsible,
   CollapsiblePanel,
@@ -30,8 +31,11 @@ import {
 } from "@/lib/disclosure-run-log"
 import { count, dayLabel, wibClock } from "@/lib/format"
 import { RETENTION_DAYS } from "@/server/archive/retention"
+import type { RunId } from "@/server/archive/run"
 import { RECENT_DAYS } from "@/server/disclosures/disclosure-day"
 import type { DisclosureRunSummary } from "@/server/disclosures/run-result"
+
+import { DisclosureRunDetail, type ReadDisclosureRun } from "./run-detail"
 
 /** Reads the runs of the 30 days that aren't on a recent day. */
 export type ReadOlderRuns = () => Effect.Effect<
@@ -143,25 +147,60 @@ function Chevron() {
   )
 }
 
+// Which runs are open, kept by the log: a row unmounts when its day or that
+// day's quiet runs fold, and when the filter changes.
+interface OpenRuns {
+  readonly ids: ReadonlySet<RunId>
+  readonly onOpen: (id: RunId, open: boolean) => void
+  readonly read: ReadDisclosureRun
+}
+
 function RunRow({
   logged: { run, budgetSpent, result },
+  openRuns,
 }: {
   logged: LoggedDisclosureRun
+  openRuns: OpenRuns
 }) {
+  const hydrated = useHydrated()
   return (
-    <li className="grid grid-cols-[2.75rem_minmax(0,1fr)] gap-x-3 py-1 text-[13px] leading-5 text-foreground @min-[40rem]:grid-cols-[2.75rem_10.5rem_minmax(0,1fr)]">
-      <time dateTime={run.startedAt} className="num text-secondary-text">
-        {Effect.runSync(wibClock(Date.parse(run.startedAt)))}
-      </time>
-      {budgetSpent ? (
-        <StatusMark label="Partial, budget spent" className="text-neutral" />
-      ) : (
-        <RunStatus outcome={run.outcome} />
-      )}
-      <span className="num text-secondary-text col-start-2 min-w-0 [overflow-wrap:anywhere] @min-[40rem]:col-start-3">
-        {result}
-      </span>
-    </li>
+    <Collapsible
+      open={openRuns.ids.has(run.id)}
+      onOpenChange={(open) => openRuns.onOpen(run.id, open)}
+      disabled={!hydrated}
+      className="w-full max-w-none min-w-0"
+      render={<li />}
+    >
+      <CollapsibleTrigger
+        className={cn(
+          "group hover:bg-elevated -ml-2 grid min-h-0 w-[calc(100%+1rem)] grid-cols-[1rem_2.75rem_minmax(0,1fr)] items-start justify-start gap-x-3 rounded-sm px-2 py-1 text-left text-[13px] leading-5 font-normal text-foreground @min-[40rem]:grid-cols-[1rem_2.75rem_10.5rem_minmax(0,1fr)]",
+          // Not dimmed until it hydrates: most of a row is for reading.
+          "data-disabled:cursor-default data-disabled:opacity-100",
+          kFocus,
+          "focus-visible:-outline-offset-2"
+        )}
+      >
+        <IconChevronRight
+          aria-hidden
+          stroke={1.75}
+          className="mt-0.5 size-4 text-muted-foreground group-data-open:rotate-90 motion-safe:transition-transform"
+        />
+        <time dateTime={run.startedAt} className="num text-secondary-text">
+          {Effect.runSync(wibClock(Date.parse(run.startedAt)))}
+        </time>{" "}
+        {budgetSpent ? (
+          <StatusMark label="Partial, budget spent" className="text-neutral" />
+        ) : (
+          <RunStatus outcome={run.outcome} />
+        )}{" "}
+        <span className="num text-secondary-text col-start-3 min-w-0 [overflow-wrap:anywhere] @min-[40rem]:col-start-4">
+          {result}
+        </span>
+      </CollapsibleTrigger>
+      <CollapsiblePanel>
+        <DisclosureRunDetail run={run} load={openRuns.read} />
+      </CollapsiblePanel>
+    </Collapsible>
   )
 }
 
@@ -170,15 +209,19 @@ function RunRow({
 function Rows({
   runs,
   bound,
+  openRuns,
 }: {
   runs: ReadonlyArray<LoggedDisclosureRun>
   // The rows of the log's bound the days above leave.
   bound: number
+  openRuns: OpenRuns
 }) {
   if (runs.length === 0) return null
   return (
     <BoundedRows rows={runs} bound={bound}>
-      {(logged) => <RunRow key={logged.run.id} logged={logged} />}
+      {(logged) => (
+        <RunRow key={logged.run.id} logged={logged} openRuns={openRuns} />
+      )}
     </BoundedRows>
   )
 }
@@ -192,12 +235,14 @@ function OpenDay({
   day: { runs, shown },
   name,
   bound,
+  openRuns,
   quietOpen,
   onQuietOpen,
 }: {
   day: RunLogDay
   name: string
   bound: number
+  openRuns: OpenRuns
   quietOpen: boolean
   onQuietOpen: (open: boolean) => void
 }) {
@@ -205,7 +250,7 @@ function OpenDay({
   if (quiet === 0)
     return (
       <ol className={LIST}>
-        <Rows runs={runs} bound={bound} />
+        <Rows runs={runs} bound={bound} openRuns={openRuns} />
       </ol>
     )
   return (
@@ -216,11 +261,11 @@ function OpenDay({
     >
       {!quietOpen && shown.length > 0 && (
         <ol className={LIST}>
-          <Rows runs={shown} bound={bound} />
+          <Rows runs={shown} bound={bound} openRuns={openRuns} />
         </ol>
       )}
       <CollapsiblePanel render={<ol />} className={LIST}>
-        <Rows runs={runs} bound={bound} />
+        <Rows runs={runs} bound={bound} openRuns={openRuns} />
       </CollapsiblePanel>
       <CollapsibleTrigger
         className={cn(
@@ -264,6 +309,7 @@ function Day({
   day,
   name,
   bound,
+  openRuns,
   open,
   onOpen,
   quietOpen,
@@ -272,6 +318,7 @@ function Day({
   day: RunLogDay
   name: string
   bound: number
+  openRuns: OpenRuns
   open: boolean
   onOpen: (open: boolean) => void
   quietOpen: boolean
@@ -298,7 +345,7 @@ function Day({
       </h3>
       {!open && day.problems.length > 0 && (
         <ol className={LIST}>
-          <Rows runs={day.problems} bound={bound} />
+          <Rows runs={day.problems} bound={bound} openRuns={openRuns} />
         </ol>
       )}
       <CollapsiblePanel>
@@ -306,6 +353,7 @@ function Day({
           day={day}
           name={name}
           bound={bound}
+          openRuns={openRuns}
           quietOpen={quietOpen}
           onQuietOpen={onQuietOpen}
         />
@@ -319,10 +367,12 @@ function FilteredDay({
   day,
   name,
   bound,
+  openRuns,
 }: {
   day: RunLogDay
   name: string
   bound: number
+  openRuns: OpenRuns
 }) {
   return (
     <div className="px-5 py-3">
@@ -330,7 +380,7 @@ function FilteredDay({
         <DayName name={name} day={day} />
       </h3>
       <ol className={cn(LIST, "px-0 pl-0")}>
-        <Rows runs={day.problems} bound={bound} />
+        <Rows runs={day.problems} bound={bound} openRuns={openRuns} />
       </ol>
     </div>
   )
@@ -409,7 +459,7 @@ function Span({
 /**
  * The disclosure runs by WIB day, newest first: `runs`, those of the recent
  * days from `recentFrom`, and the 30 days' others once a reader asks, read
- * with `readOlder`. `now` is when the page read the runs; its day starts
+ * with `readOlder`. An opened run's record is read with `readRun`. `now` is when the page read the runs; its day starts
  * open. What is open stays open when the page is read again.
  */
 export function DisclosureRunLog({
@@ -417,12 +467,15 @@ export function DisclosureRunLog({
   now,
   recentFrom,
   readOlder,
+  readRun,
 }: {
   // Newest first, as readOlder's.
   runs: ReadonlyArray<DisclosureRunSummary>
   now: string
   recentFrom: WibDate
   readOlder: ReadOlderRuns
+  // Stable: a new one reads the open runs again.
+  readRun: ReadDisclosureRun
 }) {
   const today = Effect.runSync(wibDateAt(DateTime.makeUnsafe(now)))
   // A day that has begun since stays open past its midnight.
@@ -431,6 +484,18 @@ export function DisclosureRunLog({
   // The days a reader opened or closed, and those whose quiet runs show.
   const [opened, setOpened] = useState<ReadonlyMap<WibDate, boolean>>(new Map())
   const [quiet, setQuiet] = useState<ReadonlyMap<WibDate, boolean>>(new Map())
+  const [openIds, setOpenIds] = useState<ReadonlySet<RunId>>(new Set())
+  const openRuns: OpenRuns = {
+    ids: openIds,
+    onOpen: (id, open) =>
+      setOpenIds((last) => {
+        const next = new Set(last)
+        if (open) next.add(id)
+        else next.delete(id)
+        return next
+      }),
+    read: readRun,
+  }
   const older = useOlderRuns(recentFrom, readOlder)
   const logged = (of: ReadonlyArray<DisclosureRunSummary>) =>
     Effect.runSync(runLogDays(of, filter))
@@ -471,6 +536,7 @@ export function DisclosureRunLog({
               day,
               name: date === today ? "Today" : Effect.runSync(dayLabel(date)),
               bound: bounds[index] ?? 0,
+              openRuns,
             }
             return filter === "all" ? (
               <Day

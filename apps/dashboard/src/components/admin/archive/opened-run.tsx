@@ -66,7 +66,7 @@ export function OpenedRun<Record>({
   load,
   children,
 }: {
-  run: DayLogRun
+  run: Pick<DayLogRun, "kind" | "id" | "name" | "outcome">
   load: (
     run: Pick<DayLogRun, "kind" | "id">
   ) => Effect.Effect<Record, LoaderError>

@@ -1,17 +1,24 @@
 // @vitest-environment happy-dom
 import { WibDate } from "@workspace/relay"
-import { Effect } from "effect"
+import { LoaderError } from "@workspace/server/loader"
+import { Effect, Schema } from "effect"
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 
+import type { ReadDisclosureRun } from "@/components/admin/disclosures/run-detail"
 import {
   DisclosureRunLog,
   type ReadOlderRuns,
 } from "@/components/admin/disclosures/run-log"
 import { ROWS_SHOWN } from "@/components/k/bounded-rows"
+import type { OpenedDisclosureRun } from "@/server/admin/disclosure-runs"
 import { RunId, type RunOutcome } from "@/server/archive/run"
-import type { DisclosureRunSummary } from "@/server/disclosures/run-result"
+import { DisclosureKey } from "@/server/disclosures/key"
+import type {
+  DisclosureRunResult,
+  DisclosureRunSummary,
+} from "@/server/disclosures/run-result"
 
 import { renderAt } from "../../../support/render-at.tsx"
 
@@ -59,6 +66,7 @@ afterEach(async () => {
 })
 
 const unread: ReadOlderRuns = () => Effect.succeed([])
+const unopened: ReadDisclosureRun = () => Effect.die("not opened")
 
 // 10:20 WIB on 1 December 2026, the recent days from 25 November.
 const NOW = "2026-12-01T03:20:00.000Z"
@@ -69,10 +77,12 @@ const log = (
     now = NOW,
     recentFrom = "2026-11-25",
     readOlder = unread,
+    readRun = unopened,
   }: {
     readonly now?: string
     readonly recentFrom?: string
     readonly readOlder?: ReadOlderRuns
+    readonly readRun?: ReadDisclosureRun
   } = {}
 ) => (
   <DisclosureRunLog
@@ -80,6 +90,7 @@ const log = (
     now={now}
     recentFrom={WibDate.make(recentFrom)}
     readOlder={readOlder}
+    readRun={readRun}
   />
 )
 
@@ -94,7 +105,9 @@ const button = (name: RegExp) => {
 const press = (name: RegExp) => act(async () => button(name).click())
 const rows = () =>
   [...container.querySelectorAll("li")].map((each) =>
-    [...each.children].map((child) => child.textContent).join(" ")
+    [...each.querySelectorAll("button > :not(svg)")]
+      .map((child) => child.textContent)
+      .join(" ")
   )
 const text = () => container.textContent ?? ""
 
@@ -297,7 +310,9 @@ describe("the filter", () => {
     ])
     expect(container.querySelectorAll("h3")).toHaveLength(2)
     expect(
-      buttons().filter((each) => each.hasAttribute("aria-expanded"))
+      buttons().filter(
+        (each) => each.hasAttribute("aria-expanded") && !each.closest("li")
+      )
     ).toEqual([])
 
     // Back to All, and not to neither.
@@ -392,6 +407,193 @@ describe("Show 30 days", () => {
     expect(readOlder).toHaveBeenCalledTimes(2)
     // 25 November is an older day now.
     expect(container.querySelectorAll("h3")).toHaveLength(3)
+  })
+})
+
+describe("opening a run", () => {
+  const AT = "2026-12-01T03:00:00.000Z"
+  const partial = run(AT, "partial", { notStoredCount: 1, unlistedCount: 1 })
+  const opened = (
+    result: Partial<DisclosureRunResult> = {}
+  ): OpenedDisclosureRun => ({
+    run: {
+      result: {
+        id: partial.id,
+        trigger: "cron",
+        startedAt: AT,
+        finishedAt: "2026-12-01T03:01:12.000Z",
+        outcome: "partial",
+        days: [WibDate.make("2026-12-01"), WibDate.make("2026-11-30")],
+        backfillDays: [WibDate.make("2023-07-05")],
+        unlistedDays: [
+          { day: WibDate.make("2023-07-04"), message: "IDX answered 500" },
+        ],
+        versionsAdded: 1204,
+        entriesSkipped: 1,
+        skipped: ["An entry with no disclosure key"],
+        attachmentsStored: 610,
+        attachmentsWaiting: 2,
+        notStored: [
+          {
+            disclosure: DisclosureKey.make("20261126090000-B/3"),
+            path: "/StaticData/b3.pdf",
+            message: "IDX answered 503",
+          },
+        ],
+        error: null,
+        ...result,
+      },
+      inProgress: false,
+      workflowStatus: null,
+    },
+    now: NOW,
+  })
+  const row = () => button(/^10:00/)
+  const open = () => act(async () => row().click())
+  const detail = () => container.querySelector("section section")
+  // Each term of the open run, with its value.
+  const terms = () =>
+    [...container.querySelectorAll("dt")].map(
+      (term) =>
+        `${term.textContent}: ${term.nextElementSibling?.textContent ?? ""}`
+    )
+
+  test("loads its record by id, and shows it in full", async () => {
+    const readRun = vi.fn<ReadDisclosureRun>(() => Effect.succeed(opened()))
+    await show(log([partial], { readRun }))
+    expect(row().getAttribute("aria-expanded")).toBe("false")
+    expect(readRun).not.toHaveBeenCalled()
+    await open()
+    expect(row().getAttribute("aria-expanded")).toBe("true")
+    expect(readRun.mock.calls.map(([{ id }]) => id)).toEqual([partial.id])
+    expect(detail()?.getAttribute("aria-label")).toBe(
+      `Disclosure run ${partial.id} detail`
+    )
+    expect(terms()).toEqual([
+      `Run: ${partial.id}`,
+      "Started by: The schedule",
+      "Started: Dec 01, 10:00 WIB",
+      "Took: 1 min 12 s",
+      "Days: 2026-12-01, 2026-11-30",
+      "Backfill days: 2023-07-05",
+      "Not listed: 12023-07-04: IDX answered 500",
+      "Versions added: 1,204",
+      "Attachments stored: 610",
+      "Attachments waiting: 2",
+      "Not stored: 1/StaticData/b3.pdf (20261126090000-B/3): IDX answered 503",
+      "Entries skipped: 1An entry with no disclosure key",
+    ])
+    await open()
+    expect(detail()).toBeNull()
+  })
+
+  test("says what its record caps, and what it doesn't hold", async () => {
+    await show(
+      log([partial], {
+        readRun: () =>
+          Effect.succeed(
+            opened({
+              backfillDays: [],
+              entriesSkipped: 1200,
+              // Two entries skipped for the same words.
+              skipped: ["No path", "No path"],
+              notStored: Array.from({ length: 50 }, (_, n) => ({
+                disclosure: DisclosureKey.make("20261126090000-B/3"),
+                path: `/${n}.pdf`,
+                message: "IDX answered 503",
+              })),
+            })
+          ),
+      })
+    )
+    await open()
+    expect(terms()).toContain("Backfill days: None")
+    expect(terms()).toContain(
+      "Entries skipped: 1,200, the first 2 hereNo pathNo path"
+    )
+    expect(text()).toContain("Not stored50 or more")
+  })
+
+  test("says what a run that ended unrecorded never recorded, with its error", async () => {
+    await show(
+      log([partial], {
+        readRun: () =>
+          Effect.succeed(
+            opened({
+              outcome: "failed",
+              finishedAt: null,
+              error: "The archive run's Workflow errored.",
+            })
+          ),
+      })
+    )
+    await open()
+    expect(terms().slice(3)).toEqual([
+      "Took: Not recorded",
+      "Counts: Not recorded",
+      "Error: The archive run's Workflow errored.",
+    ])
+  })
+
+  test("says it loads, and when that fails tries again", async () => {
+    const readRun = vi
+      .fn<ReadDisclosureRun>(() => Effect.succeed(opened()))
+      .mockReturnValueOnce(Effect.never)
+    await show(log([partial], { readRun }))
+    await open()
+    expect(detail()?.querySelector("[role=status]")?.textContent).toBe(
+      "Loading the run…"
+    )
+    await open()
+    readRun.mockReturnValueOnce(Effect.die("lost"))
+    await open()
+    expect(detail()?.querySelector("[role=alert]")?.textContent).toBe(
+      "Couldn't load the run."
+    )
+    await press(/^Try again$/)
+    expect(detail()?.querySelector("[role=alert]")).toBeNull()
+    expect(terms()).toContain("Attachments stored: 610")
+  })
+
+  test("says a run is gone, with nothing to try again", async () => {
+    const gone = Schema.decodeUnknownSync(LoaderError)({
+      _tag: "NotFound",
+      message: "This run is no longer recorded.",
+    })
+    await show(log([partial], { readRun: () => Effect.fail(gone) }))
+    await open()
+    expect(detail()?.textContent).toBe("This run is no longer recorded.")
+  })
+
+  test("stays open over a filter, its day's folds and the page's reload", async () => {
+    const readRun = vi.fn<ReadDisclosureRun>(() => Effect.succeed(opened()))
+    const quiet = run("2026-12-01T02:45:00.000Z")
+    await show(log([partial, quiet], { readRun }))
+    await open()
+    await press(/^1 more, nothing new/)
+    expect(detail()).not.toBeNull()
+    await press(/^Today/)
+    expect(detail()).not.toBeNull()
+    await press(/^Not complete$/)
+    expect(detail()).not.toBeNull()
+    await press(/^All$/)
+    expect(detail()).not.toBeNull()
+
+    // A reload that changes nothing of the run reads nothing.
+    readRun.mockClear()
+    await show(log([{ ...partial }, quiet], { readRun }))
+    expect(detail()).not.toBeNull()
+    expect(readRun).not.toHaveBeenCalled()
+  })
+
+  test("opens no other run", async () => {
+    await show(
+      log([partial, run("2026-12-01T02:45:00.000Z", "failed")], {
+        readRun: () => Effect.succeed(opened()),
+      })
+    )
+    await open()
+    expect(button(/^09:45/).getAttribute("aria-expanded")).toBe("false")
   })
 })
 

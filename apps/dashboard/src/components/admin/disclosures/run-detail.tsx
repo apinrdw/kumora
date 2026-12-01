@@ -1,0 +1,137 @@
+// An opened run of the Disclosures page's run log: its record in full.
+import type { LoaderError } from "@workspace/server/loader"
+import { Effect } from "effect"
+import type { ReactNode } from "react"
+
+import { Detail } from "@/components/admin/archive/detail-list"
+import { NoteItem, NoteList } from "@/components/admin/archive/notes"
+import { OpenedRun } from "@/components/admin/archive/opened-run"
+import { Data, RunDetails } from "@/components/admin/archive/run-details"
+import type { DayLogRun } from "@/lib/day-log"
+import { plain } from "@/lib/format"
+import type { OpenedDisclosureRun } from "@/server/admin/disclosure-runs"
+import {
+  type DisclosureRunResult,
+  type DisclosureRunSummary,
+  MAX_NOT_STORED_SHOWN,
+} from "@/server/disclosures/run-result"
+
+/** Reads one run's record. */
+export type ReadDisclosureRun = (
+  run: Pick<DayLogRun, "id">
+) => Effect.Effect<OpenedDisclosureRun, LoaderError>
+
+function Days({
+  label,
+  days,
+}: {
+  label: string
+  days: DisclosureRunResult["days"]
+}) {
+  return (
+    <Detail label={label}>
+      {days.length === 0 ? (
+        "None"
+      ) : (
+        <span className="font-data text-xs">{days.join(", ")}</span>
+      )}
+    </Detail>
+  )
+}
+
+function Count({ label, n }: { label: string; n: number }) {
+  return (
+    <Detail label={label}>
+      <Data>{Effect.runSync(plain(n))}</Data>
+    </Detail>
+  )
+}
+
+// A count over what it counts, of which the record may name only the first.
+function Named({
+  label,
+  text,
+  rows,
+}: {
+  label: string
+  text: string
+  rows: ReadonlyArray<{ readonly key: string; readonly row: ReactNode }>
+}) {
+  return (
+    <Detail label={label}>
+      <Data>{text}</Data>
+      {rows.length > 0 && (
+        <NoteList label={label} data>
+          {rows.map(({ key, row }) => (
+            <NoteItem key={key}>{row}</NoteItem>
+          ))}
+        </NoteList>
+      )}
+    </Detail>
+  )
+}
+
+function Counts({ result }: { result: DisclosureRunResult }) {
+  const { notStored, unlistedDays, skipped, entriesSkipped } = result
+  const more = notStored.length < MAX_NOT_STORED_SHOWN ? "" : " or more"
+  return (
+    <>
+      <Days label="Days" days={result.days} />
+      <Days label="Backfill days" days={result.backfillDays} />
+      <Named
+        label="Not listed"
+        text={`${unlistedDays.length}`}
+        rows={unlistedDays.map(({ day, message }) => ({
+          key: day,
+          row: `${day}: ${message}`,
+        }))}
+      />
+      <Count label="Versions added" n={result.versionsAdded} />
+      <Count label="Attachments stored" n={result.attachmentsStored} />
+      <Count label="Attachments waiting" n={result.attachmentsWaiting} />
+      <Named
+        label="Not stored"
+        text={`${notStored.length}${more}`}
+        rows={notStored.map(({ disclosure, path, message }) => ({
+          key: `${disclosure}${path}`,
+          row: `${path} (${disclosure}): ${message}`,
+        }))}
+      />
+      <Named
+        label="Entries skipped"
+        text={
+          skipped.length < entriesSkipped
+            ? `${Effect.runSync(plain(entriesSkipped))}, the first ${skipped.length} here`
+            : `${entriesSkipped}`
+        }
+        // Two entries may be skipped for the same words.
+        rows={skipped.map((message, index) => ({
+          key: `${index}`,
+          row: message,
+        }))}
+      />
+    </>
+  )
+}
+
+/** `run`'s record, read with `load`, which is stable. */
+export function DisclosureRunDetail({
+  run: { id, outcome },
+  load,
+}: {
+  run: DisclosureRunSummary
+  load: ReadDisclosureRun
+}) {
+  return (
+    <OpenedRun
+      run={{ kind: "archive", id, name: "Disclosure run", outcome }}
+      load={load}
+    >
+      {({ run, now }) => (
+        <RunDetails run={run} now={now}>
+          <Counts result={run.result} />
+        </RunDetails>
+      )}
+    </OpenedRun>
+  )
+}

@@ -655,12 +655,12 @@ test.describe("an admin's disclosure run history", () => {
     // Closed, it shows its problems alone.
     await expect(day).toHaveAttribute("aria-expanded", "false")
     await expect(rowOf(log, PROBLEM)).toHaveText(
-      /12:00Partial4,321 versions, 612 attachments, 1 not stored/
+      /12:00 Partial 4,321 versions, 612 attachments, 1 not stored/
     )
     await expect(
       log
         .getByRole("listitem")
-        .filter({ hasText: "13:00FailedEnded without recording its result" })
+        .filter({ hasText: "13:00 Failed Ended without recording its result" })
     ).toHaveCount(1)
     await expect(rowOf(log, BUDGET)).toHaveCount(0)
     await expect(rowOf(log, STORED)).toHaveCount(0)
@@ -677,10 +677,10 @@ test.describe("an admin's disclosure run history", () => {
   }) => {
     const { log, day } = await openYesterday(page)
     await expect(rowOf(log, STORED)).toHaveText(
-      /12:30Complete6,543 versions, 9 attachments/
+      /12:30 Complete 6,543 versions, 9 attachments/
     )
     await expect(rowOf(log, BUDGET)).toHaveText(
-      /12:15Partial, budget spent5,432 versions, 1,000 attachments/
+      /12:15 Partial, budget spent 5,432 versions, 1,000 attachments/
     )
     const quiet = log.getByRole("listitem").filter({ hasText: "Nothing new" })
     await expect(quiet).toHaveCount(0)
@@ -726,6 +726,47 @@ test.describe("an admin's disclosure run history", () => {
     await expect(rowOf(log.getByRole("list"), OLDER)).toBeVisible()
     await log.getByRole("button", { name: "Show 7 days" }).click()
     await expect(older).toHaveCount(0)
+  })
+
+  test("a partial run that is no longer the last opens to its full record", async ({
+    page,
+  }) => {
+    const { log } = await openYesterday(page)
+    const row = rowOf(log, PROBLEM).getByRole("button").first()
+    await expect(row).toHaveAttribute("aria-expanded", "false")
+    await page.route("**/_serverFn/**", (route) => route.abort())
+    await row.focus()
+    await page.keyboard.press("Enter")
+    await expect(row).toHaveAttribute("aria-expanded", "true")
+    await expect(row).toBeFocused()
+    const detail = log.getByRole("region", {
+      name: /^Disclosure run admin-\d+ detail$/,
+    })
+    await expect(detail.getByRole("alert")).toHaveText("Couldn't load the run.")
+    await page.unroute("**/_serverFn/**")
+    // It may have tried again by itself.
+    await expect(async () => {
+      const again = detail.getByRole("button", { name: "Try again" })
+      if (await again.isVisible()) await again.click({ timeout: 500 })
+      await expect(detail.getByRole("alert")).toHaveCount(0, { timeout: 500 })
+    }).toPass()
+    await expect(detail).toContainText("An admin")
+    await expect(detail).toContainText(/Versions added\s*4,321/)
+    await expect(detail).toContainText(/Attachments stored\s*612/)
+    await expect(detail).toContainText(/Attachments waiting\s*1/)
+    await expect(detail).toContainText(/Backfill days\s*None/)
+    await expect(
+      detail.getByRole("list", { name: "Not stored" })
+    ).toContainText("b3.pdf (20261126090000-B/3): IDX answered 503")
+
+    // Open over the filter, and on a phone.
+    await log.getByRole("button", { name: "Not complete" }).click()
+    await expect(detail).toBeVisible()
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expectNoSidewaysScroll(page, log)
+    await row.press("Space")
+    await expect(row).toHaveAttribute("aria-expanded", "false")
+    await expect(detail).toHaveCount(0)
   })
 
   for (const { width, height } of [
