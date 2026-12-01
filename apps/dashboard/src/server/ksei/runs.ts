@@ -15,6 +15,7 @@ import {
 import {
   lastRunRead,
   latestRunWhereRead,
+  runRead,
   scheduledRun,
   startRunOf,
 } from "../archive/runs.ts"
@@ -35,7 +36,12 @@ const KSEI_RUNS = {
   runIdAt: dailyRunIdAt,
   result: KseiRunResult,
   summary: KseiRunSummary,
-  summaryCounts: {},
+  summaryCounts: {
+    md5MismatchCount: "md5Mismatches",
+    listingFailureCount: "listingFailures",
+    notStoredCount: "notStored",
+    probeFailureCount: "deep.probeFailures",
+  },
   // The latest deep run that has ended with its finds.
   readersPastRetention: { deep: (run) => run.deep !== null },
   running: runningKseiResult,
@@ -50,6 +56,9 @@ export const lastKseiRun = lastRunRead(KSEI_RUNS)
 // The runs started in the 30 days to `now`, newest first.
 export const recentKseiRuns = (now: DateTime.Utc) =>
   recentRunsRead(KSEI_RUNS, now)
+
+// The run with `id`, for the day log to open: undefined without one.
+export const kseiRunById = (id: RunId) => runRead(KSEI_RUNS, id)
 
 const deepRunWithFinds = latestRunWhereRead(KSEI_RUNS, "deep")
 

@@ -1,8 +1,8 @@
 // The KSEI archive's admin page, /admin/ksei: the last KSEI archive run,
 // Run now and Deep backfill, the last KSEI parse run and Parse now, the
-// recent runs, the KSEI coverage with the parse coverage in it, the last deep
+// day log's runs, the KSEI coverage with the parse coverage in it, the last deep
 // run and the totals (spec apinrdw/kumora#836).
-import { Conflict } from "@workspace/server"
+import { Conflict, NotFound } from "@workspace/server"
 import { DateTime, Effect } from "effect"
 
 import type { FileRoutesByFullPath } from "@/routeTree.gen"
@@ -16,10 +16,16 @@ import type { Action } from "@/server/auth/policy"
 import { kseiCoverage } from "@/server/ksei/coverage"
 import { parseNow } from "@/server/admin/parse-now"
 import { timePart } from "@/server/admin/part-timing"
+import {
+  type KseiLoggedRunKey,
+  kseiLoggedRuns,
+  type OpenedKseiRun,
+} from "@/server/ksei/logged-runs"
 import { kseiParseRuns } from "@/server/ksei/parse-runs"
 import { kseiReportIndex } from "@/server/ksei/report-index"
 import type { KseiTrigger } from "@/server/ksei/run-result"
 import {
+  kseiRunById,
   lastKseiDeepRuns,
   lastKseiRun,
   recentKseiRuns,
@@ -47,6 +53,7 @@ export const kseiArchivePage = Effect.fn("kseiArchivePage")(function* (
     {
       lastRun: lastKseiRun,
       recentRuns: recentKseiRuns(now),
+      recentParseRuns: kseiParseRuns.recent(now),
       reportIndex: kseiReportIndex,
       lastDeepRun: lastKseiDeepRuns,
       lastParseRun: kseiParseRuns.last,
@@ -63,7 +70,7 @@ export const kseiArchivePage = Effect.fn("kseiArchivePage")(function* (
       DateTime.toDateUtc(now)
     )).toISOString(),
     now: DateTime.formatIso(now),
-    recentRuns: read.recentRuns,
+    recentRuns: yield* kseiLoggedRuns(read.recentRuns, read.recentParseRuns),
     totals: read.reportIndex.totals,
     // The deep run the coverage's months not found come from.
     lastDeepRun: withFinds && {
@@ -82,6 +89,37 @@ export const kseiArchivePage = Effect.fn("kseiArchivePage")(function* (
       now
     ).pipe(timed("coverage")),
   }
+})
+
+const timedRun = (part: string) => timePart("ksei run", part)
+
+const GONE = new NotFound({ message: "This run is no longer recorded." })
+
+// A run the day log opens: its whole record, read when it opens, as the log
+// itself reads only summaries.
+export const kseiRun = Effect.fn("kseiRun")(function* (
+  headers: Headers,
+  { kind, id }: KseiLoggedRunKey
+) {
+  yield* authorize(headers, "admin.view-ksei-archive").pipe(
+    timedRun("authorize")
+  )
+  const now = DateTime.formatIso(yield* DateTime.now)
+  if (kind === "archive") {
+    const { run } = yield* readPage({ run: kseiRunById(id) }, timedRun).pipe(
+      importingAsConflict
+    )
+    return run === undefined
+      ? yield* GONE
+      : ({ kind, run, now } satisfies OpenedKseiRun)
+  }
+  const { run } = yield* readPage(
+    { run: kseiParseRuns.byId(id) },
+    timedRun
+  ).pipe(importingAsConflict)
+  return run === undefined
+    ? yield* GONE
+    : ({ kind, run, now } satisfies OpenedKseiRun)
 })
 
 // Starts a `trigger` run now, refused while one is in progress or the

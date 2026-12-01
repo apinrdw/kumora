@@ -21,8 +21,9 @@ import {
   type LoggedDay,
   loggedDays,
   dayLogKey,
+  quietSpans,
 } from "@/lib/day-log"
-import { count, dayLabel, wibClock } from "@/lib/format"
+import { count, dayLabel, shortDay, wibClock } from "@/lib/format"
 import { RETENTION_DAYS } from "@/server/archive/retention"
 
 import { ArchiveCard, RunStatus } from "./archive-card"
@@ -129,6 +130,64 @@ function Runs({
   )
 }
 
+// A heading column and the runs beside it, the heading above on a phone.
+const DAY =
+  "grid grid-cols-[minmax(0,1fr)] gap-x-4 gap-y-1 px-5 py-3 @min-[44rem]:grid-cols-[6.5rem_minmax(0,1fr)]"
+const DAY_HEADING = "py-1.5 text-[13px] leading-5 font-semibold"
+
+// Quiet days next to each other, newest first, as one line until it opens.
+function QuietDays({
+  days,
+  bound,
+  open,
+  onOpen,
+  openRuns,
+}: {
+  days: ReadonlyArray<LoggedDay>
+  bound: number
+  open: boolean
+  onOpen: (open: boolean) => void
+  openRuns: OpenRuns
+}) {
+  const hydrated = useHydrated()
+  const label = [days.at(-1), days[0]]
+    .flatMap((day) =>
+      day === undefined ? [] : [Effect.runSync(shortDay(day.date))]
+    )
+    .join(" to ")
+  const runs = days.reduce((sum, day) => sum + day.runs.length, 0)
+  return (
+    <div className={DAY}>
+      <h3 className={DAY_HEADING}>{label}</h3>
+      <Collapsible
+        open={open}
+        onOpenChange={(next) => onOpen(next)}
+        disabled={!hydrated}
+        className="min-w-0"
+      >
+        <CollapsiblePanel>
+          {days.map((day) => (
+            <div key={day.date} className="pb-2">
+              <h4 className="py-1.5 text-xs leading-5 text-muted-foreground">
+                {Effect.runSync(dayLabel(day.date))}
+              </h4>
+              <ol>
+                <Runs runs={day.runs} bound={bound} openRuns={openRuns} />
+              </ol>
+            </div>
+          ))}
+        </CollapsiblePanel>
+        <CollapsibleTrigger className={cn(TRIGGER, "-ml-2")}>
+          {days.length} days, {Effect.runSync(count(runs, "run", "runs"))},
+          nothing new
+          <span className="sr-only"> from {label}</span>
+          <Chevron />
+        </CollapsibleTrigger>
+      </Collapsible>
+    </div>
+  )
+}
+
 function Day({
   day: { date, today, runs, shown },
   bound,
@@ -147,8 +206,8 @@ function Day({
   const label = Effect.runSync(dayLabel(date))
   const quiet = runs.length - shown.length
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-x-4 gap-y-1 px-5 py-3 @min-[44rem]:grid-cols-[6.5rem_minmax(0,1fr)]">
-      <h3 className="py-1.5 text-[13px] leading-5 font-semibold">
+    <div className={DAY}>
+      <h3 className={DAY_HEADING}>
         {today ? (
           <>
             Today{" "}
@@ -193,12 +252,17 @@ function Day({
   )
 }
 
-// `set` with `key` in it or not.
-const toggled = <Key,>(set: ReadonlySet<Key>, key: Key, held: boolean) =>
+// `set` with `keys` in it or not.
+const toggled = <Key,>(
+  set: ReadonlySet<Key>,
+  keys: ReadonlyArray<Key>,
+  held: boolean
+) =>
   Effect.sync((): ReadonlySet<Key> => {
     const next = new Set(set)
-    if (held) next.add(key)
-    else next.delete(key)
+    for (const key of keys)
+      if (held) next.add(key)
+      else next.delete(key)
     return next
   })
 
@@ -217,18 +281,21 @@ const NONE: ReadonlySet<string> = new Set()
 /**
  * The runs of the past 30 days, newest first, by WIB day: `today` in full, an
  * earlier day's quiet runs folded, 7 days first. A filter shows every run it
- * keeps.
+ * keeps. With `foldQuietDays`, quiet days next to each other fold to one line
+ * and all 30 days show.
  */
 export function DayLog({
   runs,
   today,
   detail,
+  foldQuietDays = false,
 }: {
   // Newest first.
   runs: ReadonlyArray<DayLogRun>
   today: WibDate
   // What opening a run shows.
   detail: (run: DayLogRun) => ReactNode
+  foldQuietDays?: boolean
 }) {
   const hydrated = useHydrated()
   const [filter, setFilter] = useState<DayLogFilter>("all")
@@ -246,7 +313,7 @@ export function DayLog({
     has: (run) => openKeys.has(Effect.runSync(dayLogKey(run))),
     onOpen: (run, open) => {
       const key = Effect.runSync(dayLogKey(run))
-      setOpenKeys(Effect.runSync(toggled(openKeys, key, open)))
+      setOpenKeys(Effect.runSync(toggled(openKeys, [key], open)))
       if (open && Effect.runSync(shownKeys(days)).has(key))
         setHeld(new Set([...held, key]))
     },
@@ -259,7 +326,8 @@ export function DayLog({
     setFilter(next)
     setHeld(new Set([...openKeys].filter((key) => shown.has(key))))
   }
-  const newest = filter === "all" ? days.slice(0, DAYS_SHOWN) : days
+  const newest =
+    filter === "all" && !foldQuietDays ? days.slice(0, DAYS_SHOWN) : days
   const older = days.slice(newest.length)
   // Each day's share of the rows the server renders: what the days before it
   // left.
@@ -277,11 +345,32 @@ export function DayLog({
       bound={bounds[index] ?? 0}
       open={day.shown.length < day.runs.length && openDays.has(day.date)}
       onOpen={(open) =>
-        setOpenDays(Effect.runSync(toggled(openDays, day.date, open)))
+        setOpenDays(Effect.runSync(toggled(openDays, [day.date], open)))
       }
       openRuns={openRuns}
     />
   )
+  const spanOf = (span: ReadonlyArray<LoggedDay>) => {
+    const [first] = span
+    if (first === undefined) return null
+    const index = days.indexOf(first)
+    if (span.length === 1) return dayOf(first, index)
+    const dates = span.map(({ date }) => date)
+    return (
+      <QuietDays
+        // Its oldest day: a day that joins it at midnight is its newest.
+        key={dates.at(-1)}
+        days={span}
+        bound={bounds[index] ?? 0}
+        // A day joins one that is open.
+        open={dates.some((date) => openDays.has(date))}
+        onOpen={(open) =>
+          setOpenDays(Effect.runSync(toggled(openDays, dates, open)))
+        }
+        openRuns={openRuns}
+      />
+    )
+  }
   return (
     <ArchiveCard
       title="Day log"
@@ -326,7 +415,9 @@ export function DayLog({
             disabled={!hydrated}
             className="divide-y divide-border"
           >
-            {newest.map(dayOf)}
+            {foldQuietDays
+              ? Effect.runSync(quietSpans(newest)).map(spanOf)
+              : newest.map(dayOf)}
             {older.length > 0 && (
               <>
                 <CollapsiblePanel className="divide-y divide-border">

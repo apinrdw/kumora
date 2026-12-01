@@ -2,12 +2,12 @@ import { createFileRoute } from "@tanstack/react-router"
 import { Effect } from "effect"
 import { loadServerFn, runLoader } from "@workspace/server/loader"
 
-import { KseiRecentRunsCard } from "@/components/admin/ksei/archive-history"
 import { KseiLastRunCard } from "@/components/admin/ksei/last-run-card"
 import {
   KseiArchiveHolds,
   MonthsWall,
 } from "@/components/admin/ksei/months-wall"
+import { KseiDayLog } from "@/components/admin/ksei/run-log"
 import { ArchiveLedger } from "@/components/admin/archive/archive-card"
 import { ParseRunCard } from "@/components/admin/archive/parse-run-card"
 import { kseiArchiveFn, parseKseiNowFn } from "@/server/admin/ksei.functions"
@@ -75,7 +75,7 @@ function KseiPage() {
         deepEnd={lastDeepEnd}
         inProgress={lastRun.lastRun?.inProgress ?? false}
       />
-      <KseiRecentRunsCard runs={recentRuns} />
+      <KseiDayLog runs={recentRuns} now={lastRun.now} />
       <KseiArchiveHolds totals={totals} />
     </div>
   )

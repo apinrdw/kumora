@@ -64,22 +64,37 @@ export const KseiRunResult = Schema.Struct({
   notStored: Schema.Array(Schema.String),
   // At most MAX_RUN_ERROR_LENGTH characters.
   error: Schema.NullOr(Schema.String),
-  // A deep run's finds, once it has ended; null for any other run.
-  deep: Schema.NullOr(DeepFinds),
+  // A deep run's finds, once it has ended; null for any other run. The first
+  // records, from before Deep backfill, have none.
+  deep: Schema.NullOr(DeepFinds).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(null))
+  ),
 })
 export type KseiRunResult = typeof KseiRunResult.Type
 
-// A run as the recent runs table shows it.
-export const KseiRunSummary = KseiRunResult.mapFields(
-  Struct.pick([
-    "id",
-    "trigger",
-    "startedAt",
-    "outcome",
-    "reportsAdded",
-    "newVersions",
-  ])
-)
+// A run as the day log shows it.
+export const KseiRunSummary = Schema.Struct({
+  ...KseiRunResult.mapFields(
+    Struct.pick([
+      "id",
+      "trigger",
+      "startedAt",
+      "finishedAt",
+      "outcome",
+      "reportsAdded",
+      "newVersions",
+    ])
+  ).fields,
+  // How many stored filenames' MD5s differ from their ETags.
+  md5MismatchCount: Schema.Number,
+  // How many listings it couldn't read.
+  listingFailureCount: Schema.Number,
+  // How many filenames it couldn't store.
+  notStoredCount: Schema.Number,
+  // How many of a Deep backfill's probes failed: null for a run without
+  // finds.
+  probeFailureCount: Schema.NullOr(Schema.Number),
+})
 export type KseiRunSummary = typeof KseiRunSummary.Type
 
 export const runningKseiResult = Effect.fnUntraced(function* (

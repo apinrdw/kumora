@@ -9,7 +9,7 @@ import { SHAREHOLDING_ARCHIVE, seedRun } from "./runs.ts"
 
 describe("the recent runs read", () => {
   it.effect(
-    "cuts each record to its fields with their JSON types, a boolean or a nested value included, and a counted list to its length",
+    "cuts each record to its fields with their JSON types, a boolean or a nested value included, and a counted list, nested or not, to its length",
     () => {
       const db = memoryArchiveDb()
       const record = {
@@ -23,6 +23,8 @@ describe("the recent runs read", () => {
         partial: true,
         counts: { stored: [1, 2], skipped: { reason: "held" } },
         notStored: ["https://example.com/a.xlsx"],
+        deep: { probeFailures: ["2019", "2021"] },
+        shallow: null,
       }
       seedRun(db, SHAREHOLDING_ARCHIVE, record)
       return Effect.gen(function* () {
@@ -37,8 +39,16 @@ describe("the recent runs read", () => {
               "counts",
               "error",
               "notStoredCount",
+              "probeFailureCount",
+              "nullCount",
+              "absentCount",
             ],
-            { notStoredCount: "notStored" },
+            {
+              notStoredCount: "notStored",
+              probeFailureCount: "deep.probeFailures",
+              nullCount: "shallow.probeFailures",
+              absentCount: "absent.probeFailures",
+            },
             0
           ),
         ])
@@ -53,6 +63,9 @@ describe("the recent runs read", () => {
               counts: record.counts,
               error: null,
               notStoredCount: 1,
+              probeFailureCount: 2,
+              nullCount: null,
+              absentCount: null,
             },
           ]
         )

@@ -22,6 +22,38 @@ export interface DayLogRun {
   readonly didSomething: boolean
 }
 
+type RunOfLog = Pick<DayLogRun, "kind" | "id" | "startedAt" | "outcome"> & {
+  // An ISO instant, null until the run ends.
+  readonly finishedAt: string | null
+}
+
+// How a run that recorded no count above 0 reads. A run still running, or
+// that ended without recording how, has recorded no counts yet.
+const nothing = Effect.fnUntraced(function* (run: RunOfLog) {
+  if (run.outcome === "running") return "In progress"
+  if (run.finishedAt === null) return "Ended without recording its result"
+  if (run.outcome === "complete") return "Nothing new"
+  return run.kind === "archive" ? "Nothing stored" : "Nothing parsed"
+})
+
+/** `run` as a day log shows it, its counts above 0 as phrases in `did`. */
+export const dayLogRun = Effect.fnUntraced(function* (
+  run: RunOfLog,
+  name: string,
+  did: ReadonlyArray<string>
+) {
+  const result = did.length === 0 ? yield* nothing(run) : did.join(", ")
+  return {
+    kind: run.kind,
+    id: run.id,
+    name,
+    startedAt: run.startedAt,
+    outcome: run.outcome,
+    result: result.charAt(0).toUpperCase() + result.slice(1),
+    didSomething: did.length > 0,
+  } satisfies DayLogRun
+})
+
 /** Names a run among a log's: an id alone repeats across kinds. */
 export const dayLogKey = ({ kind, id }: Pick<DayLogRun, "kind" | "id">) =>
   Effect.succeed(`${kind}/${id}`)
@@ -85,3 +117,20 @@ export const loggedDays = Effect.fnUntraced(function* (
     ...day,
   }))
 })
+
+/**
+ * `days` with each run of quiet days, next to each other in the log, as one
+ * span: earlier days that show no run while their quiet runs are folded.
+ * Every other day is a span of its own.
+ */
+export const quietSpans = (days: ReadonlyArray<LoggedDay>) =>
+  Effect.sync(() => {
+    const spans: Array<Array<LoggedDay>> = []
+    for (const day of days) {
+      const span = spans.at(-1)
+      const quiet = day.shown.length === 0
+      if (quiet && span?.[0]?.shown.length === 0) span.push(day)
+      else spans.push([day])
+    }
+    return spans
+  })
