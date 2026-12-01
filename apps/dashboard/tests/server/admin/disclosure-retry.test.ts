@@ -7,6 +7,7 @@ import { TestClock } from "effect/testing"
 
 import {
   retryUnavailableAttachment,
+  type RetryOutcome,
   type UnavailableAttachmentRef,
 } from "@/server/admin/disclosure-retry"
 import {
@@ -17,10 +18,17 @@ import type { Mail } from "@/server/auth/mailer"
 import { RunId } from "@/server/archive/run"
 import { disclosureRun } from "@/server/disclosures/archive-run"
 import { DisclosureKey } from "@/server/disclosures/key"
+import {
+  type FileOutcome,
+  storeAttachment,
+} from "@/server/disclosures/store-attachment"
 
 import { fakeWorkflow } from "../archive/fake-workflow.ts"
 import { localSteps } from "../archive/local-steps.ts"
-import { memoryArchiveDb } from "../archive/memory-archive-db.ts"
+import {
+  memoryArchiveDb,
+  type MemoryArchiveDb,
+} from "../archive/memory-archive-db.ts"
 import { memoryBucket } from "../archive/memory-bucket.ts"
 import {
   ADMIN_EMAIL,
@@ -32,6 +40,7 @@ import {
 } from "../auth/seam.ts"
 import {
   bodyOf,
+  type FakeIdx,
   fakeIdx,
   fileRequests,
   keyOf,
@@ -134,6 +143,45 @@ const archive = () => {
 // What the admin page lists as unavailable.
 const listed = (admin: Headers) =>
   Effect.map(disclosureArchivePage(admin), (page) => page.unavailable)
+
+// IDX as `idx`, where `other` runs to its end once the first request goes
+// out and before it is answered: what another writer of the same file does
+// while this one downloads it.
+const beside = (idx: FakeIdx, other: Effect.Effect<void, unknown>) => {
+  let ran = false
+  return Layer.effect(
+    HttpClient.HttpClient,
+    Effect.map(HttpClient.HttpClient, (client) =>
+      HttpClient.tapRequest(client, () =>
+        Effect.suspend(() => {
+          if (ran) return Effect.void
+          ran = true
+          return Effect.orDie(other)
+        })
+      )
+    )
+  ).pipe(Layer.provide(idx.layer))
+}
+
+// GONE's row in the index.
+const indexed = (db: MemoryArchiveDb) => ({
+  ...db.database
+    .prepare(
+      "SELECT stored_at, bytes, last_error, unavailable_at " +
+        "FROM disclosure_attachment WHERE disclosure_key = ? AND path = ?"
+    )
+    .get(GONE.disclosure, GONE.path),
+})
+
+const FIRST_COPY = "the first copy"
+
+// GONE's row once the first copy was stored at RETRIED.
+const FIRST_STORED = {
+  stored_at: iso(RETRIED),
+  bytes: FIRST_COPY.length,
+  last_error: null,
+  unavailable_at: null,
+}
 
 describe("trying an unavailable attachment again", () => {
   it.effect("stores a file IDX serves again, and no longer lists it", () => {
@@ -361,6 +409,148 @@ describe("trying an unavailable attachment again", () => {
             },
           ],
         })
+      }).pipe(Effect.provide(layer))
+    }
+  )
+
+  it.effect(
+    "of two retries at once the first to store the file keeps its copy and its record, and both answer stored",
+    () => {
+      const { layer, signedIn, idx, bucket, db } = archive()
+      return Effect.gen(function* () {
+        const admin = yield* signedIn
+        idx.files.set(GONE.path, { body: FIRST_COPY })
+        let first: RetryOutcome | undefined
+        const other = Effect.gen(function* () {
+          first = yield* retryUnavailableAttachment(admin, GONE).pipe(
+            Effect.provide(layer)
+          )
+          // A minute on, IDX serves other bytes to the retry that asked
+          // first.
+          idx.files.set(GONE.path, { body: "a later, longer copy" })
+          yield* TestClock.adjust("1 minute")
+        })
+
+        const outcome = yield* retryUnavailableAttachment(admin, GONE).pipe(
+          Effect.provide(beside(idx, other))
+        )
+
+        assert.deepStrictEqual(first, { stored: true })
+        assert.deepStrictEqual(outcome, { stored: true })
+        assert.deepStrictEqual(fileRequests(idx), [GONE.path, GONE.path])
+        assert.deepStrictEqual(bucket.puts, [OBJECT])
+        assert.strictEqual(bucket.objects.get(OBJECT)?.body, FIRST_COPY)
+        assert.deepStrictEqual(indexed(db), FIRST_STORED)
+        assert.strictEqual((yield* listed(admin)).total, 0)
+      }).pipe(Effect.provide(layer))
+    }
+  )
+
+  it.effect(
+    "a retry whose download fails after another stored the file answers stored, and records no failure",
+    () => {
+      const { layer, signedIn, idx, bucket, db } = archive()
+      return Effect.gen(function* () {
+        const admin = yield* signedIn
+        idx.files.set(GONE.path, { body: FIRST_COPY })
+        const other = Effect.gen(function* () {
+          yield* retryUnavailableAttachment(admin, GONE).pipe(
+            Effect.provide(layer)
+          )
+          idx.files.set(GONE.path, { body: "", status: 503 })
+          yield* TestClock.adjust("1 minute")
+        })
+
+        const outcome = yield* retryUnavailableAttachment(admin, GONE).pipe(
+          Effect.provide(beside(idx, other))
+        )
+
+        assert.deepStrictEqual(outcome, { stored: true })
+        assert.strictEqual(bucket.objects.get(OBJECT)?.body, FIRST_COPY)
+        assert.deepStrictEqual(indexed(db), FIRST_STORED)
+        assert.strictEqual((yield* listed(admin)).total, 0)
+      }).pipe(Effect.provide(layer))
+    }
+  )
+
+  it.effect(
+    "a retry the bucket refuses after another stored the file answers stored, and records no failure",
+    () => {
+      const { layer, signedIn, idx, bucket, db } = archive()
+      return Effect.gen(function* () {
+        const admin = yield* signedIn
+        idx.files.set(GONE.path, { body: FIRST_COPY })
+        const other = Effect.gen(function* () {
+          yield* retryUnavailableAttachment(admin, GONE).pipe(
+            Effect.provide(layer)
+          )
+          bucket.failPut = () => true
+          yield* TestClock.adjust("1 minute")
+        })
+
+        const outcome = yield* retryUnavailableAttachment(admin, GONE).pipe(
+          Effect.provide(beside(idx, other))
+        )
+
+        assert.deepStrictEqual(outcome, { stored: true })
+        assert.strictEqual(bucket.objects.get(OBJECT)?.body, FIRST_COPY)
+        assert.deepStrictEqual(indexed(db), FIRST_STORED)
+      }).pipe(Effect.provide(layer))
+    }
+  )
+
+  // A run's `files:` step stores a file through storeAttachment. A step
+  // attempted again still holds a file its first attempt made unavailable,
+  // so it may store it beside a retry.
+  it.effect(
+    "a retry that downloads the file while a run's step stores it leaves the step's copy and record",
+    () => {
+      const { layer, signedIn, idx, bucket, db } = archive()
+      return Effect.gen(function* () {
+        const admin = yield* signedIn
+        idx.files.set(GONE.path, { body: FIRST_COPY })
+        let step: FileOutcome | undefined
+        const other = Effect.gen(function* () {
+          step = yield* storeAttachment(GONE).pipe(Effect.provide(layer))
+          idx.files.set(GONE.path, { body: "a later, longer copy" })
+          yield* TestClock.adjust("1 minute")
+        })
+
+        const outcome = yield* retryUnavailableAttachment(admin, GONE).pipe(
+          Effect.provide(beside(idx, other))
+        )
+
+        assert.deepStrictEqual(step, { stored: true })
+        assert.deepStrictEqual(outcome, { stored: true })
+        assert.deepStrictEqual(bucket.puts, [OBJECT])
+        assert.strictEqual(bucket.objects.get(OBJECT)?.body, FIRST_COPY)
+        assert.deepStrictEqual(indexed(db), FIRST_STORED)
+      }).pipe(Effect.provide(layer))
+    }
+  )
+
+  it.effect(
+    "a run's step whose download fails after a retry stored the file counts it stored, and records no failure",
+    () => {
+      const { layer, signedIn, idx, bucket, db } = archive()
+      return Effect.gen(function* () {
+        const admin = yield* signedIn
+        idx.files.set(GONE.path, { body: FIRST_COPY })
+        const other = Effect.gen(function* () {
+          yield* retryUnavailableAttachment(admin, GONE).pipe(
+            Effect.provide(layer)
+          )
+          idx.files.set(GONE.path, { body: "", status: 404 })
+          yield* TestClock.adjust("1 minute")
+        })
+
+        const step = yield* storeAttachment(GONE).pipe(
+          Effect.provide(beside(idx, other))
+        )
+
+        assert.deepStrictEqual(step, { stored: true })
+        assert.strictEqual(bucket.objects.get(OBJECT)?.body, FIRST_COPY)
+        assert.deepStrictEqual(indexed(db), FIRST_STORED)
       }).pipe(Effect.provide(layer))
     }
   )
