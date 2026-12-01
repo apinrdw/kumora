@@ -367,7 +367,7 @@ describe("a kind's late reports", () => {
     await show([late(["2026-11-13", "2026-11-12"])])
     expect(title()).toBe("Holders above 5%: 2 late reports")
     expect(meta()).toBe(
-      "IDX may not have published them. The archive runs since their deadlines didn't find them."
+      "The archive doesn't hold them. IDX may not have published them."
     )
     expect(rows("Late reports")).toEqual([
       "2026-11-13: due Nov 17, 20:00 WIB",
@@ -383,7 +383,9 @@ describe("a kind's late reports", () => {
       [late(Array.from({ length: 8 }, (_, i) => `2026-10-0${i + 1}`))]
     )
     expect(title()).toBe("Holders above 5%: 1 late report")
-    expect(meta()).toContain("published it.")
+    expect(meta()).toBe(
+      "The archive doesn't hold it. IDX may not have published it."
+    )
     await press(button("Reload"))
     expect(rows("Late reports")).toHaveLength(5)
     expect(actions().map(words)).toEqual(["Show all 8"])

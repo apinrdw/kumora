@@ -49,7 +49,7 @@ const ATTENTION: ArchiveStatus["attention"][number] = {
 
 test("Current says every held report is parsed", async () => {
   expect((await line({})).text).toBe(
-    "Current Every held report is parsed, and no run needs attention."
+    "Current Every held report of the four kinds is parsed, and no run needs attention."
   )
 })
 
@@ -123,7 +123,7 @@ test("Needs attention counts its items, then what waits", async () => {
 
 test("every status says when its stage runs no schedule", async () => {
   expect((await line({ schedule: null })).text).toBe(
-    "Current Every held report is parsed, and no run needs attention. This stage runs no schedule."
+    "Current Every held report of the four kinds is parsed, and no run needs attention. This stage runs no schedule."
   )
   expect(
     (await line({ state: "nothing-archived", schedule: null })).text
