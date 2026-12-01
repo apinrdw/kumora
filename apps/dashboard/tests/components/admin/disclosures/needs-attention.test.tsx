@@ -278,6 +278,25 @@ describe("what needs attention", () => {
     )
   })
 
+  test("a day named since the first day kept says how long at least, never a date", async () => {
+    const { items } = await mount([
+      {
+        ...STUCK,
+        attachments: null,
+        unlisted: {
+          since: null,
+          days: 28,
+          last: "2026-12-01T09:15:00.000Z",
+          message: "IDX answered 500",
+        },
+        paths: [],
+      },
+    ])
+    expect(textOf(items()[0])).toContain(
+      "Runs couldn't list the day for at least 28 days, last on Dec 01, 16:15 WIB"
+    )
+  })
+
   test("a day that can't be listed says since when and why", async () => {
     const { items } = await mount([
       {
@@ -285,6 +304,7 @@ describe("what needs attention", () => {
         attachments: null,
         unlisted: {
           since: "2026-11-29T03:15:00.000Z",
+          days: 2,
           last: "2026-12-01T09:15:00.000Z",
           message: "IDX answered 500",
         },

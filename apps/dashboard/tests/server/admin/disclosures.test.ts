@@ -1351,6 +1351,7 @@ describe("what is stuck, for the admin page", () => {
           attachments: null,
           unlisted: {
             since: "2026-11-24T02:00:00.000Z",
+            days: 2,
             last: "2026-11-25T02:00:00.000Z",
             message: "last",
           },
@@ -1365,6 +1366,7 @@ describe("what is stuck, for the admin page", () => {
         stuck: 0,
         unlisted: {
           since: "2026-11-24T02:00:00.000Z",
+          days: 2,
           last: "2026-11-25T02:00:00.000Z",
           message: "last",
         },
@@ -1403,21 +1405,70 @@ describe("what is stuck, for the admin page", () => {
     }).pipe(Effect.provide(stage.layer))
   })
 
-  it.effect("reads the runs of the last 7 WIB days, and no recent day", () => {
+  it.effect("reads the runs of the 30 WIB days kept, and no recent day", () => {
     const stage = archive()
     return Effect.gen(function* () {
-      // 23:59 WIB on the 19th, and midnight of the 20th.
-      named(stage.db, "2026-11-19T16:59:00.000Z", ["2026-11-10"])
-      named(stage.db, "2026-11-19T17:00:00.000Z", ["2026-11-11", "2026-11-20"])
-      named(stage.db, "2026-11-20T16:59:30.000Z", ["2026-11-10"])
-      named(stage.db, "2026-11-20T17:00:00.000Z", ["2026-11-11", "2026-11-20"])
+      // 23:59 WIB on 27 October, and midnight of the 28th.
+      named(stage.db, "2026-10-27T16:59:00.000Z", ["2026-10-10"])
+      named(stage.db, "2026-10-27T17:00:00.000Z", ["2026-10-11", "2026-11-20"])
+      named(stage.db, "2026-10-28T16:59:30.000Z", ["2026-10-10"])
+      named(stage.db, "2026-10-28T17:00:00.000Z", ["2026-10-11", "2026-11-20"])
       const { stuck } = yield* pageAt(stage)
       assert.deepStrictEqual(
         stuck.map(({ day }) => day),
-        [WibDate.make("2026-11-11")]
+        [WibDate.make("2026-10-11")]
       )
     }).pipe(Effect.provide(stage.layer))
   })
+
+  it.effect("is a day that runs weeks apart named, as on a Preview", () => {
+    const stage = archive()
+    return Effect.gen(function* () {
+      named(stage.db, "2026-11-07T02:00:00.000Z", ["2026-10-10"])
+      named(stage.db, "2026-11-25T02:00:00.000Z", ["2026-10-10"])
+      const { stuck, detail } = yield* pageAt(stage)
+      const unlisted = {
+        since: "2026-11-07T02:00:00.000Z",
+        days: 19,
+        last: "2026-11-25T02:00:00.000Z",
+        message: "IDX answered 500",
+      }
+      assert.deepStrictEqual(stuck[0]?.unlisted, unlisted)
+      assert.deepInclude(yield* detail("2026-10-10"), {
+        state: "stuck",
+        unlisted,
+      })
+    }).pipe(Effect.provide(stage.layer))
+  })
+
+  it.effect(
+    "gives no start to a day named since the first day kept, only how long at least",
+    () => {
+      const stage = archive()
+      return Effect.gen(function* () {
+        // The last millisecond of 28 October in WIB, the first day kept, and
+        // the first of the 29th.
+        named(stage.db, "2026-10-28T16:59:59.999Z", ["2026-10-10"])
+        named(stage.db, "2026-10-28T17:00:00.000Z", ["2026-10-11"])
+        named(stage.db, "2026-11-25T02:00:00.000Z", [
+          "2026-10-10",
+          "2026-10-11",
+        ])
+        const { stuck } = yield* pageAt(stage)
+        assert.deepStrictEqual(
+          stuck.map(({ day, unlisted }) => [
+            day,
+            unlisted?.since,
+            unlisted?.days,
+          ]),
+          [
+            ["2026-10-11", "2026-10-28T17:00:00.000Z", 28],
+            ["2026-10-10", null, 28],
+          ]
+        )
+      }).pipe(Effect.provide(stage.layer))
+    }
+  )
 
   it.effect("is one item a day, newest first", () => {
     const stage = archive()

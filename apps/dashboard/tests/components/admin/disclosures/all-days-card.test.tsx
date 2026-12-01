@@ -312,6 +312,7 @@ describe("the months of every disclosure day", () => {
           stuck: 2,
           unlisted: {
             since: "2025-12-20T03:00:00.000Z",
+            days: 12,
             last: "2026-01-01T03:00:00.000Z",
             message: "IDX answered 500",
           },
@@ -326,6 +327,29 @@ describe("the months of every disclosure day", () => {
       /Stuck\s+No run could list it since Dec 20, 2025, 10:00 WIB: IDX answered 500/
     )
     expect(detail).toMatch(/Waiting 3 , 2 stuck/)
+  })
+
+  test("open a day unlisted since the first day kept to how long at least", async () => {
+    await mount(
+      () =>
+        Effect.succeed({
+          ...DETAIL,
+          state: "stuck",
+          unlisted: {
+            since: null,
+            days: 28,
+            last: "2026-01-01T03:00:00.000Z",
+            message: "IDX answered 500",
+          },
+        }),
+      undefined,
+      TWO_YEARS
+    )
+    await press(/^December 2025/)
+    await press(/^3 December 2025/)
+    expect(text(region("3 December 2025")?.innerHTML ?? "")).toContain(
+      "No run could list it for at least 28 days: IDX answered 500"
+    )
   })
 
   test("show a complete month's days alone", async () => {

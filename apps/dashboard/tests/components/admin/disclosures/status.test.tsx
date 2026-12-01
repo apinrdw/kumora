@@ -63,6 +63,7 @@ const UNLISTED: DisclosureAttention = {
   attachments: null,
   unlisted: {
     since: "2026-11-29T03:15:00.000Z",
+    days: 2,
     last: "2026-12-01T09:15:00.000Z",
     message: "IDX answered 500",
   },
