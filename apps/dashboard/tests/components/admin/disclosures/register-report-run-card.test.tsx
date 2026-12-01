@@ -50,7 +50,7 @@ describe("the register-report parse run card", () => {
     const html = await card(undefined)
     expect(html).toContain("No register-report parse run has happened yet.")
     expect(html).toContain(
-      "Production runs at 21:00 WIB. Next: Dec 02, 21:00 WIB."
+      "Production runs every day at 21:00 WIB. Next: Dec 02, 21:00 WIB."
     )
     expect(html).toContain("Parse now")
   })

@@ -1,19 +1,17 @@
 // The shareholding archive's opened run: its record in full, an archive run's,
 // a parse run's or a profile snapshot run's.
 import { loadServerFn } from "@workspace/server/loader"
-import { Effect } from "effect"
-import type { ReactNode } from "react"
 
-import { RunningFor } from "@/components/admin/archive/archive-card"
-import { Detail, DetailList } from "@/components/admin/archive/detail-list"
+import { Detail } from "@/components/admin/archive/detail-list"
 import { NoteItem, NoteList } from "@/components/admin/archive/notes"
 import { OpenedRun } from "@/components/admin/archive/opened-run"
+import {
+  Data,
+  ParseFailures,
+  RunDetails,
+} from "@/components/admin/archive/run-details"
 import type { DayLogRun } from "@/lib/day-log"
-import { dateTime, duration } from "@/lib/format"
 import { shareholdingRunFn } from "@/server/admin/shareholding.functions"
-import type { RunBase } from "@/server/archive/run"
-import type { RunView } from "@/server/archive/run-view"
-import type { ParseRunResult } from "@/server/holdings/parse-run-result"
 import type { ProfileSnapshotResult } from "@/server/profile-snapshots/run-result"
 import { PARSED_UNIT, type ParsedKind } from "@/server/shareholding/kind"
 import {
@@ -26,90 +24,6 @@ import { CompaniesNotRead, ListsKept } from "./profile-snapshot-notes"
 
 const loadRun = ({ kind, id }: Pick<DayLogRun, "kind" | "id">) =>
   loadServerFn(() => shareholdingRunFn({ data: { kind, id } }))
-
-const STARTED_BY = {
-  cron: "The schedule",
-  admin: "An admin",
-} as const satisfies Record<ArchiveRunResult["trigger"], string>
-
-function Data({ children }: { children: ReactNode }) {
-  return <span className="num">{children}</span>
-}
-
-// What every run kind records, around `children`, their own counts. A run
-// records its counts when it ends.
-function RunDetails({
-  run,
-  now,
-  children,
-}: {
-  run: RunView<RunBase & { readonly trigger: ArchiveRunResult["trigger"] }>
-  now: string
-  children: ReactNode
-}) {
-  const { id, trigger, startedAt, finishedAt, outcome, error } = run.result
-  return (
-    <DetailList>
-      <Detail label="Run">
-        <span className="font-data text-xs">{id}</span>
-      </Detail>
-      <Detail label="Started by">{STARTED_BY[trigger]}</Detail>
-      <Detail label="Started">
-        <Data>{Effect.runSync(dateTime(startedAt))}</Data>
-      </Detail>
-      <Detail label="Took">
-        {finishedAt !== null ? (
-          <Data>
-            {Effect.runSync(
-              duration(Date.parse(finishedAt) - Date.parse(startedAt))
-            )}
-          </Data>
-        ) : outcome === "running" ? (
-          <Data>
-            <RunningFor run={run} now={now} />
-          </Data>
-        ) : (
-          "Not recorded"
-        )}
-      </Detail>
-      {finishedAt === null ? (
-        <Detail label="Counts">
-          {outcome === "running" ? "Recorded when it ends" : "Not recorded"}
-        </Detail>
-      ) : (
-        children
-      )}
-      {error !== null && (
-        <Detail label="Error">
-          <span className="text-down [overflow-wrap:anywhere]">{error}</span>
-        </Detail>
-      )}
-    </DetailList>
-  )
-}
-
-// Its lists, as an archive run's below, aren't BoundedRows, which bounds what
-// the server renders: an opened run loads in the browser alone.
-function ParseFailures({
-  failures,
-}: {
-  failures: ParseRunResult["parseFailures"]
-}) {
-  return (
-    <Detail label="Parse failures">
-      <Data>{failures.length}</Data>
-      {failures.length > 0 && (
-        <NoteList label="Parse failures">
-          {failures.map(({ date, message }) => (
-            <NoteItem key={date}>
-              <b className="font-data font-semibold">{date}:</b> {message}
-            </NoteItem>
-          ))}
-        </NoteList>
-      )}
-    </Detail>
-  )
-}
 
 function ArchiveCounts({ result }: { result: ArchiveRunResult }) {
   const { notStored, other, monthsParsed, parseFailures } = result

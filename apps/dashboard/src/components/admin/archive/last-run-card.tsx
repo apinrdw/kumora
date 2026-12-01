@@ -24,20 +24,14 @@ import { dateTime, duration } from "@/lib/format"
 import type { RunBase, RunId } from "@/server/archive/run"
 import type { RunView } from "@/server/archive/run-view"
 
-import {
-  ArchiveCard,
-  ArchiveRow,
-  archiveRowNotes,
-  archiveRowStats,
-  RunStatus,
-} from "./archive-card"
+import { ArchiveCard, RunStatus } from "./archive-card"
 
 // The badge's words; Run now's refusal in server/admin/start-now.ts says the
 // same.
 export const RUN_IN_PROGRESS = "A run is in progress"
 
 /** What a button asks before it starts a run. */
-interface RunConfirm {
+export interface RunConfirm {
   readonly title: string
   readonly description: string
   readonly confirmLabel: string
@@ -148,8 +142,7 @@ function Schedule({ schedule }: { schedule: ArchiveSchedule }) {
     <p className="text-secondary-text flex items-center gap-2 text-[13px] leading-5">
       <IconClock aria-hidden className="size-4 shrink-0" stroke={1.75} />
       <span>
-        Production runs{" "}
-        {"every" in schedule ? schedule.every : `at ${schedule.times}`}. Next:{" "}
+        Production runs {schedule.every}. Next:{" "}
         {Effect.runSync(dateTime(schedule.nextRun))}.
       </span>
     </p>
@@ -200,20 +193,6 @@ function RunFailed({ error }: { error: string | null }) {
   )
 }
 
-// The counts every archive's run shows first.
-export const archiveRunStats = (result: {
-  readonly reportsAdded: number
-  readonly newVersions: number
-  readonly reportsChecked: number
-  readonly notStored: ReadonlyArray<string>
-}): Effect.Effect<Array<RunStat>> =>
-  Effect.succeed([
-    { value: result.reportsAdded, label: "Reports added" },
-    { value: result.newVersions, label: "New versions" },
-    { value: result.reportsChecked, label: "Reports checked" },
-    { value: result.notStored.length, label: "Not stored", tone: "warning" },
-  ])
-
 export interface RunStat {
   readonly label: string
   readonly value: number
@@ -221,14 +200,12 @@ export interface RunStat {
   readonly tone?: "warning" | "down"
 }
 
-// When Production's cron runs: at set times, as "13:00 and 20:00 WIB", or
-// every so often, as "every 15 minutes". `nextRun` is an ISO instant.
-export type ArchiveSchedule =
-  | { readonly times: string; readonly nextRun: string }
-  | { readonly every: string; readonly nextRun: string }
-
-/** How an archive's last run is framed: its own card, or a ledger row. */
-export type RunFrame = "card" | "row"
+// How often Production's cron runs, as "every 15 minutes", and when next.
+// `nextRun` is an ISO instant.
+interface ArchiveSchedule {
+  readonly every: string
+  readonly nextRun: string
+}
 
 // When the run started, how long it took or has run, its id, and a running
 // run's Workflow status.
@@ -268,8 +245,7 @@ function RunMeta({
 /**
  * An archive's last run, or the empty state before any, with its actions.
  * `stats` and `details` describe the last run: `details` shows below the
- * counts, after the error of a run that failed. `frame` sets whether it is
- * its own card or a row of an ArchiveLedger.
+ * counts, after the error of a run that failed.
  */
 export function ArchiveLastRunCard({
   title,
@@ -280,7 +256,6 @@ export function ArchiveLastRunCard({
   details,
   actions,
   schedule,
-  frame = "card",
 }: {
   title: ReactNode
   emptyMessage: string
@@ -291,55 +266,7 @@ export function ArchiveLastRunCard({
   details: ReactNode
   actions: ReactNode
   schedule: ArchiveSchedule
-  frame?: RunFrame
 }) {
-  const result = lastRun?.result
-  const heading =
-    result === undefined ? (
-      title
-    ) : (
-      <>
-        {title}
-        <RunStatus outcome={result.outcome} />
-      </>
-    )
-  const empty = (
-    <p className="text-secondary-text text-[13px]">{emptyMessage}</p>
-  )
-  const statList = (className: string) => (
-    <dl className={className}>
-      {stats.map((stat) => (
-        <Stat key={stat.label} {...stat} />
-      ))}
-    </dl>
-  )
-  const notes =
-    result === undefined ? null : (
-      <>
-        {result.outcome === "failed" && <RunFailed error={result.error} />}
-        {details}
-      </>
-    )
-  if (frame === "row")
-    return (
-      <ArchiveRow
-        title={heading}
-        meta={
-          <>
-            {lastRun === undefined ? (
-              empty
-            ) : (
-              <RunMeta run={lastRun} now={now} />
-            )}
-            <Schedule schedule={schedule} />
-          </>
-        }
-        stats={lastRun === undefined ? null : statList(archiveRowStats)}
-        aside={actions}
-      >
-        {notes !== null && <div className={archiveRowNotes}>{notes}</div>}
-      </ArchiveRow>
-    )
   if (lastRun === undefined)
     return (
       <ArchiveCard title={title} aside={actions}>
@@ -349,16 +276,28 @@ export function ArchiveLastRunCard({
         <Schedule schedule={schedule} />
       </ArchiveCard>
     )
+  const { result } = lastRun
   return (
-    <ArchiveCard title={heading} aside={actions}>
+    <ArchiveCard
+      title={
+        <>
+          {title}
+          <RunStatus outcome={result.outcome} />
+        </>
+      }
+      aside={actions}
+    >
       <RunMeta run={lastRun} now={now} />
       {/* Ruled above and below, one column per count from sm, divided by
           hairlines; two columns on a phone. Not a box, so a count is never
           three boxes deep. */}
-      {statList(
-        "grid grid-cols-2 gap-4 border-y border-border py-4 sm:auto-cols-fr sm:grid-flow-col sm:grid-cols-none sm:gap-x-0 sm:divide-x sm:divide-border sm:[&>div]:px-4 sm:[&>div:first-child]:pl-0"
-      )}
-      {notes}
+      <dl className="grid grid-cols-2 gap-4 border-y border-border py-4 sm:auto-cols-fr sm:grid-flow-col sm:grid-cols-none sm:gap-x-0 sm:divide-x sm:divide-border sm:[&>div]:px-4 sm:[&>div:first-child]:pl-0">
+        {stats.map((stat) => (
+          <Stat key={stat.label} {...stat} />
+        ))}
+      </dl>
+      {result.outcome === "failed" && <RunFailed error={result.error} />}
+      {details}
       <Schedule schedule={schedule} />
     </ArchiveCard>
   )

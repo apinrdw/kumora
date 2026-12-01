@@ -12,6 +12,10 @@ import {
 } from "@/components/admin/archive/attention"
 import { NoteItem } from "@/components/admin/archive/notes"
 import { RowRunAction } from "@/components/admin/archive/row-action"
+import {
+  type StartedRun,
+  StartedRunLine,
+} from "@/components/admin/archive/started-run"
 import { count, dateTime } from "@/lib/format"
 import type { RunId } from "@/server/archive/run"
 import type {
@@ -348,29 +352,11 @@ const keyOf = Effect.fnUntraced(function* (attention: Attention) {
   }
 })
 
-// A run started from a missed run's item, which says it did. Its item goes
-// once the run is listed, and the page then says it until the run ends.
-interface StartedRun {
-  readonly job: RunJob
-  readonly id: RunId
-}
-
 const LOGGED_JOB = {
   ...PARSED_KIND,
   archive: "archive",
   "profile-snapshot": "profile-snapshot",
 } as const satisfies Record<LoggedRun["kind"], RunJob>
-
-// Whether `runs` say that the started run has ended, as RunEnds announces.
-const hasEnded = Effect.fnUntraced(function* (
-  { job, id }: StartedRun,
-  runs: ReadonlyArray<LoggedRun>
-) {
-  return runs.some(
-    (run) =>
-      LOGGED_JOB[run.kind] === job && run.id === id && run.outcome !== "running"
-  )
-})
 
 /** What needs an admin, nothing when nothing does. */
 export function NeedsAttention({
@@ -383,13 +369,7 @@ export function NeedsAttention({
   runs: ReadonlyArray<LoggedRun>
   sectorRun: SectorRunNow
 }) {
-  const [started, setStarted] = useState<StartedRun>()
-  const says =
-    started !== undefined &&
-    !attention.some(
-      (each) => each._tag === "MissedRun" && each.job === started.job
-    ) &&
-    !Effect.runSync(hasEnded(started, runs))
+  const [started, setStarted] = useState<StartedRun<RunJob>>()
   const list = attention.length > 0 && (
     <AttentionList>
       {attention.map((each) => {
@@ -423,10 +403,18 @@ export function NeedsAttention({
   return (
     <>
       {list}
-      {/* Mounted before it has words, so they are announced. */}
-      <p role="status" className={says ? "text-up text-[13px]" : "sr-only"}>
-        {says && `${STARTED_JOB[started.job]}: started ${started.id}.`}
-      </p>
+      <StartedRunLine
+        started={started}
+        names={STARTED_JOB}
+        missed={attention.flatMap((each) =>
+          each._tag === "MissedRun" ? [each.job] : []
+        )}
+        runs={runs.map(({ kind, id, outcome }) => ({
+          job: LOGGED_JOB[kind],
+          id,
+          outcome,
+        }))}
+      />
     </>
   )
 }

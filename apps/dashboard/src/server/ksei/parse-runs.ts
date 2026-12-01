@@ -2,18 +2,16 @@
 // archive's Kepemilikan Efek months into parsed holdings, reading only the
 // KSEI archive's bucket and HoldingsDb, and keeps its runs under parse-runs/
 // in that bucket. The first run parses every held month, from the archive's
-// first (FIRST_MONTH, coverage.ts). Spec apinrdw/kumora#363, "KSEI parse
+// first (FIRST_MONTH, first-month.ts). Spec apinrdw/kumora#363, "KSEI parse
 // run".
 import { Context } from "effect"
 
-import { mapRead } from "../archive/page-read.ts"
 import type { ArchiveWorkflow } from "../archive/workflow.ts"
 import {
   KSEI_PARSER_VERSION,
   KSEI_TABLES,
   parseKseiMonth,
 } from "../holdings/ksei.ts"
-import { parseCoverageByMonth } from "../holdings/parse-coverage.ts"
 import { parseRunsOf } from "../holdings/parse-runs.ts"
 import { kindPrefix, reportKey } from "./keys.ts"
 import { kseiIndex } from "./report-index.ts"
@@ -41,9 +39,3 @@ export const kseiParseRuns = parseRunsOf({
   newestVersions: kseiIndex.newestVersions(KIND),
   workflow: KseiParseWorkflow,
 })
-
-// Its parse coverage, laid out for the admin page.
-export const kseiParseCoverage = mapRead(
-  kseiParseRuns.parseCoverageCells,
-  parseCoverageByMonth
-)

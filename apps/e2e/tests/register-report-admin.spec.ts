@@ -66,7 +66,7 @@ test.describe.serial("an admin's register reports", () => {
       "The register report has no ultimate-beneficial-owner table: BTEL, TYRE"
     )
     await expect(card).toContainText(
-      /Production runs at 21:00 WIB\. Next: \w{3} \d{2}, 21:00 WIB\./
+      /Production runs every day at 21:00 WIB\. Next: \w{3} \d{2}, 21:00 WIB\./
     )
     await expect(card.getByRole("button", { name: "Parse now" })).toBeEnabled()
   })

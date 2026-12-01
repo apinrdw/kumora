@@ -103,7 +103,7 @@ export function RegisterReportRunCard({
           Parse now
         </RunArchiveButton>
       }
-      schedule={{ times: PARSE_TIMES_WIB, nextRun }}
+      schedule={{ every: `every day at ${PARSE_TIMES_WIB}`, nextRun }}
     />
   )
 }

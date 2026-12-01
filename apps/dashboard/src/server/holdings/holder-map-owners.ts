@@ -27,7 +27,7 @@ import {
 // parsed, the map is drawn as of the month.
 //
 // Decision: a register report counts from its publish day
-// (apps/dashboard/docs/adr/0156-a-register-report-counts-from-its-publish-day.md)
+// (apps/dashboard/docs/adr/0159-a-register-report-counts-from-its-publish-day.md)
 export const PUBLISHED_BY = `COALESCE(
       (SELECT day FROM asof), (SELECT month FROM band_month)
     )`
@@ -37,7 +37,7 @@ export const PUBLISHED_BY = `COALESCE(
 // period's last published. After `PERIODS`.
 //
 // Decision: a register report counts from its publish day
-// (apps/dashboard/docs/adr/0156-a-register-report-counts-from-its-publish-day.md)
+// (apps/dashboard/docs/adr/0159-a-register-report-counts-from-its-publish-day.md)
 export const reportInForce = (code: string) => `(
     SELECT disclosure_key FROM register_report AS of_stock
     WHERE of_stock.stock_code = ${code} AND of_stock.day <= ${PUBLISHED_BY}

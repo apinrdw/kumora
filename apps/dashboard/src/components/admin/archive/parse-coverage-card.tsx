@@ -1,9 +1,7 @@
 import { IconCheck, IconMinus, IconRefresh, IconX } from "@tabler/icons-react"
-import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 import type { ReactNode } from "react"
 
-import { ArchiveCard } from "@/components/admin/archive/archive-card"
 import { Nothing } from "@/components/admin/archive/archive-table"
 import { Detail, DetailList } from "@/components/admin/archive/detail-list"
 import {
@@ -77,7 +75,7 @@ const STALE_CAUSE = {
 } as const satisfies Record<StaleCause, string>
 
 // A version's SHA-256, cut to its first 12 hex digits.
-const shortSha = Effect.fnUntraced(function* (sha256: string) {
+export const shortSha = Effect.fnUntraced(function* (sha256: string) {
   return sha256.slice(0, 12)
 })
 
@@ -96,14 +94,34 @@ function MissingDetails({ deadline }: AbsentReport) {
   )
 }
 
-function HeldDetails({
+/** Why a month or day isn't parsed from its newest version. */
+export function ParseLagDetails({
   state,
-  newestSha256,
-  parsed,
   staleCauses,
   failure,
 }: ParseCoverageMonth) {
   const causes = staleCauses.map((cause) => STALE_CAUSE[cause]).join(", ")
+  return (
+    <>
+      {state === "stale" && (
+        <Detail label="Stale because">
+          {causes.charAt(0).toUpperCase() + causes.slice(1)}
+        </Detail>
+      )}
+      {failure !== null && (
+        <>
+          <Detail label="Failure">{failure.message}</Detail>
+          <Detail label="Run">
+            <span className="font-data text-xs">{failure.run}</span>
+          </Detail>
+        </>
+      )}
+    </>
+  )
+}
+
+function HeldDetails(month: ParseCoverageMonth) {
+  const { newestSha256, parsed } = month
   return (
     <>
       <Detail label="Newest version">
@@ -129,19 +147,7 @@ function HeldDetails({
           </Detail>
         </>
       )}
-      {state === "stale" && (
-        <Detail label="Stale because">
-          {causes.charAt(0).toUpperCase() + causes.slice(1)}
-        </Detail>
-      )}
-      {failure !== null && (
-        <>
-          <Detail label="Failure">{failure.message}</Detail>
-          <Detail label="Run">
-            <span className="font-data text-xs">{failure.run}</span>
-          </Detail>
-        </>
-      )}
+      <ParseLagDetails {...month} />
     </>
   )
 }
@@ -201,17 +207,13 @@ export type ParseCoverageGridProps = { readonly title: string } & (
 
 const { missing: MISSING, ...HELD_STATES } = PARSE_COVERAGE_STATE
 
-// Missing is named only where the grids can have it: the KSEI archive's
-// can't.
-export function ParseCoverageLegend({ missing }: { missing: boolean }) {
-  const held = Object.values(HELD_STATES)
+export function ParseCoverageLegend() {
   return (
     <MarkLegend
-      styles={
-        missing
-          ? [...held, { ...MISSING, label: "Missing, red when late" }]
-          : held
-      }
+      styles={[
+        ...Object.values(HELD_STATES),
+        { ...MISSING, label: "Missing, red when late" },
+      ]}
     />
   )
 }
@@ -261,39 +263,5 @@ export function ParseCoverageGrid({
       keeps={({ state }) => state !== "parsed"}
       {...shared}
     />
-  )
-}
-
-/**
- * Each grid's kind, a Report kind or a KSEI report kind: every archived
- * month's, or for a daily kind every archived trading day's, parse coverage
- * (server/holdings/parse-coverage.ts), titled by the kind. Read-only: Parse
- * now on the parse run card parses every month not parsed. A daily kind's
- * grid spans the card's width, for its 31 columns.
- */
-export function ParseCoverageCard({
-  grids,
-}: {
-  grids: ReadonlyArray<ParseCoverageGridProps>
-}) {
-  return (
-    <ArchiveCard title="Parse coverage" aside={null}>
-      <ParseCoverageLegend missing={false} />
-      <div className="@container">
-        <div className="grid gap-6 @2xl:grid-cols-2">
-          {grids.map((grid) => (
-            <div
-              key={grid.title}
-              className={cn(
-                "min-w-0",
-                grid.layout === "day" && "@2xl:col-span-2"
-              )}
-            >
-              <ParseCoverageGrid grid={grid} />
-            </div>
-          ))}
-        </div>
-      </div>
-    </ArchiveCard>
   )
 }

@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest"
 import type { StepConfig, WorkflowSteps } from "@workspace/server"
-import { Duration, Effect, Layer } from "effect"
+import { Cause, Duration, Effect, Exit, Layer } from "effect"
+import { TestClock } from "effect/testing"
 
 import { RunId } from "@/server/archive/run"
 import { kseiArchiveRun } from "@/server/ksei/archive-run"
@@ -36,12 +37,13 @@ const countingSteps = <R>(
     }),
 })
 
-const deepRun = (
+const deepBackfill = (
   ksei: FakeKsei,
   bucket: MemoryBucket,
   id: string,
   counts = new Map<string, number>(),
-  configs = new Map<string, StepConfig | undefined>()
+  configs = new Map<string, StepConfig | undefined>(),
+  startedAt = new Date("2026-11-14T03:00:00Z")
 ) =>
   kseiArchiveRun(
     countingSteps(
@@ -55,9 +57,20 @@ const deepRun = (
     {
       id: RunId.make(id),
       trigger: "deep",
-      startedAt: new Date("2026-11-14T03:00:00Z"),
+      startedAt,
     }
   )
+
+// A KSEI that lists and serves nothing.
+const kseiListingNothing = () => {
+  const ksei = fakeKsei()
+  for (const entries of Object.values(ksei.listings)) entries.length = 0
+  ksei.files.clear()
+  return ksei
+}
+
+const probeSteps = (names: Iterable<string>) =>
+  [...names].filter((name) => name.startsWith("probe:"))
 
 const serve = (ksei: FakeKsei, filename: string) =>
   ksei.files.set(
@@ -130,7 +143,7 @@ describe("a deep backfill", () => {
           serve(ksei, filename)
         const bucket = memoryBucket()
 
-        const result = yield* deepRun(ksei, bucket, "deep-1763089200000")
+        const result = yield* deepBackfill(ksei, bucket, "deep-1763089200000")
 
         const seeded = recordOf(bucket, SEEDED_BALANCEPOS)
         assert.isTrue(
@@ -193,11 +206,11 @@ describe("a deep backfill", () => {
         for (const held of ["2021-07", "2019-06", "2023-11"])
           assert.notInclude(notFound["securities-holdings"], held)
         assert.notInclude(notFound["securities-statistics"], "2023-01")
-        // Every month from November 2018 to 2023 but those held: the listing
-        // holds Nov and Dec 2023.
+        // Every month from November 2018 to October 2023, the last before
+        // the KSEI listing range, but those found.
         assert.strictEqual(notFound["securities-statistics"][0], "2018-11")
-        assert.strictEqual(notFound["securities-statistics"].length, 62 - 3)
-        assert.strictEqual(notFound["securities-holdings"].length, 62 - 4)
+        assert.strictEqual(notFound["securities-statistics"].length, 60 - 1)
+        assert.strictEqual(notFound["securities-holdings"].length, 60 - 2)
       }),
     30_000
   )
@@ -213,7 +226,7 @@ describe("a deep backfill", () => {
         const bucket = memoryBucket()
         const counts = new Map<string, number>()
 
-        const result = yield* deepRun(
+        const result = yield* deepBackfill(
           ksei,
           bucket,
           "deep-1763089200000",
@@ -250,6 +263,151 @@ describe("a deep backfill", () => {
     30_000
   )
 
+  // The KSEI listing range is the 36 months ending at the last ended month in
+  // WIB: `first` is its first month, `last` the month before it.
+  it.effect.each([
+    { startedAt: "2026-11-30T16:59:59Z", last: "2023-10", first: "2023-11" },
+    { startedAt: "2026-11-30T17:00:00Z", last: "2023-11", first: "2023-12" },
+    { startedAt: "2026-12-31T16:59:59Z", last: "2023-11", first: "2023-12" },
+    { startedAt: "2026-12-31T17:00:00Z", last: "2023-12", first: "2024-01" },
+    { startedAt: "2027-01-31T17:00:00Z", last: "2024-01", first: "2024-02" },
+  ])(
+    "started at $startedAt, probes up to $last and no month of the KSEI listing range",
+    ({ startedAt, last, first }) =>
+      Effect.gen(function* () {
+        const ksei = kseiListingNothing()
+        const counts = new Map<string, number>()
+
+        const { deep } = yield* deepBackfill(
+          ksei,
+          memoryBucket(),
+          "deep-1763089200000",
+          counts,
+          new Map(),
+          new Date(startedAt)
+        )
+
+        for (const months of Object.values(deep!.monthsNotFound)) {
+          assert.strictEqual(months[0], "2018-11")
+          assert.strictEqual(months.at(-1), last)
+        }
+        const heads = ksei.requests
+          .filter(({ method }) => method === "HEAD")
+          .map(({ url }) => url)
+        const inMonth = (month: string) =>
+          heads.filter((url) => url.includes(`Efek${month.replace("-", "")}`))
+        // Seven days: Statistik Efek under one name, Kepemilikan Efek two.
+        assert.strictEqual(inMonth(last).length, 7 + 14)
+        assert.deepStrictEqual(inMonth(first), [])
+        const years = probeSteps(counts.keys()).map((name) => name.slice(-4))
+        assert.strictEqual(years.sort().at(-1), last.slice(0, 4))
+      }),
+    30_000
+  )
+
+  it.effect(
+    "gives a kind and year with nothing to probe no step",
+    () =>
+      Effect.gen(function* () {
+        const ksei = kseiListingNothing()
+        // January to October 2023, all of 2023 before the listing range.
+        const seeded = WAYBACK_SEED.filter((name) =>
+          /^StatisEfek2023(?:0\d|10)/.test(name)
+        )
+        assert.strictEqual(seeded.length, 10)
+        // November and December 2018, found by probing.
+        for (const filename of [
+          ...seeded,
+          "BalanceposEfek20181130.zip",
+          "BalanceposEfek20181231.zip",
+        ])
+          serve(ksei, filename)
+        const bucket = memoryBucket()
+        const first = new Map<string, number>()
+        const second = new Map<string, number>()
+
+        yield* deepBackfill(ksei, bucket, "deep-1763089200000", first)
+        yield* deepBackfill(ksei, bucket, "deep-1763175600000", second)
+
+        // Held from the seed's files this same run stored.
+        assert.notInclude([...first.keys()], "probe:securities-statistics:2023")
+        assert.include([...first.keys()], "probe:securities-holdings:2018")
+        assert.deepStrictEqual(probeSteps(second.keys()).sort(), [
+          "probe:securities-holdings:2019",
+          "probe:securities-holdings:2020",
+          "probe:securities-holdings:2021",
+          "probe:securities-holdings:2022",
+          "probe:securities-holdings:2023",
+          "probe:securities-statistics:2018",
+          "probe:securities-statistics:2019",
+          "probe:securities-statistics:2020",
+          "probe:securities-statistics:2021",
+          "probe:securities-statistics:2022",
+        ])
+      }),
+    30_000
+  )
+
+  it.effect(
+    "replayed across a month's end, keeps the steps it started with",
+    () =>
+      Effect.gen(function* () {
+        const ksei = kseiListingNothing()
+        const steps = localSteps(
+          Layer.mergeAll(
+            ksei.layer,
+            memoryBucket().layer,
+            memoryArchiveDb().layer
+          )
+        )
+        // Each step's stored result, by name, as the Workflow runtime keeps
+        // it. The instance is evicted once, before its step `evictedAt`.
+        const stored = new Map<string, unknown>()
+        const invoke = (evictedAt?: string) =>
+          kseiArchiveRun(
+            {
+              do: (name, effect, config) =>
+                Effect.suspend(() => {
+                  if (stored.has(name))
+                    return Effect.succeed(stored.get(name) as never)
+                  if (name === evictedAt)
+                    return Effect.die(new Error("evicted"))
+                  return Effect.tap(steps.do(name, effect, config), (value) =>
+                    Effect.sync(() => stored.set(name, value))
+                  )
+                }),
+            },
+            {
+              id: RunId.make("deep-1801414740000"),
+              trigger: "deep",
+              startedAt,
+            }
+          )
+        // The last minute of January 2027 in WIB.
+        const startedAt = new Date("2027-01-31T16:59:00Z")
+        yield* TestClock.setTime(startedAt.getTime())
+
+        // Before any probe is planned, the worst case.
+        const first = yield* Effect.exit(invoke("seed"))
+        assert.isTrue(Exit.isFailure(first) && Cause.hasDies(first.cause))
+        // February, in which a new run would probe January 2024 too.
+        yield* TestClock.adjust("2 hours")
+        const second = yield* Effect.exit(
+          invoke("probe:securities-holdings:2021")
+        )
+        assert.isTrue(Exit.isFailure(second) && Cause.hasDies(second.cause))
+        const { deep } = yield* invoke()
+
+        assert.deepStrictEqual(
+          [...new Set(probeSteps(stored.keys()).map((name) => name.slice(-4)))],
+          ["2018", "2019", "2020", "2021", "2022", "2023"]
+        )
+        for (const months of Object.values(deep!.monthsNotFound))
+          assert.strictEqual(months.at(-1), "2023-12")
+      }),
+    30_000
+  )
+
   it.effect(
     "fetches nothing on a second run",
     () =>
@@ -258,11 +416,11 @@ describe("a deep backfill", () => {
         for (const filename of [SEEDED_STATIS, PROBED_BALANCEPOS])
           serve(ksei, filename)
         const bucket = memoryBucket()
-        const first = yield* deepRun(ksei, bucket, "deep-1763089200000")
+        const first = yield* deepBackfill(ksei, bucket, "deep-1763089200000")
         bucket.puts.length = 0
         ksei.requests.length = 0
 
-        const second = yield* deepRun(ksei, bucket, "deep-1763175600000")
+        const second = yield* deepBackfill(ksei, bucket, "deep-1763175600000")
 
         assert.deepStrictEqual(reportPuts(bucket), [])
         // No file is downloaded: every GET of a file is a seeded name KSEI
@@ -301,7 +459,7 @@ describe("a deep backfill", () => {
         const bucket = memoryBucket()
         const counts = new Map<string, number>()
 
-        const result = yield* deepRun(
+        const result = yield* deepBackfill(
           ksei,
           bucket,
           "deep-1763089200000",
@@ -337,7 +495,7 @@ describe("a deep backfill", () => {
         serve(ksei, PROBED_BALANCEPOS)
         const configs = new Map<string, StepConfig | undefined>()
 
-        yield* deepRun(
+        yield* deepBackfill(
           ksei,
           memoryBucket(),
           "deep-1763089200000",
@@ -365,8 +523,10 @@ describe("a deep backfill", () => {
           step.startsWith("probe:")
         ))
           assert.isAtLeast(timeoutOf(name) ?? 0, 42 * 8_000 + 120_000, name)
-        // `seed` and `summary` ask KSEI nothing.
+        // `seed`, `probes` and `summary` ask KSEI nothing.
         assert.isUndefined(configs.get("seed"))
+        assert.isTrue(configs.has("probes"))
+        assert.isUndefined(configs.get("probes"))
         assert.isUndefined(configs.get("summary"))
       }),
     30_000
@@ -383,7 +543,7 @@ describe("a deep backfill", () => {
         })
         const bucket = memoryBucket()
 
-        const result = yield* deepRun(ksei, bucket, "deep-1763089200000")
+        const result = yield* deepBackfill(ksei, bucket, "deep-1763089200000")
 
         assert.strictEqual(result.outcome, "partial")
         assert.deepStrictEqual(
@@ -415,7 +575,7 @@ describe("a deep backfill", () => {
         })
         const bucket = memoryBucket()
 
-        const result = yield* deepRun(ksei, bucket, "deep-1763089200000")
+        const result = yield* deepBackfill(ksei, bucket, "deep-1763089200000")
 
         assert.strictEqual(result.outcome, "partial")
         assert.deepStrictEqual(

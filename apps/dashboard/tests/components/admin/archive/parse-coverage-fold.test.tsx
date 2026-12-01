@@ -5,7 +5,7 @@ import { createRoot } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, test } from "vitest"
 
 import { DisclosureCoverageCard } from "@/components/admin/disclosures/coverage-card"
-import { ParseCoverageCard } from "@/components/admin/archive/parse-coverage-card"
+import { ParseCoverageGrid } from "@/components/admin/archive/parse-coverage-card"
 import type {
   DailyParseCoverage,
   ParseCoverage,
@@ -70,8 +70,8 @@ afterEach(() => act(() => root.unmount()))
 const renderDays = (parseCoverage: DailyParseCoverage) =>
   act<void>(() =>
     root.render(
-      <ParseCoverageCard
-        grids={[{ title: "Above 5%", layout: "day", parseCoverage }]}
+      <ParseCoverageGrid
+        grid={{ title: "Above 5%", layout: "day", parseCoverage }}
       />
     )
   )
@@ -191,15 +191,13 @@ describe("grid order", () => {
   const renderMonths = (newestFirst?: boolean) =>
     act<void>(() =>
       root.render(
-        <ParseCoverageCard
-          grids={[
-            {
-              title: "Investor type",
-              layout: "month",
-              parseCoverage: YEARS,
-              newestFirst,
-            },
-          ]}
+        <ParseCoverageGrid
+          grid={{
+            title: "Investor type",
+            layout: "month",
+            parseCoverage: YEARS,
+            newestFirst,
+          }}
         />
       )
     )
@@ -209,7 +207,7 @@ describe("grid order", () => {
     expect(rows()).toEqual(["2026", "2025"])
   })
 
-  test("lists the oldest year first otherwise, as on the KSEI archive page", async () => {
+  test("lists the oldest year first otherwise", async () => {
     await renderMonths()
     expect(rows()).toEqual(["2025", "2026"])
   })
