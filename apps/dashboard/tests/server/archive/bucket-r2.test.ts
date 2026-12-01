@@ -275,7 +275,11 @@ describe("the R2 archive bucket's streamed put", () => {
         ).pipe(Effect.provide(layer))
       )
       assert.strictEqual(failed, "reset")
-      assert.deepStrictEqual(writes, ["create staging/*", "abort"])
+      assert.deepStrictEqual(writes, [
+        "create staging/*",
+        "abort",
+        "delete staging/*",
+      ])
       assert.deepStrictEqual([...sizes], [])
     })
   )

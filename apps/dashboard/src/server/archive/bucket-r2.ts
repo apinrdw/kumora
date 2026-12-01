@@ -211,6 +211,7 @@ export const r2ArchiveBucket = (binding: (env: WorkerEnvShape) => R2Binding) =>
             // Started by the first full part; a body within one part is a
             // put.
             let upload: R2Upload | undefined
+            // Whether R2 answered that it completed the upload.
             let completed = false
             const uploaded: Array<R2UploadedPart> = []
             const uploadPart = Effect.fnUntraced(function* (
@@ -247,16 +248,25 @@ export const r2ArchiveBucket = (binding: (env: WorkerEnvShape) => R2Binding) =>
                 })
               return yield* putIfAbsent("copy", key, staged.body, metadata)
             })
-            // A body or write that fails, or a step cut off, aborts the
-            // upload, and a completed one is deleted whatever came of its
-            // copy, so no part of it is left behind.
+            // Whatever came of the upload, no part of it is left behind: its
+            // object is deleted, and one R2 never answered it completed is
+            // aborted first. R2 may have written that one's object too,
+            // when completing it failed here or was cut off.
             const discard = Effect.suspend(() => {
               const started = upload
               if (started === undefined) return Effect.void
-              return completed
-                ? attempt("delete", key, () => bucket.delete(staging))
-                : attempt("abortMultipartUpload", key, () => started.abort())
-            }).pipe(Effect.ignore)
+              const abort = completed
+                ? Effect.void
+                : attempt("abortMultipartUpload", key, () =>
+                    started.abort()
+                  ).pipe(Effect.ignore)
+              return abort.pipe(
+                Effect.andThen(
+                  attempt("delete", key, () => bucket.delete(staging))
+                ),
+                Effect.ignore
+              )
+            })
             return Effect.gen(function* () {
               const { rest, size } = yield* forEachPart(
                 body,
