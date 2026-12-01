@@ -446,11 +446,10 @@ describe("opening a run of the KSEI day log", () => {
     await show([archiveRun(AT, { trigger: "deep", probeFailureCount: 1 })])
     await click(/Deep backfill/)
     expect(terms().slice(1, 2)).toEqual(["Started by: An admin"])
-    expect(terms().slice(-5)).toEqual([
+    expect(terms().slice(-4)).toEqual([
       "Found from the seed: 1StatisEfek20230131.txt.zip",
       "Found by probing: 0",
-      "Securities statistics not found: 32019: 05, 072020: 03",
-      "Securities holdings not found: 0",
+      "Months not found: 3Securities statistics 2019: 05, 07Securities statistics 2020: 03",
       "Probes failed: 1Securities holdings 2021: timed out",
     ])
   })

@@ -61,6 +61,41 @@ function Filenames({
   )
 }
 
+// The probed months without a file, a row per kind and year:
+// "Securities statistics 2019: 05, 07".
+function MonthsNotFound({
+  monthsNotFound,
+}: {
+  monthsNotFound: DeepFinds["monthsNotFound"]
+}) {
+  const rows = KseiReportKind.literals.flatMap((kind) => {
+    const months = monthsNotFound[kind]
+    return [...new Set(months.map((month) => month.slice(0, 4)))].map(
+      (year) => ({
+        name: `${KIND_LABEL[kind]} ${year}`,
+        months: months.filter((month) => month.startsWith(year)),
+      })
+    )
+  })
+  return (
+    <Detail label="Months not found">
+      <Data>{rows.reduce((sum, { months }) => sum + months.length, 0)}</Data>
+      {rows.length > 0 && (
+        <NoteList label="Months not found">
+          {rows.map(({ name, months }) => (
+            <NoteItem key={name}>
+              <b className="font-semibold">{name}:</b>{" "}
+              <span className="font-data text-xs">
+                {months.map((month) => month.slice(5)).join(", ")}
+              </span>
+            </NoteItem>
+          ))}
+        </NoteList>
+      )}
+    </Detail>
+  )
+}
+
 function Finds({
   deep: { foundFromSeed, foundByProbing, monthsNotFound, probeFailures },
 }: {
@@ -70,29 +105,7 @@ function Finds({
     <>
       <Filenames label="Found from the seed" filenames={foundFromSeed} />
       <Filenames label="Found by probing" filenames={foundByProbing} />
-      {KseiReportKind.literals.map((kind) => {
-        const months = monthsNotFound[kind]
-        // A row per year: "2019: 05, 07".
-        const years = [...new Set(months.map((month) => month.slice(0, 4)))]
-        return (
-          <Detail key={kind} label={`${KIND_LABEL[kind]} not found`}>
-            <Data>{months.length}</Data>
-            {months.length > 0 && (
-              <NoteList label={`${KIND_LABEL[kind]} not found`} data>
-                {years.map((year) => (
-                  <NoteItem key={year}>
-                    {year}:{" "}
-                    {months
-                      .filter((month) => month.startsWith(year))
-                      .map((month) => month.slice(5))
-                      .join(", ")}
-                  </NoteItem>
-                ))}
-              </NoteList>
-            )}
-          </Detail>
-        )
-      })}
+      <MonthsNotFound monthsNotFound={monthsNotFound} />
       <Listed
         label="Probes failed"
         items={probeFailures.map(({ kind, year, message }) => ({
