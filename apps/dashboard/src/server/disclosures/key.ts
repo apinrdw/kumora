@@ -5,6 +5,9 @@
 //   disclosures/<key>/files/<path>           an attachment, once per path
 //   runs/                                    never written: ArchiveDb holds
 //                                            the runs from the first
+//   staging/<id>                             an attachment over 8 MiB, until
+//                                            it is copied to its key
+//                                            (../archive/bucket.ts)
 //
 // `<key>` is the disclosure key, URI-encoded (it holds slashes), and
 // `<path>` the attachment's path on IDX's site without its leading slash.

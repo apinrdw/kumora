@@ -3,22 +3,24 @@ import { Effect } from "effect"
 
 import { DayLogFilter } from "@/lib/day-log"
 import {
-  dayLogFilterOf,
-  dayLogSearch,
-  parseDayLogSearch,
-} from "@/lib/day-log-search"
+  logFilterOf,
+  logFilterSearch,
+  parseLogFilterSearch,
+} from "@/lib/log-filter-search"
 import { RunLogFilter } from "@/lib/disclosure-run-log"
 
-describe("the day log's search", () => {
+describe("a log's filter in its page's search", () => {
   it.effect("is its filter, and All without one", () =>
     Effect.gen(function* () {
       for (const filter of ["archive", "parse", "not-complete"] as const) {
-        const search = yield* parseDayLogSearch(DayLogFilter, { runs: filter })
+        const search = yield* parseLogFilterSearch(DayLogFilter, {
+          runs: filter,
+        })
         assert.deepStrictEqual(search, { runs: filter })
-        assert.deepStrictEqual(yield* dayLogSearch(filter), search)
-        assert.strictEqual(yield* dayLogFilterOf(search), filter)
+        assert.deepStrictEqual(yield* logFilterSearch(filter), search)
+        assert.strictEqual(yield* logFilterOf(search), filter)
       }
-      assert.strictEqual(yield* dayLogFilterOf({}), "all")
+      assert.strictEqual(yield* logFilterOf({}), "all")
     })
   )
 
@@ -32,7 +34,7 @@ describe("the day log's search", () => {
         { runs: ["parse"] },
         { other: "x" },
       ])
-        assert.deepStrictEqual(yield* parseDayLogSearch(DayLogFilter, raw), {
+        assert.deepStrictEqual(yield* parseLogFilterSearch(DayLogFilter, raw), {
           runs: undefined,
         })
     })
@@ -40,14 +42,14 @@ describe("the day log's search", () => {
 
   it.effect("keeps only the filters its log has", () =>
     Effect.gen(function* () {
-      const search = yield* parseDayLogSearch(RunLogFilter, {
+      const search = yield* parseLogFilterSearch(RunLogFilter, {
         runs: "not-complete",
       })
       assert.deepStrictEqual(search, { runs: "not-complete" })
-      assert.strictEqual(yield* dayLogFilterOf(search), "not-complete")
+      assert.strictEqual(yield* logFilterOf(search), "not-complete")
       for (const runs of ["archive", "parse", "all"])
         assert.deepStrictEqual(
-          yield* parseDayLogSearch(RunLogFilter, { runs }),
+          yield* parseLogFilterSearch(RunLogFilter, { runs }),
           {
             runs: undefined,
           }

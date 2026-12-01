@@ -21,10 +21,10 @@ import { ShareholdingDayLog } from "@/components/admin/shareholding/run-log"
 import { useSectorRun } from "@/components/admin/shareholding/sector-run"
 import { DayLogFilter } from "@/lib/day-log"
 import {
-  dayLogFilterOf,
-  dayLogSearch,
-  parseDayLogSearch,
-} from "@/lib/day-log-search"
+  logFilterOf,
+  logFilterSearch,
+  parseLogFilterSearch,
+} from "@/lib/log-filter-search"
 import { shareholdingArchiveFn } from "@/server/admin/shareholding.functions"
 import {
   KIND_LABEL,
@@ -42,7 +42,7 @@ export const Route = createFileRoute("/_app/admin/shareholding")({
   },
   // No loaderDeps: the filter narrows the runs already read.
   validateSearch: (raw: Record<string, unknown>) =>
-    Effect.runSync(parseDayLogSearch(DayLogFilter, raw)),
+    Effect.runSync(parseLogFilterSearch(DayLogFilter, raw)),
   loader: () => runLoader(loadPage),
   head: () => ({ meta: [{ title: "Shareholding archive · KUMORA Terminal" }] }),
   component: ShareholdingPage,
@@ -144,10 +144,10 @@ function ShareholdingPage() {
             runs={archive.loggedRuns}
             scheduled={archive.scheduledRuns}
             now={now}
-            filter={Effect.runSync(dayLogFilterOf(search))}
+            filter={Effect.runSync(logFilterOf(search))}
             onFilter={(filter) =>
               void navigate({
-                search: Effect.runSync(dayLogSearch(filter)),
+                search: Effect.runSync(logFilterSearch(filter)),
                 replace: true,
                 resetScroll: false,
               })

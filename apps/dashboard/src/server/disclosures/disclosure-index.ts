@@ -261,22 +261,32 @@ export const waitingCount = Effect.fnUntraced(function* (
   return row?.waiting ?? 0
 })
 
+// A row when the attachment is stored, none otherwise.
+const storedStatement = (attachment: WaitingAttachment): Statement => ({
+  sql:
+    "SELECT 1 AS stored FROM disclosure_attachment WHERE disclosure_key = ? " +
+    "AND path = ? AND stored_at IS NOT NULL",
+  params: [attachment.disclosure, attachment.path],
+})
+
 // Whether the attachment is stored already.
 export const isAttachmentStored = Effect.fnUntraced(function* (
   attachment: WaitingAttachment
 ) {
-  const rows = yield* queryRows(Schema.Struct({ stored: Schema.Number }), {
-    sql:
-      "SELECT 1 AS stored FROM disclosure_attachment WHERE disclosure_key = ? " +
-      "AND path = ? AND stored_at IS NOT NULL",
-    params: [attachment.disclosure, attachment.path],
-  })
+  const rows = yield* queryRows(
+    Schema.Struct({ stored: Schema.Number }),
+    storedStatement(attachment)
+  )
   return rows.length > 0
 })
 
-// Records the file stored. It clears the attachment's failures of both
-// kinds and, as an admin may retry an unavailable one, that it was
-// unavailable.
+// Records the file stored, unless it is recorded stored already: of the
+// writers that store one file at once, the first's record stays, as its
+// object does. It clears the attachment's failures of both kinds and, as an
+// admin may retry an unavailable one, that it was unavailable.
+// Decision: a stored disclosure version or attachment is never fetched again
+// (apps/dashboard/docs/adr/0137-a-stored-disclosure-is-never-fetched-again.md)
+//
 // Decision: an attachment whose failures span 7 days is unavailable
 // (apps/dashboard/docs/adr/0139-an-attachment-failing-for-7-days-is-unavailable.md)
 //
@@ -293,7 +303,7 @@ export const markAttachmentStored = Effect.fnUntraced(function* (
         "UPDATE disclosure_attachment SET stored_at = ?, bytes = ?, " +
         "first_failed_at = NULL, last_error = NULL, unavailable_at = NULL, " +
         "storage_first_failed_at = NULL, storage_error = NULL " +
-        "WHERE disclosure_key = ? AND path = ?",
+        "WHERE disclosure_key = ? AND path = ? AND stored_at IS NULL",
       params: [storedAt, bytes, attachment.disclosure, attachment.path],
     },
   ])
@@ -402,7 +412,9 @@ export const unavailableAttachmentRead = (attachment: WaitingAttachment) =>
 
 // Records a failed download: when the first was, and the last's message.
 // A failure UNAVAILABLE_AFTER or more after the first makes it unavailable;
-// one already unavailable stays so since the first time.
+// one already unavailable stays so since the first time. A stored
+// attachment is left as it is, and answers true: another writer stored the
+// file while this one failed, and one batch says so with the record.
 // Decision: an attachment whose failures span 7 days is unavailable
 // (apps/dashboard/docs/adr/0139-an-attachment-failing-for-7-days-is-unavailable.md)
 export const markAttachmentFailed = Effect.fnUntraced(function* (
@@ -415,7 +427,7 @@ export const markAttachmentFailed = Effect.fnUntraced(function* (
   const since = DateTime.formatIso(
     DateTime.subtractDuration(DateTime.makeUnsafe(failedAt), UNAVAILABLE_AFTER)
   )
-  yield* (yield* ArchiveDb).batch([
+  const [, stored = []] = yield* (yield* ArchiveDb).batch([
     {
       sql:
         "UPDATE disclosure_attachment SET " +
@@ -432,7 +444,9 @@ export const markAttachmentFailed = Effect.fnUntraced(function* (
         attachment.path,
       ],
     },
+    storedStatement(attachment),
   ])
+  return stored.length > 0
 })
 
 // Records that a waiting attachment failed to be stored: when that first
