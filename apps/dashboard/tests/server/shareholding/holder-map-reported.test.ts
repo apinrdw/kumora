@@ -392,29 +392,37 @@ describe("Holder map, one one-word owner in two stocks", () => {
 })
 
 describe("Holder map, an owner a repeat block folds", () => {
+  // A block of CNTH on the day, its shares in one account of `account`'s.
+  const block = (
+    { holdings: { database } }: Parsed,
+    no: number,
+    name: string,
+    holder: string,
+    account: string,
+    shares: number
+  ) => {
+    database
+      .prepare(
+        `INSERT INTO above_5_holder VALUES ('2026-11-20', 'CNTH', ?,
+          'CONTOH TBK', ?, ?, ?, ?)`
+      )
+      .run(no, name, holder, shares, shares)
+    database
+      .prepare(
+        `INSERT INTO above_5_account VALUES ('2026-11-20', 'CNTH', ?, 1,
+          'PT CUSTODIAN', ?, 'local', NULL, NULL, ?)`
+      )
+      .run(no, account, shares)
+  }
+
   // Beta's block of CNTH repeats Alpha's, so Beta is Alpha there.
   const folded = Effect.gen(function* () {
     const w = yield* parsed(
       ["CNTH", yield* naming("Beta Contoh")],
       ["TRUE", yield* naming("Beta Contoh")]
     )
-    for (const [no, name, holder] of [
-      [1, "PT ALPHA CONTOH", "ALPHA CONTOH"],
-      [2, "BETA CONTOH", "BETA CONTOH"],
-    ] as const) {
-      w.holdings.database
-        .prepare(
-          `INSERT INTO above_5_holder VALUES ('2026-11-20', 'CNTH', ?,
-            'CONTOH TBK', ?, ?, 1000, 1000)`
-        )
-        .run(no, name, holder)
-      w.holdings.database
-        .prepare(
-          `INSERT INTO above_5_account VALUES ('2026-11-20', 'CNTH', ?, 1,
-            'PT CUSTODIAN', 'PT ALPHA CONTOH', 'local', NULL, NULL, 1000)`
-        )
-        .run(no)
-    }
+    block(w, 1, "PT ALPHA CONTOH", "ALPHA CONTOH", "PT ALPHA CONTOH", 1000)
+    block(w, 2, "BETA CONTOH", "BETA CONTOH", "PT ALPHA CONTOH", 1000)
     return w
   })
 
@@ -441,6 +449,36 @@ describe("Holder map, an owner a repeat block folds", () => {
         "CNTH",
         "holder and owner ALPHA CONTOH",
         "owner BETA CONTOH",
+      ])
+    })
+  )
+
+  it.effect("is the largest of several it repeats, wherever it is read", () =>
+    Effect.gen(function* () {
+      const w = yield* parsed(["CNTH", yield* naming("Beta Contoh")])
+      let no = 0
+      for (const [name, shares] of [
+        ["ALPHA CONTOH", 600],
+        ["GAMMA CONTOH", 1000],
+        ["OMEGA CONTOH", 500],
+      ] as const) {
+        block(w, ++no, name, name, name, shares)
+        block(w, ++no, "BETA CONTOH", "BETA CONTOH", name, shares)
+      }
+      const gamma = key("GAMMA CONTOH")
+      const { owners } = yield* focusOf(w, { stock: code("CNTH") })
+      assert.deepStrictEqual(
+        owners?.owners.map((owner) => owner.key),
+        [gamma]
+      )
+      assert.deepStrictEqual(reported(yield* focusOf(w, { holder: gamma })), [
+        ["CNTH", gamma],
+      ])
+      assert.deepStrictEqual(yield* found(w, "contoh"), [
+        "CNTH",
+        "holder ALPHA CONTOH",
+        "holder and owner GAMMA CONTOH",
+        "holder OMEGA CONTOH",
       ])
     })
   )
