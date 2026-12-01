@@ -1024,7 +1024,7 @@ describe("a disclosure run", () => {
       Effect.gen(function* () {
         const { idx, db, run } = world()
         seedWaiting(db, "2024-06-01", RETRIES_PER_RUN + 1, FAILED_AT)
-        seedWaiting(db, "2024-05-31", RETRIES_PER_RUN + 1, null)
+        seedWaiting(db, "2024-05-31", RETRIES_PER_RUN + 10, null)
         // One of them failed to be downloaded too: it counts once, as a
         // storing that failed.
         const storing = db.database.prepare(
