@@ -22,7 +22,11 @@ import { mountAt } from "../../../support/render-at.tsx"
 const { start } = vi.hoisted(() => ({
   start: vi.fn<() => Promise<{ readonly id: string }>>(),
 }))
-vi.mock("@/server/admin/ksei.functions", () => ({ deepBackfillKseiFn: start }))
+vi.mock("@/server/admin/ksei.functions", () => ({
+  deepBackfillKseiFn: start,
+  parseKseiNowFn: start,
+  runKseiNowFn: start,
+}))
 
 // React's `act` warns outside a test environment that declares itself, and
 // ui-sdk only warns of a broken pattern unless strict.

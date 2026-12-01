@@ -31,7 +31,6 @@ import {
 } from "../archive/page-read.ts"
 import {
   lastRecordedRead,
-  lastRunRead,
   lastRunsRead,
   runRead,
   scheduledRun,
@@ -166,7 +165,6 @@ export const parseRunsOf = <Self, Coverage>(kind: {
     return result
   })
 
-  const lastRun = lastRunRead(source)
   const lastRuns = lastRunsRead(source)
 
   return {
@@ -208,12 +206,7 @@ export const parseRunsOf = <Self, Coverage>(kind: {
         })
       )
     }),
-    // The last run, for the admin page: undefined before any run.
-    last: {
-      ...lastRun,
-      read: (rows: ReadonlyArray<Rows>) => onWorkflow(lastRun.read(rows)),
-    },
-    // The last run and the last finished one.
+    // The last run and the last finished one, for the admin page.
     lastRuns: {
       ...lastRuns,
       read: (rows: ReadonlyArray<Rows>) => onWorkflow(lastRuns.read(rows)),

@@ -1,7 +1,7 @@
-// The KSEI archive's admin page, /admin/ksei: the last KSEI archive run,
-// Run now and Deep backfill, the last KSEI parse run and Parse now, the
-// day log's runs, the KSEI coverage with the parse coverage in it, the last deep
-// run and the totals (spec apinrdw/kumora#836).
+// The KSEI archive's admin page, /admin/ksei: the KSEI archive status, the
+// last KSEI archive run, Run now and Deep backfill, the last KSEI parse run
+// and Parse now, the day log's runs, the KSEI coverage with the parse coverage
+// in it, the last deep run and the totals (spec apinrdw/kumora#836).
 import { Conflict, NotFound } from "@workspace/server"
 import { DateTime, Effect } from "effect"
 
@@ -13,6 +13,7 @@ import {
 import { readPage } from "@/server/archive/page-read"
 import { dailyRunIdAt } from "@/server/archive/run"
 import type { Action } from "@/server/auth/policy"
+import { kseiArchiveStatus } from "@/server/ksei/archive-status"
 import { kseiCoverage } from "@/server/ksei/coverage"
 import { parseNow } from "@/server/admin/parse-now"
 import { timePart } from "@/server/admin/part-timing"
@@ -27,11 +28,10 @@ import type { KseiTrigger } from "@/server/ksei/run-result"
 import {
   kseiRunById,
   lastKseiDeepRuns,
-  lastKseiRun,
+  lastKseiRuns,
   recentKseiRuns,
   startKseiRun,
 } from "@/server/ksei/runs"
-import { nextKseiParseRun, nextKseiRun } from "@/server/ksei/schedule"
 
 const KSEI_PATH = "/admin/ksei" satisfies keyof FileRoutesByFullPath
 
@@ -51,24 +51,33 @@ export const kseiArchivePage = Effect.fn("kseiArchivePage")(function* (
   const now = yield* DateTime.now
   const read = yield* readPage(
     {
-      lastRun: lastKseiRun,
+      lastRun: lastKseiRuns,
       recentRuns: recentKseiRuns(now),
       recentParseRuns: kseiParseRuns.recent(now),
       reportIndex: kseiReportIndex,
       lastDeepRun: lastKseiDeepRuns,
-      lastParseRun: kseiParseRuns.last,
+      lastParseRun: kseiParseRuns.lastRuns,
       parseCoverage: kseiParseRuns.parseCoverage,
     },
     timed
   ).pipe(timed("reads"), importingAsConflict)
   const { withFinds, ended } = read.lastDeepRun
+  const coverage = yield* kseiCoverage(
+    read.reportIndex.versions,
+    read.parseCoverage,
+    withFinds,
+    now
+  ).pipe(timed("coverage"))
   return {
-    lastRun: read.lastRun,
-    nextRun: (yield* nextKseiRun(DateTime.toDateUtc(now))).toISOString(),
-    lastParseRun: read.lastParseRun,
-    nextParseRun: (yield* nextKseiParseRun(
-      DateTime.toDateUtc(now)
-    )).toISOString(),
+    status: yield* kseiArchiveStatus({
+      archiveRuns: read.lastRun,
+      parseRuns: read.lastParseRun,
+      coverage,
+      reports: read.reportIndex.totals.reports,
+      now,
+    }),
+    lastRun: read.lastRun.last,
+    lastParseRun: read.lastParseRun.last,
     now: DateTime.formatIso(now),
     recentRuns: yield* kseiLoggedRuns(read.recentRuns, read.recentParseRuns),
     totals: read.reportIndex.totals,
@@ -82,12 +91,7 @@ export const kseiArchivePage = Effect.fn("kseiArchivePage")(function* (
       finishedAt: ended.finishedAt,
       outcome: ended.outcome,
     },
-    coverage: yield* kseiCoverage(
-      read.reportIndex.versions,
-      read.parseCoverage,
-      withFinds,
-      now
-    ).pipe(timed("coverage")),
+    coverage,
   }
 })
 

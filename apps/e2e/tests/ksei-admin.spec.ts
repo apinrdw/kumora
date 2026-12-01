@@ -1,4 +1,4 @@
-import type { Locator, Page } from "@playwright/test"
+import type { Page } from "@playwright/test"
 
 import { expect, test } from "../support/test"
 
@@ -64,6 +64,7 @@ const DEEP: SeededKseiRun = {
   trigger: "deep",
   startedAt: "2026-11-14T03:00:00.000Z",
   finishedAt: "2026-11-14T03:42:00.000Z",
+  outcome: "partial",
   reportsAdded: 3,
   newVersions: 0,
   md5Mismatches: [],
@@ -74,7 +75,9 @@ const DEEP: SeededKseiRun = {
       "securities-statistics": ["2019-05", "2019-07", "2020-03"],
       "securities-holdings": [],
     },
-    probeFailures: [],
+    probeFailures: [
+      { kind: "securities-holdings", year: 2021, message: "timed out" },
+    ],
   },
 }
 
@@ -93,20 +96,17 @@ const runAgo = (ago: number, run: Partial<SeededKseiRun>): SeededKseiRun => {
   }
 }
 
-const lastRunCard = (page: Page) =>
-  page.getByRole("region", { name: /Last KSEI archive run/ })
+const archiveJob = (page: Page) =>
+  page.getByRole("region", { name: "Archive run", exact: true })
 
-const parseRunCard = (page: Page) =>
-  page.getByRole("region", { name: /Last parse run/ })
+const parseJob = (page: Page) =>
+  page.getByRole("region", { name: "Parse run", exact: true })
 
-// A count on the card, by its label: the dt and dd pair in the counts' dl.
-const stat = (card: Locator, label: string) =>
-  card
-    .locator("dl > div")
-    .filter({
-      has: card.page().getByRole("term").getByText(label, { exact: true }),
-    })
-    .getByRole("definition")
+const needsAttention = (page: Page) =>
+  page.getByRole("region", { name: "Needs attention" })
+
+const status = (page: Page, state: string) =>
+  page.getByRole("main").getByText(state, { exact: true })
 
 const wall = (page: Page) =>
   page.getByRole("region", { name: "Months since November 2018" })
@@ -164,6 +164,19 @@ test.describe("a member", () => {
 // deep backfill come first, DEEP and the wall's own deep run after.
 test.describe.serial("an admin's KSEI archive", () => {
   test.use({ storageState: ADMIN.storageState })
+
+  test("an empty archive shows Nothing archived with Run now", async ({
+    page,
+  }) => {
+    await page.goto(KSEI)
+    await expect(status(page, "Nothing archived")).toBeVisible()
+    const main = page.getByRole("main")
+    await expect(main).toContainText("Run now stores the reports KSEI lists.")
+    await expect(main).toContainText("No KSEI report is archived yet.")
+    const runNow = main.getByRole("button", { name: "Run now Archive run" })
+    await expect(runNow).toHaveCount(2)
+    await expect(runNow.first()).toBeEnabled()
+  })
 
   test("the footer line gives the reports and their size", async ({ page }) => {
     const statistics = "securities-statistics"
@@ -299,7 +312,9 @@ test.describe.serial("an admin's KSEI archive", () => {
     expect(wide.height).toBeGreaterThan(desktop.height)
   })
 
-  test("a complete run shows its pill, times and counts", async ({ page }) => {
+  test("a complete run shows in its job, and needs no attention for an MD5 that differs", async ({
+    page,
+  }) => {
     await seedLatestKseiRun(COMPLETE)
     await page.goto(DASHBOARD)
     await page.getByRole("link", { name: "KSEI archive" }).click()
@@ -308,24 +323,24 @@ test.describe.serial("an admin's KSEI archive", () => {
     await expect(
       page.getByRole("heading", { name: "KSEI archive", level: 1 })
     ).toBeVisible()
-    const card = lastRunCard(page)
-    await expect(card).toContainText("Complete")
-    await expect(card).toContainText("Started Nov 14, 10:00 WIB")
-    await expect(card).toContainText("took 1 min 12 s")
-    await expect(card).toContainText(COMPLETE.id)
-    await expect(stat(card, "Reports added")).toHaveText("2")
-    await expect(stat(card, "New versions")).toHaveText("1")
-    await expect(stat(card, "Reports checked")).toHaveText("70")
-    await expect(stat(card, "Not stored")).toHaveText("0")
-    await expect(stat(card, "MD5 mismatches")).toHaveText("1")
-    await expect(
-      card.getByRole("list", { name: "MD5 mismatches" }).getByRole("listitem")
-    ).toHaveText(["BalanceposEfek20260930.zip"])
-    await expect(card).toContainText(
-      /Production runs at 10:00 WIB\. Next: \w{3} \d{2}, 10:00 WIB\./
+    // March 2019's seeded holdings aren't parsed yet.
+    await expect(status(page, "Waiting")).toBeVisible()
+    await expect(page.getByRole("main")).toContainText(
+      "March 2019's holdings are stale or not parsed yet. Parse now takes them."
     )
-    await expect(card.getByRole("button", { name: "Run now" })).toBeEnabled()
-    await expect(card).not.toContainText("Deep backfill:")
+    await expect(needsAttention(page)).toHaveCount(0)
+    const job = archiveJob(page)
+    await expect(job).toContainText(/Complete\s*Nov 14, 10:00 WIB\s*70 checked/)
+    await expect(
+      job.getByRole("button", { name: "Run now Archive run" })
+    ).toBeEnabled()
+    await expect(parseJob(page)).toContainText("Never")
+    // The two jobs are side by side.
+    const [archive, parse] = await Promise.all([
+      job.boundingBox(),
+      parseJob(page).boundingBox(),
+    ])
+    expect(archive?.y).toBe(parse?.y)
   })
 
   test("Deep backfill asks before it starts", async ({ page }) => {
@@ -341,68 +356,68 @@ test.describe.serial("an admin's KSEI archive", () => {
     await expect(wall(page)).not.toContainText("Started deep-")
   })
 
-  test("a deep run shows what it found and the months not found", async ({
+  test("a partial Deep backfill lists its failed probe and offers Deep backfill", async ({
     page,
   }) => {
     await seedLatestKseiRun(DEEP)
     await page.goto(KSEI)
-    const card = lastRunCard(page)
-    await expect(
-      page.getByRole("region", { name: /Last KSEI archive run.*Deep backfill/ })
-    ).toBeVisible()
-    const summary = card.getByText(
-      "Deep backfill: 2 reports from the seed, 1 report by probing, 3 months not found."
+    await expect(archiveJob(page)).toContainText(
+      /Partial\s*Nov 14, 10:00 WIB\s*Deep backfill/
     )
-    await expect(
-      card.getByRole("list", { name: "Found from the seed" })
-    ).toBeHidden()
-    await summary.click()
-    await expect(
-      card
-        .getByRole("list", { name: "Found from the seed" })
-        .getByRole("listitem")
-    ).toHaveText(["StatisEfek20230131.txt.zip", "BalanceposEfek20210730.zip"])
-    await expect(
-      card.getByRole("list", { name: "Found by probing" }).getByRole("listitem")
-    ).toHaveText(["BalanceposEfek20190628.zip"])
-    await expect(
-      card
-        .getByRole("list", { name: "Securities statistics months not found" })
-        .getByRole("listitem")
-    ).toHaveText(["2019: 05, 07", "2020: 03"])
-    await expect(card).toContainText("Securities holdings: 0 months not found.")
+    const item = needsAttention(page).getByRole("listitem").first()
+    await expect(item).toContainText("The Deep backfill was partial")
+    await expect(item.getByRole("list", { name: "Probes failed" })).toHaveText(
+      "Securities holdings 2021: timed out"
+    )
+    await item.getByRole("button", { name: "Deep backfill" }).click()
+    const dialog = page.getByRole("dialog", { name: "Start a deep backfill?" })
+    await dialog.getByRole("button", { name: "Cancel" }).click()
+    await expect(item).not.toContainText("Started deep-")
   })
 
-  test("a partial run names the listing it couldn't read and the files not stored", async ({
+  test("a partial run lists the listing it couldn't read and the files not stored", async ({
     page,
   }) => {
     await seedLatestKseiRun(PARTIAL)
     await page.goto(KSEI)
-    const card = lastRunCard(page)
-    await expect(card).toContainText("Partial")
-    await expect(stat(card, "Not stored")).toHaveText("1")
+    await expect(status(page, "Needs attention").first()).toBeVisible()
+    await expect(page.getByRole("main")).toContainText("1 thing to look at.")
+    await expect(archiveJob(page)).toContainText("Partial")
+    const item = needsAttention(page).getByRole("listitem").first()
+    await expect(item).toContainText("The archive run was partial")
     await expect(
-      card.getByRole("list", { name: "Listings not read" })
+      item.getByRole("list", { name: "Listings not read" })
     ).toHaveText(`Securities holdings: ${LISTING_ERROR}`)
-    await expect(card).toContainText(
+    await expect(item).toContainText(
       "1 report could not be stored. The next run retries it."
     )
     await expect(
-      card.getByRole("list", { name: "Not stored" }).getByRole("listitem")
+      item.getByRole("list", { name: "Not stored" }).getByRole("listitem")
     ).toHaveText(["StatisEfek20261030.txt.zip"])
+    await expect(
+      item.getByRole("button", { name: "Run now Archive run" })
+    ).toBeEnabled()
+
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(item).toBeVisible()
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth)
+    ).toBeLessThanOrEqual(390)
   })
 
   test("a failed run shows its error", async ({ page }) => {
     await seedLatestKseiRun(FAILED)
     await page.goto(KSEI)
-    const alert = lastRunCard(page).getByRole("alert")
-    await expect(lastRunCard(page)).toContainText("Failed")
-    await expect(alert).toContainText(`Run failed: ${FAILED.error}`)
+    await expect(archiveJob(page)).toContainText("Failed")
+    const item = needsAttention(page).getByRole("listitem").first()
+    await expect(item).toContainText("The archive run failed")
+    await expect(item).toContainText(FAILED.error ?? "")
   })
 
-  test("Run now is disabled while the latest run is running", async ({
+  test("a problem stays listed and Run now is disabled while a rerun is running", async ({
     page,
   }) => {
+    await seedKseiRun(runAgo(120_000, { outcome: "failed", error: "KSEI 405" }))
     // In progress only while its start is within START_WINDOW_MS: the Test
     // stage holds no Workflow instance for it.
     await seedLatestKseiRun(
@@ -416,10 +431,19 @@ test.describe.serial("an admin's KSEI archive", () => {
       })
     )
     await page.goto(KSEI)
-    const card = lastRunCard(page)
-    await expect(card).toContainText("Running")
-    await expect(card).toContainText("A run is in progress")
-    await expect(card.getByRole("button", { name: "Run now" })).toBeDisabled()
+    await expect(page.getByRole("main")).toContainText(
+      "1 thing to look at. An archive run is in progress."
+    )
+    const item = needsAttention(page).getByRole("listitem").first()
+    await expect(item).toContainText("KSEI 405")
+    const job = archiveJob(page)
+    await expect(job).toContainText(/Running.*Running for/)
+    for (const place of [job, item]) {
+      await expect(place).toContainText("A run is in progress")
+      await expect(
+        place.getByRole("button", { name: "Run now Archive run" })
+      ).toBeDisabled()
+    }
     await expect(deepBackfill(page)).toBeDisabled()
   })
 
@@ -450,7 +474,7 @@ test.describe.serial("an admin's KSEI archive", () => {
 
     await page.goto(KSEI)
     await expect(wall(page)).toContainText(
-      /Last Deep backfill ended .* WIB\s*Complete/
+      /Last Deep backfill ended .* WIB\s*Partial/
     )
     await expectStates(page, "November 2018", "Held", NEVER)
     await expectStates(page, "December 2018", "Not found", NEVER)
@@ -494,25 +518,21 @@ test.describe.serial("an admin's KSEI archive", () => {
     await seedKseiHoldingsFixture("BalanceposEfek20261030.zip")
 
     await page.goto(KSEI)
-    const card = parseRunCard(page)
-    await expect(card).toContainText("No KSEI parse run has happened yet.")
-    await expect(card).toContainText(
-      /Production runs at 11:00 WIB\. Next: \w{3} \d{2}, 11:00 WIB\./
-    )
-    await card.getByRole("button", { name: "Parse now" }).click()
-    await expect(card).toContainText(/Started admin-\d+\./)
+    const job = parseJob(page)
+    await expect(job).toContainText("Never")
+    await job.getByRole("button", { name: "Parse now Parse run" }).click()
+    await expect(job).toContainText(/Started admin-\d+\./)
 
     // The run ends on its own; the page shows it once reloaded.
     await expect(async () => {
       await page.reload()
-      await expect(parseRunCard(page)).toContainText("Complete", {
-        timeout: 1000,
-      })
+      await expect(job).toContainText("Complete", { timeout: 1000 })
     }).toPass({ timeout: 30_000 })
-    await expect(stat(parseRunCard(page), "Months parsed")).toHaveText("2")
-    await expect(stat(parseRunCard(page), "Parse failures")).toHaveText("0")
+    await expect(page.getByRole("region", { name: "Day log" })).toContainText(
+      "Parsed 2 months"
+    )
     await expect(
-      parseRunCard(page).getByRole("button", { name: "Parse now" })
+      job.getByRole("button", { name: "Parse now Parse run" })
     ).toBeEnabled()
 
     // Stale when stocks.spec.ts's seed, which holds both months under its own
