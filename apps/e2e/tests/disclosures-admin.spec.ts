@@ -960,6 +960,23 @@ test.describe("an admin's disclosure run history", () => {
     await expect(rowOf(log, BUDGET)).toHaveCount(0)
     await expect(day).toHaveCount(0)
     await expect(rowOf(log, OLDER)).toHaveCount(0)
+
+    // The filter is in the URL, so a reload and Show 30 days keep it.
+    await expect(page).toHaveURL(`${DISCLOSURES}?runs=not-complete`)
+    await page.reload()
+    const filter = log.getByRole("button", { name: "Not complete" })
+    await expect(filter).toHaveAttribute("aria-pressed", "true")
+    await expect(rowOf(log, PROBLEM)).toBeVisible()
+    await expect(rowOf(log, BUDGET)).toHaveCount(0)
+    // Until the page hydrates a press does nothing.
+    await expect(async () => {
+      await log.getByRole("button", { name: "Show 30 days" }).click()
+      await expect(log.getByRole("status")).toHaveText("The past 30 days.", {
+        timeout: 500,
+      })
+    }).toPass()
+    await expect(filter).toHaveAttribute("aria-pressed", "true")
+    await expect(page).toHaveURL(`${DISCLOSURES}?runs=not-complete`)
   })
 
   test("Show 30 days reads the older runs, and again after a failure", async ({

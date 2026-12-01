@@ -6,6 +6,7 @@ import {
   dayLogSearch,
   parseDayLogSearch,
 } from "@/lib/day-log-search"
+import { RunLogFilter } from "@/lib/disclosure-run-log"
 
 describe("the day log's search", () => {
   it.effect("is its filter, and All without one", () =>
@@ -33,6 +34,23 @@ describe("the day log's search", () => {
         assert.deepStrictEqual(yield* parseDayLogSearch(raw), {
           runs: undefined,
         })
+    })
+  )
+
+  it.effect("keeps only the filters its log has", () =>
+    Effect.gen(function* () {
+      const search = yield* parseDayLogSearch(RunLogFilter, {
+        runs: "not-complete",
+      })
+      assert.deepStrictEqual(search, { runs: "not-complete" })
+      assert.strictEqual(yield* dayLogFilterOf(search), "not-complete")
+      for (const runs of ["archive", "parse", "all"])
+        assert.deepStrictEqual(
+          yield* parseDayLogSearch(RunLogFilter, { runs }),
+          {
+            runs: undefined,
+          }
+        )
     })
   )
 })
