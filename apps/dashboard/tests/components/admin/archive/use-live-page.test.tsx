@@ -5,7 +5,11 @@ import { act, useEffect, useRef, useState } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 
-import { useLivePage } from "@/components/admin/archive/use-live-page"
+import {
+  type NextRun,
+  useLivePage,
+} from "@/components/admin/archive/use-live-page"
+import { nextDisclosureRun } from "@/server/disclosures/schedule"
 
 // React's `act` warns outside a test environment that declares itself.
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
@@ -61,7 +65,7 @@ afterEach(async () => {
 // What the route's loader reads next, as after a run starts.
 let reload = (_: Page) => {}
 
-function Harness({ first }: { first: Page }) {
+function Harness({ first, nextRun }: { first: Page; nextRun?: NextRun }) {
   const [loaded, setLoaded] = useState(first)
   useEffect(() => {
     reload = setLoaded
@@ -70,6 +74,7 @@ function Harness({ first }: { first: Page }) {
   const page = useLivePage(loaded, {
     inProgress: ({ running }) => running,
     unrecorded: ({ unrecorded }) => unrecorded === true,
+    nextRun: () => nextRun,
     load,
     landing: heading,
   })
@@ -87,8 +92,8 @@ function Harness({ first }: { first: Page }) {
   )
 }
 
-const show = (first: Page) =>
-  act(async () => root.render(<Harness first={first} />))
+const show = (first: Page, nextRun?: NextRun) =>
+  act(async () => root.render(<Harness first={first} nextRun={nextRun} />))
 // Just past the 5 seconds, as a refresh takes some of the time itself.
 const INTERVAL = 5_100
 const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
@@ -275,5 +280,111 @@ describe("the live page", () => {
     read.mockResolvedValueOnce(at(15, true, []))
     await pass(INTERVAL)
     expect(document.activeElement).toBe(container.querySelector("h1"))
+  })
+})
+
+describe("the live page of an archive whose schedule runs each quarter hour", () => {
+  // 14 minutes before the 15:15 run.
+  beforeEach(() => vi.setSystemTime("2026-12-01T15:01:00.000Z"))
+  const MINUTE = 60_000
+  const showScheduled = (first: Page) => show(first, nextDisclosureRun)
+
+  test("refreshes once shortly after each, and not before", async () => {
+    read.mockResolvedValue(at(20, false))
+    await showScheduled(at(0, false))
+    await pass(14 * MINUTE + 20_000)
+    expect(read).not.toHaveBeenCalled()
+    await pass(40_000)
+    expect(read).toHaveBeenCalledOnce()
+    expect(shown()).toBe("20")
+    await pass(14 * MINUTE)
+    expect(read).toHaveBeenCalledOnce()
+    await pass(MINUTE)
+    expect(read).toHaveBeenCalledTimes(2)
+  })
+
+  test("follows the run it finds to its end, then waits for the next", async () => {
+    read.mockResolvedValueOnce(at(20, true))
+    await showScheduled(at(0, false))
+    await pass(15 * MINUTE)
+    expect(shown()).toBe("20")
+    const found = read.mock.calls.length
+    read.mockResolvedValueOnce(at(25, false))
+    await pass(INTERVAL)
+    expect(shown()).toBe("25")
+    await pass(10 * MINUTE)
+    expect(read).toHaveBeenCalledTimes(found + 1)
+    read.mockResolvedValueOnce(at(30, false))
+    await pass(6 * MINUTE)
+    expect(shown()).toBe("30")
+  })
+
+  test("waits while the tab is hidden, and refreshes at once when it shows if one was missed", async () => {
+    read.mockResolvedValue(at(40, false))
+    await showScheduled(at(0, false))
+    await turn("hidden")
+    await pass(50 * MINUTE)
+    expect(read).not.toHaveBeenCalled()
+    await turn("visible")
+    expect(read).toHaveBeenCalledOnce()
+    // 15:51: the next is due after 16:00, and none between.
+    await pass(9 * MINUTE)
+    expect(read).toHaveBeenCalledOnce()
+    await pass(MINUTE)
+    expect(read).toHaveBeenCalledTimes(2)
+  })
+
+  test("asks for nothing when it shows again with none missed", async () => {
+    read.mockResolvedValue(at(40, false))
+    await showScheduled(at(0, false))
+    await turn("hidden")
+    await pass(5 * MINUTE)
+    await turn("visible")
+    expect(read).not.toHaveBeenCalled()
+    await pass(8 * MINUTE)
+    expect(read).not.toHaveBeenCalled()
+    await pass(2 * MINUTE)
+    expect(read).toHaveBeenCalledOnce()
+  })
+
+  test("keeps the last data when one fails, and tries again soon", async () => {
+    read.mockRejectedValueOnce(new TypeError("Failed to fetch"))
+    read.mockResolvedValue(at(40, false))
+    await showScheduled(at(0, false))
+    await pass(14 * MINUTE + 31_000)
+    expect(read).toHaveBeenCalledOnce()
+    expect(shown()).toBe("00")
+    await pass(INTERVAL)
+    expect(shown()).toBe("40")
+    await pass(10 * MINUTE)
+    expect(read).toHaveBeenCalledTimes(2)
+  })
+  test("gives up on a run whose end is never recorded, and still refreshes after the next run's time", async () => {
+    read.mockImplementation(() => Promise.resolve(endedAt(20)))
+    await showScheduled(endedAt(0))
+    await passEach(10)
+    expect(read).toHaveBeenCalledTimes(3)
+    await pass(13 * MINUTE)
+    expect(read).toHaveBeenCalledTimes(3)
+    await pass(MINUTE)
+    expect(read).toHaveBeenCalledTimes(4)
+    await passEach(10)
+    expect(read).toHaveBeenCalledTimes(4)
+  })
+
+  test("tries a failed refresh again past the reads that awaited an end", async () => {
+    read.mockResolvedValue(endedAt(20))
+    await showScheduled(endedAt(0))
+    await passEach(10)
+    expect(read).toHaveBeenCalledTimes(3)
+    read.mockRejectedValueOnce(new TypeError("Failed to fetch"))
+    read.mockResolvedValueOnce(at(40, false))
+    await pass(14 * MINUTE)
+    expect(read).toHaveBeenCalledTimes(4)
+    expect(shown()).toBe("20")
+    await pass(INTERVAL)
+    expect(shown()).toBe("40")
+    await passEach(10)
+    expect(read).toHaveBeenCalledTimes(5)
   })
 })

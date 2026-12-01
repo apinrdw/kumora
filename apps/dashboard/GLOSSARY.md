@@ -418,12 +418,32 @@ One pass that compares IDX's Keterbukaan Informasi list with the disclosure arch
 _Avoid_: Archive run, which is the shareholding archive's; backfill run; sync, scrape
 
 **Disclosure day**:
-The disclosures IDX published on one Jakarta date. A day more than 7 days old is **complete** once every disclosure, version and attachment IDX listed for it is stored or unavailable; runs never list it again.
+The disclosures IDX published on one Jakarta date. A day older than the recent days is **complete** once every disclosure, version and attachment IDX listed for it is stored or unavailable; runs never list it again.
 _Avoid_: Complete, which is a day's broker codes; covered day
 
+**Recent day**:
+Today's disclosure day and each of the 6 before it. Every run lists them again, so a recent day is never complete and is not incomplete either.
+_Avoid_: Open day, incomplete (which an older day is)
+
 **Unavailable attachment**:
-An attachment IDX lists that no run could download for 7 days. It is recorded as such and no longer retried.
+An attachment IDX lists that no run could download for 7 days. It is recorded as such and no run tries it again; an admin can, and once stored it is unavailable no more.
 _Avoid_: Missing file, dead link
+
+**Stuck**:
+Said of an attachment that could not be downloaded or stored, or of an older disclosure day that could not be listed, for 24 hours while runs still retry it. Only failed downloads make an attachment unavailable; one the dashboard's own storage refuses stays stuck.
+_Avoid_: Failing (which may be minutes old), late
+
+**Backfill**:
+The disclosure days older than the recent ones that aren't complete yet, back to IDX's first. It is done when none is left.
+_Avoid_: Backlog, history sync
+
+**Disclosure status**:
+What the disclosure archive as a whole asks of an admin. **Nothing archived**: it holds no disclosure yet, so it asks for its first run. **Current**: the recent days have nothing waiting, the backfill is done and the last finished run did not fail. **Waiting**: the next runs are expected to settle what is left: attachments waiting in the recent days, backfill days left, or a last finished run that failed and needs no attention yet. **Needs attention**: no run has read IDX's lists for an hour (off Production, the last finished run failed), something is stuck, an attachment became unavailable in the last 7 days, or the last finished run skipped a listing entry. Nothing archived outranks the others, and needs attention outranks waiting; a run in progress changes nothing.
+_Avoid_: Archive status, which is the shareholding archive's; health
+
+**Run log**:
+The disclosure runs by WIB day, newest first: the disclosure archive's day log, under the name its page gives it. It differs from a day log in what it shows first and what it folds. It shows the recent days, and the rest of the 30 once asked. Today starts open and every earlier day closed; a closed day still shows its runs that are not complete, except a partial run that only spent its budget. An open day, today too, folds its runs that stored nothing and are complete or only spent their budget. Its Not complete filter leaves out the partial runs that only spent their budget, and it lists no run the schedule is still to start.
+_Avoid_: Day log, which is the shareholding and KSEI archives'; recent runs, history
 
 ### KSEI
 
@@ -480,7 +500,7 @@ What runs, on a schedule or when an admin starts it, such as the archive run, a 
 _Avoid_: Run for the job itself, task
 
 **Day log**:
-The runs of one archive and its parse runs over the past 30 days, by WIB day, newest first. Today shows in full, with the runs the schedule is still to start on Production. An earlier day folds its **quiet runs**, which were complete and recorded no count above 0. The KSEI archive's also folds quiet days next to each other, whose runs are all quiet, to one line. Opening a run shows its whole record.
+The runs of the shareholding or the KSEI archive and its parse runs over the past 30 days, by WIB day, newest first. Today shows in full, with the runs the schedule is still to start on Production. An earlier day folds its **quiet runs**, which were complete and recorded no count above 0. The KSEI archive's also folds quiet days next to each other, whose runs are all quiet, to one line. Opening a run shows its whole record. The disclosure archive's is its **run log**, which shows and folds otherwise.
 _Avoid_: Recent runs (an archive run's alone), history
 
 ### Holdings

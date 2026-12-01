@@ -6,7 +6,7 @@ import {
   RUN_IN_PROGRESS,
   RunArchiveButton,
   type RunConfirm,
-} from "./last-run-card"
+} from "./run-archive-button"
 
 // A quiet action has no fill (DESIGN.md, "Buttons"). ui-sdk's default styles
 // give every button one that the ghost variant doesn't reset.

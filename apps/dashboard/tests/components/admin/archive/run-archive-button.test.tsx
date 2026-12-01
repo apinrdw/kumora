@@ -10,9 +10,14 @@ import { act, type ComponentProps, useState } from "react"
 import { createRoot } from "react-dom/client"
 import { describe, expect, onTestFinished, test, vi } from "vitest"
 
-import { RunArchiveButton } from "@/components/admin/archive/last-run-card"
+import { RunArchiveButton } from "@/components/admin/archive/run-archive-button"
 import type { RunId } from "@/server/archive/run"
 
+import {
+  endedSession,
+  sentTo,
+  SIGN_IN,
+} from "../../../support/ended-session.ts"
 import { mountAt } from "../../../support/render-at.tsx"
 
 // React's `act` warns outside a test environment that declares itself.
@@ -69,6 +74,25 @@ describe("while a run that starts disables it", () => {
     expect(button?.disabled).toBe(true)
     expect(button?.className).not.toContain("data-disabled:")
   })
+})
+
+test("a start after the session ended signs in again", async () => {
+  const assign = sentTo()
+  const container = document.body.appendChild(document.createElement("div"))
+  const root = createRoot(container)
+  await mountAt(root, "/", () => (
+    <RunArchiveButton inProgress={false} start={endedSession}>
+      Run now
+    </RunArchiveButton>
+  ))
+  onTestFinished(async () => {
+    await act(async () => root.unmount())
+    container.remove()
+  })
+  await act(async () => container.querySelector("button")?.click())
+  await vi.waitFor(() =>
+    expect(assign).toHaveBeenCalledWith(expect.stringMatching(SIGN_IN))
+  )
 })
 
 test("a refused start says the server's refusal", async () => {

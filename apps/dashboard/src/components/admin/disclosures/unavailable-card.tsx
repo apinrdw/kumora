@@ -1,87 +1,211 @@
+import { IconChevronDown } from "@tabler/icons-react"
+import {
+  Collapsible,
+  CollapsiblePanel,
+  CollapsibleTrigger,
+} from "@ui-sdk/react/collapsible"
+import { cn } from "@workspace/ui/lib/utils"
 import { Duration, Effect } from "effect"
+import { type ReactNode, useId, useRef } from "react"
 
-import { ArchiveCard } from "@/components/admin/archive/archive-card"
-import { FLUSH } from "@/components/admin/archive/history-cards"
-import { KDataTable, type KColumn } from "@/components/k"
+import { RUN_IN_PROGRESS } from "@/components/admin/archive/run-archive-button"
+import { kFocus } from "@/components/k"
 import { count, dateTime } from "@/lib/format"
 import { UNAVAILABLE_AFTER } from "@/server/disclosures/disclosure-day"
-import type { UnavailableAttachments } from "@/server/disclosures/disclosure-index"
+import type {
+  UnavailableAttachment as Attachment,
+  UnavailableAttachments,
+} from "@/server/disclosures/disclosure-index"
 
-type Row = UnavailableAttachments["attachments"][number]
+import { AttachmentLink, RetryButton } from "./attachment"
+import {
+  type AttachmentRetry,
+  rowKey,
+  useStoredLanding,
+} from "./use-attachment-retry"
 
-// How long a run tries an attachment before it is unavailable, as the
-// card's copy says it.
+// How long a run tries an attachment before it is unavailable.
 const SPAN = `${Duration.toDays(UNAVAILABLE_AFTER)} days`
 
-function Data({ text }: { text: string }) {
-  return <span className="font-data text-xs break-all">{text}</span>
+function Detail({
+  term,
+  data = false,
+  children,
+}: {
+  term: string
+  data?: boolean
+  children: ReactNode
+}) {
+  return (
+    <div className="flex min-w-0 flex-wrap gap-x-1.5">
+      <dt className="text-muted-foreground">{term}</dt>
+      <dd
+        className={cn(
+          "text-secondary-text min-w-0 [overflow-wrap:anywhere]",
+          data && "font-data text-xs leading-5"
+        )}
+      >
+        {children}
+      </dd>
+    </div>
+  )
 }
 
-const COLUMNS: ReadonlyArray<KColumn<Row>> = [
-  {
-    key: "unavailableAt",
-    label: "Unavailable since (WIB)",
-    cell: (row) => Effect.runSync(dateTime(row.unavailableAt)),
-  },
-  {
-    key: "disclosure",
-    label: "Disclosure",
-    cell: (row) => <Data text={row.disclosure} />,
-  },
-  {
-    key: "path",
-    label: "Attachment",
-    cell: (row) => <Data text={row.path} />,
-  },
-  {
-    key: "firstFailedAt",
-    label: "First failed (WIB)",
-    cell: (row) => Effect.runSync(dateTime(row.firstFailedAt)),
-  },
-  { key: "lastError", label: "Last failure" },
-]
+function Row({
+  attachment,
+  pending,
+  failure,
+  inProgress,
+  onTry,
+}: {
+  attachment: Attachment
+  pending: boolean
+  // How its last try failed, this visit.
+  failure: string | undefined
+  inProgress: boolean
+  onTry: () => void
+}) {
+  const { disclosure, path, day } = attachment
+  return (
+    <li className="flex flex-col items-start gap-3 border-t border-border px-5 py-4 sm:flex-row sm:justify-between sm:gap-6">
+      <div className="flex min-w-0 flex-col gap-1.5">
+        <AttachmentLink path={path} />
+        <dl className="flex flex-wrap gap-x-5 gap-y-0.5 text-[13px] leading-5">
+          <Detail term="Disclosure" data>
+            {disclosure}
+          </Detail>
+          <Detail term="Disclosure day" data>
+            {day}
+          </Detail>
+          <Detail term="Unavailable since">
+            {Effect.runSync(dateTime(attachment.unavailableAt))}
+          </Detail>
+          <Detail term="First failed">
+            {Effect.runSync(dateTime(attachment.firstFailedAt))}
+          </Detail>
+          <Detail term="Last failure">{attachment.lastError}</Detail>
+        </dl>
+        {failure !== undefined && (
+          <p className="text-down text-[13px] leading-5 [overflow-wrap:anywhere]">
+            {failure}
+          </p>
+        )}
+      </div>
+      <RetryButton
+        attachment={attachment}
+        pending={pending}
+        inProgress={inProgress}
+        onTry={onTry}
+        className="shrink-0"
+      />
+    </li>
+  )
+}
 
 /**
- * The attachments IDX lists that no run could download for UNAVAILABLE_AFTER, newest
- * first: no run tries them again, and their days may be complete without
- * them (server/disclosures/disclosure-index.ts).
+ * The attachments IDX lists that no run could download for
+ * UNAVAILABLE_AFTER, newest first, closed until opened and hidden with none.
+ * No run tries them again (server/disclosures/disclosure-index.ts); Try
+ * again downloads one now through `retry`, while no run is in progress.
  */
 export function DisclosureUnavailableCard({
   unavailable: { total, attachments },
+  inProgress,
+  retry: { tries, announced, start },
 }: {
   unavailable: UnavailableAttachments
+  inProgress: boolean
+  retry: AttachmentRetry
 }) {
+  const id = useId()
+  const trigger = useRef<HTMLButtonElement>(null)
+  const status = useRef<HTMLParagraphElement>(null)
+  // The list's trigger, or what was announced once the list is hidden.
+  const onTry = useStoredLanding(
+    attachments,
+    () => trigger.current ?? status.current
+  )
   return (
-    <ArchiveCard
-      title="Unavailable attachments"
-      aside={
-        <span className="font-data text-secondary-text text-[13px]">
-          {total}
-        </span>
-      }
-    >
-      <KDataTable<Row>
-        label="Unavailable attachments"
-        columns={COLUMNS}
-        rows={attachments}
-        getRowId={(row) => `${row.disclosure} ${row.path}`}
-        className={FLUSH}
-        state={
-          total === 0
-            ? {
-                status: "empty",
-                title: "No attachment is unavailable.",
-                description: `An attachment no run could download for ${SPAN} shows here.`,
-              }
-            : { status: "ready" }
+    <>
+      {total > 0 && (
+        <Collapsible
+          render={<section aria-labelledby={id} />}
+          className="bg-surface min-w-0 overflow-hidden rounded-md border border-border text-sm text-foreground"
+        >
+          <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-5 py-4">
+            <h2 className="text-xl leading-7 font-semibold tracking-[-0.01em]">
+              <CollapsibleTrigger
+                ref={trigger}
+                className={cn(
+                  "group flex items-center gap-2 rounded-xs text-left",
+                  kFocus
+                )}
+              >
+                <IconChevronDown
+                  aria-hidden
+                  className="size-4 shrink-0 -rotate-90 group-aria-expanded:rotate-0"
+                  stroke={1.75}
+                />
+                <span id={id}>Unavailable attachments</span>{" "}
+                <span className="font-data text-secondary-text text-[13px] font-normal">
+                  {total}
+                </span>
+              </CollapsibleTrigger>
+            </h2>
+            <p className="text-secondary-text text-[13px]">
+              Failed for {SPAN}. No run tries these again. You can.
+            </p>
+          </header>
+          <CollapsiblePanel hiddenUntilFound>
+            {inProgress && (
+              <p className="text-secondary-text border-t border-border px-5 py-3 text-[13px]">
+                {RUN_IN_PROGRESS}. Try again once it ends.
+              </p>
+            )}
+            <ul aria-labelledby={id}>
+              {attachments.map((attachment) => {
+                const key = Effect.runSync(rowKey(attachment))
+                const tried = tries.get(key)
+                return (
+                  <Row
+                    key={key}
+                    attachment={attachment}
+                    pending={tried?._tag === "Pending"}
+                    failure={
+                      tried?._tag === "Failed" ? tried.message : undefined
+                    }
+                    inProgress={inProgress}
+                    onTry={() => {
+                      onTry(key)
+                      start(attachment)
+                    }}
+                  />
+                )
+              })}
+            </ul>
+            {attachments.length < total && (
+              <p className="text-secondary-text border-t border-border px-5 py-3 text-[13px]">
+                The newest {attachments.length} of{" "}
+                {Effect.runSync(count(total, "attachment", "attachments"))}.
+              </p>
+            )}
+          </CollapsiblePanel>
+        </Collapsible>
+      )}
+      {/* Always there, so what it says is announced even once the last
+          attachment is stored and the list hidden. */}
+      <p
+        ref={status}
+        role="status"
+        tabIndex={-1}
+        className={
+          announced === ""
+            ? "sr-only"
+            : "text-secondary-text text-[13px] [overflow-wrap:anywhere] outline-none"
         }
-      />
-      <p className="text-secondary-text text-[13px]">
-        {attachments.length < total
-          ? `The newest ${attachments.length} of ${Effect.runSync(count(total, "attachment", "attachments"))}. `
-          : ""}
-        No run tries them again.
+      >
+        {announced}
       </p>
-    </ArchiveCard>
+    </>
   )
 }

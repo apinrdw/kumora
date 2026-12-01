@@ -10,7 +10,8 @@
 // most FILES_PER_RUN a run: the recent days' newest day first, then the
 // older days' in the order the run took them up, and within a day the newest
 // disclosure's first. An attachment that isn't stored stays waiting in
-// the index, so the next run takes it up without listing its day again.
+// the index, so the next run takes it up without listing its day again. A
+// `not-stored:<n>` step records the failure of a `files:<n>` step.
 import {
   STEP_RESULT_BYTES,
   type StepConfig,
@@ -18,8 +19,8 @@ import {
   type WorkflowSteps,
 } from "@workspace/server"
 import { type WibDate, wibDateAt } from "@workspace/relay"
-import { DateTime, Duration, Effect } from "effect"
-import { HttpClient, type HttpClientError } from "effect/http"
+import { DateTime, Duration, Effect, Schema } from "effect"
+import type { HttpClient } from "effect/http"
 
 import type { ArchiveDb } from "../archive/archive-db.ts"
 import { ArchiveBucket } from "../archive/bucket.ts"
@@ -39,10 +40,9 @@ import {
 } from "./disclosure-day.ts"
 import {
   indexVersions,
-  isAttachmentStored,
   listedDays,
-  markAttachmentFailed,
-  markAttachmentStored,
+  markStepNotStored,
+  markStorageFailed,
   recordDayListed,
   recordDaysComplete,
   heldVersions,
@@ -52,7 +52,7 @@ import {
   waitingCount,
 } from "./disclosure-index.ts"
 import { IDX_REQUEST_TIMEOUT } from "./http.ts"
-import { attachmentKey, DisclosureLanguage, versionKey } from "./key.ts"
+import { DisclosureLanguage, versionKey } from "./key.ts"
 import {
   forEachListedPage,
   type ListedVersion,
@@ -64,12 +64,20 @@ import {
 } from "./listing.ts"
 import {
   DisclosureRunResult,
+  MAX_NOT_STORED_SHOWN,
   type DisclosureTrigger,
   type NotStoredAttachment,
   runningDisclosureResult,
   type UnlistedDay,
 } from "./run-result.ts"
 import { writeDisclosureRun } from "./runs.ts"
+import {
+  DOWNLOAD_TIMEOUT,
+  type FileOutcome,
+  refusalOf,
+  storeAttachment,
+  storeFailure,
+} from "./store-attachment.ts"
 
 type DisclosureRun = Run<DisclosureTrigger>
 
@@ -78,20 +86,14 @@ type StepServices = ArchiveBucket | ArchiveDb | HttpClient.HttpClient
 // The most days older than the recent ones one run takes up. A day of
 // ~200 disclosures waits ~500 attachments, so the budget stops a run after
 // two or three; the cap bounds a run's steps (at most RECENT_DAYS + 31 `list:`, 40
-// `files:` and 4 more, against a Workflow's default 10,000) where days hold
-// nothing, as before IDX's first disclosure or on a holiday.
+// `files:`, a `not-stored:` each, and 4 more, against a Workflow's default 10,000) where days hold
+// nothing, as before IDX's first disclosure or on a holiday. MAX_STUCK_DAYS
+// (stuck.ts) is sized for it and RECENT_DAYS: raise that with either.
 const MAX_BACKFILL_DAYS = 31
 
 // Attachments one `files:` step stores, FILE_CONCURRENCY at a time.
 const FILES_PER_STEP = 25
 const FILE_CONCURRENCY = 2
-
-// How long one attachment's download may take, from its request until its
-// body has streamed into the bucket: ~300 MB at 1 MB/s, against IDX's average ~220 KB (spec
-// apinrdw/kumora#715). One that takes longer fails as a download does. Its
-// size alone never does: the body streams in, PUT_PART_BYTES at a time
-// (../archive/bucket.ts), so a step holds FILE_CONCURRENCY parts at most.
-const DOWNLOAD_TIMEOUT = "5 minutes"
 
 // The bytes a waiting attachment takes in the `waiting` step's result at
 // most: its key and path at their longest, and JSON's quotes and names.
@@ -107,10 +109,6 @@ export const FILES_PER_RUN = Math.min(
   Math.floor((STEP_RESULT_BYTES - FIXED_RESULT_BYTES) / MAX_WAITING_BYTES)
 )
 
-// The most attachments a run's record names among those it couldn't store;
-// it counts all of them in attachmentsWaiting.
-const MAX_NOT_STORED_SHOWN = 50
-
 // Versions a `list:` step stores at once: each is a check and a put.
 const VERSION_CONCURRENCY = 10
 
@@ -118,7 +116,8 @@ const VERSION_CONCURRENCY = 10
 // turn, each its request and body within DOWNLOAD_TIMEOUT, and its three
 // other calls to the stores (stored already, the object there, the index).
 // ~66 minutes.
-// `plan`, `backfill`, `waiting` and `summary` keep the runtime's 10 minutes.
+// `plan`, `backfill`, `waiting`, a `not-stored:` and `summary` keep the
+// runtime's 10 minutes.
 const filesStep = Effect.sync((): StepConfig => ({
   timeout:
     Math.ceil(FILES_PER_STEP / FILE_CONCURRENCY) *
@@ -295,92 +294,54 @@ const completeDays = Effect.fnUntraced(function* (
   return complete
 })
 
-// Why an attachment couldn't be downloaded; the next run tries it again.
-const downloadFailure = Effect.fnUntraced(function* (
-  error: HttpClientError.HttpClientError
-) {
-  return yield* runError(
-    error.reason._tag === "StatusCodeError"
-      ? `IDX answered ${error.reason.response.status}`
-      : `IDX couldn't be read: ${error.reason.message}`
-  )
-})
+// Why an attachment couldn't be stored. A store's own error has no message,
+// and the runtime keeps no more than the message of a step's error.
+class AttachmentNotStored extends Schema.TaggedError<AttachmentNotStored>()(
+  "AttachmentNotStored",
+  { message: Schema.String, cause: Schema.Defect() }
+) {}
 
-// What a `files:` step did with one attachment.
-type FileOutcome =
-  | { readonly stored: true }
-  | {
-      readonly stored: false
-      readonly attachment: WaitingAttachment
-      readonly message: string
-    }
-
-const STORED: FileOutcome = { stored: true }
-
-// Downloads one attachment from www.idx.id and streams it into the bucket,
-// unless the index says it is stored, or the bucket holds it: an attempt
-// that wrote the object and failed to index it left the attachment stored,
-// so a retry indexes the object as it is, and IDX isn't asked again. A
-// download that fails, or outlasts DOWNLOAD_TIMEOUT, is recorded in the
-// index and left waiting; a store that fails fails the step, which the
-// runtime retries.
-// Decision: a stored disclosure version or attachment is never fetched again
-// (apps/dashboard/docs/adr/0137-a-stored-disclosure-is-never-fetched-again.md)
-const storeAttachment = Effect.fnUntraced(function* (
-  attachment: WaitingAttachment
-) {
-  if (yield* isAttachmentStored(attachment)) return STORED
-  const bucket = yield* ArchiveBucket
-  const key = yield* attachmentKey(attachment.disclosure, attachment.path)
-  const held = yield* bucket.size(key)
-  if (held !== undefined) {
-    yield* markAttachmentStored(attachment, yield* nowIso, held)
-    return STORED
-  }
-  const url = `https://www.idx.id${attachment.path}`
-  const client = HttpClient.filterStatusOk(yield* HttpClient.HttpClient)
-  const stored = yield* client.get(url).pipe(
-    Effect.flatMap((response) =>
-      bucket.putStream(key, response.stream, {
-        contentType:
-          response.headers["content-type"] ?? "application/octet-stream",
+// Stores `attachment`, and records that the bucket refused it: here, as the
+// step's failure doesn't say which attachment it was for. An attempt that
+// stores the file clears it again.
+// Decision: a storage failure is recorded apart and never makes an attachment unavailable
+// (apps/dashboard/docs/adr/0157-a-storage-failure-never-makes-an-attachment-unavailable.md)
+const storeFile = Effect.fnUntraced(function* (attachment: WaitingAttachment) {
+  return yield* storeAttachment(attachment).pipe(
+    Effect.catchTag("BucketError", (error) =>
+      Effect.gen(function* () {
+        const message = yield* refusalOf(error)
+        yield* markStorageFailed(attachment, yield* nowIso, message)
+        return yield* new AttachmentNotStored({ message, cause: error.cause })
       })
     ),
-    Effect.map((bytes) => ({ bytes, message: undefined })),
-    Effect.catchTag("HttpClientError", (error) =>
-      Effect.map(downloadFailure(error), (message) => ({
-        bytes: 0,
-        message,
-      }))
-    ),
-    Effect.timeoutOrElse({
-      duration: DOWNLOAD_TIMEOUT,
-      orElse: () =>
-        Effect.succeed({
-          bytes: 0,
-          message: `IDX's file didn't download in ${DOWNLOAD_TIMEOUT}`,
-        }),
-    })
+    Effect.catchTag("ArchiveDbError", ({ cause }) =>
+      Effect.flatMap(storeFailure("ArchiveDb", cause), (message) =>
+        Effect.fail(new AttachmentNotStored({ message, cause }))
+      )
+    )
   )
-  if (stored.message !== undefined) {
-    yield* markAttachmentFailed(attachment, yield* nowIso, stored.message)
-    const failed: FileOutcome = {
-      stored: false,
-      attachment,
-      message: stored.message,
-    }
-    return failed
-  }
-  yield* markAttachmentStored(attachment, yield* nowIso, stored.bytes)
-  return STORED
 })
 
 const storeFiles = Effect.fnUntraced(function* (
   attachments: ReadonlyArray<WaitingAttachment>
 ) {
-  return yield* Effect.forEach(attachments, storeAttachment, {
+  return yield* Effect.forEach(attachments, storeFile, {
     concurrency: FILE_CONCURRENCY,
   })
+})
+
+// Records the failure of a `files:` step past its retries on those of `batch`
+// that nothing explains: files the step never reached, or that failed it
+// other than by the bucket refusing them, which `storeFile` records.
+// Decision: a storage failure is recorded apart and never makes an attachment unavailable
+// (apps/dashboard/docs/adr/0157-a-storage-failure-never-makes-an-attachment-unavailable.md)
+const recordNotStored = Effect.fnUntraced(function* (
+  batch: ReadonlyArray<WaitingAttachment>,
+  message: string
+) {
+  yield* markStepNotStored(batch, yield* nowIso, yield* runError(message))
+  return batch.length
 })
 
 // Stores `waiting` in `files:` steps of FILES_PER_STEP, and answers how
@@ -394,18 +355,23 @@ const storeWaiting = Effect.fnUntraced(function* (
   let stored = 0
   for (let start = 0; start < waiting.length; start += FILES_PER_STEP) {
     const batch = waiting.slice(start, start + FILES_PER_STEP)
+    const step = start / FILES_PER_STEP
     const outcomes = yield* steps
-      .do(`files:${start / FILES_PER_STEP}`, storeFiles(batch), config)
+      .do(`files:${step}`, storeFiles(batch), config)
       .pipe(
         // Its stores failed past their retries: none of its attachments
-        // counts as stored by this run, and each waits for the next.
+        // counts as stored by this run, and each waits for the next. The run
+        // goes on when that can't be recorded either.
         Effect.catchTag("StepFailed", ({ message }) =>
-          Effect.succeed(
-            batch.map((attachment): FileOutcome => ({
-              stored: false,
-              attachment,
-              message,
-            }))
+          steps.do(`not-stored:${step}`, recordNotStored(batch, message)).pipe(
+            Effect.ignore,
+            Effect.as(
+              batch.map((attachment): FileOutcome => ({
+                stored: false,
+                attachment,
+                message,
+              }))
+            )
           )
         )
       )
