@@ -22,6 +22,10 @@ export const KSEI_PARSE: ArchiveRunKind = {
   archive: "ksei",
   runKind: "parse-securities-holdings",
 }
+export const PROFILE_SNAPSHOT: ArchiveRunKind = {
+  archive: "shareholding",
+  runKind: "profile-snapshot",
+}
 export type ShareholdingParseKind =
   | "investor-classification"
   | "investor-type"

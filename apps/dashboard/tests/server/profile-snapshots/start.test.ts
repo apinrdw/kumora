@@ -1,26 +1,33 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Effect } from "effect"
+import { Effect, Layer } from "effect"
 
-import { scheduledProfileSnapshotRun } from "@/server/profile-snapshots/runs"
+import {
+  ProfileSnapshotWorkflow,
+  scheduledProfileSnapshotRun,
+} from "@/server/profile-snapshots/runs"
 import { RunId } from "@/server/archive/run"
+import { ArchiveWorkflow } from "@/server/archive/workflow"
 import { startRun } from "@/server/shareholding/runs"
 
-import { runStores, storedRun } from "../archive/runs.ts"
-
-const SNAPSHOT_RUN = {
-  archive: "shareholding",
-  runKind: "profile-snapshot",
-} as const
+import { PROFILE_SNAPSHOT, runStores, storedRun } from "../archive/runs.ts"
 
 const FRIDAY = Date.parse("2026-12-04T18:05:00Z")
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000
+
+const onWorkflow = ({ layer, workflow }: ReturnType<typeof runStores>) =>
+  Layer.merge(
+    layer,
+    Layer.effect(ProfileSnapshotWorkflow, Effect.service(ArchiveWorkflow)).pipe(
+      Layer.provide(workflow.layer)
+    )
+  )
 
 describe("the profile snapshot cron", () => {
   it.effect("starts a run named after its day, one a week", () =>
     Effect.gen(function* () {
       const stores = runStores()
       const fire = (at: number) =>
-        scheduledProfileSnapshotRun(at).pipe(Effect.provide(stores.layer))
+        scheduledProfileSnapshotRun(at).pipe(Effect.provide(onWorkflow(stores)))
       yield* fire(FRIDAY)
       // A second firing for the same time, and one while it still runs.
       yield* fire(FRIDAY)
@@ -30,7 +37,7 @@ describe("the profile snapshot cron", () => {
         ["cron-2026-12-04"]
       )
       assert.deepInclude(
-        storedRun(stores.db, SNAPSHOT_RUN, "cron-2026-12-04"),
+        storedRun(stores.db, PROFILE_SNAPSHOT, "cron-2026-12-04"),
         {
           outcome: "running",
           trigger: "cron",
@@ -52,7 +59,7 @@ describe("the profile snapshot cron", () => {
         Effect.provide(archive.layer)
       )
       yield* scheduledProfileSnapshotRun(FRIDAY).pipe(
-        Effect.provide(snapshots.layer)
+        Effect.provide(onWorkflow(snapshots))
       )
       assert.strictEqual(snapshots.workflow.instances.size, 1)
     })
