@@ -222,23 +222,51 @@ const WaitingAttachment = Schema.Struct({
 })
 export type WaitingAttachment = typeof WaitingAttachment.Type
 
-// Up to `limit` attachments of `days` that wait to be stored, in the order
-// `days` names their days, and within a day the newest disclosure's first.
+// Up to `limits.files` attachments of `recent` and `older` that wait to be
+// stored, in the order the two name their days, `recent` first, and within a
+// day the newest disclosure's first. Of `older`'s that failed before, only
+// the first `limits.retries` in that order.
 // Decision: each disclosure run backfills the newest incomplete days with its leftover budget
 // (apps/dashboard/docs/adr/0142-disclosure-runs-backfill-the-newest-incomplete-days.md)
 export const waitingAttachments = Effect.fnUntraced(function* (
-  days: ReadonlyArray<WibDate>,
-  limit: number
+  recent: ReadonlyArray<WibDate>,
+  older: ReadonlyArray<WibDate>,
+  limits: { readonly files: number; readonly retries: number }
 ) {
   return yield* queryRows(WaitingAttachment, {
     sql:
+      "WITH waiting AS (" +
       // json_each has a `path` column of its own.
-      "SELECT a.disclosure_key AS disclosure, a.path " +
+      "SELECT listed.key AS at, a.disclosure_key AS disclosure, a.path AS path, " +
+      "listed.key >= ? AND a.first_failed_at IS NOT NULL AS retry " +
       "FROM json_each(?) AS listed JOIN disclosure_attachment AS a " +
-      `ON a.day = listed.value WHERE ${WAITING} ` +
-      "ORDER BY listed.key, a.disclosure_key DESC, a.path LIMIT ?",
-    params: [JSON.stringify(days), limit],
+      `ON a.day = listed.value WHERE ${WAITING}), ` +
+      "numbered AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY retry " +
+      "ORDER BY at, disclosure DESC, path) AS n FROM waiting) " +
+      "SELECT disclosure, path FROM numbered WHERE retry = 0 OR n <= ? " +
+      "ORDER BY at, disclosure DESC, path LIMIT ?",
+    params: [
+      recent.length,
+      JSON.stringify([...recent, ...older]),
+      limits.retries,
+      limits.files,
+    ],
   })
+})
+
+// How many waiting attachments of each day failed before; a day with none
+// has no entry. Reads the waiting attachments, never the stored ones.
+export const failedCounts = Effect.gen(function* () {
+  const rows = yield* queryRows(
+    Schema.Struct({ day: WibDate, failed: Schema.Number }),
+    {
+      sql:
+        "SELECT day, COUNT(*) AS failed FROM disclosure_attachment " +
+        `WHERE ${WAITING} AND first_failed_at IS NOT NULL GROUP BY day`,
+      params: [],
+    }
+  )
+  return new Map(rows.map(({ day, failed }) => [day, failed]))
 })
 
 // How many attachments of `days` wait to be stored.
