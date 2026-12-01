@@ -432,6 +432,74 @@ describe("ultimate beneficial owners", () => {
     })
   )
 
+  // Every way BUMI can be on TRUE's map: held by either holder, reported for
+  // the local one, and reported for an owner that is no holder, direct or
+  // through either.
+  const reached = [false, true].flatMap((heldByLocal) =>
+    [false, true].flatMap((heldByForeign) =>
+      [false, true].flatMap((reportsLocal) =>
+        ([undefined, "LOCAL", "FOREIGN"] as const).map((via) => ({
+          heldByLocal,
+          heldByForeign,
+          reportsLocal,
+          via,
+        }))
+      )
+    )
+  )
+  const HIDDEN = (["5%", "1%", "owner", "stock"] as const).reduce<
+    ReadonlyArray<ReadonlyArray<Filter>>
+  >((sets, key) => [...sets, ...sets.map((set) => [...set, key])], [[]])
+
+  it.effect.each(reached)(
+    "keep what one shown reaches, and go with what they hang on: %o",
+    ({ heldByLocal, heldByForeign, reportsLocal, via }) =>
+      Effect.gen(function* () {
+        const report = reports("BUMI", "BUDI")
+        const of = read({
+          links: [held("TRUE", "LOCAL", "5%"), held("TRUE", "FOREIGN", "1%")],
+          hops: [
+            ...(heldByLocal ? [held("BUMI", "LOCAL", "1%")] : []),
+            ...(heldByForeign ? [held("BUMI", "FOREIGN", "1%")] : []),
+          ],
+          registerReport: report.report,
+          owners: [owner("LOCAL"), owner("BUDI", via)],
+          reported: [
+            {
+              ...report,
+              owners: [
+                ...(reportsLocal ? reports("BUMI", "LOCAL").owners : []),
+                ...report.owners,
+              ],
+            },
+          ],
+        })
+        for (const hidden of HIDDEN) {
+          const shows = (key: Filter) => !hidden.includes(key)
+          const local = shows("5%")
+          const foreign = shows("1%")
+          const budi =
+            shows("owner") &&
+            (via === undefined || (via === "LOCAL" ? local : foreign))
+          const bumi =
+            shows("stock") &&
+            (budi ||
+              (local && (heldByLocal || (reportsLocal && shows("owner")))) ||
+              (foreign && heldByForeign))
+          const keys = (yield* shown(of, ...hidden)).sort()
+          expect({ hidden, keys }).toEqual({
+            hidden,
+            keys: [
+              ...(budi ? ["BUDI"] : []),
+              ...(bumi ? ["BUMI"] : []),
+              ...(foreign ? ["FOREIGN"] : []),
+              ...(local ? ["LOCAL"] : []),
+            ],
+          })
+        }
+      })
+  )
+
   it.effect("have an entry where a holder's mark is all there is", () =>
     Effect.gen(function* () {
       const of = read({ ...OWNED, owners: [owner("LOCAL")] })
