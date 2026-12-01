@@ -103,7 +103,7 @@ const ENDED: typeof RegisterReportResult.Encoded = {
  * one that isn't a register report's file, so their parse run ends Partial.
  */
 export async function seedRegisterReportFixtures() {
-  // The register-report admin spec leaves a run in progress.
+  // The Disclosures admin spec leaves a register-report run in progress.
   seedRunRow("disclosure", "parse-register-report", ENDED, { latest: true })
   for (const stock of ["AADI", "AMMN", "BTEL", "EMAS", "NRCA"])
     await seedRegisterReport(

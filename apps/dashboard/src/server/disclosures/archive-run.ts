@@ -481,7 +481,7 @@ const storeWaiting = Effect.fnUntraced(function* (
       .do(`files:${step}`, storeFiles(batch), config)
       .pipe(
         // Its stores failed past their retries: none of its attachments
-        // counts as stored by this run, and each waits for the next. The run
+        // counts as stored by this run, and each waits for a later one. The run
         // goes on when that can't be recorded either.
         Effect.catchTag("StepFailed", ({ message }) =>
           steps.do(`not-stored:${step}`, recordNotStored(batch, message)).pipe(

@@ -1,9 +1,9 @@
 import { RunStatus, StatusMark } from "@/components/admin/archive/archive-card"
 import type { RunOutcome } from "@/server/archive/run"
 
-/** How a disclosure run ended. A partial one that only spent its budget is
+/** How a run of the run log ended. A partial disclosure run that only spent its budget is
  * neutral: nothing went wrong. */
-export function DisclosureRunOutcome({
+export function LoggedRunOutcome({
   outcome,
   budgetSpent,
 }: {

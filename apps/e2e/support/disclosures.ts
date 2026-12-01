@@ -16,6 +16,7 @@ import {
   DisclosureKey,
   versionKey,
 } from "../../dashboard/src/server/disclosures/key.ts"
+import { REGISTER_REPORT_TITLE } from "../../dashboard/src/server/disclosures/register-report-title.ts"
 import type { DisclosureRunResult } from "../../dashboard/src/server/disclosures/run-result.ts"
 import { putObject } from "./archive-bucket"
 import { replaceTables, writeTo } from "./local-d1"
@@ -203,19 +204,17 @@ export async function seedRegisterReport(
   pdf: Uint8Array<ArrayBuffer>
 ) {
   const key = `${stamp}-E2E/LBRE/${stock}`
-  const day = `${stamp.slice(0, 4)}-${stamp.slice(4, 6)}-${stamp.slice(6, 8)}`
+  const day = Effect.runSync(disclosureDayOf(DisclosureKey.make(key)))
   const at = `${day}T20:00:00.000Z`
   const path = `/StaticData/e2e/${stock.toLowerCase()}-${stamp}.pdf`
-  const prefix = `disclosures/${encodeURIComponent(key)}/`
-  const file = `${prefix}files${path}`
+  const file = attachmentObject(key, path)
   await putObject("DisclosureArchiveBucket", file, pdf, "application/pdf")
   writeTo("ArchiveDb", (db) => {
     db.prepare(
       "INSERT OR REPLACE INTO disclosure_version (disclosure_key, language, " +
         "day, object_key, stored_at, stock_code, title, form_id, fields) " +
-        "VALUES (?, 'id', ?, ?, ?, ?, " +
-        "'Laporan Bulanan Registrasi Pemegang Efek', '10000', 'read')"
-    ).run(key, day, `${prefix}id.json`, at, stock)
+        "VALUES (?, 'id', ?, ?, ?, ?, ?, '10000', 'read')"
+    ).run(key, day, versionObject(key), at, stock, REGISTER_REPORT_TITLE)
     db.prepare(
       "INSERT OR REPLACE INTO disclosure_attachment (disclosure_key, path, " +
         "day, object_key, stored_at, bytes, is_main) " +

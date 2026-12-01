@@ -27,7 +27,7 @@ import { kFocus } from "@/components/k/styles"
 import { orSignInAgain } from "@/components/market-live/sign-in-again"
 import {
   announcedRun,
-  type LoggedDisclosureRun,
+  type LoggedRun,
   mergedRuns,
   REGISTER_REPORT_RUN_NAME,
   type RunLogDay,
@@ -48,7 +48,7 @@ import {
   type ReadRegisterReportRun,
   RegisterReportRunDetail,
 } from "./run-detail"
-import { DisclosureRunOutcome } from "./run-outcome"
+import { LoggedRunOutcome } from "./run-outcome"
 
 /** Reads the 30 days' runs that the page hasn't: `olderDisclosureRuns` in
  * server/disclosures/runs.ts says which. */
@@ -184,7 +184,7 @@ function RunRow({
   logged: { run, key, budgetSpent, result },
   openRuns,
 }: {
-  logged: LoggedDisclosureRun
+  logged: LoggedRun
   openRuns: OpenRuns
 }) {
   const hydrated = useHydrated()
@@ -213,7 +213,7 @@ function RunRow({
         <time dateTime={run.startedAt} className="num text-secondary-text">
           {Effect.runSync(wibClock(Date.parse(run.startedAt)))}
         </time>{" "}
-        <DisclosureRunOutcome outcome={run.outcome} budgetSpent={budgetSpent} />{" "}
+        <LoggedRunOutcome outcome={run.outcome} budgetSpent={budgetSpent} />{" "}
         <span className="num text-secondary-text col-start-3 min-w-0 [overflow-wrap:anywhere] @min-[40rem]:col-start-4">
           {run.kind === "parse-register-report" &&
             `${REGISTER_REPORT_RUN_NAME}: `}
@@ -241,7 +241,7 @@ function Rows({
   bound,
   openRuns,
 }: {
-  runs: ReadonlyArray<LoggedDisclosureRun>
+  runs: ReadonlyArray<LoggedRun>
   // The rows of the log's bound the days above leave.
   bound: number
   openRuns: OpenRuns
@@ -454,7 +454,7 @@ function Span({
 
 // Each day's share of the rows the server renders: what the days before it
 // left.
-const boundsOf = (rows: ReadonlyArray<ReadonlyArray<LoggedDisclosureRun>>) =>
+const boundsOf = (rows: ReadonlyArray<ReadonlyArray<LoggedRun>>) =>
   Effect.sync(() => {
     const bounds: Array<number> = []
     let left = ROWS_SHOWN

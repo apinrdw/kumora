@@ -18,7 +18,7 @@ import type { RegisterReportSummary } from "@/server/register-reports/run-result
 export const RunLogFilter = Schema.Literals(["all", "not-complete"])
 export type RunLogFilter = typeof RunLogFilter.Type
 
-/** What every run of the disclosure archive is called. */
+/** What every disclosure run is called. */
 export const DISCLOSURE_RUN_NAME = "Disclosure run"
 
 /** The job that parses the register reports, and what its runs are called. */
@@ -60,7 +60,7 @@ export const sinceDay = Effect.fnUntraced(function* (
   }
 })
 
-export interface LoggedDisclosureRun {
+export interface LoggedRun {
   readonly run: RunLogRun
   // Names it among the log's runs: an id alone repeats across kinds.
   readonly key: string
@@ -81,9 +81,9 @@ export interface RunLogDay {
   // Newest first: every run, those that stored something or had a problem,
   // and those with a problem. A held run is among the last two, whatever it
   // has become.
-  readonly runs: ReadonlyArray<LoggedDisclosureRun>
-  readonly shown: ReadonlyArray<LoggedDisclosureRun>
-  readonly problems: ReadonlyArray<LoggedDisclosureRun>
+  readonly runs: ReadonlyArray<LoggedRun>
+  readonly shown: ReadonlyArray<LoggedRun>
+  readonly problems: ReadonlyArray<LoggedRun>
 }
 
 const didSomething = (run: RunLogRun) =>
@@ -173,12 +173,12 @@ const logRun = Effect.fnUntraced(function* (run: RunLogRun) {
     budgetSpent,
     problem: run.outcome !== "complete" && !budgetSpent,
     result: yield* resultText(run),
-  } satisfies LoggedDisclosureRun
+  } satisfies LoggedRun
 })
 
 const dayOf = Effect.fnUntraced(function* (
   date: WibDate,
-  runs: ReadonlyArray<LoggedDisclosureRun>,
+  runs: ReadonlyArray<LoggedRun>,
   held: ReadonlySet<string>
 ) {
   const problems = runs.filter(({ key, problem }) => problem || held.has(key))
@@ -227,7 +227,7 @@ export const runLogDays = Effect.fnUntraced(function* (
   filter: RunLogFilter,
   held: ReadonlySet<string>
 ) {
-  const byDay = new Map<WibDate, Array<LoggedDisclosureRun>>()
+  const byDay = new Map<WibDate, Array<LoggedRun>>()
   for (const run of runs) {
     const date = yield* wibDateAt(DateTime.makeUnsafe(run.startedAt))
     const ofDay = byDay.get(date)
