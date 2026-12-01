@@ -25,7 +25,8 @@ import type {
 
 // Each state differs in shape as well as color: a filled square with a
 // check, a filled square with a refresh arrow, an outlined square with a
-// cross, an empty dashed square, a dash with no square.
+// cross, an empty dashed square, a dash with no square. A late report's is
+// Missing's in red, which its name and tooltip say beside the color.
 const PARSE_COVERAGE_STATE = {
   parsed: {
     label: "Parsed",

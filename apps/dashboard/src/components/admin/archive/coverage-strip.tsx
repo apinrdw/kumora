@@ -1,7 +1,8 @@
 // A report kind's coverage at a glance, on its row: its last trading days or
 // months (lib/coverage-strip.ts), oldest first. Each state differs in shape
-// as well as color, as the grid's marks do, and the strip counts them for a
-// screen reader.
+// as well as color, as the grid's marks do, but for a late report's, which is
+// Missing's in red: its tooltip says it is late. The strip counts the states,
+// late ones apart, for a screen reader.
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 
