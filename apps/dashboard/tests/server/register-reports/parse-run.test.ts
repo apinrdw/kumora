@@ -589,7 +589,7 @@ const MISPLACED: ReadonlyArray<{
     edit: (content) =>
       content.replace(
         NAME,
-        `${NAME} 180 0 Td (Contoh Contoh)Tj 110 0 Td (JALAN RAHASIA)Tj`
+        `${NAME} 180 0 Td (Contoh Contoh)Tj 100 0 Td (JALAN RAHASIA)Tj`
       ),
     message: ACROSS,
   },

@@ -6,11 +6,14 @@ import { isName, isWord, lexer, type Value } from "./pdf-lexer.ts"
 
 // Text drawn at a point, in the page's units as the page is shown: x to the
 // right, y up, from one of its corners. One run is one line of one piece of
-// text, kerning included.
+// text, kerning included. It reaches from `x` to `reach` at least. `spaced`
+// text reaches further than its characters say.
 export interface TextRun {
   readonly x: number
   readonly y: number
   readonly text: string
+  readonly reach: number
+  readonly spaced: boolean
 }
 
 // A horizontal line at `at` (its y) from x `from` to `to`, or a vertical one
@@ -45,13 +48,22 @@ const MAX_OPERANDS = 64
 // A filled box this thin is a line, as Skia draws them.
 const LINE_WIDTH = 2
 
-// A gap in a line of text past this many ems of its characters so far starts
-// a run of its own: no character is wider than ~1 em, so text this far on is
-// another cell's.
-const RUN_ON_EMS = 1.2
+// The least and most ems a character of text is wide: of a short piece, which
+// may be all `i` or all `W`, and of one of LONG_PIECE characters or more.
+// Text moved on by a width outside these isn't the same line going on, so it
+// starts a run of its own. The real reports' pieces are 0.28 to 0.9 ems a
+// character, and the long ones 0.4 to 0.7.
+const LONG_PIECE = 10
+const SHORT_EMS = { least: 0.19, most: 1.1 }
+const LONG_EMS = { least: 0.33, most: 0.9 }
 
-// Text shown with a gap of over an em inside one string's array (TJ) is
-// refused: its parts' places need the font's widths.
+const emsOf = (characters: number) => {
+  const { least, most } = characters < LONG_PIECE ? SHORT_EMS : LONG_EMS
+  return { least: characters * least, most: characters * most }
+}
+
+// A gap of over an em inside one string's array (TJ) is refused. Smaller ones
+// that add up to more make the text `spaced`.
 const MAX_GAP = 1000
 
 // An affine map, as PDF writes one: a b c d e f.
@@ -83,6 +95,23 @@ const TURNS: ReadonlyMap<number, Matrix> = new Map([
   [270, [0, 1, -1, 0, 0, 0]],
 ])
 
+// Space set between characters and words beyond their widths, and a stretch
+// of the widths.
+interface Spacing {
+  readonly character: number
+  readonly word: number
+  readonly stretch: number
+}
+const UNSPACED: Spacing = { character: 0, word: 0, stretch: 0 }
+
+interface GraphicsState {
+  readonly current: Matrix
+  readonly leading: number
+  readonly size: number
+  readonly decode: TextDecode | undefined
+  readonly spacing: Spacing
+}
+
 const TOO_MUCH = "A page of the PDF draws more than the reader takes"
 const UNKNOWN_TEXT =
   "A page of the PDF sets text in a way the reader doesn't know"
@@ -94,21 +123,33 @@ export const interpret = (
   decodes: ReadonlyMap<string, TextDecode>,
   rotate: number
 ): PdfPage | string => {
-  const runs: Array<{ x: number; y: number; text: string }> = []
+  const runs: Array<{
+    x: number
+    y: number
+    text: string
+    reach: number
+    spaced: boolean
+  }> = []
   const horizontal: Array<Rule> = []
   const vertical: Array<Rule> = []
   let characters = 0
 
-  const states: Array<Matrix> = []
-  let current: Matrix = TURNS.get(rotate) ?? IDENTITY
+  // What `q` keeps and `Q` restores.
+  let state: GraphicsState = {
+    current: TURNS.get(rotate) ?? IDENTITY,
+    leading: 0,
+    size: 0,
+    decode: undefined,
+    spacing: UNSPACED,
+  }
+  const states: Array<GraphicsState> = []
   let textMatrix: Matrix = IDENTITY
   let lineMatrix: Matrix = IDENTITY
-  let leading = 0
-  let size = 0
-  let decode: TextDecode | undefined
   // Whether the next text runs on from the last run: shown straight after
-  // it, or a kerning's width on.
+  // it, or moved on by about its width.
   let runsOn = false
+  // The characters shown since the last move.
+  let piece = 0
 
   // The path being built: its straight segments and its boxes.
   let segments: Array<readonly [Point, Point]> = []
@@ -144,13 +185,10 @@ export const interpret = (
   }
 
   const moveText = (dx: number, dy: number) => {
-    const last = runs.at(-1)
+    const { least, most } = emsOf(piece)
     runsOn =
-      runsOn &&
-      dy === 0 &&
-      dx >= 0 &&
-      last !== undefined &&
-      dx <= last.text.length * size * RUN_ON_EMS
+      runsOn && dy === 0 && dx >= least * state.size && dx <= most * state.size
+    piece = 0
     lineMatrix = then([1, 0, 0, 1, dx, dy], lineMatrix)
     textMatrix = lineMatrix
   }
@@ -160,34 +198,45 @@ export const interpret = (
     moveText(dx, dy)
   }
 
-  // Shows `text`; why not, if it can't.
-  const show = (text: Uint8Array): string | undefined => {
+  // Shows `text`, `gapped` when its array's gaps add up; why not, if it can't.
+  const show = (text: Uint8Array, gapped = false): string | undefined => {
+    const { decode, current, size } = state
     if (decode === undefined) return UNKNOWN_TEXT
     const decoded = decode(text)
     characters += decoded.length
     if (characters > MAX_PAGE_TEXT) return TOO_MUCH
-    const last = runs.at(-1)
-    if (runsOn && last !== undefined) last.text += decoded
-    else {
-      const at = place(then(textMatrix, current), 0, 0)
-      if (runs.push({ ...at, text: decoded }) > MAX_RUNS) return TOO_MUCH
+    const map = then(textMatrix, current)
+    let run = runsOn ? runs.at(-1) : undefined
+    if (run === undefined) {
+      const { x, y } = place(map, 0, 0)
+      run = { x, y, text: "", reach: x, spaced: false }
+      if (runs.push(run) > MAX_RUNS) return TOO_MUCH
     }
+    run.text += decoded
+    piece += decoded.length
+    run.reach = Math.max(run.reach, place(map, emsOf(piece).least * size, 0).x)
+    run.spaced ||= gapped || Object.values(state.spacing).some((by) => by !== 0)
     runsOn = true
     return undefined
   }
 
   const showArray = (parts: Value | undefined) => {
     if (!Array.isArray(parts)) return UNKNOWN_TEXT
+    let gaps = 0
     for (const part of parts as ReadonlyArray<Value>) {
-      const refused =
-        part instanceof Uint8Array
-          ? show(part)
-          : typeof part === "number" && Math.abs(part) <= MAX_GAP
-            ? undefined
-            : UNKNOWN_TEXT
-      if (refused !== undefined) return refused
+      if (typeof part === "number" && Math.abs(part) <= MAX_GAP)
+        gaps += Math.max(0, -part)
+      else if (!(part instanceof Uint8Array)) return UNKNOWN_TEXT
+      else {
+        const refused = show(part, gaps > MAX_GAP)
+        if (refused !== undefined) return refused
+      }
     }
     return undefined
+  }
+
+  const space = (spacing: Partial<Spacing>) => {
+    state = { ...state, spacing: { ...state.spacing, ...spacing } }
   }
 
   const numbers = (operands: ReadonlyArray<Value>, count: number) => {
@@ -203,13 +252,14 @@ export const interpret = (
 
   // `T*`, and what `'` and `"` do first.
   const nextLine = () => {
-    moveText(0, -leading || -size)
+    moveText(0, -state.leading || -state.size)
     runsOn = false
   }
 
   const setText = (map: Matrix) => {
     textMatrix = lineMatrix = map
     runsOn = false
+    piece = 0
   }
 
   const showLast = (operands: ReadonlyArray<Value>) => {
@@ -225,7 +275,7 @@ export const interpret = (
   const movePen = (operands: ReadonlyArray<Value>, drawn: boolean) => {
     const [x, y] = numbers(operands, 2) ?? []
     if (x === undefined || y === undefined) return undefined
-    const to = place(current, x, y)
+    const to = place(state.current, x, y)
     if (drawn && pen !== undefined) segments.push([pen, to])
     pen = to
     return undefined
@@ -245,18 +295,19 @@ export const interpret = (
     string,
     (operands: ReadonlyArray<Value>) => string | undefined | void
   >([
-    ["q", () => (states.push(current) > MAX_STATES ? TOO_MUCH : undefined)],
+    ["q", () => (states.push(state) > MAX_STATES ? TOO_MUCH : undefined)],
     [
       "Q",
       () => {
-        current = states.pop() ?? current
+        state = states.pop() ?? state
       },
     ],
     [
       "cm",
       (operands) => {
         const map = matrixOf(operands)
-        if (map !== undefined) current = then(map, current)
+        if (map !== undefined)
+          state = { ...state, current: then(map, state.current) }
       },
     ],
     ["BT", () => setText(IDENTITY)],
@@ -270,21 +321,24 @@ export const interpret = (
       "Tf",
       (operands) => {
         const font = operands.at(-2)
-        decode = isName(font) ? decodes.get(font.name) : undefined
-        size = Math.abs(numberAt(operands))
+        state = {
+          ...state,
+          decode: isName(font) ? decodes.get(font.name) : undefined,
+          size: Math.abs(numberAt(operands)),
+        }
       },
     ],
     [
       "TL",
       (operands) => {
-        leading = numberAt(operands)
+        state = { ...state, leading: numberAt(operands) }
       },
     ],
     ["Td", (operands) => moveTextBy(operands)],
     [
       "TD",
       (operands) => {
-        leading = -numberAt(operands)
+        state = { ...state, leading: -numberAt(operands) }
         moveTextBy(operands)
       },
     ],
@@ -306,11 +360,19 @@ export const interpret = (
     [
       '"',
       (operands) => {
+        const [word, character] = operands
+        space({
+          word: typeof word === "number" ? word : 0,
+          character: typeof character === "number" ? character : 0,
+        })
         nextLine()
         return showLast(operands)
       },
     ],
     ["Tj", showLast],
+    ["Tc", (operands) => space({ character: numberAt(operands) })],
+    ["Tw", (operands) => space({ word: numberAt(operands) })],
+    ["Tz", (operands) => space({ stretch: numberAt(operands) - 100 })],
     ["TJ", (operands) => showArray(operands.at(-1))],
     ["m", (operands) => movePen(operands, false)],
     ["l", (operands) => movePen(operands, true)],
@@ -321,8 +383,8 @@ export const interpret = (
         if (box === undefined) return
         const [x = 0, y = 0, width = 0, height = 0] = box
         boxes.push([
-          place(current, x, y),
-          place(current, x + width, y + height),
+          place(state.current, x, y),
+          place(state.current, x + width, y + height),
         ])
       },
     ],

@@ -170,6 +170,35 @@ const columnsAt = Effect.fnUntraced(function* (page: PdfPage, label: TextRun) {
   return edges
 })
 
+// Fails text in a read column's `cell` that isn't surely its own: spaced out,
+// over the cell's right border, or set over other text of its line.
+const checkCell = Effect.fnUntraced(function* (
+  cell: ReadonlyArray<TextRun>,
+  right: number
+) {
+  const printed = cell.filter(({ text }) => text.trim() !== "")
+  if (printed.some(({ spaced }) => spaced))
+    return yield* unreadable(
+      "Text of the beneficial-owner table is spaced in a way the reader doesn't know"
+    )
+  if (printed.some(({ reach }) => reach > right + NEAR))
+    return yield* unreadable(
+      "Text runs over a border of the beneficial-owner table"
+    )
+  // In order, so the runs of a line are next to each other.
+  for (const [index, { x, y }] of printed.entries()) {
+    const before = printed[index - 1]
+    if (
+      before !== undefined &&
+      Math.abs(before.y - y) <= 1 &&
+      x < before.reach - 0.5
+    )
+      return yield* unreadable(
+        "Text of the beneficial-owner table is set over other text"
+      )
+  }
+})
+
 // Each column's text in a row from `top` down to `bottom`. The address
 // column's is left out here, so no address leaves this function.
 // Decision: a register report's addresses are cut as the table is read
@@ -188,13 +217,16 @@ const cellsOf = Effect.fnUntraced(function* (
     )
   )
     return yield* unreadable("Text runs past the beneficial-owner table")
-  return columns.map((column) =>
-    textOf(
-      inRow.filter(
-        ({ x }) =>
-          x >= (edges[column] ?? 0) - 0.5 && x < (edges[column + 1] ?? 0) - 0.5
+  return yield* Effect.forEach(
+    columns,
+    Effect.fnUntraced(function* (column) {
+      const right = edges[column + 1] ?? 0
+      const cell = inRow.filter(
+        ({ x }) => x >= (edges[column] ?? 0) - 0.5 && x < right - 0.5
       )
-    )
+      if (column !== ADDRESS) yield* checkCell(cell, right)
+      return textOf(cell)
+    })
   )
 })
 

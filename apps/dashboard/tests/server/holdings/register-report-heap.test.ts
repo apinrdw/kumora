@@ -17,8 +17,8 @@ import {
 import { inBoundedHeap, PARSE_HEAP_MIB } from "./bounded-heap.ts"
 import { pdfOf, pdfOfObjects, streamObject } from "./pdf-of.ts"
 
-const text = (x: number, y: number, words: string) =>
-  `BT 1 0 0 1 ${x} ${y} Tm /F1 8 Tf (${words}) Tj ET\n`
+const text = (x: number, y: number, words: string, size = 8) =>
+  `BT 1 0 0 1 ${x} ${y} Tm /F1 ${size} Tf (${words}) Tj ET\n`
 
 const SENTENCE = text(
   10,
@@ -42,13 +42,14 @@ const LABELS = [
   "% Kepemilikan Saham*",
 ]
 
-// A table row of `cells` between y `top` and `bottom`, its borders drawn.
+// A table row of `cells` between y `top` and `bottom`, its borders drawn, in a
+// size that fits the longest text in its cell.
 const row = (top: number, bottom: number, cells: ReadonlyArray<string>) =>
   [
     ...EDGES.map((x) => `${x} ${bottom} m ${x} ${top} l S\n`),
     ...[top, bottom].map((y) => `10 ${y} m 600 ${y} l S\n`),
     ...cells.map((words, column) =>
-      text((EDGES[column] ?? 0) + 5, (top + bottom) / 2, words)
+      text((EDGES[column] ?? 0) + 5, (top + bottom) / 2, words, 0.4)
     ),
   ].join("")
 
