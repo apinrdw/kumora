@@ -1,50 +1,51 @@
 // How the Disclosures page draws a disclosure day's state: each state's mark
-// differs in shape as well as color, down to a month's 8px marks, so none
-// rests on color alone.
+// differs in shape as well as color, so none rests on color alone.
 import { cn } from "@workspace/ui/lib/utils"
-import type { CSSProperties } from "react"
 
 import type { DisclosureCoverageState } from "@/server/disclosures/coverage"
 
-// A filled square, a ring, half a square and an empty dashed square.
+// `className` is its mark's and `cell` the ground of a month marked by it.
+// The marks are a filled square, a ring, half a square and an empty dashed
+// square.
 export const DAY_STATE = {
   complete: {
     label: "Complete",
     className: "rounded-[2px] border-up bg-up/50",
+    cell: "border-up/40 bg-up/10",
   },
   recent: {
     label: "Recent",
     className: "rounded-full border-2 border-info",
+    cell: "border-info/40 bg-info/10",
   },
   incomplete: {
     label: "Incomplete",
     className:
       "rounded-[2px] border-warning bg-[linear-gradient(135deg,transparent_50%,var(--semantic-warning)_50%)]",
+    cell: "border-warning/40 bg-warning/10",
   },
   "not-listed": {
     label: "Not yet listed",
     className: "rounded-[2px] border-dashed border-muted-foreground/60",
+    cell: "border-dashed border-border bg-transparent",
   },
 } as const satisfies Record<
   DisclosureCoverageState,
-  { readonly label: string; readonly className: string }
+  { readonly label: string; readonly className: string; readonly cell: string }
 >
 
-/** A day's mark, sized by `className`. */
+/** A day's or a month's mark, sized by `className`. */
 export function DayMark({
   state,
   className,
-  style,
 }: {
   state: DisclosureCoverageState
   className?: string
-  style?: CSSProperties
 }) {
   return (
     <span
       aria-hidden
       data-state={state}
-      style={style}
       // A forced palette would draw every mark alike.
       className={cn(
         "block border forced-color-adjust-none",
