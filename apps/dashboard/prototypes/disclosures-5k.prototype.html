@@ -1,7 +1,7 @@
 <title>Disclosures at 5120px</title>
 <meta name="claude:viewport-fit-sides" content="cover" />
-<!-- PROTOTYPE, throwaway. Question: how should /admin/disclosures (spec #854, variant F) use a 5120 CSS px wide screen?
-     Four structures at #f #g #h #i. Sample data; actions are stubs. Never merge. -->
+<!-- PROTOTYPE, throwaway. Question: how should /admin/disclosures (spec #854, variant A) use a 5120 CSS px wide screen?
+     Four structures at #a #j #k #l. Sample data; actions are stubs. Never merge. -->
 <link
   href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Manrope:wght@400;450;500;600;650;700;800&display=swap"
   rel="stylesheet"
@@ -957,20 +957,23 @@
   main {
     max-width: none;
   }
+  [data-v="a"] .strip i {
+    max-width: 8px;
+  }
   .rlog {
     max-height: calc(var(--vh, 100vh) - 32px);
   }
   .side {
     min-height: var(--vh, 100vh);
   }
-  [data-v="i"] main {
+  [data-v="l"] main {
     max-width: 2400px;
     margin-inline: auto;
   }
-  [data-v="i"] .two-col {
+  [data-v="l"] .two-col {
     grid-template-columns: minmax(0, 1fr) 720px;
   }
-  [data-v="i"] .mg.m6 {
+  [data-v="l"] .mg.m6 {
     grid-template-columns: repeat(12, minmax(0, 1fr));
   }
   .g4 {
@@ -978,6 +981,15 @@
     grid-template-columns: minmax(0, 860fr) minmax(0, 2420fr) minmax(0, 620fr) minmax(0, 900fr);
     gap: 20px;
     align-items: start;
+  }
+  .j3 {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 20px;
+    align-items: start;
+  }
+  [data-v="j"] .mo {
+    height: 48px;
   }
   .sticky {
     position: sticky;
@@ -1118,10 +1130,10 @@
 <script>
   {
     const V = {
-      f: "F · The spec as it is, stretched",
-      g: "G · Four panes, days open directly",
-      h: "H · Seven day columns under one month strip",
-      i: "I · The spec, capped and centered",
+      a: "A · As chosen, stretched",
+      j: "J · A in three columns",
+      k: "K · Seven day columns hold the log",
+      l: "L · A, capped and centered",
     }
     const MN = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" "),
       WD = "Sun Mon Tue Wed Thu Fri Sat".split(" ")
@@ -1392,7 +1404,75 @@
         ? `<section class="panel pb" style="display:grid;gap:8px"><div class="head"><h2>Backfill</h2><span class="sm sec num">${n(done)} of ${n(done + left)} older days complete</span></div><div class="prog" role="img" aria-label="${Math.round((done / (done + left)) * 100)}% complete"><i style="width:${(done / (done + left)) * 100}%"></i></div></section>`
         : ""
     }
-    const A = {}
+    /* A */
+    const A = () => {
+      const rec = days.slice(-7).reverse()
+      const yrs = [2026, 2025, 2024, 2023]
+      const by = (y, m) =>
+        days.filter((d) => {
+          const x = new Date(d.t)
+          return x.getUTCFullYear() === y && x.getUTCMonth() === m
+        })
+      const ms =
+        sel && sel[0] === "M" ? sel.slice(1).split("-").map(Number) : null
+      return (
+        prog() +
+        `<section class="panel"><div class="ph"><h2>Last 7 days</h2><span class="xs mut">Every run lists these again</span></div><div class="scroll"><table><thead><tr><th>Day</th><th class="r">Disclosures</th><th class="r">Attachments</th><th class="r">Waiting</th><th class="hide">Runs that day</th><th class="hide"></th></tr></thead><tbody>${rec
+          .map((d, i) => {
+            const o = open.has("d" + d.t)
+            return `<tr class="row ${o ? "open" : ""}"><td><button class="tog" data-open="d${d.t}" aria-expanded="${o}">${CH}${d.age === 0 ? "Today" : fmt(d.t)}</button></td><td class="r num">${n(d.disc)}</td><td class="r num">${n(d.files)}</td><td class="r num ${d.wait ? "warn" : "mut"}">${d.wait}</td><td class="hide" style="width:40%">${strip(runs[i])}</td><td class="hide xs sec num" style="white-space:nowrap">${sumTxt(runs[i])}</td></tr>${o ? `<tr><td class="x" colspan="6">${detail(d)}</td></tr>` : ""}`
+          })
+          .join("")}</tbody></table></div></section>
+ <section class="panel"><div class="ph"><h2>All days</h2>${legend()}</div><div class="pb" style="display:grid;gap:16px"><div class="scroll"><div class="months"><span></span>${MN.map((x) => `<span>${x}</span>`).join("")}${yrs
+   .map(
+     (y) =>
+       `<span class="y num">${y}</span>` +
+       MN.map((_, m) => {
+         const L = by(y, m)
+         if (!L.length) return "<span></span>"
+         const bad = L.filter((d) => d.s !== "ok").length,
+           k = L.some((d) => d.s === "stk")
+             ? "stk"
+             : L.every((d) => d.s === "no")
+               ? "no"
+               : L.some((d) => d.s === "inc" || d.s === "no")
+                 ? "inc"
+                 : L.some((d) => d.s === "re")
+                   ? "re"
+                   : "ok"
+         return `<button class="c mo ${k}" data-sel="M${y}-${m}" aria-pressed="${sel === `M${y}-${m}`}" aria-label="${MN[m]} ${y}: ${L.length - bad} of ${L.length} complete"><em>${MN[m]}</em>${bad ? `${L.length - bad}/${L.length}` : L.length}</button>`
+       }).join("")
+   )
+   .join("")}</div></div>
+ ${
+   ms
+     ? `<div class="two"><div><h3 style="margin-bottom:8px">${MN[ms[1]]} ${ms[0]}</h3><div class="days">${by(
+         ...ms
+       )
+         .map(
+           (d) =>
+             `<button class="c ${d.s}" data-day="${d.t}" aria-pressed="${A.day === d.t}" aria-label="${full(d.t)}: ${LBL[d.s]}">${new Date(d.t).getUTCDate()}</button>`
+         )
+         .join(
+           ""
+         )}</div></div><div>${A.day ? detail(days.find((d) => d.t === A.day)) : '<p class="sm sec">Choose a day.</p>'}</div></div>`
+     : '<p class="sm mut">Choose a month to see its days.</p>'
+ }</div></section>` +
+        log() +
+        unav2()
+      )
+    }
+    const log = () =>
+      `<section class="panel"><div class="ph"><h2>Run log</h2><span class="seg"><button data-flt="all" aria-pressed="${flt === "all"}">All</button><button data-flt="bad" aria-pressed="${flt === "bad"}">Not complete</button></span></div>${runs
+        .filter((R) => sum(R).n)
+        .map((R) => {
+          const s = sum(R),
+            o = open.has("r" + R.a)
+          return `<div class="day"><h3>${R.a ? fmt(R.t) : "Today"}</h3><div><p class="sm sec num">${sumTxt(R)}. Stored ${n(s.v)} versions, ${n(s.k)} attachments.</p>${aRuns(R)}</div></div>`
+        })
+        .join(
+          ""
+        )}<div class="pb"><button class="btn g">Show all 30 days</button></div></section>`
     const bad = (r) =>
       r.o === "failed" ||
       r.o === "running" ||
@@ -1477,6 +1557,33 @@
         .join("")}</div>
  </div></section>${unav2()}</div>${rlog()}</div>`
     }
+    const aRuns = (R) => {
+      const L = R.L.filter(Boolean).reverse(),
+        key = "q" + R.a,
+        shown = flt === "bad" ? L.filter(bad) : open.has(key) ? L : L.filter((r) => bad(r) || (R.a === 0 && (r.k || r.v))),
+        rest = L.length - shown.length
+      return shown.map(runRow).join("") + (flt === "all" && rest ? `<button class="btn g" data-open="${key}">${rest} more${R.a ? "" : ", nothing new"}</button>` : "") + (flt === "bad" && !shown.length ? '<p class="sm mut">None</p>' : "")
+    }
+    const monthsTable = () => {
+      const ms = sel && sel[0] === "M" ? sel.slice(1).split("-").map(Number) : null
+      return `<section class="panel"><div class="ph"><h2>All days</h2>${legend()}</div><div class="pb" style="display:grid;gap:16px"><div class="months"><span></span>${MN.map((x) => `<span>${x}</span>`).join("")}${YRS.map((y) => `<span class="y num">${y}</span>` + MN.map((_, m) => {
+        const L = byM(y, m)
+        if (!L.length) return "<span></span>"
+        const k = L.filter((d) => d.s !== "ok").length,
+          st = L.some((d) => d.s === "stk") ? "stk" : L.every((d) => d.s === "no") ? "no" : L.some((d) => d.s === "inc" || d.s === "no") ? "inc" : L.some((d) => d.s === "re") ? "re" : "ok"
+        return `<button class="c mo ${st}" data-sel="M${y}-${m}" aria-pressed="${sel === `M${y}-${m}`}" aria-label="${MN[m]} ${y}: ${L.length - k} of ${L.length} complete"><em>${MN[m]}</em>${k ? `${L.length - k}/${L.length}` : L.length}</button>`
+      }).join("")).join("")}</div>${ms ? `<div class="two"><div><h3 style="margin-bottom:8px">${MN[ms[1]]} ${ms[0]}</h3><div class="days">${byM(...ms).map((d) => `<button class="c ${d.s}" data-day="${d.t}" aria-pressed="${A.day === d.t}" aria-label="${full(d.t)}: ${LBL[d.s]}">${new Date(d.t).getUTCDate()}</button>`).join("")}</div></div><div>${A.day ? detail(days.find((d) => d.t === A.day)) : '<p class="sm sec">Choose a day.</p>'}</div></div>` : '<p class="sm mut">Choose a month to see its days.</p>'}</div></section>`
+    }
+    const weekTable = () =>
+      `<section class="panel"><div class="ph"><h2>Last 7 days</h2><span class="xs mut">Every run lists these again</span></div><table><thead><tr><th>Day</th><th class="r">Disclosures</th><th class="r">Attachments</th><th class="r">Waiting</th><th>Runs that day</th></tr></thead><tbody>${days.slice(-7).reverse().map((d, i) => {
+        const o = open.has("d" + d.t)
+        return `<tr class="row ${o ? "open" : ""}"><td style="white-space:nowrap"><button class="tog" data-open="d${d.t}" aria-expanded="${o}">${CH}${d.age ? fmt(d.t) : "Today"}</button></td><td class="r num">${n(d.disc)}</td><td class="r num">${n(d.files)}</td><td class="r num ${d.wait ? "warn" : "mut"}">${d.s === "stk" ? d.wait + " stuck" : d.wait}</td><td style="width:46%">${strip(runs[i])}<span class="xs sec num">${sum(runs[i]).n ? sumTxt(runs[i]) : "No runs"}</span></td></tr>${o ? `<tr><td class="x" colspan="5">${detail(d)}</td></tr>` : ""}`
+      }).join("")}</tbody></table></section>`
+    const J = () => `${prog()}<div class="j3"><div class="stackx">${weekTable()}${unav2()}</div>${monthsTable()}<div>${log()}</div></div>`
+    const KK = () => {
+      const h = H()
+      return h.slice(h.indexOf('<div class="bar7">')).replace('<div class="bar7">', `${prog()}${monthsTable()}<div class="bar7">`)
+    }
     const YRS = [2026, 2025, 2024, 2023]
     const byM = (y, m) =>
       days.filter((d) => {
@@ -1542,7 +1649,7 @@
         head() +
         (sc === "empty"
           ? '<section class="panel pb"><div class="empty">Run now stores the last 7 days of disclosures.</div></section>'
-          : { f: F, g: G, h: H, i: F }[v]())
+          : { a: A, j: J, k: KK, l: A }[v]())
       document.body.dataset.v = v
       document.getElementById("vn").textContent = V[v]
       scrollTo(0, y)
@@ -1617,7 +1724,7 @@
       }
     })
     if (V[location.hash.slice(1)]) v = location.hash.slice(1)
-    else v = "g"
+    else v = "j"
     const shell = document.querySelector(".shell"),
       fit = document.getElementById("fit")
     const size = () => {

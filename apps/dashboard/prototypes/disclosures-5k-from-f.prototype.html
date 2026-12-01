@@ -1,0 +1,1637 @@
+<title>Disclosures at 5120px</title>
+<meta name="claude:viewport-fit-sides" content="cover" />
+<!-- PROTOTYPE, throwaway. Question: how should /admin/disclosures (spec #854, variant F) use a 5120 CSS px wide screen?
+     Four structures at #f #g #h #i. Sample data; actions are stubs. Never merge. -->
+<link
+  href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Manrope:wght@400;450;500;600;650;700;800&display=swap"
+  rel="stylesheet"
+/>
+<style>
+  /* VOICE work
+   IDEA the disclosure day as the unit: is today keeping up, and how far back does the record reach
+   PICTURE the record by day, 3 Jul 2023 to today
+   COLOUR DESIGN.md Night Desk tokens, dark only
+   TYPE Manrope + JetBrains Mono for ids and paths
+   LAYOUT status, attention, then A recent table + months + log, B calendar + pane + run matrix, C one day ledger */
+  :root {
+    color-scheme: dark;
+    --canvas: #0b1421;
+    --side: #0e1a29;
+    --surface: #142234;
+    --raised: #1b2c40;
+    --sel: #173a43;
+    --line: #26394e;
+    --strong: #3e566b;
+    --t1: #edf4fb;
+    --t2: #b0c2d2;
+    --t3: #839aae;
+    --teal: #55d9c7;
+    --onteal: #09242a;
+    --up: #51dda2;
+    --down: #ff7987;
+    --warn: #f4c36e;
+    --info: #7dbcf5;
+    --vol: #627f9b;
+    --mono: "JetBrains Mono", ui-monospace, monospace;
+  }
+  * {
+    box-sizing: border-box;
+    min-width: 0;
+  }
+  body {
+    background: var(--canvas);
+    color: var(--t1);
+    font:
+      14px/22px Manrope,
+      Arial,
+      sans-serif;
+    overflow-x: clip;
+    padding-bottom: 96px;
+  }
+  ::selection {
+    background: var(--sel);
+  }
+  h1,
+  h2,
+  h3,
+  p,
+  ul,
+  dl,
+  dd {
+    margin: 0;
+    padding: 0;
+  }
+  ul {
+    list-style: none;
+  }
+  button,
+  select {
+    font:
+      500 13px/18px Manrope,
+      Arial,
+      sans-serif;
+    color: inherit;
+  }
+  button {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--teal);
+    outline-offset: 2px;
+  }
+  .shell {
+    display: grid;
+    grid-template-columns: 200px minmax(0, 1fr);
+  }
+  .side {
+    background: var(--side);
+    border-right: 1px solid var(--line);
+    padding: 16px 10px;
+    min-height: 100vh;
+  }
+  .side b {
+    display: block;
+    font-weight: 800;
+    font-size: 15px;
+    padding: 0 8px 18px;
+  }
+  .side b i {
+    font-style: normal;
+    color: var(--teal);
+  }
+  .side small {
+    display: block;
+    color: var(--t3);
+    font-size: 11px;
+    padding: 8px;
+  }
+  .side span {
+    display: block;
+    padding: 8px;
+    border-radius: 6px;
+    color: var(--t2);
+    font-size: 13.5px;
+    line-height: 20px;
+  }
+  .side .on {
+    background: var(--sel);
+    color: var(--t1);
+    font-weight: 600;
+  }
+  .top {
+    height: 56px;
+    border-bottom: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 24px;
+    color: var(--t2);
+    font-size: 13px;
+  }
+  .top b {
+    color: var(--t1);
+    font-weight: 600;
+  }
+  main {
+    padding: 24px max(24px, env(safe-area-inset-right, 0px)) 24px
+      max(24px, env(safe-area-inset-left, 0px));
+    max-width: 1500px;
+    display: grid;
+    gap: 20px;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  h1 {
+    font-size: 24px;
+    line-height: 32px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+  h2 {
+    font-size: 15px;
+    line-height: 22px;
+    font-weight: 600;
+  }
+  h3 {
+    font-size: 14px;
+    line-height: 22px;
+    font-weight: 600;
+  }
+  .num {
+    font-variant-numeric: tabular-nums;
+  }
+  .mono {
+    font-family: var(--mono);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+  }
+  .mut {
+    color: var(--t3);
+  }
+  .sec {
+    color: var(--t2);
+  }
+  .sm {
+    font-size: 13px;
+    line-height: 20px;
+  }
+  .xs {
+    font-size: 12px;
+    line-height: 18px;
+  }
+  .warn {
+    color: var(--warn);
+  }
+  .down {
+    color: var(--down);
+  }
+  .btn {
+    height: 32px;
+    padding: 0 12px;
+    border-radius: 6px;
+    border: 1px solid var(--strong);
+    background: var(--surface);
+    white-space: nowrap;
+  }
+  .btn:hover {
+    background: var(--raised);
+  }
+  .btn:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  .btn.g {
+    background: none;
+    border-color: transparent;
+    color: var(--t2);
+  }
+  .btn.g:hover {
+    background: var(--raised);
+    color: var(--t1);
+  }
+  .btn.p {
+    background: var(--teal);
+    border-color: var(--teal);
+    color: var(--onteal);
+  }
+  .head {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 24px;
+    justify-content: space-between;
+    align-items: flex-start;
+  }
+  .verdict {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 20px;
+    align-items: baseline;
+    margin-top: 8px;
+  }
+  .big {
+    font-size: 20px;
+    line-height: 28px;
+    font-weight: 650;
+    display: inline-flex;
+    gap: 10px;
+    align-items: center;
+  }
+  .big::before,
+  .st::before {
+    content: "";
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: currentColor;
+    flex: none;
+  }
+  .act {
+    display: grid;
+    justify-items: end;
+    gap: 4px;
+  }
+  .st {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: 600;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  .st::before {
+    width: 8px;
+    height: 8px;
+  }
+  .complete,
+  .Current {
+    color: var(--up);
+  }
+  .partial,
+  .Needs {
+    color: var(--warn);
+  }
+  .failed {
+    color: var(--down);
+  }
+  .running,
+  .Waiting {
+    color: var(--info);
+  }
+  .none,
+  .Nothing {
+    color: var(--t3);
+  }
+  .running::before {
+    animation: pl 1.4s infinite;
+  }
+  @keyframes pl {
+    50% {
+      opacity: 0.3;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * {
+      animation: none !important;
+      transition: none !important;
+    }
+  }
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    overflow: hidden;
+  }
+  .ph {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--line);
+  }
+  .pb {
+    padding: 16px;
+  }
+  .issues li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 12px;
+    padding: 12px 16px;
+    border-top: 1px solid var(--line);
+    align-items: start;
+  }
+  .issues li:first-child {
+    border-top: 0;
+  }
+  .issues code {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--t2);
+    overflow-wrap: anywhere;
+    display: block;
+  }
+  .scroll {
+    overflow-x: auto;
+  }
+  table {
+    border-collapse: collapse;
+    width: 100%;
+  }
+  th {
+    font-weight: 450;
+    font-size: 12px;
+    color: var(--t3);
+    text-align: left;
+    height: 36px;
+    padding: 0 12px;
+    white-space: nowrap;
+  }
+  td {
+    padding: 10px 12px;
+    border-top: 1px solid var(--line);
+    font-size: 13px;
+    line-height: 20px;
+  }
+  th:first-child,
+  td:first-child {
+    padding-left: 16px;
+  }
+  th:last-child,
+  td:last-child {
+    padding-right: 16px;
+  }
+  .r {
+    text-align: right;
+  }
+  .tog {
+    background: none;
+    border: 0;
+    padding: 0;
+    font: 600 14px/20px Manrope;
+    text-align: left;
+    display: inline-flex;
+    gap: 8px;
+    align-items: center;
+  }
+  .tog svg {
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: var(--t3);
+    stroke-width: 1.75;
+    transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
+    flex: none;
+  }
+  .tog[aria-expanded="true"] svg {
+    transform: rotate(90deg);
+  }
+  tr.row:hover td {
+    background: color-mix(in srgb, var(--raised) 60%, transparent);
+  }
+  tr.open td {
+    background: var(--raised);
+  }
+  td.x {
+    padding: 16px;
+    background: color-mix(in srgb, var(--canvas) 55%, var(--surface));
+  }
+  /* run strip: 96 slots of 15 minutes */
+  .strip {
+    display: flex;
+    align-items: flex-end;
+    gap: 1px;
+    height: 24px;
+    width: 100%;
+  }
+  .strip i {
+    flex: 1 1 0;
+    min-width: 2px;
+    max-width: 8px;
+    border-radius: 1px;
+    background: var(--vol);
+    height: 3px;
+  }
+  .strip i.f {
+    background: var(--down);
+  }
+  .strip i.p {
+    background: var(--warn);
+  }
+  .strip i.n {
+    background: none;
+  }
+  .strip i.gap {
+    background: none;
+    border-bottom: 2px dotted var(--down);
+    height: 24px;
+  }
+  .strip button {
+    flex: 1 1 0;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    background: none;
+    display: flex;
+    align-items: flex-end;
+    min-width: 2px;
+    max-width: 8px;
+  }
+  /* coverage marks */
+  .c {
+    border: 1px solid;
+    border-radius: 3px;
+    padding: 0;
+    background: none;
+  }
+  .c.ok {
+    border-color: color-mix(in srgb, var(--up) 60%, transparent);
+    background: color-mix(in srgb, var(--up) 32%, transparent);
+  }
+  .c.re {
+    border-color: var(--info);
+    background: color-mix(in srgb, var(--info) 18%, transparent);
+  }
+  .c.inc {
+    border-color: var(--warn);
+    background: repeating-linear-gradient(
+      45deg,
+      color-mix(in srgb, var(--warn) 50%, transparent) 0 2px,
+      transparent 2px 4px
+    );
+  }
+  .c.no {
+    border: 1px dashed var(--strong);
+  }
+  .c.stk {
+    border-color: var(--down);
+    background: color-mix(in srgb, var(--down) 60%, transparent);
+  }
+  .c[aria-pressed="true"] {
+    outline: 2px solid var(--t1);
+    outline-offset: 1px;
+  }
+  button.c:hover {
+    filter: brightness(1.35);
+  }
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 16px;
+    font-size: 12px;
+    color: var(--t2);
+  }
+  .legend li {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+  }
+  .legend .c {
+    width: 12px;
+    height: 12px;
+  }
+  /* A months */
+  .months {
+    display: grid;
+    grid-template-columns: 48px repeat(12, minmax(0, 1fr));
+    gap: 4px;
+    align-items: center;
+  }
+  .mo em {
+    display: none;
+    font-style: normal;
+  }
+  .months span {
+    font-size: 12px;
+    color: var(--t3);
+    text-align: center;
+  }
+  .months span.y {
+    text-align: left;
+    color: var(--t2);
+  }
+  .mo {
+    height: 36px;
+    position: relative;
+    display: grid;
+    place-items: center;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    overflow: hidden;
+  }
+  .days {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(36px, 1fr));
+    gap: 4px;
+    max-width: 640px;
+  }
+  .days .c {
+    height: 32px;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+  /* B calendar */
+  .split {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 340px;
+  }
+  .pane {
+    border-left: 1px solid var(--line);
+    padding: 16px;
+    background: color-mix(in srgb, var(--canvas) 40%, var(--surface));
+  }
+  .yr {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr);
+    gap: 8px;
+    align-items: center;
+    padding: 8px 0;
+  }
+  .cal {
+    display: grid;
+    grid-template-rows: repeat(7, 12px);
+    grid-auto-flow: column;
+    grid-auto-columns: 12px;
+    gap: 2px;
+  }
+  .cal .c {
+    width: 12px;
+    height: 12px;
+    border-radius: 2px;
+  }
+  .mx {
+    display: grid;
+    grid-template-columns: 96px minmax(0, 1fr) 150px;
+    gap: 0 16px;
+    padding: 8px 16px;
+    border-top: 1px solid var(--line);
+    align-items: center;
+    font-size: 13px;
+  }
+  .axis {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    font-size: 12px;
+    color: var(--t3);
+  }
+  /* C ledger */
+  .led {
+    display: grid;
+    grid-template-columns: 150px 130px 110px 130px minmax(160px, 1fr) 24px;
+    gap: 0 16px;
+    align-items: center;
+    padding: 10px 16px;
+    border: 0;
+    border-top: 1px solid var(--line);
+    width: 100%;
+    text-align: left;
+    background: none;
+    font-size: 13px;
+    line-height: 20px;
+  }
+  .led.hd {
+    color: var(--t3);
+    font-size: 12px;
+    border-top: 0;
+    padding-block: 8px;
+  }
+  button.led:hover {
+    background: color-mix(in srgb, var(--raised) 60%, transparent);
+  }
+  button.led[aria-expanded="true"] {
+    background: var(--raised);
+  }
+  button.led:focus-visible {
+    outline-offset: -2px;
+  }
+  .led svg {
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: var(--t3);
+    stroke-width: 1.75;
+    transition: transform 0.18s;
+  }
+  .led[aria-expanded="true"] svg {
+    transform: rotate(90deg);
+  }
+  .led b {
+    font-weight: 600;
+    font-size: 14px;
+  }
+  .xbox {
+    padding: 16px;
+    border-top: 1px solid var(--line);
+    background: color-mix(in srgb, var(--canvas) 55%, var(--surface));
+  }
+  .mrow {
+    background: color-mix(in srgb, var(--canvas) 25%, var(--surface));
+  }
+  .minis {
+    display: flex;
+    gap: 2px;
+    flex-wrap: wrap;
+  }
+  .minis .c {
+    width: 8px;
+    height: 14px;
+    border-radius: 2px;
+  }
+  /* shared detail */
+  .det {
+    display: grid;
+    gap: 12px;
+  }
+  dl.f {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 2px 20px;
+    font-size: 13px;
+  }
+  dl.f dt {
+    color: var(--t2);
+  }
+  dl.f dd {
+    overflow-wrap: anywhere;
+  }
+  .files li {
+    padding: 6px 0;
+    border-top: 1px solid var(--line);
+    font-size: 13px;
+    line-height: 20px;
+  }
+  .two {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 24px;
+  }
+  .ev {
+    display: grid;
+    grid-template-columns: 52px 92px minmax(0, 1fr) 120px;
+    gap: 0 12px;
+    padding: 5px 0;
+    font-size: 13px;
+    line-height: 20px;
+    width: 100%;
+    text-align: left;
+    background: none;
+    border: 0;
+  }
+  button.ev:hover {
+    background: var(--raised);
+  }
+  .day {
+    display: grid;
+    grid-template-columns: 110px minmax(0, 1fr);
+    gap: 0 12px;
+    border-top: 1px solid var(--line);
+    padding: 10px 16px;
+  }
+  .seg {
+    display: inline-flex;
+    border: 1px solid var(--strong);
+    border-radius: 6px;
+    overflow: hidden;
+  }
+  .seg button {
+    border: 0;
+    background: none;
+    height: 30px;
+    padding: 0 10px;
+    color: var(--t2);
+  }
+  .seg button[aria-pressed="true"] {
+    background: var(--sel);
+    color: var(--t1);
+  }
+  .prog {
+    height: 6px;
+    border-radius: 3px;
+    background: var(--raised);
+    overflow: hidden;
+  }
+  .prog i {
+    display: block;
+    height: 100%;
+    background: var(--vol);
+  }
+  .empty {
+    border: 1px dashed var(--strong);
+    border-radius: 6px;
+    padding: 28px;
+    text-align: center;
+    color: var(--t2);
+  }
+  .sw {
+    position: fixed;
+    left: 50%;
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    transform: translateX(-50%);
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    background: #f7f1d5;
+    color: #1b1a12;
+    border-radius: 999px;
+    padding: 6px 8px;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
+    z-index: 9;
+    max-width: calc(100vw - 24px);
+  }
+  .sw button {
+    border: 0;
+    background: #1b1a12;
+    color: #f7f1d5;
+    border-radius: 999px;
+    width: 32px;
+    height: 32px;
+    flex: none;
+  }
+  .sw select {
+    background: transparent;
+    border: 1px solid #1b1a12;
+    border-radius: 999px;
+    height: 32px;
+    padding: 0 8px;
+    max-width: 150px;
+  }
+  .sw option {
+    color: #111;
+    background: #fff;
+  }
+  .sw b {
+    font-size: 13px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  @media (max-width: 1180px) {
+    .split {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .pane {
+      border-left: 0;
+      border-top: 1px solid var(--line);
+    }
+  }
+  @media (max-width: 900px) {
+    .shell {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .side {
+      display: none;
+    }
+    .led {
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 2px 12px;
+    }
+    .led.hd {
+      display: none;
+    }
+    .led > svg {
+      display: none;
+    }
+    .led .wide {
+      grid-column: 1/-1;
+    }
+    .two {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  @media (max-width: 760px) {
+    .months {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+    .months span {
+      display: none;
+    }
+    .months span.y {
+      display: block;
+      grid-column: 1/-1;
+      padding-top: 8px;
+      font-weight: 600;
+    }
+    .mo {
+      height: 44px;
+      align-content: center;
+      line-height: 16px;
+    }
+    .mo em {
+      display: block;
+      color: var(--t2);
+    }
+  }
+  .years {
+    display: grid;
+    gap: 16px;
+  }
+  .yrow {
+    display: grid;
+    grid-template-columns: 52px minmax(0, 1fr);
+    gap: 8px;
+  }
+  .mg {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .mini {
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: none;
+    padding: 4px;
+    text-align: left;
+    display: grid;
+    gap: 4px;
+    align-content: start;
+  }
+  .mini:hover {
+    background: var(--raised);
+  }
+  .mini[aria-pressed="true"] {
+    background: var(--sel);
+    border-color: var(--teal);
+  }
+  .mini span {
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--t2);
+    display: flex;
+    justify-content: space-between;
+    gap: 4px;
+  }
+  .mc {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 2px;
+  }
+  .mc i {
+    aspect-ratio: 1;
+    border-radius: 2px;
+    border-width: 1px;
+  }
+  .two-col {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 400px;
+    gap: 20px;
+    align-items: start;
+  }
+  .stackx {
+    display: grid;
+    gap: 20px;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rlog {
+    position: sticky;
+    top: 16px;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    max-height: calc(100vh - 32px);
+  }
+  .rl {
+    overflow-y: auto;
+    scrollbar-color: var(--strong) transparent;
+  }
+  .ld {
+    padding: 8px 16px;
+    border-top: 1px solid var(--line);
+  }
+  .rl .ld:first-child {
+    border: 0;
+  }
+  .ld small {
+    display: block;
+    font-weight: 450;
+  }
+  .ld .tog {
+    align-items: flex-start;
+    width: 100%;
+  }
+  .ld .tog svg {
+    margin-top: 2px;
+  }
+  .ld .ev {
+    grid-template-columns: 44px 78px minmax(0, 1fr);
+    padding-left: 24px;
+  }
+  .ld .ev > :last-child {
+    display: none;
+  }
+  .ld .btn.g {
+    margin-left: 12px;
+  }
+  .lk {
+    color: var(--t1);
+    text-underline-offset: 3px;
+  }
+  .mg.m6 {
+    grid-template-columns: repeat(6, minmax(0, 104px));
+  }
+  .m6 .blank {
+    display: none;
+  }
+  @media (max-width: 1180px) {
+    .two-col {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .rlog {
+      position: static;
+    }
+  }
+  @media (max-width: 1100px) {
+    .mg {
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
+  }
+  @media (max-width: 760px) {
+    .blank {
+      display: none;
+    }
+    .yrow {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .mg,
+    .mg.m6 {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+  main {
+    max-width: none;
+  }
+  .rlog {
+    max-height: calc(var(--vh, 100vh) - 32px);
+  }
+  .side {
+    min-height: var(--vh, 100vh);
+  }
+  [data-v="i"] main {
+    max-width: 2400px;
+    margin-inline: auto;
+  }
+  [data-v="i"] .two-col {
+    grid-template-columns: minmax(0, 1fr) 720px;
+  }
+  [data-v="i"] .mg.m6 {
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+  }
+  .g4 {
+    display: grid;
+    grid-template-columns: minmax(0, 860fr) minmax(0, 2420fr) minmax(0, 620fr) minmax(0, 900fr);
+    gap: 20px;
+    align-items: start;
+  }
+  .sticky {
+    position: sticky;
+    top: 16px;
+  }
+  .wk {
+    display: grid;
+    grid-template-columns: 110px minmax(0, 1fr) auto;
+    gap: 6px 16px;
+    width: 100%;
+    padding: 12px 16px;
+    border: 0;
+    border-top: 1px solid var(--line);
+    background: none;
+    text-align: left;
+    align-items: baseline;
+  }
+  .wk:hover {
+    background: var(--raised);
+  }
+  .wk[aria-pressed="true"] {
+    background: var(--sel);
+  }
+  .wk .strip,
+  .wk > :last-child {
+    grid-column: 1/-1;
+  }
+  .gm:hover {
+    background: none;
+  }
+  .gm .mc button {
+    aspect-ratio: 1;
+    min-height: 24px;
+    padding: 0;
+    font-size: 11px;
+    line-height: 1;
+    border-radius: 3px;
+    border-width: 1px;
+  }
+  .gm .mc button[aria-pressed="true"] {
+    outline: 2px solid var(--t1);
+  }
+  .ms42 {
+    display: grid;
+    grid-template-columns: repeat(42, minmax(0, 1fr));
+    gap: 4px;
+  }
+  .ms42 .mini span {
+    justify-content: flex-start;
+  }
+  .ms42 .warn {
+    margin-left: auto;
+  }
+  .bar7 {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .c7 {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 16px;
+    align-items: start;
+  }
+  .col7 {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    max-height: calc(var(--vh, 100vh) - 32px);
+  }
+  .col7 .rl {
+    border-top: 1px solid var(--line);
+    padding: 4px 8px;
+  }
+  .col7 .ev > :last-child {
+    display: none;
+  }
+  .col7 .ev {
+    grid-template-columns: 52px 92px minmax(0, 1fr);
+  }
+  @media (max-width: 600px) {
+    main {
+      padding-inline: 16px;
+    }
+    .top {
+      padding: 0 16px;
+    }
+    .act {
+      justify-items: start;
+    }
+    .mx {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 4px;
+    }
+    .day {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .ev {
+      grid-template-columns: 48px 84px minmax(0, 1fr);
+    }
+    .ev > :last-child {
+      display: none;
+    }
+    .hide {
+      display: none;
+    }
+  }
+</style>
+<div class="shell">
+  <nav class="side" aria-label="Sample sidebar">
+    <b>KUMORA <i>Terminal</i></b
+    ><small>Market</small><span>Market Live</span><span>Holder moves</span
+    ><span>Stocks</span><small>Admin</small><span>Accounts</span
+    ><span>Shareholding archive</span><span>KSEI archive</span
+    ><span class="on">Disclosures</span>
+  </nav>
+  <div>
+    <div class="top">
+      <span>Admin / <b>Disclosures</b></span
+      ><span class="num">Tue 1 Dec 16:20 WIB</span>
+    </div>
+    <main id="m"></main>
+  </div>
+</div>
+<div class="sw">
+  <button id="pv" aria-label="Previous variant">←</button><b id="vn"></b
+  ><button id="nx" aria-label="Next variant">→</button>
+  <select id="sc" aria-label="Scenario">
+    <option value="current">Current</option>
+    <option value="backfill">Backfill</option>
+    <option value="attention">Needs attention</option>
+    <option value="running">Running</option>
+    <option value="empty">Empty archive</option>
+    <option value="preview">Preview stage</option>
+  </select>
+  <label class="xs"><input type="checkbox" id="fit" /> Fit a 5120px page here</label>
+  <span class="xs num" id="px"></span>
+</div>
+<script>
+  {
+    const V = {
+      f: "F · The spec as it is, stretched",
+      g: "G · Four panes, days open directly",
+      h: "H · Seven day columns under one month strip",
+      i: "I · The spec, capped and centered",
+    }
+    const MN = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" "),
+      WD = "Sun Mon Tue Wed Thu Fri Sat".split(" ")
+    let S = 7
+    const rnd = () => (S = (S * 16807) % 2147483647) / 2147483647
+    const D0 = Date.UTC(2023, 6, 3),
+      TOD = Date.UTC(2026, 11, 1),
+      DAY = 864e5,
+      iso = (t) => new Date(t).toISOString().slice(0, 10)
+    const fmt = (t) => {
+      const d = new Date(t)
+      return `${WD[d.getUTCDay()]} ${d.getUTCDate()} ${MN[d.getUTCMonth()]}`
+    }
+    const full = (t) => fmt(t) + " " + new Date(t).getUTCFullYear()
+    const n = (x) => x.toLocaleString("en-US")
+    const hh = (i) =>
+      `${String(i >> 2).padStart(2, "0")}:${String((i % 4) * 15).padStart(2, "0")}`
+    const CH =
+      '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>'
+    const NOW = 65 // the 16:15 run
+    let v = "c",
+      sc = "current",
+      sel,
+      open = new Set(),
+      flt = "all",
+      run,
+      days,
+      runs
+    function build() {
+      S = 7
+      days = []
+      const back = sc === "backfill",
+        prev = sc === "preview"
+      for (let t = D0; t <= TOD; t += DAY) {
+        const w = new Date(t).getUTCDay(),
+          age = (TOD - t) / DAY,
+          q = w % 6 === 0
+        let disc = Math.round((q ? 6 : 150) + rnd() * (q ? 12 : 110))
+        if (age === 0) disc = 139
+        const d = {
+          t,
+          age,
+          disc,
+          files: Math.round(disc * 2.6),
+          wait: 0,
+          un: 0,
+          s: "ok",
+        }
+        if (age < 7) {
+          d.s = "re"
+          d.wait = age === 0 ? 0 : 0
+        }
+        if (back && age > 540) {
+          d.s = "no"
+        }
+        if (back && age <= 540 && age > 532) {
+          d.s = "inc"
+          d.wait = Math.round(60 + rnd() * 300)
+        }
+        if (prev && age >= 7) {
+          d.s = "no"
+        }
+        if (sc === "attention" && age === 3) {
+          d.wait = 2
+          d.s = "stk"
+        }
+        if (sc === "attention" && age === 0) d.wait = 31
+        if ([190, 611, 702].includes(age)) d.un = 1
+        if (d.s === "no") {
+          d.disc = 0
+          d.files = 0
+        }
+        days.push(d)
+      }
+      runs = []
+      for (let a = 0; a < 7; a++) {
+        const t = TOD - a * DAY,
+          w = new Date(t).getUTCDay(),
+          q = w % 6 === 0,
+          L = []
+        for (let i = 0; i < 96; i++) {
+          if (a === 0 && i > NOW) {
+            L.push(null)
+            continue
+          }
+          const bell = i >= 32 && i <= 92 ? 1 - Math.abs(i - 66) / 40 : 0
+          let k = Math.max(
+            0,
+            Math.round((bell * (q ? 0.3 : 2.2) * (rnd() * 1.6) - 0.25) * 8)
+          )
+          let o = "complete",
+            er = ""
+          if (back) {
+            k += 600 + Math.round(rnd() * 400)
+            o = "partial"
+          }
+          if (a === 2 && i === 50) {
+            o = "failed"
+            k = 0
+            er = "IDX's disclosures of 2026-11-29 (id) answered 500"
+          }
+          if (a === 1 && i === 40) {
+            o = "partial"
+            er = "1 attachment answered 503, stored by the next run"
+          }
+          if (sc === "attention" && a === 0 && i > 59) {
+            o = "failed"
+            k = 0
+            er = "IDX's disclosures of 2026-12-01 (id) answered 503"
+          }
+          if (prev && !((a === 0 && i === 38) || (a === 1 && i === 52))) {
+            L.push(null)
+            continue
+          }
+          L.push({
+            i,
+            a,
+            t,
+            o,
+            v: Math.round((k * 0.8) / (back ? 3 : 2.1)),
+            k,
+            er,
+          })
+        }
+        runs.push({ t, a, L })
+      }
+      if (sc === "running") {
+        const r = runs[0].L[NOW]
+        r.o = "running"
+        r.k = 0
+        r.v = 0
+      }
+    }
+    const LBL = {
+      ok: "Complete",
+      re: "Recent, listed each run",
+      inc: "Incomplete",
+      no: "Not yet listed",
+      stk: "Stuck attachment",
+    }
+    const cnt = (k) => days.filter((d) => d.s === k).length
+    const status = () =>
+      ({
+        current: [
+          "Current",
+          "Nothing waits in the last 7 days. Every older day is complete, back to 3 Jul 2023.",
+        ],
+        running: [
+          "Current",
+          "Nothing waits in the last 7 days. Every older day is complete, back to 3 Jul 2023.",
+        ],
+        backfill: [
+          "Waiting",
+          `Nothing waits in the last 7 days. The backfill has ${n(cnt("no") + cnt("inc"))} days left and has reached ${full(days.find((d) => d.s === "inc")?.t ?? TOD)}.`,
+        ],
+        attention: [
+          "Needs attention",
+          "No run has read IDX's lists since 14:49, and 2 attachments are stuck.",
+        ],
+        preview: [
+          "Waiting",
+          `The backfill has ${n(cnt("no"))} days left. This stage runs no schedule: Run now takes the next of them.`,
+        ],
+        empty: [
+          "Nothing archived",
+          "The first run stores the last 7 days, then works back to 3 Jul 2023.",
+        ],
+      })[sc]
+    const head = () => {
+      const [s, t] = status()
+      const busy = sc === "running",
+        sched = sc !== "preview"
+      const last =
+        sc === "empty"
+          ? "No run yet"
+          : busy
+            ? "Run in progress for 40 s"
+            : sc === "preview"
+              ? "Last run 09:30, complete"
+              : sc === "attention"
+                ? "Last run 16:15, failed"
+                : sc === "backfill"
+                  ? "Last run 16:15, partial: budget spent"
+                  : "Last run 16:15, complete"
+      return (
+        `<div class="head"><div><h1>Disclosures</h1><div class="verdict"><span class="big ${s.split(" ")[0]}">${s}</span><span class="sec">${t}</span></div></div>
+ <div class="act"><button class="btn ${sc === "empty" ? "p" : sc === "attention" ? "g" : ""}" ${busy ? "disabled" : ""}>Run now</button><span class="xs mut num">${last}.${sched && sc !== "empty" ? " Next 16:30." : ""}</span></div></div>` +
+        (sc !== "attention"
+          ? ""
+          : `<section class="panel"><div class="ph"><h2>Needs attention</h2></div><ul class="issues">
+ <li><div><h3>IDX's lists unread for 1 h 31 min</h3><p class="sm sec">The last 6 runs failed. Disclosures posted since 14:49 aren't stored.</p><code>IDX's disclosures of 2026-12-01 (id) answered 503</code></div><button class="btn">Run now</button></li>
+ <li><div><h3>2 attachments stuck on Sat 28 Nov</h3><p class="sm sec">First failed Sun 29 Nov 10:15. They become unavailable on Sun 6 Dec 10:15 unless a run stores them.</p><code>/StaticData/NewsAndAnnouncement/ANNOUNCEMENTSTOCK/From_EREP/202611/20261128_lamp2.pdf: IDX answered 404</code></div><span></span></li>
+ <li><div><h3>1 listing entry skipped</h3><p class="sm sec">The archive can't key it and no run takes it up again: it needs a code change.</p><code>20261201110400-B/4 (id): an attachment at "not a url"</code></div><span></span></li></ul></section>`)
+      )
+    }
+    const strip = (R, btn) =>
+      `<div class="strip" role="img" aria-label="Runs of ${fmt(R.t)}">` +
+      R.L.map((r) =>
+        !r
+          ? R.a === 0 && sc !== "preview"
+            ? '<i class="n"></i>'
+            : '<i class="n"></i>'
+          : `<i class="${r.o === "failed" ? "f" : r.o === "partial" && !(sc === "backfill") ? "p" : ""}" style="height:${r.o === "failed" ? 24 : Math.max(3, Math.min(24, sc === "backfill" ? r.k / 45 : 3 + r.k))}px" title="${hh(r.i)} ${r.o}, ${r.v} versions, ${r.k} files"></i>`
+      ).join("") +
+      "</div>"
+    const sum = (R) => {
+      const L = R.L.filter(Boolean),
+        f = L.filter((r) => r.o === "failed").length,
+        p = L.filter((r) => r.o === "partial").length
+      return {
+        n: L.length,
+        f,
+        p,
+        v: L.reduce((a, r) => a + r.v, 0),
+        k: L.reduce((a, r) => a + r.k, 0),
+      }
+    }
+    const sumTxt = (R) => {
+      const s = sum(R)
+      return `${s.n} runs${s.f ? `, <span class="down">${s.f} failed</span>` : ""}${s.p ? (sc === "backfill" ? `, ${s.p} partial` : `, <span class="warn">${s.p} partial</span>`) : ""}`
+    }
+    const detail = (d) =>
+      `<div class="det"><div><h3>${full(d.t)}</h3><p class="sm ${d.s === "stk" ? "down" : "sec"}">${LBL[d.s]}</p></div>${d.s === "no" ? '<p class="sm sec">No run has listed this day yet. The backfill works back to it, newest first.</p>' : `<dl class="f num"><dt>Disclosures</dt><dd>${n(d.disc)}</dd><dt>Attachments stored</dt><dd>${n(d.files - d.wait - d.un)}</dd><dt>Waiting</dt><dd>${d.wait}</dd><dt>Unavailable</dt><dd>${d.un}</dd><dt>Last listed</dt><dd>${d.age < 7 ? (sc === "attention" ? "Today 14:49" : "Today 16:15") : fmt(d.t + 7 * DAY) + " 00:00"}</dd><dt>Completed</dt><dd>${d.s === "ok" ? fmt(d.t + 7 * DAY) + " 00:00" : "—"}</dd></dl>${d.s === "stk" ? `<ul class="files"><li><span class="mono">…/202611/${iso(d.t).replaceAll("-", "")}_lamp2.pdf</span><br><span class="down">IDX answered 404, failing since 29 Nov 10:15</span></li></ul>` : ""}${d.un ? `<ul class="files"><li><span class="mono">/StaticData/…/${iso(d.t).replaceAll("-", "")}_E043_lamp1.pdf</span><br><span class="sec">Unavailable: IDX answered 404 for 7 days. No run tries it again.</span></li></ul>` : ""}`}</div>`
+    const legend = () =>
+      `<ul class="legend" aria-label="Legend">${Object.keys(LBL)
+        .filter((k) => cnt(k) || k === "ok")
+        .map((k) => `<li><span class="c ${k}"></span>${LBL[k]}</li>`)
+        .join("")}</ul>`
+    const runRow = (r) =>
+      `<button class="ev" data-run="${r.a}-${r.i}" aria-expanded="${run === `${r.a}-${r.i}`}"><span class="num sec">${hh(r.i)}</span><span class="st ${r.o}">${r.o[0].toUpperCase() + r.o.slice(1)}</span><span class="sec">${r.er || (r.o === "running" ? "Running for 40 s" : r.k || r.v ? `${r.v} ${r.v === 1 ? "version" : "versions"}, ${r.k} ${r.k === 1 ? "file" : "files"}` : "Nothing new")}${r.o === "partial" && sc === "backfill" ? ", budget spent" : ""}</span><span class="mono mut">cron T${hh(r.i).replace(":", "")}</span></button>${run === `${r.a}-${r.i}` ? `<div class="xbox"><dl class="f num"><dt>Run</dt><dd class="mono">cron-${iso(r.t)}T${hh(r.i).replace(":", "")}</dd><dt>Took</dt><dd>1 min 12 s</dd><dt>Days listed</dt><dd>7 recent</dd><dt>Versions added</dt><dd>${r.v}</dd><dt>Attachments stored</dt><dd>${r.k}</dd><dt>Attachments waiting</dt><dd>0</dd></dl></div>` : ""}`
+    const runList = (R, full) => {
+      let L = R.L.filter(Boolean).reverse()
+      const all = L.length
+      if (flt === "bad") L = L.filter((r) => r.o !== "complete")
+      else if (!full)
+        L = L.filter(
+          (r, i) =>
+            r.o === "failed" ||
+            r.o === "running" ||
+            (r.o === "partial" && sc !== "backfill") ||
+            (R.a === 0 && i < 4)
+        )
+      return (
+        L.map(runRow).join("") +
+        (flt === "all" && L.length < all
+          ? `<button class="btn g" data-all="${R.a}">${all - L.length} more runs</button>`
+          : "") +
+        (!L.length && flt === "bad" ? '<span class="sm mut">None</span>' : "")
+      )
+    }
+    const unav = () =>
+      `<section class="panel"><div class="ph"><h2>Unavailable attachments <span class="mut num">${sc === "empty" || sc === "preview" ? 0 : days.filter((d) => d.un).length}</span></h2><span class="xs mut">No run tries them again</span></div>${
+        sc === "preview"
+          ? '<p class="pb sm sec">No attachment is unavailable.</p>'
+          : `<div class="scroll"><table><thead><tr><th>Since</th><th>Attachment</th><th>Last failure</th></tr></thead><tbody>${days
+              .filter((d) => d.un)
+              .reverse()
+              .map(
+                (d) =>
+                  `<tr><td class="num" style="white-space:nowrap">${full(d.t + 8 * DAY)}</td><td class="mono">/StaticData/…/${iso(d.t).replaceAll("-", "")}_E043_lamp1.pdf</td><td class="sec">IDX answered 404</td></tr>`
+              )
+              .join("")}</tbody></table></div>`
+      }</section>`
+    const prog = () => {
+      const left = cnt("no") + cnt("inc"),
+        done = cnt("ok")
+      return left && sc === "backfill"
+        ? `<section class="panel pb" style="display:grid;gap:8px"><div class="head"><h2>Backfill</h2><span class="sm sec num">${n(done)} of ${n(done + left)} older days complete</span></div><div class="prog" role="img" aria-label="${Math.round((done / (done + left)) * 100)}% complete"><i style="width:${(done / (done + left)) * 100}%"></i></div></section>`
+        : ""
+    }
+    const A = {}
+    const bad = (r) =>
+      r.o === "failed" ||
+      r.o === "running" ||
+      (r.o === "partial" && sc !== "backfill" && sc !== "preview")
+    const rlog = () =>
+      `<section class="panel rlog"><div class="ph"><h2>Run log</h2><span class="seg"><button data-flt="all" aria-pressed="${flt === "all"}">All</button><button data-flt="bad" aria-pressed="${flt === "bad"}">Not complete</button></span></div><div class="rl">${runs
+        .filter((R) => sum(R).n)
+        .map((R) => {
+          const q = sum(R),
+            key = "l" + R.a,
+            o = R.a === 0 ? !open.has(key) : open.has(key),
+            L = R.L.filter(Boolean).reverse(),
+            qk = "q" + R.a
+          const shown =
+              flt === "bad"
+                ? L.filter(bad)
+                : o
+                  ? open.has(qk)
+                    ? L
+                    : L.filter((r) => r.k || r.v || bad(r))
+                  : L.filter(bad),
+            rest = L.length - shown.length
+          return `<div class="ld"><button class="tog" data-open="${key}" aria-expanded="${flt === "bad" || o}">${CH}<span>${R.a ? fmt(R.t) : "Today"}<small class="xs sec num">${sumTxt(R)}. ${n(q.v)} versions, ${n(q.k)} attachments</small></span></button>${shown.map(runRow).join("")}${flt === "all" && o && rest ? `<button class="btn g" data-open="${qk}">${rest} more, nothing new</button>` : ""}${flt === "bad" && !shown.length ? '<p class="sm mut" style="padding-left:24px">None</p>' : ""}</div>`
+        })
+        .join(
+          ""
+        )}</div><div class="ld"><button class="btn g">Show 30 days</button></div></section>`
+    const U = {}
+    const unav2 = () => {
+      const L =
+        sc === "preview"
+          ? []
+          : days.filter((d) => d.un && U[d.t] !== "ok").reverse()
+      if (!L.length) return ""
+      const o = open.has("un")
+      return `<section class="panel"><div class="ph" style="${o ? "" : "border:0"}"><button class="tog" data-open="un" aria-expanded="${o}">${CH}Unavailable attachments <span class="mut num">${L.length}</span></button><span class="xs mut">No run tries these again. You can.</span></div>${o ? `<ul class="issues">${L.map((d) => `<li><div><a class="mono lk" href="https://www.idx.id/" target="_blank" rel="noreferrer">/StaticData/…/${iso(d.t).replaceAll("-", "")}_E043_lamp1.pdf</a><p class="sm sec num">Disclosure day ${full(d.t)}. Unavailable since ${full(d.t + 8 * DAY)}. ${U[d.t] === "no" ? '<span class="down">Tried 16:20: IDX answered 404.</span>' : "Last failure: IDX answered 404."}</p></div><button class="btn" data-try="${d.t}">Try again</button></li>`).join("")}</ul>` : ""}</section>`
+    }
+    const F = () => {
+      const rec = days.slice(-7).reverse(),
+        yrs = [2026, 2025, 2024, 2023],
+        by = (y, m) =>
+          days.filter((d) => {
+            const x = new Date(d.t)
+            return x.getUTCFullYear() === y && x.getUTCMonth() === m
+          }),
+        ms = sel && sel[0] === "M" ? sel.slice(1).split("-").map(Number) : null
+      return `<div class="two-col"><div class="stackx">${prog()}<section class="panel"><div class="ph"><h2>Last 7 days</h2><span class="xs mut">Every run lists these again</span></div><div class="scroll"><table><thead><tr><th>Day</th><th class="r">Disclosures</th><th class="r hide">Attachments</th><th class="r">Waiting</th><th class="hide">Runs, 00:00 to 24:00</th></tr></thead><tbody>${rec
+        .map((d, i) => {
+          const o = open.has("d" + d.t)
+          return `<tr class="row ${o ? "open" : ""}"><td style="white-space:nowrap"><button class="tog" data-open="d${d.t}" aria-expanded="${o}">${CH}${d.age === 0 ? "Today" : fmt(d.t)}</button></td><td class="r num">${n(d.disc)}</td><td class="r num hide">${n(d.files)}</td><td class="r num ${d.s === "stk" ? "down" : d.wait ? "warn" : "mut"}" style="white-space:nowrap">${d.s === "stk" ? d.wait + " stuck" : d.wait}</td><td class="hide" style="width:46%">${strip(runs[i])}</td></tr>${o ? `<tr><td class="x" colspan="5">${detail(d)}</td></tr>` : ""}`
+        })
+        .join(
+          ""
+        )}</tbody></table></div></section><section class="panel"><div class="ph"><h2>All days</h2>${legend()}</div><div class="pb" style="display:grid;gap:16px"><div class="years">${yrs
+        .map((y) => {
+          const Y = days.filter((d) => new Date(d.t).getUTCFullYear() === y)
+          return `<div class="yrow"><div><b class="num">${y}</b><div class="xs mut num">${Y.filter((d) => d.s === "ok").length}/${Y.length}</div></div><div class="mg m6">${MN.map(
+            (x, m) => {
+              const L = by(y, m)
+              if (!L.length) return `<span class="blank"></span>`
+              const bad = L.filter(
+                  (d) => d.s === "inc" || d.s === "stk" || d.s === "no"
+                ).length,
+                pad = (new Date(L[0].t).getUTCDay() + 6) % 7
+              return `<button class="mini" data-sel="M${y}-${m}" aria-pressed="${sel === `M${y}-${m}`}" aria-label="${x} ${y}: ${L.length - bad} of ${L.length} days held"><span>${x}${bad && bad < L.length ? `<b class="warn num">${bad}</b>` : ""}</span><div class="mc">${"<s></s>".repeat(pad)}${L.map((d) => `<i class="c ${d.s}"></i>`).join("")}</div></button>`
+            }
+          ).join("")}</div></div>${
+            ms && ms[0] === y
+              ? `<div class="two"><div><h3 style="margin-bottom:8px">${MN[ms[1]]} ${ms[0]}</h3><div class="days">${by(
+                  ...ms
+                )
+                  .map(
+                    (d) =>
+                      `<button class="c ${d.s}" data-day="${d.t}" aria-pressed="${A.day === d.t}" aria-label="${full(d.t)}: ${LBL[d.s]}">${new Date(d.t).getUTCDate()}</button>`
+                  )
+                  .join(
+                    ""
+                  )}</div></div><div>${A.day ? detail(days.find((d) => d.t === A.day)) : '<p class="sm sec">Choose a day.</p>'}</div></div>`
+              : ""
+          }`
+        })
+        .join("")}</div>
+ </div></section>${unav2()}</div>${rlog()}</div>`
+    }
+    const YRS = [2026, 2025, 2024, 2023]
+    const byM = (y, m) =>
+      days.filter((d) => {
+        const x = new Date(d.t)
+        return x.getUTCFullYear() === y && x.getUTCMonth() === m
+      })
+    const late = (d) => ["inc", "stk", "no"].includes(d.s)
+    const monthG = (y, m) => {
+      const L = byM(y, m)
+      if (!L.length) return '<span class="blank"></span>'
+      const k = L.filter(late).length,
+        pad = (new Date(L[0].t).getUTCDay() + 6) % 7
+      return `<div class="mini gm"><span>${MN[m]}${k && k < L.length ? `<b class="warn num">${k}</b>` : ""}</span><div class="mc">${"<s></s>".repeat(pad)}${L.map((d) => `<button class="c ${d.s}" data-day="${d.t}" aria-pressed="${A.day === d.t}" aria-label="${full(d.t)}: ${LBL[d.s]}" title="${full(d.t)}: ${LBL[d.s]}">${new Date(d.t).getUTCDate()}</button>`).join("")}</div></div>`
+    }
+    const weekRows = (i) => {
+      const d = days.at(-1 - i)
+      return `<button class="wk" data-day="${d.t}" aria-pressed="${A.day === d.t}"><b>${d.age ? fmt(d.t) : "Today"}</b><span class="num sec">${n(d.disc)} disclosures, ${n(d.files)} attachments</span><span class="num ${d.s === "stk" ? "down" : d.wait ? "warn" : "mut"}">${d.s === "stk" ? d.wait + " stuck" : d.wait ? d.wait + " waiting" : "None waiting"}</span>${strip(runs[i])}<span class="xs sec num">${sum(runs[i]).n ? sumTxt(runs[i]) : "No runs"}</span></button>`
+    }
+    const G = () => {
+      const d = days.find((x) => x.t === A.day) || days.at(-1)
+      return `<div class="g4"><div class="stackx"><section class="panel"><div class="ph"><h2>Last 7 days</h2><span class="xs mut">Every run lists these again</span></div>${[0, 1, 2, 3, 4, 5, 6].map(weekRows).join("")}</section>${prog()}</div>
+ <section class="panel"><div class="ph"><h2>All days</h2>${legend()}</div><div class="pb years">${YRS.map((y) => {
+   const Y = days.filter((x) => new Date(x.t).getUTCFullYear() === y)
+   return `<div class="yrow"><div><b class="num">${y}</b><div class="xs mut num">${Y.filter((x) => x.s === "ok").length}/${Y.length}</div></div><div class="mg">${MN.map((_, m) => monthG(y, m)).join("")}</div></div>`
+ }).join("")}</div></section>
+ <div class="stackx sticky"><section class="panel"><div class="ph"><h2>Day</h2><span class="xs mut">Choose any day</span></div><div class="pb">${detail(d)}</div></section>${unav2()}</div>${rlog()}</div>`
+    }
+    const H = () => {
+      const ms = sel && sel[0] === "M" ? sel.slice(1).split("-").map(Number) : null
+      const all = YRS.flatMap((y) => [...Array(12).keys()].reverse().map((m) => [y, m])).filter(([y, m]) => byM(y, m).length)
+      return `<section class="panel"><div class="ph"><h2>All days</h2>${legend()}</div><div class="pb ms42">${all
+        .map(([y, m], i) => {
+          const L = byM(y, m),
+            k = L.filter(late).length,
+            pad = (new Date(L[0].t).getUTCDay() + 6) % 7
+          return `<button class="mini" data-sel="M${y}-${m}" aria-pressed="${sel === `M${y}-${m}`}" aria-label="${MN[m]} ${y}: ${L.length - k} of ${L.length} days held"><span>${MN[m]}${i === 0 || m === 11 ? ` <b class="num">${y}</b>` : ""}${k && k < L.length ? `<b class="warn num">${k}</b>` : ""}</span><div class="mc">${"<s></s>".repeat(pad)}${L.map((d) => `<i class="c ${d.s}"></i>`).join("")}</div></button>`
+        })
+        .join("")}</div>${
+        ms
+          ? `<div class="two pb" style="border-top:1px solid var(--line)"><div><h3 style="margin-bottom:8px">${MN[ms[1]]} ${ms[0]}</h3><div class="days">${byM(...ms)
+              .map((d) => `<button class="c ${d.s}" data-day="${d.t}" aria-pressed="${A.day === d.t}" aria-label="${full(d.t)}: ${LBL[d.s]}">${new Date(d.t).getUTCDate()}</button>`)
+              .join("")}</div></div><div>${A.day ? detail(days.find((d) => d.t === A.day)) : '<p class="sm sec">Choose a day.</p>'}</div></div>`
+          : ""
+      }</section>${prog()}<div class="bar7"><h2>Last 7 days and their runs</h2><span class="seg"><button data-flt="all" aria-pressed="${flt === "all"}">All</button><button data-flt="bad" aria-pressed="${flt === "bad"}">Not complete</button></span></div><div class="c7">${runs
+        .map((R, i) => {
+          const d = days.at(-1 - i),
+            L = R.L.filter(Boolean).reverse(),
+            qk = "q" + R.a,
+            o = open.has("d" + d.t),
+            shown = flt === "bad" ? L.filter(bad) : open.has(qk) ? L : L.filter((r) => r.k || r.v || bad(r)),
+            rest = L.length - shown.length,
+            q = sum(R)
+          return `<section class="panel col7"><div class="pb" style="display:grid;gap:8px"><button class="tog" data-open="d${d.t}" aria-expanded="${o}">${CH}${d.age ? fmt(d.t) : "Today"}</button><p class="sm sec num">${n(d.disc)} disclosures, ${n(d.files)} attachments, <span class="${d.s === "stk" ? "down" : d.wait ? "warn" : ""}">${d.s === "stk" ? d.wait + " stuck" : d.wait + " waiting"}</span></p>${strip(R)}<span class="xs sec num">${q.n ? `${sumTxt(R)}. ${n(q.v)} versions, ${n(q.k)} attachments stored` : "No runs"}</span>${o ? detail(d) : ""}</div><div class="rl">${shown.map(runRow).join("")}${flt === "all" && rest ? `<button class="btn g" data-open="${qk}">${rest} more, nothing new</button>` : ""}${!shown.length && flt === "bad" ? '<p class="sm mut pb">None</p>' : ""}</div></section>`
+        })
+        .join("")}</div><div class="bar7"><button class="btn">Show 30 days</button></div>${unav2()}`
+    }
+    const M = document.getElementById("m")
+    function draw() {
+      const y = scrollY,
+        f = document.activeElement?.dataset,
+        fk = f && Object.entries(f)[0]
+      M.innerHTML =
+        head() +
+        (sc === "empty"
+          ? '<section class="panel pb"><div class="empty">Run now stores the last 7 days of disclosures.</div></section>'
+          : { f: F, g: G, h: H, i: F }[v]())
+      document.body.dataset.v = v
+      document.getElementById("vn").textContent = V[v]
+      scrollTo(0, y)
+      if (fk)
+        M.querySelector(`[data-${fk[0]}="${fk[1]}"]`)?.focus({
+          preventScroll: true,
+        })
+    }
+    M.onclick = (e) => {
+      const b = e.target.closest("button")
+      if (!b) return
+      const d = b.dataset
+      if (d.open) {
+        open.has(d.open) ? open.delete(d.open) : open.add(d.open)
+      } else if (d.sel) {
+        sel = sel === d.sel ? null : d.sel
+        A.day = null
+      } else if (d.day) A.day = +d.day
+      else if (d.bday) B.day = +d.bday
+      else if (d.run) run = run === d.run ? null : d.run
+      else if (d.try) {
+        U[d.try] = Object.keys(U).length ? "no" : "ok"
+      } else if (d.all) open.add("r" + d.all)
+      else if (d.flt) flt = d.flt
+      else return
+      draw()
+    }
+    M.onkeydown = (e) => {
+      const b = e.target.closest("[data-bday]")
+      if (!b) return
+      const k = { ArrowDown: 1, ArrowUp: -1, ArrowRight: 7, ArrowLeft: -7 }[
+        e.key
+      ]
+      if (!k) return
+      e.preventDefault()
+      e.stopPropagation()
+      const t = +b.dataset.bday + k * DAY
+      if (t < D0 || t > TOD) return
+      B.day = t
+      draw()
+      M.querySelector(`[data-bday="${t}"]`)?.focus()
+    }
+    const go = (x) => {
+      v = x
+      try {
+        history.replaceState(null, "", "#" + x)
+      } catch {}
+      draw()
+    }
+    const K = Object.keys(V),
+      step = (s) => go(K[(K.indexOf(v) + s + K.length) % K.length])
+    document.getElementById("pv").onclick = () => step(-1)
+    document.getElementById("nx").onclick = () => step(1)
+    document.getElementById("sc").onchange = (e) => {
+      sc = e.target.value
+      run = null
+      sel = null
+      A.day = null
+      open = new Set()
+      build()
+      draw()
+    }
+    addEventListener("keydown", (e) => {
+      if (e.defaultPrevented || /SELECT|INPUT/.test(e.target.tagName)) return
+      if (e.key === "ArrowRight") step(1)
+      if (e.key === "ArrowLeft") step(-1)
+    })
+    addEventListener("hashchange", () => {
+      if (V[location.hash.slice(1)]) {
+        v = location.hash.slice(1)
+        draw()
+      }
+    })
+    if (V[location.hash.slice(1)]) v = location.hash.slice(1)
+    else v = "g"
+    const shell = document.querySelector(".shell"),
+      fit = document.getElementById("fit")
+    const size = () => {
+      const z = fit.checked ? innerWidth / 5120 : 1
+      shell.style.zoom = z
+      shell.style.width = fit.checked ? "5120px" : ""
+      document.documentElement.style.setProperty("--vh", innerHeight / z + "px")
+      document.getElementById("px").textContent = innerWidth + " × " + innerHeight + " px here"
+    }
+    fit.checked = innerWidth < 4200
+    fit.onchange = size
+    addEventListener("resize", size)
+    size()
+    build()
+    draw()
+  }
+</script>
