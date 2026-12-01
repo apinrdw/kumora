@@ -2,16 +2,14 @@
 // it downloads the one file now and stores it, through the code a disclosure
 // run uses (spec apinrdw/kumora#854, ticket #859).
 import { Conflict } from "@workspace/server"
-import { DateTime, Effect, Schema } from "effect"
+import { Effect, Schema } from "effect"
 
 import { DisclosureKey } from "@/server/disclosures/key"
 import { MAX_KEY_LENGTH, MAX_PATH_LENGTH } from "@/server/disclosures/listing"
-import {
-  markAttachmentFailed,
-  unavailableAttachmentRead,
-} from "@/server/disclosures/disclosure-index"
+import { unavailableAttachmentRead } from "@/server/disclosures/disclosure-index"
 import { lastDisclosureRun } from "@/server/disclosures/runs"
 import {
+  attemptFailed,
   refusalOf,
   storeAttachment,
 } from "@/server/disclosures/store-attachment"
@@ -28,8 +26,9 @@ export const UnavailableAttachmentRef = Schema.Struct({
 })
 export type UnavailableAttachmentRef = typeof UnavailableAttachmentRef.Type
 
-// What a retry did: the reason is why IDX's file couldn't be downloaded, or
-// why the bucket refused it.
+// What a retry came to: stored, by this retry or by another writer at the
+// same time, or the reason IDX's file couldn't be downloaded or the bucket
+// refused it.
 export type RetryOutcome =
   | { readonly stored: true }
   | { readonly stored: false; readonly reason: string }
@@ -40,6 +39,10 @@ export type RetryOutcome =
 // file up. The bucket's refusal is recorded as a failed download is, as the
 // file's last failure: the row is unavailable already, so it stays so since
 // the first time, and no run waits to be told of a storage failure apart.
+// Nothing keeps two retries of one file apart, or a retry from a run's step
+// attempted again: storeAttachment stores the file once whoever calls it,
+// and a retry that fails after another writer stored the file answers
+// stored.
 // Decision: an attachment whose failures span 7 days is unavailable
 // (apps/dashboard/docs/adr/0139-an-attachment-failing-for-7-days-is-unavailable.md)
 export const retryUnavailableAttachment = Effect.fn(
@@ -60,19 +63,15 @@ export const retryUnavailableAttachment = Effect.fn(
       message: "This attachment is no longer unavailable.",
     })
   return yield* storeAttachment(attachment).pipe(
+    Effect.catchTag("BucketError", (error) =>
+      Effect.flatMap(refusalOf(error), (reason) =>
+        attemptFailed(attachment, reason)
+      )
+    ),
     Effect.map((outcome): RetryOutcome =>
       outcome.stored
         ? { stored: true }
         : { stored: false, reason: outcome.message }
-    ),
-    Effect.catchTag("BucketError", (error) =>
-      Effect.gen(function* () {
-        const reason = yield* refusalOf(error)
-        const failedAt = DateTime.formatIso(yield* DateTime.now)
-        yield* markAttachmentFailed(attachment, failedAt, reason)
-        const answer: RetryOutcome = { stored: false, reason }
-        return answer
-      })
     )
   )
 })

@@ -56,15 +56,44 @@ export type FileOutcome =
 
 const STORED: FileOutcome = { stored: true }
 
+// Records the attachment stored, as the object of `bytes` its key holds.
+const indexStored = Effect.fnUntraced(function* (
+  attachment: WaitingAttachment,
+  bytes: number
+) {
+  yield* markAttachmentStored(attachment, yield* nowIso, bytes)
+  return STORED
+})
+
+// What an attempt that failed with `message` comes to: the failure,
+// recorded on the attachment, or stored when another writer stored the file
+// meanwhile, which the index answers as it records. So a failure is never
+// recorded on a stored file, and no caller is told a stored file isn't.
+// Decision: a stored disclosure version or attachment is never fetched again
+// (apps/dashboard/docs/adr/0137-a-stored-disclosure-is-never-fetched-again.md)
+export const attemptFailed = Effect.fnUntraced(function* (
+  attachment: WaitingAttachment,
+  message: string
+) {
+  const stored = yield* markAttachmentFailed(attachment, yield* nowIso, message)
+  const outcome: FileOutcome = stored
+    ? STORED
+    : { stored: false, attachment, message }
+  return outcome
+})
+
 // Downloads one attachment from www.idx.id and streams it into the bucket,
 // unless the index says it is stored, or the bucket holds it: an attempt
 // that wrote the object and failed to index it left the attachment stored,
-// so a retry indexes the object as it is, and IDX isn't asked again. A
-// download that fails, or outlasts DOWNLOAD_TIMEOUT, is recorded in the
-// index: a waiting attachment waits on, an unavailable one stays so. A store
-// that fails fails the caller: a run's step, which records the refusal apart
-// and which the runtime retries, or the admin's retry, which records it as
-// the last failure.
+// so a retry indexes the object as it is, and IDX isn't asked again. Any
+// number of callers may store one attachment at once, a run's step beside
+// an admin's retry or two retries: the bucket takes the first object and
+// refuses the rest (putStream), the index keeps the first record, and each
+// caller answers by what they hold. A download that fails, or outlasts
+// DOWNLOAD_TIMEOUT, is recorded in the index: a waiting attachment waits
+// on, an unavailable one stays so. A store that fails fails the caller: a
+// run's step, which records the refusal apart and which the runtime
+// retries, or the admin's retry, which records it as the last failure.
 // Decision: a stored disclosure version or attachment is never fetched again
 // (apps/dashboard/docs/adr/0137-a-stored-disclosure-is-never-fetched-again.md)
 export const storeAttachment = Effect.fnUntraced(function* (
@@ -74,10 +103,7 @@ export const storeAttachment = Effect.fnUntraced(function* (
   const bucket = yield* ArchiveBucket
   const key = yield* attachmentKey(attachment.disclosure, attachment.path)
   const held = yield* bucket.size(key)
-  if (held !== undefined) {
-    yield* markAttachmentStored(attachment, yield* nowIso, held)
-    return STORED
-  }
+  if (held !== undefined) return yield* indexStored(attachment, held)
   const client = HttpClient.filterStatusOk(yield* HttpClient.HttpClient)
   const stored = yield* client.get(yield* attachmentUrl(attachment.path)).pipe(
     Effect.flatMap((response) =>
@@ -102,15 +128,7 @@ export const storeAttachment = Effect.fnUntraced(function* (
         }),
     })
   )
-  if (stored.message !== undefined) {
-    yield* markAttachmentFailed(attachment, yield* nowIso, stored.message)
-    const failed: FileOutcome = {
-      stored: false,
-      attachment,
-      message: stored.message,
-    }
-    return failed
-  }
-  yield* markAttachmentStored(attachment, yield* nowIso, stored.bytes)
-  return STORED
+  return stored.message === undefined
+    ? yield* indexStored(attachment, stored.bytes)
+    : yield* attemptFailed(attachment, stored.message)
 })
