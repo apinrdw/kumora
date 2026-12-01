@@ -25,7 +25,7 @@ const COMPLETE: BrokerCodesStatus = {
   missing: [],
   missingCount: 0,
   sources: { ajaib: 990, stockbit: 10 },
-  orderNumbers: { ajaib: 0, stockbit: 0, differences: 0 },
+  orderNumbers: { ajaib: 0, stockbit: 0, differences: 0, corrected: 0 },
   crossCheck: { state: "compared", covered: 1000, differences: 0 },
 }
 const at = (wib: string) => DateTime.makeUnsafe(`${wib}+07:00`)
@@ -137,20 +137,58 @@ describe("the options page's broker codes section", () => {
             (view) => view.orderNumbers
           )
         assert.strictEqual(
-          yield* counted({ ajaib: 0, stockbit: 1_312, differences: 0 }),
+          yield* counted({
+            ajaib: 0,
+            stockbit: 1_312,
+            differences: 0,
+            corrected: 0,
+          }),
           "1,312 from Stockbit"
         )
         assert.strictEqual(
-          yield* counted({ ajaib: 23_005, stockbit: 23, differences: 4 }),
+          yield* counted({
+            ajaib: 23_005,
+            stockbit: 23,
+            differences: 4,
+            corrected: 0,
+          }),
           "23,005 from Ajaib, 23 from Stockbit, 4 differ"
         )
         assert.strictEqual(
-          yield* counted({ ajaib: 1_311, stockbit: 0, differences: 0 }),
+          yield* counted({
+            ajaib: 23_005,
+            stockbit: 27,
+            differences: 4,
+            corrected: 4,
+          }),
+          "23,005 from Ajaib, 27 from Stockbit, 4 differ, Stockbit's kept"
+        )
+        assert.strictEqual(
+          yield* counted({
+            ajaib: 23_005,
+            stockbit: 24,
+            differences: 4,
+            corrected: 1,
+          }),
+          "23,005 from Ajaib, 24 from Stockbit, 4 differ, 1 corrected"
+        )
+        assert.strictEqual(
+          yield* counted({
+            ajaib: 1_311,
+            stockbit: 0,
+            differences: 0,
+            corrected: 0,
+          }),
           "1,311 from Ajaib"
         )
         // A day holding none, as every day recorded before them.
         assert.strictEqual(
-          yield* counted({ ajaib: 0, stockbit: 0, differences: 0 }),
+          yield* counted({
+            ajaib: 0,
+            stockbit: 0,
+            differences: 0,
+            corrected: 0,
+          }),
           ""
         )
       })
@@ -160,7 +198,7 @@ describe("the options page's broker codes section", () => {
     Effect.gen(function* () {
       const differs: BrokerCodesStatus = {
         ...COMPLETE,
-        orderNumbers: { ajaib: 10, stockbit: 5, differences: 4 },
+        orderNumbers: { ajaib: 10, stockbit: 5, differences: 4, corrected: 4 },
       }
       assert.isTrue(
         (yield* dayView(Option.some(differs), Option.none())).orderNumbersDiffer

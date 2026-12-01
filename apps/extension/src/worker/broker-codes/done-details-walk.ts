@@ -311,7 +311,16 @@ const distinct = Effect.fnUntraced(function* (rows: ReadonlyArray<ReadRow>) {
   return once
 })
 
-// One round of pairing: each of `rows`, in Ajaib's order, takes the
+// A trade given its row's order numbers.
+const matchOf = (trade: KeptTrade, row: ReadRow) =>
+  Effect.succeed<MatchedTrade>({
+    number: trade.number,
+    codes: trade.codes,
+    buy: row.buy,
+    sell: row.sell,
+  })
+
+// The first round of pairing: each of `rows`, in Ajaib's order, takes the
 // highest-numbered trade left of its key of `names`, and the rows and
 // trades still unpaired are left for the next round.
 const pairByRowOrder = Effect.fnUntraced(function* (
@@ -337,14 +346,39 @@ const pairByRowOrder = Effect.fnUntraced(function* (
       unpaired.push(row)
       continue
     }
-    found.push({
-      number: trade.number,
-      codes: trade.codes,
-      buy: row.buy,
-      sell: row.sell,
-    })
+    found.push(yield* matchOf(trade, row))
   }
   return { found, rows: unpaired, trades: [...left.values()].flat() }
+})
+
+// The pairs of `rows` and `trades` alone on their key of `names`.
+const pairAlone = Effect.fnUntraced(function* (
+  rows: ReadonlyArray<ReadRow>,
+  trades: ReadonlyArray<KeptTrade>,
+  names: ReadonlyArray<MatchField>
+) {
+  const groups = new Map<
+    string,
+    { readonly rows: Array<ReadRow>; readonly trades: Array<KeptTrade> }
+  >()
+  const groupOf = Effect.fnUntraced(function* (fields: MatchFields) {
+    const at = yield* keyOf(names, fields)
+    const group = groups.get(at) ?? { rows: [], trades: [] }
+    groups.set(at, group)
+    return group
+  })
+  for (const row of rows) (yield* groupOf(row.fields)).rows.push(row)
+  for (const trade of trades)
+    (yield* groupOf(yield* tradeFields(trade))).trades.push(trade)
+  const found: Array<MatchedTrade> = []
+  for (const group of groups.values()) {
+    const [row, ...otherRows] = group.rows
+    const [trade, ...otherTrades] = group.trades
+    if (row === undefined || trade === undefined) continue
+    if (otherRows.length > 0 || otherTrades.length > 0) continue
+    found.push(yield* matchOf(trade, row))
+  }
+  return found
 })
 
 // Decision: rows pair with trades in Ajaib's row order, by a key with no side
@@ -352,7 +386,9 @@ const pairByRowOrder = Effect.fnUntraced(function* (
 //
 // Ajaib answers a code's rows newest first, so each takes the newest trade
 // left of its key. A second round leaves out the lots, for the NG trades
-// whose fractional lot reads 0 in Done Details and 1 on the tape. A code
+// whose fractional lot reads 0 in Done Details and 1 on the tape. Their rows
+// alike without lots say nothing of which is which, so only a row alone on
+// its key with one trade pairs, and Stockbit's walk fills the rest. A code
 // with a row the walk can't read gets nothing: that row could be any key's,
 // and every pairing of its key after it would shift by one.
 const matched = Effect.fnUntraced(function* (
@@ -369,8 +405,8 @@ const matched = Effect.fnUntraced(function* (
     trades,
     MATCH_FIELDS
   )
-  const second = yield* pairByRowOrder(first.rows, first.trades, NO_LOT_FIELDS)
-  return [...first.found, ...second.found]
+  const second = yield* pairAlone(first.rows, first.trades, NO_LOT_FIELDS)
+  return [...first.found, ...second]
 })
 
 const detailsPath = (

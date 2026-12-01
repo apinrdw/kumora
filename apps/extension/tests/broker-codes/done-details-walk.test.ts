@@ -709,6 +709,33 @@ describe("the Done Details walk", () => {
       })
   )
 
+  // BRPT's odd lots at 16:06:39 on 2026-11-30: one second, price and broker
+  // pair, each of its own size, which the tape reads as 1 and Done Details
+  // as 0.
+  it.effect("leaves odd lots alike without their lots to Stockbit", () =>
+    Effect.gen(function* () {
+      const oddLot = (number: string): KeptTrade => ({
+        ...tied(number),
+        board: "NG",
+        lots: 1,
+      })
+      const row = (buy: number) => ({
+        ...tiedDetail(buy, 50),
+        board: "NG",
+        qty: 0,
+      })
+      const several = yield* tiedOrders(
+        [oddLot("1"), oddLot("2")],
+        [row(102), row(101)]
+      )
+      assert.strictEqual(several.size, 0)
+      const oneTrade = yield* tiedOrders([oddLot("1")], [row(102), row(101)])
+      assert.strictEqual(oneTrade.size, 0)
+      const oneRow = yield* tiedOrders([oddLot("1"), oddLot("2")], [row(102)])
+      assert.strictEqual(oneRow.size, 0)
+    })
+  )
+
   it.effect(
     "posts every code's matched trades after the last code, in trade order, so each batch touches a narrow run of minutes",
     () =>

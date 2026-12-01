@@ -164,7 +164,7 @@ describe("a sealed day's move to R2", () => {
           [2, codes, null, [900, 1002]],
         ])
         yield* day.brokerCodes("Stockbit", [[3, codes, null, [901, 1003]]])
-        const counts = { ajaib: 2, stockbit: 1, differences: 0 }
+        const counts = { ajaib: 2, stockbit: 1, differences: 0, corrected: 0 }
         assert.deepStrictEqual((yield* statusOf(day)).orderNumbers, counts)
         const { answer } = yield* day.recordedSweepBrokers("UNTR")
         assert.deepStrictEqual(
@@ -366,7 +366,7 @@ describe("a sealed day's move to R2", () => {
         )
         assert.deepStrictEqual(yield* statusOf(day), {
           ...hot,
-          orderNumbers: { ajaib: 0, stockbit: 0, differences: 0 },
+          orderNumbers: { ajaib: 0, stockbit: 0, differences: 0, corrected: 0 },
         })
       })
   )

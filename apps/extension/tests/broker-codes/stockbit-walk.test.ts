@@ -324,7 +324,7 @@ const fakeProduction = () => {
                   state: "pending",
                   walkedTo: TradeNumber.make(String(walkedTo)),
                 },
-        orderNumbers: { ajaib: 0, stockbit: 0, differences: 0 },
+        orderNumbers: { ajaib: 0, stockbit: 0, differences: 0, corrected: 0 },
       }
     })
   return {
@@ -922,7 +922,7 @@ describe("Stockbit's walk: stopping and carrying on", () => {
           missing: [],
           missingCount: 0,
           sources: { ajaib: 0, stockbit: 11 },
-          orderNumbers: { ajaib: 0, stockbit: 0, differences: 0 },
+          orderNumbers: { ajaib: 0, stockbit: 0, differences: 0, corrected: 0 },
           crossCheck: { state: "none" },
         }
         const posted = new Set<number>()
@@ -1342,7 +1342,7 @@ describe("the History walk over Stockbit's walk", () => {
           missing: [],
           missingCount: 0,
           sources: { ajaib: 0, stockbit: day === "2026-11-13" ? 10 : 0 },
-          orderNumbers: { ajaib: 0, stockbit: 0, differences: 0 },
+          orderNumbers: { ajaib: 0, stockbit: 0, differences: 0, corrected: 0 },
           crossCheck: { state: "none" },
         })
       })
