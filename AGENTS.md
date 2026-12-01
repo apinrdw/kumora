@@ -18,7 +18,7 @@ A decision whose undoing reaches beyond its line is an ADR in a `docs/adr/` dire
 
 ### Deploys
 
-Alchemy deploys `apps/web` and `apps/dashboard` through Workers Builds: `main` to production, `staging` to staging, every other branch to its own preview stage. `staging` is the default branch: a PR targets it, and only a Hotfix targets `main`. When the owner asks for a Release, follow the "To release" steps in section 14 of `docs/runbooks/deploy.md`: a tag alone never releases. Each app's stack is its `alchemy.run.ts`; the stage logic, Worker names, deploy script and the terms are in `packages/deploy` (see its `GLOSSARY.md`). Secrets come from the Infisical project `kumora`. `vp run dev` runs both apps fully locally with `bun alchemy dev`. The human steps are in `docs/runbooks/deploy.md`.
+Alchemy deploys `apps/web` and `apps/dashboard` through Workers Builds: `main` to production, `staging` to staging, every other branch to its own preview stage. `staging` is the default branch: a PR targets it, and only a Hotfix targets `main`. When the owner asks for a Release, follow "To release" under "Staging as the release gate" in `docs/runbooks/deploy.md`. Each app's stack is its `alchemy.run.ts`; the stage logic, Worker names, deploy script and the terms are in `packages/deploy` (see its `GLOSSARY.md`). Secrets come from the Infisical project `kumora`. `vp run dev` runs both apps fully locally with `bun alchemy dev`. The human steps are in `docs/runbooks/deploy.md`.
 
 ### Production data
 

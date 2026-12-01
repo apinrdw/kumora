@@ -246,6 +246,70 @@ describe("checkOxlintOverrides", () => {
     })
   )
 
+  it.effect("fails naming a ban listed beside paths, or as a string", () =>
+    Effect.gen(function* () {
+      const findings = yield* findingsOf([
+        {
+          files: ["scripts/**"],
+          rules: {
+            "no-restricted-imports": [
+              ...imports(rootPaths, rootPatterns),
+              { name: "fs" },
+              "os",
+            ],
+          },
+        },
+        {
+          files: ["scripts/a.mts"],
+          rules: { "no-restricted-imports": imports(rootPaths, rootPatterns) },
+        },
+      ])
+      assert.deepStrictEqual(findings, [
+        'overrides[1] (scripts/a.mts): no-restricted-imports drops {"name":"fs"}',
+        'overrides[1] (scripts/a.mts): no-restricted-imports drops "os"',
+      ])
+    })
+  )
+
+  it.effect(
+    "passes a ban restated in another key order, or at severity 2",
+    () =>
+      check([
+        {
+          files: ["scripts/**"],
+          rules: {
+            "no-restricted-properties": [
+              "error",
+              { object: "a", property: "b" },
+            ],
+          },
+        },
+        {
+          files: ["scripts/a.mts"],
+          rules: {
+            "no-restricted-properties": [2, { property: "b", object: "a" }],
+          },
+        },
+      ])
+  )
+
+  it.effect("fails on a rule turned off by number", () =>
+    Effect.gen(function* () {
+      const findings = yield* findingsOf([
+        {
+          files: ["scripts/**"],
+          rules: {
+            "no-restricted-imports": [
+              0,
+              ...imports(rootPaths, rootPatterns).slice(1),
+            ],
+          },
+        },
+      ])
+      assert.lengthOf(findings, 3)
+    })
+  )
+
   it.effect("fails naming a ban on a property of any object", () =>
     Effect.gen(function* () {
       const property = (name: string) => ({

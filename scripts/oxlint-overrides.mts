@@ -48,10 +48,6 @@ const mayOmit = Effect.fnUntraced(function* (
   return files.every((file) => allowedOmissions[rule]?.[ban]?.includes(file))
 })
 
-const Entries = Schema.optional(Schema.Array(Schema.Unknown))
-const ImportOptions = Schema.Array(
-  Schema.Struct({ paths: Entries, patterns: Entries })
-)
 const Rules = Schema.optional(Schema.Record(Schema.String, Schema.Unknown))
 const Config = Schema.Struct({
   rules: Rules,
@@ -62,27 +58,29 @@ const Config = Schema.Struct({
   ),
 })
 
-// A ban's entry without its message, so a narrower entry is another ban.
+const isRecord = Schema.is(Schema.Record(Schema.String, Schema.Unknown))
+
+// A ban's whole entry but its message, its keys sorted: an entry that differs
+// in anything else, such as importNames, is another ban.
 const banKey = Effect.fnUntraced(function* (entry: unknown) {
-  return JSON.stringify(entry, (key, value: unknown) =>
-    key === "message" ? undefined : value
+  if (!isRecord(entry)) return JSON.stringify(entry)
+  const fields = Object.entries(entry).filter(([key]) => key !== "message")
+  return JSON.stringify(
+    Object.fromEntries(fields.sort(([a], [b]) => (a < b ? -1 : 1)))
   )
 })
 
-// The bans a banRules rule lists, by key; none when it is off.
-const listedBans = Effect.fnUntraced(function* (
-  rule: string,
-  options: unknown
-) {
+// The bans a banRules rule's options list, by key; none when it is off.
+// no-restricted-imports may nest them in an entry's paths and patterns.
+const listedBans = Effect.fnUntraced(function* (options: unknown) {
   if (!Array.isArray(options)) return []
   const [severity, ...entries] = options as ReadonlyArray<unknown>
   if (severity === "off" || severity === "allow" || severity === 0) return []
-  const bans =
-    rule === importRule
-      ? (yield* Schema.decodeUnknownEffect(ImportOptions)(entries)).flatMap(
-          ({ paths = [], patterns = [] }) => [...paths, ...patterns]
-        )
-      : entries
+  const bans = entries.flatMap((entry) =>
+    isRecord(entry) && ("paths" in entry || "patterns" in entry)
+      ? [entry["paths"] ?? [], entry["patterns"] ?? []].flat()
+      : [entry]
+  )
   return yield* Effect.forEach(bans, banKey)
 })
 
@@ -92,11 +90,11 @@ const droppedBans = Effect.fnUntraced(function* (
   config: typeof Config.Type,
   rule: string
 ) {
-  const earlier = new Set(yield* listedBans(rule, config.rules?.[rule]))
+  const earlier = new Set(yield* listedBans(config.rules?.[rule]))
   const findings: Array<string> = []
   for (const [index, { files, rules }] of (config.overrides ?? []).entries()) {
     if (rules === undefined || !(rule in rules)) continue
-    const bans = yield* listedBans(rule, rules[rule])
+    const bans = yield* listedBans(rules[rule])
     for (const ban of earlier)
       if (!bans.includes(ban) && !(yield* mayOmit(rule, ban, files)))
         findings.push(
@@ -110,9 +108,7 @@ const droppedBans = Effect.fnUntraced(function* (
 export const checkOxlintOverrides = Effect.fn("checkOxlintOverrides")(
   function* (lint: unknown) {
     const config = yield* Schema.decodeUnknownEffect(Config)(lint)
-    if (
-      (yield* listedBans(importRule, config.rules?.[importRule])).length === 0
-    )
+    if ((yield* listedBans(config.rules?.[importRule])).length === 0)
       return yield* new CheckFailed({
         summary: "The root rules must list import bans (vite.config.ts):",
         findings: [importRule],
