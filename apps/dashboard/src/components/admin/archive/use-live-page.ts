@@ -7,7 +7,7 @@ import { type RefObject, useEffect, useEffectEvent, useState } from "react"
 
 import { signInAgain } from "@/components/market-live/sign-in-again"
 
-import { useLanding } from "./use-landing"
+import { useLanding, useLandingOn } from "./use-landing"
 
 // Once the tab is in `state`.
 const becomes = (state: DocumentVisibilityState) =>
@@ -82,12 +82,13 @@ export function useLivePage<Page extends { readonly now: string }>(
   }: {
     inProgress: (page: Page) => boolean
     load: Effect.Effect<Page, LoaderError>
-    // Takes the focus from an element that a refresh takes away.
+    // Takes the focus from an element that a refresh or a reload takes away.
     landing: RefObject<HTMLElement | null>
   }
 ): Page {
   const [refreshed, setRefreshed] = useState<Page>()
   const beforeRemoval = useLanding(landing)
+  useLandingOn(loaded, landing)
   // Either may be the newer: starting a run reloads the loader's.
   const page =
     refreshed !== undefined && refreshed.now > loaded.now ? refreshed : loaded
