@@ -25,6 +25,9 @@
         // Read by apps/dashboard/alchemy.run.ts on the Test stage only;
         // apps/e2e/playwright.config.ts sets it (apps/e2e/support/clock.ts).
         "MARKET_LIVE_CLOCK_OFFSET",
+        // Where Alchemy keeps its dev registry; apps/e2e/playwright.config.ts
+        // sets it.
+        "XDG_STATE_HOME",
         "ALCHEMY_STAGE",
         "ALCHEMY_PROFILE",
         // packages/deploy/src/target.ts devPort; apps/e2e/support/ports.ts

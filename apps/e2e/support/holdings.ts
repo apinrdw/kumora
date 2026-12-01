@@ -2,12 +2,10 @@
 // few classification and KSEI months, as the parse runs would leave
 // them.
 // The stock page only reads these rows.
-import { DatabaseSync, type StatementSync } from "node:sqlite"
-
 import {
-  databaseFile,
-  databaseId,
   replaceTables as replaceDbTables,
+  type SeedStatement,
+  writeTo,
 } from "./local-d1"
 
 type Shares = Readonly<Record<string, number>>
@@ -65,7 +63,7 @@ const replaceTables = (
 // Writes each month's record through `record`, split when its stocks are,
 // then hands each of its stock-months to `stockMonth`.
 function insertMonths<M extends object>(
-  record: StatementSync,
+  record: SeedStatement,
   months: Readonly<Record<string, Readonly<Record<string, M>>>>,
   stockMonth: (dataDate: string, code: string, month: M) => void
 ) {
@@ -410,31 +408,21 @@ export function seedKseiMonths(months: SeededKseiMonths) {
  * would, leaving every other row: specs running at once share the table.
  */
 export function seedStockSectors(sectors: Readonly<Record<string, string>>) {
-  const id = databaseId("HoldingsDb")
-  if (id === undefined) throw new Error("The Test stage has no HoldingsDb yet")
-  const db = new DatabaseSync(databaseFile(id).pathname, { timeout: 5000 })
-  try {
+  writeTo("HoldingsDb", (db) => {
     const row = db.prepare(
       "INSERT OR REPLACE INTO stock_sector VALUES (?, ?, 'Seeded', 'Seeded', 'Seeded', '2026-11-16T15:00:00.000Z')"
     )
     for (const [code, sector] of Object.entries(sectors)) row.run(code, sector)
-  } finally {
-    db.close()
-  }
+  })
 }
 
 // Puts `codes` on the Test stage's Special Monitoring Board, as the board
 // cron would leave them; other rows stay, since specs share the stage.
 export function seedSpecialBoard(codes: ReadonlyArray<string>) {
-  const id = databaseId("HoldingsDb")
-  if (id === undefined) throw new Error("The Test stage has no HoldingsDb yet")
-  const db = new DatabaseSync(databaseFile(id).pathname, { timeout: 5000 })
-  try {
+  writeTo("HoldingsDb", (db) => {
     const row = db.prepare(
       "INSERT OR REPLACE INTO special_board VALUES (?, 'X', '2026-11-18T16:00:00.000Z')"
     )
     for (const code of codes) row.run(code)
-  } finally {
-    db.close()
-  }
+  })
 }

@@ -7,8 +7,9 @@ import { TestClock } from "effect/testing"
 
 import { type RunBase, RunId } from "@/server/archive/run"
 import { KSEI_PARSER_VERSION } from "@/server/holdings/ksei"
+import { parseCoverageByMonth } from "@/server/holdings/parse-coverage"
 import { kseiArchiveRun } from "@/server/ksei/archive-run"
-import { kseiParseCoverage, kseiParseRuns } from "@/server/ksei/parse-runs"
+import { kseiParseRuns } from "@/server/ksei/parse-runs"
 
 import { localSteps } from "../archive/local-steps.ts"
 import type { MemoryArchiveDb } from "../archive/memory-archive-db.ts"
@@ -101,7 +102,8 @@ const bumpParser = ({ holdings }: World, periodEnd: string) => {
 // The parse coverage as each year's twelve cells, a cell its state or "" when
 // blank.
 const coverage = ({ bucket, holdings, index }: World) =>
-  readAlone(kseiParseCoverage).pipe(
+  readAlone(kseiParseRuns.parseCoverageCells).pipe(
+    Effect.flatMap(parseCoverageByMonth),
     Effect.provide(Layer.mergeAll(bucket.layer, holdings.layer, index.layer))
   )
 

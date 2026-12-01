@@ -1,9 +1,9 @@
-// An archive's view over time: its recent runs and its totals per kind. The
-// archive passes in its own columns: its run counts and its kinds.
+// An archive's recent runs. The archive passes in its own columns: its run
+// counts.
 import { Effect } from "effect"
 
 import { KDataTable, type KColumn } from "@/components/k"
-import { byteSize, count, dateTime } from "@/lib/format"
+import { dateTime } from "@/lib/format"
 import { RETENTION_DAYS } from "@/server/archive/retention"
 import type { RunSummaryBase } from "@/server/archive/run"
 
@@ -65,57 +65,6 @@ export function ArchiveRecentRunsCard<Run extends RunSummaryBase>({
       <p className="text-secondary-text text-[13px]">
         Kept {RETENTION_DAYS} days.
       </p>
-    </ArchiveCard>
-  )
-}
-
-/**
- * An archive's stored reports and their size, with a table of `rows`, one
- * per kind, or `emptyMessage` before any report.
- */
-export function KindTotalsCard<Row extends object>({
-  title,
-  reports,
-  bytes,
-  emptyMessage,
-  label,
-  columns,
-  rows,
-  getRowId,
-}: {
-  title: string
-  reports: number
-  bytes: number
-  emptyMessage: string
-  // The table's accessible name.
-  label: string
-  columns: ReadonlyArray<KColumn<Row>>
-  rows: ReadonlyArray<Row>
-  getRowId: (row: Row) => string
-}) {
-  return (
-    <ArchiveCard
-      title={title}
-      aside={
-        <span className="font-data text-secondary-text text-[13px]">
-          {Effect.runSync(count(reports, "report", "reports"))} ·{" "}
-          {Effect.runSync(byteSize(bytes))}
-        </span>
-      }
-    >
-      {reports === 0 ? (
-        <p className="text-secondary-text border-strong rounded-sm border border-dashed px-4 py-6 text-center text-sm leading-5 text-pretty">
-          {emptyMessage}
-        </p>
-      ) : (
-        <KDataTable
-          label={label}
-          columns={columns}
-          rows={rows}
-          getRowId={getRowId}
-          className={FLUSH}
-        />
-      )}
     </ArchiveCard>
   )
 }

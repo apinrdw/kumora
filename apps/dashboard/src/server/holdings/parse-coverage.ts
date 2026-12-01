@@ -1,9 +1,9 @@
 // The parse coverage (GLOSSARY.md, "Parse coverage") of a kind a parse run
 // reads, a Report kind or a KSEI report kind: each archived month's state,
-// laid out year by month as the KSEI Coverage card lays out its months
-// (../archive/month-grid.ts), or each archived trading day's, laid out
-// month by day. Any parse run's kind has one (parse-runs.ts). Spec
-// apinrdw/kumora#458, and #673, "Admin".
+// laid out year by month (../archive/month-grid.ts), or each archived
+// trading day's, laid out month by day; the KSEI archive's goes on its
+// months wall instead (../ksei/coverage.ts). Any parse run's kind has one
+// (parse-runs.ts). Spec apinrdw/kumora#458, and #673, "Admin".
 import { wibDateAt } from "@workspace/relay"
 import { DateTime, Effect, Schema } from "effect"
 
@@ -30,7 +30,7 @@ const StaleCause = Schema.Literals(["newer-version", "parser-updated"])
 export type StaleCause = typeof StaleCause.Type
 
 // An archived month, as a cell of the grid and its detail panel.
-const ParseCoverageMonth = Schema.Struct({
+export const ParseCoverageMonth = Schema.Struct({
   // The archived date the cell shows.
   date: Schema.String,
   state: ParseCoverageState,

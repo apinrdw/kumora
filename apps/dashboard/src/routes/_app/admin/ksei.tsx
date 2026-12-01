@@ -1,19 +1,25 @@
 import { createFileRoute } from "@tanstack/react-router"
 import { Effect } from "effect"
+import { useRef } from "react"
 import { loadServerFn, runLoader } from "@workspace/server/loader"
 
+import { useLivePage } from "@/components/admin/archive/use-live-page"
+import { KseiStatusLine } from "@/components/admin/ksei/archive-status"
+import { KseiJobs } from "@/components/admin/ksei/jobs"
 import {
-  KseiRecentRunsCard,
-  KseiTotalsCard,
-} from "@/components/admin/ksei/archive-history"
-import { KseiCoverageCard } from "@/components/admin/ksei/coverage-card"
-import { KseiLastRunCard } from "@/components/admin/ksei/last-run-card"
-import { ArchiveLedger } from "@/components/admin/archive/archive-card"
-import { ParseCoverageCard } from "@/components/admin/archive/parse-coverage-card"
-import { ParseRunCard } from "@/components/admin/archive/parse-run-card"
-import { kseiArchiveFn, parseKseiNowFn } from "@/server/admin/ksei.functions"
-import { KIND_LABEL } from "@/server/ksei/kind"
-import { KSEI_PARSE_TIMES_WIB } from "@/server/ksei/schedule"
+  KseiArchiveHolds,
+  MonthsWall,
+} from "@/components/admin/ksei/months-wall"
+import { KseiNeedsAttention } from "@/components/admin/ksei/needs-attention"
+import { KseiDayLog } from "@/components/admin/ksei/run-log"
+import {
+  dayLogFilterOf,
+  dayLogSearch,
+  parseDayLogSearch,
+} from "@/lib/day-log-search"
+import { kseiArchiveFn } from "@/server/admin/ksei.functions"
+
+const loadPage = loadServerFn(() => kseiArchiveFn())
 
 export const Route = createFileRoute("/_app/admin/ksei")({
   staticData: {
@@ -21,71 +27,80 @@ export const Route = createFileRoute("/_app/admin/ksei")({
     crumbs: () =>
       Effect.succeed([{ label: "Admin" }, { label: "KSEI archive" }]),
   },
-  loader: () => runLoader(loadServerFn(() => kseiArchiveFn())),
+  // No loaderDeps: the filter narrows the runs already read.
+  validateSearch: (raw: Record<string, unknown>) =>
+    Effect.runSync(parseDayLogSearch(raw)),
+  loader: () => runLoader(loadPage),
   head: () => ({ meta: [{ title: "KSEI archive · KUMORA Terminal" }] }),
   component: KseiPage,
 })
 
+// The jobs and the wall beside the day log in a wide window, by the window's
+// width as the wall's (months-wall.tsx) and its panel's (month-panel.tsx) own
+// 3200px ones are: change them together (spec apinrdw/kumora#836, "Wide
+// screens"). Classes alone, so the server's HTML is laid out and a resize
+// keeps what is open.
+const COLUMNS =
+  "grid grid-cols-[minmax(0,1fr)] items-start gap-6 min-[2000px]:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] min-[3200px]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]"
+
 function KseiPage() {
-  const {
-    recentRuns,
-    totals,
-    coverage,
-    lastDeepRun,
-    lastParseRun,
-    nextParseRun,
-    parseCoverage,
-    ...lastRun
-  } = Route.useLoaderData()
-  // The two jobs read as one ledger, as on the Shareholding archive page,
-  // so their outcomes and counts compare at a glance; the coverage, totals
-  // and history follow as panels of their own.
+  const search = Route.useSearch()
+  const navigate = Route.useNavigate()
+  const heading = useRef<HTMLHeadingElement>(null)
+  const archive = useLivePage(Route.useLoaderData(), {
+    inProgress: ({ status: { waiting } }) => waiting.inProgress.length > 0,
+    unrecorded: ({ recentRuns }) =>
+      recentRuns.some(({ outcome }) => outcome === "running"),
+    load: loadPage,
+    landing: heading,
+  })
+  const { status, now } = archive
   return (
     <div className="flex flex-col gap-6 py-6">
       <header className="flex flex-col gap-1">
-        <h1 className="text-[28px] leading-9 font-semibold tracking-[-0.01em]">
+        <h1
+          ref={heading}
+          tabIndex={-1}
+          className="text-[28px] leading-9 font-semibold tracking-[-0.01em]"
+        >
           KSEI archive
         </h1>
-        <p className="text-secondary-text max-w-[70ch] text-pretty">
-          Every {KIND_LABEL["securities-statistics"]} and{" "}
-          {KIND_LABEL["securities-holdings"]} report KSEI publishes, kept with
-          each version, and the holdings parsed for the stock pages.
-        </p>
+        <KseiStatusLine status={status} />
       </header>
-      <ArchiveLedger
-        title="Jobs"
-        description="Times in WIB. Run now, Deep backfill and Parse now start a job on this stage."
-        // The archive run's counts and its MD5 mismatches.
-        stats={5}
-      >
-        <KseiLastRunCard {...lastRun} />
-        <ParseRunCard
-          title="Last parse run"
-          emptyMessage="No KSEI parse run has happened yet."
-          lastParseRun={lastParseRun}
-          parseNow={parseKseiNowFn}
-          times={KSEI_PARSE_TIMES_WIB}
-          nextParseRun={nextParseRun}
-          now={lastRun.now}
-          frame="row"
+      <KseiNeedsAttention
+        attention={status.attention}
+        runs={archive.recentRuns}
+      />
+      <div className={COLUMNS}>
+        <div className="flex min-w-0 flex-col gap-6">
+          <KseiJobs
+            lastRun={archive.lastRun}
+            lastParseRun={archive.lastParseRun}
+            now={now}
+          />
+          <MonthsWall
+            coverage={archive.coverage}
+            deep={archive.lastDeepBackfill}
+            deepEnd={archive.lastDeepEnd}
+            inProgress={archive.lastRun?.inProgress ?? false}
+            runsSchedule={status.schedule !== null}
+          />
+        </div>
+        <KseiDayLog
+          runs={archive.recentRuns}
+          scheduled={archive.scheduledRuns}
+          now={now}
+          filter={Effect.runSync(dayLogFilterOf(search))}
+          onFilter={(filter) =>
+            void navigate({
+              search: Effect.runSync(dayLogSearch(filter)),
+              replace: true,
+              resetScroll: false,
+            })
+          }
         />
-      </ArchiveLedger>
-      <KseiCoverageCard coverage={coverage} lastDeepRun={lastDeepRun} />
-      {/* Side by side only from 2xl: narrower, half the width clips the
-          totals' key prefixes. */}
-      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 2xl:grid-cols-2">
-        <ParseCoverageCard
-          grids={[
-            {
-              title: KIND_LABEL["securities-holdings"],
-              layout: "month",
-              parseCoverage,
-            },
-          ]}
-        />
-        <KseiTotalsCard totals={totals} />
       </div>
-      <KseiRecentRunsCard runs={recentRuns} />
+      <KseiArchiveHolds totals={archive.totals} />
     </div>
   )
 }
