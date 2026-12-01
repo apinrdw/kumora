@@ -734,6 +734,40 @@ describe("one disclosure day, for the admin page", () => {
     }
   )
 
+  it.effect(
+    "reads that day only, and its runs only while one may list it",
+    () => {
+      const { layer, mails, db } = archive()
+      return Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2026-11-26T04:00:00.000Z"))
+        seedDay(db, "2026-11-09", { complete: true })
+        seedDay(db, DAY, { complete: false })
+        seedDay(db, "2026-11-26", { complete: false })
+        // Past the cutover import, as a stage that has run is.
+        seedResult(db, PARTIAL)
+        const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+        const sentFor = (day: string) =>
+          Effect.gen(function* () {
+            const sent = db.statements.length
+            yield* disclosureDayPage(headers(cookie), WibDate.make(day))
+            return db.statements.slice(sent)
+          })
+        const readsRuns = (sent: Effect.Success<ReturnType<typeof sentFor>>) =>
+          sent.some(({ sql }) => sql.includes("FROM run"))
+
+        const older = yield* sentFor(DAY)
+        for (const { sql, params } of older)
+          assert.isTrue(
+            params.includes(DAY) || params.includes("20261110"),
+            sql
+          )
+        assert.isTrue(readsRuns(older))
+        // Every run lists a recent day again, so none can be unlisted.
+        assert.isFalse(readsRuns(yield* sentFor("2026-11-26")))
+      }).pipe(Effect.provide(layer))
+    }
+  )
+
   it.effect("says what the day holds, waits for and lacks", () => {
     const { layer, mails, db } = archive()
     return Effect.gen(function* () {
