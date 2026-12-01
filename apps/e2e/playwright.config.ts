@@ -4,6 +4,7 @@ import { readdirSync } from "node:fs"
 
 import { ADMIN, testUrl } from "./support/accounts"
 import { MARKET_CLOCK_OFFSET } from "./support/clock"
+import { DEV_STATE_HOME } from "./support/dashboard-d1"
 import { TEST_INGEST_TOKEN } from "./support/ingest"
 import {
   isSetup,
@@ -217,6 +218,8 @@ const config = defineConfig({
         INGEST_TOKEN: TEST_INGEST_TOKEN,
         // Market Live's clock, shifted into session 1 of a trading day.
         MARKET_LIVE_CLOCK_OFFSET: String(MARKET_CLOCK_OFFSET),
+        // Where Alchemy keeps its dev registry, which the seeds read.
+        XDG_STATE_HOME: DEV_STATE_HOME,
       },
       url: `${testUrl("web")}/probe`,
       stdout: "pipe",
