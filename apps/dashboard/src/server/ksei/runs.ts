@@ -23,6 +23,7 @@ import {
 import { importedKind } from "../archive/run-import.ts"
 import {
   decodeRuns,
+  IS_DONE,
   isDone,
   kindParams,
   OF_KIND,
@@ -117,8 +118,8 @@ export const kseiListsRead = {
       sql: `SELECT ${KseiReportKind.literals
         .map(
           (kind) =>
-            `(SELECT started_at FROM run WHERE ${OF_KIND} ` +
-            "AND outcome IN ('complete', 'partial') AND NOT EXISTS (" +
+            `(SELECT started_at FROM run WHERE ${OF_KIND} AND ${IS_DONE} ` +
+            "AND NOT EXISTS (" +
             "SELECT 1 FROM json_each(run.record, '$.listingFailures') " +
             `WHERE value ->> '$.kind' = '${kind}') ` +
             `ORDER BY started_at DESC LIMIT 1) AS "${kind}"`
