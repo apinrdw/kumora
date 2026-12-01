@@ -129,24 +129,6 @@ export function ArchiveTableCell({
 export const archiveFullRow = "block @4xl:table-row"
 export const archiveFullCell = "block px-4 pb-4 @4xl:table-cell"
 
-/** What went wrong, under its job's row. */
-export function ArchiveTableNotes({
-  columns,
-  children,
-}: {
-  // How many columns the table has, its action's included.
-  columns: number
-  children: ReactNode
-}) {
-  return (
-    <tr className={archiveFullRow}>
-      <td colSpan={columns} className={archiveFullCell}>
-        <div className="flex flex-col gap-2">{children}</div>
-      </td>
-    </tr>
-  )
-}
-
 /** A cell with nothing to show. */
 export function Nothing({ children = "—" }: { children?: ReactNode }) {
   return <span className="text-muted-foreground">{children}</span>

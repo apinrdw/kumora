@@ -273,17 +273,14 @@ test("a kind with nothing held shows a dash, never a 0, and its empty state", as
   )
 })
 
-test("what a last parse run couldn't do stays under its closed row", () => {
-  expect(row("Holders above 5%").textContent).toContain(
-    "1 day could not be parsed. It keeps its earlier parsed holdings; the next run tries again.2026-11-11: No sheet"
+test("what a last parse run couldn't do is its attention item's, not its row's", () => {
+  expect(cells("Holders above 5%")[3]).toBe("PartialNov 14, 21:00 WIB")
+  expect(cells("Holdings by investor classification")[3]).toBe(
+    "FailedNov 14, 21:00 WIB"
   )
-  expect(
-    row("Holdings by investor classification").querySelector('[role="alert"]')
-      ?.textContent
-  ).toContain("Run failed: ArchiveDb is down")
-  expect(
-    row("Holders above 1%").querySelectorAll('[role="alert"], ul')
-  ).toHaveLength(0)
+  expect(container.textContent).not.toContain("No sheet")
+  expect(container.textContent).not.toContain("ArchiveDb is down")
+  expect(container.querySelectorAll('[role="alert"]')).toHaveLength(0)
 })
 
 test("every row has its own quiet Parse now, disabled and said so while a run is in progress", () => {

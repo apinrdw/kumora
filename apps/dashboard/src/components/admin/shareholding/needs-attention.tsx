@@ -1,0 +1,212 @@
+// The Shareholding archive's problems, worded: an item per Attention
+// (server/shareholding/archive-status.ts).
+import { IconFileAnalytics } from "@tabler/icons-react"
+import { Effect } from "effect"
+
+import {
+  AttentionError,
+  AttentionItem,
+  AttentionList,
+  AttentionRows,
+} from "@/components/admin/archive/attention"
+import { NoteItem } from "@/components/admin/archive/notes"
+import { RowRunAction } from "@/components/admin/archive/row-action"
+import { count, dateTime } from "@/lib/format"
+import type { Attention } from "@/server/shareholding/archive-status"
+import { KIND_LABEL, PARSED_UNIT } from "@/server/shareholding/kind"
+
+import { JOB_START } from "./job-starts"
+import { type SectorRunNow, SectorRunAction } from "./sector-run"
+
+type Of<Tag extends Attention["_tag"]> = Extract<
+  Attention,
+  { readonly _tag: Tag }
+>
+
+const NO_ERROR = "No error was recorded."
+
+function ArchiveRunItem({ run, rerunning }: Of<"ArchiveRun">) {
+  const { outcome, startedAt, notStored, error } = run
+  const failed = outcome === "failed"
+  const said = `Archive run, ${Effect.runSync(dateTime(startedAt))}.`
+  return (
+    <AttentionItem
+      failed={failed}
+      title={
+        failed
+          ? "The archive run failed"
+          : notStored.length === 0
+            ? "The archive run was partial"
+            : Effect.runSync(
+                count(
+                  notStored.length,
+                  "report could not be stored",
+                  "reports could not be stored"
+                )
+              )
+      }
+      meta={`${said} ${
+        failed
+          ? "The next run will try again."
+          : `The next run retries ${notStored.length === 1 ? "it" : "them"}.`
+      }`}
+      action={
+        <RowRunAction
+          label="Run now"
+          job="Archive run"
+          inProgress={rerunning}
+          start={JOB_START.archive}
+          outlined
+        />
+      }
+    >
+      {failed && <AttentionError>{error ?? NO_ERROR}</AttentionError>}
+      {notStored.length > 0 && (
+        <AttentionRows label="Not stored" rows={notStored} data>
+          {(url) => <NoteItem key={url}>{url}</NoteItem>}
+        </AttentionRows>
+      )}
+    </AttentionItem>
+  )
+}
+
+function UnknownKindItem({ startedAt, reports }: Of<"UnknownKind">) {
+  return (
+    <AttentionItem
+      title={`IDX listed ${Effect.runSync(
+        count(
+          reports.length,
+          "report of an unknown kind",
+          "reports of an unknown kind"
+        )
+      )}`}
+      meta={
+        <>
+          Archive run, {Effect.runSync(dateTime(startedAt))}. Archived under{" "}
+          <span className="font-data text-xs">other</span>. It needs a code
+          change before {reports.length === 1 ? "it is" : "they are"} parsed.
+        </>
+      }
+    >
+      <AttentionRows label="Archived under other" rows={reports}>
+        {({ sourceUrl, description }) => (
+          <NoteItem key={sourceUrl}>
+            {description}{" "}
+            <span className="font-data text-secondary-text text-xs">
+              {sourceUrl}
+            </span>
+          </NoteItem>
+        )}
+      </AttentionRows>
+    </AttentionItem>
+  )
+}
+
+function ParseRunItem({ kind, run, rerunning }: Of<"ParseRun">) {
+  const { outcome, startedAt, parseFailures, error } = run
+  const failed = outcome === "failed"
+  const unit = PARSED_UNIT[kind]
+  const unparsed = Effect.runSync(
+    count(
+      parseFailures.length,
+      `${unit} could not be parsed`,
+      `${unit}s could not be parsed`
+    )
+  )
+  const keeps =
+    parseFailures.length === 1
+      ? `The ${unit} keeps its earlier parsed holdings`
+      : `The ${unit}s keep their earlier parsed holdings`
+  return (
+    <AttentionItem
+      failed={failed}
+      title={`${KIND_LABEL[kind]}: ${failed ? "the parse run failed" : unparsed}`}
+      meta={`Parse run, ${Effect.runSync(dateTime(startedAt))}. ${
+        failed
+          ? "The next run will try again."
+          : `${keeps}; the next run tries again.`
+      }`}
+      action={
+        <RowRunAction
+          label="Parse now"
+          job={KIND_LABEL[kind]}
+          icon={IconFileAnalytics}
+          inProgress={rerunning}
+          start={JOB_START[kind]}
+          outlined
+        />
+      }
+    >
+      {failed && <AttentionError>{error ?? NO_ERROR}</AttentionError>}
+      {failed && parseFailures.length > 0 && (
+        <p className="text-secondary-text mt-2 text-[13px] leading-5">
+          {unparsed}. {keeps}.
+        </p>
+      )}
+      {parseFailures.length > 0 && (
+        <AttentionRows label="Parse failures" rows={parseFailures} data>
+          {({ date, message }) => (
+            <NoteItem key={date}>
+              <b className="font-semibold">{date}:</b> {message}
+            </NoteItem>
+          )}
+        </AttentionRows>
+      )}
+    </AttentionItem>
+  )
+}
+
+function SectorsItem({
+  run,
+  ranAt,
+  sectorRun,
+}: Of<"Sectors"> & { sectorRun: SectorRunNow }) {
+  const failed = run._tag === "Failed"
+  return (
+    <AttentionItem
+      failed={failed}
+      title={
+        failed ? "The sector run failed" : "The sector run kept the old table"
+      }
+      meta={`Sectors, ${Effect.runSync(dateTime(ranAt))}. The next run will try again.`}
+      action={<SectorRunAction sectorRun={sectorRun} place="attention" />}
+    >
+      <AttentionError>{failed ? run.message : run.reason}</AttentionError>
+    </AttentionItem>
+  )
+}
+
+// Each problem is its job's one, so a refresh keeps its item as it stands.
+const keyOf = Effect.fnUntraced(function* (attention: Attention) {
+  return attention._tag === "ParseRun"
+    ? `${attention._tag}/${attention.kind}`
+    : attention._tag
+})
+
+/** What needs an admin, nothing when nothing does. */
+export function NeedsAttention({
+  attention,
+  sectorRun,
+}: {
+  attention: ReadonlyArray<Attention>
+  sectorRun: SectorRunNow
+}) {
+  if (attention.length === 0) return null
+  return (
+    <AttentionList>
+      {attention.map((each) => {
+        const key = Effect.runSync(keyOf(each))
+        switch (each._tag) {
+          case "ArchiveRun":
+            return <ArchiveRunItem key={key} {...each} />
+          case "UnknownKind":
+            return <UnknownKindItem key={key} {...each} />
+          case "ParseRun":
+            return <ParseRunItem key={key} {...each} />
+          case "Sectors":
+            return <SectorsItem key={key} {...each} sectorRun={sectorRun} />
+        }
+      })}
+    </AttentionList>
+  )
+}

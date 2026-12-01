@@ -6,6 +6,7 @@ import {
   NextRuns,
 } from "@/components/admin/shareholding/archive-lines"
 import { OtherJobs } from "@/components/admin/shareholding/other-jobs"
+import { useSectorRun } from "@/components/admin/shareholding/sector-run"
 import { RunId } from "@/server/archive/run"
 import type { ArchiveRunResult } from "@/server/shareholding/run-result"
 
@@ -30,17 +31,19 @@ const text = (html: string) =>
 
 type Jobs = ComponentProps<typeof OtherJobs>
 
-const NO_SECTORS: Jobs["sectors"] = { rows: 0, fetchedAt: null, lastRun: null }
+type Sectors = Omit<Jobs["sectors"], "sectorRun">
+
+const NO_SECTORS: Sectors = { rows: 0, fetchedAt: null, lastRun: null }
 
 const jobs = async (
   lastRun: Jobs["archiveRun"]["lastRun"],
-  sectors: Jobs["sectors"] = NO_SECTORS
+  sectors: Sectors = NO_SECTORS
 ) =>
   text(
     await renderAt("/", () => (
       <OtherJobs
         archiveRun={{ lastRun, now: "2026-11-14T13:18:00.000Z" }}
-        sectors={sectors}
+        sectors={{ ...sectors, sectorRun: useSectorRun(false) }}
       />
     ))
   )
@@ -75,27 +78,6 @@ describe("the archive run's row", () => {
     expect(html).toContain("A run is in progress")
   })
 
-  test("lists what a partial run couldn't store, and its reports under other", async () => {
-    const html = await jobs(
-      ended({
-        outcome: "partial",
-        notStored: ["https://www.idx.co.id/Media/a.xlsx"],
-        other: [
-          {
-            sourceUrl: "https://www.idx.co.id/Media/b.xlsx",
-            description: "Laporan Lainnya",
-          },
-        ],
-      })
-    )
-    expect(html).toContain(
-      "1 report could not be stored. The next run retries it. https://www.idx.co.id/Media/a.xlsx"
-    )
-    expect(html).toContain(
-      "1 report of an unknown kind was archived under other . Laporan Lainnya https://www.idx.co.id/Media/b.xlsx"
-    )
-  })
-
   test("shows no parse counts of a run recorded while archive runs parsed", async () => {
     const html = await jobs(
       ended({
@@ -107,9 +89,10 @@ describe("the archive run's row", () => {
         error: "IDX answered 403",
       })
     )
-    expect(html).toContain("Run failed: IDX answered 403")
-    expect(html).toContain("The next run will try again.")
-    expect(html).not.toContain("could not be parsed")
+    expect(html).toContain("Failed Nov 14, 20:17 WIB")
+    expect(html).not.toContain("parsed")
+    // Why it failed is its attention item's.
+    expect(html).not.toContain("IDX answered 403")
   })
 })
 
@@ -143,23 +126,23 @@ describe("the Sectors row", () => {
     )
   })
 
-  test("says why a run kept the old table", async () => {
+  test("says a run kept the old table, its reason left to its attention item", async () => {
     const html = await sectors({
       run: { _tag: "Kept", reason: "Only 12 of 957 profiles decoded." },
       ranAt: "2026-11-17T15:00:00.000Z",
     })
     expect(html).toContain("Kept the old table Nov 17, 22:00 WIB")
     expect(html).toContain("957 rows, filled Nov 16, 22:00 WIB")
-    expect(html).toContain("Kept the table: Only 12 of 957 profiles decoded.")
+    expect(html).not.toContain("Only 12 of 957")
   })
 
-  test("says why a run failed", async () => {
+  test("says a run failed, its error left to its attention item", async () => {
     const html = await sectors({
       run: { _tag: "Failed", message: "IDX answered 503" },
       ranAt: "2026-11-17T15:00:00.000Z",
     })
     expect(html).toContain("Failed Nov 17, 22:00 WIB")
-    expect(html).toContain("Run failed: IDX answered 503")
+    expect(html).not.toContain("IDX answered 503")
   })
 })
 

@@ -13,6 +13,14 @@ export const PARSED_KINDS = [
 ] as const satisfies ReadonlyArray<ReportKind>
 export type ParsedKind = (typeof PARSED_KINDS)[number]
 
+// What each kind's reports are dated by, a date of each.
+export const PARSED_UNIT = {
+  "above-5": "day",
+  "above-1": "month",
+  "investor-type": "month",
+  "investor-classification": "month",
+} as const satisfies Record<ParsedKind, "day" | "month">
+
 export const KIND_LABEL: Record<ReportKind, string> = {
   "above-5": "Holders above 5%",
   "above-1": "Holders above 1%",

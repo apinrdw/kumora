@@ -22,20 +22,17 @@ import {
   archiveRowGroup,
   ArchiveTable,
   ArchiveTableCell,
-  ArchiveTableNotes,
   ArchiveTableRow,
   type ArchiveColumn,
   LastRunOutcome,
   Nothing,
 } from "./archive-table"
 import { CoverageStrip } from "./coverage-strip"
-import { RunFailed } from "./last-run-card"
 import {
   ParseCoverageGrid,
   type ParseCoverageGridProps,
   ParseCoverageLegend,
 } from "./parse-coverage-card"
-import { ParseFailures } from "./parse-run-card"
 import { RowRunAction } from "./row-action"
 
 const COLUMNS = [
@@ -61,24 +58,6 @@ export interface ReportKindRowProps {
   readonly lastParseRun: RunView<ParseRunResult> | undefined
   // The kind's Parse now server function.
   readonly parseNow: () => Promise<{ readonly id: string }>
-}
-
-// What the last parse run couldn't do, under its kind's row.
-function Notes({
-  result,
-  unit,
-}: {
-  result: ParseRunResult
-  unit: ParseCoverageGridProps["layout"]
-}) {
-  if (result.outcome !== "failed" && result.parseFailures.length === 0)
-    return null
-  return (
-    <ArchiveTableNotes columns={COLUMN_COUNT}>
-      {result.outcome === "failed" && <RunFailed error={result.error} />}
-      <ParseFailures result={result} unit={unit} />
-    </ArchiveTableNotes>
-  )
 }
 
 function KindRow({
@@ -146,9 +125,6 @@ function KindRow({
           <LastRunOutcome lastRun={lastParseRun} now={now} />
         </ArchiveTableCell>
       </ArchiveTableRow>
-      {lastParseRun !== undefined && (
-        <Notes result={lastParseRun.result} unit={grid.layout} />
-      )}
       <CollapsiblePanel render={<tr className={archiveFullRow} />}>
         <td colSpan={COLUMN_COUNT} className={archiveFullCell}>
           <div className="flex flex-col gap-4 border-t border-border pt-4">

@@ -1,5 +1,5 @@
 // A parse run's last run card (../../../server/holdings/parse-runs.ts), with
-// Parse now, and how a parse run's failures read. The kind passes its title,
+// Parse now. The kind passes its title,
 // its Parse now server function and its schedule.
 import { IconFileAnalytics } from "@tabler/icons-react"
 import { Effect } from "effect"
@@ -15,18 +15,8 @@ import {
 } from "./last-run-card"
 import { Callout, Note, NoteItem, NoteList } from "./notes"
 
-// What a kind parses a report of: a month, or the above-5% kind's trading
-// day.
-export type Unit = "month" | "day"
-
-// The months or days a partial run couldn't parse, each with why.
-export function ParseFailures({
-  result,
-  unit,
-}: {
-  result: ParseRunResult
-  unit: Unit
-}) {
+// The months a partial run couldn't parse, each with why.
+function ParseFailures({ result }: { result: ParseRunResult }) {
   const { parseFailures } = result
   if (parseFailures.length === 0) return null
   return (
@@ -35,8 +25,8 @@ export function ParseFailures({
         lead={Effect.runSync(
           count(
             parseFailures.length,
-            `${unit} could not be parsed.`,
-            `${unit}s could not be parsed.`
+            "month could not be parsed.",
+            "months could not be parsed."
           )
         )}
       >
@@ -102,11 +92,7 @@ export function ParseRunCard({
               },
             ]
       }
-      details={
-        result === undefined ? null : (
-          <ParseFailures result={result} unit="month" />
-        )
-      }
+      details={result === undefined ? null : <ParseFailures result={result} />}
       actions={
         <RunArchiveButton
           inProgress={lastParseRun?.inProgress ?? false}

@@ -81,6 +81,21 @@ const jobRow = (page: Page, name: string) =>
 
 const archiveRunRow = (page: Page) => jobRow(page, "Archive run")
 
+// The item of Needs attention whose title matches.
+const attention = (page: Page, title: string | RegExp) =>
+  page
+    .getByRole("region", { name: "Needs attention" })
+    .getByRole("listitem")
+    .filter({ has: page.getByRole("heading", { name: title, level: 3 }) })
+
+// Any item of the last archive run.
+const ARCHIVE_ITEM =
+  /^The archive run|reports? could not be stored|of an unknown kind$/
+
+// The line that opens the page: the status, then why.
+const status = (page: Page) =>
+  page.getByText(/^(Current|Waiting|Needs attention|Nothing archived)$/)
+
 // Opens a kind's row, unless it's open.
 const openKind = async (page: Page, kind: string) => {
   const trigger = jobRow(page, kind).getByRole("button", {
@@ -117,7 +132,7 @@ const parseFirst = async (page: Page, kind: string) => {
     await expect(row).toContainText("Complete", { timeout: 1000 })
   }).toPass({ timeout: 30_000 })
   await expect(row.getByRole("button", { name: "Parse now" })).toBeEnabled()
-  await expect(row.getByRole("list", { name: "Parse failures" })).toHaveCount(0)
+  await expect(attention(page, new RegExp(`^${kind}: `))).toHaveCount(0)
 }
 
 test.describe("a member", () => {
@@ -167,6 +182,10 @@ test.describe.serial("an admin's last archive run", () => {
       )
     ).toBeVisible()
     await expect(row.getByRole("button", { name: "Run now" })).toBeEnabled()
+    // Another spec's parse run or the sector run may ask for attention
+    // meanwhile; this run doesn't.
+    await expect(status(page)).toBeVisible()
+    await expect(attention(page, ARCHIVE_ITEM)).toHaveCount(0)
   })
 
   test("a partial run lists the URLs not stored and the other reports", async ({
@@ -177,15 +196,29 @@ test.describe.serial("an admin's last archive run", () => {
     const row = archiveRunRow(page)
     await expect(row).toContainText("Partial")
     await expect(row).toContainText("1 not stored")
-    await expect(row).toContainText(
-      "1 report could not be stored. The next run retries it."
+    await expect(status(page)).toHaveText("Needs attention")
+    const notStored = attention(page, "1 report could not be stored")
+    await expect(notStored).toContainText(
+      "Archive run, Nov 14, 20:00 WIB. The next run retries it."
     )
     await expect(
-      row.getByRole("list", { name: "Not stored" }).getByRole("listitem")
+      notStored.getByRole("list", { name: "Not stored" }).getByRole("listitem")
     ).toHaveText([NOT_STORED])
     await expect(
-      row.getByRole("list", { name: "Archived under other" })
+      notStored.getByRole("button", { name: "Run now Archive run" })
+    ).toBeEnabled()
+    await expect(row.getByRole("button", { name: "Run now" })).toBeEnabled()
+    const unknown = attention(page, "IDX listed 1 report of an unknown kind")
+    await expect(
+      unknown.getByRole("list", { name: "Archived under other" })
     ).toContainText(`Laporan Kepemilikan Lainnya ${OTHER}`)
+    await expect(unknown.getByRole("button")).toHaveCount(0)
+
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(notStored.getByRole("button")).toBeVisible()
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth)
+    ).toBeLessThanOrEqual(390)
   })
 
   test("a failed run shows its error", async ({ page }) => {
@@ -193,8 +226,9 @@ test.describe.serial("an admin's last archive run", () => {
     await page.goto(SHAREHOLDING)
     const row = archiveRunRow(page)
     await expect(row).toContainText("Failed")
-    const alert = row.getByRole("alert")
-    await expect(alert).toContainText(`Run failed: ${FAILED.error}`)
+    await expect(status(page)).toHaveText("Needs attention")
+    const alert = attention(page, "The archive run failed").getByRole("alert")
+    await expect(alert).toContainText(`${FAILED.error}`)
     await expect(alert).toContainText("The next run will try again.")
   })
 
@@ -213,14 +247,24 @@ test.describe.serial("an admin's last archive run", () => {
     const row = archiveRunRow(page)
     await expect(row).toContainText("1 added")
     await expect(row).not.toContainText("parsed")
-    await expect(row.getByRole("list", { name: "Parse failures" })).toHaveCount(
-      0
-    )
+    await expect(
+      attention(page, "1 report could not be stored")
+    ).not.toContainText("parsed")
   })
 
-  test("Run now is disabled while the latest run is running", async ({
+  test("a failed run stays listed while its rerun runs, and Run now is disabled in both places", async ({
     page,
   }) => {
+    // Newer than any run another spec seeds beside these, so the last
+    // finished one.
+    await seedRun(
+      runAgo(120_000, {
+        outcome: "failed",
+        reportsAdded: 0,
+        newVersions: 0,
+        error: FAILED.error,
+      })
+    )
     // Its record says running and the Test stage holds no Workflow instance
     // for it, so it is in progress only while its start is within
     // START_WINDOW_MS (run-view.ts): it starts as it is seeded.
@@ -238,6 +282,14 @@ test.describe.serial("an admin's last archive run", () => {
     await expect(row).toContainText("Running")
     await expect(row).toContainText("A run is in progress")
     await expect(row.getByRole("button", { name: "Run now" })).toBeDisabled()
+    await expect(status(page)).toHaveText("Needs attention")
+    await expect(
+      page.getByText(/An archive run\b.* in progress\./)
+    ).toBeVisible()
+    const item = attention(page, "The archive run failed")
+    await expect(item).toContainText(`${FAILED.error}`)
+    await expect(item.getByRole("button", { name: "Run now" })).toBeDisabled()
+    await expect(item).toContainText("A run is in progress")
   })
 })
 

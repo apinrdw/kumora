@@ -51,10 +51,6 @@ describe("the Sectors row", () => {
         redirectTo: "/sign-in?redirect=%2Fadmin%2Fshareholding",
       })
       assert.deepStrictEqual(
-        yield* Effect.flip(sectorTable(headers())),
-        redirect
-      )
-      assert.deepStrictEqual(
         yield* Effect.flip(runSectorSyncNow(headers())),
         redirect
       )
@@ -66,8 +62,6 @@ describe("the Sectors row", () => {
     const { layer, mails, idx } = sectors()
     return Effect.gen(function* () {
       const cookie = yield* verified(mails)("ayu@example.com", "Ayu")
-      const table = yield* Effect.flip(sectorTable(headers(cookie)))
-      assert.strictEqual(table._tag, "NotFound")
       const run = yield* Effect.flip(runSectorSyncNow(headers(cookie)))
       assert.strictEqual(run._tag, "NotFound")
       assert.deepStrictEqual(idx.requests, [])
@@ -79,7 +73,7 @@ describe("the Sectors row", () => {
     idx.profiles = [profile("AADI"), profile("BBCA", "Financials")]
     return Effect.gen(function* () {
       const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
-      assert.deepStrictEqual(yield* sectorTable(headers(cookie)), {
+      assert.deepStrictEqual(yield* sectorTable, {
         rows: 0,
         fetchedAt: null,
         lastRun: null,
@@ -91,7 +85,7 @@ describe("the Sectors row", () => {
         skipped: [],
       })
       assert.strictEqual(idx.requests.length, 1)
-      assert.deepStrictEqual(yield* sectorTable(headers(cookie)), {
+      assert.deepStrictEqual(yield* sectorTable, {
         rows: 2,
         fetchedAt: "2026-11-17T03:04:05.000Z",
         lastRun: {
@@ -116,7 +110,7 @@ describe("the Sectors row", () => {
           "IDX lists 8 company profiles with a stock code and an IDX-IC sector, under 90 % of the 10 stored",
       } as const
       assert.deepStrictEqual(yield* runSectorSyncNow(headers(cookie)), kept)
-      const table = yield* sectorTable(headers(cookie))
+      const table = yield* sectorTable
       assert.strictEqual(table.rows, 10)
       assert.deepStrictEqual(table.lastRun, {
         run: kept,
@@ -134,14 +128,11 @@ describe("the Sectors row", () => {
     return Effect.gen(function* () {
       const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
       yield* runSectorSyncNow(headers(cookie))
-      assert.deepStrictEqual(
-        (yield* sectorTable(headers(cookie))).lastRun?.run,
-        {
-          _tag: "Replaced",
-          rows: 1,
-          skipped: ["AGII (3. Basic Industry And Chemicals)"],
-        }
-      )
+      assert.deepStrictEqual((yield* sectorTable).lastRun?.run, {
+        _tag: "Replaced",
+        rows: 1,
+        skipped: ["AGII (3. Basic Industry And Chemicals)"],
+      })
     }).pipe(Effect.provide(layer))
   })
 
@@ -153,10 +144,7 @@ describe("the Sectors row", () => {
       const run = yield* runSectorSyncNow(headers(cookie))
       assert.strictEqual(run._tag, "Failed")
       assert.include(run._tag === "Failed" ? run.message : "", "answered 503")
-      assert.deepStrictEqual(
-        (yield* sectorTable(headers(cookie))).lastRun?.run,
-        run
-      )
+      assert.deepStrictEqual((yield* sectorTable).lastRun?.run, run)
     }).pipe(Effect.provide(layer))
   })
 })

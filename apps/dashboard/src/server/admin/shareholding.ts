@@ -1,7 +1,7 @@
-// The shareholding archive's admin page, /admin/shareholding: the last archive
-// run and Run now, the last parse run of each kind (parse-runs.ts) with its
-// Parse now and parse coverage, the recent runs of every kind and the archive totals
-// (spec apinrdw/kumora#303, "The admin page",
+// The shareholding archive's admin page, /admin/shareholding: the archive
+// status, the last archive run and Run now, the last parse run of each kind
+// (parse-runs.ts) with its Parse now and parse coverage, the sector table,
+// the recent runs of every kind and the archive totals (spec apinrdw/kumora#303, "The admin page",
 // #402, "Admin", #458, #479, "Admin", and #673, "Admin").
 import { Conflict } from "@workspace/server"
 import { DateTime, Effect } from "effect"
@@ -13,14 +13,16 @@ import {
 } from "@/server/admin/archive-access"
 import { parseNow } from "@/server/admin/parse-now"
 import { timePart } from "@/server/admin/part-timing"
+import { sectorTable } from "@/server/admin/sectors"
 import { readPage } from "@/server/archive/page-read"
 import type { Action } from "@/server/auth/policy"
 import { nextSectorRun } from "@/server/sectors/schedule"
 import { above1ParseRuns } from "@/server/shareholding/above-1-parse"
 import { above5ParseRuns } from "@/server/shareholding/above-5-parse"
+import { archiveStatus } from "@/server/shareholding/archive-status"
 import { classificationParseRuns } from "@/server/shareholding/classification-parse"
 import { investorTypeParseRuns } from "@/server/shareholding/investor-type-parse"
-import { lastRun, recentRuns, startRun } from "@/server/shareholding/runs"
+import { lastRuns, recentRuns, startRun } from "@/server/shareholding/runs"
 import { archiveTotals } from "@/server/shareholding/totals"
 import { loggedRuns } from "@/server/shareholding/logged-runs"
 import { runIdAt } from "@/server/shareholding/run-result"
@@ -45,19 +47,19 @@ export const shareholdingArchivePage = Effect.fn("shareholdingArchivePage")(
       timed("authorize")
     )
     const now = yield* DateTime.now
-    const read = yield* readPage(
+    const reads = readPage(
       {
-        lastRun,
+        lastRun: lastRuns,
         recentRuns: recentRuns(now),
         recentClassificationParseRuns: classificationParseRuns.recent(now),
         recentInvestorTypeParseRuns: investorTypeParseRuns.recent(now),
         recentAbove1ParseRuns: above1ParseRuns.recent(now),
         recentAbove5ParseRuns: above5ParseRuns.recent(now),
         totals: archiveTotals,
-        lastClassificationParseRun: classificationParseRuns.last,
-        lastInvestorTypeParseRun: investorTypeParseRuns.last,
-        lastAbove1ParseRun: above1ParseRuns.last,
-        lastAbove5ParseRun: above5ParseRuns.last,
+        lastClassificationParseRun: classificationParseRuns.lastRuns,
+        lastInvestorTypeParseRun: investorTypeParseRuns.lastRuns,
+        lastAbove1ParseRun: above1ParseRuns.lastRuns,
+        lastAbove5ParseRun: above5ParseRuns.lastRuns,
         classificationParseCoverage: classificationParseRuns.parseCoverage,
         investorTypeParseCoverage: investorTypeParseRuns.parseCoverage,
         above1ParseCoverage: above1ParseRuns.parseCoverage,
@@ -65,13 +67,45 @@ export const shareholdingArchivePage = Effect.fn("shareholdingArchivePage")(
       },
       timed
     ).pipe(timed("reads"), importingAsConflict)
+    const { read, sectors } = yield* Effect.all(
+      { read: reads, sectors: sectorTable.pipe(timed("sectors")) },
+      { concurrency: "unbounded" }
+    )
     return {
-      lastRun: read.lastRun,
+      status: yield* archiveStatus({
+        archiveRuns: read.lastRun,
+        kinds: {
+          "above-5": {
+            runs: read.lastAbove5ParseRun,
+            cells: read.above5ParseCoverage.flatMap(({ days }) => days),
+          },
+          "above-1": {
+            runs: read.lastAbove1ParseRun,
+            cells: read.above1ParseCoverage.flatMap(({ months }) => months),
+          },
+          "investor-type": {
+            runs: read.lastInvestorTypeParseRun,
+            cells: read.investorTypeParseCoverage.flatMap(
+              ({ months }) => months
+            ),
+          },
+          "investor-classification": {
+            runs: read.lastClassificationParseRun,
+            cells: read.classificationParseCoverage.flatMap(
+              ({ months }) => months
+            ),
+          },
+        },
+        lastSectorRun: sectors.lastRun,
+        reports: read.totals.reports,
+      }),
+      sectors,
+      lastRun: read.lastRun.last,
       nextRun: (yield* nextScheduledRun(DateTime.toDateUtc(now))).toISOString(),
-      lastClassificationParseRun: read.lastClassificationParseRun,
-      lastInvestorTypeParseRun: read.lastInvestorTypeParseRun,
-      lastAbove1ParseRun: read.lastAbove1ParseRun,
-      lastAbove5ParseRun: read.lastAbove5ParseRun,
+      lastClassificationParseRun: read.lastClassificationParseRun.last,
+      lastInvestorTypeParseRun: read.lastInvestorTypeParseRun.last,
+      lastAbove1ParseRun: read.lastAbove1ParseRun.last,
+      lastAbove5ParseRun: read.lastAbove5ParseRun.last,
       classificationParseCoverage: read.classificationParseCoverage,
       investorTypeParseCoverage: read.investorTypeParseCoverage,
       above1ParseCoverage: read.above1ParseCoverage,

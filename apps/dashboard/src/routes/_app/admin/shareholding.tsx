@@ -10,16 +10,13 @@ import {
   ArchiveHolds,
   NextRuns,
 } from "@/components/admin/shareholding/archive-lines"
+import { ArchiveStatusLine } from "@/components/admin/shareholding/archive-status"
+import { JOB_START } from "@/components/admin/shareholding/job-starts"
+import { NeedsAttention } from "@/components/admin/shareholding/needs-attention"
 import { OtherJobs } from "@/components/admin/shareholding/other-jobs"
 import { ShareholdingDayLog } from "@/components/admin/shareholding/run-log"
-import { sectorTableFn } from "@/server/admin/sectors.functions"
-import {
-  parseAbove1NowFn,
-  parseAbove5NowFn,
-  parseClassificationNowFn,
-  parseInvestorTypeNowFn,
-  shareholdingArchiveFn,
-} from "@/server/admin/shareholding.functions"
+import { useSectorRun } from "@/components/admin/shareholding/sector-run"
+import { shareholdingArchiveFn } from "@/server/admin/shareholding.functions"
 import {
   KIND_LABEL,
   PARSED_KINDS,
@@ -32,29 +29,22 @@ export const Route = createFileRoute("/_app/admin/shareholding")({
     crumbs: () =>
       Effect.succeed([{ label: "Admin" }, { label: "Shareholding archive" }]),
   },
-  loader: () =>
-    runLoader(
-      Effect.all(
-        {
-          archive: loadServerFn(() => shareholdingArchiveFn()),
-          sectors: loadServerFn(() => sectorTableFn()),
-        },
-        { concurrency: "unbounded" }
-      )
-    ),
+  loader: () => runLoader(loadServerFn(() => shareholdingArchiveFn())),
   head: () => ({ meta: [{ title: "Shareholding archive · KUMORA Terminal" }] }),
   component: ShareholdingPage,
 })
 
 function ShareholdingPage() {
-  const { archive, sectors } = Route.useLoaderData()
-  const { totals, now } = archive
+  const archive = Route.useLoaderData()
+  const { status, totals, now } = archive
+  const sectorRun = useSectorRun(
+    status.attention.some(({ _tag }) => _tag === "Sectors")
+  )
   // What each kind's row adds to its name and held dates.
   const parsed = {
     "above-5": {
       grid: { layout: "day", parseCoverage: archive.above5ParseCoverage },
       lastParseRun: archive.lastAbove5ParseRun,
-      parseNow: parseAbove5NowFn,
     },
     "above-1": {
       grid: {
@@ -63,7 +53,6 @@ function ShareholdingPage() {
         newestFirst: true,
       },
       lastParseRun: archive.lastAbove1ParseRun,
-      parseNow: parseAbove1NowFn,
     },
     "investor-type": {
       grid: {
@@ -72,7 +61,6 @@ function ShareholdingPage() {
         newestFirst: true,
       },
       lastParseRun: archive.lastInvestorTypeParseRun,
-      parseNow: parseInvestorTypeNowFn,
     },
     "investor-classification": {
       grid: {
@@ -81,11 +69,11 @@ function ShareholdingPage() {
         newestFirst: true,
       },
       lastParseRun: archive.lastClassificationParseRun,
-      parseNow: parseClassificationNowFn,
     },
   } as const satisfies Record<ParsedKind, unknown>
   const kinds = PARSED_KINDS.map((kind): ReportKindRowProps => ({
     ...parsed[kind],
+    parseNow: JOB_START[kind],
     grid: { ...parsed[kind].grid, title: KIND_LABEL[kind] },
     held: totals.kinds[kind],
   }))
@@ -95,15 +83,13 @@ function ShareholdingPage() {
         <h1 className="text-[28px] leading-9 font-semibold tracking-[-0.01em]">
           Shareholding archive
         </h1>
-        <p className="text-secondary-text max-w-[70ch]">
-          IDX's shareholding reports: which months or days each kind holds, the
-          runs that store and parse them, and the sector table.
-        </p>
+        <ArchiveStatusLine status={status} />
       </header>
+      <NeedsAttention attention={status.attention} sectorRun={sectorRun} />
       <ReportKindsTable kinds={kinds} now={now} />
       <OtherJobs
         archiveRun={{ lastRun: archive.lastRun, now }}
-        sectors={sectors}
+        sectors={{ ...archive.sectors, sectorRun }}
       />
       <NextRuns
         nextRun={archive.nextRun}

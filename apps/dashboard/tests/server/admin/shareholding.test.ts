@@ -122,10 +122,12 @@ const archive = () => {
   const investorTypeWorkflow = fakeWorkflow()
   const above1Workflow = fakeWorkflow()
   const above5Workflow = fakeWorkflow()
+  const holdings = memoryHoldingsDb()
   return {
     ...auth,
     bucket,
     db,
+    holdings,
     workflow,
     classificationWorkflow,
     investorTypeWorkflow,
@@ -142,7 +144,7 @@ const archive = () => {
       auth.layer,
       bucket.layer,
       db.layer,
-      memoryHoldingsDb().layer,
+      holdings.layer,
       workflow.layer,
       Layer.effect(
         ClassificationParseWorkflow,
@@ -630,6 +632,109 @@ describe("the shareholding archive page's ArchiveDb reads", () => {
     }
   )
 
+  it.effect(
+    "judges the status by the last finished runs, the runs in progress and the sector run",
+    () => {
+      const { layer, mails, bucket, db, indexed, holdings, above1Workflow } =
+        archive()
+      const failed: ArchiveRunResult = {
+        ...RUNNING,
+        id: RunId.make("cron-2026-11-14T06"),
+        startedAt: "2026-11-14T06:00:00.000Z",
+        finishedAt: "2026-11-14T06:01:00.000Z",
+        outcome: "failed",
+        error: "www.idx.id answered 403",
+      }
+      seedRun(db, SHAREHOLDING_ARCHIVE, failed)
+      seedLatest(db, { ...RUNNING, startedAt: "2026-11-14T14:59:00.000Z" })
+      // Two parse runs of one kind died unrecorded, one after a partial run,
+      // and its rerun is in progress.
+      const at = (day: string): ParseRunResult => ({
+        ...finishedParse("2026-10-31"),
+        id: RunId.make(`cron-${day}`),
+        startedAt: `${day}T14:00:00.000Z`,
+        finishedAt: null,
+        outcome: "running",
+        parseFailures: [],
+      })
+      seedRun(db, shareholdingParse("above-1"), {
+        ...finishedParse("2026-10-31"),
+        id: RunId.make("cron-2026-11-11"),
+        startedAt: "2026-11-11T14:00:00.000Z",
+      })
+      for (const day of ["2026-11-12", "2026-11-13"])
+        seedRun(db, shareholdingParse("above-1"), at(day))
+      seedRun(db, shareholdingParse("above-1"), at("2026-11-14"), {
+        latest: true,
+      })
+      runningInstance(above1Workflow, "cron-2026-11-14")
+      holdings.database.exec(
+        "INSERT INTO sector_run (id, outcome, message, ran_at) " +
+          "VALUES (1, 'Failed', 'IDX answered 503', '2026-11-13T15:00:00.000Z')"
+      )
+      return Effect.gen(function* () {
+        yield* storeReport(
+          bucket,
+          "above-1",
+          "2026-10-31",
+          "a".repeat(64),
+          "xlsx"
+        )
+        yield* indexed
+        yield* TestClock.setTime(Date.parse("2026-11-14T15:00:00.000Z"))
+        const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+        // The first load imports the kinds with no run seeded.
+        yield* shareholdingArchivePage(headers(cookie))
+        const before = db.batches
+        const page = yield* shareholdingArchivePage(headers(cookie))
+        assert.strictEqual(db.batches - before, 1)
+        assert.strictEqual(page.lastRun?.result.outcome, "running")
+        assert.deepStrictEqual(page.status, {
+          state: "needs-attention",
+          attention: [
+            { _tag: "ArchiveRun", run: failed, rerunning: true },
+            {
+              _tag: "ParseRun",
+              kind: "above-1",
+              run: {
+                ...at("2026-11-13"),
+                outcome: "failed",
+                error:
+                  "The archive run's Workflow is gone, and it never recorded how the run ended.",
+              },
+              rerunning: true,
+            },
+            {
+              _tag: "Sectors",
+              run: { _tag: "Failed", message: "IDX answered 503" },
+              ranAt: "2026-11-13T15:00:00.000Z",
+            },
+          ],
+          waiting: { inProgress: ["archive", "above-1"], toParse: [] },
+        })
+        // The coverage keeps the last recorded run's failures, as it did.
+        assert.deepInclude(page.above1ParseCoverage[0]?.months[9], {
+          state: "failed",
+          failure: { message: "No sheet", run: RunId.make("cron-2026-11-11") },
+        })
+        assert.strictEqual(page.sectors.lastRun?.run._tag, "Failed")
+      }).pipe(Effect.provide(layer))
+    }
+  )
+
+  it.effect("says nothing is archived, and Current once a report is", () => {
+    const { layer, mails, bucket, indexed } = archive()
+    return Effect.gen(function* () {
+      const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+      const empty = yield* shareholdingArchivePage(headers(cookie))
+      assert.strictEqual(empty.status.state, "nothing-archived")
+      yield* storeReport(bucket, "other", "2026-10-31", "a".repeat(64), "xlsx")
+      yield* indexed
+      const held = yield* shareholdingArchivePage(headers(cookie))
+      assert.strictEqual(held.status.state, "current")
+    }).pipe(Effect.provide(layer))
+  })
+
   it.effect("logs how long each part of an admin's load took", () => {
     const { layer, mails } = archive()
     const lines: Array<Readonly<Record<string, unknown>>> = []
@@ -662,6 +767,7 @@ describe("the shareholding archive page's ArchiveDb reads", () => {
           "above1ParseCoverage",
           "above5ParseCoverage",
           "reads",
+          "sectors",
         ]
       )
       for (const line of lines) assert.strictEqual(line.page, "shareholding")
@@ -689,7 +795,7 @@ describe("the shareholding archive page's ArchiveDb reads", () => {
       }
       // 30 days of daily parse runs of each trigger, each failing a month no
       // report is held for at the largest message.
-      for (const kind of ["investor-classification", "investor-type"] as const)
+      for (const kind of PARSE_KINDS)
         for (const trigger of ["cron", "admin"] as const)
           for (let day = 0; day < 30; day++) {
             const startedAt = new Date(NOW - (day + 1) * 24 * HOUR)
@@ -712,7 +818,7 @@ describe("the shareholding archive page's ArchiveDb reads", () => {
         yield* TestClock.setTime(NOW)
         const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
         const page = yield* shareholdingArchivePage(headers(cookie))
-        assert.lengthOf(page.recentRuns, 30 * 24 + 2 * 2 * 30)
+        assert.lengthOf(page.recentRuns, 30 * 24 + 4 * 2 * 30)
         assert.isAtMost(mostRead, READ_BUDGET)
       }).pipe(
         Effect.provide(
