@@ -272,6 +272,7 @@ export const isAttachmentStored = Effect.fnUntraced(function* (
 // unavailable.
 // Decision: an attachment whose failures span 7 days is unavailable
 // (apps/dashboard/docs/adr/0139-an-attachment-failing-for-7-days-is-unavailable.md)
+//
 // Decision: a storage failure is recorded apart and never makes an attachment unavailable
 // (apps/dashboard/docs/adr/0150-a-storage-failure-never-makes-an-attachment-unavailable.md)
 export const markAttachmentStored = Effect.fnUntraced(function* (
