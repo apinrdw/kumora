@@ -265,7 +265,9 @@ test.describe.serial("an admin's KSEI archive", () => {
     )
     await expect(
       panel.getByRole("region", { name: /^Securities holdings/ })
-    ).toContainText("Due by the archive run at Nov 07, 2026, 10:00 WIB.")
+    ).toContainText(
+      "This stage runs no schedule. Run now stores it if KSEI lists it."
+    )
 
     await page.keyboard.press("ArrowLeft")
     await expect(month(page, "September 2026")).toBeFocused()
