@@ -1,6 +1,7 @@
 // Seeds disclosure runs and the disclosure index into the Test stage's
 // ArchiveDb, as a start and its run's steps would write them.
 import type { DisclosureRunResult } from "../../dashboard/src/server/disclosures/run-result.ts"
+import { putObject } from "./archive-bucket"
 import { writeTo } from "./local-d1"
 import { seedRunRow } from "./runs"
 
@@ -86,6 +87,20 @@ export function seedUnavailableAttachment(
       unavailableAt
     )
   })
+}
+
+/**
+ * The attachment's object in the disclosure bucket, as a try that wrote it
+ * and failed to index it leaves it: the next try stores it without asking
+ * IDX.
+ */
+export async function seedAttachmentObject(disclosure: string, path: string) {
+  await putObject(
+    "DisclosureArchiveBucket",
+    `disclosures/${encodeURIComponent(disclosure)}/files${path}`,
+    "%PDF-1.4 e2e",
+    "application/pdf"
+  )
 }
 
 /** Writes the run's row as the last run. */

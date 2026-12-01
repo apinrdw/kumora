@@ -72,3 +72,10 @@ export const attachmentKey = Effect.fnUntraced(function* (
 ) {
   return `${yield* disclosurePrefix(key)}files/${path.replace(/^\/+/, "")}`
 })
+
+// Where IDX serves the attachment at `path`: its path on www.idx.id, which a
+// run downloads and the admin page links to. The path is IDX's data, and one
+// without its leading slash would otherwise run on into the host name.
+export const attachmentUrl = Effect.fnUntraced(function* (path: string) {
+  return `https://www.idx.id${path.startsWith("/") ? "" : "/"}${path}`
+})

@@ -1,0 +1,379 @@
+import { assert, describe, it } from "@effect/vitest"
+import { WibDate } from "@workspace/relay"
+import { Conflict, Unauthorized } from "@workspace/server"
+import { Effect, Layer } from "effect"
+import { HttpClient } from "effect/http"
+import { TestClock } from "effect/testing"
+
+import {
+  retryUnavailableAttachment,
+  type UnavailableAttachmentRef,
+} from "@/server/admin/disclosure-retry"
+import {
+  disclosureArchivePage,
+  runDisclosuresNow,
+} from "@/server/admin/disclosures"
+import type { Mail } from "@/server/auth/mailer"
+import { RunId } from "@/server/archive/run"
+import { disclosureRun } from "@/server/disclosures/archive-run"
+import { DisclosureKey } from "@/server/disclosures/key"
+
+import { fakeWorkflow } from "../archive/fake-workflow.ts"
+import { localSteps } from "../archive/local-steps.ts"
+import { memoryArchiveDb } from "../archive/memory-archive-db.ts"
+import { memoryBucket } from "../archive/memory-bucket.ts"
+import {
+  ADMIN_EMAIL,
+  cookiesFrom,
+  linkIn,
+  post,
+  seam,
+  send,
+} from "../auth/seam.ts"
+import {
+  bodyOf,
+  fakeIdx,
+  fileRequests,
+  keyOf,
+  pathOf,
+  publish,
+  type Published,
+} from "../disclosures/fake-idx.ts"
+
+const HOUR = 60 * 60_000
+const DAY = 24 * HOUR
+
+// 10:00 WIB on 26 November 2026, a run's start, and the instant a week
+// later at which a run records what still fails unavailable.
+const FIRST_FAILED = Date.parse("2026-11-26T03:00:00.000Z")
+const UNAVAILABLE = FIRST_FAILED + 7 * DAY
+const RETRIED = UNAVAILABLE + 2 * DAY
+
+const iso = (at: number) => new Date(at).toISOString()
+
+const PUBLISHED: Published = {
+  stamp: "20261126081455",
+  number: "092/KIC-CS/XI/2026",
+  files: ["gone.pdf", "here.pdf"],
+}
+
+const GONE: UnavailableAttachmentRef = {
+  disclosure: DisclosureKey.make(keyOf(PUBLISHED)),
+  path: pathOf("gone.pdf"),
+}
+
+const OBJECT = `disclosures/${encodeURIComponent(GONE.disclosure)}/files${GONE.path}`
+
+const headers = (cookie?: string) =>
+  new Headers(cookie === undefined ? {} : { cookie })
+
+const signIn = Effect.fnUntraced(function* (
+  mails: ReadonlyArray<Mail>,
+  email: string
+) {
+  yield* post("/sign-up/email", {
+    email,
+    password: "correct horse",
+    name: "Adi",
+    callbackURL: "/",
+  })
+  return headers(cookiesFrom(yield* send(linkIn(mails.at(-1)))))
+})
+
+// An archive in which runs recorded GONE unavailable: IDX lists it and
+// answers 404 for it. `signedIn` is at RETRIED.
+const archive = () => {
+  const auth = seam()
+  const db = memoryArchiveDb()
+  const workflow = fakeWorkflow()
+  const bucket = memoryBucket()
+  const idx = fakeIdx()
+  publish(idx, PUBLISHED)
+  idx.files.set(GONE.path, { body: "", status: 404 })
+  const run = (at: number) =>
+    TestClock.setTime(at).pipe(
+      Effect.andThen(
+        disclosureRun(
+          localSteps(Layer.mergeAll(idx.layer, bucket.layer, db.layer)),
+          {
+            id: RunId.make(`cron-${at}`),
+            trigger: "cron",
+            startedAt: new Date(at),
+          }
+        )
+      )
+    )
+  return {
+    idx,
+    db,
+    bucket,
+    workflow,
+    run,
+    signedIn: Effect.gen(function* () {
+      yield* run(FIRST_FAILED)
+      yield* run(UNAVAILABLE)
+      yield* TestClock.setTime(RETRIED)
+      idx.requests.length = 0
+      bucket.puts.length = 0
+      return yield* signIn(auth.mails, ADMIN_EMAIL)
+    }),
+    mails: auth.mails,
+    layer: Layer.mergeAll(
+      auth.layer,
+      bucket.layer,
+      db.layer,
+      workflow.layer,
+      idx.layer
+    ),
+  }
+}
+
+// What the admin page lists as unavailable.
+const listed = (admin: Headers) =>
+  Effect.map(disclosureArchivePage(admin), (page) => page.unavailable)
+
+describe("trying an unavailable attachment again", () => {
+  it.effect("stores a file IDX serves again, and no longer lists it", () => {
+    const { layer, signedIn, idx, bucket } = archive()
+    return Effect.gen(function* () {
+      const admin = yield* signedIn
+      assert.strictEqual((yield* listed(admin)).total, 1)
+      idx.files.set(GONE.path, { body: bodyOf(GONE.path) })
+
+      const outcome = yield* retryUnavailableAttachment(admin, GONE)
+
+      assert.deepStrictEqual(outcome, { stored: true })
+      assert.deepStrictEqual(idx.requests, [`https://www.idx.id${GONE.path}`])
+      assert.strictEqual(bucket.objects.get(OBJECT)?.body, bodyOf(GONE.path))
+      assert.deepStrictEqual(yield* listed(admin), {
+        total: 0,
+        attachments: [],
+      })
+    }).pipe(Effect.provide(layer))
+  })
+
+  it.effect(
+    "keeps a file it couldn't download unavailable since the first time, with the latest failure",
+    () => {
+      const { layer, signedIn, idx, bucket } = archive()
+      return Effect.gen(function* () {
+        const admin = yield* signedIn
+        idx.files.set(GONE.path, { body: "", status: 503 })
+
+        const outcome = yield* retryUnavailableAttachment(admin, GONE)
+
+        assert.deepStrictEqual(outcome, {
+          stored: false,
+          reason: "IDX answered 503",
+        })
+        assert.deepStrictEqual(bucket.puts, [])
+        assert.deepStrictEqual(yield* listed(admin), {
+          total: 1,
+          attachments: [
+            {
+              ...GONE,
+              day: WibDate.make("2026-11-26"),
+              firstFailedAt: iso(FIRST_FAILED),
+              unavailableAt: iso(UNAVAILABLE),
+              lastError: "IDX answered 503",
+            },
+          ],
+        })
+      }).pipe(Effect.provide(layer))
+    }
+  )
+
+  it.effect("leaves a file that failed again to no run", () => {
+    const { layer, signedIn, idx, run } = archive()
+    return Effect.gen(function* () {
+      const admin = yield* signedIn
+      yield* retryUnavailableAttachment(admin, GONE)
+      idx.requests.length = 0
+
+      yield* run(RETRIED + HOUR)
+
+      assert.deepStrictEqual(fileRequests(idx), [])
+    }).pipe(Effect.provide(layer))
+  })
+
+  it.effect(
+    "stores the object the bucket already holds, without asking IDX",
+    () => {
+      const { layer, signedIn, idx, bucket } = archive()
+      return Effect.gen(function* () {
+        const admin = yield* signedIn
+        bucket.objects.set(OBJECT, {
+          body: "held",
+          contentType: "application/pdf",
+          customMetadata: {},
+        })
+
+        const outcome = yield* retryUnavailableAttachment(admin, GONE)
+
+        assert.deepStrictEqual(outcome, { stored: true })
+        assert.deepStrictEqual(idx.requests, [])
+        assert.strictEqual(bucket.objects.get(OBJECT)?.body, "held")
+        assert.strictEqual((yield* listed(admin)).total, 0)
+      }).pipe(Effect.provide(layer))
+    }
+  )
+
+  it.effect(
+    "is refused while a run is in progress, and asks IDX nothing",
+    () => {
+      const { layer, signedIn, idx } = archive()
+      return Effect.gen(function* () {
+        const admin = yield* signedIn
+        yield* runDisclosuresNow(admin)
+        yield* TestClock.adjust("1 hour")
+
+        const refused = yield* Effect.flip(
+          retryUnavailableAttachment(admin, GONE)
+        )
+
+        assert.deepStrictEqual(
+          refused,
+          new Conflict({ message: "A run is in progress." })
+        )
+        assert.deepStrictEqual(idx.requests, [])
+        assert.strictEqual((yield* listed(admin)).total, 1)
+      }).pipe(Effect.provide(layer))
+    }
+  )
+
+  it.effect("retries once the run has ended", () => {
+    const { layer, signedIn, workflow, idx } = archive()
+    return Effect.gen(function* () {
+      const admin = yield* signedIn
+      const { id } = yield* runDisclosuresNow(admin)
+      const instance = workflow.instances.get(id)
+      assert.isDefined(instance)
+      instance.status = "errored"
+      idx.files.set(GONE.path, { body: bodyOf(GONE.path) })
+
+      assert.deepStrictEqual(yield* retryUnavailableAttachment(admin, GONE), {
+        stored: true,
+      })
+    }).pipe(Effect.provide(layer))
+  })
+
+  it.effect(
+    "fetches only a path the index holds as unavailable for that disclosure",
+    () => {
+      const { layer, signedIn, idx, bucket } = archive()
+      return Effect.gen(function* () {
+        const admin = yield* signedIn
+        const refs: ReadonlyArray<UnavailableAttachmentRef> = [
+          // One the client made up.
+          { ...GONE, path: "/StaticData/made-up.pdf" },
+          { ...GONE, path: ".evil.example/x.pdf" },
+          // Another disclosure's.
+          {
+            ...GONE,
+            disclosure: DisclosureKey.make("20261126081455-OTHER"),
+          },
+          // Stored already.
+          { ...GONE, path: pathOf("here.pdf") },
+        ]
+        for (const ref of refs)
+          assert.deepStrictEqual(
+            yield* Effect.flip(retryUnavailableAttachment(admin, ref)),
+            new Conflict({
+              message: "This attachment is no longer unavailable.",
+            })
+          )
+        assert.deepStrictEqual(idx.requests, [])
+        assert.deepStrictEqual(bucket.puts, [])
+      }).pipe(Effect.provide(layer))
+    }
+  )
+
+  it.effect("tries no attachment that still waits for a run", () => {
+    const { layer, mails, run, idx } = archive()
+    return Effect.gen(function* () {
+      yield* run(FIRST_FAILED)
+      const admin = yield* signIn(mails, ADMIN_EMAIL)
+      idx.requests.length = 0
+
+      const refused = yield* Effect.flip(
+        retryUnavailableAttachment(admin, GONE)
+      )
+
+      assert.strictEqual(refused._tag, "Conflict")
+      assert.deepStrictEqual(idx.requests, [])
+    }).pipe(Effect.provide(layer))
+  })
+
+  it.effect("a run that starts during a retry leaves the file to it", () => {
+    const { layer, signedIn, run, idx, bucket } = archive()
+    return Effect.gen(function* () {
+      const admin = yield* signedIn
+      idx.files.set(GONE.path, { body: bodyOf(GONE.path) })
+      // The run starts and ends once the retry asks IDX for the file.
+      const racing = Layer.effect(
+        HttpClient.HttpClient,
+        Effect.map(HttpClient.HttpClient, (client) =>
+          HttpClient.tapRequest(client, () => Effect.orDie(run(RETRIED + 1000)))
+        )
+      ).pipe(Layer.provide(idx.layer))
+
+      const outcome = yield* retryUnavailableAttachment(admin, GONE).pipe(
+        Effect.provide(racing)
+      )
+
+      assert.deepStrictEqual(outcome, { stored: true })
+      // The run listed its days.
+      assert.isAbove(idx.requests.length, 1)
+      assert.deepStrictEqual(fileRequests(idx), [GONE.path])
+      assert.deepStrictEqual(bucket.puts, [OBJECT])
+      assert.strictEqual((yield* listed(admin)).total, 0)
+    }).pipe(Effect.provide(layer))
+  })
+
+  it.effect(
+    "fails, and leaves the file listed, when the bucket refuses it",
+    () => {
+      const { layer, signedIn, idx, bucket } = archive()
+      return Effect.gen(function* () {
+        const admin = yield* signedIn
+        idx.files.set(GONE.path, { body: bodyOf(GONE.path) })
+        bucket.failPut = () => true
+
+        const failed = yield* Effect.flip(
+          retryUnavailableAttachment(admin, GONE)
+        )
+
+        assert.strictEqual(failed._tag, "BucketError")
+        const { attachments } = yield* listed(admin)
+        assert.strictEqual(attachments[0]?.lastError, "IDX answered 404")
+      }).pipe(Effect.provide(layer))
+    }
+  )
+
+  it.effect(
+    "answers not found to a member, and sends a visitor to sign-in",
+    () => {
+      const { layer, signedIn, mails, idx } = archive()
+      return Effect.gen(function* () {
+        yield* signedIn
+        const member = yield* signIn(mails, "ayu@example.com")
+
+        const refused = yield* Effect.flip(
+          retryUnavailableAttachment(member, GONE)
+        )
+        const visitor = yield* Effect.flip(
+          retryUnavailableAttachment(headers(), GONE)
+        )
+
+        assert.strictEqual(refused._tag, "NotFound")
+        assert.deepStrictEqual(
+          visitor,
+          new Unauthorized({
+            redirectTo: "/sign-in?redirect=%2Fadmin%2Fdisclosures",
+          })
+        )
+        assert.deepStrictEqual(idx.requests, [])
+      }).pipe(Effect.provide(layer))
+    }
+  )
+})
