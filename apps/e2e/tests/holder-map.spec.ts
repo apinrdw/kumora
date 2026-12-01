@@ -1944,51 +1944,6 @@ test.describe.serial("Holder map", () => {
     await expect(page.getByRole("table")).toHaveCount(0)
   })
 
-  test("values stakes at the as-of day's close, the day named once", async ({
-    page,
-  }) => {
-    // A holder of several stocks, one of them untraded that day.
-    seedCloses("2026-11-20", { TRUE: 150, BSDE: 1_000 })
-    await page.setViewportSize({ width: 1280, height: 800 })
-    const closeOf = page.getByText("Values are at the close of 20 Nov 2026.")
-    await page.goto(`${HOLDER_MAP}?stock=TRUE&day=2026-11-20`)
-    const map = mapOf(page, "TRUE", 4, 2)
-    await expect(map).toBeVisible()
-    await expect(closeOf).toHaveCount(1)
-    await expect(band(page, "5% and above").first()).toContainText(
-      /4\sB\sshares · Rp600\sB/
-    )
-    // The month's shares at the same day's close.
-    await expect(band(page, "1% to 5%").first()).toContainText(
-      /205\.59\sM\sshares · Rp30\.84\sB/
-    )
-    await expect(
-      nodeOf(map, /52\.83% of TRUE · Rp600 B, Local · Corporate/)
-    ).toHaveCount(1)
-
-    await page.goto(
-      `${HOLDER_MAP}?holder=${encodeURIComponent("DJS HARI JAMINAN KETENAGAKERJAAN PROGRAM TUA")}&day=2026-11-20`
-    )
-    await expect(closeOf).toHaveCount(1)
-    await expect(tile(page, "1% to 5%")).toContainText(
-      /Rp\S+ [BM]\s*2 stocks, 1 without a close/
-    )
-    await expect(band(page, "1% to 5%").nth(0)).toContainText(
-      /BSDE.*shares · Rp/
-    )
-    await expect(band(page, "1% to 5%").nth(1)).toContainText(/TLKM.*shares$/)
-
-    // A day not built: no values, and no other day's close.
-    await page.goto(`${HOLDER_MAP}?stock=TRUE&day=2026-11-19`)
-    await expect(mapOf(page, "TRUE")).toBeVisible()
-    await expect(page.getByText(/at the close of/)).toHaveCount(0)
-    await expect(page.getByText(/Rp\d/)).toHaveCount(0)
-  })
-})
-
-test.describe("Holder map's reported beneficial owners", () => {
-  test.use({ storageState: MEMBER.storageState })
-
   // apinrdw/kumora#835. The register reports are support/parsed-holdings.ts's.
   const OWNERS = { name: "Reported beneficial owners", exact: true } as const
   const ownersList = (page: Page) => page.getByRole("list", OWNERS)
@@ -2309,5 +2264,46 @@ test.describe("Holder map's reported beneficial owners", () => {
       await expect(visitor).toHaveURL(/\/sign-in/)
       await expect(visitor.getByText("Reported beneficial")).toHaveCount(0)
     }
+  })
+
+  test("values stakes at the as-of day's close, the day named once", async ({
+    page,
+  }) => {
+    // A holder of several stocks, one of them untraded that day.
+    seedCloses("2026-11-20", { TRUE: 150, BSDE: 1_000 })
+    await page.setViewportSize({ width: 1280, height: 800 })
+    const closeOf = page.getByText("Values are at the close of 20 Nov 2026.")
+    await page.goto(`${HOLDER_MAP}?stock=TRUE&day=2026-11-20`)
+    const map = mapOf(page, "TRUE", 4, 2)
+    await expect(map).toBeVisible()
+    await expect(closeOf).toHaveCount(1)
+    await expect(band(page, "5% and above").first()).toContainText(
+      /4\sB\sshares · Rp600\sB/
+    )
+    // The month's shares at the same day's close.
+    await expect(band(page, "1% to 5%").first()).toContainText(
+      /205\.59\sM\sshares · Rp30\.84\sB/
+    )
+    await expect(
+      nodeOf(map, /52\.83% of TRUE · Rp600 B, Local · Corporate/)
+    ).toHaveCount(1)
+
+    await page.goto(
+      `${HOLDER_MAP}?holder=${encodeURIComponent("DJS HARI JAMINAN KETENAGAKERJAAN PROGRAM TUA")}&day=2026-11-20`
+    )
+    await expect(closeOf).toHaveCount(1)
+    await expect(tile(page, "1% to 5%")).toContainText(
+      /Rp\S+ [BM]\s*2 stocks, 1 without a close/
+    )
+    await expect(band(page, "1% to 5%").nth(0)).toContainText(
+      /BSDE.*shares · Rp/
+    )
+    await expect(band(page, "1% to 5%").nth(1)).toContainText(/TLKM.*shares$/)
+
+    // A day not built: no values, and no other day's close.
+    await page.goto(`${HOLDER_MAP}?stock=TRUE&day=2026-11-19`)
+    await expect(mapOf(page, "TRUE")).toBeVisible()
+    await expect(page.getByText(/at the close of/)).toHaveCount(0)
+    await expect(page.getByText(/Rp\d/)).toHaveCount(0)
   })
 })
