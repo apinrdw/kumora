@@ -240,12 +240,12 @@ describe("what needs attention", () => {
     expect(textOf(none.items()[0])).toContain("No error was recorded.")
   })
 
-  test("a stuck day says when its downloads become unavailable, its paths and their errors", async () => {
+  test("a stuck day says when its attachments become unavailable, its paths and their errors", async () => {
     const { items } = await mount([STUCK])
     const item = textOf(items()[0])
     expect(item).toContain("First failed Nov 29, 10:15 WIB.")
     expect(item).toContain(
-      "The first download becomes unavailable at the first failure from Dec 06, 10:15 WIB."
+      "The first attachment becomes unavailable at its first failed download from Dec 06, 10:15 WIB."
     )
     expect(item).toContain(
       "1 other file failed to be stored, which every run tries again."
@@ -261,7 +261,7 @@ describe("what needs attention", () => {
     expect(item).toContain("5 more in the day's detail.")
   })
 
-  test("a stuck day says a download past its date, and a file storage refuses", async () => {
+  test("a stuck day says an attachment past its date, and a file storage refuses", async () => {
     const { attachments } = STUCK
     const past = await mount([
       {
@@ -275,7 +275,7 @@ describe("what needs attention", () => {
       },
     ])
     expect(textOf(past.items()[0])).toContain(
-      "The download becomes unavailable at its next failure."
+      "The attachment becomes unavailable at its next failed download."
     )
     const refused = await mount([
       {

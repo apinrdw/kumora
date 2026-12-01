@@ -409,7 +409,9 @@ test.describe.serial("an admin's Disclosures page", () => {
       page,
       `2 attachments of ${dayName(recentDay)} are stuck`
     )
-    await expect(item).toContainText(/becomes unavailable at the first failure/)
+    await expect(item).toContainText(
+      /attachment becomes unavailable at its first failed download/
+    )
     await expect(
       item.getByRole("list", { name: "Stuck attachments" })
     ).toContainText("/StaticData/e2e/1.pdf: IDX answered 404")
