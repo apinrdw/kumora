@@ -4,7 +4,7 @@
 import { DateTime, Effect } from "effect"
 import { HttpClient, type HttpClientError } from "effect/http"
 
-import { ArchiveBucket } from "../archive/bucket.ts"
+import { ArchiveBucket, type BucketError } from "../archive/bucket.ts"
 import { runError } from "../archive/run.ts"
 import {
   isAttachmentStored,
@@ -34,6 +34,16 @@ const downloadFailure = Effect.fnUntraced(function* (
   )
 })
 
+// A store's failure as the index and a run's record keep it.
+export const storeFailure = (call: string, cause: unknown) =>
+  runError(
+    `${call} failed: ${cause instanceof Error ? cause.message : String(cause)}`
+  )
+
+// How the bucket refused a file.
+export const refusalOf = ({ operation, cause }: BucketError) =>
+  storeFailure(`The bucket's ${operation}`, cause)
+
 // What a `files:` step, or an admin's retry (../admin/disclosure-retry.ts), did
 // with one attachment.
 export type FileOutcome =
@@ -52,8 +62,9 @@ const STORED: FileOutcome = { stored: true }
 // so a retry indexes the object as it is, and IDX isn't asked again. A
 // download that fails, or outlasts DOWNLOAD_TIMEOUT, is recorded in the
 // index: a waiting attachment waits on, an unavailable one stays so. A store
-// that fails fails the caller: a run's step, which the runtime retries, or
-// the admin's retry.
+// that fails fails the caller: a run's step, which records the refusal apart
+// and which the runtime retries, or the admin's retry, which records it as
+// the last failure.
 // Decision: a stored disclosure version or attachment is never fetched again
 // (apps/dashboard/docs/adr/0137-a-stored-disclosure-is-never-fetched-again.md)
 export const storeAttachment = Effect.fnUntraced(function* (
