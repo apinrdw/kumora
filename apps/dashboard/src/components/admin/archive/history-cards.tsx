@@ -34,15 +34,17 @@ const RUN_COLUMNS: ReadonlyArray<KColumn<RunSummaryBase>> = [
 ]
 
 /**
- * The runs of the past 30 days, newest first: each run's start, id and
- * outcome, then the archive's `counts` columns.
+ * The runs of the past `days`, 30 unless given, newest first: each run's
+ * start, id and outcome, then the archive's `counts` columns.
  */
 export function ArchiveRecentRunsCard<Run extends RunSummaryBase>({
   runs,
   counts,
+  days = RETENTION_DAYS,
 }: {
   runs: ReadonlyArray<Run>
   counts: ReadonlyArray<KColumn<Run>>
+  days?: number
 }) {
   return (
     <ArchiveCard title="Recent runs" aside={null}>
@@ -56,14 +58,15 @@ export function ArchiveRecentRunsCard<Run extends RunSummaryBase>({
           runs.length === 0
             ? {
                 status: "empty",
-                title: `No archive run in the past ${RETENTION_DAYS} days.`,
-                description: `Runs show here for ${RETENTION_DAYS} days after they start.`,
+                title: `No archive run in the past ${days} days.`,
+                description: `Runs show here for ${days} days after they start.`,
               }
             : { status: "ready" }
         }
       />
       <p className="text-secondary-text text-[13px]">
-        Kept {RETENTION_DAYS} days.
+        {days < RETENTION_DAYS && `The past ${days} days. `}Kept{" "}
+        {RETENTION_DAYS} days.
       </p>
     </ArchiveCard>
   )
