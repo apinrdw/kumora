@@ -23,10 +23,10 @@ import { DisclosureStatusLine } from "@/components/admin/disclosures/status"
 import { DisclosureUnavailableCard } from "@/components/admin/disclosures/unavailable-card"
 import { useAttachmentRetry } from "@/components/admin/disclosures/use-attachment-retry"
 import {
-  dayLogFilterOf,
-  dayLogSearch,
-  parseDayLogSearch,
-} from "@/lib/day-log-search"
+  logFilterOf,
+  logFilterSearch,
+  parseLogFilterSearch,
+} from "@/lib/log-filter-search"
 import { RunLogFilter } from "@/lib/disclosure-run-log"
 import { disclosureDayFn } from "@/server/admin/disclosure-days.functions"
 import {
@@ -47,7 +47,7 @@ export const Route = createFileRoute("/_app/admin/disclosures")({
   },
   // No loaderDeps: the filter narrows the runs already read.
   validateSearch: (raw: Record<string, unknown>) =>
-    Effect.runSync(parseDayLogSearch(RunLogFilter, raw)),
+    Effect.runSync(parseLogFilterSearch(RunLogFilter, raw)),
   loader: () => runLoader(loadPage),
   head: () => ({ meta: [{ title: "Disclosures · KUMORA Terminal" }] }),
   component: DisclosuresPage,
@@ -127,10 +127,10 @@ function DisclosuresPage() {
             recentFrom={coverage.recentFrom}
             readOlder={readOlderRuns}
             readRun={readRun}
-            filter={Effect.runSync(dayLogFilterOf(search))}
+            filter={Effect.runSync(logFilterOf(search))}
             onFilter={(filter) =>
               void navigate({
-                search: Effect.runSync(dayLogSearch(filter)),
+                search: Effect.runSync(logFilterSearch(filter)),
                 replace: true,
                 resetScroll: false,
               })
