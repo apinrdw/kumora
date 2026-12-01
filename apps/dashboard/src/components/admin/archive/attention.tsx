@@ -26,7 +26,8 @@ export function AttentionList({ children }: { children: ReactNode }) {
   )
 }
 
-/** One problem: a warning, or with `failed` a failure, which is announced. */
+/** One problem: a warning, or with `failed` a failure. Not an alert: a refresh
+ * that lists one announces its run's end (run-ends.tsx). */
 export function AttentionItem({
   failed = false,
   title,
@@ -51,7 +52,7 @@ export function AttentionItem({
         stroke={1.75}
         className={cn("mt-[3px] size-4", failed ? "text-down" : "text-warning")}
       />
-      <div role={failed ? "alert" : undefined} className="min-w-0">
+      <div className="min-w-0">
         <h3 className="text-sm leading-[22px] font-semibold">{title}</h3>
         <p className="num text-secondary-text text-[13px] leading-5">{meta}</p>
         {children}

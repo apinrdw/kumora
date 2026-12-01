@@ -30,6 +30,10 @@ export interface ScheduledLogRun {
   readonly at: string
 }
 
+/** Names a run among a log's: an id alone repeats across kinds. */
+export const dayLogKey = ({ kind, id }: Pick<DayLogRun, "kind" | "id">) =>
+  Effect.succeed(`${kind}/${id}`)
+
 export type DayLogFilter = "all" | "archive" | "parse" | "not-complete"
 
 export interface LoggedDay {
@@ -62,13 +66,15 @@ const isQuiet = (run: DayLogRun) =>
 
 /**
  * The days, newest first, of the `runs`, newest first, that `filter` keeps.
- * Only an earlier day's quiet runs fold, and none under a filter. With no
- * filter, today has its `scheduled` runs, and is a day for them alone too.
+ * Only an earlier day's quiet runs fold, and none under a filter. A run whose
+ * key is `held` shows whatever it has become. With no filter, today has its
+ * `scheduled` runs, and is a day for them alone too.
  */
 export const loggedDays = Effect.fnUntraced(function* (
   runs: ReadonlyArray<DayLogRun>,
   filter: DayLogFilter,
   today: WibDate,
+  held: ReadonlySet<string>,
   scheduled: ReadonlyArray<ScheduledLogRun>
 ) {
   const toCome = filter === "all" ? scheduled : []
@@ -79,12 +85,13 @@ export const loggedDays = Effect.fnUntraced(function* (
   // First, since no run is of a later day.
   if (toCome.length > 0) days.set(today, { runs: [], shown: [] })
   for (const run of runs) {
-    if (!(yield* matches(run, filter))) continue
+    const keeps = held.has(yield* dayLogKey(run))
+    if (!keeps && !(yield* matches(run, filter))) continue
     const date = yield* wibDateAt(DateTime.makeUnsafe(run.startedAt))
     const day = days.get(date) ?? { runs: [], shown: [] }
     days.set(date, day)
     day.runs.push(run)
-    if (filter !== "all" || date === today || !(yield* isQuiet(run)))
+    if (keeps || filter !== "all" || date === today || !(yield* isQuiet(run)))
       day.shown.push(run)
   }
   return [...days].map(([date, day]): LoggedDay => ({

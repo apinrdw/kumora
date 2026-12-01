@@ -20,12 +20,14 @@ import {
   type DayLogRun,
   type LoggedDay,
   loggedDays,
+  dayLogKey,
   type ScheduledLogRun,
 } from "@/lib/day-log"
 import { count, dayLabel, wibClock } from "@/lib/format"
 import { RETENTION_DAYS } from "@/server/archive/retention"
 
 import { ArchiveCard, RunStatus } from "./archive-card"
+import { RunEnds } from "./run-ends"
 
 const FILTERS: ReadonlyArray<{ value: DayLogFilter; label: string }> = [
   { value: "all", label: "All" },
@@ -71,9 +73,6 @@ interface OpenRuns {
   // An open run's detail.
   readonly detail: (run: DayLogRun) => ReactNode
 }
-
-// An id alone repeats across kinds.
-const runKey = ({ kind, id }: DayLogRun) => Effect.succeed(`${kind}/${id}`)
 
 function RunRow({ run, openRuns }: { run: DayLogRun; openRuns: OpenRuns }) {
   const hydrated = useHydrated()
@@ -127,7 +126,7 @@ function Runs({
     <BoundedRows rows={runs} bound={bound}>
       {(run) => (
         <RunRow
-          key={Effect.runSync(runKey(run))}
+          key={Effect.runSync(dayLogKey(run))}
           run={run}
           openRuns={openRuns}
         />
@@ -226,10 +225,22 @@ const toggled = <Key,>(set: ReadonlySet<Key>, key: Key, held: boolean) =>
     return next
   })
 
+// The keys of the runs that show without unfolding their day.
+const shownKeys = Effect.fnUntraced(function* (days: ReadonlyArray<LoggedDay>) {
+  return new Set(
+    yield* Effect.forEach(
+      days.flatMap(({ shown }) => shown),
+      dayLogKey
+    )
+  )
+})
+
+const NONE: ReadonlySet<string> = new Set()
+
 /**
  * The runs of the past 30 days, newest first, by WIB day: `today` in full,
- * under its `scheduled` runs, an earlier day's quiet runs folded, 7 days first. A filter shows every run it
- * keeps.
+ * under its `scheduled` runs, an earlier day's quiet runs folded, 7 days
+ * first. A filter shows every run it keeps.
  */
 export function DayLog({
   runs,
@@ -253,15 +264,27 @@ export function DayLog({
   const [openDays, setOpenDays] = useState<ReadonlySet<WibDate>>(new Set())
   // The open runs, by key, so they stay open over the same changes.
   const [openKeys, setOpenKeys] = useState<ReadonlySet<string>>(new Set())
+  // Those opened while they showed: a running one that ends out of the
+  // filter, or quiet, keeps its row until the filter changes.
+  const [held, setHeld] = useState(NONE)
+  const days = Effect.runSync(loggedDays(runs, filter, today, held, scheduled))
   const openRuns: OpenRuns = {
-    has: (run) => openKeys.has(Effect.runSync(runKey(run))),
-    onOpen: (run, open) =>
-      setOpenKeys(
-        Effect.runSync(toggled(openKeys, Effect.runSync(runKey(run)), open))
-      ),
+    has: (run) => openKeys.has(Effect.runSync(dayLogKey(run))),
+    onOpen: (run, open) => {
+      const key = Effect.runSync(dayLogKey(run))
+      setOpenKeys(Effect.runSync(toggled(openKeys, key, open)))
+      if (open && Effect.runSync(shownKeys(days)).has(key))
+        setHeld(new Set([...held, key]))
+    },
     detail,
   }
-  const days = Effect.runSync(loggedDays(runs, filter, today, scheduled))
+  const pick = (next: DayLogFilter) => {
+    const shown = Effect.runSync(
+      Effect.flatMap(loggedDays(runs, next, today, NONE, []), shownKeys)
+    )
+    setFilter(next)
+    setHeld(new Set([...openKeys].filter((key) => shown.has(key))))
+  }
   const newest = filter === "all" ? days.slice(0, DAYS_SHOWN) : days
   const older = days.slice(newest.length)
   // Each day's share of the rows the server renders: what the days before it
@@ -295,9 +318,7 @@ export function DayLog({
           disabled={!hydrated}
           value={[filter]}
           onValueChange={([picked]) =>
-            setFilter(
-              FILTERS.find(({ value }) => value === picked)?.value ?? "all"
-            )
+            pick(FILTERS.find(({ value }) => value === picked)?.value ?? "all")
           }
           className="border-strong inline-flex max-w-full overflow-hidden rounded-sm border p-0"
         >
@@ -318,6 +339,7 @@ export function DayLog({
         </ToggleGroup>
       }
     >
+      <RunEnds runs={runs} />
       <div className="@container -mx-5 -mt-5">
         {days.length === 0 ? (
           <p className="text-secondary-text px-5 pt-5 text-sm leading-5">

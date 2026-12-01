@@ -132,11 +132,8 @@ const parseFirst = async (page: Page, kind: string) => {
   await expect(row).toContainText("Never")
   await row.getByRole("button", { name: "Parse now" }).click()
   await expect(row).toContainText(/Started admin-\d+\./)
-  // The run ends on its own; the page shows it once reloaded.
-  await expect(async () => {
-    await page.reload()
-    await expect(row).toContainText("Complete", { timeout: 1000 })
-  }).toPass({ timeout: 30_000 })
+  // The run ends on its own, and the page follows it there.
+  await expect(row).toContainText("Complete", { timeout: 30_000 })
   await expect(row.getByRole("button", { name: "Parse now" })).toBeEnabled()
   await expect(attention(page, new RegExp(`^${kind}: `))).toHaveCount(0)
 }
@@ -235,9 +232,9 @@ test.describe.serial("an admin's last archive run", () => {
     const row = archiveRunRow(page)
     await expect(row).toContainText("Failed")
     await expect(status(page)).toHaveText(PROBLEM_STATUS)
-    const alert = attention(page, "The archive run failed").getByRole("alert")
-    await expect(alert).toContainText(`${FAILED.error}`)
-    await expect(alert).toContainText("The next run will try again.")
+    const item = attention(page, "The archive run failed")
+    await expect(item).toContainText(`${FAILED.error}`)
+    await expect(item).toContainText("The next run will try again.")
   })
 
   test("a run recorded while archive runs still parsed shows without its parse counts", async ({
@@ -298,6 +295,68 @@ test.describe.serial("an admin's last archive run", () => {
     await expect(item).toContainText(`${FAILED.error}`)
     await expect(item.getByRole("button", { name: "Run now" })).toBeDisabled()
     await expect(item).toContainText("A run is in progress")
+  })
+
+  test("the page follows a running run to its end, with what is open left open", async ({
+    page,
+  }) => {
+    const running = runAgo(0, {
+      finishedAt: null,
+      outcome: "running",
+      reportsAdded: 0,
+      newVersions: 0,
+      reportsChecked: 0,
+    })
+    await seedLatestRun(running)
+    await page.goto(SHAREHOLDING)
+    const row = archiveRunRow(page)
+    await expect(row).toContainText("Running")
+    await openKind(page, ABOVE_1)
+    const log = page.getByRole("region", { name: "Day log" })
+    await log.getByRole("button", { name: "Not complete" }).click()
+    const logged = log
+      .getByRole("button")
+      .filter({ has: page.locator(`time[datetime="${running.startedAt}"]`) })
+    await logged.press("Enter")
+    const detail = log.getByRole("region", {
+      name: `Archive run ${running.id} detail`,
+    })
+    await expect(detail).toContainText(/Counts\s*Recorded when it ends/)
+    // Its time so far goes up as the page refreshes.
+    const took = detail.getByText(/^Running for/)
+    const before = await took.textContent()
+    await expect(took).not.toHaveText(before ?? "", { timeout: 15_000 })
+    const runNow = row.getByRole("button", { name: "Run now" })
+    await expect(runNow).toBeDisabled()
+    await expect(logged).toBeFocused()
+
+    await seedLatestRun({
+      ...COMPLETE,
+      id: running.id,
+      trigger: "admin",
+      startedAt: running.startedAt,
+      finishedAt: new Date(
+        Date.parse(running.startedAt) + 72_000
+      ).toISOString(),
+    })
+    await expect(row).toContainText("Complete", { timeout: 15_000 })
+    await expect(runNow).toBeEnabled()
+    await expect(
+      page.getByRole("status").filter({
+        hasText:
+          "Archive run ended, complete: Stored 2 reports and 1 new version.",
+      })
+    ).toHaveCount(1)
+    await expect(detail).toContainText(/Took\s*1 min 12 s/)
+    await expect(detail).toContainText(/Reports added\s*2/)
+    await expect(logged).toBeFocused()
+    await expect(
+      log.getByRole("button", { name: "Not complete" })
+    ).toHaveAttribute("aria-pressed", "true")
+    await expect(
+      jobRow(page, ABOVE_1).getByRole("button", { name: ABOVE_1, exact: true })
+    ).toHaveAttribute("aria-expanded", "true")
+    await expect(logged).toBeInViewport()
   })
 })
 

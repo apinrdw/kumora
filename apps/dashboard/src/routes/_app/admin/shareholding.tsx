@@ -1,11 +1,13 @@
 import { createFileRoute } from "@tanstack/react-router"
 import { Effect } from "effect"
+import { useRef } from "react"
 import { loadServerFn, runLoader } from "@workspace/server/loader"
 
 import {
   ReportKindsTable,
   type ReportKindRowProps,
 } from "@/components/admin/archive/report-kinds-table"
+import { useLivePage } from "@/components/admin/archive/use-live-page"
 import { ArchiveHolds } from "@/components/admin/shareholding/archive-lines"
 import { ArchiveStatusLine } from "@/components/admin/shareholding/archive-status"
 import { JOB_START } from "@/components/admin/shareholding/job-starts"
@@ -20,19 +22,26 @@ import {
   type ParsedKind,
 } from "@/server/shareholding/kind"
 
+const loadPage = loadServerFn(() => shareholdingArchiveFn())
+
 export const Route = createFileRoute("/_app/admin/shareholding")({
   staticData: {
     feature: "admin",
     crumbs: () =>
       Effect.succeed([{ label: "Admin" }, { label: "Shareholding archive" }]),
   },
-  loader: () => runLoader(loadServerFn(() => shareholdingArchiveFn())),
+  loader: () => runLoader(loadPage),
   head: () => ({ meta: [{ title: "Shareholding archive · KUMORA Terminal" }] }),
   component: ShareholdingPage,
 })
 
 function ShareholdingPage() {
-  const archive = Route.useLoaderData()
+  const heading = useRef<HTMLHeadingElement>(null)
+  const archive = useLivePage(Route.useLoaderData(), {
+    inProgress: ({ status: { waiting } }) => waiting.inProgress.length > 0,
+    load: loadPage,
+    landing: heading,
+  })
   const { status, totals, now } = archive
   const sectorRun = useSectorRun(status.attention)
   // What each kind's row adds to its name and held dates.
@@ -75,7 +84,11 @@ function ShareholdingPage() {
   return (
     <div className="flex flex-col gap-6 py-6">
       <header className="flex flex-col gap-1">
-        <h1 className="text-[28px] leading-9 font-semibold tracking-[-0.01em]">
+        <h1
+          ref={heading}
+          tabIndex={-1}
+          className="text-[28px] leading-9 font-semibold tracking-[-0.01em]"
+        >
           Shareholding archive
         </h1>
         <ArchiveStatusLine status={status} />

@@ -177,7 +177,7 @@ describe("the archive run's item", () => {
     expect(rows("Not stored")).toEqual(urls(5))
   })
 
-  test("of a failed run announces its error, and keeps what it couldn't store", async () => {
+  test("of a failed run says its error, and keeps what it couldn't store", async () => {
     await show([
       archiveRun({
         outcome: "failed",
@@ -189,13 +189,15 @@ describe("the archive run's item", () => {
     expect(meta()).toBe(
       "Archive run, Nov 14, 20:00 WIB. The next run will try again."
     )
-    expect(words(alert())).toContain("IDX answered 403")
+    expect(alert()).toBeNull()
+    expect(words(item())).toContain("IDX answered 403")
     expect(rows("Not stored")).toEqual(urls(1))
   })
 
   test("says a failed run recorded no error", async () => {
     await show([archiveRun({ outcome: "failed" })])
-    expect(words(alert())).toContain("No error was recorded.")
+    expect(alert()).toBeNull()
+    expect(words(item())).toContain("No error was recorded.")
   })
 
   test("shows no parse failure of a run recorded while archive runs parsed", async () => {
@@ -264,7 +266,7 @@ describe("a parse run's item", () => {
     expect(meta()).toContain("The day keeps its earlier parsed holdings;")
   })
 
-  test("of a failed run announces its error, and keeps its parse failures", async () => {
+  test("of a failed run says its error, and keeps its parse failures", async () => {
     await show([
       parseRun({
         outcome: "failed",
@@ -273,7 +275,8 @@ describe("a parse run's item", () => {
       }),
     ])
     expect(title()).toBe("Holders above 1%: the parse run failed")
-    expect(words(alert())).toContain("ArchiveDb is down")
+    expect(alert()).toBeNull()
+    expect(words(item())).toContain("ArchiveDb is down")
     expect(words(item())).toContain(
       "1 month could not be parsed. The month keeps its earlier parsed holdings."
     )
@@ -295,10 +298,11 @@ describe("the sector run's item", () => {
     expect(alert()).toBeNull()
   })
 
-  test("announces why it failed, with an outlined Run now", async () => {
+  test("says why it failed, with an outlined Run now", async () => {
     await ran({ _tag: "Failed", message: "IDX answered 503" })
     expect(title()).toBe("The sector run failed")
-    expect(words(alert())).toContain("IDX answered 503")
+    expect(alert()).toBeNull()
+    expect(words(item())).toContain("IDX answered 503")
     expect(actions().map(words)).toEqual(["Run now Sectors"])
     expect(actions()[0]?.className).toContain("border-strong")
   })
@@ -319,12 +323,11 @@ test("each action is its job's, outlined, and disabled while a rerun is in progr
   ])
   for (const i of [0, 1, 2, 3])
     expect(actions(i)[0]?.className).toContain("border-strong")
-  expect(items().map((_, i) => actions(i)[0]?.disabled)).toEqual([
-    false,
-    true,
-    false,
-    true,
-  ])
+  expect(
+    items().map(
+      (_, i) => actions(i)[0]?.getAttribute("aria-disabled") === "true"
+    )
+  ).toEqual([false, true, false, true])
   expect(
     items().map((each) => words(each)?.includes("A run is in progress"))
   ).toEqual([false, true, false, true])

@@ -12,6 +12,8 @@ import { kFocus } from "@/components/k/styles"
 import { signInAgain } from "@/components/market-live/sign-in-again"
 import type { DayLogRun } from "@/lib/day-log"
 
+import { refreshFailed, useRefresh } from "./use-live-page"
+
 interface State<Record> {
   // Kept while it loads again, and when that fails.
   readonly record: Record | undefined
@@ -55,8 +57,9 @@ const loaded = <Record,>(load: Effect.Effect<Record, LoaderError>) => {
 
 /**
  * The detail of `run` as `children` shows its record, which `load` reads when
- * this mounts and again whenever the run's outcome changes. `load` is stable:
- * a new one loads again.
+ * this mounts and whenever the run's outcome changes, and refreshes while the
+ * run is in progress or its last load failed. A failed refresh leaves what
+ * shows. `load` is stable: a new one loads again.
  */
 export function OpenedRun<Record>({
   run: { kind, id, name, outcome },
@@ -92,6 +95,24 @@ export function OpenedRun<Record>({
     }
   }, [load, kind, id, outcome, attempt])
   const { record, gone, failure } = state
+  const refreshed = (next: State<Record>) =>
+    Effect.sync(() => {
+      // From Try again, which goes.
+      if (section.current?.contains(document.activeElement))
+        section.current.focus()
+      setState(next)
+    })
+  useRefresh(outcome === "running" || failure !== undefined, () =>
+    load({ kind, id }).pipe(
+      Effect.flatMap((next) =>
+        refreshed({ record: next, gone: false, failure: undefined })
+      ),
+      Effect.catchTag("NotFound", () =>
+        refreshed({ record: undefined, gone: true, failure: undefined })
+      ),
+      Effect.catchCause((cause) => refreshFailed("Run", cause))
+    )
+  )
   return (
     <section
       ref={section}
