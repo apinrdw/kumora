@@ -344,7 +344,11 @@ test.describe.serial("an admin's Disclosures page", () => {
     }).toPass()
 
     const log = page.getByRole("region", { name: "Run log", exact: true })
-    await log.getByRole("button", { name: "Not complete" }).click()
+    const notComplete = log.getByRole("button", { name: "Not complete" })
+    await notComplete.click()
+    // The filter is a navigation, which the page's gate answers first: the
+    // rows are in place once it is pressed.
+    await expect(notComplete).toHaveAttribute("aria-pressed", "true")
     const row = log
       .getByRole("button")
       .filter({ has: page.locator(`time[datetime="${running.startedAt}"]`) })
@@ -386,9 +390,7 @@ test.describe.serial("an admin's Disclosures page", () => {
     expect(Math.abs((after?.y ?? 0) - (place?.y ?? Number.NaN))).toBeLessThan(
       40
     )
-    await expect(
-      log.getByRole("button", { name: "Not complete" })
-    ).toHaveAttribute("aria-pressed", "true")
+    await expect(notComplete).toHaveAttribute("aria-pressed", "true")
     await expect(day).toHaveAttribute("aria-expanded", "true")
     await expect(detail).toContainText(/Waiting\s*1/)
     // As the next test finds it.
@@ -1038,7 +1040,9 @@ test.describe("an admin's disclosure run history", () => {
     ).toContainText("b3.pdf (20261126090000-B/3): IDX answered 503")
 
     // Open over the filter, and on a phone.
-    await log.getByRole("button", { name: "Not complete" }).click()
+    const notComplete = log.getByRole("button", { name: "Not complete" })
+    await notComplete.click()
+    await expect(notComplete).toHaveAttribute("aria-pressed", "true")
     await expect(detail).toBeVisible()
     await page.setViewportSize({ width: 390, height: 844 })
     await expectNoSidewaysScroll(page, log)
