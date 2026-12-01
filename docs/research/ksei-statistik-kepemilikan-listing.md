@@ -194,7 +194,7 @@ Since August 2026 both files arrive around 07:07–07:09 WIB on the first calend
 
 ## Open questions
 
-- **Rolling window:** whether the listing drops November 2023 when November 2026 is added. Re-read `meta.total` and the oldest entry after the next upload (expected Tue 1 Dec 2026).
+- **Rolling window (answered 2026-12-01):** it rolls. On 1 December 2026 both listings hold 36 entries, from 2023-12-29 to 2026-11-30: November 2023 dropped off when November 2026 was added.
 - **Older history:** the exact set of unlisted files before November 2023, and the pre-2009 naming. Wayback has captures of `/Download/` from 2013–2017 and 2023–2026 (`web.archive.org/cdx/search/cdx?url=ksei.co.id/Download/&matchType=prefix`) that could seed a list.
 - **Worker egress:** whether these hosts answer a Cloudflare Worker the same way. That is [#320](https://github.com/apinrdw/kumora/issues/320).
 

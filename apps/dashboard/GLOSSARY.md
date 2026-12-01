@@ -435,6 +435,22 @@ _Avoid_: Archive database for the archives themselves, which are buckets of repo
 A KSEI archive run an admin starts that also looks for KSEI reports older than KSEI's lists, by filenames known from elsewhere and by guessing each month's period end. Scheduled runs never do this.
 _Avoid_: History run, full sync
 
+**KSEI listing range**:
+The months KSEI's lists cover: the 36 ending at the newest month whose period end has passed. It rolls forward a month at a time, so a month that leaves it is listed nowhere.
+_Avoid_: Window, listed years
+
+**KSEI coverage**:
+Each KSEI report kind's months from November 2018, and whether the KSEI archive holds each: **held**, **not archived yet** (absent, in the KSEI listing range, not late), **late** (a late KSEI report), **not found** (older than the range, and the latest Deep backfill that ended with its finds looked and KSEI had no file) or **never looked for** (older than the range, and it didn't look). The running month is in it only once held.
+_Avoid_: Parse coverage, which is how far held months are parsed; gap for all four
+
+**Late KSEI report**:
+A KSEI report in the KSEI listing range that the KSEI archive lacks after its deadline, the KSEI archive run on the seventh day of the month after its own. It is late only once a KSEI archive run started at its deadline or since could read its kind's list. Judged on Production only.
+_Avoid_: Overdue, missing, delayed (a freshness state)
+
+**KSEI archive status**:
+What the KSEI archive as a whole asks of an admin. **Current**: no report is late and every held Securities holdings report is parsed. **Waiting**: the next run is expected to settle what is left, a stale or not yet parsed month or a run in progress. **Needs attention**: the last finished KSEI archive run (a Deep backfill included) or KSEI parse run failed or was partial, a scheduled run of either didn't start, or a report is late. Needs attention outranks waiting. Months not found or never looked for don't change it.
+_Avoid_: Archive status, which is the shareholding archive's; health
+
 **Run**:
 One pass of an archive (an archive run, a KSEI archive run or a disclosure run) or one parse run (a classification parse run, an investor-type parse run, an above-1% parse run, an above-5% parse run or a KSEI parse run). What they share (a run id, its outcome, one run of each in progress at a time) is said of a run. Every run is recorded in ArchiveDb, and starting one claims it there: of two starts of one kind at once, one starts the run and the other is refused.
 _Avoid_: Archive run for both, which is IDX's; job
