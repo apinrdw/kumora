@@ -11,6 +11,7 @@ import {
 import { RunId } from "@/server/archive/run"
 import type { ParseRunResult } from "@/server/holdings/parse-run-result"
 import type { Attention } from "@/server/shareholding/archive-status"
+import type { LoggedRun } from "@/server/shareholding/logged-runs"
 import type { ArchiveRunResult } from "@/server/shareholding/run-result"
 
 import { mountAt } from "../../../support/render-at.tsx"
@@ -79,20 +80,29 @@ afterEach(async () => {
   container.remove()
 })
 
-// The list, and a button that gives it `then`, as a reload of the page's data
-// does.
+// The list, and a button that gives it `then`, and then the log `runs`, as
+// reloads of the page's data do.
 const show = (
   attention: ReadonlyArray<Attention>,
-  then: ReadonlyArray<Attention> = []
+  then: ReadonlyArray<Attention> = [],
+  runs: ReadonlyArray<LoggedRun> = []
 ) => {
   function Page() {
     const [shown, setShown] = useState(attention)
+    const [logged, setLogged] = useState<ReadonlyArray<LoggedRun>>([])
     return (
       <>
-        <button type="button" onClick={() => setShown(then)}>
+        <button
+          type="button"
+          onClick={() => (shown === then ? setLogged(runs) : setShown(then))}
+        >
           Reload
         </button>
-        <NeedsAttention attention={shown} sectorRun={useSectorRun(shown)} />
+        <NeedsAttention
+          attention={shown}
+          runs={logged}
+          sectorRun={useSectorRun(shown)}
+        />
       </>
     )
   }
@@ -450,6 +460,42 @@ describe("a missed run's item", () => {
     expect(words(region)).toBe("Archive run: started admin-archive.")
   })
 
+  test("says no more that a run started once it ends, as the day log says", async () => {
+    const run = (
+      kind: Exclude<LoggedRun["kind"], "archive">,
+      id: string,
+      outcome: LoggedRun["outcome"]
+    ): LoggedRun => ({
+      ...PARSE_RUN,
+      kind,
+      id: RunId.make(id),
+      outcome,
+      parseFailureCount: 0,
+    })
+    for (const [logged, says] of [
+      // Another kind's run can have its id, and another run of its kind end.
+      [
+        [
+          run("parse-above-1", "admin-above-1", "running"),
+          run("parse-above-5", "admin-above-1", "complete"),
+          run("parse-above-1", "cron-2026-11-14", "complete"),
+        ],
+        "Holders above 1%: started admin-above-1.",
+      ],
+      [[run("parse-above-1", "admin-above-1", "complete")], ""],
+      [[run("parse-above-1", "admin-above-1", "failed")], ""],
+    ] as const) {
+      await show([missed("above-1")], [], logged)
+      await press(actions(0)[0])
+      await vi.waitFor(() => expect(words(item(0))).toContain("Started"))
+      await press(button("Reload"))
+      await press(button("Reload"))
+      expect(words(container.querySelector('p[role="status"]'))).toBe(says)
+      await act(async () => root.unmount())
+      root = createRoot(container)
+    }
+  })
+
   test("says a sector run's outcome in the item pressed, then in the row once it is gone", async () => {
     function Page() {
       const [listed, setListed] = useState<ReadonlyArray<Attention>>([
@@ -463,7 +509,7 @@ describe("a missed run's item", () => {
           <button type="button" onClick={() => setListed(listed.slice(0, 2))}>
             Reload
           </button>
-          <NeedsAttention attention={listed} sectorRun={sectorRun} />
+          <NeedsAttention attention={listed} runs={[]} sectorRun={sectorRun} />
           <div id="row">
             <SectorRunAction sectorRun={sectorRun} place="row" />
           </div>
@@ -487,7 +533,11 @@ test("a sector run pressed in the item disables it in both places, and says its 
     const sectorRun = useSectorRun([SECTORS_FAILED])
     return (
       <>
-        <NeedsAttention attention={[SECTORS_FAILED]} sectorRun={sectorRun} />
+        <NeedsAttention
+          attention={[SECTORS_FAILED]}
+          runs={[]}
+          sectorRun={sectorRun}
+        />
         <div id="row">
           <SectorRunAction sectorRun={sectorRun} place="row" />
         </div>
