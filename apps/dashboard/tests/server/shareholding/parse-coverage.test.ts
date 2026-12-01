@@ -172,7 +172,7 @@ const parse = (
     )
   )
 
-// The kind's parse coverage as each shown cell's state by its date.
+// The kind's parse coverage as each held cell's state by its date.
 const parseCoverage = ({ bucket, holdings, index }: World, { runs }: Kind) =>
   readAlone(runs.parseCoverage).pipe(
     Effect.provide(Layer.mergeAll(bucket.layer, holdings.layer, index.layer)),
@@ -180,7 +180,9 @@ const parseCoverage = ({ bucket, holdings, index }: World, { runs }: Kind) =>
       Object.fromEntries(
         years.flatMap(({ months }) =>
           months.flatMap((month) =>
-            month === null ? [] : [[month.date, month.state]]
+            month === null || month.state === "missing"
+              ? []
+              : [[month.date, month.state]]
           )
         )
       )
@@ -325,6 +327,50 @@ for (const kind of [CLASSIFICATION, INVESTOR_TYPE])
     )
   })
 
+describe("a monthly kind's missing months", () => {
+  // Each by the year and place it is at in the grid.
+  const missing = (w: World, { runs }: Kind) =>
+    readAlone(runs.parseCoverage).pipe(
+      Effect.provide(
+        Layer.mergeAll(w.bucket.layer, w.holdings.layer, w.index.layer)
+      ),
+      Effect.map((years) =>
+        years.flatMap(({ year, months }) =>
+          months.flatMap((month, i) =>
+            month?.state === "missing"
+              ? [`${year} ${i + 1} ${month.date} ${month.deadline}`]
+              : []
+          )
+        )
+      )
+    )
+
+  it.effect("are those between its first and newest held months", () =>
+    Effect.gen(function* () {
+      const w = world()
+      yield* archive(w, "cron-2026-11-14T06")
+      assert.deepStrictEqual(yield* missing(w, CLASSIFICATION), [
+        "2026 4 2026-04 2026-05-07T13:00:00.000Z",
+        "2026 6 2026-06 2026-07-07T13:00:00.000Z",
+        "2026 7 2026-07 2026-08-07T13:00:00.000Z",
+        "2026 8 2026-08 2026-09-07T13:00:00.000Z",
+      ])
+    })
+  )
+
+  it.effect("need no trading calendar for December 2025", () =>
+    Effect.gen(function* () {
+      const w = world()
+      yield* archive(w, "cron-2026-11-14T06")
+      // November 2025 is held.
+      assert.strictEqual(
+        (yield* missing(w, INVESTOR_TYPE))[0],
+        "2025 12 2025-12 2026-01-07T13:00:00.000Z"
+      )
+    })
+  )
+})
+
 describe("the two kinds' parse coverage", () => {
   it.effect("marks a month failed only in the kind whose run failed it", () =>
     Effect.gen(function* () {
@@ -386,7 +432,7 @@ describe("the above-5% parse coverage", () => {
       Effect.provide(Layer.mergeAll(bucket.layer, holdings.layer, index.layer))
     )
 
-  // Each month's row as its archived days' day of month and state, by the
+  // Each month's row as its held days' day of month and state, by the
   // square's place in the row.
   const squares = (w: World) =>
     coverage(w).pipe(
@@ -395,7 +441,9 @@ describe("the above-5% parse coverage", () => {
           months.map(({ month, days }) => [
             month,
             days.flatMap((day, i) =>
-              day === null ? [] : [`${i + 1} ${day.date} ${day.state}`]
+              day === null || day.state === "missing"
+                ? []
+                : [`${i + 1} ${day.date} ${day.state}`]
             ),
           ])
         )
@@ -423,6 +471,37 @@ describe("the above-5% parse coverage", () => {
   )
 
   it.effect(
+    "marks the trading days missing between its first and newest held ones",
+    () =>
+      Effect.gen(function* () {
+        const w = above5World()
+        yield* archive(w, "cron-2026-11-25T06")
+        const months = yield* coverage(w)
+        const missing = (of: string) =>
+          months
+            .find(({ month }) => month === of)
+            ?.days.flatMap((day, i) =>
+              day?.state === "missing" ? [i + 1] : []
+            )
+        // 11, 12, 24 and 25 June are held; 16 June is a holiday.
+        assert.deepStrictEqual(
+          missing("2026-06"),
+          [15, 17, 18, 19, 22, 23, 26, 29, 30]
+        )
+        // 19 and 20 November are held, and nothing after them.
+        assert.deepStrictEqual(
+          missing("2026-11"),
+          [2, 3, 4, 5, 6, 9, 10, 11, 12, 13, 16, 17, 18]
+        )
+        assert.deepStrictEqual(months[0]?.days[14], {
+          date: "2026-06-15",
+          state: "missing",
+          deadline: "2026-06-18T13:00:00.000Z",
+        })
+      })
+  )
+
+  it.effect(
     "marks each day parsed, with the stocks it holds, not its holders",
     () =>
       Effect.gen(function* () {
@@ -437,7 +516,7 @@ describe("the above-5% parse coverage", () => {
         const november = (yield* coverage(w)).find(
           ({ month }) => month === "2026-11"
         )
-        assert.strictEqual(november?.days[18]?.parsed?.stockCount, 7)
+        assert.nestedPropertyVal(november?.days[18], "parsed.stockCount", 7)
       })
   )
 
@@ -457,7 +536,7 @@ describe("the above-5% parse coverage", () => {
         "25 2026-06-25 parsed",
       ])
       const day = months.find(({ month }) => month === "2026-11")?.days[19]
-      assert.strictEqual(day?.state, "failed")
+      assert(day?.state === "failed")
       assert.strictEqual(day?.failure?.run, "cron-2026-11-26")
       assert.include(day?.failure?.message, "Perubahan")
       // Its older parsed holdings stay.

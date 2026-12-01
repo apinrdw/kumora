@@ -335,20 +335,20 @@ describe("a by-day parse coverage", () => {
     // A row per month, its days under columns 01 to 31.
     const rows = [...(grid?.querySelectorAll("tbody tr") ?? [])]
     expect(rows.map((row) => row.querySelector("th")?.textContent)).toEqual([
-      "Jun 2026",
-      "Jul 2026",
       "Nov 2026",
+      "Jul 2026",
+      "Jun 2026",
     ])
     const squares = (row: Element | undefined) =>
       [...(row?.querySelectorAll("td") ?? [])].flatMap((cell, i) =>
         cell.title === "" ? [] : [`${i + 1} ${cell.title}`]
       )
-    expect(squares(rows[0])).toEqual([
+    expect(squares(rows[2])).toEqual([
       "11 11 June 2026: Parsed (2026-06-11)",
       "12 12 June 2026: Stale (2026-06-12)",
     ])
     expect(squares(rows[1])).toEqual([])
-    expect(squares(rows[2])).toEqual([
+    expect(squares(rows[0])).toEqual([
       "19 19 November 2026: Not parsed yet (2026-11-19)",
       "20 20 November 2026: Failed (2026-11-20)",
     ])

@@ -59,17 +59,22 @@ export const ArchiveRunResult = Schema.Struct({
 })
 export type ArchiveRunResult = typeof ArchiveRunResult.Type
 
-// A run as the recent runs table shows it.
-export const RunSummary = ArchiveRunResult.mapFields(
-  Struct.pick([
-    "id",
-    "trigger",
-    "startedAt",
-    "outcome",
-    "reportsAdded",
-    "newVersions",
-  ])
-)
+// A run as the day log shows it.
+export const RunSummary = Schema.Struct({
+  ...ArchiveRunResult.mapFields(
+    Struct.pick([
+      "id",
+      "trigger",
+      "startedAt",
+      "finishedAt",
+      "outcome",
+      "reportsAdded",
+      "newVersions",
+    ])
+  ).fields,
+  // How many URLs it couldn't store.
+  notStoredCount: Schema.Number,
+})
 export type RunSummary = typeof RunSummary.Type
 
 export const runningResult = Effect.fnUntraced(function* (

@@ -1,15 +1,18 @@
 // The archive cron and the parse cron, and when each next starts a run, for
-// alchemy.run.ts and the admin page. Free of server imports, so the page's
-// components can word the schedule from it.
-import { Effect } from "effect"
+// alchemy.run.ts and the admin page. Free of server imports.
+import type { WibDate } from "@workspace/relay"
+import { DateTime, Effect } from "effect"
 
-import { nextRunOf, timesWib } from "../archive/schedule.ts"
+import { nextRunOf } from "../archive/schedule.ts"
 
 // The archive cron (UTC). alchemy.run.ts sets it on Production only.
 export const ARCHIVE_CRON = "0 6,13 * * *"
 
-// "13:00 and 20:00 WIB"
-export const ARCHIVE_TIMES_WIB = Effect.runSync(timesWib(ARCHIVE_CRON))
+// The second of ARCHIVE_CRON's runs on `date`: 20:00 WIB, which a report's
+// deadline is (expected-reports.ts).
+export const eveningArchiveRun = Effect.fnUntraced(function* (date: WibDate) {
+  return DateTime.makeUnsafe(`${date}T20:00:00+07:00`)
+})
 
 export const nextScheduledRun = (now: Date) => nextRunOf(ARCHIVE_CRON, now)
 
@@ -21,8 +24,5 @@ export const nextScheduledRun = (now: Date) => nextRunOf(ARCHIVE_CRON, now)
 // Decision: parse runs are runs of their own, not steps of an archive run
 // (apps/dashboard/docs/adr/0010-parse-runs-are-runs-of-their-own.md)
 export const PARSE_CRON = "0 14 * * *"
-
-// "21:00 WIB"
-export const PARSE_TIMES_WIB = Effect.runSync(timesWib(PARSE_CRON))
 
 export const nextParseRun = (now: Date) => nextRunOf(PARSE_CRON, now)
