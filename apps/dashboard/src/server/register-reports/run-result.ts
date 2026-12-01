@@ -1,5 +1,6 @@
 // A register-report parse run's result: written to its ArchiveDb row while it
 // runs and when it ends, and returned as the Workflow instance's output.
+import { StockCode } from "@workspace/relay"
 import { DateTime, Effect, Schema, Struct } from "effect"
 
 import { type Run, RunId, RunOutcome, type RunParams } from "../archive/run.ts"
@@ -16,7 +17,7 @@ export type RegisterReportParams = RunParams<RegisterReportTrigger>
 const ReportFailure = Schema.Struct({
   disclosure: DisclosureKey,
   // Null when IDX names none, or the report wasn't reached.
-  stockCode: Schema.NullOr(Schema.String),
+  stockCode: Schema.NullOr(StockCode),
   // At most MAX_RUN_ERROR_LENGTH characters.
   message: Schema.String,
 })

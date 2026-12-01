@@ -4,7 +4,7 @@
 // disclosure and path, and when a run last listed each disclosure day and
 // when the day became complete. A run decides from it what the archive
 // lacks, and never lists the bucket.
-import { WibDate } from "@workspace/relay"
+import { StockCode, WibDate } from "@workspace/relay"
 import { DateTime, Effect, Schema } from "effect"
 
 import { ArchiveDb } from "../archive/archive-db.ts"
@@ -208,17 +208,26 @@ const IS_REGISTER_REPORT =
   "AND title < 'Laporan Bulanan Registrasi Pemegang Efel'"
 
 // A stored register report's main attachment.
-const RegisterReport = Schema.Struct({
+const RegisterReportRow = Schema.Struct({
   disclosure: DisclosureKey,
   // The disclosure day it was published on.
   day: WibDate,
-  // Null when IDX names none.
+  // As IDX's version has it.
   stockCode: Schema.NullOr(Schema.String),
   title: Schema.String,
   path: Schema.String,
   objectKey: Schema.String,
 })
-export type RegisterReport = typeof RegisterReport.Type
+
+export interface RegisterReport extends Omit<
+  typeof RegisterReportRow.Type,
+  "stockCode"
+> {
+  // Null when IDX names none, or no stock's.
+  readonly stockCode: StockCode | null
+}
+
+const isStockCode = Schema.is(StockCode)
 
 // A version whose title isn't a register report's, but may be one's: it
 // names a registration, as `Laporan Bulanan Registrasi Pemilik Efek periode
@@ -231,8 +240,19 @@ const MAY_BE_REGISTER_REPORT =
   "OR title LIKE 'Perubahan Struktur Pemegang Saham%') " +
   `AND NOT (${IS_REGISTER_REPORT})`
 
-const mainAttachments = (where: string, params: ReadonlyArray<SqlValue>) =>
-  queryRows(RegisterReport, {
+// The most main attachments one read answers, ~400 bytes each. A month has
+// ~1,140.
+export const REPORTS_A_PAGE = 500
+
+// The last of a page, which the next comes after.
+type PageEnd = Pick<RegisterReport, "disclosure" | "path">
+
+const mainAttachments = Effect.fnUntraced(function* (
+  where: string,
+  params: ReadonlyArray<SqlValue>,
+  after: PageEnd | undefined
+) {
+  const rows = yield* queryRows(RegisterReportRow, {
     sql:
       "SELECT v.disclosure_key AS disclosure, v.day AS day, " +
       "stock_code AS stockCode, title, path, a.object_key AS objectKey " +
@@ -240,35 +260,51 @@ const mainAttachments = (where: string, params: ReadonlyArray<SqlValue>) =>
       "ON a.disclosure_key = v.disclosure_key " +
       `WHERE ${where} ` +
       "AND a.is_main = 1 AND a.stored_at IS NOT NULL " +
-      "ORDER BY v.day, v.disclosure_key, path",
-    params,
+      "AND (v.disclosure_key, path) > (?, ?) " +
+      `ORDER BY v.disclosure_key, path LIMIT ${REPORTS_A_PAGE}`,
+    params: [...params, after?.disclosure ?? "", after?.path ?? ""],
   })
+  return rows.map((row): RegisterReport => ({
+    ...row,
+    stockCode: isStockCode(row.stockCode) ? row.stockCode : null,
+  }))
+})
 
-// Every stored main attachment of a disclosure titled as a register report,
-// corrections included, published from day `from` to `through`, in publish
-// order. IDX listed ~1,100 in November 2026, so a caller reads a month or so
-// at a time.
-export const registerReports = (from: WibDate, through: WibDate) =>
-  mainAttachments(`${IS_REGISTER_REPORT} AND v.day BETWEEN ? AND ?`, [
-    from,
-    through,
-  ])
+// A page of the stored main attachments of disclosures titled as register
+// reports, corrections included, published from day `from` to `through`, in
+// publish order, which is their keys'.
+export const registerReports = (
+  from: WibDate,
+  through: WibDate,
+  after?: PageEnd
+) =>
+  mainAttachments(
+    `${IS_REGISTER_REPORT} AND v.day BETWEEN ? AND ?`,
+    [from, through],
+    after
+  )
 
 // The same of the disclosures that may be register reports under another
 // title: only the file's own heading says.
-export const otherTitledReports = (from: WibDate, through: WibDate) =>
-  mainAttachments(`${MAY_BE_REGISTER_REPORT} AND v.day BETWEEN ? AND ?`, [
-    from,
-    through,
-  ])
+export const otherTitledReports = (
+  from: WibDate,
+  through: WibDate,
+  after?: PageEnd
+) =>
+  mainAttachments(
+    `${MAY_BE_REGISTER_REPORT} AND v.day BETWEEN ? AND ?`,
+    [from, through],
+    after
+  )
 
-// The stored main attachments of `disclosures`, whatever their titles, in
-// publish order.
+// The first page of the stored main attachments of `disclosures`, whatever
+// their titles, in publish order.
 export const mainAttachmentsOf = (disclosures: ReadonlyArray<DisclosureKey>) =>
   mainAttachments(
     "v.disclosure_key IN (SELECT value FROM json_each(?)) " +
       "AND language = 'id'",
-    [JSON.stringify(disclosures)]
+    [JSON.stringify(disclosures)],
+    undefined
   )
 
 // Whether `title` is a register report's, as IS_REGISTER_REPORT says it.

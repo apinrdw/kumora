@@ -1,3 +1,4 @@
+import { StockCode } from "@workspace/relay"
 import { describe, expect, test } from "vitest"
 
 import { RegisterReportRunCard } from "@/components/admin/disclosures/register-report-run-card"
@@ -70,7 +71,7 @@ describe("the register-report parse run card", () => {
       disclosure: DisclosureKey.make(
         `20261110101500-E009/${stockCode ?? "NONE"}`
       ),
-      stockCode,
+      stockCode: stockCode === null ? null : StockCode.make(stockCode),
       message,
     })
     const html = await card({
@@ -105,7 +106,7 @@ describe("the register-report parse run card", () => {
       failures: [
         {
           disclosure: DisclosureKey.make("20261110101500-E009/BTEL"),
-          stockCode: "BTEL",
+          stockCode: StockCode.make("BTEL"),
           message: "It broke",
         },
       ],

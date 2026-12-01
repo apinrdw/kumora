@@ -1,6 +1,8 @@
+import { StockCode } from "@workspace/relay"
 import { describe, expect, test } from "vitest"
 
 import { RegisterReportCoverageCard } from "@/components/admin/disclosures/register-report-coverage-card"
+import { Month } from "@/domain/holdings"
 import type { CoveredPeriod } from "@/server/register-reports/coverage"
 
 import { renderAt } from "../../../support/render-at.tsx"
@@ -20,34 +22,37 @@ const card = async (...coverage: ReadonlyArray<CoveredPeriod>) =>
     ))
   )
 
+const codes = (...each: ReadonlyArray<string>) =>
+  each.map((code) => StockCode.make(code))
+
 const OCTOBER: CoveredPeriod = {
-  period: "2026-10",
+  period: Month.make("2026-10"),
   listed: 6,
-  parsed: ["AADI", "BISI"],
+  parsed: codes("AADI", "BISI"),
   failed: [
     {
       message: "The report has no beneficial-owner table",
       periodUnread: false,
-      companies: ["BTEL", "EPMT"],
+      companies: codes("BTEL", "EPMT"),
     },
     {
       message: "The file isn't headed as a register report",
       periodUnread: true,
-      companies: ["TYRE"],
+      companies: codes("TYRE"),
     },
   ],
-  missing: ["BBCA"],
+  missing: codes("BBCA"),
 }
 
 describe("the register-report coverage card", () => {
   test("counts each period's companies, and names them", async () => {
     const html = await card(
       {
-        period: "2026-11",
+        period: Month.make("2026-11"),
         listed: 1,
         parsed: [],
         failed: [],
-        missing: ["AADI"],
+        missing: codes("AADI"),
       },
       OCTOBER
     )

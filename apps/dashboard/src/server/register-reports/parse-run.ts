@@ -3,9 +3,11 @@
 // `parse:<n>` step per REPORTS_PER_STEP of them, then `summary`. It reads the
 // archive alone, never IDX. A report it can't parse fails alone; a later run
 // reads it again only under a new parser version, as its bytes never change.
-import { StockCode, WibDate, wibDateAt } from "@workspace/relay"
+import { WibDate, wibDateAt } from "@workspace/relay"
 import type { StepFailed, WorkflowSteps } from "@workspace/server"
-import { DateTime, Effect, Option, Result, Schema } from "effect"
+import { DateTime, Effect, Option, Result } from "effect"
+
+import type { Month } from "@/domain/holdings"
 
 import type { ArchiveDb } from "../archive/archive-db.ts"
 import { ArchiveBucket } from "../archive/bucket.ts"
@@ -19,8 +21,9 @@ import {
   otherTitledReports,
   type RegisterReport,
   registerReports,
+  REPORTS_A_PAGE,
 } from "../disclosures/disclosure-index.ts"
-import type { DisclosureKey } from "../disclosures/key.ts"
+import { type DisclosureKey, publishedAt } from "../disclosures/key.ts"
 import type { HoldingsDb } from "../holdings/db.ts"
 import { MAX_PDF_BYTES } from "../holdings/pdf.ts"
 import {
@@ -61,7 +64,7 @@ export const REPORTS_PER_STEP = 10
 const MAX_FAILURES_SHOWN = 100
 
 // The first and last day of `day`'s month, and no later than `day`.
-const monthOf = Effect.fnUntraced(function* (day: WibDate) {
+const monthTo = Effect.fnUntraced(function* (day: WibDate) {
   return { from: WibDate.make(`${day.slice(0, 7)}-01`), through: day }
 })
 
@@ -77,26 +80,43 @@ const beforeMonth = Effect.fnUntraced(function* (day: WibDate) {
   )
 })
 
+// The newest of the disclosures published from `from` to `through` that
+// aren't read yet, newest first: one more than a run reads at most. It holds
+// that many, and a page of each kind.
+const waitingOf = Effect.fnUntraced(function* (
+  from: WibDate,
+  through: WibDate
+) {
+  // A disclosure has one main attachment; of two, its first is read.
+  let waiting: ReadonlyArray<DisclosureKey> = []
+  for (const pageOf of [registerReports, otherTitledReports]) {
+    let page = yield* pageOf(from, through)
+    while (page.length > 0) {
+      const keys = new Set(page.map(({ disclosure }) => disclosure))
+      const read = yield* readCandidates([...keys])
+      waiting = [
+        ...new Set([...waiting, ...[...keys].filter((key) => !read.has(key))]),
+      ]
+        .sort((a, b) => (a < b ? 1 : -1))
+        .slice(0, MAX_REPORTS_PER_RUN + 1)
+      page =
+        page.length < REPORTS_A_PAGE
+          ? []
+          : yield* pageOf(from, through, page.at(-1))
+    }
+  }
+  return waiting
+})
+
 // The disclosures to read, newest first, and whether more wait. It walks a
-// month at a time back to FIELDS_FROM_DAY, so it holds one month's ~1,100.
+// month at a time back to FIELDS_FROM_DAY.
 const plan = Effect.fnUntraced(function* (run: ParseRun) {
   yield* writeRegisterReportRun(yield* runningRegisterReportResult(run))
   const waiting: Array<DisclosureKey> = []
   let day = yield* wibDateAt(DateTime.fromDateUnsafe(run.startedAt))
   while (day >= FIELDS_FROM_DAY && waiting.length <= MAX_REPORTS_PER_RUN) {
-    const { from, through } = yield* monthOf(day)
-    const read = yield* readCandidates(from, through)
-    const candidates = [
-      ...(yield* registerReports(from, through)),
-      ...(yield* otherTitledReports(from, through)),
-    ]
-    // A disclosure has one main attachment; of two, its first is read.
-    const keys = new Set(candidates.map(({ disclosure }) => disclosure))
-    waiting.push(
-      ...[...keys]
-        .filter((key) => !read.has(key))
-        .sort((a, b) => (a < b ? 1 : -1))
-    )
+    const { from, through } = yield* monthTo(day)
+    waiting.push(...(yield* waitingOf(from, through)))
     day = yield* beforeMonth(day)
   }
   return {
@@ -105,17 +125,7 @@ const plan = Effect.fnUntraced(function* (run: ParseRun) {
   }
 })
 
-// When a disclosure was published, by its key's first 14 digits, in WIB.
-const publishedAt = Effect.fnUntraced(function* (key: DisclosureKey) {
-  const [, year, month, day, hour, minute, second] =
-    /^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)/.exec(key) ?? []
-  return Option.map(
-    DateTime.make(`${year}-${month}-${day}T${hour}:${minute}:${second}+07:00`),
-    DateTime.formatIso
-  )
-})
-
-const unreadable = (message: string, period: string | null = null) =>
+const unreadable = (message: string, period: Month | null = null) =>
   new RegisterReportUnreadable({ message, period })
 
 // Why a file's read failed, when the parse itself broke.
@@ -138,8 +148,6 @@ const fileOf = Effect.fnUntraced(function* ({ objectKey }: RegisterReport) {
     return yield* unreadable("The disclosure archive has no such file")
   return bytes
 })
-
-const isStockCode = Schema.is(StockCode)
 
 // Reads one candidate and stores what it holds: whether it was parsed, or
 // passed over.
@@ -168,7 +176,7 @@ const parseCandidate = Effect.fnUntraced(function* (
       read.period
     )
   const { stockCode } = candidate
-  if (!isStockCode(stockCode))
+  if (stockCode === null)
     return yield* unreadable("IDX names no stock for the report", read.period)
   const published = yield* publishedAt(candidate.disclosure)
   if (Option.isNone(published))
@@ -197,7 +205,7 @@ const parseCandidate = Effect.fnUntraced(function* (
 // an earlier read that parsed it.
 const isKnownReport = Effect.fnUntraced(function* (
   { title, disclosure }: RegisterReport,
-  period: string | null
+  period: Month | null
 ) {
   return (
     period !== null ||

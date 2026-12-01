@@ -7,6 +7,10 @@ import { Effect, Schema } from "effect"
 import { type HolderKey, Month } from "@/domain/holdings"
 
 import {
+  COUNTED_MONTH,
+  FOUND_MONTH,
+} from "../register-reports/counted-month.ts"
+import {
   PrintedRow,
   PUBLISHED_BY,
   REPORT,
@@ -29,10 +33,8 @@ import {
 // register_report_read_failed_by_stock. The rows' key is no column the map
 // draws by, so one that isn't a holder key is kept, and matches no holder.
 //
-// A failed read whose earlier rows are kept is a report. One with no period,
-// or with one after its publish day, reports the month before that day, when
-// that month's reports are due. A disclosure's key starts with its publish
-// time.
+// A failed read whose earlier rows are kept is a report, of the month it
+// counts in. A disclosure's key starts with its publish time.
 //
 // Decision: a register report counts from its publish day
 // (apps/dashboard/docs/adr/0154-a-register-report-counts-from-its-publish-day.md)
@@ -55,10 +57,7 @@ const STOCK_UNDRAWN: ReadonlyArray<Budgeted> = [
     sql: `${REPORT},
   unread AS (
     SELECT disclosure_key, stock_code, day,
-      CASE WHEN period <= substr(day, 1, 7) THEN period END AS period,
-      CASE WHEN period <= substr(day, 1, 7) THEN period
-        ELSE strftime('%Y-%m', day, 'start of month', '-1 month')
-      END AS counted
+      ${FOUND_MONTH} AS period, ${COUNTED_MONTH} AS counted
     FROM register_report_read
     WHERE stock_code = ?2 AND outcome = 'failed' AND ${DRAWABLE_STOCK}
       AND day <= ${PUBLISHED_BY}

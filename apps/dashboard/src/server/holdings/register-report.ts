@@ -7,6 +7,8 @@
 // quotes the file, whose cells hold home addresses.
 import { Effect, Schema } from "effect"
 
+import { Month } from "@/domain/holdings"
+
 import { openPdf } from "./pdf.ts"
 import type { PdfPage, Rule, TextRun } from "./pdf-content.ts"
 
@@ -14,17 +16,17 @@ export class RegisterReportUnreadable extends Schema.TaggedError<RegisterReportU
   "RegisterReportUnreadable",
   {
     message: Schema.String,
-    // YYYY-MM; null when the read ended before the sentence that names it,
-    // so whether the file is a register report isn't known.
-    period: Schema.NullOr(Schema.String),
+    // Null when the read ended before the sentence that names it, so whether
+    // the file is a register report isn't known.
+    period: Schema.NullOr(Month),
   }
 ) {}
 
 const unreadable = (message: string) =>
   new RegisterReportUnreadable({ message, period: null })
 
-// The first period whose reports hold the table: `2026-04`.
-export const FIRST_PERIOD = "2026-04"
+// The first period whose reports hold the table.
+export const FIRST_PERIOD = Month.make("2026-04")
 
 // The most rows a table has, and the longest name, route and percentage.
 // AADI's 49 rows are the most seen, and MSKY's 96-character name the longest.
@@ -54,11 +56,10 @@ export interface OwnerRow {
 type RegisterReportRead =
   | {
       readonly _tag: "Report"
-      // YYYY-MM.
-      readonly period: string
+      readonly period: Month
       readonly rows: ReadonlyArray<OwnerRow>
     }
-  | { readonly _tag: "Early"; readonly period: string }
+  | { readonly _tag: "Early"; readonly period: Month }
   | { readonly _tag: "Other" }
 
 const MONTHS = [
@@ -444,7 +445,7 @@ const periodOf = (text: string) => {
     ? undefined
     : index === -1
       ? null
-      : `${year}-${String(index + 1).padStart(2, "0")}`
+      : Month.make(`${year}-${String(index + 1).padStart(2, "0")}`)
 }
 
 // What the file holds. One that isn't a PDF this reads fails: what it holds
@@ -459,7 +460,7 @@ export const readRegisterReport = Effect.fnUntraced(function* (
   // The table's first page is read twice: its heading is on it.
   const pageAt = (index: number) => pdf.page(index).pipe(asUnreadable)
   // Undefined until found.
-  let period: string | undefined
+  let period: Month | undefined
   let carried = ""
   // A failure once the period is known carries it.
   const ofPeriod = <A, E>(

@@ -1,8 +1,10 @@
 // The parsed register reports in HoldingsDb
 // (holdings-migrations/0017_register_report.sql): a report with its rows, and
 // what the last read of each candidate found.
-import type { WibDate } from "@workspace/relay"
+import type { StockCode, WibDate } from "@workspace/relay"
 import { Effect, Schema } from "effect"
+
+import type { Month } from "@/domain/holdings"
 
 import { decodeRows, jsonChunks, type SqlValue, type Statement } from "../d1.ts"
 import { DisclosureKey } from "../disclosures/key.ts"
@@ -15,18 +17,28 @@ import type { OwnerRow } from "../holdings/register-report.ts"
 // namesOnePerson included: the run then reads every report again.
 const REGISTER_REPORT_PARSER_VERSION = 1
 
-// The candidates published from `from` to `through` that a run at this parser
-// version has read.
+// What a read of a candidate found: the CHECK of register_report_read
+// (holdings-migrations/0017_register_report.sql) lists the same.
+export const ReadOutcome = Schema.Literals([
+  "parsed",
+  "early",
+  "other",
+  "failed",
+])
+type ReadOutcome = typeof ReadOutcome.Type
+
+// Those of `disclosures`, a page of candidates, a run at this parser version
+// has read.
 export const readCandidates = Effect.fnUntraced(function* (
-  from: WibDate,
-  through: WibDate
+  disclosures: ReadonlyArray<DisclosureKey>
 ) {
   const [rows = []] = yield* (yield* HoldingsDb).batch([
     {
       sql:
-        "SELECT disclosure_key FROM register_report_read " +
-        "WHERE day BETWEEN ? AND ? AND parser_version = ?",
-      params: [from, through, REGISTER_REPORT_PARSER_VERSION],
+        "SELECT disclosure_key FROM register_report_read WHERE " +
+        "disclosure_key IN (SELECT value FROM json_each(?)) " +
+        "AND parser_version = ?",
+      params: [JSON.stringify(disclosures), REGISTER_REPORT_PARSER_VERSION],
     },
   ])
   const keys = yield* decodeRows(
@@ -53,13 +65,13 @@ export const wasParsed = Effect.fnUntraced(function* (
 interface Candidate {
   readonly disclosure: DisclosureKey
   readonly day: WibDate
-  readonly stockCode: string | null
+  readonly stockCode: StockCode | null
 }
 
 // A candidate read as a report.
 export interface ParsedReport extends Candidate {
-  readonly stockCode: string
-  readonly period: string
+  readonly stockCode: StockCode
+  readonly period: Month
   readonly publishedAt: string
   readonly path: string
   readonly sha256: string
@@ -82,8 +94,8 @@ const upsert = (
 // What a read of `candidate` found, replacing the last's.
 const readStatement = (
   { disclosure, day, stockCode }: Candidate,
-  outcome: "parsed" | "early" | "other" | "failed",
-  period: string | null,
+  outcome: ReadOutcome,
+  period: Month | null,
   message: string | null,
   readAt: string
 ) =>
@@ -155,8 +167,8 @@ export const storeReport = Effect.fnUntraced(function* (
 // earlier parser version read from it.
 export const storePassed = Effect.fnUntraced(function* (
   candidate: Candidate,
-  outcome: "early" | "other",
-  period: string | null,
+  outcome: Extract<ReadOutcome, "early" | "other">,
+  period: Month | null,
   readAt: string
 ) {
   yield* (yield* HoldingsDb).batch([
@@ -168,7 +180,7 @@ export const storePassed = Effect.fnUntraced(function* (
 // Records a report that couldn't be parsed. It keeps its earlier rows.
 export const storeFailed = Effect.fnUntraced(function* (
   candidate: Candidate,
-  period: string | null,
+  period: Month | null,
   message: string,
   readAt: string
 ) {

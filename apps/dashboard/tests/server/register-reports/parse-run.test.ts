@@ -1,12 +1,19 @@
 import { assert, describe, it } from "@effect/vitest"
+import { WibDate } from "@workspace/relay"
 import { Effect } from "effect"
 
+import {
+  type RegisterReport,
+  registerReports,
+  REPORTS_A_PAGE,
+} from "@/server/disclosures/disclosure-index"
 import { MAX_PDF_BYTES } from "@/server/holdings/pdf"
 import {
   MAX_REPORTS_PER_RUN,
   REPORTS_PER_STEP,
 } from "@/server/register-reports/parse-run"
 
+import { plain } from "../../plain.ts"
 import { keyOf, pathOf } from "../disclosures/fake-idx.ts"
 import { editPdf } from "../holdings/pdf-of.ts"
 import { ADDRESS, fixture, reportOf, reportsWorld, TITLE } from "./world.ts"
@@ -640,16 +647,13 @@ describe("a report the run can't parse", () => {
           reportsParsed: 1,
           reportsFailed: 1,
         })
-        assert.deepStrictEqual(
-          result.failures.map((failure) => ({ ...failure })),
-          [
-            {
-              disclosure: keyOf(broken) as never,
-              stockCode: "BBCA",
-              message,
-            },
-          ]
-        )
+        assert.deepStrictEqual(plain(result.failures), [
+          {
+            disclosure: keyOf(broken),
+            stockCode: "BBCA",
+            message,
+          },
+        ])
         assert.deepStrictEqual(
           w.reports().map(({ stock_code }) => stock_code),
           ["BYAN"]
@@ -832,6 +836,8 @@ describe("a report the run can't parse", () => {
   it.effect("fails the run when its candidates can't be listed", () =>
     Effect.gen(function* () {
       const w = reportsWorld()
+      w.publish(reportOf("BYAN"), fixture("byan-2026-10"))
+      yield* w.archive()
       w.holdings.failBatch = () => true
 
       const failure = yield* Effect.flip(w.parse)
@@ -865,6 +871,20 @@ const seedCandidates = (w: ReturnType<typeof reportsWorld>, count: number) => {
 }
 
 describe("a run's limits", () => {
+  it.effect("lists a month's reports a page at a time", () =>
+    Effect.gen(function* () {
+      const w = reportsWorld()
+      seedCandidates(w, REPORTS_A_PAGE + 1)
+      const day = WibDate.make("2026-11-24")
+      const list = (...after: ReadonlyArray<RegisterReport>) =>
+        registerReports(day, day, after[0]).pipe(Effect.provide(w.db.layer))
+
+      const first = yield* list()
+      assert.lengthOf(first, REPORTS_A_PAGE)
+      assert.lengthOf(yield* list(...first.slice(-1)), 1)
+    })
+  )
+
   it.effect(
     "reads at most MAX_REPORTS_PER_RUN, the newest, and the next run the rest",
     () =>
@@ -879,7 +899,7 @@ describe("a run's limits", () => {
           more: true,
         })
         assert.strictEqual(first.failures.length, 100)
-        assert.deepInclude(first.failures[0], {
+        assert.deepInclude(plain(first.failures)[0], {
           stockCode: "BBCA",
           message: "The disclosure archive has no such file",
         })

@@ -15,6 +15,15 @@ export type Month = typeof Month.Type
 export const monthOf = (dataDate: string) =>
   Effect.sync(() => Month.make(dataDate.slice(0, 7)))
 
+// The month `by` months after `month`, or before it.
+export const monthAfter = (month: Month, by = 1) =>
+  Effect.sync(() => {
+    const months =
+      Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7)) - 1 + by
+    const year = String(Math.floor(months / 12)).padStart(4, "0")
+    return Month.make(`${year}-${String((months % 12) + 1).padStart(2, "0")}`)
+  })
+
 // Whether holdings are local or foreign: KSEI's holdings always are, and a
 // split classification report month's.
 export const SplitOrigin = Schema.Literals(["local", "foreign"])

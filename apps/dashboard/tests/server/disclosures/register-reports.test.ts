@@ -6,6 +6,7 @@ import { FIELDS_PER_RUN } from "@/server/disclosures/archive-run"
 import { registerReports } from "@/server/disclosures/disclosure-index"
 import { DisclosureKey } from "@/server/disclosures/key"
 
+import { plain } from "../../plain.ts"
 import { keyOf, pathOf, publish, type Published, replyOf } from "./fake-idx.ts"
 import { world } from "./world.ts"
 
@@ -15,6 +16,7 @@ const reportsWorld = () => {
   const { idx, bucket, db, run } = world()
   const reports = (from = "2026-04-01", through = "2026-11-30") =>
     registerReports(WibDate.make(from), WibDate.make(through)).pipe(
+      Effect.map(plain),
       Effect.provide(db.layer)
     )
   // What the index holds of each Indonesian version, by disclosure key.
