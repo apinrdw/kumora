@@ -758,7 +758,7 @@ test.describe.serial("an admin's report kinds and parse runs", () => {
     for (const kind of [ABOVE_5, ABOVE_1, INVESTOR_TYPE, CLASSIFICATION]) {
       await expect(grid(kind)).toHaveCount(1)
       await expect(coverage.locator(grid(kind))).toBeVisible()
-      await expect(kinds.getByText(kind, { exact: true })).toBeVisible()
+      await expect(kinds.getByRole("heading", { name: kind })).toBeVisible()
     }
     await expect(page.getByRole("list", { name: "Legend" })).toHaveCount(1)
     expect((await footer.boundingBox())?.x).toBe(lefts[0])
