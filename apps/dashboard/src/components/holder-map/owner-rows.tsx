@@ -21,7 +21,8 @@ const bandText = Effect.fnUntraced(function* (
 
 export function OwnerRows({ rows }: { rows: ReadonlyArray<OwnerRow> }) {
   return rows.map((row, at) => {
-    const text = Effect.runSync(ownerRowText(row))
+    // A figure is never parted from its %.
+    const text = Effect.runSync(ownerRowText(row)).replaceAll(" %", "\u00a0%")
     return (
       <div key={at} className="num text-[12px] text-muted-foreground">
         {row.percentage === undefined ? (

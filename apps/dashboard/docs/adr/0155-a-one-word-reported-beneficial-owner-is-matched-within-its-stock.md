@@ -10,6 +10,7 @@ The alternative was to not draw or focus such an owner outside its stock's map, 
 
 Sites:
 
+- `apps/dashboard/src/components/holder-map/side-panel.tsx`
 - `apps/dashboard/src/domain/holdings.ts`
 - `apps/dashboard/src/lib/holder-map-owners.ts`
 - `apps/dashboard/src/lib/holder-map-search.ts`

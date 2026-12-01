@@ -5,13 +5,20 @@ import type { UndrawnRow } from "@/lib/holder-map-owners"
 
 import { OwnerRows } from "./owner-rows"
 
-export function UndrawnRows({ rows }: { rows: ReadonlyArray<UndrawnRow> }) {
+export function UndrawnRows({
+  rows,
+  others,
+}: {
+  rows: ReadonlyArray<UndrawnRow>
+  // Whether the table has rows the map draws, listed above.
+  others: boolean
+}) {
   if (rows.length === 0) return null
   return (
     <>
       <p className="mt-2 text-[13px] text-muted-foreground">
-        The report's table also has these rows as printed. They name no single
-        person, so the map doesn't draw them.
+        The register report's table {others ? "also has" : "has"} these rows as
+        printed. They name no single person, so the map doesn't draw them.
       </p>
       <ul aria-label="Rows not drawn" className="flex flex-col text-[13px]">
         {/* Decision: a page renders a list of stored rows through BoundedRows

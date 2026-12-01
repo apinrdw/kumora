@@ -152,8 +152,9 @@ const absentText = Effect.fnUntraced(function* (
     : undefined
 })
 
-// What a rung says on its second line. A crossing's other side comes first:
-// the line's end is what is cut off.
+// What a rung says on its second line. A crossing's other side comes first,
+// and the owner's mark, which its dot has too, last: the line's end is what is
+// cut off.
 const detailsOf = Effect.fnUntraced(function* (
   holder: BandHolder,
   focus: FocusKind,
@@ -176,10 +177,10 @@ const detailsOf = Effect.fnUntraced(function* (
         ]
   return [
     yield* crossingText(holder),
-    owner ? "Reported beneficial owner" : undefined,
     ...about,
     held,
     absent,
+    owner ? "Reported beneficial owner" : undefined,
   ]
     .filter((each) => each !== undefined)
     .join(" · ")

@@ -77,7 +77,7 @@ function Report({
           </BoundedRows>
         </ul>
       )}
-      <UndrawnRows rows={section.undrawn} />
+      <UndrawnRows rows={section.undrawn} others={section.owners.length > 0} />
     </>
   )
 }

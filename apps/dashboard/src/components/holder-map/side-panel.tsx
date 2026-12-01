@@ -27,6 +27,7 @@ import type { CustodianBook, FocusView, MapHolder } from "@/lib/holder-map"
 import type { MapCustodian } from "@/lib/holder-map-graph"
 import { nodeId } from "@/lib/holder-map-ids"
 import { dayDateLabel } from "@/lib/stock-page-display"
+import { isOneWord } from "@/domain/holdings"
 import type { HolderMapOffList } from "@/server/holdings/holder-map-schema"
 
 import { Band, BandTiles, periodLabel } from "./ladder"
@@ -58,6 +59,22 @@ const kindLabel = (focus: FocusView) =>
             : `Custodian · ${focus.broker}`
       )
 
+// What the register reports say of a holder focus that nothing lists.
+//
+// Decision: a one-word reported beneficial owner is matched within its stock
+// (apps/dashboard/docs/adr/0155-a-one-word-reported-beneficial-owner-is-matched-within-its-stock.md)
+const unreportedText = Effect.fnUntraced(function* ({
+  key,
+  of,
+  title,
+}: FocusView & { readonly kind: "holder" }) {
+  if (of !== undefined)
+    return `${of}'s newest register report by then doesn't name it as a beneficial owner. Search another stock or holder.`
+  return (yield* isOneWord(key))
+    ? `a register report's one-word name is matched within its own stock alone. Search for ${title} to find each stock whose report names one.`
+    : "no stock's newest register report by then names it as a beneficial owner. Search another stock or holder."
+})
+
 // A focus with nothing to draw: a stock with no holders, a holder with no
 // stocks, a custodian holding for no one.
 const emptyText = Effect.fnUntraced(function* (
@@ -70,11 +87,25 @@ const emptyText = Effect.fnUntraced(function* (
       title: `Nothing held through ${focus.title}${on}`,
       description: `No securities account on the day's above-5% report is at ${focus.title}. Search a stock or holder, or pick another day.`,
     }
-  return {
-    title: `${focus.kind === "stock" ? "No holders of" : "No stocks held by"} ${focus.title}${on}`,
-    description: `Neither the day's above-5% report nor the month's above-1% report lists ${focus.title}${focus.kind === "holder" ? ", and no register report published by then names it as a beneficial owner" : ""}. ${focus.kind === "stock" ? "Check the code, or search another stock." : "Search another stock or holder."}`,
-  }
+  const missing = `Neither the day's above-5% report nor the month's above-1% report lists ${focus.title}`
+  return focus.kind === "stock"
+    ? {
+        title: `No holders of ${focus.title}${on}`,
+        description: `${missing}. Check the code, or search another stock.`,
+      }
+    : {
+        title: `No stocks held by ${focus.title}${on}`,
+        description: `${missing}, and ${yield* unreportedText(focus)}`,
+      }
 })
+
+// The focus has nothing of a band, but what a register report says of it.
+const isReported = (focus: FocusView) =>
+  Effect.succeed(
+    focus.kind === "stock"
+      ? focus.owners !== undefined
+      : focus.reported.length > 0
+  )
 
 function Nothing({
   focus,
@@ -83,11 +114,12 @@ function Nothing({
   focus: FocusView
   day: WibDate | undefined
 }) {
-  // An owner with no holding has its map, of the stocks that report it.
-  if (focus.kind === "holder" && focus.reported.length > 0)
+  // The rest of the panel says what it has: an owner's stocks, or a stock's
+  // owners.
+  if (Effect.runSync(isReported(focus)))
     return (
       <p className="text-[13px] text-muted-foreground">
-        {`No stock held at 1% or more${day === undefined ? "" : ` on ${Effect.runSync(dayDateLabel(day))}`}.`}
+        {`No ${focus.kind === "stock" ? "holder" : "stock held"} at 1% or more${day === undefined ? "" : ` on ${Effect.runSync(dayDateLabel(day))}`}.`}
       </p>
     )
   const { title, description } = Effect.runSync(emptyText(focus, day))
