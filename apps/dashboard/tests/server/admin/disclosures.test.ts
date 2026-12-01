@@ -243,6 +243,106 @@ describe("the Disclosures admin page", () => {
     }).pipe(Effect.provide(layer))
   })
 
+  it.effect("shows the runs started in the last 7 WIB days", () => {
+    const { layer, mails, db } = archive()
+    return Effect.gen(function* () {
+      // 00:30 WIB on 26 November: the 7 days start on the 20th in WIB.
+      yield* TestClock.setTime(Date.parse("2026-11-25T17:30:00.000Z"))
+      const seeded = (id: string, startedAt: string) =>
+        seedRun(db, DISCLOSURE_RUN, {
+          ...PARTIAL,
+          id: RunId.make(id),
+          startedAt,
+        })
+      seeded("cron-2026-11-19T1645", "2026-11-19T16:45:00.000Z")
+      seeded("cron-2026-11-19T1700", "2026-11-19T17:00:00.000Z")
+      seeded("cron-2026-11-25T1715", "2026-11-25T17:15:00.000Z")
+      const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+
+      const { recentRuns } = yield* disclosureArchivePage(headers(cookie))
+
+      assert.deepStrictEqual(
+        recentRuns.map(({ id }) => id),
+        [RunId.make("cron-2026-11-25T1715"), RunId.make("cron-2026-11-19T1700")]
+      )
+    }).pipe(Effect.provide(layer))
+  })
+
+  it.effect(
+    "counts each recent day's disclosures and stored attachments",
+    () => {
+      const { layer, mails, db } = archive()
+      return Effect.gen(function* () {
+        // 00:30 WIB on 26 November.
+        yield* TestClock.setTime(Date.parse("2026-11-25T17:30:00.000Z"))
+        // The day before the recent ones, and the one after today.
+        seedAttachment(db, "20261119235959-A/1", "/a.pdf", { stored: true })
+        seedAttachment(db, "20261127000000-A/2", "/b.pdf", { stored: true })
+        seedAttachment(db, "20261120000000-B/1", "/c.pdf", { stored: true })
+        seedAttachment(db, "20261126001000-C/1", "/d.pdf", { stored: true })
+        seedAttachment(db, "20261126001000-C/1", "/e.pdf", { stored: true })
+        seedAttachment(db, "20261126001000-C/1", "/f.pdf", { stored: false })
+        seedAttachment(db, "20261126002000-C/2", "/g.pdf", { stored: true })
+        // C/2's English version is the same disclosure, and C/3 has no file.
+        for (const [key, language] of [
+          ["20261126002000-C/2", "en"],
+          ["20261126002500-C/3", "id"],
+        ])
+          db.database
+            .prepare(
+              "INSERT INTO disclosure_version " +
+                "(disclosure_key, language, day, object_key, stored_at) " +
+                "VALUES (?, ?, '2026-11-26', 'x', 'y')"
+            )
+            .run(String(key), String(language))
+        const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+
+        const { recentDays } = yield* disclosureArchivePage(headers(cookie))
+
+        assert.deepStrictEqual(recentDays, [
+          { date: WibDate.make("2026-11-20"), disclosures: 1, stored: 1 },
+          { date: WibDate.make("2026-11-26"), disclosures: 3, stored: 3 },
+        ])
+      }).pipe(Effect.provide(layer))
+    }
+  )
+
+  it.effect(
+    "reads ArchiveDb in one batch, and of the whole history's index only the recent days' rows",
+    () => {
+      const { layer, mails, db } = archive()
+      return Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2026-11-26T04:00:00.000Z"))
+        seedHistory(db, "2026-11-26")
+        // Past the cutover import, as a stage that has run is.
+        seedRun(db, DISCLOSURE_RUN, PARTIAL, { latest: true })
+        const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+        const before = db.batches
+        const sent = db.statements.length
+
+        const { recentDays } = yield* disclosureArchivePage(headers(cookie))
+
+        assert.strictEqual(db.batches - before, 1)
+        assert.lengthOf(recentDays, 7)
+        for (const { sql, params } of db.statements.slice(sent)) {
+          const plan = db.database
+            .prepare(`EXPLAIN QUERY PLAN ${sql}`)
+            .all(...(params as Array<string | number>))
+            .map(({ detail }) => String(detail))
+          for (const step of plan)
+            // MIN reads the first entry of its index.
+            if (
+              /SCAN disclosure_(version|attachment)/.test(step) &&
+              !sql.includes("MIN(day)") &&
+              !step.includes("disclosure_attachment_unavailable")
+            )
+              assert.fail(`${sql}: ${step}`)
+        }
+      }).pipe(Effect.provide(layer))
+    },
+    { timeout: 60_000 }
+  )
+
   it.effect(
     "shows each day's coverage from IDX's first disclosure day, and the earliest day held",
     () => {

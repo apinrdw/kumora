@@ -3,12 +3,14 @@
 // recent runs its admin page reads in one ArchiveDb batch. Its bucket never
 // held run records, so the cutover import finds none and only marks the
 // kind imported.
-import { type DateTime, Effect } from "effect"
+import { wibDateAt, wibDayStart } from "@workspace/relay"
+import { DateTime, Effect } from "effect"
 
 import { recentRunsRead } from "../archive/history.ts"
 import { type ArchiveSource, type RunId, RUNS_PREFIX } from "../archive/run.ts"
 import { lastRunRead, scheduledRun, startRunOf } from "../archive/runs.ts"
 import { writeRunRow } from "../archive/run-rows.ts"
+import { recentFromOn } from "./coverage.ts"
 import {
   DisclosureRunResult,
   DisclosureRunSummary,
@@ -40,9 +42,18 @@ export const writeDisclosureRun = (result: DisclosureRunResult) =>
 // The last run, for the admin page: undefined before any run.
 export const lastDisclosureRun = lastRunRead(DISCLOSURE_RUNS)
 
-// The runs started in the 30 days to `now`, newest first.
-export const recentDisclosureRuns = (now: DateTime.Utc) =>
-  recentRunsRead(DISCLOSURE_RUNS, now)
+// The runs started on a recent day in WIB, newest first: about 670, with a
+// firing every 15 minutes.
+export const recentDisclosureRuns = Effect.fnUntraced(function* (
+  now: DateTime.Utc
+) {
+  const from = yield* recentFromOn(yield* wibDateAt(now))
+  return recentRunsRead(
+    DISCLOSURE_RUNS,
+    now,
+    DateTime.toEpochMillis(yield* wibDayStart(from))
+  )
+})
 
 export const startDisclosureRun = (id: RunId, trigger: DisclosureTrigger) =>
   startRunOf(DISCLOSURE_RUNS, id, trigger)

@@ -17,9 +17,11 @@ export const DISCLOSURE_CRON = `*/${EVERY_MINUTES} * * * *`
 // How the admin page words when the cron fires.
 export const DISCLOSURE_EVERY = `every ${EVERY_MINUTES} minutes`
 
-const EVERY_MS = EVERY_MINUTES * 60 * 1000
+export const DISCLOSURE_EVERY_MS = EVERY_MINUTES * 60 * 1000
 
 // The cron's first firing after `now`.
 export const nextDisclosureRun = Effect.fnUntraced(function* (now: Date) {
-  return new Date((Math.floor(now.getTime() / EVERY_MS) + 1) * EVERY_MS)
+  return new Date(
+    (Math.floor(now.getTime() / DISCLOSURE_EVERY_MS) + 1) * DISCLOSURE_EVERY_MS
+  )
 })

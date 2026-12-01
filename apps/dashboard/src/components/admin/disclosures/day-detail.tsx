@@ -175,14 +175,17 @@ function Detail({ detail }: { detail: DisclosureDayDetail }) {
 /**
  * One disclosure day in full, read with `readDay`: its state, what it holds,
  * waits for and lacks. `readAt`, when the page's own data was read, reads it
- * again as it changes. Give it the day as its key.
+ * again as it changes. Give it the day as its key, and the `heading` level
+ * that follows where it opens.
  */
 export function DisclosureDayDetailPanel({
   day,
+  heading: Heading = "h5",
   readAt,
   readDay,
 }: {
   day: WibDate
+  heading?: "h4" | "h5"
   readAt: string
   readDay: ReadDisclosureDay
 }) {
@@ -190,9 +193,9 @@ export function DisclosureDayDetailPanel({
   const { detail, failed, again } = useDay(day, readAt, readDay)
   return (
     <section aria-labelledby={id} className="flex min-w-0 flex-col gap-3">
-      <h5 id={id} className="text-[15px] leading-[22px] font-semibold">
+      <Heading id={id} className="text-[15px] leading-[22px] font-semibold">
         {Effect.runSync(disclosureDayName(day))}
-      </h5>
+      </Heading>
       {failed && (
         <div
           role="alert"

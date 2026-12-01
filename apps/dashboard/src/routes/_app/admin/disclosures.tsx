@@ -8,6 +8,7 @@ import {
 } from "@/components/admin/disclosures/all-days-card"
 import { DisclosureBackfillCard } from "@/components/admin/disclosures/backfill-card"
 import { DisclosureLastRunCard } from "@/components/admin/disclosures/last-run-card"
+import { DisclosureRecentDaysCard } from "@/components/admin/disclosures/recent-days-card"
 import { DisclosureRecentRunsCard } from "@/components/admin/disclosures/recent-runs-card"
 import { DisclosureUnavailableCard } from "@/components/admin/disclosures/unavailable-card"
 import { disclosureDayFn } from "@/server/admin/disclosure-days.functions"
@@ -29,8 +30,15 @@ const readDay: ReadDisclosureDay = (day) =>
   loadServerFn(() => disclosureDayFn({ data: { day } }))
 
 function DisclosuresPage() {
-  const { coverage, lastRun, nextRun, now, recentRuns, unavailable } =
-    Route.useLoaderData()
+  const {
+    coverage,
+    lastRun,
+    nextRun,
+    now,
+    recentDays,
+    recentRuns,
+    unavailable,
+  } = Route.useLoaderData()
   return (
     <div className="flex flex-col gap-6 py-6">
       <header className="flex flex-col gap-1">
@@ -46,6 +54,13 @@ function DisclosuresPage() {
       </header>
       <DisclosureLastRunCard lastRun={lastRun} nextRun={nextRun} now={now} />
       <DisclosureBackfillCard coverage={coverage} />
+      <DisclosureRecentDaysCard
+        coverage={coverage}
+        days={recentDays}
+        runs={recentRuns}
+        readAt={now}
+        readDay={readDay}
+      />
       <DisclosureAllDaysCard
         coverage={coverage}
         readAt={now}
