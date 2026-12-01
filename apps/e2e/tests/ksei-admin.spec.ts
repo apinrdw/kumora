@@ -99,6 +99,8 @@ const runAgo = (ago: number, run: Partial<SeededKseiRun>): SeededKseiRun => {
 const archiveJob = (page: Page) =>
   page.getByRole("region", { name: "Archive run", exact: true })
 
+const dayLog = (page: Page) => page.getByRole("region", { name: "Day log" })
+
 const parseJob = (page: Page) =>
   page.getByRole("region", { name: "Parse run", exact: true })
 
@@ -312,6 +314,99 @@ test.describe.serial("an admin's KSEI archive", () => {
     expect(wide.height).toBeGreaterThan(desktop.height)
   })
 
+  test("from 2000px the day log is beside the jobs and the wall, 2:1 from 3200px", async ({
+    page,
+  }) => {
+    const footer = page.getByText(/^The archive holds \d+ reports/)
+    const boxes = async () => {
+      const [job, months, log, end] = await Promise.all(
+        [
+          page.getByRole("region", { name: "Jobs" }),
+          wall(page),
+          dayLog(page),
+          footer,
+        ].map((each) => each.boundingBox())
+      )
+      if (!job || !months || !log || !end)
+        throw new Error("the page is not shown")
+      return { job, months, log, end }
+    }
+    const under = (
+      above: { y: number; height: number },
+      below: { y: number }
+    ) => expect(below.y).toBeGreaterThanOrEqual(above.y + above.height)
+    // The log's own height is the page's to scroll, and nothing scrolls
+    // sideways.
+    const scrollsAsOne = async () => {
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= window.innerWidth
+        )
+      ).toBe(true)
+      expect(
+        await dayLog(page).evaluate(
+          (log) =>
+            [log, ...log.querySelectorAll("*")].filter((each) =>
+              /auto|scroll/.test(getComputedStyle(each).overflowY)
+            ).length
+        )
+      ).toBe(0)
+    }
+    const keepsTabOrder = async () => {
+      await parseJob(page)
+        .getByRole("button", { name: "Parse now Parse run" })
+        .focus()
+      await page.keyboard.press("Tab")
+      await expect(month(page, lastEnded())).toBeFocused()
+      await page.keyboard.press("Tab")
+      await expect(deepBackfill(page)).toBeFocused()
+      await page.keyboard.press("Tab")
+      await expect(
+        dayLog(page).getByRole("button", { name: "All", exact: true })
+      ).toBeFocused()
+    }
+
+    await page.setViewportSize({ width: 1999, height: 1200 })
+    await page.goto(KSEI)
+    await expect(
+      dayLog(page).getByRole("button", { name: "All", exact: true })
+    ).toBeEnabled()
+    for (const width of [390, 1024, 1440, 1999]) {
+      await page.setViewportSize({ width, height: 1200 })
+      const { job, months, log, end } = await boxes()
+      under(job, months)
+      under(months, log)
+      under(log, end)
+      expect(log.x).toBe(months.x)
+      expect(log.width).toBe(months.width)
+      await scrollsAsOne()
+    }
+    await keepsTabOrder()
+
+    for (const [width, ratio] of [
+      [2000, 1.5],
+      [2560, 1.5],
+      [3199, 1.5],
+      [3200, 2],
+      [5120, 2],
+    ] as const) {
+      await page.setViewportSize({ width, height: 1200 })
+      const { job, months, log, end } = await boxes()
+      under(job, months)
+      expect(months.x).toBe(job.x)
+      // From the jobs' top edge, to the window's right edge.
+      expect(log.y).toBe(job.y)
+      expect(log.x).toBeGreaterThan(months.x + months.width)
+      expect(log.x + log.width).toBeGreaterThan(width - 40)
+      expect(months.width / log.width).toBeCloseTo(ratio, 1)
+      under(months, end)
+      under(log, end)
+      expect(end.x).toBe(job.x)
+      await scrollsAsOne()
+    }
+    await keepsTabOrder()
+  })
+
   test("a complete run shows in its job, and needs no attention for an MD5 that differs", async ({
     page,
   }) => {
@@ -447,6 +542,73 @@ test.describe.serial("an admin's KSEI archive", () => {
     await expect(deepBackfill(page)).toBeDisabled()
   })
 
+  test("the page follows a running run to its end, with what is open left open", async ({
+    page,
+  }) => {
+    const running = runAgo(0, {
+      finishedAt: null,
+      outcome: "running",
+      reportsAdded: 0,
+      newVersions: 0,
+      reportsChecked: 0,
+      md5Mismatches: [],
+    })
+    await seedLatestKseiRun(running)
+    await page.goto(KSEI)
+    const job = archiveJob(page)
+    await expect(job).toContainText("Running")
+    const september = month(page, "September 2025")
+    await expect(async () => {
+      await september.click()
+      await expect(september).toHaveAttribute("aria-pressed", "true", {
+        timeout: 500,
+      })
+    }).toPass()
+    const log = dayLog(page)
+    const notComplete = log.getByRole("button", { name: "Not complete" })
+    await notComplete.click()
+    const logged = log
+      .getByRole("button")
+      .filter({ has: page.locator(`time[datetime="${running.startedAt}"]`) })
+    await logged.press("Enter")
+    const detail = log.getByRole("region", {
+      name: `Archive run ${running.id} detail`,
+    })
+    await expect(detail).toContainText(/Counts\s*Recorded when it ends/)
+    // Its time so far goes up as the page refreshes.
+    const took = job.getByText(/^Running for/)
+    const before = await took.textContent()
+    await expect(took).not.toHaveText(before ?? "", { timeout: 15_000 })
+    await expect(logged).toBeFocused()
+
+    await seedLatestKseiRun({
+      ...running,
+      finishedAt: new Date(
+        Date.parse(running.startedAt) + 72_000
+      ).toISOString(),
+      outcome: "complete",
+      reportsAdded: 2,
+      reportsChecked: 70,
+    })
+    await expect(job).toContainText(/Complete.*70 checked/, {
+      timeout: 15_000,
+    })
+    await expect(
+      job.getByRole("button", { name: "Run now Archive run" })
+    ).toBeEnabled()
+    await expect(
+      page.getByRole("status").filter({
+        hasText: "Archive run ended, complete: Stored 2 reports.",
+      })
+    ).toHaveCount(1)
+    await expect(detail).toContainText(/Took\s*1 min 12 s/)
+    await expect(detail).toContainText(/Reports added\s*2/)
+    await expect(logged).toBeFocused()
+    await expect(logged).toBeInViewport()
+    await expect(notComplete).toHaveAttribute("aria-pressed", "true")
+    await expect(september).toHaveAttribute("aria-pressed", "true")
+  })
+
   test("the wall shows what the latest deep backfill looked for", async ({
     page,
   }) => {
@@ -523,14 +685,9 @@ test.describe.serial("an admin's KSEI archive", () => {
     await job.getByRole("button", { name: "Parse now Parse run" }).click()
     await expect(job).toContainText(/Started admin-\d+\./)
 
-    // The run ends on its own; the page shows it once reloaded.
-    await expect(async () => {
-      await page.reload()
-      await expect(job).toContainText("Complete", { timeout: 1000 })
-    }).toPass({ timeout: 30_000 })
-    await expect(page.getByRole("region", { name: "Day log" })).toContainText(
-      "Parsed 2 months"
-    )
+    // The run ends on its own, and the page follows it there.
+    await expect(job).toContainText("Complete", { timeout: 30_000 })
+    await expect(dayLog(page)).toContainText("Parsed 2 months")
     await expect(
       job.getByRole("button", { name: "Parse now Parse run" })
     ).toBeEnabled()
@@ -580,7 +737,7 @@ test.describe("an admin's KSEI archive history", () => {
       await seedKseiRun(run)
 
     await page.goto(KSEI)
-    const log = page.getByRole("region", { name: "Day log" })
+    const log = dayLog(page)
     const row = ({ startedAt }: { readonly startedAt: string }) =>
       log.getByRole("listitem").filter({
         has: page.locator(`time[datetime="${startedAt}"]`),
