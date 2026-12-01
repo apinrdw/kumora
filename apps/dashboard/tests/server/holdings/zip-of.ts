@@ -9,11 +9,13 @@ const deflated = (bytes: Uint8Array<ArrayBuffer>) =>
     ).bytes()
   )
 
-// An entry's name, its deflated data, and the bytes that inflates to.
-type DeflatedFile = readonly [
+// An entry's name, its data as the zip holds it, the bytes that is inflated,
+// and its method: 8 for deflated, unless given, or 0 for stored.
+type RawFile = readonly [
   name: string | Uint8Array,
   data: Uint8Array,
   size: number,
+  method?: 0 | 8,
 ]
 
 // A zip of each `[name, bytes]` entry, deflated, in order. A name given as
@@ -23,22 +25,18 @@ export const zipOf = (
 ) =>
   Effect.flatMap(
     Effect.forEach(files, ([name, bytes]) =>
-      Effect.map(deflated(bytes), (data): DeflatedFile => [
-        name,
-        data,
-        bytes.length,
-      ])
+      Effect.map(deflated(bytes), (data): RawFile => [name, data, bytes.length])
     ),
-    zipOfDeflated
+    zipOfRaw
   )
 
-// A zip of entries already deflated, whatever their data is.
-export const zipOfDeflated = (files: ReadonlyArray<DeflatedFile>) =>
+// A zip of entries whose data is written as is.
+export const zipOfRaw = (files: ReadonlyArray<RawFile>) =>
   Effect.sync(() => {
     const locals: Array<Uint8Array> = []
     const centrals: Array<Uint8Array> = []
     let offset = 0
-    for (const [fileName, data, size] of files) {
+    for (const [fileName, data, size, method = 8] of files) {
       const name =
         typeof fileName === "string"
           ? new TextEncoder().encode(fileName)
@@ -46,7 +44,7 @@ export const zipOfDeflated = (files: ReadonlyArray<DeflatedFile>) =>
       const local = new Uint8Array(30 + name.length + data.length)
       const localView = new DataView(local.buffer)
       localView.setUint32(0, 0x04034b50, true)
-      localView.setUint16(8, 8, true)
+      localView.setUint16(8, method, true)
       localView.setUint32(18, data.length, true)
       localView.setUint32(22, size, true)
       localView.setUint16(26, name.length, true)
@@ -55,7 +53,7 @@ export const zipOfDeflated = (files: ReadonlyArray<DeflatedFile>) =>
       const central = new Uint8Array(46 + name.length)
       const centralView = new DataView(central.buffer)
       centralView.setUint32(0, 0x02014b50, true)
-      centralView.setUint16(10, 8, true)
+      centralView.setUint16(10, method, true)
       centralView.setUint32(20, data.length, true)
       centralView.setUint32(24, size, true)
       centralView.setUint16(28, name.length, true)

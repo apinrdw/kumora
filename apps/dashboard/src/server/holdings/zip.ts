@@ -75,7 +75,7 @@ const over = (name: string, maxBytes: number) =>
   unreadable(`${name} inflates past ${maxBytes} bytes`)
 
 // `raw` inflated, refused past `maxBytes`.
-// Decision: a report's parse is bounded to fit 48 MiB of the Worker's heap
+// Decision: node:zlib's output cap, as DecompressionStream takes uncounted memory
 // (apps/dashboard/docs/adr/0045-a-holdings-parse-fits-a-bounded-heap.md)
 const inflate = (raw: Uint8Array, name: string, maxBytes: number) =>
   Effect.try({
@@ -97,13 +97,12 @@ export const entryText = Effect.fnUntraced(function* (
   const entry = entries.get(name)
   if (entry === undefined) return yield* unreadable(`The file has no ${name}`)
   const raw = bytes.subarray(entry.offset, entry.offset + entry.size)
-  if (entry.method !== 0 && entry.method !== 8)
+  if (entry.method === 8)
+    return new TextDecoder().decode(yield* inflate(raw, name, maxBytes))
+  if (entry.method !== 0)
     return yield* unreadable(
       `${name} uses zip compression method ${entry.method}`
     )
-  if (entry.method === 0 && raw.length > maxBytes)
-    return yield* over(name, maxBytes)
-  return new TextDecoder().decode(
-    entry.method === 0 ? raw : yield* inflate(raw, name, maxBytes)
-  )
+  if (raw.length > maxBytes) return yield* over(name, maxBytes)
+  return new TextDecoder().decode(raw)
 })

@@ -1,6 +1,8 @@
 // What reading a zip entry takes of a process running workerd, which the
 // heap tests (bounded-heap.ts) can't see: they run in Node, and workerd may
 // inflate off the heap. Linux alone tells a process's peak (/proc).
+// Decision: node:zlib's output cap, as DecompressionStream takes uncounted memory
+// (apps/dashboard/docs/adr/0045-a-holdings-parse-fits-a-bounded-heap.md)
 import { constants, deflateRawSync } from "node:zlib"
 
 import { NodeServices } from "@effect/platform-node"
@@ -11,7 +13,7 @@ import { compatibilityDate } from "workerd"
 import { MAX_ENTRY_BYTES } from "@/server/holdings/zip"
 
 import { bundleWorker, freePort, serveWorkerd } from "../workerd"
-import { zipOfDeflated } from "./zip-of.ts"
+import { zipOfRaw } from "./zip-of.ts"
 
 const MIB = 1024 * 1024
 const NAME = "xl/worksheets/sheet1.xml"
@@ -28,7 +30,7 @@ const zipOfMib = (mib: number) => {
     ...Array.from({ length: mib }, () => chunk),
     last,
   ])
-  return zipOfDeflated([[NAME, data, mib * MIB]])
+  return zipOfRaw([[NAME, data, mib * MIB]])
 }
 
 const config = (
@@ -75,8 +77,8 @@ const readInWorkerd = Effect.fnUntraced(function* (
 layer(NodeServices.layer, { excludeTestServices: true })(
   "a zip entry in workerd",
   (it) => {
-    // 1,101 MiB with DecompressionStream, 73 with node:zlib's output cap, of
-    // which an idle workerd takes 52 (workerd 1.20261026.1, 2026-12-02).
+    // ADR 0045 has what each inflater took: 256 is well over one's peak and
+    // under the other's.
     it.effect(
       "that inflates to 1 GiB is refused before it takes 256 MiB",
       () =>

@@ -5,7 +5,7 @@ import { Effect } from "effect"
 
 import { entryText, MAX_ENTRY_BYTES, zipEntries } from "@/server/holdings/zip"
 
-import { zipOf, zipOfDeflated } from "./zip-of.ts"
+import { zipOf, zipOfRaw } from "./zip-of.ts"
 
 const NAME = "Balancepos20261030.txt"
 
@@ -40,20 +40,14 @@ describe("a zip entry", () => {
     })
   )
 
-  it.effect("cut short is refused as one that doesn't inflate", () =>
+  it.effect.each([
+    { shape: "cut short", data: DEFLATED.subarray(0, 5) },
+    { shape: "corrupt", data: new Uint8Array([0xff, 0xff, 0xff]) },
+    { shape: "empty", data: new Uint8Array(0) },
+  ])("whose deflated data is $shape is refused", ({ data }) =>
     Effect.gen(function* () {
       const error = yield* Effect.flip(
-        read(yield* zipOfDeflated([[NAME, DEFLATED.subarray(0, 5), 1000]]))
-      )
-      assert.strictEqual(error.message, `${NAME} doesn't inflate`)
-    })
-  )
-
-  it.effect("that is corrupt is refused as one that doesn't inflate", () =>
-    Effect.gen(function* () {
-      const corrupt = new Uint8Array([0xff, 0xff, 0xff])
-      const error = yield* Effect.flip(
-        read(yield* zipOfDeflated([[NAME, corrupt, 1000]]))
+        read(yield* zipOfRaw([[NAME, data, 1000]]))
       )
       assert.strictEqual(error.message, `${NAME} doesn't inflate`)
     })
@@ -62,18 +56,7 @@ describe("a zip entry", () => {
   it.effect("stored, not deflated, is refused past the largest size", () =>
     Effect.gen(function* () {
       const stored = (size: number) =>
-        Effect.map(
-          zipOfDeflated([[NAME, new Uint8Array(size).fill(0x20), size]]),
-          (zip) => {
-            // The method in the directory's one entry, before the 22-byte end.
-            new DataView(zip.buffer).setUint16(
-              zip.length - 22 - 46 - NAME.length + 10,
-              0,
-              true
-            )
-            return zip
-          }
-        )
+        zipOfRaw([[NAME, new Uint8Array(size).fill(0x20), size, 0]])
       const whole = yield* read(yield* stored(MAX_ENTRY_BYTES))
       assert.strictEqual(whole.length, MAX_ENTRY_BYTES)
       const error = yield* Effect.flip(read(yield* stored(MAX_ENTRY_BYTES + 1)))
