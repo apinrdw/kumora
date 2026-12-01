@@ -8,7 +8,7 @@ import {
   authorizeArchive,
   importingAsConflict,
 } from "@/server/admin/archive-access"
-import { parseNow } from "@/server/admin/parse-now"
+import { parseNow } from "@/server/admin/start-now"
 import { timePart } from "@/server/admin/part-timing"
 import { readPage } from "@/server/archive/page-read"
 import { registerReportCoverage } from "@/server/register-reports/coverage"

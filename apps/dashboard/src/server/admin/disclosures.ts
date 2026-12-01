@@ -2,7 +2,6 @@
 // disclosure run, Run now, the recent runs, the coverage by disclosure day
 // and the unavailable attachments (spec apinrdw/kumora#715, tickets #716,
 // #718 and #719).
-import { Conflict } from "@workspace/server"
 import { DateTime, Effect } from "effect"
 
 import type { FileRoutesByFullPath } from "@/routeTree.gen"
@@ -11,6 +10,7 @@ import {
   importingAsConflict,
 } from "@/server/admin/archive-access"
 import { timePart } from "@/server/admin/part-timing"
+import { startNow } from "@/server/admin/start-now"
 import { readPage } from "@/server/archive/page-read"
 import { disclosureCoverage } from "@/server/disclosures/coverage"
 import { unavailableAttachmentsRead } from "@/server/disclosures/disclosure-index"
@@ -66,18 +66,8 @@ export const runDisclosuresNow = Effect.fn("runDisclosuresNow")(function* (
     "admin.run-disclosure-archive",
     DISCLOSURES_PATH
   )
-  const id = yield* disclosureRunIdAt(
-    "admin",
-    DateTime.toEpochMillis(yield* DateTime.now)
+  return yield* startNow(
+    { runIdAt: disclosureRunIdAt, start: startDisclosureRun },
+    "admin"
   )
-  // The same words as the other archives' Run now refusal and the badge in
-  // components/admin/archive/last-run-card.tsx.
-  const refused = () =>
-    Effect.fail(new Conflict({ message: "A run is in progress." }))
-  // DuplicateRunId: another start in the same millisecond took the id.
-  yield* startDisclosureRun(id, "admin").pipe(
-    Effect.catchTags({ RunInProgress: refused, DuplicateRunId: refused }),
-    importingAsConflict
-  )
-  return { id }
 })

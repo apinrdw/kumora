@@ -4,7 +4,6 @@
 // profile snapshot run (profile-snapshots.ts has its Run now), the recent
 // runs and the archive totals (spec apinrdw/kumora#303, "The admin page",
 // #402, "Admin", #458, #479, "Admin", and #673, "Admin").
-import { Conflict } from "@workspace/server"
 import { DateTime, Effect } from "effect"
 
 import type { FileRoutesByFullPath } from "@/routeTree.gen"
@@ -12,7 +11,7 @@ import {
   authorizeArchive,
   importingAsConflict,
 } from "@/server/admin/archive-access"
-import { parseNow } from "@/server/admin/parse-now"
+import { parseNow, startNow } from "@/server/admin/start-now"
 import { timePart } from "@/server/admin/part-timing"
 import { readPage } from "@/server/archive/page-read"
 import type { Action } from "@/server/auth/policy"
@@ -90,20 +89,7 @@ export const runArchiveNow = Effect.fn("runArchiveNow")(function* (
   headers: Headers
 ) {
   yield* authorize(headers, "admin.run-shareholding-archive")
-  const id = yield* runIdAt(
-    "admin",
-    DateTime.toEpochMillis(yield* DateTime.now)
-  )
-  // The same words as ksei.ts's Run now refusal and the badge in
-  // components/admin/archive/last-run-card.tsx.
-  const refused = () =>
-    Effect.fail(new Conflict({ message: "A run is in progress." }))
-  // DuplicateRunId: another Run now in the same millisecond took the id.
-  yield* startRun(id, "admin").pipe(
-    Effect.catchTags({ RunInProgress: refused, DuplicateRunId: refused }),
-    importingAsConflict
-  )
-  return { id }
+  return yield* startNow({ runIdAt, start: startRun }, "admin")
 })
 
 export const parseClassificationNow = Effect.fn("parseClassificationNow")(
