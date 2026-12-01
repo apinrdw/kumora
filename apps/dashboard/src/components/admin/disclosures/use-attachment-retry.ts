@@ -6,6 +6,7 @@ import { loadServerFn } from "@workspace/server/loader"
 import { Effect, Exit } from "effect"
 import { useEffect, useEffectEvent, useRef, useState } from "react"
 
+import { orSignInAgain } from "@/components/market-live/sign-in-again"
 import type {
   RetryOutcome,
   UnavailableAttachmentRef,
@@ -33,7 +34,7 @@ const failureOf = Effect.fnUntraced(function* (
 ) {
   const { disclosure, path } = attachment
   const exit = yield* Effect.exit(
-    loadServerFn(() => retry({ data: { disclosure, path } }))
+    orSignInAgain(loadServerFn(() => retry({ data: { disclosure, path } })))
   )
   return Exit.match(exit, {
     onSuccess: (outcome) =>

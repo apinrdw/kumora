@@ -24,6 +24,7 @@ import {
 import { KButton } from "@/components/k"
 import { BoundedRows, ROWS_SHOWN } from "@/components/k/bounded-rows"
 import { kFocus } from "@/components/k/styles"
+import { orSignInAgain } from "@/components/market-live/sign-in-again"
 import {
   announcedRun,
   type LoggedDisclosureRun,
@@ -78,7 +79,7 @@ function useOlderRead(recentFrom: WibDate, readOlder: ReadOlderRuns) {
   useEffect(() => {
     if (asked === 0) return
     const fiber = clientRuntime.runFork(
-      Effect.exit(readOlder()).pipe(
+      Effect.exit(orSignInAgain(readOlder())).pipe(
         Effect.map((exit) =>
           Exit.isSuccess(exit)
             ? onRead(exit.value)
