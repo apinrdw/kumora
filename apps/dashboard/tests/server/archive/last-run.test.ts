@@ -646,7 +646,7 @@ describe("the cutover import", () => {
   )
 
   it.effect(
-    "finishes across loads within one Worker invocation's limits, reading each R2 record once, at more runs than one invocation can import",
+    "finishes across loads within one Worker invocation's limits, reading each R2 record once a scan, at more runs than one invocation can import",
     () => {
       const archive = runStores()
       // 30 days of hourly cron runs and a Run now every 273 seconds, as many
@@ -713,10 +713,17 @@ describe("the cutover import", () => {
         for (const key of archive.bucket.gets)
           reads.set(key, (reads.get(key) ?? 0) + 1)
         reads.delete("runs/latest.json")
-        assert.deepStrictEqual(
-          [...reads].filter(([, count]) => count > 1),
-          []
+        // The reader scans read again each trigger's newest record and, past
+        // admin's, which no longer decodes, the batch of older ones.
+        const reread = [
+          ...ids.slice(0, 1),
+          ...ids.slice(-1 - RECORDS_AT_ONCE),
+        ].map((id) => `runs/${id}.json`)
+        assert.sameMembers(
+          [...reads].filter(([, count]) => count > 1).map(([key]) => key),
+          reread
         )
+        assert.isAtMost(Math.max(...reads.values()), 2)
         assert.strictEqual(reads.size, ids.length)
       })
     },
@@ -784,10 +791,10 @@ describe("the cutover import", () => {
         reads.delete("runs/latest.json")
         // Only what the slower load read was read twice, by it and by the
         // faster load: the batch it wrote, and the next, read before it was
-        // cut off.
+        // cut off. The newest run alone is read again, by the reader scan.
         assert.strictEqual(
           [...reads].filter(([, count]) => count > 1).length,
-          2 * RECORDS_AT_ONCE
+          2 * RECORDS_AT_ONCE + 1
         )
       }).pipe(provide(archive))
     }

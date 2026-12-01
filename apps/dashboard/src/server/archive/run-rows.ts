@@ -10,7 +10,7 @@ import { Effect, Option, Schema } from "effect"
 
 import type { Statement } from "../d1.ts"
 import { ArchiveDb } from "./archive-db.ts"
-import type { RunArchive, RunBase, RunKind } from "./run.ts"
+import type { RunArchive, RunBase, RunKind, RunOutcome } from "./run.ts"
 
 // The archive and run kind whose rows a statement reads.
 export interface ArchiveRunKind {
@@ -90,12 +90,23 @@ export const recentRunsStatement = (
   params: [...kindParams(kind), sinceMs],
 })
 
+const DONE = [
+  "complete",
+  "partial",
+] as const satisfies ReadonlyArray<RunOutcome>
+
+// Whether a run ended complete or partial. A source whose lastDoneStatement is
+// read has it as each trigger's reader past retention (run.ts).
+export const isDone = ({ outcome }: Pick<RunBase, "outcome">) =>
+  DONE.some((done) => done === outcome)
+
 // When the newest of the kind's runs to end complete or partial started, epoch
 // ms, however old: no row before any. Runs are never deleted.
 export const lastDoneStatement = (kind: ArchiveRunKind): Statement => ({
   sql:
     `SELECT started_at FROM run WHERE ${OF_KIND} ` +
-    "AND outcome IN ('complete', 'partial') ORDER BY started_at DESC LIMIT 1",
+    `AND outcome IN (${DONE.map((done) => `'${done}'`).join(", ")}) ` +
+    "ORDER BY started_at DESC LIMIT 1",
   params: kindParams(kind),
 })
 

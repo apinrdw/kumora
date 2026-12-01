@@ -13,7 +13,7 @@ import {
   scheduledRun,
   startRunOf,
 } from "../archive/runs.ts"
-import { lastDoneStatement, writeRunRow } from "../archive/run-rows.ts"
+import { isDone, lastDoneStatement, writeRunRow } from "../archive/run-rows.ts"
 import {
   ArchiveRunResult,
   ArchiveTrigger,
@@ -32,7 +32,8 @@ const SHAREHOLDING_RUNS = {
   result: ArchiveRunResult,
   summary: RunSummary,
   summaryCounts: { notStoredCount: "notStored" },
-  readersPastRetention: {},
+  // The newest run that read IDX's list, which listReadAt reads.
+  readersPastRetention: { cron: isDone, admin: isDone },
   running: runningResult,
 } satisfies ArchiveSource<ArchiveTrigger, RunSummary, ArchiveRunResult>
 
