@@ -9,9 +9,9 @@ import { Effect } from "effect"
 // 30 and 45). A run takes about 950 requests, at least 16 minutes.
 // stageCrons sets it on Production only, and runCron (../crons.ts) tells it
 // apart by this expression, which no other cron shares.
+// PROFILE_SNAPSHOT_EVERY and A_FIRING say the same time.
 // Decision: the owner accepted IDX terms-of-use exposure for its crons
 // (apps/dashboard/docs/adr/0009-the-owner-accepted-idx-s-terms-of-use-exposure.md)
-// PROFILE_SNAPSHOT_EVERY and A_FIRING say the same time.
 export const PROFILE_SNAPSHOT_CRON = "5 18 * * 6"
 
 // How the admin page words when the cron fires.
