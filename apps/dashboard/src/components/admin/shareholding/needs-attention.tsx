@@ -226,13 +226,14 @@ function MissedRunItem({
 }
 
 function LateReportsItem({ kind, reports }: Of<"LateReports">) {
-  const one = reports.length === 1
+  // True of one whose file a run couldn't store too, which IDX did publish.
+  const them = reports.length === 1 ? "it" : "them"
   return (
     <AttentionItem
       title={`${KIND_LABEL[kind]}: ${Effect.runSync(
         count(reports.length, "late report", "late reports")
       )}`}
-      meta={`IDX may not have published ${one ? "it" : "them"}. The archive runs since ${one ? "its deadline" : "their deadlines"} didn't find ${one ? "it" : "them"}.`}
+      meta={`The archive doesn't hold ${them}. IDX may not have published ${them}.`}
     >
       <AttentionRows label="Late reports" rows={reports} data>
         {({ date, deadline }) => (
