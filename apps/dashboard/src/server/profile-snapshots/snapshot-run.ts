@@ -34,6 +34,8 @@ type StepServices = ArchiveDb | HttpClient.HttpClient
 
 // The wait before every request, so also between one step's last and the
 // next step's first, and between a step's attempts.
+// Decision: the owner accepted IDX terms-of-use exposure for its crons
+// (apps/dashboard/docs/adr/0009-the-owner-accepted-idx-s-terms-of-use-exposure.md)
 const REQUEST_GAP = "1 second"
 
 // Companies one `read:` step reads: 38 steps for IDX's 950, 200 at

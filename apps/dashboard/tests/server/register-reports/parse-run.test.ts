@@ -216,7 +216,7 @@ describe("the register-report parse run", () => {
       assert.deepInclude(result, {
         outcome: "complete",
         reportsParsed: 2,
-        reportsPassed: 0,
+        reportsPassedOver: 0,
         reportsFailed: 0,
         failures: [],
         more: false,
@@ -370,14 +370,14 @@ describe("the register-report parse run", () => {
       assert.deepInclude(yield* w.parse, {
         outcome: "complete",
         reportsParsed: 0,
-        reportsPassed: 0,
+        reportsPassedOver: 0,
       })
       assert.deepStrictEqual(w.bucket.gets, [])
 
       w.bumpParser()
       assert.deepInclude(yield* w.parse, {
         reportsParsed: 1,
-        reportsPassed: 1,
+        reportsPassedOver: 1,
       })
       assert.deepInclude(w.reports()[0], { parser_version: 1 })
       assert.strictEqual(w.owners("BYAN").length, 1)
@@ -400,7 +400,7 @@ describe("the register-report parse run", () => {
       assert.deepInclude(result, {
         outcome: "complete",
         reportsParsed: 0,
-        reportsPassed: 2,
+        reportsPassedOver: 2,
       })
       assert.deepStrictEqual(w.reports(), [])
       assert.deepStrictEqual(
@@ -458,7 +458,7 @@ describe("the register-report parse run", () => {
       assert.deepInclude(result, {
         outcome: "complete",
         reportsParsed: 2,
-        reportsPassed: 3,
+        reportsPassedOver: 3,
         reportsFailed: 0,
       })
       assert.deepStrictEqual(
@@ -750,7 +750,7 @@ describe("a report the run can't parse", () => {
       yield* w.archive()
       assert.deepInclude(yield* w.parse, {
         reportsParsed: 1,
-        reportsPassed: 1,
+        reportsPassedOver: 1,
         reportsFailed: 0,
       })
       const held = w.owners("BBCA")
@@ -770,7 +770,7 @@ describe("a report the run can't parse", () => {
 
         assert.deepInclude(result, {
           outcome: "partial",
-          reportsPassed: 1,
+          reportsPassedOver: 1,
           reportsFailed: 1,
         })
         assert.deepStrictEqual(

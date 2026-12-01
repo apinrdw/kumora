@@ -1,12 +1,12 @@
 // What each parse cron firing runs (cron.ts): a classification parse run,
-// an investor-type parse run, an above-1% parse run and an above-5% parse
-// run, one a day of each, named after its scheduled date (UTC), unless one
-// of that kind is still in progress.
-// One cron starts all four kinds, not a cron each, and each kind
+// an investor-type parse run, an above-1% parse run, an above-5% parse run
+// and a register-report parse run, one a day of each, named after its
+// scheduled date (UTC), unless one of that kind is still in progress.
+// One cron starts all five kinds, not a cron each, and each kind
 // starts whether the others did or not: they read only R2, ArchiveDb and
 // HoldingsDb and write different tables, so none waits on another. The above-5% parse run
 // reads the investor-type holdings' listed shares as they stand when it
-// parses a day. See apinrdw/kumora#397, #473 and #673.
+// parses a day. See apinrdw/kumora#397, #473, #673 and #848.
 import { Effect, Result } from "effect"
 
 import { scheduledRegisterReportRun } from "../register-reports/runs.ts"

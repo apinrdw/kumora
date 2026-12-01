@@ -7,6 +7,8 @@ Sites:
 - `apps/dashboard/src/server/sectors/schedule.ts`
 - `apps/dashboard/src/server/special-board/schedule.ts`
 - `apps/dashboard/src/server/disclosures/schedule.ts`
+- `apps/dashboard/src/server/profile-snapshots/profile.ts`
 - `apps/dashboard/src/server/profile-snapshots/schedule.ts`
+- `apps/dashboard/src/server/profile-snapshots/snapshot-run.ts`
 
 Source: apinrdw/kumora#410, apinrdw/kumora#416, apinrdw/kumora#427, apinrdw/kumora#517, apinrdw/kumora#715, apinrdw/kumora#717, apinrdw/kumora#835, apinrdw/kumora#839

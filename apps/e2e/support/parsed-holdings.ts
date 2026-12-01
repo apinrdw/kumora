@@ -90,7 +90,7 @@ const ENDED: typeof RegisterReportResult.Encoded = {
   finishedAt: "2026-11-12T14:01:00.000Z",
   outcome: "complete",
   reportsParsed: 0,
-  reportsPassed: 0,
+  reportsPassedOver: 0,
   reportsFailed: 0,
   failures: [],
   more: false,

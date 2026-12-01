@@ -329,6 +329,7 @@ export type HolderKey = typeof HolderKey.Type
 
 // Whether a key is one word: a beneficial owner's is then matched within the
 // stock reporting it alone, since two people of one word are more likely two.
+// SEVERAL_WORDS (server/holdings/holder-map-reported.ts) says it in SQL.
 //
 // Decision: a one-word reported beneficial owner is matched within its stock
 // (apps/dashboard/docs/adr/0155-a-one-word-reported-beneficial-owner-is-matched-within-its-stock.md)

@@ -89,9 +89,13 @@ const refused = (message: string) =>
   Effect.succeed<ProfileRead>({ _tag: "Refused", message })
 
 // 403 and Too Many Requests refuse whatever their body.
+// Decision: the owner accepted IDX terms-of-use exposure for its crons
+// (apps/dashboard/docs/adr/0009-the-owner-accepted-idx-s-terms-of-use-exposure.md)
 const REFUSING = new Set([403, 429])
 
 // What Cloudflare's challenge page holds, whatever status it comes with.
+// Decision: the owner accepted IDX terms-of-use exposure for its crons
+// (apps/dashboard/docs/adr/0009-the-owner-accepted-idx-s-terms-of-use-exposure.md)
 const CHALLENGE = /just a moment|challenge-platform|cf-chl/i
 
 const kept = Effect.fnUntraced(function* (code: StockCode, text: string) {

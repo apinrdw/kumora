@@ -59,7 +59,7 @@ type Hideable = Pick<
   | "inside"
   | "origin"
   | "owner"
-  | "alone"
+  | "ownerOnly"
 >
 
 // The entries a node is hidden by (`hiddenBy`): none for the focus; an Off list
@@ -81,6 +81,8 @@ const filtersOf = Effect.fnUntraced(function* (
 
 // Whether any of a node's entries is hidden; on the Off list, all: an owner
 // that left is still an owner with the Off list hidden.
+// Decision: a reported beneficial owner's link carries no stake
+// (apps/dashboard/docs/adr/0153-a-reported-beneficial-owners-link-carries-no-stake.md)
 const hiddenBy = Effect.fnUntraced(function* (
   node: Hideable,
   hidden: ReadonlySet<Filter>
@@ -123,7 +125,7 @@ type Graph = Pick<MapGraph, "nodes" | "links">
 const ownersHideable = ({ nodes }: Pick<Graph, "nodes">) =>
   Effect.succeed(
     nodes.some(({ owner }) => owner !== undefined) &&
-      !nodes.some(({ focus, alone }) => focus && alone)
+      !nodes.some(({ focus, ownerOnly }) => focus && ownerOnly)
   )
 
 // `nodes` with no owner's mark or rows.

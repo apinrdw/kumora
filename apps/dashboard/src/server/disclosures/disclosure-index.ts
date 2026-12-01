@@ -19,6 +19,7 @@ import {
 } from "./key.ts"
 import { FIELDS_FROM_DAY, UNAVAILABLE_AFTER } from "./disclosure-day.ts"
 import type { VersionContent, VersionFields } from "./listing.ts"
+import { REGISTER_REPORT_TITLE } from "./register-report-title.ts"
 
 // The most statements one batch sends: 10 chunks of at most 90,000 bytes.
 const STATEMENTS_A_BATCH = 10
@@ -198,14 +199,14 @@ export const fillFields = Effect.fnUntraced(function* (
   ])
 })
 
-// A version titled as a register report. The range takes in a correction,
-// `Laporan Bulanan Registrasi Pemegang Efek (KOREKSI)`. The index
+// A version titled as a register report, as isRegisterReportTitle says: the
+// range from its title to the next text of its length. The index
 // disclosure_version_register_report has the same terms
 // (archive-migrations/0010_disclosure_fields.sql).
 const IS_REGISTER_REPORT =
   "language = 'id' " +
-  "AND title >= 'Laporan Bulanan Registrasi Pemegang Efek' " +
-  "AND title < 'Laporan Bulanan Registrasi Pemegang Efel'"
+  `AND title >= '${REGISTER_REPORT_TITLE}' ` +
+  `AND title < '${REGISTER_REPORT_TITLE.replace(/k$/, "l")}'`
 
 // A stored register report's main attachment.
 const RegisterReportRow = Schema.Struct({
@@ -306,13 +307,6 @@ export const mainAttachmentsOf = (disclosures: ReadonlyArray<DisclosureKey>) =>
     [JSON.stringify(disclosures)],
     undefined
   )
-
-// Whether `title` is a register report's, as IS_REGISTER_REPORT says it.
-export const isRegisterReportTitle = Effect.fnUntraced(function* (
-  title: string
-) {
-  return title.startsWith("Laporan Bulanan Registrasi Pemegang Efek")
-})
 
 // How many versions of `day` `run` indexed, in either language: read from
 // the index, so a retried step counts what its first attempt indexed.

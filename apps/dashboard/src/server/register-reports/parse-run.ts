@@ -16,7 +16,6 @@ import { sha256Hex } from "../archive/hash.ts"
 import { type Run, runError } from "../archive/run.ts"
 import { FIELDS_FROM_DAY } from "../disclosures/disclosure-day.ts"
 import {
-  isRegisterReportTitle,
   mainAttachmentsOf,
   otherTitledReports,
   type RegisterReport,
@@ -24,6 +23,7 @@ import {
   REPORTS_A_PAGE,
 } from "../disclosures/disclosure-index.ts"
 import { type DisclosureKey, publishedAt } from "../disclosures/key.ts"
+import { isRegisterReportTitle } from "../disclosures/register-report-title.ts"
 import type { HoldingsDb } from "../holdings/db.ts"
 import { MAX_PDF_BYTES } from "../holdings/pdf.ts"
 import {
@@ -40,7 +40,7 @@ import { writeRegisterReportRun } from "./runs.ts"
 import {
   readCandidates,
   storeFailed,
-  storePassed,
+  storePassedOver,
   storeReport,
   wasParsed,
 } from "./store.ts"
@@ -162,12 +162,12 @@ const parseCandidate = Effect.fnUntraced(function* (
   if (read._tag === "Other") {
     if (yield* isRegisterReportTitle(candidate.title))
       return yield* unreadable("The file isn't headed as a register report")
-    yield* storePassed(candidate, "other", null, now)
-    return "passed" as const
+    yield* storePassedOver(candidate, "other", null, now)
+    return "passed over" as const
   }
   if (read._tag === "Early") {
-    yield* storePassed(candidate, "early", read.period, now)
-    return "passed" as const
+    yield* storePassedOver(candidate, "early", read.period, now)
+    return "passed over" as const
   }
   // A month in the future would stay the stock's newest.
   if (read.period > candidate.day.slice(0, 7))
@@ -224,8 +224,8 @@ const settleCandidate = Effect.fnUntraced(function* (
     Effect.catchTag("RegisterReportUnreadable", ({ message, period }) =>
       Effect.gen(function* () {
         if (!(yield* isKnownReport(candidate, period))) {
-          yield* storePassed(candidate, "other", null, now)
-          return "passed" as const
+          yield* storePassedOver(candidate, "other", null, now)
+          return "passed over" as const
         }
         yield* storeFailed(candidate, period, message, now)
         return {
@@ -241,7 +241,7 @@ const settleCandidate = Effect.fnUntraced(function* (
 // What a `parse:` step did.
 interface StepParsed {
   readonly parsed: number
-  readonly passed: number
+  readonly passedOver: number
   readonly failures: ReadonlyArray<ReportFailure>
 }
 
@@ -255,7 +255,7 @@ const parseReports = Effect.fnUntraced(function* (
   const settled = yield* Effect.forEach(candidates.values(), settleCandidate)
   return {
     parsed: settled.filter((each) => each === "parsed").length,
-    passed: settled.filter((each) => each === "passed").length,
+    passedOver: settled.filter((each) => each === "passed over").length,
     failures: settled.filter((each) => typeof each === "object"),
   } satisfies StepParsed
 })
@@ -269,7 +269,7 @@ const failedStep = Effect.fnUntraced(function* (
   const message = yield* runError(error)
   return {
     parsed: 0,
-    passed: 0,
+    passedOver: 0,
     failures: disclosures.map((disclosure) => ({
       disclosure,
       stockCode: null,
@@ -295,7 +295,10 @@ const summary = Effect.fnUntraced(function* (
     ...(yield* finishedResult(run)),
     outcome: failures.length === 0 ? "complete" : "partial",
     reportsParsed: steps.reduce((sum, { parsed }) => sum + parsed, 0),
-    reportsPassed: steps.reduce((sum, { passed }) => sum + passed, 0),
+    reportsPassedOver: steps.reduce(
+      (sum, { passedOver }) => sum + passedOver,
+      0
+    ),
     reportsFailed: failures.length,
     failures: failures.slice(0, MAX_FAILURES_SHOWN),
     more,

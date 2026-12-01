@@ -12,6 +12,7 @@ Sites:
 
 - `apps/dashboard/src/components/holder-map/owner-rows.tsx`
 - `apps/dashboard/src/lib/holder-map-band-figure.ts`
+- `apps/dashboard/src/lib/holder-map-filters.ts`
 - `apps/dashboard/src/lib/holder-map-graph.ts`
 - `apps/dashboard/src/server/holdings/holder-map-owners.ts`
 - `apps/dashboard/src/server/holdings/holder-map-schema.ts`

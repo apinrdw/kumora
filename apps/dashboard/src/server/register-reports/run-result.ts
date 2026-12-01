@@ -34,7 +34,7 @@ export const RegisterReportResult = Schema.Struct({
   reportsParsed: Schema.Number,
   // Register reports of a period before the beneficial-owner table's first,
   // and files under another title that aren't register reports.
-  reportsPassed: Schema.Number,
+  reportsPassedOver: Schema.Number,
   // Register reports that couldn't be parsed; any makes the run partial.
   reportsFailed: Schema.Number,
   // The first MAX_FAILURES_SHOWN of them.
@@ -69,7 +69,7 @@ export const runningRegisterReportResult = Effect.fnUntraced(function* (
     finishedAt: null,
     outcome: "running",
     reportsParsed: 0,
-    reportsPassed: 0,
+    reportsPassedOver: 0,
     reportsFailed: 0,
     failures: [],
     more: false,

@@ -97,11 +97,11 @@ export const ownersByKey = Effect.fnUntraced(function* (
 ) {
   const byKey = new Map<HolderKey, MapOwner & { rows: Array<OwnerRow> }>()
   for (const row of rows) {
-    const alone = !known.has(row.holder) && (yield* isOneWord(row.holder))
+    const within = !known.has(row.holder) && (yield* isOneWord(row.holder))
     const owner = byKey.get(row.holder) ?? {
       key: row.holder,
       name: row.name,
-      of: alone ? row.code : undefined,
+      of: within ? row.code : undefined,
       rows: [],
     }
     byKey.set(row.holder, owner)

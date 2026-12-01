@@ -9,7 +9,7 @@ import {
   RunArchiveButton,
 } from "@/components/admin/archive/last-run-card"
 import { Callout, Note } from "@/components/admin/archive/notes"
-import { count } from "@/lib/format"
+import { count, plain } from "@/lib/format"
 import { parseRegisterReportsNowFn } from "@/server/admin/register-reports.functions"
 import type { RunView } from "@/server/archive/run-view"
 import type { RegisterReportResult } from "@/server/register-reports/run-result"
@@ -39,7 +39,7 @@ function Detail({
           again only by a new parser version; one the run couldn't reach waits
           for the next.
           {failures.length < reportsFailed &&
-            ` The first ${failures.length.toLocaleString("en-US")}:`}
+            ` The first ${Effect.runSync(plain(failures.length))}:`}
           <CodeRows
             label="Reports not parsed"
             entries={failures.map(({ disclosure, stockCode, message }) => [
@@ -89,7 +89,7 @@ export function RegisterReportRunCard({
                 label: "Reports failed",
                 tone: "down",
               },
-              { value: result.reportsPassed, label: "Passed over" },
+              { value: result.reportsPassedOver, label: "Passed over" },
             ]
       }
       details={result === undefined ? null : <Detail result={result} />}

@@ -15,7 +15,7 @@ const PARTIAL = {
   finishedAt: "2026-11-13T14:06:30.000Z",
   outcome: "partial",
   reportsParsed: 940,
-  reportsPassed: 3,
+  reportsPassedOver: 3,
   reportsFailed: 2,
   failures: [
     {

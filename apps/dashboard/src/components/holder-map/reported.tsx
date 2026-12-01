@@ -1,12 +1,10 @@
 // The side panel's stocks that report a holder focus as a beneficial owner, or
 // a stock focus's owners (spec apinrdw/kumora#835, stories 9 and 10), each with
 // its report and the rows as printed: never a holding.
-import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 import type { ReactNode } from "react"
 
 import { BoundedRows } from "@/components/k/bounded-rows"
-import { kFocus } from "@/components/k/styles"
 import type { FocusView } from "@/lib/holder-map"
 import type { MapNode } from "@/lib/holder-map-graph"
 import { nodeId } from "@/lib/holder-map-ids"
@@ -15,8 +13,8 @@ import type { ReportedStock } from "@/lib/holder-map-reported"
 
 import { NodeRow } from "./node-row"
 import { OwnerRows } from "./owner-rows"
-import { reportLine } from "./owners"
 import { RefocusLink } from "./refocus-link"
+import { ReportLine } from "./report-line"
 
 const TITLE: Record<FocusView["kind"], string> = {
   stock: "Other stocks of its reported beneficial owners",
@@ -94,17 +92,10 @@ function Stock({
         <Rows key={owner.key} owner={owner} named={focus === "stock"} />
       ))}
       <div className="text-[12px] text-muted-foreground">
-        {Effect.runSync(reportLine(stock))}
-        {" · "}
-        <a
-          href={stock.url}
-          target="_blank"
-          rel="noreferrer"
-          aria-label={`${stock.code}'s PDF on IDX's site`}
-          className={cn("text-info", kFocus)}
-        >
-          PDF on IDX's site
-        </a>
+        <ReportLine
+          report={stock}
+          label={`${stock.code}'s PDF on IDX's site`}
+        />
       </div>
     </NodeRow>
   )

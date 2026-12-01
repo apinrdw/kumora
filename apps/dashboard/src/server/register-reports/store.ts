@@ -169,7 +169,7 @@ export const storeReport = Effect.fnUntraced(function* (
 
 // Records a candidate that isn't a report to parse, and drops the rows an
 // earlier parser version read from it.
-export const storePassed = Effect.fnUntraced(function* (
+export const storePassedOver = Effect.fnUntraced(function* (
   candidate: Candidate,
   outcome: Extract<ReadOutcome, "early" | "other">,
   period: Month | null,

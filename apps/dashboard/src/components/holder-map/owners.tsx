@@ -2,12 +2,10 @@
 // a stock's register report says, each person once with their rows as
 // printed, none summed, then the rows the map doesn't draw; and why one is
 // missing.
-import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 import type { ReactNode } from "react"
 
 import { BoundedRows } from "@/components/k/bounded-rows"
-import { kFocus } from "@/components/k/styles"
 import type { MapNode } from "@/lib/holder-map-graph"
 import { nodeId } from "@/lib/holder-map-ids"
 import {
@@ -15,19 +13,12 @@ import {
   ownerFocus,
   type OwnerSection,
 } from "@/lib/holder-map-owners"
-import { dayDateLabel, monthLabel } from "@/lib/stock-page-display"
 
 import { NodeRow } from "./node-row"
 import { OwnerRows } from "./owner-rows"
 import { RefocusLink } from "./refocus-link"
+import { ReportLine } from "./report-line"
 import { UndrawnRows } from "./undrawn-rows"
-
-export const reportLine = Effect.fnUntraced(function* ({
-  period,
-  published,
-}: Pick<OwnerSection, "period" | "published">) {
-  return `${yield* monthLabel(period)}'s register report, published ${yield* dayDateLabel(published)}`
-})
 
 export function Owners({
   section,
@@ -72,16 +63,7 @@ function Report({
   return (
     <>
       <p className="text-[13px] text-muted-foreground">
-        {Effect.runSync(reportLine(section))}
-        {" · "}
-        <a
-          href={section.url}
-          target="_blank"
-          rel="noreferrer"
-          className={cn("text-info", kFocus)}
-        >
-          PDF on IDX's site
-        </a>
+        <ReportLine report={section} />
       </p>
       {section.owners.length > 0 && (
         <ul

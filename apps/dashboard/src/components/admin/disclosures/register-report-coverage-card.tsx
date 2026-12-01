@@ -7,6 +7,7 @@ import { DateTime, Effect } from "effect"
 import { type ReactNode, useId } from "react"
 
 import { ArchiveCard } from "@/components/admin/archive/archive-card"
+import { plain } from "@/lib/format"
 import type { CoveredPeriod } from "@/server/register-reports/coverage"
 
 const MONTH = DateTime.formatIntl(
@@ -20,8 +21,6 @@ const MONTH = DateTime.formatIntl(
 // October 2026
 const monthName = (period: string) =>
   Effect.sync(() => MONTH(DateTime.makeUnsafe(`${period}-01T00:00:00Z`)))
-
-const plain = (n: number) => n.toLocaleString("en-US")
 
 function Count({
   value,
@@ -42,7 +41,7 @@ function Count({
           value !== null && value > 0 && tone
         )}
       >
-        {value === null ? "?" : plain(value)}
+        {value === null ? "?" : Effect.runSync(plain(value))}
       </b>{" "}
       <span className="text-secondary-text">{label}</span>
     </span>
@@ -112,7 +111,7 @@ function Period({ covered }: { covered: CoveredPeriod }) {
         />
       </summary>
       <div className="grid items-start gap-x-8 gap-y-5 border-t border-border px-4 py-4 @4xl:grid-cols-2 @7xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,2fr)]">
-        <List title={`Failed (${plain(failedCount)})`}>
+        <List title={`Failed (${Effect.runSync(plain(failedCount))})`}>
           {failed.length === 0 ? (
             <p className="text-secondary-text text-[13px]">None.</p>
           ) : (
@@ -137,7 +136,7 @@ function Period({ covered }: { covered: CoveredPeriod }) {
           </List>
         ) : (
           <List
-            title={`Missing (${plain(missing.length)} of ${plain(listed)} listed)`}
+            title={`Missing (${Effect.runSync(plain(missing.length))} of ${Effect.runSync(plain(listed))} listed)`}
           >
             {missing.length === 0 ? (
               <p className="text-secondary-text text-[13px]">None.</p>
@@ -146,7 +145,7 @@ function Period({ covered }: { covered: CoveredPeriod }) {
             )}
           </List>
         )}
-        <List wide title={`Parsed (${plain(parsed.length)})`}>
+        <List wide title={`Parsed (${Effect.runSync(plain(parsed.length))})`}>
           {parsed.length === 0 ? (
             <p className="text-secondary-text text-[13px]">None.</p>
           ) : (

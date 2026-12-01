@@ -112,7 +112,7 @@ describe("Holder map, a reported beneficial owner's focus", () => {
       // A map of its own, each stock a hop out with no stake.
       assert.deepInclude(nodeOf(focus, "holder:BUDI CONTOH"), {
         focus: true,
-        alone: true,
+        ownerOnly: true,
       })
       assert.deepInclude(nodeOf(focus, "stock:TRUE"), {
         band: undefined,
@@ -152,7 +152,7 @@ describe("Holder map, a reported beneficial owner's focus", () => {
         "holder:EDWIN SOERYADJAYA stock:TRUE",
       ])
       const head = nodeOf(focus, "holder:EDWIN SOERYADJAYA")
-      assert.isFalse(head?.alone)
+      assert.isFalse(head?.ownerOnly)
       assert.isDefined(head?.owner)
     })
   )

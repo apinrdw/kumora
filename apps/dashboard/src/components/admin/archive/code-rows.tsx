@@ -2,6 +2,8 @@
 // per label, so a bad run's thousands of codes make a few elements.
 import { Effect } from "effect"
 
+import { plain } from "@/lib/format"
+
 import { NoteItem, NoteList } from "./notes"
 
 // Codes a row shows before the rest, which a bad run can bring to thousands,
@@ -48,7 +50,7 @@ export function CodeRows({
             {rest.length > 0 && (
               <details>
                 <summary className="text-secondary-text w-fit cursor-pointer">
-                  and {rest.length.toLocaleString("en-US")} more
+                  and {Effect.runSync(plain(rest.length))} more
                 </summary>
                 <span className="font-data text-xs">{rest.join(", ")}</span>
               </details>

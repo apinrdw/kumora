@@ -39,7 +39,7 @@ import { Reported } from "./reported"
 // A holder focus, a reported beneficial owner's, or both's.
 const holderLabel = (focus: FocusView & { readonly kind: "holder" }) =>
   Effect.succeed(
-    focus.graph.nodes.some(({ focus: head, alone }) => head && alone)
+    focus.graph.nodes.some(({ focus: head, ownerOnly }) => head && ownerOnly)
       ? `Reported beneficial owner${focus.of === undefined ? "" : ` of ${focus.of}`}`
       : focus.reported.length > 0
         ? "Holder · reported beneficial owner"

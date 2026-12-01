@@ -100,7 +100,7 @@ export interface MapNode {
   // which a stock reports a holder focus; undefined on any other node.
   readonly owner: ReadonlyArray<OwnerRow> | undefined
   // A reported beneficial owner that is no holder, now or before.
-  readonly alone: boolean
+  readonly ownerOnly: boolean
   // The focus and its direct neighbours, labelled however many nodes are
   // drawn (map-scene.ts).
   readonly labelled: boolean
@@ -277,7 +277,7 @@ const bare = Effect.fnUntraced(function* (
     offList: false,
     move: undefined,
     owner: undefined,
-    alone: false,
+    ownerOnly: false,
     labelled: false,
     refocus,
   } satisfies MapNode as MapNode
@@ -639,7 +639,7 @@ const withOwners = Effect.fnUntraced(function* (
     const id = yield* nodeId("holder", owner.key)
     const known = byId.get(id) ?? {
       ...(yield* holderNode(owner.key, owner.name)),
-      alone: true,
+      ownerOnly: true,
       labelled: true,
       refocus: yield* ownerFocus(owner),
     }
@@ -680,7 +680,7 @@ const reportedHead = (
           owner: reported.flatMap(({ owners }) =>
             owners.flatMap(({ rows }) => rows)
           ),
-          alone: holdings.length === 0 && offList.length === 0,
+          ownerOnly: holdings.length === 0 && offList.length === 0,
         }
       : head
   )
@@ -789,10 +789,10 @@ export type MapKind = "stock" | "holder" | "owner" | "broker" | "custodian bank"
 export const mapKindOf = ({
   kind,
   inside,
-  alone,
-}: Pick<MapNode, "kind" | "inside" | "alone">) =>
+  ownerOnly,
+}: Pick<MapNode, "kind" | "inside" | "ownerOnly">) =>
   Effect.sync((): MapKind => {
     if (kind === "custodian")
       return inside === undefined ? "custodian bank" : "broker"
-    return alone ? "owner" : kind
+    return ownerOnly ? "owner" : kind
   })

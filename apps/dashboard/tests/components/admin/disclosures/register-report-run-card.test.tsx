@@ -15,7 +15,7 @@ const COMPLETE: RegisterReportResult = {
   finishedAt: "2026-12-01T14:06:30.000Z",
   outcome: "complete",
   reportsParsed: 1940,
-  reportsPassed: 4,
+  reportsPassedOver: 4,
   reportsFailed: 0,
   failures: [],
   more: false,

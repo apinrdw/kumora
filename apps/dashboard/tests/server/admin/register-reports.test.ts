@@ -62,7 +62,7 @@ const PARTIAL: RegisterReportResult = {
   finishedAt: "2026-11-30T14:06:00.000Z",
   outcome: "partial",
   reportsParsed: 940,
-  reportsPassed: 3,
+  reportsPassedOver: 3,
   reportsFailed: 1,
   failures: [
     {

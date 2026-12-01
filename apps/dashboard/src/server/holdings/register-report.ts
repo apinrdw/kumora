@@ -9,6 +9,7 @@ import { Effect, Schema } from "effect"
 
 import { Month } from "@/domain/holdings"
 
+import { REGISTER_REPORT_TITLE } from "../disclosures/register-report-title.ts"
 import { openPdf } from "./pdf.ts"
 import type { PdfPage, Rule, TextRun } from "./pdf-content.ts"
 
@@ -80,8 +81,9 @@ const MONTHS = [
 // The sentence only a register report holds, and its period: `… yang
 // berakhir pada akhir bulan Oktober - 2026`, or a day's date in forms before
 // April 2026. It can break over lines, or a page.
-const PERIOD =
-  /Laporan Bulanan Registrasi Pemegang Efek yang berakhir pada (?:akhir bulan |\d{1,2} )([A-Za-z]+) (?:- )?(\d{4})/
+const PERIOD = new RegExp(
+  `${REGISTER_REPORT_TITLE} yang berakhir pada (?:akhir bulan |\\d{1,2} )([A-Za-z]+) (?:- )?(\\d{4})`
+)
 
 // How much of a page's end a sentence broken over a page needs.
 const CARRIED = 300
