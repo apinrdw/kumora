@@ -1,0 +1,1516 @@
+<title>Shareholding Archive Redesign</title>
+<meta name="claude:viewport-fit-sides" content="cover" />
+<!-- PROTOTYPE, throwaway. Three structures for /admin/shareholding, at #a #b #c.
+     Sample data; actions are stubs. Never merge. -->
+<link
+  href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Manrope:wght@400;450;500;600;650;700;800&display=swap"
+  rel="stylesheet"
+/>
+<style>
+  /* VOICE work. IDEA the Night Desk's archive log. PICTURE the coverage grid of held and parsed dates.
+   COLOUR DESIGN.md tokens, dark only. TYPE Manrope + JetBrains Mono.
+   LAYOUT verdict first, then A kinds table, B list and detail, C day log. */
+  :root {
+    color-scheme: dark;
+    --canvas: #0b1421;
+    --side: #0e1a29;
+    --surface: #142234;
+    --raised: #1b2c40;
+    --sel: #173a43;
+    --line: #26394e;
+    --strong: #3e566b;
+    --t1: #edf4fb;
+    --t2: #b0c2d2;
+    --t3: #839aae;
+    --teal: #55d9c7;
+    --onteal: #09242a;
+    --up: #51dda2;
+    --down: #ff7987;
+    --warn: #f4c36e;
+    --info: #7dbcf5;
+    --mono: "JetBrains Mono", ui-monospace, monospace;
+  }
+  * {
+    box-sizing: border-box;
+    min-width: 0;
+  }
+  body {
+    background: var(--canvas);
+    color: var(--t1);
+    font:
+      14px/22px Manrope,
+      Arial,
+      sans-serif;
+    overflow-x: clip;
+    padding-bottom: 88px;
+    caret-color: var(--teal);
+  }
+  ::selection {
+    background: var(--sel);
+  }
+  h1,
+  h2,
+  h3,
+  h4,
+  p,
+  ul,
+  dl,
+  dd {
+    margin: 0;
+    padding: 0;
+  }
+  ul {
+    list-style: none;
+  }
+  button,
+  select {
+    font:
+      500 13px/18px Manrope,
+      Arial,
+      sans-serif;
+    color: inherit;
+  }
+  button {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--teal);
+    outline-offset: 2px;
+  }
+  .shell {
+    display: grid;
+    grid-template-columns: 200px minmax(0, 1fr);
+  }
+  .side {
+    background: var(--side);
+    border-right: 1px solid var(--line);
+    padding: 16px 10px;
+    min-height: 100vh;
+  }
+  .side b {
+    display: block;
+    font-weight: 800;
+    font-size: 15px;
+    padding: 0 8px 18px;
+  }
+  .side b i {
+    font-style: normal;
+    color: var(--teal);
+  }
+  .side small {
+    display: block;
+    color: var(--t3);
+    font-size: 11px;
+    padding: 8px;
+  }
+  .side span {
+    display: block;
+    padding: 8px;
+    border-radius: 6px;
+    color: var(--t2);
+    font-size: 13.5px;
+    line-height: 20px;
+  }
+  .side .on {
+    background: var(--sel);
+    color: var(--t1);
+    font-weight: 600;
+  }
+  .top {
+    height: 56px;
+    border-bottom: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 24px;
+    color: var(--t2);
+    font-size: 13px;
+  }
+  .top b {
+    color: var(--t1);
+    font-weight: 600;
+  }
+  main {
+    padding: 24px;
+    max-width: 1500px;
+  }
+  .num,
+  .mono {
+    font-variant-numeric: tabular-nums;
+  }
+  .mono {
+    font-family: var(--mono);
+    font-size: 12px;
+  }
+  h1 {
+    font-size: 24px;
+    line-height: 32px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+  h2 {
+    font-size: 15px;
+    line-height: 22px;
+    font-weight: 600;
+  }
+  h3 {
+    font-size: 14px;
+    line-height: 22px;
+    font-weight: 600;
+  }
+  .muted {
+    color: var(--t3);
+  }
+  .sec {
+    color: var(--t2);
+  }
+  .sm {
+    font-size: 13px;
+    line-height: 20px;
+  }
+  .xs {
+    font-size: 12px;
+    line-height: 18px;
+  }
+  .btn {
+    height: 32px;
+    padding: 0 12px;
+    border-radius: 6px;
+    border: 1px solid var(--strong);
+    background: var(--surface);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+    transition: background 0.15s;
+  }
+  .btn:hover {
+    background: var(--raised);
+  }
+  .btn:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  .btn.p {
+    background: var(--teal);
+    border-color: var(--teal);
+    color: var(--onteal);
+  }
+  .btn.p:hover {
+    background: #7be6d8;
+  }
+  .btn.g {
+    background: none;
+    border-color: transparent;
+    color: var(--t2);
+  }
+  .btn.g:hover {
+    background: var(--raised);
+    color: var(--t1);
+  }
+  svg.i {
+    width: 16px;
+    height: 16px;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    overflow: hidden;
+  }
+  .ph {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--line);
+  }
+  .st {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: 600;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  .st::before {
+    content: "";
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: currentColor;
+    flex: none;
+  }
+  .complete,
+  .Current {
+    color: var(--up);
+  }
+  .partial {
+    color: var(--warn);
+  }
+  .failed,
+  .late {
+    color: var(--down);
+  }
+  .running,
+  .Waiting {
+    color: var(--info);
+  }
+  .Needs {
+    color: var(--warn);
+  }
+  .none {
+    color: var(--t3);
+  }
+  .running::before {
+    animation: pl 1.4s infinite;
+  }
+  @keyframes pl {
+    50% {
+      opacity: 0.3;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * {
+      animation: none !important;
+      transition: none !important;
+    }
+  }
+  /* verdict */
+  .verdict {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 24px;
+    align-items: baseline;
+    margin: 20px 0 16px;
+  }
+  .verdict .big {
+    font-size: 20px;
+    line-height: 28px;
+    font-weight: 650;
+    display: inline-flex;
+    gap: 10px;
+    align-items: center;
+  }
+  .verdict .big::before {
+    content: "";
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+  .issues li {
+    display: grid;
+    grid-template-columns: 20px minmax(0, 1fr) auto;
+    gap: 4px 12px;
+    padding: 12px 16px;
+    border-top: 1px solid var(--line);
+    align-items: start;
+  }
+  .issues li:first-child {
+    border-top: 0;
+  }
+  .issues svg.i {
+    margin-top: 3px;
+  }
+  .issues code,
+  .k {
+    font-family: var(--mono);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+    color: var(--t2);
+  }
+  /* table */
+  .scroll {
+    overflow-x: auto;
+  }
+  table {
+    border-collapse: collapse;
+    width: 100%;
+  }
+  th {
+    font-weight: 450;
+    font-size: 12px;
+    color: var(--t3);
+    text-align: left;
+    height: 36px;
+    padding: 0 12px;
+    white-space: nowrap;
+  }
+  td {
+    padding: 12px;
+    border-top: 1px solid var(--line);
+    vertical-align: middle;
+    font-size: 13px;
+    line-height: 20px;
+  }
+  th:first-child,
+  td:first-child {
+    padding-left: 16px;
+  }
+  th:last-child,
+  td:last-child {
+    padding-right: 16px;
+  }
+  .r {
+    text-align: right;
+  }
+  tr.row:hover td {
+    background: color-mix(in srgb, var(--raised) 60%, transparent);
+  }
+  tr.open td {
+    background: var(--raised);
+  }
+  .tog {
+    background: none;
+    border: 0;
+    padding: 0;
+    font: 600 14px/20px Manrope;
+    text-align: left;
+    display: inline-flex;
+    gap: 8px;
+    align-items: center;
+  }
+  .tog svg {
+    transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
+    color: var(--t3);
+  }
+  .tog[aria-expanded="true"] svg {
+    transform: rotate(90deg);
+  }
+  td.x {
+    padding: 16px;
+    background: color-mix(in srgb, var(--canvas) 55%, var(--surface));
+  }
+  /* strip and grid */
+  .strip {
+    display: flex;
+    gap: 2px;
+  }
+  .strip i {
+    width: 7px;
+    height: 20px;
+    border-radius: 2px;
+  }
+  .m {
+    width: 18px;
+    height: 18px;
+    border-radius: 3px;
+    border: 1px solid;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    background: none;
+  }
+  .m svg {
+    width: 12px;
+    height: 12px;
+    stroke-width: 2.5;
+  }
+  .parsed {
+    border-color: color-mix(in srgb, var(--up) 70%, transparent);
+    background: color-mix(in srgb, var(--up) 25%, transparent);
+    color: var(--up);
+  }
+  .stale {
+    border-color: color-mix(in srgb, var(--warn) 70%, transparent);
+    background: color-mix(in srgb, var(--warn) 20%, transparent);
+    color: var(--warn);
+  }
+  .fail {
+    border-color: var(--down);
+    color: var(--down);
+  }
+  .notp {
+    border: 1px dashed var(--info);
+    color: var(--info);
+  }
+  .miss {
+    border-color: transparent;
+    color: var(--t3);
+  }
+  .lateM {
+    border-color: transparent;
+    color: var(--down);
+    background: color-mix(in srgb, var(--down) 16%, transparent);
+  }
+  .strip .parsed {
+    background: color-mix(in srgb, var(--up) 55%, transparent);
+  }
+  .strip .fail,
+  .strip .lateM {
+    background: var(--down);
+  }
+  .strip .notp {
+    border: 1px dashed var(--info);
+  }
+  .strip .miss {
+    background: var(--line);
+  }
+  button.m:hover {
+    background-color: color-mix(in srgb, currentColor 40%, transparent);
+  }
+  button.m[aria-pressed="true"] {
+    outline: 2px solid var(--t1);
+    outline-offset: 1px;
+  }
+  .grid {
+    border-collapse: separate;
+    border-spacing: 4px;
+    width: auto;
+  }
+  .grid th,
+  .grid td {
+    padding: 0;
+    border: 0;
+    height: auto;
+    background: none !important;
+  }
+  .grid thead th {
+    font: 500 11px/14px var(--mono);
+    text-align: center;
+    width: 18px;
+  }
+  .grid tbody th {
+    font: 500 11px/18px var(--mono);
+    padding-right: 8px;
+  }
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 16px;
+    font-size: 12px;
+    color: var(--t2);
+  }
+  .legend li {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+  }
+  .det {
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 12px 16px;
+    background: var(--surface);
+    margin-top: 12px;
+    max-width: 640px;
+  }
+  dl.f {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 2px 20px;
+    font-size: 13px;
+  }
+  dl.f dt {
+    color: var(--t2);
+  }
+  dl.f dd {
+    overflow-wrap: anywhere;
+  }
+  .stack {
+    display: grid;
+    gap: 20px;
+  }
+  .gap {
+    display: grid;
+    gap: 12px;
+  }
+  .seg {
+    display: inline-flex;
+    flex-wrap: wrap;
+    border: 1px solid var(--strong);
+    border-radius: 6px;
+    overflow: hidden;
+  }
+  .seg button {
+    border: 0;
+    background: none;
+    height: 30px;
+    padding: 0 10px;
+    color: var(--t2);
+  }
+  .seg button[aria-pressed="true"] {
+    background: var(--sel);
+    color: var(--t1);
+  }
+  .empty {
+    border: 1px dashed var(--strong);
+    border-radius: 6px;
+    padding: 20px;
+    text-align: center;
+    color: var(--t2);
+  }
+  /* B */
+  .md {
+    display: grid;
+    grid-template-columns: 300px minmax(0, 1fr);
+    align-items: start;
+  }
+  .md .list {
+    border-right: 1px solid var(--line);
+    align-self: stretch;
+  }
+  .pick {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 8px;
+    width: 100%;
+    text-align: left;
+    background: none;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    padding: 12px 16px;
+  }
+  .pick:hover {
+    background: var(--raised);
+  }
+  .pick[aria-current="true"] {
+    background: var(--sel);
+  }
+  .pick:focus-visible {
+    outline-offset: -2px;
+  }
+  .pick b {
+    font-weight: 600;
+    font-size: 14px;
+    line-height: 22px;
+  }
+  .pick span {
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--t2);
+    grid-column: 1;
+  }
+  .pick em {
+    font-style: normal;
+    grid-row: 1/3;
+    grid-column: 2;
+    align-self: center;
+  }
+  .pane {
+    padding: 20px;
+    display: grid;
+    gap: 20px;
+  }
+  .facts {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    border-block: 1px solid var(--line);
+  }
+  .facts div {
+    padding: 12px 16px;
+    border-left: 1px solid var(--line);
+  }
+  .facts div:first-child {
+    border: 0;
+    padding-left: 0;
+  }
+  .facts dt {
+    font-size: 12px;
+    color: var(--t2);
+  }
+  .facts dd {
+    font-size: 15px;
+    line-height: 24px;
+    font-weight: 600;
+  }
+  /* C */
+  .cols {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 400px;
+    gap: 24px;
+    align-items: start;
+  }
+  .day {
+    display: grid;
+    grid-template-columns: 104px minmax(0, 1fr);
+    border-top: 1px solid var(--line);
+    padding: 12px 16px;
+  }
+  .day:first-of-type {
+    border: 0;
+  }
+  .day h3 small {
+    display: block;
+    font-weight: 450;
+    color: var(--t3);
+    font-size: 12px;
+  }
+  .ev {
+    display: grid;
+    grid-template-columns: 52px 190px 92px minmax(0, 1fr);
+    gap: 0 12px;
+    padding: 5px 0;
+    font-size: 13px;
+    line-height: 20px;
+    width: 100%;
+    text-align: left;
+    background: none;
+    border: 0;
+    align-items: start;
+  }
+  button.ev:hover {
+    background: var(--raised);
+  }
+  .ev.next {
+    color: var(--t3);
+  }
+  .day.quiet {
+    padding-block: 6px;
+  }
+  .day.quiet .btn {
+    margin-block: 0;
+  }
+  .kc {
+    padding: 14px 16px;
+    border-top: 1px solid var(--line);
+  }
+  .kc:first-of-type {
+    border: 0;
+  }
+  .kc .h {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    align-items: center;
+  }
+  /* switcher */
+  .sw {
+    position: fixed;
+    left: 50%;
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    transform: translateX(-50%);
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    background: #f7f1d5;
+    color: #1b1a12;
+    border-radius: 999px;
+    padding: 6px 8px;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
+    z-index: 9;
+    max-width: calc(100vw - 24px);
+  }
+  .sw button {
+    border: 0;
+    background: #1b1a12;
+    color: #f7f1d5;
+    border-radius: 999px;
+    width: 32px;
+    height: 32px;
+    flex: none;
+  }
+  .sw select {
+    background: transparent;
+    border: 1px solid #1b1a12;
+    border-radius: 999px;
+    height: 32px;
+    padding: 0 8px;
+    max-width: 150px;
+  }
+  .sw option {
+    color: #111;
+    background: #fff;
+  }
+  .sw b {
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  @media (max-width: 1180px) {
+    .cols {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .ev {
+      grid-template-columns: 48px 160px 84px minmax(0, 1fr);
+    }
+  }
+  @media (max-width: 900px) {
+    .shell {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .side {
+      display: none;
+    }
+    .md {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .md .list {
+      border: 0;
+    }
+    .facts {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .facts div:nth-child(3) {
+      border-left: 0;
+      padding-left: 0;
+    }
+  }
+  @media (max-width: 600px) {
+    main {
+      padding: 16px;
+    }
+    .top {
+      padding: 0 16px;
+    }
+    .issues li {
+      grid-template-columns: 20px minmax(0, 1fr);
+    }
+    .issues li > .act {
+      grid-column: 2;
+    }
+    .day {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .ev {
+      grid-template-columns: 48px minmax(0, 1fr) auto;
+    }
+    .ev > :nth-child(4) {
+      grid-column: 2/4;
+    }
+    .kt thead {
+      display: none;
+    }
+    .kt tr.row {
+      display: grid;
+      padding: 10px 0;
+      border-top: 1px solid var(--line);
+    }
+    .kt tr.row td {
+      border: 0;
+      padding: 3px 16px;
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      text-align: right;
+    }
+    .kt tr.row td[data-l]::before {
+      content: attr(data-l);
+      color: var(--t3);
+    }
+    .strip i:nth-last-child(n + 16) {
+      display: none;
+    }
+  }
+</style>
+<div class="shell">
+  <aside class="side">
+    <b>KUMORA <i>Terminal</i></b
+    ><small>Market</small><span>Market Live</span><span>Holder moves</span
+    ><span>Stocks</span><small>Admin</small><span>Accounts</span
+    ><span class="on">Shareholding archive</span><span>KSEI archive</span
+    ><span>Disclosures</span>
+  </aside>
+  <div>
+    <div class="top">
+      <span>Admin / <b>Shareholding archive</b></span
+      ><span class="num" id="clock"></span>
+    </div>
+    <main id="app"></main>
+  </div>
+</div>
+<div class="sw" id="sw">
+  <button data-v="-1" aria-label="Previous variant">←</button><b id="vn"></b
+  ><button data-v="1" aria-label="Next variant">→</button
+  ><select id="sc" aria-label="Scenario">
+    <option value="waiting">Waiting</option>
+    <option value="attention">Needs attention</option>
+    <option value="current">Current</option>
+    <option value="running">Run in progress</option>
+    <option value="empty">Preview stage, empty</option>
+  </select>
+</div>
+<script>
+  {
+    const P = {
+      chev: '<path d="M9 6l6 6-6 6"/>',
+      play: '<path d="M7 4v16l13-8z"/>',
+      doc: '<path d="M14 3v5h5M6 3h8l5 5v13H6z"/><path d="M9 17v-4M12 17v-2M15 17v-6"/>',
+      alert: '<path d="M12 9v4M12 17h.01M4 20h16L12 4z"/>',
+      x: '<path d="M18 6L6 18M6 6l12 12"/>',
+      check: '<path d="M5 12l5 5L20 7"/>',
+      ref: '<path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/>',
+      clock: '<path d="M12 7v5l3 2"/><circle cx="12" cy="12" r="9"/>',
+      dash: '<path d="M7 12h10"/>',
+    }
+    const I = (n) =>
+      `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${P[n]}</svg>`
+    const MARK = {
+      parsed: ["Parsed", "check"],
+      stale: ["Stale", "ref"],
+      fail: ["Failed", "x"],
+      notp: ["Not parsed yet", null],
+      miss: ["Missing", "dash"],
+      lateM: ["Missing, late", "dash"],
+    }
+    const MN = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" "),
+      WD = "Sun Mon Tue Wed Thu Fri Sat".split(" ")
+    const iso = (d) => d.toISOString().slice(0, 10),
+      D = (s) => new Date(s + "T00:00:00Z"),
+      fd = (s) => {
+        const d = D(s)
+        return `${d.getUTCDate()} ${MN[d.getUTCMonth()]} ${d.getUTCFullYear()}`
+      },
+      fs = (s) => {
+        const d = D(s)
+        return `${WD[d.getUTCDay()]} ${d.getUTCDate()} ${MN[d.getUTCMonth()]}`
+      }
+    const HOL = new Set([
+      "2026-06-01",
+      "2026-06-16",
+      "2026-08-17",
+      "2026-08-25",
+    ])
+    const trading = (d) => d.getUTCDay() % 6 && !HOL.has(iso(d))
+    const VN = {
+      a: "A · Kinds table",
+      b: "B · List and detail",
+      c: "C · Day log",
+      d: "D · Kinds table + day log",
+    }
+    const S = {
+      v: location.hash.slice(1)[0] || "d",
+      sc: "waiting",
+      open: null,
+      cell: null,
+      run: null,
+      f: "all",
+      all: false,
+      pick: null,
+      live: {},
+    }
+    if (!VN[S.v]) S.v = "d"
+    const KL = {
+      "above-5": "Holders above 5%",
+      "above-1": "Holders above 1%",
+      "investor-type": "Holdings by investor type",
+      "investor-classification": "Holdings by investor classification",
+    }
+    const KS = {
+      "above-5": "Above-5% parse run",
+      "above-1": "Above-1% parse run",
+      "investor-type": "Investor-type parse run",
+      "investor-classification": "Classification parse run",
+      archive: "Archive run",
+    }
+    function model() {
+      const sc = S.sc,
+        E = sc === "empty",
+        now = sc === "current" ? "Tue 1 Dec 22:10" : "Tue 1 Dec 14:20"
+      const days = []
+      for (
+        let d = D("2026-05-29");
+        iso(d) <= "2026-11-30";
+        d = new Date(+d + 864e5)
+      )
+        if (trading(d)) {
+          const s = iso(d)
+          let st = "parsed"
+          if (sc === "attention" && s === "2026-11-24") st = "lateM"
+          if (s === "2026-11-30" && sc !== "current") st = "notp"
+          if (sc === "attention" && s === "2026-09-15") st = "stale"
+          days.push([s, st])
+        }
+      const months = (from, n, k) =>
+        Array.from({ length: n }, (_, i) => {
+          let d = new Date(Date.UTC(+from.slice(0, 4), +from.slice(5) + i, 0))
+          while (d.getUTCDay() % 6 === 0) d = new Date(+d - 864e5)
+          const last = i === n - 1
+          return [
+            iso(d),
+            sc === "attention" && k === "above-1" && last ? "fail" : "parsed",
+          ]
+        })
+      const cov = E
+        ? {
+            "above-5": [],
+            "above-1": [],
+            "investor-type": [],
+            "investor-classification": [],
+          }
+        : {
+            "above-5": days,
+            "above-1": months("2026-02", 9, "above-1"),
+            "investor-type": months("2025-11", 12),
+            "investor-classification": months("2026-03", 8),
+          }
+      const held = (k) =>
+        cov[k].filter((c) => c[1] !== "lateM" && c[1] !== "miss").length
+      const kinds = Object.keys(KL).map((k) => {
+        const c = cov[k],
+          bad = c.filter((x) => ["fail", "lateM"].includes(x[1])).length,
+          wait = c.filter((x) => ["notp", "stale"].includes(x[1])).length
+        const running = S.live[k] || (sc === "running" && k === "above-5")
+        return {
+          k,
+          label: KL[k],
+          cov: c,
+          held: held(k),
+          newest: c.filter((x) => x[1] !== "lateM").at(-1)?.[0],
+          bad,
+          wait,
+          daily: k === "above-5",
+          running,
+          next:
+            k === "above-5"
+              ? "1 Dec report due by Thu 3 Dec 20:00"
+              : "Nov report due by Mon 7 Dec 20:00",
+          last: E
+            ? null
+            : {
+                o: running
+                  ? "running"
+                  : bad && k === "above-1"
+                    ? "partial"
+                    : "complete",
+                t: running
+                  ? "now"
+                  : sc === "current"
+                    ? "1 Dec 21:00"
+                    : "30 Nov 21:00",
+              },
+        }
+      })
+      const total =
+        kinds.reduce((a, k) => a + k.held, 0) + (sc === "attention" ? 1 : 0)
+      const arch = E
+        ? null
+        : {
+            o: S.live.archive
+              ? "running"
+              : sc === "attention"
+                ? "partial"
+                : "complete",
+            t: sc === "current" ? "1 Dec 20:00" : "1 Dec 13:00",
+            added: sc === "current" ? 0 : 1,
+            nv: 0,
+            chk: 156,
+            ns: sc === "attention" ? 1 : 0,
+          }
+      const issues = []
+      if (sc === "attention") {
+        issues.push(
+          {
+            k: "archive",
+            ic: "alert",
+            c: "partial",
+            t: "1 report could not be stored",
+            d: "Archive run, 1 Dec 13:00. The 20:00 run retries it.",
+            code: "https://www.idx.co.id/Media/x7qp21ab/peng-2026-11-30-00128-lima-persen.xlsx",
+            a: "archive",
+          },
+          {
+            k: "archive",
+            ic: "alert",
+            c: "partial",
+            t: "IDX listed a report of an unknown kind",
+            d: "Archived under other. It needs a code change before it is parsed.",
+            code: "Laporan Kepemilikan Lainnya  /Media/k2m9/pengumuman-lain.xlsx",
+          },
+          {
+            k: "above-1",
+            ic: "x",
+            c: "failed",
+            t: "Holders above 1%: 30 Oct 2026 could not be parsed",
+            d: "It keeps its earlier parsed holdings; the 21:00 run tries again.",
+            code: "Header row 5 has no TOTAL_HOLDING_SHARES",
+            a: "above-1",
+          },
+          {
+            k: "above-5",
+            ic: "clock",
+            c: "late",
+            t: "Holders above 5%: 24 Nov 2026 is late",
+            d: "Due by the 20:00 archive run on Thu 26 Nov. IDX may not have published it.",
+          }
+        )
+      }
+      const runs = []
+      if (!E) {
+        for (let i = 0; i < 30; i++) {
+          const d = new Date(+D("2026-12-01") - i * 864e5),
+            s = iso(d),
+            prev = new Date(+d - 864e5),
+            add = trading(prev) ? 1 : 0
+          if (i > 0 || sc === "current") {
+            for (const k of Object.keys(KL))
+              runs.push({
+                d: s,
+                h: "21:00",
+                k,
+                o:
+                  sc === "attention" && k === "above-1" && i < 3
+                    ? "partial"
+                    : "complete",
+                txt:
+                  sc === "attention" && k === "above-1" && i < 3
+                    ? "30 Oct could not be parsed"
+                    : k === "above-5" && add
+                      ? `Parsed 1 day: ${fs(iso(prev))}`
+                      : "Nothing to parse",
+                id: `cron-${s}`,
+              })
+            runs.push({
+              d: s,
+              h: "20:00",
+              k: "archive",
+              o: "complete",
+              txt: "Nothing new",
+              id: `cron-${s}T13`,
+            })
+          }
+          const p0 = i === 0 && sc === "attention"
+          runs.push({
+            d: s,
+            h: "13:00",
+            k: "archive",
+            o: p0 ? "partial" : i === 9 ? "failed" : "complete",
+            txt: p0
+              ? "Stored 1 report, 1 not stored"
+              : i === 9
+                ? "IDX answered 403 for the list"
+                : add
+                  ? `Stored 1 report: above 5%, ${fs(iso(prev))}`
+                  : "Nothing new",
+            id: `cron-${s}T06`,
+          })
+        }
+        for (const k of Object.keys(KS))
+          if (S.live[k] || (sc === "running" && k === "above-5"))
+            runs.unshift({
+              d: "2026-12-01",
+              h: "14:19",
+              k,
+              o: "running",
+              txt: "Running for 48 s",
+              id: "admin-1796109540000",
+            })
+      }
+      const runN = runs.filter((r) => r.o === "running").length,
+        wait = kinds.reduce((a, k) => a + k.wait, 0)
+      const state = issues.length
+        ? "Needs attention"
+        : wait || runN
+          ? "Waiting"
+          : "Current"
+      const line = E
+        ? "This stage runs no schedule. Run now stores what IDX lists."
+        : state === "Current"
+          ? "Every due report is held and parsed."
+          : state === "Waiting"
+            ? runN
+              ? `${runs[0].k === "archive" ? "An archive run" : "A parse run"} is in progress. The page refreshes until it ends.`
+              : `${wait} trading day to parse. The 21:00 run takes it.`
+            : `${issues.length} things to look at${wait ? `, and ${wait} dates waiting for the 21:00 run` : ""}.`
+      return {
+        now,
+        kinds,
+        total,
+        arch,
+        issues,
+        runs,
+        state,
+        line,
+        E,
+        sectors: E ? null : { rows: 957, t: "1 Dec 06:00" },
+      }
+    }
+    const st = (o, w) =>
+      `<span class="st ${o}">${w || o[0].toUpperCase() + o.slice(1)}</span>`
+    const mk = (s, extra = "") =>
+      `<span class="m ${s}" ${extra} aria-hidden="true">${MARK[s][1] ? I(MARK[s][1]) : ""}</span>`
+    const act = (k, M, cls = "") => {
+      const a = k === "archive" || k === "sectors",
+        run = S.live[k] || (S.sc === "running" && k === "above-5")
+      return `<button class="btn ${cls}" data-act="${k}" ${run ? "disabled" : ""}>${I(a ? "play" : "doc")}${run ? "Running" : a ? "Run now" : "Parse now"}</button>`
+    }
+    const legend = () =>
+      `<ul class="legend" aria-label="Legend">${Object.keys(MARK)
+        .filter((s) => s !== "lateM")
+        .map(
+          (s) =>
+            `<li>${mk(s)}${s === "miss" ? "Missing, red when late" : MARK[s][0]}</li>`
+        )
+        .join("")}</ul>`
+    function grid(K) {
+      if (!K.cov.length)
+        return `<p class="empty">No ${K.label} report is archived yet.</p>`
+      const by = {}
+      K.cov.forEach(([d, s]) => {
+        const r = K.daily ? d.slice(0, 7) : d.slice(0, 4),
+          c = K.daily ? +d.slice(8) : +d.slice(5, 7)
+        ;(by[r] ??= {})[c] = [d, s]
+      })
+      let rows = Object.keys(by).sort().reverse(),
+        hid = 0
+      if (K.daily && !S.all) {
+        const keep = rows.filter(
+          (r, i) => i < 6 || Object.values(by[r]).some((c) => c[1] !== "parsed")
+        )
+        hid = rows.length - keep.length
+        rows = keep
+      }
+      const n = K.daily ? 31 : 12
+      return `<div class="scroll"><table class="grid" aria-label="${K.label} parse coverage"><thead><tr><th></th>${Array.from({ length: n }, (_, i) => `<th>${String(i + 1).padStart(2, "0")}</th>`).join("")}</tr></thead><tbody>${rows
+        .map(
+          (r) =>
+            `<tr><th>${K.daily ? MN[+r.slice(5) - 1] + " " + r.slice(0, 4) : r}</th>${Array.from(
+              { length: n },
+              (_, i) => {
+                const c = by[r][i + 1]
+                return `<td>${c ? `<button class="m ${c[1]}" data-cell="${K.k}|${c[0]}" aria-pressed="${S.cell === K.k + "|" + c[0]}" aria-label="${fd(c[0])}: ${MARK[c[1]][0]}" title="${fd(c[0])}: ${MARK[c[1]][0]}">${MARK[c[1]][1] ? I(MARK[c[1]][1]) : ""}</button>` : ""}</td>`
+              }
+            ).join("")}</tr>`
+        )
+        .join(
+          ""
+        )}</tbody></table></div>${hid || (S.all && K.daily) ? `<button class="btn g" data-all>${S.all ? "Show the last 6 months" : `Show earlier months (${hid})`}</button>` : ""}${cell(K)}`
+    }
+    function cell(K) {
+      if (!S.cell || !S.cell.startsWith(K.k + "|")) return ""
+      const d = S.cell.split("|")[1],
+        c = K.cov.find((x) => x[0] === d)
+      if (!c) return ""
+      const s = c[1],
+        no = s === "lateM" || s === "miss"
+      const f = no
+        ? [
+            ["Archived", "No report"],
+            ["Deadline", "Thu 26 Nov, 20:00 archive run"],
+          ]
+        : [
+            ["Newest version", '<span class="mono">9f21c07ab4e8</span>'],
+            ...(s === "notp"
+              ? [["Parsed holdings", "None yet. The 21:00 run takes it."]]
+              : [
+                  ["Parsed from", '<span class="mono">9f21c07ab4e8</span>'],
+                  ["Parser version", "3"],
+                  ["Parsed at", "30 Nov, 21:01 WIB"],
+                  ["Stocks", "957"],
+                ]),
+            ...(s === "fail"
+              ? [["Failure", "Header row 5 has no TOTAL_HOLDING_SHARES"]]
+              : []),
+            ...(s === "stale"
+              ? [["Stale because", "Newer version archived"]]
+              : []),
+          ]
+      return `<section class="det" aria-label="${K.label} detail"><h4 style="font-size:14px;margin-bottom:6px">${fd(d)} <span class="sec" style="font-weight:450">${MARK[s][0]}</span></h4><dl class="f">${f.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join("")}</dl></section>`
+    }
+    const strip = (K) =>
+      `<span class="strip" role="img" aria-label="${K.daily ? "Last 23 trading days" : K.cov.length + " months"}">${K.cov
+        .slice(K.daily ? -23 : -12)
+        .map(
+          (c) => `<i class="${c[1]}" title="${fd(c[0])}: ${MARK[c[1]][0]}"></i>`
+        )
+        .join("")}</span>`
+    const issueList = (L, M) =>
+      `<ul class="issues">${L.map((x) => `<li><span class="${x.c}">${I(x.ic)}</span><div><b style="font-weight:600">${x.t}</b><p class="sm sec">${x.d}</p>${x.code ? `<code>${x.code}</code>` : ""}</div>${x.a ? `<div class="act">${act(x.a, M)}</div>` : "<span></span>"}</li>`).join("")}</ul>`
+    const verdict = (M) =>
+      `<div class="verdict"><span class="big ${M.E ? "none" : M.state.split(" ")[0]}">${M.E ? "Nothing archived" : M.state}</span><span class="sec">${M.line}</span></div>`
+    const nextLine = (M) =>
+      M.E
+        ? ""
+        : `<p class="sm muted">Next: archive run ${M.state === "Current" ? "Wed 2 Dec 13:00" : "today 20:00"}, parse runs ${M.state === "Current" ? "Wed 2 Dec 21:00" : "today 21:00"}, sectors Wed 2 Dec 06:00 (WIB).</p>`
+    const runRow = (r, i) => {
+      const id = r.k + r.d + r.h,
+        o = S.run === id
+      return `<tr class="row ${o ? "open" : ""}"><td data-l="Run"><button class="tog" style="font-weight:500;font-size:13px" aria-expanded="${o}" data-run="${id}">${I("chev")}${KS[r.k]}</button></td><td data-l="Started" class="num">${fs(r.d)} ${r.h}</td><td data-l="Outcome">${st(r.o)}</td><td data-l="Result" class="sec">${r.txt}</td></tr>${o ? `<tr><td class="x" colspan="4">${runDet(r)}</td></tr>` : ""}`
+    }
+    const runDet = (r) =>
+      `<dl class="f"><dt>Run</dt><dd class="mono">${r.id}</dd><dt>Started by</dt><dd>${r.id[0] === "c" ? "Schedule" : "An admin"}</dd><dt>Took</dt><dd>${r.o === "running" ? "Running, 48 s so far" : "1 min 12 s"}</dd>${r.k === "archive" ? `<dt>Checked</dt><dd>156 reports, 0 new versions</dd>` : ""}${r.o === "partial" ? `<dt>${r.k === "archive" ? "Not stored" : "Parse failure"}</dt><dd class="k">${r.k === "archive" ? "https://www.idx.co.id/Media/x7qp21ab/peng-2026-11-30-00128-lima-persen.xlsx" : "2026-10-30: Header row 5 has no TOTAL_HOLDING_SHARES"}</dd>` : ""}${r.o === "failed" ? `<dt>Error</dt><dd>www.idx.id answered 403 for the shareholding report list</dd>` : ""}</dl>`
+    function history(M, only) {
+      let L = M.runs
+      const F = [
+        ["all", "All"],
+        ["archive", "Archive"],
+        ["parse", "Parse"],
+        ["bad", "Not complete"],
+      ]
+      if (only) L = L.filter((r) => r.k === only)
+      else if (S.f === "archive") L = L.filter((r) => r.k === "archive")
+      else if (S.f === "parse") L = L.filter((r) => r.k !== "archive")
+      else if (S.f === "bad") L = L.filter((r) => !["complete"].includes(r.o))
+      const n = L.length
+      L = L.slice(0, only ? 8 : 14)
+      return `<section class="panel"><div class="ph"><h2>${only ? "Its runs" : "Recent runs"} <span class="muted xs">30 days, ${n} runs</span></h2>${only ? "" : `<div class="seg" role="group" aria-label="Filter runs">${F.map(([k, l]) => `<button data-f="${k}" aria-pressed="${S.f === k}">${l}</button>`).join("")}</div>`}</div>${n ? `<div class="scroll"><table class="kt"><thead><tr><th>Run</th><th>Started (WIB)</th><th>Outcome</th><th>Result</th></tr></thead><tbody>${L.map(runRow).join("")}</tbody></table></div>` : '<p class="sec" style="padding:20px 16px">No run in the past 30 days.</p>'}</section>`
+    }
+    const head = (M) => `<h1>Shareholding archive</h1>${verdict(M)}`
+    const V = {
+      a(M) {
+        return `${head(M)}<div class="stack">${M.issues.length ? `<section class="panel" aria-label="Needs attention">${issueList(M.issues, M)}</section>` : ""}
+<section class="panel"><div class="ph"><h2>Report kinds</h2>${legendMini()}</div><div class="scroll"><table class="kt"><thead><tr><th>Kind</th><th>Newest report</th><th class="r">Held</th><th>Parse coverage</th><th>Last parse run</th><th></th></tr></thead><tbody>${M.kinds
+          .map((K) => {
+            const o = S.open === K.k
+            return `<tr class="row ${o ? "open" : ""}"><td><button class="tog" aria-expanded="${o}" data-open="${K.k}">${I("chev")}${K.label}</button></td><td data-l="Newest report"><div><span class="num">${K.newest ? fs(K.newest) : "—"}</span>${M.E ? "" : `<div class="xs muted">${K.next}</div>`}</div></td><td data-l="Held" class="r num">${K.held} ${K.daily ? "days" : "months"}</td><td data-l="Coverage">${K.cov.length ? strip(K) : '<span class="muted">—</span>'}</td><td data-l="Last parse run"><div>${K.last ? st(K.last.o) : '<span class="muted">Never</span>'}${K.last ? `<div class="xs muted num">${K.last.t}</div>` : ""}</div></td><td class="r">${act(K.k, M, K.bad && K.k === "above-1" ? "" : "g")}</td></tr>${o ? `<tr><td class="x" colspan="6"><div class="gap">${legend()}${grid(K)}</div></td></tr>` : ""}`
+          })
+          .join("")}</tbody></table></div></section>
+<section class="panel"><div class="ph"><h2>Other jobs</h2></div><div class="scroll"><table class="kt"><tbody><tr class="row"><td><b style="font-weight:600;font-size:14px">Archive run</b><div class="xs muted">Stores what IDX lists, 13:00 and 20:00</div></td><td data-l="Last">${M.arch ? `<div>${st(M.arch.o)}<div class="xs muted num">${M.arch.t}</div></div>` : '<span class="muted">Never</span>'}</td><td data-l="Result" class="sec">${M.arch ? `${M.arch.added} added, ${M.arch.nv} new versions, ${M.arch.chk} checked${M.arch.ns ? `, ${M.arch.ns} not stored` : ""}` : "—"}</td><td class="r">${act("archive", M, M.E ? "p" : M.arch.ns ? "" : "g")}</td></tr><tr class="row"><td><b style="font-weight:600;font-size:14px">Sectors</b><div class="xs muted">IDX company profiles, 06:00</div></td><td data-l="Last">${M.sectors ? `<div>${st("complete")}<div class="xs muted num">${M.sectors.t}</div></div>` : '<span class="muted">Never</span>'}</td><td data-l="Result" class="sec">${M.sectors ? M.sectors.rows + " rows" : "—"}</td><td class="r">${act("sectors", M, "g")}</td></tr></tbody></table></div></section>
+${nextLine(M)}${history(M)}<p class="sm muted">Archive holds ${M.total} reports, ${M.E ? "0 B" : "61.0 MB"}.</p></div>`
+      },
+      b(M) {
+        const items = [
+          {
+            k: "archive",
+            l: "Archive run",
+            s: M.arch ? `Last ${M.arch.t}` : "Never run",
+          },
+          ...M.kinds.map((K) => ({
+            k: K.k,
+            l: K.label,
+            s: K.newest ? `Newest ${fs(K.newest)}` : "None held",
+            K,
+          })),
+          {
+            k: "sectors",
+            l: "Sectors",
+            s: M.sectors ? `${M.sectors.rows} rows` : "Empty",
+          },
+        ]
+        const badge = (x) => {
+          const n = M.issues.filter((i) => i.k === x.k).length
+          return n
+            ? `<em class="st partial">${n}</em>`
+            : x.K?.running
+              ? `<em>${st("running")}</em>`
+              : x.K?.wait
+                ? `<em class="st Waiting">Waiting</em>`
+                : M.E
+                  ? "<em></em>"
+                  : `<em class="complete">${I("check")}</em>`
+        }
+        const p =
+            S.pick ||
+            M.issues[0]?.k ||
+            M.kinds.find((k) => k.running || k.wait)?.k ||
+            "archive",
+          x = items.find((i) => i.k === p),
+          iss = M.issues.filter((i) => i.k === p),
+          K = x.K
+        const facts = K
+          ? [
+              ["Newest report", K.newest ? fs(K.newest) : "—"],
+              ["Held", `${K.held} ${K.daily ? "days" : "months"}`],
+              ["Last parse run", K.last ? st(K.last.o) : "Never"],
+              ["Next report", M.E ? "—" : K.daily ? "Thu 3 Dec" : "Mon 7 Dec"],
+            ]
+          : p === "archive"
+            ? [
+                ["Last run", M.arch ? st(M.arch.o) : "Never"],
+                ["Reports added", M.arch?.added ?? "—"],
+                ["Not stored", M.arch?.ns ?? "—"],
+                ["Archive size", M.E ? "0 B" : `${M.total} reports, 61.0 MB`],
+              ]
+            : [
+                ["Rows", M.sectors?.rows ?? 0],
+                ["Last filled", M.sectors?.t ?? "Never"],
+                ["Last run", M.sectors ? st("complete") : "Never"],
+                ["Next run", M.E ? "—" : "Wed 2 Dec 06:00"],
+              ]
+        return `${head(M)}<section class="panel md"><nav class="list" aria-label="Archive parts">${items.map((i) => `<button class="pick" data-pick="${i.k}" aria-current="${i.k === p}"><b>${i.l}</b>${badge(i)}<span class="num">${i.s}</span></button>`).join("")}<div style="padding:12px 16px">${nextLine(M)}</div></nav><div class="pane"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center"><h2 style="font-size:18px;line-height:26px">${x.l}</h2>${act(p, M, iss.some((i) => i.a) || (M.E && p === "archive") ? "p" : "")}</div>${
+          iss.length
+            ? `<section class="panel" style="background:var(--canvas)">${issueList(
+                iss.map((i) => ({ ...i, a: null })),
+                M
+              )}</section>`
+            : ""
+        }<dl class="facts">${facts.map(([a, b]) => `<div><dt>${a}</dt><dd class="num">${b}</dd></div>`).join("")}</dl>${K ? `<div class="gap"><h3>Parse coverage</h3>${legend()}${grid(K)}</div>` : ""}${p === "sectors" ? '<p class="sm sec">Production fills the sector table from IDX company profiles each day at 06:00 WIB. Other stages fill it with Run now.</p>' : history(M, p)}</div></section>`
+      },
+      c(M) {
+        const days = [...new Set(M.runs.map((r) => r.d))].slice(0, 12)
+        const ev = (r) => {
+          const id = r.k + r.d + r.h,
+            o = S.run === id
+          return `<button class="ev" data-run="${id}" aria-expanded="${o}"><span class="num sec">${r.h}</span><span>${KS[r.k]}</span>${st(r.o)}<span class="sec">${r.txt}</span></button>${o ? `<div class="det">${runDet(r)}</div>` : ""}`
+        }
+        const feed = days
+          .map((d, i) => {
+            const R = M.runs.filter((r) => r.d === d),
+              odd = R.filter((r) => r.o !== "complete"),
+              news = R.filter((r) => !r.txt.startsWith("Nothing")),
+              show =
+                i === 0 || S.open === d
+                  ? R
+                  : R.filter((r) => odd.includes(r) || news.includes(r)),
+              quiet = R.length - show.length
+            return `<div class="day"><h3>${i === 0 ? "Today" : fs(d).slice(0, 3) + " " + fd(d).slice(0, -5)}${i === 0 ? `<small>${fs(d)}</small>` : ""}</h3><div>${i === 0 && M.state !== "Current" ? `<div class="ev next"><span class="num">21:00</span><span>Parse runs, all four</span><span>Scheduled</span><span>${M.kinds[0].wait ? `Takes ${M.kinds.reduce((a, k) => a + k.wait, 0)} waiting` : ""}</span></div><div class="ev next"><span class="num">20:00</span><span>Archive run</span><span>Scheduled</span><span></span></div>` : ""}${show.map(ev).join("")}${quiet || S.open === d ? `<button class="btn g" style="height:26px;padding:0 6px;margin-left:-6px" data-open="${d}">${S.open === d ? "Hide quiet runs" : `${quiet} quiet runs, all complete`}</button>` : ""}</div></div>`
+          })
+          .join("")
+        return `${head(M)}<div class="cols"><div class="stack">${M.issues.length ? `<section class="panel">${issueList(M.issues, M)}</section>` : ""}<section class="panel"><div class="ph"><h2>Day log</h2><div style="display:flex;gap:8px">${act("archive", M, M.E ? "p" : "g")}</div></div>${M.E ? '<p class="empty" style="margin:16px">No run has happened on this stage. Run now stores what IDX lists.</p>' : feed}</section></div>
+ <aside class="stack"><section class="panel"><div class="ph"><h2>What is held</h2><span class="sm sec num">${M.total} reports, ${M.E ? "0 B" : "61.0 MB"}</span></div>${M.kinds
+   .map((K) => {
+     const o = S.pick === K.k
+     return `<div class="kc"><div class="h"><button class="tog" aria-expanded="${o}" data-pick="${o ? "" : K.k}">${I("chev")}${K.label}</button>${act(K.k, M, "g")}</div><div class="sm sec num" style="margin:2px 0 8px 24px">${K.newest ? `Newest ${fs(K.newest)}, ${K.held} ${K.daily ? "days" : "months"} held` : "None held"}</div><div style="margin-left:24px">${o ? "" : K.cov.length ? strip(K) : ""}</div>${o ? `<div style="margin-top:8px">${grid(K)}</div>` : ""}</div>`
+   })
+   .join(
+     ""
+   )}<div class="kc"><div class="h"><h3>Sectors</h3>${act("sectors", M, "g")}</div><div class="sm sec">${M.sectors ? `${M.sectors.rows} rows, filled ${M.sectors.t}` : "Empty"}</div></div></section>${legend()}</aside></div>`
+      },
+    }
+    V.d = (M) => {
+      const a = V.a(M),
+        cut = a.indexOf('<p class="sm muted">Next:'),
+        body =
+          cut < 0
+            ? a.slice(
+                0,
+                a.lastIndexOf(
+                  '<section class="panel"><div class="ph"><h2>Recent runs'
+                )
+              )
+            : a.slice(0, cut)
+      return `${body}${dayLog(M)}<p class="sm muted">Archive holds ${M.total} reports, ${M.E ? "0 B" : "61.0 MB"}. Runs are kept 30 days.</p></div>`
+    }
+    function dayLog(M) {
+      const F = [
+          ["all", "All"],
+          ["archive", "Archive"],
+          ["parse", "Parse"],
+          ["bad", "Not complete"],
+        ],
+        match = (r) =>
+          S.f === "all" ||
+          (S.f === "archive"
+            ? r.k === "archive"
+            : S.f === "parse"
+              ? r.k !== "archive"
+              : r.o !== "complete")
+      const L = M.runs.filter(match),
+        alld = [...new Set(L.map((r) => r.d))],
+        days = S.more ? alld : alld.slice(0, 7)
+      const ev = (r) => {
+        const id = r.k + r.d + r.h,
+          o = S.run === id
+        return `<button class="ev" data-run="${id}" aria-expanded="${o}"><span class="num sec">${r.h}</span><span>${KS[r.k]}</span>${st(r.o)}<span class="sec">${r.txt}</span></button>${o ? `<div class="det" style="margin:4px 0 8px">${runDet(r)}</div>` : ""}`
+      }
+      const next =
+        M.state === "Current"
+          ? []
+          : [
+              [
+                "21:00",
+                "Parse runs, all four",
+                M.kinds.some((k) => k.wait)
+                  ? `Takes ${M.kinds.reduce((a, k) => a + k.wait, 0)} waiting`
+                  : "",
+              ],
+              ["20:00", "Archive run", ""],
+            ]
+      const feed = days
+        .map((d) => {
+          const R = L.filter((r) => r.d === d),
+            td = d === "2026-12-01",
+            full = td || S.open === d || S.f !== "all",
+            show = full
+              ? R
+              : R.filter(
+                  (r) => r.o !== "complete" || !r.txt.startsWith("Nothing")
+                ),
+            q = R.length - show.length
+          return `<div class="day ${show.length ? "" : "quiet"}"><h3>${td ? "Today" : fs(d)}${td ? `<small>${fs(d)}</small>` : ""}</h3><div>${td && S.f === "all" ? next.map((n) => `<div class="ev next"><span class="num">${n[0]}</span><span>${n[1]}</span><span>Scheduled</span><span>${n[2]}</span></div>`).join("") : ""}${show.map(ev).join("")}${S.f === "all" && !td && (q || S.open === d) ? `<button class="btn g" style="height:26px;padding:0 6px;margin-left:-6px;color:var(--t3)" data-open="${d}">${S.open === d ? "Fold quiet runs" : show.length ? `${q} more, nothing new` : `${q} runs, nothing new`}</button>` : ""}</div></div>`
+        })
+        .join("")
+      return `<section class="panel"><div class="ph"><h2>Day log</h2><div class="seg" role="group" aria-label="Filter runs">${F.map(([k, l]) => `<button data-f="${k}" aria-pressed="${S.f === k}">${l}</button>`).join("")}</div></div>${M.E ? '<p class="sec" style="padding:20px 16px">No run in the past 30 days.</p>' : feed || '<p class="sec" style="padding:20px 16px">No such run in the past 30 days.</p>'}${alld.length > 7 ? `<div style="padding:8px 16px;border-top:1px solid var(--line)"><button class="btn g" style="margin-left:-12px" data-more>${S.more ? "Show 7 days" : "Show all 30 days"}</button></div>` : ""}</section>`
+    }
+    const legendMini = () =>
+      '<span class="sm muted">Open a kind for its full grid</span>'
+    function render() {
+      const f = document.activeElement,
+        key =
+          f &&
+          [
+            "data-cell",
+            "data-open",
+            "data-run",
+            "data-pick",
+            "data-f",
+            "data-act",
+          ]
+            .map((a) =>
+              f.getAttribute?.(a) != null ? `[${a}="${f.getAttribute(a)}"]` : 0
+            )
+            .find(Boolean)
+      const M = model()
+      document.getElementById("app").innerHTML = V[S.v](M)
+      document.getElementById("clock").textContent = M.now + " WIB"
+      document.getElementById("vn").textContent = VN[S.v]
+      document.getElementById("sc").value = S.sc
+      if (key)
+        document.querySelector("#app " + key)?.focus({ preventScroll: true })
+    }
+    const reset = () =>
+      Object.assign(S, {
+        open: null,
+        cell: null,
+        run: null,
+        pick: null,
+        all: false,
+        live: {},
+      })
+    const go = (n) => {
+      const k = Object.keys(VN)
+      S.v = k[(k.indexOf(S.v) + n + 4) % 4]
+      reset()
+      history_(S.v)
+      render()
+      scrollTo(0, 0)
+    }
+    const history_ = (v) => {
+      location.hash = v
+    }
+    document.addEventListener("click", (e) => {
+      const b = e.target.closest("button")
+      if (!b) return
+      const d = b.dataset
+      if (d.v) return go(+d.v)
+      if (d.open != null) {
+        S.open = S.open === d.open ? null : d.open
+        S.cell = null
+      } else if (d.cell != null) S.cell = S.cell === d.cell ? null : d.cell
+      else if (d.run != null) S.run = S.run === d.run ? null : d.run
+      else if (d.pick != null) {
+        S.pick = d.pick || null
+        S.cell = null
+        S.run = null
+      } else if (d.f) S.f = d.f
+      else if ("more" in d) S.more = !S.more
+      else if ("all" in d) S.all = !S.all
+      else if (d.act) {
+        S.live[d.act] = 1
+        setTimeout(() => {
+          delete S.live[d.act]
+          render()
+        }, 5000)
+      } else return
+      render()
+    })
+    document.getElementById("sc").addEventListener("change", (e) => {
+      S.sc = e.target.value
+      reset()
+      render()
+    })
+    addEventListener("keydown", (e) => {
+      if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return
+      if (e.key === "ArrowLeft") go(-1)
+      if (e.key === "ArrowRight") go(1)
+    })
+    addEventListener("hashchange", () => {
+      const v = location.hash.slice(1)[0]
+      if (VN[v] && v !== S.v) {
+        S.v = v
+        reset()
+        render()
+      }
+    })
+    window.__S = S
+    window.__r = render
+    render()
+  }
+</script>

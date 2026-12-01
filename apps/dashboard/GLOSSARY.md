@@ -379,6 +379,26 @@ _Avoid_: Ownership archive, IDX archive
 One pass that compares IDX's list of shareholding reports with the shareholding archive and stores any report, or new version of one, that the archive lacks. The schedule starts one twice a day, and an admin can start one when none is in progress. It ends **complete**, **partial** (some reports could not be stored, and wait for the next run) or **failed** (IDX's list could not be read).
 _Avoid_: Sync, scrape, job
 
+**Expected report**:
+A shareholding report IDX should publish: a holders-above-5% report for each trading day, and each of the other three report kinds for each month-end, from the first its kind holds in the shareholding archive. A month-end kind has one a calendar month, whichever date in the month it bears.
+_Avoid_: Scheduled report, due report
+
+**Missing report**:
+An expected report the shareholding archive lacks, dated between the first and newest dates it holds of that kind. A weekend or market holiday is never missing.
+_Avoid_: Gap, hole, not parsed yet (which the archive holds)
+
+**Late report**:
+An expected report the shareholding archive lacks after its deadline, whether or not a newer one is held. The deadline is the evening archive run on the second trading day after its date for holders above 5%, and on the seventh day of the next month for the other three kinds. A report is late only once an archive run started at its deadline or since could read IDX's list. Judged on Production only.
+_Avoid_: Overdue, delayed (a freshness state)
+
+**Missed run**:
+A run the schedule should have started and didn't, with no run of its kind in progress then and none started since. Judged on Production only, the one stage whose schedule starts runs.
+_Avoid_: Skipped run, late run
+
+**Archive status**:
+What the shareholding archive as a whole asks of an admin. **Current**: every expected report that is due is held and every held one is parsed. **Waiting**: the next run is expected to settle what is left, a stale or not yet parsed date or a run in progress. **Needs attention**: a last finished run that failed or was partial, a sector run that failed or kept the old table, a report of an unknown kind in the last archive run, a missed run, or a late report. Needs attention outranks waiting.
+_Avoid_: Health, parse status, outcome (which is one run's)
+
 ### Disclosures
 
 **Disclosure**:
