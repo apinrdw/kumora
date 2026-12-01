@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest"
 import { WibDate } from "@workspace/relay"
-import { Effect, Layer } from "effect"
+import { DateTime, Effect, Layer, Option } from "effect"
 import { TestClock } from "effect/testing"
 
 import { RunId } from "@/server/archive/run"
@@ -10,6 +10,7 @@ import {
   FILES_PER_RUN,
   RETRIES_PER_RUN,
 } from "@/server/disclosures/archive-run"
+import { disclosureDayDetail } from "@/server/disclosures/day-detail"
 import { DisclosureKey } from "@/server/disclosures/key"
 import {
   MAX_KEY_LENGTH,
@@ -18,7 +19,10 @@ import {
 } from "@/server/disclosures/listing"
 
 import { localSteps } from "../archive/local-steps.ts"
-import { memoryArchiveDb } from "../archive/memory-archive-db.ts"
+import {
+  type MemoryArchiveDb,
+  memoryArchiveDb,
+} from "../archive/memory-archive-db.ts"
 import { type MemoryBucket, memoryBucket } from "../archive/memory-bucket.ts"
 import { storedRun } from "../archive/runs.ts"
 import {
@@ -1015,6 +1019,74 @@ describe("a disclosure run", () => {
   )
 
   it.effect(
+    "gives the files whose storing failed a share of their own, as large, and new files theirs",
+    () =>
+      Effect.gen(function* () {
+        const { idx, db, run } = world()
+        seedWaiting(db, "2024-06-01", RETRIES_PER_RUN + 1, FAILED_AT)
+        seedWaiting(db, "2024-05-31", RETRIES_PER_RUN + 1, null)
+        // One of them failed to be downloaded too: it counts once, as a
+        // storing that failed.
+        const storing = db.database.prepare(
+          "UPDATE disclosure_attachment SET storage_first_failed_at = ?, " +
+            "storage_error = 'The bucket refused it' WHERE day = '2024-05-31'"
+        )
+        storing.run(FAILED_AT)
+        db.database
+          .prepare(
+            "UPDATE disclosure_attachment SET first_failed_at = ?, " +
+              "last_error = 'IDX answered 404' WHERE day = '2024-05-31' AND path = ?"
+          )
+          .run(FAILED_AT, pathOf("w2024-05-31-0.pdf"))
+        publish(idx, OLDER)
+
+        const result = yield* run()
+
+        assert.deepStrictEqual(result.backfillDays.slice(0, 3), [
+          WibDate.make("2024-06-01"),
+          WibDate.make("2024-05-31"),
+          OLDER_DAY,
+        ])
+        const tried = (day: string) =>
+          fileRequests(idx).filter((path) => path.includes(`w${day}`)).length
+        assert.strictEqual(tried("2024-06-01"), RETRIES_PER_RUN)
+        assert.strictEqual(tried("2024-05-31"), RETRIES_PER_RUN)
+        assert.deepInclude(result, { attachmentsStored: 1 })
+      }),
+    { timeout: 30_000 }
+  )
+
+  it.effect(
+    "tries the files the bucket refused after the others, so they hold up no new file's step",
+    () =>
+      Effect.gen(function* () {
+        const { idx, db, bucket, run } = world()
+        // A refused file on every day of a month, among new ones.
+        for (const day of daysFrom("2024-01-01", 30)) {
+          seedWaiting(db, day, 25, null)
+          db.database
+            .prepare(
+              "UPDATE disclosure_attachment SET storage_first_failed_at = ?, " +
+                "storage_error = 'The bucket refused it' WHERE day = ? AND path = ?"
+            )
+            .run(FAILED_AT, day, pathOf(`w${day}-3.pdf`))
+          for (let n = 0; n < 25; n++) {
+            const path = pathOf(`w${day}-${n}.pdf`)
+            idx.files.set(path, { body: bodyOf(path) })
+          }
+        }
+        bucket.refusePut = (key) => key.endsWith("-3.pdf")
+
+        const result = yield* run()
+
+        // 24 steps of 25 new files each, and 4 of which 2 are of refused ones.
+        assert.isAtLeast(result.attachmentsStored, 30 * 24 - 25)
+        assert.strictEqual(result.outcome, "partial")
+      }),
+    { timeout: 30_000 }
+  )
+
+  it.effect(
     "holds its steps and record within bounds when every day of the history waits for a file that failed",
     () =>
       Effect.gen(function* () {
@@ -1224,6 +1296,232 @@ describe("a disclosure run", () => {
         [...bucket.objects.keys()],
         `disclosures/${key}/files/StaticData/NewsAndAnnouncement/ANNOUNCEMENTSTOCK/From_EREP/202611/20261124_XPIN_E043_8373aead-8253-4c24-92de-b06baecb9c30_lamp2-20261124230953.pdf`
       )
+    })
+  )
+})
+
+// What the day of OLDER waits for, as an admin reads it.
+const olderDay = (db: MemoryArchiveDb) =>
+  disclosureDayDetail(OLDER_DAY, DateTime.makeUnsafe(NOW)).pipe(
+    Effect.map(Option.getOrThrow),
+    Effect.provide(db.layer)
+  )
+
+const REFUSED = "The bucket's put failed: R2 is unavailable"
+
+describe("a disclosure run whose bucket refuses a file", () => {
+  it.effect("records when that first happened and its last message", () =>
+    Effect.gen(function* () {
+      const { idx, bucket, db, run } = world()
+      publish(idx, OLDER)
+      bucket.refusePut = (key) => key.includes("/files/")
+
+      const first = yield* run()
+      assert.deepInclude(first, { outcome: "partial", attachmentsWaiting: 1 })
+      yield* run(new Date(NOW.getTime() + 15 * 60_000))
+
+      assert.deepStrictEqual((yield* olderDay(db)).waitingAttachments, [
+        {
+          disclosure: DisclosureKey.make(keyOf(OLDER)),
+          path: pathOf("a.pdf"),
+          firstFailedAt: null,
+          lastError: null,
+          storageFirstFailedAt: NOW.toISOString(),
+          storageError: REFUSED,
+        },
+      ])
+    })
+  )
+
+  it.effect("keeps trying it past 7 days, and never makes it unavailable", () =>
+    Effect.gen(function* () {
+      const { idx, bucket, db, run } = world()
+      publish(idx, OLDER)
+      bucket.refusePut = (key) => key.includes("/files/")
+      yield* run()
+      yield* run(new Date(NOW.getTime() + SEVEN_DAYS))
+      idx.requests.length = 0
+
+      yield* run(new Date(NOW.getTime() + 2 * SEVEN_DAYS))
+
+      assert.include(fileRequests(idx), pathOf("a.pdf"))
+      assert.deepInclude(yield* olderDay(db), { waiting: 1, unavailable: 0 })
+    })
+  )
+
+  it.effect("clears it once a later run stores the file", () =>
+    Effect.gen(function* () {
+      const { idx, bucket, db, run } = world()
+      publish(idx, OLDER)
+      bucket.refusePut = (key) => key.includes("/files/")
+      yield* run()
+      bucket.refusePut = undefined
+
+      const later = yield* run(new Date(NOW.getTime() + SEVEN_DAYS))
+
+      assert.deepInclude(later, { attachmentsStored: 1, attachmentsWaiting: 0 })
+      assert.deepInclude(yield* olderDay(db), { stored: 1, waiting: 0 })
+      assert.deepStrictEqual(
+        db.database
+          .prepare(
+            "SELECT storage_first_failed_at, storage_error FROM disclosure_attachment"
+          )
+          .all(),
+        [{ storage_first_failed_at: null, storage_error: null }]
+      )
+    })
+  )
+
+  it.effect("leaves no failure when a retry of the step stores the file", () =>
+    Effect.gen(function* () {
+      const { idx, bucket, db, run } = world()
+      publish(idx, OLDER)
+      bucket.failPut = (key) => key.includes("/files/")
+
+      const result = yield* run()
+
+      assert.deepInclude(result, {
+        attachmentsStored: 1,
+        attachmentsWaiting: 0,
+      })
+      assert.deepStrictEqual(
+        db.database
+          .prepare(
+            "SELECT storage_first_failed_at, storage_error FROM disclosure_attachment"
+          )
+          .all(),
+        [{ storage_first_failed_at: null, storage_error: null }]
+      )
+    })
+  )
+
+  it.effect(
+    "records each file of the step it couldn't store, and none it stored or couldn't download",
+    () =>
+      Effect.gen(function* () {
+        const { idx, bucket, db, run } = world()
+        // In path order: one stored, one IDX doesn't serve, one refused.
+        publish(idx, { ...OLDER, files: ["a.pdf", "b.pdf", "c.pdf"] })
+        idx.files.set(pathOf("b.pdf"), { body: "", status: 503 })
+        bucket.refusePut = (key) => key.endsWith("c.pdf")
+
+        yield* run()
+
+        const day = yield* olderDay(db)
+        assert.deepInclude(day, { stored: 1, waiting: 2 })
+        assert.sameDeepMembers(
+          day.waitingAttachments.map(({ disclosure: _, ...row }) => row),
+          [
+            {
+              path: pathOf("b.pdf"),
+              firstFailedAt: NOW.toISOString(),
+              lastError: "IDX answered 503",
+              storageFirstFailedAt: null,
+              storageError: null,
+            },
+            {
+              path: pathOf("c.pdf"),
+              firstFailedAt: null,
+              lastError: null,
+              storageFirstFailedAt: NOW.toISOString(),
+              storageError: REFUSED,
+            },
+          ]
+        )
+      })
+  )
+
+  it.effect("keeps a download failure and a storage failure apart", () =>
+    Effect.gen(function* () {
+      const { idx, bucket, db, run } = world()
+      publish(idx, OLDER)
+      const at = (hours: number) =>
+        new Date(NOW.getTime() + hours * 60 * 60_000)
+      idx.files.set(pathOf("a.pdf"), { body: "", status: 503 })
+      yield* run()
+      idx.files.set(pathOf("a.pdf"), { body: bodyOf(pathOf("a.pdf")) })
+      bucket.refusePut = (key) => key.includes("/files/")
+      yield* run(at(1))
+      idx.files.set(pathOf("a.pdf"), { body: "", status: 404 })
+      yield* run(at(2))
+
+      assert.deepInclude((yield* olderDay(db)).waitingAttachments[0], {
+        firstFailedAt: NOW.toISOString(),
+        lastError: "IDX answered 404",
+        storageFirstFailedAt: at(1).toISOString(),
+        storageError: REFUSED,
+      })
+
+      // Its downloads have failed for 7 days; the refusal between them
+      // neither started that span nor broke it.
+      yield* run(at(7 * 24))
+      assert.deepInclude(yield* olderDay(db), { waiting: 0, unavailable: 1 })
+    })
+  )
+
+  it.effect(
+    "never counts a storage failure toward the 7 days of failed downloads",
+    () =>
+      Effect.gen(function* () {
+        const { idx, bucket, db, run } = world()
+        publish(idx, OLDER)
+        bucket.refusePut = (key) => key.includes("/files/")
+        yield* run()
+        idx.files.set(pathOf("a.pdf"), { body: "", status: 503 })
+
+        yield* run(new Date(NOW.getTime() + SEVEN_DAYS))
+
+        assert.deepInclude(yield* olderDay(db), { waiting: 1, unavailable: 0 })
+      })
+  )
+
+  it.effect(
+    "records the files a failed step never reached, with the step's message",
+    () =>
+      Effect.gen(function* () {
+        const { idx, bucket, db, run } = world()
+        // The first two are refused at once, so none after them is tried.
+        publish(idx, { ...OLDER, files: ["a.pdf", "b.pdf", "c.pdf"] })
+        bucket.refusePut = (key) => key.includes("/files/")
+
+        yield* run()
+
+        const { waitingAttachments } = yield* olderDay(db)
+        assert.lengthOf(waitingAttachments, 3)
+        for (const row of waitingAttachments) {
+          assert.strictEqual(row.storageFirstFailedAt, NOW.toISOString())
+          assert.isNotEmpty(row.storageError)
+        }
+      })
+  )
+
+  it.effect("records a file it stored and couldn't index", () =>
+    Effect.gen(function* () {
+      const { idx, db, run } = world()
+      publish(idx, OLDER)
+      db.failBatch = (sql) => sql.some((each) => each.includes("SET stored_at"))
+
+      const first = yield* run()
+
+      assert.deepInclude(first, { outcome: "partial", attachmentsWaiting: 1 })
+      const [waiting] = (yield* olderDay(db)).waitingAttachments
+      assert.strictEqual(waiting?.storageFirstFailedAt, NOW.toISOString())
+      assert.match(waiting?.storageError ?? "", /\S/)
+    })
+  )
+
+  it.effect("ends the run as usual when the failure can't be recorded", () =>
+    Effect.gen(function* () {
+      const { idx, bucket, db, run } = world()
+      publish(idx, OLDER)
+      bucket.refusePut = (key) => key.includes("/files/")
+      db.failBatch = (sql) =>
+        sql.some((each) => each.includes("SET storage_first_failed_at"))
+
+      assert.deepInclude(yield* run(), {
+        outcome: "partial",
+        attachmentsWaiting: 1,
+      })
     })
   )
 })

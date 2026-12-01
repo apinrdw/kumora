@@ -1,19 +1,19 @@
 import { assert, describe, it } from "@effect/vitest"
 import { StepFailed } from "@workspace/server"
-import { Effect, Layer, Schema } from "effect"
+import { DateTime, Effect, Layer } from "effect"
 
 import { archiveRun, MAX_REPORT_BYTES } from "@/server/shareholding/archive-run"
 import type { ArchiveDb } from "@/server/archive/archive-db"
 import { MAX_ETAG_BYTES } from "@/server/archive/head"
 import { RunId, MAX_RUN_ERROR_LENGTH } from "@/server/archive/run"
-import { RunSummary } from "@/server/shareholding/run-result"
+import type { ParsedKind } from "@/server/shareholding/kind"
+import { recentRuns } from "@/server/shareholding/runs"
 import { archiveTotals } from "@/server/shareholding/totals"
 import {
   LISTING_URL,
   MAX_LISTED_REPORT_BYTES,
   MAX_LISTED_REPORTS,
   MAX_LISTING_BYTES,
-  ReportKind,
 } from "@/server/shareholding/listing"
 
 import {
@@ -33,6 +33,7 @@ import {
 import { type MemoryBucket, memoryBucket } from "../archive/memory-bucket.ts"
 import {
   archiveDbOf,
+  runStores,
   SHAREHOLDING_ARCHIVE,
   storedRun,
 } from "../archive/runs.ts"
@@ -83,9 +84,12 @@ const json = (bucket: MemoryBucket, key: string) =>
 const record = (bucket: MemoryBucket, id: string) =>
   storedRun(archiveDbOf(bucket), SHAREHOLDING_ARCHIVE, id) ?? {}
 
-// The summary the recent runs table shows of `id`.
+// The summary the day log shows of `id`.
 const summaryOf = (bucket: MemoryBucket, id: string) =>
-  Schema.decodeUnknownSync(RunSummary)(record(bucket, id))
+  readAlone(recentRuns(DateTime.makeUnsafe("2026-11-14T15:00:00Z"))).pipe(
+    Effect.map((runs) => runs.find((summary) => summary.id === id)),
+    Effect.provide(runStores(archiveDbOf(bucket)).layer)
+  )
 
 // Every key under reports/ written at most once, across all runs so far.
 const assertNothingOverwritten = (bucket: MemoryBucket) => {
@@ -194,13 +198,15 @@ describe("an archive run", () => {
         error: null,
       })
       assert.deepStrictEqual(record(bucket, "cron-2026-11-14T13"), result)
-      assert.deepStrictEqual(summaryOf(bucket, "cron-2026-11-14T13"), {
+      assert.deepStrictEqual(yield* summaryOf(bucket, "cron-2026-11-14T13"), {
         id: result.id,
         trigger: "cron",
         startedAt: "2026-11-14T13:00:00.000Z",
+        finishedAt: result.finishedAt,
         outcome: "complete",
         reportsAdded: 145,
         newVersions: 0,
+        notStoredCount: 0,
       })
       // No run writes its record or the latest pointer to R2.
       assert.deepStrictEqual(keysUnder(bucket, "runs/"), [])
@@ -684,7 +690,7 @@ describe("an archive run", () => {
       })
       assert.isNotNull(record(bucket, "cron-2026-11-14T06").finishedAt)
       assert.strictEqual(
-        summaryOf(bucket, "cron-2026-11-14T06").outcome,
+        (yield* summaryOf(bucket, "cron-2026-11-14T06"))?.outcome,
         "failed"
       )
       assert.deepStrictEqual(keysUnder(bucket, "runs/"), [])
@@ -955,20 +961,29 @@ describe("an archive run at the largest size it accepts", () => {
 const indexed = (db: MemoryArchiveDb) =>
   readAlone(archiveTotals).pipe(Effect.provide(db.layer))
 
-// The totals a listing of reports/ gives: each .xlsx per kind, and every
-// object's bytes.
+// The totals a listing of reports/ gives: each kind's dates, every .xlsx, and
+// every object's bytes.
 const listedTotals = (bucket: MemoryBucket) => {
   const objects = [...bucket.objects].filter(([key]) =>
     key.startsWith("reports/")
   )
   const files = objects.filter(([key]) => key.endsWith(".xlsx"))
+  const held = (kind: ParsedKind) => {
+    const dates = files
+      .filter(([key]) => key.startsWith(`reports/${kind}/`))
+      .map(([key]) => key.split("/")[2])
+      .sort()
+    return { dates: new Set(dates).size, newest: dates.at(-1) ?? null }
+  }
   return {
-    kinds: ReportKind.literals.map((kind) => ({
-      kind,
-      reports: files.filter(([key]) => key.startsWith(`reports/${kind}/`))
-        .length,
-    })),
+    kinds: {
+      "above-5": held("above-5"),
+      "above-1": held("above-1"),
+      "investor-type": held("investor-type"),
+      "investor-classification": held("investor-classification"),
+    },
     reports: files.length,
+    other: files.filter(([key]) => key.startsWith("reports/other/")).length,
     bytes: objects.reduce(
       (sum, [, { body, bytes }]) =>
         sum + (bytes?.length ?? new TextEncoder().encode(body).length),

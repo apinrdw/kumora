@@ -177,7 +177,7 @@ const readerProgress = (
 const windowScan = <
   Trigger extends string,
   Summary extends RunSummaryBase,
-  RunRecord extends RunBase & Summary,
+  RunRecord extends RunBase,
 >(
   source: ArchiveSource<Trigger, Summary, RunRecord>,
   trigger: Trigger,
@@ -301,7 +301,7 @@ const pointedId = Effect.fnUntraced(function* (source: {
 const importRuns = <
   Trigger extends string,
   Summary extends RunSummaryBase,
-  RunRecord extends RunBase & Summary,
+  RunRecord extends RunBase,
 >(
   source: ArchiveSource<Trigger, Summary, RunRecord>
 ) =>
@@ -423,7 +423,7 @@ export interface ImportedKind<E, R> extends ArchiveRunKind {
 export const importedKind = <
   Trigger extends string,
   Summary extends RunSummaryBase,
-  RunRecord extends RunBase & Summary,
+  RunRecord extends RunBase,
 >(
   source: ArchiveSource<Trigger, Summary, RunRecord>
 ) => ({
@@ -466,7 +466,7 @@ export const readRuns = Effect.fnUntraced(function* <E, R>(
 export const importOnce = <
   Trigger extends string,
   Summary extends RunSummaryBase,
-  RunRecord extends RunBase & Summary,
+  RunRecord extends RunBase,
 >(
   source: ArchiveSource<Trigger, Summary, RunRecord>
 ) => Effect.asVoid(readRuns([importedKind(source)], []))

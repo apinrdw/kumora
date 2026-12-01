@@ -7,9 +7,17 @@ import { ArchiveDb, ArchiveDbError } from "@/server/archive/archive-db"
 import { ArchiveBucket } from "@/server/archive/bucket"
 import { IMPORT_BATCHES, RECORDS_AT_ONCE } from "@/server/archive/run-import"
 import { RunId } from "@/server/archive/run"
-import type { ArchiveRunResult } from "@/server/shareholding/run-result"
+import { lastRecordedRead } from "@/server/archive/runs"
 import {
-  lastRun as lastRunRead,
+  ArchiveRunResult,
+  ArchiveTrigger,
+  runIdAt,
+  runningResult,
+  RunSummary,
+} from "@/server/shareholding/run-result"
+import {
+  lastRuns as lastRunsRead,
+  listReadAt as listReadAtRead,
   recentRuns as recentRunsRead,
   startRun,
 } from "@/server/shareholding/runs"
@@ -27,11 +35,29 @@ import {
 import { invocationLimits } from "./invocation-limits.ts"
 import { readAlone } from "./read-alone.ts"
 
-const lastRun = readAlone(lastRunRead)
+const lastRuns = readAlone(lastRunsRead)
+const lastRun = Effect.map(lastRuns, ({ last }) => last)
+
+const lastRecorded = readAlone(
+  lastRecordedRead({
+    ...SHAREHOLDING_ARCHIVE,
+    runName: "Archive run",
+    runsPrefix: "runs/",
+    triggers: ArchiveTrigger.literals,
+    runIdAt,
+    result: ArchiveRunResult,
+    summary: RunSummary,
+    summaryCounts: { notStoredCount: "notStored" },
+    readersPastRetention: {},
+    running: runningResult,
+  })
+)
 
 const recentRuns = Effect.flatMap(DateTime.now, (now) =>
   readAlone(recentRunsRead(now))
 )
+
+const listReadAt = readAlone(listReadAtRead)
 
 const RUNNING: ArchiveRunResult = {
   id: RunId.make("admin-1763125032000"),
@@ -184,6 +210,114 @@ describe("the last archive run", () => {
   )
 })
 
+describe("the last finished archive run", () => {
+  const STARTED = Date.parse(RUNNING.startedAt)
+  // A run that started `minutes` before RUNNING, not the last.
+  const earlier = (
+    { db }: Stores,
+    minutes: number,
+    run: Partial<ArchiveRunResult>
+  ) => {
+    const startedAt = new Date(STARTED - minutes * 60_000).toISOString()
+    const seeded: ArchiveRunResult = {
+      ...COMPLETE,
+      id: RunId.make(`admin-${Date.parse(startedAt)}`),
+      startedAt,
+      ...run,
+    }
+    seedRun(db, SHAREHOLDING_ARCHIVE, seeded)
+    return seeded
+  }
+  const DIED = { outcome: "running", finishedAt: null } as const
+
+  it.effect("is none while the first run is in progress", () => {
+    const archive = runStores()
+    seed(archive, RUNNING)
+    instance(archive.workflow, RUNNING.id)
+    return Effect.gen(function* () {
+      const { last, lastFinished } = yield* lastRuns
+      assert.isTrue(last?.inProgress)
+      assert.isUndefined(lastFinished)
+    }).pipe(provide(archive))
+  })
+
+  it.effect("is the last run once it ended, whatever ran before", () => {
+    const archive = runStores()
+    earlier(archive, 60, { outcome: "failed" })
+    seed(archive, COMPLETE)
+    return Effect.gen(function* () {
+      const { lastFinished } = yield* lastRuns
+      assert.deepStrictEqual(lastFinished?.result, COMPLETE)
+    }).pipe(provide(archive))
+  })
+
+  it.effect("is the one before a run in progress", () => {
+    const archive = runStores()
+    earlier(archive, 120, {})
+    const failed = earlier(archive, 60, { outcome: "failed" })
+    seed(archive, RUNNING)
+    instance(archive.workflow, RUNNING.id)
+    return Effect.gen(function* () {
+      const { last, lastFinished } = yield* lastRuns
+      assert.deepStrictEqual(last?.result, RUNNING)
+      assert.deepStrictEqual(lastFinished?.result, failed)
+    }).pipe(provide(archive))
+  })
+
+  it.effect("is a run that died unrecorded before the one in progress", () => {
+    const archive = runStores()
+    earlier(archive, 120, {})
+    const died = earlier(archive, 60, DIED)
+    instance(archive.workflow, died.id).status = "errored"
+    seed(archive, RUNNING)
+    instance(archive.workflow, RUNNING.id)
+    return Effect.gen(function* () {
+      const { lastFinished } = yield* lastRuns
+      assert.strictEqual(lastFinished?.result.id, died.id)
+      assert.strictEqual(lastFinished?.result.outcome, "failed")
+    }).pipe(provide(archive))
+  })
+
+  it.effect("is the last run when it died unrecorded itself", () => {
+    const archive = runStores()
+    earlier(archive, 60, {})
+    seed(archive, RUNNING)
+    instance(archive.workflow, RUNNING.id).status = "terminated"
+    return Effect.gen(function* () {
+      const { lastFinished } = yield* lastRuns
+      assert.strictEqual(lastFinished?.result.id, RUNNING.id)
+      assert.strictEqual(lastFinished?.result.outcome, "failed")
+    }).pipe(provide(archive))
+  })
+
+  it.effect(
+    "passes over, for the parse coverage, a run that died and a record that no longer decodes",
+    () => {
+      const archive = runStores()
+      const oldest = earlier(archive, 300, { outcome: "partial" })
+      for (const minutes of [240, 180])
+        earlier(archive, minutes, { outcome: "gone" as "failed" })
+      earlier(archive, 60, DIED)
+      seed(archive, RUNNING)
+      return Effect.gen(function* () {
+        assert.deepStrictEqual(yield* lastRecorded, oldest)
+      }).pipe(provide(archive))
+    }
+  )
+
+  it.effect(
+    "has no recorded run while the first is in progress, in one batch",
+    () => {
+      const archive = runStores()
+      seed(archive, RUNNING)
+      return Effect.gen(function* () {
+        assert.isUndefined(yield* lastRecorded)
+        assert.strictEqual(archive.db.batches, 1)
+      }).pipe(provide(archive))
+    }
+  )
+})
+
 // A stage whose runs were only in R2 when ArchiveDb began to hold them.
 describe("the cutover import", () => {
   const putJson = (
@@ -288,6 +422,47 @@ describe("the cutover import", () => {
           atCutoff.id
         )
         assert.deepStrictEqual(yield* recentRuns, [])
+      }).pipe(provide(archive))
+    }
+  )
+
+  it.effect.each([
+    { trigger: "cron", outcome: "complete" },
+    { trigger: "cron", outcome: "partial" },
+    { trigger: "admin", outcome: "complete" },
+    { trigger: "admin", outcome: "partial" },
+  ] as const)(
+    "brings along $trigger's newest $outcome run, however old, which says when IDX's list was read",
+    ({ trigger, outcome }) => {
+      const archive = runStores()
+      const at = (startedAt: string, run: Partial<ArchiveRunResult>) =>
+        Effect.gen(function* () {
+          const started = {
+            ...COMPLETE,
+            trigger,
+            startedAt,
+            id: yield* runIdAt(trigger, Date.parse(startedAt)),
+            ...run,
+          }
+          inR2(archive, started)
+          return started
+        })
+      return Effect.gen(function* () {
+        yield* TestClock.setTime(NOW)
+        yield* at("2026-09-30T06:00:00.000Z", { outcome: "complete" })
+        const read = yield* at("2026-10-10T06:00:00.000Z", { outcome })
+        // What ran since read no list, in the past 30 days or before.
+        yield* at("2026-10-11T06:00:00.000Z", { outcome: "failed" })
+        yield* at("2026-10-12T06:00:00.000Z", { outcome: "running" })
+        const failed = yield* at("2026-11-13T06:00:00.000Z", {
+          outcome: "failed",
+        })
+        putJson(archive, "runs/latest.json", { id: failed.id })
+        assert.strictEqual(yield* listReadAt, Date.parse(read.startedAt))
+        assert.deepStrictEqual(
+          (yield* recentRuns).map(({ id }) => id),
+          [failed.id]
+        )
       }).pipe(provide(archive))
     }
   )
@@ -471,7 +646,7 @@ describe("the cutover import", () => {
   )
 
   it.effect(
-    "finishes across loads within one Worker invocation's limits, reading each R2 record once, at more runs than one invocation can import",
+    "finishes across loads within one Worker invocation's limits, reading each R2 record once a scan, at more runs than one invocation can import",
     () => {
       const archive = runStores()
       // 30 days of hourly cron runs and a Run now every 273 seconds, as many
@@ -538,10 +713,17 @@ describe("the cutover import", () => {
         for (const key of archive.bucket.gets)
           reads.set(key, (reads.get(key) ?? 0) + 1)
         reads.delete("runs/latest.json")
-        assert.deepStrictEqual(
-          [...reads].filter(([, count]) => count > 1),
-          []
+        // The reader scans read again each trigger's newest record and, past
+        // admin's, which no longer decodes, the batch of older ones.
+        const reread = [
+          ...ids.slice(0, 1),
+          ...ids.slice(-1 - RECORDS_AT_ONCE),
+        ].map((id) => `runs/${id}.json`)
+        assert.sameMembers(
+          [...reads].filter(([, count]) => count > 1).map(([key]) => key),
+          reread
         )
+        assert.isAtMost(Math.max(...reads.values()), 2)
         assert.strictEqual(reads.size, ids.length)
       })
     },
@@ -609,10 +791,10 @@ describe("the cutover import", () => {
         reads.delete("runs/latest.json")
         // Only what the slower load read was read twice, by it and by the
         // faster load: the batch it wrote, and the next, read before it was
-        // cut off.
+        // cut off. The newest run alone is read again, by the reader scan.
         assert.strictEqual(
           [...reads].filter(([, count]) => count > 1).length,
-          2 * RECORDS_AT_ONCE
+          2 * RECORDS_AT_ONCE + 1
         )
       }).pipe(provide(archive))
     }

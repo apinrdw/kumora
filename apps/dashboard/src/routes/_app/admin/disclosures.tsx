@@ -1,13 +1,43 @@
 import { createFileRoute } from "@tanstack/react-router"
 import { Effect } from "effect"
+import { useRef } from "react"
 import { loadServerFn, runLoader } from "@workspace/server/loader"
+import { cn } from "@workspace/ui/lib/utils"
 
-import { DisclosureCoverageCard } from "@/components/admin/disclosures/coverage-card"
-import { DisclosureLastRunCard } from "@/components/admin/disclosures/last-run-card"
-import { DisclosureRecentRunsCard } from "@/components/admin/disclosures/recent-runs-card"
+import { PANES_PAGE } from "@/components/admin/archive/panes"
+import { useLivePage } from "@/components/admin/archive/use-live-page"
+import {
+  DisclosureAllDaysCard,
+  type ReadDisclosureDay,
+} from "@/components/admin/disclosures/all-days-card"
+import { DisclosureBackfillCard } from "@/components/admin/disclosures/backfill-card"
+import { DisclosureColumns } from "@/components/admin/disclosures/columns"
+import { DisclosureNeedsAttention } from "@/components/admin/disclosures/needs-attention"
+import { DisclosureRecentDaysCard } from "@/components/admin/disclosures/recent-days-card"
+import type { ReadDisclosureRun } from "@/components/admin/disclosures/run-detail"
+import {
+  DisclosureRunLog,
+  type ReadOlderRuns,
+} from "@/components/admin/disclosures/run-log"
+import { DisclosureStatusLine } from "@/components/admin/disclosures/status"
 import { DisclosureUnavailableCard } from "@/components/admin/disclosures/unavailable-card"
+import { useAttachmentRetry } from "@/components/admin/disclosures/use-attachment-retry"
+import {
+  logFilterOf,
+  logFilterSearch,
+  parseLogFilterSearch,
+} from "@/lib/log-filter-search"
+import { RunLogFilter } from "@/lib/disclosure-run-log"
+import { disclosureDayFn } from "@/server/admin/disclosure-days.functions"
+import {
+  disclosureRunFn,
+  olderDisclosureRunsFn,
+} from "@/server/admin/disclosure-runs.functions"
 import { disclosureArchiveFn } from "@/server/admin/disclosures.functions"
-import { RECENT_DAYS } from "@/server/disclosures/disclosure-day"
+import { retryUnavailableAttachmentFn } from "@/server/admin/disclosure-retry.functions"
+import { nextDisclosureRun } from "@/server/disclosures/schedule"
+
+const loadPage = loadServerFn(() => disclosureArchiveFn())
 
 export const Route = createFileRoute("/_app/admin/disclosures")({
   staticData: {
@@ -15,31 +45,106 @@ export const Route = createFileRoute("/_app/admin/disclosures")({
     crumbs: () =>
       Effect.succeed([{ label: "Admin" }, { label: "Disclosures" }]),
   },
-  loader: () => runLoader(loadServerFn(() => disclosureArchiveFn())),
+  // No loaderDeps: the filter narrows the runs already read.
+  validateSearch: (raw: Record<string, unknown>) =>
+    Effect.runSync(parseLogFilterSearch(RunLogFilter, raw)),
+  loader: () => runLoader(loadPage),
   head: () => ({ meta: [{ title: "Disclosures · KUMORA Terminal" }] }),
   component: DisclosuresPage,
 })
 
+const readDay: ReadDisclosureDay = (day) =>
+  loadServerFn(() => disclosureDayFn({ data: { day } }))
+
+const readOlderRuns: ReadOlderRuns = () =>
+  loadServerFn(() => olderDisclosureRunsFn())
+
+const readRun: ReadDisclosureRun = ({ id }) =>
+  loadServerFn(() => disclosureRunFn({ data: { id } }))
+
 function DisclosuresPage() {
-  const { coverage, lastRun, nextRun, now, recentRuns, unavailable } =
-    Route.useLoaderData()
+  const search = Route.useSearch()
+  const navigate = Route.useNavigate()
+  const heading = useRef<HTMLHeadingElement>(null)
+  const { coverage, now, recentDays, recentRuns, status, unavailable } =
+    useLivePage(Route.useLoaderData(), {
+      inProgress: ({ status: { runs } }) => runs.running !== null,
+      unrecorded: (page) =>
+        page.recentRuns.some(({ outcome }) => outcome === "running"),
+      // Only Production has a schedule.
+      nextRun: ({ status: { schedule } }) =>
+        schedule === null ? undefined : nextDisclosureRun,
+      load: loadPage,
+      landing: heading,
+    })
+  const retry = useAttachmentRetry(retryUnavailableAttachmentFn)
+  const inProgress = status.runs.running !== null
   return (
-    <div className="flex flex-col gap-6 py-6">
+    <div className={cn(PANES_PAGE, "flex flex-col gap-6 py-6")}>
       <header className="flex flex-col gap-1">
-        <h1 className="text-[28px] leading-9 font-semibold tracking-[-0.01em]">
+        <h1
+          ref={heading}
+          tabIndex={-1}
+          className="text-[28px] leading-9 font-semibold tracking-[-0.01em]"
+        >
           Disclosures
         </h1>
-        <p className="text-secondary-text max-w-[70ch] text-pretty">
-          Every disclosure IDX publishes on its Keterbukaan Informasi page, in
-          Indonesian and English, with every attachment, kept as published. Run
-          now stores what the last {RECENT_DAYS} days added on this stage, then
-          backfills the newest days not yet complete.
-        </p>
+        <DisclosureStatusLine status={status} now={now} />
       </header>
-      <DisclosureLastRunCard lastRun={lastRun} nextRun={nextRun} now={now} />
-      <DisclosureCoverageCard coverage={coverage} />
-      <DisclosureUnavailableCard unavailable={unavailable} />
-      <DisclosureRecentRunsCard runs={recentRuns} />
+      <DisclosureNeedsAttention
+        attention={status.attention}
+        newlyUnavailable={status.newlyUnavailable}
+        now={now}
+        inProgress={inProgress}
+        retry={retry}
+        landing={heading}
+      />
+      <DisclosureColumns
+        days={
+          <>
+            <DisclosureBackfillCard coverage={coverage} />
+            <DisclosureRecentDaysCard
+              coverage={coverage}
+              days={recentDays}
+              runs={recentRuns}
+              runsSchedule={status.schedule !== null}
+              readAt={now}
+              readDay={readDay}
+            />
+          </>
+        }
+        months={
+          <DisclosureAllDaysCard
+            coverage={coverage}
+            readAt={now}
+            readDay={readDay}
+          />
+        }
+        log={
+          <DisclosureRunLog
+            runs={recentRuns}
+            now={now}
+            recentFrom={coverage.recentFrom}
+            readOlder={readOlderRuns}
+            readRun={readRun}
+            filter={Effect.runSync(logFilterOf(search))}
+            onFilter={(filter) =>
+              void navigate({
+                search: Effect.runSync(logFilterSearch(filter)),
+                replace: true,
+                resetScroll: false,
+              })
+            }
+          />
+        }
+        foot={
+          <DisclosureUnavailableCard
+            unavailable={unavailable}
+            inProgress={inProgress}
+            retry={retry}
+          />
+        }
+      />
     </div>
   )
 }

@@ -23,9 +23,13 @@ import {
   above5Items,
   type BrokenAbove1Fixture,
   type BrokenAbove5Fixture,
+  disclaimerItems,
   type FakeIdx,
   fakeIdx,
+  type GapAbove5Fixture,
   idxIdUrl,
+  investorTypeFixture,
+  investorTypeItem,
   listedSharesItems,
   type RepublishedAbove5Fixture,
   type SplitAbove1Fixture,
@@ -59,6 +63,19 @@ export const world = ({
   bucket: memoryBucket(),
   holdings: memoryHoldingsDb(),
 })
+
+// IDX listing the reports around 30 Nov's disclaimer, with the investor-type
+// reports, whose October's lists MYOH unless `withoutMyohListed`.
+export const disclaimerWorld = ({ withoutMyohListed = false } = {}): World => {
+  const idx = fakeIdx([...disclaimerItems(), ...listedSharesItems()])
+  if (!withoutMyohListed)
+    idx.files.set(idxIdUrl(investorTypeItem("2026-10-30").Prospectus), {
+      body: investorTypeFixture("with-myoh"),
+      etag: '"etag-with-myoh"',
+      lastModified: "Fri, 13 Nov 2026 10:28:42 GMT",
+    })
+  return { idx, bucket: memoryBucket(), holdings: memoryHoldingsDb() }
+}
 
 // Each run an hour after the last, so a version archived later is fetched
 // later.
@@ -123,7 +140,7 @@ export const archiveAndParse = Effect.fnUntraced(function* (
 export const republish = (
   { idx }: World,
   dataDate: Above5Fixture,
-  fixture: BrokenAbove5Fixture | RepublishedAbove5Fixture
+  fixture: BrokenAbove5Fixture | GapAbove5Fixture | RepublishedAbove5Fixture
 ) => {
   idx.files.set(idxIdUrl(above5Item(dataDate).Prospectus), {
     body: above5Fixture(fixture),

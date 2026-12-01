@@ -1,0 +1,132 @@
+// The Shareholding archive page's status and why, worded from what the server
+// judged (server/shareholding/archive-status.ts).
+import { Effect } from "effect"
+
+import { StatusLine } from "@/components/admin/archive/status-line"
+import { RunArchiveButton } from "@/components/admin/archive/run-archive-button"
+import { RowActionLabel } from "@/components/admin/archive/row-action"
+import { count, dateTime } from "@/lib/format"
+import type { ArchiveStatus } from "@/server/shareholding/archive-status"
+import { KIND_LABEL, PARSED_UNIT } from "@/server/shareholding/kind"
+
+import { JOB_START } from "./job-starts"
+
+const LIST = new Intl.ListFormat("en", { type: "conjunction" })
+
+type Waiting = ArchiveStatus["waiting"]
+
+const inProgressLine = Effect.fnUntraced(function* ({ inProgress }: Waiting) {
+  const runs = inProgress.map((job) =>
+    job === "archive" ? "an archive run" : `a parse run of ${KIND_LABEL[job]}`
+  )
+  if (runs.length === 0) return []
+  const listed = LIST.format(runs)
+  return [
+    `${listed.slice(0, 1).toUpperCase()}${listed.slice(1)} ${runs.length === 1 ? "is" : "are"} in progress.`,
+  ]
+})
+
+// "2 days of Holders above 5% and 1 month of Holders above 1%"
+const datesOf = Effect.fnUntraced(function* (toParse: Waiting["toParse"]) {
+  return LIST.format(
+    yield* Effect.forEach(toParse, ({ kind, dates }) =>
+      Effect.map(
+        count(dates, PARSED_UNIT[kind], `${PARSED_UNIT[kind]}s`),
+        (counted) => `${counted} of ${KIND_LABEL[kind]}`
+      )
+    )
+  )
+})
+
+// What will parse `kinds` kinds' dates with no run in progress, with its verb.
+const takerOf = Effect.fnUntraced(function* (
+  kinds: number,
+  schedule: ArchiveStatus["schedule"]
+) {
+  if (schedule === null) return "Parse now takes"
+  const at = yield* dateTime(schedule.nextParseRun)
+  return kinds === 1
+    ? `The scheduled parse run at ${at} takes`
+    : `The scheduled parse runs at ${at} take`
+})
+
+const idleLine = Effect.fnUntraced(function* (
+  idle: Waiting["toParse"],
+  schedule: ArchiveStatus["schedule"]
+) {
+  const taker = yield* takerOf(idle.length, schedule)
+  const [is, them] =
+    idle.length === 1 && idle[0]?.dates === 1 ? ["is", "it"] : ["are", "them"]
+  return `${yield* datesOf(idle)} ${is} stale or not parsed yet. ${taker} ${them}.`
+})
+
+// What takes the stale and not parsed dates: a kind's run in progress, or
+// the schedule's next parse run, or Parse now where no schedule runs.
+const toParseLines = Effect.fnUntraced(function* ({
+  waiting: { inProgress, toParse },
+  schedule,
+}: ArchiveStatus) {
+  const running = toParse.filter(({ kind }) => inProgress.includes(kind))
+  const idle = toParse.filter(({ kind }) => !inProgress.includes(kind))
+  return [
+    ...(running.length === 0
+      ? []
+      : [
+          `The ${running.length === 1 ? "parse run" : "parse runs"} in progress will take ${yield* datesOf(running)}.`,
+        ]),
+    ...(idle.length === 0 ? [] : [yield* idleLine(idle, schedule)]),
+  ]
+})
+
+const sentences = Effect.fnUntraced(function* (
+  status: ArchiveStatus
+): Effect.fn.Return<ReadonlyArray<string>> {
+  const { state, attention, waiting } = status
+  const toLookAt =
+    attention.length === 0
+      ? []
+      : [`${yield* count(attention.length, "thing", "things")} to look at.`]
+  const runs = yield* inProgressLine(waiting)
+  if (state === "nothing-archived")
+    return [
+      ...toLookAt,
+      ...(runs.length === 0 ? ["Run now stores the reports IDX lists."] : runs),
+    ]
+  if (state === "current")
+    // Nothing parses a report under Other.
+    return [
+      "Every held report of the four kinds is parsed, and no run needs attention.",
+    ]
+  return [...toLookAt, ...runs, ...(yield* toParseLines(status))]
+})
+
+const lineOf = Effect.fnUntraced(function* (status: ArchiveStatus) {
+  return [
+    ...(yield* sentences(status)),
+    ...(status.schedule === null ? ["This stage runs no schedule."] : []),
+  ].join(" ")
+})
+
+/** The archive's status and why: an empty archive's with Run now, the page's
+ * one primary button. */
+export function ArchiveStatusLine({ status }: { status: ArchiveStatus }) {
+  const { state, waiting } = status
+  return (
+    <StatusLine
+      state={state}
+      action={
+        state === "nothing-archived" && (
+          <RunArchiveButton
+            inProgress={waiting.inProgress.includes("archive")}
+            start={JOB_START.archive}
+            keepsFocus
+          >
+            <RowActionLabel label="Run now" job="Archive run" />
+          </RunArchiveButton>
+        )
+      }
+    >
+      {Effect.runSync(lineOf(status))}
+    </StatusLine>
+  )
+}

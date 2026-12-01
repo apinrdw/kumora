@@ -10,7 +10,7 @@ import { Effect, Option, Schema } from "effect"
 
 import type { Statement } from "../d1.ts"
 import { ArchiveDb } from "./archive-db.ts"
-import type { RunArchive, RunBase, RunKind } from "./run.ts"
+import type { RunArchive, RunBase, RunKind, RunOutcome } from "./run.ts"
 
 // The archive and run kind whose rows a statement reads.
 export interface ArchiveRunKind {
@@ -31,23 +31,92 @@ export const lastRunStatement = (kind: ArchiveRunKind): Statement => ({
   params: kindParams(kind),
 })
 
-// The runs started at `sinceMs` or later, newest first, each record cut to
-// its `fields` in ArchiveDb: 30 days of hourly runs of the largest record
-// would hold 720 MiB, past a Worker's 128. `->` keeps each field's JSON
-// type, where json_extract would turn true into 1 and an object into text.
+// The kind's runs before the last, should the last's record say running: the
+// newest, and the newest whose record says it finished, one row when they are
+// one run. Only a run that died unrecorded before the last says running, so
+// at most one row holds more than a run's start. With no last run, every run
+// counts as before it.
+// Decision: ArchiveDb is the source of truth for runs
+// (apps/dashboard/docs/adr/0128-archivedb-is-the-source-of-truth-for-runs.md)
+export const runsBeforeStatement = (kind: ArchiveRunKind): Statement => ({
+  sql:
+    `SELECT record FROM run WHERE ${OF_KIND} AND id IN (` +
+    ["", "AND outcome <> 'running' "]
+      .map(
+        (finished) =>
+          `(SELECT id FROM run WHERE ${OF_KIND} AND latest IS NULL ${finished}` +
+          "ORDER BY started_at DESC, id DESC LIMIT 1)"
+      )
+      .join(", ") +
+    `) AND NOT EXISTS (SELECT 1 FROM run WHERE ${OF_KIND} AND latest = 1 ` +
+    "AND outcome <> 'running') ORDER BY started_at DESC, id DESC",
+  params: kindParams(kind),
+})
+
+// A page of the kind's runs whose records say they finished, newest first.
+export const finishedRunsStatement = (
+  kind: ArchiveRunKind,
+  page: { readonly offset: number; readonly limit: number }
+): Statement => ({
+  sql:
+    `SELECT record FROM run WHERE ${OF_KIND} AND outcome <> 'running' ` +
+    "ORDER BY started_at DESC, id DESC LIMIT ? OFFSET ?",
+  params: [...kindParams(kind), page.limit, page.offset],
+})
+
+// The runs started at `sinceMs` or later, and before `beforeMs` when given,
+// newest first, each record cut to its `fields` in ArchiveDb, a field in
+// `counts` to the length of the list of the record it names: 30 days of
+// hourly runs of the largest record would hold 720 MiB, past a Worker's 128.
+// `->` keeps each field's JSON type, where json_extract would turn true into
+// 1 and an object into text.
 // Decision: ArchiveDb is the source of truth for runs
 // (apps/dashboard/docs/adr/0128-archivedb-is-the-source-of-truth-for-runs.md)
 export const recentRunsStatement = (
   kind: ArchiveRunKind,
   fields: ReadonlyArray<string>,
-  sinceMs: number
+  counts: Readonly<Record<string, string>>,
+  sinceMs: number,
+  beforeMs?: number
 ): Statement => ({
   sql:
     `SELECT json_object(${fields
-      .map((field) => `'${field}', record -> '$.${field}'`)
+      .map((field) => {
+        const list = counts[field]
+        return list === undefined
+          ? `'${field}', record -> '$.${field}'`
+          : `'${field}', json_array_length(record, '$.${list}')`
+      })
       .join(", ")}) AS record FROM run WHERE ${OF_KIND} ` +
-    "AND started_at >= ? ORDER BY started_at DESC, id DESC",
-  params: [...kindParams(kind), sinceMs],
+    `AND started_at >= ? ${beforeMs === undefined ? "" : "AND started_at < ? "}` +
+    "ORDER BY started_at DESC, id DESC",
+  params: [
+    ...kindParams(kind),
+    sinceMs,
+    ...(beforeMs === undefined ? [] : [beforeMs]),
+  ],
+})
+
+const DONE = [
+  "complete",
+  "partial",
+] as const satisfies ReadonlyArray<RunOutcome>
+
+// The rows of the runs that isDone takes, to AND with others.
+export const IS_DONE = `outcome IN (${DONE.map((done) => `'${done}'`).join(", ")})`
+
+// Whether a run ended complete or partial. A source whose lastDoneStatement is
+// read has it as each trigger's reader past retention (run.ts).
+export const isDone = ({ outcome }: Pick<RunBase, "outcome">) =>
+  DONE.some((done) => done === outcome)
+
+// When the newest of the kind's runs to end complete or partial started, epoch
+// ms, however old: no row before any. Runs are never deleted.
+export const lastDoneStatement = (kind: ArchiveRunKind): Statement => ({
+  sql:
+    `SELECT started_at FROM run WHERE ${OF_KIND} AND ${IS_DONE} ` +
+    "ORDER BY started_at DESC LIMIT 1",
+  params: kindParams(kind),
 })
 
 // A page of `trigger`'s runs, newest first.

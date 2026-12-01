@@ -377,7 +377,27 @@ _Avoid_: Ownership archive, IDX archive
 
 **Archive run**:
 One pass that compares IDX's list of shareholding reports with the shareholding archive and stores any report, or new version of one, that the archive lacks. The schedule starts one twice a day, and an admin can start one when none is in progress. It ends **complete**, **partial** (some reports could not be stored, and wait for the next run) or **failed** (IDX's list could not be read).
-_Avoid_: Sync, scrape, job
+_Avoid_: Sync, scrape; job, which is what runs
+
+**Expected report**:
+A shareholding report IDX should publish: a holders-above-5% report for each trading day, and each of the other three report kinds for each month-end, from the first its kind holds in the shareholding archive. A month-end kind has one a calendar month, whichever date in the month it bears.
+_Avoid_: Scheduled report, due report
+
+**Missing report**:
+An expected report the shareholding archive lacks, dated between the first and newest dates it holds of that kind. A weekend or market holiday is never missing.
+_Avoid_: Gap, hole, not parsed yet (which the archive holds)
+
+**Late report**:
+An expected report the shareholding archive lacks after its deadline, whether or not a newer one is held. The deadline is the evening archive run on the second trading day after its date for holders above 5%, and on the seventh day of the next month for the other three kinds. A report is late only once an archive run started at its deadline or since could read IDX's list. Judged on Production only.
+_Avoid_: Overdue, delayed (a freshness state)
+
+**Missed run**:
+A run the schedule should have started and didn't, with no run of its kind in progress then and none started since. Judged on Production only, the one stage whose schedule starts runs.
+_Avoid_: Skipped run, late run
+
+**Archive status**:
+What the shareholding archive as a whole asks of an admin. **Current**: nothing needs attention and nothing waits. **Waiting**: the next run is expected to settle what is left, a stale or not yet parsed date or a run in progress. **Needs attention**: a last finished run that failed or was partial, a sector run that failed or kept the old table, a report of an unknown kind in the last archive run, a missed run, or a late report. Needs attention outranks waiting. An archive that holds no report has no status: **Nothing archived** stands in its place.
+_Avoid_: Health, parse status, outcome (which is one run's)
 
 ### Disclosures
 
@@ -398,12 +418,32 @@ One pass that compares IDX's Keterbukaan Informasi list with the disclosure arch
 _Avoid_: Archive run, which is the shareholding archive's; backfill run; sync, scrape
 
 **Disclosure day**:
-The disclosures IDX published on one Jakarta date. A day more than 7 days old is **complete** once every disclosure, version and attachment IDX listed for it is stored or unavailable; runs never list it again.
+The disclosures IDX published on one Jakarta date. A day older than the recent days is **complete** once every disclosure, version and attachment IDX listed for it is stored or unavailable; runs never list it again.
 _Avoid_: Complete, which is a day's broker codes; covered day
 
+**Recent day**:
+Today's disclosure day and each of the 6 before it. Every run lists them again, so a recent day is never complete and is not incomplete either.
+_Avoid_: Open day, incomplete (which an older day is)
+
 **Unavailable attachment**:
-An attachment IDX lists that no run could download for 7 days. It is recorded as such and no longer retried.
+An attachment IDX lists that no run could download for 7 days. It is recorded as such and no run tries it again; an admin can, and once stored it is unavailable no more.
 _Avoid_: Missing file, dead link
+
+**Stuck**:
+Said of an attachment that could not be downloaded or stored, or of an older disclosure day that could not be listed, for 24 hours while runs still retry it. Only failed downloads make an attachment unavailable; one the dashboard's own storage refuses stays stuck.
+_Avoid_: Failing (which may be minutes old), late
+
+**Backfill**:
+The disclosure days older than the recent ones that aren't complete yet, back to IDX's first. It is done when none is left.
+_Avoid_: Backlog, history sync
+
+**Disclosure status**:
+What the disclosure archive as a whole asks of an admin. **Nothing archived**: it holds no disclosure yet, so it asks for its first run. **Current**: the recent days have nothing waiting, the backfill is done and the last finished run did not fail. **Waiting**: the next runs are expected to settle what is left: attachments waiting in the recent days, backfill days left, or a last finished run that failed and needs no attention yet. **Needs attention**: no run has read IDX's lists for an hour (off Production, the last finished run failed), something is stuck, an attachment became unavailable in the last 7 days, or the last finished run skipped a listing entry. Nothing archived outranks the others, and needs attention outranks waiting; a run in progress changes nothing.
+_Avoid_: Archive status, which is the shareholding archive's; health
+
+**Run log**:
+The disclosure runs by WIB day, newest first: the disclosure archive's day log, under the name its page gives it. It differs from a day log in what it shows first and what it folds. It shows the recent days, and the rest of the 30 once asked. Today starts open and every earlier day closed; a closed day still shows its runs that are not complete, except a partial run that only spent its budget. An open day, today too, folds its runs that stored nothing and are complete or only spent their budget. Its Not complete filter leaves out the partial runs that only spent their budget, and it lists no run the schedule is still to start.
+_Avoid_: Day log, which is the shareholding and KSEI archives'; recent runs, history
 
 ### KSEI
 
@@ -435,9 +475,33 @@ _Avoid_: Archive database for the archives themselves, which are buckets of repo
 A KSEI archive run an admin starts that also looks for KSEI reports older than KSEI's lists, by filenames known from elsewhere and by guessing each month's period end. Scheduled runs never do this.
 _Avoid_: History run, full sync
 
+**KSEI listing range**:
+The months KSEI's lists cover: the 36 ending at the last calendar month that has ended. It rolls forward a month at a time, so a month that leaves it is listed nowhere.
+_Avoid_: Window, listed years
+
+**KSEI coverage**:
+Each KSEI report kind's months from November 2018, and whether the KSEI archive holds each: **held**, **not archived yet** (absent, in the KSEI listing range or the running month, not late), **late** (a late KSEI report), **not found** (older than the range, and the latest Deep backfill that ended with its finds looked and KSEI had no file) or **never looked for** (older than the range, and that Deep backfill neither stored it nor learned that KSEI had no file: it didn't probe for it, its probe failed, or it couldn't store the file). The running month is in it, for both kinds, only once either kind holds it.
+_Avoid_: Parse coverage, which is how far held months are parsed; gap for all four
+
+**Late KSEI report**:
+A KSEI report in the KSEI listing range that the KSEI archive lacks after its deadline, the KSEI archive run on the seventh day of the month after its own. It is late only once a KSEI archive run started at its deadline or since could read its kind's list. Judged on Production only, and not while the archive is empty.
+_Avoid_: Overdue, missing, delayed (a freshness state)
+
+**KSEI archive status**:
+What the KSEI archive as a whole asks of an admin. **Current**: no report is late and every held Securities holdings report is parsed. **Waiting**: the next run is expected to settle what is left, a stale or not yet parsed month or a run in progress. **Needs attention**: the last finished KSEI archive run (a Deep backfill included) or KSEI parse run failed or was partial, a scheduled run of either didn't start, or a report is late. Needs attention outranks waiting. Months not found or never looked for don't change it. An archive that holds no report has no status: **Nothing archived** stands in its place.
+_Avoid_: Archive status, which is the shareholding archive's; health
+
 **Run**:
 One pass of an archive (an archive run, a KSEI archive run or a disclosure run) or one parse run (a classification parse run, an investor-type parse run, an above-1% parse run, an above-5% parse run or a KSEI parse run). What they share (a run id, its outcome, one run of each in progress at a time) is said of a run. Every run is recorded in ArchiveDb, and starting one claims it there: of two starts of one kind at once, one starts the run and the other is refused.
-_Avoid_: Archive run for both, which is IDX's; job
+_Avoid_: Archive run for both, which is IDX's; job, which a run is one execution of
+
+**Job**:
+What runs, on a schedule or when an admin starts it, such as the archive run, a kind's parse run or the sector run. A run is one execution of it.
+_Avoid_: Run for the job itself, task
+
+**Day log**:
+The runs of the shareholding or the KSEI archive and its parse runs over the past 30 days, by WIB day, newest first. Today shows in full, with the runs the schedule is still to start on Production. An earlier day folds its **quiet runs**, which were complete and recorded no count above 0. The KSEI archive's also folds quiet days next to each other, whose runs are all quiet, to one line. Opening a run shows its whole record. The disclosure archive's is its **run log**, which shows and folds otherwise.
+_Avoid_: Recent runs (an archive run's alone), history
 
 ### Holdings
 
@@ -494,8 +558,8 @@ One pass that parses each Securities holdings report in the KSEI archive whose n
 _Avoid_: KSEI archive run, which stores reports; import, sync
 
 **Parse coverage**:
-Each archived month a parse run reads (each archived trading day, for an above-5% parse run), of a Report kind or a KSEI report kind, and how far it is parsed: **parsed** (from its newest version, by the current parser), **stale** (from an older version or by an older parser, so the next parse run parses it again), **failed** (the last finished parse run had a parse failure on it), or **not parsed yet** (never parsed). A failed month may still have its earlier parsed holdings.
-_Avoid_: Coverage, which is the KSEI archive's held months; parse status
+Each archived month a parse run reads (each archived trading day, for an above-5% parse run), of a Report kind or a KSEI report kind, and how far it is parsed: **parsed** (from its newest version, by the current parser), **stale** (from an older version or by an older parser, so the next parse run parses it again), **failed** (the last finished parse run had a parse failure on it), or **not parsed yet** (never parsed). A failed month may still have its earlier parsed holdings. A shareholding report kind's also marks its missing and late reports, which the archive doesn't hold, so they are in none of these states.
+_Avoid_: KSEI coverage, which is whether the KSEI archive holds each month; parse status
 
 **Retail / institution**:
 Retail is the holdings of the Individual KSEI investor type; institution is every other type's.
@@ -558,7 +622,7 @@ A ≥1% holder listed in the month before and not in this one: it sold out or fe
 _Avoid_: Exited, sold
 
 **Above-5% holder**:
-One investor IDX lists on a trading day's above-5% report as holding at least 5% of a stock's listed shares in scripless form, with the securities accounts its holding sits in. Until 19 Nov 2026 the report could list one investor once per name variant, each with the same accounts; the stock page shows those as one holder. From one trading day to the next a holder is the same when its name matches as a ≥1% holder's does, or when one name leaves and another arrives in the same stock with the same shares or a securities account in common. A holder that returns to the list under a matching name is the same holder. The stock page and Holder moves never match it to a ≥1% holder; the Holder map does, by name.
+One investor IDX lists on a trading day's above-5% report as holding at least 5% of a stock's listed shares in scripless form, with the securities accounts its holding sits in. The report can leave an account out, so a holder's shares can be more than its listed securities accounts'. Until 19 Nov 2026 the report could list one investor once per name variant, each with the same accounts; the stock page shows those as one holder. From one trading day to the next a holder is the same when its name matches as a ≥1% holder's does, or when one name leaves and another arrives in the same stock with the same shares or a securities account in common. A holder that returns to the list under a matching name is the same holder. The stock page and Holder moves never match it to a ≥1% holder; the Holder map does, by name.
 _Avoid_: ≥5% holder (Holder size's band, grouped by investor type), daily ≥5% holder, major holder
 
 **Securities account**:

@@ -151,7 +151,7 @@ access-control-allow-origin: *
 - **Listing:** 36 entries per series, from 2023-11-30 to 2026-10-30. `filter[date]=2022` returns nothing, and `filter[date]=2023` returns only November and December.
 - **Server:** files older than the listing are still served. `HEAD` gave 200 for `StatisEfek20231031`, `StatisEfek20221230`, `StatisEfek20181228`, `StatisEfek20121228`, `StatisEfek20101230`, `StatisEfek20081230`, `BalanceposEfek20231031`, `BalanceposEfek20191230`, `BalanceposEfek20181228`, `BalanceposEfek20121228` and `BalanceposEfek20101231`. Every one has `Last-Modified: Fri, 26 Jun 2026 11:22:3x GMT`, the same as every listed file up to May 2026. That points to a bulk copy into this store on 2026-06-26, older files included.
 - Not found by guessing Dec 23–31: `BalanceposEfek` for December of 2008 and 2014–2017, and `StatisEfek` for December of 2014–2017. Either the date is outside that range or the file is absent. Before 2009, Kepemilikan Efek files used a different name, `BalanceposEfek<date>.txt.zip` (Wayback, 2015 captures of `BalanceposEfek20080131.txt.zip` to `...20090227.txt.zip`; `.zip` from `20090331`), and that name was not probed here.
-- **Unverified:** that the 36-entry listing is a rolling three-year window that drops the oldest month each month. One snapshot cannot show this. It is consistent with `total: 36` in both series while older files exist. Since older files stay on the server, a backfill can construct URLs from trading-day month ends rather than relying on the listing, but there is no index of them, and the 302-on-miss makes probing slow.
+- **Rolling:** the 36-entry listing is a rolling three-year window that drops the oldest month each month (confirmed 2026-12-01, see Open questions). This first snapshot showed `total: 36` in both series while older files exist. Since older files stay on the server, a backfill can construct URLs from trading-day month ends rather than relying on the listing, but there is no index of them, and the 302-on-miss makes probing slow.
 
 ## Cadence
 
@@ -194,7 +194,7 @@ Since August 2026 both files arrive around 07:07–07:09 WIB on the first calend
 
 ## Open questions
 
-- **Rolling window:** whether the listing drops November 2023 when November 2026 is added. Re-read `meta.total` and the oldest entry after the next upload (expected Tue 1 Dec 2026).
+- **Rolling window (answered 2026-12-01):** it rolls. On 1 December 2026 both listings hold 36 entries, from 2023-12-29 to 2026-11-30: November 2023 dropped off when November 2026 was added.
 - **Older history:** the exact set of unlisted files before November 2023, and the pre-2009 naming. Wayback has captures of `/Download/` from 2013–2017 and 2023–2026 (`web.archive.org/cdx/search/cdx?url=ksei.co.id/Download/&matchType=prefix`) that could seed a list.
 - **Worker egress:** whether these hosts answer a Cloudflare Worker the same way. That is [#320](https://github.com/apinrdw/kumora/issues/320).
 

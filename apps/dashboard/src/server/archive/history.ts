@@ -12,22 +12,27 @@ import { decodeRuns, recentRunsStatement } from "./run-rows.ts"
 import { endedRunError } from "./run-view.ts"
 import { ArchiveWorkflow, type WorkflowError } from "./workflow.ts"
 
-// The runs started in the 30 days to `now`, newest first, each shown as the
-// last run card shows it, from their rows' summaries.
+// The runs started at `sinceMs` or later, 30 days before `now` unless given,
+// and before `beforeMs` when given, newest first, each judged as the last run
+// is, from their rows' summaries.
 export const recentRunsRead = <
   Trigger extends string,
   Summary extends RunSummaryBase,
-  RunRecord extends RunBase & Summary,
+  RunRecord extends RunBase,
 >(
   source: ArchiveSource<Trigger, Summary, RunRecord>,
-  now: DateTime.Utc
+  now: DateTime.Utc,
+  sinceMs: number = DateTime.toEpochMillis(now) - RETENTION_MS,
+  beforeMs?: number
 ) => ({
   kinds: [importedKind(source)],
   statements: [
     recentRunsStatement(
       source,
       Object.keys(source.summary.fields),
-      DateTime.toEpochMillis(now) - RETENTION_MS
+      source.summaryCounts,
+      sinceMs,
+      beforeMs
     ),
   ],
   read: ([rows = []]: ReadonlyArray<Rows>) =>

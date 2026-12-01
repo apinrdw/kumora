@@ -48,7 +48,7 @@ type Timed = (
 ) => <A, E, R>(self: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
 
 // One part of `parts`, whose value is each part's, in order, read at once.
-export const allReads = <A, E, R>(
+const allReads = <A, E, R>(
   parts: ReadonlyArray<PageRead<A, E, R>>
 ): PageRead<ReadonlyArray<A>, E, R> => ({
   kinds: parts.flatMap((part) => part.kinds),
@@ -90,7 +90,7 @@ export const mapRead = <A, B, E1, R1, E2, R2>(
 })
 
 // Every part's value, keyed as `parts` is: their statements in one
-// ArchiveDb batch, timed as `archiveDb`, then each part's read, timed by
+// ArchiveDb batch, one that several parts give sent once, timed as `archiveDb`, then each part's read, timed by
 // its key. Only the first load after a kind's cutover sends more batches,
 // and fails with RunsImporting while its import is unfinished.
 export const readPage = <const P extends Record<string, AnyRead>>(
@@ -105,10 +105,20 @@ export const readPage = <const P extends Record<string, AnyRead>>(
         read: (rows: ReadonlyArray<Rows>) => part.read(rows).pipe(timed(key)),
       }))
     )
-    const rows = yield* readRuns(page.kinds, page.statements).pipe(
+    // Two parts that read one run share its record, which can be 1 MiB.
+    // Decision: ArchiveDb is the source of truth for runs
+    // (apps/dashboard/docs/adr/0128-archivedb-is-the-source-of-truth-for-runs.md)
+    const keys = page.statements.map(({ sql, params }) =>
+      JSON.stringify([sql, params])
+    )
+    const sent = new Map(
+      page.statements.map((statement, index) => [keys[index], statement])
+    )
+    const rows = yield* readRuns(page.kinds, [...sent.values()]).pipe(
       timed("archiveDb")
     )
-    const values = yield* page.read(rows)
+    const rowsOf = new Map([...sent.keys()].map((key, i) => [key, rows[i]]))
+    const values = yield* page.read(keys.map((key) => rowsOf.get(key) ?? []))
     // Object.fromEntries keeps no key's own type, so the page's value is
     // typed from `parts` below.
     return Object.fromEntries(

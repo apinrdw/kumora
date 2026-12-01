@@ -67,6 +67,7 @@ export function KButton({
   loading = false,
   icon: Icon,
   disabled,
+  focusableWhenDisabled,
   className,
   children,
   ...props
@@ -76,12 +77,16 @@ export function KButton({
     <Button
       variant={v.base}
       disabled={disabled || loading}
+      focusableWhenDisabled={focusableWhenDisabled}
       aria-busy={loading || undefined}
       className={cn(
         "rounded-sm leading-[18px] font-medium transition-colors active:not-aria-[haspopup]:translate-y-0 disabled:opacity-50",
         kFocus,
         SIZE[size],
         v.className,
+        // It has no `disabled` attribute then.
+        focusableWhenDisabled &&
+          "data-disabled:pointer-events-none data-disabled:opacity-50",
         loading && "cursor-progress",
         className
       )}
