@@ -312,7 +312,7 @@ const notStoredBecause = Effect.fnUntraced(function* (
 // step's failure doesn't say which attachment it was for. An attempt that
 // stores the file clears it again.
 // Decision: a storage failure is recorded apart and never makes an attachment unavailable
-// (apps/dashboard/docs/adr/0150-a-storage-failure-never-makes-an-attachment-unavailable.md)
+// (apps/dashboard/docs/adr/0155-a-storage-failure-never-makes-an-attachment-unavailable.md)
 const storeFile = Effect.fnUntraced(function* (attachment: WaitingAttachment) {
   return yield* storeAttachment(attachment).pipe(
     Effect.catchTag("BucketError", ({ operation, cause }) =>
@@ -343,7 +343,7 @@ const storeFiles = Effect.fnUntraced(function* (
 // that nothing explains: files the step never reached, or that failed it
 // other than by the bucket refusing them, which `storeFile` records.
 // Decision: a storage failure is recorded apart and never makes an attachment unavailable
-// (apps/dashboard/docs/adr/0150-a-storage-failure-never-makes-an-attachment-unavailable.md)
+// (apps/dashboard/docs/adr/0155-a-storage-failure-never-makes-an-attachment-unavailable.md)
 const recordNotStored = Effect.fnUntraced(function* (
   batch: ReadonlyArray<WaitingAttachment>,
   message: string

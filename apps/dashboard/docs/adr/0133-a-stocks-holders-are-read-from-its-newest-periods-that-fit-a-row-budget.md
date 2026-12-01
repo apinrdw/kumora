@@ -63,6 +63,7 @@ Sites:
 - `apps/dashboard/src/components/admin/archive/attention.tsx`
 - `apps/dashboard/src/components/admin/archive/day-log.tsx`
 - `apps/dashboard/src/components/k/bounded-rows.tsx`
+- `apps/dashboard/src/components/admin/disclosures/needs-attention.tsx`
 - `apps/dashboard/src/components/admin/disclosures/run-log.tsx`
 - `apps/dashboard/src/components/holder-map/ladder.tsx`
 - `apps/dashboard/src/components/holder-map/side-panel.tsx`

@@ -7,6 +7,7 @@ import { DateTime, Effect } from "effect"
 import { count, plain } from "@/lib/format"
 import {
   type DisclosureRunSummary,
+  isBudgetSpent,
   MAX_NOT_STORED_SHOWN,
 } from "@/server/disclosures/run-result"
 
@@ -42,14 +43,6 @@ const figure = Effect.fnUntraced(function* (
 ) {
   return `${yield* plain(n)} ${n === 1 ? one : many}`
 })
-
-const isBudgetSpent = (run: DisclosureRunSummary) =>
-  Effect.succeed(
-    run.outcome === "partial" &&
-      run.notStoredCount === 0 &&
-      run.entriesSkipped === 0 &&
-      run.unlistedCount === 0
-  )
 
 const storedSomething = (run: DisclosureRunSummary) =>
   Effect.succeed(run.versionsAdded > 0 || run.attachmentsStored > 0)

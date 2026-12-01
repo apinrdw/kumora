@@ -82,16 +82,17 @@ function MonthButton({ month }: { month: DisclosureMonth }) {
   )
 }
 
-// A day named like `4 July 2023: Incomplete (1 attachment waits)`.
+// A day named like `4 July 2023: Stuck (3 attachments wait, 1 stuck)`.
 const dayLabel = Effect.fnUntraced(function* ({
   date,
   state,
   waiting,
+  stuck,
 }: CoverageDay) {
   const waits =
     waiting === 0
       ? ""
-      : ` (${yield* count(waiting, "attachment waits", "attachments wait")})`
+      : ` (${yield* count(waiting, "attachment waits", "attachments wait")}${stuck === 0 ? "" : `, ${stuck} stuck`})`
   return `${yield* disclosureDayName(date)}: ${DAY_STATE[state].label}${waits}`
 })
 
@@ -246,7 +247,8 @@ export function DisclosureAllDaysCard({
   readDay: ReadDisclosureDay
 }) {
   const [open, setOpen] = useState<string>()
-  const { earliestDay, complete, recent, incomplete, notListed } = coverage
+  const { earliestDay, complete, recent, incomplete, stuck, notListed } =
+    coverage
   return (
     <ArchiveCard title="All days" aside={<DayLegend />}>
       <p className="text-secondary-text max-w-[65ch] text-[13px] leading-5 text-pretty">
@@ -263,6 +265,7 @@ export function DisclosureAllDaysCard({
         )}{" "}
         {Effect.runSync(count(complete, "day complete", "days complete"))},{" "}
         {recent > 0 && `${recent} recent, `}
+        {stuck > 0 && `${stuck} stuck, `}
         {incomplete} incomplete, {notListed} not yet listed.
       </p>
       <div className="@container">

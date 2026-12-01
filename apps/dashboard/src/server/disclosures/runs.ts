@@ -11,12 +11,13 @@ import { RETENTION_DAYS } from "../archive/retention.ts"
 import { type ArchiveSource, type RunId, RUNS_PREFIX } from "../archive/run.ts"
 import {
   lastRunRead,
+  lastRunsRead,
   runRead,
   scheduledRun,
   startRunOf,
 } from "../archive/runs.ts"
 import { writeRunRow } from "../archive/run-rows.ts"
-import { recentFromOn } from "./coverage.ts"
+import { recentFromOn } from "./disclosure-day.ts"
 import {
   DisclosureRunResult,
   DisclosureRunSummary,
@@ -25,7 +26,7 @@ import {
   runningDisclosureResult,
 } from "./run-result.ts"
 
-const DISCLOSURE_RUNS = {
+export const DISCLOSURE_RUNS = {
   runName: "Disclosure run",
   archive: "disclosure",
   runKind: "archive",
@@ -46,8 +47,11 @@ const DISCLOSURE_RUNS = {
 export const writeDisclosureRun = (result: DisclosureRunResult) =>
   writeRunRow(DISCLOSURE_RUNS, result)
 
-// The last run, for the admin page: undefined before any run.
+// The last run, which holds off another: undefined before any run.
 export const lastDisclosureRun = lastRunRead(DISCLOSURE_RUNS)
+
+// The last run and the last finished one, for the admin page.
+export const lastDisclosureRuns = lastRunsRead(DISCLOSURE_RUNS)
 
 // The runs started on a recent day in WIB, newest first: about 670, with a
 // firing every 15 minutes.

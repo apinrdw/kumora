@@ -114,6 +114,21 @@ export const DisclosureRunSummary = DisclosureRunResult.mapFields(
 )
 export type DisclosureRunSummary = typeof DisclosureRunSummary.Type
 
+/** Whether a run is a partial one that only spent its budget: what it left
+ * waiting is the next run's to take up, and nothing went wrong. */
+export const isBudgetSpent = (
+  run: Pick<
+    DisclosureRunSummary,
+    "outcome" | "notStoredCount" | "entriesSkipped" | "unlistedCount"
+  >
+) =>
+  Effect.succeed(
+    run.outcome === "partial" &&
+      run.notStoredCount === 0 &&
+      run.entriesSkipped === 0 &&
+      run.unlistedCount === 0
+  )
+
 export const runningDisclosureResult = Effect.fnUntraced(function* (
   run: Run<DisclosureTrigger>
 ) {

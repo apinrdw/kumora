@@ -3,16 +3,11 @@ import { isRedirect } from "@tanstack/react-router"
 import { clientRuntime } from "@workspace/client"
 import type { LoaderError } from "@workspace/server/loader"
 import { Cause, Effect, Fiber } from "effect"
-import {
-  type RefObject,
-  useEffect,
-  useEffectEvent,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react"
+import { type RefObject, useEffect, useEffectEvent, useState } from "react"
 
 import { signInAgain } from "@/components/market-live/sign-in-again"
+
+import { useLanding } from "./use-landing"
 
 // Once the tab is in `state`.
 const becomes = (state: DocumentVisibilityState) =>
@@ -92,26 +87,18 @@ export function useLivePage<Page extends { readonly now: string }>(
   }
 ): Page {
   const [refreshed, setRefreshed] = useState<Page>()
-  const focused = useRef<Element | null>(null)
+  const beforeRemoval = useLanding(landing)
   // Either may be the newer: starting a run reloads the loader's.
   const page =
     refreshed !== undefined && refreshed.now > loaded.now ? refreshed : loaded
   useRefresh(inProgress(page), () =>
     load.pipe(
       Effect.map((next) => {
-        focused.current = document.activeElement
+        beforeRemoval()
         setRefreshed(next)
       }),
       Effect.catchCause((cause) => refreshFailed("Page", cause))
     )
   )
-  useLayoutEffect(() => {
-    if (
-      focused.current?.isConnected === false &&
-      document.activeElement === document.body
-    )
-      landing.current?.focus({ preventScroll: true })
-    focused.current = null
-  })
   return page
 }

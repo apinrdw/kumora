@@ -6,7 +6,9 @@ import {
   NotFound,
   STEP_RESULT_BYTES,
   Unauthorized,
+  WorkerEnv,
 } from "@workspace/server"
+import type { StageKind } from "@workspace/deploy"
 import { Effect, Layer, Logger, References } from "effect"
 import { TestClock } from "effect/testing"
 
@@ -119,7 +121,7 @@ const storeReport = (
     )
   })
 
-const archive = () => {
+const archive = (stageKind: StageKind = "preview") => {
   const auth = seam()
   const bucket = memoryBucket()
   const db = memoryArchiveDb()
@@ -149,6 +151,9 @@ const archive = () => {
     }).pipe(Effect.provide(Layer.merge(bucket.layer, db.layer))),
     layer: Layer.mergeAll(
       auth.layer,
+      Layer.succeed(WorkerEnv)({
+        STAGE_KIND: stageKind,
+      } as unknown as WorkerEnv["Service"]),
       bucket.layer,
       db.layer,
       holdings.layer,
@@ -231,22 +236,68 @@ describe("the shareholding archive page", () => {
     }).pipe(Effect.provide(layer))
   })
 
-  it.effect("shows an admin no run yet, and the next scheduled runs", () => {
+  for (const stage of ["staging", "preview", "dev", "test"] as const)
+    it.effect(`shows no schedule on a ${stage} stage`, () => {
+      const { layer, mails } = archive(stage)
+      return Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2026-11-14T07:00:00.000Z"))
+        const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+        const page = yield* shareholdingArchivePage(headers(cookie))
+        assert.deepStrictEqual(page.scheduledRuns, [])
+        assert.isNull(page.status.schedule)
+        assert.deepStrictEqual(page.status.attention, [])
+      }).pipe(Effect.provide(layer))
+    })
+
+  it.effect(
+    "shows today's runs to come and the missed ones on Production",
+    () => {
+      const { layer, mails, db } = archive("production")
+      seedLatest(db, {
+        ...RUNNING,
+        id: RunId.make("cron-2026-11-14T06"),
+        startedAt: "2026-11-14T06:00:01.000Z",
+        finishedAt: "2026-11-14T06:01:00.000Z",
+        outcome: "complete",
+      })
+      return Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2026-11-14T07:00:00.000Z"))
+        const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+        const page = yield* shareholdingArchivePage(headers(cookie))
+        // 20:00 and 21:00 WIB.
+        assert.deepStrictEqual(page.scheduledRuns, [
+          { job: "parse", at: "2026-11-14T14:00:00.000Z" },
+          { job: "archive", at: "2026-11-14T13:00:00.000Z" },
+        ])
+        assert.deepStrictEqual(page.status.schedule, {
+          nextParseRun: "2026-11-14T14:00:00.000Z",
+        })
+        // The archive run started at its time, and nothing else ever ran.
+        assert.deepStrictEqual(
+          page.status.attention.map((each) => "job" in each && each.job),
+          [
+            "above-5",
+            "above-1",
+            "investor-type",
+            "investor-classification",
+            "sectors",
+          ]
+        )
+      }).pipe(Effect.provide(layer))
+    }
+  )
+
+  it.effect("shows an admin no run yet", () => {
     const { layer, mails } = archive()
     return Effect.gen(function* () {
       yield* TestClock.setTime(Date.parse("2026-11-14T07:00:00.000Z"))
       const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
       const page = yield* shareholdingArchivePage(headers(cookie))
       assert.isUndefined(page.lastRun)
-      assert.strictEqual(page.nextRun, "2026-11-14T13:00:00.000Z")
       assert.isUndefined(page.lastClassificationParseRun)
       assert.isUndefined(page.lastInvestorTypeParseRun)
       assert.isUndefined(page.lastAbove1ParseRun)
       assert.isUndefined(page.lastAbove5ParseRun)
-      // 21:00 WIB, an hour after the evening archive run.
-      assert.strictEqual(page.nextParseRun, "2026-11-14T14:00:00.000Z")
-      // 22:00 WIB, after the evening's parse runs.
-      assert.strictEqual(page.nextSectorRun, "2026-11-14T15:00:00.000Z")
       assert.deepStrictEqual(page.recentRuns, [])
       assert.strictEqual(page.totals.reports, 0)
     }).pipe(Effect.provide(layer))
@@ -718,6 +769,7 @@ describe("the shareholding archive page's ArchiveDb reads", () => {
             },
           ],
           waiting: { inProgress: ["archive", "above-1"], toParse: [] },
+          schedule: null,
         })
         // The coverage keeps the last recorded run's failures, as it did.
         assert.deepInclude(page.above1ParseCoverage[0]?.months[9], {

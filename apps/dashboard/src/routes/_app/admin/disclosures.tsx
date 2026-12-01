@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router"
 import { Effect } from "effect"
+import { useRef } from "react"
 import { loadServerFn, runLoader } from "@workspace/server/loader"
 
 import {
@@ -7,14 +8,16 @@ import {
   type ReadDisclosureDay,
 } from "@/components/admin/disclosures/all-days-card"
 import { DisclosureBackfillCard } from "@/components/admin/disclosures/backfill-card"
-import { DisclosureLastRunCard } from "@/components/admin/disclosures/last-run-card"
+import { DisclosureNeedsAttention } from "@/components/admin/disclosures/needs-attention"
 import { DisclosureRecentDaysCard } from "@/components/admin/disclosures/recent-days-card"
 import type { ReadDisclosureRun } from "@/components/admin/disclosures/run-detail"
 import {
   DisclosureRunLog,
   type ReadOlderRuns,
 } from "@/components/admin/disclosures/run-log"
+import { DisclosureStatusLine } from "@/components/admin/disclosures/status"
 import { DisclosureUnavailableCard } from "@/components/admin/disclosures/unavailable-card"
+import { useAttachmentRetry } from "@/components/admin/disclosures/use-attachment-retry"
 import { disclosureDayFn } from "@/server/admin/disclosure-days.functions"
 import {
   disclosureRunFn,
@@ -22,7 +25,6 @@ import {
 } from "@/server/admin/disclosure-runs.functions"
 import { disclosureArchiveFn } from "@/server/admin/disclosures.functions"
 import { retryUnavailableAttachmentFn } from "@/server/admin/disclosure-retry.functions"
-import { RECENT_DAYS } from "@/server/disclosures/disclosure-day"
 
 export const Route = createFileRoute("/_app/admin/disclosures")({
   staticData: {
@@ -45,29 +47,30 @@ const readRun: ReadDisclosureRun = ({ id }) =>
   loadServerFn(() => disclosureRunFn({ data: { id } }))
 
 function DisclosuresPage() {
-  const {
-    coverage,
-    lastRun,
-    nextRun,
-    now,
-    recentDays,
-    recentRuns,
-    unavailable,
-  } = Route.useLoaderData()
+  const heading = useRef<HTMLHeadingElement>(null)
+  const { coverage, now, recentDays, recentRuns, status, unavailable } =
+    Route.useLoaderData()
+  const retry = useAttachmentRetry(retryUnavailableAttachmentFn)
+  const inProgress = status.runs.running !== null
   return (
     <div className="flex flex-col gap-6 py-6">
       <header className="flex flex-col gap-1">
-        <h1 className="text-[28px] leading-9 font-semibold tracking-[-0.01em]">
+        <h1
+          ref={heading}
+          tabIndex={-1}
+          className="text-[28px] leading-9 font-semibold tracking-[-0.01em]"
+        >
           Disclosures
         </h1>
-        <p className="text-secondary-text max-w-[70ch] text-pretty">
-          Every disclosure IDX publishes on its Keterbukaan Informasi page, in
-          Indonesian and English, with every attachment, kept as published. Run
-          now stores what the last {RECENT_DAYS} days added on this stage, then
-          backfills the newest days not yet complete.
-        </p>
+        <DisclosureStatusLine status={status} now={now} />
       </header>
-      <DisclosureLastRunCard lastRun={lastRun} nextRun={nextRun} now={now} />
+      <DisclosureNeedsAttention
+        attention={status.attention}
+        now={now}
+        inProgress={inProgress}
+        retry={retry}
+        landing={heading}
+      />
       <DisclosureBackfillCard coverage={coverage} />
       <DisclosureRecentDaysCard
         coverage={coverage}
@@ -90,8 +93,8 @@ function DisclosuresPage() {
       />
       <DisclosureUnavailableCard
         unavailable={unavailable}
-        inProgress={lastRun?.inProgress ?? false}
-        retry={retryUnavailableAttachmentFn}
+        inProgress={inProgress}
+        retry={retry}
       />
     </div>
   )

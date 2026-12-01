@@ -2,7 +2,7 @@
 // ArchiveDb, as a start and its run's steps would write them.
 import type { DisclosureRunResult } from "../../dashboard/src/server/disclosures/run-result.ts"
 import { putObject } from "./archive-bucket"
-import { writeTo } from "./local-d1"
+import { replaceTables, writeTo } from "./local-d1"
 import { seedRunRow } from "./runs"
 
 /** A disclosure run's result, as its ArchiveDb row holds it. */
@@ -57,6 +57,51 @@ export function seedDisclosureDay(
         n < stored ? 1000 : null
       )
     }
+  })
+}
+
+/** Empties the disclosure index and the disclosure runs. */
+export function emptyDisclosures() {
+  replaceTables(
+    "ArchiveDb",
+    ["disclosure_attachment", "disclosure_version", "disclosure_day"],
+    (db) => {
+      db.prepare("DELETE FROM run WHERE archive = 'disclosure'").run()
+    }
+  )
+}
+
+/**
+ * The whole history as a backfill leaves it once done: every day from IDX's
+ * first to `today` listed, the older ones complete, and a disclosure of the
+ * first.
+ */
+export function seedDisclosureHistory(today: string) {
+  writeTo("ArchiveDb", (db) => {
+    db.prepare(
+      "WITH RECURSIVE days(day) AS (SELECT '2023-07-03' UNION ALL " +
+        "SELECT date(day, '+1 day') FROM days WHERE day < ?) " +
+        "INSERT OR REPLACE INTO disclosure_day (day, listed_at, complete_at) " +
+        "SELECT day, day || 'T20:00:00.000Z', " +
+        "CASE WHEN day < date(?, '-6 days') THEN day || 'T20:00:00.000Z' END FROM days"
+    ).run(today, today)
+    db.prepare(
+      "INSERT OR REPLACE INTO disclosure_version " +
+        "(disclosure_key, language, day, object_key, stored_at) VALUES " +
+        "('20230703090000-E2E/0', 'id', '2023-07-03', 'disclosures/e2e-0/id.json', '2023-07-03T20:00:00.000Z')"
+    ).run()
+  })
+}
+
+/** Records that the waiting attachments of `day` failed to download since
+ * `firstFailedAt`. */
+export function seedFailedDownloads(day: string, firstFailedAt: string) {
+  writeTo("ArchiveDb", (db) => {
+    db.prepare(
+      "UPDATE disclosure_attachment SET first_failed_at = ?, " +
+        "last_error = 'IDX answered 404' " +
+        "WHERE day = ? AND stored_at IS NULL AND unavailable_at IS NULL"
+    ).run(firstFailedAt, day)
   })
 }
 

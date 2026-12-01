@@ -1,8 +1,4 @@
-import {
-  IconChevronDown,
-  IconExternalLink,
-  IconRefresh,
-} from "@tabler/icons-react"
+import { IconChevronDown } from "@tabler/icons-react"
 import {
   Collapsible,
   CollapsiblePanel,
@@ -12,22 +8,17 @@ import { cn } from "@workspace/ui/lib/utils"
 import { Duration, Effect } from "effect"
 import { type ReactNode, useEffect, useId, useRef } from "react"
 
-import { KButton, kFocus } from "@/components/k"
+import { RUN_IN_PROGRESS } from "@/components/admin/archive/last-run-card"
+import { kFocus } from "@/components/k"
 import { count, dateTime } from "@/lib/format"
 import { UNAVAILABLE_AFTER } from "@/server/disclosures/disclosure-day"
-import type { UnavailableAttachments } from "@/server/disclosures/disclosure-index"
-import { attachmentUrl } from "@/server/disclosures/key"
+import type {
+  UnavailableAttachment as Attachment,
+  UnavailableAttachments,
+} from "@/server/disclosures/disclosure-index"
 
-import {
-  type RetryAttachment,
-  rowKey,
-  useAttachmentRetry,
-} from "./use-attachment-retry"
-
-type Attachment = UnavailableAttachments["attachments"][number]
-
-// The words of the server's refusal (server/admin/disclosures.ts).
-const IN_PROGRESS = "A run is in progress"
+import { AttachmentLink, RetryButton } from "./attachment"
+import { type AttachmentRetry, rowKey } from "./use-attachment-retry"
 
 // How long a run tries an attachment before it is unavailable.
 const SPAN = `${Duration.toDays(UNAVAILABLE_AFTER)} days`
@@ -74,23 +65,7 @@ function Row({
   return (
     <li className="flex flex-col items-start gap-3 border-t border-border px-5 py-4 sm:flex-row sm:justify-between sm:gap-6">
       <div className="flex min-w-0 flex-col gap-1.5">
-        <a
-          href={Effect.runSync(attachmentUrl(path))}
-          target="_blank"
-          rel="noreferrer"
-          className={cn(
-            "font-data inline-block min-h-6 rounded-xs text-xs leading-6 break-all text-primary hover:underline",
-            kFocus
-          )}
-        >
-          {path}
-          <IconExternalLink
-            aria-hidden
-            className="ml-1 inline size-3.5 align-[-2px]"
-            stroke={1.75}
-          />
-          <span className="sr-only"> (opens on IDX in a new tab)</span>
-        </a>
+        <AttachmentLink path={path} />
         <dl className="flex flex-wrap gap-x-5 gap-y-0.5 text-[13px] leading-5">
           <Detail term="Disclosure" data>
             {disclosure}
@@ -112,28 +87,13 @@ function Row({
           </p>
         )}
       </div>
-      {/* Pending is aria-disabled, not disabled, so the button keeps focus. */}
-      <KButton
-        variant="secondary"
-        size="sm"
-        icon={IconRefresh}
-        disabled={inProgress && !pending}
-        aria-disabled={pending || undefined}
-        aria-busy={pending || undefined}
-        title={inProgress ? IN_PROGRESS : undefined}
-        className={cn(
-          "shrink-0",
-          pending &&
-            "cursor-progress opacity-50 motion-safe:[&_svg]:animate-spin"
-        )}
-        onClick={onTry}
-      >
-        {pending ? "Trying again…" : "Try again"}
-        <span className="sr-only">
-          {" "}
-          {path} of {disclosure}
-        </span>
-      </KButton>
+      <RetryButton
+        attachment={attachment}
+        pending={pending}
+        inProgress={inProgress}
+        onTry={onTry}
+        className="shrink-0"
+      />
     </li>
   )
 }
@@ -147,14 +107,13 @@ function Row({
 export function DisclosureUnavailableCard({
   unavailable: { total, attachments },
   inProgress,
-  retry,
+  retry: { tries, announced, start },
 }: {
   unavailable: UnavailableAttachments
   inProgress: boolean
-  retry: RetryAttachment
+  retry: AttachmentRetry
 }) {
   const id = useId()
-  const { tries, announced, start } = useAttachmentRetry(retry)
   const trigger = useRef<HTMLButtonElement>(null)
   const status = useRef<HTMLParagraphElement>(null)
   // The row tried last. A stored row leaves the list and takes
@@ -206,7 +165,7 @@ export function DisclosureUnavailableCard({
           <CollapsiblePanel hiddenUntilFound>
             {inProgress && (
               <p className="text-secondary-text border-t border-border px-5 py-3 text-[13px]">
-                {IN_PROGRESS}. Try again once it ends.
+                {RUN_IN_PROGRESS}. Try again once it ends.
               </p>
             )}
             <ul aria-labelledby={id}>

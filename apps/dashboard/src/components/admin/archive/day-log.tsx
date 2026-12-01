@@ -21,6 +21,7 @@ import {
   type LoggedDay,
   loggedDays,
   dayLogKey,
+  type ScheduledLogRun,
 } from "@/lib/day-log"
 import { count, dayLabel, wibClock } from "@/lib/format"
 import { RETENTION_DAYS } from "@/server/archive/retention"
@@ -49,6 +50,10 @@ const TRIGGER = cn(
   "text-secondary-text hover:bg-elevated group inline-flex h-8 min-h-8 cursor-pointer items-center gap-1.5 rounded-sm px-2 text-[13px] font-medium hover:text-foreground",
   kFocus
 )
+
+// A row's columns: its chevron, time, name, outcome and result.
+const ROW =
+  "grid grid-cols-[1rem_3rem_minmax(0,1fr)_auto] items-start gap-x-3 py-1.5 text-[13px] leading-5 @min-[44rem]:grid-cols-[1rem_3rem_12rem_6rem_minmax(0,1fr)]"
 
 function Chevron() {
   return (
@@ -80,7 +85,8 @@ function RunRow({ run, openRuns }: { run: DayLogRun; openRuns: OpenRuns }) {
     >
       <CollapsibleTrigger
         className={cn(
-          "group hover:bg-elevated grid w-full grid-cols-[1rem_3rem_minmax(0,1fr)_auto] items-start gap-x-3 rounded-sm py-1.5 text-left text-[13px] leading-5 font-normal text-foreground @min-[44rem]:grid-cols-[1rem_3rem_12rem_6rem_minmax(0,1fr)]",
+          ROW,
+          "group hover:bg-elevated w-full rounded-sm text-left font-normal text-foreground",
           // Not dimmed until it hydrates: most of a row is for reading.
           "data-disabled:cursor-default data-disabled:opacity-100",
           kFocus
@@ -129,8 +135,24 @@ function Runs({
   )
 }
 
+function ScheduledRows({ runs }: { runs: ReadonlyArray<ScheduledLogRun> }) {
+  return (
+    <ol aria-label="Still to come">
+      {runs.map(({ name, at }) => (
+        <li key={`${name}/${at}`} className={cn(ROW, "text-secondary-text")}>
+          <time dateTime={at} className="num col-start-2">
+            {Effect.runSync(wibClock(Date.parse(at)))}
+          </time>{" "}
+          <span>{name}</span>{" "}
+          <span className="text-muted-foreground">Scheduled</span>
+        </li>
+      ))}
+    </ol>
+  )
+}
+
 function Day({
-  day: { date, today, runs, shown },
+  day: { date, today, scheduled, runs, shown },
   bound,
   open,
   onOpen,
@@ -166,6 +188,7 @@ function Day({
         disabled={!hydrated}
         className="min-w-0"
       >
+        {scheduled.length > 0 && <ScheduledRows runs={scheduled} />}
         {/* Open, the panel lists every run in place of those always shown,
             so the day stays newest first. */}
         {!open && shown.length > 0 && (
@@ -215,17 +238,20 @@ const shownKeys = Effect.fnUntraced(function* (days: ReadonlyArray<LoggedDay>) {
 const NONE: ReadonlySet<string> = new Set()
 
 /**
- * The runs of the past 30 days, newest first, by WIB day: `today` in full, an
- * earlier day's quiet runs folded, 7 days first. A filter shows every run it
- * keeps.
+ * The runs of the past 30 days, newest first, by WIB day: `today` in full,
+ * under its `scheduled` runs, an earlier day's quiet runs folded, 7 days
+ * first. A filter shows every run it keeps.
  */
 export function DayLog({
   runs,
+  scheduled,
   today,
   detail,
 }: {
   // Newest first.
   runs: ReadonlyArray<DayLogRun>
+  // Today's runs still to come, the latest first.
+  scheduled: ReadonlyArray<ScheduledLogRun>
   today: WibDate
   // What opening a run shows.
   detail: (run: DayLogRun) => ReactNode
@@ -241,7 +267,7 @@ export function DayLog({
   // Those opened while they showed: a running one that ends out of the
   // filter, or quiet, keeps its row until the filter changes.
   const [held, setHeld] = useState(NONE)
-  const days = Effect.runSync(loggedDays(runs, filter, today, held))
+  const days = Effect.runSync(loggedDays(runs, filter, today, held, scheduled))
   const openRuns: OpenRuns = {
     has: (run) => openKeys.has(Effect.runSync(dayLogKey(run))),
     onOpen: (run, open) => {
@@ -254,7 +280,7 @@ export function DayLog({
   }
   const pick = (next: DayLogFilter) => {
     const shown = Effect.runSync(
-      Effect.flatMap(loggedDays(runs, next, today, NONE), shownKeys)
+      Effect.flatMap(loggedDays(runs, next, today, NONE, []), shownKeys)
     )
     setFilter(next)
     setHeld(new Set([...openKeys].filter((key) => shown.has(key))))

@@ -6,15 +6,12 @@ import { type DateTime, Effect, Option, Schema } from "effect"
 
 import { ArchiveDb } from "../archive/archive-db.ts"
 import { decodeRows, type Statement } from "../d1.ts"
-import {
-  DisclosureCoverageState,
-  dayStateOf,
-  recentFromOn,
-} from "./coverage.ts"
+import { DisclosureCoverageState, dayStateOf } from "./coverage.ts"
 import { daysRange, IN_RANGE } from "./days-range.ts"
-import { FIRST_DISCLOSURE_DAY } from "./disclosure-day.ts"
-import { WAITING } from "./disclosure-index.ts"
+import { FIRST_DISCLOSURE_DAY, recentFromOn } from "./disclosure-day.ts"
+import { FIRST_FAILURE, WAITING } from "./disclosure-index.ts"
 import { DisclosureKey } from "./key.ts"
+import { stuckDays, UnlistedSince } from "./stuck.ts"
 
 // The most waiting and the most unavailable attachments a day's detail
 // lists; it counts them all.
@@ -53,6 +50,10 @@ const DisclosureDayDetail = Schema.Struct({
   stored: Schema.Number,
   waiting: Schema.Number,
   unavailable: Schema.Number,
+  // Its waiting attachments that are stuck, and when its listing is, the runs
+  // that couldn't read it.
+  stuck: Schema.Number,
+  unlisted: Schema.NullOr(UnlistedSince),
   // ISO instants; null before a run listed it, and while it isn't complete.
   listedAt: Schema.NullOr(Schema.String),
   completeAt: Schema.NullOr(Schema.String),
@@ -62,13 +63,6 @@ const DisclosureDayDetail = Schema.Struct({
   unavailableAttachments: Schema.Array(UnavailableDetail),
 })
 export type DisclosureDayDetail = typeof DisclosureDayDetail.Type
-
-// When downloading or storing a waiting attachment first failed, whichever
-// came first; null before either. Both are formatIso's, so they compare as
-// strings.
-const FIRST_FAILURE =
-  "MIN(COALESCE(first_failed_at, storage_first_failed_at), " +
-  "COALESCE(storage_first_failed_at, first_failed_at))"
 
 const dayStatements = Effect.fnUntraced(function* (day: WibDate) {
   const ofDay = yield* daysRange(day, day)
@@ -135,28 +129,44 @@ const decodeUnavailable = decodeRows(UnavailableDetail)
 // disclosure day or after today in WIB.
 export const disclosureDayDetail = Effect.fn("disclosureDayDetail")(function* (
   day: WibDate,
-  now: DateTime.DateTime
+  now: DateTime.Utc
 ) {
   const today = yield* wibDateAt(now)
   if (day < FIRST_DISCLOSURE_DAY || day > today) return Option.none()
+  // Every stuck day, as the page's own read judges them.
+  const stuckRead = yield* stuckDays(now)
   const [
     days = [],
     versions = [],
     counts = [],
     waiting = [],
     unavailable = [],
-  ] = yield* (yield* ArchiveDb).batch(yield* dayStatements(day))
+    ...stuckRows
+  ] = yield* (yield* ArchiveDb).batch([
+    ...(yield* dayStatements(day)),
+    ...stuckRead.statements,
+  ])
   const [row] = yield* decodeDay(days)
   const [held] = yield* decodeVersions(versions)
   const [attachments] = yield* decodeAttachments(counts)
+  const stuck = (yield* stuckRead.read(stuckRows)).find(
+    (each) => each.day === day
+  )
   return Option.some(
     DisclosureDayDetail.make({
       date: day,
-      state: yield* dayStateOf(day, row, yield* recentFromOn(today)),
+      state: yield* dayStateOf(
+        day,
+        row,
+        yield* recentFromOn(today),
+        stuck !== undefined
+      ),
       disclosures: held?.disclosures ?? 0,
       stored: attachments?.stored ?? 0,
       waiting: attachments?.waiting ?? 0,
       unavailable: attachments?.unavailable ?? 0,
+      stuck: stuck?.attachments?.total ?? 0,
+      unlisted: stuck?.unlisted ?? null,
       listedAt: row?.listed_at ?? null,
       completeAt: row?.complete_at ?? null,
       waitingAttachments: yield* decodeWaiting(waiting),
