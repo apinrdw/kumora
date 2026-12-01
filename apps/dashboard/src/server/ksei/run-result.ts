@@ -64,8 +64,9 @@ export const KseiRunResult = Schema.Struct({
   notStored: Schema.Array(Schema.String),
   // At most MAX_RUN_ERROR_LENGTH characters.
   error: Schema.NullOr(Schema.String),
-  // A Deep backfill's finds, once it has ended; null for any other run. The
-  // first records, from before Deep backfill, have none.
+  // A Deep backfill's finds, once it has ended; null for any other run.
+  // Decision: old run records, from before Deep backfill, still decode
+  // (apps/dashboard/docs/adr/0052-old-run-records-still-decode.md)
   deep: Schema.NullOr(DeepFinds).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed(null))
   ),
