@@ -346,7 +346,7 @@ describe("the unavailable attachments' links and Try again", () => {
     )
   })
 
-  test("Try again is disabled while a run is in progress, which the list says", async () => {
+  test("Try again is disabled, and keeps its focus, while a run is in progress, which the list says", async () => {
     const { retry } = pendingRetry()
     const { buttons, trigger, container } = await mount(
       { total: 1, attachments: [D] },
@@ -354,7 +354,9 @@ describe("the unavailable attachments' links and Try again", () => {
       true
     )
     await click(trigger())
-    expect(buttons()[0]?.disabled).toBe(true)
+    expect(buttons()[0]?.getAttribute("aria-disabled")).toBe("true")
+    buttons()[0]?.focus()
+    expect(document.activeElement).toBe(buttons()[0])
     expect(container.textContent).toContain(
       "A run is in progress. Try again once it ends."
     )
