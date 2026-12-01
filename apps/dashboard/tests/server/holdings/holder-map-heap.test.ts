@@ -510,7 +510,6 @@ describe("the Holder map's read of a hub", () => {
             10,
             `${searched.seconds.toFixed(1)} s`
           )
-          console.log(title, retained, seconds, searched.seconds)
         }),
       { timeout: 120_000 }
     )

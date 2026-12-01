@@ -90,10 +90,10 @@ export const REPORTED_IN_VIEW = {
   holder: reportedOf("holder"),
 } as const
 
-// Four reports' rows at the parse's cap. An owner has a row a route, so this
-// is hundreds of stocks: rows that fill it are cut at their last whole stock,
+// Two reports' rows at the parse's cap. An owner has a row a route (six
+// for AADI's Meity Subianto), so this is over a hundred stocks: rows that fill it are cut at their last whole stock,
 // and the side panel says so.
-const REPORTED_ROWS = 4 * OWNER_ROWS
+const REPORTED_ROWS = 2 * OWNER_ROWS
 
 // Decision: a stock's holders are read from its newest periods that fit a
 // row budget (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md)

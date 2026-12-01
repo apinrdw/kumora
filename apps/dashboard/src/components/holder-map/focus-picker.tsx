@@ -111,7 +111,11 @@ export function FocusPicker({ state, onPick, className }: FocusPickerProps) {
               key={valueOf(match)}
               value={valueOf(match)}
               label={match.kind === "stock" ? match.code : match.name}
-              className="data-highlighted:bg-elevated flex cursor-pointer items-baseline gap-2 px-3 py-1.5"
+              className={cn(
+                "data-highlighted:bg-elevated flex cursor-pointer items-baseline gap-x-2 gap-y-0.5 px-3 py-1.5",
+                // What an owner is may not fit beside its name.
+                match.kind !== "stock" && "flex-wrap"
+              )}
             >
               {match.kind === "stock" ? (
                 <>
@@ -124,7 +128,7 @@ export function FocusPicker({ state, onPick, className }: FocusPickerProps) {
                 </>
               ) : (
                 <>
-                  <span className="truncate">{match.name}</span>
+                  <span className="max-w-full truncate">{match.name}</span>
                   <span className="ml-auto shrink-0 rounded-xs border border-border px-1 text-[11px] text-muted-foreground">
                     {Effect.runSync(kindOf(match))}
                   </span>
