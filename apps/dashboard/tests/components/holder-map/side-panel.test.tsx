@@ -233,7 +233,10 @@ afterEach(async () => {
 
 const nodesOf = (view: View) => view.focus?.graph.nodes ?? []
 
-const mount = (view: View) => {
+// What the toggles were last set to.
+const set = vi.fn<(shown: boolean) => void>()
+
+const mount = (view: View, showOwners = true) => {
   mocks.layout = {
     rings: [],
     positions: Object.fromEntries(
@@ -251,6 +254,8 @@ const mount = (view: View) => {
       onDay={() => undefined}
       showOffList
       onShowOffList={() => undefined}
+      showOwners={showOwners}
+      onShowOwners={set}
     />
   ))
 }
@@ -589,19 +594,59 @@ describe("The side panel's reported beneficial owners", () => {
     expect(textOf(rung("5% and above", "DJONI"))).toMatch(/^6\.95%/)
   })
 
-  test("are named in the legend, whose entry hides those that are no holder", async () => {
-    await mount(viewOf(ownedRead))
-    const entry = [...host.querySelectorAll('[role="checkbox"]')].find(
+  const chip = () =>
+    [...(panel()?.querySelectorAll("button") ?? [])].find(
+      (each) => textOf(each) === "Show on map"
+    )
+  const entry = () =>
+    [...host.querySelectorAll<HTMLElement>('[role="checkbox"]')].find(
       (each) => each.textContent === "Reported beneficial owner"
     )
-    expect(entry?.querySelector("polygon")).not.toBeNull()
-    const node = (key: string) =>
-      host.querySelector(`[data-node="holder:${key}"]`)
+  const node = (key: string) =>
+    host.querySelector(`[data-node="holder:${key}"]`)
+  const ownerLink = `[data-link^="holder:MEITY->"]`
+
+  test("are hidden on the map by the legend's entry and the panel's toggle", async () => {
+    await mount(viewOf(ownedRead))
+    expect(entry()?.querySelector("polygon")).not.toBeNull()
+    expect(entry()?.getAttribute("aria-checked")).toBe("true")
+    expect(chip()?.getAttribute("aria-pressed")).toBe("true")
+    await act(async () => entry()?.click())
+    await act(async () => chip()?.click())
+    expect(set.mock.calls).toEqual([[false], [false]])
+    set.mockReset()
     expect(node("MEITY")).not.toBeNull()
-    await act(async () => (entry as HTMLElement).click())
+    expect(node("DJONI")?.querySelector("[data-mark]")).not.toBeNull()
+    expect(host.querySelector(ownerLink)).not.toBeNull()
+    const listed = rows().map(textOf)
+    const focusLinks = rows().map(hrefsOf)
+
+    await mount(viewOf(ownedRead), false)
+    expect(entry()?.getAttribute("aria-checked")).toBe("false")
+    expect(chip()?.getAttribute("aria-pressed")).toBe("false")
     expect(node("MEITY")).toBeNull()
-    expect(node("DJONI")).not.toBeNull()
+    expect(host.querySelector(ownerLink)).toBeNull()
     expect(node("GONE")).not.toBeNull()
+    // Still a holder, with nothing of an owner on it.
+    expect(node("DJONI")?.querySelector("[data-mark]")).toBeNull()
+    expect(node("DJONI")?.getAttribute("aria-label")).not.toContain(
+      "beneficial"
+    )
+    // The panel lists each all the same, with its focus link.
+    expect(rows().map(textOf)).toEqual(listed)
+    expect(rows().map(hrefsOf)).toEqual(focusLinks)
+    await act(async () => chip()?.click())
+    expect(set.mock.calls).toEqual([[true]])
+    set.mockReset()
+  })
+
+  test("have no toggle where the map has none", async () => {
+    await mount(stock)
+    expect(entry()).toBeUndefined()
+    expect(chip()).toBeUndefined()
+    await mount(viewOf({ ...ownedRead, owners: [] }))
+    expect(entry()).toBeUndefined()
+    expect(chip()).toBeUndefined()
   })
 
   test("name no stake on the map, and dot their links", async () => {
@@ -907,6 +952,10 @@ describe("The side panel's stocks that report a focus", () => {
     expect(heading()).toBe("DJONI Holder")
   })
 
+  const toggles = () =>
+    [...(panel()?.querySelectorAll("[aria-pressed]") ?? [])]
+      .map(textOf)
+      .filter((text) => text !== "Show Off list1")
   test("are listed apart from a holder's own, each with its report", async () => {
     await mount(
       viewOf({
@@ -931,6 +980,7 @@ describe("The side panel's stocks that report a focus", () => {
       "Reported beneficial owner"
     )
     expect(textOf(rung("1% to 5%", "TLKM"))).not.toContain("beneficial")
+    expect(toggles()).toEqual(["Show on map"])
     expect(mapName()).toContain(
       "Holder map of DJONI: 3 stocks and 1 Off list, 1 other holder a hop beyond, 1 stock that reports it as a beneficial owner."
     )
@@ -955,6 +1005,8 @@ describe("The side panel's stocks that report a focus", () => {
     )
     expect(panel()?.textContent).not.toContain("No stocks held by")
     expect(rows(HOLDER)).toHaveLength(1)
+    // They are all of its map.
+    expect(toggles()).toEqual([])
     // Its own shape, with a link to the stock.
     expect(
       host

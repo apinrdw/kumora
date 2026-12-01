@@ -180,3 +180,39 @@ test("opens a one-word owner the read took as a holder on the holder, in place",
   expect(router.history.length).toBe(1)
   close()
 })
+
+test("hides the owners in the URL, kept by a refocus and a day, the Off list's filter beside it", async () => {
+  mocks.read.mockImplementation(({ data }) =>
+    Promise.resolve({ ...holderRead(MANUNGGAL), focus: focusOf(data) })
+  )
+  mocks.list.mockResolvedValue({ stocks: [], holders: [], owners: [] })
+  const { router, close } = await open("/holder-map?stock=TRUE&offList=hide")
+  const step = (go: () => void) =>
+    act(async () => {
+      go()
+      await new Promise((settled) => setTimeout(settled, 50))
+    })
+  expect(mocks.page?.showOwners).toBe(true)
+  await step(() => mocks.page?.onShowOwners(false))
+  const hidden = { offList: "hide", owners: "hide" }
+  expect(router.state.location.search).toEqual({ stock: "TRUE", ...hidden })
+  expect(mocks.page?.showOwners).toBe(false)
+  await step(() => mocks.page?.onRefocus({ holder: MANUNGGAL }))
+  await step(() => mocks.page?.onDay(DAY))
+  expect(router.state.location.search).toEqual({
+    holder: MANUNGGAL,
+    day: DAY,
+    ...hidden,
+  })
+  await step(() => mocks.page?.onShowOwners(true))
+  expect(router.state.location.search).toEqual({
+    holder: MANUNGGAL,
+    day: DAY,
+    offList: "hide",
+  })
+  await step(() => router.history.go(-3))
+  expect(mocks.page?.showOwners).toBe(false)
+  await step(() => router.history.back())
+  expect(mocks.page?.showOwners).toBe(true)
+  close()
+})

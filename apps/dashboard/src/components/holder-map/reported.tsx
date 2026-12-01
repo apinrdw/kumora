@@ -3,6 +3,7 @@
 // its report and the rows as printed: never a holding.
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
+import type { ReactNode } from "react"
 
 import { BoundedRows } from "@/components/k/bounded-rows"
 import { kFocus } from "@/components/k/styles"
@@ -26,17 +27,23 @@ const TITLE: Record<FocusView["kind"], string> = {
 export function Reported({
   focus,
   nodes,
+  toggle,
 }: {
   focus: FocusView
   // The map's, by id.
   nodes: ReadonlyMap<string, MapNode>
+  // Hides them on the map alone; a stock focus's is its owners' (owners.tsx).
+  toggle: ReactNode
 }) {
   if (focus.reported.length === 0 && !focus.reportedCut) return null
   return (
     <section aria-labelledby="reported" className="flex flex-col gap-1">
-      <h3 id="reported" className="text-[15px] font-semibold">
-        {TITLE[focus.kind]}
-      </h3>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 id="reported" className="text-[15px] font-semibold">
+          {TITLE[focus.kind]}
+        </h3>
+        {focus.kind === "holder" && toggle}
+      </div>
       {focus.reportedCut && (
         <p role="note" className="text-[13px] text-muted-foreground">
           There are too many to list: only the first by code are.

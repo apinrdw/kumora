@@ -75,6 +75,23 @@ describe("parseHolderMapSearch", () => {
     })
   )
 
+  it.effect("keeps the owners hidden, and drops any other value", () =>
+    Effect.gen(function* () {
+      expect(
+        (yield* parseHolderMapSearch({ stock: "TRUE", owners: "hide" })).owners
+      ).toBe("hide")
+      expect(
+        (yield* parseHolderMapSearch({ stock: "TRUE", owners: "show" })).owners
+      ).toBeUndefined()
+      expect(
+        (yield* refocused(
+          { stock: StockCode.make("TRUE"), owners: "hide" },
+          { holder: HolderKey.make("DJONI") }
+        )).owners
+      ).toBe("hide")
+    })
+  )
+
   it.effect("drops both foci when the URL names a stock and a holder", () =>
     Effect.gen(function* () {
       const search = yield* parseHolderMapSearch({

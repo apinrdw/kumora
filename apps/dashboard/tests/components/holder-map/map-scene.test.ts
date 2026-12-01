@@ -12,7 +12,7 @@ import {
   type Scene,
   tooltipText,
 } from "@/components/holder-map/map-scene"
-import { type Filter, shownNodes } from "@/lib/holder-map-filters"
+import { type Filter, shownGraph } from "@/lib/holder-map-filters"
 import type { Layout } from "@/lib/holder-map-layout"
 import type { MapGraph, MapLink, MapNode } from "@/lib/holder-map-graph"
 
@@ -256,7 +256,7 @@ describe("mapScene", () => {
     showOffList: boolean
   ) {
     const hidden = new Set<Filter>(showOffList ? [] : ["off list"])
-    return yield* mapScene(of, on, yield* shownNodes(of, hidden))
+    return yield* mapScene(of, on, yield* shownGraph(of, hidden))
   })
   const sceneOf = (showOffList: boolean) => sceneFor(graph, layout, showOffList)
 
@@ -377,12 +377,15 @@ describe("mapScene", () => {
           rings: [],
           positions: { ...layout.positions, [far.id]: { x: 7, y: 8 } },
         }
-        const all = yield* mapScene(of, on, of.nodes)
+        const all = yield* mapScene(of, on, of)
         expect(all.hidden).toEqual([])
         expect(all.nodes.find(({ id }) => id === custodian.id)?.hangs).toBe(
           far.id
         )
-        const shown = of.nodes.filter((node) => node !== far)
+        const shown = {
+          nodes: of.nodes.filter((node) => node !== far),
+          links: of.links,
+        }
         const without = yield* mapScene(of, on, shown)
         expect(without.hidden).toEqual([
           { id: far.id, x: 7, y: 8, hangs: "holder:PERINTIS" },

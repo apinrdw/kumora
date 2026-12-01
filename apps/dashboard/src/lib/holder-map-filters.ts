@@ -5,6 +5,7 @@ import { Effect } from "effect"
 import {
   type Band,
   BAND_TITLE,
+  type LinkKind,
   type MapGraph,
   type MapKind,
   mapKindOf,
@@ -61,9 +62,10 @@ type Hideable = Pick<
   | "alone"
 >
 
-// The entries a node is hidden by (`hiddenBy`): none for the focus, an Off list
-// node's alone, with the owners' when it is one, a holding's band, whether a stock or a holder has it, else its
-// kind, and a holder's origin, unless mixed or unknown.
+// The entries a node is hidden by (`hiddenBy`): none for the focus; an Off list
+// node's alone, with the owners' when it is one; else a holding's band, whether
+// a stock or a holder has it, or its kind, and a holder's origin, unless mixed
+// or unknown.
 const filtersOf = Effect.fnUntraced(function* (
   node: Hideable
 ): Effect.fn.Return<ReadonlyArray<Filter>> {
@@ -89,50 +91,84 @@ const hiddenBy = Effect.fnUntraced(function* (
     : filters.some((filter) => hidden.has(filter))
 })
 
-// The links' ends nearer the focus than each node of the hop beyond or
-// custodian, which it goes with.
-const nearerOf = (graph: Pick<MapGraph, "nodes" | "links">) =>
+// A link of each node of the hop beyond or custodian to one nearer the focus,
+// which it goes with.
+interface Nearer {
+  readonly end: string
+  readonly kind: LinkKind
+}
+
+const nearerOf = (graph: Graph) =>
   Effect.sync(() => {
     const hops = new Map(graph.nodes.map(({ id, hop }) => [id, hop]))
-    const nearer = new Map<string, Array<string>>()
-    const offer = (id: string, end: string) => {
+    const nearer = new Map<string, Array<Nearer>>()
+    const offer = (id: string, end: string, kind: LinkKind) => {
       const [hop = 0, endHop = 0] = [hops.get(id), hops.get(end)]
       if (hop < 2 || endHop >= hop) return
       const known = nearer.get(id)
-      if (known === undefined) nearer.set(id, [end])
-      else known.push(end)
+      if (known === undefined) nearer.set(id, [{ end, kind }])
+      else known.push({ end, kind })
     }
-    for (const { source, target } of graph.links) {
-      offer(source, target)
-      offer(target, source)
+    for (const { source, target, kind } of graph.links) {
+      offer(source, target, kind)
+      offer(target, source, kind)
     }
     return nearer
   })
 
-// What the map shows with `hidden` hidden: what it draws, fits, names, counts
-// and labels for a search. Each passes all its entries, and one of the hop
-// beyond, or a custodian, has a link left to one shown nearer the focus, if it
-// had any.
-export const shownNodes = Effect.fnUntraced(function* (
-  graph: Pick<MapGraph, "nodes" | "links">,
+type Graph = Pick<MapGraph, "nodes" | "links">
+
+// Whether the owners' entry hides anything. Around an owner who holds nothing
+// it would leave an empty map: the stocks that report them are all of it.
+const ownersHideable = ({ nodes }: Pick<Graph, "nodes">) =>
+  Effect.succeed(
+    nodes.some(({ owner }) => owner !== undefined) &&
+      !nodes.some(({ focus, alone }) => focus && alone)
+  )
+
+// `nodes` with no owner's mark or rows.
+const unmarked = (nodes: ReadonlyArray<MapNode>) =>
+  Effect.succeed(
+    nodes.map((node) =>
+      node.owner === undefined ? node : { ...node, owner: undefined }
+    )
+  )
+
+// What the map shows with `hidden` hidden: the nodes it draws, fits, names,
+// counts and labels for a search, and the links it may draw. Each node passes
+// all its entries, and one of the hop beyond, or a custodian, has a link left
+// to one shown nearer the focus, if it had any. The owners' entry hides their
+// marks and links too.
+export const shownGraph = Effect.fnUntraced(function* (
+  graph: Graph,
   hidden: ReadonlySet<Filter>
-) {
-  if (hidden.size === 0) return graph.nodes
+): Effect.fn.Return<Graph> {
+  if (hidden.size === 0) return graph
+  const ownersHidden = hidden.has("owner") && (yield* ownersHideable(graph))
+  const left = ({ kind }: { readonly kind: LinkKind }) =>
+    !(ownersHidden && kind === "owner")
   const shown = new Set<string>()
   const nearer = yield* nearerOf(graph)
   // The hop beyond before the custodians, which may hang on it.
   for (const node of [...graph.nodes].sort((a, b) => a.hop - b.hop)) {
     if (yield* hiddenBy(node, hidden)) continue
     const ends = nearer.get(node.id)
-    if (ends === undefined || ends.some((id) => shown.has(id)))
+    if (
+      ends === undefined ||
+      ends.some((link) => left(link) && shown.has(link.end))
+    )
       shown.add(node.id)
   }
-  return graph.nodes.filter(({ id }) => shown.has(id))
+  const nodes = graph.nodes.filter(({ id }) => shown.has(id))
+  return ownersHidden
+    ? { nodes: yield* unmarked(nodes), links: graph.links.filter(left) }
+    : { nodes, links: graph.links }
 })
 
-// The entries with a node on the map that they hide, shown or not.
+// The entries with something on the map that they hide, shown or not.
 export const legendOf = Effect.fnUntraced(function* (graph: MapGraph) {
   const drawn = new Set((yield* Effect.forEach(graph.nodes, filtersOf)).flat())
+  if (yield* ownersHideable(graph)) drawn.add("owner")
   return FILTERS.filter((key) => drawn.has(key)).map((key): LegendEntry => ({
     key,
     label: FILTER_LABEL[key],

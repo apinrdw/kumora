@@ -23,7 +23,7 @@ import { KButton } from "@/components/k/button"
 import { kTooltip } from "@/components/k/styles"
 import { useMedia } from "@/components/use-media"
 import type { HolderMapView } from "@/lib/holder-map"
-import { type Filter, shownNodes } from "@/lib/holder-map-filters"
+import { type Filter, shownGraph } from "@/lib/holder-map-filters"
 import { mapKindOf, type MapNode, type Refocus } from "@/lib/holder-map-graph"
 import { fitExtent, type Layout } from "@/lib/holder-map-layout"
 
@@ -110,7 +110,7 @@ const mapLabel = Effect.fnUntraced(function* (
   ].join("")
 })
 
-// What the map shows with its filters as set: its nodes; the extent fit to
+// What the map shows with its filters as set: its nodes and links; the extent fit to
 // view, theirs, so a filter refits the map and keeps its layout, and the same
 // over the places a reader dragged them to; and the searched node while shown,
 // so one a filter hid since is neither labelled nor named.
@@ -121,20 +121,20 @@ function useShown(
   searched: string | undefined
 ) {
   const shown = useMemo(
-    () => Effect.runSync(shownNodes(graph, hidden)),
+    () => Effect.runSync(shownGraph(graph, hidden)),
     [graph, hidden]
   )
   const extent = useMemo(
-    () => layout && Effect.runSync(fitExtent(layout, shown)),
+    () => layout && Effect.runSync(fitExtent(layout, shown.nodes)),
     [layout, shown]
   )
   const extentOver = (moved: ReadonlyMap<string, Place>) =>
-    layout && Effect.runSync(fitExtent(layout, shown, moved))
+    layout && Effect.runSync(fitExtent(layout, shown.nodes, moved))
   return {
-    nodes: shown,
+    shown,
     extent,
     extentOver,
-    searchedNode: shown.find(({ id }) => id === searched),
+    searchedNode: shown.nodes.find(({ id }) => id === searched),
   }
 }
 
@@ -197,17 +197,17 @@ export function HolderMapGraph({
   const size = useSize(frame)
   const { picture, busy } = usePicture(focus)
   const layout = picture?.layout
-  const shown = picture?.focus ?? focus
-  const { graph, legend } = shown
-  const { nodes, extent, extentOver, searchedNode } = useShown(
+  const pictured = picture?.focus ?? focus
+  const { graph, legend } = pictured
+  const { shown, extent, extentOver, searchedNode } = useShown(
     graph,
     layout,
     hidden,
     searched
   )
   const scene = useMemo(
-    () => layout && Effect.runSync(mapScene(graph, layout, nodes)),
-    [graph, layout, nodes]
+    () => layout && Effect.runSync(mapScene(graph, layout, shown)),
+    [graph, layout, shown]
   )
   const [open, setOpen] = useLegendOpen()
   const drawn = size === undefined ? undefined : scene
@@ -226,8 +226,8 @@ export function HolderMapGraph({
       : (id) => Effect.runSync(activate(graph, id, onRefocus)),
   })
   const ariaLabel = useMemo(
-    () => Effect.runSync(mapLabel(shown, nodes)),
-    [shown, nodes]
+    () => Effect.runSync(mapLabel(pictured, shown.nodes)),
+    [pictured, shown]
   )
   const map = usePart(
     canvas,
@@ -254,7 +254,7 @@ export function HolderMapGraph({
           onClear={onClearSearched}
         />
       )}
-      <AllHidden but={shown.title} nodes={nodes.length} />
+      <AllHidden but={pictured.title} nodes={shown.nodes.length} />
       {map}
       <Tooltip controller={tooltip}>
         <TooltipContent<string>
@@ -266,7 +266,7 @@ export function HolderMapGraph({
       </Tooltip>
       <Legend
         entries={legend}
-        focus={shown.kind}
+        focus={pictured.kind}
         hidden={hidden}
         onHide={onHide}
         open={open}

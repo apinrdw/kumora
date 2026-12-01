@@ -27,6 +27,8 @@ const page = () => (
     onDay={() => undefined}
     showOffList
     onShowOffList={() => undefined}
+    showOwners
+    onShowOwners={() => undefined}
   />
 )
 
@@ -51,6 +53,8 @@ const at = (map: HolderMapView, list: FocusListState) =>
       onDay={() => undefined}
       showOffList
       onShowOffList={() => undefined}
+      showOwners
+      onShowOwners={() => undefined}
     />
   ))
 
@@ -141,6 +145,8 @@ test("HolderMapPage lists custodians without a link", async () => {
       onDay={() => undefined}
       showOffList
       onShowOffList={() => undefined}
+      showOwners
+      onShowOwners={() => undefined}
     />
   ))
   expect(html).toContain("MIRAE")
@@ -205,6 +211,8 @@ const leftPage = (showOffList: boolean) => () => (
     onDay={() => undefined}
     showOffList={showOffList}
     onShowOffList={() => undefined}
+    showOwners
+    onShowOwners={() => undefined}
   />
 )
 
@@ -285,6 +293,8 @@ const cutEmptyPage = (showOffList: boolean) => () => (
     onDay={() => undefined}
     showOffList={showOffList}
     onShowOffList={() => undefined}
+    showOwners
+    onShowOwners={() => undefined}
   />
 )
 

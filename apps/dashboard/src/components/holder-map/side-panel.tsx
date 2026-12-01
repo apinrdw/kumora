@@ -96,6 +96,48 @@ function Nothing({
   )
 }
 
+// Hides the reported beneficial owners on the map alone, where it has some to
+// hide.
+function OwnersToggle({
+  focus,
+  shown,
+  onShown,
+}: {
+  focus: FocusView
+  shown: boolean
+  onShown: (shown: boolean) => void
+}) {
+  if (!focus.legend.some(({ key }) => key === "owner")) return null
+  return (
+    <KChip selected={shown} onSelectedChange={(next) => onShown(next)}>
+      Show on map
+    </KChip>
+  )
+}
+
+// What the focus is, and a stock's own page.
+function Heading({ focus }: { focus: FocusView }) {
+  return (
+    <div className="flex flex-wrap items-baseline justify-between gap-2">
+      <h2 id="holder-map-focus" className="text-[17px] font-semibold">
+        {focus.title}{" "}
+        <span className="font-medium text-muted-foreground">
+          {Effect.runSync(kindLabel(focus))}
+        </span>
+      </h2>
+      {focus.kind === "stock" && (
+        <Link
+          to="/stocks/$code"
+          params={{ code: focus.code }}
+          className={cn("text-info text-[13px]", kFocus)}
+        >
+          Open stock page
+        </Link>
+      )}
+    </div>
+  )
+}
+
 // The focus's side panel, which scrolls on its own beside the map; on a phone,
 // under it, the `md:` line being `PHONE`'s (phone.ts).
 export function Panel({
@@ -106,6 +148,8 @@ export function Panel({
   beside,
   showOffList,
   onShowOffList,
+  showOwners,
+  onShowOwners,
 }: {
   // Its focus's, by which the router restores its scroll.
   id: string
@@ -116,12 +160,17 @@ export function Panel({
   beside: boolean
   showOffList: boolean
   onShowOffList: (shown: boolean) => void
+  showOwners: boolean
+  onShowOwners: (shown: boolean) => void
 }) {
   const [tooltip] = useState(() => createTooltipController<string>())
   const pointing = usePanelPointing(tooltip)
   const nodes = useMemo(
     () => new Map(focus.graph.nodes.map((node) => [node.id, node])),
     [focus]
+  )
+  const ownersToggle = (
+    <OwnersToggle focus={focus} shown={showOwners} onShown={onShowOwners} />
   )
   const empty =
     focus.kind === "custodian"
@@ -139,23 +188,7 @@ export function Panel({
           : cn(kCard, "w-full")
       )}
     >
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 id="holder-map-focus" className="text-[17px] font-semibold">
-          {focus.title}{" "}
-          <span className="font-medium text-muted-foreground">
-            {Effect.runSync(kindLabel(focus))}
-          </span>
-        </h2>
-        {focus.kind === "stock" && (
-          <Link
-            to="/stocks/$code"
-            params={{ code: focus.code }}
-            className={cn("text-info text-[13px]", kFocus)}
-          >
-            Open stock page
-          </Link>
-        )}
-      </div>
+      <Heading focus={focus} />
       {day !== undefined && month === undefined && (
         <p role="note" className="text-[13px] text-muted-foreground">
           {`No above-1% report is parsed on or before ${Effect.runSync(dayDateLabel(day))}, so the map shows the 5% band only.`}
@@ -190,8 +223,13 @@ export function Panel({
           {focus.kind === "custodian" && <Book book={focus.book} />}
         </>
       )}
-      <Owners section={focus.owners} notes={focus.ownerNotes} nodes={nodes} />
-      <Reported focus={focus} nodes={nodes} />
+      <Owners
+        section={focus.owners}
+        notes={focus.ownerNotes}
+        nodes={nodes}
+        toggle={ownersToggle}
+      />
+      <Reported focus={focus} nodes={nodes} toggle={ownersToggle} />
       {!empty && (
         <>
           {focus.kind !== "custodian" && (

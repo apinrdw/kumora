@@ -4,6 +4,7 @@
 // missing.
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
+import type { ReactNode } from "react"
 
 import { BoundedRows } from "@/components/k/bounded-rows"
 import { kFocus } from "@/components/k/styles"
@@ -32,19 +33,25 @@ export function Owners({
   section,
   notes,
   nodes,
+  toggle,
 }: {
   // None when no report was published by the day.
   section: OwnerSection | undefined
   notes: ReadonlyArray<string>
   // The map's, by id.
   nodes: ReadonlyMap<string, MapNode>
+  // Hides them on the map alone.
+  toggle: ReactNode
 }) {
   if (section === undefined && notes.length === 0) return null
   return (
     <section aria-labelledby="owners" className="flex flex-col gap-1">
-      <h3 id="owners" className="text-[15px] font-semibold">
-        Reported beneficial owners
-      </h3>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 id="owners" className="text-[15px] font-semibold">
+          Reported beneficial owners
+        </h3>
+        {toggle}
+      </div>
       {notes.map((note) => (
         <p key={note} role="note" className="text-[13px] text-muted-foreground">
           {note}

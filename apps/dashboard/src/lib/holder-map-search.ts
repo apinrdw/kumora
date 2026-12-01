@@ -14,7 +14,7 @@ import {
 
 import type { HolderMapRead } from "@/server/holdings/holder-map-schema"
 
-import { type Filter, shownNodes } from "./holder-map-filters"
+import { type Filter, shownGraph } from "./holder-map-filters"
 import type { MapGraph, MapNode, Refocus } from "./holder-map-graph"
 import { nodeId } from "./holder-map-ids"
 import { ownerFocus } from "./holder-map-owners"
@@ -38,11 +38,14 @@ export interface HolderMapSearch {
   readonly day?: WibDate | undefined
   // The Off list filter: `hide` hides the Off list's nodes and rows;
   // absent shows them.
-  readonly offList?: OffListParam | undefined
+  readonly offList?: HideParam | undefined
+  // The reported beneficial owners' filter, likewise: `hide` hides their nodes
+  // and marks on the map. The side panel lists them all the same.
+  readonly owners?: HideParam | undefined
 }
 
-const OffListParam = Schema.Literal("hide")
-type OffListParam = typeof OffListParam.Type
+const HideParam = Schema.Literal("hide")
+type HideParam = typeof HideParam.Type
 
 const stockField = (raw: unknown) =>
   field(StockCode, typeof raw === "string" ? raw.toUpperCase() : raw)
@@ -76,12 +79,13 @@ export const parseHolderMapSearch = Effect.fnUntraced(function* (
     of: within ? yield* stockField(raw.of) : undefined,
     custodian: one ? custodian : undefined,
     day: yield* field(WibDate, raw.day),
-    offList: yield* field(OffListParam, raw.offList),
+    offList: yield* field(HideParam, raw.offList),
+    owners: yield* field(HideParam, raw.owners),
   }
 })
 
 // A refocus's search over the one before: the new focus, the others
-// cleared, the day and the Off list filter kept.
+// cleared, the day and the filters kept.
 export const refocused = (previous: HolderMapSearch, focus: Refocus) =>
   Effect.succeed<HolderMapSearch>({
     stock: undefined,
@@ -91,6 +95,7 @@ export const refocused = (previous: HolderMapSearch, focus: Refocus) =>
     ...focus,
     day: previous.day,
     offList: previous.offList,
+    owners: previous.owners,
   })
 
 /**
@@ -244,7 +249,8 @@ export const pickOf = Effect.fnUntraced(function* (
   { readonly highlight: string } | { readonly refocus: Refocus }
 > {
   const { id, refocus } = yield* matchNode(match)
-  const shown = graph === undefined ? [] : yield* shownNodes(graph, hidden)
+  const shown =
+    graph === undefined ? [] : (yield* shownGraph(graph, hidden)).nodes
   const node = shown.find((each) => each.id === id && !each.focus)
   return node !== undefined && (yield* isMatch(node, match))
     ? { highlight: id }

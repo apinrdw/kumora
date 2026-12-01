@@ -7,6 +7,7 @@ import { HolderMapPage } from "@/components/holder-map/holder-map"
 import { useMapFocusList } from "@/components/holder-map/use-focus-list"
 import { holderMapView } from "@/lib/holder-map"
 import {
+  type HolderMapSearch,
   parseHolderMapSearch,
   queryOf,
   refocused,
@@ -57,6 +58,11 @@ function HolderMapRoute() {
   const [opened] = useState(
     useLocation({ select: (location) => location.href })
   )
+  const filter = (set: Pick<HolderMapSearch, "offList" | "owners">) =>
+    void navigate({
+      search: (previous) => ({ ...previous, ...set }),
+      resetScroll: false,
+    })
   const map = useMemo(() => Effect.runSync(holderMapView(read)), [read])
   const list = useMapFocusList(opened, read, search.day)
   return (
@@ -74,18 +80,13 @@ function HolderMapRoute() {
       onDay={(day) =>
         void navigate({ search: (previous) => ({ ...previous, day }) })
       }
-      // A filter, so a new entry too; it hides the map's Off list nodes
-      // and its Off list rows. The page stays where it is scrolled to.
+      // Filters, so each a new entry too, and the page stays where it is
+      // scrolled to. The Off list's hides the map's nodes and its rows, the
+      // reported beneficial owners' the map's nodes and marks alone.
       showOffList={search.offList !== "hide"}
-      onShowOffList={(shown) =>
-        void navigate({
-          search: (previous) => ({
-            ...previous,
-            offList: shown ? undefined : "hide",
-          }),
-          resetScroll: false,
-        })
-      }
+      onShowOffList={(shown) => filter({ offList: shown ? undefined : "hide" })}
+      showOwners={search.owners !== "hide"}
+      onShowOwners={(shown) => filter({ owners: shown ? undefined : "hide" })}
     />
   )
 }

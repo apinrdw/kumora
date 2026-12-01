@@ -333,11 +333,11 @@ const hiddenOf = (
     })
   )
 
-// What is drawn of `graph`: `nodesShown` of its nodes (`shownNodes`).
+// What is drawn of `graph`: what is `shown` of it (`shownGraph`).
 export const mapScene = Effect.fnUntraced(function* (
   graph: MapGraph,
   layout: Layout,
-  nodesShown: ReadonlyArray<MapNode>
+  { nodes: nodesShown, links: linksShown }: Pick<MapGraph, "nodes" | "links">
 ) {
   const shown = nodesShown.filter(({ id }) => layout.positions[id])
   const parents = yield* parentsOf(graph)
@@ -367,7 +367,7 @@ export const mapScene = Effect.fnUntraced(function* (
   const drawn = new Map(nodes.map((node) => [node.id, node]))
   const rings = yield* ringsOf(graph.nodes, layout, drawn)
   const links: Array<SceneLink & { readonly order: number }> = []
-  for (const link of graph.links) {
+  for (const link of linksShown) {
     if (!drawn.has(link.source) || !drawn.has(link.target)) continue
     links.push({
       id: link.id,
