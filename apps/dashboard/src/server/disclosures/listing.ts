@@ -9,6 +9,7 @@ import { Effect, Schema } from "effect"
 import { HttpClient } from "effect/http"
 
 import { readCappedJson } from "../archive/capped-body.ts"
+import { runError } from "../archive/run.ts"
 import {
   type DisclosureKey,
   type DisclosureLanguage,
@@ -50,12 +51,60 @@ const Page = Schema.Struct({
   Replies: Schema.Array(Reply),
 })
 
+// The longest title kept; a register report's is ~50 characters, and the
+// longest of 500 IDX listed for 10 November 2026 was 186.
+const MAX_TITLE_LENGTH = 1000
+
+// The longest stock code and form id kept.
+const MAX_CODE_LENGTH = 100
+
+const trimmed = (max: number) => Schema.Trim.check(Schema.isMaxLength(max))
+
+// A reply's fields, read apart from Reply: one without them is listed and
+// stored all the same.
+// Decision: a disclosure version's fields are read from what is stored, and fail no run
+// (apps/dashboard/docs/adr/0151-a-disclosure-versions-fields-are-read-from-what-is-stored.md)
+const Fields = Schema.Struct({
+  pengumuman: Schema.Struct({
+    JudulPengumuman: trimmed(MAX_TITLE_LENGTH).check(Schema.isNonEmpty()),
+    Kode_Emiten: Schema.NullOr(trimmed(MAX_CODE_LENGTH)),
+    Form_Id: Schema.NullOr(trimmed(MAX_CODE_LENGTH)),
+  }),
+  attachments: Schema.Array(
+    Schema.Struct({
+      FullSavePath: Schema.String,
+      // Whether it is other than the version's main attachment.
+      IsAttachment: Schema.Boolean,
+    })
+  ),
+})
+
+// What an Indonesian version says of itself: the code of its stock and its
+// form id, null where IDX names none, its title, and by its attachments'
+// paths whether each is the main one. Or why that couldn't be read.
+export type VersionFields =
+  | {
+      readonly read: true
+      readonly stockCode: string | null
+      readonly title: string
+      readonly formId: string | null
+      readonly attachments: ReadonlyMap<string, boolean>
+    }
+  // At most MAX_RUN_ERROR_LENGTH characters.
+  | { readonly read: false; readonly error: string }
+
+// A version as the index takes it: its attachments' paths, each once, and
+// an Indonesian version's fields, undefined for an English one.
+export interface VersionContent {
+  readonly paths: ReadonlyArray<string>
+  readonly fields: VersionFields | undefined
+}
+
 // A version as a listing step stores it: its key, the reply exactly as IDX
-// sent it, and its attachments' paths, each once.
-export interface ListedVersion {
+// sent it, and its content.
+export interface ListedVersion extends VersionContent {
   readonly key: DisclosureKey
   readonly reply: string
-  readonly paths: ReadonlyArray<string>
 }
 
 // One listing page: its versions, and why each entry it skipped was
@@ -125,9 +174,55 @@ const attachmentsOf = Effect.fnUntraced(function* (
   return { paths: [...paths], skipped }
 })
 
-// The attachment paths of a version as the bucket holds it: `stored`, the
-// reply a listing step wrote, which decoded as a listing's reply then.
-export const storedPaths = Effect.fnUntraced(function* (
+const unreadable = Effect.fnUntraced(function* (error: string) {
+  const fields: VersionFields = { read: false, error: yield* runError(error) }
+  return fields
+})
+
+// The fields of a reply as IDX sent it. An attachment whose path IDX lists
+// twice is the main one if either entry is.
+const fieldsOf = Effect.fnUntraced(
+  function* (raw: unknown) {
+    const { pengumuman, attachments } =
+      yield* Schema.decodeUnknownEffect(Fields)(raw)
+    const mains = new Map<string, boolean>()
+    for (const { FullSavePath, IsAttachment } of attachments) {
+      const path = yield* pathOf(FullSavePath)
+      if (path !== undefined)
+        mains.set(path, mains.get(path) === true || !IsAttachment)
+    }
+    const fields: VersionFields = {
+      read: true,
+      stockCode: pengumuman.Kode_Emiten || null,
+      title: pengumuman.JudulPengumuman,
+      formId: pengumuman.Form_Id || null,
+      attachments: mains,
+    }
+    return fields
+  },
+  Effect.catchTag("SchemaError", ({ message }) => unreadable(message))
+)
+
+// The fields of an Indonesian version as the bucket holds it, `stored`;
+// undefined when the bucket holds none.
+export const storedFields = Effect.fnUntraced(
+  function* (stored: string | undefined) {
+    if (stored === undefined)
+      return yield* unreadable("The bucket holds no such version")
+    return yield* fieldsOf(
+      yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))(
+        stored
+      )
+    )
+  },
+  Effect.catchTag("SchemaError", () =>
+    unreadable("The stored version isn't JSON")
+  )
+)
+
+// The content of a version as the bucket holds it: `stored`, the reply a
+// listing step wrote, which decoded as a listing's reply then.
+export const storedContent = Effect.fnUntraced(function* (
   key: DisclosureKey,
   language: DisclosureLanguage,
   stored: string
@@ -135,7 +230,11 @@ export const storedPaths = Effect.fnUntraced(function* (
   const reply = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Reply))(
     stored
   )
-  return (yield* attachmentsOf(key, language, reply)).paths
+  const content: VersionContent = {
+    paths: (yield* attachmentsOf(key, language, reply)).paths,
+    fields: language === "id" ? yield* storedFields(stored) : undefined,
+  }
+  return content
 })
 
 // A reply as a version, and what of it is skipped.
@@ -154,7 +253,12 @@ const versionOf = Effect.fnUntraced(function* (
       ],
     }
   const { paths, skipped } = yield* attachmentsOf(key, language, reply)
-  const version: ListedVersion = { key, reply: JSON.stringify(raw), paths }
+  const version: ListedVersion = {
+    key,
+    reply: JSON.stringify(raw),
+    paths,
+    fields: language === "id" ? yield* fieldsOf(raw) : undefined,
+  }
   return { version, skipped }
 })
 

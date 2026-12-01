@@ -389,6 +389,10 @@ _Avoid_: Announcement, pengumuman, filing, news
 The Indonesian or the English text of a disclosure, with the attachments IDX lists for that language. A disclosure may have only one of the two for a while.
 _Avoid_: Translation, listing, edition
 
+**Register report**:
+A disclosure a company files each month of who holds its securities, which IDX titles "Laporan Bulanan Registrasi Pemegang Efek" (LBRE), or a correction of one, a disclosure of its own.
+_Avoid_: LBRE in text, monthly report; report, which is a file of the shareholding or KSEI archive
+
 **Disclosure archive**:
 Every disclosure the dashboard has kept, both versions and every attachment of each. Nothing in it is ever overwritten or removed. It is separate from the shareholding and KSEI archives.
 _Avoid_: Announcement archive, IDX archive
