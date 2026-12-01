@@ -18,7 +18,7 @@ A decision whose undoing reaches beyond its line is an ADR in a `docs/adr/` dire
 
 ### Deploys
 
-Alchemy deploys `apps/web` and `apps/dashboard` through Workers Builds: `main` to production, `staging` to staging, every other branch to its own preview stage. `staging` is the default branch: a PR targets it. A Release ships the `staging` merge of a Release version bump that passed CI. The owner bumps the Release version (`version` in the root, `apps/dashboard` and `apps/web` `package.json`, kept equal by `scripts/check-release-version.mts`), pushes a Release tag (`v<version>-<YYYYMMDD>`) on that merge, then publishes a GitHub Release on that tag, which `.github/workflows/release.yml` fast-forwards `main` to. Pushing a tag alone never releases; `scripts/release-tag.mts` and `scripts/release-ci.mts` hold the tag rules. Only a hotfix targets `main`; `.github/workflows/sync-staging.yml` then opens a PR syncing `main` back into `staging`. Each app's stack is its `alchemy.run.ts`; the stage logic, Worker names and deploy script live in `packages/deploy` (see its `GLOSSARY.md`). A preview is destroyed when its PR closes or its branch is deleted, or by the daily Preview sweep, both in `.github/workflows/teardown-preview.yml`. Secrets come from the Infisical project `kumora`. `vp run dev` runs both apps fully locally with `bun alchemy dev`. The human steps are in `docs/runbooks/deploy.md`.
+Alchemy deploys `apps/web` and `apps/dashboard` through Workers Builds: `main` to production, `staging` to staging, every other branch to its own preview stage. `staging` is the default branch: a PR targets it, and only a Hotfix targets `main`. When the owner asks for a Release, follow the "To release" steps in section 14 of `docs/runbooks/deploy.md`: a tag alone never releases. Each app's stack is its `alchemy.run.ts`; the stage logic, Worker names, deploy script and the terms are in `packages/deploy` (see its `GLOSSARY.md`). Secrets come from the Infisical project `kumora`. `vp run dev` runs both apps fully locally with `bun alchemy dev`. The human steps are in `docs/runbooks/deploy.md`.
 
 ### Production data
 
@@ -83,7 +83,6 @@ Oxlint and Oxfmt through `vp lint` and `vp fmt`, configured once in the `lint` a
 - After making code changes, run `vp lint --fix`, then `vp fmt`. `--fix` applies only safe fixes; do not add `--fix-suggestions` or `--fix-dangerously`.
 - Before finishing, run `vp lint --deny-warnings --format=agent` and `vp fmt --check`. Both must exit 0; warnings count as failures. `.githooks/pre-commit` runs before each commit.
 - `vp` applies only the root config, never the vendored configs under `repos/`, which both tools ignore, as they do generated files (`routeTree.gen.ts`). `vp fmt` formats every file type it supports, Markdown, JSON and YAML included; `fmt.ignorePatterns` keeps machine-written files out, and a `prettier-ignore` range keeps fallow's managed block below as fallow writes it. Do not add inline ignore comments to silence a rule; fix the code or raise it.
-- `scripts/check-skill-links.mts` fails on a relative link in `AGENTS.md` or any `SKILL.md` under `.claude/skills/` whose target is missing. CI runs it.
 
 ---
 
