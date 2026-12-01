@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 
+import { DayLogFilter } from "@/lib/day-log"
 import {
   dayLogFilterOf,
   dayLogSearch,
@@ -12,7 +13,7 @@ describe("the day log's search", () => {
   it.effect("is its filter, and All without one", () =>
     Effect.gen(function* () {
       for (const filter of ["archive", "parse", "not-complete"] as const) {
-        const search = yield* parseDayLogSearch({ runs: filter })
+        const search = yield* parseDayLogSearch(DayLogFilter, { runs: filter })
         assert.deepStrictEqual(search, { runs: filter })
         assert.deepStrictEqual(yield* dayLogSearch(filter), search)
         assert.strictEqual(yield* dayLogFilterOf(search), filter)
@@ -31,7 +32,7 @@ describe("the day log's search", () => {
         { runs: ["parse"] },
         { other: "x" },
       ])
-        assert.deepStrictEqual(yield* parseDayLogSearch(raw), {
+        assert.deepStrictEqual(yield* parseDayLogSearch(DayLogFilter, raw), {
           runs: undefined,
         })
     })

@@ -2,7 +2,7 @@
 import { WibDate } from "@workspace/relay"
 import { loadServerFn, LoaderError } from "@workspace/server/loader"
 import { Effect, Schema } from "effect"
-import { act } from "react"
+import { act, type ComponentProps, useState } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 
@@ -12,6 +12,7 @@ import {
   type ReadOlderRuns,
 } from "@/components/admin/disclosures/run-log"
 import { ROWS_SHOWN } from "@/components/k/bounded-rows"
+import type { RunLogFilter } from "@/lib/disclosure-run-log"
 import type { OpenedDisclosureRun } from "@/server/admin/disclosure-runs"
 import { RunId, type RunOutcome } from "@/server/archive/run"
 import { DisclosureKey } from "@/server/disclosures/key"
@@ -76,6 +77,14 @@ const unopened: ReadDisclosureRun = () => Effect.die("not opened")
 // 10:20 WIB on 1 December 2026, the recent days from 25 November.
 const NOW = "2026-12-01T03:20:00.000Z"
 
+// The log with its filter held as its page holds it.
+function Log(
+  props: Omit<ComponentProps<typeof DisclosureRunLog>, "filter" | "onFilter">
+) {
+  const [filter, setFilter] = useState<RunLogFilter>("all")
+  return <DisclosureRunLog {...props} filter={filter} onFilter={setFilter} />
+}
+
 const log = (
   runs: ReadonlyArray<DisclosureRunSummary>,
   {
@@ -90,7 +99,7 @@ const log = (
     readonly readRun?: ReadDisclosureRun
   } = {}
 ) => (
-  <DisclosureRunLog
+  <Log
     runs={runs}
     now={now}
     recentFrom={WibDate.make(recentFrom)}

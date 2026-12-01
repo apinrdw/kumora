@@ -2,7 +2,7 @@
 // them a closed day still shows, which an open day folds away, and how each
 // reads (spec apinrdw/kumora#854, "Run log").
 import { type WibDate, wibDateAt } from "@workspace/relay"
-import { DateTime, Effect } from "effect"
+import { DateTime, Effect, Schema } from "effect"
 
 import { figure, runsText } from "@/lib/disclosure-run-text"
 import { count } from "@/lib/format"
@@ -13,7 +13,8 @@ import {
   MAX_NOT_STORED_SHOWN,
 } from "@/server/disclosures/run-result"
 
-export type RunLogFilter = "all" | "not-complete"
+export const RunLogFilter = Schema.Literals(["all", "not-complete"])
+export type RunLogFilter = typeof RunLogFilter.Type
 
 /** What every run of the disclosure archive is called. */
 export const DISCLOSURE_RUN_NAME = "Disclosure run"

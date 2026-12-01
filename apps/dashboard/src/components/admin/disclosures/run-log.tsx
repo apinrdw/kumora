@@ -436,8 +436,9 @@ function Span({
 /**
  * The disclosure runs by WIB day, newest first: `runs`, those of the recent
  * days from `recentFrom`, and the 30 days' others once a reader asks, read
- * with `readOlder`. An opened run's record is read with `readRun`. `now` is when the page read the runs; its day starts
- * open. What is open stays open when the page is read again.
+ * with `readOlder`. An opened run's record is read with `readRun`. `now` is
+ * when the page read the runs; its day starts open. What is open stays open
+ * when the page is read again. The page holds the `filter`, in its URL.
  */
 export function DisclosureRunLog({
   runs,
@@ -445,6 +446,8 @@ export function DisclosureRunLog({
   recentFrom,
   readOlder,
   readRun,
+  filter,
+  onFilter,
 }: {
   // Newest first, as readOlder's.
   runs: ReadonlyArray<DisclosureRunSummary>
@@ -453,11 +456,12 @@ export function DisclosureRunLog({
   readOlder: ReadOlderRuns
   // Stable: a new one reads the open runs again.
   readRun: ReadDisclosureRun
+  filter: RunLogFilter
+  onFilter: (filter: RunLogFilter) => void
 }) {
   const today = Effect.runSync(wibDateAt(DateTime.makeUnsafe(now)))
   // A day that has begun since stays open past its midnight.
   const [openFrom] = useState(today)
-  const [filter, setFilter] = useState<RunLogFilter>("all")
   // The days a reader opened or closed, and those whose quiet runs show.
   const [opened, setOpened] = useState<ReadonlyMap<WibDate, boolean>>(new Map())
   const [quiet, setQuiet] = useState<ReadonlyMap<WibDate, boolean>>(new Map())
@@ -465,6 +469,8 @@ export function DisclosureRunLog({
   // Those opened while they showed: a running one that ends quiet, or out of
   // Not complete, keeps its row until its day or the filter changes.
   const [held, setHeld] = useState<ReadonlySet<RunId>>(new Set())
+  // The filter they were held under.
+  const [heldUnder, setHeldUnder] = useState(filter)
   const older = useOlderRuns(recentFrom, readOlder)
   const daysOf = (kept: RunLogFilter, holds: ReadonlySet<RunId>) => [
     ...Effect.runSync(runLogDays(runs, kept, holds)),
@@ -499,7 +505,7 @@ export function DisclosureRunLog({
     },
     read: readRun,
   }
-  // A day's fold and the filter hold what is open as if it had just opened.
+  // A day's fold holds what is open as if it had just opened.
   const onDayOpen = ({ date, runs: all }: RunLogDay, open: boolean) => {
     setOpened(new Map(opened).set(date, open))
     const ofDay = new Set(all.map(({ run }) => run.id))
@@ -511,12 +517,13 @@ export function DisclosureRunLog({
       ])
     )
   }
-  const onFilter = (next: RunLogFilter) => {
-    setFilter(next)
+  // So does another filter, whatever picked it.
+  if (heldUnder !== filter) {
+    setHeldUnder(filter)
     setHeld(
       new Set(
-        daysOf(next, new Set()).flatMap((day) =>
-          showing(day, next, isOpen(day.date), openIds)
+        daysOf(filter, new Set()).flatMap((day) =>
+          showing(day, filter, isOpen(day.date), openIds)
         )
       )
     )
