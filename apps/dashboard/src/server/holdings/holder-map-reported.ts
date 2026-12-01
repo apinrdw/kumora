@@ -7,6 +7,7 @@ import { Effect, Schema } from "effect"
 
 import { type HolderKey, isOneWord } from "@/domain/holdings"
 
+import type { HolderIn } from "./holder-map-drawn-as.ts"
 import {
   OwnerRow,
   reportInForce,
@@ -152,21 +153,20 @@ const namesFocus = Effect.fnUntraced(function* (
 })
 
 // The stocks, by code, of `REPORTED`'s rows. `owners` are a stock focus's,
-// `listed` the focus's holdings, its Off list's with them, and `drawnAs` the
-// holder a stock's key is drawn as in it.
+// `listed` the focus's holdings, its Off list's with them.
 export const reportedStocks = Effect.fnUntraced(function* (
   focus: Focus,
   rows: ReadonlyArray<Record<string, unknown>>,
   owners: ReadonlyArray<HolderMapOwner>,
   listed: ReadonlyArray<{ readonly code: StockCode }>,
-  drawnAs: (code: StockCode, key: HolderKey) => Effect.Effect<HolderKey>
+  holderIn: HolderIn
 ) {
   const read = yield* storedRows(ReportedRow)(rows)
   const reportedCut = read.length === REPORTED_ROWS
   const last = read.at(-1)?.stock_code
   const names = yield* namesFocus(focus, owners, listed)
   // Through none of a stock's holders, which the map doesn't draw.
-  const { printedOf } = yield* rowReader([], new Map())
+  const printedOf = yield* rowReader([])
   const stocks = new Map<
     StockCode,
     HolderMapReported & { readonly owners: Array<HolderMapOwner> }
@@ -174,7 +174,7 @@ export const reportedStocks = Effect.fnUntraced(function* (
   for (const row of read) {
     const code = row.stock_code
     if (reportedCut && code === last) continue
-    const holder = yield* drawnAs(code, row.holder_key)
+    const holder = (yield* holderIn(code, row.holder_key)) ?? row.holder_key
     if (!names(code, holder)) continue
     const owner = { ...(yield* printedOf(row, holder)), holder }
     const known = stocks.get(code)

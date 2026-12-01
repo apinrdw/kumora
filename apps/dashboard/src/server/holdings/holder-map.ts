@@ -40,6 +40,12 @@ import {
   MoveRow,
   storedMoves,
 } from "./holder-map-moves.ts"
+import {
+  type Folded,
+  type HolderIn,
+  holderInOf,
+  largestFolded,
+} from "./holder-map-drawn-as.ts"
 import { OFF_LIST, offListOf, offListRead } from "./holder-map-off-list.ts"
 import { OWNERS, ownersOf } from "./holder-map-owners.ts"
 import {
@@ -435,44 +441,8 @@ const focusParam = (focus: Focus, spellings: ReadonlyArray<string>) =>
         : JSON.stringify(spellings)
   )
 
-// A repeat block's key in a stock, and the holding it folded into.
-interface Folded {
-  readonly code: StockCode
-  readonly alias: HolderKey
-  readonly key: HolderKey
-  readonly hundredths: number
-}
-
-// Of repeat blocks' keys, the key of the largest holding each folded into.
-const largestFolded = (folded: ReadonlyArray<Folded>) =>
-  Effect.sync(() => {
-    const keys = new Map<HolderKey, HolderKey>()
-    for (const { alias, key } of [...folded].sort(
-      (a, b) => b.hundredths - a.hundredths
-    ))
-      if (!keys.has(alias)) keys.set(alias, key)
-    return keys
-  })
-
-// The holder a stock's key is drawn as in it: itself where it holds the
-// stock, else the one its repeat blocks there fold into.
-const drawnAsOf = Effect.fnUntraced(function* (
-  links: ReadonlyArray<HolderMapLink>,
-  folded: ReadonlyArray<Folded>
-) {
-  const held = yield* placesOf(links)
-  const into = new Map<string, HolderKey>()
-  for (const { code, alias, key } of folded) {
-    const place = yield* placeOf(code, alias)
-    if (!held.has(place) && !into.has(place)) into.set(place, key)
-  }
-  return (code: StockCode, key: HolderKey) =>
-    Effect.map(placeOf(code, key), (place) => into.get(place) ?? key)
-})
-
 // Each stock in view's links, with their changes.
 const linksInView = Effect.fnUntraced(function* (
-  focus: Focus,
   periods: {
     readonly day: WibDate | undefined
     readonly month: WibDate | undefined
@@ -543,12 +513,7 @@ const linksInView = Effect.fnUntraced(function* (
     // Each key whose repeat blocks folded into another key's block of the
     // day: that key, the largest of them where several.
     folded: yield* largestFolded(folded),
-    // The holder a stock's key is drawn as in it.
-    drawnAs: yield* drawnAsOf(links, folded),
-    // Those of a stock focus's blocks.
-    foldedIn: yield* largestFolded(
-      folded.filter(({ code }) => focus.kind === "stock" && code === focus.code)
-    ),
+    holderIn: yield* holderInOf(links, folded),
   }
 })
 
@@ -679,21 +644,17 @@ const resolvedKey = Effect.fnUntraced(function* (
     first,
     reported,
     folded,
-    drawnAs,
+    holderIn,
   }: {
     readonly first: ReadonlyArray<HolderMapLink>
     readonly reported: ReadonlyArray<HolderMapReported>
     readonly folded: ReadonlyMap<HolderKey, HolderKey>
-    readonly drawnAs: (
-      code: StockCode,
-      key: HolderKey
-    ) => Effect.Effect<HolderKey>
+    readonly holderIn: HolderIn
   }
 ) {
   if (focus.kind !== "holder") return undefined
   if (focus.of !== undefined) {
-    const drawn = yield* drawnAs(focus.of, focus.key)
-    return first.length > 0 || drawn !== focus.key ? drawn : undefined
+    return yield* holderIn(focus.of, focus.key)
   }
   return first.length === 0 && reported.length === 0
     ? folded.get(focus.key)
@@ -747,12 +708,10 @@ const holdingsRead = Effect.fnUntraced(function* ({
       unreadReport: undefined,
       mostHeld: yield* mostHeldOf(rest[0] ?? []),
     }
-  const { links, issuers, custodians, folded, drawnAs, foldedIn } =
-    yield* linksInView(
-      focus,
-      { day: shownDay, month },
-      rest.slice(0, IN_VIEW_ROWS.length)
-    )
+  const { links, issuers, custodians, folded, holderIn } = yield* linksInView(
+    { day: shownDay, month },
+    rest.slice(0, IN_VIEW_ROWS.length)
+  )
   const inScope = yield* scopeOf(focus)
   const { first, second } = yield* hopsOf(
     focus,
@@ -773,14 +732,14 @@ const holdingsRead = Effect.fnUntraced(function* ({
   const owned = yield* ownersOf(
     rest.slice(ownersFrom, undrawnFrom),
     first,
-    foldedIn
+    holderIn
   )
   const { reported, reportedCut } = yield* reportedStocks(
     focus,
     rest[reportedFrom] ?? [],
     owned.owners,
     [...first, ...offList],
-    drawnAs
+    holderIn
   )
   // A holder focus on a key the day lists only as repeats of another key's
   // blocks, so holding nothing as itself, is that key's: the map reads it,
@@ -790,7 +749,7 @@ const holdingsRead = Effect.fnUntraced(function* ({
     first,
     reported,
     folded,
-    drawnAs,
+    holderIn,
   })
   if (into !== undefined)
     return yield* holdingsRead({ focus: { kind: "holder", key: into }, day })
@@ -824,7 +783,7 @@ const holdingsRead = Effect.fnUntraced(function* ({
     ...(yield* undrawnOf(
       rest.slice(undrawnFrom, reportedFrom),
       first,
-      foldedIn
+      holderIn
     )),
     reported,
     reportedCut,

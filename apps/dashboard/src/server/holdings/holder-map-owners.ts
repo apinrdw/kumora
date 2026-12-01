@@ -7,6 +7,7 @@ import { Effect, Schema } from "effect"
 import { HolderKey, Month } from "@/domain/holdings"
 
 import { attachmentUrl } from "../disclosures/key.ts"
+import type { HolderIn } from "./holder-map-drawn-as.ts"
 import { holderKey, nameWords } from "./holder-key.ts"
 import {
   type Budgeted,
@@ -130,25 +131,13 @@ const routesOf = Effect.fnUntraced(function* (
   })
 })
 
-// How the map reads a report's rows. `holders` are the stock's, in either
-// band, and `folded` the holder each key of a repeat block is drawn as in it:
-// a row of such a key is that holder's.
-//
-// Decision: the Holder map matches holders across stocks and reports by
-// holder key (apps/dashboard/docs/adr/0143-holder-map-matches-holders-across-stocks-and-reports-by-holder-key.md)
+// What a report's row says, of `holder` when its name is one of the stock's.
+// `holders` are the stock's, in either band.
 export const rowReader = Effect.fnUntraced(function* (
-  holders: ReadonlyArray<HolderMapLink>,
-  folded: ReadonlyMap<HolderKey, HolderKey>
+  holders: ReadonlyArray<HolderMapLink>
 ) {
-  const known = new Map<string, HolderKey>([
-    ...folded,
-    ...holders.map(({ holder }) => [holder, holder] as const),
-  ])
   const throughOf = yield* routesOf(holders)
-  // The stock's holder of a name's key.
-  const holderOf = (key: string) => Effect.succeed(known.get(key))
-  // What a row of `holder` says.
-  const printedOf = Effect.fnUntraced(function* (
+  return Effect.fnUntraced(function* (
     row: typeof PrintedRow.Type,
     holder: HolderKey | undefined
   ) {
@@ -170,7 +159,6 @@ export const rowReader = Effect.fnUntraced(function* (
       thousandths: row.percentage_thousandths ?? undefined,
     } satisfies Omit<HolderMapOwner, "holder">
   })
-  return { holderOf, printedOf }
 })
 
 // A report as the map names it.
@@ -186,20 +174,20 @@ export const reportOf = Effect.fnUntraced(function* ({
   } satisfies HolderMapRegisterReport as HolderMapRegisterReport
 })
 
-// The report and its owners, of `OWNERS`' rows; `holders` and `folded` are
-// the row reader's.
+// The report and its owners, of `OWNERS`' rows; `holders` are the stock's.
 export const ownersOf = Effect.fnUntraced(function* (
   [reportRows = [], ownerRows = []]: ReadonlyArray<
     ReadonlyArray<Record<string, unknown>>
   >,
   holders: ReadonlyArray<HolderMapLink>,
-  folded: ReadonlyMap<HolderKey, HolderKey>
+  holderIn: HolderIn
 ) {
   const [report] = yield* storedRows(ReportRow)(reportRows)
-  const { holderOf, printedOf } = yield* rowReader(holders, folded)
+  const printedOf = yield* rowReader(holders)
   const owners: Array<HolderMapOwner> = []
   for (const row of yield* storedRows(OwnerRow)(ownerRows)) {
-    const holder = (yield* holderOf(row.holder_key)) ?? row.holder_key
+    const holder =
+      (yield* holderIn(row.stock_code, row.holder_key)) ?? row.holder_key
     owners.push({ ...(yield* printedOf(row, holder)), holder })
   }
   return {

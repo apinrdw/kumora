@@ -4,7 +4,6 @@ import { StockCode, type WibDate } from "@workspace/relay"
 import { Effect, Schema } from "effect"
 
 import { HolderKey, isOneWord } from "@/domain/holdings"
-import { placeOf } from "@/lib/holder-map-ids"
 
 import { decodeRows } from "../d1.ts"
 import { HoldingsDb } from "./db.ts"
@@ -13,6 +12,11 @@ import {
   Above5AccountMapRow,
   Above5MapRow,
 } from "./holder-map-holders.ts"
+import {
+  type Folded,
+  type HolderIn,
+  holderInOf,
+} from "./holder-map-drawn-as.ts"
 import { reportInForce } from "./holder-map-owners.ts"
 import {
   type Budgeted,
@@ -20,6 +24,7 @@ import {
   drawable,
   DRAWABLE_HOLDING,
   DRAWABLE_STOCK,
+  type HolderMapLink,
   MONTH_ROWS,
   PERIODS,
   PERIODS_SQL,
@@ -90,8 +95,7 @@ const byName = (a: { readonly name: string }, b: { readonly name: string }) =>
 
 // The holders of every stock by key, each with the greatest name of its links:
 // the keys the map links (`stockLinks`), so none of a repeat block the map folds
-// into another key's (ADR 0131). And, by place, the holdings and what each
-// repeat block's key folds into.
+// into another key's (ADR 0131). And the holder each stock's keys are.
 //
 // Decision: the Holder map matches holders across stocks and reports by
 // holder key (apps/dashboard/docs/adr/0143-holder-map-matches-holders-across-stocks-and-reports-by-holder-key.md)
@@ -110,8 +114,8 @@ const holdersOf = Effect.fnUntraced(function* ([
     accountsBefore: [],
   })
   const names = new Map<HolderKey, string>()
-  const held = new Set<string>()
-  const folded = new Map<string, HolderKey>()
+  const held: Array<Pick<HolderMapLink, "code" | "holder">> = []
+  const folded: Array<Folded> = []
   for (const [code, rows] of stocks) {
     const { links, now } = yield* stockLinks(
       code,
@@ -122,13 +126,13 @@ const holdersOf = Effect.fnUntraced(function* ([
     for (const { holder, name } of links) {
       const known = names.get(holder)
       if (known === undefined || name > known) names.set(holder, name)
-      held.add(yield* placeOf(code, holder))
     }
-    for (const [holder, { sum }] of now)
+    held.push(...links)
+    for (const [key, { sum }] of now)
       for (const alias of sum.aliases)
-        folded.set(yield* placeOf(code, alias), holder)
+        folded.push({ code, alias, key, hundredths: sum.hundredths })
   }
-  return { names, held, folded }
+  return { names, holderIn: yield* holderInOf(held, folded) }
 })
 
 // The owners of `OWNERS_SQL`'s rows: by key, the greatest name each is reported
@@ -139,17 +143,16 @@ const holdersOf = Effect.fnUntraced(function* ([
 // (apps/dashboard/docs/adr/0155-a-one-word-reported-beneficial-owner-is-matched-within-its-stock.md)
 const ownersOf = Effect.fnUntraced(function* (
   rows: ReadonlyArray<Record<string, unknown>>,
-  { held, folded }: Effect.Success<ReturnType<typeof holdersOf>>
+  holderIn: HolderIn
 ) {
   const reportedAs = new Map<HolderKey, string>()
   const within: Array<{ key: HolderKey; name: string; of: StockCode }> = []
   for (const row of yield* storedRows(OwnerRow)(rows)) {
     const { stock_code: of, name } = row
-    const place = yield* placeOf(of, row.holder_key)
-    const into = held.has(place) ? undefined : folded.get(place)
-    const key = into ?? row.holder_key
-    const holds = into !== undefined || held.has(place)
-    if (!holds && (yield* isOneWord(key))) within.push({ key, name, of })
+    const holder = yield* holderIn(of, row.holder_key)
+    const key = holder ?? row.holder_key
+    if (holder === undefined && (yield* isOneWord(key)))
+      within.push({ key, name, of })
     else if (name > (reportedAs.get(key) ?? "")) reportedAs.set(key, name)
   }
   return { reportedAs, within }
@@ -162,7 +165,7 @@ const namedOf = Effect.fnUntraced(function* (
   ownerRows: ReadonlyArray<Record<string, unknown>>
 ) {
   const listed = yield* holdersOf(holderRows)
-  const { reportedAs, within } = yield* ownersOf(ownerRows, listed)
+  const { reportedAs, within } = yield* ownersOf(ownerRows, listed.holderIn)
   const holders = [...listed.names].map(([key, name]) => {
     const reported = reportedAs.get(key)
     return reported === undefined

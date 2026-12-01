@@ -14,12 +14,12 @@ The stock page and Holder moves keep their own rule: ADR 0129's identity within 
 
 Sites:
 
+- `apps/dashboard/src/server/holdings/holder-map-drawn-as.ts`
 - `apps/dashboard/src/server/holdings/holder-key.ts`
 - `apps/dashboard/src/server/holdings/holder-map.ts`
 - `apps/dashboard/src/server/holdings/holder-map-holders.ts`
 - `apps/dashboard/src/server/holdings/holder-map-moves.ts`
 - `apps/dashboard/src/server/holdings/holder-map-off-list.ts`
-- `apps/dashboard/src/server/holdings/holder-map-owners.ts`
 - `apps/dashboard/src/server/holdings/holder-map-search-list.ts`
 - `apps/dashboard/src/server/holdings/holder-map-schema.ts`
 - `apps/dashboard/src/routes/_app/holder-map.tsx`

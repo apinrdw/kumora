@@ -4,12 +4,13 @@
 import { StockCode, WibDate } from "@workspace/relay"
 import { Effect, Schema } from "effect"
 
-import { type HolderKey, Month } from "@/domain/holdings"
+import { Month } from "@/domain/holdings"
 
 import {
   COUNTED_MONTH,
   FOUND_MONTH,
 } from "../register-reports/counted-month.ts"
+import type { HolderIn } from "./holder-map-drawn-as.ts"
 import {
   PrintedRow,
   PUBLISHED_BY,
@@ -98,18 +99,18 @@ const UnreadRow = Schema.Struct({
   day: WibDate,
 })
 
-// Both, of `UNDRAWN`'s rows; `holders` and `folded` are the row reader's.
+// Both, of `UNDRAWN`'s rows; `holders` are the stock's.
 export const undrawnOf = Effect.fnUntraced(function* (
   [rows = [], unreadRows = []]: ReadonlyArray<
     ReadonlyArray<Record<string, unknown>>
   >,
   holders: ReadonlyArray<HolderMapLink>,
-  folded: ReadonlyMap<HolderKey, HolderKey>
+  holderIn: HolderIn
 ) {
-  const { holderOf, printedOf } = yield* rowReader(holders, folded)
+  const printedOf = yield* rowReader(holders)
   const undrawnRows: Array<HolderMapUndrawnRow> = []
   for (const row of yield* storedRows(UndrawnRow)(rows)) {
-    const holder = yield* holderOf(row.name_key)
+    const holder = yield* holderIn(row.stock_code, row.name_key)
     undrawnRows.push({ ...(yield* printedOf(row, holder)), holder })
   }
   const [unread] = yield* storedRows(UnreadRow)(unreadRows)
