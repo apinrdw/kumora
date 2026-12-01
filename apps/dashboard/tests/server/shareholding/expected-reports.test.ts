@@ -242,8 +242,8 @@ const dayCells = (
   dates: ReadonlyArray<string>,
   judgment: LateJudgment | null
 ) =>
-  Effect.map(expectedByDay(held(dates), judgment), ({ coverage }) =>
-    coverage.flatMap(({ days }) =>
+  Effect.map(expectedByDay(held(dates), judgment), ({ parseCoverage }) =>
+    parseCoverage.flatMap(({ days }) =>
       days.flatMap((day) =>
         day?.state === "missing"
           ? [`${day.date}${day.late ? " late" : ""}`]
@@ -255,8 +255,8 @@ const monthCells = (
   dates: ReadonlyArray<string>,
   judgment: LateJudgment | null
 ) =>
-  Effect.map(expectedByMonth(held(dates), judgment), ({ coverage }) =>
-    coverage.flatMap(({ months }) =>
+  Effect.map(expectedByMonth(held(dates), judgment), ({ parseCoverage }) =>
+    parseCoverage.flatMap(({ months }) =>
       months.flatMap((month) =>
         month?.state === "missing"
           ? [`${month.date}${month.late ? " late" : ""}`]
@@ -327,7 +327,7 @@ describe("a daily kind's late reports", () => {
     })
   )
 
-  it.effect("are late however old the gap", () =>
+  it.effect("are late however old the missing report", () =>
     Effect.gen(function* () {
       assert.deepStrictEqual(
         yield* dayCells(
@@ -355,12 +355,12 @@ describe("a daily kind's late reports", () => {
   it.effect("judge no day of a year with no trading calendar", () =>
     Effect.gen(function* () {
       // 2028 has none, so 30 December 2027's deadline is unknown.
-      const { coverage, nextDeadline } = yield* expectedByDay(
+      const { parseCoverage, nextDeadline } = yield* expectedByDay(
         held(["2027-12-29"]),
         judged("2028-03-01", "2028-03-01T13:00:00")
       )
       assert.deepStrictEqual(
-        coverage.flatMap(({ days }) =>
+        parseCoverage.flatMap(({ days }) =>
           days.flatMap((day) => (day?.state === "missing" ? [day.date] : []))
         ),
         []
@@ -373,7 +373,7 @@ describe("a daily kind's late reports", () => {
     Effect.gen(function* () {
       assert.deepStrictEqual(
         yield* expectedByDay([], judged("2026-12-01", "2026-12-01T13:00:00")),
-        { coverage: [], nextDeadline: null }
+        { parseCoverage: [], nextDeadline: null }
       )
     })
   )

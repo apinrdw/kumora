@@ -1,7 +1,7 @@
 // The shareholding archive's admin page, /admin/shareholding: the archive
 // status, the last archive run and Run now, the last parse run of each kind
 // (parse-runs.ts) with its Parse now and parse coverage, the sector table,
-// the recent runs of every kind and the archive totals (spec apinrdw/kumora#303, "The admin page",
+// the day log's runs of every kind and the archive totals (spec apinrdw/kumora#303, "The admin page",
 // #402, "Admin", #458, #479, "Admin", and #673, "Admin").
 import { wibDateAt } from "@workspace/relay"
 import { Conflict, NotFound } from "@workspace/server"
@@ -77,10 +77,10 @@ export const shareholdingArchivePage = Effect.fn("shareholdingArchivePage")(
         lastInvestorTypeParseRun: investorTypeParseRuns.lastRuns,
         lastAbove1ParseRun: above1ParseRuns.lastRuns,
         lastAbove5ParseRun: above5ParseRuns.lastRuns,
-        classificationParseCoverage: classificationParseRuns.coverageCells,
-        investorTypeParseCoverage: investorTypeParseRuns.coverageCells,
-        above1ParseCoverage: above1ParseRuns.coverageCells,
-        above5ParseCoverage: above5ParseRuns.coverageCells,
+        classificationParseCoverage: classificationParseRuns.parseCoverageCells,
+        investorTypeParseCoverage: investorTypeParseRuns.parseCoverageCells,
+        above1ParseCoverage: above1ParseRuns.parseCoverageCells,
+        above5ParseCoverage: above5ParseRuns.parseCoverageCells,
       },
       timed
     ).pipe(timed("reads"), importingAsConflict)
@@ -107,19 +107,19 @@ export const shareholdingArchivePage = Effect.fn("shareholdingArchivePage")(
         kinds: {
           "above-5": {
             runs: read.lastAbove5ParseRun,
-            cells: above5.coverage.flatMap(({ days }) => days),
+            cells: above5.parseCoverage.flatMap(({ days }) => days),
           },
           "above-1": {
             runs: read.lastAbove1ParseRun,
-            cells: above1.coverage.flatMap(({ months }) => months),
+            cells: above1.parseCoverage.flatMap(({ months }) => months),
           },
           "investor-type": {
             runs: read.lastInvestorTypeParseRun,
-            cells: investorType.coverage.flatMap(({ months }) => months),
+            cells: investorType.parseCoverage.flatMap(({ months }) => months),
           },
           "investor-classification": {
             runs: read.lastClassificationParseRun,
-            cells: classification.coverage.flatMap(({ months }) => months),
+            cells: classification.parseCoverage.flatMap(({ months }) => months),
           },
         },
         lastSectorRun: sectors.lastRun,
@@ -133,10 +133,10 @@ export const shareholdingArchivePage = Effect.fn("shareholdingArchivePage")(
       lastInvestorTypeParseRun: read.lastInvestorTypeParseRun.last,
       lastAbove1ParseRun: read.lastAbove1ParseRun.last,
       lastAbove5ParseRun: read.lastAbove5ParseRun.last,
-      classificationParseCoverage: classification.coverage,
-      investorTypeParseCoverage: investorType.coverage,
-      above1ParseCoverage: above1.coverage,
-      above5ParseCoverage: above5.coverage,
+      classificationParseCoverage: classification.parseCoverage,
+      investorTypeParseCoverage: investorType.parseCoverage,
+      above1ParseCoverage: above1.parseCoverage,
+      above5ParseCoverage: above5.parseCoverage,
       // When each kind's next report is due, an ISO instant: null where no
       // schedule runs, before any report, and past the trading calendar.
       nextDeadlines: {
@@ -146,7 +146,7 @@ export const shareholdingArchivePage = Effect.fn("shareholdingArchivePage")(
         "investor-classification": classification.nextDeadline,
       },
       now: DateTime.formatIso(now),
-      recentRuns: yield* loggedRuns({
+      loggedRuns: yield* loggedRuns({
         archive: read.recentRuns,
         "parse-investor-classification": read.recentClassificationParseRuns,
         "parse-investor-type": read.recentInvestorTypeParseRuns,

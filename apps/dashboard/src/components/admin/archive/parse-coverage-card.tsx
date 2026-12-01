@@ -16,7 +16,7 @@ import type { GridViewState } from "@/components/admin/archive/month-fold"
 import { dateTime } from "@/lib/format"
 import type {
   DailyParseCoverage,
-  MissingReport,
+  AbsentReport,
   ParseCoverage,
   ParseCoverageCell,
   ParseCoverageMonth,
@@ -63,7 +63,7 @@ const LATE = {
 } satisfies MarkStyle
 
 /** A cell's mark and name: a late report's is Missing's own, in red. */
-export const coverageMark = Effect.fnUntraced(function* (
+export const parseCoverageMark = Effect.fnUntraced(function* (
   cell: ParseCoverageCell
 ): Effect.fn.Return<MarkStyle> {
   return cell.state === "missing" && cell.late
@@ -81,7 +81,7 @@ const shortSha = Effect.fnUntraced(function* (sha256: string) {
   return sha256.slice(0, 12)
 })
 
-function MissingDetails({ deadline }: MissingReport) {
+function MissingDetails({ deadline }: AbsentReport) {
   return (
     <>
       <Detail label="Archived">No report</Detail>
@@ -173,7 +173,7 @@ function CellDetail({
           </>
         )}
         <span className="font-normal">
-          {Effect.runSync(coverageMark(cell)).label}
+          {Effect.runSync(parseCoverageMark(cell)).label}
         </span>
       </h4>
       <DetailList>
@@ -236,7 +236,7 @@ export function ParseCoverageGrid({
     title: heading ?? grid.title,
     label: `${grid.title} parse coverage`,
     empty: `No ${grid.title} report is archived yet.`,
-    mark: (cell: ParseCoverageCell) => Effect.runSync(coverageMark(cell)),
+    mark: (cell: ParseCoverageCell) => Effect.runSync(parseCoverageMark(cell)),
     // The date its report bears.
     describe: ({ date, state }: ParseCoverageCell) =>
       state === "missing" ? "" : `(${date})`,

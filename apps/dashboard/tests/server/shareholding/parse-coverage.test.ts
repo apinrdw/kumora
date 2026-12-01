@@ -178,10 +178,10 @@ const parse = (
 
 // The kind's parse coverage as each held cell's state by its date.
 const parseCoverage = ({ bucket, holdings, index }: World, { runs }: Kind) =>
-  readAlone(runs.coverageCells).pipe(
+  readAlone(runs.parseCoverageCells).pipe(
     Effect.provide(Layer.mergeAll(bucket.layer, holdings.layer, index.layer)),
     Effect.flatMap((cells) => expectedByMonth(cells, null)),
-    Effect.map(({ coverage: years }) =>
+    Effect.map(({ parseCoverage: years }) =>
       Object.fromEntries(
         years.flatMap(({ months }) =>
           months.flatMap((month) =>
@@ -335,12 +335,12 @@ for (const kind of [CLASSIFICATION, INVESTOR_TYPE])
 describe("a monthly kind's missing months", () => {
   // Each by the year and place it is at in the grid.
   const missing = (w: World, { runs }: Kind) =>
-    readAlone(runs.coverageCells).pipe(
+    readAlone(runs.parseCoverageCells).pipe(
       Effect.provide(
         Layer.mergeAll(w.bucket.layer, w.holdings.layer, w.index.layer)
       ),
       Effect.flatMap((cells) => expectedByMonth(cells, null)),
-      Effect.map(({ coverage: years }) =>
+      Effect.map(({ parseCoverage: years }) =>
         years.flatMap(({ year, months }) =>
           months.flatMap((month, i) =>
             month?.state === "missing"
@@ -434,10 +434,10 @@ describe("the above-5% parse coverage", () => {
     )
 
   const coverage = ({ bucket, holdings, index }: World) =>
-    readAlone(above5ParseRuns.coverageCells).pipe(
+    readAlone(above5ParseRuns.parseCoverageCells).pipe(
       Effect.provide(Layer.mergeAll(bucket.layer, holdings.layer, index.layer)),
       Effect.flatMap((cells) => expectedByDay(cells, null)),
-      Effect.map((expected) => expected.coverage)
+      Effect.map((expected) => expected.parseCoverage)
     )
 
   // Each month's row as its held days' day of month and state, by the

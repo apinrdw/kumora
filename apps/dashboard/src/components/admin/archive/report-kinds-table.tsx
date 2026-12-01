@@ -29,7 +29,7 @@ import {
   LastRunOutcome,
   Nothing,
 } from "./archive-table"
-import { CoverageStrip } from "./coverage-strip"
+import { ParseCoverageStrip } from "./parse-coverage-strip"
 import type { KindGrid, KindGrids } from "./kind-grids"
 import {
   ParseCoverageGrid,
@@ -143,7 +143,7 @@ function KindRow({
           )}
         </ArchiveTableCell>
         <ArchiveTableCell label="Parse coverage">
-          <CoverageStrip grid={grid} />
+          <ParseCoverageStrip grid={grid} />
         </ArchiveTableCell>
         <ArchiveTableCell label="Last parse run">
           <LastRunOutcome lastRun={lastParseRun} now={now} />

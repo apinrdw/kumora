@@ -7,7 +7,7 @@ import { isTradingDay, WibDate } from "@workspace/relay"
 import { DateTime, Effect } from "effect"
 
 import {
-  MissingReport,
+  AbsentReport,
   type ParseCoverageCell,
   type ParseCoverageMonth,
   parseCoverageByDay,
@@ -92,7 +92,7 @@ export const absentReports = Effect.fnUntraced(function* (
   const periods = [...holds].sort()
   const first = periods.at(0)
   const newest = periods.at(-1)
-  const absent: Array<Pick<MissingReport, "date" | "deadline">> = []
+  const absent: Array<Pick<AbsentReport, "date" | "deadline">> = []
   if (first === undefined || newest === undefined) return absent
   const until = through.slice(0, periodLength)
   const last = until > newest ? until : newest
@@ -160,7 +160,7 @@ const expectedOf = Effect.fnUntraced(function* (
     yield* absentReports(expectation, held, judgment?.today),
     ({ date, deadline }) =>
       Effect.map(isLate(deadline, judgment), (late) =>
-        MissingReport.make({ date, state: "missing", deadline, late })
+        AbsentReport.make({ date, state: "missing", deadline, late })
       )
   )
   const all: Array<ParseCoverageCell> = [
@@ -187,7 +187,7 @@ export const expectedByDay = Effect.fnUntraced(function* (
     held,
     judgment
   )
-  return { coverage: yield* parseCoverageByDay(cells), nextDeadline }
+  return { parseCoverage: yield* parseCoverageByDay(cells), nextDeadline }
 })
 
 /** A monthly kind's parse coverage, its missing and late months among its
@@ -201,5 +201,5 @@ export const expectedByMonth = Effect.fnUntraced(function* (
     held,
     judgment
   )
-  return { coverage: yield* parseCoverageByMonth(cells), nextDeadline }
+  return { parseCoverage: yield* parseCoverageByMonth(cells), nextDeadline }
 })

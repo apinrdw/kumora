@@ -53,8 +53,8 @@ function ShareholdingPage() {
   const heading = useRef<HTMLHeadingElement>(null)
   const archive = useLivePage(Route.useLoaderData(), {
     inProgress: ({ status: { waiting } }) => waiting.inProgress.length > 0,
-    unrecorded: ({ recentRuns }) =>
-      recentRuns.some(({ outcome }) => outcome === "running"),
+    unrecorded: ({ loggedRuns }) =>
+      loggedRuns.some(({ outcome }) => outcome === "running"),
     load: loadPage,
     landing: heading,
   })
@@ -120,7 +120,7 @@ function ShareholdingPage() {
           <>
             <NeedsAttention
               attention={status.attention}
-              runs={archive.recentRuns}
+              runs={archive.loggedRuns}
               sectorRun={sectorRun}
             />
             <ReportKindsTable
@@ -135,12 +135,12 @@ function ShareholdingPage() {
             />
           </>
         }
-        coverage={
+        parseCoverage={
           <ParseCoveragePane kinds={kinds} grids={grids} three={three} />
         }
         log={
           <ShareholdingDayLog
-            runs={archive.recentRuns}
+            runs={archive.loggedRuns}
             scheduled={archive.scheduledRuns}
             now={now}
             filter={Effect.runSync(dayLogFilterOf(search))}

@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 
-import { dayStrip, monthStrip } from "@/lib/coverage-strip"
+import { dayStrip, monthStrip } from "@/lib/parse-coverage-strip"
 import type {
   DailyParseCoverage,
   ParseCoverage,

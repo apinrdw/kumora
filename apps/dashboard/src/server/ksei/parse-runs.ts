@@ -44,6 +44,6 @@ export const kseiParseRuns = parseRunsOf({
 
 // Its parse coverage, laid out for the admin page.
 export const kseiParseCoverage = mapRead(
-  kseiParseRuns.coverageCells,
+  kseiParseRuns.parseCoverageCells,
   parseCoverageByMonth
 )

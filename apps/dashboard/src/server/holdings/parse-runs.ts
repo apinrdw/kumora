@@ -163,7 +163,7 @@ export const parseRunsOf = <Self>(kind: {
     // them out (parse-coverage.ts): the months' newest versions, and its last
     // finished run, of either trigger, whose parse failures mark months
     // failed. A run in progress is passed over for the one before it.
-    coverageCells: mapRead(
+    parseCoverageCells: mapRead(
       bothReads(kind.newestVersions, lastRecordedRead(source)),
       ([newestVersions, lastRecorded]) =>
         parseCoverageCells(kind.months, newestVersions, lastRecorded)

@@ -104,7 +104,7 @@ function Page() {
             three={three}
           />
         }
-        coverage={
+        parseCoverage={
           <ParseCoveragePane kinds={KINDS} grids={grids} three={three} />
         }
         log={
@@ -236,7 +236,7 @@ test("the panes read left to right, the footer under the first", async () => {
   ).toBe(true)
 })
 
-test("one column has no coverage pane, closed rows and the footer last", async () => {
+test("one column has no parse coverage pane, closed rows and the footer last", async () => {
   await layOut(false)
   expect(section("Parse coverage")).toBeNull()
   expect(tables(DAILY)).toHaveLength(0)

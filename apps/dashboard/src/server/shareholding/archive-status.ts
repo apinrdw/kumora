@@ -7,7 +7,7 @@ import { DateTime, Effect } from "effect"
 import type { LastSectorRun } from "../admin/sectors.ts"
 import type { LastRuns } from "../archive/runs.ts"
 import type {
-  MissingReport,
+  AbsentReport,
   ParseCoverageState,
 } from "../holdings/parse-coverage.ts"
 import type { ParseRunResult } from "../holdings/parse-run-result.ts"
@@ -25,7 +25,7 @@ export type RunJob = "archive" | ParsedKind
 /** A job a cron starts. */
 export type ScheduledJob = RunJob | "sectors"
 
-/** A report IDX should have published by its deadline (GLOSSARY.md). */
+/** A report the archive should hold since its deadline (GLOSSARY.md). */
 export interface LateReport {
   // Its trading day, YYYY-MM-DD, or a monthly kind's month, YYYY-MM.
   readonly date: string
@@ -97,9 +97,9 @@ export interface ArchiveFacts {
   readonly kinds: {
     readonly [Kind in ParsedKind]: {
       readonly runs: LastRuns<ParseRunResult>
-      // Its parse coverage's cells, a missing report's among them.
+      // Its parse coverage's cells, its missing and late reports' among them.
       readonly cells: ReadonlyArray<
-        MissingReport | { readonly state: ParseCoverageState } | null
+        AbsentReport | { readonly state: ParseCoverageState } | null
       >
     }
   }

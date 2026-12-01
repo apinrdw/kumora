@@ -7,7 +7,7 @@ import { RunId } from "@/server/archive/run"
 import type { RunView } from "@/server/archive/run-view"
 import type { LastRuns } from "@/server/archive/runs"
 import type {
-  MissingReport,
+  AbsentReport,
   ParseCoverageState,
 } from "@/server/holdings/parse-coverage"
 import type { ParseRunResult } from "@/server/holdings/parse-run-result"
@@ -66,14 +66,14 @@ const rerunning = <Run extends ArchiveRunResult | ParseRunResult>(
 const kind = (
   runs = ended(PARSE_RUN),
   states: ReadonlyArray<ParseCoverageState> = ["parsed"],
-  missing: ReadonlyArray<MissingReport> = []
+  missing: ReadonlyArray<AbsentReport> = []
 ): ArchiveFacts["kinds"]["above-5"] => ({
   runs,
   cells: [null, ...states.map((state) => ({ state })), ...missing],
 })
 
 // A missing report, due at 20:00 WIB on `due`.
-const missing = (date: string, due: string, late = false): MissingReport => ({
+const missing = (date: string, due: string, late = false): AbsentReport => ({
   date,
   state: "missing",
   deadline: `${due}T13:00:00.000Z`,

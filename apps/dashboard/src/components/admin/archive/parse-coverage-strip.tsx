@@ -1,5 +1,5 @@
-// A report kind's coverage at a glance, on its row: its last trading days or
-// months (lib/coverage-strip.ts), oldest first. Each state differs in shape
+// A report kind's parse coverage at a glance, on its row: its last trading days or
+// months (lib/parse-coverage-strip.ts), oldest first. Each state differs in shape
 // as well as color, as the grid's marks do, but for a late report's, which is
 // Missing's in red: its tooltip says it is late. The strip counts the states,
 // late ones apart, for a screen reader.
@@ -7,12 +7,12 @@ import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 
 import { count } from "@/lib/format"
-import { dayStrip, monthStrip } from "@/lib/coverage-strip"
+import { dayStrip, monthStrip } from "@/lib/parse-coverage-strip"
 import type { ParseCoverageCell } from "@/server/holdings/parse-coverage"
 
 import { Nothing } from "./archive-table"
 import {
-  coverageMark,
+  parseCoverageMark,
   type ParseCoverageGridProps,
 } from "./parse-coverage-card"
 
@@ -66,14 +66,14 @@ const cellsOf = (grid: ParseCoverageGridProps) =>
     ? dayStrip(grid.parseCoverage)
     : monthStrip(grid.parseCoverage)
 
-export function CoverageStrip({ grid }: { grid: ParseCoverageGridProps }) {
+export function ParseCoverageStrip({ grid }: { grid: ParseCoverageGridProps }) {
   const cells = Effect.runSync(cellsOf(grid))
   if (cells.length === 0) return <Nothing />
   return (
     <>
       <span aria-hidden className="inline-flex h-5 items-end gap-0.5">
         {cells.map((cell) => {
-          const { label } = Effect.runSync(coverageMark(cell))
+          const { label } = Effect.runSync(parseCoverageMark(cell))
           return (
             <span
               key={cell.date}
