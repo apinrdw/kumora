@@ -703,6 +703,12 @@ test.describe("an admin's disclosure run history", () => {
       at(-8 * 24 * 60, { versionsAdded: OLDER }),
     ])
       await seedDisclosureRun(run)
+    // The card shows only with one.
+    seedUnavailableAttachment(
+      "20261101090000-E2E/UNAVAILABLE",
+      "/StaticData/e2e/gone.pdf",
+      "2026-11-10T03:00:00.000Z"
+    )
   })
 
   const runLog = (page: Page) =>
@@ -884,12 +890,6 @@ test.describe("an admin's disclosure run history", () => {
   test("lists the attachments no run could download for 7 days", async ({
     page,
   }) => {
-    seedUnavailableAttachment(
-      "20261101090000-E2E/UNAVAILABLE",
-      "/StaticData/e2e/gone.pdf",
-      "2026-11-10T03:00:00.000Z"
-    )
-
     await page.goto(DISCLOSURES)
 
     const card = unavailableList(page)
