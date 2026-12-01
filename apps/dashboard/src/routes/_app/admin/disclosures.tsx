@@ -96,6 +96,7 @@ function DisclosuresPage() {
               coverage={coverage}
               days={recentDays}
               runs={recentRuns}
+              runsSchedule={status.schedule !== null}
               readAt={now}
               readDay={readDay}
             />
