@@ -40,8 +40,8 @@ export function AttentionItem({
   // When, and what follows.
   meta: ReactNode
   action?: ReactNode
-  // Its URLs, files or error.
-  children: ReactNode
+  // Its URLs, files or error, when it has any.
+  children?: ReactNode
 }) {
   const Icon = failed ? IconAlertOctagon : IconAlertTriangle
   return (

@@ -1,10 +1,7 @@
 import type { ComponentProps } from "react"
 import { describe, expect, test } from "vitest"
 
-import {
-  ArchiveHolds,
-  NextRuns,
-} from "@/components/admin/shareholding/archive-lines"
+import { ArchiveHolds } from "@/components/admin/shareholding/archive-lines"
 import { OtherJobs } from "@/components/admin/shareholding/other-jobs"
 import { useSectorRun } from "@/components/admin/shareholding/sector-run"
 import { RunId } from "@/server/archive/run"
@@ -43,7 +40,7 @@ const jobs = async (
     await renderAt("/", () => (
       <OtherJobs
         archiveRun={{ lastRun, now: "2026-11-14T13:18:00.000Z" }}
-        sectors={{ ...sectors, sectorRun: useSectorRun(false) }}
+        sectors={{ ...sectors, sectorRun: useSectorRun([]) }}
       />
     ))
   )
@@ -144,21 +141,6 @@ describe("the Sectors row", () => {
     expect(html).toContain("Failed Nov 17, 22:00 WIB")
     expect(html).not.toContain("IDX answered 503")
   })
-})
-
-test("one line names each job's next run", async () => {
-  const html = text(
-    await renderAt("/", () => (
-      <NextRuns
-        nextRun="2026-11-15T06:00:00.000Z"
-        nextParseRun="2026-11-14T14:00:00.000Z"
-        nextSectorRun="2026-11-14T15:00:00.000Z"
-      />
-    ))
-  )
-  expect(html).toContain(
-    "Production runs next: archive run Nov 15, 13:00 WIB, parse runs Nov 14, 21:00 WIB, sectors Nov 14, 22:00 WIB."
-  )
 })
 
 describe("the footer line", () => {

@@ -6,10 +6,7 @@ import {
   ReportKindsTable,
   type ReportKindRowProps,
 } from "@/components/admin/archive/report-kinds-table"
-import {
-  ArchiveHolds,
-  NextRuns,
-} from "@/components/admin/shareholding/archive-lines"
+import { ArchiveHolds } from "@/components/admin/shareholding/archive-lines"
 import { ArchiveStatusLine } from "@/components/admin/shareholding/archive-status"
 import { JOB_START } from "@/components/admin/shareholding/job-starts"
 import { NeedsAttention } from "@/components/admin/shareholding/needs-attention"
@@ -37,9 +34,7 @@ export const Route = createFileRoute("/_app/admin/shareholding")({
 function ShareholdingPage() {
   const archive = Route.useLoaderData()
   const { status, totals, now } = archive
-  const sectorRun = useSectorRun(
-    status.attention.some(({ _tag }) => _tag === "Sectors")
-  )
+  const sectorRun = useSectorRun(status.attention)
   // What each kind's row adds to its name and held dates.
   const parsed = {
     "above-5": {
@@ -91,12 +86,11 @@ function ShareholdingPage() {
         archiveRun={{ lastRun: archive.lastRun, now }}
         sectors={{ ...archive.sectors, sectorRun }}
       />
-      <NextRuns
-        nextRun={archive.nextRun}
-        nextParseRun={archive.nextParseRun}
-        nextSectorRun={archive.nextSectorRun}
+      <ShareholdingDayLog
+        runs={archive.recentRuns}
+        scheduled={archive.scheduledRuns}
+        now={now}
       />
-      <ShareholdingDayLog runs={archive.recentRuns} now={now} />
       <ArchiveHolds totals={totals} />
     </div>
   )

@@ -22,11 +22,21 @@ export interface DayLogRun {
   readonly didSomething: boolean
 }
 
+/** A run the schedule is still to start. */
+export interface ScheduledLogRun {
+  // As "Archive run".
+  readonly name: string
+  // An ISO instant.
+  readonly at: string
+}
+
 export type DayLogFilter = "all" | "archive" | "parse" | "not-complete"
 
 export interface LoggedDay {
   readonly date: WibDate
   readonly today: boolean
+  // Today's runs still to come. None on an earlier day.
+  readonly scheduled: ReadonlyArray<ScheduledLogRun>
   // Newest first.
   readonly runs: ReadonlyArray<DayLogRun>
   // Those that show while the day's quiet runs are folded.
@@ -52,17 +62,22 @@ const isQuiet = (run: DayLogRun) =>
 
 /**
  * The days, newest first, of the `runs`, newest first, that `filter` keeps.
- * Only an earlier day's quiet runs fold, and none under a filter.
+ * Only an earlier day's quiet runs fold, and none under a filter. With no
+ * filter, today has its `scheduled` runs, and is a day for them alone too.
  */
 export const loggedDays = Effect.fnUntraced(function* (
   runs: ReadonlyArray<DayLogRun>,
   filter: DayLogFilter,
-  today: WibDate
+  today: WibDate,
+  scheduled: ReadonlyArray<ScheduledLogRun>
 ) {
+  const toCome = filter === "all" ? scheduled : []
   const days = new Map<
     WibDate,
     { runs: Array<DayLogRun>; shown: Array<DayLogRun> }
   >()
+  // First, since no run is of a later day.
+  if (toCome.length > 0) days.set(today, { runs: [], shown: [] })
   for (const run of runs) {
     if (!(yield* matches(run, filter))) continue
     const date = yield* wibDateAt(DateTime.makeUnsafe(run.startedAt))
@@ -75,6 +90,7 @@ export const loggedDays = Effect.fnUntraced(function* (
   return [...days].map(([date, day]): LoggedDay => ({
     date,
     today: date === today,
+    scheduled: date === today ? toCome : [],
     ...day,
   }))
 })

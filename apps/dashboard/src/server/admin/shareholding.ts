@@ -16,7 +16,6 @@ import { timePart } from "@/server/admin/part-timing"
 import { sectorTable } from "@/server/admin/sectors"
 import { readPage } from "@/server/archive/page-read"
 import type { Action } from "@/server/auth/policy"
-import { nextSectorRun } from "@/server/sectors/schedule"
 import { above1ParseRuns } from "@/server/shareholding/above-1-parse"
 import { above5ParseRuns } from "@/server/shareholding/above-5-parse"
 import { archiveStatus } from "@/server/shareholding/archive-status"
@@ -35,7 +34,8 @@ import {
   type OpenedRun,
 } from "@/server/shareholding/logged-runs"
 import { runIdAt } from "@/server/shareholding/run-result"
-import { nextParseRun, nextScheduledRun } from "@/server/shareholding/schedule"
+import { scheduledLeftToday } from "@/server/shareholding/schedule"
+import { runsSchedule } from "@/server/stage"
 
 const SHAREHOLDING_PATH =
   "/admin/shareholding" satisfies keyof FileRoutesByFullPath
@@ -56,6 +56,7 @@ export const shareholdingArchivePage = Effect.fn("shareholdingArchivePage")(
       timed("authorize")
     )
     const now = yield* DateTime.now
+    const scheduled = yield* runsSchedule
     const reads = readPage(
       {
         lastRun: lastRuns,
@@ -107,10 +108,11 @@ export const shareholdingArchivePage = Effect.fn("shareholdingArchivePage")(
         },
         lastSectorRun: sectors.lastRun,
         reports: read.totals.reports,
+        now,
+        runsSchedule: scheduled,
       }),
       sectors,
       lastRun: read.lastRun.last,
-      nextRun: (yield* nextScheduledRun(DateTime.toDateUtc(now))).toISOString(),
       lastClassificationParseRun: read.lastClassificationParseRun.last,
       lastInvestorTypeParseRun: read.lastInvestorTypeParseRun.last,
       lastAbove1ParseRun: read.lastAbove1ParseRun.last,
@@ -119,12 +121,6 @@ export const shareholdingArchivePage = Effect.fn("shareholdingArchivePage")(
       investorTypeParseCoverage: read.investorTypeParseCoverage,
       above1ParseCoverage: read.above1ParseCoverage,
       above5ParseCoverage: read.above5ParseCoverage,
-      nextParseRun: (yield* nextParseRun(
-        DateTime.toDateUtc(now)
-      )).toISOString(),
-      nextSectorRun: (yield* nextSectorRun(
-        DateTime.toDateUtc(now)
-      )).toISOString(),
       now: DateTime.formatIso(now),
       recentRuns: yield* loggedRuns({
         archive: read.recentRuns,
@@ -133,6 +129,10 @@ export const shareholdingArchivePage = Effect.fn("shareholdingArchivePage")(
         "parse-above-1": read.recentAbove1ParseRuns,
         "parse-above-5": read.recentAbove5ParseRuns,
       }),
+      // Today's runs still to come, none where no schedule runs.
+      scheduledRuns: scheduled
+        ? yield* scheduledLeftToday(DateTime.toDateUtc(now))
+        : [],
       totals: read.totals,
     }
   }

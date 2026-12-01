@@ -5,6 +5,9 @@ import type { ArchiveStatus } from "@/server/shareholding/archive-status"
 
 import { renderAt } from "../../../support/render-at.tsx"
 
+// 21:00 WIB.
+const SCHEDULE = { nextParseRun: "2026-11-14T14:00:00.000Z" }
+
 const line = async (status: Partial<ArchiveStatus>) => {
   const html = await renderAt("/", () => (
     <ArchiveStatusLine
@@ -12,6 +15,7 @@ const line = async (status: Partial<ArchiveStatus>) => {
         state: "current",
         attention: [],
         waiting: { inProgress: [], toParse: [] },
+        schedule: SCHEDULE,
         ...status,
       }}
     />
@@ -27,9 +31,13 @@ const line = async (status: Partial<ArchiveStatus>) => {
   }
 }
 
-const waits = (waiting: Partial<ArchiveStatus["waiting"]>) =>
+const waits = (
+  waiting: Partial<ArchiveStatus["waiting"]>,
+  schedule: ArchiveStatus["schedule"] = SCHEDULE
+) =>
   line({
     state: "waiting",
+    schedule,
     waiting: { inProgress: [], toParse: [], ...waiting },
   })
 
@@ -55,20 +63,29 @@ describe("Waiting", () => {
     )
   })
 
-  test("says Parse now takes the dates to parse, of no schedule", async () => {
-    expect(
-      (await waits({ toParse: [{ kind: "above-5", dates: 1 }] })).text
-    ).toBe(
-      "Waiting 1 day of Holders above 5% is stale or not parsed yet. Parse now takes it."
+  const ONE: ArchiveStatus["waiting"]["toParse"] = [
+    { kind: "above-5", dates: 1 },
+  ]
+  const THREE: ArchiveStatus["waiting"]["toParse"] = [
+    { kind: "above-5", dates: 2 },
+    { kind: "above-1", dates: 1 },
+  ]
+
+  test("names the next scheduled run that takes the dates to parse", async () => {
+    expect((await waits({ toParse: ONE })).text).toBe(
+      "Waiting 1 day of Holders above 5% is stale or not parsed yet. The scheduled parse run at Nov 14, 21:00 WIB takes it."
     )
-    const { text } = await waits({
-      toParse: [
-        { kind: "above-5", dates: 2 },
-        { kind: "above-1", dates: 1 },
-      ],
-    })
-    expect(text).toBe(
-      "Waiting 2 days of Holders above 5% and 1 month of Holders above 1% are stale or not parsed yet. Parse now takes them."
+    expect((await waits({ toParse: THREE })).text).toBe(
+      "Waiting 2 days of Holders above 5% and 1 month of Holders above 1% are stale or not parsed yet. The scheduled parse runs at Nov 14, 21:00 WIB take them."
+    )
+  })
+
+  test("says Parse now takes them where no schedule runs", async () => {
+    expect((await waits({ toParse: ONE }, null)).text).toBe(
+      "Waiting 1 day of Holders above 5% is stale or not parsed yet. Parse now takes it. This stage runs no schedule."
+    )
+    expect((await waits({ toParse: THREE }, null)).text).toBe(
+      "Waiting 2 days of Holders above 5% and 1 month of Holders above 1% are stale or not parsed yet. Parse now takes them. This stage runs no schedule."
     )
   })
 
@@ -84,7 +101,7 @@ describe("Waiting", () => {
         })
       ).text
     ).toBe(
-      "Waiting A parse run of Holders above 5% is in progress. The parse run in progress will take 2 days of Holders above 5%. 1 month of Holders above 1% is stale or not parsed yet. Parse now takes it."
+      "Waiting A parse run of Holders above 5% is in progress. The parse run in progress will take 2 days of Holders above 5%. 1 month of Holders above 1% is stale or not parsed yet. The scheduled parse run at Nov 14, 21:00 WIB takes it."
     )
   })
 })
@@ -102,6 +119,17 @@ test("Needs attention counts its items, then what waits", async () => {
       })
     ).text
   ).toBe("Needs attention 2 things to look at. An archive run is in progress.")
+})
+
+test("every status says when its stage runs no schedule", async () => {
+  expect((await line({ schedule: null })).text).toBe(
+    "Current Every held report is parsed, and no run needs attention. This stage runs no schedule."
+  )
+  expect(
+    (await line({ state: "nothing-archived", schedule: null })).text
+  ).toContain(
+    "Run now stores the reports IDX lists. This stage runs no schedule."
+  )
 })
 
 describe("Nothing archived", () => {
