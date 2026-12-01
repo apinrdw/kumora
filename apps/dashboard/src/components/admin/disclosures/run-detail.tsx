@@ -1,7 +1,7 @@
 // An opened run of the Disclosures page's run log: its record in full.
 import type { LoaderError } from "@workspace/server/loader"
 import { Effect } from "effect"
-import type { ReactNode } from "react"
+import { Fragment, type ReactNode } from "react"
 
 import { Detail } from "@/components/admin/archive/detail-list"
 import { NoteItem, NoteList } from "@/components/admin/archive/notes"
@@ -33,7 +33,15 @@ function Days({
       {days.length === 0 ? (
         "None"
       ) : (
-        <span className="font-data text-xs">{days.join(", ")}</span>
+        <span className="font-data text-xs">
+          {days.map((day, index) => (
+            <Fragment key={day}>
+              {index > 0 && ", "}
+              {/* Not broken at its hyphens. */}
+              <span className="whitespace-nowrap">{day}</span>
+            </Fragment>
+          ))}
+        </span>
       )}
     </Detail>
   )

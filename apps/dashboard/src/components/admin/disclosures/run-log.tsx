@@ -173,7 +173,7 @@ function RunRow({
     >
       <CollapsibleTrigger
         className={cn(
-          "group hover:bg-elevated -ml-2 grid min-h-0 w-[calc(100%+1rem)] grid-cols-[1rem_2.75rem_minmax(0,1fr)] items-start justify-start gap-x-3 rounded-sm px-2 py-1 text-left text-[13px] leading-5 font-normal text-foreground @min-[40rem]:grid-cols-[1rem_2.75rem_10.5rem_minmax(0,1fr)]",
+          "group hover:bg-elevated grid min-h-0 w-full grid-cols-[1rem_2.75rem_minmax(0,1fr)] items-start justify-start gap-x-3 rounded-sm px-2 py-1 text-left text-[13px] leading-5 font-normal text-foreground @min-[40rem]:grid-cols-[1rem_2.75rem_10.5rem_minmax(0,1fr)]",
           // Not dimmed until it hydrates: most of a row is for reading.
           "data-disabled:cursor-default data-disabled:opacity-100",
           kFocus,
@@ -226,8 +226,8 @@ function Rows({
   )
 }
 
-// Under a day's name, past its chevron.
-const LIST = "flex flex-col px-2 pt-1 pl-8"
+// Under a day's name, past its chevron once a row's own padding is added.
+const LIST = "flex flex-col pt-1 pl-6"
 
 // What an open day shows: its runs, the quiet ones folded. Open, the fold
 // lists every run in place of the others, so the day stays newest first.
@@ -379,7 +379,7 @@ function FilteredDay({
       <h3>
         <DayName name={name} day={day} />
       </h3>
-      <ol className={cn(LIST, "px-0 pl-0")}>
+      <ol className={cn(LIST, "-mx-2 pl-0")}>
         <Rows runs={day.problems} bound={bound} openRuns={openRuns} />
       </ol>
     </div>
