@@ -897,7 +897,7 @@ describe("the shareholding archive page's ArchiveDb reads", () => {
           waiting: { inProgress: ["archive", "above-1"], toParse: [] },
           schedule: null,
         })
-        // The coverage keeps the last recorded run's failures, as it did.
+        // The parse coverage keeps the last recorded run's failures, as it did.
         assert.deepInclude(page.above1ParseCoverage[0]?.months[9], {
           state: "failed",
           failure: { message: "No sheet", run: RunId.make("cron-2026-11-11") },

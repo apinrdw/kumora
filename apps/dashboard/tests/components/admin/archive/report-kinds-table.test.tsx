@@ -305,7 +305,7 @@ const cells = (name: string) =>
     each.textContent?.replace(/\s+/g, " ").trim()
   )
 
-test("a kind's row says what it holds, its coverage and its last parse run", () => {
+test("a kind's row says what it holds, its parse coverage and its last parse run", () => {
   expect(cells("Holders above 5%").slice(0, 4)).toEqual([
     "2026-11-13",
     "2 days",
