@@ -320,6 +320,81 @@ test.describe.serial("an admin's Disclosures page", () => {
     ).toBeDisabled()
   })
 
+  test("the page follows a run to its end, with what is open left open", async ({
+    page,
+  }) => {
+    const running = runAgo(0, RUNNING)
+    await seedLatestDisclosureRun(running)
+    await page.goto(DISCLOSURES)
+    const top = header(page)
+    const runNow = top.getByRole("button", { name: "Run now", exact: true })
+    await expect(top).toContainText("Run in progress for")
+    const days = page.getByRole("region", { name: "Last 7 days", exact: true })
+    const day = days.getByRole("button", {
+      name: new RegExp(`${dayName(recentDay)}:`),
+    })
+    const detail = days.getByRole("region", {
+      name: dayName(recentDay),
+      exact: true,
+    })
+    await expect(async () => {
+      if ((await day.getAttribute("aria-expanded")) !== "true")
+        await day.click()
+      await expect(detail).toContainText(/Waiting\s*2/, { timeout: 1000 })
+    }).toPass()
+
+    const log = page.getByRole("region", { name: "Run log", exact: true })
+    await log.getByRole("button", { name: "Not complete" }).click()
+    const row = log
+      .getByRole("button")
+      .filter({ has: page.locator(`time[datetime="${running.startedAt}"]`) })
+    await row.press("Enter")
+    const opened = log.getByRole("region", {
+      name: `Disclosure run ${running.id} detail`,
+    })
+    const took = opened.getByText(/^Running for/)
+    const before = await took.textContent()
+    // Its time so far goes up as the page refreshes.
+    await expect(took).not.toHaveText(before ?? "", { timeout: 15_000 })
+    await expect(row).toBeFocused()
+    const place = await row.boundingBox()
+
+    // It ends quiet, and out of the filter.
+    seedDisclosureDay(recentDay, { complete: false, stored: 2, waiting: 1 })
+    await seedLatestDisclosureRun({
+      ...COMPLETE,
+      id: running.id,
+      startedAt: running.startedAt,
+      finishedAt: new Date(
+        Date.parse(running.startedAt) + 72_000
+      ).toISOString(),
+      versionsAdded: 0,
+      attachmentsStored: 0,
+    })
+    await expect(runNow).toBeEnabled({ timeout: 15_000 })
+    await expect(
+      page
+        .getByRole("status")
+        .filter({ hasText: "Disclosure run ended, complete: Nothing new." })
+    ).toHaveCount(1)
+    await expect(row).toContainText("Complete")
+    await expect(opened).toContainText(/Took\s*1 min 12 s/)
+    await expect(row).toBeFocused()
+    await expect(row).toBeInViewport()
+    // Under the reader's eyes, though the page above it grew or shrank.
+    const after = await row.boundingBox()
+    expect(Math.abs((after?.y ?? 0) - (place?.y ?? Number.NaN))).toBeLessThan(
+      40
+    )
+    await expect(
+      log.getByRole("button", { name: "Not complete" })
+    ).toHaveAttribute("aria-pressed", "true")
+    await expect(day).toHaveAttribute("aria-expanded", "true")
+    await expect(detail).toContainText(/Waiting\s*1/)
+    // As the next test finds it.
+    seedDisclosureDay(recentDay, { complete: false, stored: 1, waiting: 2 })
+  })
+
   test("a stuck day is an item, and marked in the months and the last 7 days", async ({
     page,
   }) => {

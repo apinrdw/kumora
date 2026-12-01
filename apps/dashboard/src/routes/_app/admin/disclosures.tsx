@@ -3,6 +3,7 @@ import { Effect } from "effect"
 import { useRef } from "react"
 import { loadServerFn, runLoader } from "@workspace/server/loader"
 
+import { useLivePage } from "@/components/admin/archive/use-live-page"
 import {
   DisclosureAllDaysCard,
   type ReadDisclosureDay,
@@ -25,6 +26,9 @@ import {
 } from "@/server/admin/disclosure-runs.functions"
 import { disclosureArchiveFn } from "@/server/admin/disclosures.functions"
 import { retryUnavailableAttachmentFn } from "@/server/admin/disclosure-retry.functions"
+import { nextDisclosureRun } from "@/server/disclosures/schedule"
+
+const loadPage = loadServerFn(() => disclosureArchiveFn())
 
 export const Route = createFileRoute("/_app/admin/disclosures")({
   staticData: {
@@ -32,7 +36,7 @@ export const Route = createFileRoute("/_app/admin/disclosures")({
     crumbs: () =>
       Effect.succeed([{ label: "Admin" }, { label: "Disclosures" }]),
   },
-  loader: () => runLoader(loadServerFn(() => disclosureArchiveFn())),
+  loader: () => runLoader(loadPage),
   head: () => ({ meta: [{ title: "Disclosures · KUMORA Terminal" }] }),
   component: DisclosuresPage,
 })
@@ -49,7 +53,14 @@ const readRun: ReadDisclosureRun = ({ id }) =>
 function DisclosuresPage() {
   const heading = useRef<HTMLHeadingElement>(null)
   const { coverage, now, recentDays, recentRuns, status, unavailable } =
-    Route.useLoaderData()
+    useLivePage(Route.useLoaderData(), {
+      inProgress: ({ status: { runs } }) => runs.running !== null,
+      // Only Production has a schedule.
+      nextRun: ({ status: { schedule } }) =>
+        schedule === null ? undefined : nextDisclosureRun,
+      load: loadPage,
+      landing: heading,
+    })
   const retry = useAttachmentRetry(retryUnavailableAttachmentFn)
   const inProgress = status.runs.running !== null
   return (

@@ -1,11 +1,21 @@
 import type { WibDate } from "@workspace/relay"
 import { clientRuntime } from "@workspace/client"
 import type { LoaderError } from "@workspace/server/loader"
+import { cn } from "@workspace/ui/lib/utils"
 import { Effect, Exit, Fiber } from "effect"
-import { type ReactNode, useEffect, useId, useState } from "react"
+import {
+  type ReactNode,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useRef,
+  useState,
+} from "react"
 
+import { useRefresh } from "@/components/admin/archive/use-live-page"
 import { BoundedRows } from "@/components/k/bounded-rows"
 import { KButton, KSkeleton } from "@/components/k"
+import { kFocus } from "@/components/k/styles"
 import { disclosureDayName } from "@/lib/disclosure-days"
 import { count, fullDateTime, plain } from "@/lib/format"
 import type { DisclosureDayDetail } from "@/server/disclosures/day-detail"
@@ -18,41 +28,65 @@ export type ReadDisclosureDay = (
 ) => Effect.Effect<DisclosureDayDetail, LoaderError>
 
 interface DayRead {
-  // The last read that succeeded, and the last that failed, named as useDay
-  // names its reads.
+  // The read under way or last ended, as useDay names its reads.
+  readonly name: string
+  readonly ended: boolean
+  // Whether the last read that ended failed.
+  readonly failed: boolean
+  // What the last read that succeeded answered.
   readonly detail: DisclosureDayDetail | undefined
-  readonly failed: string | undefined
 }
 
 // `day`, read when it opens, each time the page's own data is read again
-// (`readAt`), and by `again`. The last figures stay until new ones come.
-function useDay(day: WibDate, readAt: string, readDay: ReadDisclosureDay) {
-  const [read, setRead] = useState<DayRead>({
-    detail: undefined,
-    failed: undefined,
-  })
+// (`readAt`), by `again`, and after a read that failed every 5 seconds. The
+// last figures stay until new ones come, and one read ends before the next:
+// those asked for meanwhile are one. `onFirst` is called before the first
+// figures show.
+function useDay(
+  day: WibDate,
+  readAt: string,
+  readDay: ReadDisclosureDay,
+  onFirst: () => void
+) {
   const [attempt, setAttempt] = useState(0)
   const name = `${readAt} ${attempt}`
+  const [read, setRead] = useState<DayRead>({
+    name,
+    ended: false,
+    failed: false,
+    detail: undefined,
+  })
+  if (read.ended && read.name !== name) setRead({ ...read, name, ended: false })
+  const answered = useEffectEvent(
+    (exit: Exit.Exit<DisclosureDayDetail, LoaderError>) => {
+      const ended = { name: read.name, ended: true }
+      if (Exit.isFailure(exit)) {
+        setRead({ ...read, ...ended, failed: true })
+        return
+      }
+      if (read.detail === undefined) onFirst()
+      setRead({ ...ended, failed: false, detail: exit.value })
+    }
+  )
+  const reading = read.name
   useEffect(() => {
     const fiber = clientRuntime.runFork(
       Effect.exit(readDay(day)).pipe(
-        Effect.map((exit) =>
-          setRead((last) =>
-            Exit.isSuccess(exit)
-              ? { detail: exit.value, failed: undefined }
-              : { ...last, failed: name }
-          )
-        )
+        Effect.map((exit) => answered(exit)),
+        Effect.annotateLogs({ reading })
       )
     )
     return () => {
       clientRuntime.runFork(Fiber.interrupt(fiber))
     }
-  }, [day, name, readDay])
+  }, [day, reading, readDay])
+  const again = () => setAttempt((last) => last + 1)
+  useRefresh(read.failed, () => Effect.sync(again))
   return {
     detail: read.detail,
-    failed: read.failed === name,
-    again: () => setAttempt((last) => last + 1),
+    failed: read.failed,
+    pending: !read.ended,
+    again,
   }
 }
 
@@ -221,19 +255,42 @@ export function DisclosureDayDetailPanel({
   readDay: ReadDisclosureDay
 }) {
   const id = useId()
-  const { detail, failed, again } = useDay(day, readAt, readDay)
+  const section = useRef<HTMLElement>(null)
+  const { detail, failed, pending, again } = useDay(
+    day,
+    readAt,
+    readDay,
+    () => {
+      // From Read again, which goes.
+      if (section.current?.contains(document.activeElement))
+        section.current.focus({ preventScroll: true })
+    }
+  )
   return (
-    <section aria-labelledby={id} className="flex min-w-0 flex-col gap-3">
+    <section
+      ref={section}
+      // Takes focus from Read again, which goes once the day is read.
+      tabIndex={-1}
+      aria-labelledby={id}
+      className={cn("flex min-w-0 flex-col gap-3", kFocus)}
+    >
       <Heading id={id} className="text-[15px] leading-[22px] font-semibold">
         {Effect.runSync(disclosureDayName(day))}
       </Heading>
-      {failed && (
+      {/* One read before keeps what it read. */}
+      {failed && detail === undefined && (
         <div
           role="alert"
           className="text-down flex flex-wrap items-center gap-3 text-[13px] leading-5"
         >
           Couldn't read this day.
-          <KButton variant="secondary" size="sm" onClick={again}>
+          <KButton
+            variant="secondary"
+            size="sm"
+            loading={pending}
+            focusableWhenDisabled
+            onClick={again}
+          >
             Read again
           </KButton>
         </div>

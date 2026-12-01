@@ -50,16 +50,19 @@ export function RetryButton({
 }) {
   const hydrated = useHydrated()
   return (
-    // Pending is aria-disabled, not disabled, so the button keeps focus.
+    // Pending is aria-disabled, not disabled, so the button keeps focus, and a
+    // run that starts doesn't take it.
     <KButton
       variant="secondary"
       size="sm"
       icon={IconRefresh}
       disabled={!hydrated || (inProgress && !pending)}
-      aria-disabled={pending || undefined}
+      focusableWhenDisabled={hydrated}
+      {...(pending && { "aria-disabled": true })}
       aria-busy={pending || undefined}
       title={inProgress ? RUN_IN_PROGRESS : undefined}
       className={cn(
+        "data-disabled:pointer-events-none data-disabled:opacity-50",
         pending &&
           "cursor-progress opacity-50 motion-safe:[&_svg]:animate-spin",
         className

@@ -945,7 +945,7 @@ describe("the disclosure runs of days 8 to 30, for the admin page", () => {
   })
 
   it.effect(
-    "reads the runs of the 30 WIB days that the page's 7 leave, newest first",
+    "reads the runs of the 30 WIB days that the page's 7 leave, and the oldest of those 7, newest first",
     () => {
       const { layer, mails, db } = archive()
       return Effect.gen(function* () {
@@ -957,6 +957,7 @@ describe("the disclosure runs of days 8 to 30, for the admin page", () => {
           "2026-10-27T17:00:00.000Z",
           "2026-11-19T16:45:00.000Z",
           "2026-11-19T17:00:00.000Z",
+          "2026-11-20T17:00:00.000Z",
         ])
           seeded(db, startedAt)
         const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
@@ -966,11 +967,16 @@ describe("the disclosure runs of days 8 to 30, for the admin page", () => {
 
         assert.deepStrictEqual(
           older.map(({ startedAt }) => startedAt),
-          ["2026-11-19T16:45:00.000Z", "2026-10-27T17:00:00.000Z"]
+          [
+            // The first day to leave the 7, so it is held once it does.
+            "2026-11-19T17:00:00.000Z",
+            "2026-11-19T16:45:00.000Z",
+            "2026-10-27T17:00:00.000Z",
+          ]
         )
         assert.deepStrictEqual(
           recentRuns.map(({ startedAt }) => startedAt),
-          ["2026-11-19T17:00:00.000Z"]
+          ["2026-11-20T17:00:00.000Z", "2026-11-19T17:00:00.000Z"]
         )
       }).pipe(Effect.provide(layer))
     }
@@ -1024,7 +1030,7 @@ describe("the disclosure runs of days 8 to 30, for the admin page", () => {
         const older = yield* olderDisclosureRunsPage(headers(cookie))
 
         assert.strictEqual(db.batches - before, 1)
-        assert.lengthOf(older, 23 * 96)
+        assert.lengthOf(older, 24 * 96)
         assert.isAtMost(yield* jsonBytes(older), 1024 * 1024)
       }).pipe(Effect.provide(layer))
     },
