@@ -49,7 +49,7 @@ interface RunConfirm {
  * words it: a run is in progress, or the archive's runs are still being
  * copied into ArchiveDb. With `confirm`, it asks first. `note` says beside
  * it that a run is in progress; a second button beside the first leaves it
- * to the first.
+ * to the first. With `keepsFocus`, the run that starts doesn't take the focus.
  */
 export function RunArchiveButton({
   inProgress,
@@ -59,6 +59,7 @@ export function RunArchiveButton({
   variant = "primary",
   confirm,
   note = true,
+  keepsFocus = false,
   className,
   children,
 }: {
@@ -70,6 +71,7 @@ export function RunArchiveButton({
   variant?: KButtonVariant
   confirm?: RunConfirm
   note?: boolean
+  keepsFocus?: boolean
   className?: string
   children: ReactNode
 }) {
@@ -107,13 +109,9 @@ export function RunArchiveButton({
         <KButton
           icon={icon}
           variant={variant}
-          className={cn(
-            "data-disabled:pointer-events-none data-disabled:opacity-50",
-            className
-          )}
+          className={className}
           disabled={!hydrated || inProgress}
-          // A run that starts doesn't take the focus.
-          focusableWhenDisabled={hydrated}
+          focusableWhenDisabled={keepsFocus && hydrated}
           loading={pending}
           title={inProgress ? RUN_IN_PROGRESS : undefined}
           onClick={() =>

@@ -148,6 +148,7 @@ export function ArchiveStatusLine({ status }: { status: ArchiveStatus }) {
         <RunArchiveButton
           inProgress={waiting.inProgress.includes("archive")}
           start={JOB_START.archive}
+          keepsFocus
         >
           <RowActionLabel label="Run now" job="Archive run" />
         </RunArchiveButton>

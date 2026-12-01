@@ -40,6 +40,7 @@ export function RowRunAction({
         variant={outlined ? "secondary" : "ghost"}
         className={outlined ? undefined : QUIET}
         note={false}
+        keepsFocus
       >
         <RowActionLabel label={label} job={job} />
       </RunArchiveButton>
