@@ -10,3 +10,5 @@ Sites:
 
 - `apps/e2e/support/local-d1.ts`
 - `apps/e2e/support/dashboard-d1.ts`
+
+Source: apinrdw/kumora#824
