@@ -1,6 +1,5 @@
-// The year × month layout of an archive admin page's month grids
-// (components/admin/archive/month-grid.tsx): the KSEI Coverage card's
-// (../ksei/coverage.ts) and the Parse coverage card's
+// The year × month layout of the archive admin pages' months: the KSEI
+// archive's months wall (../ksei/coverage.ts) and the parse coverage grids
 // (../holdings/parse-coverage.ts). A Deep backfill's probes have it too
 // (../ksei/deep.ts).
 import { Effect } from "effect"

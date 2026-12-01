@@ -3,7 +3,10 @@ import { act } from "react"
 import { createRoot } from "react-dom/client"
 import { afterEach, describe, expect, test } from "vitest"
 
-import { ParseCoverageCard } from "@/components/admin/archive/parse-coverage-card"
+import {
+  ParseCoverageGrid,
+  ParseCoverageLegend,
+} from "@/components/admin/archive/parse-coverage-card"
 import { RunId } from "@/server/archive/run"
 import type {
   DailyParseCoverage,
@@ -38,16 +41,18 @@ const month = (
 
 const card = (parseCoverage: ParseCoverage) =>
   renderAt("/", () => (
-    <ParseCoverageCard
-      grids={[{ title: "Securities holdings", layout: "month", parseCoverage }]}
-    />
+    <>
+      <ParseCoverageLegend />
+      <ParseCoverageGrid
+        grid={{ title: "Above 1%", layout: "month", parseCoverage }}
+      />
+    </>
   ))
 
-describe("a parse coverage card", () => {
+describe("a parse coverage grid", () => {
   test("says no report is archived yet before any month", async () => {
     const html = text(await card([]))
-    expect(html).toContain("Parse coverage")
-    expect(html).toContain("No Securities holdings report is archived yet.")
+    expect(html).toContain("No Above 1% report is archived yet.")
   })
 
   test("marks each archived month's state and leaves the rest blank", async () => {
@@ -69,9 +74,9 @@ describe("a parse coverage card", () => {
         ],
       },
     ])
-    expect(html).toContain('aria-label="Securities holdings parse coverage"')
+    expect(html).toContain('aria-label="Above 1% parse coverage"')
     expect(text(html)).toContain(
-      "Parsed Stale Failed Not parsed yet Securities holdings"
+      "Parsed Stale Failed Not parsed yet Missing Above 1%"
     )
     expect(html).toContain('title="December 2025: Parsed (2025-12-31)"')
     expect(html).toContain('title="January 2026: Stale (2026-01-30)"')
@@ -135,14 +140,12 @@ describe("a parse coverage month's detail", () => {
   const render = () =>
     act<void>(() =>
       root.render(
-        <ParseCoverageCard
-          grids={[
-            {
-              title: "Securities holdings",
-              layout: "month",
-              parseCoverage: COVERAGE,
-            },
-          ]}
+        <ParseCoverageGrid
+          grid={{
+            title: "Above 1%",
+            layout: "month",
+            parseCoverage: COVERAGE,
+          }}
         />
       )
     )
@@ -160,7 +163,7 @@ describe("a parse coverage month's detail", () => {
   // The panel's heading, then each detail's label and value, space-separated.
   const panel = () => {
     const section = container.querySelector(
-      '[aria-label="Securities holdings month detail"]'
+      '[aria-label="Above 1% month detail"]'
     )
     return section === null
       ? undefined
@@ -284,23 +287,8 @@ describe("a by-day parse coverage", () => {
   const render = () =>
     act<void>(() =>
       root.render(
-        <ParseCoverageCard
-          grids={[
-            {
-              title: "Investor type",
-              layout: "month",
-              parseCoverage: [
-                {
-                  year: 2026,
-                  months: [
-                    ...Array.from({ length: 9 }, () => null),
-                    month("2026-10-30", "parsed"),
-                  ],
-                },
-              ],
-            },
-            { title: "Above 5%", layout: "day", parseCoverage: DAYS },
-          ]}
+        <ParseCoverageGrid
+          grid={{ title: "Above 5%", layout: "day", parseCoverage: DAYS }}
         />
       )
     )
@@ -353,13 +341,6 @@ describe("a by-day parse coverage", () => {
       "20 20 November 2026: Failed (2026-11-20)",
     ])
     expect(grid?.querySelectorAll("thead th[abbr]")).toHaveLength(31)
-  })
-
-  test("keeps the monthly kind's year-by-month grid beside it", async () => {
-    await render()
-    expect(
-      container.querySelector('[title="October 2026: Parsed (2026-10-30)"]')
-    ).not.toBeNull()
   })
 
   test("shows a failed day's message and its run", async () => {

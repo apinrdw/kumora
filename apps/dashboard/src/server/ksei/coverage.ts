@@ -1,14 +1,18 @@
-// The KSEI archive's coverage: for each KSEI report kind, every month from
-// FIRST_MONTH to the current one, held, not found or never looked for (spec
-// apinrdw/kumora#327, "The admin page").
+// The KSEI coverage (GLOSSARY.md): every month from FIRST_MONTH to the last
+// ended one, and how far each KSEI report kind got in it, with the kind's
+// parse coverage (spec apinrdw/kumora#836, "The wall").
 import { wibDateAt } from "@workspace/relay"
-import { type DateTime, Effect, Schema } from "effect"
+import { Array as Arr, DateTime, Effect, Schema, Struct } from "effect"
 
 import type { ListedObject } from "../archive/bucket.ts"
 import { monthGrid } from "../archive/month-grid.ts"
+import { ParseCoverageMonth } from "../holdings/parse-coverage.ts"
 import { kindPrefix } from "./keys.ts"
 import { KseiReportKind } from "./kind.ts"
-import type { DeepFinds } from "./run-result.ts"
+import { kseiListingRange } from "./listing-range.ts"
+import { KseiVersion } from "./report-index.ts"
+import type { KseiRunResult } from "./run-result.ts"
+import { kseiDeadline } from "./schedule.ts"
 
 // The archive's first month, as YYYY-MM: the first the grid shows, the first
 // a Deep backfill probes (deep.ts), and the first whose reports a run stores
@@ -25,26 +29,65 @@ export const inArchive = Effect.fnUntraced(function* (period: string) {
   return period >= FIRST_MONTH
 })
 
-// held: the archive has a record of a file for the month. not-found: the
-// latest deep run probed the month and found nothing. never-looked-for:
-// neither, which includes a month whose probe step failed and one no deep run
-// probes, in the KSEI listing range (listing-range.ts).
-const CoverageState = Schema.Literals(["held", "not-found", "never-looked-for"])
-export type CoverageState = typeof CoverageState.Type
+// A held month of one kind.
+const HeldMonth = Schema.Struct({
+  // held: of a kind no parse run reads. The others are the parse coverage's
+  // states.
+  state: Schema.Literals([
+    "held",
+    "parsed",
+    "stale",
+    "parse-failed",
+    "not-parsed",
+  ]),
+  // Its versions, newest first.
+  versions: Schema.NonEmptyArray(KseiVersion.mapFields(Struct.omit(["kind"]))),
+  // Null for a kind no parse run reads.
+  parse: Schema.NullOr(ParseCoverageMonth),
+})
+export type HeldMonth = typeof HeldMonth.Type
 
-const KseiCoverage = Schema.Array(
+// A month of one kind that the archive lacks.
+const AbsentMonth = Schema.Union([
+  // In the KSEI listing range, or the running month: a run still looks for
+  // it.
   Schema.Struct({
-    kind: KseiReportKind,
-    // Oldest first; the last year ends at the current month.
-    years: Schema.Array(
-      Schema.Struct({
-        year: Schema.Number,
-        // January first; null before FIRST_MONTH.
-        months: Schema.Array(Schema.NullOr(CoverageState)),
-      })
-    ),
-  })
-)
+    state: Schema.Literal("not-archived-yet"),
+    // An ISO instant.
+    deadline: Schema.String,
+  }),
+  // The latest deep run with finds probed it and found nothing.
+  Schema.Struct({ state: Schema.Literal("not-found") }),
+  // It didn't.
+  Schema.Struct({
+    state: Schema.Literal("never-looked-for"),
+    // Why its probe failed, null when it had none.
+    probeFailure: Schema.NullOr(Schema.String),
+  }),
+])
+export type AbsentMonth = typeof AbsentMonth.Type
+
+export type KseiMonth = HeldMonth | AbsentMonth
+
+const CoverageMonth = Schema.Struct({
+  // YYYY-MM.
+  month: Schema.String,
+  kinds: Schema.Record(KseiReportKind, Schema.Union([HeldMonth, AbsentMonth])),
+})
+export type CoverageMonth = typeof CoverageMonth.Type
+
+const KseiCoverage = Schema.Struct({
+  // Oldest first; the last year ends at the last month.
+  years: Schema.Array(
+    Schema.Struct({
+      year: Schema.Number,
+      // January first; null before FIRST_MONTH.
+      months: Schema.Array(Schema.NullOr(CoverageMonth)),
+    })
+  ),
+  // The newest month whose period has ended, YYYY-MM.
+  newestEnded: Schema.String,
+})
 export type KseiCoverage = typeof KseiCoverage.Type
 
 // The months of `kind` with a record in `objects`, a listing of reports/, as
@@ -62,33 +105,86 @@ export const monthsHeld = Effect.fnUntraced(function* (
   )
 })
 
-// Each kind's months up to `now`'s month in WIB, from the months the report
-// index holds (report-index.ts) and the latest deep run's months not found,
-// if there is one.
+const PARSE_STATE = {
+  parsed: "parsed",
+  stale: "stale",
+  failed: "parse-failed",
+  "not-parsed": "not-parsed",
+} as const satisfies Record<ParseCoverageMonth["state"], HeldMonth["state"]>
+
+// A month of `kind` the archive lacks: as KSEI's lists would still give it,
+// else as `deep`, the latest deep run with finds, left it. The lists come
+// first: an older deep run's months not found can be in them.
+const absentMonth = Effect.fnUntraced(function* (
+  kind: KseiReportKind,
+  month: string,
+  firstListed: string,
+  deep: KseiRunResult | undefined
+): Effect.fn.Return<AbsentMonth> {
+  if (month >= firstListed)
+    return { state: "not-archived-yet", deadline: yield* kseiDeadline(month) }
+  if (deep === undefined || deep.deep === null)
+    return { state: "never-looked-for", probeFailure: null }
+  const { monthsNotFound, probeFailures } = deep.deep
+  if (monthsNotFound[kind].includes(month)) return { state: "not-found" }
+  // A month its run left to the lists had no probe to fail.
+  const { first } = yield* kseiListingRange(DateTime.makeUnsafe(deep.startedAt))
+  const failure = probeFailures.find(
+    (probe) => probe.kind === kind && probe.year === Number(month.slice(0, 4))
+  )
+  return {
+    state: "never-looked-for",
+    probeFailure: month < first ? (failure?.message ?? null) : null,
+  }
+})
+
+// Every month to the last that ended at `now` in WIB, and the running month
+// once either kind holds it. `versions` is newest first, `parsed` the parse
+// coverage of Securities holdings, and `deep` the latest deep run with
+// finds.
 export const kseiCoverage = Effect.fnUntraced(function* (
-  heldMonths: Readonly<Record<KseiReportKind, ReadonlySet<string>>>,
-  monthsNotFound: DeepFinds["monthsNotFound"] | undefined,
+  versions: ReadonlyArray<KseiVersion>,
+  parsed: ReadonlyArray<ParseCoverageMonth>,
+  deep: KseiRunResult | undefined,
   now: DateTime.DateTime
 ) {
-  const today = yield* wibDateAt(now)
-  const kinds = yield* Effect.forEach(
-    KseiReportKind.literals,
-    Effect.fnUntraced(function* (kind) {
-      const held = heldMonths[kind]
-      const notFound = new Set(monthsNotFound?.[kind])
-      const state = Effect.fnUntraced(function* (month: string) {
+  const range = yield* kseiListingRange(now)
+  const runningMonth = (yield* wibDateAt(now)).slice(0, 7)
+  const byMonth = Arr.groupBy(versions, ({ date }) => date.slice(0, 7))
+  const parseOf = new Map(parsed.map((cell) => [cell.date, cell]))
+  const monthOf = Effect.fnUntraced(function* (
+    kind: KseiReportKind,
+    month: string
+  ): Effect.fn.Return<KseiMonth> {
+    const [newest, ...older] = (byMonth[month] ?? []).flatMap(
+      ({ kind: of, ...version }) => (of === kind ? [version] : [])
+    )
+    if (newest === undefined)
+      return yield* absentMonth(kind, month, range.first, deep)
+    // Should a month hold two period ends, the later one's.
+    const parse =
+      kind === "securities-holdings" ? (parseOf.get(newest.date) ?? null) : null
+    return {
+      state: parse === null ? "held" : PARSE_STATE[parse.state],
+      versions: [newest, ...older],
+      parse,
+    }
+  })
+  return KseiCoverage.make({
+    years: yield* monthGrid(
+      FIRST_YEAR,
+      runningMonth in byMonth ? runningMonth : range.last,
+      Effect.fnUntraced(function* (month) {
         if (!(yield* inArchive(month))) return null
-        return held.has(month)
-          ? "held"
-          : notFound.has(month)
-            ? "not-found"
-            : "never-looked-for"
+        return {
+          month,
+          kinds: yield* Effect.all({
+            "securities-statistics": monthOf("securities-statistics", month),
+            "securities-holdings": monthOf("securities-holdings", month),
+          }),
+        }
       })
-      return {
-        kind,
-        years: yield* monthGrid(FIRST_YEAR, today.slice(0, 7), state),
-      }
-    })
-  )
-  return KseiCoverage.make(kinds)
+    ),
+    newestEnded: range.last,
+  })
 })

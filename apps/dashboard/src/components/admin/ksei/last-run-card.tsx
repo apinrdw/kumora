@@ -1,9 +1,9 @@
-import { IconChevronRight, IconHistory } from "@tabler/icons-react"
+import { IconChevronRight } from "@tabler/icons-react"
 import { Effect } from "effect"
 
 import { KBadge } from "@/components/k"
 import { count } from "@/lib/format"
-import { deepBackfillKseiFn, runKseiNowFn } from "@/server/admin/ksei.functions"
+import { runKseiNowFn } from "@/server/admin/ksei.functions"
 import type { RunView } from "@/server/archive/run-view"
 import { KIND_LABEL, KseiReportKind } from "@/server/ksei/kind"
 import type { DeepFinds, KseiRunResult } from "@/server/ksei/run-result"
@@ -201,8 +201,8 @@ function DeepDetail({ deep }: { deep: DeepFinds }) {
 }
 
 /**
- * The last KSEI archive run, or the empty state before any, with Run now and
- * Deep backfill: a row of the page's ledger.
+ * The last KSEI archive run, or the empty state before any, with Run now: a
+ * row of the page's ledger.
  */
 export function KseiLastRunCard({
   lastRun,
@@ -252,30 +252,13 @@ export function KseiLastRunCard({
         )
       }
       actions={
-        <div className="flex flex-wrap items-start gap-2">
-          <RunArchiveButton
-            inProgress={inProgress}
-            start={runKseiNowFn}
-            variant="secondary"
-          >
-            Run now
-          </RunArchiveButton>
-          <RunArchiveButton
-            inProgress={inProgress}
-            start={deepBackfillKseiFn}
-            icon={IconHistory}
-            variant="secondary"
-            note={false}
-            confirm={{
-              title: "Start a deep backfill?",
-              description:
-                "Probes ksei.co.id for each month since November 2018 that the archive lacks and KSEI no longer lists.",
-              confirmLabel: "Deep backfill",
-            }}
-          >
-            Deep backfill
-          </RunArchiveButton>
-        </div>
+        <RunArchiveButton
+          inProgress={inProgress}
+          start={runKseiNowFn}
+          variant="secondary"
+        >
+          Run now
+        </RunArchiveButton>
       }
       schedule={{ times: KSEI_TIMES_WIB, nextRun }}
       frame="row"

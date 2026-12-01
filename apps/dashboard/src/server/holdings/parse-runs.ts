@@ -96,7 +96,8 @@ export const parseRunsOf = <Self, Coverage>(kind: {
   // How the parse coverage lays out its cells: year by month
   // (parseCoverageByMonth) or, for a daily kind, month by day
   // (parseCoverageByDay); a shareholding kind's adds its missing reports
-  // (../shareholding/expected-reports.ts).
+  // (../shareholding/expected-reports.ts), and the KSEI kind's keeps them
+  // as they are.
   readonly coverageLayout: (
     cells: ReadonlyArray<ParseCoverageMonth>
   ) => Effect.Effect<Coverage>

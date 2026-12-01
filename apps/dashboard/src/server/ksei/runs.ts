@@ -5,6 +5,7 @@
 import { type DateTime, Effect } from "effect"
 
 import { recentRunsRead } from "../archive/history.ts"
+import type { Rows } from "../archive/page-read.ts"
 import {
   type ArchiveSource,
   dailyRunIdAt,
@@ -17,7 +18,7 @@ import {
   scheduledRun,
   startRunOf,
 } from "../archive/runs.ts"
-import { writeRunRow } from "../archive/run-rows.ts"
+import { decodeRuns, writeRunRow } from "../archive/run-rows.ts"
 import {
   KseiRunResult,
   KseiRunSummary,
@@ -50,10 +51,22 @@ export const lastKseiRun = lastRunRead(KSEI_RUNS)
 export const recentKseiRuns = (now: DateTime.Utc) =>
   recentRunsRead(KSEI_RUNS, now)
 
+const deepRunWithFinds = latestRunWhereRead(KSEI_RUNS, "deep")
+
 // The latest deep run that has ended with its finds, however old: the months
-// it found nothing for are the coverage grid's "not found". Undefined before
-// any.
-export const lastKseiDeepRun = latestRunWhereRead(KSEI_RUNS, "deep")
+// it found nothing for are the coverage's "not found". And the latest that
+// has ended, which can have failed before its finds. Undefined before any.
+export const lastKseiDeepRuns = {
+  ...deepRunWithFinds,
+  read: Effect.fnUntraced(function* (rows: ReadonlyArray<Rows>) {
+    const withFinds = yield* deepRunWithFinds.read(rows)
+    const newest = yield* decodeRuns(KseiRunResult, rows[0] ?? [])
+    return {
+      withFinds,
+      ended: newest.find(({ finishedAt }) => finishedAt !== null) ?? withFinds,
+    }
+  }),
+}
 
 export const startKseiRun = (id: RunId, trigger: KseiTrigger) =>
   startRunOf(KSEI_RUNS, id, trigger)

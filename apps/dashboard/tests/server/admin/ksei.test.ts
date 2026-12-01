@@ -54,6 +54,11 @@ const verified = (mails: ReadonlyArray<Mail>) =>
     return cookiesFrom(yield* send(linkIn(mails.at(-1))))
   })
 
+// Three SHA-256s.
+const A = "a".repeat(64)
+const B = "b".repeat(64)
+const C = "c".repeat(64)
+
 const RUNNING: KseiRunResult = {
   id: RunId.make("cron-2026-11-14"),
   trigger: "cron",
@@ -234,77 +239,23 @@ describe("the KSEI archive page", () => {
       assert.deepStrictEqual(page.recentRuns, [])
       assert.strictEqual(page.totals.reports, 0)
       assert.isUndefined(page.lastDeepRun)
+      assert.isUndefined(page.lastDeepEnd)
     }).pipe(Effect.provide(layer))
   })
 
-  it.effect("totals each kind's reports, versions and size", () => {
+  it.effect("totals the reports and their size", () => {
     const { layer, mails, bucket, indexed } = archive()
-    const kind = "securities-statistics"
     return Effect.gen(function* () {
       // Two versions of October, one of September, each with its record.
-      yield* storeReport(bucket, kind, "2026-10-30", "a".repeat(64), "zip1")
-      yield* storeReport(bucket, kind, "2026-10-30", "b".repeat(64), "zip22")
-      yield* storeReport(bucket, kind, "2026-09-30", "c".repeat(64), "zip333")
+      const statistics = "securities-statistics"
+      yield* storeReport(bucket, statistics, "2026-10-30", A, "zip1")
+      yield* storeReport(bucket, statistics, "2026-10-30", B, "zip22")
+      yield* storeReport(bucket, "securities-holdings", "2026-09-30", C, "z333")
       yield* indexed
       const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
       const { totals } = yield* kseiArchivePage(headers(cookie))
-      assert.deepStrictEqual(totals, {
-        kinds: [
-          {
-            kind: "securities-statistics",
-            reports: 2,
-            versions: 3,
-            bytes: 21,
-          },
-          { kind: "securities-holdings", reports: 0, versions: 0, bytes: 0 },
-        ],
-        reports: 2,
-        bytes: 21,
-      })
-    }).pipe(Effect.provide(layer))
-  })
-
-  it.effect("shows the Securities holdings months' parse coverage", () => {
-    const { layer, mails, bucket, indexed } = archive()
-    return Effect.gen(function* () {
-      yield* storeReport(
-        bucket,
-        "securities-holdings",
-        "2026-10-30",
-        "a".repeat(64),
-        "zip"
-      )
-      // A Securities statistics report has no parser: not in the parse
-      // coverage.
-      yield* storeReport(
-        bucket,
-        "securities-statistics",
-        "2025-01-31",
-        "b".repeat(64),
-        "zip"
-      )
-      yield* indexed
-      yield* TestClock.setTime(Date.parse("2026-11-14T04:00:00.000Z"))
-      const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
-      const { parseCoverage } = yield* kseiArchivePage(headers(cookie))
-      assert.deepStrictEqual(parseCoverage, [
-        {
-          year: 2026,
-          months: [
-            ...Array.from({ length: 9 }, () => null),
-            {
-              date: "2026-10-30",
-              state: "not-parsed",
-              newestSha256: "a".repeat(64),
-              parsed: null,
-              staleCauses: [],
-              failure: null,
-            },
-            null,
-            null,
-          ],
-        },
-      ])
+      // 13 bytes of zips, 6 of records.
+      assert.deepStrictEqual(totals, { reports: 2, bytes: 19 })
     }).pipe(Effect.provide(layer))
   })
 })
@@ -374,10 +325,14 @@ describe("the KSEI archive page's ArchiveDb reads", () => {
         })
         assert.deepStrictEqual(page.lastParseRun?.result, parsed)
         assert.strictEqual(page.totals.reports, 1)
-        assert.deepInclude(page.parseCoverage[0]?.months[9], {
-          state: "failed",
-          failure: { message: "No sheet", run: parsed.id },
-        })
+        assert.strictEqual(
+          stateOf(page.coverage, HOLDINGS, "2026-10"),
+          "parse-failed"
+        )
+        assert.strictEqual(
+          stateOf(page.coverage, HOLDINGS, "2023-10"),
+          "never-looked-for"
+        )
       }).pipe(Effect.provide(layer))
     }
   )
@@ -424,6 +379,13 @@ describe("the KSEI archive page's deep run", () => {
           id: found.id,
           finishedAt: found.finishedAt,
         })
+        // The last of them to end.
+        assert.deepStrictEqual(page.lastDeepEnd, {
+          finishedAt: new Date(
+            1_750_000_000_000 + 50 * 86_400_000 + 60_000
+          ).toISOString(),
+          outcome: "failed",
+        })
       }).pipe(Effect.provide(layer))
     }
   )
@@ -453,6 +415,7 @@ describe("the KSEI archive page's timing", () => {
           "lastParseRun",
           "parseCoverage",
           "reads",
+          "coverage",
         ]
       )
       for (const line of lines) {
@@ -687,11 +650,15 @@ describe("KSEI's Deep backfill", () => {
           id: RunId.make("deep-1750000000000"),
           finishedAt: "2025-06-15T15:06:40.000Z",
         })
-        const statistics = page.coverage[0]
-        assert.strictEqual(statistics?.kind, "securities-statistics")
         // The older deep run's month is no longer known as not found.
-        assert.strictEqual(monthOf(statistics, 2019, 5), "never-looked-for")
-        assert.strictEqual(monthOf(statistics, 2020, 7), "not-found")
+        assert.strictEqual(
+          stateOf(page.coverage, STATISTICS, "2019-05"),
+          "never-looked-for"
+        )
+        assert.strictEqual(
+          stateOf(page.coverage, STATISTICS, "2020-07"),
+          "not-found"
+        )
       }).pipe(Effect.provide(layer))
     }
   )
@@ -952,149 +919,332 @@ describe("the KSEI cutover import's parse runs", () => {
         const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
         const page = yield* kseiArchivePage(headers(cookie))
         assert.deepStrictEqual(page.lastParseRun?.result, atCutoff)
-        assert.deepInclude(page.parseCoverage[0]?.months[8], {
-          state: "failed",
-          failure: { message: "No sheet", run: atCutoff.id },
+        const september = monthOf(page.coverage, HOLDINGS, "2026-09")
+        assert.strictEqual(september?.state, "parse-failed")
+        assert.deepInclude(september, {
+          parse: {
+            date: "2026-09-30",
+            state: "failed",
+            newestSha256: A,
+            parsed: null,
+            staleCauses: [],
+            failure: { message: "No sheet", run: atCutoff.id },
+          },
         })
       }).pipe(Effect.provide(layer))
     }
   )
 })
 
-type Coverage = Effect.Success<
-  ReturnType<typeof kseiArchivePage>
->["coverage"][number]
+type Coverage = Effect.Success<ReturnType<typeof kseiArchivePage>>["coverage"]
 
-const monthOf = (coverage: Coverage | undefined, year: number, month: number) =>
-  coverage?.years.find((row) => row.year === year)?.months[month - 1]
+const monthOf = (coverage: Coverage, kind: KseiReportKind, month: string) =>
+  coverage.years
+    .flatMap(({ months }) => months)
+    .find((cell) => cell?.month === month)?.kinds[kind]
 
-const NEVER = "never-looked-for" as const
+const stateOf = (coverage: Coverage, kind: KseiReportKind, month: string) =>
+  monthOf(coverage, kind, month)?.state
 
-describe("the KSEI coverage grid", () => {
-  const deepRun = (monthsNotFound: {
-    "securities-statistics": ReadonlyArray<string>
-    "securities-holdings": ReadonlyArray<string>
-  }): KseiRunResult => ({
-    ...RUNNING,
-    id: RunId.make("deep-1763089200000"),
-    trigger: "deep",
-    finishedAt: RUNNING.startedAt,
-    outcome: "complete",
+const monthNames = (coverage: Coverage) =>
+  coverage.years.flatMap(({ months }) =>
+    months.flatMap((cell) => (cell === null ? [] : [cell.month]))
+  )
+
+const STATISTICS = "securities-statistics"
+const HOLDINGS = "securities-holdings"
+
+describe("the KSEI coverage", () => {
+  const deepRun = (
+    finds: Partial<NonNullable<KseiRunResult["deep"]>>,
+    startedAt = RUNNING.startedAt
+  ): KseiRunResult => ({
+    ...deepRunAt(startedAt),
     deep: {
       foundFromSeed: [],
       foundByProbing: [],
-      monthsNotFound,
+      monthsNotFound: { [STATISTICS]: [], [HOLDINGS]: [] },
       probeFailures: [],
+      ...finds,
     },
   })
   const record = (
     bucket: MemoryBucket,
     kind: KseiReportKind,
     periodEnd: string
-  ) => storeReport(bucket, kind, periodEnd, "a".repeat(64), "z")
+  ) => storeReport(bucket, kind, periodEnd, A, "z")
+
+  // The page as an admin reads it at `now`.
+  const pageAt = (
+    now: string,
+    { layer, mails, indexed }: ReturnType<typeof archive>
+  ) =>
+    Effect.gen(function* () {
+      yield* indexed
+      yield* TestClock.setTime(Date.parse(now))
+      const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+      return yield* kseiArchivePage(headers(cookie))
+    }).pipe(Effect.provide(layer))
+
+  const NOW = "2026-11-14T14:00:00.000Z"
+
+  it.effect("runs from November 2018 to the last ended month", () =>
+    Effect.gen(function* () {
+      const { coverage } = yield* pageAt(NOW, archive())
+      const months = monthNames(coverage)
+      assert.strictEqual(months[0], "2018-11")
+      assert.strictEqual(months.at(-1), "2026-10")
+      assert.strictEqual(coverage.newestEnded, "2026-10")
+      // 2018's first ten months are blank.
+      assert.strictEqual(coverage.years[0]?.months.length, 12)
+      assert.strictEqual(months.length, 2 + 7 * 12 + 10)
+    })
+  )
+
+  it.effect("ends with the month that ended at midnight WIB", () =>
+    Effect.gen(function* () {
+      // 23:59 WIB on Nov 30, then 00:00 on Dec 1.
+      const before = yield* pageAt("2026-11-30T16:59:00.000Z", archive())
+      assert.strictEqual(before.coverage.newestEnded, "2026-10")
+      const after = yield* pageAt("2026-11-30T17:00:00.000Z", archive())
+      assert.strictEqual(after.coverage.newestEnded, "2026-11")
+      assert.strictEqual(monthNames(after.coverage).at(-1), "2026-11")
+    })
+  )
 
   it.effect(
-    "shows each month held, not found by the latest deep run, or never looked for",
-    () => {
-      const { layer, mails, bucket, indexed } = archive()
-      seedRun(
-        bucket,
-        deepRun({
-          "securities-statistics": ["2018-12"],
-          "securities-holdings": ["2019-03", "2023-12"],
+    "has the running month once either kind holds it, the newest ended month still the one before",
+    () =>
+      Effect.gen(function* () {
+        const held = archive()
+        yield* record(held.bucket, HOLDINGS, "2026-11-13")
+        const { coverage } = yield* pageAt(NOW, held)
+        assert.strictEqual(monthNames(coverage).at(-1), "2026-11")
+        assert.strictEqual(coverage.newestEnded, "2026-10")
+        assert.strictEqual(stateOf(coverage, HOLDINGS, "2026-11"), "not-parsed")
+        assert.deepStrictEqual(monthOf(coverage, STATISTICS, "2026-11"), {
+          state: "not-archived-yet",
+          deadline: "2026-12-07T03:00:00.000Z",
         })
+      })
+  )
+
+  it.effect(
+    "shows a month in the KSEI listing range as not archived yet, with its deadline",
+    () =>
+      Effect.gen(function* () {
+        // An older deep run probed to December 2023 whatever the range.
+        const stage = archive()
+        seedRun(
+          stage.bucket,
+          deepRun(
+            {
+              monthsNotFound: { [STATISTICS]: ["2023-11"], [HOLDINGS]: [] },
+            },
+            "2025-06-15T15:06:40.000Z"
+          )
+        )
+        const { coverage } = yield* pageAt(NOW, stage)
+        assert.deepStrictEqual(monthOf(coverage, STATISTICS, "2023-11"), {
+          state: "not-archived-yet",
+          deadline: "2023-12-07T03:00:00.000Z",
+        })
+        assert.deepStrictEqual(monthOf(coverage, HOLDINGS, "2023-12"), {
+          state: "not-archived-yet",
+          deadline: "2024-01-07T03:00:00.000Z",
+        })
+        assert.strictEqual(
+          stateOf(coverage, HOLDINGS, "2026-10"),
+          "not-archived-yet"
+        )
+        assert.strictEqual(
+          stateOf(coverage, STATISTICS, "2023-10"),
+          "never-looked-for"
+        )
+      })
+  )
+
+  it.effect("takes a month out of the range as the next one enters it", () =>
+    Effect.gen(function* () {
+      const { coverage } = yield* pageAt("2026-12-01T03:00:00.000Z", archive())
+      assert.strictEqual(
+        stateOf(coverage, STATISTICS, "2023-11"),
+        "never-looked-for"
       )
-      return Effect.gen(function* () {
-        yield* record(bucket, "securities-statistics", "2018-11-30")
-        yield* record(bucket, "securities-statistics", "2026-10-30")
+      assert.strictEqual(
+        stateOf(coverage, STATISTICS, "2023-12"),
+        "not-archived-yet"
+      )
+      assert.strictEqual(
+        stateOf(coverage, STATISTICS, "2026-11"),
+        "not-archived-yet"
+      )
+    })
+  )
+
+  it.effect(
+    "shows an older month not found by the latest deep run, else never looked for",
+    () =>
+      Effect.gen(function* () {
+        const stage = archive()
+        seedRun(
+          stage.bucket,
+          deepRun({
+            monthsNotFound: {
+              [STATISTICS]: ["2018-12"],
+              [HOLDINGS]: ["2019-03", "2019-05"],
+            },
+          })
+        )
+        yield* record(stage.bucket, STATISTICS, "2018-11-30")
         // Stored after the deep run looked: held wins.
-        yield* record(bucket, "securities-holdings", "2019-03-29")
+        yield* record(stage.bucket, HOLDINGS, "2019-03-29")
         // A zip without its record is not a complete version.
         seedObject(
-          bucket,
-          yield* reportKey("securities-holdings", "2019-04-30", "b".repeat(64)),
+          stage.bucket,
+          yield* reportKey(HOLDINGS, "2019-04-30", B),
           "z"
         )
         // Before the archive's first month: not shown, though held.
-        yield* record(bucket, "securities-holdings", "2018-10-31")
-        yield* indexed
-        yield* TestClock.setTime(Date.parse("2026-11-14T14:00:00.000Z"))
-        const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
-        const { coverage } = yield* kseiArchivePage(headers(cookie))
-        assert.deepStrictEqual(
-          coverage.map(({ kind }) => kind),
-          ["securities-statistics", "securities-holdings"]
-        )
-        const [statistics, holdings] = coverage
-        assert.deepStrictEqual(
-          statistics?.years.map(({ year }) => year),
-          Array.from({ length: 9 }, (_, i) => 2018 + i)
-        )
-        // 2018 starts at November, the archive's first month.
-        assert.deepStrictEqual(statistics?.years[0]?.months, [
-          ...Array.from({ length: 10 }, () => null),
-          "held",
-          "not-found",
-        ])
-        // 2026 runs to November, the current month.
-        assert.deepStrictEqual(statistics?.years.at(-1)?.months, [
-          ...Array.from({ length: 9 }, () => NEVER),
-          "held",
-          NEVER,
-        ])
-        assert.deepStrictEqual(holdings?.years[0]?.months, [
-          ...Array.from({ length: 10 }, () => null),
-          NEVER,
-          NEVER,
-        ])
-        assert.deepStrictEqual(holdings?.years[1]?.months, [
-          NEVER,
-          NEVER,
-          "held",
-          NEVER,
-          ...Array.from({ length: 8 }, () => NEVER),
-        ])
-        assert.strictEqual(monthOf(holdings, 2023, 12), "not-found")
-        assert.strictEqual(monthOf(statistics, 2023, 12), NEVER)
-      }).pipe(Effect.provide(layer))
-    }
+        yield* record(stage.bucket, HOLDINGS, "2018-10-31")
+        const { coverage } = yield* pageAt(NOW, stage)
+        assert.isUndefined(monthOf(coverage, HOLDINGS, "2018-10"))
+        assert.strictEqual(stateOf(coverage, STATISTICS, "2018-11"), "held")
+        assert.deepStrictEqual(monthOf(coverage, STATISTICS, "2018-12"), {
+          state: "not-found",
+        })
+        assert.strictEqual(stateOf(coverage, HOLDINGS, "2019-03"), "not-parsed")
+        assert.deepStrictEqual(monthOf(coverage, HOLDINGS, "2019-04"), {
+          state: "never-looked-for",
+          probeFailure: null,
+        })
+        assert.strictEqual(stateOf(coverage, HOLDINGS, "2019-05"), "not-found")
+      })
+  )
+
+  it.effect("says why a month's probe failed, in the kind and year alone", () =>
+    Effect.gen(function* () {
+      const stage = archive()
+      seedRun(
+        stage.bucket,
+        deepRun({
+          monthsNotFound: { [STATISTICS]: [], [HOLDINGS]: ["2021-02"] },
+          probeFailures: [
+            { kind: HOLDINGS, year: 2021, message: "timed out" },
+            { kind: HOLDINGS, year: 2023, message: "answered 429" },
+          ],
+        })
+      )
+      const { coverage } = yield* pageAt("2026-12-01T03:00:00.000Z", stage)
+      assert.deepStrictEqual(monthOf(coverage, HOLDINGS, "2021-08"), {
+        state: "never-looked-for",
+        probeFailure: "timed out",
+      })
+      assert.strictEqual(stateOf(coverage, HOLDINGS, "2021-02"), "not-found")
+      assert.deepStrictEqual(monthOf(coverage, STATISTICS, "2021-08"), {
+        state: "never-looked-for",
+        probeFailure: null,
+      })
+      assert.deepInclude(monthOf(coverage, HOLDINGS, "2023-10"), {
+        probeFailure: "answered 429",
+      })
+      // In the range when the run started, so it had no probe to fail.
+      assert.deepInclude(monthOf(coverage, HOLDINGS, "2023-11"), {
+        state: "never-looked-for",
+        probeFailure: null,
+      })
+    })
   )
 
   it.effect(
-    "shows every month without a KSEI report as never looked for",
-    () => {
-      const { layer, mails, bucket, indexed } = archive()
-      return Effect.gen(function* () {
-        yield* record(bucket, "securities-holdings", "2020-06-30")
-        yield* indexed
-        yield* TestClock.setTime(Date.parse("2026-11-14T14:00:00.000Z"))
-        const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
-        const { coverage, lastDeepRun } = yield* kseiArchivePage(
-          headers(cookie)
-        )
-        assert.isUndefined(lastDeepRun)
-        const states = coverage.flatMap(({ years }) =>
-          years.flatMap(({ months }) => months)
-        )
-        // All of 2018, its first ten null, to November 2026.
-        assert.strictEqual(states.length, 2 * (12 + 7 * 12 + 11))
+    "lists every version of a held month, newest first, with no R2 read",
+    () =>
+      Effect.gen(function* () {
+        const stage = archive()
+        const version = (
+          periodEnd: string,
+          sha256: string,
+          at: string,
+          zip: string
+        ) =>
+          Effect.gen(function* () {
+            seedObject(
+              stage.bucket,
+              yield* reportKey(STATISTICS, periodEnd, sha256),
+              zip
+            )
+            seedObject(
+              stage.bucket,
+              yield* recordKey(STATISTICS, periodEnd, sha256, at, {
+                filename: `${sha256}.zip`,
+                etag: at,
+              }),
+              "{}"
+            )
+          })
+        yield* version("2026-10-30", A, "2026-11-01T03:00:00.000Z", "z")
+        yield* version("2026-10-30", B, "2026-11-03T03:00:00.000Z", "zip")
+        // The first file again, under another ETag: still one version.
+        yield* version("2026-10-30", A, "2026-11-02T03:00:00.000Z", "z")
+        const { coverage } = yield* pageAt(NOW, stage)
         assert.deepStrictEqual(
-          states.filter((state) => state !== NEVER && state !== null),
-          ["held"]
+          stage.bucket.gets.filter((key) => key.startsWith("reports/")),
+          []
         )
-        assert.strictEqual(monthOf(coverage[1], 2020, 6), "held")
-      }).pipe(Effect.provide(layer))
-    }
+        assert.deepStrictEqual(monthOf(coverage, STATISTICS, "2026-10"), {
+          state: "held",
+          versions: [
+            {
+              date: "2026-10-30",
+              sha256: B,
+              key: `reports/securities-statistics/2026-10-30/${B}.zip`,
+              archivedAt: "2026-11-03T03:00:00.000Z",
+              bytes: 3,
+            },
+            {
+              date: "2026-10-30",
+              sha256: A,
+              key: `reports/securities-statistics/2026-10-30/${A}.zip`,
+              archivedAt: "2026-11-02T03:00:00.000Z",
+              bytes: 1,
+            },
+          ],
+          parse: null,
+        })
+      })
   )
 
-  it.effect("ends at the current month in WIB", () => {
-    const { layer, mails } = archive()
-    return Effect.gen(function* () {
-      // Nov 30, 18:00 UTC is Dec 1, 01:00 WIB.
-      yield* TestClock.setTime(Date.parse("2026-11-30T18:00:00.000Z"))
-      const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
-      const { coverage } = yield* kseiArchivePage(headers(cookie))
-      assert.strictEqual(coverage[0]?.years.at(-1)?.months.length, 12)
-    }).pipe(Effect.provide(layer))
-  })
+  it.effect("gives a held Securities holdings month its parse coverage", () =>
+    Effect.gen(function* () {
+      const stage = archive()
+      yield* record(stage.bucket, HOLDINGS, "2026-09-30")
+      yield* record(stage.bucket, HOLDINGS, "2026-10-30")
+      const parsed: ParseRunResult = {
+        id: RunId.make("cron-2026-11-14"),
+        trigger: "cron",
+        startedAt: "2026-11-14T04:00:00.000Z",
+        finishedAt: "2026-11-14T04:01:00.000Z",
+        outcome: "partial",
+        monthsParsed: 0,
+        parseFailures: [{ date: "2026-10-30", message: "No sheet" }],
+        error: null,
+      }
+      seedRunRow(archiveDbOf(stage.bucket), KSEI_PARSE, parsed, {
+        latest: true,
+      })
+      const { coverage } = yield* pageAt(NOW, stage)
+      assert.deepInclude(monthOf(coverage, HOLDINGS, "2026-10"), {
+        state: "parse-failed",
+        parse: {
+          date: "2026-10-30",
+          state: "failed",
+          newestSha256: A,
+          parsed: null,
+          staleCauses: [],
+          failure: { message: "No sheet", run: parsed.id },
+        },
+      })
+      assert.strictEqual(stateOf(coverage, HOLDINGS, "2026-09"), "not-parsed")
+    })
+  )
 })

@@ -2,14 +2,13 @@ import { createFileRoute } from "@tanstack/react-router"
 import { Effect } from "effect"
 import { loadServerFn, runLoader } from "@workspace/server/loader"
 
-import {
-  KseiRecentRunsCard,
-  KseiTotalsCard,
-} from "@/components/admin/ksei/archive-history"
-import { KseiCoverageCard } from "@/components/admin/ksei/coverage-card"
+import { KseiRecentRunsCard } from "@/components/admin/ksei/archive-history"
 import { KseiLastRunCard } from "@/components/admin/ksei/last-run-card"
+import {
+  KseiArchiveHolds,
+  MonthsWall,
+} from "@/components/admin/ksei/months-wall"
 import { ArchiveLedger } from "@/components/admin/archive/archive-card"
-import { ParseCoverageCard } from "@/components/admin/archive/parse-coverage-card"
 import { ParseRunCard } from "@/components/admin/archive/parse-run-card"
 import { kseiArchiveFn, parseKseiNowFn } from "@/server/admin/ksei.functions"
 import { KIND_LABEL } from "@/server/ksei/kind"
@@ -32,14 +31,14 @@ function KseiPage() {
     totals,
     coverage,
     lastDeepRun,
+    lastDeepEnd,
     lastParseRun,
     nextParseRun,
-    parseCoverage,
     ...lastRun
   } = Route.useLoaderData()
   // The two jobs read as one ledger, as on the Shareholding archive page,
-  // so their outcomes and counts compare at a glance; the coverage, totals
-  // and history follow as panels of their own.
+  // so their outcomes and counts compare at a glance; the months wall and
+  // the history follow as panels of their own.
   return (
     <div className="flex flex-col gap-6 py-6">
       <header className="flex flex-col gap-1">
@@ -54,7 +53,7 @@ function KseiPage() {
       </header>
       <ArchiveLedger
         title="Jobs"
-        description="Times in WIB. Run now, Deep backfill and Parse now start a job on this stage."
+        description="Times in WIB. Run now and Parse now start a job on this stage."
         // The archive run's counts and its MD5 mismatches.
         stats={5}
       >
@@ -70,22 +69,14 @@ function KseiPage() {
           frame="row"
         />
       </ArchiveLedger>
-      <KseiCoverageCard coverage={coverage} lastDeepRun={lastDeepRun} />
-      {/* Side by side only from 2xl: narrower, half the width clips the
-          totals' key prefixes. */}
-      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 2xl:grid-cols-2">
-        <ParseCoverageCard
-          grids={[
-            {
-              title: KIND_LABEL["securities-holdings"],
-              layout: "month",
-              parseCoverage,
-            },
-          ]}
-        />
-        <KseiTotalsCard totals={totals} />
-      </div>
+      <MonthsWall
+        coverage={coverage}
+        deep={lastDeepRun}
+        deepEnd={lastDeepEnd}
+        inProgress={lastRun.lastRun?.inProgress ?? false}
+      />
       <KseiRecentRunsCard runs={recentRuns} />
+      <KseiArchiveHolds totals={totals} />
     </div>
   )
 }

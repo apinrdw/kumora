@@ -7,6 +7,7 @@ import { TestClock } from "effect/testing"
 
 import { type RunBase, RunId } from "@/server/archive/run"
 import { KSEI_PARSER_VERSION } from "@/server/holdings/ksei"
+import { parseCoverageByMonth } from "@/server/holdings/parse-coverage"
 import { kseiArchiveRun } from "@/server/ksei/archive-run"
 import { kseiParseRuns } from "@/server/ksei/parse-runs"
 
@@ -102,6 +103,7 @@ const bumpParser = ({ holdings }: World, periodEnd: string) => {
 // blank.
 const coverage = ({ bucket, holdings, index }: World) =>
   readAlone(kseiParseRuns.parseCoverage).pipe(
+    Effect.flatMap(parseCoverageByMonth),
     Effect.provide(Layer.mergeAll(bucket.layer, holdings.layer, index.layer))
   )
 
