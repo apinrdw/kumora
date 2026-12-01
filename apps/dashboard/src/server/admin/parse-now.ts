@@ -1,5 +1,5 @@
 // Parse now on an archive's admin page: starts a parse run of one kind
-// (../holdings/parse-runs.ts) now, refused while one of that kind is queued
+// (../holdings/parse-runs.ts, or ../register-reports/runs.ts) now, refused while one of that kind is queued
 // or running, or while the kind's runs are still importing.
 import { Conflict } from "@workspace/server"
 import { DateTime, Effect } from "effect"
@@ -9,7 +9,7 @@ import { dailyRunIdAt } from "@/server/archive/run"
 import type { ParseRuns } from "@/server/holdings/parse-runs"
 
 export const parseNow = Effect.fnUntraced(function* <Self>(
-  runs: ParseRuns<Self>
+  runs: Pick<ParseRuns<Self>, "start">
 ) {
   const id = yield* dailyRunIdAt(
     "admin",

@@ -1,18 +1,13 @@
 // The last profile snapshot run's card, with Run now
 // (../../../server/admin/profile-snapshots.ts).
-import type { StockCode } from "@workspace/relay"
 import { Effect } from "effect"
 
+import { CodeRows } from "@/components/admin/archive/code-rows"
 import {
   ArchiveLastRunCard,
   RunArchiveButton,
 } from "@/components/admin/archive/last-run-card"
-import {
-  Callout,
-  Note,
-  NoteItem,
-  NoteList,
-} from "@/components/admin/archive/notes"
+import { Callout, Note } from "@/components/admin/archive/notes"
 import { count } from "@/lib/format"
 import { runProfileSnapshotNowFn } from "@/server/admin/profile-snapshots.functions"
 import type { RunView } from "@/server/archive/run-view"
@@ -29,62 +24,6 @@ const LIST_LABEL = {
   shareholders: "Shareholders",
   subsidiaries: "Subsidiaries",
 } as const satisfies Record<ProfileList, string>
-
-// Codes a row shows before the rest, which a bad run can bring to thousands,
-// fold away.
-const CODES_SHOWN = 50
-
-const codeList = (codes: ReadonlyArray<StockCode>) =>
-  Effect.succeed({
-    shown: codes.slice(0, CODES_SHOWN).join(", "),
-    rest: codes.slice(CODES_SHOWN),
-  })
-
-// The codes under each label, labels in the order first met: one row per
-// label, so a run's thousands of failures make a few rows.
-const codesByLabel = (
-  entries: ReadonlyArray<readonly [label: string, code: StockCode]>
-) =>
-  Effect.sync(() => {
-    const byLabel = new Map<string, Array<StockCode>>()
-    for (const [label, code] of entries) {
-      const codes = byLabel.get(label)
-      if (codes === undefined) byLabel.set(label, [code])
-      else codes.push(code)
-    }
-    return [...byLabel]
-  })
-
-function CodeRows({
-  label,
-  entries,
-}: {
-  // What the rows are, for a screen reader.
-  label: string
-  entries: ReadonlyArray<readonly [label: string, code: StockCode]>
-}) {
-  return (
-    <NoteList label={label}>
-      {Effect.runSync(codesByLabel(entries)).map(([reason, codes]) => {
-        const { shown, rest } = Effect.runSync(codeList(codes))
-        return (
-          <NoteItem key={reason}>
-            <b className="font-semibold">{reason}:</b>{" "}
-            <span className="font-data text-xs">{shown}</span>
-            {rest.length > 0 && (
-              <details>
-                <summary className="text-secondary-text w-fit cursor-pointer">
-                  and {rest.length.toLocaleString("en-US")} more
-                </summary>
-                <span className="font-data text-xs">{rest.join(", ")}</span>
-              </details>
-            )}
-          </NoteItem>
-        )
-      })}
-    </NoteList>
-  )
-}
 
 // The companies that failed, and the lists kept for coming back empty.
 function Detail({

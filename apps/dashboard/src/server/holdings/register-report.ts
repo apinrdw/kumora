@@ -24,7 +24,7 @@ const unreadable = (message: string) =>
   new RegisterReportUnreadable({ message, period: null })
 
 // The first period whose reports hold the table: `2026-04`.
-const FIRST_PERIOD = "2026-04"
+export const FIRST_PERIOD = "2026-04"
 
 // The most rows a table has, and the longest name, route and percentage.
 // AADI's 49 rows are the most seen, and MSKY's 96-character name the longest.
