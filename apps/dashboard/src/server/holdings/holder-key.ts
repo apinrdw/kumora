@@ -50,9 +50,10 @@ const DOTTED_DEGREES: ReadonlySet<string> = new Set([
 // next (above-5.ts): INVESTOR_NAME uppercased, its DOTTED_DEGREES dropped,
 // each of .,;:'"()-/&* a space, DROPPED_WORDS and a leading `DR` dropped,
 // and the words sorted. `IR. T. PERMADI RACHMAT` and `T PERMADI RACHMAT` are
-// both `PERMADI RACHMAT T`.
+// both `PERMADI RACHMAT T`. A `DR` after a comma at the end is a title too:
+// GGRP's `CHAIRUDDIN, DR.` was `DR. CHAIRUDDIN` until Jun 2026.
 // A degree follows a name, so one before any of its words is initials
-// (`M.H. THAMRIN`). A `DR` after one is kept: it marks TLKM's
+// (`M.H. THAMRIN`). Any other `DR` is kept: it marks TLKM's
 // depositary-receipt account at BNY Mellon, `THE BANK OF NEW YORK MELLON DR`,
 // and dropping it merges that with BNY Mellon's own holding in the same
 // month (apinrdw/kumora#478).
@@ -64,7 +65,8 @@ const DOTTED_DEGREES: ReadonlySet<string> = new Set([
 export const holderKey = (name: string) =>
   Effect.sync(() => {
     const words: Array<string> = []
-    for (const part of name.toUpperCase().split(/[\s,]+/)) {
+    const untitled = name.toUpperCase().replace(/,\s*DR\.?\s*$/, "")
+    for (const part of untitled.split(/[\s,]+/)) {
       if (words.length > 0 && DOTTED_DEGREES.has(part.replace(/\.$/, "")))
         continue
       for (const word of part.split(/[.,;:'"()\-/&*]/)) {

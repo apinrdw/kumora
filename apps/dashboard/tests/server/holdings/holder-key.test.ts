@@ -33,6 +33,7 @@ const ONE_HOLDER: ReadonlyArray<
     "Prof. DR. Hendarman, M.Sc., Ph.D.",
   ],
   ["ANASTASIA D M S TH", "ANASTASIA M.S.,M.M.,D.TH", "ANASTASIA, M.S., D.TH"],
+  ["CHAIRUDDIN", "DR. CHAIRUDDIN", "CHAIRUDDIN, DR.", "CHAIRUDDIN , DR"],
   ["SOEWARSO", "DR. IR. H. SOEWARSO", "DR IR H SOEWARSO", "SOEWARSO"],
 ]
 
@@ -40,6 +41,7 @@ const ONE_HOLDER: ReadonlyArray<
 const OWN_HOLDER: ReadonlyArray<readonly [name: string, key: string]> = [
   // TLKM's depositary receipts, not BNY Mellon's own holding.
   ["THE BANK OF NEW YORK MELLON DR", "BANK DR MELLON NEW OF THE YORK"],
+  ["JOHN DR, SETIAWAN", "DR JOHN SETIAWAN"],
   ["I NYOMAN EHRICH LISTER DR", "DR EHRICH I LISTER NYOMAN"],
   // Initials, not degrees.
   ["DPK INDOCEMENT T. P", "DPK INDOCEMENT P T"],
