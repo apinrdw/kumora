@@ -6,6 +6,7 @@ import { Effect, Layer } from "effect"
 import { archiveDbD1 } from "@/server/archive/archive-db"
 import { Auth } from "@/server/auth/auth"
 import { holdingsDbD1 } from "@/server/holdings/db"
+import { profileSnapshotWorkflowBinding } from "@/server/profile-snapshots/bindings"
 import {
   above1ParseWorkflowBinding,
   above5ParseWorkflowBinding,
@@ -33,7 +34,8 @@ const services = Layer.mergeAll(
   classificationParseWorkflowBinding,
   investorTypeParseWorkflowBinding,
   above1ParseWorkflowBinding,
-  above5ParseWorkflowBinding
+  above5ParseWorkflowBinding,
+  profileSnapshotWorkflowBinding
 )
 
 export const shareholdingArchiveFn = createServerFn({ method: "GET" }).handler(

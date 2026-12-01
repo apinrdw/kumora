@@ -20,14 +20,9 @@ import {
   type MemoryArchiveDb,
   memoryArchiveDb,
 } from "../archive/memory-archive-db.ts"
-import { storedRun } from "../archive/runs.ts"
+import { PROFILE_SNAPSHOT, storedRun } from "../archive/runs.ts"
 import { codes } from "../sectors/fake-idx.ts"
 import { challenge, detail, director, fakeIdx, PRIVATE } from "./fake-idx.ts"
-
-const SNAPSHOT_RUN = {
-  archive: "shareholding",
-  runKind: "profile-snapshot",
-} as const
 
 const WEEK_1 = new Date("2026-12-04T18:05:00Z")
 const WEEK_2 = new Date("2026-12-11T18:05:00Z")
@@ -85,7 +80,7 @@ const seen = (db: MemoryArchiveDb, code: string, list: string) =>
   versions(db, code, list).map(({ first, last }) => [first, last])
 
 const runRecord = (db: MemoryArchiveDb, id: string) =>
-  storedRun(db, SNAPSHOT_RUN, id)
+  storedRun(db, PROFILE_SNAPSHOT, id)
 
 describe("a profile snapshot run", () => {
   it.effect("keeps each company's lists and listing as published", () => {

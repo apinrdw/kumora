@@ -16,6 +16,7 @@ export const authorizeArchive = Effect.fnUntraced(function* (
     | `admin.${string}-archive`
     | `admin.run-${string}-parse`
     | "admin.run-sector-sync"
+    | "admin.run-profile-snapshot"
   >,
   path: string
 ) {

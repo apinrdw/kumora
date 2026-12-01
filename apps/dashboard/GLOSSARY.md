@@ -412,7 +412,7 @@ The dashboard's dated copy of what IDX's profile of a listed company showed: its
 _Avoid_: Company profile, which is IDX's page; board history, since a change is seen up to a week late
 
 **Profile snapshot run**:
-One pass that reads IDX's profile of every listed code and stores each list that changed. The schedule starts one a week, and one is in progress at a time. It ends **complete**, **partial** (a company couldn't be read, or a list that had rows came back empty, and each keeps its last copy) or **failed** (IDX refused a request, 10 companies failed in a row, or a step failed).
+One pass that reads IDX's profile of every listed code and stores each list that changed. The schedule starts one a week, an admin can start one, and one is in progress at a time. It ends **complete**, **partial** (a company couldn't be read, or a list that had rows came back empty, and each keeps its last copy) or **failed** (IDX refused a request, 10 companies failed in a row, or a step failed).
 _Avoid_: Archive run, which stores reports; sector run; crawl, scrape
 
 ### KSEI

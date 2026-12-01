@@ -10,6 +10,7 @@ import { ArchiveLedger } from "@/components/admin/archive/archive-card"
 import { ParseCoverageCard } from "@/components/admin/archive/parse-coverage-card"
 import { ParseRunCard } from "@/components/admin/archive/parse-run-card"
 import { LastRunCard } from "@/components/admin/shareholding/last-run-card"
+import { ProfileSnapshotCard } from "@/components/admin/shareholding/profile-snapshot-card"
 import { SectorsCard } from "@/components/admin/shareholding/sectors-card"
 import { sectorTableFn } from "@/server/admin/sectors.functions"
 import {
@@ -52,6 +53,8 @@ function ShareholdingPage() {
       lastAbove1ParseRun,
       lastAbove5ParseRun,
       nextParseRun,
+      lastProfileSnapshotRun,
+      nextProfileSnapshotRun,
       classificationParseCoverage,
       investorTypeParseCoverage,
       above5ParseCoverage,
@@ -120,6 +123,11 @@ function ShareholdingPage() {
           unit="day"
         />
         <SectorsCard {...sectors} />
+        <ProfileSnapshotCard
+          lastRun={lastProfileSnapshotRun}
+          nextRun={nextProfileSnapshotRun}
+          now={lastRun.now}
+        />
       </ArchiveLedger>
       {/* The whole width: the above-5% grid's 31 days need it. */}
       <ParseCoverageCard

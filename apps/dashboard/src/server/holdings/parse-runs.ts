@@ -37,7 +37,7 @@ import {
 } from "../archive/runs.ts"
 import { writeRunRow } from "../archive/run-rows.ts"
 import type { NewestVersion } from "../archive/report-index.ts"
-import { ArchiveWorkflow } from "../archive/workflow.ts"
+import { type ArchiveWorkflow, onWorkflow } from "../archive/workflow.ts"
 import type { HoldingsDb } from "./db.ts"
 import {
   type ParseCoverageMonth,
@@ -115,12 +115,7 @@ export const parseRunsOf = <Self, Coverage>(kind: {
     running: runningParseResult,
   } satisfies ArchiveSource<ParseTrigger, ParseRunSummary, ParseRunResult>
 
-  const onWorkflow = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    Effect.provideServiceEffect(
-      effect,
-      ArchiveWorkflow,
-      Effect.service(kind.workflow)
-    )
+  const onOwnWorkflow = onWorkflow(kind.workflow)
 
   const finishedResult = Effect.fnUntraced(function* (run: ParseRun) {
     return {
@@ -219,14 +214,14 @@ export const parseRunsOf = <Self, Coverage>(kind: {
     // The last run, for the admin page: undefined before any run.
     last: {
       ...lastRun,
-      read: (rows: ReadonlyArray<Rows>) => onWorkflow(lastRun.read(rows)),
+      read: (rows: ReadonlyArray<Rows>) => onOwnWorkflow(lastRun.read(rows)),
     },
     start: (id: RunId, trigger: ParseTrigger) =>
-      onWorkflow(startRunOf(source, id, trigger)),
+      onOwnWorkflow(startRunOf(source, id, trigger)),
     // What each cron firing runs: one run a day, named after its scheduled
     // date (UTC), unless a run is still in progress.
     scheduled: (scheduledTime: number) =>
-      onWorkflow(scheduledRun(source, scheduledTime)),
+      onOwnWorkflow(scheduledRun(source, scheduledTime)),
   }
 }
 

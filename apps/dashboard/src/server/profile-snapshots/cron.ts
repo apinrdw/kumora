@@ -5,8 +5,8 @@ import { runServerEffectResult } from "@workspace/server"
 import { Effect, Layer } from "effect"
 
 import { archiveDbD1 } from "../archive/archive-db.ts"
-import { boundArchiveWorkflow } from "../archive/workflow-binding.ts"
 import { archiveBucketR2 } from "../shareholding/bindings.ts"
+import { profileSnapshotWorkflowBinding } from "./bindings.ts"
 import { scheduledProfileSnapshotRun } from "./runs.ts"
 
 // Decision: a cron runner returns a Promise, standing in for scheduled
@@ -18,7 +18,7 @@ export const runProfileSnapshotCron = (scheduledTime: number) =>
         Layer.mergeAll(
           archiveBucketR2,
           archiveDbD1,
-          boundArchiveWorkflow((env) => env.PROFILE_SNAPSHOT)
+          profileSnapshotWorkflowBinding
         )
       )
     )

@@ -2,7 +2,7 @@
 // uses it. Each archive has its own Workflow, which it provides as this
 // service: workflow-binding.ts adapts a binding; tests provide an in-memory
 // one.
-import { Context, type Effect, Schema } from "effect"
+import { Context, Effect, Schema } from "effect"
 
 import type { RETENTION } from "./retention.ts"
 import { RunId, type RunParams } from "./run.ts"
@@ -57,3 +57,17 @@ export class ArchiveWorkflow extends Context.Service<
     ) => Effect.Effect<InstanceStatus | undefined, WorkflowError>
   }
 >()("dashboard/archive/ArchiveWorkflow") {}
+
+// Runs `effect` with `service`, a run's own name for its Workflow, such as a
+// parse run's (../holdings/parse-runs.ts), as its ArchiveWorkflow. A plain
+// function, as a run's parts are (page-read.ts): it only returns the Effect.
+export const onWorkflow =
+  <Self>(
+    service: Context.Key<Self, Context.Service.Shape<typeof ArchiveWorkflow>>
+  ) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Effect.provideServiceEffect(
+      effect,
+      ArchiveWorkflow,
+      Effect.service(service)
+    )
