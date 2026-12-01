@@ -377,7 +377,7 @@ _Avoid_: Ownership archive, IDX archive
 
 **Archive run**:
 One pass that compares IDX's list of shareholding reports with the shareholding archive and stores any report, or new version of one, that the archive lacks. The schedule starts one twice a day, and an admin can start one when none is in progress. It ends **complete**, **partial** (some reports could not be stored, and wait for the next run) or **failed** (IDX's list could not be read).
-_Avoid_: Sync, scrape, job
+_Avoid_: Sync, scrape; job, which is what runs
 
 **Expected report**:
 A shareholding report IDX should publish: a holders-above-5% report for each trading day, and each of the other three report kinds for each month-end, from the first its kind holds in the shareholding archive. A month-end kind has one a calendar month, whichever date in the month it bears.
@@ -396,7 +396,7 @@ A run the schedule should have started and didn't, with no run of its kind in pr
 _Avoid_: Skipped run, late run
 
 **Archive status**:
-What the shareholding archive as a whole asks of an admin. **Current**: every expected report that is due is held and every held one is parsed. **Waiting**: the next run is expected to settle what is left, a stale or not yet parsed date or a run in progress. **Needs attention**: a last finished run that failed or was partial, a sector run that failed or kept the old table, a report of an unknown kind in the last archive run, a missed run, or a late report. Needs attention outranks waiting.
+What the shareholding archive as a whole asks of an admin. **Current**: every expected report that is due is held and every held one is parsed. **Waiting**: the next run is expected to settle what is left, a stale or not yet parsed date or a run in progress. **Needs attention**: a last finished run that failed or was partial, a sector run that failed or kept the old table, a report of an unknown kind in the last archive run, a missed run, or a late report. Needs attention outranks waiting. An archive that holds no report has no status: **Nothing archived** stands in its place.
 _Avoid_: Health, parse status, outcome (which is one run's)
 
 ### Disclosures
@@ -457,7 +457,11 @@ _Avoid_: History run, full sync
 
 **Run**:
 One pass of an archive (an archive run, a KSEI archive run or a disclosure run) or one parse run (a classification parse run, an investor-type parse run, an above-1% parse run, an above-5% parse run or a KSEI parse run). What they share (a run id, its outcome, one run of each in progress at a time) is said of a run. Every run is recorded in ArchiveDb, and starting one claims it there: of two starts of one kind at once, one starts the run and the other is refused.
-_Avoid_: Archive run for both, which is IDX's; job
+_Avoid_: Archive run for both, which is IDX's; job, which a run is one execution of
+
+**Job**:
+What runs, on a schedule or when an admin starts it, such as the archive run, a kind's parse run or the sector run. A run is one execution of it.
+_Avoid_: Run for the job itself, task
 
 **Day log**:
 The runs of one archive and its parse runs over the past 30 days, by WIB day, newest first. Today shows in full, with the runs the schedule is still to start on Production. An earlier day folds its **quiet runs**, which were complete and recorded no count above 0. Opening a run shows its whole record.

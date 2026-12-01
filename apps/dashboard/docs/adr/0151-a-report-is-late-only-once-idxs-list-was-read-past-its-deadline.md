@@ -1,8 +1,8 @@
 # A report is late only once IDX's list was read past its deadline
 
-The Shareholding archive page reports a missing report as late (GLOSSARY.md, "Late report") after its deadline: the 20:00 WIB archive run on the second trading day after its date for holders above 5%, and on the 7th of the next month for the other kinds. The deadlines are the owner's choice (apinrdw/kumora#824): IDX has uploaded late batches, and those should show. The time alone proves nothing, since an archive run that failed read no list and IDX may have published the report since. So a report is late only once an archive run that started at or after its deadline ended complete or partial. A failed run has its own problem on the page.
+The Shareholding archive page marks an expected report the archive lacks as late after its deadline (GLOSSARY.md, "Late report", which says when each kind's is). The deadlines are the owner's choice (apinrdw/kumora#824): IDX has uploaded late batches, and those should show. The time alone proves nothing, since an archive run that failed read no list and IDX may have published the report since. So a report is late only once an archive run that started at or after its deadline ended complete or partial. A failed run has its own problem on the page.
 
-Such a run must count however old the gap, and the page reads runs of 30 days. Any run past the deadline proves the same, so the newest complete or partial archive run's start is all the rule needs: one row of the run index, in the page's one batch. Run rows are never deleted (ADR-0128), so it stands even if every run of the past 30 days failed.
+Such a run must count however old the missing report, and the page reads runs of 30 days. Any run past the deadline proves the same, so the newest complete or partial archive run's start is all the rule needs: one row of the run index, in the page's one batch. Run rows are never deleted (ADR-0128), so it stands even if every run of the past 30 days failed.
 
 Sites:
 

@@ -43,7 +43,7 @@ What a panel's server render holds of its rows has one bound too. A list of stor
 - Holder moves' table and its Entered or left list (ADR 0134);
 - the Holder map's band ladders, its hop beyond, Off list, custodians and a custodian focus's book (apinrdw/kumora#733);
 - an admin page's day log, its days sharing one bound (apinrdw/kumora#829);
-- the lists of an admin page's attention items, each folded to its first 5 rows until it is opened (apinrdw/kumora#828).
+- the lists of an admin page's attention items, each folded to its first few rows until it is opened (apinrdw/kumora#828).
 
 The ownership bar draws a segment for each of its first 100 holders and one for the rest. A real stock's day stays under the bound unless it has well over a hundred earlier holders, which no stock's parsed days were checked for: at most 20 holders can be above 5%, and the busiest stock has 38 securities accounts (DNET, 25 Nov 2026). A real month has at most 28 rows. Holder moves' table does pass it on a real day.
 

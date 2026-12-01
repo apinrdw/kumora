@@ -111,7 +111,8 @@ export interface LateJudgment {
 }
 
 // A run that read the list and still doesn't hold the report proves it late.
-// Any since the deadline does, so the newest is enough, however old the gap.
+// Any since the deadline does, so the newest is enough, however old the missing
+// report.
 // Decision: a report is late only once IDX's list was read past its deadline
 // (apps/dashboard/docs/adr/0151-a-report-is-late-only-once-idxs-list-was-read-past-its-deadline.md)
 const isLate = Effect.fnUntraced(function* (
