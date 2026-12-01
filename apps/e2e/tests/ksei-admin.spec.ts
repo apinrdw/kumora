@@ -326,9 +326,13 @@ test.describe.serial("an admin's KSEI archive", () => {
     // March 2019's seeded holdings aren't parsed yet.
     await expect(status(page, "Waiting")).toBeVisible()
     await expect(page.getByRole("main")).toContainText(
-      "March 2019's holdings are stale or not parsed yet. Parse now takes them."
+      "March 2019's holdings are stale or not parsed yet. Parse now takes them. This stage runs no schedule."
     )
+    // The Test stage has no missed run or late report, whatever the day.
     await expect(needsAttention(page)).toHaveCount(0)
+    await expect(page.getByRole("list", { name: "Still to come" })).toHaveCount(
+      0
+    )
     const job = archiveJob(page)
     await expect(job).toContainText(/Complete\s*Nov 14, 10:00 WIB\s*70 checked/)
     await expect(

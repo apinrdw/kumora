@@ -298,6 +298,92 @@ describe("the parse run's item", () => {
   })
 })
 
+describe("a missed run's item", () => {
+  test("says when each job's run was due, with its action", async () => {
+    await show([
+      {
+        _tag: "MissedRun",
+        job: "archive",
+        at: "2026-12-02T03:00:00.000Z",
+        next: "2026-12-03T03:00:00.000Z",
+      },
+      {
+        _tag: "MissedRun",
+        job: "parse",
+        at: "2026-12-02T04:00:00.000Z",
+        next: "2026-12-03T04:00:00.000Z",
+      },
+    ])
+    expect([0, 1].map(title)).toEqual([
+      "The scheduled archive run didn't start",
+      "The scheduled parse run didn't start",
+    ])
+    expect([0, 1].map(meta)).toEqual([
+      "Due Dec 02, 10:00 WIB, and none since. The next is due Dec 03, 10:00 WIB.",
+      "Due Dec 02, 11:00 WIB, and none since. The next is due Dec 03, 11:00 WIB.",
+    ])
+    expect([0, 1].map((i) => actions(i).map(words))).toEqual([
+      ["Run now Archive run"],
+      ["Parse now Parse run"],
+    ])
+    for (const i of [0, 1])
+      expect(actions(i)[0]?.className).toContain("border-strong")
+    await press(actions(0)[0])
+    await press(actions(1)[0])
+    await vi.waitFor(() => expect(started).toEqual(["admin", "parse"]))
+  })
+})
+
+describe("the late reports' item", () => {
+  test("lists a kind's months with their deadlines, and offers no action", async () => {
+    await show([
+      {
+        _tag: "LateReports",
+        kind: "securities-statistics",
+        months: [
+          { month: "2026-12", deadline: "2027-01-07T03:00:00.000Z" },
+          { month: "2026-11", deadline: "2026-12-07T03:00:00.000Z" },
+        ],
+      },
+      {
+        _tag: "LateReports",
+        kind: "securities-holdings",
+        months: [{ month: "2026-12", deadline: "2027-01-07T03:00:00.000Z" }],
+      },
+    ])
+    expect([0, 1].map(title)).toEqual([
+      "Securities statistics: 2 late reports",
+      "Securities holdings: 1 late report",
+    ])
+    expect([0, 1].map(meta)).toEqual([
+      "The archive doesn't hold them. KSEI may not have published them.",
+      "The archive doesn't hold it. KSEI may not have published it.",
+    ])
+    expect(rows("Late reports")).toEqual([
+      "December 2026: due Jan 07, 2027, 10:00 WIB",
+      "November 2026: due Dec 07, 2026, 10:00 WIB",
+    ])
+    expect(actions()).toEqual([])
+    expect(actions(1)).toEqual([])
+  })
+
+  test("folds a whole range of late months", async () => {
+    await show([
+      {
+        _tag: "LateReports",
+        kind: "securities-holdings",
+        months: Array.from({ length: 12 }, (_, i) => ({
+          month: `2025-${String(12 - i).padStart(2, "0")}`,
+          deadline: "2026-01-07T03:00:00.000Z",
+        })),
+      },
+    ])
+    expect(rows("Late reports")).toHaveLength(5)
+    await press(button("Show all 12"))
+    expect(rows("Late reports")).toHaveLength(12)
+  })
+})
+
 test("each action is its job's, outlined, and disabled while a rerun is in progress", async () => {
   await show(
     [archiveRun({}), parseRun({})],

@@ -137,15 +137,18 @@ export const loggedDays = Effect.fnUntraced(function* (
 /**
  * `days` with each run of quiet days, next to each other in the log, as one
  * span: earlier days that show no run while their quiet runs are folded.
- * Every other day is a span of its own.
+ * Every other day is a span of its own,
+ * today among them.
  */
 export const quietSpans = (days: ReadonlyArray<LoggedDay>) =>
   Effect.sync(() => {
     const spans: Array<Array<LoggedDay>> = []
     for (const day of days) {
       const span = spans.at(-1)
-      const quiet = day.shown.length === 0
-      if (quiet && span?.[0]?.shown.length === 0) span.push(day)
+      const [first] = span ?? []
+      // Today can have scheduled runs alone.
+      const quiet = (each: LoggedDay) => !each.today && each.shown.length === 0
+      if (first !== undefined && quiet(first) && quiet(day)) span?.push(day)
       else spans.push([day])
     }
     return spans

@@ -10,12 +10,13 @@ import {
   AttentionRows,
 } from "@/components/admin/archive/attention"
 import { NoteItem } from "@/components/admin/archive/notes"
-import { count, dateTime } from "@/lib/format"
+import { count, dateTime, datedTime } from "@/lib/format"
 import type { KseiAttention } from "@/server/ksei/archive-status"
 import { KIND_LABEL } from "@/server/ksei/kind"
 import type { DeepFinds, KseiRunResult } from "@/server/ksei/run-result"
 
 import { DeepBackfillAction, ParseNowAction, RunNowAction } from "./job-actions"
+import { monthName } from "./wall-marks"
 
 type Of<Tag extends KseiAttention["_tag"]> = Extract<
   KseiAttention,
@@ -198,8 +199,64 @@ function ParseRunItem({ run, rerunning }: Of<"ParseRun">) {
   )
 }
 
-/** What needs an admin, nothing when nothing does. Each problem is its job's
- * one, so a refresh keeps its item as it stands. */
+const MISSED_JOB = {
+  archive: {
+    title: "The scheduled archive run didn't start",
+    Action: RunNowAction,
+  },
+  parse: {
+    title: "The scheduled parse run didn't start",
+    Action: ParseNowAction,
+  },
+} as const
+
+function MissedRunItem({ job, at, next }: Of<"MissedRun">) {
+  const { title, Action } = MISSED_JOB[job]
+  return (
+    <AttentionItem
+      title={title}
+      meta={`Due ${Effect.runSync(dateTime(at))}, and none since. The next is due ${Effect.runSync(dateTime(next))}.`}
+      action={<Action inProgress={false} outlined />}
+    />
+  )
+}
+
+function LateReportsItem({ kind, months }: Of<"LateReports">) {
+  // True too of one whose file a run couldn't store, which KSEI did publish.
+  const them = months.length === 1 ? "it" : "them"
+  return (
+    <AttentionItem
+      title={`${KIND_LABEL[kind]}: ${Effect.runSync(
+        count(months.length, "late report", "late reports")
+      )}`}
+      meta={`The archive doesn't hold ${them}. KSEI may not have published ${them}.`}
+    >
+      <AttentionRows label="Late reports" rows={months} data>
+        {({ month, deadline }) => (
+          <NoteItem key={month}>
+            <b className="font-semibold">{Effect.runSync(monthName(month))}:</b>{" "}
+            due {Effect.runSync(datedTime(deadline))}
+          </NoteItem>
+        )}
+      </AttentionRows>
+    </AttentionItem>
+  )
+}
+
+// Each problem is its job's or its kind's one, so a refresh keeps its item as
+// it stands.
+const keyOf = Effect.fnUntraced(function* (attention: KseiAttention) {
+  switch (attention._tag) {
+    case "MissedRun":
+      return `${attention._tag}/${attention.job}`
+    case "LateReports":
+      return `${attention._tag}/${attention.kind}`
+    default:
+      return attention._tag
+  }
+})
+
+/** What needs an admin, nothing when nothing does. */
 export function KseiNeedsAttention({
   attention,
 }: {
@@ -209,11 +266,16 @@ export function KseiNeedsAttention({
   return (
     <AttentionList>
       {attention.map((each) => {
+        const key = Effect.runSync(keyOf(each))
         switch (each._tag) {
           case "ArchiveRun":
-            return <ArchiveRunItem key={each._tag} {...each} />
+            return <ArchiveRunItem key={key} {...each} />
           case "ParseRun":
-            return <ParseRunItem key={each._tag} {...each} />
+            return <ParseRunItem key={key} {...each} />
+          case "MissedRun":
+            return <MissedRunItem key={key} {...each} />
+          case "LateReports":
+            return <LateReportsItem key={key} {...each} />
         }
       })}
     </AttentionList>

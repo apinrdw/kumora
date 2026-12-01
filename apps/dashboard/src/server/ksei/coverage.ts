@@ -12,6 +12,7 @@ import { KseiReportKind } from "./kind.ts"
 import { kseiListingRange } from "./listing-range.ts"
 import { KseiVersion } from "./report-index.ts"
 import type { KseiRunResult } from "./run-result.ts"
+import type { KseiListsRead } from "./runs.ts"
 import { kseiDeadline } from "./schedule.ts"
 
 // The archive's first month, as YYYY-MM: the first the grid shows, the first
@@ -50,9 +51,9 @@ export type HeldMonth = typeof HeldMonth.Type
 // A month of one kind that the archive lacks.
 const AbsentMonth = Schema.Union([
   // In the KSEI listing range, or the running month: a run still looks for
-  // it.
+  // it. Late past its deadline (GLOSSARY.md, "Late KSEI report").
   Schema.Struct({
-    state: Schema.Literal("not-archived-yet"),
+    state: Schema.Literals(["not-archived-yet", "late"]),
     // An ISO instant.
     deadline: Schema.String,
   }),
@@ -119,10 +120,14 @@ const absentMonth = Effect.fnUntraced(function* (
   kind: KseiReportKind,
   month: string,
   firstListed: string,
-  deep: KseiRunResult | undefined
+  deep: KseiRunResult | undefined,
+  listsRead: KseiListsRead | null
 ): Effect.fn.Return<AbsentMonth> {
-  if (month >= firstListed)
-    return { state: "not-archived-yet", deadline: yield* kseiDeadline(month) }
+  if (month >= firstListed) {
+    const deadline = yield* kseiDeadline(month)
+    const late = yield* isLate(kind, deadline, listsRead)
+    return { state: late ? "late" : "not-archived-yet", deadline }
+  }
   if (deep === undefined || deep.deep === null)
     return { state: "never-looked-for", probeFailure: null }
   const { monthsNotFound, probeFailures } = deep.deep
@@ -138,18 +143,35 @@ const absentMonth = Effect.fnUntraced(function* (
   }
 })
 
+// Whether `kind`'s report due by `deadline` is late, judged when its month is
+// still looked for and the archive lacks it.
+// Decision: a KSEI report is late only once its kind's list was read past its deadline
+// (apps/dashboard/docs/adr/0156-a-ksei-report-is-late-only-once-its-kinds-list-was-read-past-its-deadline.md)
+const isLate = Effect.fnUntraced(function* (
+  kind: KseiReportKind,
+  deadline: string,
+  listsRead: KseiListsRead | null
+) {
+  const readAt = listsRead?.[kind] ?? null
+  return readAt !== null && readAt >= Date.parse(deadline)
+})
+
 // Every month to the last that ended at `now` in WIB, and the running month
 // once either kind holds it. `versions` is newest first, `parsed` the parse
-// coverage of Securities holdings, and `deep` the latest deep run with
-// finds.
+// coverage of Securities holdings, `deep` the latest deep run with finds, and
+// `listsRead` when each kind's list was last read, null where nothing is
+// late: on a stage that runs no schedule.
 export const kseiCoverage = Effect.fnUntraced(function* (
   versions: ReadonlyArray<KseiVersion>,
   parsed: ReadonlyArray<ParseCoverageMonth>,
   deep: KseiRunResult | undefined,
+  listsRead: KseiListsRead | null,
   now: DateTime.DateTime
 ) {
   const range = yield* kseiListingRange(now)
   const runningMonth = (yield* wibDateAt(now)).slice(0, 7)
+  // An empty archive asks for its first run alone: none of its months is late.
+  const judgedBy = versions.length === 0 ? null : listsRead
   const byMonth = Arr.groupBy(versions, ({ date }) => date.slice(0, 7))
   const parseOf = new Map(parsed.map((cell) => [cell.date, cell]))
   const monthOf = Effect.fnUntraced(function* (
@@ -160,7 +182,7 @@ export const kseiCoverage = Effect.fnUntraced(function* (
       ({ kind: of, ...version }) => (of === kind ? [version] : [])
     )
     if (newest === undefined)
-      return yield* absentMonth(kind, month, range.first, deep)
+      return yield* absentMonth(kind, month, range.first, deep, judgedBy)
     // Should a month hold two period ends, the later one's.
     const parse =
       kind === "securities-holdings" ? (parseOf.get(newest.date) ?? null) : null

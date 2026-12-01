@@ -34,6 +34,7 @@ const line = async (status: Partial<KseiArchiveStatus>) => {
         waiting: { inProgress: [], toParse: [] },
         newest: "2026-11",
         due: { month: "2026-12", deadline: "2027-01-07T03:00:00.000Z" },
+        schedule: { nextParseRun: "2026-12-02T04:00:00.000Z" },
         ...status,
       }}
     />
@@ -41,11 +42,15 @@ const line = async (status: Partial<KseiArchiveStatus>) => {
   return { html, text: textOf(html) }
 }
 
-const waits = async (waiting: Partial<KseiArchiveStatus["waiting"]>) =>
+const waits = async (
+  waiting: Partial<KseiArchiveStatus["waiting"]>,
+  status: Partial<KseiArchiveStatus> = {}
+) =>
   (
     await line({
       state: "waiting",
       waiting: { inProgress: [], toParse: [], ...waiting },
+      ...status,
     })
   ).text
 
@@ -113,17 +118,33 @@ describe("Waiting", () => {
     )
   })
 
-  test("names the month to parse, or counts them, and what takes them", async () => {
+  test("names the month to parse, or counts them, and the scheduled run that takes them", async () => {
     expect(await waits({ toParse: ["2026-11"] })).toBe(
-      "Waiting November 2026's holdings are stale or not parsed yet. Parse now takes them."
+      "Waiting November 2026's holdings are stale or not parsed yet. The scheduled parse run at Dec 02, 11:00 WIB takes them."
     )
     expect(await waits({ toParse: ["2026-10", "2026-11"] })).toBe(
-      "Waiting 2 months of Securities holdings are stale or not parsed yet. Parse now takes them."
+      "Waiting 2 months of Securities holdings are stale or not parsed yet. The scheduled parse run at Dec 02, 11:00 WIB takes them."
     )
     expect(
       await waits({ inProgress: ["parse-run"], toParse: ["2026-11"] })
     ).toBe(
       "Waiting A parse run is in progress. November 2026's holdings are stale or not parsed yet. The parse run in progress takes them."
+    )
+  })
+})
+
+describe("a stage that runs no schedule", () => {
+  test("says so, and that Parse now takes what waits", async () => {
+    expect(await waits({ toParse: ["2026-11"] }, { schedule: null })).toBe(
+      "Waiting November 2026's holdings are stale or not parsed yet. Parse now takes them. This stage runs no schedule."
+    )
+    expect((await line({ schedule: null })).text).toContain(
+      "This stage runs no schedule."
+    )
+    expect(
+      (await line({ state: "nothing-archived", schedule: null })).text
+    ).toBe(
+      "Nothing archived Run now stores the reports KSEI lists. This stage runs no schedule. Run now Archive run"
     )
   })
 })
@@ -138,7 +159,7 @@ test("Needs attention counts its items, then what waits", async () => {
       })
     ).text
   ).toBe(
-    "Needs attention 1 thing to look at. An archive run is in progress. November 2026's holdings are stale or not parsed yet. Parse now takes them."
+    "Needs attention 1 thing to look at. An archive run is in progress. November 2026's holdings are stale or not parsed yet. The scheduled parse run at Dec 02, 11:00 WIB takes them."
   )
 })
 

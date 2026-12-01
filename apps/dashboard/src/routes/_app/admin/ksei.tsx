@@ -46,7 +46,11 @@ function KseiPage() {
         deepEnd={archive.lastDeepEnd}
         inProgress={archive.lastRun?.inProgress ?? false}
       />
-      <KseiDayLog runs={archive.recentRuns} now={now} />
+      <KseiDayLog
+        runs={archive.recentRuns}
+        scheduled={archive.scheduledRuns}
+        now={now}
+      />
       <KseiArchiveHolds totals={archive.totals} />
     </div>
   )
