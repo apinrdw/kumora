@@ -146,6 +146,13 @@ export const recordDayListed = Effect.fnUntraced(function* (
 // (apps/dashboard/docs/adr/0139-an-attachment-failing-for-7-days-is-unavailable.md)
 export const WAITING = "stored_at IS NULL AND unavailable_at IS NULL"
 
+// When downloading or storing a waiting attachment first failed, whichever
+// came first; null before either. Both are formatIso's, so they compare as
+// strings.
+export const FIRST_FAILURE =
+  "MIN(COALESCE(first_failed_at, storage_first_failed_at), " +
+  "COALESCE(storage_first_failed_at, first_failed_at))"
+
 // Rows of the days in a bound JSON array.
 const IN_DAYS = "day IN (SELECT value FROM json_each(?))"
 
@@ -311,6 +318,8 @@ const UnavailableAttachment = Schema.Struct({
   unavailableAt: Schema.String,
   lastError: Schema.String,
 })
+
+export type UnavailableAttachment = typeof UnavailableAttachment.Type
 
 const UnavailableAttachments = Schema.Struct({
   total: Schema.Number,

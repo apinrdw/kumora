@@ -33,6 +33,8 @@ export interface RecentDay {
     readonly disclosures: number
     readonly stored: number
     readonly waiting: number
+    // Those of them that are stuck.
+    readonly stuck: number
   } | null
   // The slots a run started in, oldest first.
   readonly slots: ReadonlyArray<RunSlot>
@@ -95,7 +97,7 @@ const runsText = Effect.fnUntraced(function* (
 })
 
 const countsOf = (
-  { state, waiting }: CoverageDay,
+  { state, waiting, stuck }: CoverageDay,
   held: RecentDayCounts | undefined
 ): Effect.Effect<RecentDay["counts"]> =>
   Effect.succeed(
@@ -105,6 +107,7 @@ const countsOf = (
           disclosures: held?.disclosures ?? 0,
           stored: held?.stored ?? 0,
           waiting,
+          stuck,
         }
   )
 
@@ -115,12 +118,13 @@ const countsText = Effect.fnUntraced(function* (
   counts: RecentDay["counts"]
 ) {
   if (counts === null) return state
-  const { disclosures, stored, waiting } = counts
+  const { disclosures, stored, waiting, stuck } = counts
   return [
     state,
     yield* figure(disclosures, "disclosure", "disclosures"),
     `${yield* figure(stored, "attachment", "attachments")} stored`,
     waiting === 0 ? "none waiting" : `${yield* plain(waiting)} waiting`,
+    ...(stuck === 0 ? [] : [`${yield* plain(stuck)} stuck`]),
   ].join(", ")
 })
 

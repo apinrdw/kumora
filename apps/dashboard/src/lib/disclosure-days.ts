@@ -74,7 +74,7 @@ const countOf = (
 ) => Effect.sync(() => days.filter((day) => day.state === state).length)
 
 // The states a month's cell may show, worst first.
-const WORST_FIRST = ["incomplete", "recent"] as const
+const WORST_FIRST = ["stuck", "incomplete", "recent"] as const
 
 // The worst state of `days`. A day not yet listed is, beside listed days,
 // part of the backfill left, so incomplete, or one of the recent days.
@@ -100,6 +100,7 @@ const monthOf = Effect.fnUntraced(function* (
   const held = days.filter((day) => day !== null)
   const complete = yield* countOf(held, "complete")
   const rest = [
+    [yield* countOf(held, "stuck"), "stuck"],
     [yield* countOf(held, "recent"), "recent"],
     [yield* countOf(held, "incomplete"), "incomplete"],
     [yield* countOf(held, "not-listed"), "not yet listed"],

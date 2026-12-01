@@ -12,7 +12,10 @@ import { createRoot } from "react-dom/client"
 import { afterEach, describe, expect, test, vi } from "vitest"
 
 import { DisclosureUnavailableCard } from "@/components/admin/disclosures/unavailable-card"
-import type { RetryAttachment } from "@/components/admin/disclosures/use-attachment-retry"
+import {
+  type RetryAttachment,
+  useAttachmentRetry,
+} from "@/components/admin/disclosures/use-attachment-retry"
 import type { RetryOutcome } from "@/server/admin/disclosure-retry"
 import type { UnavailableAttachments } from "@/server/disclosures/disclosure-index"
 import { DisclosureKey } from "@/server/disclosures/key"
@@ -40,11 +43,29 @@ const C: Attachment = {
   lastError: "IDX answered 503",
 }
 
-const card = (unavailable: UnavailableAttachments) =>
-  renderAt("/", () => (
+// The card with the page's own retry.
+function Card({
+  unavailable,
+  inProgress = false,
+  retry,
+}: {
+  unavailable: UnavailableAttachments
+  inProgress?: boolean
+  retry: RetryAttachment
+}) {
+  return (
     <DisclosureUnavailableCard
       unavailable={unavailable}
-      inProgress={false}
+      inProgress={inProgress}
+      retry={useAttachmentRetry(retry)}
+    />
+  )
+}
+
+const card = (unavailable: UnavailableAttachments) =>
+  renderAt("/", () => (
+    <Card
+      unavailable={unavailable}
       retry={() => Promise.resolve({ stored: true })}
     />
   ))
@@ -117,7 +138,7 @@ const mount = async (
   const Page = () => {
     const loaded = useLoaderData({ strict: false }) as typeof served
     return (
-      <DisclosureUnavailableCard
+      <Card
         unavailable={loaded.unavailable}
         inProgress={inProgress}
         retry={retry}

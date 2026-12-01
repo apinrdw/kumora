@@ -150,6 +150,12 @@ function Detail({ detail }: { detail: DisclosureDayDetail }) {
           No run has listed this day yet.
         </p>
       )}
+      {detail.unlisted !== null && (
+        <p className="text-down text-[13px] leading-5 [overflow-wrap:anywhere]">
+          No run could list it since <Instant at={detail.unlisted.since} />:{" "}
+          {detail.unlisted.message}
+        </p>
+      )}
       <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1 text-[13px] leading-5">
         <Figure label="Disclosures">
           {Effect.runSync(plain(detail.disclosures))}
@@ -157,7 +163,14 @@ function Detail({ detail }: { detail: DisclosureDayDetail }) {
         <Figure label="Attachments stored">
           {Effect.runSync(plain(detail.stored))}
         </Figure>
-        <Figure label="Waiting">{Effect.runSync(plain(detail.waiting))}</Figure>
+        <Figure label="Waiting">
+          {Effect.runSync(plain(detail.waiting))}
+          {detail.stuck > 0 && (
+            <span className="text-down">
+              , {Effect.runSync(plain(detail.stuck))} stuck
+            </span>
+          )}
+        </Figure>
         <Figure label="Unavailable">
           {Effect.runSync(plain(detail.unavailable))}
         </Figure>

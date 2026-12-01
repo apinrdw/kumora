@@ -27,5 +27,6 @@ Sites:
 - `apps/dashboard/src/server/archive/run-import.ts`
 - `apps/dashboard/src/server/archive/runs.ts`
 - `apps/dashboard/src/server/admin/archive-access.ts`
+- `apps/dashboard/src/server/disclosures/stuck.ts`
 
 Source: apinrdw/kumora#659

@@ -6,8 +6,8 @@ import { type DateTime, Effect, Schema } from "effect"
 
 import type { PageRead } from "../archive/page-read.ts"
 import { decodeRows } from "../d1.ts"
-import { recentFromOn } from "./coverage.ts"
 import { daysRange, IN_RANGE } from "./days-range.ts"
+import { recentFromOn } from "./disclosure-day.ts"
 
 const RecentDayCounts = Schema.Struct({
   date: WibDate,

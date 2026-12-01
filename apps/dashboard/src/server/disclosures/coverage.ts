@@ -6,27 +6,29 @@ import { WibDate, wibDateAt } from "@workspace/relay"
 import type { DateTime } from "effect"
 import { Effect, Schema } from "effect"
 
-import { bothReads, mapRead } from "../archive/page-read.ts"
+import { bothReads, mapRead, type PageRead } from "../archive/page-read.ts"
 import {
   dayAfter,
-  dayBefore,
   FIRST_DISCLOSURE_DAY,
-  RECENT_DAYS,
+  recentFromOn,
 } from "./disclosure-day.ts"
 import {
   earliestDayRead,
   type ListedDay,
   listedDaysRead,
 } from "./disclosure-index.ts"
+import type { StuckDay } from "./stuck.ts"
 
 // complete: no run lists the day again. recent: a run listed it, and it is
 // in the last RECENT_DAYS, so every run lists it again. incomplete: a run
 // listed it, it is older than those, and it wasn't listed after it ended or
-// has attachments waiting. not-listed: no run has listed it yet.
+// has attachments waiting. stuck: something of it is (stuck.ts), whatever else
+// it would be. not-listed: no run has listed it yet.
 export const DisclosureCoverageState = Schema.Literals([
   "complete",
   "recent",
   "incomplete",
+  "stuck",
   "not-listed",
 ])
 export type DisclosureCoverageState = typeof DisclosureCoverageState.Type
@@ -36,6 +38,8 @@ const DisclosureCoverageDay = Schema.Struct({
   state: DisclosureCoverageState,
   // Its attachments waiting to be stored.
   waiting: Schema.Number,
+  // Those of them that are stuck.
+  stuck: Schema.Number,
 })
 type DisclosureCoverageDay = typeof DisclosureCoverageDay.Type
 
@@ -49,6 +53,7 @@ const DisclosureCoverage = Schema.Struct({
   complete: Schema.Number,
   recent: Schema.Number,
   incomplete: Schema.Number,
+  stuck: Schema.Number,
   notListed: Schema.Number,
   // The days older than the recent ones that aren't complete.
   backfillLeft: Schema.Number,
@@ -65,37 +70,54 @@ const DisclosureCoverage = Schema.Struct({
 export type DisclosureCoverage = typeof DisclosureCoverage.Type
 
 // The most bytes the coverage may take as JSON in the admin page's load: it
-// grows by a day's ~55 bytes a day, ~68 KB on 2026-11-26, so this holds
-// until about 2036. Its ArchiveDb read is a row a listed day too.
+// grows by a day's ~65 bytes a day, ~80 KB on 2026-12-01, so this holds
+// until about 2034. Its ArchiveDb read is a row a listed day too.
 export const MAX_COVERAGE_BYTES = 256 * 1024
-
-// The first of the RECENT_DAYS days to `today`.
-export const recentFromOn = Effect.fnUntraced(function* (today: WibDate) {
-  let day = today
-  for (let back = 1; back < RECENT_DAYS; back += 1) day = yield* dayBefore(day)
-  return day
-})
 
 // The state of `day`, from its row in the index, if a run has listed it.
 export const dayStateOf = Effect.fnUntraced(function* (
   day: WibDate,
   row: Pick<ListedDay, "complete_at"> | undefined,
-  recentFrom: WibDate
+  recentFrom: WibDate,
+  stuck: boolean
 ): Effect.fn.Return<DisclosureCoverageState> {
+  if (stuck) return "stuck"
   if (row === undefined) return "not-listed"
   if (day >= recentFrom) return "recent"
   return row.complete_at === null ? "incomplete" : "complete"
 })
 
+const coverageDay = Effect.fnUntraced(function* (
+  date: WibDate,
+  row: ListedDay | undefined,
+  stuck: StuckDay | undefined,
+  recentFrom: WibDate
+): Effect.fn.Return<DisclosureCoverageDay> {
+  return {
+    date,
+    state: yield* dayStateOf(date, row, recentFrom, stuck !== undefined),
+    waiting: row?.waiting ?? 0,
+    stuck: stuck?.attachments?.total ?? 0,
+  }
+})
+
 const coverageOf = Effect.fnUntraced(function* (
   listed: ReadonlyArray<ListedDay>,
   earliestDay: WibDate | null,
+  stuckDays: ReadonlyArray<StuckDay>,
   now: DateTime.DateTime
 ) {
   const today = yield* wibDateAt(now)
   const recentFrom = yield* recentFromOn(today)
   const byDay = new Map(listed.map((row) => [row.day, row]))
-  const counts = { complete: 0, recent: 0, incomplete: 0, notListed: 0 }
+  const stuckOn = new Map(stuckDays.map((stuck) => [stuck.day, stuck]))
+  const counts = {
+    complete: 0,
+    recent: 0,
+    incomplete: 0,
+    stuck: 0,
+    notListed: 0,
+  }
   let backfillLeft = 0
   const months = new Map<string, Array<DisclosureCoverageDay | null>>()
   for (
@@ -103,16 +125,16 @@ const coverageOf = Effect.fnUntraced(function* (
     date <= today;
     date = yield* dayAfter(date)
   ) {
-    const row = byDay.get(date)
-    const state = yield* dayStateOf(date, row, recentFrom)
-    counts[state === "not-listed" ? "notListed" : state] += 1
-    if (date < recentFrom && state !== "complete") backfillLeft += 1
-    const days = months.get(date.slice(0, 7)) ?? []
-    days[Number(date.slice(8, 10)) - 1] = {
+    const day = yield* coverageDay(
       date,
-      state,
-      waiting: row?.waiting ?? 0,
-    }
+      byDay.get(date),
+      stuckOn.get(date),
+      recentFrom
+    )
+    counts[day.state === "not-listed" ? "notListed" : day.state] += 1
+    if (date < recentFrom && day.state !== "complete") backfillLeft += 1
+    const days = months.get(date.slice(0, 7)) ?? []
+    days[Number(date.slice(8, 10)) - 1] = day
     months.set(date.slice(0, 7), days)
   }
   return DisclosureCoverage.make({
@@ -129,8 +151,16 @@ const coverageOf = Effect.fnUntraced(function* (
 })
 
 // The coverage up to `now`'s day in WIB, as a part of the admin page's read.
-export const disclosureCoverage = (now: DateTime.DateTime) =>
+// `stuck` is the part that reads the stuck days.
+export const disclosureCoverage = <E, R>(
+  now: DateTime.DateTime,
+  stuck: PageRead<ReadonlyArray<StuckDay>, E, R>
+) =>
   mapRead(
-    bothReads(listedDaysRead(FIRST_DISCLOSURE_DAY), earliestDayRead),
-    ([listed, earliest]) => coverageOf(listed, earliest, now)
+    bothReads(
+      bothReads(listedDaysRead(FIRST_DISCLOSURE_DAY), earliestDayRead),
+      stuck
+    ),
+    ([[listed, earliest], stuckDays]) =>
+      coverageOf(listed, earliest, stuckDays, now)
   )

@@ -25,10 +25,16 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 const text = (html: string) =>
   html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ")
 
-const day = (date: string, state: DisclosureCoverageState, waiting = 0) => ({
+const day = (
+  date: string,
+  state: DisclosureCoverageState,
+  waiting = 0,
+  stuck = 0
+) => ({
   date: WibDate.make(date),
   state,
   waiting,
+  stuck,
 })
 
 const JULY: DisclosureCoverage = {
@@ -37,6 +43,7 @@ const JULY: DisclosureCoverage = {
   complete: 1,
   recent: 0,
   incomplete: 1,
+  stuck: 0,
   notListed: 1,
   backfillLeft: 2,
   months: [
@@ -60,6 +67,7 @@ const TWO_YEARS: DisclosureCoverage = {
   complete: 2,
   recent: 1,
   incomplete: 1,
+  stuck: 0,
   notListed: 2,
   backfillLeft: 2,
   months: [
@@ -85,6 +93,8 @@ const DETAIL: DisclosureDayDetail = {
   disclosures: 120,
   stored: 240,
   waiting: 3,
+  stuck: 0,
+  unlisted: null,
   unavailable: 1,
   listedAt: "2025-12-03T20:00:00.000Z",
   completeAt: null,
@@ -161,7 +171,13 @@ describe("the disclosure coverage", () => {
   test("names each state in its legend, read without JavaScript", async () => {
     const legend =
       /aria-label="Legend".*?<\/ul>/s.exec(await html(JULY))?.[0] ?? ""
-    for (const state of ["Complete", "Recent", "Incomplete", "Not yet listed"])
+    for (const state of [
+      "Complete",
+      "Recent",
+      "Incomplete",
+      "Stuck",
+      "Not yet listed",
+    ])
       expect(text(legend)).toContain(state)
   })
 
@@ -262,6 +278,56 @@ describe("the months of every disclosure day", () => {
     expect(cell(/^January 2026/).text).toBe("Jan 0/2")
   })
 
+  test("name a stuck day, and count it first", async () => {
+    const stuck = {
+      ...TWO_YEARS,
+      stuck: 1,
+      months: [
+        {
+          month: "2025-12",
+          days: [
+            day("2025-12-01", "complete"),
+            day("2025-12-02", "stuck", 3, 2),
+            day("2025-12-03", "incomplete", 2),
+          ],
+        },
+      ],
+    } satisfies DisclosureCoverage
+    await mount(answer, undefined, stuck)
+    expect(container.textContent).toContain(
+      "2 days complete, 1 recent, 1 stuck, 1 incomplete, 2 not yet listed."
+    )
+    await press("December 2025: 1 of 3 days complete, 1 stuck, 1 incomplete")
+    expect(
+      cell(/^2 December 2025: Stuck \(3 attachments wait, 2 stuck\)$/).states
+    ).toEqual(["stuck"])
+  })
+
+  test("open a stuck day to what is stuck of it", async () => {
+    await mount(
+      () =>
+        Effect.succeed({
+          ...DETAIL,
+          state: "stuck",
+          stuck: 2,
+          unlisted: {
+            since: "2025-12-20T03:00:00.000Z",
+            last: "2026-01-01T03:00:00.000Z",
+            message: "IDX answered 500",
+          },
+        }),
+      undefined,
+      TWO_YEARS
+    )
+    await press(/^December 2025/)
+    await press(/^3 December 2025/)
+    const detail = text(region("3 December 2025")?.innerHTML ?? "")
+    expect(detail).toMatch(
+      /Stuck\s+No run could list it since Dec 20, 2025, 10:00 WIB: IDX answered 500/
+    )
+    expect(detail).toMatch(/Waiting 3 , 2 stuck/)
+  })
+
   test("show a complete month's days alone", async () => {
     await mount(answer, undefined, {
       ...TWO_YEARS,
@@ -321,6 +387,12 @@ describe("the months of every disclosure day", () => {
       ["complete", "not-listed"],
       "recent",
       "1/2",
+    ],
+    [
+      "a stuck day among the others",
+      ["complete", "incomplete", "stuck", "recent"],
+      "stuck",
+      "1/4",
     ],
   ])("are marked by their worst day: %s", async (_, states, worst, figures) => {
     await mount(answer, undefined, {

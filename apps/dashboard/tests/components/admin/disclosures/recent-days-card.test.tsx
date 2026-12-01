@@ -21,10 +21,16 @@ import { renderAt } from "../../../support/render-at.tsx"
 // React's `act` warns outside a test environment that declares itself.
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 
-const day = (date: string, state: DisclosureCoverageState, waiting = 0) => ({
+const day = (
+  date: string,
+  state: DisclosureCoverageState,
+  waiting = 0,
+  stuck = 0
+) => ({
   date: WibDate.make(date),
   state,
   waiting,
+  stuck,
 })
 
 // 1 December 2026 in WIB, the recent days from 25 November.
@@ -34,6 +40,7 @@ const COVERAGE: DisclosureCoverage = {
   complete: 0,
   recent: 5,
   incomplete: 1,
+  stuck: 0,
   notListed: 2,
   backfillLeft: 1,
   months: [
@@ -96,6 +103,8 @@ const DETAIL: DisclosureDayDetail = {
   disclosures: 1204,
   stored: 2410,
   waiting: 0,
+  stuck: 0,
+  unlisted: null,
   unavailable: 0,
   listedAt: "2026-12-01T03:15:00.000Z",
   completeAt: null,
@@ -113,14 +122,16 @@ const card = (
     days = DAYS,
     runs = RUNS,
     readAt = READ_AT,
+    coverage = COVERAGE,
   }: {
+    readonly coverage?: DisclosureCoverage
     readonly days?: ReadonlyArray<RecentDayCounts>
     readonly runs?: ReadonlyArray<DisclosureRunSummary>
     readonly readAt?: string
   } = {}
 ) => (
   <DisclosureRecentDaysCard
-    coverage={COVERAGE}
+    coverage={coverage}
     days={days}
     runs={runs}
     readAt={readAt}
@@ -174,6 +185,25 @@ describe("the last 7 days", () => {
       "Thu, Nov 26, 26 November 2026: Recent, 0 disclosures, 0 attachments stored, none waiting. No runs",
       "Wed, Nov 25, 25 November 2026: Recent, 0 disclosures, 0 attachments stored, none waiting. No runs",
     ])
+  })
+
+  test("say how many of a day's attachments are stuck", async () => {
+    await mount(answer, {
+      coverage: {
+        ...COVERAGE,
+        months: [
+          { month: "2026-12", days: [day("2026-12-01", "stuck", 3, 2)] },
+        ],
+      },
+    })
+    const today = row(/^Today/)
+    expect(today.getAttribute("aria-label")).toContain(
+      "Stuck, 120 disclosures, 240 attachments stored, 3 waiting, 2 stuck."
+    )
+    expect(today.textContent).toContain("2 stuck")
+    expect(
+      today.querySelector("[data-state]")?.getAttribute("data-state")
+    ).toBe("stuck")
   })
 
   test("show a dash, not 0, for a day no run has listed", async () => {

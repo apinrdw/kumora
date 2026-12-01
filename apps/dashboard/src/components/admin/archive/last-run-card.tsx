@@ -143,8 +143,7 @@ function Schedule({ schedule }: { schedule: ArchiveSchedule }) {
     <p className="text-secondary-text flex items-center gap-2 text-[13px] leading-5">
       <IconClock aria-hidden className="size-4 shrink-0" stroke={1.75} />
       <span>
-        Production runs{" "}
-        {"every" in schedule ? schedule.every : `at ${schedule.times}`}. Next:{" "}
+        Production runs at {schedule.times}. Next:{" "}
         {Effect.runSync(dateTime(schedule.nextRun))}.
       </span>
     </p>
@@ -216,11 +215,12 @@ export interface RunStat {
   readonly tone?: "warning" | "down"
 }
 
-// When Production's cron runs: at set times, as "13:00 and 20:00 WIB", or
-// every so often, as "every 15 minutes". `nextRun` is an ISO instant.
-export type ArchiveSchedule =
-  | { readonly times: string; readonly nextRun: string }
-  | { readonly every: string; readonly nextRun: string }
+// When Production's cron runs, as "13:00 and 20:00 WIB". `nextRun` is an ISO
+// instant.
+export interface ArchiveSchedule {
+  readonly times: string
+  readonly nextRun: string
+}
 
 /** How an archive's last run is framed: its own card, or a ledger row. */
 export type RunFrame = "card" | "row"

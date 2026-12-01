@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest"
 import { WibDate } from "@workspace/relay"
-import { Conflict, Unauthorized } from "@workspace/server"
+import { Conflict, Unauthorized, WorkerEnv } from "@workspace/server"
 import { Effect, Layer } from "effect"
 import { HttpClient } from "effect/http"
 import { TestClock } from "effect/testing"
@@ -120,6 +120,9 @@ const archive = () => {
     mails: auth.mails,
     layer: Layer.mergeAll(
       auth.layer,
+      Layer.succeed(WorkerEnv)({
+        STAGE_KIND: "preview",
+      } as unknown as WorkerEnv["Service"]),
       bucket.layer,
       db.layer,
       workflow.layer,

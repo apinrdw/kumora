@@ -1,0 +1,212 @@
+// What is stuck of each disclosure day (GLOSSARY.md): its attachments that
+// failed to be downloaded or stored for STUCK_AFTER and still wait, and, of an
+// older day, its listing (spec apinrdw/kumora#854, "Disclosure status").
+import { WibDate, wibDateAt, wibDayStart } from "@workspace/relay"
+import { DateTime, Duration, Effect, Schema, Struct } from "effect"
+
+import type { PageRead, Rows } from "../archive/page-read.ts"
+import { kindParams, OF_KIND } from "../archive/run-rows.ts"
+import { importedKind } from "../archive/run-import.ts"
+import { decodeRows, type Statement } from "../d1.ts"
+import { recentFromOn, UNAVAILABLE_AFTER } from "./disclosure-day.ts"
+import { FIRST_FAILURE, WAITING } from "./disclosure-index.ts"
+import { DisclosureKey } from "./key.ts"
+import { DISCLOSURE_RUNS } from "./runs.ts"
+
+// How long a failure lasts before what failed is stuck.
+const STUCK_AFTER = Duration.hours(24)
+
+// The most days whose listing is stuck that a read answers, newest first. A
+// run names at most the 31 older days it takes up.
+const MAX_UNLISTED_DAYS = 50
+
+// The most stuck attachments a page names: of each day, and in all. Their
+// days count them all.
+const MAX_DAY_PATHS = 5
+const MAX_STUCK_PATHS = 50
+
+// The most bytes they may take as JSON in the admin page's load, with their
+// days: each attachment's key, path and both errors at their longest, ~2,750
+// bytes, ~140 KB in all.
+export const MAX_STUCK_BYTES = 256 * 1024
+
+const StuckAttachment = Schema.Struct({
+  day: WibDate,
+  disclosure: DisclosureKey,
+  path: Schema.String,
+  // The last failure's message of each kind; null without one.
+  lastError: Schema.NullOr(Schema.String),
+  storageError: Schema.NullOr(Schema.String),
+})
+export type StuckAttachment = typeof StuckAttachment.Type
+
+const StuckAttachments = Schema.Struct({
+  day: WibDate,
+  total: Schema.Number,
+  // ISO instants: the first failure of any of them, and the first download
+  // that failed for STUCK_AFTER, null without one.
+  since: Schema.String,
+  downloadSince: Schema.NullOr(Schema.String),
+  // Those whose download failed for STUCK_AFTER.
+  downloads: Schema.Number,
+})
+
+// When runs couldn't list a day.
+export const UnlistedSince = Schema.Struct({
+  // ISO instants: the starts of the first and the last run that named it.
+  since: Schema.String,
+  last: Schema.String,
+  // The last run's message.
+  message: Schema.String,
+})
+
+const UnlistedDay = UnlistedSince.mapFields(Struct.assign({ day: WibDate }))
+
+export interface StuckDay {
+  readonly day: WibDate
+  readonly attachments: {
+    readonly total: number
+    readonly downloads: number
+    // ISO instants: the first failure, and when the first stuck download may
+    // become unavailable; null without a stuck download.
+    readonly since: string
+    readonly unavailableFrom: string | null
+  } | null
+  readonly unlisted: typeof UnlistedSince.Type | null
+}
+
+const stuckBefore = (now: DateTime.DateTime) =>
+  DateTime.formatIso(DateTime.subtractDuration(now, STUCK_AFTER))
+
+// The waiting attachments that failed first at `?1` or before. Every read of
+// them names the index of the waiting ones: a few thousand rows at most, as a
+// run takes up no older day past its budget, where SQLite might choose to
+// scan the ~600k others.
+const FROM_STUCK =
+  "FROM disclosure_attachment INDEXED BY disclosure_attachment_waiting " +
+  `WHERE ${WAITING} AND (first_failed_at <= ?1 OR storage_first_failed_at <= ?1)`
+
+const attachmentsStatement = (before: string): Statement => ({
+  sql:
+    `SELECT day, COUNT(*) AS total, MIN(${FIRST_FAILURE}) AS since, ` +
+    "MIN(first_failed_at) FILTER (WHERE first_failed_at <= ?1) AS downloadSince, " +
+    "COUNT(*) FILTER (WHERE first_failed_at <= ?1) AS downloads " +
+    `${FROM_STUCK} GROUP BY day`,
+  params: [before],
+})
+
+// The older days that the runs of the recent days named as not listed, the
+// first and the last of them STUCK_AFTER apart or more, since a run last
+// listed the day. Only the runs the run log reads, about 670, so a day named
+// by older runs alone isn't known as stuck. The day and message of each are
+// cut in ArchiveDb.
+// Decision: ArchiveDb is the source of truth for runs
+// (apps/dashboard/docs/adr/0128-archivedb-is-the-source-of-truth-for-runs.md)
+const unlistedStatement = (
+  recentFrom: WibDate,
+  sinceMs: number
+): Statement => ({
+  sql:
+    "WITH named AS (SELECT u.value ->> 'day' AS day, " +
+    "u.value ->> 'message' AS message, started_at AS ms, " +
+    "record ->> 'startedAt' AS at FROM run, " +
+    `json_each(record, '$.unlistedDays') AS u WHERE ${OF_KIND} ` +
+    "AND started_at >= ?3), " +
+    "since AS (SELECT n.*, MIN(n.ms) OVER (PARTITION BY n.day) AS firstMs, " +
+    "MIN(n.at) OVER (PARTITION BY n.day) AS since FROM named AS n " +
+    "LEFT JOIN disclosure_day AS d ON d.day = n.day " +
+    "WHERE n.day < ?4 AND (d.listed_at IS NULL OR n.at > d.listed_at)) " +
+    // With MAX alone, SQLite takes the other columns from its row.
+    "SELECT day, since, at AS last, message, MAX(ms) AS lastMs FROM since " +
+    "GROUP BY day HAVING lastMs - firstMs >= ?5 ORDER BY day DESC LIMIT ?6",
+  params: [
+    ...kindParams(DISCLOSURE_RUNS),
+    sinceMs,
+    recentFrom,
+    Duration.toMillis(STUCK_AFTER),
+    MAX_UNLISTED_DAYS,
+  ],
+})
+
+const decodeAttachments = decodeRows(StuckAttachments)
+const decodeUnlisted = decodeRows(UnlistedDay)
+const decodePaths = decodeRows(StuckAttachment)
+
+const attachmentsOf = Effect.fnUntraced(function* ({
+  total,
+  downloads,
+  since,
+  downloadSince,
+}: typeof StuckAttachments.Type) {
+  return {
+    total,
+    downloads,
+    since,
+    unavailableFrom:
+      downloadSince === null
+        ? null
+        : DateTime.formatIso(
+            DateTime.addDuration(
+              DateTime.makeUnsafe(downloadSince),
+              UNAVAILABLE_AFTER
+            )
+          ),
+  }
+})
+
+const stuckDaysOf = Effect.fnUntraced(function* (
+  attachmentRows: Rows,
+  unlistedRows: Rows
+) {
+  const days = new Map<WibDate, StuckDay>()
+  for (const { day, ...row } of yield* decodeAttachments(attachmentRows))
+    days.set(day, {
+      day,
+      attachments: yield* attachmentsOf({ day, ...row }),
+      unlisted: null,
+    })
+  for (const { day, since, last, message } of yield* decodeUnlisted(
+    unlistedRows
+  ))
+    days.set(day, {
+      day,
+      attachments: days.get(day)?.attachments ?? null,
+      unlisted: { since, last, message },
+    })
+  return [...days.values()].sort((a, b) => (a.day < b.day ? 1 : -1))
+})
+
+// The days with anything stuck at `now`, newest first, as a part of a read.
+export const stuckDays = Effect.fnUntraced(function* (now: DateTime.Utc) {
+  const recentFrom = yield* recentFromOn(yield* wibDateAt(now))
+  const sinceMs = DateTime.toEpochMillis(yield* wibDayStart(recentFrom))
+  return {
+    kinds: [importedKind(DISCLOSURE_RUNS)],
+    statements: [
+      attachmentsStatement(stuckBefore(now)),
+      unlistedStatement(recentFrom, sinceMs),
+    ],
+    read: ([attachments = [], unlisted = []]: ReadonlyArray<Rows>) =>
+      stuckDaysOf(attachments, unlisted),
+  }
+})
+
+// The stuck attachments the admin page names: of the newest days, those that
+// failed first.
+export const stuckPaths = (now: DateTime.Utc) =>
+  ({
+    kinds: [],
+    statements: [
+      {
+        sql:
+          "SELECT day, disclosure, path, lastError, storageError FROM (" +
+          "SELECT day, disclosure_key AS disclosure, path, " +
+          "last_error AS lastError, storage_error AS storageError, " +
+          `ROW_NUMBER() OVER (PARTITION BY day ORDER BY ${FIRST_FAILURE}, ` +
+          `disclosure_key, path) AS nth ${FROM_STUCK}) ` +
+          "WHERE nth <= ?2 ORDER BY day DESC, nth LIMIT ?3",
+        params: [stuckBefore(now), MAX_DAY_PATHS, MAX_STUCK_PATHS],
+      },
+    ],
+    read: ([rows = []]) => decodePaths(rows),
+  }) satisfies PageRead<ReadonlyArray<StuckAttachment>>

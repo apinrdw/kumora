@@ -1,5 +1,5 @@
-// What the unavailable list's Try again does: one try of an attachment at a
-// time, what each row says of its last, and what is announced.
+// What the page's Try again buttons do: one try of an attachment at a time,
+// what is said of its last, and what is announced.
 import { useRouter } from "@tanstack/react-router"
 import { clientRuntime } from "@workspace/client"
 import { loadServerFn } from "@workspace/server/loader"
@@ -82,9 +82,9 @@ const tryAgain = Effect.fnUntraced(function* (
 })
 
 /**
- * Trying attachments again through `retry`: each row's try, what is
- * announced, and what a row's button starts. A row under way starts no
- * second try.
+ * Trying attachments again through `retry`: each one's try, what is
+ * announced, and what its buttons start. One under way starts no second try,
+ * whichever button is pressed.
  */
 export function useAttachmentRetry(retry: RetryAttachment) {
   const router = useRouter()
@@ -113,3 +113,5 @@ export function useAttachmentRetry(retry: RetryAttachment) {
   }
   return { tries, announced, start }
 }
+
+export type AttachmentRetry = ReturnType<typeof useAttachmentRetry>

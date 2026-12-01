@@ -153,6 +153,10 @@ function Figures({ counts }: { counts: RecentDay["counts"] }) {
             <Figure unit="waiting" className="text-muted-foreground">
               None
             </Figure>
+          ) : counts.stuck > 0 ? (
+            <span className="num text-down whitespace-nowrap @min-[30rem]:text-right">
+              {Effect.runSync(plain(counts.stuck))} stuck
+            </span>
           ) : (
             <Figure unit="waiting" className="text-warning">
               {Effect.runSync(plain(counts.waiting))}

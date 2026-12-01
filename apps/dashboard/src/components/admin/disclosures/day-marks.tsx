@@ -5,8 +5,8 @@ import { cn } from "@workspace/ui/lib/utils"
 import type { DisclosureCoverageState } from "@/server/disclosures/coverage"
 
 // `className` is its mark's and `cell` the ground of a month marked by it.
-// The marks are a filled square, a ring, half a square and an empty dashed
-// square.
+// The marks are a filled square, a ring, half a square, a diamond and an empty
+// dashed square.
 export const DAY_STATE = {
   complete: {
     label: "Complete",
@@ -23,6 +23,11 @@ export const DAY_STATE = {
     className:
       "rounded-[2px] border-warning bg-[linear-gradient(135deg,transparent_50%,var(--semantic-warning)_50%)]",
     cell: "border-warning/40 bg-warning/10",
+  },
+  stuck: {
+    label: "Stuck",
+    className: "scale-90 rotate-45 rounded-none border-down bg-down",
+    cell: "border-down/50 bg-down/15",
   },
   "not-listed": {
     label: "Not yet listed",
