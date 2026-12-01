@@ -5,9 +5,10 @@
 // a detail panel makes each mark a button that selects its month.
 import type { IconCheck } from "@tabler/icons-react"
 import { cn } from "@workspace/ui/lib/utils"
-import { type ReactNode, useState } from "react"
+import type { ReactNode } from "react"
 
 import {
+  type GridViewState,
   MonthFoldButton,
   RECENT_MONTHS,
   useMonthFold,
@@ -128,6 +129,7 @@ function MarkTable<Cell>({
   describe,
   detail,
   empty,
+  view: given,
 }: {
   title: ReactNode
   label: string
@@ -146,16 +148,15 @@ function MarkTable<Cell>({
   describe?: (cell: Cell) => string
   detail?: (cell: Cell, name: string) => ReactNode
   empty?: string
+  view?: GridViewState
 }) {
-  // Selected by position (row, cell index), not by the cell's value, so a
-  // cell stays selected when the page reloads its data.
-  const [selected, setSelected] = useState<{ row: string; index: number }>()
-  const { shown, hold, fold } = useMonthFold(rows)
+  const { shown, view, onView, fold } = useMonthFold(rows, given)
+  const { selected } = view
   // Among the rows shown: a selected cell that folds hides its detail with
   // it, and unfolding brings both back.
   const selectedRow = shown.find(({ key }) => key === selected?.row)
   const selectedCell =
-    selected === undefined ? null : (selectedRow?.cells[selected.index] ?? null)
+    selected === null ? null : (selectedRow?.cells[selected.index] ?? null)
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <h3 className="text-[15px] leading-6 font-semibold">{title}</h3>
@@ -216,12 +217,15 @@ function MarkTable<Cell>({
                               style={style}
                               label={tooltip}
                               pressed={pressed}
-                              onToggle={() => {
-                                hold(key)
-                                setSelected(
-                                  pressed ? undefined : { row: key, index: i }
-                                )
-                              }}
+                              onToggle={() =>
+                                onView({
+                                  ...view,
+                                  held: key,
+                                  selected: pressed
+                                    ? null
+                                    : { row: key, index: i },
+                                })
+                              }
                             />
                           ))}
                       </td>
@@ -235,7 +239,7 @@ function MarkTable<Cell>({
       )}
       <MonthFoldButton fold={fold} />
       {detail !== undefined &&
-        selected !== undefined &&
+        selected !== null &&
         selectedCell !== null &&
         detail(selectedCell, selectedRow?.name(selected.index) ?? "")}
     </div>
@@ -250,7 +254,8 @@ function MarkTable<Cell>({
  * With `detail`, clicking or tapping a month selects it, nothing at first,
  * and `detail` renders the selected month, named like `August 2026`, under
  * the grid. With no years, `empty` shows under the title instead of the
- * grid.
+ * grid. What is selected and unfolded is the grid's own unless it is given a
+ * `view`.
  */
 export function MonthGrid<Month>({
   years,
@@ -268,6 +273,7 @@ export function MonthGrid<Month>({
   describe?: (month: Month) => string
   detail?: (month: Month, name: string) => ReactNode
   empty?: string
+  view?: GridViewState
 }) {
   return (
     <MarkTable
@@ -311,6 +317,7 @@ export function DayGrid<Day>({
   describe?: (day: Day) => string
   detail?: (day: Day, name: string) => ReactNode
   empty?: string
+  view?: GridViewState
 }) {
   return (
     <MarkTable

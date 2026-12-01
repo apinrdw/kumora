@@ -125,6 +125,19 @@ const parseCoverageMark = (page: Page, kind: string, name: RegExp) =>
     .getByRole("table", { name: `${kind} parse coverage` })
     .getByRole("button", { name })
 
+// What scrolls sideways: the page, or any part of it that can.
+const sidewaysScrollers = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll("*")]
+      .filter(
+        (element) =>
+          element.scrollWidth > element.clientWidth + 1 &&
+          (element === document.documentElement ||
+            /auto|scroll/.test(getComputedStyle(element).overflowX))
+      )
+      .map((element) => element.outerHTML.slice(0, 120))
+  )
+
 // Presses the kind's Parse now, the first on this stage, and waits for the
 // run to end Complete.
 const parseFirst = async (page: Page, kind: string) => {
@@ -713,6 +726,116 @@ test.describe.serial("an admin's report kinds and parse runs", () => {
         name: `${ABOVE_1} parse coverage`,
       })
     ).toBeVisible()
+  })
+
+  test("a 5120 px window has three panes, and keeps what is open when it narrows to one column", async ({
+    page,
+  }) => {
+    const failed = runAgo(2000, {
+      outcome: "failed",
+      reportsAdded: 0,
+      newVersions: 0,
+      error: FAILED.error,
+    })
+    await seedRun(failed)
+    await page.setViewportSize({ width: 5120, height: 1440 })
+    await page.goto(SHAREHOLDING)
+    const kinds = page.getByRole("region", { name: "Report kinds" })
+    const coverage = page.getByRole("region", { name: "Parse coverage" })
+    const log = page.getByRole("region", { name: "Day log" })
+    const grid = (kind: string) =>
+      page.getByRole("table", { name: `${kind} parse coverage` })
+    const footer = page.getByText(/^The archive holds \d+ reports/)
+
+    // Side by side, every grid open in the middle one.
+    await expect(kinds.locator("button[aria-expanded]")).toHaveCount(0)
+    const lefts: Array<number> = []
+    for (const pane of [kinds, coverage, log]) {
+      const box = await pane.boundingBox()
+      lefts.push(box?.x ?? 0)
+      expect(box?.width ?? 0).toBeGreaterThan(1200)
+    }
+    expect(lefts).toEqual([...lefts].sort((a, b) => a - b))
+    expect(new Set(lefts).size).toBe(3)
+    for (const kind of [ABOVE_5, ABOVE_1, INVESTOR_TYPE, CLASSIFICATION]) {
+      await expect(grid(kind)).toHaveCount(1)
+      await expect(coverage.locator(grid(kind))).toBeVisible()
+      await expect(kinds.getByRole("heading", { name: kind })).toBeVisible()
+    }
+    await expect(page.getByRole("list", { name: "Legend" })).toHaveCount(1)
+    expect((await footer.boundingBox())?.x).toBe(lefts[0])
+    expect(await sidewaysScrollers(page)).toEqual([])
+
+    // The tab order follows the panes.
+    await jobRow(page, "Sectors").getByRole("button").last().focus()
+    await page.keyboard.press("Tab")
+    await expect(grid(ABOVE_5).getByRole("button").first()).toBeFocused()
+    await grid(CLASSIFICATION).getByRole("button").last().focus()
+    await page.keyboard.press("Tab")
+    await expect(log.getByRole("button", { name: "All" })).toBeFocused()
+
+    // An opened cell and an opened run.
+    await grid(ABOVE_1)
+      .getByRole("button", { name: /^April 2026: / })
+      .click()
+    const cellDetail = page.getByRole("region", {
+      name: `${ABOVE_1} month detail`,
+    })
+    await expect(coverage.locator(cellDetail)).toBeVisible()
+    await log.getByRole("button", { name: "Not complete" }).click()
+    await log
+      .getByRole("button")
+      .filter({ has: page.locator(`time[datetime="${failed.startedAt}"]`) })
+      .press("Enter")
+    const runDetail = log.getByRole("region", {
+      name: `Archive run ${failed.id} detail`,
+    })
+    await expect(runDetail).toContainText(`${FAILED.error}`)
+    expect(await sidewaysScrollers(page)).toEqual([])
+
+    // The panes start at 180rem of the page's own width (panes.tsx).
+    const outside = await page
+      .getByRole("main")
+      .evaluate(
+        (main) =>
+          window.innerWidth -
+          main.clientWidth +
+          parseFloat(getComputedStyle(main).paddingLeft) * 2
+      )
+    const keepsWhatIsOpen = async () => {
+      await expect(cellDetail).toHaveCount(1)
+      await expect(cellDetail).toBeVisible()
+      await expect(runDetail).toBeVisible()
+      await expect(
+        log.getByRole("button", { name: "Not complete" })
+      ).toHaveAttribute("aria-pressed", "true")
+    }
+    await page.setViewportSize({ width: 2880 + outside, height: 1440 })
+    await expect(coverage).toBeVisible()
+    expect(await sidewaysScrollers(page)).toEqual([])
+    await keepsWhatIsOpen()
+    for (const width of [2879 + outside, 2560, 1440, 1024]) {
+      await page.setViewportSize({ width, height: 1440 })
+      await expect(coverage).toHaveCount(0)
+      await keepsWhatIsOpen()
+      await expect(jobRow(page, ABOVE_1).locator(cellDetail)).toBeVisible()
+      await expect(
+        jobRow(page, ABOVE_1).getByRole("button", {
+          name: ABOVE_1,
+          exact: true,
+        })
+      ).toHaveAttribute("aria-expanded", "true")
+      await expect(grid(ABOVE_5)).toHaveCount(0)
+      const [above, below] = [
+        await log.boundingBox(),
+        await footer.boundingBox(),
+      ]
+      expect(below?.y).toBeGreaterThan((above?.y ?? 0) + (above?.height ?? 0))
+      expect(await sidewaysScrollers(page)).toEqual([])
+    }
+    await page.setViewportSize({ width: 5120, height: 1440 })
+    await expect(coverage.locator(cellDetail)).toBeVisible()
+    await keepsWhatIsOpen()
   })
 
   test("a phone stacks each row under its labels with no sideways scroll", async ({

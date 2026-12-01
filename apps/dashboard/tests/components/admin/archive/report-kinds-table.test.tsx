@@ -11,6 +11,7 @@ import { act, useState } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, expect, test } from "vitest"
 
+import { useKindGrids } from "@/components/admin/archive/kind-grids"
 import {
   ReportKindsTable,
   type ReportKindRowProps,
@@ -206,12 +207,18 @@ function Page() {
     LONG,
     YEARS,
   ])
+  const grids = useKindGrids()
   return (
     <>
       <button type="button" onClick={() => setKinds(RELOADED)}>
         Reload
       </button>
-      <ReportKindsTable kinds={kinds} now="2026-11-14T14:00:48.000Z" />
+      <ReportKindsTable
+        kinds={kinds}
+        now="2026-11-14T14:00:48.000Z"
+        grids={grids}
+        three={false}
+      />
     </>
   )
 }
@@ -394,4 +401,14 @@ test("a row's grid starts with the newest, and a daily one folds old parsed mont
   )
   await press(button(row(LONG.grid.title), "Show earlier months (1)"))
   expect(headers(LONG.grid.title)).toContain("Feb 2026")
+})
+
+test("closing a row forgets its selected cell", async () => {
+  await press(trigger("Holders above 1%"))
+  await press(button(row("Holders above 1%"), "September 2026"))
+  await press(trigger("Holders above 1%"))
+  await press(trigger("Holders above 1%"))
+  expect(
+    row("Holders above 1%").querySelector('[aria-label$="month detail"]')
+  ).toBeNull()
 })
