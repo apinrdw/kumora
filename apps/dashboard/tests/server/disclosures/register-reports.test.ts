@@ -270,11 +270,12 @@ describe("the backfill of versions stored without fields", () => {
         yield* run()
         forgetFields()
 
-        yield* run()
+        // Each run's record says how many it filled.
+        assert.strictEqual((yield* run()).fieldsFilled, FIELDS_PER_RUN)
         assert.strictEqual((yield* reports()).length, FIELDS_PER_RUN)
 
         bucket.gets.length = 0
-        yield* run()
+        assert.strictEqual((yield* run()).fieldsFilled, 3)
         assert.strictEqual((yield* reports()).length, FIELDS_PER_RUN + 3)
         // It reads only those left.
         assert.strictEqual(bucket.gets.length, 3)
@@ -376,6 +377,7 @@ describe("the backfill of versions stored without fields", () => {
       const result = yield* run()
 
       assert.strictEqual(result.outcome, "complete")
+      assert.strictEqual(result.fieldsFilled, 1)
       assert.deepStrictEqual(yield* reports(), [listed(REPORT)])
 
       bucket.failGet = undefined

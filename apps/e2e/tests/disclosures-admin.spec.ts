@@ -14,6 +14,8 @@ import {
   type SeededDisclosureRun,
   seedUnavailableAttachment,
 } from "../support/disclosures"
+import { seedRegisterReportReads } from "../support/holdings"
+import { seedRunRow } from "../support/runs"
 
 // In order, on one worker: the status is of the whole archive, which the other
 // tests seed days and runs into. Not serial, so a failure skips nothing.
@@ -32,6 +34,7 @@ const COMPLETE: SeededDisclosureRun = {
   days: ["2026-11-26", "2026-11-25"],
   backfillDays: [],
   unlistedDays: [],
+  fieldsFilled: 250,
   versionsAdded: 380,
   entriesSkipped: 0,
   skipped: [],
@@ -1031,6 +1034,7 @@ test.describe("an admin's disclosure run history", () => {
       await expect(detail.getByRole("alert")).toHaveCount(0, { timeout: 500 })
     }).toPass()
     await expect(detail).toContainText("An admin")
+    await expect(detail).toContainText(/Fields filled\s*250/)
     await expect(detail).toContainText(/Versions added\s*4,321/)
     await expect(detail).toContainText(/Attachments stored\s*612/)
     await expect(detail).toContainText(/Attachments waiting\s*1/)
@@ -1149,6 +1153,8 @@ test.describe("an admin's disclosure run history", () => {
       page.getByRole("region", { name, exact: true })
     const backfill = region("Backfill")
     const recent = region("Last 7 days")
+    const jobs = region("Other jobs")
+    const reports = region("Register reports by month")
     const months = region("All days")
     const unavailable = unavailableList(page)
     const main = page.getByRole("main")
@@ -1265,7 +1271,15 @@ test.describe("an admin's disclosure run history", () => {
     for (const width of [4803, 3840, 2560, 1440, 1024, 390]) {
       await page.setViewportSize({ width, height: 1440 })
       const places = []
-      for (const card of [backfill, recent, months, log, unavailable])
+      for (const card of [
+        backfill,
+        recent,
+        jobs,
+        reports,
+        months,
+        log,
+        unavailable,
+      ])
         places.push(await place(card))
       const [one] = places
       for (const [index, each] of places.entries()) {
@@ -1279,5 +1293,158 @@ test.describe("an admin's disclosure run history", () => {
       await expect(runs).toHaveCount(3)
       await expectNoSidewaysScroll(page, main)
     }
+  })
+})
+
+const REPORTS_PARTIAL = {
+  id: "cron-2026-11-13",
+  trigger: "cron",
+  startedAt: "2026-11-13T14:00:00.000Z",
+  finishedAt: "2026-11-13T14:06:30.000Z",
+  outcome: "partial",
+  reportsParsed: 940,
+  reportsPassedOver: 3,
+  reportsFailed: 2,
+  failures: [
+    {
+      disclosure: "20261110101500-E009/BTEL",
+      stockCode: "BTEL",
+      message: "The register report has no ultimate-beneficial-owner table",
+    },
+    {
+      disclosure: "20261110101600-E009/TYRE",
+      stockCode: "TYRE",
+      message: "The register report has no ultimate-beneficial-owner table",
+    },
+  ],
+  more: false,
+  error: null,
+} as const
+
+const registerReports = (page: Page) =>
+  page.getByRole("rowgroup", { name: "Register reports", exact: true })
+
+// Last, since each test makes its own run the Test stage's one last
+// register-report parse run, which the status is of too.
+test.describe.serial("an admin's register reports", () => {
+  test.use({ storageState: ADMIN.storageState })
+
+  test("a partial run shows its counts and each failure's stock and reason", async ({
+    page,
+  }) => {
+    seedRunRow("disclosure", "parse-register-report", REPORTS_PARTIAL, {
+      latest: true,
+    })
+    await page.goto(DISCLOSURES)
+    const row = registerReports(page)
+    await expect(row).toContainText("Partial")
+    await expect(row).toContainText("Nov 13, 21:00 WIB")
+    await expect(row).toContainText("940 parsed, 2 failed, 3 passed over")
+    await expect(row.getByRole("button", { name: "Parse now" })).toBeEnabled()
+    const item = problem(page, "2 register reports could not be parsed")
+    await expect(
+      item.getByRole("list", { name: "Register reports not parsed" })
+    ).toHaveText(
+      "The register report has no ultimate-beneficial-owner table: BTEL, TYRE"
+    )
+    await expect(item.getByRole("button", { name: "Parse now" })).toBeEnabled()
+    await expect(header(page)).toContainText(
+      "2 register reports could not be parsed"
+    )
+  })
+
+  test("a run opens in the run log to its whole record", async ({ page }) => {
+    const started = Math.floor(Date.now() / 1000) * 1000 - 2 * DAY
+    const run = {
+      ...REPORTS_PARTIAL,
+      id: `admin-${started}`,
+      trigger: "admin",
+      startedAt: new Date(started).toISOString(),
+      finishedAt: new Date(started + 390_000).toISOString(),
+    } as const
+    seedRunRow("disclosure", "parse-register-report", run, { latest: false })
+    await page.goto(DISCLOSURES)
+    const log = page.getByRole("region", { name: "Run log", exact: true })
+    // A closed day still shows it.
+    const logged = log
+      .getByRole("button")
+      .filter({ has: page.locator(`time[datetime="${run.startedAt}"]`) })
+    await expect(logged).toContainText(
+      /Partial\s*Register-report parse run: 940 register reports parsed, 2 register reports not parsed/
+    )
+    await expect(logged).toBeEnabled()
+    await logged.press("Enter")
+    const detail = log.getByRole("region", {
+      name: `Register-report parse run ${run.id} detail`,
+    })
+    await expect(detail).toContainText(/Took\s*6 min 30 s/)
+    await expect(detail).toContainText(/Passed over\s*3/)
+    await expect(
+      detail.getByRole("list", { name: "Register reports not parsed" })
+    ).toHaveText(
+      "The register report has no ultimate-beneficial-owner table: BTEL, TYRE"
+    )
+  })
+
+  test("the coverage names a month's companies once it is opened", async ({
+    page,
+  }) => {
+    seedRegisterReportReads([
+      { stock: "AADI", period: "2026-05", failure: null },
+      { stock: "BISI", period: "2026-05", failure: null },
+      { stock: "BTEL", period: "2026-05", failure: "The PDF has no table" },
+    ])
+    await page.goto(DISCLOSURES)
+    const card = page.getByRole("region", {
+      name: "Register reports by month",
+    })
+    // The stocks spec replaces the classification months beside this one, so
+    // which are missing is the unit tests'
+    // (apps/dashboard/tests/server/admin/register-reports.test.ts).
+    const may = card.getByText(/^May 2026/)
+    const parsed = card.getByRole("region", { name: "Parsed (2)" })
+    await expect(parsed).toBeHidden()
+    await may.click()
+    await expect(parsed).toContainText("AADI, BISI")
+    await expect(
+      card.getByRole("region", { name: "Failed (1)" })
+    ).toContainText("The PDF has no table: BTEL")
+    await may.click()
+    await expect(parsed).toBeHidden()
+  })
+
+  test("Parse now starts a run over the archive", async ({ page }) => {
+    await page.goto(DISCLOSURES)
+    const row = registerReports(page)
+    await row.getByRole("button", { name: "Parse now" }).click()
+    await expect(row).toContainText(/Started admin-\d+\./)
+    // The run ends on its own, and the page follows it there. The archive may
+    // hold reports it can't parse, so it ends either way.
+    await expect(row).toContainText(/Complete|Partial/, { timeout: 25_000 })
+    await expect(row.getByRole("button", { name: "Parse now" })).toBeEnabled()
+  })
+
+  test("Parse now is disabled while the latest run is running", async ({
+    page,
+  }) => {
+    // Its record says running and the Test stage holds no Workflow instance
+    // for it, so it is in progress only while its start is within
+    // START_WINDOW_MS (run-view.ts): it starts as it is seeded.
+    const started = Date.now()
+    const running = {
+      ...REPORTS_PARTIAL,
+      id: `admin-${started}`,
+      trigger: "admin",
+      startedAt: new Date(started).toISOString(),
+      finishedAt: null,
+      outcome: "running",
+      failures: [],
+    } as const
+    seedRunRow("disclosure", "parse-register-report", running, { latest: true })
+    await page.goto(DISCLOSURES)
+    const row = registerReports(page)
+    await expect(row).toContainText("Running")
+    await expect(row).toContainText("A run is in progress")
+    await expect(row.getByRole("button", { name: "Parse now" })).toBeDisabled()
   })
 })

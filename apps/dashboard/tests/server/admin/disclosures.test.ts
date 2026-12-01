@@ -1186,6 +1186,18 @@ describe("a disclosure run an admin opens", () => {
     }).pipe(Effect.provide(layer))
   })
 
+  it.effect("gives a record written before runs filled fields", () => {
+    const { layer, mails, db } = archive()
+    const { fieldsFilled: _, ...old } = PARTIAL
+    seedRun(db, DISCLOSURE_RUN, old)
+    return Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse("2026-11-26T04:00:00.000Z"))
+      const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+      const { run } = yield* openedDisclosureRun(headers(cookie), PARTIAL.id)
+      assert.deepStrictEqual(run.result, { ...PARTIAL, fieldsFilled: 0 })
+    }).pipe(Effect.provide(layer))
+  })
+
   it.effect("judges a run by its Workflow, as the last run is", () => {
     const { layer, mails, db, workflow } = archive()
     seedRun(db, DISCLOSURE_RUN, RUNNING)

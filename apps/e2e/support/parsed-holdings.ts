@@ -123,19 +123,17 @@ export async function seedRegisterReportFixtures() {
 }
 
 const KIND_ROW = {
+  "register-report": "Register reports",
   "investor-type": "Holdings by investor type",
   "above-1%": "Holders above 1%",
   "above-5%": "Holders above 5%",
 } as const
 
-type Parsed = keyof typeof KIND_ROW | "register-report"
+type Parsed = keyof typeof KIND_ROW
 
-// The kind's row of the Shareholding archive, or the register-report card of
-// Disclosures.
+// The kind's row of the Shareholding archive, or of Disclosures.
 const parseOf = (page: Page, kind: Parsed) =>
-  kind === "register-report"
-    ? page.getByRole("region", { name: /Last register-report parse run/ })
-    : page.getByRole("rowgroup", { name: KIND_ROW[kind], exact: true })
+  page.getByRole("rowgroup", { name: KIND_ROW[kind], exact: true })
 
 /** Presses the kind's Parse now and waits for that run to end. */
 export async function parseNow(
