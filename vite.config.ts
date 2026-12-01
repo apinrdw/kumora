@@ -78,7 +78,7 @@ const globalThisProcess = {
 // (docs/adr/0021-vp-is-the-cli-pnpm-resolves-underneath-turbo-still-runs-the-tasks.md)
 const bareSpawn = {
   selector:
-    ":matches(CallExpression[callee.name='stdoutOf'], CallExpression[callee.object.name='ChildProcess'][callee.property.name='make'])[arguments.0.value=/(^|[^\\w-])(pnpm|turbo)$/]",
+    ":matches(CallExpression[callee.name='stdoutOf'], CallExpression[callee.object.name='ChildProcess'][callee.property.name='make'])[arguments.0.value=/(^|[\\x2F])(pnpm|turbo)$/]",
   message:
     "Spawn it through `vp exec`: a bare pnpm or turbo runs whichever pnpm is first on PATH.",
 }
@@ -305,7 +305,7 @@ export default defineConfig({
         files: ["apps/web/src/routes/**", "apps/dashboard/src/routes/**"],
         jsPlugins: [plugin],
         rules: {
-          "kumora/restricted-syntax": ["error", globalThisProcess],
+          "kumora/restricted-syntax": ["error", globalThisProcess, bareSpawn],
         },
       },
       {

@@ -6,7 +6,7 @@ import { Effect, FileSystem, Path, Schema } from "effect"
 import { parse } from "yaml"
 
 import { repoRoot } from "./lib/check.mts"
-import { workspaceDirs } from "./lib/workspace.mts"
+import { projectDirs } from "./lib/workspace.mts"
 
 const pinned = /^(effect|@effect\/.+|alchemy|@alchemy\.run\/.+)$/
 const dependencyFields = [
@@ -37,7 +37,7 @@ const workspaceDependencies = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const root = yield* repoRoot
-  const listed = yield* Effect.forEach(yield* workspaceDirs, (dir) =>
+  const listed = yield* Effect.forEach(yield* projectDirs, (dir) =>
     Effect.gen(function* () {
       const manifest = yield* Schema.decodeEffect(Manifest)(
         yield* fs.readFileString(path.join(dir, "package.json"))
@@ -190,7 +190,7 @@ packages:
 layer(NodeServices.layer)("catalog pins", (it) => {
   it.effect("pnpm lists the workspace projects", () =>
     Effect.gen(function* () {
-      assert.include(yield* workspaceDirs, yield* repoRoot)
+      assert.include(yield* projectDirs, yield* repoRoot)
     })
   )
 

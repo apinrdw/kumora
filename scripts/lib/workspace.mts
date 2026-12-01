@@ -8,7 +8,7 @@ const Projects = Schema.fromJsonString(
 )
 
 // The absolute directory of every workspace project, the root's included.
-export const workspaceDirs = Effect.gen(function* () {
+export const projectDirs = Effect.gen(function* () {
   const listed = yield* stdoutOf(
     "vp",
     ["exec", "pnpm", "ls", "-r", "--depth", "-1", "--json"],
