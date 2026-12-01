@@ -1,6 +1,10 @@
 import type { TablerIcon } from "@tabler/icons-react"
 
-import { RUN_IN_PROGRESS, RunArchiveButton } from "./last-run-card"
+import {
+  RUN_IN_PROGRESS,
+  RunArchiveButton,
+  type RunConfirm,
+} from "./last-run-card"
 
 // A quiet action has no fill (DESIGN.md, "Buttons"). ui-sdk's default styles
 // give every button one that the ghost variant doesn't reset.
@@ -9,7 +13,7 @@ export const QUIET = "bg-transparent"
 /**
  * A job's action, named for its job, which starts a run with `start`: quiet
  * in its row, `outlined` in its attention item. A run in progress disables
- * it and says so under it.
+ * it and says so under it. With `confirm`, it asks first.
  */
 export function RowRunAction({
   label,
@@ -18,14 +22,17 @@ export function RowRunAction({
   inProgress,
   start,
   outlined = false,
+  confirm,
 }: {
   label: string
-  // The job's name, which tells its action from the other rows'.
-  job: string
+  // The job's name, which tells its action from the other rows'. None for a
+  // label that names its job.
+  job?: string
   icon?: TablerIcon
   inProgress: boolean
   start: () => Promise<{ readonly id: string }>
   outlined?: boolean
+  confirm?: RunConfirm
 }) {
   return (
     <div className="flex flex-col items-end gap-1 text-right">
@@ -36,8 +43,9 @@ export function RowRunAction({
         variant={outlined ? "secondary" : "ghost"}
         className={outlined ? undefined : QUIET}
         note={false}
+        confirm={confirm}
       >
-        <RowActionLabel label={label} job={job} />
+        {job === undefined ? label : <RowActionLabel label={label} job={job} />}
       </RunArchiveButton>
       {inProgress && <InProgressNote />}
     </div>

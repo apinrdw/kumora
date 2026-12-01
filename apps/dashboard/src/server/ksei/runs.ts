@@ -1,5 +1,5 @@
 // The KSEI archive's runs on the shared run machinery (src/server/archive/):
-// its runs in ArchiveDb, starts, and the last run, recent runs and latest
+// its runs in ArchiveDb, starts, and the last runs, recent runs and latest
 // deep run its admin page reads in one ArchiveDb batch. Spec
 // apinrdw/kumora#327, "Starting a run".
 import { type DateTime, Effect } from "effect"
@@ -13,7 +13,7 @@ import {
   RUNS_PREFIX,
 } from "../archive/run.ts"
 import {
-  lastRunRead,
+  lastRunsRead,
   latestRunWhereRead,
   runRead,
   scheduledRun,
@@ -50,8 +50,8 @@ const KSEI_RUNS = {
 export const writeKseiRun = (result: KseiRunResult) =>
   writeRunRow(KSEI_RUNS, result)
 
-// The last run, for the admin page: undefined before any run.
-export const lastKseiRun = lastRunRead(KSEI_RUNS)
+// The last run and the last finished one, for the admin page.
+export const lastKseiRuns = lastRunsRead(KSEI_RUNS)
 
 // The runs started in the 30 days to `now`, newest first.
 export const recentKseiRuns = (now: DateTime.Utc) =>

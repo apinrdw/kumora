@@ -1,8 +1,8 @@
 // The Shareholding archive page's status and why, worded from what the server
 // judged (server/shareholding/archive-status.ts).
-import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 
+import { StatusLine } from "@/components/admin/archive/status-line"
 import { RunArchiveButton } from "@/components/admin/archive/last-run-card"
 import { RowActionLabel } from "@/components/admin/archive/row-action"
 import { count, dateTime } from "@/lib/format"
@@ -10,19 +10,6 @@ import type { ArchiveStatus } from "@/server/shareholding/archive-status"
 import { KIND_LABEL, PARSED_UNIT } from "@/server/shareholding/kind"
 
 import { JOB_START } from "./job-starts"
-
-const STATE = {
-  "nothing-archived": {
-    label: "Nothing archived",
-    className: "text-muted-foreground",
-  },
-  "needs-attention": { label: "Needs attention", className: "text-warning" },
-  waiting: { label: "Waiting", className: "text-info" },
-  current: { label: "Current", className: "text-up" },
-} as const satisfies Record<
-  ArchiveStatus["state"],
-  { label: string; className: string }
->
 
 const LIST = new Intl.ListFormat("en", { type: "conjunction" })
 
@@ -121,34 +108,21 @@ const lineOf = Effect.fnUntraced(function* (status: ArchiveStatus) {
  * one primary button. */
 export function ArchiveStatusLine({ status }: { status: ArchiveStatus }) {
   const { state, waiting } = status
-  const { label, className } = STATE[state]
   return (
-    <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
-      <div className="flex min-w-0 flex-col gap-1">
-        <p
-          className={cn(
-            "inline-flex items-center gap-2.5 text-xl leading-7 font-semibold",
-            className
-          )}
-        >
-          <span
-            aria-hidden
-            className="size-2.5 shrink-0 rounded-full bg-current"
-          />
-          {label}
-        </p>
-        <p className="num text-secondary-text max-w-[80ch] text-pretty">
-          {Effect.runSync(lineOf(status))}
-        </p>
-      </div>
-      {state === "nothing-archived" && (
-        <RunArchiveButton
-          inProgress={waiting.inProgress.includes("archive")}
-          start={JOB_START.archive}
-        >
-          <RowActionLabel label="Run now" job="Archive run" />
-        </RunArchiveButton>
-      )}
-    </div>
+    <StatusLine
+      state={state}
+      action={
+        state === "nothing-archived" && (
+          <RunArchiveButton
+            inProgress={waiting.inProgress.includes("archive")}
+            start={JOB_START.archive}
+          >
+            <RowActionLabel label="Run now" job="Archive run" />
+          </RunArchiveButton>
+        )
+      }
+    >
+      {Effect.runSync(lineOf(status))}
+    </StatusLine>
   )
 }

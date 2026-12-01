@@ -1,19 +1,15 @@
 // The KSEI archive's months wall (spec apinrdw/kumora#836, "The wall"): every
 // month since November 2018, both KSEI report kinds in one mark each, with
 // the selected month's panel, and Deep backfill beside the gaps it fills.
-import { IconHistory } from "@tabler/icons-react"
 import { createParts } from "@ui-sdk/react/primitive"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 import { useId, useState } from "react"
 
 import { RunStatus } from "@/components/admin/archive/archive-card"
-import { RunArchiveButton } from "@/components/admin/archive/last-run-card"
 import { MarkLegend } from "@/components/admin/archive/month-grid"
-import { InProgressNote, QUIET } from "@/components/admin/archive/row-action"
 import { kFocus } from "@/components/k/styles"
 import { byteSize, count, datedTime } from "@/lib/format"
-import { deepBackfillKseiFn } from "@/server/admin/ksei.functions"
 import type { RunOutcome } from "@/server/archive/run"
 import type {
   CoverageMonth,
@@ -22,6 +18,7 @@ import type {
 } from "@/server/ksei/coverage"
 import { KIND_LABEL, KseiReportKind } from "@/server/ksei/kind"
 
+import { DeepBackfillAction } from "./job-actions"
 import { type DeepBackfill, MonthPanel } from "./month-panel"
 import { wallGrid } from "./wall-grid"
 import { LEGEND, MONTH_STATE, monthLabel, monthName } from "./wall-marks"
@@ -233,24 +230,8 @@ export function MonthsWall({
           <Counts coverage={coverage} />
           <LastDeepBackfill end={deepEnd} />
         </div>
-        <div className="ml-auto flex flex-col items-end gap-1">
-          <RunArchiveButton
-            inProgress={inProgress}
-            start={deepBackfillKseiFn}
-            icon={IconHistory}
-            variant="ghost"
-            className={QUIET}
-            note={false}
-            confirm={{
-              title: "Start a deep backfill?",
-              description:
-                "Probes ksei.co.id for each month since November 2018 that the archive lacks and KSEI no longer lists.",
-              confirmLabel: "Deep backfill",
-            }}
-          >
-            Deep backfill
-          </RunArchiveButton>
-          {inProgress && <InProgressNote />}
+        <div className="ml-auto">
+          <DeepBackfillAction inProgress={inProgress} />
         </div>
       </div>
     </section>

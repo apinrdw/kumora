@@ -227,17 +227,21 @@ describe("the KSEI archive page", () => {
     }).pipe(Effect.provide(layer))
   })
 
-  it.effect("shows an admin no run yet, and the next run at 10:00 WIB", () => {
+  it.effect("shows an admin no run yet, and nothing archived", () => {
     const { layer, mails } = archive()
     return Effect.gen(function* () {
       yield* TestClock.setTime(Date.parse("2026-11-14T04:00:00.000Z"))
       const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
       const page = yield* kseiArchivePage(headers(cookie))
       assert.isUndefined(page.lastRun)
-      assert.strictEqual(page.nextRun, "2026-11-15T03:00:00.000Z")
       assert.isUndefined(page.lastParseRun)
-      // An hour after the KSEI archive run.
-      assert.strictEqual(page.nextParseRun, "2026-11-15T04:00:00.000Z")
+      assert.deepStrictEqual(page.status, {
+        state: "nothing-archived",
+        attention: [],
+        waiting: { inProgress: [], toParse: [] },
+        newest: null,
+        due: null,
+      })
       assert.deepStrictEqual(page.recentRuns, [])
       assert.strictEqual(page.totals.reports, 0)
       assert.isUndefined(page.lastDeepRun)
@@ -961,6 +965,26 @@ const monthNames = (coverage: Coverage) =>
 const STATISTICS = "securities-statistics"
 const HOLDINGS = "securities-holdings"
 
+const record = (
+  bucket: MemoryBucket,
+  kind: KseiReportKind,
+  periodEnd: string
+) => storeReport(bucket, kind, periodEnd, A, "z")
+
+// The page as an admin reads it at `now`.
+const pageAt = (
+  now: string,
+  { layer, mails, indexed }: ReturnType<typeof archive>
+) =>
+  Effect.gen(function* () {
+    yield* indexed
+    yield* TestClock.setTime(Date.parse(now))
+    const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+    return yield* kseiArchivePage(headers(cookie))
+  }).pipe(Effect.provide(layer))
+
+const NOW = "2026-11-14T14:00:00.000Z"
+
 describe("the KSEI coverage", () => {
   const deepRun = (
     finds: Partial<NonNullable<KseiRunResult["deep"]>>,
@@ -975,25 +999,6 @@ describe("the KSEI coverage", () => {
       ...finds,
     },
   })
-  const record = (
-    bucket: MemoryBucket,
-    kind: KseiReportKind,
-    periodEnd: string
-  ) => storeReport(bucket, kind, periodEnd, A, "z")
-
-  // The page as an admin reads it at `now`.
-  const pageAt = (
-    now: string,
-    { layer, mails, indexed }: ReturnType<typeof archive>
-  ) =>
-    Effect.gen(function* () {
-      yield* indexed
-      yield* TestClock.setTime(Date.parse(now))
-      const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
-      return yield* kseiArchivePage(headers(cookie))
-    }).pipe(Effect.provide(layer))
-
-  const NOW = "2026-11-14T14:00:00.000Z"
 
   it.effect("runs from November 2018 to the last ended month", () =>
     Effect.gen(function* () {
@@ -1290,6 +1295,100 @@ const PARSED: ParseRunResult = {
   parseFailures: [{ date: "2026-10-30", message: "No sheet" }],
   error: null,
 }
+
+describe("the KSEI archive status of the page's own reads", () => {
+  it.effect(
+    "judges the last finished runs while reruns of both are in progress, in one ArchiveDb batch",
+    () =>
+      Effect.gen(function* () {
+        const stage = archive()
+        const db = archiveDbOf(stage.bucket)
+        const { layer, mails, bucket, indexed, workflow } = stage
+        const reparse: ParseRunResult = {
+          ...PARSED,
+          id: RunId.make("admin-1794625260000"),
+          trigger: "admin",
+          startedAt: "2026-11-14T03:01:00.000Z",
+          finishedAt: null,
+          outcome: "running",
+          monthsParsed: 0,
+          parseFailures: [],
+        }
+        yield* Effect.gen(function* () {
+          yield* storeReport(bucket, HOLDINGS, "2026-09-30", A, "zip")
+          yield* storeReport(bucket, HOLDINGS, "2026-10-30", B, "zip")
+          yield* indexed
+          seedRun(bucket, PARTIAL_DEEP)
+          seedLatest(bucket, RUNNING)
+          seedRunRow(db, KSEI_PARSE, PARSED)
+          seedRunRow(db, KSEI_PARSE, reparse, { latest: true })
+          yield* TestClock.setTime(Date.parse("2026-11-14T03:02:00.000Z"))
+          const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+          const before = db.batches
+          const { status, lastRun, lastParseRun } = yield* kseiArchivePage(
+            headers(cookie)
+          )
+          assert.strictEqual(db.batches - before, 1)
+          assert.strictEqual(lastRun?.result.id, RUNNING.id)
+          assert.isTrue(lastParseRun?.inProgress)
+          assert.deepStrictEqual(createdIds(workflow), [])
+          assert.deepStrictEqual(status, {
+            state: "needs-attention",
+            attention: [
+              { _tag: "ArchiveRun", run: PARTIAL_DEEP, rerunning: true },
+              { _tag: "ParseRun", run: PARSED, rerunning: true },
+            ],
+            waiting: {
+              inProgress: ["archive-run", "parse-run"],
+              // October failed to parse, so it doesn't wait.
+              toParse: ["2026-09"],
+            },
+            newest: null,
+            due: null,
+          })
+        }).pipe(Effect.provide(layer))
+      })
+  )
+
+  it.effect("lists a run that died unrecorded as failed", () =>
+    Effect.gen(function* () {
+      const stage = archive()
+      yield* record(stage.bucket, HOLDINGS, "2026-10-30")
+      seedLatest(stage.bucket, RUNNING)
+      const { status } = yield* pageAt("2026-11-14T05:00:00.000Z", stage)
+      assert.deepStrictEqual(
+        status.attention.map(({ _tag, run, rerunning }) => [
+          _tag,
+          run.outcome,
+          rerunning,
+        ]),
+        [["ArchiveRun", "failed", false]]
+      )
+    })
+  )
+
+  it.effect("stays out of Needs attention with nothing but gaps", () =>
+    Effect.gen(function* () {
+      const stage = archive()
+      yield* record(stage.bucket, STATISTICS, "2026-10-30")
+      const deep = deepRunAt("2026-11-13T02:13:20.000Z")
+      seedLatest(stage.bucket, {
+        ...deep,
+        md5Mismatches: ["StatisEfek20261030.txt.zip"],
+        deep: deep.deep && {
+          ...deep.deep,
+          monthsNotFound: {
+            "securities-statistics": ["2019-05"],
+            "securities-holdings": ["2019-05"],
+          },
+        },
+      })
+      const { status } = yield* pageAt(NOW, stage)
+      assert.strictEqual(status.state, "current")
+      assert.deepStrictEqual(status.attention, [])
+    })
+  )
+})
 
 // A run as the first KSEI archive runs recorded it, before Deep backfill.
 const { deep: _, ...FIRST } = {
