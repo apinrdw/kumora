@@ -1,4 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
+import { StockCode } from "@workspace/relay"
 import { Conflict, jsonBytes, Unauthorized } from "@workspace/server"
 import { Effect, Layer } from "effect"
 import { TestClock } from "effect/testing"
@@ -10,11 +11,11 @@ import {
 import { RunId } from "@/server/archive/run"
 import { ArchiveWorkflow } from "@/server/archive/workflow"
 import type { Mail } from "@/server/auth/mailer"
-import { MAX_COVERAGE_BYTES } from "@/server/register-reports/coverage"
-import { DisclosureKey } from "@/server/disclosures/key"
+import { DisclosureKey, publishDateOf } from "@/server/disclosures/key"
 import type { RegisterReportResult } from "@/server/register-reports/run-result"
 import { RegisterReportParseWorkflow } from "@/server/register-reports/runs"
 
+import { plain } from "../../plain.ts"
 import { fakeWorkflow } from "../archive/fake-workflow.ts"
 import {
   latestRunId,
@@ -51,7 +52,7 @@ const verified = (mails: ReadonlyArray<Mail>) =>
 const adminPage = (mails: ReadonlyArray<Mail>) =>
   Effect.gen(function* () {
     const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
-    return yield* registerReportsPage(headers(cookie))
+    return plain(yield* registerReportsPage(headers(cookie)))
   })
 
 const PARTIAL: RegisterReportResult = {
@@ -66,7 +67,7 @@ const PARTIAL: RegisterReportResult = {
   failures: [
     {
       disclosure: DisclosureKey.make("20261110101500-E009/TYRE"),
-      stockCode: "TYRE",
+      stockCode: StockCode.make("TYRE"),
       message: "The PDF has over 100 pages",
     },
   ],
@@ -125,10 +126,11 @@ const seedRead = (
     .prepare(
       "INSERT INTO register_report_read (disclosure_key, day, stock_code, " +
         "outcome, period, message, parser_version, read_at) " +
-        "VALUES (?, '2026-11-10', ?, ?, ?, ?, 1, '2026-12-01T14:00:00.000Z')"
+        "VALUES (?, ?, ?, ?, ?, ?, 1, '2026-12-01T14:00:00.000Z')"
     )
     .run(
       disclosure,
+      publishDateOf(disclosure),
       stock,
       outcome,
       period,
@@ -177,7 +179,7 @@ describe("the register reports admin page", () => {
       seedRun(db, REGISTER_REPORT_PARSE, PARTIAL, { latest: true })
       const page = yield* adminPage(mails)
       assert.deepStrictEqual(page.lastRun, {
-        result: PARTIAL,
+        result: plain(PARTIAL),
         inProgress: false,
         workflowStatus: null,
       })
@@ -344,6 +346,31 @@ describe("the register-report coverage", () => {
     }
   )
 
+  it.effect(
+    "counts a failed report of a month yet to come in the month before its publish day's",
+    () => {
+      const { layer, mails, holdings } = reports()
+      seedRead(holdings, "20261110090000-A", "AADI", "failed", "2062-10")
+      seedRead(holdings, "20261110090000-B", "BISI", "failed", "9999-12")
+      return Effect.gen(function* () {
+        yield* TestClock.setTime(NOW)
+        const { coverage } = yield* adminPage(mails)
+        assert.lengthOf(coverage, 8)
+        assert.deepStrictEqual(coverage[0]?.period, "2026-11")
+        assert.deepStrictEqual(
+          coverage.find(({ period }) => period === "2026-10")?.failed,
+          [
+            {
+              message: "It broke",
+              periodUnread: true,
+              companies: ["AADI", "BISI"],
+            },
+          ]
+        )
+      }).pipe(Effect.provide(layer))
+    }
+  )
+
   it.effect("shows a period already read before its month ended", () => {
     const { layer, mails, holdings } = reports()
     seedRead(holdings, "20261201090000-A", "AADI", "parsed", "2026-12")
@@ -371,7 +398,7 @@ describe("the register-report coverage", () => {
   })
 
   it.effect(
-    "keeps six years of a thousand companies within its stated size",
+    "keeps the newest five years, of a thousand companies, within 512 KiB",
     () => {
       const { layer, mails, holdings } = reports()
       const months = Array.from({ length: 72 }, (_, i) =>
@@ -397,10 +424,11 @@ describe("the register-report coverage", () => {
       return Effect.gen(function* () {
         yield* TestClock.setTime(Date.parse("2032-04-05T00:00:00.000Z"))
         const { coverage } = yield* adminPage(mails)
-        assert.lengthOf(coverage, 72)
+        assert.lengthOf(coverage, 60)
+        assert.strictEqual(coverage[0]?.period, "2032-03")
         assert.lengthOf(coverage[0]?.missing ?? [], 100)
         assert.lengthOf(coverage[0]?.parsed ?? [], 880)
-        assert.isAtMost(yield* jsonBytes(coverage), MAX_COVERAGE_BYTES)
+        assert.isAtMost(yield* jsonBytes(coverage), 512 * 1024)
       }).pipe(Effect.provide(layer))
     },
     { timeout: 60_000 }
