@@ -81,26 +81,26 @@ const stuckClauses = Effect.fnUntraced(function* (
 })
 
 // A clause a kind of problem, in the order their items have.
-const attentionClauses = Effect.fnUntraced(function* (
-  attention: ReadonlyArray<DisclosureAttention>
-) {
+const attentionClauses = Effect.fnUntraced(function* ({
+  attention,
+  newlyUnavailable,
+}: DisclosureStatus) {
   const of = <Tag extends DisclosureAttention["_tag"]>(tag: Tag) =>
     attention.filter(
       (each): each is Extract<DisclosureAttention, { _tag: Tag }> =>
         each._tag === tag
     )
-  const unavailable = of("Unavailable").length
   return [
     ...(yield* Effect.forEach(of("Unread"), ({ since }) =>
       unreadClause(since)
     )),
     ...of("RunFailed").map(() => "the last run failed"),
     ...(yield* stuckClauses(attention)),
-    ...(unavailable === 0
+    ...(newlyUnavailable === 0
       ? []
       : [
           yield* count(
-            unavailable,
+            newlyUnavailable,
             "attachment became unavailable",
             "attachments became unavailable"
           ),
@@ -132,10 +132,7 @@ const sentences = Effect.fnUntraced(function* (
   status: DisclosureStatus
 ): Effect.fn.Return<ReadonlyArray<string>> {
   const first = yield* disclosureDayName(FIRST_DISCLOSURE_DAY)
-  const problems = yield* Effect.flatMap(
-    attentionClauses(status.attention),
-    sentenceOf
-  )
+  const problems = yield* Effect.flatMap(attentionClauses(status), sentenceOf)
   switch (status.state) {
     case "nothing-archived":
       return [

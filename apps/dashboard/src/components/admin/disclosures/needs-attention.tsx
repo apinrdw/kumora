@@ -300,12 +300,15 @@ function useStoredLanding(
 /** What needs an admin, nothing when nothing does. */
 export function DisclosureNeedsAttention({
   attention,
+  newlyUnavailable,
   now,
   inProgress,
   retry,
   landing,
 }: {
   attention: ReadonlyArray<DisclosureAttention>
+  // How many attachments became unavailable lately, listed here or not.
+  newlyUnavailable: number
   // When the page read it.
   now: string
   inProgress: boolean
@@ -315,6 +318,7 @@ export function DisclosureNeedsAttention({
 }) {
   const onTry = useStoredLanding(attention, landing)
   if (attention.length === 0) return null
+  const listed = attention.filter(({ _tag }) => _tag === "Unavailable").length
   return (
     <AttentionList>
       {/* Decision: a page renders a list of stored rows through BoundedRows
@@ -345,6 +349,13 @@ export function DisclosureNeedsAttention({
           }
         }}
       </BoundedRows>
+      {listed < newlyUnavailable && (
+        <li className="num text-secondary-text px-4 py-3 text-[13px] leading-5">
+          The newest {listed} of{" "}
+          {Effect.runSync(count(newlyUnavailable, "attachment", "attachments"))}{" "}
+          that became unavailable.
+        </li>
+      )}
     </AttentionList>
   )
 }

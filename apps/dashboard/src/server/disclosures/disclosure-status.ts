@@ -6,7 +6,11 @@ import { DateTime, Duration, Effect } from "effect"
 
 import type { RunOutcome } from "../archive/run.ts"
 import type { LastRuns } from "../archive/runs.ts"
-import type { UnavailableAttachment } from "./disclosure-index.ts"
+import {
+  isNewlyUnavailable,
+  type UnavailableAttachment,
+  type UnavailableAttachments,
+} from "./disclosure-index.ts"
 import {
   type DisclosureRunResult,
   type DisclosureRunSummary,
@@ -15,10 +19,8 @@ import {
 import { nextDisclosureRun } from "./schedule.ts"
 import type { StuckAttachment, StuckDay } from "./stuck.ts"
 
-// How long Production goes without a run that read IDX's recent lists, and how
-// long an attachment that became unavailable is a problem.
+// How long Production goes without a run that read IDX's recent lists.
 const UNREAD_AFTER = Duration.hours(1)
-const NEWLY_UNAVAILABLE = Duration.days(7)
 
 /** One problem. Its wording is the page's (needs-attention.tsx). */
 export type DisclosureAttention =
@@ -59,6 +61,9 @@ export type DisclosureAttention =
 export interface DisclosureStatus {
   readonly state: "nothing-archived" | "needs-attention" | "waiting" | "current"
   readonly attention: ReadonlyArray<DisclosureAttention>
+  // How many attachments became unavailable in the last 7 days: `attention`
+  // has the newest of them.
+  readonly newlyUnavailable: number
   // What the next runs are expected to settle.
   readonly waiting: {
     // Of the recent days.
@@ -96,8 +101,7 @@ export interface DisclosureFacts {
   readonly backfillLeft: number
   readonly stuck: ReadonlyArray<StuckDay>
   readonly stuckPaths: ReadonlyArray<StuckAttachment>
-  // Newest first.
-  readonly unavailable: ReadonlyArray<UnavailableAttachment>
+  readonly unavailable: UnavailableAttachments
   readonly now: DateTime.Utc
   // Whether this stage runs the schedule (../stage.ts).
   readonly runsSchedule: boolean
@@ -181,8 +185,8 @@ const attentionOf = Effect.fnUntraced(function* (
   facts: DisclosureFacts
 ): Effect.fn.Return<ReadonlyArray<DisclosureAttention>> {
   const { runs, stuck, stuckPaths, unavailable, now } = facts
-  const newly = yield* Effect.filter(unavailable, ({ unavailableAt }) =>
-    Effect.map(isPast(unavailableAt, NEWLY_UNAVAILABLE, now), (past) => !past)
+  const newly = yield* Effect.filter(unavailable.attachments, (attachment) =>
+    isNewlyUnavailable(attachment, now)
   )
   return [
     ...(yield* runAttention(facts)),
@@ -241,6 +245,7 @@ export const disclosureStatus = Effect.fnUntraced(function* (
             ? "waiting"
             : "current",
     attention,
+    newlyUnavailable: facts.unavailable.newly,
     waiting: { attachments: recentWaiting, backfillLeft, failed },
     runs: yield* runsOf(runs),
     schedule: facts.runsSchedule

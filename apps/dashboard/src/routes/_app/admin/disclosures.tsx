@@ -82,6 +82,7 @@ function DisclosuresPage() {
       </header>
       <DisclosureNeedsAttention
         attention={status.attention}
+        newlyUnavailable={status.newlyUnavailable}
         now={now}
         inProgress={inProgress}
         retry={retry}

@@ -5,7 +5,7 @@
 // when the day became complete. A run decides from it what the archive
 // lacks, and never lists the bucket.
 import { WibDate } from "@workspace/relay"
-import { DateTime, Effect, Schema } from "effect"
+import { DateTime, Duration, Effect, Schema } from "effect"
 
 import { ArchiveDb } from "../archive/archive-db.ts"
 import type { PageRead } from "../archive/page-read.ts"
@@ -323,44 +323,64 @@ export type UnavailableAttachment = typeof UnavailableAttachment.Type
 
 const UnavailableAttachments = Schema.Struct({
   total: Schema.Number,
+  // Those that became unavailable in the last NEWLY_UNAVAILABLE.
+  newly: Schema.Number,
   // The newest MAX_UNAVAILABLE_SHOWN.
   attachments: Schema.Array(UnavailableAttachment),
 })
 export type UnavailableAttachments = typeof UnavailableAttachments.Type
 
+// How long an attachment that became unavailable is a problem (GLOSSARY.md,
+// Disclosure status).
+const NEWLY_UNAVAILABLE = Duration.days(7)
+
+// When those newly unavailable at `now` became so after. Every instant here is
+// formatIso's, so they compare as strings.
+const newlyAfter = (now: DateTime.Utc) =>
+  DateTime.formatIso(DateTime.subtractDuration(now, NEWLY_UNAVAILABLE))
+
+// Whether it is newly unavailable at `now`.
+export const isNewlyUnavailable = (
+  { unavailableAt }: Pick<UnavailableAttachment, "unavailableAt">,
+  now: DateTime.Utc
+) => Effect.sync(() => unavailableAt > newlyAfter(now))
+
 // The unavailable attachments as a part of an admin page's read: how many,
-// and the newest MAX_UNAVAILABLE_SHOWN. Both read the partial index of
-// unavailable attachments, never the ~600k others.
-export const unavailableAttachmentsRead = {
-  kinds: [],
-  statements: [
-    {
-      sql:
-        "SELECT COUNT(*) AS total FROM disclosure_attachment " +
-        "WHERE unavailable_at IS NOT NULL",
-      params: [],
-    },
-    {
-      sql:
-        "SELECT disclosure_key AS disclosure, path, day, " +
-        "first_failed_at AS firstFailedAt, unavailable_at AS unavailableAt, " +
-        "last_error AS lastError FROM disclosure_attachment " +
-        "WHERE unavailable_at IS NOT NULL " +
-        "ORDER BY unavailable_at DESC, disclosure_key, path LIMIT ?",
-      params: [MAX_UNAVAILABLE_SHOWN],
-    },
-  ],
-  read: ([totals = [], rows = []]) =>
-    Effect.gen(function* () {
-      const [row] = yield* decodeRows(Schema.Struct({ total: Schema.Number }))(
-        totals
-      )
-      return UnavailableAttachments.make({
-        total: row?.total ?? 0,
-        attachments: yield* decodeRows(UnavailableAttachment)(rows),
-      })
-    }),
-} satisfies PageRead<UnavailableAttachments>
+// how many newly, and the newest MAX_UNAVAILABLE_SHOWN. All read the partial
+// index of unavailable attachments, never the ~600k others.
+export const unavailableAttachmentsRead = (now: DateTime.Utc) =>
+  ({
+    kinds: [],
+    statements: [
+      {
+        sql:
+          "SELECT COUNT(*) AS total, " +
+          "COUNT(*) FILTER (WHERE unavailable_at > ?) AS newly " +
+          "FROM disclosure_attachment WHERE unavailable_at IS NOT NULL",
+        params: [newlyAfter(now)],
+      },
+      {
+        sql:
+          "SELECT disclosure_key AS disclosure, path, day, " +
+          "first_failed_at AS firstFailedAt, unavailable_at AS unavailableAt, " +
+          "last_error AS lastError FROM disclosure_attachment " +
+          "WHERE unavailable_at IS NOT NULL " +
+          "ORDER BY unavailable_at DESC, disclosure_key, path LIMIT ?",
+        params: [MAX_UNAVAILABLE_SHOWN],
+      },
+    ],
+    read: ([totals = [], rows = []]) =>
+      Effect.gen(function* () {
+        const [row] = yield* decodeRows(
+          Schema.Struct({ total: Schema.Number, newly: Schema.Number })
+        )(totals)
+        return UnavailableAttachments.make({
+          total: row?.total ?? 0,
+          newly: row?.newly ?? 0,
+          attachments: yield* decodeRows(UnavailableAttachment)(rows),
+        })
+      }),
+  }) satisfies PageRead<UnavailableAttachments>
 
 // The attachment as a part of a read: undefined unless the index holds it as
 // unavailable.

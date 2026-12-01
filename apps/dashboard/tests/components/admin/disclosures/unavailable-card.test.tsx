@@ -217,6 +217,7 @@ describe("the unavailable attachments' links and Try again", () => {
     const { container } = await mount(
       {
         total: 2,
+        newly: 0,
         attachments: [D, { ...C, path: "@evil.example/x.pdf" }],
       },
       pendingRetry().retry
@@ -293,6 +294,7 @@ describe("the unavailable attachments' links and Try again", () => {
 
     served.unavailable = {
       total: 2,
+      newly: 0,
       attachments: [{ ...D, lastError: "IDX answered 500" }, C],
     }
     await act(async () =>

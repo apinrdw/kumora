@@ -48,7 +48,7 @@ export const disclosureArchivePage = Effect.fn("disclosureArchivePage")(
         coverage: disclosureCoverage(now, stuck),
         stuck,
         stuckPaths: stuckPaths(now),
-        unavailable: unavailableAttachmentsRead,
+        unavailable: unavailableAttachmentsRead(now),
       },
       timed
     ).pipe(timed("reads"), importingAsConflict)
@@ -68,7 +68,7 @@ export const disclosureArchivePage = Effect.fn("disclosureArchivePage")(
         backfillLeft,
         stuck: read.stuck,
         stuckPaths: read.stuckPaths,
-        unavailable: read.unavailable.attachments,
+        unavailable: read.unavailable,
         now,
         runsSchedule: scheduled,
       }),
