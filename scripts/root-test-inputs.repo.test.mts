@@ -76,9 +76,13 @@ const toolReads = Effect.gen(function* () {
   const path = yield* Path.Path
   const root = yield* repoRoot
   const projects = yield* Schema.decodeEffect(Projects)(
-    yield* stdoutOf("pnpm", ["ls", "-r", "--depth", "-1", "--json"], {
-      cwd: root,
-    })
+    yield* stdoutOf(
+      "vp",
+      ["exec", "pnpm", "ls", "-r", "--depth", "-1", "--json"],
+      {
+        cwd: root,
+      }
+    )
   )
   const manifests = projects.map(({ path: dir }) =>
     path.relative(root, path.join(dir, "package.json"))

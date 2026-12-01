@@ -39,8 +39,8 @@ const workspaceProjects = Effect.gen(function* () {
   const path = yield* Path.Path
   const root = path.resolve(import.meta.dirname, "..")
   const listed = yield* stdoutOf(
-    "pnpm",
-    ["ls", "-r", "--depth", "-1", "--json"],
+    "vp",
+    ["exec", "pnpm", "ls", "-r", "--depth", "-1", "--json"],
     { cwd: root }
   )
   const projects = yield* Schema.decodeEffect(Projects)(listed)
