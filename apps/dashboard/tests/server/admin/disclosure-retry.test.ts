@@ -150,6 +150,7 @@ describe("trying an unavailable attachment again", () => {
       assert.strictEqual(bucket.objects.get(OBJECT)?.body, bodyOf(GONE.path))
       assert.deepStrictEqual(yield* listed(admin), {
         total: 0,
+        newly: 0,
         attachments: [],
       })
     }).pipe(Effect.provide(layer))
@@ -172,6 +173,7 @@ describe("trying an unavailable attachment again", () => {
         assert.deepStrictEqual(bucket.puts, [])
         assert.deepStrictEqual(yield* listed(admin), {
           total: 1,
+          newly: 1,
           attachments: [
             {
               ...GONE,
@@ -334,7 +336,7 @@ describe("trying an unavailable attachment again", () => {
   })
 
   it.effect(
-    "fails, and leaves the file listed, when the bucket refuses it",
+    "records the bucket's refusal as the last failure, and keeps the file unavailable since the first time",
     () => {
       const { layer, signedIn, idx, bucket } = archive()
       return Effect.gen(function* () {
@@ -342,13 +344,23 @@ describe("trying an unavailable attachment again", () => {
         idx.files.set(GONE.path, { body: bodyOf(GONE.path) })
         bucket.failPut = () => true
 
-        const failed = yield* Effect.flip(
-          retryUnavailableAttachment(admin, GONE)
-        )
+        const outcome = yield* retryUnavailableAttachment(admin, GONE)
 
-        assert.strictEqual(failed._tag, "BucketError")
-        const { attachments } = yield* listed(admin)
-        assert.strictEqual(attachments[0]?.lastError, "IDX answered 404")
+        const refused = "The bucket's put failed: R2 is unavailable"
+        assert.deepStrictEqual(outcome, { stored: false, reason: refused })
+        assert.deepStrictEqual(yield* listed(admin), {
+          total: 1,
+          newly: 1,
+          attachments: [
+            {
+              ...GONE,
+              day: WibDate.make("2026-11-26"),
+              firstFailedAt: iso(FIRST_FAILED),
+              unavailableAt: iso(UNAVAILABLE),
+              lastError: refused,
+            },
+          ],
+        })
       }).pipe(Effect.provide(layer))
     }
   )

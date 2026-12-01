@@ -82,6 +82,7 @@ function DisclosuresPage() {
       </header>
       <DisclosureNeedsAttention
         attention={status.attention}
+        newlyUnavailable={status.newlyUnavailable}
         now={now}
         inProgress={inProgress}
         retry={retry}
@@ -95,6 +96,7 @@ function DisclosuresPage() {
               coverage={coverage}
               days={recentDays}
               runs={recentRuns}
+              runsSchedule={status.schedule !== null}
               readAt={now}
               readDay={readDay}
             />

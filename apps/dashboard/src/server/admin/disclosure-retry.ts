@@ -2,13 +2,19 @@
 // it downloads the one file now and stores it, through the code a disclosure
 // run uses (spec apinrdw/kumora#854, ticket #859).
 import { Conflict } from "@workspace/server"
-import { Effect, Schema } from "effect"
+import { DateTime, Effect, Schema } from "effect"
 
 import { DisclosureKey } from "@/server/disclosures/key"
 import { MAX_KEY_LENGTH, MAX_PATH_LENGTH } from "@/server/disclosures/listing"
-import { unavailableAttachmentRead } from "@/server/disclosures/disclosure-index"
+import {
+  markAttachmentFailed,
+  unavailableAttachmentRead,
+} from "@/server/disclosures/disclosure-index"
 import { lastDisclosureRun } from "@/server/disclosures/runs"
-import { storeAttachment } from "@/server/disclosures/store-attachment"
+import {
+  refusalOf,
+  storeAttachment,
+} from "@/server/disclosures/store-attachment"
 import { readPage } from "@/server/archive/page-read"
 
 import { authorizeArchive, importingAsConflict } from "./archive-access.ts"
@@ -22,7 +28,8 @@ export const UnavailableAttachmentRef = Schema.Struct({
 })
 export type UnavailableAttachmentRef = typeof UnavailableAttachmentRef.Type
 
-// What a retry did: the reason is why IDX's file couldn't be downloaded.
+// What a retry did: the reason is why IDX's file couldn't be downloaded, or
+// why the bucket refused it.
 export type RetryOutcome =
   | { readonly stored: true }
   | { readonly stored: false; readonly reason: string }
@@ -30,7 +37,9 @@ export type RetryOutcome =
 // Tries `ref` once, refused while a run is in progress and unless the index
 // holds it as unavailable, so nothing a client makes up is ever fetched. One
 // ArchiveDb batch answers both: a run that starts after it never takes the
-// file up.
+// file up. The bucket's refusal is recorded as a failed download is, as the
+// file's last failure: the row is unavailable already, so it stays so since
+// the first time, and no run waits to be told of a storage failure apart.
 // Decision: an attachment whose failures span 7 days is unavailable
 // (apps/dashboard/docs/adr/0139-an-attachment-failing-for-7-days-is-unavailable.md)
 export const retryUnavailableAttachment = Effect.fn(
@@ -50,9 +59,20 @@ export const retryUnavailableAttachment = Effect.fn(
     return yield* new Conflict({
       message: "This attachment is no longer unavailable.",
     })
-  const outcome = yield* storeAttachment(attachment)
-  const answer: RetryOutcome = outcome.stored
-    ? { stored: true }
-    : { stored: false, reason: outcome.message }
-  return answer
+  return yield* storeAttachment(attachment).pipe(
+    Effect.map((outcome): RetryOutcome =>
+      outcome.stored
+        ? { stored: true }
+        : { stored: false, reason: outcome.message }
+    ),
+    Effect.catchTag("BucketError", (error) =>
+      Effect.gen(function* () {
+        const reason = yield* refusalOf(error)
+        const failedAt = DateTime.formatIso(yield* DateTime.now)
+        yield* markAttachmentFailed(attachment, failedAt, reason)
+        const answer: RetryOutcome = { stored: false, reason }
+        return answer
+      })
+    )
+  )
 })

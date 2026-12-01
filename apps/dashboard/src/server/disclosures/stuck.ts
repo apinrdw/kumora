@@ -1,8 +1,8 @@
 // What is stuck of each disclosure day (GLOSSARY.md): its attachments that
 // failed to be downloaded or stored for STUCK_AFTER and still wait, and, of an
 // older day, its listing (spec apinrdw/kumora#854, "Disclosure status").
-import { WibDate, wibDateAt, wibDayStart } from "@workspace/relay"
-import { DateTime, Duration, Effect, Schema, Struct } from "effect"
+import { WibDate, wibDateAt } from "@workspace/relay"
+import { DateTime, Duration, Effect, flow, Schema, Struct } from "effect"
 
 import type { PageRead, Rows } from "../archive/page-read.ts"
 import { kindParams, OF_KIND } from "../archive/run-rows.ts"
@@ -11,19 +11,20 @@ import { decodeRows, type Statement } from "../d1.ts"
 import { recentFromOn, UNAVAILABLE_AFTER } from "./disclosure-day.ts"
 import { FIRST_FAILURE, WAITING } from "./disclosure-index.ts"
 import { DisclosureKey } from "./key.ts"
-import { DISCLOSURE_RUNS } from "./runs.ts"
+import { DISCLOSURE_RUNS, keptFrom } from "./runs.ts"
 
 // How long a failure lasts before what failed is stuck.
 const STUCK_AFTER = Duration.hours(24)
 
-// The most days whose listing is stuck that a read answers, newest first. A
-// run names at most the 31 older days it takes up.
-const MAX_UNLISTED_DAYS = 50
+// The most days with stuck attachments, and the most whose listing is stuck,
+// that a read answers, newest first. Runs list the 7 recent days, and take up
+// or name at most 31 older ones.
+export const MAX_STUCK_DAYS = 50
 
 // The most stuck attachments a page names: of each day, and in all. Their
 // days count them all.
-const MAX_DAY_PATHS = 5
-const MAX_STUCK_PATHS = 50
+const MAX_PATHS_A_DAY = 5
+const MAX_PATHS = 50
 
 // The most bytes they may take as JSON in the admin page's load, with their
 // days: each attachment's key, path and both errors at their longest, ~2,750
@@ -53,14 +54,23 @@ const StuckAttachments = Schema.Struct({
 
 // When runs couldn't list a day.
 export const UnlistedSince = Schema.Struct({
-  // ISO instants: the starts of the first and the last run that named it.
-  since: Schema.String,
+  // ISO instants: the starts of the first and the last run kept that named it.
+  // No first when that run is of the first day kept: earlier runs may have
+  // named it too, and it would be a day later each day.
+  since: Schema.NullOr(Schema.String),
   last: Schema.String,
+  // Whole days since the first run kept that named it.
+  days: Schema.Number,
   // The last run's message.
   message: Schema.String,
 })
 
-const UnlistedDay = UnlistedSince.mapFields(Struct.assign({ day: WibDate }))
+const UnlistedDay = UnlistedSince.mapFields(
+  flow(
+    Struct.omit(["days"]),
+    Struct.assign({ day: WibDate, since: Schema.String })
+  )
+)
 
 export interface StuckDay {
   readonly day: WibDate
@@ -86,32 +96,48 @@ const FROM_STUCK =
   "FROM disclosure_attachment INDEXED BY disclosure_attachment_waiting " +
   `WHERE ${WAITING} AND (first_failed_at <= ?1 OR storage_first_failed_at <= ?1)`
 
-const attachmentsStatement = (before: string): Statement => ({
+// Of every day, or of `day` alone.
+const attachmentsStatement = (before: string, day?: WibDate): Statement => ({
   sql:
     `SELECT day, COUNT(*) AS total, MIN(${FIRST_FAILURE}) AS since, ` +
     "MIN(first_failed_at) FILTER (WHERE first_failed_at <= ?1) AS downloadSince, " +
     "COUNT(*) FILTER (WHERE first_failed_at <= ?1) AS downloads " +
-    `${FROM_STUCK} GROUP BY day`,
-  params: [before],
+    `${FROM_STUCK}${day === undefined ? "" : " AND day = ?3"} GROUP BY day ` +
+    "ORDER BY day DESC LIMIT ?2",
+  params: [before, MAX_STUCK_DAYS, ...(day === undefined ? [] : [day])],
 })
 
-// The older days that the runs of the recent days named as not listed, the
-// first and the last of them STUCK_AFTER apart or more, since a run last
-// listed the day. Only the runs the run log reads, about 670, so a day named
-// by older runs alone isn't known as stuck. The day and message of each are
-// cut in ArchiveDb.
+// The first run that may name ?7 as not listed, if it isn't complete: those
+// after its last listing. A complete day is never listed again, so no run is.
+const SINCE_LISTED =
+  "COALESCE((SELECT CASE WHEN complete_at IS NULL " +
+  "THEN unixepoch(listed_at) * 1000 ELSE 9e15 END " +
+  "FROM disclosure_day WHERE day = ?7), 0)"
+
+// The older days that runs kept (keptFrom) named as not listed, the first and
+// the last of them STUCK_AFTER apart or more, since a run last listed the day.
+// A complete run names none, so only the others' records are opened. The day
+// and message of each are cut in ArchiveDb. With `day`, that day alone, from
+// the runs that may name it. Measured on 1 December 2026 over 30 days of a run
+// every 15 minutes in workerd: 4,246 rows read in 4 ms where one run in ten
+// names a day, and 16,976 in 13 ms where each does.
 // Decision: ArchiveDb is the source of truth for runs
 // (apps/dashboard/docs/adr/0128-archivedb-is-the-source-of-truth-for-runs.md)
 const unlistedStatement = (
   recentFrom: WibDate,
-  sinceMs: number
+  sinceMs: number,
+  day?: WibDate
 ): Statement => ({
   sql:
     "WITH named AS (SELECT u.value ->> 'day' AS day, " +
     "u.value ->> 'message' AS message, started_at AS ms, " +
     "record ->> 'startedAt' AS at FROM run, " +
     `json_each(record, '$.unlistedDays') AS u WHERE ${OF_KIND} ` +
-    "AND started_at >= ?3), " +
+    "AND outcome <> 'complete' " +
+    (day === undefined
+      ? "AND started_at >= ?3), "
+      : `AND started_at >= MAX(?3, ${SINCE_LISTED}) ` +
+        "AND u.value ->> 'day' = ?7), ") +
     "since AS (SELECT n.*, MIN(n.ms) OVER (PARTITION BY n.day) AS firstMs, " +
     "MIN(n.at) OVER (PARTITION BY n.day) AS since FROM named AS n " +
     "LEFT JOIN disclosure_day AS d ON d.day = n.day " +
@@ -124,7 +150,8 @@ const unlistedStatement = (
     sinceMs,
     recentFrom,
     Duration.toMillis(STUCK_AFTER),
-    MAX_UNLISTED_DAYS,
+    MAX_STUCK_DAYS,
+    ...(day === undefined ? [] : [day]),
   ],
 })
 
@@ -154,9 +181,24 @@ const attachmentsOf = Effect.fnUntraced(function* ({
   }
 })
 
+const unlistedOf = Effect.fnUntraced(function* (
+  { since, last, message }: typeof UnlistedDay.Type,
+  now: DateTime.Utc
+): Effect.fn.Return<typeof UnlistedSince.Type> {
+  const first = DateTime.makeUnsafe(since)
+  const firstKeptDay = DateTime.add(yield* keptFrom(now), { days: 1 })
+  return {
+    since: DateTime.isLessThan(first, firstKeptDay) ? null : since,
+    last,
+    days: Math.floor(Duration.toDays(DateTime.distance(first, now))),
+    message,
+  }
+})
+
 const stuckDaysOf = Effect.fnUntraced(function* (
   attachmentRows: Rows,
-  unlistedRows: Rows
+  unlistedRows: Rows,
+  now: DateTime.Utc
 ) {
   const days = new Map<WibDate, StuckDay>()
   for (const { day, ...row } of yield* decodeAttachments(attachmentRows))
@@ -165,21 +207,46 @@ const stuckDaysOf = Effect.fnUntraced(function* (
       attachments: yield* attachmentsOf({ day, ...row }),
       unlisted: null,
     })
-  for (const { day, since, last, message } of yield* decodeUnlisted(
-    unlistedRows
-  ))
-    days.set(day, {
-      day,
-      attachments: days.get(day)?.attachments ?? null,
-      unlisted: { since, last, message },
+  for (const row of yield* decodeUnlisted(unlistedRows))
+    days.set(row.day, {
+      day: row.day,
+      attachments: days.get(row.day)?.attachments ?? null,
+      unlisted: yield* unlistedOf(row, now),
     })
   return [...days.values()].sort((a, b) => (a.day < b.day ? 1 : -1))
 })
 
+// The recent days' first, and the start of the first run judged, epoch ms.
+const judgedFrom = Effect.fnUntraced(function* (now: DateTime.Utc) {
+  return {
+    recentFrom: yield* recentFromOn(yield* wibDateAt(now)),
+    sinceMs: DateTime.toEpochMillis(yield* keptFrom(now)),
+  }
+})
+
+// What is stuck of `day` at `now`, if anything is, as a part of a read. Every
+// run lists a recent day again, so no run is read for one.
+export const stuckDay = Effect.fnUntraced(function* (
+  day: WibDate,
+  now: DateTime.Utc
+) {
+  const { recentFrom, sinceMs } = yield* judgedFrom(now)
+  return {
+    kinds: [],
+    statements: [
+      attachmentsStatement(stuckBefore(now), day),
+      ...(day < recentFrom
+        ? [unlistedStatement(recentFrom, sinceMs, day)]
+        : []),
+    ],
+    read: ([attachments = [], unlisted = []]: ReadonlyArray<Rows>) =>
+      Effect.map(stuckDaysOf(attachments, unlisted, now), ([stuck]) => stuck),
+  }
+})
+
 // The days with anything stuck at `now`, newest first, as a part of a read.
 export const stuckDays = Effect.fnUntraced(function* (now: DateTime.Utc) {
-  const recentFrom = yield* recentFromOn(yield* wibDateAt(now))
-  const sinceMs = DateTime.toEpochMillis(yield* wibDayStart(recentFrom))
+  const { recentFrom, sinceMs } = yield* judgedFrom(now)
   return {
     kinds: [importedKind(DISCLOSURE_RUNS)],
     statements: [
@@ -187,7 +254,7 @@ export const stuckDays = Effect.fnUntraced(function* (now: DateTime.Utc) {
       unlistedStatement(recentFrom, sinceMs),
     ],
     read: ([attachments = [], unlisted = []]: ReadonlyArray<Rows>) =>
-      stuckDaysOf(attachments, unlisted),
+      stuckDaysOf(attachments, unlisted, now),
   }
 })
 
@@ -205,7 +272,7 @@ export const stuckPaths = (now: DateTime.Utc) =>
           `ROW_NUMBER() OVER (PARTITION BY day ORDER BY ${FIRST_FAILURE}, ` +
           `disclosure_key, path) AS nth ${FROM_STUCK}) ` +
           "WHERE nth <= ?2 ORDER BY day DESC, nth LIMIT ?3",
-        params: [stuckBefore(now), MAX_DAY_PATHS, MAX_STUCK_PATHS],
+        params: [stuckBefore(now), MAX_PATHS_A_DAY, MAX_PATHS],
       },
     ],
     read: ([rows = []]) => decodePaths(rows),

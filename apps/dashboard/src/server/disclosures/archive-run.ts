@@ -74,7 +74,9 @@ import { writeDisclosureRun } from "./runs.ts"
 import {
   DOWNLOAD_TIMEOUT,
   type FileOutcome,
+  refusalOf,
   storeAttachment,
+  storeFailure,
 } from "./store-attachment.ts"
 
 type DisclosureRun = Run<DisclosureTrigger>
@@ -297,17 +299,6 @@ class AttachmentNotStored extends Schema.TaggedError<AttachmentNotStored>()(
   { message: Schema.String, cause: Schema.Defect() }
 ) {}
 
-const notStoredBecause = Effect.fnUntraced(function* (
-  call: string,
-  cause: unknown
-) {
-  const reason = cause instanceof Error ? cause.message : String(cause)
-  return new AttachmentNotStored({
-    message: yield* runError(`${call} failed: ${reason}`),
-    cause,
-  })
-})
-
 // Stores `attachment`, and records that the bucket refused it: here, as the
 // step's failure doesn't say which attachment it was for. An attempt that
 // stores the file clears it again.
@@ -315,18 +306,17 @@ const notStoredBecause = Effect.fnUntraced(function* (
 // (apps/dashboard/docs/adr/0157-a-storage-failure-never-makes-an-attachment-unavailable.md)
 const storeFile = Effect.fnUntraced(function* (attachment: WaitingAttachment) {
   return yield* storeAttachment(attachment).pipe(
-    Effect.catchTag("BucketError", ({ operation, cause }) =>
+    Effect.catchTag("BucketError", (error) =>
       Effect.gen(function* () {
-        const error = yield* notStoredBecause(
-          `The bucket's ${operation}`,
-          cause
-        )
-        yield* markStorageFailed(attachment, yield* nowIso, error.message)
-        return yield* error
+        const message = yield* refusalOf(error)
+        yield* markStorageFailed(attachment, yield* nowIso, message)
+        return yield* new AttachmentNotStored({ message, cause: error.cause })
       })
     ),
     Effect.catchTag("ArchiveDbError", ({ cause }) =>
-      Effect.flatMap(notStoredBecause("ArchiveDb", cause), Effect.fail)
+      Effect.flatMap(storeFailure("ArchiveDb", cause), (message) =>
+        Effect.fail(new AttachmentNotStored({ message, cause }))
+      )
     )
   )
 })

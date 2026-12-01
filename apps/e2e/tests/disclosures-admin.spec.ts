@@ -727,7 +727,7 @@ test.describe("an admin's disclosure days", () => {
     expect(heights[1]).toBeGreaterThanOrEqual(heights[0] ?? NaN)
     expect(Math.min(...heights)).toBeGreaterThan(0)
     await expect(card).toContainText(
-      "Only Production runs every 15 minutes: elsewhere a run starts only when an admin starts it."
+      "This stage runs no schedule: a run starts only when an admin starts it."
     )
 
     // The same detail a day of the months opens.

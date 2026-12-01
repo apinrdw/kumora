@@ -26,7 +26,7 @@ import type { DisclosureCoverage } from "@/server/disclosures/coverage"
 import { RECENT_DAYS } from "@/server/disclosures/disclosure-day"
 import type { RecentDayCounts } from "@/server/disclosures/recent-days"
 import type { DisclosureRunSummary } from "@/server/disclosures/run-result"
-import { DISCLOSURE_EVERY } from "@/server/disclosures/schedule"
+import { DISCLOSURE_INTERVAL } from "@/server/disclosures/schedule"
 
 import { DisclosureDayDetailPanel, type ReadDisclosureDay } from "./day-detail"
 import { DAY_STATE, DayMark } from "./day-marks"
@@ -220,17 +220,26 @@ function Labels() {
   )
 }
 
-// How to read the bars, on a stage with a schedule or without.
-function BarsNote({ most, none }: { most: number; none: boolean }) {
+// How to read the bars, and what starts a run on this stage.
+function BarsNote({
+  most,
+  none,
+  runsSchedule,
+}: {
+  most: number
+  none: boolean
+  runsSchedule: boolean
+}) {
   return (
     <p className="text-secondary-text max-w-[75ch] text-xs leading-[18px] text-pretty">
       {none
-        ? "No run started in these 7 days."
-        : "A bar is 15 minutes of the WIB day in which a run started, taller where it stored more attachments. Red on a full-height ground is a failed run."}{" "}
+        ? `No run started in these ${RECENT_DAYS} days.`
+        : `A bar is ${DISCLOSURE_INTERVAL} of the WIB day in which a run started, taller where it stored more attachments. Red on a full-height ground is a failed run.`}{" "}
       {most > 0 &&
         `The tallest stored ${Effect.runSync(plain(most))} ${most === 1 ? "attachment" : "attachments"}. `}
-      Only Production runs {DISCLOSURE_EVERY}: elsewhere a run starts only when
-      an admin starts it.
+      {runsSchedule
+        ? `A run starts every ${DISCLOSURE_INTERVAL}.`
+        : "This stage runs no schedule: a run starts only when an admin starts it."}
     </p>
   )
 }
@@ -245,12 +254,15 @@ export function DisclosureRecentDaysCard({
   coverage,
   days,
   runs,
+  runsSchedule,
   readAt,
   readDay,
 }: {
   coverage: DisclosureCoverage
   days: ReadonlyArray<RecentDayCounts>
   runs: ReadonlyArray<DisclosureRunSummary>
+  // Whether this stage starts runs by a schedule.
+  runsSchedule: boolean
   readAt: string
   readDay: ReadDisclosureDay
 }) {
@@ -293,7 +305,11 @@ export function DisclosureRecentDaysCard({
           ))}
         </Accordion>
       </div>
-      <BarsNote most={most} none={runs.length === 0} />
+      <BarsNote
+        most={most}
+        none={runs.length === 0}
+        runsSchedule={runsSchedule}
+      />
     </ArchiveCard>
   )
 }

@@ -107,8 +107,13 @@ const mount = async (
   attention: ReadonlyArray<DisclosureAttention>,
   {
     inProgress = false,
+    newlyUnavailable,
     retry = () => Promise.resolve({ stored: true }),
-  }: { inProgress?: boolean; retry?: RetryAttachment } = {}
+  }: {
+    inProgress?: boolean
+    newlyUnavailable?: number
+    retry?: RetryAttachment
+  } = {}
 ) => {
   const served = { attention }
   function Page() {
@@ -125,13 +130,18 @@ const mount = async (
         </h1>
         <DisclosureNeedsAttention
           attention={loaded.attention}
+          newlyUnavailable={newlyUnavailable ?? attachments.length}
           now={NOW}
           inProgress={inProgress}
           retry={tries}
           landing={heading}
         />
         <DisclosureUnavailableCard
-          unavailable={{ total: attachments.length, attachments }}
+          unavailable={{
+            total: attachments.length,
+            newly: attachments.length,
+            attachments,
+          }}
           inProgress={inProgress}
           retry={tries}
         />
@@ -278,6 +288,25 @@ describe("what needs attention", () => {
     )
   })
 
+  test("a day named since the first day kept says how long at least, never a date", async () => {
+    const { items } = await mount([
+      {
+        ...STUCK,
+        attachments: null,
+        unlisted: {
+          since: null,
+          days: 28,
+          last: "2026-12-01T09:15:00.000Z",
+          message: "IDX answered 500",
+        },
+        paths: [],
+      },
+    ])
+    expect(textOf(items()[0])).toContain(
+      "Runs couldn't list the day for at least 28 days, last on Dec 01, 16:15 WIB"
+    )
+  })
+
   test("a day that can't be listed says since when and why", async () => {
     const { items } = await mount([
       {
@@ -285,6 +314,7 @@ describe("what needs attention", () => {
         attachments: null,
         unlisted: {
           since: "2026-11-29T03:15:00.000Z",
+          days: 2,
           last: "2026-12-01T09:15:00.000Z",
           message: "IDX answered 500",
         },
@@ -313,6 +343,17 @@ describe("what needs attention", () => {
       "https://www.idx.id/StaticData/d.pdf"
     )
     expect(textOf(items()[0])).toContain("IDX answered 404")
+  })
+
+  test("a list of newly unavailable attachments that is cut says so", async () => {
+    const { items } = await mount([UNAVAILABLE, SKIPPED], {
+      newlyUnavailable: 150,
+    })
+    expect(items().map(textOf).at(-1)).toBe(
+      "The newest 1 of 150 attachments that became unavailable."
+    )
+    const whole = await mount([UNAVAILABLE])
+    expect(textOf(whole.container)).not.toContain("The newest")
   })
 
   // A retry a test settles.

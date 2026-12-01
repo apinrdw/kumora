@@ -11,7 +11,7 @@ import { daysRange, IN_RANGE } from "./days-range.ts"
 import { FIRST_DISCLOSURE_DAY, recentFromOn } from "./disclosure-day.ts"
 import { FIRST_FAILURE, WAITING } from "./disclosure-index.ts"
 import { DisclosureKey } from "./key.ts"
-import { stuckDays, UnlistedSince } from "./stuck.ts"
+import { stuckDay, UnlistedSince } from "./stuck.ts"
 
 // The most waiting and the most unavailable attachments a day's detail
 // lists; it counts them all.
@@ -52,7 +52,7 @@ const DisclosureDayDetail = Schema.Struct({
   unavailable: Schema.Number,
   // Its waiting attachments that are stuck, and when its listing is, the runs
   // that couldn't read it.
-  stuck: Schema.Number,
+  stuckAttachments: Schema.Number,
   unlisted: Schema.NullOr(UnlistedSince),
   // ISO instants; null before a run listed it, and while it isn't complete.
   listedAt: Schema.NullOr(Schema.String),
@@ -133,8 +133,7 @@ export const disclosureDayDetail = Effect.fn("disclosureDayDetail")(function* (
 ) {
   const today = yield* wibDateAt(now)
   if (day < FIRST_DISCLOSURE_DAY || day > today) return Option.none()
-  // Every stuck day, as the page's own read judges them.
-  const stuckRead = yield* stuckDays(now)
+  const stuckRead = yield* stuckDay(day, now)
   const [
     days = [],
     versions = [],
@@ -149,9 +148,7 @@ export const disclosureDayDetail = Effect.fn("disclosureDayDetail")(function* (
   const [row] = yield* decodeDay(days)
   const [held] = yield* decodeVersions(versions)
   const [attachments] = yield* decodeAttachments(counts)
-  const stuck = (yield* stuckRead.read(stuckRows)).find(
-    (each) => each.day === day
-  )
+  const stuck = yield* stuckRead.read(stuckRows)
   return Option.some(
     DisclosureDayDetail.make({
       date: day,
@@ -165,7 +162,7 @@ export const disclosureDayDetail = Effect.fn("disclosureDayDetail")(function* (
       stored: attachments?.stored ?? 0,
       waiting: attachments?.waiting ?? 0,
       unavailable: attachments?.unavailable ?? 0,
-      stuck: stuck?.attachments?.total ?? 0,
+      stuckAttachments: stuck?.attachments?.total ?? 0,
       unlisted: stuck?.unlisted ?? null,
       listedAt: row?.listed_at ?? null,
       completeAt: row?.complete_at ?? null,

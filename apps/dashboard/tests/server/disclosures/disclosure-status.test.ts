@@ -91,7 +91,7 @@ const CURRENT: DisclosureFacts = {
   backfillLeft: 0,
   stuck: [],
   stuckPaths: [],
-  unavailable: [],
+  unavailable: { total: 0, newly: 0, attachments: [] },
   now: DateTime.makeUnsafe(NOW),
   runsSchedule: true,
 }
@@ -109,13 +109,25 @@ const STUCK: StuckDay = {
 
 const unavailable = (
   unavailableAgo: number
-): DisclosureFacts["unavailable"][number] => ({
+): DisclosureFacts["unavailable"]["attachments"][number] => ({
   disclosure: DisclosureKey.make("20261102090000-B/2"),
   path: "/StaticData/d.pdf",
   day: WibDate.make("2026-11-02"),
   firstFailedAt: ago(unavailableAgo + 7 * DAY),
   unavailableAt: ago(unavailableAgo),
   lastError: "IDX answered 404",
+})
+
+// The newest unavailable attachments, as the page's read counts them.
+const unavailables = (
+  newly: number,
+  ...agos: ReadonlyArray<number>
+): Pick<DisclosureFacts, "unavailable"> => ({
+  unavailable: {
+    total: agos.length,
+    newly,
+    attachments: agos.map((each) => unavailable(each)),
+  },
 })
 
 const status = (facts: Partial<DisclosureFacts> = {}) =>
@@ -206,13 +218,13 @@ const CASES: ReadonlyArray<Case> = [
   },
   {
     name: "an attachment became unavailable just under 7 days ago",
-    facts: { unavailable: [unavailable(7 * DAY - 1)] },
+    facts: unavailables(1, 7 * DAY - 1),
     state: "needs-attention",
     attention: ["Unavailable"],
   },
   {
     name: "an attachment became unavailable 7 days ago",
-    facts: { unavailable: [unavailable(7 * DAY)] },
+    facts: unavailables(0, 7 * DAY),
     state: "current",
   },
   {
@@ -305,7 +317,7 @@ const CASES: ReadonlyArray<Case> = [
     facts: {
       ...runs(run(MINUTE, "failed", SKIPPED), run(2 * HOUR, "complete")),
       stuck: [STUCK],
-      unavailable: [unavailable(DAY), unavailable(8 * DAY)],
+      ...unavailables(1, DAY, 8 * DAY),
     },
     state: "needs-attention",
     attention: ["Unread", "StuckDay", "Unavailable", "SkippedEntries"],
@@ -321,6 +333,14 @@ describe("the Disclosure status", () => {
         assert.deepStrictEqual(tags(judged), attention)
       })
     )
+
+  it.effect("counts the newly unavailable past those it lists", () =>
+    Effect.gen(function* () {
+      const judged = yield* status(unavailables(150, DAY, 2 * DAY))
+      assert.strictEqual(judged.newlyUnavailable, 150)
+      assert.lengthOf(judged.attention, 2)
+    })
+  )
 
   it.effect("says what is waited for", () =>
     Effect.gen(function* () {

@@ -6,7 +6,7 @@ import {
 } from "@ui-sdk/react/collapsible"
 import { cn } from "@workspace/ui/lib/utils"
 import { Duration, Effect } from "effect"
-import { type ReactNode, useEffect, useId, useRef } from "react"
+import { type ReactNode, useId, useRef } from "react"
 
 import { RUN_IN_PROGRESS } from "@/components/admin/archive/last-run-card"
 import { kFocus } from "@/components/k"
@@ -18,7 +18,11 @@ import type {
 } from "@/server/disclosures/disclosure-index"
 
 import { AttachmentLink, RetryButton } from "./attachment"
-import { type AttachmentRetry, rowKey } from "./use-attachment-retry"
+import {
+  type AttachmentRetry,
+  rowKey,
+  useStoredLanding,
+} from "./use-attachment-retry"
 
 // How long a run tries an attachment before it is unavailable.
 const SPAN = `${Duration.toDays(UNAVAILABLE_AFTER)} days`
@@ -116,21 +120,11 @@ export function DisclosureUnavailableCard({
   const id = useId()
   const trigger = useRef<HTMLButtonElement>(null)
   const status = useRef<HTMLParagraphElement>(null)
-  // The row tried last. A stored row leaves the list and takes
-  // its button along, which drops focus to the body: it goes to the list's
-  // trigger, or to what was announced once the list is hidden.
-  const lastTried = useRef<string | undefined>(undefined)
-  useEffect(() => {
-    const key = lastTried.current
-    if (
-      key === undefined ||
-      attachments.some((each) => Effect.runSync(rowKey(each)) === key)
-    )
-      return
-    lastTried.current = undefined
-    if (document.activeElement === document.body)
-      (trigger.current ?? status.current)?.focus({ preventScroll: true })
-  }, [attachments])
+  // The list's trigger, or what was announced once the list is hidden.
+  const onTry = useStoredLanding(
+    attachments,
+    () => trigger.current ?? status.current
+  )
   return (
     <>
       {total > 0 && (
@@ -182,7 +176,7 @@ export function DisclosureUnavailableCard({
                     }
                     inProgress={inProgress}
                     onTry={() => {
-                      lastTried.current = key
+                      onTry(key)
                       start(attachment)
                     }}
                   />

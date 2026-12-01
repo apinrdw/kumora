@@ -30,7 +30,7 @@ import {
 import { DisclosureKey } from "@/server/disclosures/key"
 import { MAX_KEY_LENGTH, MAX_PATH_LENGTH } from "@/server/disclosures/listing"
 import type { DisclosureRunResult } from "@/server/disclosures/run-result"
-import { MAX_STUCK_BYTES } from "@/server/disclosures/stuck"
+import { MAX_STUCK_BYTES, MAX_STUCK_DAYS } from "@/server/disclosures/stuck"
 
 import {
   ADMIN_EMAIL,
@@ -433,11 +433,13 @@ describe("the Disclosures admin page", () => {
 
         assert.strictEqual(db.batches - before, 1)
         assert.lengthOf(recentDays, 7)
+        const plans: Array<string> = []
         for (const { sql, params } of db.statements.slice(sent)) {
           const plan = db.database
             .prepare(`EXPLAIN QUERY PLAN ${sql}`)
             .all(...(params as Array<string | number>))
             .map(({ detail }) => String(detail))
+          plans.push(...plan)
           for (const step of plan)
             // MIN reads the first entry of its index.
             if (
@@ -449,6 +451,18 @@ describe("the Disclosures admin page", () => {
             )
               assert.fail(`${sql}: ${step}`)
         }
+        // Each index made for it is one a read of it takes.
+        const made = db.database
+          .prepare(
+            "SELECT name FROM sqlite_master WHERE type = 'index' " +
+              "AND tbl_name = 'disclosure_attachment' AND sql IS NOT NULL"
+          )
+          .all()
+          .map(({ name }) => String(name))
+        assert.deepStrictEqual(
+          made.filter((name) => !plans.some((step) => step.includes(name))),
+          []
+        )
       }).pipe(Effect.provide(layer))
     },
     { timeout: 60_000 }
@@ -497,31 +511,31 @@ describe("the Disclosures admin page", () => {
             date: WibDate.make("2023-07-03"),
             state: "complete",
             waiting: 0,
-            stuck: 0,
+            stuckAttachments: 0,
           },
           {
             date: WibDate.make("2023-07-04"),
             state: "incomplete",
             waiting: 2,
-            stuck: 0,
+            stuckAttachments: 0,
           },
           {
             date: WibDate.make("2023-07-05"),
             state: "not-listed",
             waiting: 0,
-            stuck: 0,
+            stuckAttachments: 0,
           },
           {
             date: WibDate.make("2023-07-06"),
             state: "recent",
             waiting: 1,
-            stuck: 0,
+            stuckAttachments: 0,
           },
           {
             date: WibDate.make("2023-07-07"),
             state: "not-listed",
             waiting: 0,
-            stuck: 0,
+            stuckAttachments: 0,
           },
         ])
       }).pipe(Effect.provide(layer))
@@ -598,6 +612,7 @@ describe("the Disclosures admin page", () => {
 
         assert.deepStrictEqual(unavailable, {
           total: 2,
+          newly: 0,
           attachments: [
             {
               disclosure: DisclosureKey.make("20261102090000-B/2"),
@@ -646,6 +661,8 @@ describe("the Disclosures admin page", () => {
         const { unavailable } = yield* disclosureArchivePage(headers(cookie))
 
         assert.strictEqual(unavailable.total, 6000)
+        // All of them became so on 10 November.
+        assert.strictEqual(unavailable.newly, 0)
         assert.lengthOf(unavailable.attachments, MAX_UNAVAILABLE_SHOWN)
         assert.isAtMost(yield* jsonBytes(unavailable), MAX_UNAVAILABLE_BYTES)
       }).pipe(Effect.provide(layer))
@@ -734,6 +751,40 @@ describe("one disclosure day, for the admin page", () => {
     }
   )
 
+  it.effect(
+    "reads that day only, and its runs only while one may list it",
+    () => {
+      const { layer, mails, db } = archive()
+      return Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2026-11-26T04:00:00.000Z"))
+        seedDay(db, "2026-11-09", { complete: true })
+        seedDay(db, DAY, { complete: false })
+        seedDay(db, "2026-11-26", { complete: false })
+        // Past the cutover import, as a stage that has run is.
+        seedResult(db, PARTIAL)
+        const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+        const sentFor = (day: string) =>
+          Effect.gen(function* () {
+            const sent = db.statements.length
+            yield* disclosureDayPage(headers(cookie), WibDate.make(day))
+            return db.statements.slice(sent)
+          })
+        const readsRuns = (sent: Effect.Success<ReturnType<typeof sentFor>>) =>
+          sent.some(({ sql }) => sql.includes("FROM run"))
+
+        const older = yield* sentFor(DAY)
+        for (const { sql, params } of older)
+          assert.isTrue(
+            params.includes(DAY) || params.includes("20261110"),
+            sql
+          )
+        assert.isTrue(readsRuns(older))
+        // Every run lists a recent day again, so none can be unlisted.
+        assert.isFalse(readsRuns(yield* sentFor("2026-11-26")))
+      }).pipe(Effect.provide(layer))
+    }
+  )
+
   it.effect("says what the day holds, waits for and lacks", () => {
     const { layer, mails, db } = archive()
     return Effect.gen(function* () {
@@ -771,7 +822,7 @@ describe("one disclosure day, for the admin page", () => {
         disclosures: 2,
         stored: 2,
         waiting: 2,
-        stuck: 0,
+        stuckAttachments: 0,
         unlisted: null,
         unavailable: 1,
         listedAt: "2026-11-10T20:00:00.000Z",
@@ -1229,12 +1280,12 @@ describe("what is stuck, for the admin page", () => {
         date: WibDate.make("2026-11-24"),
         state: "stuck",
         waiting: 2,
-        stuck: 1,
+        stuckAttachments: 1,
       })
       assert.deepInclude(yield* page.detail("2026-11-24"), {
         state: "stuck",
         waiting: 2,
-        stuck: 1,
+        stuckAttachments: 1,
       })
     }).pipe(Effect.provide(stage.layer))
   })
@@ -1317,6 +1368,7 @@ describe("what is stuck, for the admin page", () => {
           attachments: null,
           unlisted: {
             since: "2026-11-24T02:00:00.000Z",
+            days: 2,
             last: "2026-11-25T02:00:00.000Z",
             message: "last",
           },
@@ -1328,9 +1380,10 @@ describe("what is stuck, for the admin page", () => {
       assert.strictEqual(page.stateOf("2026-11-11")?.state, "not-listed")
       assert.deepInclude(yield* page.detail("2026-11-10"), {
         state: "stuck",
-        stuck: 0,
+        stuckAttachments: 0,
         unlisted: {
           since: "2026-11-24T02:00:00.000Z",
+          days: 2,
           last: "2026-11-25T02:00:00.000Z",
           message: "last",
         },
@@ -1369,21 +1422,70 @@ describe("what is stuck, for the admin page", () => {
     }).pipe(Effect.provide(stage.layer))
   })
 
-  it.effect("reads the runs of the last 7 WIB days, and no recent day", () => {
+  it.effect("reads the runs of the 30 WIB days kept, and no recent day", () => {
     const stage = archive()
     return Effect.gen(function* () {
-      // 23:59 WIB on the 19th, and midnight of the 20th.
-      named(stage.db, "2026-11-19T16:59:00.000Z", ["2026-11-10"])
-      named(stage.db, "2026-11-19T17:00:00.000Z", ["2026-11-11", "2026-11-20"])
-      named(stage.db, "2026-11-20T16:59:30.000Z", ["2026-11-10"])
-      named(stage.db, "2026-11-20T17:00:00.000Z", ["2026-11-11", "2026-11-20"])
+      // 23:59 WIB on 27 October, and midnight of the 28th.
+      named(stage.db, "2026-10-27T16:59:00.000Z", ["2026-10-10"])
+      named(stage.db, "2026-10-27T17:00:00.000Z", ["2026-10-11", "2026-11-20"])
+      named(stage.db, "2026-10-28T16:59:30.000Z", ["2026-10-10"])
+      named(stage.db, "2026-10-28T17:00:00.000Z", ["2026-10-11", "2026-11-20"])
       const { stuck } = yield* pageAt(stage)
       assert.deepStrictEqual(
         stuck.map(({ day }) => day),
-        [WibDate.make("2026-11-11")]
+        [WibDate.make("2026-10-11")]
       )
     }).pipe(Effect.provide(stage.layer))
   })
+
+  it.effect("is a day that runs weeks apart named, as on a Preview", () => {
+    const stage = archive()
+    return Effect.gen(function* () {
+      named(stage.db, "2026-11-07T02:00:00.000Z", ["2026-10-10"])
+      named(stage.db, "2026-11-25T02:00:00.000Z", ["2026-10-10"])
+      const { stuck, detail } = yield* pageAt(stage)
+      const unlisted = {
+        since: "2026-11-07T02:00:00.000Z",
+        days: 19,
+        last: "2026-11-25T02:00:00.000Z",
+        message: "IDX answered 500",
+      }
+      assert.deepStrictEqual(stuck[0]?.unlisted, unlisted)
+      assert.deepInclude(yield* detail("2026-10-10"), {
+        state: "stuck",
+        unlisted,
+      })
+    }).pipe(Effect.provide(stage.layer))
+  })
+
+  it.effect(
+    "gives no start to a day named since the first day kept, only how long at least",
+    () => {
+      const stage = archive()
+      return Effect.gen(function* () {
+        // The last millisecond of 28 October in WIB, the first day kept, and
+        // the first of the 29th.
+        named(stage.db, "2026-10-28T16:59:59.999Z", ["2026-10-10"])
+        named(stage.db, "2026-10-28T17:00:00.000Z", ["2026-10-11"])
+        named(stage.db, "2026-11-25T02:00:00.000Z", [
+          "2026-10-10",
+          "2026-10-11",
+        ])
+        const { stuck } = yield* pageAt(stage)
+        assert.deepStrictEqual(
+          stuck.map(({ day, unlisted }) => [
+            day,
+            unlisted?.since,
+            unlisted?.days,
+          ]),
+          [
+            ["2026-10-11", "2026-10-28T17:00:00.000Z", 28],
+            ["2026-10-10", null, 28],
+          ]
+        )
+      }).pipe(Effect.provide(stage.layer))
+    }
+  )
 
   it.effect("is one item a day, newest first", () => {
     const stage = archive()
@@ -1428,8 +1530,8 @@ describe("what is stuck, for the admin page", () => {
     () => {
       const stage = archive()
       return Effect.gen(function* () {
-        // 3,000 over 30 days, each with its key, path and errors at their
-        // longest.
+        // 3,000 over 60 days, each with its key, path and errors at their
+        // longest, and as many days as a read answers not listed.
         stage.db.database
           .prepare(
             "WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 2999) " +
@@ -1437,7 +1539,7 @@ describe("what is stuck, for the admin page", () => {
               "first_failed_at, last_error, storage_first_failed_at, storage_error) " +
               "SELECT '20261010090000-' || printf('%.*c', ?, 'k') || printf('%04d', i), " +
               "'/' || printf('%.*c', ?, 'p') || printf('%04d', i), " +
-              "date('2026-10-10', '+' || (i % 30) || ' days'), 'x/' || i, " +
+              "date('2026-09-20', '+' || (i % 60) || ' days'), 'x/' || i, " +
               "'2026-11-22T03:00:00.000Z', printf('%.*c', ?, 'e'), " +
               "'2026-11-22T03:00:00.000Z', printf('%.*c', ?, 'e') FROM n"
           )
@@ -1447,10 +1549,25 @@ describe("what is stuck, for the admin page", () => {
             MAX_RUN_ERROR_LENGTH,
             MAX_RUN_ERROR_LENGTH
           )
+        const unlisted = Array.from({ length: MAX_STUCK_DAYS + 1 }, (_, day) =>
+          new Date(Date.UTC(2026, 8, 1 + day)).toISOString().slice(0, 10)
+        )
+        for (const at of ["2026-11-23", "2026-11-25"])
+          named(
+            stage.db,
+            `${at}T02:00:00.000Z`,
+            unlisted,
+            "e".repeat(MAX_RUN_ERROR_LENGTH)
+          )
         const { stuck } = yield* pageAt(stage)
-        assert.lengthOf(stuck, 30)
-        for (const { attachments } of stuck)
-          assert.strictEqual(attachments?.total, 100)
+        const held = stuck.filter(({ attachments }) => attachments !== null)
+        assert.lengthOf(held, MAX_STUCK_DAYS)
+        for (const { attachments } of held)
+          assert.strictEqual(attachments?.total, 50)
+        assert.lengthOf(
+          stuck.filter((day) => day.unlisted !== null),
+          MAX_STUCK_DAYS
+        )
         assert.deepStrictEqual(
           stuck.map(({ paths }) => paths.length).slice(0, 11),
           [...Array.from({ length: 10 }, () => 5), 0]
@@ -1484,6 +1601,27 @@ describe("what else asks for an admin, for the admin page", () => {
             skipped: PARTIAL.skipped,
           },
         ])
+      }).pipe(Effect.provide(layer))
+    }
+  )
+
+  it.effect(
+    "is each newly unavailable attachment, counted past the newest 100",
+    () => {
+      const { layer, mails, db } = archive()
+      return Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2026-11-26T03:00:00.000Z"))
+        for (let i = 0; i < 150; i += 1)
+          seedUnavailable(db, "20261110090000-A/1", `/${i}.pdf`, "2026-11-20")
+        // Unavailable for 7 days to the millisecond.
+        seedUnavailable(db, "20261110090000-A/1", "/old.pdf", "2026-11-19")
+        const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+        const { status, unavailable } = yield* disclosureArchivePage(
+          headers(cookie)
+        )
+        assert.deepInclude(unavailable, { total: 151, newly: 150 })
+        assert.strictEqual(status.newlyUnavailable, 150)
+        assert.lengthOf(status.attention, MAX_UNAVAILABLE_SHOWN)
       }).pipe(Effect.provide(layer))
     }
   )

@@ -30,13 +30,14 @@ const day = (
   date: WibDate.make(date),
   state,
   waiting,
-  stuck,
+  stuckAttachments: stuck,
 })
 
 // 1 December 2026 in WIB, the recent days from 25 November.
 const COVERAGE: DisclosureCoverage = {
   earliestDay: WibDate.make("2026-11-24"),
   recentFrom: WibDate.make("2026-11-25"),
+  recentWaiting: 0,
   complete: 0,
   recent: 5,
   incomplete: 1,
@@ -103,7 +104,7 @@ const DETAIL: DisclosureDayDetail = {
   disclosures: 1204,
   stored: 2410,
   waiting: 0,
-  stuck: 0,
+  stuckAttachments: 0,
   unlisted: null,
   unavailable: 0,
   listedAt: "2026-12-01T03:15:00.000Z",
@@ -123,7 +124,9 @@ const card = (
     runs = RUNS,
     readAt = READ_AT,
     coverage = COVERAGE,
+    runsSchedule = true,
   }: {
+    readonly runsSchedule?: boolean
     readonly coverage?: DisclosureCoverage
     readonly days?: ReadonlyArray<RecentDayCounts>
     readonly runs?: ReadonlyArray<DisclosureRunSummary>
@@ -134,6 +137,7 @@ const card = (
     coverage={coverage}
     days={days}
     runs={runs}
+    runsSchedule={runsSchedule}
     readAt={readAt}
     readDay={readDay}
   />
@@ -245,12 +249,22 @@ describe("the last 7 days", () => {
     expect(red?.getAttribute("height")).toBe("6")
   })
 
-  test("say what the tallest bar stored, and that only Production has a schedule", async () => {
+  test("say what the tallest bar stored, and how often Production's runs start", async () => {
     await mount()
-    expect(container.textContent).toContain("The tallest stored 40 attachments")
     expect(container.textContent).toContain(
-      "Only Production runs every 15 minutes: elsewhere a run starts only when an admin starts it."
+      "A bar is 15 minutes of the WIB day in which a run started"
     )
+    expect(container.textContent).toContain("The tallest stored 40 attachments")
+    expect(container.textContent).toContain("A run starts every 15 minutes.")
+    expect(container.textContent).not.toContain("an admin starts it")
+  })
+
+  test("say that a run of a stage without a schedule is an admin's", async () => {
+    await mount(answer, { runsSchedule: false })
+    expect(container.textContent).toContain(
+      "This stage runs no schedule: a run starts only when an admin starts it."
+    )
+    expect(container.textContent).not.toContain("every 15 minutes")
   })
 
   test("say no run started, as on a Preview", async () => {

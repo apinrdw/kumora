@@ -4,7 +4,7 @@ import { useRouter } from "@tanstack/react-router"
 import { clientRuntime } from "@workspace/client"
 import { loadServerFn } from "@workspace/server/loader"
 import { Effect, Exit } from "effect"
-import { useState } from "react"
+import { useEffect, useEffectEvent, useRef, useState } from "react"
 
 import type {
   RetryOutcome,
@@ -80,6 +80,32 @@ const tryAgain = Effect.fnUntraced(function* (
     )
   })
 })
+
+/**
+ * Notes the attachment a list of `attachments` tried last, by its rowKey. A
+ * stored one's row leaves the list and takes its button along, which drops
+ * focus to the body: it goes to what `landing` answers then.
+ */
+export function useStoredLanding(
+  attachments: ReadonlyArray<UnavailableAttachmentRef>,
+  landing: () => HTMLElement | null
+) {
+  const lastTried = useRef<string | undefined>(undefined)
+  const land = useEffectEvent(() => landing()?.focus({ preventScroll: true }))
+  useEffect(() => {
+    const key = lastTried.current
+    if (
+      key === undefined ||
+      attachments.some((each) => Effect.runSync(rowKey(each)) === key)
+    )
+      return
+    lastTried.current = undefined
+    if (document.activeElement === document.body) land()
+  }, [attachments])
+  return (key: string) => {
+    lastTried.current = key
+  }
+}
 
 /**
  * Trying attachments again through `retry`: each one's try, what is
