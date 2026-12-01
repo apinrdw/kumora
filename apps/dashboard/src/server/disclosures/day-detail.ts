@@ -20,7 +20,8 @@ import { DisclosureKey } from "./key.ts"
 export const MAX_DAY_PATHS = 50
 
 // The most bytes a day's detail may take as JSON: each attachment's key,
-// path and last error at their longest, ~1,750 bytes, ~175 KB in all.
+// path and errors at their longest, ~2,900 bytes a waiting one and ~1,750 an
+// unavailable one, ~235 KB in all.
 export const MAX_DAY_BYTES = 256 * 1024
 
 const WaitingDetail = Schema.Struct({
@@ -29,6 +30,9 @@ const WaitingDetail = Schema.Struct({
   // An ISO instant, and the last failure's message; null before any.
   firstFailedAt: Schema.NullOr(Schema.String),
   lastError: Schema.NullOr(Schema.String),
+  // The same of storing it, which fails apart from downloading it.
+  storageFirstFailedAt: Schema.NullOr(Schema.String),
+  storageError: Schema.NullOr(Schema.String),
 })
 
 const UnavailableDetail = Schema.Struct({
@@ -65,6 +69,13 @@ export type DisclosureDayDetail = typeof DisclosureDayDetail.Type
 // (apps/dashboard/docs/adr/0136-a-disclosure-is-keyed-by-id2-without-its-language.md)
 const OF_DAY = "disclosure_key >= ? AND disclosure_key < ?"
 
+// When downloading or storing a waiting attachment first failed, whichever
+// came first; null before either. Both are formatIso's, so they compare as
+// strings.
+const FIRST_FAILURE =
+  "MIN(COALESCE(first_failed_at, storage_first_failed_at), " +
+  "COALESCE(storage_first_failed_at, first_failed_at))"
+
 const dayStatements = Effect.fnUntraced(function* (day: WibDate) {
   const compact = (date: WibDate) => date.replaceAll("-", "")
   const ofDay = [compact(day), compact(yield* dayAfter(day))]
@@ -90,9 +101,11 @@ const dayStatements = Effect.fnUntraced(function* (day: WibDate) {
     {
       sql:
         "SELECT disclosure_key AS disclosure, path, " +
-        "first_failed_at AS firstFailedAt, last_error AS lastError " +
+        "first_failed_at AS firstFailedAt, last_error AS lastError, " +
+        "storage_first_failed_at AS storageFirstFailedAt, " +
+        "storage_error AS storageError " +
         `FROM disclosure_attachment WHERE day = ? AND ${WAITING} ` +
-        "ORDER BY first_failed_at IS NULL, first_failed_at, " +
+        `ORDER BY ${FIRST_FAILURE} IS NULL, ${FIRST_FAILURE}, ` +
         "disclosure_key DESC, path LIMIT ?",
       params: [day, MAX_DAY_PATHS],
     },

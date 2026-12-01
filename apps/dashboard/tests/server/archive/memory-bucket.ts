@@ -1,7 +1,8 @@
 // An in-memory archive bucket. `puts` logs every write in order,
 // so a test can tell a rewrite from an untouched object. `failPut`, when
 // set, fails the next `put` of a key it matches, once, as a transient R2
-// error. `listed` logs every key a listing returned, `gets` every key read.
+// error; `refusePut` refuses every put of a key it matches, as long as it is
+// set. `listed` logs every key a listing returned, `gets` every key read.
 import { Clock, Effect, Layer, Stream } from "effect"
 
 import {
@@ -28,6 +29,7 @@ export interface MemoryBucket {
   readonly listed: Array<string>
   readonly gets: Array<string>
   failPut: ((key: string) => boolean) | undefined
+  refusePut: ((key: string) => boolean) | undefined
   readonly layer: Layer.Layer<ArchiveBucket>
 }
 
@@ -51,12 +53,23 @@ export const memoryBucket = (): MemoryBucket => {
       uploaded,
     })
   }
+  const refuse = Effect.fnUntraced(function* (key: string) {
+    const once = bucket.failPut?.(key) === true
+    if (once) bucket.failPut = undefined
+    if (once || bucket.refusePut?.(key) === true)
+      return yield* new BucketError({
+        operation: "put",
+        key,
+        cause: new Error("R2 is unavailable"),
+      })
+  })
   const bucket: MemoryBucket = {
     objects,
     puts,
     listed,
     gets,
     failPut: undefined,
+    refusePut: undefined,
     layer: Layer.succeed(
       ArchiveBucket,
       ArchiveBucket.of({
@@ -110,19 +123,9 @@ export const memoryBucket = (): MemoryBucket => {
               : (object.bytes ?? new TextEncoder().encode(object.body))
           }),
         put: (key, body, options) =>
-          Effect.flatMap(Clock.currentTimeMillis, (now) => {
-            if (bucket.failPut?.(key) === true) {
-              bucket.failPut = undefined
-              return Effect.fail(
-                new BucketError({
-                  operation: "put",
-                  key,
-                  cause: new Error("R2 is unavailable"),
-                })
-              )
-            }
-            write(key, body, options, now)
-            return Effect.void
+          Effect.gen(function* () {
+            yield* refuse(key)
+            write(key, body, options, yield* Clock.currentTimeMillis)
           }),
         // The whole body, in one write once it has all streamed in.
         putStream: (key, body, options) =>
@@ -136,14 +139,7 @@ export const memoryBucket = (): MemoryBucket => {
               bytes.set(chunk, offset)
               offset += chunk.length
             }
-            if (bucket.failPut?.(key) === true) {
-              bucket.failPut = undefined
-              return yield* new BucketError({
-                operation: "put",
-                key,
-                cause: new Error("R2 is unavailable"),
-              })
-            }
+            yield* refuse(key)
             write(key, bytes, options, yield* Clock.currentTimeMillis)
             return bytes.length
           }),
