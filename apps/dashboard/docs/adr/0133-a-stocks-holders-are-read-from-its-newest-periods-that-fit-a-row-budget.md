@@ -25,6 +25,7 @@ Every reader of a kind's periods now takes them from one definition, the windows
   | A stock or holder focus's Off list: whether cut, its leavings                         | 1, `OFF_LIST_ROWS`               | Whole stock, report and period groups, `LIMIT`.                                         |
   | A custodian focus's Off list: whether cut, its holdings, their blocks, their accounts | 1, `OFF_LIST_ROWS` each          | Whole stock-days, `LIMIT`.                                                              |
   | A stock focus's register report, its rows that name one person                        | 1, `OWNER_ROWS`                  | One report, its table at the parse's cap (`MAX_OWNER_ROWS`), `LIMIT`.                   |
+  | A stock focus's register report's other rows, its newest unread report                | `OWNER_ROWS`, 1                  | The same report's table, `LIMIT`; `LIMIT 1`.                                            |
   | The closes of the as-of day                                                           | `DAY_ROWS`                       | One built day's candles, by the day index, `LIMIT`: no parse caps a day's candles.      |
   | The search's stocks                                                                   | `DAY_ROWS + MONTH_ROWS`          | Grouped, at most one per row of the day and the month.                                  |
   | The search's day and month, its day's blocks and accounts, its month's ≥1% rows       | 1, `DAY_ROWS` each, `MONTH_ROWS` | One day and one month: its holders are the keys the map links (ADR 0143).               |
@@ -62,6 +63,7 @@ Sites:
 - `apps/dashboard/src/components/holder-map/ladder.tsx`
 - `apps/dashboard/src/components/holder-map/owners.tsx`
 - `apps/dashboard/src/components/holder-map/side-panel.tsx`
+- `apps/dashboard/src/components/holder-map/undrawn-rows.tsx`
 - `apps/dashboard/src/components/holder-moves/holder-moves.tsx`
 - `apps/dashboard/src/components/stocks/daily-holders.tsx`
 - `apps/dashboard/src/components/stocks/every-month.tsx`
@@ -73,6 +75,7 @@ Sites:
 - `apps/dashboard/src/server/holdings/holder-map-owners.ts`
 - `apps/dashboard/src/server/holdings/holder-map-schema.ts`
 - `apps/dashboard/src/server/holdings/holder-map-search-list.ts`
+- `apps/dashboard/src/server/holdings/holder-map-undrawn.ts`
 - `apps/dashboard/src/server/holdings/holders-window.ts`
 - `apps/dashboard/src/server/holdings/stock-page.ts`
 - `apps/dashboard/tests/server/holdings/holder-map-heap.test.ts`
