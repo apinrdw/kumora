@@ -405,6 +405,16 @@ _Avoid_: Complete, which is a day's broker codes; covered day
 An attachment IDX lists that no run could download for 7 days. It is recorded as such and no longer retried.
 _Avoid_: Missing file, dead link
 
+### Profile snapshots
+
+**Profile snapshot**:
+The dashboard's dated copy of what IDX's profile of a listed company showed: its directors, commissioners, shareholders and subsidiaries, each list a version with the dates the dashboard first and last saw it, and the company's listing. IDX dates none of it. It holds no contact details, and nothing is drawn from it.
+_Avoid_: Company profile, which is IDX's page; board history, since a change is seen up to a week late
+
+**Profile snapshot run**:
+One pass that reads IDX's profile of every listed code and stores each list that changed. The schedule starts one a week, and one is in progress at a time. It ends **complete**, **partial** (a company couldn't be read, or a list that had rows came back empty, and each keeps its last copy) or **failed** (IDX refused a request, 10 companies failed in a row, or a step failed).
+_Avoid_: Archive run, which stores reports; sector run; crawl, scrape
+
 ### KSEI
 
 **KSEI report**:
@@ -436,7 +446,7 @@ A KSEI archive run an admin starts that also looks for KSEI reports older than K
 _Avoid_: History run, full sync
 
 **Run**:
-One pass of an archive (an archive run, a KSEI archive run or a disclosure run) or one parse run (a classification parse run, an investor-type parse run, an above-1% parse run, an above-5% parse run or a KSEI parse run). What they share (a run id, its outcome, one run of each in progress at a time) is said of a run. Every run is recorded in ArchiveDb, and starting one claims it there: of two starts of one kind at once, one starts the run and the other is refused.
+One pass of an archive (an archive run, a KSEI archive run or a disclosure run) or one parse run (a classification parse run, an investor-type parse run, an above-1% parse run, an above-5% parse run or a KSEI parse run), or one profile snapshot run. What they share (a run id, its outcome, one run of each in progress at a time) is said of a run. Every run is recorded in ArchiveDb, and starting one claims it there: of two starts of one kind at once, one starts the run and the other is refused.
 _Avoid_: Archive run for both, which is IDX's; job
 
 ### Holdings

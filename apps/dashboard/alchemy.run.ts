@@ -285,6 +285,12 @@ export const Website = Cloudflare.Website.Vite(
         ABOVE_5_PARSE: Cloudflare.Workflow<RunParams>("Above5Parse", {
           className: "Above5Parse",
         }),
+        // The weekly profile snapshot run, which keeps each company's board,
+        // shareholder and subsidiary lists in ArchiveDb, on every stage like
+        // the archive runs.
+        PROFILE_SNAPSHOT: Cloudflare.Workflow<RunParams>("ProfileSnapshot", {
+          className: "ProfileSnapshot",
+        }),
         // Company logos, which /logos/{CODE} serves (src/server/logos/).
         // On every stage like the archive buckets; only Production's fills.
         LOGO_BUCKET: Cloudflare.R2.Bucket("LogoBucket", {
