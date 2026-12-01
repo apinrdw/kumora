@@ -1977,12 +1977,12 @@ test.describe.serial("Holder map", () => {
     )
     await expect(owners(page)).toHaveCount(11)
     await expect(owners(page).nth(1)).toHaveText(
-      /^Edna Thohir\s*Through PT Adaro Strategic Investments, which holds 41,096 %\s*Through PT Alamtri Resources, which holds 15,372 %\s*Through PT Trinugraha Thohir, which holds 1,156 %$/
+      /^Edna Thohir\s*Through PT Adaro Strategic Investments, which holds 41,096\s%\s*Through PT Alamtri Resources, which holds 15,372\s%\s*Through PT Trinugraha Thohir, which holds 1,156\s%$/
     )
     // No address of the PDFs.
     await expect(page.getByText("CONTOH")).toHaveCount(0)
     // No holder, a node of its own; a holder, its node with a mark.
-    await expect(nodeOf(map, /^Meity Subianto, Reported/)).toHaveCount(1)
+    await expect(nodeOf(map, /^Meity Subianto, Ultimate/)).toHaveCount(1)
     await expect(map.locator("[data-mark]")).toHaveCount(2)
     await expect(
       band(page, "1% to 5%").filter({ hasText: "EDWIN SOERYADJAYA" })
@@ -1992,7 +1992,7 @@ test.describe.serial("Holder map", () => {
       page.getByRole("list", {
         name: "Other stocks of its ultimate beneficial owners",
       })
-    ).toContainText(/EMAS.*Edwin Soeryadjaya.*which holds 64,868 %/)
+    ).toContainText(/EMAS.*Edwin Soeryadjaya.*which holds 64,868\s%/)
     await expect(
       page.getByRole("list", { name: "Legend" }).getByRole("listitem")
     ).toHaveText([
@@ -2182,7 +2182,7 @@ test.describe.serial("Holder map", () => {
     await page.goto(`${HOLDER_MAP}?stock=NSSS&day=2026-11-19`)
     const region = page.getByRole("region", OWNERS)
     await expect(region).toContainText("published 10 Nov 2026")
-    await expect(owners(page)).toHaveText([/^Rudy\s*Directly: 30,31 %$/])
+    await expect(owners(page)).toHaveText([/^Rudy\s*Directly: 30,31\s%$/])
     // Its one-word owner's link names the stock.
     await expect(
       owners(page).getByRole("link", { name: "Rudy" })
@@ -2190,7 +2190,9 @@ test.describe.serial("Holder map", () => {
     // Its correction, from its own publish day on.
     await page.goto(`${HOLDER_MAP}?stock=NSSS&day=2026-11-20`)
     await expect(region).toContainText("published 20 Nov 2026")
-    await expect(owners(page)).toHaveText([/^Budi Contoh\s*Directly: 30,31 %$/])
+    await expect(owners(page)).toHaveText([
+      /^Budi Contoh\s*Directly: 30,31\s%$/,
+    ])
 
     await page.goto(`${HOLDER_MAP}?stock=AADI&day=2026-06-25`)
     await expect(region).toContainText(
@@ -2206,7 +2208,7 @@ test.describe.serial("Holder map", () => {
     const region = page.getByRole("region", OWNERS)
     for (const [stock, text] of [
       ["TRUE", "No register report of TRUE is parsed on or before 20 Nov 2026"],
-      ["BTEL", "The report's table is empty"],
+      ["BTEL", "The register report's table is empty"],
       ["RALS", "register report, published 10 Nov 2026, couldn't be read"],
     ]) {
       await page.goto(`${HOLDER_MAP}?stock=${stock}&day=2026-11-20`)
