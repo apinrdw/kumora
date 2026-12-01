@@ -22,7 +22,7 @@ import {
 } from "@/server/disclosures/runs"
 import { nextDisclosureRun } from "@/server/disclosures/schedule"
 
-const DISCLOSURES_PATH =
+export const DISCLOSURES_PATH =
   "/admin/disclosures" satisfies keyof FileRoutesByFullPath
 
 const timed = (part: string) => timePart("disclosures", part)
@@ -57,6 +57,13 @@ export const disclosureArchivePage = Effect.fn("disclosureArchivePage")(
   }
 )
 
+// Why a run, or a retry of an attachment (disclosure-retry.ts), is refused
+// while a run is in progress. The same words as the other archives' Run now
+// refusal and the badge in components/admin/archive/last-run-card.tsx.
+export const runInProgress = Effect.fail(
+  new Conflict({ message: "A run is in progress." })
+)
+
 // Starts a run now, refused while one is in progress.
 export const runDisclosuresNow = Effect.fn("runDisclosuresNow")(function* (
   headers: Headers
@@ -70,10 +77,7 @@ export const runDisclosuresNow = Effect.fn("runDisclosuresNow")(function* (
     "admin",
     DateTime.toEpochMillis(yield* DateTime.now)
   )
-  // The same words as the other archives' Run now refusal and the badge in
-  // components/admin/archive/last-run-card.tsx.
-  const refused = () =>
-    Effect.fail(new Conflict({ message: "A run is in progress." }))
+  const refused = () => runInProgress
   // DuplicateRunId: another start in the same millisecond took the id.
   yield* startDisclosureRun(id, "admin").pipe(
     Effect.catchTags({ RunInProgress: refused, DuplicateRunId: refused }),
