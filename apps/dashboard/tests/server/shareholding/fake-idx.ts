@@ -11,6 +11,7 @@ import { HttpClient, HttpClientResponse } from "effect/http"
 import { LISTING_URL } from "@/server/shareholding/listing"
 
 import above5Listing from "./fixtures/idx-listing-2026-11-25-above-5.json"
+import disclaimerListing from "./fixtures/idx-listing-2026-12-01-above-5.json"
 import recorded from "./fixtures/idx-listing-2026-11-14.json"
 
 export type ListingItem = (typeof recorded.items)[number]
@@ -141,8 +142,14 @@ export type BrokenInvestorTypeFixture =
   | "empty"
   | "error-shares"
 
+// October's with MYOH too, for its listed shares.
+type MyohInvestorTypeFixture = "with-myoh"
+
 export const investorTypeFixture = (
-  name: InvestorTypeFixture | BrokenInvestorTypeFixture
+  name:
+    | InvestorTypeFixture
+    | BrokenInvestorTypeFixture
+    | MyohInvestorTypeFixture
 ) => {
   const dataUrl = FIXTURE_FILES[`./fixtures/investor-type-${name}.xlsx`]
   assert.isDefined(dataUrl)
@@ -235,7 +242,21 @@ const ABOVE_5_FIXTURES = {
   "2026-11-19": "peng-2026-11-19-00121-lima-persen.xlsx",
   "2026-11-20": "peng-2026-11-20-00122-lima-persen.xlsx",
 } as const
-export type Above5Fixture = keyof typeof ABOVE_5_FIXTURES
+
+// The real reports on both sides of 30 Nov 2026, when IDX added a disclaimer
+// above the header, trimmed as above to BIKE, MAMIP and MYOH, and apart from
+// ABOVE_5_FIXTURES, so most tests' days stay six. On 30 Nov MYOH's ST
+// INTERNATIONAL CORPORATION has more combined shares than its one account.
+// Their listing items were recorded on 1 Dec 2026.
+const DISCLAIMER_FIXTURES = {
+  "2026-11-27": "peng-2026-11-27-00127-lima-persen.xlsx",
+  "2026-11-30": "peng-2026-11-30-00128-lima-persen.xlsx",
+} as const
+export type Above5Fixture =
+  | keyof typeof ABOVE_5_FIXTURES
+  | keyof typeof DISCLAIMER_FIXTURES
+
+const ALL_ABOVE_5_FIXTURES = { ...ABOVE_5_FIXTURES, ...DISCLAIMER_FIXTURES }
 
 // Copies of 20 Nov's, each broken one way
 // (~/.t3/notes/kumora/673/break-above-5-xlsx.py): its Perubahan label
@@ -250,6 +271,15 @@ export type BrokenAbove5Fixture =
   | "below-5"
   | "missing-legend"
 
+// Copies of 30 Nov's with MYOH's ST INTERNATIONAL CORPORATION changed
+// (~/.t3/notes/kumora/above-5-disclaimer/break-myoh-xlsx.py): a % its
+// combined shares aren't, combined shares one below its account's, and the
+// previous day's combined shares and % as the report date's.
+export type GapAbove5Fixture =
+  | "gap-off-percentage"
+  | "gap-below-accounts"
+  | "gap-both-days"
+
 // Versions IDX republishes in place: 20 Nov's trimmed to BIKE alone,
 // 19 or 20 Nov's without CPGT's ASIA ARGENTUM ASSETS HONG KONG LIMITED block
 // held at Trimegah, its other block of that name kept, and 20 Nov's without
@@ -261,7 +291,11 @@ export type RepublishedAbove5Fixture =
   | "argentum-left-2026-11-20"
 
 export const above5Fixture = (
-  name: Above5Fixture | BrokenAbove5Fixture | RepublishedAbove5Fixture
+  name:
+    | Above5Fixture
+    | BrokenAbove5Fixture
+    | GapAbove5Fixture
+    | RepublishedAbove5Fixture
 ) => {
   const dataUrl = FIXTURE_FILES[`./fixtures/above-5-${name}.xlsx`]
   assert.isDefined(dataUrl)
@@ -269,8 +303,9 @@ export const above5Fixture = (
 }
 
 export const above5Item = (dataDate: Above5Fixture) => {
-  const item = above5Listing.items.find((listed) =>
-    listed.Prospectus.endsWith(`/${ABOVE_5_FIXTURES[dataDate]}`)
+  const file = ALL_ABOVE_5_FIXTURES[dataDate]
+  const item = [...above5Listing.items, ...disclaimerListing.items].find(
+    (listed) => listed.Prospectus.endsWith(`/${file}`)
   )
   assert.isDefined(item)
   return item
@@ -279,6 +314,10 @@ export const above5Item = (dataDate: Above5Fixture) => {
 // The listing items of every above-5% fixture's report.
 export const above5Items = () =>
   (Object.keys(ABOVE_5_FIXTURES) as Array<Above5Fixture>).map(above5Item)
+
+// The listing items of the reports around 30 Nov's disclaimer.
+export const disclaimerItems = () =>
+  (Object.keys(DISCLAIMER_FIXTURES) as Array<Above5Fixture>).map(above5Item)
 
 // May 2026's investor-type report, trimmed to the above-5% fixtures' stocks
 // (~/.t3/notes/kumora/402/trim-investor-type-xlsx.py): the listed shares in
@@ -306,7 +345,7 @@ const fileBody = (prospectus: string) => {
     ) ?? []
   if (above1 !== undefined) return above1Fixture(above1 as Above1Fixture)
   const [above5] =
-    Object.entries(ABOVE_5_FIXTURES).find(([, file]) =>
+    Object.entries(ALL_ABOVE_5_FIXTURES).find(([, file]) =>
       prospectus.endsWith(`/${file}`)
     ) ?? []
   if (above5 !== undefined) return above5Fixture(above5 as Above5Fixture)

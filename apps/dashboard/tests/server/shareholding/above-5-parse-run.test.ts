@@ -3,12 +3,14 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Schema } from "effect"
 
+import { dailyHolders } from "@/lib/daily-holders"
 import { ParseRunResult } from "@/server/holdings/parse-run-result"
 import { above1ParseRuns } from "@/server/shareholding/above-1-parse"
 
 import {
   archive,
   archiveAndParse,
+  disclaimerWorld,
   heldOn,
   pageOf,
   parse,
@@ -17,7 +19,7 @@ import {
   type World,
   world,
 } from "./above-5-world.ts"
-import type { BrokenAbove5Fixture } from "./fake-idx.ts"
+import type { BrokenAbove5Fixture, GapAbove5Fixture } from "./fake-idx.ts"
 import {
   archiveDbOf,
   shareholdingParse,
@@ -273,6 +275,95 @@ describe("an above-5% report that doesn't match what's expected", () => {
           assert.deepStrictEqual(retried.parseFailures, failed.parseFailures)
         })
     )
+})
+
+describe("an above-5% report with IDX's disclaimer", () => {
+  const ST = "ST INTERNATIONAL CORPORATION"
+  const failure = {
+    date: "2026-11-30",
+    message:
+      "MYOH ST INTERNATIONAL CORPORATION (row 31)'s Saham Gabungan Per Investor (P) is no sum of its accounts' shares in any reading",
+  }
+
+  it.effect("parses below the disclaimer, beside a report without one", () =>
+    Effect.gen(function* () {
+      const w = disclaimerWorld()
+      assert.deepInclude(yield* archiveAndParse(w, "cron-2026-12-01"), {
+        outcome: "complete",
+        monthsParsed: 2,
+        parseFailures: [],
+      })
+      assert.isNotEmpty(yield* heldOn(w, "2026-11-27", "BIKE"))
+      assert.isNotEmpty(yield* heldOn(w, "2026-11-30", "BIKE"))
+    })
+  )
+
+  it.effect(
+    "keeps combined shares above its accounts' that give the printed %, as a move up through no broker",
+    () =>
+      Effect.gen(function* () {
+        const w = disclaimerWorld()
+        yield* archiveAndParse(w, "cron-2026-12-01")
+        const st = yield* holderNamed(w, "2026-11-30", "MYOH", ST)
+        assert.deepInclude(st, {
+          scripless: 1_302_479_275,
+          percentageHundredths: 5903,
+        })
+        assert.deepStrictEqual(
+          st.accounts.map(({ scripless }) => scripless),
+          [1_204_136_359]
+        )
+        const day = yield* dailyHolders(
+          (yield* pageOf(w, "MYOH")).dailyHolders,
+          "2026-11-30"
+        )
+        assert.deepInclude(
+          day?.listed.find(({ name }) => name === ST),
+          { move: "up", shareChange: 98_342_916, through: [] }
+        )
+      })
+  )
+
+  it.effect("keeps them on the previous trading day's side too", () =>
+    Effect.gen(function* () {
+      const w = disclaimerWorld()
+      republish(w, "2026-11-30", "gap-both-days")
+      assert.deepInclude(yield* archiveAndParse(w, "cron-2026-12-01"), {
+        outcome: "complete",
+        parseFailures: [],
+      })
+    })
+  )
+
+  const cases: ReadonlyArray<{
+    readonly what: string
+    readonly fixture: GapAbove5Fixture
+  }> = [
+    { what: "don't give the printed %", fixture: "gap-off-percentage" },
+    { what: "are below its accounts'", fixture: "gap-below-accounts" },
+  ]
+  for (const { what, fixture } of cases)
+    it.effect(`fails its day when combined shares ${what}`, () =>
+      Effect.gen(function* () {
+        const w = disclaimerWorld()
+        republish(w, "2026-11-30", fixture)
+        assert.deepInclude(yield* archiveAndParse(w, "cron-2026-12-01"), {
+          outcome: "partial",
+          monthsParsed: 1,
+          parseFailures: [failure],
+        })
+      })
+    )
+
+  it.effect("fails its day when the stock has no listed shares", () =>
+    Effect.gen(function* () {
+      const w = disclaimerWorld({ withoutMyohListed: true })
+      assert.deepInclude(yield* archiveAndParse(w, "cron-2026-12-01"), {
+        outcome: "partial",
+        parseFailures: [failure],
+      })
+    })
+  )
 })
 
 describe("the above-5% and above-1% parse runs", () => {
