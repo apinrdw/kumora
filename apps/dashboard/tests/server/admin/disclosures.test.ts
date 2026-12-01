@@ -9,6 +9,7 @@ import {
   runDisclosuresNow,
 } from "@/server/admin/disclosures"
 import { disclosureDayPage } from "@/server/admin/disclosure-days"
+import { olderDisclosureRunsPage } from "@/server/admin/disclosure-runs"
 import type { Mail } from "@/server/auth/mailer"
 import { MAX_RUN_ERROR_LENGTH, RunId } from "@/server/archive/run"
 import { MAX_COVERAGE_BYTES } from "@/server/disclosures/coverage"
@@ -235,9 +236,13 @@ describe("the Disclosures admin page", () => {
           id: PARTIAL.id,
           trigger: "admin",
           startedAt: PARTIAL.startedAt,
+          finishedAt: PARTIAL.finishedAt,
           outcome: "partial",
           versionsAdded: 380,
+          entriesSkipped: 1,
           attachmentsStored: 610,
+          notStoredCount: 1,
+          unlistedCount: 0,
         },
       ])
     }).pipe(Effect.provide(layer))
@@ -265,6 +270,53 @@ describe("the Disclosures admin page", () => {
         recentRuns.map(({ id }) => id),
         [RunId.make("cron-2026-11-25T1715"), RunId.make("cron-2026-11-19T1700")]
       )
+    }).pipe(Effect.provide(layer))
+  })
+
+  it.effect("cuts each run to its counts in ArchiveDb", () => {
+    const { layer, mails, db } = archive()
+    return Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse("2026-11-26T04:00:00.000Z"))
+      const message = "e".repeat(MAX_RUN_ERROR_LENGTH)
+      const run: DisclosureRunResult = {
+        ...PARTIAL,
+        unlistedDays: [
+          { day: WibDate.make("2023-07-04"), message },
+          { day: WibDate.make("2023-07-03"), message },
+        ],
+        notStored: Array.from({ length: 50 }, (_, n) => ({
+          disclosure: DisclosureKey.make("20261126090000-B/3"),
+          path: `/${n}.pdf`,
+          message,
+        })),
+      }
+      seedRun(db, DISCLOSURE_RUN, run, { latest: true })
+      const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+
+      const { recentRuns } = yield* disclosureArchivePage(headers(cookie))
+
+      assert.deepInclude(recentRuns[0], {
+        notStoredCount: 50,
+        unlistedCount: 2,
+      })
+      assert.isAtMost(yield* jsonBytes(recentRuns), 1024)
+    }).pipe(Effect.provide(layer))
+  })
+
+  it.effect("shows a run that ended without recording it as failed", () => {
+    const { layer, mails, db } = archive()
+    return Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse("2026-11-26T04:00:00.000Z"))
+      seedRun(db, DISCLOSURE_RUN, {
+        ...PARTIAL,
+        finishedAt: null,
+        outcome: "running",
+      })
+      const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+
+      const { recentRuns } = yield* disclosureArchivePage(headers(cookie))
+
+      assert.deepInclude(recentRuns[0], { outcome: "failed", finishedAt: null })
     }).pipe(Effect.provide(layer))
   })
 
@@ -792,5 +844,123 @@ describe("one disclosure day, for the admin page", () => {
         assert.isAtMost(yield* jsonBytes(day), MAX_DAY_BYTES)
       }).pipe(Effect.provide(layer))
     }
+  )
+})
+
+describe("the disclosure runs of days 8 to 30, for the admin page", () => {
+  const seeded = (db: MemoryArchiveDb, startedAt: string) =>
+    seedRun(db, DISCLOSURE_RUN, {
+      ...PARTIAL,
+      id: RunId.make(`cron-${startedAt.replaceAll(":", "")}`),
+      startedAt,
+    })
+
+  it.effect("sends a visitor with no session to sign-in", () => {
+    const { layer } = archive()
+    return Effect.gen(function* () {
+      const error = yield* Effect.flip(olderDisclosureRunsPage(headers()))
+      assert.deepStrictEqual(
+        error,
+        new Unauthorized({
+          redirectTo: "/sign-in?redirect=%2Fadmin%2Fdisclosures",
+        })
+      )
+    }).pipe(Effect.provide(layer))
+  })
+
+  it.effect("answers not found to a member", () => {
+    const { layer, mails } = archive()
+    return Effect.gen(function* () {
+      const cookie = yield* verified(mails)("ayu@example.com", "Ayu")
+      const error = yield* Effect.flip(olderDisclosureRunsPage(headers(cookie)))
+      assert.strictEqual(error._tag, "NotFound")
+    }).pipe(Effect.provide(layer))
+  })
+
+  it.effect(
+    "reads the runs of the 30 WIB days that the page's 7 leave, newest first",
+    () => {
+      const { layer, mails, db } = archive()
+      return Effect.gen(function* () {
+        // 00:30 WIB on 26 November: the 7 days start on the 20th in WIB, and
+        // the 30 on 28 October.
+        yield* TestClock.setTime(Date.parse("2026-11-25T17:30:00.000Z"))
+        for (const startedAt of [
+          "2026-10-27T16:45:00.000Z",
+          "2026-10-27T17:00:00.000Z",
+          "2026-11-19T16:45:00.000Z",
+          "2026-11-19T17:00:00.000Z",
+        ])
+          seeded(db, startedAt)
+        const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+
+        const older = yield* olderDisclosureRunsPage(headers(cookie))
+        const { recentRuns } = yield* disclosureArchivePage(headers(cookie))
+
+        assert.deepStrictEqual(
+          older.map(({ startedAt }) => startedAt),
+          ["2026-11-19T16:45:00.000Z", "2026-10-27T17:00:00.000Z"]
+        )
+        assert.deepStrictEqual(
+          recentRuns.map(({ startedAt }) => startedAt),
+          ["2026-11-19T17:00:00.000Z"]
+        )
+      }).pipe(Effect.provide(layer))
+    }
+  )
+
+  it.effect("shows a run that ended without recording it as failed", () => {
+    const { layer, mails, db } = archive()
+    return Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse("2026-11-26T04:00:00.000Z"))
+      seedRun(db, DISCLOSURE_RUN, {
+        ...PARTIAL,
+        startedAt: "2026-11-10T03:00:00.000Z",
+        finishedAt: null,
+        outcome: "running",
+      })
+      const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+
+      const [older] = yield* olderDisclosureRunsPage(headers(cookie))
+
+      assert.deepInclude(older, { outcome: "failed", finishedAt: null })
+    }).pipe(Effect.provide(layer))
+  })
+
+  it.effect(
+    "keeps 30 days of large records within the stated size, in one batch",
+    () => {
+      const { layer, mails, db } = archive()
+      return Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2026-11-26T04:00:00.000Z"))
+        const start = Date.parse("2026-10-27T17:00:00.000Z")
+        const message = "e".repeat(MAX_RUN_ERROR_LENGTH)
+        const largest: DisclosureRunResult = {
+          ...PARTIAL,
+          error: message,
+          notStored: Array.from({ length: 5 }, (_, n) => ({
+            disclosure: DisclosureKey.make("20261126090000-B/3"),
+            path: `/${n}.pdf`,
+            message,
+          })),
+        }
+        // A run each quarter hour, the cron's most.
+        for (let slot = 0; slot < 30 * 96; slot++)
+          seedRun(db, DISCLOSURE_RUN, {
+            ...largest,
+            id: RunId.make(`cron-${start + slot * 15 * 60_000}`),
+            startedAt: new Date(start + slot * 15 * 60_000).toISOString(),
+          })
+        const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+        const before = db.batches
+
+        const older = yield* olderDisclosureRunsPage(headers(cookie))
+
+        assert.strictEqual(db.batches - before, 1)
+        assert.lengthOf(older, 23 * 96)
+        assert.isAtMost(yield* jsonBytes(older), 1024 * 1024)
+      }).pipe(Effect.provide(layer))
+    },
+    { timeout: 60_000 }
   )
 })

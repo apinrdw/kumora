@@ -200,12 +200,13 @@ describe("the months of every disclosure day", () => {
 
   const mount = (
     readDay: ReadDisclosureDay = answer,
-    readAt = "2026-01-02T03:00:00.000Z"
+    readAt = "2026-01-02T03:00:00.000Z",
+    coverage = TWO_YEARS
   ) =>
     act(async () =>
       root.render(
         <DisclosureAllDaysCard
-          coverage={TWO_YEARS}
+          coverage={coverage}
           readAt={readAt}
           readDay={readDay}
         />
@@ -241,28 +242,126 @@ describe("the months of every disclosure day", () => {
     ])
   })
 
-  test("show a year's complete count, and a partly complete month's incomplete count", async () => {
+  // A cell shows its month, for a phone, and its figures.
+  const cell = (name: RegExp) => {
+    const shown = button(name)
+    return {
+      text: text(shown.innerHTML).trim(),
+      states: [...shown.querySelectorAll<HTMLElement>("[data-state]")].map(
+        (mark) => mark.dataset["state"]
+      ),
+    }
+  }
+
+  test("show a year's complete count, and the days complete of each month", async () => {
     await mount()
     expect(text(region("2025")?.innerHTML ?? "")).toContain(
       "2 of 4 days complete"
     )
-    // One incomplete, one not yet listed.
-    expect(button(/^December 2025/).textContent).toBe("Dec 2")
-    // No older day of it is incomplete.
-    expect(button(/^January 2026/).textContent.trim()).toBe("Jan")
+    expect(cell(/^December 2025/).text).toBe("Dec 2/4")
+    expect(cell(/^January 2026/).text).toBe("Jan 0/2")
   })
 
-  test("draw a mark per day, from Monday", async () => {
+  test("show a complete month's days alone", async () => {
+    await mount(answer, undefined, {
+      ...TWO_YEARS,
+      months: [
+        {
+          month: "2025-12",
+          days: [
+            day("2025-12-01", "complete"),
+            day("2025-12-02", "complete"),
+            day("2025-12-03", "complete"),
+          ],
+        },
+      ],
+    })
+    expect(cell(/^December 2025/)).toEqual({
+      text: "Dec 3",
+      states: ["complete"],
+    })
+  })
+
+  // The recent days start on 2 December.
+  test.each<
+    [
+      string,
+      ReadonlyArray<DisclosureCoverageState>,
+      DisclosureCoverageState,
+      string,
+    ]
+  >([
+    [
+      "every day not yet listed",
+      ["not-listed", "not-listed"],
+      "not-listed",
+      "0/2",
+    ],
+    [
+      "an incomplete day among recent",
+      ["incomplete", "recent", "recent"],
+      "incomplete",
+      "0/3",
+    ],
+    [
+      "an older day not yet listed beside complete",
+      ["not-listed", "complete"],
+      "incomplete",
+      "1/2",
+    ],
+    ["recent days beside complete", ["complete", "recent"], "recent", "1/2"],
+    [
+      "a recent day no run has listed",
+      ["complete", "recent", "not-listed"],
+      "recent",
+      "1/3",
+    ],
+    [
+      "only complete and a recent day no run has listed",
+      ["complete", "not-listed"],
+      "recent",
+      "1/2",
+    ],
+  ])("are marked by their worst day: %s", async (_, states, worst, figures) => {
+    await mount(answer, undefined, {
+      ...TWO_YEARS,
+      recentFrom: WibDate.make("2025-12-02"),
+      months: [
+        {
+          month: "2025-12",
+          days: states.map((state, index) =>
+            day(`2025-12-0${index + 1}`, state)
+          ),
+        },
+      ],
+    })
+    expect(cell(/^December 2025/)).toEqual({
+      text: `Dec ${figures}`,
+      states: [worst],
+    })
+  })
+
+  test("follow their days when the page is read again", async () => {
     await mount()
-    // 1 December 2025 was a Monday, 1 January 2026 a Thursday.
-    for (const [name, marks, column] of [
-      [/^December 2025/, 4, "1"],
-      [/^January 2026/, 2, "4"],
-    ] as const) {
-      const days = button(name).querySelectorAll<HTMLElement>("[data-state]")
-      expect(days).toHaveLength(marks)
-      expect(days[0]?.style.gridColumnStart).toBe(column)
-    }
+    expect(cell(/^December 2025/).text).toBe("Dec 2/4")
+    const [december, january] = TWO_YEARS.months
+    if (december === undefined || january === undefined) throw new Error()
+    await mount(answer, "2026-01-02T03:15:00.000Z", {
+      ...TWO_YEARS,
+      months: [
+        {
+          month: "2025-12",
+          days: december.days.map((each) =>
+            each === null ? null : { ...each, state: "complete" as const }
+          ),
+        },
+        january,
+      ],
+    })
+    expect(cell(/^December 2025/)).toEqual({
+      text: "Dec 4",
+      states: ["complete"],
+    })
   })
 
   test("open their days under their year, one month at a time", async () => {
@@ -283,6 +382,21 @@ describe("the months of every disclosure day", () => {
 
     await press(/^January 2026/)
     expect(region("January 2026")).toBeUndefined()
+  })
+
+  test("close their days when another month opens, and forget the open day", async () => {
+    await mount()
+    await press(/^December 2025/)
+    await press(/^3 December 2025/)
+    await press(/^January 2026/)
+    expect(button(/^December 2025/).getAttribute("aria-pressed")).toBe("false")
+    expect(region("3 December 2025")).toBeUndefined()
+    await press(/^December 2025/)
+    expect(region("December 2025")).toBeDefined()
+    expect(region("3 December 2025")).toBeUndefined()
+    expect(container.textContent).toContain(
+      "Choose a day to see what it holds."
+    )
   })
 
   test("open a day to what it holds, waits for and lacks", async () => {

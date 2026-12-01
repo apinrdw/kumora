@@ -9,9 +9,13 @@ import {
 import { DisclosureBackfillCard } from "@/components/admin/disclosures/backfill-card"
 import { DisclosureLastRunCard } from "@/components/admin/disclosures/last-run-card"
 import { DisclosureRecentDaysCard } from "@/components/admin/disclosures/recent-days-card"
-import { DisclosureRecentRunsCard } from "@/components/admin/disclosures/recent-runs-card"
+import {
+  DisclosureRunLog,
+  type ReadOlderRuns,
+} from "@/components/admin/disclosures/run-log"
 import { DisclosureUnavailableCard } from "@/components/admin/disclosures/unavailable-card"
 import { disclosureDayFn } from "@/server/admin/disclosure-days.functions"
+import { olderDisclosureRunsFn } from "@/server/admin/disclosure-runs.functions"
 import { disclosureArchiveFn } from "@/server/admin/disclosures.functions"
 import { RECENT_DAYS } from "@/server/disclosures/disclosure-day"
 
@@ -28,6 +32,9 @@ export const Route = createFileRoute("/_app/admin/disclosures")({
 
 const readDay: ReadDisclosureDay = (day) =>
   loadServerFn(() => disclosureDayFn({ data: { day } }))
+
+const readOlderRuns: ReadOlderRuns = () =>
+  loadServerFn(() => olderDisclosureRunsFn())
 
 function DisclosuresPage() {
   const {
@@ -66,8 +73,13 @@ function DisclosuresPage() {
         readAt={now}
         readDay={readDay}
       />
+      <DisclosureRunLog
+        runs={recentRuns}
+        now={now}
+        recentFrom={coverage.recentFrom}
+        readOlder={readOlderRuns}
+      />
       <DisclosureUnavailableCard unavailable={unavailable} />
-      <DisclosureRecentRunsCard runs={recentRuns} />
     </div>
   )
 }

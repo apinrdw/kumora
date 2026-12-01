@@ -7,7 +7,6 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 
 import type { ReadDisclosureDay } from "@/components/admin/disclosures/day-detail"
 import { DisclosureRecentDaysCard } from "@/components/admin/disclosures/recent-days-card"
-import { DisclosureRecentRunsCard } from "@/components/admin/disclosures/recent-runs-card"
 import { RunId, type RunOutcome } from "@/server/archive/run"
 import type {
   DisclosureCoverage,
@@ -69,9 +68,13 @@ const run = (
   id: RunId.make(`cron-${startedAt}`),
   trigger: "cron",
   startedAt,
+  finishedAt: outcome === "running" ? null : startedAt,
   outcome,
   versionsAdded: 0,
+  entriesSkipped: 0,
   attachmentsStored,
+  notStoredCount: 0,
+  unlistedCount: 0,
 })
 
 // Newest first, as the page reads them.
@@ -269,15 +272,5 @@ describe("the last 7 days", () => {
     await mount(readDay, { readAt: "2026-12-01T03:36:00.000Z" })
     expect(row(/Nov 30/).getAttribute("aria-expanded")).toBe("true")
     expect(readDay).toHaveBeenCalledTimes(2)
-  })
-})
-
-describe("the recent runs", () => {
-  test("say they are the last 7 days', when none started", async () => {
-    const html = await renderAt("/", () => (
-      <DisclosureRecentRunsCard runs={[]} />
-    ))
-    expect(html).toContain("No archive run in the past 7 days.")
-    expect(html).not.toContain("Kept 7 days")
   })
 })

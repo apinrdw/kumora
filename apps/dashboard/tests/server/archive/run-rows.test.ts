@@ -9,7 +9,7 @@ import { SHAREHOLDING_ARCHIVE, seedRun } from "./runs.ts"
 
 describe("the recent runs read", () => {
   it.effect(
-    "cuts each record to its fields with their JSON types, a boolean or a nested value included",
+    "cuts each record to its fields with their JSON types, a boolean or a nested value included, and a list to its length",
     () => {
       const db = memoryArchiveDb()
       const record = {
@@ -29,7 +29,16 @@ describe("the recent runs read", () => {
         const { rows } = yield* db.batch([
           recentRunsStatement(
             SHAREHOLDING_ARCHIVE,
-            ["id", "outcome", "reportsAdded", "partial", "counts", "error"],
+            [
+              "id",
+              "outcome",
+              "reportsAdded",
+              "partial",
+              "counts",
+              "error",
+              "notStoredCount",
+            ],
+            { notStoredCount: "notStored" },
             0
           ),
         ])
@@ -43,6 +52,7 @@ describe("the recent runs read", () => {
               partial: true,
               counts: record.counts,
               error: null,
+              notStoredCount: 1,
             },
           ]
         )
