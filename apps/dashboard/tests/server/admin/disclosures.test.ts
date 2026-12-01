@@ -598,6 +598,7 @@ describe("the Disclosures admin page", () => {
 
         assert.deepStrictEqual(unavailable, {
           total: 2,
+          newly: 0,
           attachments: [
             {
               disclosure: DisclosureKey.make("20261102090000-B/2"),
@@ -646,6 +647,8 @@ describe("the Disclosures admin page", () => {
         const { unavailable } = yield* disclosureArchivePage(headers(cookie))
 
         assert.strictEqual(unavailable.total, 6000)
+        // All of them became so on 10 November.
+        assert.strictEqual(unavailable.newly, 0)
         assert.lengthOf(unavailable.attachments, MAX_UNAVAILABLE_SHOWN)
         assert.isAtMost(yield* jsonBytes(unavailable), MAX_UNAVAILABLE_BYTES)
       }).pipe(Effect.provide(layer))
@@ -1569,6 +1572,27 @@ describe("what else asks for an admin, for the admin page", () => {
             skipped: PARTIAL.skipped,
           },
         ])
+      }).pipe(Effect.provide(layer))
+    }
+  )
+
+  it.effect(
+    "is each newly unavailable attachment, counted past the newest 100",
+    () => {
+      const { layer, mails, db } = archive()
+      return Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2026-11-26T03:00:00.000Z"))
+        for (let i = 0; i < 150; i += 1)
+          seedUnavailable(db, "20261110090000-A/1", `/${i}.pdf`, "2026-11-20")
+        // Unavailable for 7 days to the millisecond.
+        seedUnavailable(db, "20261110090000-A/1", "/old.pdf", "2026-11-19")
+        const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+        const { status, unavailable } = yield* disclosureArchivePage(
+          headers(cookie)
+        )
+        assert.deepInclude(unavailable, { total: 151, newly: 150 })
+        assert.strictEqual(status.newlyUnavailable, 150)
+        assert.lengthOf(status.attention, MAX_UNAVAILABLE_SHOWN)
       }).pipe(Effect.provide(layer))
     }
   )

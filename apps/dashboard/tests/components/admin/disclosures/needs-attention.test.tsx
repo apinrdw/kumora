@@ -107,8 +107,13 @@ const mount = async (
   attention: ReadonlyArray<DisclosureAttention>,
   {
     inProgress = false,
+    newlyUnavailable,
     retry = () => Promise.resolve({ stored: true }),
-  }: { inProgress?: boolean; retry?: RetryAttachment } = {}
+  }: {
+    inProgress?: boolean
+    newlyUnavailable?: number
+    retry?: RetryAttachment
+  } = {}
 ) => {
   const served = { attention }
   function Page() {
@@ -125,13 +130,18 @@ const mount = async (
         </h1>
         <DisclosureNeedsAttention
           attention={loaded.attention}
+          newlyUnavailable={newlyUnavailable ?? attachments.length}
           now={NOW}
           inProgress={inProgress}
           retry={tries}
           landing={heading}
         />
         <DisclosureUnavailableCard
-          unavailable={{ total: attachments.length, attachments }}
+          unavailable={{
+            total: attachments.length,
+            newly: attachments.length,
+            attachments,
+          }}
           inProgress={inProgress}
           retry={tries}
         />
@@ -333,6 +343,17 @@ describe("what needs attention", () => {
       "https://www.idx.id/StaticData/d.pdf"
     )
     expect(textOf(items()[0])).toContain("IDX answered 404")
+  })
+
+  test("a list of newly unavailable attachments that is cut says so", async () => {
+    const { items } = await mount([UNAVAILABLE, SKIPPED], {
+      newlyUnavailable: 150,
+    })
+    expect(items().map(textOf).at(-1)).toBe(
+      "The newest 1 of 150 attachments that became unavailable."
+    )
+    const whole = await mount([UNAVAILABLE])
+    expect(textOf(whole.container)).not.toContain("The newest")
   })
 
   // A retry a test settles.

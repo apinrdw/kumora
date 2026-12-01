@@ -26,6 +26,7 @@ const NOW = "2026-12-01T09:31:00.000Z"
 const CURRENT: DisclosureStatus = {
   state: "current",
   attention: [],
+  newlyUnavailable: 0,
   waiting: { attachments: 0, backfillLeft: 0, failed: false },
   runs: {
     running: null,
@@ -154,9 +155,19 @@ describe("the Disclosure status", () => {
     const { text, sentence } = await render({
       state: "needs-attention",
       attention,
+      newlyUnavailable: attention.filter((each) => each === UNAVAILABLE).length,
     })
     expect(text).toMatch(/^ ?Needs attention/)
     expect(sentence).toBe(expected)
+  })
+
+  test("counts every newly unavailable attachment, past those listed", async () => {
+    const { sentence } = await render({
+      state: "needs-attention",
+      attention: [UNAVAILABLE],
+      newlyUnavailable: 150,
+    })
+    expect(sentence).toBe("150 attachments became unavailable.")
   })
 
   test("says a stage runs no schedule, and names no next run", async () => {

@@ -75,7 +75,7 @@ const text = (html: string) =>
 
 describe("the unavailable attachments", () => {
   test("each row names its attachment, when it failed and its last failure, in the order served", async () => {
-    const html = text(await card({ total: 2, attachments: [D, C] }))
+    const html = text(await card({ total: 2, newly: 0, attachments: [D, C] }))
 
     for (const part of [
       "/StaticData/d.pdf",
@@ -93,26 +93,28 @@ describe("the unavailable attachments", () => {
   })
 
   test("says how many there are, and that it shows the newest of them", async () => {
-    const html = text(await card({ total: 1234, attachments: [D, C] }))
+    const html = text(
+      await card({ total: 1234, newly: 0, attachments: [D, C] })
+    )
 
     expect(html).toMatch(/Unavailable attachments\s+1234/)
     expect(html).toContain("The newest 2 of 1234 attachments.")
   })
 
   test("says no run tries them again", async () => {
-    expect(text(await card({ total: 1, attachments: [D] }))).toMatch(
+    expect(text(await card({ total: 1, newly: 0, attachments: [D] }))).toMatch(
       /No run tries (them|these) again\./
     )
   })
 
   test("says how long they failed", async () => {
-    expect(text(await card({ total: 1, attachments: [D] }))).toContain(
-      "Failed for 7 days."
-    )
+    expect(
+      text(await card({ total: 1, newly: 0, attachments: [D] }))
+    ).toContain("Failed for 7 days.")
   })
 
   test("is hidden with none", async () => {
-    expect(await card({ total: 0, attachments: [] })).not.toContain(
+    expect(await card({ total: 0, newly: 0, attachments: [] })).not.toContain(
       "Unavailable attachments"
     )
   })
@@ -199,7 +201,7 @@ const refusal = (message: string) =>
 describe("the unavailable attachments' links and Try again", () => {
   test("is closed until opened", async () => {
     const { trigger, container } = await mount(
-      { total: 1, attachments: [D] },
+      { total: 1, newly: 0, attachments: [D] },
       pendingRetry().retry
     )
     expect(trigger()?.getAttribute("aria-expanded")).toBe("false")
@@ -233,7 +235,7 @@ describe("the unavailable attachments' links and Try again", () => {
   test("a stored attachment is announced and leaves the list, focus going to the list's trigger", async () => {
     const { retry, resolve } = pendingRetry()
     const { served, status, buttons, trigger, container } = await mount(
-      { total: 2, attachments: [D, C] },
+      { total: 2, newly: 0, attachments: [D, C] },
       retry
     )
     await click(trigger())
@@ -250,7 +252,7 @@ describe("the unavailable attachments' links and Try again", () => {
       data: { disclosure: D.disclosure, path: D.path },
     })
 
-    served.unavailable = { total: 1, attachments: [C] }
+    served.unavailable = { total: 1, newly: 0, attachments: [C] }
     await act(async () => resolve({ stored: true }))
 
     await vi.waitFor(() => expect(status()).toBe("Stored /StaticData/d.pdf."))
@@ -264,13 +266,13 @@ describe("the unavailable attachments' links and Try again", () => {
   test("the last one stored hides the list, and is still announced", async () => {
     const { retry, resolve } = pendingRetry()
     const { served, status, buttons, trigger, container } = await mount(
-      { total: 1, attachments: [D] },
+      { total: 1, newly: 0, attachments: [D] },
       retry
     )
     await click(trigger())
     await click(buttons()[0])
 
-    served.unavailable = { total: 0, attachments: [] }
+    served.unavailable = { total: 0, newly: 0, attachments: [] }
     await act(async () => resolve({ stored: true }))
 
     await vi.waitFor(() => expect(status()).toBe("Stored /StaticData/d.pdf."))
@@ -283,7 +285,7 @@ describe("the unavailable attachments' links and Try again", () => {
   test("a failed try is announced and shown on its row, which keeps focus and can be tried again", async () => {
     const { retry, resolve } = pendingRetry()
     const { served, status, buttons, trigger, container } = await mount(
-      { total: 2, attachments: [D, C] },
+      { total: 2, newly: 0, attachments: [D, C] },
       retry
     )
     await click(trigger())
@@ -315,7 +317,7 @@ describe("the unavailable attachments' links and Try again", () => {
   test("a refused try says the server's refusal, and reads the list again", async () => {
     const { retry, reject } = pendingRetry()
     const { served, status, buttons, trigger } = await mount(
-      { total: 1, attachments: [D] },
+      { total: 1, newly: 0, attachments: [D] },
       retry
     )
     await click(trigger())
@@ -334,7 +336,7 @@ describe("the unavailable attachments' links and Try again", () => {
   test("a try that never reached the server says so", async () => {
     const { retry, reject } = pendingRetry()
     const { status, buttons, trigger } = await mount(
-      { total: 1, attachments: [D] },
+      { total: 1, newly: 0, attachments: [D] },
       retry
     )
     await click(trigger())
@@ -349,7 +351,7 @@ describe("the unavailable attachments' links and Try again", () => {
   test("Try again is disabled, and keeps its focus, while a run is in progress, which the list says", async () => {
     const { retry } = pendingRetry()
     const { buttons, trigger, container } = await mount(
-      { total: 1, attachments: [D] },
+      { total: 1, newly: 0, attachments: [D] },
       retry,
       true
     )
@@ -366,7 +368,7 @@ describe("the unavailable attachments' links and Try again", () => {
 
   test("each button names its attachment and disclosure", async () => {
     const { buttons } = await mount(
-      { total: 2, attachments: [D, C] },
+      { total: 2, newly: 0, attachments: [D, C] },
       pendingRetry().retry
     )
     expect(buttons().map((button) => button.textContent)).toEqual([

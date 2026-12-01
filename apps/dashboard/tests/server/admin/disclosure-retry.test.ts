@@ -150,6 +150,7 @@ describe("trying an unavailable attachment again", () => {
       assert.strictEqual(bucket.objects.get(OBJECT)?.body, bodyOf(GONE.path))
       assert.deepStrictEqual(yield* listed(admin), {
         total: 0,
+        newly: 0,
         attachments: [],
       })
     }).pipe(Effect.provide(layer))
@@ -172,6 +173,7 @@ describe("trying an unavailable attachment again", () => {
         assert.deepStrictEqual(bucket.puts, [])
         assert.deepStrictEqual(yield* listed(admin), {
           total: 1,
+          newly: 1,
           attachments: [
             {
               ...GONE,
@@ -348,6 +350,7 @@ describe("trying an unavailable attachment again", () => {
         assert.deepStrictEqual(outcome, { stored: false, reason: refused })
         assert.deepStrictEqual(yield* listed(admin), {
           total: 1,
+          newly: 1,
           attachments: [
             {
               ...GONE,
