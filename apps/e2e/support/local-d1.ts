@@ -4,7 +4,8 @@ import { TEST, stackName } from "@workspace/deploy"
 import * as Effect from "effect/Effect"
 import { createHash, createHmac } from "node:crypto"
 import { readFileSync } from "node:fs"
-import { DatabaseSync } from "node:sqlite"
+
+import { runInDashboard, type Statement } from "./dashboard-d1.ts"
 
 export const ALCHEMY = new URL("../../dashboard/.alchemy/", import.meta.url)
 export const STATE = new URL(
@@ -43,19 +44,31 @@ export function databaseFile(id: string) {
   )
 }
 
-// Runs `fill` on the Test stage's D1 `resource`, in one transaction.
-export function writeTo(resource: string, fill: (db: DatabaseSync) => void) {
+/** What a seed writes through: its statements' parameters, as D1 binds them. */
+export interface SeedDatabase {
+  readonly prepare: (sql: string) => SeedStatement
+}
+
+export interface SeedStatement {
+  readonly run: (...params: ReadonlyArray<string | number | null>) => void
+}
+
+// Runs the statements `fill` prepares and runs on the Test stage's D1
+// `resource`, in one transaction.
+// Decision: e2e seeds write local D1s through the dashboard's own workerd
+// (apps/e2e/docs/adr/0004-seeds-write-local-d1s-through-the-dashboard-s-workerd.md)
+export function writeTo(resource: string, fill: (db: SeedDatabase) => void) {
   const id = databaseId(resource)
   if (id === undefined) throw new Error(`The Test stage has no ${resource} yet`)
-  // The dashboard holds the file open too: wait out its locks.
-  const db = new DatabaseSync(databaseFile(id).pathname, { timeout: 5000 })
-  try {
-    db.exec("BEGIN")
-    fill(db)
-    db.exec("COMMIT")
-  } finally {
-    db.close()
-  }
+  const statements: Array<Statement> = []
+  fill({
+    prepare: (sql) => ({
+      run: (...params) => {
+        statements.push({ sql, params })
+      },
+    }),
+  })
+  if (statements.length > 0) runInDashboard(id, statements)
 }
 
 // Empties `tables` of the Test stage's D1 `resource`, then runs `fill`, in
@@ -63,10 +76,10 @@ export function writeTo(resource: string, fill: (db: DatabaseSync) => void) {
 export function replaceTables(
   resource: string,
   tables: ReadonlyArray<string>,
-  fill: (db: DatabaseSync) => void
+  fill: (db: SeedDatabase) => void
 ) {
   writeTo(resource, (db) => {
-    for (const table of tables) db.exec(`DELETE FROM ${table}`)
+    for (const table of tables) db.prepare(`DELETE FROM ${table}`).run()
     fill(db)
   })
 }

@@ -10,7 +10,7 @@ import {
   compact,
   compactIdr,
   dateTime,
-  fullDateTime,
+  datedTime,
   dayLabel,
   direction,
   idr,
@@ -145,9 +145,9 @@ describe("WIB timestamps", () => {
     })
   )
 
-  it.effect("fullDateTime includes the year", () =>
+  it.effect("datedTime includes the year", () =>
     Effect.gen(function* () {
-      expect(yield* fullDateTime("2026-12-31T17:30:00Z")).toBe(
+      expect(yield* datedTime("2026-12-31T17:30:00Z")).toBe(
         "Jan 01, 2027, 00:30 WIB"
       )
     })

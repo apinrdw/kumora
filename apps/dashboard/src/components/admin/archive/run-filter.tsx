@@ -1,26 +1,26 @@
 // The filter over an archive page's runs.
+import { useHydrated } from "@tanstack/react-router"
 import { Toggle, ToggleGroup } from "@ui-sdk/react/toggle"
 import { cn } from "@workspace/ui/lib/utils"
 
 import { kFocus } from "@/components/k/styles"
 
-/** `options`, of which `filter` is picked. */
+/** `options`, of which `filter` is picked, disabled until hydrated. */
 export function RunFilter<Filter extends string>({
   options,
   filter,
   onFilter,
-  disabled = false,
 }: {
   options: ReadonlyArray<{ readonly value: Filter; readonly label: string }>
   filter: Filter
   onFilter: (filter: Filter) => void
-  disabled?: boolean
 }) {
+  const hydrated = useHydrated()
   return (
     <ToggleGroup
       aria-label="Filter runs"
       deselectable={false}
-      disabled={disabled}
+      disabled={!hydrated}
       value={[filter]}
       onValueChange={([picked]) => {
         const option = options.find(({ value }) => value === picked)

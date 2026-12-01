@@ -8,7 +8,7 @@ import { cn } from "@workspace/ui/lib/utils"
 import { Duration, Effect } from "effect"
 import { type ReactNode, useId, useRef } from "react"
 
-import { RUN_IN_PROGRESS } from "@/components/admin/archive/last-run-card"
+import { RUN_IN_PROGRESS } from "@/components/admin/archive/run-archive-button"
 import { kFocus } from "@/components/k"
 import { count, dateTime } from "@/lib/format"
 import { UNAVAILABLE_AFTER } from "@/server/disclosures/disclosure-day"

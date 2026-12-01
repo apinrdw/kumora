@@ -5,7 +5,7 @@ import { useHydrated } from "@tanstack/react-router"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 
-import { RUN_IN_PROGRESS } from "@/components/admin/archive/last-run-card"
+import { RUN_IN_PROGRESS } from "@/components/admin/archive/run-archive-button"
 import { KButton, kFocus } from "@/components/k"
 import type { UnavailableAttachmentRef } from "@/server/admin/disclosure-retry"
 import { attachmentUrl } from "@/server/disclosures/key"

@@ -1,6 +1,6 @@
 // What an archive's admin page reads from its URL: its log's filter, left
-// out at its default, All. The Shareholding archive's day log and the
-// Disclosures page's run log each have their own filters.
+// out at its default, All. The Shareholding and KSEI archives' day logs and
+// the Disclosures page's run log each have their own filters.
 import { Effect, type Schema } from "effect"
 
 import { field } from "./search-field"

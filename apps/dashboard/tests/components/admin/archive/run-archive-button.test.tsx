@@ -10,7 +10,7 @@ import { act, type ComponentProps, useState } from "react"
 import { createRoot } from "react-dom/client"
 import { describe, expect, onTestFinished, test, vi } from "vitest"
 
-import { RunArchiveButton } from "@/components/admin/archive/last-run-card"
+import { RunArchiveButton } from "@/components/admin/archive/run-archive-button"
 import type { RunId } from "@/server/archive/run"
 
 import {

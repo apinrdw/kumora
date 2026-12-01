@@ -5,10 +5,13 @@ import { loadServerFn } from "@workspace/server/loader"
 import { Detail } from "@/components/admin/archive/detail-list"
 import { NoteItem, NoteList } from "@/components/admin/archive/notes"
 import { OpenedRun } from "@/components/admin/archive/opened-run"
-import { Data, RunDetails } from "@/components/admin/archive/run-details"
+import {
+  Data,
+  ParseFailures,
+  RunDetails,
+} from "@/components/admin/archive/run-details"
 import type { DayLogRun } from "@/lib/day-log"
 import { shareholdingRunFn } from "@/server/admin/shareholding.functions"
-import type { ParseRunResult } from "@/server/holdings/parse-run-result"
 import { PARSED_UNIT, type ParsedKind } from "@/server/shareholding/kind"
 import {
   type OpenedRun as Opened,
@@ -18,29 +21,6 @@ import type { ArchiveRunResult } from "@/server/shareholding/run-result"
 
 const loadRun = ({ kind, id }: Pick<DayLogRun, "kind" | "id">) =>
   loadServerFn(() => shareholdingRunFn({ data: { kind, id } }))
-
-// Its lists, as an archive run's below, aren't BoundedRows, which bounds what
-// the server renders: an opened run loads in the browser alone.
-function ParseFailures({
-  failures,
-}: {
-  failures: ParseRunResult["parseFailures"]
-}) {
-  return (
-    <Detail label="Parse failures">
-      <Data>{failures.length}</Data>
-      {failures.length > 0 && (
-        <NoteList label="Parse failures">
-          {failures.map(({ date, message }) => (
-            <NoteItem key={date}>
-              <b className="font-data font-semibold">{date}:</b> {message}
-            </NoteItem>
-          ))}
-        </NoteList>
-      )}
-    </Detail>
-  )
-}
 
 function ArchiveCounts({ result }: { result: ArchiveRunResult }) {
   const { notStored, other, monthsParsed, parseFailures } = result

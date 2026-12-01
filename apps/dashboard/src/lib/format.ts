@@ -37,7 +37,7 @@ const dateTimeWib = new Intl.DateTimeFormat("en-US", {
   hourCycle: "h23",
 })
 
-const fullDateTimeWib = new Intl.DateTimeFormat("en-US", {
+const datedTimeWib = new Intl.DateTimeFormat("en-US", {
   day: "2-digit",
   month: "short",
   year: "numeric",
@@ -150,13 +150,17 @@ export const feedLag = (ms: number) =>
 export const dateTime = (iso: string) =>
   Effect.sync(() => dateTimeWib.format(new Date(iso)) + " WIB")
 
-/** Oct 24, 2026, 14:45 WIB */
-export const fullDateTime = (iso: string) =>
-  Effect.sync(() => fullDateTimeWib.format(new Date(iso)) + " WIB")
+/** An instant of any year: Oct 24, 2025, 14:45 WIB */
+export const datedTime = (iso: string) =>
+  Effect.sync(() => datedTimeWib.format(new Date(iso)) + " WIB")
 
 /** A `YYYY-MM-DD` trading day: Fri, Nov 6 */
 export const dayLabel = (date: WibDate) =>
   Effect.sync(() => dayOfDate.format(new Date(`${date}T00:00:00Z`)))
+
+/** A `YYYY-MM-DD` day without its weekday: Nov 6 */
+export const shortDay = (date: WibDate) =>
+  Effect.map(dayLabel(date), (label) => label.slice(label.indexOf(" ") + 1))
 
 /** A span of time, to the second: 34 s, 1 min 12 s */
 export const duration = (ms: number) =>

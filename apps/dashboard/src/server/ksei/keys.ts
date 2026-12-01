@@ -8,7 +8,7 @@
 //                                                          (../archive/run-import.ts)
 //
 // Nothing under reports/ is ever overwritten or deleted.
-// Decision: the KSEI archive keeps November 2018 onward only
+// Decision: the KSEI archive keeps November 2018 on, probed up to KSEI's lists
 // (apps/dashboard/docs/adr/0049-the-ksei-archive-starts-at-november-2018.md)
 import { Effect } from "effect"
 

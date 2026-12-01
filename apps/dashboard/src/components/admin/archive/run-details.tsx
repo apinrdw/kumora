@@ -1,27 +1,30 @@
-// What an opened run's detail shows of any run kind's record.
+// What an opened run of a day log shows of its record, whatever its archive
+// and kind. The archive adds its own counts.
 import { Effect } from "effect"
 import type { ReactNode } from "react"
 
 import { dateTime, duration } from "@/lib/format"
 import type { RunBase } from "@/server/archive/run"
 import type { RunView } from "@/server/archive/run-view"
+import type { ParseRunResult } from "@/server/holdings/parse-run-result"
 
 import { RunningFor } from "./archive-card"
 import { Detail, DetailList } from "./detail-list"
+import { NoteItem, NoteList } from "./notes"
 
+// Every archive's triggers.
 const STARTED_BY = {
   cron: "The schedule",
   admin: "An admin",
-} as const satisfies Record<string, string>
+  deep: "An admin",
+} as const
 
 export function Data({ children }: { children: ReactNode }) {
   return <span className="num">{children}</span>
 }
 
-/**
- * What every run records, around `children`, its kind's own counts. A run
- * records its counts when it ends.
- */
+// What both run kinds record, around `children`, their own counts. A run
+// records its counts when it ends.
 export function RunDetails({
   run,
   now,
@@ -69,5 +72,28 @@ export function RunDetails({
         </Detail>
       )}
     </DetailList>
+  )
+}
+
+// Its lists, as an archive run's own, aren't BoundedRows, which bounds what
+// the server renders: an opened run loads in the browser alone.
+export function ParseFailures({
+  failures,
+}: {
+  failures: ParseRunResult["parseFailures"]
+}) {
+  return (
+    <Detail label="Parse failures">
+      <Data>{failures.length}</Data>
+      {failures.length > 0 && (
+        <NoteList label="Parse failures">
+          {failures.map(({ date, message }) => (
+            <NoteItem key={date}>
+              <b className="font-data font-semibold">{date}:</b> {message}
+            </NoteItem>
+          ))}
+        </NoteList>
+      )}
+    </Detail>
   )
 }

@@ -21,7 +21,7 @@ export function ParseCoveragePane<Kind extends string>({
   three: boolean
 }) {
   return (
-    <ArchiveCard title="Parse coverage" aside={<ParseCoverageLegend missing />}>
+    <ArchiveCard title="Parse coverage" aside={<ParseCoverageLegend />}>
       <div className="-mx-5 -my-5 divide-y divide-border">
         {three &&
           kinds.map(({ kind, grid }) => (

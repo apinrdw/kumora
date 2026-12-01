@@ -4,6 +4,7 @@
 import type { WibDate } from "@workspace/relay"
 import { DateTime, Duration, Effect } from "effect"
 
+import type { ArchiveState } from "../archive/archive-status.ts"
 import type { RunOutcome } from "../archive/run.ts"
 import type { LastRuns } from "../archive/runs.ts"
 import {
@@ -59,7 +60,7 @@ export type DisclosureAttention =
     }
 
 export interface DisclosureStatus {
-  readonly state: "nothing-archived" | "needs-attention" | "waiting" | "current"
+  readonly state: ArchiveState
   readonly attention: ReadonlyArray<DisclosureAttention>
   // How many attachments became unavailable in the last 7 days: `attention`
   // has the newest of them.

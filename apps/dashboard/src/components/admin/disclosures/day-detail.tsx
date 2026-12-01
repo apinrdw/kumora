@@ -18,7 +18,7 @@ import { KButton, KSkeleton } from "@/components/k"
 import { kFocus } from "@/components/k/styles"
 import { orSignInAgain } from "@/components/market-live/sign-in-again"
 import { disclosureDayName } from "@/lib/disclosure-days"
-import { count, fullDateTime, plain } from "@/lib/format"
+import { count, datedTime, plain } from "@/lib/format"
 import type { DisclosureDayDetail } from "@/server/disclosures/day-detail"
 import type { DisclosureKey } from "@/server/disclosures/key"
 
@@ -102,7 +102,7 @@ function Figure({ label, children }: { label: string; children: ReactNode }) {
 }
 
 function Instant({ at }: { at: string | null }) {
-  return at === null ? "—" : Effect.runSync(fullDateTime(at))
+  return at === null ? "—" : Effect.runSync(datedTime(at))
 }
 
 // The attachments of one list: their paths, each with its disclosure and

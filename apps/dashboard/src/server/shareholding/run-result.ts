@@ -47,7 +47,7 @@ export const ArchiveRunResult = Schema.Struct({
   // URLs the run couldn't store; the next run retries them.
   notStored: Schema.Array(Schema.String),
   // Decision: old run records' parse fields stay optional so they still decode
-  // (apps/dashboard/docs/adr/0052-old-run-records-keep-their-parse-fields-optional.md)
+  // (apps/dashboard/docs/adr/0052-old-run-records-still-decode.md)
   monthsParsed: Schema.optionalKey(Schema.Number),
   parseFailures: Schema.optionalKey(Schema.Array(ParseFailure)),
   // Reports archived under `other`: an unknown description prefix.

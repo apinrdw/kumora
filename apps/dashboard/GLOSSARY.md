@@ -443,7 +443,7 @@ _Avoid_: Archive status, which is the shareholding archive's; health
 
 **Run log**:
 The disclosure runs by WIB day, newest first: the disclosure archive's day log, under the name its page gives it. It differs from a day log in what it shows first and what it folds. It shows the recent days, and the rest of the 30 once asked. Today starts open and every earlier day closed; a closed day still shows its runs that are not complete, except a partial run that only spent its budget. An open day, today too, folds its runs that stored nothing and are complete or only spent their budget. Its Not complete filter leaves out the partial runs that only spent their budget, and it lists no run the schedule is still to start.
-_Avoid_: Day log, which is the shareholding archive's; recent runs, history
+_Avoid_: Day log, which is the shareholding and KSEI archives'; recent runs, history
 
 ### KSEI
 
@@ -475,6 +475,22 @@ _Avoid_: Archive database for the archives themselves, which are buckets of repo
 A KSEI archive run an admin starts that also looks for KSEI reports older than KSEI's lists, by filenames known from elsewhere and by guessing each month's period end. Scheduled runs never do this.
 _Avoid_: History run, full sync
 
+**KSEI listing range**:
+The months KSEI's lists cover: the 36 ending at the last calendar month that has ended. It rolls forward a month at a time, so a month that leaves it is listed nowhere.
+_Avoid_: Window, listed years
+
+**KSEI coverage**:
+Each KSEI report kind's months from November 2018, and whether the KSEI archive holds each: **held**, **not archived yet** (absent, in the KSEI listing range or the running month, not late), **late** (a late KSEI report), **not found** (older than the range, and the latest Deep backfill that ended with its finds looked and KSEI had no file) or **never looked for** (older than the range, and that Deep backfill neither stored it nor learned that KSEI had no file: it didn't probe for it, its probe failed, or it couldn't store the file). The running month is in it, for both kinds, only once either kind holds it.
+_Avoid_: Parse coverage, which is how far held months are parsed; gap for all four
+
+**Late KSEI report**:
+A KSEI report in the KSEI listing range that the KSEI archive lacks after its deadline, the KSEI archive run on the seventh day of the month after its own. It is late only once a KSEI archive run started at its deadline or since could read its kind's list. Judged on Production only, and not while the archive is empty.
+_Avoid_: Overdue, missing, delayed (a freshness state)
+
+**KSEI archive status**:
+What the KSEI archive as a whole asks of an admin. **Current**: no report is late and every held Securities holdings report is parsed. **Waiting**: the next run is expected to settle what is left, a stale or not yet parsed month or a run in progress. **Needs attention**: the last finished KSEI archive run (a Deep backfill included) or KSEI parse run failed or was partial, a scheduled run of either didn't start, or a report is late. Needs attention outranks waiting. Months not found or never looked for don't change it. An archive that holds no report has no status: **Nothing archived** stands in its place.
+_Avoid_: Archive status, which is the shareholding archive's; health
+
 **Run**:
 One pass of an archive (an archive run, a KSEI archive run or a disclosure run) or one parse run (a classification parse run, an investor-type parse run, an above-1% parse run, an above-5% parse run or a KSEI parse run). What they share (a run id, its outcome, one run of each in progress at a time) is said of a run. Every run is recorded in ArchiveDb, and starting one claims it there: of two starts of one kind at once, one starts the run and the other is refused.
 _Avoid_: Archive run for both, which is IDX's; job, which a run is one execution of
@@ -484,7 +500,7 @@ What runs, on a schedule or when an admin starts it, such as the archive run, a 
 _Avoid_: Run for the job itself, task
 
 **Day log**:
-The runs of the shareholding archive and its parse runs over the past 30 days, by WIB day, newest first. Today shows in full, with the runs the schedule is still to start on Production. An earlier day folds its **quiet runs**, which were complete and recorded no count above 0. Opening a run shows its whole record. The disclosure archive's is its **run log**, which shows and folds otherwise.
+The runs of the shareholding or the KSEI archive and its parse runs over the past 30 days, by WIB day, newest first. Today shows in full, with the runs the schedule is still to start on Production. An earlier day folds its **quiet runs**, which were complete and recorded no count above 0. The KSEI archive's also folds quiet days next to each other, whose runs are all quiet, to one line. Opening a run shows its whole record. The disclosure archive's is its **run log**, which shows and folds otherwise.
 _Avoid_: Recent runs (an archive run's alone), history
 
 ### Holdings
@@ -543,7 +559,7 @@ _Avoid_: KSEI archive run, which stores reports; import, sync
 
 **Parse coverage**:
 Each archived month a parse run reads (each archived trading day, for an above-5% parse run), of a Report kind or a KSEI report kind, and how far it is parsed: **parsed** (from its newest version, by the current parser), **stale** (from an older version or by an older parser, so the next parse run parses it again), **failed** (the last finished parse run had a parse failure on it), or **not parsed yet** (never parsed). A failed month may still have its earlier parsed holdings. A shareholding report kind's also marks its missing and late reports, which the archive doesn't hold, so they are in none of these states.
-_Avoid_: Coverage, which is the KSEI archive's held months; parse status
+_Avoid_: KSEI coverage, which is whether the KSEI archive holds each month; parse status
 
 **Retail / institution**:
 Retail is the holdings of the Individual KSEI investor type; institution is every other type's.

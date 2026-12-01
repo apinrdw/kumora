@@ -1,10 +1,10 @@
 // The Disclosures page's status and why, worded from what the server judged
 // (server/disclosures/disclosure-status.ts), with Run now.
-import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 
-import { RunArchiveButton } from "@/components/admin/archive/last-run-card"
+import { RunArchiveButton } from "@/components/admin/archive/run-archive-button"
 import { QUIET } from "@/components/admin/archive/row-action"
+import { StatusLine } from "@/components/admin/archive/status-line"
 import { disclosureDayName } from "@/lib/disclosure-days"
 import { count, dateTime, duration } from "@/lib/format"
 import { runDisclosuresNowFn } from "@/server/admin/disclosures.functions"
@@ -16,19 +16,6 @@ import type { DisclosureStatus } from "@/server/disclosures/disclosure-status"
 
 import { attentionClauses, hasRunNow } from "./attention-items"
 import { DisclosureRunOutcome } from "./run-outcome"
-
-const STATE = {
-  "nothing-archived": {
-    label: "Nothing archived",
-    className: "text-muted-foreground",
-  },
-  "needs-attention": { label: "Needs attention", className: "text-warning" },
-  waiting: { label: "Waiting", className: "text-info" },
-  current: { label: "Current", className: "text-up" },
-} as const satisfies Record<
-  DisclosureStatus["state"],
-  { label: string; className: string }
->
 
 const LIST = new Intl.ListFormat("en", { type: "conjunction" })
 
@@ -135,7 +122,6 @@ export function DisclosureStatusLine({
   now: string
 }) {
   const { state, attention, runs } = status
-  const { label, className } = STATE[state]
   const variant =
     state === "nothing-archived"
       ? "primary"
@@ -143,36 +129,24 @@ export function DisclosureStatusLine({
         ? "ghost"
         : "secondary"
   return (
-    <div className="flex flex-col justify-between gap-x-6 gap-y-3 sm:flex-row sm:items-start">
-      <div className="flex min-w-0 flex-col gap-1">
-        <p
-          className={cn(
-            "inline-flex items-center gap-2.5 text-xl leading-7 font-semibold",
-            className
-          )}
-        >
-          <span
-            aria-hidden
-            className="size-2.5 shrink-0 rounded-full bg-current"
-          />
-          {label}
-        </p>
-        <p className="num text-secondary-text max-w-[80ch] text-pretty">
-          {Effect.runSync(lineOf(status))}
-        </p>
-      </div>
-      <div className="flex shrink-0 flex-col items-start gap-2 sm:items-end">
-        <RunArchiveButton
-          inProgress={runs.running !== null}
-          start={runDisclosuresNowFn}
-          variant={variant}
-          className={variant === "ghost" ? QUIET : undefined}
-          keepsFocus
-        >
-          Run now
-        </RunArchiveButton>
-        <Runs status={status} now={now} />
-      </div>
-    </div>
+    <StatusLine
+      state={state}
+      action={
+        <div className="flex shrink-0 flex-col items-start gap-2 sm:ml-auto sm:items-end">
+          <RunArchiveButton
+            inProgress={runs.running !== null}
+            start={runDisclosuresNowFn}
+            variant={variant}
+            className={variant === "ghost" ? QUIET : undefined}
+            keepsFocus
+          >
+            Run now
+          </RunArchiveButton>
+          <Runs status={status} now={now} />
+        </div>
+      }
+    >
+      {Effect.runSync(lineOf(status))}
+    </StatusLine>
   )
 }

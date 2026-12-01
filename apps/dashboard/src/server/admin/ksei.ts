@@ -1,9 +1,9 @@
-// The KSEI archive's admin page, /admin/ksei: the last KSEI archive run,
-// Run now and Deep backfill, the last KSEI parse run and Parse now, the
-// recent runs, the totals per kind, the latest deep run's months not found
-// and the KSEI parse run's parse coverage (spec apinrdw/kumora#327, "The
-// admin page", #363, "KSEI parse run", and #458).
-import { Conflict } from "@workspace/server"
+// The KSEI archive's admin page, /admin/ksei: the KSEI archive status, the
+// last KSEI archive run, Run now and Deep backfill, the last KSEI parse run
+// and Parse now, the day log's runs and those still to come today, the KSEI
+// coverage with the parse coverage in it, the last Deep backfill and the totals
+// (spec apinrdw/kumora#836).
+import { Conflict, NotFound } from "@workspace/server"
 import { DateTime, Effect } from "effect"
 
 import type { FileRoutesByFullPath } from "@/routeTree.gen"
@@ -14,19 +14,28 @@ import {
 import { readPage } from "@/server/archive/page-read"
 import { dailyRunIdAt } from "@/server/archive/run"
 import type { Action } from "@/server/auth/policy"
+import { kseiArchiveStatus } from "@/server/ksei/archive-status"
 import { kseiCoverage } from "@/server/ksei/coverage"
 import { parseNow } from "@/server/admin/parse-now"
 import { timePart } from "@/server/admin/part-timing"
-import { kseiParseCoverage, kseiParseRuns } from "@/server/ksei/parse-runs"
+import {
+  type KseiLoggedRunKey,
+  kseiLoggedRuns,
+  type OpenedKseiRun,
+} from "@/server/ksei/logged-runs"
+import { kseiParseRuns } from "@/server/ksei/parse-runs"
 import { kseiReportIndex } from "@/server/ksei/report-index"
 import type { KseiTrigger } from "@/server/ksei/run-result"
 import {
-  lastKseiDeepRun,
-  lastKseiRun,
+  kseiListsRead,
+  kseiRunById,
+  lastKseiDeepBackfills,
+  lastKseiRuns,
   recentKseiRuns,
   startKseiRun,
 } from "@/server/ksei/runs"
-import { nextKseiParseRun, nextKseiRun } from "@/server/ksei/schedule"
+import { scheduledKseiLeftToday } from "@/server/ksei/schedule"
+import { runsSchedule } from "@/server/stage"
 
 const KSEI_PATH = "/admin/ksei" satisfies keyof FileRoutesByFullPath
 
@@ -44,40 +53,91 @@ export const kseiArchivePage = Effect.fn("kseiArchivePage")(function* (
 ) {
   yield* authorize(headers, "admin.view-ksei-archive").pipe(timed("authorize"))
   const now = yield* DateTime.now
+  const scheduled = yield* runsSchedule
   const read = yield* readPage(
     {
-      lastRun: lastKseiRun,
+      lastRun: lastKseiRuns,
       recentRuns: recentKseiRuns(now),
+      recentParseRuns: kseiParseRuns.recent(now),
+      listsRead: kseiListsRead,
       reportIndex: kseiReportIndex,
-      lastDeepRun: lastKseiDeepRun,
-      lastParseRun: kseiParseRuns.last,
-      parseCoverage: kseiParseCoverage,
+      lastDeepBackfill: lastKseiDeepBackfills,
+      lastParseRun: kseiParseRuns.lastRuns,
+      parseCoverage: kseiParseRuns.parseCoverageCells,
     },
     timed
   ).pipe(timed("reads"), importingAsConflict)
-  const deep = read.lastDeepRun
+  const { withFinds, ended } = read.lastDeepBackfill
+  const coverage = yield* kseiCoverage(
+    read.reportIndex.versions,
+    read.parseCoverage,
+    withFinds,
+    scheduled ? read.listsRead : null,
+    now
+  ).pipe(timed("coverage"))
   return {
-    lastRun: read.lastRun,
-    nextRun: (yield* nextKseiRun(DateTime.toDateUtc(now))).toISOString(),
-    lastParseRun: read.lastParseRun,
-    nextParseRun: (yield* nextKseiParseRun(
-      DateTime.toDateUtc(now)
-    )).toISOString(),
+    status: yield* kseiArchiveStatus({
+      archiveRuns: read.lastRun,
+      parseRuns: read.lastParseRun,
+      coverage,
+      reports: read.reportIndex.totals.reports,
+      now,
+      runsSchedule: scheduled,
+    }),
+    lastRun: read.lastRun.last,
+    lastParseRun: read.lastParseRun.last,
     now: DateTime.formatIso(now),
-    recentRuns: read.recentRuns,
+    recentRuns: yield* kseiLoggedRuns(read.recentRuns, read.recentParseRuns),
+    // Today's runs still to come, none where no schedule runs.
+    scheduledRuns: scheduled
+      ? yield* scheduledKseiLeftToday(DateTime.toDateUtc(now))
+      : [],
     totals: read.reportIndex.totals,
-    // The deep run the coverage's months not found come from.
-    lastDeepRun:
-      deep?.deep == null
-        ? undefined
-        : { id: deep.id, finishedAt: deep.finishedAt },
-    coverage: yield* kseiCoverage(
-      read.reportIndex.monthsHeld,
-      deep?.deep?.monthsNotFound,
-      now
-    ),
-    parseCoverage: read.parseCoverage,
+    // The Deep backfill the coverage's months not found come from.
+    lastDeepBackfill: withFinds && {
+      id: withFinds.id,
+      finishedAt: withFinds.finishedAt,
+    },
+    // The last Deep backfill to end, which can have failed before its finds,
+    // with no finishedAt when it died unrecorded.
+    lastDeepEnd: ended && {
+      startedAt: ended.startedAt,
+      finishedAt: ended.finishedAt,
+      outcome: ended.outcome,
+    },
+    coverage,
   }
+})
+
+const timedRun = (part: string) => timePart("ksei run", part)
+
+const GONE = new NotFound({ message: "This run is no longer recorded." })
+
+// A run the day log opens: its whole record, read when it opens, as the log
+// itself reads only summaries.
+export const kseiRun = Effect.fn("kseiRun")(function* (
+  headers: Headers,
+  { kind, id }: KseiLoggedRunKey
+) {
+  yield* authorize(headers, "admin.view-ksei-archive").pipe(
+    timedRun("authorize")
+  )
+  const now = DateTime.formatIso(yield* DateTime.now)
+  if (kind === "archive") {
+    const { run } = yield* readPage({ run: kseiRunById(id) }, timedRun).pipe(
+      importingAsConflict
+    )
+    return run === undefined
+      ? yield* GONE
+      : ({ kind, run, now } satisfies OpenedKseiRun)
+  }
+  const { run } = yield* readPage(
+    { run: kseiParseRuns.byId(id) },
+    timedRun
+  ).pipe(importingAsConflict)
+  return run === undefined
+    ? yield* GONE
+    : ({ kind, run, now } satisfies OpenedKseiRun)
 })
 
 // Starts a `trigger` run now, refused while one is in progress or the
@@ -90,7 +150,7 @@ const startNow = Effect.fnUntraced(function* (
     DateTime.toEpochMillis(yield* DateTime.now)
   )
   // The same words as shareholding.ts's Run now refusal and the badge in
-  // components/admin/archive/last-run-card.tsx.
+  // components/admin/archive/run-archive-button.tsx.
   const refused = () =>
     Effect.fail(new Conflict({ message: "A run is in progress." }))
   // DuplicateRunId: another start in the same millisecond took the id.
