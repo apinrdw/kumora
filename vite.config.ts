@@ -194,9 +194,9 @@ export default defineConfig({
       "repos/**",
       "**/.alchemy/**",
     ],
-    // Overrides replace a rule's root options, they don't merge, so every
-    // override that sets no-restricted-imports restates the root paths and
-    // patterns. scripts/check-oxlint-overrides.mts fails when one is missing.
+    // Overrides replace a rule's root or earlier options, they don't merge, so
+    // an override restates the bans it keeps. scripts/check-oxlint-overrides.mts
+    // fails when one drops a ban its allowedOmissions doesn't list for its files.
     // Decision: packages/ui/src is in no lint override, so shadcn output lints as is
     // (docs/adr/0012-shadcn-output-in-packages-ui-lints-unedited.md)
     overrides: [

@@ -50,7 +50,7 @@ describe("checkOxlintOverrides", () => {
         { files: ["apps/web/src/**"], rules: { "no-var": "error" } },
       ])
       assert.deepStrictEqual(yield* TestConsole.logLines, [
-        "Checked 2 overrides, each restates the root import bans.",
+        "Checked 2 overrides, none drops a ban it must restate.",
       ])
     })
   )
@@ -111,7 +111,67 @@ describe("checkOxlintOverrides", () => {
     })
   )
 
-  it.effect("the repo's lint config restates the root bans everywhere", () =>
+  const syntax = (...selectors: ReadonlyArray<string>) => ({
+    "kumora/restricted-syntax": [
+      "error",
+      ...selectors.map((selector) => ({ selector, message: "Fix it." })),
+    ],
+  })
+
+  it.effect(
+    "fails naming each ban of an earlier override a later one drops",
+    () =>
+      Effect.gen(function* () {
+        const findings = yield* findingsOf([
+          {
+            files: ["apps/web/src/**"],
+            rules: syntax("ThrowStatement", "A", "B"),
+          },
+          { files: ["apps/web/src/routes/**"], rules: syntax("A") },
+          { files: ["apps/web/src/x.ts"], rules: syntax("A", "B") },
+          {
+            files: ["apps/web/src/y.ts"],
+            rules: {
+              "kumora/restricted-syntax": [
+                "off",
+                ...syntax("A")["kumora/restricted-syntax"].slice(1),
+              ],
+            },
+          },
+        ])
+        assert.deepStrictEqual(findings, [
+          'overrides[1] (apps/web/src/routes/**): kumora/restricted-syntax drops "B"',
+          'overrides[2] (apps/web/src/x.ts): kumora/restricted-syntax drops "ThrowStatement"',
+          'overrides[3] (apps/web/src/y.ts): kumora/restricted-syntax drops "ThrowStatement"',
+          'overrides[3] (apps/web/src/y.ts): kumora/restricted-syntax drops "A"',
+          'overrides[3] (apps/web/src/y.ts): kumora/restricted-syntax drops "B"',
+        ])
+      })
+  )
+
+  it.effect("only the token swap may drop the process.env ban", () =>
+    Effect.gen(function* () {
+      const properties = (...names: ReadonlyArray<string>) => ({
+        "no-restricted-properties": [
+          "error",
+          ...names.map((property) => ({ object: "process", property })),
+        ],
+      })
+      const findings = yield* findingsOf([
+        { files: ["scripts/**"], rules: properties("exit", "env") },
+        {
+          files: ["packages/deploy/src/token-swap.ts"],
+          rules: properties("exit"),
+        },
+        { files: ["scripts/a.mts"], rules: properties("exit") },
+      ])
+      assert.deepStrictEqual(findings, [
+        'overrides[2] (scripts/a.mts): no-restricted-properties drops "process.env"',
+      ])
+    })
+  )
+
+  it.effect("the repo's lint config restates every ban it replaces", () =>
     checkOxlintOverrides(config.lint)
   )
 })
