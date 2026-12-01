@@ -17,6 +17,8 @@ export const nextKseiRun = (now: Date) => nextRunOf(KSEI_CRON, now)
 // The deadline of `month`'s (YYYY-MM) reports, an ISO instant: the KSEI
 // archive run on the seventh day of the next month (GLOSSARY.md, "Late KSEI
 // report").
+// Decision: a KSEI report is late only once its kind's list was read past its deadline
+// (apps/dashboard/docs/adr/0156-a-ksei-report-is-late-only-once-its-kinds-list-was-read-past-its-deadline.md)
 export const kseiDeadline = Effect.fnUntraced(function* (month: string) {
   const seventh = DateTime.add(DateTime.makeUnsafe(`${month}-07T00:00:00Z`), {
     months: 1,

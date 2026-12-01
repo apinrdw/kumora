@@ -8,5 +8,6 @@ Sites:
 
 - `apps/dashboard/src/server/ksei/coverage.ts`
 - `apps/dashboard/src/server/ksei/runs.ts`
+- `apps/dashboard/src/server/ksei/schedule.ts`
 
 Source: apinrdw/kumora#845

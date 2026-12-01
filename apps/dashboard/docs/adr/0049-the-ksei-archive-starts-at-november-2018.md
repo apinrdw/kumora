@@ -6,7 +6,7 @@ The Deep backfill first stopped at 2023, the last year KSEI's rolling three-year
 
 Sites:
 
-- `apps/dashboard/src/server/ksei/coverage.ts`
+- `apps/dashboard/src/server/ksei/first-month.ts`
 - `apps/dashboard/src/server/ksei/keys.ts`
 - `apps/dashboard/src/server/ksei/deep.ts`
 - `apps/dashboard/src/server/ksei/listing-range.ts`

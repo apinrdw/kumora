@@ -35,7 +35,6 @@ import {
   STORE_SLOWEST_ANSWER,
   storedReports,
 } from "../archive/run.ts"
-import { inArchive } from "./coverage.ts"
 import {
   PROBE_HEADS_IN_TURN,
   probe,
@@ -43,6 +42,7 @@ import {
   probes,
   seed,
 } from "./deep.ts"
+import { inArchive } from "./first-month.ts"
 import { FILENAME, recordsByFilename } from "./held.ts"
 import { KSEI_REQUEST_TIMEOUT, KSEI_SLOWEST_ANSWER } from "./http.ts"
 import { recordKey, reportKey } from "./keys.ts"

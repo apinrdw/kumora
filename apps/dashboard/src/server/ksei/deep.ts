@@ -1,14 +1,16 @@
 // A Deep backfill's own steps, after the scheduled pass: `seed`, the seeded
 // filenames still to fetch, `probes`, the months to probe, and
 // `probe:<kind>:<year>`, which guesses each one's period end. archive-run.ts
-// stores what they return with its `report:` steps. Spec apinrdw/kumora#327, "Deep backfill".
+// stores what they return with its `report:` steps. Spec apinrdw/kumora#327,
+// "Deep backfill".
 import { DateTime, Effect, Schema } from "effect"
 import { HttpClient } from "effect/http"
 
 import { ArchiveBucket } from "../archive/bucket.ts"
 import { monthGrid } from "../archive/month-grid.ts"
 import { REPORTS_PREFIX } from "../archive/run.ts"
-import { FIRST_YEAR, inArchive, monthsHeld } from "./coverage.ts"
+import { monthsHeld } from "./coverage.ts"
+import { FIRST_YEAR, inArchive } from "./first-month.ts"
 import { recordsByFilename } from "./held.ts"
 import { KseiReportKind } from "./kind.ts"
 import {
