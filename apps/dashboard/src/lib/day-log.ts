@@ -22,6 +22,10 @@ export interface DayLogRun {
   readonly didSomething: boolean
 }
 
+/** Names a run among a log's: an id alone repeats across kinds. */
+export const dayLogKey = ({ kind, id }: Pick<DayLogRun, "kind" | "id">) =>
+  Effect.succeed(`${kind}/${id}`)
+
 export type DayLogFilter = "all" | "archive" | "parse" | "not-complete"
 
 export interface LoggedDay {
@@ -52,24 +56,27 @@ const isQuiet = (run: DayLogRun) =>
 
 /**
  * The days, newest first, of the `runs`, newest first, that `filter` keeps.
- * Only an earlier day's quiet runs fold, and none under a filter.
+ * Only an earlier day's quiet runs fold, and none under a filter. A run whose
+ * key is `held` shows whatever it has become.
  */
 export const loggedDays = Effect.fnUntraced(function* (
   runs: ReadonlyArray<DayLogRun>,
   filter: DayLogFilter,
-  today: WibDate
+  today: WibDate,
+  held: ReadonlySet<string>
 ) {
   const days = new Map<
     WibDate,
     { runs: Array<DayLogRun>; shown: Array<DayLogRun> }
   >()
   for (const run of runs) {
-    if (!(yield* matches(run, filter))) continue
+    const keeps = held.has(yield* dayLogKey(run))
+    if (!keeps && !(yield* matches(run, filter))) continue
     const date = yield* wibDateAt(DateTime.makeUnsafe(run.startedAt))
     const day = days.get(date) ?? { runs: [], shown: [] }
     days.set(date, day)
     day.runs.push(run)
-    if (filter !== "all" || date === today || !(yield* isQuiet(run)))
+    if (keeps || filter !== "all" || date === today || !(yield* isQuiet(run)))
       day.shown.push(run)
   }
   return [...days].map(([date, day]): LoggedDay => ({

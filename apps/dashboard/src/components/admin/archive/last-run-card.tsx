@@ -100,8 +100,13 @@ export function RunArchiveButton({
         <KButton
           icon={icon}
           variant={variant}
-          className={className}
+          className={cn(
+            "data-disabled:pointer-events-none data-disabled:opacity-50",
+            className
+          )}
           disabled={!hydrated || inProgress}
+          // A run that starts doesn't take the focus.
+          focusableWhenDisabled={hydrated}
           loading={pending}
           title={inProgress ? RUN_IN_PROGRESS : undefined}
           onClick={() =>

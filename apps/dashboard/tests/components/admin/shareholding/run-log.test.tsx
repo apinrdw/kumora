@@ -365,6 +365,83 @@ describe("the day log", () => {
   })
 })
 
+// The log, and what reloads it with `next`.
+const follow = async (
+  first: ReadonlyArray<LoggedRun>
+): Promise<(next: ReadonlyArray<LoggedRun>) => Promise<void>> => {
+  let set = (_: ReadonlyArray<LoggedRun>) => {}
+  const Page = () => {
+    const [shown, setShown] = useState(first)
+    set = setShown
+    return <ShareholdingDayLog runs={shown} now={NOW} />
+  }
+  await mountAt(root, "/", () => <Page />)
+  return (next) => act(async () => set(next))
+}
+
+describe("the end of a run", () => {
+  const running = archiveRun("2026-12-01T06:00:00.000Z", {
+    outcome: "running",
+    finishedAt: null,
+  })
+  const parsing = parseRun("parse-above-5", "2026-12-01T06:00:00.000Z", {
+    outcome: "running",
+    finishedAt: null,
+  })
+  const ended = archiveRun(running.startedAt, {
+    outcome: "partial",
+    reportsAdded: 2,
+    notStoredCount: 1,
+  })
+  const parsed = parseRun("parse-above-5", parsing.startedAt)
+  const live = () => {
+    const regions = container.querySelectorAll('[role="status"]')
+    expect(regions).toHaveLength(1)
+    return regions[0]
+  }
+
+  test("is announced politely once, and a refresh that ends none is not", async () => {
+    const earlier = archiveRun("2026-11-30T06:00:00.000Z", { reportsAdded: 1 })
+    const reload = await follow([running, parsing, earlier])
+    expect(live()?.textContent).toBe("")
+    await reload([{ ...running }, { ...parsing }, earlier])
+    expect(live()?.textContent).toBe("")
+    await reload([ended, parsing, earlier])
+    expect(live()?.textContent).toBe(
+      "Archive run ended, partial: Stored 2 reports, 1 not stored."
+    )
+    const words = live()?.firstElementChild
+    await reload([{ ...ended }, { ...parsing }, earlier])
+    expect(live()?.firstElementChild).toBe(words)
+    await reload([ended, parsed, earlier])
+    expect(live()?.textContent).toBe(
+      "Above-5% parse run ended, complete: Nothing new."
+    )
+  })
+
+  test("is announced of every run that ended since, one that started meanwhile too", async () => {
+    const reload = await follow([parsing])
+    await reload([ended, parsed])
+    expect(live()?.textContent).toBe(
+      "Archive run ended, partial: Stored 2 reports, 1 not stored. Above-5% parse run ended, complete: Nothing new."
+    )
+  })
+
+  test("is announced again when it reads as the one before", async () => {
+    const reload = await follow([])
+    await reload([archiveRun("2026-12-01T06:00:00.000Z")])
+    const words = live()?.firstElementChild
+    await reload([
+      archiveRun("2026-12-01T08:00:00.000Z"),
+      archiveRun("2026-12-01T06:00:00.000Z"),
+    ])
+    expect(live()?.textContent).toBe(
+      "Archive run ended, complete: Nothing new."
+    )
+    expect(live()?.firstElementChild).not.toBe(words)
+  })
+})
+
 describe("opening a run", () => {
   const AT = "2026-12-01T06:00:00.000Z"
   const partial = archiveRun(AT, {
@@ -602,5 +679,115 @@ describe("opening a run", () => {
     expect(terms()).toContain("Counts: Recorded when it ends")
     await act(async () => answer(opened({ outcome: "complete" })))
     expect(terms()).toContain("Reports checked: 147")
+  })
+
+  describe("in progress", () => {
+    const running = archiveRun(AT, { outcome: "running", finishedAt: null })
+    const ended = archiveRun(AT)
+    const still = (now: string) => ({
+      ...opened({ outcome: "running", finishedAt: null }),
+      now,
+    })
+    // Just past the 5 seconds, as a load takes some of the time itself.
+    const INTERVAL = 5_100
+    const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
+    beforeEach(() => {
+      vi.useFakeTimers()
+    })
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+    const openRunning = async () => {
+      server.open.mockResolvedValueOnce(still("2026-12-01T06:00:10.000Z"))
+      const reload = await follow([running])
+      await act(async () => row().click())
+      await pass(0)
+      expect(terms()).toContain("Took: Running for 10 s")
+      return reload
+    }
+
+    test("updates every 5 seconds, then shows its result and rests", async () => {
+      const reload = await openRunning()
+      server.open.mockResolvedValueOnce(still("2026-12-01T06:00:15.000Z"))
+      await pass(INTERVAL)
+      expect(terms()).toContain("Took: Running for 15 s")
+      server.open.mockResolvedValue(opened({ outcome: "complete" }))
+      await reload([ended])
+      await pass(0)
+      expect(terms()).toContain("Reports checked: 147")
+      server.open.mockClear()
+      await pass(60_000)
+      expect(server.open).not.toHaveBeenCalled()
+    })
+
+    test("keeps its record quietly when an update fails, and tries again", async () => {
+      await openRunning()
+      server.open.mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      await pass(INTERVAL)
+      expect(terms()).toContain("Took: Running for 10 s")
+      expect(detail()?.querySelector('[role="alert"]')).toBeNull()
+      server.open.mockResolvedValueOnce(still("2026-12-01T06:00:20.000Z"))
+      await pass(INTERVAL)
+      expect(terms()).toContain("Took: Running for 20 s")
+    })
+
+    test("says its result couldn't load, and tries again by itself with the focus kept", async () => {
+      const reload = await openRunning()
+      server.open.mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      await reload([ended])
+      await pass(0)
+      expect(detail()?.querySelector('[role="alert"]')?.textContent).toBe(
+        "Couldn't load the run."
+      )
+      expect(terms()).toContain("Took: Running for 10 s")
+      button("Try again").focus()
+      server.open.mockResolvedValue(opened({ outcome: "complete" }))
+      await pass(INTERVAL)
+      expect(detail()?.querySelector('[role="alert"]')).toBeNull()
+      expect(terms()).toContain("Reports checked: 147")
+      expect(document.activeElement).toBe(detail())
+    })
+
+    test("stays under the filter it ended out of, until the filter changes", async () => {
+      server.open.mockResolvedValue(opened())
+      const reload = await follow([running])
+      await click("Not complete")
+      await act(async () => row().click())
+      await reload([ended])
+      await pass(0)
+      expect(detail()).not.toBeNull()
+      await click("All")
+      expect(detail()).not.toBeNull()
+      await click("Not complete")
+      expect(detail()).toBeNull()
+    })
+
+    test("opened under another filter, it stays under the one it ends out of", async () => {
+      server.open.mockResolvedValue(opened())
+      const reload = await follow([running])
+      await act(async () => row().click())
+      await click("Not complete")
+      await reload([ended])
+      expect(detail()).not.toBeNull()
+      // Closing it keeps its row, which has the focus.
+      await act(async () => row().click())
+      expect(row().getAttribute("aria-expanded")).toBe("false")
+    })
+
+    test("stays out of its earlier day's quiet runs", async () => {
+      server.open.mockResolvedValue(opened())
+      const startedAt = "2026-11-30T16:59:00.000Z"
+      const reload = await follow([
+        archiveRun(startedAt, { outcome: "running", finishedAt: null }),
+        archiveRun("2026-11-30T06:00:00.000Z"),
+      ])
+      await act(async () => row().click())
+      await reload([
+        archiveRun(startedAt),
+        archiveRun("2026-11-30T06:00:00.000Z"),
+      ])
+      expect(detail()).not.toBeNull()
+      expect(log().at(-1)).toBe("1 more, nothing new on Mon, Nov 30")
+    })
   })
 })

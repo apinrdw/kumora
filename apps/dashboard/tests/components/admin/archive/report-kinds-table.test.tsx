@@ -297,9 +297,9 @@ test("what a last parse run couldn't do is its attention item's, not its row's",
 test("every row has its own quiet Parse now, disabled and said so while a run is in progress", () => {
   const daily = button(row("Holders above 5%"), "Parse now")
   expect(daily.textContent).toBe("Parse now Holders above 5%")
-  expect(daily.disabled).toBe(false)
+  expect(daily.getAttribute("aria-disabled")).not.toBe("true")
   const monthly = button(row("Holders above 1%"), "Parse now")
-  expect(monthly.disabled).toBe(true)
+  expect(monthly.getAttribute("aria-disabled")).toBe("true")
   expect(row("Holders above 1%").textContent).toContain("A run is in progress")
   expect(row("Holders above 5%").textContent).not.toContain(
     "A run is in progress"
