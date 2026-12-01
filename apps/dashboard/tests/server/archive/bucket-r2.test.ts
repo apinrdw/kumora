@@ -76,8 +76,9 @@ describe("the R2 archive bucket", () => {
 // object's bytes by key, `writes` logs the calls in order and `parts` each
 // part's size. A put is refused, with null, when it asks for an empty key
 // (`if-none-match: *`) and the key holds an object, as R2 refuses it.
-// `failCopy` fails a put of a staged body, once set. A staging key is logged
-// as `staging/*`, since each upload makes up its own.
+// `failCopy` fails a put of a staged body, once set, and `loseComplete` the
+// completing of an upload R2 did complete, as when its answer is lost. A
+// staging key is logged as `staging/*`, since each upload makes up its own.
 const STAGING = /^staging\/[^/]+$/
 
 const writing = () => {
@@ -86,7 +87,7 @@ const writing = () => {
   const parts: Array<number> = []
   const staged = new Set<string>()
   const bodies = new WeakMap<object, number>()
-  const state = { failCopy: false }
+  const state = { failCopy: false, loseComplete: false }
   const named = (key: string) => {
     if (!STAGING.test(key)) return key
     staged.add(key)
@@ -143,14 +144,17 @@ const writing = () => {
               size += value.length
               return { partNumber, etag: `e${partNumber}` }
             }),
-          complete: (uploaded: ReadonlyArray<{ partNumber: number }>) =>
-            call(() => {
+          complete: (uploaded: ReadonlyArray<{ partNumber: number }>) => {
+            sizes.set(key, size)
+            if (state.loseComplete)
+              return Effect.runPromise(Effect.fail(new Error("reset")))
+            return call(() => {
               writes.push(
                 `complete ${uploaded.map(({ partNumber }) => partNumber).join(",")}`
               )
-              sizes.set(key, size)
               return {}
-            }),
+            })
+          },
           abort: () =>
             call(() => {
               writes.push("abort")
@@ -274,6 +278,20 @@ describe("the R2 archive bucket's streamed put", () => {
       assert.deepStrictEqual(writes, ["create staging/*", "abort"])
       assert.deepStrictEqual([...sizes], [])
     })
+  )
+
+  it.effect(
+    "deletes the staged body when R2 completed its upload and the answer was lost",
+    () =>
+      Effect.gen(function* () {
+        const { sizes, state, layer } = writing()
+        state.loseComplete = true
+        const failed = yield* Effect.flip(
+          putStreamIfAbsent(bodyOf(LONG)).pipe(Effect.provide(layer))
+        )
+        assert.strictEqual(failed._tag, "BucketError")
+        assert.deepStrictEqual([...sizes], [])
+      })
   )
 
   it.effect("deletes the staged body when its copy fails", () =>
