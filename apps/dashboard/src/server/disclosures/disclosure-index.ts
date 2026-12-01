@@ -267,10 +267,13 @@ export const isAttachmentStored = Effect.fnUntraced(function* (
   return rows.length > 0
 })
 
-// Records the file stored. It clears the attachment's failures and, as an
-// admin may retry an unavailable one, that it was unavailable.
+// Records the file stored. It clears the attachment's failures of both
+// kinds and, as an admin may retry an unavailable one, that it was
+// unavailable.
 // Decision: an attachment whose failures span 7 days is unavailable
 // (apps/dashboard/docs/adr/0139-an-attachment-failing-for-7-days-is-unavailable.md)
+// Decision: a storage failure is recorded apart and never makes an attachment unavailable
+// (apps/dashboard/docs/adr/0150-a-storage-failure-never-makes-an-attachment-unavailable.md)
 export const markAttachmentStored = Effect.fnUntraced(function* (
   attachment: WaitingAttachment,
   storedAt: string,
@@ -280,7 +283,8 @@ export const markAttachmentStored = Effect.fnUntraced(function* (
     {
       sql:
         "UPDATE disclosure_attachment SET stored_at = ?, bytes = ?, " +
-        "first_failed_at = NULL, last_error = NULL, unavailable_at = NULL " +
+        "first_failed_at = NULL, last_error = NULL, unavailable_at = NULL, " +
+        "storage_first_failed_at = NULL, storage_error = NULL " +
         "WHERE disclosure_key = ? AND path = ?",
       params: [storedAt, bytes, attachment.disclosure, attachment.path],
     },
@@ -399,4 +403,45 @@ export const markAttachmentFailed = Effect.fnUntraced(function* (
       ],
     },
   ])
+})
+
+// Records that a waiting attachment failed to be stored: when that first
+// happened, and the last failure's message. Its failed downloads, and the
+// span of them that makes it unavailable, stay as they are.
+// Decision: a storage failure is recorded apart and never makes an attachment unavailable
+// (apps/dashboard/docs/adr/0150-a-storage-failure-never-makes-an-attachment-unavailable.md)
+export const markStorageFailed = Effect.fnUntraced(function* (
+  attachment: WaitingAttachment,
+  failedAt: string,
+  message: string
+) {
+  yield* (yield* ArchiveDb).batch([
+    {
+      sql:
+        "UPDATE disclosure_attachment SET storage_first_failed_at = " +
+        "COALESCE(storage_first_failed_at, ?), storage_error = ? " +
+        `WHERE disclosure_key = ? AND path = ? AND ${WAITING}`,
+      params: [failedAt, message, attachment.disclosure, attachment.path],
+    },
+  ])
+})
+
+// Records on each of `attachments` that waits with no failure of either kind
+// that the step storing it failed with `message`. One whose download failed
+// in that step has that failure, and one the bucket refused its own, so
+// neither is given the step's.
+export const markStepNotStored = Effect.fnUntraced(function* (
+  attachments: ReadonlyArray<WaitingAttachment>,
+  failedAt: string,
+  message: string
+) {
+  yield* (yield* ArchiveDb).batch(
+    attachments.map(({ disclosure, path }) => ({
+      sql:
+        "UPDATE disclosure_attachment SET storage_first_failed_at = ?, " +
+        `storage_error = ? WHERE disclosure_key = ? AND path = ? AND ${WAITING} ` +
+        "AND first_failed_at IS NULL AND storage_first_failed_at IS NULL",
+      params: [failedAt, message, disclosure, path],
+    }))
+  )
 })
