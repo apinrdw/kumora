@@ -4,6 +4,7 @@ import { expect, test } from "../support/test"
 
 import { ADMIN, DASHBOARD, MEMBER } from "../support/accounts"
 import {
+  seedAttachmentObject,
   seedDisclosureDay,
   seedDisclosureRun,
   seedLatestDisclosureRun,
@@ -81,6 +82,15 @@ const FAILED: SeededDisclosureRun = {
   error: LISTING_ERROR,
 }
 
+// What a run in progress has recorded.
+const RUNNING: Partial<SeededDisclosureRun> = {
+  finishedAt: null,
+  outcome: "running",
+  days: [],
+  versionsAdded: 0,
+  attachmentsStored: 0,
+}
+
 const DAY = 86_400_000
 
 // A run that started `ago` ms before now, named like Run now's runs.
@@ -97,6 +107,18 @@ const runAgo = (
     ...run,
   }
 }
+
+const unavailableList = (page: Page) =>
+  page.getByRole("region", { name: "Unavailable attachments", exact: true })
+
+// An unavailable attachment's row, once the list is opened.
+const unavailableRow = (page: Page, path: string) =>
+  unavailableList(page).getByRole("listitem").filter({ hasText: path })
+
+const openUnavailable = (page: Page) =>
+  unavailableList(page)
+    .getByRole("button", { name: /^Unavailable attachments/ })
+    .click()
 
 const lastRunCard = (page: Page) =>
   page.getByRole("region", { name: /Last disclosure run/ })
@@ -209,20 +231,64 @@ test.describe.serial("an admin's Disclosures page", () => {
     )
   })
 
+  test("Try again stores an unavailable attachment, which leaves the list", async ({
+    page,
+  }) => {
+    await seedLatestDisclosureRun(COMPLETE)
+    const disclosure = "20261103090000-E2E-RETRIED"
+    const path = "/StaticData/e2e/retried.pdf"
+    seedUnavailableAttachment(disclosure, path, "2026-11-11T03:00:00.000Z")
+    await seedAttachmentObject(disclosure, path)
+    await page.goto(DISCLOSURES)
+    await openUnavailable(page)
+
+    await unavailableRow(page, path)
+      .getByRole("button", { name: "Try again" })
+      .click()
+
+    await expect(
+      page.getByRole("status").filter({ hasText: `Stored ${path}.` })
+    ).toBeVisible()
+    await expect(unavailableRow(page, path)).toHaveCount(0)
+    await page.reload()
+    await expect(lastRunCard(page)).toBeVisible()
+    await expect(unavailableRow(page, path)).toHaveCount(0)
+  })
+
+  test("a run that starts after the page loaded refuses Try again", async ({
+    page,
+  }) => {
+    await seedLatestDisclosureRun(COMPLETE)
+    const path = "/StaticData/e2e/refused.pdf"
+    seedUnavailableAttachment(
+      "20261104090000-E2E-REFUSED",
+      path,
+      "2026-11-12T03:00:00.000Z"
+    )
+    await page.goto(DISCLOSURES)
+    await openUnavailable(page)
+    const row = unavailableRow(page, path)
+    await expect(row.getByRole("button", { name: "Try again" })).toBeEnabled()
+    await seedLatestDisclosureRun(runAgo(0, RUNNING))
+
+    await row.getByRole("button", { name: "Try again" }).click()
+
+    await expect(
+      page
+        .getByRole("status")
+        .filter({ hasText: `${path}. Not tried: A run is in progress.` })
+    ).toBeVisible()
+    await expect(row).toContainText("Not tried: A run is in progress.")
+    // The page read the run with the list.
+    await expect(row.getByRole("button", { name: "Try again" })).toBeDisabled()
+  })
+
   test("Run now is disabled while the latest run is running", async ({
     page,
   }) => {
     // In progress only while its start is within START_WINDOW_MS: the Test
     // stage holds no Workflow instance for it.
-    await seedLatestDisclosureRun(
-      runAgo(0, {
-        finishedAt: null,
-        outcome: "running",
-        days: [],
-        versionsAdded: 0,
-        attachmentsStored: 0,
-      })
-    )
+    await seedLatestDisclosureRun(runAgo(0, RUNNING))
     await page.goto(DISCLOSURES)
     const card = lastRunCard(page)
     await expect(card).toContainText("Running")
@@ -308,16 +374,44 @@ test.describe("an admin's disclosure run history", () => {
 
     await page.goto(DISCLOSURES)
 
-    const card = page.getByRole("region", {
-      name: "Unavailable attachments",
-      exact: true,
-    })
-    const row = card
-      .getByRole("table", { name: "Unavailable attachments" })
-      .getByRole("row")
-      .filter({ hasText: "/StaticData/e2e/gone.pdf" })
+    const card = unavailableList(page)
+    const row = unavailableRow(page, "/StaticData/e2e/gone.pdf")
+    await expect(row).toBeHidden()
+    await openUnavailable(page)
     await expect(row).toContainText("20261101090000-E2E/UNAVAILABLE")
     await expect(row).toContainText("IDX answered 404")
-    await expect(card).toContainText("No run tries them again.")
+    await expect(card).toContainText("No run tries these again.")
+    const link = row.getByRole("link", { name: "/StaticData/e2e/gone.pdf" })
+    await expect(link).toHaveAttribute(
+      "href",
+      "https://www.idx.id/StaticData/e2e/gone.pdf"
+    )
+    await expect(link).toHaveAttribute("target", "_blank")
+  })
+
+  test("an unavailable attachment's long path fits a phone", async ({
+    page,
+  }) => {
+    const path = `/StaticData/e2e/${"long".repeat(90)}.pdf`
+    seedUnavailableAttachment(
+      "20261105090000-E2E-LONG",
+      path,
+      "2026-11-13T03:00:00.000Z"
+    )
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto(DISCLOSURES)
+    await openUnavailable(page)
+    const row = unavailableRow(page, path)
+    await expect(row).toBeVisible()
+
+    const [box, button] = [
+      await unavailableList(page).boundingBox(),
+      await row.getByRole("button", { name: "Try again" }).boundingBox(),
+    ]
+    expect(box!.x + box!.width).toBeLessThanOrEqual(390)
+    expect(button!.x + button!.width).toBeLessThanOrEqual(390)
+    expect(
+      await row.evaluate((each) => each.scrollWidth <= each.clientWidth)
+    ).toBe(true)
   })
 })

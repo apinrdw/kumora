@@ -16,14 +16,14 @@ import { DISCLOSURES_PATH, runInProgress } from "./disclosures.ts"
 import { timePart } from "./part-timing.ts"
 
 // The attachment an admin names: no longer than the archive keeps.
-const UnavailableAttachmentRef = Schema.Struct({
+export const UnavailableAttachmentRef = Schema.Struct({
   disclosure: DisclosureKey.check(Schema.isMaxLength(MAX_KEY_LENGTH)),
   path: Schema.String.check(Schema.isMaxLength(MAX_PATH_LENGTH)),
 })
 export type UnavailableAttachmentRef = typeof UnavailableAttachmentRef.Type
 
 // What a retry did: the reason is why IDX's file couldn't be downloaded.
-type RetryOutcome =
+export type RetryOutcome =
   | { readonly stored: true }
   | { readonly stored: false; readonly reason: string }
 
