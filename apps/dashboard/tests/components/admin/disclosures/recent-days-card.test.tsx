@@ -123,7 +123,9 @@ const card = (
     runs = RUNS,
     readAt = READ_AT,
     coverage = COVERAGE,
+    runsSchedule = true,
   }: {
+    readonly runsSchedule?: boolean
     readonly coverage?: DisclosureCoverage
     readonly days?: ReadonlyArray<RecentDayCounts>
     readonly runs?: ReadonlyArray<DisclosureRunSummary>
@@ -134,6 +136,7 @@ const card = (
     coverage={coverage}
     days={days}
     runs={runs}
+    runsSchedule={runsSchedule}
     readAt={readAt}
     readDay={readDay}
   />
@@ -245,12 +248,22 @@ describe("the last 7 days", () => {
     expect(red?.getAttribute("height")).toBe("6")
   })
 
-  test("say what the tallest bar stored, and that only Production has a schedule", async () => {
+  test("say what the tallest bar stored, and how often Production's runs start", async () => {
     await mount()
-    expect(container.textContent).toContain("The tallest stored 40 attachments")
     expect(container.textContent).toContain(
-      "Only Production runs every 15 minutes: elsewhere a run starts only when an admin starts it."
+      "A bar is 15 minutes of the WIB day in which a run started"
     )
+    expect(container.textContent).toContain("The tallest stored 40 attachments")
+    expect(container.textContent).toContain("A run starts every 15 minutes.")
+    expect(container.textContent).not.toContain("an admin starts it")
+  })
+
+  test("say that a run of a stage without a schedule is an admin's", async () => {
+    await mount(answer, { runsSchedule: false })
+    expect(container.textContent).toContain(
+      "This stage runs no schedule: a run starts only when an admin starts it."
+    )
+    expect(container.textContent).not.toContain("every 15 minutes")
   })
 
   test("say no run started, as on a Preview", async () => {
