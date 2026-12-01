@@ -66,11 +66,11 @@ export const refreshFailed = Effect.fnUntraced(function* (
     : Effect.logWarning(`${what} not refreshed`, cause)
 })
 
-// How often a page with a run ended but `unrecorded` is read again. Its
-// records are read before its Workflow statuses, so a run that ends in between
-// still has its running record, and the next read has the end. Not for ever:
-// a run can also end without recording it.
-const AWAITED_READS = 3
+/** How often a page, or an opened run, is read again once a run of it has ended
+ * but is `unrecorded`. Records are read before Workflow statuses, so a run that
+ * ends in between still has its running record, and the next read has the end.
+ * Not for ever: a run can also end without recording it. */
+export const AWAITED_READS = 3
 
 /**
  * The page as its loader read it, or as a refresh did since, refreshed while

@@ -183,7 +183,11 @@ function OpenedDetails({ opened }: { opened: Opened }) {
 
 export function ShareholdingRunDetail({ run }: { run: DayLogRun }) {
   return (
-    <OpenedRun run={run} load={loadRun}>
+    <OpenedRun
+      run={run}
+      load={loadRun}
+      inProgress={({ run: { inProgress } }) => inProgress}
+    >
       {(opened) => <OpenedDetails opened={opened} />}
     </OpenedRun>
   )
