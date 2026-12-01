@@ -164,6 +164,16 @@ const sectorAttention = Effect.fnUntraced(function* (
     : [{ _tag: "Sectors", run: last.run, ranAt: last.ranAt }]
 })
 
+const lastRunOf = Effect.fnUntraced(function* ({
+  last,
+}: LastRuns<
+  ArchiveRunResult | ParseRunResult
+>): Effect.fn.Return<LastRun | null> {
+  if (last === undefined) return null
+  const { startedAt, finishedAt } = last.result
+  return { startedAt, finishedAt, inProgress: last.inProgress }
+})
+
 const missedAttention = Effect.fnUntraced(function* (
   { now, runsSchedule }: ArchiveFacts,
   job: ScheduledJob,
@@ -208,16 +218,13 @@ export const archiveStatus = Effect.fnUntraced(function* (
       facts,
       "archive",
       ARCHIVE_CRON,
-      archiveRuns.last?.result ?? null
+      yield* lastRunOf(archiveRuns)
     )),
     ...(yield* Effect.forEach(PARSED_KINDS, (kind) =>
       Effect.all([
         parseAttention(kind, kinds[kind].runs),
-        missedAttention(
-          facts,
-          kind,
-          PARSE_CRON,
-          kinds[kind].runs.last?.result ?? null
+        Effect.flatMap(lastRunOf(kinds[kind].runs), (last) =>
+          missedAttention(facts, kind, PARSE_CRON, last)
         ),
         lateAttention(kind, kinds[kind].cells),
       ])
@@ -230,7 +237,11 @@ export const archiveStatus = Effect.fnUntraced(function* (
       // Its start is all that is recorded.
       lastSectorRun === null
         ? null
-        : { startedAt: lastSectorRun.ranAt, finishedAt: lastSectorRun.ranAt }
+        : {
+            startedAt: lastSectorRun.ranAt,
+            finishedAt: lastSectorRun.ranAt,
+            inProgress: false,
+          }
     )),
   ]
   const inProgress: ReadonlyArray<RunJob> = [

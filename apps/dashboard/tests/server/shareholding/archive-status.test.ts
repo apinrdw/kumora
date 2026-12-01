@@ -516,10 +516,11 @@ describe("the schedule", () => {
     })
   )
 
-  it.effect("says no missed run of a run that died unrecorded", () =>
+  it.effect("says no missed run right after a run that died unrecorded", () =>
     Effect.gen(function* () {
       const died = {
         ...ARCHIVE_RUN,
+        startedAt: "2026-11-15T06:00:02.000Z",
         finishedAt: null,
         outcome: "failed" as const,
         error: "The archive run's Workflow errored.",
