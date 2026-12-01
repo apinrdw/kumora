@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Effect } from "effect"
+import { Effect, Schema } from "effect"
 import { TestConsole } from "effect/testing"
 
 import config from "../vite.config.ts"
@@ -193,6 +193,50 @@ describe("checkOxlintOverrides", () => {
       assert.deepStrictEqual(findings, [
         'overrides[2] (scripts/a.mts): no-restricted-properties drops "process.env"',
       ])
+    })
+  )
+
+  it.effect("fails on a root ban an override drops, in any rule", () =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(
+        checkOxlintOverrides({
+          rules: {
+            "no-restricted-imports": imports(rootPaths, rootPatterns),
+            "no-restricted-globals": ["error", { name: "Promise" }],
+          },
+          overrides: [
+            {
+              files: ["scripts/**"],
+              rules: { "no-restricted-globals": ["error", { name: "x" }] },
+            },
+          ],
+        })
+      )
+      if (!(error instanceof CheckFailed)) return assert.fail(String(error))
+      assert.deepStrictEqual(error.findings, [
+        'overrides[0] (scripts/**): no-restricted-globals drops "Promise"',
+      ])
+    })
+  )
+
+  it.effect("fails when the root lists no import bans", () =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(checkOxlintOverrides({ rules: {} }))
+      assert.instanceOf(error, CheckFailed)
+    })
+  )
+
+  it.effect("fails on an entry it cannot name", () =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(
+        check([
+          {
+            files: ["scripts/**"],
+            rules: { "no-restricted-properties": ["error", { property: "a" }] },
+          },
+        ])
+      )
+      assert.instanceOf(error, Schema.SchemaError)
     })
   )
 

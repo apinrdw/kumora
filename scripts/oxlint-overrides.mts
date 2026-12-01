@@ -45,21 +45,24 @@ const mayOmit = Effect.fnUntraced(function* (
   return files.every((file) => allowedOmissions[rule]?.[ban]?.includes(file))
 })
 
-// One ban in a banRules rule's options, which no-restricted-imports nests in
-// paths and patterns.
 const Ban = Schema.Union([
   Schema.Struct({ selector: Schema.String }),
   Schema.Struct({ object: Schema.String, property: Schema.String }),
   Schema.Struct({ name: Schema.String }),
+])
+const BanOptions = Schema.TupleWithRest(Schema.Tuple([Schema.String]), [Ban])
+const Pattern = Schema.Union([
   Schema.Struct({ group: Schema.Array(Schema.String) }),
   Schema.Struct({ regex: Schema.String }),
 ])
-const ImportBans = Schema.Struct({
-  paths: Schema.optional(Schema.Array(Ban)),
-  patterns: Schema.optional(Schema.Array(Ban)),
-})
-const Options = Schema.TupleWithRest(Schema.Tuple([Schema.String]), [
-  Schema.Union([Ban, ImportBans]),
+const ImportOptions = Schema.Tuple([
+  Schema.String,
+  Schema.Struct({
+    paths: Schema.optional(
+      Schema.Array(Schema.Struct({ name: Schema.String }))
+    ),
+    patterns: Schema.optional(Schema.Array(Pattern)),
+  }),
 ])
 const Rules = Schema.optional(Schema.Record(Schema.String, Schema.Unknown))
 const Config = Schema.Struct({
@@ -71,7 +74,9 @@ const Config = Schema.Struct({
   ),
 })
 
-const describe = Effect.fnUntraced(function* (ban: typeof Ban.Type) {
+const describeBan = Effect.fnUntraced(function* (
+  ban: typeof Ban.Type | typeof Pattern.Type
+) {
   if ("selector" in ban) return ban.selector
   if ("object" in ban) return `${ban.object}.${ban.property}`
   if ("name" in ban) return ban.name
@@ -80,18 +85,20 @@ const describe = Effect.fnUntraced(function* (ban: typeof Ban.Type) {
     : `regex ${ban.regex}`
 })
 
-// The bans a banRules rule holds at error, by name; below error, none.
-const listedBans = Effect.fnUntraced(function* (options: unknown) {
-  if (!Array.isArray(options)) return []
-  const [severity, ...listed] =
-    yield* Schema.decodeUnknownEffect(Options)(options)
-  if (severity !== "error") return []
-  const bans = listed.flatMap((ban) =>
-    "paths" in ban || "patterns" in ban
-      ? [...(ban.paths ?? []), ...(ban.patterns ?? [])]
-      : [ban as typeof Ban.Type]
-  )
-  return yield* Effect.forEach(bans, describe)
+// The bans a banRules rule lists, by name; none when it is off.
+const listedBans = Effect.fnUntraced(function* (
+  rule: string,
+  options: unknown
+) {
+  if (!Array.isArray(options) || ["off", "allow"].includes(options[0]))
+    return []
+  if (rule !== importRule) {
+    const [, ...bans] = yield* Schema.decodeUnknownEffect(BanOptions)(options)
+    return yield* Effect.forEach(bans, describeBan)
+  }
+  const [, { paths = [], patterns = [] }] =
+    yield* Schema.decodeUnknownEffect(ImportOptions)(options)
+  return yield* Effect.forEach([...paths, ...patterns], describeBan)
 })
 
 // Each ban of `rule` the root or an earlier override lists and a later
@@ -100,11 +107,11 @@ const droppedBans = Effect.fnUntraced(function* (
   config: typeof Config.Type,
   rule: string
 ) {
-  const earlier = new Set(yield* listedBans(config.rules?.[rule]))
+  const earlier = new Set(yield* listedBans(rule, config.rules?.[rule]))
   const findings: Array<string> = []
   for (const [index, { files, rules }] of (config.overrides ?? []).entries()) {
     if (rules === undefined || !(rule in rules)) continue
-    const bans = yield* listedBans(rules[rule])
+    const bans = yield* listedBans(rule, rules[rule])
     for (const ban of earlier)
       if (!bans.includes(ban) && !(yield* mayOmit(rule, ban, files)))
         findings.push(
@@ -118,6 +125,13 @@ const droppedBans = Effect.fnUntraced(function* (
 export const checkOxlintOverrides = Effect.fn("checkOxlintOverrides")(
   function* (lint: unknown) {
     const config = yield* Schema.decodeUnknownEffect(Config)(lint)
+    if (
+      (yield* listedBans(importRule, config.rules?.[importRule])).length === 0
+    )
+      return yield* new CheckFailed({
+        summary: "The root rules must list import bans (vite.config.ts):",
+        findings: [importRule],
+      })
     const findings = (yield* Effect.forEach(banRules, (rule) =>
       droppedBans(config, rule)
     )).flat()
