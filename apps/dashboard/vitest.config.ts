@@ -3,7 +3,8 @@ import { configDefaults, defineConfig } from "vitest/config"
 import { testTimeout } from "../../vitest.timeout.mts"
 
 // The row budgets (tests/server/market-live/row-budgets.workerd.test.ts) run
-// the day object in workerd; `vp run --filter dashboard test:row-budgets` runs
+// the day object in workerd, and the zip reader's memory test
+// (tests/server/holdings/zip.workerd.test.ts) runs beside them; `vp run --filter dashboard test:row-budgets` runs
 // them alone.
 const ROW_BUDGETS = "tests/**/*.workerd.test.ts"
 // Decision: the whole busy day runs on request, outside vp run check and CI

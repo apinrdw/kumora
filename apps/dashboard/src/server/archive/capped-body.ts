@@ -1,6 +1,5 @@
 // A body from an archive's source, whose size the source decides, read with
-// a cap: every read of one goes through `readCapped`. An archived zip's
-// entries are inflated with the same cap (holdings/zip.ts).
+// a cap: every read of one goes through `readCapped`.
 import { NonRetryable } from "@workspace/server"
 import { Effect, Stream } from "effect"
 import type { HttpClientResponse } from "effect/http"
