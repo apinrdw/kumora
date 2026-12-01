@@ -8,6 +8,8 @@ import type { DayLogRun } from "@/lib/day-log"
 import { count } from "@/lib/format"
 import type { LoggedRun } from "@/server/shareholding/logged-runs"
 
+import { ShareholdingRunDetail } from "./run-detail"
+
 const NAME = {
   archive: "Archive run",
   "parse-investor-classification": "Classification parse run",
@@ -81,6 +83,7 @@ export function ShareholdingDayLog({
     <DayLog
       runs={Effect.runSync(Effect.forEach(runs, logRun))}
       today={Effect.runSync(wibDateAt(DateTime.makeUnsafe(now)))}
+      detail={(run) => <ShareholdingRunDetail run={run} />}
     />
   )
 }

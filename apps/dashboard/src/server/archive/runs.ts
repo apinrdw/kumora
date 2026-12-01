@@ -3,7 +3,7 @@
 // and the last run the page shows. Spec apinrdw/kumora#303, "Starting a
 // run", and #659. Each archive passes its ArchiveSource (run.ts) and
 // provides its own ArchiveBucket, for the cutover import (run-import.ts), and
-// its own ArchiveWorkflow. Its page parts (`lastRunRead`, `latestRunWhereRead`)
+// its own ArchiveWorkflow. Its page parts (`lastRunRead`, `runRead`, `latestRunWhereRead`)
 // and their statements are plain functions, not Effects, as reportIndexOf
 // (report-index.ts) is: each archive builds them once at module load, and
 // they only return a part (page-read.ts), whose `read` is the Effect.
@@ -68,16 +68,18 @@ const judgeLatest = <
     return { result, inProgress: yield* isInProgress(result, instance, now) }
   })
 
-// The last run, for the admin page: undefined before any run.
-export const lastRunRead = <
+// The one run `statement` selects, judged as the admin page shows it:
+// undefined without one.
+const viewedRunRead = <
   Trigger extends string,
   Summary extends RunSummaryBase,
   RunRecord extends RunBase,
 >(
-  source: ArchiveSource<Trigger, Summary, RunRecord>
+  source: ArchiveSource<Trigger, Summary, RunRecord>,
+  statement: Statement
 ) => ({
   kinds: [importedKind(source)],
-  statements: [lastRunStatement(source)],
+  statements: [statement],
   read: ([rows = []]: ReadonlyArray<Rows>) =>
     Effect.gen(function* () {
       const result = yield* decodeRun(source.result, rows)
@@ -94,6 +96,25 @@ export const lastRunRead = <
       )
     }),
 })
+
+// The last run, for the admin page: undefined before any run.
+export const lastRunRead = <
+  Trigger extends string,
+  Summary extends RunSummaryBase,
+  RunRecord extends RunBase,
+>(
+  source: ArchiveSource<Trigger, Summary, RunRecord>
+) => viewedRunRead(source, lastRunStatement(source))
+
+// The run with `id`, for a day log to open: undefined when the kind has none.
+export const runRead = <
+  Trigger extends string,
+  Summary extends RunSummaryBase,
+  RunRecord extends RunBase,
+>(
+  source: ArchiveSource<Trigger, Summary, RunRecord>,
+  id: RunId
+) => viewedRunRead(source, runStatement(source, id))
 
 // Rows read at a time while looking for the newest run `accept` takes: the
 // newest, and the one before should the newest still run, as one run of a

@@ -1,13 +1,39 @@
 // The day log's runs: the archive run's and the four parse runs' recent runs
 // as one list (spec apinrdw/kumora#824, "Day log").
-import { Effect } from "effect"
+import { Effect, Schema } from "effect"
 
-import type { RunKind } from "../archive/run.ts"
-import type { ParseRunSummary } from "../holdings/parse-run-result.ts"
-import type { RunSummary } from "./run-result.ts"
+import { RunId, type RunKind } from "../archive/run.ts"
+import type { RunView } from "../archive/run-view.ts"
+import type {
+  ParseRunResult,
+  ParseRunSummary,
+} from "../holdings/parse-run-result.ts"
+import type { ArchiveRunResult, RunSummary } from "./run-result.ts"
 
 // The run kinds of the shareholding archive's parse runs.
-type ParseRunKind = Exclude<RunKind, "archive" | "parse-securities-holdings">
+const PARSE_RUN_KINDS = [
+  "parse-investor-classification",
+  "parse-investor-type",
+  "parse-above-1",
+  "parse-above-5",
+] as const satisfies ReadonlyArray<RunKind>
+type ParseRunKind = (typeof PARSE_RUN_KINDS)[number]
+
+// Names one of the day log's runs: an id alone repeats across kinds.
+export const LoggedRunKey = Schema.Struct({
+  kind: Schema.Literals(["archive", ...PARSE_RUN_KINDS]),
+  id: RunId,
+})
+export type LoggedRunKey = typeof LoggedRunKey.Type
+
+// A run the day log opened, with its whole record.
+export type OpenedRun = (
+  | { readonly kind: "archive"; readonly run: RunView<ArchiveRunResult> }
+  | { readonly kind: ParseRunKind; readonly run: RunView<ParseRunResult> }
+) & {
+  // When it was read, for a running run's time so far: an ISO instant.
+  readonly now: string
+}
 
 export type LoggedRun =
   | (RunSummary & { readonly kind: "archive" })

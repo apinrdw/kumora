@@ -4,6 +4,7 @@ import { Effect } from "effect"
 import type { ReactNode } from "react"
 
 import { ArchiveCard } from "@/components/admin/archive/archive-card"
+import { Detail, DetailList } from "@/components/admin/archive/detail-list"
 import {
   DayGrid,
   MarkLegend,
@@ -55,15 +56,6 @@ const shortSha = Effect.fnUntraced(function* (sha256: string) {
   return sha256.slice(0, 12)
 })
 
-function Detail({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <>
-      <dt className="text-secondary-text">{label}</dt>
-      <dd className="min-w-0 break-words">{children}</dd>
-    </>
-  )
-}
-
 // The selected month's or day's detail, under its grid.
 function CellDetail({
   title,
@@ -89,7 +81,7 @@ function CellDetail({
         </span>{" "}
         <span className="font-normal">{PARSE_COVERAGE_STATE[state].label}</span>
       </h4>
-      <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-1">
+      <DetailList>
         <Detail label="Newest version">
           <span className="font-data text-xs">
             {Effect.runSync(shortSha(newestSha256))}
@@ -126,7 +118,7 @@ function CellDetail({
             </Detail>
           </>
         )}
-      </dl>
+      </DetailList>
     </section>
   )
 }

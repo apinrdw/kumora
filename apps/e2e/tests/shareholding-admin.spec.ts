@@ -358,6 +358,85 @@ test.describe("an admin's archive history", () => {
   })
 })
 
+test.describe("an admin's opened run", () => {
+  test.use({ storageState: ADMIN.storageState })
+
+  test("a partial run that is no longer the last opens by keyboard to its full result, beside a parse run", async ({
+    page,
+  }) => {
+    const partial = runAgo(5 * DAY, {
+      outcome: "partial",
+      reportsAdded: 4,
+      newVersions: 0,
+      notStored: [NOT_STORED],
+      other: PARTIAL.other,
+    })
+    const { id, trigger, startedAt, finishedAt, error } = runAgo(
+      5 * DAY - 2000,
+      {}
+    )
+    const parse = {
+      id,
+      trigger,
+      startedAt,
+      finishedAt,
+      outcome: "partial" as const,
+      error,
+      monthsParsed: 2,
+      parseFailures: [{ date: "2026-10-30", message: "No header row" }],
+    }
+    await seedRun(partial)
+    await seedRun(runAgo(5 * DAY - 4000, { reportsAdded: 1 }))
+    await seedAbove1ParseRun(parse)
+
+    await page.goto(SHAREHOLDING)
+    const log = page.getByRole("region", { name: "Day log" })
+    const open = async ({ startedAt: start }: { startedAt: string }) => {
+      const run = log
+        .getByRole("button")
+        .filter({ has: page.locator(`time[datetime="${start}"]`) })
+      await expect(run).toBeEnabled()
+      await expect(run).toHaveAttribute("aria-expanded", "false")
+      await run.press("Enter")
+      await expect(run).toHaveAttribute("aria-expanded", "true")
+      await expect(run).toBeFocused()
+    }
+    await open(partial)
+    const detail = log.getByRole("region", {
+      name: `Archive run ${partial.id} detail`,
+    })
+    await expect(detail).toContainText(/Started by\s*An admin/)
+    await expect(detail).toContainText(/Took\s*1 min 0 s/)
+    await expect(detail).toContainText(/Reports added\s*4/)
+    await expect(
+      detail.getByRole("list", { name: "Not stored" }).getByRole("listitem")
+    ).toHaveText([NOT_STORED])
+    await expect(
+      detail.getByRole("list", { name: "Under other" })
+    ).toContainText(`Laporan Kepemilikan Lainnya ${OTHER}`)
+
+    await open(parse)
+    const parseDetail = log.getByRole("region", {
+      name: `Above-1% parse run ${parse.id} detail`,
+    })
+    await expect(parseDetail).toContainText(/Months parsed\s*2/)
+    await expect(
+      parseDetail.getByRole("list", { name: "Parse failures" })
+    ).toContainText("2026-10-30: No header row")
+
+    // Both stay open over a filter that keeps them.
+    await log.getByRole("button", { name: "Not complete" }).click()
+    await expect(detail).toBeVisible()
+    await expect(parseDetail).toBeVisible()
+
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(detail).toBeVisible()
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth)
+    ).toBeLessThanOrEqual(390)
+  })
+})
+
 // Serial, and the only spec writing reports/, so the totals are
 // exact before the parse runs store reports into stocks.spec.ts's HoldingsDb,
 // unserialized: classification as Dec 2025, before its months; investor-type's

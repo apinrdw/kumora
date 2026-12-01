@@ -1,14 +1,23 @@
 // @vitest-environment happy-dom
 import { act, useState } from "react"
 import { createRoot, type Root } from "react-dom/client"
-import { afterEach, beforeEach, describe, expect, test } from "vitest"
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 
 import { ShareholdingDayLog } from "@/components/admin/shareholding/run-log"
 import { ROWS_SHOWN } from "@/components/k/bounded-rows"
 import { RunId } from "@/server/archive/run"
-import type { LoggedRun } from "@/server/shareholding/logged-runs"
+import type { LoggedRun, OpenedRun } from "@/server/shareholding/logged-runs"
 
 import { mountAt, renderAt } from "../../../support/render-at.tsx"
+
+const server = vi.hoisted(() => ({
+  open: vi.fn<
+    (call: { data: { kind: string; id: string } }) => Promise<unknown>
+  >(),
+}))
+vi.mock("@/server/admin/shareholding.functions", () => ({
+  shareholdingRunFn: server.open,
+}))
 
 // React's `act` warns outside a test environment that declares itself.
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
@@ -67,6 +76,7 @@ beforeEach(() => {
   root = createRoot(container)
 })
 afterEach(async () => {
+  server.open.mockReset()
   await act(async () => root.unmount())
   container.remove()
 })
@@ -77,14 +87,18 @@ const show = async (shown: ReadonlyArray<LoggedRun>) => {
   await mountAt(root, "/", () => <ShareholdingDayLog runs={runs} now={NOW} />)
 }
 
+// A row's cells, inside the button that opens it.
 const rowText = (row: Element) =>
-  [...row.children].map((cell) => cell.textContent.trim()).join(" | ")
+  [...row.querySelectorAll("button > :not(svg)")]
+    .map((cell) => cell.textContent.trim())
+    .join(" | ")
 
 // Each day's heading, then each of its rows, then its fold's button.
 const log = () =>
-  [...container.querySelectorAll("h3, li, button[aria-expanded]")].map(
-    (element) =>
-      element.tagName === "LI" ? rowText(element) : element.textContent.trim()
+  [
+    ...container.querySelectorAll("h3, li, :not(li) > button[aria-expanded]"),
+  ].map((element) =>
+    element.tagName === "LI" ? rowText(element) : element.textContent.trim()
   )
 
 const button = (name: string | RegExp) => {
@@ -246,7 +260,9 @@ describe("the day log", () => {
     expect(button("Archive").getAttribute("aria-pressed")).toBe("true")
     expect(container.querySelectorAll("h3")).toHaveLength(11)
     expect(container.querySelectorAll("li")).toHaveLength(21)
-    expect(container.querySelectorAll("[aria-expanded]")).toHaveLength(0)
+    expect(
+      container.querySelectorAll(":not(li) > [aria-expanded]")
+    ).toHaveLength(0)
     await click("Parse")
     expect(container.querySelectorAll("li")).toHaveLength(40)
     await click("Not complete")
@@ -346,5 +362,245 @@ describe("the day log", () => {
       />
     ))
     expect(html.match(/<li /g)).toHaveLength(ROWS_SHOWN)
+  })
+})
+
+describe("opening a run", () => {
+  const AT = "2026-12-01T06:00:00.000Z"
+  const partial = archiveRun(AT, {
+    outcome: "partial",
+    reportsAdded: 1,
+    notStoredCount: 1,
+  })
+  const opened = (
+    run: Partial<Extract<OpenedRun, { kind: "archive" }>["run"]["result"]> = {}
+  ): OpenedRun => ({
+    kind: "archive",
+    run: {
+      result: {
+        ...shared(AT),
+        finishedAt: "2026-12-01T06:01:12.000Z",
+        outcome: "partial",
+        reportsAdded: 1,
+        newVersions: 0,
+        reportsChecked: 147,
+        notStored: ["https://www.idx.co.id/Media/lima-persen.xlsx"],
+        other: [
+          {
+            sourceUrl: "https://www.idx.co.id/Media/lain.xlsx",
+            description: "Laporan Lainnya",
+          },
+        ],
+        error: null,
+        ...run,
+      },
+      inProgress: false,
+      workflowStatus: null,
+    },
+    now: NOW,
+  })
+  const refused = (status: number, error: string, message: string) =>
+    Response.json({ error, message }, { status })
+
+  const row = () => button(/Archive run/)
+  const detail = () => container.querySelector("section section")
+  // Each term of the open run, with its value.
+  const terms = () =>
+    [...container.querySelectorAll("dt")].map(
+      (term) =>
+        `${term.textContent}: ${term.nextElementSibling?.textContent ?? ""}`
+    )
+
+  test("loads its record by kind and id, and shows it in full", async () => {
+    server.open.mockResolvedValue(opened())
+    await show([partial])
+    expect(row().getAttribute("aria-expanded")).toBe("false")
+    expect(server.open).not.toHaveBeenCalled()
+    await act(async () => row().click())
+    expect(row().getAttribute("aria-expanded")).toBe("true")
+    expect(server.open).toHaveBeenCalledExactlyOnceWith({
+      data: { kind: "archive", id: partial.id },
+    })
+    expect(terms()).toEqual([
+      `Run: ${partial.id}`,
+      "Started by: The schedule",
+      "Started: Dec 01, 13:00 WIB",
+      "Took: 1 min 12 s",
+      "Reports added: 1",
+      "New versions: 0",
+      "Reports checked: 147",
+      "Not stored: 1https://www.idx.co.id/Media/lima-persen.xlsx",
+      "Under other: 1Laporan Lainnya https://www.idx.co.id/Media/lain.xlsx",
+    ])
+    await act(async () => row().click())
+    expect(detail()).toBeNull()
+  })
+
+  test("shows a parse run's failures, its days for above 5%", async () => {
+    const run = parseRun("parse-above-5", AT, {
+      trigger: "admin",
+      outcome: "partial",
+    })
+    server.open.mockResolvedValue({
+      kind: "parse-above-5",
+      run: {
+        result: {
+          ...shared(AT),
+          trigger: "admin",
+          outcome: "partial",
+          monthsParsed: 2,
+          parseFailures: [{ date: "2026-11-30", message: "No header row" }],
+          error: null,
+        },
+        inProgress: false,
+        workflowStatus: null,
+      },
+      now: NOW,
+    } satisfies OpenedRun)
+    await show([run])
+    await act(async () => button(/Above-5% parse run/).click())
+    expect(terms().slice(1)).toEqual([
+      "Started by: An admin",
+      "Started: Dec 01, 13:00 WIB",
+      "Took: 0 s",
+      "Days parsed: 2",
+      "Parse failures: 12026-11-30: No header row",
+    ])
+  })
+
+  test("shows what an archive run recorded while it parsed too", async () => {
+    server.open.mockResolvedValue(
+      opened({
+        notStored: [],
+        other: [],
+        monthsParsed: 3,
+        parseFailures: [{ date: "2026-10-30", message: "No header row" }],
+      })
+    )
+    await show([partial])
+    await act(async () => row().click())
+    expect(terms().slice(-2)).toEqual([
+      "Months parsed: 3",
+      "Parse failures: 12026-10-30: No header row",
+    ])
+  })
+
+  test("shows no counts for a run that ended without recording them", async () => {
+    server.open.mockResolvedValue(
+      opened({
+        outcome: "failed",
+        finishedAt: null,
+        error: "The archive run's Workflow errored.",
+      })
+    )
+    await show([partial])
+    await act(async () => row().click())
+    expect(terms().slice(3)).toEqual([
+      "Took: Not recorded",
+      "Counts: Not recorded",
+      "Error: The archive run's Workflow errored.",
+    ])
+  })
+
+  test("says it is loading, then that it couldn't, and tries again with the focus kept", async () => {
+    let fail = (_: unknown) => {}
+    server.open.mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          fail = reject
+        })
+    )
+    await show([partial])
+    await act(async () => row().click())
+    expect(detail()?.querySelector('[role="status"]')?.textContent).toBe(
+      "Loading the run…"
+    )
+    await act(async () => fail(new TypeError("Failed to fetch")))
+    expect(detail()?.querySelector('[role="alert"]')?.textContent).toBe(
+      "Couldn't load the run."
+    )
+    expect(detail()?.querySelector('[role="status"]')).toBeNull()
+    server.open.mockResolvedValueOnce(opened())
+    button("Try again").focus()
+    await click("Try again")
+    expect(detail()?.querySelector('[role="alert"]')).toBeNull()
+    expect(terms()).toContain("Reports checked: 147")
+    expect(document.activeElement).toBe(detail())
+  })
+
+  test("says a conflict as the server words it", async () => {
+    server.open.mockRejectedValue(
+      refused(409, "Conflict", "This archive's runs are still being copied.")
+    )
+    await show([partial])
+    await act(async () => row().click())
+    expect(detail()?.querySelector('[role="alert"]')?.textContent).toBe(
+      "This archive's runs are still being copied."
+    )
+  })
+
+  test("says a run is gone, with nothing to try again", async () => {
+    server.open.mockRejectedValue(refused(404, "NotFound", "Gone."))
+    await show([partial])
+    await act(async () => row().click())
+    expect(detail()?.textContent).toBe("This run is no longer recorded.")
+  })
+
+  test("a run's open state is its kind's, though another kind shares its id", async () => {
+    server.open.mockResolvedValue(opened())
+    await show([
+      parseRun("parse-above-1", AT, { monthsParsed: 1 }),
+      archiveRun(AT, { reportsAdded: 1 }),
+    ])
+    await act(async () => row().click())
+    expect(button(/Above-1%/).getAttribute("aria-expanded")).toBe("false")
+  })
+
+  test("stays open over a filter, its day's fold and the page's reload, and loads again once it ends", async () => {
+    let update = () => {}
+    const running = archiveRun("2026-11-30T06:00:00.000Z", {
+      outcome: "running",
+      finishedAt: null,
+    })
+    const quiet = parseRun("parse-above-1", "2026-11-30T05:00:00.000Z")
+    runs = [running, quiet]
+    server.open.mockResolvedValue(
+      opened({ outcome: "running", finishedAt: null })
+    )
+    const Page = () => {
+      const [, set] = useState(0)
+      update = () => set((n) => n + 1)
+      return <ShareholdingDayLog runs={runs} now={NOW} />
+    }
+    await mountAt(root, "/", () => <Page />)
+    await act(async () => row().click())
+    expect(terms()).toContain("Counts: Recorded when it ends")
+    await click(/nothing new on/)
+    expect(detail()).not.toBeNull()
+    await click("Not complete")
+    expect(detail()).not.toBeNull()
+    await click("Parse")
+    await click("All")
+    expect(detail()).not.toBeNull()
+
+    // A reload that changes nothing of the run loads nothing.
+    server.open.mockClear()
+    runs = [{ ...running }, quiet]
+    await act(async () => update())
+    expect(server.open).not.toHaveBeenCalled()
+    // Until it loads again, the record read before stays.
+    let answer = (_: unknown) => {}
+    server.open.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve
+        })
+    )
+    runs = [{ ...running, outcome: "complete", finishedAt: AT }, quiet]
+    await act(async () => update())
+    expect(server.open).toHaveBeenCalledOnce()
+    expect(terms()).toContain("Counts: Recorded when it ends")
+    await act(async () => answer(opened({ outcome: "complete" })))
+    expect(terms()).toContain("Reports checked: 147")
   })
 })
