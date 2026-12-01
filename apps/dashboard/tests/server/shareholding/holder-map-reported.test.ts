@@ -1,49 +1,29 @@
 // The Holder map from an ultimate beneficial owner, through its read, search
 // and view model, in the world of holder-map-owners.test.ts.
 import { assert, describe, it } from "@effect/vitest"
-import { StockCode, WibDate } from "@workspace/relay"
 import { Effect, Layer } from "effect"
 
-import { HolderKey, isOneWord, Month } from "@/domain/holdings"
-import { holderMapView } from "@/lib/holder-map"
+import { isOneWord, Month } from "@/domain/holdings"
 import { ownerRowText } from "@/lib/holder-map-owners"
-import {
-  findFoci,
-  type HolderMapSearch,
-  queryOf,
-} from "@/lib/holder-map-search"
 import { holderMapRead } from "@/server/holdings/holder-map"
 import { holderMapSearchList } from "@/server/holdings/holder-map-search-list"
 
 import { memoryBrokerTotalsDb } from "../broker-totals/memory-broker-totals-db.ts"
 import { fixture } from "../register-reports/world.ts"
-import { naming, parsed, type Parsed } from "./owners-world.ts"
-
-const code = (text: string) => StockCode.make(text)
-const key = (text: string) => HolderKey.make(text)
-const day = (text: string) => WibDate.make(text)
-
-const readOf = (w: Parsed, search: HolderMapSearch) =>
-  Effect.flatMap(queryOf(search), holderMapRead).pipe(
-    Effect.provide(Layer.merge(w.holdings.layer, memoryBrokerTotalsDb().layer))
-  )
-
-const focusOf = Effect.fnUntraced(function* (
-  w: Parsed,
-  search: HolderMapSearch
-) {
-  const { focus } = yield* holderMapView(yield* readOf(w, search))
-  assert.isDefined(focus)
-  return focus
-})
-type Focus = Effect.Success<ReturnType<typeof focusOf>>
-
-// The stocks a focus's panel lists as reporting it or its owners, with whom.
-const reported = (focus: Focus) =>
-  focus.reported.map((stock) => [
-    stock.code,
-    ...stock.owners.map((owner) => owner.key),
-  ])
+import {
+  code,
+  day,
+  type Focus,
+  focusOf,
+  found,
+  key,
+  listBlock,
+  naming,
+  parsed,
+  type Parsed,
+  readOf,
+  reported,
+} from "./owners-world.ts"
 
 const ownerLinks = ({ graph }: Focus) =>
   graph.links.flatMap(({ kind, source, target }) =>
@@ -55,24 +35,6 @@ const nodeOf = ({ graph }: Focus, id: string) =>
 
 const held = ({ bands }: Focus) =>
   bands.flatMap(({ holders }) => holders.map((holding) => holding.code))
-
-// What the search finds, and what each says it is.
-const found = Effect.fnUntraced(function* (
-  w: Parsed,
-  query: string,
-  asOf?: string
-) {
-  const list = yield* holderMapSearchList(
-    asOf === undefined ? undefined : day(asOf)
-  ).pipe(Effect.provide(w.holdings.layer))
-  return (yield* findFoci(list, query, 50)).map((match) =>
-    match.kind === "holder"
-      ? `${match.reportedAs === undefined ? "holder" : "holder and owner"} ${match.key}`
-      : match.kind === "owner"
-        ? `owner ${match.key}${match.of === undefined ? "" : ` of ${match.of}`}`
-        : match.code
-  )
-})
 
 const BUDI = key("BUDI CONTOH")
 const correction = {
@@ -394,26 +356,13 @@ describe("Holder map, one one-word owner in two stocks", () => {
 describe("Holder map, an owner a repeat block folds", () => {
   // A block of CNTH on the day, its shares in one account of `account`'s.
   const block = (
-    { holdings: { database } }: Parsed,
+    w: Parsed,
     no: number,
     name: string,
     holder: string,
     account: string,
     shares: number
-  ) => {
-    database
-      .prepare(
-        `INSERT INTO above_5_holder VALUES ('2026-11-20', 'CNTH', ?,
-          'CONTOH TBK', ?, ?, ?, ?)`
-      )
-      .run(no, name, holder, shares, shares)
-    database
-      .prepare(
-        `INSERT INTO above_5_account VALUES ('2026-11-20', 'CNTH', ?, 1,
-          'PT CUSTODIAN', ?, 'local', NULL, NULL, ?)`
-      )
-      .run(no, account, shares)
-  }
+  ) => listBlock(w, "CNTH", { no, name, holder, account, shares })
 
   // Beta's block of CNTH repeats Alpha's, so Beta is Alpha there.
   const folded = Effect.gen(function* () {
