@@ -460,7 +460,7 @@ The months KSEI's lists cover: the 36 ending at the last calendar month that has
 _Avoid_: Window, listed years
 
 **KSEI coverage**:
-Each KSEI report kind's months from November 2018, and whether the KSEI archive holds each: **held**, **not archived yet** (absent, in the KSEI listing range, not late), **late** (a late KSEI report), **not found** (older than the range, and the latest Deep backfill that ended with its finds looked and KSEI had no file) or **never looked for** (older than the range, and that Deep backfill neither stored it nor learned that KSEI had no file: it didn't probe for it, its probe failed, or it couldn't store the file). The running month is in it only once held.
+Each KSEI report kind's months from November 2018, and whether the KSEI archive holds each: **held**, **not archived yet** (absent, in the KSEI listing range or the running month, not late), **late** (a late KSEI report), **not found** (older than the range, and the latest Deep backfill that ended with its finds looked and KSEI had no file) or **never looked for** (older than the range, and that Deep backfill neither stored it nor learned that KSEI had no file: it didn't probe for it, its probe failed, or it couldn't store the file). The running month is in it, for both kinds, only once either kind holds it.
 _Avoid_: Parse coverage, which is how far held months are parsed; gap for all four
 
 **Late KSEI report**:
@@ -539,7 +539,7 @@ _Avoid_: KSEI archive run, which stores reports; import, sync
 
 **Parse coverage**:
 Each archived month a parse run reads (each archived trading day, for an above-5% parse run), of a Report kind or a KSEI report kind, and how far it is parsed: **parsed** (from its newest version, by the current parser), **stale** (from an older version or by an older parser, so the next parse run parses it again), **failed** (the last finished parse run had a parse failure on it), or **not parsed yet** (never parsed). A failed month may still have its earlier parsed holdings. A shareholding report kind's also marks its missing and late reports, which the archive doesn't hold, so they are in none of these states.
-_Avoid_: Coverage, which is the KSEI archive's held months; parse status
+_Avoid_: KSEI coverage, which is whether the KSEI archive holds each month; parse status
 
 **Retail / institution**:
 Retail is the holdings of the Individual KSEI investor type; institution is every other type's.
