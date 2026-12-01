@@ -1,6 +1,7 @@
 // An attachment as the Disclosures page links it to IDX, and the button that
 // tries an unavailable one again.
 import { IconExternalLink, IconRefresh } from "@tabler/icons-react"
+import { useHydrated } from "@tanstack/react-router"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 
@@ -33,7 +34,7 @@ export function AttachmentLink({ path }: { path: string }) {
 }
 
 /** Try again, `pending` while a try is under way, and disabled while a run is
- * in progress. */
+ * in progress, as before the page hydrates. */
 export function RetryButton({
   attachment: { disclosure, path },
   pending,
@@ -47,13 +48,14 @@ export function RetryButton({
   onTry: () => void
   className?: string
 }) {
+  const hydrated = useHydrated()
   return (
     // Pending is aria-disabled, not disabled, so the button keeps focus.
     <KButton
       variant="secondary"
       size="sm"
       icon={IconRefresh}
-      disabled={inProgress && !pending}
+      disabled={!hydrated || (inProgress && !pending)}
       aria-disabled={pending || undefined}
       aria-busy={pending || undefined}
       title={inProgress ? RUN_IN_PROGRESS : undefined}
