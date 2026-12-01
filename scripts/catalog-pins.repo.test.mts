@@ -5,7 +5,8 @@ import { assert, layer } from "@effect/vitest"
 import { Effect, FileSystem, Path, Schema } from "effect"
 import { parse } from "yaml"
 
-import { stdoutOf } from "./lib/command.mts"
+import { repoRoot } from "./lib/check.mts"
+import { workspaceDirs } from "./lib/workspace.mts"
 
 const pinned = /^(effect|@effect\/.+|alchemy|@alchemy\.run\/.+)$/
 const dependencyFields = [
@@ -25,9 +26,6 @@ const Manifest = Schema.fromJsonString(
     optionalDependencies: Dependencies,
   })
 )
-const Projects = Schema.fromJsonString(
-  Schema.Array(Schema.Struct({ path: Schema.String }))
-)
 
 const rootFile = Effect.fnUntraced(function* (name: string) {
   const fs = yield* FileSystem.FileSystem
@@ -35,23 +33,11 @@ const rootFile = Effect.fnUntraced(function* (name: string) {
   return yield* fs.readFileString(path.resolve(import.meta.dirname, "..", name))
 })
 
-const workspaceProjects = Effect.gen(function* () {
-  const path = yield* Path.Path
-  const root = path.resolve(import.meta.dirname, "..")
-  const listed = yield* stdoutOf(
-    "vp",
-    ["exec", "pnpm", "ls", "-r", "--depth", "-1", "--json"],
-    { cwd: root }
-  )
-  const projects = yield* Schema.decodeEffect(Projects)(listed)
-  return { root, dirs: projects.map((project) => project.path) }
-})
-
 const workspaceDependencies = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const { root, dirs } = yield* workspaceProjects
-  const listed = yield* Effect.forEach(dirs, (dir) =>
+  const root = yield* repoRoot
+  const listed = yield* Effect.forEach(yield* workspaceDirs, (dir) =>
     Effect.gen(function* () {
       const manifest = yield* Schema.decodeEffect(Manifest)(
         yield* fs.readFileString(path.join(dir, "package.json"))
@@ -204,8 +190,7 @@ packages:
 layer(NodeServices.layer)("catalog pins", (it) => {
   it.effect("pnpm lists the workspace projects", () =>
     Effect.gen(function* () {
-      const { root, dirs } = yield* workspaceProjects
-      assert.include(dirs, root)
+      assert.include(yield* workspaceDirs, yield* repoRoot)
     })
   )
 

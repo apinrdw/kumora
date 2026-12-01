@@ -10,6 +10,7 @@ import { Effect, FileSystem, Path, Schema } from "effect"
 import { repoRoot } from "./lib/check.mts"
 import { stdoutOf } from "./lib/command.mts"
 import { turboDryRun } from "./lib/turbo.mts"
+import { workspaceDirs } from "./lib/workspace.mts"
 
 const rootTestTasks = ["test:root", "test:repo"]
 
@@ -19,19 +20,16 @@ const Manifest = Schema.fromJsonString(
 const Listed = Schema.fromJsonString(
   Schema.Array(Schema.Struct({ file: Schema.String }))
 )
-const Projects = Schema.fromJsonString(
-  Schema.Array(Schema.Struct({ path: Schema.String }))
-)
 
 const repoRead = /path\.resolve\(\s*import\.meta\.dirname,\s*"\.\.\/([^"]+)"/g
 const spawned = /"(?:[^"\s]*\/)?(turbo|pnpm|vp)"/g
 const vitestRun = /^vitest run (.+)$/
 const localImport = /from "(\.\.?\/[^"]+\.m?ts)"/g
 
-// Modules that spawn a tool only in a temporary root they build, so it reads
-// none of the repo's files: lint-bans runs `vp lint` in its own package.
-const scratchSpawns: Readonly<Record<string, string>> = {
-  "scripts/lint-bans.test.mts": "vp",
+// Tools a module names but that read none of the repo's files: lint-bans runs
+// `vp lint` in a temporary package, on snippets that name pnpm and turbo.
+const scratchSpawns: Readonly<Record<string, ReadonlyArray<string>>> = {
+  "scripts/lint-bans.test.mts": ["vp", "pnpm", "turbo"],
 }
 
 // The files under `target`, or `target` itself when it is a file.
@@ -75,16 +73,7 @@ const importedModules = Effect.fnUntraced(function* (
 const toolReads = Effect.gen(function* () {
   const path = yield* Path.Path
   const root = yield* repoRoot
-  const projects = yield* Schema.decodeEffect(Projects)(
-    yield* stdoutOf(
-      "vp",
-      ["exec", "pnpm", "ls", "-r", "--depth", "-1", "--json"],
-      {
-        cwd: root,
-      }
-    )
-  )
-  const manifests = projects.map(({ path: dir }) =>
+  const manifests = (yield* workspaceDirs).map((dir) =>
     path.relative(root, path.join(dir, "package.json"))
   )
   const workspace = ["pnpm-workspace.yaml", ...manifests]
@@ -145,7 +134,7 @@ const filesRead = Effect.fnUntraced(function* (tests: ReadonlyArray<string>) {
     for (const [module, source] of modules) {
       read.add(module)
       for (const [, tool] of source.matchAll(spawned))
-        if (scratchSpawns[module] !== tool)
+        if (!scratchSpawns[module]?.includes(tool as string))
           for (const file of tools[tool as string] ?? []) read.add(file)
     }
     // A module in scripts/lib resolves `../` from there, so only the test's

@@ -74,6 +74,15 @@ const globalThisProcess = {
     "Reach the process through Effect: Config for env, Stdio for argv, and fail with a tagged error instead of exiting.",
 }
 
+// Decision: vp is the CLI; pnpm resolves underneath; turbo still runs the tasks
+// (docs/adr/0021-vp-is-the-cli-pnpm-resolves-underneath-turbo-still-runs-the-tasks.md)
+const bareSpawn = {
+  selector:
+    ":matches(CallExpression[callee.name='stdoutOf'], CallExpression[callee.object.name='ChildProcess'][callee.property.name='make'])[arguments.0.value=/(^|[^\\w-])(pnpm|turbo)$/]",
+  message:
+    "Spawn it through `vp exec`: a bare pnpm or turbo runs whichever pnpm is first on PATH.",
+}
+
 const plugin = "./scripts/oxlint-plugin.mts"
 
 // The pre-commit hook (.githooks/pre-commit) sets KUMORA_LINT_UNTYPED to lint
@@ -251,6 +260,7 @@ export default defineConfig({
                 "Do not throw. Return yield* new SomeError(...) (a Schema.TaggedError), or Effect.fail.",
             },
             globalThisProcess,
+            bareSpawn,
           ],
         },
       },
