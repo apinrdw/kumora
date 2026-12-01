@@ -94,7 +94,13 @@ const ARCHIVE_ITEM =
 
 // The line that opens the page: the status, then why.
 const status = (page: Page) =>
-  page.getByText(/^(Current|Waiting|Needs attention|Nothing archived)$/)
+  page
+    .getByRole("paragraph")
+    .filter({ hasText: /^(Current|Waiting|Needs attention|Nothing archived)$/ })
+
+// The status while a problem is listed: no report is archived until the report
+// kinds' tests store theirs.
+const PROBLEM_STATUS = /^(Needs attention|Nothing archived)$/
 
 // Opens a kind's row, unless it's open.
 const openKind = async (page: Page, kind: string) => {
@@ -196,7 +202,7 @@ test.describe.serial("an admin's last archive run", () => {
     const row = archiveRunRow(page)
     await expect(row).toContainText("Partial")
     await expect(row).toContainText("1 not stored")
-    await expect(status(page)).toHaveText("Needs attention")
+    await expect(status(page)).toHaveText(PROBLEM_STATUS)
     const notStored = attention(page, "1 report could not be stored")
     await expect(notStored).toContainText(
       "Archive run, Nov 14, 20:00 WIB. The next run retries it."
@@ -226,7 +232,7 @@ test.describe.serial("an admin's last archive run", () => {
     await page.goto(SHAREHOLDING)
     const row = archiveRunRow(page)
     await expect(row).toContainText("Failed")
-    await expect(status(page)).toHaveText("Needs attention")
+    await expect(status(page)).toHaveText(PROBLEM_STATUS)
     const alert = attention(page, "The archive run failed").getByRole("alert")
     await expect(alert).toContainText(`${FAILED.error}`)
     await expect(alert).toContainText("The next run will try again.")
@@ -282,7 +288,7 @@ test.describe.serial("an admin's last archive run", () => {
     await expect(row).toContainText("Running")
     await expect(row).toContainText("A run is in progress")
     await expect(row.getByRole("button", { name: "Run now" })).toBeDisabled()
-    await expect(status(page)).toHaveText("Needs attention")
+    await expect(status(page)).toHaveText(PROBLEM_STATUS)
     await expect(
       page.getByText(/An archive run\b.* in progress\./)
     ).toBeVisible()
@@ -310,6 +316,8 @@ test.describe("an admin's archive history", () => {
   test("the day log lists the past 30 days' archive and parse runs by day, quiet runs folded", async ({
     page,
   }) => {
+    // Starts are whole seconds of a clock that moves between these, so runs
+    // of one day stand seconds apart.
     const partial = runAgo(1 * DAY, {
       outcome: "partial",
       reportsAdded: 4,
@@ -317,7 +325,7 @@ test.describe("an admin's archive history", () => {
       notStored: [NOT_STORED],
     })
     const complete = runAgo(2 * DAY, { reportsAdded: 3, newVersions: 2 })
-    const quiet = runAgo(2 * DAY + 1000, { reportsAdded: 0, newVersions: 0 })
+    const quiet = runAgo(2 * DAY + 5000, { reportsAdded: 0, newVersions: 0 })
     const failed = runAgo(3 * DAY, {
       outcome: "failed",
       reportsAdded: 0,
@@ -328,7 +336,7 @@ test.describe("an admin's archive history", () => {
     for (const run of [old, failed, quiet, complete, partial])
       await seedRun(run)
     const { id, trigger, startedAt, finishedAt, outcome, error } = runAgo(
-      1 * DAY + 1000,
+      1 * DAY + 5000,
       {}
     )
     const parse = {
@@ -429,6 +437,13 @@ test.describe.serial("an admin's report kinds and parse runs", () => {
     await seedReport("other/2026-10-31", "c".repeat(64), 2_400)
 
     await page.goto(SHAREHOLDING)
+    // Nothing has parsed the stored day, whatever another spec's run asks.
+    await expect(status(page)).toHaveText(/^(Waiting|Needs attention)$/)
+    await expect(
+      page.getByText(
+        /1 day of Holders above 5% is stale or not parsed yet\. Parse now takes it\./
+      )
+    ).toBeVisible()
     const held = jobRow(page, ABOVE_5).getByRole("cell")
     await expect(held.nth(0)).toHaveText(/2026-11-13$/)
     await expect(held.nth(1)).toHaveText(/1 day$/)
