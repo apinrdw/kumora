@@ -143,8 +143,31 @@ const HolderMapOwner = Schema.Struct({
   // The figure as printed, which an indirect one's is the route holder's;
   // undefined when it isn't a percentage.
   percentage: Schema.UndefinedOr(Schema.String),
+  // It × 1000.
+  thousandths: Schema.UndefinedOr(Schema.Number),
 })
 export type HolderMapOwner = typeof HolderMapOwner.Type
+
+// A row of a stock's register report the map doesn't draw: it names no single
+// person, or nothing a holder is matched by.
+//
+// Decision: a reported beneficial owner's link carries no stake
+// (apps/dashboard/docs/adr/0153-a-reported-beneficial-owners-link-carries-no-stake.md)
+const HolderMapUndrawnRow = Schema.Struct({
+  ...HolderMapOwner.fields,
+  // The stock's holder of the name; undefined when it has none.
+  holder: Schema.UndefinedOr(HolderKey),
+})
+export type HolderMapUndrawnRow = typeof HolderMapUndrawnRow.Type
+
+// A stock's register report that couldn't be read.
+const HolderMapUnreadReport = Schema.Struct({
+  // The month it reports; undefined when that couldn't be read either.
+  period: Schema.UndefinedOr(Month),
+  // The WIB day it was published on.
+  day: WibDate,
+})
+export type HolderMapUnreadReport = typeof HolderMapUnreadReport.Type
 
 // A stock's register report as of the day drawn.
 const HolderMapRegisterReport = Schema.Struct({
@@ -226,6 +249,11 @@ export const HolderMapRead = Schema.Struct({
   registerReport: Schema.UndefinedOr(HolderMapRegisterReport),
   // Its rows that name one person, in its order.
   owners: Schema.Array(HolderMapOwner),
+  // Its other rows, in its order.
+  undrawnRows: Schema.Array(HolderMapUndrawnRow),
+  // A stock focus's newest register report by the day, when it couldn't be
+  // read: `registerReport` is then an older one, or none.
+  unreadReport: Schema.UndefinedOr(HolderMapUnreadReport),
   // With no focus, the stocks with the most ≥1% holders in the month; none
   // with a focus.
   mostHeld: Schema.Array(

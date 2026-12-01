@@ -61,6 +61,7 @@ import {
   type StockLink,
   storedRows,
 } from "./holder-map-schema.ts"
+import { UNDRAWN, undrawnOf } from "./holder-map-undrawn.ts"
 
 // The stocks the landing view lists.
 const MOST_HELD = 20
@@ -593,7 +594,7 @@ const askOf = Effect.fnUntraced(function* (
 
 // The statements a focus reads after the periods and the days: the stocks
 // most held with none, else the stocks in view, the focus's Off list, and a
-// stock focus's owners.
+// stock focus's register report.
 const focusStatements = Effect.fnUntraced(function* (
   focus: Focus | undefined,
   asked: WibDate | null,
@@ -609,6 +610,7 @@ const focusStatements = Effect.fnUntraced(function* (
     })),
     ...OFF_LIST[focus.kind].map((statement) => ({ ...statement, params })),
     ...OWNERS[focus.kind].map((statement) => ({ ...statement, params })),
+    ...UNDRAWN[focus.kind].map((statement) => ({ ...statement, params })),
   ]
 })
 
@@ -665,6 +667,8 @@ const holdingsRead = Effect.fnUntraced(function* ({
       offListCut: false,
       registerReport: undefined,
       owners: [],
+      undrawnRows: [],
+      unreadReport: undefined,
       mostHeld: yield* mostHeldOf(rest[0] ?? []),
     }
   const { links, issuers, custodians, folded, foldedIn } = yield* linksInView(
@@ -683,6 +687,7 @@ const holdingsRead = Effect.fnUntraced(function* ({
     return yield* holdingsRead({ focus: { kind: "holder", key: into }, day })
   const { first, second } = yield* hopsOf(focus, links, custodians)
   const ownersFrom = IN_VIEW_ROWS.length + OFF_LIST[focus.kind].length
+  const undrawnFrom = ownersFrom + OWNERS[focus.kind].length
   const offRead = yield* offListRead(
     focus,
     rest.slice(IN_VIEW_ROWS.length, ownersFrom)
@@ -714,7 +719,8 @@ const holdingsRead = Effect.fnUntraced(function* ({
       .sort((a, b) => a.code.localeCompare(b.code)),
     offList,
     offListCut,
-    ...(yield* ownersOf(rest.slice(ownersFrom), first, foldedIn)),
+    ...(yield* ownersOf(rest.slice(ownersFrom, undrawnFrom), first, foldedIn)),
+    ...(yield* undrawnOf(rest.slice(undrawnFrom), first, foldedIn)),
     mostHeld: [],
   }
 })

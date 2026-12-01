@@ -87,6 +87,8 @@ const viewOf = (
       offListCut: false,
       registerReport: undefined,
       owners: [],
+      undrawnRows: [],
+      unreadReport: undefined,
       mostHeld: [],
       ...read,
     })
@@ -164,6 +166,7 @@ const owner = (
   through: undefined,
   route: undefined,
   percentage: "0,706 %",
+  thousandths: 706,
   ...more,
 })
 

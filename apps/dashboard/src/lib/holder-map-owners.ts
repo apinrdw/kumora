@@ -11,6 +11,8 @@ import type {
   HolderMapRead,
 } from "@/server/holdings/holder-map-schema"
 
+import { type BandFigure, bandFigureOf } from "./holder-map-band-figure"
+
 // A row of the report that names the owner.
 export interface OwnerRow extends Pick<
   HolderMapOwner,
@@ -21,6 +23,14 @@ export interface OwnerRow extends Pick<
   readonly through:
     | { readonly key: HolderKey; readonly name: string }
     | undefined
+  // The band's figure, when it isn't the report's.
+  readonly band: BandFigure | undefined
+}
+
+// A row of the report the map doesn't draw.
+export interface UndrawnRow extends OwnerRow {
+  // As printed.
+  readonly name: string
 }
 
 // A person a register report names as a beneficial owner.
@@ -40,15 +50,42 @@ export interface OwnerSection {
   readonly url: string
   // In the order the report first names them.
   readonly owners: ReadonlyArray<MapOwner>
+  // In its order.
+  readonly undrawn: ReadonlyArray<UndrawnRow>
 }
+
+// A row of the read as the side panel shows it; `holders` are the stock's.
+const rowOf = Effect.fnUntraced(function* (
+  row: Omit<HolderMapOwner, "holder"> & {
+    readonly holder: HolderKey | undefined
+  },
+  holders: ReadonlyMap<HolderKey, HolderMapLink>
+) {
+  const { code, direct, route, percentage, through } = row
+  return {
+    code,
+    direct,
+    route,
+    percentage,
+    through:
+      through === undefined
+        ? undefined
+        : { key: through, name: holders.get(through)?.name ?? through },
+    band: yield* bandFigureOf(row, holders),
+  } satisfies OwnerRow as OwnerRow
+})
 
 // The report's section; `holders` are the stock's, in either band.
 export const ownerSection = Effect.fnUntraced(function* (
-  { registerReport, owners }: Pick<HolderMapRead, "registerReport" | "owners">,
+  {
+    registerReport,
+    owners,
+    undrawnRows,
+  }: Pick<HolderMapRead, "registerReport" | "owners" | "undrawnRows">,
   holders: ReadonlyArray<HolderMapLink>
 ) {
   if (registerReport === undefined) return undefined
-  const names = new Map(holders.map(({ holder, name }) => [holder, name]))
+  const byHolder = new Map(holders.map((link) => [link.holder, link]))
   const byKey = new Map<HolderKey, MapOwner & { rows: Array<OwnerRow> }>()
   for (const row of owners) {
     const owner = byKey.get(row.holder) ?? {
@@ -57,22 +94,17 @@ export const ownerSection = Effect.fnUntraced(function* (
       rows: [],
     }
     byKey.set(row.holder, owner)
-    owner.rows.push({
-      code: row.code,
-      direct: row.direct,
-      route: row.route,
-      percentage: row.percentage,
-      through:
-        row.through === undefined
-          ? undefined
-          : { key: row.through, name: names.get(row.through) ?? row.through },
-    })
+    owner.rows.push(yield* rowOf(row, byHolder))
   }
+  const undrawn: Array<UndrawnRow> = []
+  for (const row of undrawnRows)
+    undrawn.push({ ...(yield* rowOf(row, byHolder)), name: row.name })
   return {
     period: registerReport.period,
     published: registerReport.day,
     url: registerReport.url,
     owners: [...byKey.values()],
+    undrawn,
   } satisfies OwnerSection as OwnerSection
 })
 

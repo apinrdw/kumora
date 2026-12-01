@@ -37,7 +37,7 @@ const parsed = Effect.fnUntraced(function* (...filed: ReadonlyArray<Filed>) {
     reports.publish(reportOf(stock, changes), file)
   yield* reports.archive()
   const { outcome } = yield* reports.parse
-  assert.strictEqual(outcome, "complete")
+  assert.include(["complete", "partial"], outcome)
   return w
 })
 type Parsed = Effect.Success<ReturnType<typeof parsed>>
@@ -379,6 +379,311 @@ describe("Holder map, reported beneficial owners", () => {
     Effect.gen(function* () {
       const read = yield* readOf(yield* aadi, "AADI")
       assert.notInclude(JSON.stringify(read), ADDRESS)
+    })
+  )
+})
+
+describe("Holder map, what a register report doesn't draw", () => {
+  // The rows listed and not drawn, as the side panel says them.
+  const undrawnOf = Effect.fnUntraced(function* (name: string, file?: File) {
+    const code = name.slice(0, 4).toUpperCase()
+    const focus = yield* focusOf(
+      yield* parsed([code, file ?? fixture(name)]),
+      code
+    )
+    assert.deepStrictEqual(focus.owners?.owners, [])
+    assert.deepStrictEqual(ownerLinks(focus), [])
+    assert.deepStrictEqual(focus.ownerNotes, [])
+    return yield* Effect.forEach(
+      focus.owners?.undrawn ?? [],
+      Effect.fnUntraced(function* (row) {
+        return [row.name, yield* ownerRowText(row)]
+      })
+    )
+  })
+
+  it.effect("lists each row that names no single person, as printed", () =>
+    Effect.gen(function* () {
+      const listed: Array<unknown> = []
+      for (const name of [
+        "nrca-2026-10",
+        "bisi-2026-10",
+        "tlkm-2026-10",
+        "asii-2026-10",
+        "kpig-2026-10-browser",
+        "epmt-2026-10",
+      ])
+        listed.push([name.slice(0, 4), ...(yield* undrawnOf(name))])
+      listed.push([
+        "cpgt",
+        ...(yield* undrawnOf(
+          "cpgt",
+          yield* naming("PT Gira Sole Prima: Rustiyan Oen, Santoso Oen")
+        )),
+      ])
+      assert.deepStrictEqual(listed, [])
+    })
+  )
+
+  it.effect("lists a row beside the owners drawn, each once", () =>
+    Effect.gen(function* () {
+      const file = yield* editPdf(fixture("bbca-2026-04"), (content) =>
+        content.replace("(Bambang Hartono)", "(Keluarga Hartono)")
+      )
+      const focus = yield* focusOf(yield* parsed(["BBCA", file]), "BBCA")
+      assert.deepStrictEqual(
+        focus.owners?.owners.map(({ name, rows }) => [name, rows.length]),
+        []
+      )
+      assert.deepStrictEqual(
+        focus.owners?.undrawn.map(({ name }) => name),
+        []
+      )
+    })
+  )
+
+  it.effect("flags a percentage that is none, and reads no figure of it", () =>
+    Effect.gen(function* () {
+      const w = yield* parsed(["AMMN", fixture("ammn-2026-10")])
+      const focus = yield* focusOf(w, "AMMN")
+      const [row] = focus.owners?.owners[0]?.rows ?? []
+      assert.deepInclude(row, { percentage: undefined, band: undefined })
+      assert.notInclude(JSON.stringify(yield* readOf(w, "AMMN")), "289.179")
+    })
+  )
+
+  it.effect("shows the band's figure where the report's differs", () =>
+    Effect.gen(function* () {
+      const w = yield* parsed(["BYAN", fixture("byan-2026-10")])
+      const focus = yield* focusOf(w, "BYAN")
+      const [owner] = focus.owners?.owners ?? []
+      assert.deepStrictEqual(
+        owner?.rows.map(({ percentage, band }) => [percentage, band]),
+        []
+      )
+      assert.deepInclude(nodeOf(focus, owner?.key ?? ""), {
+        stakeHundredths: 830,
+      })
+      const bands = new Map(
+        (yield* focusOf(yield* aadi, "AADI")).owners?.owners.map(
+          ({ name, rows }) => [
+            name,
+            rows.map(({ percentage, band }) => [
+              percentage,
+              band?.percentageHundredths,
+            ]),
+          ]
+        )
+      )
+      assert.deepStrictEqual([...bands], [])
+    })
+  )
+
+  it.effect("compares no row with a holder of another key", () =>
+    Effect.gen(function* () {
+      // Both of a holder of the stock, which the row names, and not drawn.
+      const focus = yield* focusOf(
+        yield* parsed(["BYAN", yield* naming("PT Bayan Contoh")]),
+        "BYAN"
+      )
+      assert.deepStrictEqual(
+        focus.owners?.undrawn.map(({ band }) => band),
+        [undefined]
+      )
+    })
+  )
+})
+
+describe("Holder map, a register report that isn't there", () => {
+  const unreadable = editPdf(fixture("byan-2026-10"), (content) =>
+    content.replaceAll("(Alamat)", "(Domisili)")
+  )
+  const correction = {
+    stamp: "20261120090000",
+    number: "E009/CORRECTION",
+    files: ["correction.pdf"],
+  }
+  // As of each day, what the panel says and whose report is shown.
+  const notesOf = (w: Parsed, code: string, ...days: ReadonlyArray<string>) =>
+    Effect.forEach(
+      days,
+      Effect.fnUntraced(function* (day) {
+        const { owners, ownerNotes } = yield* focusOf(w, code, day)
+        return [owners?.owners.map(({ name }) => name), ...ownerNotes]
+      })
+    )
+
+  const NONE = (day: string) =>
+    `No register report of TRUE is parsed on or before ${day}, so its reported beneficial owners aren't known.`
+
+  it.effect("is none by the day", () =>
+    Effect.gen(function* () {
+      const w = yield* parsed(["TRUE", yield* naming("Budi Contoh")])
+      assert.deepStrictEqual(
+        yield* notesOf(w, "TRUE", "2026-06-25", "2026-11-19"),
+        [[undefined, NONE("25 Jun 2026")], [["Budi Contoh"]]]
+      )
+    })
+  )
+
+  it.effect("is an empty table", () =>
+    Effect.gen(function* () {
+      const w = yield* parsed(["BTEL", fixture("btel-2026-10")])
+      assert.deepStrictEqual(yield* notesOf(w, "BTEL", "2026-11-20"), [
+        [
+          [],
+          "The report's table is empty: it names no reported beneficial owner.",
+        ],
+      ])
+    })
+  )
+
+  it.effect("is one that couldn't be read, from its publish day", () =>
+    Effect.gen(function* () {
+      const w = yield* parsed(["TRUE", yield* unreadable])
+      assert.deepStrictEqual(
+        yield* notesOf(w, "TRUE", "2026-06-25", "2026-11-20"),
+        [
+          [undefined, NONE("25 Jun 2026")],
+          [
+            undefined,
+            "TRUE's register report for Oct 2026, published 10 Nov 2026, couldn't be read, so its reported beneficial owners aren't known.",
+          ],
+        ]
+      )
+    })
+  )
+
+  it.effect("is one of no readable month", () =>
+    Effect.gen(function* () {
+      const w = yield* parsed([
+        "TRUE",
+        new TextEncoder().encode("<!DOCTYPE html>"),
+      ])
+      assert.deepStrictEqual(yield* notesOf(w, "TRUE", "2026-11-20"), [
+        [
+          undefined,
+          "TRUE's register report, published 10 Nov 2026, couldn't be read, so its reported beneficial owners aren't known.",
+        ],
+      ])
+    })
+  )
+
+  it.effect(
+    "is a correction that couldn't be read, over the report it corrects",
+    () =>
+      Effect.gen(function* () {
+        const w = yield* parsed(
+          ["TRUE", yield* naming("Budi Contoh")],
+          ["TRUE", yield* unreadable, correction]
+        )
+        assert.deepStrictEqual(
+          yield* notesOf(w, "TRUE", "2026-11-19", "2026-11-20"),
+          [
+            [["Budi Contoh"]],
+            [
+              ["Budi Contoh"],
+              "TRUE's register report for Oct 2026, published 20 Nov 2026, couldn't be read, so an earlier one is shown.",
+            ],
+          ]
+        )
+      })
+  )
+
+  it.effect("is not one that a later report of the month replaces", () =>
+    Effect.gen(function* () {
+      const w = yield* parsed(
+        ["TRUE", yield* unreadable],
+        ["TRUE", yield* naming("Budi Contoh"), correction]
+      )
+      assert.deepStrictEqual(yield* notesOf(w, "TRUE", "2026-11-20"), [
+        [["Budi Contoh"]],
+      ])
+    })
+  )
+
+  it.effect("is not one of an older month published since", () =>
+    Effect.gen(function* () {
+      const september = yield* editPdf(yield* unreadable, (content) =>
+        content.replaceAll("Oktober -", "September -")
+      )
+      const w = yield* parsed(
+        ["TRUE", yield* naming("Budi Contoh")],
+        ["TRUE", september, correction]
+      )
+      assert.deepStrictEqual(yield* notesOf(w, "TRUE", "2026-11-20"), [
+        [["Budi Contoh"]],
+      ])
+    })
+  )
+
+  it.effect("is not hidden by one that says a month yet to come", () =>
+    Effect.gen(function* () {
+      const future = yield* editPdf(yield* naming("Budi Contoh"), (content) =>
+        content.replaceAll("Oktober -", "Desember -")
+      )
+      const w = yield* parsed(
+        ["TRUE", future],
+        ["TRUE", yield* naming("Budi Contoh"), correction]
+      )
+      assert.deepStrictEqual(
+        yield* notesOf(w, "TRUE", "2026-11-19", "2026-11-20"),
+        [
+          [
+            undefined,
+            "TRUE's register report, published 10 Nov 2026, couldn't be read, so its reported beneficial owners aren't known.",
+          ],
+          [["Budi Contoh"]],
+        ]
+      )
+    })
+  )
+
+  it.effect("is not one whose earlier rows are kept", () =>
+    Effect.gen(function* () {
+      const w = yield* parsed(["TRUE", yield* naming("Budi Contoh")])
+      w.holdings.database.exec(
+        "UPDATE register_report_read SET outcome = 'failed'"
+      )
+      assert.deepStrictEqual(yield* notesOf(w, "TRUE", "2026-11-20"), [
+        [["Budi Contoh"]],
+      ])
+    })
+  )
+
+  it.effect("is said of a stock focus alone, on a day drawn", () =>
+    Effect.gen(function* () {
+      const w = yield* parsed()
+      // No above-5% report is parsed of it.
+      assert.deepStrictEqual(yield* notesOf(w, "TRUE", "2026-11-21"), [
+        [undefined],
+      ])
+      const read = yield* holderMapRead({
+        focus: { kind: "holder", key: HolderKey.make("DJONI") },
+        day: undefined,
+      }).pipe(
+        Effect.provide(
+          Layer.merge(w.holdings.layer, memoryBrokerTotalsDb().layer)
+        )
+      )
+      const { focus } = yield* holderMapView(read)
+      assert.deepStrictEqual(focus?.ownerNotes, [])
+    })
+  )
+
+  it.effect("is read through its index", () =>
+    Effect.gen(function* () {
+      const w = yield* parsed()
+      const plan = w.holdings.database
+        .prepare(
+          `EXPLAIN QUERY PLAN SELECT day FROM register_report_read
+          WHERE stock_code = ?1 AND outcome = 'failed' AND day <= ?2`
+        )
+        .all("TRUE", "2026-11-20")
+      assert.include(
+        JSON.stringify(plan),
+        "register_report_read_failed_by_stock"
+      )
     })
   )
 })

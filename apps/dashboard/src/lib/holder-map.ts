@@ -25,6 +25,7 @@ import {
   type Stocks,
   valueOf,
 } from "./holder-map-graph"
+import { ownerNotes } from "./holder-map-owner-notes"
 import { type OwnerSection, ownerSection } from "./holder-map-owners"
 
 // A holding as the side panel lists it: a stock focus's holder, or a
@@ -117,6 +118,9 @@ export type FocusView = (
   // A stock focus's register report; undefined when none was published by
   // the day.
   readonly owners: OwnerSection | undefined
+  // What a stock focus's reported beneficial owners are missing, and why;
+  // none for another focus or a refused day.
+  readonly ownerNotes: ReadonlyArray<string>
   readonly graph: MapGraph
   // In the legend's order, only those with nodes to hide.
   readonly legend: ReadonlyArray<LegendEntry>
@@ -397,9 +401,10 @@ export const holderMapView = Effect.fnUntraced(function* (
     ({ id }) => focus.kind !== "custodian" || id !== focus.id
   )
   const owners = yield* ownerSection(read, links)
+  const asOf = day ?? month
   const graph = yield* graphOf({
     focus: yield* graphFocusOf(named),
-    asOf: day ?? month,
+    asOf,
     holdings:
       focus.kind === "custodian"
         ? links
@@ -425,6 +430,10 @@ export const holderMapView = Effect.fnUntraced(function* (
           : yield* beyondOf(focus.kind, bands, read.hops, issuers),
       custodians,
       owners,
+      ownerNotes:
+        focus.kind === "stock" && asOf !== undefined
+          ? yield* ownerNotes(focus.code, asOf, owners, read.unreadReport)
+          : [],
       graph,
       legend: yield* legendOf(graph),
       offList: earlier,
