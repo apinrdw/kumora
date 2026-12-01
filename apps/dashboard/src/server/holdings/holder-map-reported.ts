@@ -28,7 +28,11 @@ import {
 
 const DRAWABLE_OWNER = drawable({ code: "stock_code", key: "holder_key" })
 
-// Whether the SQL `holder_key` is matched across stocks (`isOneWord`).
+// Whether the SQL `holder_key` is matched across stocks: `isOneWord`
+// (@/domain/holdings), as SQL can't call it.
+//
+// Decision: a one-word reported beneficial owner is matched within its stock
+// (apps/dashboard/docs/adr/0155-a-one-word-reported-beneficial-owner-is-matched-within-its-stock.md)
 const SEVERAL_WORDS = "instr(holder_key, ' ') > 0"
 
 // Every key a stock's blocks of the day list at the shares a block of `keys`
@@ -60,6 +64,9 @@ const OWNER_KEYS: Record<"stock" | "holder", string> = {
 
 // The rows naming them, `reported`, of each stock's report in force. After
 // `PERIODS`.
+//
+// Decision: a register report's row is drawn only when its name reads as one person's
+// (apps/dashboard/docs/adr/0156-a-register-reports-row-is-drawn-only-when-its-name-reads-as-one-persons.md)
 const reportedOf = (kind: "stock" | "holder") => `${OWNER_KEYS[kind]},
   owner_pair AS (
     SELECT stock_code, holder_key

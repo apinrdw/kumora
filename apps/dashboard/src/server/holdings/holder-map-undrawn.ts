@@ -41,6 +41,9 @@ import {
 //
 // Decision: a stock's holders are read from its newest periods that fit a
 // row budget (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md)
+//
+// Decision: a register report's row is drawn only when its name reads as one person's
+// (apps/dashboard/docs/adr/0156-a-register-reports-row-is-drawn-only-when-its-name-reads-as-one-persons.md)
 const STOCK_UNDRAWN: ReadonlyArray<Budgeted> = [
   {
     sql: `${REPORT}

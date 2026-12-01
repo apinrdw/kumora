@@ -118,6 +118,10 @@ const deleteRows = (disclosure: DisclosureKey): ReadonlyArray<Statement> =>
 
 // Replaces `report` whole, in one batch: a reader sees the old rows or the
 // new.
+//
+// Decision: a register report's row is drawn only when its name reads as one person's
+// (apps/dashboard/docs/adr/0156-a-register-reports-row-is-drawn-only-when-its-name-reads-as-one-persons.md)
+//
 // Decision: D1 inserts go in json_each chunks under D1's statement limits
 // (apps/dashboard/docs/adr/0018-d1-inserts-go-in-json-each-chunks-under-statement-limits.md)
 export const storeReport = Effect.fnUntraced(function* (

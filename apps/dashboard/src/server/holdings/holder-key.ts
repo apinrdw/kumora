@@ -34,7 +34,8 @@ const DROPPED_WORDS: ReadonlySet<string> = new Set([
 ])
 
 // Degrees the holder key drops where a name spells one with dots, its last
-// dot or not: as words they would leave initials. Spec apinrdw/kumora#835,
+// dot or not, whatever other punctuation is beside it (`S.H.*`, `(S.H.)`): as
+// words they would leave initials. Spec apinrdw/kumora#835,
 // "Holder key".
 const DOTTED_DEGREES: ReadonlySet<string> = new Set([
   "S.H",
@@ -49,11 +50,11 @@ const DOTTED_DEGREES: ReadonlySet<string> = new Set([
 export const nameWords = (name: string) =>
   Effect.sync(() => {
     const words: Array<string> = []
-    const untitled = name.toUpperCase().replace(/,\s*DR\.?\s*$/, "")
-    for (const part of untitled.split(/[\s,]+/)) {
+    const untitled = name.toUpperCase().replace(/,[\s(]*DR[^\p{L}\p{N}]*$/u, "")
+    for (const part of untitled.split(/[\s,;:'"()\-/&*]+/)) {
       if (words.length > 0 && DOTTED_DEGREES.has(part.replace(/\.$/, "")))
         continue
-      for (const word of part.split(/[.,;:'"()\-/&*]/)) {
+      for (const word of part.split(".")) {
         if (word === "" || DROPPED_WORDS.has(word)) continue
         if (word === "DR" && words.length === 0) continue
         words.push(word)
