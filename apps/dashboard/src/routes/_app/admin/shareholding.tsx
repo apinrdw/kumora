@@ -1,8 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router"
+import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 import { useRef } from "react"
 import { loadServerFn, runLoader } from "@workspace/server/loader"
 
+import { useKindGrids } from "@/components/admin/archive/kind-grids"
+import { Panes, PANES_PAGE, usePanes } from "@/components/admin/archive/panes"
+import { ParseCoveragePane } from "@/components/admin/archive/parse-coverage-pane"
 import {
   ReportKindsTable,
   type ReportKindRowProps,
@@ -45,6 +49,9 @@ function ShareholdingPage() {
     load: loadPage,
     landing: heading,
   })
+  const panes = usePanes(heading)
+  const three = panes.three === true
+  const grids = useKindGrids()
   const { status, totals, now } = archive
   const sectorRun = useSectorRun(
     status.attention.some(({ _tag }) => _tag === "Sectors")
@@ -87,7 +94,7 @@ function ShareholdingPage() {
     held: totals.kinds[kind],
   }))
   return (
-    <div className="flex flex-col gap-6 py-6">
+    <div className={cn(PANES_PAGE, "flex flex-col gap-6 py-6")}>
       <header className="flex flex-col gap-1">
         <h1
           ref={heading}
@@ -98,19 +105,37 @@ function ShareholdingPage() {
         </h1>
         <ArchiveStatusLine status={status} />
       </header>
-      <NeedsAttention attention={status.attention} sectorRun={sectorRun} />
-      <ReportKindsTable kinds={kinds} now={now} />
-      <OtherJobs
-        archiveRun={{ lastRun: archive.lastRun, now }}
-        sectors={{ ...archive.sectors, sectorRun }}
+      <Panes
+        panes={panes}
+        summary={
+          <>
+            <NeedsAttention
+              attention={status.attention}
+              sectorRun={sectorRun}
+            />
+            <ReportKindsTable
+              kinds={kinds}
+              now={now}
+              grids={grids}
+              three={three}
+            />
+            <OtherJobs
+              archiveRun={{ lastRun: archive.lastRun, now }}
+              sectors={{ ...archive.sectors, sectorRun }}
+            />
+            <NextRuns
+              nextRun={archive.nextRun}
+              nextParseRun={archive.nextParseRun}
+              nextSectorRun={archive.nextSectorRun}
+            />
+          </>
+        }
+        coverage={
+          <ParseCoveragePane kinds={kinds} grids={grids} three={three} />
+        }
+        log={<ShareholdingDayLog runs={archive.recentRuns} now={now} />}
+        footer={<ArchiveHolds totals={totals} />}
       />
-      <NextRuns
-        nextRun={archive.nextRun}
-        nextParseRun={archive.nextParseRun}
-        nextSectorRun={archive.nextSectorRun}
-      />
-      <ShareholdingDayLog runs={archive.recentRuns} now={now} />
-      <ArchiveHolds totals={totals} />
     </div>
   )
 }

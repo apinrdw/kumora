@@ -1,6 +1,7 @@
 // An archive's report kinds, a row each: what it holds, how far it is
 // parsed, its last parse run and Parse now. A row opens its parse coverage
-// grid; opening one leaves the others as they are.
+// grid; opening one leaves the others as they are. In three panes the grids are
+// open beside the table (parse-coverage-pane.tsx), and a row doesn't open.
 import { IconChevronRight, IconFileAnalytics } from "@tabler/icons-react"
 import {
   Collapsible,
@@ -28,6 +29,7 @@ import {
   Nothing,
 } from "./archive-table"
 import { CoverageStrip } from "./coverage-strip"
+import type { KindGrid, KindGrids } from "./kind-grids"
 import {
   ParseCoverageGrid,
   type ParseCoverageGridProps,
@@ -66,28 +68,36 @@ function KindRow({
   lastParseRun,
   parseNow,
   now,
-}: ReportKindRowProps & { now: string }) {
+  opened: { open, onOpen, view },
+  three,
+}: ReportKindRowProps & { now: string; opened: KindGrid; three: boolean }) {
   const id = useId()
   return (
     <Collapsible
+      open={open && !three}
+      onOpenChange={(next) => onOpen(next)}
       render={<tbody aria-labelledby={id} className={archiveRowGroup} />}
     >
       <ArchiveTableRow
         name={
-          <h3 id={id}>
-            <CollapsibleTrigger
-              className={cn(
-                "group inline-flex min-h-6 items-start gap-2 rounded-xs text-left text-sm leading-[22px] font-semibold",
-                kFocus
-              )}
-            >
-              <IconChevronRight
-                aria-hidden
-                stroke={1.75}
-                className="mt-[3px] size-4 shrink-0 text-muted-foreground transition-transform duration-150 group-aria-expanded:rotate-90 motion-reduce:transition-none"
-              />
-              {grid.title}
-            </CollapsibleTrigger>
+          <h3 id={id} className="text-sm leading-[22px] font-semibold">
+            {three ? (
+              grid.title
+            ) : (
+              <CollapsibleTrigger
+                className={cn(
+                  "group inline-flex min-h-6 items-start gap-2 rounded-xs text-left text-sm leading-[22px] font-semibold",
+                  kFocus
+                )}
+              >
+                <IconChevronRight
+                  aria-hidden
+                  stroke={1.75}
+                  className="mt-[3px] size-4 shrink-0 text-muted-foreground transition-transform duration-150 group-aria-expanded:rotate-90 motion-reduce:transition-none"
+                />
+                {grid.title}
+              </CollapsibleTrigger>
+            )}
           </h3>
         }
         action={
@@ -125,14 +135,20 @@ function KindRow({
           <LastRunOutcome lastRun={lastParseRun} now={now} />
         </ArchiveTableCell>
       </ArchiveTableRow>
-      <CollapsiblePanel render={<tr className={archiveFullRow} />}>
-        <td colSpan={COLUMN_COUNT} className={archiveFullCell}>
-          <div className="flex flex-col gap-4 border-t border-border pt-4">
-            <ParseCoverageLegend missing />
-            <ParseCoverageGrid grid={grid} heading="Parse coverage" />
-          </div>
-        </td>
-      </CollapsiblePanel>
+      {!three && (
+        <CollapsiblePanel render={<tr className={archiveFullRow} />}>
+          <td colSpan={COLUMN_COUNT} className={archiveFullCell}>
+            <div className="flex flex-col gap-4 border-t border-border pt-4">
+              <ParseCoverageLegend missing />
+              <ParseCoverageGrid
+                grid={grid}
+                heading="Parse coverage"
+                view={view}
+              />
+            </div>
+          </td>
+        </CollapsiblePanel>
+      )}
     </Collapsible>
   )
 }
@@ -140,19 +156,30 @@ function KindRow({
 export function ReportKindsTable({
   kinds,
   now,
+  grids,
+  three,
 }: {
   kinds: ReadonlyArray<ReportKindRowProps>
   // When the page read the runs, for a running run's time so far.
   now: string
+  grids: KindGrids
+  // Whether the page is in three panes.
+  three: boolean
 }) {
   return (
     <ArchiveTable
       title="Report kinds"
-      description="Open a kind for its parse coverage."
+      description={three ? undefined : "Open a kind for its parse coverage."}
       columns={COLUMNS}
     >
       {kinds.map((kind) => (
-        <KindRow key={kind.grid.title} {...kind} now={now} />
+        <KindRow
+          key={kind.grid.title}
+          {...kind}
+          now={now}
+          opened={grids(kind.grid.title)}
+          three={three}
+        />
       ))}
     </ArchiveTable>
   )
