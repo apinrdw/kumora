@@ -144,6 +144,10 @@ export const dateTime = (iso: string) =>
 export const dayLabel = (date: WibDate) =>
   Effect.sync(() => dayOfDate.format(new Date(`${date}T00:00:00Z`)))
 
+/** A `YYYY-MM-DD` day without its weekday: Nov 6 */
+export const shortDay = (date: WibDate) =>
+  Effect.map(dayLabel(date), (label) => label.slice(label.indexOf(" ") + 1))
+
 /** A span of time, to the second: 34 s, 1 min 12 s */
 export const duration = (ms: number) =>
   Effect.sync(() => {

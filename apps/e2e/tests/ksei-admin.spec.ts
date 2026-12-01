@@ -467,44 +467,111 @@ test.describe.serial("an admin's KSEI archive", () => {
   })
 })
 
-// These seed runs without changing the last run, and
-// no deep finds, so they run beside the serial tests above.
+// This seeds runs without changing the last run, and
+// no deep finds, so it runs beside the serial tests above.
 test.describe("an admin's KSEI archive history", () => {
   test.use({ storageState: ADMIN.storageState })
 
-  test("the recent runs table lists the past 30 days", async ({ page }) => {
-    const partial = runAgo(1 * DAY, {
-      outcome: "partial",
-      reportsAdded: 4,
-      newVersions: 0,
-    })
-    const complete = runAgo(2 * DAY, { reportsAdded: 3, newVersions: 2 })
-    const old = runAgo(40 * DAY, {})
-    const started = Math.floor((Date.now() - 3 * DAY) / 1000) * 1000
+  test("the day log lists the past 30 days' runs by day, quiet days folded together, and opens any of them", async ({
+    page,
+  }) => {
+    const stored = { reportsAdded: 4, newVersions: 0 }
+    const nothing = { reportsAdded: 0, newVersions: 0, md5Mismatches: [] }
     // Its plan failed, so it has no finds for the coverage to read.
-    const deep = runAgo(3 * DAY, {
-      id: `deep-${started}`,
+    const deepStart = runAgo(1 * DAY, {}).startedAt
+    const deep = runAgo(1 * DAY, {
+      id: `deep-${Date.parse(deepStart)}`,
       trigger: "deep",
-      startedAt: new Date(started).toISOString(),
-      finishedAt: new Date(started + 60_000).toISOString(),
+      startedAt: deepStart,
       outcome: "failed",
+      ...nothing,
       error: "Neither KSEI listing could be read.",
     })
-    for (const run of [old, complete, partial, deep]) await seedKseiRun(run)
+    // No longer the last run: the serial tests above each claim it.
+    const partial = runAgo(2 * DAY, {
+      ...PARTIAL,
+      ...stored,
+      id: `admin-${Date.parse(deepStart) - DAY}`,
+      startedAt: new Date(Date.parse(deepStart) - DAY).toISOString(),
+      finishedAt: new Date(Date.parse(deepStart) - DAY + 60_000).toISOString(),
+    })
+    const differs = runAgo(3 * DAY, { ...stored, md5Mismatches: ["A.zip"] })
+    // Days no other test seeds a run in.
+    const quiet = [10, 11, 12].map((days) => runAgo(days * DAY, nothing))
+    const old = runAgo(40 * DAY, {})
+    for (const run of [old, ...quiet, differs, partial, deep])
+      await seedKseiRun(run)
 
     await page.goto(KSEI)
-    const table = page.getByRole("table", { name: "Recent runs" })
-    const ours = [partial, complete, old].map(({ id }) => id)
+    const log = page.getByRole("region", { name: "Day log" })
+    const row = ({ startedAt }: { readonly startedAt: string }) =>
+      log.getByRole("listitem").filter({
+        has: page.locator(`time[datetime="${startedAt}"]`),
+      })
+    await expect(row(deep)).toContainText(/Deep backfill\s*Failed/)
+    await expect(row(partial)).toContainText(
+      /Archive run\s*Partial\s*Stored 4 reports, 1 not stored, 1 listing not read/
+    )
+    await expect(row(differs)).toContainText(
+      /Complete\s*Stored 4 reports, 1 MD5 differs/
+    )
+    await expect(row(old)).toHaveCount(0)
+    await expect(log.getByRole("button", { name: /Show all/ })).toHaveCount(0)
+
+    // Three quiet days are one line.
+    const fold = log.getByRole("button", {
+      name: /^3 days, 3 runs, nothing new from/,
+    })
+    await expect(fold).toBeEnabled()
+    await expect(fold).toHaveAttribute("aria-expanded", "false")
+    for (const run of quiet) await expect(row(run)).toHaveCount(0)
+    await fold.press("Enter")
+    await expect(fold).toHaveAttribute("aria-expanded", "true")
+    for (const run of quiet) await expect(row(run)).toContainText("Nothing new")
+
+    const open = async (run: SeededKseiRun) => {
+      const opener = row(run).getByRole("button").first()
+      await opener.press("Enter")
+      await expect(opener).toHaveAttribute("aria-expanded", "true")
+      await expect(opener).toBeFocused()
+    }
+    await open(partial)
+    const detail = log.getByRole("region", {
+      name: `Archive run ${partial.id} detail`,
+    })
+    await expect(detail).toContainText(/Started by\s*An admin/)
+    await expect(detail).toContainText(/Reports added\s*4/)
     await expect(
-      table.getByRole("row").filter({ hasText: new RegExp(ours.join("|")) })
-    ).toHaveCount(2)
-    await expect(table).toContainText(partial.id)
-    await expect(table).toContainText(complete.id)
+      detail.getByRole("list", { name: "Not stored" }).getByRole("listitem")
+    ).toHaveText(["StatisEfek20261030.txt.zip"])
     await expect(
-      table.getByRole("row").filter({ hasText: deep.id })
-    ).toContainText("Deep backfill")
+      detail.getByRole("list", { name: "Listings not read" })
+    ).toHaveText(`Securities holdings: ${LISTING_ERROR}`)
+    await open(differs)
     await expect(
-      table.getByRole("row").filter({ hasText: complete.id })
-    ).not.toContainText("Deep backfill")
+      log
+        .getByRole("region", { name: `Archive run ${differs.id} detail` })
+        .getByRole("list", { name: "MD5 differs" })
+    ).toHaveText("A.zip")
+    await open(deep)
+    await expect(
+      log.getByRole("region", { name: `Deep backfill ${deep.id} detail` })
+    ).toContainText("Neither KSEI listing could be read.")
+
+    await log.getByRole("button", { name: "Not complete" }).click()
+    await expect(row(deep)).toBeVisible()
+    await expect(detail).toBeVisible()
+    await expect(row(differs)).toHaveCount(0)
+    await log.getByRole("button", { name: "Parse", exact: true }).click()
+    await expect(row(partial)).toHaveCount(0)
+    await log.getByRole("button", { name: "Archive", exact: true }).click()
+    for (const run of [deep, partial, differs, ...quiet])
+      await expect(row(run)).toBeVisible()
+
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(detail).toBeVisible()
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth)
+    ).toBeLessThanOrEqual(390)
   })
 })

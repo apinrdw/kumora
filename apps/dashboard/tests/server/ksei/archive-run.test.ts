@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest"
 import type { StepConfig } from "@workspace/server"
-import { Duration, Effect, Layer, Schema } from "effect"
+import { DateTime, Duration, Effect, Layer } from "effect"
 
 import type { ArchiveDb } from "@/server/archive/archive-db"
 import { RunId } from "@/server/archive/run"
@@ -15,7 +15,7 @@ import {
   MAX_LISTING_BYTES,
 } from "@/server/ksei/listing"
 import { kseiReportIndex } from "@/server/ksei/report-index"
-import { KseiRunSummary } from "@/server/ksei/run-result"
+import { recentKseiRuns } from "@/server/ksei/runs"
 
 import { localSteps } from "../archive/local-steps.ts"
 import {
@@ -24,7 +24,12 @@ import {
   memoryArchiveDb,
 } from "../archive/memory-archive-db.ts"
 import { type MemoryBucket, memoryBucket } from "../archive/memory-bucket.ts"
-import { archiveDbOf, KSEI_ARCHIVE, storedRun } from "../archive/runs.ts"
+import {
+  archiveDbOf,
+  KSEI_ARCHIVE,
+  runStores,
+  storedRun,
+} from "../archive/runs.ts"
 import {
   etagOf,
   type FakeKsei,
@@ -69,9 +74,12 @@ const json = (bucket: MemoryBucket, key: string) =>
 const runRecordOf = (bucket: MemoryBucket, id: string) =>
   storedRun(archiveDbOf(bucket), KSEI_ARCHIVE, id)
 
-// The summary the recent runs table shows of `id`.
+// The summary the day log shows of `id`.
 const summaryOf = (bucket: MemoryBucket, id: string) =>
-  Schema.decodeUnknownSync(KseiRunSummary)(runRecordOf(bucket, id))
+  readAlone(recentKseiRuns(DateTime.makeUnsafe("2026-11-14T14:00:00Z"))).pipe(
+    Effect.map((runs) => runs.find((summary) => summary.id === id)),
+    Effect.provide(runStores(archiveDbOf(bucket)).layer)
+  )
 
 const assertNothingOverwritten = (bucket: MemoryBucket) => {
   const reportPuts = bucket.puts.filter((key) => key.startsWith("reports/"))
@@ -166,13 +174,18 @@ describe("a KSEI archive run", () => {
         error: null,
       })
       assert.deepStrictEqual(runRecordOf(bucket, "cron-2026-11-14"), result)
-      assert.deepStrictEqual(summaryOf(bucket, "cron-2026-11-14"), {
+      assert.deepStrictEqual(yield* summaryOf(bucket, "cron-2026-11-14"), {
         id: result.id,
         trigger: "cron",
         startedAt: "2026-11-14T03:00:00.000Z",
+        finishedAt: result.finishedAt,
         outcome: "complete",
         reportsAdded: 72,
         newVersions: 0,
+        md5MismatchCount: 0,
+        listingFailureCount: 0,
+        notStoredCount: 0,
+        probeFailureCount: null,
       })
       // No run writes its record or the latest pointer to R2.
       assert.deepStrictEqual(keysUnder(bucket, "runs/"), [])

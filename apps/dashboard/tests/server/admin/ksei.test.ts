@@ -1,11 +1,12 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Conflict, Unauthorized } from "@workspace/server"
+import { Conflict, NotFound, Unauthorized } from "@workspace/server"
 import { Effect, Layer, Logger, References } from "effect"
 import { TestClock } from "effect/testing"
 
 import {
   deepBackfillKsei,
   kseiArchivePage,
+  kseiRun,
   parseKseiNow,
   runKseiNow,
 } from "@/server/admin/ksei"
@@ -17,6 +18,7 @@ import { ArchiveWorkflow } from "@/server/archive/workflow"
 import { recordKey, reportKey } from "@/server/ksei/keys"
 import type { KseiReportKind } from "@/server/ksei/kind"
 import { KseiParseWorkflow } from "@/server/ksei/parse-runs"
+import type { KseiLoggedRunKey } from "@/server/ksei/logged-runs"
 import { kseiIndex } from "@/server/ksei/report-index"
 import type { KseiRunResult } from "@/server/ksei/run-result"
 import type { ParseRunResult } from "@/server/holdings/parse-run-result"
@@ -365,8 +367,12 @@ describe("the KSEI archive page's ArchiveDb reads", () => {
         assert.deepStrictEqual(parseWorkflow.statusReads, [])
         assert.strictEqual(page.lastRun?.result.id, RUNNING.id)
         assert.deepStrictEqual(
-          page.recentRuns.map(({ id }) => id),
-          [RUNNING.id, deep.id]
+          page.recentRuns.map(({ kind, id }) => [kind, id]),
+          [
+            ["parse-securities-holdings", parsed.id],
+            ["archive", RUNNING.id],
+            ["archive", deep.id],
+          ]
         )
         assert.deepStrictEqual(page.lastDeepRun, {
           id: deep.id,
@@ -448,6 +454,7 @@ describe("the KSEI archive page's timing", () => {
           "archiveDb",
           "lastRun",
           "recentRuns",
+          "recentParseRuns",
           "reportIndex",
           "lastDeepRun",
           "lastParseRun",
@@ -1095,6 +1102,257 @@ describe("the KSEI coverage grid", () => {
       const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
       const { coverage } = yield* kseiArchivePage(headers(cookie))
       assert.strictEqual(coverage[0]?.years.at(-1)?.months.length, 12)
+    }).pipe(Effect.provide(layer))
+  })
+})
+
+// A partial Deep backfill with something of each kind to show.
+const PARTIAL_DEEP: KseiRunResult = {
+  ...deepRunAt("2026-11-10T02:13:20.000Z"),
+  outcome: "partial",
+  reportsAdded: 2,
+  newVersions: 1,
+  reportsChecked: 70,
+  md5Mismatches: ["BalanceposEfek20260930.zip", "StatisEfek20260930.txt.zip"],
+  listingFailures: [{ kind: "securities-holdings", message: "405" }],
+  notStored: ["StatisEfek20261030.txt.zip"],
+  deep: {
+    foundFromSeed: ["StatisEfek20230131.txt.zip"],
+    foundByProbing: [],
+    monthsNotFound: {
+      "securities-statistics": ["2019-05"],
+      "securities-holdings": [],
+    },
+    probeFailures: [
+      { kind: "securities-holdings", year: 2021, message: "timed out" },
+      { kind: "securities-holdings", year: 2022, message: "timed out" },
+    ],
+  },
+}
+
+const PARSED: ParseRunResult = {
+  id: RunId.make("cron-2026-11-13"),
+  trigger: "cron",
+  startedAt: "2026-11-13T04:00:00.000Z",
+  finishedAt: "2026-11-13T04:01:00.000Z",
+  outcome: "partial",
+  monthsParsed: 1,
+  parseFailures: [{ date: "2026-10-30", message: "No sheet" }],
+  error: null,
+}
+
+// A run as the first KSEI archive runs recorded it, before Deep backfill.
+const { deep: _, ...FIRST } = {
+  ...RUNNING,
+  id: RunId.make("cron-2026-11-12"),
+  startedAt: "2026-11-12T03:00:00.000Z",
+  finishedAt: "2026-11-12T03:01:00.000Z",
+  outcome: "complete" as const,
+  md5Mismatches: ["StatisEfek20260831.txt.zip"],
+}
+
+describe("the KSEI day log's runs", () => {
+  it.effect(
+    "are the archive runs, Deep backfills and parse runs of the past 30 days, newest first, each cut to its counts",
+    () => {
+      const { layer, mails, bucket } = archive()
+      const db = archiveDbOf(bucket)
+      seedRun(bucket, PARTIAL_DEEP)
+      seedRunRow(db, KSEI_ARCHIVE, FIRST)
+      seedRunRow(db, KSEI_PARSE, PARSED)
+      seedRun(bucket, adminAt(Date.parse("2026-10-14T13:00:00.000Z")))
+      // It ended without recording how.
+      seedLatest(bucket, RUNNING)
+      return Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2026-11-14T14:00:00.000Z"))
+        const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+        const { recentRuns } = yield* kseiArchivePage(headers(cookie))
+        const counts = {
+          reportsAdded: 0,
+          newVersions: 0,
+          md5MismatchCount: 0,
+          listingFailureCount: 0,
+          notStoredCount: 0,
+          probeFailureCount: null,
+        }
+        assert.deepStrictEqual<ReadonlyArray<unknown>>(recentRuns, [
+          {
+            ...counts,
+            kind: "archive",
+            id: RUNNING.id,
+            trigger: "cron",
+            startedAt: RUNNING.startedAt,
+            finishedAt: null,
+            outcome: "failed",
+          },
+          {
+            kind: "parse-securities-holdings",
+            id: PARSED.id,
+            trigger: "cron",
+            startedAt: PARSED.startedAt,
+            finishedAt: PARSED.finishedAt,
+            outcome: "partial",
+            monthsParsed: 1,
+            parseFailureCount: 1,
+          },
+          {
+            ...counts,
+            kind: "archive",
+            id: FIRST.id,
+            trigger: "cron",
+            startedAt: FIRST.startedAt,
+            finishedAt: FIRST.finishedAt,
+            outcome: "complete",
+            md5MismatchCount: 1,
+          },
+          {
+            kind: "archive",
+            id: PARTIAL_DEEP.id,
+            trigger: "deep",
+            startedAt: PARTIAL_DEEP.startedAt,
+            finishedAt: PARTIAL_DEEP.finishedAt,
+            outcome: "partial",
+            reportsAdded: 2,
+            newVersions: 1,
+            md5MismatchCount: 2,
+            listingFailureCount: 1,
+            notStoredCount: 1,
+            probeFailureCount: 2,
+          },
+        ])
+      }).pipe(Effect.provide(layer))
+    }
+  )
+})
+
+describe("a run the KSEI day log opens", () => {
+  const key: KseiLoggedRunKey = { kind: "archive", id: PARTIAL_DEEP.id }
+
+  it.effect("sends a visitor with no session to sign-in", () => {
+    const { layer, bucket } = archive()
+    seedRun(bucket, PARTIAL_DEEP)
+    return Effect.gen(function* () {
+      assert.deepStrictEqual(
+        yield* Effect.flip(kseiRun(headers(), key)),
+        new Unauthorized({ redirectTo: "/sign-in?redirect=%2Fadmin%2Fksei" })
+      )
+    }).pipe(Effect.provide(layer))
+  })
+
+  it.effect("answers not found to a member, with no word of the run", () => {
+    const { layer, mails, bucket } = archive()
+    seedRun(bucket, PARTIAL_DEEP)
+    return Effect.gen(function* () {
+      const cookie = yield* verified(mails)("ayu@example.com", "Ayu")
+      assert.deepStrictEqual(
+        yield* Effect.flip(kseiRun(headers(cookie), key)),
+        new NotFound({ message: "" })
+      )
+    }).pipe(Effect.provide(layer))
+  })
+
+  it.effect("gives each kind's whole record, the last run or not", () => {
+    const { layer, mails, bucket } = archive()
+    const db = archiveDbOf(bucket)
+    seedRun(bucket, PARTIAL_DEEP)
+    seedLatest(bucket, { ...RUNNING, outcome: "complete" })
+    // Its id is an archive run's too.
+    seedRunRow(db, KSEI_PARSE, { ...PARSED, id: PARTIAL_DEEP.id })
+    return Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse("2026-11-14T14:00:00.000Z"))
+      const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+      const shown = { inProgress: false, workflowStatus: null }
+      const now = "2026-11-14T14:00:00.000Z"
+      assert.deepStrictEqual(yield* kseiRun(headers(cookie), key), {
+        kind: "archive",
+        run: { result: PARTIAL_DEEP, ...shown },
+        now,
+      })
+      const kind = "parse-securities-holdings"
+      assert.deepStrictEqual(
+        yield* kseiRun(headers(cookie), { kind, id: PARTIAL_DEEP.id }),
+        {
+          kind,
+          run: { result: { ...PARSED, id: PARTIAL_DEEP.id }, ...shown },
+          now,
+        }
+      )
+    }).pipe(Effect.provide(layer))
+  })
+
+  it.effect("gives a record from before Deep backfill", () => {
+    const { layer, mails, bucket } = archive()
+    seedRunRow(archiveDbOf(bucket), KSEI_ARCHIVE, FIRST)
+    return Effect.gen(function* () {
+      const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+      const opened = yield* kseiRun(headers(cookie), {
+        kind: "archive",
+        id: FIRST.id,
+      })
+      assert.deepStrictEqual(opened.run.result, { ...FIRST, deep: null })
+    }).pipe(Effect.provide(layer))
+  })
+
+  it.effect("judges a run by its kind's Workflow", () => {
+    const { layer, mails, bucket, workflow, parseWorkflow } = archive()
+    const parsing: ParseRunResult = {
+      ...PARSED,
+      finishedAt: null,
+      outcome: "running",
+    }
+    seedLatest(bucket, RUNNING)
+    seedRunRow(archiveDbOf(bucket), KSEI_PARSE, parsing, { latest: true })
+    return Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse("2026-11-14T15:00:00.000Z"))
+      const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+      const archived = yield* kseiRun(headers(cookie), {
+        kind: "archive",
+        id: RUNNING.id,
+      })
+      assert.deepInclude(archived.run.result, {
+        outcome: "failed",
+        finishedAt: null,
+        error:
+          "The archive run's Workflow is gone, and it never recorded how the run ended.",
+      })
+      const parsed = yield* kseiRun(headers(cookie), {
+        kind: "parse-securities-holdings",
+        id: parsing.id,
+      })
+      assert.strictEqual(parsed.run.result.outcome, "failed")
+      assert.deepStrictEqual(workflow.statusReads, [RUNNING.id])
+      assert.deepStrictEqual(parseWorkflow.statusReads, [parsing.id])
+    }).pipe(Effect.provide(layer))
+  })
+
+  it.effect("answers not found for a run its kind has no record of", () => {
+    const { layer, mails, bucket } = archive()
+    seedRun(bucket, PARTIAL_DEEP)
+    return Effect.gen(function* () {
+      const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+      for (const gone of [
+        { kind: "archive", id: RunId.make("cron-2026-11-01") },
+        // Another kind's id.
+        { kind: "parse-securities-holdings", id: PARTIAL_DEEP.id },
+      ] as const)
+        assert.deepStrictEqual(
+          yield* Effect.flip(kseiRun(headers(cookie), gone)),
+          new NotFound({ message: "This run is no longer recorded." })
+        )
+    }).pipe(Effect.provide(layer))
+  })
+
+  it.effect("answers a conflict while its kind's runs are importing", () => {
+    const { layer, mails, bucket } = archive()
+    for (const from of ["2026-11-01", "2026-11-05"])
+      fillALoad(bucket, `${from}T00:00:00.000Z`)
+    return Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse("2026-11-14T14:00:00.000Z"))
+      const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+      assert.deepStrictEqual(
+        yield* Effect.flip(kseiRun(headers(cookie), key)),
+        IMPORTING
+      )
     }).pipe(Effect.provide(layer))
   })
 })

@@ -4,7 +4,7 @@ import { wibDateAt } from "@workspace/relay"
 import { DateTime, Effect } from "effect"
 
 import { DayLog } from "@/components/admin/archive/day-log"
-import type { DayLogRun } from "@/lib/day-log"
+import { dayLogRun } from "@/lib/day-log"
 import { count } from "@/lib/format"
 import type { LoggedRun } from "@/server/shareholding/logged-runs"
 
@@ -47,27 +47,8 @@ const did = Effect.fnUntraced(function* (run: LoggedRun) {
   ]
 })
 
-// How a run that recorded no count above 0 reads. A run still running, or
-// that ended without recording how, has recorded no counts yet.
-const nothing = Effect.fnUntraced(function* (run: LoggedRun) {
-  if (run.outcome === "running") return "In progress"
-  if (run.finishedAt === null) return "Ended without recording its result"
-  if (run.outcome === "complete") return "Nothing new"
-  return run.kind === "archive" ? "Nothing stored" : "Nothing parsed"
-})
-
 const logRun = Effect.fnUntraced(function* (run: LoggedRun) {
-  const phrases = yield* did(run)
-  const result = phrases.length === 0 ? yield* nothing(run) : phrases.join(", ")
-  return {
-    kind: run.kind,
-    id: run.id,
-    name: NAME[run.kind],
-    startedAt: run.startedAt,
-    outcome: run.outcome,
-    result: result.charAt(0).toUpperCase() + result.slice(1),
-    didSomething: phrases.length > 0,
-  } satisfies DayLogRun
+  return yield* dayLogRun(run, NAME[run.kind], yield* did(run))
 })
 
 /** Every kind's runs of the past 30 days, by WIB day. */
