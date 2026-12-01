@@ -719,12 +719,16 @@ describe("one disclosure day, for the admin page", () => {
             path: "/d.pdf",
             firstFailedAt: "2026-11-25T03:00:00.000Z",
             lastError: "IDX answered 503",
+            storageFirstFailedAt: null,
+            storageError: null,
           },
           {
             disclosure: DisclosureKey.make("20261110235959-B/2"),
             path: "/c.pdf",
             firstFailedAt: null,
             lastError: null,
+            storageFirstFailedAt: null,
+            storageError: null,
           },
         ],
         unavailableAttachments: [
@@ -773,6 +777,41 @@ describe("one disclosure day, for the admin page", () => {
   })
 
   it.effect(
+    "lists the waiting that failed first, to download or to be stored",
+    () => {
+      const { layer, mails, db } = archive()
+      return Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2026-11-26T04:00:00.000Z"))
+        seedDay(db, DAY, { complete: false })
+        const disclosure = "20261110090000-A/1"
+        for (const path of ["/a.pdf", "/b.pdf", "/c.pdf", "/d.pdf"])
+          seedAttachment(db, disclosure, path, { stored: false })
+        seedFailure(db, disclosure, "/b.pdf", "2026-11-23T03:00:00.000Z", "IDX")
+        seedFailure(db, disclosure, "/d.pdf", "2026-11-25T03:00:00.000Z", "IDX")
+        const refused = db.database.prepare(
+          "UPDATE disclosure_attachment SET storage_first_failed_at = ?, " +
+            "storage_error = 'The bucket failed' WHERE path = ?"
+        )
+        refused.run("2026-11-24T03:00:00.000Z", "/c.pdf")
+        refused.run("2026-11-22T03:00:00.000Z", "/d.pdf")
+        const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+
+        const day = yield* disclosureDayPage(headers(cookie), DAY)
+
+        assert.deepStrictEqual(
+          day.waitingAttachments.map(({ path }) => path),
+          ["/d.pdf", "/b.pdf", "/c.pdf", "/a.pdf"]
+        )
+        assert.deepInclude(day.waitingAttachments[0], {
+          firstFailedAt: "2026-11-25T03:00:00.000Z",
+          storageFirstFailedAt: "2026-11-22T03:00:00.000Z",
+          storageError: "The bucket failed",
+        })
+      }).pipe(Effect.provide(layer))
+    }
+  )
+
+  it.effect(
     "keeps a day's paths within their stated cap and size at their longest",
     () => {
       const { layer, mails, db } = archive()
@@ -784,13 +823,20 @@ describe("one disclosure day, for the admin page", () => {
           .prepare(
             "WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 5999) " +
               "INSERT INTO disclosure_attachment (disclosure_key, path, day, object_key, " +
-              "first_failed_at, last_error, unavailable_at) " +
+              "first_failed_at, last_error, unavailable_at, " +
+              "storage_first_failed_at, storage_error) " +
               "SELECT '20261110090000-' || printf('%.*c', ?, 'k') || printf('%04d', i), " +
               "'/' || printf('%.*c', ?, 'p') || printf('%04d', i), " +
               "'2026-11-10', 'x/' || i, '2026-11-12T03:00:00.000Z', printf('%.*c', ?, 'e'), " +
-              "CASE WHEN i % 2 = 0 THEN '2026-11-19T03:00:00.000Z' END FROM n"
+              "CASE WHEN i % 2 = 0 THEN '2026-11-19T03:00:00.000Z' END, " +
+              "'2026-11-12T03:00:00.000Z', printf('%.*c', ?, 'e') FROM n"
           )
-          .run(MAX_KEY_LENGTH - 19, MAX_PATH_LENGTH - 5, MAX_RUN_ERROR_LENGTH)
+          .run(
+            MAX_KEY_LENGTH - 19,
+            MAX_PATH_LENGTH - 5,
+            MAX_RUN_ERROR_LENGTH,
+            MAX_RUN_ERROR_LENGTH
+          )
         const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
 
         const day = yield* disclosureDayPage(headers(cookie), DAY)
