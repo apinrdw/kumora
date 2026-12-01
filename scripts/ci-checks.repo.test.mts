@@ -7,6 +7,7 @@ import { assert, layer } from "@effect/vitest"
 import { Effect, FileSystem, Path, Schema } from "effect"
 
 import { CHECK_KINDS, turboDryRun } from "./lib/turbo.mts"
+import { projectDirs } from "./lib/workspace.mts"
 
 const Manifest = Schema.fromJsonString(
   Schema.Struct({ scripts: Schema.Record(Schema.String, Schema.String) })
@@ -109,14 +110,8 @@ layer(NodeServices.layer)("check scripts", (it) => {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const root = path.resolve(import.meta.dirname, "..")
-      const dirs = (yield* Effect.forEach(["apps", "packages"], (parent) =>
-        Effect.map(fs.readDirectory(path.join(root, parent)), (names) =>
-          names.map((name) => path.join(parent, name))
-        )
-      )).flat()
-      const manifests = yield* Effect.filter(
-        ["", ...dirs].map((dir) => path.join(dir, "package.json")),
-        (file) => fs.exists(path.join(root, file))
+      const manifests = (yield* projectDirs).map((dir) =>
+        path.relative(root, path.join(dir, "package.json"))
       )
       assert.isAbove(manifests.length, 1, "found the package manifests")
       const found = yield* Effect.forEach(manifests, (file) =>

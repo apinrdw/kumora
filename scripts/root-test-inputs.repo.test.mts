@@ -10,6 +10,7 @@ import { Effect, FileSystem, Path, Schema } from "effect"
 import { repoRoot } from "./lib/check.mts"
 import { stdoutOf } from "./lib/command.mts"
 import { turboDryRun } from "./lib/turbo.mts"
+import { projectDirs } from "./lib/workspace.mts"
 
 const rootTestTasks = ["test:root", "test:repo"]
 
@@ -18,9 +19,6 @@ const Manifest = Schema.fromJsonString(
 )
 const Listed = Schema.fromJsonString(
   Schema.Array(Schema.Struct({ file: Schema.String }))
-)
-const Projects = Schema.fromJsonString(
-  Schema.Array(Schema.Struct({ path: Schema.String }))
 )
 
 const repoRead = /path\.resolve\(\s*import\.meta\.dirname,\s*"\.\.\/([^"]+)"/g
@@ -75,16 +73,7 @@ const importedModules = Effect.fnUntraced(function* (
 const toolReads = Effect.gen(function* () {
   const path = yield* Path.Path
   const root = yield* repoRoot
-  const projects = yield* Schema.decodeEffect(Projects)(
-    yield* stdoutOf(
-      "vp",
-      ["exec", "pnpm", "ls", "-r", "--depth", "-1", "--json"],
-      {
-        cwd: root,
-      }
-    )
-  )
-  const manifests = projects.map(({ path: dir }) =>
+  const manifests = (yield* projectDirs).map((dir) =>
     path.relative(root, path.join(dir, "package.json"))
   )
   const workspace = ["pnpm-workspace.yaml", ...manifests]

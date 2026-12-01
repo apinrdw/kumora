@@ -235,6 +235,46 @@ layer(Linted.layer)((suite) => {
 
     lints(
       it,
+      "a bare pnpm or turbo spawn names vp exec",
+      script,
+      [
+        'import { ChildProcess } from "effect/process"',
+        "",
+        'import { stdoutOf } from "./lib/command.mts"',
+        "",
+        "export const a = stdoutOf('pnpm', ['ls'], { cwd: '.' })",
+        "export const b = ChildProcess.make('turbo', ['run'])",
+        "export const c = stdoutOf('node_modules/.bin/turbo', [], { cwd: '.' })",
+        "",
+      ].join("\n"),
+      (diagnostics) => {
+        assertBanned(diagnostics, "kumora(restricted-syntax)", "vp exec")
+        assert.lengthOf(
+          diagnostics.filter((line) =>
+            line.startsWith("kumora(restricted-syntax)")
+          ),
+          3
+        )
+      }
+    )
+
+    lints(
+      it,
+      "a spawn of pnpm or turbo through vp exec passes",
+      script,
+      [
+        'import { stdoutOf } from "./lib/command.mts"',
+        "",
+        "export const a = stdoutOf('vp', ['exec', 'pnpm'], { cwd: '.' })",
+        "export const b = stdoutOf('vp', ['exec', 'turbo'], { cwd: '.' })",
+        "export const c = stdoutOf('vp exec pnpm', [], { cwd: '.' })",
+        "",
+      ].join("\n"),
+      (diagnostics) => assert.deepStrictEqual(diagnostics, [])
+    )
+
+    lints(
+      it,
       "a top-level helper that returns no Effect names Effect.fn",
       script,
       [
