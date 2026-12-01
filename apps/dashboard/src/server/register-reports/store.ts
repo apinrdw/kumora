@@ -35,6 +35,20 @@ export const readCandidates = Effect.fnUntraced(function* (
   return new Set(keys.map(({ disclosure_key }) => disclosure_key))
 })
 
+// Whether a run at any parser version parsed `disclosure`, so it has rows to
+// keep.
+export const wasParsed = Effect.fnUntraced(function* (
+  disclosure: DisclosureKey
+) {
+  const [rows = []] = yield* (yield* HoldingsDb).batch([
+    {
+      sql: "SELECT 1 FROM register_report WHERE disclosure_key = ?",
+      params: [disclosure],
+    },
+  ])
+  return rows.length > 0
+})
+
 // A disclosure a run read.
 interface Candidate {
   readonly disclosure: DisclosureKey

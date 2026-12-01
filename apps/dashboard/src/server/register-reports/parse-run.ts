@@ -39,6 +39,7 @@ import {
   storeFailed,
   storePassed,
   storeReport,
+  wasParsed,
 } from "./store.ts"
 
 type ParseRun = Run<RegisterReportTrigger>
@@ -51,7 +52,7 @@ type StepServices = ArchiveBucket | ArchiveDb | HoldingsDb
 export const MAX_REPORTS_PER_RUN = 2_000
 
 // Reports one `parse:` step reads, in turn: 200 steps at
-// MAX_REPORTS_PER_RUN, against a Workflow's default 10,000. Each makes 3 calls
+// MAX_REPORTS_PER_RUN, against a Workflow's default 10,000. Each makes 4 calls
 // to the stores, at their slowest 2 seconds, and parses in ~30 ms: ~1 minute
 // of the runtime's 10 at the slowest, and 0.3 seconds of its CPU.
 export const REPORTS_PER_STEP = 10
@@ -191,6 +192,20 @@ const parseCandidate = Effect.fnUntraced(function* (
   return "parsed" as const
 })
 
+// Whether a candidate that failed to be read, at `period`, is known to be a
+// register report: by its title, by the sentence that names its period, or by
+// an earlier read that parsed it.
+const isKnownReport = Effect.fnUntraced(function* (
+  { title, disclosure }: RegisterReport,
+  period: string | null
+) {
+  return (
+    period !== null ||
+    (yield* isRegisterReportTitle(title)) ||
+    (yield* wasParsed(disclosure))
+  )
+})
+
 // Reads one candidate; its failure is recorded, and returned. Only a store
 // that can't be reached fails it, and so its step.
 const settleCandidate = Effect.fnUntraced(function* (
@@ -200,12 +215,7 @@ const settleCandidate = Effect.fnUntraced(function* (
   return yield* parseCandidate(candidate, now).pipe(
     Effect.catchTag("RegisterReportUnreadable", ({ message, period }) =>
       Effect.gen(function* () {
-        // Of a file under another title, only one that got as far as its
-        // period is known to be a register report.
-        if (
-          period === null &&
-          !(yield* isRegisterReportTitle(candidate.title))
-        ) {
+        if (!(yield* isKnownReport(candidate, period))) {
           yield* storePassed(candidate, "other", null, now)
           return "passed" as const
         }
