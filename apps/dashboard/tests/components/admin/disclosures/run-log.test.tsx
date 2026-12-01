@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { WibDate } from "@workspace/relay"
-import { LoaderError } from "@workspace/server/loader"
+import { loadServerFn, LoaderError } from "@workspace/server/loader"
 import { Effect, Schema } from "effect"
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
@@ -20,6 +20,11 @@ import type {
   DisclosureRunSummary,
 } from "@/server/disclosures/run-result"
 
+import {
+  endedSession,
+  sentTo,
+  SIGN_IN,
+} from "../../../support/ended-session.ts"
 import { renderAt } from "../../../support/render-at.tsx"
 
 // React's `act` warns outside a test environment that declares itself.
@@ -391,6 +396,13 @@ describe("Show 30 days", () => {
     expect(container.querySelectorAll("h3")).toHaveLength(3)
   })
 
+  test("signs in again when the session ended before they were read", async () => {
+    const assign = sentTo()
+    await show(log(RECENT, { readOlder: () => loadServerFn(endedSession) }))
+    await press(/^Show 30 days$/)
+    expect(assign).toHaveBeenCalledWith(expect.stringMatching(SIGN_IN))
+  })
+
   test("reads them again once the recent days move on, quietly, not at each refresh", async () => {
     vi.useFakeTimers()
     try {
@@ -696,6 +708,16 @@ describe("opening a run", () => {
     await press(/^Try again$/)
     expect(detail()?.querySelector("[role=alert]")).toBeNull()
     expect(terms()).toContain("Attachments stored: 610")
+  })
+
+  test("signs in again when the session ended before it was read", async () => {
+    const assign = sentTo()
+    await show(log([partial], { readRun: () => loadServerFn(endedSession) }))
+    await open()
+    expect(assign).toHaveBeenCalledWith(expect.stringMatching(SIGN_IN))
+    expect(detail()?.querySelector("[role=alert]")?.textContent).toBe(
+      "Sign in again to see the run."
+    )
   })
 
   test("says a run is gone, with nothing to try again", async () => {
