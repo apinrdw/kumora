@@ -1,6 +1,6 @@
 // An archive's runs of the past 30 days by WIB day (lib/day-log.ts). The
 // archive passes its runs, worded in its own terms.
-import { IconChevronDown } from "@tabler/icons-react"
+import { IconChevronDown, IconChevronRight } from "@tabler/icons-react"
 import { useHydrated } from "@tanstack/react-router"
 import {
   Collapsible,
@@ -11,7 +11,7 @@ import { Toggle, ToggleGroup } from "@ui-sdk/react/toggle"
 import type { WibDate } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
-import { useState } from "react"
+import { type ReactNode, useState } from "react"
 
 import { BoundedRows, ROWS_SHOWN } from "@/components/k/bounded-rows"
 import { kFocus } from "@/components/k/styles"
@@ -58,18 +58,50 @@ function Chevron() {
   )
 }
 
-function RunRow({ run }: { run: DayLogRun }) {
+// Which runs are open, kept by the log: a row unmounts when its day folds or
+// the filter changes.
+interface OpenRuns {
+  readonly has: (run: DayLogRun) => boolean
+  readonly onOpen: (run: DayLogRun, open: boolean) => void
+  // An open run's detail.
+  readonly detail: (run: DayLogRun) => ReactNode
+}
+
+// An id alone repeats across kinds.
+const runKey = ({ kind, id }: DayLogRun) => Effect.succeed(`${kind}/${id}`)
+
+function RunRow({ run, openRuns }: { run: DayLogRun; openRuns: OpenRuns }) {
+  const hydrated = useHydrated()
   return (
-    <li className="grid grid-cols-[3rem_minmax(0,1fr)_auto] items-start gap-x-3 py-1.5 text-[13px] leading-5 text-foreground @min-[44rem]:grid-cols-[3rem_12rem_6rem_minmax(0,1fr)]">
-      <time dateTime={run.startedAt} className="num text-secondary-text">
-        {Effect.runSync(wibClock(Date.parse(run.startedAt)))}
-      </time>
-      <span>{run.name}</span>
-      <RunStatus outcome={run.outcome} />
-      <span className="text-secondary-text col-span-2 col-start-2 [overflow-wrap:anywhere] @min-[44rem]:col-span-1 @min-[44rem]:col-start-4">
-        {run.result}
-      </span>
-    </li>
+    <Collapsible
+      open={openRuns.has(run)}
+      onOpenChange={(open) => openRuns.onOpen(run, open)}
+      disabled={!hydrated}
+      render={<li />}
+    >
+      <CollapsibleTrigger
+        className={cn(
+          "group hover:bg-elevated grid w-full grid-cols-[1rem_3rem_minmax(0,1fr)_auto] items-start gap-x-3 rounded-sm py-1.5 text-left text-[13px] leading-5 font-normal text-foreground @min-[44rem]:grid-cols-[1rem_3rem_12rem_6rem_minmax(0,1fr)]",
+          // Not dimmed until it hydrates: most of a row is for reading.
+          "data-disabled:cursor-default data-disabled:opacity-100",
+          kFocus
+        )}
+      >
+        <IconChevronRight
+          aria-hidden
+          stroke={1.75}
+          className="mt-0.5 size-4 text-muted-foreground group-data-open:rotate-90"
+        />
+        <time dateTime={run.startedAt} className="num text-secondary-text">
+          {Effect.runSync(wibClock(Date.parse(run.startedAt)))}
+        </time>{" "}
+        <span>{run.name}</span> <RunStatus outcome={run.outcome} />{" "}
+        <span className="text-secondary-text col-span-2 col-start-3 [overflow-wrap:anywhere] @min-[44rem]:col-span-1 @min-[44rem]:col-start-5">
+          {run.result}
+        </span>
+      </CollapsibleTrigger>
+      <CollapsiblePanel>{openRuns.detail(run)}</CollapsiblePanel>
+    </Collapsible>
   )
 }
 
@@ -78,14 +110,22 @@ function RunRow({ run }: { run: DayLogRun }) {
 function Runs({
   runs,
   bound,
+  openRuns,
 }: {
   runs: ReadonlyArray<DayLogRun>
   // The rows of the log's bound the days above leave.
   bound: number
+  openRuns: OpenRuns
 }) {
   return (
     <BoundedRows rows={runs} bound={bound}>
-      {(run) => <RunRow key={`${run.kind}/${run.id}`} run={run} />}
+      {(run) => (
+        <RunRow
+          key={Effect.runSync(runKey(run))}
+          run={run}
+          openRuns={openRuns}
+        />
+      )}
     </BoundedRows>
   )
 }
@@ -95,12 +135,14 @@ function Day({
   bound,
   open,
   onOpen,
+  openRuns,
 }: {
   day: LoggedDay
   bound: number
   // Whether its quiet runs show.
   open: boolean
   onOpen: (open: boolean) => void
+  openRuns: OpenRuns
 }) {
   const hydrated = useHydrated()
   const label = Effect.runSync(dayLabel(date))
@@ -129,13 +171,13 @@ function Day({
             so the day stays newest first. */}
         {!open && shown.length > 0 && (
           <ol>
-            <Runs runs={shown} bound={bound} />
+            <Runs runs={shown} bound={bound} openRuns={openRuns} />
           </ol>
         )}
         {quiet > 0 && (
           <>
             <CollapsiblePanel render={<ol />}>
-              <Runs runs={runs} bound={bound} />
+              <Runs runs={runs} bound={bound} openRuns={openRuns} />
             </CollapsiblePanel>
             <CollapsibleTrigger className={cn(TRIGGER, "-ml-2")}>
               {shown.length === 0
@@ -152,6 +194,15 @@ function Day({
   )
 }
 
+// `set` with `key` in it or not.
+const toggled = <Key,>(set: ReadonlySet<Key>, key: Key, held: boolean) =>
+  Effect.sync((): ReadonlySet<Key> => {
+    const next = new Set(set)
+    if (held) next.add(key)
+    else next.delete(key)
+    return next
+  })
+
 /**
  * The runs of the past 30 days, newest first, by WIB day: `today` in full, an
  * earlier day's quiet runs folded, 7 days first. A filter shows every run it
@@ -160,10 +211,13 @@ function Day({
 export function DayLog({
   runs,
   today,
+  detail,
 }: {
   // Newest first.
   runs: ReadonlyArray<DayLogRun>
   today: WibDate
+  // What opening a run shows.
+  detail: (run: DayLogRun) => ReactNode
 }) {
   const hydrated = useHydrated()
   const [filter, setFilter] = useState<DayLogFilter>("all")
@@ -171,6 +225,16 @@ export function DayLog({
   // The earlier days whose quiet runs show, by date, so they stay open over a
   // filter, over fewer days and when the page reloads its data.
   const [openDays, setOpenDays] = useState<ReadonlySet<WibDate>>(new Set())
+  // The open runs, by key, so they stay open over the same changes.
+  const [openKeys, setOpenKeys] = useState<ReadonlySet<string>>(new Set())
+  const openRuns: OpenRuns = {
+    has: (run) => openKeys.has(Effect.runSync(runKey(run))),
+    onOpen: (run, open) =>
+      setOpenKeys(
+        Effect.runSync(toggled(openKeys, Effect.runSync(runKey(run)), open))
+      ),
+    detail,
+  }
   const days = Effect.runSync(loggedDays(runs, filter, today))
   const newest = filter === "all" ? days.slice(0, DAYS_SHOWN) : days
   const older = days.slice(newest.length)
@@ -189,12 +253,10 @@ export function DayLog({
       day={day}
       bound={bounds[index] ?? 0}
       open={day.shown.length < day.runs.length && openDays.has(day.date)}
-      onOpen={(open) => {
-        const next = new Set(openDays)
-        if (open) next.add(day.date)
-        else next.delete(day.date)
-        setOpenDays(next)
-      }}
+      onOpen={(open) =>
+        setOpenDays(Effect.runSync(toggled(openDays, day.date, open)))
+      }
+      openRuns={openRuns}
     />
   )
   return (

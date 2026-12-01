@@ -33,6 +33,7 @@ import {
   lastRecordedRead,
   lastRunRead,
   lastRunsRead,
+  runRead,
   scheduledRun,
   startRunOf,
 } from "../archive/runs.ts"
@@ -222,6 +223,14 @@ export const parseRunsOf = <Self, Coverage>(kind: {
       return {
         ...recent,
         read: (rows: ReadonlyArray<Rows>) => onWorkflow(recent.read(rows)),
+      }
+    },
+    // The run with `id`, for the day log to open: undefined without one.
+    byId: (id: RunId) => {
+      const one = runRead(source, id)
+      return {
+        ...one,
+        read: (rows: ReadonlyArray<Rows>) => onWorkflow(one.read(rows)),
       }
     },
     start: (id: RunId, trigger: ParseTrigger) =>

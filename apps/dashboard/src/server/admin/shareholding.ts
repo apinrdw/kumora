@@ -3,7 +3,7 @@
 // (parse-runs.ts) with its Parse now and parse coverage, the sector table,
 // the recent runs of every kind and the archive totals (spec apinrdw/kumora#303, "The admin page",
 // #402, "Admin", #458, #479, "Admin", and #673, "Admin").
-import { Conflict } from "@workspace/server"
+import { Conflict, NotFound } from "@workspace/server"
 import { DateTime, Effect } from "effect"
 
 import type { FileRoutesByFullPath } from "@/routeTree.gen"
@@ -22,9 +22,18 @@ import { above5ParseRuns } from "@/server/shareholding/above-5-parse"
 import { archiveStatus } from "@/server/shareholding/archive-status"
 import { classificationParseRuns } from "@/server/shareholding/classification-parse"
 import { investorTypeParseRuns } from "@/server/shareholding/investor-type-parse"
-import { lastRuns, recentRuns, startRun } from "@/server/shareholding/runs"
+import {
+  archiveRun,
+  lastRuns,
+  recentRuns,
+  startRun,
+} from "@/server/shareholding/runs"
 import { archiveTotals } from "@/server/shareholding/totals"
-import { loggedRuns } from "@/server/shareholding/logged-runs"
+import {
+  type LoggedRunKey,
+  loggedRuns,
+  type OpenedRun,
+} from "@/server/shareholding/logged-runs"
 import { runIdAt } from "@/server/shareholding/run-result"
 import { nextParseRun, nextScheduledRun } from "@/server/shareholding/schedule"
 
@@ -128,6 +137,44 @@ export const shareholdingArchivePage = Effect.fn("shareholdingArchivePage")(
     }
   }
 )
+
+const PARSE_RUNS = {
+  "parse-investor-classification": classificationParseRuns,
+  "parse-investor-type": investorTypeParseRuns,
+  "parse-above-1": above1ParseRuns,
+  "parse-above-5": above5ParseRuns,
+}
+
+const timedRun = (part: string) => timePart("shareholding run", part)
+
+const GONE = new NotFound({ message: "This run is no longer recorded." })
+
+// A run the day log opens: its whole record, read when it opens, as the log
+// itself reads only summaries.
+export const shareholdingRun = Effect.fn("shareholdingRun")(function* (
+  headers: Headers,
+  { kind, id }: LoggedRunKey
+) {
+  yield* authorize(headers, "admin.view-shareholding-archive").pipe(
+    timedRun("authorize")
+  )
+  const now = DateTime.formatIso(yield* DateTime.now)
+  if (kind === "archive") {
+    const { run } = yield* readPage({ run: archiveRun(id) }, timedRun).pipe(
+      importingAsConflict
+    )
+    return run === undefined
+      ? yield* GONE
+      : ({ kind, run, now } satisfies OpenedRun)
+  }
+  const { run } = yield* readPage(
+    { run: PARSE_RUNS[kind].byId(id) },
+    timedRun
+  ).pipe(importingAsConflict)
+  return run === undefined
+    ? yield* GONE
+    : ({ kind, run, now } satisfies OpenedRun)
+})
 
 export const runArchiveNow = Effect.fn("runArchiveNow")(function* (
   headers: Headers

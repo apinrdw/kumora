@@ -3,8 +3,9 @@
 // and the last run the page shows. Spec apinrdw/kumora#303, "Starting a
 // run", and #659. Each archive passes its ArchiveSource (run.ts) and
 // provides its own ArchiveBucket, for the cutover import (run-import.ts), and
-// its own ArchiveWorkflow. Its page parts (`lastRunRead`, `lastRunsRead`,
-// `lastRecordedRead`, `latestRunWhereRead`) and their statements are plain functions, not Effects, as reportIndexOf
+// its own ArchiveWorkflow. Its page parts (`lastRunRead`, `runRead`,
+// `lastRunsRead`, `lastRecordedRead`, `latestRunWhereRead`) and their
+// statements are plain functions, not Effects, as reportIndexOf
 // (report-index.ts) is: each archive builds them once at module load, and
 // they only return a part (page-read.ts), whose `read` is the Effect.
 import { DateTime, Effect, Schema } from "effect"
@@ -85,6 +86,25 @@ const judged = <RunRecord extends RunBase>(result: RunRecord) =>
     )
   })
 
+// The one run `statement` selects, judged as the admin page shows it:
+// undefined without one.
+const viewedRunRead = <
+  Trigger extends string,
+  Summary extends RunSummaryBase,
+  RunRecord extends RunBase,
+>(
+  source: ArchiveSource<Trigger, Summary, RunRecord>,
+  statement: Statement
+) => ({
+  kinds: [importedKind(source)],
+  statements: [statement],
+  read: ([rows = []]: ReadonlyArray<Rows>) =>
+    Effect.gen(function* () {
+      const result = yield* decodeRun(source.result, rows)
+      return result === undefined ? undefined : yield* judged(result)
+    }),
+})
+
 // The last run, for the admin page: undefined before any run.
 export const lastRunRead = <
   Trigger extends string,
@@ -92,15 +112,17 @@ export const lastRunRead = <
   RunRecord extends RunBase,
 >(
   source: ArchiveSource<Trigger, Summary, RunRecord>
-) => ({
-  kinds: [importedKind(source)],
-  statements: [lastRunStatement(source)],
-  read: ([rows = []]: ReadonlyArray<Rows>) =>
-    Effect.gen(function* () {
-      const result = yield* decodeRun(source.result, rows)
-      return result === undefined ? undefined : yield* judged(result)
-    }),
-})
+) => viewedRunRead(source, lastRunStatement(source))
+
+// The run with `id`, for a day log to open: undefined when the kind has none.
+export const runRead = <
+  Trigger extends string,
+  Summary extends RunSummaryBase,
+  RunRecord extends RunBase,
+>(
+  source: ArchiveSource<Trigger, Summary, RunRecord>,
+  id: RunId
+) => viewedRunRead(source, runStatement(source, id))
 
 // The last run and the last finished one, each undefined when there is none:
 // the same run unless the last is in progress. A run that ended without its

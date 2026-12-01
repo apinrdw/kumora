@@ -6,7 +6,7 @@ import { Effect } from "effect"
 
 import type { LastSectorRun } from "../admin/sectors.ts"
 import type { LastRuns } from "../archive/runs.ts"
-import type { ParseCoverageMonth } from "../holdings/parse-coverage.ts"
+import type { ParseCoverageCell } from "../holdings/parse-coverage.ts"
 import type { ParseRunResult } from "../holdings/parse-run-result.ts"
 import type { RecordedSectorRun } from "../sectors/sync.ts"
 import { PARSED_KINDS, type ParsedKind } from "./kind.ts"
@@ -65,8 +65,8 @@ export interface ArchiveFacts {
   readonly kinds: {
     readonly [Kind in ParsedKind]: {
       readonly runs: LastRuns<ParseRunResult>
-      // Its parse coverage's cells, null where it holds no report.
-      readonly cells: ReadonlyArray<Pick<ParseCoverageMonth, "state"> | null>
+      // Its parse coverage's cells, a missing report's among them.
+      readonly cells: ReadonlyArray<Pick<ParseCoverageCell, "state"> | null>
     }
   }
   readonly lastSectorRun: LastSectorRun | null

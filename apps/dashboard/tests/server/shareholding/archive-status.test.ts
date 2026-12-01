@@ -6,7 +6,7 @@ import { Effect } from "effect"
 import { RunId } from "@/server/archive/run"
 import type { RunView } from "@/server/archive/run-view"
 import type { LastRuns } from "@/server/archive/runs"
-import type { ParseCoverageState } from "@/server/holdings/parse-coverage"
+import type { ParseCoverageCell } from "@/server/holdings/parse-coverage"
 import type { ParseRunResult } from "@/server/holdings/parse-run-result"
 import {
   type ArchiveFacts,
@@ -61,7 +61,7 @@ const rerunning = <Run extends ArchiveRunResult | ParseRunResult>(
 
 const kind = (
   runs = ended(PARSE_RUN),
-  states: ReadonlyArray<ParseCoverageState> = ["parsed"]
+  states: ReadonlyArray<ParseCoverageCell["state"]> = ["parsed"]
 ): ArchiveFacts["kinds"]["above-5"] => ({
   runs,
   cells: [null, ...states.map((state) => ({ state }))],
@@ -282,25 +282,32 @@ describe("the archive status", () => {
     })
   )
 
-  it.effect("waits for stale and not parsed dates, not for failed ones", () =>
-    Effect.gen(function* () {
-      const { state, waiting } = yield* status({
-        kinds: {
-          ...CURRENT.kinds,
-          "above-5": kind(undefined, ["parsed", "stale", "not-parsed"]),
-          "above-1": kind(undefined, ["failed"]),
-          "investor-type": kind(undefined, ["stale"]),
-        },
+  it.effect(
+    "waits for stale and not parsed dates, not for failed or missing ones",
+    () =>
+      Effect.gen(function* () {
+        const { state, waiting } = yield* status({
+          kinds: {
+            ...CURRENT.kinds,
+            "above-5": kind(undefined, [
+              "parsed",
+              "stale",
+              "not-parsed",
+              "missing",
+            ]),
+            "above-1": kind(undefined, ["failed", "missing"]),
+            "investor-type": kind(undefined, ["stale"]),
+          },
+        })
+        assert.strictEqual(state, "waiting")
+        assert.deepStrictEqual(waiting, {
+          inProgress: [],
+          toParse: [
+            { kind: "above-5", dates: 2 },
+            { kind: "investor-type", dates: 1 },
+          ],
+        })
       })
-      assert.strictEqual(state, "waiting")
-      assert.deepStrictEqual(waiting, {
-        inProgress: [],
-        toParse: [
-          { kind: "above-5", dates: 2 },
-          { kind: "investor-type", dates: 1 },
-        ],
-      })
-    })
   )
 
   it.effect("needs attention before it waits, and says both", () =>

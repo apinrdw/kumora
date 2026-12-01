@@ -1,7 +1,12 @@
 import type { SQLInputValue } from "node:sqlite"
 
 import { assert, describe, it } from "@effect/vitest"
-import { Conflict, STEP_RESULT_BYTES, Unauthorized } from "@workspace/server"
+import {
+  Conflict,
+  NotFound,
+  STEP_RESULT_BYTES,
+  Unauthorized,
+} from "@workspace/server"
 import { Effect, Layer, Logger, References } from "effect"
 import { TestClock } from "effect/testing"
 
@@ -12,6 +17,7 @@ import {
   parseInvestorTypeNow,
   runArchiveNow,
   shareholdingArchivePage,
+  shareholdingRun,
 } from "@/server/admin/shareholding"
 import type { Mail } from "@/server/auth/mailer"
 import { ArchiveDb } from "@/server/archive/archive-db"
@@ -26,6 +32,7 @@ import { ClassificationParseWorkflow } from "@/server/shareholding/classificatio
 import { InvestorTypeParseWorkflow } from "@/server/shareholding/investor-type-parse"
 import { recordKey, reportKey } from "@/server/shareholding/keys"
 import type { ReportKind } from "@/server/shareholding/listing"
+import type { LoggedRunKey } from "@/server/shareholding/logged-runs"
 import { shareholdingIndex } from "@/server/shareholding/report-index"
 import {
   type ArchiveRunResult,
@@ -1189,4 +1196,199 @@ describe("Parse now on the above-5% parse run", () => {
       }).pipe(Effect.provide(layer))
     }
   )
+})
+
+describe("opening a run of the day log", () => {
+  const PARTIAL: ArchiveRunResult = {
+    ...RUNNING,
+    id: RunId.make("cron-2026-11-12T13"),
+    startedAt: "2026-11-12T13:00:00.000Z",
+    finishedAt: "2026-11-12T13:06:40.000Z",
+    outcome: "partial",
+    reportsAdded: 1,
+    reportsChecked: 147,
+    notStored: ["https://www.idx.co.id/Media/x7qp21ab/lima-persen.xlsx"],
+    other: [
+      {
+        sourceUrl: "https://www.idx.co.id/Media/k2m9/lain.xlsx",
+        description: "Laporan Kepemilikan Lainnya",
+      },
+    ],
+  }
+  const PARSED: ParseRunResult = {
+    ...finishedParse("2026-10-31"),
+    id: RunId.make("cron-2026-11-12"),
+    startedAt: "2026-11-12T14:00:00.000Z",
+    finishedAt: "2026-11-12T14:01:00.000Z",
+  }
+
+  it.effect("sends a visitor with no session to sign-in", () => {
+    const { layer, db } = archive()
+    seedRun(db, SHAREHOLDING_ARCHIVE, PARTIAL)
+    return Effect.gen(function* () {
+      const error = yield* Effect.flip(
+        shareholdingRun(headers(), { kind: "archive", id: PARTIAL.id })
+      )
+      assert.deepStrictEqual(
+        error,
+        new Unauthorized({
+          redirectTo: "/sign-in?redirect=%2Fadmin%2Fshareholding",
+        })
+      )
+    }).pipe(Effect.provide(layer))
+  })
+
+  it.effect("answers not found to a member, with no word of the run", () => {
+    const { layer, mails, db } = archive()
+    seedRun(db, SHAREHOLDING_ARCHIVE, PARTIAL)
+    return Effect.gen(function* () {
+      const cookie = yield* verified(mails)("ayu@example.com", "Ayu")
+      const error = yield* Effect.flip(
+        shareholdingRun(headers(cookie), { kind: "archive", id: PARTIAL.id })
+      )
+      assert.deepStrictEqual(error, new NotFound({ message: "" }))
+    }).pipe(Effect.provide(layer))
+  })
+
+  it.effect("gives an archive run's whole record, the last run or not", () => {
+    const { layer, mails, db } = archive()
+    seedRun(db, SHAREHOLDING_ARCHIVE, PARTIAL)
+    seedLatest(db, { ...RUNNING, outcome: "complete" })
+    return Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse("2026-11-14T14:00:00.000Z"))
+      const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+      assert.deepStrictEqual(
+        yield* shareholdingRun(headers(cookie), {
+          kind: "archive",
+          id: PARTIAL.id,
+        }),
+        {
+          kind: "archive",
+          run: { result: PARTIAL, inProgress: false, workflowStatus: null },
+          now: "2026-11-14T14:00:00.000Z",
+        }
+      )
+    }).pipe(Effect.provide(layer))
+  })
+
+  it.effect("gives each parse kind's own run, though they share an id", () => {
+    const { layer, mails, db } = archive()
+    for (const [index, kind] of PARSE_KINDS.entries()) {
+      const record: ParseRunResult = { ...PARSED, monthsParsed: index + 1 }
+      seedRun(db, shareholdingParse(kind), record)
+    }
+    return Effect.gen(function* () {
+      const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+      for (const [index, kind] of PARSE_KINDS.entries()) {
+        const opened = yield* shareholdingRun(headers(cookie), {
+          kind: `parse-${kind}`,
+          id: PARSED.id,
+        })
+        assert.strictEqual(opened.kind, `parse-${kind}`)
+        assert.deepStrictEqual(opened.run.result, {
+          ...PARSED,
+          monthsParsed: index + 1,
+        })
+      }
+    }).pipe(Effect.provide(layer))
+  })
+
+  // ADR 0052 keeps the old fields optional.
+  it.effect("gives a record written while archive runs parsed", () => {
+    const { layer, mails, db } = archive()
+    const old: ArchiveRunResult = {
+      ...PARTIAL,
+      monthsParsed: 3,
+      parseFailures: [{ date: "2026-10-30", message: "No header row" }],
+    }
+    seedRun(db, SHAREHOLDING_ARCHIVE, old)
+    return Effect.gen(function* () {
+      const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+      const opened = yield* shareholdingRun(headers(cookie), {
+        kind: "archive",
+        id: old.id,
+      })
+      assert.deepStrictEqual(opened.run.result, old)
+    }).pipe(Effect.provide(layer))
+  })
+
+  it.effect("judges a run by its kind's Workflow, as the last run is", () => {
+    const { layer, mails, db, workflow, above5Workflow } = archive()
+    const running: ParseRunResult = {
+      ...PARSED,
+      id: RunId.make("cron-2026-11-14"),
+      startedAt: "2026-11-14T14:00:00.000Z",
+      finishedAt: null,
+      outcome: "running",
+    }
+    seedRun(db, shareholdingParse("above-5"), running)
+    seedLatest(db, RUNNING)
+    runningInstance(workflow, RUNNING.id)
+    runningInstance(above5Workflow, running.id)
+    return Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse("2026-11-14T15:00:00.000Z"))
+      const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+      const open = (kind: LoggedRunKey["kind"], id: RunId) =>
+        shareholdingRun(headers(cookie), { kind, id })
+      assert.deepInclude((yield* open("parse-above-5", running.id)).run, {
+        inProgress: true,
+        workflowStatus: "running",
+      })
+      assert.deepInclude((yield* open("archive", RUNNING.id)).run, {
+        inProgress: true,
+        workflowStatus: "running",
+      })
+      const instance = above5Workflow.instances.get(running.id)
+      assert.isDefined(instance)
+      instance.status = "errored"
+      instance.error = "Worker exceeded CPU time"
+      const ended = yield* open("parse-above-5", running.id)
+      assert.isFalse(ended.run.inProgress)
+      assert.deepInclude(ended.run.result, {
+        outcome: "failed",
+        finishedAt: null,
+        error: "Worker exceeded CPU time",
+      })
+    }).pipe(Effect.provide(layer))
+  })
+
+  it.effect("answers not found for a run its kind has no record of", () => {
+    const { layer, mails, db } = archive()
+    seedRun(db, SHAREHOLDING_ARCHIVE, PARTIAL)
+    return Effect.gen(function* () {
+      const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+      for (const key of [
+        { kind: "archive", id: RunId.make("cron-2026-11-01T13") },
+        // Another kind's id.
+        { kind: "parse-above-1", id: PARTIAL.id },
+      ] as const)
+        assert.strictEqual(
+          (yield* Effect.flip(shareholdingRun(headers(cookie), key)))._tag,
+          "NotFound"
+        )
+    }).pipe(Effect.provide(layer))
+  })
+
+  it.effect("answers a conflict while its kind's runs are importing", () => {
+    const { layer, mails, bucket } = archive()
+    for (let run = 0; run < 250; run++) {
+      const at = Date.parse("2026-11-01T00:00:00.000Z") + run * 60_000
+      const record = { ...PARTIAL, id: RunId.make(`admin-${at}`) }
+      bucket.objects.set(`runs/${record.id}.json`, {
+        body: JSON.stringify(record),
+        contentType: "application/json",
+        customMetadata: {},
+      })
+    }
+    return Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse("2026-11-14T14:00:00.000Z"))
+      const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+      assert.strictEqual(
+        (yield* Effect.flip(
+          shareholdingRun(headers(cookie), { kind: "archive", id: PARTIAL.id })
+        ))._tag,
+        "Conflict"
+      )
+    }).pipe(Effect.provide(layer))
+  })
 })

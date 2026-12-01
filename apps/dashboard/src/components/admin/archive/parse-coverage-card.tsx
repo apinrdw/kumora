@@ -5,6 +5,7 @@ import type { ReactNode } from "react"
 
 import { ArchiveCard } from "@/components/admin/archive/archive-card"
 import { Nothing } from "@/components/admin/archive/archive-table"
+import { Detail, DetailList } from "@/components/admin/archive/detail-list"
 import {
   DayGrid,
   MarkLegend,
@@ -61,15 +62,6 @@ const STALE_CAUSE = {
 const shortSha = Effect.fnUntraced(function* (sha256: string) {
   return sha256.slice(0, 12)
 })
-
-function Detail({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <>
-      <dt className="text-secondary-text">{label}</dt>
-      <dd className="min-w-0 break-words">{children}</dd>
-    </>
-  )
-}
 
 function MissingDetails({ deadline }: MissingReport) {
   return (
@@ -166,13 +158,13 @@ function CellDetail({
           {PARSE_COVERAGE_STATE[cell.state].label}
         </span>
       </h4>
-      <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-1">
+      <DetailList>
         {cell.state === "missing" ? (
           <MissingDetails {...cell} />
         ) : (
           <HeldDetails {...cell} />
         )}
-      </dl>
+      </DetailList>
     </section>
   )
 }
