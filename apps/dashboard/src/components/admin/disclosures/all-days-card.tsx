@@ -1,5 +1,5 @@
-// Every disclosure day of the Disclosures page: each month a small calendar
-// of marks, newest year first, that opens its days, and a day its detail
+// Every disclosure day of the Disclosures page: a row per year, newest
+// first, with a cell per month that opens its days, and a day its detail
 // (spec apinrdw/kumora#854, "Days").
 import { Toggle, ToggleGroup } from "@ui-sdk/react/toggle"
 import type { WibDate } from "@workspace/relay"
@@ -15,6 +15,7 @@ import {
   type DisclosureMonth,
   type DisclosureYear,
   disclosureYears,
+  MONTH_ABBRS,
 } from "@/lib/disclosure-days"
 import { count } from "@/lib/format"
 import type { DisclosureCoverage } from "@/server/disclosures/coverage"
@@ -26,13 +27,36 @@ export type { ReadDisclosureDay } from "./day-detail"
 
 const WEEKDAYS = ["M", "T", "W", "T", "F", "S", "S"]
 
-// A month as a button: its name, how many of its older days aren't complete
-// once some are, and a mark per day in weeks from Monday.
+// The columns a year's row shares with the month names over them: the year,
+// then 12 months. Narrower, 4 months a line under the year.
+const YEAR_COLUMNS =
+  "grid grid-cols-[minmax(0,1fr)] gap-x-3 gap-y-1.5 @min-[40rem]:grid-cols-[3.5rem_minmax(0,1fr)]"
+const MONTH_COLUMNS = "grid grid-cols-4 gap-1 @min-[40rem]:grid-cols-12"
+
+// The month names over the 12 columns; each cell's own label names it.
+function MonthLabels() {
+  return (
+    <div aria-hidden className={cn(YEAR_COLUMNS, "hidden @min-[40rem]:grid")}>
+      <span />
+      <span
+        className={cn(
+          MONTH_COLUMNS,
+          "text-center text-xs leading-4 text-muted-foreground"
+        )}
+      >
+        {MONTH_ABBRS.map((abbr) => (
+          <span key={abbr}>{abbr}</span>
+        ))}
+      </span>
+    </div>
+  )
+}
+
+// A month as a button, marked by its worst day, with its days complete.
 function MonthButton({ month }: { month: DisclosureMonth }) {
-  // Its column at 3, 6 and 12 months a row, its own in every year.
+  // Its column at 4 and 12 months a line, its own in every year.
   const columns = {
-    "--at-3": ((month.number - 1) % 3) + 1,
-    "--at-6": ((month.number - 1) % 6) + 1,
+    "--at-4": ((month.number - 1) % 4) + 1,
     "--at-12": month.number,
   } as CSSProperties
   return (
@@ -41,35 +65,19 @@ function MonthButton({ month }: { month: DisclosureMonth }) {
       aria-label={`${month.name}: ${month.counts}`}
       style={columns}
       className={cn(
-        "col-start-(--at-3) flex h-auto min-w-0 flex-col items-stretch justify-start gap-1 rounded-sm border border-transparent bg-transparent p-1 text-left font-normal @min-[38rem]:col-start-(--at-6) @min-[68rem]:col-start-(--at-12)",
+        "col-start-(--at-4) flex h-11 min-w-0 flex-col items-center justify-center gap-1 rounded-xs border px-0.5 py-0 text-xs leading-4 font-normal text-foreground @min-[40rem]:col-start-(--at-12) @min-[56rem]:flex-row @min-[56rem]:gap-1.5",
+        DAY_STATE[month.worst].cell,
         "hover:bg-elevated data-pressed:bg-selected data-pressed:border-primary",
         kFocus
       )}
     >
-      <span className="text-secondary-text flex justify-between gap-1 text-xs leading-4">
-        {month.abbr}{" "}
-        {month.incomplete > 0 && (
-          <span className="num text-warning font-semibold">
-            {month.incomplete}
-          </span>
-        )}
-      </span>
-      <span aria-hidden className="grid grid-cols-7 gap-[2px]">
-        {month.days.map((day, index) => {
-          const style =
-            index === 0 ? { gridColumnStart: month.offset + 1 } : undefined
-          return day === null ? (
-            <span key={index} style={style} />
-          ) : (
-            <DayMark
-              key={index}
-              state={day.state}
-              className="aspect-square"
-              style={style}
-            />
-          )
-        })}
-      </span>
+      <span className="flex items-center gap-1.5">
+        <DayMark state={month.worst} className="size-3 shrink-0" />
+        <span className="text-secondary-text @min-[40rem]:hidden">
+          {month.abbr}
+        </span>
+      </span>{" "}
+      <span className="num">{month.figures}</span>
     </Toggle>
   )
 }
@@ -102,7 +110,7 @@ function MonthDays({
   return (
     <section
       aria-labelledby={id}
-      className="bg-canvas/55 flex flex-col gap-3 rounded-sm border border-border p-3"
+      className="bg-canvas/55 flex flex-col gap-3 rounded-sm border border-border p-3 @min-[40rem]:mb-3"
     >
       <h4 id={id} className="text-[15px] leading-[22px] font-semibold">
         {month.name}
@@ -183,8 +191,8 @@ function YearMonths({
   const opened = months.find(({ month }) => month === open)
   return (
     <section aria-labelledby={id} className="flex flex-col gap-3">
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-x-3 gap-y-1.5 @min-[38rem]:grid-cols-[3.5rem_minmax(0,1fr)]">
-        <div className="flex items-baseline gap-2 @min-[38rem]:flex-col @min-[38rem]:gap-0 @min-[38rem]:pt-1">
+      <div className={cn(YEAR_COLUMNS, "items-center")}>
+        <div className="flex items-baseline gap-2 @min-[40rem]:flex-col @min-[40rem]:gap-0">
           <h3 id={id} className="num text-sm leading-4 font-semibold">
             {year}
           </h3>
@@ -202,7 +210,7 @@ function YearMonths({
           aria-label={`Months of ${year}`}
           value={opened === undefined ? [] : [opened.month]}
           onValueChange={([next]) => onOpen(next)}
-          className="grid w-full grid-cols-3 items-start gap-1 border-0 bg-transparent p-0 @min-[38rem]:grid-cols-6 @min-[38rem]:gap-2 @min-[68rem]:grid-cols-12"
+          className={cn(MONTH_COLUMNS, "w-full border-0 bg-transparent p-0")}
         >
           {months.map((month) => (
             <MonthButton key={month.month} month={month} />
@@ -257,17 +265,20 @@ export function DisclosureAllDaysCard({
         {recent > 0 && `${recent} recent, `}
         {incomplete} incomplete, {notListed} not yet listed.
       </p>
-      <div className="@container flex flex-col gap-5">
-        {Effect.runSync(disclosureYears(coverage)).map((year) => (
-          <YearMonths
-            key={year.year}
-            year={year}
-            open={open}
-            onOpen={setOpen}
-            readAt={readAt}
-            readDay={readDay}
-          />
-        ))}
+      <div className="@container">
+        <div className="flex flex-col gap-4 @min-[40rem]:gap-2">
+          <MonthLabels />
+          {Effect.runSync(disclosureYears(coverage)).map((year) => (
+            <YearMonths
+              key={year.year}
+              year={year}
+              open={open}
+              onOpen={setOpen}
+              readAt={readAt}
+              readDay={readDay}
+            />
+          ))}
+        </div>
       </div>
     </ArchiveCard>
   )

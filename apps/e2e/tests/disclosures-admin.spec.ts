@@ -337,6 +337,12 @@ test.describe("an admin's disclosure days", () => {
     await expect(
       card.getByRole("region", { name: "2023", exact: true })
     ).toContainText("1 of 182 days complete")
+    // Its cell is marked by its worst day, with its days complete.
+    await expect(july).toContainText("1/29")
+    await expect(july.locator("[data-state]")).toHaveAttribute(
+      "data-state",
+      "incomplete"
+    )
     // Its days open under its year.
     const days = card
       .getByRole("region", { name: "2023", exact: true })
@@ -372,6 +378,55 @@ test.describe("an admin's disclosure days", () => {
 
     await july.click()
     await expect(days).toHaveCount(0)
+  })
+
+  test("the arrow keys move between a year's months, and Enter and Space open and close one", async ({
+    page,
+  }) => {
+    const card = await openDays(page)
+    const july = card.getByRole("button", { name: /^July 2023:/ })
+    const august = card.getByRole("button", { name: /^August 2023:/ })
+    const opened = (name: string) =>
+      card.getByRole("region", { name, exact: true })
+    await july.focus()
+    await page.keyboard.press("ArrowRight")
+    await expect(august).toBeFocused()
+    // Moving opens nothing.
+    await expect(opened("July 2023")).toBeVisible()
+    await page.keyboard.press("Enter")
+    await expect(opened("August 2023")).toBeVisible()
+    await expect(opened("July 2023")).toHaveCount(0)
+    await expect(august).toBeFocused()
+    await page.keyboard.press("Space")
+    await expect(opened("August 2023")).toHaveCount(0)
+    await page.keyboard.press("End")
+    await expect(
+      card.getByRole("button", { name: /^December 2023:/ })
+    ).toBeFocused()
+    await page.keyboard.press("Home")
+    await expect(july).toBeFocused()
+    // A year is one tab stop.
+    await page.keyboard.press("Shift+Tab")
+    await expect(
+      card
+        .getByRole("group", { name: "Months of 2024" })
+        .getByRole("button")
+        .and(page.locator(":focus"))
+    ).toHaveCount(1)
+  })
+
+  test("an open month and day stay open through a resize", async ({ page }) => {
+    const card = await openDays(page)
+    const day = card.getByRole("button", { name: /^4 July 2023/ })
+    await day.click()
+    for (const width of [390, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 844 })
+      await expect(day).toHaveAttribute("aria-pressed", "true")
+      await expect(
+        card.getByRole("region", { name: "4 July 2023", exact: true })
+      ).toBeVisible()
+      await expect(day).toBeFocused()
+    }
   })
 
   const recentCard = (page: Page) =>
@@ -483,8 +538,8 @@ test.describe("an admin's disclosure days", () => {
 
   for (const { width, height, perRow } of [
     { width: 1440, height: 900, perRow: 12 },
-    { width: 1024, height: 768, perRow: 6 },
-    { width: 390, height: 844, perRow: 3 },
+    { width: 1024, height: 768, perRow: 12 },
+    { width: 390, height: 844, perRow: 4 },
   ])
     test(`nothing scrolls sideways at ${width}px, with targets of 24px`, async ({
       page,
@@ -525,6 +580,10 @@ test.describe("an admin's disclosure days", () => {
       expect(across.size).toBe(perRow)
       expect(await left(/^January 2024:/)).toBe(january)
       expect(await left(/^July 2023:/)).toBe(await left(/^July 2024:/))
+      // Its name shows in the cell on a phone, else over the column.
+      await expect(
+        card.getByRole("button", { name: /^July 2023:/ }).getByText("Jul")
+      ).toBeVisible({ visible: perRow === 4 })
     })
 })
 
