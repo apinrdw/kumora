@@ -394,6 +394,7 @@ describe("starting a run by hand", () => {
           runIdAt,
           result: ArchiveRunResult,
           summary: RunSummary,
+          summaryCounts: { notStoredCount: "notStored" },
           readersPastRetention: {},
           running: (run) =>
             Effect.map(runningResult(run), (record) => ({

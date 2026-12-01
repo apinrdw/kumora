@@ -1,7 +1,7 @@
 // The shareholding archive's admin page, /admin/shareholding: the last archive
 // run and Run now, the last parse run of each kind (parse-runs.ts) with its
 // Parse now, the classification, investor-type and above-5% parse coverage, the recent
-// runs and the archive totals (spec apinrdw/kumora#303, "The admin page",
+// runs of every kind and the archive totals (spec apinrdw/kumora#303, "The admin page",
 // #402, "Admin", #458, #479, "Admin", and #673, "Admin").
 import { Conflict } from "@workspace/server"
 import { DateTime, Effect } from "effect"
@@ -21,6 +21,7 @@ import { classificationParseRuns } from "@/server/shareholding/classification-pa
 import { investorTypeParseRuns } from "@/server/shareholding/investor-type-parse"
 import { lastRun, recentRuns, startRun } from "@/server/shareholding/runs"
 import { archiveTotals } from "@/server/shareholding/totals"
+import { loggedRuns } from "@/server/shareholding/logged-runs"
 import { runIdAt } from "@/server/shareholding/run-result"
 import { nextParseRun, nextScheduledRun } from "@/server/shareholding/schedule"
 
@@ -47,6 +48,10 @@ export const shareholdingArchivePage = Effect.fn("shareholdingArchivePage")(
       {
         lastRun,
         recentRuns: recentRuns(now),
+        recentClassificationParseRuns: classificationParseRuns.recent(now),
+        recentInvestorTypeParseRuns: investorTypeParseRuns.recent(now),
+        recentAbove1ParseRuns: above1ParseRuns.recent(now),
+        recentAbove5ParseRuns: above5ParseRuns.recent(now),
         totals: archiveTotals,
         lastClassificationParseRun: classificationParseRuns.last,
         lastInvestorTypeParseRun: investorTypeParseRuns.last,
@@ -72,7 +77,13 @@ export const shareholdingArchivePage = Effect.fn("shareholdingArchivePage")(
         DateTime.toDateUtc(now)
       )).toISOString(),
       now: DateTime.formatIso(now),
-      recentRuns: read.recentRuns,
+      recentRuns: yield* loggedRuns({
+        archive: read.recentRuns,
+        "parse-investor-classification": read.recentClassificationParseRuns,
+        "parse-investor-type": read.recentInvestorTypeParseRuns,
+        "parse-above-1": read.recentAbove1ParseRuns,
+        "parse-above-5": read.recentAbove5ParseRuns,
+      }),
       totals: read.totals,
     }
   }

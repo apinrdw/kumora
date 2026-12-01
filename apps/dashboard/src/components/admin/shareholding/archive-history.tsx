@@ -1,24 +1,10 @@
 import { Effect } from "effect"
 
-import {
-  ArchiveRecentRunsCard,
-  KindTotalsCard,
-} from "@/components/admin/archive/history-cards"
+import { KindTotalsCard } from "@/components/admin/archive/history-cards"
 import type { KColumn } from "@/components/k"
 import { kindPrefix } from "@/server/shareholding/keys"
 import { KIND_LABEL } from "@/server/shareholding/kind"
-import type { RunSummary } from "@/server/shareholding/run-result"
 import type { ArchiveTotals } from "@/server/shareholding/totals"
-
-const COUNT_COLUMNS: ReadonlyArray<KColumn<RunSummary>> = [
-  { key: "reportsAdded", label: "Added", align: "right" },
-  { key: "newVersions", label: "New versions", align: "right" },
-]
-
-/** The runs of the past 30 days, newest first. */
-export function RecentRunsCard({ runs }: { runs: ReadonlyArray<RunSummary> }) {
-  return <ArchiveRecentRunsCard runs={runs} counts={COUNT_COLUMNS} />
-}
 
 type KindRow = ArchiveTotals["kinds"][number] & { readonly prefix: string }
 

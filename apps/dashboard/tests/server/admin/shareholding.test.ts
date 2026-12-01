@@ -284,14 +284,19 @@ describe("the shareholding archive page", () => {
       const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
       const page = yield* shareholdingArchivePage(headers(cookie))
       assert.deepStrictEqual(page.recentRuns, [
-        RunSummary.make({
-          id: finished.id,
-          trigger: "cron",
-          startedAt: "2026-11-14T13:00:00.000Z",
-          outcome: "complete",
-          reportsAdded: 1,
-          newVersions: 0,
-        }),
+        {
+          ...RunSummary.make({
+            id: finished.id,
+            trigger: "cron",
+            startedAt: "2026-11-14T13:00:00.000Z",
+            finishedAt: "2026-11-14T13:01:12.000Z",
+            outcome: "complete",
+            reportsAdded: 1,
+            newVersions: 0,
+            notStoredCount: 0,
+          }),
+          kind: "archive",
+        },
       ])
       assert.deepStrictEqual(page.totals, {
         kinds: [
@@ -411,6 +416,13 @@ describe("the shareholding archive page", () => {
   })
 })
 
+const PARSE_KINDS = [
+  "investor-classification",
+  "investor-type",
+  "above-1",
+  "above-5",
+] as const
+
 const finishedParse = (failedOn: string): ParseRunResult => ({
   id: RunId.make("cron-2026-11-14"),
   trigger: "cron",
@@ -482,8 +494,14 @@ describe("the shareholding archive page's ArchiveDb reads", () => {
           assert.deepStrictEqual(parse.statusReads, [])
         assert.strictEqual(page.lastRun?.result.id, RUNNING.id)
         assert.deepStrictEqual(
-          page.recentRuns.map(({ id }) => id),
-          [RUNNING.id]
+          page.recentRuns.map(({ kind, id }) => [kind, id]),
+          [
+            ["parse-investor-classification", classification.id],
+            ["parse-investor-type", investorType.id],
+            ["parse-above-1", above1.id],
+            ["parse-above-5", above5.id],
+            ["archive", RUNNING.id],
+          ]
         )
         assert.deepStrictEqual(
           page.lastClassificationParseRun?.result,
@@ -508,6 +526,108 @@ describe("the shareholding archive page's ArchiveDb reads", () => {
     }
   )
 
+  it.effect(
+    "lists the archive runs and the parse runs of every kind of the past 30 days, newest first, each cut to its counts",
+    () => {
+      const { layer, mails, db } = archive()
+      const at = (time: string, run: Partial<ParseRunResult> = {}) => ({
+        ...finishedParse("2026-10-31"),
+        id: RunId.make(`cron-${time.slice(0, 10)}`),
+        startedAt: time,
+        finishedAt: time,
+        ...run,
+      })
+      for (const kind of PARSE_KINDS) {
+        seedRun(db, shareholdingParse(kind), at("2026-11-13T14:00:00.000Z"))
+        seedRun(db, shareholdingParse(kind), at("2026-10-15T14:00:00.000Z"))
+      }
+      seedRun(
+        db,
+        shareholdingParse("above-1"),
+        at("2026-11-14T14:00:00.000Z", {
+          parseFailures: [
+            { date: "2026-09-30", message: "No sheet" },
+            { date: "2026-10-31", message: "No sheet" },
+          ],
+          monthsParsed: 3,
+        })
+      )
+      seedLatest(db, {
+        ...RUNNING,
+        startedAt: "2026-11-14T06:00:00.000Z",
+        finishedAt: "2026-11-14T06:01:00.000Z",
+        outcome: "partial",
+        reportsAdded: 1,
+        notStored: ["https://www.idx.co.id/a.xlsx"],
+      })
+      return Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2026-11-14T15:00:00.000Z"))
+        const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+        const { recentRuns } = yield* shareholdingArchivePage(headers(cookie))
+        assert.deepStrictEqual(
+          recentRuns.map(({ kind, startedAt }) => [kind, startedAt]),
+          [
+            ["parse-above-1", "2026-11-14T14:00:00.000Z"],
+            ["archive", "2026-11-14T06:00:00.000Z"],
+            ["parse-investor-classification", "2026-11-13T14:00:00.000Z"],
+            ["parse-investor-type", "2026-11-13T14:00:00.000Z"],
+            ["parse-above-1", "2026-11-13T14:00:00.000Z"],
+            ["parse-above-5", "2026-11-13T14:00:00.000Z"],
+          ]
+        )
+        assert.deepStrictEqual(recentRuns[0], {
+          kind: "parse-above-1",
+          id: RunId.make("cron-2026-11-14"),
+          trigger: "cron",
+          startedAt: "2026-11-14T14:00:00.000Z",
+          finishedAt: "2026-11-14T14:00:00.000Z",
+          outcome: "partial",
+          monthsParsed: 3,
+          parseFailureCount: 2,
+        })
+        assert.deepInclude(recentRuns[1], {
+          reportsAdded: 1,
+          notStoredCount: 1,
+        })
+      }).pipe(Effect.provide(layer))
+    }
+  )
+
+  it.effect(
+    "lists a parse run that ended without recording it as failed, by its own Workflow",
+    () => {
+      const { layer, mails, db, above1Workflow, above5Workflow } = archive()
+      const running: ParseRunResult = {
+        ...finishedParse("2026-10-31"),
+        finishedAt: null,
+        outcome: "running",
+        parseFailures: [],
+      }
+      seedRun(db, shareholdingParse("above-1"), running, { latest: true })
+      seedRun(db, shareholdingParse("above-5"), running, { latest: true })
+      runningInstance(above1Workflow, running.id)
+      const instance = above1Workflow.instances.get(running.id)
+      if (instance !== undefined)
+        above5Workflow.instances.set(running.id, {
+          ...instance,
+          status: "errored",
+        })
+      return Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2026-11-14T15:00:00.000Z"))
+        const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+        const page = yield* shareholdingArchivePage(headers(cookie))
+        assert.deepStrictEqual(
+          page.recentRuns.map(({ kind, outcome }) => [kind, outcome]),
+          [
+            ["parse-above-1", "running"],
+            ["parse-above-5", "failed"],
+          ]
+        )
+        assert.strictEqual(page.lastAbove5ParseRun?.result.outcome, "failed")
+      }).pipe(Effect.provide(layer))
+    }
+  )
+
   it.effect("logs how long each part of an admin's load took", () => {
     const { layer, mails } = archive()
     const lines: Array<Readonly<Record<string, unknown>>> = []
@@ -526,6 +646,10 @@ describe("the shareholding archive page's ArchiveDb reads", () => {
           "archiveDb",
           "lastRun",
           "recentRuns",
+          "recentClassificationParseRuns",
+          "recentInvestorTypeParseRuns",
+          "recentAbove1ParseRuns",
+          "recentAbove5ParseRuns",
           "totals",
           "lastClassificationParseRun",
           "lastInvestorTypeParseRun",
@@ -585,7 +709,7 @@ describe("the shareholding archive page's ArchiveDb reads", () => {
         yield* TestClock.setTime(NOW)
         const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
         const page = yield* shareholdingArchivePage(headers(cookie))
-        assert.lengthOf(page.recentRuns, 30 * 24)
+        assert.lengthOf(page.recentRuns, 30 * 24 + 2 * 2 * 30)
         assert.isAtMost(mostRead, READ_BUDGET)
       }).pipe(
         Effect.provide(

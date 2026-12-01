@@ -2,14 +2,12 @@ import { createFileRoute } from "@tanstack/react-router"
 import { Effect } from "effect"
 import { loadServerFn, runLoader } from "@workspace/server/loader"
 
-import {
-  ArchiveTotalsCard,
-  RecentRunsCard,
-} from "@/components/admin/shareholding/archive-history"
+import { ArchiveTotalsCard } from "@/components/admin/shareholding/archive-history"
 import { ArchiveLedger } from "@/components/admin/archive/archive-card"
 import { ParseCoverageCard } from "@/components/admin/archive/parse-coverage-card"
 import { ParseRunCard } from "@/components/admin/archive/parse-run-card"
 import { LastRunCard } from "@/components/admin/shareholding/last-run-card"
+import { ShareholdingDayLog } from "@/components/admin/shareholding/run-log"
 import { SectorsCard } from "@/components/admin/shareholding/sectors-card"
 import { sectorTableFn } from "@/server/admin/sectors.functions"
 import {
@@ -141,12 +139,8 @@ function ShareholdingPage() {
           },
         ]}
       />
-      {/* Side by side only from 2xl: narrower, half the width clips the
-          totals' key prefixes. */}
-      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 2xl:grid-cols-2">
-        <ArchiveTotalsCard totals={totals} />
-        <RecentRunsCard runs={recentRuns} />
-      </div>
+      <ShareholdingDayLog runs={recentRuns} now={lastRun.now} />
+      <ArchiveTotalsCard totals={totals} />
     </div>
   )
 }
