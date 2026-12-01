@@ -23,8 +23,8 @@ import { seedRunRow } from "./runs"
 export type SeededDisclosureRun = typeof DisclosureRunResult.Encoded
 
 /**
- * Writes the run's row and leaves the last run alone, so it can run beside
- * the specs that make their own run the last.
+ * Writes the run's row and leaves the last run alone, so the status stays
+ * what the test that seeded the last run made it.
  */
 export async function seedDisclosureRun(run: SeededDisclosureRun) {
   seedRunRow("disclosure", "archive", run, { latest: false })

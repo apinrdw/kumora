@@ -418,7 +418,7 @@ One pass that compares IDX's Keterbukaan Informasi list with the disclosure arch
 _Avoid_: Archive run, which is the shareholding archive's; backfill run; sync, scrape
 
 **Disclosure day**:
-The disclosures IDX published on one Jakarta date. A day more than 7 days old is **complete** once every disclosure, version and attachment IDX listed for it is stored or unavailable; runs never list it again.
+The disclosures IDX published on one Jakarta date. A day older than the recent days is **complete** once every disclosure, version and attachment IDX listed for it is stored or unavailable; runs never list it again.
 _Avoid_: Complete, which is a day's broker codes; covered day
 
 **Recent day**:
@@ -438,8 +438,12 @@ The disclosure days older than the recent ones that aren't complete yet, back to
 _Avoid_: Backlog, history sync
 
 **Disclosure status**:
-What the disclosure archive as a whole asks of an admin. **Nothing archived**: it holds no disclosure yet, so it asks for its first run. **Current**: the recent days have nothing waiting and the backfill is done. **Waiting**: the next runs are expected to settle what is left. **Needs attention**: no run has read IDX's lists for an hour (off Production, the last finished run failed), something is stuck, an attachment became unavailable in the last 7 days, or the last finished run skipped a listing entry. Nothing archived outranks the others, and needs attention outranks waiting; a run in progress changes nothing.
+What the disclosure archive as a whole asks of an admin. **Nothing archived**: it holds no disclosure yet, so it asks for its first run. **Current**: the recent days have nothing waiting, the backfill is done and the last finished run did not fail. **Waiting**: the next runs are expected to settle what is left: attachments waiting in the recent days, backfill days left, or a last finished run that failed and needs no attention yet. **Needs attention**: no run has read IDX's lists for an hour (off Production, the last finished run failed), something is stuck, an attachment became unavailable in the last 7 days, or the last finished run skipped a listing entry. Nothing archived outranks the others, and needs attention outranks waiting; a run in progress changes nothing.
 _Avoid_: Archive status, which is the shareholding archive's; health
+
+**Run log**:
+The disclosure runs by WIB day, newest first: the disclosure archive's day log, under the name its page gives it. It differs from a day log in what it shows first and what it folds. It shows the past 7 days, and the rest of the 30 once asked. Today starts open and every earlier day closed; a closed day still shows its runs that are not complete, except a partial run that only spent its budget. An open day, today too, folds its runs that stored nothing and are complete or only spent their budget. Its Not complete filter leaves out the partial runs that only spent their budget, and it lists no run the schedule is still to start.
+_Avoid_: Day log, which is the shareholding archive's; recent runs, history
 
 ### KSEI
 
@@ -480,7 +484,7 @@ What runs, on a schedule or when an admin starts it, such as the archive run, a 
 _Avoid_: Run for the job itself, task
 
 **Day log**:
-The runs of one archive and its parse runs over the past 30 days, by WIB day, newest first. Today shows in full, with the runs the schedule is still to start on Production. An earlier day folds its **quiet runs**, which were complete and recorded no count above 0. Opening a run shows its whole record.
+The runs of the shareholding archive and its parse runs over the past 30 days, by WIB day, newest first. Today shows in full, with the runs the schedule is still to start on Production. An earlier day folds its **quiet runs**, which were complete and recorded no count above 0. Opening a run shows its whole record. The disclosure archive's is its **run log**, which shows and folds otherwise.
 _Avoid_: Recent runs (an archive run's alone), history
 
 ### Holdings

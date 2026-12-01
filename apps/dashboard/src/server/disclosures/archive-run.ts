@@ -116,7 +116,8 @@ const VERSION_CONCURRENCY = 10
 // turn, each its request and body within DOWNLOAD_TIMEOUT, and its three
 // other calls to the stores (stored already, the object there, the index).
 // ~66 minutes.
-// `plan`, `backfill`, `waiting` and `summary` keep the runtime's 10 minutes.
+// `plan`, `backfill`, `waiting`, a `not-stored:` and `summary` keep the
+// runtime's 10 minutes.
 const filesStep = Effect.sync((): StepConfig => ({
   timeout:
     Math.ceil(FILES_PER_STEP / FILE_CONCURRENCY) *

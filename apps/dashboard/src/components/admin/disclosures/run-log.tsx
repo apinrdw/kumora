@@ -42,7 +42,8 @@ import type { DisclosureRunSummary } from "@/server/disclosures/run-result"
 import { DisclosureRunDetail, type ReadDisclosureRun } from "./run-detail"
 import { DisclosureRunOutcome } from "./run-outcome"
 
-/** Reads the runs of the 30 days that aren't on a recent day. */
+/** Reads the 30 days' runs that the page hasn't: `olderDisclosureRuns` in
+ * server/disclosures/runs.ts says which. */
 export type ReadOlderRuns = () => Effect.Effect<
   ReadonlyArray<DisclosureRunSummary>,
   LoaderError

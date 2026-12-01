@@ -842,8 +842,8 @@ test.describe("an admin's disclosure days", () => {
     })
 })
 
-// These seed runs without changing the last run, so they run beside the
-// serial tests above.
+// These seed runs without changing the last run, which stays as the serial
+// tests above left it: the file's tests run in order (see its top).
 test.describe("an admin's disclosure run history", () => {
   test.use({ storageState: ADMIN.storageState })
 
