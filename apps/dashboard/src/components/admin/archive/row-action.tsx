@@ -2,6 +2,10 @@ import type { TablerIcon } from "@tabler/icons-react"
 
 import { RUN_IN_PROGRESS, RunArchiveButton } from "./last-run-card"
 
+// A quiet action has no fill (DESIGN.md, "Buttons"). ui-sdk's default styles
+// give every button one that the ghost variant doesn't reset.
+export const QUIET = "bg-transparent"
+
 /**
  * A job row's quiet action, named for its job, which starts a run with
  * `start`. A run in progress disables it and says so under it.
@@ -27,6 +31,7 @@ export function RowRunAction({
         start={start}
         icon={icon}
         variant="ghost"
+        className={QUIET}
         note={false}
       >
         <RowActionLabel label={label} job={job} />

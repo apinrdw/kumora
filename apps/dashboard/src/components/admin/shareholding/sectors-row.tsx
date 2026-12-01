@@ -23,6 +23,7 @@ import {
 } from "@/components/admin/archive/archive-table"
 import {
   InProgressNote,
+  QUIET,
   RowActionLabel,
 } from "@/components/admin/archive/row-action"
 import { RunFailed } from "@/components/admin/archive/last-run-card"
@@ -104,6 +105,7 @@ function RunSectorsButton() {
       <KButton
         icon={IconPlayerPlay}
         variant="ghost"
+        className={QUIET}
         disabled={!hydrated}
         loading={pending}
         onClick={() => clientRuntime.runFork(run(runNow))}
@@ -134,9 +136,11 @@ export function SectorsRow({
   return (
     <tbody aria-labelledby={id} className={archiveRowGroup}>
       <ArchiveTableRow
-        id={id}
         name={
-          <JobName description="Fills stock_sector from IDX's company profiles">
+          <JobName
+            id={id}
+            description="Fills stock_sector from IDX's company profiles"
+          >
             Sectors
           </JobName>
         }

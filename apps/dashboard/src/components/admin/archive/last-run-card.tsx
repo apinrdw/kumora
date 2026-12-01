@@ -58,6 +58,7 @@ export function RunArchiveButton({
   variant = "primary",
   confirm,
   note = true,
+  className,
   children,
 }: {
   inProgress: boolean
@@ -66,6 +67,7 @@ export function RunArchiveButton({
   variant?: KButtonVariant
   confirm?: RunConfirm
   note?: boolean
+  className?: string
   children: ReactNode
 }) {
   const hydrated = useHydrated()
@@ -98,6 +100,7 @@ export function RunArchiveButton({
         <KButton
           icon={icon}
           variant={variant}
+          className={className}
           disabled={!hydrated || inProgress}
           loading={pending}
           title={inProgress ? RUN_IN_PROGRESS : undefined}

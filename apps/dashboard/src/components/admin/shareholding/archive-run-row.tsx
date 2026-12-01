@@ -124,9 +124,8 @@ export function ArchiveRunRow({
   return (
     <tbody aria-labelledby={id} className={archiveRowGroup}>
       <ArchiveTableRow
-        id={id}
         name={
-          <JobName description="Stores the reports IDX lists">
+          <JobName id={id} description="Stores the reports IDX lists">
             Archive run
           </JobName>
         }

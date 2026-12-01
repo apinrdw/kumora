@@ -40,10 +40,10 @@ import { RowRunAction } from "./row-action"
 
 const COLUMNS = [
   { label: "Kind" },
-  { label: "Newest report", className: "w-[8.5rem]" },
-  { label: "Held", className: "w-[7rem]" },
-  { label: "Parse coverage", className: "w-[15.5rem]" },
-  { label: "Last parse run", className: "w-[10.5rem]" },
+  { label: "Newest report", className: "w-[7.25rem]" },
+  { label: "Held", className: "w-[5.75rem]" },
+  { label: "Parse coverage", className: "w-[14.5rem]" },
+  { label: "Last parse run", className: "w-[9rem]" },
 ] as const satisfies ReadonlyArray<ArchiveColumn>
 
 // Every column, the action's included.
@@ -94,9 +94,8 @@ function KindRow({
       render={<tbody aria-labelledby={id} className={archiveRowGroup} />}
     >
       <ArchiveTableRow
-        id={id}
         name={
-          <h3>
+          <h3 id={id}>
             <CollapsibleTrigger
               className={cn(
                 "group inline-flex min-h-6 items-start gap-2 rounded-xs text-left text-sm leading-[22px] font-semibold",

@@ -58,14 +58,14 @@ export function ArchiveTable({
                 key={label}
                 scope="col"
                 className={cn(
-                  "h-9 px-4 text-left text-xs font-[450] text-muted-foreground",
+                  "h-9 px-3 text-left text-xs font-[450] text-muted-foreground first:pl-4",
                   className
                 )}
               >
                 {label}
               </th>
             ))}
-            <th scope="col" className="w-[9.5rem] px-4">
+            <th scope="col" className="w-[9rem] pr-4 pl-3">
               <span className="sr-only">Action</span>
             </th>
           </tr>
@@ -82,13 +82,11 @@ export const archiveRowGroup =
 
 /** A job's row: its name, its cells, and its action. */
 export function ArchiveTableRow({
-  id,
   name,
   action,
   children,
 }: {
-  // The name cell's id, which names the job's `tbody`.
-  id: string
+  // Its heading names the job's `tbody`.
   name: ReactNode
   action: ReactNode
   children: ReactNode
@@ -96,14 +94,13 @@ export function ArchiveTableRow({
   return (
     <tr className="grid gap-y-2 px-4 py-3 @4xl:table-row">
       <th
-        id={id}
         scope="row"
-        className="min-w-0 text-left align-top font-normal @4xl:px-4 @4xl:py-3"
+        className="min-w-0 text-left align-top font-normal @4xl:py-3 @4xl:pr-3 @4xl:pl-4"
       >
         {name}
       </th>
       {children}
-      <td className="flex justify-end align-top @4xl:table-cell @4xl:px-4 @4xl:py-2">
+      <td className="flex justify-end align-top @4xl:table-cell @4xl:py-2 @4xl:pr-4 @4xl:pl-3">
         {action}
       </td>
     </tr>
@@ -119,7 +116,7 @@ export function ArchiveTableCell({
   children: ReactNode
 }) {
   return (
-    <td className="flex items-baseline justify-between gap-4 text-right align-top @4xl:table-cell @4xl:px-4 @4xl:py-3 @4xl:text-left">
+    <td className="flex items-baseline justify-between gap-4 text-right align-top @4xl:table-cell @4xl:px-3 @4xl:py-3 @4xl:text-left">
       <span className="shrink-0 text-muted-foreground @4xl:hidden">
         {label}
       </span>
