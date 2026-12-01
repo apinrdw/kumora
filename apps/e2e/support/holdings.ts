@@ -228,8 +228,8 @@ const ABOVE_1_TABLES = [
 ]
 
 /**
- * Replaces every parsed above-1% month with `months`, and drops Holder
- * moves' lines derived from the months before, which the next above-1%
+ * Replaces every parsed above-1% month with `months`, and drops Investor
+ * Tides' lines derived from the months before, which the next above-1%
  * parse run derives again.
  */
 export function seedAbove1Months(months: SeededAbove1Months) {
@@ -314,7 +314,7 @@ const ABOVE_5_TABLES = [
 ]
 
 /**
- * Replaces every parsed above-5% day with `days`, and drops Holder moves'
+ * Replaces every parsed above-5% day with `days`, and drops Investor Tides'
  * lines derived from the days before, which the next above-5% parse run
  * derives again.
  */

@@ -1,7 +1,7 @@
-// Holder moves' Daily lines, derived from the parsed above-5% days
+// Investor Tides' Daily lines, derived from the parsed above-5% days
 // (holdings-migrations/0011_above_5_move.sql) by derived-moves.ts: the
 // above-5% parse run, after parsing its days, derives each day whose basis
-// changed, so the Holder moves page reads one day's lines (holder-moves.ts).
+// changed, so the Investor Tides page reads one day's lines (investor-tides.ts).
 // A day's lines are each moving stock's Daily holders movers on it
 // (lib/daily-holders.ts), the same view model the stock page runs, from the
 // stock's days the page reads up to it (holders-window.ts). Spec

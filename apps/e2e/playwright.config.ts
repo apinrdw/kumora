@@ -13,8 +13,8 @@ import {
 } from "./support/projects"
 import {
   COLD_DAY_SPEC,
-  HOLDER_MAP_SPEC,
-  HOLDER_MOVES_SPEC,
+  INVESTOR_HARBOR_SPEC,
+  INVESTOR_TIDES_SPEC,
   pickedFiles,
   RELAY_LOAD_SPEC,
   REPAINT_BENCH_SPEC,
@@ -53,8 +53,8 @@ const projects = [
     testIgnore: [
       TRADING_DAY_SPECS,
       COLD_DAY_SPEC,
-      HOLDER_MOVES_SPEC,
-      HOLDER_MAP_SPEC,
+      INVESTOR_TIDES_SPEC,
+      INVESTOR_HARBOR_SPEC,
       RELAY_LOAD_SPEC,
       REPAINT_BENCH_SPEC,
       ...recorded.chromium,
@@ -96,7 +96,7 @@ const projects = [
     ...(recorded.coldDay ? { use: { video } } : {}),
   },
   // Named `-setup` so a run of part of the suite keeps it (support/projects.ts).
-  // Parses the fixtures the Holder moves and Holder map specs read, once and
+  // Parses the fixtures the Investor Tides and Investor Harbor specs read, once and
   // before either, so `-g` on one of their tests still finds them. It runs
   // after every chromium spec too: it parses into the one HoldingsDb with
   // Parse now, which the shareholding admin spec expects no run of yet, and
@@ -107,16 +107,16 @@ const projects = [
     testMatch: /holdings\.setup\.ts$/,
   },
   {
-    name: "holder-moves",
+    name: "investor-tides",
     dependencies: ["setup", ...afterChromium, "holdings-setup"],
-    testMatch: HOLDER_MOVES_SPEC,
-    ...(recorded.holderMoves ? { use: { video } } : {}),
+    testMatch: INVESTOR_TIDES_SPEC,
+    ...(recorded.investorTides ? { use: { video } } : {}),
   },
   {
-    name: "holder-map",
+    name: "investor-harbor",
     dependencies: ["setup", ...afterChromium, "holdings-setup"],
-    testMatch: HOLDER_MAP_SPEC,
-    ...(recorded.holderMap ? { use: { video } } : {}),
+    testMatch: INVESTOR_HARBOR_SPEC,
+    ...(recorded.investorHarbor ? { use: { video } } : {}),
   },
 ]
 

@@ -1,0 +1,404 @@
+// Investor Harbor's graph (spec apinrdw/kumora#733, "Rendering";
+// apinrdw/kumora#735, apinrdw/kumora#770): the view model's nodes and links,
+// laid out in a web worker and drawn as one SVG (map-drawing.tsx) in the
+// viewport its frame pans and zooms (map-canvas.ts). A click on a node
+// refocuses the map on it.
+import { IconFocusCentered, IconMinus, IconPlus } from "@tabler/icons-react"
+import { Effect } from "effect"
+import {
+  type ComponentProps,
+  type RefObject,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react"
+
+import { usePart } from "@ui-sdk/react/primitive"
+import { Toolbar, ToolbarButton } from "@ui-sdk/react/toolbar"
+import { Tooltip, TooltipContent } from "@ui-sdk/react/tooltip"
+import { cn } from "@workspace/ui/lib/utils"
+
+import { KButton } from "@/components/k/button"
+import { kTooltip } from "@/components/k/styles"
+import { useMedia } from "@/components/use-media"
+import type { InvestorHarborView } from "@/lib/investor-harbor"
+import { type Filter, shownNodes } from "@/lib/investor-harbor-filters"
+import type { MapNode, Refocus } from "@/lib/investor-harbor-graph"
+import { fitExtent, type Layout } from "@/lib/investor-harbor-layout"
+
+import { Legend, legendSize, OVER_CLASSES } from "./legend"
+import { MapDrawing } from "./map-drawing"
+import type { Place } from "./map-paint"
+import { mapScene, type Scene } from "./map-scene"
+import { PHONE } from "./phone"
+import { useInvestorHarborLayout } from "./use-investor-harbor-layout"
+import { OVER_TOP, useMapCanvas } from "./use-map-canvas"
+
+type Focus = NonNullable<InvestorHarborView["focus"]>
+
+// A zoom button's step.
+const BUTTON_ZOOM = 1.5
+
+// A disabled toolbar button keeps its focus, with aria-disabled.
+const TOOL = "aria-disabled:pointer-events-none aria-disabled:opacity-50"
+
+// The map's size in px, as laid out.
+function useSize(element: RefObject<HTMLDivElement | null>) {
+  const [size, setSize] = useState<{ width: number; height: number }>()
+  useEffect(() => {
+    const current = element.current
+    if (current === null) return
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry === undefined) return
+      const { width, height } = entry.contentRect
+      setSize({ width, height })
+    })
+    observer.observe(current)
+    return () => observer.disconnect()
+  }, [element])
+  return size
+}
+
+const counted = (count: number, one: string, many: string) =>
+  Effect.succeed(`${count} ${count === 1 ? one : many}`)
+
+// What each focus's hops are: its first hop's, and the hop beyond's.
+const HOPS: Record<
+  Focus["kind"],
+  readonly ["holder" | "stock", "holder" | "stock"]
+> = {
+  stock: ["holder", "stock"],
+  holder: ["stock", "holder"],
+  custodian: ["holder", "stock"],
+}
+
+// The map's name: what it is of, and of what it shows its first hop's holdings,
+// its Off list, and the hop beyond: a custodian focus's holders, then the
+// stocks it holds for them.
+const mapLabel = Effect.fnUntraced(function* (
+  focus: Focus,
+  shown: ReadonlyArray<MapNode>
+) {
+  const [near, far] = HOPS[focus.kind]
+  const drawn = shown.filter((node) => !node.focus && !node.offList)
+  const first = drawn.filter(({ kind }) => kind === near).length
+  const beyond = drawn.filter(({ kind }) => kind === far).length
+  const offList = shown.filter((node) => node.offList).length
+  return [
+    `Investor Harbor of ${focus.title}: `,
+    yield* counted(first, near, `${near}s`),
+    offList === 0 ? "" : ` and ${offList} Off list`,
+    beyond === 0
+      ? ""
+      : focus.kind === "custodian"
+        ? `, in ${yield* counted(beyond, "stock", "stocks")}`
+        : `, ${yield* counted(beyond, `other ${far}`, `other ${far}s`)} a hop beyond`,
+    ". The side panel lists each.",
+  ].join("")
+})
+
+// What the map shows with its filters as set: its nodes; the extent fit to
+// view, theirs, so a filter refits the map and keeps its layout, and the same
+// over the places a reader dragged them to; and the searched node while shown,
+// so one a filter hid since is neither labelled nor named.
+function useShown(
+  graph: Focus["graph"],
+  layout: Layout | undefined,
+  hidden: ReadonlySet<Filter>,
+  searched: string | undefined
+) {
+  const shown = useMemo(
+    () => Effect.runSync(shownNodes(graph, hidden)),
+    [graph, hidden]
+  )
+  const extent = useMemo(
+    () => layout && Effect.runSync(fitExtent(layout, shown)),
+    [layout, shown]
+  )
+  const extentOver = (moved: ReadonlyMap<string, Place>) =>
+    layout && Effect.runSync(fitExtent(layout, shown, moved))
+  return {
+    nodes: shown,
+    extent,
+    extentOver,
+    searchedNode: shown.find(({ id }) => id === searched),
+  }
+}
+
+// Whether the legend is open: until the reader says, unless on a phone.
+function useLegendOpen() {
+  const [chosen, setChosen] = useState<boolean>()
+  const phone = useMedia(PHONE)
+  return [chosen ?? phone === false, setChosen] as const
+}
+
+// What the map draws: the focus, once laid out, and until then the one before
+// it, which takes no click or Enter.
+// Decision: ui-sdk's Canvas behaviours draw Investor Harbor as one SVG
+// (apps/dashboard/docs/adr/0144-ui-sdk-canvas-draws-investor-harbor-as-one-svg.md)
+function usePicture(focus: Focus) {
+  const layout = useInvestorHarborLayout(focus.graph)
+  const [last, setLast] = useState<{ focus: Focus; layout: Layout }>()
+  if (layout === undefined) return { picture: last, busy: true }
+  if (last?.focus === focus && last.layout === layout)
+    return { picture: last, busy: false }
+  const picture = { focus, layout }
+  setLast(picture)
+  return { picture, busy: false }
+}
+
+// Refocuses on the node of `id`, if it opens anything: whether it did.
+const activate = (
+  { nodes }: Focus["graph"],
+  id: string,
+  onRefocus: (refocus: Refocus) => void
+) =>
+  Effect.sync(() => {
+    const node = nodes.find((each) => each.id === id)
+    if (node?.refocus === undefined || node.focus) return false
+    onRefocus(node.refocus)
+    return true
+  })
+
+export type InvestorHarborGraphProps = {
+  focus: Focus
+  // What the legend's entries hide, the same set until one is clicked.
+  hidden: ReadonlySet<Filter>
+  onHide: (filter: Filter, hide: boolean) => void
+  onRefocus: (refocus: Refocus) => void
+  // The node a search highlighted: labelled, and named over the map.
+  searched: string | undefined
+  onClearSearched: () => void
+}
+
+// Fills what holds it.
+export function InvestorHarborGraph({
+  focus,
+  hidden,
+  onHide,
+  onRefocus,
+  searched,
+  onClearSearched,
+}: InvestorHarborGraphProps) {
+  const frame = useRef<HTMLDivElement>(null)
+  const size = useSize(frame)
+  const { picture, busy } = usePicture(focus)
+  const layout = picture?.layout
+  const shown = picture?.focus ?? focus
+  const { graph, legend } = shown
+  const { nodes, extent, extentOver, searchedNode } = useShown(
+    graph,
+    layout,
+    hidden,
+    searched
+  )
+  const scene = useMemo(
+    () => layout && Effect.runSync(mapScene(graph, layout, nodes)),
+    [graph, layout, nodes]
+  )
+  const [open, setOpen] = useLegendOpen()
+  const drawn = size === undefined ? undefined : scene
+  const { canvas, tooltip } = useMapCanvas({
+    map: graph.key,
+    layout,
+    extent,
+    extentOver,
+    hidden,
+    size,
+    legend: Effect.runSync(legendSize(legend, open, size)),
+    scene: drawn,
+    searched: searchedNode?.id,
+    onActivate: busy
+      ? undefined
+      : (id) => Effect.runSync(activate(graph, id, onRefocus)),
+  })
+  const ariaLabel = useMemo(
+    () => Effect.runSync(mapLabel(shown, nodes)),
+    [shown, nodes]
+  )
+  const map = usePart(
+    canvas,
+    "root",
+    {},
+    {
+      ref: frame,
+      className:
+        "relative h-full cursor-grab touch-none overflow-clip select-none active:cursor-grabbing",
+      children: <Drawing scene={drawn} label={ariaLabel} busy={busy} />,
+    },
+    "div"
+  )
+  return (
+    <section
+      aria-labelledby="investor-harbor-graph"
+      className="relative size-full"
+    >
+      <h2 id="investor-harbor-graph" className="sr-only">
+        Map
+      </h2>
+      <ViewButtons canvas={canvas} disabled={!drawn} />
+      {searchedNode !== undefined && (
+        <Searched
+          node={searchedNode}
+          onRefocus={onRefocus}
+          onClear={onClearSearched}
+        />
+      )}
+      <AllHidden but={shown.title} nodes={nodes.length} />
+      {map}
+      <Tooltip controller={tooltip}>
+        <TooltipContent<string>
+          sideOffset={8}
+          className={cn(kTooltip, "pointer-events-none whitespace-pre-line")}
+        >
+          {(state) => state.payload}
+        </TooltipContent>
+      </Tooltip>
+      <Legend
+        entries={legend}
+        focus={shown.kind}
+        hidden={hidden}
+        onHide={onHide}
+        open={open}
+        onOpen={setOpen}
+      />
+    </section>
+  )
+}
+
+// The map, once laid out.
+function Drawing({
+  scene,
+  ...rest
+}: Omit<ComponentProps<typeof MapDrawing>, "scene"> & {
+  scene: Scene | undefined
+}) {
+  if (scene !== undefined) return <MapDrawing scene={scene} {...rest} />
+  return (
+    <p className="flex h-full items-center justify-center text-[13px] text-muted-foreground">
+      Laying out the map…
+    </p>
+  )
+}
+
+// Zoom the map, and fit it.
+function ViewButtons({
+  canvas,
+  disabled,
+}: {
+  canvas: ReturnType<typeof useMapCanvas>["canvas"]
+  disabled: boolean
+}) {
+  return (
+    <Toolbar
+      aria-label="Map view"
+      className="absolute top-3 right-3 z-10 flex gap-1"
+    >
+      <ToolbarButton
+        aria-label="Zoom in"
+        disabled={disabled}
+        onClick={() => canvas.api.goal.zoomBy(BUTTON_ZOOM)}
+        render={
+          <KButton
+            variant="secondary"
+            size="sm"
+            icon={IconPlus}
+            className={TOOL}
+          />
+        }
+      />
+      <ToolbarButton
+        aria-label="Zoom out"
+        disabled={disabled}
+        onClick={() => canvas.api.goal.zoomBy(1 / BUTTON_ZOOM)}
+        render={
+          <KButton
+            variant="secondary"
+            size="sm"
+            icon={IconMinus}
+            className={TOOL}
+          />
+        }
+      />
+      <ToolbarButton
+        aria-label="Fit to view"
+        disabled={disabled}
+        onClick={() => canvas.api.fit()}
+        render={
+          <KButton
+            variant="secondary"
+            size="sm"
+            icon={IconFocusCentered}
+            className={TOOL}
+          />
+        }
+      />
+    </Toolbar>
+  )
+}
+
+// Names the node a search highlighted.
+function Searched({
+  node: { name, refocus },
+  onRefocus,
+  onClear,
+}: {
+  node: MapNode
+  onRefocus: (refocus: Refocus) => void
+  onClear: () => void
+}) {
+  return (
+    <p
+      aria-live="polite"
+      style={{ top: OVER_TOP }}
+      className={cn(
+        OVER_CLASSES,
+        "left-3 flex max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-2 rounded-md border border-border px-3 py-1.5 text-[13px] text-muted-foreground"
+      )}
+    >
+      <span>
+        <span className="font-medium text-foreground">{name}</span> is labelled
+        on the map.
+      </span>
+      {refocus !== undefined && (
+        <KButton
+          variant="secondary"
+          size="sm"
+          onClick={() => onRefocus(refocus)}
+        >
+          Focus it
+        </KButton>
+      )}
+      <KButton variant="ghost" size="sm" onClick={onClear}>
+        Clear
+      </KButton>
+    </p>
+  )
+}
+
+// Says that the legend hides every node `but` one; always there, so that a
+// screen reader hears it.
+function AllHidden({
+  but,
+  nodes,
+}: {
+  but: string
+  // How many the map shows.
+  nodes: number
+}) {
+  return (
+    <div
+      role="status"
+      style={{ top: OVER_TOP }}
+      className={cn(OVER_CLASSES, "left-3 max-w-[calc(100%-1.5rem)]")}
+    >
+      {nodes === 1 && (
+        <p className="rounded-md border border-border px-3 py-1.5 text-[13px] text-muted-foreground">
+          The legend hides every node but{" "}
+          <span className="font-medium text-foreground">{but}</span>.
+        </p>
+      )}
+    </div>
+  )
+}

@@ -2,7 +2,7 @@
 // (lib/holder-identity.ts): its newest parsed periods up to a given one
 // whose rows fit a row budget. A holder's identity in a period comes from
 // every period read before it, so each reader of a kind takes its periods
-// from here. Holder moves' derivation reads each moving stock of one kind up
+// from here. Investor Tides' derivation reads each moving stock of one kind up
 // to the period it derives (derived-moves.ts), within the kind's budget.
 // The stock page reads both kinds of one stock up to their newest parsed
 // periods (stock-page.ts), within one budget they share.
@@ -100,7 +100,7 @@ const windowOf = (
   )`
 
 // The CTE `read_from`: one kind's periods of each stock of the query
-// `stocks`, read alone, as Holder moves' derivation reads them.
+// `stocks`, read alone, as Investor Tides' derivation reads them.
 export const readFrom = (
   window: HoldersWindow,
   stocks: string,

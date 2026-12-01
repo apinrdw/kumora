@@ -2,8 +2,8 @@
 // month, an investor name of 256 characters and other text of 128), written
 // straight into a memory HoldingsDb, for the reads' bounded-memory tests.
 // Every other month renames each holder, so each month's every holder is
-// New and the month before's every holder is Off list: the most Holder
-// moves lines a month can have.
+// New and the month before's every holder is Off list: the most Investor
+// Tides lines a month can have.
 import type { MemoryD1 } from "../memory-d1.ts"
 
 export const ABOVE_1_MONTH_ROWS = 15_000

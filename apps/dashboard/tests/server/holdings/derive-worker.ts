@@ -1,5 +1,5 @@
-// A Node worker thread that seeds a memory HoldingsDb with Holder moves'
-// worst period of a kind at its parse's caps (holder-moves-heap.test.ts):
+// A Node worker thread that seeds a memory HoldingsDb with Investor Tides'
+// worst period of a kind at its parse's caps (investor-tides-heap.test.ts):
 // a day at the above-5% parse's, or a month at the above-1% parse's. It
 // derives that period's lines, and posts their number or the failure's
 // message. It runs in plain Node, outside Vitest's aliases, so it resolves

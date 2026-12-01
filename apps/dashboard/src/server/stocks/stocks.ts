@@ -10,11 +10,11 @@ import { Auth } from "@/server/auth/auth"
 import { decide } from "@/server/auth/policy"
 import { refusal } from "@/server/auth/refusal"
 import { accountOf } from "@/server/auth/session-account"
-import type { HolderMapQuery, MovesSelection } from "@/domain/holdings"
+import type { InvestorHarborQuery, MovesSelection } from "@/domain/holdings"
 import { brokerInventory } from "@/server/broker-totals/inventory"
-import { holderMapRead } from "@/server/holdings/holder-map"
-import { holderMapSearchList } from "@/server/holdings/holder-map-search-list"
-import { holderMovesRead } from "@/server/holdings/holder-moves"
+import { investorHarborRead } from "@/server/holdings/investor-harbor"
+import { investorHarborSearchList } from "@/server/holdings/investor-harbor-search-list"
+import { investorTidesRead } from "@/server/holdings/investor-tides"
 import { stockList, stockPage } from "@/server/holdings/stock-page"
 import { marketToday } from "@/server/market-live/market-clock"
 
@@ -66,28 +66,26 @@ export const stockListView = Effect.fn("stockListView")(function* (
   return yield* stockList
 })
 
-// /holder-moves' read, open to every signed-in member as the stock page is.
-export const holderMapPageView = Effect.fn("holderMapPageView")(function* (
-  headers: Headers,
-  query: HolderMapQuery
-) {
-  yield* authorize(headers, "/holder-map")
-  return yield* holderMapRead(query)
-})
-
-// The Holder map search's stocks and holders as of `day`;
-// `href` is the page the visitor returns to after signing in again.
-export const holderMapSearchListView = Effect.fn("holderMapSearchListView")(
-  function* (headers: Headers, href: string, day: WibDate | undefined) {
-    yield* authorize(headers, href)
-    return yield* holderMapSearchList(day)
+// /investor-tides' read, open to every signed-in member as the stock page is.
+export const investorHarborPageView = Effect.fn("investorHarborPageView")(
+  function* (headers: Headers, query: InvestorHarborQuery) {
+    yield* authorize(headers, "/investor-harbor")
+    return yield* investorHarborRead(query)
   }
 )
 
-export const holderMovesPageView = Effect.fn("holderMovesPageView")(function* (
-  headers: Headers,
-  selection: MovesSelection
-) {
-  yield* authorize(headers, "/holder-moves")
-  return yield* holderMovesRead(selection)
+// The Investor Harbor search's stocks and holders as of `day`;
+// `href` is the page the visitor returns to after signing in again.
+export const investorHarborSearchListView = Effect.fn(
+  "investorHarborSearchListView"
+)(function* (headers: Headers, href: string, day: WibDate | undefined) {
+  yield* authorize(headers, href)
+  return yield* investorHarborSearchList(day)
 })
+
+export const investorTidesPageView = Effect.fn("investorTidesPageView")(
+  function* (headers: Headers, selection: MovesSelection) {
+    yield* authorize(headers, "/investor-tides")
+    return yield* investorTidesRead(selection)
+  }
+)

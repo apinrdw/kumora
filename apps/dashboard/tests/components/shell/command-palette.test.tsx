@@ -136,8 +136,8 @@ test("Ctrl/⌘+K opens the viewer's pages and account actions, without stocks un
     "Market Live",
     "Market Bubbles",
     "Order book radar",
-    "Holder moves",
-    "Holder map",
+    "Investor Tides",
+    "Investor Harbor",
     "Account",
     "Sign out",
   ])
@@ -169,7 +169,7 @@ test("a page command navigates to its page", async () => {
 })
 
 test("Sign out signs out and goes to sign-in, back to the page after", async () => {
-  const router = await renderAt("/holder-moves")
+  const router = await renderAt("/investor-tides")
   await pressModK()
 
   await type("sign out")
@@ -177,7 +177,7 @@ test("Sign out signs out and goes to sign-in, back to the page after", async () 
 
   expect(mocks.signOut).toHaveBeenCalledTimes(1)
   expect(router.state.location.pathname).toBe("/sign-in")
-  expect(router.state.location.search).toEqual({ redirect: "/holder-moves" })
+  expect(router.state.location.search).toEqual({ redirect: "/investor-tides" })
 })
 
 test("on Market Live, Ctrl/⌘+K is left to its own palette; the trigger still opens this one", async () => {

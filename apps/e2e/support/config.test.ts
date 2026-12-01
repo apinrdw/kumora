@@ -32,8 +32,8 @@ afterEach(() => {
 
 // What the projects that read seeded data need beside `setup`.
 const SEEDS: Readonly<Record<string, ReadonlyArray<string>>> = {
-  "holder-moves": ["holdings-setup"],
-  "holder-map": ["holdings-setup"],
+  "investor-tides": ["holdings-setup"],
+  "investor-harbor": ["holdings-setup"],
 }
 
 describe("the Playwright config", () => {

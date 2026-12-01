@@ -1,6 +1,6 @@
 // Holder identity and moves across periods of one stock (spec
 // apinrdw/kumora#673, "Holder identity and moves"), shared by Major holders,
-// Daily holders and Holder moves. A period is a month or a trading day; this
+// Daily holders and Investor Tides. A period is a month or a trading day; this
 // module never reads which.
 import { Effect } from "effect"
 
