@@ -1035,4 +1035,141 @@ test.describe("an admin's disclosure run history", () => {
       await row.evaluate((each) => each.scrollWidth <= each.clientWidth)
     ).toBe(true)
   })
+
+  test("a 5120px window has three columns, and what opens in one moves no other", async ({
+    page,
+  }) => {
+    // An item of Needs attention, over the columns.
+    seedUnavailableAttachment(
+      "20261125090000-E2E/COLUMNS",
+      "/StaticData/e2e/columns.pdf",
+      new Date(Date.now() - DAY).toISOString()
+    )
+    await page.setViewportSize({ width: 5120, height: 1440 })
+    const { log } = await openYesterday(page)
+    const region = (name: string) =>
+      page.getByRole("region", { name, exact: true })
+    const backfill = region("Backfill")
+    const recent = region("Last 7 days")
+    const months = region("All days")
+    const unavailable = unavailableList(page)
+    const main = page.getByRole("main")
+
+    // On the page, however far it is scrolled.
+    const place = (card: Locator) =>
+      card.evaluate((element) => {
+        const { x, y, width, height } = element.getBoundingClientRect()
+        return { x, y: y + window.scrollY, width, height }
+      })
+
+    // Equal, side by side, under the status and Needs attention.
+    const [first, second, third] = [
+      await place(recent),
+      await place(months),
+      await place(log),
+    ]
+    expect(second.x).toBeGreaterThan(first.x + first.width)
+    expect(third.x).toBeGreaterThan(second.x + second.width)
+    expect(first.width).toBeGreaterThan(1500)
+    expect(second.width).toBeCloseTo(first.width, 0)
+    expect(third.width).toBeCloseTo(first.width, 0)
+    const top = await place(backfill)
+    expect(second.y).toBe(top.y)
+    expect(third.y).toBe(top.y)
+    const alerts = await place(attention(page))
+    for (const over of [alerts, await place(header(page))]) {
+      expect(over.x).toBe(first.x)
+      expect(over.width).toBeCloseTo(third.x + third.width - first.x, 0)
+      expect(over.y + over.height).toBeLessThan(top.y)
+    }
+    // The first column: Backfill, Last 7 days, Unavailable attachments, with
+    // no gap for a column that is taller.
+    expect(top.x).toBe(first.x)
+    expect(first.y).toBeCloseTo(top.y + top.height + 24, 0)
+    const foot = await place(unavailable)
+    expect(foot.x).toBe(first.x)
+    expect(foot.width).toBeCloseTo(first.width, 0)
+    expect(foot.y).toBeCloseTo(first.y + first.height + 24, 0)
+    await expectNoSidewaysScroll(page, main)
+
+    // What opens in one column leaves the others where they were.
+    const cards = { backfill, recent, months, log, unavailable }
+    const others = async (...open: Array<keyof typeof cards>) => {
+      const places: Array<unknown> = []
+      for (const [name, card] of Object.entries(cards))
+        if (!open.includes(name as keyof typeof cards))
+          places.push({ name, ...(await place(card)) })
+      return places
+    }
+
+    let before = await others("months")
+    await months.getByRole("button", { name: /^July 2023:/ }).click()
+    await months.getByRole("button", { name: /^4 July 2023/ }).click()
+    const day = months.getByRole("region", { name: "4 July 2023", exact: true })
+    await expect(stat(day, "Disclosures")).toBeVisible()
+    expect((await place(months)).height).toBeGreaterThan(second.height)
+    expect(await others("months")).toEqual(before)
+    await expectNoSidewaysScroll(page, main)
+
+    before = await others("log")
+    const older = await place(log)
+    await rowOf(log, PROBLEM).getByRole("button").click()
+    const run = log.getByRole("region", { name: /^Disclosure run .* detail$/ })
+    await expect(run).toContainText(/Versions added\s*4,321/)
+    await log.getByRole("button", { name: "Show 30 days" }).click()
+    await expect(log.getByRole("status")).toHaveText("The past 30 days.")
+    expect((await place(log)).height).toBeGreaterThan(older.height)
+    expect(await others("log")).toEqual(before)
+    await expectNoSidewaysScroll(page, main)
+
+    // Last 7 days moves Unavailable attachments, in its own column.
+    before = await others("recent", "unavailable")
+    const row = recent
+      .getByRole("heading", { level: 3 })
+      .getByRole("button")
+      .nth(4)
+    await row.click()
+    await expect(row).toHaveAttribute("aria-expanded", "true")
+    await openUnavailable(page)
+    await expect(unavailableRow(page, "/StaticData/e2e/gone.pdf")).toBeVisible()
+    expect((await place(unavailable)).y).toBeGreaterThan(foot.y)
+    expect(await others("recent", "unavailable")).toEqual(before)
+    await expectNoSidewaysScroll(page, main)
+
+    // The tab order is the one column's: the log, then Unavailable.
+    await months.getByRole("button").last().focus()
+    await page.keyboard.press("Tab")
+    await expect(
+      log.getByRole("button").and(page.locator(":focus"))
+    ).toHaveCount(1)
+    await log.getByRole("button").last().focus()
+    await page.keyboard.press("Tab")
+    await expect(
+      unavailable.getByRole("button").and(page.locator(":focus"))
+    ).toHaveCount(1)
+
+    // The columns start at 282rem of the page's own width, in a window of
+    // 4804px with the sidebar's 244px and the page's padding. Below, one
+    // column, with what was open.
+    await page.setViewportSize({ width: 4804, height: 1440 })
+    expect((await place(log)).x).toBeGreaterThan((await place(months)).x)
+    await expectNoSidewaysScroll(page, main)
+    for (const width of [4803, 3840, 2560, 1440, 1024, 390]) {
+      await page.setViewportSize({ width, height: 1440 })
+      const places = []
+      for (const card of [backfill, recent, months, log, unavailable])
+        places.push(await place(card))
+      const [one] = places
+      for (const [index, each] of places.entries()) {
+        expect(each.x).toBe(one?.x)
+        expect(each.width).toBe(one?.width)
+        const over = places[index - 1]
+        if (over !== undefined)
+          expect(each.y).toBeCloseTo(over.y + over.height + 24, 0)
+      }
+      await expect(day).toBeVisible()
+      await expect(run).toBeVisible()
+      await expectNoSidewaysScroll(page, main)
+    }
+  })
 })
