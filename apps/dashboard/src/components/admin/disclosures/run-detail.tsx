@@ -8,6 +8,7 @@ import { NoteItem, NoteList } from "@/components/admin/archive/notes"
 import { OpenedRun } from "@/components/admin/archive/opened-run"
 import { Data, RunDetails } from "@/components/admin/archive/run-details"
 import type { DayLogRun } from "@/lib/day-log"
+import { DISCLOSURE_RUN_NAME } from "@/lib/disclosure-run-log"
 import { plain } from "@/lib/format"
 import type { OpenedDisclosureRun } from "@/server/admin/disclosure-runs"
 import {
@@ -132,7 +133,7 @@ export function DisclosureRunDetail({
 }) {
   return (
     <OpenedRun
-      run={{ kind: "archive", id, name: "Disclosure run", outcome }}
+      run={{ kind: "archive", id, name: DISCLOSURE_RUN_NAME, outcome }}
       load={load}
     >
       {({ run, now }) => (

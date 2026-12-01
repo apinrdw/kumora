@@ -601,4 +601,66 @@ describe("the months of every disclosure day", () => {
       "Disclosures 121"
     )
   })
+
+  test("let a slow read of an open day end, then read it once more for the refreshes it missed", async () => {
+    const readDay = vi.fn<ReadDisclosureDay>(answer)
+    await mount(readDay)
+    await press(/^December 2025/)
+    await press(/^3 December 2025/)
+    const slow = Effect.runSync(Deferred.make<DisclosureDayDetail>())
+    readDay.mockImplementationOnce(() => Deferred.await(slow))
+    for (const second of ["05", "10", "15"])
+      await mount(readDay, `2026-01-02T03:00:${second}.000Z`)
+    expect(readDay).toHaveBeenCalledTimes(2)
+    readDay.mockReturnValueOnce(Effect.succeed({ ...DETAIL, disclosures: 122 }))
+    await act(async () => {
+      Effect.runSync(Deferred.succeed(slow, { ...DETAIL, disclosures: 121 }))
+    })
+    expect(readDay).toHaveBeenCalledTimes(3)
+    expect(text(region("3 December 2025")?.innerHTML ?? "")).toContain(
+      "Disclosures 122"
+    )
+  })
+
+  test("keep an open day's figures when a refresh of it fails, quietly, and try again", async () => {
+    vi.useFakeTimers()
+    try {
+      const readDay = vi.fn<ReadDisclosureDay>(answer)
+      await mount(readDay)
+      await press(/^December 2025/)
+      await press(/^3 December 2025/)
+      readDay.mockReturnValueOnce(Effect.die("down"))
+      await mount(readDay, "2026-01-02T03:15:00.000Z")
+      expect(container.querySelector('[role="alert"]')).toBe(null)
+      expect(text(region("3 December 2025")?.innerHTML ?? "")).toContain(
+        "Disclosures 120"
+      )
+      readDay.mockReturnValueOnce(
+        Effect.succeed({ ...DETAIL, disclosures: 121 })
+      )
+      await act(() => vi.advanceTimersByTimeAsync(5_100))
+      expect(text(region("3 December 2025")?.innerHTML ?? "")).toContain(
+        "Disclosures 121"
+      )
+      await act(() => vi.advanceTimersByTimeAsync(60_000))
+      expect(readDay).toHaveBeenCalledTimes(3)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  test("keep the focus on the day when the page's refresh reads one that had failed", async () => {
+    const readDay = vi.fn<ReadDisclosureDay>(answer)
+    readDay.mockReturnValueOnce(Effect.die("down"))
+    await mount(readDay)
+    await press(/^December 2025/)
+    await press(/^3 December 2025/)
+    const again = [...container.querySelectorAll("button")].find(
+      (each) => each.textContent === "Read again"
+    )
+    again?.focus()
+    await mount(readDay, "2026-01-02T03:15:00.000Z")
+    expect(container.querySelector('[role="alert"]')).toBe(null)
+    expect(document.activeElement).toBe(region("3 December 2025"))
+  })
 })
