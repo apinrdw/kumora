@@ -41,7 +41,7 @@ import { RowRunAction } from "./row-action"
 const COLUMNS = [
   { label: "Kind" },
   { label: "Newest report", className: "w-[7.25rem] @5xl:w-[11.75rem]" },
-  { label: "Held", className: "w-[5.75rem]" },
+  { label: "Held", className: "w-[5.75rem]", numeric: true },
   { label: "Parse coverage", className: "w-[14.5rem]" },
   { label: "Last parse run", className: "w-[9rem]" },
 ] as const satisfies ReadonlyArray<ArchiveColumn>
@@ -126,7 +126,7 @@ function KindRow({
             </p>
           )}
         </ArchiveTableCell>
-        <ArchiveTableCell label="Held">
+        <ArchiveTableCell label="Held" numeric>
           {held.dates === 0 ? (
             <Nothing />
           ) : (
