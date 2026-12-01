@@ -269,7 +269,9 @@ test.describe.serial("an admin's KSEI archive", () => {
       .getByRole("button", { name: "Deep backfill" })
       .click()
     const dialog = page.getByRole("dialog", { name: "Start a deep backfill?" })
-    await expect(dialog).toContainText("Probes about 2,000 URLs on ksei.co.id.")
+    await expect(dialog).toContainText(
+      "Probes ksei.co.id for each month since November 2018 that the archive lacks and KSEI no longer lists."
+    )
     await dialog.getByRole("button", { name: "Cancel" }).click()
     await expect(dialog).toBeHidden()
     await expect(lastRunCard(page)).not.toContainText("Started deep-")

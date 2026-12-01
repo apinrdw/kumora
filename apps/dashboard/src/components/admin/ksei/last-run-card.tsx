@@ -268,7 +268,8 @@ export function KseiLastRunCard({
             note={false}
             confirm={{
               title: "Start a deep backfill?",
-              description: "Probes about 2,000 URLs on ksei.co.id.",
+              description:
+                "Probes ksei.co.id for each month since November 2018 that the archive lacks and KSEI no longer lists.",
               confirmLabel: "Deep backfill",
             }}
           >

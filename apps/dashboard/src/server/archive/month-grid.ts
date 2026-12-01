@@ -1,7 +1,8 @@
 // The year × month layout of an archive admin page's month grids
 // (components/admin/archive/month-grid.tsx): the KSEI Coverage card's
 // (../ksei/coverage.ts) and the Parse coverage card's
-// (../holdings/parse-coverage.ts).
+// (../holdings/parse-coverage.ts). A Deep backfill's probes have it too
+// (../ksei/deep.ts).
 import { Effect } from "effect"
 
 // One row per year from `firstYear` to `last`'s, each with `cell` of its
