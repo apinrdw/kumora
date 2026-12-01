@@ -1,6 +1,6 @@
 // The KSEI archive's runs on the shared run machinery (src/server/archive/):
 // its runs in ArchiveDb, starts, and the last runs, recent runs and latest
-// deep run its admin page reads in one ArchiveDb batch. Spec
+// Deep backfill its admin page reads in one ArchiveDb batch. Spec
 // apinrdw/kumora#327, "Starting a run".
 import { type DateTime, Effect, Predicate, Schema } from "effect"
 
@@ -57,7 +57,8 @@ const KSEI_RUNS = {
     probeFailureCount: "deep.probeFailures",
   },
   // The newest runs to have read both kinds' lists, which kseiListsRead reads,
-  // and the latest deep run that has ended with its finds, for lastKseiDeepRuns.
+  // and the latest Deep backfill that has ended with its finds, for
+  // lastKseiDeepBackfills.
   readersPastRetention: {
     cron: readBothLists,
     admin: readBothLists,
@@ -79,17 +80,17 @@ export const recentKseiRuns = (now: DateTime.Utc) =>
 // The run with `id`, for the day log to open: undefined without one.
 export const kseiRunById = (id: RunId) => runRead(KSEI_RUNS, id)
 
-const deepRunWithFinds = latestRunWhereRead(KSEI_RUNS, "deep")
+const deepBackfillWithFinds = latestRunWhereRead(KSEI_RUNS, "deep")
 
-// The latest deep run that has ended with its finds, however old: the months
-// it found nothing for are the coverage's "not found". And the latest that
-// has ended, which can have failed before its finds or died unrecorded: a
-// run in progress is the newest, so one of the newest two. Undefined before
+// The latest Deep backfill that has ended with its finds, however old: the
+// months it found nothing for are the coverage's "not found". And the latest
+// that has ended, which can have failed before its finds or died unrecorded:
+// a run in progress is the newest, so one of the newest two. Undefined before
 // any.
-export const lastKseiDeepRuns = {
-  ...deepRunWithFinds,
+export const lastKseiDeepBackfills = {
+  ...deepBackfillWithFinds,
   read: Effect.fnUntraced(function* (rows: ReadonlyArray<Rows>) {
-    const withFinds = yield* deepRunWithFinds.read(rows)
+    const withFinds = yield* deepBackfillWithFinds.read(rows)
     const newest = yield* Effect.forEach(
       yield* decodeRuns(KseiRunResult, rows[0] ?? []),
       judged

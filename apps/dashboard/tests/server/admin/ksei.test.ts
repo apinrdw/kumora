@@ -107,8 +107,8 @@ const putJson = (bucket: MemoryBucket, key: string, value: unknown) =>
     customMetadata: {},
   })
 
-// A deep run that started at `startedAt` and ended with its finds.
-const deepRunAt = (startedAt: string): KseiRunResult => ({
+// A Deep backfill that started at `startedAt` and ended with its finds.
+const deepBackfillAt = (startedAt: string): KseiRunResult => ({
   ...RUNNING,
   id: RunId.make(`deep-${Date.parse(startedAt)}`),
   trigger: "deep",
@@ -251,7 +251,7 @@ describe("the KSEI archive page", () => {
       })
       assert.deepStrictEqual(page.recentRuns, [])
       assert.strictEqual(page.totals.reports, 0)
-      assert.isUndefined(page.lastDeepRun)
+      assert.isUndefined(page.lastDeepBackfill)
       assert.isUndefined(page.lastDeepEnd)
     }).pipe(Effect.provide(layer))
   })
@@ -275,7 +275,7 @@ describe("the KSEI archive page", () => {
 
 describe("the KSEI archive page's ArchiveDb reads", () => {
   it.effect(
-    "reads the runs, deep run, parse runs, totals and coverage in one ArchiveDb batch a load",
+    "reads the runs, Deep backfill, parse runs, totals and coverage in one ArchiveDb batch a load",
     () => {
       const { layer, mails, bucket, indexed, workflow, parseWorkflow } =
         archive()
@@ -336,7 +336,7 @@ describe("the KSEI archive page's ArchiveDb reads", () => {
             ["archive", deep.id],
           ]
         )
-        assert.deepStrictEqual(page.lastDeepRun, {
+        assert.deepStrictEqual(page.lastDeepBackfill, {
           id: deep.id,
           finishedAt: deep.finishedAt,
         })
@@ -355,9 +355,9 @@ describe("the KSEI archive page's ArchiveDb reads", () => {
   )
 })
 
-describe("the KSEI archive page's deep run", () => {
+describe("the KSEI archive page's Deep backfill", () => {
   it.effect(
-    "finds the latest deep run with finds behind more deep runs without them than one read takes",
+    "finds the latest Deep backfill with finds behind more Deep backfills without them than one read takes",
     () => {
       const { layer, mails, bucket } = archive()
       const db = archiveDbOf(bucket)
@@ -383,7 +383,7 @@ describe("the KSEI archive page's deep run", () => {
       const found = deepAt(1_750_000_000_000, true)
       return Effect.gen(function* () {
         seedRunRow(db, KSEI_ARCHIVE, found)
-        // Fifty later deep runs that ended without finds.
+        // Fifty later Deep backfills that ended without finds.
         for (let day = 1; day <= 50; day++)
           seedRunRow(
             db,
@@ -392,7 +392,7 @@ describe("the KSEI archive page's deep run", () => {
           )
         const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
         const page = yield* kseiArchivePage(headers(cookie))
-        assert.deepStrictEqual(page.lastDeepRun, {
+        assert.deepStrictEqual(page.lastDeepBackfill, {
           id: found.id,
           finishedAt: found.finishedAt,
         })
@@ -412,7 +412,7 @@ describe("the KSEI archive page's deep run", () => {
 })
 
 describe("the KSEI archive page's last Deep backfill to end", () => {
-  const found = deepRunAt("2026-11-01T03:00:00.000Z")
+  const found = deepBackfillAt("2026-11-01T03:00:00.000Z")
   const unrecorded: KseiRunResult = {
     ...RUNNING,
     id: RunId.make("deep-1763000000000"),
@@ -444,7 +444,7 @@ describe("the KSEI archive page's last Deep backfill to end", () => {
         finishedAt: null,
         outcome: "failed",
       })
-      assert.strictEqual(page.lastDeepRun?.id, found.id)
+      assert.strictEqual(page.lastDeepBackfill?.id, found.id)
     })
   )
 
@@ -482,7 +482,7 @@ describe("the KSEI archive page's timing", () => {
           "recentParseRuns",
           "listsRead",
           "reportIndex",
-          "lastDeepRun",
+          "lastDeepBackfill",
           "lastParseRun",
           "parseCoverage",
           "reads",
@@ -647,7 +647,7 @@ describe("KSEI's Parse now", () => {
 
 describe("KSEI's Deep backfill", () => {
   it.effect(
-    "starts a deep run, then refuses either start while it runs",
+    "starts a Deep backfill, then refuses either start while it runs",
     () => {
       const { layer, mails, workflow } = archive()
       return Effect.gen(function* () {
@@ -675,7 +675,7 @@ describe("KSEI's Deep backfill", () => {
   )
 
   it.effect(
-    "gives the page the latest ended deep run's months not found, however old",
+    "gives the page the latest ended Deep backfill's months not found, however old",
     () => {
       const { layer, mails, bucket } = archive()
       const ended = (id: string, startedAt: string, notFound: string) => ({
@@ -719,11 +719,11 @@ describe("KSEI's Deep backfill", () => {
         yield* TestClock.setTime(Date.parse("2026-11-14T14:00:00.000Z"))
         const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
         const page = yield* kseiArchivePage(headers(cookie))
-        assert.deepStrictEqual(page.lastDeepRun, {
+        assert.deepStrictEqual(page.lastDeepBackfill, {
           id: RunId.make("deep-1750000000000"),
           finishedAt: "2025-06-15T15:06:40.000Z",
         })
-        // The older deep run's month is no longer known as not found.
+        // The older Deep backfill's month is no longer known as not found.
         assert.strictEqual(
           stateOf(page.coverage, STATISTICS, "2019-05"),
           "never-looked-for"
@@ -739,7 +739,7 @@ describe("KSEI's Deep backfill", () => {
 
 describe("the KSEI archive page after the cutover", () => {
   it.effect(
-    "shows the last run, the recent runs and a deep run older than 30 days a stage held only in R2",
+    "shows the last run, the recent runs and a Deep backfill older than 30 days a stage held only in R2",
     () => {
       const { layer, mails, bucket } = archive()
       const deep: KseiRunResult = {
@@ -785,7 +785,7 @@ describe("the KSEI archive page after the cutover", () => {
             page.recentRuns.map(({ id }) => id),
             [last.id]
           )
-          assert.deepStrictEqual(page.lastDeepRun, {
+          assert.deepStrictEqual(page.lastDeepBackfill, {
             id: deep.id,
             finishedAt: deep.finishedAt,
           })
@@ -800,19 +800,19 @@ describe("the KSEI archive page after the cutover", () => {
   )
 })
 
-describe("the KSEI cutover import's deep run", () => {
+describe("the KSEI cutover import's Deep backfill", () => {
   it.effect(
-    "stops at a deep run of the past 30 days, reading no older one",
+    "stops at a Deep backfill of the past 30 days, reading no older one",
     () => {
       const { layer, mails, bucket } = archive()
-      const older = deepRunAt("2025-06-15T15:06:40.000Z")
-      const recent = deepRunAt("2026-11-10T15:06:40.000Z")
+      const older = deepBackfillAt("2025-06-15T15:06:40.000Z")
+      const recent = deepBackfillAt("2026-11-10T15:06:40.000Z")
       for (const run of [older, recent]) inR2(bucket, run)
       return Effect.gen(function* () {
         yield* TestClock.setTime(Date.parse("2026-11-14T14:00:00.000Z"))
         const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
         const page = yield* kseiArchivePage(headers(cookie))
-        assert.strictEqual(page.lastDeepRun?.id, recent.id)
+        assert.strictEqual(page.lastDeepBackfill?.id, recent.id)
         assert.notInclude(bucket.gets, `runs/${older.id}.json`)
         assert.strictEqual(runCount(archiveDbOf(bucket), KSEI_ARCHIVE), 1)
       }).pipe(Effect.provide(layer))
@@ -820,14 +820,14 @@ describe("the KSEI cutover import's deep run", () => {
   )
 
   it.effect(
-    "keeps the deep run it found when the import spans loads, reading no older one, and answers a Conflict until then",
+    "keeps the Deep backfill it found when the import spans loads, reading no older one, and answers a Conflict until then",
     () => {
       const { layer, mails, bucket } = archive()
-      const older = deepRunAt("2025-06-15T15:06:40.000Z")
-      const recent = deepRunAt("2026-11-10T15:06:40.000Z")
+      const older = deepBackfillAt("2025-06-15T15:06:40.000Z")
+      const recent = deepBackfillAt("2026-11-10T15:06:40.000Z")
       inR2(bucket, older)
       inR2(bucket, recent)
-      // With the deep run they fill the first load's import, so the
+      // With the Deep backfill they fill the first load's import, so the
       // pointer's run waits for the second load.
       fillALoad(bucket, "2026-11-01T00:00:00.000Z")
       const pointed: KseiRunResult = {
@@ -847,14 +847,14 @@ describe("the KSEI cutover import's deep run", () => {
         assert.deepStrictEqual(importing, IMPORTING)
         const page = yield* kseiArchivePage(headers(cookie))
         assert.strictEqual(page.lastRun?.result.id, pointed.id)
-        assert.strictEqual(page.lastDeepRun?.id, recent.id)
+        assert.strictEqual(page.lastDeepBackfill?.id, recent.id)
         assert.notInclude(bucket.gets, `runs/${older.id}.json`)
       }).pipe(Effect.provide(layer))
     }
   )
 
   it.effect(
-    "keeps a deep run named at the cutoff that its Workflow started just before",
+    "keeps a Deep backfill named at the cutoff that its Workflow started just before",
     () => {
       const { layer, mails, bucket } = archive()
       // The load at 14:30 puts the cutoff at 14:30, 30 days before. A
@@ -862,29 +862,29 @@ describe("the KSEI cutover import's deep run", () => {
       // dates its start by its own, here a quarter second behind.
       const cutoff = Date.parse("2026-10-15T14:30:00.000Z")
       const atCutoff: KseiRunResult = {
-        ...deepRunAt(new Date(cutoff - 250).toISOString()),
+        ...deepBackfillAt(new Date(cutoff - 250).toISOString()),
         id: RunId.make(`deep-${cutoff}`),
       }
-      inR2(bucket, deepRunAt("2025-06-15T15:06:40.000Z"))
+      inR2(bucket, deepBackfillAt("2025-06-15T15:06:40.000Z"))
       inR2(bucket, atCutoff)
       return Effect.gen(function* () {
         yield* TestClock.setTime(Date.parse("2026-11-14T14:30:00.000Z"))
         const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
         const page = yield* kseiArchivePage(headers(cookie))
-        assert.strictEqual(page.lastDeepRun?.id, atCutoff.id)
+        assert.strictEqual(page.lastDeepBackfill?.id, atCutoff.id)
         assert.deepStrictEqual(page.recentRuns, [])
       }).pipe(Effect.provide(layer))
     }
   )
 
   it.effect(
-    "finds the newest deep run when the cutoff passes it between two loads of one import",
+    "finds the newest Deep backfill when the cutoff passes it between two loads of one import",
     () => {
       const { layer, mails, bucket } = archive()
       // Both started just inside the first load's 30 days. The Run nows
       // fill that load's import, which reads the first of the two at most.
-      const first = deepRunAt("2026-10-15T14:01:00.000Z")
-      const newest = deepRunAt("2026-10-15T14:02:00.000Z")
+      const first = deepBackfillAt("2026-10-15T14:01:00.000Z")
+      const newest = deepBackfillAt("2026-10-15T14:02:00.000Z")
       inR2(bucket, first)
       inR2(bucket, newest)
       fillALoad(bucket, "2026-11-01T00:00:00.000Z")
@@ -893,10 +893,10 @@ describe("the KSEI cutover import's deep run", () => {
         const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
         const importing = yield* Effect.flip(kseiArchivePage(headers(cookie)))
         assert.instanceOf(importing, Conflict)
-        // Both deep runs are older than 30 days by the second load.
+        // Both Deep backfills are older than 30 days by the second load.
         yield* TestClock.adjust("5 minutes")
         const page = yield* kseiArchivePage(headers(cookie))
-        assert.strictEqual(page.lastDeepRun?.id, newest.id)
+        assert.strictEqual(page.lastDeepBackfill?.id, newest.id)
       }).pipe(Effect.provide(layer))
     }
   )
@@ -904,15 +904,15 @@ describe("the KSEI cutover import's deep run", () => {
     "shows a last run that its trigger's reader passes over, and the older run the reader takes",
     () => {
       const { layer, mails, bucket } = archive()
-      // The pointer names a deep run that failed before its finds, older
+      // The pointer names a Deep backfill that failed before its finds, older
       // than 30 days: only the latest scan keeps it.
       const pointed: KseiRunResult = {
-        ...deepRunAt("2026-09-01T03:00:00.000Z"),
+        ...deepBackfillAt("2026-09-01T03:00:00.000Z"),
         outcome: "failed",
         error: "KSEI answered 503",
         deep: null,
       }
-      const withFinds = deepRunAt("2025-06-15T15:06:40.000Z")
+      const withFinds = deepBackfillAt("2025-06-15T15:06:40.000Z")
       inR2(bucket, pointed)
       inR2(bucket, withFinds)
       putJson(bucket, "runs/latest.json", { id: pointed.id })
@@ -921,7 +921,7 @@ describe("the KSEI cutover import's deep run", () => {
         const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
         const page = yield* kseiArchivePage(headers(cookie))
         assert.deepStrictEqual(page.lastRun?.result, pointed)
-        assert.strictEqual(page.lastDeepRun?.id, withFinds.id)
+        assert.strictEqual(page.lastDeepBackfill?.id, withFinds.id)
       }).pipe(Effect.provide(layer))
     }
   )
@@ -930,14 +930,14 @@ describe("the KSEI cutover import's deep run", () => {
     "resumes a reader's scan on the next load, reading no record twice",
     () => {
       const { layer, mails, bucket } = archive()
-      // More deep runs without finds, all older than 30 days, than one
+      // More Deep backfills without finds, all older than 30 days, than one
       // load's import reads, and behind them the one with finds.
-      const withFinds = deepRunAt("2025-06-15T15:06:40.000Z")
+      const withFinds = deepBackfillAt("2025-06-15T15:06:40.000Z")
       inR2(bucket, withFinds)
       const without = IMPORT_BATCHES * RECORDS_AT_ONCE + 50
       for (let run = 0; run < without; run++)
         inR2(bucket, {
-          ...deepRunAt(
+          ...deepBackfillAt(
             new Date(
               Date.parse("2026-01-01T00:00:00.000Z") + run * 3_600_000
             ).toISOString()
@@ -950,7 +950,7 @@ describe("the KSEI cutover import's deep run", () => {
         const importing = yield* Effect.flip(kseiArchivePage(headers(cookie)))
         assert.instanceOf(importing, Conflict)
         const page = yield* kseiArchivePage(headers(cookie))
-        assert.strictEqual(page.lastDeepRun?.id, withFinds.id)
+        assert.strictEqual(page.lastDeepBackfill?.id, withFinds.id)
         const reads = bucket.gets.filter((key) => key.startsWith("runs/deep-"))
         assert.strictEqual(reads.length, without + 1)
         assert.strictEqual(new Set(reads).size, without + 1)
@@ -1089,11 +1089,11 @@ const pageAt = (
 const NOW = "2026-11-14T14:00:00.000Z"
 
 describe("the KSEI coverage", () => {
-  const deepRun = (
+  const deepBackfill = (
     finds: Partial<NonNullable<KseiRunResult["deep"]>>,
     startedAt = RUNNING.startedAt
   ): KseiRunResult => ({
-    ...deepRunAt(startedAt),
+    ...deepBackfillAt(startedAt),
     deep: {
       foundFromSeed: [],
       foundByProbing: [],
@@ -1148,11 +1148,11 @@ describe("the KSEI coverage", () => {
     "shows a month in the KSEI listing range as not archived yet, with its deadline",
     () =>
       Effect.gen(function* () {
-        // An older deep run probed to December 2023 whatever the range.
+        // An older Deep backfill probed to December 2023 whatever the range.
         const stage = archive()
         seedRun(
           stage.bucket,
-          deepRun(
+          deepBackfill(
             {
               monthsNotFound: { [STATISTICS]: ["2023-11"], [HOLDINGS]: [] },
             },
@@ -1198,13 +1198,13 @@ describe("the KSEI coverage", () => {
   )
 
   it.effect(
-    "shows an older month not found by the latest deep run, else never looked for",
+    "shows an older month not found by the latest Deep backfill, else never looked for",
     () =>
       Effect.gen(function* () {
         const stage = archive()
         seedRun(
           stage.bucket,
-          deepRun({
+          deepBackfill({
             monthsNotFound: {
               [STATISTICS]: ["2018-12"],
               [HOLDINGS]: ["2019-03", "2019-05"],
@@ -1212,7 +1212,7 @@ describe("the KSEI coverage", () => {
           })
         )
         yield* record(stage.bucket, STATISTICS, "2018-11-30")
-        // Stored after the deep run looked: held wins.
+        // Stored after the Deep backfill looked: held wins.
         yield* record(stage.bucket, HOLDINGS, "2019-03-29")
         // A zip without its record is not a complete version.
         seedObject(
@@ -1242,7 +1242,7 @@ describe("the KSEI coverage", () => {
       const stage = archive()
       seedRun(
         stage.bucket,
-        deepRun({
+        deepBackfill({
           monthsNotFound: { [STATISTICS]: [], [HOLDINGS]: ["2021-02"] },
           probeFailures: [
             { kind: HOLDINGS, year: 2021, message: "timed out" },
@@ -1272,12 +1272,12 @@ describe("the KSEI coverage", () => {
   )
 
   it.effect(
-    "says which file the deep run couldn't store of a month, in the kind alone",
+    "says which file the Deep backfill couldn't store of a month, in the kind alone",
     () =>
       Effect.gen(function* () {
         const stage = archive()
         seedRun(stage.bucket, {
-          ...deepRun({
+          ...deepBackfill({
             probeFailures: [
               { kind: STATISTICS, year: 2021, message: "timed out" },
             ],
@@ -1727,7 +1727,7 @@ describe("the KSEI schedule on Production", () => {
 
 // A partial Deep backfill with something of each kind to show.
 const PARTIAL_DEEP: KseiRunResult = {
-  ...deepRunAt("2026-11-10T02:13:20.000Z"),
+  ...deepBackfillAt("2026-11-10T02:13:20.000Z"),
   outcome: "partial",
   reportsAdded: 2,
   newVersions: 1,
@@ -1836,7 +1836,7 @@ describe("the KSEI archive status of the page's own reads", () => {
     Effect.gen(function* () {
       const stage = archive()
       yield* record(stage.bucket, STATISTICS, "2026-10-30")
-      const deep = deepRunAt("2026-11-13T02:13:20.000Z")
+      const deep = deepBackfillAt("2026-11-13T02:13:20.000Z")
       seedLatest(stage.bucket, {
         ...deep,
         md5Mismatches: ["StatisEfek20261030.txt.zip"],

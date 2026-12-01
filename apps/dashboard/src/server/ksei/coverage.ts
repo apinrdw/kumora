@@ -44,7 +44,7 @@ const AbsentMonth = Schema.Union([
     // An ISO instant.
     deadline: Schema.String,
   }),
-  // The latest deep run with finds probed it and found nothing.
+  // The latest Deep backfill with finds probed it and found nothing.
   Schema.Struct({ state: Schema.Literal("not-found") }),
   // It didn't look, or its look gave neither a stored file nor "not found".
   Schema.Struct({
@@ -115,8 +115,8 @@ const PARSE_STATE = {
   "not-parsed": "not-parsed",
 } as const satisfies Record<ParseCoverageMonth["state"], HeldMonth["state"]>
 
-// The latest deep run with finds, as it left the months it has no file of.
-interface DeepRun {
+// The latest Deep backfill with finds, as it left the months it has no file of.
+interface DeepBackfill {
   readonly finds: DeepFinds
   // The KSEI listing range's first month at its start: it probed the months
   // before that the archive lacked, and left the rest to KSEI's lists.
@@ -128,9 +128,9 @@ interface DeepRun {
 const notStoredKey = (kind: KseiReportKind, month: string) =>
   Effect.succeed(`${kind}/${month}`)
 
-const deepRunOf = Effect.fnUntraced(function* (
+const deepBackfillOf = Effect.fnUntraced(function* (
   run: KseiRunResult | undefined
-): Effect.fn.Return<DeepRun | undefined> {
+): Effect.fn.Return<DeepBackfill | undefined> {
   if (run === undefined || run.deep === null) return undefined
   const { first } = yield* kseiListingRange(DateTime.makeUnsafe(run.startedAt))
   const notStored = new Map<string, string>()
@@ -149,7 +149,7 @@ const deepRunOf = Effect.fnUntraced(function* (
 const probeOf = Effect.fnUntraced(function* (
   kind: KseiReportKind,
   month: string,
-  deep: DeepRun
+  deep: DeepBackfill
 ): Effect.fn.Return<
   Extract<AbsentMonth, { state: "never-looked-for" }>["probe"]
 > {
@@ -166,13 +166,13 @@ const probeOf = Effect.fnUntraced(function* (
 })
 
 // A month of `kind` the archive lacks: as KSEI's lists would still give it,
-// else as `deep` left it. The lists come first: an older deep run's months
+// else as `deep` left it. The lists come first: an older Deep backfill's months
 // not found can be in them.
 const absentMonth = Effect.fnUntraced(function* (
   kind: KseiReportKind,
   month: string,
   firstListed: string,
-  deep: DeepRun | undefined,
+  deep: DeepBackfill | undefined,
   listsRead: KseiListsRead | null
 ): Effect.fn.Return<AbsentMonth> {
   if (month >= firstListed) {
@@ -204,17 +204,17 @@ const isLate = Effect.fnUntraced(function* (
 
 // Every month to the last that ended at `now` in WIB, and the running month
 // once either kind holds it. `versions` is newest first, `parsed` the parse
-// coverage of Securities holdings, `lastDeepRun` the latest with finds, and
-// `listsRead` when each kind's list was last read, null where nothing is
+// coverage of Securities holdings, `lastDeepBackfill` the latest with finds,
+// and `listsRead` when each kind's list was last read, null where nothing is
 // late: on a stage that runs no schedule.
 export const kseiCoverage = Effect.fnUntraced(function* (
   versions: ReadonlyArray<KseiVersion>,
   parsed: ReadonlyArray<ParseCoverageMonth>,
-  lastDeepRun: KseiRunResult | undefined,
+  lastDeepBackfill: KseiRunResult | undefined,
   listsRead: KseiListsRead | null,
   now: DateTime.DateTime
 ) {
-  const deep = yield* deepRunOf(lastDeepRun)
+  const deep = yield* deepBackfillOf(lastDeepBackfill)
   const range = yield* kseiListingRange(now)
   const runningMonth = (yield* wibDateAt(now)).slice(0, 7)
   // An empty archive asks for its first run alone: none of its months is late.

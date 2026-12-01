@@ -1,7 +1,7 @@
 // The KSEI archive's admin page, /admin/ksei: the KSEI archive status, the
 // last KSEI archive run, Run now and Deep backfill, the last KSEI parse run
 // and Parse now, the day log's runs and those still to come today, the KSEI
-// coverage with the parse coverage in it, the last deep run and the totals
+// coverage with the parse coverage in it, the last Deep backfill and the totals
 // (spec apinrdw/kumora#836).
 import { Conflict, NotFound } from "@workspace/server"
 import { DateTime, Effect } from "effect"
@@ -29,7 +29,7 @@ import type { KseiTrigger } from "@/server/ksei/run-result"
 import {
   kseiListsRead,
   kseiRunById,
-  lastKseiDeepRuns,
+  lastKseiDeepBackfills,
   lastKseiRuns,
   recentKseiRuns,
   startKseiRun,
@@ -61,13 +61,13 @@ export const kseiArchivePage = Effect.fn("kseiArchivePage")(function* (
       recentParseRuns: kseiParseRuns.recent(now),
       listsRead: kseiListsRead,
       reportIndex: kseiReportIndex,
-      lastDeepRun: lastKseiDeepRuns,
+      lastDeepBackfill: lastKseiDeepBackfills,
       lastParseRun: kseiParseRuns.lastRuns,
       parseCoverage: kseiParseRuns.parseCoverageCells,
     },
     timed
   ).pipe(timed("reads"), importingAsConflict)
-  const { withFinds, ended } = read.lastDeepRun
+  const { withFinds, ended } = read.lastDeepBackfill
   const coverage = yield* kseiCoverage(
     read.reportIndex.versions,
     read.parseCoverage,
@@ -93,13 +93,13 @@ export const kseiArchivePage = Effect.fn("kseiArchivePage")(function* (
       ? yield* scheduledKseiLeftToday(DateTime.toDateUtc(now))
       : [],
     totals: read.reportIndex.totals,
-    // The deep run the coverage's months not found come from.
-    lastDeepRun: withFinds && {
+    // The Deep backfill the coverage's months not found come from.
+    lastDeepBackfill: withFinds && {
       id: withFinds.id,
       finishedAt: withFinds.finishedAt,
     },
-    // The last deep run to end, which can have failed before its finds, with
-    // no finishedAt when it died unrecorded.
+    // The last Deep backfill to end, which can have failed before its finds,
+    // with no finishedAt when it died unrecorded.
     lastDeepEnd: ended && {
       startedAt: ended.startedAt,
       finishedAt: ended.finishedAt,

@@ -162,8 +162,8 @@ test.describe("a member", () => {
 // Serial, since these tests share the Test stage's KSEI bucket.
 // Each last-run test makes its own run the last one, the
 // footer line counts all of reports/, and the wall reads all of reports/ and
-// the newest deep run with finds. So the footer line and the wall before any
-// deep backfill come first, DEEP and the wall's own deep run after.
+// the newest Deep backfill with finds. So the footer line and the wall before
+// any Deep backfill come first, DEEP and the wall's own Deep backfill after.
 test.describe.serial("an admin's KSEI archive", () => {
   test.use({ storageState: ADMIN.storageState })
 

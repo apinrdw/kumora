@@ -79,7 +79,7 @@ function KseiPage() {
           />
           <MonthsWall
             coverage={archive.coverage}
-            deep={archive.lastDeepRun}
+            deep={archive.lastDeepBackfill}
             deepEnd={archive.lastDeepEnd}
             inProgress={archive.lastRun?.inProgress ?? false}
             runsSchedule={status.schedule !== null}

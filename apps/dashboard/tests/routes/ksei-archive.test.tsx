@@ -124,7 +124,7 @@ const at = (second: number, page: Partial<Page> = {}): Page => ({
   recentRuns: QUIET,
   scheduledRuns: [],
   totals: { reports: second, bytes: 4_131 },
-  lastDeepRun: undefined,
+  lastDeepBackfill: undefined,
   lastDeepEnd: undefined,
   coverage: COVERAGE,
   ...page,

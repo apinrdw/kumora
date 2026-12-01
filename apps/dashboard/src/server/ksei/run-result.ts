@@ -7,7 +7,7 @@ import { DateTime, Effect, Schema, Struct } from "effect"
 import { type Run, RunId, type RunParams, RunOutcome } from "../archive/run.ts"
 import { KseiReportKind } from "./kind.ts"
 
-// A deep run is a Deep backfill: the scheduled pass, then the files older
+// deep: a Deep backfill, which is the scheduled pass, then the files older
 // than the listing (deep.ts).
 export const KseiTrigger = Schema.Literals(["cron", "admin", "deep"])
 export type KseiTrigger = typeof KseiTrigger.Type
@@ -28,7 +28,7 @@ const DeepFinds = Schema.Struct({
   foundByProbing: Schema.Array(Schema.String),
   // Per kind, the probed months (`YYYY-MM`) no probe found a file for, oldest
   // first. They don't make a run partial. The admin page's coverage reads them
-  // from the latest deep run with finds (lastKseiDeepRuns, runs.ts).
+  // from the latest Deep backfill with finds (lastKseiDeepBackfills, runs.ts).
   monthsNotFound: Schema.Record(KseiReportKind, Schema.Array(Schema.String)),
   // Probe steps that still failed after their retries: their months are
   // neither found nor not found, and the run is partial.
@@ -64,8 +64,8 @@ export const KseiRunResult = Schema.Struct({
   notStored: Schema.Array(Schema.String),
   // At most MAX_RUN_ERROR_LENGTH characters.
   error: Schema.NullOr(Schema.String),
-  // A deep run's finds, once it has ended; null for any other run. The first
-  // records, from before Deep backfill, have none.
+  // A Deep backfill's finds, once it has ended; null for any other run. The
+  // first records, from before Deep backfill, have none.
   deep: Schema.NullOr(DeepFinds).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed(null))
   ),

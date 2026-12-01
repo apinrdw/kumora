@@ -37,7 +37,7 @@ const countingSteps = <R>(
     }),
 })
 
-const deepRun = (
+const deepBackfill = (
   ksei: FakeKsei,
   bucket: MemoryBucket,
   id: string,
@@ -143,7 +143,7 @@ describe("a deep backfill", () => {
           serve(ksei, filename)
         const bucket = memoryBucket()
 
-        const result = yield* deepRun(ksei, bucket, "deep-1763089200000")
+        const result = yield* deepBackfill(ksei, bucket, "deep-1763089200000")
 
         const seeded = recordOf(bucket, SEEDED_BALANCEPOS)
         assert.isTrue(
@@ -226,7 +226,7 @@ describe("a deep backfill", () => {
         const bucket = memoryBucket()
         const counts = new Map<string, number>()
 
-        const result = yield* deepRun(
+        const result = yield* deepBackfill(
           ksei,
           bucket,
           "deep-1763089200000",
@@ -278,7 +278,7 @@ describe("a deep backfill", () => {
         const ksei = kseiListingNothing()
         const counts = new Map<string, number>()
 
-        const { deep } = yield* deepRun(
+        const { deep } = yield* deepBackfill(
           ksei,
           memoryBucket(),
           "deep-1763089200000",
@@ -326,8 +326,8 @@ describe("a deep backfill", () => {
         const first = new Map<string, number>()
         const second = new Map<string, number>()
 
-        yield* deepRun(ksei, bucket, "deep-1763089200000", first)
-        yield* deepRun(ksei, bucket, "deep-1763175600000", second)
+        yield* deepBackfill(ksei, bucket, "deep-1763089200000", first)
+        yield* deepBackfill(ksei, bucket, "deep-1763175600000", second)
 
         // Held from the seed's files this same run stored.
         assert.notInclude([...first.keys()], "probe:securities-statistics:2023")
@@ -416,11 +416,11 @@ describe("a deep backfill", () => {
         for (const filename of [SEEDED_STATIS, PROBED_BALANCEPOS])
           serve(ksei, filename)
         const bucket = memoryBucket()
-        const first = yield* deepRun(ksei, bucket, "deep-1763089200000")
+        const first = yield* deepBackfill(ksei, bucket, "deep-1763089200000")
         bucket.puts.length = 0
         ksei.requests.length = 0
 
-        const second = yield* deepRun(ksei, bucket, "deep-1763175600000")
+        const second = yield* deepBackfill(ksei, bucket, "deep-1763175600000")
 
         assert.deepStrictEqual(reportPuts(bucket), [])
         // No file is downloaded: every GET of a file is a seeded name KSEI
@@ -459,7 +459,7 @@ describe("a deep backfill", () => {
         const bucket = memoryBucket()
         const counts = new Map<string, number>()
 
-        const result = yield* deepRun(
+        const result = yield* deepBackfill(
           ksei,
           bucket,
           "deep-1763089200000",
@@ -495,7 +495,7 @@ describe("a deep backfill", () => {
         serve(ksei, PROBED_BALANCEPOS)
         const configs = new Map<string, StepConfig | undefined>()
 
-        yield* deepRun(
+        yield* deepBackfill(
           ksei,
           memoryBucket(),
           "deep-1763089200000",
@@ -543,7 +543,7 @@ describe("a deep backfill", () => {
         })
         const bucket = memoryBucket()
 
-        const result = yield* deepRun(ksei, bucket, "deep-1763089200000")
+        const result = yield* deepBackfill(ksei, bucket, "deep-1763089200000")
 
         assert.strictEqual(result.outcome, "partial")
         assert.deepStrictEqual(
@@ -575,7 +575,7 @@ describe("a deep backfill", () => {
         })
         const bucket = memoryBucket()
 
-        const result = yield* deepRun(ksei, bucket, "deep-1763089200000")
+        const result = yield* deepBackfill(ksei, bucket, "deep-1763089200000")
 
         assert.strictEqual(result.outcome, "partial")
         assert.deepStrictEqual(

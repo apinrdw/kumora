@@ -125,7 +125,7 @@ const archiveRun = (
   run: { ...ARCHIVE_RUN, ...run },
   rerunning,
 })
-const deepRun = (
+const deepBackfill = (
   finds: Partial<DeepFinds>,
   run: Partial<KseiRunResult> = {},
   rerunning = false
@@ -225,7 +225,7 @@ describe("the archive run's item", () => {
 describe("a Deep backfill's item", () => {
   test("lists each failed probe and offers Deep backfill, which asks first", async () => {
     await show([
-      deepRun({
+      deepBackfill({
         probeFailures: [
           { kind: "securities-statistics", year: 2020, message: "429" },
           { kind: "securities-holdings", year: 2021, message: "timed out" },
@@ -256,7 +256,7 @@ describe("a Deep backfill's item", () => {
 
   test("doesn't say the next archive run takes what only a Deep backfill looks for", async () => {
     await show(
-      [deepRun({}, { notStored: files(1) })],
+      [deepBackfill({}, { notStored: files(1) })],
       [archiveRun({ trigger: "deep", outcome: "failed", error: "No listing" })]
     )
     expect(words(item())).toContain(
@@ -453,7 +453,7 @@ describe("the late reports' item", () => {
 test("each action is its job's, outlined, and disabled while a rerun is in progress", async () => {
   await show(
     [archiveRun({}), parseRun({})],
-    [deepRun({}, {}, true), parseRun({}, true)]
+    [deepBackfill({}, {}, true), parseRun({}, true)]
   )
   expect([0, 1].map((i) => actions(i).map(words))).toEqual([
     ["Run now Archive run"],
