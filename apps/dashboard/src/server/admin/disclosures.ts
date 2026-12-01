@@ -77,7 +77,9 @@ export const disclosureArchivePage = Effect.fn("disclosureArchivePage")(
 
 // Why a run, or a retry of an attachment (disclosure-retry.ts), is refused
 // while a run is in progress. The same words as the other archives' Run now
-// refusal and the badge in components/admin/archive/last-run-card.tsx.
+// refusal (ksei.ts, shareholding.ts) and RUN_IN_PROGRESS in
+// components/admin/archive/last-run-card.tsx: the badge, and the disabled Try
+// again's title.
 export const runInProgress = Effect.fail(
   new Conflict({ message: "A run is in progress." })
 )

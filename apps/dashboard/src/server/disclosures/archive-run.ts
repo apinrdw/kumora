@@ -87,7 +87,8 @@ type StepServices = ArchiveBucket | ArchiveDb | HttpClient.HttpClient
 // ~200 disclosures waits ~500 attachments, so the budget stops a run after
 // two or three; the cap bounds a run's steps (at most RECENT_DAYS + 31 `list:`, 40
 // `files:`, a `not-stored:` each, and 4 more, against a Workflow's default 10,000) where days hold
-// nothing, as before IDX's first disclosure or on a holiday.
+// nothing, as before IDX's first disclosure or on a holiday. MAX_STUCK_DAYS
+// (stuck.ts) is sized for it and RECENT_DAYS: raise that with either.
 const MAX_BACKFILL_DAYS = 31
 
 // Attachments one `files:` step stores, FILE_CONCURRENCY at a time.
@@ -115,7 +116,8 @@ const VERSION_CONCURRENCY = 10
 // turn, each its request and body within DOWNLOAD_TIMEOUT, and its three
 // other calls to the stores (stored already, the object there, the index).
 // ~66 minutes.
-// `plan`, `backfill`, `waiting` and `summary` keep the runtime's 10 minutes.
+// `plan`, `backfill`, `waiting`, a `not-stored:` and `summary` keep the
+// runtime's 10 minutes.
 const filesStep = Effect.sync((): StepConfig => ({
   timeout:
     Math.ceil(FILES_PER_STEP / FILE_CONCURRENCY) *

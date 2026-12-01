@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // The Disclosures route's own wiring, its read faked: which pages it reads
-// again by itself.
+// again by itself, and what it keeps in its URL.
 import {
   createMemoryHistory,
   createRootRoute,
@@ -34,7 +34,7 @@ vi.mock("@/server/admin/disclosure-days.functions", () => ({
 }))
 vi.mock("@/server/admin/disclosure-runs.functions", () => ({
   disclosureRunFn: () => undefined,
-  olderDisclosureRunsFn: () => undefined,
+  olderDisclosureRunsFn: () => Promise.resolve([]),
 }))
 vi.mock("@/server/admin/disclosure-retry.functions", () => ({
   retryUnavailableAttachmentFn: () => undefined,
@@ -88,7 +88,7 @@ const pageOf = (outcome: RunOutcome, inProgress: boolean): Page => ({
 
 // The route under the app's pathless layout, as routeTree.gen.ts nests it,
 // each read answering a page 5 seconds newer than the last.
-const open = async (page: Page) => {
+const open = async (page: Page, url = "/admin/disclosures") => {
   let reads = 0
   read.mockImplementation(() => {
     const now = new Date(Date.parse(NOW) + 5_000 * reads).toISOString()
@@ -108,7 +108,7 @@ const open = async (page: Page) => {
   } as Parameters<typeof Route.update>[0])
   const router = createRouter({
     routeTree: root.addChildren([app.addChildren([disclosures])]),
-    history: createMemoryHistory({ initialEntries: ["/admin/disclosures"] }),
+    history: createMemoryHistory({ initialEntries: [url] }),
   })
   const container = document.body.appendChild(document.createElement("div"))
   const dom = createRoot(container)
@@ -120,7 +120,16 @@ const open = async (page: Page) => {
   await act(async () => dom.render(<RouterProvider router={router} />))
   expect(container.querySelector("h1")?.textContent).toBe("Disclosures")
   expect(reads).toBe(1)
+  const button = (name: string) =>
+    [...container.querySelectorAll("button")].find(
+      (each) => each.textContent === name
+    )
   return {
+    search: () => router.state.location.searchStr,
+    press: (name: string) => act(async () => button(name)?.click()),
+    // The run filter that is picked.
+    filter: () =>
+      container.querySelector('button[aria-pressed="true"]')?.textContent,
     // The reads a minute later. Each interval alone: React renders only as an
     // act ends.
     later: async () => {
@@ -152,4 +161,32 @@ test("doesn't read a page again whose runs' ends are recorded", async () => {
 test("reads a page again as long as a run is in progress", async () => {
   const { later } = await open(pageOf("running", true))
   expect(await later()).toBe(13)
+})
+
+test("opens its run log under the filter its URL names, and All under one it doesn't know", async () => {
+  const named = await open(
+    pageOf("failed", false),
+    "/admin/disclosures?runs=not-complete"
+  )
+  expect(named.filter()).toBe("Not complete")
+  // Shareholding's, which this log has not.
+  const unknown = await open(
+    pageOf("failed", false),
+    "/admin/disclosures?runs=parse"
+  )
+  expect(unknown.filter()).toBe("All")
+  expect(unknown.search()).toBe("")
+})
+
+test("keeps the run log's filter in its URL, through a refresh and Show 30 days", async () => {
+  const { search, press, filter, later } = await open(pageOf("running", true))
+  expect(search()).toBe("")
+  await press("Not complete")
+  expect(search()).toBe("?runs=not-complete")
+  expect(await later()).toBe(13)
+  await press("Show 30 days")
+  expect(filter()).toBe("Not complete")
+  expect(search()).toBe("?runs=not-complete")
+  await press("All")
+  expect(search()).toBe("")
 })

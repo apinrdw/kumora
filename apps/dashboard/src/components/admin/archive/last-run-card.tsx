@@ -20,6 +20,7 @@ import {
   type Outcome,
 } from "@/components/account/account-section"
 import { KButton, type KButtonVariant, KDialog } from "@/components/k"
+import { orSignInAgain } from "@/components/market-live/sign-in-again"
 import { dateTime, duration } from "@/lib/format"
 import type { RunBase, RunId } from "@/server/archive/run"
 import type { RunView } from "@/server/archive/run-view"
@@ -32,8 +33,11 @@ import {
   RunStatus,
 } from "./archive-card"
 
-// The badge's words; Run now's refusal in server/admin/ksei.ts and
-// server/admin/shareholding.ts says the same.
+// The badge's words, and why the Disclosures page's Try again is disabled
+// (components/admin/disclosures/attachment.tsx). Run now's refusal says the
+// same in server/admin/ksei.ts, server/admin/shareholding.ts and
+// server/admin/disclosures.ts (`runInProgress`, which refuses a Try again
+// too).
 export const RUN_IN_PROGRESS = "A run is in progress"
 
 /** What a button asks before it starts a run. */
@@ -47,9 +51,10 @@ interface RunConfirm {
  * A button that starts a run with `start`, a server function, disabled while
  * a run is in progress. A Conflict from the server reads as the server
  * words it: a run is in progress, or the archive's runs are still being
- * copied into ArchiveDb. With `confirm`, it asks first. `note` says beside
- * it that a run is in progress; a second button beside the first leaves it
- * to the first. With `keepsFocus`, the run that starts doesn't take the focus.
+ * copied into ArchiveDb. A start after the session ended signs in again.
+ * With `confirm`, it asks first. `note` says beside it that a run is in
+ * progress; a second button beside the first leaves it to the first. With
+ * `keepsFocus`, the run that starts doesn't take the focus.
  */
 export function RunArchiveButton({
   inProgress,
@@ -80,7 +85,7 @@ export function RunArchiveButton({
   const { pending, outcome, run } = useAccountAction()
   const started: Effect.Effect<Outcome> = Effect.map(
     Effect.exit(
-      Effect.tap(loadServerFn(start), ({ id }) =>
+      Effect.tap(orSignInAgain(loadServerFn(start)), ({ id }) =>
         Effect.sync(() => onStarted?.(id))
       )
     ),

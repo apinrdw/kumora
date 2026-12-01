@@ -19,6 +19,7 @@ import { NeedsAttention } from "@/components/admin/shareholding/needs-attention"
 import { OtherJobs } from "@/components/admin/shareholding/other-jobs"
 import { ShareholdingDayLog } from "@/components/admin/shareholding/run-log"
 import { useSectorRun } from "@/components/admin/shareholding/sector-run"
+import { DayLogFilter } from "@/lib/day-log"
 import {
   dayLogFilterOf,
   dayLogSearch,
@@ -41,7 +42,7 @@ export const Route = createFileRoute("/_app/admin/shareholding")({
   },
   // No loaderDeps: the filter narrows the runs already read.
   validateSearch: (raw: Record<string, unknown>) =>
-    Effect.runSync(parseDayLogSearch(raw)),
+    Effect.runSync(parseDayLogSearch(DayLogFilter, raw)),
   loader: () => runLoader(loadPage),
   head: () => ({ meta: [{ title: "Shareholding archive · KUMORA Terminal" }] }),
   component: ShareholdingPage,

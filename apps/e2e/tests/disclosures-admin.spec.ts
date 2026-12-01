@@ -344,7 +344,11 @@ test.describe.serial("an admin's Disclosures page", () => {
     }).toPass()
 
     const log = page.getByRole("region", { name: "Run log", exact: true })
-    await log.getByRole("button", { name: "Not complete" }).click()
+    const notComplete = log.getByRole("button", { name: "Not complete" })
+    await notComplete.click()
+    // The filter is a navigation, which the page's gate answers first: the
+    // rows are in place once it is pressed.
+    await expect(notComplete).toHaveAttribute("aria-pressed", "true")
     const row = log
       .getByRole("button")
       .filter({ has: page.locator(`time[datetime="${running.startedAt}"]`) })
@@ -386,9 +390,7 @@ test.describe.serial("an admin's Disclosures page", () => {
     expect(Math.abs((after?.y ?? 0) - (place?.y ?? Number.NaN))).toBeLessThan(
       40
     )
-    await expect(
-      log.getByRole("button", { name: "Not complete" })
-    ).toHaveAttribute("aria-pressed", "true")
+    await expect(notComplete).toHaveAttribute("aria-pressed", "true")
     await expect(day).toHaveAttribute("aria-expanded", "true")
     await expect(detail).toContainText(/Waiting\s*1/)
     // As the next test finds it.
@@ -409,7 +411,9 @@ test.describe.serial("an admin's Disclosures page", () => {
       page,
       `2 attachments of ${dayName(recentDay)} are stuck`
     )
-    await expect(item).toContainText(/becomes unavailable at the first failure/)
+    await expect(item).toContainText(
+      /attachment becomes unavailable at its first failed download/
+    )
     await expect(
       item.getByRole("list", { name: "Stuck attachments" })
     ).toContainText("/StaticData/e2e/1.pdf: IDX answered 404")
@@ -840,8 +844,8 @@ test.describe("an admin's disclosure days", () => {
     })
 })
 
-// These seed runs without changing the last run, so they run beside the
-// serial tests above.
+// These seed runs without changing the last run, which stays as the serial
+// tests above left it: the file's tests run in order (see its top).
 test.describe("an admin's disclosure run history", () => {
   test.use({ storageState: ADMIN.storageState })
 
@@ -960,6 +964,23 @@ test.describe("an admin's disclosure run history", () => {
     await expect(rowOf(log, BUDGET)).toHaveCount(0)
     await expect(day).toHaveCount(0)
     await expect(rowOf(log, OLDER)).toHaveCount(0)
+
+    // The filter is in the URL, so a reload and Show 30 days keep it.
+    await expect(page).toHaveURL(`${DISCLOSURES}?runs=not-complete`)
+    await page.reload()
+    const filter = log.getByRole("button", { name: "Not complete" })
+    await expect(filter).toHaveAttribute("aria-pressed", "true")
+    await expect(rowOf(log, PROBLEM)).toBeVisible()
+    await expect(rowOf(log, BUDGET)).toHaveCount(0)
+    // Until the page hydrates a press does nothing.
+    await expect(async () => {
+      await log.getByRole("button", { name: "Show 30 days" }).click()
+      await expect(log.getByRole("status")).toHaveText("The past 30 days.", {
+        timeout: 500,
+      })
+    }).toPass()
+    await expect(filter).toHaveAttribute("aria-pressed", "true")
+    await expect(page).toHaveURL(`${DISCLOSURES}?runs=not-complete`)
   })
 
   test("Show 30 days reads the older runs, and again after a failure", async ({
@@ -1019,7 +1040,9 @@ test.describe("an admin's disclosure run history", () => {
     ).toContainText("b3.pdf (20261126090000-B/3): IDX answered 503")
 
     // Open over the filter, and on a phone.
-    await log.getByRole("button", { name: "Not complete" }).click()
+    const notComplete = log.getByRole("button", { name: "Not complete" })
+    await notComplete.click()
+    await expect(notComplete).toHaveAttribute("aria-pressed", "true")
     await expect(detail).toBeVisible()
     await page.setViewportSize({ width: 390, height: 844 })
     await expectNoSidewaysScroll(page, log)

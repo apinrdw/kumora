@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { WibDate } from "@workspace/relay"
+import { loadServerFn } from "@workspace/server/loader"
 import { Deferred, Effect } from "effect"
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
@@ -17,6 +18,11 @@ import type {
 import type { DisclosureDayDetail } from "@/server/disclosures/day-detail"
 import { DisclosureKey } from "@/server/disclosures/key"
 
+import {
+  endedSession,
+  sentTo,
+  SIGN_IN,
+} from "../../../support/ended-session.ts"
 import { renderAt } from "../../../support/render-at.tsx"
 
 // React's `act` warns outside a test environment that declares itself.
@@ -605,6 +611,14 @@ describe("the months of every disclosure day", () => {
     expect(text(region("3 December 2025")?.innerHTML ?? "")).toContain(
       "Disclosures 120"
     )
+  })
+
+  test("sign in again when the session ended before a day was read", async () => {
+    const assign = sentTo()
+    await mount(() => loadServerFn(endedSession))
+    await press(/^December 2025/)
+    await press(/^3 December 2025/)
+    expect(assign).toHaveBeenCalledWith(expect.stringMatching(SIGN_IN))
   })
 
   test("keep an open day when the page is read again, and read it again", async () => {

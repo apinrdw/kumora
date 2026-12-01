@@ -99,8 +99,8 @@ function RunFailedItem({
   )
 }
 
-// When the stuck downloads of a day become unavailable, and that a file
-// storage refuses never does.
+// When a day's attachments whose download is stuck become unavailable, and
+// that a file storage refuses never does.
 const stuckFollows = Effect.fnUntraced(function* (
   {
     total,
@@ -113,11 +113,11 @@ const stuckFollows = Effect.fnUntraced(function* (
   if (unavailableFrom === null)
     return "Storing failed, not the download: every run tries again."
   const which =
-    downloads === 1 ? "The download becomes" : "The first download becomes"
+    downloads === 1 ? "The attachment becomes" : "The first attachment becomes"
   const when =
     Date.parse(unavailableFrom) > Date.parse(now)
-      ? `at the first failure from ${yield* dateTime(unavailableFrom)}`
-      : "at its next failure"
+      ? `at its first failed download from ${yield* dateTime(unavailableFrom)}`
+      : "at its next failed download"
   return `${which} unavailable ${when}.${stored === 0 ? "" : ` ${yield* count(stored, "other file failed", "other files failed")} to be stored, which every run tries again.`}`
 })
 

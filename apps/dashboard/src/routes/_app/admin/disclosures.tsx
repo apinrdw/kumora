@@ -22,6 +22,12 @@ import {
 import { DisclosureStatusLine } from "@/components/admin/disclosures/status"
 import { DisclosureUnavailableCard } from "@/components/admin/disclosures/unavailable-card"
 import { useAttachmentRetry } from "@/components/admin/disclosures/use-attachment-retry"
+import {
+  dayLogFilterOf,
+  dayLogSearch,
+  parseDayLogSearch,
+} from "@/lib/day-log-search"
+import { RunLogFilter } from "@/lib/disclosure-run-log"
 import { disclosureDayFn } from "@/server/admin/disclosure-days.functions"
 import {
   disclosureRunFn,
@@ -39,6 +45,9 @@ export const Route = createFileRoute("/_app/admin/disclosures")({
     crumbs: () =>
       Effect.succeed([{ label: "Admin" }, { label: "Disclosures" }]),
   },
+  // No loaderDeps: the filter narrows the runs already read.
+  validateSearch: (raw: Record<string, unknown>) =>
+    Effect.runSync(parseDayLogSearch(RunLogFilter, raw)),
   loader: () => runLoader(loadPage),
   head: () => ({ meta: [{ title: "Disclosures · KUMORA Terminal" }] }),
   component: DisclosuresPage,
@@ -54,6 +63,8 @@ const readRun: ReadDisclosureRun = ({ id }) =>
   loadServerFn(() => disclosureRunFn({ data: { id } }))
 
 function DisclosuresPage() {
+  const search = Route.useSearch()
+  const navigate = Route.useNavigate()
   const heading = useRef<HTMLHeadingElement>(null)
   const { coverage, now, recentDays, recentRuns, status, unavailable } =
     useLivePage(Route.useLoaderData(), {
@@ -116,6 +127,14 @@ function DisclosuresPage() {
             recentFrom={coverage.recentFrom}
             readOlder={readOlderRuns}
             readRun={readRun}
+            filter={Effect.runSync(dayLogFilterOf(search))}
+            onFilter={(filter) =>
+              void navigate({
+                search: Effect.runSync(dayLogSearch(filter)),
+                replace: true,
+                resetScroll: false,
+              })
+            }
           />
         }
         foot={

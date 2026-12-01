@@ -20,6 +20,11 @@ import type { RetryOutcome } from "@/server/admin/disclosure-retry"
 import type { UnavailableAttachments } from "@/server/disclosures/disclosure-index"
 import { DisclosureKey } from "@/server/disclosures/key"
 
+import {
+  endedSession,
+  sentTo,
+  SIGN_IN,
+} from "../../../support/ended-session.ts"
 import { renderAt } from "../../../support/render-at.tsx"
 
 type Attachment = UnavailableAttachments["attachments"][number]
@@ -347,6 +352,19 @@ describe("the unavailable attachments' links and Try again", () => {
 
     await vi.waitFor(() =>
       expect(status()).toBe("/StaticData/d.pdf. Couldn't try it again.")
+    )
+  })
+
+  test("a try after the session ended signs in again", async () => {
+    const assign = sentTo()
+    const { buttons, trigger } = await mount(
+      { total: 1, newly: 0, attachments: [D] },
+      endedSession
+    )
+    await click(trigger())
+    await click(buttons()[0])
+    await vi.waitFor(() =>
+      expect(assign).toHaveBeenCalledWith(expect.stringMatching(SIGN_IN))
     )
   })
 

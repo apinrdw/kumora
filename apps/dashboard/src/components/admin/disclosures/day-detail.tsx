@@ -16,6 +16,7 @@ import { useRefresh } from "@/components/admin/archive/use-live-page"
 import { BoundedRows } from "@/components/k/bounded-rows"
 import { KButton, KSkeleton } from "@/components/k"
 import { kFocus } from "@/components/k/styles"
+import { orSignInAgain } from "@/components/market-live/sign-in-again"
 import { disclosureDayName } from "@/lib/disclosure-days"
 import { count, fullDateTime, plain } from "@/lib/format"
 import type { DisclosureDayDetail } from "@/server/disclosures/day-detail"
@@ -72,7 +73,7 @@ function useDay(
   const reading = read.name
   useEffect(() => {
     const fiber = clientRuntime.runFork(
-      Effect.exit(readDay(day)).pipe(
+      Effect.exit(orSignInAgain(readDay(day))).pipe(
         Effect.map((exit) => answered(exit)),
         Effect.annotateLogs({ reading })
       )
