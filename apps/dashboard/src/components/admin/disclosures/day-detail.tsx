@@ -186,8 +186,15 @@ function Detail({ detail }: { detail: DisclosureDayDetail }) {
       )}
       {detail.unlisted !== null && (
         <p className="text-down text-[13px] leading-5 [overflow-wrap:anywhere]">
-          No run could list it since <Instant at={detail.unlisted.since} />:{" "}
-          {detail.unlisted.message}
+          No run could list it{" "}
+          {detail.unlisted.since === null ? (
+            `for at least ${Effect.runSync(count(detail.unlisted.days, "day", "days"))}`
+          ) : (
+            <>
+              since <Instant at={detail.unlisted.since} />
+            </>
+          )}
+          : {detail.unlisted.message}
         </p>
       )}
       <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1 text-[13px] leading-5">

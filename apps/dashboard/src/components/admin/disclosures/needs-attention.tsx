@@ -125,7 +125,11 @@ const stuckMeta = Effect.fnUntraced(function* (
     ...(unlisted === null
       ? []
       : [
-          `Runs couldn't list the day from ${yield* dateTime(unlisted.since)} to ${yield* dateTime(unlisted.last)}; the next run that takes it up tries again.`,
+          `Runs couldn't list the day ${
+            unlisted.since === null
+              ? `for at least ${yield* count(unlisted.days, "day", "days")}, last on ${yield* dateTime(unlisted.last)}`
+              : `from ${yield* dateTime(unlisted.since)} to ${yield* dateTime(unlisted.last)}`
+          }; the next run that takes it up tries again.`,
         ]),
   ].join(" ")
 })
