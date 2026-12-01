@@ -281,6 +281,21 @@ describe("the months of every disclosure day", () => {
     expect(region("January 2026")).toBeUndefined()
   })
 
+  test("close their days when another month opens, and forget the open day", async () => {
+    await mount()
+    await press(/^December 2025/)
+    await press(/^3 December 2025/)
+    await press(/^January 2026/)
+    expect(button(/^December 2025/).getAttribute("aria-pressed")).toBe("false")
+    expect(region("3 December 2025")).toBeUndefined()
+    await press(/^December 2025/)
+    expect(region("December 2025")).toBeDefined()
+    expect(region("3 December 2025")).toBeUndefined()
+    expect(container.textContent).toContain(
+      "Choose a day to see what it holds."
+    )
+  })
+
   test("open a day to what it holds, waits for and lacks", async () => {
     const readDay = vi.fn<ReadDisclosureDay>(answer)
     await mount(readDay)

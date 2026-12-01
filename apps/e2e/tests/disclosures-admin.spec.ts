@@ -374,6 +374,55 @@ test.describe("an admin's disclosure days", () => {
     await expect(days).toHaveCount(0)
   })
 
+  test("the arrow keys move between a year's months, and Enter and Space open and close one", async ({
+    page,
+  }) => {
+    const card = await openDays(page)
+    const july = card.getByRole("button", { name: /^July 2023:/ })
+    const august = card.getByRole("button", { name: /^August 2023:/ })
+    const opened = (name: string) =>
+      card.getByRole("region", { name, exact: true })
+    await july.focus()
+    await page.keyboard.press("ArrowRight")
+    await expect(august).toBeFocused()
+    // Moving opens nothing.
+    await expect(opened("July 2023")).toBeVisible()
+    await page.keyboard.press("Enter")
+    await expect(opened("August 2023")).toBeVisible()
+    await expect(opened("July 2023")).toHaveCount(0)
+    await expect(august).toBeFocused()
+    await page.keyboard.press("Space")
+    await expect(opened("August 2023")).toHaveCount(0)
+    await page.keyboard.press("End")
+    await expect(
+      card.getByRole("button", { name: /^December 2023:/ })
+    ).toBeFocused()
+    await page.keyboard.press("Home")
+    await expect(july).toBeFocused()
+    // A year is one tab stop.
+    await page.keyboard.press("Shift+Tab")
+    await expect(
+      card
+        .getByRole("group", { name: "Months of 2024" })
+        .getByRole("button")
+        .and(page.locator(":focus"))
+    ).toHaveCount(1)
+  })
+
+  test("an open month and day stay open through a resize", async ({ page }) => {
+    const card = await openDays(page)
+    const day = card.getByRole("button", { name: /^4 July 2023/ })
+    await day.click()
+    for (const width of [390, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 844 })
+      await expect(day).toHaveAttribute("aria-pressed", "true")
+      await expect(
+        card.getByRole("region", { name: "4 July 2023", exact: true })
+      ).toBeVisible()
+      await expect(day).toBeFocused()
+    }
+  })
+
   const recentCard = (page: Page) =>
     page.getByRole("region", { name: "Last 7 days", exact: true })
 
