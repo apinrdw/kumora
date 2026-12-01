@@ -115,10 +115,19 @@ const unavailableList = (page: Page) =>
 const unavailableRow = (page: Page, path: string) =>
   unavailableList(page).getByRole("listitem").filter({ hasText: path })
 
-const openUnavailable = (page: Page) =>
-  unavailableList(page)
-    .getByRole("button", { name: /^Unavailable attachments/ })
-    .click()
+// A click before the page hydrates opens nothing: retried until it opens.
+const openUnavailable = async (page: Page) => {
+  const trigger = unavailableList(page).getByRole("button", {
+    name: /^Unavailable attachments/,
+  })
+  await expect(async () => {
+    if ((await trigger.getAttribute("aria-expanded")) !== "true")
+      await trigger.click()
+    await expect(trigger).toHaveAttribute("aria-expanded", "true", {
+      timeout: 1000,
+    })
+  }).toPass()
+}
 
 const lastRunCard = (page: Page) =>
   page.getByRole("region", { name: /Last disclosure run/ })
