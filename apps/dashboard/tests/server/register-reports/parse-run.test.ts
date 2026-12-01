@@ -558,6 +558,70 @@ const BROKEN: ReadonlyArray<{
   },
 ]
 
+// BYAN's only name, 24 characters in 9 points.
+const NAME = "(Dato' DR. Low Tuck Kwong)Tj"
+
+const OVERPRINTED = "Text of the beneficial-owner table is set over other text"
+const ACROSS = "Text runs over a border of the beneficial-owner table"
+const SPACED =
+  "Text of the beneficial-owner table is spaced in a way the reader doesn't know"
+
+// Text in the name's cell whose place the reader can't be sure of.
+const MISPLACED: ReadonlyArray<{
+  readonly what: string
+  readonly edit: (content: string) => string
+  readonly message: string
+}> = [
+  {
+    what: "an address over the name",
+    edit: (content) =>
+      content.replace(NAME, `${NAME} 60 0 Td (JALAN RAHASIA)Tj`),
+    message: OVERPRINTED,
+  },
+  {
+    what: "an address over the name, placed apart",
+    edit: (content) =>
+      content.replace(NAME, `${NAME} 1 0 0 1 300 277.66 Tm (JALAN RAHASIA)Tj`),
+    message: OVERPRINTED,
+  },
+  {
+    what: "a name run on over its border by a move",
+    edit: (content) =>
+      content.replace(
+        NAME,
+        `${NAME} 180 0 Td (Contoh Contoh)Tj 110 0 Td (JALAN RAHASIA)Tj`
+      ),
+    message: ACROSS,
+  },
+  {
+    what: "a name run on over its border in one string",
+    edit: (content) =>
+      content.replace(NAME, `(Budi${" ".repeat(120)}JALAN RAHASIA)Tj`),
+    message: ACROSS,
+  },
+  {
+    what: "gaps that add up inside an array",
+    edit: (content) =>
+      content.replace(
+        NAME,
+        `[(Dato' DR. Low Tuck Kwong) ${"-900 ".repeat(28)}(JALAN RAHASIA)]TJ`
+      ),
+    message: SPACED,
+  },
+  ...["200 Tw", "40 Tc", "400 Tz"].map((spacing) => ({
+    what: `spacing (${spacing})`,
+    edit: (content: string) =>
+      content.replace(NAME, `${spacing} (Budi JALAN RAHASIA)Tj`),
+    message: SPACED,
+  })),
+  {
+    what: "spacing kept from before a saved state",
+    edit: (content) =>
+      content.replace(NAME, `200 Tw q 0 Tw Q (Budi JALAN RAHASIA)Tj`),
+    message: SPACED,
+  },
+]
+
 describe("a report the run can't parse", () => {
   for (const { what, edit, message } of BROKEN)
     it.effect(`fails alone: ${what}`, () =>
@@ -595,6 +659,48 @@ describe("a report the run can't parse", () => {
           outcome: "failed",
           message,
         })
+      })
+    )
+
+  it.effect("cuts an address set on the name's line", () =>
+    Effect.gen(function* () {
+      const w = reportsWorld()
+      // As far on as the address column, 1.17 ems for each of its letters.
+      w.publish(
+        reportOf("BYAN"),
+        yield* editPdf(fixture("byan-2026-10"), (content) =>
+          content.replace(NAME, `${NAME} 252 0 Td (JALAN RAHASIA)Tj`)
+        )
+      )
+      yield* w.archive()
+
+      assert.deepInclude(yield* w.parse, { reportsParsed: 1 })
+
+      assert.deepStrictEqual(
+        w.owners("BYAN").map(({ name }) => name),
+        ["Dato' DR. Low Tuck Kwong"]
+      )
+      assert.notInclude(w.everythingStored(), "RAHASIA")
+    })
+  )
+
+  for (const { what, edit, message } of MISPLACED)
+    it.effect(`fails alone, quoting nothing: ${what}`, () =>
+      Effect.gen(function* () {
+        const w = reportsWorld()
+        w.publish(
+          reportOf("BYAN"),
+          yield* editPdf(fixture("byan-2026-10"), edit)
+        )
+        yield* w.archive()
+
+        const result = yield* w.parse
+
+        assert.deepStrictEqual(
+          result.failures.map((failure) => failure.message),
+          [message]
+        )
+        assert.notInclude(w.everythingStored(), "RAHASIA")
       })
     )
 
