@@ -76,7 +76,7 @@ describe("a parse coverage grid", () => {
     ])
     expect(html).toContain('aria-label="Above 1% parse coverage"')
     expect(text(html)).toContain(
-      "Parsed Stale Failed Not parsed yet Missing Above 1%"
+      "Parsed Stale Failed Not parsed yet Missing, red when late Above 1%"
     )
     expect(html).toContain('title="December 2025: Parsed (2025-12-31)"')
     expect(html).toContain('title="January 2026: Stale (2026-01-30)"')

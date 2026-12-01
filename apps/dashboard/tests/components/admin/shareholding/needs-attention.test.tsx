@@ -11,6 +11,7 @@ import {
 import { RunId } from "@/server/archive/run"
 import type { ParseRunResult } from "@/server/holdings/parse-run-result"
 import type { Attention } from "@/server/shareholding/archive-status"
+import type { LoggedRun } from "@/server/shareholding/logged-runs"
 import type { ArchiveRunResult } from "@/server/shareholding/run-result"
 
 import { mountAt } from "../../../support/render-at.tsx"
@@ -79,20 +80,29 @@ afterEach(async () => {
   container.remove()
 })
 
-// The list, and a button that gives it `then`, as a reload of the page's data
-// does.
+// The list, and a button that gives it `then`, and then the log `runs`, as
+// reloads of the page's data do.
 const show = (
   attention: ReadonlyArray<Attention>,
-  then: ReadonlyArray<Attention> = []
+  then: ReadonlyArray<Attention> = [],
+  runs: ReadonlyArray<LoggedRun> = []
 ) => {
   function Page() {
     const [shown, setShown] = useState(attention)
+    const [logged, setLogged] = useState<ReadonlyArray<LoggedRun>>([])
     return (
       <>
-        <button type="button" onClick={() => setShown(then)}>
+        <button
+          type="button"
+          onClick={() => (shown === then ? setLogged(runs) : setShown(then))}
+        >
           Reload
         </button>
-        <NeedsAttention attention={shown} sectorRun={useSectorRun(shown)} />
+        <NeedsAttention
+          attention={shown}
+          runs={logged}
+          sectorRun={useSectorRun(shown)}
+        />
       </>
     )
   }
@@ -119,6 +129,9 @@ const button = (name: string) =>
   [...container.querySelectorAll("button")].find(
     (each) => each.textContent === name
   )
+// Disabled, but still focusable.
+const disabled = (target: Element | null | undefined) =>
+  target?.getAttribute("aria-disabled") === "true"
 const press = (target: HTMLElement | undefined) =>
   act(async () => target?.click())
 
@@ -350,6 +363,45 @@ test("an action starts its own job", async () => {
   expect(started).toEqual(["archive", "above-5"])
 })
 
+describe("a kind's late reports", () => {
+  const late = (dates: ReadonlyArray<string>): Attention => ({
+    _tag: "LateReports",
+    kind: "above-5",
+    reports: dates.map((date) => ({
+      date,
+      deadline: "2026-11-17T13:00:00.000Z",
+    })),
+  })
+
+  test("are one item with each date and deadline, and no action", async () => {
+    await show([late(["2026-11-13", "2026-11-12"])])
+    expect(title()).toBe("Holders above 5%: 2 late reports")
+    expect(meta()).toBe(
+      "The archive doesn't hold them. IDX may not have published them."
+    )
+    expect(rows("Late reports")).toEqual([
+      "2026-11-13: due Nov 17, 20:00 WIB",
+      "2026-11-12: due Nov 17, 20:00 WIB",
+    ])
+    expect(actions()).toEqual([])
+    expect(alert()).toBeNull()
+  })
+
+  test("of one date say so, and a long list folds", async () => {
+    await show(
+      [late(["2026-11-13"])],
+      [late(Array.from({ length: 8 }, (_, i) => `2026-10-0${i + 1}`))]
+    )
+    expect(title()).toBe("Holders above 5%: 1 late report")
+    expect(meta()).toBe(
+      "The archive doesn't hold it. IDX may not have published it."
+    )
+    await press(button("Reload"))
+    expect(rows("Late reports")).toHaveLength(5)
+    expect(actions().map(words)).toEqual(["Show all 8"])
+  })
+})
+
 describe("a missed run's item", () => {
   const missed = (
     job: Extract<Attention, { _tag: "MissedRun" }>["job"]
@@ -390,6 +442,60 @@ describe("a missed run's item", () => {
     await vi.waitFor(() => expect(started).toEqual(["archive", "above-1"]))
   })
 
+  test("says what started once its item is gone, and not before", async () => {
+    await show([missed("archive"), missed("above-1")], [missed("above-1")])
+    const status = () =>
+      container.querySelector('section + [role="status"]') ?? undefined
+    const region = status()
+    expect(words(region)).toBe("")
+    await press(actions(0)[0])
+    await vi.waitFor(() =>
+      expect(words(item(0))).toContain("Started admin-archive.")
+    )
+    expect(words(region)).toBe("")
+    await press(button("Reload"))
+    expect(items()).toHaveLength(1)
+    // The same element, or a screen reader says nothing.
+    expect(status()).toBe(region)
+    expect(words(region)).toBe("Archive run: started admin-archive.")
+  })
+
+  test("says no more that a run started once it ends, as the day log says", async () => {
+    const run = (
+      kind: Exclude<LoggedRun["kind"], "archive">,
+      id: string,
+      outcome: LoggedRun["outcome"]
+    ): LoggedRun => ({
+      ...PARSE_RUN,
+      kind,
+      id: RunId.make(id),
+      outcome,
+      parseFailureCount: 0,
+    })
+    for (const [logged, says] of [
+      // Another kind's run can have its id, and another run of its kind end.
+      [
+        [
+          run("parse-above-1", "admin-above-1", "running"),
+          run("parse-above-5", "admin-above-1", "complete"),
+          run("parse-above-1", "cron-2026-11-14", "complete"),
+        ],
+        "Holders above 1%: started admin-above-1.",
+      ],
+      [[run("parse-above-1", "admin-above-1", "complete")], ""],
+      [[run("parse-above-1", "admin-above-1", "failed")], ""],
+    ] as const) {
+      await show([missed("above-1")], [], logged)
+      await press(actions(0)[0])
+      await vi.waitFor(() => expect(words(item(0))).toContain("Started"))
+      await press(button("Reload"))
+      await press(button("Reload"))
+      expect(words(container.querySelector('p[role="status"]'))).toBe(says)
+      await act(async () => root.unmount())
+      root = createRoot(container)
+    }
+  })
+
   test("says a sector run's outcome in the item pressed, then in the row once it is gone", async () => {
     function Page() {
       const [listed, setListed] = useState<ReadonlyArray<Attention>>([
@@ -403,7 +509,7 @@ describe("a missed run's item", () => {
           <button type="button" onClick={() => setListed(listed.slice(0, 2))}>
             Reload
           </button>
-          <NeedsAttention attention={listed} sectorRun={sectorRun} />
+          <NeedsAttention attention={listed} runs={[]} sectorRun={sectorRun} />
           <div id="row">
             <SectorRunAction sectorRun={sectorRun} place="row" />
           </div>
@@ -412,7 +518,7 @@ describe("a missed run's item", () => {
     }
     await mountAt(root, "/", () => <Page />)
     await press(actions(2)[0])
-    expect(actions(0)[0]?.disabled).toBe(true)
+    expect(disabled(actions(0)[0])).toBe(true)
     await act(async () => sectors.end())
     await vi.waitFor(() => expect(words(item(2))).toContain("IDX is down"))
     expect(words(item(0))).not.toContain("IDX is down")
@@ -427,7 +533,11 @@ test("a sector run pressed in the item disables it in both places, and says its 
     const sectorRun = useSectorRun([SECTORS_FAILED])
     return (
       <>
-        <NeedsAttention attention={[SECTORS_FAILED]} sectorRun={sectorRun} />
+        <NeedsAttention
+          attention={[SECTORS_FAILED]}
+          runs={[]}
+          sectorRun={sectorRun}
+        />
         <div id="row">
           <SectorRunAction sectorRun={sectorRun} place="row" />
         </div>
@@ -437,13 +547,13 @@ test("a sector run pressed in the item disables it in both places, and says its 
   await mountAt(root, "/", () => <Page />)
   const row = () => container.querySelector<HTMLElement>("#row")
   await press(actions()[0])
-  expect(actions()[0]?.disabled).toBe(true)
-  expect(row()?.querySelector("button")?.disabled).toBe(true)
+  expect(disabled(actions()[0])).toBe(true)
+  expect(disabled(row()?.querySelector("button"))).toBe(true)
   expect(words(row())).toContain("A run is in progress")
   await act(async () => sectors.end())
   await vi.waitFor(() => expect(words(item())).toContain("IDX is down"))
   expect(words(row())).not.toContain("IDX is down")
-  expect(actions()[0]?.disabled).toBe(false)
+  expect(disabled(actions()[0])).toBe(false)
 })
 
 test("an opened list survives a reload of the page's data", async () => {

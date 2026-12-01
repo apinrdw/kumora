@@ -9,7 +9,7 @@ import {
 } from "@tanstack/react-router"
 import { WibDate } from "@workspace/relay"
 import { Schema } from "effect"
-import { act, useRef } from "react"
+import { act, useRef, useState } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { renderToString } from "react-dom/server"
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
@@ -22,6 +22,8 @@ import {
   ReportKindsTable,
   type ReportKindRowProps,
 } from "@/components/admin/archive/report-kinds-table"
+import type { DayLogFilter } from "@/lib/day-log"
+import { RunId } from "@/server/archive/run"
 import type { ParseCoverageMonth } from "@/server/holdings/parse-coverage"
 
 // React's `act` warns outside a test environment that declares itself.
@@ -39,10 +41,12 @@ const cell = (date: string): ParseCoverageMonth => ({
 })
 
 const kind = (grid: ReportKindRowProps["grid"]): ReportKindRowProps => ({
+  kind: grid.title,
   grid,
   held: { dates: 8, newest: "2026-08-03" },
+  nextDeadline: null,
   lastParseRun: undefined,
-  parseNow: () => Promise.resolve({ id: "admin-1763125032000" }),
+  parseNow: () => Promise.resolve({ id: RunId.make("admin-1763125032000") }),
 })
 
 const DAILY = "Holders above 5%"
@@ -71,7 +75,7 @@ const TODAY = Schema.decodeUnknownSync(WibDate)("2026-11-14")
 
 const RUN = {
   kind: "archive",
-  id: "cron-2026-11-14T13",
+  id: RunId.make("cron-2026-11-14T13"),
   name: "Archive run",
   startedAt: "2026-11-14T13:00:00.000Z",
   outcome: "partial",
@@ -83,7 +87,8 @@ function Page() {
   const heading = useRef<HTMLHeadingElement>(null)
   const panes = usePanes(heading)
   const three = panes.three === true
-  const grids = useKindGrids()
+  const grids = useKindGrids<string>()
+  const [filter, setFilter] = useState<DayLogFilter>("all")
   return (
     <>
       <h1 ref={heading} tabIndex={-1}>
@@ -99,7 +104,7 @@ function Page() {
             three={three}
           />
         }
-        coverage={
+        parseCoverage={
           <ParseCoveragePane kinds={KINDS} grids={grids} three={three} />
         }
         log={
@@ -107,6 +112,8 @@ function Page() {
             runs={[RUN]}
             scheduled={[]}
             today={TODAY}
+            filter={filter}
+            onFilter={setFilter}
             detail={() => <p>The run in full</p>}
           />
         }
@@ -229,7 +236,7 @@ test("the panes read left to right, the footer under the first", async () => {
   ).toBe(true)
 })
 
-test("one column has no coverage pane, closed rows and the footer last", async () => {
+test("one column has no parse coverage pane, closed rows and the footer last", async () => {
   await layOut(false)
   expect(section("Parse coverage")).toBeNull()
   expect(tables(DAILY)).toHaveLength(0)

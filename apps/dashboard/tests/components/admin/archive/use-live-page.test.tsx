@@ -13,6 +13,8 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 interface Page {
   readonly now: string
   readonly running: boolean
+  // Whether a run of it has ended, and its record doesn't say so yet.
+  readonly unrecorded?: boolean
   readonly items: ReadonlyArray<string>
 }
 
@@ -25,6 +27,12 @@ const at = (
   now: `2026-12-01T15:00:${String(second).padStart(2, "0")}.000Z`,
   running,
   items,
+})
+
+// The same, of a run whose end the record doesn't say yet.
+const endedAt = (second: number): Page => ({
+  ...at(second, false),
+  unrecorded: true,
 })
 
 const read = vi.fn<() => Promise<Page>>()
@@ -61,6 +69,7 @@ function Harness({ first }: { first: Page }) {
   const heading = useRef<HTMLHeadingElement>(null)
   const page = useLivePage(loaded, {
     inProgress: ({ running }) => running,
+    unrecorded: ({ unrecorded }) => unrecorded === true,
     load,
     landing: heading,
   })
@@ -83,6 +92,10 @@ const show = (first: Page) =>
 // Just past the 5 seconds, as a refresh takes some of the time itself.
 const INTERVAL = 5_100
 const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
+// Each interval alone: React renders only as an act ends.
+const passEach = async (intervals: number) => {
+  for (let i = 0; i < intervals; i++) await pass(INTERVAL)
+}
 const shown = () => container.querySelector("h1")?.textContent
 const turn = (state: DocumentVisibilityState) =>
   act(async () => {
@@ -104,6 +117,38 @@ describe("the live page", () => {
     expect(shown()).toBe("10")
     await pass(60_000)
     expect(read).toHaveBeenCalledTimes(2)
+  })
+
+  test("goes on past a run that ended as the page was read, until its end is recorded", async () => {
+    await show(at(0, true))
+    read.mockResolvedValueOnce(endedAt(5))
+    await pass(INTERVAL)
+    read.mockResolvedValueOnce(at(10, false))
+    await pass(INTERVAL)
+    expect(shown()).toBe("10")
+    await pass(60_000)
+    expect(read).toHaveBeenCalledTimes(2)
+  })
+
+  test("gives up on a run whose end is never recorded, until another starts", async () => {
+    let second = 0
+    read.mockImplementation(() => Promise.resolve(endedAt((second += 1))))
+    await show(endedAt(0))
+    await passEach(10)
+    expect(read).toHaveBeenCalledTimes(3)
+    await act(async () => reload(at(40, true)))
+    second = 40
+    await passEach(10)
+    expect(read).toHaveBeenCalledTimes(7)
+  })
+
+  test("a refresh that fails isn't one the end was awaited by", async () => {
+    await show(endedAt(0))
+    read.mockRejectedValue(new TypeError("Failed to fetch"))
+    await pass(4 * INTERVAL)
+    read.mockResolvedValue(at(30, false))
+    await pass(INTERVAL)
+    expect(shown()).toBe("30")
   })
 
   test("asks for nothing while no run is in progress, shown again or not", async () => {
@@ -197,6 +242,21 @@ describe("the live page", () => {
     await act(async () => reload(at(6, true)))
     await act(async () => answer(at(5, false)))
     expect(shown()).toBe("06")
+  })
+
+  test("gives the focus to the heading when a reload takes its element away", async () => {
+    await show(at(0, false, ["kept", "gone"]))
+    const [kept, gone] = container.querySelectorAll("button")
+    kept?.focus()
+    await act(async () => reload(at(1, false, ["kept", "gone"])))
+    expect(document.activeElement).toBe(kept)
+    gone?.focus()
+    await act(async () => reload(at(2, true, ["kept"])))
+    expect(document.activeElement).toBe(container.querySelector("h1"))
+    // A focus the admin took away stays away.
+    container.querySelector("h1")?.blur()
+    await act(async () => reload(at(3, true, [])))
+    expect(document.activeElement).toBe(document.body)
   })
 
   test("keeps the focus, and gives it to the heading when its element goes", async () => {

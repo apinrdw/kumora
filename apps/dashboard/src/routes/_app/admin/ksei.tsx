@@ -12,6 +12,11 @@ import {
 } from "@/components/admin/ksei/months-wall"
 import { KseiNeedsAttention } from "@/components/admin/ksei/needs-attention"
 import { KseiDayLog } from "@/components/admin/ksei/run-log"
+import {
+  dayLogFilterOf,
+  dayLogSearch,
+  parseDayLogSearch,
+} from "@/lib/day-log-search"
 import { kseiArchiveFn } from "@/server/admin/ksei.functions"
 
 const loadPage = loadServerFn(() => kseiArchiveFn())
@@ -22,6 +27,9 @@ export const Route = createFileRoute("/_app/admin/ksei")({
     crumbs: () =>
       Effect.succeed([{ label: "Admin" }, { label: "KSEI archive" }]),
   },
+  // No loaderDeps: the filter narrows the runs already read.
+  validateSearch: (raw: Record<string, unknown>) =>
+    Effect.runSync(parseDayLogSearch(raw)),
   loader: () => runLoader(loadPage),
   head: () => ({ meta: [{ title: "KSEI archive · KUMORA Terminal" }] }),
   component: KseiPage,
@@ -35,9 +43,13 @@ const COLUMNS =
   "grid grid-cols-[minmax(0,1fr)] items-start gap-6 min-[2000px]:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] min-[3200px]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]"
 
 function KseiPage() {
+  const search = Route.useSearch()
+  const navigate = Route.useNavigate()
   const heading = useRef<HTMLHeadingElement>(null)
   const archive = useLivePage(Route.useLoaderData(), {
     inProgress: ({ status: { waiting } }) => waiting.inProgress.length > 0,
+    unrecorded: ({ recentRuns }) =>
+      recentRuns.some(({ outcome }) => outcome === "running"),
     load: loadPage,
     landing: heading,
   })
@@ -54,7 +66,10 @@ function KseiPage() {
         </h1>
         <KseiStatusLine status={status} />
       </header>
-      <KseiNeedsAttention attention={status.attention} />
+      <KseiNeedsAttention
+        attention={status.attention}
+        runs={archive.recentRuns}
+      />
       <div className={COLUMNS}>
         <div className="flex min-w-0 flex-col gap-6">
           <KseiJobs
@@ -73,6 +88,14 @@ function KseiPage() {
           runs={archive.recentRuns}
           scheduled={archive.scheduledRuns}
           now={now}
+          filter={Effect.runSync(dayLogFilterOf(search))}
+          onFilter={(filter) =>
+            void navigate({
+              search: Effect.runSync(dayLogSearch(filter)),
+              replace: true,
+              resetScroll: false,
+            })
+          }
         />
       </div>
       <KseiArchiveHolds totals={archive.totals} />

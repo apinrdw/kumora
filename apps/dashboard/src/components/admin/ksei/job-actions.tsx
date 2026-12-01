@@ -8,12 +8,15 @@ import {
   parseKseiNowFn,
   runKseiNowFn,
 } from "@/server/admin/ksei.functions"
+import type { RunId } from "@/server/archive/run"
 
 interface JobActionProps {
   // Whether a run of the job is in progress: a KSEI archive run or a Deep
   // backfill, which are one job, or a KSEI parse run.
   readonly inProgress: boolean
   readonly outlined?: boolean
+  // Told the run's id before the page's data reloads.
+  readonly onStarted?: (id: RunId) => void
 }
 
 export function RunNowAction(props: JobActionProps) {

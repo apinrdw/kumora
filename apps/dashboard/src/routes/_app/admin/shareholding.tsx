@@ -19,6 +19,11 @@ import { NeedsAttention } from "@/components/admin/shareholding/needs-attention"
 import { OtherJobs } from "@/components/admin/shareholding/other-jobs"
 import { ShareholdingDayLog } from "@/components/admin/shareholding/run-log"
 import { useSectorRun } from "@/components/admin/shareholding/sector-run"
+import {
+  dayLogFilterOf,
+  dayLogSearch,
+  parseDayLogSearch,
+} from "@/lib/day-log-search"
 import { shareholdingArchiveFn } from "@/server/admin/shareholding.functions"
 import {
   KIND_LABEL,
@@ -34,21 +39,28 @@ export const Route = createFileRoute("/_app/admin/shareholding")({
     crumbs: () =>
       Effect.succeed([{ label: "Admin" }, { label: "Shareholding archive" }]),
   },
+  // No loaderDeps: the filter narrows the runs already read.
+  validateSearch: (raw: Record<string, unknown>) =>
+    Effect.runSync(parseDayLogSearch(raw)),
   loader: () => runLoader(loadPage),
   head: () => ({ meta: [{ title: "Shareholding archive · KUMORA Terminal" }] }),
   component: ShareholdingPage,
 })
 
 function ShareholdingPage() {
+  const search = Route.useSearch()
+  const navigate = Route.useNavigate()
   const heading = useRef<HTMLHeadingElement>(null)
   const archive = useLivePage(Route.useLoaderData(), {
     inProgress: ({ status: { waiting } }) => waiting.inProgress.length > 0,
+    unrecorded: ({ loggedRuns }) =>
+      loggedRuns.some(({ outcome }) => outcome === "running"),
     load: loadPage,
     landing: heading,
   })
   const panes = usePanes(heading)
   const three = panes.three === true
-  const grids = useKindGrids()
+  const grids = useKindGrids<ParsedKind>()
   const { status, totals, now } = archive
   const sectorRun = useSectorRun(status.attention)
   // What each kind's row adds to its name and held dates.
@@ -82,11 +94,13 @@ function ShareholdingPage() {
       lastParseRun: archive.lastClassificationParseRun,
     },
   } as const satisfies Record<ParsedKind, unknown>
-  const kinds = PARSED_KINDS.map((kind): ReportKindRowProps => ({
+  const kinds = PARSED_KINDS.map((kind): ReportKindRowProps<ParsedKind> => ({
+    kind,
     ...parsed[kind],
     parseNow: JOB_START[kind],
     grid: { ...parsed[kind].grid, title: KIND_LABEL[kind] },
     held: totals.kinds[kind],
+    nextDeadline: archive.nextDeadlines[kind],
   }))
   return (
     <div className={cn(PANES_PAGE, "flex flex-col gap-6 py-6")}>
@@ -106,6 +120,7 @@ function ShareholdingPage() {
           <>
             <NeedsAttention
               attention={status.attention}
+              runs={archive.loggedRuns}
               sectorRun={sectorRun}
             />
             <ReportKindsTable
@@ -120,14 +135,22 @@ function ShareholdingPage() {
             />
           </>
         }
-        coverage={
+        parseCoverage={
           <ParseCoveragePane kinds={kinds} grids={grids} three={three} />
         }
         log={
           <ShareholdingDayLog
-            runs={archive.recentRuns}
+            runs={archive.loggedRuns}
             scheduled={archive.scheduledRuns}
             now={now}
+            filter={Effect.runSync(dayLogFilterOf(search))}
+            onFilter={(filter) =>
+              void navigate({
+                search: Effect.runSync(dayLogSearch(filter)),
+                replace: true,
+                resetScroll: false,
+              })
+            }
           />
         }
         footer={<ArchiveHolds totals={totals} />}

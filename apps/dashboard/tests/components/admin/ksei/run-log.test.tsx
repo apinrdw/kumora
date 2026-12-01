@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
-import { act, useState } from "react"
+import { act, type ComponentProps, useEffect, useState } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 
 import { KseiDayLog } from "@/components/admin/ksei/run-log"
 import { ROWS_SHOWN } from "@/components/k/bounded-rows"
+import type { DayLogFilter } from "@/lib/day-log"
 import { RunId } from "@/server/archive/run"
 import type { KseiLoggedRun, OpenedKseiRun } from "@/server/ksei/logged-runs"
 import type { DeepFinds } from "@/server/ksei/run-result"
@@ -74,6 +75,14 @@ const quietDays = (last: number, count: number) =>
     quietDay(`2026-11-${String(last - day).padStart(2, "0")}`)
   ).flat()
 
+// The log as its page holds it, its filter in the URL.
+function Log(
+  log: Omit<ComponentProps<typeof KseiDayLog>, "filter" | "onFilter">
+) {
+  const [filter, setFilter] = useState<DayLogFilter>("all")
+  return <KseiDayLog {...log} filter={filter} onFilter={setFilter} />
+}
+
 let root: Root
 let container: HTMLElement
 beforeEach(() => {
@@ -94,8 +103,10 @@ const show = async (
   let set = (_: { runs: ReadonlyArray<KseiLoggedRun>; now: string }) => {}
   const Page = () => {
     const [page, setPage] = useState({ runs: first, now: NOW })
-    set = setPage
-    return <KseiDayLog {...page} scheduled={scheduled} />
+    useEffect(() => {
+      set = setPage
+    }, [])
+    return <Log {...page} scheduled={scheduled} />
   }
   await mountAt(root, "/", () => <Page />)
   return (runs: ReadonlyArray<KseiLoggedRun>, now = NOW) =>
@@ -362,7 +373,7 @@ describe("the KSEI day log's quiet days", () => {
 
   test("server-render at most the bound of rows over all the log's days", async () => {
     const html = await renderAt("/", () => (
-      <KseiDayLog
+      <Log
         scheduled={[]}
         runs={["2026-12-01", "2026-11-30"].flatMap((date) =>
           Array.from({ length: 150 }, (_, at) =>

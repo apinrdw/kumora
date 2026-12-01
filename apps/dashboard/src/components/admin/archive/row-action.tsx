@@ -1,5 +1,7 @@
 import type { TablerIcon } from "@tabler/icons-react"
 
+import type { RunId } from "@/server/archive/run"
+
 import {
   RUN_IN_PROGRESS,
   RunArchiveButton,
@@ -21,6 +23,7 @@ export function RowRunAction({
   icon,
   inProgress,
   start,
+  onStarted,
   outlined = false,
   confirm,
 }: {
@@ -30,7 +33,9 @@ export function RowRunAction({
   job?: string
   icon?: TablerIcon
   inProgress: boolean
-  start: () => Promise<{ readonly id: string }>
+  start: () => Promise<{ readonly id: RunId }>
+  // Told the run's id before the page's data reloads.
+  onStarted?: (id: RunId) => void
   outlined?: boolean
   confirm?: RunConfirm
 }) {
@@ -39,11 +44,13 @@ export function RowRunAction({
       <RunArchiveButton
         inProgress={inProgress}
         start={start}
+        onStarted={onStarted}
         icon={icon}
         variant={outlined ? "secondary" : "ghost"}
         className={outlined ? undefined : QUIET}
         note={false}
         confirm={confirm}
+        keepsFocus
       >
         {job === undefined ? label : <RowActionLabel label={label} job={job} />}
       </RunArchiveButton>

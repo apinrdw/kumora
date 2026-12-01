@@ -62,7 +62,7 @@ export const kseiArchivePage = Effect.fn("kseiArchivePage")(function* (
       reportIndex: kseiReportIndex,
       lastDeepRun: lastKseiDeepRuns,
       lastParseRun: kseiParseRuns.lastRuns,
-      parseCoverage: kseiParseRuns.parseCoverage,
+      parseCoverage: kseiParseRuns.parseCoverageCells,
     },
     timed
   ).pipe(timed("reads"), importingAsConflict)

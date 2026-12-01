@@ -4,7 +4,7 @@ import { wibDateAt } from "@workspace/relay"
 import { DateTime, Effect } from "effect"
 
 import { DayLog } from "@/components/admin/archive/day-log"
-import { dayLogRun } from "@/lib/day-log"
+import { type DayLogFilter, dayLogRun } from "@/lib/day-log"
 import { count } from "@/lib/format"
 import type { KseiLoggedRun } from "@/server/ksei/logged-runs"
 import type { ScheduledKseiRun } from "@/server/ksei/schedule"
@@ -70,11 +70,15 @@ export function KseiDayLog({
   runs,
   scheduled,
   now,
+  filter,
+  onFilter,
 }: {
   runs: ReadonlyArray<KseiLoggedRun>
   scheduled: ReadonlyArray<ScheduledKseiRun>
   // When the page read the runs, an ISO instant.
   now: string
+  filter: DayLogFilter
+  onFilter: (filter: DayLogFilter) => void
 }) {
   return (
     <DayLog
@@ -84,6 +88,8 @@ export function KseiDayLog({
         at,
       }))}
       today={Effect.runSync(wibDateAt(DateTime.makeUnsafe(now)))}
+      filter={filter}
+      onFilter={onFilter}
       detail={(run) => <KseiRunDetail run={run} />}
       foldQuietDays
     />

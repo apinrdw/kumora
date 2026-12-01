@@ -7,6 +7,7 @@ import { KseiNeedsAttention } from "@/components/admin/ksei/needs-attention"
 import { RunId } from "@/server/archive/run"
 import type { ParseRunResult } from "@/server/holdings/parse-run-result"
 import type { KseiAttention } from "@/server/ksei/archive-status"
+import type { KseiLoggedRun } from "@/server/ksei/logged-runs"
 import type { DeepFinds, KseiRunResult } from "@/server/ksei/run-result"
 
 import { mountAt } from "../../../support/render-at.tsx"
@@ -69,20 +70,25 @@ afterEach(async () => {
   container.remove()
 })
 
-// The list, and a button that gives it `then`, as a reload of the page's data
-// does.
+// The list, and a button that gives it `then`, and then the log `runs`, as
+// reloads of the page's data do.
 const show = (
   attention: ReadonlyArray<KseiAttention>,
-  then: ReadonlyArray<KseiAttention> = []
+  then: ReadonlyArray<KseiAttention> = [],
+  runs: ReadonlyArray<KseiLoggedRun> = []
 ) => {
   function Page() {
     const [shown, setShown] = useState(attention)
+    const [logged, setLogged] = useState<ReadonlyArray<KseiLoggedRun>>([])
     return (
       <>
-        <button type="button" onClick={() => setShown(then)}>
+        <button
+          type="button"
+          onClick={() => (shown === then ? setLogged(runs) : setShown(then))}
+        >
           Reload
         </button>
-        <KseiNeedsAttention attention={shown} />
+        <KseiNeedsAttention attention={shown} runs={logged} />
       </>
     )
   }
@@ -299,21 +305,18 @@ describe("the parse run's item", () => {
 })
 
 describe("a missed run's item", () => {
+  const missed = (job: "archive" | "parse"): KseiAttention => {
+    const hour = job === "archive" ? "03" : "04"
+    return {
+      _tag: "MissedRun",
+      job,
+      at: `2026-12-02T${hour}:00:00.000Z`,
+      next: `2026-12-03T${hour}:00:00.000Z`,
+    }
+  }
+
   test("says when each job's run was due, with its action", async () => {
-    await show([
-      {
-        _tag: "MissedRun",
-        job: "archive",
-        at: "2026-12-02T03:00:00.000Z",
-        next: "2026-12-03T03:00:00.000Z",
-      },
-      {
-        _tag: "MissedRun",
-        job: "parse",
-        at: "2026-12-02T04:00:00.000Z",
-        next: "2026-12-03T04:00:00.000Z",
-      },
-    ])
+    await show([missed("archive"), missed("parse")])
     expect([0, 1].map(title)).toEqual([
       "The scheduled archive run didn't start",
       "The scheduled parse run didn't start",
@@ -331,6 +334,69 @@ describe("a missed run's item", () => {
     await press(actions(0)[0])
     await press(actions(1)[0])
     await vi.waitFor(() => expect(started).toEqual(["admin", "parse"]))
+  })
+
+  test("says what started once its item is gone, and not before", async () => {
+    await show([missed("archive"), missed("parse")], [missed("parse")])
+    const status = () => container.querySelector('section + [role="status"]')
+    const region = status()
+    expect(words(region)).toBe("")
+    await press(actions(0)[0])
+    await vi.waitFor(() => expect(words(item(0))).toContain("Started admin-1."))
+    expect(words(region)).toBe("")
+    await press(button("Reload"))
+    expect(items()).toHaveLength(1)
+    // The same element, or a screen reader says nothing.
+    expect(status()).toBe(region)
+    expect(words(region)).toBe("Archive run: started admin-1.")
+  })
+
+  test("says no more that a run started once it ends, as the day log says", async () => {
+    const archive = (
+      outcome: KseiLoggedRun["outcome"],
+      id = "parse-1"
+    ): KseiLoggedRun => ({
+      ...ARCHIVE_RUN,
+      kind: "archive",
+      id: RunId.make(id),
+      outcome,
+      md5MismatchCount: 0,
+      listingFailureCount: 0,
+      notStoredCount: 0,
+      probeFailureCount: null,
+    })
+    const parse = (
+      outcome: KseiLoggedRun["outcome"],
+      id = "parse-1"
+    ): KseiLoggedRun => ({
+      ...PARSE_RUN,
+      kind: "parse-securities-holdings",
+      id: RunId.make(id),
+      outcome,
+      parseFailureCount: 0,
+    })
+    for (const [logged, says] of [
+      // The other job's run can have its id, and another run of its job end.
+      [
+        [
+          parse("running"),
+          archive("complete"),
+          parse("complete", "cron-2026-12-01"),
+        ],
+        "Parse run: started parse-1.",
+      ],
+      [[parse("complete")], ""],
+      [[parse("failed")], ""],
+    ] as const) {
+      await show([missed("parse")], [], logged)
+      await press(actions(0)[0])
+      await vi.waitFor(() => expect(words(item(0))).toContain("Started"))
+      await press(button("Reload"))
+      await press(button("Reload"))
+      expect(words(container.querySelector('p[role="status"]'))).toBe(says)
+      await act(async () => root.unmount())
+      root = createRoot(container)
+    }
   })
 })
 

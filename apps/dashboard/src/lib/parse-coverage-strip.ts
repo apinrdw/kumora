@@ -1,6 +1,6 @@
-// The cells of a report kind's coverage strip
-// (components/admin/archive/coverage-strip.tsx): its last trading days or
-// months, oldest first, its missing reports among them.
+// The cells of a report kind's parse coverage strip
+// (components/admin/archive/parse-coverage-strip.tsx): its last trading days or
+// months, oldest first, its missing and late reports among them.
 import { Effect } from "effect"
 
 import type {

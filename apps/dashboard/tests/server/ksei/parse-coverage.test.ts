@@ -102,7 +102,7 @@ const bumpParser = ({ holdings }: World, periodEnd: string) => {
 // The parse coverage as each year's twelve cells, a cell its state or "" when
 // blank.
 const coverage = ({ bucket, holdings, index }: World) =>
-  readAlone(kseiParseRuns.parseCoverage).pipe(
+  readAlone(kseiParseRuns.parseCoverageCells).pipe(
     Effect.flatMap(parseCoverageByMonth),
     Effect.provide(Layer.mergeAll(bucket.layer, holdings.layer, index.layer))
   )

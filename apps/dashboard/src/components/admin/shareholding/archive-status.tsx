@@ -93,7 +93,10 @@ const sentences = Effect.fnUntraced(function* (
       ...(runs.length === 0 ? ["Run now stores the reports IDX lists."] : runs),
     ]
   if (state === "current")
-    return ["Every held report is parsed, and no run needs attention."]
+    // Nothing parses a report under Other.
+    return [
+      "Every held report of the four kinds is parsed, and no run needs attention.",
+    ]
   return [...toLookAt, ...runs, ...(yield* toParseLines(status))]
 })
 
@@ -116,6 +119,7 @@ export function ArchiveStatusLine({ status }: { status: ArchiveStatus }) {
           <RunArchiveButton
             inProgress={waiting.inProgress.includes("archive")}
             start={JOB_START.archive}
+            keepsFocus
           >
             <RowActionLabel label="Run now" job="Archive run" />
           </RunArchiveButton>

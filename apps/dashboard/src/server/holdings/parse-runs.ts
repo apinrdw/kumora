@@ -40,10 +40,7 @@ import { writeRunRow } from "../archive/run-rows.ts"
 import type { NewestVersion } from "../archive/report-index.ts"
 import { ArchiveWorkflow } from "../archive/workflow.ts"
 import type { HoldingsDb } from "./db.ts"
-import {
-  type ParseCoverageMonth,
-  parseCoverageCells,
-} from "./parse-coverage.ts"
+import { parseCoverageCells } from "./parse-coverage.ts"
 import {
   ParseRunResult,
   ParseRunSummary,
@@ -79,7 +76,7 @@ type ParseWorkflow<Self> = Context.Key<
 // Effects, doing no work and never failing. As an Effect, each caller would
 // only Effect.runSync it at module load, the reason CODING_STANDARDS spares
 // a Layer's `make`.
-export const parseRunsOf = <Self, Coverage>(kind: {
+export const parseRunsOf = <Self>(kind: {
   // How a log line names one of its runs, as "KSEI parse run".
   readonly runName: string
   readonly archive: RunArchive
@@ -92,14 +89,6 @@ export const parseRunsOf = <Self, Coverage>(kind: {
   // from the report index: what the parse coverage reads in place of a
   // listing of the months' prefix.
   readonly newestVersions: PageRead<ReadonlyArray<NewestVersion>>
-  // How the parse coverage lays out its cells: year by month
-  // (parseCoverageByMonth) or, for a daily kind, month by day
-  // (parseCoverageByDay); a shareholding kind's adds its missing reports
-  // (../shareholding/expected-reports.ts), and the KSEI kind's keeps them
-  // as they are.
-  readonly coverageLayout: (
-    cells: ReadonlyArray<ParseCoverageMonth>
-  ) => Effect.Effect<Coverage>
   readonly workflow: ParseWorkflow<Self>
   // What it derives from its parsed holdings once they are parsed, if
   // anything.
@@ -168,17 +157,14 @@ export const parseRunsOf = <Self, Coverage>(kind: {
   const lastRuns = lastRunsRead(source)
 
   return {
-    // The kind's parse coverage, for the admin page, laid out by
-    // `coverageLayout`: the months' newest
-    // versions, and its last finished run, of either trigger, whose parse
-    // failures mark months failed. A run in progress is passed over for the
-    // one before it.
-    parseCoverage: mapRead(
+    // The cells of the kind's parse coverage, for the admin page, which lays
+    // them out (parse-coverage.ts): the months' newest versions, and its last
+    // finished run, of either trigger, whose parse failures mark months
+    // failed. A run in progress is passed over for the one before it.
+    parseCoverageCells: mapRead(
       bothReads(kind.newestVersions, lastRecordedRead(source)),
       ([newestVersions, lastRecorded]) =>
-        parseCoverageCells(kind.months, newestVersions, lastRecorded).pipe(
-          Effect.flatMap(kind.coverageLayout)
-        )
+        parseCoverageCells(kind.months, newestVersions, lastRecorded)
     ),
     // The run its Workflow runs.
     run: Effect.fn(kind.runName)(function* (
@@ -236,4 +222,4 @@ export const parseRunsOf = <Self, Coverage>(kind: {
   }
 }
 
-export type ParseRuns<Self> = ReturnType<typeof parseRunsOf<Self, unknown>>
+export type ParseRuns<Self> = ReturnType<typeof parseRunsOf<Self>>

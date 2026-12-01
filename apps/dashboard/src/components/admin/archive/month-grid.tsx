@@ -1,7 +1,8 @@
 // The year × month grid an archive admin page's month cards share: one row
 // per year, a mark per month, blank where there is none; and its month × day
 // grid, for a kind published by the trading day. Each kind of mark
-// differs in shape as well as color, and a legend names each. A grid with
+// differs in shape as well as color, or in its name and tooltip where a card
+// gives two one shape, and a legend names each. A grid with
 // a detail panel makes each mark a button that selects its month.
 import type { IconCheck } from "@tabler/icons-react"
 import { cn } from "@workspace/ui/lib/utils"

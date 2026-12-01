@@ -11,8 +11,8 @@ export interface KindGrid {
   readonly view: GridViewState
 }
 
-/** A kind's grid, by the kind's title. */
-export type KindGrids = (title: string) => KindGrid
+/** A kind's grid. */
+export type KindGrids<Kind extends string = string> = (kind: Kind) => KindGrid
 
 interface Kept {
   readonly open: boolean
@@ -24,12 +24,12 @@ const CLOSED: Kept = { open: false, view: NEW_VIEW }
 /** Every kind's grid. Closing a row forgets what was selected in its grid;
  * a press in an open middle pane's grid opens its row, so a narrower page
  * still shows what it did. */
-export function useKindGrids(): KindGrids {
-  const [kept, setKept] = useState<ReadonlyMap<string, Kept>>(new Map())
-  return (title) => {
-    const { open, view } = kept.get(title) ?? CLOSED
+export function useKindGrids<Kind extends string>(): KindGrids<Kind> {
+  const [kept, setKept] = useState<ReadonlyMap<Kind, Kept>>(new Map())
+  return (kind) => {
+    const { open, view } = kept.get(kind) ?? CLOSED
     const keep = (next: Kept) =>
-      setKept((before) => new Map(before).set(title, next))
+      setKept((before) => new Map(before).set(kind, next))
     return {
       open,
       onOpen: (next) => keep(next ? { open: next, view } : CLOSED),

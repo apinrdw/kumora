@@ -6,6 +6,7 @@ import {
   parseInvestorTypeNowFn,
   runArchiveNowFn,
 } from "@/server/admin/shareholding.functions"
+import type { RunId } from "@/server/archive/run"
 import type { RunJob } from "@/server/shareholding/archive-status"
 
 export const JOB_START = {
@@ -14,4 +15,4 @@ export const JOB_START = {
   "above-1": parseAbove1NowFn,
   "investor-type": parseInvestorTypeNowFn,
   "investor-classification": parseClassificationNowFn,
-} as const satisfies Record<RunJob, () => Promise<{ readonly id: string }>>
+} as const satisfies Record<RunJob, () => Promise<{ readonly id: RunId }>>

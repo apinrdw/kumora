@@ -434,6 +434,37 @@ describe("the KSEI archive status", () => {
     })
   )
 
+  // A day after its start, so only that it runs says it was in progress.
+  it.effect("misses no run of a job whose last run is still in progress", () =>
+    Effect.gen(function* () {
+      const running = { finishedAt: null, outcome: "running" as const }
+      const { attention } = yield* status({
+        archiveRuns: {
+          last: view(
+            {
+              ...ARCHIVE_RUN,
+              ...running,
+              startedAt: "2026-12-01T01:00:00.000Z",
+            },
+            true
+          ),
+          lastFinished: undefined,
+        },
+        parseRuns: {
+          last: view({
+            ...PARSE_RUN,
+            ...running,
+            startedAt: "2026-12-01T01:00:00.000Z",
+          }),
+          lastFinished: undefined,
+        },
+        now: NEXT_DAY,
+        runsSchedule: true,
+      })
+      assert.deepStrictEqual<ReadonlyArray<unknown>>(attention, [MISSED_PARSE])
+    })
+  )
+
   it.effect("has no missed run where no schedule runs", () =>
     Effect.gen(function* () {
       const { state, attention, schedule } = yield* status({ now: NEXT_DAY })

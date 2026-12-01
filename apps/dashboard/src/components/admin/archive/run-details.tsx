@@ -10,6 +10,7 @@ import type { ParseRunResult } from "@/server/holdings/parse-run-result"
 import type { KseiTrigger } from "@/server/ksei/run-result"
 import type { ArchiveTrigger } from "@/server/shareholding/run-result"
 
+import { RunningFor } from "./archive-card"
 import { Detail, DetailList } from "./detail-list"
 import { NoteItem, NoteList } from "./notes"
 
@@ -26,7 +27,7 @@ export function Data({ children }: { children: ReactNode }) {
 // What both run kinds record, around `children`, their own counts. A run
 // records its counts when it ends.
 export function RunDetails({
-  run: { result, workflowStatus },
+  run,
   now,
   children,
 }: {
@@ -34,8 +35,7 @@ export function RunDetails({
   now: string
   children: ReactNode
 }) {
-  const { id, trigger, startedAt, finishedAt, outcome, error } = result
-  const started = Date.parse(startedAt)
+  const { id, trigger, startedAt, finishedAt, outcome, error } = run.result
   return (
     <DetailList>
       <Detail label="Run">
@@ -48,12 +48,13 @@ export function RunDetails({
       <Detail label="Took">
         {finishedAt !== null ? (
           <Data>
-            {Effect.runSync(duration(Date.parse(finishedAt) - started))}
+            {Effect.runSync(
+              duration(Date.parse(finishedAt) - Date.parse(startedAt))
+            )}
           </Data>
         ) : outcome === "running" ? (
           <Data>
-            Running for {Effect.runSync(duration(Date.parse(now) - started))}
-            {workflowStatus !== null && `, Workflow ${workflowStatus}`}
+            <RunningFor run={run} now={now} />
           </Data>
         ) : (
           "Not recorded"
@@ -75,6 +76,8 @@ export function RunDetails({
   )
 }
 
+// Its lists, as an archive run's own, aren't BoundedRows, which bounds what
+// the server renders: an opened run loads in the browser alone.
 export function ParseFailures({
   failures,
 }: {

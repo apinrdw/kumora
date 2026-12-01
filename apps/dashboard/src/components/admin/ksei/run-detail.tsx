@@ -174,7 +174,11 @@ function OpenedDetails({ opened }: { opened: OpenedKseiRun }) {
 
 export function KseiRunDetail({ run }: { run: DayLogRun }) {
   return (
-    <OpenedRun run={run} load={loadRun}>
+    <OpenedRun
+      run={run}
+      load={loadRun}
+      inProgress={({ run: { inProgress } }) => inProgress}
+    >
       {(opened) => <OpenedDetails opened={opened} />}
     </OpenedRun>
   )

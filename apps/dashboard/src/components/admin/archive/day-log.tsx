@@ -16,7 +16,7 @@ import { type ComponentProps, type ReactNode, useState } from "react"
 import { BoundedRows, ROWS_SHOWN } from "@/components/k/bounded-rows"
 import { kFocus } from "@/components/k/styles"
 import {
-  type DayLogFilter,
+  DayLogFilter,
   type DayLogRun,
   type LoggedDay,
   loggedDays,
@@ -30,12 +30,12 @@ import { RETENTION_DAYS } from "@/server/archive/retention"
 import { ArchiveCard, RunStatus } from "./archive-card"
 import { RunEnds } from "./run-ends"
 
-const FILTERS: ReadonlyArray<{ value: DayLogFilter; label: string }> = [
-  { value: "all", label: "All" },
-  { value: "archive", label: "Archive" },
-  { value: "parse", label: "Parse" },
-  { value: "not-complete", label: "Not complete" },
-]
+const FILTER_LABEL = {
+  all: "All",
+  archive: "Archive",
+  parse: "Parse",
+  "not-complete": "Not complete",
+} as const satisfies Record<DayLogFilter, string>
 
 const EMPTY = {
   all: `No run in the past ${RETENTION_DAYS} days.`,
@@ -275,6 +275,23 @@ function Day({
   )
 }
 
+// The days past the first 7, and what shows them.
+function OlderDays({ open, children }: { open: boolean; children: ReactNode }) {
+  return (
+    <>
+      <CollapsiblePanel className="divide-y divide-border">
+        {children}
+      </CollapsiblePanel>
+      <div className="px-5 pt-3">
+        <CollapsibleTrigger className={cn(TRIGGER, "-ml-2")}>
+          {open ? `Show ${DAYS_SHOWN} days` : `Show all ${RETENTION_DAYS} days`}
+          <Chevron />
+        </CollapsibleTrigger>
+      </div>
+    </>
+  )
+}
+
 // `set` with `keys` in it or not.
 const toggled = <Key,>(
   set: ReadonlySet<Key>,
@@ -301,10 +318,10 @@ const shownKeys = Effect.fnUntraced(function* (days: ReadonlyArray<LoggedDay>) {
 
 function LogFilter({
   filter,
-  onPick,
+  onFilter,
 }: {
   filter: DayLogFilter
-  onPick: (filter: DayLogFilter) => void
+  onFilter: (filter: DayLogFilter) => void
 }) {
   const hydrated = useHydrated()
   return (
@@ -314,14 +331,14 @@ function LogFilter({
       disabled={!hydrated}
       value={[filter]}
       onValueChange={([picked]) =>
-        onPick(FILTERS.find(({ value }) => value === picked)?.value ?? "all")
+        onFilter(DayLogFilter.literals.find((each) => each === picked) ?? "all")
       }
       className="border-strong inline-flex max-w-full overflow-hidden rounded-sm border p-0"
     >
-      {FILTERS.map(({ value, label }) => (
+      {DayLogFilter.literals.map((each) => (
         <Toggle
-          key={value}
-          value={value}
+          key={each}
+          value={each}
           className={cn(
             "text-secondary-text hover:bg-elevated border-strong data-pressed:bg-selected m-0 h-8 cursor-pointer rounded-none border-0 bg-transparent px-3 text-[13px] leading-[18px] font-medium not-first:border-l data-pressed:text-foreground",
             kFocus,
@@ -329,7 +346,7 @@ function LogFilter({
             "focus-visible:-outline-offset-2"
           )}
         >
-          {label}
+          {FILTER_LABEL[each]}
         </Toggle>
       ))}
     </ToggleGroup>
@@ -338,53 +355,59 @@ function LogFilter({
 
 const NONE: ReadonlySet<string> = new Set()
 
-// The days the filter shows, the filter, and which of their runs are open.
+// The days the filter shows, and which of their runs are open.
 function useLoggedRuns({
   runs,
   scheduled,
   today,
+  filter,
   detail,
 }: Pick<
   ComponentProps<typeof DayLog>,
-  "runs" | "scheduled" | "today" | "detail"
+  "runs" | "scheduled" | "today" | "filter" | "detail"
 >) {
-  const [filter, setFilter] = useState<DayLogFilter>("all")
   // The open runs, by key, so they stay open over the same changes.
   const [openKeys, setOpenKeys] = useState<ReadonlySet<string>>(new Set())
   // Those opened while they showed: a running one that ends out of the
   // filter, or quiet, keeps its row until the filter changes.
-  const [held, setHeld] = useState(NONE)
-  const days = Effect.runSync(loggedDays(runs, filter, today, held, scheduled))
+  const [held, setHeld] = useState({ filter, keys: NONE })
+  if (held.filter !== filter) {
+    const shown = Effect.runSync(
+      Effect.flatMap(loggedDays(runs, filter, today, NONE, []), shownKeys)
+    )
+    setHeld({
+      filter,
+      keys: new Set([...openKeys].filter((key) => shown.has(key))),
+    })
+  }
+  const days = Effect.runSync(
+    loggedDays(runs, filter, today, held.keys, scheduled)
+  )
   const openRuns: OpenRuns = {
     has: (run) => openKeys.has(Effect.runSync(dayLogKey(run))),
     onOpen: (run, open) => {
       const key = Effect.runSync(dayLogKey(run))
       setOpenKeys(Effect.runSync(toggled(openKeys, [key], open)))
       if (open && Effect.runSync(shownKeys(days)).has(key))
-        setHeld(new Set([...held, key]))
+        setHeld({ filter, keys: new Set([...held.keys, key]) })
     },
     detail,
   }
-  const pick = (next: DayLogFilter) => {
-    const shown = Effect.runSync(
-      Effect.flatMap(loggedDays(runs, next, today, NONE, []), shownKeys)
-    )
-    setFilter(next)
-    setHeld(new Set([...openKeys].filter((key) => shown.has(key))))
-  }
-  return { days, filter, pick, openRuns }
+  return { days, openRuns }
 }
 
 /**
  * The runs of the past 30 days, newest first, by WIB day: `today` in full,
  * under its `scheduled` runs, an earlier day's quiet runs folded, 7 days
- * first. A filter shows every run it keeps. With `foldQuietDays`, quiet days next to each other fold
- * to one line and all 30 days show.
+ * first. A filter shows every run it keeps. With `foldQuietDays`, quiet days
+ * next to each other fold to one line and all 30 days show.
  */
 export function DayLog({
   runs,
   scheduled,
   today,
+  filter,
+  onFilter,
   detail,
   foldQuietDays = false,
 }: {
@@ -393,6 +416,9 @@ export function DayLog({
   // Today's runs still to come, the latest first.
   scheduled: ReadonlyArray<ScheduledLogRun>
   today: WibDate
+  // The page's URL holds it.
+  filter: DayLogFilter
+  onFilter: (filter: DayLogFilter) => void
   // What opening a run shows.
   detail: (run: DayLogRun) => ReactNode
   foldQuietDays?: boolean
@@ -402,10 +428,11 @@ export function DayLog({
   // The earlier days whose quiet runs show, by date, so they stay open over a
   // filter, over fewer days and when the page reloads its data.
   const [openDays, setOpenDays] = useState<ReadonlySet<WibDate>>(new Set())
-  const { days, filter, pick, openRuns } = useLoggedRuns({
+  const { days, openRuns } = useLoggedRuns({
     runs,
     scheduled,
     today,
+    filter,
     detail,
   })
   const newest =
@@ -456,7 +483,7 @@ export function DayLog({
   return (
     <ArchiveCard
       title="Day log"
-      aside={<LogFilter filter={filter} onPick={pick} />}
+      aside={<LogFilter filter={filter} onFilter={onFilter} />}
     >
       <RunEnds runs={runs} />
       <div className="@container -mx-5 -mt-5">
@@ -475,19 +502,9 @@ export function DayLog({
               ? Effect.runSync(quietSpans(newest)).map(spanOf)
               : newest.map(dayOf)}
             {older.length > 0 && (
-              <>
-                <CollapsiblePanel className="divide-y divide-border">
-                  {older.map((day, index) => dayOf(day, newest.length + index))}
-                </CollapsiblePanel>
-                <div className="px-5 pt-3">
-                  <CollapsibleTrigger className={cn(TRIGGER, "-ml-2")}>
-                    {allDays
-                      ? `Show ${DAYS_SHOWN} days`
-                      : `Show all ${RETENTION_DAYS} days`}
-                    <Chevron />
-                  </CollapsibleTrigger>
-                </div>
-              </>
+              <OlderDays open={allDays}>
+                {older.map((day, index) => dayOf(day, newest.length + index))}
+              </OlderDays>
             )}
           </Collapsible>
         )}

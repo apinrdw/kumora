@@ -4,7 +4,11 @@
 // is in progress. Spec apinrdw/kumora#836, "KSEI archive status".
 import { DateTime, Effect } from "effect"
 
-import { missedRun, type MissedRunTimes } from "../archive/missed-runs.ts"
+import {
+  type LastRun,
+  missedRun,
+  type MissedRunTimes,
+} from "../archive/missed-runs.ts"
 import type { LastRuns } from "../archive/runs.ts"
 import type { ParseRunResult } from "../holdings/parse-run-result.ts"
 import type { ArchiveStatus } from "../shareholding/archive-status.ts"
@@ -96,17 +100,25 @@ const problemOf = Effect.fnUntraced(function* <
     : [{ run: lastFinished.result, rerunning: last?.inProgress ?? false }]
 })
 
+const lastRunOf = Effect.fnUntraced(function* ({
+  last,
+}: LastRuns<KseiRunResult | ParseRunResult>): Effect.fn.Return<LastRun | null> {
+  if (last === undefined) return null
+  const { startedAt, finishedAt } = last.result
+  return { startedAt, finishedAt, inProgress: last.inProgress }
+})
+
 // The scheduled run `job` missed, judged by its last run.
 const missedOf = Effect.fnUntraced(function* (
   { now, runsSchedule }: KseiFacts,
   job: ScheduledKseiRun["job"],
   cron: string,
-  { last }: LastRuns<KseiRunResult | ParseRunResult>
+  runs: LastRuns<KseiRunResult | ParseRunResult>
 ): Effect.fn.Return<ReadonlyArray<KseiAttention>> {
   if (!runsSchedule) return []
   const times = yield* missedRun(
     cron,
-    last?.result ?? null,
+    yield* lastRunOf(runs),
     DateTime.toDateUtc(now)
   )
   return times === null ? [] : [{ _tag: "MissedRun", job, ...times }]

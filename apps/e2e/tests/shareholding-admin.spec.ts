@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test"
+import type { Locator, Page } from "@playwright/test"
 
 import { expect, test } from "../support/test"
 
@@ -124,6 +124,33 @@ const parseCoverageMark = (page: Page, kind: string, name: RegExp) =>
   jobRow(page, kind)
     .getByRole("table", { name: `${kind} parse coverage` })
     .getByRole("button", { name })
+
+// The page's own width its three panes start at, px: PANES in
+// apps/dashboard/src/components/admin/archive/panes.tsx, 180rem.
+const PANES_FROM = 2880
+
+// The page's three panes, at 5120 px.
+const openPanes = async (page: Page) => {
+  await page.setViewportSize({ width: 5120, height: 1440 })
+  await page.goto(SHAREHOLDING)
+  const kinds = page.getByRole("region", { name: "Report kinds" })
+  // No row opens once the hydrated page has measured itself.
+  await expect(kinds.locator("button[aria-expanded]")).toHaveCount(0)
+  return {
+    kinds,
+    parseCoverage: page.getByRole("region", { name: "Parse coverage" }),
+    log: page.getByRole("region", { name: "Day log" }),
+    grid: (kind: string) =>
+      page.getByRole("table", { name: `${kind} parse coverage` }),
+    footer: page.getByText(/^The archive holds \d+ reports/),
+  }
+}
+
+const boxOf = async (locator: Locator) => {
+  const box = await locator.boundingBox()
+  if (box === null) throw new Error(`${locator.toString()} isn't shown`)
+  return box
+}
 
 // What scrolls sideways: the page, or any part of it that can.
 const sidewaysScrollers = (page: Page) =>
@@ -366,6 +393,7 @@ test.describe.serial("an admin's last archive run", () => {
     await expect(
       log.getByRole("button", { name: "Not complete" })
     ).toHaveAttribute("aria-pressed", "true")
+    await expect(page).toHaveURL(`${SHAREHOLDING}?runs=not-complete`)
     await expect(
       jobRow(page, ABOVE_1).getByRole("button", { name: ABOVE_1, exact: true })
     ).toHaveAttribute("aria-expanded", "true")
@@ -464,9 +492,17 @@ test.describe("an admin's archive history", () => {
     await expect(fold).toHaveAttribute("aria-expanded", "true")
     await expect(row(quiet)).toContainText("Nothing new")
 
-    await log.getByRole("button", { name: "Not complete" }).click()
+    const notComplete = log.getByRole("button", { name: "Not complete" })
+    await notComplete.click()
+    await expect(page).toHaveURL(`${SHAREHOLDING}?runs=not-complete`)
     await expect(row(partial)).toBeVisible()
     await expect(row(failed)).toBeVisible()
+    await expect(row(complete)).toHaveCount(0)
+    // Its URL opens on the same filter.
+    await page.reload()
+    await expect(notComplete).toHaveAttribute("aria-pressed", "true")
+    await expect(notComplete).toBeEnabled()
+    await expect(row(partial)).toBeVisible()
     await expect(row(complete)).toHaveCount(0)
     await log.getByRole("button", { name: "Parse", exact: true }).click()
     await expect(row(parse)).toBeVisible()
@@ -728,42 +764,27 @@ test.describe.serial("an admin's report kinds and parse runs", () => {
     ).toBeVisible()
   })
 
-  test("a 5120 px window has three panes, and keeps what is open when it narrows to one column", async ({
+  test("a 5120 px window has three panes, tabbed through in order", async ({
     page,
   }) => {
-    const failed = runAgo(2000, {
-      outcome: "failed",
-      reportsAdded: 0,
-      newVersions: 0,
-      error: FAILED.error,
-    })
-    await seedRun(failed)
-    await page.setViewportSize({ width: 5120, height: 1440 })
-    await page.goto(SHAREHOLDING)
-    const kinds = page.getByRole("region", { name: "Report kinds" })
-    const coverage = page.getByRole("region", { name: "Parse coverage" })
-    const log = page.getByRole("region", { name: "Day log" })
-    const grid = (kind: string) =>
-      page.getByRole("table", { name: `${kind} parse coverage` })
-    const footer = page.getByText(/^The archive holds \d+ reports/)
+    const { kinds, parseCoverage, log, grid, footer } = await openPanes(page)
 
     // Side by side, every grid open in the middle one.
-    await expect(kinds.locator("button[aria-expanded]")).toHaveCount(0)
     const lefts: Array<number> = []
-    for (const pane of [kinds, coverage, log]) {
-      const box = await pane.boundingBox()
-      lefts.push(box?.x ?? 0)
-      expect(box?.width ?? 0).toBeGreaterThan(1200)
+    for (const pane of [kinds, parseCoverage, log]) {
+      const { x, width } = await boxOf(pane)
+      lefts.push(x)
+      expect(width).toBeGreaterThan(1200)
     }
     expect(lefts).toEqual([...lefts].sort((a, b) => a - b))
     expect(new Set(lefts).size).toBe(3)
     for (const kind of [ABOVE_5, ABOVE_1, INVESTOR_TYPE, CLASSIFICATION]) {
       await expect(grid(kind)).toHaveCount(1)
-      await expect(coverage.locator(grid(kind))).toBeVisible()
+      await expect(parseCoverage.locator(grid(kind))).toBeVisible()
       await expect(kinds.getByRole("heading", { name: kind })).toBeVisible()
     }
     await expect(page.getByRole("list", { name: "Legend" })).toHaveCount(1)
-    expect((await footer.boundingBox())?.x).toBe(lefts[0])
+    expect((await boxOf(footer)).x).toBe(lefts[0])
     expect(await sidewaysScrollers(page)).toEqual([])
 
     // The tab order follows the panes.
@@ -773,6 +794,19 @@ test.describe.serial("an admin's report kinds and parse runs", () => {
     await grid(CLASSIFICATION).getByRole("button").last().focus()
     await page.keyboard.press("Tab")
     await expect(log.getByRole("button", { name: "All" })).toBeFocused()
+  })
+
+  test("a 5120 px window keeps what is open when it narrows to one column", async ({
+    page,
+  }) => {
+    const failed = runAgo(2000, {
+      outcome: "failed",
+      reportsAdded: 0,
+      newVersions: 0,
+      error: FAILED.error,
+    })
+    await seedRun(failed)
+    const { parseCoverage, log, grid, footer } = await openPanes(page)
 
     // An opened cell and an opened run.
     await grid(ABOVE_1)
@@ -781,7 +815,7 @@ test.describe.serial("an admin's report kinds and parse runs", () => {
     const cellDetail = page.getByRole("region", {
       name: `${ABOVE_1} month detail`,
     })
-    await expect(coverage.locator(cellDetail)).toBeVisible()
+    await expect(parseCoverage.locator(cellDetail)).toBeVisible()
     await log.getByRole("button", { name: "Not complete" }).click()
     await log
       .getByRole("button")
@@ -793,7 +827,7 @@ test.describe.serial("an admin's report kinds and parse runs", () => {
     await expect(runDetail).toContainText(`${FAILED.error}`)
     expect(await sidewaysScrollers(page)).toEqual([])
 
-    // The panes start at 180rem of the page's own width (panes.tsx).
+    // What the window is wider than the page by.
     const outside = await page
       .getByRole("main")
       .evaluate(
@@ -809,14 +843,15 @@ test.describe.serial("an admin's report kinds and parse runs", () => {
       await expect(
         log.getByRole("button", { name: "Not complete" })
       ).toHaveAttribute("aria-pressed", "true")
+      await expect(page).toHaveURL(`${SHAREHOLDING}?runs=not-complete`)
     }
-    await page.setViewportSize({ width: 2880 + outside, height: 1440 })
-    await expect(coverage).toBeVisible()
+    await page.setViewportSize({ width: PANES_FROM + outside, height: 1440 })
+    await expect(parseCoverage).toBeVisible()
     expect(await sidewaysScrollers(page)).toEqual([])
     await keepsWhatIsOpen()
-    for (const width of [2879 + outside, 2560, 1440, 1024]) {
+    for (const width of [PANES_FROM - 1 + outside, 2560, 1440, 1024]) {
       await page.setViewportSize({ width, height: 1440 })
-      await expect(coverage).toHaveCount(0)
+      await expect(parseCoverage).toHaveCount(0)
       await keepsWhatIsOpen()
       await expect(jobRow(page, ABOVE_1).locator(cellDetail)).toBeVisible()
       await expect(
@@ -826,15 +861,12 @@ test.describe.serial("an admin's report kinds and parse runs", () => {
         })
       ).toHaveAttribute("aria-expanded", "true")
       await expect(grid(ABOVE_5)).toHaveCount(0)
-      const [above, below] = [
-        await log.boundingBox(),
-        await footer.boundingBox(),
-      ]
-      expect(below?.y).toBeGreaterThan((above?.y ?? 0) + (above?.height ?? 0))
+      const above = await boxOf(log)
+      expect((await boxOf(footer)).y).toBeGreaterThan(above.y + above.height)
       expect(await sidewaysScrollers(page)).toEqual([])
     }
     await page.setViewportSize({ width: 5120, height: 1440 })
-    await expect(coverage.locator(cellDetail)).toBeVisible()
+    await expect(parseCoverage.locator(cellDetail)).toBeVisible()
     await keepsWhatIsOpen()
   })
 

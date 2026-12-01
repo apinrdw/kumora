@@ -177,7 +177,7 @@ afterEach(async () => {
 })
 
 // Opens the page, as its loader reads it first.
-const open = async (first: Page) => {
+const open = async (first: Page, url = "/admin/ksei") => {
   server.page.mockResolvedValueOnce(first)
   const top = createRootRoute({ component: Outlet })
   const app = createRoute({
@@ -192,11 +192,12 @@ const open = async (first: Page) => {
   } as Parameters<typeof Route.update>[0])
   const router = createRouter({
     routeTree: top.addChildren([app.addChildren([ksei])]),
-    history: createMemoryHistory({ initialEntries: ["/admin/ksei"] }),
+    history: createMemoryHistory({ initialEntries: [url] }),
   })
   await act(() => router.load())
   await act(async () => root.render(<RouterProvider router={router} />))
   server.page.mockClear()
+  return router
 }
 
 // Just past the 5 seconds, as a refresh takes some of the time itself.
@@ -326,6 +327,97 @@ describe("the KSEI archive page", () => {
     expect(
       button(/^2 days, 2 runs, nothing new/).getAttribute("aria-expanded")
     ).toBe("true")
+  })
+
+  test("holds the day log's filter in its URL, with no read of the page", async () => {
+    const router = await open(ended(2))
+    await press(/^Not complete$/)
+    expect(router.state.location.href).toBe("/admin/ksei?runs=not-complete")
+    expect(container.textContent).toContain(
+      "Every run of the past 30 days is complete."
+    )
+    await press(/^All$/)
+    expect(router.state.location.href).toBe("/admin/ksei")
+    expect(server.page).not.toHaveBeenCalled()
+  })
+
+  test("opens on its URL's filter, and keeps it across a run's start and refreshes", async () => {
+    const router = await open(ended(2), "/admin/ksei?runs=parse")
+    const kept = () => {
+      expect(router.state.location.href).toBe("/admin/ksei?runs=parse")
+      expect(button(/^Parse$/).getAttribute("aria-pressed")).toBe("true")
+    }
+    kept()
+    server.start.mockResolvedValueOnce({ id: "admin-1764601203000" })
+    server.page.mockResolvedValueOnce(running(3))
+    await press(/^Run now/)
+    await pass(100)
+    expect(reports()).toBe("3")
+    kept()
+    server.page.mockResolvedValueOnce(ended(8))
+    await pass()
+    expect(reports()).toBe("8")
+    kept()
+  })
+
+  test("a run started from a missed run's item keeps the page saying so, and the focus on the heading", async () => {
+    const page = ended(2)
+    await open({
+      ...page,
+      status: {
+        ...page.status,
+        state: "needs-attention",
+        attention: [
+          {
+            _tag: "MissedRun",
+            job: "archive",
+            at: "2026-12-01T03:00:00.000Z",
+            next: "2026-12-02T03:00:00.000Z",
+          },
+        ],
+      },
+    })
+    const id = "admin-1764601203000"
+    server.start.mockResolvedValueOnce({ id })
+    server.page.mockResolvedValueOnce(running(3))
+    button(/^Run now/).focus()
+    await press(/^Run now/)
+    await pass(100)
+    expect(container.textContent).not.toContain("didn't start")
+    expect(announced()).toContain(`Archive run: started ${id}.`)
+    expect(document.activeElement).toBe(container.querySelector("h1"))
+  })
+
+  test("a job's button keeps the focus while the run it started is in progress", async () => {
+    await open(ended(2))
+    server.start.mockResolvedValueOnce({ id: "admin-1764601203000" })
+    server.page.mockResolvedValueOnce(running(3))
+    const run = button(/^Run now/)
+    run.focus()
+    await press(/^Run now/)
+    await pass(100)
+    expect(run.getAttribute("aria-disabled")).toBe("true")
+    expect(document.activeElement).toBe(run)
+  })
+
+  test("awaits the record of a run that has ended, and not for ever", async () => {
+    const unrecorded = at(2, {
+      lastRun: {
+        result: result({ outcome: "running", finishedAt: null }),
+        inProgress: false,
+        workflowStatus: null,
+      },
+      recentRuns: [logged({ outcome: "running", finishedAt: null })],
+    })
+    await open(unrecorded)
+    server.page.mockImplementation(() =>
+      Promise.resolve({
+        ...unrecorded,
+        now: new Date(Date.parse(unrecorded.now) + 60_000).toISOString(),
+      })
+    )
+    for (let read = 0; read < 10; read++) await pass()
+    expect(server.page).toHaveBeenCalledTimes(3)
   })
 
   test("gives the focus to the heading when a refresh takes its element", async () => {

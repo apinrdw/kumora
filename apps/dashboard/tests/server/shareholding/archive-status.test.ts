@@ -6,7 +6,10 @@ import { DateTime, Effect } from "effect"
 import { RunId } from "@/server/archive/run"
 import type { RunView } from "@/server/archive/run-view"
 import type { LastRuns } from "@/server/archive/runs"
-import type { ParseCoverageCell } from "@/server/holdings/parse-coverage"
+import type {
+  AbsentReport,
+  ParseCoverageState,
+} from "@/server/holdings/parse-coverage"
 import type { ParseRunResult } from "@/server/holdings/parse-run-result"
 import {
   type ArchiveFacts,
@@ -62,10 +65,19 @@ const rerunning = <Run extends ArchiveRunResult | ParseRunResult>(
 
 const kind = (
   runs = ended(PARSE_RUN),
-  states: ReadonlyArray<ParseCoverageCell["state"]> = ["parsed"]
+  states: ReadonlyArray<ParseCoverageState> = ["parsed"],
+  missing: ReadonlyArray<AbsentReport> = []
 ): ArchiveFacts["kinds"]["above-5"] => ({
   runs,
-  cells: [null, ...states.map((state) => ({ state }))],
+  cells: [null, ...states.map((state) => ({ state })), ...missing],
+})
+
+// A missing report, due at 20:00 WIB on `due`.
+const missing = (date: string, due: string, late = false): AbsentReport => ({
+  date,
+  state: "missing",
+  deadline: `${due}T13:00:00.000Z`,
+  late,
 })
 
 const CURRENT: ArchiveFacts = {
@@ -238,6 +250,50 @@ describe("the archive status", () => {
       ],
     ],
   ]
+  it.effect(
+    "lists a kind's late reports, the newest first, as one problem",
+    () =>
+      Effect.gen(function* () {
+        const { state, attention } = yield* status({
+          kinds: {
+            ...CURRENT.kinds,
+            "above-5": kind(ended(PARTIAL_PARSE), undefined, [
+              missing("2026-11-09", "2026-11-11", true),
+              missing("2026-11-10", "2026-11-12", true),
+              missing("2026-11-13", "2026-11-17"),
+            ]),
+            "above-1": kind(undefined, undefined, [
+              missing("2026-09", "2026-10-07", true),
+            ]),
+          },
+        })
+        assert.strictEqual(state, "needs-attention")
+        assert.deepStrictEqual(attention, [
+          {
+            _tag: "ParseRun",
+            kind: "above-5",
+            run: PARTIAL_PARSE,
+            rerunning: false,
+          },
+          {
+            _tag: "LateReports",
+            kind: "above-5",
+            reports: [
+              { date: "2026-11-10", deadline: "2026-11-12T13:00:00.000Z" },
+              { date: "2026-11-09", deadline: "2026-11-11T13:00:00.000Z" },
+            ],
+          },
+          {
+            _tag: "LateReports",
+            kind: "above-1",
+            reports: [
+              { date: "2026-09", deadline: "2026-10-07T13:00:00.000Z" },
+            ],
+          },
+        ])
+      })
+  )
+
   for (const [name, facts, attention] of PROBLEMS)
     it.effect(`needs attention for ${name}`, () =>
       Effect.gen(function* () {
@@ -293,13 +349,16 @@ describe("the archive status", () => {
         const { state, waiting } = yield* status({
           kinds: {
             ...CURRENT.kinds,
-            "above-5": kind(undefined, [
-              "parsed",
-              "stale",
-              "not-parsed",
-              "missing",
-            ]),
-            "above-1": kind(undefined, ["failed", "missing"]),
+            "above-5": kind(
+              undefined,
+              ["parsed", "stale", "not-parsed"],
+              [missing("2026-11-12", "2026-11-16")]
+            ),
+            "above-1": kind(
+              undefined,
+              ["failed"],
+              [missing("2026-09", "2026-10-07")]
+            ),
             "investor-type": kind(undefined, ["stale"]),
           },
         })
@@ -457,10 +516,11 @@ describe("the schedule", () => {
     })
   )
 
-  it.effect("says no missed run of a run that died unrecorded", () =>
+  it.effect("says no missed run right after a run that died unrecorded", () =>
     Effect.gen(function* () {
       const died = {
         ...ARCHIVE_RUN,
+        startedAt: "2026-11-15T06:00:02.000Z",
         finishedAt: null,
         outcome: "failed" as const,
         error: "The archive run's Workflow errored.",

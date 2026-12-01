@@ -6,11 +6,12 @@ import {
   createRootRoute,
   createRouter,
 } from "@tanstack/react-router"
-import { act, useState } from "react"
+import { act, type ComponentProps, useState } from "react"
 import { createRoot } from "react-dom/client"
-import { expect, test, vi } from "vitest"
+import { describe, expect, onTestFinished, test, vi } from "vitest"
 
 import { RunArchiveButton } from "@/components/admin/archive/last-run-card"
+import type { RunId } from "@/server/archive/run"
 
 import { mountAt } from "../../../support/render-at.tsx"
 
@@ -20,34 +21,54 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 const IMPORTING =
   "This archive's runs are still being copied into ArchiveDb. Try again to continue."
 
-test("keeps the focus while a run that starts disables it", async () => {
-  let setInProgress = (_: boolean) => {}
-  const start = vi.fn<() => Promise<{ readonly id: string }>>()
-  const Page = () => {
-    const [inProgress, set] = useState(false)
-    setInProgress = set
-    return (
-      <RunArchiveButton inProgress={inProgress} start={start}>
-        Run now
-      </RunArchiveButton>
-    )
+describe("while a run that starts disables it", () => {
+  const show = async (
+    props: Partial<ComponentProps<typeof RunArchiveButton>>
+  ) => {
+    let setInProgress = (_: boolean) => {}
+    const start = vi.fn<() => Promise<{ readonly id: RunId }>>()
+    const Page = () => {
+      const [inProgress, set] = useState(false)
+      setInProgress = set
+      return (
+        <RunArchiveButton inProgress={inProgress} start={start} {...props}>
+          Run now
+        </RunArchiveButton>
+      )
+    }
+    const container = document.body.appendChild(document.createElement("div"))
+    const root = createRoot(container)
+    await mountAt(root, "/", () => <Page />)
+    onTestFinished(async () => {
+      await act(async () => root.unmount())
+      container.remove()
+    })
+    const button = container.querySelector("button")
+    button?.focus()
+    const run = (inProgress: boolean) =>
+      act(async () => setInProgress(inProgress))
+    return { button, start, run }
   }
-  const container = document.body.appendChild(document.createElement("div"))
-  const root = createRoot(container)
-  await mountAt(root, "/", () => <Page />)
-  const button = container.querySelector("button")
-  button?.focus()
-  await act(async () => setInProgress(true))
-  expect(button?.getAttribute("aria-disabled")).toBe("true")
-  expect(button?.disabled).toBe(false)
-  expect(document.activeElement).toBe(button)
-  await act(async () => button?.click())
-  expect(start).not.toHaveBeenCalled()
-  await act(async () => setInProgress(false))
-  expect(button?.getAttribute("aria-disabled")).not.toBe("true")
-  expect(document.activeElement).toBe(button)
-  await act(async () => root.unmount())
-  container.remove()
+
+  test("keeps the focus when asked to", async () => {
+    const { button, start, run } = await show({ keepsFocus: true })
+    await run(true)
+    expect(button?.getAttribute("aria-disabled")).toBe("true")
+    expect(button?.disabled).toBe(false)
+    expect(document.activeElement).toBe(button)
+    await act(async () => button?.click())
+    expect(start).not.toHaveBeenCalled()
+    await run(false)
+    expect(button?.getAttribute("aria-disabled")).not.toBe("true")
+    expect(document.activeElement).toBe(button)
+  })
+
+  test("is a disabled button otherwise", async () => {
+    const { button, run } = await show({})
+    await run(true)
+    expect(button?.disabled).toBe(true)
+    expect(button?.className).not.toContain("data-disabled:")
+  })
 })
 
 test("a refused start says the server's refusal", async () => {

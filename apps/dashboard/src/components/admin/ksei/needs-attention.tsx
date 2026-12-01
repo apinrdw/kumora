@@ -1,7 +1,7 @@
 // The KSEI archive's problems, worded: an item per KseiAttention
 // (server/ksei/archive-status.ts).
 import { Effect } from "effect"
-import type { ReactNode } from "react"
+import { type ReactNode, useState } from "react"
 
 import {
   AttentionError,
@@ -11,9 +11,13 @@ import {
 } from "@/components/admin/archive/attention"
 import { NoteItem } from "@/components/admin/archive/notes"
 import { count, dateTime, datedTime } from "@/lib/format"
+import type { RunId } from "@/server/archive/run"
 import type { KseiAttention } from "@/server/ksei/archive-status"
 import { KIND_LABEL } from "@/server/ksei/kind"
+import type { KseiLoggedRun } from "@/server/ksei/logged-runs"
 import type { DeepFinds, KseiRunResult } from "@/server/ksei/run-result"
+
+import type { ScheduledKseiRun } from "@/server/ksei/schedule"
 
 import { DeepBackfillAction, ParseNowAction, RunNowAction } from "./job-actions"
 import { monthName } from "./wall-marks"
@@ -201,22 +205,37 @@ function ParseRunItem({ run, rerunning }: Of<"ParseRun">) {
 
 const MISSED_JOB = {
   archive: {
+    name: "Archive run",
     title: "The scheduled archive run didn't start",
     Action: RunNowAction,
   },
   parse: {
+    name: "Parse run",
     title: "The scheduled parse run didn't start",
     Action: ParseNowAction,
   },
 } as const
 
-function MissedRunItem({ job, at, next }: Of<"MissedRun">) {
+function MissedRunItem({
+  job,
+  at,
+  next,
+  onStarted,
+}: Of<"MissedRun"> & {
+  onStarted: (started: StartedRun) => void
+}) {
   const { title, Action } = MISSED_JOB[job]
   return (
     <AttentionItem
       title={title}
       meta={`Due ${Effect.runSync(dateTime(at))}, and none since. The next is due ${Effect.runSync(dateTime(next))}.`}
-      action={<Action inProgress={false} outlined />}
+      action={
+        <Action
+          inProgress={false}
+          outlined
+          onStarted={(id) => onStarted({ job, id })}
+        />
+      }
     />
   )
 }
@@ -256,14 +275,43 @@ const keyOf = Effect.fnUntraced(function* (attention: KseiAttention) {
   }
 })
 
+// A run started from a missed run's item, which says it did. Its item goes
+// once the run is listed, and the page then says it until the run ends.
+interface StartedRun {
+  readonly job: ScheduledKseiRun["job"]
+  readonly id: RunId
+}
+
+// Whether `runs` say that the started run has ended, as RunEnds announces.
+const hasEnded = Effect.fnUntraced(function* (
+  { job, id }: StartedRun,
+  runs: ReadonlyArray<KseiLoggedRun>
+) {
+  return runs.some(
+    (run) =>
+      (run.kind === "archive" ? "archive" : "parse") === job &&
+      run.id === id &&
+      run.outcome !== "running"
+  )
+})
+
 /** What needs an admin, nothing when nothing does. */
 export function KseiNeedsAttention({
   attention,
+  runs,
 }: {
   attention: ReadonlyArray<KseiAttention>
+  // The day log's.
+  runs: ReadonlyArray<KseiLoggedRun>
 }) {
-  if (attention.length === 0) return null
-  return (
+  const [started, setStarted] = useState<StartedRun>()
+  const says =
+    started !== undefined &&
+    !attention.some(
+      (each) => each._tag === "MissedRun" && each.job === started.job
+    ) &&
+    !Effect.runSync(hasEnded(started, runs))
+  const list = attention.length > 0 && (
     <AttentionList>
       {attention.map((each) => {
         const key = Effect.runSync(keyOf(each))
@@ -273,11 +321,20 @@ export function KseiNeedsAttention({
           case "ParseRun":
             return <ParseRunItem key={key} {...each} />
           case "MissedRun":
-            return <MissedRunItem key={key} {...each} />
+            return <MissedRunItem key={key} {...each} onStarted={setStarted} />
           case "LateReports":
             return <LateReportsItem key={key} {...each} />
         }
       })}
     </AttentionList>
+  )
+  return (
+    <>
+      {list}
+      {/* Mounted before it has words, so they are announced. */}
+      <p role="status" className={says ? "text-up text-[13px]" : "sr-only"}>
+        {says && `${MISSED_JOB[started.job].name}: started ${started.id}.`}
+      </p>
+    </>
   )
 }

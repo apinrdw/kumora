@@ -1,9 +1,12 @@
 // What an archive admin page's cards share: the card frame, and how a run's
 // outcome reads.
 import { cn } from "@workspace/ui/lib/utils"
+import { Effect } from "effect"
 import { useId, type ReactNode } from "react"
 
-import type { RunOutcome } from "@/server/archive/run"
+import { duration } from "@/lib/format"
+import type { RunBase, RunOutcome } from "@/server/archive/run"
+import type { RunView } from "@/server/archive/run-view"
 
 // A run's outcome is a dot and a word, not a KBadge: the badge's
 // tones carry the market's up and down arrows, which read as a price move
@@ -46,6 +49,24 @@ export function StatusMark({
 
 export function RunStatus({ outcome }: { outcome: RunOutcome }) {
   return <StatusMark {...OUTCOME[outcome]} pulse={outcome === "running"} />
+}
+
+/** How long a running run has run, and its Workflow's status. */
+export function RunningFor({
+  run: { result, workflowStatus },
+  now,
+}: {
+  run: RunView<RunBase>
+  // When the page read the run, an ISO instant.
+  now: string
+}) {
+  return (
+    <>
+      Running for{" "}
+      {Effect.runSync(duration(Date.parse(now) - Date.parse(result.startedAt)))}
+      {workflowStatus !== null && `, Workflow ${workflowStatus}`}
+    </>
+  )
 }
 
 /**
