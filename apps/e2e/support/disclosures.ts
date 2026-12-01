@@ -1,5 +1,19 @@
 // Seeds disclosure runs and the disclosure index into the Test stage's
 // ArchiveDb, as a start and its run's steps would write them.
+import { WibDate } from "@workspace/relay"
+import { Duration, Effect } from "effect"
+
+import {
+  disclosureDayOf,
+  FIRST_DISCLOSURE_DAY,
+  recentFromOn,
+  UNAVAILABLE_AFTER,
+} from "../../dashboard/src/server/disclosures/disclosure-day.ts"
+import {
+  attachmentKey,
+  DisclosureKey,
+  versionKey,
+} from "../../dashboard/src/server/disclosures/key.ts"
 import type { DisclosureRunResult } from "../../dashboard/src/server/disclosures/run-result.ts"
 import { putObject } from "./archive-bucket"
 import { replaceTables, writeTo } from "./local-d1"
@@ -15,6 +29,13 @@ export type SeededDisclosureRun = typeof DisclosureRunResult.Encoded
 export async function seedDisclosureRun(run: SeededDisclosureRun) {
   seedRunRow("disclosure", "archive", run, { latest: false })
 }
+
+// Where the archive keeps the Indonesian version of `disclosure`, and its
+// attachment at `path`.
+const versionObject = (disclosure: string) =>
+  Effect.runSync(versionKey(DisclosureKey.make(disclosure), "id"))
+const attachmentObject = (disclosure: string, path: string) =>
+  Effect.runSync(attachmentKey(DisclosureKey.make(disclosure), path))
 
 /**
  * A disclosure day as a run leaves it, listed after it ended: complete or
@@ -42,7 +63,7 @@ export function seedDisclosureDay(
     db.prepare(
       "INSERT OR REPLACE INTO disclosure_version " +
         "(disclosure_key, language, day, object_key, stored_at) VALUES (?, 'id', ?, ?, ?)"
-    ).run(key, day, `disclosures/${encodeURIComponent(key)}/id.json`, at)
+    ).run(key, day, versionObject(key), at)
     for (let n = 0; n < stored + waiting; n++) {
       const path = `/StaticData/e2e/${n}.pdf`
       db.prepare(
@@ -52,7 +73,7 @@ export function seedDisclosureDay(
         key,
         path,
         day,
-        `disclosures/${encodeURIComponent(key)}/files${path}`,
+        attachmentObject(key, path),
         n < stored ? at : null,
         n < stored ? 1000 : null
       )
@@ -77,19 +98,21 @@ export function emptyDisclosures() {
  * first.
  */
 export function seedDisclosureHistory(today: string) {
+  const first = FIRST_DISCLOSURE_DAY
+  const recentFrom = Effect.runSync(recentFromOn(WibDate.make(today)))
+  const key = `${first.replaceAll("-", "")}090000-E2E/0`
   writeTo("ArchiveDb", (db) => {
     db.prepare(
-      "WITH RECURSIVE days(day) AS (SELECT '2023-07-03' UNION ALL " +
+      "WITH RECURSIVE days(day) AS (SELECT ? UNION ALL " +
         "SELECT date(day, '+1 day') FROM days WHERE day < ?) " +
         "INSERT OR REPLACE INTO disclosure_day (day, listed_at, complete_at) " +
         "SELECT day, day || 'T20:00:00.000Z', " +
-        "CASE WHEN day < date(?, '-6 days') THEN day || 'T20:00:00.000Z' END FROM days"
-    ).run(today, today)
+        "CASE WHEN day < ? THEN day || 'T20:00:00.000Z' END FROM days"
+    ).run(first, today, recentFrom)
     db.prepare(
       "INSERT OR REPLACE INTO disclosure_version " +
-        "(disclosure_key, language, day, object_key, stored_at) VALUES " +
-        "('20230703090000-E2E/0', 'id', '2023-07-03', 'disclosures/e2e-0/id.json', '2023-07-03T20:00:00.000Z')"
-    ).run()
+        "(disclosure_key, language, day, object_key, stored_at) VALUES (?, 'id', ?, ?, ?)"
+    ).run(key, first, versionObject(key), `${first}T20:00:00.000Z`)
   })
 }
 
@@ -107,16 +130,16 @@ export function seedFailedDownloads(day: string, firstFailedAt: string) {
 
 /**
  * An attachment of `disclosure` a run recorded unavailable at
- * `unavailableAt`, a week after its first failure.
+ * `unavailableAt`, UNAVAILABLE_AFTER its first failure.
  */
 export function seedUnavailableAttachment(
   disclosure: string,
   path: string,
   unavailableAt: string
 ) {
-  const day = `${disclosure.slice(0, 4)}-${disclosure.slice(4, 6)}-${disclosure.slice(6, 8)}`
+  const day = Effect.runSync(disclosureDayOf(DisclosureKey.make(disclosure)))
   const firstFailedAt = new Date(
-    Date.parse(unavailableAt) - 7 * 86_400_000
+    Date.parse(unavailableAt) - Duration.toMillis(UNAVAILABLE_AFTER)
   ).toISOString()
   writeTo("ArchiveDb", (db) => {
     db.prepare(
@@ -127,7 +150,7 @@ export function seedUnavailableAttachment(
       disclosure,
       path,
       day,
-      `disclosures/${encodeURIComponent(disclosure)}/files${path}`,
+      attachmentObject(disclosure, path),
       firstFailedAt,
       unavailableAt
     )
@@ -142,7 +165,7 @@ export function seedUnavailableAttachment(
 export async function seedAttachmentObject(disclosure: string, path: string) {
   await putObject(
     "DisclosureArchiveBucket",
-    `disclosures/${encodeURIComponent(disclosure)}/files${path}`,
+    attachmentObject(disclosure, path),
     "%PDF-1.4 e2e",
     "application/pdf"
   )
