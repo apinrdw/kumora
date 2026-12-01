@@ -66,7 +66,7 @@ describe("checkOxlintOverrides", () => {
         },
       ])
       assert.deepStrictEqual(findings, [
-        'overrides[0] (scripts/**): missing path "zod"',
+        'overrides[0] (scripts/**): no-restricted-imports drops "zod"',
       ])
     })
   )
@@ -80,7 +80,30 @@ describe("checkOxlintOverrides", () => {
         },
       ])
       assert.deepStrictEqual(findings, [
-        'overrides[0] (scripts/**): missing pattern group ["**/repos/**","repos/**"]',
+        'overrides[0] (scripts/**): no-restricted-imports drops "group ["**/repos/**","repos/**"]"',
+      ])
+    })
+  )
+
+  it.effect("fails naming an import ban of an earlier override", () =>
+    Effect.gen(function* () {
+      const findings = yield* findingsOf([
+        {
+          files: ["scripts/**"],
+          rules: {
+            "no-restricted-imports": imports(rootPaths, [
+              ...rootPatterns,
+              fsBan,
+            ]),
+          },
+        },
+        {
+          files: ["scripts/a.mts"],
+          rules: { "no-restricted-imports": imports(rootPaths, rootPatterns) },
+        },
+      ])
+      assert.deepStrictEqual(findings, [
+        'overrides[1] (scripts/a.mts): no-restricted-imports drops "regex ^(node:)?fs(/.*)?$"',
       ])
     })
   )
@@ -91,7 +114,9 @@ describe("checkOxlintOverrides", () => {
         { files: ["scripts/**"], rules: { "no-restricted-imports": "off" } },
       ])
       assert.deepStrictEqual(findings, [
-        "overrides[0] (scripts/**): sets no-restricted-imports without the root paths and patterns",
+        'overrides[0] (scripts/**): no-restricted-imports drops "cloudflare:workers"',
+        'overrides[0] (scripts/**): no-restricted-imports drops "zod"',
+        'overrides[0] (scripts/**): no-restricted-imports drops "group ["**/repos/**","repos/**"]"',
       ])
     })
   )
@@ -106,7 +131,7 @@ describe("checkOxlintOverrides", () => {
         { files: ["packages/server/src/**"], rules: withoutWorkers },
       ])
       assert.deepStrictEqual(findings, [
-        'overrides[1] (packages/server/src/**): missing path "cloudflare:workers"',
+        'overrides[1] (packages/server/src/**): no-restricted-imports drops "cloudflare:workers"',
       ])
     })
   )
