@@ -157,7 +157,7 @@ const namesABody = Effect.fnUntraced(function* (parts: ReadonlyArray<string>) {
 })
 
 // Decision: a register report's row is drawn only when its name reads as one person's
-// (apps/dashboard/docs/adr/0158-a-register-reports-row-is-drawn-only-when-its-name-reads-as-one-persons.md)
+// (apps/dashboard/docs/adr/0160-a-register-reports-row-is-drawn-only-when-its-name-reads-as-one-persons.md)
 export const namesOnePerson = Effect.fnUntraced(function* (name: string) {
   const upper = name.toUpperCase().replace(/\s+/g, " ").trim()
   if (!/\p{L}/u.test(upper) || (yield* namesABody(upper.split(" "))))

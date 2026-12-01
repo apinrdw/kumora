@@ -55,7 +55,7 @@ export const REPORT = `${PERIODS},
 // A stock focus's: the report, then its rows that name one person.
 //
 // Decision: a register report's row is drawn only when its name reads as one person's
-// (apps/dashboard/docs/adr/0158-a-register-reports-row-is-drawn-only-when-its-name-reads-as-one-persons.md)
+// (apps/dashboard/docs/adr/0160-a-register-reports-row-is-drawn-only-when-its-name-reads-as-one-persons.md)
 //
 // Decision: a stock's holders are read from its newest periods that fit a
 // row budget (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md)

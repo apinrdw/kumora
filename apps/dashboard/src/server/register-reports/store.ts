@@ -120,7 +120,7 @@ const deleteRows = (disclosure: DisclosureKey) =>
 // new.
 //
 // Decision: a register report's row is drawn only when its name reads as one person's
-// (apps/dashboard/docs/adr/0158-a-register-reports-row-is-drawn-only-when-its-name-reads-as-one-persons.md)
+// (apps/dashboard/docs/adr/0160-a-register-reports-row-is-drawn-only-when-its-name-reads-as-one-persons.md)
 //
 // Decision: D1 inserts go in json_each chunks under D1's statement limits
 // (apps/dashboard/docs/adr/0018-d1-inserts-go-in-json-each-chunks-under-statement-limits.md)

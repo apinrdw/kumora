@@ -367,7 +367,8 @@ const accountRow = Effect.fnUntraced(function* (at: At) {
   } satisfies SecuritiesAccountRow
 })
 
-// A reading of one side whose accounts sum to its combined shares.
+// A reading of one side: its combined shares, and the accounts' that sum to
+// them (or fall short: beyondAccounts).
 interface Fit {
   readonly combined: number
   readonly shares: ReadonlyArray<number>
@@ -461,6 +462,35 @@ const byListedShares = Effect.fnUntraced(function* (
   return matching
 })
 
+// One side whose combined shares are more than its accounts': IDX left an
+// account out. Undefined unless every count has one reading and the printed %
+// of the stock's listed shares is the combined's and not the accounts' sum's.
+// Decision: a combined above its accounts is kept when its % confirms it
+// (apps/dashboard/docs/adr/0158-a-combined-above-its-accounts-is-kept-when-its-percentage-confirms-it.md)
+const beyondAccounts = Effect.fnUntraced(function* (
+  block: Block,
+  side: Side,
+  combined: ReadonlyArray<number>,
+  accounts: ReadonlyArray<ReadonlyArray<number>>,
+  percentage: number,
+  listedShares: ListedShares
+) {
+  if ([combined, ...accounts].some((readings) => readings.length !== 1))
+    return undefined
+  const shares = accounts.flat()
+  const [total = 0] = combined
+  const held = shares.reduce((sum, each) => sum + each, 0)
+  if (total <= held) return undefined
+  const listed = yield* (
+    side === CURRENT ? listedShares.current : listedShares.previous
+  )(block.stock)
+  if (listed === undefined) return undefined
+  return (yield* hundredthsOf(total, listed)) === percentage &&
+    (yield* hundredthsOf(held, listed)) !== percentage
+    ? ({ combined: total, shares } satisfies Fit)
+    : undefined
+})
+
 // One side's shares, resolved: the combined count and each account's.
 const resolveSide = Effect.fnUntraced(function* (
   block: Block,
@@ -477,7 +507,16 @@ const resolveSide = Effect.fnUntraced(function* (
     sums.length > 1 && block.accounts.length === 1
       ? yield* byListedShares(block, side, sums, percentage, listedShares)
       : sums
-  const [only] = found
+  const only =
+    found[0] ??
+    (yield* beyondAccounts(
+      block,
+      side,
+      combined,
+      accounts,
+      percentage,
+      listedShares
+    ))
   if (only === undefined || found.length > 1)
     return yield* failAt(
       block.at,
@@ -693,7 +732,7 @@ const listedSharesOn = Effect.fnUntraced(function* (date: string) {
 })
 
 // Where the sheet's reader is: the title, the two header rows, the data, then
-// the legend's rows.
+// the legend's rows. From 30 Nov 2026 a disclaimer sits above the header.
 type Place =
   | { readonly at: "title" | "header" | "subheader" | "data" }
   | { readonly at: "legend"; readonly next: number }
@@ -842,6 +881,8 @@ const parseSheet = Effect.fnUntraced(function* (
           place = { at: "header" }
           return
         case "header":
+          // The disclaimer's rows: a text in A alone.
+          if (cells.size === 1 && typeof cells.get(NO) === "string") return
           yield* checkLabels(rowNumber, cells, header)
           place = { at: "subheader" }
           return

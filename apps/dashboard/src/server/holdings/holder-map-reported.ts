@@ -87,7 +87,7 @@ const FOCUSED: Record<"stock" | "holder", string> = {
 // focus's, and any other person's of the key (`FOCUSED`). After `PERIODS`.
 //
 // Decision: a register report's row is drawn only when its name reads as one person's
-// (apps/dashboard/docs/adr/0158-a-register-reports-row-is-drawn-only-when-its-name-reads-as-one-persons.md)
+// (apps/dashboard/docs/adr/0160-a-register-reports-row-is-drawn-only-when-its-name-reads-as-one-persons.md)
 const reportedOf = (kind: "stock" | "holder") => `${OWNER_KEYS[kind]},
   owner_pair AS (
     SELECT stock_code, holder_key
