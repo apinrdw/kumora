@@ -17,6 +17,7 @@ import {
 } from "@/server/shareholding/run-result"
 import {
   lastRuns as lastRunsRead,
+  listReadAt as listReadAtRead,
   recentRuns as recentRunsRead,
   startRun,
 } from "@/server/shareholding/runs"
@@ -55,6 +56,8 @@ const lastRecorded = readAlone(
 const recentRuns = Effect.flatMap(DateTime.now, (now) =>
   readAlone(recentRunsRead(now))
 )
+
+const listReadAt = readAlone(listReadAtRead)
 
 const RUNNING: ArchiveRunResult = {
   id: RunId.make("admin-1763125032000"),
@@ -419,6 +422,47 @@ describe("the cutover import", () => {
           atCutoff.id
         )
         assert.deepStrictEqual(yield* recentRuns, [])
+      }).pipe(provide(archive))
+    }
+  )
+
+  it.effect.each([
+    { trigger: "cron", outcome: "complete" },
+    { trigger: "cron", outcome: "partial" },
+    { trigger: "admin", outcome: "complete" },
+    { trigger: "admin", outcome: "partial" },
+  ] as const)(
+    "brings along $trigger's newest $outcome run, however old, which says when IDX's list was read",
+    ({ trigger, outcome }) => {
+      const archive = runStores()
+      const at = (startedAt: string, run: Partial<ArchiveRunResult>) =>
+        Effect.gen(function* () {
+          const started = {
+            ...COMPLETE,
+            trigger,
+            startedAt,
+            id: yield* runIdAt(trigger, Date.parse(startedAt)),
+            ...run,
+          }
+          inR2(archive, started)
+          return started
+        })
+      return Effect.gen(function* () {
+        yield* TestClock.setTime(NOW)
+        yield* at("2026-09-30T06:00:00.000Z", { outcome: "complete" })
+        const read = yield* at("2026-10-10T06:00:00.000Z", { outcome })
+        // What ran since read no list, in the past 30 days or before.
+        yield* at("2026-10-11T06:00:00.000Z", { outcome: "failed" })
+        yield* at("2026-10-12T06:00:00.000Z", { outcome: "running" })
+        const failed = yield* at("2026-11-13T06:00:00.000Z", {
+          outcome: "failed",
+        })
+        putJson(archive, "runs/latest.json", { id: failed.id })
+        assert.strictEqual(yield* listReadAt, Date.parse(read.startedAt))
+        assert.deepStrictEqual(
+          (yield* recentRuns).map(({ id }) => id),
+          [failed.id]
+        )
       }).pipe(provide(archive))
     }
   )

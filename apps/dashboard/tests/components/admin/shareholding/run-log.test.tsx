@@ -523,7 +523,8 @@ describe("opening a run", () => {
     notStoredCount: 1,
   })
   const opened = (
-    run: Partial<Extract<OpenedRun, { kind: "archive" }>["run"]["result"]> = {}
+    run: Partial<Extract<OpenedRun, { kind: "archive" }>["run"]["result"]> = {},
+    inProgress = false
   ): OpenedRun => ({
     kind: "archive",
     run: {
@@ -544,7 +545,7 @@ describe("opening a run", () => {
         error: null,
         ...run,
       },
-      inProgress: false,
+      inProgress,
       workflowStatus: null,
     },
     now: NOW,
@@ -760,7 +761,7 @@ describe("opening a run", () => {
     const running = archiveRun(AT, { outcome: "running", finishedAt: null })
     const ended = archiveRun(AT)
     const still = (now: string) => ({
-      ...opened({ outcome: "running", finishedAt: null }),
+      ...opened({ outcome: "running", finishedAt: null }, true),
       now,
     })
     // Just past the 5 seconds, as a load takes some of the time itself.
@@ -804,6 +805,31 @@ describe("opening a run", () => {
       server.open.mockResolvedValueOnce(still("2026-12-01T06:00:20.000Z"))
       await pass(INTERVAL)
       expect(terms()).toContain("Took: Running for 20 s")
+    })
+
+    test("gives up on an end that is never recorded", async () => {
+      await openRunning()
+      server.open.mockClear()
+      // As a run whose Workflow completed without rewriting its record.
+      server.open.mockResolvedValue(
+        opened({ outcome: "running", finishedAt: null })
+      )
+      for (let i = 0; i < 10; i++) await pass(INTERVAL)
+      // The read that says it ended, then those that await its record.
+      expect(server.open).toHaveBeenCalledTimes(4)
+    })
+
+    test("a failed update isn't one its end was awaited by", async () => {
+      server.open.mockResolvedValueOnce(
+        opened({ outcome: "running", finishedAt: null })
+      )
+      await follow([running])
+      await act(async () => row().click())
+      server.open.mockRejectedValue(new TypeError("Failed to fetch"))
+      for (let i = 0; i < 4; i++) await pass(INTERVAL)
+      server.open.mockResolvedValue(opened({ outcome: "complete" }))
+      await pass(INTERVAL)
+      expect(terms()).toContain("Reports checked: 147")
     })
 
     test("says its result couldn't load, and tries again by itself with the focus kept", async () => {
