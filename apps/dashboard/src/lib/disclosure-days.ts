@@ -28,6 +28,12 @@ const MONTH_ABBR = new Intl.DateTimeFormat("en-US", {
   month: "short",
   timeZone: "UTC",
 })
+
+/** Jan to Dec. */
+export const MONTH_ABBRS = Array.from({ length: 12 }, (_, month) =>
+  MONTH_ABBR.format(Date.UTC(2023, month))
+)
+
 const atMidnight = (date: string) =>
   Effect.sync(() => new Date(`${date}T00:00:00Z`))
 
@@ -41,16 +47,17 @@ export interface DisclosureMonth {
   // July 2023, and Jul.
   readonly name: string
   readonly abbr: string
-  // January is 1.
+  // Its place in MONTH_ABBRS, from 1.
   readonly number: number
   // The cells before its first day in weeks from Monday.
   readonly offset: number
   readonly days: ReadonlyArray<CoverageDay | null>
   // `1 of 29 days complete, 1 incomplete, 27 not yet listed`.
   readonly counts: string
-  // Its days older than the recent ones that aren't complete, when others of
-  // its days are; else 0.
-  readonly incomplete: number
+  // The state its cell is marked by, of its worst day.
+  readonly worst: DisclosureCoverageState
+  // Its days complete: `28/30`, or `30` when all are.
+  readonly figures: string
 }
 
 export interface DisclosureYear {
@@ -65,6 +72,25 @@ const countOf = (
   days: ReadonlyArray<CoverageDay>,
   state: DisclosureCoverageState
 ) => Effect.sync(() => days.filter((day) => day.state === state).length)
+
+// The states a month's cell may show, worst first.
+const WORST_FIRST = ["incomplete", "recent"] as const
+
+// The worst state of `days`. A day not yet listed is, beside listed days,
+// part of the backfill left, so incomplete, or one of the recent days.
+const worstOf = Effect.fnUntraced(function* (
+  days: ReadonlyArray<CoverageDay>,
+  recentFrom: WibDate
+) {
+  if (days.every(({ state }) => state === "not-listed")) return "not-listed"
+  const states = new Set(
+    days.map(({ date, state }) => {
+      if (state !== "not-listed") return state
+      return date < recentFrom ? "incomplete" : "recent"
+    })
+  )
+  return WORST_FIRST.find((state) => states.has(state)) ?? "complete"
+})
 
 const monthOf = Effect.fnUntraced(function* (
   { month, days }: CoverageMonth,
@@ -90,12 +116,11 @@ const monthOf = Effect.fnUntraced(function* (
       `${complete} of ${ofDays} complete`,
       ...rest.flatMap(([n, label]) => (n === 0 ? [] : [`${n} ${label}`])),
     ].join(", "),
-    incomplete:
-      complete === 0
-        ? 0
-        : held.filter(
-            ({ date, state }) => date < recentFrom && state !== "complete"
-          ).length,
+    worst: yield* worstOf(held, recentFrom),
+    figures:
+      complete === held.length
+        ? String(complete)
+        : `${complete}/${held.length}`,
   } satisfies DisclosureMonth
 })
 
