@@ -93,32 +93,44 @@ const hiddenBy = Effect.fnUntraced(function* (
     : filters.some((filter) => hidden.has(filter))
 })
 
-// A link of each node of the hop beyond or custodian to one nearer the focus,
-// which it goes with.
-interface Nearer {
+type Graph = Pick<MapGraph, "nodes" | "links">
+
+// How far out a node hangs on the rest: an owner that is no holder shares its
+// hop with the stocks beyond, which may hang on it.
+//
+// Decision: an ultimate beneficial owner's link carries no stake
+// (apps/dashboard/docs/adr/0155-an-ultimate-beneficial-owners-link-carries-no-stake.md)
+const depthOf = ({ hop, ownerOnly }: Pick<MapNode, "hop" | "ownerOnly">) =>
+  Effect.succeed(hop * 2 - (ownerOnly ? 1 : 0))
+
+// A link of a node of the hop beyond, or a custodian, to one it hangs on.
+interface Hanging {
   readonly end: string
   readonly kind: LinkKind
 }
 
-const nearerOf = (graph: Graph) =>
-  Effect.sync(() => {
-    const hops = new Map(graph.nodes.map(({ id, hop }) => [id, hop]))
-    const nearer = new Map<string, Array<Nearer>>()
-    const offer = (id: string, end: string, kind: LinkKind) => {
-      const [hop = 0, endHop = 0] = [hops.get(id), hops.get(end)]
-      if (hop < 2 || endHop >= hop) return
-      const known = nearer.get(id)
-      if (known === undefined) nearer.set(id, [{ end, kind }])
-      else known.push({ end, kind })
-    }
-    for (const { source, target, kind } of graph.links) {
-      offer(source, target, kind)
-      offer(target, source, kind)
-    }
-    return nearer
-  })
-
-type Graph = Pick<MapGraph, "nodes" | "links">
+// `graph`'s nodes from the focus out, each with what it hangs on: of its
+// links, those to a node less deep. The focus and the first hop hang on none.
+const hangingOf = Effect.fnUntraced(function* ({ nodes, links }: Graph) {
+  const out: Array<{
+    readonly node: MapNode
+    readonly depth: number
+    readonly on: Array<Hanging>
+  }> = []
+  for (const node of nodes)
+    out.push({ node, depth: yield* depthOf(node), on: [] })
+  const byId = new Map(out.map((each) => [each.node.id, each]))
+  const hang = (id: string, end: string, kind: LinkKind) => {
+    const [from, to] = [byId.get(id), byId.get(end)]
+    if (from === undefined || to === undefined) return
+    if (from.node.hop >= 2 && to.depth < from.depth) from.on.push({ end, kind })
+  }
+  for (const { source, target, kind } of links) {
+    hang(source, target, kind)
+    hang(target, source, kind)
+  }
+  return out.sort((a, b) => a.depth - b.depth)
+})
 
 // Whether the owners' entry hides anything. Around an owner who holds nothing
 // it would leave an empty map: the stocks that report them are all of it.
@@ -138,9 +150,8 @@ const unmarked = (nodes: ReadonlyArray<MapNode>) =>
 
 // What the map shows with `hidden` hidden: the nodes it draws, fits, names,
 // counts and labels for a search, and the links it may draw. Each node passes
-// all its entries, and one of the hop beyond, or a custodian, has a link left
-// to one shown nearer the focus, if it had any. The owners' entry hides their
-// marks and links too.
+// all its entries, and one that hangs on others has a link left to one of them
+// shown. The owners' entry hides their marks and links too.
 export const shownGraph = Effect.fnUntraced(function* (
   graph: Graph,
   hidden: ReadonlySet<Filter>
@@ -150,15 +161,9 @@ export const shownGraph = Effect.fnUntraced(function* (
   const left = ({ kind }: { readonly kind: LinkKind }) =>
     !(ownersHidden && kind === "owner")
   const shown = new Set<string>()
-  const nearer = yield* nearerOf(graph)
-  // The hop beyond before the custodians, which may hang on it.
-  for (const node of [...graph.nodes].sort((a, b) => a.hop - b.hop)) {
+  for (const { node, on } of yield* hangingOf(graph)) {
     if (yield* hiddenBy(node, hidden)) continue
-    const ends = nearer.get(node.id)
-    if (
-      ends === undefined ||
-      ends.some((link) => left(link) && shown.has(link.end))
-    )
+    if (on.length === 0 || on.some((link) => left(link) && shown.has(link.end)))
       shown.add(node.id)
   }
   const nodes = graph.nodes.filter(({ id }) => shown.has(id))
