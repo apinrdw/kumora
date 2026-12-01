@@ -267,6 +267,12 @@ export const isAttachmentStored = Effect.fnUntraced(function* (
   return rows.length > 0
 })
 
+// Records the file stored. It clears the attachment's failures of both
+// kinds and, as an admin may retry an unavailable one, that it was
+// unavailable.
+// Decision: an attachment whose failures span 7 days is unavailable
+// (apps/dashboard/docs/adr/0139-an-attachment-failing-for-7-days-is-unavailable.md)
+//
 // Decision: a storage failure is recorded apart and never makes an attachment unavailable
 // (apps/dashboard/docs/adr/0150-a-storage-failure-never-makes-an-attachment-unavailable.md)
 export const markAttachmentStored = Effect.fnUntraced(function* (
@@ -278,7 +284,7 @@ export const markAttachmentStored = Effect.fnUntraced(function* (
     {
       sql:
         "UPDATE disclosure_attachment SET stored_at = ?, bytes = ?, " +
-        "first_failed_at = NULL, last_error = NULL, " +
+        "first_failed_at = NULL, last_error = NULL, unavailable_at = NULL, " +
         "storage_first_failed_at = NULL, storage_error = NULL " +
         "WHERE disclosure_key = ? AND path = ?",
       params: [storedAt, bytes, attachment.disclosure, attachment.path],
@@ -347,8 +353,27 @@ export const unavailableAttachmentsRead = {
     }),
 } satisfies PageRead<UnavailableAttachments>
 
+// The attachment as a part of a read: undefined unless the index holds it as
+// unavailable.
+export const unavailableAttachmentRead = (attachment: WaitingAttachment) =>
+  ({
+    kinds: [],
+    statements: [
+      {
+        sql:
+          "SELECT disclosure_key AS disclosure, path FROM disclosure_attachment " +
+          "WHERE disclosure_key = ? AND path = ? " +
+          "AND stored_at IS NULL AND unavailable_at IS NOT NULL",
+        params: [attachment.disclosure, attachment.path],
+      },
+    ],
+    read: ([rows = []]) =>
+      Effect.map(decodeRows(WaitingAttachment)(rows), ([row]) => row),
+  }) satisfies PageRead<WaitingAttachment | undefined>
+
 // Records a failed download: when the first was, and the last's message.
-// A failure UNAVAILABLE_AFTER or more after the first makes it unavailable.
+// A failure UNAVAILABLE_AFTER or more after the first makes it unavailable;
+// one already unavailable stays so since the first time.
 // Decision: an attachment whose failures span 7 days is unavailable
 // (apps/dashboard/docs/adr/0139-an-attachment-failing-for-7-days-is-unavailable.md)
 export const markAttachmentFailed = Effect.fnUntraced(function* (
@@ -366,7 +391,8 @@ export const markAttachmentFailed = Effect.fnUntraced(function* (
       sql:
         "UPDATE disclosure_attachment SET " +
         "first_failed_at = COALESCE(first_failed_at, ?), last_error = ?, " +
-        "unavailable_at = CASE WHEN first_failed_at <= ? THEN ? END " +
+        "unavailable_at = COALESCE(unavailable_at, " +
+        "CASE WHEN first_failed_at <= ? THEN ? END) " +
         "WHERE disclosure_key = ? AND path = ? AND stored_at IS NULL",
       params: [
         failedAt,

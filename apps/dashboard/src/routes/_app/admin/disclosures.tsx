@@ -17,6 +17,7 @@ import { DisclosureUnavailableCard } from "@/components/admin/disclosures/unavai
 import { disclosureDayFn } from "@/server/admin/disclosure-days.functions"
 import { olderDisclosureRunsFn } from "@/server/admin/disclosure-runs.functions"
 import { disclosureArchiveFn } from "@/server/admin/disclosures.functions"
+import { retryUnavailableAttachmentFn } from "@/server/admin/disclosure-retry.functions"
 import { RECENT_DAYS } from "@/server/disclosures/disclosure-day"
 
 export const Route = createFileRoute("/_app/admin/disclosures")({
@@ -79,7 +80,11 @@ function DisclosuresPage() {
         recentFrom={coverage.recentFrom}
         readOlder={readOlderRuns}
       />
-      <DisclosureUnavailableCard unavailable={unavailable} />
+      <DisclosureUnavailableCard
+        unavailable={unavailable}
+        inProgress={lastRun?.inProgress ?? false}
+        retry={retryUnavailableAttachmentFn}
+      />
     </div>
   )
 }

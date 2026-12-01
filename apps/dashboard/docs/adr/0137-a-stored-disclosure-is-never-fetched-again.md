@@ -5,5 +5,6 @@ The shareholding and KSEI archives check each held file for a change and keep ev
 Sites:
 
 - `apps/dashboard/src/server/disclosures/archive-run.ts`
+- `apps/dashboard/src/server/disclosures/store-attachment.ts`
 
 Source: apinrdw/kumora#715, apinrdw/kumora#716
