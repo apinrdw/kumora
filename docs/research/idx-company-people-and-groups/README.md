@@ -15,7 +15,7 @@ Research for [#789](https://github.com/apinrdw/kumora/issues/789). Everything wa
 
 | Item                           | Best dated source                      | Best current source             | Sign-in or block                | Shape         | Changes                                          | Dated                     | Recommendation                           |
 | ------------------------------ | -------------------------------------- | ------------------------------- | ------------------------------- | ------------- | ------------------------------------------------ | ------------------------- | ---------------------------------------- |
-| Directors and commissioners    | Board-change form E036, via disclosure | IDX `GetCompanyProfilesDetail`  | None on `www.idx.id`            | PDF; JSON     | On each change; profile irregular                | E036 yes; profile no      | Third: snapshot the profile, if approved |
+| Directors and commissioners    | Board-change form E036, via disclosure | IDX `GetCompanyProfilesDetail`  | None on `www.idx.id`            | PDF; JSON     | On each change; profile irregular                | E036 yes; profile no      | Third: snapshot the profile              |
 | Subsidiaries                   | Financial statement, note 1            | IDX `GetCompanyProfilesDetail`  | None on `www.idx.id`            | PDF; JSON     | Each reporting period; profile unknown           | Statement yes; profile no | Second, from the same snapshot           |
 | Beneficial owners (company)    | LBRE E009                              | The newest LBRE                 | None on `www.idx.id`            | PDF           | Monthly, by the 10th; corrections between months | Yes: month end            | First: in the disclosure archive's scope |
 | Beneficial owners (10% holder) | None public                            | None public                     | On request to IDX               | Unknown       | Monthly, by the 10th                             | Unknown                   | Leave it out                             |
@@ -203,7 +203,7 @@ The 6 are the board members whose own stake in the profile is 1% or more, so a m
 > Users are prohibited from using or disseminating Information and or data obtained from Website to other parties for commercial purpose without prior written consent from Indonesia Stock Exchange and or the original owner [...]. The use of Information, including information and or data citation not for commercial purposes is permitted by mentioning the complete source accompanied with the date of Users access [...] and do not use the web scrapping/crawling method.
 
 - They also say the site covers the last three years and refer older data to TICMI.
-- The owner accepted this exposure for the shareholding, sector, special-board and disclosure crons ([ADR 0009](../../../apps/dashboard/docs/adr/0009-the-owner-accepted-idx-s-terms-of-use-exposure.md)). The disclosure one covers the LBRE, E036, LK and financial-statement PDFs. It doesn't cover a per-company profile cron, which is about 950 requests a run, the closest thing yet to the crawling the terms ban. That is a new owner decision.
+- The owner accepted this exposure for the shareholding, sector, special-board and disclosure crons ([ADR 0009](../../../apps/dashboard/docs/adr/0009-the-owner-accepted-idx-s-terms-of-use-exposure.md)). The disclosure one covers the LBRE, E036, LK and financial-statement PDFs. It doesn't cover a per-company profile cron, which is about 950 requests a run, the closest thing yet to the crawling the terms ban. That was a new owner decision, since given (see "Owner decisions").
 - Nothing in the terms forbids citing IDX data non-commercially with its source and date, and I kept small samples on that reading. Each is a handful of rows, and the sources and the day are on this page. The profile JSON holds its own in `_source`.
 - AHU's and AADI's terms were not read. KSEI's have nothing about its data, by the KSEI note.
 
@@ -222,7 +222,7 @@ For people who hold no 1% stake:
 
 - **LBRE PDFs hold home and office addresses.** One table prints a person's street address that isn't the company office. The archive is built to store these PDFs already. Any parsed copy should drop the address column at the parser, not at the page.
 - **Directors and commissioners** act in a public role the exchange already publishes, so a name and a position is the light case. Their own stakes below 1% are public in the profile and the LBRE, and are the heavier case.
-- **Family members and beneficial owners** are private people, 11 of 19 of whom hold no 1% stake under their key. This is the group to ask the owner about before drawing.
+- **Family members and beneficial owners** are private people, 11 of 19 of whom hold no 1% stake under their key. This was the group to ask the owner about before drawing (see "Owner decisions").
 - **Corporate secretaries** come with phone and email. Never needed.
 - **Accuracy.** Article 16(2) wants accurate, current data. BYAN's wrong percentage and AADI's outdated table show that the source fails at that at times. Show the period with each fact.
 - The samples here name five people with at least 1% of a listed stock and one company president, and hold no addresses, phone numbers, emails, tax numbers or birth dates.
@@ -230,11 +230,19 @@ For people who hold no 1% stake:
 ## Recommendation
 
 1. **Beneficial owners: archive nothing new. Parse the LBRE first.** It is dated monthly, the fuller table reaches from spring 2026 and the bare names further, and the disclosure archive covers it. Show a table as of its month end and its publish time, never as a live fact. Leave out the 10% holders' list: IDX doesn't publish it. Parse the company table only from an allow-listed layout, drop addresses, and refuse rows with a pointer instead of a person. Match only where the key has two or more words.
-2. **Subsidiaries: archive a snapshot of the profile JSON, dated by Kumora, if the owner accepts the crawl.** Use it only for names of subsidiaries that are listed or that hold 1% of something: in the 12 codes that is 10 names that are stocks and 17 that are holders, some of them both. Financial statements are the dated alternative, but one PDF layout per issuer is a poor first step. For a past day there is no other source.
+2. **Subsidiaries: archive a snapshot of the profile JSON, dated by Kumora. The owner has accepted the crawl.** Use it only for names of subsidiaries that are listed or that hold 1% of something: in the 12 codes that is 10 names that are stocks and 17 that are holders, some of them both. Financial statements are the dated alternative, but one PDF layout per issuer is a poor first step. For a past day there is no other source.
 3. **Directors and commissioners: the same snapshot, third.** The E036 PDFs in the disclosure archive's scope can rebuild history later. Draw a board edge only from the snapshot, and only where the key has two or more words after removing titles. Widen the key before that (see below), or 8 in 148 seats never match.
 4. **Leave out AHU, issuer websites, KSEI and OJK.**
 
 A change to the key for `S.H.` and `Dr.` and the asterisk is a separate decision. It changes ADR 0143's stored keys and bumps two parser versions.
+
+## Owner decisions
+
+Given on 2026-12-01, after reading these findings. Nothing is built yet.
+
+- The trimmed samples may be public in this repo.
+- A snapshot of the profile JSON, about 950 requests a run, is accepted. ADR 0009 doesn't cover it yet: the change that builds the snapshot updates it.
+- The map may draw beneficial owners who hold no 1% stake.
 
 ## Unknown
 
