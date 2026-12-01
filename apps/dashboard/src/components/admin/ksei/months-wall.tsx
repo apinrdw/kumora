@@ -10,7 +10,6 @@ import { RunStatus } from "@/components/admin/archive/archive-card"
 import { MarkLegend } from "@/components/admin/archive/month-grid"
 import { kFocus } from "@/components/k/styles"
 import { byteSize, count, datedTime } from "@/lib/format"
-import type { RunOutcome } from "@/server/archive/run"
 import type {
   CoverageMonth,
   KseiCoverage,
@@ -18,6 +17,7 @@ import type {
 } from "@/server/ksei/coverage"
 import { coverageMonths } from "@/server/ksei/coverage-months"
 import { KIND_LABEL, KseiReportKind } from "@/server/ksei/kind"
+import type { KseiRunResult } from "@/server/ksei/run-result"
 
 import { DeepBackfillAction } from "./job-actions"
 import { type DeepBackfill, MonthPanel } from "./month-panel"
@@ -176,14 +176,10 @@ function Counts({ coverage }: { coverage: KseiCoverage }) {
   )
 }
 
-/** The last Deep backfill to end. */
+/** The last Deep backfill to end, with no finishedAt when it died
+ * unrecorded. */
 type DeepEnd =
-  | {
-      readonly startedAt: string
-      // Null when it died unrecorded.
-      readonly finishedAt: string | null
-      readonly outcome: RunOutcome
-    }
+  | Pick<KseiRunResult, "startedAt" | "finishedAt" | "outcome">
   | undefined
 
 function LastDeepBackfill({ end }: { end: DeepEnd }) {

@@ -19,11 +19,12 @@ import type {
 } from "@/server/ksei/coverage"
 import { heldOrAbsent } from "@/server/ksei/coverage-months"
 import { KIND_LABEL, KseiReportKind } from "@/server/ksei/kind"
+import type { KseiRunResult } from "@/server/ksei/run-result"
 
 import { MONTH_STATE, monthName } from "./wall-marks"
 
 /** The latest Deep backfill that ended with its finds. */
-export type DeepBackfill = { readonly finishedAt: string | null } | undefined
+export type DeepBackfill = Pick<KseiRunResult, "finishedAt"> | undefined
 
 function DataFace({ children }: { children: ReactNode }) {
   return (
