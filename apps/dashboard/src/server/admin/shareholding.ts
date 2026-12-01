@@ -1,7 +1,6 @@
 // The shareholding archive's admin page, /admin/shareholding: the last archive
 // run and Run now, the last parse run of each kind (parse-runs.ts) with its
-// Parse now, the classification, investor-type and above-5% parse coverage, the recent
-// runs and the archive totals (spec apinrdw/kumora#303, "The admin page",
+// Parse now and parse coverage, the recent runs and the archive totals (spec apinrdw/kumora#303, "The admin page",
 // #402, "Admin", #458, #479, "Admin", and #673, "Admin").
 import { Conflict } from "@workspace/server"
 import { DateTime, Effect } from "effect"
@@ -15,6 +14,7 @@ import { parseNow } from "@/server/admin/parse-now"
 import { timePart } from "@/server/admin/part-timing"
 import { readPage } from "@/server/archive/page-read"
 import type { Action } from "@/server/auth/policy"
+import { nextSectorRun } from "@/server/sectors/schedule"
 import { above1ParseRuns } from "@/server/shareholding/above-1-parse"
 import { above5ParseRuns } from "@/server/shareholding/above-5-parse"
 import { classificationParseRuns } from "@/server/shareholding/classification-parse"
@@ -54,6 +54,7 @@ export const shareholdingArchivePage = Effect.fn("shareholdingArchivePage")(
         lastAbove5ParseRun: above5ParseRuns.last,
         classificationParseCoverage: classificationParseRuns.parseCoverage,
         investorTypeParseCoverage: investorTypeParseRuns.parseCoverage,
+        above1ParseCoverage: above1ParseRuns.parseCoverage,
         above5ParseCoverage: above5ParseRuns.parseCoverage,
       },
       timed
@@ -67,8 +68,12 @@ export const shareholdingArchivePage = Effect.fn("shareholdingArchivePage")(
       lastAbove5ParseRun: read.lastAbove5ParseRun,
       classificationParseCoverage: read.classificationParseCoverage,
       investorTypeParseCoverage: read.investorTypeParseCoverage,
+      above1ParseCoverage: read.above1ParseCoverage,
       above5ParseCoverage: read.above5ParseCoverage,
       nextParseRun: (yield* nextParseRun(
+        DateTime.toDateUtc(now)
+      )).toISOString(),
+      nextSectorRun: (yield* nextSectorRun(
         DateTime.toDateUtc(now)
       )).toISOString(),
       now: DateTime.formatIso(now),

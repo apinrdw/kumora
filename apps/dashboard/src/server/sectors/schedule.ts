@@ -1,8 +1,6 @@
 // The sector cron. Free of server imports, so ../stage-crons.ts and the
-// admin page's Sectors card can read it.
-import { Effect } from "effect"
-
-import { timesWib } from "../archive/schedule.ts"
+// admin page can read it.
+import { nextRunOf } from "../archive/schedule.ts"
 
 // The sector cron (UTC): 22:00 WIB every day, after the evening archive run
 // (20:00) and the parse cron (21:00), so a run never overlaps their IDX
@@ -12,5 +10,4 @@ import { timesWib } from "../archive/schedule.ts"
 // (apps/dashboard/docs/adr/0009-the-owner-accepted-idx-s-terms-of-use-exposure.md)
 export const SECTOR_CRON = "0 15 * * *"
 
-// "22:00 WIB"
-export const SECTOR_TIME_WIB = Effect.runSync(timesWib(SECTOR_CRON))
+export const nextSectorRun = (now: Date) => nextRunOf(SECTOR_CRON, now)

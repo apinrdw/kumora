@@ -43,7 +43,7 @@ const sectors = () => {
   }
 }
 
-describe("the Sectors card", () => {
+describe("the Sectors row", () => {
   it.effect("sends a visitor with no session to sign-in", () => {
     const { layer, idx } = sectors()
     return Effect.gen(function* () {

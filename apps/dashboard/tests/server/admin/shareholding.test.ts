@@ -236,6 +236,8 @@ describe("the shareholding archive page", () => {
       assert.isUndefined(page.lastAbove5ParseRun)
       // 21:00 WIB, an hour after the evening archive run.
       assert.strictEqual(page.nextParseRun, "2026-11-14T14:00:00.000Z")
+      // 22:00 WIB, after the evening's parse runs.
+      assert.strictEqual(page.nextSectorRun, "2026-11-14T15:00:00.000Z")
       assert.deepStrictEqual(page.recentRuns, [])
       assert.strictEqual(page.totals.reports, 0)
     }).pipe(Effect.provide(layer))
@@ -294,14 +296,14 @@ describe("the shareholding archive page", () => {
         }),
       ])
       assert.deepStrictEqual(page.totals, {
-        kinds: [
-          { kind: "above-5", reports: 2 },
-          { kind: "above-1", reports: 1 },
-          { kind: "investor-type", reports: 0 },
-          { kind: "investor-classification", reports: 0 },
-          { kind: "other", reports: 0 },
-        ],
+        kinds: {
+          "above-5": { dates: 1, newest: "2026-11-13" },
+          "above-1": { dates: 1, newest: "2026-10-31" },
+          "investor-type": { dates: 0, newest: null },
+          "investor-classification": { dates: 0, newest: null },
+        },
         reports: 3,
+        other: 0,
         // 17 bytes of files and three 2-byte records.
         bytes: 23,
       })
@@ -374,7 +376,6 @@ describe("the shareholding archive page", () => {
     return Effect.gen(function* () {
       yield* store("investor-classification", "2026-10-30")
       yield* store("investor-type", "2026-09-30")
-      // Holders above 1% show no parse coverage on this page.
       yield* store("above-1", "2026-08-31")
       yield* store("above-5", "2026-11-13")
       yield* indexed
@@ -389,6 +390,7 @@ describe("the shareholding archive page", () => {
         page.investorTypeParseCoverage,
         only(9, "2026-09-30")
       )
+      assert.deepStrictEqual(page.above1ParseCoverage, only(8, "2026-08-31"))
       // A daily kind's: November's row, its 13th the archived day.
       assert.deepStrictEqual(page.above5ParseCoverage, [
         {
@@ -533,6 +535,7 @@ describe("the shareholding archive page's ArchiveDb reads", () => {
           "lastAbove5ParseRun",
           "classificationParseCoverage",
           "investorTypeParseCoverage",
+          "above1ParseCoverage",
           "above5ParseCoverage",
           "reads",
         ]

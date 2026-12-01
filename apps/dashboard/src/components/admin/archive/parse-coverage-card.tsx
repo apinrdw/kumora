@@ -1,4 +1,5 @@
 import { IconCheck, IconRefresh, IconX } from "@tabler/icons-react"
+import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 import type { ReactNode } from "react"
 
@@ -21,7 +22,7 @@ import type {
 // Each state differs in shape as well as color: a filled square with a
 // check, a filled square with a refresh arrow, an outlined square with a
 // cross, an empty dashed square.
-const STATE = {
+export const PARSE_COVERAGE_STATE = {
   parsed: {
     label: "Parsed",
     className: "border-up/70 bg-up/25 text-up",
@@ -86,7 +87,7 @@ function CellDetail({
         <span className="font-data text-secondary-text text-[13px] font-normal">
           {date}
         </span>{" "}
-        <span className="font-normal">{STATE[state].label}</span>
+        <span className="font-normal">{PARSE_COVERAGE_STATE[state].label}</span>
       </h4>
       <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-1">
         <Detail label="Newest version">
@@ -133,7 +134,7 @@ function CellDetail({
 // A kind's parse coverage: a monthly kind's year by month, or a daily
 // kind's (the Above-5% parse run's) month by day. Day grids list the newest
 // month first; month grids the newest year only where `newestFirst`.
-type Grid = { readonly title: string } & (
+export type ParseCoverageGridProps = { readonly title: string } & (
   | {
       readonly layout: "month"
       readonly parseCoverage: ParseCoverage
@@ -142,54 +143,80 @@ type Grid = { readonly title: string } & (
   | { readonly layout: "day"; readonly parseCoverage: DailyParseCoverage }
 )
 
+export function ParseCoverageLegend() {
+  return <MarkLegend styles={Object.values(PARSE_COVERAGE_STATE)} />
+}
+
+/**
+ * One kind's grid, titled by the kind unless `heading` says otherwise.
+ * Selecting a month or day shows its detail under the grid. A daily kind's
+ * grid folds its older months, but never one with a day that isn't parsed.
+ */
+export function ParseCoverageGrid({
+  grid,
+  heading,
+}: {
+  grid: ParseCoverageGridProps
+  heading?: ReactNode
+}) {
+  const shared = {
+    title: heading ?? grid.title,
+    label: `${grid.title} parse coverage`,
+    empty: `No ${grid.title} report is archived yet.`,
+    mark: ({ state }: ParseCoverageMonth) => PARSE_COVERAGE_STATE[state],
+    describe: ({ date }: ParseCoverageMonth) => `(${date})`,
+    detail: (cell: ParseCoverageMonth, name: string) => (
+      <CellDetail
+        title={grid.title}
+        unit={grid.layout}
+        name={name}
+        cell={cell}
+      />
+    ),
+  }
+  return grid.layout === "month" ? (
+    <MonthGrid
+      years={grid.parseCoverage}
+      newestFirst={grid.newestFirst}
+      {...shared}
+    />
+  ) : (
+    <DayGrid
+      months={grid.parseCoverage}
+      keeps={({ state }) => state !== "parsed"}
+      {...shared}
+    />
+  )
+}
+
 /**
  * Each grid's kind, a Report kind or a KSEI report kind: every archived
  * month's, or for a daily kind every archived trading day's, parse coverage
  * (server/holdings/parse-coverage.ts), titled by the kind. Read-only: Parse
- * now on the parse run card parses every month not parsed. Selecting a
- * month or day shows its detail under its grid. A daily kind's grid spans
- * the card's width, for its 31 columns, and folds its older months, but
- * never one with a day that isn't parsed.
+ * now on the parse run card parses every month not parsed. A daily kind's
+ * grid spans the card's width, for its 31 columns.
  */
-export function ParseCoverageCard({ grids }: { grids: ReadonlyArray<Grid> }) {
+export function ParseCoverageCard({
+  grids,
+}: {
+  grids: ReadonlyArray<ParseCoverageGridProps>
+}) {
   return (
     <ArchiveCard title="Parse coverage" aside={null}>
-      <MarkLegend styles={Object.values(STATE)} />
+      <ParseCoverageLegend />
       <div className="@container">
         <div className="grid gap-6 @2xl:grid-cols-2">
-          {grids.map((grid) => {
-            const shared = {
-              title: grid.title,
-              label: `${grid.title} parse coverage`,
-              empty: `No ${grid.title} report is archived yet.`,
-              mark: ({ state }: ParseCoverageMonth) => STATE[state],
-              describe: ({ date }: ParseCoverageMonth) => `(${date})`,
-              detail: (cell: ParseCoverageMonth, name: string) => (
-                <CellDetail
-                  title={grid.title}
-                  unit={grid.layout}
-                  name={name}
-                  cell={cell}
-                />
-              ),
-            }
-            return grid.layout === "month" ? (
-              <MonthGrid
-                key={grid.title}
-                years={grid.parseCoverage}
-                newestFirst={grid.newestFirst}
-                {...shared}
-              />
-            ) : (
-              <div key={grid.title} className="min-w-0 @2xl:col-span-2">
-                <DayGrid
-                  months={grid.parseCoverage}
-                  keeps={({ state }) => state !== "parsed"}
-                  {...shared}
-                />
-              </div>
-            )
-          })}
+          {grids.map((grid) => (
+            <div
+              key={grid.title}
+              className={cn(
+                "min-w-0",
+                grid.layout === "day" && "@2xl:col-span-2"
+              )}
+            >
+              <ParseCoverageGrid grid={grid} />
+            </div>
+          ))}
         </div>
       </div>
     </ArchiveCard>
