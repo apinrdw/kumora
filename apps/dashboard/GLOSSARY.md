@@ -436,7 +436,7 @@ A KSEI archive run an admin starts that also looks for KSEI reports older than K
 _Avoid_: History run, full sync
 
 **KSEI listing range**:
-The months KSEI's lists cover: the 36 ending at the newest month whose period end has passed. It rolls forward a month at a time, so a month that leaves it is listed nowhere.
+The months KSEI's lists cover: the 36 ending at the last calendar month that has ended. It rolls forward a month at a time, so a month that leaves it is listed nowhere.
 _Avoid_: Window, listed years
 
 **KSEI coverage**:
