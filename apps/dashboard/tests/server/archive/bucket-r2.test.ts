@@ -72,9 +72,9 @@ describe("the R2 archive bucket", () => {
   )
 })
 
-// An R2 binding that holds what putStream writes: `sizes` is each object's
-// bytes by key, `writes` logs the calls in order and `parts` each part's
-// size. A put is refused, with null, when it asks for an empty key
+// An R2 binding that holds what putStreamIfAbsent writes: `sizes` is each
+// object's bytes by key, `writes` logs the calls in order and `parts` each
+// part's size. A put is refused, with null, when it asks for an empty key
 // (`if-none-match: *`) and the key holds an object, as R2 refuses it.
 // `failCopy` fails a put of a staged body, once set. A staging key is logged
 // as `staging/*`, since each upload makes up its own.
@@ -181,9 +181,9 @@ const bodyOf = (size: number) =>
 
 const KEY = "files/x.pdf"
 
-const putStream = <E>(body: Stream.Stream<Uint8Array, E>) =>
+const putStreamIfAbsent = <E>(body: Stream.Stream<Uint8Array, E>) =>
   Effect.flatMap(ArchiveBucket, (bucket) =>
-    bucket.putStream(KEY, body, { contentType: "application/pdf" })
+    bucket.putStreamIfAbsent(KEY, body, { contentType: "application/pdf" })
   )
 
 // A body of three parts, the last shorter.
@@ -195,7 +195,7 @@ describe("the R2 archive bucket's streamed put", () => {
     () =>
       Effect.gen(function* () {
         const { writes, layer } = writing()
-        const size = yield* putStream(bodyOf(PUT_PART_BYTES)).pipe(
+        const size = yield* putStreamIfAbsent(bodyOf(PUT_PART_BYTES)).pipe(
           Effect.provide(layer)
         )
         assert.strictEqual(size, PUT_PART_BYTES)
@@ -209,7 +209,9 @@ describe("the R2 archive bucket's streamed put", () => {
       Effect.gen(function* () {
         const { sizes, layer } = writing()
         sizes.set(KEY, 7)
-        const size = yield* putStream(bodyOf(MIB)).pipe(Effect.provide(layer))
+        const size = yield* putStreamIfAbsent(bodyOf(MIB)).pipe(
+          Effect.provide(layer)
+        )
         assert.strictEqual(size, 7)
         assert.strictEqual(sizes.get(KEY), 7)
       })
@@ -221,7 +223,7 @@ describe("the R2 archive bucket's streamed put", () => {
       Effect.gen(function* () {
         const { sizes, writes, parts, staged, layer } = writing()
         assert.strictEqual(
-          yield* putStream(bodyOf(LONG)).pipe(Effect.provide(layer)),
+          yield* putStreamIfAbsent(bodyOf(LONG)).pipe(Effect.provide(layer)),
           LONG
         )
         assert.deepStrictEqual(writes, [
@@ -240,8 +242,8 @@ describe("the R2 archive bucket's streamed put", () => {
   it.effect("stages each longer body at a key of its own", () =>
     Effect.gen(function* () {
       const { staged, layer } = writing()
-      yield* putStream(bodyOf(LONG)).pipe(Effect.provide(layer))
-      yield* putStream(bodyOf(LONG)).pipe(Effect.provide(layer))
+      yield* putStreamIfAbsent(bodyOf(LONG)).pipe(Effect.provide(layer))
+      yield* putStreamIfAbsent(bodyOf(LONG)).pipe(Effect.provide(layer))
       assert.strictEqual(staged.size, 2)
     })
   )
@@ -252,7 +254,9 @@ describe("the R2 archive bucket's streamed put", () => {
       Effect.gen(function* () {
         const { sizes, layer } = writing()
         sizes.set(KEY, 7)
-        const size = yield* putStream(bodyOf(LONG)).pipe(Effect.provide(layer))
+        const size = yield* putStreamIfAbsent(bodyOf(LONG)).pipe(
+          Effect.provide(layer)
+        )
         assert.strictEqual(size, 7)
         assert.deepStrictEqual([...sizes], [[KEY, 7]])
       })
@@ -262,7 +266,7 @@ describe("the R2 archive bucket's streamed put", () => {
     Effect.gen(function* () {
       const { sizes, writes, layer } = writing()
       const failed = yield* Effect.flip(
-        putStream(
+        putStreamIfAbsent(
           Stream.concat(bodyOf(PUT_PART_BYTES + MIB), Stream.fail("reset"))
         ).pipe(Effect.provide(layer))
       )
@@ -277,7 +281,7 @@ describe("the R2 archive bucket's streamed put", () => {
       const { sizes, state, layer } = writing()
       state.failCopy = true
       const failed = yield* Effect.flip(
-        putStream(bodyOf(LONG)).pipe(Effect.provide(layer))
+        putStreamIfAbsent(bodyOf(LONG)).pipe(Effect.provide(layer))
       )
       assert.strictEqual(failed._tag, "BucketError")
       assert.deepStrictEqual([...sizes], [])

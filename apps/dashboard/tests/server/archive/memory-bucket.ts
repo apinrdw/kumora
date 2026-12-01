@@ -126,7 +126,7 @@ export const memoryBucket = (): MemoryBucket => {
           }),
         // The whole body, in one write once it has all streamed in, which
         // leaves the object its key holds, as R2's adapter does.
-        putStream: (key, body, options) =>
+        putStreamIfAbsent: (key, body, options) =>
           Effect.gen(function* () {
             const chunks = yield* Stream.runCollect(body)
             const bytes = new Uint8Array(

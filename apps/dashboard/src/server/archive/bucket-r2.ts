@@ -138,7 +138,7 @@ export const r2ArchiveBucket = (binding: (env: WorkerEnvShape) => R2Binding) =>
       // and writes in one step, and answers null when it holds one.
       // Decision: a stored disclosure version or attachment is never fetched again
       // (apps/dashboard/docs/adr/0137-a-stored-disclosure-is-never-fetched-again.md)
-      const putIfEmpty = (
+      const putIfAbsent = (
         operation: string,
         key: string,
         body: Uint8Array | ReadableStream,
@@ -153,7 +153,7 @@ export const r2ArchiveBucket = (binding: (env: WorkerEnvShape) => R2Binding) =>
             onlyIf: new Headers({ "if-none-match": "*" }),
           })
         )
-      // The bytes of the object `key` holds after a putIfEmpty of `size`
+      // The bytes of the object `key` holds after a putIfAbsent of `size`
       // bytes answered `put`: the body's, or those of the object R2
       // refused the put for.
       const held = Effect.fnUntraced(function* (
@@ -201,7 +201,7 @@ export const r2ArchiveBucket = (binding: (env: WorkerEnvShape) => R2Binding) =>
               customMetadata: customMetadata ?? {},
             })
           ).pipe(Effect.asVoid),
-        putStream: (key, body, { contentType, customMetadata }) =>
+        putStreamIfAbsent: (key, body, { contentType, customMetadata }) =>
           Effect.suspend(() => {
             const metadata = {
               httpMetadata: { contentType },
@@ -245,7 +245,7 @@ export const r2ArchiveBucket = (binding: (env: WorkerEnvShape) => R2Binding) =>
                   key,
                   cause: new Error(`No staged object at ${staging}`),
                 })
-              return yield* putIfEmpty("copy", key, staged.body, metadata)
+              return yield* putIfAbsent("copy", key, staged.body, metadata)
             })
             // A body or write that fails, or a step cut off, aborts the
             // upload, and a completed one is deleted whatever came of its
@@ -266,7 +266,7 @@ export const r2ArchiveBucket = (binding: (env: WorkerEnvShape) => R2Binding) =>
               if (upload === undefined)
                 return yield* held(
                   key,
-                  yield* putIfEmpty("put", key, rest, metadata),
+                  yield* putIfAbsent("put", key, rest, metadata),
                   size
                 )
               if (rest.length > 0) yield* uploadPart(rest, uploaded.length + 1)

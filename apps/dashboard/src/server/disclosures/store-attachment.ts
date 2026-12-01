@@ -88,12 +88,13 @@ export const attemptFailed = Effect.fnUntraced(function* (
 // so a retry indexes the object as it is, and IDX isn't asked again. Any
 // number of callers may store one attachment at once, a run's step beside
 // an admin's retry or two retries: the bucket takes the first object and
-// refuses the rest (putStream), the index keeps the first record, and each
-// caller answers by what they hold. A download that fails, or outlasts
-// DOWNLOAD_TIMEOUT, is recorded in the index: a waiting attachment waits
-// on, an unavailable one stays so. A store that fails fails the caller: a
-// run's step, which records the refusal apart and which the runtime
-// retries, or the admin's retry, which records it as the last failure.
+// refuses the rest (putStreamIfAbsent), the index keeps the first record,
+// and each caller answers by what they hold. A download that fails, or
+// outlasts DOWNLOAD_TIMEOUT, is recorded in the index: a waiting attachment
+// waits on, an unavailable one stays so. A store that fails fails the
+// caller: a run's step, which records the refusal apart and which the
+// runtime retries, or the admin's retry, which records it as the last
+// failure.
 // Decision: a stored disclosure version or attachment is never fetched again
 // (apps/dashboard/docs/adr/0137-a-stored-disclosure-is-never-fetched-again.md)
 export const storeAttachment = Effect.fnUntraced(function* (
@@ -107,7 +108,7 @@ export const storeAttachment = Effect.fnUntraced(function* (
   const client = HttpClient.filterStatusOk(yield* HttpClient.HttpClient)
   const stored = yield* client.get(yield* attachmentUrl(attachment.path)).pipe(
     Effect.flatMap((response) =>
-      bucket.putStream(key, response.stream, {
+      bucket.putStreamIfAbsent(key, response.stream, {
         contentType:
           response.headers["content-type"] ?? "application/octet-stream",
       })
