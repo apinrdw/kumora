@@ -67,7 +67,8 @@ export const recentDisclosureRuns = Effect.fnUntraced(function* (
 })
 
 // The runs of the RETENTION_DAYS WIB days to today that aren't on a recent
-// day, newest first: about 2,200.
+// day, newest first, and those of the oldest recent day, so a page holds them
+// past the midnight that day leaves the recent ones: about 2,300.
 export const olderDisclosureRuns = Effect.fnUntraced(function* (
   now: DateTime.Utc
 ) {
@@ -76,11 +77,12 @@ export const olderDisclosureRuns = Effect.fnUntraced(function* (
   const from = DateTime.subtract(yield* wibDayStart(today), {
     days: RETENTION_DAYS - 1,
   })
+  const recentFrom = yield* wibDayStart(yield* recentFromOn(today))
   return recentRunsRead(
     DISCLOSURE_RUNS,
     now,
     DateTime.toEpochMillis(from),
-    DateTime.toEpochMillis(yield* wibDayStart(yield* recentFromOn(today)))
+    DateTime.toEpochMillis(DateTime.add(recentFrom, { days: 1 }))
   )
 })
 

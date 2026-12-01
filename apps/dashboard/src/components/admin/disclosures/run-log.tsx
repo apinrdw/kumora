@@ -13,21 +13,28 @@ import { type WibDate, wibDateAt } from "@workspace/relay"
 import type { LoaderError } from "@workspace/server/loader"
 import { cn } from "@workspace/ui/lib/utils"
 import { DateTime, Effect, Exit, Fiber } from "effect"
-import { useEffect, useState } from "react"
+import { useEffect, useEffectEvent, useState } from "react"
 
 import {
   ArchiveCard,
   RunStatus,
   StatusMark,
 } from "@/components/admin/archive/archive-card"
+import { RunEnds } from "@/components/admin/archive/run-ends"
+import {
+  refreshFailed,
+  useRefresh,
+} from "@/components/admin/archive/use-live-page"
 import { KButton } from "@/components/k"
 import { BoundedRows, ROWS_SHOWN } from "@/components/k/bounded-rows"
 import { kFocus } from "@/components/k/styles"
 import {
+  announcedRun,
   type LoggedDisclosureRun,
   type RunLogDay,
   runLogDays,
   type RunLogFilter,
+  unfoldedRows,
 } from "@/lib/disclosure-run-log"
 import { count, dayLabel, wibClock } from "@/lib/format"
 import { RETENTION_DAYS } from "@/server/archive/retention"
@@ -49,42 +56,52 @@ const FILTERS: ReadonlyArray<{ value: RunLogFilter; label: string }> = [
 ]
 
 interface OlderRead {
-  // The last read that succeeded, and the last read that ended, named as
-  // useOlderRuns names its reads.
+  // The last read that succeeded, and the recent days' first when it did.
   readonly runs: ReadonlyArray<DisclosureRunSummary> | undefined
-  readonly ended: string | undefined
+  readonly recentFrom: WibDate | undefined
+  // The last one asked for that ended, by its number, and whether it failed.
+  readonly ended: number
   readonly failed: boolean
 }
 
-// The older runs, read once asked for, and again when the recent days move
-// on (`recentFrom`) or `ask` is called again. The last runs stay until new
-// ones come.
+// The older runs, read once asked for, and again when `ask` is called again.
+// Once the recent days move on (`recentFrom`) they are refreshed, which says
+// nothing: the last read holds the day that left (server/disclosures/runs.ts).
 function useOlderRead(recentFrom: WibDate, readOlder: ReadOlderRuns) {
   const [asked, setAsked] = useState(0)
   const [read, setRead] = useState<OlderRead>({
     runs: undefined,
-    ended: undefined,
+    recentFrom: undefined,
+    ended: 0,
     failed: false,
   })
-  const name = `${recentFrom} ${asked}`
+  const onRead = useEffectEvent((runs: ReadonlyArray<DisclosureRunSummary>) =>
+    setRead({ runs, recentFrom, ended: asked, failed: false })
+  )
   useEffect(() => {
     if (asked === 0) return
     const fiber = clientRuntime.runFork(
       Effect.exit(readOlder()).pipe(
         Effect.map((exit) =>
-          setRead((last) =>
-            Exit.isSuccess(exit)
-              ? { runs: exit.value, ended: name, failed: false }
-              : { runs: last.runs, ended: name, failed: true }
-          )
+          Exit.isSuccess(exit)
+            ? onRead(exit.value)
+            : setRead((last) => ({ ...last, ended: asked, failed: true }))
         )
       )
     )
     return () => {
       clientRuntime.runFork(Fiber.interrupt(fiber))
     }
-  }, [asked, name, readOlder])
-  const ended = read.ended === name
+  }, [asked, readOlder])
+  useRefresh(read.runs !== undefined && read.recentFrom !== recentFrom, () =>
+    readOlder().pipe(
+      Effect.map((runs) =>
+        setRead({ runs, recentFrom, ended: asked, failed: false })
+      ),
+      Effect.catchCause((cause) => refreshFailed("Older runs", cause))
+    )
+  )
+  const ended = read.ended === asked
   return {
     runs: read.runs,
     asked: asked > 0,
@@ -247,40 +264,41 @@ function OpenDay({
   onQuietOpen: (open: boolean) => void
 }) {
   const quiet = runs.length - shown.length
-  if (quiet === 0)
-    return (
-      <ol className={LIST}>
-        <Rows runs={runs} bound={bound} openRuns={openRuns} />
-      </ol>
-    )
+  const unfolded = quietOpen && quiet > 0
+  // The same elements with quiet runs or without: the day's first one, as a
+  // refresh may bring, leaves the rows and the focus where they are.
   return (
     <Collapsible
-      open={quietOpen}
+      open={unfolded}
       onOpenChange={(next) => onQuietOpen(next)}
       className="min-w-0"
     >
-      {!quietOpen && shown.length > 0 && (
+      {!unfolded && shown.length > 0 && (
         <ol className={LIST}>
           <Rows runs={shown} bound={bound} openRuns={openRuns} />
         </ol>
       )}
-      <CollapsiblePanel render={<ol />} className={LIST}>
-        <Rows runs={runs} bound={bound} openRuns={openRuns} />
-      </CollapsiblePanel>
-      <CollapsibleTrigger
-        className={cn(
-          "text-secondary-text hover:bg-elevated group ml-6 inline-flex h-8 min-h-8 items-center gap-1.5 rounded-sm px-2 text-[13px] font-medium hover:text-foreground",
-          kFocus,
-          "focus-visible:-outline-offset-2"
-        )}
-      >
-        {shown.length === 0
-          ? Effect.runSync(count(quiet, "run", "runs"))
-          : `${quiet} more`}
-        , nothing new
-        <span className="sr-only"> on {name}</span>
-        <Chevron />
-      </CollapsibleTrigger>
+      {quiet > 0 && (
+        <>
+          <CollapsiblePanel render={<ol />} className={LIST}>
+            <Rows runs={runs} bound={bound} openRuns={openRuns} />
+          </CollapsiblePanel>
+          <CollapsibleTrigger
+            className={cn(
+              "text-secondary-text hover:bg-elevated group ml-6 inline-flex h-8 min-h-8 items-center gap-1.5 rounded-sm px-2 text-[13px] font-medium hover:text-foreground",
+              kFocus,
+              "focus-visible:-outline-offset-2"
+            )}
+          >
+            {shown.length === 0
+              ? Effect.runSync(count(quiet, "run", "runs"))
+              : `${quiet} more`}
+            , nothing new
+            <span className="sr-only"> on {name}</span>
+            <Chevron />
+          </CollapsibleTrigger>
+        </>
+      )}
     </Collapsible>
   )
 }
@@ -485,30 +503,69 @@ export function DisclosureRunLog({
   const [opened, setOpened] = useState<ReadonlyMap<WibDate, boolean>>(new Map())
   const [quiet, setQuiet] = useState<ReadonlyMap<WibDate, boolean>>(new Map())
   const [openIds, setOpenIds] = useState<ReadonlySet<RunId>>(new Set())
+  // Those opened while they showed: a running one that ends quiet, or out of
+  // Not complete, keeps its row until its day or the filter changes.
+  const [held, setHeld] = useState<ReadonlySet<RunId>>(new Set())
+  const older = useOlderRuns(recentFrom, readOlder)
+  const daysOf = (kept: RunLogFilter, holds: ReadonlySet<RunId>) => [
+    ...Effect.runSync(runLogDays(runs, kept, holds)),
+    // A read near midnight may overlap the recent days.
+    ...Effect.runSync(runLogDays(older.runs, kept, holds)).filter(
+      ({ date }) => date < recentFrom
+    ),
+  ]
+  const days = daysOf(filter, held)
+  const isOpen = (date: WibDate) => opened.get(date) ?? date >= openFrom
+  // Of `ids`, those of `day` that show without unfolding its quiet runs.
+  const showing = (
+    day: RunLogDay,
+    kept: RunLogFilter,
+    open: boolean,
+    ids: ReadonlySet<RunId>
+  ) =>
+    Effect.runSync(unfoldedRows(day, kept, open))
+      .map(({ run }) => run.id)
+      .filter((id) => ids.has(id))
   const openRuns: OpenRuns = {
     ids: openIds,
-    onOpen: (id, open) =>
-      setOpenIds((last) => {
-        const next = new Set(last)
-        if (open) next.add(id)
-        else next.delete(id)
-        return next
-      }),
+    onOpen: (id, open) => {
+      const next = new Set(openIds)
+      if (open) next.add(id)
+      else next.delete(id)
+      setOpenIds(next)
+      const showed = days.flatMap((day) =>
+        showing(day, filter, isOpen(day.date), new Set([id]))
+      )
+      if (open) setHeld(new Set([...held, ...showed]))
+    },
     read: readRun,
   }
-  const older = useOlderRuns(recentFrom, readOlder)
-  const logged = (of: ReadonlyArray<DisclosureRunSummary>) =>
-    Effect.runSync(runLogDays(of, filter))
-  // A read near midnight may overlap the recent days.
-  const days = [
-    ...logged(runs),
-    ...logged(older.runs).filter(({ date }) => date < recentFrom),
-  ]
-  const rowsOf = ({ date, shown, problems, runs: all }: RunLogDay) => {
-    if (filter !== "all" || !isOpen(date)) return problems
-    return quiet.get(date) === true ? all : shown
+  // A day's fold and the filter hold what is open as if it had just opened.
+  const onDayOpen = ({ date, runs: all }: RunLogDay, open: boolean) => {
+    setOpened(new Map(opened).set(date, open))
+    const ofDay = new Set(all.map(({ run }) => run.id))
+    const unheld = daysOf(filter, new Set()).filter((day) => day.date === date)
+    setHeld(
+      new Set([
+        ...[...held].filter((id) => !ofDay.has(id)),
+        ...unheld.flatMap((day) => showing(day, filter, open, openIds)),
+      ])
+    )
   }
-  const isOpen = (date: WibDate) => opened.get(date) ?? date >= openFrom
+  const onFilter = (next: RunLogFilter) => {
+    setFilter(next)
+    setHeld(
+      new Set(
+        daysOf(next, new Set()).flatMap((day) =>
+          showing(day, next, isOpen(day.date), openIds)
+        )
+      )
+    )
+  }
+  const rowsOf = (day: RunLogDay) =>
+    filter === "all" && isOpen(day.date) && quiet.get(day.date) === true
+      ? day.runs
+      : Effect.runSync(unfoldedRows(day, filter, isOpen(day.date)))
   // Each day's share of the rows the server renders: what the days before it
   // left.
   let left = ROWS_SHOWN
@@ -518,46 +575,47 @@ export function DisclosureRunLog({
     return bound
   })
   return (
-    <ArchiveCard
-      title="Run log"
-      aside={<Filter filter={filter} onFilter={setFilter} />}
-    >
-      <div className="@container -mx-5 -mt-5 divide-y divide-border border-b border-border">
-        {days.length === 0 ? (
-          <p className="text-secondary-text p-5 text-sm leading-5">
-            {runs.length + older.runs.length === 0
-              ? `No run in the past ${older.days} days.`
-              : `Every run of the past ${older.days} days is complete or only spent its budget.`}
-          </p>
-        ) : (
-          days.map((day, index) => {
-            const { date } = day
-            const shared = {
-              day,
-              name: date === today ? "Today" : Effect.runSync(dayLabel(date)),
-              bound: bounds[index] ?? 0,
-              openRuns,
-            }
-            return filter === "all" ? (
-              <Day
-                key={date}
-                {...shared}
-                open={isOpen(date)}
-                onOpen={(open) =>
-                  setOpened((last) => new Map(last).set(date, open))
-                }
-                quietOpen={quiet.get(date) === true}
-                onQuietOpen={(open) =>
-                  setQuiet((last) => new Map(last).set(date, open))
-                }
-              />
-            ) : (
-              <FilteredDay key={date} {...shared} />
-            )
-          })
-        )}
-      </div>
-      <Span older={older} />
-    </ArchiveCard>
+    <>
+      <ArchiveCard
+        title="Run log"
+        aside={<Filter filter={filter} onFilter={onFilter} />}
+      >
+        <div className="@container -mx-5 -mt-5 divide-y divide-border border-b border-border">
+          {days.length === 0 ? (
+            <p className="text-secondary-text p-5 text-sm leading-5">
+              {runs.length + older.runs.length === 0
+                ? `No run in the past ${older.days} days.`
+                : `Every run of the past ${older.days} days is complete or only spent its budget.`}
+            </p>
+          ) : (
+            days.map((day, index) => {
+              const { date } = day
+              const shared = {
+                day,
+                name: date === today ? "Today" : Effect.runSync(dayLabel(date)),
+                bound: bounds[index] ?? 0,
+                openRuns,
+              }
+              return filter === "all" ? (
+                <Day
+                  key={date}
+                  {...shared}
+                  open={isOpen(date)}
+                  onOpen={(open) => onDayOpen(day, open)}
+                  quietOpen={quiet.get(date) === true}
+                  onQuietOpen={(open) =>
+                    setQuiet((last) => new Map(last).set(date, open))
+                  }
+                />
+              ) : (
+                <FilteredDay key={date} {...shared} />
+              )
+            })
+          )}
+        </div>
+        <Span older={older} />
+      </ArchiveCard>
+      <RunEnds runs={Effect.runSync(Effect.forEach(runs, announcedRun))} />
+    </>
   )
 }

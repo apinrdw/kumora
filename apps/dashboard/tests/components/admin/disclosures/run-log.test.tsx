@@ -391,22 +391,165 @@ describe("Show 30 days", () => {
     expect(container.querySelectorAll("h3")).toHaveLength(3)
   })
 
-  test("reads them again once the recent days move on, not at each refresh", async () => {
-    const readOlder = vi.fn<ReadOlderRuns>(() => Effect.succeed(OLDER))
-    await show(log(RECENT, { readOlder }))
-    await press(/^Show 30 days$/)
-    await show(log(RECENT, { readOlder, now: "2026-12-01T03:25:00.000Z" }))
-    expect(readOlder).toHaveBeenCalledTimes(1)
-    await show(
-      log([], {
+  test("reads them again once the recent days move on, quietly, not at each refresh", async () => {
+    vi.useFakeTimers()
+    try {
+      const readOlder = vi.fn<ReadOlderRuns>(() => Effect.succeed(OLDER))
+      await show(log(RECENT, { readOlder }))
+      await press(/^Show 30 days$/)
+      const pass = () => act(() => vi.advanceTimersByTimeAsync(5_100))
+      await show(log(RECENT, { readOlder, now: "2026-12-01T03:25:00.000Z" }))
+      await pass()
+      expect(readOlder).toHaveBeenCalledTimes(1)
+
+      // 25 November is an older day now, held by the read before.
+      const moved = log([], {
         readOlder,
         now: "2026-12-01T17:20:00.000Z",
         recentFrom: "2026-11-26",
       })
+      readOlder.mockReturnValueOnce(Effect.die("lost"))
+      await show(moved)
+      const calm = () => {
+        expect(container.querySelectorAll("h3")).toHaveLength(3)
+        expect(container.querySelector("[role=alert]")).toBeNull()
+        expect(text()).toContain("The past 30 days.")
+        expect(button(/^Show 7 days$/).getAttribute("aria-busy")).toBeNull()
+      }
+      calm()
+      await pass()
+      expect(readOlder).toHaveBeenCalledTimes(2)
+      calm()
+      readOlder.mockReturnValueOnce(
+        Effect.succeed([run("2026-11-25T04:00:00.000Z"), ...OLDER])
+      )
+      await pass()
+      expect(text()).toContain("Wed, Nov 25: 2 runs. Nothing new")
+      await pass()
+      expect(readOlder).toHaveBeenCalledTimes(3)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
+describe("a run that ends while the page shows", () => {
+  const AT = "2026-12-01T03:15:00.000Z"
+  const running = run(AT, "running")
+  // Records nothing, as an opened run that is still being read.
+  const readRun: ReadDisclosureRun = () => Effect.never
+  const quiet = run("2026-12-01T03:00:00.000Z")
+  const announced = () =>
+    [...container.querySelectorAll("[role=status]")]
+      .map((each) => each.textContent)
+      .filter((each) => /ended/.test(each))
+
+  test("is announced once, politely, and a refresh is not", async () => {
+    await show(log([running, quiet]))
+    await show(
+      log([{ ...running }, quiet], { now: "2026-12-01T03:20:05.000Z" })
     )
-    expect(readOlder).toHaveBeenCalledTimes(2)
-    // 25 November is an older day now.
-    expect(container.querySelectorAll("h3")).toHaveLength(3)
+    expect(announced()).toEqual([])
+    const ended = run(AT, "complete", { attachmentsStored: 10 })
+    await show(log([ended, quiet]))
+    expect(announced()).toEqual([
+      "Disclosure run ended, complete: 10 attachments.",
+    ])
+    const said = container.querySelector("[role=status] span")
+    await show(log([{ ...ended }, quiet]))
+    expect(announced()).toHaveLength(1)
+    expect(container.querySelector("[role=status] span")).toBe(said)
+  })
+
+  test("is announced under a filter that leaves it out, and when it started since", async () => {
+    await show(log([quiet]))
+    await press(/^Not complete$/)
+    await show(log([run(AT), quiet]))
+    expect(announced()).toEqual([
+      "Disclosure run ended, complete: Nothing new.",
+    ])
+  })
+
+  test("says that it only spent its budget", async () => {
+    await show(log([running]))
+    await show(log([run(AT, "partial", { attachmentsStored: 1000 })]))
+    expect(announced()).toEqual([
+      "Disclosure run ended, partial: Budget spent, 1,000 attachments.",
+    ])
+  })
+
+  test("keeps its row and its focus when it was open and ends quiet", async () => {
+    await show(log([running, quiet], { readRun }))
+    await press(/^10:15/)
+    const row = button(/^10:15/)
+    row.focus()
+    await show(log([run(AT), quiet], { readRun }))
+    expect(rows()).toEqual(["10:15 Complete Nothing new"])
+    expect(button(/^10:15/)).toBe(row)
+    expect(document.activeElement).toBe(row)
+    expect(row.getAttribute("aria-expanded")).toBe("true")
+    expect(text()).toContain("1 more, nothing new")
+  })
+
+  test("folds away when it was not open and ends quiet", async () => {
+    await show(log([running, quiet]))
+    await show(log([run(AT), quiet]))
+    expect(rows()).toEqual([])
+  })
+
+  test("keeps its row when it was open and ends out of Not complete, until the filter changes", async () => {
+    await show(log([running, quiet], { readRun }))
+    await press(/^Not complete$/)
+    await press(/^10:15/)
+    const row = button(/^10:15/)
+    await show(log([run(AT), quiet], { readRun }))
+    expect(rows()).toEqual(["10:15 Complete Nothing new"])
+    expect(button(/^10:15/)).toBe(row)
+    await press(/^All$/)
+    expect(rows()).toEqual([])
+    await press(/^Not complete$/)
+    expect(rows()).toEqual([])
+  })
+
+  test("keeps its row when it was opened under the other filter", async () => {
+    await show(log([running, quiet], { readRun }))
+    await press(/^10:15/)
+    await press(/^Not complete$/)
+    await show(log([run(AT), quiet], { readRun }))
+    expect(rows()).toEqual(["10:15 Complete Nothing new"])
+  })
+
+  test("keeps its row in a closed day, until the day is opened and closed", async () => {
+    await show(log([running, quiet], { readRun }))
+    await press(/^Today/)
+    await press(/^10:15/)
+    await show(log([run(AT), quiet], { readRun }))
+    expect(rows()).toEqual(["10:15 Complete Nothing new"])
+    await press(/^Today/)
+    expect(rows()).toEqual([])
+    await press(/^Today/)
+    expect(rows()).toEqual([])
+  })
+
+  test("a closed day shows no run held while it was open", async () => {
+    await show(log([running, quiet], { readRun }))
+    await press(/^10:15/)
+    await show(log([run(AT), quiet], { readRun }))
+    await press(/^Today/)
+    expect(rows()).toEqual([])
+  })
+
+  test("leaves the rows beside it in place as the day's first quiet run", async () => {
+    const stored = run("2026-12-01T03:00:00.000Z", "complete", {
+      attachmentsStored: 1,
+    })
+    await show(log([stored], { readRun }))
+    const row = button(/^10:00/)
+    row.focus()
+    await show(log([run(AT), stored], { readRun }))
+    expect(text()).toContain("1 more, nothing new")
+    expect(button(/^10:00/)).toBe(row)
+    expect(document.activeElement).toBe(row)
   })
 })
 

@@ -5,6 +5,7 @@ import { type WibDate, wibDateAt } from "@workspace/relay"
 import { DateTime, Effect } from "effect"
 
 import { count, plain } from "@/lib/format"
+import type { RunId } from "@/server/archive/run"
 import {
   type DisclosureRunSummary,
   isBudgetSpent,
@@ -12,6 +13,9 @@ import {
 } from "@/server/disclosures/run-result"
 
 export type RunLogFilter = "all" | "not-complete"
+
+/** What every run of the disclosure archive is called. */
+export const DISCLOSURE_RUN_NAME = "Disclosure run"
 
 export interface LoggedDisclosureRun {
   readonly run: DisclosureRunSummary
@@ -30,7 +34,8 @@ export interface RunLogDay {
   readonly runsText: string
   readonly countsText: string
   // Newest first: every run, those that stored something or had a problem,
-  // and those with a problem.
+  // and those with a problem. A held run is among the last two, whatever it
+  // has become.
   readonly runs: ReadonlyArray<LoggedDisclosureRun>
   readonly shown: ReadonlyArray<LoggedDisclosureRun>
   readonly problems: ReadonlyArray<LoggedDisclosureRun>
@@ -109,12 +114,16 @@ const logRun = Effect.fnUntraced(function* (run: DisclosureRunSummary) {
 
 const dayOf = Effect.fnUntraced(function* (
   date: WibDate,
-  runs: ReadonlyArray<LoggedDisclosureRun>
+  runs: ReadonlyArray<LoggedDisclosureRun>,
+  held: ReadonlySet<RunId>
 ) {
   const ended = (outcome: DisclosureRunSummary["outcome"]) =>
     runs.filter(({ run }) => run.outcome === outcome).length
   const failed = ended("failed")
   const running = ended("running")
+  const problems = runs.filter(
+    ({ run, problem }) => problem || held.has(run.id)
+  )
   const stored = yield* storedPhrases({
     versionsAdded: runs.reduce((sum, { run }) => sum + run.versionsAdded, 0),
     attachmentsStored: runs.reduce(
@@ -131,20 +140,21 @@ const dayOf = Effect.fnUntraced(function* (
     ].join(", "),
     countsText: stored.length === 0 ? "Nothing new" : stored.join(", "),
     runs,
-    shown: yield* Effect.filter(runs, ({ run, problem }) =>
-      problem ? Effect.succeed(true) : storedSomething(run)
+    shown: yield* Effect.filter(runs, (each) =>
+      problems.includes(each) ? Effect.succeed(true) : storedSomething(each.run)
     ),
-    problems: runs.filter(({ problem }) => problem),
+    problems,
   } satisfies RunLogDay
 })
 
 /**
  * The WIB days, newest first, that `runs`, newest first, started on. Under
- * Not complete, those with a problem.
+ * Not complete, those with a problem. A run whose id is `held` keeps its row.
  */
 export const runLogDays = Effect.fnUntraced(function* (
   runs: ReadonlyArray<DisclosureRunSummary>,
-  filter: RunLogFilter
+  filter: RunLogFilter,
+  held: ReadonlySet<RunId>
 ) {
   const byDay = new Map<WibDate, Array<LoggedDisclosureRun>>()
   for (const run of runs) {
@@ -155,9 +165,35 @@ export const runLogDays = Effect.fnUntraced(function* (
     else ofDay.push(logged)
   }
   const days = yield* Effect.forEach([...byDay], ([date, ofDay]) =>
-    dayOf(date, ofDay)
+    dayOf(date, ofDay, held)
   )
   return filter === "all"
     ? days
     : days.filter(({ problems }) => problems.length > 0)
+})
+
+/**
+ * The rows of `day` that show without unfolding its quiet runs, `open` or
+ * closed. Under Not complete a day has no more than its problems.
+ */
+export const unfoldedRows = (
+  { shown, problems }: RunLogDay,
+  filter: RunLogFilter,
+  open: boolean
+) => Effect.succeed(filter === "all" && open ? shown : problems)
+
+/** `run` as its end is announced. */
+export const announcedRun = Effect.fnUntraced(function* (
+  run: DisclosureRunSummary
+) {
+  const { budgetSpent, result } = yield* logRun(run)
+  return {
+    kind: "archive",
+    id: run.id,
+    name: DISCLOSURE_RUN_NAME,
+    outcome: run.outcome,
+    result: budgetSpent
+      ? `Budget spent, ${result.charAt(0).toLowerCase()}${result.slice(1)}`
+      : result,
+  } as const
 })
