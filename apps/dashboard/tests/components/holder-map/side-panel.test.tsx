@@ -466,8 +466,9 @@ describe("The side panel's reported beneficial owners", () => {
       marked
     )
     expect(shapes(rung("5% and above", "DJONI"))).toEqual(marked)
+    // After the shares: what doesn't fit is cut off at the line's end.
     expect(textOf(rung("5% and above", "DJONI"))).toContain(
-      "Reported beneficial owner · Local · Individual"
+      "Local · Individual · in 3 stocks · 695 M shares · Reported beneficial owner"
     )
     expect(textOf(rung("5% and above", "RISEN"))).not.toContain("beneficial")
   })
@@ -481,8 +482,24 @@ describe("The side panel's reported beneficial owners", () => {
 
   test("are listed for a stock with no holders", async () => {
     await mount(viewOf({ ...ownedRead, links: [], hops: [], custodians: [] }))
-    expect(panel()?.textContent).toContain("No holders of TRUE")
     expect(rows()).toHaveLength(3)
+    expect(panel()?.textContent).toContain(
+      "No holder at 1% or more on 20 Nov 2026."
+    )
+    expect(panel()?.textContent).not.toContain("search another stock")
+    // Nor for one whose report names no single person.
+    await mount(
+      viewOf({
+        ...ownedRead,
+        links: [],
+        owners: [],
+        undrawnRows: [{ ...owner("MASYARAKAT"), holder: undefined }],
+      })
+    )
+    expect(panel()?.textContent).not.toContain("search another stock")
+    // With no report either, the code may be wrong.
+    await mount(viewOf({ ...stockRead, links: [] }))
+    expect(panel()?.textContent).toContain("search another stock")
   })
 
   test("say why there is none, with no report", async () => {
@@ -553,12 +570,30 @@ describe("The side panel's reported beneficial owners", () => {
       })
     )
     const list = section()?.querySelector('ul[aria-label="Rows not drawn"]')
+    expect(textOf(section())).toContain("table also has these rows as printed")
     expect([...(list?.children ?? [])].map(textOf)).toEqual([
       "MASYARAKATDirectly: 0,706 %",
       "KELUARGA CONTOHDirectly: no readable percentage",
     ])
     expect(list?.querySelector("a")).toBeNull()
     expect(host.querySelector('[data-node="holder:MASYARAKAT"]')).toBeNull()
+  })
+
+  test("say the rows not drawn are all the table has, when they are", async () => {
+    await mount(
+      viewOf({
+        ...ownedRead,
+        owners: [],
+        undrawnRows: [{ ...owner("MASYARAKAT"), holder: undefined }],
+      })
+    )
+    expect(textOf(section())).toContain("table has these rows as printed")
+  })
+
+  test("never part a percentage from its %", async () => {
+    await mount(viewOf(ownedRead))
+    expect(section()?.textContent).toContain("41,096\u00a0%")
+    expect(section()?.textContent).not.toContain("41,096 %")
   })
 
   test("flag a percentage that is none, and no other", async () => {
@@ -1031,8 +1066,34 @@ describe("The side panel's stocks that report a focus", () => {
       })
     )
     expect(panel()?.textContent).toContain(
-      "no register report published by then names it as a beneficial owner"
+      "no stock's newest register report by then names it as a beneficial owner"
     )
+  })
+
+  // Nothing is held or reported by the holder of one word, as `?holder=RUDY`
+  // or, within a stock, `?holder=RUDY&of=TRUE`.
+  test.each([
+    [
+      undefined,
+      "and a register report's one-word name is matched within its own stock alone. Search for RUDY to find each stock whose report names one.",
+    ],
+    [
+      StockCode.make("TRUE"),
+      "and TRUE's newest register report by then doesn't name it as a beneficial owner.",
+    ],
+  ])("say what is known of a one-word name within %s", async (of, said) => {
+    await mount(
+      viewOf({
+        focus: {
+          kind: "holder",
+          key: HolderKey.make("RUDY"),
+          name: undefined,
+          of,
+        },
+        links: [],
+      })
+    )
+    expect(textOf(panel())).toContain(said)
   })
 
   test("name a stock focus's owners, each a focus link", async () => {
