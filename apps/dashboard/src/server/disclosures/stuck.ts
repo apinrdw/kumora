@@ -86,32 +86,44 @@ const FROM_STUCK =
   "FROM disclosure_attachment INDEXED BY disclosure_attachment_waiting " +
   `WHERE ${WAITING} AND (first_failed_at <= ?1 OR storage_first_failed_at <= ?1)`
 
-const attachmentsStatement = (before: string): Statement => ({
+// Of every day, or of `day` alone.
+const attachmentsStatement = (before: string, day?: WibDate): Statement => ({
   sql:
     `SELECT day, COUNT(*) AS total, MIN(${FIRST_FAILURE}) AS since, ` +
     "MIN(first_failed_at) FILTER (WHERE first_failed_at <= ?1) AS downloadSince, " +
     "COUNT(*) FILTER (WHERE first_failed_at <= ?1) AS downloads " +
-    `${FROM_STUCK} GROUP BY day`,
-  params: [before],
+    `${FROM_STUCK}${day === undefined ? "" : " AND day = ?2"} GROUP BY day`,
+  params: [before, ...(day === undefined ? [] : [day])],
 })
+
+// The first run that may name ?7 as not listed, if it isn't complete: those
+// after its last listing. A complete day is never listed again, so no run is.
+const SINCE_LISTED =
+  "COALESCE((SELECT CASE WHEN complete_at IS NULL " +
+  "THEN unixepoch(listed_at) * 1000 ELSE 9e15 END " +
+  "FROM disclosure_day WHERE day = ?7), 0)"
 
 // The older days that the runs of the recent days named as not listed, the
 // first and the last of them STUCK_AFTER apart or more, since a run last
 // listed the day. Only the runs the run log reads, about 670, so a day named
 // by older runs alone isn't known as stuck. The day and message of each are
-// cut in ArchiveDb.
+// cut in ArchiveDb. With `day`, that day alone, from the runs that may name it.
 // Decision: ArchiveDb is the source of truth for runs
 // (apps/dashboard/docs/adr/0128-archivedb-is-the-source-of-truth-for-runs.md)
 const unlistedStatement = (
   recentFrom: WibDate,
-  sinceMs: number
+  sinceMs: number,
+  day?: WibDate
 ): Statement => ({
   sql:
     "WITH named AS (SELECT u.value ->> 'day' AS day, " +
     "u.value ->> 'message' AS message, started_at AS ms, " +
     "record ->> 'startedAt' AS at FROM run, " +
     `json_each(record, '$.unlistedDays') AS u WHERE ${OF_KIND} ` +
-    "AND started_at >= ?3), " +
+    (day === undefined
+      ? "AND started_at >= ?3), "
+      : `AND started_at >= MAX(?3, ${SINCE_LISTED}) ` +
+        "AND u.value ->> 'day' = ?7), ") +
     "since AS (SELECT n.*, MIN(n.ms) OVER (PARTITION BY n.day) AS firstMs, " +
     "MIN(n.at) OVER (PARTITION BY n.day) AS since FROM named AS n " +
     "LEFT JOIN disclosure_day AS d ON d.day = n.day " +
@@ -125,6 +137,7 @@ const unlistedStatement = (
     recentFrom,
     Duration.toMillis(STUCK_AFTER),
     MAX_UNLISTED_DAYS,
+    ...(day === undefined ? [] : [day]),
   ],
 })
 
@@ -176,10 +189,38 @@ const stuckDaysOf = Effect.fnUntraced(function* (
   return [...days.values()].sort((a, b) => (a.day < b.day ? 1 : -1))
 })
 
+// The recent days' first, and the start of the first run judged, epoch ms.
+const judgedFrom = Effect.fnUntraced(function* (now: DateTime.Utc) {
+  const recentFrom = yield* recentFromOn(yield* wibDateAt(now))
+  return {
+    recentFrom,
+    sinceMs: DateTime.toEpochMillis(yield* wibDayStart(recentFrom)),
+  }
+})
+
+// What is stuck of `day` at `now`, if anything is, as a part of a read. Every
+// run lists a recent day again, so no run is read for one.
+export const stuckDay = Effect.fnUntraced(function* (
+  day: WibDate,
+  now: DateTime.Utc
+) {
+  const { recentFrom, sinceMs } = yield* judgedFrom(now)
+  return {
+    kinds: [],
+    statements: [
+      attachmentsStatement(stuckBefore(now), day),
+      ...(day < recentFrom
+        ? [unlistedStatement(recentFrom, sinceMs, day)]
+        : []),
+    ],
+    read: ([attachments = [], unlisted = []]: ReadonlyArray<Rows>) =>
+      Effect.map(stuckDaysOf(attachments, unlisted), ([stuck]) => stuck),
+  }
+})
+
 // The days with anything stuck at `now`, newest first, as a part of a read.
 export const stuckDays = Effect.fnUntraced(function* (now: DateTime.Utc) {
-  const recentFrom = yield* recentFromOn(yield* wibDateAt(now))
-  const sinceMs = DateTime.toEpochMillis(yield* wibDayStart(recentFrom))
+  const { recentFrom, sinceMs } = yield* judgedFrom(now)
   return {
     kinds: [importedKind(DISCLOSURE_RUNS)],
     statements: [
