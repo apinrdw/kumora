@@ -14,6 +14,7 @@ import {
   MAX_LISTED_REPORTS,
   MAX_LISTING_BYTES,
 } from "@/server/ksei/listing"
+import { KseiReportKind } from "@/server/ksei/kind"
 import { kseiReportIndex } from "@/server/ksei/report-index"
 import { KseiRunSummary } from "@/server/ksei/run-result"
 
@@ -693,10 +694,24 @@ describe("a KSEI archive run at the largest size it accepts", () => {
   )
 })
 
-// What the report index holds, as the admin page reads it: each kind's
-// reports, versions and bytes, and the months held.
+// What the report index holds, as the admin page reads it: its totals, and
+// each kind's reports and versions.
 const indexed = (db: MemoryArchiveDb) =>
-  readAlone(kseiReportIndex).pipe(Effect.provide(db.layer))
+  readAlone(kseiReportIndex).pipe(
+    Effect.provide(db.layer),
+    Effect.map(({ totals, versions }) => ({
+      totals,
+      versions,
+      kinds: KseiReportKind.literals.map((kind) => {
+        const ofKind = versions.filter((version) => version.kind === kind)
+        return {
+          kind,
+          reports: new Set(ofKind.map(({ date }) => date)).size,
+          versions: ofKind.length,
+        }
+      }),
+    }))
+  )
 
 // The rows `db` has written so far.
 const rowsWritten = (db: MemoryArchiveDb) =>
@@ -729,22 +744,18 @@ describe("a KSEI archive run's report index", () => {
       const db = memoryArchiveDb()
       yield* run(ksei, bucket, "cron-2026-11-14", undefined, db)
 
-      const { totals, monthsHeld } = yield* indexed(db)
-      assert.deepStrictEqual(
-        totals.kinds.map(({ kind, reports, versions }) => ({
-          kind,
-          reports,
-          versions,
-        })),
-        [
-          { kind: "securities-statistics", reports: 36, versions: 36 },
-          { kind: "securities-holdings", reports: 36, versions: 36 },
-        ]
-      )
+      const { totals, kinds, versions } = yield* indexed(db)
+      assert.deepStrictEqual(kinds, [
+        { kind: "securities-statistics", reports: 36, versions: 36 },
+        { kind: "securities-holdings", reports: 36, versions: 36 },
+      ])
       assert.strictEqual(totals.bytes, reportBytes(bucket))
-      assert.isTrue(monthsHeld["securities-statistics"].has("2026-10"))
-      assert.isTrue(monthsHeld["securities-holdings"].has("2026-09"))
-      assert.isFalse(monthsHeld["securities-holdings"].has("2018-10"))
+      assert.strictEqual(totals.reports, 72)
+      const months = versions.map(
+        ({ kind, date }) => `${kind} ${date.slice(0, 7)}`
+      )
+      assert.include(months, "securities-statistics 2026-10")
+      assert.include(months, "securities-holdings 2026-09")
     })
   )
 
@@ -768,18 +779,11 @@ describe("a KSEI archive run's report index", () => {
         )
         assert.strictEqual(recordsOf(bucket, STATIS_OCT).length, 2)
 
-        const { totals } = yield* indexed(db)
-        assert.deepStrictEqual(
-          totals.kinds.map(({ kind, reports, versions }) => ({
-            kind,
-            reports,
-            versions,
-          })),
-          [
-            { kind: "securities-statistics", reports: 36, versions: 36 },
-            { kind: "securities-holdings", reports: 36, versions: 36 },
-          ]
-        )
+        const { totals, kinds } = yield* indexed(db)
+        assert.deepStrictEqual(kinds, [
+          { kind: "securities-statistics", reports: 36, versions: 36 },
+          { kind: "securities-holdings", reports: 36, versions: 36 },
+        ])
         assert.strictEqual(totals.bytes, reportBytes(bucket))
       })
   )
@@ -812,7 +816,7 @@ describe("a KSEI archive run's report index", () => {
       )
       assert.strictEqual(recordCount(bucket), 72)
       assert.deepStrictEqual(
-        (yield* indexed(db)).totals.kinds.map(({ versions }) => versions),
+        (yield* indexed(db)).kinds.map(({ versions }) => versions),
         [36, 36]
       )
     })

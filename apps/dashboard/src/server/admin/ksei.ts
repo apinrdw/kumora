@@ -1,8 +1,7 @@
 // The KSEI archive's admin page, /admin/ksei: the last KSEI archive run,
 // Run now and Deep backfill, the last KSEI parse run and Parse now, the
-// recent runs, the totals per kind, the latest deep run's months not found
-// and the KSEI parse run's parse coverage (spec apinrdw/kumora#327, "The
-// admin page", #363, "KSEI parse run", and #458).
+// recent runs, the KSEI coverage with the parse coverage in it, the last deep
+// run and the totals (spec apinrdw/kumora#836).
 import { Conflict } from "@workspace/server"
 import { DateTime, Effect } from "effect"
 
@@ -21,7 +20,7 @@ import { kseiParseRuns } from "@/server/ksei/parse-runs"
 import { kseiReportIndex } from "@/server/ksei/report-index"
 import type { KseiTrigger } from "@/server/ksei/run-result"
 import {
-  lastKseiDeepRun,
+  lastKseiDeepRuns,
   lastKseiRun,
   recentKseiRuns,
   startKseiRun,
@@ -49,13 +48,13 @@ export const kseiArchivePage = Effect.fn("kseiArchivePage")(function* (
       lastRun: lastKseiRun,
       recentRuns: recentKseiRuns(now),
       reportIndex: kseiReportIndex,
-      lastDeepRun: lastKseiDeepRun,
+      lastDeepRun: lastKseiDeepRuns,
       lastParseRun: kseiParseRuns.last,
       parseCoverage: kseiParseRuns.parseCoverage,
     },
     timed
   ).pipe(timed("reads"), importingAsConflict)
-  const deep = read.lastDeepRun
+  const { withFinds, ended } = read.lastDeepRun
   return {
     lastRun: read.lastRun,
     nextRun: (yield* nextKseiRun(DateTime.toDateUtc(now))).toISOString(),
@@ -67,16 +66,21 @@ export const kseiArchivePage = Effect.fn("kseiArchivePage")(function* (
     recentRuns: read.recentRuns,
     totals: read.reportIndex.totals,
     // The deep run the coverage's months not found come from.
-    lastDeepRun:
-      deep?.deep == null
-        ? undefined
-        : { id: deep.id, finishedAt: deep.finishedAt },
+    lastDeepRun: withFinds && {
+      id: withFinds.id,
+      finishedAt: withFinds.finishedAt,
+    },
+    // The last deep run to end, which can have failed before its finds.
+    lastDeepEnd: ended && {
+      finishedAt: ended.finishedAt,
+      outcome: ended.outcome,
+    },
     coverage: yield* kseiCoverage(
-      read.reportIndex.monthsHeld,
-      deep?.deep?.monthsNotFound,
+      read.reportIndex.versions,
+      read.parseCoverage,
+      withFinds,
       now
-    ),
-    parseCoverage: read.parseCoverage,
+    ).pipe(timed("coverage")),
   }
 })
 

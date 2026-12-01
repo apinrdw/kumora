@@ -27,8 +27,8 @@ const DeepFinds = Schema.Struct({
   // Filenames a probe found and the run stored.
   foundByProbing: Schema.Array(Schema.String),
   // Per kind, the probed months (`YYYY-MM`) no probe found a file for, oldest
-  // first. They don't make a run partial. The admin page's coverage grid reads
-  // them from the latest deep run (lastKseiDeepRun, runs.ts).
+  // first. They don't make a run partial. The admin page's coverage reads them
+  // from the latest deep run with finds (lastKseiDeepRuns, runs.ts).
   monthsNotFound: Schema.Record(KseiReportKind, Schema.Array(Schema.String)),
   // Probe steps that still failed after their retries: their months are
   // neither found nor not found, and the run is partial.

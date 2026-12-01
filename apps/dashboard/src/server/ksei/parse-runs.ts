@@ -4,7 +4,7 @@
 // in that bucket. The first run parses every held month, from the archive's
 // first (FIRST_MONTH, coverage.ts). Spec apinrdw/kumora#363, "KSEI parse
 // run".
-import { Context } from "effect"
+import { Context, Effect } from "effect"
 
 import type { ArchiveWorkflow } from "../archive/workflow.ts"
 import {
@@ -12,7 +12,6 @@ import {
   KSEI_TABLES,
   parseKseiMonth,
 } from "../holdings/ksei.ts"
-import { parseCoverageByMonth } from "../holdings/parse-coverage.ts"
 import { parseRunsOf } from "../holdings/parse-runs.ts"
 import { kindPrefix, reportKey } from "./keys.ts"
 import { kseiIndex } from "./report-index.ts"
@@ -38,6 +37,7 @@ export const kseiParseRuns = parseRunsOf({
     parse: parseKseiMonth,
   },
   newestVersions: kseiIndex.newestVersions(KIND),
-  coverageLayout: parseCoverageByMonth,
+  // Each archived month's cell, for the months wall (coverage.ts).
+  coverageLayout: Effect.succeed,
   workflow: KseiParseWorkflow,
 })
