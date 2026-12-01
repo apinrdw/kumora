@@ -31,9 +31,21 @@ const ONE_HOLDER: ReadonlyArray<
     "Hendarman,S.H.,M.H.",
     "Hendarman S.H",
     "Prof. DR. Hendarman, M.Sc., Ph.D.",
+    "Hendarman S.H.*",
+    "Hendarman S.H.*)",
+    "Hendarman (S.H.)",
+    "Hendarman, (S.H., M.M.)",
+    "Hendarman S.H./M.M.",
+    "*Hendarman, S.H.;",
   ],
   ["ANASTASIA D M S TH", "ANASTASIA M.S.,M.M.,D.TH", "ANASTASIA, M.S., D.TH"],
-  ["CHAIRUDDIN", "DR. CHAIRUDDIN", "CHAIRUDDIN, DR.", "CHAIRUDDIN , DR"],
+  [
+    "CHAIRUDDIN",
+    "DR. CHAIRUDDIN",
+    "CHAIRUDDIN, DR.",
+    "CHAIRUDDIN , DR",
+    "CHAIRUDDIN, DR.*",
+  ],
   ["SOEWARSO", "DR. IR. H. SOEWARSO", "DR IR H SOEWARSO", "SOEWARSO"],
 ]
 
@@ -49,6 +61,11 @@ const OWN_HOLDER: ReadonlyArray<readonly [name: string, key: string]> = [
   ["S. H. WIBOWO", "S WIBOWO"],
   ["WIBOWO S. E.", "E S WIBOWO"],
   ["M.H. THAMRIN", "M THAMRIN"],
+  ["(M.H.) THAMRIN", "M THAMRIN"],
+  ["HENDARMAN S.H.WIBOWO", "HENDARMAN S WIBOWO"],
+  // Plain words, not degrees as the key knows them.
+  ["BUDI MH", "BUDI MH"],
+  ["BUDI PHD", "BUDI PHD"],
   ["DR. S.E. WIBOWO", "E S WIBOWO"],
   // Another spelling is another holder.
   ["Edwin Soeryadjaja", "EDWIN SOERYADJAJA"],
