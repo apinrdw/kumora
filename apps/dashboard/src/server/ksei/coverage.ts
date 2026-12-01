@@ -13,7 +13,7 @@ import type { DeepFinds } from "./run-result.ts"
 // The archive's first month, as YYYY-MM: the first the grid shows, the first
 // a Deep backfill probes (deep.ts), and the first whose reports a run stores
 // (archive-run.ts, deep.ts).
-// Decision: the KSEI archive keeps November 2018 onward only
+// Decision: the KSEI archive keeps November 2018 on, probed up to KSEI's lists
 // (apps/dashboard/docs/adr/0049-the-ksei-archive-starts-at-november-2018.md)
 const FIRST_MONTH = "2018-11"
 
@@ -27,7 +27,8 @@ export const inArchive = Effect.fnUntraced(function* (period: string) {
 
 // held: the archive has a record of a file for the month. not-found: the
 // latest deep run probed the month and found nothing. never-looked-for:
-// neither, which includes a month whose probe step failed.
+// neither, which includes a month whose probe step failed and one no deep run
+// probes, in the KSEI listing range (listing-range.ts).
 const CoverageState = Schema.Literals(["held", "not-found", "never-looked-for"])
 export type CoverageState = typeof CoverageState.Type
 
