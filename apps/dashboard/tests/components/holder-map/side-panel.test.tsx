@@ -184,9 +184,14 @@ const ownedRead: Parameters<typeof viewOf>[0] = {
       route: "PT SUMBER KEMAKMURAN",
       percentage: "41,096 %",
     }),
-    owner("DJONI", { percentage: "6,95" }),
+    owner("DJONI", { percentage: "6,95", thousandths: 6_950 }),
     owner("MEITY"),
-    owner("GONE", { direct: false, route: "PT LAIN", percentage: undefined }),
+    owner("GONE", {
+      direct: false,
+      route: "PT LAIN",
+      percentage: undefined,
+      thousandths: undefined,
+    }),
   ],
 }
 
@@ -405,7 +410,7 @@ describe("The side panel's reported beneficial owners", () => {
   test("are listed each once, with a focus link and each row as printed", async () => {
     await mount(viewOf(ownedRead))
     expect(rows().map(textOf)).toEqual([
-      "MEITYThrough PT SUMBER KEMAKMURAN, which holds 41,096 %Directly: 0,706 %",
+      "MEITYThrough PT SUMBER KEMAKMURAN, which holds 41,096 %The map draws that holder's 52.83%, from the 5% and above bandDirectly: 0,706 %",
       "DJONIDirectly: 6,95 %",
       "GONEThrough PT LAIN: no readable percentage",
     ])
@@ -472,9 +477,113 @@ describe("The side panel's reported beneficial owners", () => {
     expect(rows()).toHaveLength(3)
   })
 
-  test("have no section with no report", async () => {
+  test("say why there is none, with no report", async () => {
     await mount(stock)
+    expect(textOf(section())).toBe(
+      "Reported beneficial owners" +
+        "No register report of TRUE is parsed on or before 20 Nov 2026, so its reported beneficial owners aren't known."
+    )
+  })
+
+  test("say when the report couldn't be read, or an earlier one is shown", async () => {
+    const unreadReport = {
+      period: Month.make("2026-11"),
+      day: WibDate.make("2026-11-20"),
+    }
+    const note = () => textOf(section()?.querySelector('[role="note"]'))
+    await mount(viewOf({ ...stockRead, unreadReport }))
+    expect(note()).toBe(
+      "TRUE's register report for Nov 2026, published 20 Nov 2026, couldn't be read, so its reported beneficial owners aren't known."
+    )
+    await mount(viewOf({ ...ownedRead, unreadReport }))
+    expect(note()).toBe(
+      "TRUE's register report for Nov 2026, published 20 Nov 2026, couldn't be read, so an earlier one is shown."
+    )
+    expect(rows()).toHaveLength(3)
+  })
+
+  test("say when the report's table is empty", async () => {
+    await mount(viewOf({ ...ownedRead, owners: [] }))
+    expect(textOf(section())).toContain(
+      "The report's table is empty: it names no reported beneficial owner."
+    )
+    expect(textOf(section())).toContain("published 10 Nov 2026")
+    expect(section()?.querySelector("ul")).toBeNull()
+  })
+
+  test("have no section of another focus, or a refused day", async () => {
+    await mount(holder)
     expect(section()).toBeNull()
+    await mount(
+      viewOf({
+        ...stockRead,
+        day: undefined,
+        month: undefined,
+        refused: DAY,
+        links: [],
+        hops: [],
+        custodians: [],
+        offList: [],
+      })
+    )
+    expect(section()).toBeFalsy()
+  })
+
+  test("list the rows not drawn, as printed, with no link", async () => {
+    await mount(
+      viewOf({
+        ...ownedRead,
+        undrawnRows: [
+          { ...owner("MASYARAKAT"), holder: undefined },
+          {
+            ...owner("KELUARGA CONTOH"),
+            holder: undefined,
+            percentage: undefined,
+            thousandths: undefined,
+          },
+        ],
+      })
+    )
+    const list = section()?.querySelector('ul[aria-label="Rows not drawn"]')
+    expect([...(list?.children ?? [])].map(textOf)).toEqual([
+      "MASYARAKATDirectly: 0,706 %",
+      "KELUARGA CONTOHDirectly: no readable percentage",
+    ])
+    expect(list?.querySelector("a")).toBeNull()
+    expect(host.querySelector('[data-node="holder:MASYARAKAT"]')).toBeNull()
+  })
+
+  test("flag a percentage that is none, and no other", async () => {
+    await mount(viewOf(ownedRead))
+    const flagged = [...(section()?.querySelectorAll("li") ?? [])].filter(
+      (row) => row.querySelector(".text-warning svg") !== null
+    )
+    expect(flagged.map(textOf)).toEqual([
+      "GONEThrough PT LAIN: no readable percentage",
+    ])
+  })
+
+  test("show the band's figure under one that differs", async () => {
+    await mount(
+      viewOf({
+        ...ownedRead,
+        owners: [
+          owner("DJONI", { percentage: "30,31 %", thousandths: 30_310 }),
+          owner("MEITY", {
+            direct: false,
+            through: HolderKey.make("FALLEN"),
+            route: "FALLEN",
+            percentage: "41,096 %",
+            thousandths: 41_096,
+          }),
+        ],
+      })
+    )
+    expect(rows().map(textOf)).toEqual([
+      "DJONIDirectly: 30,31 %The map draws 6.95%, from the 5% and above band",
+      "MEITYThrough FALLEN, which holds 41,096 %The map draws that holder's 4.90%, from the 1% to 5% band",
+    ])
+    expect(textOf(rung("5% and above", "DJONI"))).toMatch(/^6\.95%/)
   })
 
   test("are named in the legend, whose entry hides those that are no holder", async () => {

@@ -10,6 +10,7 @@ import { HolderKey, Month } from "@/domain/holdings"
 import { holderMapView } from "@/lib/holder-map"
 import { holderMapLayout, layoutInputOf } from "@/lib/holder-map-layout"
 import { ownerRowText } from "@/lib/holder-map-owners"
+import { holderKey } from "@/server/holdings/holder-key"
 import { holderMapRead } from "@/server/holdings/holder-map"
 import { above1ParseRuns } from "@/server/shareholding/above-1-parse"
 
@@ -414,14 +415,73 @@ describe("Holder map, what a register report doesn't draw", () => {
         "epmt-2026-10",
       ])
         listed.push([name.slice(0, 4), ...(yield* undrawnOf(name))])
-      listed.push([
-        "cpgt",
-        ...(yield* undrawnOf(
-          "cpgt",
-          yield* naming("PT Gira Sole Prima: Rustiyan Oen, Santoso Oen")
-        )),
+      for (const [code, name] of [
+        ["cpgt", "PT Contoh Abadi"],
+        // Several people.
+        ["true", "Rustiyan Oen, Santoso Oen"],
+      ] as const)
+        listed.push([code, ...(yield* undrawnOf(code, yield* naming(name)))])
+      const unnamed = "Through a holder it doesn't name"
+      assert.deepStrictEqual(listed, [
+        // The public.
+        [
+          "nrca",
+          [
+            "Masyarakat (Pemegang Saham dari PT Surya Semesta Internusa Tbk)",
+            `${unnamed}: no readable percentage`,
+          ],
+        ],
+        // A family.
+        ["bisi", ["Keluarga Jiaravanon", `${unnamed}, which holds 0 %`]],
+        // The state.
+        [
+          "tlkm",
+          ["Negara Republik Indonesia melalui BP BUMN", "Directly: 0,521 %"],
+        ],
+        // A pointer.
+        [
+          "asii",
+          [
+            "Mohon merujuk pada 'Informasi Lain' bagian Pemilik Manfaat Perseroan",
+            `${unnamed}, which holds 0 %`,
+          ],
+        ],
+        // A company's officer.
+        [
+          "kpig",
+          [
+            "Henry Suparman - Direktur PT MNC Asia Holding Tbk selaku Pemegang Saham dari Perseroan",
+            "Through PT MNC Asia Holding Tbk, which holds 11,99 %",
+          ],
+        ],
+        // A company with the people behind it.
+        [
+          "epmt",
+          [
+            "PT Gira Sole Prima: Rustiyan Oen, Santoso Oen",
+            `${unnamed}, which holds 10 %`,
+          ],
+          [
+            "PT Santa Seha Sanadi: Poppy Hadiman Setiawan",
+            `${unnamed}, which holds 10 %`,
+          ],
+          [
+            "PT Diptanala Bahana: Gerda Veronica",
+            `${unnamed}, which holds 9 %`,
+          ],
+          [
+            "PT Lucasta Murni Cemerlang: Dra. Maria Karmila",
+            `${unnamed}, which holds 9 %`,
+          ],
+          [
+            "PT Ladang Ira Panen: Drg. Theresia Harsini Setiady",
+            `${unnamed}, which holds 10 %`,
+          ],
+          ["PT Bina Arta Charisma: F.B Aryanto", `${unnamed}, which holds 8 %`],
+        ],
+        ["cpgt", ["PT Contoh Abadi", "Directly: 30,31 %"]],
+        ["true", ["Rustiyan Oen, Santoso Oen", "Directly: 30,31 %"]],
       ])
-      assert.deepStrictEqual(listed, [])
     })
   )
 
@@ -433,11 +493,14 @@ describe("Holder map, what a register report doesn't draw", () => {
       const focus = yield* focusOf(yield* parsed(["BBCA", file]), "BBCA")
       assert.deepStrictEqual(
         focus.owners?.owners.map(({ name, rows }) => [name, rows.length]),
-        []
+        [
+          ["Robert Budi Hartono", 2],
+          ["Bambang Hartono", 1],
+        ]
       )
       assert.deepStrictEqual(
         focus.owners?.undrawn.map(({ name }) => name),
-        []
+        ["Keluarga Hartono"]
       )
     })
   )
@@ -452,44 +515,64 @@ describe("Holder map, what a register report doesn't draw", () => {
     })
   )
 
-  it.effect("shows the band's figure where the report's differs", () =>
+  // `name` holds 8.3% of BYAN in the 5% band, as Low Tuck Kwong.
+  const heldAt830 = Effect.fnUntraced(function* (file: File, name: string) {
+    const w = yield* parsed(["BYAN", file])
+    w.holdings.database
+      .prepare(
+        `INSERT INTO above_5_holder VALUES ('2026-11-20', 'BYAN', 1,
+        'BAYAN RESOURCES Tbk', ?, ?, 1000, 830)`
+      )
+      .run(name, name)
+    w.holdings.database.exec(
+      `INSERT INTO above_5_account VALUES ('2026-11-20', 'BYAN', 1, 1,
+      'PT CUSTODIAN', 'HOLDER', 'local', NULL, NULL, 1000)`
+    )
+    return w
+  })
+
+  it.effect("shows the band's figure beside one that differs", () =>
     Effect.gen(function* () {
-      const w = yield* parsed(["BYAN", fixture("byan-2026-10")])
+      const key = yield* holderKey("LOW TUCK KWONG")
+      const w = yield* heldAt830(fixture("byan-2026-10"), key)
       const focus = yield* focusOf(w, "BYAN")
-      const [owner] = focus.owners?.owners ?? []
       assert.deepStrictEqual(
-        owner?.rows.map(({ percentage, band }) => [percentage, band]),
-        []
+        focus.owners?.owners[0]?.rows.map(({ percentage, band }) => [
+          percentage,
+          band,
+        ]),
+        [["30,31 %", { band: "5%", percentageHundredths: 830 }]]
       )
-      assert.deepInclude(nodeOf(focus, owner?.key ?? ""), {
-        stakeHundredths: 830,
-      })
-      const bands = new Map(
-        (yield* focusOf(yield* aadi, "AADI")).owners?.owners.map(
-          ({ name, rows }) => [
-            name,
-            rows.map(({ percentage, band }) => [
-              percentage,
-              band?.percentageHundredths,
-            ]),
-          ]
-        )
-      )
-      assert.deepStrictEqual([...bands], [])
+      // And draws by it.
+      assert.deepInclude(nodeOf(focus, key), { stakeHundredths: 830 })
+      assert.strictEqual(focus.bands[0]?.totalHundredths, 830)
     })
   )
 
-  it.effect("compares no row with a holder of another key", () =>
+  it.effect("shows it of an undrawn row that names a holder", () =>
     Effect.gen(function* () {
-      // Both of a holder of the stock, which the row names, and not drawn.
-      const focus = yield* focusOf(
-        yield* parsed(["BYAN", yield* naming("PT Bayan Contoh")]),
-        "BYAN"
+      const w = yield* heldAt830(
+        yield* naming("PT Bayan Contoh"),
+        yield* holderKey("PT Bayan Contoh")
       )
       assert.deepStrictEqual(
-        focus.owners?.undrawn.map(({ band }) => band),
-        [undefined]
+        (yield* focusOf(w, "BYAN")).owners?.undrawn.map(({ band }) => band),
+        [{ band: "5%", percentageHundredths: 830 }]
       )
+    })
+  )
+
+  it.effect("shows none of one that is the same, or of no holder", () =>
+    Effect.gen(function* () {
+      const { owners } = yield* focusOf(yield* aadi, "AADI")
+      const rows = owners?.owners.flatMap((owner) => owner.rows) ?? []
+      // 41.096% and 15.372%, of holders the 5% band has at two decimals.
+      for (const percentage of ["41,096 %", "15,372 %", "5,83 %"])
+        assert.include(
+          rows.map((row) => row.percentage),
+          percentage
+        )
+      for (const { band } of rows) assert.isUndefined(band)
     })
   )
 })
