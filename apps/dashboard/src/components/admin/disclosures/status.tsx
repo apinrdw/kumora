@@ -3,7 +3,6 @@
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 
-import { RunStatus, StatusMark } from "@/components/admin/archive/archive-card"
 import { RunArchiveButton } from "@/components/admin/archive/last-run-card"
 import { QUIET } from "@/components/admin/archive/row-action"
 import { disclosureDayName } from "@/lib/disclosure-days"
@@ -13,10 +12,10 @@ import {
   FIRST_DISCLOSURE_DAY,
   RECENT_DAYS,
 } from "@/server/disclosures/disclosure-day"
-import type {
-  DisclosureAttention,
-  DisclosureStatus,
-} from "@/server/disclosures/disclosure-status"
+import type { DisclosureStatus } from "@/server/disclosures/disclosure-status"
+
+import { attentionClauses, hasRunNow } from "./attention-items"
+import { DisclosureRunOutcome } from "./run-outcome"
 
 const STATE = {
   "nothing-archived": {
@@ -41,77 +40,6 @@ const sentenceOf = Effect.fnUntraced(function* (
   return clauses.length === 0
     ? []
     : [`${listed.slice(0, 1).toUpperCase()}${listed.slice(1)}.`]
-})
-
-const unreadClause = Effect.fnUntraced(function* (since: string | null) {
-  return since === null
-    ? `no run has read IDX's lists in the last ${RECENT_DAYS} days`
-    : `no run has read IDX's lists since ${yield* dateTime(since)}`
-})
-
-const stuckClauses = Effect.fnUntraced(function* (
-  attention: ReadonlyArray<DisclosureAttention>
-) {
-  const stuck = attention.filter((each) => each._tag === "StuckDay")
-  const attachments = stuck.reduce(
-    (sum, day) => sum + (day.attachments?.total ?? 0),
-    0
-  )
-  const unlisted = stuck.filter((day) => day.unlisted !== null).length
-  return [
-    ...(attachments === 0
-      ? []
-      : [
-          yield* count(
-            attachments,
-            "attachment is stuck",
-            "attachments are stuck"
-          ),
-        ]),
-    ...(unlisted === 0
-      ? []
-      : [
-          yield* count(
-            unlisted,
-            "older day can't be listed",
-            "older days can't be listed"
-          ),
-        ]),
-  ]
-})
-
-// A clause a kind of problem, in the order their items have.
-const attentionClauses = Effect.fnUntraced(function* ({
-  attention,
-  newlyUnavailable,
-}: DisclosureStatus) {
-  const of = <Tag extends DisclosureAttention["_tag"]>(tag: Tag) =>
-    attention.filter(
-      (each): each is Extract<DisclosureAttention, { _tag: Tag }> =>
-        each._tag === tag
-    )
-  return [
-    ...(yield* Effect.forEach(of("Unread"), ({ since }) =>
-      unreadClause(since)
-    )),
-    ...of("RunFailed").map(() => "the last run failed"),
-    ...(yield* stuckClauses(attention)),
-    ...(newlyUnavailable === 0
-      ? []
-      : [
-          yield* count(
-            newlyUnavailable,
-            "attachment became unavailable",
-            "attachments became unavailable"
-          ),
-        ]),
-    ...(yield* Effect.forEach(of("SkippedEntries"), ({ total }) =>
-      Effect.map(
-        count(total, "listing entry", "listing entries"),
-        (entries) => `the last run skipped ${entries}`
-      )
-    )),
-  ]
 })
 
 const waitingClauses = Effect.fnUntraced(function* ({
@@ -181,14 +109,10 @@ function Runs({
       ) : (
         <p className="flex flex-wrap items-center gap-x-2">
           Last run {Effect.runSync(dateTime(last.startedAt))}{" "}
-          {last.budgetSpent ? (
-            <StatusMark
-              label="Partial, budget spent"
-              className="text-neutral"
-            />
-          ) : (
-            <RunStatus outcome={last.outcome} />
-          )}
+          <DisclosureRunOutcome
+            outcome={last.outcome}
+            budgetSpent={last.budgetSpent}
+          />
         </p>
       )}
       {schedule !== null && (
@@ -197,10 +121,6 @@ function Runs({
     </div>
   )
 }
-
-// Whether the problem's item has a Run now of its own (needs-attention.tsx).
-const hasRunNow = ({ _tag }: DisclosureAttention) =>
-  _tag === "Unread" || _tag === "RunFailed" || _tag === "StuckDay"
 
 /**
  * The Disclosure status and why, with Run now: an empty archive's the page's
@@ -219,7 +139,7 @@ export function DisclosureStatusLine({
   const variant =
     state === "nothing-archived"
       ? "primary"
-      : attention.some(hasRunNow)
+      : Effect.runSync(hasRunNow(attention))
         ? "ghost"
         : "secondary"
   return (
