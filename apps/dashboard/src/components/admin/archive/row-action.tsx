@@ -1,5 +1,7 @@
 import type { TablerIcon } from "@tabler/icons-react"
 
+import type { RunId } from "@/server/archive/run"
+
 import { RUN_IN_PROGRESS, RunArchiveButton } from "./last-run-card"
 
 // A quiet action has no fill (DESIGN.md, "Buttons"). ui-sdk's default styles
@@ -25,9 +27,9 @@ export function RowRunAction({
   job: string
   icon?: TablerIcon
   inProgress: boolean
-  start: () => Promise<{ readonly id: string }>
+  start: () => Promise<{ readonly id: RunId }>
   // Told the run's id before the page's data reloads.
-  onStarted?: (id: string) => void
+  onStarted?: (id: RunId) => void
   outlined?: boolean
 }) {
   return (

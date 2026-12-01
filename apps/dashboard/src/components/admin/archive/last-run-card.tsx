@@ -21,7 +21,7 @@ import {
 } from "@/components/account/account-section"
 import { KButton, type KButtonVariant, KDialog } from "@/components/k"
 import { dateTime, duration } from "@/lib/format"
-import type { RunBase } from "@/server/archive/run"
+import type { RunBase, RunId } from "@/server/archive/run"
 import type { RunView } from "@/server/archive/run-view"
 
 import {
@@ -64,9 +64,9 @@ export function RunArchiveButton({
   children,
 }: {
   inProgress: boolean
-  start: () => Promise<{ readonly id: string }>
+  start: () => Promise<{ readonly id: RunId }>
   // Told the run's id before the page's data reloads.
-  onStarted?: (id: string) => void
+  onStarted?: (id: RunId) => void
   icon?: TablerIcon
   variant?: KButtonVariant
   confirm?: RunConfirm

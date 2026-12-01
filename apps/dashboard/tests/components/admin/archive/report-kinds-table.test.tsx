@@ -67,7 +67,8 @@ const ran = (
   workflowStatus: inProgress ? "running" : null,
 })
 
-const parseNow = () => Promise.resolve({ id: "admin-1763125032000" })
+const parseNow = () =>
+  Promise.resolve({ id: RunId.make("admin-1763125032000") })
 
 const DAILY: ReportKindRowProps = {
   grid: {

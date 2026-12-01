@@ -11,6 +11,7 @@ import { createRoot } from "react-dom/client"
 import { describe, expect, onTestFinished, test, vi } from "vitest"
 
 import { RunArchiveButton } from "@/components/admin/archive/last-run-card"
+import type { RunId } from "@/server/archive/run"
 
 import { mountAt } from "../../../support/render-at.tsx"
 
@@ -25,7 +26,7 @@ describe("while a run that starts disables it", () => {
     props: Partial<ComponentProps<typeof RunArchiveButton>>
   ) => {
     let setInProgress = (_: boolean) => {}
-    const start = vi.fn<() => Promise<{ readonly id: string }>>()
+    const start = vi.fn<() => Promise<{ readonly id: RunId }>>()
     const Page = () => {
       const [inProgress, set] = useState(false)
       setInProgress = set

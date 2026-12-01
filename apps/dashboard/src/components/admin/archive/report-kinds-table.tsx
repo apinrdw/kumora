@@ -14,6 +14,7 @@ import { useId } from "react"
 
 import { kFocus } from "@/components/k/styles"
 import { count, dateTime } from "@/lib/format"
+import type { RunId } from "@/server/archive/run"
 import type { RunView } from "@/server/archive/run-view"
 import type { ParseRunResult } from "@/server/holdings/parse-run-result"
 
@@ -61,7 +62,7 @@ export interface ReportKindRowProps {
   readonly nextDeadline: string | null
   readonly lastParseRun: RunView<ParseRunResult> | undefined
   // The kind's Parse now server function.
-  readonly parseNow: () => Promise<{ readonly id: string }>
+  readonly parseNow: () => Promise<{ readonly id: RunId }>
 }
 
 function KindRow({

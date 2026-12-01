@@ -31,7 +31,9 @@ const card = (
       title="Last classification parse run"
       emptyMessage="No classification parse run has happened yet."
       lastParseRun={lastParseRun}
-      parseNow={() => Promise.resolve({ id: "admin-1763125032000" })}
+      parseNow={() =>
+        Promise.resolve({ id: RunId.make("admin-1763125032000") })
+      }
       times="21:00 WIB"
       nextParseRun="2026-11-15T14:00:00.000Z"
       now="2026-11-14T15:00:00.000Z"

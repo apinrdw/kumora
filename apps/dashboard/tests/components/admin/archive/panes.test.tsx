@@ -22,6 +22,7 @@ import {
   ReportKindsTable,
   type ReportKindRowProps,
 } from "@/components/admin/archive/report-kinds-table"
+import { RunId } from "@/server/archive/run"
 import type { ParseCoverageMonth } from "@/server/holdings/parse-coverage"
 
 // React's `act` warns outside a test environment that declares itself.
@@ -43,7 +44,7 @@ const kind = (grid: ReportKindRowProps["grid"]): ReportKindRowProps => ({
   held: { dates: 8, newest: "2026-08-03" },
   nextDeadline: null,
   lastParseRun: undefined,
-  parseNow: () => Promise.resolve({ id: "admin-1763125032000" }),
+  parseNow: () => Promise.resolve({ id: RunId.make("admin-1763125032000") }),
 })
 
 const DAILY = "Holders above 5%"
@@ -72,7 +73,7 @@ const TODAY = Schema.decodeUnknownSync(WibDate)("2026-11-14")
 
 const RUN = {
   kind: "archive",
-  id: "cron-2026-11-14T13",
+  id: RunId.make("cron-2026-11-14T13"),
   name: "Archive run",
   startedAt: "2026-11-14T13:00:00.000Z",
   outcome: "partial",

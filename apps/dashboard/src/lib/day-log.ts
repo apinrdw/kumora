@@ -4,13 +4,13 @@
 import { type WibDate, wibDateAt } from "@workspace/relay"
 import { DateTime, Effect } from "effect"
 
-import type { RunKind, RunOutcome } from "@/server/archive/run"
+import type { RunId, RunKind, RunOutcome } from "@/server/archive/run"
 
 /** A run as a day log shows it: its archive words its name and its result. */
 export interface DayLogRun {
   readonly kind: RunKind
   // Unique among its kind's runs only.
-  readonly id: string
+  readonly id: RunId
   // As "Archive run".
   readonly name: string
   // An ISO instant.
