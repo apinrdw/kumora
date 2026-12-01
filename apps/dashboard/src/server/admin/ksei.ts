@@ -97,8 +97,10 @@ export const kseiArchivePage = Effect.fn("kseiArchivePage")(function* (
       id: withFinds.id,
       finishedAt: withFinds.finishedAt,
     },
-    // The last deep run to end, which can have failed before its finds.
+    // The last deep run to end, which can have failed before its finds, with
+    // no finishedAt when it died unrecorded.
     lastDeepEnd: ended && {
+      startedAt: ended.startedAt,
       finishedAt: ended.finishedAt,
       outcome: ended.outcome,
     },

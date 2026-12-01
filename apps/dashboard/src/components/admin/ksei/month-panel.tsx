@@ -8,6 +8,7 @@ import {
   ParseLagDetails,
   shortSha,
 } from "@/components/admin/archive/parse-coverage-card"
+import { BoundedRows } from "@/components/k/bounded-rows"
 import { byteSize, datedTime } from "@/lib/format"
 import type { ParseCoverageMonth } from "@/server/holdings/parse-coverage"
 import type {
@@ -23,7 +24,7 @@ import { MONTH_STATE, monthName } from "./wall-marks"
 /** The latest Deep backfill that ended with its finds. */
 export type DeepBackfill = { readonly finishedAt: string | null } | undefined
 
-function Data({ children }: { children: ReactNode }) {
+function DataFace({ children }: { children: ReactNode }) {
   return (
     <span className="font-data text-xs [overflow-wrap:anywhere]">
       {children}
@@ -54,7 +55,7 @@ function ParseDetails(month: ParseCoverageMonth) {
       ) : (
         <>
           <Detail label="Parsed from">
-            <Data>{Effect.runSync(shortSha(parsed.sha256))}</Data>
+            <DataFace>{Effect.runSync(shortSha(parsed.sha256))}</DataFace>
           </Detail>
           <Detail label="Parser version">
             <span className="num">{parsed.parserVersion}</span>
@@ -84,21 +85,25 @@ function Versions({
   const [{ date: newest }] = versions
   return (
     <ul aria-label={`${label} versions`} className="flex flex-col gap-1">
-      {versions.map(({ date, sha256, archivedAt, bytes }) => (
-        <li
-          key={`${date} ${sha256}`}
-          className="flex flex-wrap items-baseline gap-x-2"
-        >
-          <span className="num">{Effect.runSync(datedTime(archivedAt))}</span>
-          <Data>{Effect.runSync(shortSha(sha256))}</Data>
-          <span className="num text-secondary-text">
-            {Effect.runSync(byteSize(bytes))}
-          </span>
-          {date !== newest && (
-            <span className="num text-secondary-text">period end {date}</span>
-          )}
-        </li>
-      ))}
+      {/* Decision: a page renders a list of stored rows through BoundedRows
+          (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md) */}
+      <BoundedRows rows={versions}>
+        {({ date, sha256, archivedAt, bytes }) => (
+          <li
+            key={`${date} ${sha256}`}
+            className="flex flex-wrap items-baseline gap-x-2"
+          >
+            <span className="num">{Effect.runSync(datedTime(archivedAt))}</span>
+            <DataFace>{Effect.runSync(shortSha(sha256))}</DataFace>
+            <span className="num text-secondary-text">
+              {Effect.runSync(byteSize(bytes))}
+            </span>
+            {date !== newest && (
+              <span className="num text-secondary-text">period end {date}</span>
+            )}
+          </li>
+        )}
+      </BoundedRows>
     </ul>
   )
 }
@@ -116,14 +121,24 @@ function HeldDetails({
         <Versions label={label} versions={versions} />
       </Detail>
       <Detail label="Archive key">
-        <Data>{versions[0].key}</Data>
+        <DataFace>{versions[0].key}</DataFace>
       </Detail>
       {parse !== null && <ParseDetails {...parse} />}
     </DetailList>
   )
 }
 
-function NotArchivedYet({ deadline }: { deadline: string }) {
+function NotArchivedYet({
+  deadline,
+  runsSchedule,
+}: {
+  deadline: string
+  runsSchedule: boolean
+}) {
+  if (!runsSchedule)
+    return (
+      <p>This stage runs no schedule. Run now stores it if KSEI lists it.</p>
+    )
   return (
     <p>
       Due by the archive run at{" "}
@@ -142,66 +157,96 @@ function Late({ deadline }: { deadline: string }) {
   )
 }
 
-function NotFound({ deep }: { deep: DeepBackfill }) {
+// Names `deep` by its end: a later one can have failed before its finds.
+function DeepNamed({ deep }: { deep: DeepBackfill }) {
   const ended = deep?.finishedAt
   return (
-    <p>
-      The Deep backfill
+    <>
+      Deep backfill
       {ended && (
         <>
           {" "}
           that ended{" "}
           <span className="num">{Effect.runSync(datedTime(ended))}</span>
         </>
-      )}{" "}
-      looked for it, and KSEI had no file.
+      )}
+    </>
+  )
+}
+
+function NotFound({ deep }: { deep: DeepBackfill }) {
+  return (
+    <p>
+      The <DeepNamed deep={deep} /> looked for it, and KSEI had no file.
     </p>
   )
 }
 
 function NeverLookedFor({
-  probeFailure,
+  probe,
   deep,
 }: {
-  probeFailure: string | null
+  probe: Extract<AbsentMonth, { state: "never-looked-for" }>["probe"]
   deep: DeepBackfill
 }) {
-  if (probeFailure === null)
+  // One that failed before its finds can have looked, and recorded nothing.
+  if (deep === undefined)
     return (
       <p>
-        KSEI no longer lists it, and{" "}
-        {deep === undefined
-          ? "no Deep backfill has looked for it."
-          : "the last Deep backfill didn't look for it."}
+        KSEI no longer lists it, and no Deep backfill has recorded looking for
+        it.
       </p>
     )
-  return (
-    <>
-      <p>The last Deep backfill&apos;s probe of its year failed:</p>
-      <p className="mt-1">
-        <Data>{probeFailure}</Data>
-      </p>
-    </>
-  )
+  const named = <DeepNamed deep={deep} />
+  if (probe === null)
+    return (
+      <p>KSEI no longer lists it, and the {named} didn&apos;t probe for it.</p>
+    )
+  switch (probe.outcome) {
+    case "failed":
+      return (
+        <>
+          <p>The {named} couldn&apos;t probe its year:</p>
+          <p className="mt-1">
+            <DataFace>{probe.message}</DataFace>
+          </p>
+        </>
+      )
+    case "not-stored":
+      return (
+        <>
+          <p>The {named} couldn&apos;t store its file:</p>
+          <p className="mt-1">
+            <DataFace>{probe.filename}</DataFace>
+          </p>
+        </>
+      )
+    case "nothing-stored":
+      return <p>The {named} looked for it and stored no file.</p>
+  }
 }
 
 // Why the archive lacks the month.
 function AbsentDetails({
   month,
   deep,
+  runsSchedule,
 }: {
   month: AbsentMonth
   deep: DeepBackfill
+  runsSchedule: boolean
 }) {
   switch (month.state) {
     case "not-archived-yet":
-      return <NotArchivedYet deadline={month.deadline} />
+      return (
+        <NotArchivedYet deadline={month.deadline} runsSchedule={runsSchedule} />
+      )
     case "late":
       return <Late deadline={month.deadline} />
     case "not-found":
       return <NotFound deep={deep} />
     case "never-looked-for":
-      return <NeverLookedFor probeFailure={month.probeFailure} deep={deep} />
+      return <NeverLookedFor probe={month.probe} deep={deep} />
   }
 }
 
@@ -209,10 +254,12 @@ function KindMonth({
   kind,
   month,
   deep,
+  runsSchedule,
 }: {
   kind: KseiReportKind
   month: KseiMonth
   deep: DeepBackfill
+  runsSchedule: boolean
 }) {
   const id = useId()
   const { label, className, Icon } = MONTH_STATE[month.state]
@@ -243,7 +290,11 @@ function KindMonth({
         <HeldDetails label={KIND_LABEL[kind]} month={month} />
       ) : (
         <div className="text-secondary-text text-pretty">
-          <AbsentDetails month={month} deep={deep} />
+          <AbsentDetails
+            month={month}
+            deep={deep}
+            runsSchedule={runsSchedule}
+          />
         </div>
       )}
     </section>
@@ -253,9 +304,12 @@ function KindMonth({
 export function MonthPanel({
   month,
   deep,
+  runsSchedule,
 }: {
   month: CoverageMonth
   deep: DeepBackfill
+  // Whether this stage runs the schedule.
+  runsSchedule: boolean
 }) {
   const id = useId()
   const ends = Effect.runSync(periodEnds(month))
@@ -278,6 +332,7 @@ export function MonthPanel({
             kind={kind}
             month={month.kinds[kind]}
             deep={deep}
+            runsSchedule={runsSchedule}
           />
         ))}
       </div>

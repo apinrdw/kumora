@@ -7,6 +7,7 @@ import {
   KseiArchiveHolds,
   MonthsWall,
 } from "@/components/admin/ksei/months-wall"
+import { ROWS_SHOWN } from "@/components/k/bounded-rows"
 import { RunId } from "@/server/archive/run"
 import type { ParseCoverageMonth } from "@/server/holdings/parse-coverage"
 import type {
@@ -16,7 +17,7 @@ import type {
   KseiMonth,
 } from "@/server/ksei/coverage"
 
-import { mountAt } from "../../../support/render-at.tsx"
+import { mountAt, renderAt } from "../../../support/render-at.tsx"
 
 // The server function, which a browser calls over HTTP.
 const { start } = vi.hoisted(() => ({
@@ -40,7 +41,12 @@ const sha = (digit: string) => digit.repeat(64)
 const STATISTICS = "securities-statistics"
 const HOLDINGS = "securities-holdings"
 
-const NEVER: AbsentMonth = { state: "never-looked-for", probeFailure: null }
+const NEVER: AbsentMonth = { state: "never-looked-for", probe: null }
+
+// Never looked for, its probe's outcome as given.
+const probed = (
+  probe: Extract<AbsentMonth, { state: "never-looked-for" }>["probe"]
+): AbsentMonth => ({ state: "never-looked-for", probe })
 
 const version = (
   kind: string,
@@ -127,6 +133,7 @@ const show = (props: Partial<WallProps> = {}) => {
     deep: undefined,
     deepEnd: undefined,
     inProgress: false,
+    runsSchedule: true,
     ...props,
   }
   function Page() {
@@ -285,6 +292,7 @@ describe("the months wall", () => {
         deep: undefined,
         deepEnd: undefined,
         inProgress: false,
+        runsSchedule: true,
       })
     )
     expect(selected()).toEqual(["March 2025"])
@@ -432,9 +440,13 @@ describe("the month panel", () => {
           { state: "not-archived-yet", deadline: "2026-11-07T03:00:00.000Z" },
           { state: "not-found" },
         ],
-        "2025-08": [
-          { state: "never-looked-for", probeFailure: "timed out" },
-          NEVER,
+        "2025-08": [probed({ outcome: "failed", message: "timed out" }), NEVER],
+        "2025-07": [
+          probed({
+            outcome: "not-stored",
+            filename: "StatisEfek20250731.txt.zip",
+          }),
+          probed({ outcome: "nothing-stored" }),
         ],
       }),
       deep: { finishedAt: "2026-11-14T03:42:00.000Z" },
@@ -448,9 +460,29 @@ describe("the month panel", () => {
     })
     await press("August 2025")
     expect(panel().kinds).toEqual([
-      "Securities statisticsNever looked forThe last Deep backfill's probe of its year failed:timed out",
-      "Securities holdingsNever looked forKSEI no longer lists it, and the last Deep backfill didn't look for it.",
+      "Securities statisticsNever looked forThe Deep backfill that ended Nov 14, 2026, 10:42 WIB couldn't probe its year:timed out",
+      "Securities holdingsNever looked forKSEI no longer lists it, and the Deep backfill that ended Nov 14, 2026, 10:42 WIB didn't probe for it.",
     ])
+    await press("July 2025")
+    expect(panel().kinds).toEqual([
+      "Securities statisticsNever looked forThe Deep backfill that ended Nov 14, 2026, 10:42 WIB couldn't store its file:StatisEfek20250731.txt.zip",
+      "Securities holdingsNever looked forThe Deep backfill that ended Nov 14, 2026, 10:42 WIB looked for it and stored no file.",
+    ])
+  })
+
+  test("names no archive run as a deadline on a stage that runs no schedule", async () => {
+    await show({
+      coverage: coverage({
+        "2026-10": [
+          { state: "not-archived-yet", deadline: "2026-11-07T03:00:00.000Z" },
+          held("2026-10-30"),
+        ],
+      }),
+      runsSchedule: false,
+    })
+    expect(panel().kinds[0]).toBe(
+      "Securities statisticsNot archived yetThis stage runs no schedule. Run now stores it if KSEI lists it."
+    )
   })
 
   test("gives a late month's deadline and why it is late", async () => {
@@ -475,8 +507,39 @@ describe("the month panel", () => {
 
   test("says no Deep backfill has looked before any", async () => {
     await show()
-    expect(panel().kinds[0]).toContain("no Deep backfill has looked for it.")
+    expect(panel().kinds[0]).toContain(
+      "no Deep backfill has recorded looking for it."
+    )
   })
+})
+
+test("server-renders at most the bound of a month's versions", async () => {
+  const [newest] = held("2026-10-30").versions
+  const html = await renderAt("/", () => (
+    <MonthsWall
+      coverage={coverage({
+        "2026-10": [
+          {
+            ...held("2026-10-30"),
+            versions: [
+              newest,
+              ...Array.from({ length: ROWS_SHOWN }, (_, n) => ({
+                ...newest,
+                sha256: String(n).padStart(64, "0"),
+              })),
+            ],
+          },
+          NEVER,
+        ],
+      })}
+      deep={undefined}
+      deepEnd={undefined}
+      inProgress={false}
+      runsSchedule
+    />
+  ))
+  const list = html.split('aria-label="Securities statistics versions"')[1]
+  expect(list?.split("</ul>")[0]?.match(/<li/g)).toHaveLength(ROWS_SHOWN)
 })
 
 describe("under the wall", () => {
@@ -509,19 +572,37 @@ describe("under the wall", () => {
 
   test("says how the last Deep backfill ended, or that none has run", async () => {
     await show({
-      deepEnd: { finishedAt: "2026-11-14T03:42:00.000Z", outcome: "partial" },
+      deepEnd: {
+        startedAt: "2026-11-14T03:02:00.000Z",
+        finishedAt: "2026-11-14T03:42:00.000Z",
+        outcome: "partial",
+      },
     })
     expect(container.textContent).toContain(
       "Last Deep backfill ended Nov 14, 2026, 10:42 WIBPartial"
     )
+    const without: WallProps = {
+      coverage: coverage(),
+      deep: undefined,
+      deepEnd: undefined,
+      inProgress: false,
+      runsSchedule: true,
+    }
+    // It died unrecorded.
     await act<void>(() =>
       refresh({
-        coverage: coverage(),
-        deep: undefined,
-        deepEnd: undefined,
-        inProgress: false,
+        ...without,
+        deepEnd: {
+          startedAt: "2026-11-14T03:02:00.000Z",
+          finishedAt: null,
+          outcome: "failed",
+        },
       })
     )
+    expect(container.textContent).toContain(
+      "Last Deep backfill started Nov 14, 2026, 10:02 WIBFailed"
+    )
+    await act<void>(() => refresh(without))
     expect(container.textContent).toContain("No Deep backfill has run yet.")
   })
 

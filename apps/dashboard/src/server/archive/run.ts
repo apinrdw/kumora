@@ -166,7 +166,7 @@ export type RunKind =
 // A kind's readers past retention, by trigger: each takes or passes over a
 // run of its trigger, for a read of the newest run taken, however old: the
 // trigger's (latestRunWhereRead, runs.ts) or every trigger's (lastRecordedRead,
-// runs.ts; lastDoneStatement, run-rows.ts). Keyed by trigger, so a trigger has
+// runs.ts; lastDoneStatement, run-rows.ts; kseiListsRead, ../ksei/runs.ts). Keyed by trigger, so a trigger has
 // at most one: the cutover import keeps a reader's progress by its trigger
 // (run-import.ts).
 export type ReadersPastRetention<Trigger extends string, RunRecord> = {

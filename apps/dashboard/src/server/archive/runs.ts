@@ -73,7 +73,7 @@ const judgeLatest = <
 
 // `result` as an admin page shows it, judged against its Workflow instance's
 // status, which only a record that still says running needs.
-const judged = <RunRecord extends RunBase>(result: RunRecord) =>
+export const judged = <RunRecord extends RunBase>(result: RunRecord) =>
   Effect.gen(function* () {
     const instance =
       result.outcome === "running"

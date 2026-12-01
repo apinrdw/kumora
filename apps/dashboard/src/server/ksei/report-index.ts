@@ -32,7 +32,9 @@ export type KseiVersion = typeof KseiVersion.Type
 
 // Every version, newest first: by period end, then in the order a parse run
 // picks by (`newestVersions`, ../archive/report-index.ts). A file with
-// several records is one version.
+// several records is one version. Each is a file and a record of reports/, so
+// about MAX_LISTED_OBJECTS / 2 at most (../archive/bucket.ts): a run that
+// lists more stores none.
 const versions = {
   kinds: [],
   statements: [

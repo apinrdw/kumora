@@ -82,6 +82,7 @@ function KseiPage() {
             deep={archive.lastDeepRun}
             deepEnd={archive.lastDeepEnd}
             inProgress={archive.lastRun?.inProgress ?? false}
+            runsSchedule={status.schedule !== null}
           />
         </div>
         <KseiDayLog

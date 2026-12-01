@@ -460,7 +460,7 @@ The months KSEI's lists cover: the 36 ending at the last calendar month that has
 _Avoid_: Window, listed years
 
 **KSEI coverage**:
-Each KSEI report kind's months from November 2018, and whether the KSEI archive holds each: **held**, **not archived yet** (absent, in the KSEI listing range, not late), **late** (a late KSEI report), **not found** (older than the range, and the latest Deep backfill that ended with its finds looked and KSEI had no file) or **never looked for** (older than the range, and it didn't look). The running month is in it only once held.
+Each KSEI report kind's months from November 2018, and whether the KSEI archive holds each: **held**, **not archived yet** (absent, in the KSEI listing range, not late), **late** (a late KSEI report), **not found** (older than the range, and the latest Deep backfill that ended with its finds looked and KSEI had no file) or **never looked for** (older than the range, and that Deep backfill neither stored it nor learned that KSEI had no file: it didn't probe for it, its probe failed, or it couldn't store the file). The running month is in it only once held.
 _Avoid_: Parse coverage, which is how far held months are parsed; gap for all four
 
 **Late KSEI report**:
@@ -468,7 +468,7 @@ A KSEI report in the KSEI listing range that the KSEI archive lacks after its de
 _Avoid_: Overdue, missing, delayed (a freshness state)
 
 **KSEI archive status**:
-What the KSEI archive as a whole asks of an admin. **Current**: no report is late and every held Securities holdings report is parsed. **Waiting**: the next run is expected to settle what is left, a stale or not yet parsed month or a run in progress. **Needs attention**: the last finished KSEI archive run (a Deep backfill included) or KSEI parse run failed or was partial, a scheduled run of either didn't start, or a report is late. Needs attention outranks waiting. Months not found or never looked for don't change it.
+What the KSEI archive as a whole asks of an admin. **Current**: no report is late and every held Securities holdings report is parsed. **Waiting**: the next run is expected to settle what is left, a stale or not yet parsed month or a run in progress. **Needs attention**: the last finished KSEI archive run (a Deep backfill included) or KSEI parse run failed or was partial, a scheduled run of either didn't start, or a report is late. Needs attention outranks waiting. Months not found or never looked for don't change it. An archive that holds no report has no status: **Nothing archived** stands in its place.
 _Avoid_: Archive status, which is the shareholding archive's; health
 
 **Run**:

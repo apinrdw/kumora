@@ -111,7 +111,7 @@ const held = (state: HeldMonth["state"]): HeldMonth => ({
 })
 
 const NOT_FOUND: AbsentMonth = { state: "not-found" }
-const NEVER: AbsentMonth = { state: "never-looked-for", probeFailure: null }
+const NEVER: AbsentMonth = { state: "never-looked-for", probe: null }
 const NOT_YET: AbsentMonth = {
   state: "not-archived-yet",
   deadline: "2026-12-07T03:00:00.000Z",

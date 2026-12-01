@@ -164,16 +164,22 @@ function Counts({ coverage }: { coverage: KseiCoverage }) {
 
 /** The last Deep backfill to end. */
 type DeepEnd =
-  | { readonly finishedAt: string | null; readonly outcome: RunOutcome }
+  | {
+      readonly startedAt: string
+      // Null when it died unrecorded.
+      readonly finishedAt: string | null
+      readonly outcome: RunOutcome
+    }
   | undefined
 
 function LastDeepBackfill({ end }: { end: DeepEnd }) {
   if (end === undefined) return <p>No Deep backfill has run yet.</p>
   return (
     <p className="flex flex-wrap items-center gap-x-2">
-      Last Deep backfill
-      {end.finishedAt !== null &&
-        ` ended ${Effect.runSync(datedTime(end.finishedAt))}`}
+      Last Deep backfill{" "}
+      {end.finishedAt === null
+        ? `started ${Effect.runSync(datedTime(end.startedAt))}`
+        : `ended ${Effect.runSync(datedTime(end.finishedAt))}`}
       <RunStatus outcome={end.outcome} />
     </p>
   )
@@ -184,12 +190,15 @@ export function MonthsWall({
   deep,
   deepEnd,
   inProgress,
+  runsSchedule,
 }: {
   coverage: KseiCoverage
   deep: DeepBackfill
   deepEnd: DeepEnd
   // Whether a KSEI archive run is in progress.
   inProgress: boolean
+  // Whether this stage runs the schedule.
+  runsSchedule: boolean
 }) {
   const id = useId()
   // By month, so a refresh keeps it.
@@ -219,7 +228,9 @@ export function MonthsWall({
           />
         </div>
         <div className="min-w-0 border-t border-border @4xl:border-t-0 @4xl:border-l">
-          {month && <MonthPanel month={month} deep={deep} />}
+          {month && (
+            <MonthPanel month={month} deep={deep} runsSchedule={runsSchedule} />
+          )}
         </div>
       </div>
       <div className="border-t border-border px-4 py-3">

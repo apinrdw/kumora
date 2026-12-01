@@ -95,11 +95,11 @@ const COVERAGE: KseiCoverage = {
         kinds: {
           "securities-statistics": {
             state: "never-looked-for",
-            probeFailure: null,
+            probe: null,
           },
           "securities-holdings": {
             state: "never-looked-for",
-            probeFailure: null,
+            probe: null,
           },
         },
       })),
