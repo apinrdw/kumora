@@ -401,9 +401,25 @@ _Avoid_: Archive run, which is the shareholding archive's; backfill run; sync, s
 The disclosures IDX published on one Jakarta date. A day more than 7 days old is **complete** once every disclosure, version and attachment IDX listed for it is stored or unavailable; runs never list it again.
 _Avoid_: Complete, which is a day's broker codes; covered day
 
+**Recent day**:
+Today's disclosure day and each of the 6 before it. Every run lists them again, so a recent day is never complete and is not incomplete either.
+_Avoid_: Open day, incomplete (which an older day is)
+
 **Unavailable attachment**:
-An attachment IDX lists that no run could download for 7 days. It is recorded as such and no longer retried.
+An attachment IDX lists that no run could download for 7 days. It is recorded as such and no run tries it again; an admin can, and once stored it is unavailable no more.
 _Avoid_: Missing file, dead link
+
+**Stuck**:
+Said of an attachment that could not be downloaded or stored, or of an older disclosure day that could not be listed, for 24 hours while runs still retry it. Only failed downloads make an attachment unavailable; one the dashboard's own storage refuses stays stuck.
+_Avoid_: Failing (which may be minutes old), late
+
+**Backfill**:
+The disclosure days older than the recent ones that aren't complete yet, back to IDX's first. It is done when none is left.
+_Avoid_: Backlog, history sync
+
+**Disclosure status**:
+What the disclosure archive as a whole asks of an admin. **Current**: the recent days have nothing waiting and the backfill is done. **Waiting**: the next runs are expected to settle what is left. **Needs attention**: no run has read IDX's lists for an hour (off Production, the last finished run failed), something is stuck, an attachment became unavailable in the last 7 days, or the last finished run skipped a listing entry. Needs attention outranks waiting; a run in progress changes nothing.
+_Avoid_: Archive status, which is the shareholding archive's; health
 
 ### KSEI
 
