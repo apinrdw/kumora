@@ -67,9 +67,11 @@ const summary = (result: ArchiveRunResult): RunSummary => ({
   id: result.id,
   trigger: result.trigger,
   startedAt: result.startedAt,
+  finishedAt: result.finishedAt,
   outcome: result.outcome,
   reportsAdded: result.reportsAdded,
   newVersions: result.newVersions,
+  notStoredCount: result.notStored.length,
 })
 
 const provideRuns = ({ layer }: Stores) => Effect.provide(layer)
@@ -119,11 +121,10 @@ describe("the recent archive runs", () => {
       "2026-11-13T06:00:00.000Z",
       "failed"
     )
-    const admin = run(
-      "admin-1794561544000",
-      "2026-11-13T09:19:04.000Z",
-      "partial"
-    )
+    const admin = {
+      ...run("admin-1794561544000", "2026-11-13T09:19:04.000Z", "partial"),
+      notStored: ["https://www.idx.co.id/a.xlsx", "https://www.idx.co.id/b"],
+    }
     const edge = run(
       "cron-2026-10-15T15",
       new Date(NOW - 30 * DAY + 60_000).toISOString()

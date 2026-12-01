@@ -459,6 +459,10 @@ _Avoid_: History run, full sync
 One pass of an archive (an archive run, a KSEI archive run or a disclosure run) or one parse run (a classification parse run, an investor-type parse run, an above-1% parse run, an above-5% parse run or a KSEI parse run). What they share (a run id, its outcome, one run of each in progress at a time) is said of a run. Every run is recorded in ArchiveDb, and starting one claims it there: of two starts of one kind at once, one starts the run and the other is refused.
 _Avoid_: Archive run for both, which is IDX's; job
 
+**Day log**:
+The runs of one archive and its parse runs over the past 30 days, by WIB day, newest first. Today shows in full. An earlier day folds its **quiet runs**, which were complete and recorded no count above 0.
+_Avoid_: Recent runs (an archive run's alone), history
+
 ### Holdings
 
 **Parsed holdings**:

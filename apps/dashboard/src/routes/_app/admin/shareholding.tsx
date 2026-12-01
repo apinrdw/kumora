@@ -6,12 +6,12 @@ import {
   ReportKindsTable,
   type ReportKindRowProps,
 } from "@/components/admin/archive/report-kinds-table"
-import { RecentRunsCard } from "@/components/admin/shareholding/archive-history"
 import {
   ArchiveHolds,
   NextRuns,
 } from "@/components/admin/shareholding/archive-lines"
 import { OtherJobs } from "@/components/admin/shareholding/other-jobs"
+import { ShareholdingDayLog } from "@/components/admin/shareholding/run-log"
 import { sectorTableFn } from "@/server/admin/sectors.functions"
 import {
   parseAbove1NowFn,
@@ -110,7 +110,7 @@ function ShareholdingPage() {
         nextParseRun={archive.nextParseRun}
         nextSectorRun={archive.nextSectorRun}
       />
-      <RecentRunsCard runs={archive.recentRuns} />
+      <ShareholdingDayLog runs={archive.recentRuns} now={now} />
       <ArchiveHolds totals={totals} />
     </div>
   )

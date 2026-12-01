@@ -150,6 +150,37 @@ const RELOADED: ReadonlyArray<ReportKindRowProps> = [
   },
 ]
 
+// A daily kind of 8 months, each parsed but its first, which failed.
+const LONG: ReportKindRowProps = {
+  grid: {
+    title: "Holders of 8 months",
+    layout: "day",
+    parseCoverage: Array.from({ length: 8 }, (_, i) => ({
+      month: `2026-0${i + 1}`,
+      days: [cell(`2026-0${i + 1}-01`, i === 0 ? "failed" : "parsed")],
+    })),
+  },
+  held: { dates: 8, newest: "2026-08-01" },
+  lastParseRun: ran({}),
+  parseNow,
+}
+
+// A monthly kind's two years, newest first as the page gives them.
+const YEARS: ReportKindRowProps = {
+  grid: {
+    title: "Holders of 2 years",
+    layout: "month",
+    newestFirst: true,
+    parseCoverage: [
+      { year: 2025, months: [cell("2025-01-31")] },
+      { year: 2026, months: [cell("2026-01-30")] },
+    ],
+  },
+  held: { dates: 2, newest: "2026-01-30" },
+  lastParseRun: ran({}),
+  parseNow,
+}
+
 let root: Root
 let container: HTMLElement
 
@@ -161,6 +192,8 @@ function Page() {
     MONTHLY,
     EMPTY,
     FAILED,
+    LONG,
+    YEARS,
   ])
   return (
     <>
@@ -308,4 +341,21 @@ test("an open row and its selected cell survive a reload of the page's data", as
       '[aria-label="Holders above 1% month detail"]'
     )?.textContent
   ).toContain("2026-09-30 Parsed")
+})
+
+test("a row's grid starts with the newest, and a daily one folds old parsed months", async () => {
+  const headers = (name: string) =>
+    [
+      ...row(name).querySelectorAll(
+        `[aria-label="${name} parse coverage"] tbody th`
+      ),
+    ].map((each) => each.textContent)
+  await press(trigger(LONG.grid.title))
+  await press(trigger(YEARS.grid.title))
+  expect(headers(YEARS.grid.title)).toEqual(["2026", "2025"])
+  expect(headers(LONG.grid.title)).toEqual(
+    ["Aug", "Jul", "Jun", "May", "Apr", "Mar", "Jan"].map((m) => `${m} 2026`)
+  )
+  await press(button(row(LONG.grid.title), "Show earlier months (1)"))
+  expect(headers(LONG.grid.title)).toContain("Feb 2026")
 })

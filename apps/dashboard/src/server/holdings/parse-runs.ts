@@ -13,6 +13,7 @@ import { type Context, DateTime, Effect } from "effect"
 import type { ArchiveDb } from "../archive/archive-db.ts"
 import type { ArchiveBucket } from "../archive/bucket.ts"
 import { failingRun } from "../archive/failing-run.ts"
+import { recentRunsRead } from "../archive/history.ts"
 import {
   type ArchiveSource,
   dailyRunIdAt,
@@ -111,6 +112,7 @@ export const parseRunsOf = <Self, Coverage>(kind: {
     runIdAt: dailyRunIdAt,
     result: ParseRunResult,
     summary: ParseRunSummary,
+    summaryCounts: { parseFailureCount: "parseFailures" },
     readersPastRetention: FINISHED,
     running: runningParseResult,
   } satisfies ArchiveSource<ParseTrigger, ParseRunSummary, ParseRunResult>
@@ -220,6 +222,14 @@ export const parseRunsOf = <Self, Coverage>(kind: {
     last: {
       ...lastRun,
       read: (rows: ReadonlyArray<Rows>) => onWorkflow(lastRun.read(rows)),
+    },
+    // The runs started in the 30 days to `now`, newest first.
+    recent: (now: DateTime.Utc) => {
+      const recent = recentRunsRead(source, now)
+      return {
+        ...recent,
+        read: (rows: ReadonlyArray<Rows>) => onWorkflow(recent.read(rows)),
+      }
     },
     start: (id: RunId, trigger: ParseTrigger) =>
       onWorkflow(startRunOf(source, id, trigger)),
