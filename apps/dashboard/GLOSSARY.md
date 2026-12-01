@@ -504,8 +504,12 @@ The same pass for holders-above-5% reports, parsed into above-5% holders, one tr
 _Avoid_: Daily parse run; archive run
 
 **Register-report parse run**:
-One pass that reads each register report in the disclosure archive that the parser's version hasn't read, newest first, into its beneficial owners. The schedule starts one each day with the other parse runs. A report that can't be read fails alone, keeps its earlier rows and is read again only by a new parser version. It ends **complete**, **partial** (some reports failed, or their stores couldn't be reached) or **failed**.
+One pass that reads each register report in the disclosure archive that the parser's version hasn't read, newest first, into its beneficial owners. The schedule starts one each day with the other parse runs, and an admin can start one when none is in progress. A report that can't be read fails alone, keeps its earlier rows and is read again only by a new parser version. It ends **complete**, **partial** (some reports failed, or their stores couldn't be reached) or **failed**.
 _Avoid_: Disclosure run, which stores disclosures; LBRE run
+
+**Register-report coverage**:
+For each period, the companies whose register report is **parsed**, **failed** or **missing**. Of a company's several reports of a period, the last published counts. Missing is a stock in the period's investor-classification report with no register report read, whether it wasn't filed, isn't archived or waits for a run, and isn't known until that report is parsed. A failed report whose period couldn't be read counts in the month before its publish day's.
+_Avoid_: Parse coverage, which is of a kind's archived months
 
 **KSEI parse run**:
 One pass that parses each Securities holdings report in the KSEI archive whose newest version, or the parser's version, hasn't been parsed into KSEI holdings, from November 2018 on. The schedule starts one each day, an hour after the KSEI archive run, and an admin can start one when no KSEI parse run is in progress. A report that doesn't read exactly as expected is rejected whole and keeps the month's earlier holdings. It ends **complete**, **partial** (some months could not be parsed and wait for the next run) or **failed**.
