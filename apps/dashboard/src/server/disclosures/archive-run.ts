@@ -87,7 +87,8 @@ type StepServices = ArchiveBucket | ArchiveDb | HttpClient.HttpClient
 // ~200 disclosures waits ~500 attachments, so the budget stops a run after
 // two or three; the cap bounds a run's steps (at most RECENT_DAYS + 31 `list:`, 40
 // `files:`, a `not-stored:` each, and 4 more, against a Workflow's default 10,000) where days hold
-// nothing, as before IDX's first disclosure or on a holiday.
+// nothing, as before IDX's first disclosure or on a holiday. MAX_STUCK_DAYS
+// (stuck.ts) is sized for it and RECENT_DAYS: raise that with either.
 const MAX_BACKFILL_DAYS = 31
 
 // Attachments one `files:` step stores, FILE_CONCURRENCY at a time.

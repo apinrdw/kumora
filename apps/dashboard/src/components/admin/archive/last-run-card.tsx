@@ -33,8 +33,11 @@ import {
   RunStatus,
 } from "./archive-card"
 
-// The badge's words; Run now's refusal in server/admin/ksei.ts and
-// server/admin/shareholding.ts says the same.
+// The badge's words, and why the Disclosures page's Try again is disabled
+// (components/admin/disclosures/attachment.tsx). Run now's refusal says the
+// same in server/admin/ksei.ts, server/admin/shareholding.ts and
+// server/admin/disclosures.ts (`runInProgress`, which refuses a Try again
+// too).
 export const RUN_IN_PROGRESS = "A run is in progress"
 
 /** What a button asks before it starts a run. */

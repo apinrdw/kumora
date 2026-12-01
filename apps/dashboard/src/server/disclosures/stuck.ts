@@ -17,8 +17,9 @@ import { DISCLOSURE_RUNS, keptFrom } from "./runs.ts"
 const STUCK_AFTER = Duration.hours(24)
 
 // The most days with stuck attachments, and the most whose listing is stuck,
-// that a read answers, newest first. Runs list the 7 recent days, and take up
-// or name at most 31 older ones.
+// that a read answers, newest first. Runs list the RECENT_DAYS recent days
+// (disclosure-day.ts), and take up or name at most MAX_BACKFILL_DAYS older
+// ones (archive-run.ts): this stays above the two together.
 export const MAX_STUCK_DAYS = 50
 
 // The most stuck attachments a page names: of each day, and in all. Their
