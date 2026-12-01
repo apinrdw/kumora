@@ -5,6 +5,9 @@
 //   disclosures/<key>/files/<path>           an attachment, once per path
 //   runs/                                    never written: ArchiveDb holds
 //                                            the runs from the first
+//   staging/<id>                             an attachment over 8 MiB, until
+//                                            it is copied to its key
+//                                            (../archive/bucket.ts)
 //
 // `<key>` is the disclosure key, URI-encoded (it holds slashes), and
 // `<path>` the attachment's path on IDX's site without its leading slash.
@@ -62,10 +65,6 @@ export const disclosureKeyOf = Effect.fnUntraced(function* (
   return Schema.is(DisclosureKey)(key) ? key : undefined
 })
 
-// An attachment's URL on IDX's site, its `path` as `/StaticData/…/x.pdf`.
-export const attachmentUrl = (path: string) =>
-  Effect.succeed(`https://www.idx.id${path}`)
-
 const DISCLOSURES_PREFIX = "disclosures/"
 
 const disclosurePrefix = Effect.fnUntraced(function* (key: DisclosureKey) {
@@ -85,4 +84,11 @@ export const attachmentKey = Effect.fnUntraced(function* (
   path: string
 ) {
   return `${yield* disclosurePrefix(key)}files/${path.replace(/^\/+/, "")}`
+})
+
+// Where IDX serves the attachment at `path`: its path on www.idx.id, which a
+// run downloads and the admin page links to. The path is IDX's data, and one
+// without its leading slash would otherwise run on into the host name.
+export const attachmentUrl = Effect.fnUntraced(function* (path: string) {
+  return `https://www.idx.id${path.startsWith("/") ? "" : "/"}${path}`
 })

@@ -11,7 +11,8 @@ import {
 
 import { useLanding } from "./use-landing"
 
-/** The class of the page that PANES measures. */
+/** The class of the page that PANES measures, and the Disclosures page's
+ * columns. */
 export const PANES_PAGE = "@container/page"
 
 // 180rem: the left pane is past the width its tables stop stacking at, and

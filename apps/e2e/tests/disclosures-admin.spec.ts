@@ -4,12 +4,22 @@ import { expect, test } from "../support/test"
 
 import { ADMIN, DASHBOARD, MEMBER } from "../support/accounts"
 import {
+  emptyDisclosures,
+  seedAttachmentObject,
   seedDisclosureDay,
+  seedDisclosureHistory,
   seedDisclosureRun,
+  seedFailedDownloads,
   seedLatestDisclosureRun,
   type SeededDisclosureRun,
   seedUnavailableAttachment,
 } from "../support/disclosures"
+
+// In order, on one worker: the status is of the whole archive, which the other
+// tests seed days and runs into. Not serial, so a failure skips nothing.
+// Decision: tests, not files, run in parallel; a sequence uses a serial describe
+// (apps/e2e/docs/adr/0002-tests-not-files-are-the-unit-of-parallelism.md)
+test.describe.configure({ mode: "default" })
 
 const DISCLOSURES = `${DASHBOARD}/admin/disclosures`
 
@@ -56,19 +66,6 @@ const SKIPPED: SeededDisclosureRun = {
   ],
 }
 
-const UNLISTED: SeededDisclosureRun = {
-  ...COMPLETE,
-  id: "admin-1795662100000",
-  outcome: "partial",
-  unlistedDays: [
-    {
-      day: "2023-07-03",
-      message:
-        "IDX's disclosures of 2023-07-03 (id) answered 500 (https://www.idx.id/primary/ListedCompany/GetAnnouncement?pageSize=500)",
-    },
-  ],
-}
-
 const LISTING_ERROR =
   "IDX's disclosures of 2026-11-26 (id) answered 500 (https://www.idx.id/primary/ListedCompany/GetAnnouncement?pageSize=500)"
 
@@ -79,6 +76,15 @@ const FAILED: SeededDisclosureRun = {
   versionsAdded: 0,
   attachmentsStored: 0,
   error: LISTING_ERROR,
+}
+
+// What a run in progress has recorded.
+const RUNNING: Partial<SeededDisclosureRun> = {
+  finishedAt: null,
+  outcome: "running",
+  days: [],
+  versionsAdded: 0,
+  attachmentsStored: 0,
 }
 
 const DAY = 86_400_000
@@ -98,10 +104,46 @@ const runAgo = (
   }
 }
 
-const lastRunCard = (page: Page) =>
-  page.getByRole("region", { name: /Last disclosure run/ })
+const unavailableList = (page: Page) =>
+  page.getByRole("region", { name: "Unavailable attachments", exact: true })
 
-// A count on the card, by its label: the dt and dd pair in the counts' dl.
+// An unavailable attachment's row, once the list is opened.
+const unavailableRow = (page: Page, path: string) =>
+  unavailableList(page).getByRole("listitem").filter({ hasText: path })
+
+// A click before the page hydrates opens nothing: retried until it opens.
+const openUnavailable = async (page: Page) => {
+  const trigger = unavailableList(page).getByRole("button", {
+    name: /^Unavailable attachments/,
+  })
+  await expect(async () => {
+    if ((await trigger.getAttribute("aria-expanded")) !== "true")
+      await trigger.click()
+    await expect(trigger).toHaveAttribute("aria-expanded", "true", {
+      timeout: 1000,
+    })
+  }).toPass()
+}
+
+// The page's header: the status and why, Run now, the last and the next run.
+const header = (page: Page) =>
+  page
+    .getByRole("banner")
+    .or(page.locator("header"))
+    .filter({
+      has: page.getByRole("heading", { name: "Disclosures", level: 1 }),
+    })
+
+const attention = (page: Page) =>
+  page.getByRole("region", { name: "Needs attention", exact: true })
+
+// A problem's item, by its heading.
+const problem = (page: Page, title: string | RegExp) =>
+  attention(page)
+    .getByRole("listitem")
+    .filter({ has: page.getByRole("heading", { name: title, level: 3 }) })
+
+// A count on a detail, by its label: the dt and dd pair in the counts' dl.
 const stat = (card: Locator, label: string) =>
   card
     .locator("dl > div")
@@ -109,6 +151,38 @@ const stat = (card: Locator, label: string) =>
       has: card.page().getByRole("term").getByText(label, { exact: true }),
     })
     .getByRole("definition")
+
+// The WIB date `daysAgo` days before today, and how the page names it.
+const wibDate = (daysAgo: number) =>
+  new Date(Date.now() + 7 * 3_600_000 - daysAgo * DAY)
+    .toISOString()
+    .slice(0, 10)
+const dayName = (date: string) =>
+  new Date(date).toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  })
+const monthName = (date: string) => dayName(date).replace(/^\d+ /, "")
+
+// Neither the page nor anything in `card` scrolls sideways.
+const expectNoSidewaysScroll = async (page: Page, card: Locator) => {
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth
+    )
+  ).toBeLessThanOrEqual(0)
+  const overflowing = await card.evaluate((element) =>
+    [element, ...element.querySelectorAll("*")]
+      .filter(
+        ({ scrollWidth, clientWidth }) =>
+          clientWidth > 1 && scrollWidth > clientWidth
+      )
+      .map((each) => each.outerHTML.slice(0, 200))
+  )
+  expect(overflowing).toEqual([])
+}
 
 test.describe("a member", () => {
   test.use({ storageState: MEMBER.storageState })
@@ -127,197 +201,1083 @@ test.describe("a member", () => {
 test.describe.serial("an admin's Disclosures page", () => {
   test.use({ storageState: ADMIN.storageState })
 
-  test("a complete run shows its pill, times and counts", async ({ page }) => {
-    await seedLatestDisclosureRun(COMPLETE)
+  const recentDay = wibDate(2)
+
+  test("an empty archive says so, with one Run now", async ({ page }) => {
+    emptyDisclosures()
     await page.goto(DASHBOARD)
     await page.getByRole("link", { name: "Disclosures" }).click()
     await expect(page).toHaveURL(DISCLOSURES)
     await expect(page).toHaveTitle("Disclosures · KUMORA Terminal")
-    await expect(
-      page.getByRole("heading", { name: "Disclosures", level: 1 })
-    ).toBeVisible()
-    const card = lastRunCard(page)
-    await expect(card).toContainText("Complete")
-    await expect(card).toContainText("Started Nov 26, 10:00 WIB")
-    await expect(card).toContainText("took 4 min 30 s")
-    await expect(card).toContainText(COMPLETE.id)
-    await expect(stat(card, "Versions added")).toHaveText("380")
-    await expect(stat(card, "Attachments stored")).toHaveText("612")
-    await expect(stat(card, "Attachments waiting")).toHaveText("0")
-    await expect(card).toContainText(
-      /Production runs every 15 minutes\. Next: \w{3} \d{2}, \d{2}:(00|15|30|45) WIB\./
+    const top = header(page)
+    await expect(top).toContainText("Nothing archived")
+    await expect(top).toContainText(
+      "The first run stores the last 7 days, then works back to 3 July 2023. This stage runs no schedule."
     )
-    await expect(card.getByRole("button", { name: "Run now" })).toBeEnabled()
+    await expect(top).toContainText("No run yet")
+    await expect(page.getByRole("button", { name: /^Run now/ })).toHaveCount(1)
+    await expect(
+      top.getByRole("button", { name: "Run now", exact: true })
+    ).toBeEnabled()
+    await expect(attention(page)).toHaveCount(0)
   })
 
-  test("a partial run names the attachments it couldn't store", async ({
+  test("a current archive says why, and names its last run", async ({
     page,
   }) => {
-    await seedLatestDisclosureRun(PARTIAL)
+    seedDisclosureHistory(wibDate(0))
+    await seedLatestDisclosureRun(COMPLETE)
     await page.goto(DISCLOSURES)
-    const card = lastRunCard(page)
-    await expect(card).toContainText("Partial")
-    await expect(stat(card, "Attachments waiting")).toHaveText("1")
-    await expect(card).toContainText(
-      "1 attachment waits for the next run. Some could not be downloaded:"
+    const top = header(page)
+    await expect(top).toContainText("Current")
+    await expect(top).toContainText(
+      "Nothing waits in the last 7 days, and every older day is complete back to 3 July 2023. This stage runs no schedule."
     )
+    await expect(top).toContainText("Last run Nov 26, 10:00 WIB Complete")
+    // Only Production's schedule has a next one.
+    await expect(top).not.toContainText("Next run")
+    await expect(attention(page)).toHaveCount(0)
     await expect(
-      card.getByRole("list", { name: "Not stored" }).getByRole("listitem")
-    ).toHaveText([
-      `${PARTIAL.notStored[0]?.path} (20261126090000-B/3): IDX answered 503`,
-    ])
+      page.getByRole("region", { name: "Backfill", exact: true })
+    ).toHaveCount(0)
+    await expect(page.getByText("kept as published")).toHaveCount(0)
   })
 
-  test("a partial run names the listing entries it skipped", async ({
+  test("a partial run that only spent its budget is no problem", async ({
+    page,
+  }) => {
+    seedDisclosureDay(recentDay, { complete: false, stored: 1, waiting: 2 })
+    await seedLatestDisclosureRun({
+      ...PARTIAL,
+      attachmentsWaiting: 2,
+      notStored: [],
+    })
+    await page.goto(DISCLOSURES)
+    const top = header(page)
+    await expect(top).toContainText("Waiting")
+    await expect(top).toContainText("2 attachments wait in the last 7 days.")
+    await expect(top).toContainText("Partial, budget spent")
+    await expect(attention(page)).toHaveCount(0)
+  })
+
+  test("a partial run that skipped an entry says it needs a code change", async ({
     page,
   }) => {
     await seedLatestDisclosureRun(SKIPPED)
     await page.goto(DISCLOSURES)
-    const card = lastRunCard(page)
-    await expect(card).toContainText("Partial")
-    await expect(card).toContainText(
-      "1 listing entry was skipped. IDX listed them in a shape the archive can't key or download:"
-    )
-    await expect(card).not.toContainText("waits for the next run")
+    const top = header(page)
+    await expect(top).toContainText("Needs attention")
+    await expect(top).toContainText("The last run skipped 1 listing entry.")
+    const item = problem(page, "1 listing entry was skipped")
+    await expect(item).toContainText("it needs a code change")
     await expect(
-      card.getByRole("list", { name: "Skipped" }).getByRole("listitem")
+      item.getByRole("list", { name: "Skipped" }).getByRole("listitem")
     ).toHaveText(SKIPPED.skipped ?? [])
+    await expect(item.getByRole("button")).toHaveCount(0)
   })
 
-  test("a partial run names the older days it couldn't list", async ({
+  test("a failed run shows IDX's answer, with Run now, on a phone too", async ({
     page,
   }) => {
-    await seedLatestDisclosureRun(UNLISTED)
-    await page.goto(DISCLOSURES)
-    const card = lastRunCard(page)
-    await expect(card).toContainText("Partial")
-    await expect(card).toContainText(
-      "1 older day couldn't be listed. The next run lists it again:"
-    )
-    await expect(card).not.toContainText("waits for the next run")
-    await expect(
-      card.getByRole("list", { name: "Not listed" }).getByRole("listitem")
-    ).toHaveText([`2023-07-03: ${UNLISTED.unlistedDays[0]?.message}`])
-  })
-
-  test("a failed run shows IDX's answer", async ({ page }) => {
     await seedLatestDisclosureRun(FAILED)
+    await page.setViewportSize({ width: 390, height: 844 })
     await page.goto(DISCLOSURES)
-    await expect(lastRunCard(page)).toContainText("Failed")
-    await expect(lastRunCard(page).getByRole("alert")).toContainText(
-      `Run failed: ${LISTING_ERROR}`
-    )
+    await expect(header(page)).toContainText("The last run failed.")
+    const item = problem(page, "The last run failed")
+    await expect(item).toContainText(LISTING_ERROR)
+    await expect(item.getByRole("button", { name: /^Run now/ })).toBeEnabled()
+    await expectNoSidewaysScroll(page, attention(page))
+    const boxes = await attention(page)
+      .getByRole("button")
+      .or(header(page).getByRole("button"))
+      .evaluateAll((all) =>
+        all.map((each) => each.getBoundingClientRect().height)
+      )
+    expect(Math.min(...boxes)).toBeGreaterThanOrEqual(24)
   })
 
-  test("Run now is disabled while the latest run is running", async ({
+  test("a run in progress changes nothing, and refuses Run now", async ({
     page,
   }) => {
     // In progress only while its start is within START_WINDOW_MS: the Test
     // stage holds no Workflow instance for it.
-    await seedLatestDisclosureRun(
-      runAgo(0, {
-        finishedAt: null,
-        outcome: "running",
-        days: [],
-        versionsAdded: 0,
-        attachmentsStored: 0,
-      })
-    )
+    await seedLatestDisclosureRun(FAILED)
+    await seedLatestDisclosureRun(runAgo(0, RUNNING))
     await page.goto(DISCLOSURES)
-    const card = lastRunCard(page)
-    await expect(card).toContainText("Running")
-    await expect(card).toContainText("A run is in progress")
-    await expect(card.getByRole("button", { name: "Run now" })).toBeDisabled()
+    const top = header(page)
+    await expect(top).toContainText("Needs attention")
+    await expect(top).toContainText("The last run failed.")
+    await expect(top).toContainText("Run in progress for")
+    await expect(top).toContainText("Last run Nov 26, 10:00 WIB Failed")
+    await expect(top).toContainText("A run is in progress")
+    await expect(
+      top.getByRole("button", { name: "Run now", exact: true })
+    ).toBeDisabled()
+    await expect(
+      problem(page, "The last run failed").getByRole("button", {
+        name: /^Run now/,
+      })
+    ).toBeDisabled()
   })
-})
 
-test.describe("an admin's disclosure coverage", () => {
-  test.use({ storageState: ADMIN.storageState })
-
-  test("the coverage shows each day from IDX's first, and the earliest day held", async ({
+  test("the page follows a run to its end, with what is open left open", async ({
     page,
   }) => {
-    seedDisclosureDay("2023-07-03", { complete: true, stored: 2, waiting: 0 })
-    seedDisclosureDay("2023-07-04", { complete: false, stored: 1, waiting: 1 })
-
+    const running = runAgo(0, RUNNING)
+    await seedLatestDisclosureRun(running)
     await page.goto(DISCLOSURES)
+    const top = header(page)
+    const runNow = top.getByRole("button", { name: "Run now", exact: true })
+    await expect(top).toContainText("Run in progress for")
+    const days = page.getByRole("region", { name: "Last 7 days", exact: true })
+    const day = days.getByRole("button", {
+      name: new RegExp(`${dayName(recentDay)}:`),
+    })
+    const detail = days.getByRole("region", {
+      name: dayName(recentDay),
+      exact: true,
+    })
+    await expect(async () => {
+      if ((await day.getAttribute("aria-expanded")) !== "true")
+        await day.click()
+      await expect(detail).toContainText(/Waiting\s*2/, { timeout: 1000 })
+    }).toPass()
 
-    const card = page.getByRole("region", { name: "Coverage", exact: true })
-    await expect(card).toContainText("Holds disclosures from 2023-07-03.")
-    await expect(card).toContainText(
-      /1 day complete, 1 incomplete, \d+ not yet listed\./
+    const log = page.getByRole("region", { name: "Run log", exact: true })
+    const notComplete = log.getByRole("button", { name: "Not complete" })
+    await notComplete.click()
+    // The filter is a navigation, which the page's gate answers first: the
+    // rows are in place once it is pressed.
+    await expect(notComplete).toHaveAttribute("aria-pressed", "true")
+    const row = log
+      .getByRole("button")
+      .filter({ has: page.locator(`time[datetime="${running.startedAt}"]`) })
+    await row.press("Enter")
+    const opened = log.getByRole("region", {
+      name: `Disclosure run ${running.id} detail`,
+    })
+    const took = opened.getByText(/^Running for/)
+    const before = await took.textContent()
+    // Its time so far goes up as the page refreshes.
+    await expect(took).not.toHaveText(before ?? "", { timeout: 15_000 })
+    await expect(row).toBeFocused()
+    const place = await row.boundingBox()
+
+    // It ends quiet, and out of the filter.
+    seedDisclosureDay(recentDay, { complete: false, stored: 2, waiting: 1 })
+    await seedLatestDisclosureRun({
+      ...COMPLETE,
+      id: running.id,
+      startedAt: running.startedAt,
+      finishedAt: new Date(
+        Date.parse(running.startedAt) + 72_000
+      ).toISOString(),
+      versionsAdded: 0,
+      attachmentsStored: 0,
+    })
+    await expect(runNow).toBeEnabled({ timeout: 15_000 })
+    await expect(
+      page
+        .getByRole("status")
+        .filter({ hasText: "Disclosure run ended, complete: Nothing new." })
+    ).toHaveCount(1)
+    await expect(row).toContainText("Complete")
+    await expect(opened).toContainText(/Took\s*1 min 12 s/)
+    await expect(row).toBeFocused()
+    await expect(row).toBeInViewport()
+    // Under the reader's eyes, though the page above it grew or shrank.
+    const after = await row.boundingBox()
+    expect(Math.abs((after?.y ?? 0) - (place?.y ?? Number.NaN))).toBeLessThan(
+      40
     )
-    const table = card.getByRole("table", { name: "Disclosure coverage" })
-    const july = table
-      .getByRole("row")
-      .filter({
-        has: page.getByRole("rowheader", { name: "Jul 2023", exact: true }),
-      })
-      .getByRole("cell")
-    // Blank before IDX's first disclosure day, 3 July 2023.
-    await expect(july.nth(1)).toHaveText("")
-    await expect(july.nth(2)).toHaveText("Complete")
-    await expect(july.nth(3)).toHaveText("Incomplete")
-    await expect(july.nth(3)).toHaveAttribute(
-      "title",
-      "4 July 2023: Incomplete (1 attachment waits)"
+    await expect(notComplete).toHaveAttribute("aria-pressed", "true")
+    await expect(day).toHaveAttribute("aria-expanded", "true")
+    await expect(detail).toContainText(/Waiting\s*1/)
+    // As the next test finds it.
+    seedDisclosureDay(recentDay, { complete: false, stored: 1, waiting: 2 })
+  })
+
+  test("a stuck day is an item, and marked in the months and the last 7 days", async ({
+    page,
+  }) => {
+    await seedLatestDisclosureRun(COMPLETE)
+    seedFailedDownloads(
+      recentDay,
+      new Date(Date.now() - DAY - 60_000).toISOString()
     )
-    await expect(july.nth(4)).toHaveText("Not yet listed")
+    await page.goto(DISCLOSURES)
+    await expect(header(page)).toContainText("2 attachments are stuck.")
+    const item = problem(
+      page,
+      `2 attachments of ${dayName(recentDay)} are stuck`
+    )
+    await expect(item).toContainText(
+      /attachment becomes unavailable at its first failed download/
+    )
+    await expect(
+      item.getByRole("list", { name: "Stuck attachments" })
+    ).toContainText("/StaticData/e2e/1.pdf: IDX answered 404")
+    const row = page
+      .getByRole("region", { name: "Last 7 days", exact: true })
+      .getByRole("button", { name: new RegExp(`${dayName(recentDay)}: Stuck`) })
+    await expect(row).toHaveAccessibleName(/2 waiting, 2 stuck/)
+    await expect(row).toContainText("2 stuck")
+    await expect(
+      page
+        .getByRole("region", { name: "All days", exact: true })
+        .getByRole("button", { name: new RegExp(`^${monthName(recentDay)}:`) })
+        .locator("[data-state]")
+    ).toHaveAttribute("data-state", "stuck")
+  })
+
+  test("a newly unavailable attachment's item tries it again and goes", async ({
+    page,
+  }) => {
+    const disclosure = `${wibDate(8).replaceAll("-", "")}090000-E2E-NEWLY`
+    const path = "/StaticData/e2e/newly.pdf"
+    seedUnavailableAttachment(
+      disclosure,
+      path,
+      new Date(Date.now() - DAY).toISOString()
+    )
+    await seedAttachmentObject(disclosure, path)
+    await page.goto(DISCLOSURES)
+    const item = problem(
+      page,
+      `An attachment of ${dayName(wibDate(8))} became unavailable`
+    )
+    const again = item.getByRole("button", { name: "Try again" })
+    await expect(again).toBeEnabled()
+    await again.click()
+    await expect(
+      page.getByRole("status").filter({ hasText: `Stored ${path}.` })
+    ).toBeVisible()
+    await expect(item).toHaveCount(0)
+    await expect(
+      page.getByRole("heading", { name: "Disclosures", level: 1 })
+    ).toBeFocused()
+  })
+
+  // The other tests seed their own days into an archive not yet backfilled.
+  test.afterAll(emptyDisclosures)
+
+  test("Try again stores an unavailable attachment, which leaves the list", async ({
+    page,
+  }) => {
+    await seedLatestDisclosureRun(COMPLETE)
+    const disclosure = "20261103090000-E2E-RETRIED"
+    const path = "/StaticData/e2e/retried.pdf"
+    seedUnavailableAttachment(disclosure, path, "2026-11-11T03:00:00.000Z")
+    await seedAttachmentObject(disclosure, path)
+    await page.goto(DISCLOSURES)
+    await openUnavailable(page)
+
+    await unavailableRow(page, path)
+      .getByRole("button", { name: "Try again" })
+      .click()
+
+    await expect(
+      page.getByRole("status").filter({ hasText: `Stored ${path}.` })
+    ).toBeVisible()
+    await expect(unavailableRow(page, path)).toHaveCount(0)
+    await page.reload()
+    await expect(header(page)).toContainText("Last run")
+    await expect(unavailableRow(page, path)).toHaveCount(0)
+  })
+
+  test("a run that starts after the page loaded refuses Try again", async ({
+    page,
+  }) => {
+    await seedLatestDisclosureRun(COMPLETE)
+    const path = "/StaticData/e2e/refused.pdf"
+    seedUnavailableAttachment(
+      "20261104090000-E2E-REFUSED",
+      path,
+      "2026-11-12T03:00:00.000Z"
+    )
+    await page.goto(DISCLOSURES)
+    await openUnavailable(page)
+    const row = unavailableRow(page, path)
+    await expect(row.getByRole("button", { name: "Try again" })).toBeEnabled()
+    await seedLatestDisclosureRun(runAgo(0, RUNNING))
+
+    await row.getByRole("button", { name: "Try again" }).click()
+
+    await expect(
+      page
+        .getByRole("status")
+        .filter({ hasText: `${path}. Not tried: A run is in progress.` })
+    ).toBeVisible()
+    await expect(row).toContainText("Not tried: A run is in progress.")
+    // The page read the run with the list.
+    await expect(row.getByRole("button", { name: "Try again" })).toBeDisabled()
   })
 })
 
-// These seed runs without changing the last run, so they run beside the
-// serial tests above.
+test.describe("an admin's disclosure days", () => {
+  test.use({ storageState: ADMIN.storageState })
+
+  // A recent day no other test seeds runs on: they seed theirs from 0 to 2
+  // days ago, and on 26 November 2026, over 4 days ago.
+  const recentDay = wibDate(4)
+
+  // Once a worker, not a test: a seed locks the database the page reads. The
+  // recent day has three runs, at 09:00, 12:00 and 23:45 WIB.
+  test.beforeAll(async () => {
+    seedDisclosureDay("2023-07-03", { complete: true, stored: 2, waiting: 0 })
+    seedDisclosureDay("2023-07-04", { complete: false, stored: 1, waiting: 1 })
+    seedDisclosureDay(recentDay, { complete: false, stored: 3, waiting: 1 })
+    for (const [at, run] of [
+      ["09:00", { attachmentsStored: 1 }],
+      ["12:00", { attachmentsStored: 2 }],
+      ["23:45", { attachmentsStored: 0, outcome: "failed", error: "IDX" }],
+    ] as const) {
+      const started = new Date(`${recentDay}T${at}:00+07:00`)
+      await seedDisclosureRun({
+        ...COMPLETE,
+        id: `cron-${started.toISOString().slice(0, 16).replace(":", "")}`,
+        trigger: "cron",
+        startedAt: started.toISOString(),
+        finishedAt: new Date(started.getTime() + 60_000).toISOString(),
+        ...run,
+      })
+    }
+  })
+
+  // Opens the page, with July 2023 open, once it hydrated.
+  const openDays = async (page: Page) => {
+    await page.goto(DISCLOSURES)
+    const card = page.getByRole("region", { name: "All days", exact: true })
+    const july = card.getByRole("button", { name: /^July 2023:/ })
+    await expect(async () => {
+      if ((await july.getAttribute("aria-pressed")) !== "true")
+        await july.click()
+      await expect(
+        card.getByRole("region", { name: "July 2023", exact: true })
+      ).toBeVisible({ timeout: 500 })
+    }).toPass()
+    return card
+  }
+
+  test("every month shows its days, and a day opens to its detail", async ({
+    page,
+  }) => {
+    const card = await openDays(page)
+    await expect(card).toContainText("Holds disclosures from 2023-07-03.")
+    await expect(card).toContainText(
+      /1 day complete, 1 recent, 1 incomplete, \d+ not yet listed\./
+    )
+    await expect(
+      card.getByRole("list", { name: "Legend" }).getByRole("listitem")
+    ).toHaveText([
+      "Complete",
+      "Recent",
+      "Incomplete",
+      "Stuck",
+      "Not yet listed",
+    ])
+
+    // A button per month from July 2023, newest year first, none folded.
+    const now = new Date(Date.now() + 7 * 3_600_000)
+    const months = (now.getUTCFullYear() - 2023) * 12 + now.getUTCMonth() - 5
+    const buttons = card.getByRole("button", {
+      name: /\d{4}: \d+ of \d+ days?/,
+    })
+    await expect(buttons).toHaveCount(months)
+    await expect(buttons.first()).toHaveAccessibleName(
+      new RegExp(`January ${now.getUTCFullYear()}: `)
+    )
+    const july = card.getByRole("button", { name: /^July 2023:/ })
+    await expect(july).toHaveAccessibleName(
+      "July 2023: 1 of 29 days complete, 1 incomplete, 27 not yet listed"
+    )
+    await expect(
+      card.getByRole("region", { name: "2023", exact: true })
+    ).toContainText("1 of 182 days complete")
+    // Its cell is marked by its worst day, with its days complete.
+    await expect(july).toContainText("1/29")
+    await expect(july.locator("[data-state]")).toHaveAttribute(
+      "data-state",
+      "incomplete"
+    )
+    // Its days open under its year.
+    const days = card
+      .getByRole("region", { name: "2023", exact: true })
+      .getByRole("region", { name: "July 2023", exact: true })
+    await expect(days.getByRole("button")).toHaveCount(29)
+
+    // The keyboard reaches a day: the arrows move within the month.
+    await days.getByRole("button", { name: "3 July 2023: Complete" }).focus()
+    await page.keyboard.press("ArrowRight")
+    const fourth = days.getByRole("button", {
+      name: "4 July 2023: Incomplete (1 attachment waits)",
+    })
+    await expect(fourth).toBeFocused()
+    await page.keyboard.press("Enter")
+
+    const detail = days.getByRole("region", {
+      name: "4 July 2023",
+      exact: true,
+    })
+    await expect(stat(detail, "Disclosures")).toHaveText("1")
+    await expect(stat(detail, "Attachments stored")).toHaveText("1")
+    await expect(stat(detail, "Waiting")).toHaveText("1")
+    await expect(stat(detail, "Unavailable")).toHaveText("0")
+    await expect(stat(detail, "Last listed")).toHaveText(
+      "Jul 05, 2023, 03:00 WIB"
+    )
+    await expect(stat(detail, "Completed")).toHaveText("—")
+    await expect(
+      detail
+        .getByRole("list", { name: "Waiting attachments" })
+        .getByRole("listitem")
+    ).toContainText("/StaticData/e2e/1.pdf")
+
+    await july.click()
+    await expect(days).toHaveCount(0)
+  })
+
+  test("the arrow keys move between a year's months, and Enter and Space open and close one", async ({
+    page,
+  }) => {
+    const card = await openDays(page)
+    const july = card.getByRole("button", { name: /^July 2023:/ })
+    const august = card.getByRole("button", { name: /^August 2023:/ })
+    const opened = (name: string) =>
+      card.getByRole("region", { name, exact: true })
+    await july.focus()
+    await page.keyboard.press("ArrowRight")
+    await expect(august).toBeFocused()
+    // Moving opens nothing.
+    await expect(opened("July 2023")).toBeVisible()
+    await page.keyboard.press("Enter")
+    await expect(opened("August 2023")).toBeVisible()
+    await expect(opened("July 2023")).toHaveCount(0)
+    await expect(august).toBeFocused()
+    await page.keyboard.press("Space")
+    await expect(opened("August 2023")).toHaveCount(0)
+    await page.keyboard.press("End")
+    await expect(
+      card.getByRole("button", { name: /^December 2023:/ })
+    ).toBeFocused()
+    await page.keyboard.press("Home")
+    await expect(july).toBeFocused()
+    // A year is one tab stop.
+    await page.keyboard.press("Shift+Tab")
+    await expect(
+      card
+        .getByRole("group", { name: "Months of 2024" })
+        .getByRole("button")
+        .and(page.locator(":focus"))
+    ).toHaveCount(1)
+  })
+
+  test("an open month and day stay open through a resize", async ({ page }) => {
+    const card = await openDays(page)
+    const day = card.getByRole("button", { name: /^4 July 2023/ })
+    await day.click()
+    for (const width of [390, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 844 })
+      await expect(day).toHaveAttribute("aria-pressed", "true")
+      await expect(
+        card.getByRole("region", { name: "4 July 2023", exact: true })
+      ).toBeVisible()
+      await expect(day).toBeFocused()
+    }
+  })
+
+  const recentCard = (page: Page) =>
+    page.getByRole("region", { name: "Last 7 days", exact: true })
+
+  // The recent day's row, opened once the page hydrated.
+  const openRecentDay = async (page: Page) => {
+    await page.goto(DISCLOSURES)
+    const rows = recentCard(page).getByRole("heading", { level: 3 })
+    const row = rows.getByRole("button").nth(4)
+    await expect(async () => {
+      if ((await row.getAttribute("aria-expanded")) !== "true")
+        await row.click()
+      await expect(row).toHaveAttribute("aria-expanded", "true", {
+        timeout: 500,
+      })
+    }).toPass()
+    return row
+  }
+
+  test("each of the last 7 days shows its counts and runs, and opens to its detail", async ({
+    page,
+  }) => {
+    const row = await openRecentDay(page)
+    const card = recentCard(page)
+    const rows = card.getByRole("heading", { level: 3 }).getByRole("button")
+    await expect(rows).toHaveCount(7)
+    await expect(rows.first()).toHaveAccessibleName(/^Today, /)
+    const name = dayName(recentDay)
+    await expect(row).toHaveAccessibleName(
+      new RegExp(
+        `, ${name}: Recent, 1 disclosure, 3 attachments stored, 1 waiting\\. ` +
+          "3 runs stored 3 attachments, 1 failed$"
+      )
+    )
+    // A bar each: 09:00, 12:00 and 23:45, the last one's run failed.
+    const bars = row.locator("[data-slot-of-day]")
+    await expect(bars).toHaveCount(3)
+    for (const [index, slot] of ["36", "48", "95"].entries())
+      await expect(bars.nth(index)).toHaveAttribute("data-slot-of-day", slot)
+    await expect(bars.nth(2)).toHaveAttribute("data-outcome", "failed")
+    const heights = await bars.evaluateAll((all) =>
+      all.map((bar) => bar.getBoundingClientRect().height)
+    )
+    expect(heights[1]).toBeGreaterThanOrEqual(heights[0] ?? NaN)
+    expect(Math.min(...heights)).toBeGreaterThan(0)
+    await expect(card).toContainText(
+      "This stage runs no schedule: a run starts only when an admin starts it."
+    )
+
+    // The same detail a day of the months opens.
+    const detail = card.getByRole("region", { name, exact: true })
+    await expect(detail.getByRole("heading", { name, level: 4 })).toBeVisible()
+    await expect(stat(detail, "Attachments stored")).toHaveText("3")
+    await expect(stat(detail, "Waiting")).toHaveText("1")
+
+    // The months mark it recent too.
+    const all = page.getByRole("region", { name: "All days", exact: true })
+    await all
+      .getByRole("button", { name: new RegExp(`^${monthName(recentDay)}:`) })
+      .click()
+    await expect(
+      all.getByRole("button", {
+        name: `${name}: Recent (1 attachment waits)`,
+      })
+    ).toBeVisible()
+
+    // Enter closes it.
+    await row.focus()
+    await page.keyboard.press("Enter")
+    await expect(row).toHaveAttribute("aria-expanded", "false")
+    await expect(detail).toHaveCount(0)
+  })
+
+  for (const { width, height } of [
+    { width: 1440, height: 900 },
+    { width: 1024, height: 768 },
+    { width: 390, height: 844 },
+  ])
+    test(`the last 7 days scroll nothing sideways at ${width}px, with targets of 24px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height })
+      const row = await openRecentDay(page)
+      const card = recentCard(page)
+      await expect(
+        card.getByRole("list", { name: "Waiting attachments" })
+      ).toBeVisible()
+      await expectNoSidewaysScroll(page, card)
+      const boxes = await card
+        .getByRole("button")
+        .evaluateAll((all) =>
+          all.map((each) => each.getBoundingClientRect().height)
+        )
+      expect(Math.min(...boxes)).toBeGreaterThanOrEqual(24)
+      // The bars are wide enough to tell apart.
+      const bar = await row.locator("[data-slot-of-day]").first().boundingBox()
+      expect(bar?.width).toBeGreaterThanOrEqual(1)
+    })
+
+  test("the backfill shows while older days are left", async ({ page }) => {
+    await page.goto(DISCLOSURES)
+    const card = page.getByRole("region", { name: "Backfill", exact: true })
+    await expect(card).toContainText(/\d+ of \d+ older days complete/)
+    await expect(
+      card.getByRole("progressbar", { name: "Older days complete" })
+    ).toBeVisible()
+  })
+
+  for (const { width, height, perRow } of [
+    { width: 1440, height: 900, perRow: 12 },
+    { width: 1024, height: 768, perRow: 12 },
+    { width: 390, height: 844, perRow: 4 },
+  ])
+    test(`nothing scrolls sideways at ${width}px, with targets of 24px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height })
+      const card = await openDays(page)
+      await card.getByRole("button", { name: /^4 July 2023/ }).click()
+      await expect(
+        card.getByRole("list", { name: "Waiting attachments" })
+      ).toBeVisible()
+
+      await expectNoSidewaysScroll(page, card)
+
+      const boxes = await card
+        .getByRole("button")
+        .evaluateAll((all) =>
+          all.map((each) => each.getBoundingClientRect().toJSON() as DOMRect)
+        )
+      for (const box of boxes) {
+        expect(box.width).toBeGreaterThanOrEqual(24)
+        expect(box.height).toBeGreaterThanOrEqual(24)
+      }
+
+      // Each month keeps its own column, `perRow` to a row.
+      const left = async (name: RegExp) =>
+        Math.round(
+          (await card.getByRole("button", { name }).boundingBox())?.x ?? NaN
+        )
+      const january = await left(/^January 2025:/)
+      const across = new Set(
+        await card
+          .getByRole("group", { name: "Months of 2025" })
+          .getByRole("button")
+          .evaluateAll((all) =>
+            all.map((each) => Math.round(each.getBoundingClientRect().x))
+          )
+      )
+      expect(across.size).toBe(perRow)
+      expect(await left(/^January 2024:/)).toBe(january)
+      expect(await left(/^July 2023:/)).toBe(await left(/^July 2024:/))
+      // Its name shows in the cell on a phone, else over the column.
+      await expect(
+        card.getByRole("button", { name: /^July 2023:/ }).getByText("Jul")
+      ).toBeVisible({ visible: perRow === 4 })
+    })
+})
+
+// These seed runs without changing the last run, which stays as the serial
+// tests above left it: the file's tests run in order (see its top).
 test.describe("an admin's disclosure run history", () => {
   test.use({ storageState: ADMIN.storageState })
 
-  test("the recent runs table lists the past 30 days", async ({ page }) => {
-    const partial = runAgo(1 * DAY, {
-      outcome: "partial",
-      versionsAdded: 12,
-      attachmentsStored: 20,
-    })
-    const complete = runAgo(2 * DAY, {
-      versionsAdded: 7,
-      attachmentsStored: 9,
-    })
-    const old = runAgo(40 * DAY, {})
-    for (const run of [old, complete, partial]) await seedDisclosureRun(run)
+  // Yesterday's runs, and one of 9 days ago, each known by its versions.
+  const PROBLEM = 4321
+  const BUDGET = 5432
+  const STORED = 6543
+  const OLDER = 7654
 
-    await page.goto(DISCLOSURES)
-    const table = page.getByRole("table", { name: "Recent runs" })
-    await expect(
-      table.getByRole("row").filter({ hasText: partial.id })
-    ).toContainText("Partial1220")
-    await expect(
-      table.getByRole("row").filter({ hasText: complete.id })
-    ).toContainText("Complete79")
-    await expect(
-      table.getByRole("row").filter({ hasText: old.id })
-    ).toHaveCount(0)
-  })
-
-  test("lists the attachments no run could download for 7 days", async ({
-    page,
-  }) => {
+  test.beforeAll(async () => {
+    // Noon WIB yesterday, so none of them leaves its day.
+    const noon = Date.parse(`${wibDate(1)}T12:00:00+07:00`)
+    const at = (minutes: number, run: Partial<SeededDisclosureRun>) =>
+      runAgo(Date.now() - noon - minutes * 60_000, run)
+    for (const run of [
+      at(0, {
+        outcome: "partial",
+        versionsAdded: PROBLEM,
+        attachmentsWaiting: 1,
+        notStored: PARTIAL.notStored,
+      }),
+      at(15, {
+        outcome: "partial",
+        versionsAdded: BUDGET,
+        attachmentsStored: 1000,
+        attachmentsWaiting: 40,
+      }),
+      at(30, { versionsAdded: STORED, attachmentsStored: 9 }),
+      at(45, { versionsAdded: 0, attachmentsStored: 0 }),
+      // A run that never recorded how it ended.
+      at(60, {
+        outcome: "running",
+        finishedAt: null,
+        versionsAdded: 0,
+        attachmentsStored: 0,
+      }),
+      at(-8 * 24 * 60, { versionsAdded: OLDER }),
+    ])
+      await seedDisclosureRun(run)
+    // The card shows only with one.
     seedUnavailableAttachment(
       "20261101090000-E2E/UNAVAILABLE",
       "/StaticData/e2e/gone.pdf",
       "2026-11-10T03:00:00.000Z"
     )
+  })
 
+  const runLog = (page: Page) =>
+    page.getByRole("region", { name: "Run log", exact: true })
+
+  const rowOf = (log: Locator, versions: number) =>
+    log
+      .getByRole("listitem")
+      .filter({ hasText: `${versions.toLocaleString("en-US")} versions` })
+
+  // Yesterday's day in the log, opened once the page hydrated.
+  const openYesterday = async (page: Page) => {
+    await page.goto(DISCLOSURES)
+    const log = runLog(page)
+    const day = log.getByRole("button", {
+      name: new RegExp(
+        `^${new Date(wibDate(1)).toLocaleDateString("en-US", {
+          weekday: "short",
+          month: "short",
+          day: "numeric",
+          timeZone: "UTC",
+        })}: \\d+ runs`
+      ),
+    })
+    // Closed, it shows its problems alone.
+    await expect(day).toHaveAttribute("aria-expanded", "false")
+    await expect(rowOf(log, PROBLEM)).toHaveText(
+      /12:00 Partial 4,321 versions, 612 attachments, 1 not stored/
+    )
+    await expect(
+      log
+        .getByRole("listitem")
+        .filter({ hasText: "13:00 Failed Ended without recording its result" })
+    ).toHaveCount(1)
+    await expect(rowOf(log, BUDGET)).toHaveCount(0)
+    await expect(rowOf(log, STORED)).toHaveCount(0)
+    await expect(async () => {
+      if ((await day.getAttribute("aria-expanded")) !== "true")
+        await day.click()
+      await expect(rowOf(log, STORED)).toBeVisible({ timeout: 500 })
+    }).toPass()
+    return { log, day }
+  }
+
+  test("the run log groups the last 7 days' runs, folds the quiet ones and filters", async ({
+    page,
+  }) => {
+    const { log, day } = await openYesterday(page)
+    await expect(rowOf(log, STORED)).toHaveText(
+      /12:30 Complete 6,543 versions, 9 attachments/
+    )
+    await expect(rowOf(log, BUDGET)).toHaveText(
+      /12:15 Partial, budget spent 5,432 versions, 1,000 attachments/
+    )
+    const quiet = log.getByRole("listitem").filter({ hasText: "Nothing new" })
+    await expect(quiet).toHaveCount(0)
+    const fold = log.getByRole("button", {
+      name: /more, nothing new on \w{3}, /,
+    })
+    await fold.focus()
+    await page.keyboard.press("Enter")
+    await expect(quiet.first()).toBeVisible()
+    await expect(fold).toBeFocused()
+    await day.focus()
+    await page.keyboard.press("Enter")
+    await expect(rowOf(log, STORED)).toHaveCount(0)
+    await expect(rowOf(log, PROBLEM)).toBeVisible()
+
+    await log.getByRole("button", { name: "Not complete" }).click()
+    await expect(rowOf(log, PROBLEM)).toBeVisible()
+    await expect(rowOf(log, BUDGET)).toHaveCount(0)
+    await expect(day).toHaveCount(0)
+    await expect(rowOf(log, OLDER)).toHaveCount(0)
+
+    // The filter is in the URL, so a reload and Show 30 days keep it.
+    await expect(page).toHaveURL(`${DISCLOSURES}?runs=not-complete`)
+    await page.reload()
+    const filter = log.getByRole("button", { name: "Not complete" })
+    await expect(filter).toHaveAttribute("aria-pressed", "true")
+    await expect(rowOf(log, PROBLEM)).toBeVisible()
+    await expect(rowOf(log, BUDGET)).toHaveCount(0)
+    // Until the page hydrates a press does nothing.
+    await expect(async () => {
+      await log.getByRole("button", { name: "Show 30 days" }).click()
+      await expect(log.getByRole("status")).toHaveText("The past 30 days.", {
+        timeout: 500,
+      })
+    }).toPass()
+    await expect(filter).toHaveAttribute("aria-pressed", "true")
+    await expect(page).toHaveURL(`${DISCLOSURES}?runs=not-complete`)
+  })
+
+  test("Show 30 days reads the older runs, and again after a failure", async ({
+    page,
+  }) => {
+    const { log } = await openYesterday(page)
+    let fail = true
+    await page.route("**/_serverFn/**", (route) =>
+      fail ? route.abort() : route.continue()
+    )
+    await log.getByRole("button", { name: "Show 30 days" }).click()
+    await expect(log.getByRole("alert")).toHaveText(
+      "Couldn't read the older runs."
+    )
+    fail = false
+    await log.getByRole("button", { name: "Read again" }).click()
+    await expect(log.getByRole("status")).toHaveText("The past 30 days.")
+    await expect(log.getByRole("alert")).toHaveCount(0)
+    const older = log.getByRole("heading", { level: 3 }).filter({
+      hasText: `${OLDER.toLocaleString("en-US")} versions`,
+    })
+    await older.getByRole("button").click()
+    await expect(rowOf(log.getByRole("list"), OLDER)).toBeVisible()
+    await log.getByRole("button", { name: "Show 7 days" }).click()
+    await expect(older).toHaveCount(0)
+  })
+
+  test("a partial run that is no longer the last opens to its full record", async ({
+    page,
+  }) => {
+    const { log } = await openYesterday(page)
+    const row = rowOf(log, PROBLEM).getByRole("button").first()
+    await expect(row).toHaveAttribute("aria-expanded", "false")
+    await page.route("**/_serverFn/**", (route) => route.abort())
+    await row.focus()
+    await page.keyboard.press("Enter")
+    await expect(row).toHaveAttribute("aria-expanded", "true")
+    await expect(row).toBeFocused()
+    const detail = log.getByRole("region", {
+      name: /^Disclosure run admin-\d+ detail$/,
+    })
+    await expect(detail.getByRole("alert")).toHaveText("Couldn't load the run.")
+    await page.unroute("**/_serverFn/**")
+    // It may have tried again by itself.
+    await expect(async () => {
+      const again = detail.getByRole("button", { name: "Try again" })
+      if (await again.isVisible()) await again.click({ timeout: 500 })
+      await expect(detail.getByRole("alert")).toHaveCount(0, { timeout: 500 })
+    }).toPass()
+    await expect(detail).toContainText("An admin")
+    await expect(detail).toContainText(/Versions added\s*4,321/)
+    await expect(detail).toContainText(/Attachments stored\s*612/)
+    await expect(detail).toContainText(/Attachments waiting\s*1/)
+    await expect(detail).toContainText(/Backfill days\s*None/)
+    await expect(
+      detail.getByRole("list", { name: "Not stored" })
+    ).toContainText("b3.pdf (20261126090000-B/3): IDX answered 503")
+
+    // Open over the filter, and on a phone.
+    const notComplete = log.getByRole("button", { name: "Not complete" })
+    await notComplete.click()
+    await expect(notComplete).toHaveAttribute("aria-pressed", "true")
+    await expect(detail).toBeVisible()
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expectNoSidewaysScroll(page, log)
+    await row.press("Space")
+    await expect(row).toHaveAttribute("aria-expanded", "false")
+    await expect(detail).toHaveCount(0)
+  })
+
+  for (const { width, height } of [
+    { width: 1440, height: 900 },
+    { width: 1024, height: 768 },
+    { width: 390, height: 844 },
+  ])
+    test(`the run log scrolls nothing sideways at ${width}px, with targets of 24px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height })
+      const { log } = await openYesterday(page)
+      await log.getByRole("button", { name: "Show 30 days" }).click()
+      await expect(log.getByRole("status")).toHaveText("The past 30 days.")
+      await expectNoSidewaysScroll(page, log)
+      const boxes = await log
+        .getByRole("button")
+        .evaluateAll((all) =>
+          all.map((each) => each.getBoundingClientRect().toJSON() as DOMRect)
+        )
+      for (const box of boxes) {
+        expect(box.width).toBeGreaterThanOrEqual(24)
+        expect(box.height).toBeGreaterThanOrEqual(24)
+      }
+      // Its place in the one column.
+      const regions = await page
+        .getByRole("region", {
+          name: /^(All days|Run log|Unavailable attachments)/,
+        })
+        .evaluateAll((all) =>
+          all.map((each) => each.querySelector("h2")?.textContent)
+        )
+      expect(regions.map((title) => title?.replace(/\s*\d+$/, ""))).toEqual([
+        "All days",
+        "Run log",
+        "Unavailable attachments",
+      ])
+    })
+
+  test("lists the attachments no run could download for 7 days", async ({
+    page,
+  }) => {
     await page.goto(DISCLOSURES)
 
-    const card = page.getByRole("region", {
-      name: "Unavailable attachments",
-      exact: true,
-    })
-    const row = card
-      .getByRole("table", { name: "Unavailable attachments" })
-      .getByRole("row")
-      .filter({ hasText: "/StaticData/e2e/gone.pdf" })
+    const card = unavailableList(page)
+    const row = unavailableRow(page, "/StaticData/e2e/gone.pdf")
+    await expect(row).toBeHidden()
+    await openUnavailable(page)
     await expect(row).toContainText("20261101090000-E2E/UNAVAILABLE")
     await expect(row).toContainText("IDX answered 404")
-    await expect(card).toContainText("No run tries them again.")
+    await expect(card).toContainText("No run tries these again.")
+    const link = row.getByRole("link", { name: "/StaticData/e2e/gone.pdf" })
+    await expect(link).toHaveAttribute(
+      "href",
+      "https://www.idx.id/StaticData/e2e/gone.pdf"
+    )
+    await expect(link).toHaveAttribute("target", "_blank")
+  })
+
+  test("an unavailable attachment's long path fits a phone", async ({
+    page,
+  }) => {
+    const path = `/StaticData/e2e/${"long".repeat(90)}.pdf`
+    seedUnavailableAttachment(
+      "20261105090000-E2E-LONG",
+      path,
+      "2026-11-13T03:00:00.000Z"
+    )
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto(DISCLOSURES)
+    await openUnavailable(page)
+    const row = unavailableRow(page, path)
+    await expect(row).toBeVisible()
+
+    const [box, button] = [
+      await unavailableList(page).boundingBox(),
+      await row.getByRole("button", { name: "Try again" }).boundingBox(),
+    ]
+    expect(box!.x + box!.width).toBeLessThanOrEqual(390)
+    expect(button!.x + button!.width).toBeLessThanOrEqual(390)
+    expect(
+      await row.evaluate((each) => each.scrollWidth <= each.clientWidth)
+    ).toBe(true)
+  })
+
+  test("a 5120px window has three columns, and what opens in one moves no other", async ({
+    page,
+  }) => {
+    // An item of Needs attention, over the columns.
+    seedUnavailableAttachment(
+      "20261125090000-E2E/COLUMNS",
+      "/StaticData/e2e/columns.pdf",
+      new Date(Date.now() - DAY).toISOString()
+    )
+    await page.setViewportSize({ width: 5120, height: 1440 })
+    const { log } = await openYesterday(page)
+    const region = (name: string) =>
+      page.getByRole("region", { name, exact: true })
+    const backfill = region("Backfill")
+    const recent = region("Last 7 days")
+    const months = region("All days")
+    const unavailable = unavailableList(page)
+    const main = page.getByRole("main")
+
+    // On the page, however far it is scrolled.
+    const place = (card: Locator) =>
+      card.evaluate((element) => {
+        const { x, y, width, height } = element.getBoundingClientRect()
+        return { x, y: y + window.scrollY, width, height }
+      })
+
+    // Equal, side by side, under the status and Needs attention.
+    const [first, second, third] = [
+      await place(recent),
+      await place(months),
+      await place(log),
+    ]
+    expect(second.x).toBeGreaterThan(first.x + first.width)
+    expect(third.x).toBeGreaterThan(second.x + second.width)
+    expect(first.width).toBeGreaterThan(1500)
+    expect(second.width).toBeCloseTo(first.width, 0)
+    expect(third.width).toBeCloseTo(first.width, 0)
+    const top = await place(backfill)
+    expect(second.y).toBe(top.y)
+    expect(third.y).toBe(top.y)
+    const alerts = await place(attention(page))
+    for (const over of [alerts, await place(header(page))]) {
+      expect(over.x).toBe(first.x)
+      expect(over.width).toBeCloseTo(third.x + third.width - first.x, 0)
+      expect(over.y + over.height).toBeLessThan(top.y)
+    }
+    // The first column: Backfill, Last 7 days, Unavailable attachments, with
+    // no gap for a column that is taller.
+    expect(top.x).toBe(first.x)
+    expect(first.y).toBeCloseTo(top.y + top.height + 24, 0)
+    const foot = await place(unavailable)
+    expect(foot.x).toBe(first.x)
+    expect(foot.width).toBeCloseTo(first.width, 0)
+    expect(foot.y).toBeCloseTo(first.y + first.height + 24, 0)
+    await expectNoSidewaysScroll(page, main)
+
+    // What opens in one column leaves the others where they were.
+    const cards = { backfill, recent, months, log, unavailable }
+    const others = async (...open: Array<keyof typeof cards>) => {
+      const places: Array<unknown> = []
+      for (const [name, card] of Object.entries(cards))
+        if (!open.includes(name as keyof typeof cards))
+          places.push({ name, ...(await place(card)) })
+      return places
+    }
+
+    let before = await others("months")
+    await months.getByRole("button", { name: /^July 2023:/ }).click()
+    await months.getByRole("button", { name: /^4 July 2023/ }).click()
+    const day = months.getByRole("region", { name: "4 July 2023", exact: true })
+    await expect(stat(day, "Disclosures")).toBeVisible()
+    expect((await place(months)).height).toBeGreaterThan(second.height)
+    expect(await others("months")).toEqual(before)
+    await expectNoSidewaysScroll(page, main)
+
+    before = await others("log")
+    const runs = log.getByRole("region", { name: /^Disclosure run .* detail$/ })
+    for (const versions of [PROBLEM, BUDGET, STORED]) {
+      await rowOf(log, versions).getByRole("button").click()
+      await expect(
+        runs.filter({
+          hasText: new RegExp(
+            `Versions added\\s*${versions.toLocaleString("en-US")}`
+          ),
+        })
+      ).toBeVisible()
+    }
+    await log.getByRole("button", { name: "Show 30 days" }).click()
+    await expect(log.getByRole("status")).toHaveText("The past 30 days.")
+    // Far past the first column's foot.
+    expect((await place(log)).height).toBeGreaterThan(
+      foot.y + foot.height - top.y + 300
+    )
+    expect(await others("log")).toEqual(before)
+    await expectNoSidewaysScroll(page, main)
+
+    // Last 7 days moves Unavailable attachments, in its own column.
+    before = await others("recent", "unavailable")
+    const row = recent
+      .getByRole("heading", { level: 3 })
+      .getByRole("button")
+      .nth(4)
+    await row.click()
+    await expect(row).toHaveAttribute("aria-expanded", "true")
+    await openUnavailable(page)
+    await expect(unavailableRow(page, "/StaticData/e2e/gone.pdf")).toBeVisible()
+    expect((await place(unavailable)).y).toBeGreaterThan(foot.y)
+    expect(await others("recent", "unavailable")).toEqual(before)
+    await expectNoSidewaysScroll(page, main)
+
+    // The tab order is the one column's: the log, then Unavailable.
+    await months.getByRole("button").last().focus()
+    await page.keyboard.press("Tab")
+    await expect(
+      log.getByRole("button").and(page.locator(":focus"))
+    ).toHaveCount(1)
+    await log.getByRole("button").last().focus()
+    await page.keyboard.press("Tab")
+    await expect(
+      unavailable.getByRole("button").and(page.locator(":focus"))
+    ).toHaveCount(1)
+
+    // The columns start at 282rem of the page's own width, in a window of
+    // 4804px with the sidebar's 244px and the page's padding. Below, one
+    // column, with what was open.
+    await page.setViewportSize({ width: 4804, height: 1440 })
+    expect((await place(log)).x).toBeGreaterThan((await place(months)).x)
+    await expectNoSidewaysScroll(page, main)
+    for (const width of [4803, 3840, 2560, 1440, 1024, 390]) {
+      await page.setViewportSize({ width, height: 1440 })
+      const places = []
+      for (const card of [backfill, recent, months, log, unavailable])
+        places.push(await place(card))
+      const [one] = places
+      for (const [index, each] of places.entries()) {
+        expect(each.x).toBe(one?.x)
+        expect(each.width).toBe(one?.width)
+        const over = places[index - 1]
+        if (over !== undefined)
+          expect(each.y).toBeCloseTo(over.y + over.height + 24, 0)
+      }
+      await expect(day).toBeVisible()
+      await expect(runs).toHaveCount(3)
+      await expectNoSidewaysScroll(page, main)
+    }
   })
 })

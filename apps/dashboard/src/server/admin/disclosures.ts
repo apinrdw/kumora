@@ -1,7 +1,9 @@
-// The disclosure archive's admin page, /admin/disclosures: the last
-// disclosure run, Run now, the recent runs, the coverage by disclosure day
-// and the unavailable attachments (spec apinrdw/kumora#715, tickets #716,
-// #718 and #719).
+// The disclosure archive's admin page, /admin/disclosures: the Disclosure
+// status and what needs an admin, Run now, the recent days and runs, the
+// coverage by disclosure day, the unavailable attachments (specs
+// apinrdw/kumora#715 and #854) and the register-report parse runs (#849), whose
+// Parse now and coverage are register-reports.ts's.
+import { Conflict } from "@workspace/server"
 import { DateTime, Effect } from "effect"
 
 import type { FileRoutesByFullPath } from "@/routeTree.gen"
@@ -10,19 +12,27 @@ import {
   importingAsConflict,
 } from "@/server/admin/archive-access"
 import { timePart } from "@/server/admin/part-timing"
-import { startNow } from "@/server/admin/start-now"
+import { RUN_IN_PROGRESS, startNow } from "@/server/admin/start-now"
 import { readPage } from "@/server/archive/page-read"
 import { disclosureCoverage } from "@/server/disclosures/coverage"
 import { unavailableAttachmentsRead } from "@/server/disclosures/disclosure-index"
+import { recentDisclosureDays } from "@/server/disclosures/recent-days"
+import { disclosureStatus } from "@/server/disclosures/disclosure-status"
 import { disclosureRunIdAt } from "@/server/disclosures/run-result"
 import {
-  lastDisclosureRun,
+  lastDisclosureRuns,
   recentDisclosureRuns,
   startDisclosureRun,
 } from "@/server/disclosures/runs"
-import { nextDisclosureRun } from "@/server/disclosures/schedule"
+import { stuckDays, stuckPaths } from "@/server/disclosures/stuck"
+import {
+  lastRegisterReportRuns,
+  recentRegisterReportRuns,
+} from "@/server/register-reports/runs"
+import { nextParseRun } from "@/server/shareholding/schedule"
+import { runsSchedule } from "@/server/stage"
 
-const DISCLOSURES_PATH =
+export const DISCLOSURES_PATH =
   "/admin/disclosures" satisfies keyof FileRoutesByFullPath
 
 const timed = (part: string) => timePart("disclosures", part)
@@ -35,26 +45,62 @@ export const disclosureArchivePage = Effect.fn("disclosureArchivePage")(
       DISCLOSURES_PATH
     ).pipe(timed("authorize"))
     const now = yield* DateTime.now
+    const scheduled = yield* runsSchedule
+    const stuck = yield* stuckDays(now)
     const read = yield* readPage(
       {
-        lastRun: lastDisclosureRun,
-        recentRuns: recentDisclosureRuns(now),
-        coverage: disclosureCoverage(now),
-        unavailable: unavailableAttachmentsRead,
+        lastRuns: lastDisclosureRuns,
+        recentRuns: yield* recentDisclosureRuns(now),
+        recentDays: yield* recentDisclosureDays(now),
+        coverage: disclosureCoverage(now, stuck),
+        stuck,
+        stuckPaths: stuckPaths(now),
+        unavailable: unavailableAttachmentsRead(now),
+        lastRegisterReportRuns,
+        recentRegisterReportRuns: recentRegisterReportRuns(now),
       },
       timed
     ).pipe(timed("reads"), importingAsConflict)
+    const { earliestDay, recentWaiting, backfillLeft } = read.coverage
     return {
+      status: yield* disclosureStatus({
+        runs: read.lastRuns,
+        recentRuns: read.recentRuns,
+        earliestDay,
+        recentWaiting,
+        backfillLeft,
+        stuck: read.stuck,
+        stuckPaths: read.stuckPaths,
+        unavailable: read.unavailable,
+        registerReportRuns: read.lastRegisterReportRuns,
+        now,
+        runsSchedule: scheduled,
+      }),
       coverage: read.coverage,
-      lastRun: read.lastRun,
-      nextRun: (yield* nextDisclosureRun(
-        DateTime.toDateUtc(now)
-      )).toISOString(),
       now: DateTime.formatIso(now),
+      recentDays: read.recentDays,
       recentRuns: read.recentRuns,
       unavailable: read.unavailable,
+      registerReportRun: {
+        lastRun: read.lastRegisterReportRuns.last,
+        // An ISO instant, null where no schedule runs.
+        nextRun: scheduled
+          ? (yield* nextParseRun(DateTime.toDateUtc(now))).toISOString()
+          : null,
+      },
+      // Of the past 30 days.
+      recentRegisterReportRuns: read.recentRegisterReportRuns,
     }
   }
+)
+
+// Why a retry of an attachment (disclosure-retry.ts) is refused while a run is
+// in progress. The same words as Run now's refusal (start-now.ts) and
+// RUN_IN_PROGRESS in
+// components/admin/archive/run-archive-button.tsx: the badge, and the
+// disabled Try again's title.
+export const runInProgress = Effect.fail(
+  new Conflict({ message: RUN_IN_PROGRESS })
 )
 
 // Starts a run now, refused while one is in progress.

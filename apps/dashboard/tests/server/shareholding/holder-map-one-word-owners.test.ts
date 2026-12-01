@@ -3,7 +3,7 @@
 // (search, focus, hops, Off list, links) takes it for the same person.
 //
 // Decision: a one-word ultimate beneficial owner is matched within its stock
-// (apps/dashboard/docs/adr/0157-a-one-word-ultimate-beneficial-owner-is-matched-within-its-stock.md)
+// (apps/dashboard/docs/adr/0161-a-one-word-ultimate-beneficial-owner-is-matched-within-its-stock.md)
 import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 

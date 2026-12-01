@@ -135,7 +135,7 @@ const HolderMapOwner = Schema.Struct({
   // (holder-map-person.ts).
   //
   // Decision: a one-word ultimate beneficial owner is matched within its stock
-  // (apps/dashboard/docs/adr/0157-a-one-word-ultimate-beneficial-owner-is-matched-within-its-stock.md)
+  // (apps/dashboard/docs/adr/0161-a-one-word-ultimate-beneficial-owner-is-matched-within-its-stock.md)
   of: Schema.optional(StockCode),
   // As the report prints it.
   name: Schema.String,
@@ -395,7 +395,7 @@ export const DRAWABLE_HOLDING = drawable({
 // within, ?3.
 //
 // Decision: a one-word ultimate beneficial owner is matched within its stock
-// (apps/dashboard/docs/adr/0157-a-one-word-ultimate-beneficial-owner-is-matched-within-its-stock.md)
+// (apps/dashboard/docs/adr/0161-a-one-word-ultimate-beneficial-owner-is-matched-within-its-stock.md)
 export const IN_SCOPE = "(?3 IS NULL OR stock_code = ?3)"
 
 // Whether a row of a stock's, such as a securities account, is of a stock

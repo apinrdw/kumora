@@ -3,7 +3,7 @@
 import type { WibDate } from "@workspace/relay"
 import { DateTime, Effect } from "effect"
 
-import { nextRunOf, runsLeftToday, timesWib } from "../archive/schedule.ts"
+import { nextRunOf, runsLeftToday } from "../archive/schedule.ts"
 import { PROFILE_SNAPSHOT_CRON } from "../profile-snapshots/schedule.ts"
 
 // The archive cron (UTC). alchemy.run.ts sets it on Production only.
@@ -29,9 +29,6 @@ export const nextScheduledRun = (now: Date) => nextRunOf(ARCHIVE_CRON, now)
 // Decision: parse runs are runs of their own, not steps of an archive run
 // (apps/dashboard/docs/adr/0010-parse-runs-are-runs-of-their-own.md)
 export const PARSE_CRON = "0 14 * * *"
-
-// "21:00 WIB"
-export const PARSE_TIMES_WIB = Effect.runSync(timesWib(PARSE_CRON))
 
 export const nextParseRun = (now: Date) => nextRunOf(PARSE_CRON, now)
 

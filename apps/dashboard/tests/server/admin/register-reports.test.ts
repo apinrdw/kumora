@@ -1,10 +1,11 @@
 import { assert, describe, it } from "@effect/vitest"
 import { StockCode } from "@workspace/relay"
-import { Conflict, jsonBytes, Unauthorized } from "@workspace/server"
+import { Conflict, jsonBytes, NotFound, Unauthorized } from "@workspace/server"
 import { Effect, Layer } from "effect"
 import { TestClock } from "effect/testing"
 
 import {
+  openedRegisterReportRun,
   parseRegisterReportsNow,
   registerReportsPage,
 } from "@/server/admin/register-reports"
@@ -161,28 +162,49 @@ describe("the register reports admin page", () => {
       assert.strictEqual(error._tag, "NotFound")
     }).pipe(Effect.provide(layer))
   })
+})
 
-  it.effect("shows no run yet, and when the parse cron next fires", () => {
-    const { layer, mails } = reports()
+describe("a register-report parse run the run log opens", () => {
+  it.effect("is an admin's alone", () => {
+    const { layer, mails, db } = reports()
+    seedRun(db, REGISTER_REPORT_PARSE, PARTIAL, { latest: true })
     return Effect.gen(function* () {
-      yield* TestClock.setTime(Date.parse("2026-12-01T13:00:00.000Z"))
-      const page = yield* adminPage(mails)
-      assert.isUndefined(page.lastRun)
-      assert.strictEqual(page.nextRun, "2026-12-01T14:00:00.000Z")
+      const cookie = yield* verified(mails)("ayu@example.com", "Ayu")
+      assert.strictEqual(
+        (yield* Effect.flip(openedRegisterReportRun(headers(), PARTIAL.id)))
+          ._tag,
+        "Unauthorized"
+      )
+      assert.deepStrictEqual(
+        yield* Effect.flip(
+          openedRegisterReportRun(headers(cookie), PARTIAL.id)
+        ),
+        new NotFound({ message: "" })
+      )
     }).pipe(Effect.provide(layer))
   })
 
-  it.effect("shows the last run", () => {
+  it.effect("has its whole record, and is gone once it isn't recorded", () => {
     const { layer, mails, db } = reports()
+    seedRun(db, REGISTER_REPORT_PARSE, PARTIAL)
     return Effect.gen(function* () {
       yield* TestClock.setTime(NOW)
-      seedRun(db, REGISTER_REPORT_PARSE, PARTIAL, { latest: true })
-      const page = yield* adminPage(mails)
-      assert.deepStrictEqual(page.lastRun, {
-        result: plain(PARTIAL),
-        inProgress: false,
-        workflowStatus: null,
+      const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+      const opened = yield* openedRegisterReportRun(headers(cookie), PARTIAL.id)
+      assert.deepStrictEqual(plain(opened), {
+        run: {
+          result: plain(PARTIAL),
+          inProgress: false,
+          workflowStatus: null,
+        },
+        now: "2026-12-01T14:00:00.000Z",
       })
+      assert.strictEqual(
+        (yield* Effect.flip(
+          openedRegisterReportRun(headers(cookie), RunId.make("cron-gone"))
+        ))._tag,
+        "NotFound"
+      )
     }).pipe(Effect.provide(layer))
   })
 })

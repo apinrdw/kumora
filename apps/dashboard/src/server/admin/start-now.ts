@@ -9,8 +9,8 @@ import { dailyRunIdAt, type RunId } from "@/server/archive/run"
 import type { startRunOf } from "@/server/archive/runs"
 import type { ParseRuns } from "@/server/holdings/parse-runs"
 
-// The badge of components/admin/archive/last-run-card.tsx says the same.
-const RUN_IN_PROGRESS = "A run is in progress."
+// The badge of components/admin/archive/run-archive-button.tsx says the same.
+export const RUN_IN_PROGRESS = "A run is in progress."
 const PARSE_RUN_IN_PROGRESS = "A parse run is in progress."
 
 type StartError = Effect.Error<ReturnType<typeof startRunOf>>

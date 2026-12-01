@@ -47,6 +47,13 @@ export const dayBefore = Effect.fnUntraced(function* (day: WibDate) {
   return daysFrom(day, -1)
 })
 
+// The first of the RECENT_DAYS days to `today`.
+export const recentFromOn = Effect.fnUntraced(function* (today: WibDate) {
+  let day = today
+  for (let back = 1; back < RECENT_DAYS; back += 1) day = yield* dayBefore(day)
+  return day
+})
+
 // The disclosure day a key was published on: its first eight digits, a
 // day the calendar has, as DisclosureKey checks.
 // Decision: a disclosure is keyed by IDX's Id2 without its language

@@ -5,7 +5,7 @@
 // when the day became complete. A run decides from it what the archive
 // lacks, and never lists the bucket.
 import { StockCode, WibDate } from "@workspace/relay"
-import { DateTime, Effect, Schema } from "effect"
+import { DateTime, Duration, Effect, Schema } from "effect"
 
 import { ArchiveDb } from "../archive/archive-db.ts"
 import type { PageRead } from "../archive/page-read.ts"
@@ -347,7 +347,14 @@ export const recordDayListed = Effect.fnUntraced(function* (
 // An unavailable attachment no longer waits.
 // Decision: an attachment whose failures span 7 days is unavailable
 // (apps/dashboard/docs/adr/0139-an-attachment-failing-for-7-days-is-unavailable.md)
-const WAITING = "stored_at IS NULL AND unavailable_at IS NULL"
+export const WAITING = "stored_at IS NULL AND unavailable_at IS NULL"
+
+// When downloading or storing a waiting attachment first failed, whichever
+// came first; null before either. Both are formatIso's, so they compare as
+// strings.
+export const FIRST_FAILURE =
+  "MIN(COALESCE(first_failed_at, storage_first_failed_at), " +
+  "COALESCE(storage_first_failed_at, first_failed_at))"
 
 // Rows of the days in a bound JSON array.
 const IN_DAYS = "day IN (SELECT value FROM json_each(?))"
@@ -425,10 +432,21 @@ const WaitingAttachment = Schema.Struct({
 })
 export type WaitingAttachment = typeof WaitingAttachment.Type
 
+// How a waiting attachment failed before, if it did: its download, or storing
+// it. One that failed both ways is the stores': IDX served it, and only a
+// failed download ends its tries.
+// Decision: a storage failure is recorded apart and never makes an attachment unavailable
+// (apps/dashboard/docs/adr/0157-a-storage-failure-never-makes-an-attachment-unavailable.md)
+const FAILED_BEFORE =
+  "CASE WHEN storage_first_failed_at IS NOT NULL THEN 'storing' " +
+  "WHEN first_failed_at IS NOT NULL THEN 'download' END"
+
 // Up to `limits.files` attachments of `recent` and `older` that wait to be
 // stored, in the order the two name their days, `recent` first, and within a
 // day the newest disclosure's first. Of `older`'s that failed before, only
-// the first `limits.retries` in that order.
+// the first `limits.retries` of each failure in that order. Those storing
+// failed come last: a refusal ends its `files:` step, so they share one with
+// as few others as can be.
 // Decision: each disclosure run backfills the newest incomplete days with its leftover budget
 // (apps/dashboard/docs/adr/0142-disclosure-runs-backfill-the-newest-incomplete-days.md)
 export const waitingAttachments = Effect.fnUntraced(function* (
@@ -441,35 +459,53 @@ export const waitingAttachments = Effect.fnUntraced(function* (
       "WITH waiting AS (" +
       // json_each has a `path` column of its own.
       "SELECT listed.key AS at, a.disclosure_key AS disclosure, a.path AS path, " +
-      "listed.key >= ? AND a.first_failed_at IS NOT NULL AS retry " +
+      `${FAILED_BEFORE} AS failed ` +
       "FROM json_each(?) AS listed JOIN disclosure_attachment AS a " +
       `ON a.day = listed.value WHERE ${WAITING}), ` +
-      "numbered AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY retry " +
-      "ORDER BY at, disclosure DESC, path) AS n FROM waiting) " +
-      "SELECT disclosure, path FROM numbered WHERE retry = 0 OR n <= ? " +
-      "ORDER BY at, disclosure DESC, path LIMIT ?",
+      "numbered AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY at >= ?, failed " +
+      "ORDER BY at, disclosure DESC, path) AS n FROM waiting), " +
+      "taken AS (SELECT * FROM numbered " +
+      "WHERE at < ? OR failed IS NULL OR n <= ? " +
+      "ORDER BY at, disclosure DESC, path LIMIT ?) " +
+      "SELECT disclosure, path FROM taken " +
+      "ORDER BY failed IS 'storing', at, disclosure DESC, path",
     params: [
-      recent.length,
       JSON.stringify([...recent, ...older]),
+      recent.length,
+      recent.length,
       limits.retries,
       limits.files,
     ],
   })
 })
 
-// How many waiting attachments of each day failed before; a day with none
-// has no entry. Reads the waiting attachments, never the stored ones.
+// How many waiting attachments of a day failed before, by how (FAILED_BEFORE).
+export interface Failed {
+  readonly downloads: number
+  readonly storings: number
+}
+
+// Those of each day; a day with none has no entry. Reads the waiting
+// attachments, never the stored ones.
 export const failedCounts = Effect.gen(function* () {
   const rows = yield* queryRows(
-    Schema.Struct({ day: WibDate, failed: Schema.Number }),
+    Schema.Struct({
+      day: WibDate,
+      downloads: Schema.Number,
+      storings: Schema.Number,
+    }),
     {
       sql:
-        "SELECT day, COUNT(*) AS failed FROM disclosure_attachment " +
-        `WHERE ${WAITING} AND first_failed_at IS NOT NULL GROUP BY day`,
+        `SELECT day, COUNT(*) FILTER (WHERE ${FAILED_BEFORE} = 'download') AS downloads, ` +
+        `COUNT(*) FILTER (WHERE ${FAILED_BEFORE} = 'storing') AS storings ` +
+        `FROM disclosure_attachment WHERE ${WAITING} ` +
+        `AND ${FIRST_FAILURE} IS NOT NULL GROUP BY day`,
       params: [],
     }
   )
-  return new Map(rows.map(({ day, failed }) => [day, failed]))
+  return new Map<WibDate, Failed>(
+    rows.map(({ day, ...failed }) => [day, failed])
+  )
 })
 
 // How many attachments of `days` wait to be stored.
@@ -485,19 +521,37 @@ export const waitingCount = Effect.fnUntraced(function* (
   return row?.waiting ?? 0
 })
 
+// A row when the attachment is stored, none otherwise.
+const storedStatement = (attachment: WaitingAttachment): Statement => ({
+  sql:
+    "SELECT 1 AS stored FROM disclosure_attachment WHERE disclosure_key = ? " +
+    "AND path = ? AND stored_at IS NOT NULL",
+  params: [attachment.disclosure, attachment.path],
+})
+
 // Whether the attachment is stored already.
 export const isAttachmentStored = Effect.fnUntraced(function* (
   attachment: WaitingAttachment
 ) {
-  const rows = yield* queryRows(Schema.Struct({ stored: Schema.Number }), {
-    sql:
-      "SELECT 1 AS stored FROM disclosure_attachment WHERE disclosure_key = ? " +
-      "AND path = ? AND stored_at IS NOT NULL",
-    params: [attachment.disclosure, attachment.path],
-  })
+  const rows = yield* queryRows(
+    Schema.Struct({ stored: Schema.Number }),
+    storedStatement(attachment)
+  )
   return rows.length > 0
 })
 
+// Records the file stored, unless it is recorded stored already: of the
+// writers that store one file at once, the first's record stays, as its
+// object does. It clears the attachment's failures of both kinds and, as an
+// admin may retry an unavailable one, that it was unavailable.
+// Decision: a stored disclosure version or attachment is never fetched again
+// (apps/dashboard/docs/adr/0137-a-stored-disclosure-is-never-fetched-again.md)
+//
+// Decision: an attachment whose failures span 7 days is unavailable
+// (apps/dashboard/docs/adr/0139-an-attachment-failing-for-7-days-is-unavailable.md)
+//
+// Decision: a storage failure is recorded apart and never makes an attachment unavailable
+// (apps/dashboard/docs/adr/0157-a-storage-failure-never-makes-an-attachment-unavailable.md)
 export const markAttachmentStored = Effect.fnUntraced(function* (
   attachment: WaitingAttachment,
   storedAt: string,
@@ -507,8 +561,9 @@ export const markAttachmentStored = Effect.fnUntraced(function* (
     {
       sql:
         "UPDATE disclosure_attachment SET stored_at = ?, bytes = ?, " +
-        "first_failed_at = NULL, last_error = NULL " +
-        "WHERE disclosure_key = ? AND path = ?",
+        "first_failed_at = NULL, last_error = NULL, unavailable_at = NULL, " +
+        "storage_first_failed_at = NULL, storage_error = NULL " +
+        "WHERE disclosure_key = ? AND path = ? AND stored_at IS NULL",
       params: [storedAt, bytes, attachment.disclosure, attachment.path],
     },
   ])
@@ -534,49 +589,92 @@ const UnavailableAttachment = Schema.Struct({
   lastError: Schema.String,
 })
 
+export type UnavailableAttachment = typeof UnavailableAttachment.Type
+
 const UnavailableAttachments = Schema.Struct({
   total: Schema.Number,
+  // Those that became unavailable in the last NEWLY_UNAVAILABLE.
+  newly: Schema.Number,
   // The newest MAX_UNAVAILABLE_SHOWN.
   attachments: Schema.Array(UnavailableAttachment),
 })
 export type UnavailableAttachments = typeof UnavailableAttachments.Type
 
+// How long an attachment that became unavailable is a problem (GLOSSARY.md,
+// Disclosure status).
+const NEWLY_UNAVAILABLE = Duration.days(7)
+
+// When those newly unavailable at `now` became so after. Every instant here is
+// formatIso's, so they compare as strings.
+const newlyAfter = (now: DateTime.Utc) =>
+  DateTime.formatIso(DateTime.subtractDuration(now, NEWLY_UNAVAILABLE))
+
+// Whether it is newly unavailable at `now`.
+export const isNewlyUnavailable = (
+  { unavailableAt }: Pick<UnavailableAttachment, "unavailableAt">,
+  now: DateTime.Utc
+) => Effect.sync(() => unavailableAt > newlyAfter(now))
+
 // The unavailable attachments as a part of an admin page's read: how many,
-// and the newest MAX_UNAVAILABLE_SHOWN. Both read the partial index of
-// unavailable attachments, never the ~600k others.
-export const unavailableAttachmentsRead = {
-  kinds: [],
-  statements: [
-    {
-      sql:
-        "SELECT COUNT(*) AS total FROM disclosure_attachment " +
-        "WHERE unavailable_at IS NOT NULL",
-      params: [],
-    },
-    {
-      sql:
-        "SELECT disclosure_key AS disclosure, path, day, " +
-        "first_failed_at AS firstFailedAt, unavailable_at AS unavailableAt, " +
-        "last_error AS lastError FROM disclosure_attachment " +
-        "WHERE unavailable_at IS NOT NULL " +
-        "ORDER BY unavailable_at DESC, disclosure_key, path LIMIT ?",
-      params: [MAX_UNAVAILABLE_SHOWN],
-    },
-  ],
-  read: ([totals = [], rows = []]) =>
-    Effect.gen(function* () {
-      const [row] = yield* decodeRows(Schema.Struct({ total: Schema.Number }))(
-        totals
-      )
-      return UnavailableAttachments.make({
-        total: row?.total ?? 0,
-        attachments: yield* decodeRows(UnavailableAttachment)(rows),
-      })
-    }),
-} satisfies PageRead<UnavailableAttachments>
+// how many newly, and the newest MAX_UNAVAILABLE_SHOWN. All read the partial
+// index of unavailable attachments, never the ~600k others.
+export const unavailableAttachmentsRead = (now: DateTime.Utc) =>
+  ({
+    kinds: [],
+    statements: [
+      {
+        sql:
+          "SELECT COUNT(*) AS total, " +
+          "COUNT(*) FILTER (WHERE unavailable_at > ?) AS newly " +
+          "FROM disclosure_attachment WHERE unavailable_at IS NOT NULL",
+        params: [newlyAfter(now)],
+      },
+      {
+        sql:
+          "SELECT disclosure_key AS disclosure, path, day, " +
+          "first_failed_at AS firstFailedAt, unavailable_at AS unavailableAt, " +
+          "last_error AS lastError FROM disclosure_attachment " +
+          "WHERE unavailable_at IS NOT NULL " +
+          "ORDER BY unavailable_at DESC, disclosure_key, path LIMIT ?",
+        params: [MAX_UNAVAILABLE_SHOWN],
+      },
+    ],
+    read: ([totals = [], rows = []]) =>
+      Effect.gen(function* () {
+        const [row] = yield* decodeRows(
+          Schema.Struct({ total: Schema.Number, newly: Schema.Number })
+        )(totals)
+        return UnavailableAttachments.make({
+          total: row?.total ?? 0,
+          newly: row?.newly ?? 0,
+          attachments: yield* decodeRows(UnavailableAttachment)(rows),
+        })
+      }),
+  }) satisfies PageRead<UnavailableAttachments>
+
+// The attachment as a part of a read: undefined unless the index holds it as
+// unavailable.
+export const unavailableAttachmentRead = (attachment: WaitingAttachment) =>
+  ({
+    kinds: [],
+    statements: [
+      {
+        sql:
+          "SELECT disclosure_key AS disclosure, path FROM disclosure_attachment " +
+          "WHERE disclosure_key = ? AND path = ? " +
+          "AND stored_at IS NULL AND unavailable_at IS NOT NULL",
+        params: [attachment.disclosure, attachment.path],
+      },
+    ],
+    read: ([rows = []]) =>
+      Effect.map(decodeRows(WaitingAttachment)(rows), ([row]) => row),
+  }) satisfies PageRead<WaitingAttachment | undefined>
 
 // Records a failed download: when the first was, and the last's message.
-// A failure UNAVAILABLE_AFTER or more after the first makes it unavailable.
+// A failure UNAVAILABLE_AFTER or more after the first makes it unavailable;
+// one already unavailable stays so since the first time. A stored
+// attachment is left as it is, and answers true: another writer stored the
+// file while this one failed, and one batch says so with the record.
 // Decision: an attachment whose failures span 7 days is unavailable
 // (apps/dashboard/docs/adr/0139-an-attachment-failing-for-7-days-is-unavailable.md)
 export const markAttachmentFailed = Effect.fnUntraced(function* (
@@ -589,12 +687,13 @@ export const markAttachmentFailed = Effect.fnUntraced(function* (
   const since = DateTime.formatIso(
     DateTime.subtractDuration(DateTime.makeUnsafe(failedAt), UNAVAILABLE_AFTER)
   )
-  yield* (yield* ArchiveDb).batch([
+  const [, stored = []] = yield* (yield* ArchiveDb).batch([
     {
       sql:
         "UPDATE disclosure_attachment SET " +
         "first_failed_at = COALESCE(first_failed_at, ?), last_error = ?, " +
-        "unavailable_at = CASE WHEN first_failed_at <= ? THEN ? END " +
+        "unavailable_at = COALESCE(unavailable_at, " +
+        "CASE WHEN first_failed_at <= ? THEN ? END) " +
         "WHERE disclosure_key = ? AND path = ? AND stored_at IS NULL",
       params: [
         failedAt,
@@ -605,5 +704,50 @@ export const markAttachmentFailed = Effect.fnUntraced(function* (
         attachment.path,
       ],
     },
+    storedStatement(attachment),
   ])
+  return stored.length > 0
+})
+
+// Records that a waiting attachment failed to be stored: when that first
+// happened, and the last failure's message. Its failed downloads, and the
+// span of them that makes it unavailable, stay as they are.
+// Decision: a storage failure is recorded apart and never makes an attachment unavailable
+// (apps/dashboard/docs/adr/0157-a-storage-failure-never-makes-an-attachment-unavailable.md)
+export const markStorageFailed = Effect.fnUntraced(function* (
+  attachment: WaitingAttachment,
+  failedAt: string,
+  message: string
+) {
+  yield* (yield* ArchiveDb).batch([
+    {
+      sql:
+        "UPDATE disclosure_attachment SET storage_first_failed_at = " +
+        "COALESCE(storage_first_failed_at, ?), storage_error = ? " +
+        `WHERE disclosure_key = ? AND path = ? AND ${WAITING}`,
+      params: [failedAt, message, attachment.disclosure, attachment.path],
+    },
+  ])
+})
+
+// Records on each of `attachments` that waits with no failure of either kind
+// that the step storing it failed with `message`. One whose download failed
+// in that step has that failure, and one the bucket refused its own, so
+// neither is given the step's.
+// Decision: a storage failure is recorded apart and never makes an attachment unavailable
+// (apps/dashboard/docs/adr/0157-a-storage-failure-never-makes-an-attachment-unavailable.md)
+export const markStepNotStored = Effect.fnUntraced(function* (
+  attachments: ReadonlyArray<WaitingAttachment>,
+  failedAt: string,
+  message: string
+) {
+  yield* (yield* ArchiveDb).batch(
+    attachments.map(({ disclosure, path }) => ({
+      sql:
+        "UPDATE disclosure_attachment SET storage_first_failed_at = ?, " +
+        `storage_error = ? WHERE disclosure_key = ? AND path = ? AND ${WAITING} ` +
+        "AND first_failed_at IS NULL AND storage_first_failed_at IS NULL",
+      params: [failedAt, message, disclosure, path],
+    }))
+  )
 })

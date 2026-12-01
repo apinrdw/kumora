@@ -71,7 +71,7 @@ const OWNER_KEYS: Record<"stock" | "holder", string> = {
 // focus within a stock, that stock's. After `reportedOf`.
 //
 // Decision: a one-word ultimate beneficial owner is matched within its stock
-// (apps/dashboard/docs/adr/0157-a-one-word-ultimate-beneficial-owner-is-matched-within-its-stock.md)
+// (apps/dashboard/docs/adr/0161-a-one-word-ultimate-beneficial-owner-is-matched-within-its-stock.md)
 const FOCUSED: Record<"stock" | "holder", string> = {
   stock: `focused AS (
     SELECT *, 0 AS within FROM reported WHERE stock_code <> ?2
@@ -168,7 +168,7 @@ const ScopeRow = Schema.Struct({
 // a one-word owner, though it is its holder.
 //
 // Decision: a one-word ultimate beneficial owner is matched within its stock
-// (apps/dashboard/docs/adr/0157-a-one-word-ultimate-beneficial-owner-is-matched-within-its-stock.md)
+// (apps/dashboard/docs/adr/0161-a-one-word-ultimate-beneficial-owner-is-matched-within-its-stock.md)
 const namesFocus = Effect.fnUntraced(function* (
   focus: Focus,
   owners: ReadonlyArray<HolderMapOwner>

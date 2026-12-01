@@ -630,7 +630,7 @@ const mostHeldOf = Effect.fnUntraced(function* (
 // so takes no `of`.
 //
 // Decision: a one-word ultimate beneficial owner is matched within its stock
-// (apps/dashboard/docs/adr/0157-a-one-word-ultimate-beneficial-owner-is-matched-within-its-stock.md)
+// (apps/dashboard/docs/adr/0161-a-one-word-ultimate-beneficial-owner-is-matched-within-its-stock.md)
 const scoped = Effect.fnUntraced(function* (focus: HolderMapQuery["focus"]) {
   if (focus?.kind !== "holder" || (yield* isOneWord(focus.key))) return focus
   return { kind: focus.kind, key: focus.key } satisfies Focus as Focus
@@ -641,7 +641,7 @@ const scoped = Effect.fnUntraced(function* (focus: HolderMapQuery["focus"]) {
 // stock that is its holder, now or on its Off list, is that holder.
 //
 // Decision: a one-word ultimate beneficial owner is matched within its stock
-// (apps/dashboard/docs/adr/0157-a-one-word-ultimate-beneficial-owner-is-matched-within-its-stock.md)
+// (apps/dashboard/docs/adr/0161-a-one-word-ultimate-beneficial-owner-is-matched-within-its-stock.md)
 const resolvedKey = (
   focus: Focus,
   {

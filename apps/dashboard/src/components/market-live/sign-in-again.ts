@@ -1,4 +1,5 @@
-import { Effect, Predicate } from "effect"
+import { isRedirect } from "@tanstack/react-router"
+import { Cause, Effect, Predicate } from "effect"
 
 import { withRedirect } from "@/lib/redirect"
 
@@ -9,6 +10,16 @@ export const signInAgain = Effect.gen(function* () {
   const href = yield* withRedirect("/sign-in", `${pathname}${search}`)
   window.location.assign(href)
 })
+
+/**
+ * `call`, of a server function outside a route loader, where no router
+ * follows the redirect that an ended session is answered with: it signs in
+ * again, and the call fails as it would have.
+ */
+export const orSignInAgain = <A, E, R>(call: Effect.Effect<A, E, R>) =>
+  Effect.tapCause(call, (cause) =>
+    isRedirect(Cause.squash(cause)) ? signInAgain : Effect.void
+  )
 
 // A recorded day load run for its effect: a 401 sends the visitor to sign
 // in, and any other failure is logged as `what` not loaded.

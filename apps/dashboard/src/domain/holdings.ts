@@ -332,7 +332,7 @@ export type HolderKey = typeof HolderKey.Type
 // SEVERAL_WORDS (server/holdings/holder-map-reported.ts) says it in SQL.
 //
 // Decision: a one-word ultimate beneficial owner is matched within its stock
-// (apps/dashboard/docs/adr/0157-a-one-word-ultimate-beneficial-owner-is-matched-within-its-stock.md)
+// (apps/dashboard/docs/adr/0161-a-one-word-ultimate-beneficial-owner-is-matched-within-its-stock.md)
 export const isOneWord = (key: HolderKey) => Effect.succeed(!key.includes(" "))
 
 // A custodian as one Holder map node across stocks

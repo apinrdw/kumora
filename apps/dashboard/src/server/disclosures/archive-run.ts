@@ -9,9 +9,12 @@
 // attachments as waiting; the `files:` steps store waiting attachments, at
 // most FILES_PER_RUN a run: the recent days' newest day first, then the
 // older days' in the order the run took them up, and within a day the newest
-// disclosure's first. Of the older days' attachments, at most RETRIES_PER_RUN
-// are ones that failed before. An attachment that isn't stored stays waiting
-// in the index, so a later run takes it up without listing its day again.
+// disclosure's first, but those storing failed before after the others. Of the
+// older days' attachments, at most RETRIES_PER_RUN are ones whose download
+// failed before, and as many are ones that failed to be stored. An attachment
+// that isn't stored stays waiting in the index, so a later run takes it up
+// without listing its day again. A `not-stored:<n>` step records the failure
+// of a `files:<n>` step.
 // `fields` fills versions stored without their fields, and asks IDX nothing.
 import {
   STEP_RESULT_BYTES,
@@ -20,8 +23,8 @@ import {
   type WorkflowSteps,
 } from "@workspace/server"
 import { type WibDate, wibDateAt } from "@workspace/relay"
-import { DateTime, Duration, Effect } from "effect"
-import { HttpClient, type HttpClientError } from "effect/http"
+import { DateTime, Duration, Effect, Schema } from "effect"
+import type { HttpClient } from "effect/http"
 
 import type { ArchiveDb } from "../archive/archive-db.ts"
 import { ArchiveBucket } from "../archive/bucket.ts"
@@ -40,14 +43,14 @@ import {
   RECENT_DAYS,
 } from "./disclosure-day.ts"
 import {
+  type Failed,
   failedCounts,
   fillFields,
   indexVersions,
-  isAttachmentStored,
   type ListedDay,
   listedDays,
-  markAttachmentFailed,
-  markAttachmentStored,
+  markStepNotStored,
+  markStorageFailed,
   recordDayListed,
   recordDaysComplete,
   heldVersions,
@@ -58,13 +61,7 @@ import {
   waitingCount,
 } from "./disclosure-index.ts"
 import { IDX_REQUEST_TIMEOUT } from "./http.ts"
-import {
-  attachmentKey,
-  attachmentUrl,
-  type DisclosureKey,
-  DisclosureLanguage,
-  versionKey,
-} from "./key.ts"
+import { type DisclosureKey, DisclosureLanguage, versionKey } from "./key.ts"
 import {
   forEachListedPage,
   type ListedVersion,
@@ -77,12 +74,20 @@ import {
 } from "./listing.ts"
 import {
   DisclosureRunResult,
+  MAX_NOT_STORED_SHOWN,
   type DisclosureTrigger,
   type NotStoredAttachment,
   runningDisclosureResult,
   type UnlistedDay,
 } from "./run-result.ts"
 import { writeDisclosureRun } from "./runs.ts"
+import {
+  DOWNLOAD_TIMEOUT,
+  type FileOutcome,
+  refusalOf,
+  storeAttachment,
+  storeFailure,
+} from "./store-attachment.ts"
 
 type DisclosureRun = Run<DisclosureTrigger>
 
@@ -91,9 +96,10 @@ type StepServices = ArchiveBucket | ArchiveDb | HttpClient.HttpClient
 // The most days one run walks back to from the recent ones, beside the begun
 // days it takes up without listing. A day of ~200 disclosures waits ~500
 // attachments, so the budget stops a run after two or three; the cap bounds a
-// run's steps (at most RECENT_DAYS + 31 `list:`, 40 `files:` and 5 more,
-// against a Workflow's default 10,000) where days hold nothing, as before
-// IDX's first disclosure or on a holiday.
+// run's steps (at most RECENT_DAYS + 31 `list:`, 40 `files:`, a `not-stored:`
+// each, and 5 more, against a Workflow's default 10,000) where days hold
+// nothing, as before IDX's first disclosure or on a holiday. MAX_UNLISTED_DAYS
+// (stuck.ts) is sized for it: raise that with it.
 // Decision: each disclosure run backfills the newest incomplete days with its leftover budget
 // (apps/dashboard/docs/adr/0142-disclosure-runs-backfill-the-newest-incomplete-days.md)
 const MAX_BACKFILL_DAYS = 31
@@ -101,13 +107,6 @@ const MAX_BACKFILL_DAYS = 31
 // Attachments one `files:` step stores, FILE_CONCURRENCY at a time.
 const FILES_PER_STEP = 25
 const FILE_CONCURRENCY = 2
-
-// How long one attachment's download may take, from its request until its
-// body has streamed into the bucket: ~300 MB at 1 MB/s, against IDX's average ~220 KB (spec
-// apinrdw/kumora#715). One that takes longer fails as a download does. Its
-// size alone never does: the body streams in, PUT_PART_BYTES at a time
-// (../archive/bucket.ts), so a step holds FILE_CONCURRENCY parts at most.
-const DOWNLOAD_TIMEOUT = "5 minutes"
 
 // The bytes a waiting attachment takes in the `waiting` step's result at
 // most: its key and path at their longest, and JSON's quotes and names.
@@ -124,15 +123,12 @@ export const FILES_PER_RUN = Math.min(
 )
 
 // The most attachments of the older days a run tries again after a failed
-// download. The rest of its budget goes to those never tried, so files IDX
-// won't serve don't hold up the walk however many wait.
+// download, and the most after a failed storing. The rest of its budget goes
+// to those never tried, so files IDX won't serve, or the bucket won't take,
+// don't hold up the walk however many wait.
 // Decision: each disclosure run backfills the newest incomplete days with its leftover budget
 // (apps/dashboard/docs/adr/0142-disclosure-runs-backfill-the-newest-incomplete-days.md)
 export const RETRIES_PER_RUN = Math.floor(FILES_PER_RUN / 4)
-
-// The most attachments a run's record names among those it couldn't store;
-// it counts all of them in attachmentsWaiting.
-const MAX_NOT_STORED_SHOWN = 50
 
 // Versions a `list:` step stores at once: each is a check and a put.
 const VERSION_CONCURRENCY = 10
@@ -151,7 +147,8 @@ const FIELDS_CONCURRENCY = 2
 // turn, each its request and body within DOWNLOAD_TIMEOUT, and its three
 // other calls to the stores (stored already, the object there, the index).
 // ~66 minutes.
-// `plan`, `fields`, `backfill`, `waiting` and `summary` keep the runtime's 10 minutes.
+// `plan`, `fields`, `backfill`, `waiting`, a `not-stored:` and `summary` keep the
+// runtime's 10 minutes.
 const filesStep = Effect.sync((): StepConfig => ({
   timeout:
     Math.ceil(FILES_PER_STEP / FILE_CONCURRENCY) *
@@ -192,32 +189,38 @@ const plan = Effect.fnUntraced(function* (run: DisclosureRun) {
   return yield* recentDays(run)
 })
 
-// Fills one version's fields from the bucket. A read that fails leaves it
-// for the next run.
+// Fills one version's fields from the bucket, and answers whether it did. A
+// read that fails leaves it for the next run.
 const fillVersion = Effect.fnUntraced(
   function* (key: DisclosureKey) {
     const stored = yield* (yield* ArchiveBucket).get(
       yield* versionKey(key, "id")
     )
     yield* fillFields(key, yield* storedFields(stored?.body))
+    return true
   },
   Effect.catchTag("BucketError", (error) =>
-    Effect.logWarning("A disclosure version's fields couldn't be read", error)
+    Effect.as(
+      Effect.logWarning(
+        "A disclosure version's fields couldn't be read",
+        error
+      ),
+      false
+    )
   )
 )
 
 // Fills the fields of up to FIELDS_PER_RUN versions stored without them, each
 // in a write of its own, so a retry goes on from where its first attempt
-// stopped. Answers how many it read.
+// stopped and counts those alone. Answers how many it filled.
 // Decision: a disclosure version's fields are read from what is stored, and fail no run
 // (apps/dashboard/docs/adr/0153-a-disclosure-versions-fields-are-read-from-what-is-stored.md)
 const fillPending = Effect.gen(function* () {
   const keys = yield* pendingFields(FIELDS_PER_RUN)
-  yield* Effect.forEach(keys, fillVersion, {
+  const filled = yield* Effect.forEach(keys, fillVersion, {
     concurrency: FIELDS_CONCURRENCY,
-    discard: true,
   })
-  return { read: keys.length }
+  return { filled: filled.filter(Boolean).length }
 })
 
 // Stores a version as IDX listed it, unless the bucket holds it: a stored
@@ -302,8 +305,17 @@ const isBegun = Effect.fnUntraced(function* (row: ListedDay) {
   return row.waiting > 0 && (yield* listedWhole(row.day, row.listed_at))
 })
 
+// How many of `failed` the run tries again, with `left` of each share.
+const retriedOf = (failed: Failed, left: Failed) =>
+  Effect.succeed<Failed>({
+    downloads: Math.min(failed.downloads, left.downloads),
+    storings: Math.min(failed.storings, left.storings),
+  })
+
+const NONE_FAILED: Failed = { downloads: 0, storings: 0 }
+
 // The begun days among `rows` the run takes up, newest first, until their
-// waiting attachments fill `budget`. Those that failed before count up to
+// waiting attachments fill `budget`. Those of each failure count up to
 // RETRIES_PER_RUN over all the days, and a day with none left to try is
 // passed over, so each taken up costs the budget at least one: at most
 // FILES_PER_RUN days.
@@ -316,16 +328,25 @@ const begunDays = Effect.fnUntraced(function* (
   const failed = yield* failedCounts
   const days: Array<BackfillDay> = []
   let left = budget
-  let retries = RETRIES_PER_RUN
+  let retries: Failed = {
+    downloads: RETRIES_PER_RUN,
+    storings: RETRIES_PER_RUN,
+  }
   for (const row of [...rows].reverse()) {
     if (left <= 0) break
     if (!(yield* isBegun(row))) continue
-    const failedBefore = failed.get(row.day) ?? 0
-    const retried = Math.min(failedBefore, retries)
-    const waiting = row.waiting - failedBefore + retried
+    const before = failed.get(row.day) ?? NONE_FAILED
+    const retried = yield* retriedOf(before, retries)
+    const waiting =
+      row.waiting -
+      (before.downloads - retried.downloads) -
+      (before.storings - retried.storings)
     if (waiting === 0) continue
     days.push({ day: row.day, listed: true, waiting })
-    retries -= retried
+    retries = {
+      downloads: retries.downloads - retried.downloads,
+      storings: retries.storings - retried.storings,
+    }
     left -= waiting
   }
   return days
@@ -394,92 +415,54 @@ const completeDays = Effect.fnUntraced(function* (
   return complete
 })
 
-// Why an attachment couldn't be downloaded; the next run tries it again.
-const downloadFailure = Effect.fnUntraced(function* (
-  error: HttpClientError.HttpClientError
-) {
-  return yield* runError(
-    error.reason._tag === "StatusCodeError"
-      ? `IDX answered ${error.reason.response.status}`
-      : `IDX couldn't be read: ${error.reason.message}`
-  )
-})
+// Why an attachment couldn't be stored. A store's own error has no message,
+// and the runtime keeps no more than the message of a step's error.
+class AttachmentNotStored extends Schema.TaggedError<AttachmentNotStored>()(
+  "AttachmentNotStored",
+  { message: Schema.String, cause: Schema.Defect() }
+) {}
 
-// What a `files:` step did with one attachment.
-type FileOutcome =
-  | { readonly stored: true }
-  | {
-      readonly stored: false
-      readonly attachment: WaitingAttachment
-      readonly message: string
-    }
-
-const STORED: FileOutcome = { stored: true }
-
-// Downloads one attachment from www.idx.id and streams it into the bucket,
-// unless the index says it is stored, or the bucket holds it: an attempt
-// that wrote the object and failed to index it left the attachment stored,
-// so a retry indexes the object as it is, and IDX isn't asked again. A
-// download that fails, or outlasts DOWNLOAD_TIMEOUT, is recorded in the
-// index and left waiting; a store that fails fails the step, which the
-// runtime retries.
-// Decision: a stored disclosure version or attachment is never fetched again
-// (apps/dashboard/docs/adr/0137-a-stored-disclosure-is-never-fetched-again.md)
-const storeAttachment = Effect.fnUntraced(function* (
-  attachment: WaitingAttachment
-) {
-  if (yield* isAttachmentStored(attachment)) return STORED
-  const bucket = yield* ArchiveBucket
-  const key = yield* attachmentKey(attachment.disclosure, attachment.path)
-  const held = yield* bucket.size(key)
-  if (held !== undefined) {
-    yield* markAttachmentStored(attachment, yield* nowIso, held)
-    return STORED
-  }
-  const url = yield* attachmentUrl(attachment.path)
-  const client = HttpClient.filterStatusOk(yield* HttpClient.HttpClient)
-  const stored = yield* client.get(url).pipe(
-    Effect.flatMap((response) =>
-      bucket.putStream(key, response.stream, {
-        contentType:
-          response.headers["content-type"] ?? "application/octet-stream",
+// Stores `attachment`, and records that the bucket refused it: here, as the
+// step's failure doesn't say which attachment it was for. An attempt that
+// stores the file clears it again.
+// Decision: a storage failure is recorded apart and never makes an attachment unavailable
+// (apps/dashboard/docs/adr/0157-a-storage-failure-never-makes-an-attachment-unavailable.md)
+const storeFile = Effect.fnUntraced(function* (attachment: WaitingAttachment) {
+  return yield* storeAttachment(attachment).pipe(
+    Effect.catchTag("BucketError", (error) =>
+      Effect.gen(function* () {
+        const message = yield* refusalOf(error)
+        yield* markStorageFailed(attachment, yield* nowIso, message)
+        return yield* new AttachmentNotStored({ message, cause: error.cause })
       })
     ),
-    Effect.map((bytes) => ({ bytes, message: undefined })),
-    Effect.catchTag("HttpClientError", (error) =>
-      Effect.map(downloadFailure(error), (message) => ({
-        bytes: 0,
-        message,
-      }))
-    ),
-    Effect.timeoutOrElse({
-      duration: DOWNLOAD_TIMEOUT,
-      orElse: () =>
-        Effect.succeed({
-          bytes: 0,
-          message: `IDX's file didn't download in ${DOWNLOAD_TIMEOUT}`,
-        }),
-    })
+    Effect.catchTag("ArchiveDbError", ({ cause }) =>
+      Effect.flatMap(storeFailure("ArchiveDb", cause), (message) =>
+        Effect.fail(new AttachmentNotStored({ message, cause }))
+      )
+    )
   )
-  if (stored.message !== undefined) {
-    yield* markAttachmentFailed(attachment, yield* nowIso, stored.message)
-    const failed: FileOutcome = {
-      stored: false,
-      attachment,
-      message: stored.message,
-    }
-    return failed
-  }
-  yield* markAttachmentStored(attachment, yield* nowIso, stored.bytes)
-  return STORED
 })
 
 const storeFiles = Effect.fnUntraced(function* (
   attachments: ReadonlyArray<WaitingAttachment>
 ) {
-  return yield* Effect.forEach(attachments, storeAttachment, {
+  return yield* Effect.forEach(attachments, storeFile, {
     concurrency: FILE_CONCURRENCY,
   })
+})
+
+// Records the failure of a `files:` step past its retries on those of `batch`
+// that nothing explains: files the step never reached, or that failed it
+// other than by the bucket refusing them, which `storeFile` records.
+// Decision: a storage failure is recorded apart and never makes an attachment unavailable
+// (apps/dashboard/docs/adr/0157-a-storage-failure-never-makes-an-attachment-unavailable.md)
+const recordNotStored = Effect.fnUntraced(function* (
+  batch: ReadonlyArray<WaitingAttachment>,
+  message: string
+) {
+  yield* markStepNotStored(batch, yield* nowIso, yield* runError(message))
+  return batch.length
 })
 
 // Stores `waiting` in `files:` steps of FILES_PER_STEP, and answers how
@@ -493,18 +476,23 @@ const storeWaiting = Effect.fnUntraced(function* (
   let stored = 0
   for (let start = 0; start < waiting.length; start += FILES_PER_STEP) {
     const batch = waiting.slice(start, start + FILES_PER_STEP)
+    const step = start / FILES_PER_STEP
     const outcomes = yield* steps
-      .do(`files:${start / FILES_PER_STEP}`, storeFiles(batch), config)
+      .do(`files:${step}`, storeFiles(batch), config)
       .pipe(
         // Its stores failed past their retries: none of its attachments
-        // counts as stored by this run, and each waits for the next.
+        // counts as stored by this run, and each waits for the next. The run
+        // goes on when that can't be recorded either.
         Effect.catchTag("StepFailed", ({ message }) =>
-          Effect.succeed(
-            batch.map((attachment): FileOutcome => ({
-              stored: false,
-              attachment,
-              message,
-            }))
+          steps.do(`not-stored:${step}`, recordNotStored(batch, message)).pipe(
+            Effect.ignore,
+            Effect.as(
+              batch.map((attachment): FileOutcome => ({
+                stored: false,
+                attachment,
+                message,
+              }))
+            )
           )
         )
       )
@@ -530,6 +518,7 @@ type RunProgress = Pick<
   | "days"
   | "backfillDays"
   | "unlistedDays"
+  | "fieldsFilled"
   | "versionsAdded"
   | "entriesSkipped"
   | "skipped"
@@ -595,7 +584,19 @@ export const disclosureRun = Effect.fn("disclosureRun")(function* (
 ): Effect.fn.Return<DisclosureRunResult, StepFailed> {
   const days = yield* steps.do("plan", plan(run))
   // What it leaves pending, the next run takes up.
-  yield* steps.do("fields", fillPending).pipe(Effect.ignore({ log: "Warn" }))
+  const { filled } = yield* steps
+    .do("fields", fillPending)
+    .pipe(
+      Effect.catchTag("StepFailed", (error) =>
+        Effect.as(
+          Effect.logWarning(
+            "The fields step of a disclosure run failed",
+            error
+          ),
+          { filled: 0 }
+        )
+      )
+    )
   const backfillDays: Array<WibDate> = []
   const unlistedDays: Array<UnlistedDay> = []
   const skipped: Array<string> = []
@@ -604,6 +605,7 @@ export const disclosureRun = Effect.fn("disclosureRun")(function* (
     days,
     backfillDays,
     unlistedDays,
+    fieldsFilled: filled,
     versionsAdded: 0,
     entriesSkipped: 0,
     skipped,

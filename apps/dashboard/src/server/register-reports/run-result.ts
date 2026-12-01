@@ -46,12 +46,13 @@ export const RegisterReportResult = Schema.Struct({
 })
 export type RegisterReportResult = typeof RegisterReportResult.Type
 
-// A run as a recent runs table shows it.
+// A run as the run log shows it.
 export const RegisterReportSummary = RegisterReportResult.mapFields(
   Struct.pick([
     "id",
     "trigger",
     "startedAt",
+    "finishedAt",
     "outcome",
     "reportsParsed",
     "reportsFailed",

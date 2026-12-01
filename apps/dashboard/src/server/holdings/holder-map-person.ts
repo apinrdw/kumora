@@ -3,7 +3,7 @@
 // stocks that report a focus, a focus's own scope and the search.
 //
 // Decision: a one-word ultimate beneficial owner is matched within its stock
-// (apps/dashboard/docs/adr/0157-a-one-word-ultimate-beneficial-owner-is-matched-within-its-stock.md)
+// (apps/dashboard/docs/adr/0161-a-one-word-ultimate-beneficial-owner-is-matched-within-its-stock.md)
 import type { StockCode } from "@workspace/relay"
 import { Effect, Schema } from "effect"
 

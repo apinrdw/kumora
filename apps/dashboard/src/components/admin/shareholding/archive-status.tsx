@@ -3,7 +3,7 @@
 import { Effect } from "effect"
 
 import { StatusLine } from "@/components/admin/archive/status-line"
-import { RunArchiveButton } from "@/components/admin/archive/last-run-card"
+import { RunArchiveButton } from "@/components/admin/archive/run-archive-button"
 import { RowActionLabel } from "@/components/admin/archive/row-action"
 import { count, dateTime } from "@/lib/format"
 import type { ArchiveStatus } from "@/server/shareholding/archive-status"

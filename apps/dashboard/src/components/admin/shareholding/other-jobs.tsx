@@ -1,19 +1,11 @@
 import type { ComponentProps } from "react"
 
-import {
-  ArchiveTable,
-  type ArchiveColumn,
-} from "@/components/admin/archive/archive-table"
+import { ArchiveTable } from "@/components/admin/archive/archive-table"
+import { JOB_COLUMNS } from "@/components/admin/archive/job-row"
 
 import { ArchiveRunRow } from "./archive-run-row"
 import { ProfileSnapshotRow } from "./profile-snapshot-row"
 import { SectorsRow } from "./sectors-row"
-
-const COLUMNS = [
-  { label: "Job" },
-  { label: "Last run", className: "w-[12rem]" },
-  { label: "Result", className: "w-[38%]" },
-] as const satisfies ReadonlyArray<ArchiveColumn>
 
 /** The archive run, the profile snapshot run and the sector run, a row each. */
 export function OtherJobs({
@@ -26,7 +18,7 @@ export function OtherJobs({
   sectors: ComponentProps<typeof SectorsRow>
 }) {
   return (
-    <ArchiveTable title="Other jobs" columns={COLUMNS}>
+    <ArchiveTable title="Other jobs" columns={JOB_COLUMNS}>
       <ArchiveRunRow {...archiveRun} />
       <ProfileSnapshotRow {...profileSnapshots} />
       <SectorsRow {...sectors} />

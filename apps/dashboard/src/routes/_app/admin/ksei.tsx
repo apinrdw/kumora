@@ -12,11 +12,12 @@ import {
 } from "@/components/admin/ksei/months-wall"
 import { KseiNeedsAttention } from "@/components/admin/ksei/needs-attention"
 import { KseiDayLog } from "@/components/admin/ksei/run-log"
+import { DayLogFilter } from "@/lib/day-log"
 import {
-  dayLogFilterOf,
-  dayLogSearch,
-  parseDayLogSearch,
-} from "@/lib/day-log-search"
+  logFilterOf,
+  logFilterSearch,
+  parseLogFilterSearch,
+} from "@/lib/log-filter-search"
 import { kseiArchiveFn } from "@/server/admin/ksei.functions"
 
 const loadPage = loadServerFn(() => kseiArchiveFn())
@@ -29,7 +30,7 @@ export const Route = createFileRoute("/_app/admin/ksei")({
   },
   // No loaderDeps: the filter narrows the runs already read.
   validateSearch: (raw: Record<string, unknown>) =>
-    Effect.runSync(parseDayLogSearch(raw)),
+    Effect.runSync(parseLogFilterSearch(DayLogFilter, raw)),
   loader: () => runLoader(loadPage),
   head: () => ({ meta: [{ title: "KSEI archive · KUMORA Terminal" }] }),
   component: KseiPage,
@@ -90,10 +91,10 @@ function KseiPage() {
           runs={archive.recentRuns}
           scheduled={archive.scheduledRuns}
           now={now}
-          filter={Effect.runSync(dayLogFilterOf(search))}
+          filter={Effect.runSync(logFilterOf(search))}
           onFilter={(filter) =>
             void navigate({
-              search: Effect.runSync(dayLogSearch(filter)),
+              search: Effect.runSync(logFilterSearch(filter)),
               replace: true,
               resetScroll: false,
             })
