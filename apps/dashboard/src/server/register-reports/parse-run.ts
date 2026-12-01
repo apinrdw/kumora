@@ -1,6 +1,6 @@
 // One register-report parse run (spec apinrdw/kumora#835, "Parser"): `plan`,
-// which lists the disclosure archive's register reports not yet read, one
-// `parse:<n>` step per REPORTS_PER_STEP of them, then `summary`. It reads the
+// which opens the run's record, a `plan:<month>` step a month, which list the
+// disclosure archive's register reports not yet read, one `parse:<n>` step per REPORTS_PER_STEP of them, then `summary`. It reads the
 // archive alone, never IDX. A report it can't parse fails alone; a later run
 // reads it again only under a new parser version, as its bytes never change.
 import { WibDate, wibDateAt } from "@workspace/relay"
@@ -50,8 +50,8 @@ type ParseRun = Run<RegisterReportTrigger>
 type StepServices = ArchiveBucket | ArchiveDb | HoldingsDb
 
 // Reports one run reads, newest first; the rest wait for the next. A month
-// has ~1,100, and April to November 2026 ~8,900, which take 5 runs. `plan`'s
-// result is their keys, at most 400 KB.
+// has ~1,100, and April to November 2026 ~8,900, which take 5 runs. A `plan:`
+// step's result is a month's of their keys, at most 400 KB.
 export const MAX_REPORTS_PER_RUN = 2_000
 
 // Reports one `parse:` step reads, in turn: 200 steps at
@@ -109,14 +109,27 @@ const waitingOf = Effect.fnUntraced(function* (
 })
 
 // The disclosures to read, newest first, and whether more wait. It walks a
-// month at a time back to FIELDS_FROM_DAY.
-const plan = Effect.fnUntraced(function* (run: ParseRun) {
-  yield* writeRegisterReportRun(yield* runningRegisterReportResult(run))
+// month at a time back to FIELDS_FROM_DAY, each in a step of its own: a month
+// takes ~16 seconds of a step's 10 minutes, and there is one more each month.
+const plan = Effect.fnUntraced(function* (
+  steps: WorkflowSteps<StepServices>,
+  run: ParseRun
+) {
+  yield* steps.do(
+    "plan",
+    // A step's result is JSON, so it has one.
+    runningRegisterReportResult(run).pipe(
+      Effect.flatMap(writeRegisterReportRun),
+      Effect.as(null)
+    )
+  )
   const waiting: Array<DisclosureKey> = []
   let day = yield* wibDateAt(DateTime.fromDateUnsafe(run.startedAt))
   while (day >= FIELDS_FROM_DAY && waiting.length <= MAX_REPORTS_PER_RUN) {
     const { from, through } = yield* monthTo(day)
-    waiting.push(...(yield* waitingOf(from, through)))
+    waiting.push(
+      ...(yield* steps.do(`plan:${day.slice(0, 7)}`, waitingOf(from, through)))
+    )
     day = yield* beforeMonth(day)
   }
   return {
@@ -330,7 +343,7 @@ export const registerReportRun = Effect.fn("Register-report parse run")(
   ): Effect.fn.Return<RegisterReportResult, StepFailed> {
     const { disclosures, more } = yield* failingRun(
       steps,
-      steps.do("plan", plan(run)),
+      plan(steps, run),
       (message) => recordFailure(run, message)
     )
     const parsed: Array<StepParsed> = []

@@ -83,10 +83,10 @@ export function RegisterReportRunCard({
         result === undefined
           ? []
           : [
-              { value: result.reportsParsed, label: "Reports parsed" },
+              { value: result.reportsParsed, label: "Register reports parsed" },
               {
                 value: result.reportsFailed,
-                label: "Reports failed",
+                label: "Register reports failed",
                 tone: "down",
               },
               { value: result.reportsPassedOver, label: "Passed over" },
