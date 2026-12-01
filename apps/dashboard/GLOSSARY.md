@@ -476,7 +476,7 @@ One pass of an archive (an archive run, a KSEI archive run or a disclosure run) 
 _Avoid_: Archive run for both, which is IDX's; job
 
 **Day log**:
-The runs of one archive and its parse runs over the past 30 days, by WIB day, newest first. Today shows in full. An earlier day folds its **quiet runs**, which were complete and recorded no count above 0. Opening a run shows its whole record.
+The runs of one archive and its parse runs over the past 30 days, by WIB day, newest first. Today shows in full, with the runs the schedule is still to start on Production. An earlier day folds its **quiet runs**, which were complete and recorded no count above 0. Opening a run shows its whole record.
 _Avoid_: Recent runs (an archive run's alone), history
 
 ### Holdings
