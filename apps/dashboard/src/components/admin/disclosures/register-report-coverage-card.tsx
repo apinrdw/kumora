@@ -49,19 +49,35 @@ function Count({
   )
 }
 
+// Up to a thousand codes, in columns where there is room.
 function Companies({ codes }: { codes: ReadonlyArray<string> }) {
   return (
-    <p className="font-data text-xs leading-5 [overflow-wrap:anywhere]">
+    <p className="font-data columns-[26rem] gap-8 text-xs leading-5 [overflow-wrap:anywhere]">
       {codes.join(", ")}
     </p>
   )
 }
 
 // One of an open period's lists, named by its heading.
-function List({ title, children }: { title: string; children: ReactNode }) {
+function List({
+  title,
+  wide = false,
+  children,
+}: {
+  title: string
+  // Whether it takes a row of its own until three lists fit in one.
+  wide?: boolean
+  children: ReactNode
+}) {
   const id = useId()
   return (
-    <section aria-labelledby={id} className="flex min-w-0 flex-col gap-1.5">
+    <section
+      aria-labelledby={id}
+      className={cn(
+        "flex min-w-0 flex-col gap-1.5",
+        wide && "@4xl:col-span-2 @7xl:col-span-1"
+      )}
+    >
       <h3 id={id} className="text-[13px] leading-5 font-semibold">
         {title}
       </h3>
@@ -79,7 +95,7 @@ function Period({ covered }: { covered: CoveredPeriod }) {
   return (
     <details className="group border-strong min-w-0 rounded-sm border open:col-span-full">
       <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-4 gap-y-1 rounded-sm px-4 py-3 text-[13px] leading-5 focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
-        <span className="flex min-w-36 grow items-center gap-2 text-sm font-semibold">
+        <span className="flex w-full grow items-center gap-2 text-sm font-semibold sm:w-auto sm:min-w-36">
           <IconChevronRight
             aria-hidden
             className="text-secondary-text size-4 shrink-0 transition-transform group-open:rotate-90 motion-reduce:transition-none"
@@ -95,7 +111,7 @@ function Period({ covered }: { covered: CoveredPeriod }) {
           tone="text-warning"
         />
       </summary>
-      <div className="grid items-start gap-x-8 gap-y-5 border-t border-border px-4 py-4 @4xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,2fr)]">
+      <div className="grid items-start gap-x-8 gap-y-5 border-t border-border px-4 py-4 @4xl:grid-cols-2 @7xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,2fr)]">
         <List title={`Failed (${plain(failedCount)})`}>
           {failed.length === 0 ? (
             <p className="text-secondary-text text-[13px]">None.</p>
@@ -106,8 +122,7 @@ function Period({ covered }: { covered: CoveredPeriod }) {
                   {message}
                   {periodUnread &&
                     " (the month wasn't read, so it counts in the one before its publish day's)"}
-                  :
-                  <Companies codes={companies} />
+                  : <Companies codes={companies} />
                 </li>
               ))}
             </ul>
@@ -131,7 +146,7 @@ function Period({ covered }: { covered: CoveredPeriod }) {
             )}
           </List>
         )}
-        <List title={`Parsed (${plain(parsed.length)})`}>
+        <List wide title={`Parsed (${plain(parsed.length)})`}>
           {parsed.length === 0 ? (
             <p className="text-secondary-text text-[13px]">None.</p>
           ) : (
