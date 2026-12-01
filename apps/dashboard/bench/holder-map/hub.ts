@@ -36,6 +36,7 @@ const REST = {
   offList: false,
   move: undefined,
   owner: undefined,
+  alone: false,
   labelled: false,
   refocus: undefined,
 } satisfies Partial<MapNode>

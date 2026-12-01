@@ -10,20 +10,19 @@ import type { MapNode } from "@/lib/holder-map-graph"
 import { nodeId } from "@/lib/holder-map-ids"
 import {
   type MapOwner,
+  ownerFocus,
   type OwnerSection,
   ownerRowText,
 } from "@/lib/holder-map-owners"
 import { dayDateLabel, monthLabel } from "@/lib/stock-page-display"
 
-import { dotOf } from "./map-scene"
-import { usePoints } from "./pointing"
+import { NodeRow } from "./node-row"
 import { RefocusLink } from "./refocus-link"
-import { Swatch } from "./swatch"
 
-const reportLine = Effect.fnUntraced(function* ({
+export const reportLine = Effect.fnUntraced(function* ({
   period,
   published,
-}: OwnerSection) {
+}: Pick<OwnerSection, "period" | "published">) {
   return `${yield* monthLabel(period)}'s register report, published ${yield* dayDateLabel(published)}`
 })
 
@@ -78,26 +77,21 @@ function Owner({
   nodes: ReadonlyMap<string, MapNode>
 }) {
   const id = Effect.runSync(nodeId("holder", owner.key))
-  const points = usePoints(id)
-  const node = nodes.get(id)
   return (
-    <li
-      {...points}
-      className="data-on:bg-selected -mx-2 grid grid-cols-[1rem_minmax(0,1fr)] gap-x-2 rounded-xs px-2 py-1.5 hover:bg-muted/50"
-    >
-      <Swatch dot={node && Effect.runSync(dotOf(node))} className="mt-0.5" />
-      <div className="min-w-0 wrap-anywhere">
-        <RefocusLink to={{ holder: owner.key }} className="font-semibold">
-          {owner.name}
-        </RefocusLink>
-        {Effect.runSync(Effect.forEach(owner.rows, ownerRowText)).map(
-          (text, at) => (
-            <div key={at} className="num text-[12px] text-muted-foreground">
-              {text}
-            </div>
-          )
-        )}
-      </div>
-    </li>
+    <NodeRow id={id} nodes={nodes}>
+      <RefocusLink
+        to={Effect.runSync(ownerFocus(owner))}
+        className="font-semibold"
+      >
+        {owner.name}
+      </RefocusLink>
+      {Effect.runSync(Effect.forEach(owner.rows, ownerRowText)).map(
+        (text, at) => (
+          <div key={at} className="num text-[12px] text-muted-foreground">
+            {text}
+          </div>
+        )
+      )}
+    </NodeRow>
   )
 }

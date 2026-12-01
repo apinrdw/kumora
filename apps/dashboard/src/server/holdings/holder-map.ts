@@ -10,6 +10,7 @@ import { Effect, Schema } from "effect"
 import {
   HolderKey,
   type HolderMapQuery,
+  isOneWord,
   type SplitOrigin,
 } from "@/domain/holdings"
 import { placeOf } from "@/lib/holder-map-ids"
@@ -42,6 +43,11 @@ import {
 import { OFF_LIST, offListOf, offListRead } from "./holder-map-off-list.ts"
 import { OWNERS, ownersOf } from "./holder-map-owners.ts"
 import {
+  REPORTED,
+  REPORTED_IN_VIEW,
+  reportedStocks,
+} from "./holder-map-reported.ts"
+import {
   type Budgeted,
   DAY_ROWS,
   DRAWABLE_HOLDING,
@@ -53,6 +59,7 @@ import {
   type HolderMapLink,
   type HolderMapOffList,
   HolderMapRead,
+  type HolderMapReported,
   identityKey,
   MONTH_ROWS,
   PERIODS,
@@ -67,7 +74,8 @@ const MOST_HELD = 20
 
 // The stocks a focus's map reads, `in_view`, from ?2: a stock focus's code
 // and every stock its holders hold in either band, or every stock a focus
-// holder's key holds in either band, or every stock with a securities
+// holder's key holds in either band, each with the stocks whose register
+// report names them (holder-map-reported.ts), or every stock with a securities
 // account of the day at a focus custodian, ?2 then its spellings as a JSON
 // array (`custodianSpellings`). A holder holds a stock on the map by its
 // key, whatever stock it was first listed in.
@@ -75,7 +83,7 @@ const MOST_HELD = 20
 // Decision: the Holder map matches holders across stocks and reports by
 // holder key (apps/dashboard/docs/adr/0143-holder-map-matches-holders-across-stocks-and-reports-by-holder-key.md)
 const IN_VIEW: Record<Focus["kind"], string> = {
-  stock: `${PERIODS},
+  stock: `${PERIODS}, ${REPORTED_IN_VIEW.stock},
   focus_keys AS (
     SELECT holder_key FROM above_5_holder
     WHERE stock_code = ?2 AND data_date = (SELECT day FROM asof)
@@ -97,8 +105,10 @@ const IN_VIEW: Record<Focus["kind"], string> = {
     WHERE data_date = (SELECT month FROM band_month)
       AND holder_key IN (SELECT holder_key FROM focus_keys)
       AND ${DRAWABLE_HOLDING}
+    UNION
+    SELECT stock_code FROM reported
   )`,
-  holder: `${PERIODS},
+  holder: `${PERIODS}, ${REPORTED_IN_VIEW.holder},
   in_view AS (
     SELECT stock_code FROM above_5_holder
     WHERE holder_key = ?2 AND data_date = (SELECT day FROM asof)
@@ -107,6 +117,8 @@ const IN_VIEW: Record<Focus["kind"], string> = {
     SELECT stock_code FROM above_1_holding
     WHERE holder_key = ?2 AND data_date = (SELECT month FROM band_month)
       AND ${DRAWABLE_HOLDING}
+    UNION
+    SELECT stock_code FROM reported
   )`,
   // Through above_5_account_by_custodian: the custodian's accounts of the
   // day, not the whole day's. An account emptied to 0 shares holds nothing
@@ -422,14 +434,16 @@ const focusParam = (focus: Focus, spellings: ReadonlyArray<string>) =>
         : JSON.stringify(spellings)
   )
 
+// A repeat block's key in a stock, and the holding it folded into.
+interface Folded {
+  readonly code: StockCode
+  readonly alias: HolderKey
+  readonly key: HolderKey
+  readonly hundredths: number
+}
+
 // Of repeat blocks' keys, the key of the largest holding each folded into.
-const largestFolded = (
-  folded: ReadonlyArray<{
-    readonly alias: HolderKey
-    readonly key: HolderKey
-    readonly hundredths: number
-  }>
-) =>
+const largestFolded = (folded: ReadonlyArray<Folded>) =>
   Effect.sync(() => {
     const keys = new Map<HolderKey, HolderKey>()
     for (const { alias, key } of [...folded].sort(
@@ -438,6 +452,22 @@ const largestFolded = (
       if (!keys.has(alias)) keys.set(alias, key)
     return keys
   })
+
+// The holder a stock's key is drawn as in it: itself where it holds the
+// stock, else the one its repeat blocks there fold into.
+const drawnAsOf = Effect.fnUntraced(function* (
+  links: ReadonlyArray<HolderMapLink>,
+  folded: ReadonlyArray<Folded>
+) {
+  const held = yield* placesOf(links)
+  const into = new Map<string, HolderKey>()
+  for (const { code, alias, key } of folded) {
+    const place = yield* placeOf(code, alias)
+    if (!held.has(place) && !into.has(place)) into.set(place, key)
+  }
+  return (code: StockCode, key: HolderKey) =>
+    Effect.map(placeOf(code, key), (place) => into.get(place) ?? key)
+})
 
 // Each stock in view's links, with their changes.
 const linksInView = Effect.fnUntraced(function* (
@@ -477,12 +507,7 @@ const linksInView = Effect.fnUntraced(function* (
   const links: Array<HolderMapLink> = []
   const accounts: Array<HoldingAccounts> = []
   const issuers = new Map<StockCode, string>()
-  const folded: Array<{
-    readonly code: StockCode
-    readonly alias: HolderKey
-    readonly key: HolderKey
-    readonly hundredths: number
-  }> = []
+  const folded: Array<Folded> = []
   for (const [code, rows] of stocks) {
     const issuer = rows.holders[0]?.issuer_name ?? rows.month[0]?.issuer_name
     if (issuer !== undefined) issuers.set(code, issuer)
@@ -517,6 +542,8 @@ const linksInView = Effect.fnUntraced(function* (
     // Each key whose repeat blocks folded into another key's block of the
     // day: that key, the largest of them where several.
     folded: yield* largestFolded(folded),
+    // The holder a stock's key is drawn as in it.
+    drawnAs: yield* drawnAsOf(links, folded),
     // Those of a stock focus's blocks.
     foldedIn: yield* largestFolded(
       folded.filter(({ code }) => focus.kind === "stock" && code === focus.code)
@@ -592,8 +619,8 @@ const askOf = Effect.fnUntraced(function* (
 })
 
 // The statements a focus reads after the periods and the days: the stocks
-// most held with none, else the stocks in view, the focus's Off list, and a
-// stock focus's owners.
+// most held with none, else the stocks in view, the focus's Off list, a
+// stock focus's owners, and the stocks reporting the focus holder or them.
 const focusStatements = Effect.fnUntraced(function* (
   focus: Focus | undefined,
   asked: WibDate | null,
@@ -609,6 +636,7 @@ const focusStatements = Effect.fnUntraced(function* (
     })),
     ...OFF_LIST[focus.kind].map((statement) => ({ ...statement, params })),
     ...OWNERS[focus.kind].map((statement) => ({ ...statement, params })),
+    ...REPORTED[focus.kind].map((statement) => ({ ...statement, params })),
   ]
 })
 
@@ -625,16 +653,61 @@ const mostHeldOf = Effect.fnUntraced(function* (
   )
 })
 
+// A focus as it is read: a key of several words is one holder in every stock,
+// so takes no `of`.
+const scoped = Effect.fnUntraced(function* (focus: HolderMapQuery["focus"]) {
+  if (focus?.kind !== "holder" || (yield* isOneWord(focus.key))) return focus
+  return { kind: focus.kind, key: focus.key } satisfies Focus as Focus
+})
+
+// Whether a row is of the one stock a focus with an `of` is within.
+const scopeOf = (focus: Focus) =>
+  Effect.succeed(
+    ({ code }: { readonly code: StockCode }) =>
+      focus.kind !== "holder" || focus.of === undefined || code === focus.of
+  )
+
+// The key a holder focus is read under, if another read is due: a key with no
+// holding and no report of its own is the one it folds into, and a stock's
+// one-word owner that is one of its holders is that holder.
+const resolvedKey = Effect.fnUntraced(function* (
+  focus: Focus,
+  {
+    first,
+    reported,
+    folded,
+    drawnAs,
+  }: {
+    readonly first: ReadonlyArray<HolderMapLink>
+    readonly reported: ReadonlyArray<HolderMapReported>
+    readonly folded: ReadonlyMap<HolderKey, HolderKey>
+    readonly drawnAs: (
+      code: StockCode,
+      key: HolderKey
+    ) => Effect.Effect<HolderKey>
+  }
+) {
+  if (focus.kind !== "holder") return undefined
+  if (focus.of !== undefined) {
+    const drawn = yield* drawnAs(focus.of, focus.key)
+    return first.length > 0 || drawn !== focus.key ? drawn : undefined
+  }
+  return first.length === 0 && reported.length === 0
+    ? folded.get(focus.key)
+    : undefined
+})
+
 // The map of `query` without its closes, in one batch, so a parse run
 // replacing a period mid-read can't mix two versions of it.
 const holdingsRead = Effect.fnUntraced(function* ({
-  focus,
+  focus: query,
   day,
 }: HolderMapQuery): Effect.fn.Return<
   Omit<HolderMapRead, "closes">,
   HoldingsDbError,
   HoldingsDb
 > {
+  const focus = yield* scoped(query)
   const { asked, spellings } = yield* askOf(focus, day)
   const [periodRows = [], dayRows = [], ...rest] =
     yield* (yield* HoldingsDb).batch([
@@ -665,30 +738,56 @@ const holdingsRead = Effect.fnUntraced(function* ({
       offListCut: false,
       registerReport: undefined,
       owners: [],
+      reported: [],
+      reportedCut: false,
       mostHeld: yield* mostHeldOf(rest[0] ?? []),
     }
-  const { links, issuers, custodians, folded, foldedIn } = yield* linksInView(
+  const { links, issuers, custodians, folded, drawnAs, foldedIn } =
+    yield* linksInView(
+      focus,
+      { day: shownDay, month },
+      rest.slice(0, IN_VIEW_ROWS.length)
+    )
+  const inScope = yield* scopeOf(focus)
+  const { first, second } = yield* hopsOf(
     focus,
-    { day: shownDay, month },
-    rest.slice(0, IN_VIEW_ROWS.length)
+    links.filter(inScope),
+    custodians
   )
-  // A holder focus on a key the day lists only as repeats of another key's
-  // blocks, so holding nothing as itself, is that key's: the map reads it,
-  // and the page puts its key in the URL.
-  const into =
-    focus.kind === "holder" && !links.some(({ holder }) => holder === focus.key)
-      ? folded.get(focus.key)
-      : undefined
-  if (into !== undefined)
-    return yield* holdingsRead({ focus: { kind: "holder", key: into }, day })
-  const { first, second } = yield* hopsOf(focus, links, custodians)
   const ownersFrom = IN_VIEW_ROWS.length + OFF_LIST[focus.kind].length
+  const reportedFrom = ownersFrom + OWNERS[focus.kind].length
   const offRead = yield* offListRead(
     focus,
     rest.slice(IN_VIEW_ROWS.length, ownersFrom)
   )
   const offListCut = offRead.cut
-  const offList = yield* offListOf(focus, first, offRead.leavings)
+  const offList = (yield* offListOf(focus, first, offRead.leavings)).filter(
+    inScope
+  )
+  const owned = yield* ownersOf(
+    rest.slice(ownersFrom, reportedFrom),
+    first,
+    foldedIn
+  )
+  const { reported, reportedCut } = yield* reportedStocks(
+    focus,
+    rest[reportedFrom] ?? [],
+    owned.owners,
+    [...first, ...offList],
+    drawnAs
+  )
+  // A holder focus on a key the day lists only as repeats of another key's
+  // blocks, so holding nothing as itself, is that key's: the map reads it,
+  // and the page puts its key in the URL. One that other stocks report is
+  // itself there.
+  const into = yield* resolvedKey(focus, {
+    first,
+    reported,
+    folded,
+    drawnAs,
+  })
+  if (into !== undefined)
+    return yield* holdingsRead({ focus: { kind: "holder", key: into }, day })
   for (const [code, issuer] of offRead.issuers)
     if (!issuers.has(code)) issuers.set(code, issuer)
   const inView = yield* placesOf([...first, ...second])
@@ -702,6 +801,7 @@ const holdingsRead = Effect.fnUntraced(function* ({
       focus,
       first,
       offList,
+      reported,
       issuers,
       custodians,
       spellings
@@ -714,7 +814,9 @@ const holdingsRead = Effect.fnUntraced(function* ({
       .sort((a, b) => a.code.localeCompare(b.code)),
     offList,
     offListCut,
-    ...(yield* ownersOf(rest.slice(ownersFrom), first, foldedIn)),
+    ...owned,
+    reported,
+    reportedCut,
     mostHeld: [],
   }
 })
@@ -732,10 +834,41 @@ export const holderMapRead = Effect.fnUntraced(function* (
   return HolderMapRead.make({ ...read, closes: yield* closesInView(read) })
 })
 
+// A holder focus, by its largest holding's name, else its latest Off list
+// name, else as a report prints it.
+const holderFocusOf = (
+  focus: Extract<Focus, { kind: "holder" }>,
+  links: ReadonlyArray<HolderMapLink>,
+  offList: ReadonlyArray<HolderMapOffList>,
+  reported: ReadonlyArray<HolderMapReported>
+) =>
+  Effect.sync((): HolderMapFocus => {
+    const largest = links.reduce<HolderMapLink | undefined>(
+      (most, link) =>
+        most === undefined ||
+        link.percentageHundredths > most.percentageHundredths
+          ? link
+          : most,
+      undefined
+    )
+    const latest = offList.reduce<HolderMapOffList | undefined>(
+      (newest, left) =>
+        newest === undefined || left.since > newest.since ? left : newest,
+      undefined
+    )
+    return {
+      kind: "holder",
+      key: focus.key satisfies HolderKey,
+      name: largest?.name ?? latest?.name ?? reported[0]?.owners[0]?.name,
+      ...(focus.of === undefined ? {} : { of: focus.of }),
+    }
+  })
+
 const focusOf = Effect.fnUntraced(function* (
   focus: Focus,
   links: ReadonlyArray<HolderMapLink>,
   offList: ReadonlyArray<HolderMapOffList>,
+  reported: ReadonlyArray<HolderMapReported>,
   issuers: ReadonlyMap<StockCode, string>,
   custodians: ReadonlyArray<HolderMapCustodianLink>,
   spellings: ReadonlyArray<string>
@@ -764,22 +897,5 @@ const focusOf = Effect.fnUntraced(function* (
       name: known?.name,
     }
   }
-  const largest = links.reduce<HolderMapLink | undefined>(
-    (most, link) =>
-      most === undefined ||
-      link.percentageHundredths > most.percentageHundredths
-        ? link
-        : most,
-    undefined
-  )
-  const latest = offList.reduce<HolderMapOffList | undefined>(
-    (newest, left) =>
-      newest === undefined || left.since > newest.since ? left : newest,
-    undefined
-  )
-  return {
-    kind: "holder",
-    key: focus.key satisfies HolderKey,
-    name: largest?.name ?? latest?.name,
-  }
+  return yield* holderFocusOf(focus, links, offList, reported)
 })

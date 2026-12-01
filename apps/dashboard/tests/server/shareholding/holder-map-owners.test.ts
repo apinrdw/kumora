@@ -11,36 +11,12 @@ import { holderMapView } from "@/lib/holder-map"
 import { holderMapLayout, layoutInputOf } from "@/lib/holder-map-layout"
 import { ownerRowText } from "@/lib/holder-map-owners"
 import { holderMapRead } from "@/server/holdings/holder-map"
-import { above1ParseRuns } from "@/server/shareholding/above-1-parse"
 
 import { memoryBrokerTotalsDb } from "../broker-totals/memory-broker-totals-db.ts"
-import { pathOf, type Published } from "../disclosures/fake-idx.ts"
+import { pathOf } from "../disclosures/fake-idx.ts"
 import { editPdf } from "../holdings/pdf-of.ts"
-import {
-  ADDRESS,
-  fixture,
-  reportOf,
-  reportsWorld,
-} from "../register-reports/world.ts"
-import { archiveAndParse, runParse, world } from "./above-5-world.ts"
-
-type File = Uint8Array<ArrayBuffer>
-type Filed = readonly [stock: string, file: File, changes?: Partial<Published>]
-
-// The holdings parsed, then the register reports `filed`.
-const parsed = Effect.fnUntraced(function* (...filed: ReadonlyArray<Filed>) {
-  const w = world({ withAbove1: true })
-  yield* archiveAndParse(w, "cron-2026-11-25")
-  yield* runParse(above1ParseRuns)(w, "cron-2026-11-25")
-  const reports = reportsWorld(w.holdings)
-  for (const [stock, file, changes] of filed)
-    reports.publish(reportOf(stock, changes), file)
-  yield* reports.archive()
-  const { outcome } = yield* reports.parse
-  assert.strictEqual(outcome, "complete")
-  return w
-})
-type Parsed = Effect.Success<ReturnType<typeof parsed>>
+import { ADDRESS, fixture } from "../register-reports/world.ts"
+import { type File, naming, parsed, type Parsed } from "./owners-world.ts"
 
 const readOf = (w: Parsed, code: string, day?: string) =>
   holderMapRead({
@@ -81,12 +57,6 @@ const nodeOf = ({ graph }: Focus, key: string) =>
 
 const ASI = "holder:ADARO INVESTMENTS STRATEGIC"
 const ALAMTRI = "holder:ALAMTRI INDONESIA RESOURCES"
-
-// BYAN's report, its one direct owner named `name` instead.
-const naming = (name: string) =>
-  editPdf(fixture("byan-2026-10"), (content) =>
-    content.replaceAll("(Dato' DR. Low Tuck Kwong)", `(${name})`)
-  )
 
 // EMAS's report, its first route printed as two lines, `first` and `second`.
 const routed = (first: string, second: string) =>

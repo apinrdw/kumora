@@ -1,15 +1,17 @@
 // The Holder map's reported beneficial owners (spec apinrdw/kumora#835,
 // "Links"): a stock focus's register report, each person it names once, with
 // each of its rows that names them.
-import type { WibDate } from "@workspace/relay"
+import type { StockCode, WibDate } from "@workspace/relay"
 import { Effect } from "effect"
 
-import type { HolderKey, Month } from "@/domain/holdings"
+import { type HolderKey, isOneWord, type Month } from "@/domain/holdings"
 import type {
   HolderMapLink,
   HolderMapOwner,
   HolderMapRead,
 } from "@/server/holdings/holder-map-schema"
+
+import type { Refocus } from "./holder-map-graph"
 
 // A row of the report that names the owner.
 export interface OwnerRow extends Pick<
@@ -28,6 +30,12 @@ export interface MapOwner {
   readonly key: HolderKey
   // As the report first prints it.
   readonly name: string
+  // The stock it is matched in alone: a one-word key's that is none of the
+  // stock's holders, now or before.
+  //
+  // Decision: a one-word reported beneficial owner is matched within its stock
+  // (apps/dashboard/docs/adr/0155-a-one-word-reported-beneficial-owner-is-matched-within-its-stock.md)
+  readonly of: StockCode | undefined
   // In its order.
   readonly rows: ReadonlyArray<OwnerRow>
 }
@@ -42,18 +50,26 @@ export interface OwnerSection {
   readonly owners: ReadonlyArray<MapOwner>
 }
 
-// The report's section; `holders` are the stock's, in either band.
-export const ownerSection = Effect.fnUntraced(function* (
-  { registerReport, owners }: Pick<HolderMapRead, "registerReport" | "owners">,
-  holders: ReadonlyArray<HolderMapLink>
+// The search that opens an owner's own map.
+export const ownerFocus = ({ key, of }: Pick<MapOwner, "key" | "of">) =>
+  Effect.succeed<Refocus>(
+    of === undefined ? { holder: key } : { holder: key, of }
+  )
+
+// The owners of a report's rows, in its order. `names` are the stock's
+// holders', and `known` the keys that are holders of it, now or before.
+export const ownersByKey = Effect.fnUntraced(function* (
+  rows: ReadonlyArray<HolderMapOwner>,
+  names: ReadonlyMap<HolderKey, string>,
+  known: ReadonlySet<HolderKey>
 ) {
-  if (registerReport === undefined) return undefined
-  const names = new Map(holders.map(({ holder, name }) => [holder, name]))
   const byKey = new Map<HolderKey, MapOwner & { rows: Array<OwnerRow> }>()
-  for (const row of owners) {
+  for (const row of rows) {
+    const alone = !known.has(row.holder) && (yield* isOneWord(row.holder))
     const owner = byKey.get(row.holder) ?? {
       key: row.holder,
       name: row.name,
+      of: alone ? row.code : undefined,
       rows: [],
     }
     byKey.set(row.holder, owner)
@@ -68,11 +84,28 @@ export const ownerSection = Effect.fnUntraced(function* (
           : { key: row.through, name: names.get(row.through) ?? row.through },
     })
   }
+  return [...byKey.values()]
+})
+
+// The report's section; `holders` are the stock's, in either band.
+export const ownerSection = Effect.fnUntraced(function* (
+  {
+    registerReport,
+    owners,
+    offList,
+  }: Pick<HolderMapRead, "registerReport" | "owners" | "offList">,
+  holders: ReadonlyArray<HolderMapLink>
+) {
+  if (registerReport === undefined) return undefined
   return {
     period: registerReport.period,
     published: registerReport.day,
     url: registerReport.url,
-    owners: [...byKey.values()],
+    owners: yield* ownersByKey(
+      owners,
+      new Map(holders.map(({ holder, name }) => [holder, name])),
+      new Set([...holders, ...offList].map(({ holder }) => holder))
+    ),
   } satisfies OwnerSection as OwnerSection
 })
 

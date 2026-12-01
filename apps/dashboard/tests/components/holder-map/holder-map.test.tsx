@@ -38,6 +38,7 @@ const listed = {
       key: HolderKey.make(`HOLDER ${at}`),
       name: `HOLDER ${at}`,
     })),
+    owners: [],
   },
 } as const
 
@@ -123,6 +124,8 @@ const throughCustodian = Effect.runSync(
     offListCut: false,
     registerReport: undefined,
     owners: [],
+    reported: [],
+    reportedCut: false,
     mostHeld: [],
   })
 )
@@ -184,6 +187,8 @@ const leftEverything = Effect.runSync(
     offListCut: false,
     registerReport: undefined,
     owners: [],
+    reported: [],
+    reportedCut: false,
     mostHeld: [],
   })
 )
@@ -260,6 +265,8 @@ const cutEmpty = Effect.runSync(
     offListCut: true,
     registerReport: undefined,
     owners: [],
+    reported: [],
+    reportedCut: false,
     mostHeld: [],
   })
 )

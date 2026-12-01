@@ -153,6 +153,14 @@ const budgeted = (db: MemoryHoldingsDb) => {
   return { over, layer: Layer.merge(holdings, totals) }
 }
 
+// How long `read` took, in seconds.
+const timed = <A, E, R>(read: Effect.Effect<A, E, R>) =>
+  Effect.gen(function* () {
+    const start = performance.now()
+    const value = yield* read
+    return { value, seconds: (performance.now() - start) / 1000 }
+  })
+
 describe("the Holder map's read of a hub", () => {
   it.effect(
     "focuses a holder of every stock at the parse's caps, in 40 MiB",
@@ -418,6 +426,95 @@ describe("the Holder map's read of a hub", () => {
     { timeout: 120_000 }
   )
 
+  // Every stock's report of 60 months, its newest at the table's cap, each row
+  // one of `keys` in turn.
+  const reportsOf = (db: MemoryHoldingsDb, keys: ReadonlyArray<string>) => {
+    db.database.exec(`WITH RECURSIVE
+        n(at) AS (SELECT 0 UNION ALL SELECT at + 1 FROM n WHERE at < 59),
+        s(no) AS (
+          SELECT 0 UNION ALL SELECT no + 1 FROM s WHERE no < ${STOCKS.length - 1}
+        )
+      INSERT INTO register_report
+      SELECT 'S' || printf('%04d', no) || ' ' || at, 'S' || printf('%04d', no),
+        strftime('%Y-%m', '${DAY}', '-' || at || ' months'), '${DAY}',
+        '2026-01-05T00:00:00.000Z', '/StaticData/x.pdf', 'sha', 1,
+        '2026-01-05T00:00:00.000Z'
+      FROM s, n`)
+    const wide = (text: string) => text.padEnd(MAX_TEXT_LENGTH, "X")
+    const row = db.database.prepare(
+      "INSERT INTO register_report_owner VALUES (?, ?, ?, ?, 0, ?, '1 %', 1000, 1)"
+    )
+    db.database.exec("BEGIN")
+    for (const stock of STOCKS.slice(0, 40))
+      for (let no = 1; no <= MAX_OWNER_ROWS; no++)
+        row.run(
+          `${stock} 0`,
+          no,
+          wide("OWNER "),
+          keys[(no - 1) % keys.length] ?? "",
+          wide("ROUTE ")
+        )
+    // And each other stock's an owner.
+    for (const stock of STOCKS.slice(40))
+      row.run(`${stock} 0`, 1, wide("OWNER "), keys[0] ?? "", wide("ROUTE "))
+    // Earlier reports name them too.
+    for (const stock of STOCKS)
+      for (let at = 1; at < 60; at++)
+        row.run(`${stock} ${at}`, 1, "OWNER", keys[0] ?? "", null)
+    db.database.exec("COMMIT")
+  }
+
+  for (const [title, focus, keys] of [
+    [
+      "a hub that every stock's report names",
+      { kind: "holder", key: HolderKey.make(HUB) },
+      [HUB],
+    ],
+    [
+      "a stock whose hub and owners every stock's report names",
+      { kind: "stock", code: StockCode.make("S0000") },
+      [HUB, ...Array.from({ length: 499 }, (_, at) => `OWNER ${at}`)],
+    ],
+  ] as const)
+    it.effect(
+      `focuses ${title}, in 40 MiB`,
+      () =>
+        Effect.gen(function* () {
+          const db = hub()
+          reportsOf(db, keys)
+          const { over, layer } = budgeted(db)
+          const before = yield* retainedHeap
+          const { value: read, seconds } = yield* timed(
+            holderMapRead({ focus, day: undefined }).pipe(Effect.provide(layer))
+          )
+          const view = yield* holderMapView(read)
+          const retained = ((yield* retainedHeap) - before) / 2 ** 20
+          assert.deepStrictEqual(over, [])
+          assert.isTrue(view.focus?.reportedCut)
+          // Whole stocks: the one the budget cuts is left out.
+          for (const { owners } of read.reported)
+            assert.lengthOf(owners, MAX_OWNER_ROWS)
+          assert.isNotEmpty(read.reported)
+          assert.isBelow(seconds, 10, `${seconds.toFixed(1)} s`)
+          assert.isBelow(
+            retained,
+            HEAP_LIMIT_MIB,
+            `${retained.toFixed(1)} MiB retained`
+          )
+          const searched = yield* timed(
+            holderMapSearchList(undefined).pipe(Effect.provide(layer))
+          )
+          assert.deepStrictEqual(over, [])
+          assert.isBelow(
+            searched.seconds,
+            10,
+            `${searched.seconds.toFixed(1)} s`
+          )
+          console.log(title, retained, seconds, searched.seconds)
+        }),
+      { timeout: 120_000 }
+    )
+
   it.effect(
     "focuses a custodian that left a holding on each of 30 days, in 40 MiB",
     () =>
@@ -571,14 +668,6 @@ describe("the Holder map's read of a hub", () => {
 // of one stock-day at the same shares paired 64 million blocks, 20 s and
 // more a statement). Generous, so a slow machine still passes.
 const OFF_LIST_SECONDS = 10
-
-// How long `read` took, in seconds.
-const timed = <A, E, R>(read: Effect.Effect<A, E, R>) =>
-  Effect.gen(function* () {
-    const start = performance.now()
-    const value = yield* read
-    return { value, seconds: (performance.now() - start) / 1000 }
-  })
 
 describe("the Holder map's Off list in time", () => {
   // A stock-day at the cap whose every block was held through the hub

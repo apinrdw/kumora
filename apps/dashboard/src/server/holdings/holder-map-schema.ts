@@ -157,6 +157,16 @@ const HolderMapRegisterReport = Schema.Struct({
 })
 export type HolderMapRegisterReport = typeof HolderMapRegisterReport.Type
 
+// A stock whose report as of the day names the focus holder, or a stock
+// focus's owners, and those rows, none through a holder drawn.
+const HolderMapReported = Schema.Struct({
+  code: StockCode,
+  report: HolderMapRegisterReport,
+  // In the report's order.
+  owners: Schema.Array(HolderMapOwner),
+})
+export type HolderMapReported = typeof HolderMapReported.Type
+
 const HolderMapFocus = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("stock"),
@@ -169,8 +179,11 @@ const HolderMapFocus = Schema.Union([
     kind: Schema.Literal("holder"),
     key: HolderKey,
     // Its largest holding's name as published, else its latest Off list
-    // name; undefined when neither report lists the key.
+    // name, else as a register report prints it; undefined when none lists
+    // the key.
     name: Schema.UndefinedOr(Schema.String),
+    // As the query's.
+    of: Schema.optional(StockCode),
   }),
   Schema.Struct({
     kind: Schema.Literal("custodian"),
@@ -226,6 +239,11 @@ export const HolderMapRead = Schema.Struct({
   registerReport: Schema.UndefinedOr(HolderMapRegisterReport),
   // Its rows that name one person, in its order.
   owners: Schema.Array(HolderMapOwner),
+  // The other stocks reporting a stock focus's owners, or the stocks
+  // reporting a focus holder, by code.
+  reported: Schema.Array(HolderMapReported),
+  // Whether some were left out: only so many rows are read (ADR 0133).
+  reportedCut: Schema.Boolean,
   // With no focus, the stocks with the most ≥1% holders in the month; none
   // with a focus.
   mostHeld: Schema.Array(

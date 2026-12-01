@@ -1,5 +1,6 @@
 // The Holder map's search (spec apinrdw/kumora#733, story 2): a combobox
-// over the stocks and holders the newest reports list, by code or name.
+// over the stocks, holders and reported beneficial owners the map's day lists,
+// by code or name.
 // Type to filter, arrows to move, Enter or a click to pick.
 import { IconSearch } from "@tabler/icons-react"
 import {
@@ -25,11 +26,27 @@ const SHOWN = 50
 
 const EMPTY_TEXT: Record<FocusListState["_tag"], string> = {
   Loading: "Loading stocks and holders…",
-  Ready: "No stock or holder matches.",
+  Ready: "No stock, holder or reported beneficial owner matches.",
 }
 
 const valueOf = (match: FocusMatch) =>
-  match.kind === "stock" ? match.code : `holder ${match.key}`
+  match.kind === "stock"
+    ? match.code
+    : match.kind === "holder"
+      ? `holder ${match.key}`
+      : `owner ${match.of ?? ""} ${match.key}`
+
+// What a match that is no stock is.
+const kindOf = (match: Exclude<FocusMatch, { kind: "stock" }>) =>
+  Effect.succeed(
+    match.kind === "holder"
+      ? match.reportedAs !== undefined
+        ? "Holder · reported beneficial owner"
+        : "Holder"
+      : match.of === undefined
+        ? "Reported beneficial owner"
+        : `Reported beneficial owner of ${match.of}`
+  )
 
 export type FocusPickerProps = {
   state: FocusListState
@@ -109,7 +126,7 @@ export function FocusPicker({ state, onPick, className }: FocusPickerProps) {
                 <>
                   <span className="truncate">{match.name}</span>
                   <span className="ml-auto shrink-0 rounded-xs border border-border px-1 text-[11px] text-muted-foreground">
-                    Holder
+                    {Effect.runSync(kindOf(match))}
                   </span>
                 </>
               )}

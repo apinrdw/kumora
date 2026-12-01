@@ -39,6 +39,7 @@ const holder = (move: MapNode["move"]): MapNode => ({
   offList: move?.kind === "off list",
   move,
   owner: undefined,
+  alone: false,
   labelled: true,
   refocus: undefined,
 })

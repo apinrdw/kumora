@@ -26,19 +26,19 @@ export const Route = createFileRoute("/_app/holder-map")({
   // The return type is declared, so the route's type doesn't depend on
   // itself through loadServerFn.
   //
-  // A holder focus the read took under another key opens under that key,
-  // in place of this entry.
+  // A holder focus the read took another way opens that way, in place of
+  // this entry.
   //
   // Decision: the Holder map matches holders across stocks and reports by
   // holder key (apps/dashboard/docs/adr/0143-holder-map-matches-holders-across-stocks-and-reports-by-holder-key.md)
   loader: ({ deps }): Promise<HolderMapRead> =>
     runLoader(loadServerFn(() => holderMapFn({ data: deps.query }))).then(
       (read) => {
-        const holder = Effect.runSync(resolvedHolder(deps.query, read))
-        if (holder !== undefined)
+        const resolved = Effect.runSync(resolvedHolder(deps.query, read))
+        if (resolved !== undefined)
           throw redirect({
             to: "/holder-map",
-            search: (previous) => ({ ...previous, holder }),
+            search: (previous) => ({ ...previous, ...resolved }),
             replace: true,
           })
         return read

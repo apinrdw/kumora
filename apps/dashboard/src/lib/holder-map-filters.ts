@@ -58,7 +58,7 @@ type Hideable = Pick<
   | "inside"
   | "origin"
   | "owner"
-  | "holding"
+  | "alone"
 >
 
 // The entries a node is hidden by (`hiddenBy`): none for the focus, an Off list

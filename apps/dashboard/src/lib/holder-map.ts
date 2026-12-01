@@ -26,6 +26,7 @@ import {
   valueOf,
 } from "./holder-map-graph"
 import { type OwnerSection, ownerSection } from "./holder-map-owners"
+import { reportedOf, type ReportedStock } from "./holder-map-reported"
 
 // A holding as the side panel lists it: a stock focus's holder, or a
 // holder focus's stock.
@@ -91,6 +92,9 @@ export type FocusView = (
       readonly kind: "holder"
       readonly key: HolderKey
       readonly name: string | undefined
+      // The one stock it is within, as that stock's reported beneficial
+      // owner, if any.
+      readonly of: StockCode | undefined
     }
   | {
       readonly kind: "custodian"
@@ -117,6 +121,11 @@ export type FocusView = (
   // A stock focus's register report; undefined when none was published by
   // the day.
   readonly owners: OwnerSection | undefined
+  // The other stocks that report a stock focus's owners, or those that report
+  // a holder focus, by code.
+  readonly reported: ReadonlyArray<ReportedStock>
+  // Whether some were left out: the read takes only so many rows.
+  readonly reportedCut: boolean
   readonly graph: MapGraph
   // In the legend's order, only those with nodes to hide.
   readonly legend: ReadonlyArray<LegendEntry>
@@ -329,6 +338,7 @@ const focusOf = Effect.fnUntraced(function* (
       kind: "holder" as const,
       key: focus.key,
       name: focus.name,
+      of: focus.of,
       title: focus.name ?? focus.key,
     }
   return {
@@ -347,7 +357,7 @@ const graphFocusOf = (named: Effect.Success<ReturnType<typeof focusOf>>) =>
     named.kind === "stock"
       ? named
       : named.kind === "holder"
-        ? { kind: "holder", key: named.key, title: named.title }
+        ? named
         : {
             kind: "custodian",
             id: named.id,
@@ -397,6 +407,7 @@ export const holderMapView = Effect.fnUntraced(function* (
     ({ id }) => focus.kind !== "custodian" || id !== focus.id
   )
   const owners = yield* ownerSection(read, links)
+  const reported = yield* reportedOf(read, issuers)
   const graph = yield* graphOf({
     focus: yield* graphFocusOf(named),
     asOf: day ?? month,
@@ -407,6 +418,7 @@ export const holderMapView = Effect.fnUntraced(function* (
     offList: earlier,
     hops: read.hops,
     owners: owners?.owners ?? [],
+    reported,
     custodians,
     custodianLinks: read.custodians,
     ...stocks,
@@ -425,6 +437,8 @@ export const holderMapView = Effect.fnUntraced(function* (
           : yield* beyondOf(focus.kind, bands, read.hops, issuers),
       custodians,
       owners,
+      reported,
+      reportedCut: read.reportedCut,
       graph,
       legend: yield* legendOf(graph),
       offList: earlier,

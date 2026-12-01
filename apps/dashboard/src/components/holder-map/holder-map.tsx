@@ -48,7 +48,14 @@ const NONE: ReadonlySet<Filter> = new Set()
 // selector (`Panel`), so it is encoded.
 const focusKey = (focus: FocusView) =>
   Effect.sync(() =>
-    encodeURIComponent(focus.graph.nodes.find((node) => node.focus)?.id ?? "")
+    encodeURIComponent(
+      [
+        focus.graph.nodes.find((node) => node.focus)?.id ?? "",
+        ...(focus.kind === "holder" && focus.of !== undefined
+          ? [focus.of]
+          : []),
+      ].join(" of ")
+    )
   )
 
 // The bands' dates: the 5% band's trading day and the 1% band's month.

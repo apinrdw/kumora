@@ -113,14 +113,24 @@ const metaText = (node: MapNode) =>
         ].join(" · ")
   )
 
-// Each of an owner's rows, under what it makes them.
-const ownerText = Effect.fnUntraced(function* ({ owner }: MapNode) {
+// Each of an owner's rows, under what it makes them: the owner of a stock, or
+// on a stock that reports a holder focus, that. The focus's own are its
+// stocks' to say, which it names.
+const ownerText = Effect.fnUntraced(function* ({
+  owner,
+  focus,
+  kind,
+}: MapNode) {
   if (owner === undefined) return []
-  const [first] = owner
-  const rows = yield* Effect.forEach(owner, ownerRowText)
+  if (kind === "stock")
+    return [
+      "Reports the focus as a beneficial owner",
+      ...(yield* Effect.forEach(owner, ownerRowText)),
+    ]
+  const codes = [...new Set(owner.map(({ code }) => code))]
   return [
-    `Reported beneficial owner${first === undefined ? "" : ` of ${first.code}`}`,
-    ...rows,
+    `Reported beneficial owner of ${codes.join(", ")}`,
+    ...(focus ? [] : yield* Effect.forEach(owner, ownerRowText)),
   ]
 })
 

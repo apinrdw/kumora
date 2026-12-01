@@ -34,18 +34,29 @@ import { ShownMoveCell } from "./move-chip"
 import { Owners } from "./owners"
 import { usePanelPointing, usePoints } from "./pointing"
 import { RefocusLink } from "./refocus-link"
+import { Reported } from "./reported"
+
+// A holder focus, a reported beneficial owner's, or both's.
+const holderLabel = (focus: FocusView & { readonly kind: "holder" }) =>
+  Effect.succeed(
+    focus.graph.nodes.some(({ focus: head, alone }) => head && alone)
+      ? `Reported beneficial owner${focus.of === undefined ? "" : ` of ${focus.of}`}`
+      : focus.reported.length > 0
+        ? "Holder · reported beneficial owner"
+        : "Holder"
+  )
 
 // What a focus's heading says it is.
 const kindLabel = (focus: FocusView) =>
-  Effect.succeed(
-    focus.kind === "stock"
-      ? focus.issuerName
-      : focus.kind === "holder"
-        ? "Holder"
-        : focus.broker === undefined
-          ? "Custodian"
-          : `Custodian · ${focus.broker}`
-  )
+  focus.kind === "holder"
+    ? holderLabel(focus)
+    : Effect.succeed(
+        focus.kind === "stock"
+          ? focus.issuerName
+          : focus.broker === undefined
+            ? "Custodian"
+            : `Custodian · ${focus.broker}`
+      )
 
 // A focus with nothing to draw: a stock with no holders, a holder with no
 // stocks, a custodian holding for no one.
@@ -61,9 +72,29 @@ const emptyText = Effect.fnUntraced(function* (
     }
   return {
     title: `${focus.kind === "stock" ? "No holders of" : "No stocks held by"} ${focus.title}${on}`,
-    description: `Neither the day's above-5% report nor the month's above-1% report lists ${focus.title}. ${focus.kind === "stock" ? "Check the code, or search another stock." : "Search another stock or holder."}`,
+    description: `Neither the day's above-5% report nor the month's above-1% report lists ${focus.title}${focus.kind === "holder" ? ", and no register report published by then names it as a beneficial owner" : ""}. ${focus.kind === "stock" ? "Check the code, or search another stock." : "Search another stock or holder."}`,
   }
 })
+
+function Nothing({
+  focus,
+  day,
+}: {
+  focus: FocusView
+  day: WibDate | undefined
+}) {
+  // An owner with no holding has its map, of the stocks that report it.
+  if (focus.kind === "holder" && focus.reported.length > 0)
+    return (
+      <p className="text-[13px] text-muted-foreground">
+        {`No stock held at 1% or more${day === undefined ? "" : ` on ${Effect.runSync(dayDateLabel(day))}`}.`}
+      </p>
+    )
+  const { title, description } = Effect.runSync(emptyText(focus, day))
+  return (
+    <KEmptyState bare kind="no-data" title={title} description={description} />
+  )
+}
 
 // The focus's side panel, which scrolls on its own beside the map; on a phone,
 // under it, the `md:` line being `PHONE`'s (phone.ts).
@@ -96,7 +127,6 @@ export function Panel({
     focus.kind === "custodian"
       ? focus.book.holders.length === 0
       : focus.bands.every(({ holders }) => holders.length === 0)
-  const nothing = Effect.runSync(emptyText(focus, day))
   return (
     <section
       aria-labelledby="holder-map-focus"
@@ -132,12 +162,7 @@ export function Panel({
         </p>
       )}
       {empty ? (
-        <KEmptyState
-          bare
-          kind="no-data"
-          title={nothing.title}
-          description={nothing.description}
-        />
+        <Nothing focus={focus} day={day} />
       ) : (
         <>
           {focus.kind !== "custodian" && (
@@ -166,6 +191,7 @@ export function Panel({
         </>
       )}
       <Owners section={focus.owners} nodes={nodes} />
+      <Reported focus={focus} nodes={nodes} />
       {!empty && (
         <>
           {focus.kind !== "custodian" && (

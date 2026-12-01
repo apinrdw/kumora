@@ -83,7 +83,11 @@ const mapLabel = Effect.fnUntraced(function* (
   const [near, far] = HOPS[focus.kind]
   const drawn = shown.filter((node) => !node.focus && !node.offList)
   const kinds = yield* Effect.forEach(drawn, mapKindOf)
-  const first = kinds.filter((kind) => kind === near).length
+  // A stock that only reports a holder focus is in neither hop.
+  const reporting = drawn.filter(
+    (node) => node.kind === "stock" && node.owner !== undefined && !node.holding
+  ).length
+  const first = kinds.filter((kind) => kind === near).length - reporting
   const beyond = kinds.filter((kind) => kind === far).length
   const owners = kinds.filter((kind) => kind === "owner").length
   const offList = shown.filter((node) => node.offList).length
@@ -99,6 +103,9 @@ const mapLabel = Effect.fnUntraced(function* (
     owners === 0
       ? ""
       : `, ${yield* counted(owners, "reported beneficial owner", "reported beneficial owners")} with no stake on it`,
+    reporting === 0
+      ? ""
+      : `, ${yield* counted(reporting, "stock that reports", "stocks that report")} it as a beneficial owner`,
     ". The side panel lists each.",
   ].join("")
 })

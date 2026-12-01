@@ -21,20 +21,27 @@ import {
   storedRows,
 } from "./holder-map-schema.ts"
 
-// The report of the stock ?2, through register_report_by_stock: of those
-// published by the day drawn, the newest period's last published. With no
-// above-5% day parsed, the map is drawn as of the month.
+// The disclosure key of the report of the stock in the SQL `code`, through
+// register_report_by_stock: of those published by the day drawn, the newest
+// period's last published. With no above-5% day parsed, the map is drawn as of
+// the month. After `PERIODS`.
 //
 // Decision: a register report counts from its publish day
 // (apps/dashboard/docs/adr/0154-a-register-report-counts-from-its-publish-day.md)
-const REPORT = `${PERIODS},
-  report AS (
-    SELECT disclosure_key, stock_code, period, day, path FROM register_report
-    WHERE stock_code = ?2 AND ${DRAWABLE_STOCK} AND day <= COALESCE(
+export const reportInForce = (code: string) => `(
+    SELECT disclosure_key FROM register_report AS of_stock
+    WHERE of_stock.stock_code = ${code} AND of_stock.day <= COALESCE(
       (SELECT day FROM asof), (SELECT month FROM band_month)
     )
     ORDER BY period DESC, published_at DESC, disclosure_key DESC
     LIMIT 1
+  )`
+
+// A stock focus's report.
+const REPORT = `${PERIODS},
+  report AS (
+    SELECT disclosure_key, stock_code, period, day, path FROM register_report
+    WHERE disclosure_key = ${reportInForce("?2")} AND ${DRAWABLE_STOCK}
   )`
 
 // A stock focus's: the report, then its rows that name one person.
@@ -66,14 +73,14 @@ export const OWNERS: Record<Focus["kind"], ReadonlyArray<Budgeted>> = {
   custodian: [],
 }
 
-const ReportRow = Schema.Struct({
+export const ReportRow = Schema.Struct({
   stock_code: StockCode,
   period: Month,
   day: WibDate,
   path: Schema.String,
 })
 
-const OwnerRow = Schema.Struct({
+export const OwnerRow = Schema.Struct({
   stock_code: StockCode,
   name: Schema.String,
   holder_key: HolderKey,
@@ -109,6 +116,36 @@ const routesOf = Effect.fnUntraced(function* (
   })
 })
 
+// A report as the map names it.
+export const reportOf = Effect.fnUntraced(function* ({
+  period,
+  day,
+  path,
+}: Pick<typeof ReportRow.Type, "period" | "day" | "path">) {
+  return {
+    period,
+    day,
+    url: yield* attachmentUrl(path),
+  } satisfies HolderMapRegisterReport as HolderMapRegisterReport
+})
+
+// A row's owner, drawn as `holder`, linked to its stock.
+export const ownerOf = (row: typeof OwnerRow.Type, holder: HolderKey) =>
+  Effect.sync((): HolderMapOwner => ({
+    code: row.stock_code,
+    holder,
+    name: row.name,
+    direct: row.direct === 1,
+    through: undefined,
+    // A route with no letter, as the `0` some print, names no one.
+    route:
+      row.direct === 0 && row.route !== null && /\p{L}/u.test(row.route)
+        ? row.route
+        : undefined,
+    percentage:
+      row.percentage_thousandths === null ? undefined : row.percentage,
+  }))
+
 // The report and its owners, of `OWNERS`' rows. `holders` are the stock's, in
 // either band, and `folded` the holder each key of a repeat block is drawn as
 // in it: an owner of such a key is that holder.
@@ -128,34 +165,15 @@ export const ownersOf = Effect.fnUntraced(function* (
   const owners: Array<HolderMapOwner> = []
   for (const row of yield* storedRows(OwnerRow)(ownerRows)) {
     const key = row.holder_key
-    // A route with no letter, as the `0` some print, names no one.
-    const route =
-      row.direct === 0 && row.route !== null && /\p{L}/u.test(row.route)
-        ? row.route
-        : undefined
     const holder = held.has(key) ? key : (folded.get(key) ?? key)
-    const through = route === undefined ? undefined : yield* throughOf(route)
-    owners.push({
-      code: row.stock_code,
-      holder,
-      name: row.name,
-      direct: row.direct === 1,
-      // Not themselves.
-      through: through === holder ? undefined : through,
-      route,
-      percentage:
-        row.percentage_thousandths === null ? undefined : row.percentage,
-    })
+    const owner = yield* ownerOf(row, holder)
+    const through =
+      owner.route === undefined ? undefined : yield* throughOf(owner.route)
+    // Not themselves.
+    owners.push({ ...owner, through: through === holder ? undefined : through })
   }
   return {
-    registerReport:
-      report === undefined
-        ? undefined
-        : ({
-            period: report.period,
-            day: report.day,
-            url: yield* attachmentUrl(report.path),
-          } satisfies HolderMapRegisterReport as HolderMapRegisterReport),
+    registerReport: report === undefined ? undefined : yield* reportOf(report),
     owners,
   }
 })
