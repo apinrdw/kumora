@@ -24,15 +24,15 @@ const newestOf = Effect.fnUntraced(function* (
 })
 
 /** A daily kind's last 23 trading days. */
-export const dayStrip = (coverage: DailyParseCoverage) =>
+export const dayStrip = (parseCoverage: DailyParseCoverage) =>
   newestOf(
-    coverage.flatMap(({ days }) => days),
+    parseCoverage.flatMap(({ days }) => days),
     STRIP_DAYS
   )
 
 /** A monthly kind's last 12 months. */
-export const monthStrip = (coverage: ParseCoverage) =>
+export const monthStrip = (parseCoverage: ParseCoverage) =>
   newestOf(
-    coverage.flatMap(({ months }) => months),
+    parseCoverage.flatMap(({ months }) => months),
     STRIP_MONTHS
   )
