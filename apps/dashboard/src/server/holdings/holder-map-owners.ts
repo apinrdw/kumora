@@ -45,7 +45,8 @@ export const reportInForce = (code: string) => `(
     LIMIT 1
   )`
 
-// A stock focus's report.
+// The report of the stock ?2: a stock focus's, or the one an owner focus is
+// within.
 export const REPORT = `${PERIODS},
   report AS (
     SELECT disclosure_key, stock_code, period, day, path FROM register_report

@@ -23,7 +23,6 @@ import {
   type HolderMapLink,
   type HolderMapOffList,
   identityKey,
-  IN_SCOPE,
   PERIODS,
   storedRows,
 } from "./holder-map-schema.ts"
@@ -216,12 +215,12 @@ const isKept = (alias: string, day: string) =>
 // holder key (apps/dashboard/docs/adr/0143-holder-map-matches-holders-across-stocks-and-reports-by-holder-key.md)
 export const OFF_LIST: Record<Focus["kind"], ReadonlyArray<Budgeted>> = {
   stock: leftStatements({ where: "stock_code = ?2", by: "stock" }),
-  // In any stock, or the focus's. An identity is `<key>#<n>`: those of the key sort from `<key>#` up to,
+  // An identity is `<key>#<n>`: those of the key sort from `<key>#` up to,
   // not including, `<key>$`, the range the index reads, and of them, those
   // whose key is the key, not one that starts with it and a `#`.
   holder: leftStatements({
     where: `holder >= ?2 || '#' AND holder < ?2 || '$'
-      AND ${identityKey("holder")} = ?2 AND ${IN_SCOPE}`,
+      AND ${identityKey("holder")} = ?2`,
     by: "holder",
   }),
   custodian: [

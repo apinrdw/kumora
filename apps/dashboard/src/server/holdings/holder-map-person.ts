@@ -1,6 +1,6 @@
 // The person a register report's row names: a holder, or one the map knows in
 // the stock reporting it alone. The one rule of it, for a stock's owners, the
-// stocks that report a focus, a focus's own scope and the search.
+// stocks that report a focus, a focus within a stock and the search.
 //
 // Decision: a one-word ultimate beneficial owner is matched within its stock
 // (apps/dashboard/docs/adr/0161-a-one-word-ultimate-beneficial-owner-is-matched-within-its-stock.md)
@@ -13,9 +13,11 @@ import type { HolderIn } from "./holder-map-drawn-as.ts"
 import { leftLines } from "./holder-map-off-list.ts"
 import { DRAWABLE_HOLDING } from "./holder-map-schema.ts"
 
-// Whether the SQL `holder_key` is matched across stocks: not `isOneWord`
+// Whether the SQL `key` is matched across stocks: not `isOneWord`
 // (@/domain/holdings), as SQL can't call it.
-export const SEVERAL_WORDS = "instr(holder_key, ' ') > 0"
+export const severalWords = (key: string) => `instr(${key}, ' ') > 0`
+
+const SEVERAL_WORDS = severalWords("holder_key")
 
 // Whether a listing is under a key of one_word in its stock. Both are read once
 // into an index: a join of the key alone pairs each stock it is reported in

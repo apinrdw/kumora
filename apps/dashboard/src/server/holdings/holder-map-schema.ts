@@ -24,7 +24,28 @@ import { MAX_ROWS } from "./above-5.ts"
 import { holderKey } from "./holder-key.ts"
 import { MAX_OWNER_ROWS } from "./register-report.ts"
 
-export type Focus = NonNullable<HolderMapQuery["focus"]>
+type QueryFocus = NonNullable<HolderMapQuery["focus"]>
+
+// A focus of the map's statements, in any stock. One within a stock is an
+// `OwnerFocus`, which none of them reads.
+//
+// Decision: a one-word ultimate beneficial owner is matched within its stock
+// (apps/dashboard/docs/adr/0161-a-one-word-ultimate-beneficial-owner-is-matched-within-its-stock.md)
+export type Focus =
+  | Exclude<QueryFocus, { readonly kind: "holder" }>
+  | {
+      readonly kind: "holder"
+      readonly key: HolderKey
+      readonly of?: undefined
+    }
+
+// A one-word key within the stock whose report names it: that stock's own
+// statements (`OWNER_REPORTED`) and links read it, and no other's.
+export interface OwnerFocus {
+  readonly kind: "owner"
+  readonly key: HolderKey
+  readonly of: StockCode
+}
 
 // A holder's move against its band's period before: the trading day before
 // for the 5% band, the month before for the 1% band, as Holder moves'
@@ -390,13 +411,6 @@ export const DRAWABLE_HOLDING = drawable({
   code: "stock_code",
   key: "holder_key",
 })
-
-// Whether a row is of a stock a holder focus reads: any, or the one it is
-// within, ?3.
-//
-// Decision: a one-word ultimate beneficial owner is matched within its stock
-// (apps/dashboard/docs/adr/0161-a-one-word-ultimate-beneficial-owner-is-matched-within-its-stock.md)
-export const IN_SCOPE = "(?3 IS NULL OR stock_code = ?3)"
 
 // Whether a row of a stock's, such as a securities account, is of a stock
 // the map draws.
