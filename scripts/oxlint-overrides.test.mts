@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Effect } from "effect"
+import { Effect, Schema } from "effect"
 import { TestConsole } from "effect/testing"
 
 import config from "../vite.config.ts"
@@ -66,7 +66,7 @@ describe("checkOxlintOverrides", () => {
         },
       ])
       assert.deepStrictEqual(findings, [
-        'overrides[0] (scripts/**): missing path "zod"',
+        'overrides[0] (scripts/**): no-restricted-imports drops "zod"',
       ])
     })
   )
@@ -80,7 +80,30 @@ describe("checkOxlintOverrides", () => {
         },
       ])
       assert.deepStrictEqual(findings, [
-        'overrides[0] (scripts/**): missing pattern group ["**/repos/**","repos/**"]',
+        'overrides[0] (scripts/**): no-restricted-imports drops "group ["**/repos/**","repos/**"]"',
+      ])
+    })
+  )
+
+  it.effect("fails naming an import ban of an earlier override", () =>
+    Effect.gen(function* () {
+      const findings = yield* findingsOf([
+        {
+          files: ["scripts/**"],
+          rules: {
+            "no-restricted-imports": imports(rootPaths, [
+              ...rootPatterns,
+              fsBan,
+            ]),
+          },
+        },
+        {
+          files: ["scripts/a.mts"],
+          rules: { "no-restricted-imports": imports(rootPaths, rootPatterns) },
+        },
+      ])
+      assert.deepStrictEqual(findings, [
+        'overrides[1] (scripts/a.mts): no-restricted-imports drops "regex ^(node:)?fs(/.*)?$"',
       ])
     })
   )
@@ -91,7 +114,9 @@ describe("checkOxlintOverrides", () => {
         { files: ["scripts/**"], rules: { "no-restricted-imports": "off" } },
       ])
       assert.deepStrictEqual(findings, [
-        "overrides[0] (scripts/**): sets no-restricted-imports without the root paths and patterns",
+        'overrides[0] (scripts/**): no-restricted-imports drops "cloudflare:workers"',
+        'overrides[0] (scripts/**): no-restricted-imports drops "zod"',
+        'overrides[0] (scripts/**): no-restricted-imports drops "group ["**/repos/**","repos/**"]"',
       ])
     })
   )
@@ -106,7 +131,7 @@ describe("checkOxlintOverrides", () => {
         { files: ["packages/server/src/**"], rules: withoutWorkers },
       ])
       assert.deepStrictEqual(findings, [
-        'overrides[1] (packages/server/src/**): missing path "cloudflare:workers"',
+        'overrides[1] (packages/server/src/**): no-restricted-imports drops "cloudflare:workers"',
       ])
     })
   )
@@ -168,6 +193,50 @@ describe("checkOxlintOverrides", () => {
       assert.deepStrictEqual(findings, [
         'overrides[2] (scripts/a.mts): no-restricted-properties drops "process.env"',
       ])
+    })
+  )
+
+  it.effect("fails on a root ban an override drops, in any rule", () =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(
+        checkOxlintOverrides({
+          rules: {
+            "no-restricted-imports": imports(rootPaths, rootPatterns),
+            "no-restricted-globals": ["error", { name: "Promise" }],
+          },
+          overrides: [
+            {
+              files: ["scripts/**"],
+              rules: { "no-restricted-globals": ["error", { name: "x" }] },
+            },
+          ],
+        })
+      )
+      if (!(error instanceof CheckFailed)) return assert.fail(String(error))
+      assert.deepStrictEqual(error.findings, [
+        'overrides[0] (scripts/**): no-restricted-globals drops "Promise"',
+      ])
+    })
+  )
+
+  it.effect("fails when the root lists no import bans", () =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(checkOxlintOverrides({ rules: {} }))
+      assert.instanceOf(error, CheckFailed)
+    })
+  )
+
+  it.effect("fails on an entry it cannot name", () =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(
+        check([
+          {
+            files: ["scripts/**"],
+            rules: { "no-restricted-properties": ["error", { property: "a" }] },
+          },
+        ])
+      )
+      assert.instanceOf(error, Schema.SchemaError)
     })
   )
 
