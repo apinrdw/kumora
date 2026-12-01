@@ -55,7 +55,7 @@ class RunInProgress extends Schema.TaggedError<RunInProgress>()(
 const judgeLatest = <
   Trigger extends string,
   Summary extends RunSummaryBase,
-  RunRecord extends RunBase & Summary,
+  RunRecord extends RunBase,
 >(
   source: ArchiveSource<Trigger, Summary, RunRecord>,
   rows: Rows
@@ -72,7 +72,7 @@ const judgeLatest = <
 export const lastRunRead = <
   Trigger extends string,
   Summary extends RunSummaryBase,
-  RunRecord extends RunBase & Summary,
+  RunRecord extends RunBase,
 >(
   source: ArchiveSource<Trigger, Summary, RunRecord>
 ) => ({
@@ -119,7 +119,7 @@ const triggerPage = <Trigger extends string>(
 export const latestRunWhereRead = <
   Trigger extends string,
   Summary extends RunSummaryBase,
-  RunRecord extends RunBase & Summary,
+  RunRecord extends RunBase,
   Kept extends Trigger,
 >(
   source: ArchiveSource<Trigger, Summary, RunRecord> & {
@@ -164,7 +164,7 @@ const CLAIM_ATTEMPTS = 3
 const claim = <
   Trigger extends string,
   Summary extends RunSummaryBase,
-  RunRecord extends RunBase & Summary,
+  RunRecord extends RunBase,
 >(
   source: ArchiveSource<Trigger, Summary, RunRecord>,
   running: RunRecord,
@@ -249,7 +249,7 @@ const lostClaim = <RunRecord extends RunBase>(
 export const startRunOf = <
   Trigger extends string,
   Summary extends RunSummaryBase,
-  RunRecord extends RunBase & Summary,
+  RunRecord extends RunBase,
 >(
   source: ArchiveSource<Trigger, Summary, RunRecord>,
   id: RunId,
@@ -292,7 +292,7 @@ export const startRunOf = <
 export const scheduledRun = <
   Trigger extends string,
   Summary extends RunSummaryBase,
-  RunRecord extends RunBase & Summary,
+  RunRecord extends RunBase,
 >(
   source: ArchiveSource<Trigger | "cron", Summary, RunRecord>,
   scheduledTime: number
