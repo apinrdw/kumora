@@ -5,6 +5,7 @@ import {
   IconCheck,
   IconClock,
   IconDownload,
+  IconMinus,
   IconRefresh,
   IconX,
 } from "@tabler/icons-react"
@@ -21,9 +22,10 @@ const COMPLETE = {
 
 // Each state differs in shape as well as color: a check, a refresh arrow and
 // a warning sign in filled squares, an arrow into a tray in a filled square,
-// a clock and a cross in outlined ones, and an empty dashed square. A report
-// no parse run reads is done once held, so it has the parsed ones' mark. Not
-// found and never looked for ask nothing of an admin: they are neutral.
+// a clock, a dash and a cross in outlined ones, and an empty dashed square. A
+// report no parse run reads is done once held, so it has the parsed ones'
+// mark. Not found and never looked for ask nothing of an admin: they are
+// neutral.
 export const MONTH_STATE = {
   parsed: { label: "Parsed", ...COMPLETE },
   held: { label: "Held", ...COMPLETE },
@@ -46,6 +48,11 @@ export const MONTH_STATE = {
     label: "Not archived yet",
     className: "border-info/70 text-info",
     Icon: IconClock,
+  },
+  late: {
+    label: "Late",
+    className: "border-down/80 text-down",
+    Icon: IconMinus,
   },
   "not-found": {
     label: "Not found",

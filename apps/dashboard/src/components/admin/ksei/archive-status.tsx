@@ -5,7 +5,7 @@ import { Effect } from "effect"
 import { RunArchiveButton } from "@/components/admin/archive/last-run-card"
 import { RowActionLabel } from "@/components/admin/archive/row-action"
 import { StatusLine } from "@/components/admin/archive/status-line"
-import { count, datedTime } from "@/lib/format"
+import { count, dateTime, datedTime } from "@/lib/format"
 import { runKseiNowFn } from "@/server/admin/ksei.functions"
 import type {
   KseiArchiveStatus,
@@ -32,22 +32,29 @@ const inProgressLine = Effect.fnUntraced(function* ({ inProgress }: Waiting) {
   ]
 })
 
-// The stale and not parsed months, and what takes them. Nothing here is said
-// of the schedule, which the page can't know of every stage.
-const toParseLine = Effect.fnUntraced(function* ({
-  inProgress,
-  toParse,
-}: Waiting) {
+// What will parse what waits: the run in progress, or the schedule's next,
+// or Parse now where no schedule runs.
+const takerOf = Effect.fnUntraced(function* ({
+  waiting: { inProgress },
+  schedule,
+}: KseiArchiveStatus) {
+  if (inProgress.includes("parse-run")) return "The parse run in progress"
+  if (schedule === null) return "Parse now"
+  return `The scheduled parse run at ${yield* dateTime(schedule.nextParseRun)}`
+})
+
+// The stale and not parsed months, and what takes them.
+const toParseLine = Effect.fnUntraced(function* (status: KseiArchiveStatus) {
+  const { toParse } = status.waiting
   const [only, ...more] = toParse
   if (only === undefined) return []
   const holdings =
     more.length === 0
       ? `${yield* monthName(only)}'s holdings`
       : `${yield* count(toParse.length, "month", "months")} of Securities holdings`
-  const taker = inProgress.includes("parse-run")
-    ? "The parse run in progress"
-    : "Parse now"
-  return [`${holdings} are stale or not parsed yet. ${taker} takes them.`]
+  return [
+    `${holdings} are stale or not parsed yet. ${yield* takerOf(status)} takes them.`,
+  ]
 })
 
 const currentLine = Effect.fnUntraced(function* ({
@@ -68,9 +75,9 @@ const currentLine = Effect.fnUntraced(function* ({
   ]
 })
 
-const lineOf = Effect.fnUntraced(function* (status: KseiArchiveStatus) {
+const sentences = Effect.fnUntraced(function* (status: KseiArchiveStatus) {
   const { state, attention, waiting } = status
-  if (state === "current") return (yield* currentLine(status)).join(" ")
+  if (state === "current") return yield* currentLine(status)
   const toLookAt =
     attention.length === 0
       ? []
@@ -81,8 +88,15 @@ const lineOf = Effect.fnUntraced(function* (status: KseiArchiveStatus) {
       ? runs.length === 0
         ? ["Run now stores the reports KSEI lists."]
         : []
-      : yield* toParseLine(waiting)
-  return [...toLookAt, ...runs, ...rest].join(" ")
+      : yield* toParseLine(status)
+  return [...toLookAt, ...runs, ...rest]
+})
+
+const lineOf = Effect.fnUntraced(function* (status: KseiArchiveStatus) {
+  return [
+    ...(yield* sentences(status)),
+    ...(status.schedule === null ? ["This stage runs no schedule."] : []),
+  ].join(" ")
 })
 
 /** The KSEI archive's status and why: an empty archive's with Run now, the

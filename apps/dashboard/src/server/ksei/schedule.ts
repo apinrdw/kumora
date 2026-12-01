@@ -2,7 +2,7 @@
 // admin page.
 import { DateTime, Effect } from "effect"
 
-import { nextRunOf } from "../archive/schedule.ts"
+import { nextRunOf, runsLeftToday } from "../archive/schedule.ts"
 
 // The KSEI archive cron (UTC): 10:00 WIB every day. alchemy.run.ts sets it
 // on Production only, and runCron (../crons.ts) tells it from the
@@ -33,3 +33,23 @@ export const kseiDeadline = Effect.fnUntraced(function* (month: string) {
 export const KSEI_PARSE_CRON = "0 4 * * *"
 
 export const nextKseiParseRun = (now: Date) => nextRunOf(KSEI_PARSE_CRON, now)
+
+/** A cron time still to come. */
+export interface ScheduledKseiRun {
+  readonly job: "archive" | "parse"
+  // An ISO instant.
+  readonly at: string
+}
+
+// The crons' times left on the WIB day of `now`, the latest first, as the day
+// log orders its rows.
+export const scheduledKseiLeftToday = Effect.fnUntraced(function* (now: Date) {
+  const left = (job: ScheduledKseiRun["job"], cron: string) =>
+    Effect.map(runsLeftToday(cron, now), (runs) =>
+      runs.map((run): ScheduledKseiRun => ({ job, at: run.toISOString() }))
+    )
+  return [
+    ...(yield* left("archive", KSEI_CRON)),
+    ...(yield* left("parse", KSEI_PARSE_CRON)),
+  ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+})

@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Conflict, NotFound, Unauthorized } from "@workspace/server"
+import type { StageKind } from "@workspace/deploy"
+import { Conflict, NotFound, Unauthorized, WorkerEnv } from "@workspace/server"
 import { Effect, Layer, Logger, References } from "effect"
 import { TestClock } from "effect/testing"
 
@@ -166,7 +167,7 @@ const storeReport = (
     )
   })
 
-const archive = () => {
+const archive = (stageKind: StageKind = "preview") => {
   const auth = seam()
   const bucket = memoryBucket()
   const db = archiveDbOf(bucket)
@@ -185,6 +186,9 @@ const archive = () => {
     }).pipe(Effect.provide(Layer.merge(bucket.layer, db.layer))),
     layer: Layer.mergeAll(
       auth.layer,
+      Layer.succeed(WorkerEnv)({
+        STAGE_KIND: stageKind,
+      } as unknown as WorkerEnv["Service"]),
       bucket.layer,
       db.layer,
       memoryHoldingsDb().layer,
@@ -241,6 +245,7 @@ describe("the KSEI archive page", () => {
         waiting: { inProgress: [], toParse: [] },
         newest: null,
         due: null,
+        schedule: null,
       })
       assert.deepStrictEqual(page.recentRuns, [])
       assert.strictEqual(page.totals.reports, 0)
@@ -421,6 +426,7 @@ describe("the KSEI archive page's timing", () => {
           "lastRun",
           "recentRuns",
           "recentParseRuns",
+          "listsRead",
           "reportIndex",
           "lastDeepRun",
           "lastParseRun",
@@ -1261,6 +1267,292 @@ describe("the KSEI coverage", () => {
   )
 })
 
+describe("late KSEI reports", () => {
+  const NOT_YET = "not-archived-yet" as const
+  // 10:00 WIB on Nov 7: October's deadline.
+  const DEADLINE = "2026-11-07T03:00:00.000Z"
+  const BEFORE = "2026-11-07T02:59:59.999Z"
+
+  const ended = (
+    startedAt: string,
+    run: Partial<KseiRunResult> = {}
+  ): KseiRunResult => ({
+    ...RUNNING,
+    id: RunId.make(`admin-${Date.parse(startedAt)}`),
+    trigger: "admin",
+    startedAt,
+    finishedAt: startedAt,
+    outcome: "complete",
+    ...run,
+  })
+  const unread = (kind: KseiReportKind): Partial<KseiRunResult> => ({
+    outcome: "partial",
+    listingFailures: [{ kind, message: "KSEI answered 405" }],
+  })
+
+  // Both kinds' states of October, and of `month`, in an archive that holds
+  // one report and saw `runs`.
+  const octoberAfter = (
+    runs: ReadonlyArray<KseiRunResult>,
+    {
+      stage = "production",
+      now = NOW,
+      held = ["2026-09-30"],
+      month = "2026-10",
+    }: {
+      stage?: StageKind
+      now?: string
+      held?: ReadonlyArray<string>
+      month?: string
+    } = {}
+  ) =>
+    Effect.gen(function* () {
+      const stores = archive(stage)
+      for (const periodEnd of held)
+        yield* record(stores.bucket, STATISTICS, periodEnd)
+      runs.forEach((run, index) =>
+        seedRunRow(archiveDbOf(stores.bucket), KSEI_ARCHIVE, run, {
+          latest: index === runs.length - 1,
+        })
+      )
+      const page = yield* pageAt(now, stores)
+      return {
+        page,
+        states: [
+          stateOf(page.coverage, STATISTICS, month),
+          stateOf(page.coverage, HOLDINGS, month),
+        ],
+        late: page.status.attention.filter(
+          ({ _tag }) => _tag === "LateReports"
+        ),
+      }
+    })
+
+  it.effect("are late once a run at their deadline read their list", () =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(
+        (yield* octoberAfter([ended(BEFORE)], { now: DEADLINE })).states,
+        [NOT_YET, NOT_YET]
+      )
+      // The deadline alone proves nothing.
+      assert.deepStrictEqual((yield* octoberAfter([ended(BEFORE)])).states, [
+        NOT_YET,
+        NOT_YET,
+      ])
+      const { page, states } = yield* octoberAfter([ended(DEADLINE)], {
+        now: "2026-11-07T03:01:00.000Z",
+      })
+      assert.deepStrictEqual(states, ["late", "late"])
+      assert.deepStrictEqual(monthOf(page.coverage, HOLDINGS, "2026-10"), {
+        state: "late",
+        deadline: DEADLINE,
+      })
+      assert.strictEqual(page.status.state, "needs-attention")
+    })
+  )
+
+  const RUNS: ReadonlyArray<
+    readonly [
+      name: string,
+      run: Partial<KseiRunResult>,
+      states: ReadonlyArray<"late" | typeof NOT_YET>,
+    ]
+  > = [
+    ["failed", { outcome: "failed", error: "405" }, [NOT_YET, NOT_YET]],
+    [
+      "is in progress",
+      { outcome: "running", finishedAt: null },
+      [NOT_YET, NOT_YET],
+    ],
+    ["couldn't read statistics' list", unread(STATISTICS), [NOT_YET, "late"]],
+    ["couldn't read holdings' list", unread(HOLDINGS), ["late", NOT_YET]],
+    [
+      "couldn't store a report of a list it read",
+      { outcome: "partial", notStored: ["StatisEfek20261030.txt.zip"] },
+      ["late", "late"],
+    ],
+    [
+      "was a Deep backfill with a failed probe",
+      {
+        outcome: "partial",
+        trigger: "deep",
+        deep: {
+          foundFromSeed: [],
+          foundByProbing: [],
+          monthsNotFound: { [STATISTICS]: [], [HOLDINGS]: [] },
+          probeFailures: [{ kind: HOLDINGS, year: 2021, message: "429" }],
+        },
+      },
+      ["late", "late"],
+    ],
+    [
+      "was a Deep backfill that couldn't read holdings' list",
+      { ...unread(HOLDINGS), trigger: "deep" },
+      ["late", NOT_YET],
+    ],
+  ]
+  for (const [name, run, states] of RUNS)
+    it.effect(`are judged by a run at the deadline that ${name}`, () =>
+      Effect.gen(function* () {
+        const judged = yield* octoberAfter([
+          ended(BEFORE),
+          ended(DEADLINE, run),
+        ])
+        assert.deepStrictEqual(judged.states, [...states])
+      })
+    )
+
+  it.effect("stay late after runs that read no list", () =>
+    Effect.gen(function* () {
+      const { states } = yield* octoberAfter([
+        ended(DEADLINE, unread(STATISTICS)),
+        ended("2026-11-08T03:00:00.000Z", unread(HOLDINGS)),
+        ended("2026-11-09T03:00:00.000Z", { outcome: "failed" }),
+      ])
+      assert.deepStrictEqual(states, ["late", "late"])
+    })
+  )
+
+  it.effect("are judged by a run older than the day log", () =>
+    Effect.gen(function* () {
+      const { page, states } = yield* octoberAfter(
+        [
+          ended(DEADLINE),
+          ended("2026-12-13T03:00:00.000Z", { outcome: "failed" }),
+        ],
+        { now: "2026-12-14T14:00:00.000Z" }
+      )
+      assert.lengthOf(page.recentRuns, 1)
+      assert.deepStrictEqual(states, ["late", "late"])
+      assert.strictEqual(stateOf(page.coverage, STATISTICS, "2026-11"), NOT_YET)
+    })
+  )
+
+  it.effect("are late to the range's edge, however old", () =>
+    Effect.gen(function* () {
+      const run = ended("2026-11-14T03:00:00.000Z")
+      const oldest = yield* octoberAfter([run], { month: "2023-11" })
+      assert.deepStrictEqual(oldest.states, ["late", "late"])
+      assert.deepStrictEqual(
+        (yield* octoberAfter([run], { month: "2023-10" })).states,
+        ["never-looked-for", "never-looked-for"]
+      )
+      assert.deepStrictEqual(
+        (yield* octoberAfter([run], {
+          month: "2023-11",
+          now: "2026-12-01T03:00:00.000Z",
+        })).states,
+        ["never-looked-for", "never-looked-for"]
+      )
+      // A whole range of one kind, and September of the other held.
+      const months = (kind: KseiReportKind) =>
+        oldest.late.flatMap((each) =>
+          each._tag === "LateReports" && each.kind === kind ? each.months : []
+        )
+      assert.lengthOf(oldest.late, 2)
+      assert.lengthOf(months(HOLDINGS), 36)
+      assert.lengthOf(months(STATISTICS), 35)
+      assert.deepStrictEqual(months(HOLDINGS)[0], {
+        month: "2026-10",
+        deadline: DEADLINE,
+      })
+      assert.strictEqual(months(HOLDINGS).at(-1)?.month, "2023-11")
+    })
+  )
+
+  it.effect("are judged across a year's end", () =>
+    Effect.gen(function* () {
+      const december = (startedAt: string) =>
+        octoberAfter([ended(startedAt)], {
+          now: "2027-01-08T14:00:00.000Z",
+          month: "2026-12",
+        })
+      assert.deepStrictEqual(
+        (yield* december("2027-01-07T02:59:59.999Z")).states,
+        [NOT_YET, NOT_YET]
+      )
+      const { page, states } = yield* december("2027-01-07T03:00:00.000Z")
+      assert.deepStrictEqual(states, ["late", "late"])
+      assert.deepInclude(monthOf(page.coverage, STATISTICS, "2026-12"), {
+        deadline: "2027-01-07T03:00:00.000Z",
+      })
+    })
+  )
+
+  it.effect("are never of the running month", () =>
+    Effect.gen(function* () {
+      const { states } = yield* octoberAfter([ended(NOW)], {
+        held: ["2026-11-13"],
+        month: "2026-11",
+      })
+      assert.deepStrictEqual(states, ["held", NOT_YET])
+    })
+  )
+
+  it.effect("are none while the archive is empty", () =>
+    Effect.gen(function* () {
+      const { page, states, late } = yield* octoberAfter([ended(NOW)], {
+        held: [],
+      })
+      assert.strictEqual(page.status.state, "nothing-archived")
+      assert.deepStrictEqual(late, [])
+      assert.deepStrictEqual(states, [NOT_YET, NOT_YET])
+    })
+  )
+
+  for (const stage of ["staging", "preview", "dev", "test"] as const)
+    it.effect(`are none, nor a schedule, on a ${stage} stage`, () =>
+      Effect.gen(function* () {
+        const { page, states } = yield* octoberAfter([ended(DEADLINE)], {
+          stage,
+        })
+        assert.deepStrictEqual(states, [NOT_YET, NOT_YET])
+        assert.deepStrictEqual(page.status.attention, [])
+        assert.isNull(page.status.schedule)
+        assert.deepStrictEqual(page.scheduledRuns, [])
+      })
+    )
+})
+
+describe("the KSEI schedule on Production", () => {
+  it.effect("shows today's runs to come, and the missed ones", () =>
+    Effect.gen(function* () {
+      const at = (now: string) =>
+        Effect.gen(function* () {
+          const stage = archive("production")
+          seedLatest(stage.bucket, {
+            ...RUNNING,
+            finishedAt: "2026-11-14T03:01:00.000Z",
+            outcome: "complete",
+          })
+          return yield* pageAt(now, stage)
+        })
+      // 10:30 WIB: the archive run started, and no parse run ever did.
+      const morning = yield* at("2026-11-14T03:30:00.000Z")
+      assert.deepStrictEqual(morning.scheduledRuns, [
+        { job: "parse", at: "2026-11-14T04:00:00.000Z" },
+      ])
+      assert.deepStrictEqual(morning.status.schedule, {
+        nextParseRun: "2026-11-14T04:00:00.000Z",
+      })
+      assert.deepStrictEqual(morning.status.attention, [
+        {
+          _tag: "MissedRun",
+          job: "parse",
+          at: "2026-11-13T04:00:00.000Z",
+          next: "2026-11-14T04:00:00.000Z",
+        },
+      ])
+      // 00:30 WIB the next day: both are still to come.
+      const night = yield* at("2026-11-14T17:30:00.000Z")
+      assert.deepStrictEqual(night.scheduledRuns, [
+        { job: "parse", at: "2026-11-15T04:00:00.000Z" },
+        { job: "archive", at: "2026-11-15T03:00:00.000Z" },
+      ])
+    })
+  )
+})
+
 // A partial Deep backfill with something of each kind to show.
 const PARTIAL_DEEP: KseiRunResult = {
   ...deepRunAt("2026-11-10T02:13:20.000Z"),
@@ -1345,6 +1637,7 @@ describe("the KSEI archive status of the page's own reads", () => {
             },
             newest: null,
             due: null,
+            schedule: null,
           })
         }).pipe(Effect.provide(layer))
       })
@@ -1357,11 +1650,11 @@ describe("the KSEI archive status of the page's own reads", () => {
       seedLatest(stage.bucket, RUNNING)
       const { status } = yield* pageAt("2026-11-14T05:00:00.000Z", stage)
       assert.deepStrictEqual(
-        status.attention.map(({ _tag, run, rerunning }) => [
-          _tag,
-          run.outcome,
-          rerunning,
-        ]),
+        status.attention.map((each) =>
+          each._tag === "ArchiveRun"
+            ? [each._tag, each.run.outcome, each.rerunning]
+            : each
+        ),
         [["ArchiveRun", "failed", false]]
       )
     })

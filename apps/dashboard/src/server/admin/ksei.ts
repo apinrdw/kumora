@@ -1,6 +1,6 @@
 // The KSEI archive's admin page, /admin/ksei: the KSEI archive status, the
 // last KSEI archive run, Run now and Deep backfill, the last KSEI parse run
-// and Parse now, the day log's runs, the KSEI coverage with the parse coverage
+// and Parse now, the day log's runs and those still to come today, the KSEI coverage with the parse coverage
 // in it, the last deep run and the totals (spec apinrdw/kumora#836).
 import { Conflict, NotFound } from "@workspace/server"
 import { DateTime, Effect } from "effect"
@@ -26,12 +26,15 @@ import { kseiParseRuns } from "@/server/ksei/parse-runs"
 import { kseiReportIndex } from "@/server/ksei/report-index"
 import type { KseiTrigger } from "@/server/ksei/run-result"
 import {
+  kseiListsRead,
   kseiRunById,
   lastKseiDeepRuns,
   lastKseiRuns,
   recentKseiRuns,
   startKseiRun,
 } from "@/server/ksei/runs"
+import { scheduledKseiLeftToday } from "@/server/ksei/schedule"
+import { runsSchedule } from "@/server/stage"
 
 const KSEI_PATH = "/admin/ksei" satisfies keyof FileRoutesByFullPath
 
@@ -49,11 +52,13 @@ export const kseiArchivePage = Effect.fn("kseiArchivePage")(function* (
 ) {
   yield* authorize(headers, "admin.view-ksei-archive").pipe(timed("authorize"))
   const now = yield* DateTime.now
+  const scheduled = yield* runsSchedule
   const read = yield* readPage(
     {
       lastRun: lastKseiRuns,
       recentRuns: recentKseiRuns(now),
       recentParseRuns: kseiParseRuns.recent(now),
+      listsRead: kseiListsRead,
       reportIndex: kseiReportIndex,
       lastDeepRun: lastKseiDeepRuns,
       lastParseRun: kseiParseRuns.lastRuns,
@@ -66,6 +71,7 @@ export const kseiArchivePage = Effect.fn("kseiArchivePage")(function* (
     read.reportIndex.versions,
     read.parseCoverage,
     withFinds,
+    scheduled ? read.listsRead : null,
     now
   ).pipe(timed("coverage"))
   return {
@@ -75,11 +81,16 @@ export const kseiArchivePage = Effect.fn("kseiArchivePage")(function* (
       coverage,
       reports: read.reportIndex.totals.reports,
       now,
+      runsSchedule: scheduled,
     }),
     lastRun: read.lastRun.last,
     lastParseRun: read.lastParseRun.last,
     now: DateTime.formatIso(now),
     recentRuns: yield* kseiLoggedRuns(read.recentRuns, read.recentParseRuns),
+    // Today's runs still to come, none where no schedule runs.
+    scheduledRuns: scheduled
+      ? yield* scheduledKseiLeftToday(DateTime.toDateUtc(now))
+      : [],
     totals: read.reportIndex.totals,
     // The deep run the coverage's months not found come from.
     lastDeepRun: withFinds && {

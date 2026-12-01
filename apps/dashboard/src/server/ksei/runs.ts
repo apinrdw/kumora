@@ -2,7 +2,7 @@
 // its runs in ArchiveDb, starts, and the last runs, recent runs and latest
 // deep run its admin page reads in one ArchiveDb batch. Spec
 // apinrdw/kumora#327, "Starting a run".
-import { type DateTime, Effect } from "effect"
+import { type DateTime, Effect, Schema } from "effect"
 
 import { recentRunsRead } from "../archive/history.ts"
 import type { Rows } from "../archive/page-read.ts"
@@ -19,7 +19,14 @@ import {
   scheduledRun,
   startRunOf,
 } from "../archive/runs.ts"
-import { decodeRuns, writeRunRow } from "../archive/run-rows.ts"
+import { importedKind } from "../archive/run-import.ts"
+import {
+  decodeRuns,
+  kindParams,
+  OF_KIND,
+  writeRunRow,
+} from "../archive/run-rows.ts"
+import { KseiReportKind } from "./kind.ts"
 import {
   KseiRunResult,
   KseiRunSummary,
@@ -75,6 +82,37 @@ export const lastKseiDeepRuns = {
       ended: newest.find(({ finishedAt }) => finishedAt !== null) ?? withFinds,
     }
   }),
+}
+
+const ListsRead = Schema.Record(KseiReportKind, Schema.NullOr(Schema.Number))
+export type KseiListsRead = typeof ListsRead.Type
+
+// When the newest run that read each kind's list started, epoch ms, however
+// old: null before any. A Deep backfill reads the lists too. A run that
+// failed, or whose record says running, read none, and a partial one read
+// those its listingFailures don't name. Runs are never deleted. One row, and
+// no record read.
+// Decision: a KSEI report is late only once its kind's list was read past its deadline
+// (apps/dashboard/docs/adr/0156-a-ksei-report-is-late-only-once-its-kinds-list-was-read-past-its-deadline.md)
+export const kseiListsRead = {
+  kinds: [importedKind(KSEI_RUNS)],
+  statements: [
+    {
+      sql: `SELECT ${KseiReportKind.literals
+        .map(
+          (kind) =>
+            `(SELECT started_at FROM run WHERE ${OF_KIND} ` +
+            "AND outcome IN ('complete', 'partial') AND NOT EXISTS (" +
+            "SELECT 1 FROM json_each(run.record, '$.listingFailures') " +
+            `WHERE value ->> '$.kind' = '${kind}') ` +
+            `ORDER BY started_at DESC LIMIT 1) AS "${kind}"`
+        )
+        .join(", ")}`,
+      params: kindParams(KSEI_RUNS),
+    },
+  ],
+  read: ([rows = []]: ReadonlyArray<Rows>) =>
+    Schema.decodeUnknownEffect(ListsRead)(rows[0]),
 }
 
 export const startKseiRun = (id: RunId, trigger: KseiTrigger) =>

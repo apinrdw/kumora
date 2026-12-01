@@ -147,6 +147,7 @@ const CURRENT: KseiFacts = {
     "2026-11": [held("held"), held("parsed")],
   }),
   reports: 4,
+  runsSchedule: false,
   now: DateTime.makeUnsafe("2026-12-01T07:20:00.000Z"),
 }
 
@@ -162,6 +163,7 @@ describe("the KSEI archive status", () => {
         waiting: { inProgress: [], toParse: [] },
         newest: "2026-11",
         due: { month: "2026-12", deadline: "2027-01-07T03:00:00.000Z" },
+        schedule: null,
       })
     })
   )
@@ -363,6 +365,127 @@ describe("the KSEI archive status", () => {
       })
       assert.strictEqual(state, "current")
       assert.deepStrictEqual(attention, [])
+    })
+  )
+
+  // 12:00 WIB on Dec 2: the runs of 10:00 and 11:00 are past their grace.
+  const NEXT_DAY = DateTime.makeUnsafe("2026-12-02T05:00:00.000Z")
+  const MISSED_ARCHIVE = {
+    _tag: "MissedRun",
+    job: "archive",
+    at: "2026-12-02T03:00:00.000Z",
+    next: "2026-12-03T03:00:00.000Z",
+  }
+  const MISSED_PARSE = {
+    _tag: "MissedRun",
+    job: "parse",
+    at: "2026-12-02T04:00:00.000Z",
+    next: "2026-12-03T04:00:00.000Z",
+  }
+
+  it.effect("lists each job's missed run, after its last run's problem", () =>
+    Effect.gen(function* () {
+      const { state, attention } = yield* status({
+        archiveRuns: ended(FAILED),
+        parseRuns: ended(PARTIAL_PARSE),
+        now: NEXT_DAY,
+        runsSchedule: true,
+      })
+      assert.strictEqual(state, "needs-attention")
+      assert.deepStrictEqual<ReadonlyArray<unknown>>(attention, [
+        { _tag: "ArchiveRun", run: FAILED, rerunning: false },
+        MISSED_ARCHIVE,
+        { _tag: "ParseRun", run: PARTIAL_PARSE, rerunning: false },
+        MISSED_PARSE,
+      ])
+    })
+  )
+
+  it.effect("has no missed run in the 15 minutes a cron may be late", () =>
+    Effect.gen(function* () {
+      const at = (now: string) =>
+        Effect.map(
+          status({
+            now: DateTime.makeUnsafe(now),
+            runsSchedule: true,
+          }),
+          ({ attention }) => attention.map(({ _tag }) => _tag)
+        )
+      assert.deepStrictEqual(yield* at("2026-12-02T03:14:59.999Z"), [])
+      assert.deepStrictEqual(yield* at("2026-12-02T03:15:00.000Z"), [
+        "MissedRun",
+      ])
+    })
+  )
+
+  it.effect("counts a Deep backfill in progress then as the archive run", () =>
+    Effect.gen(function* () {
+      const { attention } = yield* status({
+        archiveRuns: ended({
+          ...DEEP_PARTIAL,
+          outcome: "complete",
+          startedAt: "2026-12-02T02:50:00.000Z",
+          finishedAt: "2026-12-02T03:20:00.000Z",
+        }),
+        now: NEXT_DAY,
+        runsSchedule: true,
+      })
+      assert.deepStrictEqual<ReadonlyArray<unknown>>(attention, [MISSED_PARSE])
+    })
+  )
+
+  it.effect("has no missed run where no schedule runs", () =>
+    Effect.gen(function* () {
+      const { state, attention, schedule } = yield* status({ now: NEXT_DAY })
+      assert.strictEqual(state, "current")
+      assert.deepStrictEqual(attention, [])
+      assert.isNull(schedule)
+    })
+  )
+
+  it.effect("names the next parse run where a schedule runs", () =>
+    Effect.gen(function* () {
+      const { schedule } = yield* status({ runsSchedule: true })
+      assert.deepStrictEqual(schedule, {
+        nextParseRun: "2026-12-02T04:00:00.000Z",
+      })
+    })
+  )
+
+  it.effect("lists each kind's late months, newest first, after the runs", () =>
+    Effect.gen(function* () {
+      const late = (deadline: string): AbsentMonth => ({
+        state: "late",
+        deadline,
+      })
+      const { state, attention } = yield* status({
+        archiveRuns: ended(FAILED),
+        coverage: coverage({
+          "2026-09": [late("2026-10-07T03:00:00.000Z"), held("parsed")],
+          "2026-10": [
+            late("2026-11-07T03:00:00.000Z"),
+            late("2026-11-07T03:00:00.000Z"),
+          ],
+          "2026-11": [NOT_YET, NOT_YET],
+        }),
+      })
+      assert.strictEqual(state, "needs-attention")
+      assert.deepStrictEqual(attention, [
+        { _tag: "ArchiveRun", run: FAILED, rerunning: false },
+        {
+          _tag: "LateReports",
+          kind: "securities-statistics",
+          months: [
+            { month: "2026-10", deadline: "2026-11-07T03:00:00.000Z" },
+            { month: "2026-09", deadline: "2026-10-07T03:00:00.000Z" },
+          ],
+        },
+        {
+          _tag: "LateReports",
+          kind: "securities-holdings",
+          months: [{ month: "2026-10", deadline: "2026-11-07T03:00:00.000Z" }],
+        },
+      ])
     })
   )
 

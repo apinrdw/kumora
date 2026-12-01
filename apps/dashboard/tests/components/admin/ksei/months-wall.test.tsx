@@ -238,6 +238,7 @@ describe("the months wall", () => {
       "Parse failed",
       "Held, not parsed yet",
       "Not archived yet",
+      "Late",
       "Not found",
       "Never looked for",
     ])
@@ -450,6 +451,26 @@ describe("the month panel", () => {
       "Securities statisticsNever looked forThe last Deep backfill's probe of its year failed:timed out",
       "Securities holdingsNever looked forKSEI no longer lists it, and the last Deep backfill didn't look for it.",
     ])
+  })
+
+  test("gives a late month's deadline and why it is late", async () => {
+    await show({
+      coverage: coverage({
+        "2026-10": [
+          { state: "late", deadline: "2026-11-07T03:00:00.000Z" },
+          held("2026-10-30"),
+        ],
+      }),
+    })
+    expect(month("October 2026").getAttribute("aria-label")).toBe(
+      "October 2026. Securities statistics: Late. Securities holdings: Held."
+    )
+    expect(panel().kinds[0]).toBe(
+      "Securities statisticsLateIt was due by the archive run at Nov 07, 2026, 10:00 WIB. A run since read KSEI's list, and the archive still lacks it."
+    )
+    expect(
+      container.querySelector("h3")?.closest("section")?.querySelector("button")
+    ).toBeNull()
   })
 
   test("says no Deep backfill has looked before any", async () => {

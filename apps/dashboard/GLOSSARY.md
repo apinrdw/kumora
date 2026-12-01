@@ -464,7 +464,7 @@ Each KSEI report kind's months from November 2018, and whether the KSEI archive 
 _Avoid_: Parse coverage, which is how far held months are parsed; gap for all four
 
 **Late KSEI report**:
-A KSEI report in the KSEI listing range that the KSEI archive lacks after its deadline, the KSEI archive run on the seventh day of the month after its own. It is late only once a KSEI archive run started at its deadline or since could read its kind's list. Judged on Production only.
+A KSEI report in the KSEI listing range that the KSEI archive lacks after its deadline, the KSEI archive run on the seventh day of the month after its own. It is late only once a KSEI archive run started at its deadline or since could read its kind's list. Judged on Production only, and not while the archive is empty.
 _Avoid_: Overdue, missing, delayed (a freshness state)
 
 **KSEI archive status**:

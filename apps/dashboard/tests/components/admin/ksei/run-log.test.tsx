@@ -8,6 +8,7 @@ import { ROWS_SHOWN } from "@/components/k/bounded-rows"
 import { RunId } from "@/server/archive/run"
 import type { KseiLoggedRun, OpenedKseiRun } from "@/server/ksei/logged-runs"
 import type { DeepFinds } from "@/server/ksei/run-result"
+import type { ScheduledKseiRun } from "@/server/ksei/schedule"
 
 import { mountAt, renderAt } from "../../../support/render-at.tsx"
 
@@ -86,12 +87,15 @@ afterEach(async () => {
 })
 
 // Mounts the log, and gives what reloads it with other runs, at another time.
-const show = async (first: ReadonlyArray<KseiLoggedRun>) => {
+const show = async (
+  first: ReadonlyArray<KseiLoggedRun>,
+  scheduled: ReadonlyArray<ScheduledKseiRun> = []
+) => {
   let set = (_: { runs: ReadonlyArray<KseiLoggedRun>; now: string }) => {}
   const Page = () => {
     const [page, setPage] = useState({ runs: first, now: NOW })
     set = setPage
-    return <KseiDayLog {...page} />
+    return <KseiDayLog {...page} scheduled={scheduled} />
   }
   await mountAt(root, "/", () => <Page />)
   return (runs: ReadonlyArray<KseiLoggedRun>, now = NOW) =>
@@ -126,6 +130,32 @@ describe("the KSEI day log", () => {
     await show([])
     expect(container.textContent).toContain("No run in the past 30 days.")
     expect(container.textContent).toContain("Runs are kept 30 days.")
+  })
+
+  test("shows today's scheduled runs, apart from the quiet days under them", async () => {
+    const reload = await show(quietDays(30, 3), [
+      { job: "parse", at: "2026-12-01T04:00:00.000Z" },
+      { job: "archive", at: "2026-12-01T03:00:00.000Z" },
+    ])
+    const scheduled = () =>
+      [...container.querySelectorAll('ol[aria-label="Still to come"] li')].map(
+        ({ textContent }) => textContent.trim()
+      )
+    const headings = () =>
+      [...container.querySelectorAll("h3")].map((h3) => h3.textContent.trim())
+    expect(headings()).toEqual(["Today Tue, Dec 1", "Nov 28 to Nov 30"])
+    expect(scheduled()).toEqual([
+      "11:00 Parse run Scheduled",
+      "10:00 Archive run Scheduled",
+    ])
+    expect(button(/nothing new/).textContent).toContain("3 days, 6 runs")
+    // With a run of today, they stay above it.
+    await reload([
+      archiveRun("2026-12-01T02:00:00.000Z", { trigger: "admin" }),
+      ...quietDays(30, 3),
+    ])
+    expect(headings()).toEqual(["Today Tue, Dec 1", "Nov 28 to Nov 30"])
+    expect(scheduled()).toHaveLength(2)
   })
 
   test("names a Deep backfill apart from an archive run", async () => {
@@ -333,6 +363,7 @@ describe("the KSEI day log's quiet days", () => {
   test("server-render at most the bound of rows over all the log's days", async () => {
     const html = await renderAt("/", () => (
       <KseiDayLog
+        scheduled={[]}
         runs={["2026-12-01", "2026-11-30"].flatMap((date) =>
           Array.from({ length: 150 }, (_, at) =>
             archiveRun(

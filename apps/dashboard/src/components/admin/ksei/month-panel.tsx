@@ -132,6 +132,16 @@ function NotArchivedYet({ deadline }: { deadline: string }) {
   )
 }
 
+function Late({ deadline }: { deadline: string }) {
+  return (
+    <p>
+      It was due by the archive run at{" "}
+      <span className="num">{Effect.runSync(datedTime(deadline))}</span>. A run
+      since read KSEI&apos;s list, and the archive still lacks it.
+    </p>
+  )
+}
+
 function NotFound({ deep }: { deep: DeepBackfill }) {
   const ended = deep?.finishedAt
   return (
@@ -186,6 +196,8 @@ function AbsentDetails({
   switch (month.state) {
     case "not-archived-yet":
       return <NotArchivedYet deadline={month.deadline} />
+    case "late":
+      return <Late deadline={month.deadline} />
     case "not-found":
       return <NotFound deep={deep} />
     case "never-looked-for":

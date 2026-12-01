@@ -4,12 +4,20 @@
 // is in progress. Spec apinrdw/kumora#836, "KSEI archive status".
 import { DateTime, Effect } from "effect"
 
+import { missedRun, type MissedRunTimes } from "../archive/missed-runs.ts"
 import type { LastRuns } from "../archive/runs.ts"
 import type { ParseRunResult } from "../holdings/parse-run-result.ts"
 import type { ArchiveStatus } from "../shareholding/archive-status.ts"
 import type { CoverageMonth, KseiCoverage } from "./coverage.ts"
+import { KseiReportKind } from "./kind.ts"
 import type { KseiRunResult } from "./run-result.ts"
-import { kseiDeadline } from "./schedule.ts"
+import {
+  KSEI_CRON,
+  KSEI_PARSE_CRON,
+  kseiDeadline,
+  nextKseiParseRun,
+  type ScheduledKseiRun,
+} from "./schedule.ts"
 
 /** One problem. Its wording is the page's (needs-attention.tsx). */
 export type KseiAttention =
@@ -25,6 +33,23 @@ export type KseiAttention =
       readonly _tag: "ParseRun"
       readonly run: ParseRunResult
       readonly rerunning: boolean
+    }
+  // The schedule should have started a run of the job and didn't.
+  | ({
+      readonly _tag: "MissedRun"
+      readonly job: ScheduledKseiRun["job"]
+    } & MissedRunTimes)
+  // The kind's late KSEI reports.
+  | {
+      readonly _tag: "LateReports"
+      readonly kind: KseiReportKind
+      // Newest first.
+      readonly months: ReadonlyArray<{
+        // YYYY-MM.
+        readonly month: string
+        // An ISO instant.
+        readonly deadline: string
+      }>
     }
 
 export type KseiRunInProgress = "archive-run" | "deep-backfill" | "parse-run"
@@ -45,6 +70,7 @@ export interface KseiArchiveStatus {
   // The month after it, YYYY-MM, and its reports' deadline, an ISO instant:
   // null once that is past.
   readonly due: { readonly month: string; readonly deadline: string } | null
+  readonly schedule: ArchiveStatus["schedule"]
 }
 
 /** What the status is judged from. */
@@ -55,6 +81,9 @@ export interface KseiFacts {
   // Archived reports, each period end of a kind counted once.
   readonly reports: number
   readonly now: DateTime.Utc
+  // Whether this stage runs the schedule (../stage.ts). Where it doesn't, no
+  // run is missed.
+  readonly runsSchedule: boolean
 }
 
 // The last finished run, when it needs attention.
@@ -65,6 +94,34 @@ const problemOf = Effect.fnUntraced(function* <
     lastFinished.result.outcome === "complete"
     ? []
     : [{ run: lastFinished.result, rerunning: last?.inProgress ?? false }]
+})
+
+// The scheduled run `job` missed, judged by its last run.
+const missedOf = Effect.fnUntraced(function* (
+  { now, runsSchedule }: KseiFacts,
+  job: ScheduledKseiRun["job"],
+  cron: string,
+  { last }: LastRuns<KseiRunResult | ParseRunResult>
+): Effect.fn.Return<ReadonlyArray<KseiAttention>> {
+  if (!runsSchedule) return []
+  const times = yield* missedRun(
+    cron,
+    last?.result ?? null,
+    DateTime.toDateUtc(now)
+  )
+  return times === null ? [] : [{ _tag: "MissedRun", job, ...times }]
+})
+
+const lateOf = Effect.fnUntraced(function* (
+  kind: KseiReportKind,
+  months: ReadonlyArray<CoverageMonth>
+): Effect.fn.Return<ReadonlyArray<KseiAttention>> {
+  const late = months
+    .flatMap(({ month, kinds: { [kind]: of } }) =>
+      of.state === "late" ? [{ month, deadline: of.deadline }] : []
+    )
+    .reverse()
+  return late.length === 0 ? [] : [{ _tag: "LateReports", kind, months: late }]
 })
 
 const runsInProgress = Effect.fnUntraced(function* ({
@@ -101,24 +158,38 @@ const dueAfter = Effect.fnUntraced(function* (
     : null
 })
 
+const scheduleOf = Effect.fnUntraced(function* ({
+  now,
+  runsSchedule,
+}: KseiFacts): Effect.fn.Return<KseiArchiveStatus["schedule"]> {
+  if (!runsSchedule) return null
+  const next = yield* nextKseiParseRun(DateTime.toDateUtc(now))
+  return { nextParseRun: next.toISOString() }
+})
+
 export const kseiArchiveStatus = Effect.fnUntraced(function* (
   facts: KseiFacts
 ): Effect.fn.Return<KseiArchiveStatus> {
   const { archiveRuns, parseRuns, coverage, reports, now } = facts
+  const months = coverage.years
+    .flatMap((year) => year.months)
+    .filter((month) => month !== null)
   const attention: ReadonlyArray<KseiAttention> = [
     ...(yield* problemOf(archiveRuns)).map((problem) => ({
       _tag: "ArchiveRun" as const,
       ...problem,
     })),
+    ...(yield* missedOf(facts, "archive", KSEI_CRON, archiveRuns)),
     ...(yield* problemOf(parseRuns)).map((problem) => ({
       _tag: "ParseRun" as const,
       ...problem,
     })),
+    ...(yield* missedOf(facts, "parse", KSEI_PARSE_CRON, parseRuns)),
+    ...(yield* Effect.forEach(KseiReportKind.literals, (kind) =>
+      lateOf(kind, months)
+    )).flat(),
   ]
   const inProgress = yield* runsInProgress(facts)
-  const months = coverage.years
-    .flatMap((year) => year.months)
-    .filter((month) => month !== null)
   const toParse = months
     .filter(({ kinds: { "securities-holdings": holdings } }) =>
       ["stale", "not-parsed"].includes(holdings.state)
@@ -138,5 +209,6 @@ export const kseiArchiveStatus = Effect.fnUntraced(function* (
     waiting: { inProgress, toParse },
     newest,
     due: yield* dueAfter(newest, now),
+    schedule: yield* scheduleOf(facts),
   }
 })
