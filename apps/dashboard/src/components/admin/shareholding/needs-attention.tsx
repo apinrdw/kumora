@@ -13,11 +13,14 @@ import {
 import { NoteItem } from "@/components/admin/archive/notes"
 import { RowRunAction } from "@/components/admin/archive/row-action"
 import { count, dateTime } from "@/lib/format"
+import type { RunId } from "@/server/archive/run"
 import type {
   Attention,
+  RunJob,
   ScheduledJob,
 } from "@/server/shareholding/archive-status"
 import { KIND_LABEL, PARSED_UNIT } from "@/server/shareholding/kind"
+import type { LoggedRun } from "@/server/shareholding/logged-runs"
 
 import { JOB_START } from "./job-starts"
 import { type SectorRunNow, SectorRunAction } from "./sector-run"
@@ -196,7 +199,7 @@ function MissedRunItem({
   onStarted,
 }: Of<"MissedRun"> & {
   sectorRun: SectorRunNow
-  onStarted: (id: string) => void
+  onStarted: (job: RunJob, id: RunId) => void
 }) {
   return (
     <AttentionItem
@@ -216,7 +219,7 @@ function MissedRunItem({
                 })}
             inProgress={false}
             start={JOB_START[job]}
-            onStarted={onStarted}
+            onStarted={(id) => onStarted(job, id)}
             outlined
           />
         )
@@ -260,33 +263,47 @@ const keyOf = Effect.fnUntraced(function* (attention: Attention) {
   }
 })
 
-const MISSED_JOB = {
+const STARTED_JOB = {
   ...KIND_LABEL,
   archive: "Archive run",
-  sectors: "Sectors",
-} as const satisfies Record<ScheduledJob, string>
+} as const satisfies Record<RunJob, string>
 
-// A run started from a missed run's item. Its item is gone once the run is
-// listed, and its button's word of the start with it.
+// A run started from a missed run's item, which says it did. Its item goes
+// once the run is listed, and the page then says it until the run ends.
 interface StartedRun {
-  readonly job: ScheduledJob
-  readonly id: string
+  readonly job: RunJob
+  readonly id: RunId
 }
+
+// Whether `runs` say that the started run has ended, as RunEnds announces.
+const hasEnded = Effect.fnUntraced(function* (
+  { job, id }: StartedRun,
+  runs: ReadonlyArray<LoggedRun>
+) {
+  const kind = job === "archive" ? job : (`parse-${job}` as const)
+  return runs.some(
+    (run) => run.kind === kind && run.id === id && run.outcome !== "running"
+  )
+})
 
 /** What needs an admin, nothing when nothing does. */
 export function NeedsAttention({
   attention,
+  runs,
   sectorRun,
 }: {
   attention: ReadonlyArray<Attention>
+  // The day log's.
+  runs: ReadonlyArray<LoggedRun>
   sectorRun: SectorRunNow
 }) {
   const [started, setStarted] = useState<StartedRun>()
-  const gone =
+  const says =
     started !== undefined &&
     !attention.some(
       (each) => each._tag === "MissedRun" && each.job === started.job
-    )
+    ) &&
+    !Effect.runSync(hasEnded(started, runs))
   const list = attention.length > 0 && (
     <AttentionList>
       {attention.map((each) => {
@@ -308,7 +325,7 @@ export function NeedsAttention({
                 key={key}
                 {...each}
                 sectorRun={sectorRun}
-                onStarted={(id) => setStarted({ job: each.job, id })}
+                onStarted={(job, id) => setStarted({ job, id })}
               />
             )
         }
@@ -319,8 +336,8 @@ export function NeedsAttention({
     <>
       {list}
       {/* Mounted before it has words, so they are announced. */}
-      <p role="status" className={gone ? "text-up text-[13px]" : "sr-only"}>
-        {gone && `${MISSED_JOB[started.job]}: started ${started.id}.`}
+      <p role="status" className={says ? "text-up text-[13px]" : "sr-only"}>
+        {says && `${STARTED_JOB[started.job]}: started ${started.id}.`}
       </p>
     </>
   )

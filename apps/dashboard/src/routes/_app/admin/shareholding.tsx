@@ -109,6 +109,7 @@ function ShareholdingPage() {
           <>
             <NeedsAttention
               attention={status.attention}
+              runs={archive.recentRuns}
               sectorRun={sectorRun}
             />
             <ReportKindsTable
