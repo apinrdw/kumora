@@ -128,11 +128,13 @@ function ShareholdingPage() {
             title: KIND_LABEL["investor-classification"],
             layout: "month",
             parseCoverage: classificationParseCoverage,
+            newestFirst: true,
           },
           {
             title: KIND_LABEL["investor-type"],
             layout: "month",
             parseCoverage: investorTypeParseCoverage,
+            newestFirst: true,
           },
           {
             title: KIND_LABEL["above-5"],

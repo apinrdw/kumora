@@ -131,9 +131,14 @@ function CellDetail({
 }
 
 // A kind's parse coverage: a monthly kind's year by month, or a daily
-// kind's (the Above-5% parse run's) month by day.
+// kind's (the Above-5% parse run's) month by day. Day grids list the newest
+// month first; month grids the newest year only where `newestFirst`.
 type Grid = { readonly title: string } & (
-  | { readonly layout: "month"; readonly parseCoverage: ParseCoverage }
+  | {
+      readonly layout: "month"
+      readonly parseCoverage: ParseCoverage
+      readonly newestFirst?: boolean
+    }
   | { readonly layout: "day"; readonly parseCoverage: DailyParseCoverage }
 )
 
@@ -143,7 +148,8 @@ type Grid = { readonly title: string } & (
  * (server/holdings/parse-coverage.ts), titled by the kind. Read-only: Parse
  * now on the parse run card parses every month not parsed. Selecting a
  * month or day shows its detail under its grid. A daily kind's grid spans
- * the card's width, for its 31 columns.
+ * the card's width, for its 31 columns, and folds its older months, but
+ * never one with a day that isn't parsed.
  */
 export function ParseCoverageCard({ grids }: { grids: ReadonlyArray<Grid> }) {
   return (
@@ -171,11 +177,16 @@ export function ParseCoverageCard({ grids }: { grids: ReadonlyArray<Grid> }) {
               <MonthGrid
                 key={grid.title}
                 years={grid.parseCoverage}
+                newestFirst={grid.newestFirst}
                 {...shared}
               />
             ) : (
               <div key={grid.title} className="min-w-0 @2xl:col-span-2">
-                <DayGrid months={grid.parseCoverage} {...shared} />
+                <DayGrid
+                  months={grid.parseCoverage}
+                  keeps={({ state }) => state !== "parsed"}
+                  {...shared}
+                />
               </div>
             )
           })}
