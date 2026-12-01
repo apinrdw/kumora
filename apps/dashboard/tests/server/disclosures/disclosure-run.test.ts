@@ -5,7 +5,11 @@ import { TestClock } from "effect/testing"
 
 import { RunId } from "@/server/archive/run"
 import { FIRST_DISCLOSURE_DAY } from "@/server/disclosures/disclosure-day"
-import { disclosureRun, FILES_PER_RUN } from "@/server/disclosures/archive-run"
+import {
+  disclosureRun,
+  FILES_PER_RUN,
+  RETRIES_PER_RUN,
+} from "@/server/disclosures/archive-run"
 import { DisclosureKey } from "@/server/disclosures/key"
 import {
   MAX_KEY_LENGTH,
@@ -89,6 +93,43 @@ const listedDates = (idx: FakeIdx) => [
 
 const encoded = (published: Published) =>
   `disclosures/${encodeURIComponent(keyOf(published))}`
+
+// Lists `day` whole in the index, with `files` waiting attachments, each
+// having failed once when `failedAt` is set. IDX answers 404 for them.
+const seedWaiting = (
+  { database }: ReturnType<typeof memoryArchiveDb>,
+  day: string,
+  files: number,
+  failedAt: string | null
+) => {
+  database
+    .prepare(
+      "INSERT INTO disclosure_day (day, listed_at) VALUES (?, ?) " +
+        "ON CONFLICT (day) DO UPDATE SET complete_at = NULL"
+    )
+    .run(day, `${day}T20:00:00.000Z`)
+  const insert = database.prepare(
+    "INSERT INTO disclosure_attachment " +
+      "(disclosure_key, path, day, object_key, first_failed_at, last_error) " +
+      "VALUES (?, ?, ?, ?, ?, 'IDX answered 404')"
+  )
+  for (let n = 0; n < files; n++)
+    insert.run(
+      `${day.replaceAll("-", "")}090000-W/1`,
+      pathOf(`w${day}-${n}.pdf`),
+      day,
+      `w/${day}/${n}`,
+      failedAt
+    )
+}
+
+const FAILED_AT = "2026-11-25T03:00:00.000Z"
+
+// `count` days from `first` on.
+const daysFrom = (first: string, count: number) =>
+  Array.from({ length: count }, (_, back) =>
+    new Date(Date.parse(first) + back * 86_400_000).toISOString().slice(0, 10)
+  )
 
 const keysOf = (bucket: MemoryBucket, published: Published) =>
   [...bucket.objects.keys()]
@@ -885,6 +926,122 @@ describe("a disclosure run", () => {
   )
 
   it.effect(
+    "lists and stores the newest older days while 40 begun days' files keep failing",
+    () =>
+      Effect.gen(function* () {
+        const { idx, db, run } = world()
+        const failing = daysFrom("2023-07-03", 40)
+        for (const day of failing) seedWaiting(db, day, 1, FAILED_AT)
+        publish(idx, OLDER)
+
+        const result = yield* run()
+
+        // The begun days are tried again, and the walk still lists its 31.
+        assert.deepStrictEqual(result.backfillDays.slice(0, 41), [
+          ...[...failing].reverse().map((day) => WibDate.make(day)),
+          OLDER_DAY,
+        ])
+        assert.strictEqual(fileRequests(idx).length, 41)
+        assert.strictEqual(
+          listedDates(idx).filter((day) => day < "20261120").length,
+          31
+        )
+        assert.deepInclude(result, {
+          outcome: "partial",
+          attachmentsStored: 1,
+          attachmentsWaiting: 40,
+        })
+      })
+  )
+
+  it.effect(
+    "spends at most RETRIES_PER_RUN of its budget on older days' files that failed before",
+    () =>
+      Effect.gen(function* () {
+        const { idx, db, run } = world()
+        // More failing files than a run's whole budget, on one day and on
+        // days of their own, and a begun day older than them all.
+        seedWaiting(db, "2024-06-01", FILES_PER_RUN + 1, FAILED_AT)
+        for (const day of daysFrom("2023-09-01", 40))
+          seedWaiting(db, day, 1, FAILED_AT)
+        seedWaiting(db, "2023-07-03", 3, null)
+        publish(idx, OLDER)
+
+        const result = yield* run()
+
+        assert.deepStrictEqual(result.backfillDays.slice(0, 3), [
+          WibDate.make("2024-06-01"),
+          FIRST_DISCLOSURE_DAY,
+          OLDER_DAY,
+        ])
+        assert.deepInclude(result, { attachmentsStored: 1 })
+        assert.strictEqual(
+          fileRequests(idx).filter((path) => path.includes("w2024")).length,
+          RETRIES_PER_RUN
+        )
+        assert.strictEqual(fileRequests(idx).length, RETRIES_PER_RUN + 4)
+        // Days whose files it has no retries left for aren't taken up.
+        assert.notInclude(result.backfillDays, WibDate.make("2023-09-01"))
+      }),
+    { timeout: 30_000 }
+  )
+
+  it.effect(
+    "leaves the rest of its budget to new files when every retry is spent",
+    () =>
+      Effect.gen(function* () {
+        const { idx, db, run } = world()
+        seedWaiting(db, "2024-06-01", RETRIES_PER_RUN + 1, FAILED_AT)
+        for (let n = 0; n < FILES_PER_RUN; n++)
+          publish(
+            idx,
+            { stamp: "20261119100000", number: `D/${n}`, files: [`d${n}.pdf`] },
+            ["id"]
+          )
+
+        const result = yield* run()
+
+        assert.deepStrictEqual(result.backfillDays, [
+          WibDate.make("2024-06-01"),
+          OLDER_DAY,
+        ])
+        assert.deepInclude(result, {
+          attachmentsStored: FILES_PER_RUN - RETRIES_PER_RUN,
+          attachmentsWaiting: 1 + 2 * RETRIES_PER_RUN,
+        })
+        assert.strictEqual(fileRequests(idx).length, FILES_PER_RUN)
+      }),
+    { timeout: 30_000 }
+  )
+
+  it.effect(
+    "holds its steps and record within bounds when every day of the history waits for a file that failed",
+    () =>
+      Effect.gen(function* () {
+        const { idx, db, run } = world()
+        seedHistory(db, "2026-11-19")
+        db.database
+          .prepare("UPDATE disclosure_day SET complete_at = NULL")
+          .run()
+        db.database
+          .prepare(
+            "INSERT INTO disclosure_attachment (disclosure_key, path, day, " +
+              "object_key, first_failed_at, last_error) " +
+              "SELECT replace(day, '-', '') || '090000-W/1', '/StaticData/w', " +
+              "day, 'w/' || day, ?, 'IDX answered 404' FROM disclosure_day"
+          )
+          .run(FAILED_AT)
+
+        const result = yield* run()
+
+        assert.strictEqual(result.backfillDays.length, RETRIES_PER_RUN)
+        assert.strictEqual(fileRequests(idx).length, RETRIES_PER_RUN)
+        assert.isBelow(JSON.stringify(result).length, 64 * 1024)
+      }),
+    { timeout: 60_000 }
+  )
+
+  it.effect(
     "ends partial when its budget runs out, and the next run resumes the day without listing it",
     () =>
       Effect.gen(function* () {
@@ -920,7 +1077,7 @@ describe("a disclosure run", () => {
 
         const third = yield* run()
 
-        assert.strictEqual(third.backfillDays[0], "2026-10-19")
+        assert.strictEqual(third.backfillDays[0], "2026-10-18")
         assert.deepStrictEqual(fileRequests(idx), [])
       }),
     { timeout: 30_000 }
