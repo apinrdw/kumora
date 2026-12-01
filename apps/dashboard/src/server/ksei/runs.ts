@@ -86,8 +86,8 @@ const deepBackfillWithFinds = latestRunWhereRead(KSEI_RUNS, "deep")
 // The latest Deep backfill that has ended with its finds, however old: the
 // months it found nothing for are the coverage's "not found". And the latest
 // that has ended, which can have failed before its finds or died unrecorded:
-// a run in progress is the newest, so one of the newest two. Undefined before
-// any.
+// a run in progress is the newest, so one of the newest two, which the first
+// page of PAGE_ROWS (../archive/runs.ts) holds. Undefined before any.
 export const lastKseiDeepBackfills = {
   ...deepBackfillWithFinds,
   read: Effect.fnUntraced(function* (rows: ReadonlyArray<Rows>) {

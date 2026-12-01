@@ -1,6 +1,9 @@
 // The KSEI archive's months wall (spec apinrdw/kumora#836, "The wall"): every
 // month since November 2018, both KSEI report kinds in one mark each, with
-// the selected month's panel, and Deep backfill beside the gaps it fills.
+// the selected month's panel, and Deep backfill beside the months it looks
+// for. Its 3200px breakpoint is also the page's (COLUMNS,
+// routes/_app/admin/ksei.tsx) and the panel's (month-panel.tsx): change them
+// together.
 import { createParts } from "@ui-sdk/react/primitive"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"

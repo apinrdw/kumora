@@ -1,4 +1,6 @@
-// The months wall's panel: both KSEI report kinds of the selected month.
+// The months wall's panel: both KSEI report kinds of the selected month. Its
+// 3200px breakpoint is the wall's (months-wall.tsx) and the page's (COLUMNS,
+// routes/_app/admin/ksei.tsx) too: change them together.
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 import { type ReactNode, useId } from "react"

@@ -130,7 +130,7 @@ const at = (second: number, page: Partial<Page> = {}): Page => ({
   ...page,
 })
 
-// `at`, its archive run running, or `run` in its place.
+// `at`, its KSEI archive run running, or `run` in its place.
 const running = (second: number, run: KseiRunInProgress = "archive") => {
   const page = at(second)
   return {
@@ -149,7 +149,7 @@ const running = (second: number, run: KseiRunInProgress = "archive") => {
   } satisfies Page
 }
 
-// `at`, its archive run ended.
+// `at`, its KSEI archive run ended.
 const ended = (second: number) =>
   at(second, {
     lastRun: { result: result({}), inProgress: false, workflowStatus: null },

@@ -17,7 +17,7 @@ import { monthName } from "./wall-marks"
 
 const LIST = new Intl.ListFormat("en", { type: "conjunction" })
 
-// A run of the job inside a sentence: an archive run. "Deep backfill" is a
+// A run of the job inside a sentence, by its JOB_NAME. "Deep backfill" is a
 // name, and keeps its capital.
 const aRun = Effect.fnUntraced(function* (run: KseiRunInProgress) {
   const name = JOB_NAME[run]

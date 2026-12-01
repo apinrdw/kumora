@@ -581,7 +581,7 @@ describe("KSEI's Parse now", () => {
           monthsParsed: 0,
           parseFailures: [],
         })
-        // The archive run has a run store of its own.
+        // The KSEI archive run has a run store of its own.
         assert.isUndefined(page.lastRun)
 
         yield* TestClock.adjust("1 second")
@@ -592,7 +592,7 @@ describe("KSEI's Parse now", () => {
         assert.deepStrictEqual(createdIds(parseWorkflow), [
           "admin-1763125032000",
         ])
-        // An archive run starts while the parse run runs.
+        // A KSEI archive run starts while the parse run runs.
         assert.deepStrictEqual(yield* runKseiNow(headers(cookie)), {
           id: "admin-1763125033000",
         })
@@ -1699,7 +1699,7 @@ describe("the KSEI schedule on Production", () => {
           })
           return yield* pageAt(now, stage)
         })
-      // 10:30 WIB: the archive run started, and no parse run ever did.
+      // 10:30 WIB: the KSEI archive run started, and no parse run ever did.
       const morning = yield* at("2026-11-14T03:30:00.000Z")
       assert.deepStrictEqual(morning.scheduledRuns, [
         { job: "parse", at: "2026-11-14T04:00:00.000Z" },
@@ -1832,7 +1832,7 @@ describe("the KSEI archive status of the page's own reads", () => {
     })
   )
 
-  it.effect("stays out of Needs attention with nothing but gaps", () =>
+  it.effect("asks nothing for months not found or never looked for", () =>
     Effect.gen(function* () {
       const stage = archive()
       yield* record(stage.bucket, STATISTICS, "2026-10-30")
@@ -1970,7 +1970,7 @@ describe("a run the KSEI day log opens", () => {
     const db = archiveDbOf(bucket)
     seedRun(bucket, PARTIAL_DEEP)
     seedLatest(bucket, { ...RUNNING, outcome: "complete" })
-    // Its id is an archive run's too.
+    // Its id is a KSEI archive run's too.
     seedRunRow(db, KSEI_PARSE, { ...PARSED, id: PARTIAL_DEEP.id })
     return Effect.gen(function* () {
       yield* TestClock.setTime(Date.parse("2026-11-14T14:00:00.000Z"))

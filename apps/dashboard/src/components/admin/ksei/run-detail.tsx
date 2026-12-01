@@ -1,5 +1,5 @@
-// The KSEI archive's opened run: its record in full, an archive run's, a Deep
-// backfill's or a parse run's.
+// The KSEI archive's opened run: its record in full, a KSEI archive run's, a
+// Deep backfill's or a KSEI parse run's.
 import { loadServerFn } from "@workspace/server/loader"
 import type { ReactNode } from "react"
 

@@ -36,7 +36,8 @@ export const Route = createFileRoute("/_app/admin/ksei")({
 })
 
 // The jobs and the wall beside the day log in a wide window, by the window's
-// width as the wall's own 3200px ones are (spec apinrdw/kumora#836, "Wide
+// width as the wall's (months-wall.tsx) and its panel's (month-panel.tsx) own
+// 3200px ones are: change them together (spec apinrdw/kumora#836, "Wide
 // screens"). Classes alone, so the server's HTML is laid out and a resize
 // keeps what is open.
 const COLUMNS =

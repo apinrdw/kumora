@@ -1,5 +1,5 @@
-// How the KSEI archive page names its jobs: an archive run and a Deep
-// backfill, which are one job to start, and a parse run.
+// How the KSEI archive page names its jobs: a KSEI archive run and a Deep
+// backfill, which are one job to start, and a KSEI parse run.
 import type { KseiRunInProgress } from "@/server/ksei/archive-status"
 
 export const JOB_NAME = {

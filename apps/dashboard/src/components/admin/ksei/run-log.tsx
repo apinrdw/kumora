@@ -1,5 +1,5 @@
-// The KSEI archive's day log: its archive runs, Deep backfills and parse runs,
-// each result worded from the counts its run recorded.
+// The KSEI archive's day log: its KSEI archive runs, Deep backfills and KSEI
+// parse runs, each result worded from the counts its run recorded.
 import { wibDateAt } from "@workspace/relay"
 import { DateTime, Effect } from "effect"
 

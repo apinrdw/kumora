@@ -63,7 +63,7 @@ const parseRun = (
   ...run,
 })
 
-// A quiet day's parse run and archive run, newest first.
+// A quiet day's KSEI parse run and KSEI archive run, newest first.
 const quietDay = (date: string): ReadonlyArray<KseiLoggedRun> => [
   parseRun(`${date}T04:00:00.000Z`),
   archiveRun(`${date}T03:00:00.000Z`),
