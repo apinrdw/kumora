@@ -102,10 +102,10 @@ const mapLabel = Effect.fnUntraced(function* (
         : `, ${yield* counted(beyond, `other ${far}`, `other ${far}s`)} a hop beyond`,
     owners === 0
       ? ""
-      : `, ${yield* counted(owners, "reported beneficial owner", "reported beneficial owners")} with no stake on it`,
+      : `, ${yield* counted(owners, "ultimate beneficial owner", "ultimate beneficial owners")} with no stake on it`,
     reporting === 0
       ? ""
-      : `, ${yield* counted(reporting, "stock that reports", "stocks that report")} it as a beneficial owner`,
+      : `, ${yield* counted(reporting, "stock that reports", "stocks that report")} it as an ultimate beneficial owner`,
     ". The side panel lists each.",
   ].join("")
 })

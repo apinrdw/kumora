@@ -31,7 +31,7 @@ const FILTER_LABEL: Record<Filter, string> = {
   stock: "Stock",
   "5%": BAND_TITLE["5%"],
   "1%": BAND_TITLE["1%"],
-  owner: "Reported beneficial owner",
+  owner: "Ultimate beneficial owner",
   broker: "Broker",
   "custodian bank": "Custodian bank",
   "off list": MOVE_LABEL["off list"],
@@ -81,8 +81,8 @@ const filtersOf = Effect.fnUntraced(function* (
 
 // Whether any of a node's entries is hidden; on the Off list, all: an owner
 // that left is still an owner with the Off list hidden.
-// Decision: a reported beneficial owner's link carries no stake
-// (apps/dashboard/docs/adr/0153-a-reported-beneficial-owners-link-carries-no-stake.md)
+// Decision: an ultimate beneficial owner's link carries no stake
+// (apps/dashboard/docs/adr/0153-an-ultimate-beneficial-owners-link-carries-no-stake.md)
 const hiddenBy = Effect.fnUntraced(function* (
   node: Hideable,
   hidden: ReadonlySet<Filter>

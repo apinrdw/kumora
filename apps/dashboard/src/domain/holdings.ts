@@ -327,12 +327,12 @@ const NameKey = Schema.String.check(
 export const HolderKey = NameKey.pipe(Schema.brand("HolderKey"))
 export type HolderKey = typeof HolderKey.Type
 
-// Whether a key is one word: a beneficial owner's is then matched within the
+// Whether a key is one word: an ultimate beneficial owner's is then matched within the
 // stock reporting it alone, since two people of one word are more likely two.
 // SEVERAL_WORDS (server/holdings/holder-map-reported.ts) says it in SQL.
 //
-// Decision: a one-word reported beneficial owner is matched within its stock
-// (apps/dashboard/docs/adr/0155-a-one-word-reported-beneficial-owner-is-matched-within-its-stock.md)
+// Decision: a one-word ultimate beneficial owner is matched within its stock
+// (apps/dashboard/docs/adr/0155-a-one-word-ultimate-beneficial-owner-is-matched-within-its-stock.md)
 export const isOneWord = (key: HolderKey) => Effect.succeed(!key.includes(" "))
 
 // A custodian as one Holder map node across stocks
@@ -355,7 +355,7 @@ export const HolderMapQuery = Schema.Struct({
       Schema.Struct({
         kind: Schema.Literal("holder"),
         key: HolderKey,
-        // For a one-word key: that stock's reported beneficial owner, not the
+        // For a one-word key: that stock's ultimate beneficial owner, not the
         // holder of the key in any stock. Any other key takes none.
         of: Schema.optional(StockCode),
       }),

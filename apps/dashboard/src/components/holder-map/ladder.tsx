@@ -180,7 +180,7 @@ const detailsOf = Effect.fnUntraced(function* (
     ...about,
     held,
     absent,
-    owner ? "Reported beneficial owner" : undefined,
+    owner ? "Ultimate beneficial owner" : undefined,
   ]
     .filter((each) => each !== undefined)
     .join(" · ")

@@ -406,11 +406,11 @@ describe("The side panel's ladder", () => {
   })
 })
 
-describe("The side panel's reported beneficial owners", () => {
+describe("The side panel's ultimate beneficial owners", () => {
   const section = () => panel()?.querySelector('[aria-labelledby="owners"]')
   const rows = () => [
     ...(section()?.querySelectorAll(
-      'ul[aria-label="Reported beneficial owners"] > li'
+      'ul[aria-label="Ultimate beneficial owners"] > li'
     ) ?? []),
   ]
 
@@ -468,7 +468,7 @@ describe("The side panel's reported beneficial owners", () => {
     expect(shapes(rung("5% and above", "DJONI"))).toEqual(marked)
     // After the shares: what doesn't fit is cut off at the line's end.
     expect(textOf(rung("5% and above", "DJONI"))).toContain(
-      "Local · Individual · in 3 stocks · 695 M shares · Reported beneficial owner"
+      "Local · Individual · in 3 stocks · 695 M shares · Ultimate beneficial owner"
     )
     expect(textOf(rung("5% and above", "RISEN"))).not.toContain("beneficial")
   })
@@ -505,8 +505,8 @@ describe("The side panel's reported beneficial owners", () => {
   test("say why there is none, with no report", async () => {
     await mount(stock)
     expect(textOf(section())).toBe(
-      "Reported beneficial owners" +
-        "No register report of TRUE is parsed on or before 20 Nov 2026, so its reported beneficial owners aren't known."
+      "Ultimate beneficial owners" +
+        "No register report of TRUE is parsed on or before 20 Nov 2026, so its ultimate beneficial owners aren't known."
     )
   })
 
@@ -518,7 +518,7 @@ describe("The side panel's reported beneficial owners", () => {
     const note = () => textOf(section()?.querySelector('[role="note"]'))
     await mount(viewOf({ ...stockRead, unreadReport }))
     expect(note()).toBe(
-      "TRUE's register report for Nov 2026, published 20 Nov 2026, couldn't be read, so its reported beneficial owners aren't known."
+      "TRUE's register report for Nov 2026, published 20 Nov 2026, couldn't be read, so its ultimate beneficial owners aren't known."
     )
     await mount(viewOf({ ...ownedRead, unreadReport }))
     expect(note()).toBe(
@@ -530,7 +530,7 @@ describe("The side panel's reported beneficial owners", () => {
   test("say when the report's table is empty", async () => {
     await mount(viewOf({ ...ownedRead, owners: [] }))
     expect(textOf(section())).toContain(
-      "The report's table is empty: it names no reported beneficial owner."
+      "The register report's table is empty: it names no ultimate beneficial owner."
     )
     expect(textOf(section())).toContain("published 10 Nov 2026")
     expect(section()?.querySelector("ul")).toBeNull()
@@ -631,11 +631,11 @@ describe("The side panel's reported beneficial owners", () => {
 
   const chip = () =>
     [...(panel()?.querySelectorAll("button") ?? [])].find(
-      (each) => textOf(each) === "Show on map: reported beneficial owners"
+      (each) => textOf(each) === "Show on map: ultimate beneficial owners"
     )
   const entry = () =>
     [...host.querySelectorAll<HTMLElement>('[role="checkbox"]')].find(
-      (each) => each.textContent === "Reported beneficial owner"
+      (each) => each.textContent === "Ultimate beneficial owner"
     )
   const node = (key: string) =>
     host.querySelector(`[data-node="holder:${key}"]`)
@@ -691,7 +691,7 @@ describe("The side panel's reported beneficial owners", () => {
         .querySelector('[data-node="holder:MEITY"]')
         ?.getAttribute("aria-label")
     ).toBe(
-      "MEITY, Reported beneficial owner of TRUE, Through PT SUMBER KEMAKMURAN, which holds 41,096 %, Directly: 0,706 %"
+      "MEITY, Ultimate beneficial owner of TRUE, Through PT SUMBER KEMAKMURAN, which holds 41,096 %, Directly: 0,706 %"
     )
     const link = (id: string) => host.querySelector(`[data-link="${id}"]`)
     const dots = link(`holder:MEITY->holder:${LONG}`)?.getAttribute(
@@ -708,7 +708,7 @@ describe("The side panel's reported beneficial owners", () => {
       host
         .querySelector('[aria-roledescription="chart"]')
         ?.getAttribute("aria-label")
-    ).toContain(", 1 reported beneficial owner with no stake on it. ")
+    ).toContain(", 1 ultimate beneficial owner with no stake on it. ")
   })
 })
 
@@ -967,8 +967,8 @@ const reporting = (code: string, key: string, percentage = "30,31") => ({
 })
 
 describe("The side panel's stocks that report a focus", () => {
-  const HOLDER = "Reported beneficial owner of"
-  const STOCK = "Other stocks of its reported beneficial owners"
+  const HOLDER = "Ultimate beneficial owner of"
+  const STOCK = "Other stocks of its ultimate beneficial owners"
   const section = () => panel()?.querySelector('[aria-labelledby="reported"]')
   const rows = (title: string) => [
     ...(section()?.querySelectorAll(`ul[aria-label="${title}"] > li`) ?? []),
@@ -998,7 +998,7 @@ describe("The side panel's stocks that report a focus", () => {
         reported: [reporting("EMAS", "DJONI"), reporting("TRUE", "DJONI")],
       })
     )
-    expect(heading()).toBe("DJONI Holder · reported beneficial owner")
+    expect(heading()).toBe("DJONI Holder · ultimate beneficial owner")
     expect(rows(HOLDER).map(textOf)).toEqual([
       "EMAS Issuer unknownDirectly: 30,31 %Oct 2026's register report, published 10 Nov 2026 · PDF on IDX's site",
       "TRUE TRINITI TbkDirectly: 30,31 %The map draws 6.95%, from the 5% and above bandOct 2026's register report, published 10 Nov 2026 · PDF on IDX's site",
@@ -1012,12 +1012,12 @@ describe("The side panel's stocks that report a focus", () => {
       ["1% to 5%", "2", "stocks"],
     ])
     expect(textOf(rung("5% and above", "TRUE"))).toContain(
-      "Reported beneficial owner"
+      "Ultimate beneficial owner"
     )
     expect(textOf(rung("1% to 5%", "TLKM"))).not.toContain("beneficial")
-    expect(toggles()).toEqual(["Show on map: reported beneficial owners"])
+    expect(toggles()).toEqual(["Show on map: ultimate beneficial owners"])
     expect(mapName()).toContain(
-      "Holder map of DJONI: 3 stocks and 1 Off list, 1 other holder a hop beyond, 1 stock that reports it as a beneficial owner."
+      "Holder map of DJONI: 3 stocks and 1 Off list, 1 other holder a hop beyond, 1 stock that reports it as an ultimate beneficial owner."
     )
   })
 
@@ -1034,7 +1034,7 @@ describe("The side panel's stocks that report a focus", () => {
         reported: [reporting("EMAS", "MEITY")],
       })
     )
-    expect(heading()).toBe("Meity Reported beneficial owner of EMAS")
+    expect(heading()).toBe("Meity Ultimate beneficial owner of EMAS")
     expect(panel()?.textContent).toContain(
       "No stock held at 1% or more on 20 Nov 2026."
     )
@@ -1051,7 +1051,9 @@ describe("The side panel's stocks that report a focus", () => {
     ).toHaveLength(3)
     expect(
       host.querySelector('[data-node="stock:EMAS"]')?.getAttribute("aria-label")
-    ).toBe("EMAS, Reports the focus as a beneficial owner, Directly: 30,31 %")
+    ).toBe(
+      "EMAS, Reports the focus as an ultimate beneficial owner, Directly: 30,31 %"
+    )
   })
 
   test("say no report names a holder that none lists", async () => {
@@ -1066,7 +1068,7 @@ describe("The side panel's stocks that report a focus", () => {
       })
     )
     expect(panel()?.textContent).toContain(
-      "no stock's newest register report by then names it as a beneficial owner"
+      "no stock's newest register report by then names it as an ultimate beneficial owner"
     )
   })
 
@@ -1079,7 +1081,7 @@ describe("The side panel's stocks that report a focus", () => {
     ],
     [
       StockCode.make("TRUE"),
-      "and TRUE's newest register report by then doesn't name it as a beneficial owner.",
+      "and TRUE's newest register report by then doesn't name it as an ultimate beneficial owner.",
     ],
   ])("say what is known of a one-word name within %s", async (of, said) => {
     await mount(

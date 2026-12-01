@@ -382,7 +382,7 @@ describe("findFoci", () => {
       )
     )
 
-  it.effect("finds reported beneficial owners by name, after holders", () =>
+  it.effect("finds ultimate beneficial owners by name, after holders", () =>
     Effect.gen(function* () {
       expect(yield* found("meity")).toEqual(["owner MEITY SUBIANTO"])
       // A holder by the name it is reported under too, and as one match.

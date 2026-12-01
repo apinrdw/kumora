@@ -82,7 +82,7 @@ function HolderMapRoute() {
       }
       // Filters, so each a new entry too, and the page stays where it is
       // scrolled to. The Off list's hides the map's nodes and its rows, the
-      // reported beneficial owners' the map's nodes and marks alone.
+      // ultimate beneficial owners' the map's nodes and marks alone.
       showOffList={search.offList !== "hide"}
       onShowOffList={(shown) => filter({ offList: shown ? undefined : "hide" })}
       showOwners={search.owners !== "hide"}

@@ -1,4 +1,4 @@
-// Whether a reported beneficial owner's name reads as one person's: the rule
+// Whether an ultimate beneficial owner's name reads as one person's: the rule
 // the Holder map draws a row of a register report by. Spec
 // apinrdw/kumora#835, "Which rows are drawn". A name it can't be sure of is
 // no one person's: its row is listed, not drawn.

@@ -93,7 +93,7 @@ export type FocusView = (
       readonly kind: "holder"
       readonly key: HolderKey
       readonly name: string | undefined
-      // The one stock it is within, as that stock's reported beneficial
+      // The one stock it is within, as that stock's ultimate beneficial
       // owner, if any.
       readonly of: StockCode | undefined
     }
@@ -127,7 +127,7 @@ export type FocusView = (
   readonly reported: ReadonlyArray<ReportedStock>
   // Whether some were left out: the read takes only so many rows.
   readonly reportedCut: boolean
-  // What a stock focus's reported beneficial owners are missing, and why;
+  // What a stock focus's ultimate beneficial owners are missing, and why;
   // none for another focus or a refused day.
   readonly ownerNotes: ReadonlyArray<string>
   readonly graph: MapGraph

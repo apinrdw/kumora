@@ -27,7 +27,7 @@ export type ShownMove =
   | "unchanged"
 
 // What a link is of: a holding, one the focus left, a holder's shares at a
-// custodian, or a reported beneficial owner's row.
+// custodian, or an ultimate beneficial owner's row.
 export type LinkKind = "holding" | "off list" | "custodian" | "owner"
 
 // A node's move, as its tooltip names it.
@@ -96,10 +96,10 @@ export interface MapNode {
   readonly offList: boolean
   // Its holding's; undefined without one.
   readonly move: NodeMove | undefined
-  // A reported beneficial owner's rows, which mark a holder, or those by
+  // An ultimate beneficial owner's rows, which mark a holder, or those by
   // which a stock reports a holder focus; undefined on any other node.
   readonly owner: ReadonlyArray<OwnerRow> | undefined
-  // A reported beneficial owner that is no holder, now or before.
+  // An ultimate beneficial owner that is no holder, now or before.
   readonly ownerOnly: boolean
   // The focus and its direct neighbours, labelled however many nodes are
   // drawn (map-scene.ts).
@@ -504,7 +504,7 @@ export interface GraphInput extends Stocks {
   // In the side panel's order.
   readonly offList: ReadonlyArray<HolderMapOffList>
   readonly hops: ReadonlyArray<HolderMapLink>
-  // A stock focus's reported beneficial owners.
+  // A stock focus's ultimate beneficial owners.
   readonly owners: ReadonlyArray<MapOwner>
   // The stocks that report a holder focus, or those owners.
   readonly reported: ReadonlyArray<ReportedStock>
@@ -627,8 +627,8 @@ const rowsByEnd = Effect.fnUntraced(function* ({ rows }: MapOwner) {
 // owner a node of its own, on the outer ring. One link an end, but none to a
 // stock it holds, whose holding's link stays as it is.
 //
-// Decision: a reported beneficial owner's link carries no stake
-// (apps/dashboard/docs/adr/0153-a-reported-beneficial-owners-link-carries-no-stake.md)
+// Decision: an ultimate beneficial owner's link carries no stake
+// (apps/dashboard/docs/adr/0153-an-ultimate-beneficial-owners-link-carries-no-stake.md)
 const withOwners = Effect.fnUntraced(function* (
   nodes: ReadonlyArray<MapNode>,
   owners: ReadonlyArray<MapOwner>
@@ -714,8 +714,8 @@ const reportingNode = Effect.fnUntraced(function* (
 // The graph with the stocks that report its owners, or the holder focus: one
 // link an owner, but none to a stock it holds.
 //
-// Decision: a reported beneficial owner's link carries no stake
-// (apps/dashboard/docs/adr/0153-a-reported-beneficial-owners-link-carries-no-stake.md)
+// Decision: an ultimate beneficial owner's link carries no stake
+// (apps/dashboard/docs/adr/0153-an-ultimate-beneficial-owners-link-carries-no-stake.md)
 const withReported = Effect.fnUntraced(function* (
   graph: Pick<MapGraph, "nodes" | "links">,
   { reported, issuers }: GraphInput
@@ -783,7 +783,7 @@ export const mapDrawn = (nodes: ReadonlyArray<{ readonly focus: boolean }>) =>
   Effect.succeed(nodes.some(({ focus }) => !focus))
 
 // A custodian with a broker code is a broker, one without a custodian bank.
-// An owner is a reported beneficial owner that is no holder (`alone`).
+// An owner is an ultimate beneficial owner that is no holder (`ownerOnly`).
 export type MapKind = "stock" | "holder" | "owner" | "broker" | "custodian bank"
 
 export const mapKindOf = ({

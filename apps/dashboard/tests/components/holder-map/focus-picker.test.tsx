@@ -70,16 +70,16 @@ const texts = () =>
 
 test("says what each match is", async () => {
   await type("y s")
-  expect(texts()).toEqual([["Meity Subianto", "Reported beneficial owner"]])
+  expect(texts()).toEqual([["Meity Subianto", "Ultimate beneficial owner"]])
   await type("low")
   expect(texts()).toEqual([
-    ["LOW TUCK KWONG", "Holder · reported beneficial owner"],
+    ["LOW TUCK KWONG", "Holder · ultimate beneficial owner"],
   ])
   await type("rudy")
   expect(texts()).toEqual([
     ["RUDY", "Holder"],
-    ["Rudy", "Reported beneficial owner of AADI"],
-    ["Rudy", "Reported beneficial owner of TRUE"],
+    ["Rudy", "Ultimate beneficial owner of AADI"],
+    ["Rudy", "Ultimate beneficial owner of TRUE"],
   ])
 })
 

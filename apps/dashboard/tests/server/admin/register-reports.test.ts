@@ -266,7 +266,7 @@ describe("the register-report coverage", () => {
             failed: [
               {
                 message:
-                  "Column 3 of the beneficial-owner table isn't labelled Alamat",
+                  "Column 3 of the ultimate-beneficial-owner table isn't labelled Alamat",
                 periodUnread: false,
                 companies: ["BTEL"],
               },

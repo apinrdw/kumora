@@ -3,7 +3,7 @@
 // parse runs into a memory HoldingsDb.
 //
 // fixtures/ holds real register reports of 2026, trimmed to their first page
-// and their beneficial-owner table, with every address replaced by `JALAN
+// and their ultimate-beneficial-owner table, with every address replaced by `JALAN
 // CONTOH`. A `-browser` one is the form IDX has generated since late November
 // 2026; long-browser is a made-up report of 40 rows, printed by the same
 // browser.

@@ -1,5 +1,5 @@
 // What the Holder map's search offers (spec apinrdw/kumora#733, story 2):
-// the stocks, holders and reported beneficial owners it can focus.
+// the stocks, holders and ultimate beneficial owners it can focus.
 import { StockCode, type WibDate } from "@workspace/relay"
 import { Effect, Schema } from "effect"
 
@@ -139,8 +139,8 @@ const holdersOf = Effect.fnUntraced(function* ([
 // as, an owner that is a holder of its stock by the key drawn there; and one
 // each a stock of a one-word key that is none of its holders.
 //
-// Decision: a one-word reported beneficial owner is matched within its stock
-// (apps/dashboard/docs/adr/0155-a-one-word-reported-beneficial-owner-is-matched-within-its-stock.md)
+// Decision: a one-word ultimate beneficial owner is matched within its stock
+// (apps/dashboard/docs/adr/0155-a-one-word-ultimate-beneficial-owner-is-matched-within-its-stock.md)
 const ownersOf = Effect.fnUntraced(function* (
   rows: ReadonlyArray<Record<string, unknown>>,
   holderIn: HolderIn

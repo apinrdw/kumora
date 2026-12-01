@@ -510,7 +510,8 @@ const BROKEN: ReadonlyArray<{
   {
     what: "a label the reader doesn't know",
     edit: (content) => content.replace("(Alamat)", "(Domisili)"),
-    message: "Column 3 of the beneficial-owner table isn't labelled Alamat",
+    message:
+      "Column 3 of the ultimate-beneficial-owner table isn't labelled Alamat",
   },
   {
     what: "columns in another order",
@@ -519,43 +520,47 @@ const BROKEN: ReadonlyArray<{
         .replace("(Alamat)", "(Nama Pemilik Manfaat )")
         .replace("(Nama Pemilik Manfaat)", "(Alamat)"),
     message:
-      "Column 2 of the beneficial-owner table isn't labelled Nama Pemilik Manfaat",
+      "Column 2 of the ultimate-beneficial-owner table isn't labelled Nama Pemilik Manfaat",
   },
   {
     what: "a header the reader doesn't know",
     edit: (content) => content.replace("(Nama Pemilik Manfaat)", "(Nama)"),
-    message: "The beneficial-owner table's header isn't one the reader knows",
+    message:
+      "The ultimate-beneficial-owner table's header isn't one the reader knows",
   },
   {
     what: "a row numbered out of turn",
     edit: (content) => content.replace(/\(2\)Tj/, "(3)Tj"),
-    message: "Row 2 of the beneficial-owner table isn't numbered 2",
+    message: "Row 2 of the ultimate-beneficial-owner table isn't numbered 2",
   },
   {
     what: "a direct flag that is neither",
     edit: (content) => content.replace("(Ya)", "(Mungkin)"),
-    message: "Row 3 of the beneficial-owner table says neither Ya nor Tidak",
+    message:
+      "Row 3 of the ultimate-beneficial-owner table says neither Ya nor Tidak",
   },
   {
     what: "a table that isn't followed by what follows it",
     edit: (content) => content.replace("* Persentase Kepemilikan", "Catatan"),
-    message: "Text the reader doesn't know follows the beneficial-owner table",
+    message:
+      "Text the reader doesn't know follows the ultimate-beneficial-owner table",
   },
   {
     what: "no table",
     edit: (content) =>
       content.replace("pengendali tingkat individu", "pengendali akhir"),
-    message: "The report has no beneficial-owner table",
+    message: "The register report has no ultimate-beneficial-owner table",
   },
   {
     what: "a period no month names",
     edit: (content) => content.replace("bulan April -", "bulan Aprill -"),
-    message: "The report's period isn't a month",
+    message: "The register report's period isn't a month",
   },
   {
     what: "a period after its publish day",
     edit: (content) => content.replace("bulan April -", "bulan Desember -"),
-    message: "The report names a period after its publish day: 2026-12",
+    message:
+      "The register report names a period after its publish day: 2026-12",
   },
   {
     what: "a heading that isn't the report's",
@@ -568,10 +573,11 @@ const BROKEN: ReadonlyArray<{
 // BYAN's only name, 24 characters in 9 points.
 const NAME = "(Dato' DR. Low Tuck Kwong)Tj"
 
-const OVERPRINTED = "Text of the beneficial-owner table is set over other text"
-const ACROSS = "Text runs over a border of the beneficial-owner table"
+const OVERPRINTED =
+  "Text of the ultimate-beneficial-owner table is set over other text"
+const ACROSS = "Text runs over a border of the ultimate-beneficial-owner table"
 const SPACED =
-  "Text of the beneficial-owner table is spaced in a way the reader doesn't know"
+  "Text of the ultimate-beneficial-owner table is spaced in a way the reader doesn't know"
 
 // Text in the name's cell whose place the reader can't be sure of.
 const MISPLACED: ReadonlyArray<{
@@ -806,7 +812,7 @@ describe("a report the run can't parse", () => {
         [
           ["BIGG", "The PDF is over 2,097,152 bytes"],
           ["HTML", "The file isn't a PDF"],
-          [null, "IDX names no stock for the report"],
+          [null, "IDX names no stock for the register report"],
         ]
       )
       assert.isFalse(w.bucket.gets.some((key) => key.endsWith("bigg.pdf")))

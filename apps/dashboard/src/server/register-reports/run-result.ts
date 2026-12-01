@@ -32,7 +32,7 @@ export const RegisterReportResult = Schema.Struct({
   outcome: RunOutcome,
   // Register reports parsed.
   reportsParsed: Schema.Number,
-  // Register reports of a period before the beneficial-owner table's first,
+  // Register reports of a period before the ultimate-beneficial-owner table's first,
   // and files under another title that aren't register reports.
   reportsPassedOver: Schema.Number,
   // Register reports that couldn't be parsed; any makes the run partial.

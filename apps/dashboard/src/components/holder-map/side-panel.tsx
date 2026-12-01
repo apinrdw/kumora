@@ -1,6 +1,6 @@
 // The Holder map's side panel (spec apinrdw/kumora#733, apinrdw/kumora#790,
 // "Side panel"): the focus's two bands, each with its holder moves, a stock's
-// reported beneficial owners, its hop beyond, the custodians drawn, a custodian focus's book, and its Off list: a
+// ultimate beneficial owners, its hop beyond, the custodians drawn, a custodian focus's book, and its Off list: a
 // row of every node the map draws but the focus.
 import { Link } from "@tanstack/react-router"
 import {
@@ -37,13 +37,13 @@ import { usePanelPointing, usePoints } from "./pointing"
 import { RefocusLink } from "./refocus-link"
 import { Reported } from "./reported"
 
-// A holder focus, a reported beneficial owner's, or both's.
+// A holder focus, an ultimate beneficial owner's, or both's.
 const holderLabel = (focus: FocusView & { readonly kind: "holder" }) =>
   Effect.succeed(
     focus.graph.nodes.some(({ focus: head, ownerOnly }) => head && ownerOnly)
-      ? `Reported beneficial owner${focus.of === undefined ? "" : ` of ${focus.of}`}`
+      ? `Ultimate beneficial owner${focus.of === undefined ? "" : ` of ${focus.of}`}`
       : focus.reported.length > 0
-        ? "Holder · reported beneficial owner"
+        ? "Holder · ultimate beneficial owner"
         : "Holder"
   )
 
@@ -61,18 +61,18 @@ const kindLabel = (focus: FocusView) =>
 
 // What the register reports say of a holder focus that nothing lists.
 //
-// Decision: a one-word reported beneficial owner is matched within its stock
-// (apps/dashboard/docs/adr/0155-a-one-word-reported-beneficial-owner-is-matched-within-its-stock.md)
+// Decision: a one-word ultimate beneficial owner is matched within its stock
+// (apps/dashboard/docs/adr/0155-a-one-word-ultimate-beneficial-owner-is-matched-within-its-stock.md)
 const unreportedText = Effect.fnUntraced(function* ({
   key,
   of,
   title,
 }: FocusView & { readonly kind: "holder" }) {
   if (of !== undefined)
-    return `${of}'s newest register report by then doesn't name it as a beneficial owner. Search another stock or holder.`
+    return `${of}'s newest register report by then doesn't name it as an ultimate beneficial owner. Search another stock or holder.`
   return (yield* isOneWord(key))
     ? `a register report's one-word name is matched within its own stock alone. Search for ${title} to find each stock whose report names one.`
-    : "no stock's newest register report by then names it as a beneficial owner. Search another stock or holder."
+    : "no stock's newest register report by then names it as an ultimate beneficial owner. Search another stock or holder."
 })
 
 // A focus with nothing to draw: a stock with no holders, a holder with no
@@ -128,7 +128,7 @@ function Nothing({
   )
 }
 
-// Hides the reported beneficial owners on the map alone, where it has some to
+// Hides the ultimate beneficial owners on the map alone, where it has some to
 // hide.
 function OwnersToggle({
   focus,
@@ -143,7 +143,7 @@ function OwnersToggle({
   return (
     <KChip selected={shown} onSelectedChange={(next) => onShown(next)}>
       Show on map
-      <span className="sr-only">: reported beneficial owners</span>
+      <span className="sr-only">: ultimate beneficial owners</span>
     </KChip>
   )
 }

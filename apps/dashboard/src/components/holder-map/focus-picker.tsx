@@ -1,5 +1,5 @@
 // The Holder map's search (spec apinrdw/kumora#733, story 2): a combobox
-// over the stocks, holders and reported beneficial owners the map's day lists,
+// over the stocks, holders and ultimate beneficial owners the map's day lists,
 // by code or name.
 // Type to filter, arrows to move, Enter or a click to pick.
 import { IconSearch } from "@tabler/icons-react"
@@ -26,7 +26,7 @@ const SHOWN = 50
 
 const EMPTY_TEXT: Record<FocusListState["_tag"], string> = {
   Loading: "Loading stocks and holders…",
-  Ready: "No stock, holder or reported beneficial owner matches.",
+  Ready: "No stock, holder or ultimate beneficial owner matches.",
 }
 
 const valueOf = (match: FocusMatch) =>
@@ -41,11 +41,11 @@ const kindOf = (match: Exclude<FocusMatch, { kind: "stock" }>) =>
   Effect.succeed(
     match.kind === "holder"
       ? match.reportedAs !== undefined
-        ? "Holder · reported beneficial owner"
+        ? "Holder · ultimate beneficial owner"
         : "Holder"
       : match.of === undefined
-        ? "Reported beneficial owner"
-        : `Reported beneficial owner of ${match.of}`
+        ? "Ultimate beneficial owner"
+        : `Ultimate beneficial owner of ${match.of}`
   )
 
 export type FocusPickerProps = {

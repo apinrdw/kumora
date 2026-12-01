@@ -1,4 +1,4 @@
-// The Holder map's reported beneficial owners (spec apinrdw/kumora#835,
+// The Holder map's ultimate beneficial owners (spec apinrdw/kumora#835,
 // "Links"): a stock focus's register report, each person it names once, with
 // each of its rows that names them.
 import type { StockCode, WibDate } from "@workspace/relay"
@@ -34,7 +34,7 @@ export interface UndrawnRow extends OwnerRow {
   readonly name: string
 }
 
-// A person a register report names as a beneficial owner.
+// A person a register report names as an ultimate beneficial owner.
 export interface MapOwner {
   readonly key: HolderKey
   // As the report first prints it.
@@ -42,8 +42,8 @@ export interface MapOwner {
   // The stock it is matched in alone: a one-word key's that is none of the
   // stock's holders, now or before.
   //
-  // Decision: a one-word reported beneficial owner is matched within its stock
-  // (apps/dashboard/docs/adr/0155-a-one-word-reported-beneficial-owner-is-matched-within-its-stock.md)
+  // Decision: a one-word ultimate beneficial owner is matched within its stock
+  // (apps/dashboard/docs/adr/0155-a-one-word-ultimate-beneficial-owner-is-matched-within-its-stock.md)
   readonly of: StockCode | undefined
   // In its order.
   readonly rows: ReadonlyArray<OwnerRow>

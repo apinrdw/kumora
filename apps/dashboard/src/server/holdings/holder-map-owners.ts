@@ -1,4 +1,4 @@
-// A stock focus's reported beneficial owners (spec apinrdw/kumora#835, "As
+// A stock focus's ultimate beneficial owners (spec apinrdw/kumora#835, "As
 // of", "Links"): the register report as of the day, its rows that name one
 // person, and the holder of the stock each holds through.
 import { StockCode, WibDate } from "@workspace/relay"
@@ -110,8 +110,8 @@ export const OwnerRow = Schema.Struct({
 // starts with the route's words. Each holder's words are taken once: a stock
 // can have a day's holders at the cap, and its report a table's routes.
 //
-// Decision: a reported beneficial owner's link carries no stake
-// (apps/dashboard/docs/adr/0153-a-reported-beneficial-owners-link-carries-no-stake.md)
+// Decision: an ultimate beneficial owner's link carries no stake
+// (apps/dashboard/docs/adr/0153-an-ultimate-beneficial-owners-link-carries-no-stake.md)
 const routesOf = Effect.fnUntraced(function* (
   holders: ReadonlyArray<HolderMapLink>
 ) {

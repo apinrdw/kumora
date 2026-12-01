@@ -1,4 +1,4 @@
-// The Holder map's reported beneficial owners, through its read and view
+// The Holder map's ultimate beneficial owners, through its read and view
 // model: the above-5% and above-1% fixtures parsed as in holder-map.test.ts,
 // and register reports listed by a fake IDX, stored by a real disclosure run
 // and parsed by a real parse run into the same HoldingsDb.
@@ -69,7 +69,7 @@ const routed = (first: string, second: string) =>
 
 const aadi = parsed(["AADI", fixture("aadi-2026-10")])
 
-describe("Holder map, reported beneficial owners", () => {
+describe("Holder map, ultimate beneficial owners", () => {
   it.effect(
     "draws an owner with no 1% stake, at the end of each of its routes",
     () =>
@@ -373,86 +373,93 @@ describe("Holder map, what a register report doesn't draw", () => {
     )
   })
 
-  it.effect("lists each row that names no single person, as printed", () =>
-    Effect.gen(function* () {
-      const listed: Array<unknown> = []
-      for (const name of [
-        "nrca-2026-10",
-        "bisi-2026-10",
-        "tlkm-2026-10",
-        "asii-2026-10",
-        "kpig-2026-10-browser",
-        "epmt-2026-10",
-      ])
-        listed.push([name.slice(0, 4), ...(yield* undrawnOf(name))])
-      for (const [code, name] of [
-        ["cpgt", "PT Contoh Abadi"],
-        // Several people.
-        ["true", "Rustiyan Oen, Santoso Oen"],
-      ] as const)
-        listed.push([code, ...(yield* undrawnOf(code, yield* naming(name)))])
-      const unnamed = "Through a holder it doesn't name"
-      assert.deepStrictEqual(listed, [
-        // The public.
-        [
-          "nrca",
+  it.effect(
+    "lists each row that names no single person, as printed",
+    () =>
+      Effect.gen(function* () {
+        const listed: Array<unknown> = []
+        for (const name of [
+          "nrca-2026-10",
+          "bisi-2026-10",
+          "tlkm-2026-10",
+          "asii-2026-10",
+          "kpig-2026-10-browser",
+          "epmt-2026-10",
+        ])
+          listed.push([name.slice(0, 4), ...(yield* undrawnOf(name))])
+        for (const [code, name] of [
+          ["cpgt", "PT Contoh Abadi"],
+          // Several people.
+          ["true", "Rustiyan Oen, Santoso Oen"],
+        ] as const)
+          listed.push([code, ...(yield* undrawnOf(code, yield* naming(name)))])
+        const unnamed = "Through a holder it doesn't name"
+        assert.deepStrictEqual(listed, [
+          // The public.
           [
-            "Masyarakat (Pemegang Saham dari PT Surya Semesta Internusa Tbk)",
-            `${unnamed}: no readable percentage`,
+            "nrca",
+            [
+              "Masyarakat (Pemegang Saham dari PT Surya Semesta Internusa Tbk)",
+              `${unnamed}: no readable percentage`,
+            ],
           ],
-        ],
-        // A family.
-        ["bisi", ["Keluarga Jiaravanon", `${unnamed}, which holds 0 %`]],
-        // The state.
-        [
-          "tlkm",
-          ["Negara Republik Indonesia melalui BP BUMN", "Directly: 0,521 %"],
-        ],
-        // A pointer.
-        [
-          "asii",
+          // A family.
+          ["bisi", ["Keluarga Jiaravanon", `${unnamed}, which holds 0 %`]],
+          // The state.
           [
-            "Mohon merujuk pada 'Informasi Lain' bagian Pemilik Manfaat Perseroan",
-            `${unnamed}, which holds 0 %`,
+            "tlkm",
+            ["Negara Republik Indonesia melalui BP BUMN", "Directly: 0,521 %"],
           ],
-        ],
-        // A company's officer.
-        [
-          "kpig",
+          // A pointer.
           [
-            "Henry Suparman - Direktur PT MNC Asia Holding Tbk selaku Pemegang Saham dari Perseroan",
-            "Through PT MNC Asia Holding Tbk, which holds 11,99 %",
+            "asii",
+            [
+              "Mohon merujuk pada 'Informasi Lain' bagian Pemilik Manfaat Perseroan",
+              `${unnamed}, which holds 0 %`,
+            ],
           ],
-        ],
-        // A company with the people behind it.
-        [
-          "epmt",
+          // A company's officer.
           [
-            "PT Gira Sole Prima: Rustiyan Oen, Santoso Oen",
-            `${unnamed}, which holds 10 %`,
+            "kpig",
+            [
+              "Henry Suparman - Direktur PT MNC Asia Holding Tbk selaku Pemegang Saham dari Perseroan",
+              "Through PT MNC Asia Holding Tbk, which holds 11,99 %",
+            ],
           ],
+          // A company with the people behind it.
           [
-            "PT Santa Seha Sanadi: Poppy Hadiman Setiawan",
-            `${unnamed}, which holds 10 %`,
+            "epmt",
+            [
+              "PT Gira Sole Prima: Rustiyan Oen, Santoso Oen",
+              `${unnamed}, which holds 10 %`,
+            ],
+            [
+              "PT Santa Seha Sanadi: Poppy Hadiman Setiawan",
+              `${unnamed}, which holds 10 %`,
+            ],
+            [
+              "PT Diptanala Bahana: Gerda Veronica",
+              `${unnamed}, which holds 9 %`,
+            ],
+            [
+              "PT Lucasta Murni Cemerlang: Dra. Maria Karmila",
+              `${unnamed}, which holds 9 %`,
+            ],
+            [
+              "PT Ladang Ira Panen: Drg. Theresia Harsini Setiady",
+              `${unnamed}, which holds 10 %`,
+            ],
+            [
+              "PT Bina Arta Charisma: F.B Aryanto",
+              `${unnamed}, which holds 8 %`,
+            ],
           ],
-          [
-            "PT Diptanala Bahana: Gerda Veronica",
-            `${unnamed}, which holds 9 %`,
-          ],
-          [
-            "PT Lucasta Murni Cemerlang: Dra. Maria Karmila",
-            `${unnamed}, which holds 9 %`,
-          ],
-          [
-            "PT Ladang Ira Panen: Drg. Theresia Harsini Setiady",
-            `${unnamed}, which holds 10 %`,
-          ],
-          ["PT Bina Arta Charisma: F.B Aryanto", `${unnamed}, which holds 8 %`],
-        ],
-        ["cpgt", ["PT Contoh Abadi", "Directly: 30,31 %"]],
-        ["true", ["Rustiyan Oen, Santoso Oen", "Directly: 30,31 %"]],
-      ])
-    })
+          ["cpgt", ["PT Contoh Abadi", "Directly: 30,31 %"]],
+          ["true", ["Rustiyan Oen, Santoso Oen", "Directly: 30,31 %"]],
+        ])
+      }),
+    // Eight stocks' maps, 2 to 3 s on a busy machine.
+    { timeout: 10_000 }
   )
 
   it.effect("lists a row beside the owners drawn, each once", () =>
@@ -567,7 +574,7 @@ describe("Holder map, a register report that isn't there", () => {
     )
 
   const NONE = (day: string) =>
-    `No register report of TRUE is parsed on or before ${day}, so its reported beneficial owners aren't known.`
+    `No register report of TRUE is parsed on or before ${day}, so its ultimate beneficial owners aren't known.`
 
   it.effect("is none by the day", () =>
     Effect.gen(function* () {
@@ -585,7 +592,7 @@ describe("Holder map, a register report that isn't there", () => {
       assert.deepStrictEqual(yield* notesOf(w, "BTEL", "2026-11-20"), [
         [
           [],
-          "The report's table is empty: it names no reported beneficial owner.",
+          "The register report's table is empty: it names no ultimate beneficial owner.",
         ],
       ])
     })
@@ -600,7 +607,7 @@ describe("Holder map, a register report that isn't there", () => {
           [undefined, NONE("25 Jun 2026")],
           [
             undefined,
-            "TRUE's register report for Oct 2026, published 10 Nov 2026, couldn't be read, so its reported beneficial owners aren't known.",
+            "TRUE's register report for Oct 2026, published 10 Nov 2026, couldn't be read, so its ultimate beneficial owners aren't known.",
           ],
         ]
       )
@@ -616,7 +623,7 @@ describe("Holder map, a register report that isn't there", () => {
       assert.deepStrictEqual(yield* notesOf(w, "TRUE", "2026-11-20"), [
         [
           undefined,
-          "TRUE's register report, published 10 Nov 2026, couldn't be read, so its reported beneficial owners aren't known.",
+          "TRUE's register report, published 10 Nov 2026, couldn't be read, so its ultimate beneficial owners aren't known.",
         ],
       ])
     })
@@ -684,7 +691,7 @@ describe("Holder map, a register report that isn't there", () => {
         [
           [
             undefined,
-            "TRUE's register report, published 10 Nov 2026, couldn't be read, so its reported beneficial owners aren't known.",
+            "TRUE's register report, published 10 Nov 2026, couldn't be read, so its ultimate beneficial owners aren't known.",
           ],
           [["Budi Contoh"]],
         ]

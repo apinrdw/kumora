@@ -1,4 +1,4 @@
-// The side panel's reported beneficial owners (spec apinrdw/kumora#835): what
+// The side panel's ultimate beneficial owners (spec apinrdw/kumora#835): what
 // a stock's register report says, each person once with their rows as
 // printed, none summed, then the rows the map doesn't draw; and why one is
 // missing.
@@ -39,7 +39,7 @@ export function Owners({
     <section aria-labelledby="owners" className="flex flex-col gap-1">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 id="owners" className="text-[15px] font-semibold">
-          Reported beneficial owners
+          Ultimate beneficial owners
         </h3>
         {toggle}
       </div>
@@ -67,7 +67,7 @@ function Report({
       </p>
       {section.owners.length > 0 && (
         <ul
-          aria-label="Reported beneficial owners"
+          aria-label="Ultimate beneficial owners"
           className="flex flex-col text-[13px]"
         >
           {/* Decision: a page renders a list of stored rows through BoundedRows

@@ -31,7 +31,7 @@ const OCTOBER: CoveredPeriod = {
   parsed: codes("AADI", "BISI"),
   failed: [
     {
-      message: "The report has no beneficial-owner table",
+      message: "The register report has no ultimate-beneficial-owner table",
       periodUnread: false,
       companies: codes("BTEL", "EPMT"),
     },
@@ -60,7 +60,7 @@ describe("the register-report coverage card", () => {
     expect(html).toContain("October 2026 2 parsed 3 failed 1 missing")
     expect(html).toContain("Failed (3)")
     expect(html).toContain(
-      "The report has no beneficial-owner table: BTEL, EPMT"
+      "The register report has no ultimate-beneficial-owner table: BTEL, EPMT"
     )
     expect(html).toContain(
       "The file isn't headed as a register report (the month wasn't read, so it counts in the one before its publish day's): TYRE"

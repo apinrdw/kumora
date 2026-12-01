@@ -302,7 +302,7 @@ describe("legendOf", () => {
   )
 })
 
-describe("reported beneficial owners", () => {
+describe("ultimate beneficial owners", () => {
   const owner = (
     holder: string,
     via?: string
@@ -348,7 +348,7 @@ describe("reported beneficial owners", () => {
   it.effect("are hidden by their entry, but for holders", () =>
     Effect.gen(function* () {
       expect((yield* shown(OWNED)).sort()).toEqual([...ALL].sort())
-      expect(yield* legend(OWNED)).toContain("Reported beneficial owner")
+      expect(yield* legend(OWNED)).toContain("Ultimate beneficial owner")
       expect((yield* shown(OWNED, "owner")).sort()).toEqual(
         ALL.filter((key) => key !== "DIRECT" && key !== "VIA").sort()
       )
@@ -435,11 +435,11 @@ describe("reported beneficial owners", () => {
   it.effect("have an entry where a holder's mark is all there is", () =>
     Effect.gen(function* () {
       const of = read({ ...OWNED, owners: [owner("LOCAL")] })
-      expect(yield* legend(of)).toContain("Reported beneficial owner")
+      expect(yield* legend(of)).toContain("Ultimate beneficial owner")
       expect(yield* shown(of, "owner")).toEqual(yield* shown(of))
       // And none where there is nothing.
       expect(yield* legend(read({ ...OWNED, owners: [] }))).not.toContain(
-        "Reported beneficial owner"
+        "Ultimate beneficial owner"
       )
     })
   )
@@ -450,7 +450,7 @@ describe("reported beneficial owners", () => {
         ...HOLDER,
         reported: [reports("TRUE", "DJONI"), reports("BUMI", "DJONI")],
       })
-      expect(yield* legend(of)).toContain("Reported beneficial owner")
+      expect(yield* legend(of)).toContain("Ultimate beneficial owner")
       expect((yield* marks(of)).marked).toContain("holder:DJONI")
       expect(yield* shown(of)).toContain("BUMI")
       expect(yield* marks(of, "owner")).toEqual({ marked: [], links: 0 })

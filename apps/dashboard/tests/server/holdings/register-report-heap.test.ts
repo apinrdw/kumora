@@ -127,7 +127,7 @@ const SHAPES: ReadonlyArray<{
   {
     shape: "one row more",
     file: () => table(MAX_OWNER_ROWS + 1),
-    posts: `The beneficial-owner table has over ${MAX_OWNER_ROWS} rows`,
+    posts: `The ultimate-beneficial-owner table has over ${MAX_OWNER_ROWS} rows`,
   },
   {
     shape: "8 pages, each drawing the most runs",

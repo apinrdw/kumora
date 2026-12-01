@@ -1945,20 +1945,20 @@ test.describe.serial("Holder map", () => {
   })
 
   // apinrdw/kumora#835. The register reports are support/parsed-holdings.ts's.
-  const OWNERS = { name: "Reported beneficial owners", exact: true } as const
+  const OWNERS = { name: "Ultimate beneficial owners", exact: true } as const
   const ownersList = (page: Page) => page.getByRole("list", OWNERS)
   const owners = (page: Page) => ownersList(page).getByRole("listitem")
   const onMap = (page: Page) =>
     page.getByRole("button", {
-      name: /^Show on map ?: reported beneficial owners$/,
+      name: /^Show on map ?: ultimate beneficial owners$/,
     })
   const AADI = `${HOLDER_MAP}?stock=AADI&day=2026-11-20`
   const AADI_OWNED =
-    "Holder map of AADI: 10 holders, 1 other stock a hop beyond, 9 reported beneficial owners with no stake on it. The side panel lists each."
+    "Holder map of AADI: 10 holders, 1 other stock a hop beyond, 9 ultimate beneficial owners with no stake on it. The side panel lists each."
   const AADI_HIDDEN =
     "Holder map of AADI: 10 holders. The side panel lists each."
 
-  test("draws a stock's reported beneficial owners, and lists each in the side panel", async ({
+  test("draws a stock's ultimate beneficial owners, and lists each in the side panel", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1440, height: 900 })
@@ -1986,11 +1986,11 @@ test.describe.serial("Holder map", () => {
     await expect(map.locator("[data-mark]")).toHaveCount(2)
     await expect(
       band(page, "1% to 5%").filter({ hasText: "EDWIN SOERYADJAYA" })
-    ).toContainText(/3\.52%.*Reported beneficial owner/)
+    ).toContainText(/3\.52%.*Ultimate beneficial owner/)
     // EMAS, by Edwin Soeryadjaya.
     await expect(
       page.getByRole("list", {
-        name: "Other stocks of its reported beneficial owners",
+        name: "Other stocks of its ultimate beneficial owners",
       })
     ).toContainText(/EMAS.*Edwin Soeryadjaya.*which holds 64,868 %/)
     await expect(
@@ -1998,13 +1998,13 @@ test.describe.serial("Holder map", () => {
     ).toHaveText([
       "Stock",
       "1% to 5%",
-      "Reported beneficial owner",
+      "Ultimate beneficial owner",
       "Local",
       "Foreign",
     ])
   })
 
-  test("hides the reported beneficial owners on the map by the panel's toggle and the legend, kept in the URL", async ({
+  test("hides the ultimate beneficial owners on the map by the panel's toggle and the legend, kept in the URL", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1440, height: 900 })
@@ -2019,11 +2019,11 @@ test.describe.serial("Holder map", () => {
     )
     await expect(page).toHaveURL(/owners=hide/)
     await expect(onMap(page)).toHaveAttribute("aria-pressed", "false")
-    const legend = entry(page, "Reported beneficial owner")
+    const legend = entry(page, "Ultimate beneficial owner")
     await expect(legend).not.toBeChecked()
     await expect(hidden.locator("[data-mark]")).toHaveCount(0)
     await expect(nodeOf(hidden, /EDWIN SOERYADJAYA/)).toHaveCount(1)
-    await expect(nodeOf(hidden, /beneficial owner/)).toHaveCount(0)
+    await expect(nodeOf(hidden, /ultimate beneficial owner/)).toHaveCount(0)
     // The panel lists each all the same.
     await expect(owners(page)).toHaveCount(11)
     await page.goBack()
@@ -2060,11 +2060,11 @@ test.describe.serial("Holder map", () => {
     // EMAS, which only reports them, with their mark.
     await expect(edwin("").locator("[data-mark]")).toHaveCount(0)
     await expect(
-      page.getByRole("list", { name: "Reported beneficial owner of" })
+      page.getByRole("list", { name: "Ultimate beneficial owner of" })
     ).toContainText("EMAS")
     await onMap(page).click()
     await expect(
-      edwin(", 1 stock that reports it as a beneficial owner")
+      edwin(", 1 stock that reports it as an ultimate beneficial owner")
     ).toBeVisible()
     await expect(page).not.toHaveURL(/owners=/)
   })
@@ -2077,7 +2077,7 @@ test.describe.serial("Holder map", () => {
     )
     await expect(
       page.getByRole("group", {
-        name: "Holder map of Meity Subianto: 0 stocks, 1 stock that reports it as a beneficial owner. The side panel lists each.",
+        name: "Holder map of Meity Subianto: 0 stocks, 1 stock that reports it as an ultimate beneficial owner. The side panel lists each.",
       })
     ).toBeVisible()
     await expect(onMap(page)).toHaveCount(0)
@@ -2110,12 +2110,12 @@ test.describe.serial("Holder map", () => {
     await expect(page).toHaveURL(/holder=ARMEILIA(%20|\+)SUBIANTO/)
     await expect(
       page.getByRole("heading", {
-        name: "Armeilia Widayanti Subianto Reported beneficial owner",
+        name: "Armeilia Widayanti Subianto Ultimate beneficial owner",
       })
     ).toBeVisible()
   })
 
-  test("searches reported beneficial owners, and focuses one and its stocks", async ({
+  test("searches ultimate beneficial owners, and focuses one and its stocks", async ({
     page,
   }) => {
     await page.goto(`${HOLDER_MAP}?stock=TRUE&day=2026-11-20`)
@@ -2123,20 +2123,20 @@ test.describe.serial("Holder map", () => {
       page,
       "meity",
       page.getByRole("option", {
-        name: /^Meity Subianto\s*Reported beneficial owner$/,
+        name: /^Meity Subianto\s*Ultimate beneficial owner$/,
       })
     )
     await expect(page).toHaveURL(/holder=MEITY(%20|\+)SUBIANTO/)
     await expect(page).toHaveURL(/day=2026-11-20/)
     await expect(
       page.getByRole("heading", {
-        name: "Meity Subianto Reported beneficial owner",
+        name: "Meity Subianto Ultimate beneficial owner",
       })
     ).toBeVisible()
     await expect(
       page.getByText("No stock held at 1% or more on 20 Nov 2026.")
     ).toBeVisible()
-    const of = page.getByRole("list", { name: "Reported beneficial owner of" })
+    const of = page.getByRole("list", { name: "Ultimate beneficial owner of" })
     await expect(of.getByRole("listitem")).toHaveCount(1)
     await of.getByRole("link", { name: "AADI", exact: true }).click()
     await expect(page).toHaveURL(/stock=AADI/)
@@ -2149,12 +2149,12 @@ test.describe.serial("Holder map", () => {
       page,
       "edwin",
       page.getByRole("option", {
-        name: /^EDWIN SOERYADJAYA\s*Holder · reported beneficial owner$/,
+        name: /^EDWIN SOERYADJAYA\s*Holder · ultimate beneficial owner$/,
       })
     )
     await expect(
       page.getByRole("heading", {
-        name: "EDWIN SOERYADJAYA Holder · reported beneficial owner",
+        name: "EDWIN SOERYADJAYA Holder · ultimate beneficial owner",
       })
     ).toBeVisible()
     await expect(band(page, "1% to 5%")).toHaveCount(1)
@@ -2165,13 +2165,13 @@ test.describe.serial("Holder map", () => {
       page,
       "rudy",
       page.getByRole("option", {
-        name: /^Rudy\s*Reported beneficial owner of CPGT$/,
+        name: /^Rudy\s*Ultimate beneficial owner of CPGT$/,
       })
     )
     await expect(page).toHaveURL(/(?=.*holder=RUDY)(?=.*of=CPGT)/)
     await expect(
       page.getByRole("heading", {
-        name: "Rudy Reported beneficial owner of CPGT",
+        name: "Rudy Ultimate beneficial owner of CPGT",
       })
     ).toBeVisible()
     await expect(of.getByRole("listitem")).toHaveCount(1)
@@ -2200,7 +2200,7 @@ test.describe.serial("Holder map", () => {
     await expect(onMap(page)).toHaveCount(0)
   })
 
-  test("says why a stock has no reported beneficial owner, and lists the rows not drawn", async ({
+  test("says why a stock has no ultimate beneficial owner, and lists the rows not drawn", async ({
     page,
   }) => {
     const region = page.getByRole("region", OWNERS)
@@ -2262,7 +2262,7 @@ test.describe.serial("Holder map", () => {
     ]) {
       await visitor.goto(url)
       await expect(visitor).toHaveURL(/\/sign-in/)
-      await expect(visitor.getByText("Reported beneficial")).toHaveCount(0)
+      await expect(visitor.getByText("Ultimate beneficial")).toHaveCount(0)
     }
   })
 

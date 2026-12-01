@@ -1,4 +1,4 @@
-// The stocks whose register report names a focus holder a beneficial owner,
+// The stocks whose register report names a focus holder an ultimate beneficial owner,
 // or one of a stock focus's owners (spec apinrdw/kumora#835, stories 9, 10 and
 // "Links"): each stock's own report in force on the day drawn, never an
 // earlier one that named them.
@@ -32,8 +32,8 @@ const DRAWABLE_OWNER = drawable({ code: "stock_code", key: "holder_key" })
 // Whether the SQL `holder_key` is matched across stocks: `isOneWord`
 // (@/domain/holdings), as SQL can't call it.
 //
-// Decision: a one-word reported beneficial owner is matched within its stock
-// (apps/dashboard/docs/adr/0155-a-one-word-reported-beneficial-owner-is-matched-within-its-stock.md)
+// Decision: a one-word ultimate beneficial owner is matched within its stock
+// (apps/dashboard/docs/adr/0155-a-one-word-ultimate-beneficial-owner-is-matched-within-its-stock.md)
 const SEVERAL_WORDS = "instr(holder_key, ' ') > 0"
 
 // Every key a stock's blocks of the day list at the shares a block of `keys`
@@ -130,8 +130,8 @@ const ReportedRow = Schema.Struct({
 // or the holder in focus. A one-word key names an owner within its stock
 // alone: the one `of` names, or one that lists the holder.
 //
-// Decision: a one-word reported beneficial owner is matched within its stock
-// (apps/dashboard/docs/adr/0155-a-one-word-reported-beneficial-owner-is-matched-within-its-stock.md)
+// Decision: a one-word ultimate beneficial owner is matched within its stock
+// (apps/dashboard/docs/adr/0155-a-one-word-ultimate-beneficial-owner-is-matched-within-its-stock.md)
 const namesFocus = Effect.fnUntraced(function* (
   focus: Focus,
   owners: ReadonlyArray<HolderMapOwner>,

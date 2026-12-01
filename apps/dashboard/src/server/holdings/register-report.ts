@@ -1,4 +1,4 @@
-// A register report's beneficial-owner table (spec apinrdw/kumora#835,
+// A register report's ultimate-beneficial-owner table (spec apinrdw/kumora#835,
 // "Parser"), read from the PDF IDX publishes it as. IDX has generated two
 // forms of it: JasperReports' until late November 2026, a browser print
 // since. Both draw every cell's borders, so a cell is found by them, and
@@ -168,7 +168,7 @@ const columnsAt = Effect.fnUntraced(function* (page: PdfPage, label: TextRun) {
   )
   if (edges.length !== LABELS.length + 1)
     return yield* unreadable(
-      `The beneficial-owner table's header has ${edges.length} borders, not ${LABELS.length + 1}`
+      `The ultimate-beneficial-owner table's header has ${edges.length} borders, not ${LABELS.length + 1}`
     )
   return edges
 })
@@ -182,11 +182,11 @@ const checkCell = Effect.fnUntraced(function* (
   const printed = cell.filter(({ text }) => text.trim() !== "")
   if (printed.some(({ spaced }) => spaced))
     return yield* unreadable(
-      "Text of the beneficial-owner table is spaced in a way the reader doesn't know"
+      "Text of the ultimate-beneficial-owner table is spaced in a way the reader doesn't know"
     )
   if (printed.some(({ reach }) => reach > right + NEAR))
     return yield* unreadable(
-      "Text runs over a border of the beneficial-owner table"
+      "Text runs over a border of the ultimate-beneficial-owner table"
     )
   // In order, so the runs of a line are next to each other.
   for (const [index, { x, y }] of printed.entries()) {
@@ -197,7 +197,7 @@ const checkCell = Effect.fnUntraced(function* (
       x < before.reach - 0.5
     )
       return yield* unreadable(
-        "Text of the beneficial-owner table is set over other text"
+        "Text of the ultimate-beneficial-owner table is set over other text"
       )
   }
 })
@@ -219,7 +219,9 @@ const cellsOf = Effect.fnUntraced(function* (
       ({ x }) => x < (edges[0] ?? 0) - NEAR || x > (edges.at(-1) ?? 0) + NEAR
     )
   )
-    return yield* unreadable("Text runs past the beneficial-owner table")
+    return yield* unreadable(
+      "Text runs past the ultimate-beneficial-owner table"
+    )
   return yield* Effect.forEach(
     columns,
     Effect.fnUntraced(function* (column) {
@@ -284,13 +286,13 @@ const tablePart = Effect.fnUntraced(function* (
   const bottom = lines.find((at) => at < label.y)
   if (top === undefined || bottom === undefined)
     return yield* unreadable(
-      "The beneficial-owner table's header isn't closed by borders"
+      "The ultimate-beneficial-owner table's header isn't closed by borders"
     )
   const header = yield* cellsOf(page, edges, top, bottom, ALL_COLUMNS)
   for (const column of ALL_COLUMNS)
     if (LABELS[column]?.includes(header[column] ?? "") !== true)
       return yield* unreadable(
-        `Column ${column + 1} of the beneficial-owner table isn't labelled ${LABELS[column]?.[0]}`
+        `Column ${column + 1} of the ultimate-beneficial-owner table isn't labelled ${LABELS[column]?.[0]}`
       )
   const found = yield* rowBands(page, lines, { left, bottom, end })
   return {
@@ -355,11 +357,11 @@ const checkNoTable = Effect.fnUntraced(function* (
 ) {
   if (begun && lines.some(({ y }) => y > floor))
     return yield* unreadable(
-      "The beneficial-owner table goes on without its header"
+      "The ultimate-beneficial-owner table goes on without its header"
     )
   if (page.vertical.some((rule) => rule.from < below && rule.to > floor))
     return yield* unreadable(
-      "The beneficial-owner table's header isn't one the reader knows"
+      "The ultimate-beneficial-owner table's header isn't one the reader knows"
     )
 })
 
@@ -370,7 +372,7 @@ const checkNothingAfter = Effect.fnUntraced(function* (
 ) {
   if (lines.some(({ y }) => y <= bottom && y > floor))
     return yield* unreadable(
-      "Text the reader doesn't know follows the beneficial-owner table"
+      "Text the reader doesn't know follows the ultimate-beneficial-owner table"
     )
 })
 
@@ -397,11 +399,11 @@ const tableRows = Effect.fnUntraced(function* (
     }
     if (rows.length > MAX_OWNER_ROWS)
       return yield* unreadable(
-        `The beneficial-owner table has over ${MAX_OWNER_ROWS} rows`
+        `The ultimate-beneficial-owner table has over ${MAX_OWNER_ROWS} rows`
       )
     if (view.ends) return rows as ReadonlyArray<Cells>
   }
-  return yield* unreadable("The beneficial-owner table has no end")
+  return yield* unreadable("The ultimate-beneficial-owner table has no end")
 })
 
 // `41,096 %`, `82,0144`, `0 %`. A dot before three digits groups thousands.
@@ -422,7 +424,7 @@ const DIRECT_FLAGS: ReadonlyMap<string, boolean> = new Map([
 
 const ownerRow = Effect.fnUntraced(function* (cells: Cells, index: number) {
   const [number, name = "", flag = "", route = "", percentage = ""] = cells
-  const where = `Row ${index + 1} of the beneficial-owner table`
+  const where = `Row ${index + 1} of the ultimate-beneficial-owner table`
   if (number !== String(index + 1))
     return yield* unreadable(`${where} isn't numbered ${index + 1}`)
   const direct = DIRECT_FLAGS.get(flag)
@@ -480,7 +482,7 @@ export const readRegisterReport = Effect.fnUntraced(function* (
       const found = periodOf(text)
       carried = text.slice(-CARRIED)
       if (found === null)
-        return yield* unreadable("The report's period isn't a month")
+        return yield* unreadable("The register report's period isn't a month")
       period = found
       if (period !== undefined && period < FIRST_PERIOD)
         return { _tag: "Early", period } satisfies RegisterReportRead
@@ -497,6 +499,8 @@ export const readRegisterReport = Effect.fnUntraced(function* (
   if (period === undefined)
     return { _tag: "Other" } satisfies RegisterReportRead
   return yield* ofPeriod(
-    Effect.fail(unreadable("The report has no beneficial-owner table"))
+    Effect.fail(
+      unreadable("The register report has no ultimate-beneficial-owner table")
+    )
   )
 })

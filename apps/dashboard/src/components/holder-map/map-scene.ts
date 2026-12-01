@@ -124,12 +124,12 @@ const ownerText = Effect.fnUntraced(function* ({
   if (owner === undefined) return []
   if (kind === "stock")
     return [
-      "Reports the focus as a beneficial owner",
+      "Reports the focus as an ultimate beneficial owner",
       ...(yield* Effect.forEach(owner, ownerRowText)),
     ]
   const codes = [...new Set(owner.map(({ code }) => code))]
   return [
-    `Reported beneficial owner of ${codes.join(", ")}`,
+    `Ultimate beneficial owner of ${codes.join(", ")}`,
     ...(focus ? [] : yield* Effect.forEach(owner, ownerRowText)),
   ]
 })
@@ -173,7 +173,7 @@ export interface SceneNode {
   readonly shape: Shape
   readonly look: DotLook
   readonly color: string
-  // Whether it is marked: a holder that is a reported beneficial owner too.
+  // Whether it is marked: a holder that is an ultimate beneficial owner too.
   readonly mark?: boolean
   // What the dot prints inside.
   readonly code: string | undefined
@@ -198,7 +198,7 @@ export interface SceneLink {
   readonly width: number
   readonly opacity: number
   readonly dashed: boolean
-  // A reported beneficial owner's, dotted in its colour: no stake.
+  // An ultimate beneficial owner's, dotted in its colour: no stake.
   readonly owner?: boolean
 }
 

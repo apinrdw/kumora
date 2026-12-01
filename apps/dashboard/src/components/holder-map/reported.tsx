@@ -1,4 +1,4 @@
-// The side panel's stocks that report a holder focus as a beneficial owner, or
+// The side panel's stocks that report a holder focus as an ultimate beneficial owner, or
 // a stock focus's owners (spec apinrdw/kumora#835, stories 9 and 10), each with
 // its report and the rows as printed: never a holding.
 import { Effect } from "effect"
@@ -17,8 +17,8 @@ import { RefocusLink } from "./refocus-link"
 import { ReportLine } from "./report-line"
 
 const TITLE: Record<FocusView["kind"], string> = {
-  stock: "Other stocks of its reported beneficial owners",
-  holder: "Reported beneficial owner of",
+  stock: "Other stocks of its ultimate beneficial owners",
+  holder: "Ultimate beneficial owner of",
   custodian: "",
 }
 

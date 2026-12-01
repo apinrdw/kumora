@@ -79,17 +79,23 @@ describe("the register-report parse run card", () => {
       outcome: "partial",
       reportsFailed: 4,
       failures: [
-        failure("BTEL", "The report has no beneficial-owner table"),
+        failure(
+          "BTEL",
+          "The register report has no ultimate-beneficial-owner table"
+        ),
         failure("TYRE", "The PDF has over 100 pages"),
-        failure("AADI", "The report has no beneficial-owner table"),
+        failure(
+          "AADI",
+          "The register report has no ultimate-beneficial-owner table"
+        ),
         failure(null, "HoldingsDb couldn't be reached"),
       ],
     })
     expect(html).toContain("Partial")
     expect(html).toContain("Reports failed 4")
-    expect(html).toContain("4 reports could not be parsed.")
+    expect(html).toContain("4 register reports could not be parsed.")
     expect(html).toContain(
-      "The report has no beneficial-owner table: BTEL, AADI"
+      "The register report has no ultimate-beneficial-owner table: BTEL, AADI"
     )
     expect(html).toContain("The PDF has over 100 pages: TYRE")
     expect(html).toContain(
@@ -116,7 +122,7 @@ describe("the register-report parse run card", () => {
 
   test("says reports wait for the next run", async () => {
     const html = await card({ ...COMPLETE, more: true })
-    expect(html).toContain("More reports wait for the next run.")
+    expect(html).toContain("More register reports wait for the next run.")
     expect(html).not.toContain("could not be parsed")
   })
 

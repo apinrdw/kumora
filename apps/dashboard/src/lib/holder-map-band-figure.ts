@@ -18,8 +18,8 @@ const SAME_THOUSANDTHS = 10
 // The band's figure of the holder whose a row's is, the row's own when direct
 // and the route's when not, when the two differ. `holders` are the stock's.
 //
-// Decision: a reported beneficial owner's link carries no stake
-// (apps/dashboard/docs/adr/0153-a-reported-beneficial-owners-link-carries-no-stake.md)
+// Decision: an ultimate beneficial owner's link carries no stake
+// (apps/dashboard/docs/adr/0153-an-ultimate-beneficial-owners-link-carries-no-stake.md)
 export const bandFigureOf = (
   {
     direct,

@@ -26,11 +26,11 @@ export interface HolderMapSearch {
   readonly stock?: StockCode | undefined
   // The focus holder, by its holder key.
   readonly holder?: HolderKey | undefined
-  // With a one-word holder key: the stock whose reported beneficial owner of
+  // With a one-word holder key: the stock whose ultimate beneficial owner of
   // the key is the focus, not the holder of it.
   //
-  // Decision: a one-word reported beneficial owner is matched within its stock
-  // (apps/dashboard/docs/adr/0155-a-one-word-reported-beneficial-owner-is-matched-within-its-stock.md)
+  // Decision: a one-word ultimate beneficial owner is matched within its stock
+  // (apps/dashboard/docs/adr/0155-a-one-word-ultimate-beneficial-owner-is-matched-within-its-stock.md)
   readonly of?: StockCode | undefined
   // The focus custodian, by its broker code or its name's key.
   readonly custodian?: CustodianId | undefined
@@ -39,7 +39,7 @@ export interface HolderMapSearch {
   // The Off list filter: `hide` hides the Off list's nodes and rows;
   // absent shows them.
   readonly offList?: HideParam | undefined
-  // The reported beneficial owners' filter, likewise: `hide` hides their nodes
+  // The ultimate beneficial owners' filter, likewise: `hide` hides their nodes
   // and marks on the map. The side panel lists them all the same.
   readonly owners?: HideParam | undefined
 }
@@ -122,10 +122,10 @@ export interface FocusList {
   readonly holders: ReadonlyArray<{
     readonly key: HolderKey
     readonly name: string
-    // As a register report names it a beneficial owner, when one does.
+    // As a register report names it an ultimate beneficial owner, when one does.
     readonly reportedAs?: string | undefined
   }>
-  // The reported beneficial owners that are none of `holders`.
+  // The ultimate beneficial owners that are none of `holders`.
   readonly owners: ReadonlyArray<{
     readonly key: HolderKey
     // As a report prints it.
@@ -159,7 +159,7 @@ export type FocusMatch =
 /**
  * The search's first `shown` matches of `query`: stocks whose code starts
  * with it, then stocks whose code or issuer name holds every word typed,
- * then holders whose name does, as published or as reported, then reported
+ * then holders whose name does, as published or as reported, then ultimate
  * beneficial owners whose name does. An empty query lists the stocks.
  */
 export const findFoci = (list: FocusList, query: string, shown: number) =>

@@ -1,4 +1,4 @@
-// Why a stock focus lists no reported beneficial owners, or an older report's
+// Why a stock focus lists no ultimate beneficial owners, or an older report's
 // (spec apinrdw/kumora#835, user story 24).
 import type { StockCode, WibDate } from "@workspace/relay"
 import { Effect } from "effect"
@@ -16,7 +16,7 @@ const unreadText = Effect.fnUntraced(function* (
   const of = period === undefined ? "" : ` for ${yield* monthLabel(period)}`
   const instead = shown
     ? "so an earlier one is shown"
-    : "so its reported beneficial owners aren't known"
+    : "so its ultimate beneficial owners aren't known"
   return `${code}'s register report${of}, published ${yield* dayDateLabel(day)}, couldn't be read, ${instead}.`
 })
 
@@ -32,7 +32,7 @@ export const ownerNotes = Effect.fnUntraced(function* (
     notes.push(yield* unreadText(code, unread, section !== undefined))
   else if (section === undefined)
     notes.push(
-      `No register report of ${code} is parsed on or before ${yield* dayDateLabel(asOf)}, so its reported beneficial owners aren't known.`
+      `No register report of ${code} is parsed on or before ${yield* dayDateLabel(asOf)}, so its ultimate beneficial owners aren't known.`
     )
   if (
     section !== undefined &&
@@ -40,7 +40,7 @@ export const ownerNotes = Effect.fnUntraced(function* (
     section.undrawn.length === 0
   )
     notes.push(
-      "The report's table is empty: it names no reported beneficial owner."
+      "The register report's table is empty: it names no ultimate beneficial owner."
     )
   return notes
 })

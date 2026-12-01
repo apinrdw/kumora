@@ -1,4 +1,4 @@
-// The Holder map from a reported beneficial owner, through its read, search
+// The Holder map from an ultimate beneficial owner, through its read, search
 // and view model, in the world of holder-map-owners.test.ts.
 import { assert, describe, it } from "@effect/vitest"
 import { StockCode, WibDate } from "@workspace/relay"
@@ -89,7 +89,7 @@ const budi = Effect.gen(function* () {
   )
 })
 
-describe("Holder map, a reported beneficial owner's focus", () => {
+describe("Holder map, an ultimate beneficial owner's focus", () => {
   it.effect("lists the stocks that report an owner with no holding", () =>
     Effect.gen(function* () {
       const focus = yield* focusOf(yield* budi, { holder: BUDI })
@@ -484,7 +484,7 @@ describe("Holder map, an owner a repeat block folds", () => {
   )
 })
 
-describe("Holder map, searching reported beneficial owners", () => {
+describe("Holder map, searching ultimate beneficial owners", () => {
   it.effect("finds one by name, as of the day, and says what it is", () =>
     Effect.gen(function* () {
       const w = yield* parsed(

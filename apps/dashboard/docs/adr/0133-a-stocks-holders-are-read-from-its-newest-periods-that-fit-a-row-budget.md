@@ -30,7 +30,7 @@ Every reader of a kind's periods now takes them from one definition, the windows
   | The closes of the as-of day                                                           | `DAY_ROWS`                       | One built day's candles, by the day index, `LIMIT`: no parse caps a day's candles.      |
   | The search's stocks                                                                   | `DAY_ROWS + MONTH_ROWS`          | Grouped, at most one per row of the day and the month.                                  |
   | The search's day and month, its day's blocks and accounts, its month's ≥1% rows       | 1, `DAY_ROWS` each, `MONTH_ROWS` | One day and one month: its holders are the keys the map links (ADR 0143).               |
-  | The search's reported beneficial owners                                               | `MONTH_ROWS`                     | One report a stock, a row a person, `LIMIT`.                                            |
+  | The search's ultimate beneficial owners                                               | `MONTH_ROWS`                     | One report a stock, a row a person, `LIMIT`.                                            |
 
   The closes (apinrdw/kumora#790) are of another database, the broker totals', so their read is not in the map's batch: it follows it, once the day is known, and its failure leaves the map with no values.
 
@@ -45,7 +45,7 @@ What a panel's server render holds of its rows has one bound too. A list of stor
 - Daily holders' table, as one list: each holder, a listed one's securities accounts under it, then the earlier holders under their heading;
 - Major holders' table, and its Every month grid. The grid's server render holds as many rows as fit 6,000 cells, so fewer for more months (100 rows of 60 months), and works out a row's cells when it renders the row (`cellsOf` in `lib/every-month.ts`): every row's cells at once are holders times months, which no row budget bounds;
 - Holder moves' table and its Entered or left list (ADR 0134);
-- the Holder map's band ladders, reported beneficial owners, the stocks that report them, its hop beyond, Off list, custodians and a custodian focus's book (apinrdw/kumora#733).
+- the Holder map's band ladders, ultimate beneficial owners, the stocks that report them, its hop beyond, Off list, custodians and a custodian focus's book (apinrdw/kumora#733).
 
 The ownership bar draws a segment for each of its first 100 holders and one for the rest. A real stock's day stays under the bound unless it has well over a hundred earlier holders, which no stock's parsed days were checked for: at most 20 holders can be above 5%, and the busiest stock has 38 securities accounts (DNET, 25 Nov 2026). A real month has at most 28 rows. Holder moves' table does pass it on a real day.
 

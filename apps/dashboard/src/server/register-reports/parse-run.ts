@@ -131,7 +131,7 @@ const unreadable = (message: string, period: Month | null = null) =>
 // Why a file's read failed, when the parse itself broke.
 // Decision: a register report's addresses are cut as its table is read
 // (apps/dashboard/docs/adr/0152-a-register-reports-addresses-are-cut-as-its-table-is-read.md)
-const BROKEN = "The reader broke on the report"
+const BROKEN = "The reader broke on the register report"
 
 // The candidate's file. Its size is checked before it is read: a main
 // attachment may be a scan of any size.
@@ -172,12 +172,15 @@ const parseCandidate = Effect.fnUntraced(function* (
   // A month in the future would stay the stock's newest.
   if (read.period > candidate.day.slice(0, 7))
     return yield* unreadable(
-      `The report names a period after its publish day: ${read.period}`,
+      `The register report names a period after its publish day: ${read.period}`,
       read.period
     )
   const { stockCode } = candidate
   if (stockCode === null)
-    return yield* unreadable("IDX names no stock for the report", read.period)
+    return yield* unreadable(
+      "IDX names no stock for the register report",
+      read.period
+    )
   const published = yield* publishedAt(candidate.disclosure)
   if (Option.isNone(published))
     return yield* unreadable(

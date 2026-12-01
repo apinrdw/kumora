@@ -30,18 +30,18 @@ function Detail({
           lead={Effect.runSync(
             count(
               reportsFailed,
-              "report could not be parsed.",
-              "reports could not be parsed."
+              "register report could not be parsed.",
+              "register reports could not be parsed."
             )
           )}
         >
-          A failed report keeps its earlier rows. One that was read is read
-          again only by a new parser version; one the run couldn't reach waits
-          for the next.
+          A failed register report keeps its earlier rows. One that was read is
+          read again only by a new parser version; one the run couldn't reach
+          waits for the next.
           {failures.length < reportsFailed &&
             ` The first ${Effect.runSync(plain(failures.length))}:`}
           <CodeRows
-            label="Reports not parsed"
+            label="Register reports not parsed"
             entries={failures.map(({ disclosure, stockCode, message }) => [
               message,
               stockCode ?? disclosure,
@@ -50,7 +50,7 @@ function Detail({
         </Note>
       )}
       {more && (
-        <Note lead="More reports wait for the next run.">
+        <Note lead="More register reports wait for the next run.">
           The run read as many as one run reads, the newest first.
         </Note>
       )}

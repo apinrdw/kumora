@@ -37,7 +37,7 @@ export type HolderMapPageProps = {
   onRefocus: (refocus: Refocus) => void
   onDay: (day: WibDate) => void
   // The URL's filters, the Off list shown unless `offList=hide` and the
-  // reported beneficial owners unless `owners=hide`: the legend's entries and
+  // ultimate beneficial owners unless `owners=hide`: the legend's entries and
   // the side panel's toggles are them.
   showOffList: boolean
   onShowOffList: (shown: boolean) => void

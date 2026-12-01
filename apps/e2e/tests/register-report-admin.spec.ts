@@ -21,12 +21,12 @@ const PARTIAL = {
     {
       disclosure: "20261110101500-E009/BTEL",
       stockCode: "BTEL",
-      message: "The report has no beneficial-owner table",
+      message: "The register report has no ultimate-beneficial-owner table",
     },
     {
       disclosure: "20261110101600-E009/TYRE",
       stockCode: "TYRE",
-      message: "The report has no beneficial-owner table",
+      message: "The register report has no ultimate-beneficial-owner table",
     },
   ],
   more: false,
@@ -62,7 +62,9 @@ test.describe.serial("an admin's register reports", () => {
     await expect(stat(page, "Passed over")).toHaveText("3")
     await expect(
       card.getByRole("list", { name: "Reports not parsed" })
-    ).toHaveText("The report has no beneficial-owner table: BTEL, TYRE")
+    ).toHaveText(
+      "The register report has no ultimate-beneficial-owner table: BTEL, TYRE"
+    )
     await expect(card).toContainText(
       /Production runs at 21:00 WIB\. Next: \w{3} \d{2}, 21:00 WIB\./
     )

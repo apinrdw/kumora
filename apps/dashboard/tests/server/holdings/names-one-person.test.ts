@@ -87,7 +87,7 @@ const NOT_ONE_PERSON = [
   "Budi Contoh & Siti Contoh",
 ]
 
-describe("a reported beneficial owner's name", () => {
+describe("an ultimate beneficial owner's name", () => {
   for (const name of ONE_PERSON)
     it.effect(`names one person: ${name}`, () =>
       Effect.map(namesOnePerson(name), (one) => {
