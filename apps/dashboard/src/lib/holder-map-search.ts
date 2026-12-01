@@ -221,17 +221,11 @@ const matchNode = Effect.fnUntraced(function* (match: FocusMatch) {
 })
 
 // Whether a node of a match's id is the match: a one-word key's node is a
-// stock's owner, or a holder.
-const isMatch = (node: MapNode, match: FocusMatch) =>
+// stock's owner, or a holder, as its refocus says.
+const isMatch = ({ refocus }: MapNode, match: FocusMatch) =>
   Effect.sync(() => {
     const of = match.kind === "owner" ? match.of : undefined
-    if (of !== undefined)
-      return node.owner?.some(({ code }) => code === of) === true
-    return (
-      node.refocus === undefined ||
-      !("of" in node.refocus) ||
-      node.refocus.of === undefined
-    )
+    return of === (refocus && "of" in refocus ? refocus.of : undefined)
   })
 
 /**

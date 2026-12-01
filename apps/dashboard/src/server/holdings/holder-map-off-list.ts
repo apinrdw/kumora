@@ -23,6 +23,7 @@ import {
   type HolderMapLink,
   type HolderMapOffList,
   identityKey,
+  IN_SCOPE,
   PERIODS,
   storedRows,
 } from "./holder-map-schema.ts"
@@ -46,13 +47,9 @@ const cutOf = (groups: string, over: string) =>
 // The focus's leavings as of the day and the month: each identity's
 // newest leaving, unless it came back since. A stock focus's are its
 // identities'. A holder focus's are every identity first listed under its
-// key, in any stock, its listings' names matched to the key after. A
-// holder's leavings are of one stock, band and period, its key's, so the
-// cut keeps whole (stock, band, period)s, newest first, while their
-// leavings fit OFF_LIST_ROWS. The key isn't stored on a line (it is its
-// name's), so the group is the period's, which holds the key's whole.
-const LEFT = ({ where, by }: LeftFocus) => `${PERIODS},
-  lines AS (
+// key, in any stock, its listings' names matched to the key after. After
+// `PERIODS`.
+export const leftLines = ({ where, by }: LeftFocus) => `lines AS (
     SELECT stock_code, issuer_name, '5%' AS band, name, move, data_date,
       stake_before,
       ROW_NUMBER() OVER (
@@ -74,7 +71,14 @@ const LEFT = ({ where, by }: LeftFocus) => `${PERIODS},
   left_lines AS (
     SELECT stock_code, issuer_name, band, name, data_date, stake_before
     FROM lines WHERE nth = 1 AND move = 'off list'
-  ),
+  )`
+
+// The groups the cut keeps, newest first. A holder's leavings are of one stock,
+// band and period, its key's, so the cut keeps whole (stock, band, period)s
+// while their leavings fit OFF_LIST_ROWS. The key isn't stored on a line (it is
+// its name's), so the group is the period's, which holds the key's whole.
+const LEFT = (focus: LeftFocus) => `${PERIODS},
+  ${leftLines(focus)},
   left_periods AS (
     SELECT stock_code, band, data_date,
       SUM(COUNT(*)) OVER (
@@ -212,12 +216,12 @@ const isKept = (alias: string, day: string) =>
 // holder key (apps/dashboard/docs/adr/0143-holder-map-matches-holders-across-stocks-and-reports-by-holder-key.md)
 export const OFF_LIST: Record<Focus["kind"], ReadonlyArray<Budgeted>> = {
   stock: leftStatements({ where: "stock_code = ?2", by: "stock" }),
-  // An identity is `<key>#<n>`: those of the key sort from `<key>#` up to,
+  // In any stock, or the focus's. An identity is `<key>#<n>`: those of the key sort from `<key>#` up to,
   // not including, `<key>$`, the range the index reads, and of them, those
   // whose key is the key, not one that starts with it and a `#`.
   holder: leftStatements({
     where: `holder >= ?2 || '#' AND holder < ?2 || '$'
-      AND ${identityKey("holder")} = ?2`,
+      AND ${identityKey("holder")} = ?2 AND ${IN_SCOPE}`,
     by: "holder",
   }),
   custodian: [

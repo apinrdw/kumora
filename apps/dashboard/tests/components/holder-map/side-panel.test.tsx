@@ -181,13 +181,14 @@ const ownedRead: Parameters<typeof viewOf>[0] = {
   },
   owners: [
     owner("MEITY", {
+      of: StockCode.make("TRUE"),
       direct: false,
       through: HolderKey.make(LONG),
       route: "PT SUMBER KEMAKMURAN",
       percentage: "41,096 %",
     }),
     owner("DJONI", { percentage: "6,95", thousandths: 6_950 }),
-    owner("MEITY"),
+    owner("MEITY", { of: StockCode.make("TRUE") }),
     owner("GONE", {
       direct: false,
       route: "PT LAIN",
@@ -422,7 +423,7 @@ describe("The side panel's ultimate beneficial owners", () => {
       "GONEThrough PT LAIN: no readable percentage",
     ])
     expect(rows().map(hrefsOf)).toEqual([
-      // One word, and no holder of the stock: within it alone.
+      // Within the stock alone, as read.
       ["/holder-map?holder=MEITY&of=TRUE"],
       ["/holder-map?holder=DJONI"],
       ["/holder-map?holder=GONE"],

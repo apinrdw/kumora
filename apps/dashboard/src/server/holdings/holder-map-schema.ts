@@ -6,7 +6,7 @@ import {
   StockCode,
   WibDate,
 } from "@workspace/relay"
-import { Effect, Schema } from "effect"
+import { Effect, Schema, Struct } from "effect"
 
 import {
   CustodianId,
@@ -131,6 +131,12 @@ const HolderMapOwner = Schema.Struct({
   // The holder key the map knows the person by: a holder's, when the stock
   // has one of the name.
   holder: HolderKey,
+  // The stock it is matched in alone; undefined when it is one across stocks
+  // (holder-map-person.ts).
+  //
+  // Decision: a one-word ultimate beneficial owner is matched within its stock
+  // (apps/dashboard/docs/adr/0157-a-one-word-ultimate-beneficial-owner-is-matched-within-its-stock.md)
+  of: Schema.optional(StockCode),
   // As the report prints it.
   name: Schema.String,
   direct: Schema.Boolean,
@@ -154,7 +160,7 @@ export type HolderMapOwner = typeof HolderMapOwner.Type
 // Decision: an ultimate beneficial owner's link carries no stake
 // (apps/dashboard/docs/adr/0155-an-ultimate-beneficial-owners-link-carries-no-stake.md)
 const HolderMapUndrawnRow = Schema.Struct({
-  ...HolderMapOwner.fields,
+  ...Struct.omit(HolderMapOwner.fields, ["of"]),
   // The stock's holder of the name; undefined when it has none.
   holder: Schema.UndefinedOr(HolderKey),
 })
@@ -384,6 +390,13 @@ export const DRAWABLE_HOLDING = drawable({
   code: "stock_code",
   key: "holder_key",
 })
+
+// Whether a row is of a stock a holder focus reads: any, or the one it is
+// within, ?3.
+//
+// Decision: a one-word ultimate beneficial owner is matched within its stock
+// (apps/dashboard/docs/adr/0157-a-one-word-ultimate-beneficial-owner-is-matched-within-its-stock.md)
+export const IN_SCOPE = "(?3 IS NULL OR stock_code = ?3)"
 
 // Whether a row of a stock's, such as a securities account, is of a stock
 // the map draws.

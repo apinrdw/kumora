@@ -9,6 +9,7 @@ import { HolderKey, Month } from "@/domain/holdings"
 import { attachmentUrl } from "../disclosures/key.ts"
 import type { HolderIn } from "./holder-map-drawn-as.ts"
 import { holderKey, nameWords } from "./holder-key.ts"
+import { PersonFields, personIn, personsOf } from "./holder-map-person.ts"
 import {
   type Budgeted,
   drawable,
@@ -64,12 +65,17 @@ const STOCK_OWNERS: ReadonlyArray<Budgeted> = [
     rows: 1,
   },
   {
-    sql: `${REPORT}
+    sql: `${REPORT},
+  named AS (
+    SELECT stock_code, number, name, holder_key, direct, route, percentage,
+      percentage_thousandths
+    FROM report JOIN register_report_owner USING (disclosure_key)
+    WHERE one_person = 1
+      AND ${drawable({ code: "stock_code", key: "holder_key" })}
+  ),${personsOf("named")}
   SELECT stock_code, name, holder_key, direct, route, percentage,
-    percentage_thousandths
-  FROM report JOIN register_report_owner USING (disclosure_key)
-  WHERE one_person = 1
-    AND ${drawable({ code: "stock_code", key: "holder_key" })}
+    percentage_thousandths, within
+  FROM person
   ORDER BY number
   LIMIT ${OWNER_ROWS}`,
     rows: OWNER_ROWS,
@@ -102,6 +108,7 @@ export const PrintedRow = Schema.Struct({
 
 export const OwnerRow = Schema.Struct({
   ...PrintedRow.fields,
+  ...PersonFields,
   holder_key: HolderKey,
 })
 
@@ -184,11 +191,11 @@ export const ownersOf = Effect.fnUntraced(function* (
 ) {
   const [report] = yield* storedRows(ReportRow)(reportRows)
   const printedOf = yield* rowReader(holders)
+  const personOf = personIn(holderIn)
   const owners: Array<HolderMapOwner> = []
   for (const row of yield* storedRows(OwnerRow)(ownerRows)) {
-    const holder =
-      (yield* holderIn(row.stock_code, row.holder_key)) ?? row.holder_key
-    owners.push({ ...(yield* printedOf(row, holder)), holder })
+    const person = yield* personOf(row)
+    owners.push({ ...(yield* printedOf(row, person.holder)), ...person })
   }
   return {
     registerReport: report === undefined ? undefined : yield* reportOf(report),

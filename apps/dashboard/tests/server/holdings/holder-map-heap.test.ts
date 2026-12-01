@@ -535,6 +535,83 @@ describe("the Holder map's read of a hub", () => {
       { timeout: 120_000 }
     )
 
+  // One-word names listed for years in every stock, each stock's report naming
+  // 500 of them at the cap, beside years of churn: who each is (a holder, off
+  // the list, or the stock's alone) reads each row once over.
+  for (const [title, focus] of [
+    ["a stock", { kind: "stock", code: StockCode.make("S0000") }],
+    ["a holder", { kind: "holder", key: HolderKey.make("WORD0") }],
+    [
+      "a stock's own",
+      {
+        kind: "holder",
+        key: HolderKey.make("WORD3"),
+        of: StockCode.make("S0000"),
+      },
+    ],
+  ] as const)
+    it.effect(
+      `focuses ${title} among one-word owners of years of listings, in each statement's budget`,
+      () =>
+        Effect.gen(function* () {
+          const db = hub()
+          const { database } = db
+          reportsOf(
+            db,
+            Array.from({ length: 500 }, (_, at) => `WORD${at}`)
+          )
+          // Every stock's WORD0 and WORD1 left the list on 40 days.
+          database.exec(`
+            CREATE TEMP TABLE word AS
+              SELECT date('2025-01-01', '+' || d || ' days') AS day, stock_code,
+                'WORD' || w AS word, 900 + w AS no
+              FROM (SELECT DISTINCT stock_code FROM above_5_holder),
+                (WITH RECURSIVE d(d) AS (
+                  SELECT 0 UNION ALL SELECT d + 1 FROM d WHERE d < 39
+                ) SELECT d FROM d),
+                (SELECT 0 AS w UNION ALL SELECT 1);
+            INSERT INTO above_5_holder
+              SELECT day, stock_code, no, 'ISSUER', word, word, 1, 600 FROM word;
+            INSERT INTO above_5_move
+              SELECT date(day, '+1 day'), stock_code, word || '#' || day,
+                'ISSUER', word, '[]', NULL, 'off list', '[]', NULL, 600, NULL,
+                NULL, '[]', NULL FROM word;
+            INSERT INTO above_5_move
+              SELECT date('2020-01-01', '+' || (at % 1500) || ' days'),
+                'S0000', 'FORMER HOLDER ' || at || '#1', 'ISSUER',
+                'FORMER HOLDER ' || at, '[]', NULL, 'off list', '[]', NULL,
+                600, NULL, NULL, '[]', NULL
+              FROM (WITH RECURSIVE n(at) AS (
+                SELECT 1 UNION ALL SELECT at + 1 FROM n WHERE at < ${CHURNED}
+              ) SELECT at FROM n);
+            DROP TABLE word;`)
+          const { over, layer } = budgeted(db)
+          const { value: read, seconds } = yield* timed(
+            holderMapRead({ focus, day: undefined }).pipe(Effect.provide(layer))
+          )
+          assert.deepStrictEqual(over, [])
+          assert.isBelow(seconds, 10, `${seconds.toFixed(1)} s`)
+          if (focus.kind === "stock")
+            assert.deepStrictEqual(
+              ["WORD0", "WORD1", "WORD3"].map(
+                (word) => read.owners.find(({ holder }) => holder === word)?.of
+              ),
+              [undefined, undefined, focus.code]
+            )
+          else assert.isNotEmpty(read.reported)
+          const searched = yield* timed(
+            holderMapSearchList(undefined).pipe(Effect.provide(layer))
+          )
+          assert.deepStrictEqual(over, [])
+          assert.isBelow(
+            searched.seconds,
+            10,
+            `${searched.seconds.toFixed(1)} s`
+          )
+        }),
+      { timeout: 240_000 }
+    )
+
   it.effect(
     "focuses a custodian that left a holding on each of 30 days, in 40 MiB",
     () =>

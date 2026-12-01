@@ -12,8 +12,6 @@ import type {
 
 import { type MapOwner, ownersByKey } from "./holder-map-owners"
 
-const NONE: ReadonlySet<HolderKey> = new Set()
-
 // A stock and its report as of the day.
 export interface ReportedStock {
   readonly code: StockCode
@@ -45,7 +43,7 @@ export const reportedOf = Effect.fnUntraced(function* (
       period: report.period,
       published: report.day,
       url: report.url,
-      owners: yield* ownersByKey(owners, held.get(code) ?? new Map(), NONE),
+      owners: yield* ownersByKey(owners, held.get(code) ?? new Map()),
     })
   return stocks
 })

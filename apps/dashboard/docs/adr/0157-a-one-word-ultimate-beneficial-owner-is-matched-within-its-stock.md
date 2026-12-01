@@ -2,7 +2,9 @@
 
 The Holder map matches a person across stocks by holder key (ADR 0143), and a register report names people in one word as well as in several. Two stocks' ultimate beneficial owners called Rudy are likelier two people than one, and an owner's link would put one behind the other's company (apinrdw/kumora#835, story 32). So a key of one word (`isOneWord` in `src/domain/holdings.ts`) names an ultimate beneficial owner within the stock whose report names it, alone: it is that stock's holder of the key, when it has one now or on its Off list, and no other stock's.
 
-A key of several words is one person in search, focus and hops. A one-word owner that is no holder of its stock is searched as that stock's, and focused by its key with the stock beside it, `?holder=RUDY&of=AADI`: that focus holds nothing and is reported by that stock alone. `?holder=RUDY` is the holder of the key, as it was before owners were drawn, and a stock reports it only if it holds that stock or left it. A stock focus draws no other stock through a one-word owner. A URL with an `of` whose stock has a holder of the key opens on the holder, without it. An `of` on a key of several words is dropped.
+One function decides it, `personsOf` in `server/holdings/holder-map-person.ts`, for a stock's owners, the stocks that report a focus, a focus's own scope and the search; the view model and the links take its answer (`of`) as read. It is SQL, so that a row of another person's is left out before any row budget (ADR 0133). A key is its stock's holder's when a block of the day or a row of the month lists it there, a repeat block's included, or when its identity's newest leaving has a name the stock listed under the key, whatever name that identity was first listed under and however many leavings are newer: the Off list drawn may leave such a leaving out, and it is one person all the same. A focus within a stock reads that stock alone.
+
+A key of several words is one person in search, focus and hops. A one-word owner that is no holder of its stock is searched as that stock's, and focused by its key with the stock beside it, `?holder=RUDY&of=AADI`: that focus holds nothing and is reported by that stock alone. `?holder=RUDY` is the holder of the key, as it was before owners were drawn, and a stock reports it only if it holds that stock or left it. A stock focus draws no other stock through a one-word owner. A URL with an `of` whose stock has a holder of the key, now or on its Off list, opens on the holder, without it. An `of` on a key of several words is dropped.
 
 A holder's own cross-stock match is unchanged: a one-word holder is one holder across stocks (ADR 0143), as its holdings are in the published reports under that name.
 
@@ -14,7 +16,10 @@ Sites:
 - `apps/dashboard/src/domain/holdings.ts`
 - `apps/dashboard/src/lib/holder-map-owners.ts`
 - `apps/dashboard/src/lib/holder-map-search.ts`
+- `apps/dashboard/src/server/holdings/holder-map-person.ts`
 - `apps/dashboard/src/server/holdings/holder-map-reported.ts`
-- `apps/dashboard/src/server/holdings/holder-map-search-list.ts`
+- `apps/dashboard/src/server/holdings/holder-map-schema.ts`
+- `apps/dashboard/src/server/holdings/holder-map.ts`
+- `apps/dashboard/tests/server/shareholding/holder-map-one-word-owners.test.ts`
 
 Source: apinrdw/kumora#835, apinrdw/kumora#852

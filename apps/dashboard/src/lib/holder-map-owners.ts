@@ -4,7 +4,7 @@
 import type { StockCode, WibDate } from "@workspace/relay"
 import { Effect } from "effect"
 
-import { type HolderKey, isOneWord, type Month } from "@/domain/holdings"
+import type { HolderKey, Month } from "@/domain/holdings"
 import type {
   HolderMapLink,
   HolderMapOwner,
@@ -39,8 +39,8 @@ export interface MapOwner {
   readonly key: HolderKey
   // As the report first prints it.
   readonly name: string
-  // The stock it is matched in alone: a one-word key's that is none of the
-  // stock's holders, now or before.
+  // The stock it is matched in alone, as the read has it: a one-word key's that
+  // is none of the stock's holders, now or before.
   //
   // Decision: a one-word ultimate beneficial owner is matched within its stock
   // (apps/dashboard/docs/adr/0157-a-one-word-ultimate-beneficial-owner-is-matched-within-its-stock.md)
@@ -88,20 +88,17 @@ const rowOf = Effect.fnUntraced(function* (
   } satisfies OwnerRow as OwnerRow
 })
 
-// The owners of a report's rows, in its order. `holders` are the stock's, and
-// `known` the keys that are holders of it, now or before.
+// The owners of a report's rows, in its order. `holders` are the stock's.
 export const ownersByKey = Effect.fnUntraced(function* (
   rows: ReadonlyArray<HolderMapOwner>,
-  holders: ReadonlyMap<HolderKey, HolderMapLink>,
-  known: ReadonlySet<HolderKey>
+  holders: ReadonlyMap<HolderKey, HolderMapLink>
 ) {
   const byKey = new Map<HolderKey, MapOwner & { rows: Array<OwnerRow> }>()
   for (const row of rows) {
-    const within = !known.has(row.holder) && (yield* isOneWord(row.holder))
     const owner = byKey.get(row.holder) ?? {
       key: row.holder,
       name: row.name,
-      of: within ? row.code : undefined,
+      of: row.of,
       rows: [],
     }
     byKey.set(row.holder, owner)
@@ -116,11 +113,7 @@ export const ownerSection = Effect.fnUntraced(function* (
     registerReport,
     owners,
     undrawnRows,
-    offList,
-  }: Pick<
-    HolderMapRead,
-    "registerReport" | "owners" | "undrawnRows" | "offList"
-  >,
+  }: Pick<HolderMapRead, "registerReport" | "owners" | "undrawnRows">,
   holders: ReadonlyArray<HolderMapLink>
 ) {
   if (registerReport === undefined) return undefined
@@ -132,11 +125,7 @@ export const ownerSection = Effect.fnUntraced(function* (
     period: registerReport.period,
     published: registerReport.day,
     url: registerReport.url,
-    owners: yield* ownersByKey(
-      owners,
-      byHolder,
-      new Set([...holders, ...offList].map(({ holder }) => holder))
-    ),
+    owners: yield* ownersByKey(owners, byHolder),
     undrawn,
   } satisfies OwnerSection as OwnerSection
 })

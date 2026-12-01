@@ -3,7 +3,7 @@
 import { StockCode, type WibDate } from "@workspace/relay"
 import { Effect, Schema } from "effect"
 
-import { HolderKey, isOneWord } from "@/domain/holdings"
+import { HolderKey } from "@/domain/holdings"
 
 import { decodeRows } from "../d1.ts"
 import { HoldingsDb } from "./db.ts"
@@ -18,6 +18,7 @@ import {
   holderInOf,
 } from "./holder-map-drawn-as.ts"
 import { reportInForce } from "./holder-map-owners.ts"
+import { PersonFields, personIn, personsOf } from "./holder-map-person.ts"
 import {
   type Budgeted,
   DAY_ROWS,
@@ -73,18 +74,22 @@ const OWNERS_SQL = {
     FROM (
       SELECT DISTINCT stock_code FROM register_report WHERE ${DRAWABLE_STOCK}
     ) AS stock
-  )
-  SELECT stock_code, holder_key, MAX(name) AS name
-  FROM in_force CROSS JOIN register_report_owner USING (disclosure_key)
-  WHERE one_person = 1
-    AND ${drawable({ code: "stock_code", key: "holder_key" })}
-  GROUP BY stock_code, holder_key
+  ),
+  named AS MATERIALIZED (
+    SELECT stock_code, holder_key, MAX(name) AS name
+    FROM in_force CROSS JOIN register_report_owner USING (disclosure_key)
+    WHERE one_person = 1
+      AND ${drawable({ code: "stock_code", key: "holder_key" })}
+    GROUP BY stock_code, holder_key
+  ),${personsOf("named")}
+  SELECT stock_code, holder_key, name, within FROM person
   ORDER BY stock_code, holder_key
   LIMIT ${MONTH_ROWS}`,
   rows: MONTH_ROWS,
 } satisfies Budgeted
 
 const OwnerRow = Schema.Struct({
+  ...PersonFields,
   stock_code: StockCode,
   holder_key: HolderKey,
   name: Schema.String,
@@ -137,22 +142,18 @@ const holdersOf = Effect.fnUntraced(function* ([
 
 // The owners of `OWNERS_SQL`'s rows: by key, the greatest name each is reported
 // as, an owner that is a holder of its stock by the key drawn there; and one
-// each a stock of a one-word key that is none of its holders.
-//
-// Decision: a one-word ultimate beneficial owner is matched within its stock
-// (apps/dashboard/docs/adr/0157-a-one-word-ultimate-beneficial-owner-is-matched-within-its-stock.md)
+// each a stock of one it is matched in alone.
 const ownersOf = Effect.fnUntraced(function* (
   rows: ReadonlyArray<Record<string, unknown>>,
   holderIn: HolderIn
 ) {
   const reportedAs = new Map<HolderKey, string>()
   const within: Array<{ key: HolderKey; name: string; of: StockCode }> = []
+  const personOf = personIn(holderIn)
   for (const row of yield* storedRows(OwnerRow)(rows)) {
-    const { stock_code: of, name } = row
-    const holder = yield* holderIn(of, row.holder_key)
-    const key = holder ?? row.holder_key
-    if (holder === undefined && (yield* isOneWord(key)))
-      within.push({ key, name, of })
+    const { name } = row
+    const { holder: key, of } = yield* personOf(row)
+    if (of !== undefined) within.push({ key, name, of })
     else if (name > (reportedAs.get(key) ?? "")) reportedAs.set(key, name)
   }
   return { reportedAs, within }

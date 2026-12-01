@@ -574,6 +574,7 @@ describe("pickOf", () => {
           {
             code: of,
             holder: rudy,
+            of,
             name: "Rudy",
             direct: true,
             through: undefined,

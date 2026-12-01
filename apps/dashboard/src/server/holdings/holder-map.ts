@@ -42,12 +42,12 @@ import {
 } from "./holder-map-moves.ts"
 import {
   type Folded,
-  type HolderIn,
   holderInOf,
   largestFolded,
 } from "./holder-map-drawn-as.ts"
 import { OFF_LIST, offListOf, offListRead } from "./holder-map-off-list.ts"
 import { OWNERS, ownersOf } from "./holder-map-owners.ts"
+import type { Person } from "./holder-map-person.ts"
 import {
   REPORTED,
   REPORTED_IN_VIEW,
@@ -67,6 +67,7 @@ import {
   HolderMapRead,
   type HolderMapReported,
   identityKey,
+  IN_SCOPE,
   MONTH_ROWS,
   PERIODS,
   PERIODS_SQL,
@@ -81,7 +82,7 @@ const MOST_HELD = 20
 
 // The stocks a focus's map reads, `in_view`, from ?2: a stock focus's code
 // and every stock its holders hold in either band, or every stock a focus
-// holder's key holds in either band, each with the stocks whose register
+// holder's key holds in either band (of the one it is within, if any), each with the stocks whose register
 // report names them (holder-map-reported.ts), or every stock with a securities
 // account of the day at a focus custodian, ?2 then its spellings as a JSON
 // array (`custodianSpellings`). A holder holds a stock on the map by its
@@ -119,11 +120,11 @@ const IN_VIEW: Record<Focus["kind"], string> = {
   in_view AS (
     SELECT stock_code FROM above_5_holder
     WHERE holder_key = ?2 AND data_date = (SELECT day FROM asof)
-      AND ${DRAWABLE_HOLDING}
+      AND ${DRAWABLE_HOLDING} AND ${IN_SCOPE}
     UNION
     SELECT stock_code FROM above_1_holding
     WHERE holder_key = ?2 AND data_date = (SELECT month FROM band_month)
-      AND ${DRAWABLE_HOLDING}
+      AND ${DRAWABLE_HOLDING} AND ${IN_SCOPE}
     UNION
     SELECT stock_code FROM reported
   )`,
@@ -587,14 +588,18 @@ const askOf = Effect.fnUntraced(function* (
 // The statements a focus reads after the periods and the days: the stocks
 // most held with none, else the stocks in view, the focus's Off list, a
 // stock focus's register report, and the stocks reporting the focus holder or
-// its owners.
+// its owners. A holder focus's each read ?3, the stock it is within or none.
 const focusStatements = Effect.fnUntraced(function* (
   focus: Focus | undefined,
   asked: WibDate | null,
   spellings: ReadonlyArray<string>
 ) {
   if (focus === undefined) return [{ ...MOST_HELD_SQL, params: [asked] }]
-  const params = [asked, yield* focusParam(focus, spellings)]
+  const params = [
+    asked,
+    yield* focusParam(focus, spellings),
+    ...(focus.kind === "holder" ? [focus.of ?? null] : []),
+  ]
   return [
     ...IN_VIEW_ROWS.map(({ sql, rows }) => ({
       sql: `${IN_VIEW[focus.kind]} ${sql}`,
@@ -623,43 +628,42 @@ const mostHeldOf = Effect.fnUntraced(function* (
 
 // A focus as it is read: a key of several words is one holder in every stock,
 // so takes no `of`.
+//
+// Decision: a one-word ultimate beneficial owner is matched within its stock
+// (apps/dashboard/docs/adr/0157-a-one-word-ultimate-beneficial-owner-is-matched-within-its-stock.md)
 const scoped = Effect.fnUntraced(function* (focus: HolderMapQuery["focus"]) {
   if (focus?.kind !== "holder" || (yield* isOneWord(focus.key))) return focus
   return { kind: focus.kind, key: focus.key } satisfies Focus as Focus
 })
 
-// Whether a row is of the one stock a focus with an `of` is within.
-const scopeOf = (focus: Focus) =>
-  Effect.succeed(
-    ({ code }: { readonly code: StockCode }) =>
-      focus.kind !== "holder" || focus.of === undefined || code === focus.of
-  )
-
 // The key a holder focus is read under, if another read is due: a key with no
-// holding and no report of its own is the one it folds into, and a stock's
-// one-word owner that is one of its holders is that holder.
-const resolvedKey = Effect.fnUntraced(function* (
+// holding and no report of its own is the one it folds into, and one within a
+// stock that is its holder, now or on its Off list, is that holder.
+//
+// Decision: a one-word ultimate beneficial owner is matched within its stock
+// (apps/dashboard/docs/adr/0157-a-one-word-ultimate-beneficial-owner-is-matched-within-its-stock.md)
+const resolvedKey = (
   focus: Focus,
   {
     first,
     reported,
     folded,
-    holderIn,
+    scope,
   }: {
     readonly first: ReadonlyArray<HolderMapLink>
     readonly reported: ReadonlyArray<HolderMapReported>
     readonly folded: ReadonlyMap<HolderKey, HolderKey>
-    readonly holderIn: HolderIn
+    readonly scope: Person | undefined
   }
-) {
-  if (focus.kind !== "holder") return undefined
-  if (focus.of !== undefined) {
-    return yield* holderIn(focus.of, focus.key)
-  }
-  return first.length === 0 && reported.length === 0
-    ? folded.get(focus.key)
-    : undefined
-})
+) =>
+  Effect.sync(() => {
+    if (focus.kind !== "holder") return undefined
+    if (scope !== undefined)
+      return scope.of === undefined ? scope.holder : undefined
+    return first.length === 0 && reported.length === 0
+      ? folded.get(focus.key)
+      : undefined
+  })
 
 // The map of `query` without its closes, in one batch, so a parse run
 // replacing a period mid-read can't mix two versions of it.
@@ -712,12 +716,7 @@ const holdingsRead = Effect.fnUntraced(function* ({
     { day: shownDay, month },
     rest.slice(0, IN_VIEW_ROWS.length)
   )
-  const inScope = yield* scopeOf(focus)
-  const { first, second } = yield* hopsOf(
-    focus,
-    links.filter(inScope),
-    custodians
-  )
+  const { first, second } = yield* hopsOf(focus, links, custodians)
   const ownersFrom = IN_VIEW_ROWS.length + OFF_LIST[focus.kind].length
   const undrawnFrom = ownersFrom + OWNERS[focus.kind].length
   const reportedFrom = undrawnFrom + UNDRAWN[focus.kind].length
@@ -726,19 +725,16 @@ const holdingsRead = Effect.fnUntraced(function* ({
     rest.slice(IN_VIEW_ROWS.length, ownersFrom)
   )
   const offListCut = offRead.cut
-  const offList = (yield* offListOf(focus, first, offRead.leavings)).filter(
-    inScope
-  )
+  const offList = yield* offListOf(focus, first, offRead.leavings)
   const owned = yield* ownersOf(
     rest.slice(ownersFrom, undrawnFrom),
     first,
     holderIn
   )
-  const { reported, reportedCut } = yield* reportedStocks(
+  const { reported, reportedCut, scope } = yield* reportedStocks(
     focus,
-    rest[reportedFrom] ?? [],
+    rest.slice(reportedFrom),
     owned.owners,
-    [...first, ...offList],
     holderIn
   )
   // A holder focus on a key the day lists only as repeats of another key's
@@ -749,7 +745,7 @@ const holdingsRead = Effect.fnUntraced(function* ({
     first,
     reported,
     folded,
-    holderIn,
+    scope,
   })
   if (into !== undefined)
     return yield* holdingsRead({ focus: { kind: "holder", key: into }, day })
