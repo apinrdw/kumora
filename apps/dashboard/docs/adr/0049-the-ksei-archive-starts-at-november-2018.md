@@ -4,8 +4,11 @@ On 2026-11-15 the owner chose to keep the KSEI archive from November 2018 onward
 
 The Deep backfill first stopped at 2023, the last year KSEI's rolling three-year listings had begun to drop, so a month missed since December 2023 was never looked for once it left them. On 2026-12-01 the owner chose to end it at the range instead (apinrdw/kumora#836). Nothing records what a run saw listed, so the range is computed from the calendar (`listing-range.ts`), at the run's start, so a Workflow replay across a month's end keeps its steps.
 
+Deep backfills recorded before December 2026 probed to the end of 2023, and the page still reads them so (`coverage.ts`).
+
 Sites:
 
+- `apps/dashboard/src/server/ksei/coverage.ts`
 - `apps/dashboard/src/server/ksei/first-month.ts`
 - `apps/dashboard/src/server/ksei/keys.ts`
 - `apps/dashboard/src/server/ksei/deep.ts`

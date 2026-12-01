@@ -118,12 +118,19 @@ const PARSE_STATE = {
 // The latest Deep backfill with finds, as it left the months it has no file of.
 interface DeepBackfill {
   readonly finds: DeepFinds
-  // The KSEI listing range's first month at its start: it probed the months
-  // before that the archive lacked, and left the rest to KSEI's lists.
-  readonly firstListed: string
+  // It probed the months before this one that the archive lacked, and left the
+  // rest to KSEI's lists.
+  readonly probedBefore: string
   // Per kind and month (notStoredKey), a filename it couldn't store.
   readonly notStored: ReadonlyMap<string, string>
 }
+
+// A Deep backfill before December 2026, when the KSEI listing range first
+// began at 2023-12, probed every month to the end of 2023 instead.
+// Decision: the KSEI archive keeps November 2018 on, probed up to KSEI's lists
+// (apps/dashboard/docs/adr/0049-the-ksei-archive-starts-at-november-2018.md)
+const RANGE_BOUND_SINCE = "2023-12"
+const PROBED_BEFORE_THEN = "2024-01"
 
 const notStoredKey = (kind: KseiReportKind, month: string) =>
   Effect.succeed(`${kind}/${month}`)
@@ -142,7 +149,11 @@ const deepBackfillOf = Effect.fnUntraced(function* (
         filename
       )
   }
-  return { finds: run.deep, firstListed: first, notStored }
+  return {
+    finds: run.deep,
+    probedBefore: first < RANGE_BOUND_SINCE ? PROBED_BEFORE_THEN : first,
+    notStored,
+  }
 })
 
 // What came of `deep`'s look for a month it didn't find absent.
@@ -156,7 +167,7 @@ const probeOf = Effect.fnUntraced(function* (
   const filename = deep.notStored.get(yield* notStoredKey(kind, month))
   if (filename !== undefined) return { outcome: "not-stored", filename }
   // A month its run left to the lists had no probe.
-  if (month >= deep.firstListed) return null
+  if (month >= deep.probedBefore) return null
   const failure = deep.finds.probeFailures.find(
     (probe) => probe.kind === kind && probe.year === Number(month.slice(0, 4))
   )
