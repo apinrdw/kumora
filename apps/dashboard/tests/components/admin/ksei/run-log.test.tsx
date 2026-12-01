@@ -371,6 +371,72 @@ describe("the KSEI day log's quiet days", () => {
     expect(opened()).toBe(0)
   })
 
+  test("keep the focus and their opened runs as their oldest day leaves and one joins", async () => {
+    server.open.mockReturnValue(new Promise(() => {}))
+    const reload = await show([...quietDay("2026-12-01"), ...quietDays(30, 3)])
+    const fold = button(/^3 days/)
+    await act(async () => fold.click())
+    // Today's two runs come first.
+    const inside = [...container.querySelectorAll<HTMLElement>("li button")].at(
+      2
+    )
+    await act(async () => inside?.click())
+    fold.focus()
+    const steps: ReadonlyArray<readonly [runs: number, now: string]> = [
+      // The oldest day leaves the 30.
+      [2, NOW],
+      // The day before joins, and the oldest leaves, at once.
+      [1, "2026-12-01T17:30:00.000Z"],
+    ]
+    for (const [days, now] of steps) {
+      await reload([...quietDay("2026-12-01"), ...quietDays(30, days)], now)
+      expect(document.activeElement).toBe(fold)
+      expect(fold.isConnected).toBe(true)
+      expect(inside?.isConnected).toBe(true)
+      expect(inside?.getAttribute("aria-expanded")).toBe("true")
+    }
+  })
+
+  test("keep the focus as one day is left of two", async () => {
+    const reload = await show(quietDays(30, 2))
+    const fold = button(/^2 days/)
+    fold.focus()
+    await reload(quietDays(30, 1))
+    expect(log()).toEqual(["Mon, Nov 30", "2 runs, nothing new on Mon, Nov 30"])
+    expect(document.activeElement).toBe(fold)
+    await reload(quietDays(30, 2))
+    expect(document.activeElement).toBe(fold)
+  })
+
+  test("stay open as the day that was opened leaves one that joined it", async () => {
+    const today = quietDay("2026-12-01")
+    const past = "2026-12-01T17:30:00.000Z"
+    const reload = await show([...today, ...quietDays(30, 1)])
+    await click(/nothing new on Mon, Nov 30/)
+    await reload([...today, ...quietDays(30, 1)], past)
+    await reload(today, past)
+    expect(log()).toEqual([
+      "Tue, Dec 1",
+      "11:00 | Parse run | Complete | Nothing new",
+      "10:00 | Archive run | Complete | Nothing new",
+      "2 runs, nothing new on Tue, Dec 1",
+    ])
+  })
+
+  test("that a run splits keep their keys apart", async () => {
+    const reload = await show(quietDays(30, 5))
+    button(/^5 days/).focus()
+    await reload([
+      ...quietDays(30, 2),
+      archiveRun("2026-11-28T03:00:00.000Z", { reportsAdded: 1 }),
+      ...quietDays(27, 2),
+    ])
+    expect(log().filter((row) => row.startsWith("2 days"))).toEqual([
+      "2 days, 4 runs, nothing new from Nov 29 to Nov 30",
+      "2 days, 4 runs, nothing new from Nov 26 to Nov 27",
+    ])
+  })
+
   test("server-render at most the bound of rows over all the log's days", async () => {
     const html = await renderAt("/", () => (
       <Log
@@ -471,7 +537,7 @@ describe("opening a run of the KSEI day log", () => {
       "Reports checked: 70",
       "Not stored: 1StatisEfek20261030.txt.zip",
       "Listings not read: 1Securities holdings: 405",
-      "MD5 differs: 1BalanceposEfek20260930.zip",
+      "MD5 differs: 1Its MD5 differs from KSEI's ETag. It was stored anyway.BalanceposEfek20260930.zip",
     ])
   })
 

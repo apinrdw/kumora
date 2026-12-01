@@ -18,11 +18,13 @@ import { kFocus } from "@/components/k/styles"
 import {
   DayLogFilter,
   type DayLogRun,
+  type DaySpan,
+  daySpans,
   type LoggedDay,
   loggedDays,
   dayLogKey,
-  quietSpans,
   type ScheduledLogRun,
+  spanKeys,
 } from "@/lib/day-log"
 import { count, dayLabel, shortDay, wibClock } from "@/lib/format"
 import { RETENTION_DAYS } from "@/server/archive/retention"
@@ -142,6 +144,7 @@ const DAY =
 const DAY_HEADING = "py-1.5 text-[13px] leading-5 font-semibold"
 
 // Quiet days next to each other, newest first, as one line until it opens.
+// One alone reads as any day.
 function QuietDays({
   days,
   bound,
@@ -149,19 +152,26 @@ function QuietDays({
   onOpen,
   openRuns,
 }: {
-  days: ReadonlyArray<LoggedDay>
+  days: DaySpan["days"]
   bound: number
   open: boolean
   onOpen: (open: boolean) => void
   openRuns: OpenRuns
 }) {
   const hydrated = useHydrated()
-  const label = [days.at(-1), days[0]]
-    .flatMap((day) =>
-      day === undefined ? [] : [Effect.runSync(shortDay(day.date))]
+  const [newest] = days
+  const oldest = days.at(-1) ?? newest
+  const one = days.length === 1
+  const label = one
+    ? Effect.runSync(dayLabel(newest.date))
+    : `${Effect.runSync(shortDay(oldest.date))} to ${Effect.runSync(shortDay(newest.date))}`
+  const runs = Effect.runSync(
+    count(
+      days.reduce((sum, day) => sum + day.runs.length, 0),
+      "run",
+      "runs"
     )
-    .join(" to ")
-  const runs = days.reduce((sum, day) => sum + day.runs.length, 0)
+  )
   return (
     <div className={DAY}>
       <h3 className={DAY_HEADING}>{label}</h3>
@@ -173,10 +183,12 @@ function QuietDays({
       >
         <CollapsiblePanel>
           {days.map((day) => (
-            <div key={day.date} className="pb-2">
-              <h4 className="py-1.5 text-xs leading-5 text-muted-foreground">
-                {Effect.runSync(dayLabel(day.date))}
-              </h4>
+            <div key={day.date} className={one ? undefined : "pb-2"}>
+              {!one && (
+                <h4 className="py-1.5 text-xs leading-5 text-muted-foreground">
+                  {Effect.runSync(dayLabel(day.date))}
+                </h4>
+              )}
               <ol>
                 <Runs runs={day.runs} bound={bound} openRuns={openRuns} />
               </ol>
@@ -184,9 +196,11 @@ function QuietDays({
           ))}
         </CollapsiblePanel>
         <CollapsibleTrigger className={cn(TRIGGER, "-ml-2")}>
-          {days.length} days, {Effect.runSync(count(runs, "run", "runs"))},
-          nothing new
-          <span className="sr-only"> from {label}</span>
+          {one ? runs : `${days.length} days, ${runs}`}, nothing new
+          <span className="sr-only">
+            {" "}
+            {one ? "on" : "from"} {label}
+          </span>
           <Chevron />
         </CollapsibleTrigger>
       </Collapsible>
@@ -396,6 +410,38 @@ function useLoggedRuns({
   return { days, openRuns }
 }
 
+// A key for each quiet day's span that it keeps as days leave it, past the 30,
+// and join it, past midnight, so what is open in it and focused stays.
+function useSpanKeys(spans: ReadonlyArray<DaySpan>) {
+  const [before, setBefore] = useState(() =>
+    Effect.runSync(spanKeys(spans, new Map()))
+  )
+  const keys = Effect.runSync(spanKeys(spans, before))
+  if (
+    keys.size !== before.size ||
+    [...keys].some(([date, key]) => before.get(date) !== key)
+  )
+    setBefore(keys)
+  return keys
+}
+
+// The earlier days whose quiet runs show, by date, so they stay open over a
+// filter, over fewer days and when the page reloads its data. A day that joins
+// an open span is open too, and stays so once the others leave.
+function useOpenDays(spans: ReadonlyArray<DaySpan>) {
+  const [openDays, setOpenDays] = useState<ReadonlySet<WibDate>>(new Set())
+  const onOpen = (dates: ReadonlyArray<WibDate>, open: boolean) =>
+    setOpenDays(Effect.runSync(toggled(openDays, dates, open)))
+  const joined = spans
+    .filter(
+      ({ quiet, days }) => quiet && days.some(({ date }) => openDays.has(date))
+    )
+    .flatMap(({ days }) => days.map(({ date }) => date))
+    .filter((date) => !openDays.has(date))
+  if (joined.length > 0) onOpen(joined, true)
+  return { openDays, onOpen }
+}
+
 /**
  * The runs of the past 30 days, newest first, by WIB day: `today` in full,
  * under its `scheduled` runs, an earlier day's quiet runs folded, 7 days
@@ -425,9 +471,6 @@ export function DayLog({
 }) {
   const hydrated = useHydrated()
   const [allDays, setAllDays] = useState(false)
-  // The earlier days whose quiet runs show, by date, so they stay open over a
-  // filter, over fewer days and when the page reloads its data.
-  const [openDays, setOpenDays] = useState<ReadonlySet<WibDate>>(new Set())
   const { days, openRuns } = useLoggedRuns({
     runs,
     scheduled,
@@ -453,29 +496,25 @@ export function DayLog({
       day={day}
       bound={bounds[index] ?? 0}
       open={day.shown.length < day.runs.length && openDays.has(day.date)}
-      onOpen={(open) =>
-        setOpenDays(Effect.runSync(toggled(openDays, [day.date], open)))
-      }
+      onOpen={(open) => onOpen([day.date], open)}
       openRuns={openRuns}
     />
   )
-  const spanOf = (span: ReadonlyArray<LoggedDay>) => {
-    const [first] = span
-    if (first === undefined) return null
+  const spans = Effect.runSync(daySpans(newest, foldQuietDays))
+  const keys = useSpanKeys(spans)
+  const { openDays, onOpen } = useOpenDays(spans)
+  const spanOf = ({ quiet, days: spanned }: DaySpan) => {
+    const [first] = spanned
     const index = days.indexOf(first)
-    if (span.length === 1) return dayOf(first, index)
-    const dates = span.map(({ date }) => date)
+    if (!quiet) return dayOf(first, index)
+    const dates = spanned.map(({ date }) => date)
     return (
       <QuietDays
-        // Its oldest day: a day that joins it at midnight is its newest.
-        key={dates.at(-1)}
-        days={span}
+        key={keys.get(first.date)}
+        days={spanned}
         bound={bounds[index] ?? 0}
-        // A day joins one that is open.
         open={dates.some((date) => openDays.has(date))}
-        onOpen={(open) =>
-          setOpenDays(Effect.runSync(toggled(openDays, dates, open)))
-        }
+        onOpen={(open) => onOpen(dates, open)}
         openRuns={openRuns}
       />
     )
@@ -498,9 +537,7 @@ export function DayLog({
             disabled={!hydrated}
             className="divide-y divide-border"
           >
-            {foldQuietDays
-              ? Effect.runSync(quietSpans(newest)).map(spanOf)
-              : newest.map(dayOf)}
+            {spans.map(spanOf)}
             {older.length > 0 && (
               <OlderDays open={allDays}>
                 {older.map((day, index) => dayOf(day, newest.length + index))}

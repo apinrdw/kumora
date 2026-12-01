@@ -25,8 +25,11 @@ function Listed({
   label,
   items,
   data = false,
+  says,
 }: {
   label: string
+  // What the items mean, when there are any.
+  says?: string
   items: ReadonlyArray<{ readonly key: string; readonly item: ReactNode }>
   // Sets the items in the data face.
   data?: boolean
@@ -34,6 +37,9 @@ function Listed({
   return (
     <Detail label={label}>
       <Data>{items.length}</Data>
+      {items.length > 0 && says !== undefined && (
+        <p className="text-secondary-text">{says}</p>
+      )}
       {items.length > 0 && (
         <NoteList label={label} data={data}>
           {items.map(({ key, item }) => (
@@ -48,13 +54,16 @@ function Listed({
 function Filenames({
   label,
   filenames,
+  says,
 }: {
   label: string
   filenames: ReadonlyArray<string>
+  says?: string
 }) {
   return (
     <Listed
       label={label}
+      says={says}
       data
       items={filenames.map((filename) => ({ key: filename, item: filename }))}
     />
@@ -148,7 +157,15 @@ function ArchiveCounts({ result }: { result: KseiRunResult }) {
           ),
         }))}
       />
-      <Filenames label="MD5 differs" filenames={result.md5Mismatches} />
+      <Filenames
+        label="MD5 differs"
+        filenames={result.md5Mismatches}
+        says={
+          result.md5Mismatches.length === 1
+            ? "Its MD5 differs from KSEI's ETag. It was stored anyway."
+            : "Their MD5s differ from KSEI's ETags. They were stored anyway."
+        }
+      />
       {result.deep !== null && <Finds deep={result.deep} />}
     </>
   )

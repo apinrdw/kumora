@@ -2,7 +2,7 @@
 // runs by WIB day, which of a day's runs fold away, and which a filter keeps.
 // Spec apinrdw/kumora#824, "Day log".
 import { type WibDate, wibDateAt } from "@workspace/relay"
-import { DateTime, Effect, Schema } from "effect"
+import { type Array as Arr, DateTime, Effect, Schema } from "effect"
 
 import type { RunId, RunKind, RunOutcome } from "@/server/archive/run"
 
@@ -140,22 +140,57 @@ export const loggedDays = Effect.fnUntraced(function* (
   }))
 })
 
+/** Days of the log that show as one, newest first. */
+export interface DaySpan {
+  // Whether they show no run while their quiet runs are folded.
+  readonly quiet: boolean
+  readonly days: Arr.NonEmptyReadonlyArray<LoggedDay>
+}
+
 /**
  * `days` with each run of quiet days, next to each other in the log, as one
  * span: earlier days that show no run while their quiet runs are folded.
- * Every other day is a span of its own,
- * today among them.
+ * Every other day is a span of its own, today among them, and without
+ * `foldQuietDays` every day is.
  */
-export const quietSpans = (days: ReadonlyArray<LoggedDay>) =>
+export const daySpans = (
+  days: ReadonlyArray<LoggedDay>,
+  foldQuietDays: boolean
+) =>
   Effect.sync(() => {
-    const spans: Array<Array<LoggedDay>> = []
+    const spans: Array<DaySpan> = []
     for (const day of days) {
-      const span = spans.at(-1)
-      const [first] = span ?? []
+      const last = spans.at(-1)
       // Today can have scheduled runs alone.
-      const quiet = (each: LoggedDay) => !each.today && each.shown.length === 0
-      if (first !== undefined && quiet(first) && quiet(day)) span?.push(day)
-      else spans.push([day])
+      const quiet = foldQuietDays && !day.today && day.shown.length === 0
+      if (quiet && last?.quiet)
+        spans.splice(-1, 1, { quiet, days: [...last.days, day] })
+      else spans.push({ quiet, days: [day] })
     }
     return spans
+  })
+
+/** The key of each quiet day's span, by date. */
+export type SpanKeys = ReadonlyMap<WibDate, number>
+
+/**
+ * The keys of `spans`' quiet days: a span keeps the key a day of it had in
+ * `before`, whichever days leave it or join it.
+ */
+export const spanKeys = (spans: ReadonlyArray<DaySpan>, before: SpanKeys) =>
+  Effect.sync((): SpanKeys => {
+    const keys = new Map<WibDate, number>()
+    const taken = new Set<number>()
+    let next = Math.max(0, ...before.values())
+    for (const { quiet, days } of spans) {
+      if (!quiet) continue
+      // Of two spans a day split, the newer keeps its key.
+      const kept = days
+        .map(({ date }) => before.get(date))
+        .find((key) => key !== undefined && !taken.has(key))
+      const key = kept ?? (next += 1)
+      taken.add(key)
+      for (const { date } of days) keys.set(date, key)
+    }
+    return keys
   })
