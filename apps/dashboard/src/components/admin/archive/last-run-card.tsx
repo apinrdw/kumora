@@ -34,7 +34,7 @@ import {
 
 // The badge's words; Run now's refusal in server/admin/ksei.ts and
 // server/admin/shareholding.ts says the same.
-const IN_PROGRESS = "A run is in progress"
+export const RUN_IN_PROGRESS = "A run is in progress"
 
 /** What a button asks before it starts a run. */
 interface RunConfirm {
@@ -58,6 +58,7 @@ export function RunArchiveButton({
   variant = "primary",
   confirm,
   note = true,
+  className,
   children,
 }: {
   inProgress: boolean
@@ -66,6 +67,7 @@ export function RunArchiveButton({
   variant?: KButtonVariant
   confirm?: RunConfirm
   note?: boolean
+  className?: string
   children: ReactNode
 }) {
   const hydrated = useHydrated()
@@ -92,15 +94,21 @@ export function RunArchiveButton({
       <div className="flex items-center gap-3">
         {note && inProgress && (
           <span className="text-[13px] text-muted-foreground">
-            {IN_PROGRESS}
+            {RUN_IN_PROGRESS}
           </span>
         )}
         <KButton
           icon={icon}
           variant={variant}
+          className={cn(
+            "data-disabled:pointer-events-none data-disabled:opacity-50",
+            className
+          )}
           disabled={!hydrated || inProgress}
+          // A run that starts doesn't take the focus.
+          focusableWhenDisabled={hydrated}
           loading={pending}
-          title={inProgress ? IN_PROGRESS : undefined}
+          title={inProgress ? RUN_IN_PROGRESS : undefined}
           onClick={() =>
             confirm === undefined
               ? clientRuntime.runFork(run(started))
@@ -165,7 +173,7 @@ function Stat({ value, label, tone }: RunStat) {
   )
 }
 
-function Failed({ error }: { error: string | null }) {
+function RunFailed({ error }: { error: string | null }) {
   return (
     <div
       role="alert"
@@ -303,7 +311,7 @@ export function ArchiveLastRunCard({
   const notes =
     result === undefined ? null : (
       <>
-        {result.outcome === "failed" && <Failed error={result.error} />}
+        {result.outcome === "failed" && <RunFailed error={result.error} />}
         {details}
       </>
     )

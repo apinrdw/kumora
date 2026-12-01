@@ -34,9 +34,21 @@ export const ParseRunResult = Schema.Struct({
 })
 export type ParseRunResult = typeof ParseRunResult.Type
 
-export const ParseRunSummary = ParseRunResult.mapFields(
-  Struct.pick(["id", "trigger", "startedAt", "outcome", "monthsParsed"])
-)
+// A run as the day log shows it.
+export const ParseRunSummary = Schema.Struct({
+  ...ParseRunResult.mapFields(
+    Struct.pick([
+      "id",
+      "trigger",
+      "startedAt",
+      "finishedAt",
+      "outcome",
+      "monthsParsed",
+    ])
+  ).fields,
+  // How many months failed to parse.
+  parseFailureCount: Schema.Number,
+})
 export type ParseRunSummary = typeof ParseRunSummary.Type
 
 export const runningParseResult = Effect.fnUntraced(function* (

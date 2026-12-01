@@ -5,7 +5,12 @@ import { type DateTime, Effect } from "effect"
 
 import { recentRunsRead } from "../archive/history.ts"
 import { type ArchiveSource, type RunId, RUNS_PREFIX } from "../archive/run.ts"
-import { lastRunRead, scheduledRun, startRunOf } from "../archive/runs.ts"
+import {
+  lastRunsRead,
+  runRead,
+  scheduledRun,
+  startRunOf,
+} from "../archive/runs.ts"
 import { writeRunRow } from "../archive/run-rows.ts"
 import {
   ArchiveRunResult,
@@ -24,6 +29,7 @@ const SHAREHOLDING_RUNS = {
   runIdAt,
   result: ArchiveRunResult,
   summary: RunSummary,
+  summaryCounts: { notStoredCount: "notStored" },
   readersPastRetention: {},
   running: runningResult,
 } satisfies ArchiveSource<ArchiveTrigger, RunSummary, ArchiveRunResult>
@@ -31,12 +37,15 @@ const SHAREHOLDING_RUNS = {
 export const writeArchiveRun = (result: ArchiveRunResult) =>
   writeRunRow(SHAREHOLDING_RUNS, result)
 
-// The last run, for the admin page: undefined before any run.
-export const lastRun = lastRunRead(SHAREHOLDING_RUNS)
+// The last run and the last finished one, for the admin page.
+export const lastRuns = lastRunsRead(SHAREHOLDING_RUNS)
 
 // The runs started in the 30 days to `now`, newest first.
 export const recentRuns = (now: DateTime.Utc) =>
   recentRunsRead(SHAREHOLDING_RUNS, now)
+
+// The run with `id`, for the day log to open: undefined without one.
+export const archiveRun = (id: RunId) => runRead(SHAREHOLDING_RUNS, id)
 
 export const startRun = (id: RunId, trigger: ArchiveTrigger) =>
   startRunOf(SHAREHOLDING_RUNS, id, trigger)

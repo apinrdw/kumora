@@ -26,6 +26,7 @@ const DISCLOSURE_RUNS = {
   runIdAt: disclosureRunIdAt,
   result: DisclosureRunResult,
   summary: DisclosureRunSummary,
+  summaryCounts: {},
   readersPastRetention: {},
   running: runningDisclosureResult,
 } satisfies ArchiveSource<
