@@ -13,6 +13,7 @@ import {
   HolderKey,
   type HolderMapQuery,
   KseiType,
+  Month,
   NAME_LENGTH,
   SplitOrigin,
 } from "@/domain/holdings"
@@ -21,6 +22,7 @@ import { decodeRows } from "../d1.ts"
 import { MAX_HOLDING_ROWS } from "./above-1.ts"
 import { MAX_ROWS } from "./above-5.ts"
 import { holderKey } from "./holder-key.ts"
+import { MAX_OWNER_ROWS } from "./register-report.ts"
 
 export type Focus = NonNullable<HolderMapQuery["focus"]>
 
@@ -118,6 +120,43 @@ const HolderMapCustodianLink = Schema.Struct({
 })
 export type HolderMapCustodianLink = typeof HolderMapCustodianLink.Type
 
+// A row of a stock's register report that names one person, its reported
+// beneficial owner: no holding, so no shares, value or move.
+//
+// Decision: a reported beneficial owner's link carries no stake
+// (apps/dashboard/docs/adr/0153-a-reported-beneficial-owners-link-carries-no-stake.md)
+const HolderMapOwner = Schema.Struct({
+  // The stock whose report it is of.
+  code: StockCode,
+  // The holder key the map knows the person by: a holder's, when the stock
+  // has one of the name.
+  holder: HolderKey,
+  // As the report prints it.
+  name: Schema.String,
+  direct: Schema.Boolean,
+  // The stock's holder an indirect one holds through; undefined when not
+  // exactly one fits the route.
+  through: Schema.UndefinedOr(HolderKey),
+  // The route's name as printed, which may be cut short; undefined when
+  // none is.
+  route: Schema.UndefinedOr(Schema.String),
+  // The figure as printed, which an indirect one's is the route holder's;
+  // undefined when it isn't a percentage.
+  percentage: Schema.UndefinedOr(Schema.String),
+})
+export type HolderMapOwner = typeof HolderMapOwner.Type
+
+// A stock's register report as of the day drawn.
+const HolderMapRegisterReport = Schema.Struct({
+  // The month it reports.
+  period: Month,
+  // The WIB day it was published on.
+  day: WibDate,
+  // The PDF on IDX's site.
+  url: Schema.String,
+})
+export type HolderMapRegisterReport = typeof HolderMapRegisterReport.Type
+
 const HolderMapFocus = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("stock"),
@@ -182,6 +221,11 @@ export const HolderMapRead = Schema.Struct({
   // Whether older leavings were left out of the Off list: it reads only
   // the newest, a day's accounts at the above-5% parse's cap (ADR 0133).
   offListCut: Schema.Boolean,
+  // A stock focus's register report; undefined for another focus, and when
+  // none was published by the day.
+  registerReport: Schema.UndefinedOr(HolderMapRegisterReport),
+  // Its rows that name one person, in its order.
+  owners: Schema.Array(HolderMapOwner),
   // With no focus, the stocks with the most ≥1% holders in the month; none
   // with a focus.
   mostHeld: Schema.Array(
@@ -213,6 +257,9 @@ export const DAY_ROWS = MAX_ROWS
 
 // An above-1% month's rows at the parse's cap.
 export const MONTH_ROWS = MAX_HOLDING_ROWS
+
+// A register report's rows at the parse's cap.
+export const OWNER_ROWS = MAX_OWNER_ROWS
 
 // The day the map is drawn as of, `asof`, and the 1% band's month,
 // `band_month`. ?1 is the day asked for, null for the newest; a day asked

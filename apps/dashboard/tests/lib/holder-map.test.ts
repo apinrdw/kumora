@@ -42,6 +42,8 @@ const read = (links: ReadonlyArray<HolderMapLink>): HolderMapRead => ({
   closes: [],
   offList: [],
   offListCut: false,
+  registerReport: undefined,
+  owners: [],
   mostHeld: [],
 })
 

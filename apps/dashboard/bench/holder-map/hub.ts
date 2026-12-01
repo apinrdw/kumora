@@ -35,6 +35,7 @@ const REST = {
   hop: 2,
   offList: false,
   move: undefined,
+  owner: undefined,
   labelled: false,
   refocus: undefined,
 } satisfies Partial<MapNode>
@@ -114,6 +115,7 @@ export function hub(size: number, which: 0 | 1, kind: HubFocus): Focus {
       stakeHundredths,
       width: 0.5 + stakeHundredths / 400,
       kind: offList ? "off list" : "holding",
+      owner: undefined,
     })
   }
   const hold = (by: number, at: number, stakeHundredths: number) =>
@@ -125,6 +127,7 @@ export function hub(size: number, which: 0 | 1, kind: HubFocus): Focus {
       stakeHundredths,
       width: 1,
       kind: "holding",
+      owner: undefined,
     })
   for (let at = 0; at < beyond; at++) {
     nodes.push(far(at))

@@ -66,6 +66,8 @@ const read = (of: Partial<HolderMapRead>): HolderMapRead => ({
   closes: [],
   offList: [],
   offListCut: false,
+  registerReport: undefined,
+  owners: [],
   mostHeld: [],
   ...of,
 })

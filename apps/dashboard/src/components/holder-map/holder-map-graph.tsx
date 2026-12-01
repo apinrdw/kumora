@@ -24,7 +24,7 @@ import { kTooltip } from "@/components/k/styles"
 import { useMedia } from "@/components/use-media"
 import type { HolderMapView } from "@/lib/holder-map"
 import { type Filter, shownNodes } from "@/lib/holder-map-filters"
-import type { MapNode, Refocus } from "@/lib/holder-map-graph"
+import { mapKindOf, type MapNode, type Refocus } from "@/lib/holder-map-graph"
 import { fitExtent, type Layout } from "@/lib/holder-map-layout"
 
 import { Legend, legendSize, OVER_CLASSES } from "./legend"
@@ -82,8 +82,10 @@ const mapLabel = Effect.fnUntraced(function* (
 ) {
   const [near, far] = HOPS[focus.kind]
   const drawn = shown.filter((node) => !node.focus && !node.offList)
-  const first = drawn.filter(({ kind }) => kind === near).length
-  const beyond = drawn.filter(({ kind }) => kind === far).length
+  const kinds = yield* Effect.forEach(drawn, mapKindOf)
+  const first = kinds.filter((kind) => kind === near).length
+  const beyond = kinds.filter((kind) => kind === far).length
+  const owners = kinds.filter((kind) => kind === "owner").length
   const offList = shown.filter((node) => node.offList).length
   return [
     `Holder map of ${focus.title}: `,
@@ -94,6 +96,9 @@ const mapLabel = Effect.fnUntraced(function* (
       : focus.kind === "custodian"
         ? `, in ${yield* counted(beyond, "stock", "stocks")}`
         : `, ${yield* counted(beyond, `other ${far}`, `other ${far}s`)} a hop beyond`,
+    owners === 0
+      ? ""
+      : `, ${yield* counted(owners, "reported beneficial owner", "reported beneficial owners")} with no stake on it`,
     ". The side panel lists each.",
   ].join("")
 })

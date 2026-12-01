@@ -60,6 +60,7 @@ import {
 import { IDX_REQUEST_TIMEOUT } from "./http.ts"
 import {
   attachmentKey,
+  attachmentUrl,
   type DisclosureKey,
   DisclosureLanguage,
   versionKey,
@@ -435,7 +436,7 @@ const storeAttachment = Effect.fnUntraced(function* (
     yield* markAttachmentStored(attachment, yield* nowIso, held)
     return STORED
   }
-  const url = `https://www.idx.id${attachment.path}`
+  const url = yield* attachmentUrl(attachment.path)
   const client = HttpClient.filterStatusOk(yield* HttpClient.HttpClient)
   const stored = yield* client.get(url).pipe(
     Effect.flatMap((response) =>

@@ -9,7 +9,10 @@ import {
   MAX_RULES,
   MAX_RUNS,
 } from "@/server/holdings/pdf-content"
-import { MAX_ROWS, MAX_TEXT_LENGTH } from "@/server/holdings/register-report"
+import {
+  MAX_OWNER_ROWS,
+  MAX_TEXT_LENGTH,
+} from "@/server/holdings/register-report"
 
 import { inBoundedHeap, PARSE_HEAP_MIB } from "./bounded-heap.ts"
 import { pdfOf, pdfOfObjects, streamObject } from "./pdf-of.ts"
@@ -116,14 +119,14 @@ const SHAPES: ReadonlyArray<{
   readonly posts: string
 }> = [
   {
-    shape: `${MAX_ROWS} rows of ${MAX_TEXT_LENGTH}-character texts`,
-    file: () => table(MAX_ROWS),
-    posts: `Read ${MAX_ROWS} rows`,
+    shape: `${MAX_OWNER_ROWS} rows of ${MAX_TEXT_LENGTH}-character texts`,
+    file: () => table(MAX_OWNER_ROWS),
+    posts: `Read ${MAX_OWNER_ROWS} rows`,
   },
   {
     shape: "one row more",
-    file: () => table(MAX_ROWS + 1),
-    posts: `The beneficial-owner table has over ${MAX_ROWS} rows`,
+    file: () => table(MAX_OWNER_ROWS + 1),
+    posts: `The beneficial-owner table has over ${MAX_OWNER_ROWS} rows`,
   },
   {
     shape: "8 pages, each drawing the most runs",

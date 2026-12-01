@@ -40,6 +40,7 @@ import {
   storedMoves,
 } from "./holder-map-moves.ts"
 import { OFF_LIST, offListOf, offListRead } from "./holder-map-off-list.ts"
+import { OWNERS, ownersOf } from "./holder-map-owners.ts"
 import {
   type Budgeted,
   DAY_ROWS,
@@ -421,8 +422,26 @@ const focusParam = (focus: Focus, spellings: ReadonlyArray<string>) =>
         : JSON.stringify(spellings)
   )
 
+// Of repeat blocks' keys, the key of the largest holding each folded into.
+const largestFolded = (
+  folded: ReadonlyArray<{
+    readonly alias: HolderKey
+    readonly key: HolderKey
+    readonly hundredths: number
+  }>
+) =>
+  Effect.sync(() => {
+    const keys = new Map<HolderKey, HolderKey>()
+    for (const { alias, key } of [...folded].sort(
+      (a, b) => b.hundredths - a.hundredths
+    ))
+      if (!keys.has(alias)) keys.set(alias, key)
+    return keys
+  })
+
 // Each stock in view's links, with their changes.
 const linksInView = Effect.fnUntraced(function* (
+  focus: Focus,
   periods: {
     readonly day: WibDate | undefined
     readonly month: WibDate | undefined
@@ -458,7 +477,12 @@ const linksInView = Effect.fnUntraced(function* (
   const links: Array<HolderMapLink> = []
   const accounts: Array<HoldingAccounts> = []
   const issuers = new Map<StockCode, string>()
-  const folded = new Map<HolderKey, { key: HolderKey; hundredths: number }>()
+  const folded: Array<{
+    readonly code: StockCode
+    readonly alias: HolderKey
+    readonly key: HolderKey
+    readonly hundredths: number
+  }> = []
   for (const [code, rows] of stocks) {
     const issuer = rows.holders[0]?.issuer_name ?? rows.month[0]?.issuer_name
     if (issuer !== undefined) issuers.set(code, issuer)
@@ -470,11 +494,8 @@ const linksInView = Effect.fnUntraced(function* (
     } = yield* stockLinks(code, periods.day, periods.month, rows)
     for (const [holder, { sum }] of now) {
       accounts.push({ code, holder, accounts: sum.accounts })
-      for (const alias of sum.aliases) {
-        const known = folded.get(alias)
-        if (known === undefined || sum.hundredths > known.hundredths)
-          folded.set(alias, { key: holder, hundredths: sum.hundredths })
-      }
+      for (const alias of sum.aliases)
+        folded.push({ code, alias, key: holder, hundredths: sum.hundredths })
     }
     links.push(
       ...(yield* changesOf(
@@ -495,7 +516,11 @@ const linksInView = Effect.fnUntraced(function* (
     custodians: yield* custodianLinks(accounts),
     // Each key whose repeat blocks folded into another key's block of the
     // day: that key, the largest of them where several.
-    folded: new Map([...folded].map(([alias, { key }]) => [alias, key])),
+    folded: yield* largestFolded(folded),
+    // Those of a stock focus's blocks.
+    foldedIn: yield* largestFolded(
+      folded.filter(({ code }) => focus.kind === "stock" && code === focus.code)
+    ),
   }
 })
 
@@ -567,7 +592,8 @@ const askOf = Effect.fnUntraced(function* (
 })
 
 // The statements a focus reads after the periods and the days: the stocks
-// most held with none, else the stocks in view and the focus's Off list.
+// most held with none, else the stocks in view, the focus's Off list, and a
+// stock focus's owners.
 const focusStatements = Effect.fnUntraced(function* (
   focus: Focus | undefined,
   asked: WibDate | null,
@@ -582,6 +608,7 @@ const focusStatements = Effect.fnUntraced(function* (
       rows,
     })),
     ...OFF_LIST[focus.kind].map((statement) => ({ ...statement, params })),
+    ...OWNERS[focus.kind].map((statement) => ({ ...statement, params })),
   ]
 })
 
@@ -636,9 +663,12 @@ const holdingsRead = Effect.fnUntraced(function* ({
       issuers: [],
       offList: [],
       offListCut: false,
+      registerReport: undefined,
+      owners: [],
       mostHeld: yield* mostHeldOf(rest[0] ?? []),
     }
-  const { links, issuers, custodians, folded } = yield* linksInView(
+  const { links, issuers, custodians, folded, foldedIn } = yield* linksInView(
+    focus,
     { day: shownDay, month },
     rest.slice(0, IN_VIEW_ROWS.length)
   )
@@ -652,7 +682,11 @@ const holdingsRead = Effect.fnUntraced(function* ({
   if (into !== undefined)
     return yield* holdingsRead({ focus: { kind: "holder", key: into }, day })
   const { first, second } = yield* hopsOf(focus, links, custodians)
-  const offRead = yield* offListRead(focus, rest.slice(IN_VIEW_ROWS.length))
+  const ownersFrom = IN_VIEW_ROWS.length + OFF_LIST[focus.kind].length
+  const offRead = yield* offListRead(
+    focus,
+    rest.slice(IN_VIEW_ROWS.length, ownersFrom)
+  )
   const offListCut = offRead.cut
   const offList = yield* offListOf(focus, first, offRead.leavings)
   for (const [code, issuer] of offRead.issuers)
@@ -680,6 +714,7 @@ const holdingsRead = Effect.fnUntraced(function* ({
       .sort((a, b) => a.code.localeCompare(b.code)),
     offList,
     offListCut,
+    ...(yield* ownersOf(rest.slice(ownersFrom), first, foldedIn)),
     mostHeld: [],
   }
 })

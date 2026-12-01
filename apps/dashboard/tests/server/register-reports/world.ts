@@ -52,9 +52,9 @@ export const reportOf = (
 // 1 December 2026, 21:00 WIB, when a parse cron fires.
 const PARSED_AT = new Date("2026-12-01T14:00:00Z")
 
-export const reportsWorld = () => {
+// Parsed into `holdings`, such as a world's that holds other reports.
+export const reportsWorld = (holdings = memoryHoldingsDb()) => {
   const { idx, bucket, db, run: archive } = disclosureWorld()
-  const holdings = memoryHoldingsDb()
   let runs = 0
   const parse = TestClock.setTime(PARSED_AT.getTime()).pipe(
     Effect.andThen(

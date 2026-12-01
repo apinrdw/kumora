@@ -60,6 +60,8 @@ const holderRead = (key: HolderKey): HolderMapRead => ({
   closes: [],
   offList: [],
   offListCut: false,
+  registerReport: undefined,
+  owners: [],
   mostHeld: [],
 })
 

@@ -1,0 +1,164 @@
+// A stock focus's reported beneficial owners (spec apinrdw/kumora#835, "As
+// of", "Links"): the register report as of the day, its rows that name one
+// person, and the holder of the stock each holds through.
+import { StockCode, WibDate } from "@workspace/relay"
+import { Effect, Schema } from "effect"
+
+import { HolderKey, Month } from "@/domain/holdings"
+
+import { attachmentUrl } from "../disclosures/key.ts"
+import { holderKey, nameWords } from "./holder-key.ts"
+import {
+  type Budgeted,
+  drawable,
+  DRAWABLE_STOCK,
+  type Focus,
+  type HolderMapLink,
+  type HolderMapOwner,
+  type HolderMapRegisterReport,
+  OWNER_ROWS,
+  PERIODS,
+  storedRows,
+} from "./holder-map-schema.ts"
+
+// The report of the stock ?2, through register_report_by_stock: of those
+// published by the day drawn, the newest period's last published. With no
+// above-5% day parsed, the map is drawn as of the month.
+//
+// Decision: a register report counts from its publish day
+// (apps/dashboard/docs/adr/0154-a-register-report-counts-from-its-publish-day.md)
+const REPORT = `${PERIODS},
+  report AS (
+    SELECT disclosure_key, stock_code, period, day, path FROM register_report
+    WHERE stock_code = ?2 AND ${DRAWABLE_STOCK} AND day <= COALESCE(
+      (SELECT day FROM asof), (SELECT month FROM band_month)
+    )
+    ORDER BY period DESC, published_at DESC, disclosure_key DESC
+    LIMIT 1
+  )`
+
+// A stock focus's: the report, then its rows that name one person.
+//
+// Decision: a stock's holders are read from its newest periods that fit a
+// row budget (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md)
+const STOCK_OWNERS: ReadonlyArray<Budgeted> = [
+  {
+    sql: `${REPORT} SELECT stock_code, period, day, path FROM report`,
+    rows: 1,
+  },
+  {
+    sql: `${REPORT}
+  SELECT stock_code, name, holder_key, direct, route, percentage,
+    percentage_thousandths
+  FROM report JOIN register_report_owner USING (disclosure_key)
+  WHERE one_person = 1
+    AND ${drawable({ code: "stock_code", key: "holder_key" })}
+  ORDER BY number
+  LIMIT ${OWNER_ROWS}`,
+    rows: OWNER_ROWS,
+  },
+]
+
+// A focus's, after its Off list's.
+export const OWNERS: Record<Focus["kind"], ReadonlyArray<Budgeted>> = {
+  stock: STOCK_OWNERS,
+  holder: [],
+  custodian: [],
+}
+
+const ReportRow = Schema.Struct({
+  stock_code: StockCode,
+  period: Month,
+  day: WibDate,
+  path: Schema.String,
+})
+
+const OwnerRow = Schema.Struct({
+  stock_code: StockCode,
+  name: Schema.String,
+  holder_key: HolderKey,
+  direct: Schema.Literals([0, 1]),
+  route: Schema.NullOr(Schema.String),
+  percentage: Schema.String,
+  percentage_thousandths: Schema.NullOr(Schema.Number),
+})
+
+// Whether a holder fits a route's name, which the report may cut short: its
+// name is the route's, as holders match, or starts with the route's words.
+const fits = Effect.fnUntraced(function* (
+  route: string,
+  words: ReadonlyArray<string>,
+  holder: Pick<HolderMapLink, "holder" | "name">
+) {
+  if ((yield* holderKey(route)) === holder.holder) return true
+  const name = yield* nameWords(holder.name)
+  return words.every((word, at) => name[at] === word)
+})
+
+// The one of the stock's holders that fits a route's name, if one alone
+// does.
+//
+// Decision: a reported beneficial owner's link carries no stake
+// (apps/dashboard/docs/adr/0153-a-reported-beneficial-owners-link-carries-no-stake.md)
+const throughOf = Effect.fnUntraced(function* (
+  route: string,
+  holders: ReadonlyArray<HolderMapLink>
+) {
+  const words = yield* nameWords(route)
+  if (words.length === 0) return undefined
+  const [one, another] = yield* Effect.filter(holders, (holder) =>
+    fits(route, words, holder)
+  )
+  return another === undefined ? one?.holder : undefined
+})
+
+// The report and its owners, of `OWNERS`' rows. `holders` are the stock's, in
+// either band, and `folded` the holder each key of a repeat block is drawn as
+// in it: an owner of such a key is that holder.
+//
+// Decision: the Holder map matches holders across stocks and reports by
+// holder key (apps/dashboard/docs/adr/0143-holder-map-matches-holders-across-stocks-and-reports-by-holder-key.md)
+export const ownersOf = Effect.fnUntraced(function* (
+  [reportRows = [], ownerRows = []]: ReadonlyArray<
+    ReadonlyArray<Record<string, unknown>>
+  >,
+  holders: ReadonlyArray<HolderMapLink>,
+  folded: ReadonlyMap<HolderKey, HolderKey>
+) {
+  const [report] = yield* storedRows(ReportRow)(reportRows)
+  const held = new Set(holders.map(({ holder }) => holder))
+  const owners: Array<HolderMapOwner> = []
+  for (const row of yield* storedRows(OwnerRow)(ownerRows)) {
+    const key = row.holder_key
+    // A route with no letter, as the `0` some print, names no one.
+    const route =
+      row.direct === 0 && row.route !== null && /\p{L}/u.test(row.route)
+        ? row.route
+        : undefined
+    const holder = held.has(key) ? key : (folded.get(key) ?? key)
+    const through =
+      route === undefined ? undefined : yield* throughOf(route, holders)
+    owners.push({
+      code: row.stock_code,
+      holder,
+      name: row.name,
+      direct: row.direct === 1,
+      // Not themselves.
+      through: through === holder ? undefined : through,
+      route,
+      percentage:
+        row.percentage_thousandths === null ? undefined : row.percentage,
+    })
+  }
+  return {
+    registerReport:
+      report === undefined
+        ? undefined
+        : ({
+            period: report.period,
+            day: report.day,
+            url: yield* attachmentUrl(report.path),
+          } satisfies HolderMapRegisterReport as HolderMapRegisterReport),
+    owners,
+  }
+})

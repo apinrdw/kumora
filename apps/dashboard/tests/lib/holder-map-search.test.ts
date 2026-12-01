@@ -354,6 +354,8 @@ describe("pickOf", () => {
         },
       ],
       offListCut: false,
+      registerReport: undefined,
+      owners: [],
       mostHeld: [],
     })
   )

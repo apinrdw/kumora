@@ -19,6 +19,7 @@ Sites:
 - `apps/dashboard/src/server/holdings/holder-map-holders.ts`
 - `apps/dashboard/src/server/holdings/holder-map-moves.ts`
 - `apps/dashboard/src/server/holdings/holder-map-off-list.ts`
+- `apps/dashboard/src/server/holdings/holder-map-owners.ts`
 - `apps/dashboard/src/server/holdings/holder-map-search-list.ts`
 - `apps/dashboard/src/server/holdings/holder-map-schema.ts`
 - `apps/dashboard/src/routes/_app/holder-map.tsx`

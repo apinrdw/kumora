@@ -52,6 +52,10 @@ export const disclosureKeyOf = Effect.fnUntraced(function* (
   return Schema.is(DisclosureKey)(key) ? key : undefined
 })
 
+// An attachment's URL on IDX's site, its `path` as `/StaticData/…/x.pdf`.
+export const attachmentUrl = (path: string) =>
+  Effect.succeed(`https://www.idx.id${path}`)
+
 const DISCLOSURES_PREFIX = "disclosures/"
 
 const disclosurePrefix = Effect.fnUntraced(function* (key: DisclosureKey) {

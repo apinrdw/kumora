@@ -121,6 +121,8 @@ const throughCustodian = Effect.runSync(
     closes: [],
     offList: [],
     offListCut: false,
+    registerReport: undefined,
+    owners: [],
     mostHeld: [],
   })
 )
@@ -180,6 +182,8 @@ const leftEverything = Effect.runSync(
       },
     ],
     offListCut: false,
+    registerReport: undefined,
+    owners: [],
     mostHeld: [],
   })
 )
@@ -254,6 +258,8 @@ const cutEmpty = Effect.runSync(
     closes: [],
     offList: [],
     offListCut: true,
+    registerReport: undefined,
+    owners: [],
     mostHeld: [],
   })
 )

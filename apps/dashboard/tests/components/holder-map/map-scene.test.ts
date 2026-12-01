@@ -38,6 +38,7 @@ const holder = (move: MapNode["move"]): MapNode => ({
   hop: 1,
   offList: move?.kind === "off list",
   move,
+  owner: undefined,
   labelled: true,
   refocus: undefined,
 })
@@ -208,6 +209,7 @@ describe("mapScene", () => {
     stakeHundredths: 0,
     width: 2,
     kind,
+    owner: undefined,
   })
   const graph = {
     key: "stock:BSDE@2026-11-20",

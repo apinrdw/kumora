@@ -45,6 +45,23 @@ const DOTTED_DEGREES: ReadonlySet<string> = new Set([
   "PH.D",
 ])
 
+// A name's words as `holderKey` sorts them, in the name's order.
+export const nameWords = (name: string) =>
+  Effect.sync(() => {
+    const words: Array<string> = []
+    const untitled = name.toUpperCase().replace(/,\s*DR\.?\s*$/, "")
+    for (const part of untitled.split(/[\s,]+/)) {
+      if (words.length > 0 && DOTTED_DEGREES.has(part.replace(/\.$/, "")))
+        continue
+      for (const word of part.split(/[.,;:'"()\-/&*]/)) {
+        if (word === "" || DROPPED_WORDS.has(word)) continue
+        if (word === "DR" && words.length === 0) continue
+        words.push(word)
+      }
+    }
+    return words as ReadonlyArray<string>
+  })
+
 // The name a ≥1% holder is matched by, from one month to the next and
 // across a month's rows, and an above-5% holder from one trading day to the
 // next (above-5.ts): INVESTOR_NAME uppercased, its DOTTED_DEGREES dropped,
@@ -64,17 +81,4 @@ const DOTTED_DEGREES: ReadonlySet<string> = new Set([
 // Decision: the Holder map matches holders across stocks and reports by
 // holder key (apps/dashboard/docs/adr/0143-holder-map-matches-holders-across-stocks-and-reports-by-holder-key.md)
 export const holderKey = (name: string) =>
-  Effect.sync(() => {
-    const words: Array<string> = []
-    const untitled = name.toUpperCase().replace(/,\s*DR\.?\s*$/, "")
-    for (const part of untitled.split(/[\s,]+/)) {
-      if (words.length > 0 && DOTTED_DEGREES.has(part.replace(/\.$/, "")))
-        continue
-      for (const word of part.split(/[.,;:'"()\-/&*]/)) {
-        if (word === "" || DROPPED_WORDS.has(word)) continue
-        if (word === "DR" && words.length === 0) continue
-        words.push(word)
-      }
-    }
-    return words.sort().join(" ")
-  })
+  Effect.map(nameWords(name), (words) => [...words].sort().join(" "))

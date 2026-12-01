@@ -85,6 +85,8 @@ const viewOf = (
       closes: [],
       offList: [],
       offListCut: false,
+      registerReport: undefined,
+      owners: [],
       mostHeld: [],
       ...read,
     })

@@ -30,7 +30,7 @@ const FIRST_PERIOD = "2026-04"
 // AADI's 49 rows are the most seen, and MSKY's 96-character name the longest.
 // Decision: a report's parse is bounded to fit 48 MiB of the Worker's heap
 // (apps/dashboard/docs/adr/0045-a-holdings-parse-fits-a-bounded-heap.md)
-export const MAX_ROWS = 500
+export const MAX_OWNER_ROWS = 500
 export const MAX_TEXT_LENGTH = 512
 
 export interface OwnerRow {
@@ -360,9 +360,9 @@ const tableRows = Effect.fnUntraced(function* (
       begun = true
       rows = joined(rows, part.rows)
     }
-    if (rows.length > MAX_ROWS)
+    if (rows.length > MAX_OWNER_ROWS)
       return yield* unreadable(
-        `The beneficial-owner table has over ${MAX_ROWS} rows`
+        `The beneficial-owner table has over ${MAX_OWNER_ROWS} rows`
       )
     if (view.ends) return rows as ReadonlyArray<Cells>
   }

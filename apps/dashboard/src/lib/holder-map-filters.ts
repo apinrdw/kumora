@@ -30,6 +30,7 @@ const FILTER_LABEL: Record<Filter, string> = {
   stock: "Stock",
   "5%": BAND_TITLE["5%"],
   "1%": BAND_TITLE["1%"],
+  owner: "Reported beneficial owner",
   broker: "Broker",
   "custodian bank": "Custodian bank",
   "off list": MOVE_LABEL["off list"],
@@ -40,6 +41,7 @@ const FILTERS = [
   "stock",
   "5%",
   "1%",
+  "owner",
   "broker",
   "custodian bank",
   "off list",
@@ -47,22 +49,44 @@ const FILTERS = [
   "foreign",
 ] as const satisfies ReadonlyArray<Filter>
 
-// The entries a node is hidden by, any of them: none for the focus, an Off list
-// node's alone, a holding's band, whether a stock or a holder has it, else its
+type Hideable = Pick<
+  MapNode,
+  | "focus"
+  | "offList"
+  | "band"
+  | "kind"
+  | "inside"
+  | "origin"
+  | "owner"
+  | "holding"
+>
+
+// The entries a node is hidden by (`hiddenBy`): none for the focus, an Off list
+// node's alone, with the owners' when it is one, a holding's band, whether a stock or a holder has it, else its
 // kind, and a holder's origin, unless mixed or unknown.
 const filtersOf = Effect.fnUntraced(function* (
-  node: Pick<
-    MapNode,
-    "focus" | "offList" | "band" | "kind" | "inside" | "origin"
-  >
+  node: Hideable
 ): Effect.fn.Return<ReadonlyArray<Filter>> {
   if (node.focus) return []
-  if (node.offList) return ["off list"]
+  if (node.offList)
+    return node.owner === undefined ? ["off list"] : ["off list", "owner"]
   const kind = yield* mapKindOf(node)
   const of = node.band ?? (kind === "holder" ? undefined : kind)
   return [of, kind === "holder" ? node.origin : undefined].filter(
     (filter) => filter !== undefined && filter !== "mixed"
   )
+})
+
+// Whether any of a node's entries is hidden; on the Off list, all: an owner
+// that left is still an owner with the Off list hidden.
+const hiddenBy = Effect.fnUntraced(function* (
+  node: Hideable,
+  hidden: ReadonlySet<Filter>
+) {
+  const filters = yield* filtersOf(node)
+  return node.offList
+    ? filters.every((filter) => hidden.has(filter))
+    : filters.some((filter) => hidden.has(filter))
 })
 
 // The links' ends nearer the focus than each node of the hop beyond or
@@ -98,7 +122,7 @@ export const shownNodes = Effect.fnUntraced(function* (
   const nearer = yield* nearerOf(graph)
   // The hop beyond before the custodians, which may hang on it.
   for (const node of [...graph.nodes].sort((a, b) => a.hop - b.hop)) {
-    if ((yield* filtersOf(node)).some((filter) => hidden.has(filter))) continue
+    if (yield* hiddenBy(node, hidden)) continue
     const ends = nearer.get(node.id)
     if (ends === undefined || ends.some((id) => shown.has(id)))
       shown.add(node.id)
