@@ -2,12 +2,12 @@
 // (src/server/archive/): rows in ArchiveDb and starts. They are a run kind of
 // the disclosure archive, whose bucket never held run records, so the cutover
 // import finds none and only marks the kind imported.
-import { Context, Effect } from "effect"
+import { Context } from "effect"
 
 import { type ArchiveSource, dailyRunIdAt } from "../archive/run.ts"
 import { writeRunRow } from "../archive/run-rows.ts"
 import { scheduledRun } from "../archive/runs.ts"
-import { ArchiveWorkflow } from "../archive/workflow.ts"
+import { type ArchiveWorkflow, onWorkflow } from "../archive/workflow.ts"
 import {
   RegisterReportResult,
   RegisterReportSummary,
@@ -46,9 +46,6 @@ export const writeRegisterReportRun = (result: RegisterReportResult) =>
 // day, named after its scheduled date (UTC), unless a run is still in
 // progress.
 export const scheduledRegisterReportRun = (scheduledTime: number) =>
-  scheduledRun(REGISTER_REPORT_RUNS, scheduledTime).pipe(
-    Effect.provideServiceEffect(
-      ArchiveWorkflow,
-      Effect.service(RegisterReportParseWorkflow)
-    )
+  onWorkflow(RegisterReportParseWorkflow)(
+    scheduledRun(REGISTER_REPORT_RUNS, scheduledTime)
   )
