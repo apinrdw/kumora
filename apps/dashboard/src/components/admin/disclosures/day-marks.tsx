@@ -23,7 +23,7 @@ export const DAY_STATE = {
   },
   "not-listed": {
     label: "Not yet listed",
-    className: "rounded-[2px] border-dashed border-strong",
+    className: "rounded-[2px] border-dashed border-muted-foreground/60",
   },
 } as const satisfies Record<
   DisclosureCoverageState,

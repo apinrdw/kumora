@@ -369,14 +369,16 @@ test.describe("an admin's disclosure days", () => {
 
       // Each month keeps its own column, `perRow` to a row.
       const left = async (name: RegExp) =>
-        (await card.getByRole("button", { name }).boundingBox())?.x
+        Math.round(
+          (await card.getByRole("button", { name }).boundingBox())?.x ?? NaN
+        )
       const january = await left(/^January 2025:/)
       const across = new Set(
         await card
           .getByRole("group", { name: "Months of 2025" })
           .getByRole("button")
           .evaluateAll((all) =>
-            all.map((each) => each.getBoundingClientRect().x)
+            all.map((each) => Math.round(each.getBoundingClientRect().x))
           )
       )
       expect(across.size).toBe(perRow)
