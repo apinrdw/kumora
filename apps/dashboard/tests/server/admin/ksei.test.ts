@@ -1263,12 +1263,39 @@ describe("the KSEI coverage", () => {
       assert.deepInclude(monthOf(coverage, HOLDINGS, "2023-10"), {
         probe: { outcome: "failed", message: "answered 429" },
       })
-      // In the range when the run started, so it had no probe to fail.
+      // In the KSEI listing range when the run started, but until December 2026
+      // a Deep backfill probed every month to the end of 2023.
       assert.deepInclude(monthOf(coverage, HOLDINGS, "2023-11"), {
-        state: "never-looked-for",
-        probe: null,
+        probe: { outcome: "failed", message: "answered 429" },
       })
     })
+  )
+
+  it.effect(
+    "gives a month the Deep backfill left to KSEI's lists no failed probe",
+    () =>
+      Effect.gen(function* () {
+        const stage = archive()
+        seedRun(
+          stage.bucket,
+          deepBackfill(
+            {
+              probeFailures: [
+                { kind: HOLDINGS, year: 2024, message: "timed out" },
+              ],
+            },
+            "2027-03-14T03:00:00.000Z"
+          )
+        )
+        const { coverage } = yield* pageAt("2027-04-01T03:00:00.000Z", stage)
+        assert.deepInclude(monthOf(coverage, HOLDINGS, "2024-02"), {
+          probe: { outcome: "failed", message: "timed out" },
+        })
+        assert.deepInclude(monthOf(coverage, HOLDINGS, "2024-03"), {
+          state: "never-looked-for",
+          probe: null,
+        })
+      })
   )
 
   it.effect(
