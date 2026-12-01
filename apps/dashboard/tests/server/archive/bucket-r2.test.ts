@@ -72,36 +72,90 @@ describe("the R2 archive bucket", () => {
   )
 })
 
-// An R2 binding that logs the writes putStream sends it, and the size of
-// each part.
+// An R2 binding that holds what putStream writes: `sizes` is each object's
+// bytes by key, `writes` logs the calls in order and `parts` each part's
+// size. A put is refused, with null, when it asks for an empty key
+// (`if-none-match: *`) and the key holds an object, as R2 refuses it.
+// `failCopy` fails a put of a staged body, once set. A staging key is logged
+// as `staging/*`, since each upload makes up its own.
+const STAGING = /^staging\/[^/]+$/
+
 const writing = () => {
+  const sizes = new Map<string, number>()
   const writes: Array<string> = []
   const parts: Array<number> = []
-  const log = <A>(entry: string, value: A) =>
-    Effect.runPromise(
-      Effect.sync(() => {
-        writes.push(entry)
-        return value
-      })
-    )
+  const staged = new Set<string>()
+  const bodies = new WeakMap<object, number>()
+  const state = { failCopy: false }
+  const named = (key: string) => {
+    if (!STAGING.test(key)) return key
+    staged.add(key)
+    return "staging/*"
+  }
+  const call = <A>(run: () => A) => Effect.runPromise(Effect.sync(run))
   const binding = {
-    put: (key: string, body: Uint8Array) =>
-      log(`put ${key} ${body.length}`, {}),
+    head: (key: string) =>
+      call(() => {
+        const size = sizes.get(key)
+        return size === undefined ? null : { size }
+      }),
+    get: (key: string) =>
+      call(() => {
+        const size = sizes.get(key)
+        if (size === undefined) return null
+        const body = {}
+        bodies.set(body, size)
+        writes.push(`get ${named(key)}`)
+        return { body }
+      }),
+    put: (
+      key: string,
+      body: Uint8Array | object,
+      { onlyIf }: { onlyIf?: Headers }
+    ) => {
+      const copied = body instanceof Uint8Array ? undefined : bodies.get(body)
+      if (copied !== undefined && state.failCopy)
+        return Effect.runPromise(Effect.fail(new Error("R2 is unavailable")))
+      return call(() => {
+        const once = onlyIf?.get("if-none-match") === "*"
+        const size = copied ?? (body as Uint8Array).length
+        writes.push(
+          `put ${named(key)} ${size}${once ? " once" : ""}${copied === undefined ? "" : " copied"}`
+        )
+        if (once && sizes.has(key)) return null
+        sizes.set(key, size)
+        return {}
+      })
+    },
+    delete: (key: string) =>
+      call(() => {
+        writes.push(`delete ${named(key)}`)
+        sizes.delete(key)
+      }),
     createMultipartUpload: (key: string) =>
-      log(`create ${key}`, {
-        uploadPart: (partNumber: number, value: Uint8Array) =>
-          Effect.runPromise(
-            Effect.sync(() => {
+      call(() => {
+        writes.push(`create ${named(key)}`)
+        let size = 0
+        return {
+          uploadPart: (partNumber: number, value: Uint8Array) =>
+            call(() => {
               parts.push(value.length)
+              size += value.length
               return { partNumber, etag: `e${partNumber}` }
-            })
-          ),
-        complete: (uploaded: ReadonlyArray<{ partNumber: number }>) =>
-          log(
-            `complete ${uploaded.map(({ partNumber }) => partNumber).join(",")}`,
-            {}
-          ),
-        abort: () => log("abort", undefined),
+            }),
+          complete: (uploaded: ReadonlyArray<{ partNumber: number }>) =>
+            call(() => {
+              writes.push(
+                `complete ${uploaded.map(({ partNumber }) => partNumber).join(",")}`
+              )
+              sizes.set(key, size)
+              return {}
+            }),
+          abort: () =>
+            call(() => {
+              writes.push("abort")
+            }),
+        }
       }),
   }
   const layer = archiveBucketR2.pipe(
@@ -111,7 +165,7 @@ const writing = () => {
       } as unknown as WorkerEnv["Service"])
     )
   )
-  return { writes, parts, layer }
+  return { sizes, writes, parts, staged, state, layer }
 }
 
 const MIB = 2 ** 20
@@ -125,48 +179,108 @@ const bodyOf = (size: number) =>
     )
   )
 
+const KEY = "files/x.pdf"
+
 const putStream = <E>(body: Stream.Stream<Uint8Array, E>) =>
   Effect.flatMap(ArchiveBucket, (bucket) =>
-    bucket.putStream("files/x.pdf", body, { contentType: "application/pdf" })
+    bucket.putStream(KEY, body, { contentType: "application/pdf" })
   )
 
+// A body of three parts, the last shorter.
+const LONG = 2 * PUT_PART_BYTES + 3 * MIB
+
 describe("the R2 archive bucket's streamed put", () => {
-  it.effect("writes a body within one part as one put", () =>
+  it.effect(
+    "writes a body within one part as one put, which R2 takes only for an empty key",
+    () =>
+      Effect.gen(function* () {
+        const { writes, layer } = writing()
+        const size = yield* putStream(bodyOf(PUT_PART_BYTES)).pipe(
+          Effect.provide(layer)
+        )
+        assert.strictEqual(size, PUT_PART_BYTES)
+        assert.deepStrictEqual(writes, [`put ${KEY} ${PUT_PART_BYTES} once`])
+      })
+  )
+
+  it.effect(
+    "leaves the object its key holds, and answers that object's size",
+    () =>
+      Effect.gen(function* () {
+        const { sizes, layer } = writing()
+        sizes.set(KEY, 7)
+        const size = yield* putStream(bodyOf(MIB)).pipe(Effect.provide(layer))
+        assert.strictEqual(size, 7)
+        assert.strictEqual(sizes.get(KEY), 7)
+      })
+  )
+
+  it.effect(
+    "uploads a longer body in parts of one size to a staging key, copies it to an empty key in one put, and deletes the staged body",
+    () =>
+      Effect.gen(function* () {
+        const { sizes, writes, parts, staged, layer } = writing()
+        assert.strictEqual(
+          yield* putStream(bodyOf(LONG)).pipe(Effect.provide(layer)),
+          LONG
+        )
+        assert.deepStrictEqual(writes, [
+          "create staging/*",
+          "complete 1,2,3",
+          "get staging/*",
+          `put ${KEY} ${LONG} once copied`,
+          "delete staging/*",
+        ])
+        assert.deepStrictEqual(parts, [PUT_PART_BYTES, PUT_PART_BYTES, 3 * MIB])
+        assert.strictEqual(staged.size, 1, "one staging key")
+        assert.deepStrictEqual([...sizes], [[KEY, LONG]])
+      })
+  )
+
+  it.effect("stages each longer body at a key of its own", () =>
     Effect.gen(function* () {
-      const { writes, layer } = writing()
-      const size = yield* putStream(bodyOf(PUT_PART_BYTES)).pipe(
-        Effect.provide(layer)
-      )
-      assert.strictEqual(size, PUT_PART_BYTES)
-      assert.deepStrictEqual(writes, [`put files/x.pdf ${PUT_PART_BYTES}`])
+      const { staged, layer } = writing()
+      yield* putStream(bodyOf(LONG)).pipe(Effect.provide(layer))
+      yield* putStream(bodyOf(LONG)).pipe(Effect.provide(layer))
+      assert.strictEqual(staged.size, 2)
     })
   )
 
   it.effect(
-    "uploads a longer body in parts of one size, the last shorter",
+    "leaves the object its key holds when the body is a longer one, and answers that object's size",
     () =>
       Effect.gen(function* () {
-        const { writes, parts, layer } = writing()
-        const size = 2 * PUT_PART_BYTES + 3 * MIB
-        assert.strictEqual(
-          yield* putStream(bodyOf(size)).pipe(Effect.provide(layer)),
-          size
-        )
-        assert.deepStrictEqual(writes, ["create files/x.pdf", "complete 1,2,3"])
-        assert.deepStrictEqual(parts, [PUT_PART_BYTES, PUT_PART_BYTES, 3 * MIB])
+        const { sizes, layer } = writing()
+        sizes.set(KEY, 7)
+        const size = yield* putStream(bodyOf(LONG)).pipe(Effect.provide(layer))
+        assert.strictEqual(size, 7)
+        assert.deepStrictEqual([...sizes], [[KEY, 7]])
       })
   )
 
   it.effect("aborts the upload when the body fails partway", () =>
     Effect.gen(function* () {
-      const { writes, layer } = writing()
+      const { sizes, writes, layer } = writing()
       const failed = yield* Effect.flip(
         putStream(
           Stream.concat(bodyOf(PUT_PART_BYTES + MIB), Stream.fail("reset"))
         ).pipe(Effect.provide(layer))
       )
       assert.strictEqual(failed, "reset")
-      assert.deepStrictEqual(writes, ["create files/x.pdf", "abort"])
+      assert.deepStrictEqual(writes, ["create staging/*", "abort"])
+      assert.deepStrictEqual([...sizes], [])
+    })
+  )
+
+  it.effect("deletes the staged body when its copy fails", () =>
+    Effect.gen(function* () {
+      const { sizes, state, layer } = writing()
+      state.failCopy = true
+      const failed = yield* Effect.flip(
+        putStream(bodyOf(LONG)).pipe(Effect.provide(layer))
+      )
+      assert.strictEqual(failed._tag, "BucketError")
+      assert.deepStrictEqual([...sizes], [])
     })
   )
 })
