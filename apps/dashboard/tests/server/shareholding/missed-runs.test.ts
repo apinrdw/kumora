@@ -12,6 +12,13 @@ const missed = (cron: string, last: LastRun | null, now: string) =>
 const run = (startedAt: string, finishedAt: string | null): LastRun => ({
   startedAt,
   finishedAt,
+  inProgress: false,
+})
+
+const inProgress = (startedAt: string): LastRun => ({
+  startedAt,
+  finishedAt: null,
+  inProgress: true,
 })
 
 // 13:00 WIB's run, the one before 20:00 WIB's on 14 November.
@@ -64,7 +71,7 @@ describe("a missed run", () => {
       for (const since of [
         run("2026-11-14T13:00:00.000Z", "2026-11-14T13:01:00.000Z"),
         // Run now, two hours later, and still running.
-        run("2026-11-14T15:00:00.000Z", null),
+        inProgress("2026-11-14T15:00:00.000Z"),
       ])
         assert.isNull(
           yield* missed(ARCHIVE_CRON, since, "2026-11-14T16:00:00.000Z")
@@ -76,7 +83,9 @@ describe("a missed run", () => {
     Effect.gen(function* () {
       for (const held of [
         run("2026-11-14T12:59:00.000Z", "2026-11-14T13:00:30.000Z"),
-        run("2026-11-14T12:59:00.000Z", null),
+        inProgress("2026-11-14T12:59:00.000Z"),
+        // In progress over later cron times too.
+        inProgress("2026-11-13T12:59:00.000Z"),
       ])
         assert.isNull(
           yield* missed(ARCHIVE_CRON, held, "2026-11-14T16:00:00.000Z")
@@ -90,6 +99,35 @@ describe("a missed run", () => {
         EVENING
       )
     })
+  )
+
+  it.effect(
+    "is not the first start after a run that died unrecorded, but is each later one",
+    () =>
+      Effect.gen(function* () {
+        const died = run("2026-11-14T06:00:02.000Z", null)
+        assert.isNull(
+          yield* missed(ARCHIVE_CRON, died, "2026-11-15T06:14:00.000Z")
+        )
+        assert.deepStrictEqual(
+          yield* missed(ARCHIVE_CRON, died, "2026-11-15T06:15:00.000Z"),
+          {
+            at: "2026-11-15T06:00:00.000Z",
+            next: "2026-11-15T13:00:00.000Z",
+          }
+        )
+        assert.deepStrictEqual(
+          yield* missed(
+            PARSE_CRON,
+            run("2026-11-13T14:00:01.000Z", null),
+            "2026-11-15T14:15:00.000Z"
+          ),
+          {
+            at: "2026-11-15T14:00:00.000Z",
+            next: "2026-11-16T14:00:00.000Z",
+          }
+        )
+      })
   )
 
   it.effect("is of a job that has never run too, on its own cron", () =>
