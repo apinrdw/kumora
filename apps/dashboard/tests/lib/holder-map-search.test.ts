@@ -453,6 +453,8 @@ describe("pickOf", () => {
       owners: [],
       reported: [],
       reportedCut: false,
+      undrawnRows: [],
+      unreadReport: undefined,
       mostHeld: [],
     })
   )
@@ -540,6 +542,8 @@ describe("pickOf", () => {
         owners: [],
         reported: [],
         reportedCut: false,
+        undrawnRows: [],
+        unreadReport: undefined,
         mostHeld: [],
       })
       const owned = yield* holderMapView({
@@ -558,6 +562,7 @@ describe("pickOf", () => {
             through: undefined,
             route: undefined,
             percentage: "1 %",
+            thousandths: 1_000,
           },
         ],
       })

@@ -1,6 +1,7 @@
 // The side panel's reported beneficial owners (spec apinrdw/kumora#835): what
 // a stock's register report says, each person once with their rows as
-// printed, none summed.
+// printed, none summed, then the rows the map doesn't draw; and why one is
+// missing.
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 
@@ -12,12 +13,13 @@ import {
   type MapOwner,
   ownerFocus,
   type OwnerSection,
-  ownerRowText,
 } from "@/lib/holder-map-owners"
 import { dayDateLabel, monthLabel } from "@/lib/stock-page-display"
 
 import { NodeRow } from "./node-row"
+import { OwnerRows } from "./owner-rows"
 import { RefocusLink } from "./refocus-link"
+import { UndrawnRows } from "./undrawn-rows"
 
 export const reportLine = Effect.fnUntraced(function* ({
   period,
@@ -28,19 +30,40 @@ export const reportLine = Effect.fnUntraced(function* ({
 
 export function Owners({
   section,
+  notes,
   nodes,
 }: {
   // None when no report was published by the day.
   section: OwnerSection | undefined
+  notes: ReadonlyArray<string>
   // The map's, by id.
   nodes: ReadonlyMap<string, MapNode>
 }) {
-  if (section === undefined) return null
+  if (section === undefined && notes.length === 0) return null
   return (
     <section aria-labelledby="owners" className="flex flex-col gap-1">
       <h3 id="owners" className="text-[15px] font-semibold">
         Reported beneficial owners
       </h3>
+      {notes.map((note) => (
+        <p key={note} role="note" className="text-[13px] text-muted-foreground">
+          {note}
+        </p>
+      ))}
+      {section && <Report section={section} nodes={nodes} />}
+    </section>
+  )
+}
+
+function Report({
+  section,
+  nodes,
+}: {
+  section: OwnerSection
+  nodes: ReadonlyMap<string, MapNode>
+}) {
+  return (
+    <>
       <p className="text-[13px] text-muted-foreground">
         {Effect.runSync(reportLine(section))}
         {" · "}
@@ -65,7 +88,8 @@ export function Owners({
           </BoundedRows>
         </ul>
       )}
-    </section>
+      <UndrawnRows rows={section.undrawn} />
+    </>
   )
 }
 
@@ -85,13 +109,7 @@ function Owner({
       >
         {owner.name}
       </RefocusLink>
-      {Effect.runSync(Effect.forEach(owner.rows, ownerRowText)).map(
-        (text, at) => (
-          <div key={at} className="num text-[12px] text-muted-foreground">
-            {text}
-          </div>
-        )
-      )}
+      <OwnerRows rows={owner.rows} />
     </NodeRow>
   )
 }

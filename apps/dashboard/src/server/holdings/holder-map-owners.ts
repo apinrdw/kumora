@@ -21,24 +21,30 @@ import {
   storedRows,
 } from "./holder-map-schema.ts"
 
+// The day a register report counts as published by. With no above-5% day
+// parsed, the map is drawn as of the month.
+//
+// Decision: a register report counts from its publish day
+// (apps/dashboard/docs/adr/0154-a-register-report-counts-from-its-publish-day.md)
+export const PUBLISHED_BY = `COALESCE(
+      (SELECT day FROM asof), (SELECT month FROM band_month)
+    )`
+
 // The disclosure key of the report of the stock in the SQL `code`, through
 // register_report_by_stock: of those published by the day drawn, the newest
-// period's last published. With no above-5% day parsed, the map is drawn as of
-// the month. After `PERIODS`.
+// period's last published. After `PERIODS`.
 //
 // Decision: a register report counts from its publish day
 // (apps/dashboard/docs/adr/0154-a-register-report-counts-from-its-publish-day.md)
 export const reportInForce = (code: string) => `(
     SELECT disclosure_key FROM register_report AS of_stock
-    WHERE of_stock.stock_code = ${code} AND of_stock.day <= COALESCE(
-      (SELECT day FROM asof), (SELECT month FROM band_month)
-    )
+    WHERE of_stock.stock_code = ${code} AND of_stock.day <= ${PUBLISHED_BY}
     ORDER BY period DESC, published_at DESC, disclosure_key DESC
     LIMIT 1
   )`
 
 // A stock focus's report.
-const REPORT = `${PERIODS},
+export const REPORT = `${PERIODS},
   report AS (
     SELECT disclosure_key, stock_code, period, day, path FROM register_report
     WHERE disclosure_key = ${reportInForce("?2")} AND ${DRAWABLE_STOCK}
@@ -80,14 +86,19 @@ export const ReportRow = Schema.Struct({
   path: Schema.String,
 })
 
-export const OwnerRow = Schema.Struct({
+// What any row of a report prints.
+export const PrintedRow = Schema.Struct({
   stock_code: StockCode,
   name: Schema.String,
-  holder_key: HolderKey,
   direct: Schema.Literals([0, 1]),
   route: Schema.NullOr(Schema.String),
   percentage: Schema.String,
   percentage_thousandths: Schema.NullOr(Schema.Number),
+})
+
+export const OwnerRow = Schema.Struct({
+  ...PrintedRow.fields,
+  holder_key: HolderKey,
 })
 
 // The one of a stock's holders that fits a route's name, which the report may
@@ -116,6 +127,49 @@ const routesOf = Effect.fnUntraced(function* (
   })
 })
 
+// How the map reads a report's rows. `holders` are the stock's, in either
+// band, and `folded` the holder each key of a repeat block is drawn as in it:
+// a row of such a key is that holder's.
+//
+// Decision: the Holder map matches holders across stocks and reports by
+// holder key (apps/dashboard/docs/adr/0143-holder-map-matches-holders-across-stocks-and-reports-by-holder-key.md)
+export const rowReader = Effect.fnUntraced(function* (
+  holders: ReadonlyArray<HolderMapLink>,
+  folded: ReadonlyMap<HolderKey, HolderKey>
+) {
+  const known = new Map<string, HolderKey>([
+    ...folded,
+    ...holders.map(({ holder }) => [holder, holder] as const),
+  ])
+  const throughOf = yield* routesOf(holders)
+  // The stock's holder of a name's key.
+  const holderOf = (key: string) => Effect.succeed(known.get(key))
+  // What a row of `holder` says.
+  const printedOf = Effect.fnUntraced(function* (
+    row: typeof PrintedRow.Type,
+    holder: HolderKey | undefined
+  ) {
+    // A route with no letter, as the `0` some print, names no one.
+    const route =
+      row.direct === 0 && row.route !== null && /\p{L}/u.test(row.route)
+        ? row.route
+        : undefined
+    const through = route === undefined ? undefined : yield* throughOf(route)
+    return {
+      code: row.stock_code,
+      name: row.name,
+      direct: row.direct === 1,
+      // Not themselves.
+      through: through === holder ? undefined : through,
+      route,
+      percentage:
+        row.percentage_thousandths === null ? undefined : row.percentage,
+      thousandths: row.percentage_thousandths ?? undefined,
+    } satisfies Omit<HolderMapOwner, "holder">
+  })
+  return { holderOf, printedOf }
+})
+
 // A report as the map names it.
 export const reportOf = Effect.fnUntraced(function* ({
   period,
@@ -129,29 +183,8 @@ export const reportOf = Effect.fnUntraced(function* ({
   } satisfies HolderMapRegisterReport as HolderMapRegisterReport
 })
 
-// A row's owner, drawn as `holder`, linked to its stock.
-export const ownerOf = (row: typeof OwnerRow.Type, holder: HolderKey) =>
-  Effect.sync((): HolderMapOwner => ({
-    code: row.stock_code,
-    holder,
-    name: row.name,
-    direct: row.direct === 1,
-    through: undefined,
-    // A route with no letter, as the `0` some print, names no one.
-    route:
-      row.direct === 0 && row.route !== null && /\p{L}/u.test(row.route)
-        ? row.route
-        : undefined,
-    percentage:
-      row.percentage_thousandths === null ? undefined : row.percentage,
-  }))
-
-// The report and its owners, of `OWNERS`' rows. `holders` are the stock's, in
-// either band, and `folded` the holder each key of a repeat block is drawn as
-// in it: an owner of such a key is that holder.
-//
-// Decision: the Holder map matches holders across stocks and reports by
-// holder key (apps/dashboard/docs/adr/0143-holder-map-matches-holders-across-stocks-and-reports-by-holder-key.md)
+// The report and its owners, of `OWNERS`' rows; `holders` and `folded` are
+// the row reader's.
 export const ownersOf = Effect.fnUntraced(function* (
   [reportRows = [], ownerRows = []]: ReadonlyArray<
     ReadonlyArray<Record<string, unknown>>
@@ -160,17 +193,11 @@ export const ownersOf = Effect.fnUntraced(function* (
   folded: ReadonlyMap<HolderKey, HolderKey>
 ) {
   const [report] = yield* storedRows(ReportRow)(reportRows)
-  const held = new Set(holders.map(({ holder }) => holder))
-  const throughOf = yield* routesOf(holders)
+  const { holderOf, printedOf } = yield* rowReader(holders, folded)
   const owners: Array<HolderMapOwner> = []
   for (const row of yield* storedRows(OwnerRow)(ownerRows)) {
-    const key = row.holder_key
-    const holder = held.has(key) ? key : (folded.get(key) ?? key)
-    const owner = yield* ownerOf(row, holder)
-    const through =
-      owner.route === undefined ? undefined : yield* throughOf(owner.route)
-    // Not themselves.
-    owners.push({ ...owner, through: through === holder ? undefined : through })
+    const holder = (yield* holderOf(row.holder_key)) ?? row.holder_key
+    owners.push({ ...(yield* printedOf(row, holder)), holder })
   }
   return {
     registerReport: report === undefined ? undefined : yield* reportOf(report),

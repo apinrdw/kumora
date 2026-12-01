@@ -5,9 +5,14 @@ import type { StockCode, WibDate } from "@workspace/relay"
 import { Effect } from "effect"
 
 import type { HolderKey, Month } from "@/domain/holdings"
-import type { HolderMapRead } from "@/server/holdings/holder-map-schema"
+import type {
+  HolderMapLink,
+  HolderMapRead,
+} from "@/server/holdings/holder-map-schema"
 
 import { type MapOwner, ownersByKey } from "./holder-map-owners"
+
+const NONE: ReadonlySet<HolderKey> = new Set()
 
 // A stock and its report as of the day.
 export interface ReportedStock {
@@ -21,13 +26,17 @@ export interface ReportedStock {
   readonly owners: ReadonlyArray<MapOwner>
 }
 
-// Its rows go through no holder drawn.
-const NO_NAMES: ReadonlyMap<HolderKey, string> = new Map()
-
 export const reportedOf = Effect.fnUntraced(function* (
-  { reported }: Pick<HolderMapRead, "reported">,
+  { reported, links, hops }: Pick<HolderMapRead, "reported" | "links" | "hops">,
   issuers: ReadonlyMap<StockCode, string>
 ) {
+  const codes = new Set(reported.map(({ code }) => code))
+  const held = new Map<StockCode, Map<HolderKey, HolderMapLink>>()
+  for (const link of [...links, ...hops]) {
+    if (!codes.has(link.code)) continue
+    const holders = held.get(link.code) ?? new Map()
+    held.set(link.code, holders.set(link.holder, link))
+  }
   const stocks: Array<ReportedStock> = []
   for (const { code, report, owners } of reported)
     stocks.push({
@@ -36,7 +45,7 @@ export const reportedOf = Effect.fnUntraced(function* (
       period: report.period,
       published: report.day,
       url: report.url,
-      owners: yield* ownersByKey(owners, NO_NAMES, new Set()),
+      owners: yield* ownersByKey(owners, held.get(code) ?? new Map(), NONE),
     })
   return stocks
 })

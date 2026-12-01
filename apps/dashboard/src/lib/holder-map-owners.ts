@@ -12,6 +12,7 @@ import type {
 } from "@/server/holdings/holder-map-schema"
 
 import type { Refocus } from "./holder-map-graph"
+import { type BandFigure, bandFigureOf } from "./holder-map-band-figure"
 
 // A row of the report that names the owner.
 export interface OwnerRow extends Pick<
@@ -23,6 +24,14 @@ export interface OwnerRow extends Pick<
   readonly through:
     | { readonly key: HolderKey; readonly name: string }
     | undefined
+  // The band's figure, when it isn't the report's.
+  readonly band: BandFigure | undefined
+}
+
+// A row of the report the map doesn't draw.
+export interface UndrawnRow extends OwnerRow {
+  // As printed.
+  readonly name: string
 }
 
 // A person a register report names as a beneficial owner.
@@ -48,6 +57,8 @@ export interface OwnerSection {
   readonly url: string
   // In the order the report first names them.
   readonly owners: ReadonlyArray<MapOwner>
+  // In its order.
+  readonly undrawn: ReadonlyArray<UndrawnRow>
 }
 
 // The search that opens an owner's own map.
@@ -56,11 +67,32 @@ export const ownerFocus = ({ key, of }: Pick<MapOwner, "key" | "of">) =>
     of === undefined ? { holder: key } : { holder: key, of }
   )
 
-// The owners of a report's rows, in its order. `names` are the stock's
-// holders', and `known` the keys that are holders of it, now or before.
+// A row of the read as the side panel shows it; `holders` are the stock's.
+const rowOf = Effect.fnUntraced(function* (
+  row: Omit<HolderMapOwner, "holder"> & {
+    readonly holder: HolderKey | undefined
+  },
+  holders: ReadonlyMap<HolderKey, HolderMapLink>
+) {
+  const { code, direct, route, percentage, through } = row
+  return {
+    code,
+    direct,
+    route,
+    percentage,
+    through:
+      through === undefined
+        ? undefined
+        : { key: through, name: holders.get(through)?.name ?? through },
+    band: yield* bandFigureOf(row, holders),
+  } satisfies OwnerRow as OwnerRow
+})
+
+// The owners of a report's rows, in its order. `holders` are the stock's, and
+// `known` the keys that are holders of it, now or before.
 export const ownersByKey = Effect.fnUntraced(function* (
   rows: ReadonlyArray<HolderMapOwner>,
-  names: ReadonlyMap<HolderKey, string>,
+  holders: ReadonlyMap<HolderKey, HolderMapLink>,
   known: ReadonlySet<HolderKey>
 ) {
   const byKey = new Map<HolderKey, MapOwner & { rows: Array<OwnerRow> }>()
@@ -73,16 +105,7 @@ export const ownersByKey = Effect.fnUntraced(function* (
       rows: [],
     }
     byKey.set(row.holder, owner)
-    owner.rows.push({
-      code: row.code,
-      direct: row.direct,
-      route: row.route,
-      percentage: row.percentage,
-      through:
-        row.through === undefined
-          ? undefined
-          : { key: row.through, name: names.get(row.through) ?? row.through },
-    })
+    owner.rows.push(yield* rowOf(row, holders))
   }
   return [...byKey.values()]
 })
@@ -92,20 +115,29 @@ export const ownerSection = Effect.fnUntraced(function* (
   {
     registerReport,
     owners,
+    undrawnRows,
     offList,
-  }: Pick<HolderMapRead, "registerReport" | "owners" | "offList">,
+  }: Pick<
+    HolderMapRead,
+    "registerReport" | "owners" | "undrawnRows" | "offList"
+  >,
   holders: ReadonlyArray<HolderMapLink>
 ) {
   if (registerReport === undefined) return undefined
+  const byHolder = new Map(holders.map((link) => [link.holder, link]))
+  const undrawn: Array<UndrawnRow> = []
+  for (const row of undrawnRows)
+    undrawn.push({ ...(yield* rowOf(row, byHolder)), name: row.name })
   return {
     period: registerReport.period,
     published: registerReport.day,
     url: registerReport.url,
     owners: yield* ownersByKey(
       owners,
-      new Map(holders.map(({ holder, name }) => [holder, name])),
+      byHolder,
       new Set([...holders, ...offList].map(({ holder }) => holder))
     ),
+    undrawn,
   } satisfies OwnerSection as OwnerSection
 })
 

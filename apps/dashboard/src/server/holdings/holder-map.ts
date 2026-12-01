@@ -68,6 +68,7 @@ import {
   type StockLink,
   storedRows,
 } from "./holder-map-schema.ts"
+import { UNDRAWN, undrawnOf } from "./holder-map-undrawn.ts"
 
 // The stocks the landing view lists.
 const MOST_HELD = 20
@@ -620,7 +621,8 @@ const askOf = Effect.fnUntraced(function* (
 
 // The statements a focus reads after the periods and the days: the stocks
 // most held with none, else the stocks in view, the focus's Off list, a
-// stock focus's owners, and the stocks reporting the focus holder or them.
+// stock focus's register report, and the stocks reporting the focus holder or
+// its owners.
 const focusStatements = Effect.fnUntraced(function* (
   focus: Focus | undefined,
   asked: WibDate | null,
@@ -636,6 +638,7 @@ const focusStatements = Effect.fnUntraced(function* (
     })),
     ...OFF_LIST[focus.kind].map((statement) => ({ ...statement, params })),
     ...OWNERS[focus.kind].map((statement) => ({ ...statement, params })),
+    ...UNDRAWN[focus.kind].map((statement) => ({ ...statement, params })),
     ...REPORTED[focus.kind].map((statement) => ({ ...statement, params })),
   ]
 })
@@ -740,6 +743,8 @@ const holdingsRead = Effect.fnUntraced(function* ({
       owners: [],
       reported: [],
       reportedCut: false,
+      undrawnRows: [],
+      unreadReport: undefined,
       mostHeld: yield* mostHeldOf(rest[0] ?? []),
     }
   const { links, issuers, custodians, folded, drawnAs, foldedIn } =
@@ -755,7 +760,8 @@ const holdingsRead = Effect.fnUntraced(function* ({
     custodians
   )
   const ownersFrom = IN_VIEW_ROWS.length + OFF_LIST[focus.kind].length
-  const reportedFrom = ownersFrom + OWNERS[focus.kind].length
+  const undrawnFrom = ownersFrom + OWNERS[focus.kind].length
+  const reportedFrom = undrawnFrom + UNDRAWN[focus.kind].length
   const offRead = yield* offListRead(
     focus,
     rest.slice(IN_VIEW_ROWS.length, ownersFrom)
@@ -765,7 +771,7 @@ const holdingsRead = Effect.fnUntraced(function* ({
     inScope
   )
   const owned = yield* ownersOf(
-    rest.slice(ownersFrom, reportedFrom),
+    rest.slice(ownersFrom, undrawnFrom),
     first,
     foldedIn
   )
@@ -815,6 +821,11 @@ const holdingsRead = Effect.fnUntraced(function* ({
     offList,
     offListCut,
     ...owned,
+    ...(yield* undrawnOf(
+      rest.slice(undrawnFrom, reportedFrom),
+      first,
+      foldedIn
+    )),
     reported,
     reportedCut,
     mostHeld: [],

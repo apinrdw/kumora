@@ -75,6 +75,8 @@ const focus = Effect.runSync(
     owners: [],
     reported: [],
     reportedCut: false,
+    undrawnRows: [],
+    unreadReport: undefined,
     mostHeld: [],
   })
 ).focus
@@ -919,6 +921,8 @@ describe("HolderMapGraph's custodians", () => {
       owners: [],
       reported: [],
       reportedCut: false,
+      undrawnRows: [],
+      unreadReport: undefined,
       mostHeld: [],
     })
   ).focus
@@ -1364,6 +1368,8 @@ const bsde = Effect.runSync(
     owners: [],
     reported: [],
     reportedCut: false,
+    undrawnRows: [],
+    unreadReport: undefined,
     mostHeld: [],
   })
 ).focus
@@ -1972,6 +1978,8 @@ describe("HolderMapGraph's dragged nodes", () => {
       owners: [],
       reported: [],
       reportedCut: false,
+      undrawnRows: [],
+      unreadReport: undefined,
       mostHeld: [],
     })
   ).focus

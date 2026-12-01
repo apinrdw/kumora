@@ -25,6 +25,7 @@ import {
   type Stocks,
   valueOf,
 } from "./holder-map-graph"
+import { ownerNotes } from "./holder-map-owner-notes"
 import { type OwnerSection, ownerSection } from "./holder-map-owners"
 import { reportedOf, type ReportedStock } from "./holder-map-reported"
 
@@ -126,6 +127,9 @@ export type FocusView = (
   readonly reported: ReadonlyArray<ReportedStock>
   // Whether some were left out: the read takes only so many rows.
   readonly reportedCut: boolean
+  // What a stock focus's reported beneficial owners are missing, and why;
+  // none for another focus or a refused day.
+  readonly ownerNotes: ReadonlyArray<string>
   readonly graph: MapGraph
   // In the legend's order, only those with nodes to hide.
   readonly legend: ReadonlyArray<LegendEntry>
@@ -408,9 +412,10 @@ export const holderMapView = Effect.fnUntraced(function* (
   )
   const owners = yield* ownerSection(read, links)
   const reported = yield* reportedOf(read, issuers)
+  const asOf = day ?? month
   const graph = yield* graphOf({
     focus: yield* graphFocusOf(named),
-    asOf: day ?? month,
+    asOf,
     holdings:
       focus.kind === "custodian"
         ? links
@@ -439,6 +444,10 @@ export const holderMapView = Effect.fnUntraced(function* (
       owners,
       reported,
       reportedCut: read.reportedCut,
+      ownerNotes:
+        focus.kind === "stock" && asOf !== undefined
+          ? yield* ownerNotes(focus.code, asOf, owners, read.unreadReport)
+          : [],
       graph,
       legend: yield* legendOf(graph),
       offList: earlier,

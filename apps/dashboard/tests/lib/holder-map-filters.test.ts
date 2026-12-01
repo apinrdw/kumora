@@ -70,6 +70,8 @@ const read = (of: Partial<HolderMapRead>): HolderMapRead => ({
   owners: [],
   reported: [],
   reportedCut: false,
+  undrawnRows: [],
+  unreadReport: undefined,
   mostHeld: [],
   ...of,
 })
@@ -311,6 +313,7 @@ describe("reported beneficial owners", () => {
     through: via === undefined ? undefined : HolderKey.make(via),
     route: via,
     percentage: "1 %",
+    thousandths: 1_000,
   })
   const OWNED = read({
     ...STOCK,

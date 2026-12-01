@@ -389,18 +389,36 @@ describe("the Holder map's read of a hub", () => {
             '2026-01-05T00:00:00.000Z'
           FROM n`)
         const row = db.database.prepare(
-          "INSERT INTO register_report_owner VALUES (?, ?, ?, ?, 0, ?, '1 %', 1000, 1)"
+          "INSERT INTO register_report_owner VALUES (?, ?, ?, ?, 0, ?, '1 %', 1000, ?)"
         )
         const wide = (text: string) => text.padEnd(MAX_TEXT_LENGTH, "X")
-        for (const report of ["report0", "report1"])
-          for (let no = 1; no <= MAX_OWNER_ROWS; no++)
-            row.run(
-              report,
-              no,
-              wide(`OWNER ${no} `),
-              `OWNER ${no}`,
-              wide(`HOLDER S0000 ${no} `)
-            )
+        const fill = (onePerson: 0 | 1) => {
+          db.database.exec("DELETE FROM register_report_owner")
+          for (const report of ["report0", "report1"])
+            for (let no = 1; no <= MAX_OWNER_ROWS; no++)
+              row.run(
+                report,
+                no,
+                wide(`OWNER ${no} `),
+                `OWNER ${no}`,
+                wide(`HOLDER S0000 ${no} `),
+                onePerson
+              )
+        }
+        fill(0)
+        // As many failed reads, each later than any report.
+        db.database.exec(`INSERT INTO register_report_read
+          SELECT 'unread' || disclosure_key, day, stock_code, 'failed', period,
+            NULL, 1, parsed_at
+          FROM register_report`)
+        const undrawn = yield* holderMapRead({
+          focus: { kind: "stock", code: StockCode.make("S0000") },
+          day: undefined,
+        }).pipe(Effect.provide(budgeted(db).layer))
+        assert.strictEqual(undrawn.undrawnRows.length, MAX_OWNER_ROWS)
+        assert.strictEqual(undrawn.owners.length, 0)
+        assert.isDefined(undrawn.unreadReport)
+        fill(1)
         const { over, layer } = budgeted(db)
         const before = yield* retainedHeap
         const start = performance.now()
@@ -483,10 +501,13 @@ describe("the Holder map's read of a hub", () => {
           const db = hub()
           reportsOf(db, keys)
           const { over, layer } = budgeted(db)
-          const before = yield* retainedHeap
-          const { value: read, seconds } = yield* timed(
-            holderMapRead({ focus, day: undefined }).pipe(Effect.provide(layer))
+          const reading = holderMapRead({ focus, day: undefined }).pipe(
+            Effect.provide(layer)
           )
+          // What the first read alone compiles isn't the read's to hold.
+          yield* Effect.flatMap(reading, holderMapView)
+          const before = yield* retainedHeap
+          const { value: read, seconds } = yield* timed(reading)
           const view = yield* holderMapView(read)
           const retained = ((yield* retainedHeap) - before) / 2 ** 20
           assert.deepStrictEqual(over, [])

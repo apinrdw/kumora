@@ -9,14 +9,11 @@ import { kFocus } from "@/components/k/styles"
 import type { FocusView } from "@/lib/holder-map"
 import type { MapNode } from "@/lib/holder-map-graph"
 import { nodeId } from "@/lib/holder-map-ids"
-import {
-  type MapOwner,
-  ownerFocus,
-  ownerRowText,
-} from "@/lib/holder-map-owners"
+import { type MapOwner, ownerFocus } from "@/lib/holder-map-owners"
 import type { ReportedStock } from "@/lib/holder-map-reported"
 
 import { NodeRow } from "./node-row"
+import { OwnerRows } from "./owner-rows"
 import { reportLine } from "./owners"
 import { RefocusLink } from "./refocus-link"
 
@@ -119,13 +116,7 @@ function Rows({ owner, named }: { owner: MapOwner; named: boolean }) {
           {owner.name}
         </RefocusLink>
       )}
-      {Effect.runSync(Effect.forEach(owner.rows, ownerRowText)).map(
-        (text, at) => (
-          <div key={at} className="num">
-            {text}
-          </div>
-        )
-      )}
+      <OwnerRows rows={owner.rows} />
     </div>
   )
 }

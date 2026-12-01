@@ -99,6 +99,8 @@ const graphOf = (names: ReadonlyArray<string>) => {
       owners: [],
       reported: [],
       reportedCut: false,
+      undrawnRows: [],
+      unreadReport: undefined,
       mostHeld: [],
     } satisfies HolderMapRead)
   )

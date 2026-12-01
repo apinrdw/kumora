@@ -190,7 +190,7 @@ export function Panel({
           {focus.kind === "custodian" && <Book book={focus.book} />}
         </>
       )}
-      <Owners section={focus.owners} nodes={nodes} />
+      <Owners section={focus.owners} notes={focus.ownerNotes} nodes={nodes} />
       <Reported focus={focus} nodes={nodes} />
       {!empty && (
         <>

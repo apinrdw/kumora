@@ -8,11 +8,11 @@ import { Effect, Schema } from "effect"
 import { type HolderKey, isOneWord } from "@/domain/holdings"
 
 import {
-  ownerOf,
   OwnerRow,
   reportInForce,
   reportOf,
   ReportRow,
+  rowReader,
 } from "./holder-map-owners.ts"
 import {
   type Budgeted,
@@ -158,6 +158,8 @@ export const reportedStocks = Effect.fnUntraced(function* (
   const reportedCut = read.length === REPORTED_ROWS
   const last = read.at(-1)?.stock_code
   const names = yield* namesFocus(focus, owners, listed)
+  // Through none of a stock's holders, which the map doesn't draw.
+  const { printedOf } = yield* rowReader([], new Map())
   const stocks = new Map<
     StockCode,
     HolderMapReported & { readonly owners: Array<HolderMapOwner> }
@@ -165,8 +167,9 @@ export const reportedStocks = Effect.fnUntraced(function* (
   for (const row of read) {
     const code = row.stock_code
     if (reportedCut && code === last) continue
-    const owner = yield* ownerOf(row, yield* drawnAs(code, row.holder_key))
-    if (!names(code, owner.holder)) continue
+    const holder = yield* drawnAs(code, row.holder_key)
+    if (!names(code, holder)) continue
+    const owner = { ...(yield* printedOf(row, holder)), holder }
     const known = stocks.get(code)
     if (known === undefined)
       stocks.set(code, {

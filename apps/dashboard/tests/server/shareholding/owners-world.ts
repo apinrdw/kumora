@@ -31,7 +31,7 @@ export const parsed = Effect.fnUntraced(function* (
     reports.publish(reportOf(stock, changes), file)
   yield* reports.archive()
   const { outcome } = yield* reports.parse
-  assert.strictEqual(outcome, "complete")
+  assert.include(["complete", "partial"], outcome)
   return w
 })
 export type Parsed = Effect.Success<ReturnType<typeof parsed>>
