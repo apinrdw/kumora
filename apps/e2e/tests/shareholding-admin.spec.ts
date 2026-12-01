@@ -519,6 +519,14 @@ test.describe.serial("an admin's report kinds and parse runs", () => {
       await expect(
         parseCoverageMark(page, ABOVE_1, new RegExp(`^${month} 2026: `))
       ).toBeVisible()
+    // The month between them, which the archive lacks.
+    await parseCoverageMark(page, ABOVE_1, /^March 2026: Missing$/).click()
+    await expect(
+      page.getByRole("region", { name: `${ABOVE_1} month detail` })
+    ).toContainText(/Deadline\s*Apr 07, 20:00 WIB archive run/)
+    await expect(
+      parseCoverageMark(page, ABOVE_1, /^January 2026: /)
+    ).toHaveCount(0)
   })
 
   test("Parse now parses the held above-5% reports by the day", async ({

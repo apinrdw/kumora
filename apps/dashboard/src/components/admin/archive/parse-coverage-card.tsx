@@ -1,9 +1,10 @@
-import { IconCheck, IconRefresh, IconX } from "@tabler/icons-react"
+import { IconCheck, IconMinus, IconRefresh, IconX } from "@tabler/icons-react"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 import type { ReactNode } from "react"
 
 import { ArchiveCard } from "@/components/admin/archive/archive-card"
+import { Nothing } from "@/components/admin/archive/archive-table"
 import {
   DayGrid,
   MarkLegend,
@@ -13,15 +14,16 @@ import {
 import { dateTime } from "@/lib/format"
 import type {
   DailyParseCoverage,
+  MissingReport,
   ParseCoverage,
+  ParseCoverageCell,
   ParseCoverageMonth,
-  ParseCoverageState,
   StaleCause,
 } from "@/server/holdings/parse-coverage"
 
 // Each state differs in shape as well as color: a filled square with a
 // check, a filled square with a refresh arrow, an outlined square with a
-// cross, an empty dashed square.
+// cross, an empty dashed square, a dash with no square.
 export const PARSE_COVERAGE_STATE = {
   parsed: {
     label: "Parsed",
@@ -43,7 +45,12 @@ export const PARSE_COVERAGE_STATE = {
     className: "border-dashed border-strong",
     Icon: null,
   },
-} as const satisfies Record<ParseCoverageState, MarkStyle>
+  missing: {
+    label: "Missing",
+    className: "border-transparent text-muted-foreground",
+    Icon: IconMinus,
+  },
+} as const satisfies Record<ParseCoverageCell["state"], MarkStyle>
 
 const STALE_CAUSE = {
   "newer-version": "newer version archived",
@@ -64,19 +71,83 @@ function Detail({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
+function MissingDetails({ deadline }: MissingReport) {
+  return (
+    <>
+      <Detail label="Archived">No report</Detail>
+      <Detail label="Deadline">
+        {deadline === null ? (
+          <Nothing />
+        ) : (
+          `${Effect.runSync(dateTime(deadline))} archive run`
+        )}
+      </Detail>
+    </>
+  )
+}
+
+function HeldDetails({
+  state,
+  newestSha256,
+  parsed,
+  staleCauses,
+  failure,
+}: ParseCoverageMonth) {
+  const causes = staleCauses.map((cause) => STALE_CAUSE[cause]).join(", ")
+  return (
+    <>
+      <Detail label="Newest version">
+        <span className="font-data text-xs">
+          {Effect.runSync(shortSha(newestSha256))}
+        </span>
+      </Detail>
+      {parsed === null ? (
+        <Detail label="Parsed holdings">No parsed holdings</Detail>
+      ) : (
+        <>
+          <Detail label="Parsed from">
+            <span className="font-data text-xs">
+              {Effect.runSync(shortSha(parsed.sha256))}
+            </span>
+          </Detail>
+          <Detail label="Parser version">{parsed.parserVersion}</Detail>
+          <Detail label="Parsed at">
+            {Effect.runSync(dateTime(parsed.parsedAt))}
+          </Detail>
+          <Detail label="Stocks">
+            <span className="font-data">{parsed.stockCount}</span>
+          </Detail>
+        </>
+      )}
+      {state === "stale" && (
+        <Detail label="Stale because">
+          {causes.charAt(0).toUpperCase() + causes.slice(1)}
+        </Detail>
+      )}
+      {failure !== null && (
+        <>
+          <Detail label="Failure">{failure.message}</Detail>
+          <Detail label="Run">
+            <span className="font-data text-xs">{failure.run}</span>
+          </Detail>
+        </>
+      )}
+    </>
+  )
+}
+
 // The selected month's or day's detail, under its grid.
 function CellDetail({
   title,
   unit,
   name,
-  cell: { date, state, newestSha256, parsed, staleCauses, failure },
+  cell,
 }: {
   title: string
   unit: "month" | "day"
   name: string
-  cell: ParseCoverageMonth
+  cell: ParseCoverageCell
 }) {
-  const causes = staleCauses.map((cause) => STALE_CAUSE[cause]).join(", ")
   return (
     <section
       aria-label={`${title} ${unit} detail`}
@@ -84,47 +155,22 @@ function CellDetail({
     >
       <h4 className="text-[15px] leading-6 font-semibold">
         {name}{" "}
-        <span className="font-data text-secondary-text text-[13px] font-normal">
-          {date}
-        </span>{" "}
-        <span className="font-normal">{PARSE_COVERAGE_STATE[state].label}</span>
+        {cell.state !== "missing" && (
+          <>
+            <span className="font-data text-secondary-text text-[13px] font-normal">
+              {cell.date}
+            </span>{" "}
+          </>
+        )}
+        <span className="font-normal">
+          {PARSE_COVERAGE_STATE[cell.state].label}
+        </span>
       </h4>
       <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-1">
-        <Detail label="Newest version">
-          <span className="font-data text-xs">
-            {Effect.runSync(shortSha(newestSha256))}
-          </span>
-        </Detail>
-        {parsed === null ? (
-          <Detail label="Parsed holdings">No parsed holdings</Detail>
+        {cell.state === "missing" ? (
+          <MissingDetails {...cell} />
         ) : (
-          <>
-            <Detail label="Parsed from">
-              <span className="font-data text-xs">
-                {Effect.runSync(shortSha(parsed.sha256))}
-              </span>
-            </Detail>
-            <Detail label="Parser version">{parsed.parserVersion}</Detail>
-            <Detail label="Parsed at">
-              {Effect.runSync(dateTime(parsed.parsedAt))}
-            </Detail>
-            <Detail label="Stocks">
-              <span className="font-data">{parsed.stockCount}</span>
-            </Detail>
-          </>
-        )}
-        {state === "stale" && (
-          <Detail label="Stale because">
-            {causes.charAt(0).toUpperCase() + causes.slice(1)}
-          </Detail>
-        )}
-        {failure !== null && (
-          <>
-            <Detail label="Failure">{failure.message}</Detail>
-            <Detail label="Run">
-              <span className="font-data text-xs">{failure.run}</span>
-            </Detail>
-          </>
+          <HeldDetails {...cell} />
         )}
       </dl>
     </section>
@@ -143,8 +189,13 @@ export type ParseCoverageGridProps = { readonly title: string } & (
   | { readonly layout: "day"; readonly parseCoverage: DailyParseCoverage }
 )
 
-export function ParseCoverageLegend() {
-  return <MarkLegend styles={Object.values(PARSE_COVERAGE_STATE)} />
+const { missing: MISSING, ...HELD_STATES } = PARSE_COVERAGE_STATE
+
+// Missing is named only where the grids can have it: the KSEI archive's
+// can't.
+export function ParseCoverageLegend({ missing }: { missing: boolean }) {
+  const held = Object.values(HELD_STATES)
+  return <MarkLegend styles={missing ? [...held, MISSING] : held} />
 }
 
 /**
@@ -163,9 +214,11 @@ export function ParseCoverageGrid({
     title: heading ?? grid.title,
     label: `${grid.title} parse coverage`,
     empty: `No ${grid.title} report is archived yet.`,
-    mark: ({ state }: ParseCoverageMonth) => PARSE_COVERAGE_STATE[state],
-    describe: ({ date }: ParseCoverageMonth) => `(${date})`,
-    detail: (cell: ParseCoverageMonth, name: string) => (
+    mark: ({ state }: ParseCoverageCell) => PARSE_COVERAGE_STATE[state],
+    // The date its report bears.
+    describe: ({ date, state }: ParseCoverageCell) =>
+      state === "missing" ? "" : `(${date})`,
+    detail: (cell: ParseCoverageCell, name: string) => (
       <CellDetail
         title={grid.title}
         unit={grid.layout}
@@ -203,7 +256,7 @@ export function ParseCoverageCard({
 }) {
   return (
     <ArchiveCard title="Parse coverage" aside={null}>
-      <ParseCoverageLegend />
+      <ParseCoverageLegend missing={false} />
       <div className="@container">
         <div className="grid gap-6 @2xl:grid-cols-2">
           {grids.map((grid) => (

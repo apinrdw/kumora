@@ -6,8 +6,8 @@ import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 
 import { count } from "@/lib/format"
-import { dayStrip, monthStrip, type StripSlot } from "@/lib/coverage-strip"
-import type { ParseCoverageState } from "@/server/holdings/parse-coverage"
+import { dayStrip, monthStrip } from "@/lib/coverage-strip"
+import type { ParseCoverageCell } from "@/server/holdings/parse-coverage"
 
 import { Nothing } from "./archive-table"
 import {
@@ -15,64 +15,57 @@ import {
   type ParseCoverageGridProps,
 } from "./parse-coverage-card"
 
-// A full bar, a shorter one, an outlined one, a dashed one, and for a slot
-// with no report a low line.
+// A full bar, a shorter one, an outlined one, a dashed one and a low line.
 const BAR = {
   parsed: "h-5 bg-up/60",
   stale: "h-3 bg-warning/80",
   failed: "border-down h-5 border-2",
   "not-parsed": "border-strong h-5 border border-dashed",
-} as const satisfies Record<ParseCoverageState, string>
-const NOT_HELD = { label: "Not held", className: "bg-border h-1" } as const
+  missing: "bg-muted-foreground h-1",
+} as const satisfies Record<ParseCoverageCell["state"], string>
 
-const labelOf = ({ cell }: StripSlot) =>
-  cell === null ? NOT_HELD.label : PARSE_COVERAGE_STATE[cell.state].label
+const labelOf = ({ state }: ParseCoverageCell) =>
+  PARSE_COVERAGE_STATE[state].label
 
-const LABELS = [
-  ...Object.values(PARSE_COVERAGE_STATE).map(({ label }) => label),
-  NOT_HELD.label,
-]
+const LABELS = Object.values(PARSE_COVERAGE_STATE).map(({ label }) => label)
 
 // "Last 23 trading days: 22 parsed, 1 failed"
 const summaryOf = Effect.fnUntraced(function* (
-  slots: ReadonlyArray<StripSlot>,
+  cells: ReadonlyArray<ParseCoverageCell>,
   layout: ParseCoverageGridProps["layout"]
 ) {
   const counts = LABELS.flatMap((label) => {
-    const of = slots.filter((slot) => labelOf(slot) === label).length
+    const of = cells.filter((cell) => labelOf(cell) === label).length
     return of === 0 ? [] : [`${of} ${label.toLowerCase()}`]
   })
   const span =
     layout === "day"
-      ? yield* count(slots.length, "trading day", "trading days")
-      : yield* count(slots.length, "month", "months")
+      ? yield* count(cells.length, "trading day", "trading days")
+      : yield* count(cells.length, "month", "months")
   return `Last ${span}: ${counts.join(", ")}`
 })
 
-const slotsOf = (grid: ParseCoverageGridProps) =>
+const cellsOf = (grid: ParseCoverageGridProps) =>
   grid.layout === "day"
     ? dayStrip(grid.parseCoverage)
     : monthStrip(grid.parseCoverage)
 
 export function CoverageStrip({ grid }: { grid: ParseCoverageGridProps }) {
-  const slots = Effect.runSync(slotsOf(grid))
-  if (slots.length === 0) return <Nothing />
+  const cells = Effect.runSync(cellsOf(grid))
+  if (cells.length === 0) return <Nothing />
   return (
     <>
       <span aria-hidden className="inline-flex h-5 items-end gap-0.5">
-        {slots.map((slot) => (
+        {cells.map((cell) => (
           <span
-            key={slot.date}
-            title={`${slot.cell?.date ?? slot.date}: ${labelOf(slot)}`}
-            className={cn(
-              "w-[7px] rounded-[2px]",
-              slot.cell === null ? NOT_HELD.className : BAR[slot.cell.state]
-            )}
+            key={cell.date}
+            title={`${cell.date}: ${labelOf(cell)}`}
+            className={cn("w-[7px] rounded-[2px]", BAR[cell.state])}
           />
         ))}
       </span>
       <span className="sr-only">
-        {Effect.runSync(summaryOf(slots, grid.layout))}
+        {Effect.runSync(summaryOf(cells, grid.layout))}
       </span>
     </>
   )
