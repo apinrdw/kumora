@@ -337,6 +337,12 @@ test.describe("an admin's disclosure days", () => {
     await expect(
       card.getByRole("region", { name: "2023", exact: true })
     ).toContainText("1 of 182 days complete")
+    // Its cell is marked by its worst day, with its days complete.
+    await expect(july).toContainText("1/29")
+    await expect(july.locator("[data-state]")).toHaveAttribute(
+      "data-state",
+      "incomplete"
+    )
     // Its days open under its year.
     const days = card
       .getByRole("region", { name: "2023", exact: true })
@@ -532,8 +538,8 @@ test.describe("an admin's disclosure days", () => {
 
   for (const { width, height, perRow } of [
     { width: 1440, height: 900, perRow: 12 },
-    { width: 1024, height: 768, perRow: 6 },
-    { width: 390, height: 844, perRow: 3 },
+    { width: 1024, height: 768, perRow: 12 },
+    { width: 390, height: 844, perRow: 4 },
   ])
     test(`nothing scrolls sideways at ${width}px, with targets of 24px`, async ({
       page,
@@ -574,6 +580,10 @@ test.describe("an admin's disclosure days", () => {
       expect(across.size).toBe(perRow)
       expect(await left(/^January 2024:/)).toBe(january)
       expect(await left(/^July 2023:/)).toBe(await left(/^July 2024:/))
+      // Its name shows in the cell on a phone, else over the column.
+      await expect(
+        card.getByRole("button", { name: /^July 2023:/ }).getByText("Jul")
+      ).toBeVisible({ visible: perRow === 4 })
     })
 })
 
