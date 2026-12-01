@@ -119,7 +119,7 @@ const taskInputs = Effect.fnUntraced(function* (task: string) {
   return new Set(Object.keys(planned?.inputs ?? {}))
 })
 
-// Each file the tests read, with what reads it.
+// Each file the tests read, with the first thing found to read it.
 const filesRead = Effect.fnUntraced(function* (tests: ReadonlyArray<string>) {
   const fs = yield* FileSystem.FileSystem
   const root = yield* repoRoot
@@ -130,20 +130,23 @@ const filesRead = Effect.fnUntraced(function* (tests: ReadonlyArray<string>) {
       .map((name) => [name, "the root Vitest config"])
   )
   assert.isAbove(read.size, 0, "found the root Vitest config")
+  const note = (file: string, why: string) => {
+    if (!read.has(file)) read.set(file, why)
+  }
   for (const test of tests) {
     const modules = yield* importedModules(root, test)
     for (const [module, source] of modules) {
-      read.set(module, `imported by ${test}`)
+      note(module, module === test ? "a test" : `imported for ${test}`)
       for (const [, tool] of source.matchAll(spawned))
         if (scratchSpawns[module] !== tool)
           for (const file of tools[tool as string] ?? [])
-            if (!read.has(file)) read.set(file, `"${tool}" in ${module}`)
+            note(file, `"${tool}" in ${module}`)
     }
     // A module in scripts/lib resolves `../` from there, so only the test's
     // own reads by path are taken.
     for (const [, target] of (modules.get(test) ?? "").matchAll(repoRead))
       for (const file of yield* filesAt(root, target as string))
-        read.set(file, `opened by ${test}`)
+        note(file, `opened by ${test}`)
   }
   return read
 })
