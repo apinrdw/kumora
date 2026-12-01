@@ -2,7 +2,7 @@ import { describe, expect, it } from "@effect/vitest"
 import { BrokerCode, StockCode, WibDate } from "@workspace/relay"
 import { Effect } from "effect"
 
-import { CustodianId, HolderKey } from "@/domain/holdings"
+import { CustodianId, HolderKey, Month } from "@/domain/holdings"
 import { holderMapView } from "@/lib/holder-map"
 import { type Filter, shownNodes } from "@/lib/holder-map-filters"
 import type {
@@ -293,6 +293,76 @@ describe("legendOf", () => {
       expect(yield* legend(read({ offList: [left("TRUE", "LEFT")] }))).toEqual([
         "Off list",
       ])
+    })
+  )
+})
+
+describe("reported beneficial owners", () => {
+  const owner = (
+    holder: string,
+    via?: string
+  ): HolderMapRead["owners"][number] => ({
+    code: StockCode.make("TRUE"),
+    holder: HolderKey.make(holder),
+    name: holder,
+    direct: via === undefined,
+    through: via === undefined ? undefined : HolderKey.make(via),
+    route: via,
+    percentage: "1 %",
+  })
+  const OWNED = read({
+    ...STOCK,
+    custodians: [],
+    offList: [left("TRUE", "LEFT"), left("TRUE", "GONE")],
+    registerReport: {
+      period: Month.make("2026-10"),
+      day: WibDate.make("2026-11-10"),
+      url: "https://www.idx.id/x.pdf",
+    },
+    owners: [
+      owner("DIRECT"),
+      owner("VIA", "FOREIGN"),
+      owner("LOCAL"),
+      owner("LEFT"),
+    ],
+  })
+  const ALL = [
+    "LOCAL",
+    "MIXED",
+    "FOREIGN",
+    "UNKNOWN",
+    "GONE",
+    "LEFT",
+    "ASRI",
+    "BSDE",
+    "DIRECT",
+    "VIA",
+  ]
+
+  it.effect("are hidden by their entry, but for holders", () =>
+    Effect.gen(function* () {
+      expect((yield* shown(OWNED)).sort()).toEqual([...ALL].sort())
+      expect(yield* legend(OWNED)).toContain("Reported beneficial owner")
+      expect((yield* shown(OWNED, "owner")).sort()).toEqual(
+        ALL.filter((key) => key !== "DIRECT" && key !== "VIA").sort()
+      )
+    })
+  )
+
+  it.effect("go with the holder they hold through", () =>
+    Effect.gen(function* () {
+      const keys = yield* shown(OWNED, "1%")
+      expect(keys).toContain("DIRECT")
+      expect(keys).not.toContain("VIA")
+    })
+  )
+
+  it.effect("stay with the Off list hidden, until they are too", () =>
+    Effect.gen(function* () {
+      const keys = yield* shown(OWNED, "off list")
+      expect(keys).toContain("LEFT")
+      expect(keys).not.toContain("GONE")
+      expect(yield* shown(OWNED, "off list", "owner")).not.toContain("LEFT")
     })
   )
 })

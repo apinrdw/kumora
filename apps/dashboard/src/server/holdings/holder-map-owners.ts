@@ -83,33 +83,30 @@ const OwnerRow = Schema.Struct({
   percentage_thousandths: Schema.NullOr(Schema.Number),
 })
 
-// Whether a holder fits a route's name, which the report may cut short: its
-// name is the route's, as holders match, or starts with the route's words.
-const fits = Effect.fnUntraced(function* (
-  route: string,
-  words: ReadonlyArray<string>,
-  holder: Pick<HolderMapLink, "holder" | "name">
-) {
-  if ((yield* holderKey(route)) === holder.holder) return true
-  const name = yield* nameWords(holder.name)
-  return words.every((word, at) => name[at] === word)
-})
-
-// The one of the stock's holders that fits a route's name, if one alone
-// does.
+// The one of a stock's holders that fits a route's name, which the report may
+// cut short, if one alone does: its name is the route's, as holders match, or
+// starts with the route's words. Each holder's words are taken once: a stock
+// can have a day's holders at the cap, and its report a table's routes.
 //
 // Decision: a reported beneficial owner's link carries no stake
 // (apps/dashboard/docs/adr/0153-a-reported-beneficial-owners-link-carries-no-stake.md)
-const throughOf = Effect.fnUntraced(function* (
-  route: string,
+const routesOf = Effect.fnUntraced(function* (
   holders: ReadonlyArray<HolderMapLink>
 ) {
-  const words = yield* nameWords(route)
-  if (words.length === 0) return undefined
-  const [one, another] = yield* Effect.filter(holders, (holder) =>
-    fits(route, words, holder)
+  const named = yield* Effect.forEach(holders, ({ holder, name }) =>
+    Effect.map(nameWords(name), (words) => ({ holder, words }))
   )
-  return another === undefined ? one?.holder : undefined
+  return Effect.fnUntraced(function* (route: string) {
+    const words = yield* nameWords(route)
+    if (words.length === 0) return undefined
+    const key = yield* holderKey(route)
+    const [one, another] = named.filter(
+      (each) =>
+        each.holder === key ||
+        words.every((word, at) => each.words[at] === word)
+    )
+    return another === undefined ? one?.holder : undefined
+  })
 })
 
 // The report and its owners, of `OWNERS`' rows. `holders` are the stock's, in
@@ -127,6 +124,7 @@ export const ownersOf = Effect.fnUntraced(function* (
 ) {
   const [report] = yield* storedRows(ReportRow)(reportRows)
   const held = new Set(holders.map(({ holder }) => holder))
+  const throughOf = yield* routesOf(holders)
   const owners: Array<HolderMapOwner> = []
   for (const row of yield* storedRows(OwnerRow)(ownerRows)) {
     const key = row.holder_key
@@ -136,8 +134,7 @@ export const ownersOf = Effect.fnUntraced(function* (
         ? row.route
         : undefined
     const holder = held.has(key) ? key : (folded.get(key) ?? key)
-    const through =
-      route === undefined ? undefined : yield* throughOf(route, holders)
+    const through = route === undefined ? undefined : yield* throughOf(route)
     owners.push({
       code: row.stock_code,
       holder,

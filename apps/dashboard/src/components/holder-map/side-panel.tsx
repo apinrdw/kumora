@@ -1,6 +1,6 @@
 // The Holder map's side panel (spec apinrdw/kumora#733, apinrdw/kumora#790,
-// "Side panel"): the focus's two bands, each with its holder moves, its hop
-// beyond, the custodians drawn, a custodian focus's book, and its Off list: a
+// "Side panel"): the focus's two bands, each with its holder moves, a stock's
+// reported beneficial owners, its hop beyond, the custodians drawn, a custodian focus's book, and its Off list: a
 // row of every node the map draws but the focus.
 import { Link } from "@tanstack/react-router"
 import {
@@ -31,6 +31,7 @@ import type { HolderMapOffList } from "@/server/holdings/holder-map-schema"
 
 import { Band, BandTiles, periodLabel } from "./ladder"
 import { ShownMoveCell } from "./move-chip"
+import { Owners } from "./owners"
 import { usePanelPointing, usePoints } from "./pointing"
 import { RefocusLink } from "./refocus-link"
 
@@ -159,10 +160,17 @@ export function Panel({
                   nodes={nodes}
                 />
               ))}
-              <Beyond holdings={focus.beyond} focus={focus.kind} />
             </>
           )}
           {focus.kind === "custodian" && <Book book={focus.book} />}
+        </>
+      )}
+      <Owners section={focus.owners} nodes={nodes} />
+      {!empty && (
+        <>
+          {focus.kind !== "custodian" && (
+            <Beyond holdings={focus.beyond} focus={focus.kind} />
+          )}
           <Custodians custodians={focus.custodians} focus={focus.kind} />
         </>
       )}

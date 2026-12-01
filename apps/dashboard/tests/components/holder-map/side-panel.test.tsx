@@ -6,7 +6,7 @@ import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 
 import { HolderMapPage } from "@/components/holder-map/holder-map"
-import { CustodianId, HolderKey } from "@/domain/holdings"
+import { CustodianId, HolderKey, Month } from "@/domain/holdings"
 import { holderMapView } from "@/lib/holder-map"
 import type { Layout } from "@/lib/holder-map-layout"
 import type {
@@ -152,6 +152,40 @@ const custodian = viewOf({
   ],
   offList: [left("GONE", "ASRI")],
 })
+
+const owner = (
+  key: string,
+  more: Partial<HolderMapRead["owners"][number]> = {}
+): HolderMapRead["owners"][number] => ({
+  code: StockCode.make("TRUE"),
+  holder: HolderKey.make(key),
+  name: key,
+  direct: true,
+  through: undefined,
+  route: undefined,
+  percentage: "0,706 %",
+  ...more,
+})
+
+const ownedRead: Parameters<typeof viewOf>[0] = {
+  ...stockRead,
+  registerReport: {
+    period: Month.make("2026-10"),
+    day: WibDate.make("2026-11-10"),
+    url: "https://www.idx.id/StaticData/true.pdf",
+  },
+  owners: [
+    owner("MEITY", {
+      direct: false,
+      through: HolderKey.make(LONG),
+      route: "PT SUMBER KEMAKMURAN",
+      percentage: "41,096 %",
+    }),
+    owner("DJONI", { percentage: "6,95" }),
+    owner("MEITY"),
+    owner("GONE", { direct: false, route: "PT LAIN", percentage: undefined }),
+  ],
+}
 
 type View = typeof stock
 
@@ -354,6 +388,132 @@ describe("The side panel's ladder", () => {
       onMap("holder:FALLEN"),
       onMap("holder:MISSING"),
     ])
+  })
+})
+
+describe("The side panel's reported beneficial owners", () => {
+  const section = () => panel()?.querySelector('[aria-labelledby="owners"]')
+  const rows = () => [
+    ...(section()?.querySelectorAll(
+      'ul[aria-label="Reported beneficial owners"] > li'
+    ) ?? []),
+  ]
+
+  test("are listed each once, with a focus link and each row as printed", async () => {
+    await mount(viewOf(ownedRead))
+    expect(rows().map(textOf)).toEqual([
+      "MEITYThrough PT SUMBER KEMAKMURAN, which holds 41,096 %Directly: 0,706 %",
+      "DJONIDirectly: 6,95 %",
+      "GONEThrough PT LAIN: no readable percentage",
+    ])
+    expect(rows().map(hrefsOf)).toEqual([
+      ["/holder-map?holder=MEITY"],
+      ["/holder-map?holder=DJONI"],
+      ["/holder-map?holder=GONE"],
+    ])
+    expect(rows().map((row) => row.getAttribute("data-points"))).toEqual([
+      "holder:MEITY",
+      "holder:DJONI",
+      "holder:GONE",
+    ])
+  })
+
+  test("name the report's month and publish day, and link its PDF", async () => {
+    await mount(viewOf(ownedRead))
+    expect(textOf(section())).toContain(
+      "Oct 2026's register report, published 10 Nov 2026"
+    )
+    const link = section()?.querySelector('a[href^="https:"]')
+    expect(link?.getAttribute("href")).toBe(
+      "https://www.idx.id/StaticData/true.pdf"
+    )
+    expect(link?.getAttribute("rel")).toContain("noreferrer")
+  })
+
+  test("are drawn as the map draws them, and a holder's marked on its rung too", async () => {
+    await mount(viewOf(ownedRead))
+    const shapes = (el: Element | null | undefined) =>
+      [...(el?.querySelectorAll("polygon") ?? [])].map((dot) => [
+        dot.getAttribute("points")?.split(" ").length,
+        dot.hasAttribute("data-mark"),
+      ])
+    const alone = [[3, false]]
+    const marked = [
+      [4, false],
+      [3, true],
+    ]
+    expect(rows().map(shapes)).toEqual([alone, marked, marked])
+    expect(shapes(host.querySelector('[data-node="holder:MEITY"]'))).toEqual(
+      alone
+    )
+    expect(shapes(host.querySelector('[data-node="holder:DJONI"]'))).toEqual(
+      marked
+    )
+    expect(shapes(rung("5% and above", "DJONI"))).toEqual(marked)
+    expect(textOf(rung("5% and above", "DJONI"))).toContain(
+      "Reported beneficial owner · Local · Individual"
+    )
+    expect(textOf(rung("5% and above", "RISEN"))).not.toContain("beneficial")
+  })
+
+  test("change no tile, and no ladder's order", async () => {
+    await mount(stock)
+    const before = [tiles(), ladder("5% and above").length]
+    await mount(viewOf(ownedRead))
+    expect([tiles(), ladder("5% and above").length]).toEqual(before)
+  })
+
+  test("are listed for a stock with no holders", async () => {
+    await mount(viewOf({ ...ownedRead, links: [], hops: [], custodians: [] }))
+    expect(panel()?.textContent).toContain("No holders of TRUE")
+    expect(rows()).toHaveLength(3)
+  })
+
+  test("have no section with no report", async () => {
+    await mount(stock)
+    expect(section()).toBeNull()
+  })
+
+  test("are named in the legend, whose entry hides those that are no holder", async () => {
+    await mount(viewOf(ownedRead))
+    const entry = [...host.querySelectorAll('[role="checkbox"]')].find(
+      (each) => each.textContent === "Reported beneficial owner"
+    )
+    expect(entry?.querySelector("polygon")).not.toBeNull()
+    const node = (key: string) =>
+      host.querySelector(`[data-node="holder:${key}"]`)
+    expect(node("MEITY")).not.toBeNull()
+    await act(async () => (entry as HTMLElement).click())
+    expect(node("MEITY")).toBeNull()
+    expect(node("DJONI")).not.toBeNull()
+    expect(node("GONE")).not.toBeNull()
+  })
+
+  test("name no stake on the map, and dot their links", async () => {
+    await mount(viewOf(ownedRead))
+    expect(
+      host
+        .querySelector('[data-node="holder:MEITY"]')
+        ?.getAttribute("aria-label")
+    ).toBe(
+      "MEITY, Reported beneficial owner of TRUE, Through PT SUMBER KEMAKMURAN, which holds 41,096 %, Directly: 0,706 %"
+    )
+    const link = (id: string) => host.querySelector(`[data-link="${id}"]`)
+    const dots = link(`holder:MEITY->holder:${LONG}`)?.getAttribute(
+      "stroke-dasharray"
+    )
+    expect(dots).toBeTruthy()
+    expect(
+      link("holder:MEITY->stock:TRUE")?.getAttribute("stroke-dasharray")
+    ).toBe(dots)
+    expect(
+      link("stock:TRUE->holder:DJONI")?.hasAttribute("stroke-dasharray")
+    ).toBe(false)
+    expect(
+      host
+        .querySelector('[aria-roledescription="chart"]')
+        ?.getAttribute("aria-label")
+    ).toContain(", 1 reported beneficial owner with no stake on it. ")
   })
 })
 

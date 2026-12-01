@@ -11,6 +11,10 @@ import { holderMapView } from "@/lib/holder-map"
 import { BrokerTotalsDb } from "@/server/broker-totals/db"
 import type { Statement } from "@/server/d1"
 import { HoldingsDb } from "@/server/holdings/db"
+import {
+  MAX_OWNER_ROWS,
+  MAX_TEXT_LENGTH,
+} from "@/server/holdings/register-report"
 import { holderMapRead } from "@/server/holdings/holder-map"
 import { holderMapSearchList } from "@/server/holdings/holder-map-search-list"
 
@@ -350,6 +354,61 @@ describe("the Holder map's read of a hub", () => {
           STOCKS.length
         )
         assert.deepStrictEqual(over, [])
+        assert.isBelow(
+          retained,
+          HEAP_LIMIT_MIB,
+          `${retained.toFixed(1)} MiB retained`
+        )
+      }),
+    { timeout: 120_000 }
+  )
+
+  it.effect(
+    "focuses a stock of a day's holders and a register report at their caps, in 40 MiB",
+    () =>
+      Effect.gen(function* () {
+        // A report a month for 80 years, each at the table's cap: every row
+        // of the newest, and no other's.
+        const db = memoryHoldingsDb()
+        seedAbove5AtCap(db, [DAY], ["S0000"], ABOVE_5_DAY_ROWS)
+        db.database.exec(`WITH RECURSIVE n(at) AS (
+            SELECT 0 UNION ALL SELECT at + 1 FROM n WHERE at < 960
+          )
+          INSERT INTO register_report
+          SELECT 'report' || at, 'S0000',
+            strftime('%Y-%m', '${DAY}', '-' || at || ' months'), '${DAY}',
+            '2026-01-05T00:00:00.000Z', '/StaticData/x.pdf', 'sha', 1,
+            '2026-01-05T00:00:00.000Z'
+          FROM n`)
+        const row = db.database.prepare(
+          "INSERT INTO register_report_owner VALUES (?, ?, ?, ?, 0, ?, '1 %', 1000, 1)"
+        )
+        const wide = (text: string) => text.padEnd(MAX_TEXT_LENGTH, "X")
+        for (const report of ["report0", "report1"])
+          for (let no = 1; no <= MAX_OWNER_ROWS; no++)
+            row.run(
+              report,
+              no,
+              wide(`OWNER ${no} `),
+              `OWNER ${no}`,
+              wide(`HOLDER S0000 ${no} `)
+            )
+        const { over, layer } = budgeted(db)
+        const before = yield* retainedHeap
+        const start = performance.now()
+        const read = yield* holderMapRead({
+          focus: { kind: "stock", code: StockCode.make("S0000") },
+          day: undefined,
+        }).pipe(Effect.provide(layer))
+        const seconds = (performance.now() - start) / 1_000
+        const view = yield* holderMapView(read)
+        const retained = ((yield* retainedHeap) - before) / 2 ** 20
+        assert.strictEqual(read.registerReport?.period, "2026-01")
+        assert.strictEqual(read.links.length, ABOVE_5_DAY_ROWS)
+        assert.strictEqual(read.owners.length, MAX_OWNER_ROWS)
+        assert.strictEqual(view.focus?.owners?.owners.length, MAX_OWNER_ROWS)
+        assert.deepStrictEqual(over, [])
+        assert.isBelow(seconds, 10, `${seconds.toFixed(1)} s`)
         assert.isBelow(
           retained,
           HEAP_LIMIT_MIB,

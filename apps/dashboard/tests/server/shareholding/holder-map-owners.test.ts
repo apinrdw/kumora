@@ -8,6 +8,7 @@ import { Effect, Layer } from "effect"
 
 import { HolderKey, Month } from "@/domain/holdings"
 import { holderMapView } from "@/lib/holder-map"
+import { holderMapLayout, layoutInputOf } from "@/lib/holder-map-layout"
 import { ownerRowText } from "@/lib/holder-map-owners"
 import { holderMapRead } from "@/server/holdings/holder-map"
 import { above1ParseRuns } from "@/server/shareholding/above-1-parse"
@@ -346,6 +347,32 @@ describe("Holder map, reported beneficial owners", () => {
         ["Directly: no readable percentage"]
       )
     })
+  )
+
+  it.effect(
+    "lays an owner with no stake outside the rings, moving no holder",
+    () =>
+      Effect.gen(function* () {
+        const laidOut = Effect.fnUntraced(function* (focus: Focus) {
+          const { input } = yield* layoutInputOf(focus.graph)
+          return yield* holderMapLayout(input)
+        })
+        const focus = yield* focusOf(yield* aadi, "AADI")
+        const { positions, rings } = yield* laidOut(focus)
+        const meity = positions["holder:MEITY SUBIANTO"]
+        assert.isAbove(
+          Math.hypot(meity?.x ?? 0, meity?.y ?? 0),
+          Math.max(...rings.map(({ radius }) => radius))
+        )
+        const before = yield* laidOut(yield* focusOf(yield* parsed(), "AADI"))
+        assert.deepStrictEqual(rings, before.rings)
+        for (const { holders } of focus.bands)
+          for (const { holder } of holders)
+            assert.deepStrictEqual(
+              positions[`holder:${holder}`],
+              before.positions[`holder:${holder}`]
+            )
+      })
   )
 
   it.effect("reads no address", () =>

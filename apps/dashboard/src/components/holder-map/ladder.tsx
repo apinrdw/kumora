@@ -157,6 +157,7 @@ const absentText = Effect.fnUntraced(function* (
 const detailsOf = Effect.fnUntraced(function* (
   holder: BandHolder,
   focus: FocusKind,
+  owner: boolean,
   absent: string | undefined
 ) {
   // Never parted from its unit.
@@ -173,7 +174,13 @@ const detailsOf = Effect.fnUntraced(function* (
             : KSEI_TYPE_LABELS[holder.investorType],
           `in ${yield* count(holder.stocks ?? 1, "stock", "stocks")}`,
         ]
-  return [yield* crossingText(holder), ...about, held, absent]
+  return [
+    yield* crossingText(holder),
+    owner ? "Reported beneficial owner" : undefined,
+    ...about,
+    held,
+    absent,
+  ]
     .filter((each) => each !== undefined)
     .join(" · ")
 })
@@ -238,7 +245,9 @@ function Rung({
   const move = holder.crossing === undefined ? holder.move : undefined
   const absent = Effect.runSync(absentText(holder, day))
   const value = Effect.runSync(valueText(holder))
-  const details = Effect.runSync(detailsOf(holder, focus, absent))
+  const details = Effect.runSync(
+    detailsOf(holder, focus, node?.owner !== undefined, absent)
+  )
   return (
     <li
       {...points}
