@@ -218,26 +218,64 @@ const RegisterReport = Schema.Struct({
   path: Schema.String,
   objectKey: Schema.String,
 })
+export type RegisterReport = typeof RegisterReport.Type
 
-// Every stored main attachment of a disclosure titled as a register report,
-// corrections included, published from day `from` to `through`, in publish
-// order. IDX listed ~1,100 in November 2026, so a caller reads a month or so
-// at a time.
-export const registerReports = Effect.fnUntraced(function* (
-  from: WibDate,
-  through: WibDate
-) {
-  return yield* queryRows(RegisterReport, {
+// A version whose title isn't a register report's, but may be one's: it
+// names a registration, as `Laporan Bulanan Registrasi Pemilik Efek periode
+// September 2026`, or the other use of the same IDX form, `Perubahan Struktur
+// Pemegang Saham`. IDX listed 41 from April to November 2026. LIKE takes no
+// index, so this reads every version of the days: ~12,000 a month.
+const MAY_BE_REGISTER_REPORT =
+  "language = 'id' " +
+  "AND (title LIKE '%registrasi%' OR title LIKE '%LBRE%' " +
+  "OR title LIKE 'Perubahan Struktur Pemegang Saham%') " +
+  `AND NOT (${IS_REGISTER_REPORT})`
+
+const mainAttachments = (where: string, params: ReadonlyArray<SqlValue>) =>
+  queryRows(RegisterReport, {
     sql:
       "SELECT v.disclosure_key AS disclosure, v.day AS day, " +
       "stock_code AS stockCode, title, path, a.object_key AS objectKey " +
       "FROM disclosure_version AS v JOIN disclosure_attachment AS a " +
       "ON a.disclosure_key = v.disclosure_key " +
-      `WHERE ${IS_REGISTER_REPORT} AND v.day BETWEEN ? AND ? ` +
+      `WHERE ${where} ` +
       "AND a.is_main = 1 AND a.stored_at IS NOT NULL " +
       "ORDER BY v.day, v.disclosure_key, path",
-    params: [from, through],
+    params,
   })
+
+// Every stored main attachment of a disclosure titled as a register report,
+// corrections included, published from day `from` to `through`, in publish
+// order. IDX listed ~1,100 in November 2026, so a caller reads a month or so
+// at a time.
+export const registerReports = (from: WibDate, through: WibDate) =>
+  mainAttachments(`${IS_REGISTER_REPORT} AND v.day BETWEEN ? AND ?`, [
+    from,
+    through,
+  ])
+
+// The same of the disclosures that may be register reports under another
+// title: only the file's own heading says.
+export const otherTitledReports = (from: WibDate, through: WibDate) =>
+  mainAttachments(`${MAY_BE_REGISTER_REPORT} AND v.day BETWEEN ? AND ?`, [
+    from,
+    through,
+  ])
+
+// The stored main attachments of `disclosures`, whatever their titles, in
+// publish order.
+export const mainAttachmentsOf = (disclosures: ReadonlyArray<DisclosureKey>) =>
+  mainAttachments(
+    "v.disclosure_key IN (SELECT value FROM json_each(?)) " +
+      "AND language = 'id'",
+    [JSON.stringify(disclosures)]
+  )
+
+// Whether `title` is a register report's, as IS_REGISTER_REPORT says it.
+export const isRegisterReportTitle = Effect.fnUntraced(function* (
+  title: string
+) {
+  return title.startsWith("Laporan Bulanan Registrasi Pemegang Efek")
 })
 
 // How many versions of `day` `run` indexed, in either language: read from

@@ -3,12 +3,13 @@
 // run, one a day of each, named after its scheduled date (UTC), unless one
 // of that kind is still in progress.
 // One cron starts all four kinds, not a cron each, and each kind
-// starts whether the others did or not: they read only R2 and HoldingsDb and
-// write different tables, so none waits on another. The above-5% parse run
+// starts whether the others did or not: they read only R2, ArchiveDb and
+// HoldingsDb and write different tables, so none waits on another. The above-5% parse run
 // reads the investor-type holdings' listed shares as they stand when it
 // parses a day. See apinrdw/kumora#397, #473 and #673.
 import { Effect, Result } from "effect"
 
+import { scheduledRegisterReportRun } from "../register-reports/runs.ts"
 import { above1ParseRuns } from "./above-1-parse.ts"
 import { above5ParseRuns } from "./above-5-parse.ts"
 import { classificationParseRuns } from "./classification-parse.ts"
@@ -23,6 +24,7 @@ export const scheduledParseRuns = Effect.fnUntraced(function* (
       investorTypeParseRuns.scheduled(scheduledTime),
       above1ParseRuns.scheduled(scheduledTime),
       above5ParseRuns.scheduled(scheduledTime),
+      scheduledRegisterReportRun(scheduledTime),
     ],
     { concurrency: "unbounded", mode: "result" }
   )

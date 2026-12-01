@@ -14,6 +14,7 @@ export { DisclosureArchive } from "./server/disclosures/workflow.ts"
 export { KseiArchive } from "./server/ksei/workflow.ts"
 export { KseiParse } from "./server/ksei/parse-workflow.ts"
 export { ProfileSnapshot } from "./server/profile-snapshots/workflow.ts"
+export { RegisterReportParse } from "./server/register-reports/workflow.ts"
 export {
   Above1Parse,
   Above5Parse,

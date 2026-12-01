@@ -390,7 +390,7 @@ The Indonesian or the English text of a disclosure, with the attachments IDX lis
 _Avoid_: Translation, listing, edition
 
 **Register report**:
-A disclosure a company files each month of who holds its securities, which IDX titles "Laporan Bulanan Registrasi Pemegang Efek" (LBRE), or a correction of one, a disclosure of its own.
+A disclosure a company files each month of who holds its securities, which IDX titles "Laporan Bulanan Registrasi Pemegang Efek" (LBRE), or a correction of one, a disclosure of its own. It reports one month, its **period**, and from April 2026 on ends in a table of the company's beneficial owners. One filed under another title is a register report when its file is headed as one.
 _Avoid_: LBRE in text, monthly report; report, which is a file of the shareholding or KSEI archive
 
 **Disclosure archive**:
@@ -450,7 +450,7 @@ A KSEI archive run an admin starts that also looks for KSEI reports older than K
 _Avoid_: History run, full sync
 
 **Run**:
-One pass of an archive (an archive run, a KSEI archive run or a disclosure run) or one parse run (a classification parse run, an investor-type parse run, an above-1% parse run, an above-5% parse run or a KSEI parse run), or one profile snapshot run. What they share (a run id, its outcome, one run of each in progress at a time) is said of a run. Every run is recorded in ArchiveDb, and starting one claims it there: of two starts of one kind at once, one starts the run and the other is refused.
+One pass of an archive (an archive run, a KSEI archive run or a disclosure run) or one parse run (a classification parse run, an investor-type parse run, an above-1% parse run, an above-5% parse run, a register-report parse run or a KSEI parse run), or one profile snapshot run. What they share (a run id, its outcome, one run of each in progress at a time) is said of a run. Every run is recorded in ArchiveDb, and starting one claims it there: of two starts of one kind at once, one starts the run and the other is refused.
 _Avoid_: Archive run for both, which is IDX's; job
 
 ### Holdings
@@ -502,6 +502,10 @@ _Avoid_: Archive run; holder parse run
 **Above-5% parse run**:
 The same pass for holders-above-5% reports, parsed into above-5% holders, one trading day per report rather than one month, on its own schedule and in its own progress. It ends **complete**, **partial** or **failed** as a classification parse run does.
 _Avoid_: Daily parse run; archive run
+
+**Register-report parse run**:
+One pass that reads each register report in the disclosure archive that the parser's version hasn't read, newest first, into its beneficial owners. The schedule starts one each day with the other parse runs. A report that can't be read fails alone, keeps its earlier rows and is read again only by a new parser version. It ends **complete**, **partial** (some reports failed, or their stores couldn't be reached) or **failed**.
+_Avoid_: Disclosure run, which stores disclosures; LBRE run
 
 **KSEI parse run**:
 One pass that parses each Securities holdings report in the KSEI archive whose newest version, or the parser's version, hasn't been parsed into KSEI holdings, from November 2018 on. The schedule starts one each day, an hour after the KSEI archive run, and an admin can start one when no KSEI parse run is in progress. A report that doesn't read exactly as expected is rejected whole and keeps the month's earlier holdings. It ends **complete**, **partial** (some months could not be parsed and wait for the next run) or **failed**.
@@ -582,6 +586,10 @@ _Avoid_: Account (that is a person's identity on the dashboard), sub-account
 **Controller**:
 A ≥1% holder IDX marks as a listed company's controller, or as an affiliate of the controller, from the company's own monthly report for the month before. Marked from Oct 2026 on.
 _Avoid_: Owner, insider, majority holder
+
+**Beneficial owner**:
+An individual controller a company names in its register report's table, with the holder it holds the stock through when it doesn't hold it directly. It is what the company reports, never a holding: an indirect row's percentage is the holder's it goes through. A row may name no single person, such as the public, a family, the state or a company. Every public text says "reported beneficial owner".
+_Avoid_: Controller, which is IDX's mark on a ≥1% holder; ultimate owner, UBO, holder
 
 **Holding composition**:
 The stock page's chart of the stock's KSEI holdings, one column per month from its first period end to its last, with a month KSEI has no data for marked: local against foreign, or one origin's KSEI investor types. Every share is of the whole origin, even with some types hidden. Its local/foreign split can differ from Shareholders composition's, which is IDX's.

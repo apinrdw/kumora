@@ -57,8 +57,9 @@ const DOTTED_DEGREES: ReadonlySet<string> = new Set([
 // depositary-receipt account at BNY Mellon, `THE BANK OF NEW YORK MELLON DR`,
 // and dropping it merges that with BNY Mellon's own holding in the same
 // month (apinrdw/kumora#478).
-// Both parsers store it, so a change here bumps ABOVE_1_PARSER_VERSION and
-// ABOVE_5_PARSER_VERSION.
+// Every parser stores it, so a change here bumps ABOVE_1_PARSER_VERSION,
+// ABOVE_5_PARSER_VERSION and REGISTER_REPORT_PARSER_VERSION
+// (../register-reports/store.ts).
 //
 // Decision: the Holder map matches holders across stocks and reports by
 // holder key (apps/dashboard/docs/adr/0143-holder-map-matches-holders-across-stocks-and-reports-by-holder-key.md)

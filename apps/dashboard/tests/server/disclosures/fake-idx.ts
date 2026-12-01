@@ -26,7 +26,7 @@ export interface Reply {
 }
 
 interface FakeFile {
-  readonly body: string
+  readonly body: string | Uint8Array<ArrayBuffer>
   // Answered instead of the file, when set.
   readonly status?: number
 }

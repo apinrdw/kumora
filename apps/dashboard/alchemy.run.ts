@@ -285,6 +285,13 @@ export const Website = Cloudflare.Website.Vite(
         ABOVE_5_PARSE: Cloudflare.Workflow<RunParams>("Above5Parse", {
           className: "Above5Parse",
         }),
+        // The register-report parse run, which parses the disclosure archive's
+        // register reports into HoldingsDb, on every stage like the other
+        // parse runs.
+        REGISTER_REPORT_PARSE: Cloudflare.Workflow<RunParams>(
+          "RegisterReportParse",
+          { className: "RegisterReportParse" }
+        ),
         // The weekly profile snapshot run, which keeps each company's board,
         // shareholder and subsidiary lists in ArchiveDb, on every stage like
         // the archive runs.
