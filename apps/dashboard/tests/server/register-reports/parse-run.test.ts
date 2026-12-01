@@ -737,6 +737,51 @@ describe("a report the run can't parse", () => {
     })
   )
 
+  it.effect("is one under another title only when it was parsed before", () =>
+    Effect.gen(function* () {
+      const w = reportsWorld()
+      const title = "Perubahan Struktur Pemegang Saham"
+      w.publish(reportOf("BBCA", { title }), fixture("bbca-2026-04"))
+      w.publish(reportOf("BYAN", { title }), "<!DOCTYPE html>")
+      yield* w.archive()
+      assert.deepInclude(yield* w.parse, {
+        reportsParsed: 1,
+        reportsPassed: 1,
+        reportsFailed: 0,
+      })
+      const held = w.owners("BBCA")
+      const reads = {
+        stock_code: "BBCA",
+        outcome: "failed",
+        period: null,
+        message: "The disclosure archive has no such file",
+      }
+      for (const key of w.bucket.objects.keys())
+        if (key.endsWith("bbca.pdf")) w.bucket.objects.delete(key)
+
+      // And again: a failure that kept the rows still does.
+      for (const _ of [1, 2]) {
+        w.bumpParser()
+        const result = yield* w.parse
+
+        assert.deepInclude(result, {
+          outcome: "partial",
+          reportsPassed: 1,
+          reportsFailed: 1,
+        })
+        assert.deepStrictEqual(
+          result.failures.map(({ stockCode, message }) => [stockCode, message]),
+          [["BBCA", "The disclosure archive has no such file"]]
+        )
+        assert.deepStrictEqual(w.owners("BBCA"), held)
+        assert.deepInclude(
+          w.reads().map((row) => ({ ...row })),
+          reads
+        )
+      }
+    })
+  )
+
   it.effect("is one too large, not a PDF, or of no stock", () =>
     Effect.gen(function* () {
       const w = reportsWorld()
