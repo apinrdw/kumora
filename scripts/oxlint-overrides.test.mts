@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, Schema } from "effect"
+import { Effect } from "effect"
 import { TestConsole } from "effect/testing"
 
 import config from "../vite.config.ts"
@@ -66,7 +66,7 @@ describe("checkOxlintOverrides", () => {
         },
       ])
       assert.deepStrictEqual(findings, [
-        'overrides[0] (scripts/**): no-restricted-imports drops "zod"',
+        'overrides[0] (scripts/**): no-restricted-imports drops {"name":"zod"}',
       ])
     })
   )
@@ -80,7 +80,7 @@ describe("checkOxlintOverrides", () => {
         },
       ])
       assert.deepStrictEqual(findings, [
-        'overrides[0] (scripts/**): no-restricted-imports drops "group ["**/repos/**","repos/**"]"',
+        'overrides[0] (scripts/**): no-restricted-imports drops {"group":["**/repos/**","repos/**"]}',
       ])
     })
   )
@@ -103,7 +103,7 @@ describe("checkOxlintOverrides", () => {
         },
       ])
       assert.deepStrictEqual(findings, [
-        'overrides[1] (scripts/a.mts): no-restricted-imports drops "regex ^(node:)?fs(/.*)?$"',
+        'overrides[1] (scripts/a.mts): no-restricted-imports drops {"regex":"^(node:)?fs(/.*)?$"}',
       ])
     })
   )
@@ -114,9 +114,9 @@ describe("checkOxlintOverrides", () => {
         { files: ["scripts/**"], rules: { "no-restricted-imports": "off" } },
       ])
       assert.deepStrictEqual(findings, [
-        'overrides[0] (scripts/**): no-restricted-imports drops "cloudflare:workers"',
-        'overrides[0] (scripts/**): no-restricted-imports drops "zod"',
-        'overrides[0] (scripts/**): no-restricted-imports drops "group ["**/repos/**","repos/**"]"',
+        'overrides[0] (scripts/**): no-restricted-imports drops {"name":"cloudflare:workers"}',
+        'overrides[0] (scripts/**): no-restricted-imports drops {"name":"zod"}',
+        'overrides[0] (scripts/**): no-restricted-imports drops {"group":["**/repos/**","repos/**"]}',
       ])
     })
   )
@@ -131,7 +131,7 @@ describe("checkOxlintOverrides", () => {
         { files: ["packages/server/src/**"], rules: withoutWorkers },
       ])
       assert.deepStrictEqual(findings, [
-        'overrides[1] (packages/server/src/**): no-restricted-imports drops "cloudflare:workers"',
+        'overrides[1] (packages/server/src/**): no-restricted-imports drops {"name":"cloudflare:workers"}',
       ])
     })
   )
@@ -165,11 +165,11 @@ describe("checkOxlintOverrides", () => {
           },
         ])
         assert.deepStrictEqual(findings, [
-          'overrides[1] (apps/web/src/routes/**): kumora/restricted-syntax drops "B"',
-          'overrides[2] (apps/web/src/x.ts): kumora/restricted-syntax drops "ThrowStatement"',
-          'overrides[3] (apps/web/src/y.ts): kumora/restricted-syntax drops "ThrowStatement"',
-          'overrides[3] (apps/web/src/y.ts): kumora/restricted-syntax drops "A"',
-          'overrides[3] (apps/web/src/y.ts): kumora/restricted-syntax drops "B"',
+          'overrides[1] (apps/web/src/routes/**): kumora/restricted-syntax drops {"selector":"B"}',
+          'overrides[2] (apps/web/src/x.ts): kumora/restricted-syntax drops {"selector":"ThrowStatement"}',
+          'overrides[3] (apps/web/src/y.ts): kumora/restricted-syntax drops {"selector":"ThrowStatement"}',
+          'overrides[3] (apps/web/src/y.ts): kumora/restricted-syntax drops {"selector":"A"}',
+          'overrides[3] (apps/web/src/y.ts): kumora/restricted-syntax drops {"selector":"B"}',
         ])
       })
   )
@@ -191,7 +191,7 @@ describe("checkOxlintOverrides", () => {
         { files: ["scripts/a.mts"], rules: properties("exit") },
       ])
       assert.deepStrictEqual(findings, [
-        'overrides[2] (scripts/a.mts): no-restricted-properties drops "process.env"',
+        'overrides[2] (scripts/a.mts): no-restricted-properties drops {"object":"process","property":"env"}',
       ])
     })
   )
@@ -214,7 +214,7 @@ describe("checkOxlintOverrides", () => {
       )
       if (!(error instanceof CheckFailed)) return assert.fail(String(error))
       assert.deepStrictEqual(error.findings, [
-        'overrides[0] (scripts/**): no-restricted-globals drops "Promise"',
+        'overrides[0] (scripts/**): no-restricted-globals drops {"name":"Promise"}',
       ])
     })
   )
@@ -226,17 +226,102 @@ describe("checkOxlintOverrides", () => {
     })
   )
 
-  it.effect("fails on an entry it cannot name", () =>
+  it.effect("fails on a ban an override narrows", () =>
     Effect.gen(function* () {
-      const error = yield* Effect.flip(
-        check([
-          {
-            files: ["scripts/**"],
-            rules: { "no-restricted-properties": ["error", { property: "a" }] },
+      const narrowed = { ...rootPaths[1], importNames: ["z"] }
+      const findings = yield* findingsOf([
+        {
+          files: ["scripts/**"],
+          rules: {
+            "no-restricted-imports": imports(
+              [rootPaths[0], narrowed],
+              rootPatterns
+            ),
           },
-        ])
-      )
-      assert.instanceOf(error, Schema.SchemaError)
+        },
+      ])
+      assert.deepStrictEqual(findings, [
+        'overrides[0] (scripts/**): no-restricted-imports drops {"name":"zod"}',
+      ])
+    })
+  )
+
+  it.effect("fails naming a ban listed beside paths, or as a string", () =>
+    Effect.gen(function* () {
+      const findings = yield* findingsOf([
+        {
+          files: ["scripts/**"],
+          rules: {
+            "no-restricted-imports": [
+              ...imports(rootPaths, rootPatterns),
+              { name: "fs" },
+              "os",
+            ],
+          },
+        },
+        {
+          files: ["scripts/a.mts"],
+          rules: { "no-restricted-imports": imports(rootPaths, rootPatterns) },
+        },
+      ])
+      assert.deepStrictEqual(findings, [
+        'overrides[1] (scripts/a.mts): no-restricted-imports drops {"name":"fs"}',
+        'overrides[1] (scripts/a.mts): no-restricted-imports drops "os"',
+      ])
+    })
+  )
+
+  it.effect(
+    "passes a ban restated in another key order, or at severity 2",
+    () =>
+      check([
+        {
+          files: ["scripts/**"],
+          rules: {
+            "no-restricted-properties": [
+              "error",
+              { object: "a", property: "b" },
+            ],
+          },
+        },
+        {
+          files: ["scripts/a.mts"],
+          rules: {
+            "no-restricted-properties": [2, { property: "b", object: "a" }],
+          },
+        },
+      ])
+  )
+
+  it.effect("fails on a rule turned off by number", () =>
+    Effect.gen(function* () {
+      const findings = yield* findingsOf([
+        {
+          files: ["scripts/**"],
+          rules: {
+            "no-restricted-imports": [
+              0,
+              ...imports(rootPaths, rootPatterns).slice(1),
+            ],
+          },
+        },
+      ])
+      assert.lengthOf(findings, 3)
+    })
+  )
+
+  it.effect("fails naming a ban on a property of any object", () =>
+    Effect.gen(function* () {
+      const property = (name: string) => ({
+        "no-restricted-properties": ["error", { property: name }],
+      })
+      const findings = yield* findingsOf([
+        { files: ["scripts/**"], rules: property("a") },
+        { files: ["scripts/b.mts"], rules: property("b") },
+      ])
+      assert.deepStrictEqual(findings, [
+        'overrides[1] (scripts/b.mts): no-restricted-properties drops {"property":"a"}',
+      ])
     })
   )
 

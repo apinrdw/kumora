@@ -1,6 +1,6 @@
 # Deploy runbook
 
-The one-time and yearly steps a human does for the Alchemy deploys. Agents skip this file. The code side is in `packages/deploy` and `.github/workflows/teardown-preview.yml`; the stage names are defined in `packages/deploy/GLOSSARY.md`.
+The one-time and yearly steps a human does for the Alchemy deploys. Agents skip this file, but for "To release" under "Staging as the release gate" when the owner asks for a Release. The code side is in `packages/deploy` and `.github/workflows/teardown-preview.yml`; the stage names are defined in `packages/deploy/GLOSSARY.md`.
 
 Run `scripts/deploy-setup.sh` to be walked through every ⬜ step below, in order: the Google client, the Infisical values, the Cloudflare token permissions, then the Production and Staging deploys with their checks. It writes no secret to a file; it only keeps the Infisical project ID in `.env` and checks the values exist without printing them.
 
