@@ -311,18 +311,21 @@ const walkedDays = Effect.fnUntraced(function* (
   return days
 })
 
-// What of the run's budget the recent days leave, and the days older than
+// How many attachments of the run's recent days wait, and the days older than
 // them that aren't complete, in the order the run takes them up: those begun,
 // then those it walks back to.
 const backfill = Effect.fnUntraced(function* (recent: ReadonlyArray<WibDate>) {
   const before = recent.at(-1) ?? FIRST_DISCLOSURE_DAY
   const rows = yield* listedDays(FIRST_DISCLOSURE_DAY)
-  const budget = FILES_PER_RUN - (yield* waitingCount(recent))
+  const recentWaiting = yield* waitingCount(recent)
   const begun = yield* begunDays(
     rows.filter((row) => row.day < before && row.complete_at === null),
-    budget
+    FILES_PER_RUN - recentWaiting
   )
-  return { budget, days: [...begun, ...(yield* walkedDays(rows, before))] }
+  return {
+    recentWaiting,
+    days: [...begun, ...(yield* walkedDays(rows, before))],
+  }
 })
 
 // Of `days`, each older than the run's recent days, those now complete:
@@ -595,7 +598,7 @@ export const disclosureRun = Effect.fn("disclosureRun")(function* (
   // Decision: each disclosure run backfills the newest incomplete days with its leftover budget
   // (apps/dashboard/docs/adr/0142-disclosure-runs-backfill-the-newest-incomplete-days.md)
   const older = yield* steps.do("backfill", backfill(days))
-  let budget = older.budget
+  let budget = FILES_PER_RUN - older.recentWaiting
   for (const { day, listed, waiting } of older.days) {
     if (budget <= 0) break
     const taken = listed ? waiting : yield* listOlder(day)
