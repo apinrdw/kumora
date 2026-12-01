@@ -73,7 +73,7 @@ const judgeLatest = <
 
 // `result` as an admin page shows it, judged against its Workflow instance's
 // status, which only a record that still says running needs.
-const judged = <RunRecord extends RunBase>(result: RunRecord) =>
+export const judged = <RunRecord extends RunBase>(result: RunRecord) =>
   Effect.gen(function* () {
     const instance =
       result.outcome === "running"
@@ -163,7 +163,8 @@ export const lastRunsRead = <
 // Rows read at a time while looking for the newest run a reader takes: the
 // newest, and the one before should the newest be passed over. Each row
 // holds a whole record, and a page rides in the admin page's batch with
-// every other kind's.
+// every other kind's. lastKseiDeepBackfills (../ksei/runs.ts) needs at least
+// two.
 // Decision: ArchiveDb is the source of truth for runs
 // (apps/dashboard/docs/adr/0128-archivedb-is-the-source-of-truth-for-runs.md)
 const PAGE_ROWS = 2

@@ -2,7 +2,7 @@
 // Spec apinrdw/kumora#824, "Missed runs".
 import { Effect } from "effect"
 
-import { nextRunOf, previousRunOf } from "../archive/schedule.ts"
+import { nextRunOf, previousRunOf } from "./schedule.ts"
 
 // How long after its time a cron's run may still start. Cloudflare can fire a
 // cron late, and a sector run is recorded only at its end.
@@ -26,7 +26,7 @@ export interface MissedRunTimes {
 /**
  * The run `cron` missed, judged at `now` by its job's last run: none when the
  * last run started at or after the cron's time, or was in progress then, when
- * scheduledRun (../archive/runs.ts) skips the start. A job runs once at a
+ * scheduledRun (./runs.ts) skips the start. A job runs once at a
  * time, so a run in progress then, with none since, is the last one. A run
  * that died unrecorded may have been in progress at the first cron time after
  * its start, so no run is missed there; at a later one it is.

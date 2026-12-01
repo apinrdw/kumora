@@ -1,9 +1,9 @@
-// Missed runs (GLOSSARY.md), judged from a job's last run. The status's own
-// judging of each job is ./archive-status.test.ts's.
+// Missed runs (GLOSSARY.md), judged from a job's last run. Each
+// archive's status judges its own jobs in its archive-status.test.ts.
 import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 
-import { type LastRun, missedRun } from "@/server/shareholding/missed-runs"
+import { type LastRun, missedRun } from "@/server/archive/missed-runs"
 import { ARCHIVE_CRON, PARSE_CRON } from "@/server/shareholding/schedule"
 
 const missed = (cron: string, last: LastRun | null, now: string) =>
