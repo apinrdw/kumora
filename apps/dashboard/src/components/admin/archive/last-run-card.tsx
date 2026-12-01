@@ -21,7 +21,7 @@ import {
 } from "@/components/account/account-section"
 import { KButton, type KButtonVariant, KDialog } from "@/components/k"
 import { dateTime, duration } from "@/lib/format"
-import type { RunBase } from "@/server/archive/run"
+import type { RunBase, RunId } from "@/server/archive/run"
 import type { RunView } from "@/server/archive/run-view"
 
 import {
@@ -49,24 +49,29 @@ interface RunConfirm {
  * words it: a run is in progress, or the archive's runs are still being
  * copied into ArchiveDb. With `confirm`, it asks first. `note` says beside
  * it that a run is in progress; a second button beside the first leaves it
- * to the first.
+ * to the first. With `keepsFocus`, the run that starts doesn't take the focus.
  */
 export function RunArchiveButton({
   inProgress,
   start,
+  onStarted,
   icon = IconPlayerPlay,
   variant = "primary",
   confirm,
   note = true,
+  keepsFocus = false,
   className,
   children,
 }: {
   inProgress: boolean
-  start: () => Promise<{ readonly id: string }>
+  start: () => Promise<{ readonly id: RunId }>
+  // Told the run's id before the page's data reloads.
+  onStarted?: (id: RunId) => void
   icon?: TablerIcon
   variant?: KButtonVariant
   confirm?: RunConfirm
   note?: boolean
+  keepsFocus?: boolean
   className?: string
   children: ReactNode
 }) {
@@ -74,7 +79,11 @@ export function RunArchiveButton({
   const [asking, setAsking] = useState(false)
   const { pending, outcome, run } = useAccountAction()
   const started: Effect.Effect<Outcome> = Effect.map(
-    Effect.exit(loadServerFn(start)),
+    Effect.exit(
+      Effect.tap(loadServerFn(start), ({ id }) =>
+        Effect.sync(() => onStarted?.(id))
+      )
+    ),
     (exit) =>
       Exit.match(exit, {
         onSuccess: ({ id }) => ({ _tag: "Done", message: `Started ${id}.` }),
@@ -100,13 +109,9 @@ export function RunArchiveButton({
         <KButton
           icon={icon}
           variant={variant}
-          className={cn(
-            "data-disabled:pointer-events-none data-disabled:opacity-50",
-            className
-          )}
+          className={className}
           disabled={!hydrated || inProgress}
-          // A run that starts doesn't take the focus.
-          focusableWhenDisabled={hydrated}
+          focusableWhenDisabled={keepsFocus && hydrated}
           loading={pending}
           title={inProgress ? RUN_IN_PROGRESS : undefined}
           onClick={() =>

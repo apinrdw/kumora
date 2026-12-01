@@ -62,7 +62,6 @@ export function RetryButton({
       aria-busy={pending || undefined}
       title={inProgress ? RUN_IN_PROGRESS : undefined}
       className={cn(
-        "data-disabled:pointer-events-none data-disabled:opacity-50",
         pending &&
           "cursor-progress opacity-50 motion-safe:[&_svg]:animate-spin",
         className

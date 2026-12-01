@@ -58,6 +58,8 @@ function DisclosuresPage() {
   const { coverage, now, recentDays, recentRuns, status, unavailable } =
     useLivePage(Route.useLoaderData(), {
       inProgress: ({ status: { runs } }) => runs.running !== null,
+      unrecorded: (page) =>
+        page.recentRuns.some(({ outcome }) => outcome === "running"),
       // Only Production has a schedule.
       nextRun: ({ status: { schedule } }) =>
         schedule === null ? undefined : nextDisclosureRun,

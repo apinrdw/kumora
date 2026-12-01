@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 import { WibDate } from "@workspace/relay"
-import { describe, expect, test, vi } from "vitest"
+import { act } from "react"
+import { createRoot } from "react-dom/client"
+import { describe, expect, onTestFinished, test, vi } from "vitest"
 
 import { DisclosureStatusLine } from "@/components/admin/disclosures/status"
 import type {
@@ -9,12 +11,15 @@ import type {
 } from "@/server/disclosures/disclosure-status"
 import { DisclosureKey } from "@/server/disclosures/key"
 
-import { renderAt } from "../../../support/render-at.tsx"
+import { mountAt, renderAt } from "../../../support/render-at.tsx"
 
 // The server function, which a browser calls over HTTP.
 vi.mock("@/server/admin/disclosures.functions", () => ({
   runDisclosuresNowFn: () => Promise.resolve({ id: "admin-1" }),
 }))
+
+// React's `act` warns outside a test environment that declares itself.
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 
 const NOW = "2026-12-01T09:31:00.000Z"
 
@@ -219,4 +224,22 @@ describe("the Disclosure status", () => {
     ))
     expect(partial).toContain("text-warning")
   })
+})
+
+test("Run now can hold the focus while a run is in progress", async () => {
+  const container = document.body.appendChild(document.createElement("div"))
+  const root = createRoot(container)
+  onTestFinished(async () => {
+    await act(async () => root.unmount())
+    container.remove()
+  })
+  await mountAt(root, "/", () => (
+    <DisclosureStatusLine
+      status={{ ...CURRENT, runs: { ...CURRENT.runs, running: NOW } }}
+      now={NOW}
+    />
+  ))
+  const button = container.querySelector("button")
+  expect(button?.getAttribute("aria-disabled")).toBe("true")
+  expect(button?.disabled).toBe(false)
 })

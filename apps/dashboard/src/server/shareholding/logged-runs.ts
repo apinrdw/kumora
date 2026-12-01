@@ -8,6 +8,7 @@ import type {
   ParseRunResult,
   ParseRunSummary,
 } from "../holdings/parse-run-result.ts"
+import type { ParsedKind } from "./kind.ts"
 import type { ArchiveRunResult, RunSummary } from "./run-result.ts"
 
 // The run kinds of the shareholding archive's parse runs.
@@ -18,6 +19,14 @@ const PARSE_RUN_KINDS = [
   "parse-above-5",
 ] as const satisfies ReadonlyArray<RunKind>
 type ParseRunKind = (typeof PARSE_RUN_KINDS)[number]
+
+// The report kind each parses.
+export const PARSED_KIND = {
+  "parse-investor-classification": "investor-classification",
+  "parse-investor-type": "investor-type",
+  "parse-above-1": "above-1",
+  "parse-above-5": "above-5",
+} as const satisfies Record<ParseRunKind, ParsedKind>
 
 // Names one of the day log's runs: an id alone repeats across kinds.
 export const LoggedRunKey = Schema.Struct({

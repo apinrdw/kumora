@@ -9,12 +9,18 @@ import { Data, RunDetails } from "@/components/admin/archive/run-details"
 import type { DayLogRun } from "@/lib/day-log"
 import { shareholdingRunFn } from "@/server/admin/shareholding.functions"
 import type { ParseRunResult } from "@/server/holdings/parse-run-result"
-import type { OpenedRun as Opened } from "@/server/shareholding/logged-runs"
+import { PARSED_UNIT, type ParsedKind } from "@/server/shareholding/kind"
+import {
+  type OpenedRun as Opened,
+  PARSED_KIND,
+} from "@/server/shareholding/logged-runs"
 import type { ArchiveRunResult } from "@/server/shareholding/run-result"
 
 const loadRun = ({ kind, id }: Pick<DayLogRun, "kind" | "id">) =>
   loadServerFn(() => shareholdingRunFn({ data: { kind, id } }))
 
+// Its lists, as an archive run's below, aren't BoundedRows, which bounds what
+// the server renders: an opened run loads in the browser alone.
 function ParseFailures({
   failures,
 }: {
@@ -86,6 +92,11 @@ function ArchiveCounts({ result }: { result: ArchiveRunResult }) {
   )
 }
 
+const PARSED_LABEL = {
+  day: "Days parsed",
+  month: "Months parsed",
+} as const satisfies Record<(typeof PARSED_UNIT)[ParsedKind], string>
+
 function OpenedDetails({ opened }: { opened: Opened }) {
   const { run, now } = opened
   return (
@@ -94,11 +105,7 @@ function OpenedDetails({ opened }: { opened: Opened }) {
         <ArchiveCounts result={opened.run.result} />
       ) : (
         <>
-          <Detail
-            label={
-              opened.kind === "parse-above-5" ? "Days parsed" : "Months parsed"
-            }
-          >
+          <Detail label={PARSED_LABEL[PARSED_UNIT[PARSED_KIND[opened.kind]]]}>
             <Data>{opened.run.result.monthsParsed}</Data>
           </Detail>
           <ParseFailures failures={opened.run.result.parseFailures} />
@@ -110,7 +117,11 @@ function OpenedDetails({ opened }: { opened: Opened }) {
 
 export function ShareholdingRunDetail({ run }: { run: DayLogRun }) {
   return (
-    <OpenedRun run={run} load={loadRun}>
+    <OpenedRun
+      run={run}
+      load={loadRun}
+      inProgress={({ run: { inProgress } }) => inProgress}
+    >
       {(opened) => <OpenedDetails opened={opened} />}
     </OpenedRun>
   )

@@ -6,7 +6,10 @@ import { DateTime, Effect } from "effect"
 
 import type { LastSectorRun } from "../admin/sectors.ts"
 import type { LastRuns } from "../archive/runs.ts"
-import type { ParseCoverageCell } from "../holdings/parse-coverage.ts"
+import type {
+  AbsentReport,
+  ParseCoverageState,
+} from "../holdings/parse-coverage.ts"
 import type { ParseRunResult } from "../holdings/parse-run-result.ts"
 import { SECTOR_CRON } from "../sectors/schedule.ts"
 import type { RecordedSectorRun } from "../sectors/sync.ts"
@@ -21,6 +24,14 @@ export type RunJob = "archive" | ParsedKind
 
 /** A job a cron starts. */
 export type ScheduledJob = RunJob | "sectors"
+
+/** A report the archive should hold since its deadline (GLOSSARY.md). */
+export interface LateReport {
+  // Its trading day, YYYY-MM-DD, or a monthly kind's month, YYYY-MM.
+  readonly date: string
+  // An ISO instant.
+  readonly deadline: string
+}
 
 /** One problem. Its wording is the page's (needs-attention.tsx). */
 export type Attention =
@@ -56,6 +67,12 @@ export type Attention =
       readonly _tag: "MissedRun"
       readonly job: ScheduledJob
     } & MissedRunTimes)
+  // Late reports of a kind, the newest first.
+  | {
+      readonly _tag: "LateReports"
+      readonly kind: ParsedKind
+      readonly reports: ReadonlyArray<LateReport>
+    }
 
 export interface ArchiveStatus {
   readonly state: "nothing-archived" | "needs-attention" | "waiting" | "current"
@@ -80,8 +97,10 @@ export interface ArchiveFacts {
   readonly kinds: {
     readonly [Kind in ParsedKind]: {
       readonly runs: LastRuns<ParseRunResult>
-      // Its parse coverage's cells, a missing report's among them.
-      readonly cells: ReadonlyArray<Pick<ParseCoverageCell, "state"> | null>
+      // Its parse coverage's cells, its missing and late reports' among them.
+      readonly cells: ReadonlyArray<
+        AbsentReport | { readonly state: ParseCoverageState } | null
+      >
     }
   }
   readonly lastSectorRun: LastSectorRun | null
@@ -145,6 +164,16 @@ const sectorAttention = Effect.fnUntraced(function* (
     : [{ _tag: "Sectors", run: last.run, ranAt: last.ranAt }]
 })
 
+const lastRunOf = Effect.fnUntraced(function* ({
+  last,
+}: LastRuns<
+  ArchiveRunResult | ParseRunResult
+>): Effect.fn.Return<LastRun | null> {
+  if (last === undefined) return null
+  const { startedAt, finishedAt } = last.result
+  return { startedAt, finishedAt, inProgress: last.inProgress }
+})
+
 const missedAttention = Effect.fnUntraced(function* (
   { now, runsSchedule }: ArchiveFacts,
   job: ScheduledJob,
@@ -154,6 +183,20 @@ const missedAttention = Effect.fnUntraced(function* (
   if (!runsSchedule) return []
   const times = yield* missedRun(cron, last, DateTime.toDateUtc(now))
   return times === null ? [] : [{ _tag: "MissedRun", job, ...times }]
+})
+
+const lateAttention = Effect.fnUntraced(function* (
+  kind: ParsedKind,
+  cells: ArchiveFacts["kinds"][ParsedKind]["cells"]
+): Effect.fn.Return<ReadonlyArray<Attention>> {
+  const reports = cells
+    .flatMap((cell) =>
+      cell?.state === "missing" && cell.late && cell.deadline !== null
+        ? [{ date: cell.date, deadline: cell.deadline }]
+        : []
+    )
+    .reverse()
+  return reports.length === 0 ? [] : [{ _tag: "LateReports", kind, reports }]
 })
 
 const scheduleOf = Effect.fnUntraced(function* ({
@@ -175,17 +218,15 @@ export const archiveStatus = Effect.fnUntraced(function* (
       facts,
       "archive",
       ARCHIVE_CRON,
-      archiveRuns.last?.result ?? null
+      yield* lastRunOf(archiveRuns)
     )),
     ...(yield* Effect.forEach(PARSED_KINDS, (kind) =>
       Effect.all([
         parseAttention(kind, kinds[kind].runs),
-        missedAttention(
-          facts,
-          kind,
-          PARSE_CRON,
-          kinds[kind].runs.last?.result ?? null
+        Effect.flatMap(lastRunOf(kinds[kind].runs), (last) =>
+          missedAttention(facts, kind, PARSE_CRON, last)
         ),
+        lateAttention(kind, kinds[kind].cells),
       ])
     )).flat(2),
     ...(yield* sectorAttention(lastSectorRun)),
@@ -196,7 +237,11 @@ export const archiveStatus = Effect.fnUntraced(function* (
       // Its start is all that is recorded.
       lastSectorRun === null
         ? null
-        : { startedAt: lastSectorRun.ranAt, finishedAt: lastSectorRun.ranAt }
+        : {
+            startedAt: lastSectorRun.ranAt,
+            finishedAt: lastSectorRun.ranAt,
+            inProgress: false,
+          }
     )),
   ]
   const inProgress: ReadonlyArray<RunJob> = [

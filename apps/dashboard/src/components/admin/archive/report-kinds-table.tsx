@@ -13,7 +13,8 @@ import { Effect } from "effect"
 import { useId } from "react"
 
 import { kFocus } from "@/components/k/styles"
-import { count } from "@/lib/format"
+import { count, dateTime } from "@/lib/format"
+import type { RunId } from "@/server/archive/run"
 import type { RunView } from "@/server/archive/run-view"
 import type { ParseRunResult } from "@/server/holdings/parse-run-result"
 
@@ -28,7 +29,7 @@ import {
   LastRunOutcome,
   Nothing,
 } from "./archive-table"
-import { CoverageStrip } from "./coverage-strip"
+import { ParseCoverageStrip } from "./parse-coverage-strip"
 import type { KindGrid, KindGrids } from "./kind-grids"
 import {
   ParseCoverageGrid,
@@ -39,8 +40,8 @@ import { RowRunAction } from "./row-action"
 
 const COLUMNS = [
   { label: "Kind" },
-  { label: "Newest report", className: "w-[7.25rem]" },
-  { label: "Held", className: "w-[5.75rem]" },
+  { label: "Newest report", className: "w-[7.25rem] @5xl:w-[11.75rem]" },
+  { label: "Held", className: "w-[5.75rem]", numeric: true },
   { label: "Parse coverage", className: "w-[14.5rem]" },
   { label: "Last parse run", className: "w-[9rem]" },
 ] as const satisfies ReadonlyArray<ArchiveColumn>
@@ -48,7 +49,8 @@ const COLUMNS = [
 // Every column, the action's included.
 const COLUMN_COUNT = COLUMNS.length + 1
 
-export interface ReportKindRowProps {
+export interface ReportKindRowProps<Kind extends string = string> {
+  readonly kind: Kind
   // Its name and its parse coverage.
   readonly grid: ParseCoverageGridProps
   readonly held: {
@@ -57,20 +59,27 @@ export interface ReportKindRowProps {
     // The newest of them, YYYY-MM-DD, null when none is held.
     readonly newest: string | null
   }
+  // When its next report is due, an ISO instant; null to say nothing of it.
+  readonly nextDeadline: string | null
   readonly lastParseRun: RunView<ParseRunResult> | undefined
   // The kind's Parse now server function.
-  readonly parseNow: () => Promise<{ readonly id: string }>
+  readonly parseNow: () => Promise<{ readonly id: RunId }>
 }
 
 function KindRow({
   grid,
   held,
+  nextDeadline,
   lastParseRun,
   parseNow,
   now,
   opened: { open, onOpen, view },
   three,
-}: ReportKindRowProps & { now: string; opened: KindGrid; three: boolean }) {
+}: Omit<ReportKindRowProps, "kind"> & {
+  now: string
+  opened: KindGrid
+  three: boolean
+}) {
   const id = useId()
   return (
     <Collapsible
@@ -116,8 +125,13 @@ function KindRow({
           ) : (
             <span className="num">{held.newest}</span>
           )}
+          {nextDeadline !== null && (
+            <p className="num text-xs leading-[18px] text-muted-foreground">
+              Next due {Effect.runSync(dateTime(nextDeadline))}
+            </p>
+          )}
         </ArchiveTableCell>
-        <ArchiveTableCell label="Held">
+        <ArchiveTableCell label="Held" numeric>
           {held.dates === 0 ? (
             <Nothing />
           ) : (
@@ -129,7 +143,7 @@ function KindRow({
           )}
         </ArchiveTableCell>
         <ArchiveTableCell label="Parse coverage">
-          <CoverageStrip grid={grid} />
+          <ParseCoverageStrip grid={grid} />
         </ArchiveTableCell>
         <ArchiveTableCell label="Last parse run">
           <LastRunOutcome lastRun={lastParseRun} now={now} />
@@ -153,16 +167,16 @@ function KindRow({
   )
 }
 
-export function ReportKindsTable({
+export function ReportKindsTable<Kind extends string>({
   kinds,
   now,
   grids,
   three,
 }: {
-  kinds: ReadonlyArray<ReportKindRowProps>
+  kinds: ReadonlyArray<ReportKindRowProps<Kind>>
   // When the page read the runs, for a running run's time so far.
   now: string
-  grids: KindGrids
+  grids: KindGrids<Kind>
   // Whether the page is in three panes.
   three: boolean
 }) {
@@ -172,12 +186,12 @@ export function ReportKindsTable({
       description={three ? undefined : "Open a kind for its parse coverage."}
       columns={COLUMNS}
     >
-      {kinds.map((kind) => (
+      {kinds.map(({ kind, ...row }) => (
         <KindRow
-          key={kind.grid.title}
-          {...kind}
+          key={kind}
+          {...row}
           now={now}
-          opened={grids(kind.grid.title)}
+          opened={grids(kind)}
           three={three}
         />
       ))}

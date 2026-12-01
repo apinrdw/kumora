@@ -107,6 +107,8 @@ export function SectorRunAction({
         variant={place === "row" ? "ghost" : "secondary"}
         className={place === "row" ? QUIET : undefined}
         disabled={!hydrated}
+        // The run doesn't take the focus.
+        focusableWhenDisabled={hydrated}
         loading={pending}
         onClick={() => start(place)}
       >

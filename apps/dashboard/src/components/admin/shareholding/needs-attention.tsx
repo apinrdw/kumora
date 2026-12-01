@@ -2,6 +2,7 @@
 // (server/shareholding/archive-status.ts).
 import { IconFileAnalytics } from "@tabler/icons-react"
 import { Effect } from "effect"
+import { useState } from "react"
 
 import {
   AttentionError,
@@ -12,11 +13,14 @@ import {
 import { NoteItem } from "@/components/admin/archive/notes"
 import { RowRunAction } from "@/components/admin/archive/row-action"
 import { count, dateTime } from "@/lib/format"
+import type { RunId } from "@/server/archive/run"
 import type {
   Attention,
+  RunJob,
   ScheduledJob,
 } from "@/server/shareholding/archive-status"
 import { KIND_LABEL, PARSED_UNIT } from "@/server/shareholding/kind"
+import { type LoggedRun, PARSED_KIND } from "@/server/shareholding/logged-runs"
 
 import { JOB_START } from "./job-starts"
 import { type SectorRunNow, SectorRunAction } from "./sector-run"
@@ -192,7 +196,11 @@ function MissedRunItem({
   at,
   next,
   sectorRun,
-}: Of<"MissedRun"> & { sectorRun: SectorRunNow }) {
+  onStarted,
+}: Of<"MissedRun"> & {
+  sectorRun: SectorRunNow
+  onStarted: (job: RunJob, id: RunId) => void
+}) {
   return (
     <AttentionItem
       title={Effect.runSync(missedTitle(job))}
@@ -211,6 +219,7 @@ function MissedRunItem({
                 })}
             inProgress={false}
             start={JOB_START[job]}
+            onStarted={(id) => onStarted(job, id)}
             outlined
           />
         )
@@ -219,10 +228,33 @@ function MissedRunItem({
   )
 }
 
+function LateReportsItem({ kind, reports }: Of<"LateReports">) {
+  // True of one whose file a run couldn't store too, which IDX did publish.
+  const them = reports.length === 1 ? "it" : "them"
+  return (
+    <AttentionItem
+      title={`${KIND_LABEL[kind]}: ${Effect.runSync(
+        count(reports.length, "late report", "late reports")
+      )}`}
+      meta={`The archive doesn't hold ${them}. IDX may not have published ${them}.`}
+    >
+      <AttentionRows label="Late reports" rows={reports} data>
+        {({ date, deadline }) => (
+          <NoteItem key={date}>
+            <b className="font-semibold">{date}:</b> due{" "}
+            {Effect.runSync(dateTime(deadline))}
+          </NoteItem>
+        )}
+      </AttentionRows>
+    </AttentionItem>
+  )
+}
+
 // Each problem is its job's one, so a refresh keeps its item as it stands.
 const keyOf = Effect.fnUntraced(function* (attention: Attention) {
   switch (attention._tag) {
     case "ParseRun":
+    case "LateReports":
       return `${attention._tag}/${attention.kind}`
     case "MissedRun":
       return `${attention._tag}/${attention.job}`
@@ -231,16 +263,50 @@ const keyOf = Effect.fnUntraced(function* (attention: Attention) {
   }
 })
 
+const STARTED_JOB = {
+  ...KIND_LABEL,
+  archive: "Archive run",
+} as const satisfies Record<RunJob, string>
+
+// A run started from a missed run's item, which says it did. Its item goes
+// once the run is listed, and the page then says it until the run ends.
+interface StartedRun {
+  readonly job: RunJob
+  readonly id: RunId
+}
+
+// Whether `runs` say that the started run has ended, as RunEnds announces.
+const hasEnded = Effect.fnUntraced(function* (
+  { job, id }: StartedRun,
+  runs: ReadonlyArray<LoggedRun>
+) {
+  return runs.some(
+    (run) =>
+      (run.kind === "archive" ? "archive" : PARSED_KIND[run.kind]) === job &&
+      run.id === id &&
+      run.outcome !== "running"
+  )
+})
+
 /** What needs an admin, nothing when nothing does. */
 export function NeedsAttention({
   attention,
+  runs,
   sectorRun,
 }: {
   attention: ReadonlyArray<Attention>
+  // The day log's.
+  runs: ReadonlyArray<LoggedRun>
   sectorRun: SectorRunNow
 }) {
-  if (attention.length === 0) return null
-  return (
+  const [started, setStarted] = useState<StartedRun>()
+  const says =
+    started !== undefined &&
+    !attention.some(
+      (each) => each._tag === "MissedRun" && each.job === started.job
+    ) &&
+    !Effect.runSync(hasEnded(started, runs))
+  const list = attention.length > 0 && (
     <AttentionList>
       {attention.map((each) => {
         const key = Effect.runSync(keyOf(each))
@@ -253,10 +319,28 @@ export function NeedsAttention({
             return <ParseRunItem key={key} {...each} />
           case "Sectors":
             return <SectorsItem key={key} {...each} sectorRun={sectorRun} />
+          case "LateReports":
+            return <LateReportsItem key={key} {...each} />
           case "MissedRun":
-            return <MissedRunItem key={key} {...each} sectorRun={sectorRun} />
+            return (
+              <MissedRunItem
+                key={key}
+                {...each}
+                sectorRun={sectorRun}
+                onStarted={(job, id) => setStarted({ job, id })}
+              />
+            )
         }
       })}
     </AttentionList>
+  )
+  return (
+    <>
+      {list}
+      {/* Mounted before it has words, so they are announced. */}
+      <p role="status" className={says ? "text-up text-[13px]" : "sr-only"}>
+        {says && `${STARTED_JOB[started.job]}: started ${started.id}.`}
+      </p>
+    </>
   )
 }

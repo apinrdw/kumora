@@ -8,14 +8,17 @@ import { type ReactNode, useId } from "react"
 
 import type { RunBase } from "@/server/archive/run"
 import type { RunView } from "@/server/archive/run-view"
-import { dateTime, duration } from "@/lib/format"
+import { dateTime } from "@/lib/format"
 
-import { RunStatus } from "./archive-card"
+import { RunningFor, RunStatus } from "./archive-card"
 
 export interface ArchiveColumn {
   readonly label: string
   // Its width in the table; the one without takes what is left.
   readonly className?: string
+  // Whether its cells hold figures, right-aligned (DESIGN.md, "The Tabular
+  // Figures Rule"). Its ArchiveTableCells say so too.
+  readonly numeric?: boolean
 }
 
 /**
@@ -53,12 +56,13 @@ export function ArchiveTable({
       >
         <thead className="hidden @4xl:table-header-group">
           <tr>
-            {columns.map(({ label, className }) => (
+            {columns.map(({ label, className, numeric }) => (
               <th
                 key={label}
                 scope="col"
                 className={cn(
-                  "h-9 px-3 text-left text-xs font-[450] text-muted-foreground first:pl-4",
+                  "h-9 px-3 text-xs font-[450] text-muted-foreground first:pl-4",
+                  numeric ? "text-right" : "text-left",
                   className
                 )}
               >
@@ -110,13 +114,20 @@ export function ArchiveTableRow({
 /** A row's cell, after its column's `label` when the row is a stack. */
 export function ArchiveTableCell({
   label,
+  numeric = false,
   children,
 }: {
   label: string
+  numeric?: boolean
   children: ReactNode
 }) {
   return (
-    <td className="flex items-baseline justify-between gap-4 text-right align-top @4xl:table-cell @4xl:px-3 @4xl:py-3 @4xl:text-left">
+    <td
+      className={cn(
+        "flex items-baseline justify-between gap-4 text-right align-top @4xl:table-cell @4xl:px-3 @4xl:py-3",
+        !numeric && "@4xl:text-left"
+      )}
+    >
       <span className="shrink-0 text-muted-foreground @4xl:hidden">
         {label}
       </span>
@@ -144,7 +155,7 @@ export function LastRunOutcome({
   now: string
 }) {
   if (lastRun === undefined) return <Nothing>Never</Nothing>
-  const { result, workflowStatus } = lastRun
+  const { result } = lastRun
   return (
     <>
       <RunStatus outcome={result.outcome} />
@@ -153,11 +164,7 @@ export function LastRunOutcome({
       </p>
       {result.outcome === "running" && (
         <p className="num text-xs leading-[18px] text-muted-foreground">
-          Running for{" "}
-          {Effect.runSync(
-            duration(Date.parse(now) - Date.parse(result.startedAt))
-          )}
-          {workflowStatus !== null && `, Workflow ${workflowStatus}`}
+          <RunningFor run={lastRun} now={now} />
         </p>
       )}
     </>

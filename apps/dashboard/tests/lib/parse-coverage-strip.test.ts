@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 
-import { dayStrip, monthStrip } from "@/lib/coverage-strip"
+import { dayStrip, monthStrip } from "@/lib/parse-coverage-strip"
 import type {
   DailyParseCoverage,
   ParseCoverage,
@@ -22,6 +22,7 @@ const missing = (date: string): ParseCoverageCell => ({
   date,
   state: "missing",
   deadline: null,
+  late: false,
 })
 
 const two = (n: number) => String(n).padStart(2, "0")

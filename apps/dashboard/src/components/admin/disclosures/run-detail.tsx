@@ -135,6 +135,7 @@ export function DisclosureRunDetail({
     <OpenedRun
       run={{ kind: "archive", id, name: DISCLOSURE_RUN_NAME, outcome }}
       load={load}
+      inProgress={({ run: { inProgress } }) => inProgress}
     >
       {({ run, now }) => (
         <RunDetails run={run} now={now}>

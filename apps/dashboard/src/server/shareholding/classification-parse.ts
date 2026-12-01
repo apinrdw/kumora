@@ -11,7 +11,6 @@ import {
   CLASSIFICATION_TABLES,
 } from "../holdings/classification.ts"
 import { parseRunsOf } from "../holdings/parse-runs.ts"
-import { expectedByMonth } from "./expected-reports.ts"
 import { kindPrefix, reportKey } from "./keys.ts"
 import { shareholdingIndex } from "./report-index.ts"
 
@@ -38,6 +37,5 @@ export const classificationParseRuns = parseRunsOf({
     parse: parseClassificationMonth,
   },
   newestVersions: shareholdingIndex.newestVersions(KIND),
-  coverageLayout: expectedByMonth,
   workflow: ClassificationParseWorkflow,
 })

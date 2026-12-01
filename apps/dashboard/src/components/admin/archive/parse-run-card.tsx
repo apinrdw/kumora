@@ -5,6 +5,7 @@ import { IconFileAnalytics } from "@tabler/icons-react"
 import { Effect } from "effect"
 
 import { count } from "@/lib/format"
+import type { RunId } from "@/server/archive/run"
 import type { RunView } from "@/server/archive/run-view"
 import type { ParseRunResult } from "@/server/holdings/parse-run-result"
 
@@ -61,7 +62,7 @@ export function ParseRunCard({
   emptyMessage: string
   lastParseRun: RunView<ParseRunResult> | undefined
   // The kind's Parse now server function.
-  parseNow: () => Promise<{ readonly id: string }>
+  parseNow: () => Promise<{ readonly id: RunId }>
   // When its cron starts a run, as "11:00 WIB".
   times: string
   nextParseRun: string

@@ -250,6 +250,7 @@ export function DisclosureStatusLine({
           start={runDisclosuresNowFn}
           variant={variant}
           className={variant === "ghost" ? QUIET : undefined}
+          keepsFocus
         >
           Run now
         </RunArchiveButton>

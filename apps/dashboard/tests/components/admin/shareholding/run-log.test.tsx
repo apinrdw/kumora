@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
-import { act, useState } from "react"
+import { act, type ComponentProps, useEffect, useState } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 
 import { ShareholdingDayLog } from "@/components/admin/shareholding/run-log"
 import { ROWS_SHOWN } from "@/components/k/bounded-rows"
+import type { DayLogFilter } from "@/lib/day-log"
 import { RunId } from "@/server/archive/run"
 import type { LoggedRun, OpenedRun } from "@/server/shareholding/logged-runs"
 import type { ScheduledRuns } from "@/server/shareholding/schedule"
@@ -70,6 +71,14 @@ const quietDay = (date: string): ReadonlyArray<LoggedRun> => [
   archiveRun(`${date}T06:00:00.000Z`),
 ]
 
+// The log as its page holds it, its filter in the URL.
+function Log(
+  log: Omit<ComponentProps<typeof ShareholdingDayLog>, "filter" | "onFilter">
+) {
+  const [filter, setFilter] = useState<DayLogFilter>("all")
+  return <ShareholdingDayLog {...log} filter={filter} onFilter={setFilter} />
+}
+
 let root: Root
 let container: HTMLElement
 beforeEach(() => {
@@ -89,7 +98,7 @@ const show = async (
 ) => {
   runs = shown
   await mountAt(root, "/", () => (
-    <ShareholdingDayLog runs={runs} scheduled={scheduled} now={NOW} />
+    <Log runs={runs} scheduled={scheduled} now={NOW} />
   ))
 }
 
@@ -380,8 +389,10 @@ describe("the day log", () => {
     runs = days
     const Page = () => {
       const [, set] = useState(0)
-      update = () => set((n) => n + 1)
-      return <ShareholdingDayLog runs={runs} scheduled={[]} now={NOW} />
+      useEffect(() => {
+        update = () => set((n) => n + 1)
+      }, [])
+      return <Log runs={runs} scheduled={[]} now={NOW} />
     }
     await mountAt(root, "/", () => <Page />)
     await click("Show all 30 days")
@@ -403,7 +414,7 @@ describe("the day log", () => {
 
   test("server-renders at most the bound of rows over all its days", async () => {
     const html = await renderAt("/", () => (
-      <ShareholdingDayLog
+      <Log
         runs={["2026-12-01", "2026-11-30", "2026-11-29"].flatMap((date) =>
           Array.from({ length: 150 }, (_, at) =>
             archiveRun(
@@ -432,8 +443,10 @@ const follow = async (
   let set = (_: ReadonlyArray<LoggedRun>) => {}
   const Page = () => {
     const [shown, setShown] = useState(first)
-    set = setShown
-    return <ShareholdingDayLog runs={shown} scheduled={[]} now={NOW} />
+    useEffect(() => {
+      set = setShown
+    }, [])
+    return <Log runs={shown} scheduled={[]} now={NOW} />
   }
   await mountAt(root, "/", () => <Page />)
   return (next) => act(async () => set(next))
@@ -510,7 +523,8 @@ describe("opening a run", () => {
     notStoredCount: 1,
   })
   const opened = (
-    run: Partial<Extract<OpenedRun, { kind: "archive" }>["run"]["result"]> = {}
+    run: Partial<Extract<OpenedRun, { kind: "archive" }>["run"]["result"]> = {},
+    inProgress = false
   ): OpenedRun => ({
     kind: "archive",
     run: {
@@ -531,7 +545,7 @@ describe("opening a run", () => {
         error: null,
         ...run,
       },
-      inProgress: false,
+      inProgress,
       workflowStatus: null,
     },
     now: NOW,
@@ -706,8 +720,10 @@ describe("opening a run", () => {
     )
     const Page = () => {
       const [, set] = useState(0)
-      update = () => set((n) => n + 1)
-      return <ShareholdingDayLog runs={runs} scheduled={[]} now={NOW} />
+      useEffect(() => {
+        update = () => set((n) => n + 1)
+      }, [])
+      return <Log runs={runs} scheduled={[]} now={NOW} />
     }
     await mountAt(root, "/", () => <Page />)
     await act(async () => row().click())
@@ -745,7 +761,7 @@ describe("opening a run", () => {
     const running = archiveRun(AT, { outcome: "running", finishedAt: null })
     const ended = archiveRun(AT)
     const still = (now: string) => ({
-      ...opened({ outcome: "running", finishedAt: null }),
+      ...opened({ outcome: "running", finishedAt: null }, true),
       now,
     })
     // Just past the 5 seconds, as a load takes some of the time itself.
@@ -789,6 +805,31 @@ describe("opening a run", () => {
       server.open.mockResolvedValueOnce(still("2026-12-01T06:00:20.000Z"))
       await pass(INTERVAL)
       expect(terms()).toContain("Took: Running for 20 s")
+    })
+
+    test("gives up on an end that is never recorded", async () => {
+      await openRunning()
+      server.open.mockClear()
+      // As a run whose Workflow completed without rewriting its record.
+      server.open.mockResolvedValue(
+        opened({ outcome: "running", finishedAt: null })
+      )
+      for (let i = 0; i < 10; i++) await pass(INTERVAL)
+      // The read that says it ended, then those that await its record.
+      expect(server.open).toHaveBeenCalledTimes(4)
+    })
+
+    test("a failed update isn't one its end was awaited by", async () => {
+      server.open.mockResolvedValueOnce(
+        opened({ outcome: "running", finishedAt: null })
+      )
+      await follow([running])
+      await act(async () => row().click())
+      server.open.mockRejectedValue(new TypeError("Failed to fetch"))
+      for (let i = 0; i < 4; i++) await pass(INTERVAL)
+      server.open.mockResolvedValue(opened({ outcome: "complete" }))
+      await pass(INTERVAL)
+      expect(terms()).toContain("Reports checked: 147")
     })
 
     test("says its result couldn't load, and tries again by itself with the focus kept", async () => {

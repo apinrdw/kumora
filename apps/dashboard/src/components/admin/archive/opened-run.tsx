@@ -12,7 +12,7 @@ import { kFocus } from "@/components/k/styles"
 import { signInAgain } from "@/components/market-live/sign-in-again"
 import type { DayLogRun } from "@/lib/day-log"
 
-import { refreshFailed, useRefresh } from "./use-live-page"
+import { AWAITED_READS, refreshFailed, useRefresh } from "./use-live-page"
 
 interface State<Record> {
   // Kept while it loads again, and when that fails.
@@ -20,6 +20,8 @@ interface State<Record> {
   readonly gone: boolean
   // Why its last load failed.
   readonly failure: string | undefined
+  // The refreshes that awaited the record of an end.
+  readonly awaited: number
 }
 
 const FAILED = "Couldn't load the run."
@@ -33,6 +35,7 @@ const loaded = <Record,>(load: Effect.Effect<Record, LoaderError>) => {
       record,
       gone: false,
       failure: undefined,
+      awaited: 0,
     })),
     Effect.catchTags({
       NotFound: () =>
@@ -40,6 +43,7 @@ const loaded = <Record,>(load: Effect.Effect<Record, LoaderError>) => {
           record: undefined,
           gone: true,
           failure: undefined,
+          awaited: 0,
         })),
       // As the server words it: its runs are still being copied.
       Conflict: ({ message }) => failed(message),
@@ -58,24 +62,29 @@ const loaded = <Record,>(load: Effect.Effect<Record, LoaderError>) => {
 /**
  * The detail of `run` as `children` shows its record, which `load` reads when
  * this mounts and whenever the run's outcome changes, and refreshes while the
- * run is in progress or its last load failed. A failed refresh leaves what
- * shows. `load` is stable: a new one loads again.
+ * run is `inProgress` or its last load failed, and a few times while the run has
+ * ended and its record doesn't say so. A failed refresh leaves what shows.
+ * `load` is stable: a new one loads again.
  */
 export function OpenedRun<Record>({
   run: { kind, id, name, outcome },
   load,
+  inProgress,
   children,
 }: {
   run: Pick<DayLogRun, "kind" | "id" | "name" | "outcome">
   load: (
     run: Pick<DayLogRun, "kind" | "id">
   ) => Effect.Effect<Record, LoaderError>
+  // Whether the run was, when its record was read.
+  inProgress: (record: Record) => boolean
   children: (record: Record) => ReactNode
 }) {
   const [state, setState] = useState<State<Record>>({
     record: undefined,
     gone: false,
     failure: undefined,
+    awaited: 0,
   })
   const [pending, setPending] = useState(true)
   const [attempt, setAttempt] = useState(0)
@@ -94,7 +103,7 @@ export function OpenedRun<Record>({
       clientRuntime.runFork(Fiber.interrupt(fiber))
     }
   }, [load, kind, id, outcome, attempt])
-  const { record, gone, failure } = state
+  const { record, gone, failure, awaited } = state
   const refreshed = (next: State<Record>) =>
     Effect.sync(() => {
       // From Try again, which goes.
@@ -102,13 +111,27 @@ export function OpenedRun<Record>({
         section.current.focus()
       setState(next)
     })
-  useRefresh(outcome === "running" || failure !== undefined, () =>
+  // Its row says it runs, and its record was read once it had ended.
+  const awaits =
+    outcome === "running" && record !== undefined && !inProgress(record)
+  const follows = outcome === "running" && (!awaits || awaited < AWAITED_READS)
+  useRefresh(follows || failure !== undefined, () =>
     load({ kind, id }).pipe(
       Effect.flatMap((next) =>
-        refreshed({ record: next, gone: false, failure: undefined })
+        refreshed({
+          record: next,
+          gone: false,
+          failure: undefined,
+          awaited: awaits ? awaited + 1 : 0,
+        })
       ),
       Effect.catchTag("NotFound", () =>
-        refreshed({ record: undefined, gone: true, failure: undefined })
+        refreshed({
+          record: undefined,
+          gone: true,
+          failure: undefined,
+          awaited: 0,
+        })
       ),
       Effect.catchCause((cause) => refreshFailed("Run", cause))
     )

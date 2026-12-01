@@ -47,20 +47,23 @@ const ParseCoverageMonth = Schema.Struct({
 })
 export type ParseCoverageMonth = typeof ParseCoverageMonth.Type
 
-// A report IDX should have published that the archive lacks (GLOSSARY.md,
-// "Missing report"), as a cell. Only a kind whose layout adds them has any
+// An expected report the archive lacks, as a cell: a missing report, a late
+// one, or both (GLOSSARY.md, "Missing report", "Late report"). Either is marked
+// Missing. Only a kind whose layout adds them has any
 // (../shareholding/expected-reports.ts).
-export const MissingReport = Schema.Struct({
+export const AbsentReport = Schema.Struct({
   // Its trading day, YYYY-MM-DD, or a monthly kind's month, YYYY-MM.
   date: Schema.String,
   state: Schema.Literal("missing"),
   // The start of the archive run it should be held by, an ISO instant; null
   // when no trading calendar reaches it.
   deadline: Schema.NullOr(Schema.String),
+  // Whether it is a late report (GLOSSARY.md): never where no schedule runs.
+  late: Schema.Boolean,
 })
-export type MissingReport = typeof MissingReport.Type
+export type AbsentReport = typeof AbsentReport.Type
 
-const ParseCoverageCell = Schema.Union([ParseCoverageMonth, MissingReport])
+const ParseCoverageCell = Schema.Union([ParseCoverageMonth, AbsentReport])
 export type ParseCoverageCell = typeof ParseCoverageCell.Type
 
 const ParseCoverage = Schema.Array(
@@ -139,7 +142,7 @@ const lastPeriod = Effect.fnUntraced(function* (
 
 // A monthly kind's cells, laid out year by month, from its first archived
 // month's year through the last year; empty before any month is archived.
-// Only a kind given missing reports' cells has any.
+// Only a kind given absent reports' cells has any.
 export const parseCoverageByMonth = Effect.fnUntraced(function* <
   Cell extends ParseCoverageCell,
 >(cells: ReadonlyArray<Cell>) {

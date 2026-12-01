@@ -8,10 +8,14 @@ import { nextRunOf, runsLeftToday } from "../archive/schedule.ts"
 // The archive cron (UTC). alchemy.run.ts sets it on Production only.
 export const ARCHIVE_CRON = "0 6,13 * * *"
 
-// The second of ARCHIVE_CRON's runs on `date`: 20:00 WIB, which a report's
+// The last of ARCHIVE_CRON's runs on `date`, an ISO instant: what a report's
 // deadline is (expected-reports.ts).
 export const eveningArchiveRun = Effect.fnUntraced(function* (date: WibDate) {
-  return DateTime.makeUnsafe(`${date}T20:00:00+07:00`)
+  const midnight = DateTime.toDateUtc(
+    DateTime.makeUnsafe(`${date}T00:00:00+07:00`)
+  )
+  const last = (yield* runsLeftToday(ARCHIVE_CRON, midnight)).at(-1)
+  return (yield* Effect.orDie(Effect.fromNullishOr(last))).toISOString()
 })
 
 export const nextScheduledRun = (now: Date) => nextRunOf(ARCHIVE_CRON, now)

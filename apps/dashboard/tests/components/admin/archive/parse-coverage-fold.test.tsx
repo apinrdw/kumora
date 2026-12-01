@@ -18,7 +18,7 @@ const cell = (
   state: ParseCoverageCell["state"]
 ): ParseCoverageCell =>
   state === "missing"
-    ? { date, state, deadline: null }
+    ? { date, state, deadline: null, late: false }
     : {
         date,
         state,

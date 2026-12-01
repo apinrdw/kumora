@@ -14,6 +14,7 @@ export interface LastRun {
   readonly startedAt: string
   // An ISO instant, null while it runs, and of a run that died unrecorded.
   readonly finishedAt: string | null
+  readonly inProgress: boolean
 }
 
 export interface MissedRunTimes {
@@ -27,8 +28,8 @@ export interface MissedRunTimes {
  * last run started at or after the cron's time, or was in progress then, when
  * scheduledRun (../archive/runs.ts) skips the start. A job runs once at a
  * time, so a run in progress then, with none since, is the last one. A run
- * that died unrecorded may have been in progress then, and its own problem
- * asks for the same action, so no missed run is said beside it.
+ * that died unrecorded may have been in progress at the first cron time after
+ * its start, so no run is missed there; at a later one it is.
  */
 export const missedRun = Effect.fnUntraced(function* (
   cron: string,
@@ -38,9 +39,11 @@ export const missedRun = Effect.fnUntraced(function* (
   const at = yield* previousRunOf(cron, new Date(now.getTime() - GRACE_MS))
   const accounted =
     last !== null &&
-    (new Date(last.startedAt) >= at ||
-      last.finishedAt === null ||
-      new Date(last.finishedAt) > at)
+    (last.inProgress ||
+      new Date(last.startedAt) >= at ||
+      (last.finishedAt === null
+        ? (yield* nextRunOf(cron, new Date(last.startedAt))) >= at
+        : new Date(last.finishedAt) > at))
   return accounted
     ? null
     : {

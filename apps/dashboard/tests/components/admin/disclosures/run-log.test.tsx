@@ -729,6 +729,23 @@ describe("opening a run", () => {
     expect(readRun).not.toHaveBeenCalled()
   })
 
+  test("reads a run whose end is unrecorded a few times, not for ever", async () => {
+    vi.useFakeTimers()
+    try {
+      const readRun = vi.fn<ReadDisclosureRun>(() =>
+        Effect.succeed(opened({ outcome: "running", finishedAt: null }))
+      )
+      await show(log([run(AT, "running")], { readRun }))
+      await open()
+      for (let i = 0; i < 10; i++)
+        await act(() => vi.advanceTimersByTimeAsync(5_100))
+      // As it opened, and three since.
+      expect(readRun).toHaveBeenCalledTimes(4)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   test("opens no other run", async () => {
     await show(
       log([partial, run("2026-12-01T02:45:00.000Z", "failed")], {
