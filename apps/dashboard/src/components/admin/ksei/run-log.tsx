@@ -70,6 +70,7 @@ export function KseiDayLog({
   return (
     <DayLog
       runs={Effect.runSync(Effect.forEach(runs, logRun))}
+      scheduled={[]}
       today={Effect.runSync(wibDateAt(DateTime.makeUnsafe(now)))}
       detail={(run) => <KseiRunDetail run={run} />}
       foldQuietDays

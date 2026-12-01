@@ -7,6 +7,7 @@ import { DayLog } from "@/components/admin/archive/day-log"
 import { dayLogRun } from "@/lib/day-log"
 import { count } from "@/lib/format"
 import type { LoggedRun } from "@/server/shareholding/logged-runs"
+import type { ScheduledRuns } from "@/server/shareholding/schedule"
 
 import { ShareholdingRunDetail } from "./run-detail"
 
@@ -17,6 +18,11 @@ const NAME = {
   "parse-above-1": "Above-1% parse run",
   "parse-above-5": "Above-5% parse run",
 } as const satisfies Record<LoggedRun["kind"], string>
+
+const SCHEDULED_NAME = {
+  archive: NAME.archive,
+  parse: "Parse runs, all four",
+} as const satisfies Record<ScheduledRuns["job"], string>
 
 // What a run did, as phrases of its counts above 0: none of a run that did
 // nothing.
@@ -51,18 +57,25 @@ const logRun = Effect.fnUntraced(function* (run: LoggedRun) {
   return yield* dayLogRun(run, NAME[run.kind], yield* did(run))
 })
 
-/** Every kind's runs of the past 30 days, by WIB day. */
+/** Every kind's runs of the past 30 days, by WIB day, and today's still to
+ * come. */
 export function ShareholdingDayLog({
   runs,
+  scheduled,
   now,
 }: {
   runs: ReadonlyArray<LoggedRun>
+  scheduled: ReadonlyArray<ScheduledRuns>
   // When the page read the runs, an ISO instant.
   now: string
 }) {
   return (
     <DayLog
       runs={Effect.runSync(Effect.forEach(runs, logRun))}
+      scheduled={scheduled.map(({ job, at }) => ({
+        name: SCHEDULED_NAME[job],
+        at,
+      }))}
       today={Effect.runSync(wibDateAt(DateTime.makeUnsafe(now)))}
       detail={(run) => <ShareholdingRunDetail run={run} />}
     />

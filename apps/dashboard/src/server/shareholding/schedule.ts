@@ -1,9 +1,9 @@
-// The archive cron and the parse cron, and when each next starts a run, for
+// The archive cron and the parse cron, and when each starts runs, for
 // alchemy.run.ts and the admin page. Free of server imports.
 import type { WibDate } from "@workspace/relay"
 import { DateTime, Effect } from "effect"
 
-import { nextRunOf } from "../archive/schedule.ts"
+import { nextRunOf, runsLeftToday } from "../archive/schedule.ts"
 
 // The archive cron (UTC). alchemy.run.ts sets it on Production only.
 export const ARCHIVE_CRON = "0 6,13 * * *"
@@ -26,3 +26,23 @@ export const nextScheduledRun = (now: Date) => nextRunOf(ARCHIVE_CRON, now)
 export const PARSE_CRON = "0 14 * * *"
 
 export const nextParseRun = (now: Date) => nextRunOf(PARSE_CRON, now)
+
+/** A cron time still to come: an archive run, or a parse run of each kind. */
+export interface ScheduledRuns {
+  readonly job: "archive" | "parse"
+  // An ISO instant.
+  readonly at: string
+}
+
+// The crons' times left on the WIB day of `now`, the latest first, as the day
+// log orders its rows.
+export const scheduledLeftToday = Effect.fnUntraced(function* (now: Date) {
+  const left = (job: ScheduledRuns["job"], cron: string) =>
+    Effect.map(runsLeftToday(cron, now), (runs) =>
+      runs.map((run): ScheduledRuns => ({ job, at: run.toISOString() }))
+    )
+  return [
+    ...(yield* left("archive", ARCHIVE_CRON)),
+    ...(yield* left("parse", PARSE_CRON)),
+  ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+})

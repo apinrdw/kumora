@@ -5,7 +5,7 @@ import { Effect } from "effect"
 
 import { RunArchiveButton } from "@/components/admin/archive/last-run-card"
 import { RowActionLabel } from "@/components/admin/archive/row-action"
-import { count } from "@/lib/format"
+import { count, dateTime } from "@/lib/format"
 import type { ArchiveStatus } from "@/server/shareholding/archive-status"
 import { KIND_LABEL, PARSED_UNIT } from "@/server/shareholding/kind"
 
@@ -51,35 +51,50 @@ const datesOf = Effect.fnUntraced(function* (toParse: Waiting["toParse"]) {
   )
 })
 
+// What will parse `kinds` kinds' dates with no run in progress, with its verb.
+const takerOf = Effect.fnUntraced(function* (
+  kinds: number,
+  schedule: ArchiveStatus["schedule"]
+) {
+  if (schedule === null) return "Parse now takes"
+  const at = yield* dateTime(schedule.nextParseRun)
+  return kinds === 1
+    ? `The scheduled parse run at ${at} takes`
+    : `The scheduled parse runs at ${at} take`
+})
+
+const idleLine = Effect.fnUntraced(function* (
+  idle: Waiting["toParse"],
+  schedule: ArchiveStatus["schedule"]
+) {
+  const taker = yield* takerOf(idle.length, schedule)
+  const [is, them] =
+    idle.length === 1 && idle[0]?.dates === 1 ? ["is", "it"] : ["are", "them"]
+  return `${yield* datesOf(idle)} ${is} stale or not parsed yet. ${taker} ${them}.`
+})
+
 // What takes the stale and not parsed dates: a kind's run in progress, or
-// its Parse now. Nothing here is said of the schedule, which the page can't
-// know of every stage.
+// the schedule's next parse run, or Parse now where no schedule runs.
 const toParseLines = Effect.fnUntraced(function* ({
-  inProgress,
-  toParse,
-}: Waiting) {
+  waiting: { inProgress, toParse },
+  schedule,
+}: ArchiveStatus) {
   const running = toParse.filter(({ kind }) => inProgress.includes(kind))
   const idle = toParse.filter(({ kind }) => !inProgress.includes(kind))
-  const one = idle.length === 1 && idle[0]?.dates === 1
   return [
     ...(running.length === 0
       ? []
       : [
           `The ${running.length === 1 ? "parse run" : "parse runs"} in progress will take ${yield* datesOf(running)}.`,
         ]),
-    ...(idle.length === 0
-      ? []
-      : [
-          `${yield* datesOf(idle)} ${one ? "is" : "are"} stale or not parsed yet. Parse now takes ${one ? "it" : "them"}.`,
-        ]),
+    ...(idle.length === 0 ? [] : [yield* idleLine(idle, schedule)]),
   ]
 })
 
-const lineOf = Effect.fnUntraced(function* ({
-  state,
-  attention,
-  waiting,
-}: ArchiveStatus) {
+const sentences = Effect.fnUntraced(function* (
+  status: ArchiveStatus
+): Effect.fn.Return<ReadonlyArray<string>> {
+  const { state, attention, waiting } = status
   const toLookAt =
     attention.length === 0
       ? []
@@ -89,10 +104,17 @@ const lineOf = Effect.fnUntraced(function* ({
     return [
       ...toLookAt,
       ...(runs.length === 0 ? ["Run now stores the reports IDX lists."] : runs),
-    ].join(" ")
+    ]
   if (state === "current")
-    return "Every held report is parsed, and no run needs attention."
-  return [...toLookAt, ...runs, ...(yield* toParseLines(waiting))].join(" ")
+    return ["Every held report is parsed, and no run needs attention."]
+  return [...toLookAt, ...runs, ...(yield* toParseLines(status))]
+})
+
+const lineOf = Effect.fnUntraced(function* (status: ArchiveStatus) {
+  return [
+    ...(yield* sentences(status)),
+    ...(status.schedule === null ? ["This stage runs no schedule."] : []),
+  ].join(" ")
 })
 
 /** The archive's status and why: an empty archive's with Run now, the page's

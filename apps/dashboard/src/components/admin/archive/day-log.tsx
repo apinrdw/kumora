@@ -11,7 +11,7 @@ import { Toggle, ToggleGroup } from "@ui-sdk/react/toggle"
 import type { WibDate } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
-import { type ReactNode, useState } from "react"
+import { type ComponentProps, type ReactNode, useState } from "react"
 
 import { BoundedRows, ROWS_SHOWN } from "@/components/k/bounded-rows"
 import { kFocus } from "@/components/k/styles"
@@ -22,6 +22,7 @@ import {
   loggedDays,
   dayLogKey,
   quietSpans,
+  type ScheduledLogRun,
 } from "@/lib/day-log"
 import { count, dayLabel, shortDay, wibClock } from "@/lib/format"
 import { RETENTION_DAYS } from "@/server/archive/retention"
@@ -50,6 +51,10 @@ const TRIGGER = cn(
   "text-secondary-text hover:bg-elevated group inline-flex h-8 min-h-8 cursor-pointer items-center gap-1.5 rounded-sm px-2 text-[13px] font-medium hover:text-foreground",
   kFocus
 )
+
+// A row's columns: its chevron, time, name, outcome and result.
+const ROW =
+  "grid grid-cols-[1rem_3rem_minmax(0,1fr)_auto] items-start gap-x-3 py-1.5 text-[13px] leading-5 @min-[44rem]:grid-cols-[1rem_3rem_12rem_6rem_minmax(0,1fr)]"
 
 function Chevron() {
   return (
@@ -81,7 +86,8 @@ function RunRow({ run, openRuns }: { run: DayLogRun; openRuns: OpenRuns }) {
     >
       <CollapsibleTrigger
         className={cn(
-          "group hover:bg-elevated grid w-full grid-cols-[1rem_3rem_minmax(0,1fr)_auto] items-start gap-x-3 rounded-sm py-1.5 text-left text-[13px] leading-5 font-normal text-foreground @min-[44rem]:grid-cols-[1rem_3rem_12rem_6rem_minmax(0,1fr)]",
+          ROW,
+          "group hover:bg-elevated w-full rounded-sm text-left font-normal text-foreground",
           // Not dimmed until it hydrates: most of a row is for reading.
           "data-disabled:cursor-default data-disabled:opacity-100",
           kFocus
@@ -188,8 +194,24 @@ function QuietDays({
   )
 }
 
+function ScheduledRows({ runs }: { runs: ReadonlyArray<ScheduledLogRun> }) {
+  return (
+    <ol aria-label="Still to come">
+      {runs.map(({ name, at }) => (
+        <li key={`${name}/${at}`} className={cn(ROW, "text-secondary-text")}>
+          <time dateTime={at} className="num col-start-2">
+            {Effect.runSync(wibClock(Date.parse(at)))}
+          </time>{" "}
+          <span>{name}</span>{" "}
+          <span className="text-muted-foreground">Scheduled</span>
+        </li>
+      ))}
+    </ol>
+  )
+}
+
 function Day({
-  day: { date, today, runs, shown },
+  day: { date, today, scheduled, runs, shown },
   bound,
   open,
   onOpen,
@@ -225,6 +247,7 @@ function Day({
         disabled={!hydrated}
         className="min-w-0"
       >
+        {scheduled.length > 0 && <ScheduledRows runs={scheduled} />}
         {/* Open, the panel lists every run in place of those always shown,
             so the day stays newest first. */}
         {!open && shown.length > 0 && (
@@ -276,39 +299,62 @@ const shownKeys = Effect.fnUntraced(function* (days: ReadonlyArray<LoggedDay>) {
   )
 })
 
-const NONE: ReadonlySet<string> = new Set()
-
-/**
- * The runs of the past 30 days, newest first, by WIB day: `today` in full, an
- * earlier day's quiet runs folded, 7 days first. A filter shows every run it
- * keeps. With `foldQuietDays`, quiet days next to each other fold to one line
- * and all 30 days show.
- */
-export function DayLog({
-  runs,
-  today,
-  detail,
-  foldQuietDays = false,
+function LogFilter({
+  filter,
+  onPick,
 }: {
-  // Newest first.
-  runs: ReadonlyArray<DayLogRun>
-  today: WibDate
-  // What opening a run shows.
-  detail: (run: DayLogRun) => ReactNode
-  foldQuietDays?: boolean
+  filter: DayLogFilter
+  onPick: (filter: DayLogFilter) => void
 }) {
   const hydrated = useHydrated()
+  return (
+    <ToggleGroup
+      aria-label="Filter runs"
+      deselectable={false}
+      disabled={!hydrated}
+      value={[filter]}
+      onValueChange={([picked]) =>
+        onPick(FILTERS.find(({ value }) => value === picked)?.value ?? "all")
+      }
+      className="border-strong inline-flex max-w-full overflow-hidden rounded-sm border p-0"
+    >
+      {FILTERS.map(({ value, label }) => (
+        <Toggle
+          key={value}
+          value={value}
+          className={cn(
+            "text-secondary-text hover:bg-elevated border-strong data-pressed:bg-selected m-0 h-8 cursor-pointer rounded-none border-0 bg-transparent px-3 text-[13px] leading-[18px] font-medium not-first:border-l data-pressed:text-foreground",
+            kFocus,
+            // Inside the toggle, since the row clips what reaches past it.
+            "focus-visible:-outline-offset-2"
+          )}
+        >
+          {label}
+        </Toggle>
+      ))}
+    </ToggleGroup>
+  )
+}
+
+const NONE: ReadonlySet<string> = new Set()
+
+// The days the filter shows, the filter, and which of their runs are open.
+function useLoggedRuns({
+  runs,
+  scheduled,
+  today,
+  detail,
+}: Pick<
+  ComponentProps<typeof DayLog>,
+  "runs" | "scheduled" | "today" | "detail"
+>) {
   const [filter, setFilter] = useState<DayLogFilter>("all")
-  const [allDays, setAllDays] = useState(false)
-  // The earlier days whose quiet runs show, by date, so they stay open over a
-  // filter, over fewer days and when the page reloads its data.
-  const [openDays, setOpenDays] = useState<ReadonlySet<WibDate>>(new Set())
   // The open runs, by key, so they stay open over the same changes.
   const [openKeys, setOpenKeys] = useState<ReadonlySet<string>>(new Set())
   // Those opened while they showed: a running one that ends out of the
   // filter, or quiet, keeps its row until the filter changes.
   const [held, setHeld] = useState(NONE)
-  const days = Effect.runSync(loggedDays(runs, filter, today, held))
+  const days = Effect.runSync(loggedDays(runs, filter, today, held, scheduled))
   const openRuns: OpenRuns = {
     has: (run) => openKeys.has(Effect.runSync(dayLogKey(run))),
     onOpen: (run, open) => {
@@ -321,11 +367,47 @@ export function DayLog({
   }
   const pick = (next: DayLogFilter) => {
     const shown = Effect.runSync(
-      Effect.flatMap(loggedDays(runs, next, today, NONE), shownKeys)
+      Effect.flatMap(loggedDays(runs, next, today, NONE, []), shownKeys)
     )
     setFilter(next)
     setHeld(new Set([...openKeys].filter((key) => shown.has(key))))
   }
+  return { days, filter, pick, openRuns }
+}
+
+/**
+ * The runs of the past 30 days, newest first, by WIB day: `today` in full,
+ * under its `scheduled` runs, an earlier day's quiet runs folded, 7 days
+ * first. A filter shows every run it keeps. With `foldQuietDays`, quiet days next to each other fold
+ * to one line and all 30 days show.
+ */
+export function DayLog({
+  runs,
+  scheduled,
+  today,
+  detail,
+  foldQuietDays = false,
+}: {
+  // Newest first.
+  runs: ReadonlyArray<DayLogRun>
+  // Today's runs still to come, the latest first.
+  scheduled: ReadonlyArray<ScheduledLogRun>
+  today: WibDate
+  // What opening a run shows.
+  detail: (run: DayLogRun) => ReactNode
+  foldQuietDays?: boolean
+}) {
+  const hydrated = useHydrated()
+  const [allDays, setAllDays] = useState(false)
+  // The earlier days whose quiet runs show, by date, so they stay open over a
+  // filter, over fewer days and when the page reloads its data.
+  const [openDays, setOpenDays] = useState<ReadonlySet<WibDate>>(new Set())
+  const { days, filter, pick, openRuns } = useLoggedRuns({
+    runs,
+    scheduled,
+    today,
+    detail,
+  })
   const newest =
     filter === "all" && !foldQuietDays ? days.slice(0, DAYS_SHOWN) : days
   const older = days.slice(newest.length)
@@ -374,33 +456,7 @@ export function DayLog({
   return (
     <ArchiveCard
       title="Day log"
-      aside={
-        <ToggleGroup
-          aria-label="Filter runs"
-          deselectable={false}
-          disabled={!hydrated}
-          value={[filter]}
-          onValueChange={([picked]) =>
-            pick(FILTERS.find(({ value }) => value === picked)?.value ?? "all")
-          }
-          className="border-strong inline-flex max-w-full overflow-hidden rounded-sm border p-0"
-        >
-          {FILTERS.map(({ value, label }) => (
-            <Toggle
-              key={value}
-              value={value}
-              className={cn(
-                "text-secondary-text hover:bg-elevated border-strong data-pressed:bg-selected m-0 h-8 cursor-pointer rounded-none border-0 bg-transparent px-3 text-[13px] leading-[18px] font-medium not-first:border-l data-pressed:text-foreground",
-                kFocus,
-                // Inside the toggle, since the row clips what reaches past it.
-                "focus-visible:-outline-offset-2"
-              )}
-            >
-              {label}
-            </Toggle>
-          ))}
-        </ToggleGroup>
-      }
+      aside={<LogFilter filter={filter} onPick={pick} />}
     >
       <RunEnds runs={runs} />
       <div className="@container -mx-5 -mt-5">

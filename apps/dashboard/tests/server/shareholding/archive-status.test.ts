@@ -1,7 +1,7 @@
 // The Archive status (GLOSSARY.md), judged from what the page read. The
 // page's own reads of it are ../admin/shareholding.test.ts's.
 import { assert, describe, it } from "@effect/vitest"
-import { Effect } from "effect"
+import { DateTime, Effect } from "effect"
 
 import { RunId } from "@/server/archive/run"
 import type { RunView } from "@/server/archive/run-view"
@@ -11,6 +11,7 @@ import type { ParseRunResult } from "@/server/holdings/parse-run-result"
 import {
   type ArchiveFacts,
   archiveStatus,
+  type Attention,
 } from "@/server/shareholding/archive-status"
 import type { ArchiveRunResult } from "@/server/shareholding/run-result"
 
@@ -80,6 +81,8 @@ const CURRENT: ArchiveFacts = {
     ranAt: "2026-11-14T15:00:00.000Z",
   },
   reports: 4,
+  now: DateTime.makeUnsafe("2026-11-14T15:10:00.000Z"),
+  runsSchedule: false,
 }
 
 const status = (facts: Partial<ArchiveFacts>) =>
@@ -114,6 +117,7 @@ describe("the archive status", () => {
           state: "current",
           attention: [],
           waiting: { inProgress: [], toParse: [] },
+          schedule: null,
         })
       })
   )
@@ -335,6 +339,143 @@ describe("the archive status", () => {
       })
       assert.strictEqual(running.state, "nothing-archived")
       assert.deepStrictEqual(running.waiting.inProgress, ["archive"])
+    })
+  )
+})
+
+describe("the schedule", () => {
+  // A day on, the evening's crons passed by more than 15 minutes.
+  const LATER = DateTime.makeUnsafe("2026-11-15T15:30:00.000Z")
+  const times = (hour: string) => ({
+    at: `2026-11-15T${hour}:00:00.000Z`,
+    next: `2026-11-16T${hour}:00:00.000Z`,
+  })
+  const ARCHIVE_MISSED: Attention = {
+    _tag: "MissedRun",
+    job: "archive",
+    at: "2026-11-15T13:00:00.000Z",
+    next: "2026-11-16T06:00:00.000Z",
+  }
+
+  const jobsMissed = (attention: ReadonlyArray<Attention>) =>
+    attention.flatMap((each) => (each._tag === "MissedRun" ? [each.job] : []))
+
+  it.effect("missed a run of each job a cron should have started", () =>
+    Effect.gen(function* () {
+      const { state, attention } = yield* status({
+        now: LATER,
+        runsSchedule: true,
+      })
+      assert.strictEqual(state, "needs-attention")
+      assert.deepStrictEqual(attention, [
+        ARCHIVE_MISSED,
+        { _tag: "MissedRun", job: "above-5", ...times("14") },
+        { _tag: "MissedRun", job: "above-1", ...times("14") },
+        { _tag: "MissedRun", job: "investor-type", ...times("14") },
+        { _tag: "MissedRun", job: "investor-classification", ...times("14") },
+        { _tag: "MissedRun", job: "sectors", ...times("15") },
+      ])
+    })
+  )
+
+  it.effect("missed no run on a stage that runs none, and gives none", () =>
+    Effect.gen(function* () {
+      const { state, attention, schedule } = yield* status({
+        now: LATER,
+        archiveRuns: { last: undefined, lastFinished: undefined },
+        lastSectorRun: null,
+      })
+      assert.strictEqual(state, "current")
+      assert.deepStrictEqual(attention, [])
+      assert.isNull(schedule)
+    })
+  )
+
+  it.effect("is Current with every run started, and gives the next parse", () =>
+    Effect.gen(function* () {
+      const { state, schedule } = yield* status({ runsSchedule: true })
+      assert.strictEqual(state, "current")
+      assert.deepStrictEqual(schedule, {
+        nextParseRun: "2026-11-15T14:00:00.000Z",
+      })
+    })
+  )
+
+  it.effect("judges each job by its own runs, an admin's among them", () =>
+    Effect.gen(function* () {
+      const since = {
+        ...PARSE_RUN,
+        id: RunId.make("admin-1"),
+        trigger: "admin" as const,
+        startedAt: "2026-11-15T15:00:00.000Z",
+        finishedAt: "2026-11-15T15:01:00.000Z",
+      }
+      const { attention } = yield* status({
+        now: LATER,
+        runsSchedule: true,
+        ...withKind("above-1", kind(ended(since))),
+        lastSectorRun: {
+          run: { _tag: "Replaced", rows: 957, skipped: [] },
+          ranAt: "2026-11-15T15:00:00.000Z",
+        },
+      })
+      assert.deepStrictEqual(jobsMissed(attention), [
+        "archive",
+        "above-5",
+        "investor-type",
+        "investor-classification",
+      ])
+    })
+  )
+
+  it.effect("judges a run in progress at its cron time not missed", () =>
+    Effect.gen(function* () {
+      const held = rerunning({
+        ...ARCHIVE_RUN,
+        startedAt: "2026-11-15T12:59:00.000Z",
+      })
+      const { attention } = yield* status({
+        now: LATER,
+        runsSchedule: true,
+        archiveRuns: held,
+      })
+      assert.notInclude(jobsMissed(attention), "archive")
+    })
+  )
+
+  it.effect("lists a job's missed run beside its last run's problem", () =>
+    Effect.gen(function* () {
+      const { attention } = yield* status({
+        now: LATER,
+        runsSchedule: true,
+        archiveRuns: ended(FAILED_ARCHIVE),
+      })
+      assert.deepStrictEqual(attention.slice(0, 2), [
+        { _tag: "ArchiveRun", run: FAILED_ARCHIVE, rerunning: false },
+        ARCHIVE_MISSED,
+      ])
+    })
+  )
+
+  it.effect("says no missed run of a run that died unrecorded", () =>
+    Effect.gen(function* () {
+      const died = {
+        ...ARCHIVE_RUN,
+        finishedAt: null,
+        outcome: "failed" as const,
+        error: "The archive run's Workflow errored.",
+      }
+      const { attention } = yield* status({
+        now: LATER,
+        runsSchedule: true,
+        archiveRuns: ended(died),
+      })
+      assert.deepStrictEqual(attention[0], {
+        _tag: "ArchiveRun",
+        run: died,
+        rerunning: false,
+      })
+      assert.notInclude(jobsMissed(attention), "archive")
     })
   )
 })

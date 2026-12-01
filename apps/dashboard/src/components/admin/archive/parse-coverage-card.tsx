@@ -10,6 +10,7 @@ import {
   type MarkStyle,
   MonthGrid,
 } from "@/components/admin/archive/month-grid"
+import type { GridViewState } from "@/components/admin/archive/month-fold"
 import { dateTime } from "@/lib/format"
 import type {
   DailyParseCoverage,
@@ -195,15 +196,19 @@ export function ParseCoverageLegend() {
  * One kind's grid, titled by the kind unless `heading` says otherwise.
  * Selecting a month or day shows its detail under the grid. A daily kind's
  * grid folds its older months, but never one with a day that isn't parsed.
+ * A `view` outlives the grid, for one that moves about its page.
  */
 export function ParseCoverageGrid({
   grid,
   heading,
+  view,
 }: {
   grid: ParseCoverageGridProps
   heading?: ReactNode
+  view?: GridViewState
 }) {
   const shared = {
+    view,
     title: heading ?? grid.title,
     label: `${grid.title} parse coverage`,
     empty: `No ${grid.title} report is archived yet.`,

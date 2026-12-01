@@ -18,7 +18,7 @@ import * as Redacted from "effect/Redacted"
 
 import { SENDER, SENDING_SUBDOMAIN } from "./src/server/auth/sender.ts"
 import type { RunParams } from "./src/server/archive/run.ts"
-import { stageCrons } from "./src/server/stage-crons.ts"
+import { runsSourceCrons, stageCrons } from "./src/server/stage-crons.ts"
 
 // Every D1 is created in apac. The hint is fixed at creation, so a stage
 // whose database predates it had it replaced, copied by a clone that was
@@ -164,7 +164,8 @@ export const Website = Cloudflare.Website.Vite(
     const testMoves: Partial<Record<"MARKET_LIVE_MOVES_ANY_HOUR", "on">> =
       stage === TEST ? { MARKET_LIVE_MOVES_ANY_HOUR: "on" } : {}
     // The stage's crons and their Decisions: src/server/stage-crons.ts.
-    const crons = stageCrons((yield* stageKind(stage)) === "production")
+    const kind = yield* stageKind(stage)
+    const crons = stageCrons(yield* runsSourceCrons(kind))
     return {
       ...(yield* websiteProps("dashboard", stage)),
       crons,
@@ -183,6 +184,9 @@ export const Website = Cloudflare.Website.Vite(
           RemovalPolicy.retain((yield* stageKind(stage)) === "production")
         ),
         AUTH_BASE_URL: yield* stageUrl("dashboard", stage),
+        // Decision: the Worker learns its stage kind from its stack
+        // (apps/dashboard/docs/adr/0150-the-worker-learns-its-stage-kind-from-its-stack.md)
+        STAGE_KIND: kind,
         BETTER_AUTH_SECRET: Alchemy.makeRandom("BetterAuthSecret"),
         EMAIL: Cloudflare.Email.SendEmail("Email", {
           allowedSenderAddresses: [SENDER],
