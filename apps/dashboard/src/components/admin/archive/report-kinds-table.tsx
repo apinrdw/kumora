@@ -152,7 +152,7 @@ function KindRow({
       <CollapsiblePanel render={<tr className={archiveFullRow} />}>
         <td colSpan={COLUMN_COUNT} className={archiveFullCell}>
           <div className="flex flex-col gap-4 border-t border-border pt-4">
-            <ParseCoverageLegend />
+            <ParseCoverageLegend missing />
             <ParseCoverageGrid grid={grid} heading="Parse coverage" />
           </div>
         </td>

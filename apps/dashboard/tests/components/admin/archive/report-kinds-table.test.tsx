@@ -17,6 +17,7 @@ import {
 } from "@/components/admin/archive/report-kinds-table"
 import { RunId } from "@/server/archive/run"
 import type {
+  ParseCoverageCell,
   ParseCoverageMonth,
   ParseCoverageState,
 } from "@/server/holdings/parse-coverage"
@@ -37,6 +38,12 @@ const cell = (
   parsed: null,
   staleCauses: [],
   failure: null,
+})
+
+const missing = (date: string, deadline: string | null): ParseCoverageCell => ({
+  date,
+  state: "missing",
+  deadline,
 })
 
 const COMPLETE: ParseRunResult = {
@@ -71,9 +78,11 @@ const DAILY: ReportKindRowProps = {
         days: Array.from({ length: 13 }, (_, i) =>
           i === 10
             ? cell("2026-11-11", "failed")
-            : i === 12
-              ? cell("2026-11-13")
-              : null
+            : i === 11
+              ? missing("2026-11-12", "2026-11-16T13:00:00.000Z")
+              : i === 12
+                ? cell("2026-11-13")
+                : null
         ),
       },
     ],
@@ -94,7 +103,9 @@ const MONTHLY: ReportKindRowProps = {
       {
         year: 2026,
         months: [
-          ...Array.from({ length: 8 }, () => null),
+          ...Array.from({ length: 6 }, () => null),
+          cell("2026-07-31"),
+          missing("2026-08", null),
           cell("2026-09-30", "stale"),
           cell("2026-10-30", "not-parsed"),
         ],
@@ -253,13 +264,13 @@ test("a kind's row says what it holds, its coverage and its last parse run", () 
   expect(cells("Holders above 5%").slice(0, 4)).toEqual([
     "2026-11-13",
     "2 days",
-    "Last 3 trading days: 1 parsed, 1 failed, 1 not held",
+    "Last 3 trading days: 1 parsed, 1 failed, 1 missing",
     "PartialNov 14, 21:00 WIB",
   ])
   expect(cells("Holders above 1%").slice(0, 3)).toEqual([
     "2026-10-30",
     "2 months",
-    "Last 2 months: 1 stale, 1 not parsed yet",
+    "Last 4 months: 1 parsed, 1 stale, 1 not parsed yet, 1 missing",
   ])
   expect(cells("Holdings by investor classification")[1]).toBe("1 month")
 })
@@ -329,6 +340,34 @@ test("a row opens its grid, legend and cell detail, and leaves the others as the
     "false"
   )
   expect(trigger("Holders above 1%").getAttribute("aria-expanded")).toBe("true")
+})
+
+test("a missing report's mark is named, in the legend, and has a detail", async () => {
+  await press(trigger("Holders above 5%"))
+  expect(
+    [
+      ...row("Holders above 5%").querySelectorAll('[aria-label="Legend"] li'),
+    ].map((each) => each.textContent)
+  ).toEqual(["Parsed", "Stale", "Failed", "Not parsed yet", "Missing"])
+  await press(button(row("Holders above 5%"), "12 November 2026: Missing"))
+  const detail = row("Holders above 5%").querySelector(
+    '[aria-label="Holders above 5% day detail"]'
+  )
+  expect(detail?.querySelector("h4")?.textContent).toBe(
+    "12 November 2026 Missing"
+  )
+  expect(detail?.querySelector("dl")?.textContent).toBe(
+    "ArchivedNo reportDeadlineNov 16, 20:00 WIB archive run"
+  )
+
+  // A month's, its deadline past the trading calendar.
+  await press(trigger("Holders above 1%"))
+  await press(button(row("Holders above 1%"), "August 2026: Missing"))
+  expect(
+    row("Holders above 1%").querySelector(
+      '[aria-label="Holders above 1% month detail"]'
+    )?.textContent
+  ).toBe("August 2026 MissingArchivedNo reportDeadline—")
 })
 
 test("an open row and its selected cell survive a reload of the page's data", async () => {

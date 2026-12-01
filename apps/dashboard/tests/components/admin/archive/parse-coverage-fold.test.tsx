@@ -9,25 +9,31 @@ import { ParseCoverageCard } from "@/components/admin/archive/parse-coverage-car
 import type {
   DailyParseCoverage,
   ParseCoverage,
-  ParseCoverageState,
+  ParseCoverageCell,
 } from "@/server/holdings/parse-coverage"
 
 // React's `act` warns outside a test environment that declares itself.
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 
-const cell = (date: string, state: ParseCoverageState) => ({
-  date,
-  state,
-  newestSha256: "0".repeat(64),
-  parsed: null,
-  staleCauses: [],
-  failure: null,
-})
+const cell = (
+  date: string,
+  state: ParseCoverageCell["state"]
+): ParseCoverageCell =>
+  state === "missing"
+    ? { date, state, deadline: null }
+    : {
+        date,
+        state,
+        newestSha256: "0".repeat(64),
+        parsed: null,
+        staleCauses: [],
+        failure: null,
+      }
 
 // A month whose 1st is the only archived day.
 const month = (
   name: string,
-  state: ParseCoverageState = "parsed"
+  state: ParseCoverageCell["state"] = "parsed"
 ): DailyParseCoverage[number] => ({
   month: name,
   days: [cell(`${name}-01`, state)],
@@ -118,7 +124,7 @@ describe("a daily kind's older months", () => {
     expect(button("Show earlier months (2)")).toBeDefined()
   })
 
-  test.each(["failed", "stale", "not-parsed"] as const)(
+  test.each(["failed", "stale", "not-parsed", "missing"] as const)(
     "stay when one holds a %s day",
     async (state) => {
       await renderDays(
