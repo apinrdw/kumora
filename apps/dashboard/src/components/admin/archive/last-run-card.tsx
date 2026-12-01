@@ -168,7 +168,7 @@ function Stat({ value, label, tone }: RunStat) {
   )
 }
 
-export function RunFailed({ error }: { error: string | null }) {
+function RunFailed({ error }: { error: string | null }) {
   return (
     <div
       role="alert"

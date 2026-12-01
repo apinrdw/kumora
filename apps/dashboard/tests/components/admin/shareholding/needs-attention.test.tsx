@@ -1,0 +1,390 @@
+// @vitest-environment happy-dom
+import { act, useState } from "react"
+import { createRoot, type Root } from "react-dom/client"
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
+
+import { NeedsAttention } from "@/components/admin/shareholding/needs-attention"
+import {
+  SectorRunAction,
+  useSectorRun,
+} from "@/components/admin/shareholding/sector-run"
+import { RunId } from "@/server/archive/run"
+import type { ParseRunResult } from "@/server/holdings/parse-run-result"
+import type { Attention } from "@/server/shareholding/archive-status"
+import type { ArchiveRunResult } from "@/server/shareholding/run-result"
+
+import { mountAt } from "../../../support/render-at.tsx"
+
+// The server functions, which a browser calls over HTTP.
+const { started, start, sectors } = vi.hoisted(() => {
+  const jobs: Array<string> = []
+  return {
+    started: jobs,
+    start: (job: string) => () => {
+      jobs.push(job)
+      return Promise.resolve({ id: `admin-${job}` })
+    },
+    sectors: { end: () => {} },
+  }
+})
+vi.mock("@/server/admin/shareholding.functions", () => ({
+  runArchiveNowFn: start("archive"),
+  parseAbove1NowFn: start("above-1"),
+  parseAbove5NowFn: start("above-5"),
+  parseInvestorTypeNowFn: start("investor-type"),
+  parseClassificationNowFn: start("investor-classification"),
+}))
+vi.mock("@/server/admin/sectors.functions", () => ({
+  runSectorSyncNowFn: () =>
+    new Promise((resolve) => {
+      sectors.end = () => resolve({ _tag: "Failed", message: "IDX is down" })
+    }),
+}))
+
+// React's `act` warns outside a test environment that declares itself.
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+
+const ARCHIVE_RUN: ArchiveRunResult = {
+  id: RunId.make("cron-2026-11-14T13"),
+  trigger: "cron",
+  startedAt: "2026-11-14T13:00:00.000Z",
+  finishedAt: "2026-11-14T13:01:12.000Z",
+  outcome: "partial",
+  reportsAdded: 0,
+  newVersions: 0,
+  reportsChecked: 147,
+  notStored: [],
+  other: [],
+  error: null,
+}
+const PARSE_RUN: ParseRunResult = {
+  id: RunId.make("cron-2026-11-14"),
+  trigger: "cron",
+  startedAt: "2026-11-14T14:00:00.000Z",
+  finishedAt: "2026-11-14T14:01:00.000Z",
+  outcome: "partial",
+  monthsParsed: 0,
+  parseFailures: [],
+  error: null,
+}
+
+let root: Root
+let container: HTMLElement
+beforeEach(() => {
+  container = document.body.appendChild(document.createElement("div"))
+  root = createRoot(container)
+})
+afterEach(async () => {
+  await act(async () => root.unmount())
+  container.remove()
+})
+
+// The list, and a button that gives it `then`, as a reload of the page's data
+// does.
+const show = (
+  attention: ReadonlyArray<Attention>,
+  then: ReadonlyArray<Attention> = []
+) => {
+  function Page() {
+    const [shown, setShown] = useState(attention)
+    return (
+      <>
+        <button type="button" onClick={() => setShown(then)}>
+          Reload
+        </button>
+        <NeedsAttention
+          attention={shown}
+          sectorRun={useSectorRun(shown.some(({ _tag }) => _tag === "Sectors"))}
+        />
+      </>
+    )
+  }
+  return mountAt(root, "/", () => <Page />)
+}
+
+const items = () => [
+  ...container.querySelectorAll<HTMLElement>("section > ul > li"),
+]
+const item = (index = 0) => {
+  const found = items()[index]
+  if (found === undefined) throw new Error(`no item ${index}`)
+  return found
+}
+const words = (element: Element | null | undefined) =>
+  element?.textContent?.replace(/\s+/g, " ").trim()
+const title = (index = 0) => words(item(index).querySelector("h3"))
+const meta = (index = 0) => words(item(index).querySelector("p"))
+const rows = (label: string, index = 0) =>
+  [...item(index).querySelectorAll(`[aria-label="${label}"] li`)].map(words)
+const actions = (index = 0) => [...item(index).querySelectorAll("button")]
+const alert = (index = 0) => item(index).querySelector('[role="alert"]')
+const button = (name: string) =>
+  [...container.querySelectorAll("button")].find(
+    (each) => each.textContent === name
+  )
+const press = (target: HTMLElement | undefined) =>
+  act(async () => target?.click())
+
+const archiveRun = (
+  run: Partial<ArchiveRunResult>,
+  rerunning = false
+): Attention => ({
+  _tag: "ArchiveRun",
+  run: { ...ARCHIVE_RUN, ...run },
+  rerunning,
+})
+const parseRun = (
+  run: Partial<ParseRunResult>,
+  kind: "above-1" | "above-5" = "above-1",
+  rerunning = false
+): Attention => ({
+  _tag: "ParseRun",
+  kind,
+  run: { ...PARSE_RUN, ...run },
+  rerunning,
+})
+
+const urls = (n: number) =>
+  Array.from({ length: n }, (_, i) => `https://www.idx.co.id/Media/${i}.xlsx`)
+
+test("shows nothing when nothing needs attention", async () => {
+  await show([])
+  expect(container.querySelector("section")).toBeNull()
+})
+
+describe("the archive run's item", () => {
+  test("of a partial run lists each URL not stored and what follows", async () => {
+    await show([archiveRun({ notStored: urls(1) })])
+    expect(title()).toBe("1 report could not be stored")
+    expect(meta()).toBe(
+      "Archive run, Nov 14, 20:00 WIB. The next run retries it."
+    )
+    expect(rows("Not stored")).toEqual(urls(1))
+    expect(alert()).toBeNull()
+  })
+
+  test("counts several, and folds a long list whole", async () => {
+    await show([archiveRun({ notStored: urls(7) })])
+    expect(title()).toBe("7 reports could not be stored")
+    expect(meta()).toContain("The next run retries them.")
+    expect(rows("Not stored")).toEqual(urls(5))
+    await press(button("Show all 7"))
+    expect(rows("Not stored")).toEqual(urls(7))
+    await press(button("Show the first 5"))
+    expect(rows("Not stored")).toEqual(urls(5))
+  })
+
+  test("of a failed run announces its error, and keeps what it couldn't store", async () => {
+    await show([
+      archiveRun({
+        outcome: "failed",
+        error: "IDX answered 403",
+        notStored: urls(1),
+      }),
+    ])
+    expect(title()).toBe("The archive run failed")
+    expect(meta()).toBe(
+      "Archive run, Nov 14, 20:00 WIB. The next run will try again."
+    )
+    expect(words(alert())).toContain("IDX answered 403")
+    expect(rows("Not stored")).toEqual(urls(1))
+  })
+
+  test("says a failed run recorded no error", async () => {
+    await show([archiveRun({ outcome: "failed" })])
+    expect(words(alert())).toContain("No error was recorded.")
+  })
+
+  test("shows no parse failure of a run recorded while archive runs parsed", async () => {
+    await show([
+      archiveRun({
+        monthsParsed: 2,
+        parseFailures: [{ date: "2026-05-29", message: "No stocks" }],
+      }),
+    ])
+    expect(title()).toBe("The archive run was partial")
+    expect(words(item())).not.toContain("parsed")
+  })
+})
+
+test("reports of an unknown kind list each description and URL, with no action", async () => {
+  await show([
+    {
+      _tag: "UnknownKind",
+      startedAt: ARCHIVE_RUN.startedAt,
+      reports: [
+        {
+          sourceUrl: "https://www.idx.co.id/Media/b.xlsx",
+          description: "Laporan Lainnya",
+        },
+      ],
+    },
+  ])
+  expect(title()).toBe("IDX listed 1 report of an unknown kind")
+  expect(meta()).toBe(
+    "Archive run, Nov 14, 20:00 WIB. Archived under other. It needs a code change before it is parsed."
+  )
+  expect(rows("Archived under other")).toEqual([
+    "Laporan Lainnya https://www.idx.co.id/Media/b.xlsx",
+  ])
+  expect(actions()).toEqual([])
+})
+
+describe("a parse run's item", () => {
+  test("of a partial run lists each month it couldn't parse and why", async () => {
+    await show([
+      parseRun({
+        parseFailures: [
+          { date: "2026-05-29", message: "No stocks" },
+          { date: "2026-10-30", message: "Header row 4 has no TOTAL" },
+        ],
+      }),
+    ])
+    expect(title()).toBe("Holders above 1%: 2 months could not be parsed")
+    expect(meta()).toBe(
+      "Parse run, Nov 14, 21:00 WIB. The months keep their earlier parsed holdings; the next run tries again."
+    )
+    expect(rows("Parse failures")).toEqual([
+      "2026-05-29: No stocks",
+      "2026-10-30: Header row 4 has no TOTAL",
+    ])
+  })
+
+  test("counts a daily kind's days", async () => {
+    await show([
+      parseRun(
+        { parseFailures: [{ date: "2026-11-11", message: "No sheet" }] },
+        "above-5"
+      ),
+    ])
+    expect(title()).toBe("Holders above 5%: 1 day could not be parsed")
+    expect(meta()).toContain("The day keeps its earlier parsed holdings;")
+  })
+
+  test("of a failed run announces its error, and keeps its parse failures", async () => {
+    await show([
+      parseRun({
+        outcome: "failed",
+        error: "ArchiveDb is down",
+        parseFailures: [{ date: "2026-05-29", message: "No stocks" }],
+      }),
+    ])
+    expect(title()).toBe("Holders above 1%: the parse run failed")
+    expect(words(alert())).toContain("ArchiveDb is down")
+    expect(words(item())).toContain(
+      "1 month could not be parsed. The month keeps its earlier parsed holdings."
+    )
+    expect(rows("Parse failures")).toEqual(["2026-05-29: No stocks"])
+  })
+})
+
+describe("the sector run's item", () => {
+  const ran = (run: Extract<Attention, { _tag: "Sectors" }>["run"]) =>
+    show([{ _tag: "Sectors", run, ranAt: "2026-11-17T15:00:00.000Z" }])
+
+  test("says why it kept the old table", async () => {
+    await ran({ _tag: "Kept", reason: "Only 12 of 957 profiles decoded." })
+    expect(title()).toBe("The sector run kept the old table")
+    expect(meta()).toBe(
+      "Sectors, Nov 17, 22:00 WIB. The next run will try again."
+    )
+    expect(words(item())).toContain("Only 12 of 957 profiles decoded.")
+    expect(alert()).toBeNull()
+  })
+
+  test("announces why it failed, with an outlined Run now", async () => {
+    await ran({ _tag: "Failed", message: "IDX answered 503" })
+    expect(title()).toBe("The sector run failed")
+    expect(words(alert())).toContain("IDX answered 503")
+    expect(actions().map(words)).toEqual(["Run now Sectors"])
+    expect(actions()[0]?.className).toContain("border-strong")
+  })
+})
+
+test("each action is its job's, outlined, and disabled while a rerun is in progress", async () => {
+  await show([
+    archiveRun({ notStored: urls(1) }),
+    archiveRun({ outcome: "failed" }, true),
+    parseRun({ outcome: "failed" }, "above-5"),
+    parseRun({ outcome: "failed" }, "above-1", true),
+  ])
+  expect(items().map((_, i) => actions(i).map(words))).toEqual([
+    ["Run now Archive run"],
+    ["Run now Archive run"],
+    ["Parse now Holders above 5%"],
+    ["Parse now Holders above 1%"],
+  ])
+  for (const i of [0, 1, 2, 3])
+    expect(actions(i)[0]?.className).toContain("border-strong")
+  expect(items().map((_, i) => actions(i)[0]?.disabled)).toEqual([
+    false,
+    true,
+    false,
+    true,
+  ])
+  expect(
+    items().map((each) => words(each)?.includes("A run is in progress"))
+  ).toEqual([false, true, false, true])
+})
+
+test("an action starts its own job", async () => {
+  started.length = 0
+  await show([
+    archiveRun({ outcome: "failed" }),
+    parseRun({ outcome: "failed" }, "above-5"),
+  ])
+  await press(actions(0)[0])
+  await vi.waitFor(() =>
+    expect(words(item(0))).toContain("Started admin-archive.")
+  )
+  await press(actions(1)[0])
+  await vi.waitFor(() =>
+    expect(words(item(1))).toContain("Started admin-above-5.")
+  )
+  expect(started).toEqual(["archive", "above-5"])
+})
+
+test("a sector run pressed in the item disables it in both places, and says its outcome once", async () => {
+  function Page() {
+    const sectorRun = useSectorRun(true)
+    return (
+      <>
+        <NeedsAttention
+          attention={[
+            {
+              _tag: "Sectors",
+              run: { _tag: "Failed", message: "IDX answered 503" },
+              ranAt: "2026-11-17T15:00:00.000Z",
+            },
+          ]}
+          sectorRun={sectorRun}
+        />
+        <div id="row">
+          <SectorRunAction sectorRun={sectorRun} place="row" />
+        </div>
+      </>
+    )
+  }
+  await mountAt(root, "/", () => <Page />)
+  const row = () => container.querySelector<HTMLElement>("#row")
+  await press(actions()[0])
+  expect(actions()[0]?.disabled).toBe(true)
+  expect(row()?.querySelector("button")?.disabled).toBe(true)
+  expect(words(row())).toContain("A run is in progress")
+  await act(async () => sectors.end())
+  await vi.waitFor(() => expect(words(item())).toContain("IDX is down"))
+  expect(words(row())).not.toContain("IDX is down")
+  expect(actions()[0]?.disabled).toBe(false)
+})
+
+test("an opened list survives a reload of the page's data", async () => {
+  const before = archiveRun({ notStored: urls(7) })
+  await show(
+    [before],
+    [archiveRun({ notStored: urls(7) }, true), parseRun({ outcome: "failed" })]
+  )
+  await press(button("Show all 7"))
+  await press(button("Reload"))
+  expect(items()).toHaveLength(2)
+  expect(rows("Not stored")).toEqual(urls(7))
+})

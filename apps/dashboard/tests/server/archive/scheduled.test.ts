@@ -13,7 +13,7 @@ import {
   RunSummary,
 } from "@/server/shareholding/run-result"
 import {
-  lastRun,
+  lastRuns,
   scheduledArchiveRun,
   startRun,
 } from "@/server/shareholding/runs"
@@ -44,9 +44,9 @@ const stored = ({ db }: Stores, id: string) =>
 
 // The id of the last run while it is in progress.
 const runInProgress = ({ layer }: Stores) =>
-  readAlone(lastRun).pipe(
-    Effect.map((view) =>
-      view?.inProgress === true ? Option.some(view.result.id) : Option.none()
+  readAlone(lastRuns).pipe(
+    Effect.map(({ last }) =>
+      last?.inProgress === true ? Option.some(last.result.id) : Option.none()
     ),
     Effect.provide(layer)
   )

@@ -24,15 +24,15 @@ import {
   runError,
 } from "../archive/run.ts"
 import {
-  allReads,
   bothReads,
   mapRead,
   type PageRead,
   type Rows,
 } from "../archive/page-read.ts"
 import {
+  lastRecordedRead,
   lastRunRead,
-  latestRunWhereRead,
+  lastRunsRead,
   scheduledRun,
   startRunOf,
 } from "../archive/runs.ts"
@@ -60,8 +60,8 @@ import {
 
 type ParseRun = Run<ParseTrigger>
 
-// Each trigger's last finished run: a run in progress is passed over for the
-// one before it.
+// The cutover import brings along each trigger's last finished run, however
+// old, so the newest of them, which the parse coverage reads, is in ArchiveDb.
 const finished = (run: ParseRunResult) => run.outcome !== "running"
 const FINISHED = { cron: finished, admin: finished } satisfies Record<
   ParseTrigger,
@@ -163,12 +163,8 @@ export const parseRunsOf = <Self, Coverage>(kind: {
     return result
   })
 
-  // Each trigger's last finished run.
-  const lastFinished = ParseTrigger.literals.map((trigger) =>
-    latestRunWhereRead(source, trigger)
-  )
-
   const lastRun = lastRunRead(source)
+  const lastRuns = lastRunsRead(source)
 
   return {
     // The kind's parse coverage, for the admin page, laid out by
@@ -177,20 +173,11 @@ export const parseRunsOf = <Self, Coverage>(kind: {
     // failures mark months failed. A run in progress is passed over for the
     // one before it.
     parseCoverage: mapRead(
-      bothReads(kind.newestVersions, allReads(lastFinished)),
-      ([newestVersions, runs]) =>
-        parseCoverageCells(
-          kind.months,
-          newestVersions,
-          runs.reduce<ParseRunResult | undefined>(
-            (latest, run) =>
-              run !== undefined &&
-              (latest === undefined || run.startedAt > latest.startedAt)
-                ? run
-                : latest,
-            undefined
-          )
-        ).pipe(Effect.flatMap(kind.coverageLayout))
+      bothReads(kind.newestVersions, lastRecordedRead(source)),
+      ([newestVersions, lastRecorded]) =>
+        parseCoverageCells(kind.months, newestVersions, lastRecorded).pipe(
+          Effect.flatMap(kind.coverageLayout)
+        )
     ),
     // The run its Workflow runs.
     run: Effect.fn(kind.runName)(function* (
@@ -222,6 +209,11 @@ export const parseRunsOf = <Self, Coverage>(kind: {
     last: {
       ...lastRun,
       read: (rows: ReadonlyArray<Rows>) => onWorkflow(lastRun.read(rows)),
+    },
+    // The last run and the last finished one.
+    lastRuns: {
+      ...lastRuns,
+      read: (rows: ReadonlyArray<Rows>) => onWorkflow(lastRuns.read(rows)),
     },
     // The runs started in the 30 days to `now`, newest first.
     recent: (now: DateTime.Utc) => {

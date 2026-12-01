@@ -33,6 +33,15 @@ export interface LastSectorRun {
   readonly ranAt: string
 }
 
+// What stock_sector holds, and the last recorded sector run.
+interface SectorTable {
+  readonly rows: number
+  // An ISO instant, null while the table is empty.
+  readonly fetchedAt: string | null
+  // Null before the first recorded run.
+  readonly lastRun: LastSectorRun | null
+}
+
 const lastRunOf = (row: unknown): LastSectorRun | null => {
   const decoded = decodeLastRun(row)
   if (decoded._tag === "None") return null
@@ -49,14 +58,9 @@ const lastRunOf = (row: unknown): LastSectorRun | null => {
 const SHAREHOLDING_PATH =
   "/admin/shareholding" satisfies keyof FileRoutesByFullPath
 
-export const sectorTable = Effect.fn("sectorTable")(function* (
-  headers: Headers
-) {
-  yield* authorizeArchive(
-    headers,
-    "admin.view-shareholding-archive",
-    SHAREHOLDING_PATH
-  )
+// A part of the Shareholding archive page (shareholding.ts), which
+// authorizes it.
+export const sectorTable = Effect.gen(function* () {
   const [[row], [last]] = yield* (yield* HoldingsDb).batch([
     {
       sql: "SELECT count(*) AS rows, max(fetched_at) AS fetched_at FROM stock_sector",
@@ -71,9 +75,8 @@ export const sectorTable = Effect.fn("sectorTable")(function* (
     rows: Number(row?.rows ?? 0),
     // MAX over no rows is NULL.
     fetchedAt: typeof row?.fetched_at === "string" ? row.fetched_at : null,
-    // Null before the first recorded run.
     lastRun: last === undefined ? null : lastRunOf(last),
-  }
+  } satisfies SectorTable
 })
 
 export const runSectorSyncNow = Effect.fn("runSectorSyncNow")(function* (

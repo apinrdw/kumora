@@ -7,8 +7,9 @@ import { RUN_IN_PROGRESS, RunArchiveButton } from "./last-run-card"
 export const QUIET = "bg-transparent"
 
 /**
- * A job row's quiet action, named for its job, which starts a run with
- * `start`. A run in progress disables it and says so under it.
+ * A job's action, named for its job, which starts a run with `start`: quiet
+ * in its row, `outlined` in its attention item. A run in progress disables
+ * it and says so under it.
  */
 export function RowRunAction({
   label,
@@ -16,6 +17,7 @@ export function RowRunAction({
   icon,
   inProgress,
   start,
+  outlined = false,
 }: {
   label: string
   // The job's name, which tells its action from the other rows'.
@@ -23,6 +25,7 @@ export function RowRunAction({
   icon?: TablerIcon
   inProgress: boolean
   start: () => Promise<{ readonly id: string }>
+  outlined?: boolean
 }) {
   return (
     <div className="flex flex-col items-end gap-1 text-right">
@@ -30,8 +33,8 @@ export function RowRunAction({
         inProgress={inProgress}
         start={start}
         icon={icon}
-        variant="ghost"
-        className={QUIET}
+        variant={outlined ? "secondary" : "ghost"}
+        className={outlined ? undefined : QUIET}
         note={false}
       >
         <RowActionLabel label={label} job={job} />
