@@ -105,11 +105,11 @@ const monthsOf = (of: number, months: ReadonlyArray<number>) =>
 describe("a monthly kind's strip", () => {
   it.effect("is its last 12 months to its newest, oldest first", () =>
     Effect.gen(function* () {
-      const coverage: ParseCoverage = [
+      const parseCoverage: ParseCoverage = [
         year(2025, ...monthsOf(2025, [8, 9, 10, 11, 12])),
         year(2026, ...monthsOf(2026, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10])),
       ]
-      const strip = yield* monthStrip(coverage)
+      const strip = yield* monthStrip(parseCoverage)
       assert.lengthOf(strip, 12)
       assert.strictEqual(strip[0]?.date, "2025-11-27")
       assert.strictEqual(strip.at(-1)?.date, "2026-10-27")
