@@ -9,6 +9,7 @@ import { BoundedRows } from "@/components/k/bounded-rows"
 import { KButton } from "@/components/k/button"
 
 import { NoteList } from "./notes"
+import { QUIET } from "./row-action"
 
 /** The page's problems, an AttentionItem each. */
 export function AttentionList({ children }: { children: ReactNode }) {
@@ -109,7 +110,7 @@ export function AttentionRows<Row>({
         <KButton
           variant="ghost"
           size="sm"
-          className="mt-1 bg-transparent"
+          className={cn("mt-1", QUIET)}
           aria-expanded={open}
           onClick={() => setOpen(!open)}
         >
