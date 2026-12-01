@@ -406,9 +406,7 @@ export function NeedsAttention({
       <StartedRunLine
         started={started}
         names={STARTED_JOB}
-        missed={attention.flatMap((each) =>
-          each._tag === "MissedRun" ? [each.job] : []
-        )}
+        attention={attention}
         runs={runs.map(({ kind, id, outcome }) => ({
           job: LOGGED_JOB[kind],
           id,

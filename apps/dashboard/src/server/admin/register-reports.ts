@@ -2,19 +2,15 @@
 // reads their parse runs: the coverage by period, a parse run the run log
 // opens, and Parse now. Spec apinrdw/kumora#835, "Parsing and operations", and
 // #849.
-import { NotFound } from "@workspace/server"
 import { DateTime, Effect } from "effect"
 
-import {
-  authorizeArchive,
-  importingAsConflict,
-} from "@/server/admin/archive-access"
+import { authorizeArchive } from "@/server/admin/archive-access"
 import { DISCLOSURES_PATH } from "@/server/admin/disclosures"
+import { type OpenedRun, openedRun } from "@/server/admin/opened-run"
 import { parseNow } from "@/server/admin/start-now"
 import { timePart } from "@/server/admin/part-timing"
-import { readPage } from "@/server/archive/page-read"
 import type { RunId } from "@/server/archive/run"
-import type { RunView } from "@/server/archive/run-view"
+import { readPage } from "@/server/archive/page-read"
 import { registerReportCoverage } from "@/server/register-reports/coverage"
 import type { RegisterReportResult } from "@/server/register-reports/run-result"
 import {
@@ -38,32 +34,14 @@ export const registerReportsPage = Effect.fn("registerReportsPage")(function* (
   }
 })
 
-// A run the run log opened, with its whole record.
-export interface OpenedRegisterReportRun {
-  readonly run: RunView<RegisterReportResult>
-  // When it was read, for a running run's time so far: an ISO instant.
-  readonly now: string
-}
+// A run the run log opened.
+export type OpenedRegisterReportRun = OpenedRun<RegisterReportResult>
 
-const timedRun = (part: string) => timePart("register-report run", part)
-
-// Read when it opens, as the log itself reads only summaries.
 export const openedRegisterReportRun = Effect.fn("openedRegisterReportRun")(
-  function* (headers: Headers, id: RunId) {
-    yield* authorizeArchive(
-      headers,
-      "admin.view-disclosure-archive",
-      DISCLOSURES_PATH
-    ).pipe(timedRun("authorize"))
-    const now = DateTime.formatIso(yield* DateTime.now)
-    const { run } = yield* readPage(
-      { run: registerReportRunById(id) },
-      timedRun
-    ).pipe(importingAsConflict)
-    return run === undefined
-      ? yield* new NotFound({ message: "This run is no longer recorded." })
-      : ({ run, now } satisfies OpenedRegisterReportRun)
-  }
+  (headers: Headers, id: RunId) =>
+    openedRun(headers, "register-report run", (timedRun) =>
+      readPage({ run: registerReportRunById(id) }, timedRun)
+    )
 )
 
 // Starts a run now, refused while one is in progress.

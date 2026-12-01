@@ -43,7 +43,7 @@ type ServicesOf<P extends AnyRead> =
   | ArchiveDb
 
 // Times a part of the page's load (timePart, ../admin/part-timing.ts).
-type Timed = (
+export type Timed = (
   part: string
 ) => <A, E, R>(self: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
 
