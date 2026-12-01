@@ -90,6 +90,8 @@ export class ArchiveBucket extends Context.Service<
     // of one key the first's object stays. Answers the bytes of the object
     // `key` then holds: `body`'s, or those of the object that was there. A
     // body that fails, or a write that does, writes nothing at `key`.
+    // Decision: a stored disclosure version or attachment is never fetched again
+    // (apps/dashboard/docs/adr/0137-a-stored-disclosure-is-never-fetched-again.md)
     readonly putStreamIfAbsent: <E>(
       key: string,
       body: Stream.Stream<Uint8Array, E>,
@@ -111,6 +113,8 @@ export const PUT_PART_BYTES = 8 * 1024 * 1024
 // a body as it streams in only at a known length, which an object the bucket
 // holds has. The staged object is deleted once copied or refused; a Worker
 // cut off in between leaves it, and nothing reads it.
+// Decision: a stored disclosure version or attachment is never fetched again
+// (apps/dashboard/docs/adr/0137-a-stored-disclosure-is-never-fetched-again.md)
 export const STAGING_PREFIX = "staging/"
 
 // Fills parts of `partBytes` from `body` as it streams in, and hands each
