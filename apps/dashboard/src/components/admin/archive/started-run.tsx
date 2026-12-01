@@ -8,7 +8,7 @@ export interface StartedRun<Job extends string> {
   readonly id: RunId
 }
 
-export function StartedRunLine<Job extends string>({
+export function StartedRunLine<Job extends string, Missed extends string>({
   started,
   names,
   missed,
@@ -16,8 +16,9 @@ export function StartedRunLine<Job extends string>({
 }: {
   started: StartedRun<Job> | undefined
   names: Readonly<Record<Job, string>>
-  // The jobs whose missed run has an item.
-  missed: ReadonlyArray<string>
+  // The jobs whose missed run has an item, some of which the page may not
+  // start there.
+  missed: ReadonlyArray<Job | Missed>
   // The day log's, which say when the run has ended, as RunEnds announces.
   runs: ReadonlyArray<StartedRun<Job> & { readonly outcome: RunOutcome }>
 }) {
