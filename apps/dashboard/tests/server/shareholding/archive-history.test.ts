@@ -67,9 +67,11 @@ const summary = (result: ArchiveRunResult): RunSummary => ({
   id: result.id,
   trigger: result.trigger,
   startedAt: result.startedAt,
+  finishedAt: result.finishedAt,
   outcome: result.outcome,
   reportsAdded: result.reportsAdded,
   newVersions: result.newVersions,
+  notStoredCount: result.notStored.length,
 })
 
 const provideRuns = ({ layer }: Stores) => Effect.provide(layer)
@@ -119,11 +121,10 @@ describe("the recent archive runs", () => {
       "2026-11-13T06:00:00.000Z",
       "failed"
     )
-    const admin = run(
-      "admin-1794561544000",
-      "2026-11-13T09:19:04.000Z",
-      "partial"
-    )
+    const admin = {
+      ...run("admin-1794561544000", "2026-11-13T09:19:04.000Z", "partial"),
+      notStored: ["https://www.idx.co.id/a.xlsx", "https://www.idx.co.id/b"],
+    }
     const edge = run(
       "cron-2026-10-15T15",
       new Date(NOW - 30 * DAY + 60_000).toISOString()
@@ -231,24 +232,24 @@ const indexedTotals = (bucket: MemoryBucket) => {
 }
 
 describe("the archive totals", () => {
-  it.effect("are zero for every report kind before any report", () =>
+  it.effect("hold no date of any kind before any report", () =>
     Effect.gen(function* () {
       assert.deepStrictEqual(yield* indexedTotals(memoryBucket()), {
-        kinds: [
-          { kind: "above-5", reports: 0 },
-          { kind: "above-1", reports: 0 },
-          { kind: "investor-type", reports: 0 },
-          { kind: "investor-classification", reports: 0 },
-          { kind: "other", reports: 0 },
-        ],
+        kinds: {
+          "above-5": { dates: 0, newest: null },
+          "above-1": { dates: 0, newest: null },
+          "investor-type": { dates: 0, newest: null },
+          "investor-classification": { dates: 0, newest: null },
+        },
         reports: 0,
+        other: 0,
         bytes: 0,
       })
     })
   )
 
   it.effect(
-    "count each stored file per report kind, versions included, and the archive's size",
+    "count each kind's dates, not its versions, its newest date, and every stored file and their size",
     () => {
       const bucket = memoryBucket()
       report(bucket, "above-5/2026-11-13", "aa", 100)
@@ -260,14 +261,14 @@ describe("the archive totals", () => {
       report(bucket, "other/2026-11-12", "ee", 50)
       return Effect.gen(function* () {
         assert.deepStrictEqual(yield* indexedTotals(bucket), {
-          kinds: [
-            { kind: "above-5", reports: 3 },
-            { kind: "above-1", reports: 0 },
-            { kind: "investor-type", reports: 1 },
-            { kind: "investor-classification", reports: 0 },
-            { kind: "other", reports: 1 },
-          ],
+          kinds: {
+            "above-5": { dates: 2, newest: "2026-11-14" },
+            "above-1": { dates: 0, newest: null },
+            "investor-type": { dates: 1, newest: "2026-10-31" },
+            "investor-classification": { dates: 0, newest: null },
+          },
           reports: 5,
+          other: 1,
           // 660 bytes of files and six 2-byte records.
           bytes: 672,
         })

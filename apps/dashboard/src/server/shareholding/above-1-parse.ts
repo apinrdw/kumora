@@ -13,8 +13,8 @@ import {
   ABOVE_1_PARSER_VERSION,
   parseAbove1Month,
 } from "../holdings/above-1.ts"
-import { parseCoverageByMonth } from "../holdings/parse-coverage.ts"
 import { parseRunsOf } from "../holdings/parse-runs.ts"
+import { expectedByMonth } from "./expected-reports.ts"
 import { kindPrefix, reportKey } from "./keys.ts"
 import { shareholdingIndex } from "./report-index.ts"
 
@@ -40,7 +40,7 @@ export const above1ParseRuns = parseRunsOf({
     parse: parseAbove1Month,
   },
   newestVersions: shareholdingIndex.newestVersions(KIND),
-  coverageLayout: parseCoverageByMonth,
+  coverageLayout: expectedByMonth,
   workflow: Above1ParseWorkflow,
   // Decision: Holder moves are derived at parse time
   // (apps/dashboard/docs/adr/0134-holder-moves-are-derived-at-parse-time.md)

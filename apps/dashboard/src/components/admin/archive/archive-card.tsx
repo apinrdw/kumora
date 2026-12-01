@@ -15,7 +15,7 @@ const OUTCOME = {
   failed: { label: "Failed", className: "text-down" },
 } as const satisfies Record<RunOutcome, { label: string; className: string }>
 
-/** How a run ended as a dot and a word. */
+/** An outcome as a dot and a word. */
 export function StatusMark({
   label,
   className,

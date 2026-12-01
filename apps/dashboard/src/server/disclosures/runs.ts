@@ -9,7 +9,12 @@ import { DateTime, Effect } from "effect"
 import { recentRunsRead } from "../archive/history.ts"
 import { RETENTION_DAYS } from "../archive/retention.ts"
 import { type ArchiveSource, type RunId, RUNS_PREFIX } from "../archive/run.ts"
-import { lastRunRead, scheduledRun, startRunOf } from "../archive/runs.ts"
+import {
+  lastRunRead,
+  runRead,
+  scheduledRun,
+  startRunOf,
+} from "../archive/runs.ts"
 import { writeRunRow } from "../archive/run-rows.ts"
 import { recentFromOn } from "./coverage.ts"
 import {
@@ -74,6 +79,9 @@ export const olderDisclosureRuns = Effect.fnUntraced(function* (
     DateTime.toEpochMillis(yield* wibDayStart(yield* recentFromOn(today)))
   )
 })
+
+// The run with `id`, for the run log to open: undefined without one.
+export const disclosureRunById = (id: RunId) => runRead(DISCLOSURE_RUNS, id)
 
 export const startDisclosureRun = (id: RunId, trigger: DisclosureTrigger) =>
   startRunOf(DISCLOSURE_RUNS, id, trigger)

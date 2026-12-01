@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest"
 import { WibDate } from "@workspace/relay"
-import { Conflict, jsonBytes, Unauthorized } from "@workspace/server"
+import { Conflict, jsonBytes, NotFound, Unauthorized } from "@workspace/server"
 import { Effect, Layer } from "effect"
 import { TestClock } from "effect/testing"
 
@@ -9,7 +9,10 @@ import {
   runDisclosuresNow,
 } from "@/server/admin/disclosures"
 import { disclosureDayPage } from "@/server/admin/disclosure-days"
-import { olderDisclosureRunsPage } from "@/server/admin/disclosure-runs"
+import {
+  openedDisclosureRun,
+  olderDisclosureRunsPage,
+} from "@/server/admin/disclosure-runs"
 import type { Mail } from "@/server/auth/mailer"
 import { MAX_RUN_ERROR_LENGTH, RunId } from "@/server/archive/run"
 import { MAX_COVERAGE_BYTES } from "@/server/disclosures/coverage"
@@ -963,4 +966,111 @@ describe("the disclosure runs of days 8 to 30, for the admin page", () => {
     },
     { timeout: 60_000 }
   )
+})
+
+describe("a disclosure run an admin opens", () => {
+  const LATER: DisclosureRunResult = {
+    ...PARTIAL,
+    id: RunId.make("cron-2026-11-26T0315"),
+    trigger: "cron",
+    startedAt: "2026-11-26T03:15:00.000Z",
+    finishedAt: "2026-11-26T03:16:00.000Z",
+    outcome: "complete",
+  }
+  const RUNNING: DisclosureRunResult = {
+    ...PARTIAL,
+    id: RunId.make("cron-2026-11-26T0330"),
+    startedAt: "2026-11-26T03:30:00.000Z",
+    finishedAt: null,
+    outcome: "running",
+  }
+
+  it.effect("sends a visitor with no session to sign-in", () => {
+    const { layer, db } = archive()
+    seedRun(db, DISCLOSURE_RUN, PARTIAL)
+    return Effect.gen(function* () {
+      const error = yield* Effect.flip(
+        openedDisclosureRun(headers(), PARTIAL.id)
+      )
+      assert.deepStrictEqual(
+        error,
+        new Unauthorized({
+          redirectTo: "/sign-in?redirect=%2Fadmin%2Fdisclosures",
+        })
+      )
+    }).pipe(Effect.provide(layer))
+  })
+
+  it.effect("answers not found to a member, with no word of the run", () => {
+    const { layer, mails, db } = archive()
+    seedRun(db, DISCLOSURE_RUN, PARTIAL)
+    return Effect.gen(function* () {
+      const cookie = yield* verified(mails)("ayu@example.com", "Ayu")
+      const error = yield* Effect.flip(
+        openedDisclosureRun(headers(cookie), PARTIAL.id)
+      )
+      assert.deepStrictEqual(error, new NotFound({ message: "" }))
+    }).pipe(Effect.provide(layer))
+  })
+
+  it.effect("gives the whole record of a run that isn't the last", () => {
+    const { layer, mails, db } = archive()
+    seedRun(db, DISCLOSURE_RUN, PARTIAL)
+    seedRun(db, DISCLOSURE_RUN, LATER, { latest: true })
+    return Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse("2026-11-26T04:00:00.000Z"))
+      const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+      assert.deepStrictEqual(
+        yield* openedDisclosureRun(headers(cookie), PARTIAL.id),
+        {
+          run: { result: PARTIAL, inProgress: false, workflowStatus: null },
+          now: "2026-11-26T04:00:00.000Z",
+        }
+      )
+    }).pipe(Effect.provide(layer))
+  })
+
+  it.effect("judges a run by its Workflow, as the last run is", () => {
+    const { layer, mails, db, workflow } = archive()
+    seedRun(db, DISCLOSURE_RUN, RUNNING)
+    return Effect.gen(function* () {
+      // Past the time a start may take.
+      yield* TestClock.setTime(Date.parse("2026-11-26T04:00:00.000Z"))
+      const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+      workflow.instances.set(RUNNING.id, {
+        options: {
+          id: RUNNING.id,
+          params: { trigger: "cron" },
+          retention: { successRetention: "30 days", errorRetention: "30 days" },
+        },
+        status: "running",
+      })
+      const open = openedDisclosureRun(headers(cookie), RUNNING.id)
+      assert.deepInclude((yield* open).run, {
+        inProgress: true,
+        workflowStatus: "running",
+      })
+      workflow.instances.delete(RUNNING.id)
+      const { run } = yield* open
+      assert.isFalse(run.inProgress)
+      assert.deepInclude(run.result, { outcome: "failed", finishedAt: null })
+    }).pipe(Effect.provide(layer))
+  })
+
+  it.effect("answers not found for a run no longer recorded", () => {
+    const { layer, mails, db } = archive()
+    seedRun(db, DISCLOSURE_RUN, PARTIAL)
+    return Effect.gen(function* () {
+      const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+      assert.deepStrictEqual(
+        yield* Effect.flip(
+          openedDisclosureRun(
+            headers(cookie),
+            RunId.make("cron-2026-10-01T0000")
+          )
+        ),
+        new NotFound({ message: "This run is no longer recorded." })
+      )
+    }).pipe(Effect.provide(layer))
+  })
 })

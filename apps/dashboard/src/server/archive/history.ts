@@ -13,8 +13,8 @@ import { endedRunError } from "./run-view.ts"
 import { ArchiveWorkflow, type WorkflowError } from "./workflow.ts"
 
 // The runs started at `sinceMs` or later, 30 days before `now` unless given,
-// and before `beforeMs` when given, newest first, each shown as the last run card shows it, from their rows'
-// summaries.
+// and before `beforeMs` when given, newest first, each shown as the last run
+// card shows it, from their rows' summaries.
 export const recentRunsRead = <
   Trigger extends string,
   Summary extends RunSummaryBase,

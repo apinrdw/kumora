@@ -64,24 +64,30 @@ export async function seedHoldingsFixtures() {
     )
 }
 
-const parseCard = (page: Page, kind: string) =>
-  page.getByRole("region", { name: new RegExp(`Last ${kind} parse run`) })
+const KIND_ROW = {
+  "investor-type": "Holdings by investor type",
+  "above-1%": "Holders above 1%",
+  "above-5%": "Holders above 5%",
+} as const
 
-/** Presses the card's Parse now and waits for that run to end Complete. */
-export async function parseNow(page: Page, kind: string) {
+const parseRow = (page: Page, kind: keyof typeof KIND_ROW) =>
+  page.getByRole("rowgroup", { name: KIND_ROW[kind], exact: true })
+
+/** Presses the kind's Parse now and waits for that run to end Complete. */
+export async function parseNow(page: Page, kind: keyof typeof KIND_ROW) {
   await page.goto(SHAREHOLDING)
-  await parseCard(page, kind).getByRole("button", { name: "Parse now" }).click()
-  await expect(parseCard(page, kind)).toContainText(/Started admin-\d+\./)
+  await parseRow(page, kind).getByRole("button", { name: "Parse now" }).click()
+  await expect(parseRow(page, kind)).toContainText(/Started admin-\d+\./)
   // The run ends on its own; the page shows it once reloaded.
   await expect(async () => {
     await page.reload()
-    await expect(parseCard(page, kind)).toContainText("Complete", {
+    await expect(parseRow(page, kind)).toContainText("Complete", {
       timeout: 1000,
     })
   }).toPass({ timeout: 25_000 })
   // Outside the reload loop: the button stays disabled until the page
   // hydrates, which under load takes longer than one retry's second.
   await expect(
-    parseCard(page, kind).getByRole("button", { name: "Parse now" })
+    parseRow(page, kind).getByRole("button", { name: "Parse now" })
   ).toBeEnabled()
 }

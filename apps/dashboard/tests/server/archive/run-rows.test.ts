@@ -9,7 +9,7 @@ import { SHAREHOLDING_ARCHIVE, seedRun } from "./runs.ts"
 
 describe("the recent runs read", () => {
   it.effect(
-    "cuts each record to its fields with their JSON types, a boolean or a nested value included, and a list to its length",
+    "cuts each record to its fields with their JSON types, a boolean or a nested value included, and a counted list to its length",
     () => {
       const db = memoryArchiveDb()
       const record = {
