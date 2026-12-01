@@ -13,7 +13,7 @@ import { Effect } from "effect"
 import { useId } from "react"
 
 import { kFocus } from "@/components/k/styles"
-import { count } from "@/lib/format"
+import { count, dateTime } from "@/lib/format"
 import type { RunView } from "@/server/archive/run-view"
 import type { ParseRunResult } from "@/server/holdings/parse-run-result"
 
@@ -39,7 +39,7 @@ import { RowRunAction } from "./row-action"
 
 const COLUMNS = [
   { label: "Kind" },
-  { label: "Newest report", className: "w-[7.25rem]" },
+  { label: "Newest report", className: "w-[11.75rem]" },
   { label: "Held", className: "w-[5.75rem]" },
   { label: "Parse coverage", className: "w-[14.5rem]" },
   { label: "Last parse run", className: "w-[9rem]" },
@@ -57,6 +57,8 @@ export interface ReportKindRowProps {
     // The newest of them, YYYY-MM-DD, null when none is held.
     readonly newest: string | null
   }
+  // When its next report is due, an ISO instant; null to say nothing of it.
+  readonly nextDeadline: string | null
   readonly lastParseRun: RunView<ParseRunResult> | undefined
   // The kind's Parse now server function.
   readonly parseNow: () => Promise<{ readonly id: string }>
@@ -65,6 +67,7 @@ export interface ReportKindRowProps {
 function KindRow({
   grid,
   held,
+  nextDeadline,
   lastParseRun,
   parseNow,
   now,
@@ -115,6 +118,11 @@ function KindRow({
             <Nothing />
           ) : (
             <span className="num">{held.newest}</span>
+          )}
+          {nextDeadline !== null && (
+            <p className="num text-xs leading-[18px] text-muted-foreground">
+              Next due {Effect.runSync(dateTime(nextDeadline))}
+            </p>
           )}
         </ArchiveTableCell>
         <ArchiveTableCell label="Held">

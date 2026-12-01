@@ -17,7 +17,7 @@ import type { Action } from "@/server/auth/policy"
 import { kseiCoverage } from "@/server/ksei/coverage"
 import { parseNow } from "@/server/admin/parse-now"
 import { timePart } from "@/server/admin/part-timing"
-import { kseiParseRuns } from "@/server/ksei/parse-runs"
+import { kseiParseCoverage, kseiParseRuns } from "@/server/ksei/parse-runs"
 import { kseiReportIndex } from "@/server/ksei/report-index"
 import type { KseiTrigger } from "@/server/ksei/run-result"
 import {
@@ -51,7 +51,7 @@ export const kseiArchivePage = Effect.fn("kseiArchivePage")(function* (
       reportIndex: kseiReportIndex,
       lastDeepRun: lastKseiDeepRun,
       lastParseRun: kseiParseRuns.last,
-      parseCoverage: kseiParseRuns.parseCoverage,
+      parseCoverage: kseiParseCoverage,
     },
     timed
   ).pipe(timed("reads"), importingAsConflict)

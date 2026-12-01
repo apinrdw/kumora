@@ -11,32 +11,47 @@ import type { ParseCoverageCell } from "@/server/holdings/parse-coverage"
 
 import { Nothing } from "./archive-table"
 import {
-  PARSE_COVERAGE_STATE,
+  coverageMark,
   type ParseCoverageGridProps,
 } from "./parse-coverage-card"
 
-// A full bar, a shorter one, an outlined one, a dashed one and a low line.
+// A full bar, a shorter one, an outlined one, a dashed one and a low line,
+// red for a late report.
 const BAR = {
   parsed: "h-5 bg-up/60",
   stale: "h-3 bg-warning/80",
   failed: "border-down h-5 border-2",
   "not-parsed": "border-strong h-5 border border-dashed",
-  missing: "bg-muted-foreground h-1",
+  missing: "h-1 bg-current",
 } as const satisfies Record<ParseCoverageCell["state"], string>
 
-const labelOf = ({ state }: ParseCoverageCell) =>
-  PARSE_COVERAGE_STATE[state].label
+// The states as the strip counts them, a late report apart from the other
+// missing ones.
+const COUNTED = [
+  "parsed",
+  "stale",
+  "failed",
+  "not parsed yet",
+  "missing",
+  "missing and late",
+] as const
 
-const LABELS = Object.values(PARSE_COVERAGE_STATE).map(({ label }) => label)
+const countedAs = Effect.fnUntraced(function* (
+  cell: ParseCoverageCell
+): Effect.fn.Return<(typeof COUNTED)[number]> {
+  if (cell.state === "not-parsed") return "not parsed yet"
+  return cell.state === "missing" && cell.late ? "missing and late" : cell.state
+})
 
 // "Last 23 trading days: 22 parsed, 1 failed"
 const summaryOf = Effect.fnUntraced(function* (
   cells: ReadonlyArray<ParseCoverageCell>,
   layout: ParseCoverageGridProps["layout"]
 ) {
-  const counts = LABELS.flatMap((label) => {
-    const of = cells.filter((cell) => labelOf(cell) === label).length
-    return of === 0 ? [] : [`${of} ${label.toLowerCase()}`]
+  const states = yield* Effect.forEach(cells, countedAs)
+  const counts = COUNTED.flatMap((counted) => {
+    const of = states.filter((state) => state === counted).length
+    return of === 0 ? [] : [`${of} ${counted}`]
   })
   const span =
     layout === "day"
@@ -56,13 +71,21 @@ export function CoverageStrip({ grid }: { grid: ParseCoverageGridProps }) {
   return (
     <>
       <span aria-hidden className="inline-flex h-5 items-end gap-0.5">
-        {cells.map((cell) => (
-          <span
-            key={cell.date}
-            title={`${cell.date}: ${labelOf(cell)}`}
-            className={cn("w-[7px] rounded-[2px]", BAR[cell.state])}
-          />
-        ))}
+        {cells.map((cell) => {
+          const { label } = Effect.runSync(coverageMark(cell))
+          return (
+            <span
+              key={cell.date}
+              title={`${cell.date}: ${label}`}
+              className={cn(
+                "w-[7px] rounded-[2px]",
+                BAR[cell.state],
+                cell.state === "missing" &&
+                  (cell.late ? "text-down" : "text-muted-foreground")
+              )}
+            />
+          )
+        })}
       </span>
       <span className="sr-only">
         {Effect.runSync(summaryOf(cells, grid.layout))}

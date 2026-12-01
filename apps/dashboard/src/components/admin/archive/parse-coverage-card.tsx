@@ -26,7 +26,7 @@ import type {
 // Each state differs in shape as well as color: a filled square with a
 // check, a filled square with a refresh arrow, an outlined square with a
 // cross, an empty dashed square, a dash with no square.
-export const PARSE_COVERAGE_STATE = {
+const PARSE_COVERAGE_STATE = {
   parsed: {
     label: "Parsed",
     className: "border-up/70 bg-up/25 text-up",
@@ -53,6 +53,22 @@ export const PARSE_COVERAGE_STATE = {
     Icon: IconMinus,
   },
 } as const satisfies Record<ParseCoverageCell["state"], MarkStyle>
+
+// The Missing mark in red.
+const LATE = {
+  ...PARSE_COVERAGE_STATE.missing,
+  label: "Missing, late",
+  className: "border-transparent text-down",
+} satisfies MarkStyle
+
+/** A cell's mark and name: a late report's is Missing's own, in red. */
+export const coverageMark = Effect.fnUntraced(function* (
+  cell: ParseCoverageCell
+): Effect.fn.Return<MarkStyle> {
+  return cell.state === "missing" && cell.late
+    ? LATE
+    : PARSE_COVERAGE_STATE[cell.state]
+})
 
 const STALE_CAUSE = {
   "newer-version": "newer version archived",
@@ -156,7 +172,7 @@ function CellDetail({
           </>
         )}
         <span className="font-normal">
-          {PARSE_COVERAGE_STATE[cell.state].label}
+          {Effect.runSync(coverageMark(cell)).label}
         </span>
       </h4>
       <DetailList>
@@ -188,7 +204,15 @@ const { missing: MISSING, ...HELD_STATES } = PARSE_COVERAGE_STATE
 // can't.
 export function ParseCoverageLegend({ missing }: { missing: boolean }) {
   const held = Object.values(HELD_STATES)
-  return <MarkLegend styles={missing ? [...held, MISSING] : held} />
+  return (
+    <MarkLegend
+      styles={
+        missing
+          ? [...held, { ...MISSING, label: "Missing, red when late" }]
+          : held
+      }
+    />
+  )
 }
 
 /**
@@ -211,7 +235,7 @@ export function ParseCoverageGrid({
     title: heading ?? grid.title,
     label: `${grid.title} parse coverage`,
     empty: `No ${grid.title} report is archived yet.`,
-    mark: ({ state }: ParseCoverageCell) => PARSE_COVERAGE_STATE[state],
+    mark: (cell: ParseCoverageCell) => Effect.runSync(coverageMark(cell)),
     // The date its report bears.
     describe: ({ date, state }: ParseCoverageCell) =>
       state === "missing" ? "" : `(${date})`,
