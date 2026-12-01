@@ -22,7 +22,7 @@ import {
 } from "@/server/disclosures/runs"
 import { nextDisclosureRun } from "@/server/disclosures/schedule"
 
-const DISCLOSURES_PATH =
+export const DISCLOSURES_PATH =
   "/admin/disclosures" satisfies keyof FileRoutesByFullPath
 
 const timed = (part: string) => timePart("disclosures", part)

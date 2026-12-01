@@ -231,39 +231,158 @@ test.describe.serial("an admin's Disclosures page", () => {
   })
 })
 
-test.describe("an admin's disclosure coverage", () => {
+test.describe("an admin's disclosure days", () => {
   test.use({ storageState: ADMIN.storageState })
 
-  test("the coverage shows each day from IDX's first, and the earliest day held", async ({
-    page,
-  }) => {
+  // Seeds the two days the tests open, and opens the page once it hydrated.
+  const openDays = async (page: Page) => {
     seedDisclosureDay("2023-07-03", { complete: true, stored: 2, waiting: 0 })
     seedDisclosureDay("2023-07-04", { complete: false, stored: 1, waiting: 1 })
-
     await page.goto(DISCLOSURES)
+    const card = page.getByRole("region", { name: "All days", exact: true })
+    const july = card.getByRole("button", { name: /^July 2023:/ })
+    await expect(async () => {
+      if ((await july.getAttribute("aria-pressed")) !== "true")
+        await july.click()
+      await expect(
+        card.getByRole("region", { name: "July 2023", exact: true })
+      ).toBeVisible({ timeout: 500 })
+    }).toPass()
+    return card
+  }
 
-    const card = page.getByRole("region", { name: "Coverage", exact: true })
+  test("every month shows its days, and a day opens to its detail", async ({
+    page,
+  }) => {
+    const card = await openDays(page)
     await expect(card).toContainText("Holds disclosures from 2023-07-03.")
     await expect(card).toContainText(
       /1 day complete, 1 incomplete, \d+ not yet listed\./
     )
-    const table = card.getByRole("table", { name: "Disclosure coverage" })
-    const july = table
-      .getByRole("row")
-      .filter({
-        has: page.getByRole("rowheader", { name: "Jul 2023", exact: true }),
-      })
-      .getByRole("cell")
-    // Blank before IDX's first disclosure day, 3 July 2023.
-    await expect(july.nth(1)).toHaveText("")
-    await expect(july.nth(2)).toHaveText("Complete")
-    await expect(july.nth(3)).toHaveText("Incomplete")
-    await expect(july.nth(3)).toHaveAttribute(
-      "title",
-      "4 July 2023: Incomplete (1 attachment waits)"
+    await expect(
+      card.getByRole("list", { name: "Legend" }).getByRole("listitem")
+    ).toHaveText(["Complete", "Recent", "Incomplete", "Not yet listed"])
+
+    // A button per month from July 2023, newest year first, none folded.
+    const now = new Date(Date.now() + 7 * 3_600_000)
+    const months = (now.getUTCFullYear() - 2023) * 12 + now.getUTCMonth() - 5
+    const buttons = card.getByRole("button", {
+      name: /\d{4}: \d+ of \d+ days?/,
+    })
+    await expect(buttons).toHaveCount(months)
+    await expect(buttons.first()).toHaveAccessibleName(
+      new RegExp(`January ${now.getUTCFullYear()}: `)
     )
-    await expect(july.nth(4)).toHaveText("Not yet listed")
+    const july = card.getByRole("button", { name: /^July 2023:/ })
+    await expect(july).toHaveAccessibleName(
+      "July 2023: 1 of 29 days complete, 1 incomplete, 27 not yet listed"
+    )
+    await expect(
+      card.getByRole("region", { name: "2023", exact: true })
+    ).toContainText("1 of 182 days complete")
+    // Its days open under its year.
+    const days = card
+      .getByRole("region", { name: "2023", exact: true })
+      .getByRole("region", { name: "July 2023", exact: true })
+    await expect(days.getByRole("button")).toHaveCount(29)
+
+    // The keyboard reaches a day: the arrows move within the month.
+    await days.getByRole("button", { name: "3 July 2023: Complete" }).focus()
+    await page.keyboard.press("ArrowRight")
+    const fourth = days.getByRole("button", {
+      name: "4 July 2023: Incomplete (1 attachment waits)",
+    })
+    await expect(fourth).toBeFocused()
+    await page.keyboard.press("Enter")
+
+    const detail = days.getByRole("region", {
+      name: "4 July 2023",
+      exact: true,
+    })
+    await expect(stat(detail, "Disclosures")).toHaveText("1")
+    await expect(stat(detail, "Attachments stored")).toHaveText("1")
+    await expect(stat(detail, "Waiting")).toHaveText("1")
+    await expect(stat(detail, "Unavailable")).toHaveText("0")
+    await expect(stat(detail, "Last listed")).toHaveText(
+      "Jul 05, 2023, 03:00 WIB"
+    )
+    await expect(stat(detail, "Completed")).toHaveText("—")
+    await expect(
+      detail
+        .getByRole("list", { name: "Waiting attachments" })
+        .getByRole("listitem")
+    ).toContainText("/StaticData/e2e/1.pdf")
+
+    await july.click()
+    await expect(days).toHaveCount(0)
   })
+
+  test("the backfill shows while older days are left", async ({ page }) => {
+    await page.goto(DISCLOSURES)
+    const card = page.getByRole("region", { name: "Backfill", exact: true })
+    await expect(card).toContainText(/\d+ of \d+ older days complete/)
+    await expect(
+      card.getByRole("progressbar", { name: "Older days complete" })
+    ).toBeVisible()
+  })
+
+  for (const { width, height, perRow } of [
+    { width: 1440, height: 900, perRow: 12 },
+    { width: 1024, height: 768, perRow: 6 },
+    { width: 390, height: 844, perRow: 3 },
+  ])
+    test(`nothing scrolls sideways at ${width}px, with targets of 24px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height })
+      const card = await openDays(page)
+      await card.getByRole("button", { name: /^4 July 2023/ }).click()
+      await expect(
+        card.getByRole("list", { name: "Waiting attachments" })
+      ).toBeVisible()
+
+      // The page, and anything in the card that could scroll sideways.
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth - window.innerWidth
+        )
+      ).toBeLessThanOrEqual(0)
+      const overflowing = await card.evaluate((element) =>
+        [element, ...element.querySelectorAll("*")]
+          .filter(
+            ({ scrollWidth, clientWidth }) =>
+              clientWidth > 1 && scrollWidth > clientWidth
+          )
+          .map((each) => each.outerHTML.slice(0, 200))
+      )
+      expect(overflowing).toEqual([])
+
+      const boxes = await card
+        .getByRole("button")
+        .evaluateAll((all) =>
+          all.map((each) => each.getBoundingClientRect().toJSON() as DOMRect)
+        )
+      for (const box of boxes) {
+        expect(box.width).toBeGreaterThanOrEqual(24)
+        expect(box.height).toBeGreaterThanOrEqual(24)
+      }
+
+      // Each month keeps its own column, `perRow` to a row.
+      const left = async (name: RegExp) =>
+        (await card.getByRole("button", { name }).boundingBox())?.x
+      const january = await left(/^January 2025:/)
+      const across = new Set(
+        await card
+          .getByRole("group", { name: "Months of 2025" })
+          .getByRole("button")
+          .evaluateAll((all) =>
+            all.map((each) => each.getBoundingClientRect().x)
+          )
+      )
+      expect(across.size).toBe(perRow)
+      expect(await left(/^January 2024:/)).toBe(january)
+      expect(await left(/^July 2023:/)).toBe(await left(/^July 2024:/))
+    })
 })
 
 // These seed runs without changing the last run, so they run beside the

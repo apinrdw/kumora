@@ -1,70 +1,372 @@
+// @vitest-environment happy-dom
 import { WibDate } from "@workspace/relay"
-import { describe, expect, test } from "vitest"
+import { Deferred, Effect } from "effect"
+import { act } from "react"
+import { createRoot, type Root } from "react-dom/client"
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 
-import { DisclosureCoverageCard } from "@/components/admin/disclosures/coverage-card"
-import type { DisclosureCoverage } from "@/server/disclosures/coverage"
+import {
+  DisclosureAllDaysCard,
+  type ReadDisclosureDay,
+} from "@/components/admin/disclosures/all-days-card"
+import { DisclosureBackfillCard } from "@/components/admin/disclosures/backfill-card"
+import type {
+  DisclosureCoverage,
+  DisclosureCoverageState,
+} from "@/server/disclosures/coverage"
+import type { DisclosureDayDetail } from "@/server/disclosures/day-detail"
+import { DisclosureKey } from "@/server/disclosures/key"
 
 import { renderAt } from "../../../support/render-at.tsx"
+
+// React's `act` warns outside a test environment that declares itself.
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 
 const text = (html: string) =>
   html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ")
 
-const COVERAGE: DisclosureCoverage = {
+const day = (date: string, state: DisclosureCoverageState, waiting = 0) => ({
+  date: WibDate.make(date),
+  state,
+  waiting,
+})
+
+const JULY: DisclosureCoverage = {
   earliestDay: WibDate.make("2023-07-03"),
+  recentFrom: WibDate.make("2023-07-06"),
   complete: 1,
+  recent: 0,
   incomplete: 1,
   notListed: 1,
+  backfillLeft: 2,
   months: [
     {
       month: "2023-07",
       days: [
         null,
         null,
-        { date: WibDate.make("2023-07-03"), state: "complete", waiting: 0 },
-        { date: WibDate.make("2023-07-04"), state: "incomplete", waiting: 1 },
-        { date: WibDate.make("2023-07-05"), state: "not-listed", waiting: 0 },
+        day("2023-07-03", "complete"),
+        day("2023-07-04", "incomplete", 1),
+        day("2023-07-05", "not-listed"),
       ],
     },
   ],
 }
 
-const card = (coverage: DisclosureCoverage) =>
-  renderAt("/", () => <DisclosureCoverageCard coverage={coverage} />)
+// December 2025, half done, and the first days of January 2026, all recent.
+const TWO_YEARS: DisclosureCoverage = {
+  earliestDay: WibDate.make("2025-12-01"),
+  recentFrom: WibDate.make("2026-01-01"),
+  complete: 2,
+  recent: 1,
+  incomplete: 1,
+  notListed: 2,
+  backfillLeft: 2,
+  months: [
+    {
+      month: "2025-12",
+      days: [
+        day("2025-12-01", "complete"),
+        day("2025-12-02", "complete"),
+        day("2025-12-03", "incomplete", 2),
+        day("2025-12-04", "not-listed"),
+      ],
+    },
+    {
+      month: "2026-01",
+      days: [day("2026-01-01", "recent", 3), day("2026-01-02", "not-listed")],
+    },
+  ],
+}
 
-// What the coverage card said and did that its replacement must keep.
+const DETAIL: DisclosureDayDetail = {
+  date: WibDate.make("2025-12-03"),
+  state: "incomplete",
+  disclosures: 120,
+  stored: 240,
+  waiting: 3,
+  unavailable: 1,
+  listedAt: "2025-12-03T20:00:00.000Z",
+  completeAt: null,
+  waitingAttachments: [
+    {
+      disclosure: DisclosureKey.make("20251203090000-A/1"),
+      path: "/StaticData/a.pdf",
+      firstFailedAt: "2025-12-04T03:00:00.000Z",
+      lastError: "IDX answered 503",
+    },
+    {
+      disclosure: DisclosureKey.make("20251203090000-A/1"),
+      path: "/StaticData/b.pdf",
+      firstFailedAt: null,
+      lastError: null,
+    },
+  ],
+  unavailableAttachments: [
+    {
+      disclosure: DisclosureKey.make("20251203090000-A/2"),
+      path: "/StaticData/gone.pdf",
+      unavailableAt: "2025-12-11T03:00:00.000Z",
+      lastError: "IDX answered 404",
+    },
+  ],
+}
+
+const answer: ReadDisclosureDay = (date) => Effect.succeed({ ...DETAIL, date })
+
+const cards = (coverage: DisclosureCoverage) => (
+  <>
+    <DisclosureBackfillCard coverage={coverage} />
+    <DisclosureAllDaysCard
+      coverage={coverage}
+      readAt="2026-01-02T03:00:00.000Z"
+      readDay={answer}
+    />
+  </>
+)
+
+const html = (coverage: DisclosureCoverage) =>
+  renderAt("/", () => cards(coverage))
+
+// What the coverage card said and did that its replacement keeps.
 describe("the disclosure coverage", () => {
   test("says the earliest day it holds and how many days are in each state", async () => {
-    expect(text(await card(COVERAGE))).toMatch(
+    expect(text(await html(JULY))).toMatch(
       /Holds disclosures from 2023-07-03 ?\. 1 day complete, 1 incomplete, 1 not yet listed\./
     )
   })
 
+  test("counts the recent days apart from the incomplete", async () => {
+    expect(text(await html(TWO_YEARS))).toContain(
+      "2 days complete, 1 recent, 1 incomplete, 2 not yet listed."
+    )
+  })
+
   test("says when it holds no disclosure yet", async () => {
-    expect(text(await card({ ...COVERAGE, earliestDay: null }))).toContain(
+    expect(text(await html({ ...JULY, earliestDay: null }))).toContain(
       "The archive holds no disclosure yet."
     )
   })
 
   test("says which days a run takes up", async () => {
-    expect(text(await card(COVERAGE))).toContain(
+    expect(text(await html(JULY))).toContain(
       "Each run takes up the newest incomplete days before the last 7."
     )
   })
 
   test("names each state in its legend, read without JavaScript", async () => {
-    const html = await card(COVERAGE)
-    const legend = /aria-label="Legend".*?<\/ul>/s.exec(html)?.[0] ?? ""
-    for (const state of ["Complete", "Incomplete", "Not yet listed"])
+    const legend =
+      /aria-label="Legend".*?<\/ul>/s.exec(await html(JULY))?.[0] ?? ""
+    for (const state of ["Complete", "Recent", "Incomplete", "Not yet listed"])
       expect(text(legend)).toContain(state)
   })
 
-  test("names a day with its state and what it waits for", async () => {
-    expect(await card(COVERAGE)).toContain(
-      'title="4 July 2023: Incomplete (1 attachment waits)"'
+  test("leaves the days before IDX's first blank", async () => {
+    expect(await html(JULY)).not.toContain("2 July 2023")
+  })
+})
+
+describe("the backfill", () => {
+  test("shows how many older days are complete while some are left", async () => {
+    const shown = await html(TWO_YEARS)
+    expect(text(shown)).toContain("2 of 4 older days complete")
+    expect(shown).toContain('role="progressbar"')
+  })
+
+  test("is gone when no older day is left", async () => {
+    const shown = await html({ ...TWO_YEARS, backfillLeft: 0 })
+    expect(shown).not.toContain("Backfill")
+    expect(shown).not.toContain("progressbar")
+  })
+})
+
+describe("the months of every disclosure day", () => {
+  let container: HTMLElement
+  let root: Root
+
+  beforeEach(() => {
+    container = document.body.appendChild(document.createElement("div"))
+    root = createRoot(container)
+  })
+
+  afterEach(async () => {
+    await act(async () => root.unmount())
+    container.remove()
+  })
+
+  const mount = (
+    readDay: ReadDisclosureDay = answer,
+    readAt = "2026-01-02T03:00:00.000Z"
+  ) =>
+    act(async () =>
+      root.render(
+        <DisclosureAllDaysCard
+          coverage={TWO_YEARS}
+          readAt={readAt}
+          readDay={readDay}
+        />
+      )
+    )
+
+  const button = (name: string | RegExp) => {
+    const found = [...container.querySelectorAll("button")].find((each) => {
+      const label = each.getAttribute("aria-label") ?? each.textContent
+      return typeof name === "string" ? label === name : name.test(label)
+    })
+    if (found === undefined) throw new Error(`No button ${String(name)}`)
+    return found
+  }
+  const press = (name: string | RegExp) => act(async () => button(name).click())
+  const region = (name: string) =>
+    [...container.querySelectorAll("section")].find((section) => {
+      const id = section.getAttribute("aria-labelledby")
+      return id !== null && document.getElementById(id)?.textContent === name
+    })
+
+  test("are named with their counts, newest year first", async () => {
+    await mount()
+    expect(
+      [...container.querySelectorAll("h3")].map((each) => each.textContent)
+    ).toEqual(["2026", "2025"])
+    const labels = [...container.querySelectorAll("button")].map((each) =>
+      each.getAttribute("aria-label")
+    )
+    expect(labels).toEqual([
+      "January 2026: 0 of 2 days complete, 1 recent, 1 not yet listed",
+      "December 2025: 2 of 4 days complete, 1 incomplete, 1 not yet listed",
+    ])
+  })
+
+  test("show a year's complete count, and a partly complete month's incomplete count", async () => {
+    await mount()
+    expect(text(region("2025")?.innerHTML ?? "")).toContain(
+      "2 of 4 days complete"
+    )
+    // One incomplete, one not yet listed.
+    expect(button(/^December 2025/).textContent).toBe("Dec 2")
+    // No older day of it is incomplete.
+    expect(button(/^January 2026/).textContent.trim()).toBe("Jan")
+  })
+
+  test("draw a mark per day, from Monday", async () => {
+    await mount()
+    // 1 December 2025 was a Monday, 1 January 2026 a Thursday.
+    for (const [name, marks, column] of [
+      [/^December 2025/, 4, "1"],
+      [/^January 2026/, 2, "4"],
+    ] as const) {
+      const days = button(name).querySelectorAll<HTMLElement>("[data-state]")
+      expect(days).toHaveLength(marks)
+      expect(days[0]?.style.gridColumnStart).toBe(column)
+    }
+  })
+
+  test("open their days under their year, one month at a time", async () => {
+    await mount()
+    await press(/^December 2025/)
+    expect(button(/^December 2025/).getAttribute("aria-pressed")).toBe("true")
+    expect(region("December 2025")).toBeDefined()
+    expect(region("2025")?.contains(region("December 2025") ?? null)).toBe(true)
+    expect(
+      button("3 December 2025: Incomplete (2 attachments wait)").title
+    ).toBe("3 December 2025: Incomplete (2 attachments wait)")
+    button("1 December 2025: Complete")
+    button("4 December 2025: Not yet listed")
+
+    await press(/^January 2026/)
+    expect(region("December 2025")).toBeUndefined()
+    button("1 January 2026: Recent (3 attachments wait)")
+
+    await press(/^January 2026/)
+    expect(region("January 2026")).toBeUndefined()
+  })
+
+  test("open a day to what it holds, waits for and lacks", async () => {
+    const readDay = vi.fn<ReadDisclosureDay>(answer)
+    await mount(readDay)
+    await press(/^December 2025/)
+    expect(readDay).not.toHaveBeenCalled()
+    await press(/^3 December 2025/)
+    expect(readDay).toHaveBeenCalledExactlyOnceWith("2025-12-03")
+    const detail = text(region("3 December 2025")?.innerHTML ?? "")
+    for (const shown of [
+      "Incomplete",
+      "Disclosures 120",
+      "Attachments stored 240",
+      "Waiting 3",
+      "Unavailable 1",
+      "Last listed Dec 04, 2025, 03:00 WIB",
+      "Completed —",
+      "/StaticData/a.pdf",
+      "IDX answered 503",
+      "/StaticData/b.pdf",
+      "The first 2 of 3 attachments.",
+      "/StaticData/gone.pdf",
+      "IDX answered 404",
+    ])
+      expect(detail).toContain(shown)
+
+    await press(/^3 December 2025/)
+    expect(region("3 December 2025")).toBeUndefined()
+  })
+
+  test("show only the last day opened, however its reads end", async () => {
+    const slow = Effect.runSync(Deferred.make<DisclosureDayDetail>())
+    await mount((date) =>
+      date === "2025-12-01"
+        ? Deferred.await(slow)
+        : Effect.succeed({ ...DETAIL, date, disclosures: 7 })
+    )
+    await press(/^December 2025/)
+    await press(/^1 December 2025/)
+    expect(
+      region("1 December 2025")?.querySelector('[role="status"]')
+    ).not.toBe(null)
+    await press(/^2 December 2025/)
+    await act(async () => {
+      Effect.runSync(Deferred.succeed(slow, { ...DETAIL, disclosures: 999 }))
+    })
+    expect(region("1 December 2025")).toBeUndefined()
+    expect(text(region("2 December 2025")?.innerHTML ?? "")).toContain(
+      "Disclosures 7"
+    )
+    expect(container.textContent).not.toContain("999")
+  })
+
+  test("say when a day couldn't be read, and read it again", async () => {
+    let fails = true
+    await mount((date) => (fails ? Effect.die("down") : answer(date)))
+    await press(/^December 2025/)
+    await press(/^3 December 2025/)
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      "Couldn't read this day."
+    )
+    fails = false
+    await press("Read again")
+    expect(container.querySelector('[role="alert"]')).toBe(null)
+    expect(text(region("3 December 2025")?.innerHTML ?? "")).toContain(
+      "Disclosures 120"
     )
   })
 
-  test("leaves the days before IDX's first blank", async () => {
-    expect(await card(COVERAGE)).not.toContain("2 July 2023")
+  test("keep an open day when the page is read again, and read it again", async () => {
+    const readDay = vi.fn<ReadDisclosureDay>(answer)
+    await mount(readDay)
+    await press(/^December 2025/)
+    await press(/^3 December 2025/)
+    const again = Effect.runSync(Deferred.make<DisclosureDayDetail>())
+    readDay.mockImplementation(() => Deferred.await(again))
+    await mount(readDay, "2026-01-02T03:15:00.000Z")
+    // Its old figures stay until the new ones are read.
+    expect(readDay).toHaveBeenCalledTimes(2)
+    expect(text(region("3 December 2025")?.innerHTML ?? "")).toContain(
+      "Disclosures 120"
+    )
+    await act(async () => {
+      Effect.runSync(Deferred.succeed(again, { ...DETAIL, disclosures: 121 }))
+    })
+    expect(text(region("3 December 2025")?.innerHTML ?? "")).toContain(
+      "Disclosures 121"
+    )
   })
 })
