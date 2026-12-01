@@ -1,7 +1,7 @@
 // An in-memory archive bucket. `puts` logs every write in order,
 // so a test can tell a rewrite from an untouched object. `failPut`, when
 // set, fails the next `put` of a key it matches, once, as a transient R2
-// error. `listed` logs every key a listing returned, `gets` every key read.
+// error; `failGet`, when set, fails every `get` of a key it matches. `listed` logs every key a listing returned, `gets` every key read.
 import { Clock, Effect, Layer, Stream } from "effect"
 
 import {
@@ -28,6 +28,7 @@ export interface MemoryBucket {
   readonly listed: Array<string>
   readonly gets: Array<string>
   failPut: ((key: string) => boolean) | undefined
+  failGet: ((key: string) => boolean) | undefined
   readonly layer: Layer.Layer<ArchiveBucket>
 }
 
@@ -57,6 +58,7 @@ export const memoryBucket = (): MemoryBucket => {
     listed,
     gets,
     failPut: undefined,
+    failGet: undefined,
     layer: Layer.succeed(
       ArchiveBucket,
       ArchiveBucket.of({
@@ -91,15 +93,25 @@ export const memoryBucket = (): MemoryBucket => {
                   new TextEncoder().encode(object.body).length)
           }),
         get: (key) =>
-          Effect.map(Clock.currentTimeMillis, (now) => {
+          Effect.flatMap(Clock.currentTimeMillis, (now) => {
             gets.push(key)
+            if (bucket.failGet?.(key) === true)
+              return Effect.fail(
+                new BucketError({
+                  operation: "get",
+                  key,
+                  cause: new Error("R2 is unavailable"),
+                })
+              )
             const object = objects.get(key)
-            return object === undefined
-              ? undefined
-              : {
-                  body: object.body,
-                  uploaded: new Date(object.uploaded ?? now),
-                }
+            return Effect.succeed(
+              object === undefined
+                ? undefined
+                : {
+                    body: object.body,
+                    uploaded: new Date(object.uploaded ?? now),
+                  }
+            )
           }),
         getBytes: (key) =>
           Effect.sync(() => {

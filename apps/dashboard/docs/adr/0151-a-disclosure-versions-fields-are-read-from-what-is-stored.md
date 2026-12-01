@@ -1,0 +1,15 @@
+# A disclosure version's fields are read from what is stored, and fail no run
+
+The disclosure index carries each Indonesian version's stock code, title and IDX form id, and whether each attachment it lists is its main one (`archive-migrations/0010_disclosure_fields.sql`), so a reader finds the register reports without opening the bucket. The English version says nothing: its titles are translations, and its `IsAttachment` is its own. A title's range finds a register report and its corrections, which IDX titles `Laporan Bulanan Registrasi Pemegang Efek` and the same with ` (KOREKSI)` (1,132 listed for November 2026, seen 2026-12-01); form id doesn't, for that list spreads them over `10000` and `11000`.
+
+A run writes the fields as it stores a version, whatever its day. A version stored before the fields existed is filled by the `fields` step every run starts with: at most FIELDS_PER_RUN (`archive-run.ts`), the newest day first, from 1 April 2026 (`FIELDS_FROM_DAY`) on, read from the bucket's reply and never from IDX (ADR 0137). It picks versions by the fields they lack, so it needs no cursor, and takes up one that a run under way across the deploy indexed without them. It comes before the listing, so a run IDX fails still fills. Older versions stored without fields stay so: their reports lack the beneficial-owner table. A separate script or Workflow was the alternative; the run is already on a schedule, claimed one at a time, and has both stores.
+
+Fields that can't be read (a reply that lacks one, or has one of another shape or over its length cap, and a version that is missing or isn't JSON) leave the version stored with `fields = 'unreadable'` and why, all of them null, and its attachments' `is_main` null. It is neither a skipped entry (ADR 0140) nor a reason to end partial, and no run reads it again. Retrying was the alternative, but a stored reply never changes, so only code that reads more could fill it, with a migration that clears `fields`. A code or form id IDX leaves blank is read as none. A store that fails leaves the version for the next run.
+
+Sites:
+
+- `apps/dashboard/src/server/disclosures/archive-run.ts`
+- `apps/dashboard/src/server/disclosures/disclosure-day.ts`
+- `apps/dashboard/src/server/disclosures/listing.ts`
+
+Source: apinrdw/kumora#835, apinrdw/kumora#846

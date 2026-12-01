@@ -12,6 +12,14 @@ import { type DisclosureKey, publishDateOf } from "./key.ts"
 // (apps/dashboard/docs/adr/0142-disclosure-runs-backfill-the-newest-incomplete-days.md)
 export const FIRST_DISCLOSURE_DAY = WibDate.make("2023-07-03")
 
+// The first day whose versions stored without their fields are filled: the
+// register reports' beneficial-owner table starts with the April 2026
+// period (apinrdw/kumora#835). A version stored since has its fields
+// whatever its day.
+// Decision: a disclosure version's fields are read from what is stored, and fail no run
+// (apps/dashboard/docs/adr/0151-a-disclosure-versions-fields-are-read-from-what-is-stored.md)
+export const FIELDS_FROM_DAY = WibDate.make("2026-04-01")
+
 // The disclosure days each run lists again: today in WIB and the 6 before,
 // so a version or attachment IDX adds within a week is stored.
 export const RECENT_DAYS = 7

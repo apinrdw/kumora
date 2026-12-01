@@ -17,16 +17,19 @@ import {
   type DisclosureLanguage,
   versionKey,
 } from "./key.ts"
-import { UNAVAILABLE_AFTER } from "./disclosure-day.ts"
+import { FIELDS_FROM_DAY, UNAVAILABLE_AFTER } from "./disclosure-day.ts"
+import type { VersionContent, VersionFields } from "./listing.ts"
 
 // The most statements one batch sends: 10 chunks of at most 90,000 bytes.
 const STATEMENTS_A_BATCH = 10
 
 const INSERT_VERSIONS =
   "INSERT OR IGNORE INTO disclosure_version " +
-  "(disclosure_key, language, day, object_key, stored_at, run_id) " +
+  "(disclosure_key, language, day, object_key, stored_at, run_id, " +
+  "stock_code, title, form_id, fields, fields_error) " +
   "SELECT value->>0, value->>1, value->>2, value->>3, value->>4, " +
-  "value->>5 FROM json_each(?)"
+  "value->>5, value->>6, value->>7, value->>8, value->>9, value->>10 " +
+  "FROM json_each(?)"
 
 // The rows `statement` answers, decoded with `row`.
 const queryRows = Effect.fnUntraced(function* <A, I>(
@@ -37,10 +40,46 @@ const queryRows = Effect.fnUntraced(function* <A, I>(
   return yield* decodeRows(row)(rows)
 })
 
+// Whether an attachment is the main one is the Indonesian version's to say,
+// so it reaches a row the English version added first. WHERE true keeps
+// SQLite from reading ON as a join's.
 const INSERT_ATTACHMENTS =
-  "INSERT OR IGNORE INTO disclosure_attachment " +
-  "(disclosure_key, path, day, object_key) " +
-  "SELECT value->>0, value->>1, value->>2, value->>3 FROM json_each(?)"
+  "INSERT INTO disclosure_attachment " +
+  "(disclosure_key, path, day, object_key, is_main) " +
+  "SELECT value->>0, value->>1, value->>2, value->>3, value->>4 " +
+  "FROM json_each(?) WHERE true " +
+  "ON CONFLICT (disclosure_key, path) DO UPDATE SET " +
+  "is_main = excluded.is_main WHERE excluded.is_main IS NOT NULL"
+
+// The version columns `fields` fills, from stock_code to fields_error.
+const fieldColumns = Effect.fnUntraced(function* (
+  fields: VersionFields | undefined
+): Effect.fn.Return<ReadonlyArray<SqlValue>> {
+  if (fields === undefined) return [null, null, null, null, null]
+  return fields.read
+    ? [fields.stockCode, fields.title, fields.formId, "read", null]
+    : [null, null, null, "unreadable", fields.error]
+})
+
+// Whether `path` is the version's main attachment; null when its fields
+// don't say.
+const isMain = Effect.fnUntraced(function* (
+  fields: VersionFields | undefined,
+  path: string
+): Effect.fn.Return<SqlValue> {
+  if (fields === undefined || !fields.read) return null
+  const main = fields.attachments.get(path)
+  return main === undefined ? null : Number(main)
+})
+
+// Runs `statements` in order, a batch at a time.
+const runBatches = Effect.fnUntraced(function* (
+  statements: ReadonlyArray<Statement>
+) {
+  const db = yield* ArchiveDb
+  for (let start = 0; start < statements.length; start += STATEMENTS_A_BATCH)
+    yield* db.batch(statements.slice(start, start + STATEMENTS_A_BATCH))
+})
 
 // The disclosure keys of `day` the archive holds a version of in
 // `language`.
@@ -58,16 +97,16 @@ export const heldVersions = Effect.fnUntraced(function* (
   return new Set(rows.map(({ disclosure_key }) => disclosure_key))
 })
 
-// A version just stored in the bucket, and the paths of its attachments.
-export interface StoredVersion {
+// A version just stored in the bucket.
+export interface StoredVersion extends VersionContent {
   readonly key: DisclosureKey
   readonly language: DisclosureLanguage
   readonly day: WibDate
-  readonly paths: ReadonlyArray<string>
 }
 
 // Indexes each version as `run`'s, and each of its attachments the index
-// lacks, to be stored. A row already there stays as it is.
+// lacks, to be stored. A row already there stays as it is, but for whether
+// its attachment is the main one.
 // Decision: D1 inserts go in json_each chunks under D1's statement limits
 // (apps/dashboard/docs/adr/0018-d1-inserts-go-in-json-each-chunks-under-statement-limits.md)
 export const indexVersions = Effect.fnUntraced(function* (
@@ -85,6 +124,7 @@ export const indexVersions = Effect.fnUntraced(function* (
       yield* versionKey(version.key, version.language),
       storedAt,
       run,
+      ...(yield* fieldColumns(version.fields)),
     ])
     for (const path of version.paths)
       attachmentRows.push([
@@ -92,11 +132,12 @@ export const indexVersions = Effect.fnUntraced(function* (
         path,
         version.day,
         yield* attachmentKey(version.key, path),
+        yield* isMain(version.fields, path),
       ])
   }
   // Attachments first: a version indexed is one whose attachments wait to
   // be stored, should the batch after this one fail.
-  const statements: Array<Statement> = [
+  yield* runBatches([
     ...(yield* jsonChunks(attachmentRows)).map((chunk) => ({
       sql: INSERT_ATTACHMENTS,
       params: [chunk],
@@ -105,10 +146,98 @@ export const indexVersions = Effect.fnUntraced(function* (
       sql: INSERT_VERSIONS,
       params: [chunk],
     })),
-  ]
-  const db = yield* ArchiveDb
-  for (let start = 0; start < statements.length; start += STATEMENTS_A_BATCH)
-    yield* db.batch(statements.slice(start, start + STATEMENTS_A_BATCH))
+  ])
+})
+
+// A version the backfill fills: an Indonesian one stored without its fields.
+// The index disclosure_version_fields_pending has the same terms
+// (archive-migrations/0010_disclosure_fields.sql).
+const FIELDS_PENDING = `language = 'id' AND fields IS NULL AND day >= '${FIELDS_FROM_DAY}'`
+
+// The disclosure keys of up to `limit` versions the backfill fills, the
+// newest day's first.
+export const pendingFields = Effect.fnUntraced(function* (limit: number) {
+  const rows = yield* queryRows(
+    Schema.Struct({ disclosure_key: DisclosureKey }),
+    {
+      sql:
+        "SELECT disclosure_key FROM disclosure_version " +
+        `WHERE ${FIELDS_PENDING} ORDER BY day DESC, disclosure_key DESC LIMIT ?`,
+      params: [limit],
+    }
+  )
+  return rows.map(({ disclosure_key }) => disclosure_key)
+})
+
+const FILL_ATTACHMENTS =
+  "UPDATE disclosure_attachment SET is_main = listed.value->>2 " +
+  // json_each has a `path` column of its own.
+  "FROM json_each(?) AS listed " +
+  "WHERE disclosure_attachment.disclosure_key = listed.value->>0 " +
+  "AND disclosure_attachment.path = listed.value->>1"
+
+// Writes the fields of an Indonesian version stored without them.
+export const fillFields = Effect.fnUntraced(function* (
+  key: DisclosureKey,
+  fields: VersionFields
+) {
+  const attachments = fields.read ? [...fields.attachments] : []
+  // Attachments first: a version filled is one whose attachments are, should
+  // the batch after this one fail.
+  yield* runBatches([
+    ...(yield* jsonChunks(
+      attachments.map(([path, main]) => [key, path, Number(main)])
+    )).map((chunk) => ({ sql: FILL_ATTACHMENTS, params: [chunk] })),
+    {
+      sql:
+        "UPDATE disclosure_version SET stock_code = ?, title = ?, " +
+        "form_id = ?, fields = ?, fields_error = ? " +
+        "WHERE disclosure_key = ? AND language = 'id'",
+      params: [...(yield* fieldColumns(fields)), key],
+    },
+  ])
+})
+
+// A version titled as a register report. The range takes in a correction,
+// `Laporan Bulanan Registrasi Pemegang Efek (KOREKSI)`. The index
+// disclosure_version_register_report has the same terms
+// (archive-migrations/0010_disclosure_fields.sql).
+const IS_REGISTER_REPORT =
+  "language = 'id' " +
+  "AND title >= 'Laporan Bulanan Registrasi Pemegang Efek' " +
+  "AND title < 'Laporan Bulanan Registrasi Pemegang Efel'"
+
+// A stored register report's main attachment.
+const RegisterReport = Schema.Struct({
+  disclosure: DisclosureKey,
+  // The disclosure day it was published on.
+  day: WibDate,
+  // Null when IDX names none.
+  stockCode: Schema.NullOr(Schema.String),
+  title: Schema.String,
+  path: Schema.String,
+  objectKey: Schema.String,
+})
+
+// Every stored main attachment of a disclosure titled as a register report,
+// corrections included, published from day `from` to `through`, in publish
+// order. IDX listed ~1,100 in November 2026, so a caller reads a month or so
+// at a time.
+export const registerReports = Effect.fnUntraced(function* (
+  from: WibDate,
+  through: WibDate
+) {
+  return yield* queryRows(RegisterReport, {
+    sql:
+      "SELECT v.disclosure_key AS disclosure, v.day AS day, " +
+      "stock_code AS stockCode, title, path, a.object_key AS objectKey " +
+      "FROM disclosure_version AS v JOIN disclosure_attachment AS a " +
+      "ON a.disclosure_key = v.disclosure_key " +
+      `WHERE ${IS_REGISTER_REPORT} AND v.day BETWEEN ? AND ? ` +
+      "AND a.is_main = 1 AND a.stored_at IS NOT NULL " +
+      "ORDER BY v.day, v.disclosure_key, path",
+    params: [from, through],
+  })
 })
 
 // How many versions of `day` `run` indexed, in either language: read from

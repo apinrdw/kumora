@@ -1,4 +1,4 @@
-// One disclosure run: `plan`, one `list:<day>` step per disclosure day of
+// One disclosure run: `plan`, `fields`, one `list:<day>` step per disclosure day of
 // the last RECENT_DAYS, newest first, `backfill`, a `list:<day>` step per
 // older day it takes up that isn't listed whole, `waiting`, one `files:<n>`
 // step per FILES_PER_STEP waiting attachments, then `summary`. Each step's body is an
@@ -12,6 +12,7 @@
 // disclosure's first. Of the older days' attachments, at most RETRIES_PER_RUN
 // are ones that failed before. An attachment that isn't stored stays waiting
 // in the index, so a later run takes it up without listing its day again.
+// `fields` fills versions stored without their fields, and asks IDX nothing.
 import {
   STEP_RESULT_BYTES,
   type StepConfig,
@@ -40,6 +41,7 @@ import {
 } from "./disclosure-day.ts"
 import {
   failedCounts,
+  fillFields,
   indexVersions,
   isAttachmentStored,
   type ListedDay,
@@ -49,13 +51,19 @@ import {
   recordDayListed,
   recordDaysComplete,
   heldVersions,
+  pendingFields,
   versionsIndexedBy,
   type WaitingAttachment,
   waitingAttachments,
   waitingCount,
 } from "./disclosure-index.ts"
 import { IDX_REQUEST_TIMEOUT } from "./http.ts"
-import { attachmentKey, DisclosureLanguage, versionKey } from "./key.ts"
+import {
+  attachmentKey,
+  type DisclosureKey,
+  DisclosureLanguage,
+  versionKey,
+} from "./key.ts"
 import {
   forEachListedPage,
   type ListedVersion,
@@ -63,7 +71,8 @@ import {
   MAX_KEY_LENGTH,
   MAX_PATH_LENGTH,
   PAGE_SIZE,
-  storedPaths,
+  storedContent,
+  storedFields,
 } from "./listing.ts"
 import {
   DisclosureRunResult,
@@ -81,7 +90,7 @@ type StepServices = ArchiveBucket | ArchiveDb | HttpClient.HttpClient
 // The most days one run walks back to from the recent ones, beside the begun
 // days it takes up without listing. A day of ~200 disclosures waits ~500
 // attachments, so the budget stops a run after two or three; the cap bounds a
-// run's steps (at most RECENT_DAYS + 31 `list:`, 40 `files:` and 4 more,
+// run's steps (at most RECENT_DAYS + 31 `list:`, 40 `files:` and 5 more,
 // against a Workflow's default 10,000) where days hold nothing, as before
 // IDX's first disclosure or on a holiday.
 // Decision: each disclosure run backfills the newest incomplete days with its leftover budget
@@ -127,11 +136,21 @@ const MAX_NOT_STORED_SHOWN = 50
 // Versions a `list:` step stores at once: each is a check and a put.
 const VERSION_CONCURRENCY = 10
 
+// The most versions a run's `fields` step fills, FIELDS_CONCURRENCY at a
+// time: ~8 minutes at STORE_SLOWEST_ANSWER a read and a write, and seconds
+// as they usually answer, against ~200 versions a day. The step holds
+// FIELDS_CONCURRENCY versions at once, each at most the page it came in
+// (MAX_PAGE_BYTES in listing.ts).
+// Decision: a disclosure version's fields are read from what is stored, and fail no run
+// (apps/dashboard/docs/adr/0151-a-disclosure-versions-fields-are-read-from-what-is-stored.md)
+export const FIELDS_PER_RUN = 250
+const FIELDS_CONCURRENCY = 2
+
 // A `files:` step's timeout: its rounds of FILE_CONCURRENCY downloads in
 // turn, each its request and body within DOWNLOAD_TIMEOUT, and its three
 // other calls to the stores (stored already, the object there, the index).
 // ~66 minutes.
-// `plan`, `backfill`, `waiting` and `summary` keep the runtime's 10 minutes.
+// `plan`, `fields`, `backfill`, `waiting` and `summary` keep the runtime's 10 minutes.
 const filesStep = Effect.sync((): StepConfig => ({
   timeout:
     Math.ceil(FILES_PER_STEP / FILE_CONCURRENCY) *
@@ -172,6 +191,34 @@ const plan = Effect.fnUntraced(function* (run: DisclosureRun) {
   return yield* recentDays(run)
 })
 
+// Fills one version's fields from the bucket. A read that fails leaves it
+// for the next run.
+const fillVersion = Effect.fnUntraced(
+  function* (key: DisclosureKey) {
+    const stored = yield* (yield* ArchiveBucket).get(
+      yield* versionKey(key, "id")
+    )
+    yield* fillFields(key, yield* storedFields(stored?.body))
+  },
+  Effect.catchTag("BucketError", (error) =>
+    Effect.logWarning("A disclosure version's fields couldn't be read", error)
+  )
+)
+
+// Fills the fields of up to FIELDS_PER_RUN versions stored without them, each
+// in a write of its own, so a retry goes on from where its first attempt
+// stopped. Answers how many it read.
+// Decision: a disclosure version's fields are read from what is stored, and fail no run
+// (apps/dashboard/docs/adr/0151-a-disclosure-versions-fields-are-read-from-what-is-stored.md)
+const fillPending = Effect.gen(function* () {
+  const keys = yield* pendingFields(FIELDS_PER_RUN)
+  yield* Effect.forEach(keys, fillVersion, {
+    concurrency: FIELDS_CONCURRENCY,
+    discard: true,
+  })
+  return { read: keys.length }
+})
+
 // Stores a version as IDX listed it, unless the bucket holds it: a stored
 // version is never written again, and its attachments are those the bucket's
 // reply lists, however IDX lists it now. So an attempt that wrote the object
@@ -191,10 +238,9 @@ const storeVersion = Effect.fnUntraced(function* (
     key: version.key,
     language,
     day: yield* disclosureDayOf(version.key),
-    paths:
-      stored === undefined
-        ? version.paths
-        : yield* storedPaths(version.key, language, stored.body),
+    ...(stored === undefined
+      ? { paths: version.paths, fields: version.fields }
+      : yield* storedContent(version.key, language, stored.body)),
   }
 })
 
@@ -547,6 +593,8 @@ export const disclosureRun = Effect.fn("disclosureRun")(function* (
   run: DisclosureRun
 ): Effect.fn.Return<DisclosureRunResult, StepFailed> {
   const days = yield* steps.do("plan", plan(run))
+  // What it leaves pending, the next run takes up.
+  yield* steps.do("fields", fillPending).pipe(Effect.ignore({ log: "Warn" }))
   const backfillDays: Array<WibDate> = []
   const unlistedDays: Array<UnlistedDay> = []
   const skipped: Array<string> = []
