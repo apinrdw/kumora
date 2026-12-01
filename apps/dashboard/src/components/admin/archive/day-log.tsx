@@ -174,7 +174,7 @@ function QuietDays({
   )
   return (
     <div className={DAY}>
-      <h3 className={DAY_HEADING}>{label}</h3>
+      <h3 className={cn(DAY_HEADING, "text-balance")}>{label}</h3>
       <Collapsible
         open={open}
         onOpenChange={(next) => onOpen(next)}
