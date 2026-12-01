@@ -1,7 +1,7 @@
 // The disclosure archive's admin page, /admin/disclosures: the last
-// disclosure run, Run now, the recent runs, the coverage by disclosure day
-// and the unavailable attachments (spec apinrdw/kumora#715, tickets #716,
-// #718 and #719).
+// disclosure run, Run now, the recent days and runs, the coverage by
+// disclosure day and the unavailable attachments (specs apinrdw/kumora#715
+// and #854, tickets #716, #718, #719 and #856).
 import { Conflict } from "@workspace/server"
 import { DateTime, Effect } from "effect"
 
@@ -14,6 +14,7 @@ import { timePart } from "@/server/admin/part-timing"
 import { readPage } from "@/server/archive/page-read"
 import { disclosureCoverage } from "@/server/disclosures/coverage"
 import { unavailableAttachmentsRead } from "@/server/disclosures/disclosure-index"
+import { recentDisclosureDays } from "@/server/disclosures/recent-days"
 import { disclosureRunIdAt } from "@/server/disclosures/run-result"
 import {
   lastDisclosureRun,
@@ -38,7 +39,8 @@ export const disclosureArchivePage = Effect.fn("disclosureArchivePage")(
     const read = yield* readPage(
       {
         lastRun: lastDisclosureRun,
-        recentRuns: recentDisclosureRuns(now),
+        recentRuns: yield* recentDisclosureRuns(now),
+        recentDays: yield* recentDisclosureDays(now),
         coverage: disclosureCoverage(now),
         unavailable: unavailableAttachmentsRead,
       },
@@ -51,6 +53,7 @@ export const disclosureArchivePage = Effect.fn("disclosureArchivePage")(
         DateTime.toDateUtc(now)
       )).toISOString(),
       now: DateTime.formatIso(now),
+      recentDays: read.recentDays,
       recentRuns: read.recentRuns,
       unavailable: read.unavailable,
     }

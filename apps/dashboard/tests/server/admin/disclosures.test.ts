@@ -8,9 +8,11 @@ import {
   disclosureArchivePage,
   runDisclosuresNow,
 } from "@/server/admin/disclosures"
+import { disclosureDayPage } from "@/server/admin/disclosure-days"
 import type { Mail } from "@/server/auth/mailer"
 import { MAX_RUN_ERROR_LENGTH, RunId } from "@/server/archive/run"
 import { MAX_COVERAGE_BYTES } from "@/server/disclosures/coverage"
+import { MAX_DAY_BYTES, MAX_DAY_PATHS } from "@/server/disclosures/day-detail"
 import {
   MAX_UNAVAILABLE_BYTES,
   MAX_UNAVAILABLE_SHOWN,
@@ -166,6 +168,21 @@ const seedUnavailable = (
     )
 }
 
+// Records failed downloads of a waiting attachment, the first at `firstAt`.
+const seedFailure = (
+  db: MemoryArchiveDb,
+  disclosure: string,
+  path: string,
+  firstAt: string,
+  message: string
+) =>
+  db.database
+    .prepare(
+      "UPDATE disclosure_attachment SET first_failed_at = ?, last_error = ? " +
+        "WHERE disclosure_key = ? AND path = ?"
+    )
+    .run(firstAt, message, disclosure, path)
+
 describe("the Disclosures admin page", () => {
   it.effect("sends a visitor with no session to sign-in", () => {
     const { layer } = archive()
@@ -226,55 +243,202 @@ describe("the Disclosures admin page", () => {
     }).pipe(Effect.provide(layer))
   })
 
+  it.effect("shows the runs started in the last 7 WIB days", () => {
+    const { layer, mails, db } = archive()
+    return Effect.gen(function* () {
+      // 00:30 WIB on 26 November: the 7 days start on the 20th in WIB.
+      yield* TestClock.setTime(Date.parse("2026-11-25T17:30:00.000Z"))
+      const seeded = (id: string, startedAt: string) =>
+        seedRun(db, DISCLOSURE_RUN, {
+          ...PARTIAL,
+          id: RunId.make(id),
+          startedAt,
+        })
+      seeded("cron-2026-11-19T1645", "2026-11-19T16:45:00.000Z")
+      seeded("cron-2026-11-19T1700", "2026-11-19T17:00:00.000Z")
+      seeded("cron-2026-11-25T1715", "2026-11-25T17:15:00.000Z")
+      const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+
+      const { recentRuns } = yield* disclosureArchivePage(headers(cookie))
+
+      assert.deepStrictEqual(
+        recentRuns.map(({ id }) => id),
+        [RunId.make("cron-2026-11-25T1715"), RunId.make("cron-2026-11-19T1700")]
+      )
+    }).pipe(Effect.provide(layer))
+  })
+
+  it.effect(
+    "counts each recent day's disclosures and stored attachments",
+    () => {
+      const { layer, mails, db } = archive()
+      return Effect.gen(function* () {
+        // 00:30 WIB on 26 November.
+        yield* TestClock.setTime(Date.parse("2026-11-25T17:30:00.000Z"))
+        // The day before the recent ones, and the one after today.
+        seedAttachment(db, "20261119235959-A/1", "/a.pdf", { stored: true })
+        seedAttachment(db, "20261127000000-A/2", "/b.pdf", { stored: true })
+        seedAttachment(db, "20261120000000-B/1", "/c.pdf", { stored: true })
+        seedAttachment(db, "20261126001000-C/1", "/d.pdf", { stored: true })
+        seedAttachment(db, "20261126001000-C/1", "/e.pdf", { stored: true })
+        seedAttachment(db, "20261126001000-C/1", "/f.pdf", { stored: false })
+        seedAttachment(db, "20261126002000-C/2", "/g.pdf", { stored: true })
+        // C/2's English version is the same disclosure, and C/3 has no file.
+        for (const [key, language] of [
+          ["20261126002000-C/2", "en"],
+          ["20261126002500-C/3", "id"],
+        ])
+          db.database
+            .prepare(
+              "INSERT INTO disclosure_version " +
+                "(disclosure_key, language, day, object_key, stored_at) " +
+                "VALUES (?, ?, '2026-11-26', 'x', 'y')"
+            )
+            .run(String(key), String(language))
+        const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+
+        const { recentDays } = yield* disclosureArchivePage(headers(cookie))
+
+        assert.deepStrictEqual(recentDays, [
+          { date: WibDate.make("2026-11-20"), disclosures: 1, stored: 1 },
+          { date: WibDate.make("2026-11-26"), disclosures: 3, stored: 3 },
+        ])
+      }).pipe(Effect.provide(layer))
+    }
+  )
+
+  it.effect(
+    "reads ArchiveDb in one batch, and of the whole history's index only the recent days' rows",
+    () => {
+      const { layer, mails, db } = archive()
+      return Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2026-11-26T04:00:00.000Z"))
+        seedHistory(db, "2026-11-26")
+        // Past the cutover import, as a stage that has run is.
+        seedRun(db, DISCLOSURE_RUN, PARTIAL, { latest: true })
+        const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+        const before = db.batches
+        const sent = db.statements.length
+
+        const { recentDays } = yield* disclosureArchivePage(headers(cookie))
+
+        assert.strictEqual(db.batches - before, 1)
+        assert.lengthOf(recentDays, 7)
+        for (const { sql, params } of db.statements.slice(sent)) {
+          const plan = db.database
+            .prepare(`EXPLAIN QUERY PLAN ${sql}`)
+            .all(...(params as Array<string | number>))
+            .map(({ detail }) => String(detail))
+          for (const step of plan)
+            // MIN reads the first entry of its index.
+            if (
+              /SCAN disclosure_(version|attachment)/.test(step) &&
+              !sql.includes("MIN(day)") &&
+              !step.includes("disclosure_attachment_unavailable")
+            )
+              assert.fail(`${sql}: ${step}`)
+        }
+      }).pipe(Effect.provide(layer))
+    },
+    { timeout: 60_000 }
+  )
+
   it.effect(
     "shows each day's coverage from IDX's first disclosure day, and the earliest day held",
     () => {
       const { layer, mails, db } = archive()
       return Effect.gen(function* () {
-        // 11:00 WIB on 5 July 2023.
-        yield* TestClock.setTime(Date.parse("2023-07-05T04:00:00.000Z"))
+        // 11:00 WIB on 12 July 2023: the recent days start on the 6th.
+        yield* TestClock.setTime(Date.parse("2023-07-12T04:00:00.000Z"))
         seedDay(db, "2023-07-03", { complete: true })
         seedDay(db, "2023-07-04", { complete: false })
+        seedDay(db, "2023-07-06", { complete: false })
         seedAttachment(db, "20230704090000-A/1", "/a.pdf", { stored: true })
         seedAttachment(db, "20230704090000-A/1", "/b.pdf", { stored: false })
         seedAttachment(db, "20230704090000-A/1", "/c.pdf", { stored: false })
+        seedAttachment(db, "20230706090000-A/2", "/d.pdf", { stored: false })
         const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
 
-        const page = yield* disclosureArchivePage(headers(cookie))
+        const { coverage } = yield* disclosureArchivePage(headers(cookie))
 
-        assert.deepStrictEqual(page.coverage, {
+        assert.deepInclude(coverage, {
           earliestDay: WibDate.make("2023-07-04"),
+          recentFrom: WibDate.make("2023-07-06"),
           complete: 1,
           incomplete: 1,
-          notListed: 1,
-          months: [
-            {
-              month: "2023-07",
-              days: [
-                null,
-                null,
-                {
-                  date: WibDate.make("2023-07-03"),
-                  state: "complete",
-                  waiting: 0,
-                },
-                {
-                  date: WibDate.make("2023-07-04"),
-                  state: "incomplete",
-                  waiting: 2,
-                },
-                {
-                  date: WibDate.make("2023-07-05"),
-                  state: "not-listed",
-                  waiting: 0,
-                },
-              ],
-            },
-          ],
+          recent: 1,
+          // The 5th, and the six recent days no run has listed.
+          notListed: 7,
+          // The 4th and the 5th.
+          backfillLeft: 2,
         })
+        assert.deepStrictEqual(
+          coverage.months.map(({ month }) => month),
+          ["2023-07"]
+        )
+        const days = coverage.months[0]?.days ?? []
+        assert.lengthOf(days, 12)
+        assert.deepStrictEqual(days.slice(0, 7), [
+          null,
+          null,
+          {
+            date: WibDate.make("2023-07-03"),
+            state: "complete",
+            waiting: 0,
+          },
+          {
+            date: WibDate.make("2023-07-04"),
+            state: "incomplete",
+            waiting: 2,
+          },
+          {
+            date: WibDate.make("2023-07-05"),
+            state: "not-listed",
+            waiting: 0,
+          },
+          {
+            date: WibDate.make("2023-07-06"),
+            state: "recent",
+            waiting: 1,
+          },
+          {
+            date: WibDate.make("2023-07-07"),
+            state: "not-listed",
+            waiting: 0,
+          },
+        ])
       }).pipe(Effect.provide(layer))
     }
   )
+
+  it.effect("has no backfill left once every older day is complete", () => {
+    const { layer, mails, db } = archive()
+    return Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse("2023-07-12T04:00:00.000Z"))
+      for (const day of ["2023-07-03", "2023-07-04", "2023-07-05"])
+        seedDay(db, day, { complete: true })
+      seedDay(db, "2023-07-12", { complete: false })
+      const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+
+      const { coverage } = yield* disclosureArchivePage(headers(cookie))
+
+      assert.deepInclude(coverage, { complete: 3, backfillLeft: 0 })
+    }).pipe(Effect.provide(layer))
+  })
+
+  it.effect("marks no recent day complete", () => {
+    const { layer, mails, db } = archive()
+    return Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse("2026-11-26T04:00:00.000Z"))
+      seedDay(db, "2026-11-19", { complete: true })
+      seedDay(db, "2026-11-20", { complete: true })
+      const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+
+      const { coverage } = yield* disclosureArchivePage(headers(cookie))
+
+      assert.deepInclude(coverage, { complete: 1, recent: 1 })
+    }).pipe(Effect.provide(layer))
+  })
 
   it.effect(
     "keeps the whole history's coverage within its stated size",
@@ -289,9 +453,11 @@ describe("the Disclosures admin page", () => {
 
         assert.deepInclude(coverage, {
           earliestDay: WibDate.make("2023-07-03"),
-          complete: 1242,
+          complete: 1236,
           incomplete: 0,
+          recent: 6,
           notListed: 1,
+          backfillLeft: 0,
         })
         assert.isAtMost(yield* jsonBytes(coverage), MAX_COVERAGE_BYTES)
       }).pipe(Effect.provide(layer))
@@ -398,6 +564,186 @@ describe("the Disclosures admin page", () => {
           new Conflict({ message: "A run is in progress." })
         )
         assert.deepStrictEqual(createdIds(workflow), [id])
+      }).pipe(Effect.provide(layer))
+    }
+  )
+})
+
+describe("one disclosure day, for the admin page", () => {
+  const DAY = WibDate.make("2026-11-10")
+
+  it.effect("sends a visitor with no session to sign-in", () => {
+    const { layer } = archive()
+    return Effect.gen(function* () {
+      const error = yield* Effect.flip(disclosureDayPage(headers(), DAY))
+      assert.deepStrictEqual(
+        error,
+        new Unauthorized({
+          redirectTo: "/sign-in?redirect=%2Fadmin%2Fdisclosures",
+        })
+      )
+    }).pipe(Effect.provide(layer))
+  })
+
+  it.effect("answers not found to a member", () => {
+    const { layer, mails } = archive()
+    return Effect.gen(function* () {
+      const cookie = yield* verified(mails)("ayu@example.com", "Ayu")
+      const error = yield* Effect.flip(disclosureDayPage(headers(cookie), DAY))
+      assert.strictEqual(error._tag, "NotFound")
+    }).pipe(Effect.provide(layer))
+  })
+
+  it.effect(
+    "answers not found for a day before IDX's first, or after today in WIB",
+    () => {
+      const { layer, mails } = archive()
+      return Effect.gen(function* () {
+        // 00:30 WIB on 26 November.
+        yield* TestClock.setTime(Date.parse("2026-11-25T17:30:00.000Z"))
+        const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+        for (const day of ["2023-07-02", "2026-11-27"]) {
+          const error = yield* Effect.flip(
+            disclosureDayPage(headers(cookie), WibDate.make(day))
+          )
+          assert.strictEqual(error._tag, "NotFound")
+        }
+        for (const day of ["2023-07-03", "2026-11-26"])
+          assert.deepInclude(
+            yield* disclosureDayPage(headers(cookie), WibDate.make(day)),
+            { state: "not-listed" }
+          )
+      }).pipe(Effect.provide(layer))
+    }
+  )
+
+  it.effect("says what the day holds, waits for and lacks", () => {
+    const { layer, mails, db } = archive()
+    return Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse("2026-11-26T04:00:00.000Z"))
+      seedDay(db, DAY, { complete: false })
+      seedAttachment(db, "20261110090000-A/1", "/a.pdf", { stored: true })
+      seedAttachment(db, "20261110090000-A/1", "/b.pdf", { stored: true })
+      seedAttachment(db, "20261110235959-B/2", "/c.pdf", { stored: false })
+      seedAttachment(db, "20261110235959-B/2", "/d.pdf", { stored: false })
+      seedFailure(
+        db,
+        "20261110235959-B/2",
+        "/d.pdf",
+        "2026-11-25T03:00:00.000Z",
+        "IDX answered 503"
+      )
+      seedUnavailable(db, "20261110090000-A/1", "/e.pdf", "2026-11-20")
+      // B/2's English version is the same disclosure.
+      db.database
+        .prepare(
+          "INSERT INTO disclosure_version " +
+            "(disclosure_key, language, day, object_key, stored_at) " +
+            "VALUES ('20261110235959-B/2', 'en', '2026-11-10', 'x', 'y')"
+        )
+        .run()
+      // The days beside it.
+      seedAttachment(db, "20261109235959-C/3", "/f.pdf", { stored: false })
+      seedAttachment(db, "20261111000000-D/4", "/g.pdf", { stored: true })
+      seedUnavailable(db, "20261111000000-D/4", "/h.pdf", "2026-11-20")
+      const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+
+      assert.deepStrictEqual(yield* disclosureDayPage(headers(cookie), DAY), {
+        date: DAY,
+        state: "incomplete",
+        disclosures: 2,
+        stored: 2,
+        waiting: 2,
+        unavailable: 1,
+        listedAt: "2026-11-10T20:00:00.000Z",
+        completeAt: null,
+        // A failed one first.
+        waitingAttachments: [
+          {
+            disclosure: DisclosureKey.make("20261110235959-B/2"),
+            path: "/d.pdf",
+            firstFailedAt: "2026-11-25T03:00:00.000Z",
+            lastError: "IDX answered 503",
+          },
+          {
+            disclosure: DisclosureKey.make("20261110235959-B/2"),
+            path: "/c.pdf",
+            firstFailedAt: null,
+            lastError: null,
+          },
+        ],
+        unavailableAttachments: [
+          {
+            disclosure: DisclosureKey.make("20261110090000-A/1"),
+            path: "/e.pdf",
+            unavailableAt: "2026-11-20T03:00:00.000Z",
+            lastError: "IDX answered 404",
+          },
+        ],
+      })
+    }).pipe(Effect.provide(layer))
+  })
+
+  it.effect("says when a complete day was completed", () => {
+    const { layer, mails, db } = archive()
+    return Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse("2026-11-26T04:00:00.000Z"))
+      seedDay(db, DAY, { complete: true })
+      const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+      assert.deepInclude(yield* disclosureDayPage(headers(cookie), DAY), {
+        state: "complete",
+        completeAt: "2026-11-10T20:00:00.000Z",
+        waitingAttachments: [],
+        unavailableAttachments: [],
+      })
+    }).pipe(Effect.provide(layer))
+  })
+
+  it.effect("marks a listed day of the last 7 recent", () => {
+    const { layer, mails, db } = archive()
+    return Effect.gen(function* () {
+      // 00:30 WIB on 26 November.
+      yield* TestClock.setTime(Date.parse("2026-11-25T17:30:00.000Z"))
+      seedDay(db, "2026-11-19", { complete: false })
+      seedDay(db, "2026-11-20", { complete: false })
+      const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+      const stateOf = (day: string) =>
+        Effect.map(
+          disclosureDayPage(headers(cookie), WibDate.make(day)),
+          ({ state }) => state
+        )
+      assert.strictEqual(yield* stateOf("2026-11-19"), "incomplete")
+      assert.strictEqual(yield* stateOf("2026-11-20"), "recent")
+    }).pipe(Effect.provide(layer))
+  })
+
+  it.effect(
+    "keeps a day's paths within their stated cap and size at their longest",
+    () => {
+      const { layer, mails, db } = archive()
+      return Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2026-11-26T04:00:00.000Z"))
+        seedDay(db, DAY, { complete: false })
+        // 3,000 waiting and 3,000 unavailable, past any day IDX has had.
+        db.database
+          .prepare(
+            "WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 5999) " +
+              "INSERT INTO disclosure_attachment (disclosure_key, path, day, object_key, " +
+              "first_failed_at, last_error, unavailable_at) " +
+              "SELECT '20261110090000-' || printf('%.*c', ?, 'k') || printf('%04d', i), " +
+              "'/' || printf('%.*c', ?, 'p') || printf('%04d', i), " +
+              "'2026-11-10', 'x/' || i, '2026-11-12T03:00:00.000Z', printf('%.*c', ?, 'e'), " +
+              "CASE WHEN i % 2 = 0 THEN '2026-11-19T03:00:00.000Z' END FROM n"
+          )
+          .run(MAX_KEY_LENGTH - 19, MAX_PATH_LENGTH - 5, MAX_RUN_ERROR_LENGTH)
+        const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+
+        const day = yield* disclosureDayPage(headers(cookie), DAY)
+
+        assert.deepInclude(day, { waiting: 3000, unavailable: 3000 })
+        assert.lengthOf(day.waitingAttachments, MAX_DAY_PATHS)
+        assert.lengthOf(day.unavailableAttachments, MAX_DAY_PATHS)
+        assert.isAtMost(yield* jsonBytes(day), MAX_DAY_BYTES)
       }).pipe(Effect.provide(layer))
     }
   )

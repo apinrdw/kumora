@@ -12,7 +12,7 @@ import { ArchiveCard, RunStatus } from "./archive-card"
 // A table running to the panel's edges, under the panel's header rule, so
 // it is not a box inside the panel's box. Last in the panel, it runs to the
 // panel's foot too.
-export const FLUSH =
+const FLUSH =
   "-mx-5 -mt-5 max-w-none rounded-none border-x-0 border-t-0 last:-mb-6 last:border-b-0"
 
 const RUN_COLUMNS: ReadonlyArray<KColumn<RunSummaryBase>> = [
@@ -34,15 +34,17 @@ const RUN_COLUMNS: ReadonlyArray<KColumn<RunSummaryBase>> = [
 ]
 
 /**
- * The runs of the past 30 days, newest first: each run's start, id and
- * outcome, then the archive's `counts` columns.
+ * The runs of the past `days`, 30 unless given, newest first: each run's
+ * start, id and outcome, then the archive's `counts` columns.
  */
 export function ArchiveRecentRunsCard<Run extends RunSummaryBase>({
   runs,
   counts,
+  days = RETENTION_DAYS,
 }: {
   runs: ReadonlyArray<Run>
   counts: ReadonlyArray<KColumn<Run>>
+  days?: number
 }) {
   return (
     <ArchiveCard title="Recent runs" aside={null}>
@@ -56,14 +58,15 @@ export function ArchiveRecentRunsCard<Run extends RunSummaryBase>({
           runs.length === 0
             ? {
                 status: "empty",
-                title: `No archive run in the past ${RETENTION_DAYS} days.`,
-                description: `Runs show here for ${RETENTION_DAYS} days after they start.`,
+                title: `No archive run in the past ${days} days.`,
+                description: `Runs show here for ${days} days after they start.`,
               }
             : { status: "ready" }
         }
       />
       <p className="text-secondary-text text-[13px]">
-        Kept {RETENTION_DAYS} days.
+        {days < RETENTION_DAYS && `The past ${days} days. `}Kept{" "}
+        {RETENTION_DAYS} days.
       </p>
     </ArchiveCard>
   )

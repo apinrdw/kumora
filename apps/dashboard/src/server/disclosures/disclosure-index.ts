@@ -144,7 +144,7 @@ export const recordDayListed = Effect.fnUntraced(function* (
 // An unavailable attachment no longer waits.
 // Decision: an attachment whose failures span 7 days is unavailable
 // (apps/dashboard/docs/adr/0139-an-attachment-failing-for-7-days-is-unavailable.md)
-const WAITING = "stored_at IS NULL AND unavailable_at IS NULL"
+export const WAITING = "stored_at IS NULL AND unavailable_at IS NULL"
 
 // Rows of the days in a bound JSON array.
 const IN_DAYS = "day IN (SELECT value FROM json_each(?))"

@@ -2,10 +2,16 @@ import { createFileRoute } from "@tanstack/react-router"
 import { Effect } from "effect"
 import { loadServerFn, runLoader } from "@workspace/server/loader"
 
-import { DisclosureCoverageCard } from "@/components/admin/disclosures/coverage-card"
+import {
+  DisclosureAllDaysCard,
+  type ReadDisclosureDay,
+} from "@/components/admin/disclosures/all-days-card"
+import { DisclosureBackfillCard } from "@/components/admin/disclosures/backfill-card"
 import { DisclosureLastRunCard } from "@/components/admin/disclosures/last-run-card"
+import { DisclosureRecentDaysCard } from "@/components/admin/disclosures/recent-days-card"
 import { DisclosureRecentRunsCard } from "@/components/admin/disclosures/recent-runs-card"
 import { DisclosureUnavailableCard } from "@/components/admin/disclosures/unavailable-card"
+import { disclosureDayFn } from "@/server/admin/disclosure-days.functions"
 import { disclosureArchiveFn } from "@/server/admin/disclosures.functions"
 import { retryUnavailableAttachmentFn } from "@/server/admin/disclosure-retry.functions"
 import { RECENT_DAYS } from "@/server/disclosures/disclosure-day"
@@ -21,9 +27,19 @@ export const Route = createFileRoute("/_app/admin/disclosures")({
   component: DisclosuresPage,
 })
 
+const readDay: ReadDisclosureDay = (day) =>
+  loadServerFn(() => disclosureDayFn({ data: { day } }))
+
 function DisclosuresPage() {
-  const { coverage, lastRun, nextRun, now, recentRuns, unavailable } =
-    Route.useLoaderData()
+  const {
+    coverage,
+    lastRun,
+    nextRun,
+    now,
+    recentDays,
+    recentRuns,
+    unavailable,
+  } = Route.useLoaderData()
   return (
     <div className="flex flex-col gap-6 py-6">
       <header className="flex flex-col gap-1">
@@ -38,7 +54,19 @@ function DisclosuresPage() {
         </p>
       </header>
       <DisclosureLastRunCard lastRun={lastRun} nextRun={nextRun} now={now} />
-      <DisclosureCoverageCard coverage={coverage} />
+      <DisclosureBackfillCard coverage={coverage} />
+      <DisclosureRecentDaysCard
+        coverage={coverage}
+        days={recentDays}
+        runs={recentRuns}
+        readAt={now}
+        readDay={readDay}
+      />
+      <DisclosureAllDaysCard
+        coverage={coverage}
+        readAt={now}
+        readDay={readDay}
+      />
       <DisclosureUnavailableCard
         unavailable={unavailable}
         inProgress={lastRun?.inProgress ?? false}

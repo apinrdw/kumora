@@ -1,0 +1,217 @@
+import type { WibDate } from "@workspace/relay"
+import { clientRuntime } from "@workspace/client"
+import type { LoaderError } from "@workspace/server/loader"
+import { Effect, Exit, Fiber } from "effect"
+import { type ReactNode, useEffect, useId, useState } from "react"
+
+import { BoundedRows } from "@/components/k/bounded-rows"
+import { KButton, KSkeleton } from "@/components/k"
+import { disclosureDayName } from "@/lib/disclosure-days"
+import { count, fullDateTime, plain } from "@/lib/format"
+import type { DisclosureDayDetail } from "@/server/disclosures/day-detail"
+
+import { DAY_STATE, DayMark } from "./day-marks"
+
+/** Reads one disclosure day from the server. */
+export type ReadDisclosureDay = (
+  day: WibDate
+) => Effect.Effect<DisclosureDayDetail, LoaderError>
+
+interface DayRead {
+  // The last read that succeeded, and the last that failed, named as useDay
+  // names its reads.
+  readonly detail: DisclosureDayDetail | undefined
+  readonly failed: string | undefined
+}
+
+// `day`, read when it opens, each time the page's own data is read again
+// (`readAt`), and by `again`. The last figures stay until new ones come.
+function useDay(day: WibDate, readAt: string, readDay: ReadDisclosureDay) {
+  const [read, setRead] = useState<DayRead>({
+    detail: undefined,
+    failed: undefined,
+  })
+  const [attempt, setAttempt] = useState(0)
+  const name = `${readAt} ${attempt}`
+  useEffect(() => {
+    const fiber = clientRuntime.runFork(
+      Effect.exit(readDay(day)).pipe(
+        Effect.map((exit) =>
+          setRead((last) =>
+            Exit.isSuccess(exit)
+              ? { detail: exit.value, failed: undefined }
+              : { ...last, failed: name }
+          )
+        )
+      )
+    )
+    return () => {
+      clientRuntime.runFork(Fiber.interrupt(fiber))
+    }
+  }, [day, name, readDay])
+  return {
+    detail: read.detail,
+    failed: read.failed === name,
+    again: () => setAttempt((last) => last + 1),
+  }
+}
+
+function Figure({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="contents">
+      <dt className="text-secondary-text">{label}</dt>
+      <dd className="num">{children}</dd>
+    </div>
+  )
+}
+
+function Instant({ at }: { at: string | null }) {
+  return at === null ? "—" : Effect.runSync(fullDateTime(at))
+}
+
+// The attachments of one list: their paths, each with its disclosure and
+// what happened to it.
+function Paths<Row extends { readonly disclosure: string; path: string }>({
+  label,
+  total,
+  rows,
+  children,
+}: {
+  label: string
+  total: number
+  rows: ReadonlyArray<Row>
+  children: (row: Row) => ReactNode
+}) {
+  if (rows.length === 0) return null
+  return (
+    <div className="flex flex-col gap-1.5">
+      <ul aria-label={label} className="flex flex-col gap-2">
+        <BoundedRows rows={rows}>
+          {(row) => (
+            <li
+              key={`${row.disclosure} ${row.path}`}
+              className="flex flex-col text-xs leading-[18px]"
+            >
+              <span className="font-data break-all">{row.path}</span>
+              <span className="font-data break-all text-muted-foreground">
+                {row.disclosure}
+              </span>
+              {children(row)}
+            </li>
+          )}
+        </BoundedRows>
+      </ul>
+      {rows.length < total && (
+        <p className="text-xs leading-[18px] text-muted-foreground">
+          The first {rows.length} of{" "}
+          {Effect.runSync(count(total, "attachment", "attachments"))}.
+        </p>
+      )}
+    </div>
+  )
+}
+
+function Detail({ detail }: { detail: DisclosureDayDetail }) {
+  const { state } = detail
+  return (
+    <>
+      <p className="flex items-center gap-2 text-[13px] leading-5">
+        <DayMark state={state} className="size-3" />
+        {DAY_STATE[state].label}
+      </p>
+      {state === "not-listed" && (
+        <p className="text-secondary-text text-[13px] leading-5">
+          No run has listed this day yet.
+        </p>
+      )}
+      <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1 text-[13px] leading-5">
+        <Figure label="Disclosures">
+          {Effect.runSync(plain(detail.disclosures))}
+        </Figure>
+        <Figure label="Attachments stored">
+          {Effect.runSync(plain(detail.stored))}
+        </Figure>
+        <Figure label="Waiting">{Effect.runSync(plain(detail.waiting))}</Figure>
+        <Figure label="Unavailable">
+          {Effect.runSync(plain(detail.unavailable))}
+        </Figure>
+        <Figure label="Last listed">
+          <Instant at={detail.listedAt} />
+        </Figure>
+        <Figure label="Completed">
+          <Instant at={detail.completeAt} />
+        </Figure>
+      </dl>
+      <Paths
+        label="Waiting attachments"
+        total={detail.waiting}
+        rows={detail.waitingAttachments}
+      >
+        {({ firstFailedAt, lastError }) =>
+          firstFailedAt === null ? (
+            <span className="text-secondary-text">Waits to be downloaded</span>
+          ) : (
+            <span className="text-warning break-words">
+              {lastError}, failing since <Instant at={firstFailedAt} />
+            </span>
+          )
+        }
+      </Paths>
+      <Paths
+        label="Unavailable attachments"
+        total={detail.unavailable}
+        rows={detail.unavailableAttachments}
+      >
+        {({ unavailableAt, lastError }) => (
+          <span className="text-secondary-text break-words">
+            Unavailable since <Instant at={unavailableAt} />: {lastError}
+          </span>
+        )}
+      </Paths>
+    </>
+  )
+}
+
+/**
+ * One disclosure day in full, read with `readDay`: its state, what it holds,
+ * waits for and lacks. `readAt`, when the page's own data was read, reads it
+ * again as it changes. Give it the day as its key, and the `heading` level
+ * that follows where it opens.
+ */
+export function DisclosureDayDetailPanel({
+  day,
+  heading: Heading = "h5",
+  readAt,
+  readDay,
+}: {
+  day: WibDate
+  heading?: "h4" | "h5"
+  readAt: string
+  readDay: ReadDisclosureDay
+}) {
+  const id = useId()
+  const { detail, failed, again } = useDay(day, readAt, readDay)
+  return (
+    <section aria-labelledby={id} className="flex min-w-0 flex-col gap-3">
+      <Heading id={id} className="text-[15px] leading-[22px] font-semibold">
+        {Effect.runSync(disclosureDayName(day))}
+      </Heading>
+      {failed && (
+        <div
+          role="alert"
+          className="text-down flex flex-wrap items-center gap-3 text-[13px] leading-5"
+        >
+          Couldn't read this day.
+          <KButton variant="secondary" size="sm" onClick={again}>
+            Read again
+          </KButton>
+        </div>
+      )}
+      {detail === undefined ? (
+        !failed && <KSkeleton kind="text" />
+      ) : (
+        <Detail detail={detail} />
+      )}
+    </section>
+  )
+}
