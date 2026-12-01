@@ -9,6 +9,7 @@ import {
   WorkerEnv,
 } from "@workspace/server"
 import type { StageKind } from "@workspace/deploy"
+import { StockCode } from "@workspace/relay"
 import { Effect, Layer, Logger, References } from "effect"
 import { TestClock } from "effect/testing"
 
@@ -1510,6 +1511,78 @@ describe("opening a run of the day log", () => {
           monthsParsed: index + 1,
         })
       }
+    }).pipe(Effect.provide(layer))
+  })
+
+  it.effect("gives a profile snapshot run, judged by its own Workflow", () => {
+    const { layer, mails, db, workflow, profileSnapshotWorkflow } = archive()
+    const partial: ProfileSnapshotResult = {
+      ...finishedSnapshot,
+      outcome: "partial",
+      failures: [{ code: StockCode.make("AADI"), message: "IDX answered 500" }],
+      kept: [{ code: StockCode.make("EMAS"), lists: ["directors"] }],
+    }
+    const running: ProfileSnapshotResult = {
+      ...finishedSnapshot,
+      id: RunId.make("cron-2026-11-14"),
+      startedAt: "2026-11-14T14:00:00.000Z",
+      finishedAt: null,
+      outcome: "running",
+    }
+    seedRun(db, PROFILE_SNAPSHOT, partial)
+    seedRun(db, PROFILE_SNAPSHOT, running, { latest: true })
+    runningInstance(profileSnapshotWorkflow, running.id)
+    return Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse("2026-11-14T15:00:00.000Z"))
+      const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+      const open = (id: RunId) =>
+        shareholdingRun(headers(cookie), { kind: "profile-snapshot", id })
+      assert.deepStrictEqual(yield* open(partial.id), {
+        kind: "profile-snapshot",
+        run: { result: partial, inProgress: false, workflowStatus: null },
+        now: "2026-11-14T15:00:00.000Z",
+      })
+      assert.deepInclude((yield* open(running.id)).run, {
+        inProgress: true,
+        workflowStatus: "running",
+      })
+      assert.strictEqual(
+        (yield* Effect.flip(open(RunId.make("cron-2026-11-07"))))._tag,
+        "NotFound"
+      )
+      const page = yield* shareholdingArchivePage(headers(cookie))
+      assert.deepStrictEqual(page.loggedRuns, [
+        {
+          kind: "profile-snapshot",
+          id: running.id,
+          trigger: "cron",
+          startedAt: running.startedAt,
+          finishedAt: null,
+          outcome: "running",
+          changed: 12,
+          failureCount: 0,
+          keptCount: 0,
+        },
+        {
+          kind: "profile-snapshot",
+          id: partial.id,
+          trigger: "cron",
+          startedAt: partial.startedAt,
+          finishedAt: partial.finishedAt,
+          outcome: "partial",
+          changed: 12,
+          failureCount: 1,
+          keptCount: 1,
+        },
+      ])
+      assert.isTrue(page.lastProfileSnapshotRun?.inProgress)
+      assert.deepStrictEqual(page.status.attention, [
+        { _tag: "ProfileSnapshot", run: partial, rerunning: true },
+      ])
+      assert.deepStrictEqual(page.status.waiting.inProgress, [
+        "profile-snapshot",
+      ])
+      assert.deepStrictEqual(workflow.statusReads, [])
     }).pipe(Effect.provide(layer))
   })
 

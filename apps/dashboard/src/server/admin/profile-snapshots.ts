@@ -1,4 +1,4 @@
-// The profile snapshot card's Run now on /admin/shareholding, whose page
+// The profile snapshot run's Run now on /admin/shareholding, whose page
 // (shareholding.ts) reads the last run. Spec apinrdw/kumora#835, "Profile
 // snapshots".
 import { Effect } from "effect"

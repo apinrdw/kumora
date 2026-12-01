@@ -24,15 +24,10 @@ const PARTIAL = {
   error: null,
 } as const
 
-const snapshotCard = (page: Page) =>
-  page.getByRole("region", { name: /Last profile snapshot run/ })
+const snapshotRow = (page: Page) =>
+  page.getByRole("rowgroup", { name: "Profile snapshots", exact: true })
 
-// A count on the card, by its label: the dt and dd pair in the counts' dl.
-const stat = (page: Page, label: string) =>
-  snapshotCard(page)
-    .locator("dl > div")
-    .filter({ has: page.getByRole("term").getByText(label, { exact: true }) })
-    .getByRole("definition")
+const DAY = 86_400_000
 
 // Serial, since each test makes its own run the Test stage's one last
 // profile snapshot run. Run now is never clicked here: the run reads IDX's
@@ -47,24 +42,62 @@ test.describe.serial("an admin's last profile snapshot run", () => {
   }) => {
     seedRunRow("shareholding", "profile-snapshot", PARTIAL, { latest: true })
     await page.goto(SHAREHOLDING)
-    const card = snapshotCard(page)
-    await expect(card).toContainText("Partial")
-    await expect(card).toContainText("Started Nov 14, 01:05 WIB")
-    await expect(card).toContainText("took 17 min 30 s")
-    await expect(stat(page, "Companies read")).toHaveText("948")
-    await expect(stat(page, "Changed")).toHaveText("12")
-    await expect(stat(page, "Unchanged")).toHaveText("936")
-    await expect(stat(page, "Failed")).toHaveText("2")
+    const row = snapshotRow(page)
+    await expect(row).toContainText("Partial")
+    await expect(row).toContainText("Nov 14, 01:05 WIB")
+    await expect(row).toContainText(
+      "948 companies read, 12 changed, 936 unchanged, 2 failed"
+    )
+    await expect(row.getByRole("button", { name: "Run now" })).toBeEnabled()
+    const item = page
+      .getByRole("region", { name: "Needs attention" })
+      .getByRole("listitem")
+      .filter({
+        has: page.getByRole("heading", {
+          name: "2 companies could not be read",
+        }),
+      })
     await expect(
-      card.getByRole("list", { name: "Companies not read" })
+      item.getByRole("list", { name: "Companies not read" })
     ).toHaveText("IDX answered 500: AADI, BYAN")
-    await expect(card.getByRole("list", { name: "Lists kept" })).toHaveText(
+    await expect(item.getByRole("list", { name: "Lists kept" })).toHaveText(
       "Directors: EMAS"
     )
-    await expect(card).toContainText(
-      /Production runs every Saturday at 01:05 WIB\. Next: \w{3} \d{2}, 01:05 WIB\./
+    await expect(item.getByRole("button", { name: "Run now" })).toBeEnabled()
+  })
+
+  test("a run opens in the day log to its whole record", async ({ page }) => {
+    const started = Math.floor(Date.now() / 1000) * 1000 - 6 * DAY
+    const run = {
+      ...PARTIAL,
+      id: `admin-${started}`,
+      trigger: "admin",
+      startedAt: new Date(started).toISOString(),
+      finishedAt: new Date(started + 1_050_000).toISOString(),
+    } as const
+    seedRunRow("shareholding", "profile-snapshot", run, { latest: false })
+    await page.goto(SHAREHOLDING)
+    const log = page.getByRole("region", { name: "Day log" })
+    const logged = log
+      .getByRole("button")
+      .filter({ has: page.locator(`time[datetime="${run.startedAt}"]`) })
+    await expect(logged).toContainText(
+      /Profile snapshot run\s*Partial\s*12 companies changed, 2 not read, 1 with a list kept/
     )
-    await expect(card.getByRole("button", { name: "Run now" })).toBeEnabled()
+    await expect(logged).toBeEnabled()
+    await logged.press("Enter")
+    const detail = log.getByRole("region", {
+      name: `Profile snapshot run ${run.id} detail`,
+    })
+    await expect(detail).toContainText(/Took\s*17 min 30 s/)
+    await expect(detail).toContainText(/Companies read\s*948/)
+    await expect(detail).toContainText(/Unchanged\s*936/)
+    await expect(
+      detail.getByRole("list", { name: "Companies not read" })
+    ).toHaveText("IDX answered 500: AADI, BYAN")
+    await expect(detail.getByRole("list", { name: "Lists kept" })).toHaveText(
+      "Directors: EMAS"
+    )
   })
 
   test("Run now is disabled while the latest run is running", async ({
@@ -88,9 +121,12 @@ test.describe.serial("an admin's last profile snapshot run", () => {
     } as const
     seedRunRow("shareholding", "profile-snapshot", running, { latest: true })
     await page.goto(SHAREHOLDING)
-    const card = snapshotCard(page)
-    await expect(card).toContainText("Running")
-    await expect(card).toContainText("A run is in progress")
-    await expect(card.getByRole("button", { name: "Run now" })).toBeDisabled()
+    const row = snapshotRow(page)
+    await expect(row).toContainText("Running")
+    await expect(row).toContainText("A run is in progress")
+    await expect(row.getByRole("button", { name: "Run now" })).toBeDisabled()
+    await expect(
+      page.getByText(/a profile snapshot run\b.* in progress\./i)
+    ).toBeVisible()
   })
 })
