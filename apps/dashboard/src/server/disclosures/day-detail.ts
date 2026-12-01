@@ -11,7 +11,8 @@ import {
   dayStateOf,
   recentFromOn,
 } from "./coverage.ts"
-import { dayAfter, FIRST_DISCLOSURE_DAY } from "./disclosure-day.ts"
+import { daysRange, IN_RANGE } from "./days-range.ts"
+import { FIRST_DISCLOSURE_DAY } from "./disclosure-day.ts"
 import { WAITING } from "./disclosure-index.ts"
 import { DisclosureKey } from "./key.ts"
 
@@ -58,16 +59,8 @@ const DisclosureDayDetail = Schema.Struct({
 })
 export type DisclosureDayDetail = typeof DisclosureDayDetail.Type
 
-// The attachments of one day, by the first eight digits of their key, which
-// are its publish date: the table's primary key starts with it, and no index
-// covers the ~600k stored attachments by day.
-// Decision: a disclosure is keyed by IDX's Id2 without its language
-// (apps/dashboard/docs/adr/0136-a-disclosure-is-keyed-by-id2-without-its-language.md)
-const OF_DAY = "disclosure_key >= ? AND disclosure_key < ?"
-
 const dayStatements = Effect.fnUntraced(function* (day: WibDate) {
-  const compact = (date: WibDate) => date.replaceAll("-", "")
-  const ofDay = [compact(day), compact(yield* dayAfter(day))]
+  const ofDay = yield* daysRange(day, day)
   return [
     {
       sql: "SELECT listed_at, complete_at FROM disclosure_day WHERE day = ?",
@@ -84,7 +77,7 @@ const dayStatements = Effect.fnUntraced(function* (day: WibDate) {
         "SELECT COUNT(stored_at) AS stored, " +
         `COUNT(CASE WHEN ${WAITING} THEN 1 END) AS waiting, ` +
         "COUNT(unavailable_at) AS unavailable " +
-        `FROM disclosure_attachment WHERE ${OF_DAY}`,
+        `FROM disclosure_attachment WHERE ${IN_RANGE}`,
       params: ofDay,
     },
     {
@@ -100,7 +93,7 @@ const dayStatements = Effect.fnUntraced(function* (day: WibDate) {
       sql:
         "SELECT disclosure_key AS disclosure, path, " +
         "unavailable_at AS unavailableAt, last_error AS lastError " +
-        `FROM disclosure_attachment WHERE ${OF_DAY} ` +
+        `FROM disclosure_attachment WHERE ${IN_RANGE} ` +
         "AND unavailable_at IS NOT NULL " +
         "ORDER BY unavailable_at DESC, disclosure_key, path LIMIT ?",
       params: [...ofDay, MAX_DAY_PATHS],
