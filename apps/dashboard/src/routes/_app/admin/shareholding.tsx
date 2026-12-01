@@ -43,6 +43,8 @@ function ShareholdingPage() {
   const heading = useRef<HTMLHeadingElement>(null)
   const archive = useLivePage(Route.useLoaderData(), {
     inProgress: ({ status: { waiting } }) => waiting.inProgress.length > 0,
+    unrecorded: ({ recentRuns }) =>
+      recentRuns.some(({ outcome }) => outcome === "running"),
     load: loadPage,
     landing: heading,
   })

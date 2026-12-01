@@ -92,6 +92,10 @@ const show = (first: Page) =>
 // Just past the 5 seconds, as a refresh takes some of the time itself.
 const INTERVAL = 5_100
 const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
+// Each interval alone: React renders only as an act ends.
+const passEach = async (intervals: number) => {
+  for (let i = 0; i < intervals; i++) await pass(INTERVAL)
+}
 const shown = () => container.querySelector("h1")?.textContent
 const turn = (state: DocumentVisibilityState) =>
   act(async () => {
@@ -130,11 +134,11 @@ describe("the live page", () => {
     let second = 0
     read.mockImplementation(() => Promise.resolve(endedAt((second += 1))))
     await show(endedAt(0))
-    await pass(60_000)
+    await passEach(10)
     expect(read).toHaveBeenCalledTimes(3)
     await act(async () => reload(at(40, true)))
     second = 40
-    await pass(60_000)
+    await passEach(10)
     expect(read).toHaveBeenCalledTimes(7)
   })
 
