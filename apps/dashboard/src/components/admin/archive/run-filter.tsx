@@ -1,0 +1,47 @@
+// The filter over an archive page's runs.
+import { Toggle, ToggleGroup } from "@ui-sdk/react/toggle"
+import { cn } from "@workspace/ui/lib/utils"
+
+import { kFocus } from "@/components/k/styles"
+
+/** `options`, of which `filter` is picked. */
+export function RunFilter<Filter extends string>({
+  options,
+  filter,
+  onFilter,
+  disabled = false,
+}: {
+  options: ReadonlyArray<{ readonly value: Filter; readonly label: string }>
+  filter: Filter
+  onFilter: (filter: Filter) => void
+  disabled?: boolean
+}) {
+  return (
+    <ToggleGroup
+      aria-label="Filter runs"
+      deselectable={false}
+      disabled={disabled}
+      value={[filter]}
+      onValueChange={([picked]) => {
+        const option = options.find(({ value }) => value === picked)
+        if (option !== undefined) onFilter(option.value)
+      }}
+      className="border-strong inline-flex max-w-full overflow-hidden rounded-sm border p-0"
+    >
+      {options.map(({ value, label }) => (
+        <Toggle
+          key={value}
+          value={value}
+          className={cn(
+            "text-secondary-text hover:bg-elevated border-strong data-pressed:bg-selected m-0 h-8 cursor-pointer rounded-none border-0 bg-transparent px-3 text-[13px] leading-[18px] font-medium not-first:border-l data-pressed:text-foreground",
+            kFocus,
+            // Inside the toggle, since the row clips what reaches past it.
+            "focus-visible:-outline-offset-2"
+          )}
+        >
+          {label}
+        </Toggle>
+      ))}
+    </ToggleGroup>
+  )
+}

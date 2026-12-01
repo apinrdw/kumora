@@ -7,7 +7,6 @@ import {
   CollapsiblePanel,
   CollapsibleTrigger,
 } from "@ui-sdk/react/collapsible"
-import { Toggle, ToggleGroup } from "@ui-sdk/react/toggle"
 import type { WibDate } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
@@ -28,6 +27,7 @@ import { RETENTION_DAYS } from "@/server/archive/retention"
 
 import { ArchiveCard, RunStatus } from "./archive-card"
 import { RunEnds } from "./run-ends"
+import { RunFilter } from "./run-filter"
 
 const FILTER_LABEL = {
   all: "All",
@@ -35,6 +35,11 @@ const FILTER_LABEL = {
   parse: "Parse",
   "not-complete": "Not complete",
 } as const satisfies Record<DayLogFilter, string>
+
+const FILTERS = DayLogFilter.literals.map((value) => ({
+  value,
+  label: FILTER_LABEL[value],
+}))
 
 const EMPTY = {
   all: `No run in the past ${RETENTION_DAYS} days.`,
@@ -320,33 +325,12 @@ export function DayLog({
     <ArchiveCard
       title="Day log"
       aside={
-        <ToggleGroup
-          aria-label="Filter runs"
-          deselectable={false}
+        <RunFilter
+          options={FILTERS}
+          filter={filter}
+          onFilter={onFilter}
           disabled={!hydrated}
-          value={[filter]}
-          onValueChange={([picked]) =>
-            onFilter(
-              DayLogFilter.literals.find((each) => each === picked) ?? "all"
-            )
-          }
-          className="border-strong inline-flex max-w-full overflow-hidden rounded-sm border p-0"
-        >
-          {DayLogFilter.literals.map((each) => (
-            <Toggle
-              key={each}
-              value={each}
-              className={cn(
-                "text-secondary-text hover:bg-elevated border-strong data-pressed:bg-selected m-0 h-8 cursor-pointer rounded-none border-0 bg-transparent px-3 text-[13px] leading-[18px] font-medium not-first:border-l data-pressed:text-foreground",
-                kFocus,
-                // Inside the toggle, since the row clips what reaches past it.
-                "focus-visible:-outline-offset-2"
-              )}
-            >
-              {FILTER_LABEL[each]}
-            </Toggle>
-          ))}
-        </ToggleGroup>
+        />
       }
     >
       <RunEnds runs={runs} />

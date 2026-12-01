@@ -4,7 +4,8 @@
 import { type WibDate, wibDateAt } from "@workspace/relay"
 import { DateTime, Effect } from "effect"
 
-import { count, plain } from "@/lib/format"
+import { figure, runsText } from "@/lib/disclosure-run-text"
+import { count } from "@/lib/format"
 import type { RunId } from "@/server/archive/run"
 import {
   type DisclosureRunSummary,
@@ -40,14 +41,6 @@ export interface RunLogDay {
   readonly shown: ReadonlyArray<LoggedDisclosureRun>
   readonly problems: ReadonlyArray<LoggedDisclosureRun>
 }
-
-const figure = Effect.fnUntraced(function* (
-  n: number,
-  one: string,
-  many: string
-) {
-  return `${yield* plain(n)} ${n === 1 ? one : many}`
-})
 
 const storedSomething = (run: DisclosureRunSummary) =>
   Effect.succeed(run.versionsAdded > 0 || run.attachmentsStored > 0)
@@ -117,10 +110,6 @@ const dayOf = Effect.fnUntraced(function* (
   runs: ReadonlyArray<LoggedDisclosureRun>,
   held: ReadonlySet<RunId>
 ) {
-  const ended = (outcome: DisclosureRunSummary["outcome"]) =>
-    runs.filter(({ run }) => run.outcome === outcome).length
-  const failed = ended("failed")
-  const running = ended("running")
   const problems = runs.filter(
     ({ run, problem }) => problem || held.has(run.id)
   )
@@ -133,11 +122,7 @@ const dayOf = Effect.fnUntraced(function* (
   })
   return {
     date,
-    runsText: [
-      yield* count(runs.length, "run", "runs"),
-      ...(failed === 0 ? [] : [`${failed} failed`]),
-      ...(running === 0 ? [] : [`${running} running`]),
-    ].join(", "),
+    runsText: yield* runsText(runs.map(({ run }) => run)),
     countsText: stored.length === 0 ? "Nothing new" : stored.join(", "),
     runs,
     shown: yield* Effect.filter(runs, (each) =>

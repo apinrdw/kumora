@@ -7,7 +7,6 @@ import {
   CollapsiblePanel,
   CollapsibleTrigger,
 } from "@ui-sdk/react/collapsible"
-import { Toggle, ToggleGroup } from "@ui-sdk/react/toggle"
 import { clientRuntime } from "@workspace/client"
 import { type WibDate, wibDateAt } from "@workspace/relay"
 import type { LoaderError } from "@workspace/server/loader"
@@ -15,12 +14,9 @@ import { cn } from "@workspace/ui/lib/utils"
 import { DateTime, Effect, Exit, Fiber } from "effect"
 import { useEffect, useEffectEvent, useState } from "react"
 
-import {
-  ArchiveCard,
-  RunStatus,
-  StatusMark,
-} from "@/components/admin/archive/archive-card"
+import { ArchiveCard } from "@/components/admin/archive/archive-card"
 import { RunEnds } from "@/components/admin/archive/run-ends"
+import { RunFilter } from "@/components/admin/archive/run-filter"
 import {
   refreshFailed,
   useRefresh,
@@ -43,6 +39,7 @@ import { RECENT_DAYS } from "@/server/disclosures/disclosure-day"
 import type { DisclosureRunSummary } from "@/server/disclosures/run-result"
 
 import { DisclosureRunDetail, type ReadDisclosureRun } from "./run-detail"
+import { DisclosureRunOutcome } from "./run-outcome"
 
 /** Reads the runs of the 30 days that aren't on a recent day. */
 export type ReadOlderRuns = () => Effect.Effect<
@@ -50,10 +47,10 @@ export type ReadOlderRuns = () => Effect.Effect<
   LoaderError
 >
 
-const FILTERS: ReadonlyArray<{ value: RunLogFilter; label: string }> = [
+const FILTERS = [
   { value: "all", label: "All" },
   { value: "not-complete", label: "Not complete" },
-]
+] as const satisfies ReadonlyArray<{ value: RunLogFilter; label: string }>
 
 interface OlderRead {
   // The last read that succeeded, and the recent days' first when it did.
@@ -205,11 +202,7 @@ function RunRow({
         <time dateTime={run.startedAt} className="num text-secondary-text">
           {Effect.runSync(wibClock(Date.parse(run.startedAt)))}
         </time>{" "}
-        {budgetSpent ? (
-          <StatusMark label="Partial, budget spent" className="text-neutral" />
-        ) : (
-          <RunStatus outcome={run.outcome} />
-        )}{" "}
+        <DisclosureRunOutcome outcome={run.outcome} budgetSpent={budgetSpent} />{" "}
         <span className="num text-secondary-text col-start-3 min-w-0 [overflow-wrap:anywhere] @min-[40rem]:col-start-4">
           {result}
         </span>
@@ -404,41 +397,6 @@ function FilteredDay({
   )
 }
 
-function Filter({
-  filter,
-  onFilter,
-}: {
-  filter: RunLogFilter
-  onFilter: (filter: RunLogFilter) => void
-}) {
-  return (
-    <ToggleGroup
-      aria-label="Filter runs"
-      deselectable={false}
-      value={[filter]}
-      onValueChange={([picked]) =>
-        onFilter(FILTERS.find(({ value }) => value === picked)?.value ?? "all")
-      }
-      className="border-strong inline-flex max-w-full overflow-hidden rounded-sm border p-0"
-    >
-      {FILTERS.map(({ value, label }) => (
-        <Toggle
-          key={value}
-          value={value}
-          className={cn(
-            "text-secondary-text hover:bg-elevated border-strong data-pressed:bg-selected m-0 h-8 rounded-none border-0 bg-transparent px-3 text-[13px] leading-[18px] font-medium not-first:border-l data-pressed:text-foreground",
-            kFocus,
-            // Inside the toggle, since the row clips what reaches past it.
-            "focus-visible:-outline-offset-2"
-          )}
-        >
-          {label}
-        </Toggle>
-      ))}
-    </ToggleGroup>
-  )
-}
-
 // Which days show, how the read of the older ones goes, and how long runs
 // are kept.
 function Span({
@@ -578,7 +536,9 @@ export function DisclosureRunLog({
     <>
       <ArchiveCard
         title="Run log"
-        aside={<Filter filter={filter} onFilter={onFilter} />}
+        aside={
+          <RunFilter options={FILTERS} filter={filter} onFilter={onFilter} />
+        }
       >
         <div className="@container -mx-5 -mt-5 divide-y divide-border border-b border-border">
           {days.length === 0 ? (

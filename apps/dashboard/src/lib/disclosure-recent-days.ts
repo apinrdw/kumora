@@ -5,7 +5,8 @@ import { type WibDate, wibDateAt, wibDayStart } from "@workspace/relay"
 import { DateTime, Effect } from "effect"
 
 import { type CoverageDay, disclosureDayName } from "@/lib/disclosure-days"
-import { count, dayLabel, plain } from "@/lib/format"
+import { figure, runsText } from "@/lib/disclosure-run-text"
+import { dayLabel, plain } from "@/lib/format"
 import type { DisclosureCoverage } from "@/server/disclosures/coverage"
 import type { RecentDayCounts } from "@/server/disclosures/recent-days"
 import type { DisclosureRunSummary } from "@/server/disclosures/run-result"
@@ -44,14 +45,6 @@ export interface RecentDay {
   readonly label: string
 }
 
-const figure = Effect.fnUntraced(function* (
-  n: number,
-  one: string,
-  many: string
-) {
-  return `${yield* plain(n)} ${n === 1 ? one : many}`
-})
-
 const slotsOf = Effect.fnUntraced(function* (
   day: WibDate,
   runs: ReadonlyArray<DisclosureRunSummary>
@@ -76,24 +69,16 @@ const slotsOf = Effect.fnUntraced(function* (
   return [...slots.values()].sort((a, b) => a.slot - b.slot)
 })
 
-const runsText = Effect.fnUntraced(function* (
+const runsStored = Effect.fnUntraced(function* (
   runs: ReadonlyArray<DisclosureRunSummary>
 ) {
   if (runs.length === 0) return "No runs"
   const stored = runs.reduce((sum, run) => sum + run.attachmentsStored, 0)
-  const ended = (outcome: DisclosureRunSummary["outcome"]) =>
-    runs.filter((run) => run.outcome === outcome).length
-  const failed = ended("failed")
-  const running = ended("running")
-  return [
-    `${yield* count(runs.length, "run", "runs")} stored ${
-      stored === 0
-        ? "no attachment"
-        : yield* figure(stored, "attachment", "attachments")
-    }`,
-    ...(failed === 0 ? [] : [`${failed} failed`]),
-    ...(running === 0 ? [] : [`${running} running`]),
-  ].join(", ")
+  const what =
+    stored === 0
+      ? "no attachment"
+      : yield* figure(stored, "attachment", "attachments")
+  return yield* runsText(runs, ` stored ${what}`)
 })
 
 const countsOf = (
@@ -161,7 +146,7 @@ export const recentDayRows = Effect.fnUntraced(function* (
         day,
         held.find((each) => each.date === date)
       )
-      const text = yield* runsText(ofDay)
+      const text = yield* runsStored(ofDay)
       return {
         date,
         state,
