@@ -40,6 +40,7 @@ const cell = (date: string): ParseCoverageMonth => ({
 })
 
 const kind = (grid: ReportKindRowProps["grid"]): ReportKindRowProps => ({
+  kind: grid.title,
   grid,
   held: { dates: 8, newest: "2026-08-03" },
   nextDeadline: null,
@@ -85,7 +86,7 @@ function Page() {
   const heading = useRef<HTMLHeadingElement>(null)
   const panes = usePanes(heading)
   const three = panes.three === true
-  const grids = useKindGrids()
+  const grids = useKindGrids<string>()
   return (
     <>
       <h1 ref={heading} tabIndex={-1}>

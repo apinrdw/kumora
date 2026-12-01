@@ -49,7 +49,8 @@ const COLUMNS = [
 // Every column, the action's included.
 const COLUMN_COUNT = COLUMNS.length + 1
 
-export interface ReportKindRowProps {
+export interface ReportKindRowProps<Kind extends string = string> {
+  readonly kind: Kind
   // Its name and its parse coverage.
   readonly grid: ParseCoverageGridProps
   readonly held: {
@@ -74,7 +75,11 @@ function KindRow({
   now,
   opened: { open, onOpen, view },
   three,
-}: ReportKindRowProps & { now: string; opened: KindGrid; three: boolean }) {
+}: Omit<ReportKindRowProps, "kind"> & {
+  now: string
+  opened: KindGrid
+  three: boolean
+}) {
   const id = useId()
   return (
     <Collapsible
@@ -162,16 +167,16 @@ function KindRow({
   )
 }
 
-export function ReportKindsTable({
+export function ReportKindsTable<Kind extends string>({
   kinds,
   now,
   grids,
   three,
 }: {
-  kinds: ReadonlyArray<ReportKindRowProps>
+  kinds: ReadonlyArray<ReportKindRowProps<Kind>>
   // When the page read the runs, for a running run's time so far.
   now: string
-  grids: KindGrids
+  grids: KindGrids<Kind>
   // Whether the page is in three panes.
   three: boolean
 }) {
@@ -181,12 +186,12 @@ export function ReportKindsTable({
       description={three ? undefined : "Open a kind for its parse coverage."}
       columns={COLUMNS}
     >
-      {kinds.map((kind) => (
+      {kinds.map(({ kind, ...row }) => (
         <KindRow
-          key={kind.grid.title}
-          {...kind}
+          key={kind}
+          {...row}
           now={now}
-          opened={grids(kind.grid.title)}
+          opened={grids(kind)}
           three={three}
         />
       ))}

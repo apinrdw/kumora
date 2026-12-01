@@ -50,7 +50,7 @@ function ShareholdingPage() {
   })
   const panes = usePanes(heading)
   const three = panes.three === true
-  const grids = useKindGrids()
+  const grids = useKindGrids<ParsedKind>()
   const { status, totals, now } = archive
   const sectorRun = useSectorRun(status.attention)
   // What each kind's row adds to its name and held dates.
@@ -84,7 +84,8 @@ function ShareholdingPage() {
       lastParseRun: archive.lastClassificationParseRun,
     },
   } as const satisfies Record<ParsedKind, unknown>
-  const kinds = PARSED_KINDS.map((kind): ReportKindRowProps => ({
+  const kinds = PARSED_KINDS.map((kind): ReportKindRowProps<ParsedKind> => ({
+    kind,
     ...parsed[kind],
     parseNow: JOB_START[kind],
     grid: { ...parsed[kind].grid, title: KIND_LABEL[kind] },

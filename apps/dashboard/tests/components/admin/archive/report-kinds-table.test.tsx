@@ -71,6 +71,7 @@ const parseNow = () =>
   Promise.resolve({ id: RunId.make("admin-1763125032000") })
 
 const DAILY: ReportKindRowProps = {
+  kind: "daily",
   grid: {
     title: "Holders above 5%",
     layout: "day",
@@ -99,6 +100,7 @@ const DAILY: ReportKindRowProps = {
 }
 
 const MONTHLY: ReportKindRowProps = {
+  kind: "monthly",
   grid: {
     title: "Holders above 1%",
     layout: "month",
@@ -122,6 +124,7 @@ const MONTHLY: ReportKindRowProps = {
 }
 
 const LATE: ReportKindRowProps = {
+  kind: "late",
   grid: {
     title: "Late",
     layout: "day",
@@ -144,6 +147,7 @@ const LATE: ReportKindRowProps = {
 }
 
 const EMPTY: ReportKindRowProps = {
+  kind: "empty",
   grid: {
     title: "Holdings by investor type",
     layout: "month",
@@ -156,6 +160,7 @@ const EMPTY: ReportKindRowProps = {
 }
 
 const FAILED: ReportKindRowProps = {
+  kind: "failed",
   grid: {
     title: "Holdings by investor classification",
     layout: "month",
@@ -192,6 +197,7 @@ const RELOADED: ReadonlyArray<ReportKindRowProps> = [
 
 // A daily kind of 8 months, each parsed but its first, which failed.
 const LONG: ReportKindRowProps = {
+  kind: "long",
   grid: {
     title: "Holders of 8 months",
     layout: "day",
@@ -208,6 +214,7 @@ const LONG: ReportKindRowProps = {
 
 // A monthly kind's two years, newest first as the page gives them.
 const YEARS: ReportKindRowProps = {
+  kind: "years",
   grid: {
     title: "Holders of 2 years",
     layout: "month",
@@ -238,7 +245,7 @@ function Page() {
     YEARS,
     LATE,
   ])
-  const grids = useKindGrids()
+  const grids = useKindGrids<string>()
   return (
     <>
       <button type="button" onClick={() => setKinds(RELOADED)}>
