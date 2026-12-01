@@ -39,9 +39,7 @@ const nextMonth = Effect.fnUntraced(function* (month: string) {
   ).slice(0, 7)
 })
 
-const deadlineOn = Effect.fnUntraced(function* (date: string) {
-  return DateTime.formatIso(yield* eveningArchiveRun(WibDate.make(date)))
-})
+const deadlineOn = (date: string) => eveningArchiveRun(WibDate.make(date))
 
 const tradingDayAfter = Effect.fnUntraced(function* (date: string) {
   let day = yield* nextDay(date)
