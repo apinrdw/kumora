@@ -111,6 +111,7 @@ export const parseRunsOf = <Self, Coverage>(kind: {
     runIdAt: dailyRunIdAt,
     result: ParseRunResult,
     summary: ParseRunSummary,
+    summaryCounts: {},
     readersPastRetention: FINISHED,
     running: runningParseResult,
   } satisfies ArchiveSource<ParseTrigger, ParseRunSummary, ParseRunResult>

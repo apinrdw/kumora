@@ -61,6 +61,7 @@ import {
 } from "./listing.ts"
 import {
   DisclosureRunResult,
+  MAX_NOT_STORED_SHOWN,
   type DisclosureTrigger,
   type NotStoredAttachment,
   runningDisclosureResult,
@@ -101,10 +102,6 @@ export const FILES_PER_RUN = Math.min(
   1000,
   Math.floor((STEP_RESULT_BYTES - FIXED_RESULT_BYTES) / MAX_WAITING_BYTES)
 )
-
-// The most attachments a run's record names among those it couldn't store;
-// it counts all of them in attachmentsWaiting.
-const MAX_NOT_STORED_SHOWN = 50
 
 // Versions a `list:` step stores at once: each is a check and a put.
 const VERSION_CONCURRENCY = 10

@@ -24,6 +24,7 @@ const SHAREHOLDING_RUNS = {
   runIdAt,
   result: ArchiveRunResult,
   summary: RunSummary,
+  summaryCounts: {},
   readersPastRetention: {},
   running: runningResult,
 } satisfies ArchiveSource<ArchiveTrigger, RunSummary, ArchiveRunResult>

@@ -129,7 +129,7 @@ export const latestRunKey = Effect.fnUntraced(function* (prefix: string) {
 // The pointer at <prefix>latest.json.
 export const LatestRun = Schema.Struct({ id: RunId })
 
-// What every archive's run summary holds: the recent runs table's row.
+// What every archive's run summary holds: a list of recent runs' row.
 export interface RunSummaryBase {
   readonly id: RunId
   readonly trigger: string
@@ -173,12 +173,13 @@ export type ReadersPastRetention<Trigger extends string, RunRecord> = {
 }
 
 // One kind of an archive's runs, as the shared run machinery reads and
-// writes them. `RunRecord` is its run record, `Summary` the part of it the
-// recent runs table shows.
+// writes them. `RunRecord` is its run record, `Summary` the part of it a list
+// of recent runs shows: some of its fields, and how long some of its lists
+// are.
 export interface ArchiveSource<
   Trigger extends string,
   Summary extends RunSummaryBase,
-  RunRecord extends RunBase & Summary,
+  RunRecord extends RunBase,
 > {
   // How a log line names one of its runs, as "Archive run".
   readonly runName: string
@@ -194,10 +195,18 @@ export interface ArchiveSource<
   // from 30 days ago on.
   readonly runIdAt: (trigger: Trigger, epochMs: number) => Effect.Effect<RunId>
   readonly result: Schema.Codec<RunRecord, unknown>
-  // A Struct of record fields, which the recent runs read cuts each
-  // record to (run-rows.ts).
+  // A Struct of record fields and of `summaryCounts`, which the recent runs
+  // read cuts each record to (run-rows.ts).
   readonly summary: Schema.Codec<Summary, unknown> & {
     readonly fields: Schema.Struct.Fields
+  }
+  // The summary's fields that aren't the record's, each by the record's list
+  // whose length it is. ArchiveDb counts it, so the list is never read.
+  readonly summaryCounts: {
+    readonly [Field in Exclude<keyof Summary, keyof RunRecord>]: Extract<
+      keyof RunRecord,
+      string
+    >
   }
   // The runs older than 30 days a reader still finds: the cutover import
   // brings along the newest each takes.

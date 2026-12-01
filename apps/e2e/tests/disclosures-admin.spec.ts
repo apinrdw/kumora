@@ -667,31 +667,178 @@ test.describe("an admin's disclosure days", () => {
 test.describe("an admin's disclosure run history", () => {
   test.use({ storageState: ADMIN.storageState })
 
-  test("the recent runs table lists the last 7 days", async ({ page }) => {
-    const partial = runAgo(1 * DAY, {
-      outcome: "partial",
-      versionsAdded: 12,
-      attachmentsStored: 20,
-    })
-    const complete = runAgo(2 * DAY, {
-      versionsAdded: 7,
-      attachmentsStored: 9,
-    })
-    const old = runAgo(8 * DAY, {})
-    for (const run of [old, complete, partial]) await seedDisclosureRun(run)
+  // Yesterday's runs, and one of 9 days ago, each known by its versions.
+  const PROBLEM = 4321
+  const BUDGET = 5432
+  const STORED = 6543
+  const OLDER = 7654
 
-    await page.goto(DISCLOSURES)
-    const table = page.getByRole("table", { name: "Recent runs" })
-    await expect(
-      table.getByRole("row").filter({ hasText: partial.id })
-    ).toContainText("Partial1220")
-    await expect(
-      table.getByRole("row").filter({ hasText: complete.id })
-    ).toContainText("Complete79")
-    await expect(
-      table.getByRole("row").filter({ hasText: old.id })
-    ).toHaveCount(0)
+  test.beforeAll(async () => {
+    // Noon WIB yesterday, so none of them leaves its day.
+    const noon = Date.parse(`${wibDate(1)}T12:00:00+07:00`)
+    const at = (minutes: number, run: Partial<SeededDisclosureRun>) =>
+      runAgo(Date.now() - noon - minutes * 60_000, run)
+    for (const run of [
+      at(0, {
+        outcome: "partial",
+        versionsAdded: PROBLEM,
+        attachmentsWaiting: 1,
+        notStored: PARTIAL.notStored,
+      }),
+      at(15, {
+        outcome: "partial",
+        versionsAdded: BUDGET,
+        attachmentsStored: 1000,
+        attachmentsWaiting: 40,
+      }),
+      at(30, { versionsAdded: STORED, attachmentsStored: 9 }),
+      at(45, { versionsAdded: 0, attachmentsStored: 0 }),
+      // A run that never recorded how it ended.
+      at(60, {
+        outcome: "running",
+        finishedAt: null,
+        versionsAdded: 0,
+        attachmentsStored: 0,
+      }),
+      at(-8 * 24 * 60, { versionsAdded: OLDER }),
+    ])
+      await seedDisclosureRun(run)
   })
+
+  const runLog = (page: Page) =>
+    page.getByRole("region", { name: "Run log", exact: true })
+
+  const rowOf = (log: Locator, versions: number) =>
+    log
+      .getByRole("listitem")
+      .filter({ hasText: `${versions.toLocaleString("en-US")} versions` })
+
+  // Yesterday's day in the log, opened once the page hydrated.
+  const openYesterday = async (page: Page) => {
+    await page.goto(DISCLOSURES)
+    const log = runLog(page)
+    const day = log.getByRole("button", {
+      name: new RegExp(
+        `^${new Date(wibDate(1)).toLocaleDateString("en-US", {
+          weekday: "short",
+          month: "short",
+          day: "numeric",
+          timeZone: "UTC",
+        })}: \\d+ runs`
+      ),
+    })
+    // Closed, it shows its problems alone.
+    await expect(day).toHaveAttribute("aria-expanded", "false")
+    await expect(rowOf(log, PROBLEM)).toHaveText(
+      /12:00Partial4,321 versions, 612 attachments, 1 not stored/
+    )
+    await expect(
+      log
+        .getByRole("listitem")
+        .filter({ hasText: "13:00FailedEnded without recording its result" })
+    ).toHaveCount(1)
+    await expect(rowOf(log, BUDGET)).toHaveCount(0)
+    await expect(rowOf(log, STORED)).toHaveCount(0)
+    await expect(async () => {
+      if ((await day.getAttribute("aria-expanded")) !== "true")
+        await day.click()
+      await expect(rowOf(log, STORED)).toBeVisible({ timeout: 500 })
+    }).toPass()
+    return { log, day }
+  }
+
+  test("the run log groups the last 7 days' runs, folds the quiet ones and filters", async ({
+    page,
+  }) => {
+    const { log, day } = await openYesterday(page)
+    await expect(rowOf(log, STORED)).toHaveText(
+      /12:30Complete6,543 versions, 9 attachments/
+    )
+    await expect(rowOf(log, BUDGET)).toHaveText(
+      /12:15Partial, budget spent5,432 versions, 1,000 attachments/
+    )
+    const quiet = log.getByRole("listitem").filter({ hasText: "Nothing new" })
+    await expect(quiet).toHaveCount(0)
+    const fold = log.getByRole("button", {
+      name: /more, nothing new on \w{3}, /,
+    })
+    await fold.focus()
+    await page.keyboard.press("Enter")
+    await expect(quiet.first()).toBeVisible()
+    await expect(fold).toBeFocused()
+    await day.focus()
+    await page.keyboard.press("Enter")
+    await expect(rowOf(log, STORED)).toHaveCount(0)
+    await expect(rowOf(log, PROBLEM)).toBeVisible()
+
+    await log.getByRole("button", { name: "Not complete" }).click()
+    await expect(rowOf(log, PROBLEM)).toBeVisible()
+    await expect(rowOf(log, BUDGET)).toHaveCount(0)
+    await expect(day).toHaveCount(0)
+    await expect(rowOf(log, OLDER)).toHaveCount(0)
+  })
+
+  test("Show 30 days reads the older runs, and again after a failure", async ({
+    page,
+  }) => {
+    const { log } = await openYesterday(page)
+    let fail = true
+    await page.route("**/_serverFn/**", (route) =>
+      fail ? route.abort() : route.continue()
+    )
+    await log.getByRole("button", { name: "Show 30 days" }).click()
+    await expect(log.getByRole("alert")).toHaveText(
+      "Couldn't read the older runs."
+    )
+    fail = false
+    await log.getByRole("button", { name: "Read again" }).click()
+    await expect(log.getByRole("status")).toHaveText("The past 30 days.")
+    await expect(log.getByRole("alert")).toHaveCount(0)
+    const older = log.getByRole("heading", { level: 3 }).filter({
+      hasText: `${OLDER.toLocaleString("en-US")} versions`,
+    })
+    await older.getByRole("button").click()
+    await expect(rowOf(log.getByRole("list"), OLDER)).toBeVisible()
+    await log.getByRole("button", { name: "Show 7 days" }).click()
+    await expect(older).toHaveCount(0)
+  })
+
+  for (const { width, height } of [
+    { width: 1440, height: 900 },
+    { width: 1024, height: 768 },
+    { width: 390, height: 844 },
+  ])
+    test(`the run log scrolls nothing sideways at ${width}px, with targets of 24px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height })
+      const { log } = await openYesterday(page)
+      await log.getByRole("button", { name: "Show 30 days" }).click()
+      await expect(log.getByRole("status")).toHaveText("The past 30 days.")
+      await expectNoSidewaysScroll(page, log)
+      const boxes = await log
+        .getByRole("button")
+        .evaluateAll((all) =>
+          all.map((each) => each.getBoundingClientRect().toJSON() as DOMRect)
+        )
+      for (const box of boxes) {
+        expect(box.width).toBeGreaterThanOrEqual(24)
+        expect(box.height).toBeGreaterThanOrEqual(24)
+      }
+      // Its place in the one column.
+      const regions = await page
+        .getByRole("region", {
+          name: /^(All days|Run log|Unavailable attachments)/,
+        })
+        .evaluateAll((all) =>
+          all.map((each) => each.querySelector("h2")?.textContent)
+        )
+      expect(regions.map((title) => title?.replace(/\s*\d+$/, ""))).toEqual([
+        "All days",
+        "Run log",
+        "Unavailable attachments",
+      ])
+    })
 
   test("lists the attachments no run could download for 7 days", async ({
     page,

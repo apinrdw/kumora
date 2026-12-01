@@ -15,8 +15,16 @@ const OUTCOME = {
   failed: { label: "Failed", className: "text-down" },
 } as const satisfies Record<RunOutcome, { label: string; className: string }>
 
-export function RunStatus({ outcome }: { outcome: RunOutcome }) {
-  const { label, className } = OUTCOME[outcome]
+/** How a run ended as a dot and a word. */
+export function StatusMark({
+  label,
+  className,
+  pulse = false,
+}: {
+  label: string
+  className: string
+  pulse?: boolean
+}) {
   return (
     <span
       className={cn(
@@ -28,12 +36,16 @@ export function RunStatus({ outcome }: { outcome: RunOutcome }) {
         aria-hidden
         className={cn(
           "size-2 shrink-0 rounded-full bg-current",
-          outcome === "running" && "motion-safe:animate-pulse"
+          pulse && "motion-safe:animate-pulse"
         )}
       />
       {label}
     </span>
   )
+}
+
+export function RunStatus({ outcome }: { outcome: RunOutcome }) {
+  return <StatusMark {...OUTCOME[outcome]} pulse={outcome === "running"} />
 }
 
 /**

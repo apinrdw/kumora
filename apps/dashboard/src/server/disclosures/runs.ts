@@ -7,6 +7,7 @@ import { wibDateAt, wibDayStart } from "@workspace/relay"
 import { DateTime, Effect } from "effect"
 
 import { recentRunsRead } from "../archive/history.ts"
+import { RETENTION_DAYS } from "../archive/retention.ts"
 import { type ArchiveSource, type RunId, RUNS_PREFIX } from "../archive/run.ts"
 import { lastRunRead, scheduledRun, startRunOf } from "../archive/runs.ts"
 import { writeRunRow } from "../archive/run-rows.ts"
@@ -28,6 +29,7 @@ const DISCLOSURE_RUNS = {
   runIdAt: disclosureRunIdAt,
   result: DisclosureRunResult,
   summary: DisclosureRunSummary,
+  summaryCounts: { notStoredCount: "notStored", unlistedCount: "unlistedDays" },
   readersPastRetention: {},
   running: runningDisclosureResult,
 } satisfies ArchiveSource<
@@ -52,6 +54,24 @@ export const recentDisclosureRuns = Effect.fnUntraced(function* (
     DISCLOSURE_RUNS,
     now,
     DateTime.toEpochMillis(yield* wibDayStart(from))
+  )
+})
+
+// The runs of the RETENTION_DAYS WIB days to today that aren't on a recent
+// day, newest first: about 2,200.
+export const olderDisclosureRuns = Effect.fnUntraced(function* (
+  now: DateTime.Utc
+) {
+  const today = yield* wibDateAt(now)
+  // Every WIB day is 24 hours.
+  const from = DateTime.subtract(yield* wibDayStart(today), {
+    days: RETENTION_DAYS - 1,
+  })
+  return recentRunsRead(
+    DISCLOSURE_RUNS,
+    now,
+    DateTime.toEpochMillis(from),
+    DateTime.toEpochMillis(yield* wibDayStart(yield* recentFromOn(today)))
   )
 })
 

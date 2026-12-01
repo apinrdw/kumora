@@ -34,6 +34,7 @@ const KSEI_RUNS = {
   runIdAt: dailyRunIdAt,
   result: KseiRunResult,
   summary: KseiRunSummary,
+  summaryCounts: {},
   // The latest deep run that has ended with its finds.
   readersPastRetention: { deep: (run) => run.deep !== null },
   running: runningKseiResult,
