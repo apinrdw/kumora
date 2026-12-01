@@ -90,6 +90,15 @@ export const recentRunsStatement = (
   params: [...kindParams(kind), sinceMs],
 })
 
+// When the newest of the kind's runs to end complete or partial started, epoch
+// ms, however old: no row before any. Runs are never deleted.
+export const lastDoneStatement = (kind: ArchiveRunKind): Statement => ({
+  sql:
+    `SELECT started_at FROM run WHERE ${OF_KIND} ` +
+    "AND outcome IN ('complete', 'partial') ORDER BY started_at DESC LIMIT 1",
+  params: kindParams(kind),
+})
+
 // A page of `trigger`'s runs, newest first.
 export const triggerRunsStatement = <Trigger extends string>(
   kind: ArchiveRunKind & { readonly triggers: ReadonlyArray<Trigger> },

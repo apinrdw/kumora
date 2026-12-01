@@ -11,7 +11,6 @@ import {
   INVESTOR_TYPE_TABLES,
 } from "../holdings/investor-type.ts"
 import { parseRunsOf } from "../holdings/parse-runs.ts"
-import { expectedByMonth } from "./expected-reports.ts"
 import { kindPrefix, reportKey } from "./keys.ts"
 import { shareholdingIndex } from "./report-index.ts"
 
@@ -38,6 +37,5 @@ export const investorTypeParseRuns = parseRunsOf({
     parse: parseInvestorTypeMonth,
   },
   newestVersions: shareholdingIndex.newestVersions(KIND),
-  coverageLayout: expectedByMonth,
   workflow: InvestorTypeParseWorkflow,
 })

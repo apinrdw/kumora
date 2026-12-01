@@ -5,6 +5,7 @@ import { IconPlayerPlay } from "@tabler/icons-react"
 import { useHydrated } from "@tanstack/react-router"
 import { clientRuntime } from "@workspace/client"
 import { loadServerFn } from "@workspace/server/loader"
+import { cn } from "@workspace/ui/lib/utils"
 import { Effect, Exit } from "effect"
 import { useState } from "react"
 
@@ -105,8 +106,13 @@ export function SectorRunAction({
       <KButton
         icon={IconPlayerPlay}
         variant={place === "row" ? "ghost" : "secondary"}
-        className={place === "row" ? QUIET : undefined}
+        className={cn(
+          "data-disabled:pointer-events-none data-disabled:opacity-50",
+          place === "row" && QUIET
+        )}
         disabled={!hydrated}
+        // The run doesn't take the focus.
+        focusableWhenDisabled={hydrated}
         loading={pending}
         onClick={() => start(place)}
       >

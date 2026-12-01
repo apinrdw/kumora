@@ -41,11 +41,11 @@ const cell = (
   failure: null,
 })
 
-const missing = (date: string, deadline: string | null): ParseCoverageCell => ({
-  date,
-  state: "missing",
-  deadline,
-})
+const missing = (
+  date: string,
+  deadline: string | null,
+  late = false
+): ParseCoverageCell => ({ date, state: "missing", deadline, late })
 
 const COMPLETE: ParseRunResult = {
   id: RunId.make("cron-2026-11-14"),
@@ -89,6 +89,7 @@ const DAILY: ReportKindRowProps = {
     ],
   },
   held: { dates: 2, newest: "2026-11-13" },
+  nextDeadline: null,
   lastParseRun: ran({
     outcome: "partial",
     parseFailures: [{ date: "2026-11-11", message: "No sheet" }],
@@ -114,7 +115,30 @@ const MONTHLY: ReportKindRowProps = {
     ],
   },
   held: { dates: 2, newest: "2026-10-30" },
+  nextDeadline: null,
   lastParseRun: ran({ outcome: "running", finishedAt: null }, true),
+  parseNow,
+}
+
+const LATE: ReportKindRowProps = {
+  grid: {
+    title: "Late",
+    layout: "day",
+    parseCoverage: [
+      {
+        month: "2026-11",
+        days: [
+          ...Array.from({ length: 10 }, () => null),
+          cell("2026-11-11"),
+          missing("2026-11-12", "2026-11-16T13:00:00.000Z", true),
+          missing("2026-11-13", "2026-11-17T13:00:00.000Z"),
+        ],
+      },
+    ],
+  },
+  held: { dates: 1, newest: "2026-11-11" },
+  nextDeadline: "2026-11-18T13:00:00.000Z",
+  lastParseRun: undefined,
   parseNow,
 }
 
@@ -125,6 +149,7 @@ const EMPTY: ReportKindRowProps = {
     parseCoverage: [],
   },
   held: { dates: 0, newest: null },
+  nextDeadline: null,
   lastParseRun: undefined,
   parseNow,
 }
@@ -136,6 +161,7 @@ const FAILED: ReportKindRowProps = {
     parseCoverage: [],
   },
   held: { dates: 1, newest: "2026-10-30" },
+  nextDeadline: null,
   lastParseRun: ran({ outcome: "failed", error: "ArchiveDb is down" }),
   parseNow,
 }
@@ -158,6 +184,7 @@ const RELOADED: ReadonlyArray<ReportKindRowProps> = [
         },
       ],
     },
+    nextDeadline: null,
     lastParseRun: ran({}),
   },
 ]
@@ -173,6 +200,7 @@ const LONG: ReportKindRowProps = {
     })),
   },
   held: { dates: 8, newest: "2026-08-01" },
+  nextDeadline: null,
   lastParseRun: ran({}),
   parseNow,
 }
@@ -189,6 +217,7 @@ const YEARS: ReportKindRowProps = {
     ],
   },
   held: { dates: 2, newest: "2026-01-30" },
+  nextDeadline: null,
   lastParseRun: ran({}),
   parseNow,
 }
@@ -206,6 +235,7 @@ function Page() {
     FAILED,
     LONG,
     YEARS,
+    LATE,
   ])
   const grids = useKindGrids()
   return (
@@ -352,7 +382,13 @@ test("a missing report's mark is named, in the legend, and has a detail", async 
     [
       ...row("Holders above 5%").querySelectorAll('[aria-label="Legend"] li'),
     ].map((each) => each.textContent)
-  ).toEqual(["Parsed", "Stale", "Failed", "Not parsed yet", "Missing"])
+  ).toEqual([
+    "Parsed",
+    "Stale",
+    "Failed",
+    "Not parsed yet",
+    "Missing, red when late",
+  ])
   await press(button(row("Holders above 5%"), "12 November 2026: Missing"))
   const detail = row("Holders above 5%").querySelector(
     '[aria-label="Holders above 5% day detail"]'
@@ -372,6 +408,45 @@ test("a missing report's mark is named, in the legend, and has a detail", async 
       '[aria-label="Holders above 1% month detail"]'
     )?.textContent
   ).toBe("August 2026 MissingArchivedNo reportDeadline—")
+})
+
+test("a late report's mark is Missing's in red, named, with its deadline", async () => {
+  const name = LATE.grid.title
+  expect(cells(name)[2]).toBe(
+    "Last 3 trading days: 1 parsed, 1 missing, 1 missing and late"
+  )
+  expect(
+    [...row(name).querySelectorAll("[title]")].map((bar) => [
+      bar.getAttribute("title"),
+      bar.className.includes("text-down"),
+    ])
+  ).toEqual([
+    ["2026-11-11: Parsed", false],
+    ["2026-11-12: Missing, late", true],
+    ["2026-11-13: Missing", false],
+  ])
+  await press(trigger(name))
+  const mark = button(row(name), "12 November 2026: Missing, late")
+  expect(mark.querySelector("[aria-hidden]")?.className).toContain("text-down")
+  expect(mark.querySelector(".sr-only")?.textContent).toBe("Missing, late")
+  expect(
+    button(row(name), "13 November 2026: Missing").querySelector(
+      "[aria-hidden]"
+    )?.className
+  ).not.toContain("text-down")
+  await press(mark)
+  const detail = row(name).querySelector(`[aria-label="${name} day detail"]`)
+  expect(detail?.querySelector("h4")?.textContent).toBe(
+    "12 November 2026 Missing, late"
+  )
+  expect(detail?.querySelector("dl")?.textContent).toBe(
+    "ArchivedNo reportDeadlineNov 16, 20:00 WIB archive run"
+  )
+})
+
+test("a row says when its kind's next report is due, where it is known", () => {
+  expect(cells(LATE.grid.title)[0]).toBe("2026-11-11Next due Nov 18, 20:00 WIB")
+  expect(cells("Holders above 5%")[0]).toBe("2026-11-13")
 })
 
 test("an open row and its selected cell survive a reload of the page's data", async () => {

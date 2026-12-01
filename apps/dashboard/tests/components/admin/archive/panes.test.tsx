@@ -41,6 +41,7 @@ const cell = (date: string): ParseCoverageMonth => ({
 const kind = (grid: ReportKindRowProps["grid"]): ReportKindRowProps => ({
   grid,
   held: { dates: 8, newest: "2026-08-03" },
+  nextDeadline: null,
   lastParseRun: undefined,
   parseNow: () => Promise.resolve({ id: "admin-1763125032000" }),
 })

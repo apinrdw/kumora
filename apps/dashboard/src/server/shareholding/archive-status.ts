@@ -6,7 +6,10 @@ import { DateTime, Effect } from "effect"
 
 import type { LastSectorRun } from "../admin/sectors.ts"
 import type { LastRuns } from "../archive/runs.ts"
-import type { ParseCoverageCell } from "../holdings/parse-coverage.ts"
+import type {
+  MissingReport,
+  ParseCoverageState,
+} from "../holdings/parse-coverage.ts"
 import type { ParseRunResult } from "../holdings/parse-run-result.ts"
 import { SECTOR_CRON } from "../sectors/schedule.ts"
 import type { RecordedSectorRun } from "../sectors/sync.ts"
@@ -21,6 +24,14 @@ export type RunJob = "archive" | ParsedKind
 
 /** A job a cron starts. */
 export type ScheduledJob = RunJob | "sectors"
+
+/** A report IDX should have published by its deadline (GLOSSARY.md). */
+export interface LateReport {
+  // Its trading day, YYYY-MM-DD, or a monthly kind's month, YYYY-MM.
+  readonly date: string
+  // An ISO instant.
+  readonly deadline: string
+}
 
 /** One problem. Its wording is the page's (needs-attention.tsx). */
 export type Attention =
@@ -56,6 +67,12 @@ export type Attention =
       readonly _tag: "MissedRun"
       readonly job: ScheduledJob
     } & MissedRunTimes)
+  // Late reports of a kind, the newest first.
+  | {
+      readonly _tag: "LateReports"
+      readonly kind: ParsedKind
+      readonly reports: ReadonlyArray<LateReport>
+    }
 
 export interface ArchiveStatus {
   readonly state: "nothing-archived" | "needs-attention" | "waiting" | "current"
@@ -81,7 +98,9 @@ export interface ArchiveFacts {
     readonly [Kind in ParsedKind]: {
       readonly runs: LastRuns<ParseRunResult>
       // Its parse coverage's cells, a missing report's among them.
-      readonly cells: ReadonlyArray<Pick<ParseCoverageCell, "state"> | null>
+      readonly cells: ReadonlyArray<
+        MissingReport | { readonly state: ParseCoverageState } | null
+      >
     }
   }
   readonly lastSectorRun: LastSectorRun | null
@@ -156,6 +175,20 @@ const missedAttention = Effect.fnUntraced(function* (
   return times === null ? [] : [{ _tag: "MissedRun", job, ...times }]
 })
 
+const lateAttention = Effect.fnUntraced(function* (
+  kind: ParsedKind,
+  cells: ArchiveFacts["kinds"][ParsedKind]["cells"]
+): Effect.fn.Return<ReadonlyArray<Attention>> {
+  const reports = cells
+    .flatMap((cell) =>
+      cell?.state === "missing" && cell.late && cell.deadline !== null
+        ? [{ date: cell.date, deadline: cell.deadline }]
+        : []
+    )
+    .reverse()
+  return reports.length === 0 ? [] : [{ _tag: "LateReports", kind, reports }]
+})
+
 const scheduleOf = Effect.fnUntraced(function* ({
   now,
   runsSchedule,
@@ -186,6 +219,7 @@ export const archiveStatus = Effect.fnUntraced(function* (
           PARSE_CRON,
           kinds[kind].runs.last?.result ?? null
         ),
+        lateAttention(kind, kinds[kind].cells),
       ])
     )).flat(2),
     ...(yield* sectorAttention(lastSectorRun)),

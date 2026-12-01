@@ -17,6 +17,7 @@ export function RowRunAction({
   icon,
   inProgress,
   start,
+  onStarted,
   outlined = false,
 }: {
   label: string
@@ -25,6 +26,8 @@ export function RowRunAction({
   icon?: TablerIcon
   inProgress: boolean
   start: () => Promise<{ readonly id: string }>
+  // Told the run's id before the page's data reloads.
+  onStarted?: (id: string) => void
   outlined?: boolean
 }) {
   return (
@@ -32,6 +35,7 @@ export function RowRunAction({
       <RunArchiveButton
         inProgress={inProgress}
         start={start}
+        onStarted={onStarted}
         icon={icon}
         variant={outlined ? "secondary" : "ghost"}
         className={outlined ? undefined : QUIET}

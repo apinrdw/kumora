@@ -2,6 +2,7 @@
 // (server/shareholding/archive-status.ts).
 import { IconFileAnalytics } from "@tabler/icons-react"
 import { Effect } from "effect"
+import { useState } from "react"
 
 import {
   AttentionError,
@@ -192,7 +193,11 @@ function MissedRunItem({
   at,
   next,
   sectorRun,
-}: Of<"MissedRun"> & { sectorRun: SectorRunNow }) {
+  onStarted,
+}: Of<"MissedRun"> & {
+  sectorRun: SectorRunNow
+  onStarted: (id: string) => void
+}) {
   return (
     <AttentionItem
       title={Effect.runSync(missedTitle(job))}
@@ -211,6 +216,7 @@ function MissedRunItem({
                 })}
             inProgress={false}
             start={JOB_START[job]}
+            onStarted={onStarted}
             outlined
           />
         )
@@ -219,10 +225,32 @@ function MissedRunItem({
   )
 }
 
+function LateReportsItem({ kind, reports }: Of<"LateReports">) {
+  const one = reports.length === 1
+  return (
+    <AttentionItem
+      title={`${KIND_LABEL[kind]}: ${Effect.runSync(
+        count(reports.length, "late report", "late reports")
+      )}`}
+      meta={`IDX may not have published ${one ? "it" : "them"}. The archive runs since ${one ? "its deadline" : "their deadlines"} didn't find ${one ? "it" : "them"}.`}
+    >
+      <AttentionRows label="Late reports" rows={reports} data>
+        {({ date, deadline }) => (
+          <NoteItem key={date}>
+            <b className="font-semibold">{date}:</b> due{" "}
+            {Effect.runSync(dateTime(deadline))}
+          </NoteItem>
+        )}
+      </AttentionRows>
+    </AttentionItem>
+  )
+}
+
 // Each problem is its job's one, so a refresh keeps its item as it stands.
 const keyOf = Effect.fnUntraced(function* (attention: Attention) {
   switch (attention._tag) {
     case "ParseRun":
+    case "LateReports":
       return `${attention._tag}/${attention.kind}`
     case "MissedRun":
       return `${attention._tag}/${attention.job}`
@@ -230,6 +258,19 @@ const keyOf = Effect.fnUntraced(function* (attention: Attention) {
       return attention._tag
   }
 })
+
+const MISSED_JOB = {
+  ...KIND_LABEL,
+  archive: "Archive run",
+  sectors: "Sectors",
+} as const satisfies Record<ScheduledJob, string>
+
+// A run started from a missed run's item. Its item is gone once the run is
+// listed, and its button's word of the start with it.
+interface StartedRun {
+  readonly job: ScheduledJob
+  readonly id: string
+}
 
 /** What needs an admin, nothing when nothing does. */
 export function NeedsAttention({
@@ -239,8 +280,13 @@ export function NeedsAttention({
   attention: ReadonlyArray<Attention>
   sectorRun: SectorRunNow
 }) {
-  if (attention.length === 0) return null
-  return (
+  const [started, setStarted] = useState<StartedRun>()
+  const gone =
+    started !== undefined &&
+    !attention.some(
+      (each) => each._tag === "MissedRun" && each.job === started.job
+    )
+  const list = attention.length > 0 && (
     <AttentionList>
       {attention.map((each) => {
         const key = Effect.runSync(keyOf(each))
@@ -253,10 +299,28 @@ export function NeedsAttention({
             return <ParseRunItem key={key} {...each} />
           case "Sectors":
             return <SectorsItem key={key} {...each} sectorRun={sectorRun} />
+          case "LateReports":
+            return <LateReportsItem key={key} {...each} />
           case "MissedRun":
-            return <MissedRunItem key={key} {...each} sectorRun={sectorRun} />
+            return (
+              <MissedRunItem
+                key={key}
+                {...each}
+                sectorRun={sectorRun}
+                onStarted={(id) => setStarted({ job: each.job, id })}
+              />
+            )
         }
       })}
     </AttentionList>
+  )
+  return (
+    <>
+      {list}
+      {/* Mounted before it has words, so they are announced. */}
+      <p role="status" className={gone ? "text-up text-[13px]" : "sr-only"}>
+        {gone && `${MISSED_JOB[started.job]}: started ${started.id}.`}
+      </p>
+    </>
   )
 }

@@ -54,6 +54,7 @@ interface RunConfirm {
 export function RunArchiveButton({
   inProgress,
   start,
+  onStarted,
   icon = IconPlayerPlay,
   variant = "primary",
   confirm,
@@ -63,6 +64,8 @@ export function RunArchiveButton({
 }: {
   inProgress: boolean
   start: () => Promise<{ readonly id: string }>
+  // Told the run's id before the page's data reloads.
+  onStarted?: (id: string) => void
   icon?: TablerIcon
   variant?: KButtonVariant
   confirm?: RunConfirm
@@ -74,7 +77,11 @@ export function RunArchiveButton({
   const [asking, setAsking] = useState(false)
   const { pending, outcome, run } = useAccountAction()
   const started: Effect.Effect<Outcome> = Effect.map(
-    Effect.exit(loadServerFn(start)),
+    Effect.exit(
+      Effect.tap(loadServerFn(start), ({ id }) =>
+        Effect.sync(() => onStarted?.(id))
+      )
+    ),
     (exit) =>
       Exit.match(exit, {
         onSuccess: ({ id }) => ({ _tag: "Done", message: `Started ${id}.` }),

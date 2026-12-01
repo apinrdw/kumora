@@ -32,6 +32,7 @@ import { Above1ParseWorkflow } from "@/server/shareholding/above-1-parse"
 import { Above5ParseWorkflow } from "@/server/shareholding/above-5-parse"
 import { ClassificationParseWorkflow } from "@/server/shareholding/classification-parse"
 import { InvestorTypeParseWorkflow } from "@/server/shareholding/investor-type-parse"
+import type { Attention } from "@/server/shareholding/archive-status"
 import { recordKey, reportKey } from "@/server/shareholding/keys"
 import type { ReportKind } from "@/server/shareholding/listing"
 import type { LoggedRunKey } from "@/server/shareholding/logged-runs"
@@ -283,6 +284,131 @@ describe("the shareholding archive page", () => {
             "sectors",
           ]
         )
+      }).pipe(Effect.provide(layer))
+    }
+  )
+
+  // Above 5% held on 5 and 9 November: Friday the 6th's deadline is the
+  // evening of Tuesday the 10th.
+  const withGap = Effect.fnUntraced(function* (bucket: MemoryBucket) {
+    for (const date of ["2026-11-05", "2026-11-09"])
+      yield* storeReport(bucket, "above-5", date, "a".repeat(64), "xlsx")
+  })
+  const archiveRunAt = (
+    startedAt: string,
+    outcome: ArchiveRunResult["outcome"]
+  ): ArchiveRunResult => ({
+    ...RUNNING,
+    id: RunId.make(`cron-${startedAt.slice(0, 13)}`),
+    startedAt,
+    finishedAt: startedAt,
+    outcome,
+  })
+  const DEADLINE = "2026-11-10T13:00:00.000Z"
+  const lateOf = (page: {
+    readonly status: { readonly attention: ReadonlyArray<Attention> }
+  }) => page.status.attention.filter(({ _tag }) => _tag === "LateReports")
+  const LATE: Attention = {
+    _tag: "LateReports",
+    kind: "above-5",
+    reports: [{ date: "2026-11-06", deadline: DEADLINE }],
+  }
+
+  for (const [name, stage, runs, late] of [
+    ["is late once a run read the list", "production", ["partial"], true],
+    [
+      "is not late while the runs since failed",
+      "production",
+      ["failed"],
+      false,
+    ],
+    [
+      "is late by the newest run that read it",
+      "production",
+      ["complete", "failed"],
+      true,
+    ],
+    ["is never late elsewhere", "staging", ["complete"], false],
+  ] as const)
+    it.effect(`a report past its deadline ${name}`, () => {
+      const { layer, mails, db, bucket, indexed } = archive(stage)
+      seedRun(
+        db,
+        SHAREHOLDING_ARCHIVE,
+        archiveRunAt("2026-11-10T06:00:00.000Z", "complete")
+      )
+      runs.forEach((outcome, hour) =>
+        seedRun(
+          db,
+          SHAREHOLDING_ARCHIVE,
+          archiveRunAt(`2026-11-10T1${3 + hour}:00:00.000Z`, outcome),
+          { latest: hour === runs.length - 1 }
+        )
+      )
+      return Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2026-11-10T15:00:00.000Z"))
+        yield* withGap(bucket)
+        yield* indexed
+        const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+        const page = yield* shareholdingArchivePage(headers(cookie))
+        assert.deepStrictEqual(lateOf(page), late ? [LATE] : [])
+        const day = page.above5ParseCoverage[0]?.days[5]
+        assert.deepStrictEqual(day, {
+          date: "2026-11-06",
+          state: "missing",
+          deadline: DEADLINE,
+          late,
+        })
+        // Tuesday the 10th's.
+        assert.strictEqual(
+          page.nextDeadlines["above-5"],
+          stage === "production" ? "2026-11-12T13:00:00.000Z" : null
+        )
+      }).pipe(Effect.provide(layer))
+    })
+
+  it.effect(
+    "proves a report late by a run older than the 30 days it reads, in its one batch",
+    () => {
+      const { layer, mails, db, bucket, indexed } = archive("production")
+      seedRun(db, SHAREHOLDING_ARCHIVE, archiveRunAt(DEADLINE, "complete"), {
+        latest: true,
+      })
+      return Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2026-12-20T15:00:00.000Z"))
+        yield* withGap(bucket)
+        yield* indexed
+        const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+        // The first load imports the runs.
+        yield* shareholdingArchivePage(headers(cookie))
+        const before = db.batches
+        const page = yield* shareholdingArchivePage(headers(cookie))
+        assert.strictEqual(db.batches, before + 1)
+        assert.lengthOf(page.recentRuns, 0)
+        assert.deepStrictEqual(lateOf(page), [LATE])
+      }).pipe(Effect.provide(layer))
+    }
+  )
+
+  it.effect(
+    "loads in a year with no trading calendar, with nothing late",
+    () => {
+      const { layer, mails, db, bucket, indexed } = archive("production")
+      seedRun(
+        db,
+        SHAREHOLDING_ARCHIVE,
+        archiveRunAt("2028-03-01T06:00:00.000Z", "complete"),
+        { latest: true }
+      )
+      return Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2028-03-01T15:00:00.000Z"))
+        for (const date of ["2028-01-03", "2028-01-31"])
+          yield* storeReport(bucket, "above-5", date, "a".repeat(64), "xlsx")
+        yield* indexed
+        const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+        const page = yield* shareholdingArchivePage(headers(cookie))
+        assert.deepStrictEqual(lateOf(page), [])
+        assert.isNull(page.nextDeadlines["above-5"])
       }).pipe(Effect.provide(layer))
     }
   )
@@ -811,6 +937,7 @@ describe("the shareholding archive page's ArchiveDb reads", () => {
           "authorize",
           "archiveDb",
           "lastRun",
+          "listReadAt",
           "recentRuns",
           "recentClassificationParseRuns",
           "recentInvestorTypeParseRuns",

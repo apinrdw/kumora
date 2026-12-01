@@ -14,7 +14,6 @@ import {
   parseAbove5Day,
 } from "../holdings/above-5.ts"
 import { parseRunsOf } from "../holdings/parse-runs.ts"
-import { expectedByDay } from "./expected-reports.ts"
 import { kindPrefix, reportKey } from "./keys.ts"
 import { shareholdingIndex } from "./report-index.ts"
 
@@ -40,7 +39,6 @@ export const above5ParseRuns = parseRunsOf({
     parse: parseAbove5Day,
   },
   newestVersions: shareholdingIndex.newestVersions(KIND),
-  coverageLayout: expectedByDay,
   workflow: Above5ParseWorkflow,
   // Decision: Holder moves are derived at parse time
   // (apps/dashboard/docs/adr/0134-holder-moves-are-derived-at-parse-time.md)

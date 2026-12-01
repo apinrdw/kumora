@@ -87,6 +87,7 @@ function ShareholdingPage() {
     parseNow: JOB_START[kind],
     grid: { ...parsed[kind].grid, title: KIND_LABEL[kind] },
     held: totals.kinds[kind],
+    nextDeadline: archive.nextDeadlines[kind],
   }))
   return (
     <div className={cn(PANES_PAGE, "flex flex-col gap-6 py-6")}>

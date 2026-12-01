@@ -199,6 +199,21 @@ describe("the live page", () => {
     expect(shown()).toBe("06")
   })
 
+  test("gives the focus to the heading when a reload takes its element away", async () => {
+    await show(at(0, false, ["kept", "gone"]))
+    const [kept, gone] = container.querySelectorAll("button")
+    kept?.focus()
+    await act(async () => reload(at(1, false, ["kept", "gone"])))
+    expect(document.activeElement).toBe(kept)
+    gone?.focus()
+    await act(async () => reload(at(2, true, ["kept"])))
+    expect(document.activeElement).toBe(container.querySelector("h1"))
+    // A focus the admin took away stays away.
+    container.querySelector("h1")?.blur()
+    await act(async () => reload(at(3, true, [])))
+    expect(document.activeElement).toBe(document.body)
+  })
+
   test("keeps the focus, and gives it to the heading when its element goes", async () => {
     read.mockResolvedValueOnce(at(5, true, ["kept", "gone"]))
     await show(at(0, true, ["kept", "gone"]))

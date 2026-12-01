@@ -57,6 +57,8 @@ export const MissingReport = Schema.Struct({
   // The start of the archive run it should be held by, an ISO instant; null
   // when no trading calendar reaches it.
   deadline: Schema.NullOr(Schema.String),
+  // Whether it is a late report (GLOSSARY.md): never where no schedule runs.
+  late: Schema.Boolean,
 })
 export type MissingReport = typeof MissingReport.Type
 

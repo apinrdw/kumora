@@ -6,6 +6,7 @@
 // run".
 import { Context } from "effect"
 
+import { mapRead } from "../archive/page-read.ts"
 import type { ArchiveWorkflow } from "../archive/workflow.ts"
 import {
   KSEI_PARSER_VERSION,
@@ -38,6 +39,11 @@ export const kseiParseRuns = parseRunsOf({
     parse: parseKseiMonth,
   },
   newestVersions: kseiIndex.newestVersions(KIND),
-  coverageLayout: parseCoverageByMonth,
   workflow: KseiParseWorkflow,
 })
+
+// Its parse coverage, laid out for the admin page.
+export const kseiParseCoverage = mapRead(
+  kseiParseRuns.coverageCells,
+  parseCoverageByMonth
+)

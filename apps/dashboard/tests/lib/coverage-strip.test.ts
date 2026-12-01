@@ -22,6 +22,7 @@ const missing = (date: string): ParseCoverageCell => ({
   date,
   state: "missing",
   deadline: null,
+  late: false,
 })
 
 const two = (n: number) => String(n).padStart(2, "0")
