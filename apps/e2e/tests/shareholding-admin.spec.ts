@@ -4,6 +4,7 @@ import { expect, test } from "../support/test"
 
 import { ADMIN, DASHBOARD, MEMBER } from "../support/accounts"
 import {
+  seedAbove1ParseRun,
   seedLatestRun,
   seedReport,
   seedReportFixture,
@@ -222,23 +223,21 @@ test.describe.serial("an admin's last archive run", () => {
   })
 })
 
-// A start time as the page writes it: Nov 13, 20:00 WIB.
-const wib = (iso: string) =>
-  `${new Intl.DateTimeFormat("en-US", {
-    day: "2-digit",
+// A run's WIB day as the day log writes it: Fri, Nov 13.
+const wibDay = (iso: string) =>
+  new Intl.DateTimeFormat("en-US", {
+    weekday: "short",
     month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
+    day: "numeric",
     timeZone: "Asia/Jakarta",
-    hourCycle: "h23",
-  }).format(new Date(iso))} WIB`
+  }).format(new Date(iso))
 
 // These seed runs without changing the last run, so
 // they run beside the serial last-run tests above.
 test.describe("an admin's archive history", () => {
   test.use({ storageState: ADMIN.storageState })
 
-  test("the recent runs table lists the past 30 days, newest first", async ({
+  test("the day log lists the past 30 days' archive and parse runs by day, quiet runs folded", async ({
     page,
   }) => {
     const partial = runAgo(1 * DAY, {
@@ -248,6 +247,7 @@ test.describe("an admin's archive history", () => {
       notStored: [NOT_STORED],
     })
     const complete = runAgo(2 * DAY, { reportsAdded: 3, newVersions: 2 })
+    const quiet = runAgo(2 * DAY + 1000, { reportsAdded: 0, newVersions: 0 })
     const failed = runAgo(3 * DAY, {
       outcome: "failed",
       reportsAdded: 0,
@@ -255,18 +255,89 @@ test.describe("an admin's archive history", () => {
       error: "www.idx.id answered 403 for the shareholding report list",
     })
     const old = runAgo(40 * DAY, {})
-    for (const run of [old, failed, complete, partial]) await seedRun(run)
+    for (const run of [old, failed, quiet, complete, partial])
+      await seedRun(run)
+    const { id, trigger, startedAt, finishedAt, outcome, error } = runAgo(
+      1 * DAY + 1000,
+      {}
+    )
+    const parse = {
+      id,
+      trigger,
+      startedAt,
+      finishedAt,
+      outcome,
+      error,
+      monthsParsed: 2,
+      parseFailures: [],
+    }
+    await seedAbove1ParseRun(parse)
 
     await page.goto(SHAREHOLDING)
-    const table = page.getByRole("table", { name: "Recent runs" })
-    const ours = [partial, complete, failed, old].map(({ id }) => id)
-    await expect(
-      table.getByRole("row").filter({ hasText: new RegExp(ours.join("|")) })
-    ).toHaveText([
-      `${wib(partial.startedAt)}${partial.id}Partial40`,
-      `${wib(complete.startedAt)}${complete.id}Complete32`,
-      `${wib(failed.startedAt)}${failed.id}Failed00`,
-    ])
+    const log = page.getByRole("region", { name: "Day log" })
+    const row = ({ startedAt: start }: { readonly startedAt: string }) =>
+      log.getByRole("listitem").filter({
+        has: page.locator(`time[datetime="${start}"]`),
+      })
+    await expect(row(partial)).toContainText(
+      /Archive run\s*Partial\s*Stored 4 reports, 1 not stored/
+    )
+    await expect(row(parse)).toContainText(
+      /Above-1% parse run\s*Complete\s*Parsed 2 months/
+    )
+    await expect(row(complete)).toContainText(
+      /Complete\s*Stored 3 reports and 2 new versions/
+    )
+    await expect(row(failed)).toContainText(/Failed\s*Nothing stored/)
+    const starts = await log
+      .locator("time")
+      .evaluateAll((times) =>
+        times.map((time) => time.getAttribute("datetime"))
+      )
+    expect(
+      starts.filter((start) =>
+        [partial, parse, complete, failed].some(
+          (run) => run.startedAt === start
+        )
+      )
+    ).toEqual([partial, parse, complete, failed].map((run) => run.startedAt))
+    await expect(row(old)).toHaveCount(0)
+
+    await expect(row(quiet)).toHaveCount(0)
+    const fold = log.getByRole("button", {
+      name: new RegExp(`nothing new on ${wibDay(quiet.startedAt)}$`),
+    })
+    await expect(fold).toBeEnabled()
+    await expect(fold).toBeEnabled()
+    await fold.press("Enter")
+    await expect(fold).toHaveAttribute("aria-expanded", "true")
+    await expect(row(quiet)).toContainText("Nothing new")
+
+    await log.getByRole("button", { name: "Not complete" }).click()
+    await expect(row(partial)).toBeVisible()
+    await expect(row(failed)).toBeVisible()
+    await expect(row(complete)).toHaveCount(0)
+    await log.getByRole("button", { name: "Parse", exact: true }).click()
+    await expect(row(parse)).toBeVisible()
+    await expect(row(partial)).toHaveCount(0)
+    await log.getByRole("button", { name: "Archive", exact: true }).click()
+    await expect(row(quiet)).toBeVisible()
+    await expect(row(parse)).toHaveCount(0)
+
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(row(partial)).toBeVisible()
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth)
+    ).toBeLessThanOrEqual(390)
+    expect(
+      await log.evaluate((panel) =>
+        [panel, ...panel.querySelectorAll("*")].some(
+          (element) =>
+            element.scrollWidth > element.clientWidth + 1 &&
+            /auto|scroll/.test(getComputedStyle(element).overflowX)
+        )
+      )
+    ).toBe(false)
   })
 })
 
