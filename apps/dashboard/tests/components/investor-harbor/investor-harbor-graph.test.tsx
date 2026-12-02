@@ -3062,6 +3062,19 @@ describe("InvestorHarborGraph on demand", () => {
     expect(drawn().zoom).toBeLessThan(rest.zoom)
   })
 
+  test("keeps the picture drawn with its filters while the next is laid out", async () => {
+    mocks.layout = ON_DEMAND
+    await renderHiding(new Set(), ANI_HOP)
+    // The next focus's filters hide ANI's band, and BSDE's.
+    mocks.layout = undefined
+    await renderHiding(new Set(["1%"]), bsde)
+    expect(nodeOf(BSDE)).not.toBeNull()
+    expect(opacity(nodeOf(ANI))).toBe(1)
+    mocks.layout = BSDE_LAYOUT
+    await renderHiding(new Set(["1%"]), bsde)
+    expect(host.querySelector(`[data-node="${ANI}"]`)).toBeNull()
+  })
+
   test("shows a satellite focused from the keyboard", async () => {
     mocks.layout = ON_DEMAND
     await atRest()

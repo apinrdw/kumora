@@ -358,10 +358,11 @@ const orbitsOf = (
   dots: ReadonlyMap<string, SceneNode>
 ) =>
   Effect.sync(() => {
+    // Of a satellite drawn for all: one drawn on demand has none.
     const circled = new Set<string>()
-    for (const id of dots.keys()) {
+    for (const [id, dot] of dots) {
       const hub = hubs.get(id)?.id
-      if (hub !== undefined) circled.add(hub)
+      if (hub !== undefined && !dot.dormant) circled.add(hub)
     }
     const nth = new Map<string, number>()
     return orbits.flatMap(({ hub, radius }): ReadonlyArray<SceneRing> => {
@@ -443,11 +444,6 @@ const annuliOf = (
     ]
   })
 
-// The layout's rings that one of `nodes` drawn is on, and the bands' empty
-// rings with the other band's: each band's annulus, then its rings, its name
-// on its first, then the orbits.
-// Decision: Investor Harbor sizes a stake's dot by its value and names each ring in a gap
-// (apps/dashboard/docs/adr/0164-investor-harbor-sizes-a-stakes-dot-by-its-value-and-names-each-ring-in-a-gap.md)
 // The nodes on each ring, and the rings with one of them drawn.
 const onRings = Effect.fnUntraced(function* (
   nodes: ReadonlyArray<MapNode>,
@@ -464,6 +460,11 @@ const onRings = Effect.fnUntraced(function* (
   return { on, drawn }
 })
 
+// The layout's rings that one of `nodes` drawn is on, and the bands' empty
+// rings with the other band's: each band's annulus, then its rings, its name
+// on its first, then the orbits.
+// Decision: Investor Harbor sizes a stake's dot by its value and names each ring in a gap
+// (apps/dashboard/docs/adr/0164-investor-harbor-sizes-a-stakes-dot-by-its-value-and-names-each-ring-in-a-gap.md)
 const ringsOf = Effect.fnUntraced(function* (
   nodes: ReadonlyArray<MapNode>,
   layout: Layout,

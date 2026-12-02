@@ -170,6 +170,27 @@ function usePicture(focus: Focus) {
   return { picture, busy: false }
 }
 
+// What the picture drawn hides: while the next is laid out, the filters it
+// was drawn with, as what starts hidden goes by the focus (`onDemandOf`), and
+// the next focus's would hide the node a refocus keeps.
+function usePictureHidden(hidden: ReadonlySet<Filter>, busy: boolean) {
+  const [drawnHidden, setDrawnHidden] = useState(hidden)
+  if (!busy && drawnHidden !== hidden) setDrawnHidden(hidden)
+  return busy ? drawnHidden : hidden
+}
+
+// What is drawn, and what of it is shown with what it hides.
+function useDrawn(focus: Focus, hidden: ReadonlySet<Filter>) {
+  const { picture, busy } = usePicture(focus)
+  const pictureHidden = usePictureHidden(hidden, busy)
+  return {
+    busy,
+    layout: picture?.layout,
+    pictured: picture?.focus ?? focus,
+    hidden: pictureHidden,
+  }
+}
+
 // Refocuses on the node of `id`, if it opens anything: whether it did.
 const activate = (
   { nodes }: Focus["graph"],
@@ -205,14 +226,17 @@ export function InvestorHarborGraph({
 }: InvestorHarborGraphProps) {
   const frame = useRef<HTMLDivElement>(null)
   const size = useSize(frame)
-  const { picture, busy } = usePicture(focus)
-  const layout = picture?.layout
-  const pictured = picture?.focus ?? focus
+  const {
+    busy,
+    layout,
+    pictured,
+    hidden: pictureHidden,
+  } = useDrawn(focus, hidden)
   const { graph, legend } = pictured
   const { shown, extent, extentOver, searchedNode } = useShown(
     graph,
     layout,
-    hidden,
+    pictureHidden,
     searched
   )
   const scene = useMemo(
@@ -226,7 +250,7 @@ export function InvestorHarborGraph({
     layout,
     extent,
     extentOver,
-    hidden,
+    hidden: pictureHidden,
     size,
     legend: Effect.runSync(legendSize(legend, open, size)),
     scene: drawn,
@@ -280,7 +304,7 @@ export function InvestorHarborGraph({
       <Legend
         entries={legend}
         focus={pictured.kind}
-        hidden={hidden}
+        hidden={pictureHidden}
         onHide={onHide}
         open={open}
         onOpen={setOpen}
