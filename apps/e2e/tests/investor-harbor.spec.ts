@@ -1065,11 +1065,12 @@ test.describe.serial("Investor Harbor", () => {
     await telkom.hover()
     const tooltip = page.getByRole("tooltip")
     await expect(tooltip).toHaveText(/^TLKM · TELKOM INDONESIA/)
-    // Its edge is near enough, and the empty map above isn't.
+    // Its edge is near enough, below it, clear of BPJS which it circles, and
+    // the empty map above isn't.
     const box = await telkom.boundingBox()
     const frame = await map.boundingBox()
     if (box === null || frame === null) throw new Error("not drawn")
-    await page.mouse.move(box.x - 30, box.y + box.height / 2)
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height + 30)
     await expect(tooltip).toHaveText(/^TLKM · TELKOM INDONESIA/)
     await page.mouse.move(frame.x + 10, frame.y + 10)
     await expect(tooltip).toBeHidden()
@@ -1106,7 +1107,8 @@ test.describe.serial("Investor Harbor", () => {
     await page.mouse.up()
     await expect(page).toHaveURL(/\/investor-harbor\?(?=.*stock=BSDE)/)
     await tabStop(map).focus()
-    for (const arrow of ["ArrowRight", "ArrowDown", "ArrowRight", "ArrowRight"])
+    // BPJS, the Off list under the focus, EUROTRADE, and back to TLKM.
+    for (const arrow of ["ArrowRight", "ArrowDown", "ArrowRight", "ArrowLeft"])
       await page.keyboard.press(arrow)
     await expect(nodeOf(map, /^TLKM · /)).toBeFocused()
     await page.keyboard.press("Enter")
@@ -1547,7 +1549,6 @@ test.describe.serial("Investor Harbor", () => {
     await expect(map).toBeVisible()
     await tabStop(map).focus()
     await page.keyboard.press("ArrowRight")
-    await page.keyboard.press("ArrowDown")
     await expect(nodeOf(map, new RegExp(BPJS))).toBeFocused()
     await restart()
     await page.keyboard.press("Enter")
