@@ -4,20 +4,10 @@ import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 import { useEffect, useRef, useState } from "react"
 
+import { asksForSearch } from "@/components/search-key"
 import { KIconButton } from "@/components/k/button"
 import { StockCodePicker } from "@/components/market-live/stock-code-picker"
 import { useStockListOnDemand } from "@/components/stocks/use-stock-list"
-
-// Typing `/` there means the character, not the search.
-const isEditable = (target: EventTarget | null) =>
-  Effect.sync(
-    () =>
-      target instanceof HTMLElement &&
-      (target.isContentEditable ||
-        target.tagName === "INPUT" ||
-        target.tagName === "TEXTAREA" ||
-        target.tagName === "SELECT")
-  )
 
 // The Shell header's stock search: the stocks with parsed holdings, loaded
 // on the first focus; picking one opens its stock page. `/` outside a text
@@ -38,17 +28,11 @@ export function StockSearch() {
 
   // `/` is the stock search's on every page, Market Live Waves included
   // (apinrdw/kumora#370: "`/` focuses the search from Market Live Waves"); Market
-  // Live's own code palette keeps Ctrl/⌘+K.
+  // Live's own code palette keeps Ctrl/⌘+K. Investor Harbor's map takes it for
+  // its own search (apinrdw/kumora#893, "Header bar").
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (
-        event.key !== "/" ||
-        event.ctrlKey ||
-        event.metaKey ||
-        event.altKey ||
-        Effect.runSync(isEditable(event.target))
-      )
-        return
+      if (!Effect.runSync(asksForSearch(event))) return
       event.preventDefault()
       setOpen(true)
     }

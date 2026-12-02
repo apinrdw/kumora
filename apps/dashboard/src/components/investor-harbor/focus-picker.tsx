@@ -14,8 +14,9 @@ import {
 } from "@ui-sdk/react/combobox"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
-import { useMemo, useState } from "react"
+import { type RefObject, useEffect, useMemo, useRef, useState } from "react"
 
+import { asksForSearch } from "@/components/search-key"
 import { FIELD_HEIGHT, fieldControl } from "@/components/k/input"
 import { type FocusMatch, findFoci } from "@/lib/investor-harbor-search"
 
@@ -52,11 +53,38 @@ export type FocusPickerProps = {
   state: FocusListState
   onPick: (match: FocusMatch) => void
   className?: string
+  // Whether `/` outside a text field focuses it, in place of the shell's
+  // stock search.
+  shortcut?: boolean
 }
 
-export function FocusPicker({ state, onPick, className }: FocusPickerProps) {
+// `/` focuses `input`: heard on the document, before the window, where the
+// shell's stock search hears it (shell/stock-search.tsx), which it keeps it
+// from.
+function useShortcut(on: boolean, input: RefObject<HTMLInputElement | null>) {
+  useEffect(() => {
+    if (!on) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!Effect.runSync(asksForSearch(event))) return
+      event.preventDefault()
+      event.stopPropagation()
+      input.current?.focus()
+    }
+    document.addEventListener("keydown", onKeyDown)
+    return () => document.removeEventListener("keydown", onKeyDown)
+  }, [on, input])
+}
+
+export function FocusPicker({
+  state,
+  onPick,
+  className,
+  shortcut = false,
+}: FocusPickerProps) {
   const [query, setQuery] = useState("")
   const [open, setOpen] = useState(false)
+  const input = useRef<HTMLInputElement>(null)
+  useShortcut(shortcut, input)
   const matches = useMemo(
     () =>
       state._tag === "Ready"
@@ -92,11 +120,22 @@ export function FocusPicker({ state, onPick, className }: FocusPickerProps) {
           className="pointer-events-none absolute left-3 size-4.5 text-muted-foreground"
         />
         <ComboboxInput
+          ref={input}
           placeholder="Search a stock or holder"
           spellCheck={false}
           onFocus={() => setOpen(true)}
-          className={cn(fieldControl, FIELD_HEIGHT.sm, "pr-3 pl-9")}
+          className={cn(
+            fieldControl,
+            FIELD_HEIGHT.sm,
+            "pl-9",
+            shortcut ? "pr-9" : "pr-3"
+          )}
         />
+        {shortcut && (
+          <kbd className="num pointer-events-none absolute right-2 rounded-xs border border-border px-1 text-[11px] leading-4 text-muted-foreground">
+            /
+          </kbd>
+        )}
       </div>
       <ComboboxContent
         sideOffset={4}

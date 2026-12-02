@@ -2,7 +2,7 @@
 // apinrdw/kumora#735, apinrdw/kumora#770): the view model's nodes and links,
 // laid out in a web worker and drawn as one SVG (map-drawing.tsx) in the
 // viewport its frame pans and zooms (map-canvas.ts). A click on a node
-// refocuses the map on it.
+// selects it, and a double-click refocuses the map on it.
 import { IconFocusCentered, IconMinus, IconPlus } from "@tabler/icons-react"
 import { Effect } from "effect"
 import { type ComponentProps, useMemo, useRef, useState } from "react"
@@ -168,18 +168,52 @@ function useDrawn(focus: Focus, hidden: ReadonlySet<Filter>) {
   }
 }
 
-// Refocuses on the node of `id`, if it opens anything: whether it did.
-const activate = (
-  { nodes }: Focus["graph"],
-  id: string,
-  onRefocus: (refocus: Refocus) => void
-) =>
+// The node of `id` if it opens a map, which the focus doesn't.
+const opener = ({ nodes }: Focus["graph"], id: string | null) =>
   Effect.sync(() => {
     const node = nodes.find((each) => each.id === id)
-    if (node?.refocus === undefined || node.focus) return false
-    onRefocus(node.refocus)
-    return true
+    return node?.refocus === undefined || node.focus ? undefined : node
   })
+
+// What a click or Enter does: selects a node that opens a map, selects none
+// on the focus or empty map, and leaves the selection on a custodian, which
+// opens none. A double-click refocuses on a node that opens one. A map still
+// laid out takes none of them. The node selected is ringed while shown.
+// Decision: a click on Investor Harbor selects a node, and a refocus is asked for
+// (apps/dashboard/docs/adr/0168-a-click-on-investor-harbor-selects-a-node-and-a-refocus-is-asked-for.md)
+const selectionOf = (
+  graph: Focus["graph"],
+  {
+    shown,
+    busy,
+    selected,
+    onSelect,
+    onRefocus,
+  }: Pick<InvestorHarborGraphProps, "selected" | "onSelect" | "onRefocus"> & {
+    readonly shown: ReadonlyArray<MapNode>
+    readonly busy: boolean
+  }
+) =>
+  Effect.sync(() => ({
+    selected: shown.some(({ id }) => id === selected) ? selected : undefined,
+    onSelect: busy
+      ? undefined
+      : (id: string | null) => {
+          const node = Effect.runSync(opener(graph, id))
+          if (node !== undefined) onSelect?.(node.id)
+          else if (
+            id === null ||
+            graph.nodes.some((each) => each.focus && each.id === id)
+          )
+            onSelect?.(undefined)
+        },
+    onRefocus: busy
+      ? undefined
+      : (id: string) => {
+          const refocus = Effect.runSync(opener(graph, id))?.refocus
+          if (refocus !== undefined) onRefocus(refocus)
+        },
+  }))
 
 export type InvestorHarborGraphProps = {
   focus: Focus
@@ -190,6 +224,10 @@ export type InvestorHarborGraphProps = {
   // The node a search highlighted: labelled, and named over the map.
   searched: string | undefined
   onClearSearched: () => void
+  // The node selected, whose details the side panel shows; none for its
+  // overview.
+  selected?: string | undefined
+  onSelect?: (id: string | undefined) => void
 }
 
 // Fills what holds it.
@@ -200,6 +238,8 @@ export function InvestorHarborGraph({
   onRefocus,
   searched,
   onClearSearched,
+  selected,
+  onSelect,
 }: InvestorHarborGraphProps) {
   const frame = useRef<HTMLDivElement>(null)
   const size = useSize(frame)
@@ -232,9 +272,15 @@ export function InvestorHarborGraph({
     legend: Effect.runSync(legendSize(legend, open, size)),
     scene: drawn,
     searched: searchedNode?.id,
-    onActivate: busy
-      ? undefined
-      : (id) => Effect.runSync(activate(graph, id, onRefocus)),
+    ...Effect.runSync(
+      selectionOf(graph, {
+        shown: shown.nodes,
+        busy,
+        selected,
+        onSelect,
+        onRefocus,
+      })
+    ),
   })
   const ariaLabel = useMemo(
     () => Effect.runSync(mapLabel(pictured, shown.nodes)),

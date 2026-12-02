@@ -35,7 +35,9 @@ export function useMapCanvas({
   legend,
   scene,
   searched,
-  onActivate,
+  onSelect,
+  onRefocus,
+  selected,
 }: {
   // The focus and trading day drawn, as the graph's key names them.
   readonly map: string
@@ -51,8 +53,11 @@ export function useMapCanvas({
   readonly legend: Size
   readonly scene: Scene | undefined
   readonly searched: string | undefined
+  // The node selected, ringed.
+  readonly selected: string | undefined
   // None while its next picture is laid out.
-  readonly onActivate: ((id: string) => boolean) | undefined
+  readonly onSelect: ((id: string | null) => void) | undefined
+  readonly onRefocus: ((id: string) => void) | undefined
 }) {
   const [tooltip] = useState(() => createTooltipController<string>())
   const pointing = useContext(PointingContext)
@@ -65,7 +70,8 @@ export function useMapCanvas({
     scene,
     fitOn: [layout, hidden],
     tooltip,
-    onActivate,
+    onSelect,
+    onRefocus,
     onActive: (id) => pointing && Effect.runSync(pointing.mark(id)),
   })
   useEffect(() => {
@@ -80,8 +86,9 @@ export function useMapCanvas({
   }, [canvas, pointing])
   // Before the browser paints what React rendered.
   useLayoutEffect(
-    () => canvas.api.draw(scene && layout && { scene, layout, searched }),
-    [canvas, scene, layout, searched]
+    () =>
+      canvas.api.draw(scene && layout && { scene, layout, searched, selected }),
+    [canvas, scene, layout, searched, selected]
   )
   return { canvas, tooltip }
 }

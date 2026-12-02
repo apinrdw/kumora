@@ -1,7 +1,8 @@
 // Investor Harbor's side panel (spec apinrdw/kumora#733, apinrdw/kumora#790,
-// "Side panel"): the focus's two bands, each with its holder moves, a stock's
-// ultimate beneficial owners, its hop beyond, the custodians drawn, a custodian focus's book, and its Off list: a
-// row of every node the map draws but the focus.
+// apinrdw/kumora#893, "Side panel"): with no node selected, the focus's
+// overview, its figures and holder moves first, then its two bands' ladders
+// or a custodian focus's book, the custodians drawn, its Off list and a
+// stock's ultimate beneficial owners, in tabs; with one, that node's details.
 import { Link } from "@tanstack/react-router"
 import {
   createTooltipController,
@@ -11,7 +12,15 @@ import {
 import type { WibDate } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
-import { type ComponentProps, useMemo, useState } from "react"
+import {
+  type ComponentProps,
+  type ReactNode,
+  type Ref,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react"
 
 import { BoundedRows } from "@/components/k/bounded-rows"
 import { KChip } from "@/components/k/chip"
@@ -23,21 +32,24 @@ import {
   percentOf,
 } from "@/components/stocks/holder-cells"
 import { count, lotsOfShares } from "@/lib/format"
-import type { CustodianBook, FocusView, MapHolder } from "@/lib/investor-harbor"
-import type { MapCustodian } from "@/lib/investor-harbor-graph"
+import type { CustodianBook, FocusView } from "@/lib/investor-harbor"
+import { nodeDetailsOf } from "@/lib/investor-harbor-details"
+import type { MapCustodian, Refocus } from "@/lib/investor-harbor-graph"
 import { nodeId } from "@/lib/investor-harbor-ids"
 import { dayDateLabel } from "@/lib/stock-page-display"
 import { useMedia } from "@/components/use-media"
 import { isOneWord } from "@/domain/holdings"
 import type { InvestorHarborOffList } from "@/server/holdings/investor-harbor-schema"
 
+import { HolderMoves } from "./holder-moves"
 import { Band, BandTiles, periodLabel } from "./ladder"
-import { ShownMoveCell } from "./move-chip"
+import { NodeDetailsView } from "./node-details"
+import { OverviewTabs, type Tab } from "./overview-tabs"
 import { Owners } from "./owners"
 import { usePanelPointing, usePoints } from "./pointing"
 import { RefocusLink } from "./refocus-link"
 import { Reported } from "./reported"
-import { WIDEST } from "./wide"
+import { WIDE_SCREEN } from "./wide"
 
 // A holder focus, an ultimate beneficial owner's, or both's.
 const holderLabel = (focus: FocusView & { readonly kind: "holder" }) =>
@@ -50,7 +62,7 @@ const holderLabel = (focus: FocusView & { readonly kind: "holder" }) =>
   )
 
 // What a focus's heading says it is.
-const kindLabel = (focus: FocusView) =>
+export const kindLabel = (focus: FocusView) =>
   focus.kind === "holder"
     ? holderLabel(focus)
     : Effect.succeed(
@@ -151,10 +163,21 @@ function OwnersToggle({
 }
 
 // What the focus is, and a stock's own page.
-function Heading({ focus }: { focus: FocusView }) {
+function Heading({
+  focus,
+  heading,
+}: {
+  focus: FocusView
+  heading: Ref<HTMLHeadingElement>
+}) {
   return (
-    <div className="flex flex-wrap items-baseline justify-between gap-2 min-[150rem]:col-span-2 min-[150rem]:row-start-1 min-[150rem]:items-center min-[150rem]:border-b min-[150rem]:border-l min-[150rem]:border-border min-[150rem]:px-4 min-[150rem]:py-2.5 min-[150rem]:[contain:inline-size] min-[200rem]:col-span-3">
-      <h2 id="investor-harbor-focus" className="text-[17px] font-semibold">
+    <div className="flex flex-wrap items-baseline justify-between gap-2">
+      <h2
+        id="investor-harbor-focus"
+        ref={heading}
+        tabIndex={-1}
+        className="text-[17px] font-semibold outline-none"
+      >
         {focus.title}{" "}
         <span className="font-medium text-muted-foreground">
           {Effect.runSync(kindLabel(focus))}
@@ -173,73 +196,36 @@ function Heading({ focus }: { focus: FocusView }) {
   )
 }
 
-// The focus's own: its bands, or a custodian's book, or what it lacks.
+// The focus's own: its bands' ladders, or a custodian's book, or what it
+// lacks.
 function Own({
   focus,
   day,
-  month,
   empty,
   nodes,
+  onSelect,
 }: {
   focus: FocusView
   day: WibDate | undefined
-  month: WibDate | undefined
   empty: boolean
   nodes: ComponentProps<typeof Band>["nodes"]
+  onSelect: (id: string) => void
 }) {
-  return (
-    <>
-      {day !== undefined && month === undefined && (
-        <p role="note" className="text-[13px] text-muted-foreground">
-          {`No above-1% report is parsed on or before ${Effect.runSync(dayDateLabel(day))}, so the map shows the 5% band only.`}
-        </p>
-      )}
-      {empty ? (
-        <Nothing focus={focus} day={day} />
-      ) : (
-        <>
-          {focus.kind !== "custodian" && (
-            <>
-              <BandTiles bands={focus.bands} focus={focus.kind} />
-              {day !== undefined &&
-                focus.bands.some(({ value }) => value !== undefined) && (
-                  // Decision: a stake is valued at the as-of day's close, and no other
-                  // (apps/dashboard/docs/adr/0149-a-stake-is-valued-at-the-as-of-days-close-and-no-other.md)
-                  <p className="-mt-2 text-[12px] text-muted-foreground">
-                    {`Values are at the close of ${Effect.runSync(dayDateLabel(day))}.`}
-                  </p>
-                )}
-              {focus.bands.map((band) => (
-                <Band
-                  key={band.band}
-                  band={band}
-                  day={day}
-                  focus={focus.kind}
-                  nodes={nodes}
-                />
-              ))}
-            </>
-          )}
-          {focus.kind === "custodian" && <Book book={focus.book} />}
-        </>
-      )}
-    </>
-  )
+  if (empty) return <Nothing focus={focus} day={day} />
+  if (focus.kind === "custodian") return <Book book={focus.book} />
+  return focus.bands.map((band) => (
+    <Band
+      key={band.band}
+      band={band}
+      day={day}
+      focus={focus.kind}
+      nodes={nodes}
+      onSelect={onSelect}
+    />
+  ))
 }
 
-// The focus's side panel, which scrolls on its own beside the map; on a phone,
-// under it, the `md:` line being `PHONE`'s (phone.ts).
-export function Panel({
-  id,
-  focus,
-  day,
-  month,
-  beside,
-  showOffList,
-  onShowOffList,
-  showOwners,
-  onShowOwners,
-}: {
+type PanelProps = {
   // Its focus's, by which the router restores its scroll.
   id: string
   focus: FocusView
@@ -247,79 +233,74 @@ export function Panel({
   month: WibDate | undefined
   // Whether a map is drawn.
   beside: boolean
+  // The node selected, whose details it shows.
+  selected: string | undefined
+  onSelect: (id: string | undefined) => void
+  onRefocus: (refocus: Refocus) => void
   showOffList: boolean
   onShowOffList: (shown: boolean) => void
   showOwners: boolean
   onShowOwners: (shown: boolean) => void
-}) {
+}
+
+const BESIDE =
+  "bg-surface relative p-4 text-sm max-md:border-t md:overflow-y-auto md:overscroll-contain md:border-l"
+
+// The focus's side panel, which scrolls on its own beside the map; on a phone,
+// under it, the `md:` line being `PHONE`'s (phone.ts). With a node selected,
+// its details take the overview's place, and back.
+// Decision: a click on Investor Harbor selects a node, and a refocus is asked for
+// (apps/dashboard/docs/adr/0168-a-click-on-investor-harbor-selects-a-node-and-a-refocus-is-asked-for.md)
+export function Panel({
+  id,
+  focus,
+  beside,
+  selected,
+  onSelect,
+  onRefocus,
+  ...overview
+}: PanelProps) {
   const [tooltip] = useState(() => createTooltipController<string>())
   const pointing = usePanelPointing(tooltip)
-  const nodes = useMemo(
-    () => new Map(focus.graph.nodes.map((node) => [node.id, node])),
-    [focus]
+  const details = selected && Effect.runSync(nodeDetailsOf(focus, selected))
+  const { section, heading, onScroll, choose } = usePanelPlace(
+    details ? details.node.id : undefined,
+    onSelect
   )
-  const ownersToggle = (
-    <OwnersToggle focus={focus} shown={showOwners} onShown={onShowOwners} />
-  )
-  const empty =
-    focus.kind === "custodian"
-      ? focus.book.holders.length === 0
-      : focus.bands.every(({ holders }) => holders.length === 0)
+  const columns = beside ? COLUMNS : ""
   return (
     <section
-      aria-labelledby="investor-harbor-focus"
+      ref={section}
+      onScroll={onScroll}
+      aria-labelledby={
+        details ? "investor-harbor-node" : "investor-harbor-focus"
+      }
       data-scroll-restoration-id={id}
       {...pointing}
       className={cn(
-        "@container flex flex-col gap-4",
-        beside
-          ? cn(
-              "bg-surface relative p-4 text-sm max-md:border-t md:overflow-y-auto md:overscroll-contain md:border-l",
-              WIDE
-            )
-          : cn(kCard, "w-full")
+        "@container flex flex-col gap-5",
+        beside ? BESIDE : cn(kCard, "w-full")
       )}
     >
-      <Heading focus={focus} />
-      {/* The columns' groups, in the panel's order: below 2400 px each is
-          `display: contents`, and the panel one column. */}
-      <div className={cn("contents", beside && TWO_COLUMNS)}>
-        <div className={cn("contents", beside && OWN_COLUMN)}>
-          <Own
-            focus={focus}
-            day={day}
-            month={month}
-            empty={empty}
-            nodes={nodes}
-          />
-        </div>
-        <div className={cn("contents", beside && OTHER_COLUMN)}>
-          <Owners
-            section={focus.owners}
-            notes={focus.ownerNotes}
-            nodes={nodes}
-            toggle={ownersToggle}
-          />
-          <Reported focus={focus} nodes={nodes} toggle={ownersToggle} />
-        </div>
-      </div>
-      <div className={cn("contents", beside && LAST_COLUMN)}>
-        {!empty && (
-          <>
-            {focus.kind !== "custodian" && (
-              <Beyond holdings={focus.beyond} focus={focus.kind} />
-            )}
-            <Custodians custodians={focus.custodians} focus={focus.kind} />
-          </>
-        )}
-        <OffList
+      {details ? (
+        <NodeDetailsView
+          details={details}
           focus={focus}
-          holders={focus.offList}
-          cut={focus.offListCut}
-          shown={showOffList}
-          onShown={onShowOffList}
+          heading={heading}
+          columns={columns}
+          onBack={() => choose(undefined)}
+          onRefocus={onRefocus}
         />
-      </div>
+      ) : (
+        <Overview
+          {...overview}
+          focus={focus}
+          heading={heading}
+          beside={beside}
+          columns={columns}
+          onSelect={choose}
+        />
+      )}
       <Tooltip controller={tooltip}>
         <TooltipContent<string>
           sideOffset={4}
@@ -332,27 +313,183 @@ export function Panel({
   )
 }
 
-// The panel beside the map on a wide screen (wide.ts): the page's last
-// column, over both its rows, the focus's title in the first and its columns
-// in the second, side by side as they come, each scrolling on its own. A
-// group that is no column at a step is `display: contents`, its parts the
-// columns. The column classes below repeat one run per step, as Tailwind
-// reads only whole class names: a change to one is a change to all. Its
-// columns size it, so it is no container, and each column holds what is
-// placed in it, as it scrolls.
-const WIDE =
-  "min-[150rem]:[container-type:normal] min-[150rem]:col-start-3 min-[150rem]:row-span-2 min-[150rem]:row-start-1 min-[150rem]:grid min-[150rem]:grid-flow-col min-[150rem]:grid-rows-subgrid min-[150rem]:gap-0 min-[150rem]:overflow-visible min-[150rem]:p-0"
-// The focus's own and the owners: one column at 2400 px, two from 3200.
-const TWO_COLUMNS =
-  "min-[150rem]:relative min-[150rem]:row-start-2 min-[150rem]:flex min-[150rem]:min-h-0 min-[150rem]:w-[470px] min-[150rem]:flex-col min-[150rem]:gap-4 min-[150rem]:overflow-y-auto min-[150rem]:overscroll-contain min-[150rem]:border-l min-[150rem]:border-border min-[150rem]:p-4 min-[200rem]:contents"
-const OWN_COLUMN =
-  "min-[200rem]:relative min-[200rem]:row-start-2 min-[200rem]:flex min-[200rem]:min-h-0 min-[200rem]:w-[480px] min-[200rem]:flex-col min-[200rem]:gap-4 min-[200rem]:overflow-y-auto min-[200rem]:overscroll-contain min-[200rem]:border-l min-[200rem]:border-border min-[200rem]:p-4 min-[275rem]:w-[560px]"
-// A holder focus has no owners, and may have no reported stock.
-const OTHER_COLUMN = `${OWN_COLUMN} min-[200rem]:empty:hidden`
-// The hop beyond, the custodians and the Off list: from 4400 px twice as
-// wide, the hop beyond across it in two tables, the others side by side.
-const LAST_COLUMN =
-  "min-[150rem]:relative min-[150rem]:row-start-2 min-[150rem]:flex min-[150rem]:min-h-0 min-[150rem]:w-[470px] min-[150rem]:flex-col min-[150rem]:gap-4 min-[150rem]:overflow-y-auto min-[150rem]:overscroll-contain min-[150rem]:border-l min-[150rem]:border-border min-[150rem]:p-4 min-[200rem]:w-[480px] min-[275rem]:grid min-[275rem]:w-[1120px] min-[275rem]:grid-cols-2 min-[275rem]:content-start min-[275rem]:gap-x-8"
+// Where the panel is as the selection changes: the details start at the
+// top, and the overview comes back where it was left. A selection the panel
+// made itself moves the focus to the heading that took its button's place.
+function usePanelPlace(
+  selected: string | undefined,
+  onSelect: (id: string | undefined) => void
+) {
+  const section = useRef<HTMLElement>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
+  const overviewAt = useRef(0)
+  const fromPanel = useRef(false)
+  // The router restores the place it first opens at.
+  const opened = useRef(true)
+  useLayoutEffect(() => {
+    const el = section.current
+    if (el && !opened.current)
+      el.scrollTop = selected === undefined ? overviewAt.current : 0
+    opened.current = false
+    if (fromPanel.current) heading.current?.focus({ preventScroll: true })
+    fromPanel.current = false
+  }, [selected])
+  return {
+    section,
+    heading,
+    onScroll: () => {
+      if (selected === undefined && section.current)
+        overviewAt.current = section.current.scrollTop
+    },
+    choose: (id: string | undefined) => {
+      fromPanel.current = true
+      onSelect(id)
+    },
+  }
+}
+
+// Whether the focus has nothing of its own to list.
+const isEmpty = (focus: FocusView) =>
+  Effect.succeed(
+    focus.kind === "custodian"
+      ? focus.book.holders.length === 0
+      : focus.bands.every(({ holders }) => holders.length === 0)
+  )
+
+type OverviewProps = Pick<
+  PanelProps,
+  | "focus"
+  | "day"
+  | "month"
+  | "beside"
+  | "showOffList"
+  | "onShowOffList"
+  | "showOwners"
+  | "onShowOwners"
+> & {
+  heading: Ref<HTMLHeadingElement>
+  columns: string
+  onSelect: (id: string) => void
+}
+
+// The overview's tabs, each pane by its tab.
+function usePanes({
+  focus,
+  day,
+  onSelect,
+  showOffList,
+  onShowOffList,
+  showOwners,
+  onShowOwners,
+}: Omit<OverviewProps, "heading" | "columns" | "beside" | "month">) {
+  const nodes = useMemo(
+    () => new Map(focus.graph.nodes.map((node) => [node.id, node])),
+    [focus]
+  )
+  const toggle = (
+    <OwnersToggle focus={focus} shown={showOwners} onShown={onShowOwners} />
+  )
+  return {
+    holders: (
+      <Own
+        focus={focus}
+        day={day}
+        empty={Effect.runSync(isEmpty(focus))}
+        nodes={nodes}
+        onSelect={onSelect}
+      />
+    ),
+    custodians: <Custodians custodians={focus.custodians} focus={focus.kind} />,
+    "off list": (
+      <OffList
+        focus={focus}
+        holders={focus.offList}
+        cut={focus.offListCut}
+        shown={showOffList}
+        onShown={onShowOffList}
+      />
+    ),
+    owners: (
+      <>
+        <Owners
+          section={focus.owners}
+          notes={focus.ownerNotes}
+          nodes={nodes}
+          toggle={toggle}
+        />
+        <Reported focus={focus} nodes={nodes} toggle={toggle} />
+      </>
+    ),
+  } satisfies Record<Tab, ReactNode>
+}
+
+// A stock's or holder's figures: its bands' tiles and the day they are
+// valued at.
+function Figures({
+  focus,
+  day,
+}: {
+  focus: FocusView & { readonly kind: "stock" | "holder" }
+  day: WibDate | undefined
+}) {
+  const valued = focus.bands.some(({ value }) => value !== undefined)
+  return (
+    <div className="flex flex-col gap-2">
+      <BandTiles bands={focus.bands} focus={focus.kind} />
+      {day !== undefined && valued && (
+        // Decision: a stake is valued at the as-of day's close, and no other
+        // (apps/dashboard/docs/adr/0149-a-stake-is-valued-at-the-as-of-days-close-and-no-other.md)
+        <p className="text-[12px] text-muted-foreground">
+          {`Values are at the close of ${Effect.runSync(dayDateLabel(day))}.`}
+        </p>
+      )}
+    </div>
+  )
+}
+
+// The focus's overview: what it is, its figures and holder moves, then its
+// holdings, custodians, Off list and owners, in tabs, or side by side on a
+// wide screen.
+function Overview(props: OverviewProps) {
+  const { focus, day, month, heading, beside, columns, onSelect } = props
+  const [tab, setTab] = useState<Tab>("holders")
+  const wide = useMedia(WIDE_SCREEN) === true && beside
+  const panes = usePanes(props)
+  const own = focus.kind !== "custodian" && !Effect.runSync(isEmpty(focus))
+  return (
+    <>
+      <Heading focus={focus} heading={heading} />
+      {day !== undefined && month === undefined && (
+        <p role="note" className="text-[13px] text-muted-foreground">
+          {`No above-1% report is parsed on or before ${Effect.runSync(dayDateLabel(day))}, so the map shows the 5% band only.`}
+        </p>
+      )}
+      {own && <Figures focus={focus} day={day} />}
+      <div className={cn("flex flex-col gap-5", columns)}>
+        {own && (
+          <HolderMoves
+            moves={focus.moves}
+            focus={focus.kind}
+            onSelect={onSelect}
+          />
+        )}
+        <OverviewTabs
+          focus={focus}
+          panes={panes}
+          tab={tab}
+          onTab={setTab}
+          wide={wide}
+        />
+      </div>
+    </>
+  )
+}
+
+// The panel's sections side by side on a wide screen (wide.ts): two columns
+// from 2400 px, three from 3600, in rem as Tailwind orders them after its own
+// breakpoints only then. Below, one column.
+const COLUMNS =
+  "min-[150rem]:grid min-[150rem]:grid-cols-2 min-[150rem]:items-start min-[150rem]:gap-x-10 min-[225rem]:grid-cols-3"
 
 const TABLE =
   "w-full text-[13px] [&_td]:px-2 [&_td]:py-1.5 [&_td]:align-top [&_th]:px-2 [&_th]:py-1.5 [&_th]:align-top [&_tr]:border-b [&_tr]:border-border"
@@ -525,132 +662,6 @@ function CustodianRow({ custodian }: { custodian: MapCustodian }) {
       <td className="num text-right">{custodian.holders}</td>
       <td className="num text-right whitespace-nowrap">
         {Effect.runSync(lotsOfShares(custodian.shares))}
-      </td>
-    </tr>
-  )
-}
-
-// What the hop beyond lists, by focus: its holders' other stocks, or its
-// stocks' other holders, each row the first-hop holding it hangs off and
-// the far end.
-const BEYOND = {
-  stock: {
-    title: "Its holders' other stocks",
-    columns: ["Holder", "Stock", "Move", "% of listed"],
-  },
-  holder: {
-    title: "Its stocks' other holders",
-    columns: ["Stock", "Holder", "Move", "% of listed"],
-  },
-} as const
-
-// The hop beyond the first, so every node the map draws has a row: each
-// end a link refocusing the map on it. On the widest screens, in two tables
-// side by side, the second going on from the first (wide.ts).
-function Beyond({
-  holdings,
-  focus,
-}: {
-  holdings: ReadonlyArray<MapHolder>
-  focus: "stock" | "holder"
-}) {
-  const halves = useMedia(WIDEST) === true ? 2 : 1
-  if (holdings.length === 0) return null
-  const { title, columns } = BEYOND[focus]
-  const each = Math.ceil(holdings.length / halves)
-  const parts = Array.from({ length: halves }, (_, at) =>
-    holdings.slice(at * each, (at + 1) * each)
-  ).filter((part) => part.length > 0)
-  return (
-    <section
-      aria-labelledby="beyond"
-      className="flex flex-col gap-2 min-[275rem]:col-span-2"
-    >
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h3 id="beyond" className="text-[15px] font-semibold">
-          {title}
-        </h3>
-        <p className="text-[13px] text-muted-foreground">
-          A hop beyond the bands
-        </p>
-      </div>
-      <div className="grid grid-cols-1 items-start gap-x-8 min-[275rem]:grid-cols-2">
-        {parts.map((part, at) => (
-          <div key={at} className="overflow-x-auto">
-            <table
-              aria-label={at === 0 ? title : `${title}, continued`}
-              className={cn(
-                TABLE,
-                "min-[275rem]:[&_td]:py-1 min-[275rem]:[&_th]:py-1"
-              )}
-            >
-              <Head columns={columns} />
-              <tbody>
-                {/* Decision: a page renders a list of stored rows through BoundedRows
-                    (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md) */}
-                <BoundedRows rows={part}>
-                  {(holding) => (
-                    <BeyondRow
-                      key={`${holding.code} ${holding.holder}`}
-                      holding={holding}
-                      focus={focus}
-                    />
-                  )}
-                </BoundedRows>
-              </tbody>
-            </table>
-          </div>
-        ))}
-      </div>
-    </section>
-  )
-}
-
-// A holding of the hop beyond: its far end's row, its near end's link its own.
-function BeyondRow({
-  holding,
-  focus,
-}: {
-  holding: MapHolder
-  focus: "stock" | "holder"
-}) {
-  const ends = {
-    holder: Effect.runSync(nodeId("holder", holding.holder)),
-    stock: Effect.runSync(nodeId("stock", holding.code)),
-  }
-  const points = usePoints(focus === "stock" ? ends.stock : ends.holder)
-  const holderCell = (
-    <RefocusLink to={{ holder: holding.holder }} points={ends.holder}>
-      {holding.name}
-    </RefocusLink>
-  )
-  const stockCell = (
-    <>
-      <RefocusLink to={{ stock: holding.code }} points={ends.stock}>
-        {holding.code}
-      </RefocusLink>
-      {/* One line from 4400 px, where the hop beyond is two tables (wide.ts). */}
-      <div
-        title={holding.issuerName}
-        className="mt-0.5 text-[12px] font-normal text-muted-foreground min-[275rem]:max-w-40 min-[275rem]:truncate"
-      >
-        {holding.issuerName ?? "Issuer unknown"}
-      </div>
-    </>
-  )
-  return (
-    <tr {...points} className={ROW}>
-      <th scope="row" className="text-left font-medium">
-        {focus === "stock" ? holderCell : stockCell}
-      </th>
-      <td className="text-left font-medium">
-        {focus === "stock" ? stockCell : holderCell}
-      </td>
-      <td className="text-left">
-        <ShownMoveCell holder={holding} />
-      </td>
-      <td className="num text-right whitespace-nowrap">
-        {Effect.runSync(percentOf(holding.percentageHundredths))}
       </td>
     </tr>
   )

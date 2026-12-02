@@ -8,6 +8,9 @@
 // are one tab stop, and share one tooltip.
 // Decision: ui-sdk's Canvas behaviours draw Investor Harbor as one SVG
 // (apps/dashboard/docs/adr/0144-ui-sdk-canvas-draws-investor-harbor-as-one-svg.md)
+//
+// Decision: a click on Investor Harbor selects a node, and a refocus is asked for
+// (apps/dashboard/docs/adr/0168-a-click-on-investor-harbor-selects-a-node-and-a-refocus-is-asked-for.md)
 import {
   type CanvasRect,
   createRovingFocus,
@@ -82,8 +85,11 @@ type MapCanvasOptions = {
   fitOn?: ReadonlyArray<unknown>
   // The nodes' one tooltip.
   tooltip?: TooltipController<string>
-  // A node clicked, or pressed from the keyboard: whether it did anything.
-  onActivate?: (id: string) => boolean
+  // A node clicked, or pressed from the keyboard, or none for a click on
+  // empty map.
+  onSelect?: (id: string | null) => void
+  // A node double-clicked.
+  onRefocus?: (id: string) => void
   // The active node, as it changes.
   onActive?: (id: string | null) => void
 }
@@ -106,6 +112,8 @@ type Picture = {
   readonly layout: Layout
   // The node a search picked.
   readonly searched: string | undefined
+  // The node selected.
+  readonly selected?: string | undefined
 }
 
 // A picture as drawn now, on its way from the one before: its nodes by id,
@@ -222,7 +230,8 @@ export const mapCanvas = definePrimitive({
     scene: "value",
     fitOn: "value",
     tooltip: "value",
-    onActivate: "callback",
+    onSelect: "callback",
+    onRefocus: "callback",
     onActive: "callback",
   },
   live: ["viewport", "goal", "active"],
@@ -422,16 +431,31 @@ export const mapCanvas = definePrimitive({
       Effect.runSync(paintLinks(parts, scene, frame))
       Effect.runSync(paintNodes(parts, scene.nodes, frame))
       const ring = Effect.runSync(
-        ringed(frame.emphasis, context.store.get().active)
+        ringed(frame.emphasis.active, context.store.get().active)
       )
       Effect.runSync(paintRing(parts, byId.get(ring ?? ""), frame))
+      const selection = Effect.runSync(
+        ringed(frame.emphasis.selected, drawn.selected)
+      )
+      Effect.runSync(
+        paintRing(parts, byId.get(selection ?? ""), frame, "selected")
+      )
     }
-    // Emphasises the active node and the searched one.
+    // The node `aria-current` was last written on.
+    let current: string | undefined
+    // Emphasises the active node, the searched one and the selected one, and
+    // names the selected one to a screen reader.
     const emphasise = () => {
       if (drawn === undefined) return
       const { active } = context.store.get()
-      const { scene, searched } = drawn
-      Effect.runSync(emphasis.aim(scene, { active, searched }))
+      const { scene, searched, selected, parts } = drawn
+      Effect.runSync(emphasis.aim(scene, { active, searched, selected }))
+      const now = selected !== undefined && drawn.byId.has(selected)
+      if (current !== undefined && current !== selected)
+        parts.nodes.get(current)?.removeAttribute("aria-current")
+      current = now ? selected : undefined
+      if (current !== undefined)
+        parts.nodes.get(current)?.setAttribute("aria-current", "true")
     }
 
     // Whether the last press was a finger's.
@@ -506,6 +530,18 @@ export const mapCanvas = definePrimitive({
     // The topmost dot under the pointer alone, as a press on empty map drags
     // the map, however near a node.
     const under = (x: number, y: number) => pick(x, y, 0)
+    // The node a click is on: a screen reader's is on a node, at no point on
+    // the page.
+    const clicked = (event: MouseEvent) => {
+      const on =
+        event.detail === 0 && event.target instanceof Element
+          ? event.target.closest<SVGElement>("[data-node]")?.dataset["node"]
+          : undefined
+      return on ?? pick(event.clientX, event.clientY)
+    }
+    // Whether the last click ended a drag, so the double-click it makes is
+    // none.
+    let swallowed = false
 
     // Where the pointer last was, to pick again as the map moves under it; not
     // as a morph's nodes glide, which only pass under it. A node dragged stays
@@ -649,7 +685,11 @@ export const mapCanvas = definePrimitive({
         const { active } = context.store.get()
         const told = drawn?.byId.get(active ?? "")?.text
         if (drawn?.scene === picture.scene)
-          drawn = { ...drawn, searched: picture.searched }
+          drawn = {
+            ...drawn,
+            searched: picture.searched,
+            selected: picture.selected,
+          }
         else morphTo(picture, map)
         if (drawn === undefined) return
         letGo(drawn)
@@ -707,7 +747,7 @@ export const mapCanvas = definePrimitive({
         if (event.ctrlKey || event.metaKey || event.altKey) return false
         if (event.key !== "Enter" && event.key !== " ") return false
         event.preventDefault()
-        if (!event.repeat) context.options().onActivate?.(id)
+        if (!event.repeat) context.options().onSelect?.(id)
         return true
       },
       hover(event: PointerEvent) {
@@ -768,22 +808,26 @@ export const mapCanvas = definePrimitive({
         pointer = undefined
         hover()
       },
+      // Selects the node clicked, or none on empty map; a finger's tap shows
+      // its node's tooltip too, which no hover does.
       click(event: MouseEvent) {
-        if (gesture.click(event)) return
-        if (drawn === undefined) return
-        // A screen reader's click is on a node, at no point on the page.
-        const on =
-          event.detail === 0 && event.target instanceof Element
-            ? event.target.closest<SVGElement>("[data-node]")?.dataset["node"]
-            : undefined
-        const id = on ?? pick(event.clientX, event.clientY)
-        if (id === null || context.options().onActivate?.(id)) return
-        if (on !== undefined || !touched) return
+        swallowed = gesture.click(event)
+        if (swallowed || drawn === undefined) return
+        const id = clicked(event)
+        context.options().onSelect?.(id)
+        if (id === null || event.detail === 0 || !touched) return
         // The press closed the tooltip, though its node may have stayed the
         // active one.
         tapped = id
         activate()
         show()
+      },
+      // Refocuses on the node double-clicked, unless its second click ended
+      // a drag.
+      dblclick(event: MouseEvent) {
+        if (swallowed || drawn === undefined) return
+        const id = clicked(event)
+        if (id !== null) context.options().onRefocus?.(id)
       },
     }
   },
@@ -800,6 +844,7 @@ export const mapCanvas = definePrimitive({
         },
         pointerleave: (_event, { api }) => api.pointerleave(),
         keydown: (event, { api }) => api.keydown(event),
+        dblclick: (event, { api }) => api.dblclick(event),
       },
       // In the capture phase: a move before the viewport hears it, so the
       // one that starts a drag pans by it too; and the click that ends a

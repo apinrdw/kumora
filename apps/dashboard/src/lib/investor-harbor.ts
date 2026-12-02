@@ -25,6 +25,7 @@ import {
   type Stocks,
   valueOf,
 } from "./investor-harbor-graph"
+import { nodeId } from "./investor-harbor-ids"
 import { ownerNotes } from "./investor-harbor-owner-notes"
 import { type OwnerSection, ownerSection } from "./investor-harbor-owners"
 import { reportedOf, type ReportedStock } from "./investor-harbor-reported"
@@ -44,7 +45,24 @@ export interface BandHolder extends MapHolder {
   readonly stocks: number | undefined
   // In rupiah; undefined when its stock has no close (`valueOf`).
   readonly value: number | undefined
+  // Its holder move's shares at the same close, signed; undefined with no
+  // share change or no close.
+  readonly moveValue: number | undefined
 }
+
+// A row of the side panel's holder moves: a band's holding that moved, or
+// one that left its band's list in the band's own period.
+export type HolderMove =
+  | {
+      readonly kind: "holding"
+      readonly node: string
+      readonly holding: BandHolder
+    }
+  | {
+      readonly kind: "off list"
+      readonly node: string
+      readonly left: InvestorHarborOffList
+    }
 
 // One band's section of the side panel.
 export interface BandSection {
@@ -137,6 +155,11 @@ export type FocusView = (
   readonly offList: ReadonlyArray<InvestorHarborOffList>
   // Whether older leavings were left out: the read keeps the newest.
   readonly offListCut: boolean
+  // The band holdings that moved and those that left in their band's
+  // period, the largest change in value first (`holderMovesOf`).
+  readonly moves: ReadonlyArray<HolderMove>
+  // Every above-5% holding's shares at each custodian, as read.
+  readonly accounts: ReadonlyArray<InvestorHarborCustodianLink>
 }
 
 export interface InvestorHarborView {
@@ -188,6 +211,13 @@ const section = Effect.fnUntraced(function* (
         ...(yield* shownOf(link, issuers)),
         stocks: held?.get(link.holder)?.size,
         value: yield* valueOf(link, closes),
+        moveValue:
+          link.move?.shareChange === undefined
+            ? undefined
+            : yield* valueOf(
+                { code: link.code, shares: link.move.shareChange },
+                closes
+              ),
       })
   holders.sort(
     (a, b) =>
@@ -324,6 +354,38 @@ const bookOf = (
     }
   })
 
+// What changed of a stock's or holder's bands: each holding with a holder
+// move or a crossing of 5%, and each the focus left in its band's own period,
+// its trading day or its month, so not one that left before. The largest
+// change in value first, those with none after it by name.
+const holderMovesOf = Effect.fnUntraced(function* (
+  kind: "stock" | "holder",
+  bands: ReadonlyArray<BandSection>,
+  offList: ReadonlyArray<InvestorHarborOffList>
+) {
+  const end = kind === "stock" ? "holder" : "stock"
+  const keyOf = ({ holder, code }: { holder: HolderKey; code: StockCode }) =>
+    nodeId(end, end === "holder" ? holder : code)
+  const moves: Array<HolderMove> = []
+  for (const { holders } of bands)
+    for (const holding of holders)
+      if (holding.shownMove !== "unchanged")
+        moves.push({ kind: "holding", node: yield* keyOf(holding), holding })
+  const periods = new Map(bands.map(({ band, date }) => [band, date]))
+  for (const left of offList)
+    if (periods.get(left.band) === left.since)
+      moves.push({ kind: "off list", node: yield* keyOf(left), left })
+  const size = (move: HolderMove) =>
+    move.kind === "holding" && move.holding.moveValue !== undefined
+      ? Math.abs(move.holding.moveValue)
+      : -1
+  const name = (move: HolderMove) =>
+    move.kind === "holding" ? move.holding.name : move.left.name
+  return moves.sort(
+    (a, b) => size(b) - size(a) || name(a).localeCompare(name(b))
+  )
+})
+
 // The focus as the page names it.
 const focusOf = Effect.fnUntraced(function* (
   read: InvestorHarborRead,
@@ -452,6 +514,11 @@ export const investorHarborView = Effect.fnUntraced(function* (
       legend: yield* legendOf(graph),
       offList: earlier,
       offListCut: read.offListCut,
+      moves:
+        focus.kind === "custodian"
+          ? []
+          : yield* holderMovesOf(focus.kind, bands, earlier),
+      accounts: read.custodians,
     },
     mostHeld: read.mostHeld,
   }

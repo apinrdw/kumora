@@ -28,16 +28,19 @@ export interface Emphasis {
   // From 0 to 1, as the active node, hovered or focused, and the searched.
   readonly active: ReadonlyMap<string, number>
   readonly searched: ReadonlyMap<string, number>
-  // From 0 to 1, as the satellites round either, or round what either
+  // From 0 to 1, as the node selected is ringed.
+  readonly selected: ReadonlyMap<string, number>
+  // From 0 to 1, as the satellites round any of them, or round what it
   // circles, are shown: those drawn only on demand appear (map-paint.ts).
   readonly revealed: ReadonlyMap<string, number>
 }
 
-// What is emphasised: the node hovered, else focused from the keyboard, and
-// the one a search picked.
+// What is emphasised: the node hovered, else focused from the keyboard, the
+// one a search picked, and the one selected.
 export interface Picked {
   readonly active: string | null
   readonly searched: string | undefined
+  readonly selected?: string | undefined
 }
 
 const NONE: ReadonlyMap<string, number> = new Map()
@@ -46,6 +49,7 @@ export const REST: Emphasis = {
   links: NONE,
   active: NONE,
   searched: NONE,
+  selected: NONE,
   revealed: NONE,
 }
 
@@ -83,26 +87,28 @@ const linksOf = (scene: Scene, lead: string) =>
   })
 
 // The emphasis of `scene` once eased. The active node leads the searched one,
-// which is never lowered.
+// which leads the selected one; neither of those is lowered.
 export const emphasisOf = Effect.fnUntraced(function* (
   scene: Scene,
-  { active, searched }: Picked
+  { active, searched, selected }: Picked
 ) {
   const ids = scene.nodes.map(({ id }) => id)
   const on = ids.find((id) => id === active)
   const found = ids.find((id) => id === searched)
-  const lead = on ?? found
+  const chosen = ids.find((id) => id === selected)
+  const lead = on ?? found ?? chosen
   if (lead === undefined) return REST
   const { links, ends } = yield* linksOf(scene, lead)
   const lowered = ids.filter(
-    (id) => id !== lead && id !== found && !ends.has(id)
+    (id) => id !== lead && id !== found && id !== chosen && !ends.has(id)
   )
   return {
     nodes: new Map([[lead, 1], ...lowered.map((id) => [id, -1] as const)]),
     links,
     active: on === undefined ? NONE : new Map([[on, 1]]),
     searched: found === undefined ? NONE : new Map([[found, 1]]),
-    revealed: yield* revealedOf(scene, [on, found]),
+    selected: chosen === undefined ? NONE : new Map([[chosen, 1]]),
+    revealed: yield* revealedOf(scene, [on, found, chosen]),
   } satisfies Emphasis as Emphasis
 })
 
@@ -132,6 +138,7 @@ export const blend = Effect.fnUntraced(function* (
     links: yield* blendMap(from.links, to.links, done),
     active: yield* blendMap(from.active, to.active, done),
     searched: yield* blendMap(from.searched, to.searched, done),
+    selected: yield* blendMap(from.selected, to.selected, done),
     revealed: yield* blendMap(from.revealed, to.revealed, done),
   } satisfies Emphasis as Emphasis
 })
@@ -150,7 +157,8 @@ export const makeEmphasis = Effect.fnUntraced(function* (loop: FrameLoop) {
       if (
         aimed?.scene === scene &&
         aimed.active === picked.active &&
-        aimed.searched === picked.searched
+        aimed.searched === picked.searched &&
+        aimed.selected === picked.selected
       )
         return
       aimed = { scene, ...picked }
@@ -170,10 +178,14 @@ export const makeEmphasis = Effect.fnUntraced(function* (loop: FrameLoop) {
   }
 })
 
-// The node the ring is round: the active, else the one it is fading out from.
-export const ringed = ({ active }: Emphasis, on: string | null) =>
+// The node a ring is round: the active or selected one, else the one it is
+// fading out from, by `active`, its weights.
+export const ringed = (
+  active: ReadonlyMap<string, number>,
+  on: string | null | undefined
+) =>
   Effect.sync(() => {
-    if (on !== null) return on
+    if (on !== null && on !== undefined) return on
     let last: string | undefined
     for (const [id, value] of active)
       if (value > (active.get(last ?? "") ?? 0)) last = id

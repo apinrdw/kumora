@@ -398,6 +398,16 @@ function World({ scene }: { scene: Scene }) {
             stroke="var(--accent-primary)"
             strokeWidth={2}
           />
+          {/* Teal too, outside it: the node selected, its details in the
+              side panel. */}
+          <circle
+            data-selection=""
+            aria-hidden
+            className="pointer-events-none"
+            fill="none"
+            stroke="var(--accent-primary)"
+            strokeWidth={2.5}
+          />
         </>
       ),
     },

@@ -26,7 +26,7 @@ import { dayDateLabel, monthLabel } from "@/lib/stock-page-display"
 import { dotOf } from "./map-scene"
 import { crossingText, ShownMoveChip } from "./move-chip"
 import { usePoints } from "./pointing"
-import { RefocusLink } from "./refocus-link"
+import { SelectButton } from "./select-button"
 import { BAND_SWATCH, Swatch } from "./swatch"
 
 type FocusKind = "stock" | "holder"
@@ -67,7 +67,18 @@ const figuresOf = Effect.fnUntraced(function* (
   }
 })
 
-// Each 5% and 1% band's figures.
+// The bands' values summed, at the as-of day's close.
+// Decision: a stake is valued at the as-of day's close, and no other
+// (apps/dashboard/docs/adr/0149-a-stake-is-valued-at-the-as-of-days-close-and-no-other.md)
+const heldValueOf = (bands: ReadonlyArray<BandSection>) =>
+  Effect.sync(() => {
+    const values = bands.flatMap(({ value }) => value?.sum ?? [])
+    return values.length === 0
+      ? undefined
+      : values.reduce((sum, value) => sum + value, 0)
+  })
+
+// Each 5% and 1% band's figures, with its period, then the value held.
 export function BandTiles({
   bands,
   focus,
@@ -75,22 +86,41 @@ export function BandTiles({
   bands: ReadonlyArray<BandSection>
   focus: FocusKind
 }) {
+  const held = Effect.runSync(heldValueOf(bands))
   return (
     <dl className="grid auto-cols-fr grid-flow-col divide-x divide-border rounded-md border border-border bg-background">
       {bands.map((section) => {
-        const { band } = section
+        const { band, date } = section
         const { figure, counted } = Effect.runSync(figuresOf(section, focus))
+        const period =
+          date === undefined
+            ? ""
+            : ` · ${Effect.runSync(periodLabel(band, date))}`
         return (
-          <div key={band} className="px-3.5 py-2.5">
-            <dt className="flex items-center gap-2 text-[13px] text-muted-foreground">
+          <div key={band} className="min-w-0 px-3.5 py-2.5">
+            <dt className="flex items-center gap-2 text-[13px] whitespace-nowrap text-muted-foreground">
               <Swatch dot={BAND_SWATCH[focus][band]} />
               {BAND_TITLE[band]}
             </dt>
             <dd className="num text-[20px] leading-7 font-bold">{figure}</dd>
-            <dd className="text-[13px] text-muted-foreground">{counted}</dd>
+            <dd className="text-[12px] text-muted-foreground">
+              {counted}
+              {period}
+            </dd>
           </div>
         )
       })}
+      <div className="min-w-0 px-3.5 py-2.5">
+        <dt className="text-[13px] whitespace-nowrap text-muted-foreground">
+          Value held
+        </dt>
+        <dd className="num text-[20px] leading-7 font-bold">
+          {held === undefined ? "—" : Effect.runSync(rupiah(held))}
+        </dd>
+        <dd className="text-[12px] text-muted-foreground">
+          {held === undefined ? "No close that day" : "At the day's close"}
+        </dd>
+      </div>
     </dl>
   )
 }
@@ -100,12 +130,14 @@ export function Band({
   day,
   focus,
   nodes,
+  onSelect,
 }: {
   band: BandSection
   day: WibDate | undefined
   focus: FocusKind
   // The map's, by id.
   nodes: ReadonlyMap<string, MapNode>
+  onSelect: (id: string) => void
 }) {
   const id = `band-${band === "5%" ? "5" : "1"}`
   return (
@@ -137,6 +169,7 @@ export function Band({
                 day={day}
                 focus={focus}
                 nodes={nodes}
+                onSelect={onSelect}
               />
             )}
           </BoundedRows>
@@ -206,20 +239,31 @@ const CUT = "min-w-0 wrap-anywhere not-pointer-coarse:@min-[26rem]:truncate"
 const LINE =
   "flex flex-wrap items-baseline gap-x-2 not-pointer-coarse:@min-[26rem]:flex-nowrap"
 
-function RungName({ holder, focus }: { holder: BandHolder; focus: FocusKind }) {
+function RungName({
+  holder,
+  focus,
+  node,
+  onSelect,
+}: {
+  holder: BandHolder
+  focus: FocusKind
+  node: string
+  onSelect: (id: string) => void
+}) {
   return focus === "stock" ? (
-    <RefocusLink
-      to={{ holder: holder.holder }}
+    <SelectButton
+      node={node}
+      onSelect={onSelect}
       className={cn(CUT, "font-semibold")}
       cut
     >
       {holder.name}
-    </RefocusLink>
+    </SelectButton>
   ) : (
     <>
-      <RefocusLink to={{ stock: holder.code }} className="font-semibold">
+      <SelectButton node={node} onSelect={onSelect} className="font-semibold">
         {holder.code}
-      </RefocusLink>
+      </SelectButton>
       <span data-cut className={CUT}>
         {holder.issuerName ?? "Issuer unknown"}
       </span>
@@ -234,11 +278,13 @@ function Rung({
   day,
   focus,
   nodes,
+  onSelect,
 }: {
   holder: BandHolder
   day: WibDate | undefined
   focus: FocusKind
   nodes: ReadonlyMap<string, MapNode>
+  onSelect: (id: string) => void
 }) {
   const id = Effect.runSync(
     focus === "stock"
@@ -270,7 +316,12 @@ function Rung({
       />
       <div className="min-w-0">
         <div className={cn(LINE, "leading-5")}>
-          <RungName holder={holder} focus={focus} />
+          <RungName
+            holder={holder}
+            focus={focus}
+            node={id}
+            onSelect={onSelect}
+          />
           <ShownMoveChip move={holder.shownMove} />
           {absent !== undefined && (
             <span className="text-warning shrink-0 text-[11px] font-semibold whitespace-nowrap">
