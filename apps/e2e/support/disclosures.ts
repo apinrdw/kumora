@@ -1,19 +1,44 @@
 // Seeds disclosure runs and the disclosure index into the Test stage's
 // ArchiveDb, as a start and its run's steps would write them.
+import { readFileSync } from "node:fs"
+
+import { WibDate } from "@workspace/relay"
+import { Duration, Effect } from "effect"
+
+import {
+  disclosureDayOf,
+  FIRST_DISCLOSURE_DAY,
+  recentFromOn,
+  UNAVAILABLE_AFTER,
+} from "../../dashboard/src/server/disclosures/disclosure-day.ts"
+import {
+  attachmentKey,
+  DisclosureKey,
+  versionKey,
+} from "../../dashboard/src/server/disclosures/key.ts"
+import { REGISTER_REPORT_TITLE } from "../../dashboard/src/server/disclosures/register-report-title.ts"
 import type { DisclosureRunResult } from "../../dashboard/src/server/disclosures/run-result.ts"
-import { writeTo } from "./local-d1"
+import { putObject } from "./archive-bucket"
+import { replaceTables, writeTo } from "./local-d1"
 import { seedRunRow } from "./runs"
 
 /** A disclosure run's result, as its ArchiveDb row holds it. */
 export type SeededDisclosureRun = typeof DisclosureRunResult.Encoded
 
 /**
- * Writes the run's row and leaves the last run alone, so it can run beside
- * the specs that make their own run the last.
+ * Writes the run's row and leaves the last run alone, so the status stays
+ * what the test that seeded the last run made it.
  */
 export async function seedDisclosureRun(run: SeededDisclosureRun) {
   seedRunRow("disclosure", "archive", run, { latest: false })
 }
+
+// Where the archive keeps the Indonesian version of `disclosure`, and its
+// attachment at `path`.
+const versionObject = (disclosure: string) =>
+  Effect.runSync(versionKey(DisclosureKey.make(disclosure), "id"))
+const attachmentObject = (disclosure: string, path: string) =>
+  Effect.runSync(attachmentKey(DisclosureKey.make(disclosure), path))
 
 /**
  * A disclosure day as a run leaves it, listed after it ended: complete or
@@ -41,7 +66,7 @@ export function seedDisclosureDay(
     db.prepare(
       "INSERT OR REPLACE INTO disclosure_version " +
         "(disclosure_key, language, day, object_key, stored_at) VALUES (?, 'id', ?, ?, ?)"
-    ).run(key, day, `disclosures/${encodeURIComponent(key)}/id.json`, at)
+    ).run(key, day, versionObject(key), at)
     for (let n = 0; n < stored + waiting; n++) {
       const path = `/StaticData/e2e/${n}.pdf`
       db.prepare(
@@ -51,7 +76,7 @@ export function seedDisclosureDay(
         key,
         path,
         day,
-        `disclosures/${encodeURIComponent(key)}/files${path}`,
+        attachmentObject(key, path),
         n < stored ? at : null,
         n < stored ? 1000 : null
       )
@@ -59,18 +84,65 @@ export function seedDisclosureDay(
   })
 }
 
+/** Empties the disclosure index and the disclosure runs. */
+export function emptyDisclosures() {
+  replaceTables(
+    "ArchiveDb",
+    ["disclosure_attachment", "disclosure_version", "disclosure_day"],
+    (db) => {
+      db.prepare("DELETE FROM run WHERE archive = 'disclosure'").run()
+    }
+  )
+}
+
+/**
+ * The whole history as a backfill leaves it once done: every day from IDX's
+ * first to `today` listed, the older ones complete, and a disclosure of the
+ * first.
+ */
+export function seedDisclosureHistory(today: string) {
+  const first = FIRST_DISCLOSURE_DAY
+  const recentFrom = Effect.runSync(recentFromOn(WibDate.make(today)))
+  const key = `${first.replaceAll("-", "")}090000-E2E/0`
+  writeTo("ArchiveDb", (db) => {
+    db.prepare(
+      "WITH RECURSIVE days(day) AS (SELECT ? UNION ALL " +
+        "SELECT date(day, '+1 day') FROM days WHERE day < ?) " +
+        "INSERT OR REPLACE INTO disclosure_day (day, listed_at, complete_at) " +
+        "SELECT day, day || 'T20:00:00.000Z', " +
+        "CASE WHEN day < ? THEN day || 'T20:00:00.000Z' END FROM days"
+    ).run(first, today, recentFrom)
+    db.prepare(
+      "INSERT OR REPLACE INTO disclosure_version " +
+        "(disclosure_key, language, day, object_key, stored_at) VALUES (?, 'id', ?, ?, ?)"
+    ).run(key, first, versionObject(key), `${first}T20:00:00.000Z`)
+  })
+}
+
+/** Records that the waiting attachments of `day` failed to download since
+ * `firstFailedAt`. */
+export function seedFailedDownloads(day: string, firstFailedAt: string) {
+  writeTo("ArchiveDb", (db) => {
+    db.prepare(
+      "UPDATE disclosure_attachment SET first_failed_at = ?, " +
+        "last_error = 'IDX answered 404' " +
+        "WHERE day = ? AND stored_at IS NULL AND unavailable_at IS NULL"
+    ).run(firstFailedAt, day)
+  })
+}
+
 /**
  * An attachment of `disclosure` a run recorded unavailable at
- * `unavailableAt`, a week after its first failure.
+ * `unavailableAt`, UNAVAILABLE_AFTER its first failure.
  */
 export function seedUnavailableAttachment(
   disclosure: string,
   path: string,
   unavailableAt: string
 ) {
-  const day = `${disclosure.slice(0, 4)}-${disclosure.slice(4, 6)}-${disclosure.slice(6, 8)}`
+  const day = Effect.runSync(disclosureDayOf(DisclosureKey.make(disclosure)))
   const firstFailedAt = new Date(
-    Date.parse(unavailableAt) - 7 * 86_400_000
+    Date.parse(unavailableAt) - Duration.toMillis(UNAVAILABLE_AFTER)
   ).toISOString()
   writeTo("ArchiveDb", (db) => {
     db.prepare(
@@ -81,14 +153,72 @@ export function seedUnavailableAttachment(
       disclosure,
       path,
       day,
-      `disclosures/${encodeURIComponent(disclosure)}/files${path}`,
+      attachmentObject(disclosure, path),
       firstFailedAt,
       unavailableAt
     )
   })
 }
 
+/**
+ * The attachment's object in the disclosure bucket, as a try that wrote it
+ * and failed to index it leaves it: the next try stores it without asking
+ * IDX.
+ */
+export async function seedAttachmentObject(disclosure: string, path: string) {
+  await putObject(
+    "DisclosureArchiveBucket",
+    attachmentObject(disclosure, path),
+    "%PDF-1.4 e2e",
+    "application/pdf"
+  )
+}
+
 /** Writes the run's row as the last run. */
 export async function seedLatestDisclosureRun(run: SeededDisclosureRun) {
   seedRunRow("disclosure", "archive", run, { latest: true })
+}
+
+/**
+ * One of the dashboard's trimmed register reports
+ * (apps/dashboard/tests/server/register-reports/fixtures/), `emas-2026-10`.
+ */
+export const registerReportFixture = (name: string) =>
+  new Uint8Array(
+    readFileSync(
+      new URL(
+        `../../dashboard/tests/server/register-reports/fixtures/${name}.pdf`,
+        import.meta.url
+      )
+    )
+  )
+
+/**
+ * Archives `stock`'s register report as a disclosure run would: its PDF, then
+ * the disclosure published at `stamp` (YYYYMMDDHHmmss, WIB), whose main
+ * attachment it is. A parse run reads it.
+ */
+export async function seedRegisterReport(
+  stock: string,
+  stamp: string,
+  pdf: Uint8Array<ArrayBuffer>
+) {
+  const key = `${stamp}-E2E/LBRE/${stock}`
+  const day = Effect.runSync(disclosureDayOf(DisclosureKey.make(key)))
+  const at = `${day}T20:00:00.000Z`
+  const path = `/StaticData/e2e/${stock.toLowerCase()}-${stamp}.pdf`
+  const file = attachmentObject(key, path)
+  await putObject("DisclosureArchiveBucket", file, pdf, "application/pdf")
+  writeTo("ArchiveDb", (db) => {
+    db.prepare(
+      "INSERT OR REPLACE INTO disclosure_version (disclosure_key, language, " +
+        "day, object_key, stored_at, stock_code, title, form_id, fields) " +
+        "VALUES (?, 'id', ?, ?, ?, ?, ?, '10000', 'read')"
+    ).run(key, day, versionObject(key), at, stock, REGISTER_REPORT_TITLE)
+    db.prepare(
+      "INSERT OR REPLACE INTO disclosure_attachment (disclosure_key, path, " +
+        "day, object_key, stored_at, bytes, is_main) " +
+        "VALUES (?, ?, ?, ?, ?, ?, 1)"
+    ).run(key, path, day, file, at, pdf.length)
+  })
 }

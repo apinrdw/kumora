@@ -1,5 +1,5 @@
-// The shareholding archive's day log: its archive runs and parse runs, each
-// result worded from the counts its run recorded.
+// The shareholding archive's day log: its archive runs, parse runs and profile
+// snapshot runs, each result worded from the counts its run recorded.
 import { wibDateAt } from "@workspace/relay"
 import { DateTime, Effect } from "effect"
 
@@ -18,30 +18,49 @@ const NAME = {
   "parse-investor-type": "Investor-type parse run",
   "parse-above-1": "Above-1% parse run",
   "parse-above-5": "Above-5% parse run",
+  "profile-snapshot": "Profile snapshot run",
 } as const satisfies Record<LoggedRun["kind"], string>
 
 const SCHEDULED_NAME = {
   archive: NAME.archive,
   parse: "Parse runs, all four",
+  "profile-snapshot": NAME["profile-snapshot"],
 } as const satisfies Record<ScheduledRuns["job"], string>
 
-// What a run did, as phrases of its counts above 0: none of a run that did
-// nothing.
-const did = Effect.fnUntraced(function* (run: LoggedRun) {
-  if (run.kind === "archive") {
-    const stored = [
-      ...(run.reportsAdded > 0
-        ? [yield* count(run.reportsAdded, "report", "reports")]
-        : []),
-      ...(run.newVersions > 0
-        ? [yield* count(run.newVersions, "new version", "new versions")]
-        : []),
-    ].join(" and ")
-    return [
-      ...(stored === "" ? [] : [`stored ${stored}`]),
-      ...(run.notStoredCount > 0 ? [`${run.notStoredCount} not stored`] : []),
-    ]
-  }
+type Logged<Kind extends LoggedRun["kind"]> = Extract<
+  LoggedRun,
+  { readonly kind: Kind }
+>
+
+const archiveDid = Effect.fnUntraced(function* (run: Logged<"archive">) {
+  const stored = [
+    ...(run.reportsAdded > 0
+      ? [yield* count(run.reportsAdded, "report", "reports")]
+      : []),
+    ...(run.newVersions > 0
+      ? [yield* count(run.newVersions, "new version", "new versions")]
+      : []),
+  ].join(" and ")
+  return [
+    ...(stored === "" ? [] : [`stored ${stored}`]),
+    ...(run.notStoredCount > 0 ? [`${run.notStoredCount} not stored`] : []),
+  ]
+})
+
+const snapshotDid = Effect.fnUntraced(function* (
+  run: Logged<"profile-snapshot">
+) {
+  const changed = yield* count(run.changed, "company", "companies")
+  return [
+    ...(run.changed > 0 ? [`${changed} changed`] : []),
+    ...(run.failureCount > 0 ? [`${run.failureCount} not read`] : []),
+    ...(run.keptCount > 0 ? [`${run.keptCount} with a list kept`] : []),
+  ]
+})
+
+const parseDid = Effect.fnUntraced(function* (
+  run: Exclude<LoggedRun, Logged<"archive" | "profile-snapshot">>
+) {
   const unit = PARSED_UNIT[PARSED_KIND[run.kind]]
   const parsed = yield* count(run.monthsParsed, unit, `${unit}s`)
   return [
@@ -51,6 +70,19 @@ const did = Effect.fnUntraced(function* (run: LoggedRun) {
       : []),
   ]
 })
+
+// What a run did, as phrases of its counts above 0: none of a run that did
+// nothing.
+const did = (run: LoggedRun): Effect.Effect<ReadonlyArray<string>> => {
+  switch (run.kind) {
+    case "archive":
+      return archiveDid(run)
+    case "profile-snapshot":
+      return snapshotDid(run)
+    default:
+      return parseDid(run)
+  }
+}
 
 const logRun = Effect.fnUntraced(function* (run: LoggedRun) {
   return yield* dayLogRun(run, NAME[run.kind], yield* did(run))

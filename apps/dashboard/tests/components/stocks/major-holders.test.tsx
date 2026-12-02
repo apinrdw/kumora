@@ -394,10 +394,12 @@ describe("Major holders", () => {
     expect(table()).toBeNull()
   })
 
-  test("links to the stock's Holder map", async () => {
+  test("links to the stock's Investor Harbor", async () => {
     await render({})
-    const link = container.querySelector('a[aria-label="Holder map of AADI"]')
-    expect(link?.textContent).toBe("Holder map")
-    expect(link?.getAttribute("href")).toBe("/holder-map?stock=AADI")
+    const link = container.querySelector(
+      'a[aria-label="Investor Harbor of AADI"]'
+    )
+    expect(link?.textContent).toBe("Investor Harbor")
+    expect(link?.getAttribute("href")).toBe("/investor-harbor?stock=AADI")
   })
 })

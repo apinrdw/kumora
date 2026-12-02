@@ -9,6 +9,7 @@ import {
   disclosureBucketR2,
   disclosureWorkflowBinding,
 } from "@/server/disclosures/bindings"
+import { registerReportParseWorkflowBinding } from "@/server/register-reports/bindings"
 
 import { disclosureArchivePage, runDisclosuresNow } from "./disclosures.ts"
 
@@ -16,7 +17,8 @@ const services = Layer.mergeAll(
   Auth.layer,
   archiveDbD1,
   disclosureBucketR2,
-  disclosureWorkflowBinding
+  disclosureWorkflowBinding,
+  registerReportParseWorkflowBinding
 )
 
 export const disclosureArchiveFn = createServerFn({ method: "GET" }).handler(

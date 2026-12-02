@@ -409,6 +409,10 @@ _Avoid_: Announcement, pengumuman, filing, news
 The Indonesian or the English text of a disclosure, with the attachments IDX lists for that language. A disclosure may have only one of the two for a while.
 _Avoid_: Translation, listing, edition
 
+**Register report**:
+A disclosure a company files each month of who holds its securities, which IDX titles "Laporan Bulanan Registrasi Pemegang Efek" (LBRE), or a correction of one, a disclosure of its own. It reports one month, its **period**, and from April 2026 on ends in a table of the company's ultimate beneficial owners. One filed under another title is a register report when its file is headed as one.
+_Avoid_: LBRE in text, monthly report; report, which is a file of the shareholding or KSEI archive
+
 **Disclosure archive**:
 Every disclosure the dashboard has kept, both versions and every attachment of each. Nothing in it is ever overwritten or removed. It is separate from the shareholding and KSEI archives.
 _Avoid_: Announcement archive, IDX archive
@@ -418,12 +422,42 @@ One pass that compares IDX's Keterbukaan Informasi list with the disclosure arch
 _Avoid_: Archive run, which is the shareholding archive's; backfill run; sync, scrape
 
 **Disclosure day**:
-The disclosures IDX published on one Jakarta date. A day more than 7 days old is **complete** once every disclosure, version and attachment IDX listed for it is stored or unavailable; runs never list it again.
+The disclosures IDX published on one Jakarta date. A day older than the recent days is **complete** once every disclosure, version and attachment IDX listed for it is stored or unavailable; runs never list it again.
 _Avoid_: Complete, which is a day's broker codes; covered day
 
+**Recent day**:
+Today's disclosure day and each of the 6 before it. Every run lists them again, so a recent day is never complete and is not incomplete either.
+_Avoid_: Open day, incomplete (which an older day is)
+
 **Unavailable attachment**:
-An attachment IDX lists that no run could download for 7 days. It is recorded as such and no longer retried.
+An attachment IDX lists that no run could download for 7 days. It is recorded as such and no run tries it again; an admin can, and once stored it is unavailable no more.
 _Avoid_: Missing file, dead link
+
+**Stuck**:
+Said of an attachment that could not be downloaded or stored, or of an older disclosure day that could not be listed, for 24 hours while runs still retry it. Only failed downloads make an attachment unavailable; one the dashboard's own storage refuses stays stuck.
+_Avoid_: Failing (which may be minutes old), late
+
+**Backfill**:
+The disclosure days older than the recent ones that aren't complete yet, back to IDX's first. It is done when none is left.
+_Avoid_: Backlog, history sync
+
+**Disclosure status**:
+What the disclosure archive as a whole asks of an admin. **Nothing archived**: it holds no disclosure yet, so it asks for its first run. **Current**: the recent days have nothing waiting, the backfill is done and the last finished run did not fail. **Waiting**: the next runs are expected to settle what is left: attachments waiting in the recent days, backfill days left, or a last finished run that failed and needs no attention yet. **Needs attention**: no run has read IDX's lists for an hour (off Production, the last finished run failed), something is stuck, an attachment became unavailable in the last 7 days, the last finished run skipped a listing entry, the last finished register-report parse run failed or was partial, or a scheduled one was missed. Nothing archived outranks the others, and needs attention outranks waiting; a run in progress changes nothing.
+_Avoid_: Archive status, which is the shareholding archive's; health
+
+**Run log**:
+The disclosure runs and the register-report parse runs by WIB day, newest first: the disclosure archive's day log, under the name its page gives it. It differs from a day log in what it shows first and what it folds. It shows the recent days, and the rest of the 30 once asked. Today starts open and every earlier day closed; a closed day still shows its runs that are not complete, except a partial run that only spent its budget. An open day, today too, folds its runs that stored or parsed nothing and are complete or only spent their budget. Its Not complete filter leaves out the partial runs that only spent their budget, and it lists no run the schedule is still to start.
+_Avoid_: Day log, which is the shareholding and KSEI archives'; recent runs, history
+
+### Profile snapshots
+
+**Profile snapshot**:
+The dashboard's dated copy of what IDX's profile of a listed company showed: its directors, commissioners, shareholders and subsidiaries, each list a version with the dates the dashboard first and last saw it, and the company's listing. IDX dates none of it. It holds no contact details, and nothing is drawn from it.
+_Avoid_: Company profile, which is IDX's page; board history, since a change is seen up to a week late
+
+**Profile snapshot run**:
+One pass that reads IDX's profile of every listed code and stores each list that changed. The schedule starts one a week, an admin can start one, and one is in progress at a time. It ends **complete**, **partial** (a company couldn't be read, or a list that had rows came back empty, and each keeps its last copy) or **failed** (IDX refused a request, 10 companies failed in a row, or a step failed).
+_Avoid_: Archive run, which stores reports; sector run; crawl, scrape
 
 ### KSEI
 
@@ -472,15 +506,15 @@ What the KSEI archive as a whole asks of an admin. **Current**: no report is lat
 _Avoid_: Archive status, which is the shareholding archive's; health
 
 **Run**:
-One pass of an archive (an archive run, a KSEI archive run or a disclosure run) or one parse run (a classification parse run, an investor-type parse run, an above-1% parse run, an above-5% parse run or a KSEI parse run). What they share (a run id, its outcome, one run of each in progress at a time) is said of a run. Every run is recorded in ArchiveDb, and starting one claims it there: of two starts of one kind at once, one starts the run and the other is refused.
+One pass of an archive (an archive run, a KSEI archive run or a disclosure run) or one parse run (a classification parse run, an investor-type parse run, an above-1% parse run, an above-5% parse run, a register-report parse run or a KSEI parse run), or one profile snapshot run. What they share (a run id, its outcome, one run of each in progress at a time) is said of a run. Every run is recorded in ArchiveDb, and starting one claims it there: of two starts of one kind at once, one starts the run and the other is refused.
 _Avoid_: Archive run for both, which is IDX's; job, which a run is one execution of
 
 **Job**:
-What runs, on a schedule or when an admin starts it, such as the archive run, a kind's parse run or the sector run. A run is one execution of it.
+What runs, on a schedule or when an admin starts it, such as the archive run, a kind's parse run, the profile snapshot run or the sector run. A run is one execution of it.
 _Avoid_: Run for the job itself, task
 
 **Day log**:
-The runs of one archive and its parse runs over the past 30 days, by WIB day, newest first. Today shows in full, with the runs the schedule is still to start on Production. An earlier day folds its **quiet runs**, which were complete and recorded no count above 0. The KSEI archive's also folds quiet days next to each other, whose runs are all quiet, to one line. Opening a run shows its whole record.
+The runs of the shareholding or the KSEI archive, its parse runs and, for the shareholding archive, its profile snapshot runs over the past 30 days, by WIB day, newest first. Today shows in full, with the runs the schedule is still to start on Production. An earlier day folds its **quiet runs**, which were complete and recorded no count above 0. The KSEI archive's also folds quiet days next to each other, whose runs are all quiet, to one line. Opening a run shows its whole record. The disclosure archive's is its **run log**, which shows and folds otherwise.
 _Avoid_: Recent runs (an archive run's alone), history
 
 ### Holdings
@@ -533,6 +567,14 @@ _Avoid_: Archive run; holder parse run
 The same pass for holders-above-5% reports, parsed into above-5% holders, one trading day per report rather than one month, on its own schedule and in its own progress. It ends **complete**, **partial** or **failed** as a classification parse run does.
 _Avoid_: Daily parse run; archive run
 
+**Register-report parse run**:
+One pass that reads each register report in the disclosure archive that the parser's version hasn't read, newest first, into its ultimate beneficial owners. The schedule starts one each day with the other parse runs, and an admin can start one when none is in progress. A report that can't be read fails alone, keeps its earlier rows and is read again only by a new parser version. It ends **complete**, **partial** (some reports failed, or their stores couldn't be reached) or **failed**.
+_Avoid_: Disclosure run, which stores disclosures; LBRE run
+
+**Register-report coverage**:
+For each period, the companies whose register report is **parsed**, **failed** or **missing**. Of a company's several reports of a period, the last published counts. Missing is a stock in the period's investor-classification report with no register report read, whether it wasn't filed, isn't archived or waits for a run, and isn't known until that report is parsed. A failed report whose period couldn't be read counts in the month before its publish day's.
+_Avoid_: Parse coverage, which is of a kind's archived months
+
 **KSEI parse run**:
 One pass that parses each Securities holdings report in the KSEI archive whose newest version, or the parser's version, hasn't been parsed into KSEI holdings, from November 2018 on. The schedule starts one each day, an hour after the KSEI archive run, and an admin can start one when no KSEI parse run is in progress. A report that doesn't read exactly as expected is rejected whole and keeps the month's earlier holdings. It ends **complete**, **partial** (some months could not be parsed and wait for the next run) or **failed**.
 _Avoid_: KSEI archive run, which stores reports; import, sync
@@ -573,28 +615,28 @@ _Avoid_: Shareholder list, top holders, ≥5% holders (Holder size's band)
 The stock page's panel that lists a stock's above-5% holders for one trading day, each against the trading day before, with every securities account each holds through, the stock's listed shares split among them, and the holder moves of each over the last 20 trading days. Every earlier above-5% holder of the stock stays listed below them as Off list since the day it left.
 _Avoid_: Block holders, ≥5% holders (Holder size's band), Major holders
 
-**Holder moves**:
+**Investor Tides**:
 The page that lists, across every stock, the holders that moved in one period: above-5% holders against the trading day before (Daily), or ≥1% holders against the month before (Monthly). Each daily holder move names the brokers it went through.
-_Avoid_: 5% holders page, block-holder feed
+_Avoid_: Holder moves (the page's former name; holder moves are its rows' changes), 5% holders page, block-holder feed
 
 **Holder move**:
 A holder's change against the period before: New, Up, Down, Transfer or Off list. An unchanged holder has none.
 _Avoid_: Move (that is how a hot day turns cold), exit, entry
 
-**Holder map**:
-The page that draws, around one stock, one holder or one custodian, who holds what: the stock's holders and each holder's other stocks, the holder's stocks and their other holders, or the above-5% holders holding through the custodian, with the custodians of above-5% holders' securities accounts. Nominee and custody names are drawn like any holder, every stock included. It is drawn as of one trading day: the 5%-and-above band is that day's above-5% holders, and the 1%-to-5% band is the ≥1% holders under 5% of the newest above-1% month on or before it that are not already an above-5% holder of the stock; a ≥1% holder at 5% or more with no above-5% holder of its name that day stays in the 1%-to-5% band, marked. A holder that crossed 5% between the bands' periods moves Up into 5% or Down out of 5%, never Off list and New. Each other holding's holder move is against its own report's period before, and an above-5% holder of several blocks on either trading day moves as one holder: New, Up, Down or Transfer judged on its blocks and accounts summed on both days. The focus's earlier holders show faded as Off list. A repeat block listed under a name of another key is drawn, searched and focused as the holder it repeats. A custodian is one custodian across stocks by its broker code, or, without one, by its name matched as a holder's is. The map draws and filters one with a broker code as a Broker, and any other as a Custodian bank: "bank" covers every custodian without a code, as the report doesn't tell a bank from another. The side panel calls both Custodian, with the code of a Broker. Across stocks, and across the two reports, a holder is one holder when its name matches as a ≥1% holder's does, so two unrelated investors of one name show as one. A stake's value is its shares at its stock's close on the as-of day, from that built day's candle: of the 1%-to-5% band, a ≥1% holder's shares of the month at that day's close too. With no candle that day it has no value.
-_Avoid_: Investor map, ownership graph, network
+**Investor Harbor**:
+The page that draws, around one stock, one holder or one custodian, who holds what: the stock's holders and each holder's other stocks, the holder's stocks and their other holders, or the above-5% holders holding through the custodian, with the custodians of above-5% holders' securities accounts. Nominee and custody names are drawn like any holder, every stock included. It is drawn as of one trading day: the 5%-and-above band is that day's above-5% holders, and the 1%-to-5% band is the ≥1% holders under 5% of the newest above-1% month on or before it that are not already an above-5% holder of the stock; a ≥1% holder at 5% or more with no above-5% holder of its name that day stays in the 1%-to-5% band, marked. A holder that crossed 5% between the bands' periods moves Up into 5% or Down out of 5%, never Off list and New. Each other holding's holder move is against its own report's period before, and an above-5% holder of several blocks on either trading day moves as one holder: New, Up, Down or Transfer judged on its blocks and accounts summed on both days. The focus's earlier holders show faded as Off list. Around a stock it draws the ultimate beneficial owners of the stock's register report as of the day, the newest period's published by then, the last published of that period: a holder that is one is marked, and any other is a node of its own, neither a holder nor in a band. A toggle hides those nodes, the marks and their links, and the stocks drawn only for them, never the side panel's list. Their links, to the stock or to the holder they hold through, are no stake, and where the report's figure isn't the band's the side panel shows both. It lists the report's rows that name no single person, which the map doesn't draw, and says when there is no report by the day, its table is empty, or the newest couldn't be read. Around a holder it draws the stocks whose register report names them an ultimate beneficial owner too, apart from the stocks they hold, and around a stock its owners' other reported stocks, each by that stock's own report as of the day. A person who holds nothing has a map as an ultimate beneficial owner, which that toggle leaves whole. A one-word name is an ultimate beneficial owner within one stock alone. A repeat block listed under a name of another key is drawn, searched and focused as the holder it repeats. A custodian is one custodian across stocks by its broker code, or, without one, by its name matched as a holder's is. The map draws and filters one with a broker code as a Broker, and any other as a Custodian bank: "bank" covers every custodian without a code, as the report doesn't tell a bank from another. The side panel calls both Custodian, with the code of a Broker. Across stocks, and across the two reports, a holder is one holder when its name matches as a ≥1% holder's does, so two unrelated investors of one name show as one. A stake's value is its shares at its stock's close on the as-of day, from that built day's candle: of the 1%-to-5% band, a ≥1% holder's shares of the month at that day's close too. With no candle that day it has no value.
+_Avoid_: Holder map (its former name), investor map, ownership graph, network
 
 **Transfer**:
 The holder move of an above-5% holder whose total shares are unchanged against the trading day before while shares left some of its securities accounts for accounts at a different broker or custodian: the same owner, held through someone else. It names the brokers the shares went from and to, and how many moved. Shares moved between accounts at one broker or custodian are no Transfer. A holder whose total changed is Up or Down, whatever moved between its accounts. Never Monthly: the above-1% report has no accounts.
 _Avoid_: Shift, re-custody, Up or Down (the total did not change)
 
 **Through**:
-The broker codes of the securities accounts an above-5% holder moved through: those whose shares changed. One held at a bank or other custodian that is not an exchange member has no broker code and shows as Custodian, on the Holder map as a Custodian bank.
+The broker codes of the securities accounts an above-5% holder moved through: those whose shares changed. One held at a bank or other custodian that is not an exchange member has no broker code and shows as Custodian, on Investor Harbor as a Custodian bank.
 _Avoid_: Broker of record
 
 **≥1% holder**:
-One investor IDX lists as holding at least 1% of a stock's listed shares, scrip included, as of an above-1% report's data date. The report names each holder, sometimes on several rows; rows whose names match once case, punctuation, legal forms, titles and word order are ignored count as one holder, summed. A holder that leaves the list and later returns under a matching name is the same holder. A holder can still appear under an unrelated name from one month to the next, so a few look like one leaving and another arriving.
+One investor IDX lists as holding at least 1% of a stock's listed shares, scrip included, as of an above-1% report's data date. The report names each holder, sometimes on several rows; rows whose names match once case, punctuation, legal forms, titles, degrees and word order are ignored count as one holder, summed. A holder that leaves the list and later returns under a matching name is the same holder. A holder can still appear under an unrelated name from one month to the next, so a few look like one leaving and another arriving.
 _Avoid_: Major holder, shareholder, ≥5% holder (scripless, of shares outstanding)
 
 **Off list**:
@@ -602,7 +644,7 @@ A ≥1% holder listed in the month before and not in this one: it sold out or fe
 _Avoid_: Exited, sold
 
 **Above-5% holder**:
-One investor IDX lists on a trading day's above-5% report as holding at least 5% of a stock's listed shares in scripless form, with the securities accounts its holding sits in. The report can leave an account out, so a holder's shares can be more than its listed securities accounts'. Until 19 Nov 2026 the report could list one investor once per name variant, each with the same accounts; the stock page shows those as one holder. From one trading day to the next a holder is the same when its name matches as a ≥1% holder's does, or when one name leaves and another arrives in the same stock with the same shares or a securities account in common. A holder that returns to the list under a matching name is the same holder. The stock page and Holder moves never match it to a ≥1% holder; the Holder map does, by name.
+One investor IDX lists on a trading day's above-5% report as holding at least 5% of a stock's listed shares in scripless form, with the securities accounts its holding sits in. The report can leave an account out, so a holder's shares can be more than its listed securities accounts'. Until 19 Nov 2026 the report could list one investor once per name variant, each with the same accounts; the stock page shows those as one holder. From one trading day to the next a holder is the same when its name matches as a ≥1% holder's does, or when one name leaves and another arrives in the same stock with the same shares or a securities account in common. A holder that returns to the list under a matching name is the same holder. The stock page and Investor Tides never match it to a ≥1% holder; Investor Harbor does, by name.
 _Avoid_: ≥5% holder (Holder size's band, grouped by investor type), daily ≥5% holder, major holder
 
 **Securities account**:
@@ -610,8 +652,12 @@ An account an above-5% holder's shares sit in: a custodian and an account name, 
 _Avoid_: Account (that is a person's identity on the dashboard), sub-account
 
 **Controller**:
-A ≥1% holder IDX marks as a listed company's controller, or as an affiliate of the controller, from the company's own monthly report for the month before. Marked from Oct 2026 on.
-_Avoid_: Owner, insider, majority holder
+A ≥1% holder IDX marks as a listed company's controller, or as an affiliate of the controller, from the company's own monthly report for the month before. Marked from Oct 2026 on. It is a mark on a holder, and Investor Harbor doesn't draw it: a person a register report names is a Ultimate beneficial owner, who may hold nothing.
+_Avoid_: Ultimate beneficial owner, owner, insider, majority holder
+
+**Ultimate beneficial owner**:
+An individual controller a company names in its register report's table, with the holder it holds the stock through when it doesn't hold it directly. It is what the company itself reports, never a holding: an indirect row's percentage is the holder's it goes through. A row may name no single person, such as the public, a family, the state or a company. Every public text says "ultimate beneficial owner"; Investor Harbor's side panel also names the report it is from by its month and publish day.
+_Avoid_: Reported beneficial owner, Beneficial owner, Controller, which is IDX's mark on a ≥1% holder; ultimate owner, UBO, holder
 
 **Holding composition**:
 The stock page's chart of the stock's KSEI holdings, one column per month from its first period end to its last, with a month KSEI has no data for marked: local against foreign, or one origin's KSEI investor types. Every share is of the whole origin, even with some types hidden. Its local/foreign split can differ from Shareholders composition's, which is IDX's.

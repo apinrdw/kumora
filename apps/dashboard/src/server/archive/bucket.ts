@@ -85,9 +85,14 @@ export class ArchiveBucket extends Context.Service<
       options: PutOptions
     ) => Effect.Effect<void, BucketError>
     // Writes `body` as it streams in, holding PUT_PART_BYTES of it at most,
-    // whatever its size, and answers how many bytes it wrote. A body that
-    // fails, or a write that does, leaves no object at `key`.
-    readonly putStream: <E>(
+    // whatever its size, unless `key` holds an object, which it never
+    // replaces: the bucket checks and writes in one step, so of any writers
+    // of one key the first's object stays. Answers the bytes of the object
+    // `key` then holds: `body`'s, or those of the object that was there. A
+    // body that fails, or a write that does, writes nothing at `key`.
+    // Decision: a stored disclosure version or attachment is never fetched again
+    // (apps/dashboard/docs/adr/0137-a-stored-disclosure-is-never-fetched-again.md)
+    readonly putStreamIfAbsent: <E>(
       key: string,
       body: Stream.Stream<Uint8Array, E>,
       options: PutOptions
@@ -95,11 +100,22 @@ export class ArchiveBucket extends Context.Service<
   }
 >()("dashboard/archive/ArchiveBucket") {}
 
-// The bytes of a body putStream holds at once: a body up to this size is
-// one put; a longer one a multipart upload of parts this size, the last
-// shorter. R2 takes parts of 5 MiB to 5 GiB, all but the last the same
-// size, and 10,000 parts at most: up to ~78 GiB an object.
+// The bytes of a body putStreamIfAbsent holds at once: a body up to this
+// size is one put; a longer one a multipart upload of parts this size, the
+// last shorter. R2 takes parts of 5 MiB to 5 GiB, all but the last the same
+// size, and one put of up to 5 GiB, which is the longest body
+// putStreamIfAbsent writes (STAGING_PREFIX).
 export const PUT_PART_BYTES = 8 * 1024 * 1024
+
+// Where putStreamIfAbsent keeps a body over one part until one put copies
+// it to its key, at `staging/<a random id>`. R2 checks that a key is empty
+// only in a put, never when it completes a multipart upload, and a put takes
+// a body as it streams in only at a known length, which an object the bucket
+// holds has. The staged object is deleted once copied or refused; a Worker
+// cut off in between leaves it, and nothing reads it.
+// Decision: a stored disclosure version or attachment is never fetched again
+// (apps/dashboard/docs/adr/0137-a-stored-disclosure-is-never-fetched-again.md)
+export const STAGING_PREFIX = "staging/"
 
 // Fills parts of `partBytes` from `body` as it streams in, and hands each
 // full one but the last to `part`, numbered from 1, before reading on.

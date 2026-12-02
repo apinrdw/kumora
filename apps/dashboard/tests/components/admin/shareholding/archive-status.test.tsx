@@ -58,6 +58,9 @@ describe("Waiting", () => {
     expect((await waits({ inProgress: ["archive"] })).text).toBe(
       "Waiting An archive run is in progress."
     )
+    expect((await waits({ inProgress: ["profile-snapshot"] })).text).toBe(
+      "Waiting A profile snapshot run is in progress."
+    )
     expect((await waits({ inProgress: ["archive", "above-1"] })).text).toBe(
       "Waiting An archive run and a parse run of Holders above 1% are in progress."
     )

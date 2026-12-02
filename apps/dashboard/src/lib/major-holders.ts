@@ -248,9 +248,9 @@ export const majorHoldersOn = Effect.fnUntraced(function* (
 
 // The report each calendar month shows, oldest first: its newest that
 // holds the stock, since one month can hold two reports; or, of a month
-// with none that does, its newest, not `held`. Holder moves' read shows a
+// with none that does, its newest, not `held`. Investor Tides' read shows a
 // month's newest report (the monthly `periods` in
-// server/holdings/holder-moves.ts), and a stock with a line there is in it,
+// server/holdings/investor-tides.ts), and a stock with a line there is in it,
 // so a line's link opens the report it came from.
 //
 // Decision: a calendar month with two reports shows its newest that holds the stock

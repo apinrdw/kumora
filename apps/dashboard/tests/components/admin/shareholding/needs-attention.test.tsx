@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { StockCode } from "@workspace/relay"
 import { act, useState } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
@@ -10,6 +11,7 @@ import {
 } from "@/components/admin/shareholding/sector-run"
 import { RunId } from "@/server/archive/run"
 import type { ParseRunResult } from "@/server/holdings/parse-run-result"
+import type { ProfileSnapshotResult } from "@/server/profile-snapshots/run-result"
 import type { Attention } from "@/server/shareholding/archive-status"
 import type { LoggedRun } from "@/server/shareholding/logged-runs"
 import type { ArchiveRunResult } from "@/server/shareholding/run-result"
@@ -34,6 +36,9 @@ vi.mock("@/server/admin/shareholding.functions", () => ({
   parseAbove5NowFn: start("above-5"),
   parseInvestorTypeNowFn: start("investor-type"),
   parseClassificationNowFn: start("investor-classification"),
+}))
+vi.mock("@/server/admin/profile-snapshots.functions", () => ({
+  runProfileSnapshotNowFn: start("profile-snapshot"),
 }))
 vi.mock("@/server/admin/sectors.functions", () => ({
   runSectorSyncNowFn: () =>
@@ -66,6 +71,19 @@ const PARSE_RUN: ParseRunResult = {
   outcome: "partial",
   monthsParsed: 0,
   parseFailures: [],
+  error: null,
+}
+const SNAPSHOT: ProfileSnapshotResult = {
+  id: RunId.make("cron-2026-11-13"),
+  trigger: "cron",
+  startedAt: "2026-11-13T18:05:00.000Z",
+  finishedAt: "2026-11-13T18:22:30.000Z",
+  outcome: "partial",
+  companies: 950,
+  changed: 12,
+  unchanged: 938,
+  failures: [],
+  kept: [],
   error: null,
 }
 
@@ -151,6 +169,15 @@ const parseRun = (
   _tag: "ParseRun",
   kind,
   run: { ...PARSE_RUN, ...run },
+  rerunning,
+})
+
+const snapshotRun = (
+  run: Partial<ProfileSnapshotResult>,
+  rerunning = false
+): Attention => ({
+  _tag: "ProfileSnapshot",
+  run: { ...SNAPSHOT, ...run },
   rerunning,
 })
 
@@ -294,6 +321,137 @@ describe("a parse run's item", () => {
       "1 month could not be parsed. The month keeps its earlier parsed holdings."
     )
     expect(rows("Parse failures")).toEqual(["2026-05-29: No stocks"])
+  })
+})
+
+describe("the profile snapshot run's item", () => {
+  const code = (text: string) => StockCode.make(text)
+
+  test("of a partial run lists each failure's reason with its companies, and each kept list", async () => {
+    await show([
+      snapshotRun({
+        failures: [
+          { code: code("AADI"), message: "IDX answered 500" },
+          { code: code("BBCA"), message: "IDX couldn't be reached" },
+          { code: code("BYAN"), message: "IDX answered 500" },
+        ],
+        kept: [
+          { code: code("EMAS"), lists: ["directors", "subsidiaries"] },
+          { code: code("TLKM"), lists: ["directors"] },
+        ],
+      }),
+    ])
+    expect(title()).toBe("3 companies could not be read")
+    expect(meta()).toBe(
+      "Profile snapshot run, Nov 14, 01:05 WIB. They keep their last copies; the next run reads them again."
+    )
+    expect(rows("Companies not read")).toEqual([
+      "IDX answered 500: AADI, BYAN",
+      "IDX couldn't be reached: BBCA",
+    ])
+    expect(words(item())).toContain(
+      "2 companies had a list come back empty. The last copy, which had rows, is kept."
+    )
+    expect(rows("Lists kept")).toEqual([
+      "Directors: EMAS, TLKM",
+      "Subsidiaries: EMAS",
+    ])
+  })
+
+  test("says it in the singular for one", async () => {
+    await show([
+      snapshotRun({
+        failures: [{ code: code("AADI"), message: "IDX answered 500" }],
+        kept: [{ code: code("EMAS"), lists: ["directors"] }],
+      }),
+    ])
+    expect(title()).toBe("1 company could not be read")
+    expect(meta()).toContain(
+      "It keeps its last copy; the next run reads it again."
+    )
+    expect(words(item())).toContain("1 company had a list come back empty.")
+  })
+
+  test("of a run that only kept lists says so", async () => {
+    await show([
+      snapshotRun({ kept: [{ code: code("EMAS"), lists: ["listing"] }] }),
+    ])
+    expect(title()).toBe("1 company had a list come back empty")
+    expect(meta()).toBe(
+      "Profile snapshot run, Nov 14, 01:05 WIB. The last copy, which had rows, is kept."
+    )
+    expect(rows("Lists kept")).toEqual(["Listing: EMAS"])
+    expect(rows("Companies not read")).toEqual([])
+  })
+
+  test("of a failed run says why it ended, and what it left", async () => {
+    await show([
+      snapshotRun({
+        outcome: "failed",
+        error: "Refused at AADI: IDX answered 403",
+        failures: [{ code: code("AACG"), message: "IDX answered 500" }],
+        kept: [{ code: code("AALI"), lists: ["directors"] }],
+      }),
+    ])
+    expect(title()).toBe("The profile snapshot run failed")
+    expect(meta()).toContain("The next run will try again.")
+    expect(words(item())).toContain("Refused at AADI: IDX answered 403")
+    expect(words(item())).toContain("1 company could not be read.")
+    expect(rows("Companies not read")).toEqual(["IDX answered 500: AACG"])
+    expect(words(item())).toContain("1 company had a list come back empty.")
+    expect(rows("Lists kept")).toEqual(["Directors: AALI"])
+  })
+
+  test("starts a run, and none while one is in progress", async () => {
+    started.length = 0
+    await show([snapshotRun({}), snapshotRun({}, true)])
+    expect(disabled(actions(1)[0])).toBe(true)
+    expect(words(item(1))).toContain("A run is in progress")
+    await press(actions(0)[0])
+    await vi.waitFor(() => expect(started).toEqual(["profile-snapshot"]))
+  })
+
+  test("of a missed run says so, with Run now", async () => {
+    await show([
+      {
+        _tag: "MissedRun",
+        job: "profile-snapshot",
+        at: "2026-11-20T18:05:00.000Z",
+        next: "2026-11-27T18:05:00.000Z",
+      },
+    ])
+    expect(title()).toBe("The scheduled profile snapshot run didn't start")
+    expect(meta()).toBe(
+      "Due Nov 21, 01:05 WIB, and none since. The next is due Nov 28, 01:05 WIB."
+    )
+    expect(words(actions(0)[0])).toBe("Run now Profile snapshots")
+  })
+
+  test("shows every company of the longest lists in few elements", async () => {
+    // MAX_PROFILES (server/sectors/sync.ts), which this browser test can't
+    // import.
+    const codes = Array.from({ length: 5_000 }, (_, i) =>
+      code(
+        [17576, 676, 26, 1]
+          .map((place) =>
+            String.fromCharCode(65 + (Math.floor(i / place) % 26))
+          )
+          .join("")
+      )
+    )
+    const last = codes.at(-1) ?? ""
+    await show([
+      snapshotRun({
+        failures: codes.map((of) => ({
+          code: of,
+          message: "IDX answered 500",
+        })),
+        kept: codes.map((of) => ({ code: of, lists: ["directors"] })),
+      }),
+    ])
+    expect(item().querySelectorAll("li")).toHaveLength(2)
+    expect(words(item())?.split(last)).toHaveLength(3)
+    expect(words(item())).toContain("and 4,950 more")
   })
 })
 
@@ -462,7 +620,7 @@ describe("a missed run's item", () => {
 
   test("says no more that a run started once it ends, as the day log says", async () => {
     const run = (
-      kind: Exclude<LoggedRun["kind"], "archive">,
+      kind: Exclude<LoggedRun["kind"], "archive" | "profile-snapshot">,
       id: string,
       outcome: LoggedRun["outcome"]
     ): LoggedRun => ({

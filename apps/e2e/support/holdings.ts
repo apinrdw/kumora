@@ -226,8 +226,8 @@ const ABOVE_1_TABLES = [
 ]
 
 /**
- * Replaces every parsed above-1% month with `months`, and drops Holder
- * moves' lines derived from the months before, which the next above-1%
+ * Replaces every parsed above-1% month with `months`, and drops Investor
+ * Tides' lines derived from the months before, which the next above-1%
  * parse run derives again.
  */
 export function seedAbove1Months(months: SeededAbove1Months) {
@@ -312,7 +312,7 @@ const ABOVE_5_TABLES = [
 ]
 
 /**
- * Replaces every parsed above-5% day with `days`, and drops Holder moves'
+ * Replaces every parsed above-5% day with `days`, and drops Investor Tides'
  * lines derived from the days before, which the next above-5% parse run
  * derives again.
  */
@@ -424,5 +424,33 @@ export function seedSpecialBoard(codes: ReadonlyArray<string>) {
       "INSERT OR REPLACE INTO special_board VALUES (?, 'X', '2026-11-18T16:00:00.000Z')"
     )
     for (const code of codes) row.run(code)
+  })
+}
+
+/**
+ * What a register-report parse run's read of each stock's report of a period
+ * left: parsed, or failed with its reason.
+ */
+export function seedRegisterReportReads(
+  reads: ReadonlyArray<{
+    readonly stock: string
+    readonly period: string
+    readonly failure: string | null
+  }>
+) {
+  writeTo("HoldingsDb", (db) => {
+    const read = db.prepare(
+      "INSERT OR REPLACE INTO register_report_read (disclosure_key, day, " +
+        "stock_code, outcome, period, message, parser_version, read_at) " +
+        "VALUES (?, '2026-11-10', ?, ?, ?, ?, 1, '2026-11-10T14:00:00.000Z')"
+    )
+    for (const { stock, period, failure } of reads)
+      read.run(
+        `20261110090000-E2E/${period}/${stock}`,
+        stock,
+        failure === null ? "parsed" : "failed",
+        period,
+        failure
+      )
   })
 }

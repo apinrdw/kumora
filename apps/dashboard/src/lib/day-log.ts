@@ -33,7 +33,7 @@ const nothing = Effect.fnUntraced(function* (run: RunOfLog) {
   if (run.outcome === "running") return "In progress"
   if (run.finishedAt === null) return "Ended without recording its result"
   if (run.outcome === "complete") return "Nothing new"
-  return run.kind === "archive" ? "Nothing stored" : "Nothing parsed"
+  return run.kind.startsWith("parse-") ? "Nothing parsed" : "Nothing stored"
 })
 
 /** `run` as a day log shows it, its counts above 0 as phrases in `did`. */
@@ -92,7 +92,7 @@ const matches = (run: DayLogRun, filter: DayLogFilter) => {
     case "archive":
       return Effect.succeed(run.kind === "archive")
     case "parse":
-      return Effect.succeed(run.kind !== "archive")
+      return Effect.succeed(run.kind.startsWith("parse-"))
     case "not-complete":
       return Effect.succeed(run.outcome !== "complete")
   }

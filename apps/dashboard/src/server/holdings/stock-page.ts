@@ -10,6 +10,8 @@ import {
   Controller,
   KSEI_TYPES,
   KseiType,
+  monthAfter,
+  monthOf,
   Origin,
   SplitOrigin,
 } from "@/domain/holdings"
@@ -546,16 +548,6 @@ const holderSize = (
   holdingRows: ReadonlyArray<HolderSizeHoldingRow>
 ) => Effect.forEach(monthRows, (row) => holderSizeMonth(row, holdingRows))
 
-/** `2026-12` → `2027-01` */
-const nextMonth = (month: string) =>
-  Effect.sync(() => {
-    const year = Number(month.slice(0, 4))
-    const index = Number(month.slice(5, 7))
-    return index === 12
-      ? `${year + 1}-01`
-      : `${year}-${String(index + 1).padStart(2, "0")}`
-  })
-
 const kseiSeries = Effect.fnUntraced(function* (
   monthRows: ReadonlyArray<typeof SeriesMonthRow.Type>,
   holdingRows: ReadonlyArray<typeof SeriesHoldingRow.Type>
@@ -578,11 +570,15 @@ const kseiSeries = Effect.fnUntraced(function* (
     const held = byMonth.get(period_end.slice(0, 7))
     if (held !== undefined) held[origin][investor_type] = shares
   }
-  const first = monthRows.at(0)?.period_end.slice(0, 7)
-  const last = monthRows.at(-1)?.period_end.slice(0, 7)
+  const [first, last] = [monthRows.at(0), monthRows.at(-1)]
   if (first === undefined || last === undefined) return []
+  const until = yield* monthOf(last.period_end)
   const months: Array<SeriesMonth> = []
-  for (let month = first; month <= last; month = yield* nextMonth(month))
+  for (
+    let month = yield* monthOf(first.period_end);
+    month <= until;
+    month = yield* monthAfter(month)
+  )
     months.push({ month, holdings: byMonth.get(month) })
   return months
 })

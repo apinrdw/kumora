@@ -375,10 +375,12 @@ describe("Daily holders", () => {
     expect(table()).toBeNull()
   })
 
-  test("links to the stock's Holder map, not the day's", async () => {
+  test("links to the stock's Investor Harbor, not the day's", async () => {
     await render({ day: "2026-11-18" })
-    const link = container.querySelector('a[aria-label="Holder map of ENRG"]')
-    expect(link?.textContent).toBe("Holder map")
-    expect(link?.getAttribute("href")).toBe("/holder-map?stock=ENRG")
+    const link = container.querySelector(
+      'a[aria-label="Investor Harbor of ENRG"]'
+    )
+    expect(link?.textContent).toBe("Investor Harbor")
+    expect(link?.getAttribute("href")).toBe("/investor-harbor?stock=ENRG")
   })
 })

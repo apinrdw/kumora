@@ -1,7 +1,11 @@
 import { test as setup } from "../support/test"
 
 import { ADMIN } from "../support/accounts"
-import { parseNow, seedHoldingsFixtures } from "../support/parsed-holdings"
+import {
+  parseNow,
+  seedHoldingsFixtures,
+  seedRegisterReportFixtures,
+} from "../support/parsed-holdings"
 
 // Serial: the above-5% days resolve against the investor-type reports, and one
 // parse run per test, since three in one overran the 30 s test timeout under an
@@ -20,5 +24,10 @@ setup.describe.serial("Parsed holdings", () => {
 
   setup("parses the archived above-1% months", async ({ page }) => {
     await parseNow(page, "above-1%")
+  })
+
+  setup("parses the archived register reports", async ({ page }) => {
+    await seedRegisterReportFixtures()
+    await parseNow(page, "register-report", "Partial")
   })
 })

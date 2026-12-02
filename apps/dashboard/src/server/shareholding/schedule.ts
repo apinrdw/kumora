@@ -4,6 +4,7 @@ import type { WibDate } from "@workspace/relay"
 import { DateTime, Effect } from "effect"
 
 import { nextRunOf, runsLeftToday } from "../archive/schedule.ts"
+import { PROFILE_SNAPSHOT_CRON } from "../profile-snapshots/schedule.ts"
 
 // The archive cron (UTC). alchemy.run.ts sets it on Production only.
 export const ARCHIVE_CRON = "0 6,13 * * *"
@@ -31,9 +32,10 @@ export const PARSE_CRON = "0 14 * * *"
 
 export const nextParseRun = (now: Date) => nextRunOf(PARSE_CRON, now)
 
-/** A cron time still to come: an archive run, or a parse run of each kind. */
+/** A cron time still to come: an archive run, a parse run of each kind, or a
+ * profile snapshot run. */
 export interface ScheduledRuns {
-  readonly job: "archive" | "parse"
+  readonly job: "archive" | "parse" | "profile-snapshot"
   // An ISO instant.
   readonly at: string
 }
@@ -48,5 +50,6 @@ export const scheduledLeftToday = Effect.fnUntraced(function* (now: Date) {
   return [
     ...(yield* left("archive", ARCHIVE_CRON)),
     ...(yield* left("parse", PARSE_CRON)),
+    ...(yield* left("profile-snapshot", PROFILE_SNAPSHOT_CRON)),
   ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
 })

@@ -1,4 +1,4 @@
-// Holder moves' Daily derivation over days written straight into a memory
+// Investor Tides' Daily derivation over days written straight into a memory
 // HoldingsDb: a holder's history from before its Trend's days, against the
 // stock page's Daily holders, and the days a parsed day makes stale.
 import { assert, describe, it } from "@effect/vitest"
@@ -7,8 +7,8 @@ import { Effect } from "effect"
 
 import { dailyHolders } from "@/lib/daily-holders"
 import { deriveMoveDay, staleMoveDays } from "@/server/holdings/above-5-moves"
-import { holderMovesView } from "@/lib/holder-moves"
-import { holderMovesRead } from "@/server/holdings/holder-moves"
+import { investorTidesView } from "@/lib/investor-tides"
+import { investorTidesRead } from "@/server/holdings/investor-tides"
 import { stockPage } from "@/server/holdings/stock-page"
 
 import { datesOf } from "./above-5-at-cap.ts"
@@ -46,7 +46,7 @@ const seed = (
   })
 }
 
-describe("Holder moves' Daily derivation", () => {
+describe("Investor Tides' Daily derivation", () => {
   // ALPHA is renamed BETA on the second day (equal shares), BETA buys 10
   // shares a day, leaves on the 21st day, and ALPHA is back on the 24th,
   // whose Trend's days start at the 5th.
@@ -68,7 +68,7 @@ describe("Holder moves' Daily derivation", () => {
         const day = WibDate.make(dates.at(-1) ?? "")
         const trends = yield* Effect.gen(function* () {
           yield* deriveMoveDay(day)
-          const { lines } = yield* holderMovesRead({ kind: "daily", day })
+          const { lines } = yield* investorTidesRead({ kind: "daily", day })
           const panel = yield* dailyHolders(
             (yield* stockPage(CODE, undefined)).dailyHolders,
             day
@@ -144,8 +144,8 @@ describe("Holder moves' Daily derivation", () => {
       }
       const view = yield* Effect.gen(function* () {
         for (const date of dates) yield* deriveMoveDay(WibDate.make(date))
-        return yield* holderMovesView(
-          yield* holderMovesRead({
+        return yield* investorTidesView(
+          yield* investorTidesRead({
             kind: "daily",
             day: WibDate.make(dates[1] ?? ""),
           })

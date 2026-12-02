@@ -2,7 +2,7 @@
 // (server/shareholding/archive-status.ts).
 import { IconFileAnalytics } from "@tabler/icons-react"
 import { Effect } from "effect"
-import { useState } from "react"
+import { Fragment, useState } from "react"
 
 import {
   AttentionError,
@@ -27,6 +27,7 @@ import { KIND_LABEL, PARSED_UNIT } from "@/server/shareholding/kind"
 import { type LoggedRun, PARSED_KIND } from "@/server/shareholding/logged-runs"
 
 import { JOB_START } from "./job-starts"
+import { CompaniesNotRead, ListsKept } from "./profile-snapshot-notes"
 import { type SectorRunNow, SectorRunAction } from "./sector-run"
 
 type Of<Tag extends Attention["_tag"]> = Extract<
@@ -35,6 +36,12 @@ type Of<Tag extends Attention["_tag"]> = Extract<
 >
 
 const NO_ERROR = "No error was recorded."
+
+const STARTED_JOB = {
+  ...KIND_LABEL,
+  archive: "Archive run",
+  "profile-snapshot": "Profile snapshots",
+} as const satisfies Record<RunJob, string>
 
 function ArchiveRunItem({ run, rerunning }: Of<"ArchiveRun">) {
   const { outcome, startedAt, notStored, error } = run
@@ -167,6 +174,81 @@ function ParseRunItem({ kind, run, rerunning }: Of<"ParseRun">) {
   )
 }
 
+// The companies a run couldn't read, then those with a list kept: how many,
+// what follows, and which.
+const snapshotLeft = Effect.fnUntraced(function* ({
+  failures,
+  kept,
+}: Of<"ProfileSnapshot">["run"]) {
+  const notRead = {
+    says: yield* count(
+      failures.length,
+      "company could not be read",
+      "companies could not be read"
+    ),
+    follows:
+      failures.length === 1
+        ? "It keeps its last copy; the next run reads it again."
+        : "They keep their last copies; the next run reads them again.",
+    list: <CompaniesNotRead failures={failures} />,
+  }
+  const emptied = {
+    says: yield* count(
+      kept.length,
+      "company had a list come back empty",
+      "companies had a list come back empty"
+    ),
+    follows: "The last copy, which had rows, is kept.",
+    list: <ListsKept kept={kept} />,
+  }
+  return [
+    ...(failures.length > 0 ? [notRead] : []),
+    ...(kept.length > 0 ? [emptied] : []),
+  ]
+})
+
+// A failed run's item is of its failure, and a partial one's of the first
+// thing it left.
+function ProfileSnapshotItem({ run, rerunning }: Of<"ProfileSnapshot">) {
+  const failed = run.outcome === "failed"
+  const left = Effect.runSync(snapshotLeft(run))
+  const { says, follows } =
+    failed || left[0] === undefined
+      ? {
+          says: `The profile snapshot run ${failed ? "failed" : "was partial"}`,
+          follows: "The next run will try again.",
+        }
+      : left[0]
+  return (
+    <AttentionItem
+      failed={failed}
+      title={says}
+      meta={`Profile snapshot run, ${Effect.runSync(dateTime(run.startedAt))}. ${follows}`}
+      action={
+        <RowRunAction
+          label="Run now"
+          job={STARTED_JOB["profile-snapshot"]}
+          inProgress={rerunning}
+          start={JOB_START["profile-snapshot"]}
+          outlined
+        />
+      }
+    >
+      {failed && <AttentionError>{run.error ?? NO_ERROR}</AttentionError>}
+      {left.map((each) => (
+        <Fragment key={each.says}>
+          {each.says !== says && (
+            <p className="text-secondary-text mt-2 text-[13px] leading-5">
+              {each.says}. {each.follows}
+            </p>
+          )}
+          {each.list}
+        </Fragment>
+      ))}
+    </AttentionItem>
+  )
+}
+
 function SectorsItem({
   run,
   ranAt,
@@ -191,8 +273,17 @@ function SectorsItem({
 // that never started.
 const missedTitle = Effect.fnUntraced(function* (job: ScheduledJob) {
   if (job === "archive") return "The scheduled archive run didn't start"
+  if (job === "profile-snapshot")
+    return "The scheduled profile snapshot run didn't start"
   if (job === "sectors") return "The scheduled sector run wasn't recorded"
   return `${KIND_LABEL[job]}: the scheduled parse run didn't start`
+})
+
+// How a missed run's action is named.
+const missedAction = Effect.fnUntraced(function* (job: RunJob) {
+  if (job === "archive" || job === "profile-snapshot")
+    return { label: "Run now", job: STARTED_JOB[job] }
+  return { label: "Parse now", job: KIND_LABEL[job], icon: IconFileAnalytics }
 })
 
 function MissedRunItem({
@@ -214,13 +305,7 @@ function MissedRunItem({
           <SectorRunAction sectorRun={sectorRun} place="missed" />
         ) : (
           <RowRunAction
-            {...(job === "archive"
-              ? { label: "Run now", job: "Archive run" }
-              : {
-                  label: "Parse now",
-                  job: KIND_LABEL[job],
-                  icon: IconFileAnalytics,
-                })}
+            {...Effect.runSync(missedAction(job))}
             inProgress={false}
             start={JOB_START[job]}
             onStarted={(id) => onStarted(job, id)}
@@ -267,10 +352,11 @@ const keyOf = Effect.fnUntraced(function* (attention: Attention) {
   }
 })
 
-const STARTED_JOB = {
-  ...KIND_LABEL,
-  archive: "Archive run",
-} as const satisfies Record<RunJob, string>
+const LOGGED_JOB = {
+  ...PARSED_KIND,
+  archive: "archive",
+  "profile-snapshot": "profile-snapshot",
+} as const satisfies Record<LoggedRun["kind"], RunJob>
 
 /** What needs an admin, nothing when nothing does. */
 export function NeedsAttention({
@@ -295,6 +381,8 @@ export function NeedsAttention({
             return <UnknownKindItem key={key} {...each} />
           case "ParseRun":
             return <ParseRunItem key={key} {...each} />
+          case "ProfileSnapshot":
+            return <ProfileSnapshotItem key={key} {...each} />
           case "Sectors":
             return <SectorsItem key={key} {...each} sectorRun={sectorRun} />
           case "LateReports":
@@ -318,11 +406,9 @@ export function NeedsAttention({
       <StartedRunLine
         started={started}
         names={STARTED_JOB}
-        missed={attention.flatMap((each) =>
-          each._tag === "MissedRun" ? [each.job] : []
-        )}
+        attention={attention}
         runs={runs.map(({ kind, id, outcome }) => ({
-          job: kind === "archive" ? "archive" : PARSED_KIND[kind],
+          job: LOGGED_JOB[kind],
           id,
           outcome,
         }))}

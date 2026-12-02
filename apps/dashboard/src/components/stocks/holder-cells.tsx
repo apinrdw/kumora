@@ -1,6 +1,6 @@
-// What Major holders, Daily holders and Holder moves show alike: the
+// What Major holders, Daily holders and Investor Tides show alike: the
 // ownership bar, the move chip, a change of a % or of lots under its figure,
-// a broker chip, a trend's bars, and the link to the stock's Holder map.
+// a broker chip, a trend's bars, and the link to the stock's Investor Harbor.
 import { Link } from "@tanstack/react-router"
 import type { BrokerCode } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
@@ -11,7 +11,7 @@ import { KTooltip } from "@/components/k/tooltip"
 import { MOVEMENT } from "@/components/stocks/holder-movement"
 import { type MoveKind, TREND_PERIODS } from "@/domain/holdings"
 import type { Transfer } from "@/lib/daily-holders"
-import type { HolderMapSearch } from "@/lib/holder-map-search"
+import type { InvestorHarborSearch } from "@/lib/investor-harbor-search"
 import type { Move, TrendCell } from "@/lib/holder-identity"
 import { lotsOfShares, MINUS, plain } from "@/lib/format"
 
@@ -45,7 +45,7 @@ export const THRESHOLDS = {
   monthly: "1%",
 } as const satisfies Record<MoveKind, string>
 
-// Off list's tooltip on Daily holders and Holder moves.
+// Off list's tooltip on Daily holders and Investor Tides.
 export const offListText = (kind: MoveKind) =>
   Effect.succeed(
     `Sold out or fell below ${THRESHOLDS[kind]}; the report can't tell which`
@@ -306,16 +306,20 @@ export function LotsChange({
   )
 }
 
-// The Holder map focused on a stock (spec apinrdw/kumora#733, "Links in").
-export function OpenHolderMapLink({ search }: { search: HolderMapSearch }) {
+// Investor Harbor focused on a stock (spec apinrdw/kumora#733, "Links in").
+export function OpenInvestorHarborLink({
+  search,
+}: {
+  search: InvestorHarborSearch
+}) {
   return (
     <Link
-      to="/holder-map"
+      to="/investor-harbor"
       search={search}
-      aria-label={`Holder map of ${search.stock}`}
+      aria-label={`Investor Harbor of ${search.stock}`}
       className={cn("text-info rounded-xs text-[12px] hover:underline", kFocus)}
     >
-      Holder map
+      Investor Harbor
     </Link>
   )
 }

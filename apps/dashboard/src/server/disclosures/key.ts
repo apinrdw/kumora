@@ -5,12 +5,15 @@
 //   disclosures/<key>/files/<path>           an attachment, once per path
 //   runs/                                    never written: ArchiveDb holds
 //                                            the runs from the first
+//   staging/<id>                             an attachment over 8 MiB, until
+//                                            it is copied to its key
+//                                            (../archive/bucket.ts)
 //
 // `<key>` is the disclosure key, URI-encoded (it holds slashes), and
 // `<path>` the attachment's path on IDX's site without its leading slash.
 // Nothing under disclosures/ is ever overwritten or deleted.
 import { WibDate } from "@workspace/relay"
-import { Effect, Schema } from "effect"
+import { DateTime, Effect, Option, Schema } from "effect"
 
 // The language of a disclosure version, as IDX's `lang` parameter takes it.
 export const DisclosureLanguage = Schema.Literals(["id", "en"])
@@ -36,6 +39,16 @@ export const DisclosureKey = Schema.String.check(
   Schema.makeFilter((key) => Schema.is(WibDate)(publishDateOf(key)))
 ).pipe(Schema.brand("DisclosureKey"))
 export type DisclosureKey = typeof DisclosureKey.Type
+
+// When a disclosure was published, by its key's first 14 digits, in WIB.
+export const publishedAt = Effect.fnUntraced(function* (key: DisclosureKey) {
+  const [, year, month, day, hour, minute, second] =
+    /^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)/.exec(key) ?? []
+  return Option.map(
+    DateTime.make(`${year}-${month}-${day}T${hour}:${minute}:${second}+07:00`),
+    DateTime.formatIso
+  )
+})
 
 // The disclosure key of a version IDX lists in `language`; undefined when
 // its `Id2` doesn't end in that language's suffix or has no publish time
@@ -71,4 +84,11 @@ export const attachmentKey = Effect.fnUntraced(function* (
   path: string
 ) {
   return `${yield* disclosurePrefix(key)}files/${path.replace(/^\/+/, "")}`
+})
+
+// Where IDX serves the attachment at `path`: its path on www.idx.id, which a
+// run downloads and the admin page links to. The path is IDX's data, and one
+// without its leading slash would otherwise run on into the host name.
+export const attachmentUrl = Effect.fnUntraced(function* (path: string) {
+  return `https://www.idx.id${path.startsWith("/") ? "" : "/"}${path}`
 })

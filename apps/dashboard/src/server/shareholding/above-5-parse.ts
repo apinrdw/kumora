@@ -1,7 +1,7 @@
 // The Above-5% parse run: it parses the shareholding archive's daily
 // holders-above-5% reports into above-5% holders (../holdings/parse-runs.ts;
 // which days, ../holdings/months-to-parse.ts, where a month is a trading day
-// here), then derives Holder moves' Daily lines from them
+// here), then derives Investor Tides' Daily lines from them
 // (../holdings/above-5-moves.ts). Spec apinrdw/kumora#673, "Above-5% parse run".
 import { WibDate } from "@workspace/relay"
 import { Context } from "effect"

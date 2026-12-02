@@ -1,10 +1,11 @@
 // The shareholding archive's admin page, /admin/shareholding: the archive
 // status, the last archive run and Run now, the last parse run of each kind
-// (parse-runs.ts) with its Parse now and parse coverage, the sector table,
+// (parse-runs.ts) with its Parse now and parse coverage, the last profile
+// snapshot run (profile-snapshots.ts has its Run now), the sector table,
 // the day log's runs of every kind and the archive totals (spec apinrdw/kumora#303, "The admin page",
 // #402, "Admin", #458, #479, "Admin", and #673, "Admin").
 import { wibDateAt } from "@workspace/relay"
-import { Conflict, NotFound } from "@workspace/server"
+import { NotFound } from "@workspace/server"
 import { DateTime, Effect } from "effect"
 
 import type { FileRoutesByFullPath } from "@/routeTree.gen"
@@ -12,11 +13,17 @@ import {
   authorizeArchive,
   importingAsConflict,
 } from "@/server/admin/archive-access"
-import { parseNow } from "@/server/admin/parse-now"
+import { parseNow, startNow } from "@/server/admin/start-now"
 import { timePart } from "@/server/admin/part-timing"
 import { sectorTable } from "@/server/admin/sectors"
 import { readPage } from "@/server/archive/page-read"
 import type { Action } from "@/server/auth/policy"
+import {
+  lastProfileSnapshotRuns,
+  profileSnapshotRunById,
+  recentProfileSnapshotRuns,
+} from "@/server/profile-snapshots/runs"
+import { nextProfileSnapshotRun } from "@/server/profile-snapshots/schedule"
 import { above1ParseRuns } from "@/server/shareholding/above-1-parse"
 import { above5ParseRuns } from "@/server/shareholding/above-5-parse"
 import { archiveStatus } from "@/server/shareholding/archive-status"
@@ -72,11 +79,13 @@ export const shareholdingArchivePage = Effect.fn("shareholdingArchivePage")(
         recentInvestorTypeParseRuns: investorTypeParseRuns.recent(now),
         recentAbove1ParseRuns: above1ParseRuns.recent(now),
         recentAbove5ParseRuns: above5ParseRuns.recent(now),
+        recentProfileSnapshotRuns: recentProfileSnapshotRuns(now),
         totals: archiveTotals,
         lastClassificationParseRun: classificationParseRuns.lastRuns,
         lastInvestorTypeParseRun: investorTypeParseRuns.lastRuns,
         lastAbove1ParseRun: above1ParseRuns.lastRuns,
         lastAbove5ParseRun: above5ParseRuns.lastRuns,
+        lastProfileSnapshotRun: lastProfileSnapshotRuns,
         classificationParseCoverage: classificationParseRuns.parseCoverageCells,
         investorTypeParseCoverage: investorTypeParseRuns.parseCoverageCells,
         above1ParseCoverage: above1ParseRuns.parseCoverageCells,
@@ -122,6 +131,7 @@ export const shareholdingArchivePage = Effect.fn("shareholdingArchivePage")(
             cells: classification.parseCoverage.flatMap(({ months }) => months),
           },
         },
+        profileSnapshots: read.lastProfileSnapshotRun,
         lastSectorRun: sectors.lastRun,
         reports: read.totals.reports,
         now,
@@ -133,6 +143,11 @@ export const shareholdingArchivePage = Effect.fn("shareholdingArchivePage")(
       lastInvestorTypeParseRun: read.lastInvestorTypeParseRun.last,
       lastAbove1ParseRun: read.lastAbove1ParseRun.last,
       lastAbove5ParseRun: read.lastAbove5ParseRun.last,
+      lastProfileSnapshotRun: read.lastProfileSnapshotRun.last,
+      // An ISO instant, null where no schedule runs.
+      nextProfileSnapshotRun: scheduled
+        ? (yield* nextProfileSnapshotRun(DateTime.toDateUtc(now))).toISOString()
+        : null,
       classificationParseCoverage: classification.parseCoverage,
       investorTypeParseCoverage: investorType.parseCoverage,
       above1ParseCoverage: above1.parseCoverage,
@@ -152,6 +167,7 @@ export const shareholdingArchivePage = Effect.fn("shareholdingArchivePage")(
         "parse-investor-type": read.recentInvestorTypeParseRuns,
         "parse-above-1": read.recentAbove1ParseRuns,
         "parse-above-5": read.recentAbove5ParseRuns,
+        "profile-snapshot": read.recentProfileSnapshotRuns,
       }),
       // Today's runs still to come, none where no schedule runs.
       scheduledRuns: scheduled
@@ -191,6 +207,15 @@ export const shareholdingRun = Effect.fn("shareholdingRun")(function* (
       ? yield* GONE
       : ({ kind, run, now } satisfies OpenedRun)
   }
+  if (kind === "profile-snapshot") {
+    const { run } = yield* readPage(
+      { run: profileSnapshotRunById(id) },
+      timedRun
+    ).pipe(importingAsConflict)
+    return run === undefined
+      ? yield* GONE
+      : ({ kind, run, now } satisfies OpenedRun)
+  }
   const { run } = yield* readPage(
     { run: PARSE_RUNS[kind].byId(id) },
     timedRun
@@ -204,20 +229,7 @@ export const runArchiveNow = Effect.fn("runArchiveNow")(function* (
   headers: Headers
 ) {
   yield* authorize(headers, "admin.run-shareholding-archive")
-  const id = yield* runIdAt(
-    "admin",
-    DateTime.toEpochMillis(yield* DateTime.now)
-  )
-  // The same words as ksei.ts's Run now refusal and the badge in
-  // components/admin/archive/last-run-card.tsx.
-  const refused = () =>
-    Effect.fail(new Conflict({ message: "A run is in progress." }))
-  // DuplicateRunId: another Run now in the same millisecond took the id.
-  yield* startRun(id, "admin").pipe(
-    Effect.catchTags({ RunInProgress: refused, DuplicateRunId: refused }),
-    importingAsConflict
-  )
-  return { id }
+  return yield* startNow({ runIdAt, start: startRun }, "admin")
 })
 
 export const parseClassificationNow = Effect.fn("parseClassificationNow")(

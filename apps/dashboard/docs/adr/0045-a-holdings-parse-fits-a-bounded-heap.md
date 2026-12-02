@@ -4,6 +4,8 @@ Parsing a holdings report, KSEI's or one of IDX's, takes at most 48 MiB of heap 
 
 An entry is inflated by `node:zlib` with `maxOutputLength`, not by `DecompressionStream`: workerd's inflates all it is handed off the heap before any of it can be counted, so a cap counted on what came out refused a 1 MB zip after 1,101 MiB and a 2 MB one after 2,086 (workerd 1.20261026.1, 2026-12-02), where the output cap refuses them at 73, each the peak of a process that takes 52 idle. The heap tests run in Node and can't see that, so `tests/server/holdings/zip.workerd.test.ts` reads a 1 GiB entry in workerd and checks its process's peak memory (apinrdw/kumora#873).
 
+A register report's PDF is read under the same bound by a reader of its own (`pdf.ts`), checked by `tests/server/holdings/register-report-heap.test.ts`: a file takes at most 2 MiB and 100 pages, and 20,000 objects; a stream inflates to at most 1 MiB and a file's to 8 MiB, each refused before more is held; a value nests 32 deep, has 5,000 values and a word of 256 characters; a page draws at most 10,000 runs of text, 20,000 lines and 200,000 characters; a file has 16 fonts of 4,096 codes; and a table has at most 500 rows (10× AADI's 49) of texts of 512 characters. PDF.js (unpdf 2.2.3) was the alternative. In workerd 1.20261026.1 it read the real reports with 8 MiB of old space, but it takes no cap on what a stream inflates to: a 25 KB file took it past 24 MiB and a 196 KB one past 128 MiB. This reader reads them with 5 MiB, and the largest table it takes with 8. It inflates with `node:zlib`'s `maxOutputLength`, as workerd's `DecompressionStream` inflates off the heap, uncounted, whatever it is handed: a 2 MB stream took the process to 2 GB.
+
 Sites:
 
 - `apps/dashboard/tests/server/holdings/bounded-heap.ts`
@@ -14,5 +16,9 @@ Sites:
 - `apps/dashboard/src/server/holdings/xlsx.ts`
 - `apps/dashboard/src/server/holdings/zip.ts`
 - `apps/dashboard/src/server/holdings/classification.ts`
+- `apps/dashboard/src/server/holdings/pdf.ts`
+- `apps/dashboard/src/server/holdings/pdf-content.ts`
+- `apps/dashboard/src/server/holdings/pdf-lexer.ts`
+- `apps/dashboard/src/server/holdings/register-report.ts`
 
 Source: none

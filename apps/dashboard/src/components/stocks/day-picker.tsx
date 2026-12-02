@@ -1,5 +1,5 @@
 // A trading day picker: the day before, a select of the days, the day after.
-// The stock page's Daily holders and the Holder map pick their day with it.
+// The stock page's Daily holders and Investor Harbor pick their day with it.
 import type { WibDate } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"

@@ -28,7 +28,7 @@ export function AppShell({
         <AppSidebar viewer={viewer} />
         <div className="flex min-w-0 flex-1 flex-col">
           <AppHeader viewer={viewer} />
-          {/* A page marked `data-edge-to-edge` (holder-map/holder-map.tsx) has
+          {/* A page marked `data-edge-to-edge` (investor-harbor/investor-harbor.tsx) has
               no padding but the room the phone's nav takes. */}
           <main className="flex-1 p-4 pb-[calc(var(--nav-h)+1rem)] has-data-edge-to-edge:p-0 has-data-edge-to-edge:pb-(--nav-h) md:p-6 md:has-data-edge-to-edge:p-0">
             {children}

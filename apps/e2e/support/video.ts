@@ -15,11 +15,11 @@ export const TRADING_DAY_SPECS = /market-live[\w-]*\.spec\.ts$/
 /** The spec the config's cold-day project runs. */
 export const COLD_DAY_SPEC = /cold-day\.spec\.ts$/
 
-/** The spec the config's holder-moves project runs. */
-export const HOLDER_MOVES_SPEC = /holder-moves\.spec\.ts$/
+/** The spec the config's investor-tides project runs. */
+export const INVESTOR_TIDES_SPEC = /investor-tides\.spec\.ts$/
 
-/** The spec the config's holder-map project runs. */
-export const HOLDER_MAP_SPEC = /holder-map\.spec\.ts$/
+/** The spec the config's investor-harbor project runs. */
+export const INVESTOR_HARBOR_SPEC = /investor-harbor\.spec\.ts$/
 
 /** The spec the config's relay-load project runs. */
 export const RELAY_LOAD_SPEC = /relay-load\.spec\.ts$/
@@ -58,7 +58,7 @@ export function pickedFiles(
 /**
  * What records, from the switch's value and the files under tests/: the
  * picked chromium specs, and whether the trading-day, cold-day,
- * holder-moves and holder-map projects record.
+ * investor-tides and investor-harbor projects record.
  */
 export function recording(
   value: string | undefined,
@@ -73,14 +73,14 @@ export function recording(
       (file) =>
         !TRADING_DAY_SPECS.test(file) &&
         !COLD_DAY_SPEC.test(file) &&
-        !HOLDER_MOVES_SPEC.test(file) &&
-        !HOLDER_MAP_SPEC.test(file) &&
+        !INVESTOR_TIDES_SPEC.test(file) &&
+        !INVESTOR_HARBOR_SPEC.test(file) &&
         !TIMED_SPECS.some((spec) => spec.test(file))
     ),
     tradingDay: picked.some((file) => TRADING_DAY_SPECS.test(file)),
     coldDay: picked.some((file) => COLD_DAY_SPEC.test(file)),
-    holderMoves: picked.some((file) => HOLDER_MOVES_SPEC.test(file)),
-    holderMap: picked.some((file) => HOLDER_MAP_SPEC.test(file)),
+    investorTides: picked.some((file) => INVESTOR_TIDES_SPEC.test(file)),
+    investorHarbor: picked.some((file) => INVESTOR_HARBOR_SPEC.test(file)),
   }
 }
 

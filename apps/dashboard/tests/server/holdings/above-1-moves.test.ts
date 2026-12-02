@@ -1,4 +1,4 @@
-// Holder moves' Monthly derivation and read over above-1% reports written
+// Investor Tides' Monthly derivation and read over above-1% reports written
 // straight into a memory HoldingsDb: a calendar month with two reports.
 import { assert, describe, it } from "@effect/vitest"
 import { StockCode, WibDate } from "@workspace/relay"
@@ -10,7 +10,7 @@ import {
   deriveMoveMonth,
   staleMoveMonths,
 } from "@/server/holdings/above-1-moves"
-import { holderMovesRead } from "@/server/holdings/holder-moves"
+import { investorTidesRead } from "@/server/holdings/investor-tides"
 import { stockPage } from "@/server/holdings/stock-page"
 
 import { seedAbove1AtCap } from "./above-1-at-cap.ts"
@@ -29,7 +29,7 @@ const seeded = () => {
   return db
 }
 
-describe("Holder moves' Monthly, in a month with two above-1% reports", () => {
+describe("Investor Tides' Monthly, in a month with two above-1% reports", () => {
   it.effect("derives each report's moves, the later one's too", () =>
     Effect.gen(function* () {
       const lines = yield* Effect.forEach(REPORTS, deriveMoveMonth).pipe(
@@ -46,7 +46,7 @@ describe("Holder moves' Monthly, in a month with two above-1% reports", () => {
         const read = yield* Effect.gen(function* () {
           for (const report of yield* staleMoveMonths())
             yield* deriveMoveMonth(report)
-          return yield* holderMovesRead({
+          return yield* investorTidesRead({
             kind: "monthly",
             month: Month.make("2026-10"),
           })
@@ -66,7 +66,7 @@ describe("Holder moves' Monthly, in a month with two above-1% reports", () => {
         const read = yield* Effect.gen(function* () {
           for (const report of yield* staleMoveMonths())
             yield* deriveMoveMonth(report)
-          return yield* holderMovesRead({ kind: "monthly" })
+          return yield* investorTidesRead({ kind: "monthly" })
         }).pipe(Effect.provide(seeded().layer))
         assert.deepStrictEqual(read.periods, [REPORTS[0], REPORTS[2]])
         assert.deepStrictEqual(

@@ -4,7 +4,7 @@ import { runServerEffect } from "@workspace/server"
 import { WibDate } from "@workspace/relay"
 import { Effect, Layer, Schema } from "effect"
 
-import { HolderMapQuery, MovesSelection } from "@/domain/holdings"
+import { InvestorHarborQuery, MovesSelection } from "@/domain/holdings"
 import { RANGE_PRESETS } from "@/lib/broker-inventory"
 import { safeRedirect } from "@/lib/redirect"
 import { Auth } from "@/server/auth/auth"
@@ -13,9 +13,9 @@ import { holdingsDbD1 } from "@/server/holdings/db"
 
 import {
   brokerInventoryView,
-  holderMapPageView,
-  holderMapSearchListView,
-  holderMovesPageView,
+  investorHarborPageView,
+  investorHarborSearchListView,
+  investorTidesPageView,
   stockListView,
   stockPageView,
 } from "./stocks.ts"
@@ -71,14 +71,14 @@ export const stockListFn = createServerFn({ method: "GET" })
     )
   )
 
-const decodeHolderMap = Schema.decodeUnknownSync(HolderMapQuery)
+const decodeInvestorHarbor = Schema.decodeUnknownSync(InvestorHarborQuery)
 
-// /holder-map's loader.
-export const holderMapFn = createServerFn({ method: "GET" })
-  .validator(decodeHolderMap)
+// /investor-harbor's loader.
+export const investorHarborFn = createServerFn({ method: "GET" })
+  .validator(decodeInvestorHarbor)
   .handler(({ data }) =>
     runServerEffect(
-      holderMapPageView(getRequest().headers, data).pipe(
+      investorHarborPageView(getRequest().headers, data).pipe(
         Effect.provide(services)
       )
     )
@@ -88,10 +88,10 @@ const decodeSearchListDay = Schema.decodeUnknownSync(
   Schema.Struct({ day: Schema.UndefinedOr(WibDate) })
 )
 
-// The Holder map search's stocks and holders as of the map's `day` (the
+// The Investor Harbor search's stocks and holders as of the map's `day` (the
 // newest when undefined); `href` is the page the visitor returns to after
 // signing in again.
-export const holderMapSearchListFn = createServerFn({ method: "GET" })
+export const investorHarborSearchListFn = createServerFn({ method: "GET" })
   .validator((data: unknown) => ({
     href: Effect.runSync(
       safeRedirect(
@@ -104,20 +104,22 @@ export const holderMapSearchListFn = createServerFn({ method: "GET" })
   }))
   .handler(({ data }) =>
     runServerEffect(
-      holderMapSearchListView(getRequest().headers, data.href, data.day).pipe(
-        Effect.provide(services)
-      )
+      investorHarborSearchListView(
+        getRequest().headers,
+        data.href,
+        data.day
+      ).pipe(Effect.provide(services))
     )
   )
 
-const decodeHolderMoves = Schema.decodeUnknownSync(MovesSelection)
+const decodeInvestorTides = Schema.decodeUnknownSync(MovesSelection)
 
-// /holder-moves' loader.
-export const holderMovesFn = createServerFn({ method: "GET" })
-  .validator(decodeHolderMoves)
+// /investor-tides' loader.
+export const investorTidesFn = createServerFn({ method: "GET" })
+  .validator(decodeInvestorTides)
   .handler(({ data }) =>
     runServerEffect(
-      holderMovesPageView(getRequest().headers, data).pipe(
+      investorTidesPageView(getRequest().headers, data).pipe(
         Effect.provide(services)
       )
     )
