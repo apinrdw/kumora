@@ -94,6 +94,7 @@ const viewOf = (
       undrawnRows: [],
       unreadReport: undefined,
       mostHeld: [],
+      dayMoves: [],
       ...read,
     })
   )

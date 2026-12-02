@@ -225,6 +225,44 @@ describe("Investor Harbor's read of a hub", () => {
   )
 
   it.effect(
+    "lists the Day's holder moves of every block of the day and the day before, in 40 MiB",
+    () =>
+      Effect.gen(function* () {
+        // Each block of the day moved, and each of the day before left.
+        const db = hub([PREV, DAY])
+        db.database
+          .prepare(
+            `INSERT INTO above_5_move
+            SELECT ?, stock_code, holder_key || '#' || no || 'L',
+              issuer_name, holder_name, '[]', NULL, 'off list', '[]',
+              -scripless, percentage_hundredths, NULL, NULL, '[]', NULL
+            FROM above_5_holder WHERE data_date = ?`
+          )
+          .run(DAY, PREV)
+        db.database
+          .prepare("INSERT INTO above_5_move_day VALUES (?, ?, '')")
+          .run(DAY, PREV)
+        const { over, layer } = budgeted(db)
+        const before = yield* retainedHeap
+        const read = yield* investorHarborRead({
+          focus: undefined,
+          day: undefined,
+        }).pipe(Effect.provide(layer))
+        yield* investorHarborView(read)
+        const retained = ((yield* retainedHeap) - before) / 2 ** 20
+        assert.strictEqual(read.dayMoves.length, 2 * ABOVE_5_DAY_ROWS)
+        assert.isTrue(read.dayMoves.every(({ value }) => value !== undefined))
+        assert.deepStrictEqual(over, [])
+        assert.isBelow(
+          retained,
+          HEAP_LIMIT_MIB,
+          `${retained.toFixed(1)} MiB retained`
+        )
+      }),
+    { timeout: 120_000 }
+  )
+
+  it.effect(
     "focuses a custodian of every account at the parse's caps, in 40 MiB",
     () =>
       Effect.gen(function* () {

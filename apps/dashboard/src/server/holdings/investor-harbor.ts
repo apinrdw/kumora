@@ -3,7 +3,7 @@
 // holders and the ≥1% holders of the newest above-1% month on or before
 // it, and the links a hop beyond: a focus stock's holders' other stocks, or
 // a focus holder's stocks' other holders. With no focus, the stocks with
-// the most ≥1% holders.
+// the most ≥1% holders and the Day's holder moves.
 import { StockCode, WibDate } from "@workspace/relay"
 import { Effect, Schema } from "effect"
 
@@ -19,6 +19,11 @@ import type { BrokerTotalsDb } from "../broker-totals/db.ts"
 import { decodeRows } from "../d1.ts"
 import { HoldingsDb, type HoldingsDbError } from "./db.ts"
 import { closesInView } from "./investor-harbor-closes.ts"
+import {
+  DAY_MOVES_SQL,
+  dayMovesOf,
+  valuedDayMoves,
+} from "./investor-harbor-day-moves.ts"
 import {
   custodianLinks,
   custodianNames,
@@ -587,7 +592,7 @@ const askOf = Effect.fnUntraced(function* (
 })
 
 // The statements a focus reads after the periods and the days: the stocks
-// most held with none, else the stocks in view, the focus's Off list, a
+// most held and the Day's holder moves with none, else the stocks in view, the focus's Off list, a
 // stock focus's register report, and the stocks reporting the focus holder or
 // its owners.
 const focusStatements = Effect.fnUntraced(function* (
@@ -595,7 +600,11 @@ const focusStatements = Effect.fnUntraced(function* (
   asked: WibDate | null,
   spellings: ReadonlyArray<string>
 ) {
-  if (focus === undefined) return [{ ...MOST_HELD_SQL, params: [asked] }]
+  if (focus === undefined)
+    return [
+      { ...MOST_HELD_SQL, params: [asked] },
+      { ...DAY_MOVES_SQL, params: [asked] },
+    ]
   const params = [asked, yield* focusParam(focus, spellings)]
   return [
     ...IN_VIEW_ROWS.map(({ sql, rows }) => ({
@@ -695,6 +704,7 @@ const emptyRead = Effect.fnUntraced(function* (
     undrawnRows: [],
     unreadReport: undefined,
     mostHeld: [],
+    dayMoves: [],
   } satisfies HoldingsRead as HoldingsRead
 })
 
@@ -770,7 +780,11 @@ const focusRead = Effect.fnUntraced(function* (
     ])
   const read = yield* emptyRead(day, periodRows, dayRows)
   if (focus === undefined)
-    return { ...read, mostHeld: yield* mostHeldOf(rest[0] ?? []) }
+    return {
+      ...read,
+      mostHeld: yield* mostHeldOf(rest[0] ?? []),
+      dayMoves: yield* dayMovesOf(rest[1] ?? []),
+    }
   const { links, issuers, custodians, folded, holderIn } = yield* linksInView(
     read,
     rest.slice(0, IN_VIEW_ROWS.length)
@@ -865,7 +879,11 @@ export const investorHarborRead = Effect.fnUntraced(function* (
   HoldingsDb | BrokerTotalsDb
 > {
   const read = yield* holdingsRead(query)
-  return InvestorHarborRead.make({ ...read, closes: yield* closesInView(read) })
+  return InvestorHarborRead.make({
+    ...read,
+    closes: yield* closesInView(read),
+    dayMoves: yield* valuedDayMoves(read.day, read.dayMoves),
+  })
 })
 
 // A holder focus, by its largest holding's name, else its latest Off list

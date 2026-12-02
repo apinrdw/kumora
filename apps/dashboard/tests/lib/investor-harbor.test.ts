@@ -55,6 +55,7 @@ const read = (
   undrawnRows: [],
   unreadReport: undefined,
   mostHeld: [],
+  dayMoves: [],
 })
 
 // A holding's shares at a custodian: a broker's, by its code, else a bank's
@@ -1029,18 +1030,38 @@ describe("investorHarborView", () => {
     })
   )
 
-  it.effect("has no focus on the landing view, only the stocks most held", () =>
-    Effect.gen(function* () {
-      const mostHeld = [
-        { code: StockCode.make("FLMC"), issuerName: "FLMC", holders: 13 },
-      ]
-      const view = yield* investorHarborView({
-        ...read([]),
-        focus: undefined,
-        mostHeld,
+  it.effect(
+    "has no focus on the landing view, only the stocks most held and the Day's holder moves",
+    () =>
+      Effect.gen(function* () {
+        const mostHeld = [
+          { code: StockCode.make("FLMC"), issuerName: "FLMC", holders: 13 },
+        ]
+        const dayMoves = [
+          {
+            code: StockCode.make("TRUE"),
+            issuerName: "TRINITI DINAMIK Tbk, PT",
+            holder: "PERINTIS PROPERTI TRINITI#1",
+            name: "PT PERINTIS TRINITI PROPERTI TBK",
+            origin: "local",
+            move: "down",
+            shareChange: -58_765_800,
+            percentageChange: -77,
+            stakeBefore: 772,
+            stakeNow: 695,
+            value: -8_814_870_000,
+            crossing: undefined,
+          },
+        ] as const
+        const view = yield* investorHarborView({
+          ...read([]),
+          focus: undefined,
+          mostHeld,
+          dayMoves,
+        })
+        expect(view.focus).toBeUndefined()
+        expect(view.mostHeld).toEqual(mostHeld)
+        expect(view.dayMoves).toEqual(dayMoves)
       })
-      expect(view.focus).toBeUndefined()
-      expect(view.mostHeld).toEqual(mostHeld)
-    })
   )
 })

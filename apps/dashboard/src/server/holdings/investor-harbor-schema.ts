@@ -248,6 +248,38 @@ const InvestorHarborFocus = Schema.Union([
 ])
 export type InvestorHarborFocus = typeof InvestorHarborFocus.Type
 
+// An above-5% holder's move on the as-of trading day, in any stock, against
+// the stock's trading day before, as the above-5% parse run stored it: a
+// line of the Day's holder moves.
+const InvestorHarborDayMove = Schema.Struct({
+  code: StockCode,
+  issuerName: Schema.String,
+  // Its identity across the stock's days (lib/holder-identity.ts).
+  holder: Schema.String,
+  // Its name that day, or its last listing's when Off list.
+  name: Schema.String,
+  // Its blocks' accounts', mixed when they differ; undefined when none is
+  // found.
+  origin: InvestorHarborLink.fields.origin,
+  move: Schema.Literals(["new", "up", "down", "transfer", "off list"]),
+  // In shares: a New holder's whole holding, an Off-list holder's last,
+  // negative.
+  shareChange: Schema.UndefinedOr(Schema.Number),
+  // % × 100: the change, and the stake the day before and that day, each
+  // undefined where it isn't listed.
+  percentageChange: Schema.UndefinedOr(Schema.Number),
+  stakeBefore: Schema.UndefinedOr(Schema.Number),
+  stakeNow: Schema.UndefinedOr(Schema.Number),
+  // The change in shares at the stock's close that day, in rupiah;
+  // undefined with no close.
+  value: Schema.UndefinedOr(Schema.Number),
+  // A New holder crossed 5% up, an Off-list holder down.
+  crossing: Schema.UndefinedOr(
+    Schema.Literals(["up into 5%", "down out of 5%"])
+  ),
+})
+export type InvestorHarborDayMove = typeof InvestorHarborDayMove.Type
+
 export const InvestorHarborRead = Schema.Struct({
   // The 5% band's trading day: the one asked for, else the newest;
   // undefined when it is refused or no above-5% day is parsed.
@@ -310,6 +342,9 @@ export const InvestorHarborRead = Schema.Struct({
       holders: Schema.Number,
     })
   ),
+  // With no focus, the Day's holder moves, the largest change in value
+  // first; none with a focus.
+  dayMoves: Schema.Array(InvestorHarborDayMove),
 })
 export type InvestorHarborRead = typeof InvestorHarborRead.Type
 

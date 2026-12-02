@@ -2,9 +2,10 @@
 // #735, #736, #737, #738, #739, #893): a stock and holder search and an as-of day
 // picker, then the focus's holdings as of one trading day, drawn as a map
 // beside a side panel of its overview, or of the details of a node selected,
-// under one bar of its title, the day and the search; or, with no focus, the stocks with the most
-// ≥1% holders. A stock focus's holdings are its holders, a holder
-// focus's its stocks, and a custodian focus's book its holders and stocks.
+// under one bar of its title, the day and the search; or, with no focus, the
+// start page (start-page.tsx). A stock focus's holdings are its holders, a
+// holder focus's its stocks, and a custodian focus's book its holders and
+// stocks.
 import type { WibDate } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
@@ -13,7 +14,6 @@ import { type ReactNode, useEffect, useMemo, useState } from "react"
 import { KEmptyState } from "@/components/k/empty-state"
 import { kCard } from "@/components/k/styles"
 import { DayPicker } from "@/components/stocks/day-picker"
-import { count, plain } from "@/lib/format"
 import type { FocusView, InvestorHarborView } from "@/lib/investor-harbor"
 import { type Filter, onDemandOf } from "@/lib/investor-harbor-filters"
 import {
@@ -21,18 +21,14 @@ import {
   mapDrawn,
   type Refocus,
 } from "@/lib/investor-harbor-graph"
-import {
-  type FocusList,
-  type FocusMatch,
-  pickOf,
-} from "@/lib/investor-harbor-search"
+import { type FocusMatch, pickOf } from "@/lib/investor-harbor-search"
 import { dayDateLabel, monthLabel } from "@/lib/stock-page-display"
 
 import { FocusPicker } from "./focus-picker"
 import { InvestorHarborGraph } from "./investor-harbor-graph"
 import { makePointing, PointingContext } from "./pointing"
-import { RefocusLink } from "./refocus-link"
 import { kindLabel, Panel } from "./side-panel"
+import { listedLine, StartPage } from "./start-page"
 import type { FocusListState } from "./use-focus-list"
 
 export type InvestorHarborPageProps = {
@@ -80,16 +76,6 @@ const datesLine = Effect.fnUntraced(function* (
       : `1% band from ${yield* monthLabel(month)}'s report`,
   ]
   return parts.join(" · ")
-})
-
-// How many holders and stocks the search lists.
-const listedLine = Effect.fnUntraced(function* ({
-  holders,
-  stocks,
-}: FocusList) {
-  const held = yield* plain(holders.length)
-  const of = yield* plain(stocks.length)
-  return `${held} ${holders.length === 1 ? "holder" : "holders"} · ${of} ${stocks.length === 1 ? "stock" : "stocks"}`
 })
 
 export function InvestorHarborPage(props: InvestorHarborPageProps) {
@@ -228,7 +214,18 @@ function Page({
   )
   const drawn =
     focus !== undefined && Effect.runSync(mapDrawn(focus.graph.nodes))
-  const picker = <FocusPicker state={list} onPick={onPick} shortcut={drawn} />
+  const start = map.refused === undefined && focus === undefined
+  const picker = (
+    <FocusPicker state={list} onPick={onPick} shortcut={drawn} large={start} />
+  )
+  if (start)
+    return (
+      <div className={START}>
+        <StartPage map={map} list={list} onDay={onDay} onRefocus={onRefocus}>
+          {picker}
+        </StartPage>
+      </div>
+    )
   return (
     <div
       // Takes the shell's padding off (shell/app-shell.tsx).
@@ -261,23 +258,24 @@ function Page({
       )}
       {map.refused !== undefined ? (
         <Refused day={map.refused} />
-      ) : focus === undefined || panel === undefined ? (
-        <MostHeld map={map} />
       ) : (
-        // Another focus's starts at the top: a panel of its own, by an id of
-        // its own, as the router carries an id's scroll on to a new entry.
-        <Panel
-          key={panel}
-          id={panel}
-          focus={focus}
-          day={map.day}
-          month={map.month}
-          beside={drawn}
-          selected={selected}
-          onSelect={onSelect}
-          onRefocus={onRefocus}
-          {...filters}
-        />
+        focus !== undefined &&
+        panel !== undefined && (
+          // Another focus's starts at the top: a panel of its own, by an id of
+          // its own, as the router carries an id's scroll on to a new entry.
+          <Panel
+            key={panel}
+            id={panel}
+            focus={focus}
+            day={map.day}
+            month={map.month}
+            beside={drawn}
+            selected={selected}
+            onSelect={onSelect}
+            onRefocus={onRefocus}
+            {...filters}
+          />
+        )
       )}
     </div>
   )
@@ -365,7 +363,9 @@ function FocusBar({
 // wider, for its columns (wide.ts).
 const DRAWN =
   "grid grid-cols-1 grid-rows-[auto_max(12rem,calc(100svh-var(--header-h)-var(--nav-h)-11rem-var(--banner-h,0px)))_auto] md:h-[calc(100svh-var(--header-h)-var(--banner-h,0px))] md:min-h-120 md:grid-cols-[minmax(0,1fr)_min(490px,45%)] md:grid-rows-[auto_minmax(0,1fr)] min-[150rem]:grid-cols-[minmax(0,1fr)_900px] min-[225rem]:grid-cols-[minmax(0,1fr)_1340px]"
-// And with none: a column, the stocks most held in columns on a wide screen.
+// The start page: its sections in columns on a wide screen, not larger.
+const START = "mx-auto w-full max-w-[80rem] py-2 min-[150rem]:max-w-none"
+// And with no map drawn: a column.
 const UNDRAWN =
   "mx-auto flex w-full max-w-[1080px] flex-wrap items-center gap-x-2 gap-y-4 py-2 min-[150rem]:max-w-none"
 
@@ -379,54 +379,6 @@ function Refused({ day }: { day: WibDate }) {
         title={`No above-5% report on ${Effect.runSync(dayDateLabel(day))}`}
         description="IDX publishes the above-5% report on trading days only, and the map is drawn as of one. Pick a day from the list."
       />
-    </section>
-  )
-}
-
-function MostHeld({ map }: { map: InvestorHarborView }) {
-  const month = map.month
-  return (
-    <section
-      aria-labelledby="most-held"
-      className={cn(kCard, "flex w-full flex-col gap-3")}
-    >
-      <h2 id="most-held" className="text-[15px] font-semibold">
-        Stocks with the most ≥1% holders
-        {month && ` in ${Effect.runSync(monthLabel(month))}`}
-      </h2>
-      {map.mostHeld.length === 0 ? (
-        <p className="text-muted-foreground">
-          {map.day === undefined
-            ? "No above-1% report is parsed yet."
-            : `No above-1% report is parsed on or before ${Effect.runSync(dayDateLabel(map.day))}.`}{" "}
-          Search a stock to start.
-        </p>
-      ) : (
-        <ol
-          aria-label="Most held stocks"
-          className="flex flex-col min-[150rem]:block min-[150rem]:columns-3 min-[150rem]:gap-x-10 min-[200rem]:columns-4 min-[275rem]:columns-5"
-        >
-          {map.mostHeld.map(({ code, issuerName, holders }) => (
-            <li
-              key={code}
-              className="break-inside-avoid border-b border-border last:border-0"
-            >
-              <RefocusLink
-                to={{ stock: code }}
-                className="flex items-baseline gap-3 py-1.5 text-[13px] hover:bg-muted/50"
-              >
-                <span className="w-14 font-semibold">{code}</span>
-                <span className="flex-1 truncate text-muted-foreground">
-                  {issuerName}
-                </span>
-                <span className="num">
-                  {Effect.runSync(count(holders, "holder", "holders"))}
-                </span>
-              </RefocusLink>
-            </li>
-          ))}
-        </ol>
-      )}
     </section>
   )
 }

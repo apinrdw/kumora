@@ -20,6 +20,50 @@ const landing: InvestorHarborView = {
   days: [WibDate.make("2026-06-25"), WibDate.make("2026-11-20")],
   focus: undefined,
   mostHeld: [{ code: StockCode.make("FLMC"), issuerName: "FLMC", holders: 13 }],
+  dayMoves: [
+    {
+      code: StockCode.make("NSSS"),
+      issuerName: "NUSANTARA SAWIT SEJAHTERA Tbk, PT",
+      holder: "INDONESIA SAMUEL SEKURITAS#1",
+      name: "PT SAMUEL SEKURITAS INDONESIA",
+      origin: "local",
+      move: "down",
+      shareChange: -219_424_600,
+      percentageChange: -92,
+      stakeBefore: 4494,
+      stakeNow: 4402,
+      value: -2_194_246_000,
+      crossing: undefined,
+    },
+    {
+      code: StockCode.make("ENRG"),
+      issuerName: "ENERGI MEGA PERSADA Tbk, PT",
+      holder: "CGS HONG INTERNATIONAL KONG LIMITED SECURITIES#1",
+      name: "CGS INTERNATIONAL SECURITIES HONG KONG LIMITED",
+      origin: "foreign",
+      move: "new",
+      shareChange: 2_901_977_507,
+      percentageChange: undefined,
+      stakeBefore: undefined,
+      stakeNow: 728,
+      value: undefined,
+      crossing: "up into 5%",
+    },
+    {
+      code: StockCode.make("NSSS"),
+      issuerName: "NUSANTARA SAWIT SEJAHTERA Tbk, PT",
+      holder: "BERSAMA SAMUEL TUMBUH#1",
+      name: "PT SAMUEL TUMBUH BERSAMA",
+      origin: "local",
+      move: "off list",
+      shareChange: -8_162_940_500,
+      percentageChange: undefined,
+      stakeBefore: 3430,
+      stakeNow: undefined,
+      value: undefined,
+      crossing: "down out of 5%",
+    },
+  ],
 }
 
 const page = () => (
@@ -90,6 +134,58 @@ describe("InvestorHarborPage's stocks most held", () => {
   })
 })
 
+// The text of the table's rows, its cells apart.
+const rowsOf = (html: string) =>
+  [...html.matchAll(/<tr[^>]*tabindex="0"[^>]*>(.*?)<\/tr>/g)].map(([, row]) =>
+    (row ?? "")
+      .replaceAll(/<\/td>/g, " | ")
+      .replaceAll(/<[^>]+>/g, "")
+      .replaceAll("&#x27;", "'")
+      .replaceAll(/\s+/g, " ")
+      .trim()
+  )
+
+describe("InvestorHarborPage's start page", () => {
+  test("says what the two bands are as of", async () => {
+    expect(await at(landing, listed)).toContain(
+      "The 5% band is 25 Jun 2026&#x27;s above-5% report; the 1% band is Apr 2026&#x27;s above-1% report."
+    )
+  })
+
+  test("lists the Day's holder moves, each change in % marked, never in pp, and each crossing of 5% flagged", async () => {
+    const html = await at(landing, listed)
+    expect(html).toContain("Day&#x27;s holder moves")
+    expect(rowsOf(html)).toEqual([
+      "NSSSNUSANTARA SAWIT SEJAHTERA Tbk, PT | PT SAMUEL SEKURITAS INDONESIA, Local | Down | ▼0.92% turun | −Rp2.19 B | 44.02% |",
+      "ENRGENERGI MEGA PERSADA Tbk, PT | CGS INTERNATIONAL SECURITIES HONG KONG LIMITED, Foreign | NewInto 5% | — | — | 7.28% |",
+      "NSSSNUSANTARA SAWIT SEJAHTERA Tbk, PT | PT SAMUEL TUMBUH BERSAMA, Local | Off listOut of 5% | — | — | — |",
+    ])
+    expect(html).not.toMatch(/\dpp\b|\bpts\b/)
+  })
+
+  test("says so on a day no above-5% holder moved", async () => {
+    const html = await at({ ...landing, dayMoves: [] }, listed)
+    expect(html).toContain("No above-5% holder moved on 25 Jun 2026.")
+    expect(rowsOf(html)).toEqual([])
+  })
+
+  test("ranks the stocks most held with a bar of each count", async () => {
+    const html = await at(
+      {
+        ...landing,
+        mostHeld: [
+          { code: StockCode.make("FLMC"), issuerName: "FLMC", holders: 12 },
+          { code: StockCode.make("AADI"), issuerName: "ADARO", holders: 3 },
+        ],
+      },
+      listed
+    )
+    expect(html).toContain("Most ≥1% holders")
+    expect(html).toMatch(/width:100%.*12<span class="sr-only"> holders/)
+    expect(html).toMatch(/width:25%.*3<span class="sr-only"> holders/)
+  })
+})
+
 const throughCustodian = Effect.runSync(
   investorHarborView({
     day: WibDate.make("2026-11-20"),
@@ -138,6 +234,7 @@ const throughCustodian = Effect.runSync(
     undrawnRows: [],
     unreadReport: undefined,
     mostHeld: [],
+    dayMoves: [],
   })
 )
 
@@ -205,6 +302,7 @@ const leftEverything = Effect.runSync(
     undrawnRows: [],
     unreadReport: undefined,
     mostHeld: [],
+    dayMoves: [],
   })
 )
 
@@ -287,6 +385,7 @@ const cutEmpty = Effect.runSync(
     undrawnRows: [],
     unreadReport: undefined,
     mostHeld: [],
+    dayMoves: [],
   })
 )
 
