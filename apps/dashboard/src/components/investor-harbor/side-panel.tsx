@@ -491,7 +491,8 @@ function Overview(props: OverviewProps) {
       )}
       {own && <Figures focus={focus} day={day} />}
       <div className={cn("flex flex-col gap-5", columns)}>
-        {own && (
+        {/* A focus whose last holding left the list has a move but no bands. */}
+        {focus.kind !== "custodian" && (own || focus.moves.length > 0) && (
           <HolderMoves
             moves={focus.moves}
             focus={focus.kind}
