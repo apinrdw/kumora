@@ -136,27 +136,6 @@ function HolderCell({
   )
 }
 
-// The move's chip, and a crossing of 5% flagged beside it.
-function MoveCell({ move, crossing }: Pick<MoveRow, "move" | "crossing">) {
-  return (
-    <span className="flex items-center gap-1.5 whitespace-nowrap">
-      <MoveChip
-        move={move}
-        since={undefined}
-        offListTip={Effect.runSync(offListText("daily"))}
-      />
-      {crossing !== undefined && (
-        <span
-          data-crossing={crossing}
-          className="rounded-xs border border-border px-1 text-[11px] leading-4 text-muted-foreground"
-        >
-          {crossing === "up into 5%" ? "Into 5%" : "Out of 5%"}
-        </span>
-      )}
-    </span>
-  )
-}
-
 const COLUMNS: ReadonlyArray<KColumn<MoveRow>> = [
   { key: "code", label: "Stock", cell: "ticker" },
   {
@@ -166,7 +145,18 @@ const COLUMNS: ReadonlyArray<KColumn<MoveRow>> = [
       <HolderCell name={holderName} origin={origin} />
     ),
   },
-  { key: "move", label: "Move", cell: (row) => <MoveCell {...row} /> },
+  {
+    key: "move",
+    label: "Move",
+    // A New or Off list move is itself the crossing of 5%.
+    cell: ({ move }) => (
+      <MoveChip
+        move={move}
+        since={undefined}
+        offListTip={Effect.runSync(offListText("daily"))}
+      />
+    ),
+  },
   {
     key: "percentageChange",
     label: "Change",

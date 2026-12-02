@@ -33,7 +33,6 @@ const landing: InvestorHarborView = {
       stakeBefore: 4494,
       stakeNow: 4402,
       valueChange: -2_194_246_000,
-      crossing: undefined,
     },
     {
       code: StockCode.make("ENRG"),
@@ -47,7 +46,6 @@ const landing: InvestorHarborView = {
       stakeBefore: undefined,
       stakeNow: 728,
       valueChange: 290_197_750_700,
-      crossing: "up into 5%",
     },
     {
       code: StockCode.make("ENRG"),
@@ -61,7 +59,6 @@ const landing: InvestorHarborView = {
       stakeBefore: 657,
       stakeNow: 657,
       valueChange: 0,
-      crossing: undefined,
     },
     {
       code: StockCode.make("NSSS"),
@@ -75,7 +72,6 @@ const landing: InvestorHarborView = {
       stakeBefore: 3430,
       stakeNow: undefined,
       valueChange: undefined,
-      crossing: "down out of 5%",
     },
   ],
 }

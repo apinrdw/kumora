@@ -45,7 +45,6 @@ describe("Investor Harbor's server render at the read's cap", () => {
           stakeBefore: 500,
           stakeNow: 510,
           valueChange: 1_000_000,
-          crossing: undefined,
         })
       )
       const html = await renderAt("/investor-harbor", () => (

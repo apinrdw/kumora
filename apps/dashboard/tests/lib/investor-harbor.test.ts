@@ -1051,7 +1051,6 @@ describe("investorHarborView", () => {
             stakeBefore: 772,
             stakeNow: 695,
             valueChange: -8_814_870_000,
-            crossing: undefined,
           },
         ] as const
         const view = yield* investorHarborView({

@@ -171,15 +171,17 @@ test.describe.serial("Investor Harbor", () => {
     await expect(moves).toHaveCount(13)
     // A change in value is a change: never signed (ADR 0168).
     await expect(moves.filter({ hasText: /[+−]Rp/ })).toHaveCount(0)
-    // A change in % marked ▲ or ▼, and a crossing of 5% flagged.
+    // A change in % marked ▲ or ▼; a crossing of 5% shown by its move
+    // alone, with no flag beside it.
     await expect(
       moves.filter({ hasText: "PT SAMUEL INTERNATIONAL" })
     ).toContainText(/Down\s*▼\s*0\.22%/)
     const left = moves.filter({ hasText: "PT SAMUEL TUMBUH BERSAMA" })
-    await expect(left).toContainText(/^NSSS.*Off list\s*Out of 5%/)
+    await expect(left).toContainText(/^NSSS.*Off list/)
+    await expect(moves.filter({ hasText: /Into 5%|Out of 5%/ })).toHaveCount(0)
     await expect(
       moves.filter({ hasText: "CGS INTERNATIONAL SECURITIES HONG KONG" })
-    ).toContainText(/New\s*Into 5%.*7\.28%$/)
+    ).toContainText(/New\s*—.*7\.28%$/)
 
     await until(
       () => left.getByText("PT SAMUEL TUMBUH BERSAMA").click(),

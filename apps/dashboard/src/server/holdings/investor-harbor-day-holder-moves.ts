@@ -1,8 +1,8 @@
 // Investor Harbor's Day's holder moves (spec apinrdw/kumora#893, "Start
 // page"): every above-5% holder move on the as-of trading day across all
 // stocks, each against its stock's trading day before, valued at the day's
-// closes, the largest change in value first. A New holder crossed 5% up and
-// an Off-list holder down.
+// closes, the largest change in value first. A New holder's move is its
+// crossing up into 5%, and an Off-list holder's its crossing down.
 //
 // Each is its stock's map's move of the holder (`changesOf`), so a holder
 // of several blocks moves as one, its blocks and accounts summed on both
@@ -126,7 +126,6 @@ const stockMoves = Effect.fnUntraced(function* (
               stakeBefore: before.get(holder)?.sum.hundredths,
               stakeNow: percentageHundredths,
               valueChange: undefined,
-              crossing: move.kind === "new" ? "up into 5%" : undefined,
             } satisfies InvestorHarborDayHolderMove,
           ]
   )
@@ -151,7 +150,6 @@ const leftLine = Effect.fnUntraced(function* (
     stakeBefore: leaving.percentageHundredths,
     stakeNow: undefined,
     valueChange: undefined,
-    crossing: "down out of 5%",
   } satisfies InvestorHarborDayHolderMove as InvestorHarborDayHolderMove
 })
 
