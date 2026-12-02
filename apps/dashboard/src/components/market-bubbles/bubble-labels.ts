@@ -51,7 +51,7 @@ const SHORT_SECTOR: Partial<Record<SectorName, string>> = {
 // A label's metric: Buy/Sell delta %, a balance, keeps its sign; a change
 // shows its triangle.
 // Decision: a change shows ▲/▼ and no sign; a balance keeps its +/− sign
-// (apps/dashboard/docs/adr/0167-only-a-change-gets-a-triangle-a-balance-keeps-its-sign.md)
+// (apps/dashboard/docs/adr/0168-only-a-change-gets-a-triangle-a-balance-keeps-its-sign.md)
 const metricText = (view: BubbleView, metric: number) =>
   view.colour === "delta" ? pct(metric) : changeText(metric)
 

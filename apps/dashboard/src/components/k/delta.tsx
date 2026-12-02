@@ -28,7 +28,7 @@ export type DeltaProps = {
 }
 
 // Decision: a change shows ▲/▼ and no sign; a balance keeps its +/− sign
-// (apps/dashboard/docs/adr/0167-only-a-change-gets-a-triangle-a-balance-keeps-its-sign.md)
+// (apps/dashboard/docs/adr/0168-only-a-change-gets-a-triangle-a-balance-keeps-its-sign.md)
 /** A change: ▲ 1.23% in green, ▼ 1.23% in red, a muted 0.00%, plus "naik"/"turun" for screen readers. */
 export function Delta({
   value,

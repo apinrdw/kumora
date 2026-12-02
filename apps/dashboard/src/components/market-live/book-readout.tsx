@@ -121,7 +121,7 @@ function Imbalance({
         className="flex flex-wrap items-center justify-end gap-1 tabular-nums"
       >
         {/* Decision: a change shows ▲/▼ and no sign; a balance keeps its +/− sign
-            (apps/dashboard/docs/adr/0167-only-a-change-gets-a-triangle-a-balance-keeps-its-sign.md) */}
+            (apps/dashboard/docs/adr/0168-only-a-change-gets-a-triangle-a-balance-keeps-its-sign.md) */}
         <b
           aria-label="Imbalance value"
           className={

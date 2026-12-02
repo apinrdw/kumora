@@ -88,7 +88,7 @@ export const pct = (n: number) =>
     : Effect.map(sign(n), (s) => s + nf2.format(Math.abs(n)) + "%")
 
 // Decision: a change shows ▲/▼ and no sign; a balance keeps its +/− sign
-// (apps/dashboard/docs/adr/0167-only-a-change-gets-a-triangle-a-balance-keeps-its-sign.md)
+// (apps/dashboard/docs/adr/0168-only-a-change-gets-a-triangle-a-balance-keeps-its-sign.md)
 export const CHANGE_GLYPH: Record<Direction, string> = {
   up: "▲",
   down: "▼",

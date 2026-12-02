@@ -113,7 +113,7 @@ class Drawing {
 
   // A balance's colour: up, down, or muted at zero, which leans neither way.
   // Decision: a change shows ▲/▼ and no sign; a balance keeps its +/− sign
-  // (apps/dashboard/docs/adr/0167-only-a-change-gets-a-triangle-a-balance-keeps-its-sign.md)
+  // (apps/dashboard/docs/adr/0168-only-a-change-gets-a-triangle-a-balance-keeps-its-sign.md)
   protected balanceTone(value: number) {
     return value > 0
       ? this.palette.up
