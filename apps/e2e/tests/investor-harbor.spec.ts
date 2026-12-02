@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test"
 
-import { expect, test } from "../support/test"
+import { expect, newClientContext, test } from "../support/test"
 
 import { DASHBOARD, MEMBER } from "../support/accounts"
 import { seedCloses } from "../support/broker-totals"
@@ -1949,6 +1949,330 @@ test.describe.serial("Investor Harbor", () => {
     await page.goto(`${INVESTOR_HARBOR}?stock=ZZZZ`)
     await expect(page.getByText(/^No holders of ZZZZ on /)).toBeVisible()
     await expect(page.getByRole("table")).toHaveCount(0)
+  })
+
+  // apinrdw/kumora#835. The register reports are support/parsed-holdings.ts's.
+  const OWNERS = { name: "Ultimate beneficial owners", exact: true } as const
+  const ownersList = (page: Page) => page.getByRole("list", OWNERS)
+  const owners = (page: Page) => ownersList(page).getByRole("listitem")
+  const onMap = (page: Page) =>
+    page.getByRole("button", {
+      name: /^Show on map ?: ultimate beneficial owners$/,
+    })
+  const AADI = `${INVESTOR_HARBOR}?stock=AADI&day=2026-11-20`
+  const AADI_OWNED =
+    "Investor Harbor of AADI: 10 holders, 1 other stock a hop beyond, 9 ultimate beneficial owners with no stake on it. The side panel lists each."
+  const AADI_HIDDEN =
+    "Investor Harbor of AADI: 10 holders. The side panel lists each."
+
+  test("draws a stock's ultimate beneficial owners, and lists each in the side panel", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto(AADI)
+    const map = page.getByRole("group", { name: AADI_OWNED })
+    await expect(map).toBeVisible()
+    const region = page.getByRole("region", OWNERS)
+    await expect(region).toContainText(
+      "Oct 2026's register report, published 10 Nov 2026"
+    )
+    await expect(
+      region.getByRole("link", { name: "PDF on IDX's site" })
+    ).toHaveAttribute(
+      "href",
+      "https://www.idx.id/StaticData/e2e/aadi-20261110101500.pdf"
+    )
+    await expect(owners(page)).toHaveCount(11)
+    await expect(owners(page).nth(1)).toHaveText(
+      /^Edna Thohir\s*Through PT Adaro Strategic Investments, which holds 41,096\s%\s*Through PT Alamtri Resources, which holds 15,372\s%\s*Through PT Trinugraha Thohir, which holds 1,156\s%$/
+    )
+    // No address of the PDFs.
+    await expect(page.getByText("CONTOH")).toHaveCount(0)
+    // No holder, a node of its own; a holder, its node with a mark.
+    await expect(nodeOf(map, /^Meity Subianto, Ultimate/)).toHaveCount(1)
+    await expect(map.locator("[data-mark]")).toHaveCount(2)
+    await expect(
+      band(page, "1% to 5%").filter({ hasText: "EDWIN SOERYADJAYA" })
+    ).toContainText(/3\.52%.*Ultimate beneficial owner/)
+    // EMAS, by Edwin Soeryadjaya.
+    await expect(
+      page.getByRole("list", {
+        name: "Other stocks of its ultimate beneficial owners",
+      })
+    ).toContainText(/EMAS.*Edwin Soeryadjaya.*which holds 64,868\s%/)
+    await expect(
+      page.getByRole("list", { name: "Legend" }).getByRole("listitem")
+    ).toHaveText([
+      "Stock",
+      "1% to 5%",
+      "Ultimate beneficial owner",
+      "Local",
+      "Foreign",
+    ])
+  })
+
+  test("hides the ultimate beneficial owners on the map by the panel's toggle and the legend, kept in the URL", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto(AADI)
+    const shown = page.getByRole("group", { name: AADI_OWNED })
+    const hidden = page.getByRole("group", { name: AADI_HIDDEN })
+    await expect(shown).toBeVisible()
+    await expect(onMap(page)).toHaveAttribute("aria-pressed", "true")
+    await until(
+      () => onMap(page).click(),
+      () => expect(hidden).toBeVisible({ timeout: 1000 })
+    )
+    await expect(page).toHaveURL(/owners=hide/)
+    await expect(onMap(page)).toHaveAttribute("aria-pressed", "false")
+    const legend = entry(page, "Ultimate beneficial owner")
+    await expect(legend).not.toBeChecked()
+    await expect(hidden.locator("[data-mark]")).toHaveCount(0)
+    await expect(nodeOf(hidden, /EDWIN SOERYADJAYA/)).toHaveCount(1)
+    await expect(nodeOf(hidden, /ultimate beneficial owner/)).toHaveCount(0)
+    // The panel lists each all the same.
+    await expect(owners(page)).toHaveCount(11)
+    await page.goBack()
+    await expect(shown).toBeVisible()
+    await expect(onMap(page)).toHaveAttribute("aria-pressed", "true")
+
+    // From the keyboard, by the legend.
+    await legend.focus()
+    await page.keyboard.press("Space")
+    await expect(legend).not.toBeChecked()
+    await expect(legend).toBeFocused()
+    await expect(hidden).toBeVisible()
+    await page.keyboard.press("Space")
+    await expect(shown).toBeVisible()
+    await expect(page).not.toHaveURL(/owners=/)
+
+    // The URL alone hides them, beside the Off list's, and a refocus and a day
+    // keep it.
+    await page.goto(`${AADI}&owners=hide&offList=hide`)
+    await expect(hidden).toBeVisible()
+    await until(
+      () =>
+        owners(page)
+          .getByRole("link", { name: /^Edwin Soeryadjaya/ })
+          .click(),
+      () => expect(page).toHaveURL(/holder=EDWIN/, { timeout: 1000 })
+    )
+    await expect(page).toHaveURL(/(?=.*owners=hide)(?=.*offList=hide)/)
+    const edwin = (reports: string) =>
+      page.getByRole("group", {
+        name: `Investor Harbor of EDWIN SOERYADJAYA: 1 stock, 9 other holders a hop beyond${reports}. The side panel lists each.`,
+      })
+    await expect(edwin("")).toBeVisible()
+    // EMAS, which only reports them, with their mark.
+    await expect(edwin("").locator("[data-mark]")).toHaveCount(0)
+    await expect(
+      page.getByRole("list", { name: "Ultimate beneficial owner of" })
+    ).toContainText("EMAS")
+    await onMap(page).click()
+    await expect(
+      edwin(", 1 stock that reports it as an ultimate beneficial owner")
+    ).toBeVisible()
+    await expect(page).not.toHaveURL(/owners=/)
+  })
+
+  test("leaves the map of an owner who holds nothing whole with the owners hidden", async ({
+    page,
+  }) => {
+    await page.goto(
+      `${INVESTOR_HARBOR}?holder=MEITY+SUBIANTO&day=2026-11-20&owners=hide`
+    )
+    await expect(
+      page.getByRole("group", {
+        name: "Investor Harbor of Meity Subianto: 0 stocks, 1 stock that reports it as an ultimate beneficial owner. The side panel lists each.",
+      })
+    ).toBeVisible()
+    await expect(onMap(page)).toHaveCount(0)
+  })
+
+  test("hides the owners from the keyboard, and focuses one with Enter in the side panel", async ({
+    page,
+  }) => {
+    await page.goto(`${AADI}&owners=hide`)
+    await expect(page.getByRole("group", { name: AADI_HIDDEN })).toBeVisible()
+    await until(
+      async () => {
+        await onMap(page).focus()
+        await page.keyboard.press("Space")
+      },
+      () => expect(page).not.toHaveURL(/owners=/, { timeout: 1000 })
+    )
+    await expect(page.getByRole("group", { name: AADI_OWNED })).toBeVisible()
+    await expect(onMap(page)).toBeFocused()
+    // Past the PDF's link, each owner is the next tab stop.
+    await page.keyboard.press("Tab")
+    const links = ownersList(page).getByRole("link")
+    await expect(links).toHaveCount(11)
+    for (const link of await links.all()) {
+      await page.keyboard.press("Tab")
+      await expect(link).toBeFocused()
+    }
+    await page.keyboard.press("Shift+Tab")
+    await page.keyboard.press("Enter")
+    await expect(page).toHaveURL(/holder=ARMEILIA(%20|\+)SUBIANTO/)
+    await expect(
+      page.getByRole("heading", {
+        name: "Armeilia Widayanti Subianto Ultimate beneficial owner",
+      })
+    ).toBeVisible()
+  })
+
+  test("searches ultimate beneficial owners, and focuses one and its stocks", async ({
+    page,
+  }) => {
+    await page.goto(`${INVESTOR_HARBOR}?stock=TRUE&day=2026-11-20`)
+    await pick(
+      page,
+      "meity",
+      page.getByRole("option", {
+        name: /^Meity Subianto\s*Ultimate beneficial owner$/,
+      })
+    )
+    await expect(page).toHaveURL(/holder=MEITY(%20|\+)SUBIANTO/)
+    await expect(page).toHaveURL(/day=2026-11-20/)
+    await expect(
+      page.getByRole("heading", {
+        name: "Meity Subianto Ultimate beneficial owner",
+      })
+    ).toBeVisible()
+    await expect(
+      page.getByText("No stock held at 1% or more on 20 Nov 2026.")
+    ).toBeVisible()
+    const of = page.getByRole("list", { name: "Ultimate beneficial owner of" })
+    await expect(of.getByRole("listitem")).toHaveCount(1)
+    await of.getByRole("link", { name: "AADI", exact: true }).click()
+    await expect(page).toHaveURL(/stock=AADI/)
+    await expect(page.getByRole("group", { name: AADI_OWNED })).toBeVisible()
+    await page.goBack()
+    await expect(page).toHaveURL(/holder=MEITY/)
+
+    // One who is a holder too, apart from what they hold.
+    await pick(
+      page,
+      "edwin",
+      page.getByRole("option", {
+        name: /^EDWIN SOERYADJAYA\s*Holder · ultimate beneficial owner$/,
+      })
+    )
+    await expect(
+      page.getByRole("heading", {
+        name: "EDWIN SOERYADJAYA Holder · ultimate beneficial owner",
+      })
+    ).toBeVisible()
+    await expect(band(page, "1% to 5%")).toHaveCount(1)
+    await expect(of.getByRole("listitem")).toHaveCount(2)
+
+    // A one-word name is its stock's alone.
+    await pick(
+      page,
+      "rudy",
+      page.getByRole("option", {
+        name: /^Rudy\s*Ultimate beneficial owner of CPGT$/,
+      })
+    )
+    await expect(page).toHaveURL(/(?=.*holder=RUDY)(?=.*of=CPGT)/)
+    await expect(
+      page.getByRole("heading", {
+        name: "Rudy Ultimate beneficial owner of CPGT",
+      })
+    ).toBeVisible()
+    await expect(of.getByRole("listitem")).toHaveCount(1)
+    await expect(of).toContainText("CPGT")
+  })
+
+  test("picks the register report by the as-of day", async ({ page }) => {
+    await page.goto(`${INVESTOR_HARBOR}?stock=NSSS&day=2026-11-19`)
+    const region = page.getByRole("region", OWNERS)
+    await expect(region).toContainText("published 10 Nov 2026")
+    await expect(owners(page)).toHaveText([/^Rudy\s*Directly: 30,31\s%$/])
+    // Its one-word owner's link names the stock.
+    await expect(
+      owners(page).getByRole("link", { name: "Rudy" })
+    ).toHaveAttribute("href", /(?=.*holder=RUDY)(?=.*of=NSSS)/)
+    // Its correction, from its own publish day on.
+    await page.goto(`${INVESTOR_HARBOR}?stock=NSSS&day=2026-11-20`)
+    await expect(region).toContainText("published 20 Nov 2026")
+    await expect(owners(page)).toHaveText([
+      /^Budi Contoh\s*Directly: 30,31\s%$/,
+    ])
+
+    await page.goto(`${INVESTOR_HARBOR}?stock=AADI&day=2026-06-25`)
+    await expect(region).toContainText(
+      "No register report of AADI is parsed on or before 25 Jun 2026"
+    )
+    await expect(owners(page)).toHaveCount(0)
+    await expect(onMap(page)).toHaveCount(0)
+  })
+
+  test("says why a stock has no ultimate beneficial owner, and lists the rows not drawn", async ({
+    page,
+  }) => {
+    const region = page.getByRole("region", OWNERS)
+    for (const [stock, text] of [
+      ["TRUE", "No register report of TRUE is parsed on or before 20 Nov 2026"],
+      ["BTEL", "The register report's table is empty"],
+      ["RALS", "register report, published 10 Nov 2026, couldn't be read"],
+    ]) {
+      await page.goto(`${INVESTOR_HARBOR}?stock=${stock}&day=2026-11-20`)
+      await expect(region).toContainText(text ?? "")
+      await expect(onMap(page)).toHaveCount(0)
+    }
+    await page.goto(`${INVESTOR_HARBOR}?stock=NRCA&day=2026-11-20`)
+    await expect(
+      page.getByRole("list", { name: "Rows not drawn" }).getByRole("listitem")
+    ).toHaveText([
+      /^Masyarakat \(Pemegang Saham dari PT Surya Semesta Internusa Tbk\)\s*Through a holder it doesn't name: no readable percentage$/,
+    ])
+    await page.goto(`${INVESTOR_HARBOR}?stock=AMMN&day=2026-11-20`)
+    await expect(owners(page)).toHaveText([
+      /^AGOES PROJOSASMITO\s*Directly: no readable percentage$/,
+    ])
+    await expect(page.getByText("289")).toHaveCount(0)
+  })
+
+  test("shows a signed-out visitor none of it, nor its server's reply", async ({
+    page,
+    browser,
+  }) => {
+    // What a member's refocus onto AADI asks the server.
+    await page.goto(`${INVESTOR_HARBOR}?stock=TRUE&day=2026-11-20`)
+    const answered = page.waitForResponse(
+      async (response) =>
+        response.request().resourceType() === "fetch" &&
+        response.url().startsWith(DASHBOARD) &&
+        (await response.text().catch(() => "")).includes("MEITY SUBIANTO") &&
+        (await response.text()).includes("41,096")
+    )
+    await pick(page, "aadi", page.getByRole("option", { name: /^AADI/ }))
+    const request = (await answered).request()
+    const headers = { ...(await request.allHeaders()) }
+    for (const name of Object.keys(headers))
+      if (name.startsWith(":") || name === "cookie") delete headers[name]
+
+    const context = await newClientContext(browser, {
+      context: { storageState: { cookies: [], origins: [] } },
+    })
+    // The same request answers the member's own session.
+    const member = await page.request.get(request.url(), { headers })
+    expect(await member.text()).toMatch(/meity/i)
+    const replayed = await context.request.get(request.url(), { headers })
+    expect(await replayed.text()).not.toMatch(/meity|41,096/i)
+    expect((await context.request.get(AADI)).url()).toContain("/sign-in")
+    const visitor = await context.newPage()
+    for (const url of [
+      AADI,
+      `${INVESTOR_HARBOR}?holder=MEITY+SUBIANTO`,
+      `${INVESTOR_HARBOR}?holder=RUDY&of=CPGT`,
+    ]) {
+      await visitor.goto(url)
+      await expect(visitor).toHaveURL(/\/sign-in/)
+      await expect(visitor.getByText("Ultimate beneficial")).toHaveCount(0)
+    }
   })
 
   test("values stakes at the as-of day's close, the day named once", async ({

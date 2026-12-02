@@ -1,12 +1,15 @@
 // @vitest-environment happy-dom
-import { WibDate } from "@workspace/relay"
+import { StockCode, WibDate } from "@workspace/relay"
 import { loadServerFn, LoaderError } from "@workspace/server/loader"
 import { Effect, Schema } from "effect"
 import { act, type ComponentProps, useState } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 
-import type { ReadDisclosureRun } from "@/components/admin/disclosures/run-detail"
+import type {
+  ReadDisclosureRun,
+  ReadRegisterReportRun,
+} from "@/components/admin/disclosures/run-detail"
 import {
   DisclosureRunLog,
   type ReadOlderRuns,
@@ -20,6 +23,7 @@ import type {
   DisclosureRunResult,
   DisclosureRunSummary,
 } from "@/server/disclosures/run-result"
+import type { RegisterReportSummary } from "@/server/register-reports/run-result"
 
 import {
   endedSession,
@@ -72,7 +76,7 @@ afterEach(async () => {
 })
 
 const unread: ReadOlderRuns = () => Effect.succeed([])
-const unopened: ReadDisclosureRun = () => Effect.die("not opened")
+const unopened = () => Effect.die("not opened")
 
 // 10:20 WIB on 1 December 2026, the recent days from 25 November.
 const NOW = "2026-12-01T03:20:00.000Z"
@@ -92,19 +96,25 @@ const log = (
     recentFrom = "2026-11-25",
     readOlder = unread,
     readRun = unopened,
+    registerReportRuns = [],
+    readRegisterReportRun = unopened,
   }: {
     readonly now?: string
     readonly recentFrom?: string
     readonly readOlder?: ReadOlderRuns
     readonly readRun?: ReadDisclosureRun
+    readonly registerReportRuns?: ReadonlyArray<RegisterReportSummary>
+    readonly readRegisterReportRun?: ReadRegisterReportRun
   } = {}
 ) => (
   <Log
     runs={runs}
+    registerReportRuns={registerReportRuns}
     now={now}
     recentFrom={WibDate.make(recentFrom)}
     readOlder={readOlder}
     readRun={readRun}
+    readRegisterReportRun={readRegisterReportRun}
   />
 )
 
@@ -592,6 +602,7 @@ describe("opening a run", () => {
         unlistedDays: [
           { day: WibDate.make("2023-07-04"), message: "IDX answered 500" },
         ],
+        fieldsFilled: 250,
         versionsAdded: 1204,
         entriesSkipped: 1,
         skipped: ["An entry with no disclosure key"],
@@ -641,6 +652,7 @@ describe("opening a run", () => {
       "Days: 2026-12-01, 2026-11-30",
       "Backfill days: 2023-07-05",
       "Not listed: 12023-07-04: IDX answered 500",
+      "Fields filled: 250",
       "Versions added: 1,204",
       "Attachments stored: 610",
       "Attachments waiting: 2",
@@ -799,4 +811,130 @@ test("the server renders a bounded number of rows", async () => {
   )
   const html = await renderAt("/admin/disclosures", () => log(runs))
   expect(html.match(/<li/g)).toHaveLength(ROWS_SHOWN)
+})
+
+describe("a register-report parse run", () => {
+  const reports = (
+    startedAt: string,
+    fields: Partial<RegisterReportSummary> = {}
+  ): RegisterReportSummary => ({
+    id: RunId.make(`cron-${startedAt.slice(0, 10)}`),
+    trigger: "cron",
+    startedAt,
+    finishedAt: startedAt,
+    outcome: "complete",
+    reportsParsed: 0,
+    reportsFailed: 0,
+    ...fields,
+  })
+
+  test("is listed among the disclosure runs of its day, and in the day's counts", async () => {
+    await show(
+      log([run("2026-12-01T03:00:00.000Z", "complete", { versionsAdded: 4 })], {
+        registerReportRuns: [
+          reports("2026-12-01T02:00:00.000Z", {
+            outcome: "partial",
+            reportsParsed: 940,
+            reportsFailed: 2,
+          }),
+        ],
+      })
+    )
+    expect(text()).toContain("2 runs. 4 versions, 940 register reports parsed")
+    expect(rows()).toEqual([
+      "10:00 Complete 4 versions",
+      "09:00 Partial Register-report parse run: 940 register reports parsed, 2 register reports not parsed",
+    ])
+    await press(/^Not complete/)
+    expect(rows()).toHaveLength(1)
+  })
+
+  test("that parsed nothing folds, and one that failed doesn't", async () => {
+    await show(
+      log([], {
+        registerReportRuns: [
+          reports("2026-12-01T02:00:00.000Z", { outcome: "failed" }),
+          reports("2026-12-01T01:00:00.000Z"),
+        ],
+      })
+    )
+    expect(rows()).toEqual([
+      "09:00 Failed Register-report parse run: Nothing parsed",
+    ])
+    expect(text()).toContain("1 more, nothing new")
+  })
+
+  test("older than the recent days shows with them once asked for", async () => {
+    await show(
+      log([], {
+        registerReportRuns: [
+          reports("2026-11-20T14:00:00.000Z", { outcome: "failed" }),
+        ],
+      })
+    )
+    expect(text()).toContain("No run in the past 7 days.")
+    await press(/^Show 30 days/)
+    expect(rows()).toEqual([
+      "21:00 Failed Register-report parse run: Nothing parsed",
+    ])
+  })
+
+  test("opens to its whole record, though a disclosure run has its id", async () => {
+    const summary = reports("2026-12-01T02:00:00.000Z", {
+      outcome: "partial",
+      reportsParsed: 940,
+      reportsFailed: 2,
+    })
+    const read = vi.fn<ReadRegisterReportRun>(() =>
+      Effect.succeed({
+        run: {
+          result: {
+            ...summary,
+            reportsPassedOver: 3,
+            failures: [
+              {
+                disclosure: DisclosureKey.make("20261110101500-E009/BTEL"),
+                stockCode: StockCode.make("BTEL"),
+                message: "The PDF has over 100 pages",
+              },
+            ],
+            more: true,
+            error: null,
+          },
+          inProgress: false,
+          workflowStatus: null,
+        },
+        now: NOW,
+      })
+    )
+    await show(
+      log(
+        [
+          {
+            ...run("2026-12-01T03:00:00.000Z", "complete", {
+              versionsAdded: 4,
+            }),
+            id: summary.id,
+          },
+        ],
+        { registerReportRuns: [summary], readRegisterReportRun: read }
+      )
+    )
+    await press(/^09:00/)
+    expect(read).toHaveBeenCalledOnce()
+    expect(button(/^10:00/).getAttribute("aria-expanded")).toBe("false")
+    expect(
+      [...container.querySelectorAll("dt")]
+        .map(
+          (term) =>
+            `${term.textContent}: ${term.nextElementSibling?.textContent ?? ""}`
+        )
+        .slice(4)
+    ).toEqual([
+      "Register reports parsed: 940",
+      "Register reports failed: 2The first 1:The PDF has over 100 pages: BTEL",
+      "Passed over: 3",
+      "Left: More register reports wait for the next run: it read as many as one run reads, the newest first.",
+    ])
+  })
 })

@@ -5,6 +5,7 @@ import { runServerEffectResult } from "@workspace/server"
 import { Effect, Layer } from "effect"
 
 import { archiveDbD1 } from "../archive/archive-db.ts"
+import { registerReportParseWorkflowBinding } from "../register-reports/bindings.ts"
 import {
   above1ParseWorkflowBinding,
   above5ParseWorkflowBinding,
@@ -39,7 +40,8 @@ export const runParseCron = (scheduledTime: number) =>
           classificationParseWorkflowBinding,
           investorTypeParseWorkflowBinding,
           above1ParseWorkflowBinding,
-          above5ParseWorkflowBinding
+          above5ParseWorkflowBinding,
+          registerReportParseWorkflowBinding
         )
       )
     )

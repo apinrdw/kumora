@@ -11,6 +11,10 @@ import { investorHarborView } from "@/lib/investor-harbor"
 import { BrokerTotalsDb } from "@/server/broker-totals/db"
 import type { Statement } from "@/server/d1"
 import { HoldingsDb } from "@/server/holdings/db"
+import {
+  MAX_OWNER_ROWS,
+  MAX_TEXT_LENGTH,
+} from "@/server/holdings/register-report"
 import { investorHarborRead } from "@/server/holdings/investor-harbor"
 import { investorHarborSearchList } from "@/server/holdings/investor-harbor-search-list"
 
@@ -148,6 +152,14 @@ const budgeted = (db: MemoryHoldingsDb) => {
   ).pipe(Layer.provide(closes().layer))
   return { over, layer: Layer.merge(holdings, totals) }
 }
+
+// How long `read` took, in seconds.
+const timed = <A, E, R>(read: Effect.Effect<A, E, R>) =>
+  Effect.gen(function* () {
+    const start = performance.now()
+    const value = yield* read
+    return { value, seconds: (performance.now() - start) / 1000 }
+  })
 
 describe("Investor Harbor's read of a hub", () => {
   it.effect(
@@ -360,6 +372,249 @@ describe("Investor Harbor's read of a hub", () => {
   )
 
   it.effect(
+    "focuses a stock of a day's holders and a register report at their caps, in 40 MiB",
+    () =>
+      Effect.gen(function* () {
+        // A report a month for 80 years, each at the table's cap: every row
+        // of the newest, and no other's.
+        const db = memoryHoldingsDb()
+        seedAbove5AtCap(db, [DAY], ["S0000"], ABOVE_5_DAY_ROWS)
+        db.database.exec(`WITH RECURSIVE n(at) AS (
+            SELECT 0 UNION ALL SELECT at + 1 FROM n WHERE at < 960
+          )
+          INSERT INTO register_report
+          SELECT 'report' || at, 'S0000',
+            strftime('%Y-%m', '${DAY}', '-' || at || ' months'), '${DAY}',
+            '2026-01-05T00:00:00.000Z', '/StaticData/x.pdf', 'sha', 1,
+            '2026-01-05T00:00:00.000Z'
+          FROM n`)
+        const row = db.database.prepare(
+          "INSERT INTO register_report_owner VALUES (?, ?, ?, ?, 0, ?, '1 %', 1000, ?)"
+        )
+        const wide = (text: string) => text.padEnd(MAX_TEXT_LENGTH, "X")
+        const fill = (onePerson: 0 | 1) => {
+          db.database.exec("DELETE FROM register_report_owner")
+          for (const report of ["report0", "report1"])
+            for (let no = 1; no <= MAX_OWNER_ROWS; no++)
+              row.run(
+                report,
+                no,
+                wide(`OWNER ${no} `),
+                `OWNER ${no}`,
+                wide(`HOLDER S0000 ${no} `),
+                onePerson
+              )
+        }
+        fill(0)
+        // As many failed reads, each later than any report.
+        db.database.exec(`INSERT INTO register_report_read
+          SELECT 'unread' || disclosure_key, day, stock_code, 'failed', period,
+            NULL, 1, parsed_at
+          FROM register_report`)
+        const undrawn = yield* investorHarborRead({
+          focus: { kind: "stock", code: StockCode.make("S0000") },
+          day: undefined,
+        }).pipe(Effect.provide(budgeted(db).layer))
+        assert.strictEqual(undrawn.undrawnRows.length, MAX_OWNER_ROWS)
+        assert.strictEqual(undrawn.owners.length, 0)
+        assert.isDefined(undrawn.unreadReport)
+        fill(1)
+        const { over, layer } = budgeted(db)
+        const before = yield* retainedHeap
+        const start = performance.now()
+        const read = yield* investorHarborRead({
+          focus: { kind: "stock", code: StockCode.make("S0000") },
+          day: undefined,
+        }).pipe(Effect.provide(layer))
+        const seconds = (performance.now() - start) / 1_000
+        const view = yield* investorHarborView(read)
+        const retained = ((yield* retainedHeap) - before) / 2 ** 20
+        assert.strictEqual(read.registerReport?.period, "2026-01")
+        assert.strictEqual(read.links.length, ABOVE_5_DAY_ROWS)
+        assert.strictEqual(read.owners.length, MAX_OWNER_ROWS)
+        assert.strictEqual(view.focus?.owners?.owners.length, MAX_OWNER_ROWS)
+        assert.deepStrictEqual(over, [])
+        assert.isBelow(seconds, 10, `${seconds.toFixed(1)} s`)
+        assert.isBelow(
+          retained,
+          HEAP_LIMIT_MIB,
+          `${retained.toFixed(1)} MiB retained`
+        )
+      }),
+    { timeout: 120_000 }
+  )
+
+  // Every stock's report of 60 months, its newest at the table's cap, each row
+  // one of `keys` in turn.
+  const reportsOf = (db: MemoryHoldingsDb, keys: ReadonlyArray<string>) => {
+    db.database.exec(`WITH RECURSIVE
+        n(at) AS (SELECT 0 UNION ALL SELECT at + 1 FROM n WHERE at < 59),
+        s(no) AS (
+          SELECT 0 UNION ALL SELECT no + 1 FROM s WHERE no < ${STOCKS.length - 1}
+        )
+      INSERT INTO register_report
+      SELECT 'S' || printf('%04d', no) || ' ' || at, 'S' || printf('%04d', no),
+        strftime('%Y-%m', '${DAY}', '-' || at || ' months'), '${DAY}',
+        '2026-01-05T00:00:00.000Z', '/StaticData/x.pdf', 'sha', 1,
+        '2026-01-05T00:00:00.000Z'
+      FROM s, n`)
+    const wide = (text: string) => text.padEnd(MAX_TEXT_LENGTH, "X")
+    const row = db.database.prepare(
+      "INSERT INTO register_report_owner VALUES (?, ?, ?, ?, 0, ?, '1 %', 1000, 1)"
+    )
+    db.database.exec("BEGIN")
+    for (const stock of STOCKS.slice(0, 40))
+      for (let no = 1; no <= MAX_OWNER_ROWS; no++)
+        row.run(
+          `${stock} 0`,
+          no,
+          wide("OWNER "),
+          keys[(no - 1) % keys.length] ?? "",
+          wide("ROUTE ")
+        )
+    // And each other stock's an owner.
+    for (const stock of STOCKS.slice(40))
+      row.run(`${stock} 0`, 1, wide("OWNER "), keys[0] ?? "", wide("ROUTE "))
+    // Earlier reports name them too.
+    for (const stock of STOCKS)
+      for (let at = 1; at < 60; at++)
+        row.run(`${stock} ${at}`, 1, "OWNER", keys[0] ?? "", null)
+    db.database.exec("COMMIT")
+  }
+
+  for (const [title, focus, keys] of [
+    [
+      "a hub that every stock's report names",
+      { kind: "holder", key: HolderKey.make(HUB) },
+      [HUB],
+    ],
+    [
+      "a stock whose hub and owners every stock's report names",
+      { kind: "stock", code: StockCode.make("S0000") },
+      [HUB, ...Array.from({ length: 499 }, (_, at) => `OWNER ${at}`)],
+    ],
+  ] as const)
+    it.effect(
+      `focuses ${title}, in 40 MiB`,
+      () =>
+        Effect.gen(function* () {
+          const db = hub()
+          reportsOf(db, keys)
+          const { over, layer } = budgeted(db)
+          const reading = investorHarborRead({ focus, day: undefined }).pipe(
+            Effect.provide(layer)
+          )
+          // What the first read alone compiles isn't the read's to hold.
+          yield* Effect.flatMap(reading, investorHarborView)
+          const before = yield* retainedHeap
+          const { value: read, seconds } = yield* timed(reading)
+          const view = yield* investorHarborView(read)
+          const retained = ((yield* retainedHeap) - before) / 2 ** 20
+          assert.deepStrictEqual(over, [])
+          assert.isTrue(view.focus?.reportedCut)
+          // Whole stocks: the one the budget cuts is left out.
+          for (const { owners } of read.reported)
+            assert.lengthOf(owners, MAX_OWNER_ROWS)
+          assert.isNotEmpty(read.reported)
+          assert.isBelow(seconds, 10, `${seconds.toFixed(1)} s`)
+          assert.isBelow(
+            retained,
+            HEAP_LIMIT_MIB,
+            `${retained.toFixed(1)} MiB retained`
+          )
+          const searched = yield* timed(
+            investorHarborSearchList(undefined).pipe(Effect.provide(layer))
+          )
+          assert.deepStrictEqual(over, [])
+          assert.isBelow(
+            searched.seconds,
+            10,
+            `${searched.seconds.toFixed(1)} s`
+          )
+        }),
+      { timeout: 120_000 }
+    )
+
+  // One-word names listed for years in every stock, each stock's report naming
+  // 500 of them at the cap, beside years of churn: who each is (a holder, off
+  // the list, or the stock's alone) reads each row once over.
+  for (const [title, focus] of [
+    ["a stock", { kind: "stock", code: StockCode.make("S0000") }],
+    ["a holder", { kind: "holder", key: HolderKey.make("WORD0") }],
+    [
+      "a stock's own",
+      {
+        kind: "holder",
+        key: HolderKey.make("WORD3"),
+        of: StockCode.make("S0000"),
+      },
+    ],
+  ] as const)
+    it.effect(
+      `focuses ${title} among one-word owners of years of listings, in each statement's budget`,
+      () =>
+        Effect.gen(function* () {
+          const db = hub()
+          const { database } = db
+          reportsOf(
+            db,
+            Array.from({ length: 500 }, (_, at) => `WORD${at}`)
+          )
+          // Every stock's WORD0 and WORD1 left the list on 40 days.
+          database.exec(`
+            CREATE TEMP TABLE word AS
+              SELECT date('2025-01-01', '+' || d || ' days') AS day, stock_code,
+                'WORD' || w AS word, 900 + w AS no
+              FROM (SELECT DISTINCT stock_code FROM above_5_holder),
+                (WITH RECURSIVE d(d) AS (
+                  SELECT 0 UNION ALL SELECT d + 1 FROM d WHERE d < 39
+                ) SELECT d FROM d),
+                (SELECT 0 AS w UNION ALL SELECT 1);
+            INSERT INTO above_5_holder
+              SELECT day, stock_code, no, 'ISSUER', word, word, 1, 600 FROM word;
+            INSERT INTO above_5_move
+              SELECT date(day, '+1 day'), stock_code, word || '#' || day,
+                'ISSUER', word, '[]', NULL, 'off list', '[]', NULL, 600, NULL,
+                NULL, '[]', NULL FROM word;
+            INSERT INTO above_5_move
+              SELECT date('2020-01-01', '+' || (at % 1500) || ' days'),
+                'S0000', 'FORMER HOLDER ' || at || '#1', 'ISSUER',
+                'FORMER HOLDER ' || at, '[]', NULL, 'off list', '[]', NULL,
+                600, NULL, NULL, '[]', NULL
+              FROM (WITH RECURSIVE n(at) AS (
+                SELECT 1 UNION ALL SELECT at + 1 FROM n WHERE at < ${CHURNED}
+              ) SELECT at FROM n);
+            DROP TABLE word;`)
+          const { over, layer } = budgeted(db)
+          const { value: read, seconds } = yield* timed(
+            investorHarborRead({ focus, day: undefined }).pipe(
+              Effect.provide(layer)
+            )
+          )
+          assert.deepStrictEqual(over, [])
+          assert.isBelow(seconds, 10, `${seconds.toFixed(1)} s`)
+          if (focus.kind === "stock")
+            assert.deepStrictEqual(
+              ["WORD0", "WORD1", "WORD3"].map(
+                (word) => read.owners.find(({ holder }) => holder === word)?.of
+              ),
+              [undefined, undefined, focus.code]
+            )
+          else assert.isNotEmpty(read.reported)
+          const searched = yield* timed(
+            investorHarborSearchList(undefined).pipe(Effect.provide(layer))
+          )
+          assert.deepStrictEqual(over, [])
+          assert.isBelow(
+            searched.seconds,
+            10,
+            `${searched.seconds.toFixed(1)} s`
+          )
+        }),
+      { timeout: 240_000 }
+    )
+
+  it.effect(
     "focuses a custodian that left a holding on each of 30 days, in 40 MiB",
     () =>
       Effect.gen(function* () {
@@ -512,14 +767,6 @@ describe("Investor Harbor's read of a hub", () => {
 // of one stock-day at the same shares paired 64 million blocks, 20 s and
 // more a statement). Generous, so a slow machine still passes.
 const OFF_LIST_SECONDS = 10
-
-// How long `read` took, in seconds.
-const timed = <A, E, R>(read: Effect.Effect<A, E, R>) =>
-  Effect.gen(function* () {
-    const start = performance.now()
-    const value = yield* read
-    return { value, seconds: (performance.now() - start) / 1000 }
-  })
 
 describe("Investor Harbor's Off list in time", () => {
   // A stock-day at the cap whose every block was held through the hub

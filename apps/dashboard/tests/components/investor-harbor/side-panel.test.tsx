@@ -6,7 +6,7 @@ import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 
 import { InvestorHarborPage } from "@/components/investor-harbor/investor-harbor"
-import { CustodianId, HolderKey } from "@/domain/holdings"
+import { CustodianId, HolderKey, Month } from "@/domain/holdings"
 import { investorHarborView } from "@/lib/investor-harbor"
 import type { Layout } from "@/lib/investor-harbor-layout"
 import type {
@@ -86,6 +86,12 @@ const viewOf = (
       closes: [],
       offList: [],
       offListCut: false,
+      registerReport: undefined,
+      owners: [],
+      reported: [],
+      reportedCut: false,
+      undrawnRows: [],
+      unreadReport: undefined,
       mostHeld: [],
       ...read,
     })
@@ -152,6 +158,47 @@ const custodian = viewOf({
   offList: [left("GONE", "ASRI")],
 })
 
+const owner = (
+  key: string,
+  more: Partial<InvestorHarborRead["owners"][number]> = {}
+): InvestorHarborRead["owners"][number] => ({
+  code: StockCode.make("TRUE"),
+  holder: HolderKey.make(key),
+  name: key,
+  direct: true,
+  through: undefined,
+  route: undefined,
+  percentage: "0,706 %",
+  thousandths: 706,
+  ...more,
+})
+
+const ownedRead: Parameters<typeof viewOf>[0] = {
+  ...stockRead,
+  registerReport: {
+    period: Month.make("2026-10"),
+    day: WibDate.make("2026-11-10"),
+    url: "https://www.idx.id/StaticData/true.pdf",
+  },
+  owners: [
+    owner("MEITY", {
+      of: StockCode.make("TRUE"),
+      direct: false,
+      through: HolderKey.make(LONG),
+      route: "PT SUMBER KEMAKMURAN",
+      percentage: "41,096 %",
+    }),
+    owner("DJONI", { percentage: "6,95", thousandths: 6_950 }),
+    owner("MEITY", { of: StockCode.make("TRUE") }),
+    owner("GONE", {
+      direct: false,
+      route: "PT LAIN",
+      percentage: undefined,
+      thousandths: undefined,
+    }),
+  ],
+}
+
 type View = typeof stock
 
 let root: Root
@@ -188,7 +235,10 @@ afterEach(async () => {
 
 const nodesOf = (view: View) => view.focus?.graph.nodes ?? []
 
-const mount = (view: View) => {
+// What the toggles were last set to.
+const set = vi.fn<(shown: boolean) => void>()
+
+const mount = (view: View, showOwners = true) => {
   mocks.layout = {
     rings: [],
     positions: Object.fromEntries(
@@ -206,6 +256,8 @@ const mount = (view: View) => {
       onDay={() => undefined}
       showOffList
       onShowOffList={() => undefined}
+      showOwners={showOwners}
+      onShowOwners={set}
     />
   ))
 }
@@ -354,6 +406,312 @@ describe("The side panel's ladder", () => {
       onMap("holder:FALLEN"),
       onMap("holder:MISSING"),
     ])
+  })
+})
+
+describe("The side panel's ultimate beneficial owners", () => {
+  const section = () => panel()?.querySelector('[aria-labelledby="owners"]')
+  const rows = () => [
+    ...(section()?.querySelectorAll(
+      'ul[aria-label="Ultimate beneficial owners"] > li'
+    ) ?? []),
+  ]
+
+  test("are listed each once, with a focus link and each row as printed", async () => {
+    await mount(viewOf(ownedRead))
+    expect(rows().map(textOf)).toEqual([
+      "MEITYThrough PT SUMBER KEMAKMURAN, which holds 41,096 %The map draws that holder's 52.83%, from the 5% and above bandDirectly: 0,706 %",
+      "DJONIDirectly: 6,95 %",
+      "GONEThrough PT LAIN: no readable percentage",
+    ])
+    expect(rows().map(hrefsOf)).toEqual([
+      // Within the stock alone, as read.
+      ["/investor-harbor?holder=MEITY&of=TRUE"],
+      ["/investor-harbor?holder=DJONI"],
+      ["/investor-harbor?holder=GONE"],
+    ])
+    expect(rows().map((row) => row.getAttribute("data-points"))).toEqual([
+      "holder:MEITY",
+      "holder:DJONI",
+      "holder:GONE",
+    ])
+  })
+
+  test("name the report's month and publish day, and link its PDF", async () => {
+    await mount(viewOf(ownedRead))
+    expect(textOf(section())).toContain(
+      "Oct 2026's register report, published 10 Nov 2026"
+    )
+    const link = section()?.querySelector('a[href^="https:"]')
+    expect(link?.getAttribute("href")).toBe(
+      "https://www.idx.id/StaticData/true.pdf"
+    )
+    expect(link?.getAttribute("rel")).toContain("noreferrer")
+  })
+
+  test("are drawn as the map draws them, and a holder's marked on its rung too", async () => {
+    await mount(viewOf(ownedRead))
+    const shapes = (el: Element | null | undefined) =>
+      [...(el?.querySelectorAll("polygon") ?? [])].map((dot) => [
+        dot.getAttribute("points")?.split(" ").length,
+        dot.hasAttribute("data-mark"),
+      ])
+    const alone = [[3, false]]
+    const marked = [
+      [4, false],
+      [3, true],
+    ]
+    expect(rows().map(shapes)).toEqual([alone, marked, marked])
+    expect(shapes(host.querySelector('[data-node="holder:MEITY"]'))).toEqual(
+      alone
+    )
+    expect(shapes(host.querySelector('[data-node="holder:DJONI"]'))).toEqual(
+      marked
+    )
+    expect(shapes(rung("5% and above", "DJONI"))).toEqual(marked)
+    // After the shares: what doesn't fit is cut off at the line's end.
+    expect(textOf(rung("5% and above", "DJONI"))).toContain(
+      "Local · Individual · in 3 stocks · 695 M shares · Ultimate beneficial owner"
+    )
+    expect(textOf(rung("5% and above", "RISEN"))).not.toContain("beneficial")
+  })
+
+  test("change no tile, and no ladder's order", async () => {
+    await mount(stock)
+    const before = [tiles(), ladder("5% and above").length]
+    await mount(viewOf(ownedRead))
+    expect([tiles(), ladder("5% and above").length]).toEqual(before)
+  })
+
+  test("are listed for a stock with no holders", async () => {
+    await mount(viewOf({ ...ownedRead, links: [], hops: [], custodians: [] }))
+    expect(rows()).toHaveLength(3)
+    expect(panel()?.textContent).toContain(
+      "No holder at 1% or more on 20 Nov 2026."
+    )
+    expect(panel()?.textContent).not.toContain("search another stock")
+    // Nor for one whose report names no single person.
+    await mount(
+      viewOf({
+        ...ownedRead,
+        links: [],
+        owners: [],
+        undrawnRows: [{ ...owner("MASYARAKAT"), holder: undefined }],
+      })
+    )
+    expect(panel()?.textContent).not.toContain("search another stock")
+    // With no report either, the code may be wrong.
+    await mount(viewOf({ ...stockRead, links: [] }))
+    expect(panel()?.textContent).toContain("search another stock")
+  })
+
+  test("say why there is none, with no report", async () => {
+    await mount(stock)
+    expect(textOf(section())).toBe(
+      "Ultimate beneficial owners" +
+        "No register report of TRUE is parsed on or before 20 Nov 2026, so its ultimate beneficial owners aren't known."
+    )
+  })
+
+  test("say when the report couldn't be read, or an earlier one is shown", async () => {
+    const unreadReport = {
+      period: Month.make("2026-11"),
+      day: WibDate.make("2026-11-20"),
+    }
+    const note = () => textOf(section()?.querySelector('[role="note"]'))
+    await mount(viewOf({ ...stockRead, unreadReport }))
+    expect(note()).toBe(
+      "TRUE's register report for Nov 2026, published 20 Nov 2026, couldn't be read, so its ultimate beneficial owners aren't known."
+    )
+    await mount(viewOf({ ...ownedRead, unreadReport }))
+    expect(note()).toBe(
+      "TRUE's register report for Nov 2026, published 20 Nov 2026, couldn't be read, so an earlier one is shown."
+    )
+    expect(rows()).toHaveLength(3)
+  })
+
+  test("say when the report's table is empty", async () => {
+    await mount(viewOf({ ...ownedRead, owners: [] }))
+    expect(textOf(section())).toContain(
+      "The register report's table is empty: it names no ultimate beneficial owner."
+    )
+    expect(textOf(section())).toContain("published 10 Nov 2026")
+    expect(section()?.querySelector("ul")).toBeNull()
+  })
+
+  test("have no section of another focus, or a refused day", async () => {
+    await mount(holder)
+    expect(section()).toBeNull()
+    await mount(
+      viewOf({
+        ...stockRead,
+        day: undefined,
+        month: undefined,
+        refused: DAY,
+        links: [],
+        hops: [],
+        custodians: [],
+        offList: [],
+      })
+    )
+    expect(section()).toBeFalsy()
+  })
+
+  test("list the rows not drawn, as printed, with no link", async () => {
+    await mount(
+      viewOf({
+        ...ownedRead,
+        undrawnRows: [
+          { ...owner("MASYARAKAT"), holder: undefined },
+          {
+            ...owner("KELUARGA CONTOH"),
+            holder: undefined,
+            percentage: undefined,
+            thousandths: undefined,
+          },
+        ],
+      })
+    )
+    const list = section()?.querySelector('ul[aria-label="Rows not drawn"]')
+    expect(textOf(section())).toContain("table also has these rows as printed")
+    expect([...(list?.children ?? [])].map(textOf)).toEqual([
+      "MASYARAKATDirectly: 0,706 %",
+      "KELUARGA CONTOHDirectly: no readable percentage",
+    ])
+    expect(list?.querySelector("a")).toBeNull()
+    expect(host.querySelector('[data-node="holder:MASYARAKAT"]')).toBeNull()
+  })
+
+  test("say the rows not drawn are all the table has, when they are", async () => {
+    await mount(
+      viewOf({
+        ...ownedRead,
+        owners: [],
+        undrawnRows: [{ ...owner("MASYARAKAT"), holder: undefined }],
+      })
+    )
+    expect(textOf(section())).toContain("table has these rows as printed")
+  })
+
+  test("never part a percentage from its %", async () => {
+    await mount(viewOf(ownedRead))
+    expect(section()?.textContent).toContain("41,096\u00a0%")
+    expect(section()?.textContent).not.toContain("41,096 %")
+  })
+
+  test("flag a percentage that is none, and no other", async () => {
+    await mount(viewOf(ownedRead))
+    const flagged = [...(section()?.querySelectorAll("li") ?? [])].filter(
+      (row) => row.querySelector(".text-warning svg") !== null
+    )
+    expect(flagged.map(textOf)).toEqual([
+      "GONEThrough PT LAIN: no readable percentage",
+    ])
+  })
+
+  test("show the band's figure under one that differs", async () => {
+    await mount(
+      viewOf({
+        ...ownedRead,
+        owners: [
+          owner("DJONI", { percentage: "30,31 %", thousandths: 30_310 }),
+          owner("MEITY", {
+            direct: false,
+            through: HolderKey.make("FALLEN"),
+            route: "FALLEN",
+            percentage: "41,096 %",
+            thousandths: 41_096,
+          }),
+        ],
+      })
+    )
+    expect(rows().map(textOf)).toEqual([
+      "DJONIDirectly: 30,31 %The map draws 6.95%, from the 5% and above band",
+      "MEITYThrough FALLEN, which holds 41,096 %The map draws that holder's 4.90%, from the 1% to 5% band",
+    ])
+    expect(textOf(rung("5% and above", "DJONI"))).toMatch(/^6\.95%/)
+  })
+
+  const chip = () =>
+    [...(panel()?.querySelectorAll("button") ?? [])].find(
+      (each) => textOf(each) === "Show on map: ultimate beneficial owners"
+    )
+  const entry = () =>
+    [...host.querySelectorAll<HTMLElement>('[role="checkbox"]')].find(
+      (each) => each.textContent === "Ultimate beneficial owner"
+    )
+  const node = (key: string) =>
+    host.querySelector(`[data-node="holder:${key}"]`)
+  const ownerLink = `[data-link^="holder:MEITY->"]`
+
+  test("are hidden on the map by the legend's entry and the panel's toggle", async () => {
+    await mount(viewOf(ownedRead))
+    expect(entry()?.querySelector("polygon")).not.toBeNull()
+    expect(entry()?.getAttribute("aria-checked")).toBe("true")
+    expect(chip()?.getAttribute("aria-pressed")).toBe("true")
+    await act(async () => entry()?.click())
+    await act(async () => chip()?.click())
+    expect(set.mock.calls).toEqual([[false], [false]])
+    set.mockReset()
+    expect(node("MEITY")).not.toBeNull()
+    expect(node("DJONI")?.querySelector("[data-mark]")).not.toBeNull()
+    expect(host.querySelector(ownerLink)).not.toBeNull()
+    const listed = rows().map(textOf)
+    const focusLinks = rows().map(hrefsOf)
+
+    await mount(viewOf(ownedRead), false)
+    expect(entry()?.getAttribute("aria-checked")).toBe("false")
+    expect(chip()?.getAttribute("aria-pressed")).toBe("false")
+    expect(node("MEITY")).toBeNull()
+    expect(host.querySelector(ownerLink)).toBeNull()
+    expect(node("GONE")).not.toBeNull()
+    // Still a holder, with nothing of an owner on it.
+    expect(node("DJONI")?.querySelector("[data-mark]")).toBeNull()
+    expect(node("DJONI")?.getAttribute("aria-label")).not.toContain(
+      "beneficial"
+    )
+    // The panel lists each all the same, with its focus link.
+    expect(rows().map(textOf)).toEqual(listed)
+    expect(rows().map(hrefsOf)).toEqual(focusLinks)
+    await act(async () => chip()?.click())
+    expect(set.mock.calls).toEqual([[true]])
+    set.mockReset()
+  })
+
+  test("have no toggle where the map has none", async () => {
+    await mount(stock)
+    expect(entry()).toBeUndefined()
+    expect(chip()).toBeUndefined()
+    await mount(viewOf({ ...ownedRead, owners: [] }))
+    expect(entry()).toBeUndefined()
+    expect(chip()).toBeUndefined()
+  })
+
+  test("name no stake on the map, and dot their links", async () => {
+    await mount(viewOf(ownedRead))
+    expect(
+      host
+        .querySelector('[data-node="holder:MEITY"]')
+        ?.getAttribute("aria-label")
+    ).toBe(
+      "MEITY, Ultimate beneficial owner of TRUE, Through PT SUMBER KEMAKMURAN, which holds 41,096 %, Directly: 0,706 %"
+    )
+    const link = (id: string) => host.querySelector(`[data-link="${id}"]`)
+    const dots = link(`holder:MEITY->holder:${LONG}`)?.getAttribute(
+      "stroke-dasharray"
+    )
+    expect(dots).toBeTruthy()
+    expect(
+      link("holder:MEITY->stock:TRUE")?.getAttribute("stroke-dasharray")
+    ).toBe(dots)
+    expect(
+      link("stock:TRUE->holder:DJONI")?.hasAttribute("stroke-dasharray")
+    ).toBe(false)
+    expect(
+      host
+        .querySelector('[aria-roledescription="chart"]')
+        ?.getAttribute("aria-label")
+    ).toContain(", 1 ultimate beneficial owner with no stake on it. ")
   })
 })
 
@@ -597,5 +955,176 @@ describe("The side panel and its map", () => {
     expect(textOf(tip())).toBe(LONG)
     await over(rung("5% and above", "DJONI"))
     expect(tip()).toBeNull()
+  })
+})
+
+// `code`'s report, naming `key`.
+const reporting = (code: string, key: string, percentage = "30,31") => ({
+  code: StockCode.make(code),
+  report: {
+    period: Month.make("2026-10"),
+    day: WibDate.make("2026-11-10"),
+    url: `https://www.idx.id/StaticData/${code}.pdf`,
+  },
+  owners: [owner(key, { code: StockCode.make(code), percentage })],
+})
+
+describe("The side panel's stocks that report a focus", () => {
+  const HOLDER = "Ultimate beneficial owner of"
+  const STOCK = "Other stocks of its ultimate beneficial owners"
+  const section = () => panel()?.querySelector('[aria-labelledby="reported"]')
+  const rows = (title: string) => [
+    ...(section()?.querySelectorAll(`ul[aria-label="${title}"] > li`) ?? []),
+  ]
+  const heading = () => textOf(panel()?.querySelector("h2"))
+  const mapName = () =>
+    host
+      .querySelector('[aria-label^="Investor Harbor of"]')
+      ?.getAttribute("aria-label")
+
+  test("are none for a focus that none reports", async () => {
+    await mount(stock)
+    expect(section()).toBeNull()
+    await mount(holder)
+    expect(section()).toBeNull()
+    expect(heading()).toBe("DJONI Holder")
+  })
+
+  const toggles = () =>
+    [...(panel()?.querySelectorAll("[aria-pressed]") ?? [])]
+      .map(textOf)
+      .filter((text) => text !== "Show Off list1")
+  test("are listed apart from a holder's own, each with its report", async () => {
+    await mount(
+      viewOf({
+        ...holderRead,
+        reported: [reporting("EMAS", "DJONI"), reporting("TRUE", "DJONI")],
+      })
+    )
+    expect(heading()).toBe("DJONI Holder · ultimate beneficial owner")
+    expect(rows(HOLDER).map(textOf)).toEqual([
+      "EMAS Issuer unknownDirectly: 30,31 %Oct 2026's register report, published 10 Nov 2026 · PDF on IDX's site",
+      "TRUE TRINITI TbkDirectly: 30,31 %The map draws 6.95%, from the 5% and above bandOct 2026's register report, published 10 Nov 2026 · PDF on IDX's site",
+    ])
+    expect(rows(HOLDER).map(hrefsOf)).toEqual([
+      ["/investor-harbor?stock=EMAS", "https://www.idx.id/StaticData/EMAS.pdf"],
+      ["/investor-harbor?stock=TRUE", "https://www.idx.id/StaticData/TRUE.pdf"],
+    ])
+    expect(tiles()).toEqual([
+      ["5% and above", "1", "stock"],
+      ["1% to 5%", "2", "stocks"],
+    ])
+    expect(textOf(rung("5% and above", "TRUE"))).toContain(
+      "Ultimate beneficial owner"
+    )
+    expect(textOf(rung("1% to 5%", "TLKM"))).not.toContain("beneficial")
+    expect(toggles()).toEqual(["Show on map: ultimate beneficial owners"])
+    expect(mapName()).toContain(
+      "Investor Harbor of DJONI: 3 stocks and 1 Off list, 1 other holder a hop beyond, 1 stock that reports it as an ultimate beneficial owner."
+    )
+  })
+
+  test("are the map of an owner with no holding", async () => {
+    await mount(
+      viewOf({
+        focus: {
+          kind: "holder",
+          key: HolderKey.make("MEITY"),
+          name: "Meity",
+          of: StockCode.make("EMAS"),
+        },
+        links: [],
+        reported: [reporting("EMAS", "MEITY")],
+      })
+    )
+    expect(heading()).toBe("Meity Ultimate beneficial owner of EMAS")
+    expect(panel()?.textContent).toContain(
+      "No stock held at 1% or more on 20 Nov 2026."
+    )
+    expect(panel()?.textContent).not.toContain("No stocks held by")
+    expect(rows(HOLDER)).toHaveLength(1)
+    // They are all of its map.
+    expect(toggles()).toEqual([])
+    // Its own shape, with a link to the stock.
+    expect(
+      host
+        .querySelector('[data-node="holder:MEITY"] polygon')
+        ?.getAttribute("points")
+        ?.split(" ")
+    ).toHaveLength(3)
+    expect(
+      host.querySelector('[data-node="stock:EMAS"]')?.getAttribute("aria-label")
+    ).toBe(
+      "EMAS, Reports the focus as an ultimate beneficial owner, Directly: 30,31 %"
+    )
+  })
+
+  test("say no report names a holder that none lists", async () => {
+    await mount(
+      viewOf({
+        focus: {
+          kind: "holder",
+          key: HolderKey.make("NO ONE"),
+          name: undefined,
+        },
+        links: [],
+      })
+    )
+    expect(panel()?.textContent).toContain(
+      "no stock's newest register report by then names it as an ultimate beneficial owner"
+    )
+  })
+
+  // Nothing is held or reported by the holder of one word, as `?holder=RUDY`
+  // or, within a stock, `?holder=RUDY&of=TRUE`.
+  test.each([
+    [
+      undefined,
+      "and a register report's one-word name is matched within its own stock alone. Search for RUDY to find each stock whose report names one.",
+    ],
+    [
+      StockCode.make("TRUE"),
+      "and TRUE's newest register report by then doesn't name it as an ultimate beneficial owner.",
+    ],
+  ])("say what is known of a one-word name within %s", async (of, said) => {
+    await mount(
+      viewOf({
+        focus: {
+          kind: "holder",
+          key: HolderKey.make("RUDY"),
+          name: undefined,
+          of,
+        },
+        links: [],
+      })
+    )
+    expect(textOf(panel())).toContain(said)
+  })
+
+  test("name a stock focus's owners, each a focus link", async () => {
+    await mount(
+      viewOf({ ...ownedRead, reported: [reporting("EMAS", "DJONI")] })
+    )
+    expect(rows(STOCK).map(textOf)).toEqual([
+      "EMAS Issuer unknownDJONIDirectly: 30,31 %Oct 2026's register report, published 10 Nov 2026 · PDF on IDX's site",
+    ])
+    expect(rows(STOCK).map((row) => row.getAttribute("data-points"))).toEqual([
+      "stock:EMAS",
+    ])
+    expect(
+      section()?.querySelector("[data-points='holder:DJONI']")
+    ).not.toBeNull()
+    expect(host.querySelector('[data-node="stock:EMAS"]')).not.toBeNull()
+  })
+
+  test("say when some are left out", async () => {
+    await mount(
+      viewOf({
+        ...ownedRead,
+        reported: [reporting("EMAS", "DJONI")],
+        reportedCut: true,
+      })
+    )
+    expect(textOf(section())).toContain("only the first by code are")
   })
 })

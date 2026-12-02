@@ -23,7 +23,7 @@ export function Data({ children }: { children: ReactNode }) {
   return <span className="num">{children}</span>
 }
 
-// What both run kinds record, around `children`, their own counts. A run
+// What every run kind records, around `children`, their own counts. A run
 // records its counts when it ends.
 export function RunDetails({
   run,

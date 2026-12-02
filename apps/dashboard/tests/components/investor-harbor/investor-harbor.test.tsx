@@ -30,6 +30,8 @@ const page = () => (
     onDay={() => undefined}
     showOffList
     onShowOffList={() => undefined}
+    showOwners
+    onShowOwners={() => undefined}
   />
 )
 
@@ -41,6 +43,7 @@ const listed = {
       key: HolderKey.make(`HOLDER ${at}`),
       name: `HOLDER ${at}`,
     })),
+    owners: [],
   },
 } as const
 
@@ -53,6 +56,8 @@ const at = (map: InvestorHarborView, list: FocusListState) =>
       onDay={() => undefined}
       showOffList
       onShowOffList={() => undefined}
+      showOwners
+      onShowOwners={() => undefined}
     />
   ))
 
@@ -126,6 +131,12 @@ const throughCustodian = Effect.runSync(
     closes: [],
     offList: [],
     offListCut: false,
+    registerReport: undefined,
+    owners: [],
+    reported: [],
+    reportedCut: false,
+    undrawnRows: [],
+    unreadReport: undefined,
     mostHeld: [],
   })
 )
@@ -139,6 +150,8 @@ test("InvestorHarborPage lists custodians without a link", async () => {
       onDay={() => undefined}
       showOffList
       onShowOffList={() => undefined}
+      showOwners
+      onShowOwners={() => undefined}
     />
   ))
   expect(html).toContain("MIRAE")
@@ -185,6 +198,12 @@ const leftEverything = Effect.runSync(
       },
     ],
     offListCut: false,
+    registerReport: undefined,
+    owners: [],
+    reported: [],
+    reportedCut: false,
+    undrawnRows: [],
+    unreadReport: undefined,
     mostHeld: [],
   })
 )
@@ -197,6 +216,8 @@ const leftPage = (showOffList: boolean) => () => (
     onDay={() => undefined}
     showOffList={showOffList}
     onShowOffList={() => undefined}
+    showOwners
+    onShowOwners={() => undefined}
   />
 )
 
@@ -259,6 +280,12 @@ const cutEmpty = Effect.runSync(
     closes: [],
     offList: [],
     offListCut: true,
+    registerReport: undefined,
+    owners: [],
+    reported: [],
+    reportedCut: false,
+    undrawnRows: [],
+    unreadReport: undefined,
     mostHeld: [],
   })
 )
@@ -271,6 +298,8 @@ const cutEmptyPage = (showOffList: boolean) => () => (
     onDay={() => undefined}
     showOffList={showOffList}
     onShowOffList={() => undefined}
+    showOwners
+    onShowOwners={() => undefined}
   />
 )
 

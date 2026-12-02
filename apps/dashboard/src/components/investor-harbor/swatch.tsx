@@ -7,7 +7,7 @@ import type { Band } from "@/lib/investor-harbor-graph"
 import { Dot } from "./map-drawing"
 import { KIND_COLOR, KIND_SHAPE, type SceneNode } from "./map-scene"
 
-export type DotSwatch = Pick<SceneNode, "shape" | "look" | "color">
+export type DotSwatch = Pick<SceneNode, "shape" | "look" | "color" | "mark">
 
 export const HOLDER_SWATCH = {
   shape: KIND_SHAPE.holder,
@@ -20,6 +20,12 @@ export const STOCK_SWATCH = {
   shape: KIND_SHAPE.stock,
   look: "filled",
   color: KIND_COLOR.stock,
+} as const satisfies DotSwatch
+
+export const OWNER_SWATCH = {
+  shape: KIND_SHAPE.owner,
+  look: "filled",
+  color: KIND_COLOR.owner,
 } as const satisfies DotSwatch
 
 const HOLDER_BANDS: Record<Band, DotSwatch> = {

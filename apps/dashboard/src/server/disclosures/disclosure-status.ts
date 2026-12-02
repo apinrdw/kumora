@@ -7,6 +7,9 @@ import { DateTime, Duration, Effect } from "effect"
 import type { ArchiveState } from "../archive/archive-status.ts"
 import type { RunOutcome } from "../archive/run.ts"
 import type { LastRuns } from "../archive/runs.ts"
+import { missedRun, type MissedRunTimes } from "../archive/missed-runs.ts"
+import type { RegisterReportResult } from "../register-reports/run-result.ts"
+import { PARSE_CRON } from "../shareholding/schedule.ts"
 import {
   isNewlyUnavailable,
   type UnavailableAttachment,
@@ -59,6 +62,16 @@ export type DisclosureAttention =
       readonly skipped: ReadonlyArray<string>
     }
 
+  // The last finished register-report parse run failed or was partial.
+  | {
+      readonly _tag: "RegisterReports"
+      readonly run: RegisterReportResult
+      readonly rerunning: boolean
+    }
+  // The schedule should have started a register-report parse run and didn't.
+  // No recorded one is in progress.
+  | ({ readonly _tag: "MissedParse" } & MissedRunTimes)
+
 export interface DisclosureStatus {
   readonly state: ArchiveState
   readonly attention: ReadonlyArray<DisclosureAttention>
@@ -103,6 +116,7 @@ export interface DisclosureFacts {
   readonly stuck: ReadonlyArray<StuckDay>
   readonly stuckPaths: ReadonlyArray<StuckAttachment>
   readonly unavailable: UnavailableAttachments
+  readonly registerReportRuns: LastRuns<RegisterReportResult>
   readonly now: DateTime.Utc
   // Whether this stage runs the schedule (../stage.ts).
   readonly runsSchedule: boolean
@@ -182,6 +196,39 @@ const skippedAttention = Effect.fnUntraced(function* (
       ]
 })
 
+const registerReportAttention = Effect.fnUntraced(function* ({
+  registerReportRuns: { last, lastFinished },
+  now,
+  runsSchedule,
+}: DisclosureFacts): Effect.fn.Return<ReadonlyArray<DisclosureAttention>> {
+  const run = lastFinished?.result
+  // Where none ever started, none was missed, as unreadAttention judges.
+  const missed =
+    runsSchedule && last !== undefined
+      ? yield* missedRun(
+          PARSE_CRON,
+          {
+            startedAt: last.result.startedAt,
+            finishedAt: last.result.finishedAt,
+            inProgress: last.inProgress,
+          },
+          DateTime.toDateUtc(now)
+        )
+      : null
+  return [
+    ...(run === undefined || run.outcome === "complete"
+      ? []
+      : [
+          {
+            _tag: "RegisterReports",
+            run,
+            rerunning: last?.inProgress ?? false,
+          } as const,
+        ]),
+    ...(missed === null ? [] : [{ _tag: "MissedParse", ...missed } as const]),
+  ]
+})
+
 const attentionOf = Effect.fnUntraced(function* (
   facts: DisclosureFacts
 ): Effect.fn.Return<ReadonlyArray<DisclosureAttention>> {
@@ -201,6 +248,7 @@ const attentionOf = Effect.fnUntraced(function* (
       attachment,
     })),
     ...(yield* skippedAttention(runs.lastFinished?.result)),
+    ...(yield* registerReportAttention(facts)),
   ]
 })
 

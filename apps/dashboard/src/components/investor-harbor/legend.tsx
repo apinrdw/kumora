@@ -25,6 +25,7 @@ import {
   BAND_SWATCH,
   type DotSwatch,
   HOLDER_SWATCH,
+  OWNER_SWATCH,
   STOCK_SWATCH,
   Swatch,
 } from "./swatch"
@@ -33,12 +34,14 @@ import {
 export const OVER_CLASSES = "absolute z-10 bg-surface/92"
 
 // The legend's sizes in px, which its classes below give it: where it is from
-// the corner, its width, its borders, and its trigger's, its note's, a row's,
+// the corner, its widths, its borders, and its trigger's, its note's, a row's,
 // the origins' rule's and its padding's heights; and what it leaves of the
 // map's height (`max-h`). A fit clears it by them: measuring it would come a
 // frame after the map it lies over is first drawn.
 const AWAY = 12
 const WIDTH = 176
+// With the owners' entry, the longest.
+const OWNER_WIDTH = 236
 const BORDERS = 2
 const TRIGGER = 36
 const NOTE = 24
@@ -49,6 +52,7 @@ const LEAVES = 120
 
 const SWATCH: Record<Exclude<Filter, Band>, DotSwatch> = {
   stock: STOCK_SWATCH,
+  owner: OWNER_SWATCH,
   broker: {
     shape: KIND_SHAPE.broker,
     look: "filled",
@@ -63,6 +67,11 @@ const SWATCH: Record<Exclude<Filter, Band>, DotSwatch> = {
   local: { ...HOLDER_SWATCH, color: ORIGIN_COLOR.local },
   foreign: { ...HOLDER_SWATCH, color: ORIGIN_COLOR.foreign },
 }
+
+const widthOf = (entries: ReadonlyArray<LegendEntry>) =>
+  Effect.succeed(
+    entries.some(({ key }) => key === "owner") ? OWNER_WIDTH : WIDTH
+  )
 
 const isOrigin = ({ key }: LegendEntry) =>
   Effect.succeed(key === "local" || key === "foreign")
@@ -87,7 +96,7 @@ export const legendSize = Effect.fnUntraced(function* (
   const panel = open ? NOTE + entries.length * ROW + rule + PADDING : 0
   const height = TRIGGER + panel + BORDERS
   return {
-    width: AWAY + WIDTH,
+    width: AWAY + (yield* widthOf(entries)),
     height:
       AWAY +
       (size === undefined
@@ -119,9 +128,10 @@ export function Legend({
     <Collapsible
       open={open}
       onOpenChange={(next) => onOpen(next)}
+      style={{ width: Effect.runSync(widthOf(entries)) }}
       className={cn(
         OVER_CLASSES,
-        "bottom-[12px] left-[12px] flex max-h-[calc(100%-120px)] w-[176px] flex-col rounded-md border border-border text-[13px]"
+        "bottom-[12px] left-[12px] flex max-h-[calc(100%-120px)] flex-col rounded-md border border-border text-[13px]"
       )}
     >
       <CollapsibleTrigger

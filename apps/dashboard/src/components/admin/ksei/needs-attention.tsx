@@ -310,9 +310,7 @@ export function KseiNeedsAttention({
       <StartedRunLine
         started={started}
         names={JOB_NAME}
-        missed={attention.flatMap((each) =>
-          each._tag === "MissedRun" ? [each.job] : []
-        )}
+        attention={attention}
         runs={runs.map(({ kind, id, outcome }) => ({
           job: kind === "archive" ? "archive" : "parse",
           id,

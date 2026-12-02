@@ -6,7 +6,7 @@ import {
   RouterProvider,
   useLoaderData,
 } from "@tanstack/react-router"
-import { WibDate } from "@workspace/relay"
+import { StockCode, WibDate } from "@workspace/relay"
 import { act, useRef } from "react"
 import { createRoot } from "react-dom/client"
 import { afterEach, describe, expect, test, vi } from "vitest"
@@ -19,6 +19,7 @@ import {
 } from "@/components/admin/disclosures/use-attachment-retry"
 import type { RetryOutcome } from "@/server/admin/disclosure-retry"
 import type { DisclosureAttention } from "@/server/disclosures/disclosure-status"
+import { RunId } from "@/server/archive/run"
 import { DisclosureKey } from "@/server/disclosures/key"
 
 // The server function, which a browser calls over HTTP.
@@ -27,6 +28,14 @@ vi.mock("@/server/admin/disclosures.functions", () => ({
   runDisclosuresNowFn: () => {
     started.runs += 1
     return Promise.resolve({ id: "admin-1" })
+  },
+}))
+
+const { parsed } = vi.hoisted(() => ({ parsed: { runs: 0 } }))
+vi.mock("@/server/admin/register-reports.functions", () => ({
+  parseRegisterReportsNowFn: () => {
+    parsed.runs += 1
+    return Promise.resolve({ id: "admin-2" })
   },
 }))
 
@@ -95,10 +104,38 @@ const SKIPPED = {
   skipped: ["IDX listed one entry", "IDX listed one entry"],
 } as const satisfies DisclosureAttention
 
+const REPORTS = {
+  _tag: "RegisterReports",
+  run: {
+    id: RunId.make("cron-2026-11-30"),
+    trigger: "cron",
+    startedAt: "2026-11-30T14:00:00.000Z",
+    finishedAt: "2026-11-30T14:06:00.000Z",
+    outcome: "partial",
+    reportsParsed: 940,
+    reportsPassedOver: 3,
+    reportsFailed: 4,
+    failures: [
+      ["BTEL", "The register report has no ultimate-beneficial-owner table"],
+      ["TYRE", "The PDF has over 100 pages"],
+      ["AADI", "The register report has no ultimate-beneficial-owner table"],
+      [null, "HoldingsDb couldn't be reached"],
+    ].map(([code, message]) => ({
+      disclosure: DisclosureKey.make(`20261110101500-E009/${code ?? "NONE"}`),
+      stockCode: code ? StockCode.make(code) : null,
+      message: message ?? "",
+    })),
+    more: false,
+    error: null,
+  },
+  rerunning: false,
+} as const satisfies DisclosureAttention
+
 const mounted: Array<() => Promise<void>> = []
 afterEach(async () => {
   for (const unmount of mounted.splice(0)) await unmount()
   started.runs = 0
+  parsed.runs = 0
 })
 
 // The items over the list at the foot of the page, as the page has them, with
@@ -248,7 +285,7 @@ describe("what needs attention", () => {
       "The first attachment becomes unavailable at its first failed download from Dec 06, 10:15 WIB."
     )
     expect(item).toContain(
-      "1 other file failed to be stored, which every run tries again."
+      "1 other file failed to be stored, which later runs try again."
     )
     expect(
       [...(items()[0]?.querySelectorAll("li") ?? [])].map(
@@ -284,7 +321,7 @@ describe("what needs attention", () => {
       },
     ])
     expect(textOf(refused.items()[0])).toContain(
-      "Storing failed, not the download: every run tries again."
+      "Storing failed, not the download: later runs try again."
     )
   })
 
@@ -411,5 +448,89 @@ describe("what needs attention", () => {
     )
     expect(textOf(items()[0])).toContain("Still unavailable: IDX answered 500")
     expect(document.activeElement).toBe(button)
+  })
+})
+
+describe("the register-report parse run's item", () => {
+  const codes = (item: Element | undefined) =>
+    [
+      ...(item?.querySelectorAll(
+        '[aria-label="Register reports not parsed"] li'
+      ) ?? []),
+    ].map((each) => each.textContent)
+
+  test("lists each failure's reason with its stocks, by disclosure when it has none", async () => {
+    const { items, buttons } = await mount([REPORTS])
+    const item = items()[0]
+    expect(item?.querySelector("h3")?.textContent).toBe(
+      "4 register reports could not be parsed"
+    )
+    expect(textOf(item)).toContain(
+      "Register-report parse run, Nov 30, 21:00 WIB. A failed register report keeps its earlier rows. One that was read is read again only by a new parser version; one the run couldn't reach waits for the next."
+    )
+    expect(codes(item)).toEqual([
+      "The register report has no ultimate-beneficial-owner table: BTEL, AADI",
+      "The PDF has over 100 pages: TYRE",
+      "HoldingsDb couldn't be reached: 20261110101500-E009/NONE",
+    ])
+    expect(textOf(item)).not.toContain("The first")
+    await act(async () => buttons()[0]?.click())
+    expect(parsed.runs).toBe(1)
+    expect(started.runs).toBe(0)
+  })
+
+  test("says which failures it lists when the run kept fewer, and that more wait", async () => {
+    const { items } = await mount([
+      {
+        ...REPORTS,
+        run: {
+          ...REPORTS.run,
+          reportsFailed: 1200,
+          failures: REPORTS.run.failures.slice(0, 1),
+          more: true,
+        },
+      },
+    ])
+    expect(textOf(items()[0])).toContain("The first 1:")
+    expect(textOf(items()[0])).toContain(
+      "More register reports wait for the next run"
+    )
+  })
+
+  test("says why a failed run ended, and starts none while one is in progress", async () => {
+    const { items, buttons } = await mount([
+      {
+        ...REPORTS,
+        run: {
+          ...REPORTS.run,
+          outcome: "failed",
+          reportsFailed: 0,
+          failures: [],
+          error: "ArchiveDb couldn't be reached",
+        },
+        rerunning: true,
+      },
+    ])
+    expect(items()[0]?.querySelector("h3")?.textContent).toBe(
+      "The register-report parse run failed"
+    )
+    expect(textOf(items()[0])).toContain("The next run will try again.")
+    expect(textOf(items()[0])).toContain("ArchiveDb couldn't be reached")
+    expect(buttons()[0]?.getAttribute("aria-disabled")).toBe("true")
+  })
+
+  test("says a scheduled run didn't start, with Parse now", async () => {
+    const { items, buttons } = await mount([
+      {
+        _tag: "MissedParse",
+        at: "2026-12-01T14:00:00.000Z",
+        next: "2026-12-02T14:00:00.000Z",
+      },
+    ])
+    expect(textOf(items()[0])).toContain(
+      "The scheduled register-report parse run didn't start"
+    )
+    expect(textOf(items()[0])).toContain("Due Dec 01, 21:00 WIB")
+    expect(buttons()[0]?.textContent).toBe("Parse now Register reports")
   })
 })

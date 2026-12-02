@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { StockCode } from "@workspace/relay"
 import { act, type ComponentProps, useEffect, useState } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
@@ -49,10 +50,24 @@ const archiveRun = (
   ...run,
 })
 
-const parseRun = (
-  kind: Exclude<Kind, "archive">,
+const snapshotRun = (
   startedAt: string,
-  run: Partial<Exclude<LoggedRun, { kind: "archive" }>> = {}
+  run: Partial<Extract<LoggedRun, { kind: "profile-snapshot" }>> = {}
+): LoggedRun => ({
+  ...shared(startedAt),
+  kind: "profile-snapshot",
+  changed: 0,
+  failureCount: 0,
+  keptCount: 0,
+  ...run,
+})
+
+type ParseKind = Exclude<Kind, "archive" | "profile-snapshot">
+
+const parseRun = (
+  kind: ParseKind,
+  startedAt: string,
+  run: Partial<Extract<LoggedRun, { kind: ParseKind }>> = {}
 ): LoggedRun => ({
   ...shared(startedAt),
   kind,
@@ -251,6 +266,62 @@ describe("the day log", () => {
     expect(
       await result(parseRun("parse-above-1", at, { outcome: "failed" }))
     ).toBe("Nothing parsed")
+  })
+
+  test("words a profile snapshot run by its counts", async () => {
+    const at = "2026-12-01T06:00:00.000Z"
+    const result = async (run: LoggedRun) => {
+      await show([run])
+      return log()[1]
+    }
+    expect(
+      await result(
+        snapshotRun(at, {
+          outcome: "partial",
+          changed: 12,
+          failureCount: 2,
+          keptCount: 1,
+        })
+      )
+    ).toBe(
+      "13:00 | Profile snapshot run | Partial | 12 companies changed, 2 not read, 1 with a list kept"
+    )
+    expect(await result(snapshotRun(at))).toContain("Nothing new")
+    expect(await result(snapshotRun(at, { outcome: "failed" }))).toContain(
+      "Nothing stored"
+    )
+  })
+
+  test("a profile snapshot run is neither an archive run nor a parse run", async () => {
+    await show(
+      [
+        snapshotRun("2026-12-01T06:00:00.000Z", {
+          outcome: "partial",
+          keptCount: 1,
+        }),
+        // A quiet one folds.
+        snapshotRun("2026-11-30T06:00:00.000Z"),
+      ],
+      [{ job: "profile-snapshot", at: "2026-12-01T18:05:00.000Z" }]
+    )
+    expect(log()).toEqual([
+      "Today Tue, Dec 1",
+      "01:05 | Profile snapshot run | Scheduled",
+      "13:00 | Profile snapshot run | Partial | 1 with a list kept",
+      "Mon, Nov 30",
+      "1 run, nothing new on Mon, Nov 30",
+    ])
+    await click("Archive")
+    expect(container.textContent).toContain(
+      "No archive run in the past 30 days."
+    )
+    await click("Parse")
+    expect(container.textContent).toContain("No parse run in the past 30 days.")
+    await click("Not complete")
+    expect(log()).toEqual([
+      "Today Tue, Dec 1",
+      "13:00 | Profile snapshot run | Partial | 1 with a list kept",
+    ])
   })
 
   test("folds an earlier day's quiet runs, and opens them in order", async () => {
@@ -616,6 +687,49 @@ describe("opening a run", () => {
       "Took: 0 s",
       "Days parsed: 2",
       "Parse failures: 12026-11-30: No header row",
+    ])
+  })
+
+  test("shows a profile snapshot run's counts, the companies not read and the lists kept", async () => {
+    server.open.mockResolvedValue({
+      kind: "profile-snapshot",
+      run: {
+        result: {
+          ...shared(AT),
+          outcome: "partial",
+          companies: 950,
+          changed: 12,
+          unchanged: 936,
+          failures: [
+            { code: StockCode.make("AADI"), message: "IDX answered 500" },
+            { code: StockCode.make("BYAN"), message: "IDX answered 500" },
+          ],
+          kept: [
+            {
+              code: StockCode.make("EMAS"),
+              lists: ["directors", "commissioners"],
+            },
+          ],
+          error: null,
+        },
+        inProgress: false,
+        workflowStatus: null,
+      },
+      now: NOW,
+    } satisfies OpenedRun)
+    const run = snapshotRun(AT, { outcome: "partial", failureCount: 2 })
+    await show([run])
+    await act(async () => button(/Profile snapshot run/).click())
+    expect(server.open).toHaveBeenCalledExactlyOnceWith({
+      data: { kind: "profile-snapshot", id: run.id },
+    })
+    expect(terms().slice(3)).toEqual([
+      "Took: 0 s",
+      "Companies read: 948",
+      "Changed: 12",
+      "Unchanged: 936",
+      "Failed: 2IDX answered 500: AADI, BYAN",
+      "Lists kept: 2Directors: EMASCommissioners: EMAS",
     ])
   })
 

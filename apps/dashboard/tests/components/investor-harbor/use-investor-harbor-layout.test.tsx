@@ -95,6 +95,12 @@ const graphOf = (names: ReadonlyArray<string>) => {
       closes: [],
       offList: [],
       offListCut: false,
+      registerReport: undefined,
+      owners: [],
+      reported: [],
+      reportedCut: false,
+      undrawnRows: [],
+      unreadReport: undefined,
       mostHeld: [],
     } satisfies InvestorHarborRead)
   )

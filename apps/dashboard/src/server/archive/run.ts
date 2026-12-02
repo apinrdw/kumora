@@ -153,7 +153,9 @@ export interface RunBase extends RunSummaryBase {
 export type RunArchive = IndexedArchiveName | "disclosure"
 
 // Which of an archive's runs: its archive run (IDX's), KSEI archive run or
-// disclosure run, or one of its parse runs (../holdings/parse-runs.ts). One run of each
+// disclosure run, one of its parse runs (../holdings/parse-runs.ts, and
+// ../register-reports/runs.ts), or
+// IDX's profile snapshot run (../profile-snapshots/runs.ts). One run of each
 // kind is in progress at a time.
 export type RunKind =
   | "archive"
@@ -162,6 +164,8 @@ export type RunKind =
   | "parse-above-1"
   | "parse-above-5"
   | "parse-securities-holdings"
+  | "parse-register-report"
+  | "profile-snapshot"
 
 // A kind's readers past retention, by trigger: each takes or passes over a
 // run of its trigger, for a read of the newest run taken, however old: the

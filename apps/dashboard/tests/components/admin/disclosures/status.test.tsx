@@ -13,9 +13,13 @@ import { DisclosureKey } from "@/server/disclosures/key"
 
 import { mountAt, renderAt } from "../../../support/render-at.tsx"
 
-// The server function, which a browser calls over HTTP.
+// The server functions, which a browser calls over HTTP.
 vi.mock("@/server/admin/disclosures.functions", () => ({
   runDisclosuresNowFn: () => Promise.resolve({ id: "admin-1" }),
+}))
+
+vi.mock("@/server/admin/register-reports.functions", () => ({
+  parseRegisterReportsNowFn: () => Promise.resolve({ id: "admin-2" }),
 }))
 
 // React's `act` warns outside a test environment that declares itself.

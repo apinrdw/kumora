@@ -15,6 +15,15 @@ export type Month = typeof Month.Type
 export const monthOf = (dataDate: string) =>
   Effect.sync(() => Month.make(dataDate.slice(0, 7)))
 
+// The month `by` months after `month`, or before it.
+export const monthAfter = (month: Month, by = 1) =>
+  Effect.sync(() => {
+    const months =
+      Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7)) - 1 + by
+    const year = String(Math.floor(months / 12)).padStart(4, "0")
+    return Month.make(`${year}-${String((months % 12) + 1).padStart(2, "0")}`)
+  })
+
 // Whether holdings are local or foreign: KSEI's holdings always are, and a
 // split classification report month's.
 export const SplitOrigin = Schema.Literals(["local", "foreign"])
@@ -314,9 +323,17 @@ const NameKey = Schema.String.check(
 
 // A holder's name as matched across periods, stocks and reports
 // (server/holdings/holder-key.ts): its words upper-cased, sorted, with
-// punctuation and legal-form words dropped.
+// punctuation, legal forms, titles and degrees dropped.
 export const HolderKey = NameKey.pipe(Schema.brand("HolderKey"))
 export type HolderKey = typeof HolderKey.Type
+
+// Whether a key is one word: an ultimate beneficial owner's is then matched within the
+// stock reporting it alone, since two people of one word are more likely two.
+// SEVERAL_WORDS (server/holdings/investor-harbor-reported.ts) says it in SQL.
+//
+// Decision: a one-word ultimate beneficial owner is matched within its stock
+// (apps/dashboard/docs/adr/0161-a-one-word-ultimate-beneficial-owner-is-matched-within-its-stock.md)
+export const isOneWord = (key: HolderKey) => Effect.succeed(!key.includes(" "))
 
 // A custodian as one Investor Harbor node across stocks
 // (server/holdings/investor-harbor-custodians.ts, `custodianOf`): its broker
@@ -335,7 +352,13 @@ export const InvestorHarborQuery = Schema.Struct({
   focus: Schema.UndefinedOr(
     Schema.Union([
       Schema.Struct({ kind: Schema.Literal("stock"), code: StockCode }),
-      Schema.Struct({ kind: Schema.Literal("holder"), key: HolderKey }),
+      Schema.Struct({
+        kind: Schema.Literal("holder"),
+        key: HolderKey,
+        // For a one-word key: that stock's ultimate beneficial owner, not the
+        // holder of the key in any stock. Any other key takes none.
+        of: Schema.optional(StockCode),
+      }),
       Schema.Struct({ kind: Schema.Literal("custodian"), id: CustodianId }),
     ])
   ),

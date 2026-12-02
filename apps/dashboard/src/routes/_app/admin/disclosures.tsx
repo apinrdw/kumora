@@ -13,8 +13,13 @@ import {
 import { DisclosureBackfillCard } from "@/components/admin/disclosures/backfill-card"
 import { DisclosureColumns } from "@/components/admin/disclosures/columns"
 import { DisclosureNeedsAttention } from "@/components/admin/disclosures/needs-attention"
+import { DisclosureOtherJobs } from "@/components/admin/disclosures/other-jobs"
 import { DisclosureRecentDaysCard } from "@/components/admin/disclosures/recent-days-card"
-import type { ReadDisclosureRun } from "@/components/admin/disclosures/run-detail"
+import { RegisterReportCoverageCard } from "@/components/admin/disclosures/register-report-coverage-card"
+import type {
+  ReadDisclosureRun,
+  ReadRegisterReportRun,
+} from "@/components/admin/disclosures/run-detail"
 import {
   DisclosureRunLog,
   type ReadOlderRuns,
@@ -35,9 +40,21 @@ import {
 } from "@/server/admin/disclosure-runs.functions"
 import { disclosureArchiveFn } from "@/server/admin/disclosures.functions"
 import { retryUnavailableAttachmentFn } from "@/server/admin/disclosure-retry.functions"
+import {
+  registerReportRunFn,
+  registerReportsFn,
+} from "@/server/admin/register-reports.functions"
 import { nextDisclosureRun } from "@/server/disclosures/schedule"
 
-const loadPage = loadServerFn(() => disclosureArchiveFn())
+const loadPage = Effect.all(
+  [
+    loadServerFn(() => disclosureArchiveFn()),
+    loadServerFn(() => registerReportsFn()),
+  ],
+  { concurrency: "unbounded" }
+).pipe(
+  Effect.map(([archive, registerReports]) => ({ ...archive, registerReports }))
+)
 
 export const Route = createFileRoute("/_app/admin/disclosures")({
   staticData: {
@@ -62,21 +79,37 @@ const readOlderRuns: ReadOlderRuns = () =>
 const readRun: ReadDisclosureRun = ({ id }) =>
   loadServerFn(() => disclosureRunFn({ data: { id } }))
 
+const readRegisterReportRun: ReadRegisterReportRun = ({ id }) =>
+  loadServerFn(() => registerReportRunFn({ data: { id } }))
+
 function DisclosuresPage() {
   const search = Route.useSearch()
   const navigate = Route.useNavigate()
   const heading = useRef<HTMLHeadingElement>(null)
-  const { coverage, now, recentDays, recentRuns, status, unavailable } =
-    useLivePage(Route.useLoaderData(), {
-      inProgress: ({ status: { runs } }) => runs.running !== null,
-      unrecorded: (page) =>
-        page.recentRuns.some(({ outcome }) => outcome === "running"),
-      // Only Production has a schedule.
-      nextRun: ({ status: { schedule } }) =>
-        schedule === null ? undefined : nextDisclosureRun,
-      load: loadPage,
-      landing: heading,
-    })
+  const {
+    coverage,
+    now,
+    recentDays,
+    recentRegisterReportRuns,
+    recentRuns,
+    registerReportRun,
+    registerReports,
+    status,
+    unavailable,
+  } = useLivePage(Route.useLoaderData(), {
+    inProgress: (page) =>
+      page.status.runs.running !== null ||
+      page.registerReportRun.lastRun?.inProgress === true,
+    unrecorded: (page) =>
+      [...page.recentRuns, ...page.recentRegisterReportRuns].some(
+        ({ outcome }) => outcome === "running"
+      ),
+    // Only Production has a schedule.
+    nextRun: ({ status: { schedule } }) =>
+      schedule === null ? undefined : nextDisclosureRun,
+    load: loadPage,
+    landing: heading,
+  })
   const retry = useAttachmentRetry(retryUnavailableAttachmentFn)
   const inProgress = status.runs.running !== null
   return (
@@ -123,10 +156,12 @@ function DisclosuresPage() {
         log={
           <DisclosureRunLog
             runs={recentRuns}
+            registerReportRuns={recentRegisterReportRuns}
             now={now}
             recentFrom={coverage.recentFrom}
             readOlder={readOlderRuns}
             readRun={readRun}
+            readRegisterReportRun={readRegisterReportRun}
             filter={Effect.runSync(logFilterOf(search))}
             onFilter={(filter) =>
               void navigate({
@@ -138,11 +173,18 @@ function DisclosuresPage() {
           />
         }
         foot={
-          <DisclosureUnavailableCard
-            unavailable={unavailable}
-            inProgress={inProgress}
-            retry={retry}
-          />
+          <>
+            <DisclosureUnavailableCard
+              unavailable={unavailable}
+              inProgress={inProgress}
+              retry={retry}
+            />
+            <DisclosureOtherJobs
+              registerReportRun={registerReportRun}
+              now={now}
+            />
+            <RegisterReportCoverageCard coverage={registerReports.coverage} />
+          </>
         }
       />
     </div>

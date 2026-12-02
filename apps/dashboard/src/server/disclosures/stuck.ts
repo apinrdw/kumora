@@ -16,11 +16,15 @@ import { DISCLOSURE_RUNS, keptFrom } from "./runs.ts"
 // How long a failure lasts before what failed is stuck.
 const STUCK_AFTER = Duration.hours(24)
 
-// The most days with stuck attachments, and the most whose listing is stuck,
-// that a read answers, newest first. Runs list the RECENT_DAYS recent days
-// (disclosure-day.ts), and take up or name at most MAX_BACKFILL_DAYS older
-// ones (archive-run.ts): this stays above the two together.
-export const MAX_STUCK_DAYS = 50
+// The most days with stuck attachments that a read answers, newest first. A
+// run goes on past the days whose files keep failing (ADR 0142), and one file
+// of ~550 does, ~1,100 over the history, so most of its days may have one.
+export const MAX_STUCK_DAYS = 1000
+
+// The most days whose listing is stuck that a read answers, newest first. A run
+// names at most the MAX_BACKFILL_DAYS older days it walks back to
+// (archive-run.ts): this stays above that.
+export const MAX_UNLISTED_DAYS = 50
 
 // The most stuck attachments a page names: of each day, and in all. Their
 // days count them all.
@@ -29,8 +33,8 @@ const MAX_PATHS = 50
 
 // The most bytes they may take as JSON in the admin page's load, with their
 // days: each attachment's key, path and both errors at their longest, ~2,750
-// bytes, ~140 KB in all.
-export const MAX_STUCK_BYTES = 256 * 1024
+// bytes, and each day ~210, ~350 KB in all.
+export const MAX_STUCK_BYTES = 512 * 1024
 
 const StuckAttachment = Schema.Struct({
   day: WibDate,
@@ -91,7 +95,7 @@ const stuckBefore = (now: DateTime.DateTime) =>
 
 // The waiting attachments that failed first at `?1` or before. Every read of
 // them names the index of the waiting ones: a few thousand rows at most, as a
-// run takes up no older day past its budget, where SQLite might choose to
+// run lists no older day past its budget, where SQLite might choose to
 // scan the ~600k others.
 const FROM_STUCK =
   "FROM disclosure_attachment INDEXED BY disclosure_attachment_waiting " +
@@ -151,7 +155,7 @@ const unlistedStatement = (
     sinceMs,
     recentFrom,
     Duration.toMillis(STUCK_AFTER),
-    MAX_STUCK_DAYS,
+    MAX_UNLISTED_DAYS,
     ...(day === undefined ? [] : [day]),
   ],
 })

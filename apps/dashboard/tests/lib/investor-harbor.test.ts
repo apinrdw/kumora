@@ -47,6 +47,12 @@ const read = (
   closes: [],
   offList: [],
   offListCut: false,
+  registerReport: undefined,
+  owners: [],
+  reported: [],
+  reportedCut: false,
+  undrawnRows: [],
+  unreadReport: undefined,
   mostHeld: [],
 })
 

@@ -4,7 +4,7 @@ import { edgeDistance, pointsOf } from "@/components/investor-harbor/map-shape"
 
 describe("a dot's shape", () => {
   // Beside a dot of 10, at 45 degrees, and over it.
-  const around = (shape: "circle" | "diamond" | "hexagon") =>
+  const around = (shape: "circle" | "diamond" | "hexagon" | "triangle") =>
     [
       [0, 0],
       [13, 0],
@@ -35,6 +35,12 @@ describe("a dot's shape", () => {
     expect(hexagon[1]).toBeCloseTo(4.3397, 3)
     expect(hexagon[2]).toBeCloseTo(3)
     expect(hexagon[4]).toBeCloseTo(0.3397, 3)
+
+    // A triangle has a corner at its top, and its sides half as far.
+    const triangle = around("triangle")
+    expect(triangle[0]).toBeCloseTo(-5)
+    expect(triangle[2]).toBeCloseTo(3)
+    expect(triangle[4]).toBeCloseTo(2.7942, 3)
   })
 
   it("has its corners at its radius", () => {

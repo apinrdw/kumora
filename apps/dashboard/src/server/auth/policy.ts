@@ -48,7 +48,9 @@ type Resources = {
   readonly "admin.run-ksei-parse": { readonly feature: "admin" }
   readonly "admin.view-disclosure-archive": { readonly feature: "admin" }
   readonly "admin.run-disclosure-archive": { readonly feature: "admin" }
+  readonly "admin.run-register-report-parse": { readonly feature: "admin" }
   readonly "admin.run-sector-sync": { readonly feature: "admin" }
+  readonly "admin.run-profile-snapshot": { readonly feature: "admin" }
   readonly "admin.read-order-numbers": { readonly feature: "admin" }
   readonly "admin.ban": Target
   readonly "admin.unban": Target
@@ -168,6 +170,10 @@ const rules: Rules = {
   "admin.run-shareholding-parse": (account, { feature }) =>
     featureAccess(account, feature),
   "admin.run-sector-sync": (account, { feature }) =>
+    featureAccess(account, feature),
+  "admin.run-register-report-parse": (account, { feature }) =>
+    featureAccess(account, feature),
+  "admin.run-profile-snapshot": (account, { feature }) =>
     featureAccess(account, feature),
   "admin.read-order-numbers": (account, { feature }) =>
     featureAccess(account, feature),

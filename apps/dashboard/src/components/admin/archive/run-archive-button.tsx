@@ -16,10 +16,8 @@ import { orSignInAgain } from "@/components/market-live/sign-in-again"
 import type { RunId } from "@/server/archive/run"
 
 // The badge's words, and why the Disclosures page's Try again is disabled
-// (components/admin/disclosures/attachment.tsx). Run now's refusal says the
-// same in server/admin/ksei.ts, server/admin/shareholding.ts and
-// server/admin/disclosures.ts (`runInProgress`, which refuses a Try again
-// too).
+// (components/admin/disclosures/attachment.tsx). Run now's refusal, and Try
+// again's, say the same (server/admin/start-now.ts).
 export const RUN_IN_PROGRESS = "A run is in progress"
 
 /** What a button asks before it starts a run. */

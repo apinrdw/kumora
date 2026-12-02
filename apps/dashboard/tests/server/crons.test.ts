@@ -14,6 +14,7 @@ import {
   nextKseiParseRun,
   nextKseiRun,
 } from "@/server/ksei/schedule"
+import { PROFILE_SNAPSHOT_CRON } from "@/server/profile-snapshots/schedule"
 import { SECTOR_CRON } from "@/server/sectors/schedule"
 import { SPECIAL_BOARD_CRON } from "@/server/special-board/schedule"
 import { LOGO_CRON } from "@/server/logos/schedule"
@@ -53,6 +54,10 @@ const runDisclosureCron = vi.fn<(scheduledTime: number) => Promise<void>>(() =>
   Effect.runPromise(Effect.void)
 )
 vi.mock("@/server/disclosures/cron", () => ({ runDisclosureCron }))
+const runProfileSnapshotCron = vi.fn<(scheduledTime: number) => Promise<void>>(
+  () => Effect.runPromise(Effect.void)
+)
+vi.mock("@/server/profile-snapshots/cron", () => ({ runProfileSnapshotCron }))
 const runReconcileCron = vi.fn<() => Promise<void>>(() =>
   Effect.runPromise(Effect.void)
 )
@@ -147,7 +152,7 @@ describe("a cron firing", () => {
   )
 
   it.effect(
-    "sets the reconcile cron on every stage, the archive, parse, sector, logo, board and disclosure crons on Production only",
+    "sets the reconcile cron on every stage, the archive, parse, sector, logo, board, disclosure and profile snapshot crons on Production only",
     () =>
       Effect.gen(function* () {
         assert.isTrue(yield* runsSourceCrons("production"))
@@ -164,6 +169,7 @@ describe("a cron firing", () => {
           LOGO_CRON,
           SPECIAL_BOARD_CRON,
           DISCLOSURE_CRON,
+          PROFILE_SNAPSHOT_CRON,
         ])
       })
   )
@@ -233,6 +239,28 @@ describe("a cron firing", () => {
         assert.deepStrictEqual(runDisclosureCron.mock.calls, [[scheduledTime]])
         assert.strictEqual(runArchiveCron.mock.calls.length, 0)
         assert.strictEqual(runSpecialBoardCron.mock.calls.length, 0)
+      })
+  )
+
+  it.effect(
+    "starts a profile snapshot run, and no other, on its weekly cron, off the disclosure cron's quarters",
+    () =>
+      Effect.gen(function* () {
+        yield* Effect.promise(() =>
+          runCron(PROFILE_SNAPSHOT_CRON, scheduledTime)
+        )
+
+        assert.deepStrictEqual(runProfileSnapshotCron.mock.calls, [
+          [scheduledTime],
+        ])
+        assert.strictEqual(runArchiveCron.mock.calls.length, 0)
+        assert.strictEqual(runSectorCron.mock.calls.length, 0)
+        assert.strictEqual(runDisclosureCron.mock.calls.length, 0)
+        assert.strictEqual(PROFILE_SNAPSHOT_CRON, "5 18 * * 6")
+        // No other daily or weekly cron fires in its hour.
+        for (const cron of stageCrons(true))
+          if (cron !== PROFILE_SNAPSHOT_CRON)
+            assert.notInclude((cron.split(" ")[1] ?? "").split(","), "18")
       })
   )
 

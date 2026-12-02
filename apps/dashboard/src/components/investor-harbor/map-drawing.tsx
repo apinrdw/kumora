@@ -13,6 +13,8 @@ import { LOWERED } from "./map-emphasis"
 import { DOT, PLACED } from "./map-paint"
 import {
   GROUND,
+  KIND_COLOR,
+  KIND_SHAPE,
   LINK_COLOR,
   type DotLook,
   type Scene,
@@ -71,8 +73,32 @@ const strokeOf = (look: DotLook, color: string) =>
         }
   })
 
-// Round (0, 0). One of no `radius` has its size written by the painter.
+// A mark's radius, as a part of its dot's.
+const MARK = 0.45
+
+// Round (0, 0). One of no `radius` has its size written by the painter, to
+// its first element.
 export function Dot({
+  mark,
+  ...dot
+}: Pick<SceneNode, "shape" | "look" | "color" | "mark"> & {
+  radius: number | undefined
+}) {
+  return (
+    <>
+      <Outline {...dot} />
+      {mark && (
+        <polygon
+          data-mark=""
+          points={pointsOf(KIND_SHAPE.owner, (dot.radius ?? DOT) * MARK)}
+          fill={dot.look === "filled" ? GROUND : KIND_COLOR.owner}
+        />
+      )}
+    </>
+  )
+}
+
+function Outline({
   shape,
   look,
   color,
@@ -104,6 +130,7 @@ const Node = memo(function Node({ node }: { node: SceneNode }) {
             shape={node.shape}
             look={node.look}
             color={node.color}
+            mark={node.mark}
             radius={node.look === "off list" ? undefined : DOT}
           />
         </svg>
@@ -147,7 +174,13 @@ const Links = memo(function Links({ scene }: { scene: Scene }) {
         <line
           key={link.id}
           data-link={link.id}
-          strokeDasharray={link.dashed ? "3 3" : undefined}
+          {...(link.owner
+            ? {
+                stroke: KIND_COLOR.owner,
+                strokeDasharray: "0.1 4",
+                strokeLinecap: "round" as const,
+              }
+            : { strokeDasharray: link.dashed ? "3 3" : undefined })}
           vectorEffect="non-scaling-stroke"
         />
       ))}

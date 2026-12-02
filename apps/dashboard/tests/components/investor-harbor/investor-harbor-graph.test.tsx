@@ -71,6 +71,12 @@ const focus = Effect.runSync(
       },
     ],
     offListCut: false,
+    registerReport: undefined,
+    owners: [],
+    reported: [],
+    reportedCut: false,
+    undrawnRows: [],
+    unreadReport: undefined,
     mostHeld: [],
   })
 ).focus
@@ -911,6 +917,12 @@ describe("InvestorHarborGraph's custodians", () => {
       closes: [],
       offList: [],
       offListCut: false,
+      registerReport: undefined,
+      owners: [],
+      reported: [],
+      reportedCut: false,
+      undrawnRows: [],
+      unreadReport: undefined,
       mostHeld: [],
     })
   ).focus
@@ -1352,6 +1364,12 @@ const bsde = Effect.runSync(
     closes: [],
     offList: [],
     offListCut: false,
+    registerReport: undefined,
+    owners: [],
+    reported: [],
+    reportedCut: false,
+    undrawnRows: [],
+    unreadReport: undefined,
     mostHeld: [],
   })
 ).focus
@@ -1956,6 +1974,12 @@ describe("InvestorHarborGraph's dragged nodes", () => {
         },
       ],
       offListCut: false,
+      registerReport: undefined,
+      owners: [],
+      reported: [],
+      reportedCut: false,
+      undrawnRows: [],
+      unreadReport: undefined,
       mostHeld: [],
     })
   ).focus

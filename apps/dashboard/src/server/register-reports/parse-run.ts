@@ -1,0 +1,366 @@
+// One register-report parse run (spec apinrdw/kumora#835, "Parser"): `plan`,
+// which opens the run's record, a `plan:<month>` step a month, which list the
+// disclosure archive's register reports not yet read, one `parse:<n>` step per REPORTS_PER_STEP of them, then `summary`. It reads the
+// archive alone, never IDX. A report it can't parse fails alone; a later run
+// reads it again only under a new parser version, as its bytes never change.
+import { WibDate, wibDateAt } from "@workspace/relay"
+import type { StepFailed, WorkflowSteps } from "@workspace/server"
+import { DateTime, Effect, Option, Result } from "effect"
+
+import type { Month } from "@/domain/holdings"
+
+import type { ArchiveDb } from "../archive/archive-db.ts"
+import { ArchiveBucket } from "../archive/bucket.ts"
+import { failingRun } from "../archive/failing-run.ts"
+import { sha256Hex } from "../archive/hash.ts"
+import { type Run, runError } from "../archive/run.ts"
+import { FIELDS_FROM_DAY } from "../disclosures/disclosure-day.ts"
+import {
+  mainAttachmentsOf,
+  otherTitledReports,
+  type RegisterReport,
+  registerReports,
+  REPORTS_A_PAGE,
+} from "../disclosures/disclosure-index.ts"
+import { type DisclosureKey, publishedAt } from "../disclosures/key.ts"
+import { isRegisterReportTitle } from "../disclosures/register-report-title.ts"
+import type { HoldingsDb } from "../holdings/db.ts"
+import { MAX_PDF_BYTES } from "../holdings/pdf.ts"
+import {
+  readRegisterReport,
+  RegisterReportUnreadable,
+} from "../holdings/register-report.ts"
+import {
+  type RegisterReportTrigger,
+  RegisterReportResult,
+  type ReportFailure,
+  runningRegisterReportResult,
+} from "./run-result.ts"
+import { writeRegisterReportRun } from "./runs.ts"
+import {
+  readCandidates,
+  storeFailed,
+  storePassedOver,
+  storeReport,
+  wasParsed,
+} from "./store.ts"
+
+type ParseRun = Run<RegisterReportTrigger>
+
+type StepServices = ArchiveBucket | ArchiveDb | HoldingsDb
+
+// Reports one run reads, newest first; the rest wait for the next. A month
+// has ~1,100, and April to November 2026 ~8,900, which take 5 runs. A `plan:`
+// step's result is a month's of their keys, at most 400 KB.
+export const MAX_REPORTS_PER_RUN = 2_000
+
+// Reports one `parse:` step reads, in turn: 200 steps at
+// MAX_REPORTS_PER_RUN, against a Workflow's default 10,000. Each makes 4 calls
+// to the stores, at their slowest 2 seconds, and parses in ~30 ms: ~1 minute
+// of the runtime's 10 at the slowest, and 0.3 seconds of its CPU.
+export const REPORTS_PER_STEP = 10
+
+// Failures a run's record keeps, of those it counts.
+const MAX_FAILURES_SHOWN = 100
+
+// The first and last day of `day`'s month, and no later than `day`.
+const monthTo = Effect.fnUntraced(function* (day: WibDate) {
+  return { from: WibDate.make(`${day.slice(0, 7)}-01`), through: day }
+})
+
+// The day before the month `day` is in.
+const beforeMonth = Effect.fnUntraced(function* (day: WibDate) {
+  return WibDate.make(
+    DateTime.formatIsoDate(
+      DateTime.subtract(
+        DateTime.makeUnsafe(`${day.slice(0, 7)}-01T00:00:00Z`),
+        { days: 1 }
+      )
+    )
+  )
+})
+
+// The newest of the disclosures published from `from` to `through` that
+// aren't read yet, newest first: one more than a run reads at most. It holds
+// that many, and a page of each kind.
+const waitingOf = Effect.fnUntraced(function* (
+  from: WibDate,
+  through: WibDate
+) {
+  // A disclosure has one main attachment; of two, its first is read.
+  let waiting: ReadonlyArray<DisclosureKey> = []
+  for (const pageOf of [registerReports, otherTitledReports]) {
+    let page = yield* pageOf(from, through)
+    while (page.length > 0) {
+      const keys = new Set(page.map(({ disclosure }) => disclosure))
+      const read = yield* readCandidates([...keys])
+      waiting = [
+        ...new Set([...waiting, ...[...keys].filter((key) => !read.has(key))]),
+      ]
+        .sort((a, b) => (a < b ? 1 : -1))
+        .slice(0, MAX_REPORTS_PER_RUN + 1)
+      page =
+        page.length < REPORTS_A_PAGE
+          ? []
+          : yield* pageOf(from, through, page.at(-1))
+    }
+  }
+  return waiting
+})
+
+// The disclosures to read, newest first, and whether more wait. It walks a
+// month at a time back to FIELDS_FROM_DAY, each in a step of its own: a month
+// takes ~16 seconds of a step's 10 minutes, and there is one more each month.
+const plan = Effect.fnUntraced(function* (
+  steps: WorkflowSteps<StepServices>,
+  run: ParseRun
+) {
+  yield* steps.do(
+    "plan",
+    // A step's result is JSON, so it has one.
+    runningRegisterReportResult(run).pipe(
+      Effect.flatMap(writeRegisterReportRun),
+      Effect.as(null)
+    )
+  )
+  const waiting: Array<DisclosureKey> = []
+  let day = yield* wibDateAt(DateTime.fromDateUnsafe(run.startedAt))
+  while (day >= FIELDS_FROM_DAY && waiting.length <= MAX_REPORTS_PER_RUN) {
+    const { from, through } = yield* monthTo(day)
+    waiting.push(
+      ...(yield* steps.do(`plan:${day.slice(0, 7)}`, waitingOf(from, through)))
+    )
+    day = yield* beforeMonth(day)
+  }
+  return {
+    disclosures: waiting.slice(0, MAX_REPORTS_PER_RUN),
+    more: waiting.length > MAX_REPORTS_PER_RUN,
+  }
+})
+
+const unreadable = (message: string, period: Month | null = null) =>
+  new RegisterReportUnreadable({ message, period })
+
+// Why a file's read failed, when the parse itself broke.
+// Decision: a register report's addresses are cut as its table is read
+// (apps/dashboard/docs/adr/0154-a-register-reports-addresses-are-cut-as-its-table-is-read.md)
+const BROKEN = "The reader broke on the register report"
+
+// The candidate's file. Its size is checked before it is read: a main
+// attachment may be a scan of any size.
+const fileOf = Effect.fnUntraced(function* ({ objectKey }: RegisterReport) {
+  const bucket = yield* ArchiveBucket
+  const size = yield* bucket.size(objectKey)
+  if (size !== undefined && size > MAX_PDF_BYTES)
+    return yield* unreadable(
+      `The PDF is over ${MAX_PDF_BYTES.toLocaleString("en-US")} bytes`
+    )
+  const bytes =
+    size === undefined ? undefined : yield* bucket.getBytes(objectKey)
+  if (bytes === undefined)
+    return yield* unreadable("The disclosure archive has no such file")
+  return bytes
+})
+
+// Reads one candidate and stores what it holds: whether it was parsed, or
+// passed over.
+const parseCandidate = Effect.fnUntraced(function* (
+  candidate: RegisterReport,
+  now: string
+) {
+  const bytes = yield* fileOf(candidate)
+  const read = yield* readRegisterReport(bytes).pipe(
+    Effect.catchDefect(() => Effect.fail(unreadable(BROKEN)))
+  )
+  if (read._tag === "Other") {
+    if (yield* isRegisterReportTitle(candidate.title))
+      return yield* unreadable("The file isn't headed as a register report")
+    yield* storePassedOver(candidate, "other", null, now)
+    return "passed over" as const
+  }
+  if (read._tag === "Early") {
+    yield* storePassedOver(candidate, "early", read.period, now)
+    return "passed over" as const
+  }
+  // A month in the future would stay the stock's newest.
+  if (read.period > candidate.day.slice(0, 7))
+    return yield* unreadable(
+      `The register report names a period after its publish day: ${read.period}`,
+      read.period
+    )
+  const { stockCode } = candidate
+  if (stockCode === null)
+    return yield* unreadable(
+      "IDX names no stock for the register report",
+      read.period
+    )
+  const published = yield* publishedAt(candidate.disclosure)
+  if (Option.isNone(published))
+    return yield* unreadable(
+      "The disclosure key has no publish time",
+      read.period
+    )
+  yield* storeReport(
+    {
+      disclosure: candidate.disclosure,
+      day: candidate.day,
+      stockCode,
+      period: read.period,
+      publishedAt: published.value,
+      path: candidate.path,
+      sha256: yield* sha256Hex(new Uint8Array(bytes)),
+      rows: read.rows,
+    },
+    now
+  )
+  return "parsed" as const
+})
+
+// Whether a candidate that failed to be read, at `period`, is known to be a
+// register report: by its title, by the sentence that names its period, or by
+// an earlier read that parsed it.
+//
+// Decision: a disclosure version's fields are read from what is stored, and fail no run
+// (apps/dashboard/docs/adr/0153-a-disclosure-versions-fields-are-read-from-what-is-stored.md)
+const isKnownReport = Effect.fnUntraced(function* (
+  { title, disclosure }: RegisterReport,
+  period: Month | null
+) {
+  return (
+    period !== null ||
+    (yield* isRegisterReportTitle(title)) ||
+    (yield* wasParsed(disclosure))
+  )
+})
+
+// Reads one candidate; its failure is recorded, and returned. Only a store
+// that can't be reached fails it, and so its step.
+const settleCandidate = Effect.fnUntraced(function* (
+  candidate: RegisterReport
+) {
+  const now = DateTime.formatIso(yield* DateTime.now)
+  return yield* parseCandidate(candidate, now).pipe(
+    Effect.catchTag("RegisterReportUnreadable", ({ message, period }) =>
+      Effect.gen(function* () {
+        if (!(yield* isKnownReport(candidate, period))) {
+          yield* storePassedOver(candidate, "other", null, now)
+          return "passed over" as const
+        }
+        yield* storeFailed(candidate, period, message, now)
+        return {
+          disclosure: candidate.disclosure,
+          stockCode: candidate.stockCode,
+          message,
+        } satisfies ReportFailure
+      })
+    )
+  )
+})
+
+// What a `parse:` step did.
+interface StepParsed {
+  readonly parsed: number
+  readonly passedOver: number
+  readonly failures: ReadonlyArray<ReportFailure>
+}
+
+const parseReports = Effect.fnUntraced(function* (
+  disclosures: ReadonlyArray<DisclosureKey>
+) {
+  const candidates = new Map<DisclosureKey, RegisterReport>()
+  for (const candidate of yield* mainAttachmentsOf(disclosures))
+    if (!candidates.has(candidate.disclosure))
+      candidates.set(candidate.disclosure, candidate)
+  const settled = yield* Effect.forEach(candidates.values(), settleCandidate)
+  return {
+    parsed: settled.filter((each) => each === "parsed").length,
+    passedOver: settled.filter((each) => each === "passed over").length,
+    failures: settled.filter((each) => typeof each === "object"),
+  } satisfies StepParsed
+})
+
+// A step that failed whole, as a store couldn't be reached: its reports
+// aren't read, and the next run reads them.
+const failedStep = Effect.fnUntraced(function* (
+  disclosures: ReadonlyArray<DisclosureKey>,
+  error: string
+) {
+  const message = yield* runError(error)
+  return {
+    parsed: 0,
+    passedOver: 0,
+    failures: disclosures.map((disclosure) => ({
+      disclosure,
+      stockCode: null,
+      message,
+    })),
+  } satisfies StepParsed
+})
+
+const finishedResult = Effect.fnUntraced(function* (run: ParseRun) {
+  return {
+    ...(yield* runningRegisterReportResult(run)),
+    finishedAt: DateTime.formatIso(yield* DateTime.now),
+  }
+})
+
+const summary = Effect.fnUntraced(function* (
+  run: ParseRun,
+  steps: ReadonlyArray<StepParsed>,
+  more: boolean
+) {
+  const failures = steps.flatMap((step) => step.failures)
+  const result = RegisterReportResult.make({
+    ...(yield* finishedResult(run)),
+    outcome: failures.length === 0 ? "complete" : "partial",
+    reportsParsed: steps.reduce((sum, { parsed }) => sum + parsed, 0),
+    reportsPassedOver: steps.reduce(
+      (sum, { passedOver }) => sum + passedOver,
+      0
+    ),
+    reportsFailed: failures.length,
+    failures: failures.slice(0, MAX_FAILURES_SHOWN),
+    more,
+  })
+  yield* writeRegisterReportRun(result)
+  return result
+})
+
+const recordFailure = Effect.fnUntraced(function* (
+  run: ParseRun,
+  error: string
+) {
+  yield* writeRegisterReportRun(
+    RegisterReportResult.make({
+      ...(yield* finishedResult(run)),
+      outcome: "failed",
+      error: yield* runError(error),
+    })
+  )
+})
+
+export const registerReportRun = Effect.fn("Register-report parse run")(
+  function* (
+    steps: WorkflowSteps<StepServices>,
+    run: ParseRun
+  ): Effect.fn.Return<RegisterReportResult, StepFailed> {
+    const { disclosures, more } = yield* failingRun(
+      steps,
+      plan(steps, run),
+      (message) => recordFailure(run, message)
+    )
+    const parsed: Array<StepParsed> = []
+    for (let start = 0; start < disclosures.length; start += REPORTS_PER_STEP) {
+      const batch = disclosures.slice(start, start + REPORTS_PER_STEP)
+      const step = yield* Effect.result(
+        steps.do(`parse:${start / REPORTS_PER_STEP + 1}`, parseReports(batch))
+      )
+      parsed.push(
+        Result.isSuccess(step)
+          ? step.success
+          : yield* failedStep(batch, step.failure.message)
+      )
+    }
+    return yield* steps.do("summary", summary(run, parsed, more))
+  }
+)

@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
-import { WibDate } from "@workspace/relay"
+import { StockCode, WibDate } from "@workspace/relay"
 import {
   Conflict,
   jsonBytes,
@@ -21,6 +21,7 @@ import {
 } from "@/server/admin/disclosure-runs"
 import type { Mail } from "@/server/auth/mailer"
 import { MAX_RUN_ERROR_LENGTH, RunId } from "@/server/archive/run"
+import { ArchiveWorkflow } from "@/server/archive/workflow"
 import { MAX_COVERAGE_BYTES } from "@/server/disclosures/coverage"
 import { MAX_DAY_BYTES, MAX_DAY_PATHS } from "@/server/disclosures/day-detail"
 import {
@@ -30,7 +31,13 @@ import {
 import { DisclosureKey } from "@/server/disclosures/key"
 import { MAX_KEY_LENGTH, MAX_PATH_LENGTH } from "@/server/disclosures/listing"
 import type { DisclosureRunResult } from "@/server/disclosures/run-result"
-import { MAX_STUCK_BYTES, MAX_STUCK_DAYS } from "@/server/disclosures/stuck"
+import type { RegisterReportResult } from "@/server/register-reports/run-result"
+import { RegisterReportParseWorkflow } from "@/server/register-reports/runs"
+import {
+  MAX_STUCK_BYTES,
+  MAX_STUCK_DAYS,
+  MAX_UNLISTED_DAYS,
+} from "@/server/disclosures/stuck"
 
 import {
   ADMIN_EMAIL,
@@ -46,7 +53,7 @@ import {
   memoryArchiveDb,
 } from "../archive/memory-archive-db.ts"
 import { memoryBucket } from "../archive/memory-bucket.ts"
-import { seedRun } from "../archive/runs.ts"
+import { REGISTER_REPORT_PARSE, seedRun } from "../archive/runs.ts"
 import { seedHistory } from "../disclosures/seed-history.ts"
 
 const DISCLOSURE_RUN = { archive: "disclosure", runKind: "archive" } as const
@@ -80,6 +87,7 @@ const PARTIAL: DisclosureRunResult = {
   days: [WibDate.make("2026-11-26")],
   backfillDays: [WibDate.make("2023-07-03")],
   unlistedDays: [],
+  fieldsFilled: 0,
   versionsAdded: 380,
   entriesSkipped: 1,
   skipped: [
@@ -97,14 +105,36 @@ const PARTIAL: DisclosureRunResult = {
   error: null,
 }
 
+const PARSED: RegisterReportResult = {
+  id: RunId.make("cron-2026-11-30"),
+  trigger: "cron",
+  startedAt: "2026-11-30T14:00:00.000Z",
+  finishedAt: "2026-11-30T14:06:00.000Z",
+  outcome: "partial",
+  reportsParsed: 940,
+  reportsPassedOver: 3,
+  reportsFailed: 1,
+  failures: [
+    {
+      disclosure: DisclosureKey.make("20261110101500-E009/TYRE"),
+      stockCode: StockCode.make("TYRE"),
+      message: "The PDF has over 100 pages",
+    },
+  ],
+  more: false,
+  error: null,
+}
+
 const archive = (stageKind: "preview" | "production" = "preview") => {
   const auth = seam()
   const db = memoryArchiveDb()
   const workflow = fakeWorkflow()
+  const parseWorkflow = fakeWorkflow()
   return {
     ...auth,
     db,
     workflow,
+    parseWorkflow,
     layer: Layer.mergeAll(
       auth.layer,
       Layer.succeed(WorkerEnv)({
@@ -112,7 +142,11 @@ const archive = (stageKind: "preview" | "production" = "preview") => {
       } as unknown as WorkerEnv["Service"]),
       memoryBucket().layer,
       db.layer,
-      workflow.layer
+      workflow.layer,
+      Layer.effect(
+        RegisterReportParseWorkflow,
+        Effect.service(ArchiveWorkflow)
+      ).pipe(Layer.provide(parseWorkflow.layer))
     ),
   }
 }
@@ -425,6 +459,7 @@ describe("the Disclosures admin page", () => {
         seedHistory(db, "2026-11-26")
         // Past the cutover import, as a stage that has run is.
         seedRun(db, DISCLOSURE_RUN, PARTIAL, { latest: true })
+        seedRun(db, REGISTER_REPORT_PARSE, PARSED, { latest: true })
         const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
         const before = db.batches
         const sent = db.statements.length
@@ -1151,6 +1186,18 @@ describe("a disclosure run an admin opens", () => {
     }).pipe(Effect.provide(layer))
   })
 
+  it.effect("gives a record written before runs filled fields", () => {
+    const { layer, mails, db } = archive()
+    const { fieldsFilled: _, ...old } = PARTIAL
+    seedRun(db, DISCLOSURE_RUN, old)
+    return Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse("2026-11-26T04:00:00.000Z"))
+      const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+      const { run } = yield* openedDisclosureRun(headers(cookie), PARTIAL.id)
+      assert.deepStrictEqual(run.result, { ...PARTIAL, fieldsFilled: 0 })
+    }).pipe(Effect.provide(layer))
+  })
+
   it.effect("judges a run by its Workflow, as the last run is", () => {
     const { layer, mails, db, workflow } = archive()
     seedRun(db, DISCLOSURE_RUN, RUNNING)
@@ -1530,27 +1577,30 @@ describe("what is stuck, for the admin page", () => {
     () => {
       const stage = archive()
       return Effect.gen(function* () {
-        // 3,000 over 60 days, each with its key, path and errors at their
+        // 5 on each of more days than a read answers, each with its key, path and errors at their
         // longest, and as many days as a read answers not listed.
         stage.db.database
           .prepare(
-            "WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 2999) " +
+            "WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < ?) " +
               "INSERT INTO disclosure_attachment (disclosure_key, path, day, object_key, " +
               "first_failed_at, last_error, storage_first_failed_at, storage_error) " +
               "SELECT '20261010090000-' || printf('%.*c', ?, 'k') || printf('%04d', i), " +
               "'/' || printf('%.*c', ?, 'p') || printf('%04d', i), " +
-              "date('2026-09-20', '+' || (i % 60) || ' days'), 'x/' || i, " +
+              "date('2026-11-20', '-' || (i / 5) || ' days'), 'x/' || i, " +
               "'2026-11-22T03:00:00.000Z', printf('%.*c', ?, 'e'), " +
               "'2026-11-22T03:00:00.000Z', printf('%.*c', ?, 'e') FROM n"
           )
           .run(
+            5 * (MAX_STUCK_DAYS + 1) - 1,
             MAX_KEY_LENGTH - 19,
             MAX_PATH_LENGTH - 5,
             MAX_RUN_ERROR_LENGTH,
             MAX_RUN_ERROR_LENGTH
           )
-        const unlisted = Array.from({ length: MAX_STUCK_DAYS + 1 }, (_, day) =>
-          new Date(Date.UTC(2026, 8, 1 + day)).toISOString().slice(0, 10)
+        const unlisted = Array.from(
+          { length: MAX_UNLISTED_DAYS + 1 },
+          (_, day) =>
+            new Date(Date.UTC(2026, 8, 1 + day)).toISOString().slice(0, 10)
         )
         for (const at of ["2026-11-23", "2026-11-25"])
           named(
@@ -1563,10 +1613,10 @@ describe("what is stuck, for the admin page", () => {
         const held = stuck.filter(({ attachments }) => attachments !== null)
         assert.lengthOf(held, MAX_STUCK_DAYS)
         for (const { attachments } of held)
-          assert.strictEqual(attachments?.total, 50)
+          assert.strictEqual(attachments?.total, 5)
         assert.lengthOf(
           stuck.filter((day) => day.unlisted !== null),
-          MAX_STUCK_DAYS
+          MAX_UNLISTED_DAYS
         )
         assert.deepStrictEqual(
           stuck.map(({ paths }) => paths.length).slice(0, 11),
@@ -1670,5 +1720,110 @@ describe("what else asks for an admin, for the admin page", () => {
         ]
       )
     }).pipe(Effect.provide(layer))
+  })
+})
+
+describe("the register-report parse runs, for the admin page", () => {
+  const pageOf = ({ layer, mails }: ReturnType<typeof archive>, at: string) =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse(at))
+      const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+      return yield* disclosureArchivePage(headers(cookie))
+    }).pipe(Effect.provide(layer))
+
+  it.effect(
+    "shows no run yet, and when the parse cron next fires on Production alone",
+    () =>
+      Effect.gen(function* () {
+        const at = "2026-12-01T13:00:00.000Z"
+        const preview = yield* pageOf(archive(), at)
+        assert.deepStrictEqual(preview.registerReportRun, {
+          lastRun: undefined,
+          nextRun: null,
+        })
+        assert.deepStrictEqual(preview.recentRegisterReportRuns, [])
+        const production = yield* pageOf(archive("production"), at)
+        assert.strictEqual(
+          production.registerReportRun.nextRun,
+          "2026-12-01T14:00:00.000Z"
+        )
+        // None ever ran, so none was missed.
+        assert.deepStrictEqual(production.status.attention, [])
+      })
+  )
+
+  it.effect(
+    "shows the last run, lists it and asks for an admin, by the runs' own Workflow",
+    () => {
+      const stage = archive()
+      seedRun(stage.db, REGISTER_REPORT_PARSE, PARSED)
+      const running: RegisterReportResult = {
+        ...PARSED,
+        id: RunId.make("admin-1796137200000"),
+        trigger: "admin",
+        startedAt: "2026-12-01T13:59:00.000Z",
+        finishedAt: null,
+        outcome: "running",
+        reportsParsed: 0,
+        reportsFailed: 0,
+        failures: [],
+      }
+      seedRun(stage.db, REGISTER_REPORT_PARSE, running, { latest: true })
+      seedRun(stage.db, REGISTER_REPORT_PARSE, {
+        ...PARSED,
+        id: RunId.make("cron-2026-10-01"),
+        startedAt: "2026-10-01T14:00:00.000Z",
+      })
+      stage.parseWorkflow.instances.set(running.id, {
+        options: {
+          id: running.id,
+          params: { trigger: "admin" },
+          retention: { successRetention: "30 days", errorRetention: "30 days" },
+        },
+        status: "running",
+      })
+      return Effect.gen(function* () {
+        const page = yield* pageOf(stage, "2026-12-01T14:00:00.000Z")
+        assert.isTrue(page.registerReportRun.lastRun?.inProgress)
+        assert.deepStrictEqual(
+          page.recentRegisterReportRuns.map(({ id }) => id),
+          [running.id, PARSED.id]
+        )
+        assert.deepStrictEqual(page.recentRegisterReportRuns[1], {
+          id: PARSED.id,
+          trigger: "cron",
+          startedAt: PARSED.startedAt,
+          finishedAt: PARSED.finishedAt,
+          outcome: "partial",
+          reportsParsed: 940,
+          reportsFailed: 1,
+        })
+        assert.deepStrictEqual(page.status.attention, [
+          { _tag: "RegisterReports", run: PARSED, rerunning: true },
+        ])
+        assert.deepStrictEqual(stage.workflow.statusReads, [])
+      })
+    }
+  )
+
+  it.effect("missed the evening's run on Production", () => {
+    const stage = archive("production")
+    const complete: RegisterReportResult = {
+      ...PARSED,
+      outcome: "complete",
+      reportsFailed: 0,
+      failures: [],
+    }
+    seedRun(stage.db, REGISTER_REPORT_PARSE, complete, { latest: true })
+    return Effect.gen(function* () {
+      const page = yield* pageOf(stage, "2026-12-01T14:20:00.000Z")
+      assert.deepStrictEqual(page.status.attention, [
+        {
+          _tag: "MissedParse",
+          at: "2026-12-01T14:00:00.000Z",
+          next: "2026-12-02T14:00:00.000Z",
+        },
+      ])
+    })
   })
 })

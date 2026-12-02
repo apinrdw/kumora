@@ -2,10 +2,14 @@
 // from its centre, whatever its shape, so a layout that keeps two dots' radii
 // apart keeps their corners apart.
 
-export type Shape = "circle" | "diamond" | "hexagon"
+export type Shape = "circle" | "diamond" | "hexagon" | "triangle"
 type Cornered = Exclude<Shape, "circle">
 
-const CORNERS: Record<Cornered, number> = { diamond: 4, hexagon: 6 }
+const CORNERS: Record<Cornered, number> = {
+  diamond: 4,
+  hexagon: 6,
+  triangle: 3,
+}
 
 // Plain functions: a frame asks `pointsOf` of each Off list dot, and a move of
 // the mouse `edgeDistance` of every dot, 3,000 in 0.3 ms against 0.8 with an

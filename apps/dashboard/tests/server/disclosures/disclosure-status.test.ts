@@ -15,6 +15,7 @@ import type {
   DisclosureRunResult,
   DisclosureRunSummary,
 } from "@/server/disclosures/run-result"
+import type { RegisterReportResult } from "@/server/register-reports/run-result"
 import type { StuckDay } from "@/server/disclosures/stuck"
 
 const NOW = "2026-12-01T09:31:00.000Z"
@@ -39,6 +40,7 @@ const run = (
   days: [],
   backfillDays: [],
   unlistedDays: [],
+  fieldsFilled: 0,
   versionsAdded: 0,
   entriesSkipped: 0,
   skipped: [],
@@ -92,8 +94,50 @@ const CURRENT: DisclosureFacts = {
   stuck: [],
   stuckPaths: [],
   unavailable: { total: 0, newly: 0, attachments: [] },
+  registerReportRuns: { last: undefined, lastFinished: undefined },
   now: DateTime.makeUnsafe(NOW),
   runsSchedule: true,
+}
+
+const reportRun = (outcome: RunOutcome): RegisterReportResult => ({
+  id: RunId.make("cron-reports"),
+  trigger: "cron",
+  startedAt: ago(HOUR),
+  finishedAt: ago(HOUR),
+  outcome,
+  reportsParsed: 0,
+  reportsPassedOver: 0,
+  reportsFailed: 0,
+  failures: [],
+  more: false,
+  error: null,
+})
+
+const reportRuns = (
+  finished: RegisterReportResult,
+  rerunning = false
+): Pick<DisclosureFacts, "registerReportRuns"> => {
+  const view = (result: RegisterReportResult, inProgress = false) => ({
+    result,
+    inProgress,
+    workflowStatus: null,
+  })
+  return {
+    registerReportRuns: {
+      last: rerunning
+        ? view(
+            {
+              ...finished,
+              startedAt: ago(0),
+              finishedAt: null,
+              outcome: "running",
+            },
+            true
+          )
+        : view(finished),
+      lastFinished: view(finished),
+    },
+  }
 }
 
 const STUCK: StuckDay = {
@@ -294,6 +338,46 @@ const CASES: ReadonlyArray<Case> = [
     facts: runs(running(0), run(MINUTE, "partial", SKIPPED)),
     state: "needs-attention",
     attention: ["SkippedEntries"],
+  },
+  // Register reports. NOW is after 21:15 WIB's grace only a day on.
+  {
+    name: "the last register-report parse run was partial",
+    facts: reportRuns(reportRun("partial")),
+    state: "needs-attention",
+    attention: ["RegisterReports"],
+  },
+  {
+    name: "the last register-report parse run failed, and another is in progress",
+    facts: reportRuns(reportRun("failed"), true),
+    state: "needs-attention",
+    attention: ["RegisterReports"],
+  },
+  {
+    name: "the last register-report parse run was complete",
+    facts: reportRuns(reportRun("complete")),
+    state: "current",
+  },
+  {
+    name: "Production missed a register-report parse run",
+    facts: reportRuns({
+      ...reportRun("complete"),
+      startedAt: ago(40 * HOUR),
+      finishedAt: ago(40 * HOUR),
+    }),
+    state: "needs-attention",
+    attention: ["MissedParse"],
+  },
+  {
+    name: "another stage started no register-report parse run since",
+    facts: {
+      ...OTHER,
+      ...reportRuns({
+        ...reportRun("complete"),
+        startedAt: ago(40 * HOUR),
+        finishedAt: ago(40 * HOUR),
+      }),
+    },
+    state: "current",
   },
   // Empty.
   {

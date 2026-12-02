@@ -6,9 +6,12 @@ The archive run used to parse classification reports too, and the run records wr
 
 A KSEI archive run's `deep`, a Deep backfill's finds, came after the first KSEI records, which lack it. It decodes as null there, as for a run that isn't a Deep backfill, so those records still read.
 
+A disclosure run's `fieldsFilled` came after the first disclosure records, with the run's `fields` step. It decodes as 0 there, which is how many they filled.
+
 Sites:
 
+- `apps/dashboard/src/server/disclosures/run-result.ts`
 - `apps/dashboard/src/server/ksei/run-result.ts`
 - `apps/dashboard/src/server/shareholding/run-result.ts`
 
-Source: apinrdw/kumora#402
+Source: apinrdw/kumora#402, apinrdw/kumora#846

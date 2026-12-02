@@ -17,15 +17,17 @@ import type {
   ParseCoverageState,
 } from "../holdings/parse-coverage.ts"
 import type { ParseRunResult } from "../holdings/parse-run-result.ts"
+import type { ProfileSnapshotResult } from "../profile-snapshots/run-result.ts"
+import { PROFILE_SNAPSHOT_CRON } from "../profile-snapshots/schedule.ts"
 import { SECTOR_CRON } from "../sectors/schedule.ts"
 import type { RecordedSectorRun } from "../sectors/sync.ts"
 import { PARSED_KINDS, type ParsedKind } from "./kind.ts"
 import type { ArchiveRunResult } from "./run-result.ts"
 import { ARCHIVE_CRON, nextParseRun, PARSE_CRON } from "./schedule.ts"
 
-/** A job whose runs ArchiveDb records: the archive run, or a kind's parse
- * run. */
-export type RunJob = "archive" | ParsedKind
+/** A job whose runs ArchiveDb records: the archive run, the profile snapshot
+ * run, or a kind's parse run. */
+export type RunJob = "archive" | "profile-snapshot" | ParsedKind
 
 /** A job a cron starts. */
 export type ScheduledJob = RunJob | "sectors"
@@ -57,6 +59,12 @@ export type Attention =
       readonly _tag: "ParseRun"
       readonly kind: ParsedKind
       readonly run: ParseRunResult
+      readonly rerunning: boolean
+    }
+  // The last finished profile snapshot run failed or was partial.
+  | {
+      readonly _tag: "ProfileSnapshot"
+      readonly run: ProfileSnapshotResult
       readonly rerunning: boolean
     }
   // The last sector run failed or kept the old table.
@@ -106,6 +114,7 @@ export interface ArchiveFacts {
       >
     }
   }
+  readonly profileSnapshots: LastRuns<ProfileSnapshotResult>
   readonly lastSectorRun: LastSectorRun | null
   // Archived reports, each version counted.
   readonly reports: number
@@ -159,6 +168,23 @@ const parseAttention = Effect.fnUntraced(function* (
   ]
 })
 
+const profileSnapshotAttention = Effect.fnUntraced(function* ({
+  last,
+  lastFinished,
+}: ArchiveFacts["profileSnapshots"]): Effect.fn.Return<
+  ReadonlyArray<Attention>
+> {
+  if (lastFinished === undefined || lastFinished.result.outcome === "complete")
+    return []
+  return [
+    {
+      _tag: "ProfileSnapshot",
+      run: lastFinished.result,
+      rerunning: last?.inProgress ?? false,
+    },
+  ]
+})
+
 const sectorAttention = Effect.fnUntraced(function* (
   last: LastSectorRun | null
 ): Effect.fn.Return<ReadonlyArray<Attention>> {
@@ -170,7 +196,7 @@ const sectorAttention = Effect.fnUntraced(function* (
 const lastRunOf = Effect.fnUntraced(function* ({
   last,
 }: LastRuns<
-  ArchiveRunResult | ParseRunResult
+  ArchiveRunResult | ParseRunResult | ProfileSnapshotResult
 >): Effect.fn.Return<LastRun | null> {
   if (last === undefined) return null
   const { startedAt, finishedAt } = last.result
@@ -214,7 +240,7 @@ const scheduleOf = Effect.fnUntraced(function* ({
 export const archiveStatus = Effect.fnUntraced(function* (
   facts: ArchiveFacts
 ): Effect.fn.Return<ArchiveStatus> {
-  const { archiveRuns, kinds, lastSectorRun, reports } = facts
+  const { archiveRuns, kinds, profileSnapshots, lastSectorRun, reports } = facts
   const attention = [
     ...(yield* archiveAttention(archiveRuns)),
     ...(yield* missedAttention(
@@ -232,6 +258,13 @@ export const archiveStatus = Effect.fnUntraced(function* (
         lateAttention(kind, kinds[kind].cells),
       ])
     )).flat(2),
+    ...(yield* profileSnapshotAttention(profileSnapshots)),
+    ...(yield* missedAttention(
+      facts,
+      "profile-snapshot",
+      PROFILE_SNAPSHOT_CRON,
+      yield* lastRunOf(profileSnapshots)
+    )),
     ...(yield* sectorAttention(lastSectorRun)),
     ...(yield* missedAttention(
       facts,
@@ -250,6 +283,9 @@ export const archiveStatus = Effect.fnUntraced(function* (
   const inProgress: ReadonlyArray<RunJob> = [
     ...(archiveRuns.last?.inProgress ? (["archive"] as const) : []),
     ...PARSED_KINDS.filter((kind) => kinds[kind].runs.last?.inProgress),
+    ...(profileSnapshots.last?.inProgress
+      ? (["profile-snapshot"] as const)
+      : []),
   ]
   const toParse = PARSED_KINDS.map((kind) => ({
     kind,

@@ -16,12 +16,14 @@ import {
 } from "@/server/admin/disclosures"
 import type { Mail } from "@/server/auth/mailer"
 import { RunId } from "@/server/archive/run"
+import { ArchiveWorkflow } from "@/server/archive/workflow"
 import { disclosureRun } from "@/server/disclosures/archive-run"
 import { DisclosureKey } from "@/server/disclosures/key"
 import {
   type FileOutcome,
   storeAttachment,
 } from "@/server/disclosures/store-attachment"
+import { RegisterReportParseWorkflow } from "@/server/register-reports/runs"
 
 import { fakeWorkflow } from "../archive/fake-workflow.ts"
 import { localSteps } from "../archive/local-steps.ts"
@@ -135,6 +137,10 @@ const archive = () => {
       bucket.layer,
       db.layer,
       workflow.layer,
+      Layer.effect(
+        RegisterReportParseWorkflow,
+        Effect.service(ArchiveWorkflow)
+      ).pipe(Layer.provide(fakeWorkflow().layer)),
       idx.layer
     ),
   }

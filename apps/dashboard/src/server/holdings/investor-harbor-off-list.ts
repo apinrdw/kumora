@@ -46,13 +46,9 @@ const cutOf = (groups: string, over: string) =>
 // The focus's leavings as of the day and the month: each identity's
 // newest leaving, unless it came back since. A stock focus's are its
 // identities'. A holder focus's are every identity first listed under its
-// key, in any stock, its listings' names matched to the key after. A
-// holder's leavings are of one stock, band and period, its key's, so the
-// cut keeps whole (stock, band, period)s, newest first, while their
-// leavings fit OFF_LIST_ROWS. The key isn't stored on a line (it is its
-// name's), so the group is the period's, which holds the key's whole.
-const LEFT = ({ where, by }: LeftFocus) => `${PERIODS},
-  lines AS (
+// key, in any stock, its listings' names matched to the key after. After
+// `PERIODS`.
+export const leftLines = ({ where, by }: LeftFocus) => `lines AS (
     SELECT stock_code, issuer_name, '5%' AS band, name, move, data_date,
       stake_before,
       ROW_NUMBER() OVER (
@@ -74,7 +70,14 @@ const LEFT = ({ where, by }: LeftFocus) => `${PERIODS},
   left_lines AS (
     SELECT stock_code, issuer_name, band, name, data_date, stake_before
     FROM lines WHERE nth = 1 AND move = 'off list'
-  ),
+  )`
+
+// The groups the cut keeps, newest first. A holder's leavings are of one stock,
+// band and period, its key's, so the cut keeps whole (stock, band, period)s
+// while their leavings fit OFF_LIST_ROWS. The key isn't stored on a line (it is
+// its name's), so the group is the period's, which holds the key's whole.
+const LEFT = (focus: LeftFocus) => `${PERIODS},
+  ${leftLines(focus)},
   left_periods AS (
     SELECT stock_code, band, data_date,
       SUM(COUNT(*)) OVER (

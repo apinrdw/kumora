@@ -1,4 +1,4 @@
-// One disclosure run: `plan`, one `list:<day>` step per disclosure day of
+// One disclosure run: `plan`, `fields`, one `list:<day>` step per disclosure day of
 // the last RECENT_DAYS, newest first, `backfill`, a `list:<day>` step per
 // older day it takes up that isn't listed whole, `waiting`, one `files:<n>`
 // step per FILES_PER_STEP waiting attachments, then `summary`. Each step's body is an
@@ -9,9 +9,13 @@
 // attachments as waiting; the `files:` steps store waiting attachments, at
 // most FILES_PER_RUN a run: the recent days' newest day first, then the
 // older days' in the order the run took them up, and within a day the newest
-// disclosure's first. An attachment that isn't stored stays waiting in
-// the index, so the next run takes it up without listing its day again. A
-// `not-stored:<n>` step records the failure of a `files:<n>` step.
+// disclosure's first, but those storing failed before after the others. Of the
+// older days' attachments, at most RETRIES_PER_RUN are ones whose download
+// failed before, and as many are ones that failed to be stored. An attachment
+// that isn't stored stays waiting in the index, so a later run takes it up
+// without listing its day again. A `not-stored:<n>` step records the failure
+// of a `files:<n>` step.
+// `fields` fills versions stored without their fields, and asks IDX nothing.
 import {
   STEP_RESULT_BYTES,
   type StepConfig,
@@ -39,20 +43,25 @@ import {
   RECENT_DAYS,
 } from "./disclosure-day.ts"
 import {
+  type Failed,
+  failedCounts,
+  fillFields,
   indexVersions,
+  type ListedDay,
   listedDays,
   markStepNotStored,
   markStorageFailed,
   recordDayListed,
   recordDaysComplete,
   heldVersions,
+  pendingFields,
   versionsIndexedBy,
   type WaitingAttachment,
   waitingAttachments,
   waitingCount,
 } from "./disclosure-index.ts"
 import { IDX_REQUEST_TIMEOUT } from "./http.ts"
-import { DisclosureLanguage, versionKey } from "./key.ts"
+import { type DisclosureKey, DisclosureLanguage, versionKey } from "./key.ts"
 import {
   forEachListedPage,
   type ListedVersion,
@@ -60,7 +69,8 @@ import {
   MAX_KEY_LENGTH,
   MAX_PATH_LENGTH,
   PAGE_SIZE,
-  storedPaths,
+  storedContent,
+  storedFields,
 } from "./listing.ts"
 import {
   DisclosureRunResult,
@@ -83,12 +93,15 @@ type DisclosureRun = Run<DisclosureTrigger>
 
 type StepServices = ArchiveBucket | ArchiveDb | HttpClient.HttpClient
 
-// The most days older than the recent ones one run takes up. A day of
-// ~200 disclosures waits ~500 attachments, so the budget stops a run after
-// two or three; the cap bounds a run's steps (at most RECENT_DAYS + 31 `list:`, 40
-// `files:`, a `not-stored:` each, and 4 more, against a Workflow's default 10,000) where days hold
-// nothing, as before IDX's first disclosure or on a holiday. MAX_STUCK_DAYS
-// (stuck.ts) is sized for it and RECENT_DAYS: raise that with either.
+// The most days one run walks back to from the recent ones, beside the begun
+// days it takes up without listing. A day of ~200 disclosures waits ~500
+// attachments, so the budget stops a run after two or three; the cap bounds a
+// run's steps (at most RECENT_DAYS + 31 `list:`, 40 `files:`, a `not-stored:`
+// each, and 5 more, against a Workflow's default 10,000) where days hold
+// nothing, as before IDX's first disclosure or on a holiday. MAX_UNLISTED_DAYS
+// (stuck.ts) is sized for it: raise that with it.
+// Decision: each disclosure run backfills the newest incomplete days with its leftover budget
+// (apps/dashboard/docs/adr/0142-disclosure-runs-backfill-the-newest-incomplete-days.md)
 const MAX_BACKFILL_DAYS = 31
 
 // Attachments one `files:` step stores, FILE_CONCURRENCY at a time.
@@ -109,14 +122,32 @@ export const FILES_PER_RUN = Math.min(
   Math.floor((STEP_RESULT_BYTES - FIXED_RESULT_BYTES) / MAX_WAITING_BYTES)
 )
 
+// The most attachments of the older days a run tries again after a failed
+// download, and the most after a failed storing. The rest of its budget goes
+// to those never tried, so files IDX won't serve, or the bucket won't take,
+// don't hold up the walk however many wait.
+// Decision: each disclosure run backfills the newest incomplete days with its leftover budget
+// (apps/dashboard/docs/adr/0142-disclosure-runs-backfill-the-newest-incomplete-days.md)
+export const RETRIES_PER_RUN = Math.floor(FILES_PER_RUN / 4)
+
 // Versions a `list:` step stores at once: each is a check and a put.
 const VERSION_CONCURRENCY = 10
+
+// The most versions a run's `fields` step fills, FIELDS_CONCURRENCY at a
+// time: ~8 minutes at STORE_SLOWEST_ANSWER a read and a write, and seconds
+// as they usually answer, against ~200 versions a day. The step holds
+// FIELDS_CONCURRENCY versions at once, each at most the page it came in
+// (MAX_PAGE_BYTES in listing.ts).
+// Decision: a disclosure version's fields are read from what is stored, and fail no run
+// (apps/dashboard/docs/adr/0153-a-disclosure-versions-fields-are-read-from-what-is-stored.md)
+export const FIELDS_PER_RUN = 250
+const FIELDS_CONCURRENCY = 2
 
 // A `files:` step's timeout: its rounds of FILE_CONCURRENCY downloads in
 // turn, each its request and body within DOWNLOAD_TIMEOUT, and its three
 // other calls to the stores (stored already, the object there, the index).
 // ~66 minutes.
-// `plan`, `backfill`, `waiting`, a `not-stored:` and `summary` keep the
+// `plan`, `fields`, `backfill`, `waiting`, a `not-stored:` and `summary` keep the
 // runtime's 10 minutes.
 const filesStep = Effect.sync((): StepConfig => ({
   timeout:
@@ -158,6 +189,40 @@ const plan = Effect.fnUntraced(function* (run: DisclosureRun) {
   return yield* recentDays(run)
 })
 
+// Fills one version's fields from the bucket, and answers whether it did. A
+// read that fails leaves it for the next run.
+const fillVersion = Effect.fnUntraced(
+  function* (key: DisclosureKey) {
+    const stored = yield* (yield* ArchiveBucket).get(
+      yield* versionKey(key, "id")
+    )
+    yield* fillFields(key, yield* storedFields(stored?.body))
+    return true
+  },
+  Effect.catchTag("BucketError", (error) =>
+    Effect.as(
+      Effect.logWarning(
+        "A disclosure version's fields couldn't be read",
+        error
+      ),
+      false
+    )
+  )
+)
+
+// Fills the fields of up to FIELDS_PER_RUN versions stored without them, each
+// in a write of its own, so a retry goes on from where its first attempt
+// stopped and counts those alone. Answers how many it filled.
+// Decision: a disclosure version's fields are read from what is stored, and fail no run
+// (apps/dashboard/docs/adr/0153-a-disclosure-versions-fields-are-read-from-what-is-stored.md)
+const fillPending = Effect.gen(function* () {
+  const keys = yield* pendingFields(FIELDS_PER_RUN)
+  const filled = yield* Effect.forEach(keys, fillVersion, {
+    concurrency: FIELDS_CONCURRENCY,
+  })
+  return { filled: filled.filter(Boolean).length }
+})
+
 // Stores a version as IDX listed it, unless the bucket holds it: a stored
 // version is never written again, and its attachments are those the bucket's
 // reply lists, however IDX lists it now. So an attempt that wrote the object
@@ -177,10 +242,9 @@ const storeVersion = Effect.fnUntraced(function* (
     key: version.key,
     language,
     day: yield* disclosureDayOf(version.key),
-    paths:
-      stored === undefined
-        ? version.paths
-        : yield* storedPaths(version.key, language, stored.body),
+    ...(stored === undefined
+      ? { paths: version.paths, fields: version.fields }
+      : yield* storedContent(version.key, language, stored.body)),
   }
 })
 
@@ -229,50 +293,107 @@ const listDay = Effect.fnUntraced(function* (day: WibDate, run: RunId) {
 })
 
 // A day the run may backfill: whether it is listed whole already, and if so
-// how many of its attachments wait.
+// how many of its waiting attachments the run may try.
 interface BackfillDay {
   readonly day: WibDate
   readonly listed: boolean
   readonly waiting: number
 }
 
-// How many attachments of the run's recent days wait, and up to
-// MAX_BACKFILL_DAYS days older than them that aren't complete, in the order
-// the run takes them up: those listed whole with attachments waiting, newest
-// first, then the others walking back from the recent days to IDX's first
-// disclosure day. A complete day is never among them.
+// Whether `row`'s day is begun: listed whole, with attachments waiting.
+const isBegun = Effect.fnUntraced(function* (row: ListedDay) {
+  return row.waiting > 0 && (yield* listedWhole(row.day, row.listed_at))
+})
+
+// How many of `failed` the run tries again, with `left` of each share.
+const retriedOf = (failed: Failed, left: Failed) =>
+  Effect.succeed<Failed>({
+    downloads: Math.min(failed.downloads, left.downloads),
+    storings: Math.min(failed.storings, left.storings),
+  })
+
+const NONE_FAILED: Failed = { downloads: 0, storings: 0 }
+
+// The begun days among `rows` the run takes up, newest first, until their
+// waiting attachments fill `budget`. Those of each failure count up to
+// RETRIES_PER_RUN over all the days, and a day with none left to try is
+// passed over, so each taken up costs the budget at least one: at most
+// FILES_PER_RUN days.
 // Decision: each disclosure run backfills the newest incomplete days with its leftover budget
 // (apps/dashboard/docs/adr/0142-disclosure-runs-backfill-the-newest-incomplete-days.md)
-const backfill = Effect.fnUntraced(function* (recent: ReadonlyArray<WibDate>) {
-  const before = recent.at(-1) ?? FIRST_DISCLOSURE_DAY
-  const rows = yield* listedDays(FIRST_DISCLOSURE_DAY)
+const begunDays = Effect.fnUntraced(function* (
+  rows: ReadonlyArray<ListedDay>,
+  budget: number
+) {
+  const failed = yield* failedCounts
+  const days: Array<BackfillDay> = []
+  let left = budget
+  let retries: Failed = {
+    downloads: RETRIES_PER_RUN,
+    storings: RETRIES_PER_RUN,
+  }
+  for (const row of [...rows].reverse()) {
+    if (left <= 0) break
+    if (!(yield* isBegun(row))) continue
+    const before = failed.get(row.day) ?? NONE_FAILED
+    const retried = yield* retriedOf(before, retries)
+    const waiting =
+      row.waiting -
+      (before.downloads - retried.downloads) -
+      (before.storings - retried.storings)
+    if (waiting === 0) continue
+    days.push({ day: row.day, listed: true, waiting })
+    retries = {
+      downloads: retries.downloads - retried.downloads,
+      storings: retries.storings - retried.storings,
+    }
+    left -= waiting
+  }
+  return days
+})
+
+// Up to MAX_BACKFILL_DAYS days walking back from the day before `before` to
+// IDX's first disclosure day, neither complete nor begun.
+// Decision: each disclosure run backfills the newest incomplete days with its leftover budget
+// (apps/dashboard/docs/adr/0142-disclosure-runs-backfill-the-newest-incomplete-days.md)
+const walkedDays = Effect.fnUntraced(function* (
+  rows: ReadonlyArray<ListedDay>,
+  before: WibDate
+) {
   const listed = new Map(rows.map((row) => [row.day, row]))
   const days: Array<BackfillDay> = []
-  const begun = new Set<WibDate>()
-  for (const row of [...rows].reverse()) {
-    if (days.length >= MAX_BACKFILL_DAYS) break
-    if (
-      row.day < before &&
-      row.complete_at == null &&
-      row.waiting > 0 &&
-      (yield* listedWhole(row.day, row.listed_at))
-    ) {
-      days.push({ day: row.day, listed: true, waiting: row.waiting })
-      begun.add(row.day)
-    }
-  }
   for (
     let day = yield* dayBefore(before);
     day >= FIRST_DISCLOSURE_DAY && days.length < MAX_BACKFILL_DAYS;
     day = yield* dayBefore(day)
   ) {
     const row = listed.get(day)
-    if (row?.complete_at != null || begun.has(day)) continue
-    const whole =
-      row !== undefined && (yield* listedWhole(row.day, row.listed_at))
-    days.push({ day, listed: whole, waiting: whole ? row.waiting : 0 })
+    if (row === undefined) days.push({ day, listed: false, waiting: 0 })
+    else if (row.complete_at === null && !(yield* isBegun(row)))
+      days.push({
+        day,
+        listed: yield* listedWhole(day, row.listed_at),
+        waiting: 0,
+      })
   }
-  return { recentWaiting: yield* waitingCount(recent), days }
+  return days
+})
+
+// How many attachments of the run's recent days wait, and the days older than
+// them that aren't complete, in the order the run takes them up: those begun,
+// then those it walks back to.
+const backfill = Effect.fnUntraced(function* (recent: ReadonlyArray<WibDate>) {
+  const before = recent.at(-1) ?? FIRST_DISCLOSURE_DAY
+  const rows = yield* listedDays(FIRST_DISCLOSURE_DAY)
+  const recentWaiting = yield* waitingCount(recent)
+  const begun = yield* begunDays(
+    rows.filter((row) => row.day < before && row.complete_at === null),
+    FILES_PER_RUN - recentWaiting
+  )
+  return {
+    recentWaiting,
+    days: [...begun, ...(yield* walkedDays(rows, before))],
+  }
 })
 
 // Of `days`, each older than the run's recent days, those now complete:
@@ -360,7 +481,7 @@ const storeWaiting = Effect.fnUntraced(function* (
       .do(`files:${step}`, storeFiles(batch), config)
       .pipe(
         // Its stores failed past their retries: none of its attachments
-        // counts as stored by this run, and each waits for the next. The run
+        // counts as stored by this run, and each waits for a later one. The run
         // goes on when that can't be recorded either.
         Effect.catchTag("StepFailed", ({ message }) =>
           steps.do(`not-stored:${step}`, recordNotStored(batch, message)).pipe(
@@ -397,6 +518,7 @@ type RunProgress = Pick<
   | "days"
   | "backfillDays"
   | "unlistedDays"
+  | "fieldsFilled"
   | "versionsAdded"
   | "entriesSkipped"
   | "skipped"
@@ -461,6 +583,20 @@ export const disclosureRun = Effect.fn("disclosureRun")(function* (
   run: DisclosureRun
 ): Effect.fn.Return<DisclosureRunResult, StepFailed> {
   const days = yield* steps.do("plan", plan(run))
+  // What it leaves pending, the next run takes up.
+  const { filled } = yield* steps
+    .do("fields", fillPending)
+    .pipe(
+      Effect.catchTag("StepFailed", (error) =>
+        Effect.as(
+          Effect.logWarning(
+            "The fields step of a disclosure run failed",
+            error
+          ),
+          { filled: 0 }
+        )
+      )
+    )
   const backfillDays: Array<WibDate> = []
   const unlistedDays: Array<UnlistedDay> = []
   const skipped: Array<string> = []
@@ -469,6 +605,7 @@ export const disclosureRun = Effect.fn("disclosureRun")(function* (
     days,
     backfillDays,
     unlistedDays,
+    fieldsFilled: filled,
     versionsAdded: 0,
     entriesSkipped: 0,
     skipped,
@@ -506,7 +643,7 @@ export const disclosureRun = Effect.fn("disclosureRun")(function* (
   // What the recent days leave of the run's budget goes to the newest days
   // not complete, those an earlier run began first: each listed whole
   // already is taken up as it stands, each other listed first, until their
-  // waiting attachments fill the budget. An older day whose listing can't be
+  // waiting attachments the run may try fill the budget. An older day whose listing can't be
   // read is left for the next run, named on the run's record, and the run
   // takes up the day before it.
   // Decision: each disclosure run backfills the newest incomplete days with its leftover budget
@@ -522,7 +659,10 @@ export const disclosureRun = Effect.fn("disclosureRun")(function* (
   }
   const waiting = yield* steps.do(
     "waiting",
-    waitingAttachments([...days, ...backfillDays], FILES_PER_RUN)
+    waitingAttachments(days, backfillDays, {
+      files: FILES_PER_RUN,
+      retries: RETRIES_PER_RUN,
+    })
   )
   progress.attachmentsStored = yield* storeWaiting(steps, waiting, notStored)
   return yield* steps.do("summary", summary(run, progress))

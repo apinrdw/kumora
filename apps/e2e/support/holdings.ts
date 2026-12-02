@@ -426,3 +426,31 @@ export function seedSpecialBoard(codes: ReadonlyArray<string>) {
     for (const code of codes) row.run(code)
   })
 }
+
+/**
+ * What a register-report parse run's read of each stock's report of a period
+ * left: parsed, or failed with its reason.
+ */
+export function seedRegisterReportReads(
+  reads: ReadonlyArray<{
+    readonly stock: string
+    readonly period: string
+    readonly failure: string | null
+  }>
+) {
+  writeTo("HoldingsDb", (db) => {
+    const read = db.prepare(
+      "INSERT OR REPLACE INTO register_report_read (disclosure_key, day, " +
+        "stock_code, outcome, period, message, parser_version, read_at) " +
+        "VALUES (?, '2026-11-10', ?, ?, ?, ?, 1, '2026-11-10T14:00:00.000Z')"
+    )
+    for (const { stock, period, failure } of reads)
+      read.run(
+        `20261110090000-E2E/${period}/${stock}`,
+        stock,
+        failure === null ? "parsed" : "failed",
+        period,
+        failure
+      )
+  })
+}

@@ -1565,7 +1565,7 @@ describe("Investor Harbor, no focus", () => {
       const list = yield* investorHarborSearchList(undefined).pipe(
         Effect.provide((yield* parsed).holdings.layer)
       )
-      assert.hasAllKeys(list, ["stocks", "holders"])
+      assert.hasAllKeys(list, ["stocks", "holders", "owners"])
     })
   )
 })

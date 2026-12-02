@@ -132,6 +132,11 @@ function ShareholdingPage() {
             />
             <OtherJobs
               archiveRun={{ lastRun: archive.lastRun, now }}
+              profileSnapshots={{
+                lastRun: archive.lastProfileSnapshotRun,
+                nextRun: archive.nextProfileSnapshotRun,
+                now,
+              }}
               sectors={{ ...archive.sectors, sectorRun }}
             />
           </>

@@ -1,6 +1,7 @@
 // The Archive status (GLOSSARY.md), judged from what the page read. The
 // page's own reads of it are ../admin/shareholding.test.ts's.
 import { assert, describe, it } from "@effect/vitest"
+import { StockCode } from "@workspace/relay"
 import { DateTime, Effect } from "effect"
 
 import { RunId } from "@/server/archive/run"
@@ -11,6 +12,7 @@ import type {
   ParseCoverageState,
 } from "@/server/holdings/parse-coverage"
 import type { ParseRunResult } from "@/server/holdings/parse-run-result"
+import type { ProfileSnapshotResult } from "@/server/profile-snapshots/run-result"
 import {
   type ArchiveFacts,
   archiveStatus,
@@ -42,18 +44,36 @@ const PARSE_RUN: ParseRunResult = {
   error: null,
 }
 
+const SNAPSHOT: ProfileSnapshotResult = {
+  id: RunId.make("cron-2026-11-13"),
+  trigger: "cron",
+  startedAt: "2026-11-13T18:05:00.000Z",
+  finishedAt: "2026-11-13T18:22:30.000Z",
+  outcome: "complete",
+  companies: 950,
+  changed: 12,
+  unchanged: 938,
+  failures: [],
+  kept: [],
+  error: null,
+}
+
 const view = <Run>(result: Run, inProgress = false) => ({
   result,
   inProgress,
   workflowStatus: null,
 })
 
-const ended = <Run extends ArchiveRunResult | ParseRunResult>(
+const ended = <
+  Run extends ArchiveRunResult | ParseRunResult | ProfileSnapshotResult,
+>(
   result: Run
 ): LastRuns<Run> => ({ last: view(result), lastFinished: view(result) })
 
 // `rerun` is in progress after `finished`.
-const rerunning = <Run extends ArchiveRunResult | ParseRunResult>(
+const rerunning = <
+  Run extends ArchiveRunResult | ParseRunResult | ProfileSnapshotResult,
+>(
   finished: Run
 ): LastRuns<Run> => ({
   last: view(
@@ -62,6 +82,12 @@ const rerunning = <Run extends ArchiveRunResult | ParseRunResult>(
   ) as RunView<Run>,
   lastFinished: view(finished),
 })
+
+const PARTIAL_SNAPSHOT: ProfileSnapshotResult = {
+  ...SNAPSHOT,
+  outcome: "partial",
+  kept: [{ code: StockCode.make("EMAS"), lists: ["directors"] }],
+}
 
 const kind = (
   runs = ended(PARSE_RUN),
@@ -88,6 +114,7 @@ const CURRENT: ArchiveFacts = {
     "investor-type": kind(),
     "investor-classification": kind(),
   },
+  profileSnapshots: ended(SNAPSHOT),
   lastSectorRun: {
     run: { _tag: "Replaced", rows: 957, skipped: ["AADI"] },
     ranAt: "2026-11-14T15:00:00.000Z",
@@ -140,6 +167,7 @@ describe("the archive status", () => {
       const { state } = yield* status({
         archiveRuns: none,
         ...withKind("above-1", kind(none)),
+        profileSnapshots: none,
         lastSectorRun: null,
       })
       assert.strictEqual(state, "current")
@@ -235,6 +263,22 @@ describe("the archive status", () => {
           _tag: "Sectors",
           run: { _tag: "Kept", reason: "Only 12 profiles" },
           ranAt: "2026-11-17T15:00:00.000Z",
+        },
+      ],
+    ],
+    [
+      "a partial profile snapshot run",
+      { profileSnapshots: ended(PARTIAL_SNAPSHOT) },
+      [{ _tag: "ProfileSnapshot", run: PARTIAL_SNAPSHOT, rerunning: false }],
+    ],
+    [
+      "a failed profile snapshot run, rerunning",
+      { profileSnapshots: rerunning({ ...SNAPSHOT, outcome: "failed" }) },
+      [
+        {
+          _tag: "ProfileSnapshot",
+          run: { ...SNAPSHOT, outcome: "failed" },
+          rerunning: true,
         },
       ],
     ],
@@ -342,6 +386,17 @@ describe("the archive status", () => {
     })
   )
 
+  it.effect("waits for a profile snapshot run in progress", () =>
+    Effect.gen(function* () {
+      const { state, attention, waiting } = yield* status({
+        profileSnapshots: rerunning(SNAPSHOT),
+      })
+      assert.strictEqual(state, "waiting")
+      assert.deepStrictEqual(attention, [])
+      assert.deepStrictEqual(waiting.inProgress, ["profile-snapshot"])
+    })
+  )
+
   it.effect(
     "waits for stale and not parsed dates, not for failed or missing ones",
     () =>
@@ -434,6 +489,27 @@ describe("the schedule", () => {
         { _tag: "MissedRun", job: "investor-classification", ...times("14") },
         { _tag: "MissedRun", job: "sectors", ...times("15") },
       ])
+    })
+  )
+
+  it.effect("missed the week's profile snapshot run", () =>
+    Effect.gen(function* () {
+      const judged = (now: string) =>
+        status({
+          now: DateTime.makeUnsafe(now),
+          runsSchedule: true,
+        }).pipe(Effect.map(({ attention }) => attention))
+      // Saturday 01:20 WIB, a week after the last run's start.
+      assert.notInclude(
+        jobsMissed(yield* judged("2026-11-20T18:19:59.999Z")),
+        "profile-snapshot"
+      )
+      assert.deepInclude(yield* judged("2026-11-20T18:20:00.000Z"), {
+        _tag: "MissedRun",
+        job: "profile-snapshot",
+        at: "2026-11-20T18:05:00.000Z",
+        next: "2026-11-27T18:05:00.000Z",
+      })
     })
   )
 

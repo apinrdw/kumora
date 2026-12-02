@@ -12,6 +12,12 @@ import type {
 
 import { type NodeKind, nodeId, placeOf } from "./investor-harbor-ids"
 import type { Hop } from "./investor-harbor-layout"
+import {
+  type MapOwner,
+  ownerFocus,
+  type OwnerRow,
+} from "./investor-harbor-owners"
+import type { ReportedStock } from "./investor-harbor-reported"
 
 export type Band = InvestorHarborLink["band"]
 
@@ -24,9 +30,9 @@ export type ShownMove =
   | NonNullable<InvestorHarborLink["crossing"]>["kind"]
   | "unchanged"
 
-// What a link is of: a holding, one the focus left, or a holder's shares at a
-// custodian.
-export type LinkKind = "holding" | "off list" | "custodian"
+// What a link is of: a holding, one the focus left, a holder's shares at a
+// custodian, or an ultimate beneficial owner's row.
+export type LinkKind = "holding" | "off list" | "custodian" | "owner"
 
 // A node's move, as its tooltip names it.
 export type NodeMove =
@@ -47,7 +53,8 @@ export type NodeMove =
 // custodian focus is reached by its URL alone.
 export type Refocus =
   | { readonly stock: StockCode }
-  | { readonly holder: HolderKey }
+  // `of` as the URL's (lib/investor-harbor-search.ts).
+  | { readonly holder: HolderKey; readonly of?: StockCode }
 
 // One dot of the graph.
 export interface MapNode {
@@ -93,6 +100,11 @@ export interface MapNode {
   readonly offList: boolean
   // Its holding's; undefined without one.
   readonly move: NodeMove | undefined
+  // An ultimate beneficial owner's rows, which mark a holder, or those by
+  // which a stock reports a holder focus; undefined on any other node.
+  readonly owner: ReadonlyArray<OwnerRow> | undefined
+  // An ultimate beneficial owner that is no holder, now or before.
+  readonly ownerOnly: boolean
   // The focus and its direct neighbours, labelled however many nodes are
   // drawn (map-scene.ts).
   readonly labelled: boolean
@@ -100,18 +112,22 @@ export interface MapNode {
   readonly refocus: Refocus | undefined
 }
 
-// One line between two nodes: a holding, or a holder's shares at a
-// custodian.
+// One line between two nodes (`LinkKind`).
 export interface MapLink {
   readonly id: string
   readonly source: string
   readonly target: string
-  readonly band: Band
-  // A custodian link's: the % its shares there are of each stock, summed.
+  // None on an owner's.
+  readonly band: Band | undefined
+  // A custodian link's: the % its shares there are of each stock, summed. An
+  // owner's: 0.
   readonly stakeHundredths: number
   // In layout units, following the stake.
   readonly width: number
   readonly kind: LinkKind
+  // An owner's: the rows it is of, each with its figure as printed, none
+  // summed.
+  readonly owner: ReadonlyArray<OwnerRow> | undefined
 }
 
 // A custodian the map draws, as its side panel lists it.
@@ -135,6 +151,8 @@ export type GraphFocus =
   | {
       readonly kind: "holder"
       readonly key: HolderKey
+      // The one stock it is within, if any.
+      readonly of: StockCode | undefined
       readonly title: string
     }
   | {
@@ -155,7 +173,8 @@ export interface MapGraph {
   // (lib/investor-harbor-layout.ts, `layoutInputOf`).
   readonly key: string
   // The focus first, then the side panel's holdings in its order, the Off
-  // list, the second hop, then the custodians.
+  // list, the second hop, the owners that aren't holders, the stocks that
+  // only report one, then the custodians.
   readonly nodes: ReadonlyArray<MapNode>
   readonly links: ReadonlyArray<MapLink>
 }
@@ -261,6 +280,8 @@ const bare = Effect.fnUntraced(function* (
     hop: kind === "custodian" ? 3 : 2,
     offList: false,
     move: undefined,
+    owner: undefined,
+    ownerOnly: false,
     labelled: false,
     refocus,
   } satisfies MapNode as MapNode
@@ -349,9 +370,10 @@ const offListNode = Effect.fnUntraced(function* (
 const linkOf = Effect.fnUntraced(function* (
   source: string,
   target: string,
-  band: Band,
+  band: Band | undefined,
   hundredths: number,
-  kind: LinkKind
+  kind: LinkKind,
+  owner?: ReadonlyArray<OwnerRow>
 ) {
   return {
     id: `${source}->${target}`,
@@ -361,6 +383,7 @@ const linkOf = Effect.fnUntraced(function* (
     stakeHundredths: hundredths,
     width: yield* widthOf(hundredths),
     kind,
+    owner,
   } satisfies MapLink as MapLink
 })
 
@@ -485,6 +508,10 @@ export interface GraphInput extends Stocks {
   // In the side panel's order.
   readonly offList: ReadonlyArray<InvestorHarborOffList>
   readonly hops: ReadonlyArray<InvestorHarborLink>
+  // A stock focus's ultimate beneficial owners.
+  readonly owners: ReadonlyArray<MapOwner>
+  // The stocks that report a holder focus, or those owners.
+  readonly reported: ReadonlyArray<ReportedStock>
   // The custodians drawn but the focus, and their links.
   readonly custodians: ReadonlyArray<MapCustodian>
   readonly custodianLinks: ReadonlyArray<InvestorHarborCustodianLink>
@@ -584,11 +611,155 @@ const hopsGraph = Effect.fnUntraced(function* (
   return { nodes, links }
 })
 
+// An owner's rows by the node each is linked to: the holder it goes through,
+// else its stock.
+const rowsByEnd = Effect.fnUntraced(function* ({ rows }: MapOwner) {
+  const ends = new Map<string, Array<OwnerRow>>()
+  for (const row of rows) {
+    const end =
+      row.through === undefined
+        ? yield* nodeId("stock", row.code)
+        : yield* nodeId("holder", row.through.key)
+    const known = ends.get(end)
+    if (known === undefined) ends.set(end, [row])
+    else known.push(row)
+  }
+  return ends
+})
+
+// `nodes` with the owners on them: a holder's node marked, and each other
+// owner a node of its own, on the outer ring. One link an end, but none to a
+// stock it holds, whose holding's link stays as it is.
+//
+// Decision: an ultimate beneficial owner's link carries no stake
+// (apps/dashboard/docs/adr/0155-an-ultimate-beneficial-owners-link-carries-no-stake.md)
+const withOwners = Effect.fnUntraced(function* (
+  nodes: ReadonlyArray<MapNode>,
+  owners: ReadonlyArray<MapOwner>
+) {
+  const byId = new Map(nodes.map((node) => [node.id, node]))
+  const links: Array<MapLink> = []
+  for (const owner of owners) {
+    const id = yield* nodeId("holder", owner.key)
+    const known = byId.get(id) ?? {
+      ...(yield* holderNode(owner.key, owner.name)),
+      ownerOnly: true,
+      labelled: true,
+      refocus: yield* ownerFocus(owner),
+    }
+    byId.set(id, { ...known, owner: owner.rows })
+    const holds =
+      known.holding === undefined || known.offList
+        ? undefined
+        : yield* nodeId("stock", known.holding.code)
+    for (const [end, rows] of yield* rowsByEnd(owner))
+      if (end !== holds)
+        links.push(yield* linkOf(id, end, undefined, 0, "owner", rows))
+  }
+  return { nodes: [...byId.values()], links }
+})
+
+// The ends of the holdings' links, as an owner's own link would have them.
+const heldEnds = ({ links }: Pick<MapGraph, "links">) =>
+  Effect.sync(
+    () =>
+      new Set(
+        links.flatMap(({ kind, source, target }) =>
+          kind === "holding"
+            ? [`${source}->${target}`, `${target}->${source}`]
+            : []
+        )
+      )
+  )
+
+// A holder focus's head, with the rows of every stock that reports it.
+const reportedHead = (
+  head: MapNode,
+  { focus, reported, holdings, offList }: GraphInput
+) =>
+  Effect.succeed<MapNode>(
+    focus.kind === "holder" && reported.length > 0
+      ? {
+          ...head,
+          owner: reported.flatMap(({ owners }) =>
+            owners.flatMap(({ rows }) => rows)
+          ),
+          ownerOnly: holdings.length === 0 && offList.length === 0,
+        }
+      : head
+  )
+
+// The node of a stock whose report names `owner` by `rows`: a new one on the
+// outer ring, beyond the owner nearest the focus.
+const reportingNode = Effect.fnUntraced(function* (
+  code: StockCode,
+  known: MapNode | undefined,
+  owner: MapNode,
+  rows: ReadonlyArray<OwnerRow>,
+  issuers: GraphInput["issuers"]
+) {
+  const hop: Hop = owner.hop < 2 ? 2 : 3
+  const node =
+    known === undefined
+      ? {
+          ...(yield* stockNode(code, issuers)),
+          labelled: owner.focus,
+          hop,
+        }
+      : known.hop === 3
+        ? { ...known, hop }
+        : known
+  return {
+    ...node,
+    owner: owner.focus ? rows : node.owner,
+  } satisfies MapNode as MapNode
+})
+
+// The graph with the stocks that report its owners, or the holder focus: one
+// link an owner, but none to a stock it holds.
+//
+// Decision: an ultimate beneficial owner's link carries no stake
+// (apps/dashboard/docs/adr/0155-an-ultimate-beneficial-owners-link-carries-no-stake.md)
+const withReported = Effect.fnUntraced(function* (
+  graph: Pick<MapGraph, "nodes" | "links">,
+  { reported, issuers }: GraphInput
+) {
+  const byId = new Map(graph.nodes.map((node) => [node.id, node]))
+  const held = yield* heldEnds(graph)
+  const links = [...graph.links]
+  const pairs = reported.flatMap(({ code, owners }) =>
+    owners.map((owner) => ({ code, ...owner }))
+  )
+  for (const { code, key, rows } of pairs) {
+    const stock = yield* nodeId("stock", code)
+    const holder = yield* nodeId("holder", key)
+    const owner = byId.get(holder)
+    if (owner === undefined) continue
+    const known = byId.get(stock)
+    byId.set(stock, yield* reportingNode(code, known, owner, rows, issuers))
+    if (!held.has(`${holder}->${stock}`))
+      links.push({
+        ...(yield* linkOf(holder, stock, undefined, 0, "owner", rows)),
+        // An Off list link's ends can be the same.
+        id: `${holder}->${stock} owner`,
+      })
+  }
+  return { nodes: [...byId.values()], links }
+})
+
 export const graphOf = Effect.fnUntraced(function* (
   input: GraphInput
 ): Effect.fn.Return<MapGraph> {
-  const head = yield* headOf(input.focus, input.holdings, input.issuers)
-  const { nodes, links } = yield* hopsGraph(head, input)
+  const head = yield* reportedHead(
+    yield* headOf(input.focus, input.holdings, input.issuers),
+    input
+  )
+  const hops = yield* hopsGraph(head, input)
+  const owned = yield* withOwners(hops.nodes, input.owners)
+  const { nodes, links } = yield* withReported(
+    { nodes: owned.nodes, links: [...hops.links, ...owned.links] },
+    input
+  )
   // The custodians after the rest, by id: a stable order.
   for (const custodian of [...input.custodians].sort((a, b) =>
     a.id.localeCompare(b.id)
@@ -600,7 +771,12 @@ export const graphOf = Effect.fnUntraced(function* (
       ...input.hops,
     ]))
   )
-  return { key: `${head.id}@${input.asOf ?? ""}`, nodes, links }
+  const of = input.focus.kind === "holder" ? input.focus.of : undefined
+  return {
+    key: `${head.id}${of === undefined ? "" : ` of ${of}`}@${input.asOf ?? ""}`,
+    nodes,
+    links,
+  }
 })
 
 // Whether the page draws the map: only with a node but its focus, hidden or
@@ -611,13 +787,16 @@ export const mapDrawn = (nodes: ReadonlyArray<{ readonly focus: boolean }>) =>
   Effect.succeed(nodes.some(({ focus }) => !focus))
 
 // A custodian with a broker code is a broker, one without a custodian bank.
-export type MapKind = "stock" | "holder" | "broker" | "custodian bank"
+// An owner is an ultimate beneficial owner that is no holder (`ownerOnly`).
+export type MapKind = "stock" | "holder" | "owner" | "broker" | "custodian bank"
 
-export const mapKindOf = ({ kind, inside }: Pick<MapNode, "kind" | "inside">) =>
-  Effect.succeed<MapKind>(
-    kind !== "custodian"
-      ? kind
-      : inside === undefined
-        ? "custodian bank"
-        : "broker"
-  )
+export const mapKindOf = ({
+  kind,
+  inside,
+  ownerOnly,
+}: Pick<MapNode, "kind" | "inside" | "ownerOnly">) =>
+  Effect.sync((): MapKind => {
+    if (kind === "custodian")
+      return inside === undefined ? "custodian bank" : "broker"
+    return ownerOnly ? "owner" : kind
+  })
