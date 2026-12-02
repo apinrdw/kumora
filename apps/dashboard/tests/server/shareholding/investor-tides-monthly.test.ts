@@ -2,7 +2,7 @@
 // trimmed above-1% fixtures (Feb, Apr, Aug, Sep and Oct 2026) and a real
 // above-1% parse run parsed them, through the Investor Tides view model.
 import { assert, describe, it } from "@effect/vitest"
-import { Effect } from "effect"
+import { Effect, Layer } from "effect"
 
 import {
   type InvestorTides,
@@ -23,6 +23,7 @@ import {
   type World,
   world,
 } from "./above-5-world.ts"
+import { memoryBrokerTotalsDb } from "../broker-totals/memory-broker-totals-db.ts"
 import { above1Item } from "./fake-idx.ts"
 
 const MONTHS = [
@@ -47,7 +48,9 @@ const readOf = (w: World, month?: string) =>
   investorTidesRead({
     kind: "monthly",
     month: month === undefined ? undefined : Month.make(month),
-  }).pipe(Effect.provide(w.holdings.layer))
+  }).pipe(
+    Effect.provide(Layer.merge(w.holdings.layer, memoryBrokerTotalsDb().layer))
+  )
 
 const movesOf = Effect.fnUntraced(function* (w: World, month?: string) {
   const moves = yield* investorTidesView(yield* readOf(w, month))
@@ -161,7 +164,7 @@ describe("Investor Tides, Monthly", () => {
     })
   )
 
-  it.effect("counts, in the filters and the rail, what its rows show", () =>
+  it.effect("counts, in the filters and the strip, what its rows show", () =>
     Effect.gen(function* () {
       const w = yield* parsed
       const views: Array<InvestorTides> = []
@@ -169,10 +172,10 @@ describe("Investor Tides, Monthly", () => {
         views.push(yield* movesOf(w, month.slice(0, 7)))
       for (const moves of views) {
         assert.deepStrictEqual(
-          moves.rail.map(({ period }) => period),
+          moves.strip.map(({ period }) => period),
           MONTHS.slice(1)
         )
-        for (const { period, counts } of moves.rail)
+        for (const { period, counts } of moves.strip)
           assert.deepStrictEqual(
             counts,
             views.find((each) => each.period === period)?.counts,

@@ -6,7 +6,7 @@
 // holders a month, renamed every other month (seedAbove1AtCap).
 import { assert, describe, it } from "@effect/vitest"
 import { WibDate } from "@workspace/relay"
-import { Effect } from "effect"
+import { Effect, Layer } from "effect"
 
 import { ROWS_SHOWN } from "@/components/k/bounded-rows"
 import { Month, TREND_PERIODS } from "@/domain/holdings"
@@ -14,6 +14,7 @@ import { deriveMoveMonth } from "@/server/holdings/above-1-moves"
 import { deriveMoveDay } from "@/server/holdings/above-5-moves"
 import { investorTidesRead } from "@/server/holdings/investor-tides"
 
+import { memoryBrokerTotalsDb } from "../broker-totals/memory-broker-totals-db.ts"
 import { retainedHeap } from "../../support/retained-heap.ts"
 import {
   ABOVE_1_MONTH_ROWS,
@@ -91,7 +92,7 @@ describe("Investor Tides' Daily derivation and read", () => {
         db.statements.length = 0
         const before = yield* retainedHeap
         const read = yield* investorTidesRead({ kind: "daily", day }).pipe(
-          Effect.provide(db.layer)
+          Effect.provide(Layer.merge(db.layer, memoryBrokerTotalsDb().layer))
         )
         const retained = ((yield* retainedHeap) - before) / 2 ** 20
         assert.strictEqual(read.lines.length, LINES)
@@ -131,7 +132,9 @@ describe("Investor Tides' Monthly derivation and read", () => {
         const read = yield* investorTidesRead({
           kind: "monthly",
           month: Month.make(month.slice(0, 7)),
-        }).pipe(Effect.provide(db.layer))
+        }).pipe(
+          Effect.provide(Layer.merge(db.layer, memoryBrokerTotalsDb().layer))
+        )
         const retained = ((yield* retainedHeap) - before) / 2 ** 20
         assert.strictEqual(read.lines.length, MONTH_LINES)
         assert.isBelow(
@@ -159,9 +162,10 @@ const pageInBoundedHeap = (kind: "daily" | "monthly", lines: number) =>
     (worker) => inBoundedHeap(worker, { kind, lines }, PAGE_HEAP_MIB)
   )
 
-// The server renders the table's first rows of the period's lines
-// (BoundedRows) and its header. Rendered whole, a period at the caps did not
-// fit the bound.
+// The server renders the table's header, the first stock's line and the
+// first ROWS_SHOWN of the period's lines (BoundedRows): every line here is
+// the first stock's (the worker's stocks are 50, and a stock's lines come
+// together). Rendered whole, a period at the caps did not fit the bound.
 describe("the Investor Tides page's render", () => {
   it.effect(
     "shows a day at the parse's caps in 96 MiB of heap",
@@ -169,7 +173,7 @@ describe("the Investor Tides page's render", () => {
       Effect.gen(function* () {
         assert.strictEqual(
           yield* pageInBoundedHeap("daily", LINES),
-          `${LINES} holders above 5% moved, ${LINES} entered or left; ${1 + ROWS_SHOWN} rows`
+          `${LINES} holders above 5% moved, crossings ${LINES / 2} in · ${LINES / 2} out; ${2 + ROWS_SHOWN} rows`
         )
       }),
     { timeout: 120_000 }
@@ -181,7 +185,7 @@ describe("the Investor Tides page's render", () => {
       Effect.gen(function* () {
         assert.strictEqual(
           yield* pageInBoundedHeap("monthly", MONTH_LINES),
-          `${MONTH_LINES} holders above 1% moved, ${MONTH_LINES} entered or left; ${1 + ROWS_SHOWN} rows`
+          `${MONTH_LINES} holders above 1% moved, crossings ${MONTH_LINES / 2} in · ${MONTH_LINES / 2} out; ${2 + ROWS_SHOWN} rows`
         )
       }),
     { timeout: 120_000 }

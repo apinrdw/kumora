@@ -4,7 +4,7 @@
 // moves, through the Investor Tides view model.
 import { assert, describe, it } from "@effect/vitest"
 import { WibDate } from "@workspace/relay"
-import { Effect } from "effect"
+import { Effect, Layer } from "effect"
 
 import { type DailyHolderLine, dailyHolders } from "@/lib/daily-holders"
 import {
@@ -25,6 +25,7 @@ import {
   type World,
   world,
 } from "./above-5-world.ts"
+import { memoryBrokerTotalsDb } from "../broker-totals/memory-broker-totals-db.ts"
 import { above5Item } from "./fake-idx.ts"
 
 const DAYS = [
@@ -47,7 +48,9 @@ const readOf = (w: World, day?: string) =>
   investorTidesRead({
     kind: "daily",
     day: day === undefined ? undefined : WibDate.make(day),
-  }).pipe(Effect.provide(w.holdings.layer))
+  }).pipe(
+    Effect.provide(Layer.merge(w.holdings.layer, memoryBrokerTotalsDb().layer))
+  )
 
 const movesOf = Effect.fnUntraced(function* (w: World, day?: string) {
   const moves = yield* investorTidesView(yield* readOf(w, day))
@@ -69,7 +72,7 @@ const assertDailyHolders = Effect.fnUntraced(function* (w: World, day: string) {
     const shown = moves.lines.filter((line) => line.code === code)
     const of = (
       lines: ReadonlyArray<
-        Omit<MoveLine, "code" | "issuerName" | "move"> & {
+        Omit<MoveLine, "code" | "issuerName" | "move" | "value"> & {
           readonly move: DailyHolderLine["move"]
         }
       >
@@ -144,18 +147,18 @@ describe("Investor Tides, Daily", () => {
     })
   )
 
-  it.effect("counts, in the filters and the rail, what its rows show", () =>
+  it.effect("counts, in the filters and the strip, what its rows show", () =>
     Effect.gen(function* () {
       const w = yield* parsed
       const views: Array<InvestorTides> = []
       for (const day of DAYS) views.push(yield* movesOf(w, day))
       for (const moves of views) {
-        // The rail is every day with one before, the same on every day.
+        // The strip is every day with one before, the same on every day.
         assert.deepStrictEqual(
-          moves.rail.map(({ period }) => period),
+          moves.strip.map(({ period }) => period),
           DAYS.slice(1)
         )
-        for (const { period, counts } of moves.rail)
+        for (const { period, counts } of moves.strip)
           assert.deepStrictEqual(
             counts,
             views.find((each) => each.period === period)?.counts,

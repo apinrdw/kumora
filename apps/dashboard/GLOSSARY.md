@@ -628,12 +628,16 @@ The stock page's panel that lists a stock's above-5% holders for one trading day
 _Avoid_: Block holders, ≥5% holders (Holder size's band), Major holders
 
 **Investor Tides**:
-The page that lists, across every stock, the holders that moved in one period: above-5% holders against the trading day before (Daily), or ≥1% holders against the month before (Monthly). Each daily holder move names the brokers it went through.
+The page that shows, across every stock, the holders that moved in one period: above-5% holders against the trading day before (Daily), or ≥1% holders against the month before (Monthly). It leads with each stock's tide, as a map and a strip of the last periods' tides, then lists the stocks by stock code with their holders' moves. Each daily holder move names the brokers it went through.
 _Avoid_: Holder moves (the page's former name; holder moves are its rows' changes), 5% holders page, block-holder feed
 
 **Holder move**:
 A holder's change against the period before: New, Up, Down, Transfer or Off list. An unchanged holder has none.
 _Avoid_: Move (that is how a hot day turns cold), exit, entry
+
+**Tide**:
+A stock's net holder change in one period, in rupiah: the shares its holders gained or shed, valued at the stock's close on the period's trading day (a month's report date), with no earlier close standing in. Up and Down count their change. A crossing (a New or Off-list holder) counts only what surely crossed the report's threshold: a New holder's stake above it, an Off-list holder's last stake above it, since the report shows nothing under it; so a holder handing its stake to others nets out instead of showing as an inflow. A Transfer leaves it unchanged. A stock has no tide when it has no close that day, or when its only moves are Transfers. The market's tide for a period sums its stocks' in and out.
+_Avoid_: Net flow (that is broker buying and selling), holder flow, net change
 
 **Day's holder moves**:
 Every above-5% holder's holder move on one trading day, across all stocks, each against its own period before, with its crossings of 5%. Investor Harbor lists them before a focus is picked. The ≥1% holders' moves are not among them: their report is monthly.

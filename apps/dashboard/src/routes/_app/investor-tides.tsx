@@ -6,6 +6,8 @@ import { useCallback, useMemo } from "react"
 import { InvestorTidesPage } from "@/components/investor-tides/investor-tides"
 import { investorTidesView } from "@/lib/investor-tides"
 import {
+  directionOf,
+  directionSearch,
   filterOf,
   type InvestorTidesSearch,
   kindSearch,
@@ -24,8 +26,8 @@ export const Route = createFileRoute("/_app/investor-tides")({
   },
   validateSearch: (raw: Record<string, unknown>) =>
     Effect.runSync(parseInvestorTidesSearch(raw)),
-  // The filter and the search narrow the rows already read, and the other
-  // kind's period waits in the URL for the toggle.
+  // The filters, the search and the picked stock narrow the rows already
+  // read, and the other kind's period waits in the URL for the toggle.
   loaderDeps: ({ search }) => ({
     selection: Effect.runSync(selectionOf(search)),
   }),
@@ -56,14 +58,25 @@ function InvestorTidesRoute() {
     <InvestorTidesPage
       kind={read.kind}
       moves={moves}
+      direction={Effect.runSync(directionOf(search))}
       filter={Effect.runSync(filterOf(search))}
       search={search.q ?? ""}
+      stock={search.stock}
+      onDirection={(next) => setSearch(Effect.runSync(directionSearch(next)))}
       onFilter={(next) => setSearch({ move: Effect.runSync(moveSearch(next)) })}
       onSearch={(next) => setSearch({ q: next === "" ? undefined : next })}
+      // A picked stock belongs to its period: another period, or the other
+      // kind, drops it.
       onPeriod={(period) =>
-        setSearch(Effect.runSync(periodSearch(read.kind, period, read.periods)))
+        setSearch({
+          ...Effect.runSync(periodSearch(read.kind, period, read.periods)),
+          stock: undefined,
+        })
       }
-      onKind={(kind) => setSearch(Effect.runSync(kindSearch(kind)))}
+      onKind={(kind) =>
+        setSearch({ ...Effect.runSync(kindSearch(kind)), stock: undefined })
+      }
+      onStock={(stock) => setSearch({ stock })}
     />
   )
 }
