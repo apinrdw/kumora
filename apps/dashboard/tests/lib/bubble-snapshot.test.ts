@@ -33,7 +33,7 @@ describe("a snapshot", () => {
             MORNING
           )
         ).toEqual([
-          "Market Bubbles",
+          "Market Ocean Bubbles",
           "Mon, 16 Nov 2026 · 10:00:05 WIB",
           "Window 5m",
           "Size Value",
@@ -46,7 +46,7 @@ describe("a snapshot", () => {
             LATE
           )
         ).toEqual([
-          "Market Bubbles",
+          "Market Ocean Bubbles",
           "Sun, 15 Nov 2026 · 23:59:59 WIB",
           "Window D",
           "Size Frequency",

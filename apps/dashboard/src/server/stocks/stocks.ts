@@ -44,7 +44,7 @@ export const stockPageView = Effect.fn("stockPageView")(function* (
   return yield* stockPage(yield* stockCode(code), month)
 })
 
-// The Broker inventory tab's read, as of today on Market Live's clock.
+// The Broker inventory tab's read, as of today on Market Live Waves' clock.
 export const brokerInventoryView = Effect.fn("brokerInventoryView")(function* (
   headers: Headers,
   code: string,

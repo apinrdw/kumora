@@ -10,7 +10,7 @@ import { DEFAULT_CODE } from "@/lib/market-live-search"
 const KEY = "kumora:stocks:last"
 
 // Storage blocked, or a stored value that isn't a stock code, reads as none:
-// Market Live's default code.
+// Market Live Waves' default code.
 export const lastStock = Effect.try(() =>
   window.localStorage.getItem(KEY)
 ).pipe(

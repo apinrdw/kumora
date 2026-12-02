@@ -70,7 +70,7 @@ export type RecordedResource =
   | { readonly _tag: "BookEvents"; readonly code: StockCode }
   // One code's order flow events so far (order-flow-events.ts).
   | { readonly _tag: "OrderFlowEvents"; readonly code: StockCode }
-  // Every code's recent minutes and day totals, for Market Bubbles: the live
+  // Every code's recent minutes and day totals, for Market Ocean Bubbles: the live
   // day only.
   | { readonly _tag: "Bubbles" }
 

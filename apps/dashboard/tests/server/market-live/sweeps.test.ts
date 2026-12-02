@@ -50,7 +50,7 @@ const full = (sweep: Sweep) => [
   sweep.value,
 ]
 
-// A Market Live page on `code`: its sweep store hears what the object sends
+// A Market Live Waves page on `code`: its sweep store hears what the object sends
 // its socket, and the sweeps GET answers what the store asks.
 const pageOn = Effect.fnUntraced(function* (
   day: Effect.Success<ReturnType<typeof tradingDay>>,

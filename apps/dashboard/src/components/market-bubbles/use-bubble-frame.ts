@@ -36,7 +36,7 @@ export type BubbleCut = (
 ) => Effect.Effect<ReadonlyArray<BubbleFigures>>
 
 // The bubbles of `view` cut by `cut` each RECOMPUTE_MS, and at once when
-// either changes. The windows end at now on Market Live's clock,
+// either changes. The windows end at now on Market Live Waves' clock,
 // `clockOffset` ms ahead of the browser's, or at the day's last trade out of
 // session.
 export function useBubbleFrame(

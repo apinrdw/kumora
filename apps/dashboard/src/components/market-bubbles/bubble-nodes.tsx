@@ -1,4 +1,4 @@
-// Market Bubbles' nodes (spec apinrdw/kumora#780, "Nodes"): what a keyboard or
+// Market Ocean Bubbles' nodes (spec apinrdw/kumora#780, "Nodes"): what a keyboard or
 // a screen reader reaches of the map, invisible over its canvas. The pointer
 // goes through them, and the map names the links and places each (bubble-map.ts).
 // Decision: the bubble map is a canvas with ui-sdk nodes over it

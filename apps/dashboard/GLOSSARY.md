@@ -1,6 +1,6 @@
 # Dashboard
 
-The market terminal for the Indonesian stock exchange. Today it has the shell, sign-in and accounts, `/account` and the admin pages; Market Live is still to come.
+The market terminal for the Indonesian stock exchange. Today it has the shell, sign-in and accounts, `/account` and the admin pages; Market Live Waves is still to come.
 
 ## Language
 
@@ -51,7 +51,7 @@ A running trade's time, stock code, price, lots, board and aggressor side: what 
 _Avoid_: Trade details, trade row
 
 **Held trade**:
-A trade of a trading day that has its broker codes and its trade fields. The fields come from the day's tape, or, for a trade the tape lacks, from a walk after the close; a trade the tape holds always uses the tape's fields, and for one it lacks, the first walk's fields are kept. On a day the relay recorded, fields from a walk never join the tape or anything Market Live shows; a day whose tape source is the walks takes their fields as its tape until it is sealed, and once buildable becomes a recorded day. Once a day is sealed, whatever its tape source, a walk's fields of a trade its tape lacks hold that trade without joining the tape, as on a day the relay recorded.
+A trade of a trading day that has its broker codes and its trade fields. The fields come from the day's tape, or, for a trade the tape lacks, from a walk after the close; a trade the tape holds always uses the tape's fields, and for one it lacks, the first walk's fields are kept. On a day the relay recorded, fields from a walk never join the tape or anything Market Live Waves shows; a day whose tape source is the walks takes their fields as its tape until it is sealed, and once buildable becomes a recorded day. Once a day is sealed, whatever its tape source, a walk's fields of a trade its tape lacks hold that trade without joining the tape, as on a day the relay recorded.
 _Avoid_: Covered trade (covered counts the cross-check's agreements)
 
 **Tape source**:
@@ -67,7 +67,7 @@ N, the day's highest trade number, is known, and at most the **missing allowance
 _Avoid_: Complete (that allows no missing trade), near complete
 
 **Codes complete**:
-Every trade 1..N of the day has broker codes, whatever its fields. It is what Market Live's recorded day reads to show its brokers, and a tape hole doesn't stop it.
+Every trade 1..N of the day has broker codes, whatever its fields. It is what Market Live Waves' recorded day reads to show its brokers, and a tape hole doesn't stop it.
 _Avoid_: Complete (that also needs every trade's fields)
 
 **Trade number**:
@@ -79,7 +79,7 @@ The exchange market a running trade happens on: regular, cash, or negotiated. Ca
 _Avoid_: Market type
 
 **Settled trade**:
-A running trade past the time in which a later copy of it from another feed may still change its side, time or board, so the candle it falls in counts it as it stands. The day store keeps settled trades' candles, and Market Bubbles' bubbles answer holds only settled trades: every one that reached the trading-day Durable Object before the instant it names.
+A running trade past the time in which a later copy of it from another feed may still change its side, time or board, so the candle it falls in counts it as it stands. The day store keeps settled trades' candles, and Market Ocean Bubbles' bubbles answer holds only settled trades: every one that reached the trading-day Durable Object before the instant it names.
 _Avoid_: Final trade, confirmed trade
 
 **Indicative price**:
@@ -99,10 +99,10 @@ A stock code's running trades in one second that share an aggressor side, taken 
 _Avoid_: Group, burst
 
 **Sweep alert**:
-A standout sweep at 1%. Market Live plays its side's sound and marks its trades on the tape. Picking 5% or 10% in the All codes tab never makes a sweep alert.
+A standout sweep at 1%. Market Live Waves plays its side's sound and marks its trades on the tape. Picking 5% or 10% in the All codes tab never makes a sweep alert.
 
 **Standout sweep**:
-A sweep that reached its stock code's top-1%, 5% or 10% cutoff for its side, among at least 100 earlier sweeps of that side today, decided live. Its level is the smallest of the three it reached. Market Live's All codes tab lists the day's standout sweeps of every code at or under the picked level, newest first.
+A sweep that reached its stock code's top-1%, 5% or 10% cutoff for its side, among at least 100 earlier sweeps of that side today, decided live. Its level is the smallest of the three it reached. Market Live Waves' All codes tab lists the day's standout sweeps of every code at or under the picked level, newest first.
 _Avoid_: Top sweep (top names the top-N filter), big sweep (big names a Big trade), market sweep (the cutoff is the code's own, never the market's)
 
 **Top-1% cutoff**:
@@ -113,7 +113,7 @@ The button in the live Running trades header that turns Sweep alert sounds on fo
 _Avoid_: Mute button, sound setting
 
 **Playing tab**:
-The one open Market Live tab in a browser that plays Sweep alert sounds: the one focused last, or one alone. The others mark alerts but stay silent.
+The one open Market Live Waves tab in a browser that plays Sweep alert sounds: the one focused last, or one alone. The others mark alerts but stay silent.
 _Avoid_: Role, leader, main tab
 
 **Lead broker**:
@@ -154,11 +154,11 @@ A candle's lots split by price and aggressor side: at each price it traded, the 
 _Avoid_: Cluster chart, volume profile (that is the whole day by price)
 
 **Footprint chart**:
-Market Live's upper chart: the selected stock code's footprint for each minute, with its delta. It shows a short window of minutes that the candle chart shades.
+Market Live Waves' upper chart: the selected stock code's footprint for each minute, with its delta. It shows a short window of minutes that the candle chart shades.
 _Avoid_: Chart 2
 
 **Candle chart**:
-Market Live's lower chart: the selected stock code's one-minute candles and volume, its sweeps drawn as bubbles over its book heatmap.
+Market Live Waves' lower chart: the selected stock code's one-minute candles and volume, its sweeps drawn as bubbles over its book heatmap.
 _Avoid_: Chart 1, bubble chart
 
 **Delta**:
@@ -178,11 +178,11 @@ The resting buy orders (bid) and sell orders (offer) for one stock code, as pric
 _Avoid_: Depth, market depth
 
 **Book reading**:
-A figure the order book radar measures from one stock code's order book, over the best five levels of each side: imbalance, lots per order and heavy side. Readings are measured only in sessions 1 and 2; in any other market phase they keep their last values, marked as paused. They describe liquidity and pressure, never which way the price will go.
+A figure the Order Book Sonar measures from one stock code's order book, over the best five levels of each side: imbalance, lots per order and heavy side. Readings are measured only in sessions 1 and 2; in any other market phase they keep their last values, marked as paused. They describe liquidity and pressure, never which way the price will go.
 _Avoid_: Signal, indicator
 
 **Scanner**:
-The order book radar's live ranked list of stock codes with their book readings: every code above the value floor except Special Monitoring Board codes and codes priced Rp1–10.
+The Order Book Sonar's live ranked list of stock codes with their book readings: every code above the value floor except Special Monitoring Board codes and codes priced Rp1–10.
 _Avoid_: Screener, radar (the radar is the scanner and the per-code readout together)
 
 **Value floor**:
@@ -254,14 +254,14 @@ Which market events and heavy side changes a browser wants to be told of: one or
 _Avoid_: Alert (that is one delivery), trigger, watch
 
 **Alert**:
-One market event or heavy side change an alert rule matched, told to the user while the order book radar or Market Live is open live, once per browser from the page that holds its alert lock (`use-alert-owner.ts`): a toast on the visible page, a browser notification from a background tab. The same code and kind alert at most once in two minutes, and the browser at most six a minute, across its tabs and reloads.
+One market event or heavy side change an alert rule matched, told to the user while the Order Book Sonar or Market Live Waves is open live, once per browser from the page that holds its alert lock (`use-alert-owner.ts`): a toast on the visible page, a browser notification from a background tab. The same code and kind alert at most once in two minutes, and the browser at most six a minute, across its tabs and reloads.
 _Avoid_: Notification (that is one way an alert arrives), signal
 
 **Net flow**:
 Net broker buying minus selling for an instrument over a period, in rupiah, from end-of-day data. Absent when the feed has no coverage.
 _Avoid_: Broker flow (for the figure), flow
 
-**Market Bubbles**:
+**Market Ocean Bubbles**:
 The live map of every stock code as a bubble, sized and coloured by figures over a window, grouped by sector.
 _Avoid_: Heatmap, bubble chart
 
@@ -665,10 +665,10 @@ _Avoid_: Ownership chart, holding history
 
 **Stock search**:
 The search in the Shell header, on every page, that opens a stock page. It offers the stocks parsed holdings have, code matches before issuer-name matches, and `/` focuses it. Bare `/stocks` opens the stock page this browser last opened.
-_Avoid_: Code picker, which picks Market Live's code
+_Avoid_: Code picker, which picks Market Live Waves' code
 
 **Command palette**:
-The Shell's dialog that runs a command by name: open a page the account may view, open Account or sign out and, once something is typed, open a stock page from the stock search's list. Ctrl/⌘+K or the header's Commands button opens it; on Market Live, Ctrl/⌘+K stays with Market Live's own Go to code palette.
+The Shell's dialog that runs a command by name: open a page the account may view, open Account or sign out and, once something is typed, open a stock page from the stock search's list. Ctrl/⌘+K or the header's Commands button opens it; on Market Live Waves, Ctrl/⌘+K stays with Market Live Waves' own Go to code palette.
 _Avoid_: Quick switcher, which reads as pages only
 
 ### Access
@@ -690,11 +690,11 @@ One signed-in browser of an account, from sign-in until sign-out, expiry, revoke
 _Avoid_: Login, token
 
 **Sign-in gate**:
-The check every page, the Market Live socket and every recorded day load must pass: a session of a verified account that isn't suspended.
+The check every page, the Market Live Waves socket and every recorded day load must pass: a session of a verified account that isn't suspended.
 _Avoid_: Auth wall, login wall
 
 **Feature**:
-A part of the dashboard that access is decided for as a whole, such as Market Live or the admin pages.
+A part of the dashboard that access is decided for as a whole, such as Market Live Waves or the admin pages.
 _Avoid_: Module, permission
 
 **Access policy**:

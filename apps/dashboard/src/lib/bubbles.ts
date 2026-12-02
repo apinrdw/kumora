@@ -1,4 +1,4 @@
-// Market Bubbles' figures (spec apinrdw/kumora#427, "Windows, figures and
+// Market Ocean Bubbles' figures (spec apinrdw/kumora#427, "Windows, figures and
 // ranking"): every stock code's value, volume, frequency, Buy/Sell delta % and
 // price change % over a window, from the bubbles backfill, the deltas'
 // candles and the tape. The page keeps one MarketFlow and asks it for the

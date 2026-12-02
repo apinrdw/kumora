@@ -53,7 +53,7 @@ export const COPY = {
       "The tape is the first page. Your access opens the rest of the terminal.",
     index: [
       {
-        name: "Market Live",
+        name: "Market Live Waves",
         body: "The running trade with brokers on every line, a footprint chart of each minute, and sweeps drawn over the order book.",
       },
       {
@@ -61,11 +61,11 @@ export const COPY = {
         body: "A sound and a mark on the tape when a sweep is among the top 1% of that stock's day.",
       },
       {
-        name: "Order book radar",
+        name: "Order Book Sonar",
         body: "Walls absorbed, eaten or reloaded, and the heavy side of each book, across the market.",
       },
       {
-        name: "Market Bubbles",
+        name: "Market Ocean Bubbles",
         body: "Every stock in one live map, sized and coloured by its buying and selling, grouped by sector.",
       },
       {
@@ -133,7 +133,7 @@ export const COPY = {
       "Running trade adalah halaman pertama. Akses Anda membuka seluruh terminal.",
     index: [
       {
-        name: "Market Live",
+        name: "Market Live Waves",
         body: "Running trade dengan broker di setiap baris, footprint chart per menit, dan sweep di atas order book.",
       },
       {
@@ -141,11 +141,11 @@ export const COPY = {
         body: "Bunyi dan tanda di running trade saat sebuah sweep masuk 1% teratas saham itu hari ini.",
       },
       {
-        name: "Order book radar",
+        name: "Order Book Sonar",
         body: "Wall yang diserap, dimakan, atau diisi ulang, dan sisi berat setiap order book, di seluruh pasar.",
       },
       {
-        name: "Market Bubbles",
+        name: "Market Ocean Bubbles",
         body: "Setiap saham dalam satu peta langsung, diukur dan diwarnai dari pembelian dan penjualannya, dikelompokkan per sektor.",
       },
       {

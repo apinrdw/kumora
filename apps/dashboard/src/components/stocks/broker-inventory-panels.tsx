@@ -1,6 +1,6 @@
 // The Broker inventory chart's side panels (apinrdw/kumora#421, "Amended
 // 2026-11-16"): the hovered or pinned day's figures, and the drag
-// selection's. Each date opens that recorded day in Market Live.
+// selection's. Each date opens that recorded day in Market Live Waves.
 import type { BrokerCode, StockCode, WibDate } from "@workspace/relay"
 import { Link } from "@tanstack/react-router"
 import { cn } from "@workspace/ui/lib/utils"
@@ -23,15 +23,15 @@ const tableClass =
 const tone = (net: number) =>
   Effect.sync(() => cn(net > 0 && "text-up", net < 0 && "text-down"))
 
-// A day, as a link to its recorded day in Market Live.
+// A day, as a link to its recorded day in Market Live Waves.
 function DayLink({ code, day }: { code: StockCode; day: WibDate }) {
   const label = Effect.runSync(dayLabel(day))
   return (
     <Link
       to="/market-live"
       search={{ code, day }}
-      aria-label={`Open ${label} in Market Live`}
-      title="Open in Market Live"
+      aria-label={`Open ${label} in Market Live Waves`}
+      title="Open in Market Live Waves"
       className={cn("font-semibold underline-offset-2 hover:underline", kFocus)}
     >
       {label}

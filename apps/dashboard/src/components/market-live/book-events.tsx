@@ -1,4 +1,4 @@
-// The selected code's book events on Market Live (spec apinrdw/kumora#517,
+// The selected code's book events on Market Live Waves (spec apinrdw/kumora#517,
 // "The Book readout" and "Book events"): the readout's list, and the recent
 // events the ladder marks. Live from the viewer socket, or a recorded day's
 // from its GET, dimmed past the cursor.

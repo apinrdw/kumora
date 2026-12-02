@@ -1,4 +1,4 @@
-// Ending a session closes its live Market Live pages at once
+// Ending a session closes its live Market Live Waves pages at once
 // (apinrdw/kumora#144): the handler seam's session delete hook tells a real
 // trading day, as the Worker tells today's Durable Object.
 import { assert, describe, it } from "@effect/vitest"
@@ -25,7 +25,7 @@ const PASSWORD = "correct horse"
 const MEMBER = "ayu@example.com"
 const OTHER = "budi@example.com"
 
-// A Market Live page's viewer socket, as the trading day sees it.
+// A Market Live Waves page's viewer socket, as the trading day sees it.
 class Page {
   closedWith: number | undefined
   constructor(
@@ -62,7 +62,7 @@ const live = Effect.fnUntraced(function* () {
 })
 
 // Every account below verified, the member on two browsers, each browser with
-// Market Live open.
+// Market Live Waves open.
 const signedIn = Effect.fnUntraced(function* (
   mails: ReadonlyArray<Mail>,
   database: DatabaseSync,
@@ -115,7 +115,7 @@ const setup = () =>
 const closed = (pages: ReadonlyArray<Page>) =>
   pages.filter((page) => page.closedWith !== undefined)
 
-describe("a live Market Live page", () => {
+describe("a live Market Live Waves page", () => {
   it.effect.each([
     ["a ban", "/admin/ban-user"],
     ["an admin ending its sessions", "/admin/revoke-user-sessions"],

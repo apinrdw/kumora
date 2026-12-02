@@ -1,4 +1,4 @@
-// What both Market Live charts share (chart-canvas.tsx, footprint-canvas.tsx):
+// What both Market Live Waves charts share (chart-canvas.tsx, footprint-canvas.tsx):
 // WIB time labels and the price scale's width. Both modules load only in the
 // browser.
 import { Effect } from "effect"

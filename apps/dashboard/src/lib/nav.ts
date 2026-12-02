@@ -38,15 +38,15 @@ export const NAV: ReadonlyArray<NavGroup> = [
     label: "Market",
     items: [
       {
-        label: "Market Live",
-        shortLabel: "Live",
+        label: "Market Live Waves",
+        shortLabel: "Waves",
         icon: IconChartCandle,
         link: { to: "/market-live" },
         feature: "market-live",
         mobile: true,
       },
       {
-        label: "Market Bubbles",
+        label: "Market Ocean Bubbles",
         shortLabel: "Bubbles",
         icon: IconChartBubble,
         link: { to: "/market-bubbles" },
@@ -54,8 +54,8 @@ export const NAV: ReadonlyArray<NavGroup> = [
         mobile: true,
       },
       {
-        label: "Order book radar",
-        shortLabel: "Radar",
+        label: "Order Book Sonar",
+        shortLabel: "Sonar",
         icon: IconRadar,
         link: { to: "/order-book-radar" },
         feature: "market-live",

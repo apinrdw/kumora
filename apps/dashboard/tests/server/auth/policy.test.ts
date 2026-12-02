@@ -69,7 +69,7 @@ describe("decide", () => {
     })
   })
 
-  describe("pages and Market Live", () => {
+  describe("pages and Market Live Waves", () => {
     it.each([
       {
         who: "a member",

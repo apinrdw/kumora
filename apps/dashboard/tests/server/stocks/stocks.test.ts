@@ -31,7 +31,7 @@ const stocks = () => {
       auth.layer,
       memoryHoldingsDb().layer,
       memoryBrokerTotalsDb().layer,
-      // Market Live's clock, unshifted.
+      // Market Live Waves' clock, unshifted.
       Layer.succeed(WorkerEnv)({} as unknown as WorkerEnv["Service"])
     ),
   }

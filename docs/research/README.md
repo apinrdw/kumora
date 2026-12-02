@@ -52,7 +52,7 @@ Findings from research tickets, one file per question. Each records what was tru
 
 - [What a Durable Object can do per second for a hot ingest stream](durable-object-ingest-limits.md)
 - [Durable Object write volume and cost when every order book frame is stored](durable-object-cost.md)
-- [How the Market Live websocket upgrade checks a Better Auth session](durable-object-session-gate.md)
+- [How the Market Live Waves websocket upgrade checks a Better Auth session](durable-object-session-gate.md)
 - [How Cloudflare counts Durable Object SQL rows and storage, and where to read them by stage and day](do-sql-billing.md)
 - [What re-asks a sealed day object all night, and what drives the walk bursts](sealed-day-poller.md)
 - [Answering each recorded-day view straight from R2](cold-day-r2-layout.md)
@@ -99,7 +99,7 @@ Findings from research tickets, one file per question. Each records what was tru
 - [What Quack in DuckDB 2.0 offers a Cloudflare Worker reading a database on the box](duckdb-quack-workers.md)
 - [How the relay's ingest socket and the Worker's reads reach the Hostinger box](hostinger-box-network-path.md)
 
-## Market Live
+## Market Live Waves
 
 - [Where every code's top-1% sweep cutoff can come from for the whole tape](whole-tape-sweep-cutoffs.md)
 - [Prototype: how an order-run piece shows in the sweep log and as bubbles](order-run-sweep-log-prototype/README.md)

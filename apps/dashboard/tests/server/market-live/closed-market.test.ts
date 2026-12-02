@@ -52,7 +52,7 @@ describe("the shut market the page opens", () => {
   )
 })
 
-describe("the live day Market Bubbles opens", () => {
+describe("the live day Market Ocean Bubbles opens", () => {
   it.effect("is the clock's WIB date, asked again when it turns", () =>
     Effect.gen(function* () {
       const live = yield* liveDayAt(

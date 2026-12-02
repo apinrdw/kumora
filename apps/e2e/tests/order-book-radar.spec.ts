@@ -1,8 +1,8 @@
-// The order book radar's scanner of spec apinrdw/kumora#517: every code
+// The Order Book Sonar's scanner of spec apinrdw/kumora#517: every code
 // above the value floor, today or on the previous trading day, split into
 // the Bid-heavy and Offer-heavy halves and ranked within each; a row
-// unfolds its best 5 levels and opens Market Live. The Events feed
-// lists the scanner's codes' events and opens Market Live at one.
+// unfolds its best 5 levels and opens Market Live Waves. The Events feed
+// lists the scanner's codes' events and opens Market Live Waves at one.
 //
 // Books go through the relay to the Test stage's trading-day object. Its
 // previous trading day was never sealed, and the codes made here trade
@@ -101,7 +101,7 @@ const pickRank = async (page: Page, label: string) => {
   await page.getByRole("option", { name: label, exact: true }).click()
 }
 
-test("the scanner loads under Market Live and covers codes by the value floor", async ({
+test("the scanner loads under Market Live Waves and covers codes by the value floor", async ({
   page,
 }) => {
   const rich = freshCode("RL")
@@ -116,7 +116,7 @@ test("the scanner loads under Market Live and covers codes by the value floor", 
   await page.goto(DASHBOARD)
   await page
     .getByRole("navigation")
-    .getByRole("link", { name: "Order book radar" })
+    .getByRole("link", { name: "Order Book Sonar" })
     .first()
     .click()
   await expect(page).toHaveURL(/\/order-book-radar$/)
@@ -332,7 +332,7 @@ test("the order holds while the pointer is on the list and re-sorts after", asyn
   relay.close()
 })
 
-test("a row unfolds its best 5 levels and opens Market Live", async ({
+test("a row unfolds its best 5 levels and opens Market Live Waves", async ({
   page,
 }) => {
   const code = freshCode("RU")
@@ -355,7 +355,9 @@ test("a row unfolds its best 5 levels and opens Market Live", async ({
   await expect(
     row.getByRole("list", { name: `${code} best offers` })
   ).toContainText("1,005")
-  await row.getByRole("button", { name: `Open ${code} in Market Live` }).click()
+  await row
+    .getByRole("button", { name: `Open ${code} in Market Live Waves` })
+    .click()
   await expect(page).toHaveURL(new RegExp(`/market-live\\?code=${code}$`))
   relay.close()
 })
@@ -445,7 +447,7 @@ const bidLevels = (wall: boolean) =>
       : ([price, 10, 1000] as const)
   })
 
-test("the feed lists the scanner's codes' book events live and opens Market Live at one", async ({
+test("the feed lists the scanner's codes' book events live and opens Market Live Waves at one", async ({
   page,
 }) => {
   const code = freshCode("RE")

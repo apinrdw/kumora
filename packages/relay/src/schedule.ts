@@ -274,7 +274,7 @@ export const nextOpenAfter = Effect.fnUntraced(
   Effect.catchTag("ScheduleYearMissing", () => Effect.succeed(undefined))
 )
 
-// The trading day Market Live opens at its close while the market is shut
+// The trading day Market Live Waves opens at its close while the market is shut
 // (spec apinrdw/kumora#138, "Closed market and recorded days"): on a weekend
 // or holiday, and before the relay streams (08:40) on a trading day, the
 // latest trading day before; from a trading day's 17:00 seal, that day. None

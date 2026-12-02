@@ -30,7 +30,7 @@ const reachedWith = (offset: number) => {
 }
 
 describe("ending live sessions", () => {
-  it.effect("tells the object of today on Market Live's clock", () =>
+  it.effect("tells the object of today on Market Live Waves' clock", () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(
         DateTime.toEpochMillis(DateTime.makeUnsafe("2026-11-09T10:00:00+07:00"))

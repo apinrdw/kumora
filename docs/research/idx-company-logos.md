@@ -1,12 +1,12 @@
 # Where company logos can come from, and whether Kumora may show them
 
-Research for [#411](https://github.com/apinrdw/kumora/issues/411), part of the Market Bubbles map [#409](https://github.com/apinrdw/kumora/issues/409). Read on 2026-11-16 from a machine in Indonesia. Nobody signed in to anything. Every coverage number comes from one anonymous request per stock code per source, made that day, against the 944 stock codes in IDX's own company list.
+Research for [#411](https://github.com/apinrdw/kumora/issues/411), part of the Market Ocean Bubbles map [#409](https://github.com/apinrdw/kumora/issues/409). Read on 2026-11-16 from a machine in Indonesia. Nobody signed in to anything. Every coverage number comes from one anonymous request per stock code per source, made that day, against the 944 stock codes in IDX's own company list.
 
 I am not a lawyer. The terms-of-use readings below quote each source's own text. The trademark reading quotes the statute. Neither is legal advice.
 
 ## Verdict
 
-**Ship Market Bubbles with code-text-only bubbles, and leave a logo slot that a later ticket can fill from Logo.dev if its IDX coverage measures well.**
+**Ship Market Ocean Bubbles with code-text-only bubbles, and leave a logo slot that a later ticket can fill from Logo.dev if its IDX coverage measures well.**
 
 - **Stockbit's CDN is the only source that covers the whole market well.** It has all 944 codes as uniform 160 × 160 transparent PNG circles, and it adds new listings before they list. But Stockbit drew those circles itself. Its terms allow personal, non-commercial use only, and they forbid retransmitting content and bulk extraction without written consent. Its CDN also sends no CORS header, so a canvas bubble map could draw the logos only through a Kumora proxy, and a proxy is exactly the copying the terms forbid. Without written permission from Stockbit, this source is not usable.
 - **Ajaib** has a code-to-logo list behind sign-in (`/v1/stock/data/company/logo/`). Serving it to members raises the same problem as Stockbit's set (Ajaib's own terms were not read), and it is harder to reach.

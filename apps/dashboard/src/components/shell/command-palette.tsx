@@ -46,7 +46,7 @@ type Entry = {
 
 // The Shell's command palette: the viewer's pages, account actions and, once
 // something is typed, the stocks, loaded on the first open. Ctrl/⌘+K opens it
-// everywhere but Market Live, whose own Go to code palette keeps that key.
+// everywhere but Market Live Waves, whose own Go to code palette keeps that key.
 export function CommandPalette({ viewer }: { viewer: Viewer }) {
   const [open, setOpen] = useState(false)
   const router = useRouter()

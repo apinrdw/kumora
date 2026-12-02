@@ -378,7 +378,7 @@ const main = Effect.gen(function* () {
   yield* Effect.forkScoped(stockbitPacer.run)
   yield* Effect.forkScoped(ajaibPacer.run)
   // The Ajaib backfill's paced calls, and whether their tab is still there.
-  // The code list feeds Market Live's search, so it goes with the backfill.
+  // The code list feeds Market Live Waves' search, so it goes with the backfill.
   const ajaibBackfillTab = {
     ...ajaibPacer.tab("backfill"),
     attached: ajaibTab.attached,

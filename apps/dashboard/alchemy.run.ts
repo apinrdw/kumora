@@ -143,7 +143,7 @@ export const Website = Cloudflare.Website.Vite(
           GOOGLE_CLIENT_SECRET: Config.Redacted("GOOGLE_CLIENT_SECRET"),
         }
       : {}
-    // Decision: the Test stage alone takes a Market Live clock offset
+    // Decision: the Test stage alone takes a Market Live Waves clock offset
     // (apps/dashboard/docs/adr/0004-the-test-stage-alone-takes-a-market-live-clock-offset.md)
     const clockOffset: Partial<
       Record<
@@ -170,7 +170,7 @@ export const Website = Cloudflare.Website.Vite(
       ...(yield* websiteProps("dashboard", stage)),
       crons,
       rootDir: import.meta.dirname,
-      // Market Live's sockets ahead of TanStack Start, and the Durable Object
+      // Market Live Waves' sockets ahead of TanStack Start, and the Durable Object
       // classes (spec apinrdw/kumora#138, "The custom Worker entry and the gate").
       main: "src/worker.ts",
       dev: { port: yield* devPort("dashboard"), strictPort: true },

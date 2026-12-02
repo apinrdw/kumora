@@ -1,4 +1,4 @@
-// Market Live's routes in the custom Worker entry (src/worker.ts), ahead of
+// Market Live Waves' routes in the custom Worker entry (src/worker.ts), ahead of
 // TanStack Start: the ingest socket and the viewer socket. Both reach today's
 // trading-day Durable Object, named by the WIB date; the recorded day GETs
 // (days.ts), the broker codes route (broker-codes-route.ts) and an admin's
@@ -101,7 +101,7 @@ const live = Effect.fnUntraced(
   Effect.provide(Auth.layer)
 )
 
-// The route for a Market Live path, or none for TanStack Start's.
+// The route for a Market Live Waves path, or none for TanStack Start's.
 export const marketLiveRoute = Effect.fnUntraced(function* (request: Request) {
   const url = new URL(request.url)
   const { pathname } = url

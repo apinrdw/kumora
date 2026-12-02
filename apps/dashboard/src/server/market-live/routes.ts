@@ -44,7 +44,7 @@ export const SessionId = Schema.NonEmptyString.pipe(Schema.brand("SessionId"))
 export type SessionId = typeof SessionId.Type
 
 // The gated viewer's account, session and the session's end; the object tags
-// the socket with them. The end is epoch ms on Market Live's clock, the one
+// the socket with them. The end is epoch ms on Market Live Waves' clock, the one
 // the object compares it against (market-clock.ts).
 export const ViewerHeader = {
   userId: "x-kumora-user-id",

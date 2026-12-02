@@ -41,7 +41,7 @@ Source: `https://trade.ajaib.co.id/` and `https://trade.ajaib.co.id/__ENV.js`, f
 
 `VITE_PUBLIC_USE_WS_PROXY` is not set. That decides which WebSocket URL the web build uses (next section).
 
-The Centrifugo sockets carry account events, not market data. The bundle subscribes to `order_status_change:id_stock#<id>` and `portfolio:id_stock#<id>` (chunk `useKycStatus-*.js`). They do not matter for Market Live.
+The Centrifugo sockets carry account events, not market data. The bundle subscribes to `order_status_change:id_stock#<id>` and `portfolio:id_stock#<id>` (chunk `useKycStatus-*.js`). They do not matter for Market Live Waves.
 
 The HTML has two `<meta name="disable-extension-feature">` tags, with the values `read-dom` and `execute-script`. I found no Chrome documentation for this meta name, so it is probably inert. **Confirm** that a content script still runs. The response's CSP sets only `frame-ancestors` and `frame-src`, with no `script-src`, so nothing in the CSP blocks an injected script.
 
@@ -185,6 +185,6 @@ Do this on `trade.ajaib.co.id`, signed in, during trading hours.
 3. Network → Fetch/XHR: the responses of `running_trades/` (whole market) and `candlestick/?resolution=1M`. Check for broker codes in the rows, check the unit of `from_time`, and find the largest `countback` the server honours.
 4. The `v1/stock/data/list/` response: the full field list, and whether it includes suspended and special-notation codes.
 5. That a MAIN-world content script runs despite the `disable-extension-feature` meta tags.
-6. How long an idle signed-in tab keeps its session before `/pin`, and whether the Market Live tab can show that state as a **Freshness** drop.
+6. How long an idle signed-in tab keeps its session before `/pin`, and whether the Market Live Waves tab can show that state as a **Freshness** drop.
 
 Remove the account id and every token from anything you copy out of DevTools.

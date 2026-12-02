@@ -1,6 +1,6 @@
 # Where the IDX trading schedule and holiday list come from
 
-Research for [#56](https://github.com/apinrdw/kumora/issues/56), part of the Market Live map [#38](https://github.com/apinrdw/kumora/issues/38). Read on 2026-11-06.
+Research for [#56](https://github.com/apinrdw/kumora/issues/56), part of the Market Live Waves map [#38](https://github.com/apinrdw/kumora/issues/38). Read on 2026-11-06.
 
 ## Answer
 

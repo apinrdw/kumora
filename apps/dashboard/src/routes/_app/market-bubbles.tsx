@@ -40,12 +40,12 @@ import { marketBubblesFn } from "@/server/market-live/market-bubbles.functions"
 export const Route = createFileRoute("/_app/market-bubbles")({
   staticData: {
     feature: "market-live",
-    crumbs: () => Effect.succeed([{ label: "Market Bubbles" }]),
+    crumbs: () => Effect.succeed([{ label: "Market Ocean Bubbles" }]),
   },
   validateSearch: (raw: Record<string, unknown>) =>
     Effect.runSync(parseMarketBubblesSearch(raw)),
   loader: () => runLoader(loadServerFn(() => marketBubblesFn())),
-  head: () => ({ meta: [{ title: "Market Bubbles · KUMORA Terminal" }] }),
+  head: () => ({ meta: [{ title: "Market Ocean Bubbles · KUMORA Terminal" }] }),
   component: MarketBubblesPage,
 })
 
@@ -67,7 +67,7 @@ function useSectorFrame(
 }
 
 // The snapshot button's handler, and the ref of the box that holds the
-// map's canvas. The caption's time is Market Live's clock, `clockOffset` ms
+// map's canvas. The caption's time is Market Live Waves' clock, `clockOffset` ms
 // ahead of the browser's.
 function useSnapshot(view: BubbleView, clockOffset: number) {
   const map = useRef<HTMLDivElement>(null)
@@ -116,7 +116,7 @@ function useBubbleView() {
   return { view, change }
 }
 
-// The loader's live day, asked again once its date turns, as Market Live's
+// The loader's live day, asked again once its date turns, as Market Live Waves'
 // is, so the flow, its backfill and the code list move to the new day
 // together.
 function useLiveDay() {
@@ -130,7 +130,7 @@ function useLiveDay() {
   return day
 }
 
-// Market Live on a code: its address, and going there.
+// Market Live Waves on a code: its address, and going there.
 function useLiveLink() {
   const router = useRouter()
   const hrefOf = useCallback(
@@ -164,7 +164,7 @@ function MarketBubblesPage() {
     <div data-flow={status} className="flex flex-col gap-3">
       <header className="flex flex-wrap items-end justify-between gap-2">
         <div>
-          <h1 className="text-2xl font-bold">Market Bubbles</h1>
+          <h1 className="text-2xl font-bold">Market Ocean Bubbles</h1>
           <p className="text-xs text-muted-foreground">
             Every stock code as a bubble: size and colour from the metrics you
             pick, over the window you pick.
@@ -182,7 +182,7 @@ function MarketBubblesPage() {
       {status === "new-version" && (
         <div role="alert" className="flex items-center gap-3 text-[13px]">
           <span>
-            A new version of Market Bubbles is out. Reload to continue.
+            A new version of Market Ocean Bubbles is out. Reload to continue.
           </span>
           <KButton size="sm" onClick={() => window.location.reload()}>
             Reload

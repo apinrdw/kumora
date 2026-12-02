@@ -1,4 +1,4 @@
-// Market Bubbles' physics (spec apinrdw/kumora#427, "Motion" and "Drag"): where
+// Market Ocean Bubbles' physics (spec apinrdw/kumora#427, "Motion" and "Drag"): where
 // each bubble is and how it moves, with no DOM and no canvas. Bubbles collide,
 // each is pulled to its sector's anchor, and their radii and tones ease to what
 // the last recompute set. Under reduced motion they are settled there at once

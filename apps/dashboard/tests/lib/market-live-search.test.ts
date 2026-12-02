@@ -3,7 +3,7 @@ import { Effect } from "effect"
 
 import { parseMarketLiveSearch } from "@/lib/market-live-search"
 
-describe("the Market Live search params", () => {
+describe("the Market Live Waves search params", () => {
   it.effect("keeps a listed code's shape, warrants included", () =>
     Effect.gen(function* () {
       expect(yield* parseMarketLiveSearch({ code: "BBRI" })).toMatchObject({

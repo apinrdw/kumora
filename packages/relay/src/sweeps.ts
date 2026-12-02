@@ -5,7 +5,7 @@
 // second sits inside one minute, so a sweep never crosses one. Only the
 // trading-day Durable Object groups: it keeps each minute's sweeps in its
 // footprint row, answers a day's by GET and sends a changed minute's in a
-// delta, and the Market Live page shows them as sent.
+// delta, and the Market Live Waves page shows them as sent.
 import { DateTime, Effect, Schema } from "effect"
 
 import { StockCode } from "./codes.ts"

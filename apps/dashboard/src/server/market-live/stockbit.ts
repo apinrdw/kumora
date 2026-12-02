@@ -1,6 +1,6 @@
 // Stockbit's protobuf frames into running trades (spec apinrdw/kumora#138,
 // "Decoding (Worker-side)"). The schema is `securities.transactional.datafeed.v1`
-// from Stockbit's public bundle; only the fields Market Live reads are decoded,
+// from Stockbit's public bundle; only the fields Market Live Waves reads are decoded,
 // by field number, and a frame that isn't a running trade batch is skipped:
 // indicative.ts reads `iepiev` and stockbit-liveprice.ts `liveprice` with the
 // same reader.

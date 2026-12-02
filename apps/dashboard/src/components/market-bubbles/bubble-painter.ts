@@ -1,4 +1,4 @@
-// Market Bubbles' painter (spec apinrdw/kumora#427): draws the bubbles the
+// Market Ocean Bubbles' painter (spec apinrdw/kumora#427): draws the bubbles the
 // physics placed, and the sector labels, on one canvas.
 // Decision: the bubble map is a canvas with ui-sdk nodes over it
 // (apps/dashboard/docs/adr/0145-the-bubble-map-is-a-canvas-with-ui-sdk-nodes-over-it.md)

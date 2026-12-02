@@ -1,4 +1,4 @@
-// The order book radar's scanner (spec apinrdw/kumora#517, "The scanner"):
+// The Order Book Sonar's scanner (spec apinrdw/kumora#517, "The scanner"):
 // which codes it covers, how it splits them into the Bid-heavy and
 // Offer-heavy halves, and how Rank by orders each half.
 import {

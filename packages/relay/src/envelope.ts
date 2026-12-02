@@ -62,7 +62,7 @@ export const ViewerCloseCode = {
 } as const
 
 // Where the dashboard Worker serves the two sockets. The extension opens the
-// ingest socket; the Market Live page opens the viewer socket.
+// ingest socket; the Market Live Waves page opens the viewer socket.
 export const MarketLivePath = {
   ingest: "/market-live/ingest",
   live: "/market-live/live",

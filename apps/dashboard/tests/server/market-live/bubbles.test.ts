@@ -1,7 +1,7 @@
 // The bubbles GET (spec apinrdw/kumora#427, "Backfill GET", ticket
 // apinrdw/kumora#429): Stockbit frames go in through the ingest socket, time
 // moves only by TestClock, and the test reads the GET the page backfills
-// Market Bubbles from.
+// Market Ocean Bubbles from.
 import { assert, describe, expect, it } from "@effect/vitest"
 import {
   BUBBLE_MINUTES,
@@ -103,7 +103,7 @@ const bubbles = Effect.fnUntraced(function* (day: Day) {
   }
 })
 
-// A Market Bubbles page on `day`: a viewer of `selected` (IHSG, as Market
+// A Market Ocean Bubbles page on `day`: a viewer of `selected` (IHSG, as Market
 // Bubbles selects) whose messages feed a market flow, which takes the
 // backfill when asked.
 const bubblesPage = Effect.fnUntraced(function* (day: Day, selected = "IHSG") {
@@ -119,7 +119,7 @@ const bubblesPage = Effect.fnUntraced(function* (day: Day, selected = "IHSG") {
   const backfill = Effect.gen(function* () {
     yield* applyBubbles(flow, (yield* bubbles(day)).answer!)
   })
-  // Market Live's code switch: a Select on the same socket.
+  // Market Live Waves' code switch: a Select on the same socket.
   const select = Effect.fnUntraced(function* (code: string) {
     yield* day.day.viewerMessage(
       socket,
@@ -615,7 +615,7 @@ describe("bubbles", () => {
   )
 
   it.effect(
-    "Market Live's code switch keeps a trade its socket carried until a build settled past the switch",
+    "Market Live Waves' code switch keeps a trade its socket carried until a build settled past the switch",
     () =>
       Effect.gen(function* () {
         yield* at("09:09:50")

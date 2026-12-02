@@ -1,7 +1,7 @@
 // The scanner's Events feed (spec apinrdw/kumora#517, "Book events", and
 // apinrdw/kumora#605, "Order flow events: on the page"): the scanner's
 // codes' book and order flow events, mixed newest first, live. Each opens
-// Market Live at the event.
+// Market Live Waves at the event.
 import type { StockCode } from "@workspace/relay"
 import { DateTime, Effect } from "effect"
 import { useMemo, useSyncExternalStore } from "react"

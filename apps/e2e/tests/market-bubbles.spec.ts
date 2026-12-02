@@ -17,7 +17,7 @@ test.use({ storageState: MEMBER.storageState })
 
 // The map, and what it paints on.
 const mapOf = (page: Page) =>
-  page.getByRole("group", { name: /^Market Bubbles:/ })
+  page.getByRole("group", { name: /^Market Ocean Bubbles:/ })
 const canvasOf = (page: Page) => mapOf(page).locator("canvas")
 
 const bubbleOf = (page: Page, code: string) =>
@@ -123,7 +123,7 @@ const windowOption = (page: Page, name: string) =>
     .getByRole("radiogroup", { name: "Window" })
     .getByRole("radio", { name, exact: true })
 
-test("the map draws the market's trades, keeps its view in the URL, and a click opens Market Live", async ({
+test("the map draws the market's trades, keeps its view in the URL, and a click opens Market Live Waves", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1600, height: 1000 })
@@ -131,7 +131,7 @@ test("the map draws the market's trades, keeps its view in the URL, and a click 
   await page.goto(`${DASHBOARD}/account`)
   await page
     .getByRole("navigation", { name: "Main navigation" })
-    .getByRole("link", { name: "Market Bubbles" })
+    .getByRole("link", { name: "Market Ocean Bubbles" })
     .click()
   await expect(page).toHaveURL(`${DASHBOARD}${PAGE}`)
   // The socket's snapshot came: what follows reaches the page as deltas.
@@ -262,7 +262,7 @@ test("a link's Top N leaves the URL when it is the device's default, and stays w
   await expect(page).toHaveURL(`${DASHBOARD}${PAGE}?top=50`)
 })
 
-test("a phone's nav leads to Market Bubbles", async ({ page }) => {
+test("a phone's nav leads to Market Ocean Bubbles", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto(`${DASHBOARD}/market-live`)
   await page
@@ -837,7 +837,7 @@ test.describe("on a phone", () => {
     await expect(page).toHaveURL(`${DASHBOARD}${PAGE}?sector=Energy`)
   })
 
-  test("the Filters drawer opens on Top 50, a tap shows a bubble's figures, a tap on another moves them, and a second tap opens Market Live", async ({
+  test("the Filters drawer opens on Top 50, a tap shows a bubble's figures, a tap on another moves them, and a second tap opens Market Live Waves", async ({
     page,
   }) => {
     // A sector no other test seeds, shown alone. The second is twice the
@@ -946,7 +946,7 @@ test.describe("on a phone", () => {
     }
   })
 
-  test("Enter in the drawer's Find a code closes it and focuses the largest match, and a tap opens Market Live", async ({
+  test("Enter in the drawer's Find a code closes it and focuses the largest match, and a tap opens Market Live Waves", async ({
     page,
   }) => {
     const { large, shownPage } = await showTwo(page, "Industrials")

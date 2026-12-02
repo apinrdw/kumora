@@ -524,9 +524,9 @@ test.describe("signed in", () => {
     })
   })
 
-  test("the nav leads to Market Live", async ({ page }) => {
+  test("the nav leads to Market Live Waves", async ({ page }) => {
     await page.goto(`${DASHBOARD}/account`)
-    await page.getByRole("link", { name: "Market Live" }).first().click()
+    await page.getByRole("link", { name: "Market Live Waves" }).first().click()
     await expect(page).toHaveURL(`${DASHBOARD}${PAGE}`)
   })
 

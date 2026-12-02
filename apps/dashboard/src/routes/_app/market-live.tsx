@@ -77,14 +77,14 @@ import { closedMarketFn } from "@/server/market-live/closed-market.functions"
 export const Route = createFileRoute("/_app/market-live")({
   staticData: {
     feature: "market-live",
-    crumbs: () => Effect.succeed([{ label: "Market Live" }]),
+    crumbs: () => Effect.succeed([{ label: "Market Live Waves" }]),
   },
   validateSearch: (raw: Record<string, unknown>) =>
     Effect.runSync(parseMarketLiveSearch(raw)),
   loader: () => runLoader(loadServerFn(() => closedMarketFn())),
   // Looked at again when it may change (below), not on each code picked.
   staleTime: 60_000,
-  head: () => ({ meta: [{ title: "Market Live · KUMORA Terminal" }] }),
+  head: () => ({ meta: [{ title: "Market Live Waves · KUMORA Terminal" }] }),
   component: MarketLivePage,
 })
 
@@ -446,7 +446,7 @@ function MarketLiveDay({
   )
   return (
     <>
-      <h1 className="text-2xl font-bold">Market Live</h1>
+      <h1 className="text-2xl font-bold">Market Live Waves</h1>
       {newVersion.alert}
       <LayoutB
         code={selected}

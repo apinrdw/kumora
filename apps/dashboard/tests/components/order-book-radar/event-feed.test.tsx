@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // The radar's feed mixes order flow rows with book event rows, newest
-// first, and a row opens Market Live at its event (spec apinrdw/kumora#605,
+// first, and a row opens Market Live Waves at its event (spec apinrdw/kumora#605,
 // "Order flow events: on the page").
 import { StockCode, type ViewerDown } from "@workspace/relay"
 import { DateTime, Effect } from "effect"

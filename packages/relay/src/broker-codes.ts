@@ -395,7 +395,7 @@ export const ajaibDetailOrderNumbers = (day: WibDate, row: unknown) =>
 
 // Ajaib's and Stockbit's REST running-trade rows (`v1/stock/detail/
 // running_trades/`, `order-trade/running-trade`), read alike by the walks and
-// Market Live's backfill (spec apinrdw/kumora#437, "@workspace/relay"). Ajaib
+// Market Live Waves' backfill (spec apinrdw/kumora#437, "@workspace/relay"). Ajaib
 // sends `stock_code`, `price` and `lot` as numbers, `side`, and `timestamp`
 // in epoch ms. Stockbit sends `code`, `price` and `lot` comma-grouped
 // ("2,300"), `time` as WIB `HH:MM:SS` on the day, and `action`. Both boards

@@ -1,6 +1,6 @@
 // One REST pacer per broker site (spec apinrdw/kumora#244, "The extension:
 // shared REST pacing and throttling"). Every REST call the extension makes on
-// a site goes through it: Market Live's backfill first, broker codes walks
+// a site goes through it: Market Live Waves' backfill first, broker codes walks
 // with what is left.
 import type { Feed } from "@workspace/relay"
 import { Clock, Deferred, Effect, Fiber, Option, Queue } from "effect"

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// The Shell's command palette: Ctrl/⌘+K opens it everywhere but Market Live,
+// The Shell's command palette: Ctrl/⌘+K opens it everywhere but Market Live Waves,
 // and it runs the viewer's pages, account actions and stocks.
 import {
   Outlet,
@@ -133,9 +133,9 @@ test("Ctrl/⌘+K opens the viewer's pages and account actions, without stocks un
 
   expect(search()).not.toBeNull()
   expect(commandNames()).toEqual([
-    "Market Live",
-    "Market Bubbles",
-    "Order book radar",
+    "Market Live Waves",
+    "Market Ocean Bubbles",
+    "Order Book Sonar",
     "Investor Tides",
     "Investor Harbor",
     "Account",
@@ -180,7 +180,7 @@ test("Sign out signs out and goes to sign-in, back to the page after", async () 
   expect(router.state.location.search).toEqual({ redirect: "/investor-tides" })
 })
 
-test("on Market Live, Ctrl/⌘+K is left to its own palette; the trigger still opens this one", async () => {
+test("on Market Live Waves, Ctrl/⌘+K is left to its own palette; the trigger still opens this one", async () => {
   await renderAt("/market-live")
 
   await pressModK()

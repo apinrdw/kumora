@@ -145,7 +145,7 @@ const channelOf = (): OpenTabChannel => {
     })
 }
 
-// A Market Live tab on `channel`: its player plays only while the tab is
+// A Market Live Waves tab on `channel`: its player plays only while the tab is
 // the Playing tab. It joins the channel as it opens, focused or not.
 const tabOf = (channel: OpenTabChannel, { focused }: { focused: boolean }) => {
   const played: Array<AlertSide> = []
