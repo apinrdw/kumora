@@ -10,7 +10,8 @@
   // Workers Builds runs deploy.ts by path (docs/runbooks/deploy.md, step 4),
   // so no module imports it. The row budgets bundle
   // apps/dashboard/billing/worker.ts by path
-  // (apps/dashboard/tests/server/market-live/workerd.ts). Chrome loads the extension's entries from its
+  // (apps/dashboard/tests/server/market-live/workerd.ts), and the zip reader's
+  // workerd test zip-worker.ts. Chrome loads the extension's entries from its
   // manifest (apps/extension/manifest.ts). .github/workflows/release.yml runs
   // judge-release-tag.mts by path. The Investor Harbor bench's index.html loads its
   // page.
@@ -18,6 +19,7 @@
     "packages/deploy/src/deploy.ts",
     "scripts/judge-release-tag.mts",
     "apps/dashboard/billing/worker.ts",
+    "apps/dashboard/tests/server/holdings/zip-worker.ts",
     "apps/dashboard/bench/investor-harbor/main.tsx",
     "apps/extension/src/worker/service-worker.ts",
     "apps/extension/src/content/broker.ts",

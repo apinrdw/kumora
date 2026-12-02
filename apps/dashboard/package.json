@@ -6,8 +6,8 @@
   "scripts": {
     "dev": "bun alchemy dev",
     "generate-routes": "tsr generate",
-    "test": "vitest run --project unit --project row-budgets --passWithNoTests && node scripts/auth-migrations.ts --check",
-    "test:row-budgets": "vitest run --project row-budgets",
+    "test": "vitest run --project unit --project workerd --passWithNoTests && node scripts/auth-migrations.ts --check",
+    "test:workerd": "vitest run --project workerd",
     "test:whole-day": "vitest run --project whole-day",
     "auth:migrations": "node scripts/auth-migrations.ts"
   },
