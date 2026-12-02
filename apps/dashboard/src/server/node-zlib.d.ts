@@ -6,6 +6,10 @@
 declare module "node:zlib" {
   export function gzipSync(data: string | Uint8Array): Uint8Array
   export function gunzipSync(data: Uint8Array): Uint8Array
+  export function inflateSync(
+    data: Uint8Array,
+    options: { readonly maxOutputLength: number }
+  ): Uint8Array
   export function inflateRawSync(
     data: Uint8Array,
     options: { readonly maxOutputLength: number }
