@@ -131,7 +131,7 @@ describe("tooltipText", () => {
           "6.52% held by THE BANK OF NEW YORK MELLON",
           "Up +0.28%",
         ])
-        // A stock of the outer ring: no holding of its own.
+        // A stock of the hop beyond: no holding of its own.
         expect(
           yield* tooltipText({
             ...stock,
@@ -261,7 +261,7 @@ describe("mapScene", () => {
   })
   const sceneOf = (showOffList: boolean) => sceneFor(graph, layout, showOffList)
 
-  it.effect("hangs each node on what it fans out from, else on the focus", () =>
+  it.effect("hangs each node on what it circles, else on the focus", () =>
     Effect.gen(function* () {
       const hangs = (nodes: ReadonlyArray<{ id: string; hangs?: string }>) =>
         Object.fromEntries(nodes.map(({ id, hangs: on }) => [id, on]))

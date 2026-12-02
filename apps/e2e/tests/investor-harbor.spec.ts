@@ -1292,7 +1292,7 @@ test.describe.serial("Investor Harbor", () => {
     await expect(map).toBeVisible()
     await atRest(map)
     const telkom = nodeOf(map, /^TLKM · /)
-    // The holder TLKM fans out from: its one link's other end.
+    // The holder TLKM circles: its one link's other end.
     const [link] = await map
       .locator('[data-link*="stock:TLKM"]')
       .evaluateAll((links) =>

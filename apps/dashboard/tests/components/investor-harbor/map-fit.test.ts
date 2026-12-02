@@ -61,6 +61,7 @@ describe("fitted", () => {
         )
         const shrunk = yield* fit(corner, named)
         expect(shrunk.zoom).toBeLessThan(plain.zoom)
+        // The dot's centre, and half the name's 192 px.
         const right = shrunk.x + 260 * shrunk.zoom + 96
         expect(right).toBeLessThanOrEqual(SIZE.width)
         expect(shrunk.zoom).toBeGreaterThan(plain.zoom * 0.9)

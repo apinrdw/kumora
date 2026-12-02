@@ -282,7 +282,7 @@ export function Panel({
     >
       <Heading focus={focus} />
       {/* The columns' groups, in the panel's order: below 2400 px each is
-          none, and the panel one column. */}
+          `display: contents`, and the panel one column. */}
       <div className={cn("contents", beside && TWO_COLUMNS)}>
         <div className={cn("contents", beside && OWN_COLUMN)}>
           <Own
@@ -335,7 +335,9 @@ export function Panel({
 // The panel beside the map on a wide screen (wide.ts): the page's last
 // column, over both its rows, the focus's title in the first and its columns
 // in the second, side by side as they come, each scrolling on its own. A
-// group that is no column at a step is none, its parts the columns. Its
+// group that is no column at a step is `display: contents`, its parts the
+// columns. The column classes below repeat one run per step, as Tailwind
+// reads only whole class names: a change to one is a change to all. Its
 // columns size it, so it is no container, and each column holds what is
 // placed in it, as it scrolls.
 const WIDE =

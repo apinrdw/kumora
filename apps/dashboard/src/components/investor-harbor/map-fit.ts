@@ -57,6 +57,13 @@ const namedOf = (dots: ReadonlyArray<Dot>) =>
 
 type Named = ReturnType<typeof namedOf>[number]
 
+// A part of the frame: right of `left`, below `top` and above `bottom`, in px.
+type Part = {
+  readonly left: number
+  readonly top: number
+  readonly bottom: number
+}
+
 // How far past the part of the frame the names of `named` run at `zoom`, in
 // px, each side, and where in the frame they lie between.
 const namesAt = (
@@ -85,7 +92,7 @@ const namesAt = (
 const withNames = (
   fit: Viewport,
   size: Size,
-  part: { left: number; top: number; bottom: number },
+  part: Part,
   named: ReadonlyArray<Named>,
   moved: ReadonlyMap<string, Place>
 ) =>
@@ -210,11 +217,7 @@ export const fitted = Effect.fnUntraced(function* (
   const { top, corner } = over
   const clear = (fit: Viewport) => clears(fit, size, over, dots, moved)
   const named = namedOf(dots)
-  const fitIn = Effect.fnUntraced(function* (part: {
-    left: number
-    top: number
-    bottom: number
-  }) {
+  const fitIn = Effect.fnUntraced(function* (part: Part) {
     const fit = yield* within(extent, size, part)
     return yield* withNames(fit, size, part, named, moved)
   })
