@@ -1238,7 +1238,7 @@ test.describe.serial("the stock page", () => {
           .getByRole("row")
           .filter({ hasText: "PT DWIMURIA INVESTAMA ANDALAN" })
           .first()
-      ).toContainText(/Up\s*SQ\s*\+1,000\s*54\.94% → 54\.95%\s*\+0\.01%/)
+      ).toContainText(/Up\s*SQ\s*\+1,000\s*54\.94% → 54\.95%\s*▲ 0\.01%/)
       // Its accounts, largest first, each with its broker code or Custodian;
       // the shuffled one pairs unchanged.
       await expect(
@@ -1297,10 +1297,10 @@ test.describe.serial("the stock page", () => {
         /Controller·Corporate·Local\s*Unchanged\s*54\.94%±0\.00%\s*677,299,501\+1/
       )
       await expect(holderRow(page, "ANTHONI SALIM")).toContainText(
-        /Affiliate of controller·Individual·Local\s*Up\s*1\.60%\+0\.10%/
+        /Affiliate of controller·Individual·Local\s*Up\s*1\.60%▲ 0\.10%/
       )
       await expect(holderRow(page, "BLACKROCK INC")).toContainText(
-        /Investment manager·Foreign·UNITED STATES\s*Down\s*1\.10%−0\.20%/
+        /Investment manager·Foreign·UNITED STATES\s*Down\s*1\.10%▼ 0\.20%/
       )
       // A holder on two rows shows once, summed, its scrip row included.
       const salim = holderRow(page, "PT. SALIM GROUP")
