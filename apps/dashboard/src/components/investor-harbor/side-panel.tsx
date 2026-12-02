@@ -261,6 +261,9 @@ export function Panel({
   ...overview
 }: PanelProps) {
   const [tooltip] = useState(() => createTooltipController<string>())
+  // The overview's tab, kept while a node's details take its place; a
+  // refocus mounts another panel, at Holders.
+  const [tab, setTab] = useState<Tab>("holders")
   const pointing = usePanelPointing(tooltip)
   const details = selected && Effect.runSync(nodeDetailsOf(focus, selected))
   const { section, heading, onScroll, choose } = usePanelPlace(
@@ -298,6 +301,8 @@ export function Panel({
           heading={heading}
           beside={beside}
           columns={columns}
+          tab={tab}
+          onTab={setTab}
           onSelect={choose}
         />
       )}
@@ -369,6 +374,8 @@ type OverviewProps = Pick<
 > & {
   heading: Ref<HTMLHeadingElement>
   columns: string
+  tab: Tab
+  onTab: (tab: Tab) => void
   onSelect: (id: string) => void
 }
 
@@ -381,7 +388,10 @@ function usePanes({
   onShowOffList,
   showOwners,
   onShowOwners,
-}: Omit<OverviewProps, "heading" | "columns" | "beside" | "month">) {
+}: Omit<
+  OverviewProps,
+  "heading" | "columns" | "beside" | "month" | "tab" | "onTab"
+>) {
   const nodes = useMemo(
     () => new Map(focus.graph.nodes.map((node) => [node.id, node])),
     [focus]
@@ -451,8 +461,8 @@ function Figures({
 // holdings, custodians, Off list and owners, in tabs, or side by side on a
 // wide screen.
 function Overview(props: OverviewProps) {
-  const { focus, day, month, heading, beside, columns, onSelect } = props
-  const [tab, setTab] = useState<Tab>("holders")
+  const { focus, day, month, heading, beside, columns, tab, onTab, onSelect } =
+    props
   const wide = useMedia(WIDE_SCREEN) === true && beside
   const panes = usePanes(props)
   const own = focus.kind !== "custodian" && !Effect.runSync(isEmpty(focus))
@@ -477,7 +487,7 @@ function Overview(props: OverviewProps) {
           focus={focus}
           panes={panes}
           tab={tab}
-          onTab={setTab}
+          onTab={onTab}
           wide={wide}
         />
       </div>
