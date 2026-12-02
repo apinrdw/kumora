@@ -1,8 +1,8 @@
 {
   "include": ["**/*.ts", "**/*.tsx", "vite.config.ts"],
-  // The Node side: the Vite, Vitest and Alchemy configs, billing, scripts and
-  // benches. src/tsconfig.json typechecks the Worker without Node's types, and
-  // tests/tsconfig.json the tests without Workers types.
+  // Everything outside src and tests, with Node's types. src/tsconfig.json
+  // typechecks the Worker without them, and tests/tsconfig.json the tests
+  // without Workers types.
   "exclude": ["tests", "src"],
   "compilerOptions": {
     "target": "ES2022",

@@ -1,12 +1,12 @@
 # The Worker is typechecked without Node's types
 
-The Worker gets `node:zlib` and `node:crypto` from the `nodejs_compat` flag, which provides only part of Node. So the dashboard's Worker and app code is typechecked in a program of its own, `src/tsconfig.json`, whose types are `vite/client` and `@cloudflare/workers-types` and never `@types/node`. Each `node:*` function the Worker calls is declared by hand in one ambient file, with only the options it passes. A call to anything else fails `vp check` with a type error, instead of reaching a deploy that doesn't have it.
+The Worker gets `node:zlib` and `node:crypto` from the `nodejs_compat` flag, which provides only part of Node. So the dashboard's Worker and app code, everything under `src`, is typechecked by `src/tsconfig.json` without `@types/node`, and each `node:*` function it calls is declared by hand in one ambient file with only the options it passes. A call to anything else fails `vp check` instead of reaching a deploy that lacks it. One tsconfig used to cover `src` beside `vite.config.ts`, whose Vite declarations bring in Node's types, so the hand declarations narrowed nothing (apinrdw/kumora#885). Everything else in the app keeps the root `tsconfig.json`, which names `node`. That includes the row budgets' own Worker in `billing/`, which is never deployed.
 
-Until apinrdw/kumora#885 one tsconfig covered the Worker beside `vite.config.ts`. Vite's declarations reference Node's types, so `@types/node` reached every file, and the hand declarations merged with Node's and narrowed nothing. Lint's restricted imports caught only the modules they name. The Node side (the Vite, Vitest and Alchemy configs, billing, scripts and benches) keeps the root `tsconfig.json` and names `node` in its types. `alchemy.run.ts` is in the Worker program, as it is in the tests', so that `WorkerEnv` keeps the dashboard's bindings. tsrs checks each file against its nearest tsconfig (ADR 0023 at the repo root), so `alchemy.run.ts` and the deploy code it imports are still checked with Node's types. A new `node:*` call adds its declaration, and a new Node-side folder outside `src` needs nothing.
+`src/tsconfig.json` includes `alchemy.run.ts`, as the tests' tsconfig does, so that `WorkerEnv` keeps the dashboard's bindings. That brings the stack and `@workspace/deploy` into the program. tsrs reports each file against its nearest tsconfig (ADR 0023 at the repo root), and so do editors, so those files are still checked with Node's types. A bare `tsc -p src/tsconfig.json` reports their Node calls as errors, and nothing runs it.
 
 Sites:
 
 - `apps/dashboard/src/tsconfig.json`
-- `apps/dashboard/src/server/node-modules.d.ts`
+- `apps/dashboard/src/server/nodejs-compat.d.ts`
 
 Source: apinrdw/kumora#885
