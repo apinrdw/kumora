@@ -9,11 +9,12 @@ import type { StockCode } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 
+import { Delta } from "@/components/k/delta"
 import { kCard, kFocus } from "@/components/k/styles"
 import { KTooltip } from "@/components/k/tooltip"
 import { Choice, MonthTabs, Picks } from "@/components/stocks/choice"
 import type { KseiType } from "@/domain/holdings"
-import { compact, plain } from "@/lib/format"
+import { compact } from "@/lib/format"
 import {
   type HolderSize as Figures,
   type HolderSizeColumn,
@@ -376,23 +377,19 @@ function Bars({ figures }: { figures: Figures }) {
   )
 }
 
-// A change in percent of the total, with its arrow; none without a month before.
+// A share's change, written in %; none without a month before. One that
+// prints as 0.00% is flat, so it gets no triangle.
 function Change({ change }: { change: number | undefined }) {
-  if (change === undefined) return null
-  const text = Effect.runSync(plain(Math.abs(change) * 100, 2))
-  const flat = text === "0.00"
   return (
-    <span
-      className={cn(
-        "font-normal",
-        flat ? "text-muted-foreground" : change > 0 ? "text-up" : "text-down"
-      )}
-    >
-      {flat ? "" : change > 0 ? "▲ " : "▼ "}
-      {text}%
-    </span>
+    <Delta
+      value={change === undefined ? undefined : roundedPercent(change)}
+      empty={null}
+      className="font-normal"
+    />
   )
 }
+
+const roundedPercent = (share: number) => Math.round(share * 10_000) / 100
 
 // What the changes compare with, or why there are none.
 const comparison = (

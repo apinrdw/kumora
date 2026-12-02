@@ -8,6 +8,7 @@ import { Effect } from "effect"
 import type { ReactNode } from "react"
 
 import { KButton } from "@/components/k/button"
+import { Delta } from "@/components/k/delta"
 import { kFocus } from "@/components/k/styles"
 import { averageCell, netCell } from "@/components/stocks/broker-summary"
 import type {
@@ -15,7 +16,7 @@ import type {
   Measure,
   SelectionSummary,
 } from "@/lib/broker-inventory"
-import { count, dayLabel, pct, plain, price } from "@/lib/format"
+import { count, dayLabel, plain, price } from "@/lib/format"
 
 const tableClass =
   "w-full text-[12px] whitespace-nowrap [&_td]:py-0.5 [&_td]:pl-2 [&_td]:text-right [&_th]:py-0.5 [&_th]:pl-2 [&_th]:text-right [&_th]:font-medium [&_th]:text-muted-foreground [&_th:first-child]:pl-0 [&_th:first-child]:text-left"
@@ -171,13 +172,7 @@ export function SelectionPanel({
       </p>
       <p className="text-[12px] text-muted-foreground">
         {Effect.runSync(count(selection.days, "day", "days"))} · price{" "}
-        <span
-          className={cn("num", Effect.runSync(tone(selection.change ?? 0)))}
-        >
-          {selection.change === undefined
-            ? "–"
-            : Effect.runSync(pct(selection.change))}
-        </span>
+        <Delta value={selection.change} empty="–" />
       </p>
       <table aria-label="Selection figures" className={tableClass}>
         <Head columns={["Broker", "Net", "Avg buy", "Avg sell", "Freq"]} />

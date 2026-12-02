@@ -14,10 +14,10 @@ export type KMetricCardProps = {
   /** Pre-formatted value (lib/format). null renders "—" and the no-data copy, never 0. */
   value: string | null
   unit?: string
-  /** Percent change; sign, arrow and color derive from it. */
+  /** Percent change; its triangle and colour derive from it. */
   change?: number | null
-  /** Pre-formatted change text, signed; defaults to the percentage after its ▲ or ▼. */
-  changeDisplay?: string
+  /** The change's size without its direction; defaults to `1.23%`. */
+  changeSize?: (change: number) => Effect.Effect<string>
   period?: string
   source?: string
   /** ISO datetime. */
@@ -66,13 +66,13 @@ function MetricValue({
 function MetricChange({
   value,
   change,
-  changeDisplay,
+  changeSize,
   period,
-}: Pick<KMetricCardProps, "value" | "change" | "changeDisplay" | "period">) {
+}: Pick<KMetricCardProps, "value" | "change" | "changeSize" | "period">) {
   if (change != null) {
     return (
       <div className="flex items-center gap-1 text-[13px] leading-[18px] font-[450]">
-        <Delta value={change} display={changeDisplay} />
+        <Delta value={change} size={changeSize} />
         {period && <span className="ml-1 text-muted-foreground">{period}</span>}
       </div>
     )

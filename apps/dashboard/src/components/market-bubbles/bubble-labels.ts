@@ -5,7 +5,7 @@ import { Effect } from "effect"
 
 import { sectorGroups, type SectorLookup } from "@/lib/bubble-sectors"
 import { sizeFigure, type BubbleFigures, type BubbleView } from "@/lib/bubbles"
-import { pct } from "@/lib/format"
+import { changeText, pct } from "@/lib/format"
 
 // A bubble's figures: its colour metric's, then its size metric's.
 export interface BubbleLabels {
@@ -48,13 +48,20 @@ const SHORT_SECTOR: Partial<Record<SectorName, string>> = {
   "Transportation & Logistic": "Transport",
 }
 
+// A label's metric: Buy/Sell delta %, a balance, keeps its sign; a change
+// shows its triangle.
+// Decision: a change shows ▲/▼ and no sign; a balance keeps its +/− sign
+// (apps/dashboard/docs/adr/0168-only-a-change-gets-a-triangle-a-balance-keeps-its-sign.md)
+const metricText = (view: BubbleView, metric: number) =>
+  view.colour === "delta" ? pct(metric) : changeText(metric)
+
 export const bubbleLabels = Effect.fnUntraced(function* (
   figures: BubbleFigures,
   view: BubbleView
 ) {
   const metric = view.colour === "delta" ? figures.buySellDelta : figures.change
   const labels: BubbleLabels = {
-    metric: metric === undefined ? "—" : yield* pct(metric),
+    metric: metric === undefined ? "—" : yield* metricText(view, metric),
     size: yield* sizeFigure(view.size, figures.size),
   }
   return labels
@@ -72,9 +79,10 @@ export const sectorLabels = Effect.fnUntraced(function* (
     const metric = view.colour === "delta" ? group.buySellDelta : group.change
     const total = yield* sizeFigure(view.size, group.total)
     const percent = metric === undefined ? "—" : yield* pct(metric)
+    const shown = metric === undefined ? "—" : yield* metricText(view, metric)
     labels.set(group.sector, {
       name: SHORT_SECTOR[group.sector] ?? group.sector,
-      figures: `${total} · ${percent}`,
+      figures: `${total} · ${shown}`,
       sign: metric ?? 0,
       groupName: `${group.sector}, ${total}, ${percent}`,
     })

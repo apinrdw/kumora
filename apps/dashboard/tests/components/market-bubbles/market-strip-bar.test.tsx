@@ -64,11 +64,11 @@ test("IHSG's change follows the sealed day the live date turned over", async () 
   const ihsg = () =>
     container.querySelector('[aria-label="IHSG"]')?.textContent ?? ""
   await show(MONDAY)
-  expect(ihsg()).toContain("▲ 2.26%")
+  expect(ihsg()).toContain("▲ 2.26% naik")
 
   await show(TUESDAY)
   await act(() => vi.advanceTimersByTimeAsync(20))
   expect(mocks.fetchDayStrip).toHaveBeenCalledTimes(2)
-  expect(ihsg()).toContain("▲ 1.00%")
+  expect(ihsg()).toContain("▲ 1.00% naik")
   await act<void>(() => root.unmount())
 })

@@ -1,13 +1,13 @@
 import type { MarketPhase, RecordedDay, WibDate } from "@workspace/relay"
 import { clientRuntime } from "@workspace/client"
-import { cn } from "@workspace/ui/lib/utils"
 import { Effect, Fiber } from "effect"
 import { useEffect, useState } from "react"
 
+import { Delta } from "@/components/k/delta"
 import { PhaseLabel } from "@/components/market-live/market-conditions"
 import { stripLoad } from "@/components/market-live/day-strip"
 import { sizeFigure, type MarketFlow } from "@/lib/bubbles"
-import { compact, pct, price, tapeTime, toneClass } from "@/lib/format"
+import { compact, price, tapeTime } from "@/lib/format"
 import { ihsgChange, marketStrip, type MarketStrip } from "@/lib/market-strip"
 
 // The strip's figures refresh as often as the map's.
@@ -98,9 +98,7 @@ export function MarketStripBar({
         <b className="num">
           {ihsg === undefined ? "—" : Effect.runSync(price(ihsg))}
         </b>{" "}
-        <span className={cn("num", Effect.runSync(toneClass(change)))}>
-          {change === undefined ? "" : Effect.runSync(pct(change))}
-        </span>
+        <Delta value={change} empty={null} />
       </Figure>
       <Figure label="Value">
         <b className="num">

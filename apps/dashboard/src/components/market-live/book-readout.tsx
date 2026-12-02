@@ -29,7 +29,7 @@ import {
   isCheap,
   type CodePrices,
 } from "@/lib/book-readings"
-import { plain, signed, tapeTime } from "@/lib/format"
+import { directionTone, plain, signed, tapeTime } from "@/lib/format"
 import { gapAt } from "@/lib/replay"
 
 import type { BookReadingsStore } from "./book-readings-store"
@@ -120,15 +120,15 @@ function Imbalance({
         aria-label="Imbalance reading"
         className="flex flex-wrap items-center justify-end gap-1 tabular-nums"
       >
+        {/* Decision: a change shows ▲/▼ and no sign; a balance keeps its +/− sign
+            (apps/dashboard/docs/adr/0168-only-a-change-gets-a-triangle-a-balance-keeps-its-sign.md) */}
         <b
           aria-label="Imbalance value"
-          className={cn(
+          className={
             shown === undefined
               ? "text-muted-foreground"
-              : shown >= 0
-                ? "text-up"
-                : "text-down"
-          )}
+              : Effect.runSync(directionTone(Math.round(shown * 100)))
+          }
         >
           {shown === undefined
             ? "—"

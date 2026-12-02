@@ -5,11 +5,11 @@ import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 
 import { BoundedRows } from "@/components/k/bounded-rows"
+import { Delta } from "@/components/k/delta"
 import {
-  Change,
-  Delta,
-  lotsChangeText,
-  percentChangeText,
+  ChangeUnder,
+  lotsChangeSize,
+  percentChangeSize,
   percentOf,
 } from "@/components/stocks/holder-cells"
 import { KSEI_TYPE_LABELS } from "@/domain/holdings"
@@ -308,7 +308,7 @@ function Rung({
         <div className="text-[14px] leading-5 font-bold">
           {Effect.runSync(percentOf(holder.percentageHundredths))}
         </div>
-        <Delta value={move?.percentageChange} text={percentChangeText} />
+        <ChangeUnder value={move?.percentageChange} size={percentChangeSize} />
       </div>
       <Swatch
         dot={node && Effect.runSync(dotOf(node))}
@@ -340,7 +340,7 @@ function Rung({
           </span>
           {move?.shareChange !== undefined && (
             <span className="num shrink-0 whitespace-nowrap">
-              <Change value={move.shareChange} text={lotsChangeText} /> lots
+              <Delta value={move.shareChange} size={lotsChangeSize} /> lots
             </span>
           )}
         </div>
