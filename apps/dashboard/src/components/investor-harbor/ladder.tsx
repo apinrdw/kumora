@@ -42,22 +42,29 @@ export const periodLabel = (band: BandSection["band"], date: WibDate) =>
   band === "5%" ? dayDateLabel(date) : monthLabel(date)
 
 // A band's figure and what it counts: a stock focus's total % and holders, a
-// holder focus's value and stocks, or its stocks alone when none has a value.
+// holder focus's value and stocks, or its stocks alone when none has a value,
+// said when another band's are summed without them.
 // Decision: a stake is valued at the as-of day's close, and no other
 // (apps/dashboard/docs/adr/0149-a-stake-is-valued-at-the-as-of-days-close-and-no-other.md)
 const figuresOf = Effect.fnUntraced(function* (
   { holders, totalHundredths, value }: BandSection,
-  focus: FocusKind
+  focus: FocusKind,
+  held: HeldValue | undefined
 ) {
   const [one, many] = NOUN[focus]
   const counted = yield* count(holders.length, one, many)
   if (focus === "stock")
     return { figure: yield* percentOf(totalHundredths), counted }
-  if (value === undefined)
+  if (value === undefined) {
+    const noun = holders.length === 1 ? one : many
     return {
       figure: yield* plain(holders.length),
-      counted: holders.length === 1 ? one : many,
+      counted:
+        held === undefined || holders.length === 0
+          ? noun
+          : `${noun}, none with a close`,
     }
+  }
   return {
     figure: yield* rupiah(value.sum),
     counted:
@@ -67,16 +74,39 @@ const figuresOf = Effect.fnUntraced(function* (
   }
 })
 
-// The bands' values summed, at the as-of day's close.
+interface HeldValue {
+  readonly sum: number
+  // The holdings left out of it, a band of no close's every one.
+  readonly without: number
+}
+
+// The bands' values summed, at the as-of day's close, and how many holdings
+// have none; undefined when none has one.
 // Decision: a stake is valued at the as-of day's close, and no other
 // (apps/dashboard/docs/adr/0149-a-stake-is-valued-at-the-as-of-days-close-and-no-other.md)
 const heldValueOf = (bands: ReadonlyArray<BandSection>) =>
-  Effect.sync(() => {
+  Effect.sync((): HeldValue | undefined => {
     const values = bands.flatMap(({ value }) => value?.sum ?? [])
-    return values.length === 0
-      ? undefined
-      : values.reduce((sum, value) => sum + value, 0)
+    if (values.length === 0) return undefined
+    return {
+      sum: values.reduce((sum, value) => sum + value, 0),
+      without: bands.reduce(
+        (sum, { holders, value }) => sum + (value?.without ?? holders.length),
+        0
+      ),
+    }
   })
+
+// What the value held is at, and what it leaves out.
+const heldTextOf = Effect.fnUntraced(function* (
+  held: HeldValue | undefined,
+  focus: FocusKind
+) {
+  if (held === undefined) return "No close that day"
+  if (held.without === 0) return "At the day's close"
+  const [one, many] = NOUN[focus]
+  return `At the day's close, ${yield* count(held.without, one, many)} without one`
+})
 
 // Each 5% and 1% band's figures, with its period, then the value held.
 export function BandTiles({
@@ -91,7 +121,9 @@ export function BandTiles({
     <dl className="grid auto-cols-fr grid-flow-col divide-x divide-border rounded-md border border-border bg-background">
       {bands.map((section) => {
         const { band, date } = section
-        const { figure, counted } = Effect.runSync(figuresOf(section, focus))
+        const { figure, counted } = Effect.runSync(
+          figuresOf(section, focus, held)
+        )
         const period =
           date === undefined
             ? ""
@@ -115,10 +147,10 @@ export function BandTiles({
           Value held
         </dt>
         <dd className="num text-[20px] leading-7 font-bold">
-          {held === undefined ? "—" : Effect.runSync(rupiah(held))}
+          {held === undefined ? "—" : Effect.runSync(rupiah(held.sum))}
         </dd>
         <dd className="text-[12px] text-muted-foreground">
-          {held === undefined ? "No close that day" : "At the day's close"}
+          {Effect.runSync(heldTextOf(held, focus))}
         </dd>
       </div>
     </dl>
