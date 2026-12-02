@@ -123,7 +123,7 @@ const stakeText = Effect.fnUntraced(function* (node: MapNode) {
     return undefined
   const of =
     node.kind === "stock"
-      ? `held by ${node.holding.holderName}`
+      ? `held by ${node.holding.name}`
       : `of ${node.holding.code}`
   const stake = `${yield* percentOf(node.stakeHundredths)} ${of}${node.offList ? " last" : ""}`
   // A stake with no close that day has no value, said so; one left none.

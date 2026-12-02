@@ -74,6 +74,7 @@ const holderRead = (key: HolderKey): InvestorHarborRead => ({
   undrawnRows: [],
   unreadReport: undefined,
   mostHeld: [],
+  dayHolderMoves: [],
 })
 
 // A focus read as asked.

@@ -9,6 +9,9 @@ import {
   HolderKey,
   type InvestorHarborQuery,
 } from "@/domain/holdings"
+import { investorHarborView } from "@/lib/investor-harbor"
+import { nodeDetailsOf } from "@/lib/investor-harbor-details"
+import { nodeId } from "@/lib/investor-harbor-ids"
 import {
   BrokerTotalsDb,
   BrokerTotalsDbError,
@@ -29,8 +32,9 @@ const AAAA = StockCode.make("AAAA")
 const BBBB = StockCode.make("BBBB")
 const CCCC = StockCode.make("CCCC")
 const HUB = HolderKey.make("HUB NOMINEE")
+const LONE = HolderKey.make("HOLDER LONE")
 
-// Three stocks on both days. HUB holds AAAA and BBBB.
+// Three stocks on both days. HUB holds AAAA and BBBB, LONE CCCC alone.
 const holdings = () => {
   const db = memoryHoldingsDb()
   seedAbove5AtCap(db, [PREV, DAY], [AAAA, BBBB, CCCC], 2)
@@ -40,7 +44,22 @@ const holdings = () => {
         WHERE stock_code <> ? AND holder_key LIKE 'HOLDER ' || stock_code || ' 0X%'`
     )
     .run(HUB, CCCC)
+  db.database
+    .prepare(
+      `UPDATE above_5_holder SET holder_key = ?
+        WHERE stock_code = ? AND holder_key LIKE 'HOLDER CCCC 0X%'`
+    )
+    .run(LONE, CCCC)
   db.database.exec("UPDATE above_5_account SET custodian = 'PT HUB CUSTODIAN'")
+  // LONE's stored move in CCCC: up 100 shares.
+  db.database
+    .prepare(
+      `INSERT INTO above_5_move
+      SELECT data_date, stock_code, holder_key || '#1', issuer_name,
+        holder_key, '[]', NULL, 'up', '[]', 100, 500, 501, 1, '[]', NULL
+      FROM above_5_holder WHERE holder_key = ?`
+    )
+    .run(LONE)
   return db
 }
 
@@ -87,6 +106,11 @@ const mapOf = (
   }).pipe(Effect.provide(Layer.merge(holdings().layer, totals)))
 
 const ofStock = { kind: "stock", code: AAAA } as const
+
+const ofCustodian = {
+  kind: "custodian",
+  id: CustodianId.make("NAME:CUSTODIAN HUB"),
+} as const
 
 describe("Investor Harbor's closes", () => {
   it.effect("are each viewed stock's on the newest day, opened on no day", () =>
@@ -145,19 +169,45 @@ describe("Investor Harbor's closes", () => {
     })
   )
 
-  it.effect("are none for a custodian focus or the landing view", () =>
+  it.effect(
+    "are a custodian focus's stocks', and none for the landing view",
+    () =>
+      Effect.gen(function* () {
+        const { layer } = yield* built
+        const custodian = yield* mapOf(ofCustodian, layer)
+        assert.deepStrictEqual(custodian.closes, [
+          { code: AAAA, close: 110 },
+          { code: BBBB, close: 210 },
+          { code: CCCC, close: 310 },
+        ])
+        assert.deepStrictEqual((yield* mapOf(undefined, layer)).closes, [])
+      })
+  )
+
+  // A selected holder's details on a custodian's map read every figure a
+  // stock's map shows of the same holding (codex review of
+  // apinrdw/kumora#893, round 6).
+  it.effect("value a custodian focus's holder as its stock's map does", () =>
     Effect.gen(function* () {
       const { layer } = yield* built
-      const custodian = yield* mapOf(
-        {
-          kind: "custodian",
-          id: CustodianId.make("NAME:CUSTODIAN HUB"),
-        },
-        layer
-      )
-      assert.isNotEmpty(custodian.links)
-      assert.deepStrictEqual(custodian.closes, [])
-      assert.deepStrictEqual((yield* mapOf(undefined, layer)).closes, [])
+      const details = Effect.fnUntraced(function* (
+        focus: InvestorHarborQuery["focus"],
+        holder: HolderKey
+      ) {
+        const view = yield* investorHarborView(yield* mapOf(focus, layer))
+        assert.isDefined(view.focus)
+        return yield* nodeDetailsOf(view.focus, yield* nodeId("holder", holder))
+      })
+      const read = yield* mapOf(ofCustodian, layer)
+      const holding = read.links.find(({ holder }) => holder === LONE)
+      assert.isDefined(holding)
+      const through = yield* details(ofCustodian, LONE)
+      const ofItsStock = yield* details({ kind: "stock", code: CCCC }, LONE)
+      assert.strictEqual(through?.stake.value, holding.shares * 310)
+      assert.strictEqual(through?.holding?.moveValue, 100 * 310)
+      assert.deepStrictEqual(through?.holding, ofItsStock?.holding)
+      assert.deepStrictEqual(through?.stake, ofItsStock?.stake)
+      assert.deepStrictEqual(through?.accounts, ofItsStock?.accounts)
     })
   )
 

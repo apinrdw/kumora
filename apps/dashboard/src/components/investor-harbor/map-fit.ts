@@ -1,5 +1,5 @@
 // The viewports that fit Investor Harbor in its frame and that reveal a node of
-// it, clear of what lies over it: the search and the view's buttons along the
+// it, clear of what lies over it: the view's buttons and the notes along the
 // top, and the legend in the bottom left corner.
 // Decision: ui-sdk's Canvas behaviours draw Investor Harbor as one SVG
 // (apps/dashboard/docs/adr/0144-ui-sdk-canvas-draws-investor-harbor-as-one-svg.md)

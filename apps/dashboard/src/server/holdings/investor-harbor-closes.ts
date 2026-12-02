@@ -43,8 +43,21 @@ const closesOf = Effect.fnUntraced(function* (day: WibDate) {
   }))
 })
 
-// The closes of `read`'s stocks. They are in another database than the
-// holdings: a failed read of them leaves the map without values.
+// The day's closes. They are in another database than the holdings: a
+// failed read of them leaves the map, or the Day's holder moves, without
+// values.
+export const closesOn = (day: WibDate) =>
+  closesOf(day).pipe(
+    Effect.catchCause((cause) =>
+      Effect.logError("Investor Harbor's closes not read", cause).pipe(
+        Effect.annotateLogs({ day }),
+        Effect.as([])
+      )
+    )
+  )
+
+// The closes of `read`'s stocks: a custodian focus's too, whose selected
+// holder's details value its holding as a stock's or holder's map does.
 export const closesInView = Effect.fnUntraced(function* ({
   day,
   focus,
@@ -54,17 +67,8 @@ export const closesInView = Effect.fnUntraced(function* ({
   InvestorHarborRead,
   "day" | "focus" | "links" | "hops"
 >): Effect.fn.Return<InvestorHarborRead["closes"], never, BrokerTotalsDb> {
-  if (day === undefined || focus === undefined || focus.kind === "custodian")
-    return []
+  if (day === undefined || focus === undefined) return []
   const inView = new Set([...links, ...hops].map(({ code }) => code))
   if (inView.size === 0) return []
-  const closes = yield* closesOf(day).pipe(
-    Effect.catchCause((cause) =>
-      Effect.logError("Investor Harbor's closes not read", cause).pipe(
-        Effect.annotateLogs({ day }),
-        Effect.as([])
-      )
-    )
-  )
-  return closes.filter(({ code }) => inView.has(code))
+  return (yield* closesOn(day)).filter(({ code }) => inView.has(code))
 })

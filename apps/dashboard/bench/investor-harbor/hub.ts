@@ -117,6 +117,7 @@ export function hub(size: number, which: 0 | 1, kind: HubFocus): Focus {
       width: 0.5 + stakeHundredths / 400,
       kind: offList ? "off list" : "holding",
       owner: undefined,
+      holding: undefined,
     })
   }
   const hold = (by: number, at: number, stakeHundredths: number) =>
@@ -129,6 +130,7 @@ export function hub(size: number, which: 0 | 1, kind: HubFocus): Focus {
       width: 1,
       kind: "holding",
       owner: undefined,
+      holding: undefined,
     })
   for (let at = 0; at < beyond; at++) {
     nodes.push(far(at))

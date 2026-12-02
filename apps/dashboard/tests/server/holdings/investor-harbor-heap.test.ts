@@ -11,6 +11,7 @@ import { investorHarborView } from "@/lib/investor-harbor"
 import { BrokerTotalsDb } from "@/server/broker-totals/db"
 import type { Statement } from "@/server/d1"
 import { HoldingsDb } from "@/server/holdings/db"
+import { holderKey } from "@/server/holdings/holder-key"
 import {
   MAX_OWNER_ROWS,
   MAX_TEXT_LENGTH,
@@ -33,7 +34,8 @@ import {
 // The holder focus retained 32.3 MiB on 27 Nov 2026, its 20,005 nodes,
 // 8,000 custodian links and its side panel's hop beyond with it, and
 // 19.8 MiB holding every block of the day and the day before; the
-// custodian focus 14.0 MiB, and 9.0 MiB with 7,999 Off list holdings; the
+// custodian focus 14.0 MiB (15.3 on 3 Dec 2026, with its stocks' closes),
+// and 9.0 MiB with 7,999 Off list holdings; the
 // stock focus 3.0 MiB, and 7.9 MiB with 80,000 stored leavings. In every
 // case no statement returns more rows than its budget.
 const HEAP_LIMIT_MIB = 40
@@ -225,6 +227,75 @@ describe("Investor Harbor's read of a hub", () => {
   )
 
   it.effect(
+    "lists the Day's holder moves of every block of the day and the day before, in 40 MiB",
+    () =>
+      Effect.gen(function* () {
+        // Each block of the day moved, and each of the day before left: the
+        // day before's holders are others, and each block is keyed as its
+        // name is, so each of the day's moves as its line says and no
+        // leaving is a holder still listed.
+        const db = hub([PREV, DAY])
+        db.database
+          .prepare(
+            `UPDATE above_5_holder
+            SET holder_name = substr(holder_name, 1, 252) || ' OLD'
+            WHERE data_date = ?`
+          )
+          .run(PREV)
+        const rekey = db.database.prepare(
+          `UPDATE above_5_holder SET holder_key = ?
+          WHERE data_date = ? AND stock_code = ? AND no = ?`
+        )
+        db.database.exec("BEGIN")
+        for (const block of db.database
+          .prepare(
+            "SELECT data_date, stock_code, no, holder_name FROM above_5_holder"
+          )
+          .all())
+          rekey.run(
+            Effect.runSync(holderKey(String(block["holder_name"]))),
+            block["data_date"],
+            block["stock_code"],
+            block["no"]
+          )
+        db.database.exec("COMMIT")
+        db.database
+          .prepare(
+            `INSERT INTO above_5_move
+            SELECT ?, stock_code, 'LEFT ' || no || '#1',
+              issuer_name, holder_name, '[]', NULL, 'off list', '[]',
+              -scripless, percentage_hundredths, NULL, NULL, '[]', NULL
+            FROM above_5_holder WHERE data_date = ?`
+          )
+          .run(DAY, PREV)
+        db.database
+          .prepare("INSERT INTO above_5_move_day VALUES (?, ?, '')")
+          .run(DAY, PREV)
+        const { over, layer } = budgeted(db)
+        const before = yield* retainedHeap
+        const read = yield* investorHarborRead({
+          focus: undefined,
+          day: undefined,
+        }).pipe(Effect.provide(layer))
+        yield* investorHarborView(read)
+        const retained = ((yield* retainedHeap) - before) / 2 ** 20
+        assert.strictEqual(read.dayHolderMoves.length, 2 * ABOVE_5_DAY_ROWS)
+        assert.isTrue(
+          read.dayHolderMoves.every(
+            ({ valueChange }) => valueChange !== undefined
+          )
+        )
+        assert.deepStrictEqual(over, [])
+        assert.isBelow(
+          retained,
+          HEAP_LIMIT_MIB,
+          `${retained.toFixed(1)} MiB retained`
+        )
+      }),
+    { timeout: 120_000 }
+  )
+
+  it.effect(
     "focuses a custodian of every account at the parse's caps, in 40 MiB",
     () =>
       Effect.gen(function* () {
@@ -243,9 +314,10 @@ describe("Investor Harbor's read of a hub", () => {
         }).pipe(Effect.provide(layer))
         const view = yield* investorHarborView(read)
         const retained = ((yield* retainedHeap) - before) / 2 ** 20
-        // Every block of the day, through it.
+        // Every block of the day, through it, and every stock's close.
         assert.strictEqual(read.links.length, ABOVE_5_DAY_ROWS)
         assert.strictEqual(read.custodians.length, ABOVE_5_DAY_ROWS)
+        assert.strictEqual(read.closes.length, STOCKS.length)
         // It, the hub and every other block's holder, and every stock.
         assert.strictEqual(
           view.focus?.graph.nodes.length,

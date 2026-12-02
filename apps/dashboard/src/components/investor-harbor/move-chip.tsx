@@ -2,12 +2,7 @@
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 
-import {
-  ChangeUnder,
-  lotsChangeSize,
-  percentChangeSize,
-  percentOf,
-} from "@/components/stocks/holder-cells"
+import { percentOf } from "@/components/stocks/holder-cells"
 import { MOVEMENT } from "@/components/stocks/holder-movement"
 import type { MapHolder } from "@/lib/investor-harbor"
 import type { ShownMove } from "@/lib/investor-harbor-graph"
@@ -52,27 +47,5 @@ export function ShownMoveChip({ move }: { move: ShownMove }) {
     >
       {label}
     </span>
-  )
-}
-
-// The chip of a holding's holder move, and under it what changed: a crossing's
-// other side, or the holder move's change in % and lots.
-export function ShownMoveCell({ holder }: { holder: MapHolder }) {
-  const { crossing, move } = holder
-  return (
-    <div className="flex flex-col items-start gap-0.5">
-      <ShownMoveChip move={holder.shownMove} />
-      {crossing !== undefined && (
-        <div className="text-[12px] text-muted-foreground">
-          {Effect.runSync(crossingText(holder))}
-        </div>
-      )}
-      {crossing === undefined && move !== undefined && (
-        <>
-          <ChangeUnder value={move.percentageChange} size={percentChangeSize} />
-          <ChangeUnder value={move.shareChange} size={lotsChangeSize} />
-        </>
-      )}
-    </div>
   )
 }

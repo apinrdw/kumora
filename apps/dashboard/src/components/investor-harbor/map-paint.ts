@@ -61,8 +61,9 @@ export interface MapParts {
   readonly moves?: ReadonlyMap<string, SVGElement>
   readonly labels: ReadonlyMap<string, SVGElement>
   readonly links: ReadonlyMap<string, SVGElement>
-  // The one round the active node.
+  // The one round the active node, and the one round the selected node.
   readonly ring: SVGElement | null
+  readonly selection?: SVGElement | null
 }
 
 // The sides a dot's SVG is rendered with, in the world's units.
@@ -72,6 +73,7 @@ const CODE_DROP = 3.5
 // The gap between a dot and its label's middle, and its ring, in px.
 const LABEL_GAP = 12
 const RING_GAP = 3
+const SELECTION_GAP = 7
 // How far up and right of a dot's centre a shared satellite's count is, and
 // a move's mark, by its radius, and the mark's further gap in px.
 const SHARE_AT = 0.95
@@ -101,6 +103,7 @@ export const mapParts = Effect.fnUntraced(function* (map: Element) {
     labels: yield* byKey(map, "label"),
     links: yield* byKey(map, "link"),
     ring: map.querySelector<SVGElement>("[data-ring]"),
+    selection: map.querySelector<SVGElement>("[data-selection]"),
   } satisfies MapParts as MapParts
 })
 
@@ -283,30 +286,30 @@ export const paintLinks = (parts: MapParts, scene: Scene, frame: Frame) =>
     }
   })
 
-// The ring round the active node, or the one it is fading out from.
+// The ring round the active node, or the one it is fading out from; or the
+// selection's, outside it, so both show on one node.
 export const paintRing = (
   parts: MapParts,
   node: SceneNode | undefined,
-  frame: Frame
+  frame: Frame,
+  of: "active" | "selected" = "active"
 ) =>
   Effect.sync(() => {
     const { zoom, places, emphasis } = frame
+    const ring = of === "active" ? parts.ring : parts.selection
     if (node === undefined) {
-      write(parts.ring, "display", "none")
+      write(ring, "display", "none")
       return
     }
     const at = places.get(node.id) ?? node
-    write(parts.ring, "display", null)
-    write(
-      parts.ring,
-      "transform",
-      `translate(${at.x} ${at.y}) scale(${1 / zoom})`
-    )
+    write(ring, "display", null)
+    write(ring, "transform", `translate(${at.x} ${at.y}) scale(${1 / zoom})`)
     const raise = nodeRaise(emphasis.nodes.get(node.id) ?? 0)
-    const radius = dotRadius(node, zoom) + raise + RING_GAP
-    write(parts.ring, "r", `${radius}`)
+    const gap = of === "active" ? RING_GAP : SELECTION_GAP
+    const radius = dotRadius(node, zoom) + raise + gap
+    write(ring, "r", `${radius}`)
     const presence =
       (frame.presence.get(node.id) ?? 1) *
       shownBy(node, emphasis.revealed.get(node.id))
-    writeOpacity(parts.ring, (emphasis.active.get(node.id) ?? 0) * presence)
+    writeOpacity(ring, (emphasis[of].get(node.id) ?? 0) * presence)
   })

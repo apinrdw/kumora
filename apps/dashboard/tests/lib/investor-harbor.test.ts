@@ -55,6 +55,7 @@ const read = (
   undrawnRows: [],
   unreadReport: undefined,
   mostHeld: [],
+  dayHolderMoves: [],
 })
 
 // A holding's shares at a custodian: a broker's, by its code, else a bank's
@@ -737,11 +738,12 @@ describe("investorHarborView", () => {
         ])
         // B holds two of its stocks: its node takes its largest holding.
         const b = held?.graph.nodes.find(({ id }) => id === "holder:B")
-        expect([b?.band, b?.stakeHundredths, b?.holding]).toEqual([
-          "5%",
-          600,
-          { code: "TLKM", holderName: "B" },
-        ])
+        expect([
+          b?.band,
+          b?.stakeHundredths,
+          b?.holding?.code,
+          b?.holding?.name,
+        ]).toEqual(["5%", 600, "TLKM", "B"])
         expect(
           held?.graph.links.map(({ source, target, kind }) => [
             source,
@@ -1029,18 +1031,37 @@ describe("investorHarborView", () => {
     })
   )
 
-  it.effect("has no focus on the landing view, only the stocks most held", () =>
-    Effect.gen(function* () {
-      const mostHeld = [
-        { code: StockCode.make("FLMC"), issuerName: "FLMC", holders: 13 },
-      ]
-      const view = yield* investorHarborView({
-        ...read([]),
-        focus: undefined,
-        mostHeld,
+  it.effect(
+    "has no focus on the landing view, only the stocks most held and the Day's holder moves",
+    () =>
+      Effect.gen(function* () {
+        const mostHeld = [
+          { code: StockCode.make("FLMC"), issuerName: "FLMC", holders: 13 },
+        ]
+        const dayHolderMoves = [
+          {
+            code: StockCode.make("TRUE"),
+            issuerName: "TRINITI DINAMIK Tbk, PT",
+            holder: "PERINTIS PROPERTI TRINITI#1",
+            name: "PT PERINTIS TRINITI PROPERTI TBK",
+            origin: "local",
+            move: "down",
+            shareChange: -58_765_800,
+            percentageChange: -77,
+            stakeBefore: 772,
+            stakeNow: 695,
+            valueChange: -8_814_870_000,
+          },
+        ] as const
+        const view = yield* investorHarborView({
+          ...read([]),
+          focus: undefined,
+          mostHeld,
+          dayHolderMoves,
+        })
+        expect(view.focus).toBeUndefined()
+        expect(view.mostHeld).toEqual(mostHeld)
+        expect(view.dayHolderMoves).toEqual(dayHolderMoves)
       })
-      expect(view.focus).toBeUndefined()
-      expect(view.mostHeld).toEqual(mostHeld)
-    })
   )
 })

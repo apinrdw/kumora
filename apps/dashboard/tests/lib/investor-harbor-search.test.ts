@@ -488,6 +488,7 @@ describe("pickOf", () => {
       undrawnRows: [],
       unreadReport: undefined,
       mostHeld: [],
+      dayHolderMoves: [],
     })
   )
   const stock = (code: string) =>
@@ -577,6 +578,7 @@ describe("pickOf", () => {
         undrawnRows: [],
         unreadReport: undefined,
         mostHeld: [],
+        dayHolderMoves: [],
       })
       const owned = yield* investorHarborView({
         ...read(of, ["OTHER"]),

@@ -26,7 +26,7 @@ import { dayDateLabel, monthLabel } from "@/lib/stock-page-display"
 import { dotOf } from "./map-scene"
 import { crossingText, ShownMoveChip } from "./move-chip"
 import { usePoints } from "./pointing"
-import { RefocusLink } from "./refocus-link"
+import { SelectButton } from "./select-button"
 import { BAND_SWATCH, Swatch } from "./swatch"
 
 type FocusKind = "stock" | "holder"
@@ -42,22 +42,29 @@ export const periodLabel = (band: BandSection["band"], date: WibDate) =>
   band === "5%" ? dayDateLabel(date) : monthLabel(date)
 
 // A band's figure and what it counts: a stock focus's total % and holders, a
-// holder focus's value and stocks, or its stocks alone when none has a value.
+// holder focus's value and stocks, or its stocks alone when none has a value,
+// said when another band's are summed without them.
 // Decision: a stake is valued at the as-of day's close, and no other
 // (apps/dashboard/docs/adr/0149-a-stake-is-valued-at-the-as-of-days-close-and-no-other.md)
 const figuresOf = Effect.fnUntraced(function* (
   { holders, totalHundredths, value }: BandSection,
-  focus: FocusKind
+  focus: FocusKind,
+  held: HeldValue | undefined
 ) {
   const [one, many] = NOUN[focus]
   const counted = yield* count(holders.length, one, many)
   if (focus === "stock")
     return { figure: yield* percentOf(totalHundredths), counted }
-  if (value === undefined)
+  if (value === undefined) {
+    const noun = holders.length === 1 ? one : many
     return {
       figure: yield* plain(holders.length),
-      counted: holders.length === 1 ? one : many,
+      counted:
+        held === undefined || holders.length === 0
+          ? noun
+          : `${noun}, none with a close`,
     }
+  }
   return {
     figure: yield* rupiah(value.sum),
     counted:
@@ -67,7 +74,41 @@ const figuresOf = Effect.fnUntraced(function* (
   }
 })
 
-// Each 5% and 1% band's figures.
+interface HeldValue {
+  readonly sum: number
+  // The holdings left out of it, a band of no close's every one.
+  readonly without: number
+}
+
+// The bands' values summed, at the as-of day's close, and how many holdings
+// have none; undefined when none has one.
+// Decision: a stake is valued at the as-of day's close, and no other
+// (apps/dashboard/docs/adr/0149-a-stake-is-valued-at-the-as-of-days-close-and-no-other.md)
+const heldValueOf = (bands: ReadonlyArray<BandSection>) =>
+  Effect.sync((): HeldValue | undefined => {
+    const values = bands.flatMap(({ value }) => value?.sum ?? [])
+    if (values.length === 0) return undefined
+    return {
+      sum: values.reduce((sum, value) => sum + value, 0),
+      without: bands.reduce(
+        (sum, { holders, value }) => sum + (value?.without ?? holders.length),
+        0
+      ),
+    }
+  })
+
+// What the value held is at, and what it leaves out.
+const heldTextOf = Effect.fnUntraced(function* (
+  held: HeldValue | undefined,
+  focus: FocusKind
+) {
+  if (held === undefined) return "No close that day"
+  if (held.without === 0) return "At the day's close"
+  const [one, many] = NOUN[focus]
+  return `At the day's close, ${yield* count(held.without, one, many)} without one`
+})
+
+// Each 5% and 1% band's figures, with its period, then the value held.
 export function BandTiles({
   bands,
   focus,
@@ -75,22 +116,43 @@ export function BandTiles({
   bands: ReadonlyArray<BandSection>
   focus: FocusKind
 }) {
+  const held = Effect.runSync(heldValueOf(bands))
   return (
     <dl className="grid auto-cols-fr grid-flow-col divide-x divide-border rounded-md border border-border bg-background">
       {bands.map((section) => {
-        const { band } = section
-        const { figure, counted } = Effect.runSync(figuresOf(section, focus))
+        const { band, date } = section
+        const { figure, counted } = Effect.runSync(
+          figuresOf(section, focus, held)
+        )
+        const period =
+          date === undefined
+            ? ""
+            : ` · ${Effect.runSync(periodLabel(band, date))}`
         return (
-          <div key={band} className="px-3.5 py-2.5">
-            <dt className="flex items-center gap-2 text-[13px] text-muted-foreground">
+          <div key={band} className="min-w-0 px-3.5 py-2.5">
+            <dt className="flex items-center gap-2 text-[13px] whitespace-nowrap text-muted-foreground">
               <Swatch dot={BAND_SWATCH[focus][band]} />
               {BAND_TITLE[band]}
             </dt>
             <dd className="num text-[20px] leading-7 font-bold">{figure}</dd>
-            <dd className="text-[13px] text-muted-foreground">{counted}</dd>
+            <dd className="text-[12px] text-muted-foreground">
+              {counted}
+              {period}
+            </dd>
           </div>
         )
       })}
+      <div className="min-w-0 px-3.5 py-2.5">
+        <dt className="text-[13px] whitespace-nowrap text-muted-foreground">
+          Value held
+        </dt>
+        <dd className="num text-[20px] leading-7 font-bold">
+          {held === undefined ? "—" : Effect.runSync(rupiah(held.sum))}
+        </dd>
+        <dd className="text-[12px] text-muted-foreground">
+          {Effect.runSync(heldTextOf(held, focus))}
+        </dd>
+      </div>
     </dl>
   )
 }
@@ -100,12 +162,14 @@ export function Band({
   day,
   focus,
   nodes,
+  onSelect,
 }: {
   band: BandSection
   day: WibDate | undefined
   focus: FocusKind
   // The map's, by id.
   nodes: ReadonlyMap<string, MapNode>
+  onSelect: (id: string) => void
 }) {
   const id = `band-${band === "5%" ? "5" : "1"}`
   return (
@@ -137,6 +201,7 @@ export function Band({
                 day={day}
                 focus={focus}
                 nodes={nodes}
+                onSelect={onSelect}
               />
             )}
           </BoundedRows>
@@ -206,20 +271,31 @@ const CUT = "min-w-0 wrap-anywhere not-pointer-coarse:@min-[26rem]:truncate"
 const LINE =
   "flex flex-wrap items-baseline gap-x-2 not-pointer-coarse:@min-[26rem]:flex-nowrap"
 
-function RungName({ holder, focus }: { holder: BandHolder; focus: FocusKind }) {
+function RungName({
+  holder,
+  focus,
+  node,
+  onSelect,
+}: {
+  holder: BandHolder
+  focus: FocusKind
+  node: string
+  onSelect: (id: string) => void
+}) {
   return focus === "stock" ? (
-    <RefocusLink
-      to={{ holder: holder.holder }}
+    <SelectButton
+      node={node}
+      onSelect={onSelect}
       className={cn(CUT, "font-semibold")}
       cut
     >
       {holder.name}
-    </RefocusLink>
+    </SelectButton>
   ) : (
     <>
-      <RefocusLink to={{ stock: holder.code }} className="font-semibold">
+      <SelectButton node={node} onSelect={onSelect} className="font-semibold">
         {holder.code}
-      </RefocusLink>
+      </SelectButton>
       <span data-cut className={CUT}>
         {holder.issuerName ?? "Issuer unknown"}
       </span>
@@ -234,11 +310,13 @@ function Rung({
   day,
   focus,
   nodes,
+  onSelect,
 }: {
   holder: BandHolder
   day: WibDate | undefined
   focus: FocusKind
   nodes: ReadonlyMap<string, MapNode>
+  onSelect: (id: string) => void
 }) {
   const id = Effect.runSync(
     focus === "stock"
@@ -247,7 +325,7 @@ function Rung({
   )
   const points = usePoints(id)
   const node = nodes.get(id)
-  const move = holder.crossing === undefined ? holder.move : undefined
+  const move = holder.shownChange
   const absent = Effect.runSync(absentText(holder, day))
   const value = Effect.runSync(valueText(holder))
   const details = Effect.runSync(
@@ -270,7 +348,12 @@ function Rung({
       />
       <div className="min-w-0">
         <div className={cn(LINE, "leading-5")}>
-          <RungName holder={holder} focus={focus} />
+          <RungName
+            holder={holder}
+            focus={focus}
+            node={id}
+            onSelect={onSelect}
+          />
           <ShownMoveChip move={holder.shownMove} />
           {absent !== undefined && (
             <span className="text-warning shrink-0 text-[11px] font-semibold whitespace-nowrap">

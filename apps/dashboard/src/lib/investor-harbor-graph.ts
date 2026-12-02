@@ -75,11 +75,13 @@ export interface MapNode {
   readonly band: Band | undefined
   readonly origin: Origin
   readonly investorType: KseiType | undefined
-  // The holding its stake is of: a holder's of a stock, or a holder
-  // focus's of a stock; undefined on a stock focus and its hop beyond.
-  readonly holding:
-    | { readonly code: StockCode; readonly holderName: string }
-    | undefined
+  // The read's row it is drawn at, which the side panel's details read
+  // (lib/investor-harbor-details.ts): a holder's holding of a stock, at its
+  // largest for a node of the hop beyond or a custodian focus's holder, or a
+  // holder focus's of a stock; for an Off list node, the holding it left.
+  // Undefined on a stock focus, the hop beyond's stocks, a custodian and an
+  // ultimate beneficial owner with no stake.
+  readonly holding: InvestorHarborLink | InvestorHarborOffList | undefined
   // That holding's % × 100.
   readonly stakeHundredths: number | undefined
   // Its holding's; a custodian's, its links' summed.
@@ -128,6 +130,8 @@ export interface MapLink {
   // An owner's: the rows it is of, each with its figure as printed, none
   // summed.
   readonly owner: ReadonlyArray<OwnerRow> | undefined
+  // A holding link's: the read's row it draws.
+  readonly holding: InvestorHarborLink | undefined
 }
 
 // A custodian the map draws, as its side panel lists it.
@@ -233,6 +237,15 @@ export const shownMoveOf = (link: InvestorHarborLink) =>
   Effect.succeed<ShownMove>(
     link.crossing?.kind ?? link.move?.kind ?? "unchanged"
   )
+
+// The move whose figures a holding shows beside its chip, so both are of one
+// comparison: none for a crossing of 5%, which is across the bands' periods,
+// while the stored move's change is the day's or the month's alone.
+export const shownChangeOf = ({
+  crossing,
+  move,
+}: Pick<InvestorHarborLink, "crossing" | "move">) =>
+  Effect.succeed(crossing === undefined ? move : undefined)
 
 // A holding's value in rupiah: its shares at its stock's close of the as-of
 // day; undefined when it has none.
@@ -343,16 +356,13 @@ const heldNode = Effect.fnUntraced(function* (
   return {
     ...base,
     band: link.band,
-    holding: { code: link.code, holderName: link.name },
+    holding: link,
     stakeHundredths: link.percentageHundredths,
     shares: link.shares,
     value: yield* valueOf(link, closes),
-    // A crossing is across the bands' periods: the stored move's change,
-    // the day's or the month's alone, is not its.
     move: {
       kind: yield* shownMoveOf(link),
-      percentageChange:
-        link.crossing === undefined ? link.move?.percentageChange : undefined,
+      percentageChange: (yield* shownChangeOf(link))?.percentageChange,
     },
   } satisfies MapNode as MapNode
 })
@@ -368,7 +378,7 @@ const offListNode = Effect.fnUntraced(function* (
       ? yield* holderNode(left.holder, left.name)
       : yield* stockNode(left.code, issuers)),
     band: left.band,
-    holding: { code: left.code, holderName: left.name },
+    holding: left,
     stakeHundredths: left.percentageHundredths,
     hop: 1,
     offList: true,
@@ -393,6 +403,7 @@ const linkOf = Effect.fnUntraced(function* (
     width: yield* widthOf(hundredths),
     kind,
     owner,
+    holding: undefined,
   } satisfies MapLink as MapLink
 })
 
@@ -404,13 +415,16 @@ const holdingLink = Effect.fnUntraced(function* (
   const stock = yield* nodeId("stock", link.code)
   const holder = yield* nodeId("holder", link.holder)
   const [source, target] = from === "stock" ? [stock, holder] : [holder, stock]
-  return yield* linkOf(
-    source,
-    target,
-    link.band,
-    link.percentageHundredths,
-    "holding"
-  )
+  return {
+    ...(yield* linkOf(
+      source,
+      target,
+      link.band,
+      link.percentageHundredths,
+      "holding"
+    )),
+    holding: link,
+  } satisfies MapLink as MapLink
 })
 
 // Each holding's node id at `end`, its largest holding kept: the hop
