@@ -1072,6 +1072,28 @@ test("The side panel's holder moves lead, the largest change in value first", as
   ])
 })
 
+test.for([
+  ["holder", holderRead.focus, left("DJONI", "TRUE"), "TRUE"],
+  ["stock", stockRead.focus, left("GONE", "TRUE"), "GONE"],
+] as const)(
+  "The side panel's holder moves show a %s focus's last holding leaving the list",
+  async ([, focus, last, name]) => {
+    await mount(
+      viewOf({ focus, links: [], offList: [{ ...last, since: DAY }] })
+    )
+    expect(
+      [
+        ...(panel()?.querySelectorAll('ul[aria-label="Holder moves"] > li') ??
+          []),
+      ].map(textOf)
+    ).toEqual([
+      expect.stringMatching(
+        new RegExp(`^Off list ?${name} ?— ?Left the list 20 Nov 2026`)
+      ),
+    ])
+  }
+)
+
 describe("The side panel and its map", () => {
   const node = (id: string) => {
     const el = host.querySelector<SVGElement>(`[data-node="${id}"]`)
