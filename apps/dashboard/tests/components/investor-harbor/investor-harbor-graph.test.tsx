@@ -2427,7 +2427,8 @@ describe("InvestorHarborGraph's morph of a hub", () => {
     holdFrames()
   })
 
-  // DJONI's map with `size` nodes in all.
+  // DJONI's map with `size` nodes in all, in a line, nameless: a fit keeps
+  // names in the frame, which this line's would run out of.
   const hub = (size: number) =>
     focus && {
       ...focus,
@@ -2437,7 +2438,8 @@ describe("InvestorHarborGraph's morph of a hub", () => {
         nodes: Array.from({ length: size }, (_, n) => {
           const node = nodes[n] ?? nodes[1]
           if (node === undefined) throw new Error("no nodes")
-          return n < nodes.length ? node : { ...node, id: `stock:${n}` }
+          const nameless = { ...node, label: "" }
+          return n < nodes.length ? nameless : { ...nameless, id: `stock:${n}` }
         }),
       },
     }

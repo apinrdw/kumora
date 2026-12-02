@@ -31,7 +31,99 @@ export interface Over {
   readonly corner: Size
 }
 
-type Dot = Pick<SceneNode, "id" | "x" | "y" | "radius" | "minRadius">
+type Dot = Pick<SceneNode, "id" | "x" | "y" | "radius" | "minRadius"> &
+  Partial<Pick<SceneNode, "label" | "labelled" | "code">>
+
+// A name under a dot (map-drawing.tsx, map-paint.ts), in px: about how wide a
+// letter of it is at its 13 px, from its dot's edge to its middle, and how far
+// it reaches below that.
+const LETTER = 8
+const NAME_GAP = 12
+const NAME_BELOW = 8
+// How many times a fit shrinks, by how much each, to keep the names in.
+const SHRINKS = 40
+const SHRINK = 0.96
+
+// The dots whose names a fit shows under them, each with half its name's
+// width in px: a labelled node's, but a stock's whose code its dot prints.
+const namedOf = (dots: ReadonlyArray<Dot>) =>
+  dots.flatMap((dot) =>
+    dot.labelled && dot.label !== undefined && dot.label !== dot.code
+      ? [{ dot, half: (dot.label.length * LETTER) / 2 }]
+      : []
+  )
+
+type Named = ReturnType<typeof namedOf>[number]
+
+// How far past the part of the frame the names of `named` run at `zoom`, in
+// px, each side, and where in the frame they lie between.
+const namesAt = (
+  named: ReadonlyArray<Named>,
+  moved: ReadonlyMap<string, Place>,
+  zoom: number
+) => {
+  let left = Infinity
+  let right = -Infinity
+  let bottom = -Infinity
+  for (const { dot, half } of named) {
+    const at = moved.get(dot.id) ?? dot
+    left = Math.min(left, at.x * zoom - half)
+    right = Math.max(right, at.x * zoom + half)
+    bottom = Math.max(
+      bottom,
+      at.y * zoom + dotRadius(dot, zoom) + NAME_GAP + NAME_BELOW
+    )
+  }
+  return { left, right, bottom }
+}
+
+// `fit` zoomed out, about the middle of the part, until the names under its
+// dots are inside the part as well as the dots: at most so far, past which
+// the names of a crowded map run out all the same.
+const withNames = (
+  fit: Viewport,
+  size: Size,
+  part: { left: number; top: number; bottom: number },
+  named: ReadonlyArray<Named>,
+  moved: ReadonlyMap<string, Place>
+) =>
+  Effect.sync((): Viewport => {
+    if (named.length === 0) return fit
+    const low = Math.max(part.left, 0)
+    const high = size.height - part.bottom
+    const inside = ({ x, y, zoom }: Viewport) => {
+      const names = namesAt(named, moved, zoom)
+      return (
+        x + names.left >= low &&
+        x + names.right <= size.width &&
+        y + names.bottom <= high
+      )
+    }
+    if (inside(fit)) return fit
+    let next = fit
+    for (let at = 0; at < SHRINKS && !inside(next); at++) {
+      const zoom = next.zoom * SHRINK
+      const by = zoom / fit.zoom
+      const middle = { x: (low + size.width) / 2, y: (part.top + high) / 2 }
+      next = {
+        zoom,
+        x: middle.x + (fit.x - middle.x) * by,
+        y: middle.y + (fit.y - middle.y) * by,
+      }
+      const names = namesAt(named, moved, zoom)
+      // Moved sideways into the part where it is now narrow enough.
+      const span = names.right - names.left
+      if (span <= size.width - low)
+        next = {
+          ...next,
+          x: Math.min(
+            Math.max(next.x, low - names.left),
+            size.width - names.right
+          ),
+        }
+    }
+    return next
+  })
 
 // The viewport that shows all of `extent` in the frame's part right of `left`,
 // below `top` and above `bottom`.
@@ -115,11 +207,20 @@ export const fitted = Effect.fnUntraced(function* (
 ) {
   const { top, corner } = over
   const clear = (fit: Viewport) => clears(fit, size, over, dots, moved)
-  const whole = yield* within(extent, size, { left: 0, top, bottom: 0 })
+  const named = namedOf(dots)
+  const fitIn = Effect.fnUntraced(function* (part: {
+    left: number
+    top: number
+    bottom: number
+  }) {
+    const fit = yield* within(extent, size, part)
+    return yield* withNames(fit, size, part, named, moved)
+  })
+  const whole = yield* fitIn({ left: 0, top, bottom: 0 })
   if (yield* clear(whole)) return whole
   let best: Viewport | undefined
   for (const { left, bottom } of yield* roomsFor(corner)) {
-    const fit = yield* within(extent, size, { left, top, bottom })
+    const fit = yield* fitIn({ left, top, bottom })
     const least = best?.zoom ?? whole.zoom * LEAST_PART
     if (fit.zoom > least && (yield* clear(fit))) best = fit
   }
