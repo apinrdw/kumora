@@ -225,11 +225,15 @@ const TextRows = memo(function TextRows({ scene }: { scene: Scene }) {
     <>
       <g fontSize={11} fill="var(--text-muted)" {...HALO}>
         <Leavers of="caption" />
-        {scene.rings.map(({ id, label }) => (
-          <text key={id} data-caption={id}>
-            {label}
-          </text>
-        ))}
+        {/* An orbit has none: a zoom would move hundreds for nothing. */}
+        {scene.rings.map(
+          ({ id, label, orbit }) =>
+            !orbit && (
+              <text key={id} data-caption={id}>
+                {label}
+              </text>
+            )
+        )}
       </g>
       <g fontSize={10} fontWeight={650}>
         <Leavers of="code" />
