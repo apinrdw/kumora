@@ -73,21 +73,26 @@ const revealedOf = (scene: Scene, picked: ReadonlyArray<string | undefined>) =>
     )
   })
 
-// The emphasis of `scene`'s links with `lead` raised, and the ends of its own.
-const linksOf = (scene: Scene, lead: string) =>
+// The emphasis of `scene`'s links with those of `lead` and `kept` raised,
+// and the ends of `lead`'s own.
+const linksOf = (scene: Scene, lead: string, kept: string | undefined) =>
   Effect.sync(() => {
     const links = new Map<string, number>()
     const ends = new Set<string>()
     for (const { id, source, target } of scene.links) {
       const own = source === lead || target === lead
-      links.set(id, own ? 1 : -1)
+      const raised = own || source === kept || target === kept
+      links.set(id, raised ? 1 : -1)
       if (own) ends.add(source).add(target)
     }
     return { links, ends }
   })
 
 // The emphasis of `scene` once eased. The active node leads the searched one,
-// which leads the selected one; neither of those is lowered.
+// which leads the selected one; neither of those is lowered, and the
+// selected one's links stay drawn while another leads (spec
+// apinrdw/kumora#893: the hovered or selected node's link to the focus is
+// drawn).
 export const emphasisOf = Effect.fnUntraced(function* (
   scene: Scene,
   { active, searched, selected }: Picked
@@ -98,7 +103,7 @@ export const emphasisOf = Effect.fnUntraced(function* (
   const chosen = ids.find((id) => id === selected)
   const lead = on ?? found ?? chosen
   if (lead === undefined) return REST
-  const { links, ends } = yield* linksOf(scene, lead)
+  const { links, ends } = yield* linksOf(scene, lead, chosen)
   const lowered = ids.filter(
     (id) => id !== lead && id !== found && id !== chosen && !ends.has(id)
   )

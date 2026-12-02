@@ -92,6 +92,25 @@ describe("emphasisOf", () => {
       })
   )
 
+  it.effect(
+    "keeps the selected node's links drawn while another is hovered",
+    () =>
+      Effect.gen(function* () {
+        const over = yield* emphasisOf(scene, {
+          active: "one",
+          searched: undefined,
+          selected: "far",
+        })
+        expect(Object.fromEntries(over.links)).toEqual({
+          "centre-one": 1,
+          "two-far": 1,
+          "centre-two": -1,
+        })
+        // Only the hovered one's other ends stay as they are.
+        expect(Object.fromEntries(over.nodes)).toEqual({ one: 1, two: -1 })
+      })
+  )
+
   it.effect("is at rest with no node, and with one the map doesn't draw", () =>
     Effect.gen(function* () {
       expect(yield* at(null)).toEqual(REST)
