@@ -1,8 +1,8 @@
 // The Investor Harbor page (spec apinrdw/kumora#733; apinrdw/kumora#734,
-// #735, #736, #737, #738, #739): a stock and holder search and an as-of day
+// #735, #736, #737, #738, #739, #893): a stock and holder search and an as-of day
 // picker, then the focus's holdings as of one trading day, drawn as a map
-// beside a side panel of two bands, each with its holder moves, the custodians
-// drawn, and its Off list, or, with no focus, the stocks with the most
+// beside a side panel of its overview, or of the details of a node selected,
+// under one bar of its title, the day and the search; or, with no focus, the stocks with the most
 // ≥1% holders. A stock focus's holdings are its holders, a holder
 // focus's its stocks, and a custodian focus's book its holders and stocks.
 import type { WibDate } from "@workspace/relay"

@@ -20,7 +20,7 @@ import type { Place } from "./map-paint"
 import type { Scene } from "./map-scene"
 import { PointingContext } from "./pointing"
 
-// The px of the map's top that the search (investor-harbor.tsx) and the view's buttons
+// The px of the map's top that the view's buttons
 // (investor-harbor-graph.tsx) lie over: a fit shows the map below it, and the notes
 // over the map start there.
 export const OVER_TOP = 60
