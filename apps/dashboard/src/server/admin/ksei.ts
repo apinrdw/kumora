@@ -3,7 +3,7 @@
 // and Parse now, the day log's runs and those still to come today, the KSEI
 // coverage with the parse coverage in it, the last Deep backfill and the totals
 // (spec apinrdw/kumora#836).
-import { Conflict, NotFound } from "@workspace/server"
+import { NotFound } from "@workspace/server"
 import { DateTime, Effect } from "effect"
 
 import type { FileRoutesByFullPath } from "@/routeTree.gen"
@@ -16,7 +16,7 @@ import { dailyRunIdAt } from "@/server/archive/run"
 import type { Action } from "@/server/auth/policy"
 import { kseiArchiveStatus } from "@/server/ksei/archive-status"
 import { kseiCoverage } from "@/server/ksei/coverage"
-import { parseNow } from "@/server/admin/parse-now"
+import { parseNow, startNow } from "@/server/admin/start-now"
 import { timePart } from "@/server/admin/part-timing"
 import {
   type KseiLoggedRunKey,
@@ -25,7 +25,6 @@ import {
 } from "@/server/ksei/logged-runs"
 import { kseiParseRuns } from "@/server/ksei/parse-runs"
 import { kseiReportIndex } from "@/server/ksei/report-index"
-import type { KseiTrigger } from "@/server/ksei/run-result"
 import {
   kseiListsRead,
   kseiRunById,
@@ -140,37 +139,18 @@ export const kseiRun = Effect.fn("kseiRun")(function* (
     : ({ kind, run, now } satisfies OpenedKseiRun)
 })
 
-// Starts a `trigger` run now, refused while one is in progress or the
-// archive's runs are still importing.
-const startNow = Effect.fnUntraced(function* (
-  trigger: Exclude<KseiTrigger, "cron">
-) {
-  const id = yield* dailyRunIdAt(
-    trigger,
-    DateTime.toEpochMillis(yield* DateTime.now)
-  )
-  // The same words as shareholding.ts's Run now refusal and the badge in
-  // components/admin/archive/run-archive-button.tsx.
-  const refused = () =>
-    Effect.fail(new Conflict({ message: "A run is in progress." }))
-  // DuplicateRunId: another start in the same millisecond took the id.
-  yield* startKseiRun(id, trigger).pipe(
-    Effect.catchTags({ RunInProgress: refused, DuplicateRunId: refused }),
-    importingAsConflict
-  )
-  return { id }
-})
+const KSEI_RUNS = { runIdAt: dailyRunIdAt, start: startKseiRun }
 
 export const runKseiNow = Effect.fn("runKseiNow")(function* (headers: Headers) {
   yield* authorize(headers, "admin.run-ksei-archive")
-  return yield* startNow("admin")
+  return yield* startNow(KSEI_RUNS, "admin")
 })
 
 export const deepBackfillKsei = Effect.fn("deepBackfillKsei")(function* (
   headers: Headers
 ) {
   yield* authorize(headers, "admin.deep-backfill-ksei-archive")
-  return yield* startNow("deep")
+  return yield* startNow(KSEI_RUNS, "deep")
 })
 
 // Starts a KSEI parse run now, refused while one is queued or running.

@@ -15,7 +15,7 @@ import {
 import type { DisclosureStatus } from "@/server/disclosures/disclosure-status"
 
 import { attentionClauses, hasRunNow } from "./attention-items"
-import { DisclosureRunOutcome } from "./run-outcome"
+import { LoggedRunOutcome } from "./run-outcome"
 
 const LIST = new Intl.ListFormat("en", { type: "conjunction" })
 
@@ -96,7 +96,7 @@ function Runs({
       ) : (
         <p className="flex flex-wrap items-center gap-x-2">
           Last run {Effect.runSync(dateTime(last.startedAt))}{" "}
-          <DisclosureRunOutcome
+          <LoggedRunOutcome
             outcome={last.outcome}
             budgetSpent={last.budgetSpent}
           />

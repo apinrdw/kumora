@@ -2,9 +2,9 @@ import { describe, expect, it } from "@effect/vitest"
 import { BrokerCode, StockCode, WibDate } from "@workspace/relay"
 import { Effect } from "effect"
 
-import { CustodianId, HolderKey } from "@/domain/holdings"
+import { CustodianId, HolderKey, Month } from "@/domain/holdings"
 import { holderMapView } from "@/lib/holder-map"
-import { type Filter, shownNodes } from "@/lib/holder-map-filters"
+import { type Filter, shownGraph } from "@/lib/holder-map-filters"
 import type {
   HolderMapCustodianLink,
   HolderMapLink,
@@ -66,6 +66,12 @@ const read = (of: Partial<HolderMapRead>): HolderMapRead => ({
   closes: [],
   offList: [],
   offListCut: false,
+  registerReport: undefined,
+  owners: [],
+  reported: [],
+  reportedCut: false,
+  undrawnRows: [],
+  unreadReport: undefined,
   mostHeld: [],
   ...of,
 })
@@ -80,7 +86,7 @@ const shown = Effect.fnUntraced(function* (
   of: HolderMapRead,
   ...hidden: ReadonlyArray<Filter>
 ) {
-  const nodes = yield* shownNodes(yield* graphOf(of), new Set(hidden))
+  const { nodes } = yield* shownGraph(yield* graphOf(of), new Set(hidden))
   if (nodes.filter(({ focus }) => focus).length !== 1)
     return yield* Effect.die("no focus shown")
   return nodes
@@ -140,11 +146,12 @@ const CUSTODIAN = read({
   custodians: [through("TRUE", "LOCAL", "YP")],
 })
 
-describe("shownNodes", () => {
+describe("shownGraph", () => {
   it.effect("shows every node with nothing hidden", () =>
     Effect.gen(function* () {
       const { nodes } = yield* graphOf(STOCK)
-      expect(yield* shownNodes(yield* graphOf(STOCK), new Set())).toEqual(nodes)
+      const all = yield* shownGraph(yield* graphOf(STOCK), new Set())
+      expect(all.nodes).toEqual(nodes)
     })
   )
 
@@ -249,7 +256,7 @@ describe("shownNodes", () => {
     Effect.gen(function* () {
       const graph = yield* graphOf(STOCK)
       const alone = { ...graph, links: [] }
-      const ids = (yield* shownNodes(alone, new Set(["off list"]))).map(
+      const ids = (yield* shownGraph(alone, new Set(["off list"]))).nodes.map(
         ({ id }) => id
       )
       expect(ids).toContain("stock:BSDE")
@@ -291,6 +298,245 @@ describe("legendOf", () => {
       expect(yield* legend(read({ offList: [left("TRUE", "LEFT")] }))).toEqual([
         "Off list",
       ])
+    })
+  )
+})
+
+describe("ultimate beneficial owners", () => {
+  const owner = (
+    holder: string,
+    via?: string
+  ): HolderMapRead["owners"][number] => ({
+    code: StockCode.make("TRUE"),
+    holder: HolderKey.make(holder),
+    name: holder,
+    direct: via === undefined,
+    through: via === undefined ? undefined : HolderKey.make(via),
+    route: via,
+    percentage: "1 %",
+    thousandths: 1_000,
+  })
+  const OWNED = read({
+    ...STOCK,
+    custodians: [],
+    offList: [left("TRUE", "LEFT"), left("TRUE", "GONE")],
+    registerReport: {
+      period: Month.make("2026-10"),
+      day: WibDate.make("2026-11-10"),
+      url: "https://www.idx.id/x.pdf",
+    },
+    owners: [
+      owner("DIRECT"),
+      owner("VIA", "FOREIGN"),
+      owner("LOCAL"),
+      owner("LEFT"),
+    ],
+  })
+  const ALL = [
+    "LOCAL",
+    "MIXED",
+    "FOREIGN",
+    "UNKNOWN",
+    "GONE",
+    "LEFT",
+    "ASRI",
+    "BSDE",
+    "DIRECT",
+    "VIA",
+  ]
+
+  it.effect("are hidden by their entry, but for holders", () =>
+    Effect.gen(function* () {
+      expect((yield* shown(OWNED)).sort()).toEqual([...ALL].sort())
+      expect(yield* legend(OWNED)).toContain("Ultimate beneficial owner")
+      expect((yield* shown(OWNED, "owner")).sort()).toEqual(
+        ALL.filter((key) => key !== "DIRECT" && key !== "VIA").sort()
+      )
+    })
+  )
+
+  it.effect("go with the holder they hold through", () =>
+    Effect.gen(function* () {
+      const keys = yield* shown(OWNED, "1%")
+      expect(keys).toContain("DIRECT")
+      expect(keys).not.toContain("VIA")
+    })
+  )
+
+  it.effect("stay with the Off list hidden, until they are too", () =>
+    Effect.gen(function* () {
+      const keys = yield* shown(OWNED, "off list")
+      expect(keys).toContain("LEFT")
+      expect(keys).not.toContain("GONE")
+      expect(yield* shown(OWNED, "off list", "owner")).not.toContain("LEFT")
+    })
+  )
+
+  // A stock whose report names one of them.
+  const reports = (
+    code: string,
+    holder: string
+  ): HolderMapRead["reported"][number] => ({
+    code: StockCode.make(code),
+    report: {
+      period: Month.make("2026-10"),
+      day: WibDate.make("2026-11-10"),
+      url: "https://www.idx.id/y.pdf",
+    },
+    owners: [{ ...owner(holder), code: StockCode.make(code) }],
+  })
+  const marks = Effect.fnUntraced(function* (
+    of: HolderMapRead,
+    ...hidden: ReadonlyArray<Filter>
+  ) {
+    const { nodes, links } = yield* shownGraph(
+      yield* graphOf(of),
+      new Set(hidden)
+    )
+    return {
+      marked: nodes.filter((node) => node.owner).map(({ id }) => id),
+      links: links.filter(({ kind }) => kind === "owner").length,
+    }
+  })
+
+  it.effect("take the marks and links of holders with them", () =>
+    Effect.gen(function* () {
+      const all = yield* marks(OWNED)
+      expect(all.marked).toContain("holder:LOCAL")
+      expect(all.marked).toContain("holder:LEFT")
+      expect(all.links).toBeGreaterThan(0)
+      expect(yield* marks(OWNED, "owner")).toEqual({ marked: [], links: 0 })
+      // Any other entry leaves them.
+      expect(yield* marks(OWNED, "broker")).toEqual(all)
+    })
+  )
+
+  it.effect("take the stocks that only report them", () =>
+    Effect.gen(function* () {
+      const of = read({
+        ...OWNED,
+        reported: [
+          reports("ASRI", "LOCAL"),
+          reports("BUMI", "LOCAL"),
+          reports("DOID", "DIRECT"),
+        ],
+      })
+      const all = yield* shown(of)
+      expect(all).toContain("BUMI")
+      expect(all).toContain("DOID")
+      const keys = yield* shown(of, "owner")
+      // Held by LOCAL too.
+      expect(keys).toContain("ASRI")
+      expect(keys).not.toContain("BUMI")
+      expect(keys).not.toContain("DOID")
+    })
+  )
+
+  // Every way BUMI can be on TRUE's map: held by either holder, reported for
+  // the local one, and reported for an owner that is no holder, direct or
+  // through either.
+  const reached = [false, true].flatMap((heldByLocal) =>
+    [false, true].flatMap((heldByForeign) =>
+      [false, true].flatMap((reportsLocal) =>
+        ([undefined, "LOCAL", "FOREIGN"] as const).map((via) => ({
+          heldByLocal,
+          heldByForeign,
+          reportsLocal,
+          via,
+        }))
+      )
+    )
+  )
+  const HIDDEN = (["5%", "1%", "owner", "stock"] as const).reduce<
+    ReadonlyArray<ReadonlyArray<Filter>>
+  >((sets, key) => [...sets, ...sets.map((set) => [...set, key])], [[]])
+
+  it.effect.each(reached)(
+    "keep what one shown reaches, and go with what they hang on: %o",
+    ({ heldByLocal, heldByForeign, reportsLocal, via }) =>
+      Effect.gen(function* () {
+        const report = reports("BUMI", "BUDI")
+        const of = read({
+          links: [held("TRUE", "LOCAL", "5%"), held("TRUE", "FOREIGN", "1%")],
+          hops: [
+            ...(heldByLocal ? [held("BUMI", "LOCAL", "1%")] : []),
+            ...(heldByForeign ? [held("BUMI", "FOREIGN", "1%")] : []),
+          ],
+          registerReport: report.report,
+          owners: [owner("LOCAL"), owner("BUDI", via)],
+          reported: [
+            {
+              ...report,
+              owners: [
+                ...(reportsLocal ? reports("BUMI", "LOCAL").owners : []),
+                ...report.owners,
+              ],
+            },
+          ],
+        })
+        for (const hidden of HIDDEN) {
+          const shows = (key: Filter) => !hidden.includes(key)
+          const local = shows("5%")
+          const foreign = shows("1%")
+          const budi =
+            shows("owner") &&
+            (via === undefined || (via === "LOCAL" ? local : foreign))
+          const bumi =
+            shows("stock") &&
+            (budi ||
+              (local && (heldByLocal || (reportsLocal && shows("owner")))) ||
+              (foreign && heldByForeign))
+          const keys = (yield* shown(of, ...hidden)).sort()
+          expect({ hidden, keys }).toEqual({
+            hidden,
+            keys: [
+              ...(budi ? ["BUDI"] : []),
+              ...(bumi ? ["BUMI"] : []),
+              ...(foreign ? ["FOREIGN"] : []),
+              ...(local ? ["LOCAL"] : []),
+            ],
+          })
+        }
+      })
+  )
+
+  it.effect("have an entry where a holder's mark is all there is", () =>
+    Effect.gen(function* () {
+      const of = read({ ...OWNED, owners: [owner("LOCAL")] })
+      expect(yield* legend(of)).toContain("Ultimate beneficial owner")
+      expect(yield* shown(of, "owner")).toEqual(yield* shown(of))
+      // And none where there is nothing.
+      expect(yield* legend(read({ ...OWNED, owners: [] }))).not.toContain(
+        "Ultimate beneficial owner"
+      )
+    })
+  )
+
+  it.effect("take a holder focus's mark, and the stocks that report it", () =>
+    Effect.gen(function* () {
+      const of = read({
+        ...HOLDER,
+        reported: [reports("TRUE", "DJONI"), reports("BUMI", "DJONI")],
+      })
+      expect(yield* legend(of)).toContain("Ultimate beneficial owner")
+      expect((yield* marks(of)).marked).toContain("holder:DJONI")
+      expect(yield* shown(of)).toContain("BUMI")
+      expect(yield* marks(of, "owner")).toEqual({ marked: [], links: 0 })
+      const keys = yield* shown(of, "owner")
+      expect(keys).toContain("TRUE")
+      expect(keys).not.toContain("BUMI")
+    })
+  )
+
+  it.effect("are all shown around one who holds nothing", () =>
+    Effect.gen(function* () {
+      const of = read({
+        focus: { kind: "holder", key: HolderKey.make("BUDI"), name: "Budi" },
+        reported: [reports("TRUE", "BUDI"), reports("BUMI", "BUDI")],
+      })
+      expect(yield* legend(of)).toEqual(["Stock"])
+      expect(yield* shown(of, "owner")).toEqual(["TRUE", "BUMI"])
+      expect(yield* marks(of, "owner")).toEqual(yield* marks(of))
     })
   )
 })

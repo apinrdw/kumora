@@ -13,7 +13,7 @@
 // `<path>` the attachment's path on IDX's site without its leading slash.
 // Nothing under disclosures/ is ever overwritten or deleted.
 import { WibDate } from "@workspace/relay"
-import { Effect, Schema } from "effect"
+import { DateTime, Effect, Option, Schema } from "effect"
 
 // The language of a disclosure version, as IDX's `lang` parameter takes it.
 export const DisclosureLanguage = Schema.Literals(["id", "en"])
@@ -39,6 +39,16 @@ export const DisclosureKey = Schema.String.check(
   Schema.makeFilter((key) => Schema.is(WibDate)(publishDateOf(key)))
 ).pipe(Schema.brand("DisclosureKey"))
 export type DisclosureKey = typeof DisclosureKey.Type
+
+// When a disclosure was published, by its key's first 14 digits, in WIB.
+export const publishedAt = Effect.fnUntraced(function* (key: DisclosureKey) {
+  const [, year, month, day, hour, minute, second] =
+    /^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)/.exec(key) ?? []
+  return Option.map(
+    DateTime.make(`${year}-${month}-${day}T${hour}:${minute}:${second}+07:00`),
+    DateTime.formatIso
+  )
+})
 
 // The disclosure key of a version IDX lists in `language`; undefined when
 // its `Id2` doesn't end in that language's suffix or has no publish time

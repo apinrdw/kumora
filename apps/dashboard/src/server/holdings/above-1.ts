@@ -29,7 +29,7 @@ import {
 
 // Bumped whenever parsing changes what it stores, the holder key included:
 // the above-1% parse run then parses every month again.
-export const ABOVE_1_PARSER_VERSION = 1
+export const ABOVE_1_PARSER_VERSION = 2
 
 class Above1Unreadable extends Schema.TaggedError<Above1Unreadable>()(
   "Above1Unreadable",

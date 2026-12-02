@@ -2,7 +2,7 @@
 // so a test can tell a rewrite from an untouched object. `failPut`, when
 // set, fails the next `put` of a key it matches, once, as a transient R2
 // error; `refusePut` refuses every put of a key it matches, as long as it is
-// set. `listed` logs every key a listing returned, `gets` every key read.
+// set, and `failGet` every `get`. `listed` logs every key a listing returned, `gets` every key read.
 import { Clock, Effect, Layer, Stream } from "effect"
 
 import {
@@ -29,6 +29,7 @@ export interface MemoryBucket {
   readonly listed: Array<string>
   readonly gets: Array<string>
   failPut: ((key: string) => boolean) | undefined
+  failGet: ((key: string) => boolean) | undefined
   refusePut: ((key: string) => boolean) | undefined
   readonly layer: Layer.Layer<ArchiveBucket>
 }
@@ -72,6 +73,7 @@ export const memoryBucket = (): MemoryBucket => {
     listed,
     gets,
     failPut: undefined,
+    failGet: undefined,
     refusePut: undefined,
     layer: Layer.succeed(
       ArchiveBucket,
@@ -101,15 +103,25 @@ export const memoryBucket = (): MemoryBucket => {
             return object === undefined ? undefined : sizeOf(object)
           }),
         get: (key) =>
-          Effect.map(Clock.currentTimeMillis, (now) => {
+          Effect.flatMap(Clock.currentTimeMillis, (now) => {
             gets.push(key)
+            if (bucket.failGet?.(key) === true)
+              return Effect.fail(
+                new BucketError({
+                  operation: "get",
+                  key,
+                  cause: new Error("R2 is unavailable"),
+                })
+              )
             const object = objects.get(key)
-            return object === undefined
-              ? undefined
-              : {
-                  body: object.body,
-                  uploaded: new Date(object.uploaded ?? now),
-                }
+            return Effect.succeed(
+              object === undefined
+                ? undefined
+                : {
+                    body: object.body,
+                    uploaded: new Date(object.uploaded ?? now),
+                  }
+            )
           }),
         getBytes: (key) =>
           Effect.sync(() => {

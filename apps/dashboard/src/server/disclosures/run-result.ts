@@ -70,6 +70,13 @@ export const DisclosureRunResult = Schema.Struct({
   // The older days it couldn't list, at most MAX_BACKFILL_DAYS, newest
   // first; none is among backfillDays.
   unlistedDays: Schema.Array(UnlistedDay),
+  // Versions stored without their fields that its `fields` step filled, those
+  // whose fields can't be read included. Records before the step lack it.
+  // Decision: a change to a run's result keeps old records decoding
+  // (apps/dashboard/docs/adr/0052-old-run-records-still-decode.md)
+  fieldsFilled: Schema.Number.pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(0))
+  ),
   // Disclosure versions the archive didn't hold, stored.
   versionsAdded: Schema.Number,
   // Listing entries it skipped: a reply with no disclosure key, or an
@@ -141,6 +148,7 @@ export const runningDisclosureResult = Effect.fnUntraced(function* (
     days: [],
     backfillDays: [],
     unlistedDays: [],
+    fieldsFilled: 0,
     versionsAdded: 0,
     entriesSkipped: 0,
     skipped: [],

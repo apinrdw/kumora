@@ -26,7 +26,7 @@ export interface Reply {
 }
 
 interface FakeFile {
-  readonly body: string
+  readonly body: string | Uint8Array<ArrayBuffer>
   // Answered instead of the file, when set.
   readonly status?: number
 }
@@ -50,6 +50,8 @@ export interface Published {
   readonly number: string
   readonly files: ReadonlyArray<string>
   readonly title?: string
+  // IDX's Kode_Emiten, padded with spaces as it lists them; BBCA when unset.
+  readonly stock?: string
 }
 
 export const pathOf = (file: string) => `${STATIC}/${file}`
@@ -77,7 +79,8 @@ export const replyOf = (
         published.title ??
         (language === "id" ? "Laporan Bulanan" : "Monthly Report"),
       JenisPengumuman: "STOCK",
-      Kode_Emiten: "BBCA      ",
+      Kode_Emiten: (published.stock ?? "BBCA").padEnd(100),
+      Form_Id: "10000",
       CreatedDate: at,
     },
     attachments: published.files.map((file, index) => ({

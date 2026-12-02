@@ -793,7 +793,9 @@ test.describe.serial("an admin's report kinds and parse runs", () => {
     await expect(grid(ABOVE_5).getByRole("button").first()).toBeFocused()
     await grid(CLASSIFICATION).getByRole("button").last().focus()
     await page.keyboard.press("Tab")
-    await expect(log.getByRole("button", { name: "All" })).toBeFocused()
+    await expect(
+      log.getByRole("button", { name: "All", exact: true })
+    ).toBeFocused()
   })
 
   test("a 5120 px window keeps what is open when it narrows to one column", async ({

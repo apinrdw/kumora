@@ -1565,7 +1565,7 @@ describe("Holder map, no focus", () => {
       const list = yield* holderMapSearchList(undefined).pipe(
         Effect.provide((yield* parsed).holdings.layer)
       )
-      assert.hasAllKeys(list, ["stocks", "holders"])
+      assert.hasAllKeys(list, ["stocks", "holders", "owners"])
     })
   )
 })

@@ -56,7 +56,8 @@ export type RecordedSectorRun =
 const isSector = Schema.is(Sector)
 const isStockCode = Schema.is(StockCode)
 
-const fetchProfiles = Effect.gen(function* () {
+// Every company profile IDX lists, unchecked against MAX_PROFILES.
+export const fetchProfiles = Effect.gen(function* () {
   const client = HttpClient.filterStatusOk(yield* HttpClient.HttpClient)
   return yield* client.get(PROFILES_URL).pipe(
     Effect.flatMap((response) =>

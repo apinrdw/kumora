@@ -11,20 +11,24 @@ export interface StartedRun<Job extends string> {
 export function StartedRunLine<Job extends string, Missed extends string>({
   started,
   names,
-  missed,
+  attention,
   runs,
 }: {
   started: StartedRun<Job> | undefined
   names: Readonly<Record<Job, string>>
-  // The jobs whose missed run has an item, some of which the page may not
-  // start there.
-  missed: ReadonlyArray<Job | Missed>
+  // The page's items, some of whose missed runs it may not start there.
+  attention: ReadonlyArray<{
+    readonly _tag: string
+    readonly job?: Job | Missed
+  }>
   // The day log's, which say when the run has ended, as RunEnds announces.
   runs: ReadonlyArray<StartedRun<Job> & { readonly outcome: RunOutcome }>
 }) {
   const says =
     started !== undefined &&
-    !missed.includes(started.job) &&
+    !attention.some(
+      ({ _tag, job }) => _tag === "MissedRun" && job === started.job
+    ) &&
     !runs.some(
       ({ job, id, outcome }) =>
         job === started.job && id === started.id && outcome !== "running"

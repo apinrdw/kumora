@@ -1,6 +1,7 @@
 // The disclosure archive's problems, worded: ATTENTION has, of each kind of
 // DisclosureAttention (server/disclosures/disclosure-status.ts), its item, its
 // clause of the status's sentence and what else the page asks of it.
+import { IconFileAnalytics } from "@tabler/icons-react"
 import { Effect } from "effect"
 import type { ReactNode } from "react"
 
@@ -12,8 +13,13 @@ import {
 import { NoteItem } from "@/components/admin/archive/notes"
 import { RowRunAction } from "@/components/admin/archive/row-action"
 import { disclosureDayName } from "@/lib/disclosure-days"
+import {
+  REGISTER_REPORT_JOB,
+  REGISTER_REPORT_RUN_NAME,
+} from "@/lib/disclosure-run-log"
 import { count, dateTime } from "@/lib/format"
 import { runDisclosuresNowFn } from "@/server/admin/disclosures.functions"
+import { parseRegisterReportsNowFn } from "@/server/admin/register-reports.functions"
 import { RECENT_DAYS } from "@/server/disclosures/disclosure-day"
 import type {
   DisclosureAttention,
@@ -21,6 +27,7 @@ import type {
 } from "@/server/disclosures/disclosure-status"
 
 import { AttachmentLink, RetryButton } from "./attachment"
+import { MORE_WAIT, ReportsNotParsed } from "./register-report-notes"
 import { type AttachmentRetry, rowKey } from "./use-attachment-retry"
 
 type Tag = DisclosureAttention["_tag"]
@@ -269,6 +276,68 @@ function SkippedEntriesItem({
   )
 }
 
+function ParseNow({ inProgress }: { inProgress: boolean }) {
+  return (
+    <RowRunAction
+      label="Parse now"
+      job={REGISTER_REPORT_JOB}
+      icon={IconFileAnalytics}
+      inProgress={inProgress}
+      start={parseRegisterReportsNowFn}
+      outlined
+    />
+  )
+}
+
+const notParsed = (reportsFailed: number) =>
+  count(
+    reportsFailed,
+    "register report could not be parsed",
+    "register reports could not be parsed"
+  )
+
+const FAILED_REPORTS =
+  "A failed register report keeps its earlier rows. One that was read is read again only by a new parser version; one the run couldn't reach waits for the next."
+
+function RegisterReportsItem({ run, rerunning }: Of<"RegisterReports">) {
+  const { outcome, startedAt, reportsFailed, more, error } = run
+  const failed = outcome === "failed"
+  const said = Effect.runSync(notParsed(reportsFailed))
+  return (
+    <AttentionItem
+      failed={failed}
+      title={failed ? "The register-report parse run failed" : said}
+      meta={`${REGISTER_REPORT_RUN_NAME}, ${Effect.runSync(dateTime(startedAt))}. ${
+        failed ? "The next run will try again." : FAILED_REPORTS
+      }`}
+      action={<ParseNow inProgress={rerunning} />}
+    >
+      {failed && <AttentionError>{error ?? NO_ERROR}</AttentionError>}
+      {failed && reportsFailed > 0 && (
+        <p className="text-secondary-text mt-2 text-[13px] leading-5">
+          {said}. {FAILED_REPORTS}
+        </p>
+      )}
+      <ReportsNotParsed {...run} />
+      {more && (
+        <p className="text-secondary-text mt-2 text-[13px] leading-5">
+          {MORE_WAIT}
+        </p>
+      )}
+    </AttentionItem>
+  )
+}
+
+function MissedParseItem({ at, next }: Of<"MissedParse">) {
+  return (
+    <AttentionItem
+      title="The scheduled register-report parse run didn't start"
+      meta={`Due ${Effect.runSync(dateTime(at))}, and none since. The next is due ${Effect.runSync(dateTime(next))}.`}
+      action={<ParseNow inProgress={false} />}
+    />
+  )
+}
+
 const unreadClause = Effect.fnUntraced(function* (since: string | null) {
   return since === null
     ? `no run has read IDX's lists in the last ${RECENT_DAYS} days`
@@ -378,6 +447,24 @@ const ATTENTION: { readonly [T in Tag]: Kind<T> } = {
           (entries) => `the last run skipped ${entries}`
         )
       ),
+  },
+  RegisterReports: {
+    nameOf: () => ONLY,
+    runNow: false,
+    item: (attention) => <RegisterReportsItem {...attention} />,
+    clauses: (all) =>
+      Effect.forEach(all, ({ run }) =>
+        run.outcome === "failed"
+          ? Effect.succeed("the register-report parse run failed")
+          : notParsed(run.reportsFailed)
+      ),
+  },
+  MissedParse: {
+    nameOf: () => ONLY,
+    runNow: false,
+    item: (attention) => <MissedParseItem {...attention} />,
+    clauses: () =>
+      Effect.succeed(["the scheduled register-report parse run didn't start"]),
   },
 }
 

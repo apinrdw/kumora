@@ -1,6 +1,6 @@
 // The Holder map's side panel (spec apinrdw/kumora#733, apinrdw/kumora#790,
-// "Side panel"): the focus's two bands, each with its holder moves, its hop
-// beyond, the custodians drawn, a custodian focus's book, and its Off list: a
+// "Side panel"): the focus's two bands, each with its holder moves, a stock's
+// ultimate beneficial owners, its hop beyond, the custodians drawn, a custodian focus's book, and its Off list: a
 // row of every node the map draws but the focus.
 import { Link } from "@tanstack/react-router"
 import {
@@ -27,24 +27,53 @@ import type { CustodianBook, FocusView, MapHolder } from "@/lib/holder-map"
 import type { MapCustodian } from "@/lib/holder-map-graph"
 import { nodeId } from "@/lib/holder-map-ids"
 import { dayDateLabel } from "@/lib/stock-page-display"
+import { isOneWord } from "@/domain/holdings"
 import type { HolderMapOffList } from "@/server/holdings/holder-map-schema"
 
 import { Band, BandTiles, periodLabel } from "./ladder"
 import { ShownMoveCell } from "./move-chip"
+import { Owners } from "./owners"
 import { usePanelPointing, usePoints } from "./pointing"
 import { RefocusLink } from "./refocus-link"
+import { Reported } from "./reported"
+
+// A holder focus, an ultimate beneficial owner's, or both's.
+const holderLabel = (focus: FocusView & { readonly kind: "holder" }) =>
+  Effect.succeed(
+    focus.graph.nodes.some(({ focus: head, ownerOnly }) => head && ownerOnly)
+      ? `Ultimate beneficial owner${focus.of === undefined ? "" : ` of ${focus.of}`}`
+      : focus.reported.length > 0
+        ? "Holder · ultimate beneficial owner"
+        : "Holder"
+  )
 
 // What a focus's heading says it is.
 const kindLabel = (focus: FocusView) =>
-  Effect.succeed(
-    focus.kind === "stock"
-      ? focus.issuerName
-      : focus.kind === "holder"
-        ? "Holder"
-        : focus.broker === undefined
-          ? "Custodian"
-          : `Custodian · ${focus.broker}`
-  )
+  focus.kind === "holder"
+    ? holderLabel(focus)
+    : Effect.succeed(
+        focus.kind === "stock"
+          ? focus.issuerName
+          : focus.broker === undefined
+            ? "Custodian"
+            : `Custodian · ${focus.broker}`
+      )
+
+// What the register reports say of a holder focus that nothing lists.
+//
+// Decision: a one-word ultimate beneficial owner is matched within its stock
+// (apps/dashboard/docs/adr/0161-a-one-word-ultimate-beneficial-owner-is-matched-within-its-stock.md)
+const unreportedText = Effect.fnUntraced(function* ({
+  key,
+  of,
+  title,
+}: FocusView & { readonly kind: "holder" }) {
+  if (of !== undefined)
+    return `${of}'s newest register report by then doesn't name it as an ultimate beneficial owner. Search another stock or holder.`
+  return (yield* isOneWord(key))
+    ? `a register report's one-word name is matched within its own stock alone. Search for ${title} to find each stock whose report names one.`
+    : "no stock's newest register report by then names it as an ultimate beneficial owner. Search another stock or holder."
+})
 
 // A focus with nothing to draw: a stock with no holders, a holder with no
 // stocks, a custodian holding for no one.
@@ -58,11 +87,89 @@ const emptyText = Effect.fnUntraced(function* (
       title: `Nothing held through ${focus.title}${on}`,
       description: `No securities account on the day's above-5% report is at ${focus.title}. Search a stock or holder, or pick another day.`,
     }
-  return {
-    title: `${focus.kind === "stock" ? "No holders of" : "No stocks held by"} ${focus.title}${on}`,
-    description: `Neither the day's above-5% report nor the month's above-1% report lists ${focus.title}. ${focus.kind === "stock" ? "Check the code, or search another stock." : "Search another stock or holder."}`,
-  }
+  const missing = `Neither the day's above-5% report nor the month's above-1% report lists ${focus.title}`
+  return focus.kind === "stock"
+    ? {
+        title: `No holders of ${focus.title}${on}`,
+        description: `${missing}. Check the code, or search another stock.`,
+      }
+    : {
+        title: `No stocks held by ${focus.title}${on}`,
+        description: `${missing}, and ${yield* unreportedText(focus)}`,
+      }
 })
+
+// The focus has nothing of a band, but what a register report says of it.
+const isReported = (focus: FocusView) =>
+  Effect.succeed(
+    focus.kind === "stock"
+      ? focus.owners !== undefined
+      : focus.reported.length > 0
+  )
+
+function Nothing({
+  focus,
+  day,
+}: {
+  focus: FocusView
+  day: WibDate | undefined
+}) {
+  // The rest of the panel says what it has: an owner's stocks, or a stock's
+  // owners.
+  if (Effect.runSync(isReported(focus)))
+    return (
+      <p className="text-[13px] text-muted-foreground">
+        {`No ${focus.kind === "stock" ? "holder" : "stock held"} at 1% or more${day === undefined ? "" : ` on ${Effect.runSync(dayDateLabel(day))}`}.`}
+      </p>
+    )
+  const { title, description } = Effect.runSync(emptyText(focus, day))
+  return (
+    <KEmptyState bare kind="no-data" title={title} description={description} />
+  )
+}
+
+// Hides the ultimate beneficial owners on the map alone, where it has some to
+// hide.
+function OwnersToggle({
+  focus,
+  shown,
+  onShown,
+}: {
+  focus: FocusView
+  shown: boolean
+  onShown: (shown: boolean) => void
+}) {
+  if (!focus.legend.some(({ key }) => key === "owner")) return null
+  return (
+    <KChip selected={shown} onSelectedChange={(next) => onShown(next)}>
+      Show on map
+      <span className="sr-only">: ultimate beneficial owners</span>
+    </KChip>
+  )
+}
+
+// What the focus is, and a stock's own page.
+function Heading({ focus }: { focus: FocusView }) {
+  return (
+    <div className="flex flex-wrap items-baseline justify-between gap-2">
+      <h2 id="holder-map-focus" className="text-[17px] font-semibold">
+        {focus.title}{" "}
+        <span className="font-medium text-muted-foreground">
+          {Effect.runSync(kindLabel(focus))}
+        </span>
+      </h2>
+      {focus.kind === "stock" && (
+        <Link
+          to="/stocks/$code"
+          params={{ code: focus.code }}
+          className={cn("text-info text-[13px]", kFocus)}
+        >
+          Open stock page
+        </Link>
+      )}
+    </div>
+  )
+}
 
 // The focus's side panel, which scrolls on its own beside the map; on a phone,
 // under it, the `md:` line being `PHONE`'s (phone.ts).
@@ -74,6 +181,8 @@ export function Panel({
   beside,
   showOffList,
   onShowOffList,
+  showOwners,
+  onShowOwners,
 }: {
   // Its focus's, by which the router restores its scroll.
   id: string
@@ -84,6 +193,8 @@ export function Panel({
   beside: boolean
   showOffList: boolean
   onShowOffList: (shown: boolean) => void
+  showOwners: boolean
+  onShowOwners: (shown: boolean) => void
 }) {
   const [tooltip] = useState(() => createTooltipController<string>())
   const pointing = usePanelPointing(tooltip)
@@ -91,11 +202,13 @@ export function Panel({
     () => new Map(focus.graph.nodes.map((node) => [node.id, node])),
     [focus]
   )
+  const ownersToggle = (
+    <OwnersToggle focus={focus} shown={showOwners} onShown={onShowOwners} />
+  )
   const empty =
     focus.kind === "custodian"
       ? focus.book.holders.length === 0
       : focus.bands.every(({ holders }) => holders.length === 0)
-  const nothing = Effect.runSync(emptyText(focus, day))
   return (
     <section
       aria-labelledby="holder-map-focus"
@@ -108,35 +221,14 @@ export function Panel({
           : cn(kCard, "w-full")
       )}
     >
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 id="holder-map-focus" className="text-[17px] font-semibold">
-          {focus.title}{" "}
-          <span className="font-medium text-muted-foreground">
-            {Effect.runSync(kindLabel(focus))}
-          </span>
-        </h2>
-        {focus.kind === "stock" && (
-          <Link
-            to="/stocks/$code"
-            params={{ code: focus.code }}
-            className={cn("text-info text-[13px]", kFocus)}
-          >
-            Open stock page
-          </Link>
-        )}
-      </div>
+      <Heading focus={focus} />
       {day !== undefined && month === undefined && (
         <p role="note" className="text-[13px] text-muted-foreground">
           {`No above-1% report is parsed on or before ${Effect.runSync(dayDateLabel(day))}, so the map shows the 5% band only.`}
         </p>
       )}
       {empty ? (
-        <KEmptyState
-          bare
-          kind="no-data"
-          title={nothing.title}
-          description={nothing.description}
-        />
+        <Nothing focus={focus} day={day} />
       ) : (
         <>
           {focus.kind !== "custodian" && (
@@ -159,10 +251,23 @@ export function Panel({
                   nodes={nodes}
                 />
               ))}
-              <Beyond holdings={focus.beyond} focus={focus.kind} />
             </>
           )}
           {focus.kind === "custodian" && <Book book={focus.book} />}
+        </>
+      )}
+      <Owners
+        section={focus.owners}
+        notes={focus.ownerNotes}
+        nodes={nodes}
+        toggle={ownersToggle}
+      />
+      <Reported focus={focus} nodes={nodes} toggle={ownersToggle} />
+      {!empty && (
+        <>
+          {focus.kind !== "custodian" && (
+            <Beyond holdings={focus.beyond} focus={focus.kind} />
+          )}
           <Custodians custodians={focus.custodians} focus={focus.kind} />
         </>
       )}

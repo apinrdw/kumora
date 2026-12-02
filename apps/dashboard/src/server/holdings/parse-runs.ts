@@ -38,7 +38,7 @@ import {
 } from "../archive/runs.ts"
 import { writeRunRow } from "../archive/run-rows.ts"
 import type { NewestVersion } from "../archive/report-index.ts"
-import { ArchiveWorkflow } from "../archive/workflow.ts"
+import { type ArchiveWorkflow, onWorkflow } from "../archive/workflow.ts"
 import type { HoldingsDb } from "./db.ts"
 import { parseCoverageCells } from "./parse-coverage.ts"
 import {
@@ -108,12 +108,7 @@ export const parseRunsOf = <Self>(kind: {
     running: runningParseResult,
   } satisfies ArchiveSource<ParseTrigger, ParseRunSummary, ParseRunResult>
 
-  const onWorkflow = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    Effect.provideServiceEffect(
-      effect,
-      ArchiveWorkflow,
-      Effect.service(kind.workflow)
-    )
+  const onOwnWorkflow = onWorkflow(kind.workflow)
 
   const finishedResult = Effect.fnUntraced(function* (run: ParseRun) {
     return {
@@ -195,14 +190,14 @@ export const parseRunsOf = <Self>(kind: {
     // The last run and the last finished one, for the admin page.
     lastRuns: {
       ...lastRuns,
-      read: (rows: ReadonlyArray<Rows>) => onWorkflow(lastRuns.read(rows)),
+      read: (rows: ReadonlyArray<Rows>) => onOwnWorkflow(lastRuns.read(rows)),
     },
     // The runs started in the 30 days to `now`, newest first.
     recent: (now: DateTime.Utc) => {
       const recent = recentRunsRead(source, now)
       return {
         ...recent,
-        read: (rows: ReadonlyArray<Rows>) => onWorkflow(recent.read(rows)),
+        read: (rows: ReadonlyArray<Rows>) => onOwnWorkflow(recent.read(rows)),
       }
     },
     // The run with `id`, for the day log to open: undefined without one.
@@ -210,15 +205,15 @@ export const parseRunsOf = <Self>(kind: {
       const one = runRead(source, id)
       return {
         ...one,
-        read: (rows: ReadonlyArray<Rows>) => onWorkflow(one.read(rows)),
+        read: (rows: ReadonlyArray<Rows>) => onOwnWorkflow(one.read(rows)),
       }
     },
     start: (id: RunId, trigger: ParseTrigger) =>
-      onWorkflow(startRunOf(source, id, trigger)),
+      onOwnWorkflow(startRunOf(source, id, trigger)),
     // What each cron firing runs: one run a day, named after its scheduled
     // date (UTC), unless a run is still in progress.
     scheduled: (scheduledTime: number) =>
-      onWorkflow(scheduledRun(source, scheduledTime)),
+      onOwnWorkflow(scheduledRun(source, scheduledTime)),
   }
 }
 

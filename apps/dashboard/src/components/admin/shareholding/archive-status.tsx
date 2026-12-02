@@ -16,9 +16,11 @@ const LIST = new Intl.ListFormat("en", { type: "conjunction" })
 type Waiting = ArchiveStatus["waiting"]
 
 const inProgressLine = Effect.fnUntraced(function* ({ inProgress }: Waiting) {
-  const runs = inProgress.map((job) =>
-    job === "archive" ? "an archive run" : `a parse run of ${KIND_LABEL[job]}`
-  )
+  const runs = inProgress.map((job) => {
+    if (job === "archive") return "an archive run"
+    if (job === "profile-snapshot") return "a profile snapshot run"
+    return `a parse run of ${KIND_LABEL[job]}`
+  })
   if (runs.length === 0) return []
   const listed = LIST.format(runs)
   return [

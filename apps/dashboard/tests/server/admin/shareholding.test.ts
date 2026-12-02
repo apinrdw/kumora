@@ -9,6 +9,7 @@ import {
   WorkerEnv,
 } from "@workspace/server"
 import type { StageKind } from "@workspace/deploy"
+import { StockCode } from "@workspace/relay"
 import { Effect, Layer, Logger, References } from "effect"
 import { TestClock } from "effect/testing"
 
@@ -28,6 +29,8 @@ import { RunId } from "@/server/archive/run"
 import { ArchiveWorkflow } from "@/server/archive/workflow"
 import type { Statement } from "@/server/d1"
 import type { ParseRunResult } from "@/server/holdings/parse-run-result"
+import type { ProfileSnapshotResult } from "@/server/profile-snapshots/run-result"
+import { ProfileSnapshotWorkflow } from "@/server/profile-snapshots/runs"
 import { Above1ParseWorkflow } from "@/server/shareholding/above-1-parse"
 import { Above5ParseWorkflow } from "@/server/shareholding/above-5-parse"
 import { ClassificationParseWorkflow } from "@/server/shareholding/classification-parse"
@@ -58,6 +61,7 @@ import {
 import { type MemoryBucket, memoryBucket } from "../archive/memory-bucket.ts"
 import {
   latestRunId,
+  PROFILE_SNAPSHOT,
   SHAREHOLDING_ARCHIVE,
   seedRun,
   shareholdingParse,
@@ -132,6 +136,7 @@ const archive = (stageKind: StageKind = "preview") => {
   const investorTypeWorkflow = fakeWorkflow()
   const above1Workflow = fakeWorkflow()
   const above5Workflow = fakeWorkflow()
+  const profileSnapshotWorkflow = fakeWorkflow()
   const holdings = memoryHoldingsDb()
   return {
     ...auth,
@@ -143,6 +148,7 @@ const archive = (stageKind: StageKind = "preview") => {
     investorTypeWorkflow,
     above1Workflow,
     above5Workflow,
+    profileSnapshotWorkflow,
     // The report index gains what the bucket holds, as the next archive
     // run's `plan` would index it.
     indexed: Effect.gen(function* () {
@@ -172,7 +178,11 @@ const archive = (stageKind: StageKind = "preview") => {
       ),
       Layer.effect(Above5ParseWorkflow, Effect.service(ArchiveWorkflow)).pipe(
         Layer.provide(above5Workflow.layer)
-      )
+      ),
+      Layer.effect(
+        ProfileSnapshotWorkflow,
+        Effect.service(ArchiveWorkflow)
+      ).pipe(Layer.provide(profileSnapshotWorkflow.layer))
     ),
   }
 }
@@ -246,6 +256,7 @@ describe("the shareholding archive page", () => {
         const page = yield* shareholdingArchivePage(headers(cookie))
         assert.deepStrictEqual(page.scheduledRuns, [])
         assert.isNull(page.status.schedule)
+        assert.isNull(page.nextProfileSnapshotRun)
         assert.deepStrictEqual(page.status.attention, [])
       }).pipe(Effect.provide(layer))
     })
@@ -273,6 +284,11 @@ describe("the shareholding archive page", () => {
         assert.deepStrictEqual(page.status.schedule, {
           nextParseRun: "2026-11-14T14:00:00.000Z",
         })
+        // Saturday 01:05 WIB, a week on.
+        assert.strictEqual(
+          page.nextProfileSnapshotRun,
+          "2026-11-20T18:05:00.000Z"
+        )
         // The archive run started at its time, and nothing else ever ran.
         assert.deepStrictEqual(
           page.status.attention.map((each) => "job" in each && each.job),
@@ -281,6 +297,7 @@ describe("the shareholding archive page", () => {
             "above-1",
             "investor-type",
             "investor-classification",
+            "profile-snapshot",
             "sectors",
           ]
         )
@@ -424,6 +441,7 @@ describe("the shareholding archive page", () => {
       assert.isUndefined(page.lastInvestorTypeParseRun)
       assert.isUndefined(page.lastAbove1ParseRun)
       assert.isUndefined(page.lastAbove5ParseRun)
+      assert.isUndefined(page.lastProfileSnapshotRun)
       assert.deepStrictEqual(page.loggedRuns, [])
       assert.strictEqual(page.totals.reports, 0)
     }).pipe(Effect.provide(layer))
@@ -622,6 +640,20 @@ const finishedParse = (failedOn: string): ParseRunResult => ({
   error: null,
 })
 
+const finishedSnapshot: ProfileSnapshotResult = {
+  id: RunId.make("cron-2026-11-13"),
+  trigger: "cron",
+  startedAt: "2026-11-13T18:05:00.000Z",
+  finishedAt: "2026-11-13T18:22:30.000Z",
+  outcome: "complete",
+  companies: 950,
+  changed: 12,
+  unchanged: 938,
+  failures: [],
+  kept: [],
+  error: null,
+}
+
 describe("the shareholding archive page's ArchiveDb reads", () => {
   it.effect(
     "reads the runs, parse runs, totals and parse coverage in one ArchiveDb batch a load",
@@ -637,6 +669,7 @@ describe("the shareholding archive page's ArchiveDb reads", () => {
         investorTypeWorkflow,
         above1Workflow,
         above5Workflow,
+        profileSnapshotWorkflow,
       } = archive()
       const classification = finishedParse("2026-10-31")
       const investorType = finishedParse("2026-09-30")
@@ -650,6 +683,7 @@ describe("the shareholding archive page's ArchiveDb reads", () => {
         ["above-5", above5],
       ] as const)
         seedRun(db, shareholdingParse(kind), run, { latest: true })
+      seedRun(db, PROFILE_SNAPSHOT, finishedSnapshot, { latest: true })
       return Effect.gen(function* () {
         yield* storeReport(
           bucket,
@@ -673,13 +707,14 @@ describe("the shareholding archive page's ArchiveDb reads", () => {
         assert.strictEqual(db.batches - before, 1)
         // Only a row that says running needs its Workflow instance's status.
         assert.deepStrictEqual(workflow.statusReads, [RUNNING.id, RUNNING.id])
-        for (const parse of [
+        for (const finished of [
           classificationWorkflow,
           investorTypeWorkflow,
           above1Workflow,
           above5Workflow,
+          profileSnapshotWorkflow,
         ])
-          assert.deepStrictEqual(parse.statusReads, [])
+          assert.deepStrictEqual(finished.statusReads, [])
         assert.strictEqual(page.lastRun?.result.id, RUNNING.id)
         assert.deepStrictEqual(
           page.loggedRuns.map(({ kind, id }) => [kind, id]),
@@ -689,6 +724,7 @@ describe("the shareholding archive page's ArchiveDb reads", () => {
             ["parse-above-1", above1.id],
             ["parse-above-5", above5.id],
             ["archive", RUNNING.id],
+            ["profile-snapshot", finishedSnapshot.id],
           ]
         )
         assert.deepStrictEqual(
@@ -701,6 +737,10 @@ describe("the shareholding archive page's ArchiveDb reads", () => {
         )
         assert.deepStrictEqual(page.lastAbove1ParseRun?.result, above1)
         assert.deepStrictEqual(page.lastAbove5ParseRun?.result, above5)
+        assert.deepStrictEqual(
+          page.lastProfileSnapshotRun?.result,
+          finishedSnapshot
+        )
         assert.strictEqual(page.totals.reports, 2)
         assert.deepInclude(page.classificationParseCoverage[0]?.months[9], {
           state: "failed",
@@ -943,11 +983,13 @@ describe("the shareholding archive page's ArchiveDb reads", () => {
           "recentInvestorTypeParseRuns",
           "recentAbove1ParseRuns",
           "recentAbove5ParseRuns",
+          "recentProfileSnapshotRuns",
           "totals",
           "lastClassificationParseRun",
           "lastInvestorTypeParseRun",
           "lastAbove1ParseRun",
           "lastAbove5ParseRun",
+          "lastProfileSnapshotRun",
           "classificationParseCoverage",
           "investorTypeParseCoverage",
           "above1ParseCoverage",
@@ -1469,6 +1511,78 @@ describe("opening a run of the day log", () => {
           monthsParsed: index + 1,
         })
       }
+    }).pipe(Effect.provide(layer))
+  })
+
+  it.effect("gives a profile snapshot run, judged by its own Workflow", () => {
+    const { layer, mails, db, workflow, profileSnapshotWorkflow } = archive()
+    const partial: ProfileSnapshotResult = {
+      ...finishedSnapshot,
+      outcome: "partial",
+      failures: [{ code: StockCode.make("AADI"), message: "IDX answered 500" }],
+      kept: [{ code: StockCode.make("EMAS"), lists: ["directors"] }],
+    }
+    const running: ProfileSnapshotResult = {
+      ...finishedSnapshot,
+      id: RunId.make("cron-2026-11-14"),
+      startedAt: "2026-11-14T14:00:00.000Z",
+      finishedAt: null,
+      outcome: "running",
+    }
+    seedRun(db, PROFILE_SNAPSHOT, partial)
+    seedRun(db, PROFILE_SNAPSHOT, running, { latest: true })
+    runningInstance(profileSnapshotWorkflow, running.id)
+    return Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse("2026-11-14T15:00:00.000Z"))
+      const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+      const open = (id: RunId) =>
+        shareholdingRun(headers(cookie), { kind: "profile-snapshot", id })
+      assert.deepStrictEqual(yield* open(partial.id), {
+        kind: "profile-snapshot",
+        run: { result: partial, inProgress: false, workflowStatus: null },
+        now: "2026-11-14T15:00:00.000Z",
+      })
+      assert.deepInclude((yield* open(running.id)).run, {
+        inProgress: true,
+        workflowStatus: "running",
+      })
+      assert.strictEqual(
+        (yield* Effect.flip(open(RunId.make("cron-2026-11-07"))))._tag,
+        "NotFound"
+      )
+      const page = yield* shareholdingArchivePage(headers(cookie))
+      assert.deepStrictEqual(page.loggedRuns, [
+        {
+          kind: "profile-snapshot",
+          id: running.id,
+          trigger: "cron",
+          startedAt: running.startedAt,
+          finishedAt: null,
+          outcome: "running",
+          changed: 12,
+          failureCount: 0,
+          keptCount: 0,
+        },
+        {
+          kind: "profile-snapshot",
+          id: partial.id,
+          trigger: "cron",
+          startedAt: partial.startedAt,
+          finishedAt: partial.finishedAt,
+          outcome: "partial",
+          changed: 12,
+          failureCount: 1,
+          keptCount: 1,
+        },
+      ])
+      assert.isTrue(page.lastProfileSnapshotRun?.inProgress)
+      assert.deepStrictEqual(page.status.attention, [
+        { _tag: "ProfileSnapshot", run: partial, rerunning: true },
+      ])
+      assert.deepStrictEqual(page.status.waiting.inProgress, [
+        "profile-snapshot",
+      ])
+      assert.deepStrictEqual(workflow.statusReads, [])
     }).pipe(Effect.provide(layer))
   })
 

@@ -1,5 +1,5 @@
-// The shareholding archive's opened run: its record in full, an archive run's
-// or a parse run's.
+// The shareholding archive's opened run: its record in full, an archive run's,
+// a parse run's or a profile snapshot run's.
 import { loadServerFn } from "@workspace/server/loader"
 
 import { Detail } from "@/components/admin/archive/detail-list"
@@ -12,12 +12,15 @@ import {
 } from "@/components/admin/archive/run-details"
 import type { DayLogRun } from "@/lib/day-log"
 import { shareholdingRunFn } from "@/server/admin/shareholding.functions"
+import type { ProfileSnapshotResult } from "@/server/profile-snapshots/run-result"
 import { PARSED_UNIT, type ParsedKind } from "@/server/shareholding/kind"
 import {
   type OpenedRun as Opened,
   PARSED_KIND,
 } from "@/server/shareholding/logged-runs"
 import type { ArchiveRunResult } from "@/server/shareholding/run-result"
+
+import { CompaniesNotRead, ListsKept } from "./profile-snapshot-notes"
 
 const loadRun = ({ kind, id }: Pick<DayLogRun, "kind" | "id">) =>
   loadServerFn(() => shareholdingRunFn({ data: { kind, id } }))
@@ -72,6 +75,33 @@ function ArchiveCounts({ result }: { result: ArchiveRunResult }) {
   )
 }
 
+function ProfileSnapshotCounts({ result }: { result: ProfileSnapshotResult }) {
+  const { changed, unchanged, failures, kept } = result
+  return (
+    <>
+      <Detail label="Companies read">
+        <Data>{changed + unchanged}</Data>
+      </Detail>
+      <Detail label="Changed">
+        <Data>{changed}</Data>
+      </Detail>
+      <Detail label="Unchanged">
+        <Data>{unchanged}</Data>
+      </Detail>
+      <Detail label="Failed">
+        <Data>{failures.length}</Data>
+        <CompaniesNotRead failures={failures} />
+      </Detail>
+      <Detail label="Lists kept">
+        <Data>
+          {kept.reduce((lists, each) => lists + each.lists.length, 0)}
+        </Data>
+        <ListsKept kept={kept} />
+      </Detail>
+    </>
+  )
+}
+
 const PARSED_LABEL = {
   day: "Days parsed",
   month: "Months parsed",
@@ -83,6 +113,8 @@ function OpenedDetails({ opened }: { opened: Opened }) {
     <RunDetails run={run} now={now}>
       {opened.kind === "archive" ? (
         <ArchiveCounts result={opened.run.result} />
+      ) : opened.kind === "profile-snapshot" ? (
+        <ProfileSnapshotCounts result={opened.run.result} />
       ) : (
         <>
           <Detail label={PARSED_LABEL[PARSED_UNIT[PARSED_KIND[opened.kind]]]}>

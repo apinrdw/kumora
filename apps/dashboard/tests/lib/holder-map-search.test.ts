@@ -2,7 +2,7 @@ import { describe, expect, it } from "@effect/vitest"
 import { StockCode, WibDate } from "@workspace/relay"
 import { Effect } from "effect"
 
-import { CustodianId, HolderKey } from "@/domain/holdings"
+import { CustodianId, HolderKey, Month } from "@/domain/holdings"
 
 import { holderMapView } from "@/lib/holder-map"
 import {
@@ -75,6 +75,23 @@ describe("parseHolderMapSearch", () => {
     })
   )
 
+  it.effect("keeps the owners hidden, and drops any other value", () =>
+    Effect.gen(function* () {
+      expect(
+        (yield* parseHolderMapSearch({ stock: "TRUE", owners: "hide" })).owners
+      ).toBe("hide")
+      expect(
+        (yield* parseHolderMapSearch({ stock: "TRUE", owners: "show" })).owners
+      ).toBeUndefined()
+      expect(
+        (yield* refocused(
+          { stock: StockCode.make("TRUE"), owners: "hide" },
+          { holder: HolderKey.make("DJONI") }
+        )).owners
+      ).toBe("hide")
+    })
+  )
+
   it.effect("drops both foci when the URL names a stock and a holder", () =>
     Effect.gen(function* () {
       const search = yield* parseHolderMapSearch({
@@ -128,6 +145,24 @@ describe("parseHolderMapSearch", () => {
       })
   )
 
+  it.effect("keeps a one-word owner's stock, and drops any other", () =>
+    Effect.gen(function* () {
+      const search = yield* parseHolderMapSearch({ holder: "RUDY", of: "aadi" })
+      expect(search).toEqual({ holder: "RUDY", of: "AADI" })
+      expect(yield* queryOf(search)).toEqual({
+        focus: { kind: "holder", key: "RUDY", of: "AADI" },
+        day: undefined,
+      })
+      for (const raw of [
+        { holder: "MEITY SUBIANTO", of: "AADI" },
+        { stock: "TRUE", of: "AADI" },
+        { holder: "RUDY", stock: "TRUE", of: "AADI" },
+        { holder: "RUDY", of: "no such code!" },
+      ])
+        expect((yield* parseHolderMapSearch(raw)).of).toBeUndefined()
+    })
+  )
+
   it.effect("drops a blank or overlong holder key", () =>
     Effect.gen(function* () {
       for (const holder of ["  ", "X".repeat(257), 7])
@@ -157,6 +192,27 @@ describe("parseHolderMapSearch", () => {
 })
 
 describe("refocused", () => {
+  it.effect("clears a one-word owner's stock, and keeps the day", () =>
+    Effect.gen(function* () {
+      const from = {
+        holder: HolderKey.make("RUDY"),
+        of: StockCode.make("AADI"),
+        day: WibDate.make("2026-06-25"),
+      }
+      expect(
+        yield* queryOf(
+          yield* refocused(from, { holder: HolderKey.make("DJONI") })
+        )
+      ).toEqual({ focus: { kind: "holder", key: "DJONI" }, day: from.day })
+      expect(
+        yield* refocused(
+          { stock: StockCode.make("AADI"), day: from.day },
+          { holder: from.holder, of: from.of }
+        )
+      ).toEqual(from)
+    })
+  )
+
   it.effect("clears the stock when focusing a holder, keeping the day", () =>
     Effect.gen(function* () {
       const next = yield* refocused(
@@ -240,7 +296,25 @@ describe("resolvedHolder", () => {
         yield* resolvedHolder(asked, {
           focus: { kind: "holder", key: ALPHA, name: "ALPHA LIMITED" },
         })
-      ).toBe(ALPHA)
+      ).toEqual({ holder: ALPHA })
+    })
+  )
+
+  it.effect("drops the stock of a one-word owner that is its holder", () =>
+    Effect.gen(function* () {
+      const of = StockCode.make("TRUE")
+      const focus = { kind: "holder" as const, key: HolderKey.make("RUDY") }
+      const resolved = yield* resolvedHolder(
+        { focus: { ...focus, of }, day: undefined },
+        { focus: { ...focus, name: "RUDY" } }
+      )
+      expect(resolved).toStrictEqual({ holder: focus.key, of: undefined })
+      expect(
+        yield* resolvedHolder(
+          { focus: { ...focus, of }, day: undefined },
+          { focus: { ...focus, name: "Rudy", of } }
+        )
+      ).toBeUndefined()
     })
   )
 
@@ -277,14 +351,52 @@ describe("findFoci", () => {
         key: HolderKey.make("AGUNG INVESTINDO PERKASA"),
         name: "PT AGUNG PERKASA INVESTINDO",
       },
+      {
+        key: HolderKey.make("KWONG LOW TUCK"),
+        name: "LOW TUCK KWONG",
+        reportedAs: "Dato' DR. Low Tuck Kwong",
+      },
+    ],
+    owners: [
+      { key: HolderKey.make("MEITY SUBIANTO"), name: "Meity Subianto" },
+      {
+        key: HolderKey.make("RUDY"),
+        name: "Rudy",
+        of: StockCode.make("AADI"),
+      },
+      {
+        key: HolderKey.make("RUDY"),
+        name: "Rudy",
+        of: StockCode.make("TRUE"),
+      },
     ],
   }
   const found = (query: string, shown = 50) =>
     Effect.map(findFoci(list, query, shown), (foci) =>
       foci.map((focus) =>
-        focus.kind === "stock" ? focus.code : `holder ${focus.key}`
+        focus.kind === "stock"
+          ? focus.code
+          : focus.kind === "holder"
+            ? `${focus.reportedAs === undefined ? "holder" : "reported holder"} ${focus.key}`
+            : `owner ${focus.key}${focus.of === undefined ? "" : ` of ${focus.of}`}`
       )
     )
+
+  it.effect("finds ultimate beneficial owners by name, after holders", () =>
+    Effect.gen(function* () {
+      expect(yield* found("meity")).toEqual(["owner MEITY SUBIANTO"])
+      // A holder by the name it is reported under too, and as one match.
+      expect(yield* found("dato low")).toEqual([
+        "reported holder KWONG LOW TUCK",
+      ])
+      // Two stocks' owners of one word are two.
+      expect(yield* found("rudy")).toEqual([
+        "owner RUDY of AADI",
+        "owner RUDY of TRUE",
+      ])
+      expect(yield* found("rudy", 1)).toEqual(["owner RUDY of AADI"])
+    })
+  )
 
   it.effect("finds stocks by code first, then by name, then holders", () =>
     Effect.gen(function* () {
@@ -354,6 +466,12 @@ describe("pickOf", () => {
         },
       ],
       offListCut: false,
+      registerReport: undefined,
+      owners: [],
+      reported: [],
+      reportedCut: false,
+      undrawnRows: [],
+      unreadReport: undefined,
       mostHeld: [],
     })
   )
@@ -400,6 +518,85 @@ describe("pickOf", () => {
       expect(yield* pick(holder("DJONI"), ["off list", "1%"])).toEqual({
         highlight: "holder:DJONI",
       })
+    })
+  )
+
+  it.effect("tells a stock's one-word owner from a holder of the key", () =>
+    Effect.gen(function* () {
+      const rudy = HolderKey.make("RUDY")
+      const of = StockCode.make("AADI")
+      const owner: FocusMatch = { kind: "owner", key: rudy, name: "Rudy", of }
+      const refocus = { refocus: { holder: rudy, of } }
+      const read = (
+        code: StockCode,
+        holders: ReadonlyArray<string>
+      ): Parameters<typeof holderMapView>[0] => ({
+        day: WibDate.make("2026-11-20"),
+        refused: undefined,
+        days: [],
+        month: undefined,
+        focus: { kind: "stock", code, issuerName: undefined },
+        links: holders.map((name) => ({
+          code,
+          band: "5%",
+          holder: HolderKey.make(name),
+          name,
+          percentageHundredths: 600,
+          shares: 600,
+          origin: "local",
+          investorType: "ID",
+          move: undefined,
+          crossing: undefined,
+          gap: false,
+        })),
+        hops: [],
+        custodians: [],
+        issuers: [],
+        closes: [],
+        offList: [],
+        offListCut: false,
+        registerReport: undefined,
+        owners: [],
+        reported: [],
+        reportedCut: false,
+        undrawnRows: [],
+        unreadReport: undefined,
+        mostHeld: [],
+      })
+      const owned = yield* holderMapView({
+        ...read(of, ["OTHER"]),
+        registerReport: {
+          period: Month.make("2026-10"),
+          day: WibDate.make("2026-11-10"),
+          url: "https://www.idx.id/x.pdf",
+        },
+        owners: [
+          {
+            code: of,
+            holder: rudy,
+            of,
+            name: "Rudy",
+            direct: true,
+            through: undefined,
+            route: undefined,
+            percentage: "1 %",
+            thousandths: 1_000,
+          },
+        ],
+      })
+      const elsewhere = yield* holderMapView(
+        read(StockCode.make("TRUE"), ["RUDY"])
+      )
+      expect(yield* pick(owner, [], owned.focus?.graph)).toEqual({
+        highlight: "holder:RUDY",
+      })
+      expect(yield* pick(holder("RUDY"), [], owned.focus?.graph)).toEqual({
+        refocus: { holder: rudy },
+      })
+      expect(yield* pick(owner, [], elsewhere.focus?.graph)).toEqual(refocus)
+      expect(
+        owned.focus?.graph.nodes.find(({ id }) => id === "holder:RUDY")?.refocus
+      ).toEqual(refocus.refocus)
     })
   )
 })

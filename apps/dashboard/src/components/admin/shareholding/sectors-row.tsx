@@ -10,11 +10,11 @@ import {
   ArchiveTableRow,
   Nothing,
 } from "@/components/admin/archive/archive-table"
+import { JobName } from "@/components/admin/archive/job-name"
 import { count, dateTime } from "@/lib/format"
 import type { LastSectorRun } from "@/server/admin/sectors"
 import type { RecordedSectorRun } from "@/server/sectors/sync"
 
-import { JobName } from "./job-name"
 import { type SectorRunNow, SectorRunAction, skippedList } from "./sector-run"
 
 const STATUS = {

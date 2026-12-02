@@ -23,6 +23,7 @@ import {
   type Ring,
   ringOf,
 } from "@/lib/holder-map-layout"
+import { ownerRowText } from "@/lib/holder-map-owners"
 import { dayDateLabel, monthLabel } from "@/lib/stock-page-display"
 
 import { edgeDistance, type Shape } from "./map-shape"
@@ -55,16 +56,19 @@ export const ORIGIN_COLOR: Record<
 // A holder's is its origin's.
 export const KIND_COLOR: Record<Exclude<MapKind, "holder">, string> = {
   stock: "var(--accent-primary)",
+  // Of no hue: each is a holding's, a custodian's or a move's.
+  owner: "var(--text-primary)",
   broker: "var(--semantic-warning)",
   "custodian bank": "var(--semantic-info)",
 }
 export const OFF_LIST_COLOR = "var(--semantic-neutral)"
-export const KIND_SHAPE: Record<MapKind, Shape> = {
+export const KIND_SHAPE = {
   stock: "circle",
   holder: "diamond",
+  owner: "triangle",
   broker: "hexagon",
   "custodian bank": "hexagon",
-}
+} as const satisfies Record<MapKind, Shape>
 export const LINK_COLOR = "var(--semantic-neutral)"
 // What the map is drawn on.
 export const GROUND = "var(--bg-canvas)"
@@ -96,8 +100,8 @@ const stakeText = Effect.fnUntraced(function* (node: MapNode) {
 // A listed holder's origin and KSEI type; none for a stock, a custodian or
 // an Off list holder, which no longer has them.
 const metaText = (node: MapNode) =>
-  Effect.sync(() =>
-    node.kind !== "holder" || node.offList
+  Effect.map(mapKindOf(node), (kind) =>
+    kind !== "holder" || node.offList
       ? undefined
       : [
           node.origin === undefined
@@ -109,8 +113,29 @@ const metaText = (node: MapNode) =>
         ].join(" · ")
   )
 
-// A node's tooltip: its name, its holding's stake and value, a holder's origin and
-// type, and its move.
+// Each of an owner's rows, under what it makes them: the owner of a stock, or
+// on a stock that reports a holder focus, that. The focus's own are its
+// stocks' to say, which it names.
+const ownerText = Effect.fnUntraced(function* ({
+  owner,
+  focus,
+  kind,
+}: MapNode) {
+  if (owner === undefined) return []
+  if (kind === "stock")
+    return [
+      "Reports the focus as an ultimate beneficial owner",
+      ...(yield* Effect.forEach(owner, ownerRowText)),
+    ]
+  const codes = [...new Set(owner.map(({ code }) => code))]
+  return [
+    `Ultimate beneficial owner of ${codes.join(", ")}`,
+    ...(focus ? [] : yield* Effect.forEach(owner, ownerRowText)),
+  ]
+})
+
+// A node's tooltip: its name, its holding's stake and value, a holder's origin
+// and type, its move, and an owner's rows.
 export const tooltipText = Effect.fnUntraced(function* (node: MapNode) {
   if (node.kind === "stock" && node.focus) return `${node.name} · focus stock`
   if (node.kind === "custodian")
@@ -127,6 +152,7 @@ export const tooltipText = Effect.fnUntraced(function* (node: MapNode) {
     yield* stakeText(node),
     yield* metaText(node),
     node.move === undefined ? undefined : yield* moveText(node.move),
+    ...(yield* ownerText(node)),
   ]
   return lines.filter((line) => line !== undefined).join("\n")
 })
@@ -147,6 +173,8 @@ export interface SceneNode {
   readonly shape: Shape
   readonly look: DotLook
   readonly color: string
+  // Whether it is marked: a holder that is an ultimate beneficial owner too.
+  readonly mark?: boolean
   // What the dot prints inside.
   readonly code: string | undefined
   readonly label: string
@@ -170,6 +198,8 @@ export interface SceneLink {
   readonly width: number
   readonly opacity: number
   readonly dashed: boolean
+  // An ultimate beneficial owner's, dotted in its colour: no stake.
+  readonly owner?: boolean
 }
 
 // A ring as drawn, round (0, 0): its place is its top, in layout units.
@@ -214,11 +244,12 @@ export const dotOf = Effect.fnUntraced(function* (node: MapNode) {
     shape: KIND_SHAPE[kind],
     look: yield* lookOf(node),
     color: yield* colorOf(node, kind),
+    ...(kind === "holder" && node.owner !== undefined ? { mark: true } : {}),
   }
 })
 
 // A link's opacity, and its place in the order painted, the faintest first:
-// the Off list's, those of a node that hangs on another (`parentsOf`), the rest
+// the Off list's, an owner's beside those of a node that hangs on another (`parentsOf`), the rest
 // of the hop beyond's and the custodians', and the focus's own.
 const strokeOf = (
   { kind, source, target }: MapLink,
@@ -227,6 +258,7 @@ const strokeOf = (
 ) =>
   Effect.sync(() => {
     if (kind === "off list") return { opacity: 0.4, order: 0 }
+    if (kind === "owner") return { opacity: 0.48, order: 2 }
     if (source === focus || target === focus) return { opacity: 0.65, order: 3 }
     const held =
       parents.get(source)?.node.id === target ||
@@ -301,11 +333,11 @@ const hiddenOf = (
     })
   )
 
-// What is drawn of `graph`: `nodesShown` of its nodes (`shownNodes`).
+// What is drawn of `graph`: what is `shown` of it (`shownGraph`).
 export const mapScene = Effect.fnUntraced(function* (
   graph: MapGraph,
   layout: Layout,
-  nodesShown: ReadonlyArray<MapNode>
+  { nodes: nodesShown, links: linksShown }: Pick<MapGraph, "nodes" | "links">
 ) {
   const shown = nodesShown.filter(({ id }) => layout.positions[id])
   const parents = yield* parentsOf(graph)
@@ -335,7 +367,7 @@ export const mapScene = Effect.fnUntraced(function* (
   const drawn = new Map(nodes.map((node) => [node.id, node]))
   const rings = yield* ringsOf(graph.nodes, layout, drawn)
   const links: Array<SceneLink & { readonly order: number }> = []
-  for (const link of graph.links) {
+  for (const link of linksShown) {
     if (!drawn.has(link.source) || !drawn.has(link.target)) continue
     links.push({
       id: link.id,
@@ -343,6 +375,7 @@ export const mapScene = Effect.fnUntraced(function* (
       target: link.target,
       width: link.width,
       dashed: link.kind !== "holding",
+      ...(link.kind === "owner" ? { owner: true } : {}),
       ...(yield* strokeOf(link, focus, parents)),
     })
   }

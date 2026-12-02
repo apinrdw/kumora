@@ -1,12 +1,9 @@
 import { assert, describe, it } from "@effect/vitest"
 import { WibDate } from "@workspace/relay"
-import { DateTime, Effect, Layer, Option } from "effect"
-import { TestClock } from "effect/testing"
+import { DateTime, Effect, Option } from "effect"
 
-import { RunId } from "@/server/archive/run"
 import { FIRST_DISCLOSURE_DAY } from "@/server/disclosures/disclosure-day"
 import {
-  disclosureRun,
   FILES_PER_RUN,
   RETRIES_PER_RUN,
 } from "@/server/disclosures/archive-run"
@@ -18,17 +15,15 @@ import {
   PAGE_SIZE,
 } from "@/server/disclosures/listing"
 
-import { localSteps } from "../archive/local-steps.ts"
-import {
-  type MemoryArchiveDb,
+import type {
+  MemoryArchiveDb,
   memoryArchiveDb,
 } from "../archive/memory-archive-db.ts"
-import { type MemoryBucket, memoryBucket } from "../archive/memory-bucket.ts"
+import type { MemoryBucket } from "../archive/memory-bucket.ts"
 import { storedRun } from "../archive/runs.ts"
 import {
   bodyOf,
   type FakeIdx,
-  fakeIdx,
   fileRequests,
   keyOf,
   pathOf,
@@ -39,33 +34,9 @@ import {
   replyOf,
 } from "./fake-idx.ts"
 import { seedHistory } from "./seed-history.ts"
+import { NOW, world } from "./world.ts"
 
 const DISCLOSURE_RUN = { archive: "disclosure", runKind: "archive" } as const
-
-// 10:00 WIB on 26 November 2026: the run lists 20 to 26 November.
-const NOW = new Date("2026-11-26T03:00:00Z")
-
-const world = () => {
-  const idx = fakeIdx()
-  const bucket = memoryBucket()
-  const db = memoryArchiveDb()
-  let runs = 0
-  // The clock reads the run's start, as a run's steps read it.
-  const run = (startedAt = NOW, layer = idx.layer) =>
-    TestClock.setTime(startedAt.getTime()).pipe(
-      Effect.andThen(
-        disclosureRun(
-          localSteps(Layer.mergeAll(layer, bucket.layer, db.layer)),
-          {
-            id: RunId.make(`admin-${startedAt.getTime() + runs++}`),
-            trigger: "admin",
-            startedAt,
-          }
-        )
-      )
-    )
-  return { idx, bucket, db, run }
-}
 
 const SEVEN_DAYS = 7 * 24 * 60 * 60_000
 

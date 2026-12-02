@@ -36,10 +36,13 @@ export type HolderMapPageProps = {
   list: FocusListState
   onRefocus: (refocus: Refocus) => void
   onDay: (day: WibDate) => void
-  // The URL's Off list filter, shown unless `offList=hide`: the legend's entry
-  // and the side panel's toggle are it.
+  // The URL's filters, the Off list shown unless `offList=hide` and the
+  // ultimate beneficial owners unless `owners=hide`: the legend's entries and
+  // the side panel's toggles are them.
   showOffList: boolean
   onShowOffList: (shown: boolean) => void
+  showOwners: boolean
+  onShowOwners: (shown: boolean) => void
 }
 
 const NONE: ReadonlySet<Filter> = new Set()
@@ -48,7 +51,14 @@ const NONE: ReadonlySet<Filter> = new Set()
 // selector (`Panel`), so it is encoded.
 const focusKey = (focus: FocusView) =>
   Effect.sync(() =>
-    encodeURIComponent(focus.graph.nodes.find((node) => node.focus)?.id ?? "")
+    encodeURIComponent(
+      [
+        focus.graph.nodes.find((node) => node.focus)?.id ?? "",
+        ...(focus.kind === "holder" && focus.of !== undefined
+          ? [focus.of]
+          : []),
+      ].join(" of ")
+    )
   )
 
 // The bands' dates: the 5% band's trading day and the 1% band's month.
@@ -87,19 +97,27 @@ export function HolderMapPage(props: HolderMapPageProps) {
 }
 
 // What the legend hides, and how its entries hide it.
-function useFilters(
-  showOffList: boolean,
-  onShowOffList: (shown: boolean) => void
-) {
-  // What the legend hides but the Off list. Not in the URL, as a filter would
+function useFilters({
+  showOffList,
+  onShowOffList,
+  showOwners,
+  onShowOwners,
+}: Pick<
+  HolderMapPageProps,
+  "showOffList" | "onShowOffList" | "showOwners" | "onShowOwners"
+>) {
+  // What the legend hides but the URL's. Not in the URL, as a filter would
   // be: they last until the page is left (apinrdw/kumora#790, "Legend").
   const [filters, setFilters] = useState<ReadonlySet<Filter>>(NONE)
-  const hidden = useMemo(
-    () => (showOffList ? filters : new Set([...filters, "off list" as const])),
-    [filters, showOffList]
-  )
+  const hidden = useMemo(() => {
+    const all = new Set(filters)
+    if (!showOffList) all.add("off list")
+    if (!showOwners) all.add("owner")
+    return all
+  }, [filters, showOffList, showOwners])
   const onHide = (filter: Filter, hide: boolean) => {
     if (filter === "off list") return onShowOffList(!hide)
+    if (filter === "owner") return onShowOwners(!hide)
     setFilters((before) => {
       const next = new Set(before)
       if (hide) next.add(filter)
@@ -131,15 +149,8 @@ function useSearched(
   }
 }
 
-function Page({
-  map,
-  list,
-  onRefocus,
-  onDay,
-  showOffList,
-  onShowOffList,
-}: HolderMapPageProps) {
-  const { hidden, onHide } = useFilters(showOffList, onShowOffList)
+function Page({ map, list, onRefocus, onDay, ...filters }: HolderMapPageProps) {
+  const { hidden, onHide } = useFilters(filters)
   const { searched, onPick, onClearSearched } = useSearched(
     map.focus?.graph,
     hidden,
@@ -193,8 +204,7 @@ function Page({
           day={map.day}
           month={map.month}
           beside={drawn}
-          showOffList={showOffList}
-          onShowOffList={onShowOffList}
+          {...filters}
         />
       )}
     </div>

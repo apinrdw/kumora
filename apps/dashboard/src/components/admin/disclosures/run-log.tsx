@@ -12,7 +12,7 @@ import { type WibDate, wibDateAt } from "@workspace/relay"
 import type { LoaderError } from "@workspace/server/loader"
 import { cn } from "@workspace/ui/lib/utils"
 import { DateTime, Effect, Exit, Fiber } from "effect"
-import { useEffect, useEffectEvent, useState } from "react"
+import { type ComponentProps, useEffect, useEffectEvent, useState } from "react"
 
 import { ArchiveCard } from "@/components/admin/archive/archive-card"
 import { RunEnds } from "@/components/admin/archive/run-ends"
@@ -27,20 +27,28 @@ import { kFocus } from "@/components/k/styles"
 import { orSignInAgain } from "@/components/market-live/sign-in-again"
 import {
   announcedRun,
-  type LoggedDisclosureRun,
+  type LoggedRun,
+  mergedRuns,
+  REGISTER_REPORT_RUN_NAME,
   type RunLogDay,
   runLogDays,
   type RunLogFilter,
+  sinceDay,
   unfoldedRows,
 } from "@/lib/disclosure-run-log"
 import { count, dayLabel, wibClock } from "@/lib/format"
 import { RETENTION_DAYS } from "@/server/archive/retention"
-import type { RunId } from "@/server/archive/run"
 import { RECENT_DAYS } from "@/server/disclosures/disclosure-day"
 import type { DisclosureRunSummary } from "@/server/disclosures/run-result"
+import type { RegisterReportSummary } from "@/server/register-reports/run-result"
 
-import { DisclosureRunDetail, type ReadDisclosureRun } from "./run-detail"
-import { DisclosureRunOutcome } from "./run-outcome"
+import {
+  DisclosureRunDetail,
+  type ReadDisclosureRun,
+  type ReadRegisterReportRun,
+  RegisterReportRunDetail,
+} from "./run-detail"
+import { LoggedRunOutcome } from "./run-outcome"
 
 /** Reads the 30 days' runs that the page hasn't: `olderDisclosureRuns` in
  * server/disclosures/runs.ts says which. */
@@ -166,23 +174,24 @@ function Chevron() {
 // Which runs are open, kept by the log: a row unmounts when its day or that
 // day's quiet runs fold, and when the filter changes.
 interface OpenRuns {
-  readonly ids: ReadonlySet<RunId>
-  readonly onOpen: (id: RunId, open: boolean) => void
+  readonly keys: ReadonlySet<string>
+  readonly onOpen: (key: string, open: boolean) => void
   readonly read: ReadDisclosureRun
+  readonly readRegisterReport: ReadRegisterReportRun
 }
 
 function RunRow({
-  logged: { run, budgetSpent, result },
+  logged: { run, key, budgetSpent, result },
   openRuns,
 }: {
-  logged: LoggedDisclosureRun
+  logged: LoggedRun
   openRuns: OpenRuns
 }) {
   const hydrated = useHydrated()
   return (
     <Collapsible
-      open={openRuns.ids.has(run.id)}
-      onOpenChange={(open) => openRuns.onOpen(run.id, open)}
+      open={openRuns.keys.has(key)}
+      onOpenChange={(open) => openRuns.onOpen(key, open)}
       disabled={!hydrated}
       className="w-full max-w-none min-w-0"
       render={<li />}
@@ -204,13 +213,22 @@ function RunRow({
         <time dateTime={run.startedAt} className="num text-secondary-text">
           {Effect.runSync(wibClock(Date.parse(run.startedAt)))}
         </time>{" "}
-        <DisclosureRunOutcome outcome={run.outcome} budgetSpent={budgetSpent} />{" "}
+        <LoggedRunOutcome outcome={run.outcome} budgetSpent={budgetSpent} />{" "}
         <span className="num text-secondary-text col-start-3 min-w-0 [overflow-wrap:anywhere] @min-[40rem]:col-start-4">
+          {run.kind === "parse-register-report" &&
+            `${REGISTER_REPORT_RUN_NAME}: `}
           {result}
         </span>
       </CollapsibleTrigger>
       <CollapsiblePanel>
-        <DisclosureRunDetail run={run} load={openRuns.read} />
+        {run.kind === "archive" ? (
+          <DisclosureRunDetail run={run} load={openRuns.read} />
+        ) : (
+          <RegisterReportRunDetail
+            run={run}
+            load={openRuns.readRegisterReport}
+          />
+        )}
       </CollapsiblePanel>
     </Collapsible>
   )
@@ -223,7 +241,7 @@ function Rows({
   bound,
   openRuns,
 }: {
-  runs: ReadonlyArray<LoggedDisclosureRun>
+  runs: ReadonlyArray<LoggedRun>
   // The rows of the log's bound the days above leave.
   bound: number
   openRuns: OpenRuns
@@ -232,7 +250,7 @@ function Rows({
   return (
     <BoundedRows rows={runs} bound={bound}>
       {(logged) => (
-        <RunRow key={logged.run.id} logged={logged} openRuns={openRuns} />
+        <RunRow key={logged.key} logged={logged} openRuns={openRuns} />
       )}
     </BoundedRows>
   )
@@ -434,29 +452,93 @@ function Span({
   )
 }
 
+// Each day's share of the rows the server renders: what the days before it
+// left.
+const boundsOf = (rows: ReadonlyArray<ReadonlyArray<LoggedRun>>) =>
+  Effect.sync(() => {
+    const bounds: Array<number> = []
+    let left = ROWS_SHOWN
+    for (const ofDay of rows) {
+      bounds.push(left)
+      left = Math.max(0, left - ofDay.length)
+    }
+    return bounds
+  })
+
+// What the log says with no day to show: that it has no run, or that its
+// filter leaves none.
+function NoDays({ none, days }: { none: boolean; days: number }) {
+  return (
+    <p className="text-secondary-text p-5 text-sm leading-5">
+      {none
+        ? `No run in the past ${days} days.`
+        : `Every run of the past ${days} days is complete or only spent its budget.`}
+    </p>
+  )
+}
+
+// The runs the log has, both kinds of them, by day, and the read of the older
+// ones.
+function useLogDays({
+  runs,
+  registerReportRuns,
+  recentFrom,
+  readOlder,
+}: Pick<
+  ComponentProps<typeof DisclosureRunLog>,
+  "runs" | "registerReportRuns" | "recentFrom" | "readOlder"
+>) {
+  const older = useOlderRuns(recentFrom, readOlder)
+  const reports = Effect.runSync(sinceDay(registerReportRuns, recentFrom))
+  const recentRuns = Effect.runSync(mergedRuns(runs, reports.since))
+  const olderRuns = Effect.runSync(
+    mergedRuns(older.runs, older.days === RECENT_DAYS ? [] : reports.before)
+  )
+  const daysOf = (kept: RunLogFilter, holds: ReadonlySet<string>) => [
+    ...Effect.runSync(runLogDays(recentRuns, kept, holds)),
+    // A read near midnight may overlap the recent days.
+    ...Effect.runSync(runLogDays(olderRuns, kept, holds)).filter(
+      ({ date }) => date < recentFrom
+    ),
+  ]
+  return {
+    older,
+    recentRuns,
+    empty: recentRuns.length + olderRuns.length === 0,
+    daysOf,
+  }
+}
+
 /**
  * The disclosure runs by WIB day, newest first: `runs`, those of the recent
  * days from `recentFrom`, and the 30 days' others once a reader asks, read
- * with `readOlder`. An opened run's record is read with `readRun`. `now` is
+ * with `readOlder`. The register-report parse runs of the same days are among
+ * them. An opened run's record is read with `readRun` or
+ * `readRegisterReportRun`. `now` is
  * when the page read the runs; its day starts open. What is open stays open
  * when the page is read again. The page holds the `filter`, in its URL.
  */
 export function DisclosureRunLog({
   runs,
+  registerReportRuns,
   now,
   recentFrom,
   readOlder,
   readRun,
+  readRegisterReportRun,
   filter,
   onFilter,
 }: {
   // Newest first, as readOlder's.
   runs: ReadonlyArray<DisclosureRunSummary>
+  // Of the 30 days, newest first.
+  registerReportRuns: ReadonlyArray<RegisterReportSummary>
   now: string
   recentFrom: WibDate
   readOlder: ReadOlderRuns
   // Stable: a new one reads the open runs again.
   readRun: ReadDisclosureRun
+  readRegisterReportRun: ReadRegisterReportRun
   filter: RunLogFilter
   onFilter: (filter: RunLogFilter) => void
 }) {
@@ -466,55 +548,54 @@ export function DisclosureRunLog({
   // The days a reader opened or closed, and those whose quiet runs show.
   const [opened, setOpened] = useState<ReadonlyMap<WibDate, boolean>>(new Map())
   const [quiet, setQuiet] = useState<ReadonlyMap<WibDate, boolean>>(new Map())
-  const [openIds, setOpenIds] = useState<ReadonlySet<RunId>>(new Set())
+  const [openKeys, setOpenKeys] = useState<ReadonlySet<string>>(new Set())
   // Those opened while they showed: a running one that ends quiet, or out of
   // Not complete, keeps its row until its day or the filter changes.
-  const [held, setHeld] = useState<ReadonlySet<RunId>>(new Set())
+  const [held, setHeld] = useState<ReadonlySet<string>>(new Set())
   // The filter they were held under.
   const [heldUnder, setHeldUnder] = useState(filter)
-  const older = useOlderRuns(recentFrom, readOlder)
-  const daysOf = (kept: RunLogFilter, holds: ReadonlySet<RunId>) => [
-    ...Effect.runSync(runLogDays(runs, kept, holds)),
-    // A read near midnight may overlap the recent days.
-    ...Effect.runSync(runLogDays(older.runs, kept, holds)).filter(
-      ({ date }) => date < recentFrom
-    ),
-  ]
+  const { older, recentRuns, empty, daysOf } = useLogDays({
+    runs,
+    registerReportRuns,
+    recentFrom,
+    readOlder,
+  })
   const days = daysOf(filter, held)
   const isOpen = (date: WibDate) => opened.get(date) ?? date >= openFrom
-  // Of `ids`, those of `day` that show without unfolding its quiet runs.
+  // Of `keys`, those of `day` that show without unfolding its quiet runs.
   const showing = (
     day: RunLogDay,
     kept: RunLogFilter,
     open: boolean,
-    ids: ReadonlySet<RunId>
+    keys: ReadonlySet<string>
   ) =>
     Effect.runSync(unfoldedRows(day, kept, open))
-      .map(({ run }) => run.id)
-      .filter((id) => ids.has(id))
+      .map(({ key }) => key)
+      .filter((key) => keys.has(key))
   const openRuns: OpenRuns = {
-    ids: openIds,
-    onOpen: (id, open) => {
-      const next = new Set(openIds)
-      if (open) next.add(id)
-      else next.delete(id)
-      setOpenIds(next)
+    keys: openKeys,
+    onOpen: (key, open) => {
+      const next = new Set(openKeys)
+      if (open) next.add(key)
+      else next.delete(key)
+      setOpenKeys(next)
       const showed = days.flatMap((day) =>
-        showing(day, filter, isOpen(day.date), new Set([id]))
+        showing(day, filter, isOpen(day.date), new Set([key]))
       )
       if (open) setHeld(new Set([...held, ...showed]))
     },
     read: readRun,
+    readRegisterReport: readRegisterReportRun,
   }
   // A day's fold holds what is open as if it had just opened.
   const onDayOpen = ({ date, runs: all }: RunLogDay, open: boolean) => {
     setOpened(new Map(opened).set(date, open))
-    const ofDay = new Set(all.map(({ run }) => run.id))
+    const ofDay = new Set(all.map(({ key }) => key))
     const unheld = daysOf(filter, new Set()).filter((day) => day.date === date)
     setHeld(
       new Set([
-        ...[...held].filter((id) => !ofDay.has(id)),
-        ...unheld.flatMap((day) => showing(day, filter, open, openIds)),
+        ...[...held].filter((key) => !ofDay.has(key)),
+        ...unheld.flatMap((day) => showing(day, filter, open, openKeys)),
       ])
     )
   }
@@ -524,7 +605,7 @@ export function DisclosureRunLog({
     setHeld(
       new Set(
         daysOf(filter, new Set()).flatMap((day) =>
-          showing(day, filter, isOpen(day.date), openIds)
+          showing(day, filter, isOpen(day.date), openKeys)
         )
       )
     )
@@ -533,14 +614,7 @@ export function DisclosureRunLog({
     filter === "all" && isOpen(day.date) && quiet.get(day.date) === true
       ? day.runs
       : Effect.runSync(unfoldedRows(day, filter, isOpen(day.date)))
-  // Each day's share of the rows the server renders: what the days before it
-  // left.
-  let left = ROWS_SHOWN
-  const bounds = days.map((day) => {
-    const bound = left
-    left = Math.max(0, left - rowsOf(day).length)
-    return bound
-  })
+  const bounds = Effect.runSync(boundsOf(days.map(rowsOf)))
   return (
     <>
       <ArchiveCard
@@ -551,11 +625,7 @@ export function DisclosureRunLog({
       >
         <div className="@container -mx-5 -mt-5 divide-y divide-border border-b border-border">
           {days.length === 0 ? (
-            <p className="text-secondary-text p-5 text-sm leading-5">
-              {runs.length + older.runs.length === 0
-                ? `No run in the past ${older.days} days.`
-                : `Every run of the past ${older.days} days is complete or only spent its budget.`}
-            </p>
+            <NoDays none={empty} days={older.days} />
           ) : (
             days.map((day, index) => {
               const { date } = day
@@ -584,7 +654,9 @@ export function DisclosureRunLog({
         </div>
         <Span older={older} />
       </ArchiveCard>
-      <RunEnds runs={Effect.runSync(Effect.forEach(runs, announcedRun))} />
+      <RunEnds
+        runs={Effect.runSync(Effect.forEach(recentRuns, announcedRun))}
+      />
     </>
   )
 }

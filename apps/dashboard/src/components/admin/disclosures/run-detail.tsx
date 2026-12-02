@@ -8,19 +8,34 @@ import { NoteItem, NoteList } from "@/components/admin/archive/notes"
 import { OpenedRun } from "@/components/admin/archive/opened-run"
 import { Data, RunDetails } from "@/components/admin/archive/run-details"
 import type { DayLogRun } from "@/lib/day-log"
-import { DISCLOSURE_RUN_NAME } from "@/lib/disclosure-run-log"
+import {
+  DISCLOSURE_RUN_NAME,
+  REGISTER_REPORT_RUN_NAME,
+} from "@/lib/disclosure-run-log"
 import { plain } from "@/lib/format"
 import type { OpenedDisclosureRun } from "@/server/admin/disclosure-runs"
+import type { OpenedRegisterReportRun } from "@/server/admin/register-reports"
 import {
   type DisclosureRunResult,
   type DisclosureRunSummary,
   MAX_NOT_STORED_SHOWN,
 } from "@/server/disclosures/run-result"
+import type {
+  RegisterReportResult,
+  RegisterReportSummary,
+} from "@/server/register-reports/run-result"
+
+import { MORE_WAIT, ReportsNotParsed } from "./register-report-notes"
 
 /** Reads one run's record. */
 export type ReadDisclosureRun = (
   run: Pick<DayLogRun, "id">
 ) => Effect.Effect<OpenedDisclosureRun, LoaderError>
+
+/** Reads one register-report parse run's record. */
+export type ReadRegisterReportRun = (
+  run: Pick<DayLogRun, "id">
+) => Effect.Effect<OpenedRegisterReportRun, LoaderError>
 
 function Days({
   label,
@@ -95,6 +110,7 @@ function Counts({ result }: { result: DisclosureRunResult }) {
           row: `${day}: ${message}`,
         }))}
       />
+      <Count label="Fields filled" n={result.fieldsFilled} />
       <Count label="Versions added" n={result.versionsAdded} />
       <Count label="Attachments stored" n={result.attachmentsStored} />
       <Count label="Attachments waiting" n={result.attachmentsWaiting} />
@@ -140,6 +156,48 @@ export function DisclosureRunDetail({
       {({ run, now }) => (
         <RunDetails run={run} now={now}>
           <Counts result={run.result} />
+        </RunDetails>
+      )}
+    </OpenedRun>
+  )
+}
+
+function ReportCounts({ result }: { result: RegisterReportResult }) {
+  return (
+    <>
+      <Count label="Register reports parsed" n={result.reportsParsed} />
+      <Detail label="Register reports failed">
+        <Data>{Effect.runSync(plain(result.reportsFailed))}</Data>
+        <ReportsNotParsed {...result} />
+      </Detail>
+      <Count label="Passed over" n={result.reportsPassedOver} />
+      {result.more && <Detail label="Left">{MORE_WAIT}</Detail>}
+    </>
+  )
+}
+
+/** `run`'s record, read with `load`, which is stable. */
+export function RegisterReportRunDetail({
+  run: { id, outcome },
+  load,
+}: {
+  run: RegisterReportSummary
+  load: ReadRegisterReportRun
+}) {
+  return (
+    <OpenedRun
+      run={{
+        kind: "parse-register-report",
+        id,
+        name: REGISTER_REPORT_RUN_NAME,
+        outcome,
+      }}
+      load={load}
+      inProgress={({ run: { inProgress } }) => inProgress}
+    >
+      {({ run, now }) => (
+        <RunDetails run={run} now={now}>
+          <ReportCounts result={run.result} />
         </RunDetails>
       )}
     </OpenedRun>

@@ -2,14 +2,20 @@
 // dashboard's trimmed report fixtures, archived as an archive run would and
 // parsed by the admin's Parse now (tests/holdings.setup.ts).
 import type { Page } from "@playwright/test"
+import * as Effect from "effect/Effect"
 
+import type { RegisterReportResult } from "../../dashboard/src/server/register-reports/run-result.ts"
+import { editPdf } from "../../dashboard/tests/server/holdings/pdf-of.ts"
 import { expect } from "./test"
 
 import { DASHBOARD } from "./accounts"
+import { registerReportFixture, seedRegisterReport } from "./disclosures"
 import { seedAbove1Months, seedAbove5Days } from "./holdings"
+import { seedRunRow } from "./runs"
 import { seedReportFixture } from "./shareholding"
 
 const SHAREHOLDING = `${DASHBOARD}/admin/shareholding`
+const DISCLOSURES = `${DASHBOARD}/admin/disclosures`
 
 // Later than the shareholding admin spec's fixtures, so each day's newest
 // version is these: its 20 Nov 2026 is BIKE alone.
@@ -64,30 +70,89 @@ export async function seedHoldingsFixtures() {
     )
 }
 
+// BYAN's report, its one direct owner named `name` instead.
+const naming = (name: string) =>
+  Effect.runPromise(
+    editPdf(registerReportFixture("byan-2026-10"), (content) =>
+      content.replaceAll("(Dato' DR. Low Tuck Kwong)", `(${name})`)
+    )
+  )
+
+// When each is published, of the as-of days: before both of Nov's, and on
+// the later.
+const NOV_10 = "20261110101500"
+const NOV_20 = "20261120090000"
+
+const ENDED: typeof RegisterReportResult.Encoded = {
+  id: "cron-2026-11-12",
+  trigger: "cron",
+  startedAt: "2026-11-12T14:00:00.000Z",
+  finishedAt: "2026-11-12T14:01:00.000Z",
+  outcome: "complete",
+  reportsParsed: 0,
+  reportsPassedOver: 0,
+  reportsFailed: 0,
+  failures: [],
+  more: false,
+  error: null,
+}
+
+/**
+ * Archives the register reports the Holder map spec reads, of stocks whose
+ * maps no other test counts on: real ones, two that name a one-word owner, and
+ * one that isn't a register report's file, so their parse run ends Partial.
+ */
+export async function seedRegisterReportFixtures() {
+  // The Disclosures admin spec leaves a register-report run in progress.
+  seedRunRow("disclosure", "parse-register-report", ENDED, { latest: true })
+  for (const stock of ["AADI", "AMMN", "BTEL", "EMAS", "NRCA"])
+    await seedRegisterReport(
+      stock,
+      NOV_10,
+      registerReportFixture(`${stock.toLowerCase()}-2026-10`)
+    )
+  await seedRegisterReport("CPGT", NOV_10, await naming("Rudy"))
+  await seedRegisterReport("NSSS", NOV_10, await naming("Rudy"))
+  // NSSS's correction.
+  await seedRegisterReport("NSSS", NOV_20, await naming("Budi Contoh"))
+  await seedRegisterReport(
+    "RALS",
+    NOV_10,
+    registerReportFixture("bipi-structure")
+  )
+}
+
 const KIND_ROW = {
+  "register-report": "Register reports",
   "investor-type": "Holdings by investor type",
   "above-1%": "Holders above 1%",
   "above-5%": "Holders above 5%",
 } as const
 
-const parseRow = (page: Page, kind: keyof typeof KIND_ROW) =>
+type Parsed = keyof typeof KIND_ROW
+
+// The kind's row of the Shareholding archive, or of Disclosures.
+const parseOf = (page: Page, kind: Parsed) =>
   page.getByRole("rowgroup", { name: KIND_ROW[kind], exact: true })
 
-/** Presses the kind's Parse now and waits for that run to end Complete. */
-export async function parseNow(page: Page, kind: keyof typeof KIND_ROW) {
-  await page.goto(SHAREHOLDING)
-  await parseRow(page, kind).getByRole("button", { name: "Parse now" }).click()
-  await expect(parseRow(page, kind)).toContainText(/Started admin-\d+\./)
+/** Presses the kind's Parse now and waits for that run to end. */
+export async function parseNow(
+  page: Page,
+  kind: Parsed,
+  outcome: "Complete" | "Partial" = "Complete"
+) {
+  await page.goto(kind === "register-report" ? DISCLOSURES : SHAREHOLDING)
+  const parse = parseOf(page, kind)
+  await parse.getByRole("button", { name: "Parse now" }).click()
+  await expect(parse).toContainText(/Started admin-\d+\./)
   // The run ends on its own; the page shows it once reloaded.
   await expect(async () => {
     await page.reload()
-    await expect(parseRow(page, kind)).toContainText("Complete", {
+    await expect(parse).toContainText(outcome, {
       timeout: 1000,
     })
   }).toPass({ timeout: 25_000 })
   // Outside the reload loop: the button stays disabled until the page
   // hydrates, which under load takes longer than one retry's second.
-  await expect(
-    parseRow(page, kind).getByRole("button", { name: "Parse now" })
-  ).toBeEnabled()
+  await expect(parse.getByRole("button", { name: "Parse now" })).toBeEnabled()
 }

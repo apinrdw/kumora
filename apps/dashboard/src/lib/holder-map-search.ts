@@ -8,14 +8,16 @@ import {
   CustodianId,
   HolderKey,
   type HolderMapQuery,
+  isOneWord,
   type MoveKind,
 } from "@/domain/holdings"
 
 import type { HolderMapRead } from "@/server/holdings/holder-map-schema"
 
-import { type Filter, shownNodes } from "./holder-map-filters"
-import type { MapGraph, Refocus } from "./holder-map-graph"
+import { type Filter, shownGraph } from "./holder-map-filters"
+import type { MapGraph, MapNode, Refocus } from "./holder-map-graph"
 import { nodeId } from "./holder-map-ids"
+import { ownerFocus } from "./holder-map-owners"
 import { field } from "./search-field"
 
 // At most one is set: the map has one focus.
@@ -24,21 +26,33 @@ export interface HolderMapSearch {
   readonly stock?: StockCode | undefined
   // The focus holder, by its holder key.
   readonly holder?: HolderKey | undefined
+  // With a one-word holder key: the stock whose ultimate beneficial owner of
+  // the key is the focus, not the holder of it.
+  //
+  // Decision: a one-word ultimate beneficial owner is matched within its stock
+  // (apps/dashboard/docs/adr/0161-a-one-word-ultimate-beneficial-owner-is-matched-within-its-stock.md)
+  readonly of?: StockCode | undefined
   // The focus custodian, by its broker code or its name's key.
   readonly custodian?: CustodianId | undefined
   // The as-of trading day; absent for the newest parsed.
   readonly day?: WibDate | undefined
   // The Off list filter: `hide` hides the Off list's nodes and rows;
   // absent shows them.
-  readonly offList?: OffListParam | undefined
+  readonly offList?: HideParam | undefined
+  // The ultimate beneficial owners' filter, likewise: `hide` hides their nodes
+  // and marks on the map. The side panel lists them all the same.
+  readonly owners?: HideParam | undefined
 }
 
-const OffListParam = Schema.Literal("hide")
-type OffListParam = typeof OffListParam.Type
+const HideParam = Schema.Literal("hide")
+type HideParam = typeof HideParam.Type
+
+const stockField = (raw: unknown) =>
+  field(StockCode, typeof raw === "string" ? raw.toUpperCase() : raw)
 
 /**
- * Keeps the fields that parse and drops anything else; a stock code and a
- * custodian as typed in any case. A URL naming two foci names none: the
+ * Keeps the fields that parse and drops anything else, an `of` with no
+ * one-word holder too; a stock code and a custodian as typed in any case. A URL naming two foci names none: the
  * landing view. A
  * dropped one is set `undefined`: the router lays the validated search
  * over the raw one, which would keep it.
@@ -46,10 +60,7 @@ type OffListParam = typeof OffListParam.Type
 export const parseHolderMapSearch = Effect.fnUntraced(function* (
   raw: Record<string, unknown>
 ): Effect.fn.Return<HolderMapSearch> {
-  const stock = yield* field(
-    StockCode,
-    typeof raw.stock === "string" ? raw.stock.toUpperCase() : raw.stock
-  )
+  const stock = yield* stockField(raw.stock)
   const holder = yield* field(HolderKey, raw.holder)
   const custodian = yield* field(
     CustodianId,
@@ -61,25 +72,30 @@ export const parseHolderMapSearch = Effect.fnUntraced(function* (
     (focus) => focus !== undefined
   ).length
   const one = named === 1
+  const within = one && holder !== undefined && (yield* isOneWord(holder))
   return {
     stock: one ? stock : undefined,
     holder: one ? holder : undefined,
+    of: within ? yield* stockField(raw.of) : undefined,
     custodian: one ? custodian : undefined,
     day: yield* field(WibDate, raw.day),
-    offList: yield* field(OffListParam, raw.offList),
+    offList: yield* field(HideParam, raw.offList),
+    owners: yield* field(HideParam, raw.owners),
   }
 })
 
 // A refocus's search over the one before: the new focus, the others
-// cleared, the day and the Off list filter kept.
+// cleared, the day and the filters kept.
 export const refocused = (previous: HolderMapSearch, focus: Refocus) =>
   Effect.succeed<HolderMapSearch>({
     stock: undefined,
     holder: undefined,
+    of: undefined,
     custodian: undefined,
     ...focus,
     day: previous.day,
     offList: previous.offList,
+    owners: previous.owners,
   })
 
 /**
@@ -106,6 +122,16 @@ export interface FocusList {
   readonly holders: ReadonlyArray<{
     readonly key: HolderKey
     readonly name: string
+    // As a register report names it an ultimate beneficial owner, when one does.
+    readonly reportedAs?: string | undefined
+  }>
+  // The ultimate beneficial owners that are none of `holders`.
+  readonly owners: ReadonlyArray<{
+    readonly key: HolderKey
+    // As a report prints it.
+    readonly name: string
+    // A one-word key's one stock, where it is none of the holders.
+    readonly of?: StockCode | undefined
   }>
 }
 
@@ -120,12 +146,21 @@ export type FocusMatch =
       readonly kind: "holder"
       readonly key: HolderKey
       readonly name: string
+      // As the list's.
+      readonly reportedAs?: string | undefined
+    }
+  | {
+      readonly kind: "owner"
+      readonly key: HolderKey
+      readonly name: string
+      readonly of: StockCode | undefined
     }
 
 /**
  * The search's first `shown` matches of `query`: stocks whose code starts
  * with it, then stocks whose code or issuer name holds every word typed,
- * then holders whose name does. An empty query lists the stocks.
+ * then holders whose name does, as published or as reported, then ultimate
+ * beneficial owners whose name does. An empty query lists the stocks.
  */
 export const findFoci = (list: FocusList, query: string, shown: number) =>
   Effect.sync((): ReadonlyArray<FocusMatch> => {
@@ -148,26 +183,50 @@ export const findFoci = (list: FocusList, query: string, shown: number) =>
       (each) =>
         !byCode.includes(each) && holds(`${each.code} ${each.issuerName}`)
     )
-    const matches: Array<FocusMatch> = [...byCode, ...byName].map(stock)
-    for (const holder of list.holders) {
-      if (matches.length >= shown) break
-      if (holds(holder.name))
-        matches.push({
-          kind: "holder",
-          key: holder.key,
-          name: holder.name,
-        })
-    }
-    return matches.slice(0, shown)
+    const holders = list.holders.filter(
+      ({ name, reportedAs = "" }) => holds(name) || holds(reportedAs)
+    )
+    const owners = list.owners.filter(({ name }) => holds(name))
+    return [
+      ...[...byCode, ...byName].map(stock),
+      ...holders.map(({ key, name, reportedAs }) => ({
+        kind: "holder" as const,
+        key,
+        name,
+        reportedAs,
+      })),
+      ...owners.map(({ key, name, of }) => ({
+        kind: "owner" as const,
+        key,
+        name,
+        of,
+      })),
+    ].slice(0, shown)
   })
 
-// A match's node key, and the refocus onto it.
-const matchKey = (match: FocusMatch) =>
-  Effect.succeed<{ readonly key: string; readonly refocus: Refocus }>(
-    match.kind === "stock"
-      ? { key: match.code, refocus: { stock: match.code } }
-      : { key: match.key, refocus: { holder: match.key } }
-  )
+// A match's node id, and the refocus onto it.
+const matchNode = Effect.fnUntraced(function* (match: FocusMatch) {
+  if (match.kind === "stock")
+    return {
+      id: yield* nodeId("stock", match.code),
+      refocus: { stock: match.code } satisfies Refocus as Refocus,
+    }
+  return {
+    id: yield* nodeId("holder", match.key),
+    refocus: yield* ownerFocus({
+      key: match.key,
+      of: match.kind === "owner" ? match.of : undefined,
+    }),
+  }
+})
+
+// Whether a node of a match's id is the match: a one-word key's node is a
+// stock's owner, or a holder, as its refocus says.
+const isMatch = ({ refocus }: MapNode, match: FocusMatch) =>
+  Effect.sync(() => {
+    const of = match.kind === "owner" ? match.of : undefined
+    return of === (refocus && "of" in refocus ? refocus.of : undefined)
+  })
 
 /**
  * What picking a search match does (spec apinrdw/kumora#790, "Drawing"):
@@ -183,17 +242,19 @@ export const pickOf = Effect.fnUntraced(function* (
 ): Effect.fn.Return<
   { readonly highlight: string } | { readonly refocus: Refocus }
 > {
-  const { key, refocus } = yield* matchKey(match)
-  const id = yield* nodeId(match.kind, key)
-  const shown = graph === undefined ? [] : yield* shownNodes(graph, hidden)
-  return shown.some((node) => node.id === id && !node.focus)
+  const { id, refocus } = yield* matchNode(match)
+  const shown =
+    graph === undefined ? [] : (yield* shownGraph(graph, hidden)).nodes
+  const node = shown.find((each) => each.id === id && !each.focus)
+  return node !== undefined && (yield* isMatch(node, match))
     ? { highlight: id }
     : { refocus }
 })
 
-// The key a holder focus is read under when the read took another: a key
-// the day lists only as repeats of another key's blocks is that key's
-// (`holderMapRead`), so the URL names the key the map draws.
+// The search of a holder focus the read took another way: a key the day lists
+// only as repeats of another key's blocks is that key's, and a stock's
+// one-word owner that is one of its holders is that holder (`holderMapRead`),
+// so the URL names the holder the map draws.
 export const resolvedHolder = (
   asked: HolderMapQuery,
   read: { readonly focus: HolderMapRead["focus"] }
@@ -201,18 +262,24 @@ export const resolvedHolder = (
   Effect.sync(() =>
     asked.focus?.kind === "holder" &&
     read.focus?.kind === "holder" &&
-    read.focus.key !== asked.focus.key
-      ? read.focus.key
+    (read.focus.key !== asked.focus.key || read.focus.of !== asked.focus.of)
+      ? { holder: read.focus.key, of: read.focus.of }
       : undefined
   )
 
-export const queryOf = ({ stock, holder, custodian, day }: HolderMapSearch) =>
+export const queryOf = ({
+  stock,
+  holder,
+  of,
+  custodian,
+  day,
+}: HolderMapSearch) =>
   Effect.succeed<HolderMapQuery>({
     focus:
       stock !== undefined
         ? { kind: "stock", code: stock }
         : holder !== undefined
-          ? { kind: "holder", key: holder }
+          ? { kind: "holder", key: holder, of }
           : custodian !== undefined
             ? { kind: "custodian", id: custodian }
             : undefined,

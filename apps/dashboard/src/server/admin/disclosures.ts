@@ -1,7 +1,8 @@
 // The disclosure archive's admin page, /admin/disclosures: the Disclosure
 // status and what needs an admin, Run now, the recent days and runs, the
-// coverage by disclosure day and the unavailable attachments (specs
-// apinrdw/kumora#715 and #854).
+// coverage by disclosure day, the unavailable attachments (specs
+// apinrdw/kumora#715 and #854) and the register-report parse runs (#849), whose
+// Parse now and coverage are register-reports.ts's.
 import { Conflict } from "@workspace/server"
 import { DateTime, Effect } from "effect"
 
@@ -11,6 +12,7 @@ import {
   importingAsConflict,
 } from "@/server/admin/archive-access"
 import { timePart } from "@/server/admin/part-timing"
+import { RUN_IN_PROGRESS, startNow } from "@/server/admin/start-now"
 import { readPage } from "@/server/archive/page-read"
 import { disclosureCoverage } from "@/server/disclosures/coverage"
 import { unavailableAttachmentsRead } from "@/server/disclosures/disclosure-index"
@@ -23,6 +25,11 @@ import {
   startDisclosureRun,
 } from "@/server/disclosures/runs"
 import { stuckDays, stuckPaths } from "@/server/disclosures/stuck"
+import {
+  lastRegisterReportRuns,
+  recentRegisterReportRuns,
+} from "@/server/register-reports/runs"
+import { nextParseRun } from "@/server/shareholding/schedule"
 import { runsSchedule } from "@/server/stage"
 
 export const DISCLOSURES_PATH =
@@ -49,6 +56,8 @@ export const disclosureArchivePage = Effect.fn("disclosureArchivePage")(
         stuck,
         stuckPaths: stuckPaths(now),
         unavailable: unavailableAttachmentsRead(now),
+        lastRegisterReportRuns,
+        recentRegisterReportRuns: recentRegisterReportRuns(now),
       },
       timed
     ).pipe(timed("reads"), importingAsConflict)
@@ -63,6 +72,7 @@ export const disclosureArchivePage = Effect.fn("disclosureArchivePage")(
         stuck: read.stuck,
         stuckPaths: read.stuckPaths,
         unavailable: read.unavailable,
+        registerReportRuns: read.lastRegisterReportRuns,
         now,
         runsSchedule: scheduled,
       }),
@@ -71,17 +81,26 @@ export const disclosureArchivePage = Effect.fn("disclosureArchivePage")(
       recentDays: read.recentDays,
       recentRuns: read.recentRuns,
       unavailable: read.unavailable,
+      registerReportRun: {
+        lastRun: read.lastRegisterReportRuns.last,
+        // An ISO instant, null where no schedule runs.
+        nextRun: scheduled
+          ? (yield* nextParseRun(DateTime.toDateUtc(now))).toISOString()
+          : null,
+      },
+      // Of the past 30 days.
+      recentRegisterReportRuns: read.recentRegisterReportRuns,
     }
   }
 )
 
-// Why a run, or a retry of an attachment (disclosure-retry.ts), is refused
-// while a run is in progress. The same words as the other archives' Run now
-// refusal (ksei.ts, shareholding.ts) and RUN_IN_PROGRESS in
+// Why a retry of an attachment (disclosure-retry.ts) is refused while a run is
+// in progress. The same words as Run now's refusal (start-now.ts) and
+// RUN_IN_PROGRESS in
 // components/admin/archive/run-archive-button.tsx: the badge, and the
 // disabled Try again's title.
 export const runInProgress = Effect.fail(
-  new Conflict({ message: "A run is in progress." })
+  new Conflict({ message: RUN_IN_PROGRESS })
 )
 
 // Starts a run now, refused while one is in progress.
@@ -93,15 +112,8 @@ export const runDisclosuresNow = Effect.fn("runDisclosuresNow")(function* (
     "admin.run-disclosure-archive",
     DISCLOSURES_PATH
   )
-  const id = yield* disclosureRunIdAt(
-    "admin",
-    DateTime.toEpochMillis(yield* DateTime.now)
+  return yield* startNow(
+    { runIdAt: disclosureRunIdAt, start: startDisclosureRun },
+    "admin"
   )
-  const refused = () => runInProgress
-  // DuplicateRunId: another start in the same millisecond took the id.
-  yield* startDisclosureRun(id, "admin").pipe(
-    Effect.catchTags({ RunInProgress: refused, DuplicateRunId: refused }),
-    importingAsConflict
-  )
-  return { id }
 })

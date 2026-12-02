@@ -1,3 +1,4 @@
+import { StockCode } from "@workspace/relay"
 import type { ComponentProps } from "react"
 import { describe, expect, test } from "vitest"
 
@@ -5,6 +6,7 @@ import { ArchiveHolds } from "@/components/admin/shareholding/archive-lines"
 import { OtherJobs } from "@/components/admin/shareholding/other-jobs"
 import { useSectorRun } from "@/components/admin/shareholding/sector-run"
 import { RunId } from "@/server/archive/run"
+import type { ProfileSnapshotResult } from "@/server/profile-snapshots/run-result"
 import type { ArchiveRunResult } from "@/server/shareholding/run-result"
 
 import { renderAt } from "../../../support/render-at.tsx"
@@ -32,14 +34,36 @@ type Sectors = Omit<Jobs["sectors"], "sectorRun">
 
 const NO_SECTORS: Sectors = { rows: 0, fetchedAt: null, lastRun: null }
 
+const SNAPSHOT: ProfileSnapshotResult = {
+  id: RunId.make("cron-2026-11-13"),
+  trigger: "cron",
+  startedAt: "2026-11-13T18:05:00.000Z",
+  finishedAt: "2026-11-13T18:22:30.000Z",
+  outcome: "complete",
+  companies: 950,
+  changed: 12,
+  unchanged: 938,
+  failures: [],
+  kept: [],
+  error: null,
+}
+
+const NO_SNAPSHOTS: Jobs["profileSnapshots"] = {
+  lastRun: undefined,
+  nextRun: null,
+  now: "2026-11-14T13:18:00.000Z",
+}
+
 const jobs = async (
   lastRun: Jobs["archiveRun"]["lastRun"],
-  sectors: Sectors = NO_SECTORS
+  sectors: Sectors = NO_SECTORS,
+  snapshots: Partial<Jobs["profileSnapshots"]> = {}
 ) =>
   text(
     await renderAt("/", () => (
       <OtherJobs
         archiveRun={{ lastRun, now: "2026-11-14T13:18:00.000Z" }}
+        profileSnapshots={{ ...NO_SNAPSHOTS, ...snapshots }}
         sectors={{ ...sectors, sectorRun: useSectorRun([]) }}
       />
     ))
@@ -90,6 +114,62 @@ describe("the archive run's row", () => {
     expect(html).not.toContain("parsed")
     // Why it failed is its attention item's.
     expect(html).not.toContain("IDX answered 403")
+  })
+})
+
+describe("the profile snapshot run's row", () => {
+  const row = (snapshots: Partial<Jobs["profileSnapshots"]>) =>
+    jobs(undefined, NO_SECTORS, snapshots)
+  const last = (
+    result: Partial<ProfileSnapshotResult>,
+    inProgress = false
+  ) => ({
+    result: { ...SNAPSHOT, ...result },
+    inProgress,
+    workflowStatus: null,
+  })
+
+  test("says no run has happened yet, with Run now, and no time on a stage that runs no schedule", async () => {
+    const html = await row({})
+    expect(html).toContain("Last run Never Result — Run now Profile snapshots")
+    expect(html).not.toContain("Next due")
+  })
+
+  test("says the last run's outcome, start and counts, and when the next is due", async () => {
+    const html = await row({
+      lastRun: last({
+        outcome: "partial",
+        unchanged: 936,
+        failures: [
+          { code: StockCode.make("AADI"), message: "IDX answered 500" },
+          { code: StockCode.make("BYAN"), message: "IDX answered 500" },
+        ],
+      }),
+      nextRun: "2026-11-20T18:05:00.000Z",
+    })
+    expect(html).toContain(
+      "Partial Nov 14, 01:05 WIB Next due Nov 21, 01:05 WIB"
+    )
+    expect(html).toContain(
+      "948 companies read, 12 changed, 936 unchanged, 2 failed"
+    )
+    // What failed is its attention item's.
+    expect(html).not.toContain("IDX answered 500")
+  })
+
+  test("says how a running run stands, and that it holds off another", async () => {
+    const html = await row({
+      lastRun: last(
+        {
+          startedAt: "2026-11-14T13:17:12.000Z",
+          finishedAt: null,
+          outcome: "running",
+        },
+        true
+      ),
+    })
+    expect(html).toContain("Running Nov 14, 20:17 WIB Running for 48 s")
+    expect(html).toContain("A run is in progress")
   })
 })
 
