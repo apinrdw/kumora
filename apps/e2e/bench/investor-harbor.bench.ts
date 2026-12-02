@@ -9,7 +9,9 @@
 //   vp run bench:investor-harbor
 //
 // `-g "3000 nodes"` runs some, `INVESTOR_HARBOR_BENCH_NODES=300,500` other sizes,
-// `INVESTOR_HARBOR_BENCH_HEIGHT=740` in a frame as tall as the page's, and
+// `INVESTOR_HARBOR_BENCH_HEIGHT=740` in a frame as tall as the page's (a 5K
+// screen's map: `INVESTOR_HARBOR_BENCH_WIDTH=2635 INVESTOR_HARBOR_BENCH_HEIGHT=2034
+// INVESTOR_HARBOR_BENCH_DPR=2`), and
 // `INVESTOR_HARBOR_BENCH_FOCUS=holder` a holder's hub, whose hop beyond has names: at
 // 300 nodes all are shown, at 301 none of theirs. To time another commit by the
 // same method, check it out elsewhere, `vp install`, and name its own page:

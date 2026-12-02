@@ -269,6 +269,73 @@ test.describe.serial("Investor Harbor", () => {
     expect(end.y + end.height).toBeLessThanOrEqual((nav?.y ?? NaN) + 1)
   })
 
+  test("lays a wide screen's map left and its side panel in columns right, in the same order, nothing scrolling at 5120 by 2160", async ({
+    page,
+  }) => {
+    const panel = page.getByRole("region", { name: /^FLMC / })
+    const headings = () => panel.getByRole("heading").allInnerTexts()
+    // What scrolls in the panel, and the page's overflow.
+    const scrolled = () =>
+      page.evaluate(() => {
+        const { scrollWidth, clientWidth, scrollHeight, clientHeight } =
+          document.documentElement
+        const panelled = document.querySelector("[data-scroll-restoration-id]")
+        const inside = [panelled, ...(panelled?.querySelectorAll("*") ?? [])]
+          .filter((el): el is Element => el !== null)
+          .filter((el) => {
+            const { overflowY } = getComputedStyle(el)
+            return (
+              (overflowY === "auto" || overflowY === "scroll") &&
+              el.scrollHeight > el.clientHeight + 1
+            )
+          }).length
+        return {
+          page: [scrollWidth - clientWidth, scrollHeight - clientHeight],
+          inside,
+        }
+      })
+    const sizeOf = (locator: Locator) =>
+      locator.evaluate((el) => getComputedStyle(el).fontSize)
+    const row = band(page, "5% and above").first()
+
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.goto(`${INVESTOR_HARBOR}?stock=FLMC`)
+    await expect(mapOf(page, "FLMC")).toBeVisible()
+    const order = await headings()
+    const size = await sizeOf(row)
+
+    // The panel's columns, side by side, at each step.
+    for (const [width, height, columns] of [
+      [2400, 1350, 941],
+      [3200, 1440, 1441],
+      [5120, 2160, 2241],
+    ] as const) {
+      await page.setViewportSize({ width, height })
+      await page.goto(`${INVESTOR_HARBOR}?stock=FLMC`)
+      const map = mapOf(page, "FLMC")
+      await expect(map).toBeVisible()
+      const [drawn, side, field, title] = await Promise.all([
+        map.boundingBox(),
+        panel.boundingBox(),
+        search(page).boundingBox(),
+        panel.getByRole("heading", { level: 2 }).boundingBox(),
+      ])
+      if (!drawn || !side || !field || !title) throw new Error("not drawn")
+      expect(Math.round(side.width)).toBe(columns)
+      expect(Math.round(side.x + side.width)).toBe(width)
+      expect(drawn.x + drawn.width).toBeLessThanOrEqual(side.x + 1)
+      // The search in the bar over the map, the focus's title over the columns.
+      expect(field.y + field.height).toBeLessThanOrEqual(drawn.y)
+      expect(title.y + title.height).toBeLessThanOrEqual(drawn.y)
+      expect(Math.round(drawn.y + drawn.height)).toBe(height)
+      expect(await headings()).toEqual(order)
+      expect(await sizeOf(row)).toBe(size)
+      const { page: overflow, inside } = await scrolled()
+      expect(overflow).toEqual([0, 0])
+      if (width === 5120) expect(inside).toBe(0)
+    }
+  })
+
   test("keeps the side panel's place on the Off list toggle and starts it at the top on a refocus", async ({
     page,
   }) => {
