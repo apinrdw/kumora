@@ -7,6 +7,7 @@ import { Effect, Schema } from "effect"
 import type { KseiType, SplitOrigin } from "@/domain/holdings"
 
 import type { SqlValue } from "../d1.ts"
+import { HoldingsDb } from "./db.ts"
 import { excerpt } from "./excerpt.ts"
 import {
   MAX_STOCKS,
@@ -52,6 +53,10 @@ const COLUMNS = HEADER.split("|").length
 // Where each origin's 9 types start; its Total follows them.
 const LOCAL = 5
 const FOREIGN = LOCAL + TYPES.length + 1
+
+// What a file with the known header and no EQUITY row reads as: an empty
+// holdings report.
+const EMPTY = "empty"
 
 class KseiUnreadable extends Schema.TaggedError<KseiUnreadable>()(
   "KseiUnreadable",
@@ -146,6 +151,24 @@ const lineStock = Effect.fnUntraced(function* (
   return stock
 })
 
+// Whether a Securities holdings file is an empty holdings report: a zip of
+// one file with the known header and no EQUITY line. One the parser couldn't
+// read isn't: the parse run rejects it. A Deep backfill's probe reads each
+// Securities holdings file it finds with it.
+// Decision: a month's KSEI report is its latest non-empty one
+// (apps/dashboard/docs/adr/0164-a-months-ksei-report-is-its-latest-non-empty-one.md)
+export const isEmptyHoldingsReport = Effect.fnUntraced(function* (
+  bytes: Uint8Array
+) {
+  const text = yield* fileText(bytes).pipe(Effect.option)
+  if (text._tag === "None") return false
+  const lines = text.value.matchAll(LINE)
+  if (lines.next().value?.[1] !== HEADER) return false
+  for (const [, line = ""] of lines)
+    if (line.split("|", 3)[2] === "EQUITY") return false
+  return true
+})
+
 // One month's EQUITY rows: a stock-month per stock, and its holdings.
 // Lines are read one at a time, so what parsing keeps grows with
 // the stocks read, never with the lines a file holds: splitting a file of
@@ -193,7 +216,7 @@ const parseRows = Effect.fnUntraced(function* (text: string) {
     for (const holding of [...local.holdings, ...foreign.holdings])
       yield* holdings.add(holding)
   }
-  if (seen.size === 0) return yield* unreadable("The file has no EQUITY rows")
+  if (seen.size === 0) return EMPTY
   return {
     stockCount: seen.size,
     tables: [yield* holdings.gathered, yield* stocks.gathered],
@@ -201,20 +224,34 @@ const parseRows = Effect.fnUntraced(function* (text: string) {
 })
 
 // Parses one archived report and replaces its period end's parsed holdings
-// with it, recording the version it came from. The number of stocks parsed.
+// with it, recording the version it came from. The number of stocks parsed,
+// or "empty" for an empty holdings report, which leaves the period end no
+// parsed holdings: it is no month's report.
+// Decision: a month's KSEI report is its latest non-empty one
+// (apps/dashboard/docs/adr/0164-a-months-ksei-report-is-its-latest-non-empty-one.md)
 export const parseKseiMonth = Effect.fnUntraced(function* (
   periodEnd: string,
   sha256: string,
   bytes: Uint8Array,
   parsedAt: string
 ) {
-  const { stockCount, tables } = yield* parseRows(
+  const rows = yield* parseRows(
     yield* fileText(bytes).pipe(
       Effect.catchTag("ZipUnreadable", ({ message }) =>
         Effect.fail(unreadable(message))
       )
     )
   )
+  if (rows === EMPTY) {
+    yield* (yield* HoldingsDb).batch(
+      [KSEI_TABLES.month, KSEI_TABLES.stock, "ksei_holding"].map((table) => ({
+        sql: `DELETE FROM ${table} WHERE period_end = ?`,
+        params: [periodEnd],
+      }))
+    )
+    return EMPTY
+  }
+  const { stockCount, tables } = rows
   yield* replaceMonth({
     dateColumn: "period_end",
     date: periodEnd,

@@ -9,6 +9,7 @@ import {
   AttentionItem,
   AttentionList,
   AttentionRows,
+  REJECTED_WAITS,
 } from "@/components/admin/archive/attention"
 import { NoteItem } from "@/components/admin/archive/notes"
 import { RowRunAction } from "@/components/admin/archive/row-action"
@@ -140,9 +141,7 @@ function ParseRunItem({ kind, run, rerunning }: Of<"ParseRun">) {
       failed={failed}
       title={`${KIND_LABEL[kind]}: ${failed ? "the parse run failed" : unparsed}`}
       meta={`Parse run, ${Effect.runSync(dateTime(startedAt))}. ${
-        failed
-          ? "The next run will try again."
-          : `${keeps}; the next run tries again.`
+        failed ? "The next run will try again." : `${keeps}. ${REJECTED_WAITS}`
       }`}
       action={
         <RowRunAction

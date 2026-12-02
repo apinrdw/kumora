@@ -469,6 +469,10 @@ _Avoid_: KSEI file, Balancepos file
 Which of KSEI's two monthly reports a file is: **Securities statistics** (Statistik Efek) or **Securities holdings** (Kepemilikan Efek, holdings by investor type).
 _Avoid_: Report kind, which is IDX's
 
+**Empty holdings report**:
+A Securities holdings report with no equity in it, such as the one KSEI published for the 31 December 2021 holiday, which holds only government bonds. The KSEI archive keeps it as it keeps every report, but it is no month's report: nothing is parsed from it, and it is not a parse failure.
+_Avoid_: Stub, bad report, parse failure
+
 **KSEI archive**:
 Every KSEI report the dashboard has kept, each version of it included. Nothing in it is ever overwritten or removed. It is separate from the shareholding archive.
 _Avoid_: KSEI mirror, shareholding archive
@@ -486,7 +490,7 @@ The database, near where the admin pages are served, that holds the report index
 _Avoid_: Archive database for the archives themselves, which are buckets of reports
 
 **Deep backfill**:
-A KSEI archive run an admin starts that also looks for KSEI reports older than KSEI's lists, by filenames known from elsewhere and by guessing each month's period end. Scheduled runs never do this.
+A KSEI archive run an admin starts that also looks for KSEI reports older than KSEI's lists, by filenames known from elsewhere and by guessing each month's period end. A guess that finds an empty holdings report stores it and guesses on, earlier in the month, and a month whose held Securities holdings reports are all empty is looked for again, from the day before the earliest. Scheduled runs never do this.
 _Avoid_: History run, full sync
 
 **KSEI listing range**:
@@ -502,7 +506,7 @@ A KSEI report in the KSEI listing range that the KSEI archive lacks after its de
 _Avoid_: Overdue, missing, delayed (a freshness state)
 
 **KSEI archive status**:
-What the KSEI archive as a whole asks of an admin. **Current**: no report is late and every held Securities holdings report is parsed. **Waiting**: the next run is expected to settle what is left, a stale or not yet parsed month or a run in progress. **Needs attention**: the last finished KSEI archive run (a Deep backfill included) or KSEI parse run failed or was partial, a scheduled run of either didn't start, or a report is late. Needs attention outranks waiting. Months not found or never looked for don't change it. An archive that holds no report has no status: **Nothing archived** stands in its place.
+What the KSEI archive as a whole asks of an admin. **Current**: no report is late and every held Securities holdings report is parsed. **Waiting**: the next run is expected to settle what is left, a stale or not yet parsed month or a run in progress. **Needs attention**: the last finished KSEI archive run (a Deep backfill included) or KSEI parse run failed or was partial, a scheduled run of either didn't start, a report is late, or a month is empty and no Deep backfill has looked for it again since it became so. Needs attention outranks waiting. Months not found or never looked for don't change it. An archive that holds no report has no status: **Nothing archived** stands in its place.
 _Avoid_: Archive status, which is the shareholding archive's; health
 
 **Run**:
@@ -524,7 +528,7 @@ What the dashboard has read out of its archived holdings reports, one set of row
 _Avoid_: Holdings database, parsed data
 
 **Parse failure**:
-A month a parse run picked to parse but couldn't: most often its archived report doesn't match what the parser expects, such as an unknown header or a row whose holdings don't add up to its total, but also its report missing from the archive, or the parsed holdings unwritable after retries. Nothing of it is stored: the month keeps its earlier parsed holdings, or stays absent, and the next run tries it again.
+A month a parse run picked to parse but couldn't: most often its archived report doesn't match what the parser expects, such as an unknown header or a row whose holdings don't add up to its total, but also its report missing from the archive, or the parsed holdings unwritable after retries. Nothing of it is stored: the month keeps its earlier parsed holdings, or stays absent. A report the parser rejected is parsed again only once its month has a newer version or the parser a new version; a month that failed for any other reason is tried again by the next run. Only the run that met the failure is partial for it.
 _Avoid_: Parse error, bad month
 
 **Investor classification**:
@@ -552,7 +556,7 @@ One of KSEI's 9 parent categories of investor: ID (Individual), CP (Corporate), 
 _Avoid_: Investor group, category
 
 **Classification parse run**:
-One pass that parses each holdings-by-investor-classification report in the shareholding archive whose newest version, or the parser's version, hasn't been parsed into classification holdings. The schedule starts one each day, an hour after the evening archive run, and an admin can start one when none is in progress. It ends **complete**, **partial** (some months could not be parsed and wait for the next run) or **failed**.
+One pass that parses each holdings-by-investor-classification report in the shareholding archive whose newest version, or the parser's version, hasn't been parsed into classification holdings. The schedule starts one each day, an hour after the evening archive run, and an admin can start one when none is in progress. It ends **complete**, **partial** (some months it picked could not be parsed) or **failed**.
 _Avoid_: Archive run, which stores reports; import, sync
 
 **Investor-type parse run**:
@@ -576,11 +580,11 @@ For each period, the companies whose register report is **parsed**, **failed** o
 _Avoid_: Parse coverage, which is of a kind's archived months
 
 **KSEI parse run**:
-One pass that parses each Securities holdings report in the KSEI archive whose newest version, or the parser's version, hasn't been parsed into KSEI holdings, from November 2018 on. The schedule starts one each day, an hour after the KSEI archive run, and an admin can start one when no KSEI parse run is in progress. A report that doesn't read exactly as expected is rejected whole and keeps the month's earlier holdings. It ends **complete**, **partial** (some months could not be parsed and wait for the next run) or **failed**.
+One pass that parses each month's Securities holdings report in the KSEI archive whose newest version, or the parser's version, hasn't been parsed into KSEI holdings, from November 2018 on. A month's report is its latest period end that isn't an empty holdings report. The schedule starts one each day, an hour after the KSEI archive run, and an admin can start one when no KSEI parse run is in progress. A report that doesn't read exactly as expected is rejected whole and keeps the month's earlier holdings. It ends **complete**, **partial** (some months it picked could not be parsed) or **failed**.
 _Avoid_: KSEI archive run, which stores reports; import, sync
 
 **Parse coverage**:
-Each archived month a parse run reads (each archived trading day, for an above-5% parse run), of a Report kind or a KSEI report kind, and how far it is parsed: **parsed** (from its newest version, by the current parser), **stale** (from an older version or by an older parser, so the next parse run parses it again), **failed** (the last finished parse run had a parse failure on it), or **not parsed yet** (never parsed). A failed month may still have its earlier parsed holdings. A shareholding report kind's also marks its missing and late reports, which the archive doesn't hold, so they are in none of these states.
+Each archived month a parse run reads (each archived trading day, for an above-5% parse run), of a Report kind or a KSEI report kind, and how far it is parsed: **parsed** (from its newest version, by the current parser), **stale** (from an older version or by an older parser, so the next parse run parses it again), **failed** (the last parse run that tried it had a parse failure on it), **empty** (a KSEI month whose held Securities holdings reports are all empty holdings reports), or **not parsed yet** (never parsed). A failed month may still have its earlier parsed holdings. A shareholding report kind's also marks its missing and late reports, which the archive doesn't hold, so they are in none of these states.
 _Avoid_: KSEI coverage, which is whether the KSEI archive holds each month; parse status
 
 **Retail / institution**:

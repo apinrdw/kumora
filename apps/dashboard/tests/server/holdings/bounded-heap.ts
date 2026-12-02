@@ -10,6 +10,7 @@ export const PARSE_HEAP_MIB = 48
 
 export type Report =
   | "ksei"
+  | "ksei-probe"
   | "classification"
   | "investor-type"
   | "above-1"

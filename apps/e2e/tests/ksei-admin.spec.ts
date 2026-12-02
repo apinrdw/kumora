@@ -674,8 +674,8 @@ test.describe.serial("an admin's KSEI archive", () => {
     ).toContainText("looked for it, and KSEI had no file.")
   })
 
-  // Last: its Securities holdings reports would change the footer line and
-  // the wall above.
+  // Near the end: its Securities holdings reports would change the footer
+  // line and the wall above.
   // Its parse writes the Test stage's one HoldingsDb, which
   // stocks.spec.ts seeds and reads, unserialized: it replaces only KSEI's
   // 2026-09-30 and 2026-10-30, whose BBCA rows equal that spec's seed, and
@@ -705,6 +705,54 @@ test.describe.serial("an admin's KSEI archive", () => {
       await expect(month(page, name)).toHaveAccessibleName(
         /Securities holdings: (Parsed|Stale)\./
       )
+  })
+
+  // After Parse now, whose run it doesn't count in, and last: its empty
+  // month needs attention, which the tests above would see.
+  test("a month whose every holdings report is empty shows Empty, and asks for a Deep backfill", async ({
+    page,
+  }) => {
+    // KSEI's 31 December 2021 holiday file holds only government bonds.
+    await seedKseiHoldingsFixture(
+      "broken/BalanceposEfek20261030-no-equity.zip",
+      "BalanceposEfek20211231.zip"
+    )
+
+    await page.goto(KSEI)
+    const job = parseJob(page)
+    await job.getByRole("button", { name: "Parse now Parse run" }).click()
+    await expect(job).toContainText(/Started admin-\d+\./)
+    // The page follows the run to its end, which reads the report empty.
+    await expect(month(page, "December 2021")).toHaveAccessibleName(
+      `December 2021. Securities statistics: ${NEVER}. Securities holdings: Empty.`,
+      { timeout: 30_000 }
+    )
+    await expect(job).toContainText("Complete")
+    await expect(async () => {
+      await month(page, "December 2021").click()
+      await expect(
+        wall(page).getByRole("region", { name: "December 2021", exact: true })
+      ).toBeVisible({ timeout: 500 })
+    }).toPass()
+    const holdings = wall(page).getByRole("region", {
+      name: /^Securities holdings/,
+    })
+    await expect(holdings).toContainText(
+      "Each report the archive holds of it has no equity in it. The next Deep backfill looks for its report on earlier days."
+    )
+    await expect(holdings).toContainText("Nothing: it holds no equity")
+
+    const item = needsAttention(page)
+      .getByRole("listitem")
+      .filter({ hasText: "empty month" })
+    await expect(item).toContainText("Securities holdings: 1 empty month")
+    await expect(item.getByRole("list", { name: "Empty months" })).toHaveText(
+      "December 2021"
+    )
+    await item.getByRole("button", { name: "Deep backfill" }).click()
+    const dialog = page.getByRole("dialog", { name: "Start a deep backfill?" })
+    await dialog.getByRole("button", { name: "Cancel" }).click()
+    await expect(dialog).toBeHidden()
   })
 })
 
