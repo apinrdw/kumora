@@ -87,7 +87,10 @@ export function StartPage({
         )}
       </header>
       <search className="w-full max-w-[40rem]">{children}</search>
-      <div className="mt-2 grid grid-cols-1 items-start gap-4 min-[64rem]:grid-cols-[minmax(0,1fr)_22rem] min-[150rem]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+      {/* The table's columns need about 62rem: the stocks most held go
+          under it until there is room beside it, and on a wide screen the
+          table stops growing and the ranking takes columns instead. */}
+      <div className="mt-2 grid grid-cols-1 items-start gap-4 min-[120rem]:grid-cols-[minmax(0,1fr)_20rem] min-[150rem]:grid-cols-[minmax(0,90rem)_minmax(0,1fr)]">
         <DayMoves map={map} onRefocus={onRefocus} />
         <MostHeld map={map} />
       </div>
@@ -180,14 +183,11 @@ const COLUMNS: ReadonlyArray<KColumn<MoveRow>> = [
     key: "change",
     label: "Change",
     cell: "pct",
-    description: "The change in % of listed shares since the day before.",
   },
   {
     key: "value",
     label: "Value",
     align: "right",
-    description:
-      "The change in shares at the stock's close that day; none without a close.",
     cell: ({ value: { value } }) =>
       value === undefined ? "—" : Effect.runSync(valueChangeText(value)),
   },
@@ -231,16 +231,14 @@ function DayMoves({
             : `No above-5% holder moved on ${Effect.runSync(dayDateLabel(day))}.`}
         </p>
       ) : (
-        <div className="overflow-x-auto">
-          <KDataTable
-            label="Day's holder moves"
-            columns={COLUMNS}
-            rows={dayMoves.map(rowOf)}
-            getRowId={({ id }) => id}
-            onRowClick={({ code }) => onRefocus({ stock: code })}
-            className="min-w-[44rem]"
-          />
-        </div>
+        // Scrolls sideways on its own where it is wider than the card.
+        <KDataTable
+          label="Day's holder moves"
+          columns={COLUMNS}
+          rows={dayMoves.map(rowOf)}
+          getRowId={({ id }) => id}
+          onRowClick={({ code }) => onRefocus({ stock: code })}
+        />
       )}
     </section>
   )
@@ -276,7 +274,7 @@ function MostHeld({ map }: { map: InvestorHarborView }) {
       ) : (
         <ol
           aria-label="Most held stocks"
-          className="flex flex-col min-[150rem]:block min-[150rem]:columns-2 min-[150rem]:gap-x-8"
+          className="gap-x-8 sm:columns-2 min-[64rem]:columns-3 min-[120rem]:columns-1 min-[150rem]:columns-2 min-[225rem]:columns-4"
         >
           {mostHeld.map(({ code, issuerName, holders }) => (
             <li

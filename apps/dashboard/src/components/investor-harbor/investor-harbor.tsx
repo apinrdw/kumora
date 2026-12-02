@@ -364,7 +364,7 @@ function FocusBar({
 const DRAWN =
   "grid grid-cols-1 grid-rows-[auto_max(12rem,calc(100svh-var(--header-h)-var(--nav-h)-11rem-var(--banner-h,0px)))_auto] md:h-[calc(100svh-var(--header-h)-var(--banner-h,0px))] md:min-h-120 md:grid-cols-[minmax(0,1fr)_min(490px,45%)] md:grid-rows-[auto_minmax(0,1fr)] min-[150rem]:grid-cols-[minmax(0,1fr)_900px] min-[225rem]:grid-cols-[minmax(0,1fr)_1340px]"
 // The start page: its sections in columns on a wide screen, not larger.
-const START = "mx-auto w-full max-w-[80rem] py-2 min-[150rem]:max-w-none"
+const START = "mx-auto w-full max-w-[120rem] py-2 min-[150rem]:max-w-none"
 // And with no map drawn: a column.
 const UNDRAWN =
   "mx-auto flex w-full max-w-[1080px] flex-wrap items-center gap-x-2 gap-y-4 py-2 min-[150rem]:max-w-none"
