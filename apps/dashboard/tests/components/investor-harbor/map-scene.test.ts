@@ -13,18 +13,32 @@ import {
   labelledOf,
   tooltipText,
 } from "@/components/investor-harbor/map-scene"
+import { HolderKey } from "@/domain/holdings"
 import { type Filter, shownGraph } from "@/lib/investor-harbor-filters"
 import type { Layout } from "@/lib/investor-harbor-layout"
 import type { MapGraph, MapLink, MapNode } from "@/lib/investor-harbor-graph"
+import type { InvestorHarborLink } from "@/server/holdings/investor-harbor-schema"
+
+// The read's row a node is drawn at.
+const row = (code: string, name: string): InvestorHarborLink => ({
+  code: StockCode.make(code),
+  band: "5%",
+  holder: HolderKey.make(name),
+  name,
+  percentageHundredths: 1234,
+  shares: 1_000_000,
+  origin: "local",
+  investorType: "CP",
+  move: undefined,
+  crossing: undefined,
+  gap: false,
+})
 
 const holder = (move: MapNode["move"]): MapNode => ({
   id: "holder:PERINTIS",
   kind: "holder",
   issuerName: undefined,
-  holding: {
-    code: StockCode.make("TRUE"),
-    holderName: "PT PERINTIS TRINITI PROPERTI TBK",
-  },
+  holding: row("TRUE", "PT PERINTIS TRINITI PROPERTI TBK"),
   name: "PT PERINTIS TRINITI PROPERTI TBK",
   label: "PT PERINTIS TRINITI PROPERTI…",
   inside: undefined,
@@ -122,10 +136,7 @@ describe("tooltipText", () => {
           kind: "stock",
           name: "TLKM",
           issuerName: "TELKOM INDONESIA (PERSERO) Tbk",
-          holding: {
-            code: StockCode.make("TLKM"),
-            holderName: "THE BANK OF NEW YORK MELLON",
-          },
+          holding: row("TLKM", "THE BANK OF NEW YORK MELLON"),
           stakeHundredths: 652,
         }
         expect((yield* tooltipText(stock)).split("\n")).toEqual([
@@ -213,6 +224,7 @@ describe("mapScene", () => {
     width: 2,
     kind,
     owner: undefined,
+    holding: undefined,
   })
   const graph = {
     key: "stock:BSDE@2026-11-20",

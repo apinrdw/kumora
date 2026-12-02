@@ -738,11 +738,12 @@ describe("investorHarborView", () => {
         ])
         // B holds two of its stocks: its node takes its largest holding.
         const b = held?.graph.nodes.find(({ id }) => id === "holder:B")
-        expect([b?.band, b?.stakeHundredths, b?.holding]).toEqual([
-          "5%",
-          600,
-          { code: "TLKM", holderName: "B" },
-        ])
+        expect([
+          b?.band,
+          b?.stakeHundredths,
+          b?.holding?.code,
+          b?.holding?.name,
+        ]).toEqual(["5%", 600, "TLKM", "B"])
         expect(
           held?.graph.links.map(({ source, target, kind }) => [
             source,

@@ -160,6 +160,9 @@ export type FocusView = (
   readonly moves: ReadonlyArray<HolderMove>
   // Every above-5% holding's shares at each custodian, as read.
   readonly accounts: ReadonlyArray<InvestorHarborCustodianLink>
+  // Each stock's issuer and close: a selected node's holding is valued at
+  // them (lib/investor-harbor-details.ts).
+  readonly stocks: Stocks
 }
 
 export interface InvestorHarborView {
@@ -201,7 +204,7 @@ const totalOf = (holders: ReadonlyArray<Pick<BandHolder, "value">>) =>
 // A holding with its value and its move's at the as-of day's close.
 // Decision: a stake is valued at the as-of day's close, and no other
 // (apps/dashboard/docs/adr/0149-a-stake-is-valued-at-the-as-of-days-close-and-no-other.md)
-const valuedOf = Effect.fnUntraced(function* (
+export const valuedOf = Effect.fnUntraced(function* (
   link: InvestorHarborLink,
   { issuers, closes }: Stocks,
   stocks: number | undefined
@@ -532,6 +535,7 @@ export const investorHarborView = Effect.fnUntraced(function* (
           ? []
           : yield* holderMovesOf(focus.kind, bands, earlier),
       accounts: read.custodians,
+      stocks,
     },
     mostHeld: read.mostHeld,
     dayHolderMoves: read.dayHolderMoves,

@@ -44,29 +44,6 @@ const kindOf = ({ kind, origin, investorType, ownerOnly }: MapNode) =>
     return about.length === 0 ? "Holder" : about.join(" · ")
   })
 
-// What the holding the node is drawn at is of, as the map's tooltip says
-// it: a holder's stock, a stock's holder, and a custodian focus's own. A node
-// of the hop beyond hangs from another than the focus.
-const holdingOf = (node: MapNode, focus: FocusView) =>
-  Effect.sync(() => {
-    const through = focus.kind === "custodian" ? ` through ${focus.title}` : ""
-    if (node.holding === undefined) return through
-    const of =
-      node.kind === "stock"
-        ? ` held by ${node.holding.holderName}`
-        : ` in ${node.holding.code}`
-    return `${of}${through}`
-  })
-
-// Where it stands: its holding's band, or the Off list, and of what.
-const whereOf = (node: MapNode, focus: FocusView) =>
-  Effect.gen(function* () {
-    const at = yield* holdingOf(node, focus)
-    if (node.offList) return `Off list${at}`
-    if (node.band !== undefined) return `${BAND_TITLE[node.band]}${at}`
-    return node.ownerOnly ? "No stake on the map" : "A hop beyond the bands"
-  })
-
 // The node as a heading names it: a stock's code and issuer.
 function Title({ node }: { node: MapNode }) {
   if (node.kind !== "stock") return node.name
@@ -152,28 +129,26 @@ function Moved({ details }: { details: NodeDetails }) {
 // Its stake, value, shares and move, two a row: a holder's stake names its
 // stock, a stock's is the one held of it.
 function Figures({ details }: { details: NodeDetails }) {
-  const { node } = details
-  const at =
-    node.kind === "holder" && node.holding !== undefined
-      ? ` in ${node.holding.code}`
-      : ""
+  const { node, stake, left } = details
+  const of = details.holding ?? left
+  const at = node.kind === "holder" && of !== undefined ? ` in ${of.code}` : ""
   const items = [
     {
-      term: `${node.offList ? "Last stake" : "Stake"}${at}`,
+      term: `${left === undefined ? "Stake" : "Last stake"}${at}`,
       value:
-        node.stakeHundredths === undefined
+        stake.hundredths === undefined
           ? "—"
-          : Effect.runSync(percentOf(node.stakeHundredths)),
+          : Effect.runSync(percentOf(stake.hundredths)),
     },
     {
       term: "Value at the close",
       value:
-        node.value === undefined ? "—" : Effect.runSync(rupiah(node.value)),
+        stake.value === undefined ? "—" : Effect.runSync(rupiah(stake.value)),
     },
     {
       term: "Shares",
       value:
-        node.shares === undefined ? "—" : Effect.runSync(shares(node.shares)),
+        stake.shares === undefined ? "—" : Effect.runSync(shares(stake.shares)),
     },
   ]
   return (
@@ -198,7 +173,7 @@ function Figures({ details }: { details: NodeDetails }) {
 // Custodian, as the side panel calls a custodian bank (the map's word), its
 // name and the lots there. The report lists them above 5% alone.
 function Accounts({ details }: { details: NodeDetails }) {
-  const { accounts, node } = details
+  const { accounts, holding } = details
   return (
     <section aria-labelledby="accounts" className="flex flex-col gap-1">
       <div className="flex flex-wrap items-baseline justify-between gap-x-2">
@@ -211,7 +186,7 @@ function Accounts({ details }: { details: NodeDetails }) {
       </div>
       {accounts.length === 0 ? (
         <p className="rounded-md border border-dashed border-border px-3.5 py-3 text-[13px] text-muted-foreground">
-          {node.band === "5%"
+          {holding?.band === "5%"
             ? "The day's above-5% report lists no account for it."
             : "The reports list securities accounts for above-5% holders only."}
         </p>
@@ -358,8 +333,7 @@ export function NodeDetailsView({
             <Title node={node} />
           </h2>
           <p className="text-[12px] text-muted-foreground">
-            {Effect.runSync(kindOf(node))} ·{" "}
-            {Effect.runSync(whereOf(node, focus))}
+            {Effect.runSync(kindOf(node))} · {details.where}
           </p>
         </div>
         <Actions node={node} onRefocus={onRefocus} />

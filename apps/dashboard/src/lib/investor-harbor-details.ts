@@ -1,18 +1,27 @@
 // What Investor Harbor's side panel shows of the node selected on the map
 // (spec apinrdw/kumora#893, "Side panel"): its holding at the focus, the
 // securities accounts it is held in, and its other holdings or other holders.
+// Each figure of a holding is the read's row the graph drew the node or link
+// from (`MapNode.holding`, `MapLink.holding`), whatever the focus.
 import type { StockCode } from "@workspace/relay"
 import { Effect } from "effect"
 
-import type { HolderKey } from "@/domain/holdings"
 import type {
   InvestorHarborCustodianLink,
+  InvestorHarborLink,
   InvestorHarborOffList,
 } from "@/server/holdings/investor-harbor-schema"
 
-import type { BandHolder, FocusView } from "./investor-harbor"
-import type { Band, MapLink, MapNode, ShownMove } from "./investor-harbor-graph"
-import { nodeId, placeOf } from "./investor-harbor-ids"
+import { type BandHolder, type FocusView, valuedOf } from "./investor-harbor"
+import {
+  type Band,
+  BAND_TITLE,
+  type MapLink,
+  type MapNode,
+  type ShownMove,
+  shownMoveOf,
+} from "./investor-harbor-graph"
+import { nodeId } from "./investor-harbor-ids"
 
 // One of the node's other holdings, or of its stock's other holders: the
 // node at its other end, and the holding's stake, band and move.
@@ -20,49 +29,34 @@ export interface OtherHolding {
   readonly node: MapNode
   readonly stakeHundredths: number
   readonly band: Band | undefined
-  // Undefined where the hop beyond doesn't list it.
   readonly move: ShownMove | undefined
 }
 
 export interface NodeDetails {
   readonly node: MapNode
-  // The holding the node is drawn at (`MapNode.holding`): its holding of the
-  // focus's bands, a holder's of the hop beyond in the stock it hangs from,
-  // or the one it left; none for a stock of the hop beyond or an ultimate
-  // beneficial owner with no stake.
+  // The holding the node is drawn at, valued as a band's but for its count
+  // of stocks: none for an Off list node, a stock of the hop beyond, a
+  // custodian or an ultimate beneficial owner with no stake.
   readonly holding: BandHolder | undefined
+  // The holding an Off list node left.
   readonly left: InvestorHarborOffList | undefined
+  // Its band, or the Off list, and of what: "5% and above in TRUE".
+  readonly where: string
+  // The holding's, the left one's last %, or a custodian's shares.
+  readonly stake: {
+    readonly hundredths: number | undefined
+    readonly value: number | undefined
+    readonly shares: number | undefined
+  }
   // That holding's shares at each custodian: an above-5% holding's alone.
   readonly accounts: ReadonlyArray<InvestorHarborCustodianLink>
   // The most % first.
   readonly others: ReadonlyArray<OtherHolding>
 }
 
-// A holding's end that is the focus's own: a holder focus's stock, or
-// another focus's holder.
-const ownEnd = (
-  focus: FocusView["kind"],
-  { holder, code }: { readonly holder: HolderKey; readonly code: StockCode }
-) => (focus === "holder" ? nodeId("stock", code) : nodeId("holder", holder))
-
-// A holding's end that is the hop beyond's: a holder focus's stocks' other
-// holder, or a stock focus's holders' other stock.
-const farEnd = (
-  focus: FocusView["kind"],
-  { holder, code }: { readonly holder: HolderKey; readonly code: StockCode }
-) => (focus === "holder" ? nodeId("holder", holder) : nodeId("stock", code))
-
-// The holding between a stock and a holder, by its place.
-const placeOfEnds = (one: MapNode, other: MapNode) => {
-  const stock = [one, other].find(({ kind }) => kind === "stock")?.refocus
-  const holder = [one, other].find(({ kind }) => kind === "holder")?.refocus
-  return stock !== undefined &&
-    "stock" in stock &&
-    holder !== undefined &&
-    "holder" in holder
-    ? placeOf(stock.stock, holder.holder)
-    : Effect.succeed(undefined)
-}
+const isLeft = (
+  row: InvestorHarborLink | InvestorHarborOffList
+): row is InvestorHarborOffList => "since" in row
 
 // The link's end that isn't `id`, "" when neither is.
 const otherEnd = ({ source, target }: MapLink, id: string) =>
@@ -76,25 +70,24 @@ const drawnIn = ({ kind, holding }: MapNode) =>
 
 // The holdings at the other end of the node's: those the hop beyond draws,
 // a custodian focus's stocks or holders, never the focus, nor the end of the
-// holding the node is drawn at.
+// holding the node is drawn at; each with its own link's move.
 const othersOf = Effect.fnUntraced(function* (focus: FocusView, node: MapNode) {
   const { nodes, links } = focus.graph
   const byId = new Map(nodes.map((each) => [each.id, each]))
-  const moves = new Map<string, ShownMove>()
-  for (const holding of focus.beyond)
-    moves.set(yield* placeOf(holding.code, holding.holder), holding.shownMove)
   const own = yield* drawnIn(node)
   const others: Array<OtherHolding> = []
   for (const link of links) {
     if (link.kind !== "holding") continue
     const other = byId.get(otherEnd(link, node.id))
     if (other === undefined || other.focus || other.id === own) continue
-    const place = yield* placeOfEnds(node, other)
     others.push({
       node: other,
       stakeHundredths: link.stakeHundredths,
       band: link.band,
-      move: place === undefined ? undefined : moves.get(place),
+      move:
+        link.holding === undefined
+          ? undefined
+          : yield* shownMoveOf(link.holding),
     })
   }
   return others.sort(
@@ -104,31 +97,28 @@ const othersOf = Effect.fnUntraced(function* (focus: FocusView, node: MapNode) {
   )
 })
 
-// The holding the node is drawn at: of the focus's bands, else of the hop
-// beyond, where it is drawn at its largest.
-const holdingOf = Effect.fnUntraced(function* (
+// What a holding is of, as the map's tooltip says it: a holder's stock, a
+// stock's holder, and a custodian focus's own.
+const ofText = (
+  node: MapNode,
   focus: FocusView,
-  node: MapNode
-) {
-  for (const { holders } of focus.bands)
-    for (const each of holders)
-      if ((yield* ownEnd(focus.kind, each)) === node.id) return each
-  for (const each of focus.beyond)
-    if (
-      each.code === node.holding?.code &&
-      (yield* farEnd(focus.kind, each)) === node.id
-    )
-      return each
-  return undefined
-})
+  { code, name }: { readonly code: StockCode; readonly name: string }
+) => {
+  const through = focus.kind === "custodian" ? ` through ${focus.title}` : ""
+  return `${node.kind === "stock" ? ` held by ${name}` : ` in ${code}`}${through}`
+}
 
-// The holding an Off list node left.
-const leftOf = Effect.fnUntraced(function* (focus: FocusView, node: MapNode) {
-  if (node.offList)
-    for (const each of focus.offList)
-      if ((yield* ownEnd(focus.kind, each)) === node.id) return each
-  return undefined
-})
+// Where it stands: its holding's band, or the Off list, and of what.
+const whereOf = (
+  node: MapNode,
+  focus: FocusView,
+  row: InvestorHarborLink | InvestorHarborOffList | undefined
+) =>
+  Effect.sync(() => {
+    if (row !== undefined)
+      return `${isLeft(row) ? "Off list" : BAND_TITLE[row.band]}${ofText(node, focus, row)}`
+    return node.ownerOnly ? "No stake on the map" : "A hop beyond the bands"
+  })
 
 // The details of the node of `id`, none for the focus or a node the map
 // doesn't draw.
@@ -138,7 +128,12 @@ export const nodeDetailsOf = Effect.fnUntraced(function* (
 ) {
   const node = focus.graph.nodes.find((each) => each.id === id)
   if (node === undefined || node.focus) return undefined
-  const holding = yield* holdingOf(focus, node)
+  const row = node.holding
+  const left = row !== undefined && isLeft(row) ? row : undefined
+  const holding =
+    row === undefined || isLeft(row)
+      ? undefined
+      : yield* valuedOf(row, focus.stocks, undefined)
   const accounts =
     holding === undefined
       ? []
@@ -149,7 +144,15 @@ export const nodeDetailsOf = Effect.fnUntraced(function* (
   return {
     node,
     holding,
-    left: yield* leftOf(focus, node),
+    left,
+    where: yield* whereOf(node, focus, row),
+    stake: {
+      hundredths: row?.percentageHundredths,
+      value: holding?.value,
+      shares:
+        holding?.shares ??
+        (node.kind === "custodian" ? node.shares : undefined),
+    },
     accounts,
     others: yield* othersOf(focus, node),
   } satisfies NodeDetails as NodeDetails
