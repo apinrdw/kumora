@@ -166,7 +166,7 @@ describe("InvestorHarborPage's start page", () => {
     )
   })
 
-  test("lists the Day's holder moves, each change in % marked, never in pp, and each crossing of 5% flagged", async () => {
+  test("lists the Day's holder moves, each change in % marked, never in pp, and a crossing of 5% shown by its move alone", async () => {
     const html = await at(landing, listed)
     expect(html).toContain("Day&#x27;s holder moves")
     expect(html).toContain("Value of change")
@@ -174,9 +174,9 @@ describe("InvestorHarborPage's start page", () => {
     // with no % change beside it is marked as a change; zero is muted.
     expect(rowsOf(html)).toEqual([
       "NSSSNUSANTARA SAWIT SEJAHTERA Tbk, PT | PT SAMUEL SEKURITAS INDONESIA, Local | Down | ▼ 0.92% turun | Rp2.19 B | 44.02% |",
-      "ENRGENERGI MEGA PERSADA Tbk, PT | CGS INTERNATIONAL SECURITIES HONG KONG LIMITED, Foreign | NewInto 5% | — | ▲ Rp290.2 B naik | 7.28% |",
+      "ENRGENERGI MEGA PERSADA Tbk, PT | CGS INTERNATIONAL SECURITIES HONG KONG LIMITED, Foreign | New | — | ▲ Rp290.2 B naik | 7.28% |",
       "ENRGENERGI MEGA PERSADA Tbk, PT | MAYBANK SEKURITAS INDONESIA, Local | Transfer | 0.00% tidak berubah | Rp0 | 6.57% |",
-      "NSSSNUSANTARA SAWIT SEJAHTERA Tbk, PT | PT SAMUEL TUMBUH BERSAMA, Local | Off listOut of 5% | — | — | — |",
+      "NSSSNUSANTARA SAWIT SEJAHTERA Tbk, PT | PT SAMUEL TUMBUH BERSAMA, Local | Off list | — | — | — |",
     ])
     expect(html).toMatch(/class="[^"]*text-down[^"]*">Rp2\.19 B</)
     expect(html).toMatch(/class="[^"]*text-muted-foreground[^"]*">Rp0</)

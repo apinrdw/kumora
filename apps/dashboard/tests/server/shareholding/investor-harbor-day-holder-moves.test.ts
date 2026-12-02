@@ -191,19 +191,18 @@ describe("Investor Harbor's Day's holder moves", () => {
   )
 
   it.effect(
-    "flags a New holder's crossing up into 5% and an Off-list holder's down out of 5%, as of a picked day",
+    "lists a New holder's crossing up into 5% and an Off-list holder's down out of 5% by their move alone, as of a picked day",
     () =>
       Effect.gen(function* () {
         const moves = yield* movesOf(yield* parsed, { day: "2026-11-19" })
         assert.lengthOf(moves, 13)
         assert.deepStrictEqual(
           moves
-            .filter(({ crossing }) => crossing !== undefined)
+            .filter(({ move }) => move === "new" || move === "off list")
             .map((move) => [
               move.code,
               move.name,
               move.move,
-              move.crossing,
               move.stakeBefore,
               move.stakeNow,
               move.origin,
@@ -213,7 +212,6 @@ describe("Investor Harbor's Day's holder moves", () => {
               "ENRG",
               "CGS INTERNATIONAL SECURITIES HONG KONG LIMITED",
               "new",
-              "up into 5%",
               undefined,
               728,
               "foreign",
@@ -222,7 +220,6 @@ describe("Investor Harbor's Day's holder moves", () => {
               "NSSS",
               "PT SAMUEL SEKURITAS INDONESIA",
               "new",
-              "up into 5%",
               undefined,
               4494,
               "local",
@@ -233,7 +230,6 @@ describe("Investor Harbor's Day's holder moves", () => {
               "NSSS",
               "PT SAMUEL TUMBUH BERSAMA",
               "off list",
-              "down out of 5%",
               3430,
               undefined,
               "local",
@@ -242,20 +238,14 @@ describe("Investor Harbor's Day's holder moves", () => {
               "TRUE",
               "PT PERINTIS TRINITI PROPERTI TBK",
               "new",
-              "up into 5%",
               undefined,
               772,
               "local",
             ],
           ]
         )
-        // Up, Down and Transfer never cross.
-        assert.isTrue(
-          moves.every(
-            ({ move, crossing }) =>
-              (crossing === undefined) === !["new", "off list"].includes(move)
-          )
-        )
+        // The move is the crossing: no line carries a separate flag.
+        assert.isTrue(moves.every((move) => !("crossing" in move)))
       })
   )
 
