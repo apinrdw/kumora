@@ -123,7 +123,7 @@ export const datesOf = (count: number) =>
 // Every other day of `dates`, each holder's name, key and securities
 // account renamed (the last X a Y) with shares no holder of the day before
 // has, so each day's every holder is New and the day before's every holder
-// is Off list: the most Holder moves lines a day can have.
+// is Off list: the most Investor Tides lines a day can have.
 export const renameEveryOtherDay = (
   { database }: Pick<MemoryD1, "database">,
   dates: ReadonlyArray<string>

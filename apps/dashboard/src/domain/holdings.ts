@@ -283,12 +283,12 @@ export const Classification = Schema.Literals(
 )
 export type Classification = typeof Classification.Type
 
-// What Holder moves shows: Daily is above-5% holders by trading day,
+// What Investor Tides shows: Daily is above-5% holders by trading day,
 // Monthly ≥1% holders by above-1% report month.
 export const MOVE_KINDS = ["daily", "monthly"] as const
 export type MoveKind = (typeof MOVE_KINDS)[number]
 
-// Which period of a kind Holder moves shows: a trading day of Daily, or an
+// Which period of a kind Investor Tides shows: a trading day of Daily, or an
 // above-1% report month of Monthly; absent for the newest parsed.
 export const MovesSelection = Schema.Union([
   Schema.Struct({
@@ -302,12 +302,12 @@ export const MovesSelection = Schema.Union([
 ])
 export type MovesSelection = typeof MovesSelection.Type
 
-// The periods Holder moves' rail shows, newest last, each with one before
+// The periods Investor Tides' rail shows, newest last, each with one before
 // it.
 export const RAIL_PERIODS = 10
 
 // The periods a holder's Trend covers, on Major holders, Daily holders and
-// Holder moves alike, ending at the selected one. Its oldest bar compares
+// Investor Tides alike, ending at the selected one. Its oldest bar compares
 // with the period before them.
 export const TREND_PERIODS = 20
 
@@ -329,14 +329,14 @@ export type HolderKey = typeof HolderKey.Type
 
 // Whether a key is one word: an ultimate beneficial owner's is then matched within the
 // stock reporting it alone, since two people of one word are more likely two.
-// SEVERAL_WORDS (server/holdings/holder-map-reported.ts) says it in SQL.
+// SEVERAL_WORDS (server/holdings/investor-harbor-reported.ts) says it in SQL.
 //
 // Decision: a one-word ultimate beneficial owner is matched within its stock
 // (apps/dashboard/docs/adr/0161-a-one-word-ultimate-beneficial-owner-is-matched-within-its-stock.md)
 export const isOneWord = (key: HolderKey) => Effect.succeed(!key.includes(" "))
 
-// A custodian as one Holder map node across stocks
-// (server/holdings/holder-map-custodians.ts, `custodianOf`): its broker
+// A custodian as one Investor Harbor node across stocks
+// (server/holdings/investor-harbor-custodians.ts, `custodianOf`): its broker
 // code, or, with none, `NAME:` and its name keyed as a holder's name is,
 // so up to that prefix longer than a name.
 export const CustodianId = Schema.String.check(
@@ -345,10 +345,10 @@ export const CustodianId = Schema.String.check(
 ).pipe(Schema.brand("CustodianId"))
 export type CustodianId = typeof CustodianId.Type
 
-// What the Holder map is drawn around, and as of which trading day: a
+// What Investor Harbor is drawn around, and as of which trading day: a
 // stock, a holder, a custodian, or nothing for the landing view; the day
 // absent for the newest parsed.
-export const HolderMapQuery = Schema.Struct({
+export const InvestorHarborQuery = Schema.Struct({
   focus: Schema.UndefinedOr(
     Schema.Union([
       Schema.Struct({ kind: Schema.Literal("stock"), code: StockCode }),
@@ -364,4 +364,4 @@ export const HolderMapQuery = Schema.Struct({
   ),
   day: Schema.UndefinedOr(WibDate),
 })
-export type HolderMapQuery = typeof HolderMapQuery.Type
+export type InvestorHarborQuery = typeof InvestorHarborQuery.Type

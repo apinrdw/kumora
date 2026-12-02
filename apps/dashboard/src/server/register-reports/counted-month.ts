@@ -1,6 +1,6 @@
 // The month a register report's read counts in, in SQL over a row of
-// register_report_read: the one rule of the coverage (coverage.ts) and of the
-// Holder map's unread report (../holdings/holder-map-undrawn.ts).
+// register_report_read: the one rule of the coverage (coverage.ts) and of
+// Investor Harbor's unread report (../holdings/investor-harbor-undrawn.ts).
 
 // The month the read found. NULL when it ended before finding one, or found
 // one after the publish day, which no report of that day can report.

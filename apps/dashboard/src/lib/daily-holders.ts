@@ -150,7 +150,7 @@ const transferOf = Effect.fnUntraced(function* (
 })
 
 // A Transfer line's custodians, from its securities accounts' changes:
-// what Holder moves stores of it (server/holdings/above-5-moves.ts).
+// what Investor Tides stores of it (server/holdings/above-5-moves.ts).
 export const transferredCustodians = (
   accounts: ReadonlyArray<SecuritiesAccountLine>
 ) =>
@@ -299,7 +299,7 @@ const accountLines = Effect.fnUntraced(function* (
 })
 
 // The custodians of the securities accounts a move went through, largest
-// change first, each once at its largest: what Holder moves stores of a
+// change first, each once at its largest: what Investor Tides stores of a
 // line's Through (server/holdings/above-5-moves.ts). A securities account
 // with nothing to pair against (a New holder's, an Off-list holder's last)
 // moved its whole holding.

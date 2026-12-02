@@ -8,15 +8,15 @@ import { Effect, Layer } from "effect"
 import { HolderKey, Month } from "@/domain/holdings"
 import { dailyHolders } from "@/lib/daily-holders"
 import { everyMonth } from "@/lib/every-month"
-import { holderMovesView } from "@/lib/holder-moves"
+import { investorTidesView } from "@/lib/investor-tides"
 import { majorHolders } from "@/lib/major-holders"
 import {
   deriveMoveMonth,
   staleMoveMonths,
 } from "@/server/holdings/above-1-moves"
 import { holderKey } from "@/server/holdings/holder-key"
-import { holderMapRead } from "@/server/holdings/holder-map"
-import { holderMovesRead } from "@/server/holdings/holder-moves"
+import { investorHarborRead } from "@/server/holdings/investor-harbor"
+import { investorTidesRead } from "@/server/holdings/investor-tides"
 import { above1ParseRuns } from "@/server/shareholding/above-1-parse"
 
 import { memoryBrokerTotalsDb } from "../broker-totals/memory-broker-totals-db.ts"
@@ -100,15 +100,16 @@ const storedByVersion1 = Effect.gen(function* () {
   return w
 })
 
-// Permadi Rachmat's lines of a month on Holder moves.
+// Permadi Rachmat's lines of a month on Investor Tides.
 const movesOf = Effect.fnUntraced(function* (
   { holdings }: World,
   month: string
 ) {
-  const moves = yield* holderMovesView(
-    yield* holderMovesRead({ kind: "monthly", month: Month.make(month) }).pipe(
-      Effect.provide(holdings.layer)
-    )
+  const moves = yield* investorTidesView(
+    yield* investorTidesRead({
+      kind: "monthly",
+      month: Month.make(month),
+    }).pipe(Effect.provide(holdings.layer))
   )
   assert.isDefined(moves)
   return moves.lines
@@ -116,9 +117,9 @@ const movesOf = Effect.fnUntraced(function* (
     .map(({ name, move }) => [name, move])
 })
 
-// Permadi Rachmat on the Holder map, focused by `key`.
+// Permadi Rachmat on Investor Harbor, focused by `key`.
 const mapOf = Effect.fnUntraced(function* ({ holdings }: World, key: string) {
-  const { links, offList } = yield* holderMapRead({
+  const { links, offList } = yield* investorHarborRead({
     focus: { kind: "holder", key: HolderKey.make(key) },
     day: WibDate.make("2026-11-20"),
   }).pipe(
@@ -150,7 +151,7 @@ describe("a holder whose key a parser version changes", () => {
         outcome: "complete",
         monthsParsed: 5,
       })
-      // Holder moves: neither arrived nor left.
+      // Investor Tides: neither arrived nor left.
       for (const month of ["2026-09", "2026-10"])
         assert.notIncludeMembers(
           (yield* movesOf(w, month)).map(([, move]) => move),
@@ -173,7 +174,7 @@ describe("a holder whose key a parser version changes", () => {
     })
   )
 
-  it.effect("is on the Holder map under its new key alone", () =>
+  it.effect("is on Investor Harbor under its new key alone", () =>
     Effect.gen(function* () {
       const w = yield* storedByVersion1
       // Any above-5% day draws the month's band.

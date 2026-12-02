@@ -1,8 +1,8 @@
-// Holder moves' Monthly lines, derived from the parsed above-1% months
+// Investor Tides' Monthly lines, derived from the parsed above-1% months
 // (holdings-migrations/0012_above_1_move.sql) by derived-moves.ts: the
 // above-1% parse run, after parsing its months, derives each month whose
-// basis changed, so the Holder moves page reads one month's lines
-// (holder-moves.ts). A month's lines are each moving stock's Major holders
+// basis changed, so the Investor Tides page reads one month's lines
+// (investor-tides.ts). A month's lines are each moving stock's Major holders
 // chips that moved in it (lib/major-holders.ts), the same view model the
 // stock page runs, from the stock's months the page reads up to it
 // (holders-window.ts). Spec apinrdw/kumora#673, "Holder moves";

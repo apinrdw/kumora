@@ -1,6 +1,6 @@
 // The Above-1% parse run: it parses the shareholding archive's holders-above-1%
 // reports into ≥1% holders (../holdings/parse-runs.ts; which months,
-// ../holdings/months-to-parse.ts), then derives Holder moves' Monthly lines
+// ../holdings/months-to-parse.ts), then derives Investor Tides' Monthly lines
 // from them (../holdings/above-1-moves.ts). Spec apinrdw/kumora#479,
 // "Above-1% parse run".
 import { WibDate } from "@workspace/relay"

@@ -36,7 +36,7 @@ const SEEDED = [
   {
     name: "chromium",
     dependencies: ["setup"],
-    testIgnore: [/cold-day\.spec\.ts$/, /holder-\w+\.spec\.ts$/],
+    testIgnore: [/cold-day\.spec\.ts$/, /investor-\w+\.spec\.ts$/],
   },
   ...PROJECTS.slice(2),
   {
@@ -45,18 +45,18 @@ const SEEDED = [
     testMatch: /holdings\.setup\.ts$/,
   },
   {
-    name: "holder-moves",
+    name: "investor-tides",
     dependencies: ["setup", "chromium", "holdings-setup"],
-    testMatch: /holder-moves\.spec\.ts$/,
+    testMatch: /investor-tides\.spec\.ts$/,
   },
   {
-    name: "holder-map",
+    name: "investor-harbor",
     dependencies: ["setup", "chromium", "holdings-setup"],
-    testMatch: /holder-map\.spec\.ts$/,
+    testMatch: /investor-harbor\.spec\.ts$/,
   },
 ]
 const HOLDINGS_SETUP = SEEDED[5]!
-const HOLDER_MAP = SEEDED[7]!
+const INVESTOR_HARBOR = SEEDED[7]!
 
 const names = (projects: ReadonlyArray<{ name: string }>) =>
   projects.map(({ name }) => name)
@@ -76,10 +76,10 @@ describe("onlyProjects", () => {
   })
 
   it("keeps the setup project a named project waits on, waiting on setup alone", () => {
-    expect(onlyProjects(SEEDED, ["holder-map"])).toEqual([
+    expect(onlyProjects(SEEDED, ["investor-harbor"])).toEqual([
       PROJECTS[0],
       { ...HOLDINGS_SETUP, dependencies: ["setup"] },
-      { ...HOLDER_MAP, dependencies: ["setup", "holdings-setup"] },
+      { ...INVESTOR_HARBOR, dependencies: ["setup", "holdings-setup"] },
     ])
   })
 
@@ -127,13 +127,13 @@ describe("onlyFiles", () => {
   })
 
   it("keeps the setup project a picked spec's project waits on, whole", () => {
-    expect(onlyFiles(SEEDED, ["holder-map.spec.ts"])).toEqual([
+    expect(onlyFiles(SEEDED, ["investor-harbor.spec.ts"])).toEqual([
       PROJECTS[0],
       { ...HOLDINGS_SETUP, dependencies: ["setup"] },
       {
-        ...HOLDER_MAP,
+        ...INVESTOR_HARBOR,
         dependencies: ["setup", "holdings-setup"],
-        testMatch: ["holder-map.spec.ts"],
+        testMatch: ["investor-harbor.spec.ts"],
       },
     ])
   })

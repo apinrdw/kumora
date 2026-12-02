@@ -1,5 +1,5 @@
-// The Holder map's world with register reports: the above-5% and above-1%
-// fixtures parsed as in holder-map.test.ts, and register reports listed by a
+// Investor Harbor's world with register reports: the above-5% and above-1%
+// fixtures parsed as in investor-harbor.test.ts, and register reports listed by a
 // fake IDX, stored by a real disclosure run and parsed by a real parse run into
 // the same HoldingsDb.
 import { assert } from "@effect/vitest"
@@ -7,14 +7,14 @@ import { StockCode, WibDate } from "@workspace/relay"
 import { Effect, Layer } from "effect"
 
 import { HolderKey } from "@/domain/holdings"
-import { holderMapView } from "@/lib/holder-map"
+import { investorHarborView } from "@/lib/investor-harbor"
 import {
   findFoci,
-  type HolderMapSearch,
+  type InvestorHarborSearch,
   queryOf,
-} from "@/lib/holder-map-search"
-import { holderMapRead } from "@/server/holdings/holder-map"
-import { holderMapSearchList } from "@/server/holdings/holder-map-search-list"
+} from "@/lib/investor-harbor-search"
+import { investorHarborRead } from "@/server/holdings/investor-harbor"
+import { investorHarborSearchList } from "@/server/holdings/investor-harbor-search-list"
 import { above1ParseRuns } from "@/server/shareholding/above-1-parse"
 
 import { memoryBrokerTotalsDb } from "../broker-totals/memory-broker-totals-db.ts"
@@ -57,16 +57,16 @@ export const code = (text: string) => StockCode.make(text)
 export const key = (text: string) => HolderKey.make(text)
 export const day = (text: string) => WibDate.make(text)
 
-export const readOf = (w: Parsed, search: HolderMapSearch) =>
-  Effect.flatMap(queryOf(search), holderMapRead).pipe(
+export const readOf = (w: Parsed, search: InvestorHarborSearch) =>
+  Effect.flatMap(queryOf(search), investorHarborRead).pipe(
     Effect.provide(Layer.merge(w.holdings.layer, memoryBrokerTotalsDb().layer))
   )
 
 export const focusOf = Effect.fnUntraced(function* (
   w: Parsed,
-  search: HolderMapSearch
+  search: InvestorHarborSearch
 ) {
-  const { focus } = yield* holderMapView(yield* readOf(w, search))
+  const { focus } = yield* investorHarborView(yield* readOf(w, search))
   assert.isDefined(focus)
   return focus
 })
@@ -85,7 +85,7 @@ export const found = Effect.fnUntraced(function* (
   query: string,
   asOf?: string
 ) {
-  const list = yield* holderMapSearchList(
+  const list = yield* investorHarborSearchList(
     asOf === undefined ? undefined : day(asOf)
   ).pipe(Effect.provide(w.holdings.layer))
   return (yield* findFoci(list, query, 50)).map((match) =>

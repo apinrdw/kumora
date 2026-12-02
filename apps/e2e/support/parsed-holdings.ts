@@ -1,4 +1,4 @@
-// The parsed holdings the Holder moves and Holder map specs read: the
+// The parsed holdings the Investor Tides and Investor Harbor specs read: the
 // dashboard's trimmed report fixtures, archived as an archive run would and
 // parsed by the admin's Parse now (tests/holdings.setup.ts).
 import type { Page } from "@playwright/test"
@@ -98,7 +98,7 @@ const ENDED: typeof RegisterReportResult.Encoded = {
 }
 
 /**
- * Archives the register reports the Holder map spec reads, of stocks whose
+ * Archives the register reports the Investor Harbor spec reads, of stocks whose
  * maps no other test counts on: real ones, two that name a one-word owner, and
  * one that isn't a register report's file, so their parse run ends Partial.
  */

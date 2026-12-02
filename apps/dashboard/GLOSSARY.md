@@ -615,24 +615,24 @@ _Avoid_: Shareholder list, top holders, ≥5% holders (Holder size's band)
 The stock page's panel that lists a stock's above-5% holders for one trading day, each against the trading day before, with every securities account each holds through, the stock's listed shares split among them, and the holder moves of each over the last 20 trading days. Every earlier above-5% holder of the stock stays listed below them as Off list since the day it left.
 _Avoid_: Block holders, ≥5% holders (Holder size's band), Major holders
 
-**Holder moves**:
+**Investor Tides**:
 The page that lists, across every stock, the holders that moved in one period: above-5% holders against the trading day before (Daily), or ≥1% holders against the month before (Monthly). Each daily holder move names the brokers it went through.
-_Avoid_: 5% holders page, block-holder feed
+_Avoid_: Holder moves (the page's former name; holder moves are its rows' changes), 5% holders page, block-holder feed
 
 **Holder move**:
 A holder's change against the period before: New, Up, Down, Transfer or Off list. An unchanged holder has none.
 _Avoid_: Move (that is how a hot day turns cold), exit, entry
 
-**Holder map**:
+**Investor Harbor**:
 The page that draws, around one stock, one holder or one custodian, who holds what: the stock's holders and each holder's other stocks, the holder's stocks and their other holders, or the above-5% holders holding through the custodian, with the custodians of above-5% holders' securities accounts. Nominee and custody names are drawn like any holder, every stock included. It is drawn as of one trading day: the 5%-and-above band is that day's above-5% holders, and the 1%-to-5% band is the ≥1% holders under 5% of the newest above-1% month on or before it that are not already an above-5% holder of the stock; a ≥1% holder at 5% or more with no above-5% holder of its name that day stays in the 1%-to-5% band, marked. A holder that crossed 5% between the bands' periods moves Up into 5% or Down out of 5%, never Off list and New. Each other holding's holder move is against its own report's period before, and an above-5% holder of several blocks on either trading day moves as one holder: New, Up, Down or Transfer judged on its blocks and accounts summed on both days. The focus's earlier holders show faded as Off list. Around a stock it draws the ultimate beneficial owners of the stock's register report as of the day, the newest period's published by then, the last published of that period: a holder that is one is marked, and any other is a node of its own, neither a holder nor in a band. A toggle hides those nodes, the marks and their links, and the stocks drawn only for them, never the side panel's list. Their links, to the stock or to the holder they hold through, are no stake, and where the report's figure isn't the band's the side panel shows both. It lists the report's rows that name no single person, which the map doesn't draw, and says when there is no report by the day, its table is empty, or the newest couldn't be read. Around a holder it draws the stocks whose register report names them an ultimate beneficial owner too, apart from the stocks they hold, and around a stock its owners' other reported stocks, each by that stock's own report as of the day. A person who holds nothing has a map as an ultimate beneficial owner, which that toggle leaves whole. A one-word name is an ultimate beneficial owner within one stock alone. A repeat block listed under a name of another key is drawn, searched and focused as the holder it repeats. A custodian is one custodian across stocks by its broker code, or, without one, by its name matched as a holder's is. The map draws and filters one with a broker code as a Broker, and any other as a Custodian bank: "bank" covers every custodian without a code, as the report doesn't tell a bank from another. The side panel calls both Custodian, with the code of a Broker. Across stocks, and across the two reports, a holder is one holder when its name matches as a ≥1% holder's does, so two unrelated investors of one name show as one. A stake's value is its shares at its stock's close on the as-of day, from that built day's candle: of the 1%-to-5% band, a ≥1% holder's shares of the month at that day's close too. With no candle that day it has no value.
-_Avoid_: Investor map, ownership graph, network
+_Avoid_: Holder map (its former name), investor map, ownership graph, network
 
 **Transfer**:
 The holder move of an above-5% holder whose total shares are unchanged against the trading day before while shares left some of its securities accounts for accounts at a different broker or custodian: the same owner, held through someone else. It names the brokers the shares went from and to, and how many moved. Shares moved between accounts at one broker or custodian are no Transfer. A holder whose total changed is Up or Down, whatever moved between its accounts. Never Monthly: the above-1% report has no accounts.
 _Avoid_: Shift, re-custody, Up or Down (the total did not change)
 
 **Through**:
-The broker codes of the securities accounts an above-5% holder moved through: those whose shares changed. One held at a bank or other custodian that is not an exchange member has no broker code and shows as Custodian, on the Holder map as a Custodian bank.
+The broker codes of the securities accounts an above-5% holder moved through: those whose shares changed. One held at a bank or other custodian that is not an exchange member has no broker code and shows as Custodian, on Investor Harbor as a Custodian bank.
 _Avoid_: Broker of record
 
 **≥1% holder**:
@@ -644,7 +644,7 @@ A ≥1% holder listed in the month before and not in this one: it sold out or fe
 _Avoid_: Exited, sold
 
 **Above-5% holder**:
-One investor IDX lists on a trading day's above-5% report as holding at least 5% of a stock's listed shares in scripless form, with the securities accounts its holding sits in. The report can leave an account out, so a holder's shares can be more than its listed securities accounts'. Until 19 Nov 2026 the report could list one investor once per name variant, each with the same accounts; the stock page shows those as one holder. From one trading day to the next a holder is the same when its name matches as a ≥1% holder's does, or when one name leaves and another arrives in the same stock with the same shares or a securities account in common. A holder that returns to the list under a matching name is the same holder. The stock page and Holder moves never match it to a ≥1% holder; the Holder map does, by name.
+One investor IDX lists on a trading day's above-5% report as holding at least 5% of a stock's listed shares in scripless form, with the securities accounts its holding sits in. The report can leave an account out, so a holder's shares can be more than its listed securities accounts'. Until 19 Nov 2026 the report could list one investor once per name variant, each with the same accounts; the stock page shows those as one holder. From one trading day to the next a holder is the same when its name matches as a ≥1% holder's does, or when one name leaves and another arrives in the same stock with the same shares or a securities account in common. A holder that returns to the list under a matching name is the same holder. The stock page and Investor Tides never match it to a ≥1% holder; Investor Harbor does, by name.
 _Avoid_: ≥5% holder (Holder size's band, grouped by investor type), daily ≥5% holder, major holder
 
 **Securities account**:
@@ -652,11 +652,11 @@ An account an above-5% holder's shares sit in: a custodian and an account name, 
 _Avoid_: Account (that is a person's identity on the dashboard), sub-account
 
 **Controller**:
-A ≥1% holder IDX marks as a listed company's controller, or as an affiliate of the controller, from the company's own monthly report for the month before. Marked from Oct 2026 on. It is a mark on a holder, and the Holder map doesn't draw it: a person a register report names is a Ultimate beneficial owner, who may hold nothing.
+A ≥1% holder IDX marks as a listed company's controller, or as an affiliate of the controller, from the company's own monthly report for the month before. Marked from Oct 2026 on. It is a mark on a holder, and Investor Harbor doesn't draw it: a person a register report names is a Ultimate beneficial owner, who may hold nothing.
 _Avoid_: Ultimate beneficial owner, owner, insider, majority holder
 
 **Ultimate beneficial owner**:
-An individual controller a company names in its register report's table, with the holder it holds the stock through when it doesn't hold it directly. It is what the company itself reports, never a holding: an indirect row's percentage is the holder's it goes through. A row may name no single person, such as the public, a family, the state or a company. Every public text says "ultimate beneficial owner"; the Holder map's side panel also names the report it is from by its month and publish day.
+An individual controller a company names in its register report's table, with the holder it holds the stock through when it doesn't hold it directly. It is what the company itself reports, never a holding: an indirect row's percentage is the holder's it goes through. A row may name no single person, such as the public, a family, the state or a company. Every public text says "ultimate beneficial owner"; Investor Harbor's side panel also names the report it is from by its month and publish day.
 _Avoid_: Reported beneficial owner, Beneficial owner, Controller, which is IDX's mark on a ≥1% holder; ultimate owner, UBO, holder
 
 **Holding composition**:

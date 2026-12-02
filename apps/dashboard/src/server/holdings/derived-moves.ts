@@ -1,8 +1,8 @@
-// Holder moves' lines of one kind, derived period by period from its parsed
+// Investor Tides' lines of one kind, derived period by period from its parsed
 // periods by the parse run that parses them: Daily's from the above-5% days
 // (above-5-moves.ts), Monthly's from the above-1% months (above-1-moves.ts).
-// The run derives each period whose basis changed, so the Holder moves page
-// reads one period's lines (holder-moves.ts). A period's lines are each
+// The run derives each period whose basis changed, so the Investor Tides page
+// reads one period's lines (investor-tides.ts). A period's lines are each
 // moving stock's movers in it by the kind's panel, from the stock's periods
 // the panel reads up to it (holders-window.ts). Spec apinrdw/kumora#673,
 // "Holder moves".
@@ -15,7 +15,7 @@ import { Effect, Schema } from "effect"
 import { sha256Hex } from "../archive/hash.ts"
 import { decodeRows } from "../d1.ts"
 import { HoldingsDb, type HoldingsDbError } from "./db.ts"
-import type { DerivedMoveLine } from "./holder-moves.ts"
+import type { DerivedMoveLine } from "./investor-tides.ts"
 import { type HoldersWindow, readFrom } from "./holders-window.ts"
 import { inserts, monthRows } from "./month-replace.ts"
 

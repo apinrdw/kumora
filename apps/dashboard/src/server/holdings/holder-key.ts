@@ -79,7 +79,7 @@ export const nameWords = (name: string) =>
 // ABOVE_5_PARSER_VERSION and REGISTER_REPORT_PARSER_VERSION
 // (../register-reports/store.ts).
 //
-// Decision: the Holder map matches holders across stocks and reports by
-// holder key (apps/dashboard/docs/adr/0143-holder-map-matches-holders-across-stocks-and-reports-by-holder-key.md)
+// Decision: Investor Harbor matches holders across stocks and reports by
+// holder key (apps/dashboard/docs/adr/0143-investor-harbor-matches-holders-across-stocks-and-reports-by-holder-key.md)
 export const holderKey = (name: string) =>
   Effect.map(nameWords(name), (words) => [...words].sort().join(" "))
