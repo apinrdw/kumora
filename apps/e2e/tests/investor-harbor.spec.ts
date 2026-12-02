@@ -169,6 +169,8 @@ test.describe.serial("Investor Harbor", () => {
       .getByRole("table", { name: "Day's holder moves" })
       .locator("tbody tr")
     await expect(moves).toHaveCount(13)
+    // A change in value is a change: never signed (ADR 0168).
+    await expect(moves.filter({ hasText: /[+−]Rp/ })).toHaveCount(0)
     // A change in % marked ▲ or ▼, and a crossing of 5% flagged.
     await expect(
       moves.filter({ hasText: "PT SAMUEL INTERNATIONAL" })
