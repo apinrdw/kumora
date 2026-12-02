@@ -16,6 +16,7 @@ import {
   type ComponentProps,
   type ReactNode,
   type Ref,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -39,6 +40,7 @@ import { nodeId } from "@/lib/investor-harbor-ids"
 import { dayDateLabel } from "@/lib/stock-page-display"
 import { useMedia } from "@/components/use-media"
 import { isOneWord } from "@/domain/holdings"
+import { isTyped } from "@/components/search-key"
 import type { InvestorHarborOffList } from "@/server/holdings/investor-harbor-schema"
 
 import { HolderMoves } from "./holder-moves"
@@ -320,7 +322,9 @@ export function Panel({
 
 // Where the panel is as the selection changes: the details start at the
 // top, and the overview comes back where it was left. A selection the panel
-// made itself moves the focus to the heading that took its button's place.
+// made itself moves the focus to the heading that took its button's place,
+// as does Esc pressed in the details, which closes them (useSelected in
+// investor-harbor.tsx) and takes the focused element with them.
 function usePanelPlace(
   selected: string | undefined,
   onSelect: (id: string | undefined) => void
@@ -338,6 +342,17 @@ function usePanelPlace(
     opened.current = false
     if (fromPanel.current) heading.current?.focus({ preventScroll: true })
     fromPanel.current = false
+  }, [selected])
+  // Heard on the panel, before the document hears it.
+  useEffect(() => {
+    const el = section.current
+    if (!el || selected === undefined) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !Effect.runSync(isTyped(event.target)))
+        fromPanel.current = true
+    }
+    el.addEventListener("keydown", onKeyDown)
+    return () => el.removeEventListener("keydown", onKeyDown)
   }, [selected])
   return {
     section,
