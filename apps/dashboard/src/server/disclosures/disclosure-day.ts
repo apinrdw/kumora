@@ -13,8 +13,7 @@ import { type DisclosureKey, publishDateOf } from "./key.ts"
 export const FIRST_DISCLOSURE_DAY = WibDate.make("2023-07-03")
 
 // The disclosure days each run lists again: today in WIB and the 6 before,
-// so a version or attachment IDX adds within a week is stored. MAX_STUCK_DAYS
-// (stuck.ts) is sized for it and archive-run.ts's MAX_BACKFILL_DAYS.
+// so a version or attachment IDX adds within a week is stored.
 export const RECENT_DAYS = 7
 
 // How long an attachment's failures span before it is unavailable.

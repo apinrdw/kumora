@@ -229,23 +229,80 @@ const WaitingAttachment = Schema.Struct({
 })
 export type WaitingAttachment = typeof WaitingAttachment.Type
 
-// Up to `limit` attachments of `days` that wait to be stored, in the order
-// `days` names their days, and within a day the newest disclosure's first.
+// How a waiting attachment failed before, if it did: its download, or storing
+// it. One that failed both ways is the stores': IDX served it, and only a
+// failed download ends its tries.
+// Decision: a storage failure is recorded apart and never makes an attachment unavailable
+// (apps/dashboard/docs/adr/0157-a-storage-failure-never-makes-an-attachment-unavailable.md)
+const FAILED_BEFORE =
+  "CASE WHEN storage_first_failed_at IS NOT NULL THEN 'storing' " +
+  "WHEN first_failed_at IS NOT NULL THEN 'download' END"
+
+// Up to `limits.files` attachments of `recent` and `older` that wait to be
+// stored, in the order the two name their days, `recent` first, and within a
+// day the newest disclosure's first. Of `older`'s that failed before, only
+// the first `limits.retries` of each failure in that order. Those storing
+// failed come last: a refusal ends its `files:` step, so they share one with
+// as few others as can be.
 // Decision: each disclosure run backfills the newest incomplete days with its leftover budget
 // (apps/dashboard/docs/adr/0142-disclosure-runs-backfill-the-newest-incomplete-days.md)
 export const waitingAttachments = Effect.fnUntraced(function* (
-  days: ReadonlyArray<WibDate>,
-  limit: number
+  recent: ReadonlyArray<WibDate>,
+  older: ReadonlyArray<WibDate>,
+  limits: { readonly files: number; readonly retries: number }
 ) {
   return yield* queryRows(WaitingAttachment, {
     sql:
+      "WITH waiting AS (" +
       // json_each has a `path` column of its own.
-      "SELECT a.disclosure_key AS disclosure, a.path " +
+      "SELECT listed.key AS at, a.disclosure_key AS disclosure, a.path AS path, " +
+      `${FAILED_BEFORE} AS failed ` +
       "FROM json_each(?) AS listed JOIN disclosure_attachment AS a " +
-      `ON a.day = listed.value WHERE ${WAITING} ` +
-      "ORDER BY listed.key, a.disclosure_key DESC, a.path LIMIT ?",
-    params: [JSON.stringify(days), limit],
+      `ON a.day = listed.value WHERE ${WAITING}), ` +
+      "numbered AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY at >= ?, failed " +
+      "ORDER BY at, disclosure DESC, path) AS n FROM waiting), " +
+      "taken AS (SELECT * FROM numbered " +
+      "WHERE at < ? OR failed IS NULL OR n <= ? " +
+      "ORDER BY at, disclosure DESC, path LIMIT ?) " +
+      "SELECT disclosure, path FROM taken " +
+      "ORDER BY failed IS 'storing', at, disclosure DESC, path",
+    params: [
+      JSON.stringify([...recent, ...older]),
+      recent.length,
+      recent.length,
+      limits.retries,
+      limits.files,
+    ],
   })
+})
+
+// How many waiting attachments of a day failed before, by how (FAILED_BEFORE).
+export interface Failed {
+  readonly downloads: number
+  readonly storings: number
+}
+
+// Those of each day; a day with none has no entry. Reads the waiting
+// attachments, never the stored ones.
+export const failedCounts = Effect.gen(function* () {
+  const rows = yield* queryRows(
+    Schema.Struct({
+      day: WibDate,
+      downloads: Schema.Number,
+      storings: Schema.Number,
+    }),
+    {
+      sql:
+        `SELECT day, COUNT(*) FILTER (WHERE ${FAILED_BEFORE} = 'download') AS downloads, ` +
+        `COUNT(*) FILTER (WHERE ${FAILED_BEFORE} = 'storing') AS storings ` +
+        `FROM disclosure_attachment WHERE ${WAITING} ` +
+        `AND ${FIRST_FAILURE} IS NOT NULL GROUP BY day`,
+      params: [],
+    }
+  )
+  return new Map<WibDate, Failed>(
+    rows.map(({ day, ...failed }) => [day, failed])
+  )
 })
 
 // How many attachments of `days` wait to be stored.

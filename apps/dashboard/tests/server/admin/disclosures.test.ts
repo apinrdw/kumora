@@ -30,7 +30,11 @@ import {
 import { DisclosureKey } from "@/server/disclosures/key"
 import { MAX_KEY_LENGTH, MAX_PATH_LENGTH } from "@/server/disclosures/listing"
 import type { DisclosureRunResult } from "@/server/disclosures/run-result"
-import { MAX_STUCK_BYTES, MAX_STUCK_DAYS } from "@/server/disclosures/stuck"
+import {
+  MAX_STUCK_BYTES,
+  MAX_STUCK_DAYS,
+  MAX_UNLISTED_DAYS,
+} from "@/server/disclosures/stuck"
 
 import {
   ADMIN_EMAIL,
@@ -1530,27 +1534,30 @@ describe("what is stuck, for the admin page", () => {
     () => {
       const stage = archive()
       return Effect.gen(function* () {
-        // 3,000 over 60 days, each with its key, path and errors at their
+        // 5 on each of more days than a read answers, each with its key, path and errors at their
         // longest, and as many days as a read answers not listed.
         stage.db.database
           .prepare(
-            "WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 2999) " +
+            "WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < ?) " +
               "INSERT INTO disclosure_attachment (disclosure_key, path, day, object_key, " +
               "first_failed_at, last_error, storage_first_failed_at, storage_error) " +
               "SELECT '20261010090000-' || printf('%.*c', ?, 'k') || printf('%04d', i), " +
               "'/' || printf('%.*c', ?, 'p') || printf('%04d', i), " +
-              "date('2026-09-20', '+' || (i % 60) || ' days'), 'x/' || i, " +
+              "date('2026-11-20', '-' || (i / 5) || ' days'), 'x/' || i, " +
               "'2026-11-22T03:00:00.000Z', printf('%.*c', ?, 'e'), " +
               "'2026-11-22T03:00:00.000Z', printf('%.*c', ?, 'e') FROM n"
           )
           .run(
+            5 * (MAX_STUCK_DAYS + 1) - 1,
             MAX_KEY_LENGTH - 19,
             MAX_PATH_LENGTH - 5,
             MAX_RUN_ERROR_LENGTH,
             MAX_RUN_ERROR_LENGTH
           )
-        const unlisted = Array.from({ length: MAX_STUCK_DAYS + 1 }, (_, day) =>
-          new Date(Date.UTC(2026, 8, 1 + day)).toISOString().slice(0, 10)
+        const unlisted = Array.from(
+          { length: MAX_UNLISTED_DAYS + 1 },
+          (_, day) =>
+            new Date(Date.UTC(2026, 8, 1 + day)).toISOString().slice(0, 10)
         )
         for (const at of ["2026-11-23", "2026-11-25"])
           named(
@@ -1563,10 +1570,10 @@ describe("what is stuck, for the admin page", () => {
         const held = stuck.filter(({ attachments }) => attachments !== null)
         assert.lengthOf(held, MAX_STUCK_DAYS)
         for (const { attachments } of held)
-          assert.strictEqual(attachments?.total, 50)
+          assert.strictEqual(attachments?.total, 5)
         assert.lengthOf(
           stuck.filter((day) => day.unlisted !== null),
-          MAX_STUCK_DAYS
+          MAX_UNLISTED_DAYS
         )
         assert.deepStrictEqual(
           stuck.map(({ paths }) => paths.length).slice(0, 11),

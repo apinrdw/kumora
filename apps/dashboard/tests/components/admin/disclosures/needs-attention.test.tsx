@@ -248,7 +248,7 @@ describe("what needs attention", () => {
       "The first attachment becomes unavailable at its first failed download from Dec 06, 10:15 WIB."
     )
     expect(item).toContain(
-      "1 other file failed to be stored, which every run tries again."
+      "1 other file failed to be stored, which later runs try again."
     )
     expect(
       [...(items()[0]?.querySelectorAll("li") ?? [])].map(
@@ -284,7 +284,7 @@ describe("what needs attention", () => {
       },
     ])
     expect(textOf(refused.items()[0])).toContain(
-      "Storing failed, not the download: every run tries again."
+      "Storing failed, not the download: later runs try again."
     )
   })
 

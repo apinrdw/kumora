@@ -30,7 +30,7 @@ export const disclosureRunIdAt = Effect.fnUntraced(function* (
 // What `create` passes the Workflow (DISCLOSURE_ARCHIVE in alchemy.run.ts).
 export type DisclosureParams = RunParams<DisclosureTrigger>
 
-// An attachment the run couldn't store; the next run tries it again.
+// An attachment the run couldn't store; a later run tries it again.
 const NotStoredAttachment = Schema.Struct({
   disclosure: DisclosureKey,
   path: Schema.String,
@@ -64,7 +64,7 @@ export const DisclosureRunResult = Schema.Struct({
   // The disclosure days listed, newest first.
   days: Schema.Array(WibDate),
   // The older disclosure days it took up, in the order it did: those an
-  // earlier run's budget left waiting, newest first, then those it walked
+  // earlier run left waiting, newest first, then those it walked
   // back to from the recent days.
   backfillDays: Schema.Array(WibDate),
   // The older days it couldn't list, at most MAX_BACKFILL_DAYS, newest
@@ -115,7 +115,7 @@ export const DisclosureRunSummary = DisclosureRunResult.mapFields(
 export type DisclosureRunSummary = typeof DisclosureRunSummary.Type
 
 /** Whether a run is a partial one that only spent its budget: what it left
- * waiting is the next run's to take up, and nothing went wrong. */
+ * waiting is a later run's to take up, and nothing went wrong. */
 export const isBudgetSpent = (
   run: Pick<
     DisclosureRunSummary,

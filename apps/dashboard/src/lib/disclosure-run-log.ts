@@ -21,8 +21,8 @@ export const DISCLOSURE_RUN_NAME = "Disclosure run"
 
 export interface LoggedDisclosureRun {
   readonly run: DisclosureRunSummary
-  // A partial run that only spent its budget: what it left waiting is the
-  // next run's to take up, and nothing went wrong.
+  // A partial run that only spent its budget: what it left waiting is a
+  // later run's to take up, and nothing went wrong.
   readonly budgetSpent: boolean
   // A run that isn't complete, except one that only spent its budget.
   readonly problem: boolean
