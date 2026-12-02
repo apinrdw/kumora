@@ -3,8 +3,7 @@ import { configDefaults, defineConfig } from "vitest/config"
 import { testTimeout } from "../../vitest.timeout.mts"
 
 // The tests in workerd: a test file ending in `.workerd.test.ts` runs in the
-// workerd project, today the row budgets and the zip reader's memory test.
-// `vp run --filter dashboard test:workerd` runs them alone.
+// workerd project. `vp run --filter dashboard test:workerd` runs them alone.
 const WORKERD = "tests/**/*.workerd.test.ts"
 // Decision: the whole busy day runs on request, outside vp run check and CI
 // (apps/dashboard/docs/adr/0011-the-whole-busy-day-runs-outside-pnpm-check-and-ci.md)
