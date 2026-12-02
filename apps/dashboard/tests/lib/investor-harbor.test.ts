@@ -7,6 +7,7 @@ import {
   type InvestorHarborView,
   investorHarborView,
 } from "@/lib/investor-harbor"
+import { layoutInputOf } from "@/lib/investor-harbor-layout"
 import type {
   InvestorHarborCustodianLink,
   InvestorHarborLink,
@@ -471,15 +472,83 @@ describe("investorHarborView", () => {
     })
   )
 
-  it.effect("sizes a holder's node and link by its stake", () =>
+  const closed = (close: number) => [{ code: StockCode.make("TRUE"), close }]
+
+  it.effect(
+    "sizes a holder's node by its stake's value, out of the largest, and its link by its stake",
+    () =>
+      Effect.gen(function* () {
+        const view = yield* investorHarborView({
+          ...read([
+            link("5%", "A", 5283),
+            link("1%", "B", 142),
+            link("1%", "C", 0),
+          ]),
+          closes: closed(150),
+        })
+        const [, big, small, none] = view.focus?.graph.nodes ?? []
+        const [bigLink, smallLink] = view.focus?.graph.links ?? []
+        expect(big?.radius).toBe(6 + 22)
+        expect(small?.radius).toBeCloseTo(6 + 22 * Math.sqrt(142 / 5283))
+        expect(none?.radius).toBe(6)
+        expect(bigLink?.width).toBeGreaterThan(smallLink?.width ?? Infinity)
+        // The day's price moves none: each is a part of the largest.
+        const dearer = yield* investorHarborView({
+          ...read([link("5%", "A", 5283), link("1%", "B", 142)]),
+          closes: closed(9_000),
+        })
+        expect(dearer.focus?.graph.nodes.map(({ radius }) => radius)).toEqual(
+          view.focus?.graph.nodes.slice(0, 3).map(({ radius }) => radius)
+        )
+      })
+  )
+
+  it.effect(
+    "draws a stake with no close that day, and one left, at a fixed small dot",
+    () =>
+      Effect.gen(function* () {
+        const view = yield* investorHarborView({
+          ...read([link("5%", "A", 5283), link("1%", "B", 142)]),
+          offList: [off("5%", "GONE", "2026-11-19")],
+        })
+        const radii = view.focus?.graph.nodes.map(({ name, value, radius }) => [
+          name,
+          value,
+          radius,
+        ])
+        expect(radii).toEqual([
+          ["TRUE", undefined, 34],
+          ["A", undefined, 6],
+          ["B", undefined, 6],
+          ["GONE", undefined, 6],
+        ])
+      })
+  )
+
+  it.effect("keys the layout on the day's closes, which size its nodes", () =>
     Effect.gen(function* () {
-      const view = yield* investorHarborView(
-        read([link("5%", "A", 5283), link("1%", "B", 142)])
+      const keyOf = (closes: InvestorHarborRead["closes"]) =>
+        Effect.gen(function* () {
+          const view = yield* investorHarborView({
+            ...read([
+              link("5%", "A", 900),
+              { ...link("5%", "A", 600), code: StockCode.make("BBCA") },
+            ]),
+            focus: { kind: "holder", key: HolderKey.make("A"), name: "A" },
+            closes,
+          })
+          const { key } = yield* layoutInputOf(
+            view.focus?.graph ?? { nodes: [], links: [] }
+          )
+          return key
+        })
+      const bbca = { code: StockCode.make("BBCA"), close: 8_000 }
+      const both = yield* keyOf([...closed(150), bbca])
+      expect(yield* keyOf([...closed(150), bbca])).toBe(both)
+      expect(yield* keyOf(closed(150))).not.toBe(both)
+      expect(yield* keyOf([...closed(150), { ...bbca, close: 1 }])).not.toBe(
+        both
       )
-      const [, big, small] = view.focus?.graph.nodes ?? []
-      const [bigLink, smallLink] = view.focus?.graph.links ?? []
-      expect(big?.radius).toBeGreaterThan(small?.radius ?? Infinity)
-      expect(bigLink?.width).toBeGreaterThan(smallLink?.width ?? Infinity)
     })
   )
 

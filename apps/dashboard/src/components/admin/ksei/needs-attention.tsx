@@ -8,6 +8,7 @@ import {
   AttentionItem,
   AttentionList,
   AttentionRows,
+  REJECTED_WAITS,
 } from "@/components/admin/archive/attention"
 import { NoteItem } from "@/components/admin/archive/notes"
 import {
@@ -191,7 +192,7 @@ function ParseRunItem({ run, rerunning }: Of<"ParseRun">) {
               "months could not be parsed"
             )
           )}
-          follows={`${parseFailures.length === 1 ? "It keeps any" : "They keep any"} earlier parsed holdings; the next run tries again.`}
+          follows={`${parseFailures.length === 1 ? "It keeps any" : "They keep any"} earlier parsed holdings. ${REJECTED_WAITS}`}
         >
           <AttentionRows label="Parse failures" rows={parseFailures} data>
             {({ date, message }) => (
@@ -264,6 +265,24 @@ function LateReportsItem({ kind, months }: Of<"LateReports">) {
   )
 }
 
+function EmptyMonthsItem({ months }: Of<"EmptyMonths">) {
+  return (
+    <AttentionItem
+      title={`${KIND_LABEL["securities-holdings"]}: ${Effect.runSync(
+        count(months.length, "empty month", "empty months")
+      )}`}
+      meta="Each report the archive holds of them has no equity in it, as KSEI's file of a holiday can. A Deep backfill looks for their reports on earlier days."
+      action={<DeepBackfillAction inProgress={false} outlined />}
+    >
+      <AttentionRows label="Empty months" rows={months}>
+        {(month) => (
+          <NoteItem key={month}>{Effect.runSync(monthName(month))}</NoteItem>
+        )}
+      </AttentionRows>
+    </AttentionItem>
+  )
+}
+
 // Each problem is its job's or its kind's one, so a refresh keeps its item as
 // it stands.
 const keyOf = Effect.fnUntraced(function* (attention: KseiAttention) {
@@ -300,6 +319,8 @@ export function KseiNeedsAttention({
             return <MissedRunItem key={key} {...each} onStarted={setStarted} />
           case "LateReports":
             return <LateReportsItem key={key} {...each} />
+          case "EmptyMonths":
+            return <EmptyMonthsItem key={key} {...each} />
         }
       })}
     </AttentionList>

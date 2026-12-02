@@ -1,4 +1,10 @@
-import { IconCheck, IconMinus, IconRefresh, IconX } from "@tabler/icons-react"
+import {
+  IconCheck,
+  IconFileOff,
+  IconMinus,
+  IconRefresh,
+  IconX,
+} from "@tabler/icons-react"
 import { Effect } from "effect"
 import type { ReactNode } from "react"
 
@@ -23,7 +29,8 @@ import type {
 
 // Each state differs in shape as well as color: a filled square with a
 // check, a filled square with a refresh arrow, an outlined square with a
-// cross, an empty dashed square, a dash with no square. A late report's is
+// cross, an outlined square with a crossed-out file, an empty dashed square,
+// a dash with no square. A late report's is
 // Missing's in red, which its name and tooltip say beside the color.
 const PARSE_COVERAGE_STATE = {
   parsed: {
@@ -40,6 +47,11 @@ const PARSE_COVERAGE_STATE = {
     label: "Failed",
     className: "border-down/80 text-down",
     Icon: IconX,
+  },
+  empty: {
+    label: "Empty",
+    className: "border-strong text-muted-foreground",
+    Icon: IconFileOff,
   },
   "not-parsed": {
     label: "Not parsed yet",
@@ -205,7 +217,9 @@ export type ParseCoverageGridProps = { readonly title: string } & (
   | { readonly layout: "day"; readonly parseCoverage: DailyParseCoverage }
 )
 
-const { missing: MISSING, ...HELD_STATES } = PARSE_COVERAGE_STATE
+// Empty is a KSEI report kind's alone, whose parse coverage the KSEI months
+// wall shows, so this legend leaves it out.
+const { missing: MISSING, empty: _empty, ...HELD_STATES } = PARSE_COVERAGE_STATE
 
 export function ParseCoverageLegend() {
   return (

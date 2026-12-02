@@ -147,6 +147,7 @@ const COUNTED_AS = {
   stale: "held",
   "parse-failed": "held",
   "not-parsed": "held",
+  empty: "held",
   "not-archived-yet": null,
   late: null,
   "not-found": "not found",

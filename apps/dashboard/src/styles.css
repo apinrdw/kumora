@@ -65,9 +65,15 @@
   --investor-pf: #d9a35a;
   --investor-fd: #a3c45e;
   --investor-ot: #8b93a1;
-  /* Local vs foreign in the stock page's Holding composition chart. */
+  /* Local vs foreign in the stock page's Holding composition chart, and of
+     Investor Harbor's holders. */
   --origin-local: #a78bfa;
   --origin-foreign: #f07a9a;
+  /* Investor Harbor's bands, each a tonal annulus stepped up from the canvas:
+     the 5% band lightest, then the 1% band, then the Off list. */
+  --harbor-band-5: #1a2b3f;
+  --harbor-band-1: #152536;
+  --harbor-band-off: #111e2d;
 
   --shadow-popover: 0 4px 16px rgba(4, 10, 18, 0.45);
   --shadow-modal: 0 16px 48px rgba(4, 10, 18, 0.6);

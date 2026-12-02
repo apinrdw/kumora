@@ -44,6 +44,13 @@ export type KseiAttention =
       readonly _tag: "MissedRun"
       readonly job: ScheduledKseiRun["job"]
     } & MissedRunTimes)
+  // The Securities holdings months whose every report is an empty holdings
+  // report and that no Deep backfill has looked for again since, oldest
+  // first, YYYY-MM.
+  | {
+      readonly _tag: "EmptyMonths"
+      readonly months: ReadonlyArray<string>
+    }
   // The kind's late KSEI reports.
   | {
       readonly _tag: "LateReports"
@@ -137,6 +144,18 @@ const lateOf = Effect.fnUntraced(function* (
   return late.length === 0 ? [] : [{ _tag: "LateReports", kind, months: late }]
 })
 
+// Decision: a month's KSEI report is its latest non-empty one
+// (apps/dashboard/docs/adr/0164-a-months-ksei-report-is-its-latest-non-empty-one.md)
+const emptyOf = Effect.fnUntraced(function* (
+  months: ReadonlyArray<CoverageMonth>
+): Effect.fn.Return<ReadonlyArray<KseiAttention>> {
+  const empty = months.flatMap(
+    ({ month, kinds: { "securities-holdings": holdings } }) =>
+      holdings.state === "empty" && !holdings.lookedForAgain ? [month] : []
+  )
+  return empty.length === 0 ? [] : [{ _tag: "EmptyMonths", months: empty }]
+})
+
 const runsInProgress = Effect.fnUntraced(function* ({
   archiveRuns: { last: archive },
   parseRuns: { last: parse },
@@ -195,6 +214,7 @@ export const kseiArchiveStatus = Effect.fnUntraced(function* (
       ...problem,
     })),
     ...(yield* missedOf(facts, "parse", KSEI_PARSE_CRON, parseRuns)),
+    ...(yield* emptyOf(months)),
     ...(yield* Effect.forEach(KseiReportKind.literals, (kind) =>
       lateOf(kind, months)
     )).flat(),

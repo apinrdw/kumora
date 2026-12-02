@@ -43,9 +43,15 @@ const periodEnds = Effect.fnUntraced(function* ({ kinds }: CoverageMonth) {
     KseiReportKind.literals,
     Effect.fnUntraced(function* (kind) {
       const month = yield* heldOrAbsent(kinds[kind])
+      // A Securities holdings month's report is its latest non-empty one.
       return month.held === null
         ? []
-        : [{ kind, date: month.held.versions[0].date }]
+        : [
+            {
+              kind,
+              date: month.held.parse?.date ?? month.held.versions[0].date,
+            },
+          ]
     })
   )).flat()
   const [first, second] = held
@@ -59,7 +65,9 @@ function ParseDetails(month: ParseCoverageMonth) {
   const { parsed } = month
   return (
     <>
-      {parsed === null ? (
+      {month.state === "empty" ? (
+        <Detail label="Parsed">Nothing: it holds no equity</Detail>
+      ) : parsed === null ? (
         <Detail label="Parsed">Not yet</Detail>
       ) : (
         <>
@@ -134,6 +142,29 @@ function HeldDetails({
       </Detail>
       {parse !== null && <ParseDetails {...parse} />}
     </DetailList>
+  )
+}
+
+// Why a month whose every report is empty has no report.
+function EmptyMonth({
+  lookedForAgain,
+  deep,
+}: {
+  lookedForAgain: boolean
+  deep: DeepBackfill
+}) {
+  return (
+    <p>
+      Each report the archive holds of it has no equity in it.{" "}
+      {lookedForAgain ? (
+        <>
+          The <DeepNamed deep={deep} /> looked for another on earlier days, and
+          KSEI had none.
+        </>
+      ) : (
+        "The next Deep backfill looks for its report on earlier days."
+      )}
+    </p>
   )
 }
 
@@ -296,6 +327,9 @@ function KindMonth({
           {label}
         </span>
       </h4>
+      {held?.state === "empty" && (
+        <EmptyMonth lookedForAgain={held.lookedForAgain} deep={deep} />
+      )}
       {held !== null && <HeldDetails label={KIND_LABEL[kind]} month={held} />}
       {absent !== null && (
         <div className="text-secondary-text text-pretty">

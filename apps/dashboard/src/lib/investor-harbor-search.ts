@@ -14,7 +14,7 @@ import {
 
 import type { InvestorHarborRead } from "@/server/holdings/investor-harbor-schema"
 
-import { type Filter, shownGraph } from "./investor-harbor-filters"
+import { drawnGraph, type Filter } from "./investor-harbor-filters"
 import type { MapGraph, MapNode, Refocus } from "./investor-harbor-graph"
 import { nodeId } from "./investor-harbor-ids"
 import { ownerFocus } from "./investor-harbor-owners"
@@ -233,7 +233,7 @@ const isMatch = ({ refocus }: MapNode, match: FocusMatch) =>
  * a match the map draws, but its focus, is highlighted in place, labelled
  * though the map draws too many nodes to label each; any other refocuses
  * the map on it, so the search still reaches what is out of view. A node
- * the legend's filters hide isn't shown.
+ * the legend's filters hide isn't shown; one drawn on demand is, round its hub.
  */
 export const pickOf = Effect.fnUntraced(function* (
   graph: Pick<MapGraph, "nodes" | "links"> | undefined,
@@ -244,7 +244,7 @@ export const pickOf = Effect.fnUntraced(function* (
 > {
   const { id, refocus } = yield* matchNode(match)
   const shown =
-    graph === undefined ? [] : (yield* shownGraph(graph, hidden)).nodes
+    graph === undefined ? [] : (yield* drawnGraph(graph, hidden)).nodes
   const node = shown.find((each) => each.id === id && !each.focus)
   return node !== undefined && (yield* isMatch(node, match))
     ? { highlight: id }

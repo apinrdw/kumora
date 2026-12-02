@@ -4,7 +4,12 @@ import { Effect } from "effect"
 
 import { CustodianId, HolderKey, Month } from "@/domain/holdings"
 import { investorHarborView } from "@/lib/investor-harbor"
-import { type Filter, shownGraph } from "@/lib/investor-harbor-filters"
+import {
+  drawnGraph,
+  type Filter,
+  onDemandOf,
+  shownGraph,
+} from "@/lib/investor-harbor-filters"
 import type {
   InvestorHarborCustodianLink,
   InvestorHarborLink,
@@ -261,6 +266,102 @@ describe("shownGraph", () => {
       )
       expect(ids).toContain("stock:BSDE")
     })
+  )
+})
+
+describe("drawn on demand", () => {
+  const onDemand = Effect.fnUntraced(function* (of: InvestorHarborRead) {
+    return [...(yield* onDemandOf(yield* graphOf(of)))].sort()
+  })
+  // What is drawn of `of` with `hidden` hidden, and of it what is drawn only
+  // round the node emphasised, but the focus, by key.
+  const drawn = Effect.fnUntraced(function* (
+    of: InvestorHarborRead,
+    ...hidden: ReadonlyArray<Filter>
+  ) {
+    const { nodes, dormant } = yield* drawnGraph(
+      yield* graphOf(of),
+      new Set(hidden)
+    )
+    const key = (id: string) => id.replace(/^\w+:/, "")
+    return {
+      drawn: nodes.filter(({ focus }) => !focus).map(({ id }) => key(id)),
+      dormant: [...dormant].map(key),
+    }
+  })
+
+  it.effect(
+    "are the entries of the hop beyond and the custodians alone, by focus",
+    () =>
+      Effect.gen(function* () {
+        expect(yield* onDemand(STOCK)).toEqual([
+          "broker",
+          "custodian bank",
+          "stock",
+        ])
+        // A holder's other holders, by their origins: their bands are its
+        // stocks' too.
+        expect(yield* onDemand(HOLDER)).toEqual([
+          "broker",
+          "custodian bank",
+          "foreign",
+          "local",
+        ])
+        expect(yield* onDemand(CUSTODIAN)).toEqual(["stock"])
+      })
+  )
+
+  it.effect(
+    "draws the hop beyond and the custodians only round the node emphasised, unless their entry is shown",
+    () =>
+      Effect.gen(function* () {
+        const all = ["stock", "broker", "custodian bank"] as const
+        // As the legend starts.
+        expect(yield* drawn(STOCK, ...all)).toEqual({
+          drawn: [
+            "LOCAL",
+            "MIXED",
+            "FOREIGN",
+            "UNKNOWN",
+            "LEFT",
+            "ASRI",
+            "BSDE",
+            "CITI",
+            "YP",
+          ],
+          dormant: ["ASRI", "BSDE", "CITI", "YP"],
+        })
+        // Stocks shown for all.
+        expect(
+          (yield* drawn(STOCK, "broker", "custodian bank")).dormant
+        ).toEqual(["CITI", "YP"])
+        expect((yield* drawn(STOCK)).dormant).toEqual([])
+        // A band hidden hides its holders, and what hangs on them alone, round
+        // any node.
+        expect(yield* drawn(STOCK, ...all, "5%")).toEqual({
+          drawn: ["FOREIGN", "UNKNOWN", "LEFT", "BSDE"],
+          dormant: ["BSDE"],
+        })
+        // A holder's other holder of no known origin has no entry to show it
+        // for all: it is drawn on demand alone.
+        const unknown = read({
+          ...HOLDER,
+          hops: [...HOLDER.hops, held("TRUE", "NOBODY", "1%")],
+        })
+        expect(yield* drawn(unknown)).toEqual({
+          drawn: ["TRUE", "BSDE", "FOREIGN", "LOCAL", "NOBODY", "CITI", "YP"],
+          dormant: ["NOBODY"],
+        })
+        expect(
+          (yield* drawn(
+            unknown,
+            "local",
+            "foreign",
+            "broker",
+            "custodian bank"
+          )).dormant
+        ).toEqual(["FOREIGN", "LOCAL", "NOBODY", "CITI", "YP"])
+      })
   )
 })
 

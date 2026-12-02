@@ -85,7 +85,7 @@ export function Landing({ lang }: { lang: Lang }) {
               hrefLang={other}
               lang={other}
               aria-label={copy.switchLabel}
-              className="decoration-foil-dim/70 hover:decoration-foil font-[650] underline"
+              className="font-[650]"
             >
               {copy.switchTo}
             </Link>

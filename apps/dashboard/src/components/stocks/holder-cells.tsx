@@ -317,7 +317,7 @@ export function OpenInvestorHarborLink({
       to="/investor-harbor"
       search={search}
       aria-label={`Investor Harbor of ${search.stock}`}
-      className={cn("text-info rounded-xs text-[12px] hover:underline", kFocus)}
+      className={cn("text-info rounded-xs text-[12px]", kFocus)}
     >
       Investor Harbor
     </Link>

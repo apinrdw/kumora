@@ -909,7 +909,7 @@ function StockRows({
               search={search}
               hash={hash}
               aria-label={`${stock.code} ${stock.issuerName}`}
-              className={cn("rounded-xs hover:underline", kFocus)}
+              className={cn("rounded-xs", kFocus)}
             >
               <span className="num text-[14px] font-semibold">
                 {stock.code}

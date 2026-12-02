@@ -16,12 +16,13 @@ import {
   type ParseCoverageGridProps,
 } from "./parse-coverage-card"
 
-// A full bar, a shorter one, an outlined one, a dashed one and a low line,
-// red for a late report.
+// A full bar, a shorter one, an outlined one, a short outlined one, a
+// dashed one and a low line, red for a late report.
 const BAR = {
   parsed: "h-5 bg-up/60",
   stale: "h-3 bg-warning/80",
   failed: "border-down h-5 border-2",
+  empty: "border-strong h-3 border",
   "not-parsed": "border-strong h-5 border border-dashed",
   missing: "h-1 bg-current",
 } as const satisfies Record<ParseCoverageCell["state"], string>
@@ -32,6 +33,7 @@ const COUNTED = [
   "parsed",
   "stale",
   "failed",
+  "empty",
   "not parsed yet",
   "missing",
   "missing and late",

@@ -36,7 +36,7 @@ import {
   storedReports,
 } from "../archive/run.ts"
 import {
-  PROBE_HEADS_IN_TURN,
+  PROBE_REQUESTS_IN_TURN,
   probe,
   type Probed,
   probes,
@@ -44,7 +44,11 @@ import {
 } from "./deep.ts"
 import { inArchive } from "./first-month.ts"
 import { FILENAME, recordsByFilename } from "./held.ts"
-import { KSEI_REQUEST_TIMEOUT, KSEI_SLOWEST_ANSWER } from "./http.ts"
+import {
+  KSEI_REQUEST_TIMEOUT,
+  KSEI_SLOWEST_ANSWER,
+  MAX_KSEI_REPORT_BYTES,
+} from "./http.ts"
 import { recordKey, reportKey } from "./keys.ts"
 import { KseiReportKind } from "./kind.ts"
 import { fetchListing, KseiFilename, ListedKseiReport } from "./listing.ts"
@@ -77,10 +81,11 @@ const kseiStep = (storeCalls: number) =>
       storeCalls * Duration.toMillis(STORE_SLOWEST_ANSWER),
   }))
 
-// `head` and `probe:` get their longest run of HEADs in turn at
+// `head` and `probe:` get their longest run of requests in turn at
 // KSEI's slowest answer, plus one stuck request: 4.4 minutes for 72 held
-// files, 7.6 for a probe. A flat 2 minutes timed out a healthy probe (42
-// HEADs at 3 s), and each retry restarted its year. See apinrdw/kumora#327.
+// files, 10.4 for a probe, which may GET a file a day. A flat 2 minutes
+// timed out a healthy probe (42 HEADs at 3 s), and each retry restarted its
+// year. See apinrdw/kumora#327.
 const batchStep = (headsInTurn: number) =>
   Effect.sync((): StepConfig => ({
     timeout:
@@ -195,10 +200,6 @@ const head = Effect.fnUntraced(function* (
     unanswered,
   }
 })
-
-// The most a file download may be: KSEI's are 104–158 KB, and a Worker has
-// 128 MB.
-export const MAX_KSEI_REPORT_BYTES = 8 * 1024 * 1024
 
 // A zip starts with PK.
 const isZip = (bytes: Uint8Array) =>
@@ -359,7 +360,7 @@ const deepBackfill = Effect.fnUntraced(function* (
     ...tried,
     ...seeded.map(({ filename }) => filename),
   ])
-  const probeStep = yield* batchStep(PROBE_HEADS_IN_TURN)
+  const probeStep = yield* batchStep(PROBE_REQUESTS_IN_TURN)
   const answers = yield* Effect.forEach(
     yield* steps.do("probes", probes(run.startedAt)),
     ({ kind, year, months }) =>

@@ -249,7 +249,7 @@ describe("an above-5% report that doesn't match what's expected", () => {
 
   for (const { what, fixture, reason } of cases)
     it.effect(
-      `fails its day with ${what}, keeps the day's rows, and tries it again next run`,
+      `fails its day with ${what}, keeps the day's rows, and waits for a new version`,
       () =>
         Effect.gen(function* () {
           const w = world()
@@ -270,9 +270,13 @@ describe("an above-5% report that doesn't match what's expected", () => {
           )
           assert.deepStrictEqual(yield* heldOn(w, "2026-11-20", "BIKE"), before)
 
-          const retried = yield* parse(w, "cron-2026-11-27")
-          assert.deepInclude(retried, { outcome: "partial", monthsParsed: 0 })
-          assert.deepStrictEqual(retried.parseFailures, failed.parseFailures)
+          // The same version under the same parser fails the same way.
+          const next = yield* parse(w, "cron-2026-11-27")
+          assert.deepInclude(next, {
+            outcome: "complete",
+            monthsParsed: 0,
+            parseFailures: [],
+          })
         })
     )
 })

@@ -11,7 +11,13 @@ import { WAYBACK_SEED } from "@/server/ksei/wayback-seed"
 import { localSteps } from "../archive/local-steps.ts"
 import { memoryArchiveDb } from "../archive/memory-archive-db.ts"
 import { type MemoryBucket, memoryBucket } from "../archive/memory-bucket.ts"
-import { type FakeKsei, fakeKsei, fileOf, zipBody } from "./fake-ksei.ts"
+import {
+  type FakeKsei,
+  fakeKsei,
+  fileOf,
+  holdingsFixture,
+  zipBody,
+} from "./fake-ksei.ts"
 
 const DOWNLOAD = "https://www.ksei.co.id/storage/Download/"
 
@@ -516,18 +522,102 @@ describe("a deep backfill", () => {
           `report:${PROBED_BALANCEPOS}`,
         ])
           assert.isAtLeast(timeoutOf(name) ?? 0, 120_000 + 4 * 2_000, name)
-        // Twelve months, four at once, each up to seven days under two names:
-        // 42 HEADs in turn at KSEI's slowest 8 s, and one stuck request's 2
-        // minutes.
+        // Twelve months, four at once, each up to seven days under two names
+        // and a GET a day: 63 requests in turn at KSEI's slowest 8 s, and one
+        // stuck request's 2 minutes.
         for (const name of [...configs.keys()].filter((step) =>
           step.startsWith("probe:")
         ))
-          assert.isAtLeast(timeoutOf(name) ?? 0, 42 * 8_000 + 120_000, name)
+          assert.isAtLeast(timeoutOf(name) ?? 0, 63 * 8_000 + 120_000, name)
         // `seed`, `probes` and `summary` ask KSEI nothing.
         assert.isUndefined(configs.get("seed"))
         assert.isTrue(configs.has("probes"))
         assert.isUndefined(configs.get("probes"))
         assert.isUndefined(configs.get("summary"))
+      }),
+    30_000
+  )
+
+  // KSEI's 31 December 2021 holiday file holds only government bonds.
+  const HOLIDAY = "BalanceposEfek20211231.zip"
+  const MONTH_END = "BalanceposEfek20211230.zip"
+  const serveEmpty = (ksei: FakeKsei, filename: string) =>
+    ksei.files.set(
+      `${DOWNLOAD}${filename}`,
+      fileOf(holdingsFixture("BalanceposEfek20261030-no-equity.zip"))
+    )
+  const serveReport = (ksei: FakeKsei, filename: string) =>
+    ksei.files.set(
+      `${DOWNLOAD}${filename}`,
+      fileOf(holdingsFixture("BalanceposEfek20261030.zip"))
+    )
+  const headsIn = (ksei: FakeKsei, yyyymm: string) =>
+    ksei.requests
+      .filter(
+        ({ method, url }) =>
+          method === "HEAD" && url.includes(`BalanceposEfek${yyyymm}`)
+      )
+      .map(({ url }) => url.slice(DOWNLOAD.length))
+
+  it.effect(
+    "stores an empty holdings file it finds, and probes on, earlier in the month",
+    () =>
+      Effect.gen(function* () {
+        const ksei = kseiListingNothing()
+        serveEmpty(ksei, HOLIDAY)
+        serveReport(ksei, MONTH_END)
+        const bucket = memoryBucket()
+
+        const result = yield* deepBackfill(ksei, bucket, "deep-1763089200000")
+
+        recordOf(bucket, HOLIDAY)
+        recordOf(bucket, MONTH_END)
+        assert.deepStrictEqual(
+          [...(result.deep?.foundByProbing ?? [])].sort(),
+          [MONTH_END, HOLIDAY]
+        )
+        assert.notInclude(
+          result.deep?.monthsNotFound["securities-holdings"] ?? [],
+          "2021-12"
+        )
+        // It stops at the month end it found.
+        assert.deepStrictEqual(headsIn(ksei, "202112"), [HOLIDAY, MONTH_END])
+        assert.strictEqual(result.outcome, "complete")
+      }),
+    30_000
+  )
+
+  it.effect(
+    "probes a held month whose every report is empty again, from the day before the earliest",
+    () =>
+      Effect.gen(function* () {
+        const ksei = kseiListingNothing()
+        serveEmpty(ksei, HOLIDAY)
+        const bucket = memoryBucket()
+        const first = yield* deepBackfill(ksei, bucket, "deep-1763089200000")
+        recordOf(bucket, HOLIDAY)
+        // It found no report besides the empty one.
+        assert.include(
+          first.deep?.monthsNotFound["securities-holdings"] ?? [],
+          "2021-12"
+        )
+
+        serveReport(ksei, MONTH_END)
+        ksei.requests.length = 0
+        const second = yield* deepBackfill(ksei, bucket, "deep-1763175600000")
+
+        assert.deepStrictEqual(second.deep?.foundByProbing, [MONTH_END])
+        recordOf(bucket, MONTH_END)
+        assert.deepStrictEqual(headsIn(ksei, "202112"), [MONTH_END])
+        assert.notInclude(
+          second.deep?.monthsNotFound["securities-holdings"] ?? [],
+          "2021-12"
+        )
+
+        // A month with a non-empty report is held.
+        ksei.requests.length = 0
+        yield* deepBackfill(ksei, bucket, "deep-1763262000000")
+        assert.deepStrictEqual(headsIn(ksei, "202112"), [])
       }),
     30_000
   )

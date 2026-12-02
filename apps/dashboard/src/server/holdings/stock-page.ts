@@ -566,9 +566,12 @@ const kseiSeries = Effect.fnUntraced(function* (
       local: yield* noneOfEachType(0),
       foreign: yield* noneOfEachType(0),
     })
+  // A month's holdings come from its latest period end alone.
+  // Decision: a month's KSEI report is its latest non-empty one
+  // (apps/dashboard/docs/adr/0164-a-months-ksei-report-is-its-latest-non-empty-one.md)
   for (const { period_end, origin, investor_type, shares } of holdingRows) {
     const held = byMonth.get(period_end.slice(0, 7))
-    if (held !== undefined) held[origin][investor_type] = shares
+    if (held?.periodEnd === period_end) held[origin][investor_type] = shares
   }
   const [first, last] = [monthRows.at(0), monthRows.at(-1)]
   if (first === undefined || last === undefined) return []

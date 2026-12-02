@@ -26,6 +26,11 @@ colors:
   chart-imbalance-buy: "#6fe3ff"
   chart-imbalance-sell: "#ff8cf0"
   chart-vwap-band-2: "#9ad96c"
+  origin-local: "#a78bfa"
+  origin-foreign: "#f07a9a"
+  harbor-band-5: "#1a2b3f"
+  harbor-band-1: "#152536"
+  harbor-band-off: "#111e2d"
 typography:
   display:
     fontFamily: "Manrope Variable, Arial, sans-serif"
@@ -211,13 +216,14 @@ A cool, low-chroma navy ground (hue ≈255) with a single teal accent and a rese
 - **VWAP violet** (`chart-vwap`, #b3a0ff), **Volume gray** (`chart-volume`, #627f9b), **Grid** (`chart-grid`, #26384b).
 - Footprint: **Imbalance cyan** (#6fe3ff) for buy and **Imbalance magenta** (#ff8cf0) for sell; the day VWAP in Blue with its ±1σ/±2σ/±3σ bands in Up green, Lime (#9ad96c) and Amber.
 - Market Ocean Bubbles reuse up/down/neutral for each bubble's rim and glow, with the canvas as the core.
-- Holdings: nine fixed KSEI investor-type colors (`--investor-*`) and local/foreign (`--origin-local` violet, `--origin-foreign` rose), defined in `styles.css`. They belong to the stock page's holdings charts only.
+- Holdings: nine fixed KSEI investor-type colors (`--investor-*`) and local/foreign (`--origin-local` violet, `--origin-foreign` rose), defined in `styles.css`. The investor types belong to the stock page's holdings charts only; the origins color holders there and on Investor Harbor.
+- Investor Harbor's map: a holder is a circle in its origin's color (`origin-local`, `origin-foreign`), neutral when mixed or unknown. Stocks, custodians and ultimate beneficial owners are neutral tones (secondary, muted and primary text) told apart by shape: a stock a rounded square, a custodian a diamond (a broker filled, a custodian bank outlined), an owner a triangle. The 5% band is filled, the 1% band outlined, the Off list dashed and faded. Each band sits on its own tonal annulus stepping up from the canvas: **5% band** (`harbor-band-5`, #1a2b3f), **1% band** (`harbor-band-1`, #152536), **Off list** (`harbor-band-off`, #111e2d), under a dotted ring guide, named on a canvas pill in a gap at 12 o'clock. Up green and Down red appear only on holder-move marks (New and Up green, Down and Off list red, Transfer neutral), each with its own glyph. Teal rings only the focus and the node pointed at.
 
 ### Named Rules
 
 **The Teal Rule.** Teal marks what the trader can act on now (primary action, active page, focus, selection) and nothing else. It never colors data.
 
-**The Reserved Colors Rule.** Green/red mean up/down or buy/sell; amber/blue mean foreign/domestic (with the `[F]`/`[D]` cue beside the broker code so no meaning rests on color alone). A new feature may not reuse these hues for decoration or for a different meaning.
+**The Reserved Colors Rule.** Green/red mean up/down or buy/sell; amber/blue mean foreign/domestic on the tape (with the `[F]`/`[D]` cue beside the broker code so no meaning rests on color alone). A new feature may not reuse these hues for decoration or for a different meaning. Holdings name local and foreign by the origin violet and rose instead, never by amber and blue.
 
 ## Typography
 

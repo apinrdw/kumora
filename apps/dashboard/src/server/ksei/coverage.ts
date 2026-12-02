@@ -17,22 +17,39 @@ import type { DeepFinds, KseiRunResult } from "./run-result.ts"
 import type { KseiListsRead } from "./runs.ts"
 import { kseiDeadline } from "./schedule.ts"
 
-// A held month of one kind.
-const HeldMonth = Schema.Struct({
-  // held: of a kind no parse run reads. The others are the parse coverage's
-  // states.
-  state: Schema.Literals([
-    "held",
-    "parsed",
-    "stale",
-    "parse-failed",
-    "not-parsed",
-  ]),
+const HeldFields = {
   // Its versions, newest first.
   versions: Schema.NonEmptyArray(KseiVersion.mapFields(Struct.omit(["kind"]))),
-  // Null for a kind no parse run reads.
+  // The parse coverage of its latest period end that isn't an empty holdings
+  // report, or of its latest when all are. Null for a kind no parse run
+  // reads.
   parse: Schema.NullOr(ParseCoverageMonth),
-})
+}
+
+// A held month of one kind.
+const HeldMonth = Schema.Union([
+  Schema.Struct({
+    // held: of a kind no parse run reads. The others are the parse
+    // coverage's states.
+    state: Schema.Literals([
+      "held",
+      "parsed",
+      "stale",
+      "parse-failed",
+      "not-parsed",
+    ]),
+    ...HeldFields,
+  }),
+  // Each of its period ends is an empty holdings report.
+  Schema.Struct({
+    state: Schema.Literal("empty"),
+    ...HeldFields,
+    // Whether the latest Deep backfill with finds, which ended after they
+    // were archived, looked for it again and found nothing more. Until one
+    // has, it needs attention.
+    lookedForAgain: Schema.Boolean,
+  }),
+])
 export type HeldMonth = typeof HeldMonth.Type
 
 // A month of one kind that the archive lacks.
@@ -113,11 +130,16 @@ const PARSE_STATE = {
   stale: "stale",
   failed: "parse-failed",
   "not-parsed": "not-parsed",
-} as const satisfies Record<ParseCoverageMonth["state"], HeldMonth["state"]>
+} as const satisfies Record<
+  Exclude<ParseCoverageMonth["state"], "empty">,
+  HeldMonth["state"]
+>
 
 // The latest Deep backfill with finds, as it left the months it has no file of.
 interface DeepBackfill {
   readonly finds: DeepFinds
+  // When it ended, an ISO instant; null when it died unrecorded.
+  readonly finishedAt: string | null
   // It probed the months before this one that the archive lacked, and left the
   // rest to KSEI's lists.
   readonly probedBefore: string
@@ -151,6 +173,7 @@ const deepBackfillOf = Effect.fnUntraced(function* (
   }
   return {
     finds: run.deep,
+    finishedAt: run.finishedAt,
     probedBefore: first < RANGE_BOUND_SINCE ? PROBED_BEFORE_THEN : first,
     notStored,
   }
@@ -200,6 +223,21 @@ const absentMonth = Effect.fnUntraced(function* (
   }
 })
 
+// Whether `deep` looked for the empty month again: it ended after the
+// month's reports were archived, and found no other report of it.
+const lookedForAgain = Effect.fnUntraced(function* (
+  month: string,
+  versions: ReadonlyArray<{ readonly archivedAt: string }>,
+  deep: DeepBackfill | undefined
+) {
+  if (deep === undefined || deep.finishedAt === null) return false
+  const endedAt = Date.parse(deep.finishedAt)
+  return (
+    deep.finds.monthsNotFound["securities-holdings"].includes(month) &&
+    versions.every(({ archivedAt }) => Date.parse(archivedAt) < endedAt)
+  )
+})
+
 // Whether `kind`'s report due by `deadline` is late, judged when its month is
 // still looked for and the archive lacks it.
 // Decision: a KSEI report is late only once its kind's list was read past its deadline
@@ -241,13 +279,29 @@ export const kseiCoverage = Effect.fnUntraced(function* (
     )
     if (newest === undefined)
       return yield* absentMonth(kind, month, range.first, deep, lateBy)
-    // Should a month hold two period ends, the later one's.
-    const parse =
-      kind === "securities-holdings" ? (parseOf.get(newest.date) ?? null) : null
+    const held = [newest, ...older] as const
+    if (kind !== "securities-holdings")
+      return { state: "held", versions: held, parse: null }
+    // Its period ends' parse coverage, the latest first.
+    const parses = [...new Set(held.map(({ date }) => date))].flatMap(
+      (date) => {
+        const parse = parseOf.get(date)
+        return parse === undefined ? [] : [parse]
+      }
+    )
+    // Decision: a month's KSEI report is its latest non-empty one
+    // (apps/dashboard/docs/adr/0164-a-months-ksei-report-is-its-latest-non-empty-one.md)
+    const report = parses.find(({ state }) => state !== "empty")
+    if (report !== undefined && report.state !== "empty")
+      return { state: PARSE_STATE[report.state], versions: held, parse: report }
+    const [latest] = parses
+    if (latest === undefined)
+      return { state: "held", versions: held, parse: null }
     return {
-      state: parse === null ? "held" : PARSE_STATE[parse.state],
-      versions: [newest, ...older],
-      parse,
+      state: "empty",
+      versions: held,
+      parse: latest,
+      lookedForAgain: yield* lookedForAgain(month, held, deep),
     }
   })
   return KseiCoverage.make({

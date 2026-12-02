@@ -17,7 +17,7 @@ import { kTooltip } from "@/components/k/styles"
 import { useMedia } from "@/components/use-media"
 import { useSize } from "@/components/use-size"
 import type { InvestorHarborView } from "@/lib/investor-harbor"
-import { type Filter, shownGraph } from "@/lib/investor-harbor-filters"
+import { drawnGraph, type Filter } from "@/lib/investor-harbor-filters"
 import {
   mapKindOf,
   type MapNode,
@@ -102,15 +102,21 @@ function useShown(
   searched: string | undefined
 ) {
   const shown = useMemo(
-    () => Effect.runSync(shownGraph(graph, hidden)),
+    () => Effect.runSync(drawnGraph(graph, hidden)),
     [graph, hidden]
   )
+  // A fit shows what is drawn at rest: what is drawn on demand may reach
+  // past it.
+  const resting = useMemo(
+    () => shown.nodes.filter(({ id }) => !shown.dormant.has(id)),
+    [shown]
+  )
   const extent = useMemo(
-    () => layout && Effect.runSync(fitExtent(layout, shown.nodes)),
-    [layout, shown]
+    () => layout && Effect.runSync(fitExtent(layout, resting)),
+    [layout, resting]
   )
   const extentOver = (moved: ReadonlyMap<string, Place>) =>
-    layout && Effect.runSync(fitExtent(layout, shown.nodes, moved))
+    layout && Effect.runSync(fitExtent(layout, resting, moved))
   return {
     shown,
     extent,
@@ -139,6 +145,27 @@ function usePicture(focus: Focus) {
   const picture = { focus, layout }
   setLast(picture)
   return { picture, busy: false }
+}
+
+// What the picture drawn hides: while the next is laid out, the filters it
+// was drawn with, as what starts hidden goes by the focus (`onDemandOf`), and
+// the next focus's would hide the node a refocus keeps.
+function usePictureHidden(hidden: ReadonlySet<Filter>, busy: boolean) {
+  const [drawnHidden, setDrawnHidden] = useState(hidden)
+  if (!busy && drawnHidden !== hidden) setDrawnHidden(hidden)
+  return busy ? drawnHidden : hidden
+}
+
+// What is drawn, and what of it is shown with what it hides.
+function useDrawn(focus: Focus, hidden: ReadonlySet<Filter>) {
+  const { picture, busy } = usePicture(focus)
+  const pictureHidden = usePictureHidden(hidden, busy)
+  return {
+    busy,
+    layout: picture?.layout,
+    pictured: picture?.focus ?? focus,
+    hidden: pictureHidden,
+  }
 }
 
 // Refocuses on the node of `id`, if it opens anything: whether it did.
@@ -176,14 +203,17 @@ export function InvestorHarborGraph({
 }: InvestorHarborGraphProps) {
   const frame = useRef<HTMLDivElement>(null)
   const size = useSize(frame)
-  const { picture, busy } = usePicture(focus)
-  const layout = picture?.layout
-  const pictured = picture?.focus ?? focus
+  const {
+    busy,
+    layout,
+    pictured,
+    hidden: pictureHidden,
+  } = useDrawn(focus, hidden)
   const { graph, legend } = pictured
   const { shown, extent, extentOver, searchedNode } = useShown(
     graph,
     layout,
-    hidden,
+    pictureHidden,
     searched
   )
   const scene = useMemo(
@@ -197,7 +227,7 @@ export function InvestorHarborGraph({
     layout,
     extent,
     extentOver,
-    hidden,
+    hidden: pictureHidden,
     size,
     legend: Effect.runSync(legendSize(legend, open, size)),
     scene: drawn,
@@ -251,7 +281,7 @@ export function InvestorHarborGraph({
       <Legend
         entries={legend}
         focus={pictured.kind}
-        hidden={hidden}
+        hidden={pictureHidden}
         onHide={onHide}
         open={open}
         onOpen={setOpen}

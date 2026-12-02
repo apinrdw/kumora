@@ -32,7 +32,7 @@ function DayLink({ code, day }: { code: StockCode; day: WibDate }) {
       search={{ code, day }}
       aria-label={`Open ${label} in Market Live Waves`}
       title="Open in Market Live Waves"
-      className={cn("font-semibold underline-offset-2 hover:underline", kFocus)}
+      className={cn("font-semibold", kFocus)}
     >
       {label}
     </Link>
