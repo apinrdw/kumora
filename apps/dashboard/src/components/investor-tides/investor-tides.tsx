@@ -11,7 +11,7 @@ import { Link } from "@tanstack/react-router"
 import type { StockCode, WibDate } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
-import { useRef, useState } from "react"
+import { type ReactNode, useRef, useState } from "react"
 
 import { BoundedRows, ROWS_SHOWN } from "@/components/k/bounded-rows"
 import { KSegmentedControl } from "@/components/k/segmented-control"
@@ -32,7 +32,7 @@ import {
   Trend,
 } from "@/components/stocks/holder-cells"
 import { monthOf, type MoveKind, TREND_PERIODS } from "@/domain/holdings"
-import { compactIdr, count } from "@/lib/format"
+import { changeText, compactIdr, count, rupiah } from "@/lib/format"
 import { investorHarborMoveSearch } from "@/lib/investor-harbor-search"
 import {
   type Direction,
@@ -189,7 +189,17 @@ const UNTIDED: Record<Untided, string> = {
   "transfer only": "Transfer only",
 }
 
+// A tide or a holder's value as a screen reader names it, with its sign.
 const idr = (value: number) => Effect.runSync(compactIdr(value))
+
+// Decision: a change shows ▲/▼ and no sign; a balance keeps its +/− sign
+// (apps/dashboard/docs/adr/0168-only-a-change-gets-a-triangle-a-balance-keeps-its-sign.md)
+/** −Rp1.2 B → `Rp1.2 B`: a tide's size, its direction left to its triangle. */
+const rupiahSize = (value: number) => rupiah(Math.abs(value))
+
+// A tide as text, `▲ Rp1.2 B`, where a label names it for a screen reader.
+const tideText = (value: number) =>
+  Effect.runSync(changeText(value, rupiahSize))
 
 const tone = (value: number | undefined) =>
   value === undefined || value === 0
@@ -394,13 +404,13 @@ const headline = Effect.fnUntraced(function* (moves: InvestorTides) {
   const last = tided.at(-1)
   const led = [
     first?.tide !== undefined && first.tide > 0
-      ? `led in by ${first.code} (${yield* compactIdr(first.tide)})`
+      ? `led in by ${first.code} (${yield* changeText(first.tide, rupiahSize)})`
       : undefined,
     last?.tide !== undefined && last.tide < 0
-      ? `out by ${last.code} (${yield* compactIdr(last.tide)})`
+      ? `out by ${last.code} (${yield* changeText(last.tide, rupiahSize)})`
       : undefined,
   ].filter((part) => part !== undefined)
-  return `${sentence} The tide ran ${yield* compactIdr(moves.tide.in + moves.tide.out)}${led.length > 0 ? `, ${led.join(" and ")}` : ""}.`
+  return `${sentence} The tide ran ${yield* changeText(moves.tide.in + moves.tide.out, rupiahSize)}${led.length > 0 ? `, ${led.join(" and ")}` : ""}.`
 })
 
 function Figures({ moves }: { moves: InvestorTides }) {
@@ -409,23 +419,20 @@ function Figures({ moves }: { moves: InvestorTides }) {
     in: moves.stocks.reduce((sum, stock) => sum + stock.crossings.in, 0),
     out: moves.stocks.reduce((sum, stock) => sum + stock.crossings.out, 0),
   }
-  const figure = (label: string, value: string, className?: string) => (
+  const figure = (label: string, value: ReactNode) => (
     <div className="flex flex-col">
       <dt className="text-[12px] text-muted-foreground">{label}</dt>
-      <dd className={cn("num text-[20px] leading-7 font-semibold", className)}>
-        {value}
-      </dd>
+      <dd className="num text-[20px] leading-7 font-semibold">{value}</dd>
     </div>
+  )
+  const tideFigure = (value: number | undefined) => (
+    <Delta value={value} size={rupiahSize} />
   )
   return (
     <dl className="grid grid-cols-2 gap-x-7 gap-y-1 sm:grid-cols-4">
-      {figure("In", tide ? idr(tide.in) : "—", tide && tone(tide.in))}
-      {figure("Out", tide ? idr(tide.out) : "—", tide && tone(tide.out))}
-      {figure(
-        "Net tide",
-        tide ? idr(tide.in + tide.out) : "—",
-        tide && tone(tide.in + tide.out)
-      )}
+      {figure("In", tideFigure(tide?.in))}
+      {figure("Out", tideFigure(tide?.out))}
+      {figure("Net tide", tideFigure(tide && tide.in + tide.out))}
       {figure("Crossings", `${crossed.in} in · ${crossed.out} out`)}
     </dl>
   )
@@ -641,7 +648,7 @@ function TideMap({
                     {item.code}
                   </span>
                   <span className="num text-[11.5px] leading-4">
-                    {idr(tide)}
+                    {tideText(tide)}
                   </span>
                   {capped && (
                     <span className="mt-auto text-[11px] opacity-85">
@@ -703,7 +710,7 @@ function RankedBars({
               )}
             </span>
             <span className={cn("num text-right text-[12.5px]", tone(tide))}>
-              {idr(tide)}
+              {tideText(tide)}
             </span>
           </button>
         )
@@ -936,15 +943,14 @@ function StockRows({
               className={cn(
                 "ml-auto rounded-xs text-[14px] font-semibold",
                 kFocus,
-                stock.tide === undefined
-                  ? "text-[12px] font-normal text-muted-foreground"
-                  : tone(stock.tide)
+                stock.tide === undefined &&
+                  "text-[12px] font-normal text-muted-foreground"
               )}
             >
               {stock.tide === undefined ? (
                 `No tide · ${stock.untided ? UNTIDED[stock.untided] : ""}`
               ) : (
-                <span className="num">{idr(stock.tide)}</span>
+                <Delta value={stock.tide} size={rupiahSize} />
               )}
             </button>
           </div>
@@ -1017,8 +1023,7 @@ function MoveCell({
         <td
           data-label="Value"
           className={cn(
-            "num text-right whitespace-nowrap max-sm:text-left max-sm:before:mr-1.5 max-sm:before:text-[11.5px] max-sm:before:text-muted-foreground max-sm:before:content-[attr(data-label)]",
-            tone(line.value)
+            "num text-right whitespace-nowrap max-sm:text-left max-sm:before:mr-1.5 max-sm:before:text-[11.5px] max-sm:before:text-muted-foreground max-sm:before:content-[attr(data-label)]"
           )}
         >
           {line.value === undefined ? (
@@ -1030,7 +1035,7 @@ function MoveCell({
                   at least
                 </span>
               )}
-              {idr(line.value)}
+              <Delta value={line.value} size={rupiahSize} />
             </>
           )}
         </td>

@@ -7,7 +7,7 @@ The market terminal for the Indonesian stock exchange. Today it has the shell, s
 ### Prices and flow
 
 **Change**:
-How far a figure moved from an earlier value of itself: a price from the previous close, IHSG from yesterday, a stake or a holding's lots from the month or day before, an investor type's share from the month before. A change in a percentage is itself written in %.
+How far a figure moved from an earlier value of itself: a price from the previous close, IHSG from yesterday, a stake or a holding's lots from the month or day before, and the Tide and each holder's part of it, an investor type's share from the month before. A change in a percentage is itself written in %.
 _Avoid_: Delta (that is aggressor lots), pp, pts, percentage points
 
 **Balance**:

@@ -248,21 +248,21 @@ describe("Investor Tides", () => {
   test("heads the day's tide and figures, and lists its stocks by stock code", async () => {
     await render(MOVES)
     expect(text()).toContain(
-      "4 holders above 5% moved across 2 stocks on 20 Nov 2026, against 19 Nov 2026. The tide ran +Rp689.94 B, led in by NSSS (+Rp689.92 B)."
+      "4 holders above 5% moved across 2 stocks on 20 Nov 2026, against 19 Nov 2026. The tide ran ▲ Rp689.94 B, led in by NSSS (▲ Rp689.92 B)."
     )
     expect(
       [...container.querySelectorAll("dl > div")].map(
         (each) => each.textContent
       )
     ).toEqual([
-      "In+Rp697.32 B",
-      "Out−Rp7.38 B",
-      "Net tide+Rp689.94 B",
+      "In▲ Rp697.32 B naik",
+      "Out▼ Rp7.38 B turun",
+      "Net tide▲ Rp689.94 B naik",
       "Crossings1 in · 1 out",
     ])
     expect(stocks()).toEqual([
-      "ENRGENRG TBKInvestor Harbor+Rp19.5 M",
-      "NSSSNSSS TBKCrossings 1 in · 1 outInvestor Harbor+Rp689.92 B",
+      "ENRGENRG TBKInvestor Harbor▲ Rp19.5 M naik",
+      "NSSSNSSS TBKCrossings 1 in · 1 outInvestor Harbor▲ Rp689.92 B naik",
     ])
     // Within a stock, the largest value first.
     expect(rows()).toEqual([
@@ -270,7 +270,7 @@ describe("Investor Tides", () => {
         "MAYBANK SEKURITAS INDONESIARenamed from PT MAYBANK SEKURITAS INDONESIA - REGISTRAR",
         "Up",
         "ZP",
-        "+Rp20 M",
+        "▲ Rp20 M naik",
         "▲ 200 naik",
         "6.57% → 6.58%▲ 0.01% naik",
       ],
@@ -278,7 +278,7 @@ describe("Investor Tides", () => {
         "CGS INTERNATIONAL SEKURITAS INDONESIA",
         "Down",
         "YU",
-        "−Rp500 K",
+        "▼ Rp500 K turun",
         "▼ 5 turun",
         "6.85% → 6.84%▼ 0.01% turun",
       ],
@@ -286,7 +286,7 @@ describe("Investor Tides", () => {
         "PT SAMUEL TUMBUH BERSAMA",
         "New",
         "IF",
-        "at least+Rp697.3 B",
+        "at least▲ Rp697.3 B naik",
         "▲ 81,629,405 naik",
         "under 5% → 34.30%",
       ],
@@ -294,7 +294,7 @@ describe("Investor Tides", () => {
         "PARADISO RESOURCES LTD",
         "Off list",
         "Custodian",
-        "at least−Rp7.38 B",
+        "at least▼ Rp7.38 B turun",
         "▼ 12,638,000 turun",
         "5.31% → under 5%",
       ],
@@ -335,7 +335,7 @@ describe("Investor Tides", () => {
     expect(rows().map((row) => row[0])).toEqual(["PARADISO RESOURCES LTD"])
     // A stock keeps its whole tide while its rows narrow.
     expect(stocks()).toEqual([
-      "NSSSNSSS TBKCrossings 1 in · 1 outInvestor Harbor+Rp689.92 B",
+      "NSSSNSSS TBKCrossings 1 in · 1 outInvestor Harbor▲ Rp689.92 B naik",
     ])
   })
 
@@ -347,7 +347,7 @@ describe("Investor Tides", () => {
       ])
     )
     await radio("Direction", "Out").click()
-    expect(stocks()).toEqual(["TRUETRUE TBKInvestor Harbor−Rp50 M"])
+    expect(stocks()).toEqual(["TRUETRUE TBKInvestor Harbor▼ Rp50 M turun"])
     await radio("Direction", "In").click()
     expect(stocks().map((each) => each?.slice(0, 4))).toEqual(["ENRG", "NSSS"])
   })
@@ -396,12 +396,12 @@ describe("Investor Tides", () => {
   test("gives a stock without a close no tide, and its values none", async () => {
     await render(daily(LINES, new Map([[StockCode.make("ENRG"), 1_000]])))
     expect(stocks()).toEqual([
-      "ENRGENRG TBKInvestor Harbor+Rp19.5 M",
+      "ENRGENRG TBKInvestor Harbor▲ Rp19.5 M naik",
       "NSSSNSSS TBKCrossings 1 in · 1 outInvestor HarborNo tide · No close",
     ])
     expect(rows().map((row) => row[3])).toEqual([
-      "+Rp20 M",
-      "−Rp500 K",
+      "▲ Rp20 M naik",
+      "▼ Rp500 K turun",
       "—",
       "—",
     ])
@@ -423,9 +423,9 @@ describe("Investor Tides", () => {
   test("picks a stock from its tide, and again to drop it", async () => {
     await render(MOVES)
     const nsss = () => container.querySelector('tbody[data-stock="NSSS"]')
-    await act<void>(() => button("+Rp689.92 B").click())
+    await act<void>(() => button("▲ Rp689.92 B naik").click())
     expect(nsss()?.hasAttribute("data-picked")).toBe(true)
-    await act<void>(() => button("+Rp689.92 B").click())
+    await act<void>(() => button("▲ Rp689.92 B naik").click())
     expect(nsss()?.hasAttribute("data-picked")).toBe(false)
   })
 
@@ -593,21 +593,21 @@ describe("Investor Tides, Monthly", () => {
       [
         "DANANTARA",
         "New",
-        "at least+Rp14,709.13 B",
+        "at least▲ Rp14,709.13 B naik",
         "▲ 50,000,000 naik",
         "under 1% → 51.57%",
       ],
       [
         "THE BANK OF NEW YORK MELLON",
         "Up",
-        "+Rp1,088.67 B",
+        "▲ Rp1,088.67 B naik",
         "▲ 3,628,890 naik",
         "5.94% → 6.31%▲ 0.37% naik",
       ],
       [
         "DJONI",
         "Off list",
-        "at least−Rp8.04 B",
+        "at least▼ Rp8.04 B turun",
         "▼ 2,000,000 turun",
         "5.09% → under 1%",
       ],

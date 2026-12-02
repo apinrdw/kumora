@@ -118,9 +118,13 @@ test.describe("Investor Tides", () => {
     )
     await expect(stock(page, "ENRG")).toHaveAttribute("data-picked", "true")
 
-    await directionFilter(page, "Out").click()
-    await expect(page).toHaveURL(/[?&]dir=out/)
-    await directionFilter(page, "All").click()
+    // Retried: a click as the page settles from the pick can be lost.
+    await clickUntil(directionFilter(page, "Out"), () =>
+      expect(page).toHaveURL(/[?&]dir=out/, { timeout: 1000 })
+    )
+    await clickUntil(directionFilter(page, "All"), () =>
+      expect(page).not.toHaveURL(/[?&]dir=/, { timeout: 1000 })
+    )
 
     await moveFilter(page, /^New/).click()
     await expect(page).toHaveURL(/[?&]move=new/)
