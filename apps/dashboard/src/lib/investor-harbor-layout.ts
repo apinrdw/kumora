@@ -1,11 +1,11 @@
-// Investor Harbor's layout (spec apinrdw/kumora#790, "Layout"), run in a web
-// worker (components/investor-harbor/layout.worker.ts): the focus at the centre, its
-// bands and its Off list each on a ring round it, and the hop beyond and the
-// custodians fanned out on one ring outside them all. It goes by the graph's
+// Investor Harbor's layout (spec apinrdw/kumora#790, "Layout"; apinrdw/kumora#869),
+// run in a web worker (components/investor-harbor/layout.worker.ts): the focus at
+// the centre, its bands and its Off list each on a ring round it, and the hop
+// beyond and the custodians each circling one of those. It goes by the graph's
 // figures and ids alone, never by the order its nodes arrive in, so a reload of
 // one focus and day gives the same picture.
-// Decision: Investor Harbor is laid out on band rings, by figures and ids alone
-// (apps/dashboard/docs/adr/0148-investor-harbor-is-laid-out-on-band-rings-by-figures-and-ids-alone.md)
+// Decision: Investor Harbor's holders keep band rings and their satellites circle them
+// (apps/dashboard/docs/adr/0162-investor-harbors-holders-keep-band-rings-and-their-satellites-circle-them.md)
 import type { CanvasRect } from "@ui-sdk/core"
 import { Effect, Order } from "effect"
 
@@ -83,60 +83,76 @@ export const layoutInputOf = (graph: LayoutGraph) =>
 
 export interface Layout {
   readonly positions: Readonly<Record<string, { x: number; y: number }>>
-  // The rings with a node on them, from the centre out, round (0, 0).
+  // The rings with a node on them, from the centre out, round (0, 0): a band
+  // that would leave a hole in one ring is in several, one inside the other.
   readonly rings: ReadonlyArray<{
     readonly ring: Ring
+    readonly radius: number
+  }>
+  // The orbits its satellites circle a node on, each round its hub.
+  readonly orbits: ReadonlyArray<{
+    readonly hub: string
     readonly radius: number
   }>
 }
 
 const RINGS = ["5%", "1%", "off list"] as const
 
-// The gap between two dots of a ring, between two of the outer ring, and
-// between the dots of one ring and those of the next, in layout units: the
-// least, for dots too large for the room below.
-const DOT_GAP = 12
-const OUTER_GAP = 64
-const RING_GAP = 40
-// How far out a ring is from the one inside it, or the first from the focus, and
-// how far apart two of its dots are, in layout units: room for the names under
-// the dots, but of the Off list's, which the owner's prototype leaves none.
-const FIRST_AWAY = 150
-const ROOM: Record<Ring, { readonly away: number; readonly apart: number }> = {
-  "5%": { away: FIRST_AWAY, apart: 110 },
-  "1%": { away: 150, apart: 92 },
-  "off list": { away: 80, apart: 0 },
-}
-const OUTER_AWAY = 110
-// How far apart two of the outer ring are at least, by its radius. Its stocks
-// are drawn no smaller than their codes, however far out the map is zoomed
-// (map-scene.ts), and the larger the ring the further out a fit is: so spaced,
-// none touch up to 460 nodes of the bench's hub (bench/investor-harbor/hub.ts) fitted
-// to a desktop's 950 by 840 px, 200 at 700 by 660 and 90 at 390 by 480.
-const OUTER_SPACING = 0.09
-// Room beyond the outermost dots for their labels, in layout units.
-const MARGIN = 40
-
 const TURN = 2 * Math.PI
 const TOP = -TURN / 4
-// Each ring starts a little further round than the one inside it, by up to a
-// part of a step and no more than an angle: the largest stakes' links would
-// else lie one behind the other.
-const STARTS: Record<Ring, { readonly step: number; readonly most: number }> = {
-  "5%": { step: 0, most: 0 },
-  "1%": { step: 1 / 2, most: TURN / 24 },
-  "off list": { step: 1 / 4, most: TURN / 24 },
-}
+// How far out the first ring is from the focus at least, in layout units: room
+// for the names under its dots.
+const FIRST_AWAY = 150
+// The gap between two holders' rooms on a ring, and between one ring's and
+// the next's, in layout units.
+const GAP = 22
+// The room a holder with no satellites takes round its dot: its name's, but of
+// the Off list's, which is shorter.
+const ALONE = 40
+const ALONE_OFF_LIST = 34
+// Between a node's dot and its satellites', and between two satellites, in
+// layout units.
+const ORBIT_GAP = 30
+const SATELLITE_GAP = 12
+// The room a satellite takes along its orbit: a name's and a gap, under a
+// holder's or a custodian's dot, or a stock's, whose code is printed inside it.
+const NAMED_ROOM = 160
+const CODE_ROOM = 54
+// The least orbit of satellites with a name, and with none.
+const NAMED_ORBIT = 76
+const CODE_ORBIT = 66
+// Beyond an orbit's dots, the room of their names, or of their dots alone.
+const NAMED_EDGE = 30
+const CODE_EDGE = 10
+// A name in layout units, on a map fitted to a large frame: how wide and tall,
+// and how far under its dot.
+const NAME = { width: 136, height: 18, under: 14 }
+// An orbit grown past this many times the least it could be is split in rows,
+// one inside the other; and a ring, at about 20 holders alone.
+const MOST_GROWN = 1.3
+const RING_MOST_GROWN = 1.6
+// Where the first of a node's satellites is, out of so many tries; and a node
+// with more than so many satellites starts them straight out from the focus.
+const TRIES = 48
+const SEARCHED_UP_TO = 40
+// Room beyond the outermost dots for their labels, in layout units.
+const MARGIN = 40
 
 // In code-point order, whatever the browser's language.
 const byId = Order.mapInput(
   Order.String,
   ({ id }: { readonly id: string }) => id
 )
+// The larger stake first, then by id.
+const byStake = (a: LayoutNode, b: LayoutNode) =>
+  (b.stakeHundredths ?? 0) - (a.stakeHundredths ?? 0) || byId(a, b)
 
-// The ring drawn that a node is on: none for the focus, and for the hop beyond
-// and the custodians, whose ring isn't drawn. A holding with no band is on the
-// 5% ring.
+// A node with a name under its dot: any but a stock, whose code is printed
+// inside it.
+const named = ({ id }: { readonly id: string }) => !id.startsWith("stock:")
+
+// The ring drawn that a node is on: none for the focus, and for the
+// satellites, which circle a node. A holding with no band is on the 5% ring.
 export const ringOf = ({
   hop,
   band,
@@ -146,68 +162,25 @@ export const ringOf = ({
     hop !== 1 ? undefined : offList ? "off list" : (band ?? "5%")
   )
 
-const largestOf = (nodes: ReadonlyArray<{ readonly radius: number }>) =>
-  Effect.sync(() =>
-    nodes.reduce((most, { radius }) => Math.max(most, radius), 0)
-  )
-
-// The least radius of a ring of `count` places, `gap` apart in a straight line.
-const roomFor = (count: number, gap: number) =>
-  Effect.succeed(count < 2 ? 0 : gap / (2 * Math.sin(Math.PI / count)))
-
-// The bands' and the Off list's rings, the last one's radius, and the radius all
-// of it is within.
-const placeRings = Effect.fnUntraced(function* (graph: LayoutGraph) {
-  const on = new Map<Ring, Array<LayoutNode>>()
-  for (const node of graph.nodes) {
-    const ring = yield* ringOf(node)
-    if (ring !== undefined) on.set(ring, [...(on.get(ring) ?? []), node])
-  }
-  const angles = new Map<string, number>()
-  const aways = new Map<string, number>()
-  const rings: Array<Layout["rings"][number]> = []
-  let edge = yield* largestOf(graph.nodes.filter(({ hop }) => hop === 0))
-  let last: number | undefined
-  for (const ring of RINGS) {
-    const nodes = on.get(ring)
-    if (nodes === undefined) continue
-    const largest = yield* largestOf(nodes)
-    const { away, apart } = ROOM[ring]
-    const radius = Math.max(
-      last === undefined ? FIRST_AWAY : last + away,
-      edge + RING_GAP + largest,
-      yield* roomFor(nodes.length, Math.max(apart, 2 * largest + DOT_GAP))
-    )
-    last = radius
-    const step = TURN / nodes.length
-    const { step: part, most } = STARTS[ring]
-    const start = TOP + Math.min(part * step, most)
-    nodes.sort(
-      (a, b) =>
-        (b.stakeHundredths ?? 0) - (a.stakeHundredths ?? 0) || byId(a, b)
-    )
-    for (const [at, { id }] of nodes.entries()) {
-      angles.set(id, start + at * step)
-      aways.set(id, radius)
-    }
-    rings.push({ ring, radius })
-    edge = radius + largest
-  }
-  return { angles, aways, rings, edge, last: last ?? 0 }
-})
-
-// What each outer node fans out from: the node at the other end of its
-// heaviest link to one nearer the focus, which may be the focus itself.
-export const parentsOf = (graph: LayoutGraph) =>
+// What each node of the hop beyond and each custodian circles, its hub: the
+// focus or one of the focus's own, at the other end of its heaviest link
+// nearer the focus, or what that circles. Of links as heavy, as an ultimate
+// beneficial owner's are, the one to the node of the larger stake, then by id:
+// an owner circles the larger holder it is reported through, and the stock it
+// owns directly.
+export const hubsOf = (graph: LayoutGraph) =>
   Effect.sync(() => {
     const nodes = new Map(graph.nodes.map((node) => [node.id, node]))
-    const parents = new Map<string, { node: LayoutNode; weight: number }>()
+    const best = new Map<string, { node: LayoutNode; weight: number }>()
     const offer = (child: LayoutNode, node: LayoutNode, weight: number) => {
       if (child.hop < 2 || node.hop >= child.hop) return
-      const known = parents.get(child.id)
-      const by = known === undefined ? 1 : weight - known.weight
-      if (by > 0 || (by === 0 && byId(node, known!.node) < 0))
-        parents.set(child.id, { node, weight })
+      const known = best.get(child.id)
+      if (
+        known === undefined ||
+        weight > known.weight ||
+        (weight === known.weight && byStake(node, known.node) < 0)
+      )
+        best.set(child.id, { node, weight })
     }
     for (const { source, target, stakeHundredths } of graph.links) {
       const one = nodes.get(source)
@@ -216,142 +189,356 @@ export const parentsOf = (graph: LayoutGraph) =>
       offer(one, other, stakeHundredths)
       offer(other, one, stakeHundredths)
     }
-    return parents
+    const focus = graph.nodes.find(({ hop }) => hop === 0)
+    const hubs = new Map<string, LayoutNode>()
+    for (const node of graph.nodes) {
+      if (node.hop < 2) continue
+      // Each is nearer the focus than the one before.
+      let at = best.get(node.id)?.node
+      while (at !== undefined && at.hop >= 2) at = best.get(at.id)?.node
+      const hub = at ?? focus
+      if (hub !== undefined) hubs.set(node.id, hub)
+    }
+    return hubs
   })
 
-// Nodes that stand one step apart, in order: those of one fan, or of fans that
-// have run into each other. `start` is where the first is, in radians, and
-// `steps` the room they take.
-interface Run {
-  readonly start: number
-  readonly steps: number
-  readonly nodes: ReadonlyArray<LayoutNode>
+const largestOf = (nodes: ReadonlyArray<{ readonly radius: number }>) =>
+  nodes.reduce((most, { radius }) => Math.max(most, radius), 0)
+
+// The least radius of a circle of `count` places, `gap` apart in a straight line.
+const roomFor = (count: number, gap: number) =>
+  count < 2 ? 0 : gap / (2 * Math.sin(Math.PI / count))
+
+// A node's satellites, on orbits round it from the inside out, and how far
+// from its centre they and their names reach.
+interface Cluster {
+  readonly orbits: ReadonlyArray<{
+    readonly radius: number
+    readonly nodes: ReadonlyArray<LayoutNode>
+  }>
+  readonly whole: number
 }
 
-// Two runs made one, moved as little as they can be, a node counting for one.
-// Its empty places, if any, end it.
-const joined = (one: Run, other: Run, step: number) =>
-  Effect.sync((): Run => {
-    const first = one.nodes.length
-    const second = other.nodes.length
-    return {
-      start:
-        (first * one.start + second * (other.start - first * step)) /
-        (first + second),
-      steps: one.steps + other.steps,
-      nodes: [...one.nodes, ...other.nodes],
-    }
-  })
+type Orbit = Cluster["orbits"][number]
 
-// Moves apart the runs that overlap, given in order round the circle, which
-// has room for them all.
-const spread = Effect.fnUntraced(function* (
-  runs: ReadonlyArray<Run>,
-  step: number
-) {
-  const apart: Array<Run> = []
-  const push = Effect.fnUntraced(function* (run: Run) {
-    let last = run
-    for (;;) {
-      const before = apart.at(-1)
-      if (before === undefined) break
-      if (before.start + before.steps * step <= last.start) break
-      apart.pop()
-      last = yield* joined(before, last, step)
-    }
-    apart.push(last)
-  })
-  for (const run of runs) yield* push(run)
-  // The last may run into the first, a turn on.
-  for (;;) {
-    const [first] = apart
-    const last = apart.at(-1)
-    if (first === undefined || last === undefined || first === last) break
-    if (last.start + last.steps * step <= first.start + TURN) break
-    apart.shift()
-    yield* push({ ...first, start: first.start + TURN })
-  }
-  return apart
-})
+// A satellite's room along its orbit, where its dot takes no more.
+const roomOf = (node: LayoutNode, apart: number) =>
+  Math.max(apart, named(node) ? NAMED_ROOM : CODE_ROOM)
 
-// The hop beyond's and the custodians' ring, outside `edge` and the ring at
-// `last`: each in the fan of its parent, the fans moved apart only as they overlap. Each next node is a
-// step further round and a row further out, so a row's are several steps apart.
-const placeOuter = Effect.fnUntraced(function* (
-  graph: LayoutGraph,
-  angles: ReadonlyMap<string, number>,
-  { edge, last: inside }: { readonly edge: number; readonly last: number }
-) {
-  const outer = graph.nodes.filter(({ hop }) => hop >= 2)
-  const angle = new Map<string, number>()
-  const away = new Map<string, number>()
-  if (outer.length === 0) return { angle, away }
-  const largest = yield* largestOf(outer)
-  const floor = Math.max(inside + OUTER_AWAY, edge + RING_GAP + largest)
-  const gap = Math.max(2 * largest + OUTER_GAP, OUTER_SPACING * floor)
-  // More rows as a ring at the floor would crowd, until they take more room
-  // than a wider ring would.
-  const rows = Math.max(
-    1,
-    Math.min(
-      Math.ceil((outer.length * gap) / (TURN * floor)),
-      Math.ceil(Math.sqrt(outer.length / TURN))
-    )
+// The least orbit of `nodes`, `apart` from each other, from `least` out.
+const orbitOf = (
+  nodes: ReadonlyArray<LayoutNode>,
+  apart: number,
+  least: number
+) =>
+  Math.max(
+    least,
+    nodes.reduce((sum, node) => sum + roomOf(node, apart), 0) / TURN,
+    roomFor(nodes.length, apart)
   )
-  const inRow = Math.ceil(outer.length / rows)
-  const base = Math.max(floor, yield* roomFor(inRow, gap))
-  const step = (2 * Math.asin(Math.min(1, gap / (2 * base)))) / rows
 
-  const parents = yield* parentsOf(graph)
-  // Each fan's nodes in order: by id, each followed by those that fan out from
-  // it. The focus's own, and any with no link, are the fan at the top.
-  const fans = new Map<string, Array<LayoutNode>>()
-  for (const node of [...outer].sort(byId)) {
-    const parent = parents.get(node.id)?.node
-    const fan = parent === undefined || parent.hop === 0 ? "" : parent.id
-    fans.set(fan, [...(fans.get(fan) ?? []), node])
-  }
-  const fanOf = (id: string): ReadonlyArray<LayoutNode> =>
-    (fans.get(id) ?? []).flatMap((node) => [node, ...fanOf(node.id)])
-  const around = [["", TOP] as const, ...angles]
-    .map(([id, at]) => ({ at, nodes: fanOf(id) }))
-    .filter(({ nodes }) => nodes.length > 0)
-    .sort((a, b) => a.at - b.at)
-  const runs = around.map(({ at, nodes }): Run => ({
-    start: at - ((nodes.length - 1) / 2) * step,
-    steps: nodes.length,
-    nodes,
-  }))
-  // Empty places after the last, so that the ring's first node is in the row
-  // after its last's.
-  const last = runs.at(-1)!
-  runs[runs.length - 1] = {
-    ...last,
-    steps: last.steps + inRow * rows - outer.length,
-  }
-
-  let at = 0
-  const placed = yield* spread(runs, step)
-  for (const run of placed)
-    for (const [index, { id }] of run.nodes.entries()) {
-      angle.set(id, run.start + index * step)
-      away.set(id, base + (at++ % rows) * gap)
+// `nodes` in orbits from `first` out, each as full as its room allows.
+const orbitRows = (
+  nodes: ReadonlyArray<LayoutNode>,
+  apart: number,
+  first: number
+) => {
+  const orbits: Array<Orbit> = []
+  let radius = first
+  let row: Array<LayoutNode> = []
+  let used = 0
+  for (const node of nodes) {
+    const room = roomOf(node, apart)
+    if (row.length > 0 && used + room > TURN * radius) {
+      orbits.push({ radius, nodes: row })
+      radius += apart + (row.some(named) ? NAME.height + NAME.under : 0)
+      row = []
+      used = 0
     }
-  return { angle, away }
+    row.push(node)
+    used += room
+  }
+  orbits.push({ radius: orbitOf(row, apart, radius), nodes: row })
+  return orbits
+}
+
+// The orbits of `hub`'s satellites: one, or as it would grow too large to fill,
+// rows of them.
+const clusterOf = (
+  hub: LayoutNode,
+  all: ReadonlyArray<LayoutNode>
+): Cluster => {
+  if (all.length === 0)
+    return {
+      orbits: [],
+      whole: Math.max(hub.offList ? ALONE_OFF_LIST : ALONE, hub.radius + 8),
+    }
+  // The stocks together, so the names beside them are.
+  const nodes = [...all].sort(
+    (a, b) => Number(named(a)) - Number(named(b)) || byId(a, b)
+  )
+  const largest = largestOf(nodes)
+  const apart = 2 * largest + SATELLITE_GAP
+  const anyNamed = nodes.some(named)
+  const first = Math.max(
+    hub.radius + largest + ORBIT_GAP,
+    anyNamed ? NAMED_ORBIT : CODE_ORBIT
+  )
+  const one = orbitOf(nodes, apart, first)
+  const orbits =
+    one <= first * MOST_GROWN
+      ? [{ radius: one, nodes }]
+      : orbitRows(nodes, apart, first)
+  const last = orbits.at(-1)?.radius ?? 0
+  return {
+    orbits,
+    whole: last + largest + (anyNamed ? NAMED_EDGE : CODE_EDGE),
+  }
+}
+
+interface Dot {
+  readonly x: number
+  readonly y: number
+  readonly of: LayoutNode
+}
+
+// How much the name under `one` lies over `other`: its dot, and its name.
+const overlapOf = (one: Dot, other: Dot) => {
+  const y = one.y + one.of.radius + NAME.under
+  const wide = Math.abs(one.x - other.x)
+  const reach = other.of.radius
+  const overDot =
+    wide < NAME.width / 2 + reach &&
+    Math.abs(y - other.y) < NAME.height / 2 + reach
+  const overName =
+    named(other.of) &&
+    wide < NAME.width &&
+    Math.abs(y - other.y - reach - NAME.under) < NAME.height
+  return (overDot ? 2 : 0) + (overName ? 1 : 0)
+}
+
+// How far a satellite at `dot` points back in, to the focus, from `out`.
+const inwardOf = ({ x, y }: Dot, out: number) => {
+  const inward = -Math.cos(Math.atan2(y, x) - out)
+  return (inward > 0.94 ? 1.5 : 0) + 0.02 * (1 + inward)
+}
+
+// Where on its orbit the first of `hub`'s satellites is, pointing `out` from
+// the focus: where the fewest names and dots lie over each other, and the way
+// in to the focus is clearest.
+const clearest = (hub: LayoutNode, { radius, nodes }: Orbit, out: number) => {
+  const step = TURN / nodes.length
+  const costOf = (start: number) => {
+    const around = nodes.map((of, at) => ({
+      x: radius * Math.cos(start + at * step),
+      y: radius * Math.sin(start + at * step),
+      of,
+    }))
+    const dots = [{ x: 0, y: 0, of: hub }, ...around]
+    let cost = 0
+    for (const one of dots.filter(({ of }) => named(of)))
+      for (const other of dots) if (other !== one) cost += overlapOf(one, other)
+    for (const dot of around) cost += inwardOf(dot, out)
+    return cost
+  }
+  let best = { start: out, cost: Infinity }
+  for (let at = 0; at < TRIES; at++) {
+    const start = out + (at * step) / TRIES
+    const cost = costOf(start)
+    if (cost < best.cost - 1e-9) best = { start, cost }
+  }
+  return best.start
+}
+
+// The least radius of a ring with room for nodes taking `sizes` round them,
+// the angle each takes on it, and the angle left over.
+const spans = (sizes: ReadonlyArray<number>, least: number) => {
+  let radius = Math.max(least, ...sizes.map((size) => size + GAP / 2))
+  for (;;) {
+    const each = sizes.map((size) => 2 * Math.asin((size + GAP / 2) / radius))
+    const left = TURN - each.reduce((sum, span) => sum + span, 0)
+    if (left >= 0 || sizes.length < 2) return { radius, each, left }
+    radius *= 1.02
+  }
+}
+
+interface Sized {
+  readonly node: LayoutNode
+  readonly size: number
+}
+
+const sizesOf = (some: ReadonlyArray<Sized>) => some.map(({ size }) => size)
+
+// A ring's nodes in rows, the larger stakes inside, where one ring would grow
+// past the least it could be by too much and leave a hole round the focus.
+const rowsOf = (
+  all: ReadonlyArray<Sized>,
+  inside: number,
+  floor: number
+): ReadonlyArray<ReadonlyArray<Sized>> => {
+  const least = (some: ReadonlyArray<Sized>, edge: number) =>
+    Math.max(floor, edge + GAP + Math.max(...sizesOf(some)))
+  const from = least(all, inside)
+  if (spans(sizesOf(all), from).radius <= from * RING_MOST_GROWN) return [all]
+  const rows: Array<ReadonlyArray<Sized>> = []
+  let edge = inside
+  let row: Array<Sized> = []
+  for (const each of all) {
+    const next = [...row, each]
+    const radius = least(next, edge)
+    if (
+      row.length === 0 ||
+      spans(sizesOf(next), radius).radius <= radius * 1.05
+    ) {
+      row = next
+      continue
+    }
+    rows.push(row)
+    edge =
+      spans(sizesOf(row), least(row, edge)).radius + Math.max(...sizesOf(row))
+    row = [each]
+  }
+  return [...rows, row]
+}
+
+// Each node's cluster, but a satellite's: its satellites round it.
+const clustersOf = Effect.fnUntraced(function* (graph: LayoutGraph) {
+  const hubs = yield* hubsOf(graph)
+  const members = new Map<string, Array<LayoutNode>>()
+  for (const node of graph.nodes) {
+    const hub = hubs.get(node.id)
+    if (hub === undefined) continue
+    const all = members.get(hub.id)
+    if (all === undefined) members.set(hub.id, [node])
+    else all.push(node)
+  }
+  return new Map(
+    graph.nodes
+      .filter(({ hop }) => hop < 2)
+      .map((node) => [node.id, clusterOf(node, members.get(node.id) ?? [])])
+  )
 })
 
+// What is placed, as it is.
+interface Placed {
+  readonly positions: Record<string, { x: number; y: number }>
+  readonly rings: Array<Layout["rings"][number]>
+  readonly orbits: Array<Layout["orbits"][number]>
+}
+
+// `node` at (x, y), its satellites round it: from straight out from the
+// focus, or where they lie clearest of each other's names.
+const place = (
+  placed: Placed,
+  clusters: ReadonlyMap<string, Cluster>,
+  node: LayoutNode,
+  x: number,
+  y: number
+) => {
+  placed.positions[node.id] = { x, y }
+  const out = node.hop === 0 ? TOP : Math.atan2(y, x)
+  const own = clusters.get(node.id)?.orbits ?? []
+  for (const [row, orbit] of own.entries()) {
+    const step = TURN / orbit.nodes.length
+    const searched = own.length === 1 && orbit.nodes.length <= SEARCHED_UP_TO
+    const start = searched ? clearest(node, orbit, out) : out + (row * step) / 2
+    for (const [at, { id }] of orbit.nodes.entries())
+      placed.positions[id] = {
+        x: x + orbit.radius * Math.cos(start + at * step),
+        y: y + orbit.radius * Math.sin(start + at * step),
+      }
+    placed.orbits.push({ hub: node.id, radius: orbit.radius })
+  }
+}
+
+// One row of a ring at least `least` out: the largest at the top, the rest
+// clockwise, the room left between them, and a band's next row half a step
+// on, so that its links don't lie behind the row inside's. Returns how far
+// out it reaches.
+const placeRow = (
+  placed: Placed,
+  clusters: ReadonlyMap<string, Cluster>,
+  {
+    ring,
+    row,
+    nth,
+    least,
+  }: {
+    readonly ring: Ring
+    readonly row: ReadonlyArray<Sized>
+    readonly nth: number
+    readonly least: number
+  }
+) => {
+  const sizes = sizesOf(row)
+  const largest = Math.max(...sizes)
+  const { radius, each, left } = spans(sizes, least + largest)
+  let at = TOP - (each[0] ?? 0) / 2 + (nth > 0 ? TURN / row.length / 2 : 0)
+  for (const [index, { node }] of row.entries()) {
+    const span = each[index] ?? 0
+    const turn = at + span / 2
+    place(
+      placed,
+      clusters,
+      node,
+      radius * Math.cos(turn),
+      radius * Math.sin(turn)
+    )
+    at += span + left / row.length
+  }
+  placed.rings.push({ ring, radius })
+  return radius + largest
+}
+
+// A band's or the Off list's ring of `on`, in rows as it crowds, from `edge`
+// out. Returns how far out it reaches.
+const placeRing = (
+  placed: Placed,
+  clusters: ReadonlyMap<string, Cluster>,
+  ring: Ring,
+  on: ReadonlyArray<Sized>,
+  edge: number
+) => {
+  // The first ring of all leaves the names round the focus room.
+  const floor = placed.rings.length === 0 ? FIRST_AWAY : 0
+  let reach = edge
+  for (const [nth, row] of rowsOf(on, edge, floor).entries()) {
+    const room =
+      placed.rings.length === 0 ? floor - Math.max(...sizesOf(row)) : 0
+    const least = Math.max(room, reach + GAP)
+    reach = placeRow(placed, clusters, { ring, row, nth, least })
+  }
+  return reach
+}
+
+// The focus at the centre; its bands and its Off list each on a ring round it,
+// by stake clockwise from the top; and each of those and the focus with its
+// satellites round it (`hubsOf`), the hop beyond and the custodians.
 export const investorHarborLayout = Effect.fnUntraced(function* (
   graph: LayoutGraph
 ) {
-  const { angles, aways, rings, ...within } = yield* placeRings(graph)
-  const outer = yield* placeOuter(graph, angles, within)
-  const positions: Record<string, { x: number; y: number }> = {}
-  for (const { id } of graph.nodes) {
-    const angle = angles.get(id) ?? outer.angle.get(id) ?? 0
-    const away = aways.get(id) ?? outer.away.get(id) ?? 0
-    positions[id] = { x: away * Math.cos(angle), y: away * Math.sin(angle) }
+  const clusters = yield* clustersOf(graph)
+  const placed: Placed = { positions: {}, rings: [], orbits: [] }
+  let edge = 0
+  for (const node of graph.nodes.filter(({ hop }) => hop === 0)) {
+    place(placed, clusters, node, 0, 0)
+    edge = Math.max(edge, clusters.get(node.id)?.whole ?? node.radius)
   }
-  return { positions, rings } satisfies Layout as Layout
+  const on = new Map<Ring, Array<Sized>>()
+  for (const node of [...graph.nodes].sort(byStake)) {
+    const ring = yield* ringOf(node)
+    if (ring === undefined) continue
+    const size = clusters.get(node.id)?.whole ?? node.radius
+    on.set(ring, [...(on.get(ring) ?? []), { node, size }])
+  }
+  for (const ring of RINGS) {
+    const nodes = on.get(ring)
+    if (nodes !== undefined)
+      edge = placeRing(placed, clusters, ring, nodes, edge)
+  }
+  const { positions, rings, orbits } = placed
+  for (const { id } of graph.nodes) positions[id] ??= { x: 0, y: 0 }
+  return { positions, rings, orbits } satisfies Layout as Layout
 })
 
 // What fit-to-view shows of `layout`: the nodes shown, each dot plus a

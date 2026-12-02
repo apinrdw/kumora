@@ -269,6 +269,73 @@ test.describe.serial("Investor Harbor", () => {
     expect(end.y + end.height).toBeLessThanOrEqual((nav?.y ?? NaN) + 1)
   })
 
+  test("lays a wide screen's map left and its side panel in columns right, in the same order, nothing scrolling at 5120 by 2160", async ({
+    page,
+  }) => {
+    const panel = page.getByRole("region", { name: /^FLMC / })
+    const headings = () => panel.getByRole("heading").allInnerTexts()
+    // What scrolls in the panel, and the page's overflow.
+    const scrolled = () =>
+      page.evaluate(() => {
+        const { scrollWidth, clientWidth, scrollHeight, clientHeight } =
+          document.documentElement
+        const panelled = document.querySelector("[data-scroll-restoration-id]")
+        const inside = [panelled, ...(panelled?.querySelectorAll("*") ?? [])]
+          .filter((el): el is Element => el !== null)
+          .filter((el) => {
+            const { overflowY } = getComputedStyle(el)
+            return (
+              (overflowY === "auto" || overflowY === "scroll") &&
+              el.scrollHeight > el.clientHeight + 1
+            )
+          }).length
+        return {
+          page: [scrollWidth - clientWidth, scrollHeight - clientHeight],
+          inside,
+        }
+      })
+    const sizeOf = (locator: Locator) =>
+      locator.evaluate((el) => getComputedStyle(el).fontSize)
+    const row = panel.getByRole("listitem").first()
+
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.goto(`${INVESTOR_HARBOR}?stock=FLMC`)
+    await expect(mapOf(page, "FLMC")).toBeVisible()
+    const order = await headings()
+    const size = await sizeOf(row)
+
+    // The panel's columns, side by side, at each step.
+    for (const [width, height, columns] of [
+      [2400, 1350, 941],
+      [3200, 1440, 1441],
+      [5120, 2160, 2241],
+    ] as const) {
+      await page.setViewportSize({ width, height })
+      await page.goto(`${INVESTOR_HARBOR}?stock=FLMC`)
+      const map = mapOf(page, "FLMC")
+      await expect(map).toBeVisible()
+      const [drawn, side, field, title] = await Promise.all([
+        map.boundingBox(),
+        panel.boundingBox(),
+        search(page).boundingBox(),
+        panel.getByRole("heading", { level: 2 }).boundingBox(),
+      ])
+      if (!drawn || !side || !field || !title) throw new Error("not drawn")
+      expect(Math.round(side.width)).toBe(columns)
+      expect(Math.round(side.x + side.width)).toBe(width)
+      expect(drawn.x + drawn.width).toBeLessThanOrEqual(side.x + 1)
+      // The search in the bar over the map, the focus's title over the columns.
+      expect(field.y + field.height).toBeLessThanOrEqual(drawn.y)
+      expect(title.y + title.height).toBeLessThanOrEqual(drawn.y)
+      expect(Math.round(drawn.y + drawn.height)).toBe(height)
+      expect(await headings()).toEqual(order)
+      expect(await sizeOf(row)).toBe(size)
+      const { page: overflow, inside } = await scrolled()
+      expect(overflow).toEqual([0, 0])
+      if (width === 5120) expect(inside).toBe(0)
+    }
+  })
+
   test("keeps the side panel's place on the Off list toggle and starts it at the top on a refocus", async ({
     page,
   }) => {
@@ -924,16 +991,16 @@ test.describe.serial("Investor Harbor", () => {
     await page.keyboard.press("Tab")
     await expect(nodeOf(map, /^BSDE · /)).toBeFocused()
     await expect(tooltip).toHaveText(/^BSDE · focus stock$/)
-    // Right, down, and right again past the Off list to TLKM, at the map's
-    // lower right.
+    // Right to BPJS, down to the Off list's PARAGA ARTA MIDA under the focus,
+    // right to EUROTRADE, and back left to TLKM, which circles BPJS beside it.
     await page.keyboard.press("ArrowRight")
-    await expect(nodeOf(map, /EKACENTRA/)).toBeFocused()
+    await expect(nodeOf(map, new RegExp(BPJS))).toBeFocused()
     await expect(tooltip).toContainText("of BSDE")
     await page.keyboard.press("ArrowDown")
-    await expect(nodeOf(map, new RegExp(BPJS))).toBeFocused()
+    await expect(nodeOf(map, /^PT. PARAGA ARTA MIDA,/)).toBeFocused()
     await page.keyboard.press("ArrowRight")
     await expect(nodeOf(map, /EUROTRADE/)).toBeFocused()
-    await page.keyboard.press("ArrowRight")
+    await page.keyboard.press("ArrowLeft")
     const telkom = nodeOf(map, /^TLKM · /)
     await expect(telkom).toBeFocused()
     await expect(tooltip).toHaveText(/^TLKM · TELKOM INDONESIA/)
@@ -953,8 +1020,9 @@ test.describe.serial("Investor Harbor", () => {
     }
     for (let zoom = 0; zoom < 4; zoom++) await page.keyboard.press("+")
     await expect.poll(inView).toBe(false)
-    await page.keyboard.press("ArrowUp")
-    await page.keyboard.press("ArrowDown")
+    // To BPJS, which it circles, and back.
+    await page.keyboard.press("ArrowLeft")
+    await page.keyboard.press("ArrowRight")
     await expect(telkom).toBeFocused()
     await expect.poll(inView).toBe(true)
 
@@ -997,11 +1065,12 @@ test.describe.serial("Investor Harbor", () => {
     await telkom.hover()
     const tooltip = page.getByRole("tooltip")
     await expect(tooltip).toHaveText(/^TLKM · TELKOM INDONESIA/)
-    // Its edge is near enough, and the empty map above isn't.
+    // Its edge is near enough, below it, clear of BPJS which it circles, and
+    // the empty map above isn't.
     const box = await telkom.boundingBox()
     const frame = await map.boundingBox()
     if (box === null || frame === null) throw new Error("not drawn")
-    await page.mouse.move(box.x - 30, box.y + box.height / 2)
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height + 30)
     await expect(tooltip).toHaveText(/^TLKM · TELKOM INDONESIA/)
     await page.mouse.move(frame.x + 10, frame.y + 10)
     await expect(tooltip).toBeHidden()
@@ -1038,7 +1107,8 @@ test.describe.serial("Investor Harbor", () => {
     await page.mouse.up()
     await expect(page).toHaveURL(/\/investor-harbor\?(?=.*stock=BSDE)/)
     await tabStop(map).focus()
-    for (const arrow of ["ArrowRight", "ArrowDown", "ArrowRight", "ArrowRight"])
+    // BPJS, the Off list under the focus, EUROTRADE, and back to TLKM.
+    for (const arrow of ["ArrowRight", "ArrowDown", "ArrowRight", "ArrowLeft"])
       await page.keyboard.press(arrow)
     await expect(nodeOf(map, /^TLKM · /)).toBeFocused()
     await page.keyboard.press("Enter")
@@ -1225,7 +1295,7 @@ test.describe.serial("Investor Harbor", () => {
     await expect(map).toBeVisible()
     await atRest(map)
     const telkom = nodeOf(map, /^TLKM · /)
-    // The holder TLKM fans out from: its one link's other end.
+    // The holder TLKM circles: its one link's other end.
     const [link] = await map
       .locator('[data-link*="stock:TLKM"]')
       .evaluateAll((links) =>
@@ -1479,7 +1549,6 @@ test.describe.serial("Investor Harbor", () => {
     await expect(map).toBeVisible()
     await tabStop(map).focus()
     await page.keyboard.press("ArrowRight")
-    await page.keyboard.press("ArrowDown")
     await expect(nodeOf(map, new RegExp(BPJS))).toBeFocused()
     await restart()
     await page.keyboard.press("Enter")

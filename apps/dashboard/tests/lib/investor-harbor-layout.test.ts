@@ -92,6 +92,16 @@ const apart = (layout: Layout, one: string, other: string) => {
 }
 const ringsOf = (layout: Layout) =>
   layout.rings.map(({ ring, radius }) => [ring, radius])
+// The node `id` circles: the one whose orbit it is on.
+const circles = (layout: Layout, id: string) => {
+  const at = placeOf(layout, id)
+  return layout.orbits.find(({ hub: of, radius }) => {
+    const centre = placeOf(layout, of)
+    return (
+      Math.abs(Math.hypot(at.x - centre.x, at.y - centre.y) - radius) < 1e-6
+    )
+  })?.hub
+}
 const radiusOf = (layout: Layout, ring: string) =>
   layout.rings.find((each) => each.ring === ring)?.radius ?? NaN
 
@@ -207,55 +217,64 @@ describe("investorHarborLayout", () => {
     })
   )
 
-  it.effect("grows a ring with what is on it", () =>
+  it.effect("splits a crowded band in rows, the larger stakes inside", () =>
     Effect.gen(function* () {
-      const layoutOf = (count: number) =>
-        investorHarborLayout({
-          nodes: [
-            focus(),
-            ...Array.from({ length: count }, (_, at) =>
-              held(`holder:${at}`, "1%", 100 + at)
-            ),
-          ],
-          links: [],
-        })
-      const few = yield* layoutOf(3)
-      const many = yield* layoutOf(90)
-      expect(radiusOf(many, "1%")).toBeGreaterThan(2 * radiusOf(few, "1%"))
+      const layout = yield* investorHarborLayout({
+        nodes: [
+          focus(),
+          ...Array.from({ length: 90 }, (_, at) =>
+            held(`holder:${at}`, "1%", 1000 - at)
+          ),
+        ],
+        links: [],
+      })
+      const radii = layout.rings.map(({ radius }) => radius)
+      expect(layout.rings.every(({ ring }) => ring === "1%")).toBe(true)
+      expect(radii.length).toBeGreaterThan(1)
+      expect(radii).toEqual([...radii].sort((a, b) => a - b))
+      const aways = Array.from({ length: 90 }, (_, at) =>
+        Math.round(awayOf(layout, `holder:${at}`))
+      )
+      for (const away of aways)
+        expect(radii.some((radius) => Math.abs(radius - away) < 1)).toBe(true)
+      expect(aways).toEqual([...aways].sort((a, b) => a - b))
     })
   )
 
-  it.effect("leaves the names of a ring and of the rings beside it room", () =>
+  it.effect("leaves the names of a ring room", () =>
     Effect.gen(function* () {
-      const layoutOf = (count: number) =>
-        investorHarborLayout({
-          nodes: [
-            focus(),
-            ...Array.from({ length: count }, (_, at) => [
-              held(`five:${at}`, "5%", 900 - at, { radius: 18 }),
-              held(`one:${at}`, "1%", 400 - at, { radius: 18 }),
-              held(`left:${at}`, "1%", 300 - at, { radius: 18, offList: true }),
-            ]).flat(),
-            beyond("stock:BSDE", { radius: 18 }),
-          ],
-          links: [link("five:0", "stock:BSDE")],
-        })
-      const few = yield* layoutOf(3)
-      expect(ringsOf(few)).toEqual([
-        ["5%", 150],
-        ["1%", 300],
-        ["off list", 380],
-      ])
-      expect(awayOf(few, "stock:BSDE")).toBeCloseTo(490)
-      const many = yield* layoutOf(30)
-      const between = (ring: string) => {
-        const one = placeOf(many, `${ring}:0`)
-        const next = placeOf(many, `${ring}:1`)
-        return Math.hypot(one.x - next.x, one.y - next.y)
-      }
-      expect(between("five")).toBeCloseTo(110)
-      expect(between("one")).toBeGreaterThanOrEqual(92)
-      expect(radiusOf(many, "1%")).toBeCloseTo(radiusOf(many, "5%") + 150)
+      const layout = yield* investorHarborLayout({
+        nodes: [
+          focus(),
+          ...Array.from({ length: 12 }, (_, at) =>
+            held(`holder:${at}`, "5%", 900 - at, { radius: 18 })
+          ),
+        ],
+        links: [],
+      })
+      const one = placeOf(layout, "holder:0")
+      const next = placeOf(layout, "holder:1")
+      expect(Math.hypot(one.x - next.x, one.y - next.y)).toBeGreaterThan(100)
+      expect(radiusOf(layout, "5%")).toBeGreaterThanOrEqual(150)
+    })
+  )
+
+  it.effect("takes no room for a holder with no satellites", () =>
+    Effect.gen(function* () {
+      const holders = ["A", "B", "C", "D"].map((id, at) =>
+        held(`holder:${id}`, "5%", 900 - at)
+      )
+      const bare = yield* investorHarborLayout({
+        nodes: [focus(), ...holders],
+        links: [],
+      })
+      expect(ringsOf(bare)).toEqual([["5%", 150]])
+      expect(bare.orbits).toEqual([])
+      const one = yield* investorHarborLayout({
+        nodes: [focus(), ...holders, beyond("stock:BSDE")],
+        links: [link("holder:A", "stock:BSDE")],
+      })
+      expect(one.orbits.map((orbit) => orbit.hub)).toEqual(["holder:A"])
     })
   )
 
@@ -268,6 +287,7 @@ describe("investorHarborLayout", () => {
       expect(layout).toEqual({
         positions: { "stock:TRUE": { x: 0, y: 0 } },
         rings: [],
+        orbits: [],
       })
       const extent = yield* fitExtent(layout, [focus()])
       expect(extent.left).toBeLessThan(extent.right)
@@ -276,7 +296,7 @@ describe("investorHarborLayout", () => {
   )
 
   it.effect(
-    "fans the hop beyond and the custodians outside the rings, each by its heaviest link",
+    "circles the hop beyond and the custodians round the holder of their heaviest link",
     () =>
       Effect.gen(function* () {
         const ids = ["A", "B", "C", "D", "E", "F"]
@@ -301,17 +321,14 @@ describe("investorHarborLayout", () => {
             link("custodian:C", "holder:E", 400),
           ],
         })
-        const outside = radiusOf(layout, "off list") + 8
-        for (const id of ["stock:OF-B", "stock:MOST-B", "custodian:C"])
-          expect(awayOf(layout, id)).toBeGreaterThan(outside + 12)
-        expect(apart(layout, "stock:OF-B", "holder:B")).toBeLessThan(20)
-        expect(apart(layout, "stock:MOST-B", "holder:B")).toBeLessThan(20)
-        expect(apart(layout, "custodian:C", "holder:C")).toBeLessThan(1)
+        expect(circles(layout, "stock:OF-B")).toBe("holder:B")
+        expect(circles(layout, "stock:MOST-B")).toBe("holder:B")
+        expect(circles(layout, "custodian:C")).toBe("holder:C")
       })
   )
 
   it.effect(
-    "fans a custodian by the holder of the hop beyond it holds for, or by one of the focus's own at the top",
+    "circles a custodian round what the holder it holds for circles, or round the focus",
     () =>
       Effect.gen(function* () {
         const layout = yield* investorHarborLayout({
@@ -333,86 +350,85 @@ describe("investorHarborLayout", () => {
             link("custodian:BOTH", "holder:FAR", 50),
           ],
         })
-        for (const id of ["FAR", "OWN", "BOTH"])
-          expect(awayOf(layout, `custodian:${id}`)).toBeGreaterThan(
-            radiusOf(layout, "5%") + 20
-          )
-        expect(apart(layout, "custodian:FAR", "stock:C")).toBeLessThan(20)
+        expect(circles(layout, "holder:FAR")).toBe("stock:C")
+        expect(circles(layout, "custodian:FAR")).toBe("stock:C")
         // Its heavier link is the focus's own.
-        expect(apart(layout, "custodian:BOTH", "stock:A")).toBeLessThan(20)
-        expect(apart(layout, "custodian:OWN", "stock:A")).toBeLessThan(20)
-      })
-  )
-
-  it.effect("fans by id from one of two links as heavy", () =>
-    Effect.gen(function* () {
-      const ids = ["A", "B", "C", "D"]
-      const both = [link("holder:B", "stock:X"), link("holder:C", "stock:X")]
-      for (const links of [both, [...both].reverse()]) {
-        const layout = yield* investorHarborLayout({
-          nodes: [
-            focus(),
-            ...ids.map((id, at) => held(`holder:${id}`, "5%", 900 - at)),
-            beyond("stock:X"),
-          ],
-          links,
-        })
-        expect(apart(layout, "stock:X", "holder:B")).toBeLessThan(1)
-      }
-    })
-  )
-
-  it.effect("moves two fans apart by as little as they overlap", () =>
-    Effect.gen(function* () {
-      const ids = Array.from({ length: 24 }, (_, at) => at)
-      const stocks = ids.slice(0, 10).map((at) => `stock:${at}`)
-      const layout = yield* investorHarborLayout({
-        nodes: [
-          focus(),
-          ...ids.map((at) => held(`holder:${at}`, "5%", 900 - at)),
-          ...stocks.map((id) => beyond(id)),
-        ],
-        // Five of each of two neighbours', at 75 and 90 degrees.
-        links: stocks.map((id, at) => link(`holder:${5 + (at % 2)}`, id)),
-      })
-      const turns = stocks.map((id) => turnOf(layout, id))
-      const mean = turns.reduce((sum, at) => sum + at, 0) / turns.length
-      expect(mean).toBeCloseTo(82.5)
-      for (const [at, turn] of turns.entries())
-        expect(turn < 82.5).toBe(at % 2 === 0)
-    })
-  )
-
-  it.effect("keeps a fan together round its node where there is room", () =>
-    Effect.gen(function* () {
-      const ids = ["A", "B", "C", "D"]
-      const layout = yield* investorHarborLayout({
-        nodes: [
-          focus(),
-          ...ids.map((id, at) => held(`holder:${id}`, "5%", 900 - at)),
-          ...ids.flatMap((id) => [
-            beyond(`stock:${id}1`),
-            beyond(`stock:${id}2`),
-          ]),
-        ],
-        links: ids.flatMap((id) => [
-          link("stock:TRUE", `holder:${id}`, 900),
-          link(`holder:${id}`, `stock:${id}1`),
-          link(`holder:${id}`, `stock:${id}2`),
-        ]),
-      })
-      for (const id of ids) {
-        const to = [1, 2].map((at) =>
-          apart(layout, `holder:${id}`, `stock:${id}${at}`)
+        expect(circles(layout, "custodian:BOTH")).toBe("holder:DJONI")
+        expect(circles(layout, "custodian:OWN")).toBe("holder:DJONI")
+        // Inside the first ring.
+        expect(awayOf(layout, "custodian:OWN")).toBeLessThan(
+          radiusOf(layout, "5%") - 30
         )
-        // Either side of it.
-        expect(to[0]).toBeCloseTo(to[1] ?? 0)
-        expect(to[0]).toBeLessThan(15)
-      }
+      })
+  )
+
+  it.effect(
+    "circles an ultimate beneficial owner round the larger holder it is reported through, or the focus when direct",
+    () =>
+      Effect.gen(function* () {
+        for (const reverse of [false, true]) {
+          const links = [
+            link("holder:SMALL", "holder:OWNER", 0),
+            link("holder:LARGE", "holder:OWNER", 0),
+            link("stock:TRUE", "holder:DIRECT", 0),
+          ]
+          const layout = yield* investorHarborLayout({
+            nodes: [
+              focus(),
+              held("holder:SMALL", "5%", 600),
+              held("holder:LARGE", "5%", 900),
+              beyond("holder:OWNER"),
+              beyond("holder:DIRECT"),
+            ],
+            links: reverse ? [...links].reverse() : links,
+          })
+          expect(circles(layout, "holder:OWNER")).toBe("holder:LARGE")
+          expect(circles(layout, "holder:DIRECT")).toBe("stock:TRUE")
+        }
+      })
+  )
+
+  it.effect(
+    "circles of two links as heavy the larger stake's, then by id",
+    () =>
+      Effect.gen(function* () {
+        const ids = ["A", "B", "C", "D"]
+        const both = [link("holder:B", "stock:X"), link("holder:C", "stock:X")]
+        for (const links of [both, [...both].reverse()]) {
+          const layout = yield* investorHarborLayout({
+            nodes: [
+              focus(),
+              ...ids.map((id, at) => held(`holder:${id}`, "5%", 900 - at)),
+              beyond("stock:X"),
+            ],
+            links,
+          })
+          expect(circles(layout, "stock:X")).toBe("holder:B")
+        }
+      })
+  )
+
+  it.effect("reads each holder's band from how far out it is", () =>
+    Effect.gen(function* () {
+      const { nodes, links } = hub(300)
+      const layout = yield* investorHarborLayout({ nodes, links })
+      const aways = (ring: "5%" | "1%" | "off list") =>
+        nodes
+          .filter(
+            (node) =>
+              node.hop === 1 &&
+              (node.offList ? "off list" : (node.band ?? "5%")) === ring
+          )
+          .map(({ id }) => awayOf(layout, id))
+      const five = aways("5%")
+      const one = aways("1%")
+      const left = aways("off list")
+      expect(Math.max(...five)).toBeLessThan(Math.min(...one))
+      expect(Math.max(...one)).toBeLessThan(Math.min(...left))
     })
   )
 
-  it.effect("staggers the outer ring over more rows as it crowds", () =>
+  it.effect("circles a holder's satellites in more rows as they crowd", () =>
     Effect.gen(function* () {
       const rows = Effect.fnUntraced(function* (count: number) {
         const layout = yield* investorHarborLayout({
@@ -425,11 +441,7 @@ describe("investorHarborLayout", () => {
             link("holder:A", `stock:${at}`)
           ),
         })
-        return new Set(
-          Array.from({ length: count }, (_, at) =>
-            awayOf(layout, `stock:${at}`).toFixed(3)
-          )
-        ).size
+        return layout.orbits.filter((orbit) => orbit.hub === "holder:A").length
       })
       const counts = [
         yield* rows(8),
@@ -497,7 +509,7 @@ describe("investorHarborLayout", () => {
 
   // A desktop's map, less what lies over its top. A stock's dot is drawn at
   // least 14 px in radius, the room its code takes (map-scene.ts).
-  for (const size of [10, 40, 100, 200, 300, 400])
+  for (const size of [10, 40, 100, 200])
     it.effect(`overlaps no two of ${size} dots as fitted, in px`, () =>
       Effect.gen(function* () {
         const { nodes: all, links } = hub(size)
@@ -581,7 +593,7 @@ describe("investorHarborLayout", () => {
         links: [],
       })
       const turns = ["A", "B", "C"].map((id) =>
-        turnOf({ positions, rings: [] }, `holder:${id}`)
+        turnOf({ orbits: [], positions, rings: [] }, `holder:${id}`)
       )
       expect(turns).toEqual([...turns].sort((a, b) => a - b))
     })

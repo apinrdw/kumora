@@ -131,7 +131,7 @@ describe("tooltipText", () => {
           "6.52% held by THE BANK OF NEW YORK MELLON",
           "Up +0.28%",
         ])
-        // A stock of the outer ring: no holding of its own.
+        // A stock of the hop beyond: no holding of its own.
         expect(
           yield* tooltipText({
             ...stock,
@@ -246,6 +246,7 @@ describe("mapScene", () => {
   } satisfies MapGraph
   const layout = {
     rings: [],
+    orbits: [],
     positions: Object.fromEntries(
       graph.nodes.map(({ id }, at) => [id, { x: 40 * at, y: at }])
     ),
@@ -260,7 +261,7 @@ describe("mapScene", () => {
   })
   const sceneOf = (showOffList: boolean) => sceneFor(graph, layout, showOffList)
 
-  it.effect("hangs each node on what it fans out from, else on the focus", () =>
+  it.effect("hangs each node on what it circles, else on the focus", () =>
     Effect.gen(function* () {
       const hangs = (nodes: ReadonlyArray<{ id: string; hangs?: string }>) =>
         Object.fromEntries(nodes.map(({ id, hangs: on }) => [id, on]))
@@ -351,7 +352,7 @@ describe("mapScene", () => {
   )
 
   it.effect(
-    "hangs a node on what its hidden one hangs on, and the hidden the same",
+    "hangs a node on what it circles, past a node of the hop beyond, shown or hidden",
     () =>
       Effect.gen(function* () {
         // YP's holder, of the hop beyond PERINTIS.
@@ -375,12 +376,13 @@ describe("mapScene", () => {
         }
         const on = {
           rings: [],
+          orbits: [],
           positions: { ...layout.positions, [far.id]: { x: 7, y: 8 } },
         }
         const all = yield* mapScene(of, on, of)
         expect(all.hidden).toEqual([])
         expect(all.nodes.find(({ id }) => id === custodian.id)?.hangs).toBe(
-          far.id
+          "holder:PERINTIS"
         )
         const shown = {
           nodes: of.nodes.filter((node) => node !== far),
@@ -421,9 +423,9 @@ describe("mapScene", () => {
       Effect.gen(function* () {
         const { links } = yield* sceneOf(true)
         expect(links.map(({ id, dashed }) => [id, dashed])).toEqual([
-          ["left", true],
-          // YP hangs on PERINTIS, by its heavier link.
+          // YP circles PERINTIS, by its heavier link.
           ["also", true],
+          ["left", true],
           ["through", true],
           ["held", false],
           ["kept", false],
@@ -436,6 +438,112 @@ describe("mapScene", () => {
         expect(of("held")).toBeGreaterThan(of("left"))
       })
   )
+
+  it.effect(
+    "draws each orbit round its hub while a satellite of it is shown, the focus's round the centre",
+    () =>
+      Effect.gen(function* () {
+        const owner: MapNode = {
+          ...custodian,
+          id: "holder:OWNER",
+          kind: "holder",
+          hop: 2,
+          inside: undefined,
+        }
+        const of: MapGraph = {
+          ...graph,
+          nodes: [...graph.nodes, owner],
+          links: [...graph.links, link("owns", owner.id, "owner")],
+        }
+        const on: Layout = {
+          ...layout,
+          positions: { ...layout.positions, [owner.id]: { x: 0, y: 70 } },
+          orbits: [
+            { hub: "stock:BSDE", radius: 70 },
+            { hub: "holder:PERINTIS", radius: 60 },
+            { hub: "holder:PERINTIS", radius: 90 },
+            { hub: "holder:ONE", radius: 60 },
+          ],
+        }
+        const orbits = (scene: Scene) =>
+          scene.rings
+            .filter(({ orbit }) => orbit)
+            .map(({ id, y, around }) => [id, y, around])
+        // YP circles PERINTIS by its heavier link, and nothing circles ONE.
+        expect(orbits(yield* mapScene(of, on, of))).toEqual([
+          ["orbit stock:BSDE 0", -70, undefined],
+          ["orbit holder:PERINTIS 0", -60, "holder:PERINTIS"],
+          ["orbit holder:PERINTIS 1", -90, "holder:PERINTIS"],
+        ])
+        const unshown = {
+          nodes: of.nodes.filter(({ id }) => id !== "custodian:YP"),
+          links: of.links,
+        }
+        expect(orbits(yield* mapScene(of, on, unshown))).toEqual([
+          ["orbit stock:BSDE 0", -70, undefined],
+        ])
+      })
+  )
+
+  it.effect(
+    "counts the focus's own that share a satellite, and names them in its tooltip",
+    () =>
+      Effect.gen(function* () {
+        const far: MapNode = {
+          ...stock,
+          id: "stock:TLKM",
+          name: "TLKM",
+          label: "TLKM",
+          inside: "TLKM",
+          hop: 2,
+          focus: false,
+          issuerName: undefined,
+        }
+        const of: MapGraph = {
+          ...graph,
+          nodes: [...graph.nodes, far],
+          links: [
+            ...graph.links,
+            link("a", far.id, "holding", "holder:PERINTIS"),
+            link("b", far.id, "holding", "holder:ONE"),
+          ],
+        }
+        const on: Layout = {
+          ...layout,
+          positions: { ...layout.positions, [far.id]: { x: 5, y: 5 } },
+        }
+        const scene = yield* mapScene(of, on, of)
+        const nodeOf = (id: string) =>
+          scene.nodes.find((node) => node.id === id)
+        expect(nodeOf(far.id)?.shares).toBe(2)
+        expect(nodeOf(far.id)?.label).toBe("TLKM")
+        expect(nodeOf(far.id)?.text.split("\n").at(-1)).toBe(
+          "Held here by PT PERINTIS TRINITI PROPERTI TBK, PT PERINTIS TRINITI PROPERTI TBK"
+        )
+        expect(nodeOf("custodian:YP")?.shares).toBe(2)
+        expect(nodeOf("custodian:YP")?.text.split("\n").at(-1)).toBe(
+          "Holds for PT PERINTIS TRINITI PROPERTI TBK, PT PERINTIS TRINITI PROPERTI TBK"
+        )
+        expect(nodeOf("custodian:CITI")?.shares).toBeUndefined()
+        const alone = yield* mapScene(of, on, {
+          nodes: of.nodes.filter(({ id }) => id !== "holder:ONE"),
+          links: of.links,
+        })
+        expect(
+          alone.nodes.find(({ id }) => id === far.id)?.shares
+        ).toBeUndefined()
+      })
+  )
+
+  it("draws an owner's dotted link wider than a dashed one, whatever the zoom", () => {
+    const dashed = { width: 9, dashed: true }
+    expect(linkWidth({ ...dashed, owner: true }, 0.1)).toBeGreaterThan(
+      linkWidth(dashed, 0.1)
+    )
+    expect(linkWidth({ ...dashed, owner: true }, 10)).toBe(
+      linkWidth({ ...dashed, owner: true }, 0.1)
+    )
+  })
 
   // Beside the focus and its first hop, as many of the hop beyond as make up
   // `count` drawn.
@@ -456,6 +564,7 @@ describe("mapScene", () => {
       { ...graph, nodes },
       {
         rings: [],
+        orbits: [],
         positions: Object.fromEntries(
           nodes.map(({ id }, at) => [id, { x: at, y: 0 }])
         ),
@@ -495,7 +604,11 @@ describe("mapScene", () => {
         expect(hidden.links.map(({ id }) => id)).not.toContain("left")
         const partial = yield* sceneFor(
           graph,
-          { rings: [], positions: { "stock:BSDE": { x: 0, y: 0 } } },
+          {
+            rings: [],
+            orbits: [],
+            positions: { "stock:BSDE": { x: 0, y: 0 } },
+          },
           true
         )
         expect(partial.nodes.map(({ id }) => id)).toEqual(["stock:BSDE"])
