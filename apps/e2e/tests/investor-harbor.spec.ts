@@ -296,7 +296,7 @@ test.describe.serial("Investor Harbor", () => {
       })
     const sizeOf = (locator: Locator) =>
       locator.evaluate((el) => getComputedStyle(el).fontSize)
-    const row = band(page, "5% and above").first()
+    const row = panel.getByRole("listitem").first()
 
     await page.setViewportSize({ width: 1280, height: 800 })
     await page.goto(`${INVESTOR_HARBOR}?stock=FLMC`)
