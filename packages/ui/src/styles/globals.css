@@ -130,6 +130,9 @@
   body {
     @apply bg-background text-foreground;
   }
+  a {
+    cursor: default;
+  }
   button:not(:disabled),
   [role="button"]:not(:disabled) {
     cursor: pointer;
