@@ -14,6 +14,7 @@ Every reader of a kind's periods now takes them from one definition, the windows
   | The day and month drawn as of (the map's read and a custodian's spellings)            | 1                                | One row.                                                                                |
   | The as-of picker's days                                                               | `DAY_ROWS`                       | The newest that fit, over 30 years of trading days; an older day still draws, unlisted. |
   | The landing view's stocks most held                                                   | `MOST_HELD`                      | `LIMIT`.                                                                                |
+  | The landing view's Day's holder moves                                                 | `2 × DAY_ROWS`                   | One day's stored lines: its blocks that moved, the day before's that left, `LIMIT`.     |
   | A custodian focus's spellings of the day                                              | `DAY_ROWS`                       | The day's distinct custodian names, at most its accounts.                               |
   | The day's blocks of the stocks in view                                                | `DAY_ROWS`                       | One day.                                                                                |
   | The day's securities accounts of the stocks in view                                   | `DAY_ROWS`                       | One day.                                                                                |
@@ -85,6 +86,7 @@ Sites:
 - `apps/dashboard/src/server/holdings/investor-harbor.ts`
 - `apps/dashboard/src/server/holdings/investor-harbor-closes.ts`
 - `apps/dashboard/src/server/holdings/investor-harbor-custodians.ts`
+- `apps/dashboard/src/server/holdings/investor-harbor-day-moves.ts`
 - `apps/dashboard/src/server/holdings/investor-harbor-off-list.ts`
 - `apps/dashboard/src/server/holdings/investor-harbor-owners.ts`
 - `apps/dashboard/src/server/holdings/investor-harbor-person.ts`
