@@ -173,12 +173,14 @@ beforeEach(() => {
 })
 afterEach(async () => {
   onRefocus.mockClear()
+  onSelect.mockClear()
   await act(async () => root.unmount())
   host.remove()
   releaseFrames()
 })
 
 const onRefocus = vi.fn<(refocus: Refocus) => void>()
+const onSelect = vi.fn<(id: string | undefined) => void>()
 const onHide = vi.fn<(filter: Filter, hide: boolean) => void>()
 
 const NONE: ReadonlySet<Filter> = new Set()
@@ -217,7 +219,27 @@ const renderHiding = (
           hidden={hidden}
           onHide={onHide}
           onRefocus={onRefocus}
+          onSelect={onSelect}
           searched={searched}
+          onClearSearched={() => undefined}
+        />
+      )
+    )
+  )
+
+// Rendered again with `selected` the node selected.
+const renderSelected = (selected: string | undefined) =>
+  act(async () =>
+    root.render(
+      focus && (
+        <InvestorHarborGraph
+          focus={focus}
+          hidden={NONE}
+          onHide={onHide}
+          onRefocus={onRefocus}
+          onSelect={onSelect}
+          selected={selected}
+          searched={undefined}
           onClearSearched={() => undefined}
         />
       )
@@ -513,7 +535,7 @@ const shownTexts = (kind: "code" | "label") =>
     .map((el) => el.dataset[kind])
 // A pointer or click at (x, y) in the frame, which is at the page's origin.
 const at = (
-  type: "pointermove" | "click",
+  type: "pointermove" | "click" | "dblclick",
   { x, y }: { x: number; y: number }
 ) =>
   act(async () => {
@@ -521,7 +543,7 @@ const at = (
     host
       .querySelector('svg[role="group"]')
       ?.dispatchEvent(
-        type === "click"
+        type !== "pointermove"
           ? new MouseEvent(type, init)
           : new PointerEvent(type, { ...init, pointerType: "mouse" })
       )
@@ -818,13 +840,32 @@ describe("InvestorHarborGraph under the mouse", () => {
     expect(ring()?.getAttribute("display")).toBe("none")
   })
 
-  test("refocuses on a node clicked, and not on the focus or empty space", async () => {
+  test("selects a node clicked, and none on the focus or empty space", async () => {
     await render(true)
+    await at("click", onScreen(nodeOf(BSDE)))
     await at("click", onScreen(nodeOf(DJONI)))
     await at("click", { x: 1, y: 1 })
+    expect(onSelect.mock.calls).toEqual([[BSDE], [undefined], [undefined]])
     expect(onRefocus).not.toHaveBeenCalled()
-    await at("click", onScreen(nodeOf(BSDE)))
+  })
+
+  test("refocuses on a node double-clicked, and not on the focus or empty space", async () => {
+    await render(true)
+    await at("dblclick", onScreen(nodeOf(DJONI)))
+    await at("dblclick", { x: 1, y: 1 })
+    expect(onRefocus).not.toHaveBeenCalled()
+    await at("dblclick", onScreen(nodeOf(BSDE)))
     expect(onRefocus.mock.calls).toEqual([[{ stock: "BSDE" }]])
+  })
+
+  test("rings the node selected outside its hover's ring, and names it current", async () => {
+    await renderSelected(BSDE)
+    const selection = host.querySelector("[data-selection]")
+    expect(selection?.hasAttribute("display")).toBe(false)
+    expect(nodeOf(BSDE).getAttribute("aria-current")).toBe("true")
+    await renderSelected(undefined)
+    expect(selection?.getAttribute("display")).toBe("none")
+    expect(nodeOf(BSDE).hasAttribute("aria-current")).toBe(false)
   })
 
   test("labels the node a search picked, whatever it prints", async () => {
@@ -897,11 +938,12 @@ describe("InvestorHarborGraph under a finger", () => {
     expect(tooltip()).toContain("DJONI")
   })
 
-  test("refocuses on a tap on a node that can be, and shows no tooltip", async () => {
+  test("selects a node tapped, and shows its tooltip, which no hover can", async () => {
     await render(true)
     await tap(onScreen(nodeOf(BSDE)))
-    expect(onRefocus.mock.calls).toEqual([[{ stock: "BSDE" }]])
-    expect(tooltip()).toBeUndefined()
+    expect(onSelect.mock.calls).toEqual([[BSDE]])
+    expect(onRefocus).not.toHaveBeenCalled()
+    expect(tooltip()).toContain("BSDE")
   })
 })
 
@@ -972,9 +1014,11 @@ describe("InvestorHarborGraph's custodians", () => {
   test("take no click", async () => {
     await render(true, through)
     await at("click", onScreen(nodeOf(YP)))
+    await at("dblclick", onScreen(nodeOf(YP)))
+    expect(onSelect).not.toHaveBeenCalled()
     expect(onRefocus).not.toHaveBeenCalled()
     await at("click", onScreen(nodeOf("holder:DJONI")))
-    expect(onRefocus.mock.calls).toEqual([[{ holder: "DJONI" }]])
+    expect(onSelect.mock.calls).toEqual([["holder:DJONI"]])
   })
 
   test("take the focus and show their tooltip, but no Enter", async () => {
@@ -984,6 +1028,7 @@ describe("InvestorHarborGraph's custodians", () => {
     expect(focusedNode()).toBe(YP)
     expect(tooltip()).toContain("MIRAE · YP")
     await key("Enter")
+    expect(onSelect).not.toHaveBeenCalled()
     expect(onRefocus).not.toHaveBeenCalled()
   })
 
@@ -1135,18 +1180,16 @@ describe("InvestorHarborGraph's keyboard", () => {
     expect(tooltip()).toBeUndefined()
   })
 
-  test("refocuses on the node focused with Enter or Space, and not on the focus", async () => {
+  test("selects the node focused with Enter or Space, and none on the focus", async () => {
     await render(true)
     await tabIn()
     await key("Enter")
-    expect(onRefocus).not.toHaveBeenCalled()
+    expect(onSelect.mock.calls).toEqual([[undefined]])
     await key("ArrowRight")
     await key("Enter")
     await key(" ")
-    expect(onRefocus.mock.calls).toEqual([
-      [{ stock: "BSDE" }],
-      [{ stock: "BSDE" }],
-    ])
+    expect(onSelect.mock.calls).toEqual([[undefined], [BSDE], [BSDE]])
+    expect(onRefocus).not.toHaveBeenCalled()
   })
 
   test("reveals the node focused, and zooms and fits from it", async () => {
@@ -1462,6 +1505,8 @@ describe("InvestorHarborGraph's morph", () => {
     await key("Enter")
     await key(" ")
     await at("click", onScreen(nodeOf(TRUE)))
+    await at("dblclick", onScreen(nodeOf(TRUE)))
+    expect(onSelect).not.toHaveBeenCalled()
     expect(onRefocus).not.toHaveBeenCalled()
     // It can still be moved round.
     await press("Zoom in")
@@ -1477,6 +1522,8 @@ describe("InvestorHarborGraph's morph", () => {
     ).toBe(false)
     await pass(1_000)
     await at("click", onScreen(nodeOf(ANI)))
+    expect(onSelect.mock.calls).toEqual([[ANI]])
+    await at("dblclick", onScreen(nodeOf(ANI)))
     expect(onRefocus.mock.calls).toEqual([[{ holder: "ANI" }]])
   })
 
@@ -1894,7 +1941,7 @@ describe("InvestorHarborGraph's morph", () => {
       await tabIn()
       await key("ArrowRight")
       await key("Enter")
-      expect(onRefocus.mock.calls).toEqual([[{ stock: "BSDE" }]])
+      expect(onSelect.mock.calls).toEqual([[BSDE]])
       await refocus()
       expect(focusedNode()).toBe(BSDE)
       expect(tooltip()).toContain("2.00% held by DJONI")
@@ -2100,10 +2147,11 @@ describe("InvestorHarborGraph's dragged nodes", () => {
     ring: host.querySelector("[data-ring]")?.getAttribute("display") ?? "shown",
   })
 
-  test("follow the pointer, stay where dropped, and refocus nothing", async () => {
+  test("follow the pointer, stay where dropped, and select nothing", async () => {
     const view = drawn()
     await isAt(ANI, await drag(ANI, 60, 40))
     expect(drawn()).toEqual(view)
+    expect(onSelect).not.toHaveBeenCalled()
     expect(onRefocus).not.toHaveBeenCalled()
     for (const id of [BSDE, DJONI, TLKM, LEFT])
       expect(placeOf(id)).toEqual(home(id))
@@ -2145,7 +2193,7 @@ describe("InvestorHarborGraph's dragged nodes", () => {
     )
     await drag(ANI, -100, -100)
     await at("click", onScreen(nodeOf(ANI)))
-    expect(onRefocus.mock.calls).toEqual([[{ holder: "ANI" }]])
+    expect(onSelect.mock.calls).toEqual([[ANI]])
   })
 
   test("are where the arrows go and what a focus reveals", async () => {
@@ -2196,14 +2244,14 @@ describe("InvestorHarborGraph's dragged nodes", () => {
     expect(placeOf(ANI)).toEqual(home(ANI))
   })
 
-  test("go nowhere within the click slop, which refocuses", async () => {
+  test("go nowhere within the click slop, which selects", async () => {
     const { x, y } = onScreen(nodeOf(ANI))
     await pointer("pointerdown", { x, y })
     await pointer("pointermove", { x: x + 2, y: y + 2 })
     await pointer("pointerup", { x: x + 2, y: y + 2 })
     await at("click", { x: x + 2, y: y + 2 })
     expect(placeOf(ANI)).toEqual(home(ANI))
-    expect(onRefocus.mock.calls).toEqual([[{ holder: "ANI" }]])
+    expect(onSelect.mock.calls).toEqual([[ANI]])
   })
 
   test("stay under the pointer through a wheel, a key's zoom and a resize", async () => {
@@ -2273,7 +2321,7 @@ describe("InvestorHarborGraph's dragged nodes", () => {
       await isAt(ANI, to)
       // No drag's click to swallow.
       await at("click", to)
-      expect(onRefocus.mock.calls).toEqual([[{ holder: "ANI" }]])
+      expect(onSelect.mock.calls).toEqual([[ANI]])
     }
   )
 

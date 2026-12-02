@@ -65,6 +65,33 @@ describe("emphasisOf", () => {
       })
   )
 
+  it.effect(
+    "follows a selected node until one is hovered, rings it, and never lowers it",
+    () =>
+      Effect.gen(function* () {
+        const chosen = yield* emphasisOf(scene, {
+          active: null,
+          searched: undefined,
+          selected: "far",
+        })
+        expect(Object.fromEntries(chosen.nodes)).toEqual({
+          far: 1,
+          one: -1,
+          centre: -1,
+        })
+        expect(Object.fromEntries(chosen.selected)).toEqual({ far: 1 })
+        expect(chosen.active).toEqual(REST.active)
+        const over = yield* emphasisOf(scene, {
+          active: "one",
+          searched: undefined,
+          selected: "far",
+        })
+        expect(over.nodes.get("one")).toBe(1)
+        expect(over.nodes.has("far")).toBe(false)
+        expect(Object.fromEntries(over.selected)).toEqual({ far: 1 })
+      })
+  )
+
   it.effect("is at rest with no node, and with one the map doesn't draw", () =>
     Effect.gen(function* () {
       expect(yield* at(null)).toEqual(REST)

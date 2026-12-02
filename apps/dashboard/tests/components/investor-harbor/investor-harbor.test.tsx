@@ -155,7 +155,7 @@ test("InvestorHarborPage lists custodians without a link", async () => {
     />
   ))
   expect(html).toContain("MIRAE")
-  expect(html).toContain("holder=DJONI")
+  expect(html).toContain(">DJONI</button>")
   expect(html).not.toContain("custodian=")
 })
 
