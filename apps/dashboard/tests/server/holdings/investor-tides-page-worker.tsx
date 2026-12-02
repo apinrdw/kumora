@@ -66,7 +66,12 @@ const read: InvestorTidesRead = {
       ),
     }
   }),
-  rail: [{ period: PERIOD, counts }],
+  // Every stock with a close, so each has a tide and a tile.
+  closes: Array.from({ length: 50 }, (_, at) => ({
+    code: StockCode.make(`S${String(at).padStart(3, "0")}`),
+    close: 1_000 + at,
+  })),
+  strip: [{ period: PERIOD, counts, tide: { in: 1e12, out: -1e12 } }],
 }
 
 function Page() {
@@ -76,8 +81,12 @@ function Page() {
       <InvestorTidesPage
         kind={kind}
         moves={moves}
+        direction="all"
         filter="all"
         search=""
+        stock={undefined}
+        onDirection={() => {}}
+        onStock={() => {}}
         onFilter={() => {}}
         onSearch={() => {}}
         onPeriod={() => {}}
@@ -99,10 +108,10 @@ Effect.runFork(
       <RouterProvider router={router} />,
       {
         moved: /(\d+ holders above \d% moved)/,
-        crossed: /Entered or left the list · (?:<!-- -->)?(\d+)/,
+        crossed: /(\d+ in · \d+ out)/,
       }
     )
-    return `${found.get("moved") ?? "none"}, ${found.get("crossed") ?? 0} entered or left; ${rows} rows`
+    return `${found.get("moved") ?? "none"}, crossings ${found.get("crossed") ?? "none"}; ${rows} rows`
   }).pipe(
     Effect.catchCause((cause) => Effect.succeed(String(cause))),
     Effect.tap((message) => Effect.sync(() => parentPort?.postMessage(message)))

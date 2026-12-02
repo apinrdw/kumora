@@ -109,7 +109,9 @@ const movesOf = Effect.fnUntraced(function* (
     yield* investorTidesRead({
       kind: "monthly",
       month: Month.make(month),
-    }).pipe(Effect.provide(holdings.layer))
+    }).pipe(
+      Effect.provide(Layer.merge(holdings.layer, memoryBrokerTotalsDb().layer))
+    )
   )
   assert.isDefined(moves)
   return moves.lines
