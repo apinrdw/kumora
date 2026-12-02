@@ -21,6 +21,7 @@ import {
   type MapCustodian,
   type MapGraph,
   type ShownMove,
+  shownChangeOf,
   shownMoveOf,
   type Stocks,
   valueOf,
@@ -34,6 +35,9 @@ import { reportedOf, type ReportedStock } from "./investor-harbor-reported"
 // holder focus's stock.
 export interface MapHolder extends InvestorHarborLink {
   readonly shownMove: ShownMove
+  // The move its figures show beside its chip (`shownChangeOf`): never the
+  // stored `move` of a crossing.
+  readonly shownChange: InvestorHarborLink["move"]
   // Its stock's, as the report prints it.
   readonly issuerName: string | undefined
 }
@@ -45,7 +49,7 @@ export interface BandHolder extends MapHolder {
   readonly stocks: number | undefined
   // In rupiah; undefined when its stock has no close (`valueOf`).
   readonly value: number | undefined
-  // Its holder move's shares at the same close, signed; undefined with no
+  // Its shown change's shares at the same close, signed; undefined with no
   // share change or no close.
   readonly moveValue: number | undefined
 }
@@ -183,6 +187,7 @@ const shownOf = Effect.fnUntraced(function* (
   return {
     ...link,
     shownMove: yield* shownMoveOf(link),
+    shownChange: yield* shownChangeOf(link),
     issuerName: issuers.get(link.code),
   } satisfies MapHolder as MapHolder
 })
@@ -209,17 +214,16 @@ export const valuedOf = Effect.fnUntraced(function* (
   { issuers, closes }: Stocks,
   stocks: number | undefined
 ) {
+  const shown = yield* shownOf(link, issuers)
+  const shareChange = shown.shownChange?.shareChange
   return {
-    ...(yield* shownOf(link, issuers)),
+    ...shown,
     stocks,
     value: yield* valueOf(link, closes),
     moveValue:
-      link.move?.shareChange === undefined
+      shareChange === undefined
         ? undefined
-        : yield* valueOf(
-            { code: link.code, shares: link.move.shareChange },
-            closes
-          ),
+        : yield* valueOf({ code: link.code, shares: shareChange }, closes),
   } satisfies BandHolder as BandHolder
 })
 

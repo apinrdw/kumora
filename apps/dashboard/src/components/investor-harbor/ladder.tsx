@@ -325,7 +325,7 @@ function Rung({
   )
   const points = usePoints(id)
   const node = nodes.get(id)
-  const move = holder.crossing === undefined ? holder.move : undefined
+  const move = holder.shownChange
   const absent = Effect.runSync(absentText(holder, day))
   const value = Effect.runSync(valueText(holder))
   const details = Effect.runSync(

@@ -13,11 +13,11 @@ import {
   percentOf,
 } from "@/components/stocks/holder-cells"
 import { directionTone, rupiah } from "@/lib/format"
-import type { HolderMove } from "@/lib/investor-harbor"
+import type { HolderMove, MapHolder } from "@/lib/investor-harbor"
 import type { InvestorHarborLink } from "@/server/holdings/investor-harbor-schema"
 
 import { periodLabel } from "./ladder"
-import { ShownMoveChip } from "./move-chip"
+import { crossingText, ShownMoveChip } from "./move-chip"
 import { usePoints } from "./pointing"
 import { SelectButton } from "./select-button"
 
@@ -52,25 +52,24 @@ export function ValueChange({
   )
 }
 
-// A holding's move in figures, " · " apart: its % change and lots, and
-// where given its change in value and its stake now.
+// A holding's move in figures, " · " apart, of the comparison its chip is:
+// a crossing's other side of 5%, as its rung says it, else its % change and
+// lots; and where given its change in value and its stake now.
 export function MoveFigures({
-  move,
+  holding,
   valueChange,
   now,
 }: {
-  move:
-    | {
-        readonly percentageChange: number | undefined
-        readonly shareChange: number | undefined
-      }
-    | undefined
+  holding: Pick<MapHolder, "crossing" | "shownChange">
   valueChange?: number | undefined
   // % × 100.
   now?: number
 }) {
+  const crossed = Effect.runSync(crossingText(holding))
+  const move = holding.shownChange
   const percent = move?.percentageChange
   const parts = [
+    crossed !== undefined && <span key="crossed">{crossed}</span>,
     percent !== undefined && <Delta key="%" value={percent / 100} />,
     move?.shareChange !== undefined && (
       <span key="lots">
@@ -149,7 +148,7 @@ function MoveLine({ move }: { move: HolderMove }) {
     )
   }
   const { holding } = move
-  return <MoveFigures move={holding.move} now={holding.percentageHundredths} />
+  return <MoveFigures holding={holding} now={holding.percentageHundredths} />
 }
 
 function MoveRow({
@@ -190,7 +189,7 @@ function MoveRow({
       <span className="num text-right text-[12px] whitespace-nowrap">
         <ValueChange
           value={holding?.moveValue}
-          beside={holding?.move?.percentageChange !== undefined}
+          beside={holding?.shownChange?.percentageChange !== undefined}
         />
       </span>
       <span

@@ -103,8 +103,8 @@ function Actions({
   )
 }
 
-// The holder move's chip and what it changed: its % and lots, and the
-// change's value at the close.
+// The holder move's chip and what it changed (`MoveFigures`): a crossing's
+// other side of 5%, else its % and lots, and the change's value at the close.
 function Moved({ details }: { details: NodeDetails }) {
   const { holding, left } = details
   if (left !== undefined)
@@ -120,7 +120,7 @@ function Moved({ details }: { details: NodeDetails }) {
     <span className="flex flex-wrap items-baseline gap-x-2 text-[13px] font-medium">
       <ShownMoveChip move={holding.shownMove} />
       <span className="num text-muted-foreground">
-        <MoveFigures move={holding.move} valueChange={holding.moveValue} />
+        <MoveFigures holding={holding} valueChange={holding.moveValue} />
       </span>
     </span>
   )

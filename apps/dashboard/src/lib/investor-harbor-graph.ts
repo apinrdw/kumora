@@ -238,6 +238,15 @@ export const shownMoveOf = (link: InvestorHarborLink) =>
     link.crossing?.kind ?? link.move?.kind ?? "unchanged"
   )
 
+// The move whose figures a holding shows beside its chip, so both are of one
+// comparison: none for a crossing of 5%, which is across the bands' periods,
+// while the stored move's change is the day's or the month's alone.
+export const shownChangeOf = ({
+  crossing,
+  move,
+}: Pick<InvestorHarborLink, "crossing" | "move">) =>
+  Effect.succeed(crossing === undefined ? move : undefined)
+
 // A holding's value in rupiah: its shares at its stock's close of the as-of
 // day; undefined when it has none.
 // Decision: a stake is valued at the as-of day's close, and no other
@@ -351,12 +360,9 @@ const heldNode = Effect.fnUntraced(function* (
     stakeHundredths: link.percentageHundredths,
     shares: link.shares,
     value: yield* valueOf(link, closes),
-    // A crossing is across the bands' periods: the stored move's change,
-    // the day's or the month's alone, is not its.
     move: {
       kind: yield* shownMoveOf(link),
-      percentageChange:
-        link.crossing === undefined ? link.move?.percentageChange : undefined,
+      percentageChange: (yield* shownChangeOf(link))?.percentageChange,
     },
   } satisfies MapNode as MapNode
 })
