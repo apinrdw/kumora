@@ -380,7 +380,7 @@ describe("investorHarborView", () => {
     () =>
       Effect.gen(function* () {
         // At 4.50% at month-end and 6.95% now, down 0.77% today: the
-        // tooltip says Up into 5%, never Up into 5% −0.77%.
+        // tooltip says Up into 5%, never Up into 5% ▼ 0.77%.
         const view = yield* investorHarborView(
           read([
             {

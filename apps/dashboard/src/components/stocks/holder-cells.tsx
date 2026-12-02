@@ -13,7 +13,7 @@ import { type MoveKind, TREND_PERIODS } from "@/domain/holdings"
 import type { Transfer } from "@/lib/daily-holders"
 import type { InvestorHarborSearch } from "@/lib/investor-harbor-search"
 import type { Move, TrendCell } from "@/lib/holder-identity"
-import { lotsOfShares, MINUS, plain } from "@/lib/format"
+import { changeMark, lotsOfShares, MINUS, plain } from "@/lib/format"
 
 /** 4110 → `41.10%` */
 export const percentOf = (hundredths: number) =>
@@ -21,11 +21,12 @@ export const percentOf = (hundredths: number) =>
 
 const signOf = (n: number) => Effect.succeed(n > 0 ? "+" : n < 0 ? MINUS : "±")
 
-/** 10 → `+0.10%`, 0 → `±0.00%` */
+/** 10 → `▲ 0.10%`, −10 → `▼ 0.10%`, 0 → `±0.00%` */
 export const percentChangeText = Effect.fnUntraced(function* (
   hundredths: number
 ) {
-  return `${yield* signOf(hundredths)}${yield* percentOf(Math.abs(hundredths))}`
+  const mark = hundredths === 0 ? "±" : yield* changeMark(hundredths)
+  return `${mark}${yield* percentOf(Math.abs(hundredths))}`
 })
 
 /** 10,000,000 shares → `+100,000` lots */

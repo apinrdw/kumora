@@ -314,7 +314,7 @@ The freshness pill beside every live-looking value: 22px, fully rounded, Raised 
 
 ### Provenance Line and Delta (signature)
 
-`KSourceLine` sets the "source · per 14.45 WIB" line in 12px muted text under any live value. `Delta` renders a signed change as an arrow, sign and color plus a screen-reader word, and "—" for no value.
+`KSourceLine` sets the "source · per 14.45 WIB" line in 12px muted text under any live value. `Delta` renders a signed change as a ▲ (up) or ▼ (down) before the unsigned figure, in Up green or Down red, plus a screen-reader word, and "—" for no value. Every percentage change on every page is marked this way, never with + or −: `pct` and the holder tables' `percentChangeText` write "▲ 1.35%" and "▼ 0.32%". A flat change has no triangle. Amounts (lots, rupiah, price points) keep their sign.
 
 ### Data Table
 
@@ -369,7 +369,7 @@ The freshness pill beside every live-looking value: 22px, fully rounded, Raised 
 - **Do** put `num` on every changing figure and right-align numeric table columns.
 - **Do** show freshness (`KStatusPill`) and provenance (`KSourceLine`) beside every live-looking value, and render a missing value as "—".
 - **Do** keep depth tonal: Surface cards with a 1px border on the Canvas.
-- **Do** pair every semantic color with a non-color cue: an arrow on a delta, `[F]`/`[D]` on a broker code, an icon on a badge.
+- **Do** pair every semantic color with a non-color cue: a ▲ or ▼ on a percentage change, `[F]`/`[D]` on a broker code, an icon on a badge.
 - **Do** use the 2px Teal focus outline (`kFocus`) on every interactive element.
 
 ### Don't:

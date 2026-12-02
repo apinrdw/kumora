@@ -56,7 +56,7 @@ describe("tooltipText", () => {
         "PT PERINTIS TRINITI PROPERTI TBK",
         "12.34% of TRUE · —",
         "Local · Corporate",
-        "Down −0.77%",
+        "Down ▼ 0.77%",
       ])
     })
   )
@@ -131,7 +131,7 @@ describe("tooltipText", () => {
         expect((yield* tooltipText(stock)).split("\n")).toEqual([
           "TLKM · TELKOM INDONESIA (PERSERO) Tbk",
           "6.52% held by THE BANK OF NEW YORK MELLON · —",
-          "Up +0.28%",
+          "Up ▲ 0.28%",
         ])
         // A stock of the hop beyond: no holding of its own.
         expect(

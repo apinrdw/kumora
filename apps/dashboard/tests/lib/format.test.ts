@@ -37,10 +37,10 @@ describe("en-US number formatting", () => {
     })
   )
 
-  it.effect("pct always shows two decimals and a typographic minus", () =>
+  it.effect("pct always shows two decimals after a ▲ or ▼", () =>
     Effect.gen(function* () {
-      expect(yield* pct(1.35)).toBe("+1.35%")
-      expect(yield* pct(-1.35)).toBe(`${MINUS}1.35%`)
+      expect(yield* pct(1.35)).toBe("▲ 1.35%")
+      expect(yield* pct(-1.35)).toBe("▼ 1.35%")
       expect(yield* pct(0)).toBe("0.00%")
     })
   )

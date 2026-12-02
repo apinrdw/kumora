@@ -139,7 +139,7 @@ test("the day strip opens a recorded day at its close, it replays, and Today · 
   await untilRecorded(page, day, code, 5)
 
   const strip = page.getByRole("navigation", { name: "Trading days" })
-  await strip.getByRole("link", { name: /IHSG \+0\.50%/ }).click()
+  await strip.getByRole("link", { name: /IHSG ▲ 0\.50%/ }).click()
   await expect(page).toHaveURL(new RegExp(`[?&]day=${day}(&|$)`))
   await expect(conditions).toContainText("RECORDED")
   await expect(conditions).toContainText("at the close")

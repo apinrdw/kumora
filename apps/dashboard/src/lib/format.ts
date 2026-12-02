@@ -81,11 +81,16 @@ export const idr = (n: number) =>
 export const plain = (n: number, digits: 0 | 1 | 2 = 0) =>
   Effect.sync(() => (digits === 2 ? nf2 : digits === 1 ? nf1 : nfInt).format(n))
 
-/** +1.35% */
+// A percentage change is marked ▲ or ▼, never + or −, on every page (DESIGN.md,
+// "Delta").
+export const changeMark = (n: number) =>
+  Effect.sync(() => (n > 0 ? "▲ " : n < 0 ? "▼ " : ""))
+
+/** 1.35 → `▲ 1.35%`, −1.35 → `▼ 1.35%`, 0 → `0.00%` */
 export const pct = (n: number) =>
   n === 0
     ? Effect.succeed("0.00%")
-    : Effect.map(sign(n), (s) => s + nf2.format(Math.abs(n)) + "%")
+    : Effect.map(changeMark(n), (mark) => mark + nf2.format(Math.abs(n)) + "%")
 
 /** A price: 9,275 for a stock, 7,243.18 for an index, whose prices are fractional. */
 export const price = (n: number) => plain(n, Number.isInteger(n) ? 0 : 2)

@@ -199,13 +199,13 @@ test("the map draws the market's trades, keeps its view in the URL, and a click 
   ).toBeFocused()
 
   // Hovering shows its figures: Rp2.00 T of value, half of it bought over the
-  // sold, so a delta of +50.00%.
+  // sold, so a delta of ▲ 50.00%.
   stopMarket()
   const centre = await settledAt(bubbleOf(page, code))
   await page.mouse.move(centre.x, centre.y)
   const tip = tipOf(page, code)
   await expect(tip).toContainText("Rp2.00 T")
-  await expect(tip).toContainText("+50.00%")
+  await expect(tip).toContainText("▲ 50.00%")
 
   // Ctrl and the middle button open it in a new tab.
   for (const press of [

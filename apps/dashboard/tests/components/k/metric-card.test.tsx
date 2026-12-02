@@ -55,7 +55,7 @@ describe("KMetricCard", () => {
 
   test("shows the change with its period, using the pre-formatted text when given", () => {
     const html = render({ change: -2.5, period: "1H" })
-    expect(html).toContain("−2.50%")
+    expect(html).toMatch(/>▼<\/span>2\.50%/)
     expect(html).toContain("turun")
     expect(html).toContain(">1H</span>")
 
