@@ -56,7 +56,7 @@ export function FixLink({ to, children }: { to: string; children: ReactNode }) {
   return (
     <Button
       render={<a href={`#${to}`}>{children}</a>}
-      className="h-auto justify-self-start border-0 bg-transparent p-0 underline underline-offset-4"
+      className="h-auto justify-self-start border-0 bg-transparent p-0"
     />
   )
 }

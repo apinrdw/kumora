@@ -7,7 +7,7 @@ import { useState } from "react"
 import { KButton, kCard } from "@/components/k"
 import { authClient } from "@/lib/auth-client"
 
-const linkClass = "text-[13px] text-primary hover:underline"
+const linkClass = "text-[13px] text-primary"
 
 const linkGone =
   "This link has expired or was already used, or it belongs to another account. Ask for a new one on your account page."

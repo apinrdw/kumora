@@ -321,7 +321,7 @@ function MostHeld({ map }: { map: InvestorHarborView }) {
             >
               <RefocusLink
                 to={{ stock: code }}
-                className="flex items-baseline gap-3 py-1.5 text-[13px] hover:bg-muted/50 hover:no-underline"
+                className="flex items-baseline gap-3 py-1.5 text-[13px] hover:bg-muted/50"
               >
                 <span className="w-14 font-semibold">{code}</span>
                 <span className="flex-1 truncate text-muted-foreground">

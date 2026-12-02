@@ -46,7 +46,7 @@ export function AppSidebar({ viewer }: { viewer: Viewer }) {
           tall as the header beside it, whose border its own goes on. */}
       <a
         href="/"
-        className="nav-wide:justify-start nav-wide:px-4 flex h-(--header-h) items-center justify-center gap-2.5 border-b border-sidebar-border px-0 no-underline"
+        className="nav-wide:justify-start nav-wide:px-4 flex h-(--header-h) items-center justify-center gap-2.5 border-b border-sidebar-border px-0"
       >
         <img
           src="/kumora-mark.png"
@@ -136,7 +136,7 @@ function SidebarLink({ item }: { item: NavItem }) {
       activeOptions={{ includeHash: Boolean(item.link.hash) }}
       title={item.label}
       className={cn(
-        "group/nav text-secondary-text nav-wide:justify-start nav-wide:px-2.5 relative flex h-9 items-center justify-center gap-2.5 rounded-sm px-0 text-[13.5px] leading-[18px] font-medium whitespace-nowrap no-underline",
+        "group/nav text-secondary-text nav-wide:justify-start nav-wide:px-2.5 relative flex h-9 items-center justify-center gap-2.5 rounded-sm px-0 text-[13.5px] leading-[18px] font-medium whitespace-nowrap",
         "hover:bg-elevated hover:text-foreground",
         !item.alias &&
           "data-[status=active]:bg-selected data-[status=active]:font-semibold data-[status=active]:text-foreground"

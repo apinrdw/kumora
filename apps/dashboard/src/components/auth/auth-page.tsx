@@ -61,7 +61,7 @@ export function Notice({
   )
 }
 
-export const linkClass = "text-primary hover:underline"
+export const linkClass = "text-primary"
 
 /** An error from Better Auth, said in words a visitor can act on. */
 export function FormError({ children }: { children: ReactNode }) {

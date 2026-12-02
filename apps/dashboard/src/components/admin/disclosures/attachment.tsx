@@ -18,7 +18,7 @@ export function AttachmentLink({ path }: { path: string }) {
       target="_blank"
       rel="noreferrer"
       className={cn(
-        "font-data inline-block min-h-6 rounded-xs text-xs leading-6 break-all text-primary hover:underline",
+        "font-data inline-block min-h-6 rounded-xs text-xs leading-6 break-all text-primary",
         kFocus
       )}
     >
