@@ -13,6 +13,7 @@ import {
   nodeRaise,
   LOWERED,
   loweredBy,
+  shownBy,
 } from "./map-emphasis"
 import {
   codePrinted,
@@ -54,8 +55,10 @@ export interface MapParts {
   readonly captions: ReadonlyMap<string, SVGElement>
   readonly nodes: ReadonlyMap<string, SVGElement>
   readonly codes: ReadonlyMap<string, SVGElement>
-  // A shared satellite's count; none of a node leaving.
+  // A shared satellite's count, and a holder move's mark; none of a node
+  // leaving.
   readonly shares?: ReadonlyMap<string, SVGElement>
+  readonly moves?: ReadonlyMap<string, SVGElement>
   readonly labels: ReadonlyMap<string, SVGElement>
   readonly links: ReadonlyMap<string, SVGElement>
   // The one round the active node.
@@ -69,11 +72,11 @@ const CODE_DROP = 3.5
 // The gap between a dot and its label's middle, and its ring, in px.
 const LABEL_GAP = 12
 const RING_GAP = 3
-// The gap between a ring's largest dot and the middle of its label, in px.
-const CAPTION_GAP = 10
-// How far up and right of a dot's centre a shared satellite's count is, by
-// its radius.
+// How far up and right of a dot's centre a shared satellite's count is, and
+// a move's mark, by its radius, and the mark's further gap in px.
 const SHARE_AT = 0.95
+const MARK_AT = 0.78
+const MARK_GAP = 3
 
 // The elements of `map` that carry `data-<key>`, by its value.
 const byKey = (map: Element, key: string) =>
@@ -94,6 +97,7 @@ export const mapParts = Effect.fnUntraced(function* (map: Element) {
     nodes: yield* byKey(map, "node"),
     codes: yield* byKey(map, "code"),
     shares: yield* byKey(map, "share"),
+    moves: yield* byKey(map, "move"),
     labels: yield* byKey(map, "label"),
     links: yield* byKey(map, "link"),
     ring: map.querySelector<SVGElement>("[data-ring]"),
@@ -152,10 +156,16 @@ const placeDot = (
   write(el, "viewBox", `${-at.x * scale} ${-at.y * scale} ${size} ${size}`)
 }
 
+// Places what an SVG of its own draws round its (0, 0) at `at` in px, by its
+// `viewBox`, as `placeDot` does a dot: a ring's name, a move's mark.
+const placeText = (el: Element | null | undefined, at: Place) => {
+  write(el, "viewBox", `${-at.x} ${-at.y} ${PLACED} ${PLACED}`)
+}
+
 const CENTRE: Place = { x: 0, y: 0 }
 
 // Each of `rings`: its circle, round its hub where it is an orbit, and its
-// label over its top.
+// name's pill on its top, in the gap the layout leaves there.
 export const paintRings = (
   parts: MapParts,
   rings: ReadonlyArray<SceneRing>,
@@ -171,14 +181,34 @@ export const paintRings = (
         ring.around === undefined ? CENTRE : (places.get(ring.around) ?? CENTRE)
       write(circle, "cx", `${centre.x}`)
       write(circle, "cy", `${centre.y}`)
-      write(circle, "r", `${-y}`)
+      write(circle, "r", `${Math.max(0, -y)}`)
       writeOpacity(circle, presence)
       const caption = parts.captions.get(ring.id)
-      const over = dotRadius(ring.largest, zoom) + CAPTION_GAP
-      write(caption, "y", `${y * zoom - over}`)
+      placeText(caption, { x: 0, y: y * zoom })
       writeOpacity(caption, presence)
     }
   })
+
+// What is drawn at the top right of the dot of `id` at `centre` in px: a
+// shared satellite's count, and a holder move's mark, whatever its size.
+const paintCorner = (
+  parts: MapParts,
+  id: string,
+  centre: Place,
+  radius: number,
+  presence: number,
+  weight: number
+) => {
+  const share = parts.shares?.get(id)
+  write(share, "x", `${centre.x + radius * SHARE_AT}`)
+  write(share, "y", `${centre.y - radius * SHARE_AT}`)
+  writeOpacity(share, presence)
+  const mark = parts.moves?.get(id)
+  if (mark === undefined) return
+  const by = radius * MARK_AT + MARK_GAP
+  placeText(mark, { x: centre.x + by, y: centre.y - by })
+  writeOpacity(mark, presence * labelFactor(weight))
+}
 
 // Each of `nodes`: its dot, its code and its label. A dot is scaled back from
 // the world's zoom, and a text is in a layer that isn't zoomed, so both keep
@@ -194,7 +224,9 @@ export const paintNodes = (
       const at = frame.places.get(node.id) ?? node
       const weight = emphasis.nodes.get(node.id) ?? 0
       const radius = dotRadius(node, zoom) + nodeRaise(weight)
-      const presence = frame.presence.get(node.id) ?? 1
+      const revealed = emphasis.revealed.get(node.id) ?? 0
+      const presence =
+        (frame.presence.get(node.id) ?? 1) * shownBy(node, revealed)
       const group = parts.nodes.get(node.id)
       placeDot(group?.firstElementChild, node, at, radius, zoom)
       writeOpacity(group, presence)
@@ -207,17 +239,13 @@ export const paintNodes = (
         write(code, "y", `${at.y * zoom + CODE_DROP}`)
         lowerBy(code, loweredBy(weight))
       } else write(code, "display", "none")
-      const share = parts.shares?.get(node.id)
-      if (share !== undefined) {
-        // At its dot's top right.
-        write(share, "x", `${at.x * zoom + radius * SHARE_AT}`)
-        write(share, "y", `${at.y * zoom - radius * SHARE_AT}`)
-        writeOpacity(share, presence)
-      }
+      const centre = { x: at.x * zoom, y: at.y * zoom }
+      paintCorner(parts, node.id, centre, radius, presence, weight)
       const label = parts.labels.get(node.id)
       const shown = labelOpacity(node, zoom, {
         active: emphasis.active.get(node.id) ?? 0,
         searched: emphasis.searched.get(node.id) ?? 0,
+        revealed,
       })
       if (shown > 0) {
         write(label, "display", null)
@@ -246,7 +274,12 @@ export const paintLinks = (parts: MapParts, scene: Scene, frame: Frame) =>
       const width = linkWidth(link, frame.zoom) + linkRaise(weight)
       write(el, "stroke-width", `${width}`)
       write(el, "stroke-opacity", `${linkOpacity(link, weight)}`)
-      writeOpacity(el, frame.presence.get(link.id) ?? 1)
+      // An end drawn on demand shows it only as far as it does.
+      const { revealed } = frame.emphasis
+      const endOf = (id: string) =>
+        scene.dormant?.has(id) ? (revealed.get(id) ?? 0) : 1
+      const ends = Math.min(endOf(link.source), endOf(link.target))
+      writeOpacity(el, (frame.presence.get(link.id) ?? 1) * ends)
     }
   })
 
@@ -272,6 +305,8 @@ export const paintRing = (
     const raise = nodeRaise(emphasis.nodes.get(node.id) ?? 0)
     const radius = dotRadius(node, zoom) + raise + RING_GAP
     write(parts.ring, "r", `${radius}`)
-    const presence = frame.presence.get(node.id) ?? 1
+    const presence =
+      (frame.presence.get(node.id) ?? 1) *
+      shownBy(node, emphasis.revealed.get(node.id))
     writeOpacity(parts.ring, (emphasis.active.get(node.id) ?? 0) * presence)
   })

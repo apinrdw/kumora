@@ -10,6 +10,7 @@ import {
   linkWidth,
   mapScene,
   type Scene,
+  labelledOf,
   tooltipText,
 } from "@/components/investor-harbor/map-scene"
 import { type Filter, shownGraph } from "@/lib/investor-harbor-filters"
@@ -50,9 +51,10 @@ describe("tooltipText", () => {
       const text = yield* tooltipText(
         holder({ kind: "down", percentageChange: -77 })
       )
+      // With no close that day, no value.
       expect(text.split("\n")).toEqual([
         "PT PERINTIS TRINITI PROPERTI TBK",
-        "12.34% of TRUE",
+        "12.34% of TRUE · —",
         "Local · Corporate",
         "Down −0.77%",
       ])
@@ -128,7 +130,7 @@ describe("tooltipText", () => {
         }
         expect((yield* tooltipText(stock)).split("\n")).toEqual([
           "TLKM · TELKOM INDONESIA (PERSERO) Tbk",
-          "6.52% held by THE BANK OF NEW YORK MELLON",
+          "6.52% held by THE BANK OF NEW YORK MELLON · —",
           "Up +0.28%",
         ])
         // A stock of the hop beyond: no holding of its own.
@@ -293,12 +295,13 @@ describe("mapScene", () => {
             code,
           ])
         ).toEqual([
+          // Teal is never data: a stock is neutral, told by its shape.
           [
             "stock:BSDE",
             0,
             0,
-            "circle",
-            "var(--accent-primary)",
+            "square",
+            "var(--text-secondary)",
             "filled",
             "BSDE",
           ],
@@ -306,7 +309,7 @@ describe("mapScene", () => {
             "holder:PERINTIS",
             40,
             1,
-            "diamond",
+            "circle",
             "var(--origin-local)",
             "filled",
             undefined,
@@ -315,7 +318,7 @@ describe("mapScene", () => {
             "holder:LEFT",
             80,
             2,
-            "diamond",
+            "circle",
             "var(--semantic-neutral)",
             "off list",
             undefined,
@@ -324,17 +327,19 @@ describe("mapScene", () => {
             "holder:ONE",
             120,
             3,
-            "diamond",
+            "circle",
             "var(--origin-foreign)",
             "outlined",
             undefined,
           ],
+          // Amber and blue are foreign and domestic's: a broker is filled, a
+          // custodian bank outlined.
           [
             "custodian:YP",
             160,
             4,
-            "hexagon",
-            "var(--semantic-warning)",
+            "diamond",
+            "var(--text-muted)",
             "filled",
             "YP",
           ],
@@ -342,9 +347,9 @@ describe("mapScene", () => {
             "custodian:CITI",
             200,
             5,
-            "hexagon",
-            "var(--semantic-info)",
-            "filled",
+            "diamond",
+            "var(--text-muted)",
+            "outlined",
             undefined,
           ],
         ])
@@ -413,7 +418,7 @@ describe("mapScene", () => {
       )
       expect(
         nodes.map(({ shape, look, color }) => [shape, look, color])
-      ).toEqual([["circle", "off list", "var(--semantic-neutral)"]])
+      ).toEqual([["square", "off list", "var(--semantic-neutral)"]])
     })
   )
 
@@ -430,12 +435,15 @@ describe("mapScene", () => {
           ["held", false],
           ["kept", false],
         ])
+        // No spoke at rest, from the focus or to its Off list, nor a
+        // satellite's to another than what it circles: each shows as an end
+        // is emphasised.
         const of = (id: string) =>
           links.find((each) => each.id === id)?.opacity ?? NaN
-        expect(of("held")).toBe(of("kept"))
-        expect(of("held")).toBeGreaterThan(of("through"))
-        expect(of("through")).toBeGreaterThan(of("also"))
-        expect(of("held")).toBeGreaterThan(of("left"))
+        expect([of("held"), of("kept"), of("left"), of("also")]).toEqual([
+          0, 0, 0, 0,
+        ])
+        expect(of("through")).toBeGreaterThan(0)
       })
   )
 
@@ -545,53 +553,80 @@ describe("mapScene", () => {
     )
   })
 
-  // Beside the focus and its first hop, as many of the hop beyond as make up
-  // `count` drawn.
-  const named = Effect.fnUntraced(function* (
-    count: number,
-    showOffList = false
-  ) {
-    const first = graph.nodes.filter(({ hop }) => hop < 2)
-    const drawn = first.filter(({ offList }) => showOffList || !offList)
-    const nodes: Array<MapNode> = [
-      ...first,
-      ...Array.from({ length: count - drawn.length }, (_, at) => ({
-        ...custodian,
-        id: `custodian:${at}`,
-      })),
-    ]
-    const scene = yield* sceneFor(
-      { ...graph, nodes },
-      {
-        rings: [],
-        orbits: [],
-        positions: Object.fromEntries(
-          nodes.map(({ id }, at) => [id, { x: at, y: 0 }])
-        ),
-      },
-      showOffList
+  // `count` holders of the 5% band round a ring of `radius`, by stake from
+  // 12 o'clock, `moved` of them Up.
+  const ring = (count: number, radius: number, moved: ReadonlySet<number>) => {
+    const nodes: Array<MapNode> = Array.from({ length: count }, (_, at) => ({
+      ...holder(
+        moved.has(at)
+          ? { kind: "up", percentageChange: 1 }
+          : { kind: "unchanged", percentageChange: undefined }
+      ),
+      id: `holder:${String(at).padStart(2, "0")}`,
+      stakeHundredths: 2000 - at,
+    }))
+    const positions = Object.fromEntries(
+      nodes.map(({ id }, at) => {
+        const turn = 0.5 + (at / count) * (2 * Math.PI - 1)
+        return [id, { x: radius * Math.sin(turn), y: -radius * Math.cos(turn) }]
+      })
     )
-    return {
-      drawn: scene.nodes.length,
-      labelled: scene.nodes
-        .filter(({ labelled }) => labelled)
-        .map(({ id }) => id),
-    }
-  })
+    return { nodes, positions }
+  }
+  const labelledIn = (count: number, radius: number, moved: Array<number>) =>
+    Effect.gen(function* () {
+      const { nodes, positions } = ring(count, radius, new Set(moved))
+      const labelled = yield* labelledOf([stock, ...nodes], { positions })
+      return [...labelled]
+        .filter((id) => id !== stock.id)
+        .map((id) => Number(id.split(":")[1]))
+        .sort((a, b) => a - b)
+    })
 
   it.effect(
-    "names every node up to 300 drawn, and above that its first hop",
+    "labels at rest the focus, up to 8 of a ring's largest stakes at least 120 apart, and every holder that moved",
     () =>
       Effect.gen(function* () {
-        const all = yield* named(300)
-        expect([all.drawn, all.labelled.length]).toEqual([300, 300])
-        const most = yield* named(301)
-        expect(most.drawn).toBe(301)
-        expect(most.labelled).toEqual(["holder:PERINTIS", "holder:ONE"])
-        // The Off list counts only while it is shown.
-        const left = yield* named(300, true)
-        expect([left.drawn, left.labelled.length]).toEqual([300, 300])
-        expect((yield* named(301, true)).labelled).toEqual(most.labelled)
+        // 12 on a ring of 1,000: each about 440 from the next, the 8
+        // largest labelled.
+        expect(yield* labelledIn(12, 1000, [])).toEqual([
+          0, 1, 2, 3, 4, 5, 6, 7,
+        ])
+        // 40 on a ring of 400: each about 55 from the next, so the largest
+        // and every third after it.
+        expect(yield* labelledIn(40, 400, [])).toEqual([
+          0, 3, 6, 9, 12, 15, 18, 21,
+        ])
+        // A holder that moved besides, however small or near.
+        expect(yield* labelledIn(40, 400, [1, 39])).toEqual([
+          0, 1, 3, 6, 9, 12, 15, 18, 21, 39,
+        ])
+        // The focus, always.
+        const { positions } = ring(1, 100, new Set())
+        expect(yield* labelledOf([stock], { positions })).toEqual(
+          new Set([stock.id])
+        )
+      })
+  )
+
+  it.effect(
+    "labels no satellite at rest, but names it as shown round a hub of few",
+    () =>
+      Effect.gen(function* () {
+        const { nodes } = yield* sceneOf(true)
+        const yp = nodes.find(({ id }) => id === "custodian:YP")
+        expect(yp).toMatchObject({ labelled: false, satellite: true })
+        expect(yp?.named).toBe(true)
+        expect(nodes.find(({ id }) => id === "holder:PERINTIS")).toMatchObject({
+          labelled: true,
+          move: "up",
+        })
+        expect(
+          nodes.find(({ id }) => id === "holder:ONE")?.move
+        ).toBeUndefined()
+        expect(nodes.find(({ id }) => id === "holder:LEFT")?.move).toBe(
+          "off list"
+        )
       })
   )
 
@@ -616,50 +651,79 @@ describe("mapScene", () => {
       })
   )
 
-  it.effect("draws each ring with a node shown, and its label", () =>
+  it.effect(
+    "draws each band with a node shown as an annulus under its ring, named with its count and, round a stock, its %",
+    () =>
+      Effect.gen(function* () {
+        const ringed = {
+          ...layout,
+          rings: [
+            { ring: "5%" as const, radius: 100 },
+            { ring: "1%" as const, radius: 180 },
+            { ring: "1%" as const, radius: 220 },
+            { ring: "off list" as const, radius: 300 },
+          ],
+        }
+        const drawn = (scene: Scene) =>
+          scene.rings.map(({ id, y, fill, label }) => [id, y, fill, label])
+        expect(drawn(yield* sceneFor(graph, ringed, true))).toEqual([
+          // From the outside in, each between its rings and the next's.
+          ["band off list", -(300 + 60), "var(--harbor-band-off)", ""],
+          ["band 1%", -(220 + 40), "var(--harbor-band-1)", ""],
+          ["band 5%", -(100 + 40), "var(--harbor-band-5)", ""],
+          ["band hole", -42, "var(--bg-canvas)", ""],
+          ["ring 5%", -100, undefined, "5% AND ABOVE · 1 · 12.34%"],
+          ["ring 1%", -180, undefined, "1% TO 5% · 1 · 12.34%"],
+          ["ring 1% 1", -220, undefined, ""],
+          ["ring off list", -300, undefined, "OFF LIST · 1"],
+        ])
+        // The Off list hidden.
+        expect(
+          drawn(yield* sceneFor(graph, ringed, false)).map(([id]) => id)
+        ).toEqual([
+          "band 1%",
+          "band 5%",
+          "band hole",
+          "ring 5%",
+          "ring 1%",
+          "ring 1% 1",
+        ])
+        // Round a holder, no %.
+        const ofHolder = {
+          ...graph,
+          nodes: graph.nodes.map((node) =>
+            node.focus ? { ...node, kind: "holder" as const } : node
+          ),
+        }
+        expect(
+          (yield* sceneFor(ofHolder, ringed, true)).rings.find(
+            ({ id }) => id === "ring 5%"
+          )?.label
+        ).toBe("5% AND ABOVE · 1")
+      })
+  )
+
+  it.effect("says so on an empty band's ring, drawn with the other's", () =>
     Effect.gen(function* () {
-      const ringed = {
+      const ringed: Layout = {
         ...layout,
         rings: [
-          { ring: "5%" as const, radius: 100 },
-          { ring: "1%" as const, radius: 180 },
-          { ring: "off list" as const, radius: 260 },
+          { ring: "5%", radius: 150, empty: true },
+          { ring: "1%", radius: 250 },
         ],
       }
-      const labels = (scene: Scene) => scene.rings.map(({ label }) => label)
-      const all = yield* sceneFor(graph, ringed, true)
-      expect(all.rings.map(({ id, x, y, label }) => [id, x, y, label])).toEqual(
-        [
-          ["ring 5%", 0, -100, "5% and above"],
-          ["ring 1%", 0, -180, "1% to 5%"],
-          ["ring off list", 0, -260, "Off list"],
-        ]
-      )
-      expect(labels(yield* sceneFor(graph, ringed, false))).toEqual([
-        "5% and above",
-        "1% to 5%",
-      ])
-      // Its label is drawn clear of the largest of its dots.
-      const five = graph.nodes.find(({ band }) => band === "5%")!
-      const sized = (id: string, radius: number) => ({ ...five, id, radius })
-      const { rings } = yield* sceneFor(
-        { ...graph, nodes: [sized("a", 9), sized("b", 30), sized("c", 4)] },
-        {
-          ...ringed,
-          positions: Object.fromEntries(
-            ["a", "b", "c"].map((id) => [id, { x: 0, y: 0 }])
-          ),
-        },
-        true
-      )
-      expect(rings[0]?.largest.radius).toBe(30)
-      const fewer = {
+      const ones = {
         ...graph,
-        nodes: graph.nodes.filter(({ band }) => band !== "1%"),
+        nodes: graph.nodes.filter(({ band, focus }) => focus || band === "1%"),
       }
-      expect(labels(yield* sceneFor(fewer, ringed, true))).toEqual([
-        "5% and above",
-        "Off list",
+      const { rings } = yield* sceneFor(ones, ringed, false)
+      expect(
+        rings.flatMap(({ id, label, note }) =>
+          id.startsWith("ring") ? [[id, label, note]] : []
+        )
+      ).toEqual([
+        ["ring 5%", "5% AND ABOVE · 0 · 0.00%", "No holder in this band"],
+        ["ring 1%", "1% TO 5% · 1 · 12.34%", undefined],
       ])
     })
   )
@@ -690,7 +754,7 @@ describe("sizes in px", () => {
   })
 
   it("is picked by the edge of its shape, at any zoom", () => {
-    const at = (shape: "circle" | "diamond" | "hexagon", zoom: number) =>
+    const at = (shape: "circle" | "diamond", zoom: number) =>
       dotDistance(
         { shape, radius: 10, minRadius: 20 },
         { x: 100, y: 100 },
@@ -703,11 +767,19 @@ describe("sizes in px", () => {
     expect(at("diamond", 4)).toBeCloseTo(84.85 - 28.28, 2)
   })
 
-  it("prints a code inside from 10 px", () => {
-    const node = { code: "CP", radius: 5, minRadius: 0 }
+  it("prints a code inside from 10 px, and a square's from 16", () => {
+    const node = {
+      code: "CP",
+      radius: 5,
+      minRadius: 0,
+      shape: "diamond" as const,
+    }
     expect(codePrinted(node, 1.99)).toBe(false)
     expect(codePrinted(node, 2)).toBe(true)
     expect(codePrinted({ ...node, code: undefined }, 4)).toBe(false)
+    const square = { ...node, code: "BSDE", shape: "square" as const }
+    expect(codePrinted(square, 3.19)).toBe(false)
+    expect(codePrinted(square, 3.2)).toBe(true)
   })
 
   it("labels the labelled and the active, unless its code is printed, and the searched always", () => {
@@ -718,6 +790,7 @@ describe("sizes in px", () => {
       labelled: true,
       radius: 12,
       minRadius: 0,
+      shape: "diamond" as const,
     }
     const none = { active: 0, searched: 0 }
     expect(labelOpacity(stock, 0.25, none)).toBe(1)
@@ -737,10 +810,15 @@ describe("sizes in px", () => {
       labelled: false,
       radius: 5,
       minRadius: 0,
+      shape: "circle" as const,
     }
     expect(labelOpacity(other, 1, { active: 0.3, searched: 0 })).toBe(0.3)
     expect(labelOpacity(other, 1, { active: 0.3, searched: 0.6 })).toBe(0.6)
     const labelled = { ...other, labelled: true }
     expect(labelOpacity(labelled, 1, { active: 0.3, searched: 0 })).toBe(1)
+    // A satellite named as it is shown round what it circles.
+    const shown = { active: 0, searched: 0, revealed: 0.4 }
+    expect(labelOpacity(other, 1, shown)).toBe(0)
+    expect(labelOpacity({ ...other, named: true }, 1, shown)).toBe(0.4)
   })
 })

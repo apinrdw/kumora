@@ -42,8 +42,11 @@ const nodeOf = (map: Locator, name: string | RegExp) =>
   map.getByRole("button", { name })
 
 // Once the map has grown in, or morphed: nothing of it still fades.
+// A node drawn only round the node emphasised stays at none.
 const atRest = (map: Locator) =>
-  expect(map.locator("[data-node][opacity], [data-leaving] > *")).toHaveCount(0)
+  expect(
+    map.locator('[data-node][opacity]:not([opacity="0"]), [data-leaving] > *')
+  ).toHaveCount(0)
 
 // The map's one tab stop.
 const tabStop = (map: Locator) => map.locator('[role="button"][tabindex="0"]')
@@ -63,7 +66,8 @@ async function until(act: () => Promise<void>, then: () => Promise<void>) {
 const entry = (page: Page, name: string) =>
   page.getByRole("checkbox", { name, exact: true })
 
-const DOTS = "[data-node] :is(polygon, circle)"
+// The dots shown, not those drawn only round the node emphasised.
+const DOTS = '[data-node]:not([opacity="0"]) :is(polygon, circle)'
 
 // How many of `dots` the legend lies over.
 async function underLegend(page: Page, dots: Locator) {
@@ -186,22 +190,23 @@ test.describe.serial("Investor Harbor", () => {
       "Off list",
       "Local",
     ])
-    // Each kind in its shape, and every node named under it but the stock,
-    // whose code is inside.
+    // Each kind in its shape: the stock a rounded square, a holder a circle,
+    // a custodian a diamond. Every holder is named under its dot, the stock's
+    // code inside it, and Mirae, drawn round its holders alone, not at rest.
     const corners = async (name: RegExp, role: "button" | "img" = "button") =>
       (
         await map
           .getByRole(role, { name })
-          .locator("polygon, circle")
+          .locator("svg > :first-child")
           .getAttribute("points")
       )?.split(" ").length
-    expect(await corners(/^TRUE · /)).toBeUndefined()
-    expect(await corners(/^PT PERINTIS/)).toBe(4)
-    expect(await corners(/DJONI/)).toBe(4)
-    expect(await corners(/^MIRAE/, "img")).toBe(6)
+    expect(await corners(/^TRUE · /)).toBe(20)
+    expect(await corners(/^PT PERINTIS/)).toBeUndefined()
+    expect(await corners(/DJONI/)).toBeUndefined()
+    expect(await corners(/^MIRAE/, "img")).toBe(4)
     await expect(
       map.locator("[data-label]").filter({ visible: true })
-    ).toHaveCount(7)
+    ).toHaveCount(6)
     await expect(
       page.getByRole("button", { name: "Fit to view" })
     ).toBeEnabled()
@@ -462,6 +467,8 @@ test.describe.serial("Investor Harbor", () => {
 
     // The other way round, though the row is out of the panel's view.
     const before = await place()
+    // TLKM is drawn round BPJS, which it circles, as BPJS is hovered.
+    await bpjs.hover()
     await telkom.hover()
     const beyond = page
       .getByRole("table", { name: "Its holders' other stocks" })
@@ -991,17 +998,19 @@ test.describe.serial("Investor Harbor", () => {
     await page.keyboard.press("Tab")
     await expect(nodeOf(map, /^BSDE · /)).toBeFocused()
     await expect(tooltip).toHaveText(/^BSDE · focus stock$/)
-    // Right to BPJS, down to the Off list's PARAGA ARTA MIDA under the focus,
-    // right to EUROTRADE, and back left to TLKM, which circles BPJS beside it.
+    // Right to EKACENTRA, down to TLKM, which circles BPJS below it and is
+    // drawn as it is focused, down to the Off list's EUROTRADE, and back left
+    // to TLKM.
     await page.keyboard.press("ArrowRight")
-    await expect(nodeOf(map, new RegExp(BPJS))).toBeFocused()
+    await expect(nodeOf(map, /EKACENTRA/)).toBeFocused()
     await expect(tooltip).toContainText("of BSDE")
     await page.keyboard.press("ArrowDown")
-    await expect(nodeOf(map, /^PT. PARAGA ARTA MIDA,/)).toBeFocused()
-    await page.keyboard.press("ArrowRight")
+    const telkom = nodeOf(map, /^TLKM · /)
+    await expect(telkom).toBeFocused()
+    await expect(telkom).not.toHaveAttribute("opacity", "0")
+    await page.keyboard.press("ArrowDown")
     await expect(nodeOf(map, /EUROTRADE/)).toBeFocused()
     await page.keyboard.press("ArrowLeft")
-    const telkom = nodeOf(map, /^TLKM · /)
     await expect(telkom).toBeFocused()
     await expect(tooltip).toHaveText(/^TLKM · TELKOM INDONESIA/)
     await page.keyboard.press("Escape")
@@ -1018,11 +1027,11 @@ test.describe.serial("Investor Harbor", () => {
         box.y + box.height <= frame.y + frame.height
       )
     }
-    for (let zoom = 0; zoom < 4; zoom++) await page.keyboard.press("+")
+    for (let zoom = 0; zoom < 8; zoom++) await page.keyboard.press("+")
     await expect.poll(inView).toBe(false)
-    // To BPJS, which it circles, and back.
+    // To EUROTRADE, and back.
+    await page.keyboard.press("ArrowDown")
     await page.keyboard.press("ArrowLeft")
-    await page.keyboard.press("ArrowRight")
     await expect(telkom).toBeFocused()
     await expect.poll(inView).toBe(true)
 
@@ -1062,6 +1071,9 @@ test.describe.serial("Investor Harbor", () => {
     expect(await picture()).toEqual(before)
 
     const telkom = nodeOf(map, /^TLKM · /)
+    const bpjs = nodeOf(map, new RegExp(BPJS))
+    // Drawn round BPJS, which it circles, as that is hovered.
+    await bpjs.hover()
     await telkom.hover()
     const tooltip = page.getByRole("tooltip")
     await expect(tooltip).toHaveText(/^TLKM · TELKOM INDONESIA/)
@@ -1078,6 +1090,7 @@ test.describe.serial("Investor Harbor", () => {
     // The focus's own node refocuses nothing.
     await nodeOf(map, /^BSDE · /).click()
     await expect(page).toHaveURL(/\/investor-harbor\?(?=.*stock=BSDE)/)
+    await bpjs.hover()
     await telkom.click()
     await expect(page).toHaveURL(
       /\/investor-harbor\?(?=.*stock=TLKM)(?=.*day=2026-11-20)/
@@ -1107,7 +1120,7 @@ test.describe.serial("Investor Harbor", () => {
     await page.mouse.up()
     await expect(page).toHaveURL(/\/investor-harbor\?(?=.*stock=BSDE)/)
     await tabStop(map).focus()
-    // BPJS, the Off list under the focus, EUROTRADE, and back to TLKM.
+    // EKACENTRA, TLKM below it, which circles BPJS, and back to TLKM.
     for (const arrow of ["ArrowRight", "ArrowDown", "ArrowRight", "ArrowLeft"])
       await page.keyboard.press(arrow)
     await expect(nodeOf(map, /^TLKM · /)).toBeFocused()
@@ -1547,8 +1560,10 @@ test.describe.serial("Investor Harbor", () => {
     await page.goto(`${INVESTOR_HARBOR}?stock=BSDE&day=2026-11-20`)
     const map = mapOf(page, "BSDE", 7, 4, "1 other stock")
     await expect(map).toBeVisible()
+    // EKACENTRA, TLKM below it, and BPJS, which it circles, above that.
     await tabStop(map).focus()
-    await page.keyboard.press("ArrowRight")
+    for (const arrow of ["ArrowRight", "ArrowDown", "ArrowUp"])
+      await page.keyboard.press(arrow)
     await expect(nodeOf(map, new RegExp(BPJS))).toBeFocused()
     await restart()
     await page.keyboard.press("Enter")
@@ -1949,6 +1964,14 @@ test.describe.serial("Investor Harbor", () => {
     const node = mapOf(page, "TRUE").getByRole("img", {
       name: new RegExp(`^${MIRAE} · YP`),
     })
+    // Drawn round a holder it holds for as that is hovered, or for all as
+    // the legend shows its brokers.
+    const broker = entry(page, "Broker")
+    await expect(broker).not.toBeChecked()
+    await expect(node).toHaveAttribute("opacity", "0")
+    await broker.click()
+    await expect(broker).toBeChecked()
+    await expect(node).not.toHaveAttribute("opacity", "0")
     await node.hover()
     await expect(page.getByRole("tooltip")).toContainText(`${MIRAE} · YP`)
     await node.click()

@@ -60,7 +60,8 @@ const SWATCH: Record<Exclude<Filter, Band>, DotSwatch> = {
   },
   "custodian bank": {
     shape: KIND_SHAPE["custodian bank"],
-    look: "filled",
+    // As the map tells it from a broker of the same shape.
+    look: "outlined",
     color: KIND_COLOR["custodian bank"],
   },
   "off list": { ...HOLDER_SWATCH, look: "off list", color: OFF_LIST_COLOR },

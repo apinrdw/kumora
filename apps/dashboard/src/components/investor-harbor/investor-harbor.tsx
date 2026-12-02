@@ -15,7 +15,7 @@ import { kCard } from "@/components/k/styles"
 import { DayPicker } from "@/components/stocks/day-picker"
 import { count, plain } from "@/lib/format"
 import type { FocusView, InvestorHarborView } from "@/lib/investor-harbor"
-import type { Filter } from "@/lib/investor-harbor-filters"
+import { type Filter, onDemandOf } from "@/lib/investor-harbor-filters"
 import {
   type MapGraph,
   mapDrawn,
@@ -50,6 +50,7 @@ export type InvestorHarborPageProps = {
 }
 
 const NONE: ReadonlySet<Filter> = new Set()
+const CHOSEN: ReadonlyMap<Filter, boolean> = new Map()
 
 // The focus whatever the day: what a refocus changes. It is read in a
 // selector (`Panel`), so it is encoded.
@@ -100,34 +101,41 @@ export function InvestorHarborPage(props: InvestorHarborPageProps) {
   )
 }
 
-// What the legend hides, and how its entries hide it.
-function useFilters({
-  showOffList,
-  onShowOffList,
-  showOwners,
-  onShowOwners,
-}: Pick<
-  InvestorHarborPageProps,
-  "showOffList" | "onShowOffList" | "showOwners" | "onShowOwners"
->) {
-  // What the legend hides but the URL's. Not in the URL, as a filter would
-  // be: they last until the page is left (apinrdw/kumora#790, "Legend").
-  const [filters, setFilters] = useState<ReadonlySet<Filter>>(NONE)
+// What the legend hides, and how its entries hide it: those on demand
+// (`onDemandOf`) until shown.
+function useFilters(
+  graph: MapGraph | undefined,
+  {
+    showOffList,
+    onShowOffList,
+    showOwners,
+    onShowOwners,
+  }: Pick<
+    InvestorHarborPageProps,
+    "showOffList" | "onShowOffList" | "showOwners" | "onShowOwners"
+  >
+) {
+  // What the reader had the legend hide, or show, but the URL's. Not in the
+  // URL, as a filter would be: they last until the page is left
+  // (apinrdw/kumora#790, "Legend").
+  const [chosen, setChosen] = useState<ReadonlyMap<Filter, boolean>>(CHOSEN)
+  const onDemand = useMemo(
+    () => (graph === undefined ? NONE : Effect.runSync(onDemandOf(graph))),
+    [graph]
+  )
   const hidden = useMemo(() => {
-    const all = new Set(filters)
+    const all = new Set<Filter>()
+    for (const filter of onDemand)
+      if (chosen.get(filter) ?? true) all.add(filter)
+    for (const [filter, hide] of chosen) if (hide) all.add(filter)
     if (!showOffList) all.add("off list")
     if (!showOwners) all.add("owner")
     return all
-  }, [filters, showOffList, showOwners])
+  }, [chosen, onDemand, showOffList, showOwners])
   const onHide = (filter: Filter, hide: boolean) => {
     if (filter === "off list") return onShowOffList(!hide)
     if (filter === "owner") return onShowOwners(!hide)
-    setFilters((before) => {
-      const next = new Set(before)
-      if (hide) next.add(filter)
-      else next.delete(filter)
-      return next
-    })
+    setChosen((before) => new Map(before).set(filter, hide))
   }
   return { hidden, onHide }
 }
@@ -160,7 +168,7 @@ function Page({
   onDay,
   ...filters
 }: InvestorHarborPageProps) {
-  const { hidden, onHide } = useFilters(filters)
+  const { hidden, onHide } = useFilters(map.focus?.graph, filters)
   const { searched, onPick, onClearSearched } = useSearched(
     map.focus?.graph,
     hidden,
