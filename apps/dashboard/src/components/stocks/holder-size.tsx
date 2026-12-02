@@ -376,7 +376,7 @@ function Bars({ figures }: { figures: Figures }) {
   )
 }
 
-// A change in percentage points with its arrow; none without a month before.
+// A change in percent of the total, with its arrow; none without a month before.
 function Change({ change }: { change: number | undefined }) {
   if (change === undefined) return null
   const text = Effect.runSync(plain(Math.abs(change) * 100, 2))
@@ -389,7 +389,7 @@ function Change({ change }: { change: number | undefined }) {
       )}
     >
       {flat ? "" : change > 0 ? "▲ " : "▼ "}
-      {text} pts
+      {text}%
     </span>
   )
 }

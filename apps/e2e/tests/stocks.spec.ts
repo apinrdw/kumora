@@ -801,19 +801,19 @@ test.describe.serial("the stock page", () => {
         "aria-disabled",
         "true"
       )
-      await expect(sizeBar(page)).toContainText(/Scrip\s*50\.00%\s*0\.00 pts/)
+      await expect(sizeBar(page)).toContainText(/Scrip\s*50\.00%\s*0\.00%/)
       await expect(sizeBar(page)).toContainText(
-        /≥5% holders\s*16\.00%\s*▼ 1\.00 pts/
+        /≥5% holders\s*16\.00%\s*▼ 1\.00%/
       )
       await expect(sizeBar(page)).toContainText(
-        /<5% holders\s*34\.00%\s*▲ 1\.00 pts/
+        /<5% holders\s*34\.00%\s*▲ 1\.00%/
       )
       // CP's ≥5% holders hold 16 of its 17 B shares.
       await expect(sizeType(page, "Corporate")).toHaveText(
-        /Corporate\s*16\.00%\s*▼ 1\.00 pts\s*1\.00%\s*0\.00 pts\s*94\.12%/
+        /Corporate\s*16\.00%\s*▼ 1\.00%\s*1\.00%\s*0\.00%\s*94\.12%/
       )
       await expect(sizeType(page, "Insurance")).toHaveText(
-        /Insurance\s*0\.00%\s*0\.00 pts\s*0\.00%\s*0\.00 pts\s*–/
+        /Insurance\s*0\.00%\s*0\.00%\s*0\.00%\s*0\.00%\s*–/
       )
       await expect(holderSize(page)).toContainText("Changes are from Apr 2026.")
       await expect(holderSize(page)).toContainText(
@@ -842,7 +842,7 @@ test.describe.serial("the stock page", () => {
         sizeChoice(page, "Share of", "Shares outstanding")
       ).toHaveAttribute("aria-disabled", "true")
       await expect(sizeBar(page)).toContainText(
-        /≥5% holders\s*41\.67%\s*▼ 1\.81 pts/
+        /≥5% holders\s*41\.67%\s*▼ 1\.81%/
       )
 
       await page.reload()

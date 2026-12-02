@@ -203,8 +203,8 @@ describe("the Bars view", () => {
       ],
     })
     expect(text()).toContain("Changes are from Sep 2026.")
-    expect(barPart("≥5% holders")).toBe("25.00% ▲ 5.00 pts")
-    expect(barPart("<5% holders")).toBe("25.00% ▼ 5.00 pts")
-    expect(barPart("Scrip")).toBe("50.00% 0.00 pts")
+    expect(barPart("≥5% holders")).toBe("25.00% ▲ 5.00%")
+    expect(barPart("<5% holders")).toBe("25.00% ▼ 5.00%")
+    expect(barPart("Scrip")).toBe("50.00% 0.00%")
   })
 })
