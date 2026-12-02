@@ -30,6 +30,7 @@ it.effect(
         )
       )
 
+      // No e2e spec's request context sits idle for a minute.
       const timeout = Number(/timeout=(\d+)/.exec(keepAlive)?.[1])
       assert.isAtLeast(timeout, 60)
     }).pipe(Effect.scoped)
