@@ -26,7 +26,7 @@ export function MobileNav({ features }: { features: ReadonlyArray<Feature> }) {
             key={item.label}
             {...item.link}
             activeOptions={{ includeHash: Boolean(item.link.hash) }}
-            className="flex flex-col items-center justify-center gap-1 text-[11px] font-medium text-muted-foreground no-underline data-[status=active]:text-primary"
+            className="flex flex-col items-center justify-center gap-1 text-[11px] font-medium text-muted-foreground data-[status=active]:text-primary"
           >
             <Icon aria-hidden className="size-5" />
             {item.shortLabel}
