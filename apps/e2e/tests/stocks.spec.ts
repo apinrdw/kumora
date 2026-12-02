@@ -1255,7 +1255,9 @@ test.describe.serial("the stock page", () => {
       // the shuffled one pairs unchanged.
       await expect(
         table.getByRole("row").filter({ hasText: "PT BANK CENTRAL ASIA TBK" })
-      ).toContainText(/Custodian\s*PT BANK CENTRAL ASIA TBK.*\b0 tidak berubah/)
+      ).toContainText(
+        /Custodian\s*PT BANK CENTRAL ASIA TBK.*INDONESIA0 tidak berubah/
+      )
       await expect(
         table.getByRole("row").filter({ hasText: "PT BCA SEKURITAS" })
       ).toContainText(/SQ\s*PT BCA SEKURITAS.*▲ 1,000 naik/)
