@@ -968,6 +968,56 @@ describe("The side panel's selection", () => {
     expect(moved?.innerHTML).toMatch(/class="[^"]*text-down[^"]*">Rp750 M</)
   })
 
+  test("describes a holder of the hop beyond by its own holding, not the focus's", async () => {
+    await mount(
+      viewOf({
+        ...holderRead,
+        hops: [
+          held("OTHER", "TLKM", 1_000, {
+            move: { kind: "up", shareChange: 5_000_000, percentageChange: 50 },
+          }),
+          held("OTHER", "BSDE", 300),
+        ],
+        custodians: [
+          through("DJONI", "TRUE", "YP"),
+          through("OTHER", "TLKM", "CC"),
+        ],
+        closes: [{ code: StockCode.make("TLKM"), close: 2_800 }],
+      })
+    )
+    await choose("holder:OTHER")
+    expect(details()).toBe("OTHER")
+    expect(textOf(panel())).toContain(
+      "Local · Corporate · 5% and above in TLKM"
+    )
+    expect(textOf(panel())).not.toContain("DJONI ")
+    const figures = [...(panel()?.querySelectorAll("dl > div") ?? [])].map(
+      (tile) => [...tile.children].map(textOf)
+    )
+    expect(figures).toEqual([
+      ["Stake in TLKM", "10.00%"],
+      ["Value at the close", "Rp2,800 B"],
+      ["Shares", "1 B shares"],
+      [
+        "Holder move",
+        expect.stringMatching(
+          /^Up ?▲ 0\.50% naik · ▲ 50,000 naik lots · Rp14 B$/
+        ),
+      ],
+    ])
+    expect(
+      textOf(panel()?.querySelector('ul[aria-label="Securities accounts"]'))
+    ).toMatch(/^CC ?BROKER CC ?6,000$/)
+    // Its other stocks are besides the one it is described in.
+    expect(
+      [
+        ...(panel()?.querySelectorAll(
+          'ul[aria-label="Its other stocks"] > li'
+        ) ?? []),
+      ].map(textOf)
+    ).toEqual([expect.stringMatching(/^3\.00% ?BSDE/)])
+  })
+
   test("calls an account's custodian with no broker code Custodian", async () => {
     await mount(
       viewOf({
