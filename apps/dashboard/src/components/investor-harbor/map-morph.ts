@@ -123,11 +123,17 @@ export const morphOf = Effect.fnUntraced(function* (
         : []
     ),
   })
-  const change = glides.some(
+  // A ring alone that moves, as a band's annulus does as the band beyond it
+  // is hidden, is no glide: no node passes under the pointer.
+  const nodeIds = new Set(
+    [...scene.nodes, ...leaving.nodes].map(({ id }) => id)
+  )
+  const moves = glides.filter(
     ([, from, to]) => from.x !== to.x || from.y !== to.y
   )
+  const change = moves.some(([id]) => nodeIds.has(id))
     ? "glide"
-    : fades.some(([, from, to]) => from !== to)
+    : moves.length > 0 || fades.some(([, from, to]) => from !== to)
       ? "fade"
       : "none"
   return { change, leaving, at } satisfies Morph as Morph

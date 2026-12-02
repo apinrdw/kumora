@@ -490,9 +490,20 @@ const textAt = (id: string) => {
     y: top + Number(el?.getAttribute("y")),
   }
 }
-const radiusOf = (id: string) =>
-  onScreen(nodeOf(id)).scale *
-  Number(nodeOf(id).querySelector("circle")?.getAttribute("r"))
+// A dot's radius on screen: a circle's, or how far a polygon's corners
+// reach, a rounded square's 1.0485 of it.
+const radiusOf = (id: string) => {
+  const dot = nodeOf(id).querySelector("svg > *")
+  if (dot?.tagName === "circle")
+    return onScreen(nodeOf(id)).scale * Number(dot.getAttribute("r"))
+  const corners = (dot?.getAttribute("points") ?? "").split(" ")
+  const reach = Math.max(
+    ...corners.map((corner) => Math.hypot(...corner.split(",").map(Number)))
+  )
+  return (
+    (onScreen(nodeOf(id)).scale * reach) / (corners.length === 20 ? 1.0485 : 1)
+  )
+}
 const linkEnds = (el: Element | null | undefined) =>
   ["x1", "y1", "x2", "y2"].map((name) => Number(el?.getAttribute(name)))
 // The codes or labels shown, by node.
@@ -545,7 +556,8 @@ const tooltip = () => {
   return el === null || el.hasAttribute("hidden") ? undefined : el.textContent
 }
 
-// Among more nodes than are all labelled, far out to the right.
+// Among a crowd of BSDE's band far out to the right, on its ring as seen from
+// the focus and behind it, so that none of it is labelled at rest.
 const crowded = (graphFocus: typeof focus) => {
   const [, held] = nodes
   if (!graphFocus || !held) return undefined
@@ -580,7 +592,7 @@ describe("InvestorHarborGraph's drawing", () => {
     )
     expect(nodeOf(BSDE).getAttribute("role")).toBe("button")
     expect(nodeOf(BSDE).getAttribute("aria-label")).toBe(
-      "BSDE, 2.00% held by DJONI, Unchanged"
+      "BSDE, 2.00% held by DJONI · —, Unchanged"
     )
   })
 
@@ -588,7 +600,9 @@ describe("InvestorHarborGraph's drawing", () => {
     await render(true)
     for (let zoom = 0; zoom < 12; zoom++) await press("Zoom out")
     expect(drawn().zoom).toBeLessThan(0.1)
-    expect(radiusOf(BSDE)).toBeCloseTo(14)
+    // A stake's dot by its value, none here: small, and smaller zoomed out,
+    // as the focus's own aren't kept the size of their codes.
+    expect(radiusOf(BSDE)).toBeCloseTo(6 * drawn().zoom, 2)
     expect(textAt(DJONI).x).toBeCloseTo(onScreen(nodeOf(DJONI)).x)
     const widths = [...host.querySelectorAll("[data-link]")].map((el) => [
       el.getAttribute("stroke-width"),
@@ -598,13 +612,14 @@ describe("InvestorHarborGraph's drawing", () => {
       ["1", "non-scaling-stroke"],
       ["0.5", "non-scaling-stroke"],
     ])
-    // The focus's dot is too small for its type, a stock's never for its code.
-    expect(shownTexts("code")).toEqual([BSDE, TRUE])
+    // Too small for their codes, which their labels name beside them.
+    expect(shownTexts("code")).toEqual([])
+    expect(shownTexts("label")).toEqual([TRUE, BSDE, DJONI])
   })
 
   test("draws an Off list dot's ring in 12 dashes, whatever its size", async () => {
     await render(true)
-    const ring = () => nodeOf(TRUE).querySelector("circle")
+    const ring = () => nodeOf(TRUE).querySelector("polygon")
     for (const zoom of ["Zoom in", "Zoom in", "Zoom out"]) {
       await press(zoom)
       expect(ring()?.getAttribute("pathLength")).toBe("24")
@@ -619,7 +634,7 @@ describe("InvestorHarborGraph's drawing", () => {
     const [centre, , left] = nodes
     if (!focus || !centre || !left) throw new Error("no nodes")
     const bank: MapNode = { ...centre, id: "bank", kind: "custodian" }
-    const gone: MapNode = { ...left, id: "gone", kind: "holder", radius: 20 }
+    const gone: MapNode = { ...left, id: "gone", radius: 20 }
     mocks.layout = {
       rings: [],
       orbits: [],
@@ -634,8 +649,9 @@ describe("InvestorHarborGraph's drawing", () => {
     const shapeOf = (id: string) => nodeOf(id).querySelector("svg > *")
     const cornersOf = (id: string) =>
       shapeOf(id)?.getAttribute("points")?.split(" ").length
-    expect(shapeOf(BSDE)?.tagName).toBe("circle")
-    expect([DJONI, "bank", "gone"].map(cornersOf)).toEqual([4, 6, 4])
+    // A holder a circle, a stock a rounded square, a custodian a diamond.
+    expect(shapeOf(DJONI)?.tagName).toBe("circle")
+    expect([BSDE, "bank", "gone"].map(cornersOf)).toEqual([20, 4, 20])
     const written = new Set<string | null>()
     const observer = new MutationObserver((records) => {
       for (const { attributeName } of records) written.add(attributeName)
@@ -647,7 +663,8 @@ describe("InvestorHarborGraph's drawing", () => {
       const [, y] = (
         shapeOf("gone")?.getAttribute("points")?.split(" ")[0] ?? ""
       ).split(",")
-      expect(Number(y)).toBeCloseTo(-20 * drawn().zoom, 2)
+      // Its top side, 0.8 of its radius up.
+      expect(Number(y)).toBeCloseTo(-16 * drawn().zoom, 2)
     }
     observer.disconnect()
     // No CSS property among them.
@@ -676,9 +693,11 @@ describe("InvestorHarborGraph's drawing", () => {
     // The world's and the texts'.
     expect(styles).toHaveLength(2)
     expect(styles.join()).not.toContain("--")
+    // An Off list dot's own outline's `points` among them, a ring's name's
+    // and a move's mark placed by their `viewBox`es.
     expect(
       new Set([...written].filter((each) => !each?.includes(":")))
-    ).toEqual(new Set(["viewBox", "x", "y"]))
+    ).toEqual(new Set(["viewBox", "x", "y", "points"]))
   })
 
   test("draws the same picture when it is drawn again", async () => {
@@ -693,37 +712,39 @@ describe("InvestorHarborGraph's drawing", () => {
     ).toBe(before?.replace(ids, ""))
   })
 
-  test("draws a dashed, labelled circle for each ring with a node shown", async () => {
-    const rings = () =>
-      [...host.querySelectorAll<SVGElement>("[data-circle]")].map((el) => {
-        const id = el.dataset["circle"]
-        const caption = host.querySelector(`[data-caption="${id}"]`)
-        return [
-          caption?.textContent,
-          Number(el.getAttribute("r")),
-          // Over the ring's top, clear of its dots, in px.
-          -Number(caption?.getAttribute("y")) > 100 * drawn().zoom,
-        ]
-      })
+  test("draws a dotted circle for each ring with a node shown over its band's annulus, its name on its top", async () => {
+    const circles = () =>
+      [...host.querySelectorAll<SVGElement>("[data-circle]")].map((el) => [
+        el.dataset["circle"],
+        Number(el.getAttribute("r")),
+        el.getAttribute("fill"),
+        el.getAttribute("stroke-dasharray"),
+      ])
+    // Each ring's name, and where it is in px, under the texts' transform.
+    const captions = () =>
+      [...host.querySelectorAll<SVGElement>("[data-caption]")].map((el) => [
+        el.textContent,
+        viewBoxOf(el).y,
+      ])
     await render(true)
-    expect(rings()).toEqual([
-      ["1% to 5%", 100, true],
-      ["Off list", 200, true],
+    expect(circles()).toEqual([
+      ["band off list", 260, "var(--harbor-band-off)", null],
+      ["band 1%", 150, "var(--harbor-band-1)", null],
+      ["band hole", 42, "var(--bg-canvas)", null],
+      ["ring 1%", 100, null, "1 5"],
+      ["ring off list", 200, null, "1 5"],
+    ])
+    expect(captions()).toEqual([
+      ["1% TO 5% · 1", -100 * drawn().zoom],
+      ["OFF LIST · 1", -200 * drawn().zoom],
     ])
     const circle = host.querySelector("[data-circle]")
-    expect(
-      circle?.parentElement?.getAttribute("stroke-dasharray")
-    ).not.toBeNull()
     expect(circle?.closest("[aria-hidden]")).not.toBeNull()
     await render(false)
-    expect(rings()).toEqual([["1% to 5%", 100, true]])
-    const gap = () =>
-      -Number(host.querySelector("[data-caption]")?.getAttribute("y")) -
-      100 * drawn().zoom -
-      radiusOf(BSDE)
-    const before = gap()
+    expect(captions()).toEqual([["1% TO 5% · 1", -100 * drawn().zoom]])
+    // On its ring at any zoom, the size of its text.
     await press("Zoom in")
-    expect(gap()).toBeCloseTo(before)
+    expect(captions()).toEqual([["1% TO 5% · 1", -100 * drawn().zoom]])
   })
 
   test("links each node from end to end", async () => {
@@ -739,7 +760,8 @@ describe("InvestorHarborGraph under the mouse", () => {
   test("shows the nearest node's tooltip within 48 px of its dot", async () => {
     await render(true)
     const { x, y } = onScreen(nodeOf(TRUE))
-    const edge = { x, y: y + radiusOf(TRUE) }
+    // A square's side, 0.8 of its radius out.
+    const edge = { x, y: y + 0.8 * radiusOf(TRUE) }
     await at("pointermove", { ...edge, y: edge.y + 47 })
     expect(tooltip()).toContain("TRUE")
     await at("pointermove", { ...edge, y: edge.y + 49 })
@@ -752,44 +774,47 @@ describe("InvestorHarborGraph under the mouse", () => {
       orbits: [],
       positions: {
         [DJONI]: { x: 0, y: 0 },
-        [BSDE]: { x: 45, y: 45 },
+        [BSDE]: { x: 75, y: 0 },
         [TRUE]: { x: 300, y: 0 },
       },
     }
-    await render(true)
-    // Off a side of DJONI's diamond, which a circle of its size would nearly
-    // reach, so BSDE's circle is nearer.
+    // Both 34 in radius.
+    await render(true, {
+      ...focus!,
+      graph: {
+        ...focus!.graph,
+        nodes: nodes.map((node) =>
+          node.id === BSDE ? { ...node, radius: 34 } : node
+        ),
+      },
+    })
     const { x, y } = onScreen(nodeOf(DJONI))
-    const by = 25 * drawn().zoom
-    await at("pointermove", { x: x + by, y: y + by })
-    expect(tooltip()).toContain("BSDE")
-    // As far off a corner of it, in DJONI.
-    await at("pointermove", { x: x + by, y })
+    const { zoom } = drawn()
+    // 5 off DJONI's circle, and nearer BSDE's than a circle of its size
+    // would be, but its square's side is 8.8 off.
+    await at("pointermove", { x: x + 39 * zoom, y })
     expect(tooltip()).toContain("DJONI")
+    // Inside the square.
+    await at("pointermove", { x: x + 50 * zoom, y })
+    expect(tooltip()).toContain("BSDE")
   })
 
   test("labels and rings a node with no code while it is hovered", async () => {
-    const bare = focus && {
-      ...focus,
-      graph: {
-        ...focus.graph,
-        nodes: nodes.map((node) =>
-          node.id === TRUE ? { ...node, inside: undefined } : node
-        ),
-      },
-    }
-    await render(true, crowded(bare))
+    await render(true, crowded(focus))
     const ring = () => host.querySelector("[data-ring]")
-    expect(shownTexts("label")).toEqual([DJONI])
+    // The focus, the largest stake of a ring and every one that moved; the
+    // crowd, behind BSDE, none.
+    const rest = [TRUE, BSDE, DJONI]
+    expect(shownTexts("label")).toEqual(rest)
     expect(ring()?.getAttribute("display")).toBe("none")
-    await at("pointermove", onScreen(nodeOf(TRUE)))
-    expect(shownTexts("label")).toEqual([TRUE, DJONI])
-    const { x } = LAYOUT.positions[TRUE] ?? {}
+    // The topmost of the crowd.
+    await at("pointermove", onScreen(nodeOf("stock:CROWD300")))
+    expect(shownTexts("label")).toEqual(["stock:CROWD300", ...rest])
     expect(ring()?.getAttribute("transform")).toBe(
-      `translate(${x} 0) scale(${1 / drawn().zoom})`
+      `translate(400 0) scale(${1 / drawn().zoom})`
     )
     await at("pointermove", { x: 1, y: 1 })
-    expect(shownTexts("label")).toEqual([DJONI])
+    expect(shownTexts("label")).toEqual(rest)
     expect(ring()?.getAttribute("display")).toBe("none")
   })
 
@@ -803,10 +828,11 @@ describe("InvestorHarborGraph under the mouse", () => {
   })
 
   test("labels the node a search picked, whatever it prints", async () => {
-    await render(true, focus, BSDE)
-    expect(shownTexts("label")).toContain(BSDE)
-    await render(true)
-    expect(shownTexts("label")).not.toContain(BSDE)
+    const many = crowded(focus)
+    await render(true, many, "stock:CROWD5")
+    expect(shownTexts("label")).toContain("stock:CROWD5")
+    await render(true, many)
+    expect(shownTexts("label")).not.toContain("stock:CROWD5")
   })
 })
 
@@ -1013,7 +1039,7 @@ describe("InvestorHarborGraph's legend", () => {
     expect(host.querySelectorAll("[data-link]")).toHaveLength(1)
     expect(
       [...host.querySelectorAll("[data-caption]")].map((el) => el.textContent)
-    ).toEqual(["Off list"])
+    ).toEqual(["OFF LIST · 1"])
     expect(
       host.querySelector('svg[role="group"]')?.getAttribute("aria-label")
     ).toBe(
@@ -1321,9 +1347,8 @@ describe("InvestorHarborGraph's eases", () => {
       expect(textAt(DJONI).x).toBeCloseTo(onScreen(nodeOf(DJONI)).x)
       expect(textAt(DJONI).y).toBeGreaterThan(onScreen(nodeOf(DJONI)).y)
       const node = nodes.find(({ id }) => id === BSDE)
-      expect(radiusOf(BSDE)).toBeCloseTo(
-        Math.max(14, (node?.radius ?? NaN) * zoom)
-      )
+      // The focus's own have no least size: their labels name them.
+      expect(radiusOf(BSDE)).toBeCloseTo((node?.radius ?? NaN) * zoom)
       const link = focus?.graph.links.find(({ target }) => target === BSDE)
       expect(
         Number(
@@ -1498,10 +1523,11 @@ describe("InvestorHarborGraph's morph", () => {
       expect(opacityOf(linkEl(`${BSDE}->${ANI}`))).toBe(inBy)
       const [dot] = leaving("node")
       expect(viewBoxOf(dot ?? null).x).toBeCloseTo(gone)
-      for (const kind of ["node", "code", "link"] as const)
+      for (const kind of ["node", "code", "label", "link"] as const)
         expect(opacityOf(leaving(kind)[0])).toBeCloseTo(1 - inBy)
-      // Its code is printed, so its label is hidden throughout.
-      expect(leaving("label")[0]?.getAttribute("display")).toBe("none")
+      // Too small for its code, which its label names beside it throughout.
+      expect(leaving("code")[0]?.getAttribute("display")).toBe("none")
+      expect(leaving("label")[0]?.getAttribute("display")).toBeNull()
       // Its link stays on the node it is drawn to.
       expect(linkEnds(leaving("link")[0])).toEqual(
         [to.x, to.y, gone, 0].map((each) => expect.closeTo(each))
@@ -1527,9 +1553,10 @@ describe("InvestorHarborGraph's morph", () => {
     await pass(64)
     expect(radius()).toBeGreaterThan(100)
     expect(radius()).toBeLessThan(200)
-    const gone = host.querySelector('[data-leaving="circle"] > *')
-    expect(opacityOf(gone)).toBeLessThan(1)
-    expect(gone?.getAttribute("r")).toBe("200")
+    // The Off list's ring, and its band's annulus.
+    const gone = [...host.querySelectorAll('[data-leaving="circle"] > *')]
+    expect(gone.map((el) => el.getAttribute("r"))).toEqual(["260", "200"])
+    for (const el of gone) expect(opacityOf(el)).toBeLessThan(1)
     await pass(1_000)
     expect(radius()).toBe(200)
     expect(host.querySelector('[data-leaving="circle"] > *')).toBeNull()
@@ -1642,10 +1669,10 @@ describe("InvestorHarborGraph's morph", () => {
         const shown = opacityOf(leaving("node")[0]) ?? NaN
         expect(shown).toBeLessThan(last)
         expect(shown).toBeGreaterThan(0)
-        for (const kind of ["node", "code", "link"] as const)
+        for (const kind of ["node", "code", "label", "link"] as const)
           expect(opacityOf(leaving(kind)[0])).toBe(shown)
-        // Its code is printed, so its label isn't.
-        expect(leaving("label")[0]?.getAttribute("display")).toBe("none")
+        // Too small for its code, which its label names.
+        expect(leaving("code")[0]?.getAttribute("display")).toBe("none")
         // The rest neither moves nor fades.
         expect(placeOf(BSDE)).toEqual(LAYOUT.positions[BSDE])
         expect(opacityOf(nodeOf(BSDE))).toBe(1)
@@ -1679,14 +1706,20 @@ describe("InvestorHarborGraph's morph", () => {
       expect(ringEls().map(opacityOf)).toEqual([1, 1])
       await render(false)
       await pass(32)
-      const fading = ["circle", "caption"].map((part) =>
-        host.querySelector(`[data-leaving="${part}"] > *`)
-      )
+      // Its band's annulus, its ring, and its name.
+      const fading = [
+        ...host.querySelectorAll('[data-leaving="circle"] > *'),
+        ...host.querySelectorAll('[data-leaving="caption"] > *'),
+      ]
       const shown = opacityOf(leaving("node")[0])
       expect(shown).toBeLessThan(1)
-      expect(fading.map(opacityOf)).toEqual([shown, shown])
-      expect(fading[0]?.getAttribute("r")).toBe("200")
-      expect(fading[1]?.textContent).toBe("Off list")
+      expect(fading.map(opacityOf)).toEqual([shown, shown, shown])
+      expect(fading.map((el) => el.getAttribute("r"))).toEqual([
+        "260",
+        "200",
+        null,
+      ])
+      expect(fading[2]?.textContent).toBe("OFF LIST · 1")
       await pass(1_000)
       expect(ringEls()).toEqual([null, null])
       await render(true)
@@ -1796,7 +1829,7 @@ describe("InvestorHarborGraph's morph", () => {
       expect(opacityOf(leaving("link")[0])).toBe(out)
       const faded = opacityOf(leaving("label")[0]) ?? NaN
       expect(faded).toBeGreaterThan(0)
-      expect(faded).toBeLessThan(out * (label ?? NaN))
+      expect(faded).toBeLessThanOrEqual(out * (label ?? NaN))
       await pass(1_000)
 
       // In, its link to the same lowered weight.
@@ -1934,7 +1967,8 @@ describe("InvestorHarborGraph's opening", () => {
     expect(focusedNode()).toBe(BSDE)
     await pass(1_000)
     expect(viewBoxOf(nodeOf(BSDE)).x).toBeCloseTo(100)
-    expect(host.querySelectorAll("[opacity]")).toHaveLength(0)
+    // Grown in: what is lowered round BSDE focused is all that is faint.
+    expect(host.querySelectorAll("[data-node][opacity]")).toHaveLength(0)
     expect(drawn()).toEqual(fits(nodes))
   })
 
@@ -2628,15 +2662,17 @@ describe("InvestorHarborGraph's emphasis", () => {
     expect(radiusOf(DJONI)).toBe(rest.radii[0])
     expect(loweredOf(nodeOf(TRUE))).toBe(100)
     const [[held, heldWidth] = [], [left, leftWidth] = []] = rest.links
+    // No spoke at rest: the hovered node's is drawn, the rest not.
+    expect([held, left]).toEqual([0, 0])
     expect(strength(LINK[BSDE])).toBeGreaterThan(held ?? NaN)
-    expect(strength(LINK[TRUE])).toBeLessThan(left ?? NaN)
+    expect(strength(LINK[TRUE])).toBe(0)
     expect(
       numberOf(partOf("link", LINK[BSDE]), "stroke-width")
     ).toBeGreaterThan(heldWidth ?? NaN)
     expect(numberOf(partOf("link", LINK[TRUE]), "stroke-width")).toBe(leftWidth)
-    // A lowered dot's code goes with it.
+    // A lowered dot's label goes with it.
     await hoverOn(TRUE)
-    expect(loweredOf(partOf("code", BSDE))).toBe(100)
+    expect(opacity(partOf("label", BSDE))).toBe(0.25)
     await at("pointermove", NOWHERE)
     expect(picture()).toEqual(rest)
   })
@@ -2666,10 +2702,12 @@ describe("InvestorHarborGraph's emphasis", () => {
     const on = (el: Element) => [
       ...new Set(written.flatMap(([to, name]) => (to === el ? [name] : []))),
     ]
-    const { [TRUE]: left } = LINK
+    const { [TRUE]: left, [BSDE]: held } = LINK
     expect(on(nodeOf(TRUE))).toEqual(["style"])
     expect(on(partOf("code", BSDE))).toEqual([])
-    expect(on(partOf("link", left))).toEqual(["stroke-opacity"])
+    // The Off list's spoke, drawn at none, stays so lowered.
+    expect(on(partOf("link", left))).toEqual([])
+    expect(on(partOf("link", held))).toEqual(["stroke-width", "stroke-opacity"])
     // The link's other end.
     expect(on(nodeOf(DJONI))).toEqual([])
     expect(on(partOf("label", DJONI))).toEqual([])
@@ -2766,12 +2804,14 @@ describe("InvestorHarborGraph's emphasis", () => {
   test("fades its label and its ring in, and out", async () => {
     holdFrames()
     await render(true, crowded(bare))
-    const label = partOf("label", TRUE)
+    // The topmost of a crowd none of which is labelled at rest.
+    const CROWD = "stock:CROWD300"
+    const label = partOf("label", CROWD)
     const ring = host.querySelector("[data-ring]")
     const shownAs = (el: Element | null) =>
       el?.getAttribute("display") === "none" ? 0 : opacity(el)
     expect(shownAs(label)).toBe(0)
-    await hoverOn(TRUE)
+    await hoverOn(CROWD)
     expectEase(await through(() => shownAs(label)), 0, 1)
     expect(shownAs(ring)).toBe(1)
     await at("pointermove", NOWHERE)
@@ -2787,16 +2827,17 @@ describe("InvestorHarborGraph's emphasis", () => {
     expectEase(rings, 1, 0)
   })
 
-  test("fades a searched node's label in, though its code is printed", async () => {
+  test("fades a searched node's label in, and out", async () => {
     holdFrames()
-    await render(true)
-    await render(true, focus, BSDE)
-    const label = partOf("label", BSDE)
+    const many = crowded(focus)
+    await render(true, many)
+    await render(true, many, "stock:CROWD5")
+    const label = partOf("label", "stock:CROWD5")
     expect(label.textContent).toBe("BSDE")
     const shownAs = () =>
       label.getAttribute("display") === "none" ? 0 : opacity(label)
     expectEase(await through(shownAs), 0, 1)
-    await render(true)
+    await render(true, many)
     expectEase(await through(shownAs), 1, 0)
   })
 
@@ -2944,4 +2985,135 @@ describe("InvestorHarborGraph's emphasis", () => {
     },
     10_000
   )
+})
+
+describe("InvestorHarborGraph on demand", () => {
+  // DJONI's map with ANI, BSDE's other holder, circling it.
+  const ANI_HOP = Effect.runSync(
+    investorHarborView({
+      day: WibDate.make("2026-11-20"),
+      month: WibDate.make("2026-10-30"),
+      refused: undefined,
+      days: [WibDate.make("2026-11-20")],
+      focus: { kind: "holder", key: HolderKey.make("DJONI"), name: "DJONI" },
+      links: [bsdeHolder("DJONI")],
+      hops: [bsdeHolder("ANI")],
+      custodians: [],
+      issuers: [],
+      closes: [],
+      offList: [],
+      offListCut: false,
+      registerReport: undefined,
+      owners: [],
+      reported: [],
+      reportedCut: false,
+      undrawnRows: [],
+      unreadReport: undefined,
+      mostHeld: [],
+    })
+  ).focus
+  const ON_DEMAND: Layout = {
+    rings: [],
+    orbits: [{ hub: BSDE, radius: 60 }],
+    positions: {
+      [DJONI]: { x: 0, y: 0 },
+      [BSDE]: { x: 200, y: 0 },
+      [ANI]: { x: 200, y: 60 },
+    },
+  }
+  const opacity = (el: Element | null) =>
+    Number(el?.getAttribute("opacity") ?? 1)
+  const link = () => host.querySelector(`[data-link="${BSDE}->${ANI}"]`)
+  // As the legend starts: ANI's entry, Local, of the hop beyond alone.
+  const atRest = () => renderHiding(new Set(["local"]), ANI_HOP)
+
+  test("draws a satellite only round the node emphasised, its name and link with it", async () => {
+    mocks.layout = ON_DEMAND
+    await atRest()
+    // In the drawing, for a screen reader, but not shown or picked.
+    expect(nodeOf(ANI).getAttribute("aria-label")).toContain("ANI")
+    expect(opacity(nodeOf(ANI))).toBe(0)
+    expect(opacity(link())).toBe(0)
+    await at("pointermove", onScreen(nodeOf(ANI)))
+    expect(tooltip() ?? "").not.toContain("ANI")
+    // Round BSDE hovered, with its name.
+    await at("pointermove", onScreen(nodeOf(BSDE)))
+    expect(opacity(nodeOf(ANI))).toBe(1)
+    expect(opacity(link())).toBe(1)
+    expect(shownTexts("label")).toContain(ANI)
+    // And while it is hovered itself.
+    await at("pointermove", onScreen(nodeOf(ANI)))
+    expect(tooltip()).toContain("ANI")
+    expect(opacity(nodeOf(ANI))).toBe(1)
+    await at("pointermove", { x: 1, y: 1 })
+    expect(opacity(nodeOf(ANI))).toBe(0)
+    expect(shownTexts("label")).not.toContain(ANI)
+  })
+
+  test("draws it for all while its entry is shown, and fits it only then", async () => {
+    mocks.layout = ON_DEMAND
+    await atRest()
+    const rest = drawn()
+    await renderHiding(new Set(), ANI_HOP)
+    expect(opacity(nodeOf(ANI))).toBe(1)
+    expect(opacity(link())).toBe(1)
+    // Named only as it is shown round BSDE.
+    expect(shownTexts("label")).not.toContain(ANI)
+    expect(drawn().zoom).toBeLessThan(rest.zoom)
+  })
+
+  test("shows a satellite focused from the keyboard", async () => {
+    mocks.layout = ON_DEMAND
+    await atRest()
+    await tabIn()
+    await key("ArrowRight")
+    expect(focusedNode()).toBe(BSDE)
+    expect(opacity(nodeOf(ANI))).toBe(1)
+    await key("ArrowDown")
+    expect(focusedNode()).toBe(ANI)
+    expect(opacity(nodeOf(ANI))).toBe(1)
+  })
+
+  test("draws no spoke at rest, but the hovered node's to the focus", async () => {
+    mocks.layout = ON_DEMAND
+    await atRest()
+    const spoke = () =>
+      Number(
+        host
+          .querySelector(`[data-link="${DJONI}->${BSDE}"]`)
+          ?.getAttribute("stroke-opacity")
+      )
+    expect(spoke()).toBe(0)
+    await at("pointermove", onScreen(nodeOf(BSDE)))
+    expect(spoke()).toBeGreaterThan(0.5)
+  })
+
+  test("marks a holder move on its dot with its own glyph", async () => {
+    await render(true)
+    const marks = [...host.querySelectorAll<SVGElement>("[data-move]")]
+    // TRUE, which DJONI left; BSDE is unchanged.
+    expect(marks.map((el) => el.dataset["move"])).toEqual([TRUE])
+    expect(marks[0]?.querySelector("circle")?.getAttribute("stroke")).toBe(
+      "var(--semantic-down)"
+    )
+    expect(marks[0]?.querySelector("path")?.getAttribute("d")).toBeTruthy()
+    // Up and right of its dot, in px.
+    const dot = onScreen(nodeOf(TRUE))
+    const mark = viewBoxOf(marks[0] ?? null)
+    expect(drawn().x + mark.x).toBeGreaterThan(dot.x)
+    expect(drawn().y + mark.y).toBeLessThan(dot.y)
+  })
+
+  test("rings the focus in Teal, and what the pointer is on", async () => {
+    await render(true)
+    expect(
+      nodeOf(DJONI).querySelector('[stroke="var(--accent-primary)"]')
+    ).not.toBeNull()
+    expect(
+      nodeOf(BSDE).querySelector('[stroke="var(--accent-primary)"]')
+    ).toBeNull()
+    expect(host.querySelector("[data-ring]")?.getAttribute("stroke")).toBe(
+      "var(--accent-primary)"
+    )
+  })
 })

@@ -16,9 +16,12 @@ import {
   KIND_COLOR,
   KIND_SHAPE,
   LINK_COLOR,
+  MARK_COLOR,
   type DotLook,
+  type MoveMark,
   type Scene,
   type SceneNode,
+  type SceneRing,
 } from "./map-scene"
 import { pointsOf } from "./map-shape"
 
@@ -73,6 +76,14 @@ const strokeOf = (look: DotLook, color: string) =>
         }
   })
 
+// Round a text, to be read over the links and the bands.
+const HALO = {
+  stroke: GROUND,
+  strokeWidth: 3,
+  strokeLinejoin: "round",
+  paintOrder: "stroke",
+} as const
+
 // A mark's radius, as a part of its dot's.
 const MARK = 0.45
 
@@ -114,6 +125,52 @@ function Outline({
   return <polygon points={points} {...stroke} />
 }
 
+// The focus's ring, in Teal, round its dot drawn at `DOT`: clear of a
+// square's corners.
+// Decision: Investor Harbor sizes a stake's dot by its value and names each ring in a gap
+// (apps/dashboard/docs/adr/0164-investor-harbor-sizes-a-stakes-dot-by-its-value-and-names-each-ring-in-a-gap.md)
+function FocusRing({ shape }: Pick<SceneNode, "shape">) {
+  return (
+    <circle
+      r={DOT * (shape === "square" ? 1.4 : 1.3)}
+      fill="none"
+      stroke="var(--accent-primary)"
+      strokeOpacity={0.85}
+      strokeWidth={1.5}
+      vectorEffect="non-scaling-stroke"
+    />
+  )
+}
+
+// Each holder move's glyph, round (0, 0) in a mark of 7 px: an arrow up or
+// down, a plus, two arrows across, a cross.
+const MARK_GLYPH: Record<MoveMark, string> = {
+  up: "M0 3.5V-3.5M-3 -0.5L0 -3.5 3 -0.5",
+  down: "M0 -3.5V3.5M-3 0.5L0 3.5 3 0.5",
+  new: "M0 -3.5V3.5M-3.5 0H3.5",
+  transfer: "M-3.5 -1.5H3.5L1.5 -3.5M3.5 1.5H-3.5L-1.5 3.5",
+  "off list": "M-2.8 -2.8L2.8 2.8M2.8 -2.8L-2.8 2.8",
+}
+
+// A holder move's mark: its glyph on a disc of the map's ground, in its
+// colour. A frame places it by its `viewBox`, as a dot (map-paint.ts).
+function Mark({ id, move }: { id: string; move: MoveMark }) {
+  const color = MARK_COLOR[move]
+  return (
+    <svg data-move={id} width={PLACED} height={PLACED} overflow="visible">
+      <circle r={7} fill={GROUND} stroke={color} strokeWidth={1.2} />
+      <path
+        d={MARK_GLYPH[move]}
+        fill="none"
+        stroke={color}
+        strokeWidth={1.6}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  )
+}
+
 // Keeps its element, and the focus on it, from one scene to the next.
 const Node = memo(function Node({ node }: { node: SceneNode }) {
   return usePart(
@@ -133,6 +190,7 @@ const Node = memo(function Node({ node }: { node: SceneNode }) {
             mark={node.mark}
             radius={node.look === "off list" ? undefined : DOT}
           />
+          {node.focus && <FocusRing shape={node.shape} />}
         </svg>
       ),
     },
@@ -149,29 +207,72 @@ function Leavers({
   return <g data-leaving={of} aria-hidden className="pointer-events-none" />
 }
 
+// How each ring is drawn: a band's annulus filled under a hairline, a band's
+// ring as a dotted guide, an orbit solid and fainter, a satellite's, not a
+// band's.
+const circleOf = ({ fill, orbit }: SceneRing) =>
+  Effect.succeed<SVGAttributes<SVGCircleElement>>(
+    fill !== undefined
+      ? { fill, stroke: "var(--border-subtle)", strokeWidth: 0.8 }
+      : orbit
+        ? { stroke: "var(--border-strong)", strokeOpacity: 0.45 }
+        : {
+            stroke: "var(--border-strong)",
+            strokeDasharray: "1 5",
+            strokeLinecap: "round",
+          }
+  )
+
 const Circles = memo(function Circles({ scene }: { scene: Scene }) {
   return (
-    <g
-      aria-hidden
-      className="pointer-events-none"
-      fill="none"
-      stroke="var(--border-strong)"
-      strokeDasharray="2 6"
-    >
+    <g aria-hidden className="pointer-events-none" fill="none">
       <Leavers of="circle" />
-      {/* An orbit is solid and fainter: a satellite's, not a band's. */}
-      {scene.rings.map(({ id, orbit }) => (
+      {scene.rings.map((ring) => (
         <circle
-          key={id}
-          data-circle={id}
-          strokeDasharray={orbit ? "none" : undefined}
-          strokeOpacity={orbit ? 0.45 : undefined}
+          key={ring.id}
+          data-circle={ring.id}
+          {...Effect.runSync(circleOf(ring))}
           vectorEffect="non-scaling-stroke"
         />
       ))}
     </g>
   )
 })
+
+// A ring's name's pill: as wide as its text is at 10 px, in px.
+const pillWidth = (label: string) => Effect.succeed(label.length * 7 + 16)
+
+// A band's name on a pill over its ring's top, and under it an empty band's
+// note. A frame places it by its `viewBox`, as a dot (map-paint.ts).
+function Caption({ ring }: { ring: SceneRing }) {
+  const width = Effect.runSync(pillWidth(ring.label))
+  return (
+    <svg
+      data-caption={ring.id}
+      width={PLACED}
+      height={PLACED}
+      overflow="visible"
+    >
+      <rect
+        x={-width / 2}
+        y={-9}
+        width={width}
+        height={18}
+        rx={9}
+        fill={GROUND}
+        stroke="var(--border-subtle)"
+      />
+      <text fontSize={10} fontWeight={600} letterSpacing="0.06em">
+        {ring.label}
+      </text>
+      {ring.note !== undefined && (
+        <text y={22} fontSize={12} {...HALO}>
+          {ring.note}
+        </text>
+      )}
+    </svg>
+  )
+}
 
 const Links = memo(function Links({ scene }: { scene: Scene }) {
   return (
@@ -195,14 +296,6 @@ const Links = memo(function Links({ scene }: { scene: Scene }) {
   )
 })
 
-// Round a text, to be read over the links.
-const HALO = {
-  stroke: GROUND,
-  strokeWidth: 3,
-  strokeLinejoin: "round",
-  paintOrder: "stroke",
-} as const
-
 // In a layer of their own, moved with the world but not zoomed.
 function Texts({ scene }: { scene: Scene }) {
   return usePart(
@@ -223,18 +316,15 @@ function Texts({ scene }: { scene: Scene }) {
 const TextRows = memo(function TextRows({ scene }: { scene: Scene }) {
   return (
     <>
-      <g fontSize={11} fill="var(--text-muted)" {...HALO}>
+      <g fill="var(--text-muted)">
         <Leavers of="caption" />
-        {/* An orbit has none: a zoom would move hundreds for nothing. */}
+        {/* Only a band's first ring has one: a zoom would move an orbit's
+            hundreds for nothing. */}
         {scene.rings.map(
-          ({ id, label, orbit }) =>
-            !orbit && (
-              <text key={id} data-caption={id}>
-                {label}
-              </text>
-            )
+          (ring) => ring.label !== "" && <Caption key={ring.id} ring={ring} />
         )}
       </g>
+      {/* A filled square's code has no halo: the dot is its ground. */}
       <g fontSize={10} fontWeight={650}>
         <Leavers of="code" />
         {scene.nodes.map(
@@ -270,6 +360,14 @@ const TextRows = memo(function TextRows({ scene }: { scene: Scene }) {
           </text>
         ))}
       </g>
+      <g>
+        {scene.nodes.map(
+          (node) =>
+            node.move !== undefined && (
+              <Mark key={node.id} id={node.id} move={node.move} />
+            )
+        )}
+      </g>
     </>
   )
 })
@@ -291,12 +389,13 @@ function World({ scene }: { scene: Scene }) {
               <Node key={node.id} node={node} />
             ))}
           </g>
+          {/* Teal: what is pointed at, a click's target. */}
           <circle
             data-ring=""
             aria-hidden
             className="pointer-events-none"
             fill="none"
-            stroke="var(--text-primary)"
+            stroke="var(--accent-primary)"
             strokeWidth={2}
           />
         </>

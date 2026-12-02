@@ -85,9 +85,11 @@ export interface Layout {
   readonly positions: Readonly<Record<string, { x: number; y: number }>>
   // The rings with a node on them, from the centre out, round (0, 0): a band
   // that would leave a hole in one ring is in several, one inside the other.
+  // A stock's or a holder's band with no holder has an empty one, to say so.
   readonly rings: ReadonlyArray<{
     readonly ring: Ring
     readonly radius: number
+    readonly empty?: true
   }>
   // The orbits its satellites circle a node on, each round its hub.
   readonly orbits: ReadonlyArray<{
@@ -137,6 +139,14 @@ const TRIES = 48
 const SEARCHED_UP_TO = 40
 // Room beyond the outermost dots for their labels, in layout units.
 const MARGIN = 40
+// The gap every ring leaves at 12 o'clock for its name, in layout units along
+// it, and the most of a turn it takes of a small ring.
+// Decision: Investor Harbor sizes a stake's dot by its value and names each ring in a gap
+// (apps/dashboard/docs/adr/0164-investor-harbor-sizes-a-stakes-dot-by-its-value-and-names-each-ring-in-a-gap.md)
+const LABEL_GAP = 240
+const MOST_LABEL_GAP = 1.4
+// An empty band's room either side of its ring.
+const EMPTY_ROOM = 40
 
 // In code-point order, whatever the browser's language.
 const byId = Order.mapInput(
@@ -350,14 +360,20 @@ const clearest = (hub: LayoutNode, { radius, nodes }: Orbit, out: number) => {
   return best.start
 }
 
-// The least radius of a ring with room for nodes taking `sizes` round them,
-// the angle each takes on it, and the angle left over.
+// The angle a ring of `radius` leaves at 12 o'clock for its name.
+const labelGapOf = (radius: number) =>
+  Math.min(MOST_LABEL_GAP, LABEL_GAP / Math.max(radius, 1))
+
+// The least radius of a ring with room for nodes taking `sizes` round them
+// beside its name's gap, the angle each takes on it, that gap, and the angle
+// left over.
 const spans = (sizes: ReadonlyArray<number>, least: number) => {
   let radius = Math.max(least, ...sizes.map((size) => size + GAP / 2))
   for (;;) {
     const each = sizes.map((size) => 2 * Math.asin((size + GAP / 2) / radius))
-    const left = TURN - each.reduce((sum, span) => sum + span, 0)
-    if (left >= 0 || sizes.length < 2) return { radius, each, left }
+    const gap = labelGapOf(radius)
+    const left = TURN - gap - each.reduce((sum, span) => sum + span, 0)
+    if (left >= 0) return { radius, each, gap, left }
     radius *= 1.02
   }
 }
@@ -451,10 +467,11 @@ const place = (
   }
 }
 
-// One row of a ring at least `least` out: the largest at the top, the rest
-// clockwise, the room left between them, and a band's next row half a step
-// on, so that its links don't lie behind the row inside's. Returns how far
-// out it reaches.
+// One row of a ring at least `least` out: the largest just after the gap its
+// name is in at 12 o'clock, the rest clockwise to the gap's other side, the
+// room left between them, and a band's next row half a step on, so that its
+// links don't lie behind the row inside's; one alone at 6 o'clock. Returns how
+// far out it reaches.
 const placeRow = (
   placed: Placed,
   clusters: ReadonlyMap<string, Cluster>,
@@ -472,8 +489,15 @@ const placeRow = (
 ) => {
   const sizes = sizesOf(row)
   const largest = Math.max(...sizes)
-  const { radius, each, left } = spans(sizes, least + largest)
-  let at = TOP - (each[0] ?? 0) / 2 + (nth > 0 ? TURN / row.length / 2 : 0)
+  const { radius, each, gap, left } = spans(sizes, least + largest)
+  // Between two nodes; a row past the first starts half of it on.
+  const between =
+    row.length === 1 ? 0 : left / (nth > 0 ? row.length : row.length - 1)
+  let at =
+    TOP +
+    gap / 2 +
+    (row.length === 1 ? (TURN - gap - (each[0] ?? 0)) / 2 : 0) +
+    (nth > 0 ? between / 2 : 0)
   for (const [index, { node }] of row.entries()) {
     const span = each[index] ?? 0
     const turn = at + span / 2
@@ -484,7 +508,7 @@ const placeRow = (
       radius * Math.cos(turn),
       radius * Math.sin(turn)
     )
-    at += span + left / row.length
+    at += span + between
   }
   placed.rings.push({ ring, radius })
   return radius + largest
@@ -511,9 +535,33 @@ const placeRing = (
   return reach
 }
 
+// An empty band's ring, from `edge` out. Returns how far out it reaches.
+const placeEmpty = (placed: Placed, ring: Ring, edge: number) => {
+  const radius = Math.max(
+    placed.rings.length === 0 ? FIRST_AWAY : 0,
+    edge + GAP + EMPTY_ROOM
+  )
+  placed.rings.push({ ring, radius, empty: true })
+  return radius + EMPTY_ROOM
+}
+
+// Whether a band with no holder still has a ring: a stock's or a holder's,
+// both bands its own, once one has a holding; a custodian's holders are of
+// the 5% band alone.
+const bandsKept = (
+  focus: LayoutNode | undefined,
+  on: ReadonlyMap<Ring, ReadonlyArray<Sized>>
+) =>
+  Effect.succeed(
+    focus !== undefined &&
+      !focus.id.startsWith("custodian:") &&
+      (on.has("5%") || on.has("1%"))
+  )
+
 // The focus at the centre; its bands and its Off list each on a ring round it,
-// by stake clockwise from the top; and each of those and the focus with its
-// satellites round it (`hubsOf`), the hop beyond and the custodians.
+// by stake clockwise from the gap its name is in at the top; and each of those
+// and the focus with its satellites round it (`hubsOf`), the hop beyond and the
+// custodians.
 export const investorHarborLayout = Effect.fnUntraced(function* (
   graph: LayoutGraph
 ) {
@@ -531,10 +579,15 @@ export const investorHarborLayout = Effect.fnUntraced(function* (
     const size = clusters.get(node.id)?.whole ?? node.radius
     on.set(ring, [...(on.get(ring) ?? []), { node, size }])
   }
+  const kept = yield* bandsKept(
+    graph.nodes.find(({ hop }) => hop === 0),
+    on
+  )
   for (const ring of RINGS) {
     const nodes = on.get(ring)
     if (nodes !== undefined)
       edge = placeRing(placed, clusters, ring, nodes, edge)
+    else if (kept && ring !== "off list") edge = placeEmpty(placed, ring, edge)
   }
   const { positions, rings, orbits } = placed
   for (const { id } of graph.nodes) positions[id] ??= { x: 0, y: 0 }
@@ -573,8 +626,10 @@ export const fitExtent = Effect.fnUntraced(function* (
     const ring = yield* ringOf(node)
     if (ring !== undefined) shown.add(ring)
   }
-  for (const { ring, radius } of layout.rings)
-    if (shown.has(ring)) cover(0, 0, radius)
+  // An empty band's ring, whose note is shown with the other band.
+  const banded = shown.has("5%") || shown.has("1%")
+  for (const { ring, radius, empty } of layout.rings)
+    if (shown.has(ring) || (empty && banded)) cover(0, 0, radius)
   // With no ring to go by, as with all but the focus hidden, the room of the
   // first: a dot alone would fill the frame.
   if (shown.size === 0) cover(0, 0, FIRST_AWAY)

@@ -23,7 +23,7 @@ import { KButton } from "@/components/k/button"
 import { kTooltip } from "@/components/k/styles"
 import { useMedia } from "@/components/use-media"
 import type { InvestorHarborView } from "@/lib/investor-harbor"
-import { type Filter, shownGraph } from "@/lib/investor-harbor-filters"
+import { drawnGraph, type Filter } from "@/lib/investor-harbor-filters"
 import {
   mapKindOf,
   type MapNode,
@@ -125,15 +125,21 @@ function useShown(
   searched: string | undefined
 ) {
   const shown = useMemo(
-    () => Effect.runSync(shownGraph(graph, hidden)),
+    () => Effect.runSync(drawnGraph(graph, hidden)),
     [graph, hidden]
   )
+  // A fit shows what is drawn at rest: what is drawn on demand may reach
+  // past it.
+  const resting = useMemo(
+    () => shown.nodes.filter(({ id }) => !shown.dormant.has(id)),
+    [shown]
+  )
   const extent = useMemo(
-    () => layout && Effect.runSync(fitExtent(layout, shown.nodes)),
-    [layout, shown]
+    () => layout && Effect.runSync(fitExtent(layout, resting)),
+    [layout, resting]
   )
   const extentOver = (moved: ReadonlyMap<string, Place>) =>
-    layout && Effect.runSync(fitExtent(layout, shown.nodes, moved))
+    layout && Effect.runSync(fitExtent(layout, resting, moved))
   return {
     shown,
     extent,

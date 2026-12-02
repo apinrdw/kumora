@@ -4,7 +4,7 @@ import { edgeDistance, pointsOf } from "@/components/investor-harbor/map-shape"
 
 describe("a dot's shape", () => {
   // Beside a dot of 10, at 45 degrees, and over it.
-  const around = (shape: "circle" | "diamond" | "hexagon" | "triangle") =>
+  const around = (shape: "circle" | "square" | "diamond" | "triangle") =>
     [
       [0, 0],
       [13, 0],
@@ -21,6 +21,14 @@ describe("a dot's shape", () => {
     expect(circle[3]).toBeCloseTo(-0.1005, 3)
     expect(circle[4]).toBeCloseTo(-1)
 
+    // A square's sides are 8 out, its rounded corners a little past 10.
+    const square = around("square")
+    expect(square[0]).toBeCloseTo(-8)
+    expect(square[1]).toBeCloseTo(5)
+    expect(square[2]).toBeCloseTo(5)
+    expect(square[3]).toBeCloseTo(-0.5858, 3)
+    expect(square[4]).toBeCloseTo(1)
+
     // A diamond reaches its radius along the axes, half of that between them.
     const diamond = around("diamond")
     expect(diamond[0]).toBeCloseTo(-7.0711, 3)
@@ -28,13 +36,6 @@ describe("a dot's shape", () => {
     expect(diamond[2]).toBeCloseTo(3)
     expect(diamond[3]).toBeCloseTo(2.8284, 3)
     expect(diamond[4]).toBeCloseTo(-0.7071, 3)
-
-    // A hexagon has a corner at its top and a flat side at its right.
-    const hexagon = around("hexagon")
-    expect(hexagon[0]).toBeCloseTo(-8.6603, 3)
-    expect(hexagon[1]).toBeCloseTo(4.3397, 3)
-    expect(hexagon[2]).toBeCloseTo(3)
-    expect(hexagon[4]).toBeCloseTo(0.3397, 3)
 
     // A triangle has a corner at its top, and its sides half as far.
     const triangle = around("triangle")
@@ -45,12 +46,26 @@ describe("a dot's shape", () => {
 
   it("has its corners at its radius", () => {
     expect(pointsOf("diamond", 10)).toBe("0,-10 10,0 0,10 -10,0")
-    const corners = pointsOf("hexagon", 10)
+    const corners = pointsOf("triangle", 10)
       .split(" ")
       .map((corner) => corner.split(",").map(Number))
-    expect(corners).toHaveLength(6)
+    expect(corners).toHaveLength(3)
     for (const [x = NaN, y = NaN] of corners)
       expect(Math.hypot(x, y)).toBeCloseTo(10, 2)
     expect(corners[0]).toEqual([0, -10])
+    // A square's sides 8 out, its rounded corners a little past 10.
+    const square = pointsOf("square", 10)
+      .split(" ")
+      .map((corner) => corner.split(",").map(Number))
+    const reach = square.map(([x = NaN, y = NaN]) => Math.hypot(x, y))
+    expect(Math.max(...reach)).toBeGreaterThan(10)
+    expect(Math.max(...reach)).toBeLessThan(10.6)
+    expect(
+      square
+        .flat()
+        .map(Math.abs)
+        .every((along) => along <= 8)
+    ).toBe(true)
+    expect(square[0]).toEqual([6, -8])
   })
 })

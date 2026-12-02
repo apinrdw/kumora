@@ -489,7 +489,10 @@ export const mapCanvas = definePrimitive({
       let on: string | null = null
       let nearest: string | null = null
       let least = within
+      const showing = emphasis.shown().revealed
       for (const node of drawn.scene.nodes) {
+        // One drawn on demand, while it isn't.
+        if (node.dormant && !(showing.get(node.id) ?? 0)) continue
         const place = drawn.places.get(node.id) ?? node
         const away = dotDistance(node, place, at, zoom)
         if (away <= 0) on = node.id

@@ -172,6 +172,46 @@ export const shownGraph = Effect.fnUntraced(function* (
     : { nodes, links: graph.links }
 })
 
+// The entries whose nodes are all drawn on demand, of the hop beyond or
+// custodians, which the legend starts hidden: a hidden one then shows its
+// nodes round the node emphasised alone, and a shown one for all. The owners'
+// and the Off list's hide marks and nodes of the first hop, kept in the URL.
+// Decision: Investor Harbor sizes a stake's dot by its value and names each ring in a gap
+// (apps/dashboard/docs/adr/0164-investor-harbor-sizes-a-stakes-dot-by-its-value-and-names-each-ring-in-a-gap.md)
+export const onDemandOf = Effect.fnUntraced(function* ({
+  nodes,
+}: Pick<Graph, "nodes">) {
+  const near = new Set<Filter>(["owner", "off list"])
+  const far = new Set<Filter>()
+  for (const node of nodes)
+    for (const filter of yield* filtersOf(node))
+      (node.hop >= 2 ? far : near).add(filter)
+  return new Set([...far].filter((filter) => !near.has(filter)))
+})
+
+// What the map draws with `hidden` hidden: what it shows (`shownGraph`) of
+// the entries hidden but those on demand (`onDemandOf`), and of it the nodes
+// of the hop beyond and the custodians that are drawn only round the node
+// emphasised: all but those of an entry on demand that is shown.
+export const drawnGraph = Effect.fnUntraced(function* (
+  graph: Graph,
+  hidden: ReadonlySet<Filter>
+) {
+  const onDemand = yield* onDemandOf(graph)
+  const hard = new Set([...hidden].filter((filter) => !onDemand.has(filter)))
+  const shown = yield* shownGraph(graph, hard)
+  const dormant = new Set<string>()
+  for (const node of shown.nodes) {
+    if (node.hop < 2) continue
+    const filters = yield* filtersOf(node)
+    const forAll =
+      filters.some((filter) => onDemand.has(filter)) &&
+      !(yield* hiddenBy(node, hidden))
+    if (!forAll) dormant.add(node.id)
+  }
+  return { ...shown, dormant: dormant as ReadonlySet<string> }
+})
+
 // The entries with something on the map that they hide, shown or not.
 export const legendOf = Effect.fnUntraced(function* (graph: MapGraph) {
   const drawn = new Set((yield* Effect.forEach(graph.nodes, filtersOf)).flat())

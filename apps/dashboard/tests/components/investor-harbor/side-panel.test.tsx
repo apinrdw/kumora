@@ -320,13 +320,14 @@ describe("The side panel's tiles", () => {
       expect(swatch(one)).toEqual(swatch(entry("1% to 5%")))
       return swatch(one)
     }
+    // A holder's circle, of no one origin; a stock's square, neutral.
     expect(await swatches(stock)).toEqual([
-      "polygon",
+      "circle",
       expect.stringContaining("var(--text-secondary)"),
     ])
     expect(await swatches(holder)).toEqual([
-      "circle",
-      expect.stringContaining("var(--accent-primary)"),
+      "polygon",
+      expect.stringContaining("var(--text-secondary)"),
     ])
   })
 
@@ -458,10 +459,8 @@ describe("The side panel's ultimate beneficial owners", () => {
         dot.hasAttribute("data-mark"),
       ])
     const alone = [[3, false]]
-    const marked = [
-      [4, false],
-      [3, true],
-    ]
+    // A holder's circle, with the owner's triangle in it.
+    const marked = [[3, true]]
     expect(rows().map(shapes)).toEqual([alone, marked, marked])
     expect(shapes(host.querySelector('[data-node="holder:MEITY"]'))).toEqual(
       alone

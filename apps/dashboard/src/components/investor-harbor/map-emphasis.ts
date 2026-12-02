@@ -28,6 +28,9 @@ export interface Emphasis {
   // From 0 to 1, as the active node, hovered or focused, and the searched.
   readonly active: ReadonlyMap<string, number>
   readonly searched: ReadonlyMap<string, number>
+  // From 0 to 1, as the satellites round either, or round what either
+  // circles, are shown: those drawn only on demand appear (map-paint.ts).
+  readonly revealed: ReadonlyMap<string, number>
 }
 
 // What is emphasised: the node hovered, else focused from the keyboard, and
@@ -43,7 +46,28 @@ export const REST: Emphasis = {
   links: NONE,
   active: NONE,
   searched: NONE,
+  revealed: NONE,
 }
+
+// The satellites shown round `picked`: round each, or what it circles.
+// Decision: Investor Harbor sizes a stake's dot by its value and names each ring in a gap
+// (apps/dashboard/docs/adr/0164-investor-harbor-sizes-a-stakes-dot-by-its-value-and-names-each-ring-in-a-gap.md)
+const revealedOf = (scene: Scene, picked: ReadonlyArray<string | undefined>) =>
+  Effect.sync(() => {
+    const byId = new Map(scene.nodes.map((node) => [node.id, node]))
+    const hubs = new Set<string>()
+    for (const id of picked) {
+      const node = byId.get(id ?? "")
+      const hub = node?.satellite ? node.hangs : node?.id
+      if (hub !== undefined) hubs.add(hub)
+    }
+    if (hubs.size === 0) return NONE
+    return new Map(
+      scene.nodes.flatMap(({ id, satellite, hangs }) =>
+        satellite && hubs.has(hangs ?? "") ? [[id, 1] as const] : []
+      )
+    )
+  })
 
 // The emphasis of `scene`'s links with `lead` raised, and the ends of its own.
 const linksOf = (scene: Scene, lead: string) =>
@@ -78,6 +102,7 @@ export const emphasisOf = Effect.fnUntraced(function* (
     links,
     active: on === undefined ? NONE : new Map([[on, 1]]),
     searched: found === undefined ? NONE : new Map([[found, 1]]),
+    revealed: yield* revealedOf(scene, [on, found]),
   } satisfies Emphasis as Emphasis
 })
 
@@ -107,6 +132,7 @@ export const blend = Effect.fnUntraced(function* (
     links: yield* blendMap(from.links, to.links, done),
     active: yield* blendMap(from.active, to.active, done),
     searched: yield* blendMap(from.searched, to.searched, done),
+    revealed: yield* blendMap(from.revealed, to.revealed, done),
   } satisfies Emphasis as Emphasis
 })
 
@@ -174,11 +200,18 @@ export const labelFactor = (weight: number) => lowered(weight, LOWERED_LABEL)
 export const nodeRaise = (weight: number) => Math.max(0, weight) * RAISE_RADIUS
 export const linkRaise = (weight: number) => Math.max(0, weight) * RAISE_WIDTH
 
-// A link's opacity.
+// How far a node is shown: one drawn on demand as far as it is revealed.
+export const shownBy = (
+  { dormant }: { readonly dormant?: true },
+  revealed: number | undefined
+) => (dormant ? (revealed ?? 0) : 1)
+
+// A link's opacity: raised to its own, where it has one.
 export const linkOpacity = (
-  { opacity }: Pick<SceneLink, "opacity">,
+  { opacity, raised }: Pick<SceneLink, "opacity" | "raised">,
   weight: number
 ) =>
   weight > 0
-    ? opacity + (1 - opacity) * RAISED_LINK * weight
+    ? opacity +
+      ((raised ?? opacity + (1 - opacity) * RAISED_LINK) - opacity) * weight
     : opacity * lowered(weight, LOWERED_LINK)

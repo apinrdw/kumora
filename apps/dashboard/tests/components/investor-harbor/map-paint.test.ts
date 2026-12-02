@@ -10,9 +10,8 @@ import {
 } from "@/components/investor-harbor/map-paint"
 import type { SceneRing } from "@/components/investor-harbor/map-scene"
 
-const BARE = { radius: 0, minRadius: 0 }
 const RINGS: ReadonlyArray<SceneRing> = [
-  { id: "ring 5%", x: 0, y: -100, label: "5% and above", largest: BARE },
+  { id: "ring 5%", x: 0, y: -100, label: "5% and above" },
   {
     id: "orbit holder:A 0",
     x: 0,
@@ -20,7 +19,6 @@ const RINGS: ReadonlyArray<SceneRing> = [
     around: "holder:A",
     orbit: true,
     label: "",
-    largest: BARE,
   },
   {
     id: "orbit stock:TRUE 0",
@@ -28,7 +26,6 @@ const RINGS: ReadonlyArray<SceneRing> = [
     y: -40,
     orbit: true,
     label: "",
-    largest: BARE,
   },
 ]
 

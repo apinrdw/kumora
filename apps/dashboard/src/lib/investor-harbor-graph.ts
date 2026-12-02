@@ -87,8 +87,8 @@ export interface MapNode {
   // Its holding's, in rupiah at the as-of day's close; undefined without a
   // holding or a close, and on the Off list.
   readonly value: number | undefined
-  // How far the dot reaches from its centre, in layout units, following the
-  // stake.
+  // How far the dot reaches from its centre, in layout units: one of the
+  // focus's own following its stake's value (`sizedByValue`).
   readonly radius: number
   readonly focus: boolean
   // The ring it is laid out on goes by it.
@@ -205,13 +205,19 @@ export const MOVE_LABEL: Record<NodeMove["kind"], string> = {
 // A label's longest name before it is cut.
 const LABEL_LENGTH = 28
 
-// The focus's radius, a holder's at 0%, plus its growth with the square
-// root of its %, so a dot's area follows the stake. A stock of the outer
-// ring or a holder focus's stock is at least big enough for its code.
+// The focus's radius; a satellite's, a holder's or, with its code inside, a
+// stock's; and a node of nothing yet, an owner's. The focus's own stakes are
+// sized by value (`valueRadiusOf`).
 const FOCUS_RADIUS = 34
 const HOLDER_RADIUS = 12
 const STOCK_RADIUS = 18
-const RADIUS_PER_ROOT_PERCENT = 2.5
+const SATELLITE_RADIUS = 8
+// A stake's dot: its least radius, plus its growth with the square root of
+// its value as a part of the map's largest, so a dot's area follows the
+// value; and a stake's with no close that day, or left, fixed and small.
+const VALUE_LEAST = 6
+const VALUE_GROWTH = 22
+const NO_CLOSE_RADIUS = 6
 // A link's width at 0% and per %.
 const LINK_WIDTH = 0.6
 const WIDTH_PER_PERCENT = 0.12
@@ -246,11 +252,20 @@ const labelOf = (name: string) =>
     name.length > LABEL_LENGTH ? `${name.slice(0, LABEL_LENGTH)}…` : name
   )
 
-// A node's radius and a link's width, following the %.
-const radiusOf = (hundredths: number) =>
+// A stake's radius by its value, out of the map's `largest`: fixed and small
+// with none, as with no close that day.
+// Decision: Investor Harbor sizes a stake's dot by its value and names each ring in a gap
+// (apps/dashboard/docs/adr/0164-investor-harbor-sizes-a-stakes-dot-by-its-value-and-names-each-ring-in-a-gap.md)
+const valueRadiusOf = (value: number | undefined, largest: number) =>
   Effect.succeed(
-    HOLDER_RADIUS + RADIUS_PER_ROOT_PERCENT * Math.sqrt(hundredths / 100)
+    value === undefined
+      ? NO_CLOSE_RADIUS
+      : VALUE_LEAST +
+          VALUE_GROWTH *
+            Math.sqrt(largest > 0 ? Math.max(0, value) / largest : 0)
   )
+
+// A link's width, following the %.
 const widthOf = (hundredths: number) =>
   Effect.succeed(LINK_WIDTH + (WIDTH_PER_PERCENT * hundredths) / 100)
 
@@ -315,19 +330,16 @@ const heldNode = Effect.fnUntraced(function* (
   end: "holder" | "stock",
   { issuers, closes }: Stocks
 ) {
-  const radius = yield* radiusOf(link.percentageHundredths)
+  // As a satellite's: the focus's own are sized by value (`sizedByValue`).
   const base: MapNode =
     end === "holder"
       ? {
           ...(yield* holderNode(link.holder, link.name)),
           origin: link.origin,
           investorType: link.investorType,
-          radius,
+          radius: SATELLITE_RADIUS,
         }
-      : {
-          ...(yield* stockNode(link.code, issuers)),
-          radius: Math.max(STOCK_RADIUS, radius),
-        }
+      : yield* stockNode(link.code, issuers)
   return {
     ...base,
     band: link.band,
@@ -353,10 +365,7 @@ const offListNode = Effect.fnUntraced(function* (
 ) {
   return {
     ...(end === "holder"
-      ? {
-          ...(yield* holderNode(left.holder, left.name)),
-          radius: yield* radiusOf(left.percentageHundredths),
-        }
+      ? yield* holderNode(left.holder, left.name)
       : yield* stockNode(left.code, issuers)),
     band: left.band,
     holding: { code: left.code, holderName: left.name },
@@ -747,6 +756,35 @@ const withReported = Effect.fnUntraced(function* (
   return { nodes: [...byId.values()], links }
 })
 
+// The focus's own sized by their stakes' values, out of the largest of them,
+// so a node's room on its ring, and so the layout's key, goes by the day's
+// closes; one left, or of no close that day, small.
+// Decision: Investor Harbor sizes a stake's dot by its value and names each ring in a gap
+// (apps/dashboard/docs/adr/0164-investor-harbor-sizes-a-stakes-dot-by-its-value-and-names-each-ring-in-a-gap.md)
+const sizedByValue = Effect.fnUntraced(function* (
+  nodes: ReadonlyArray<MapNode>
+) {
+  const own = (node: MapNode) => node.hop === 1 && node.holding !== undefined
+  const largest = nodes.reduce(
+    (most, node) => (own(node) ? Math.max(most, node.value ?? 0) : most),
+    0
+  )
+  const sized: Array<MapNode> = []
+  for (const node of nodes)
+    sized.push(
+      own(node)
+        ? {
+            ...node,
+            radius: yield* valueRadiusOf(
+              node.offList ? undefined : node.value,
+              largest
+            ),
+          }
+        : node
+    )
+  return sized
+})
+
 export const graphOf = Effect.fnUntraced(function* (
   input: GraphInput
 ): Effect.fn.Return<MapGraph> {
@@ -774,7 +812,7 @@ export const graphOf = Effect.fnUntraced(function* (
   const of = input.focus.kind === "holder" ? input.focus.of : undefined
   return {
     key: `${head.id}${of === undefined ? "" : ` of ${of}`}@${input.asOf ?? ""}`,
-    nodes,
+    nodes: yield* sizedByValue(nodes),
     links,
   }
 })
