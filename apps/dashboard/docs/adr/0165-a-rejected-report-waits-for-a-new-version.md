@@ -9,5 +9,6 @@ Sites:
 - `apps/dashboard/src/server/holdings/months-to-parse.ts`
 - `apps/dashboard/src/server/holdings/parse-steps.ts`
 - `apps/dashboard/src/server/holdings/parse-coverage.ts`
+- `apps/dashboard/src/components/admin/archive/attention.tsx`
 
 Source: the KSEI parse run's December 2021 failure, 2 December 2026

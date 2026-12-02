@@ -140,6 +140,8 @@ export const parseCoverageCells = Effect.fnUntraced(function* (
         sha256,
         source.parserVersion
       )
+      // Decision: a rejected report waits for a new version
+      // (apps/dashboard/docs/adr/0165-a-rejected-report-waits-for-a-new-version.md)
       const rejected =
         read?.outcome === "rejected"
           ? { message: read.message ?? "", run: read.run }

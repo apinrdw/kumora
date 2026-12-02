@@ -14,6 +14,10 @@ export const KSEI_SLOWEST_ANSWER = "8 seconds"
 // waiting is stuck. See apinrdw/kumora#327, "Fetching from KSEI".
 export const KSEI_REQUEST_TIMEOUT = "2 minutes"
 
+// The most a file download may be: KSEI's are 104–158 KB, and a Worker has
+// 128 MB.
+export const MAX_KSEI_REPORT_BYTES = 8 * 1024 * 1024
+
 // Every request to KSEI is `cache: "no-store"`: from a Worker,
 // repeat requests came back in milliseconds, apparently from Cloudflare's
 // cache, which would hide a republished file. And `redirect: "manual"`: a

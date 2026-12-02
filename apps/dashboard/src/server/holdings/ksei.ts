@@ -151,6 +151,24 @@ const lineStock = Effect.fnUntraced(function* (
   return stock
 })
 
+// Whether a Securities holdings file is an empty holdings report: a zip of
+// one file with the known header and no EQUITY line. One the parser couldn't
+// read isn't: the parse run rejects it. A Deep backfill's probe reads each
+// Securities holdings file it finds with it.
+// Decision: a month's KSEI report is its latest non-empty one
+// (apps/dashboard/docs/adr/0164-a-months-ksei-report-is-its-latest-non-empty-one.md)
+export const isEmptyHoldingsReport = Effect.fnUntraced(function* (
+  bytes: Uint8Array
+) {
+  const text = yield* fileText(bytes).pipe(Effect.option)
+  if (text._tag === "None") return false
+  const lines = text.value.matchAll(LINE)
+  if (lines.next().value?.[1] !== HEADER) return false
+  for (const [, line = ""] of lines)
+    if (line.split("|", 3)[2] === "EQUITY") return false
+  return true
+})
+
 // One month's EQUITY rows: a stock-month per stock, and its holdings.
 // Lines are read one at a time, so what parsing keeps grows with
 // the stocks read, never with the lines a file holds: splitting a file of

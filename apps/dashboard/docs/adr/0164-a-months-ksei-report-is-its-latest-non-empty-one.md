@@ -16,7 +16,10 @@ Since 2023, KSEI answers 302 on its holidays, so only probed months have met an 
 Sites:
 
 - `apps/dashboard/src/server/holdings/ksei.ts`
-- `apps/dashboard/src/server/holdings/months-to-parse.ts`
+- `apps/dashboard/src/server/holdings/parse-steps.ts`
+- `apps/dashboard/src/server/holdings/stock-page.ts`
 - `apps/dashboard/src/server/ksei/deep.ts`
 - `apps/dashboard/src/server/ksei/coverage.ts`
 - `apps/dashboard/src/server/ksei/archive-status.ts`
+
+Source: apinrdw/kumora#892
