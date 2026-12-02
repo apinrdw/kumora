@@ -97,7 +97,7 @@ describe("Investor Harbor's Day's holder moves", () => {
             move.percentageChange,
             move.stakeNow,
             move.origin,
-            move.value,
+            move.valueChange,
           ]),
           [
             [
@@ -157,7 +157,7 @@ describe("Investor Harbor's Day's holder moves", () => {
         yield* build(totals, "2026-11-20", { NSSS: 10, TRUE: 150 })
         const moves = yield* movesOf(w, { totals: totals.layer })
         assert.deepStrictEqual(
-          moves.map(({ code, name, value }) => [code, name, value]),
+          moves.map(({ code, name, valueChange }) => [code, name, valueChange]),
           [
             // −58,765,800 × 150 outweighs −219,424,600 × 10.
             ["TRUE", "PT PERINTIS TRINITI PROPERTI TBK", -8_814_870_000],
@@ -175,7 +175,10 @@ describe("Investor Harbor's Day's holder moves", () => {
         })
         assert.deepStrictEqual(
           (yield* movesOf(w, { totals: totals.layer })).map(
-            ({ code, value }): [string, number | undefined] => [code, value]
+            ({ code, valueChange }): [string, number | undefined] => [
+              code,
+              valueChange,
+            ]
           ),
           [
             ["TRUE", -8_814_870_000],
@@ -292,7 +295,7 @@ describe("Investor Harbor's Day's holder moves", () => {
         ),
       })
       assert.lengthOf(moves, 4)
-      assert.isTrue(moves.every(({ value }) => value === undefined))
+      assert.isTrue(moves.every(({ valueChange }) => valueChange === undefined))
     })
   )
 })

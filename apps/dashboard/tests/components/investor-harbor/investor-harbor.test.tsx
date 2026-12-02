@@ -32,7 +32,7 @@ const landing: InvestorHarborView = {
       percentageChange: -92,
       stakeBefore: 4494,
       stakeNow: 4402,
-      value: -2_194_246_000,
+      valueChange: -2_194_246_000,
       crossing: undefined,
     },
     {
@@ -46,8 +46,22 @@ const landing: InvestorHarborView = {
       percentageChange: undefined,
       stakeBefore: undefined,
       stakeNow: 728,
-      value: undefined,
+      valueChange: 290_197_750_700,
       crossing: "up into 5%",
+    },
+    {
+      code: StockCode.make("ENRG"),
+      issuerName: "ENERGI MEGA PERSADA Tbk, PT",
+      holder: "INDONESIA MAYBANK SEKURITAS#1",
+      name: "MAYBANK SEKURITAS INDONESIA",
+      origin: "local",
+      move: "transfer",
+      shareChange: 0,
+      percentageChange: 0,
+      stakeBefore: 657,
+      stakeNow: 657,
+      valueChange: 0,
+      crossing: undefined,
     },
     {
       code: StockCode.make("NSSS"),
@@ -60,7 +74,7 @@ const landing: InvestorHarborView = {
       percentageChange: undefined,
       stakeBefore: 3430,
       stakeNow: undefined,
-      value: undefined,
+      valueChange: undefined,
       crossing: "down out of 5%",
     },
   ],
@@ -155,12 +169,18 @@ describe("InvestorHarborPage's start page", () => {
   test("lists the Day's holder moves, each change in % marked, never in pp, and each crossing of 5% flagged", async () => {
     const html = await at(landing, listed)
     expect(html).toContain("Day&#x27;s holder moves")
+    expect(html).toContain("Value of change")
+    // A change in value beside its % change keeps only its colour; one
+    // with no % change beside it is marked as a change; zero is muted.
     expect(rowsOf(html)).toEqual([
-      "NSSSNUSANTARA SAWIT SEJAHTERA Tbk, PT | PT SAMUEL SEKURITAS INDONESIA, Local | Down | ▼ 0.92% turun | −Rp2.19 B | 44.02% |",
-      "ENRGENERGI MEGA PERSADA Tbk, PT | CGS INTERNATIONAL SECURITIES HONG KONG LIMITED, Foreign | NewInto 5% | — | — | 7.28% |",
+      "NSSSNUSANTARA SAWIT SEJAHTERA Tbk, PT | PT SAMUEL SEKURITAS INDONESIA, Local | Down | ▼ 0.92% turun | Rp2.19 B | 44.02% |",
+      "ENRGENERGI MEGA PERSADA Tbk, PT | CGS INTERNATIONAL SECURITIES HONG KONG LIMITED, Foreign | NewInto 5% | — | ▲ Rp290.2 B naik | 7.28% |",
+      "ENRGENERGI MEGA PERSADA Tbk, PT | MAYBANK SEKURITAS INDONESIA, Local | Transfer | 0.00% tidak berubah | Rp0 | 6.57% |",
       "NSSSNUSANTARA SAWIT SEJAHTERA Tbk, PT | PT SAMUEL TUMBUH BERSAMA, Local | Off listOut of 5% | — | — | — |",
     ])
-    expect(html).not.toMatch(/\dpp\b|\bpts\b/)
+    expect(html).toMatch(/class="[^"]*text-down[^"]*">Rp2\.19 B</)
+    expect(html).toMatch(/class="[^"]*text-muted-foreground[^"]*">Rp0</)
+    expect(html).not.toMatch(/\dpp\b|\bpts\b|[+−]Rp/)
   })
 
   test("says so on a day no above-5% holder moved", async () => {

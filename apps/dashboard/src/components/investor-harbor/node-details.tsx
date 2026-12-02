@@ -13,14 +13,8 @@ import { Effect } from "effect"
 import type { Ref } from "react"
 
 import { KButton } from "@/components/k/button"
-import { Delta } from "@/components/k/delta"
 import { kFocus } from "@/components/k/styles"
-import {
-  lotsChangeSize,
-  MoveChip,
-  offListText,
-  percentOf,
-} from "@/components/stocks/holder-cells"
+import { MoveChip, percentOf } from "@/components/stocks/holder-cells"
 import { KSEI_TYPE_LABELS } from "@/domain/holdings"
 import { lotsOfShares, rupiah, shares } from "@/lib/format"
 import type { FocusView } from "@/lib/investor-harbor"
@@ -32,7 +26,7 @@ import {
   type Refocus,
 } from "@/lib/investor-harbor-graph"
 
-import { valueChangeText } from "./holder-moves"
+import { leftTip, MoveFigures } from "./holder-moves"
 import { periodLabel } from "./ladder"
 import { ShownMoveChip } from "./move-chip"
 import { usePoints } from "./pointing"
@@ -136,29 +130,16 @@ function Moved({ details }: { details: NodeDetails }) {
       <MoveChip
         move="off list"
         since={Effect.runSync(periodLabel(left.band, left.since))}
-        offListTip={Effect.runSync(
-          offListText(left.band === "5%" ? "daily" : "monthly")
-        )}
+        offListTip={Effect.runSync(leftTip(left.band))}
       />
     )
   if (holding === undefined) return "—"
-  const { move, moveValue } = holding
   return (
     <span className="flex flex-wrap items-baseline gap-x-2 text-[13px] font-medium">
       <ShownMoveChip move={holding.shownMove} />
-      {move?.percentageChange !== undefined && (
-        <Delta value={move.percentageChange / 100} />
-      )}
-      {move?.shareChange !== undefined && (
-        <span className="num text-muted-foreground">
-          <Delta value={move.shareChange} size={lotsChangeSize} /> lots
-        </span>
-      )}
-      {moveValue !== undefined && (
-        <span className="num text-muted-foreground">
-          {Effect.runSync(valueChangeText(moveValue))}
-        </span>
-      )}
+      <span className="num text-muted-foreground">
+        <MoveFigures move={holding.move} valueChange={holding.moveValue} />
+      </span>
     </span>
   )
 }

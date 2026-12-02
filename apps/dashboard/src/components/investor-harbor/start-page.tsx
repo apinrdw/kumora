@@ -2,12 +2,13 @@
 // page"): its title, what the two bands are as of, a large search, then the
 // Day's holder moves beside the stocks with the most ≥1% holders in the
 // month, in columns on a wide screen.
-import type { StockCode, WibDate } from "@workspace/relay"
+import type { WibDate } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 import type { ReactNode } from "react"
 
 import { type KColumn, KDataTable } from "@/components/k/data-table"
+import { Delta } from "@/components/k/delta"
 import { kCard } from "@/components/k/styles"
 import { DayPicker } from "@/components/stocks/day-picker"
 import {
@@ -22,7 +23,7 @@ import type { FocusList } from "@/lib/investor-harbor-search"
 
 import { dayDateLabel, monthLabel } from "@/lib/stock-page-display"
 
-import { valueChangeText } from "./holder-moves"
+import { ValueChange } from "./holder-moves"
 import { KIND_SHAPE, ORIGIN_COLOR } from "./map-scene"
 import { RefocusLink } from "./refocus-link"
 import { Swatch } from "./swatch"
@@ -100,71 +101,55 @@ export function StartPage({
 
 type InvestorHarborDayMove = InvestorHarborView["dayMoves"][number]
 
-// A line of the Day's holder moves as its table shows it.
-interface MoveRow {
+// A line of the Day's holder moves as its table shows it: the stock's issuer
+// as its `name`, under its code (`ticker`), and the holder's as
+// `holderName`.
+type MoveRow = Omit<InvestorHarborDayMove, "name"> & {
   readonly id: string
-  readonly code: StockCode
-  // The issuer, under the code (`ticker`).
   readonly name: string
-  readonly holder: InvestorHarborDayMove
-  readonly move: InvestorHarborDayMove
-  // In %.
-  readonly change: number | undefined
-  readonly value: InvestorHarborDayMove
-  readonly now: InvestorHarborDayMove
+  readonly holderName: string
 }
 
-const rowOf = (move: InvestorHarborDayMove): MoveRow => ({
-  id: `${move.code} ${move.holder}`,
-  code: move.code,
-  name: move.issuerName,
-  holder: move,
-  move,
-  change:
-    move.percentageChange === undefined
-      ? undefined
-      : move.percentageChange / 100,
-  value: move,
-  now: move,
-})
-
-function HolderCell({ move }: { move: InvestorHarborDayMove }) {
+function HolderCell({
+  name,
+  origin,
+}: Pick<MoveRow, "origin"> & { name: string }) {
   return (
     <span className="flex max-w-[24rem] min-w-0 items-center gap-2">
       <Swatch
         dot={{
           shape: KIND_SHAPE.holder,
           look: "filled",
-          color: ORIGIN_COLOR[move.origin ?? "unknown"],
+          color: ORIGIN_COLOR[origin ?? "unknown"],
           mark: undefined,
         }}
         className="size-3"
       />
-      <span className="truncate font-semibold" title={move.name}>
-        {move.name}
+      <span className="truncate font-semibold" title={name}>
+        {name}
       </span>
-      {move.origin !== undefined && (
-        <span className="sr-only">, {ORIGIN_LABEL[move.origin]}</span>
+      {origin !== undefined && (
+        <span className="sr-only">, {ORIGIN_LABEL[origin]}</span>
       )}
     </span>
   )
 }
 
 // The move's chip, and a crossing of 5% flagged beside it.
-function MoveCell({ move }: { move: InvestorHarborDayMove }) {
+function MoveCell({ move, crossing }: Pick<MoveRow, "move" | "crossing">) {
   return (
     <span className="flex items-center gap-1.5 whitespace-nowrap">
       <MoveChip
-        move={move.move}
+        move={move}
         since={undefined}
         offListTip={Effect.runSync(offListText("daily"))}
       />
-      {move.crossing !== undefined && (
+      {crossing !== undefined && (
         <span
-          data-crossing={move.crossing}
+          data-crossing={crossing}
           className="rounded-xs border border-border px-1 text-[11px] leading-4 text-muted-foreground"
         >
-          {move.crossing === "up into 5%" ? "Into 5%" : "Out of 5%"}
+          {crossing === "up into 5%" ? "Into 5%" : "Out of 5%"}
         </span>
       )}
     </span>
@@ -174,28 +159,41 @@ function MoveCell({ move }: { move: InvestorHarborDayMove }) {
 const COLUMNS: ReadonlyArray<KColumn<MoveRow>> = [
   { key: "code", label: "Stock", cell: "ticker" },
   {
-    key: "holder",
+    key: "holderName",
     label: "Holder",
-    cell: ({ holder }) => <HolderCell move={holder} />,
+    cell: ({ holderName, origin }) => (
+      <HolderCell name={holderName} origin={origin} />
+    ),
   },
-  { key: "move", label: "Move", cell: ({ move }) => <MoveCell move={move} /> },
+  { key: "move", label: "Move", cell: (row) => <MoveCell {...row} /> },
   {
-    key: "change",
+    key: "percentageChange",
     label: "Change",
-    cell: "pct",
-  },
-  {
-    key: "value",
-    label: "Value",
     align: "right",
-    cell: ({ value: { value } }) =>
-      value === undefined ? "—" : Effect.runSync(valueChangeText(value)),
+    cell: ({ percentageChange }) => (
+      <Delta
+        value={
+          percentageChange === undefined ? undefined : percentageChange / 100
+        }
+      />
+    ),
   },
   {
-    key: "now",
+    key: "valueChange",
+    label: "Value of change",
+    align: "right",
+    cell: ({ valueChange, percentageChange }) => (
+      <ValueChange
+        value={valueChange}
+        beside={percentageChange !== undefined}
+      />
+    ),
+  },
+  {
+    key: "stakeNow",
     label: "Stake now",
     align: "right",
-    cell: ({ now: { stakeNow } }) =>
+    cell: ({ stakeNow }) =>
       stakeNow === undefined ? "—" : Effect.runSync(percentOf(stakeNow)),
   },
 ]
@@ -235,7 +233,12 @@ function DayMoves({
         <KDataTable
           label="Day's holder moves"
           columns={COLUMNS}
-          rows={dayMoves.map(rowOf)}
+          rows={dayMoves.map((move) => ({
+            ...move,
+            id: `${move.code} ${move.holder}`,
+            name: move.issuerName,
+            holderName: move.name,
+          }))}
           getRowId={({ id }) => id}
           onRowClick={({ code }) => onRefocus({ stock: code })}
         />

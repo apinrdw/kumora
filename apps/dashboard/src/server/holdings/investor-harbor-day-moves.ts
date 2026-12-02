@@ -86,7 +86,7 @@ export const dayMovesOf = Effect.fnUntraced(function* (
       percentageChange: row.percentage_change ?? undefined,
       stakeBefore: row.stake_before ?? undefined,
       stakeNow: row.stake_now ?? undefined,
-      value: undefined,
+      valueChange: undefined,
       crossing:
         row.move === "new"
           ? "up into 5%"
@@ -100,8 +100,9 @@ export const dayMovesOf = Effect.fnUntraced(function* (
 // The largest change in value first, whichever way; those without a value
 // after, by their change in %, then by stock and name.
 const byValue = (a: InvestorHarborDayMove, b: InvestorHarborDayMove) =>
-  (a.value === undefined ? 1 : 0) - (b.value === undefined ? 1 : 0) ||
-  Math.abs(b.value ?? 0) - Math.abs(a.value ?? 0) ||
+  (a.valueChange === undefined ? 1 : 0) -
+    (b.valueChange === undefined ? 1 : 0) ||
+  Math.abs(b.valueChange ?? 0) - Math.abs(a.valueChange ?? 0) ||
   Math.abs(b.percentageChange ?? 0) - Math.abs(a.percentageChange ?? 0) ||
   a.code.localeCompare(b.code) ||
   a.name.localeCompare(b.name)
@@ -128,7 +129,7 @@ export const valuedDayMoves = Effect.fnUntraced(function* (
       const close = closes.get(line.code)
       return {
         ...line,
-        value:
+        valueChange:
           close === undefined || line.shareChange === undefined
             ? undefined
             : line.shareChange * close,

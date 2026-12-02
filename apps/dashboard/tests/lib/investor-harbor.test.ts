@@ -1049,7 +1049,7 @@ describe("investorHarborView", () => {
             percentageChange: -77,
             stakeBefore: 772,
             stakeNow: 695,
-            value: -8_814_870_000,
+            valueChange: -8_814_870_000,
             crossing: undefined,
           },
         ] as const

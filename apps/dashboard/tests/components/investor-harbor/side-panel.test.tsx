@@ -911,6 +911,23 @@ describe("The side panel's selection", () => {
     expect(hrefsOf(panel() ?? host)).toContain("/stocks/TRUE")
   })
 
+  test("shows a holder's move: its % and lots, and its change in value in its colour alone", async () => {
+    await mount(
+      viewOf({
+        ...stockRead,
+        closes: [{ code: StockCode.make("TRUE"), close: 150 }],
+      })
+    )
+    await choose("holder:DJONI")
+    const moved = [...(panel()?.querySelectorAll("dl > div") ?? [])].find(
+      (tile) => tile.firstElementChild?.textContent === "Holder move"
+    )
+    expect(textOf(moved)).toMatch(
+      /^Holder move ?Down ?▼ 0\.77% turun · ▼ 50,000 turun lots · Rp750 M$/
+    )
+    expect(moved?.innerHTML).toMatch(/class="[^"]*text-down[^"]*">Rp750 M</)
+  })
+
   test("says why a ≥1% holder lists no securities account", async () => {
     await mount(stock)
     await choose("holder:FALLEN")
@@ -939,7 +956,7 @@ test("The side panel's holder moves lead, the largest change in value first", as
   ].map(textOf)
   // Djoni's change is valued; the crossings and today's leaver aren't.
   expect(moves).toEqual([
-    expect.stringMatching(/^Down ?DJONI ?−Rp750 M ?▼ ?0\.77%/),
+    expect.stringMatching(/^Down ?DJONI ?Rp750 M ?▼ ?0\.77%/),
     expect.stringMatching(/^Down out of 5% ?FALLEN ?—/),
     expect.stringMatching(/^Up into 5% ?RISEN ?—/),
     expect.stringMatching(/^Off list ?TODAY ?— ?Left the list 20 Nov 2026/),

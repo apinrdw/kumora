@@ -270,9 +270,9 @@ const InvestorHarborDayMove = Schema.Struct({
   percentageChange: Schema.UndefinedOr(Schema.Number),
   stakeBefore: Schema.UndefinedOr(Schema.Number),
   stakeNow: Schema.UndefinedOr(Schema.Number),
-  // The change in shares at the stock's close that day, in rupiah;
-  // undefined with no close.
-  value: Schema.UndefinedOr(Schema.Number),
+  // The change in value: the change in shares at the stock's close that
+  // day, in rupiah; undefined with no close.
+  valueChange: Schema.UndefinedOr(Schema.Number),
   // A New holder crossed 5% up, an Off-list holder down.
   crossing: Schema.UndefinedOr(
     Schema.Literals(["up into 5%", "down out of 5%"])
