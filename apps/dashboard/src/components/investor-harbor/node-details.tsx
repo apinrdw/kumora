@@ -33,28 +33,30 @@ import { usePoints } from "./pointing"
 import { RefocusLink } from "./refocus-link"
 
 // What the node is: a holder's origin and type, a stock, an owner.
-const kindOf = ({ kind, origin, investorType, ownerOnly }: MapNode) => {
-  if (kind === "stock") return "Stock"
-  if (ownerOnly) return "Ultimate beneficial owner"
-  const about = [
-    origin === undefined ? undefined : ORIGIN_LABEL[origin],
-    investorType === undefined ? undefined : KSEI_TYPE_LABELS[investorType],
-  ].filter((each) => each !== undefined)
-  return about.length === 0 ? "Holder" : about.join(" · ")
-}
+const kindOf = ({ kind, origin, investorType, ownerOnly }: MapNode) =>
+  Effect.sync(() => {
+    if (kind === "stock") return "Stock"
+    if (ownerOnly) return "Ultimate beneficial owner"
+    const about = [
+      origin === undefined ? undefined : ORIGIN_LABEL[origin],
+      investorType === undefined ? undefined : KSEI_TYPE_LABELS[investorType],
+    ].filter((each) => each !== undefined)
+    return about.length === 0 ? "Holder" : about.join(" · ")
+  })
 
 // Where it stands at the focus: its band, or the Off list, and of what.
-const whereOf = (node: MapNode, focus: FocusView) => {
-  const at =
-    focus.kind === "stock"
-      ? `in ${focus.title}`
-      : focus.kind === "holder"
-        ? `held by ${focus.title}`
-        : `through ${focus.title}`
-  if (node.offList) return `Off list ${at}`
-  if (node.band !== undefined) return `${BAND_TITLE[node.band]} ${at}`
-  return node.ownerOnly ? "No stake on the map" : "A hop beyond the bands"
-}
+const whereOf = (node: MapNode, focus: FocusView) =>
+  Effect.sync(() => {
+    const at =
+      focus.kind === "stock"
+        ? `in ${focus.title}`
+        : focus.kind === "holder"
+          ? `held by ${focus.title}`
+          : `through ${focus.title}`
+    if (node.offList) return `Off list ${at}`
+    if (node.band !== undefined) return `${BAND_TITLE[node.band]} ${at}`
+    return node.ownerOnly ? "No stake on the map" : "A hop beyond the bands"
+  })
 
 // The node as a heading names it: a stock's code and issuer.
 function Title({ node }: { node: MapNode }) {
@@ -74,20 +76,6 @@ const STOCK_PAGE = cn(
   kFocus
 )
 
-// Refocuses on the node, the focus going to it on the map, as Enter on it
-// once refocused: the map keeps a node that stays drawn, and the panel is
-// another.
-const centerOn = (
-  { id }: MapNode,
-  refocus: Refocus,
-  onRefocus: (refocus: Refocus) => void
-) => {
-  document
-    .querySelector<SVGElement>(`[data-node="${CSS.escape(id)}"]`)
-    ?.focus({ preventScroll: true })
-  onRefocus(refocus)
-}
-
 function Actions({
   node,
   onRefocus,
@@ -102,7 +90,15 @@ function Actions({
         <KButton
           size="sm"
           icon={IconFocusCentered}
-          onClick={() => centerOn(node, refocus, onRefocus)}
+          onClick={() => {
+            // The focus goes to the node on the map, as Enter on it once
+            // refocused: the map keeps a node that stays drawn, and the
+            // panel is another.
+            document
+              .querySelector<SVGElement>(`[data-node="${CSS.escape(node.id)}"]`)
+              ?.focus({ preventScroll: true })
+            onRefocus(refocus)
+          }}
         >
           Center on {node.kind === "stock" ? node.name : node.label}
         </KButton>
@@ -354,7 +350,8 @@ export function NodeDetailsView({
             <Title node={node} />
           </h2>
           <p className="text-[12px] text-muted-foreground">
-            {kindOf(node)} · {whereOf(node, focus)}
+            {Effect.runSync(kindOf(node))} ·{" "}
+            {Effect.runSync(whereOf(node, focus))}
           </p>
         </div>
         <Actions node={node} onRefocus={onRefocus} />
