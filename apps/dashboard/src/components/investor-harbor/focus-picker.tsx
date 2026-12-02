@@ -14,9 +14,9 @@ import {
 } from "@ui-sdk/react/combobox"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
-import { type RefObject, useEffect, useMemo, useRef, useState } from "react"
+import { type RefObject, useMemo, useRef, useState } from "react"
 
-import { asksForSearch } from "@/components/search-key"
+import { asksForSearch, useDocumentKeyDown } from "@/components/search-key"
 import { FIELD_HEIGHT, fieldControl } from "@/components/k/input"
 import { type FocusMatch, findFoci } from "@/lib/investor-harbor-search"
 
@@ -64,17 +64,12 @@ export type FocusPickerProps = {
 // shell's stock search hears it (shell/stock-search.tsx), which it keeps it
 // from.
 function useShortcut(on: boolean, input: RefObject<HTMLInputElement | null>) {
-  useEffect(() => {
-    if (!on) return
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (!Effect.runSync(asksForSearch(event))) return
-      event.preventDefault()
-      event.stopPropagation()
-      input.current?.focus()
-    }
-    document.addEventListener("keydown", onKeyDown)
-    return () => document.removeEventListener("keydown", onKeyDown)
-  }, [on, input])
+  useDocumentKeyDown(on, (event) => {
+    if (!Effect.runSync(asksForSearch(event))) return
+    event.preventDefault()
+    event.stopPropagation()
+    input.current?.focus()
+  })
 }
 
 export function FocusPicker({

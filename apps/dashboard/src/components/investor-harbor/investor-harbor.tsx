@@ -9,9 +9,10 @@
 import type { WibDate } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
-import { type ReactNode, useEffect, useMemo, useState } from "react"
+import { type ReactNode, useMemo, useState } from "react"
 
 import { KEmptyState } from "@/components/k/empty-state"
+import { isTyped, useDocumentKeyDown } from "@/components/search-key"
 import { kCard } from "@/components/k/styles"
 import { DayPicker } from "@/components/stocks/day-picker"
 import type { FocusView, InvestorHarborView } from "@/lib/investor-harbor"
@@ -163,22 +164,11 @@ function useSelected(
   const selected = focus?.graph.nodes.some(({ id }) => id === chosen?.node)
     ? chosen?.node
     : undefined
-  useEffect(() => {
-    if (selected === undefined) return
-    const onKeyDown = (event: KeyboardEvent) => {
-      // Also as it closes a node's tooltip.
-      if (event.key !== "Escape") return
-      const on = event.target
-      if (
-        on instanceof HTMLElement &&
-        (on.isContentEditable || on.closest("input, textarea, select"))
-      )
-        return
+  useDocumentKeyDown(selected !== undefined, (event) => {
+    // Also as it closes a node's tooltip.
+    if (event.key === "Escape" && !Effect.runSync(isTyped(event.target)))
       setChosen(undefined)
-    }
-    document.addEventListener("keydown", onKeyDown)
-    return () => document.removeEventListener("keydown", onKeyDown)
-  }, [selected])
+  })
   return {
     selected,
     onSelect: (node: string | undefined) =>
