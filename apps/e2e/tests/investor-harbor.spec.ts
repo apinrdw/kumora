@@ -991,16 +991,16 @@ test.describe.serial("Investor Harbor", () => {
     await page.keyboard.press("Tab")
     await expect(nodeOf(map, /^BSDE · /)).toBeFocused()
     await expect(tooltip).toHaveText(/^BSDE · focus stock$/)
-    // Right, down, and right again past the Off list to TLKM, at the map's
-    // lower right.
+    // Right to BPJS, down to the Off list's PARAGA ARTA MIDA under the focus,
+    // right to EUROTRADE, and back left to TLKM, which circles BPJS beside it.
     await page.keyboard.press("ArrowRight")
-    await expect(nodeOf(map, /EKACENTRA/)).toBeFocused()
+    await expect(nodeOf(map, new RegExp(BPJS))).toBeFocused()
     await expect(tooltip).toContainText("of BSDE")
     await page.keyboard.press("ArrowDown")
-    await expect(nodeOf(map, new RegExp(BPJS))).toBeFocused()
+    await expect(nodeOf(map, /^PT. PARAGA ARTA MIDA,/)).toBeFocused()
     await page.keyboard.press("ArrowRight")
     await expect(nodeOf(map, /EUROTRADE/)).toBeFocused()
-    await page.keyboard.press("ArrowRight")
+    await page.keyboard.press("ArrowLeft")
     const telkom = nodeOf(map, /^TLKM · /)
     await expect(telkom).toBeFocused()
     await expect(tooltip).toHaveText(/^TLKM · TELKOM INDONESIA/)
@@ -1020,8 +1020,9 @@ test.describe.serial("Investor Harbor", () => {
     }
     for (let zoom = 0; zoom < 4; zoom++) await page.keyboard.press("+")
     await expect.poll(inView).toBe(false)
-    await page.keyboard.press("ArrowUp")
-    await page.keyboard.press("ArrowDown")
+    // To BPJS, which it circles, and back.
+    await page.keyboard.press("ArrowLeft")
+    await page.keyboard.press("ArrowRight")
     await expect(telkom).toBeFocused()
     await expect.poll(inView).toBe(true)
 
