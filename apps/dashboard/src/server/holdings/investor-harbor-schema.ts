@@ -302,9 +302,8 @@ export const InvestorHarborRead = Schema.Struct({
   issuers: Schema.Array(
     Schema.Struct({ code: StockCode, issuerName: Schema.String })
   ),
-  // The as-of day's close of each stock of a stock or holder focus's two
-  // hops; none for a stock with no candle of that day, and none at all for
-  // a custodian focus, which shows no values.
+  // The as-of day's close of each stock in view of a stock, holder or
+  // custodian focus; none for a stock with no candle of that day.
   closes: Schema.Array(
     Schema.Struct({ code: StockCode, close: Schema.Number })
   ),
