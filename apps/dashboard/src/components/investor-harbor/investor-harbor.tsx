@@ -166,18 +166,22 @@ function useSearched(
 // selecting none.
 // Decision: a click on Investor Harbor selects a node, and a refocus is asked for
 // (apps/dashboard/docs/adr/0168-a-click-on-investor-harbor-selects-a-node-and-a-refocus-is-asked-for.md)
-function useSelected(focus: FocusView | undefined, panel: string | undefined) {
+function useSelected(
+  focus: FocusView | undefined,
+  panel: string | undefined,
+  refocus: (refocus: Refocus) => void
+) {
   const [chosen, setChosen] = useState<{ map: string; node: string }>()
-  const selected =
-    chosen !== undefined &&
-    chosen.map === panel &&
-    focus?.graph.nodes.some(({ id }) => id === chosen.node)
-      ? chosen.node
-      : undefined
+  // Dropped as the focus changes, so back to it opens its overview.
+  if (chosen !== undefined && chosen.map !== panel) setChosen(undefined)
+  const selected = focus?.graph.nodes.some(({ id }) => id === chosen?.node)
+    ? chosen?.node
+    : undefined
   useEffect(() => {
     if (selected === undefined) return
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return
+      // Also as it closes a node's tooltip.
+      if (event.key !== "Escape") return
       const on = event.target
       if (
         on instanceof HTMLElement &&
@@ -197,25 +201,31 @@ function useSelected(focus: FocusView | undefined, panel: string | undefined) {
           ? undefined
           : { map: panel, node }
       ),
+    // A refocus drops the selection at once, before the next map is read:
+    // back to this one opens its overview.
+    onRefocus: (to: Refocus) => {
+      setChosen(undefined)
+      refocus(to)
+    },
   }
 }
 
 function Page({
   map,
   list,
-  onRefocus,
+  onRefocus: refocus,
   onDay,
   ...filters
 }: InvestorHarborPageProps) {
+  const focus = map.refused === undefined ? map.focus : undefined
+  const panel = focus && Effect.runSync(focusKey(focus))
+  const { selected, onSelect, onRefocus } = useSelected(focus, panel, refocus)
   const { hidden, onHide } = useFilters(map.focus?.graph, filters)
   const { searched, onPick, onClearSearched } = useSearched(
     map.focus?.graph,
     hidden,
     onRefocus
   )
-  const focus = map.refused === undefined ? map.focus : undefined
-  const panel = focus && Effect.runSync(focusKey(focus))
-  const { selected, onSelect } = useSelected(focus, panel)
   const drawn =
     focus !== undefined && Effect.runSync(mapDrawn(focus.graph.nodes))
   const picker = <FocusPicker state={list} onPick={onPick} shortcut={drawn} />

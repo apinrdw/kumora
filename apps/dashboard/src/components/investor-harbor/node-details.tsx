@@ -81,6 +81,20 @@ const STOCK_PAGE = cn(
   kFocus
 )
 
+// Refocuses on the node, the focus going to it on the map, as Enter on it
+// once refocused: the map keeps a node that stays drawn, and the panel is
+// another.
+const centerOn = (
+  { id }: MapNode,
+  refocus: Refocus,
+  onRefocus: (refocus: Refocus) => void
+) => {
+  document
+    .querySelector<SVGElement>(`[data-node="${CSS.escape(id)}"]`)
+    ?.focus({ preventScroll: true })
+  onRefocus(refocus)
+}
+
 function Actions({
   node,
   onRefocus,
@@ -95,7 +109,7 @@ function Actions({
         <KButton
           size="sm"
           icon={IconFocusCentered}
-          onClick={() => onRefocus(refocus)}
+          onClick={() => centerOn(node, refocus, onRefocus)}
         >
           Center on {node.kind === "stock" ? node.name : node.label}
         </KButton>

@@ -72,6 +72,14 @@ const TAB_CLASS = cn(
   kFocus
 )
 
+function None({ text }: { text: string }) {
+  return (
+    <p className="rounded-md border border-dashed border-border px-3.5 py-3 text-[13px] text-muted-foreground">
+      {text}
+    </p>
+  )
+}
+
 export function OverviewTabs({
   focus,
   panes,
@@ -86,18 +94,30 @@ export function OverviewTabs({
   // Whether the screen is wide enough for columns.
   wide: boolean
 }) {
-  if (wide)
+  const tabs = Effect.runSync(tabsOf(focus))
+  if (wide) {
+    const [own, ...rest] = tabs
     return (
       <>
-        <div className="flex min-w-0 flex-col gap-5">{panes.holders}</div>
         <div className="flex min-w-0 flex-col gap-5">
-          {panes.custodians}
-          {panes["off list"]}
-          {panes.owners}
+          {own && panes[own.tab]}
+        </div>
+        <div className="flex min-w-0 flex-col gap-5">
+          {rest.map(({ tab: value, label, none }) => (
+            <div key={value} className="flex min-w-0 flex-col gap-2">
+              {panes[value]}
+              {none !== undefined && (
+                <>
+                  <h3 className="text-[15px] font-semibold">{label}</h3>
+                  <None text={none} />
+                </>
+              )}
+            </div>
+          ))}
         </div>
       </>
     )
-  const tabs = Effect.runSync(tabsOf(focus))
+  }
   return (
     <Tabs
       value={tab}
@@ -126,11 +146,7 @@ export function OverviewTabs({
           className={cn("flex min-w-0 flex-col gap-4", kFocus)}
         >
           {panes[value]}
-          {none !== undefined && (
-            <p className="rounded-md border border-dashed border-border px-3.5 py-3 text-[13px] text-muted-foreground">
-              {none}
-            </p>
-          )}
+          {none !== undefined && <None text={none} />}
         </TabsPanel>
       ))}
     </Tabs>
