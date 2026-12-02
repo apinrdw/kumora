@@ -159,8 +159,15 @@ const Circles = memo(function Circles({ scene }: { scene: Scene }) {
       strokeDasharray="2 6"
     >
       <Leavers of="circle" />
-      {scene.rings.map(({ id }) => (
-        <circle key={id} data-circle={id} vectorEffect="non-scaling-stroke" />
+      {/* An orbit is solid and fainter: a satellite's, not a band's. */}
+      {scene.rings.map(({ id, orbit }) => (
+        <circle
+          key={id}
+          data-circle={id}
+          strokeDasharray={orbit ? "none" : undefined}
+          strokeOpacity={orbit ? 0.45 : undefined}
+          vectorEffect="non-scaling-stroke"
+        />
       ))}
     </g>
   )
@@ -177,7 +184,7 @@ const Links = memo(function Links({ scene }: { scene: Scene }) {
           {...(link.owner
             ? {
                 stroke: KIND_COLOR.owner,
-                strokeDasharray: "0.1 4",
+                strokeDasharray: "0.1 5",
                 strokeLinecap: "round" as const,
               }
             : { strokeDasharray: link.dashed ? "3 3" : undefined })}

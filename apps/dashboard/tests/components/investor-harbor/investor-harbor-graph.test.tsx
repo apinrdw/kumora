@@ -23,7 +23,7 @@ import {
 // The layout the worker would give, set below: the focus at the centre,
 // each other node further out to the right.
 const mocks = vi.hoisted((): { layout: Layout | undefined } => ({
-  layout: { positions: {}, rings: [] },
+  layout: { positions: {}, rings: [], orbits: [] },
 }))
 
 vi.mock("@/components/investor-harbor/use-investor-harbor-layout", () => ({
@@ -87,6 +87,7 @@ const LAYOUT: Layout = {
     { ring: "1%", radius: 100 },
     { ring: "off list", radius: 200 },
   ],
+  orbits: [],
   positions: Object.fromEntries(
     nodes.map((node, at) => [node.id, { x: node.focus ? 0 : 100 * at, y: 0 }])
   ),
@@ -404,6 +405,7 @@ describe("InvestorHarborGraph's viewport", () => {
     onPhone()
     mocks.layout = {
       rings: [],
+      orbits: [],
       positions: Object.fromEntries(
         nodes.map(({ id, focus: centre, offList }) => [
           id,
@@ -446,6 +448,7 @@ const TRUE = "stock:TRUE"
 // and TRUE by the view's buttons.
 const CORNERED: Layout = {
   rings: [],
+  orbits: [],
   positions: {
     [DJONI]: { x: 0, y: 0 },
     [BSDE]: { x: -300, y: 90 },
@@ -619,6 +622,7 @@ describe("InvestorHarborGraph's drawing", () => {
     const gone: MapNode = { ...left, id: "gone", kind: "holder", radius: 20 }
     mocks.layout = {
       rings: [],
+      orbits: [],
       positions: Object.fromEntries(
         [...nodes, bank, gone].map(({ id }, n) => [id, { x: 100 * n, y: 0 }])
       ),
@@ -745,6 +749,7 @@ describe("InvestorHarborGraph under the mouse", () => {
   test("picks by the edges of the dots' shapes", async () => {
     mocks.layout = {
       rings: [],
+      orbits: [],
       positions: {
         [DJONI]: { x: 0, y: 0 },
         [BSDE]: { x: 45, y: 45 },
@@ -929,6 +934,7 @@ describe("InvestorHarborGraph's custodians", () => {
   beforeEach(() => {
     mocks.layout = {
       rings: [],
+      orbits: [],
       positions: {
         "stock:TRUE": { x: 0, y: 0 },
         "holder:DJONI": { x: -100, y: 0 },
@@ -1081,6 +1087,7 @@ describe("InvestorHarborGraph's keyboard", () => {
   test("moves by where the nodes are, with the tooltip on the one focused", async () => {
     mocks.layout = {
       rings: [],
+      orbits: [],
       positions: {
         [DJONI]: { x: 0, y: 0 },
         [BSDE]: { x: -100, y: 0 },
@@ -1375,6 +1382,7 @@ const bsde = Effect.runSync(
 ).focus
 const BSDE_LAYOUT: Layout = {
   rings: [{ ring: "1%", radius: 200 }],
+  orbits: [],
   positions: {
     [BSDE]: { x: 0, y: 0 },
     [DJONI]: { x: 0, y: 200 },
@@ -1987,6 +1995,7 @@ describe("InvestorHarborGraph's dragged nodes", () => {
   const LEFT = "holder:LEFT"
   const HELD_LAYOUT: Layout = {
     rings: [{ ring: "1%", radius: 200 }],
+    orbits: [],
     positions: {
       [BSDE]: { x: 0, y: 0 },
       [DJONI]: { x: 0, y: -200 },
@@ -2434,6 +2443,7 @@ describe("InvestorHarborGraph's morph of a hub", () => {
     }
   const layoutOf = (of: typeof focus, y: number): Layout => ({
     rings: [],
+    orbits: [],
     positions: Object.fromEntries(
       (of?.graph.nodes ?? []).map(({ id }, n) => [id, { x: 10 * n, y }])
     ),
@@ -2528,6 +2538,7 @@ describe("InvestorHarborGraph's morph of a hub", () => {
       // Far out, so the toggle refits.
       mocks.layout = {
         rings: [],
+        orbits: [],
         positions: {
           ...layoutOf(whole, 0).positions,
           [TRUE]: { x: -5_000, y: 0 },
@@ -2850,6 +2861,7 @@ describe("InvestorHarborGraph's emphasis", () => {
     await render(true, bsde)
     mocks.layout = {
       rings: [],
+      orbits: [],
       positions: {
         [BSDE]: { x: 0, y: 0 },
         [DJONI]: { x: 100, y: 0 },
@@ -2891,6 +2903,7 @@ describe("InvestorHarborGraph's emphasis", () => {
     }
     mocks.layout = {
       rings: [],
+      orbits: [],
       positions: Object.fromEntries(
         graph.nodes.map(({ id }, index) => [id, { x: 100 * index, y: 0 }])
       ),

@@ -71,12 +71,12 @@ export interface MapNode {
   // What the dot prints inside: a stock's code, a custodian's broker code.
   readonly inside: string | undefined
   // Its holding's band, filled or outlined; undefined on the focus and a
-  // stock of the outer ring.
+  // stock of the hop beyond.
   readonly band: Band | undefined
   readonly origin: Origin
   readonly investorType: KseiType | undefined
   // The holding its stake is of: a holder's of a stock, or a holder
-  // focus's of a stock; undefined on a stock focus and its outer ring.
+  // focus's of a stock; undefined on a stock focus and its hop beyond.
   readonly holding:
     | { readonly code: StockCode; readonly holderName: string }
     | undefined
@@ -92,8 +92,8 @@ export interface MapNode {
   readonly radius: number
   readonly focus: boolean
   // The ring it is laid out on goes by it.
-  // Decision: Investor Harbor is laid out on band rings, by figures and ids alone
-  // (apps/dashboard/docs/adr/0148-investor-harbor-is-laid-out-on-band-rings-by-figures-and-ids-alone.md)
+  // Decision: Investor Harbor's holders keep band rings and their satellites circle them
+  // (apps/dashboard/docs/adr/0162-investor-harbors-holders-keep-band-rings-and-their-satellites-circle-them.md)
   readonly hop: Hop
   // A holding the focus left: drawn faded and dashed, hidden by the Off
   // list toggle.
@@ -628,7 +628,7 @@ const rowsByEnd = Effect.fnUntraced(function* ({ rows }: MapOwner) {
 })
 
 // `nodes` with the owners on them: a holder's node marked, and each other
-// owner a node of its own, on the outer ring. One link an end, but none to a
+// owner a node of its own, a satellite. One link an end, but none to a
 // stock it holds, whose holding's link stays as it is.
 //
 // Decision: an ultimate beneficial owner's link carries no stake
@@ -689,8 +689,8 @@ const reportedHead = (
       : head
   )
 
-// The node of a stock whose report names `owner` by `rows`: a new one on the
-// outer ring, beyond the owner nearest the focus.
+// The node of a stock whose report names `owner` by `rows`: a new one of the
+// hop beyond, past the owner nearest the focus.
 const reportingNode = Effect.fnUntraced(function* (
   code: StockCode,
   known: MapNode | undefined,

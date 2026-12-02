@@ -146,7 +146,10 @@ const placeDot = (
   write(el, "viewBox", `${-at.x * scale} ${-at.y * scale} ${size} ${size}`)
 }
 
-// Each of `rings`: its circle, and its label over its top.
+const CENTRE: Place = { x: 0, y: 0 }
+
+// Each of `rings`: its circle, round its hub where it is an orbit, and its
+// label over its top.
 export const paintRings = (
   parts: MapParts,
   rings: ReadonlyArray<SceneRing>,
@@ -158,6 +161,10 @@ export const paintRings = (
       const { y } = places.get(ring.id) ?? ring
       const presence = frame.presence.get(ring.id) ?? 1
       const circle = parts.circles.get(ring.id)
+      const centre =
+        ring.around === undefined ? CENTRE : (places.get(ring.around) ?? CENTRE)
+      write(circle, "cx", `${centre.x}`)
+      write(circle, "cy", `${centre.y}`)
       write(circle, "r", `${-y}`)
       writeOpacity(circle, presence)
       const caption = parts.captions.get(ring.id)

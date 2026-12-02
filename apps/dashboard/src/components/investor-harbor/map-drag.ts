@@ -1,6 +1,6 @@
 // A drag of one of Investor Harbor's nodes (spec apinrdw/kumora#790, "Drag and
 // animation"): the node stays under the pointer and where it is dropped, what
-// fans out from it follows on springs, and its other neighbours sway. The places
+// circles it follows on springs, and its other neighbours sway. The places
 // it gives lie over the layout's, which never changes. It is the canvas's
 // (map-canvas.ts), which draws what it says and tells it of the pointer; its
 // springs are the frame loop's to step (frame-loop.ts).
@@ -71,7 +71,7 @@ const atRest = ({ x, y, vx, vy }: Spring, zoom: number) =>
 // A node a drag moves: one drawn, or one the filters hide.
 type Fanned = Pick<SceneNode, "id" | "x" | "y" | "hangs">
 
-// All that fans out from `lead`, and from that, shown or not; nothing from the
+// All that circles `lead`, shown or not; nothing from the
 // focus, which moves alone.
 const fanOf = (scene: Scene, lead: SceneNode) =>
   Effect.sync(() => {
