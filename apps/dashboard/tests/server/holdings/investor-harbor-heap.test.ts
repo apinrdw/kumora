@@ -313,9 +313,10 @@ describe("Investor Harbor's read of a hub", () => {
         }).pipe(Effect.provide(layer))
         const view = yield* investorHarborView(read)
         const retained = ((yield* retainedHeap) - before) / 2 ** 20
-        // Every block of the day, through it.
+        // Every block of the day, through it, and every stock's close.
         assert.strictEqual(read.links.length, ABOVE_5_DAY_ROWS)
         assert.strictEqual(read.custodians.length, ABOVE_5_DAY_ROWS)
+        assert.strictEqual(read.closes.length, STOCKS.length)
         // It, the hub and every other block's holder, and every stock.
         assert.strictEqual(
           view.focus?.graph.nodes.length,
