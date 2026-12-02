@@ -54,7 +54,8 @@ export function UserMenu({
         aria-label={`Account menu for ${viewer.name}`}
         className={cn(
           "hover:bg-elevated flex items-center gap-2.5 rounded-sm text-left outline-none focus-visible:ring-1 focus-visible:ring-primary",
-          variant === "rail" && "w-full justify-center p-3 xl:justify-start",
+          variant === "rail" &&
+            "nav-wide:justify-start w-full justify-center p-3",
           variant === "avatar" && "p-0.5"
         )}
       >
@@ -66,7 +67,7 @@ export function UserMenu({
         </span>
         {variant === "rail" && (
           <>
-            <span className="hidden min-w-0 flex-1 flex-col leading-[1.2] xl:flex">
+            <span className="nav-wide:flex hidden min-w-0 flex-1 flex-col leading-[1.2]">
               <b className="truncate text-[13px] font-semibold text-foreground">
                 {viewer.name}
               </b>
@@ -74,7 +75,7 @@ export function UserMenu({
                 {viewer.email}
               </span>
             </span>
-            <IconChevronDown className="hidden size-4 text-muted-foreground xl:block" />
+            <IconChevronDown className="nav-wide:block hidden size-4 text-muted-foreground" />
           </>
         )}
       </DropdownMenuTrigger>
