@@ -1,9 +1,9 @@
-// Reads a zip's entries by hand: its central directory, then workerd's
-// DecompressionStream for a deflated entry. It handles what IDX's .xlsx
-// reports and KSEI's .zip files are: stored or deflated entries, no ZIP64.
-import { Effect, Schema, Stream } from "effect"
+// Reads a zip's entries by hand: its central directory, then node:zlib for a
+// deflated entry. It handles what IDX's .xlsx reports and KSEI's .zip files
+// are: stored or deflated entries, no ZIP64.
+import { inflateRawSync } from "node:zlib"
 
-import { collectCapped } from "../archive/capped-body.ts"
+import { Effect, Schema } from "effect"
 
 class ZipUnreadable extends Schema.TaggedError<ZipUnreadable>()(
   "ZipUnreadable",
@@ -71,6 +71,22 @@ export const zipEntries = Effect.fnUntraced(function* (bytes: Uint8Array) {
   return entries as ReadonlyMap<string, Entry>
 })
 
+const over = (name: string, maxBytes: number) =>
+  unreadable(`${name} inflates past ${maxBytes} bytes`)
+
+// `raw` inflated, refused past `maxBytes`.
+// Decision: node:zlib's output cap, as DecompressionStream takes uncounted memory
+// (apps/dashboard/docs/adr/0045-a-holdings-parse-fits-a-bounded-heap.md)
+const inflate = (raw: Uint8Array, name: string, maxBytes: number) =>
+  Effect.try({
+    try: () => inflateRawSync(raw, { maxOutputLength: maxBytes }),
+    // A RangeError is all that Node's and workerd's errors past the cap share.
+    catch: (cause) =>
+      cause instanceof RangeError
+        ? over(name, maxBytes)
+        : unreadable(`${name} doesn't inflate`),
+  })
+
 // The text of the entry `name`, inflated, refused past `maxBytes`.
 export const entryText = Effect.fnUntraced(function* (
   bytes: Uint8Array,
@@ -80,23 +96,13 @@ export const entryText = Effect.fnUntraced(function* (
 ) {
   const entry = entries.get(name)
   if (entry === undefined) return yield* unreadable(`The file has no ${name}`)
-  const raw = bytes.slice(entry.offset, entry.offset + entry.size)
-  if (entry.method !== 0 && entry.method !== 8)
+  const raw = bytes.subarray(entry.offset, entry.offset + entry.size)
+  if (entry.method === 8)
+    return new TextDecoder().decode(yield* inflate(raw, name, maxBytes))
+  if (entry.method !== 0)
     return yield* unreadable(
       `${name} uses zip compression method ${entry.method}`
     )
-  const inflated = yield* collectCapped(
-    entry.method === 0
-      ? Stream.make(raw)
-      : Stream.fromReadableStream({
-          evaluate: () =>
-            new Blob([raw])
-              .stream()
-              .pipeThrough(new DecompressionStream("deflate-raw")),
-          onError: () => unreadable(`${name} doesn't inflate`),
-        }),
-    maxBytes,
-    () => unreadable(`${name} inflates past ${maxBytes} bytes`)
-  )
-  return new TextDecoder().decode(inflated)
+  if (raw.length > maxBytes) return yield* over(name, maxBytes)
+  return new TextDecoder().decode(raw)
 })
