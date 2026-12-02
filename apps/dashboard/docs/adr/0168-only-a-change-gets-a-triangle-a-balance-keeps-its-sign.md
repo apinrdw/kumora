@@ -8,6 +8,7 @@ Sites:
 
 - `apps/dashboard/src/lib/format.ts`
 - `apps/dashboard/src/components/k/delta.tsx`
+- `apps/dashboard/src/components/investor-harbor/holder-moves.tsx`
 - `apps/dashboard/src/components/investor-tides/investor-tides.tsx`
 - `apps/dashboard/src/components/market-bubbles/bubble-labels.ts`
 - `apps/dashboard/src/components/market-live/book-readout.tsx`
