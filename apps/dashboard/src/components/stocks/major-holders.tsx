@@ -14,12 +14,12 @@ import { kCard, kFocus } from "@/components/k/styles"
 import { MonthTabs } from "@/components/stocks/choice"
 import { EveryMonth } from "@/components/stocks/every-month"
 import {
-  Delta,
-  OpenInvestorHarborLink,
-  lotsChangeText,
+  ChangeUnder,
+  lotsChangeSize,
   MoveChip,
+  OpenInvestorHarborLink,
   OwnershipBar,
-  percentChangeText,
+  percentChangeSize,
   percentOf,
 } from "@/components/stocks/holder-cells"
 import { count, lotsOfShares } from "@/lib/format"
@@ -250,12 +250,12 @@ function HolderRow({
         {off ? (
           <div>was {Effect.runSync(percentOf(line.percentageHundredths))}</div>
         ) : (
-          <Delta value={line.percentageChange} text={percentChangeText} />
+          <ChangeUnder value={line.percentageChange} size={percentChangeSize} />
         )}
       </td>
       <td className="num text-right whitespace-nowrap">
         <div>{off ? "—" : Effect.runSync(lotsOfShares(line.total))}</div>
-        {!off && <Delta value={line.shareChange} text={lotsChangeText} />}
+        {!off && <ChangeUnder value={line.shareChange} size={lotsChangeSize} />}
       </td>
       <td className="num text-right whitespace-nowrap">
         {off || line.inScrip === undefined

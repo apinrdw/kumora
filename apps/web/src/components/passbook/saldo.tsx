@@ -100,7 +100,7 @@ export function Saldo({ copy, lang }: { copy: Copy; lang: Lang }) {
                     {Effect.runSync(signed(b.lots, lang))}
                   </td>
                   <td className="border-cloth/25 border-l pr-1 text-right whitespace-nowrap">
-                    {b.rupiah < 0 ? "−" : "+"}
+                    {b.rupiah < 0 ? "−" : b.rupiah > 0 ? "+" : ""}
                     {Effect.runSync(rupiahBillions(Math.abs(b.rupiah), lang))}
                   </td>
                 </tr>

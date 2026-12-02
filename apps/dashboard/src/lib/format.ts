@@ -81,16 +81,43 @@ export const idr = (n: number) =>
 export const plain = (n: number, digits: 0 | 1 | 2 = 0) =>
   Effect.sync(() => (digits === 2 ? nf2 : digits === 1 ? nf1 : nfInt).format(n))
 
-// A percentage change is marked ▲ or ▼, never + or −, on every page (DESIGN.md,
-// "Delta").
-export const changeMark = (n: number) =>
-  Effect.sync(() => (n > 0 ? "▲ " : n < 0 ? "▼ " : ""))
-
-/** 1.35 → `▲ 1.35%`, −1.35 → `▼ 1.35%`, 0 → `0.00%` */
+/** +1.35% */
 export const pct = (n: number) =>
   n === 0
     ? Effect.succeed("0.00%")
-    : Effect.map(changeMark(n), (mark) => mark + nf2.format(Math.abs(n)) + "%")
+    : Effect.map(sign(n), (s) => s + nf2.format(Math.abs(n)) + "%")
+
+// Decision: a change shows ▲/▼ and no sign; a balance keeps its +/− sign
+// (apps/dashboard/docs/adr/0168-only-a-change-gets-a-triangle-a-balance-keeps-its-sign.md)
+export const CHANGE_GLYPH: Record<Direction, string> = {
+  up: "▲",
+  down: "▼",
+  flat: "",
+}
+
+export const CHANGE_TONE: Record<Direction, string> = {
+  up: "text-up",
+  down: "text-down",
+  flat: "text-muted-foreground",
+}
+
+// A change's or a balance's colour class: zero is muted, never up.
+export const directionTone = (n: number) =>
+  Effect.map(direction(n), (towards) => CHANGE_TONE[towards])
+
+/** 1.35 → `1.35%`, the size of a % change without its direction. */
+export const changePercent = (n: number) =>
+  Effect.map(plain(Math.abs(n), 2), (text) => `${text}%`)
+
+/** ▲ 1.35%, ▼ 1.35%, 0.00%: a change's text, its size after its triangle. */
+export const changeText = Effect.fnUntraced(function* (
+  n: number,
+  size: (n: number) => Effect.Effect<string> = changePercent
+) {
+  const glyph = CHANGE_GLYPH[yield* direction(n)]
+  const text = yield* size(n)
+  return glyph === "" ? text : `${glyph} ${text}`
+})
 
 /** A price: 9,275 for a stock, 7,243.18 for an index, whose prices are fractional. */
 export const price = (n: number) => plain(n, Number.isInteger(n) ? 0 : 2)

@@ -7,12 +7,14 @@ import {
   asOf,
   tapeTime,
   billionShort,
+  changeText,
   compact,
   compactIdr,
   dateTime,
   datedTime,
   dayLabel,
   direction,
+  directionTone,
   idr,
   pct,
   plain,
@@ -37,10 +39,10 @@ describe("en-US number formatting", () => {
     })
   )
 
-  it.effect("pct always shows two decimals after a ▲ or ▼", () =>
+  it.effect("pct always shows two decimals and a typographic minus", () =>
     Effect.gen(function* () {
-      expect(yield* pct(1.35)).toBe("▲ 1.35%")
-      expect(yield* pct(-1.35)).toBe("▼ 1.35%")
+      expect(yield* pct(1.35)).toBe("+1.35%")
+      expect(yield* pct(-1.35)).toBe(`${MINUS}1.35%`)
       expect(yield* pct(0)).toBe("0.00%")
     })
   )
@@ -50,6 +52,27 @@ describe("en-US number formatting", () => {
       expect(yield* signed(90)).toBe("+90")
       expect(yield* signed(-1.5, 1)).toBe(`${MINUS}1.5`)
       expect(yield* signed(0)).toBe("0")
+    })
+  )
+
+  it.effect(
+    "changeText puts a triangle before a change's size, and none on zero",
+    () =>
+      Effect.gen(function* () {
+        expect(yield* changeText(1.35)).toBe("▲ 1.35%")
+        expect(yield* changeText(-1.35)).toBe("▼ 1.35%")
+        expect(yield* changeText(0)).toBe("0.00%")
+        expect(
+          yield* changeText(-2, (n) => Effect.succeed(`${Math.abs(n)} lots`))
+        ).toBe("▼ 2 lots")
+      })
+  )
+
+  it.effect("directionTone mutes zero rather than counting it as up", () =>
+    Effect.gen(function* () {
+      expect(yield* directionTone(3)).toBe("text-up")
+      expect(yield* directionTone(-3)).toBe("text-down")
+      expect(yield* directionTone(0)).toBe("text-muted-foreground")
     })
   )
 

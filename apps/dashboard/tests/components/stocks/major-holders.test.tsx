@@ -170,12 +170,18 @@ describe("Major holders", () => {
       [
         "ADARO STRATEGIC INVESTMENTS",
         "Up",
-        "41.10%▲ 0.10%",
-        "32,100,000+100,000",
+        "41.10%▲ 0.10% naik",
+        "32,100,000▲ 100,000 naik",
         "0%",
       ],
       ["PT PARAGA ARTAMIDA", "New", "5.20%", "4,000,000", "25%"],
-      ["T PERMADI RACHMAT", "Unchanged", "3.48%±0.00%", "2,700,004+4", "0%"],
+      [
+        "T PERMADI RACHMAT",
+        "Unchanged",
+        "3.48%0.00% tidak berubah",
+        "2,700,004▲ 4 naik",
+        "0%",
+      ],
       ["GAMMA CAPITAL", "Off list", "—was 2.00%", "—", "—"],
     ])
     expect(
@@ -200,15 +206,15 @@ describe("Major holders", () => {
       [
         "ADARO STRATEGIC INVESTMENTS",
         "Unchanged",
-        "41.10%±0.00%",
-        "32,100,000±0",
+        "41.10%0.00% tidak berubah",
+        "32,100,0000 tidak berubah",
         "0%",
       ],
       [
         "T PERMADI RACHMAT",
         "Unchanged",
-        "3.48%±0.00%",
-        "2,700,004.5+0.5",
+        "3.48%0.00% tidak berubah",
+        "2,700,004.5▲ 0.5 naik",
         "0%",
       ],
       ["PT PARAGA ARTAMIDA", "Off list", "—was 5.20%", "—", "—"],

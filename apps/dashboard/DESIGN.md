@@ -314,7 +314,7 @@ The freshness pill beside every live-looking value: 22px, fully rounded, Raised 
 
 ### Provenance Line and Delta (signature)
 
-`KSourceLine` sets the "source · per 14.45 WIB" line in 12px muted text under any live value. `Delta` renders a signed change as a ▲ (up) or ▼ (down) before the unsigned figure, in Up green or Down red, plus a screen-reader word, and "—" for no value. Every percentage change on every page is marked this way, never with + or −: `pct` and the holder tables' `percentChangeText` write "▲ 1.35%" and "▼ 0.32%". A flat change has no triangle. Amounts (lots, rupiah, price points) keep their sign.
+`KSourceLine` sets the "source · per 14.45 WIB" line in 12px muted text under any live value. `Delta` renders a change, a figure's move from an earlier value of itself, as ▲ (up) or ▼ (down) before its unsigned size, in Up green or Down red, plus a screen-reader word, and "—" for no value: "▲ 1.35%", "▼ 200" lots, "▲ Rp1.2 B" of tide. A zero change is a muted "0.00%" with no triangle, and a change in a percentage is written in %, never pp or pts. Text outside a component (canvas labels, tooltip strings) writes it through `changeText`. A balance, one side minus the other at one time (a broker's net, Delta, CVD, Buy/Sell delta %, Imbalance), keeps its + or − sign and never takes a triangle (ADR 0168).
 
 ### Data Table
 
@@ -369,7 +369,7 @@ The freshness pill beside every live-looking value: 22px, fully rounded, Raised 
 - **Do** put `num` on every changing figure and right-align numeric table columns.
 - **Do** show freshness (`KStatusPill`) and provenance (`KSourceLine`) beside every live-looking value, and render a missing value as "—".
 - **Do** keep depth tonal: Surface cards with a 1px border on the Canvas.
-- **Do** pair every semantic color with a non-color cue: a ▲ or ▼ on a percentage change, `[F]`/`[D]` on a broker code, an icon on a badge.
+- **Do** pair every semantic color with a non-color cue: a ▲ or ▼ on a change, a sign on a balance, `[F]`/`[D]` on a broker code, an icon on a badge.
 - **Do** use the 2px Teal focus outline (`kFocus`) on every interactive element.
 
 ### Don't:

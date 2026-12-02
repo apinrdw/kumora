@@ -576,7 +576,7 @@ test.describe.serial("Investor Harbor", () => {
     // Perintis is down on 19 Nov; Agung holds as it did.
     await expect(band(page, "5% and above").nth(0)).toContainText("Unchanged")
     await expect(band(page, "5% and above").nth(1)).toContainText(
-      /▼ 0\.77%.*Down.* lots/
+      /▼ 0\.77% turun.*Down.* lots/
     )
 
     // Panca left Sep's ≥1% list and Djoni Aug's.
@@ -2401,10 +2401,10 @@ test.describe.serial("Investor Harbor", () => {
     )
     await expect(band(page, "1% to 5%").nth(1)).toContainText(/TLKM.*shares$/)
 
-    // A day not built: no values, and no other day's close. 25 Jun, as
-    // Investor Tides' spec builds 19 Nov, closing ENRG among others.
-    await page.goto(`${INVESTOR_HARBOR}?stock=ENRG&day=2026-06-25`)
-    await expect(mapOf(page, "ENRG")).toBeVisible()
+    // A day not built: no values, and no other day's close. 25 Jun, since
+    // the Investor Tides spec seeds 19 Nov's closes into the same database.
+    await page.goto(`${INVESTOR_HARBOR}?stock=TRUE&day=2026-06-25`)
+    await expect(mapOf(page, "TRUE")).toBeVisible()
     await expect(page.getByText(/at the close of/)).toHaveCount(0)
     await expect(page.getByText(/Rp\d/)).toHaveCount(0)
   })

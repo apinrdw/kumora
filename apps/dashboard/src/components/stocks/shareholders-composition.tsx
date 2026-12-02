@@ -6,6 +6,7 @@ import { Effect } from "effect"
 import { useState } from "react"
 
 import { KChip } from "@/components/k/chip"
+import { Moved } from "@/components/k/delta"
 import { kCard } from "@/components/k/styles"
 import { Choice, MonthTabs } from "@/components/stocks/choice"
 import { compact } from "@/lib/format"
@@ -266,12 +267,14 @@ function HolderRow({ row }: { row: Composition["rows"][number] }) {
               {Effect.runSync(percent(was))} →{" "}
             </span>
           )}
-          <b
-            className={cn(
-              was !== undefined && (row.share > was ? "text-up" : "text-down")
-            )}
-          >
-            {Effect.runSync(percent(row.share))}
+          <b>
+            <Moved
+              towards={
+                was === undefined ? undefined : row.share > was ? "up" : "down"
+              }
+            >
+              {Effect.runSync(percent(row.share))}
+            </Moved>
           </b>
         </span>
       </div>

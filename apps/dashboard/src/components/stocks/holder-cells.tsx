@@ -6,6 +6,7 @@ import type { BrokerCode } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 
+import { Delta } from "@/components/k/delta"
 import { kFocus } from "@/components/k/styles"
 import { KTooltip } from "@/components/k/tooltip"
 import { MOVEMENT } from "@/components/stocks/holder-movement"
@@ -13,31 +14,22 @@ import { type MoveKind, TREND_PERIODS } from "@/domain/holdings"
 import type { Transfer } from "@/lib/daily-holders"
 import type { InvestorHarborSearch } from "@/lib/investor-harbor-search"
 import type { Move, TrendCell } from "@/lib/holder-identity"
-import { changeMark, lotsOfShares, MINUS, plain } from "@/lib/format"
+import { changeText, lotsOfShares, plain } from "@/lib/format"
 
 /** 4110 → `41.10%` */
 export const percentOf = (hundredths: number) =>
   Effect.map(plain(hundredths / 100, 2), (text) => `${text}%`)
 
-const signOf = (n: number) => Effect.succeed(n > 0 ? "+" : n < 0 ? MINUS : "±")
+/** −10 → `0.10%`: a stake change's size, its direction left to its triangle. */
+export const percentChangeSize = (hundredths: number) =>
+  percentOf(Math.abs(hundredths))
 
-/** 10 → `▲ 0.10%`, −10 → `▼ 0.10%`, 0 → `±0.00%` */
-export const percentChangeText = Effect.fnUntraced(function* (
-  hundredths: number
-) {
-  const mark = hundredths === 0 ? "±" : yield* changeMark(hundredths)
-  return `${mark}${yield* percentOf(Math.abs(hundredths))}`
-})
+/** −10 → `▼ 0.10%` */
+export const percentChangeText = (hundredths: number) =>
+  changeText(hundredths, percentChangeSize)
 
-/** 10,000,000 shares → `+100,000` lots */
-export const lotsChangeText = Effect.fnUntraced(function* (shares: number) {
-  return `${yield* signOf(shares)}${yield* lotsOfShares(Math.abs(shares))}`
-})
-
-export const changeTone = (value: number) =>
-  Effect.succeed(
-    value > 0 ? "text-up" : value < 0 ? "text-down" : "text-muted-foreground"
-  )
+/** −10,000,000 shares → `100,000` lots */
+export const lotsChangeSize = (shares: number) => lotsOfShares(Math.abs(shares))
 
 // The % from which IDX lists a holder: the daily above-5% report's, or the
 // monthly above-1% report's.
@@ -66,34 +58,19 @@ export const stakeChangeText = Effect.fnUntraced(function* (
   return `${yield* stakeSideText(stake.before, kind)} → ${yield* stakeSideText(stake.now, kind)}`
 })
 
-export function Delta({
+// A change under its figure, or nothing without one.
+export function ChangeUnder({
   value,
-  text,
+  size,
 }: {
   value: number | undefined
-  text: (value: number) => Effect.Effect<string>
+  size: (value: number) => Effect.Effect<string>
 }) {
   if (value === undefined) return null
   return (
-    <div className={cn("text-[12px]", Effect.runSync(changeTone(value)))}>
-      {Effect.runSync(text(value))}
+    <div className="text-[12px]">
+      <Delta value={value} size={size} />
     </div>
-  )
-}
-
-// A change in its tone, or a dash without one.
-export function Change({
-  value,
-  text,
-}: {
-  value: number | undefined
-  text: (value: number) => Effect.Effect<string>
-}) {
-  if (value === undefined) return "—"
-  return (
-    <span className={Effect.runSync(changeTone(value))}>
-      {Effect.runSync(text(value))}
-    </span>
   )
 }
 
@@ -301,7 +278,7 @@ export function LotsChange({
   transfer: Transfer<unknown> | undefined
 }) {
   return transfer === undefined ? (
-    <Change value={shareChange} text={lotsChangeText} />
+    <Delta value={shareChange} size={lotsChangeSize} />
   ) : (
     Effect.runSync(lotsOfShares(transfer.shares))
   )

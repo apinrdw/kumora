@@ -573,8 +573,12 @@ test.describe.serial("the stock page", () => {
         "true"
       )
       await expect(holder(page, "Individual")).toContainText("12.5 B")
-      await expect(holder(page, "Individual")).toContainText("63.16% → 65.79%")
-      await expect(holder(page, "Mutual fund")).toContainText("21.05% → 18.42%")
+      await expect(holder(page, "Individual")).toContainText(
+        "63.16% → ▲ 65.79%"
+      )
+      await expect(holder(page, "Mutual fund")).toContainText(
+        "21.05% → ▼ 18.42%"
+      )
       // Unchanged: no previous figure shown.
       await expect(holder(page, "Financial institution")).toHaveText(
         /Financial institution\s*2 B\s*10\.53%/
@@ -595,7 +599,9 @@ test.describe.serial("the stock page", () => {
           timeout: 1000,
         })
       }).toPass()
-      await expect(holder(page, "Individual")).toContainText("92.31% → 92.59%")
+      await expect(holder(page, "Individual")).toContainText(
+        "92.31% → ▲ 92.59%"
+      )
       await expect(panel(page)).toContainText("Total scripless shares (local)")
 
       await monthTab(page, "May 2026").click()
@@ -609,7 +615,9 @@ test.describe.serial("the stock page", () => {
         "aria-pressed",
         "true"
       )
-      await expect(holder(page, "Individual")).toContainText("55.56% → 59.46%")
+      await expect(holder(page, "Individual")).toContainText(
+        "55.56% → ▲ 59.46%"
+      )
       await expect(panel(page)).toContainText("Changes are from Mar 2026.")
 
       await page.getByRole("button", { name: "Show all 39 classes" }).click()
@@ -801,19 +809,21 @@ test.describe.serial("the stock page", () => {
         "aria-disabled",
         "true"
       )
-      await expect(sizeBar(page)).toContainText(/Scrip\s*50\.00%\s*0\.00%/)
       await expect(sizeBar(page)).toContainText(
-        /≥5% holders\s*16\.00%\s*▼ 1\.00%/
+        /Scrip\s*50\.00%\s*0\.00% tidak berubah/
       )
       await expect(sizeBar(page)).toContainText(
-        /<5% holders\s*34\.00%\s*▲ 1\.00%/
+        /≥5% holders\s*16\.00%\s*▼ 1\.00% turun/
+      )
+      await expect(sizeBar(page)).toContainText(
+        /<5% holders\s*34\.00%\s*▲ 1\.00% naik/
       )
       // CP's ≥5% holders hold 16 of its 17 B shares.
       await expect(sizeType(page, "Corporate")).toHaveText(
-        /Corporate\s*16\.00%\s*▼ 1\.00%\s*1\.00%\s*0\.00%\s*94\.12%/
+        /Corporate\s*16\.00%\s*▼ 1\.00% turun\s*1\.00%\s*0\.00% tidak berubah\s*94\.12%/
       )
       await expect(sizeType(page, "Insurance")).toHaveText(
-        /Insurance\s*0\.00%\s*0\.00%\s*0\.00%\s*0\.00%\s*–/
+        /Insurance\s*0\.00%\s*0\.00% tidak berubah\s*0\.00%\s*0\.00% tidak berubah\s*–/
       )
       await expect(holderSize(page)).toContainText("Changes are from Apr 2026.")
       await expect(holderSize(page)).toContainText(
@@ -842,7 +852,7 @@ test.describe.serial("the stock page", () => {
         sizeChoice(page, "Share of", "Shares outstanding")
       ).toHaveAttribute("aria-disabled", "true")
       await expect(sizeBar(page)).toContainText(
-        /≥5% holders\s*41\.67%\s*▼ 1\.81%/
+        /≥5% holders\s*41\.67%\s*▼ 1\.81% turun/
       )
 
       await page.reload()
@@ -998,7 +1008,7 @@ test.describe.serial("the stock page", () => {
         "aria-label",
         "Oct 2026\nForeign 67.22%, down from 68.89%\nLocal 32.78%, up from 31.11%\nShare of scripless shares."
       )
-      await expect(barsTooltip(page)).toContainText("68.89% → 67.22%")
+      await expect(barsTooltip(page)).toContainText("68.89% → ▼ 67.22%")
       // September follows August, a month KSEI has no data for.
       await page.keyboard.press("ArrowLeft")
       await expect(barsTooltip(page)).toContainText("Sep 2026")
@@ -1207,7 +1217,7 @@ test.describe.serial("the stock page", () => {
       })
       // Foreign mutual funds, up from September.
       await expect(table.getByRole("row", { name: /Oct 2026/ })).toContainText(
-        "▲57.84%, up from 57.58%"
+        "▲ 57.84%, up from 57.58%"
       )
       await expect(table.getByRole("row", { name: /Jul 2026/ })).toHaveText(
         /No data/
@@ -1238,18 +1248,24 @@ test.describe.serial("the stock page", () => {
           .getByRole("row")
           .filter({ hasText: "PT DWIMURIA INVESTAMA ANDALAN" })
           .first()
-      ).toContainText(/Up\s*SQ\s*\+1,000\s*54\.94% → 54\.95%\s*▲ 0\.01%/)
+      ).toContainText(
+        /Up\s*SQ\s*▲ 1,000 naik\s*54\.94% → 54\.95%\s*▲ 0\.01% naik/
+      )
       // Its accounts, largest first, each with its broker code or Custodian;
       // the shuffled one pairs unchanged.
       await expect(
         table.getByRole("row").filter({ hasText: "PT BANK CENTRAL ASIA TBK" })
-      ).toContainText(/Custodian\s*PT BANK CENTRAL ASIA TBK.*±0/)
+      ).toContainText(
+        /Custodian\s*PT BANK CENTRAL ASIA TBK.*INDONESIA0 tidak berubah/
+      )
       await expect(
         table.getByRole("row").filter({ hasText: "PT BCA SEKURITAS" })
-      ).toContainText(/SQ\s*PT BCA SEKURITAS.*\+1,000/)
+      ).toContainText(/SQ\s*PT BCA SEKURITAS.*▲ 1,000 naik/)
       await expect(
         table.getByRole("row").filter({ hasText: "BANK GAMMA LTD" }).first()
-      ).toContainText(/Off list\s*Custodian\s*−63,000,000\s*5\.10% → under 5%/)
+      ).toContainText(
+        /Off list\s*Custodian\s*▼ 63,000,000 turun\s*5\.10% → under 5%/
+      )
 
       // Retried, since a click before hydration does nothing.
       await expect(async () => {
@@ -1294,13 +1310,13 @@ test.describe.serial("the stock page", () => {
       await expect(
         holderRow(page, "PT DWIMURIA INVESTAMA ANDALAN")
       ).toContainText(
-        /Controller·Corporate·Local\s*Unchanged\s*54\.94%±0\.00%\s*677,299,501\+1/
+        /Controller·Corporate·Local\s*Unchanged\s*54\.94%0\.00% tidak berubah\s*677,299,501▲ 1 naik/
       )
       await expect(holderRow(page, "ANTHONI SALIM")).toContainText(
-        /Affiliate of controller·Individual·Local\s*Up\s*1\.60%▲ 0\.10%/
+        /Affiliate of controller·Individual·Local\s*Up\s*1\.60%▲ 0\.10% naik/
       )
       await expect(holderRow(page, "BLACKROCK INC")).toContainText(
-        /Investment manager·Foreign·UNITED STATES\s*Down\s*1\.10%▼ 0\.20%/
+        /Investment manager·Foreign·UNITED STATES\s*Down\s*1\.10%▼ 0\.20% turun/
       )
       // A holder on two rows shows once, summed, its scrip row included.
       const salim = holderRow(page, "PT. SALIM GROUP")

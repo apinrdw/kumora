@@ -1,4 +1,5 @@
 import { renderToStaticMarkup } from "react-dom/server"
+import { Effect } from "effect"
 import { describe, expect, test } from "vitest"
 
 import { KMetricCard } from "@/components/k/metric-card"
@@ -55,12 +56,15 @@ describe("KMetricCard", () => {
 
   test("shows the change with its period, using the pre-formatted text when given", () => {
     const html = render({ change: -2.5, period: "1H" })
-    expect(html).toMatch(/>▼<\/span>2\.50%/)
+    expect(html).toContain("▼ </span>2.50%")
     expect(html).toContain("turun")
     expect(html).toContain(">1H</span>")
 
-    const custom = render({ change: 3, changeDisplay: "+Rp3 M" })
-    expect(custom).toContain("+Rp3 M")
+    const custom = render({
+      change: 3,
+      changeSize: () => Effect.succeed("Rp3 M"),
+    })
+    expect(custom).toContain("▲ </span>Rp3 M")
     expect(custom).not.toContain("1H")
   })
 

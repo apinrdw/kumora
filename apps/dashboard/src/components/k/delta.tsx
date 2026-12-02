@@ -1,54 +1,79 @@
-import { IconMinus } from "@tabler/icons-react"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
+import type { ReactNode } from "react"
 
-import { direction, plain } from "@/lib/format"
+import {
+  CHANGE_GLYPH,
+  CHANGE_TONE,
+  changePercent,
+  directionTone,
+  direction,
+} from "@/lib/format"
 import type { Direction } from "@/lib/format"
 
-// ▲ and ▼ mark a percentage change on every page (DESIGN.md, "Delta").
-export const DIRECTION = {
-  up: { mark: "▲", tone: "text-up", word: "naik" },
-  down: { mark: "▼", tone: "text-down", word: "turun" },
-  flat: { mark: undefined, tone: "text-neutral", word: "tidak berubah" },
-} as const satisfies Record<Direction, unknown>
+const WORD = {
+  up: "naik",
+  down: "turun",
+  flat: "tidak berubah",
+} as const satisfies Record<Direction, string>
 
 export type DeltaProps = {
-  /** Signed number; the ▲ or ▼, color and the sr-only word derive from it. null renders "—". */
-  value: number | null
-  /** Pre-formatted text, signed, shown as given without a triangle; defaults to the percentage after its ▲ or ▼. */
-  display?: string
+  /** A signed change; its triangle, colour and sr-only word derive from it. */
+  value: number | null | undefined
+  /** The change's size without its direction; defaults to `1.23%`. */
+  size?: (value: number) => Effect.Effect<string>
+  /** What an absent change shows; defaults to "—". */
+  empty?: ReactNode
   className?: string
 }
 
-/** A signed change: ▲ or ▼ + color, plus "naik"/"turun" for screen readers. */
-export function Delta({ value, display, className }: DeltaProps) {
-  if (value === null) {
-    return <span className={cn("num text-muted-foreground", className)}>—</span>
+// Decision: a change shows ▲/▼ and no sign; a balance keeps its +/− sign
+// (apps/dashboard/docs/adr/0168-only-a-change-gets-a-triangle-a-balance-keeps-its-sign.md)
+/** A change: ▲ 1.23% in green, ▼ 1.23% in red, a muted 0.00%, plus "naik"/"turun" for screen readers. */
+export function Delta({
+  value,
+  size = changePercent,
+  empty = "—",
+  className,
+}: DeltaProps) {
+  if (value == null) {
+    return empty === null ? null : (
+      <span className={cn("num text-muted-foreground", className)}>
+        {empty}
+      </span>
+    )
   }
-  const d = DIRECTION[Effect.runSync(direction(value))]
+  const towards = Effect.runSync(direction(value))
+  const glyph = CHANGE_GLYPH[towards]
   return (
     <span
       className={cn(
-        "num inline-flex items-center gap-1 whitespace-nowrap",
-        d.tone,
+        "num whitespace-nowrap",
+        Effect.runSync(directionTone(value)),
         className
       )}
     >
-      {display ??
-        (d.mark === undefined ? (
-          <>
-            <IconMinus aria-hidden className="size-4 shrink-0" stroke={1.75} />
-            {Effect.runSync(plain(0, 2))}%
-          </>
-        ) : (
-          <>
-            <span aria-hidden className="text-[0.8em]">
-              {d.mark}
-            </span>
-            {Effect.runSync(plain(Math.abs(value), 2))}%
-          </>
-        ))}
-      <span className="sr-only"> {d.word}</span>
+      {glyph !== "" && <span aria-hidden>{glyph} </span>}
+      {Effect.runSync(size(value))}
+      <span className="sr-only"> {WORD[towards]}</span>
+    </span>
+  )
+}
+
+/** A figure marked by the way it moved, as a change is: ▲ 53.45% in green. */
+export function Moved({
+  towards,
+  children,
+}: {
+  towards: Direction | undefined
+  children: ReactNode
+}) {
+  if (towards === undefined) return children
+  const glyph = CHANGE_GLYPH[towards]
+  return (
+    <span className={CHANGE_TONE[towards]}>
+      {glyph !== "" && <span aria-hidden>{glyph} </span>}
+      {children}
     </span>
   )
 }

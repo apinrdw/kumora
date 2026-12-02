@@ -6,7 +6,8 @@ import type { RelayGap, StockCode } from "@workspace/relay"
 import { Effect, DateTime } from "effect"
 
 import { KStatusPill } from "@/components/k/status-pill"
-import { direction, pct, price, shares, signed } from "@/lib/format"
+import { Delta } from "@/components/k/delta"
+import { CHANGE_TONE, direction, plain, price, shares } from "@/lib/format"
 import { lastCloseAt } from "@/lib/recorded-day"
 
 import type { CandleStore } from "./candle-store"
@@ -81,12 +82,6 @@ function useLastClose(store: CandleStore, cursor: ReplayCursor | undefined) {
   )
 }
 
-const CHANGE_TONE = {
-  up: "text-up",
-  down: "text-down",
-  flat: "text-muted-foreground",
-} as const
-
 // The header's headline figures (spec apinrdw/kumora#138, "Layout"): the
 // code's last price and change from the previous close, from its Day state
 // (no change while it has no previous close, as an index's frames carry
@@ -126,12 +121,12 @@ function ChartHeadline({
             className={`text-[13px] tabular-nums ${CHANGE_TONE[Effect.runSync(direction(state.change.amount))]}`}
           >
             {Effect.runSync(
-              signed(
-                state.change.amount,
+              plain(
+                Math.abs(state.change.amount),
                 Number.isInteger(state.change.amount) ? 0 : 2
               )
             )}{" "}
-            {Effect.runSync(pct(state.change.percent))}
+            <Delta value={state.change.percent} />
           </span>
         ))}
       {indicative !== undefined && (
