@@ -963,6 +963,25 @@ describe("The side panel's selection", () => {
     expect(moved?.innerHTML).toMatch(/class="[^"]*text-down[^"]*">Rp750 M</)
   })
 
+  test("calls an account's custodian with no broker code Custodian", async () => {
+    await mount(
+      viewOf({
+        ...stockRead,
+        custodians: [
+          {
+            ...through("DJONI", "TRUE", "ZZ"),
+            broker: undefined,
+            name: "BANK KUSTODIAN",
+          },
+        ],
+      })
+    )
+    await choose("holder:DJONI")
+    expect(
+      textOf(panel()?.querySelector('ul[aria-label="Securities accounts"]'))
+    ).toMatch(/^Custodian ?BANK KUSTODIAN ?6,000$/)
+  })
+
   test("says why a ≥1% holder lists no securities account", async () => {
     await mount(stock)
     await choose("holder:FALLEN")
