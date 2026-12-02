@@ -901,6 +901,28 @@ describe("The side panel's selection", () => {
     expect(details()).toBeUndefined()
   })
 
+  test("keeps the focus in the panel as Esc closes the details it holds", async () => {
+    await mount(stock)
+    await act(async () =>
+      rung("5% and above", "DJONI").querySelector("button")?.click()
+    )
+    expect(document.activeElement?.id).toBe("investor-harbor-node")
+    await press("Escape", document.activeElement ?? document.body)
+    expect(details()).toBeUndefined()
+    expect(document.activeElement?.id).toBe("investor-harbor-focus")
+  })
+
+  test("keeps the focus on the map as Esc closes the details", async () => {
+    await mount(stock)
+    const node = host.querySelector<SVGElement>('[data-node="holder:DJONI"]')
+    if (node === null) throw new Error("no node")
+    node.focus()
+    await choose("holder:DJONI")
+    await press("Escape", node)
+    expect(details()).toBeUndefined()
+    expect(document.activeElement).toBe(node)
+  })
+
   test("keeps the overview's tab while a node's details show", async () => {
     const tab = (name: string) =>
       [...(panel()?.querySelectorAll<HTMLElement>('[role="tab"]') ?? [])].find(
