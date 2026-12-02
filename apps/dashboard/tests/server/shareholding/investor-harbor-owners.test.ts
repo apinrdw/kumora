@@ -324,28 +324,40 @@ describe("Investor Harbor, ultimate beneficial owners", () => {
   )
 
   it.effect(
-    "lays an owner with no stake outside the rings, moving no holder",
+    "circles an owner with no stake round what it is reported through, every holder on its band's ring",
     () =>
       Effect.gen(function* () {
-        const laidOut = Effect.fnUntraced(function* (focus: Focus) {
-          const { input } = yield* layoutInputOf(focus.graph)
-          return yield* investorHarborLayout(input)
-        })
         const focus = yield* focusOf(yield* aadi, "AADI")
-        const { positions, rings } = yield* laidOut(focus)
-        const meity = positions["holder:MEITY SUBIANTO"]
-        assert.isAbove(
-          Math.hypot(meity?.x ?? 0, meity?.y ?? 0),
-          Math.max(...rings.map(({ radius }) => radius))
-        )
-        const before = yield* laidOut(yield* focusOf(yield* parsed(), "AADI"))
-        assert.deepStrictEqual(rings, before.rings)
-        for (const { holders } of focus.bands)
-          for (const { holder } of holders)
-            assert.deepStrictEqual(
-              positions[`holder:${holder}`],
-              before.positions[`holder:${holder}`]
+        const { input } = yield* layoutInputOf(focus.graph)
+        const { positions, rings, orbits } = yield* investorHarborLayout(input)
+        const meity = "holder:MEITY SUBIANTO"
+        const at = positions[meity] ?? { x: NaN, y: NaN }
+        const ends = focus.graph.links
+          .filter(
+            ({ kind, source, target }) =>
+              kind === "owner" && (source === meity || target === meity)
+          )
+          .map(({ source, target }) => (source === meity ? target : source))
+        const hub = orbits.find(({ hub: id, radius }) => {
+          const centre = positions[id] ?? { x: NaN, y: NaN }
+          return (
+            Math.abs(Math.hypot(at.x - centre.x, at.y - centre.y) - radius) <
+            1e-6
+          )
+        })?.hub
+        assert.include(ends, hub)
+        for (const { band, holders } of focus.bands)
+          for (const { holder } of holders) {
+            const place = positions[`holder:${holder}`] ?? { x: NaN, y: NaN }
+            const away = Math.hypot(place.x, place.y)
+            assert.isTrue(
+              rings.some(
+                ({ ring, radius }) =>
+                  ring === band && Math.abs(radius - away) < 1e-6
+              ),
+              holder
             )
+          }
       })
   )
 

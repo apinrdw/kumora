@@ -69,7 +69,7 @@ const mountMap = (extent: typeof EXTENT | undefined = EXTENT) => {
   view.api.fit()
   view.api.draw({
     scene: { rings: [], nodes: [], links: [] },
-    layout: { positions: {}, rings: [] },
+    layout: { orbits: [], positions: {}, rings: [] },
     searched: undefined,
   })
   // A pointer event on the node, at (x, y) in the frame.

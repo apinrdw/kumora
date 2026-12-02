@@ -1,7 +1,7 @@
 // What Investor Harbor draws: its nodes and links, placed, coloured and named,
 // and their sizes in px at a zoom. `map-drawing.tsx` renders them and
 // `map-paint.ts` places them.
-import { Effect } from "effect"
+import { Effect, Order } from "effect"
 
 import { percentChangeText, percentOf } from "@/components/stocks/holder-cells"
 import { KSEI_TYPE_LABELS } from "@/domain/holdings"
@@ -18,8 +18,8 @@ import {
   ORIGIN_LABEL,
 } from "@/lib/investor-harbor-graph"
 import {
+  hubsOf,
   type Layout,
-  parentsOf,
   type Ring,
   ringOf,
 } from "@/lib/investor-harbor-layout"
@@ -43,6 +43,7 @@ const LABELLED_TO = 300
 // A link's narrowest, and a dashed one's always, in px.
 const MIN_LINK_WIDTH = 0.5
 const DASHED_WIDTH = 1
+const OWNER_WIDTH = 2.5
 
 export const ORIGIN_COLOR: Record<
   NonNullable<MapNode["origin"]> | "unknown",
@@ -175,6 +176,9 @@ export interface SceneNode {
   readonly color: string
   // Whether it is marked: a holder that is an ultimate beneficial owner too.
   readonly mark?: boolean
+  // How many of the focus's own share a satellite, where they are several, so
+  // that it doesn't read as what it circles' alone: printed by its dot.
+  readonly shares?: number
   // What the dot prints inside.
   readonly code: string | undefined
   readonly label: string
@@ -183,8 +187,8 @@ export interface SceneNode {
   readonly focus: boolean
   // Whether a click on it may refocus the map.
   readonly opens: boolean
-  // The node it hangs on: what it fans out from, or while that is hidden what
-  // that hangs on, at the last the focus, which hangs on none.
+  // The node it hangs on: what it circles, or while that is hidden the
+  // focus, which hangs on none.
   readonly hangs: string | undefined
   // Its tooltip, and its name to a screen reader.
   readonly text: string
@@ -202,11 +206,15 @@ export interface SceneLink {
   readonly owner?: boolean
 }
 
-// A ring as drawn, round (0, 0): its place is its top, in layout units.
+// A ring as drawn, round (0, 0) or a satellites' orbit round its hub: its
+// place is its top, in layout units.
 export interface SceneRing {
   readonly id: string
   readonly x: 0
   readonly y: number
+  // An orbit's hub, unless the focus: it is round where that is drawn.
+  readonly around?: string
+  readonly orbit?: true
   readonly label: string
   // The largest of its dots, which its label is drawn clear of.
   readonly largest: Pick<SceneNode, "radius" | "minRadius">
@@ -248,22 +256,25 @@ export const dotOf = Effect.fnUntraced(function* (node: MapNode) {
   }
 })
 
+// What each satellite circles (`hubsOf`).
+type Hubs = Effect.Success<ReturnType<typeof hubsOf>>
+
 // A link's opacity, and its place in the order painted, the faintest first:
-// the Off list's, an owner's beside those of a node that hangs on another (`parentsOf`), the rest
-// of the hop beyond's and the custodians', and the focus's own.
+// a satellite's to another than what it circles, the Off list's, a
+// satellite's to what it circles and an owner's, and the focus's own.
 const strokeOf = (
   { kind, source, target }: MapLink,
   focus: string | undefined,
-  parents: Effect.Success<ReturnType<typeof parentsOf>>
+  hubs: Hubs
 ) =>
   Effect.sync(() => {
-    if (kind === "off list") return { opacity: 0.4, order: 0 }
-    if (kind === "owner") return { opacity: 0.48, order: 2 }
+    if (kind === "off list") return { opacity: 0.4, order: 1 }
+    // Dotted, which a fainter stroke would lose.
+    if (kind === "owner") return { opacity: 0.75, order: 2 }
     if (source === focus || target === focus) return { opacity: 0.65, order: 3 }
-    const held =
-      parents.get(source)?.node.id === target ||
-      parents.get(target)?.node.id === source
-    return held ? { opacity: 0.48, order: 2 } : { opacity: 0.2, order: 1 }
+    const circled =
+      hubs.get(source)?.id === target || hubs.get(target)?.id === source
+    return circled ? { opacity: 0.48, order: 2 } : { opacity: 0.16, order: 0 }
   })
 
 const RING_LABEL: Record<Ring, string> = {
@@ -271,13 +282,50 @@ const RING_LABEL: Record<Ring, string> = {
   "off list": MOVE_LABEL["off list"],
 }
 
-// The layout's rings that one of `nodes` is on.
-// Decision: Investor Harbor is laid out on band rings, by figures and ids alone
-// (apps/dashboard/docs/adr/0148-investor-harbor-is-laid-out-on-band-rings-by-figures-and-ids-alone.md)
+const BARE = { radius: 0, minRadius: 0 } as const
+
+// The orbits of the hubs drawn that a satellite drawn circles: round the
+// focus where they are its own, which moves alone.
+const orbitsOf = (
+  { orbits }: Layout,
+  hubs: Hubs,
+  dots: ReadonlyMap<string, SceneNode>
+) =>
+  Effect.sync(() => {
+    const circled = new Set<string>()
+    for (const id of dots.keys()) {
+      const hub = hubs.get(id)?.id
+      if (hub !== undefined) circled.add(hub)
+    }
+    const nth = new Map<string, number>()
+    return orbits.flatMap(({ hub, radius }): ReadonlyArray<SceneRing> => {
+      const dot = dots.get(hub)
+      if (dot === undefined || !circled.has(hub)) return []
+      const at = nth.get(hub) ?? 0
+      nth.set(hub, at + 1)
+      return [
+        {
+          id: `orbit ${hub} ${at}`,
+          x: 0,
+          y: -radius,
+          label: "",
+          largest: BARE,
+          orbit: true,
+          ...(dot.focus ? {} : { around: hub }),
+        },
+      ]
+    })
+  })
+
+// The layout's rings that one of `nodes` is on, a band's label over its
+// first, and the orbits.
+// Decision: Investor Harbor's holders keep band rings and their satellites circle them
+// (apps/dashboard/docs/adr/0162-investor-harbors-holders-keep-band-rings-and-their-satellites-circle-them.md)
 const ringsOf = Effect.fnUntraced(function* (
   nodes: ReadonlyArray<MapNode>,
   layout: Layout,
-  dots: ReadonlyMap<string, SceneNode>
+  dots: ReadonlyMap<string, SceneNode>,
+  hubs: Hubs
 ) {
   const largest = new Map<Ring, SceneNode>()
   for (const node of nodes) {
@@ -288,38 +336,83 @@ const ringsOf = Effect.fnUntraced(function* (
     if (known === undefined || dot.radius > known.radius) largest.set(ring, dot)
   }
   const rings: Array<SceneRing> = []
+  const rows = new Map<Ring, number>()
   for (const { ring, radius } of layout.rings) {
     const dot = largest.get(ring)
     if (dot === undefined) continue
+    const row = rows.get(ring) ?? 0
+    rows.set(ring, row + 1)
     rings.push({
-      id: `ring ${ring}`,
+      id: row === 0 ? `ring ${ring}` : `ring ${ring} ${row}`,
       x: 0,
       y: -radius,
-      label: RING_LABEL[ring],
+      label: row === 0 ? RING_LABEL[ring] : "",
       largest: { radius: dot.radius, minRadius: dot.minRadius },
     })
   }
-  return rings
+  return [...rings, ...(yield* orbitsOf(layout, hubs, dots))]
 })
 
 // The node of `shown` that each of `nodes` hangs on.
 const hangsOf = Effect.fnUntraced(function* (
   nodes: ReadonlyArray<MapNode>,
   shown: ReadonlyArray<MapNode>,
-  parents: Effect.Success<ReturnType<typeof parentsOf>>
+  hubs: Hubs
 ) {
   const ids = new Set(shown.map(({ id }) => id))
   const focus = nodes.find((node) => node.focus)?.id
   const hangs = new Map<string, string | undefined>()
   for (const { id, focus: none } of nodes) {
-    let parent = parents.get(id)?.node.id
-    // Each is nearer the focus than the one before.
-    while (parent !== undefined && !ids.has(parent))
-      parent = parents.get(parent)?.node.id
+    // A hub is the focus or one of its own, which hangs on the focus.
+    const hub = hubs.get(id)?.id
+    const parent = hub !== undefined && ids.has(hub) ? hub : undefined
     hangs.set(id, none ? undefined : (parent ?? focus))
   }
   return { focus, hangs }
 })
+
+// The focus's own drawn that each satellite drawn is held by or holds, or
+// holds for as a custodian, where they are more than one: what it circles
+// is one of them.
+const sharersOf = (
+  shown: ReadonlyArray<MapNode>,
+  links: ReadonlyArray<MapLink>
+) =>
+  Effect.sync(() => {
+    const nodes = new Map(shown.map((node) => [node.id, node]))
+    const ends = new Map<string, Set<MapNode>>()
+    // A satellite's end that is one of the focus's own.
+    const add = (one: string, other: string) => {
+      const satellite = nodes.get(one)
+      const end = nodes.get(other)
+      if (satellite === undefined || end === undefined) return
+      if (satellite.hop < 2 || end.hop !== 1) return
+      ends.set(one, (ends.get(one) ?? new Set()).add(end))
+    }
+    for (const { kind, source, target } of links)
+      if (kind === "holding" || kind === "custodian") {
+        add(source, target)
+        add(target, source)
+      }
+    const byName = Order.mapInput(Order.String, ({ name }: MapNode) => name)
+    return new Map(
+      [...ends]
+        .filter(([, all]) => all.size > 1)
+        .map(([id, all]) => [id, [...all].sort(byName)] as const)
+    )
+  })
+
+// A satellite's tooltip line where several of the focus's own share it: a
+// stock's holders, a holder's stocks, a custodian's holders.
+const sharedLine = (node: MapNode, sharers: ReadonlyArray<MapNode>) =>
+  Effect.sync(() => {
+    const names = sharers.map(({ name }) => name).join(", ")
+    return node.kind === "stock"
+      ? `Held here by ${names}`
+      : node.kind === "custodian"
+        ? `Holds for ${names}`
+        : `Holds ${names}`
+  })
 
 const hiddenOf = (
   nodes: ReadonlyArray<MapNode>,
@@ -333,6 +426,43 @@ const hiddenOf = (
     })
   )
 
+// A node as drawn at `at`, with what it hangs on and, where they are
+// several, the focus's own that share it.
+const sceneNodeOf = Effect.fnUntraced(function* (
+  node: MapNode,
+  at: { readonly x: number; readonly y: number },
+  {
+    hangs,
+    sharers,
+    labelled,
+  }: {
+    readonly hangs: string | undefined
+    readonly sharers: ReadonlyArray<MapNode> | undefined
+    readonly labelled: boolean
+  }
+) {
+  const kind = yield* mapKindOf(node)
+  const line = sharers && (yield* sharedLine(node, sharers))
+  const text = yield* tooltipText(node)
+  return {
+    id: node.id,
+    x: at.x,
+    y: at.y,
+    radius: node.radius,
+    minRadius:
+      kind !== "stock" ? 0 : node.focus ? FOCUS_CODE_RADIUS : CODE_RADIUS,
+    ...(yield* dotOf(node)),
+    code: node.inside,
+    label: node.label,
+    ...(sharers === undefined ? {} : { shares: sharers.length }),
+    labelled,
+    focus: node.focus,
+    opens: node.refocus !== undefined,
+    hangs,
+    text: line === undefined ? text : `${text}\n${line}`,
+  } satisfies SceneNode as SceneNode
+})
+
 // What is drawn of `graph`: what is `shown` of it (`shownGraph`).
 export const mapScene = Effect.fnUntraced(function* (
   graph: MapGraph,
@@ -340,32 +470,23 @@ export const mapScene = Effect.fnUntraced(function* (
   { nodes: nodesShown, links: linksShown }: Pick<MapGraph, "nodes" | "links">
 ) {
   const shown = nodesShown.filter(({ id }) => layout.positions[id])
-  const parents = yield* parentsOf(graph)
-  const { focus, hangs } = yield* hangsOf(graph.nodes, shown, parents)
+  const hubs = yield* hubsOf(graph)
+  const { focus, hangs } = yield* hangsOf(graph.nodes, shown, hubs)
+  const sharers = yield* sharersOf(shown, linksShown)
   const nodes: Array<SceneNode> = []
   for (const node of shown) {
     const at = layout.positions[node.id]
     if (at === undefined) continue
-    const kind = yield* mapKindOf(node)
-    nodes.push({
-      id: node.id,
-      x: at.x,
-      y: at.y,
-      radius: node.radius,
-      minRadius:
-        kind !== "stock" ? 0 : node.focus ? FOCUS_CODE_RADIUS : CODE_RADIUS,
-      ...(yield* dotOf(node)),
-      code: node.inside,
-      label: node.label,
-      labelled: node.labelled || shown.length <= LABELLED_TO,
-      focus: node.focus,
-      opens: node.refocus !== undefined,
-      hangs: hangs.get(node.id),
-      text: yield* tooltipText(node),
-    })
+    nodes.push(
+      yield* sceneNodeOf(node, at, {
+        hangs: hangs.get(node.id),
+        sharers: sharers.get(node.id),
+        labelled: node.labelled || shown.length <= LABELLED_TO,
+      })
+    )
   }
   const drawn = new Map(nodes.map((node) => [node.id, node]))
-  const rings = yield* ringsOf(graph.nodes, layout, drawn)
+  const rings = yield* ringsOf(graph.nodes, layout, drawn, hubs)
   const links: Array<SceneLink & { readonly order: number }> = []
   for (const link of linksShown) {
     if (!drawn.has(link.source) || !drawn.has(link.target)) continue
@@ -376,7 +497,7 @@ export const mapScene = Effect.fnUntraced(function* (
       width: link.width,
       dashed: link.kind !== "holding",
       ...(link.kind === "owner" ? { owner: true } : {}),
-      ...(yield* strokeOf(link, focus, parents)),
+      ...(yield* strokeOf(link, focus, hubs)),
     })
   }
   links.sort((a, b) => a.order - b.order)
@@ -414,11 +535,16 @@ export const dotDistance = (
     dotRadius(node, zoom)
   )
 
-// A link's width in px at `zoom`.
+// A link's width in px at `zoom`: an owner's dots as wide as reads.
 export const linkWidth = (
-  { width, dashed }: Pick<SceneLink, "width" | "dashed">,
+  { width, dashed, owner }: Pick<SceneLink, "width" | "dashed" | "owner">,
   zoom: number
-) => (dashed ? DASHED_WIDTH : Math.max(MIN_LINK_WIDTH, width * zoom))
+) =>
+  owner
+    ? OWNER_WIDTH
+    : dashed
+      ? DASHED_WIDTH
+      : Math.max(MIN_LINK_WIDTH, width * zoom)
 
 // Whether the dot is big enough at `zoom` to print its code inside.
 export const codePrinted = (

@@ -241,6 +241,7 @@ const set = vi.fn<(shown: boolean) => void>()
 const mount = (view: View, showOwners = true) => {
   mocks.layout = {
     rings: [],
+    orbits: [],
     positions: Object.fromEntries(
       nodesOf(view).map(({ id, focus }, at) => [
         id,

@@ -181,15 +181,16 @@ function Page({
         className={
           drawn
             ? // Over the map's top left, short of its view buttons. Its field
-              // between its margins is `OVER_TOP` tall (use-map-canvas.ts).
-              "z-10 col-start-1 row-start-2 m-3 w-[min(21rem,calc(100%-9.5rem))] self-start"
+              // between its margins is `OVER_TOP` tall (use-map-canvas.ts). On
+              // a wide screen, in the bar over the map, after the day (wide.ts).
+              "z-10 col-start-1 row-start-2 m-3 w-[min(21rem,calc(100%-9.5rem))] self-start min-[150rem]:col-start-2 min-[150rem]:row-start-1 min-[150rem]:m-0 min-[150rem]:flex min-[150rem]:w-[23rem] min-[150rem]:items-center min-[150rem]:self-stretch min-[150rem]:border-b min-[150rem]:border-border min-[150rem]:py-2.5 min-[150rem]:pr-4"
             : "w-full sm:w-80"
         }
       >
         <FocusPicker state={list} onPick={onPick} />
       </search>
       {drawn && (
-        <div className="col-start-1 row-start-2 min-h-0 min-w-0">
+        <div className="col-start-1 row-start-2 min-h-0 min-w-0 min-[150rem]:col-span-2">
           <InvestorHarborGraph
             focus={focus}
             hidden={hidden}
@@ -235,7 +236,8 @@ function PageHeader({
     <header
       className={cn(
         "flex min-w-72 flex-1 flex-wrap items-center justify-between gap-x-3 gap-y-2",
-        drawn && "col-span-full border-b border-border px-4 py-2.5"
+        drawn &&
+          "col-span-full border-b border-border px-4 py-2.5 min-[150rem]:col-span-1"
       )}
     >
       <div className="flex flex-col gap-0.5">
@@ -267,11 +269,13 @@ function PageHeader({
 // the shell's header and nav leave, less 7.5rem for the page's own header, as a
 // phone wraps it (108 to 130 px at 360 to 430 px wide). A finger on the map moves
 // the map, so the header is what scrolls the page. The `md:` line is `PHONE`'s (phone.ts).
+// On a wide screen the header and the search are a bar over the map, and the
+// side panel its columns' width, its focus's title over them (wide.ts).
 const DRAWN =
-  "grid grid-cols-1 grid-rows-[auto_max(12rem,calc(100svh-var(--header-h)-var(--nav-h)-7.5rem-var(--banner-h,0px)))_auto] md:h-[calc(100svh-var(--header-h)-var(--banner-h,0px))] md:min-h-120 md:grid-cols-[minmax(0,1fr)_min(490px,45%)] md:grid-rows-[auto_minmax(0,1fr)]"
-// And with none: a column.
+  "grid grid-cols-1 grid-rows-[auto_max(12rem,calc(100svh-var(--header-h)-var(--nav-h)-7.5rem-var(--banner-h,0px)))_auto] md:h-[calc(100svh-var(--header-h)-var(--banner-h,0px))] md:min-h-120 md:grid-cols-[minmax(0,1fr)_min(490px,45%)] md:grid-rows-[auto_minmax(0,1fr)] min-[150rem]:grid-cols-[minmax(0,1fr)_auto_auto]"
+// And with none: a column, the stocks most held in columns on a wide screen.
 const UNDRAWN =
-  "mx-auto flex w-full max-w-[1080px] flex-wrap items-center gap-x-2 gap-y-4 py-2"
+  "mx-auto flex w-full max-w-[1080px] flex-wrap items-center gap-x-2 gap-y-4 py-2 min-[150rem]:max-w-none"
 
 // A day asked for in the URL that has no above-5% report.
 function Refused({ day }: { day: WibDate }) {
@@ -306,9 +310,15 @@ function MostHeld({ map }: { map: InvestorHarborView }) {
           Search a stock to start.
         </p>
       ) : (
-        <ol aria-label="Most held stocks" className="flex flex-col">
+        <ol
+          aria-label="Most held stocks"
+          className="flex flex-col min-[150rem]:block min-[150rem]:columns-3 min-[150rem]:gap-x-10 min-[200rem]:columns-4 min-[275rem]:columns-5"
+        >
           {map.mostHeld.map(({ code, issuerName, holders }) => (
-            <li key={code} className="border-b border-border last:border-0">
+            <li
+              key={code}
+              className="break-inside-avoid border-b border-border last:border-0"
+            >
               <RefocusLink
                 to={{ stock: code }}
                 className="flex items-baseline gap-3 py-1.5 text-[13px] hover:bg-muted/50 hover:no-underline"

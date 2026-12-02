@@ -42,6 +42,40 @@ const under = (
   }).map(({ id }) => id)
 
 describe("fitted", () => {
+  it.effect(
+    "zooms out until the names under the dots are inside the frame, and no further",
+    () =>
+      Effect.gen(function* () {
+        const corner = { width: 0, height: 0 }
+        const plain = yield* fit(corner)
+        // A name of 40 letters, 320 px, under the rightmost dot.
+        const named = RING.map((each) =>
+          each.id === "0"
+            ? {
+                ...each,
+                labelled: true,
+                label: "N".repeat(40),
+                code: undefined,
+              }
+            : each
+        )
+        const shrunk = yield* fit(corner, named)
+        expect(shrunk.zoom).toBeLessThan(plain.zoom)
+        // The dot's centre, and half the name's 192 px.
+        const right = shrunk.x + 260 * shrunk.zoom + 96
+        expect(right).toBeLessThanOrEqual(SIZE.width)
+        expect(shrunk.zoom).toBeGreaterThan(plain.zoom * 0.9)
+        // A stock's name is its code, printed in its dot.
+        const coded = RING.map((each) => ({
+          ...each,
+          labelled: true,
+          label: "BBCA",
+          code: "BBCA",
+        }))
+        expect(yield* fit(corner, coded)).toEqual(plain)
+      })
+  )
+
   it.effect("centres what it fits, below what lies over the top", () =>
     Effect.gen(function* () {
       expect(

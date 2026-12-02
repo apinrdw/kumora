@@ -1,7 +1,7 @@
 // A synthetic hub for the Investor Harbor bench. Real hubs' sizes are unmeasured, so
 // this is the worst that reads alike: 40% of the nodes are the focus's own, on
 // its bands' rings, the rest the hop beyond; a fifth of those are held twice,
-// and a quarter fan out from the first of the focus's own, as from a holder of
+// and a quarter circle the first of the focus's own, as from a holder of
 // a hundred stocks; a tenth of the focus's own are Off list. Of a stock focus,
 // the focus's own are holders, each labelled, and the hop beyond stocks, whose
 // codes are printed at any zoom. Of a holder focus it is the other way round,

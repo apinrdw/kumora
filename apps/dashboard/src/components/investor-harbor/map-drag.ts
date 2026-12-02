@@ -1,6 +1,6 @@
 // A drag of one of Investor Harbor's nodes (spec apinrdw/kumora#790, "Drag and
 // animation"): the node stays under the pointer and where it is dropped, what
-// fans out from it follows on springs, and its other neighbours sway. The places
+// circles it follows on springs, and its other neighbours sway. The places
 // it gives lie over the layout's, which never changes. It is the canvas's
 // (map-canvas.ts), which draws what it says and tells it of the pointer; its
 // springs are the frame loop's to step (frame-loop.ts).
@@ -69,29 +69,29 @@ const atRest = ({ x, y, vx, vy }: Spring, zoom: number) =>
   Math.hypot(vx, vy) * zoom < REST_SPEED
 
 // A node a drag moves: one drawn, or one the filters hide.
-type Fanned = Pick<SceneNode, "id" | "x" | "y" | "hangs">
+type Satellite = Pick<SceneNode, "id" | "x" | "y" | "hangs">
 
-// All that fans out from `lead`, and from that, shown or not; nothing from the
-// focus, which moves alone.
-const fanOf = (scene: Scene, lead: SceneNode) =>
+// All that circles `lead`, shown or not; nothing round the focus, which moves
+// alone.
+const satellitesOf = (scene: Scene, lead: SceneNode) =>
   Effect.sync(() => {
-    const children = new Map<string, Array<Fanned>>()
+    const children = new Map<string, Array<Satellite>>()
     for (const node of [...scene.nodes, ...(scene.hidden ?? [])]) {
       if (node.hangs === undefined) continue
       const of = children.get(node.hangs)
       if (of === undefined) children.set(node.hangs, [node])
       else of.push(node)
     }
-    const all = (id: string): ReadonlyArray<Fanned> =>
+    const all = (id: string): ReadonlyArray<Satellite> =>
       (children.get(id) ?? []).flatMap((node) => [node, ...all(node.id)])
     return lead.focus ? [] : all(lead.id)
   })
 
-// What sways with `lead`: the other ends of its links, its fan aside.
+// What sways with `lead`: the other ends of its links, its satellites aside.
 const neighboursOf = (
   scene: Scene,
   lead: SceneNode,
-  fan: ReadonlyArray<Fanned>
+  satellites: ReadonlyArray<Satellite>
 ) =>
   Effect.sync(() => {
     const ends = new Set<string>()
@@ -100,7 +100,7 @@ const neighboursOf = (
       if (source === lead.id) ends.add(target)
       if (target === lead.id) ends.add(source)
     }
-    for (const { id } of fan) ends.delete(id)
+    for (const { id } of satellites) ends.delete(id)
     return ends
   })
 
@@ -118,7 +118,7 @@ export const makeDrag = Effect.fnUntraced(function* (given: {
   const run = yield* given.loop.run
   let pressed: Hold | undefined
   let held: Hold | undefined
-  let fan: ReadonlyArray<Fanned> = []
+  let satellites: ReadonlyArray<Satellite> = []
   let neighbours: ReadonlySet<string> = new Set()
   // Where each moved by a drag is, or springs to, in layout units, by id.
   const moved = new Map<string, Place>()
@@ -127,7 +127,7 @@ export const makeDrag = Effect.fnUntraced(function* (given: {
   const nodeOf = (id: string) =>
     given.drawn()?.scene.nodes.find((node) => node.id === id)
 
-  // Whether its fan and neighbours may not spring.
+  // Whether its satellites and neighbours may not spring.
   const jump = () => {
     const scene = given.drawn()?.scene
     return (
@@ -185,13 +185,13 @@ export const makeDrag = Effect.fnUntraced(function* (given: {
       const { scene, places } = given.drawn() ?? {}
       if (node === undefined || scene === undefined) return false
       held = pressed
-      fan = Effect.runSync(fanOf(scene, node))
-      neighbours = Effect.runSync(neighboursOf(scene, node, fan))
+      satellites = Effect.runSync(satellitesOf(scene, node))
+      neighbours = Effect.runSync(neighboursOf(scene, node, satellites))
       springs.delete(node.id)
-      // From its layout place, which a glide may be taking it to: its fan goes
+      // From its layout place, which a glide may be taking it to: its satellites go
       // by how far it has moved.
       if (!moved.has(node.id)) moved.set(node.id, { x: node.x, y: node.y })
-      for (const each of fan) {
+      for (const each of satellites) {
         if (moved.has(each.id)) continue
         moved.set(each.id, { x: each.x, y: each.y })
         const shown = places?.get(each.id) ?? each
@@ -215,7 +215,7 @@ export const makeDrag = Effect.fnUntraced(function* (given: {
       const by = { x: now.x - was.x, y: now.y - was.y }
       moved.set(held.id, now)
       const jumping = jump()
-      for (const { id } of fan) {
+      for (const { id } of satellites) {
         const { x, y } = moved.get(id) ?? was
         moved.set(id, { x: x + by.x, y: y + by.y })
         if (jumping) springs.delete(id)
@@ -229,7 +229,7 @@ export const makeDrag = Effect.fnUntraced(function* (given: {
     },
     drop() {
       held = undefined
-      fan = []
+      satellites = []
       neighbours = new Set()
     },
     // Where each moved by a drag is, or springs to, by id.
@@ -252,7 +252,7 @@ export const makeDrag = Effect.fnUntraced(function* (given: {
       yield* run.stop
       pressed = undefined
       held = undefined
-      fan = []
+      satellites = []
       neighbours = new Set()
       moved.clear()
       springs.clear()

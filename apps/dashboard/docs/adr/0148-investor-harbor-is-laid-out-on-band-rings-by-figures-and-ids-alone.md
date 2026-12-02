@@ -1,3 +1,7 @@
+---
+Status: superseded by ADR-0162
+---
+
 # Investor Harbor is laid out on band rings, by figures and ids alone
 
 A force layout put a 20% holder and a 1% holder anywhere, so a band couldn't be read from a node's place, and it seeded places from the nodes' order. Investor Harbor is now laid out on rings: the focus at the centre, its 5% band, its 1% band and its Off list each on a ring by stake, clockwise from the top, and the hop beyond and the custodians on one outer ring, each in the fan of the node of its heaviest link. A custodian whose heaviest link is the focus's own fans out at the top. An ultimate beneficial owner that is no holder is on the outer ring too, as of the hop beyond: it has no band, and its links weigh nothing (ADR 0155), so of several the tie is broken by id. Each graph node carries its `hop`, the one thing the layout can't tell from its band and stake.
