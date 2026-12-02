@@ -4,10 +4,8 @@ import { DateTime, Duration, Effect, Layer } from "effect"
 
 import type { ArchiveDb } from "@/server/archive/archive-db"
 import { RunId } from "@/server/archive/run"
-import {
-  kseiArchiveRun,
-  MAX_KSEI_REPORT_BYTES,
-} from "@/server/ksei/archive-run"
+import { kseiArchiveRun } from "@/server/ksei/archive-run"
+import { MAX_KSEI_REPORT_BYTES } from "@/server/ksei/http"
 import {
   LISTING_URLS,
   MAX_LISTED_REPORT_BYTES,

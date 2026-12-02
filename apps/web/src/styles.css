@@ -76,10 +76,6 @@
     outline: 2px solid var(--stamp);
     outline-offset: 3px;
   }
-  a {
-    text-underline-offset: 3px;
-    text-decoration-thickness: 1px;
-  }
 }
 
 /* The security paper: one guilloche unit (passbook-guilloche.svg) that tiles

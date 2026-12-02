@@ -285,7 +285,7 @@ export function LiveChart({
         <p className="text-[11px] text-muted-foreground">
           <a
             href="https://www.tradingview.com/"
-            className="underline"
+            className="hover:text-foreground"
             target="_blank"
             rel="noreferrer"
           >

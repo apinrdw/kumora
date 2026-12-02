@@ -23,6 +23,7 @@ import { KseiParseWorkflow } from "@/server/ksei/parse-runs"
 import type { KseiLoggedRunKey } from "@/server/ksei/logged-runs"
 import { kseiIndex } from "@/server/ksei/report-index"
 import type { KseiRunResult } from "@/server/ksei/run-result"
+import { KSEI_PARSER_VERSION } from "@/server/holdings/ksei"
 import type { ParseRunResult } from "@/server/holdings/parse-run-result"
 
 import {
@@ -176,9 +177,11 @@ const archive = (stageKind: StageKind = "preview") => {
   const workflow = fakeWorkflow()
   // The KSEI parse run's own Workflow.
   const parseWorkflow = fakeWorkflow()
+  const holdings = memoryHoldingsDb()
   return {
     ...auth,
     bucket,
+    holdings,
     workflow,
     parseWorkflow,
     // The report index gains what the bucket holds, as the next KSEI
@@ -193,7 +196,7 @@ const archive = (stageKind: StageKind = "preview") => {
       } as unknown as WorkerEnv["Service"]),
       bucket.layer,
       db.layer,
-      memoryHoldingsDb().layer,
+      holdings.layer,
       workflow.layer,
       Layer.effect(KseiParseWorkflow, Effect.service(ArchiveWorkflow)).pipe(
         Layer.provide(parseWorkflow.layer)
@@ -1462,6 +1465,112 @@ describe("the KSEI coverage", () => {
         },
       })
       assert.strictEqual(stateOf(coverage, HOLDINGS, "2026-09"), "not-parsed")
+    })
+  )
+})
+
+describe("an empty holdings report", () => {
+  // A KSEI parse run read `periodEnd`'s version `sha256` and found it an
+  // empty holdings report.
+  const readEmpty = (
+    { holdings }: ReturnType<typeof archive>,
+    periodEnd: string,
+    sha256: string
+  ) =>
+    holdings.database
+      .prepare(
+        "INSERT INTO unparsed_month VALUES ('ksei_month', ?, ?, ?, 'empty', NULL, 'cron-2026-11-14', '2026-11-14T04:00:00.000Z')"
+      )
+      .run(periodEnd, sha256, KSEI_PARSER_VERSION)
+
+  const emptyMonths = (attention: ReadonlyArray<{ readonly _tag: string }>) =>
+    attention.filter(({ _tag }) => _tag === "EmptyMonths")
+
+  it.effect(
+    "makes a month empty when all its reports are, and asks for a Deep backfill",
+    () =>
+      Effect.gen(function* () {
+        const stage = archive()
+        yield* record(stage.bucket, HOLDINGS, "2021-12-31")
+        readEmpty(stage, "2021-12-31", A)
+        const { coverage, status } = yield* pageAt(NOW, stage)
+        assert.deepInclude(monthOf(coverage, HOLDINGS, "2021-12"), {
+          state: "empty",
+          lookedForAgain: false,
+        })
+        assert.strictEqual(status.state, "needs-attention")
+        assert.deepStrictEqual<ReadonlyArray<unknown>>(
+          emptyMonths(status.attention),
+          [{ _tag: "EmptyMonths", months: ["2021-12"] }]
+        )
+      })
+  )
+
+  it.effect("is no month's report beside a non-empty one", () =>
+    Effect.gen(function* () {
+      const stage = archive()
+      yield* record(stage.bucket, HOLDINGS, "2021-12-31")
+      yield* storeReport(stage.bucket, HOLDINGS, "2021-12-30", B, "z")
+      readEmpty(stage, "2021-12-31", A)
+      const { coverage, status } = yield* pageAt(NOW, stage)
+      const december = monthOf(coverage, HOLDINGS, "2021-12")
+      assert.strictEqual(december?.state, "not-parsed")
+      assert.strictEqual(
+        december !== undefined && "parse" in december
+          ? december.parse?.date
+          : undefined,
+        "2021-12-30"
+      )
+      assert.deepStrictEqual(emptyMonths(status.attention), [])
+    })
+  )
+
+  it.effect(
+    "asks nothing more once a later Deep backfill found nothing else",
+    () =>
+      Effect.gen(function* () {
+        const stage = archive()
+        yield* record(stage.bucket, HOLDINGS, "2021-12-31")
+        readEmpty(stage, "2021-12-31", A)
+        // It ended after the report was archived, and probed December.
+        const deep = deepBackfillAt("2026-11-14T05:00:00.000Z")
+        seedLatest(stage.bucket, {
+          ...deep,
+          deep: deep.deep && {
+            ...deep.deep,
+            monthsNotFound: {
+              "securities-statistics": [],
+              "securities-holdings": ["2021-12"],
+            },
+          },
+        })
+        const { coverage, status } = yield* pageAt(NOW, stage)
+        assert.deepInclude(monthOf(coverage, HOLDINGS, "2021-12"), {
+          state: "empty",
+          lookedForAgain: true,
+        })
+        assert.deepStrictEqual(emptyMonths(status.attention), [])
+      })
+  )
+
+  it.effect("still asks after a Deep backfill that ended before it", () =>
+    Effect.gen(function* () {
+      const stage = archive()
+      yield* record(stage.bucket, HOLDINGS, "2021-12-31")
+      readEmpty(stage, "2021-12-31", A)
+      const deep = deepBackfillAt("2026-11-13T05:00:00.000Z")
+      seedLatest(stage.bucket, {
+        ...deep,
+        deep: deep.deep && {
+          ...deep.deep,
+          monthsNotFound: {
+            "securities-statistics": [],
+            "securities-holdings": ["2021-12"],
+          },
+        },
+      })
+      const { status } = yield* pageAt(NOW, stage)
+      assert.lengthOf(emptyMonths(status.attention), 1)
     })
   )
 })

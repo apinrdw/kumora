@@ -282,7 +282,7 @@ describe("the parse run's item", () => {
     expect(title()).toBe("The parse run was partial")
     expect(meta()).toBe("Parse run, Dec 01, 11:00 WIB.")
     expect(words(item())).toContain(
-      "2 months could not be parsed. They keep any earlier parsed holdings; the next run tries again."
+      "2 months could not be parsed. They keep any earlier parsed holdings. A report the parser rejected waits for a new version of it or of the parser; the next run retries the rest."
     )
     expect(rows("Parse failures")).toEqual([
       "2026-10-30: No sheet",
@@ -397,6 +397,18 @@ describe("a missed run's item", () => {
       await act(async () => root.unmount())
       root = createRoot(container)
     }
+  })
+})
+
+describe("the empty months' item", () => {
+  test("names each empty month and offers Deep backfill", async () => {
+    await show([{ _tag: "EmptyMonths", months: ["2021-12", "2022-06"] }])
+    expect(title()).toBe("Securities holdings: 2 empty months")
+    expect(meta()).toBe(
+      "Each report the archive holds of them has no equity in it, as KSEI's file of a holiday can. A Deep backfill looks for their reports on earlier days."
+    )
+    expect(rows("Empty months")).toEqual(["December 2021", "June 2022"])
+    expect(actions().map(words)).toEqual(["Deep backfill"])
   })
 })
 

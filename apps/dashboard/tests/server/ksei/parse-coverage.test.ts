@@ -234,6 +234,45 @@ describe("the KSEI parse coverage", () => {
     })
   )
 
+  it.effect("shows an empty holdings report empty, not failed", () =>
+    Effect.gen(function* () {
+      yield* start
+      const w = world()
+      breakOctober(w, "BalanceposEfek20261030-no-equity.zip")
+      yield* archive(w, "cron-2026-11-14")
+      yield* parse(w, "cron-2026-11-14", "2026-11-14T04:00:00Z")
+      assert.deepStrictEqual(
+        yield* parseCoverage(w),
+        may2026("parsed", "parsed", "parsed", "empty")
+      )
+      const october = yield* cell(w, 9)
+      assert.deepInclude(october, { parsed: null, failure: null })
+    })
+  )
+
+  it.effect("keeps a rejected month failed after a run that left it", () =>
+    Effect.gen(function* () {
+      yield* start
+      const w = world()
+      breakOctober(w, "BalanceposEfek20261030-sum.zip")
+      yield* archive(w, "cron-2026-11-14")
+      yield* parse(w, "cron-2026-11-14", "2026-11-14T04:00:00Z")
+      const next = yield* parse(w, "cron-2026-11-15", "2026-11-15T04:00:00Z")
+      assert.strictEqual(next.outcome, "complete")
+      assert.deepStrictEqual(
+        yield* parseCoverage(w),
+        may2026("parsed", "parsed", "parsed", "failed")
+      )
+      const october = yield* cell(w, 9)
+      assert.isDefined(october)
+      assert.isNotNull(october)
+      assert.isTrue("failure" in october)
+      const failure = "failure" in october ? october.failure : null
+      assert.strictEqual(failure?.run, "cron-2026-11-14")
+      assert.include(failure?.message, "BBCA")
+    })
+  )
+
   it.effect(
     "takes failures from the last finished run, not one in progress",
     () =>

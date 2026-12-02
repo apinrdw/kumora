@@ -135,3 +135,11 @@
     cursor: pointer;
   }
 }
+
+/* No link is underlined. web.css underlines every `a` from its ui-sdk sublayer,
+   which a rule placed directly in `components` outranks. */
+@layer components {
+  a {
+    text-decoration-line: none;
+  }
+}

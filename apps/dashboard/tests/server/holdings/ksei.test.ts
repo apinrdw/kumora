@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 
-import { MAX_KSEI_REPORT_BYTES } from "@/server/ksei/archive-run"
+import { MAX_KSEI_REPORT_BYTES } from "@/server/ksei/http"
 import { MAX_ENTRY_BYTES } from "@/server/holdings/zip"
 
 import { atCap, filesToDirectoryCap, longNamedFiles } from "./at-cap.ts"
@@ -70,7 +70,7 @@ const SHAPES: ReadonlyArray<{
   {
     shape: "empty lines",
     report: () => zipOf([[NAME, atCap(HEADER, "\n", "")]]),
-    posts: "The file has no EQUITY rows",
+    posts: "An empty holdings report",
   },
   {
     shape: "one line of separators",
@@ -126,6 +126,37 @@ describe(`the largest Securities holdings report, parsed in ${PARSE_HEAP_MIB} Mi
         Effect.gen(function* () {
           assert.strictEqual(
             yield* parseInBoundedHeap("ksei", yield* report()),
+            posts
+          )
+        }),
+      { timeout: 30_000 }
+    )
+})
+
+describe(`the largest Securities holdings file, read by a probe in ${PARSE_HEAP_MIB} MiB of heap`, () => {
+  for (const { shape, report, posts } of [
+    {
+      shape: "empty lines",
+      report: () => zipOf([[NAME, atCap(HEADER, "\n", "")]]),
+      posts: "An empty holdings report",
+    },
+    {
+      shape: "lines of other securities",
+      report: () => largestFile(() => BOND_LINE),
+      posts: "An empty holdings report",
+    },
+    {
+      shape: "a stock, then lines of other securities",
+      report: () => largestFile(() => BOND_LINE, 1),
+      posts: "Parsed 0 stocks",
+    },
+  ])
+    it.effect(
+      shape,
+      () =>
+        Effect.gen(function* () {
+          assert.strictEqual(
+            yield* parseInBoundedHeap("ksei-probe", yield* report()),
             posts
           )
         }),

@@ -359,7 +359,7 @@ function MoveCell({
             search={search}
             hash={hash}
             aria-label={`${line.code} ${line.issuerName}`}
-            className={cn("rounded-xs hover:underline", kFocus)}
+            className={cn("rounded-xs", kFocus)}
           >
             <span className="num font-semibold">{line.code}</span>
             <span className="ml-2 text-[12px] text-muted-foreground">

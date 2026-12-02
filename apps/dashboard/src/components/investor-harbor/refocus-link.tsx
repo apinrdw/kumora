@@ -29,7 +29,7 @@ export function RefocusLink({
       search={(previous) => Effect.runSync(refocused(previous, to))}
       data-cut={cut ? "" : undefined}
       data-points={points}
-      className={cn("hover:underline", kFocus, className)}
+      className={cn(kFocus, className)}
     >
       {children}
     </Link>
