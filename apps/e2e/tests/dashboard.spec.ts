@@ -29,3 +29,32 @@ test("/ renders the shell around the not-found page with no console errors", asy
   await expect(accountMenu(page, MEMBER.name)).toBeVisible()
   expect(errors).toEqual([])
 })
+
+test("the sidebar's links aren't underlined, and Collapse holds it to the icon rail across a reload", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto(`${DASHBOARD}/account`)
+  const sidebar = page.getByRole("navigation", { name: "Main navigation" })
+  const waves = sidebar.getByRole("link", { name: "Market Live Waves" })
+  await expect(waves).toBeVisible()
+  await expect(waves).toHaveCSS("text-decoration-line", "none")
+  await expect(sidebar.getByText("Order Book Sonar")).toBeVisible()
+  await expect(sidebar.getByText("Market Ocean Bubbles")).toBeVisible()
+  await expect(sidebar).toHaveCSS("width", "244px")
+
+  const collapse = sidebar.getByRole("button", { name: "Collapse navigation" })
+  await expect(collapse).toBeEnabled()
+  await collapse.click()
+  await expect(collapse).toHaveAttribute("aria-pressed", "true")
+  await expect(sidebar).toHaveCSS("width", "64px")
+  await expect(sidebar.getByText("Market Live Waves")).toBeHidden()
+
+  await page.reload()
+  await expect(sidebar).toHaveCSS("width", "64px")
+  await expect(collapse).toBeEnabled()
+  await collapse.click()
+  await expect(collapse).toHaveAttribute("aria-pressed", "false")
+  await expect(sidebar).toHaveCSS("width", "244px")
+  await expect(sidebar.getByText("Market Live Waves")).toBeVisible()
+})
