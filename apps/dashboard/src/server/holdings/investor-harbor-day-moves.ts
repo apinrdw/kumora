@@ -1,100 +1,207 @@
 // Investor Harbor's Day's holder moves (spec apinrdw/kumora#893, "Start
 // page"): every above-5% holder move on the as-of trading day across all
-// stocks, each against its stock's trading day before, as the above-5% parse
-// run stored it, valued at the day's closes, the largest change in value
-// first. A New holder crossed 5% up and an Off-list holder down.
+// stocks, each against its stock's trading day before, valued at the day's
+// closes, the largest change in value first. A New holder crossed 5% up and
+// an Off-list holder down.
+//
+// Each is its stock's map's move of the holder (`changesOf`), so a holder
+// of several blocks moves as one, its blocks and accounts summed on both
+// days, as on the map, not as its blocks' stored lines; and a leaving is
+// its key's, summed (`leavings`), unless the key is still listed.
 //
 // Decision: Holder moves are derived at parse time
 // (apps/dashboard/docs/adr/0134-holder-moves-are-derived-at-parse-time.md)
-import { StockCode, type WibDate } from "@workspace/relay"
-import { Effect, Schema } from "effect"
+import type { StockCode, WibDate } from "@workspace/relay"
+import { Effect } from "effect"
+
+import { placeOf } from "@/lib/investor-harbor-ids"
 
 import type { BrokerTotalsDb } from "../broker-totals/db.ts"
 import { closesOn } from "./investor-harbor-closes.ts"
 import {
+  Above5AccountMapRow,
+  Above5MapRow,
+  type Listed,
+} from "./investor-harbor-holders.ts"
+import {
+  changesOf,
+  LeavingRow,
+  leavings,
+  MoveRow,
+  storedMoves,
+} from "./investor-harbor-moves.ts"
+import {
   type Budgeted,
   DAY_ROWS,
   DRAWABLE_LINE,
-  identityKey,
   type InvestorHarborDayMove,
+  type InvestorHarborMove,
+  type InvestorHarborOffList,
   PERIODS,
   storedRows,
 } from "./investor-harbor-schema.ts"
+import {
+  byStock,
+  DAY_BEFORE,
+  dayBlocks,
+  originOf,
+  STOCKS_IN_VIEW,
+  stockLinks,
+  type StockRows,
+} from "./investor-harbor-stocks.ts"
 
-// A day's lines: each holder listed that day that moved, and each listed
-// the day before and not now, at most both days' blocks.
-const LINES = DAY_ROWS * 2
+// The stocks with a stored line of the as-of day: every stock a holder
+// moved in, its holders' moves summed by key from its blocks.
+const IN_VIEW = `${PERIODS},
+  in_view AS (
+    SELECT DISTINCT stock_code FROM above_5_move
+    WHERE data_date = (SELECT day FROM asof) AND ${DRAWABLE_LINE}
+  )`
 
-// The as-of day's stored lines, each with its holder's origin from its
-// blocks' securities accounts: the day's, or an Off-list holder's of the
-// day it is against. A block is its by the line's identity's key or its
-// name that day; mixed when its accounts' origins differ.
+// The day's and the day before's blocks and accounts of the stocks that
+// moved, as a stock focus's map reads them, and the day's stored lines:
+// those of the identities listed that day, at most its blocks, and those
+// that left, at most the day before's (ADR 0134). Nothing is cut, so no
+// larger move is left out for another; they are sorted once valued
+// (`valuedDayMoves`).
 //
 // Decision: a stock's holders are read from its newest periods that fit a
 // row budget (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md)
-export const DAY_MOVES_SQL = {
-  sql: `${PERIODS}
-  SELECT stock_code, holder, issuer_name, name, move, share_change,
-    stake_before, stake_now, percentage_change,
-    (
-      SELECT CASE WHEN COUNT(DISTINCT account.origin) > 1 THEN 'mixed'
-        ELSE MAX(account.origin) END
-      FROM above_5_holder AS block
-      JOIN above_5_account AS account USING (data_date, stock_code, no)
-      WHERE block.stock_code = line.stock_code
-        AND block.data_date = CASE WHEN line.move = 'off list'
-          THEN (SELECT against FROM above_5_move_day
-            WHERE data_date = line.data_date)
-          ELSE line.data_date END
-        AND (block.holder_key = ${identityKey("line.holder")}
-          OR block.holder_name = line.name)
-    ) AS origin
-  FROM above_5_move AS line
-  WHERE data_date = (SELECT day FROM asof) AND ${DRAWABLE_LINE}
-  ORDER BY stock_code, holder
-  LIMIT ${LINES}`,
-  rows: LINES,
-} satisfies Budgeted
+export const DAY_MOVES_ROWS: ReadonlyArray<Budgeted> = [
+  ...dayBlocks(`${STOCKS_IN_VIEW} AND`, "(SELECT day FROM asof)"),
+  ...dayBlocks(`${STOCKS_IN_VIEW} AND`, DAY_BEFORE),
+  {
+    sql: `SELECT stock_code, '5%' AS band, name, move, share_change,
+      percentage_change
+    FROM above_5_move
+    WHERE data_date = (SELECT day FROM asof) AND move <> 'off list'
+      AND ${DRAWABLE_LINE}`,
+    rows: DAY_ROWS,
+  },
+  {
+    sql: `SELECT stock_code, '5%' AS band, name, data_date, stake_before
+    FROM above_5_move
+    WHERE data_date = (SELECT day FROM asof) AND move = 'off list'
+      AND stake_before IS NOT NULL AND ${DRAWABLE_LINE}`,
+    rows: DAY_ROWS,
+  },
+].map(({ sql, rows }) => ({ sql: `${IN_VIEW} ${sql}`, rows }))
 
-const DayMoveRow = Schema.Struct({
-  stock_code: StockCode,
-  holder: Schema.String,
-  issuer_name: Schema.String,
-  name: Schema.String,
-  move: Schema.Literals(["new", "up", "down", "transfer", "off list"]),
-  share_change: Schema.NullOr(Schema.Number),
-  stake_before: Schema.NullOr(Schema.Number),
-  stake_now: Schema.NullOr(Schema.Number),
-  percentage_change: Schema.NullOr(Schema.Number),
-  origin: Schema.NullOr(Schema.Literals(["local", "foreign", "mixed"])),
+// A stock's holders that moved on `day`, as its map moves them (`changesOf`),
+// unvalued, and its keys of the day and the day before. A stock with a
+// stored line on the day was compared with a day before, as only such a
+// stock has one.
+//
+// Decision: Investor Harbor matches holders across stocks and reports by
+// holder key (apps/dashboard/docs/adr/0143-investor-harbor-matches-holders-across-stocks-and-reports-by-holder-key.md)
+const stockMoves = Effect.fnUntraced(function* (
+  code: StockCode,
+  day: WibDate,
+  rows: StockRows,
+  stored: ReadonlyMap<string, typeof InvestorHarborMove.Type>
+) {
+  const issuerName =
+    (rows.holders[0] ?? rows.holdersBefore[0])?.issuer_name ?? code
+  const { links, now, before } = yield* stockLinks(code, day, undefined, rows)
+  const moved = yield* changesOf(
+    { day, month: undefined },
+    { links, day: { now, before, compared: true }, inMonth: new Map() },
+    stored,
+    new Map()
+  )
+  const lines = moved.flatMap(
+    ({ holder, name, origin, move, percentageHundredths }) =>
+      move === undefined
+        ? []
+        : [
+            {
+              code,
+              issuerName,
+              holder,
+              name,
+              origin,
+              move: move.kind,
+              shareChange: move.shareChange,
+              percentageChange: move.percentageChange,
+              stakeBefore: before.get(holder)?.sum.hundredths,
+              stakeNow: percentageHundredths,
+              valueChange: undefined,
+              crossing: move.kind === "new" ? "up into 5%" : undefined,
+            } satisfies InvestorHarborDayMove,
+          ]
+  )
+  return { issuerName, lines, now, before }
 })
 
-// The lines read, unvalued: valued once the closes are read
-// (`valuedDayMoves`).
-export const dayMovesOf = Effect.fnUntraced(function* (
-  rows: ReadonlyArray<Record<string, unknown>>
+// A key's leaving of the day, at its last listing on the day before.
+const leftLine = Effect.fnUntraced(function* (
+  leaving: InvestorHarborOffList,
+  issuerName: string,
+  last: Listed | undefined
 ) {
-  return (yield* storedRows(DayMoveRow)(rows)).map(
-    (row): InvestorHarborDayMove => ({
-      code: row.stock_code,
-      issuerName: row.issuer_name,
-      holder: row.holder,
-      name: row.name,
-      origin: row.origin ?? undefined,
-      move: row.move,
-      shareChange: row.share_change ?? undefined,
-      percentageChange: row.percentage_change ?? undefined,
-      stakeBefore: row.stake_before ?? undefined,
-      stakeNow: row.stake_now ?? undefined,
-      valueChange: undefined,
-      crossing:
-        row.move === "new"
-          ? "up into 5%"
-          : row.move === "off list"
-            ? "down out of 5%"
-            : undefined,
-    })
-  )
+  return {
+    code: leaving.code,
+    issuerName,
+    holder: leaving.holder,
+    name: leaving.name,
+    origin: last === undefined ? undefined : yield* originOf(last.origins),
+    move: "off list",
+    shareChange: last === undefined ? undefined : -last.shares,
+    percentageChange: undefined,
+    stakeBefore: leaving.percentageHundredths,
+    stakeNow: undefined,
+    valueChange: undefined,
+    crossing: "down out of 5%",
+  } satisfies InvestorHarborDayMove as InvestorHarborDayMove
+})
+
+// Each holder that moved on `day`, by its stock's map's rule (`stockMoves`),
+// and each key that left, summed (`leavings`) unless it is still listed,
+// unvalued: valued once the closes are read (`valuedDayMoves`).
+export const dayMovesOf = Effect.fnUntraced(function* (
+  day: WibDate | undefined,
+  [
+    holderRows = [],
+    accountRows = [],
+    holderBeforeRows = [],
+    accountBeforeRows = [],
+    moveRows = [],
+    leavingRows = [],
+  ]: ReadonlyArray<ReadonlyArray<Record<string, unknown>>>
+) {
+  if (day === undefined) return []
+  const stocks = yield* byStock({
+    holders: yield* storedRows(Above5MapRow)(holderRows),
+    accounts: yield* storedRows(Above5AccountMapRow)(accountRows),
+    month: [],
+    holdersBefore: yield* storedRows(Above5MapRow)(holderBeforeRows),
+    accountsBefore: yield* storedRows(Above5AccountMapRow)(accountBeforeRows),
+  })
+  const stored = yield* storedMoves(yield* storedRows(MoveRow)(moveRows))
+  const out: Array<InvestorHarborDayMove> = []
+  // Each key listed on the day, and each of the day before, by place.
+  const listed = new Set<string>()
+  const before = new Map<string, Listed>()
+  const issuers = new Map<StockCode, string>()
+  for (const [code, rows] of stocks) {
+    const moved = yield* stockMoves(code, day, rows, stored)
+    issuers.set(code, moved.issuerName)
+    out.push(...moved.lines)
+    for (const key of moved.now.keys()) listed.add(yield* placeOf(code, key))
+    for (const [key, { sum }] of moved.before)
+      before.set(yield* placeOf(code, key), sum)
+  }
+  const left = yield* leavings(yield* storedRows(LeavingRow)(leavingRows))
+  for (const [place, leaving] of left)
+    if (!listed.has(place))
+      out.push(
+        yield* leftLine(
+          leaving,
+          issuers.get(leaving.code) ?? leaving.code,
+          before.get(place)
+        )
+      )
+  return out
 })
 
 // The largest change in value first, whichever way; those without a value

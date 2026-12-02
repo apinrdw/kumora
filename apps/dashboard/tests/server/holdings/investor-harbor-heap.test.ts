@@ -11,6 +11,7 @@ import { investorHarborView } from "@/lib/investor-harbor"
 import { BrokerTotalsDb } from "@/server/broker-totals/db"
 import type { Statement } from "@/server/d1"
 import { HoldingsDb } from "@/server/holdings/db"
+import { holderKey } from "@/server/holdings/holder-key"
 import {
   MAX_OWNER_ROWS,
   MAX_TEXT_LENGTH,
@@ -228,12 +229,39 @@ describe("Investor Harbor's read of a hub", () => {
     "lists the Day's holder moves of every block of the day and the day before, in 40 MiB",
     () =>
       Effect.gen(function* () {
-        // Each block of the day moved, and each of the day before left.
+        // Each block of the day moved, and each of the day before left: the
+        // day before's holders are others, and each block is keyed as its
+        // name is, so each of the day's moves as its line says and no
+        // leaving is a holder still listed.
         const db = hub([PREV, DAY])
         db.database
           .prepare(
+            `UPDATE above_5_holder
+            SET holder_name = substr(holder_name, 1, 252) || ' OLD'
+            WHERE data_date = ?`
+          )
+          .run(PREV)
+        const rekey = db.database.prepare(
+          `UPDATE above_5_holder SET holder_key = ?
+          WHERE data_date = ? AND stock_code = ? AND no = ?`
+        )
+        db.database.exec("BEGIN")
+        for (const block of db.database
+          .prepare(
+            "SELECT data_date, stock_code, no, holder_name FROM above_5_holder"
+          )
+          .all())
+          rekey.run(
+            Effect.runSync(holderKey(String(block["holder_name"]))),
+            block["data_date"],
+            block["stock_code"],
+            block["no"]
+          )
+        db.database.exec("COMMIT")
+        db.database
+          .prepare(
             `INSERT INTO above_5_move
-            SELECT ?, stock_code, holder_key || '#' || no || 'L',
+            SELECT ?, stock_code, 'LEFT ' || no || '#1',
               issuer_name, holder_name, '[]', NULL, 'off list', '[]',
               -scripless, percentage_hundredths, NULL, NULL, '[]', NULL
             FROM above_5_holder WHERE data_date = ?`

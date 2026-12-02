@@ -249,14 +249,14 @@ const InvestorHarborFocus = Schema.Union([
 export type InvestorHarborFocus = typeof InvestorHarborFocus.Type
 
 // An above-5% holder's move on the as-of trading day, in any stock, against
-// the stock's trading day before, as the above-5% parse run stored it: a
-// line of the Day's holder moves.
+// the stock's trading day before, as its stock's map moves it: a line of the
+// Day's holder moves (investor-harbor-day-moves.ts).
 const InvestorHarborDayMove = Schema.Struct({
   code: StockCode,
   issuerName: Schema.String,
-  // Its identity across the stock's days (lib/holder-identity.ts).
+  // Its holder key.
   holder: Schema.String,
-  // Its name that day, or its last listing's when Off list.
+  // Its first block's name that day, or its last listing's when Off list.
   name: Schema.String,
   // Its blocks' accounts', mixed when they differ; undefined when none is
   // found.

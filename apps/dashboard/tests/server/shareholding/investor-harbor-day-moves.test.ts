@@ -259,6 +259,66 @@ describe("Investor Harbor's Day's holder moves", () => {
       })
   )
 
+  it.effect(
+    "moves a holder of several blocks as one, its blocks and accounts summed, as its stock's map does",
+    () =>
+      Effect.gen(function* () {
+        const w = yield* parsed
+        const { database } = w.holdings
+        // ZZZZ's TWO BLOCK HOLDER holds 2,000,000 shares in two blocks on
+        // both days, 200,000 of them gone from its first block at one
+        // custodian to its second at another: Investor Tides stores a Down
+        // and an Up, one for each block.
+        const block = database.prepare(`INSERT INTO above_5_holder VALUES
+          (?, 'ZZZZ', ?, 'ZED Tbk, PT', 'TWO BLOCK HOLDER',
+            'BLOCK HOLDER TWO', ?, ?)`)
+        const account = database.prepare(`INSERT INTO above_5_account VALUES
+          (?, 'ZZZZ', ?, 1, ?, 'TWO BLOCK HOLDER', 'local', NULL,
+            'JAKARTA', ?)`)
+        const line = database.prepare(`INSERT INTO above_5_move VALUES
+          ('2026-11-20', 'ZZZZ', ?, 'ZED Tbk, PT', 'TWO BLOCK HOLDER', '[]',
+            NULL, ?, '[]', ?, ?, ?, ?, '[]', NULL)`)
+        for (const [day, no, custodian, shares, hundredths] of [
+          ["2026-11-19", 1, "PT ALPHA SEKURITAS", 1_200_000, 700],
+          ["2026-11-19", 2, "PT BETA SEKURITAS", 800_000, 500],
+          ["2026-11-20", 1, "PT ALPHA SEKURITAS", 1_000_000, 500],
+          ["2026-11-20", 2, "PT BETA SEKURITAS", 1_000_000, 700],
+        ] as const) {
+          block.run(day, no, shares, hundredths)
+          account.run(day, no, custodian, shares)
+        }
+        line.run("BLOCK HOLDER TWO#1", "down", -200_000, 700, 500, -200)
+        line.run("BLOCK HOLDER TWO#2", "up", 200_000, 500, 700, 200)
+
+        const moves = (yield* movesOf(w)).filter(({ code }) => code === "ZZZZ")
+        assert.deepStrictEqual(
+          moves.map((move) => [
+            move.name,
+            move.move,
+            move.shareChange,
+            move.percentageChange,
+            move.stakeBefore,
+            move.stakeNow,
+            move.origin,
+          ]),
+          [["TWO BLOCK HOLDER", "transfer", 0, 0, 1200, 1200, "local"]]
+        )
+        // Its stock's map moves it alike.
+        const map = yield* investorHarborRead({
+          focus: { kind: "stock", code: StockCode.make("ZZZZ") },
+          day: undefined,
+        }).pipe(
+          Effect.provide(
+            Layer.merge(w.holdings.layer, memoryBrokerTotalsDb().layer)
+          )
+        )
+        assert.deepStrictEqual(
+          map.links.map(({ name, move }) => [name, move?.kind]),
+          [["TWO BLOCK HOLDER", "transfer"]]
+        )
+      })
+  )
+
   it.effect("leaves out the ≥1% holders' moves, whose report is monthly", () =>
     Effect.gen(function* () {
       const w = yield* parsed

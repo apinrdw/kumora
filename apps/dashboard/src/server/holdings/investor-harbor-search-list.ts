@@ -32,7 +32,7 @@ import {
   PeriodsRow,
   storedRows,
 } from "./investor-harbor-schema.ts"
-import { byStock, linkRows, stockLinks } from "./investor-harbor.ts"
+import { byStock, linkRows, stockLinks } from "./investor-harbor-stocks.ts"
 
 const SearchStockRow = Schema.Struct({
   stock_code: StockCode,
