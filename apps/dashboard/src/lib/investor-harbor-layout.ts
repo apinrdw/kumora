@@ -142,7 +142,7 @@ const MARGIN = 40
 // The gap every ring leaves at 12 o'clock for its name, in layout units along
 // it, and the most of a turn it takes of a small ring.
 // Decision: Investor Harbor sizes a stake's dot by its value and names each ring in a gap
-// (apps/dashboard/docs/adr/0164-investor-harbor-sizes-a-stakes-dot-by-its-value-and-names-each-ring-in-a-gap.md)
+// (apps/dashboard/docs/adr/0166-investor-harbor-sizes-a-stakes-dot-by-its-value-and-names-each-ring-in-a-gap.md)
 const LABEL_GAP = 240
 const MOST_LABEL_GAP = 1.4
 // An empty band's room either side of its ring.

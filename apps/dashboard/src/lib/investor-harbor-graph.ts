@@ -255,7 +255,7 @@ const labelOf = (name: string) =>
 // A stake's radius by its value, out of the map's `largest`: fixed and small
 // with none, as with no close that day.
 // Decision: Investor Harbor sizes a stake's dot by its value and names each ring in a gap
-// (apps/dashboard/docs/adr/0164-investor-harbor-sizes-a-stakes-dot-by-its-value-and-names-each-ring-in-a-gap.md)
+// (apps/dashboard/docs/adr/0166-investor-harbor-sizes-a-stakes-dot-by-its-value-and-names-each-ring-in-a-gap.md)
 const valueRadiusOf = (value: number | undefined, largest: number) =>
   Effect.succeed(
     value === undefined
@@ -760,7 +760,7 @@ const withReported = Effect.fnUntraced(function* (
 // so a node's room on its ring, and so the layout's key, goes by the day's
 // closes; one left, or of no close that day, small.
 // Decision: Investor Harbor sizes a stake's dot by its value and names each ring in a gap
-// (apps/dashboard/docs/adr/0164-investor-harbor-sizes-a-stakes-dot-by-its-value-and-names-each-ring-in-a-gap.md)
+// (apps/dashboard/docs/adr/0166-investor-harbor-sizes-a-stakes-dot-by-its-value-and-names-each-ring-in-a-gap.md)
 const sizedByValue = Effect.fnUntraced(function* (
   nodes: ReadonlyArray<MapNode>
 ) {

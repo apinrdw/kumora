@@ -177,7 +177,7 @@ export const shownGraph = Effect.fnUntraced(function* (
 // nodes round the node emphasised alone, and a shown one for all. The owners'
 // and the Off list's hide marks and nodes of the first hop, kept in the URL.
 // Decision: Investor Harbor sizes a stake's dot by its value and names each ring in a gap
-// (apps/dashboard/docs/adr/0164-investor-harbor-sizes-a-stakes-dot-by-its-value-and-names-each-ring-in-a-gap.md)
+// (apps/dashboard/docs/adr/0166-investor-harbor-sizes-a-stakes-dot-by-its-value-and-names-each-ring-in-a-gap.md)
 export const onDemandOf = Effect.fnUntraced(function* ({
   nodes,
 }: Pick<Graph, "nodes">) {

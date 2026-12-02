@@ -320,7 +320,7 @@ type Hubs = Effect.Success<ReturnType<typeof hubsOf>>
 // (map-emphasis.ts); a satellite's to what it circles and an owner's, drawn
 // as they are.
 // Decision: Investor Harbor sizes a stake's dot by its value and names each ring in a gap
-// (apps/dashboard/docs/adr/0164-investor-harbor-sizes-a-stakes-dot-by-its-value-and-names-each-ring-in-a-gap.md)
+// (apps/dashboard/docs/adr/0166-investor-harbor-sizes-a-stakes-dot-by-its-value-and-names-each-ring-in-a-gap.md)
 const strokeOf = (
   { kind, source, target }: MapLink,
   focus: string | undefined,
@@ -464,7 +464,7 @@ const onRings = Effect.fnUntraced(function* (
 // rings with the other band's: each band's annulus, then its rings, its name
 // on its first, then the orbits.
 // Decision: Investor Harbor sizes a stake's dot by its value and names each ring in a gap
-// (apps/dashboard/docs/adr/0164-investor-harbor-sizes-a-stakes-dot-by-its-value-and-names-each-ring-in-a-gap.md)
+// (apps/dashboard/docs/adr/0166-investor-harbor-sizes-a-stakes-dot-by-its-value-and-names-each-ring-in-a-gap.md)
 const ringsOf = Effect.fnUntraced(function* (
   nodes: ReadonlyArray<MapNode>,
   layout: Layout,
@@ -635,7 +635,7 @@ const sceneNodeOf = Effect.fnUntraced(function* (
 // largest stakes, each at least `LABELS_APART` along it from those before,
 // and every one that moved.
 // Decision: Investor Harbor sizes a stake's dot by its value and names each ring in a gap
-// (apps/dashboard/docs/adr/0164-investor-harbor-sizes-a-stakes-dot-by-its-value-and-names-each-ring-in-a-gap.md)
+// (apps/dashboard/docs/adr/0166-investor-harbor-sizes-a-stakes-dot-by-its-value-and-names-each-ring-in-a-gap.md)
 export const labelledOf = Effect.fnUntraced(function* (
   nodes: ReadonlyArray<MapNode>,
   { positions }: Pick<Layout, "positions">

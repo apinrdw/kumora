@@ -51,7 +51,7 @@ export const REST: Emphasis = {
 
 // The satellites shown round `picked`: round each, or what it circles.
 // Decision: Investor Harbor sizes a stake's dot by its value and names each ring in a gap
-// (apps/dashboard/docs/adr/0164-investor-harbor-sizes-a-stakes-dot-by-its-value-and-names-each-ring-in-a-gap.md)
+// (apps/dashboard/docs/adr/0166-investor-harbor-sizes-a-stakes-dot-by-its-value-and-names-each-ring-in-a-gap.md)
 const revealedOf = (scene: Scene, picked: ReadonlyArray<string | undefined>) =>
   Effect.sync(() => {
     const byId = new Map(scene.nodes.map((node) => [node.id, node]))

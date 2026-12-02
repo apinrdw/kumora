@@ -128,7 +128,7 @@ function Outline({
 // The focus's ring, in Teal, round its dot drawn at `DOT`: clear of a
 // square's corners.
 // Decision: Investor Harbor sizes a stake's dot by its value and names each ring in a gap
-// (apps/dashboard/docs/adr/0164-investor-harbor-sizes-a-stakes-dot-by-its-value-and-names-each-ring-in-a-gap.md)
+// (apps/dashboard/docs/adr/0166-investor-harbor-sizes-a-stakes-dot-by-its-value-and-names-each-ring-in-a-gap.md)
 function FocusRing({ shape }: Pick<SceneNode, "shape">) {
   return (
     <circle
