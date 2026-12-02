@@ -151,7 +151,7 @@ function useSearched(
 // map still draws it, and dropped on a refocus; and Esc, outside a field,
 // selecting none.
 // Decision: a click on Investor Harbor selects a node, and a refocus is asked for
-// (apps/dashboard/docs/adr/0168-a-click-on-investor-harbor-selects-a-node-and-a-refocus-is-asked-for.md)
+// (apps/dashboard/docs/adr/0169-a-click-on-investor-harbor-selects-a-node-and-a-refocus-is-asked-for.md)
 function useSelected(
   focus: FocusView | undefined,
   panel: string | undefined,

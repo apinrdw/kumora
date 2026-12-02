@@ -180,7 +180,7 @@ const opener = ({ nodes }: Focus["graph"], id: string | null) =>
 // opens none. A double-click refocuses on a node that opens one. A map still
 // laid out takes none of them. The node selected is ringed while shown.
 // Decision: a click on Investor Harbor selects a node, and a refocus is asked for
-// (apps/dashboard/docs/adr/0168-a-click-on-investor-harbor-selects-a-node-and-a-refocus-is-asked-for.md)
+// (apps/dashboard/docs/adr/0169-a-click-on-investor-harbor-selects-a-node-and-a-refocus-is-asked-for.md)
 const selectionOf = (
   graph: Focus["graph"],
   {

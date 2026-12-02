@@ -250,7 +250,7 @@ const BESIDE =
 // under it, the `md:` line being `PHONE`'s (phone.ts). With a node selected,
 // its details take the overview's place, and back.
 // Decision: a click on Investor Harbor selects a node, and a refocus is asked for
-// (apps/dashboard/docs/adr/0168-a-click-on-investor-harbor-selects-a-node-and-a-refocus-is-asked-for.md)
+// (apps/dashboard/docs/adr/0169-a-click-on-investor-harbor-selects-a-node-and-a-refocus-is-asked-for.md)
 export function Panel({
   id,
   focus,

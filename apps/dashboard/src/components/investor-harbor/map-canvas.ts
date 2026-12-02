@@ -10,7 +10,7 @@
 // (apps/dashboard/docs/adr/0144-ui-sdk-canvas-draws-investor-harbor-as-one-svg.md)
 //
 // Decision: a click on Investor Harbor selects a node, and a refocus is asked for
-// (apps/dashboard/docs/adr/0168-a-click-on-investor-harbor-selects-a-node-and-a-refocus-is-asked-for.md)
+// (apps/dashboard/docs/adr/0169-a-click-on-investor-harbor-selects-a-node-and-a-refocus-is-asked-for.md)
 import {
   type CanvasRect,
   createRovingFocus,
