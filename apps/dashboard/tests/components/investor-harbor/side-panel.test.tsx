@@ -901,6 +901,19 @@ describe("The side panel's selection", () => {
     expect(details()).toBeUndefined()
   })
 
+  test("keeps the overview's tab while a node's details show", async () => {
+    const tab = (name: string) =>
+      [...(panel()?.querySelectorAll<HTMLElement>('[role="tab"]') ?? [])].find(
+        (each) => textOf(each)?.startsWith(name)
+      )
+    await mount(stock)
+    await act(async () => tab("Custodians")?.click())
+    expect(tab("Custodians")?.getAttribute("aria-selected")).toBe("true")
+    await choose("holder:DJONI")
+    await act(async () => button("Overview")?.click())
+    expect(tab("Custodians")?.getAttribute("aria-selected")).toBe("true")
+  })
+
   test("refocuses on Center on, and opens a stock's page", async () => {
     await mount(stock)
     await choose("holder:DJONI")
