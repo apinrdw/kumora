@@ -773,16 +773,21 @@ describe("The side panel's values", () => {
     expect(tiles()).toEqual([
       ["5% and above", "Rp104.25 B", "1 stock · 20 Nov 2026"],
       ["1% to 5%", "Rp672 B", "2 stocks, 1 without a close · Oct 2026"],
-      ["Value held", "Rp776.25 B", "At the day's close"],
+      ["Value held", "Rp776.25 B", "At the day's close, 1 stock without one"],
     ])
     expect(textOf(rung("1% to 5%", "TLKM"))).toContain("240 M shares · Rp672 B")
     expect(textOf(rung("1% to 5%", "BSDE"))).toMatch(/270 M shares$/)
     expect(named()).toBe(1)
   })
 
-  test("show no total on a tile of no close", async () => {
+  test("show no total on a tile of no close, and say none has one", async () => {
     await mount(viewOf({ ...holderRead, closes: [close("TRUE", 150)] }))
-    expect(tiles()[1]).toEqual(["1% to 5%", "2", "stocks · Oct 2026"])
+    expect(tiles()).toEqual([
+      ["5% and above", "Rp104.25 B", "1 stock · 20 Nov 2026"],
+      ["1% to 5%", "2", "stocks, none with a close · Oct 2026"],
+      // The band of no close is left out of the sum, and counted.
+      ["Value held", "Rp104.25 B", "At the day's close, 2 stocks without one"],
+    ])
   })
 
   test("show none with no close, and name no day for them", async () => {
