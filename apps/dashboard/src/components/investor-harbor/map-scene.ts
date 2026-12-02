@@ -176,6 +176,9 @@ export interface SceneNode {
   readonly color: string
   // Whether it is marked: a holder that is an ultimate beneficial owner too.
   readonly mark?: boolean
+  // How many of the focus's own share a satellite, where they are several, so
+  // that it doesn't read as what it circles' alone: printed by its dot.
+  readonly shares?: number
   // What the dot prints inside.
   readonly code: string | undefined
   readonly label: string
@@ -399,21 +402,16 @@ const sharersOf = (
     )
   })
 
-// A satellite's label and tooltip line where several of the focus's own
-// share it, so that it doesn't read as what it circles' alone: a stock's
-// holders, a holder's stocks, a custodian's holders.
-const sharedText = (node: MapNode, sharers: ReadonlyArray<MapNode>) =>
+// A satellite's tooltip line where several of the focus's own share it: a
+// stock's holders, a holder's stocks, a custodian's holders.
+const sharedLine = (node: MapNode, sharers: ReadonlyArray<MapNode>) =>
   Effect.sync(() => {
     const names = sharers.map(({ name }) => name).join(", ")
-    const count = sharers.length
     return node.kind === "stock"
-      ? { label: `Held by ${count}`, line: `Held here by ${names}` }
+      ? `Held here by ${names}`
       : node.kind === "custodian"
-        ? {
-            label: `${node.label} · ${count} holders`,
-            line: `Holds for ${names}`,
-          }
-        : { label: `${node.label} · ${count} stocks`, line: `Holds ${names}` }
+        ? `Holds for ${names}`
+        : `Holds ${names}`
   })
 
 const hiddenOf = (
@@ -444,7 +442,7 @@ const sceneNodeOf = Effect.fnUntraced(function* (
   }
 ) {
   const kind = yield* mapKindOf(node)
-  const shared = sharers && (yield* sharedText(node, sharers))
+  const line = sharers && (yield* sharedLine(node, sharers))
   const text = yield* tooltipText(node)
   return {
     id: node.id,
@@ -455,12 +453,13 @@ const sceneNodeOf = Effect.fnUntraced(function* (
       kind !== "stock" ? 0 : node.focus ? FOCUS_CODE_RADIUS : CODE_RADIUS,
     ...(yield* dotOf(node)),
     code: node.inside,
-    label: shared?.label ?? node.label,
+    label: node.label,
+    ...(sharers === undefined ? {} : { shares: sharers.length }),
     labelled,
     focus: node.focus,
     opens: node.refocus !== undefined,
     hangs,
-    text: shared === undefined ? text : `${text}\n${shared.line}`,
+    text: line === undefined ? text : `${text}\n${line}`,
   } satisfies SceneNode as SceneNode
 })
 

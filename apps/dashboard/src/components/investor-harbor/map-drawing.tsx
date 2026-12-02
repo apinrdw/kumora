@@ -247,6 +247,16 @@ const TextRows = memo(function TextRows({ scene }: { scene: Scene }) {
             )
         )}
       </g>
+      <g fontSize={10} fontWeight={700} fill="var(--text-primary)" {...HALO}>
+        {scene.nodes.map(
+          (node) =>
+            node.shares !== undefined && (
+              <text key={node.id} data-share={node.id}>
+                {`×${node.shares}`}
+              </text>
+            )
+        )}
+      </g>
       <g fontSize={13} fontWeight={550} fill="var(--text-primary)" {...HALO}>
         <Leavers of="label" />
         {/* The focus's over its neighbours', and theirs over the rest. */}

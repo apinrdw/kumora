@@ -114,9 +114,9 @@ const ALONE_OFF_LIST = 34
 // layout units.
 const ORBIT_GAP = 30
 const SATELLITE_GAP = 12
-// The room a satellite takes along its orbit: a name's, under a holder's or a
-// custodian's dot, or a stock's, whose code is printed inside it.
-const NAMED_ROOM = 112
+// The room a satellite takes along its orbit: a name's and a gap, under a
+// holder's or a custodian's dot, or a stock's, whose code is printed inside it.
+const NAMED_ROOM = 160
 const CODE_ROOM = 54
 // The least orbit of satellites with a name, and with none.
 const NAMED_ORBIT = 76

@@ -486,7 +486,7 @@ describe("mapScene", () => {
   )
 
   it.effect(
-    "names how many of the focus's own share a satellite, under it and in its tooltip",
+    "counts the focus's own that share a satellite, and names them in its tooltip",
     () =>
       Effect.gen(function* () {
         const far: MapNode = {
@@ -515,17 +515,23 @@ describe("mapScene", () => {
         const scene = yield* mapScene(of, on, of)
         const nodeOf = (id: string) =>
           scene.nodes.find((node) => node.id === id)
-        expect(nodeOf(far.id)?.label).toBe("Held by 2")
+        expect(nodeOf(far.id)?.shares).toBe(2)
+        expect(nodeOf(far.id)?.label).toBe("TLKM")
         expect(nodeOf(far.id)?.text.split("\n").at(-1)).toBe(
           "Held here by PT PERINTIS TRINITI PROPERTI TBK, PT PERINTIS TRINITI PROPERTI TBK"
         )
-        expect(nodeOf("custodian:YP")?.label).toBe("MIRAE · 2 holders")
-        expect(nodeOf("custodian:CITI")?.label).toBe("MIRAE")
+        expect(nodeOf("custodian:YP")?.shares).toBe(2)
+        expect(nodeOf("custodian:YP")?.text.split("\n").at(-1)).toBe(
+          "Holds for PT PERINTIS TRINITI PROPERTI TBK, PT PERINTIS TRINITI PROPERTI TBK"
+        )
+        expect(nodeOf("custodian:CITI")?.shares).toBeUndefined()
         const alone = yield* mapScene(of, on, {
           nodes: of.nodes.filter(({ id }) => id !== "holder:ONE"),
           links: of.links,
         })
-        expect(alone.nodes.find(({ id }) => id === far.id)?.label).toBe("TLKM")
+        expect(
+          alone.nodes.find(({ id }) => id === far.id)?.shares
+        ).toBeUndefined()
       })
   )
 

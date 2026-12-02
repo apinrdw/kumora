@@ -40,8 +40,10 @@ type Dot = Pick<SceneNode, "id" | "x" | "y" | "radius" | "minRadius"> &
 const LETTER = 8
 const NAME_GAP = 12
 const NAME_BELOW = 8
-// How many times a fit shrinks, by how much each, to keep the names in.
-const SHRINKS = 40
+// How many times a fit shrinks, by how much each, to keep the names in: to
+// about four fifths of its scale, past which a crowded map's names would lie
+// over each other more than they run out.
+const SHRINKS = 6
 const SHRINK = 0.96
 
 // The dots whose names a fit shows under them, each with half its name's

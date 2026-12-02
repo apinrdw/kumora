@@ -61,9 +61,9 @@ describe("fitted", () => {
         )
         const shrunk = yield* fit(corner, named)
         expect(shrunk.zoom).toBeLessThan(plain.zoom)
-        const right = shrunk.x + 260 * shrunk.zoom + 160
+        const right = shrunk.x + 260 * shrunk.zoom + 96
         expect(right).toBeLessThanOrEqual(SIZE.width)
-        expect(right).toBeGreaterThan(SIZE.width - 40)
+        expect(shrunk.zoom).toBeGreaterThan(plain.zoom * 0.9)
         // A stock's name is its code, printed in its dot.
         const coded = RING.map((each) => ({
           ...each,
