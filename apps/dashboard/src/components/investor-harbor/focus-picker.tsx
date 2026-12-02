@@ -63,6 +63,8 @@ export type FocusPickerProps = {
 // `/` focuses `input`: heard on the document, before the window, where the
 // shell's stock search hears it (shell/stock-search.tsx), which it keeps it
 // from.
+// Decision: Investor Harbor's map takes `/` from the shell's stock search
+// (apps/dashboard/docs/adr/0170-investor-harbors-map-takes-slash-from-the-shells-stock-search.md)
 function useShortcut(on: boolean, input: RefObject<HTMLInputElement | null>) {
   useDocumentKeyDown(on, (event) => {
     if (!Effect.runSync(asksForSearch(event))) return

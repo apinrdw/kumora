@@ -30,6 +30,8 @@ export function StockSearch() {
   // (apinrdw/kumora#370: "`/` focuses the search from Market Live Waves"); Market
   // Live's own code palette keeps Ctrl/⌘+K. Investor Harbor's map takes it for
   // its own search (apinrdw/kumora#893, "Header bar").
+  // Decision: Investor Harbor's map takes `/` from the shell's stock search
+  // (apps/dashboard/docs/adr/0170-investor-harbors-map-takes-slash-from-the-shells-stock-search.md)
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (!Effect.runSync(asksForSearch(event))) return
