@@ -16,8 +16,7 @@ import { KButton } from "@/components/k/button"
 import { Delta } from "@/components/k/delta"
 import { kFocus } from "@/components/k/styles"
 import {
-  Change,
-  lotsChangeText,
+  lotsChangeSize,
   MoveChip,
   offListText,
   percentOf,
@@ -152,7 +151,7 @@ function Moved({ details }: { details: NodeDetails }) {
       )}
       {move?.shareChange !== undefined && (
         <span className="num text-muted-foreground">
-          <Change value={move.shareChange} text={lotsChangeText} /> lots
+          <Delta value={move.shareChange} size={lotsChangeSize} /> lots
         </span>
       )}
       {moveValue !== undefined && (

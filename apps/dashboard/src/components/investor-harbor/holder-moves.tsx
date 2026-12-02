@@ -6,8 +6,7 @@ import { Effect } from "effect"
 
 import { Delta } from "@/components/k/delta"
 import {
-  Change,
-  lotsChangeText,
+  lotsChangeSize,
   MoveChip,
   offListText,
   percentOf,
@@ -92,7 +91,7 @@ function MoveLine({ move }: { move: HolderMove }) {
       )}
       {holding.move?.shareChange !== undefined && (
         <>
-          <Change value={holding.move.shareChange} text={lotsChangeText} /> lots
+          <Delta value={holding.move.shareChange} size={lotsChangeSize} /> lots
           {" · "}
         </>
       )}

@@ -156,7 +156,7 @@ describe("InvestorHarborPage's start page", () => {
     const html = await at(landing, listed)
     expect(html).toContain("Day&#x27;s holder moves")
     expect(rowsOf(html)).toEqual([
-      "NSSSNUSANTARA SAWIT SEJAHTERA Tbk, PT | PT SAMUEL SEKURITAS INDONESIA, Local | Down | ▼0.92% turun | −Rp2.19 B | 44.02% |",
+      "NSSSNUSANTARA SAWIT SEJAHTERA Tbk, PT | PT SAMUEL SEKURITAS INDONESIA, Local | Down | ▼ 0.92% turun | −Rp2.19 B | 44.02% |",
       "ENRGENERGI MEGA PERSADA Tbk, PT | CGS INTERNATIONAL SECURITIES HONG KONG LIMITED, Foreign | NewInto 5% | — | — | 7.28% |",
       "NSSSNUSANTARA SAWIT SEJAHTERA Tbk, PT | PT SAMUEL TUMBUH BERSAMA, Local | Off listOut of 5% | — | — | — |",
     ])
