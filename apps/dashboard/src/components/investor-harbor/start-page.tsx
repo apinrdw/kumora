@@ -89,8 +89,9 @@ export function StartPage({
       </header>
       <search className="w-full max-w-[40rem]">{children}</search>
       {/* The table's columns need about 62rem: the stocks most held go
-          under it until there is room beside it, and on a wide screen the
-          table stops growing and the ranking takes columns instead. */}
+          under it until there is room beside it, and on a wide screen (the
+          150rem and 225rem steps of wide.ts) the table stops growing and the
+          ranking takes columns instead. */}
       <div className="mt-2 grid grid-cols-1 items-start gap-4 min-[120rem]:grid-cols-[minmax(0,1fr)_20rem] min-[150rem]:grid-cols-[minmax(0,90rem)_minmax(0,1fr)]">
         <DayHolderMoves map={map} onRefocus={onRefocus} />
         <MostHeld map={map} />
