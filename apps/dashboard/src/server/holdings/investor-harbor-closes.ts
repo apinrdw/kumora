@@ -56,7 +56,8 @@ export const closesOn = (day: WibDate) =>
     )
   )
 
-// The closes of `read`'s stocks.
+// The closes of `read`'s stocks: a custodian focus's too, whose selected
+// holder's details value its holding as a stock's or holder's map does.
 export const closesInView = Effect.fnUntraced(function* ({
   day,
   focus,
@@ -66,8 +67,7 @@ export const closesInView = Effect.fnUntraced(function* ({
   InvestorHarborRead,
   "day" | "focus" | "links" | "hops"
 >): Effect.fn.Return<InvestorHarborRead["closes"], never, BrokerTotalsDb> {
-  if (day === undefined || focus === undefined || focus.kind === "custodian")
-    return []
+  if (day === undefined || focus === undefined) return []
   const inView = new Set([...links, ...hops].map(({ code }) => code))
   if (inView.size === 0) return []
   return (yield* closesOn(day)).filter(({ code }) => inView.has(code))

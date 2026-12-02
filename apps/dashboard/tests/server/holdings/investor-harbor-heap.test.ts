@@ -34,7 +34,8 @@ import {
 // The holder focus retained 32.3 MiB on 27 Nov 2026, its 20,005 nodes,
 // 8,000 custodian links and its side panel's hop beyond with it, and
 // 19.8 MiB holding every block of the day and the day before; the
-// custodian focus 14.0 MiB, and 9.0 MiB with 7,999 Off list holdings; the
+// custodian focus 14.0 MiB (15.3 on 3 Dec 2026, with its stocks' closes),
+// and 9.0 MiB with 7,999 Off list holdings; the
 // stock focus 3.0 MiB, and 7.9 MiB with 80,000 stored leavings. In every
 // case no statement returns more rows than its budget.
 const HEAP_LIMIT_MIB = 40
