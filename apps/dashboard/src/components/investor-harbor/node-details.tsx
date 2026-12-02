@@ -44,17 +44,26 @@ const kindOf = ({ kind, origin, investorType, ownerOnly }: MapNode) =>
     return about.length === 0 ? "Holder" : about.join(" · ")
   })
 
-// Where it stands at the focus: its band, or the Off list, and of what.
-const whereOf = (node: MapNode, focus: FocusView) =>
+// What the holding the node is drawn at is of, as the map's tooltip says
+// it: a holder's stock, a stock's holder, and a custodian focus's own. A node
+// of the hop beyond hangs from another than the focus.
+const holdingOf = (node: MapNode, focus: FocusView) =>
   Effect.sync(() => {
-    const at =
-      focus.kind === "stock"
-        ? `in ${focus.title}`
-        : focus.kind === "holder"
-          ? `held by ${focus.title}`
-          : `through ${focus.title}`
-    if (node.offList) return `Off list ${at}`
-    if (node.band !== undefined) return `${BAND_TITLE[node.band]} ${at}`
+    const through = focus.kind === "custodian" ? ` through ${focus.title}` : ""
+    if (node.holding === undefined) return through
+    const of =
+      node.kind === "stock"
+        ? ` held by ${node.holding.holderName}`
+        : ` in ${node.holding.code}`
+    return `${of}${through}`
+  })
+
+// Where it stands: its holding's band, or the Off list, and of what.
+const whereOf = (node: MapNode, focus: FocusView) =>
+  Effect.gen(function* () {
+    const at = yield* holdingOf(node, focus)
+    if (node.offList) return `Off list${at}`
+    if (node.band !== undefined) return `${BAND_TITLE[node.band]}${at}`
     return node.ownerOnly ? "No stake on the map" : "A hop beyond the bands"
   })
 
@@ -140,16 +149,14 @@ function Moved({ details }: { details: NodeDetails }) {
   )
 }
 
-// Its stake, value, shares and move, two a row.
-function Figures({
-  details,
-  focus,
-}: {
-  details: NodeDetails
-  focus: FocusView
-}) {
+// Its stake, value, shares and move, two a row: a holder's stake names its
+// stock, a stock's is the one held of it.
+function Figures({ details }: { details: NodeDetails }) {
   const { node } = details
-  const at = focus.kind === "stock" ? ` in ${focus.title}` : ""
+  const at =
+    node.kind === "holder" && node.holding !== undefined
+      ? ` in ${node.holding.code}`
+      : ""
   const items = [
     {
       term: `${node.offList ? "Last stake" : "Stake"}${at}`,
@@ -359,7 +366,7 @@ export function NodeDetailsView({
       </div>
       <div className={cn("flex flex-col gap-5", columns)}>
         <div className="flex min-w-0 flex-col gap-5">
-          <Figures details={details} focus={focus} />
+          <Figures details={details} />
           {details.holding !== undefined && <Accounts details={details} />}
         </div>
         <div className="flex min-w-0 flex-col gap-5">
