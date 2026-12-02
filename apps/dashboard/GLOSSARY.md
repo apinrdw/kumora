@@ -640,7 +640,7 @@ A stock's net holder change in one period, in rupiah: the shares its holders gai
 _Avoid_: Net flow (that is broker buying and selling), holder flow, net change
 
 **Day's holder moves**:
-Every above-5% holder's holder move on one trading day, across all stocks, each against its stock's trading day before. A New or Off list move is the holder's crossing of 5%, up or down, shown by its move: no separate flag marks it. Each is valued as its change in shares at its stock's close that day, and they are listed by the size of that value, largest first, a gain and a loss alike. Investor Harbor lists them on its start page, before a focus is picked. The ≥1% holders' moves are not among them: their report is monthly.
+Every above-5% holder's holder move on one trading day, across all stocks, each against its stock's trading day before. A New or Off list move is the holder going above 5% or leaving the list. Each is valued as its change in shares at its stock's close that day, and they are listed by the size of that value, largest first, a gain and a loss alike. Investor Harbor lists them on its start page, before a focus is picked. The ≥1% holders' moves are not among them: their report is monthly.
 _Avoid_: Day's moves, notable moves, top movers
 
 **Investor Harbor**:

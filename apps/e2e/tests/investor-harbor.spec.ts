@@ -171,8 +171,8 @@ test.describe.serial("Investor Harbor", () => {
     await expect(moves).toHaveCount(13)
     // A change in value is a change: never signed (ADR 0168).
     await expect(moves.filter({ hasText: /[+−]Rp/ })).toHaveCount(0)
-    // A change in % marked ▲ or ▼; a crossing of 5% shown by its move
-    // alone, with no flag beside it.
+    // A change in % marked ▲ or ▼; a New or Off list move shown by its
+    // chip alone.
     await expect(
       moves.filter({ hasText: "PT SAMUEL INTERNATIONAL" })
     ).toContainText(/Down\s*▼\s*0\.22%/)
