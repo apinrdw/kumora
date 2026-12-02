@@ -1920,7 +1920,7 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
   })
 
   // A walk day answers bubbles as a past day does, 404, even on its
-  // own date: Market Bubbles is live only, and a History walk sends no live
+  // own date: Market Ocean Bubbles is live only, and a History walk sends no live
   // tape, so its bubble book never fills. See apinrdw/kumora#436.
   const recorded = (resource: RecordedResource) =>
     resource._tag === "Bubbles"

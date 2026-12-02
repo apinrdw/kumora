@@ -1501,7 +1501,7 @@ test.describe.serial("the stock page", () => {
       )
     })
 
-    test("/ focuses it from Market Live", async ({ page }) => {
+    test("/ focuses it from Market Live Waves", async ({ page }) => {
       await page.setViewportSize({ width: 1280, height: 800 })
       await page.goto(`${DASHBOARD}/market-live`)
       await expect(async () => {
@@ -1535,7 +1535,7 @@ test.describe.serial("the stock page", () => {
       await expect(open).toBeVisible()
     })
 
-    test("/stocks opens Market Live's default, then the last stock viewed", async ({
+    test("/stocks opens Market Live Waves' default, then the last stock viewed", async ({
       page,
     }) => {
       await page.goto(`${DASHBOARD}/stocks`)
@@ -1631,9 +1631,9 @@ const plotted = (page: Page) =>
       lines.map((line) => line.getAttribute("data-broker"))
     )
 
-// The chart's candle bodies, each a link to its day in Market Live.
+// The chart's candle bodies, each a link to its day in Market Live Waves.
 const candles = (page: Page) =>
-  inventoryChart(page).getByRole("link", { name: /in Market Live$/ })
+  inventoryChart(page).getByRole("link", { name: /in Market Live Waves$/ })
 
 const candleOf = (page: Page, day: string) =>
   candles(page).and(page.locator(`[href$="day=${day}"]`))
@@ -1685,7 +1685,7 @@ const candleCentre = async (page: Page, day: string) => {
 // The day a panel's date link opens.
 const linkedDay = (side: ReturnType<typeof dayPanel>) =>
   side
-    .getByRole("link", { name: /in Market Live$/ })
+    .getByRole("link", { name: /in Market Live Waves$/ })
     .first()
     .getAttribute("href")
     .then((href) => href?.replace(/.*day=/, ""))
@@ -1863,7 +1863,7 @@ test.describe.serial("the Broker inventory tab", () => {
     await expect.poll(() => plotted(page)).toStrictEqual([])
   })
 
-  test("opens a candle's day in Market Live, and Back restores the view", async ({
+  test("opens a candle's day in Market Live Waves, and Back restores the view", async ({
     page,
   }) => {
     const newest = BROKER_DAYS.at(-1)?.day ?? ""
@@ -1954,7 +1954,7 @@ test.describe.serial("the Broker inventory tab", () => {
     await expect(page).toHaveURL(url)
   })
 
-  test("a drag selects days, a reload keeps them, and a date opens Market Live with Back restoring them", async ({
+  test("a drag selects days, a reload keeps them, and a date opens Market Live Waves with Back restoring them", async ({
     page,
   }) => {
     const days = tradingDaysBeforeToday(80)
@@ -1997,7 +1997,7 @@ test.describe.serial("the Broker inventory tab", () => {
     await expect.poll(() => linkedDay(selectionPanel(page))).toBe(from)
     await expect(async () => {
       await selectionPanel(page)
-        .getByRole("link", { name: /in Market Live$/ })
+        .getByRole("link", { name: /in Market Live Waves$/ })
         .first()
         .click()
       await expect(page).toHaveURL(

@@ -1,4 +1,4 @@
-// The order book radar's scanner (spec apinrdw/kumora#517, "The scanner"),
+// The Order Book Sonar's scanner (spec apinrdw/kumora#517, "The scanner"),
 // layout D: the Bid-heavy and Offer-heavy halves, each row unfolding its
 // best 5 levels, the codes at a limit under them, each row with its last
 // book or order flow event's chip.
@@ -151,7 +151,7 @@ function Levels({
 }
 
 // The unfolded row: its best 5 levels a side from the code's whole book,
-// which the page selected, and the way to Market Live.
+// which the page selected, and the way to Market Live Waves.
 function Unfolded({
   code,
   book,
@@ -204,7 +204,7 @@ function Unfolded({
         className="self-start"
         onClick={() => onOpen(code)}
       >
-        Open {code} in Market Live
+        Open {code} in Market Live Waves
       </KButton>
     </div>
   )

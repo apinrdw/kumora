@@ -1,4 +1,4 @@
-// Market Bubbles' figures under the feed's corrections: random runs of
+// Market Ocean Bubbles' figures under the feed's corrections: random runs of
 // trades that Stockbit's copies retime across a minute, re-side or move off
 // the regular board, against a model of the candle book (candles.ts), whose
 // latest copy of a minute is the authority, and late trades that land in
@@ -509,7 +509,7 @@ describe("figures under feed corrections", () => {
         const flow = yield* makeMarketFlow()
         const [code] = CODES
         yield* applyCandles(flow, [candle(code!, T0, 2)])
-        // Market Live's Select answers a snapshot on the same socket, sent
+        // Market Live Waves' Select answers a snapshot on the same socket, sent
         // at 1 ms on the book's clock.
         const server = makeServer(random(1))
         yield* applyMessage(flow, server.snapshot())

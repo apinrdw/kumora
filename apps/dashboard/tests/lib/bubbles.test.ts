@@ -847,7 +847,7 @@ describe("radii and labels", () => {
 
   it.effect("keeps the largest bubble within the canvas's height", () =>
     Effect.gen(function* () {
-      // One code far larger than the rest, on Market Live's short panel.
+      // One code far larger than the rest, on Market Live Waves' short panel.
       const sizes = [1_000_000, 1, 1]
       const { k } = yield* bubbleScale(sizes, 1300, 278)
       expect(2 * k * Math.sqrt(1_000_000)).toBeCloseTo(278)

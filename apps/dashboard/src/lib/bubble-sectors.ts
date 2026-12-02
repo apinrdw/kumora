@@ -1,4 +1,4 @@
-// Market Bubbles' sectors (spec apinrdw/kumora#427, "Sectors" and "The
+// Market Ocean Bubbles' sectors (spec apinrdw/kumora#427, "Sectors" and "The
 // page"): which sector each code is in, the sector filter, each sector's
 // figures for its label, and the two-level pack that places one cluster per
 // sector on the canvas.

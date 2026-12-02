@@ -23,7 +23,7 @@ Success: a trader keeps it open through the session and acts on what it shows: a
 The broker apps IDX traders already use (Stockbit, Ajaib) show prices, a tape and broker summaries. KUMORA layers four things they do not combine:
 
 - **Broker codes on every trade.** Every running trade carries its buyer and seller broker codes and investor types (domestic or foreign), live and for recorded days, so flow is traceable trade by trade.
-- **Order-flow visuals.** Footprint charts with delta, sweeps drawn as bubbles over a book heatmap, the order book radar, Market Bubbles: order-flow tooling that retail IDX apps lack.
+- **Order-flow visuals.** Footprint charts with delta, sweeps drawn as bubbles over a book heatmap, the Order Book Sonar, Market Ocean Bubbles: order-flow tooling that retail IDX apps lack.
 - **Live alerts on flow events.** Sweep alerts with sound, book events (absorbed, eaten, reloaded, walls) and order-flow events (exhaustion, delta divergence, failed break), told while the page is open.
 - **Holdings data.** IDX shareholding reports and KSEI investor-type holdings history beside the tape: who holds a stock, and how that changed.
 
@@ -32,7 +32,7 @@ The broker apps IDX traders already use (Stockbit, Ajaib) show prices, a tape an
 - Used during IDX trading days, mostly on a desktop browser that stays open all session, often beside a broker app where the trader places orders. KUMORA does not place orders.
 - Market phases matter: pre-opening auction, the continuous session, pre-closing auction, after the close. Live pages run while the market streams; after the close, users read recorded days.
 - Times are WIB. Values are rupiah, volumes are lots; a big trade is at least Rp1 B.
-- Pages today: Market Live (footprint chart over a candle chart with sweeps and book heatmap, the tape), order book radar, Market Bubbles, stock search and the stock page (shareholders composition, major holders), /account, and the admin pages (users, shareholding, KSEI).
+- Pages today: Market Live Waves (footprint chart over a candle chart with sweeps and book heatmap, the tape), Order Book Sonar, Market Ocean Bubbles, stock search and the stock page (shareholders composition, major holders), /account, and the admin pages (users, shareholding, KSEI).
 - Each browser keeps its own settings and watchlist in localStorage. Alerts come from one tab per browser: a toast on the visible page, a browser notification from a background tab.
 
 ## Capabilities and Constraints

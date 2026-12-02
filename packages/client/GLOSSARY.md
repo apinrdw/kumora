@@ -15,5 +15,5 @@ The Day state of every stock code on a page, an index under its stock code (`TN.
 _Avoid_: quote store, feed store
 
 **Source**:
-The Stream of Day state updates a Day state store runs: Market Live, or a recorded day replayed to the replay cursor. Tables and rows never know which one feeds them.
+The Stream of Day state updates a Day state store runs: Market Live Waves, or a recorded day replayed to the replay cursor. Tables and rows never know which one feeds them.
 _Avoid_: feed (for the Stream)

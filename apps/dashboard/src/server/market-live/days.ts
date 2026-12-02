@@ -1,4 +1,4 @@
-// Market Live's recorded day GETs under `/market-live/days/*` (spec
+// Market Live Waves' recorded day GETs under `/market-live/days/*` (spec
 // apinrdw/kumora#138, "The custom Worker entry and the gate" and "Recorded day
 // loads"): the day strip, routed to the index Durable Object, and every other
 // path to the trading-day Durable Object of the day it names, or for a cold
@@ -52,7 +52,7 @@ const refusedAnswer = {
   Unauthorized: () => refused(401, "Unauthorized", "Sign in"),
   NotFound: () => refused(401, "Unauthorized", "Sign in"),
   // No access or forbidden.
-  Forbidden: () => refused(403, "Forbidden", "No access to Market Live"),
+  Forbidden: () => refused(403, "Forbidden", "No access to Market Live Waves"),
 }
 
 // `answer` to a GET the gate lets through; the sector map's route

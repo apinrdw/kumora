@@ -514,7 +514,7 @@ describe("order flow alerts", () => {
     })
   )
 
-  it.effect("open Market Live on the event", () =>
+  it.effect("open Market Live Waves on the event", () =>
     Effect.gen(function* () {
       const told = yield* alertOf(exhaustion)
       assert.deepStrictEqual(yield* alertLink(told), {

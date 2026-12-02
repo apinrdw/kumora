@@ -167,7 +167,9 @@ export function useNewVersion() {
   const outdated = useCallback(() => setNewVersion(true), [])
   const alert = newVersion && (
     <div role="alert" className="flex items-center gap-3 text-[13px]">
-      <span>A new version of Market Live is out. Reload to continue.</span>
+      <span>
+        A new version of Market Live Waves is out. Reload to continue.
+      </span>
       <KButton size="sm" onClick={() => window.location.reload()}>
         Reload
       </KButton>

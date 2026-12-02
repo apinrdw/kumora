@@ -305,7 +305,7 @@ export class TradingDayObject {
     const date = decodeDate(ctx.id.name)
     // Lives as long as the object; it holds the delta timers.
     const scope = Scope.makeUnsafe()
-    // The alarm runs on the Worker's clock; the seal on Market Live's.
+    // The alarm runs on the Worker's clock; the seal on Market Live Waves'.
     const start = Effect.gen(function* () {
       const peerFor = yield* peerLookup(ctx, yield* watchingStore(ctx.storage))
       const viewers = Effect.suspend(() =>
@@ -382,7 +382,7 @@ export class TradingDayObject {
   }
 
   // Accepts the socket the Worker entry routed here, a viewer's already
-  // gated and the relay's tagged with the instant on Market Live's clock its
+  // gated and the relay's tagged with the instant on Market Live Waves' clock its
   // token deadline counts from; answers the sessions a user still holds
   // (live-viewers.ts) and the recorded day GETs, also gated; and takes the
   // broker codes route's batches and status GETs, their token checked, and

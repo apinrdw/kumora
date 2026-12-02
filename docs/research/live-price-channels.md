@@ -1,6 +1,6 @@
 # Which live price and order book channels Stockbit and Ajaib offer, and whether they take `*`
 
-Research for [#52](https://github.com/apinrdw/kumora/issues/52), under the Market Live map [#38](https://github.com/apinrdw/kumora/issues/38). Read on 2026-11-06. It builds on [`stockbit-live-data.md`](https://github.com/apinrdw/kumora/blob/research/stockbit-live-data/docs/research/stockbit-live-data.md) (#39) and [`ajaib-live-data.md`](https://github.com/apinrdw/kumora/blob/research/ajaib-live-data/docs/research/ajaib-live-data.md) (#40) and does not repeat them.
+Research for [#52](https://github.com/apinrdw/kumora/issues/52), under the Market Live Waves map [#38](https://github.com/apinrdw/kumora/issues/38). Read on 2026-11-06. It builds on [`stockbit-live-data.md`](https://github.com/apinrdw/kumora/blob/research/stockbit-live-data/docs/research/stockbit-live-data.md) (#39) and [`ajaib-live-data.md`](https://github.com/apinrdw/kumora/blob/research/ajaib-live-data/docs/research/ajaib-live-data.md) (#40) and does not repeat them.
 
 Nobody signed in for this. Every claim comes from shipped client code, from open-source code at a pinned commit, or from frames that a third party captured and committed. Claims marked **confirm** need the owner's DevTools check.
 

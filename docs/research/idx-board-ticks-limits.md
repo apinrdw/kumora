@@ -1,6 +1,6 @@
 # Where the Special Monitoring Board list, tick sizes and price limits come from
 
-Research for [#488](https://github.com/apinrdw/kumora/issues/488), part of the map [#485](https://github.com/apinrdw/kumora/issues/485) (Order book radar). Read on 2026-11-18 (a Wednesday). Every claim comes from a live, unauthenticated request to `www.idx.id` on that date, or from the IDX regulation PDFs it links, unless it cites another source.
+Research for [#488](https://github.com/apinrdw/kumora/issues/488), part of the map [#485](https://github.com/apinrdw/kumora/issues/485) (Order Book Sonar). Read on 2026-11-18 (a Wednesday). Every claim comes from a live, unauthenticated request to `www.idx.id` on that date, or from the IDX regulation PDFs it links, unless it cites another source.
 
 ## Answer
 

@@ -3,7 +3,7 @@ import type { WibDate } from "@workspace/relay"
 import { Clock, Effect, Option, Schema } from "effect"
 import { useEffect, useState } from "react"
 
-// One open Market Live tab as the others know it: when the member last
+// One open Market Live Waves tab as the others know it: when the member last
 // focused it (0 if not since it opened) and when it opened.
 const Peer = Schema.Struct({
   id: Schema.String,
@@ -30,13 +30,13 @@ type TabChannel = {
   readonly close: () => void
 }
 
-// Opens this tab's end of the channel the Market Live tabs share: a
+// Opens this tab's end of the channel the Market Live Waves tabs share: a
 // BroadcastChannel on the page (broadcastTabChannel), a shared fake in tests.
 export type OpenTabChannel = (
   receive: (message: TabMessage) => Effect.Effect<void>
 ) => Effect.Effect<TabChannel>
 
-// Each browser's one channel for its Market Live tabs.
+// Each browser's one channel for its Market Live Waves tabs.
 const CHANNEL = "kumora:market-live:playing-tab"
 
 const decodeTabMessage = Schema.decodeUnknownOption(TabMessage)
@@ -75,7 +75,7 @@ const outranks = (a: Peer, b: Peer) =>
 // is focused.
 //
 // This tab's claim on playing the Sweep alerts: it is the Playing tab while
-// it is the Market Live tab focused last among those open in the browser. A
+// it is the Market Live Waves tab focused last among those open in the browser. A
 // tab alone is, focused or not.
 export const makePlayingTab = (open: OpenTabChannel) =>
   Effect.sync(() => {

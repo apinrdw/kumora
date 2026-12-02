@@ -1,4 +1,4 @@
-// The whole-market tape the Market Live page keeps (spec apinrdw/kumora#138,
+// The whole-market tape the Market Live Waves page keeps (spec apinrdw/kumora#138,
 // "The page", "Tape"): continuous trading capped at the newest 10,000 trades,
 // and each auction match folded into one row kept outside that cap. Deltas
 // mutate it in place, so a 1,278-trade delta costs a few milliseconds; the

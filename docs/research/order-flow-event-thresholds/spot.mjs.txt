@@ -1,4 +1,4 @@
-// Prints events in the page's wording, to check on Market Live's recorded day. Times are WIB candle minutes
+// Prints events in the page's wording, to check on Market Live Waves' recorded day. Times are WIB candle minutes
 // (a candle labelled 10:42 closes at 10:43, when its event fires).
 // usage: [SET='{...}'] [TIERS=busy,mid] [OPEN=0|1] node spot.mjs <cacheDir> <day>[,<day>...] <kind> <count> [CODE]
 import { loadDay, replayDay, tiersOf, withParams, wib } from "./replay.mjs"

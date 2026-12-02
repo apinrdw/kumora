@@ -1,6 +1,6 @@
 # Where the IDX-IC sector of every stock code comes from
 
-Research for [#410](https://github.com/apinrdw/kumora/issues/410), part of the map [#409](https://github.com/apinrdw/kumora/issues/409) (Market Bubbles). Read on 2026-11-16 (a Monday) from a machine in Indonesia. Every claim below comes from a live, unauthenticated request to IDX on that date unless it cites another source.
+Research for [#410](https://github.com/apinrdw/kumora/issues/410), part of the map [#409](https://github.com/apinrdw/kumora/issues/409) (Market Ocean Bubbles). Read on 2026-11-16 (a Monday) from a machine in Indonesia. Every claim below comes from a live, unauthenticated request to IDX on that date unless it cites another source.
 
 ## Answer
 

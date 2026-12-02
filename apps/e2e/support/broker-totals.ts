@@ -29,7 +29,7 @@ export interface SeededDay {
 }
 
 /**
- * The `count` trading days before today on the Test stage's Market Live
+ * The `count` trading days before today on the Test stage's Market Live Waves
  * clock, oldest first. Today stays unbuilt, so the tab notes it pending.
  */
 export function tradingDaysBeforeToday(count: number): ReadonlyArray<string> {

@@ -1,6 +1,6 @@
 // What Better Auth's session delete hook (auth/options.ts) reaches: today's
 // trading-day Durable Object, told which sessions an account still holds
-// after one of its sessions ended, so it closes the account's Market Live
+// after one of its sessions ended, so it closes the account's Market Live Waves
 // pages on every other session with 4401 (spec apinrdw/kumora#138, "The
 // custom Worker entry and the gate"). Today's object is the only one that
 // serves viewers: a day's object serves a viewer only on its own date

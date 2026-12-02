@@ -1,6 +1,6 @@
 # Whether Stockbit's and Ajaib's REST running-trade tapes can fetch a trade-number range
 
-Research for [#61](https://github.com/apinrdw/kumora/issues/61), under the Market Live map [#38](https://github.com/apinrdw/kumora/issues/38). Read on 2026-11-06. It builds on [`stockbit-live-data.md`](https://github.com/apinrdw/kumora/blob/research/stockbit-live-data/docs/research/stockbit-live-data.md) (#39), [`ajaib-live-data.md`](https://github.com/apinrdw/kumora/blob/research/ajaib-live-data/docs/research/ajaib-live-data.md) (#40) and the DevTools results on [#48](https://github.com/apinrdw/kumora/issues/48), and does not repeat them.
+Research for [#61](https://github.com/apinrdw/kumora/issues/61), under the Market Live Waves map [#38](https://github.com/apinrdw/kumora/issues/38). Read on 2026-11-06. It builds on [`stockbit-live-data.md`](https://github.com/apinrdw/kumora/blob/research/stockbit-live-data/docs/research/stockbit-live-data.md) (#39), [`ajaib-live-data.md`](https://github.com/apinrdw/kumora/blob/research/ajaib-live-data/docs/research/ajaib-live-data.md) (#40) and the DevTools results on [#48](https://github.com/apinrdw/kumora/issues/48), and does not repeat them.
 
 ## Answer
 

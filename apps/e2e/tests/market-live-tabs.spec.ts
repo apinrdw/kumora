@@ -1,4 +1,4 @@
-// Market Live's middle column of tabs (apinrdw/kumora#702): the selected
+// Market Live Waves' middle column of tabs (apinrdw/kumora#702): the selected
 // code's sweep log and the running trades, beside the watchlist and order
 // book. A hidden tab stays mounted, and the tab is kept in the URL.
 import { DASHBOARD, MEMBER } from "../support/accounts"

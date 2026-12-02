@@ -38,7 +38,7 @@ const reconnect = Schedule.min([
   Schedule.spaced("10 seconds"),
 ])
 
-// Market Live's viewer socket as a Stream of what the trading-day Durable
+// Market Live Waves' viewer socket as a Stream of what the trading-day Durable
 // Object sends: a snapshot on every (re)connect, then deltas. It sends the
 // current `select` on each connect and again on every change, each answered
 // with a fresh snapshot, and fails only on a terminal close. `onReconnecting`

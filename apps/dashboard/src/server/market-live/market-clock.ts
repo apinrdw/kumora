@@ -1,4 +1,4 @@
-// Market Live's clock. On the Test stage alone, MARKET_LIVE_CLOCK_OFFSET
+// Market Live Waves' clock. On the Test stage alone, MARKET_LIVE_CLOCK_OFFSET
 // shifts it, so the e2e opens the page in a chosen market phase (spec
 // apinrdw/kumora#138, "The trading-day Durable Object"; apps/e2e/support/clock.ts
 // sets it).
@@ -28,7 +28,7 @@ export const shiftedClock = (base: Clock.Clock, offset: number) =>
 
 const decodeOffset = Schema.decodeUnknownEffect(Schema.FiniteFromString)
 
-// How far Market Live's clock runs ahead of the Worker's, in ms. Only the
+// How far Market Live Waves' clock runs ahead of the Worker's, in ms. Only the
 // Test stage binds it; a value that isn't a number is a broken Test stage, so
 // it dies rather than running unshifted.
 export const marketClockOffset = Effect.gen(function* () {
@@ -38,7 +38,7 @@ export const marketClockOffset = Effect.gen(function* () {
   )
 })
 
-// Runs `effect` on Market Live's clock. Fibers it forks keep that clock.
+// Runs `effect` on Market Live Waves' clock. Fibers it forks keep that clock.
 export const withMarketClock = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   Effect.gen(function* () {
     const offset = yield* marketClockOffset
@@ -51,7 +51,7 @@ export const withMarketClock = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     )
   })
 
-// Today's WIB date on Market Live's clock: the trading-day object every live
+// Today's WIB date on Market Live Waves' clock: the trading-day object every live
 // route reaches.
 export const marketToday = withMarketClock(
   Effect.flatMap(DateTime.now, wibDateAt)

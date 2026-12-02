@@ -1,7 +1,7 @@
 // What /market-live reads from its URL (spec apinrdw/kumora#138, "Route and
 // nav"): the selected stock code, the recorded day, the panel tab and the
 // sweep log's Big only toggle, so a reload or a shared link opens
-// them; and the book event a link from the order book radar lands on.
+// them; and the book event a link from the Order Book Sonar lands on.
 import { StockCode } from "@workspace/client"
 import { WibDate } from "@workspace/relay"
 import { Effect, Option, Schema } from "effect"

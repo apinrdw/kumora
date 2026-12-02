@@ -117,7 +117,7 @@ This is already paid today too, and it is the largest cost.
 ## Follow-up measurements
 
 1. **Per-code book cadence and viewer bytes, from a sealed day.** With a session cookie (`docs/agents/production-reads.md`), read one sealed day's book chunks for the whole market at 09:00–09:05 and in a Session 2 hour. Count deltas per code per minute (`servedAt`), the distribution across codes, and the encoded size of a whole served book. This replaces the estimates in §4 and §6 without a live probe.
-2. **Viewer socket on the wire, live.** In Market Live's DevTools during Session 2 and at 09:00, check that `Sec-WebSocket-Extensions` negotiated `permessage-deflate`, and record bytes a second on the viewer socket.
+2. **Viewer socket on the wire, live.** In Market Live Waves' DevTools during Session 2 and at 09:00, check that `Sec-WebSocket-Extensions` negotiated `permessage-deflate`, and record bytes a second on the viewer socket.
 3. **Ajaib at N in the hundreds.** In one Session 2 window, subscribe `ORDER_BOOK_CUSTOM` for 100, then 300 codes on a test socket. Record whether each code gets an `is_initial` book, the frames and bytes a second, and any close or error. Do this only if the radar needs a whole-market fallback.
 
 ## Confidence

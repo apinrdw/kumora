@@ -210,7 +210,7 @@ A cool, low-chroma navy ground (hue ≈255) with a single teal accent and a rese
 
 - **VWAP violet** (`chart-vwap`, #b3a0ff), **Volume gray** (`chart-volume`, #627f9b), **Grid** (`chart-grid`, #26384b).
 - Footprint: **Imbalance cyan** (#6fe3ff) for buy and **Imbalance magenta** (#ff8cf0) for sell; the day VWAP in Blue with its ±1σ/±2σ/±3σ bands in Up green, Lime (#9ad96c) and Amber.
-- Market Bubbles reuse up/down/neutral for each bubble's rim and glow, with the canvas as the core.
+- Market Ocean Bubbles reuse up/down/neutral for each bubble's rim and glow, with the canvas as the core.
 - Holdings: nine fixed KSEI investor-type colors (`--investor-*`) and local/foreign (`--origin-local` violet, `--origin-foreign` rose), defined in `styles.css`. They belong to the stock page's holdings charts only.
 
 ### Named Rules
@@ -229,7 +229,7 @@ Note: `--font-mono` is deliberately Manrope. The `num` utility sets `font-family
 ### Hierarchy
 
 - **Display** (650, 28px/34px, tabular): the headline figure of a metric card. Compact metrics use 20px/28px semibold.
-- **Headline** (700, 24px/32px): the page h1 ("Market Live", "Account"). One per page. Auth pages use 20px semibold.
+- **Headline** (700, 24px/32px): the page h1 ("Market Live Waves", "Account"). One per page. Auth pages use 20px semibold.
 - **Title** (600, 15px/22px): section and panel titles; the wordmark uses 15px extrabold.
 - **Body** (400, 14px/22px): the base text on `body`.
 - **Control** (500, 13px/18px): buttons, inputs, chips, nav (13.5px), breadcrumbs, table cells.

@@ -9,7 +9,7 @@ import {
   viewOfSearch,
 } from "@/lib/market-bubbles-search"
 
-describe("the Market Bubbles search params", () => {
+describe("the Market Ocean Bubbles search params", () => {
   it.effect("keeps each field that parses", () =>
     Effect.gen(function* () {
       const search = yield* parseMarketBubblesSearch({

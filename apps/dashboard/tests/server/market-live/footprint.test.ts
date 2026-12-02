@@ -122,7 +122,7 @@ const viewOf = (
   footprints: footprints.map(cellsOf),
 })
 
-// A Market Live page on `code`: its candle store hears what the object sends
+// A Market Live Waves page on `code`: its candle store hears what the object sends
 // its socket.
 const pageOn = Effect.fnUntraced(function* (day: Day, code: string) {
   const socket = yield* day.viewer(code)

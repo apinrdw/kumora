@@ -1,6 +1,6 @@
 # How Stockbit delivers running trades, intraday candles and stock codes to its web app
 
-Research for [#39](https://github.com/apinrdw/kumora/issues/39), under the Market Live map [#38](https://github.com/apinrdw/kumora/issues/38). Read on 2026-11-06.
+Research for [#39](https://github.com/apinrdw/kumora/issues/39), under the Market Live Waves map [#38](https://github.com/apinrdw/kumora/issues/38). Read on 2026-11-06.
 
 ## Verdict
 

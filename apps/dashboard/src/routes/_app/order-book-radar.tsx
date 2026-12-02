@@ -23,19 +23,19 @@ import type { MarketEvent } from "@/lib/order-flow-events"
 import { DISCLAIMER } from "@/lib/book-readings"
 import { coverageNote, type Scan } from "@/lib/order-book-radar"
 
-// The order book radar's scanner: live only (spec apinrdw/kumora#517, "The
+// The Order Book Sonar's scanner: live only (spec apinrdw/kumora#517, "The
 // scanner").
 export const Route = createFileRoute("/_app/order-book-radar")({
   staticData: {
     feature: "market-live",
-    crumbs: () => Effect.succeed([{ label: "Order book radar" }]),
+    crumbs: () => Effect.succeed([{ label: "Order Book Sonar" }]),
   },
-  head: () => ({ meta: [{ title: "Order book radar · KUMORA Terminal" }] }),
+  head: () => ({ meta: [{ title: "Order Book Sonar · KUMORA Terminal" }] }),
   component: OrderBookRadarPage,
 })
 
 // The rows' book and order flow events as of now, shown live between re-sorts; the feed's
-// codes; and the way to Market Live at an event, which its readout's list
+// codes; and the way to Market Live Waves at an event, which its readout's list
 // picks once it lands.
 function useScannerEvents(
   store: RadarEventsStore,
@@ -97,7 +97,7 @@ function OrderBookRadarPage() {
     <div data-feed={feed.status} className="flex flex-col gap-2.5">
       <header className="flex flex-wrap items-end justify-between gap-2">
         <div>
-          <h1 className="text-2xl font-bold">Order book radar</h1>
+          <h1 className="text-2xl font-bold">Order Book Sonar</h1>
           <p className="text-xs text-muted-foreground">
             Every code above your value floor, split by which side of its best 5
             levels holds more lots.
@@ -112,7 +112,7 @@ function OrderBookRadarPage() {
       {feed.status === "new-version" && (
         <div role="alert" className="flex items-center gap-3 text-[13px]">
           <span>
-            A new version of the order book radar is out. Reload to continue.
+            A new version of the Order Book Sonar is out. Reload to continue.
           </span>
           <KButton size="sm" onClick={() => window.location.reload()}>
             Reload

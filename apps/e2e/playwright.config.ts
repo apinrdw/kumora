@@ -159,7 +159,7 @@ const config = defineConfig({
   timeout: process.env.CI ? 60_000 : 30_000,
   // And an assertion 10 s, not the default 5 s: a page's first load in a new
   // context fetches about 450 modules from the dev server, so on a slow runner
-  // Market Bubbles took 5.3 s to go live and an admin page 5 s to hydrate after
+  // Market Ocean Bubbles took 5.3 s to go live and an admin page 5 s to hydrate after
   // a reload (PR #787).
   expect: { timeout: process.env.CI ? 10_000 : 5_000 },
   // Here, not by --reporter, which would replace them all. JSON only for an
@@ -216,7 +216,7 @@ const config = defineConfig({
         ADMIN_EMAILS: ADMIN.email,
         // Likewise INGEST_TOKEN; support/ingest.ts's fake relay sends it.
         INGEST_TOKEN: TEST_INGEST_TOKEN,
-        // Market Live's clock, shifted into session 1 of a trading day.
+        // Market Live Waves' clock, shifted into session 1 of a trading day.
         MARKET_LIVE_CLOCK_OFFSET: String(MARKET_CLOCK_OFFSET),
         // Where Alchemy keeps its dev registry, which the seeds read.
         XDG_STATE_HOME: DEV_STATE_HOME,

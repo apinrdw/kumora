@@ -1,4 +1,4 @@
-// Market Bubbles' snapshot (spec apinrdw/kumora#427, "Snapshot"): the map as
+// Market Ocean Bubbles' snapshot (spec apinrdw/kumora#427, "Snapshot"): the map as
 // a PNG named for its WIB time, with a caption strip of what it shows.
 import { Effect } from "effect"
 
@@ -59,7 +59,7 @@ export const snapshotName = (at: number) =>
 // window, the size and colour metrics, and the filter.
 export const snapshotCaption = (view: BubbleView, at: number) =>
   Effect.sync((): ReadonlyArray<string> => [
-    "Market Bubbles",
+    "Market Ocean Bubbles",
     `${date.format(at)} · ${time.format(at)} WIB`,
     `Window ${view.window}`,
     `Size ${SIZE[view.size]}`,

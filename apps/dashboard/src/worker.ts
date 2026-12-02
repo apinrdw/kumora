@@ -1,4 +1,4 @@
-// The dashboard Worker's entry (`main` in alchemy.run.ts): Market Live's
+// The dashboard Worker's entry (`main` in alchemy.run.ts): Market Live Waves'
 // sockets first, then TanStack Start. It also exports the Durable Object and
 // Workflow classes the stack declares.
 import startEntry from "@tanstack/react-start/server-entry"

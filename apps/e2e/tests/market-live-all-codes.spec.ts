@@ -1,4 +1,4 @@
-// Market Live's All codes tab (apinrdw/kumora#703): the standout sweeps of
+// Market Live Waves' All codes tab (apinrdw/kumora#703): the standout sweeps of
 // every stock code, decided live by today's trading-day object, at or under
 // the level the picker keeps for the browser, and refilled from the
 // object's backlog on open and reconnect (apinrdw/kumora#704).

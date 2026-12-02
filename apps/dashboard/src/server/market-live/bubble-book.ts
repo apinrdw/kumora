@@ -1,4 +1,4 @@
-// Market Bubbles' backfill (spec apinrdw/kumora#427, "Backfill GET"): each
+// Market Ocean Bubbles' backfill (spec apinrdw/kumora#427, "Backfill GET"): each
 // stock code's day totals and newest BUBBLE_MINUTES candles, kept in memory
 // as the candle book settles regular-board trades, and the answer built from
 // them. An index's candles never settle a trade, so it has none.

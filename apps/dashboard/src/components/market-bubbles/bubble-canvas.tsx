@@ -89,7 +89,7 @@ export function BubbleCanvas({
     "root",
     {},
     {
-      "aria-label": `Market Bubbles: ${bubbles.length} stock codes`,
+      "aria-label": `Market Ocean Bubbles: ${bubbles.length} stock codes`,
       className: cn(
         "relative overflow-clip outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid",
         className

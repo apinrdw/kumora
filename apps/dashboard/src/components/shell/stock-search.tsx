@@ -36,8 +36,8 @@ export function StockSearch() {
     if (open) input.current?.focus()
   }, [open])
 
-  // `/` is the stock search's on every page, Market Live included
-  // (apinrdw/kumora#370: "`/` focuses the search from Market Live"); Market
+  // `/` is the stock search's on every page, Market Live Waves included
+  // (apinrdw/kumora#370: "`/` focuses the search from Market Live Waves"); Market
   // Live's own code palette keeps Ctrl/⌘+K.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {

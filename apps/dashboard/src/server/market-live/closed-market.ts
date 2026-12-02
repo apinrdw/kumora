@@ -1,5 +1,5 @@
 // Whether /market-live opens a recorded day because the market is shut (spec
-// apinrdw/kumora#138, "Closed market and recorded days"), on Market Live's
+// apinrdw/kumora#138, "Closed market and recorded days"), on Market Live Waves'
 // clock, so the Test stage's shifted clock decides it as it decides the phase.
 import {
   closedTradingDay,
@@ -39,7 +39,7 @@ const wibDayAt = Effect.fnUntraced(function* (now: DateTime.Utc) {
   return { date, midnight, nextMidnight }
 })
 
-// Market Bubbles' live day at `now`, and how many ms until the date turns,
+// Market Ocean Bubbles' live day at `now`, and how many ms until the date turns,
 // when the page asks again.
 export const liveDayAt = Effect.fnUntraced(function* (now: DateTime.Utc) {
   const { date, nextMidnight } = yield* wibDayAt(now)

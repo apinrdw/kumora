@@ -1,4 +1,4 @@
-// Market Bubbles' map (spec apinrdw/kumora#780): the canvas painted each
+// Market Ocean Bubbles' map (spec apinrdw/kumora#780): the canvas painted each
 // frame, and over it a link per bubble and a button per sector label, which the
 // pointer goes through. They are one tab stop, named and placed only as a
 // recompute comes; a frame writes nothing but the canvas. Under reduced motion

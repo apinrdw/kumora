@@ -1,6 +1,16 @@
 @import "@workspace/ui/globals.css";
 @import "@fontsource-variable/jetbrains-mono";
 
+/* The sidebar at full width: 1280px and up, unless its Collapse toggle holds it
+   to the icon rail. */
+@custom-variant nav-wide {
+  @media (width >= 80rem) {
+    &:not([data-collapsed], [data-collapsed] *) {
+      @slot;
+    }
+  }
+}
+
 /* KUMORA AI design tokens. Dark is the only theme; shadcn's variables alias them. */
 :root {
   --bg-canvas: #0b1421;
@@ -31,7 +41,7 @@
   --chart-vwap-band-1: #51dda2;
   --chart-vwap-band-2: #9ad96c;
   --chart-vwap-band-3: #f4c36e;
-  /* Market Bubbles: each rim and glow runs from neutral to up or down; the
+  /* Market Ocean Bubbles: each rim and glow runs from neutral to up or down; the
      core is the canvas showing through, the ring marks the hovered bubble
      and a search's matches. A snapshot lays the map on the canvas colour,
      over a caption strip. */

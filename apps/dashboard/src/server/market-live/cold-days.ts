@@ -256,7 +256,7 @@ const writeBooks = Effect.fnUntraced(function* (
 
 // `status.json` and `day-values.json`, then `manifest.json`, then the
 // index's mark.
-// Decision: a day's Market Bubbles values are stored once, at its move
+// Decision: a day's Market Ocean Bubbles values are stored once, at its move
 // (apps/dashboard/docs/adr/0070-market-bubbles-values-are-stored-once-at-the-move.md)
 const finish = Effect.fnUntraced(function* (
   { date, bucket, day }: MoveStep,

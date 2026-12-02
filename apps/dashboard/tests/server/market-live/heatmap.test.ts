@@ -75,7 +75,7 @@ const heatmap = Effect.fnUntraced(function* (day: Day) {
   }
 })
 
-// A Market Live page on UNTR: its heatmap store hears what the object sends
+// A Market Live Waves page on UNTR: its heatmap store hears what the object sends
 // its socket and reads the object's clock, and the heatmap GET answers what
 // the store asks.
 const pageOn = Effect.fnUntraced(function* (day: Day) {

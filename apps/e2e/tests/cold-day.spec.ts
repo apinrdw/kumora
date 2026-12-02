@@ -1,4 +1,4 @@
-// A cold day on Market Live (spec apinrdw/kumora#556, tickets #580 and
+// A cold day on Market Live Waves (spec apinrdw/kumora#556, tickets #580 and
 // #581): a past day the walks filled, sealed, built, then moved by its own
 // alarm chain to the Test stage's local R2, as a day out of the
 // 10-trading-day window does, and its object emptied. It replays with its

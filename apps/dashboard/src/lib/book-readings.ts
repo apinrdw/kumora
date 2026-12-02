@@ -1,4 +1,4 @@
-// What the Book readout and the order book radar's scanner share about book
+// What the Book readout and the Order Book Sonar's scanner share about book
 // readings (spec apinrdw/kumora#517): the disclaimer at their foot, the
 // lowest previous close readings are shown for, and a heavy side's words.
 import type { HeavySide } from "@workspace/relay"

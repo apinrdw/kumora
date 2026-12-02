@@ -4,7 +4,7 @@
 // that isn't built, a gap day, is a shaded "gap" band the lines cross dotted.
 // Behind the lines, the code's daily candles on a right-hand price axis, and
 // its daily volume in a strip underneath (apinrdw/kumora#421, "Amended
-// 2026-11-16"). A candle's body opens that recorded day in Market Live.
+// 2026-11-16"). A candle's body opens that recorded day in Market Live Waves.
 // The pointer reads a day: hovering one, a click on empty space pinning it,
 // a drag selecting days, which the selection shades.
 //
@@ -370,7 +370,7 @@ const candleTitle = Effect.fnUntraced(function* (
   return `${yield* shortDay(day)} · ${figures.join(" ")}`
 })
 
-// Each built day's candle, a link to that recorded day in Market Live.
+// Each built day's candle, a link to that recorded day in Market Live Waves.
 function Candles({
   frame,
   code,
@@ -408,7 +408,7 @@ function Candles({
             <Link
               to="/market-live"
               search={{ code, day }}
-              aria-label={`Open ${Effect.runSync(shortDay(day))} in Market Live`}
+              aria-label={`Open ${Effect.runSync(shortDay(day))} in Market Live Waves`}
               className="cursor-pointer"
             >
               <rect

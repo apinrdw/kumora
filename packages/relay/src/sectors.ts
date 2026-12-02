@@ -1,6 +1,6 @@
 // Stock codes' IDX-IC sectors (spec apinrdw/kumora#427, "Sectors"): the
 // dashboard keeps IDX's company profiles in a table each day and serves them
-// at SectorsPath as one map from stock code to sector, which Market Bubbles
+// at SectorsPath as one map from stock code to sector, which Market Ocean Bubbles
 // joins to its live codes.
 import { Schema } from "effect"
 

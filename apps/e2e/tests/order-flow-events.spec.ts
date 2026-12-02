@@ -70,7 +70,7 @@ const withExhaustion = (page: Page, code: string) => {
   })
 }
 
-test("an Exhaustion lists in the radar's feed and chip, and opens on Market Live's readout and charts", async ({
+test("an Exhaustion lists in the radar's feed and chip, and opens on Market Live Waves' readout and charts", async ({
   page,
 }) => {
   const code = freshCode("OF")

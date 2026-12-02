@@ -1,4 +1,4 @@
-// What Market Bubbles writes on its map: each bubble's figures and each
+// What Market Ocean Bubbles writes on its map: each bubble's figures and each
 // sector's label, made once a recompute, not each frame.
 import type { SectorName } from "@workspace/relay"
 import { Effect } from "effect"

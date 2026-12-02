@@ -5,7 +5,7 @@ import { useEffect } from "react"
 
 import { lastStock } from "@/lib/last-stock"
 
-// Bare /stocks opens the stock this browser last opened, or Market Live's
+// Bare /stocks opens the stock this browser last opened, or Market Live Waves'
 // default code. Browser storage exists only in the browser, so the redirect
 // waits for it there.
 export const Route = createFileRoute("/_app/stocks/")({

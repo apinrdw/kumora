@@ -50,7 +50,7 @@ export function CodeListRelayCard() {
         <CardTitle>Code list</CardTitle>
         <CardDescription>
           Fetched from the Ajaib tab once a day and sent to every target. Relay
-          it by hand when Market Live's search has no codes.
+          it by hand when Market Live Waves' search has no codes.
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-4">
