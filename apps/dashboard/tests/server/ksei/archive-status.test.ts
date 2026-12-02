@@ -96,7 +96,7 @@ const rerunning = <Run extends KseiRunResult | ParseRunResult>(
   lastFinished: view(finished),
 })
 
-const held = (state: HeldMonth["state"]): HeldMonth => ({
+const held = (state: Exclude<HeldMonth["state"], "empty">): HeldMonth => ({
   state,
   versions: [
     {

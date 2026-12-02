@@ -69,7 +69,7 @@ const held = (date: string): HeldMonth => ({
 
 const parsed = (
   date: string,
-  state: ParseCoverageMonth["state"] = "parsed",
+  state: Exclude<ParseCoverageMonth["state"], "empty"> = "parsed",
   detail: Partial<ParseCoverageMonth> = {}
 ): HeldMonth => ({
   state: state === "failed" ? "parse-failed" : state,
@@ -244,6 +244,7 @@ describe("the months wall", () => {
       "Stale",
       "Parse failed",
       "Held, not parsed yet",
+      "Empty",
       "Not archived yet",
       "Late",
       "Not found",
@@ -430,6 +431,53 @@ describe("the month panel", () => {
     await press("September 2026")
     expect(panel().kinds[1]).toContain(
       "Stale becauseNewer version archived, parser updated"
+    )
+  })
+
+  test("names a month's latest non-empty period end, and says why an empty month has none", async () => {
+    const report = parsed("2026-09-29", "not-parsed", { parsed: null })
+    const empty = (date: string, lookedForAgain: boolean): HeldMonth => ({
+      state: "empty",
+      versions: [version(HOLDINGS, date, "e", "2026-11-01T03:00:00.000Z")],
+      parse: {
+        date,
+        state: "empty",
+        newestSha256: sha("e"),
+        parsed: null,
+        staleCauses: [],
+        failure: null,
+      },
+      lookedForAgain,
+    })
+    await show({
+      coverage: coverage({
+        "2026-08": [NEVER, empty("2026-08-31", true)],
+        "2026-09": [
+          NEVER,
+          {
+            ...report,
+            versions: [
+              version(HOLDINGS, "2026-09-30", "e", "2026-11-01T03:00:00.000Z"),
+              report.versions[0],
+            ],
+          },
+        ],
+        "2026-10": [NEVER, empty("2026-10-30", false)],
+      }),
+      deep: { finishedAt: "2026-11-02T03:00:00.000Z" },
+    })
+    expect(month("October 2026").getAttribute("aria-label")).toBe(
+      "October 2026. Securities statistics: Never looked for. Securities holdings: Empty."
+    )
+    expect(panel().kinds[1]).toContain(
+      "Each report the archive holds of it has no equity in it. The next Deep backfill looks for its report on earlier days."
+    )
+    expect(panel().kinds[1]).toContain("ParsedNothing: it holds no equity")
+    await press("September 2026")
+    expect(panel().header).toBe("September 2026Period end 2026-09-29")
+    await press("August 2026")
+    expect(panel().kinds[1]).toContain(
+      "The Deep backfill that ended Nov 02, 2026, 10:00 WIB looked for another on earlier days, and KSEI had none."
     )
   })
 

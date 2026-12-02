@@ -40,13 +40,14 @@ export interface MonthSource {
   readonly tables: MonthTables
   readonly parserVersion: number
   // Replaces the month's parsed holdings with the version's; the number of
-  // stocks parsed.
+  // stocks parsed, or "empty" for an empty holdings report (KSEI's only),
+  // from which nothing is parsed.
   readonly parse: (
     date: string,
     sha256: string,
     bytes: Uint8Array,
     parsedAt: string
-  ) => Effect.Effect<number, HoldingsDbError | Unreadable, HoldingsDb>
+  ) => Effect.Effect<number | "empty", HoldingsDbError | Unreadable, HoldingsDb>
 }
 
 // What the steps parsed.
@@ -86,28 +87,37 @@ const parseMonth = Effect.fnUntraced(function* (
   if (bytes === undefined)
     return yield* new NonRetryable({ message: `The archive has no ${key}` })
   const readAt = DateTime.formatIso(yield* DateTime.now)
-  return yield* source.parse(date, sha256, bytes, readAt).pipe(
+  const unparsed = (
+    outcome: UnparsedMonth["outcome"],
+    message: string | null
+  ) =>
+    recordUnparsed(
+      source.tables,
+      date,
+      UnparsedMonth.make({
+        sha256,
+        parserVersion: source.parserVersion,
+        outcome,
+        message,
+        run,
+      }),
+      readAt
+    )
+  const parsed = yield* source.parse(date, sha256, bytes, readAt).pipe(
     Effect.catchIf(
       (error): error is Unreadable => error._tag !== "HoldingsDbError",
       Effect.fnUntraced(function* ({ message }) {
         // Decision: a rejected report waits for a new version
         // (apps/dashboard/docs/adr/0165-a-rejected-report-waits-for-a-new-version.md)
-        yield* recordUnparsed(
-          source.tables,
-          date,
-          UnparsedMonth.make({
-            sha256,
-            parserVersion: source.parserVersion,
-            outcome: "rejected",
-            message,
-            run,
-          }),
-          readAt
-        )
+        yield* unparsed("rejected", message)
         return yield* new NonRetryable({ message })
       })
     )
   )
+  // Decision: a month's KSEI report is its latest non-empty one
+  // (apps/dashboard/docs/adr/0164-a-months-ksei-report-is-its-latest-non-empty-one.md)
+  if (parsed === "empty") yield* unparsed("empty", null)
+  return parsed
 })
 
 // `reconcile`, then a `parse:` step per month it picked, for the run `run`.
@@ -129,7 +139,9 @@ export const parseMonths = Effect.fnUntraced(function* (
     )
   )
   return {
-    monthsParsed: parsed.filter(Result.isSuccess).length,
+    monthsParsed: parsed.filter(
+      (month) => Result.isSuccess(month) && month.success !== "empty"
+    ).length,
     parseFailures: yield* Effect.forEach(
       parsed.filter(Result.isFailure),
       ({ failure: { date, message } }) =>

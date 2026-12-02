@@ -5,6 +5,7 @@ import {
   IconCheck,
   IconClock,
   IconDownload,
+  IconFileOff,
   IconMinus,
   IconRefresh,
   IconX,
@@ -23,7 +24,8 @@ const COMPLETE = {
 
 // Each state differs in shape as well as color: a check, a refresh arrow and
 // a warning sign in filled squares, an arrow into a tray in a filled square,
-// a clock, a dash and a cross in outlined ones, and an empty dashed square. A
+// a crossed-out file, a clock, a dash and a cross in outlined ones, and an
+// empty dashed square. A
 // report no parse run reads is done once held, so it has the parsed ones'
 // mark. Not found and never looked for ask nothing of an admin: they are
 // neutral.
@@ -44,6 +46,11 @@ export const MONTH_STATE = {
     label: "Held, not parsed yet",
     className: "border-info/70 bg-info/20 text-info",
     Icon: IconDownload,
+  },
+  empty: {
+    label: "Empty",
+    className: "border-warning/70 text-warning",
+    Icon: IconFileOff,
   },
   "not-archived-yet": {
     label: "Not archived yet",

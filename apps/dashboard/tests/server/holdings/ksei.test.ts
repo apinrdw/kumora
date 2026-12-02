@@ -70,7 +70,7 @@ const SHAPES: ReadonlyArray<{
   {
     shape: "empty lines",
     report: () => zipOf([[NAME, atCap(HEADER, "\n", "")]]),
-    posts: "The file has no EQUITY rows",
+    posts: "An empty holdings report",
   },
   {
     shape: "one line of separators",

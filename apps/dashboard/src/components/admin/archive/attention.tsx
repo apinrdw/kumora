@@ -12,6 +12,12 @@ import { NoteList } from "./notes"
 import { QUIET } from "./row-action"
 
 /** The page's problems, an AttentionItem each. */
+/** What follows a parse run's parse failures: a rejected report waits. */
+// Decision: a rejected report waits for a new version
+// (apps/dashboard/docs/adr/0165-a-rejected-report-waits-for-a-new-version.md)
+export const REJECTED_WAITS =
+  "A report the parser rejected waits for a new version of it or of the parser; the next run retries the rest."
+
 export function AttentionList({ children }: { children: ReactNode }) {
   const id = useId()
   return (

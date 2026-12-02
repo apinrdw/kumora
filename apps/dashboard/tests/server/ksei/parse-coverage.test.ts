@@ -234,6 +234,22 @@ describe("the KSEI parse coverage", () => {
     })
   )
 
+  it.effect("shows an empty holdings report empty, not failed", () =>
+    Effect.gen(function* () {
+      yield* start
+      const w = world()
+      breakOctober(w, "BalanceposEfek20261030-no-equity.zip")
+      yield* archive(w, "cron-2026-11-14")
+      yield* parse(w, "cron-2026-11-14", "2026-11-14T04:00:00Z")
+      assert.deepStrictEqual(
+        yield* parseCoverage(w),
+        may2026("parsed", "parsed", "parsed", "empty")
+      )
+      const october = yield* cell(w, 9)
+      assert.deepInclude(october, { parsed: null, failure: null })
+    })
+  )
+
   it.effect("keeps a rejected month failed after a run that left it", () =>
     Effect.gen(function* () {
       yield* start

@@ -83,6 +83,18 @@ const republishOctober = ({ ksei }: World, body: Uint8Array<ArrayBuffer>) => {
   ksei.files.set(holdingsUrl("BalanceposEfek20261030.zip"), fileOf(body))
 }
 
+// KSEI lists a second October report, of the 31st, serving `body`.
+const holdOctober31 = ({ ksei }: World, body: Uint8Array<ArrayBuffer>) => {
+  const filename = "BalanceposEfek20261031.zip"
+  const url = `https://www.ksei.co.id/storage/Download/${filename}`
+  ksei.listings["securities-holdings"].push({
+    date: "2026-10-31T10:20:18.000000Z",
+    name: "Holding Composition October 31, 2026",
+    pdf_en: [{ url, filename }],
+  })
+  ksei.files.set(url, fileOf(body))
+}
+
 // The stock's holdings in the report of `periodEnd`, from its stock page's
 // series; undefined when that report has no EQUITY row for it.
 const read = ({ holdings }: World, periodEnd: string, code: string) =>
@@ -198,7 +210,6 @@ describe("a KSEI parse run", () => {
   const BROKEN: ReadonlyArray<[BrokenHoldingsFixture, string]> = [
     ["BalanceposEfek20261030-header.zip", "header"],
     ["BalanceposEfek20261030-sum.zip", "BBCA"],
-    ["BalanceposEfek20261030-no-equity.zip", "no EQUITY"],
     ["BalanceposEfek20261030-no-code.zip", "Line 5 has no Code"],
   ]
   for (const [broken, reason] of BROKEN)
@@ -260,6 +271,101 @@ describe("a KSEI parse run", () => {
         assert.deepInclude(again, { outcome: "partial", monthsParsed: 0 })
         assert.lengthOf(again.parseFailures, 1)
       })
+  )
+
+  it.effect(
+    "parses nothing from an empty holdings report, and fails nothing",
+    () =>
+      Effect.gen(function* () {
+        const w = world()
+        republishOctober(
+          w,
+          holdingsFixture("BalanceposEfek20261030-no-equity.zip")
+        )
+        yield* archive(w, "cron-2026-11-14")
+        const result = yield* parse(w, "cron-2026-11-14")
+        assert.deepInclude(result, {
+          outcome: "complete",
+          monthsParsed: 3,
+          parseFailures: [],
+        })
+        assert.isUndefined(yield* read(w, "2026-10-30", "BBCA"))
+        // Read once: the next run leaves it.
+        const next = yield* parse(w, "cron-2026-11-15")
+        assert.deepInclude(next, { outcome: "complete", monthsParsed: 0 })
+      })
+  )
+
+  it.effect(
+    "drops a period end's holdings when its newer version is empty",
+    () =>
+      Effect.gen(function* () {
+        const w = world()
+        yield* archive(w, "cron-2026-11-14")
+        yield* parse(w, "cron-2026-11-14")
+        assert.isDefined(yield* read(w, "2026-10-30", "BBCA"))
+        republishOctober(
+          w,
+          holdingsFixture("BalanceposEfek20261030-no-equity.zip")
+        )
+        yield* archive(w, "cron-2026-11-15")
+        const result = yield* parse(w, "cron-2026-11-15")
+        assert.deepInclude(result, { outcome: "complete", monthsParsed: 0 })
+        assert.isUndefined(yield* read(w, "2026-10-30", "BBCA"))
+      })
+  )
+
+  // KSEI's 31 December 2021 holiday file holds only government bonds; the
+  // 30th is the month's report.
+  it.effect(
+    "takes a month's holdings from its latest non-empty period end",
+    () =>
+      Effect.gen(function* () {
+        const w = world()
+        holdOctober31(
+          w,
+          holdingsFixture("BalanceposEfek20261030-no-equity.zip")
+        )
+        yield* archive(w, "cron-2026-11-14")
+        const result = yield* parse(w, "cron-2026-11-14")
+        assert.deepInclude(result, {
+          outcome: "complete",
+          monthsParsed: 4,
+          parseFailures: [],
+        })
+        assert.strictEqual(
+          scripless(yield* read(w, "2026-10-30", "BBCA")),
+          52_453_691_120
+        )
+      })
+  )
+
+  it.effect("gives the stock page one period end a month, the latest", () =>
+    Effect.gen(function* () {
+      const w = world()
+      holdOctober31(w, holdingsFixture("BalanceposEfek20260930.zip"))
+      yield* archive(w, "cron-2026-11-14")
+      yield* parse(w, "cron-2026-11-14")
+      // October reads as the 31st's report alone, which is September's.
+      for (const code of ["AADI", "ACRO", "APOL", "BBCA", "WBSA"]) {
+        assert.deepStrictEqual(
+          (yield* read(w, "2026-10-31", code))?.local,
+          (yield* read(w, "2026-09-30", code))?.local,
+          code
+        )
+        assert.isUndefined(yield* read(w, "2026-10-30", code))
+      }
+      const { series } = yield* stockPage(
+        StockCode.make("ACRO"),
+        undefined
+      ).pipe(Effect.provide(w.holdings.layer))
+      assert.deepStrictEqual(
+        series
+          .filter(({ month }) => month === "2026-10")
+          .map(({ holdings }) => holdings?.periodEnd),
+        ["2026-10-31"]
+      )
+    })
   )
 
   it.effect("parses a month again when an older parser parsed it", () =>

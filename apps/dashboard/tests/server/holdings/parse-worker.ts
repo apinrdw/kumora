@@ -21,7 +21,7 @@ type Parse = (
   sha256: string,
   bytes: Uint8Array,
   parsedAt: string
-) => Effect.Effect<number, { readonly message: string }, HoldingsDb>
+) => Effect.Effect<number | "empty", { readonly message: string }, HoldingsDb>
 
 const parse: Parse =
   report === "ksei"
@@ -41,7 +41,10 @@ const parse: Parse =
 Effect.runFork(
   parse("2026-10-30", "sha", bytes, "2026-11-15T00:00:00Z").pipe(
     Effect.match({
-      onSuccess: (stocks) => `Parsed ${stocks} stocks`,
+      onSuccess: (stocks) =>
+        stocks === "empty"
+          ? "An empty holdings report"
+          : `Parsed ${stocks} stocks`,
       onFailure: (error) => error.message,
     }),
     Effect.tap((message) =>

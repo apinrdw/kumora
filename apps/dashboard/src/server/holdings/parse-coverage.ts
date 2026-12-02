@@ -23,11 +23,13 @@ import type { MonthSource } from "./parse-steps.ts"
 // parsed: its parsed holdings come from its newest version, by the current
 // parser version. stale: they come from an older version or parser version.
 // failed: the last parse run that tried it failed on it, whatever holdings
-// it has. not-parsed: it has none.
+// it has. empty: its newest version is an empty holdings report, which only
+// a KSEI report kind has. not-parsed: it has none.
 const ParseCoverageState = Schema.Literals([
   "parsed",
   "stale",
   "failed",
+  "empty",
   "not-parsed",
 ])
 export type ParseCoverageState = typeof ParseCoverageState.Type
@@ -88,6 +90,7 @@ const parseCoverageMonth = Effect.fnUntraced(function* (
   sha256: string,
   month: ParsedMonth | undefined,
   failure: ParseCoverageMonth["failure"],
+  empty: boolean,
   parserVersion: number
 ) {
   const causes =
@@ -97,11 +100,13 @@ const parseCoverageMonth = Effect.fnUntraced(function* (
     state:
       failure !== null
         ? "failed"
-        : month === undefined
-          ? "not-parsed"
-          : causes.length > 0
-            ? "stale"
-            : "parsed",
+        : empty
+          ? "empty"
+          : month === undefined
+            ? "not-parsed"
+            : causes.length > 0
+              ? "stale"
+              : "parsed",
     newestSha256: sha256,
     parsed: month ?? null,
     staleCauses: causes,
@@ -144,6 +149,7 @@ export const parseCoverageCells = Effect.fnUntraced(function* (
         sha256,
         parsed.get(date),
         failures.get(date) ?? rejected,
+        read?.outcome === "empty",
         source.parserVersion
       )
     })
