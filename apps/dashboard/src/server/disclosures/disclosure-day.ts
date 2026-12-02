@@ -13,7 +13,8 @@ import { type DisclosureKey, publishDateOf } from "./key.ts"
 export const FIRST_DISCLOSURE_DAY = WibDate.make("2023-07-03")
 
 // The disclosure days each run lists again: today in WIB and the 6 before,
-// so a version or attachment IDX adds within a week is stored.
+// so a version or attachment IDX adds within a week is stored. MAX_STUCK_DAYS
+// (stuck.ts) is sized for it and archive-run.ts's MAX_BACKFILL_DAYS.
 export const RECENT_DAYS = 7
 
 // How long an attachment's failures span before it is unavailable.
@@ -36,6 +37,13 @@ export const dayAfter = Effect.fnUntraced(function* (day: WibDate) {
 // The day before `day`.
 export const dayBefore = Effect.fnUntraced(function* (day: WibDate) {
   return daysFrom(day, -1)
+})
+
+// The first of the RECENT_DAYS days to `today`.
+export const recentFromOn = Effect.fnUntraced(function* (today: WibDate) {
+  let day = today
+  for (let back = 1; back < RECENT_DAYS; back += 1) day = yield* dayBefore(day)
+  return day
 })
 
 // The disclosure day a key was published on: its first eight digits, a

@@ -1,0 +1,260 @@
+// The Disclosure status (GLOSSARY.md) and what asks for an admin, judged from
+// what the admin page read, so it can't disagree with the page. Spec
+// apinrdw/kumora#854, "Disclosure status".
+import type { WibDate } from "@workspace/relay"
+import { DateTime, Duration, Effect } from "effect"
+
+import type { ArchiveState } from "../archive/archive-status.ts"
+import type { RunOutcome } from "../archive/run.ts"
+import type { LastRuns } from "../archive/runs.ts"
+import {
+  isNewlyUnavailable,
+  type UnavailableAttachment,
+  type UnavailableAttachments,
+} from "./disclosure-index.ts"
+import {
+  type DisclosureRunResult,
+  type DisclosureRunSummary,
+  isBudgetSpent,
+} from "./run-result.ts"
+import { nextDisclosureRun } from "./schedule.ts"
+import type { StuckAttachment, StuckDay } from "./stuck.ts"
+
+// How long Production goes without a run that read IDX's recent lists.
+const UNREAD_AFTER = Duration.hours(1)
+
+/** One problem. Its wording is the page's (needs-attention.tsx). */
+export type DisclosureAttention =
+  // Production: no run has read IDX's recent lists for UNREAD_AFTER.
+  | {
+      readonly _tag: "Unread"
+      // An ISO instant: the end of the last run that read them, null when no
+      // run of the recent days did.
+      readonly since: string | null
+      // The runs that failed since, and the last's error if it is one of them.
+      readonly failed: number
+      readonly error: string | null
+    }
+  // Another stage: the last finished run failed.
+  | {
+      readonly _tag: "RunFailed"
+      readonly startedAt: string
+      readonly error: string | null
+    }
+  // What is stuck of one day, and the first of its attachments.
+  | ({
+      readonly _tag: "StuckDay"
+      readonly paths: ReadonlyArray<StuckAttachment>
+    } & StuckDay)
+  | {
+      readonly _tag: "Unavailable"
+      readonly attachment: UnavailableAttachment
+    }
+  // The last finished run skipped listing entries.
+  | {
+      readonly _tag: "SkippedEntries"
+      readonly startedAt: string
+      readonly total: number
+      // Why the first of them were.
+      readonly skipped: ReadonlyArray<string>
+    }
+
+export interface DisclosureStatus {
+  readonly state: ArchiveState
+  readonly attention: ReadonlyArray<DisclosureAttention>
+  // How many attachments became unavailable in the last 7 days: `attention`
+  // has the newest of them.
+  readonly newlyUnavailable: number
+  // What the next runs are expected to settle.
+  readonly waiting: {
+    // Of the recent days.
+    readonly attachments: number
+    // Older days not complete.
+    readonly backfillLeft: number
+    // Whether the last finished run failed.
+    readonly failed: boolean
+  }
+  readonly runs: {
+    // When the run in progress started, an ISO instant.
+    readonly running: string | null
+    readonly last: {
+      // ISO instants; a run that died has no finish.
+      readonly startedAt: string
+      readonly finishedAt: string | null
+      readonly outcome: RunOutcome
+      readonly budgetSpent: boolean
+    } | null
+  }
+  // When the schedule next starts a run, an ISO instant. Null on a stage that
+  // runs no schedule.
+  readonly schedule: { readonly nextRun: string } | null
+}
+
+/** What the status is judged from. */
+export interface DisclosureFacts {
+  readonly runs: LastRuns<DisclosureRunResult>
+  // Newest first.
+  readonly recentRuns: ReadonlyArray<DisclosureRunSummary>
+  // The oldest day the archive holds a disclosure of.
+  readonly earliestDay: WibDate | null
+  // The recent days' attachments waiting.
+  readonly recentWaiting: number
+  readonly backfillLeft: number
+  readonly stuck: ReadonlyArray<StuckDay>
+  readonly stuckPaths: ReadonlyArray<StuckAttachment>
+  readonly unavailable: UnavailableAttachments
+  readonly now: DateTime.Utc
+  // Whether this stage runs the schedule (../stage.ts).
+  readonly runsSchedule: boolean
+}
+
+// Whether `instant` is `span` old or older.
+const isPast = Effect.fnUntraced(function* (
+  instant: string,
+  span: Duration.Duration,
+  now: DateTime.Utc
+) {
+  return (
+    DateTime.toEpochMillis(now) - Date.parse(instant) >= Duration.toMillis(span)
+  )
+})
+
+// A complete or a partial run read the lists: a run that can't read a recent
+// day's fails. Where no run ever started, nothing was missed.
+const unreadAttention = Effect.fnUntraced(function* ({
+  runs: { last, lastFinished },
+  recentRuns,
+  now,
+}: DisclosureFacts): Effect.fn.Return<ReadonlyArray<DisclosureAttention>> {
+  if (last === undefined) return []
+  const reader = recentRuns.findIndex(
+    ({ outcome }) => outcome === "complete" || outcome === "partial"
+  )
+  const since = recentRuns[reader]?.finishedAt ?? null
+  if (
+    lastFinished === undefined ||
+    (since !== null && !(yield* isPast(since, UNREAD_AFTER, now)))
+  )
+    return []
+  return [
+    {
+      _tag: "Unread",
+      since,
+      failed: recentRuns
+        .slice(0, reader === -1 ? undefined : reader)
+        .filter(({ outcome }) => outcome === "failed").length,
+      error:
+        lastFinished.result.outcome === "failed"
+          ? lastFinished.result.error
+          : null,
+    },
+  ]
+})
+
+const runAttention = Effect.fnUntraced(function* (
+  facts: DisclosureFacts
+): Effect.fn.Return<ReadonlyArray<DisclosureAttention>> {
+  if (facts.runsSchedule) return yield* unreadAttention(facts)
+  const finished = facts.runs.lastFinished?.result
+  return finished?.outcome !== "failed"
+    ? []
+    : [
+        {
+          _tag: "RunFailed",
+          startedAt: finished.startedAt,
+          error: finished.error,
+        },
+      ]
+})
+
+const skippedAttention = Effect.fnUntraced(function* (
+  finished: DisclosureRunResult | undefined
+): Effect.fn.Return<ReadonlyArray<DisclosureAttention>> {
+  return finished === undefined || finished.entriesSkipped === 0
+    ? []
+    : [
+        {
+          _tag: "SkippedEntries",
+          startedAt: finished.startedAt,
+          total: finished.entriesSkipped,
+          skipped: finished.skipped,
+        },
+      ]
+})
+
+const attentionOf = Effect.fnUntraced(function* (
+  facts: DisclosureFacts
+): Effect.fn.Return<ReadonlyArray<DisclosureAttention>> {
+  const { runs, stuck, stuckPaths, unavailable, now } = facts
+  const newly = yield* Effect.filter(unavailable.attachments, (attachment) =>
+    isNewlyUnavailable(attachment, now)
+  )
+  return [
+    ...(yield* runAttention(facts)),
+    ...stuck.map((each) => ({
+      _tag: "StuckDay" as const,
+      ...each,
+      paths: stuckPaths.filter(({ day }) => day === each.day),
+    })),
+    ...newly.map((attachment) => ({
+      _tag: "Unavailable" as const,
+      attachment,
+    })),
+    ...(yield* skippedAttention(runs.lastFinished?.result)),
+  ]
+})
+
+const runsOf = Effect.fnUntraced(function* ({
+  last,
+  lastFinished,
+}: DisclosureFacts["runs"]): Effect.fn.Return<DisclosureStatus["runs"]> {
+  const finished = lastFinished?.result
+  return {
+    running: last?.inProgress ? last.result.startedAt : null,
+    last:
+      finished === undefined
+        ? null
+        : {
+            startedAt: finished.startedAt,
+            finishedAt: finished.finishedAt,
+            outcome: finished.outcome,
+            budgetSpent: yield* isBudgetSpent({
+              outcome: finished.outcome,
+              entriesSkipped: finished.entriesSkipped,
+              notStoredCount: finished.notStored.length,
+              unlistedCount: finished.unlistedDays.length,
+            }),
+          },
+  }
+})
+
+/** The status. A run in progress changes nothing: one starts every 15
+ * minutes, so its record only says when it started. */
+export const disclosureStatus = Effect.fnUntraced(function* (
+  facts: DisclosureFacts
+): Effect.fn.Return<DisclosureStatus> {
+  const { runs, recentWaiting, backfillLeft, now } = facts
+  const attention = yield* attentionOf(facts)
+  const failed = runs.lastFinished?.result.outcome === "failed"
+  return {
+    state:
+      facts.earliestDay === null
+        ? "nothing-archived"
+        : attention.length > 0
+          ? "needs-attention"
+          : recentWaiting > 0 || backfillLeft > 0 || failed
+            ? "waiting"
+            : "current",
+    attention,
+    newlyUnavailable: facts.unavailable.newly,
+    waiting: { attachments: recentWaiting, backfillLeft, failed },
+    runs: yield* runsOf(runs),
+    schedule: facts.runsSchedule
+      ? {
+          nextRun: (yield* nextDisclosureRun(
+            DateTime.toDateUtc(now)
+          )).toISOString(),
+        }
+      : null,
+  }
+})

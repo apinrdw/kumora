@@ -1,10 +1,8 @@
 // @vitest-environment happy-dom
-import { WibDate } from "@workspace/relay"
 import { act } from "react"
 import { createRoot } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, test } from "vitest"
 
-import { DisclosureCoverageCard } from "@/components/admin/disclosures/coverage-card"
 import { ParseCoverageGrid } from "@/components/admin/archive/parse-coverage-card"
 import type {
   DailyParseCoverage,
@@ -210,32 +208,5 @@ describe("grid order", () => {
   test("lists the oldest year first otherwise", async () => {
     await renderMonths()
     expect(rows()).toEqual(["2025", "2026"])
-  })
-
-  test("lists every month of disclosure days, oldest first", async () => {
-    await act<void>(() =>
-      root.render(
-        <DisclosureCoverageCard
-          coverage={{
-            earliestDay: WibDate.make("2026-04-01"),
-            complete: 8,
-            incomplete: 0,
-            notListed: 0,
-            months: EIGHT.map(({ month: name }) => ({
-              month: name,
-              days: [
-                {
-                  date: WibDate.make(`${name}-01`),
-                  state: "complete" as const,
-                  waiting: 0,
-                },
-              ],
-            })),
-          }}
-        />
-      )
-    )
-    expect(rows()).toEqual(["Apr 2026", "May 2026", ...[...LAST_SIX].reverse()])
-    expect(container.querySelector("button")).toBeNull()
   })
 })

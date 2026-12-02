@@ -2,7 +2,7 @@
 // (server/ksei/archive-status.ts).
 import { Effect } from "effect"
 
-import { RunArchiveButton } from "@/components/admin/archive/last-run-card"
+import { RunArchiveButton } from "@/components/admin/archive/run-archive-button"
 import { RowActionLabel } from "@/components/admin/archive/row-action"
 import { StatusLine } from "@/components/admin/archive/status-line"
 import { count, dateTime, datedTime } from "@/lib/format"

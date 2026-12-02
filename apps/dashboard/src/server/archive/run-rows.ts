@@ -64,18 +64,20 @@ export const finishedRunsStatement = (
   params: [...kindParams(kind), page.limit, page.offset],
 })
 
-// The runs started at `sinceMs` or later, newest first, each record cut to
-// its `fields` in ArchiveDb, a field in `counts` to the length of the list
-// of the record it names: 30 days of hourly runs of the largest record
-// would hold 720 MiB, past a Worker's 128. `->` keeps each field's JSON
-// type, where json_extract would turn true into 1 and an object into text.
+// The runs started at `sinceMs` or later, and before `beforeMs` when given,
+// newest first, each record cut to its `fields` in ArchiveDb, a field in
+// `counts` to the length of the list of the record it names: 30 days of
+// hourly runs of the largest record would hold 720 MiB, past a Worker's 128.
+// `->` keeps each field's JSON type, where json_extract would turn true into
+// 1 and an object into text.
 // Decision: ArchiveDb is the source of truth for runs
 // (apps/dashboard/docs/adr/0128-archivedb-is-the-source-of-truth-for-runs.md)
 export const recentRunsStatement = (
   kind: ArchiveRunKind,
   fields: ReadonlyArray<string>,
   counts: Readonly<Record<string, string>>,
-  sinceMs: number
+  sinceMs: number,
+  beforeMs?: number
 ): Statement => ({
   sql:
     `SELECT json_object(${fields
@@ -86,8 +88,13 @@ export const recentRunsStatement = (
           : `'${field}', json_array_length(record, '$.${list}')`
       })
       .join(", ")}) AS record FROM run WHERE ${OF_KIND} ` +
-    "AND started_at >= ? ORDER BY started_at DESC, id DESC",
-  params: [...kindParams(kind), sinceMs],
+    `AND started_at >= ? ${beforeMs === undefined ? "" : "AND started_at < ? "}` +
+    "ORDER BY started_at DESC, id DESC",
+  params: [
+    ...kindParams(kind),
+    sinceMs,
+    ...(beforeMs === undefined ? [] : [beforeMs]),
+  ],
 })
 
 const DONE = [

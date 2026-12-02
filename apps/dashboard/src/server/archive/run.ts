@@ -129,7 +129,7 @@ export const latestRunKey = Effect.fnUntraced(function* (prefix: string) {
 // The pointer at <prefix>latest.json.
 export const LatestRun = Schema.Struct({ id: RunId })
 
-// What every archive's run summary holds: the recent runs table's row.
+// What every archive's run summary holds: a list of recent runs' row.
 export interface RunSummaryBase {
   readonly id: RunId
   readonly trigger: string

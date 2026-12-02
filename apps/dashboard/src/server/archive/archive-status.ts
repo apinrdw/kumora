@@ -1,6 +1,7 @@
-// What every archive's status has in common: the shareholding archive's
-// (../shareholding/archive-status.ts) and the KSEI archive's
-// (../ksei/archive-status.ts).
+// What the archives' statuses have in common: the shareholding archive's
+// (../shareholding/archive-status.ts), the KSEI archive's
+// (../ksei/archive-status.ts) and the disclosure archive's
+// (../disclosures/disclosure-status.ts).
 
 export type ArchiveState =
   | "nothing-archived"
