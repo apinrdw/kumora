@@ -4,6 +4,7 @@
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 
+import { BoundedRows } from "@/components/k/bounded-rows"
 import { Delta } from "@/components/k/delta"
 import {
   lotsChangeSize,
@@ -117,14 +118,18 @@ export function HolderMoves({
         </p>
       ) : (
         <ul aria-label="Holder moves" className="text-[13px]">
-          {moves.map((move) => (
-            <MoveRow
-              key={`${move.kind} ${move.node}`}
-              move={move}
-              focus={focus}
-              onSelect={onSelect}
-            />
-          ))}
+          {/* Decision: a page renders a list of stored rows through BoundedRows
+              (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md) */}
+          <BoundedRows rows={moves}>
+            {(move) => (
+              <MoveRow
+                key={`${move.kind} ${move.node}`}
+                move={move}
+                focus={focus}
+                onSelect={onSelect}
+              />
+            )}
+          </BoundedRows>
         </ul>
       )}
     </section>

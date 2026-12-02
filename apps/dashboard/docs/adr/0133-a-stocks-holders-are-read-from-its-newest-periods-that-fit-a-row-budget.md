@@ -48,7 +48,8 @@ What a panel's server render holds of its rows has one bound too. A list of stor
 - Daily holders' table, as one list: each holder, a listed one's securities accounts under it, then the earlier holders under their heading;
 - Major holders' table, and its Every month grid. The grid's server render holds as many rows as fit 6,000 cells, so fewer for more months (100 rows of 60 months), and works out a row's cells when it renders the row (`cellsOf` in `lib/every-month.ts`): every row's cells at once are holders times months, which no row budget bounds;
 - Investor Tides' table and its Entered or left list (ADR 0134);
-- Investor Harbor's band ladders, ultimate beneficial owners, the stocks that report them, its hop beyond, Off list, custodians and a custodian focus's book (apinrdw/kumora#733);
+- Investor Harbor's band ladders, holder moves, ultimate beneficial owners, the stocks that report them, its hop beyond, Off list, custodians and a custodian focus's book (apinrdw/kumora#733), and its start page's Day's holder moves (apinrdw/kumora#893);
+- every `KDataTable` (`components/k/data-table.tsx`), whose rows are often a read's;
 - the Disclosures page's run log, its days sharing one bound (apinrdw/kumora#857), its attention items (apinrdw/kumora#861) and the waiting and the unavailable attachments of a day's detail (apinrdw/kumora#855);
 - an admin page's day log, its days sharing one bound (apinrdw/kumora#829);
 - the lists of an admin page's attention items, each folded to its first few rows until it is opened (apinrdw/kumora#828);
@@ -72,9 +73,11 @@ Sites:
 - `apps/dashboard/src/components/admin/ksei/month-panel.tsx`
 - `apps/dashboard/src/components/admin/archive/day-log.tsx`
 - `apps/dashboard/src/components/k/bounded-rows.tsx`
+- `apps/dashboard/src/components/k/data-table.tsx`
 - `apps/dashboard/src/components/admin/disclosures/day-detail.tsx`
 - `apps/dashboard/src/components/admin/disclosures/needs-attention.tsx`
 - `apps/dashboard/src/components/admin/disclosures/run-log.tsx`
+- `apps/dashboard/src/components/investor-harbor/holder-moves.tsx`
 - `apps/dashboard/src/components/investor-harbor/ladder.tsx`
 - `apps/dashboard/src/components/investor-harbor/owners.tsx`
 - `apps/dashboard/src/components/investor-harbor/reported.tsx`

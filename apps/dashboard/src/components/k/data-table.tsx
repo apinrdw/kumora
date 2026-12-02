@@ -13,6 +13,7 @@ import { useState } from "react"
 import type { ComponentProps, ReactNode } from "react"
 
 import { asOf, compactIdr, idr, shares } from "@/lib/format"
+import { BoundedRows } from "./bounded-rows"
 import { Delta } from "./delta"
 import { KStateBody } from "./empty-state"
 import type { KDataState } from "./empty-state"
@@ -389,9 +390,12 @@ function TableRows<TRow extends object>({
     )
   }
   const rowHeight = density === "compact" ? "h-9" : "h-11 text-sm"
+  // A table's rows are often stored rows, as many as a read returns.
+  // Decision: a page renders a list of stored rows through BoundedRows
+  // (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md)
   return (
-    <>
-      {rows.map((row) => {
+    <BoundedRows rows={rows}>
+      {(row) => {
         const id = getRowId(row)
         return (
           <DataRow
@@ -404,8 +408,8 @@ function TableRows<TRow extends object>({
             onRowClick={onRowClick}
           />
         )
-      })}
-    </>
+      }}
+    </BoundedRows>
   )
 }
 
