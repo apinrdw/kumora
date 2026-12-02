@@ -20,7 +20,7 @@ const landing: InvestorHarborView = {
   days: [WibDate.make("2026-06-25"), WibDate.make("2026-11-20")],
   focus: undefined,
   mostHeld: [{ code: StockCode.make("FLMC"), issuerName: "FLMC", holders: 13 }],
-  dayMoves: [
+  dayHolderMoves: [
     {
       code: StockCode.make("NSSS"),
       issuerName: "NUSANTARA SAWIT SEJAHTERA Tbk, PT",
@@ -184,7 +184,7 @@ describe("InvestorHarborPage's start page", () => {
   })
 
   test("says so on a day no above-5% holder moved", async () => {
-    const html = await at({ ...landing, dayMoves: [] }, listed)
+    const html = await at({ ...landing, dayHolderMoves: [] }, listed)
     expect(html).toContain("No above-5% holder moved on 25 Jun 2026.")
     expect(rowsOf(html)).toEqual([])
   })
@@ -254,7 +254,7 @@ const throughCustodian = Effect.runSync(
     undrawnRows: [],
     unreadReport: undefined,
     mostHeld: [],
-    dayMoves: [],
+    dayHolderMoves: [],
   })
 )
 
@@ -322,7 +322,7 @@ const leftEverything = Effect.runSync(
     undrawnRows: [],
     unreadReport: undefined,
     mostHeld: [],
-    dayMoves: [],
+    dayHolderMoves: [],
   })
 )
 
@@ -405,7 +405,7 @@ const cutEmpty = Effect.runSync(
     undrawnRows: [],
     unreadReport: undefined,
     mostHeld: [],
-    dayMoves: [],
+    dayHolderMoves: [],
   })
 )
 

@@ -15,7 +15,7 @@ The stock page and Investor Tides keep their own rule: ADR 0129's identity withi
 Sites:
 
 - `apps/dashboard/src/server/holdings/investor-harbor-drawn-as.ts`
-- `apps/dashboard/src/server/holdings/investor-harbor-day-moves.ts`
+- `apps/dashboard/src/server/holdings/investor-harbor-day-holder-moves.ts`
 - `apps/dashboard/src/server/holdings/holder-key.ts`
 - `apps/dashboard/src/server/holdings/investor-harbor.ts`
 - `apps/dashboard/src/server/holdings/investor-harbor-holders.ts`

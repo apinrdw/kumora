@@ -19,10 +19,10 @@ import { decodeRows } from "../d1.ts"
 import { HoldingsDb, type HoldingsDbError } from "./db.ts"
 import { closesInView } from "./investor-harbor-closes.ts"
 import {
-  DAY_MOVES_ROWS,
-  dayMovesOf,
-  valuedDayMoves,
-} from "./investor-harbor-day-moves.ts"
+  DAY_HOLDER_MOVES_ROWS,
+  dayHolderMovesOf,
+  valuedDayHolderMoves,
+} from "./investor-harbor-day-holder-moves.ts"
 import {
   custodianLinks,
   custodianNames,
@@ -441,7 +441,7 @@ const focusStatements = Effect.fnUntraced(function* (
   if (focus === undefined)
     return [
       { ...MOST_HELD_SQL, params: [asked] },
-      ...DAY_MOVES_ROWS.map((statement) => ({
+      ...DAY_HOLDER_MOVES_ROWS.map((statement) => ({
         ...statement,
         params: [asked],
       })),
@@ -545,7 +545,7 @@ const emptyRead = Effect.fnUntraced(function* (
     undrawnRows: [],
     unreadReport: undefined,
     mostHeld: [],
-    dayMoves: [],
+    dayHolderMoves: [],
   } satisfies HoldingsRead as HoldingsRead
 })
 
@@ -624,7 +624,7 @@ const focusRead = Effect.fnUntraced(function* (
     return {
       ...read,
       mostHeld: yield* mostHeldOf(rest[0] ?? []),
-      dayMoves: yield* dayMovesOf(read.day, rest.slice(1)),
+      dayHolderMoves: yield* dayHolderMovesOf(read.day, rest.slice(1)),
     }
   const { links, issuers, custodians, folded, holderIn } = yield* linksInView(
     read,
@@ -723,7 +723,7 @@ export const investorHarborRead = Effect.fnUntraced(function* (
   return InvestorHarborRead.make({
     ...read,
     closes: yield* closesInView(read),
-    dayMoves: yield* valuedDayMoves(read.day, read.dayMoves),
+    dayHolderMoves: yield* valuedDayHolderMoves(read.day, read.dayHolderMoves),
   })
 })
 

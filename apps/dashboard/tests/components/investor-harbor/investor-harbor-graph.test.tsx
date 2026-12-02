@@ -78,7 +78,7 @@ const focus = Effect.runSync(
     undrawnRows: [],
     unreadReport: undefined,
     mostHeld: [],
-    dayMoves: [],
+    dayHolderMoves: [],
   })
 ).focus
 
@@ -998,7 +998,7 @@ describe("InvestorHarborGraph's custodians", () => {
       undrawnRows: [],
       unreadReport: undefined,
       mostHeld: [],
-      dayMoves: [],
+      dayHolderMoves: [],
     })
   ).focus
   beforeEach(() => {
@@ -1448,7 +1448,7 @@ const bsde = Effect.runSync(
     undrawnRows: [],
     unreadReport: undefined,
     mostHeld: [],
-    dayMoves: [],
+    dayHolderMoves: [],
   })
 ).focus
 const BSDE_LAYOUT: Layout = {
@@ -2073,7 +2073,7 @@ describe("InvestorHarborGraph's dragged nodes", () => {
       undrawnRows: [],
       unreadReport: undefined,
       mostHeld: [],
-      dayMoves: [],
+      dayHolderMoves: [],
     })
   ).focus
   const TLKM = "stock:TLKM"
@@ -3062,7 +3062,7 @@ describe("InvestorHarborGraph on demand", () => {
       undrawnRows: [],
       unreadReport: undefined,
       mostHeld: [],
-      dayMoves: [],
+      dayHolderMoves: [],
     })
   ).focus
   const ON_DEMAND: Layout = {

@@ -29,7 +29,7 @@ Sites:
 - `apps/dashboard/src/server/holdings/above-1-moves.ts`
 - `apps/dashboard/src/server/holdings/investor-tides.ts`
 - `apps/dashboard/src/server/holdings/investor-harbor.ts`
-- `apps/dashboard/src/server/holdings/investor-harbor-day-moves.ts`
+- `apps/dashboard/src/server/holdings/investor-harbor-day-holder-moves.ts`
 - `apps/dashboard/src/server/holdings/investor-harbor-moves.ts`
 - `apps/dashboard/src/lib/major-holders.ts`
 - `apps/dashboard/src/server/shareholding/above-5-parse.ts`

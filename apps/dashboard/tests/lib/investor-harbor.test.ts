@@ -55,7 +55,7 @@ const read = (
   undrawnRows: [],
   unreadReport: undefined,
   mostHeld: [],
-  dayMoves: [],
+  dayHolderMoves: [],
 })
 
 // A holding's shares at a custodian: a broker's, by its code, else a bank's
@@ -1037,7 +1037,7 @@ describe("investorHarborView", () => {
         const mostHeld = [
           { code: StockCode.make("FLMC"), issuerName: "FLMC", holders: 13 },
         ]
-        const dayMoves = [
+        const dayHolderMoves = [
           {
             code: StockCode.make("TRUE"),
             issuerName: "TRINITI DINAMIK Tbk, PT",
@@ -1057,11 +1057,11 @@ describe("investorHarborView", () => {
           ...read([]),
           focus: undefined,
           mostHeld,
-          dayMoves,
+          dayHolderMoves,
         })
         expect(view.focus).toBeUndefined()
         expect(view.mostHeld).toEqual(mostHeld)
-        expect(view.dayMoves).toEqual(dayMoves)
+        expect(view.dayHolderMoves).toEqual(dayHolderMoves)
       })
   )
 })

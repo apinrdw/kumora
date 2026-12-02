@@ -13,7 +13,7 @@ import { HolderKey } from "@/domain/holdings"
 import { investorHarborView } from "@/lib/investor-harbor"
 import {
   DAY_ROWS,
-  type InvestorHarborDayMove,
+  type InvestorHarborDayHolderMove,
 } from "@/server/holdings/investor-harbor-schema"
 
 import { renderAt } from "../../support/render-at"
@@ -33,7 +33,7 @@ describe("Investor Harbor's server render at the read's cap", () => {
       // The read's budget: the day's lines and its leavings.
       const moves = Array.from(
         { length: 2 * DAY_ROWS },
-        (_, at): InvestorHarborDayMove => ({
+        (_, at): InvestorHarborDayHolderMove => ({
           code: StockCode.make(`S${at % 2_000}`),
           issuerName: "PT EMITEN",
           holder: `HOLDER ${at}`,
@@ -57,7 +57,7 @@ describe("Investor Harbor's server render at the read's cap", () => {
             days: [DAY],
             focus: undefined,
             mostHeld: [],
-            dayMoves: moves,
+            dayHolderMoves: moves,
           }}
           list={{ _tag: "Loading" }}
           onDay={nothing}
@@ -113,7 +113,7 @@ describe("Investor Harbor's server render at the read's cap", () => {
           undrawnRows: [],
           unreadReport: undefined,
           mostHeld: [],
-          dayMoves: [],
+          dayHolderMoves: [],
         })
       )
       const moves = view.focus?.moves ?? []

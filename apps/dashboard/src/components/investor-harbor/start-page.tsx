@@ -92,19 +92,19 @@ export function StartPage({
           under it until there is room beside it, and on a wide screen the
           table stops growing and the ranking takes columns instead. */}
       <div className="mt-2 grid grid-cols-1 items-start gap-4 min-[120rem]:grid-cols-[minmax(0,1fr)_20rem] min-[150rem]:grid-cols-[minmax(0,90rem)_minmax(0,1fr)]">
-        <DayMoves map={map} onRefocus={onRefocus} />
+        <DayHolderMoves map={map} onRefocus={onRefocus} />
         <MostHeld map={map} />
       </div>
     </div>
   )
 }
 
-type InvestorHarborDayMove = InvestorHarborView["dayMoves"][number]
+type InvestorHarborDayHolderMove = InvestorHarborView["dayHolderMoves"][number]
 
 // A line of the Day's holder moves as its table shows it: the stock's issuer
 // as its `name`, under its code (`ticker`), and the holder's as
 // `holderName`.
-type MoveRow = Omit<InvestorHarborDayMove, "name"> & {
+type MoveRow = Omit<InvestorHarborDayHolderMove, "name"> & {
   readonly id: string
   readonly name: string
   readonly holderName: string
@@ -198,21 +198,21 @@ const COLUMNS: ReadonlyArray<KColumn<MoveRow>> = [
   },
 ]
 
-function DayMoves({
+function DayHolderMoves({
   map,
   onRefocus,
 }: {
   map: InvestorHarborView
   onRefocus: (refocus: Refocus) => void
 }) {
-  const { day, dayMoves } = map
+  const { day, dayHolderMoves } = map
   return (
     <section
-      aria-labelledby="day-moves"
+      aria-labelledby="day-holder-moves"
       className={cn(kCard, "flex min-w-0 flex-col gap-3")}
     >
       <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-        <h2 id="day-moves" className="text-[15px] font-semibold">
+        <h2 id="day-holder-moves" className="text-[15px] font-semibold">
           Day's holder moves
         </h2>
         {day !== undefined && (
@@ -222,7 +222,7 @@ function DayMoves({
           </p>
         )}
       </div>
-      {dayMoves.length === 0 ? (
+      {dayHolderMoves.length === 0 ? (
         <p className="rounded-md border border-dashed border-border px-3.5 py-3 text-[13px] text-muted-foreground">
           {day === undefined
             ? "No above-5% report is parsed yet."
@@ -233,7 +233,7 @@ function DayMoves({
         <KDataTable
           label="Day's holder moves"
           columns={COLUMNS}
-          rows={dayMoves.map((move) => ({
+          rows={dayHolderMoves.map((move) => ({
             ...move,
             id: `${move.code} ${move.holder}`,
             name: move.issuerName,

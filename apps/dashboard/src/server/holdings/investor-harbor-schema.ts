@@ -250,8 +250,8 @@ export type InvestorHarborFocus = typeof InvestorHarborFocus.Type
 
 // An above-5% holder's move on the as-of trading day, in any stock, against
 // the stock's trading day before, as its stock's map moves it: a line of the
-// Day's holder moves (investor-harbor-day-moves.ts).
-const InvestorHarborDayMove = Schema.Struct({
+// Day's holder moves (investor-harbor-day-holder-moves.ts).
+const InvestorHarborDayHolderMove = Schema.Struct({
   code: StockCode,
   issuerName: Schema.String,
   // Its holder key.
@@ -278,7 +278,8 @@ const InvestorHarborDayMove = Schema.Struct({
     Schema.Literals(["up into 5%", "down out of 5%"])
   ),
 })
-export type InvestorHarborDayMove = typeof InvestorHarborDayMove.Type
+export type InvestorHarborDayHolderMove =
+  typeof InvestorHarborDayHolderMove.Type
 
 export const InvestorHarborRead = Schema.Struct({
   // The 5% band's trading day: the one asked for, else the newest;
@@ -344,7 +345,7 @@ export const InvestorHarborRead = Schema.Struct({
   ),
   // With no focus, the Day's holder moves, the largest change in value
   // first; none with a focus.
-  dayMoves: Schema.Array(InvestorHarborDayMove),
+  dayHolderMoves: Schema.Array(InvestorHarborDayHolderMove),
 })
 export type InvestorHarborRead = typeof InvestorHarborRead.Type
 

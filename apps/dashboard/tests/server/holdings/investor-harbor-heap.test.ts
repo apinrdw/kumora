@@ -278,9 +278,11 @@ describe("Investor Harbor's read of a hub", () => {
         }).pipe(Effect.provide(layer))
         yield* investorHarborView(read)
         const retained = ((yield* retainedHeap) - before) / 2 ** 20
-        assert.strictEqual(read.dayMoves.length, 2 * ABOVE_5_DAY_ROWS)
+        assert.strictEqual(read.dayHolderMoves.length, 2 * ABOVE_5_DAY_ROWS)
         assert.isTrue(
-          read.dayMoves.every(({ valueChange }) => valueChange !== undefined)
+          read.dayHolderMoves.every(
+            ({ valueChange }) => valueChange !== undefined
+          )
         )
         assert.deepStrictEqual(over, [])
         assert.isBelow(

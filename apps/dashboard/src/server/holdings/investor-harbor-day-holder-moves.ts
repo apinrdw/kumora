@@ -34,7 +34,7 @@ import {
   type Budgeted,
   DAY_ROWS,
   DRAWABLE_LINE,
-  type InvestorHarborDayMove,
+  type InvestorHarborDayHolderMove,
   type InvestorHarborMove,
   type InvestorHarborOffList,
   PERIODS,
@@ -63,11 +63,11 @@ const IN_VIEW = `${PERIODS},
 // those of the identities listed that day, at most its blocks, and those
 // that left, at most the day before's (ADR 0134). Nothing is cut, so no
 // larger move is left out for another; they are sorted once valued
-// (`valuedDayMoves`).
+// (`valuedDayHolderMoves`).
 //
 // Decision: a stock's holders are read from its newest periods that fit a
 // row budget (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md)
-export const DAY_MOVES_ROWS: ReadonlyArray<Budgeted> = [
+export const DAY_HOLDER_MOVES_ROWS: ReadonlyArray<Budgeted> = [
   ...dayBlocks(`${STOCKS_IN_VIEW} AND`, "(SELECT day FROM asof)"),
   ...dayBlocks(`${STOCKS_IN_VIEW} AND`, DAY_BEFORE),
   {
@@ -127,7 +127,7 @@ const stockMoves = Effect.fnUntraced(function* (
               stakeNow: percentageHundredths,
               valueChange: undefined,
               crossing: move.kind === "new" ? "up into 5%" : undefined,
-            } satisfies InvestorHarborDayMove,
+            } satisfies InvestorHarborDayHolderMove,
           ]
   )
   return { issuerName, lines, now, before }
@@ -152,13 +152,13 @@ const leftLine = Effect.fnUntraced(function* (
     stakeNow: undefined,
     valueChange: undefined,
     crossing: "down out of 5%",
-  } satisfies InvestorHarborDayMove as InvestorHarborDayMove
+  } satisfies InvestorHarborDayHolderMove as InvestorHarborDayHolderMove
 })
 
 // Each holder that moved on `day`, by its stock's map's rule (`stockMoves`),
 // and each key that left, summed (`leavings`) unless it is still listed,
-// unvalued: valued once the closes are read (`valuedDayMoves`).
-export const dayMovesOf = Effect.fnUntraced(function* (
+// unvalued: valued once the closes are read (`valuedDayHolderMoves`).
+export const dayHolderMovesOf = Effect.fnUntraced(function* (
   day: WibDate | undefined,
   [
     holderRows = [],
@@ -178,7 +178,7 @@ export const dayMovesOf = Effect.fnUntraced(function* (
     accountsBefore: yield* storedRows(Above5AccountMapRow)(accountBeforeRows),
   })
   const stored = yield* storedMoves(yield* storedRows(MoveRow)(moveRows))
-  const out: Array<InvestorHarborDayMove> = []
+  const out: Array<InvestorHarborDayHolderMove> = []
   // Each key listed on the day, and each of the day before, by place.
   const listed = new Set<string>()
   const before = new Map<string, Listed>()
@@ -206,7 +206,10 @@ export const dayMovesOf = Effect.fnUntraced(function* (
 
 // The largest change in value first, whichever way; those without a value
 // after, by their change in %, then by stock and name.
-const byValue = (a: InvestorHarborDayMove, b: InvestorHarborDayMove) =>
+const byValue = (
+  a: InvestorHarborDayHolderMove,
+  b: InvestorHarborDayHolderMove
+) =>
   (a.valueChange === undefined ? 1 : 0) -
     (b.valueChange === undefined ? 1 : 0) ||
   Math.abs(b.valueChange ?? 0) - Math.abs(a.valueChange ?? 0) ||
@@ -219,11 +222,11 @@ const byValue = (a: InvestorHarborDayMove, b: InvestorHarborDayMove) =>
 //
 // Decision: a stake is valued at the as-of day's close, and no other
 // (apps/dashboard/docs/adr/0149-a-stake-is-valued-at-the-as-of-days-close-and-no-other.md)
-export const valuedDayMoves = Effect.fnUntraced(function* (
+export const valuedDayHolderMoves = Effect.fnUntraced(function* (
   day: WibDate | undefined,
-  lines: ReadonlyArray<InvestorHarborDayMove>
+  lines: ReadonlyArray<InvestorHarborDayHolderMove>
 ): Effect.fn.Return<
-  ReadonlyArray<InvestorHarborDayMove>,
+  ReadonlyArray<InvestorHarborDayHolderMove>,
   never,
   BrokerTotalsDb
 > {

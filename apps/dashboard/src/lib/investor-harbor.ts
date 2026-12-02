@@ -169,7 +169,7 @@ export interface InvestorHarborView {
   readonly days: ReadonlyArray<WibDate>
   readonly focus: FocusView | undefined
   readonly mostHeld: InvestorHarborRead["mostHeld"]
-  readonly dayMoves: InvestorHarborRead["dayMoves"]
+  readonly dayHolderMoves: InvestorHarborRead["dayHolderMoves"]
 }
 
 // A holding with what the side panel shows of it.
@@ -446,7 +446,7 @@ export const investorHarborView = Effect.fnUntraced(function* (
       days,
       focus: undefined,
       mostHeld: read.mostHeld,
-      dayMoves: read.dayMoves,
+      dayHolderMoves: read.dayHolderMoves,
     }
   const issuers = new Map(
     read.issuers.map(({ code, issuerName }) => [code, issuerName])
@@ -523,6 +523,6 @@ export const investorHarborView = Effect.fnUntraced(function* (
       accounts: read.custodians,
     },
     mostHeld: read.mostHeld,
-    dayMoves: read.dayMoves,
+    dayHolderMoves: read.dayHolderMoves,
   }
 })
