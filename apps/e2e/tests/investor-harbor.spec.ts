@@ -145,17 +145,59 @@ test.describe.serial("Investor Harbor", () => {
     await page.getByRole("link", { name: "Investor Harbor" }).first().click()
     await expect(page).toHaveURL(INVESTOR_HARBOR)
     await expect(page).toHaveTitle("Investor Harbor · KUMORA Terminal")
+    const mostHeld = page.getByRole("region", { name: "Most ≥1% holders" })
+    await expect(mostHeld).toContainText("Oct 2026")
     await expect(
-      page.getByRole("heading", {
-        name: "Stocks with the most ≥1% holders in Oct 2026",
-      })
-    ).toBeVisible()
-    await expect(
-      page
+      mostHeld
         .getByRole("list", { name: "Most held stocks" })
         .getByRole("link")
         .filter({ hasText: /^FLMC/ })
     ).toContainText("13 holders")
+  })
+
+  test("starts with the day's holder moves, each opening its stock's map", async ({
+    page,
+  }) => {
+    await page.goto(`${INVESTOR_HARBOR}?day=2026-11-19`)
+    await expect(
+      page.getByText(
+        "The 5% band is 19 Nov 2026's above-5% report; the 1% band is Oct 2026's above-1% report."
+      )
+    ).toBeVisible()
+    // Investor Tides' 19 Nov: 13 holders above 5% across 5 stocks.
+    const moves = page
+      .getByRole("table", { name: "Day's holder moves" })
+      .locator("tbody tr")
+    await expect(moves).toHaveCount(13)
+    // A change in % marked ▲ or ▼, and a crossing of 5% flagged.
+    await expect(
+      moves.filter({ hasText: "PT SAMUEL INTERNATIONAL" })
+    ).toContainText(/Down\s*▼\s*0\.22%/)
+    const left = moves.filter({ hasText: "PT SAMUEL TUMBUH BERSAMA" })
+    await expect(left).toContainText(/^NSSS.*Off list\s*Out of 5%/)
+    await expect(
+      moves.filter({ hasText: "CGS INTERNATIONAL SECURITIES HONG KONG" })
+    ).toContainText(/New\s*Into 5%.*7\.28%$/)
+
+    await until(
+      () => left.getByText("PT SAMUEL TUMBUH BERSAMA").click(),
+      () => expect(page).toHaveURL(/stock=NSSS/, { timeout: 1000 })
+    )
+    await expect(page).toHaveURL(
+      /\/investor-harbor\?(?=.*stock=NSSS)(?=.*day=2026-11-19)/
+    )
+    await expect(mapOf(page, "NSSS")).toBeVisible()
+  })
+
+  test("says so on a day no above-5% holder moved", async ({ page }) => {
+    // 11 Jun, the first parsed day: nothing to move against.
+    await page.goto(`${INVESTOR_HARBOR}?day=2026-06-11`)
+    await expect(
+      page.getByText("No above-5% holder moved on 11 Jun 2026.")
+    ).toBeVisible()
+    await expect(
+      page.getByRole("table", { name: "Day's holder moves" })
+    ).toHaveCount(0)
   })
 
   test("searches a stock and lists its two bands", async ({ page }) => {
@@ -1123,7 +1165,7 @@ test.describe.serial("Investor Harbor", () => {
     ).toBeVisible()
     await page.goto(`${INVESTOR_HARBOR}?stock=TRUE&holder=DJONI`)
     await expect(
-      page.getByRole("heading", { name: /^Stocks with the most ≥1% holders/ })
+      page.getByRole("heading", { name: "Most ≥1% holders" })
     ).toBeVisible()
   })
 
@@ -2214,7 +2256,7 @@ test.describe.serial("Investor Harbor", () => {
     // Naming a custodian and a stock names neither.
     await page.goto(`${INVESTOR_HARBOR}?custodian=YP&stock=TRUE`)
     await expect(
-      page.getByRole("heading", { name: /^Stocks with the most ≥1% holders/ })
+      page.getByRole("heading", { name: "Most ≥1% holders" })
     ).toBeVisible()
   })
 
