@@ -1,5 +1,5 @@
 // Decision: the Worker is typechecked without Node's types
-// (apps/dashboard/docs/adr/0162-the-worker-is-typechecked-without-nodes-types.md)
+// (apps/dashboard/docs/adr/0163-the-worker-is-typechecked-without-nodes-types.md)
 
 // The `node:*` functions the Worker calls, from nodejs_compat, and only those.
 declare module "node:zlib" {

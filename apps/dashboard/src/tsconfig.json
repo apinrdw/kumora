@@ -1,6 +1,6 @@
 {
   // Decision: the Worker is typechecked without Node's types
-  // (apps/dashboard/docs/adr/0162-the-worker-is-typechecked-without-nodes-types.md)
+  // (apps/dashboard/docs/adr/0163-the-worker-is-typechecked-without-nodes-types.md)
 
   // alchemy.run.ts is in so WorkerEnv keeps the dashboard's bindings.
   "extends": "../tsconfig.json",
