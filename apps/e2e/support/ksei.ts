@@ -52,13 +52,17 @@ export async function seedKseiReport(
  * Stores one of the dashboard's trimmed Kepemilikan Efek fixtures
  * (apps/dashboard/tests/server/ksei/fixtures/), such as
  * `BalanceposEfek20261030.zip`, as a KSEI archive run would: the zip under
- * its SHA-256, then a record whose key the KSEI parse run reads.
+ * its SHA-256, then a record whose key the KSEI parse run reads. `filename`,
+ * whose period end it is stored under, is the fixture's own unless given.
  */
-export async function seedKseiHoldingsFixture(filename: string) {
+export async function seedKseiHoldingsFixture(
+  fixture: string,
+  filename = fixture
+) {
   const bytes = new Uint8Array(
     readFileSync(
       new URL(
-        `../../dashboard/tests/server/ksei/fixtures/${filename}`,
+        `../../dashboard/tests/server/ksei/fixtures/${fixture}`,
         import.meta.url
       )
     )
