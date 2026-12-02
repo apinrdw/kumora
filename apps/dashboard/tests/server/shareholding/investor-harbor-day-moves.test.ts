@@ -76,7 +76,7 @@ const movesOf = (
         : { kind: "stock", code: StockCode.make(stock) },
     day: day === undefined ? undefined : WibDate.make(day),
   }).pipe(
-    Effect.map(({ dayMoves }) => dayMoves),
+    Effect.map(({ dayHolderMoves }) => dayHolderMoves),
     Effect.provide(Layer.merge(w.holdings.layer, totals))
   )
 
