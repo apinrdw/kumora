@@ -1072,6 +1072,68 @@ test("The side panel's holder moves lead, the largest change in value first", as
   ])
 })
 
+// A crossing is since month-end; its stored move is the day's alone, so its
+// figures never sit beside the crossing's chip (codex review of
+// apinrdw/kumora#893, round 5).
+describe("A crossing that moved today", () => {
+  const view = viewOf({
+    ...stockRead,
+    links: stockRead.links.map((link) =>
+      link.name === "RISEN"
+        ? {
+            ...link,
+            move: {
+              kind: "down",
+              shareChange: -5_000_000,
+              percentageChange: -77,
+            },
+          }
+        : link
+    ),
+    closes: [{ code: StockCode.make("TRUE"), close: 150 }],
+  })
+  const crossed = () => mount(view)
+
+  test("names its crossing alone on the map, as its tooltip says it", () => {
+    expect(nodesOf(view).find(({ id }) => id === "holder:RISEN")?.move).toEqual(
+      { kind: "up into 5%", percentageChange: undefined }
+    )
+  })
+
+  test("shows its other side of 5% in the details, not the day's move", async () => {
+    await crossed()
+    await act(async () => {
+      host
+        .querySelector('[data-node="holder:RISEN"]')
+        ?.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 }))
+    })
+    const moved = [...(panel()?.querySelectorAll("dl > div") ?? [])].find(
+      (tile) => tile.firstElementChild?.textContent === "Holder move"
+    )
+    expect(textOf(moved)).toMatch(
+      /^Holder move ?Up into 5% ?4\.50% at month-end$/
+    )
+  })
+
+  test("shows its other side of 5% in the holder moves, not the day's move", async () => {
+    await crossed()
+    const row = [
+      ...(panel()?.querySelectorAll('ul[aria-label="Holder moves"] > li') ??
+        []),
+    ].find((each) => each.textContent.includes("RISEN"))
+    expect(textOf(row)).toMatch(
+      /^Up into 5% ?RISEN ?— ?4\.50% at month-end · now 5\.10%$/
+    )
+  })
+
+  test("shows its other side of 5% on its rung, not the day's move", async () => {
+    await crossed()
+    const text = textOf(rung("5% and above", "RISEN"))
+    expect(text).toContain("4.50% at month-end")
+    expect(text).not.toMatch(/[▲▼]/)
+  })
+})
+
 test.for([
   ["holder", holderRead.focus, left("DJONI", "TRUE"), "TRUE"],
   ["stock", stockRead.focus, left("GONE", "TRUE"), "GONE"],
