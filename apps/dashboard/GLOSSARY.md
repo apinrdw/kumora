@@ -684,7 +684,7 @@ The stock page's chart of the stock's KSEI holdings, one column per month from i
 _Avoid_: Ownership chart, holding history
 
 **Stock search**:
-The search in the Shell header, on every page, that opens a stock page. It offers the stocks parsed holdings have, code matches before issuer-name matches, and `/` focuses it. Bare `/stocks` opens the stock page this browser last opened.
+The search in the Shell header, on every page, that opens a stock page. It offers the stocks parsed holdings have, code matches before issuer-name matches, and `/` focuses it, except while an Investor Harbor map is drawn, when `/` focuses the map's own search (ADR 0170). Bare `/stocks` opens the stock page this browser last opened.
 _Avoid_: Code picker, which picks Market Live Waves' code
 
 **Command palette**:
