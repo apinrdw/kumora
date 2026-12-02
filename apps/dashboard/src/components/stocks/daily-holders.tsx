@@ -11,23 +11,22 @@ import { Effect } from "effect"
 import { BoundedRows } from "@/components/k/bounded-rows"
 import { kCard } from "@/components/k/styles"
 import { DayPicker } from "@/components/stocks/day-picker"
+import { Delta } from "@/components/k/delta"
 import {
   BrokerChip,
-  Change,
-  changeTone,
-  OpenInvestorHarborLink,
-  lotsChangeText,
+  LotsChange,
+  lotsChangeSize,
   MoveChip,
   offListText,
+  OpenInvestorHarborLink,
   OwnershipBar,
-  percentChangeText,
+  percentChangeSize,
   percentOf,
   stakeChangeText,
   stakeSideText,
   THRESHOLDS,
   ThroughChips,
   Trend,
-  LotsChange,
 } from "@/components/stocks/holder-cells"
 import { TREND_PERIODS } from "@/domain/holdings"
 import {
@@ -289,7 +288,7 @@ function HolderRow({
         {Effect.runSync(stakeText(line, compared))}
       </td>
       <td className="num text-right whitespace-nowrap">
-        <Change value={line.percentageChange} text={percentChangeText} />
+        <Delta value={line.percentageChange} size={percentChangeSize} />
       </td>
       <td data-trend-cell className="text-right">
         <Trend cells={line.trend} name={line.name} periods="trading days" />
@@ -314,11 +313,7 @@ function SecuritiesAccountRow({ account }: { account: SecuritiesAccountLine }) {
         {account.domicile && ` · ${account.domicile}`}
       </td>
       <td className="num text-right whitespace-nowrap">
-        {account.shareChange !== undefined && (
-          <span className={Effect.runSync(changeTone(account.shareChange))}>
-            {Effect.runSync(lotsChangeText(account.shareChange))}
-          </span>
-        )}
+        <Delta value={account.shareChange} size={lotsChangeSize} empty={null} />
       </td>
       <td className="num text-right whitespace-nowrap">
         {Effect.runSync(lotsOfShares(account.shares))} lots

@@ -21,6 +21,7 @@ import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 
+import { Moved } from "@/components/k/delta"
 import { kCard, kFocus, kTooltip } from "@/components/k/styles"
 import { Picks } from "@/components/stocks/choice"
 import {
@@ -255,11 +256,6 @@ type Direction = "up" | "down"
 // How a series' share moved from the month before.
 type Move = { readonly was: number; readonly direction: Direction }
 
-const MOVE_STYLE: Record<Direction, { className: string; arrow: string }> = {
-  up: { className: "text-up", arrow: "▲" },
-  down: { className: "text-down", arrow: "▼" },
-}
-
 // A series' move, or undefined when its share printed the same as the
 // month before's or there is no month before to compare.
 const seriesMove = (
@@ -371,9 +367,7 @@ function WasNow({ now, move }: { now: number; move: Move | undefined }) {
           {Effect.runSync(percent(move.was))} →{" "}
         </span>
       )}
-      <span className={move && MOVE_STYLE[move.direction].className}>
-        {Effect.runSync(percent(now))}
-      </span>
+      <Moved towards={move?.direction}>{Effect.runSync(percent(now))}</Moved>
     </>
   )
 }
@@ -698,19 +692,15 @@ function Table({ chart, shown }: { chart: HoldingChart; shown: Shown }) {
   )
 }
 
-// A share, with an arrow and color when it moved from the month before.
+// A share, with its triangle and color when it moved from the month before.
 function ShareChange({ now, move }: { now: number; move: Move | undefined }) {
-  const nowText = Effect.runSync(percent(now))
-  if (move === undefined) return nowText
-  const style = MOVE_STYLE[move.direction]
   return (
-    <span className={style.className}>
-      <span aria-hidden className="mr-1 text-[10px]">
-        {style.arrow}
-      </span>
-      {nowText}
-      <span className="sr-only">, {Effect.runSync(moveText(move))}</span>
-    </span>
+    <Moved towards={move?.direction}>
+      {Effect.runSync(percent(now))}
+      {move !== undefined && (
+        <span className="sr-only">, {Effect.runSync(moveText(move))}</span>
+      )}
+    </Moved>
   )
 }
 

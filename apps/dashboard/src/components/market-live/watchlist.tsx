@@ -6,7 +6,8 @@ import { memo } from "react"
 
 import { KIconButton } from "@/components/k/button"
 import { KStatusPill } from "@/components/k/status-pill"
-import { compact, direction, pct, plain, price, signed } from "@/lib/format"
+import { Delta } from "@/components/k/delta"
+import { CHANGE_TONE, compact, direction, plain, price } from "@/lib/format"
 
 import {
   useDayState,
@@ -18,12 +19,6 @@ import { StockCodePicker } from "./stock-code-picker"
 import type { StockCodeList } from "./use-stock-code-list"
 
 const CELL = "h-7 px-1.5 whitespace-nowrap tabular-nums"
-
-const CHANGE_TONE = {
-  up: "text-up",
-  down: "text-down",
-  flat: "text-muted-foreground",
-} as const
 
 interface RowProps {
   readonly code: StockCode
@@ -111,11 +106,12 @@ export function WatchlistCells({
             ) : (
               <>
                 {Effect.runSync(
-                  signed(change.amount, Number.isInteger(change.amount) ? 0 : 2)
+                  plain(
+                    Math.abs(change.amount),
+                    Number.isInteger(change.amount) ? 0 : 2
+                  )
                 )}{" "}
-                <span className="text-[11px]">
-                  {Effect.runSync(pct(change.percent))}
-                </span>
+                <Delta value={change.percent} className="text-[11px]" />
               </>
             )}
           </td>

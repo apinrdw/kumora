@@ -348,7 +348,7 @@ describe("The side panel's ladder", () => {
         )
       ),
       expect.stringMatching(
-        /^6\.95% ?−0\.77% ?DJONI ?Down ?Local · Individual · in 3 stocks · 695 M shares ?−50,000 lots$/
+        /^6\.95% ?▼ 0\.77% turun ?DJONI ?Down ?Local · Individual · in 3 stocks · 695 M shares ?▼ 50,000 turun lots$/
       ),
       expect.stringMatching(
         /^5\.10% ?RISEN ?Up into 5% ?4\.50% at month-end · Foreign · Type unknown · /

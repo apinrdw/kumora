@@ -111,6 +111,17 @@ class Drawing {
       .padStart(2, "0")}`
   }
 
+  // A balance's colour: up, down, or muted at zero, which leans neither way.
+  // Decision: a change shows ▲/▼ and no sign; a balance keeps its +/− sign
+  // (apps/dashboard/docs/adr/0167-only-a-change-gets-a-triangle-a-balance-keeps-its-sign.md)
+  protected balanceTone(value: number) {
+    return value > 0
+      ? this.palette.up
+      : value < 0
+        ? this.palette.down
+        : this.palette.muted
+  }
+
   // Sets the font at `px`, shrunk (down to 6 px) until `width` fits `room`
   // bitmap px.
   protected fit(
@@ -656,14 +667,14 @@ class FooterView
         [
           "Δ",
           column.deltaText,
-          delta >= 0 ? this.palette.up : this.palette.down,
-          this.alpha(delta >= 0 ? this.palette.up : this.palette.down, 0.1),
+          this.balanceTone(delta),
+          this.alpha(this.balanceTone(delta), 0.1),
         ],
         [
           "CVD",
           column.cvdText,
-          cvd >= 0 ? this.palette.up : this.palette.down,
-          this.alpha(cvd >= 0 ? this.palette.up : this.palette.down, 0.06),
+          this.balanceTone(cvd),
+          this.alpha(this.balanceTone(cvd), 0.06),
         ],
       ] as const
       rows.forEach(([label, value, tone, fill], index) => {

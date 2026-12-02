@@ -117,8 +117,7 @@ test("a watched code's row fills from Ajaib's PRICE, and the relay is asked for 
     }),
   ])
   await expect(row).toContainText("4,120")
-  await expect(row).toContainText("+70")
-  await expect(row).toContainText("+1.73%")
+  await expect(row).toContainText("70 ▲ 1.73% naik")
   await expect(watchlist.getByText("Ajaib", { exact: true })).toBeVisible()
   relay.close()
 })
@@ -171,7 +170,7 @@ test("the chart header shows the selected code's last price and change, and an i
   ])
   const chart = page.getByRole("region", { name: "Chart" })
   await expect(chart.getByLabel("Last price")).toHaveText("26,150")
-  await expect(chart.getByLabel("Change")).toHaveText("−350 −1.32%")
+  await expect(chart.getByLabel("Change")).toHaveText("350 ▼ 1.32% turun")
 
   // Ajaib's list has no index; the day's list adds the three.
   await chart.getByRole("combobox", { name: "Search stock code" }).fill("ihsg")

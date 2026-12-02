@@ -94,7 +94,7 @@ test("the strip asks for the days again, fresh, a minute after the loader says t
   })
   const links = () =>
     [...container.querySelectorAll("a")].map((link) => link.textContent)
-  expect(links()).toEqual(["Today · live", "Fri, Nov 6IHSG +0.50%"])
+  expect(links()).toEqual(["Today · live", "Fri, Nov 6IHSG ▲ 0.50% naik"])
   expect(mocks.fetchDayStrip.mock.calls).toEqual([[false]])
 
   // 17:00: the loader turns to the recorded view of today.
@@ -111,8 +111,8 @@ test("the strip asks for the days again, fresh, a minute after the loader says t
   expect(mocks.fetchDayStrip.mock.calls).toEqual([[false], [true]])
   expect(links()).toEqual([
     "Today · live",
-    "Mon, Nov 9IHSG +0.50%",
-    "Fri, Nov 6IHSG +0.50%",
+    "Mon, Nov 9IHSG ▲ 0.50% naik",
+    "Fri, Nov 6IHSG ▲ 0.50% naik",
   ])
 
   // Midnight and 08:40 change the loader's answer, not the days recorded.

@@ -12,13 +12,13 @@ import { Effect } from "effect"
 
 import { BoundedRows } from "@/components/k/bounded-rows"
 import { kCard, kFocus } from "@/components/k/styles"
+import { Delta } from "@/components/k/delta"
 import {
-  Change,
-  OpenInvestorHarborLink,
   LotsChange,
   MoveChip,
   offListText,
-  percentChangeText,
+  OpenInvestorHarborLink,
+  percentChangeSize,
   percentOf,
   stakeChangeText,
   THRESHOLDS,
@@ -423,7 +423,7 @@ function MoveCell({
     case "Change":
       return (
         <td className="num text-right whitespace-nowrap">
-          <Change value={line.percentageChange} text={percentChangeText} />
+          <Delta value={line.percentageChange} size={percentChangeSize} />
         </td>
       )
     case "Trend":

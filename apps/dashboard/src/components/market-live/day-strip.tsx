@@ -5,22 +5,16 @@ import {
   type clientLayer,
 } from "@workspace/client"
 import type { RecordedDay, WibDate } from "@workspace/relay"
-import { cn } from "@workspace/ui/lib/utils"
 import { Effect, Fiber, type Layer } from "effect"
 import { useEffect, useRef, useState } from "react"
 
-import { dayLabel, direction, pct } from "@/lib/format"
+import { Delta } from "@/components/k/delta"
+import { dayLabel } from "@/lib/format"
 import type { MarketLiveSearch } from "@/lib/market-live-search"
 
 import { signInAgain } from "./sign-in-again"
 
 const NO_DAYS: ReadonlyArray<RecordedDay> = []
-
-const TONE = {
-  up: "text-up",
-  down: "text-down",
-  flat: "text-muted-foreground",
-} as const
 
 const ITEM =
   "flex h-10 shrink-0 flex-col justify-center rounded-md border border-border px-2.5 py-1 text-[12px] leading-4 hover:bg-muted aria-[current=page]:border-foreground aria-[current=page]:bg-muted"
@@ -100,17 +94,14 @@ export function DayStrip({
               <span className="font-semibold">
                 {Effect.runSync(dayLabel(day))}
               </span>
-              <span
-                className={cn(
-                  "tabular-nums",
-                  ihsg === undefined
-                    ? "text-muted-foreground"
-                    : TONE[Effect.runSync(direction(ihsg.change))]
+              <span className="text-muted-foreground tabular-nums">
+                {ihsg === undefined ? (
+                  "—"
+                ) : (
+                  <>
+                    IHSG <Delta value={ihsg.changePercent} />
+                  </>
                 )}
-              >
-                {ihsg === undefined
-                  ? "—"
-                  : `IHSG ${Effect.runSync(pct(ihsg.changePercent))}`}
               </span>
             </Link>
           </li>

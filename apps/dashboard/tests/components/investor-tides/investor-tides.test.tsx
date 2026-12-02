@@ -201,25 +201,25 @@ describe("Investor Tides", () => {
         "MAYBANK SEKURITAS INDONESIARenamed from PT MAYBANK SEKURITAS INDONESIA - REGISTRAR",
         "Up",
         "ZP",
-        "+200",
+        "▲ 200 naik",
         "6.57% → 6.58%",
-        "+0.01%",
+        "▲ 0.01% naik",
       ],
       [
         "ENRGENRG TBKInvestor Harbor",
         "CGS INTERNATIONAL SEKURITAS INDONESIA",
         "Down",
         "YU",
-        "−5",
+        "▼ 5 turun",
         "6.85% → 6.84%",
-        "−0.01%",
+        "▼ 0.01% turun",
       ],
       [
         "NSSSNSSS TBKInvestor Harbor",
         "PT SAMUEL TUMBUH BERSAMA",
         "New",
         "IF",
-        "+81,629,405",
+        "▲ 81,629,405 naik",
         "under 5% → 34.30%",
         "—",
       ],
@@ -228,7 +228,7 @@ describe("Investor Tides", () => {
         "PARADISO RESOURCES LTD",
         "Off list",
         "Custodian",
-        "−12,638,000",
+        "▼ 12,638,000 turun",
         "5.31% → under 5%",
         "—",
       ],
@@ -289,7 +289,7 @@ describe("Investor Tides", () => {
         "Custodian RG",
         "2,900,000",
         "9.22% → 9.22%",
-        "±0.00%",
+        "0.00% tidak berubah",
       ],
     ])
     expect(container.querySelector("[data-through]")?.textContent).toBe(
@@ -477,15 +477,15 @@ describe("Investor Tides, Monthly", () => {
       [...container.querySelectorAll("thead th")].map((th) => th.textContent)
     ).toEqual(["Stock", "Holder", "Move", "Lots", "Stake", "Change", "Trend"])
     expect(rows().map((row) => row.slice(1, 6))).toEqual([
-      ["DANANTARA", "New", "+50,000,000", "under 1% → 51.57%", "—"],
+      ["DANANTARA", "New", "▲ 50,000,000 naik", "under 1% → 51.57%", "—"],
       [
         "THE BANK OF NEW YORK MELLON",
         "Up",
-        "+3,628,890",
+        "▲ 3,628,890 naik",
         "5.94% → 6.31%",
-        "+0.37%",
+        "▲ 0.37% naik",
       ],
-      ["DJONI", "Off list", "−2,000,000", "5.09% → under 1%", "—"],
+      ["DJONI", "Off list", "▼ 2,000,000 turun", "5.09% → under 1%", "—"],
     ])
     expect(
       container

@@ -3,9 +3,9 @@ import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 
 import {
-  Delta,
-  lotsChangeText,
-  percentChangeText,
+  ChangeUnder,
+  lotsChangeSize,
+  percentChangeSize,
   percentOf,
 } from "@/components/stocks/holder-cells"
 import { MOVEMENT } from "@/components/stocks/holder-movement"
@@ -69,8 +69,8 @@ export function ShownMoveCell({ holder }: { holder: MapHolder }) {
       )}
       {crossing === undefined && move !== undefined && (
         <>
-          <Delta value={move.percentageChange} text={percentChangeText} />
-          <Delta value={move.shareChange} text={lotsChangeText} />
+          <ChangeUnder value={move.percentageChange} size={percentChangeSize} />
+          <ChangeUnder value={move.shareChange} size={lotsChangeSize} />
         </>
       )}
     </div>

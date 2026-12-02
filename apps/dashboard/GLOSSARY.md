@@ -6,6 +6,14 @@ The market terminal for the Indonesian stock exchange. Today it has the shell, s
 
 ### Prices and flow
 
+**Change**:
+How far a figure moved from an earlier value of itself: a price from the previous close, IHSG from yesterday, a stake or a holding's lots from the month or day before, an investor type's share from the month before. A change in a percentage is itself written in %.
+_Avoid_: Delta (that is aggressor lots), pp, pts, percentage points
+
+**Balance**:
+One side minus the other at one time, never against an earlier value: a broker's net, Delta and cumulative delta, Buy/Sell delta %, Imbalance. Its sign names the heavier side, not a move.
+_Avoid_: Change, move
+
 **Candle**:
 The open, high, low, close, and volume of one period.
 _Avoid_: Bar
