@@ -1,9 +1,10 @@
 // What /investor-tides reads from its URL (spec apinrdw/kumora#673, "Pages"):
-// the kind, each kind's selected period, the move filter and the search,
-// each left out at its default (Daily, the newest parsed period, All, none),
+// the kind, each kind's selected period, the direction and move filters, the
+// search and the picked stock, each left out at its default (Daily, the
+// newest parsed period, All, All, none, none),
 // so a plain link opens the newest day's moves. Each kind keeps its own
 // period, so the toggle returns to the one picked before.
-import { WibDate } from "@workspace/relay"
+import { StockCode, WibDate } from "@workspace/relay"
 import { Effect, Schema } from "effect"
 
 import {
@@ -13,7 +14,11 @@ import {
   type MoveKind,
   type MovesSelection,
 } from "@/domain/holdings"
-import type { MoveFilter } from "@/lib/investor-tides"
+import {
+  type Direction,
+  DIRECTIONS,
+  type MoveFilter,
+} from "@/lib/investor-tides"
 import { field } from "@/lib/search-field"
 
 // The filter as the URL spells it; absent for All.
@@ -31,6 +36,13 @@ const MoveParam = Schema.Literals(
 
 const KindParam = Schema.Literals(MOVE_KINDS)
 
+// The direction as the URL spells it; absent for All.
+const DirParam = Schema.Literals(
+  DIRECTIONS.filter(
+    (direction): direction is Exclude<Direction, "all"> => direction !== "all"
+  )
+)
+
 // The kind a URL without one shows.
 const DEFAULT_KIND: MoveKind = "daily"
 
@@ -42,8 +54,11 @@ export interface InvestorTidesSearch {
   // Monthly's above-1% month; absent for the newest parsed.
   readonly month?: Month | undefined
   readonly move?: MoveParam | undefined
+  readonly dir?: Exclude<Direction, "all"> | undefined
   // As typed; absent when empty.
   readonly q?: string | undefined
+  // The stock picked on the tide map or the list, in the selected period.
+  readonly stock?: StockCode | undefined
 }
 
 /**
@@ -60,7 +75,9 @@ export const parseInvestorTidesSearch = Effect.fnUntraced(function* (
     day: yield* field(WibDate, raw.day),
     month: yield* field(Month, raw.month),
     move: yield* field(MoveParam, raw.move),
+    dir: yield* field(DirParam, raw.dir),
     q: q === "" ? undefined : q,
+    stock: yield* field(StockCode, raw.stock),
   }
 })
 
@@ -121,3 +138,12 @@ export const moveSearch = (filter: MoveFilter) =>
       (param) => MOVE_PARAMS[param] === filter
     )
   )
+
+export const directionOf = (search: InvestorTidesSearch) =>
+  Effect.succeed<Direction>(search.dir ?? "all")
+
+// `direction` as the URL's `dir`.
+export const directionSearch = (direction: Direction) =>
+  Effect.succeed<InvestorTidesSearch>({
+    dir: direction === "all" ? undefined : direction,
+  })

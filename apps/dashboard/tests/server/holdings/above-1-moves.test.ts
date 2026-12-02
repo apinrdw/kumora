@@ -2,7 +2,7 @@
 // straight into a memory HoldingsDb: a calendar month with two reports.
 import { assert, describe, it } from "@effect/vitest"
 import { StockCode, WibDate } from "@workspace/relay"
-import { Effect } from "effect"
+import { Effect, Layer } from "effect"
 
 import { Month } from "@/domain/holdings"
 import { majorHolders } from "@/lib/major-holders"
@@ -13,6 +13,7 @@ import {
 import { investorTidesRead } from "@/server/holdings/investor-tides"
 import { stockPage } from "@/server/holdings/stock-page"
 
+import { memoryBrokerTotalsDb } from "../broker-totals/memory-broker-totals-db.ts"
 import { seedAbove1AtCap } from "./above-1-at-cap.ts"
 import { memoryHoldingsDb } from "./memory-holdings-db.ts"
 
@@ -33,7 +34,9 @@ describe("Investor Tides' Monthly, in a month with two above-1% reports", () => 
   it.effect("derives each report's moves, the later one's too", () =>
     Effect.gen(function* () {
       const lines = yield* Effect.forEach(REPORTS, deriveMoveMonth).pipe(
-        Effect.provide(seeded().layer)
+        Effect.provide(
+          Layer.merge(seeded().layer, memoryBrokerTotalsDb().layer)
+        )
       )
       assert.deepStrictEqual(lines, [0, 4, 4])
     })
@@ -50,7 +53,11 @@ describe("Investor Tides' Monthly, in a month with two above-1% reports", () => 
             kind: "monthly",
             month: Month.make("2026-10"),
           })
-        }).pipe(Effect.provide(seeded().layer))
+        }).pipe(
+          Effect.provide(
+            Layer.merge(seeded().layer, memoryBrokerTotalsDb().layer)
+          )
+        )
         assert.deepInclude(read, {
           period: REPORTS[2],
           against: REPORTS[1],
@@ -60,17 +67,21 @@ describe("Investor Tides' Monthly, in a month with two above-1% reports", () => 
   )
 
   it.effect(
-    "lists and rails only the month's later report, the one its month opens",
+    "lists and strips only the month's later report, the one its month opens",
     () =>
       Effect.gen(function* () {
         const read = yield* Effect.gen(function* () {
           for (const report of yield* staleMoveMonths())
             yield* deriveMoveMonth(report)
           return yield* investorTidesRead({ kind: "monthly" })
-        }).pipe(Effect.provide(seeded().layer))
+        }).pipe(
+          Effect.provide(
+            Layer.merge(seeded().layer, memoryBrokerTotalsDb().layer)
+          )
+        )
         assert.deepStrictEqual(read.periods, [REPORTS[0], REPORTS[2]])
         assert.deepStrictEqual(
-          read.rail.map(({ period, counts }) => ({ period, counts })),
+          read.strip.map(({ period, counts }) => ({ period, counts })),
           [
             {
               period: REPORTS[2],
@@ -84,7 +95,9 @@ describe("Investor Tides' Monthly, in a month with two above-1% reports", () => 
   it.effect("links to the report its stock's Major holders shows", () =>
     Effect.gen(function* () {
       const page = yield* stockPage(CODE, undefined).pipe(
-        Effect.provide(seeded().layer)
+        Effect.provide(
+          Layer.merge(seeded().layer, memoryBrokerTotalsDb().layer)
+        )
       )
       const held = yield* majorHolders(page.majorHolders, "2026-10")
       assert.strictEqual(held?.dataDate, "2026-10-30")

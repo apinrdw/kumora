@@ -3,7 +3,7 @@
 // stock page's Daily holders, and the days a parsed day makes stale.
 import { assert, describe, it } from "@effect/vitest"
 import { BrokerCode, StockCode, WibDate } from "@workspace/relay"
-import { Effect } from "effect"
+import { Effect, Layer } from "effect"
 
 import { dailyHolders } from "@/lib/daily-holders"
 import { deriveMoveDay, staleMoveDays } from "@/server/holdings/above-5-moves"
@@ -11,6 +11,7 @@ import { investorTidesView } from "@/lib/investor-tides"
 import { investorTidesRead } from "@/server/holdings/investor-tides"
 import { stockPage } from "@/server/holdings/stock-page"
 
+import { memoryBrokerTotalsDb } from "../broker-totals/memory-broker-totals-db.ts"
 import { datesOf } from "./above-5-at-cap.ts"
 import {
   type MemoryHoldingsDb,
@@ -77,7 +78,9 @@ describe("Investor Tides' Daily derivation", () => {
             moves: lines.map(({ name, trend }) => ({ name, trend })),
             panel: panel?.listed.map(({ name, trend }) => ({ name, trend })),
           }
-        }).pipe(Effect.provide(db.layer))
+        }).pipe(
+          Effect.provide(Layer.merge(db.layer, memoryBrokerTotalsDb().layer))
+        )
         assert.deepStrictEqual(trends.panel, [
           {
             name: "ALPHA",
@@ -108,7 +111,9 @@ describe("Investor Tides' Daily derivation", () => {
           )
           .run(dates[1] ?? "")
         return { derived, again: yield* staleMoveDays() }
-      }).pipe(Effect.provide(db.layer))
+      }).pipe(
+        Effect.provide(Layer.merge(db.layer, memoryBrokerTotalsDb().layer))
+      )
       assert.deepStrictEqual(stale, {
         derived: [],
         again: dates.slice(1).map((date) => WibDate.make(date)),
@@ -150,7 +155,9 @@ describe("Investor Tides' Daily derivation", () => {
             day: WibDate.make(dates[1] ?? ""),
           })
         )
-      }).pipe(Effect.provide(db.layer))
+      }).pipe(
+        Effect.provide(Layer.merge(db.layer, memoryBrokerTotalsDb().layer))
+      )
       assert.deepInclude(view?.lines[0], {
         name: "HAMKA",
         move: "transfer",
@@ -169,7 +176,7 @@ describe("Investor Tides' Daily derivation", () => {
         transfer: 1,
         offList: 0,
       })
-      assert.deepStrictEqual(view?.rail.at(-1)?.counts, view?.counts)
+      assert.deepStrictEqual(view?.strip.at(-1)?.counts, view?.counts)
     })
   )
 })
