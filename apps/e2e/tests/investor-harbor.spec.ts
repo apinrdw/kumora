@@ -2401,9 +2401,10 @@ test.describe.serial("Investor Harbor", () => {
     )
     await expect(band(page, "1% to 5%").nth(1)).toContainText(/TLKM.*shares$/)
 
-    // A day not built: no values, and no other day's close.
-    await page.goto(`${INVESTOR_HARBOR}?stock=TRUE&day=2026-11-19`)
-    await expect(mapOf(page, "TRUE")).toBeVisible()
+    // A day not built: no values, and no other day's close. 25 Jun, as
+    // Investor Tides' spec builds 19 Nov, closing ENRG among others.
+    await page.goto(`${INVESTOR_HARBOR}?stock=ENRG&day=2026-06-25`)
+    await expect(mapOf(page, "ENRG")).toBeVisible()
     await expect(page.getByText(/at the close of/)).toHaveCount(0)
     await expect(page.getByText(/Rp\d/)).toHaveCount(0)
   })
