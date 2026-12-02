@@ -280,7 +280,7 @@ describe("the nodes", () => {
   test("each bubble is a link to its code, named by it and its figures", async () => {
     expect(link("AAAA").getAttribute("href")).toBe("/market-live?code=AAAA")
     expect(nameOf("AAAA")).toBe(
-      "AAAA −2.00%, Price 9,000, Value (5m) Rp100.00 B, Volume 1,000 lots, Frequency 20, Buy/Sell delta +100.00%, Change (5m) +1.50%"
+      "AAAA ▼ 2.00%, Price 9,000, Value (5m) Rp100.00 B, Volume 1,000 lots, Frequency 20, Buy/Sell delta ▲ 100.00%, Change (5m) ▲ 1.50%"
     )
     await draw([figuresOf("AAAA", 200), ...MARKET.slice(1)])
     expect(nameOf("AAAA")).toContain("Rp200.00 B")
@@ -289,7 +289,7 @@ describe("the nodes", () => {
   test("each sector is a group named by its name, total and %, with a label button", () => {
     const group = link("AAAA").closest("[role=group]")!
     expect(group.getAttribute("aria-label")).toBe(
-      "Energy, Rp130.00 B, +100.00%"
+      "Energy, Rp130.00 B, ▲ 100.00%"
     )
     expect(group.contains(link("BBBB"))).toBe(true)
     expect(group.contains(link("CCCC"))).toBe(false)

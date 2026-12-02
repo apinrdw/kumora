@@ -170,7 +170,7 @@ describe("Major holders", () => {
       [
         "ADARO STRATEGIC INVESTMENTS",
         "Up",
-        "41.10%+0.10%",
+        "41.10%▲ 0.10%",
         "32,100,000+100,000",
         "0%",
       ],

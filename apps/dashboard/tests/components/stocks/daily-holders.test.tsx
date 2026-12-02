@@ -203,8 +203,8 @@ describe("Daily holders", () => {
     ])
     expect(holderRows()).toEqual([
       // Only the KB account moved.
-      ["PT ALPHA", "Up", "CP", "+1", "10.00% → 11.00%", "+1.00%"],
-      ["BETA", "Up", "ZP", "+0.2", "7.00% → 7.20%", "+0.20%"],
+      ["PT ALPHA", "Up", "CP", "+1", "10.00% → 11.00%", "▲ 1.00%"],
+      ["BETA", "Up", "ZP", "+0.2", "7.00% → 7.20%", "▲ 0.20%"],
       // Every account of a New holder, largest first.
       ["DELTA LTD", "New", "YU SQ", "+5.5", "under 5% → 5.50%", "—"],
       // The accounts an Off-list holder held the day before.

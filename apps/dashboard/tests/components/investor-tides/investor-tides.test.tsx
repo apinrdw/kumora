@@ -203,7 +203,7 @@ describe("Investor Tides", () => {
         "ZP",
         "+200",
         "6.57% → 6.58%",
-        "+0.01%",
+        "▲ 0.01%",
       ],
       [
         "ENRGENRG TBKInvestor Harbor",
@@ -212,7 +212,7 @@ describe("Investor Tides", () => {
         "YU",
         "−5",
         "6.85% → 6.84%",
-        "−0.01%",
+        "▼ 0.01%",
       ],
       [
         "NSSSNSSS TBKInvestor Harbor",
@@ -483,7 +483,7 @@ describe("Investor Tides, Monthly", () => {
         "Up",
         "+3,628,890",
         "5.94% → 6.31%",
-        "+0.37%",
+        "▲ 0.37%",
       ],
       ["DJONI", "Off list", "−2,000,000", "5.09% → under 1%", "—"],
     ])

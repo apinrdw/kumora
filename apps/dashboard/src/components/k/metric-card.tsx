@@ -16,7 +16,7 @@ export type KMetricCardProps = {
   unit?: string
   /** Percent change; sign, arrow and color derive from it. */
   change?: number | null
-  /** Pre-formatted change text; defaults to `pct(change)`. */
+  /** Pre-formatted change text, signed; defaults to the percentage after its ▲ or ▼. */
   changeDisplay?: string
   period?: string
   source?: string
