@@ -187,8 +187,9 @@ function Figures({
   )
 }
 
-// The holding's securities accounts: a custodian's broker code, else Bank,
-// its name and the lots there. The report lists them above 5% alone.
+// The holding's securities accounts: its custodian's broker code, else
+// Custodian, as the side panel calls a custodian bank (the map's word), its
+// name and the lots there. The report lists them above 5% alone.
 function Accounts({ details }: { details: NodeDetails }) {
   const { accounts, node } = details
   return (
@@ -215,7 +216,7 @@ function Accounts({ details }: { details: NodeDetails }) {
               className="flex items-baseline gap-2.5 border-b border-border py-1.5 last:border-0"
             >
               <span className="bg-elevated text-secondary-text rounded-xs px-1.5 text-[11px] font-semibold">
-                {account.broker ?? "Bank"}
+                {account.broker ?? "Custodian"}
               </span>
               <span className="min-w-0 flex-1 truncate">{account.name}</span>
               <span className="num whitespace-nowrap">
