@@ -369,7 +369,7 @@ describe("an investor-type report that doesn't match what's expected", () => {
 
   for (const { what, month, fixture, reason } of cases)
     it.effect(
-      `fails its month with ${what}, keeps the month's rows, and tries it again next run`,
+      `fails its month with ${what}, keeps the month's rows, and waits for a new version`,
       () =>
         Effect.gen(function* () {
           const w = world()
@@ -391,9 +391,13 @@ describe("an investor-type report that doesn't match what's expected", () => {
           )
           assert.deepStrictEqual(yield* read(w, month, "AADI"), before)
 
-          const retried = yield* parse(w, "cron-2026-11-16")
-          assert.deepInclude(retried, { outcome: "partial", monthsParsed: 0 })
-          assert.deepStrictEqual(retried.parseFailures, failed.parseFailures)
+          // The same version under the same parser fails the same way.
+          const next = yield* parse(w, "cron-2026-11-16")
+          assert.deepInclude(next, {
+            outcome: "complete",
+            monthsParsed: 0,
+            parseFailures: [],
+          })
         })
     )
 

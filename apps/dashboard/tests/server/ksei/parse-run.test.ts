@@ -226,12 +226,41 @@ describe("a KSEI parse run", () => {
           assert.include(result.parseFailures[0]?.message, reason)
           assert.deepStrictEqual(yield* read(w, "2026-10-30", "BBCA"), october)
 
-          // The next run tries the month again.
+          // The next run leaves the month until the report or the parser
+          // has a new version.
           const again = yield* parse(w, "cron-2026-11-16")
-          assert.deepInclude(again, { outcome: "partial", monthsParsed: 0 })
-          assert.lengthOf(again.parseFailures, 1)
+          assert.deepInclude(again, {
+            outcome: "complete",
+            monthsParsed: 0,
+            parseFailures: [],
+          })
+          w.holdings.database
+            .prepare(
+              "UPDATE unparsed_month SET parser_version = parser_version - 1"
+            )
+            .run()
+          const bumped = yield* parse(w, "cron-2026-11-17")
+          assert.deepInclude(bumped, { outcome: "partial", monthsParsed: 0 })
         })
     )
+
+  it.effect(
+    "tries a month again next run when its report is missing from the archive",
+    () =>
+      Effect.gen(function* () {
+        const w = world()
+        yield* archive(w, "cron-2026-11-14")
+        for (const key of w.bucket.objects.keys())
+          if (key.includes("/2026-10-30/") && key.endsWith(".zip"))
+            w.bucket.objects.delete(key)
+        const first = yield* parse(w, "cron-2026-11-14")
+        assert.deepInclude(first, { outcome: "partial", monthsParsed: 3 })
+        assert.include(first.parseFailures[0]?.message, "The archive has no")
+        const again = yield* parse(w, "cron-2026-11-15")
+        assert.deepInclude(again, { outcome: "partial", monthsParsed: 0 })
+        assert.lengthOf(again.parseFailures, 1)
+      })
+  )
 
   it.effect("parses a month again when an older parser parsed it", () =>
     Effect.gen(function* () {

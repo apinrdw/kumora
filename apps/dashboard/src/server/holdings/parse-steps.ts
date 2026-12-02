@@ -13,12 +13,15 @@ import {
 import { DateTime, Effect, Result, Schema } from "effect"
 
 import { ArchiveBucket } from "../archive/bucket.ts"
-import { ParseFailure, runError } from "../archive/run.ts"
+import { ParseFailure, type RunId, runError } from "../archive/run.ts"
 import type { HoldingsDb, HoldingsDbError } from "./db.ts"
 import {
   type MonthTables,
   newestUnparsed,
   parsedVersions,
+  recordUnparsed,
+  UnparsedMonth,
+  unparsedMonths,
 } from "./months-to-parse.ts"
 
 // A file the parser rejects, with why.
@@ -63,43 +66,64 @@ const reconcile = Effect.fnUntraced(function* (source: MonthSource) {
   const months = yield* newestUnparsed(
     yield* source.prefix,
     yield* parsedVersions(source.tables),
+    yield* unparsedMonths(source.tables),
     source.parserVersion
   )
   return months.map((month) => MonthToParse.make(month))
 })
 
-// Parses one month's archived version. A file the parser rejects fails
-// without retries, with why as its message: its bytes won't change.
+// Parses one month's archived version for the run `run`. A file the parser
+// rejects fails without retries, with why as its message: its bytes won't
+// change. The rejection is recorded first, so later runs leave the month
+// until its report or the parser has a new version.
 const parseMonth = Effect.fnUntraced(function* (
   source: MonthSource,
+  run: RunId,
   { date, sha256 }: MonthToParse
 ) {
   const key = yield* source.reportKey(date, sha256)
   const bytes = yield* (yield* ArchiveBucket).getBytes(key)
   if (bytes === undefined)
     return yield* new NonRetryable({ message: `The archive has no ${key}` })
-  return yield* source
-    .parse(date, sha256, bytes, DateTime.formatIso(yield* DateTime.now))
-    .pipe(
-      Effect.catchIf(
-        (error): error is Unreadable => error._tag !== "HoldingsDbError",
-        ({ message }) => Effect.fail(new NonRetryable({ message }))
-      )
+  const readAt = DateTime.formatIso(yield* DateTime.now)
+  return yield* source.parse(date, sha256, bytes, readAt).pipe(
+    Effect.catchIf(
+      (error): error is Unreadable => error._tag !== "HoldingsDbError",
+      Effect.fnUntraced(function* ({ message }) {
+        // Decision: a rejected report waits for a new version
+        // (apps/dashboard/docs/adr/0165-a-rejected-report-waits-for-a-new-version.md)
+        yield* recordUnparsed(
+          source.tables,
+          date,
+          UnparsedMonth.make({
+            sha256,
+            parserVersion: source.parserVersion,
+            outcome: "rejected",
+            message,
+            run,
+          }),
+          readAt
+        )
+        return yield* new NonRetryable({ message })
+      })
     )
+  )
 })
 
-// `reconcile`, then a `parse:` step per month it picked. Fails only when
-// `reconcile` does.
-// A month that fails to parse doesn't stop the run; its parsed
-// holdings stay as they were, the run ends partial, and the next run's
-// reconcile picks the month again.
+// `reconcile`, then a `parse:` step per month it picked, for the run `run`.
+// Fails only when `reconcile` does.
+// A month that fails to parse doesn't stop the run; its parsed holdings stay
+// as they were and the run ends partial. The next run's reconcile picks the
+// month again, unless the parser rejected it: then only a new version of its
+// report or of the parser does.
 export const parseMonths = Effect.fnUntraced(function* (
   steps: WorkflowSteps<ArchiveBucket | HoldingsDb>,
-  source: MonthSource
+  source: MonthSource,
+  run: RunId
 ): Effect.fn.Return<Parses, StepFailed> {
   const months = yield* steps.do("reconcile", reconcile(source))
   const parsed = yield* Effect.forEach(months, (month) =>
-    steps.do(`parse:${month.date}`, parseMonth(source, month)).pipe(
+    steps.do(`parse:${month.date}`, parseMonth(source, run, month)).pipe(
       Effect.mapError(({ message }) => ({ date: month.date, message })),
       Effect.result
     )
