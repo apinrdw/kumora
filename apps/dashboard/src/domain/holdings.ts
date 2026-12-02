@@ -302,9 +302,43 @@ export const MovesSelection = Schema.Union([
 ])
 export type MovesSelection = typeof MovesSelection.Type
 
-// The periods Investor Tides' rail shows, newest last, each with one before
-// it.
-export const RAIL_PERIODS = 10
+// The periods Investor Tides' strip shows of each kind, newest last, each
+// with one before it.
+export const STRIP_PERIODS = {
+  daily: 60,
+  monthly: 12,
+} as const satisfies Record<MoveKind, number>
+
+// The stake, in % of listed shares, under which each kind's report lists no
+// holder.
+export const REPORT_THRESHOLD = {
+  daily: 5,
+  monthly: 1,
+} as const satisfies Record<MoveKind, number>
+
+// The shares a move counts toward its stock's tide: an Up's or a Down's
+// change, a crossing's stake above the report's threshold only, a
+// Transfer's none. `stake` is % × 100 on each side it is listed; a crossing
+// listed on neither side counts none. The strip's SQL
+// (server/holdings/investor-tides.ts) counts the same.
+//
+// Decision: a crossing counts toward the tide only above the report's
+// threshold (apps/dashboard/docs/adr/0167-a-crossing-counts-toward-the-tide-only-above-the-reports-threshold.md)
+export const tideShares = (
+  kind: MoveKind,
+  move: "new" | "up" | "down" | "transfer" | "off list",
+  shareChange: number | undefined,
+  stake: { readonly before?: number; readonly now?: number }
+) =>
+  Effect.sync(() => {
+    if (move === "transfer" || shareChange === undefined) return 0
+    if (move === "up" || move === "down") return shareChange
+    const crossed = move === "new" ? stake.now : stake.before
+    if (crossed === undefined || crossed <= 0) return 0
+    return (
+      shareChange * Math.max(0, 1 - (REPORT_THRESHOLD[kind] * 100) / crossed)
+    )
+  })
 
 // The periods a holder's Trend covers, on Major holders, Daily holders and
 // Investor Tides alike, ending at the selected one. Its oldest bar compares

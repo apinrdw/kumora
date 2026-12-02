@@ -5,14 +5,7 @@
 // refocuses the map on it.
 import { IconFocusCentered, IconMinus, IconPlus } from "@tabler/icons-react"
 import { Effect } from "effect"
-import {
-  type ComponentProps,
-  type RefObject,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react"
+import { type ComponentProps, useMemo, useRef, useState } from "react"
 
 import { usePart } from "@ui-sdk/react/primitive"
 import { Toolbar, ToolbarButton } from "@ui-sdk/react/toolbar"
@@ -22,6 +15,7 @@ import { cn } from "@workspace/ui/lib/utils"
 import { KButton } from "@/components/k/button"
 import { kTooltip } from "@/components/k/styles"
 import { useMedia } from "@/components/use-media"
+import { useSize } from "@/components/use-size"
 import type { InvestorHarborView } from "@/lib/investor-harbor"
 import { type Filter, shownGraph } from "@/lib/investor-harbor-filters"
 import {
@@ -46,23 +40,6 @@ const BUTTON_ZOOM = 1.5
 
 // A disabled toolbar button keeps its focus, with aria-disabled.
 const TOOL = "aria-disabled:pointer-events-none aria-disabled:opacity-50"
-
-// The map's size in px, as laid out.
-function useSize(element: RefObject<HTMLDivElement | null>) {
-  const [size, setSize] = useState<{ width: number; height: number }>()
-  useEffect(() => {
-    const current = element.current
-    if (current === null) return
-    const observer = new ResizeObserver(([entry]) => {
-      if (entry === undefined) return
-      const { width, height } = entry.contentRect
-      setSize({ width, height })
-    })
-    observer.observe(current)
-    return () => observer.disconnect()
-  }, [element])
-  return size
-}
 
 const counted = (count: number, one: string, many: string) =>
   Effect.succeed(`${count} ${count === 1 ? one : many}`)
