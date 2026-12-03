@@ -173,6 +173,29 @@ function useMarketPanes(
   }
 }
 
+// The panes over the selected code's aggressor sides: none for an index,
+// whose sweep area says why; a recorded day's All codes says it shows today
+// only.
+function flowPanes(view: SelectedCodeDay) {
+  const { flow } = view
+  if (flow === undefined) return { sweeps: undefined, allCodes: undefined }
+  return {
+    sweeps: (
+      <SweepLog
+        store={flow.sweeps}
+        cursor={view.cursor}
+        withBrokers={view.withBrokers}
+      />
+    ),
+    allCodes:
+      view.day === undefined ? (
+        view.allCodes
+      ) : (
+        <LiveDayOnly label="All codes" />
+      ),
+  }
+}
+
 // IHSG is watched beside the watchlist, so the strip has its Day state.
 const ALSO_WATCH: ReadonlyArray<StockCode> = [IHSG]
 
@@ -214,7 +237,7 @@ export function MarketOceanDay({
     alsoWatch: ALSO_WATCH,
     page: "Market Ocean",
   })
-  const { flow, watchlist } = view
+  const { watchlist } = view
   const marketPanes = useMarketPanes(route, view, market, clock, selectAt)
   return (
     <>
@@ -248,21 +271,8 @@ export function MarketOceanDay({
               <SelectedCodeReadout view={view} event={event} />
             </>
           ),
-          sweeps: flow && (
-            <SweepLog
-              store={flow.sweeps}
-              cursor={view.cursor}
-              withBrokers={view.withBrokers}
-            />
-          ),
+          ...flowPanes(view),
           charts: <SelectedCodeChart view={view} closed={closed} />,
-          // None for an index; a recorded day's says it shows today only.
-          allCodes:
-            flow === undefined ? undefined : day === undefined ? (
-              view.allCodes
-            ) : (
-              <LiveDayOnly label="All codes" />
-            ),
           tape: <SelectedCodeTape view={marketPanes.tapeView} />,
           map: marketPanes.map,
           sonar: marketPanes.sonar,
