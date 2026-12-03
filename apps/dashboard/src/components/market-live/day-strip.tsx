@@ -18,6 +18,9 @@ const NO_DAYS: ReadonlyArray<RecordedDay> = []
 const ITEM =
   "flex h-10 shrink-0 flex-col justify-center rounded-md border border-border px-2.5 py-1 text-[12px] leading-4 hover:bg-muted aria-[current=page]:border-foreground aria-[current=page]:bg-muted"
 
+// A day read from across a 5120 px screen, as Market Ocean's strip is.
+const WIDE_ITEM = `${ITEM} min-[160rem]:h-14 min-[160rem]:px-3.5 min-[160rem]:text-base min-[160rem]:leading-6`
+
 // Decision: the day strip reloads past day-index.ts's 17:01 WIB cache
 // (apps/dashboard/docs/adr/0027-the-day-strip-reloads-after-the-market-shuts.md)
 const SEAL_SETTLED = "1 minute"
@@ -82,10 +85,14 @@ export function useRecordedDays(today: WibDate, closedDay?: WibDate) {
 export function DayStrip({
   shown,
   days,
+  wide = false,
 }: {
   shown: WibDate | undefined
   days: ReadonlyArray<RecordedDay>
+  // Larger days from 2560 px, for a strip read across a 5120 px screen.
+  wide?: boolean
 }) {
+  const item = wide ? WIDE_ITEM : ITEM
   return (
     <nav aria-label="Trading days" className="overflow-x-auto">
       <ul className="flex gap-2">
@@ -94,7 +101,7 @@ export function DayStrip({
             to="."
             search={(previous) => ({ ...previous, day: undefined })}
             aria-current={shown === undefined ? "page" : undefined}
-            className={ITEM}
+            className={item}
           >
             <span className="font-semibold">Today · live</span>
           </Link>
@@ -105,7 +112,7 @@ export function DayStrip({
               to="."
               search={(previous) => ({ ...previous, day })}
               aria-current={shown === day ? "page" : undefined}
-              className={ITEM}
+              className={item}
             >
               <span className="font-semibold">
                 {Effect.runSync(dayLabel(day))}

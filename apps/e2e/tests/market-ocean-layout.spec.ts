@@ -213,6 +213,31 @@ test("from 2560 px, every pane is visible at once in layout D's five columns", a
   await nothingOverflows(page)
 })
 
+// The strip's text in CSS px: IHSG, and each trading day's date.
+const stripTextSizes = (page: Page) =>
+  Promise.all([
+    page
+      .getByLabel("IHSG", { exact: true })
+      .evaluate((node) => parseFloat(getComputedStyle(node).fontSize)),
+    page
+      .getByRole("navigation", { name: "Trading days" })
+      .getByRole("link")
+      .first()
+      .evaluate((node) => parseFloat(getComputedStyle(node).fontSize)),
+  ])
+
+test("from 2560 px, the strip's IHSG and trading days read at 16 px or more", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 5120, height: 1440 })
+  await page.goto(`${DASHBOARD}${PAGE}?code=BBCA`)
+  await expect(
+    page.getByRole("navigation", { name: "Trading days" }).getByRole("link")
+  ).not.toHaveCount(0)
+  for (const size of await stripTextSizes(page))
+    expect(size).toBeGreaterThanOrEqual(16)
+})
+
 test("from 1280 px, the right column's tabs switch between the map, the Sonar, All codes and Running trades, which keep their state, and nothing overflows its pane", async ({
   page,
 }) => {
