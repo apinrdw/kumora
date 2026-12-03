@@ -1,6 +1,13 @@
 // @vitest-environment happy-dom
 import { clientRuntime } from "@workspace/client"
-import { StockCode, type Freshness, type MarketPhase } from "@workspace/relay"
+import {
+  IHSG,
+  StockCode,
+  WibDate,
+  type Freshness,
+  type MarketPhase,
+  type RecordedDay,
+} from "@workspace/relay"
 import { DateTime, Effect } from "effect"
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
@@ -57,6 +64,28 @@ const conditions = (phase: MarketPhase, feeds: Freshness = "live") =>
     )
   )
 
+// IHSG's Day state as a Stockbit index frame gives it: no previous close, no
+// change.
+const ihsgAt = (last: number) => ({
+  code: IHSG,
+  last,
+  open: last,
+  high: last,
+  low: last,
+  volume: 0,
+  value: 0,
+  frequency: 0,
+  asOf: DateTime.makeUnsafe(0),
+  provenance: "Stockbit" as const,
+})
+
+const sealed = (day: string, close: number): RecordedDay => ({
+  day: WibDate.make(day),
+  ihsg: { close, change: 0, changePercent: 0 },
+  trades: 1,
+  gap: false,
+})
+
 const pill = (container: HTMLElement) => container.textContent ?? ""
 
 test("the strip shows the market phase once the socket tells it", () => {
@@ -65,6 +94,8 @@ test("the strip shows the market phase once the socket tells it", () => {
       dayStates={clientRuntime.runSync(makeDayStateStore())}
       figures={undefined}
       days={undefined}
+      sealedDays={[]}
+      date={WibDate.make("2026-12-03")}
       alert={undefined}
     />
   )
@@ -96,4 +127,30 @@ test("a market pane at today's close says Recorded, as the charts beside it do",
   // The feeds are shut at night; that doesn't make the close stale.
   conditions("closed", "unavailable")
   expect(pill(container)).toContain("RECORDED")
+})
+
+test("the strip's IHSG change comes from the sealed day before the shown date when its frame has none", async () => {
+  const dayStates = clientRuntime.runSync(makeDayStateStore())
+  const container = mount(
+    <OceanStrip
+      dayStates={dayStates}
+      figures={undefined}
+      days={undefined}
+      // Showing 2 December: its own close and later ones aren't its base.
+      sealedDays={[sealed("2026-12-01", 7_000), sealed("2026-12-02", 7_140)]}
+      date={WibDate.make("2026-12-02")}
+      alert={undefined}
+    />
+  )
+  // The store drains its queue a frame later.
+  await act(async () => {
+    dayStates.replace([ihsgAt(7_140)])
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  })
+  expect(container.querySelector('[aria-label="IHSG"]')?.textContent).toContain(
+    "7,140"
+  )
+  expect(container.querySelector('[aria-label="IHSG"]')?.textContent).toContain(
+    "2.00%"
+  )
 })
