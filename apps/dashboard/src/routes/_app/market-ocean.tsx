@@ -34,6 +34,7 @@ import {
   IHSG,
   LiveDayOnly,
   OceanStrip,
+  PaneFreshness,
 } from "@/components/market-ocean/ocean-panes"
 import { OceanSonar } from "@/components/market-ocean/ocean-sonar"
 import { WatchlistBooks } from "@/components/market-ocean/watchlist-books"
@@ -218,6 +219,7 @@ function useMarketPanes(
         selected={view.selected}
         hrefOf={hrefOf}
         onSelect={view.select}
+        freshness={<PaneFreshness market={market} status={bubbles.status} />}
       />
     ),
     sonar: (
@@ -227,6 +229,9 @@ function useMarketPanes(
         selected={view.selected}
         onSelect={view.select}
         onEvent={onEvent}
+        freshness={
+          <PaneFreshness market={market} status={feeds.radar.status} />
+        }
       />
     ),
   }

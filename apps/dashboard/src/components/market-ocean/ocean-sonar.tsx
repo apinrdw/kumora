@@ -1,6 +1,6 @@
 import type { StockCode } from "@workspace/relay"
 import { Effect } from "effect"
-import { useMemo, useState } from "react"
+import { useMemo, useState, type ReactNode } from "react"
 
 import { useSpecialBoard } from "@/components/market-live/use-special-board"
 import { EventFeed } from "@/components/order-book-radar/event-feed"
@@ -23,7 +23,7 @@ type Radar = ReturnType<typeof useRadarListener>
  * them, ranked from `radar`, the listener on the page's viewer socket. A
  * row selects its code and `selected`'s row is marked; an event opens its
  * code at the event. Its settings are the Order Book Sonar's, apart from
- * the map's.
+ * the map's. `freshness` is its pill, in its heading.
  */
 export function OceanSonar({
   radar,
@@ -31,12 +31,14 @@ export function OceanSonar({
   selected,
   onSelect,
   onEvent,
+  freshness,
 }: {
   radar: Radar
   watchlist: ReadonlyArray<StockCode>
   selected: StockCode
   onSelect: (code: StockCode) => void
   onEvent: (event: MarketEvent) => void
+  freshness: ReactNode
 }) {
   const watched = useMemo(() => new Set(watchlist), [watchlist])
   const board = useSpecialBoard()
@@ -59,7 +61,10 @@ export function OceanSonar({
       data-feed={radar.status}
       className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden"
     >
-      <h2 className="text-[13px] font-semibold">Order Book Sonar</h2>
+      <h2 className="flex items-center gap-2 text-[13px] font-semibold">
+        Order Book Sonar
+        {freshness}
+      </h2>
       <Toolbar
         settings={settings}
         onChange={change}

@@ -1,5 +1,5 @@
 import type { SectorName, StockCode } from "@workspace/relay"
-import { useCallback, useRef, useState } from "react"
+import { useCallback, useRef, useState, type ReactNode } from "react"
 
 import { KEmptyState } from "@/components/k/empty-state"
 import {
@@ -20,7 +20,8 @@ import type { MarketBubblesSearch } from "@/lib/market-bubbles-search"
  * Market Ocean's market map (spec apinrdw/kumora#908, "Map bubbles"):
  * Market Ocean Bubbles' map and filters over `flow`, the `selected` code's
  * bubble marked. A bubble is a link to `hrefOf` its code; a plain click hands
- * the code to `onSelect`, so the page selects it in place.
+ * the code to `onSelect`, so the page selects it in place. `freshness` is
+ * its pill, above the map.
  */
 export function OceanMap({
   flow,
@@ -32,6 +33,7 @@ export function OceanMap({
   selected,
   hrefOf,
   onSelect,
+  freshness,
 }: {
   flow: MarketFlow
   status: FlowStatus
@@ -42,6 +44,7 @@ export function OceanMap({
   selected: StockCode
   hrefOf: (code: StockCode) => string
   onSelect: (code: StockCode) => void
+  freshness: ReactNode
 }) {
   const { frame, sectors } = useSectorFrame(flow, view, clockOffset)
   const showSector = useCallback(
@@ -67,7 +70,10 @@ export function OceanMap({
         onSnapshot={snapshot}
         inPane
       />
-      <SessionLabel frame={frame} />
+      <div className="flex flex-wrap items-center gap-2">
+        {freshness}
+        <SessionLabel frame={frame} />
+      </div>
       {frame._tag === "Empty" ? (
         <KEmptyState
           kind="no-data"

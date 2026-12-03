@@ -4,10 +4,16 @@ import type { ReactNode } from "react"
 
 import { AlertRules, AlertsBell } from "@/components/book-alerts/alerts-header"
 import { Delta } from "@/components/k/delta"
+import { KStatusPill } from "@/components/k/status-pill"
 import {
   useDayState,
   type DayStateStore,
 } from "@/components/market-live/day-state-store"
+import {
+  PhaseLabel,
+  useMarketPhase,
+  useMergedStale,
+} from "@/components/market-live/market-conditions"
 import { SpeakerToggle } from "@/components/market-live/speaker-toggle"
 import { price } from "@/lib/format"
 
@@ -37,9 +43,44 @@ function IhsgFigure({ store }: { store: DayStateStore }) {
   )
 }
 
+// The market phase, as Market Ocean Bubbles' strip shows it, once a viewer
+// socket has told it: none on a past day, which opens none.
+function StripPhase() {
+  const phase = useMarketPhase()
+  return phase === undefined ? null : (
+    <span className="text-xs whitespace-nowrap">
+      <PhaseLabel phase={phase} />
+    </span>
+  )
+}
+
+// A listening feed's state: connecting, live, or outdated by a newer
+// protocol (the map's and the Sonar's feeds).
+type FeedStatus = "connecting" | "live" | "new-version"
+
+/**
+ * A market pane's freshness pill (the map, the Sonar): Live once its feed's
+ * first snapshot is in, Stale while neither market feed arrives or a newer
+ * version is out, and Recorded at today's close, as the charts' conditions
+ * bar beside it says; the feeds being shut then doesn't make the close stale.
+ */
+export function PaneFreshness({
+  market,
+  status,
+}: {
+  market: "live" | "close"
+  status: FeedStatus
+}) {
+  const stale = useMergedStale()
+  if (market === "close")
+    return <KStatusPill status="recorded" reason="Today's close" />
+  if (stale || status === "new-version") return <KStatusPill status="stale" />
+  return status === "live" ? <KStatusPill status="live" /> : null
+}
+
 /**
  * The strip across the top (spec apinrdw/kumora#908): the page's title and
- * IHSG, the market's `figures`, the trading days, Alert rules, the bell and the sweep sound's
+ * IHSG, the market's `figures` and phase, the trading days, Alert rules, the bell and the sweep sound's
  * Speaker toggle; `alert` under it, the reload prompt once a newer viewer
  * protocol is out.
  */
@@ -60,6 +101,7 @@ export function OceanStrip({
         <h1 className="text-2xl font-bold">Market Ocean</h1>
         <IhsgFigure store={dayStates} />
         {figures}
+        <StripPhase />
         <div className="min-w-0 flex-1">{days}</div>
         <div className="flex items-center gap-2">
           <AlertRules />
