@@ -264,7 +264,7 @@ test("a click on All codes, the tape or the watchlist, or the Ctrl+K palette, se
   relay.close()
 })
 
-test("a recorded day replays the charts, the book and the tape at the cursor on no socket, and All codes, the map and the Sonar are live only", async ({
+test("a recorded day replays the charts, the book, the sweeps and the tape at the cursor on no socket, and All codes, the map and the Sonar are live only", async ({
   page,
 }) => {
   const base = freshTradeNumbers()
@@ -272,6 +272,7 @@ test("a recorded day replays the charts, the book and the tape at the cursor on 
   const day = WibDate.make(wibToday())
   const time = wibTime(marketNow())
   const relay = await openIngest()
+  // Two buys in one second: one buy sweep of 5 lots.
   await relay.sendAjaib([
     ajaibTradeToday({ seq: base + 1, time, ticker: code, price: 500, lot: 3 }),
     ajaibTradeToday({ seq: base + 2, time, ticker: code, price: 505, lot: 2 }),
@@ -299,11 +300,21 @@ test("a recorded day replays the charts, the book and the tape at the cursor on 
     `${time.slice(0, 5)}:00: Vol 5, Δ +5, CVD +5`
   )
   await expect(row).toBeVisible()
+  // The book is the recorded day's, at the cursor. A fresh code is off the
+  // day's stored code list, so the day never records its book (ADR 0095 in
+  // apps/dashboard/docs/adr); market-live-recorded-day.spec.ts replays one.
+  const book = page.getByRole("region", { name: "Order book" })
+  await expect(book).toContainText("Not recorded")
+  const sweeps = page.getByRole("region", { name: "Sweep log" })
+  await expect(sweeps).toContainText("1 sweeps · Buy 1 · Sell 0")
 
-  // Scrubbed back before the trades: the footprint and the tape follow.
+  // Scrubbed back before the trades: the footprint, the book, the sweeps
+  // and the tape follow.
   const scrubber = page.getByRole("slider", { name: "Replay cursor" })
   await scrubber.fill(String(Number(await scrubber.getAttribute("min"))))
   await expect(footprint).toContainText("Footprint minutes: 0")
+  await expect(book).toContainText("Not recorded")
+  await expect(sweeps).toContainText("0 sweeps · Buy 0 · Sell 0")
   await expect(row).toHaveCount(0)
 
   await page
