@@ -252,6 +252,9 @@ const COLUMNS = {
 // (about 360 px), and from lg a log given way below 530 px (layout-b.tsx).
 // Time to Seller need about 520 px with the lots and price path whole.
 const BROKER_COLUMNS_MIN = "min-w-[528px]"
+// The live columns scroll too below 17rem, which Market Ocean's sweep log
+// column is narrower than at 2560 px: the fixed ones take 220 px.
+const LIVE_COLUMNS_MIN = "min-w-[17rem]"
 
 // Shows the sweep tooltip at a broker cell, pinned for a click or a tap, or
 // hides it.
@@ -687,7 +690,7 @@ function LogColumns({
       <div
         className={cn(
           "flex min-w-0 flex-1 flex-col",
-          withBrokers && BROKER_COLUMNS_MIN
+          withBrokers ? BROKER_COLUMNS_MIN : LIVE_COLUMNS_MIN
         )}
       >
         <div

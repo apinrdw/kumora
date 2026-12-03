@@ -35,7 +35,9 @@ function FeedItem({
         <span className="text-muted-foreground tabular-nums">
           {Effect.runSync(tapeTime(DateTime.toEpochMillis(event.at)))}
         </span>
-        <span className="font-bold tracking-[0.02em]">{event.code}</span>
+        <span className="truncate font-bold tracking-[0.02em]">
+          {event.code}
+        </span>
         <span>
           <EventName event={event} />
         </span>
