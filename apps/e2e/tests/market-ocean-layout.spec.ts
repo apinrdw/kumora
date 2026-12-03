@@ -87,13 +87,13 @@ async function nothingOverflows(page: Page) {
 // spill past its neighbours.
 async function nothingSpills(page: Page) {
   const spills = await page.locator("[data-area]").evaluateAll((areas) => {
-    const found: Array<string> = []
+    // Each helper is small on its own: the page runs them, so they live
+    // inside the callback Playwright sends it.
     const shown = (el: Element) => {
       const style = getComputedStyle(el)
       return (
         el.getClientRects().length > 0 &&
-        style.position !== "absolute" &&
-        style.position !== "fixed" &&
+        !["absolute", "fixed"].includes(style.position) &&
         style.visibility !== "hidden" &&
         style.display !== "contents"
       )
@@ -106,52 +106,53 @@ async function nothingSpills(page: Page) {
     const over = (a: DOMRect, b: DOMRect) =>
       Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 &&
       Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1
-    for (const pane of areas) {
-      if (pane.getClientRects().length === 0) continue
-      for (const el of pane.querySelectorAll("*")) {
-        if (!(el instanceof HTMLElement) || !shown(el)) continue
-        const style = getComputedStyle(el)
-        const box = el.getBoundingClientRect()
-        if (style.overflowX === "visible" && style.display !== "inline")
-          for (const child of el.childNodes) {
-            const rects =
-              child instanceof HTMLElement
-                ? shown(child)
-                  ? [child.getBoundingClientRect()]
-                  : []
-                : child.nodeType === Node.TEXT_NODE &&
-                    (child.textContent ?? "").trim() !== ""
-                  ? (() => {
-                      const range = document.createRange()
-                      range.selectNodeContents(child)
-                      return [...range.getClientRects()]
-                    })()
-                  : []
-            if (
-              rects.some(
-                (rect) =>
-                  rect.width > 0 &&
-                  (rect.left < box.left - 1 || rect.right > box.right + 1)
-              )
-            )
-              found.push(
-                `past its box: ${named(child instanceof Element ? child : el)}`
-              )
-          }
-        if (/grid|flex/.test(style.display)) {
-          const parts = [...el.children]
-            .filter(shown)
-            .map((part) => [part, part.getBoundingClientRect()] as const)
-            .filter(([, rect]) => rect.width > 0 && rect.height > 0)
-          for (const [i, [part, rect]] of parts.entries())
-            for (const [other, otherRect] of parts.slice(i + 1))
-              if (over(rect, otherRect))
-                found.push(
-                  `over each other: ${named(part)} and ${named(other)}`
-                )
-        }
-      }
+    // A child's boxes: an element's own, or a text node's lines.
+    const rectsOf = (child: ChildNode): Array<DOMRect> => {
+      if (child instanceof HTMLElement)
+        return shown(child) ? [child.getBoundingClientRect()] : []
+      if (child.nodeType !== Node.TEXT_NODE) return []
+      if ((child.textContent ?? "").trim() === "") return []
+      const range = document.createRange()
+      range.selectNodeContents(child)
+      return [...range.getClientRects()]
     }
+    const outside = (rect: DOMRect, box: DOMRect) =>
+      rect.width > 0 && (rect.left < box.left - 1 || rect.right > box.right + 1)
+    // The children of `el` that run past its sides, when nothing clips them.
+    const pastItsBox = (el: HTMLElement, style: CSSStyleDeclaration) => {
+      if (style.overflowX !== "visible" || style.display === "inline") return []
+      const box = el.getBoundingClientRect()
+      return [...el.childNodes]
+        .filter((child) => rectsOf(child).some((rect) => outside(rect, box)))
+        .map(
+          (child) =>
+            `past its box: ${named(child instanceof Element ? child : el)}`
+        )
+    }
+    // The parts of a grid or flex `el` laid over each other.
+    const overEachOther = (el: HTMLElement, style: CSSStyleDeclaration) => {
+      if (!/grid|flex/.test(style.display)) return []
+      const parts = [...el.children]
+        .filter(shown)
+        .map((part) => [part, part.getBoundingClientRect()] as const)
+        .filter(([, rect]) => rect.width > 0 && rect.height > 0)
+      return parts.flatMap(([part, rect], i) =>
+        parts
+          .slice(i + 1)
+          .filter(([, otherRect]) => over(rect, otherRect))
+          .map(
+            ([other]) => `over each other: ${named(part)} and ${named(other)}`
+          )
+      )
+    }
+    const found = areas
+      .filter((pane) => pane.getClientRects().length > 0)
+      .flatMap((pane) => [...pane.querySelectorAll("*")])
+      .filter((el): el is HTMLElement => el instanceof HTMLElement && shown(el))
+      .flatMap((el) => {
+        const style = getComputedStyle(el)
+        return [...pastItsBox(el, style), ...overEachOther(el, style)]
+      })
     return [...new Set(found)]
   })
   expect(spills).toEqual([])
