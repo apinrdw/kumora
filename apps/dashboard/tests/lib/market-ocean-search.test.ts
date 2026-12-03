@@ -22,14 +22,18 @@ describe("the Market Ocean search params", () => {
       })
   )
 
-  it.effect("keeps the pane a column shows", () =>
+  it.effect("keeps the pane a tab bar shows", () =>
     Effect.gen(function* () {
-      expect((yield* parseMarketOceanSearch({ pane: "tape" })).pane).toBe(
-        "tape"
-      )
-      expect((yield* parseMarketOceanSearch({ pane: "allCodes" })).pane).toBe(
-        "allCodes"
-      )
+      for (const pane of [
+        "map",
+        "sonar",
+        "sweeps",
+        "allCodes",
+        "tape",
+        "watchlist",
+        "book",
+      ])
+        expect((yield* parseMarketOceanSearch({ pane })).pane).toBe(pane)
     })
   )
 

@@ -199,7 +199,7 @@ export function TapeSection({
       data-stale={stale || undefined}
       className="flex flex-col gap-2"
     >
-      <header className="flex items-center justify-between gap-3">
+      <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <div className="flex items-center gap-1">
           <h2 className="flex items-center gap-2 text-sm font-semibold">
             Running trades

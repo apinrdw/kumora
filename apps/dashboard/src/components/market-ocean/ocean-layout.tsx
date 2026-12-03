@@ -1,71 +1,214 @@
 import { cn } from "@workspace/ui/lib/utils"
-import type { ReactNode } from "react"
+import { useId, type ReactNode } from "react"
 
+import { PanelTabs } from "@/components/market-live/panel-tabs"
 import { useFillViewport } from "@/components/market-live/use-fill-viewport"
+import { PANES, type Pane } from "@/lib/market-ocean-search"
 
-// Market Ocean's panes, each a named grid area.
-type Area =
+// What the page hands the layout: each pane's content.
+type Content =
   | "strip"
   | "wbooks"
   | "book"
   | "sweeps"
   | "charts"
-  | "flow"
+  | "allCodes"
+  | "tape"
   | "map"
   | "sonar"
 
-// Literal class names, so Tailwind finds each one.
-const AREA: Record<Area, string> = {
-  strip: "[grid-area:strip]",
-  wbooks: "[grid-area:wbooks]",
-  book: "[grid-area:book]",
-  sweeps: "[grid-area:sweeps]",
-  charts: "[grid-area:charts]",
-  flow: "[grid-area:flow]",
-  map: "[grid-area:map]",
-  sonar: "[grid-area:sonar]",
-}
+// The bars' panes: the flow column's from 2560 px, the right column's from
+// 1280 px, and every pane below.
+const FLOW = ["allCodes", "tape"] as const satisfies ReadonlyArray<Pane>
+const SIDE: ReadonlyArray<Pane> = ["map", "sonar", "allCodes", "tape"]
 
-const ORDER: ReadonlyArray<Area> = [
-  "strip",
-  "charts",
-  "book",
-  "sweeps",
-  "flow",
-  "wbooks",
-  "map",
-  "sonar",
-]
+const NAMES: Record<Pane, string> = {
+  map: "Map",
+  sonar: "Sonar",
+  sweeps: "Sweeps",
+  allCodes: "All codes",
+  tape: "Tape",
+  watchlist: "Watchlist",
+  book: "Book",
+}
+const WIDE_NAMES: Record<Pane, string> = { ...NAMES, tape: "Running trades" }
+
+// `pane` when the bar has it, else the bar's first.
+const shownOf = (bar: ReadonlyArray<Pane>, pane: Pane | undefined) =>
+  pane !== undefined && bar.includes(pane) ? pane : bar[0]!
+
+// Hidden by width, in rem: a px breakpoint sorts after the rem ones. Below
+// 1280 px; from 1280 to 2559 px.
+const NARROW_HIDDEN = "max-[80rem]:hidden"
+const MID_HIDDEN = "min-[80rem]:max-[160rem]:hidden"
+
+// Each area's place, by width, as literal class names so Tailwind finds
+// them. Below 1280 px the tab bar's panes share one cell under it; from
+// 1280 px the map, the Sonar and the flow share the right column's. There,
+// the charts and the book (and, from 2560 px, the map) are as tall as they
+// need and set the rows; every other area is sized out of its content
+// (`contain-size`), fills its cell and scrolls inside it. The sweep log's
+// own 420 px floor, which Live Waves keeps, gives way to its cell.
+const PLACE = {
+  strip: "[grid-area:strip]",
+  charts: "[grid-area:charts] min-[80rem]:min-h-min",
+  wbooks:
+    "[grid-area:pane] min-[80rem]:[grid-area:wbooks] min-[80rem]:contain-size",
+  book: "[grid-area:pane] min-[80rem]:[grid-area:book] min-[80rem]:min-h-min",
+  sweeps:
+    "[grid-area:pane] *:min-h-0 *:flex-1 min-[80rem]:[grid-area:sweeps] min-[80rem]:contain-size",
+  flow: "[grid-area:pane] min-[80rem]:[grid-area:side] min-[80rem]:contain-size min-[160rem]:[grid-area:flow]",
+  map: "[grid-area:pane] min-[80rem]:[grid-area:side] min-[80rem]:contain-size min-[160rem]:[grid-area:map] min-[160rem]:min-h-auto min-[160rem]:contain-none",
+  sonar:
+    "[grid-area:pane] min-[80rem]:[grid-area:side] min-[80rem]:contain-size min-[160rem]:[grid-area:sonar]",
+} as const
+type Area = keyof typeof PLACE
+
+// The panes each tabbed area holds, as the bars name them.
+type Tabbed = Exclude<Area, "strip" | "charts">
+const HOLDS: Record<Tabbed, ReadonlyArray<Pane>> = {
+  wbooks: ["watchlist"],
+  book: ["book"],
+  sweeps: ["sweeps"],
+  flow: FLOW,
+  map: ["map"],
+  sonar: ["sonar"],
+}
+// The areas the right column's tabs switch from 1280 px.
+const IN_SIDE: ReadonlyArray<Tabbed> = ["flow", "map", "sonar"]
+
+// A tabbed area's classes: a set height below 1280 px, and hidden where its
+// bar shows another pane (`narrow` below 1280 px, `side` from 1280 px).
+const tabbedClass = (area: Tabbed, narrow: Pane, side: Pane) => {
+  const holds = HOLDS[area]
+  const hidden = [
+    !holds.includes(narrow) && NARROW_HIDDEN,
+    IN_SIDE.includes(area) && !holds.includes(side) && MID_HIDDEN,
+  ]
+  return cn("max-[80rem]:h-[min(75svh,48rem)]", hidden)
+}
 
 /**
  * Market Ocean's layout (spec apinrdw/kumora#908, "Layout"; layout D of its
  * prototype). From 2560 px, five columns under the strip: the watchlist
  * books; the selected code's book over its sweep log; the charts; All codes
- * and the tape; the map over the Sonar; at least as tall as the window below
- * them. Narrower, for now, the panes stack in one column, the charts first.
- * An area stacks what it is given in a column.
+ * and the tape, as tabs; the map over the Sonar. From 1280 px, four: the
+ * map, the Sonar, All codes and the tape share the right column's tabs.
+ * Both are at least as tall as the window below them, the charts and the
+ * book setting the rows, and every other pane scrolls inside its cell. Narrower, the strip, the charts, then one tab bar showing one
+ * pane at a time. `pane`, kept by the page in its URL, is the tab each bar
+ * shows when it has it, else its first. A hidden pane stays mounted (hidden
+ * by CSS), so the tape keeps the page's socket and the map its state.
  */
-export function OceanLayout({ panes }: { panes: Record<Area, ReactNode> }) {
+export function OceanLayout({
+  panes,
+  pane,
+  onPane,
+}: {
+  panes: Record<Content, ReactNode>
+  pane: Pane | undefined
+  onPane: (pane: Pane) => void
+}) {
   const layout = useFillViewport<HTMLDivElement>()
+  const id = useId()
+  const narrow = shownOf(PANES, pane)
+  const side = shownOf(SIDE, pane)
+  const flow = shownOf(FLOW, pane)
+  // A tab controls its pane's element.
+  const idOf = (name: Pane) => `${id}-${name}`
+  const cell = (
+    area: Area,
+    children: ReactNode,
+    className?: string,
+    cellId?: string
+  ) => (
+    <div
+      key={area}
+      data-area={area}
+      id={cellId}
+      className={cn(
+        "flex min-h-0 min-w-0 flex-col gap-2.5",
+        PLACE[area],
+        className
+      )}
+    >
+      {children}
+    </div>
+  )
+  // A tabbed area; the flow's two panes carry their own ids.
+  const areaOf = (area: Tabbed, children: ReactNode) =>
+    cell(
+      area,
+      children,
+      tabbedClass(area, narrow, side),
+      area === "flow" ? undefined : idOf(HOLDS[area][0]!)
+    )
   return (
     <div
       ref={layout}
       data-layout="market-ocean"
       className={cn(
-        "grid gap-2.5 [grid-template-areas:'strip'_'charts'_'book'_'sweeps'_'flow'_'wbooks'_'map'_'sonar']",
-        // 2560 px, in rem: a px breakpoint sorts after the rem ones.
-        "min-[160rem]:min-h-(--fill) min-[160rem]:grid-cols-[minmax(0,6.6fr)_minmax(0,1.95fr)_minmax(0,5.5fr)_minmax(0,1.95fr)_minmax(0,4fr)] min-[160rem]:grid-rows-[auto_minmax(0,.36fr)_minmax(0,.64fr)] min-[160rem]:[grid-template-areas:'strip_strip_strip_strip_strip'_'wbooks_book_charts_flow_map'_'wbooks_sweeps_charts_flow_sonar']"
+        "grid gap-2.5 [grid-template-areas:'strip'_'charts'_'ntabs'_'pane']",
+        "min-[80rem]:min-h-(--fill)",
+        // 1280 px.
+        "min-[80rem]:grid-cols-[minmax(0,1.05fr)_minmax(16rem,.8fr)_minmax(0,1.7fr)_minmax(16rem,1.1fr)] min-[80rem]:grid-rows-[auto_auto_minmax(auto,.4fr)_minmax(0,.6fr)] min-[80rem]:[grid-template-areas:'strip_strip_strip_strip'_'wbooks_book_charts_mtabs'_'wbooks_book_charts_side'_'wbooks_sweeps_charts_side']",
+        // 2560 px.
+        "min-[160rem]:grid-cols-[minmax(0,6.6fr)_minmax(0,1.95fr)_minmax(0,5.5fr)_minmax(0,1.95fr)_minmax(0,4fr)] min-[160rem]:grid-rows-[auto_minmax(auto,.36fr)_minmax(0,.64fr)] min-[160rem]:[grid-template-areas:'strip_strip_strip_strip_strip'_'wbooks_book_charts_flow_map'_'wbooks_sweeps_charts_flow_sonar']"
       )}
     >
-      {ORDER.map((area) => (
-        <div
-          key={area}
-          data-area={area}
-          className={cn("flex min-h-0 min-w-0 flex-col gap-2.5", AREA[area])}
-        >
-          {panes[area]}
-        </div>
-      ))}
+      {cell("strip", panes.strip)}
+      {cell("charts", panes.charts)}
+      <PanelTabs
+        label="Panes"
+        panels={PANES}
+        shown={narrow}
+        names={NAMES}
+        id={id}
+        onPanel={onPane}
+        className="overflow-x-auto [grid-area:ntabs] *:flex-none min-[80rem]:hidden"
+      />
+      <PanelTabs
+        label="Market panes"
+        panels={SIDE}
+        shown={side}
+        names={WIDE_NAMES}
+        id={id}
+        onPanel={onPane}
+        className="hidden [grid-area:mtabs] min-[80rem]:max-[160rem]:flex"
+      />
+      {areaOf("wbooks", panes.wbooks)}
+      {areaOf("book", panes.book)}
+      {areaOf("sweeps", panes.sweeps)}
+      {areaOf(
+        "flow",
+        <>
+          <PanelTabs
+            label="Market flow"
+            panels={FLOW}
+            shown={flow}
+            names={WIDE_NAMES}
+            id={id}
+            onPanel={onPane}
+            className="max-[160rem]:hidden"
+          />
+          {FLOW.map((name) => (
+            <div
+              key={name}
+              id={idOf(name)}
+              role="tabpanel"
+              aria-label={WIDE_NAMES[name]}
+              className={cn(
+                "flex min-h-0 min-w-0 flex-1 flex-col *:flex-1",
+                name !== flow && "hidden"
+              )}
+            >
+              {panes[name]}
+            </div>
+          ))}
+        </>
+      )}
+      {areaOf("map", panes.map)}
+      {areaOf("sonar", panes.sonar)}
     </div>
   )
 }

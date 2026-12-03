@@ -55,7 +55,7 @@ export function OceanMap({
     <section
       aria-label="Market map"
       data-flow={status}
-      className="flex min-h-0 flex-1 flex-col gap-2 rounded-lg border border-border bg-card p-2"
+      className="@container/map flex min-h-0 flex-1 flex-col gap-2 rounded-lg border border-border bg-card p-2"
     >
       <Filters
         view={view}
@@ -65,6 +65,7 @@ export function OceanMap({
         onFind={setFind}
         findMatch={() => bubbleMap.current?.match()}
         onSnapshot={snapshot}
+        inPane
       />
       <SessionLabel frame={frame} />
       {frame._tag === "Empty" ? (

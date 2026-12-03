@@ -31,7 +31,6 @@ import {
 import { OceanLayout } from "@/components/market-ocean/ocean-layout"
 import { OceanMap } from "@/components/market-ocean/ocean-map"
 import {
-  FlowTabs,
   IHSG,
   LiveDayOnly,
   OceanStrip,
@@ -300,23 +299,18 @@ function MarketOceanDay({
             />
           ),
           charts: <SelectedCodeChart view={view} closed={closed} />,
-          flow: (
-            <FlowTabs
-              pane={pane}
-              onPane={pickPane}
-              allCodes={
-                day === undefined ? (
-                  view.allCodes
-                ) : (
-                  <LiveDayOnly label="All codes" />
-                )
-              }
-              tape={<SelectedCodeTape view={marketPanes.tapeView} />}
-            />
-          ),
+          allCodes:
+            day === undefined ? (
+              view.allCodes
+            ) : (
+              <LiveDayOnly label="All codes" />
+            ),
+          tape: <SelectedCodeTape view={marketPanes.tapeView} />,
           map: marketPanes.map,
           sonar: marketPanes.sonar,
         }}
+        pane={pane}
+        onPane={pickPane}
       />
       <StockCodePalette list={view.codes} onPick={select} />
     </>

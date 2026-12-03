@@ -57,7 +57,7 @@ export function OceanSonar({
     <section
       aria-label="Order Book Sonar"
       data-feed={radar.status}
-      className="flex max-h-[100svh] min-h-96 flex-1 flex-col gap-2 overflow-hidden"
+      className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden"
     >
       <h2 className="text-[13px] font-semibold">Order Book Sonar</h2>
       <Toolbar
