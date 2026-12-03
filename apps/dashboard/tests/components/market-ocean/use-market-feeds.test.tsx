@@ -1,20 +1,23 @@
 // @vitest-environment happy-dom
-import type * as Client from "@workspace/client"
+import * as Client from "@workspace/client"
 import {
   StockCode,
   WibDate,
   type BookReadings,
   type ViewerDown,
 } from "@workspace/relay"
-import { DateTime, Effect, Option, Queue, Stream } from "effect"
+import { Cause, DateTime, Effect, Option, Queue, Stream } from "effect"
 import { act } from "react"
 import { createRoot } from "react-dom/client"
 import { afterEach, expect, test, vi } from "vitest"
 
 import { makeBookReadingsStore } from "@/components/market-live/book-readings-store"
+import { LiveTape } from "@/components/market-live/live-tape"
+import { resetConditions } from "@/components/market-live/market-conditions"
 import { makeWatchedBooksStore } from "@/components/market-live/watched-books-store"
 import type { MarketDay } from "@/components/market-live/selected-code-day"
 import { useMarketFeeds } from "@/components/market-ocean/market-feeds"
+import { PaneFreshness } from "@/components/market-ocean/ocean-panes"
 
 // React's `act` warns outside a test environment that declares itself.
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
@@ -144,4 +147,63 @@ test("on the live day the Sonar hears the page's socket and opens none", async (
   // The page's socket feeds the cards' stores itself, through the page.
   expect(page.cards.books.bookOf(BBCA)).toBeUndefined()
   await page.unmount()
+})
+
+// The live day's panes over the page's socket, the live tape's, as the route
+// wires them: the map's and the Sonar's freshness pills, and whether the
+// reload alert was asked for.
+test("a 4426 close of the page's socket after a snapshot stops the map's and the Sonar's pills reading Live", async () => {
+  vi.useFakeTimers({ now: NOW })
+  const socket = Effect.runSync(
+    Queue.unbounded<ViewerDown, Client.NewVersion>()
+  )
+  mocks.socket.messages = Stream.fromQueue(socket)
+  const alerted = { reload: false }
+  function Harness() {
+    const feeds = useMarketFeeds({
+      market: "live",
+      clock: { today: TODAY, clockOffset: 0 },
+      watched: NO_CODES,
+      watchlistStores: [],
+      page: {
+        apply: () => undefined,
+        outdated: () => {
+          alerted.reload = true
+        },
+      },
+    })
+    return (
+      <>
+        <LiveTape
+          selected={BBCA}
+          onSelect={() => undefined}
+          onMessage={feeds.tape.apply}
+          onNewVersion={feeds.tape.outdated}
+        />
+        <p data-pane="map">
+          <PaneFreshness market="live" status={feeds.bubbles.status} />
+        </p>
+        <p data-pane="sonar">
+          <PaneFreshness market="live" status={feeds.radar.status} />
+        </p>
+      </>
+    )
+  }
+  const container = document.createElement("div")
+  document.body.append(container)
+  const root = createRoot(container)
+  await act<void>(() => root.render(<Harness />))
+  const pill = (pane: string) =>
+    container.querySelector(`[data-pane="${pane}"]`)?.textContent ?? ""
+  Queue.offerUnsafe(socket, snapshot())
+  await settle()
+  expect([pill("map"), pill("sonar")]).toEqual(["Live", "Live"])
+  Queue.failCauseUnsafe(socket, Cause.fail(new Client.NewVersion()))
+  await settle()
+  expect(alerted.reload).toBe(true)
+  expect(pill("map")).not.toContain("Live")
+  expect(pill("sonar")).not.toContain("Live")
+  await act<void>(() => root.unmount())
+  container.remove()
+  act(() => Effect.runSync(resetConditions))
 })
