@@ -4,6 +4,7 @@ import { useId, type ReactNode } from "react"
 
 import { PanelTabs } from "@/components/market-live/panel-tabs"
 import { useFillViewport } from "@/components/market-live/use-fill-viewport"
+import { NoSweeps } from "@/components/market-ocean/ocean-panes"
 import { PANES, type Pane } from "@/lib/market-ocean-search"
 
 // What the page hands the layout: each pane's content.
@@ -17,6 +18,9 @@ type Content =
   | "tape"
   | "map"
   | "sonar"
+
+// The panes a code can lack: an index has no sweep log and no All codes.
+type Optional = "sweeps" | "allCodes"
 
 // The bars' panes: the flow column's from 2560 px, the right column's from
 // 1280 px, and every pane below.
@@ -108,22 +112,32 @@ const tabbedClass = (area: Tabbed, narrow: Pane, side: Pane) =>
  * book setting the rows, and every other pane scrolls inside its cell. Narrower, the strip, the charts, then one tab bar showing one
  * pane at a time. `pane`, kept by the page in its URL, is the tab each bar
  * shows when it has it, else its first. A hidden pane stays mounted (hidden
- * by CSS), so the tape keeps the page's socket and the map its state.
+ * by CSS), so the tape keeps the page's socket and the map its state. No
+ * `sweeps` or `allCodes` (an index): no bar offers it, as Live Waves'
+ * layout B; the sweeps area, fixed from 1280 px, says why it is empty.
  */
 export function OceanLayout({
   panes,
   pane,
   onPane,
 }: {
-  panes: Record<Content, ReactNode>
+  panes: Record<Exclude<Content, Optional>, ReactNode> &
+    Record<Optional, ReactNode | undefined>
   pane: Pane | undefined
   onPane: (pane: Pane) => void
 }) {
   const layout = useFillViewport<HTMLDivElement>()
   const id = useId()
-  const narrow = Effect.runSync(shownOf(PANES, pane))
-  const side = Effect.runSync(shownOf(SIDE, pane))
-  const flow = Effect.runSync(shownOf(FLOW, pane))
+  const has = (name: Pane) =>
+    (name !== "sweeps" && name !== "allCodes") || panes[name] !== undefined
+  const bars = {
+    narrow: PANES.filter(has),
+    side: SIDE.filter(has),
+    flow: FLOW.filter(has),
+  }
+  const narrow = Effect.runSync(shownOf(bars.narrow, pane))
+  const side = Effect.runSync(shownOf(bars.side, pane))
+  const flow = Effect.runSync(shownOf(bars.flow, pane))
   // A tab controls its pane's element.
   const idOf = (name: Pane) => `${id}-${name}`
   const cell = (
@@ -170,7 +184,7 @@ export function OceanLayout({
       {cell("charts", panes.charts)}
       <PanelTabs
         label="Panes"
-        panels={PANES}
+        panels={bars.narrow}
         shown={narrow}
         names={NAMES}
         id={id}
@@ -179,7 +193,7 @@ export function OceanLayout({
       />
       <PanelTabs
         label="Market panes"
-        panels={SIDE}
+        panels={bars.side}
         shown={side}
         names={WIDE_NAMES}
         id={id}
@@ -188,20 +202,20 @@ export function OceanLayout({
       />
       {areaOf("watchlistBooks", panes.watchlistBooks)}
       {areaOf("book", panes.book)}
-      {areaOf("sweeps", panes.sweeps)}
+      {areaOf("sweeps", panes.sweeps ?? <NoSweeps />)}
       {areaOf(
         "flow",
         <>
           <PanelTabs
             label="Market flow"
-            panels={FLOW}
+            panels={bars.flow}
             shown={flow}
             names={WIDE_NAMES}
             id={id}
             onPanel={onPane}
             className="max-[160rem]:hidden"
           />
-          {FLOW.map((name) => (
+          {bars.flow.map((name) => (
             <div
               key={name}
               id={idOf(name)}

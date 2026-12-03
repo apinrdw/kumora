@@ -305,8 +305,9 @@ function MarketOceanDay({
             />
           ),
           charts: <SelectedCodeChart view={view} closed={closed} />,
+          // None for an index; a recorded day's says it shows today only.
           allCodes:
-            day === undefined ? (
+            flow === undefined ? undefined : day === undefined ? (
               view.allCodes
             ) : (
               <LiveDayOnly label="All codes" />

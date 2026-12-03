@@ -127,16 +127,47 @@ export function OceanStrip({
   )
 }
 
-// A pane that shows the live day only, on a recorded day: All codes, the
-// market map.
-export function LiveDayOnly({ label }: { label: string }) {
+// A pane's place with nothing to show in it, and why.
+function PaneNote({
+  label,
+  title,
+  why,
+}: {
+  label: string
+  title: string
+  why: string
+}) {
   return (
     <section
       aria-label={label}
       className="flex min-h-40 flex-1 flex-col items-center justify-center rounded-lg border border-border bg-card p-4 text-center text-[13px] text-muted-foreground"
     >
-      <p className="font-semibold text-foreground">Live day only</p>
-      <p>{label} shows today, live or at its close.</p>
+      <p className="font-semibold text-foreground">{title}</p>
+      <p>{why}</p>
     </section>
+  )
+}
+
+// A pane that shows the live day only, on a recorded day: All codes, the
+// market map.
+export function LiveDayOnly({ label }: { label: string }) {
+  return (
+    <PaneNote
+      label={label}
+      title="Live day only"
+      why={`${label} shows today, live or at its close.`}
+    />
+  )
+}
+
+// An index's sweeps area, which no tab names but which keeps its place from
+// 1280 px.
+export function NoSweeps() {
+  return (
+    <PaneNote
+      label="Sweeps"
+      title="No sweeps for an index"
+      why="An index has no buy or sell side to sweep."
+    />
   )
 }
