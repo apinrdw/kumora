@@ -53,6 +53,7 @@ import { useHeatmap } from "./use-heatmap"
 import { useRememberedTopN } from "./use-chart-settings"
 import { useStockCodeList } from "./use-stock-code-list"
 import { useWatchlist } from "./use-watchlist"
+import { makeWatchedBooksStore } from "./watched-books-store"
 
 // The selected code in depth for one day shown, as Market Live Waves and
 // Market Ocean both show it: its stores, the page's one viewer socket's
@@ -193,10 +194,13 @@ export function useSelectedCodeDay({
   // rows fill once the page hydrates and the viewer socket's snapshot arrives.
   // Every code's book readings: a snapshot carries them all, whichever code
   // it selected, so one store serves every code picked. The live page's
-  // standout sweeps, every code's, likewise (`useAllCodes`).
-  const [{ dayStates, readings }] = useState(() => ({
+  // standout sweeps, every code's, likewise (`useAllCodes`). The watched
+  // codes' best levels, which Market Ocean's watchlist books read (spec
+  // apinrdw/kumora#908); Live Waves' watchlist shows none.
+  const [{ dayStates, readings, watchedBooks }] = useState(() => ({
     dayStates: clientRuntime.runSync(makeDayStateStore()),
     readings: Effect.runSync(makeBookReadingsStore),
+    watchedBooks: Effect.runSync(makeWatchedBooksStore),
   }))
   const { store: standouts, tab: allCodes } = useAllCodes({
     day,
@@ -233,6 +237,7 @@ export function useSelectedCodeDay({
       heatmap.apply(message)
       dayStates.apply(message)
       readings.apply(message)
+      watchedBooks.apply(message)
       bookEvents.apply(message)
       standouts.apply(message)
       clientRuntime.runFork(player.hear(message))
@@ -244,6 +249,7 @@ export function useSelectedCodeDay({
       heatmap,
       dayStates,
       readings,
+      watchedBooks,
       bookEvents,
       standouts,
       player,
@@ -255,7 +261,15 @@ export function useSelectedCodeDay({
     selected,
     select,
     codes,
-    stores: { candles, book, heatmap, dayStates, readings, bookEvents },
+    stores: {
+      candles,
+      book,
+      heatmap,
+      dayStates,
+      readings,
+      watchedBooks,
+      bookEvents,
+    },
     flow,
     pair,
     allCodes,

@@ -6,7 +6,7 @@ import { BookReadings } from "./book-readings.ts"
 import { StockCode } from "./codes.ts"
 import { IndicativePrice, MarketConditions } from "./market-conditions.ts"
 import { DayState } from "./day-state.ts"
-import { IndexHasNoBook, OrderBook } from "./order-book.ts"
+import { IndexHasNoBook, OrderBook, WatchedBook } from "./order-book.ts"
 import { ScannerFigures } from "./scanner-figures.ts"
 import type { WibDate } from "./schedule.ts"
 
@@ -37,7 +37,9 @@ const acceptedIngestVersions: ReadonlyArray<unknown> = [
 // 9: snapshots and deltas carry order flow events (spec apinrdw/kumora#605).
 // 10: deltas carry standout sweeps (spec apinrdw/kumora#705).
 // 11: snapshots carry the day's standout sweeps (spec apinrdw/kumora#705).
-export const ViewerProtocolVersion = 11
+// 12: snapshots and deltas carry watched codes' best 5 levels (spec
+// apinrdw/kumora#908).
+export const ViewerProtocolVersion = 12
 
 // Decision: 4403 refuses the token, 4426 a protocol; both stop ingest retries
 // (packages/relay/docs/adr/0003-ingest-socket-closes-4403-and-4426-stop-retries.md)
@@ -481,6 +483,9 @@ const Snapshot = Schema.TaggedStruct("Snapshot", {
   // none yet. Absent when none has.
   dayStates: Schema.optionalKey(Schema.Array(DayState)),
   orderBook: Schema.optionalKey(Schema.Union([OrderBook, IndexHasNoBook])),
+  // The Select's watchlist codes' that have a book, the selected code only
+  // when it is in the watchlist. Absent when none has.
+  watchedBooks: Schema.optionalKey(Schema.Array(WatchedBook)),
   conditions: MarketConditions,
   // The selected and watchlist codes' that have one, so the watchlist shows
   // them during an auction. Absent when none has.
@@ -545,6 +550,10 @@ const Delta = Schema.TaggedStruct("Delta", {
   // viewer selected, each whole: the page reads only its selected code's.
   // Absent when none changed.
   orderBooks: Schema.optionalKey(Schema.Array(OrderBook)),
+  // Every served book that changed in its best 5 levels or previous close
+  // since the last delta, of a code some viewer selected or watches, whatever
+  // each viewer watches. Absent when none changed.
+  watchedBooks: Schema.optionalKey(Schema.Array(WatchedBook)),
   // The readings of every code whose served book changed since the last
   // delta, whatever each viewer selected, taken only in Sessions 1 and 2.
   // Absent when none changed.
