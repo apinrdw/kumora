@@ -6,22 +6,17 @@ import { memo, useSyncExternalStore } from "react"
 
 import { Delta } from "@/components/k/delta"
 import { KIconButton } from "@/components/k/button"
-import { KStatusPill } from "@/components/k/status-pill"
 import { ImbalanceBar } from "@/components/market-live/book-readout"
 import type { BookReadingsStore } from "@/components/market-live/book-readings-store"
 import {
   useDayState,
-  useDayStateFallback,
   type DayStateStore,
 } from "@/components/market-live/day-state-store"
-import {
-  useAuctionIndicative,
-  useMergedStale,
-} from "@/components/market-live/market-conditions"
+import { useAuctionIndicative } from "@/components/market-live/market-conditions"
 import { priceTone } from "@/components/market-live/price-tone"
-import { StockCodePicker } from "@/components/market-live/stock-code-picker"
 import type { StockCodeList } from "@/components/market-live/use-stock-code-list"
 import type { WatchedBooksStore } from "@/components/market-live/watched-books-store"
+import { WatchlistFrame } from "@/components/market-live/watchlist"
 import { CHANGE_TONE, direction, plain, price } from "@/lib/format"
 
 // The levels a card shows a side, as the watched book carries them.
@@ -222,45 +217,20 @@ export function WatchlistBooks({
   onRemove: (code: StockCode) => void
   onSelect: (code: StockCode) => void
 }) {
-  const fallback = useDayStateFallback(dayStates)
-  // Both feeds down: the last figures stay, dimmed.
-  const stale = useMergedStale()
   const names =
     list._tag === "Ready"
       ? new Map(list.codes.map((listed) => [listed.code, listed.name]))
       : undefined
   return (
-    <section
-      aria-label="Watchlist"
-      data-stale={stale || undefined}
-      className="flex min-h-0 flex-1 flex-col gap-2"
+    <WatchlistFrame
+      codes={codes}
+      list={list}
+      store={dayStates}
+      onAdd={onAdd}
+      className="min-h-0 flex-1"
+      headerClassName="flex-wrap gap-x-3 gap-y-2"
     >
-      <header className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <h2 className="flex items-center gap-2 text-sm font-semibold">
-          Watchlist
-          {stale && <KStatusPill status="stale" />}
-        </h2>
-        {fallback && (
-          <span
-            className="text-warning ring-warning/40 rounded-xs px-1 text-[11px] ring-1"
-            title="Stockbit's live prices are lost: figures from Ajaib and the merged tape."
-          >
-            Ajaib
-          </span>
-        )}
-        <StockCodePicker
-          list={list}
-          label="Add code…"
-          placeholder="Add code…"
-          onPick={onAdd}
-          className="ml-auto w-full max-w-[180px]"
-        />
-      </header>
-      {codes.length === 0 ? (
-        <p className="py-4 text-center text-[13px] text-muted-foreground">
-          No codes yet. Add one above.
-        </p>
-      ) : (
+      {(stale) => (
         <div
           className={cn(
             "grid min-h-0 grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] content-start gap-2 overflow-y-auto",
@@ -281,6 +251,6 @@ export function WatchlistBooks({
           ))}
         </div>
       )}
-    </section>
+    </WatchlistFrame>
   )
 }
