@@ -35,13 +35,20 @@ const withFigures = (
       const parsed = JSON.parse(message) as {
         _tag: string
         at: number
+        selected: string
         scannerFigures?: Array<[string, ...Array<number | null>]>
         bookEvents?: Array<WireEvent>
+        selectedBookEvents?: Array<WireEvent>
       }
       if (parsed._tag === "Snapshot") {
-        parsed.bookEvents = [
-          ...(parsed.bookEvents ?? []),
-          ...events(parsed.at),
+        const made = events(parsed.at)
+        parsed.bookEvents = [...(parsed.bookEvents ?? []), ...made].sort(
+          (a, b) => a.at - b.at
+        )
+        // The selected code's, as its book readout lists them.
+        parsed.selectedBookEvents = [
+          ...(parsed.selectedBookEvents ?? []),
+          ...made.filter((event) => event.code === parsed.selected),
         ].sort((a, b) => a.at - b.at)
         const rows = (parsed.scannerFigures ?? []).filter(
           ([code]) => !codes.includes(code)
@@ -126,5 +133,47 @@ test("the halves rank the scanner's codes, and a row's click selects its code fo
   // Back returns to the code before.
   await page.goBack()
   await chartShows(page, "BBCA")
+  relay.close()
+})
+
+// An eaten offer at 1,000 on `code`, `ago` ms before `sentAt`.
+const eaten = (code: string, sentAt: number, ago: number): WireEvent => ({
+  kind: "eaten",
+  code,
+  at: sentAt - ago,
+  side: "offer",
+  price: 1000,
+  lots: 500,
+  orders: 3,
+  share: 0.9,
+})
+
+test("an event's click selects its code and the book readout's list lands on it", async ({
+  page,
+}) => {
+  const code = freshCode("OE")
+  const relay = await openIngest()
+  await relay.sendStockbit(book(code, 300, 100))
+  // One event, 5 s before the first snapshot: each later snapshot lists the
+  // same.
+  let first: number | undefined
+  await withFigures(page, [code], (sentAt) => [
+    eaten(code, (first ??= sentAt), 5_000),
+  ])
+  await page.goto(`${DASHBOARD}${PAGE}?code=BBCA`)
+  await search(page, "OE")
+  const item = sonar(page)
+    .getByRole("region", { name: "Events" })
+    .getByRole("button", { name: new RegExp(code) })
+  await expect(item).toContainText("Eaten")
+  await item.click()
+  await expect(page).toHaveURL(new RegExp(`[?&]code=${code}&event=`))
+  await chartShows(page, code)
+  const picked = page
+    .getByRole("region", { name: "Book readout" })
+    .getByRole("region", { name: "Events" })
+    .getByRole("button", { name: /Eaten/ })
+  await expect(picked).toHaveAttribute("aria-pressed", "true")
+  await expect(picked).toBeInViewport()
   relay.close()
 })
