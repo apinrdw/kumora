@@ -89,13 +89,17 @@ function TugBar({ imbalance, half }: { imbalance: number; half: Half }) {
 }
 
 // The row's last event of the last 5 minutes, book or order flow: its
-// mark, and from 640 px its minute; its name and detail on hover.
+// mark, and its minute where the row gives it room (from 640 px on the
+// Sonar, from the half's 34rem when it selects); its name and detail on
+// hover.
 function LastEvent({
   events,
   now,
+  selects,
 }: {
   events: CodeEvents | undefined
   now: number
+  selects: boolean
 }) {
   const event = events?.last
   const recent =
@@ -105,8 +109,13 @@ function LastEvent({
     <span aria-label="Last event" className="text-right whitespace-nowrap">
       {recent && (
         <>
-          <EventChip event={event} />
-          <span className="ml-1 hidden text-[10px] text-muted-foreground sm:inline">
+          <EventChip event={event} inPane={selects} />
+          <span
+            className={cn(
+              "ml-1 hidden text-[10px] text-muted-foreground",
+              selects ? "@[34rem]:inline" : "sm:inline"
+            )}
+          >
             {Effect.runSync(wibClock(DateTime.toEpochMillis(event.at)))}
           </span>
         </>
@@ -299,7 +308,7 @@ function RowCells({
       >
         {Effect.runSync(rankedFigure(readings, rankBy, marketNow, events))}
       </span>
-      <LastEvent events={events} now={marketNow} />
+      <LastEvent events={events} now={marketNow} selects={selects} />
     </>
   )
 }
