@@ -95,9 +95,10 @@ function MarketOceanPage() {
   const shown = Effect.runSync(shownDay(day, closed, today))
   return (
     code !== undefined && (
-      // Fresh stores and sockets for each day shown.
+      // Fresh stores and sockets for each feed: a day shown live, at
+      // today's close or recorded.
       <MarketOceanDay
-        key={shown.shown ?? "live"}
+        key={shown.feed}
         selected={code}
         day={shown.shown}
         clock={{ today, clockOffset }}

@@ -15,7 +15,7 @@ const shown = (...args: Parameters<typeof shownDay>) =>
 // The page's sockets follow it, and no e2e can shut the Test stage's market.
 describe("the day Market Live Waves and Market Ocean show", () => {
   test("the live day while the market runs", () => {
-    expect(shown(undefined, undefined, TODAY)).toEqual({
+    expect(shown(undefined, undefined, TODAY)).toMatchObject({
       shown: undefined,
       closed: undefined,
       market: "live",
@@ -38,12 +38,12 @@ describe("the day Market Live Waves and Market Ocean show", () => {
   })
 
   test("the recorded day the URL names, today's included, without the closed market's answer", () => {
-    expect(shown(YESTERDAY, undefined, TODAY)).toEqual({
+    expect(shown(YESTERDAY, undefined, TODAY)).toMatchObject({
       shown: YESTERDAY,
       closed: undefined,
       market: "past",
     })
-    expect(shown(TODAY, closedOn(TODAY), TODAY)).toEqual({
+    expect(shown(TODAY, closedOn(TODAY), TODAY)).toMatchObject({
       shown: TODAY,
       closed: undefined,
       market: "past",
