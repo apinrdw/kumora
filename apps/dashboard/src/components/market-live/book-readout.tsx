@@ -360,7 +360,9 @@ export function BookReadout({
       aria-label="Book readout"
       className="@container/readout flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-card p-2.5"
     >
-      <header className="flex items-center gap-2">
+      {/* Wraps the note under the code in Market Ocean's 217 px column at
+          2560 px; Live Waves' readout is wide enough for one line. */}
+      <header className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
         <h2 className="text-sm font-semibold">Book readout</h2>
         <span className="text-sm font-bold">{code}</span>
         <span className="ml-auto text-[11px] text-muted-foreground">

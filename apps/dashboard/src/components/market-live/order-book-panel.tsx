@@ -235,7 +235,9 @@ export function OrderBookPanel({
         stale && "border-warning rounded-md border p-2"
       )}
     >
-      <header className="flex items-center gap-2">
+      {/* Wraps the feed or frame tag under the code in Market Ocean's 217 px
+          column at 2560 px; Live Waves' book is wide enough for one line. */}
+      <header className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
         <h2 className="text-sm font-semibold">Order book</h2>
         <span className="text-sm font-bold">{store.code}</span>
         {stale && book?._tag === "OrderBook" && <StaleSince at={book.at} />}
