@@ -68,7 +68,7 @@ const StandoutRow = memo(function StandoutRow({
         <span>
           {Effect.runSync(tapeTime(DateTime.toEpochMillis(sweep.time)))}
         </span>
-        <span className="font-semibold">{row.code}</span>
+        <span className="truncate font-semibold">{row.code}</span>
         <span className={side.tone}>{side.label}</span>
         <span className="truncate">
           {Effect.runSync(lots(sweep.lots))} @{" "}
