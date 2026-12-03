@@ -315,10 +315,18 @@ test("a recorded day replays the charts, the book and the tape at the cursor on 
   )
   // The map and the Sonar show today only, and have no feed of it on a
   // recorded day.
-  for (const pane of ["Market map", "Order Book Sonar"])
+  for (const [tab, pane] of [
+    ["Map", "Market map"],
+    ["Sonar", "Order Book Sonar"],
+  ] as const) {
+    await page
+      .getByRole("tablist", { name: "Market panes" })
+      .getByRole("tab", { name: tab })
+      .click()
     await expect(
       page.getByRole("region", { name: pane, exact: true })
     ).toContainText("Live day only")
+  }
   // A recorded day opens no viewer socket.
   expect(socket.most()).toBe(0)
 })

@@ -243,6 +243,8 @@ test("with the Order Book Sonar open in another tab, a book alert is told once",
     Object.assign(window, { Notification: Recorded })
   })
   const ocean = await context.newPage()
+  // Wide enough for every pane at once, as the other tests here.
+  await ocean.setViewportSize({ width: 5120, height: 1440 })
   const oceanFeed = await pulledFeed(ocean)
   await ocean.goto(`${DASHBOARD}${PAGE}?code=BBCA`)
   await expect(sonar(ocean)).toHaveAttribute("data-feed", "live")

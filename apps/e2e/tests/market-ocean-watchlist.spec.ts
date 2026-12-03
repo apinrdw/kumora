@@ -151,6 +151,8 @@ test("the header picker adds a card and sends it in the next Select, × removes 
     .poll(() => socket.last()?.watchlist)
     .toEqual(expect.arrayContaining(["BREN", "AMAG"]))
 
+  // Escape closes the list, which may lie over the cards in a narrow column.
+  await add.press("Escape")
   await watchlist.getByRole("button", { name: "Remove BREN" }).click()
   await expect(cards).toHaveCount(1)
   await expect.poll(() => socket.last()?.watchlist).not.toContain("BREN")
