@@ -114,6 +114,15 @@ test("the halves rank the scanner's codes, and a row's click selects its code fo
   // As the Order Book Sonar ranks them: by imbalance, high to low.
   await expect.poll(() => codesOf(page, "Bid-heavy")).toEqual([strong, weak])
   await expect.poll(() => codesOf(page, "Offer-heavy")).toEqual([offer])
+  // Side by side in the map's column, which is far narrower than the window.
+  const [bid, ask, pane] = await Promise.all([
+    half(page, "Bid-heavy").boundingBox(),
+    half(page, "Offer-heavy").boundingBox(),
+    page.locator('[data-area="sonar"]').boundingBox(),
+  ])
+  expect(pane!.width).toBeLessThan(1440)
+  expect(ask!.x).toBeGreaterThan(bid!.x + bid!.width - 1)
+  expect(ask!.y).toBeCloseTo(bid!.y, 0)
   const row = half(page, "Bid-heavy").locator(`[data-code="${weak}"]`)
   const pick = row.getByRole("button").first()
   await expect(pick).toHaveAttribute("aria-pressed", "false")
