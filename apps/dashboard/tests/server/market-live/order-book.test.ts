@@ -758,6 +758,31 @@ describe("watched books", () => {
       })
   )
 
+  it.effect(
+    "a book back at the levels last sent goes out again when a snapshot since handed another viewer other levels",
+    () =>
+      Effect.gen(function* () {
+        const { stockbit, viewer } = yield* tradingDay()
+        yield* viewer("ASII", ["BBCA"])
+        yield* stockbit(BBCA_SIDES)
+        yield* TestClock.adjust("1 second")
+        yield* stockbit([NEWER_BID])
+        const late = yield* viewer("ASII", ["BBCA"])
+        const [snapshot] = yield* received(late)
+        assert(snapshot?._tag === "Snapshot")
+        assert.strictEqual(snapshot.watchedBooks?.[0]?.bids[0]?.price, 5030)
+        // The book returns to the levels the last delta sent.
+        yield* stockbit([
+          orderBookFrame("BBCA", bbca.bid, "2026-11-09T14:20:28.000+07:00"),
+        ])
+        yield* TestClock.adjust("1 second")
+        assert.deepStrictEqual(
+          deltaWatched(yield* received(late), "BBCA").at(-1)?.bids,
+          BBCA_BEST_5.bids
+        )
+      })
+  )
+
   it.effect("while Stockbit is stale, a watched code's book is Ajaib's", () =>
     Effect.gen(function* () {
       const { stockbit, ajaib, viewer } = yield* tradingDay()
