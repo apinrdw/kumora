@@ -142,8 +142,9 @@ test("the header picker adds a watched book and sends it in the next Select, × 
   }
   const books = watchlist.locator("article[data-code]")
   await expect(books).toHaveCount(2)
-  await expect(books.nth(0)).toHaveAttribute("data-code", "BREN")
-  await expect(books.nth(1)).toHaveAttribute("data-code", "AMAG")
+  // In code order, though BREN was added first.
+  await expect(books.nth(0)).toHaveAttribute("data-code", "AMAG")
+  await expect(books.nth(1)).toHaveAttribute("data-code", "BREN")
   await expect
     .poll(() => socket.last()?.watchlist)
     .toEqual(expect.arrayContaining(["BREN", "AMAG"]))
