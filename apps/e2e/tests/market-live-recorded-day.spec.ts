@@ -10,17 +10,14 @@ import {
   BrokerCode,
   BrokerCodesProtocolVersion,
   TradeNumber,
-  type StockCode,
   WibDate,
-  decodeRecordedCandles,
   encodeBrokerCodesBatch,
-  recordedDayPath,
 } from "@workspace/relay"
-import type { Page } from "@playwright/test"
 import { Effect } from "effect"
 
 import { DASHBOARD, MEMBER } from "../support/accounts"
 import { cursorPlace, volumeInk } from "../support/chart"
+import { untilRecorded } from "../support/recorded-day"
 import {
   MERGE_WINDOW,
   marketNow,
@@ -42,32 +39,6 @@ const PAGE = "/market-live"
 const WATCHLIST_KEY = "kumora:market-live:watchlist"
 
 test.use({ storageState: MEMBER.storageState })
-
-// Waits until `day`'s recorded candles of `code` hold `volume` lots: the
-// relay's close flushed its trades.
-const untilRecorded = (
-  page: Page,
-  day: WibDate,
-  code: StockCode,
-  volume: number
-) => {
-  const candlesUrl = `${DASHBOARD}${Effect.runSync(
-    recordedDayPath(day, { _tag: "Candles", code })
-  )}`
-  return expect
-    .poll(
-      async () => {
-        const answer = await page.request.get(candlesUrl)
-        if (answer.status() !== 200) return 0
-        const { candles } = await Effect.runPromise(
-          decodeRecordedCandles(await answer.text())
-        )
-        return candles.reduce((sum, candle) => sum + candle.volume, 0)
-      },
-      { timeout: 15_000, intervals: [500] }
-    )
-    .toBe(volume)
-}
 
 test("the day strip opens a recorded day at its close, it replays, and Today · live returns", async ({
   page,
