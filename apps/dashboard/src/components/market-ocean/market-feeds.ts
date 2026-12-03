@@ -13,19 +13,21 @@ import { useViewerSocket } from "@/components/market-live/use-viewer-socket"
 import { useRadarListener } from "@/components/order-book-radar/use-radar-feed"
 
 /**
- * The feeds that only listen, for the map and the Sonar: `hear` hands each
- * viewer message to every one. On the live day the page's socket calls it;
- * at today's close a listening socket selecting IHSG and watching `watched`
- * does, telling `onNewVersion` of a newer protocol, and feeds
- * `watchlistStores` too, the page's stores the watchlist cards read, which
- * the page's socket feeds on the live day; on a past day nothing opens.
+ * The feeds that only listen, for the map and the Sonar, and `tape`, the
+ * handlers of the socket that feeds them: on the live day the page's socket
+ * hands each viewer message to `page.apply` and every feed; at today's close
+ * a listening socket selecting IHSG and watching `watched` feeds them and
+ * `watchlistStores`, the page's stores the watched books read, which the
+ * page's socket feeds on the live day; on a past day nothing opens. A newer
+ * protocol on either socket outdates every feed and tells `page.outdated`, so
+ * no pane reads Live over a socket that closed for good.
  */
 export function useMarketFeeds({
   market,
   clock,
   watched,
   watchlistStores,
-  onNewVersion,
+  page,
 }: {
   market: MarketDay
   clock: MarketClock
@@ -33,21 +35,37 @@ export function useMarketFeeds({
   watchlistStores: ReadonlyArray<{
     readonly apply: (message: ViewerDown) => void
   }>
-  onNewVersion: () => void
+  page: {
+    readonly apply: (message: ViewerDown) => void
+    readonly outdated: () => void
+  }
 }) {
   const bubbles = useMarketFlowListener(clock)
   // The Sonar's own readings store, so the page's readout isn't told of
   // each message twice. It never tells the book alerts: the live tape does.
   const [readings] = useState(() => Effect.runSync(makeBookReadingsStore))
   const radar = useRadarListener(readings)
-  const hearBubbles = bubbles.hear
-  const hearRadar = radar.hear
+  const { hear: hearBubbles, outdated: bubblesOutdated } = bubbles
+  const { hear: hearRadar, outdated: radarOutdated } = radar
+  const { apply: applyPage, outdated: pageOutdated } = page
   const hear = useCallback(
     (message: ViewerDown) => {
       hearBubbles(message)
       hearRadar(message)
     },
     [hearBubbles, hearRadar]
+  )
+  const outdated = useCallback(() => {
+    bubblesOutdated()
+    radarOutdated()
+    pageOutdated()
+  }, [bubblesOutdated, radarOutdated, pageOutdated])
+  const apply = useCallback(
+    (message: ViewerDown) => {
+      applyPage(message)
+      hear(message)
+    },
+    [applyPage, hear]
   )
   const hearAtClose = useCallback(
     (message: ViewerDown) => {
@@ -65,8 +83,9 @@ export function useMarketFeeds({
   useViewerSocket(
     selection,
     hearAtClose,
-    onNewVersion,
+    outdated,
     `${clock.today} ${clock.clockOffset}`
   )
-  return { bubbles, radar, hear }
+  const tape = useMemo(() => ({ apply, outdated }), [apply, outdated])
+  return { bubbles, radar, tape }
 }

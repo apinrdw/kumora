@@ -1,6 +1,6 @@
 import { createFileRoute, useRouter } from "@tanstack/react-router"
 import { clientRuntime, type StockCode } from "@workspace/client"
-import { IHSG, type ViewerDown, type WibDate } from "@workspace/relay"
+import { IHSG, type WibDate } from "@workspace/relay"
 import { loadServerFn, runLoader } from "@workspace/server/loader"
 import { Effect } from "effect"
 import { useCallback, useEffect, useMemo } from "react"
@@ -147,8 +147,8 @@ function useOceanHref() {
 /**
  * The market panes on `market`'s day: the strip's market figures, the map
  * and the Order Book Sonar, over feeds that only listen (market-feeds.ts). `tapeView` is `view`
- * with its viewer messages handed to those feeds too, for the live tape,
- * whose socket is the page's one on the live day.
+ * with its viewer messages and a newer protocol handed to those feeds too,
+ * for the live tape, whose socket is the page's one on the live day.
  */
 function useMarketPanes(
   view: SelectedCodeDay,
@@ -166,17 +166,8 @@ function useMarketPanes(
     clock,
     watched: view.watched,
     watchlistStores,
-    onNewVersion: view.newVersion.outdated,
+    page: { apply: view.apply, outdated: view.newVersion.outdated },
   })
-  const { apply } = view
-  const hearMarket = feeds.hear
-  const applyAll = useCallback(
-    (message: ViewerDown) => {
-      apply(message)
-      hearMarket(message)
-    },
-    [apply, hearMarket]
-  )
   const { view: mapView, change: changeMap } = useBubbleView(
     Route.useSearch(),
     Route.useNavigate()
@@ -185,7 +176,11 @@ function useMarketPanes(
   const hrefOf = useOceanHref()
   const { bubbles } = feeds
   const { clockOffset } = clock
-  const tapeView = { ...view, apply: applyAll }
+  const tapeView = {
+    ...view,
+    apply: feeds.tape.apply,
+    newVersion: { ...view.newVersion, outdated: feeds.tape.outdated },
+  }
   if (market === "past")
     return {
       tapeView,

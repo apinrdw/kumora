@@ -99,10 +99,10 @@ const mount = async (market: MarketDay) => {
       clock: { today: TODAY, clockOffset: 0 },
       watched: NO_CODES,
       watchlistStores,
-      onNewVersion: () => undefined,
+      page: { apply: () => undefined, outdated: () => undefined },
     })
     held.bbca = () => feeds.radar.readings.readingsOf(BBCA)
-    held.hear = feeds.hear
+    held.hear = feeds.tape.apply
     return null
   }
   const root = createRoot(document.createElement("div"))
@@ -197,12 +197,13 @@ test("a 4426 close of the page's socket after a snapshot stops the map's and the
     container.querySelector(`[data-pane="${pane}"]`)?.textContent ?? ""
   Queue.offerUnsafe(socket, snapshot())
   await settle()
-  expect([pill("map"), pill("sonar")]).toEqual(["Live", "Live"])
+  expect(pill("map")).toMatch(/^LIVE/)
+  expect(pill("sonar")).toMatch(/^LIVE/)
   Queue.failCauseUnsafe(socket, Cause.fail(new Client.NewVersion()))
   await settle()
   expect(alerted.reload).toBe(true)
-  expect(pill("map")).not.toContain("Live")
-  expect(pill("sonar")).not.toContain("Live")
+  expect(pill("map")).toMatch(/^STALE/)
+  expect(pill("sonar")).toMatch(/^STALE/)
   await act<void>(() => root.unmount())
   container.remove()
   act(() => Effect.runSync(resetConditions))
