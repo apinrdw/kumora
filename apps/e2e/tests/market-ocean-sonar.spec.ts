@@ -165,6 +165,52 @@ test.describe("on a phone", () => {
     await expect(picked).toBeInViewport()
     relay.close()
   })
+
+  test("an event's link made on a wider screen, with its pane, opens the Book tab landed on the event", async ({
+    page,
+  }) => {
+    const code = freshCode("OL")
+    const relay = await openIngest()
+    await relay.sendStockbit(bookOf(code, 300, 100))
+    let first: number | undefined
+    await withFigures(page, [code], (sentAt) => [
+      eaten(code, (first ??= sentAt), 5_000),
+    ])
+    // The link, from an event's click at the file's 5120 px: it keeps the
+    // pane the reader had, the Sonar.
+    await page.goto(`${DASHBOARD}${PAGE}?code=BBCA&pane=sonar`)
+    await search(page, "OL")
+    await sonar(page)
+      .getByRole("region", { name: "Events" })
+      .getByRole("button", { name: new RegExp(code) })
+      .click()
+    await expect(page).toHaveURL(new RegExp(`[?&]code=${code}&.*event=`))
+    const link = new URL(page.url())
+    expect(link.searchParams.get("pane")).toBe("sonar")
+
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto(link.href)
+    const tabs = page.getByRole("tablist", { name: "Panes", exact: true })
+    await expect(tabs.getByRole("tab", { name: "Book" })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    )
+    const picked = page
+      .getByRole("region", { name: "Book readout" })
+      .getByRole("region", { name: "Events" })
+      .getByRole("button", { name: /Eaten/ })
+    await expect(picked).toHaveAttribute("aria-pressed", "true")
+    await expect(picked).toBeInViewport()
+
+    // Another tab leaves the event's Book tab.
+    await tabs.getByRole("tab", { name: "Sonar" }).click()
+    await expect(tabs.getByRole("tab", { name: "Sonar" })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    )
+    await expect(sonar(page)).toBeVisible()
+    relay.close()
+  })
 })
 
 // The page's socket, through Playwright: `send` hands the open one a delta
