@@ -15,13 +15,17 @@ const LADDER_LEVELS = 10
 
 const PROVENANCE = { Stockbit: "Stockbit", Ajaib: "Ajaib (fallback)" } as const
 
+// A level's price against the previous close: up green, down red, and
+// yellow at it, as IDX broker apps colour a book; neutral with no close.
 const priceTone = (price: number, previousClose: number | undefined) =>
   Effect.sync(() =>
-    previousClose === undefined || price === previousClose
+    previousClose === undefined
       ? "text-neutral"
-      : price > previousClose
-        ? "text-up"
-        : "text-down"
+      : price === previousClose
+        ? "text-warning"
+        : price > previousClose
+          ? "text-up"
+          : "text-down"
   )
 
 // A lot figure with its bar behind it, scaled to the largest level shown:

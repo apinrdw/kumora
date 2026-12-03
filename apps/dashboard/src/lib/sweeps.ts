@@ -19,7 +19,7 @@ import { lots as lotsText, plain, tapeTime } from "./format"
 import { BIG_TRADE_IDR } from "./tape"
 
 // The top-N presets, All first; the slider steps by 5 between them.
-export const TOP_N_PRESETS = [100, 50, 25, 10, 1] as const
+export const TOP_N_PRESETS = [100, 50, 25, 10, 5, 1] as const
 export const TOP_N_DEFAULT = 25
 
 // The lot count a sweep needs to show, and each side's cut it came from;
