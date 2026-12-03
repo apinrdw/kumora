@@ -7,9 +7,10 @@
 // page's socket goes through Playwright, which writes each snapshot's
 // scanner figures for this spec's codes, as order-book-radar.spec.ts does.
 // Search keeps each test to its own prefix.
-import type { Page } from "@playwright/test"
+import type { Page, WebSocketRoute } from "@playwright/test"
 
 import { DASHBOARD, MEMBER } from "../support/accounts"
+import { marketNow } from "../support/clock"
 import { freshCode, openIngest } from "../support/ingest"
 import { stockbitOrderBookFrame } from "../support/stockbit"
 import { expect, test } from "../support/test"
@@ -176,4 +177,107 @@ test("an event's click selects its code and the book readout's list lands on it"
   await expect(picked).toHaveAttribute("aria-pressed", "true")
   await expect(picked).toBeInViewport()
   relay.close()
+})
+
+// The page's socket, through Playwright: `send` hands the open one a delta
+// of a wall of 10 K lots at 9,000 pulled from `code`'s bid now.
+const pulledFeed = async (page: Page) => {
+  let open: WebSocketRoute | undefined
+  await page.routeWebSocket(/\/market-live\/live$/, (socket) => {
+    open = socket
+    socket.connectToServer()
+  })
+  return {
+    open: () => open !== undefined,
+    send: (code: string, at: number) =>
+      open?.send(
+        JSON.stringify({
+          _tag: "Delta",
+          at,
+          tape: [],
+          candles: [],
+          bookEvents: [
+            {
+              kind: "pulled",
+              code,
+              at,
+              side: "bid",
+              price: 9_000,
+              lots: 10_000,
+              orders: 3,
+              ticks: 4,
+              approached: false,
+            },
+          ],
+        })
+      ),
+  }
+}
+
+test("with the Order Book Sonar open in another tab, a book alert is told once", async ({
+  context,
+}) => {
+  const code = freshCode("OA")
+  // A notification, from a tab in the background, is kept to count.
+  await context.addInitScript(() => {
+    const shown: Array<string> = []
+    Object.assign(window, { shownNotifications: shown })
+    class Recorded extends EventTarget {
+      static permission = "granted"
+      static requestPermission = () => Promise.resolve("granted")
+      constructor(title: string) {
+        super()
+        shown.push(title)
+      }
+      close() {}
+    }
+    Object.assign(window, { Notification: Recorded })
+  })
+  const ocean = await context.newPage()
+  const oceanFeed = await pulledFeed(ocean)
+  await ocean.goto(`${DASHBOARD}${PAGE}?code=BBCA`)
+  await expect(sonar(ocean)).toHaveAttribute("data-feed", "live")
+  await ocean.getByRole("button", { name: "Alert rules" }).click()
+  const sheet = ocean.getByRole("dialog", { name: "Alert rules" })
+  const rule = sheet.getByRole("region", { name: "New rule" })
+  await rule.getByRole("button", { name: "Wall pulled" }).click()
+  await rule.getByRole("radio", { name: "Named codes" }).click()
+  await rule.getByLabel("Codes").fill(code)
+  await rule.getByRole("button", { name: "Save rule" }).click()
+  await expect(sheet.getByRole("list", { name: "Rules" })).toContainText(
+    "Wall pulled ·"
+  )
+  await ocean.keyboard.press("Escape")
+  const radar = await context.newPage()
+  const radarFeed = await pulledFeed(radar)
+  await radar.goto(`${DASHBOARD}/order-book-radar`)
+  await expect(radar.locator("[data-feed]")).toHaveAttribute(
+    "data-feed",
+    "live"
+  )
+  // The one event, down both pages' sockets.
+  const at = marketNow()
+  oceanFeed.send(code, at)
+  radarFeed.send(code, at)
+  const told = async () => {
+    let count = 0
+    for (const page of [ocean, radar]) {
+      count += await page
+        .locator("[data-sonner-toast]")
+        .filter({ hasText: `${code} · Wall pulled on the bid` })
+        .count()
+      count += await page.evaluate(
+        (title) =>
+          (
+            window as unknown as { shownNotifications: Array<string> }
+          ).shownNotifications.filter((shown) => shown === title).length,
+        `${code} · Wall pulled on the bid`
+      )
+    }
+    return count
+  }
+  await expect.poll(told).toBe(1)
+  // And no second one follows.
+  await ocean.waitForTimeout(1_000)
+  expect(await told()).toBe(1)
 })
