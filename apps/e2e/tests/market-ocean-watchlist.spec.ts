@@ -176,3 +176,33 @@ test("the header picker adds a card and sends it in the next Select, × removes 
     })
   ).toBeVisible()
 })
+
+test("at 5120 px the cards flow side by side, about 330 px each, and wrap at the pane's edge", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 5120, height: 1440 })
+  const codes = ["BBCA", "BBRI", "BMRI", "TLKM", "ASII", "BREN", "AMAG"]
+  await page.addInitScript(
+    ([key, seeded]) => window.localStorage.setItem(key, JSON.stringify(seeded)),
+    [WATCHLIST_KEY, codes] as const
+  )
+  await open(page)
+  const cards = page
+    .getByRole("region", { name: "Watchlist" })
+    .locator("article[data-code]")
+  await expect(cards).toHaveCount(codes.length)
+  const pane = (await page.locator('[data-area="wbooks"]').boundingBox())!
+  const boxes = await Promise.all(
+    codes.map(async (_, index) => (await cards.nth(index).boundingBox())!)
+  )
+  const perRow = boxes.filter((box) => box.y === boxes[0]!.y).length
+  // As many as fit: one more would not.
+  expect(perRow).toBeGreaterThan(1)
+  expect(perRow).toBe(
+    Math.min(codes.length, Math.floor((pane.width + 8) / (320 + 8)))
+  )
+  for (const box of boxes) {
+    expect(box.width).toBeGreaterThanOrEqual(320)
+    expect(box.x + box.width).toBeLessThanOrEqual(pane.x + pane.width + 1)
+  }
+})
