@@ -835,7 +835,7 @@ describe("radii and labels", () => {
         const area = (size: number) => Math.PI * (k * Math.sqrt(size)) ** 2
         expect((area(400) + area(100)) / (1000 * 500)).toBeCloseTo(0.34)
         expect(k * Math.sqrt(400)).toBeCloseTo(2 * k * Math.sqrt(100))
-        expect(minRadius).toBe(7)
+        expect(minRadius).toBe(13)
         expect(
           (yield* bubbleScale(
             Array.from({ length: 301 }, () => 1),
@@ -866,32 +866,35 @@ describe("radii and labels", () => {
   // A code's width at a 1 px font, about four capitals in the map's bold.
   const FOUR_CAPITALS = 2.6
 
-  it.effect("writes the code of every bubble from the map's 7 px floor", () =>
+  it.effect("writes the code of every bubble from the map's 13 px floor", () =>
     Effect.gen(function* () {
-      expect(yield* codeFontSize(7, FOUR_CAPITALS)).toBeDefined()
-      expect(yield* codeFontSize(9, FOUR_CAPITALS)).toBeDefined()
+      expect(yield* codeFontSize(13, FOUR_CAPITALS)).toBeDefined()
       // Only All's 4 px floor, over 300 codes, leaves a bubble unwritten.
-      expect(yield* codeFontSize(6.9, FOUR_CAPITALS)).toBeUndefined()
+      expect(yield* codeFontSize(12.9, FOUR_CAPITALS)).toBeUndefined()
     })
   )
 
-  it.effect("shrinks a code to fit within its bubble", () =>
-    Effect.gen(function* () {
-      for (const radius of [7, 8, 9, 10, 11, 13, 16]) {
-        const size = (yield* codeFontSize(radius, FOUR_CAPITALS))!
-        expect(size * FOUR_CAPITALS).toBeLessThanOrEqual(2 * radius * 0.86)
-        expect(size).toBeGreaterThanOrEqual(4.5)
-      }
-      // A larger bubble keeps the size it had, a third of its radius.
-      expect(yield* codeFontSize(50, FOUR_CAPITALS)).toBe(18)
-      expect(yield* codeFontSize(120, FOUR_CAPITALS)).toBe(30)
-    })
+  it.effect(
+    "writes a code at a readable size that fits within its bubble",
+    () =>
+      Effect.gen(function* () {
+        // Four capitals at the floor read at 8 px, as on a larger bubble.
+        expect(yield* codeFontSize(13, FOUR_CAPITALS)).toBe(8)
+        for (const radius of [13, 14, 16, 20]) {
+          const size = (yield* codeFontSize(radius, FOUR_CAPITALS))!
+          expect(size * FOUR_CAPITALS).toBeLessThanOrEqual(2 * radius * 0.86)
+          expect(size).toBeGreaterThanOrEqual(7)
+        }
+        // A larger bubble keeps the size it had, a third of its radius.
+        expect(yield* codeFontSize(50, FOUR_CAPITALS)).toBe(18)
+        expect(yield* codeFontSize(120, FOUR_CAPITALS)).toBe(30)
+      })
   )
 
-  it.effect("writes no code too small to read", () =>
+  it.effect("writes no code smaller than 7 px", () =>
     Effect.gen(function* () {
-      // Six wide capitals in a 7 px bubble would need a font under 4.5 px.
-      expect(yield* codeFontSize(7, 4.2)).toBeUndefined()
+      // Six wide capitals at the floor would need a font under 7 px.
+      expect(yield* codeFontSize(13, 4.2)).toBeUndefined()
     })
   )
 
