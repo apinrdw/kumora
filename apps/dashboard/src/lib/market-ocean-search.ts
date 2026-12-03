@@ -12,7 +12,7 @@ import { parseMarketLiveSearch } from "@/lib/market-live-search"
 // Running trades.
 const PANES = ["allCodes", "tape"] as const
 const Pane = Schema.Literals(PANES)
-type Pane = typeof Pane.Type
+export type Pane = typeof Pane.Type
 
 export interface MarketOceanSearch {
   readonly code?: StockCode | undefined

@@ -44,9 +44,13 @@ type Entry = {
   readonly to?: NavigateOptions
 }
 
+// The pages whose own Go to code palette keeps Ctrl/⌘+K.
+const CODE_PALETTE_PAGES = new Set(["/market-live", "/market-ocean"])
+
 // The Shell's command palette: the viewer's pages, account actions and, once
 // something is typed, the stocks, loaded on the first open. Ctrl/⌘+K opens it
-// everywhere but Market Live Waves, whose own Go to code palette keeps that key.
+// everywhere but Market Live Waves and Market Ocean, whose own Go to code
+// palette keeps that key.
 export function CommandPalette({ viewer }: { viewer: Viewer }) {
   const [open, setOpen] = useState(false)
   const router = useRouter()
@@ -110,7 +114,9 @@ export function CommandPalette({ viewer }: { viewer: Viewer }) {
       }}
     >
       <DialogTrigger
-        shortcut={location.pathname === "/market-live" ? undefined : "mod+k"}
+        shortcut={
+          CODE_PALETTE_PAGES.has(location.pathname) ? undefined : "mod+k"
+        }
         className={cn(
           "text-secondary-text hover:bg-elevated inline-flex h-8 shrink-0 items-center gap-2 rounded-sm border border-border px-2 text-xs font-medium hover:text-foreground",
           kFocus

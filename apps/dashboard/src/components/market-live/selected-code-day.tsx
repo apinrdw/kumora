@@ -69,6 +69,51 @@ export function useLoaderRefresh(changesIn: number) {
   }, [router, changesIn])
 }
 
+// The day a page shows: the URL's recorded day; else, while the market is
+// shut, the latest trading day at its close; else none, the live day. The
+// closed market's answer holds for the live page only.
+export const shownDay = (
+  day: WibDate | undefined,
+  closed: ClosedMarket["closed"]
+) =>
+  day === undefined
+    ? { shown: closed?.day, closed }
+    : { shown: day, closed: undefined }
+
+interface CodeSearch {
+  readonly code?: StockCode | undefined
+  readonly event?: string | undefined
+}
+
+/**
+ * Changes to a page's search params through its `navigate`. `select` picks a
+ * code: it adds a history entry and leaves the event. `change(patch, true)`
+ * switches a view: it replaces the entry and keeps the scroll.
+ */
+export function useSearchChange<S extends CodeSearch>(
+  navigate: (options: {
+    search: (previous: S) => S
+    replace: boolean
+    resetScroll: boolean
+  }) => Promise<void>
+) {
+  const change = useCallback(
+    (patch: Partial<S>, view: boolean) =>
+      void navigate({
+        search: (previous) => ({ ...previous, ...patch }),
+        replace: view,
+        resetScroll: !view,
+      }),
+    [navigate]
+  )
+  const select = useCallback(
+    (code: StockCode) =>
+      change({ code, event: undefined } as Partial<S>, false),
+    [change]
+  )
+  return { change, select }
+}
+
 // One store per selected code; the Select for it brings a fresh snapshot.
 function useCodeStores(
   selected: StockCode,

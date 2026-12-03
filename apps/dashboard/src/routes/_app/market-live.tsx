@@ -1,7 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router"
 import { Effect } from "effect"
 import { loadServerFn, runLoader } from "@workspace/server/loader"
-import type { StockCode } from "@workspace/client"
 import type { WibDate } from "@workspace/relay"
 import { useCallback } from "react"
 
@@ -13,6 +12,8 @@ import {
   SelectedCodeReadout,
   SelectedCodeTape,
   useLoaderRefresh,
+  shownDay,
+  useSearchChange,
   useSelectedCodeDay,
 } from "@/components/market-live/selected-code-day"
 import { SpeakerToggle } from "@/components/market-live/speaker-toggle"
@@ -46,18 +47,16 @@ function MarketLivePage() {
   const { day } = Route.useSearch()
   const { closed, today, changesIn } = Route.useLoaderData()
   useLoaderRefresh(changesIn)
-  // The URL's recorded day; else, while the market is shut, the latest
-  // trading day at its close; else the live page.
-  const shown = day ?? closed?.day
+  const shown = shownDay(day, closed)
   return (
     <div className="flex flex-col gap-4">
       <DayStrip shown={day} closedDay={closed?.day} />
       {/* Fresh stores and sockets for each day shown. */}
       <MarketLiveDay
-        key={shown ?? "live"}
-        day={shown}
+        key={shown.shown ?? "live"}
+        day={shown.shown}
         today={today}
-        closed={day === undefined ? closed : undefined}
+        closed={shown.closed}
       />
     </div>
   )
@@ -69,19 +68,8 @@ function MarketLivePage() {
 // event; switching a view replaces it and keeps the scroll.
 function useMarketLiveSearch() {
   const { code: selected = DEFAULT_CODE, panel, big, event } = Route.useSearch()
-  const navigate = Route.useNavigate()
-  const change = useCallback(
-    (patch: MarketLiveSearch, view: boolean) =>
-      void navigate({
-        search: (previous: MarketLiveSearch) => ({ ...previous, ...patch }),
-        replace: view,
-        resetScroll: !view,
-      }),
-    [navigate]
-  )
-  const select = useCallback(
-    (code: StockCode) => change({ code, event: undefined }, false),
-    [change]
+  const { change, select } = useSearchChange<MarketLiveSearch>(
+    Route.useNavigate()
   )
   const pickPanel = useCallback(
     (next: Panel) => change({ panel: next }, true),
