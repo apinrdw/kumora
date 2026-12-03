@@ -24,9 +24,9 @@ import {
 import { untilRecorded } from "../support/recorded-day"
 import { BUY_FIRST_NOTE, recordNotes } from "../support/sweep-sound"
 import { expect, test } from "../support/test"
+import { WATCHLIST_KEY } from "../support/watchlist"
 
 const PAGE = "/market-ocean"
-const WATCHLIST_KEY = "kumora:market-live:watchlist"
 // The sweeps a side holds before it stands out or alerts, as `WARM_UP` in
 // apps/dashboard/src/server/market-live/sweep-alerts.ts.
 const WARM_UP = 100

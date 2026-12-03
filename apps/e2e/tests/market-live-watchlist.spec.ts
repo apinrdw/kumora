@@ -9,12 +9,9 @@ import { marketNow } from "../support/clock"
 import { freshCode, openIngest, storeRecordedCodeList } from "../support/ingest"
 import { stockbitIndexFrameNow } from "../support/stockbit"
 import { expect, test } from "../support/test"
+import { WATCHLIST_KEY } from "../support/watchlist"
 
 const PAGE = "/market-live"
-
-// Where the page keeps its watchlist, as apps/dashboard's use-watchlist.ts
-// defines it.
-const WATCHLIST_KEY = "kumora:market-live:watchlist"
 
 // The Ajaib on-demand set the relay was last sent.
 const lastOnDemandCodes = (received: ReadonlyArray<string>) =>

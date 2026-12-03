@@ -13,12 +13,9 @@ import {
   stockbitOrderBookFrame,
 } from "../support/stockbit"
 import { expect, test } from "../support/test"
+import { WATCHLIST_KEY } from "../support/watchlist"
 
 const PAGE = "/market-ocean"
-
-// Where the page keeps its watchlist, as apps/dashboard's use-watchlist.ts
-// defines it: Live Waves' too.
-const WATCHLIST_KEY = "kumora:market-live:watchlist"
 
 const DASH = "—"
 
