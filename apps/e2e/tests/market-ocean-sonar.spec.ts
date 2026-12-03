@@ -12,61 +12,12 @@ import type { Page, WebSocketRoute } from "@playwright/test"
 import { DASHBOARD, MEMBER } from "../support/accounts"
 import { marketNow } from "../support/clock"
 import { freshCode, openIngest } from "../support/ingest"
-import { stockbitOrderBookFrame } from "../support/stockbit"
+import { bookOf, eaten, withFigures } from "../support/ocean-sonar"
 import { expect, test } from "../support/test"
 
 test.use({ storageState: MEMBER.storageState })
 
 const PAGE = "/market-ocean"
-
-// A book event as the wire carries it, `at` in epoch ms.
-type WireEvent = Record<string, unknown> & { code: string; at: number }
-
-// Every snapshot's scanner figures: a Rp2 B previous day for `codes`, so
-// they clear the default floor; and its book events with `events`.
-const withFigures = (
-  page: Page,
-  codes: ReadonlyArray<string>,
-  events: (sentAt: number) => ReadonlyArray<WireEvent> = () => []
-) =>
-  page.routeWebSocket(/\/market-live\/live$/, (socket) => {
-    const server = socket.connectToServer()
-    server.onMessage((message) => {
-      if (typeof message !== "string") return socket.send(message)
-      const parsed = JSON.parse(message) as {
-        _tag: string
-        at: number
-        selected: string
-        scannerFigures?: Array<[string, ...Array<number | null>]>
-        bookEvents?: Array<WireEvent>
-        selectedBookEvents?: Array<WireEvent>
-      }
-      if (parsed._tag === "Snapshot") {
-        const made = events(parsed.at)
-        parsed.bookEvents = [...(parsed.bookEvents ?? []), ...made].sort(
-          (a, b) => a.at - b.at
-        )
-        // The selected code's, as its book readout lists them.
-        parsed.selectedBookEvents = [
-          ...(parsed.selectedBookEvents ?? []),
-          ...made.filter((event) => event.code === parsed.selected),
-        ].sort((a, b) => a.at - b.at)
-        const rows = (parsed.scannerFigures ?? []).filter(
-          ([code]) => !codes.includes(code)
-        )
-        for (const code of codes) rows.push([code, null, null, 2e9, 0])
-        parsed.scannerFigures = rows
-      }
-      socket.send(JSON.stringify(parsed))
-    })
-  })
-
-// `code`'s book: one bid level and one offer level of `bid` and `offer`
-// lots, at 1,000 and 1,005.
-const book = (code: string, bid: number, offer: number) => [
-  stockbitOrderBookFrame(code, "BID", [[1000, 2, bid]]),
-  stockbitOrderBookFrame(code, "OFFER", [[1005, 2, offer]]),
-]
 
 const sonar = (page: Page) =>
   page.getByRole("region", { name: "Order Book Sonar", exact: true })
@@ -104,9 +55,9 @@ test("the halves rank the scanner's codes, and a row's click selects its code fo
   const offer = freshCode("OB")
   const relay = await openIngest()
   await relay.sendStockbit([
-    ...book(strong, 900, 100),
-    ...book(weak, 300, 100),
-    ...book(offer, 100, 300),
+    ...bookOf(strong, 900, 100),
+    ...bookOf(weak, 300, 100),
+    ...bookOf(offer, 100, 300),
   ])
   await withFigures(page, [strong, weak, offer])
   await page.goto(`${DASHBOARD}${PAGE}?code=BBCA`)
@@ -146,24 +97,12 @@ test("the halves rank the scanner's codes, and a row's click selects its code fo
   relay.close()
 })
 
-// An eaten offer at 1,000 on `code`, `ago` ms before `sentAt`.
-const eaten = (code: string, sentAt: number, ago: number): WireEvent => ({
-  kind: "eaten",
-  code,
-  at: sentAt - ago,
-  side: "offer",
-  price: 1000,
-  lots: 500,
-  orders: 3,
-  share: 0.9,
-})
-
 test("an event's click selects its code and the book readout's list lands on it", async ({
   page,
 }) => {
   const code = freshCode("OE")
   const relay = await openIngest()
-  await relay.sendStockbit(book(code, 300, 100))
+  await relay.sendStockbit(bookOf(code, 300, 100))
   // One event, 5 s before the first snapshot: each later snapshot lists the
   // same.
   let first: number | undefined

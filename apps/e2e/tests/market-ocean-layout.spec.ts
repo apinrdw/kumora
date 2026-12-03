@@ -13,6 +13,7 @@ import {
   freshTradeNumbers,
   openIngest,
 } from "../support/ingest"
+import { bookOf, eaten, withFigures } from "../support/ocean-sonar"
 import { expect, test } from "../support/test"
 
 const PAGE = "/market-ocean"
@@ -78,6 +79,82 @@ async function nothingOverflows(page: Page) {
       )
   )
   expect(over).toEqual([])
+}
+
+// No visible area holds content that runs out of its box, in either
+// direction (text-right spills to the left), or parts of a grid or flex
+// row laid over each other. A pane may scroll; what is inside it may not
+// spill past its neighbours.
+async function nothingSpills(page: Page) {
+  const spills = await page.locator("[data-area]").evaluateAll((areas) => {
+    const found: Array<string> = []
+    const shown = (el: Element) => {
+      const style = getComputedStyle(el)
+      return (
+        el.getClientRects().length > 0 &&
+        style.position !== "absolute" &&
+        style.position !== "fixed" &&
+        style.visibility !== "hidden" &&
+        style.display !== "contents"
+      )
+    }
+    const named = (el: Element) => {
+      const label = el.closest("[aria-label]")?.getAttribute("aria-label")
+      const text = (el.textContent ?? "").trim().slice(0, 24)
+      return `${el.closest("[data-area]")?.getAttribute("data-area")} · ${label} · <${el.tagName.toLowerCase()}> "${text}"`
+    }
+    const over = (a: DOMRect, b: DOMRect) =>
+      Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 &&
+      Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1
+    for (const pane of areas) {
+      if (pane.getClientRects().length === 0) continue
+      for (const el of pane.querySelectorAll("*")) {
+        if (!(el instanceof HTMLElement) || !shown(el)) continue
+        const style = getComputedStyle(el)
+        const box = el.getBoundingClientRect()
+        if (style.overflowX === "visible" && style.display !== "inline")
+          for (const child of el.childNodes) {
+            const rects =
+              child instanceof HTMLElement
+                ? shown(child)
+                  ? [child.getBoundingClientRect()]
+                  : []
+                : child.nodeType === Node.TEXT_NODE &&
+                    (child.textContent ?? "").trim() !== ""
+                  ? (() => {
+                      const range = document.createRange()
+                      range.selectNodeContents(child)
+                      return [...range.getClientRects()]
+                    })()
+                  : []
+            if (
+              rects.some(
+                (rect) =>
+                  rect.width > 0 &&
+                  (rect.left < box.left - 1 || rect.right > box.right + 1)
+              )
+            )
+              found.push(
+                `past its box: ${named(child instanceof Element ? child : el)}`
+              )
+          }
+        if (/grid|flex/.test(style.display)) {
+          const parts = [...el.children]
+            .filter(shown)
+            .map((part) => [part, part.getBoundingClientRect()] as const)
+            .filter(([, rect]) => rect.width > 0 && rect.height > 0)
+          for (const [i, [part, rect]] of parts.entries())
+            for (const [other, otherRect] of parts.slice(i + 1))
+              if (over(rect, otherRect))
+                found.push(
+                  `over each other: ${named(part)} and ${named(other)}`
+                )
+        }
+      }
+    }
+    return [...new Set(found)]
+  })
+  expect(spills).toEqual([])
 }
 
 // A trade of a code of its own, on the tape at once.
@@ -305,3 +382,41 @@ test.describe("on a phone", () => {
     await shows("Watchlist")
   })
 })
+
+// The panes Market Ocean shares with the old pages, each in a column as
+// narrow as its pane: the selected code's book readout, with its readings,
+// fill estimate and an event, and a Sonar row with its last event's chip and
+// minute. Nothing in them spills (apinrdw/kumora#908's second review round).
+for (const width of [1920, 2560, 5120])
+  test(`at ${width} px, nothing in the book readout or a Sonar row spills out of its place`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 1440 })
+    const code = freshCode("OS")
+    const relay = await openIngest()
+    await relay.sendStockbit(bookOf(code, 300, 100))
+    let first: number | undefined
+    await withFigures(page, [code], (sentAt) => [
+      eaten(code, (first ??= sentAt), 5_000),
+    ])
+    await page.goto(`${DASHBOARD}${PAGE}?code=${code}`)
+    const all = panes(page)
+    await expect(all.Map).toHaveAttribute("data-flow", "live")
+    if (width < 2560)
+      await page
+        .getByRole("tablist", { name: "Market panes" })
+        .getByRole("tab", { name: "Sonar" })
+        .click()
+    await all.Sonar.getByRole("searchbox", { name: "Search" }).fill("OS")
+    const row = all.Sonar.locator(`li[data-code="${code}"]`)
+    await expect(row.getByLabel("Last event")).toContainText(/\d\d:\d\d/)
+    const readout = page.getByRole("region", { name: "Book readout" })
+    await expect(readout.getByText("Lots per order")).toBeVisible()
+    await expect(
+      readout.getByRole("region", { name: "Events" }).getByRole("button", {
+        name: /Eaten/,
+      })
+    ).toBeVisible()
+    await nothingSpills(page)
+    relay.close()
+  })
