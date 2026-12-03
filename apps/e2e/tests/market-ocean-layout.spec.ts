@@ -226,7 +226,7 @@ const stripTextSizes = (page: Page) =>
       .evaluate((node) => parseFloat(getComputedStyle(node).fontSize)),
   ])
 
-test("from 2560 px, the strip's IHSG and trading days read at 16 px or more", async ({
+test("from 2560 px, the strip's IHSG and trading days read at 16 px or more, each day whole without scrolling", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 5120, height: 1440 })
@@ -236,6 +236,11 @@ test("from 2560 px, the strip's IHSG and trading days read at 16 px or more", as
   ).not.toHaveCount(0)
   for (const size of await stripTextSizes(page))
     expect(size).toBeGreaterThanOrEqual(16)
+  // Each day's change shows without scrolling the strip down.
+  const strip = page.getByRole("navigation", { name: "Trading days" })
+  expect(
+    await strip.evaluate((nav) => nav.scrollHeight - nav.clientHeight)
+  ).toBe(0)
 })
 
 test("from 1280 px, the right column's tabs switch between the map, the Sonar, All codes and Running trades, which keep their state, and nothing overflows its pane", async ({
