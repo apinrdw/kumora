@@ -1,11 +1,12 @@
 import { createFileRoute, useRouter } from "@tanstack/react-router"
 import { clientRuntime, type StockCode } from "@workspace/client"
-import type { ViewerDown, WibDate } from "@workspace/relay"
+import { IHSG, type ViewerDown, type WibDate } from "@workspace/relay"
 import { loadServerFn, runLoader } from "@workspace/server/loader"
 import { Effect, Fiber } from "effect"
 import { useCallback, useEffect, useMemo } from "react"
 
 import { MarketFlowFigures } from "@/components/market-bubbles/market-strip-bar"
+import type { MarketClock } from "@/components/market-bubbles/use-market-flow"
 import { useCodeNames } from "@/components/market-bubbles/use-bubble-frame"
 import { useBubbleView } from "@/components/market-bubbles/use-bubble-view"
 
@@ -17,21 +18,17 @@ import {
   SelectedCodeTape,
   useLoaderRefresh,
   shownDay,
+  type MarketDay,
   type SelectedCodeDay,
   useSearchChange,
   useSelectedCodeDay,
 } from "@/components/market-live/selected-code-day"
 import { StockCodePalette } from "@/components/market-live/stock-code-palette"
 import { SweepLog } from "@/components/market-live/sweep-log"
-import {
-  marketDayOf,
-  useMarketFeeds,
-  type MarketDay,
-} from "@/components/market-ocean/market-feeds"
+import { useMarketFeeds } from "@/components/market-ocean/market-feeds"
 import { OceanLayout } from "@/components/market-ocean/ocean-layout"
 import { OceanMap } from "@/components/market-ocean/ocean-map"
 import {
-  IHSG,
   LiveDayOnly,
   OceanStrip,
   PaneFreshness,
@@ -99,7 +96,7 @@ function MarketOceanPage() {
   const { closed, today, changesIn, clockOffset } = Route.useLoaderData()
   useLoaderRefresh(changesIn)
   useLastCode(code)
-  const shown = shownDay(day, closed)
+  const shown = Effect.runSync(shownDay(day, closed, today))
   return (
     code !== undefined && (
       // Fresh stores and sockets for each day shown.
@@ -107,9 +104,8 @@ function MarketOceanPage() {
         key={shown.shown ?? "live"}
         selected={code}
         day={shown.shown}
-        today={today}
-        clockOffset={clockOffset}
-        market={marketDayOf(day, closed?.day, today)}
+        clock={{ today, clockOffset }}
+        market={shown.market}
         days={<DayStrip shown={day} closedDay={closed?.day} />}
         closed={shown.closed}
       />
@@ -163,7 +159,7 @@ function useOceanHref() {
 function useMarketPanes(
   view: SelectedCodeDay,
   market: MarketDay,
-  clockOffset: number,
+  clock: MarketClock,
   onEvent: (event: MarketEvent) => void
 ) {
   const { readings, watchedBooks } = view.stores
@@ -173,8 +169,7 @@ function useMarketPanes(
   )
   const feeds = useMarketFeeds({
     market,
-    today: view.today,
-    clockOffset,
+    clock,
     watched: view.watched,
     watchlistStores,
     onNewVersion: view.newVersion.outdated,
@@ -195,6 +190,7 @@ function useMarketPanes(
   const names = useCodeNames(view.codes)
   const hrefOf = useOceanHref()
   const { bubbles } = feeds
+  const { clockOffset } = clock
   const tapeView = { ...view, apply: applyAll }
   if (market === "past")
     return {
@@ -243,18 +239,14 @@ const ALSO_WATCH: ReadonlyArray<StockCode> = [IHSG]
 function MarketOceanDay({
   selected,
   day,
-  today,
-  clockOffset,
+  clock,
   market,
   days,
   closed,
 }: {
   selected: StockCode
   day: WibDate | undefined
-  // The market clock's date: the live page's day.
-  today: WibDate
-  // How far the market clock runs ahead of the browser's, in ms.
-  clockOffset: number
+  clock: MarketClock
   // The day the map shows, or none on a past day.
   market: MarketDay
   days: React.ReactNode
@@ -264,14 +256,14 @@ function MarketOceanDay({
     useMarketOceanSearch(selected)
   const view = useSelectedCodeDay({
     day,
-    today,
+    today: clock.today,
     selected,
     select,
     alsoWatch: ALSO_WATCH,
     page: "Market Ocean",
   })
   const { flow, watchlist } = view
-  const marketPanes = useMarketPanes(view, market, clockOffset, selectAt)
+  const marketPanes = useMarketPanes(view, market, clock, selectAt)
   return (
     <>
       <OceanLayout
@@ -284,7 +276,7 @@ function MarketOceanDay({
               alert={view.newVersion.alert}
             />
           ),
-          wbooks: (
+          watchlistBooks: (
             <WatchlistBooks
               codes={watchlist.codes}
               list={view.codes}

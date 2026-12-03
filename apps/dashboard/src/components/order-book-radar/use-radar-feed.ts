@@ -1,4 +1,4 @@
-import { StockCode, type ViewerDown } from "@workspace/relay"
+import { IHSG, type StockCode, type ViewerDown } from "@workspace/relay"
 import { DateTime, Effect } from "effect"
 import { useCallback, useMemo, useRef, useState } from "react"
 
@@ -18,7 +18,6 @@ import { makeRadarEventsStore } from "./radar-events-store"
 // IHSG, which has no book, while none is unfolded. It sends the watchlist
 // too: those codes stay live through Ajaib's book while Stockbit is stale.
 // See spec apinrdw/kumora#517, "Data" and "The scanner".
-const IHSG = StockCode.make("IHSG")
 
 type FeedStatus = "connecting" | "live" | "new-version"
 

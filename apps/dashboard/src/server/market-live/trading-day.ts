@@ -17,10 +17,11 @@ import {
   keptStandouts,
   encodeRecordedGaps,
   encodeViewerDown,
+  IHSG,
   MarketConditions,
   marketMomentAt,
   sealInstant,
-  StockCode,
+  type StockCode,
   tradeNumberValue,
   wibDateAt,
   wibDayEnd,
@@ -212,8 +213,6 @@ const ihsgOf = Effect.fnUntraced(function* (price: LivePrice | undefined) {
         },
       }
 })
-
-const IHSG = StockCode.make("IHSG")
 
 // An instant after any trade a day holds: a tape cursor there reads by
 // trade number alone, as the move walks the tape back (cold-tape.ts).

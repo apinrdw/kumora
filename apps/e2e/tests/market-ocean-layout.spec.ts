@@ -21,7 +21,7 @@ test.use({ storageState: MEMBER.storageState })
 
 const AREAS = [
   "strip",
-  "wbooks",
+  "watchlistBooks",
   "book",
   "sweeps",
   "charts",
@@ -105,14 +105,16 @@ test("from 2560 px, every pane is visible at once in layout D's five columns", a
       name: "BBCA",
     })
   ).toBeVisible()
-  const [strip, wbooks, book, sweeps, charts, flow, map, sonar] =
+  const [strip, watchlistBooks, book, sweeps, charts, flow, map, sonar] =
     await Promise.all(AREAS.map((name) => boxOf(area(page, name))))
   // The strip spans the columns over them.
-  for (const pane of [wbooks!, book!, charts!, flow!, map!])
+  for (const pane of [watchlistBooks!, book!, charts!, flow!, map!])
     expect(pane.y).toBeGreaterThanOrEqual(strip!.y + strip!.height)
   // Left to right: the watchlist books, the book, the charts, the flow, the
   // map.
-  const columns = [wbooks!, book!, charts!, flow!, map!].map((pane) => pane.x)
+  const columns = [watchlistBooks!, book!, charts!, flow!, map!].map(
+    (pane) => pane.x
+  )
   expect(columns).toEqual([...columns].sort((a, b) => a - b))
   // The sweep log under the book, the Sonar under the map.
   expect(sweeps!.x).toBe(book!.x)
@@ -155,16 +157,16 @@ test("from 1280 px, the right column's tabs switch between the map, the Sonar, A
     ).toBeHidden()
   // The watchlist books, the book over the sweep log, the charts, then the
   // tabbed column, left to right.
-  const [wbooks, book, sweeps, charts, bar] = await Promise.all(
+  const [watchlistBooks, book, sweeps, charts, bar] = await Promise.all(
     [
-      area(page, "wbooks"),
+      area(page, "watchlistBooks"),
       area(page, "book"),
       area(page, "sweeps"),
       area(page, "charts"),
       tabs,
     ].map(boxOf)
   )
-  const columns = [wbooks!, book!, charts!, bar!].map((pane) => pane.x)
+  const columns = [watchlistBooks!, book!, charts!, bar!].map((pane) => pane.x)
   expect(columns).toEqual([...columns].sort((a, b) => a - b))
   expect(sweeps!.x).toBe(book!.x)
   expect(sweeps!.y).toBeGreaterThan(book!.y)

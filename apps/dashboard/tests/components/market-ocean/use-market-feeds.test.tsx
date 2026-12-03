@@ -13,10 +13,8 @@ import { afterEach, expect, test, vi } from "vitest"
 
 import { makeBookReadingsStore } from "@/components/market-live/book-readings-store"
 import { makeWatchedBooksStore } from "@/components/market-live/watched-books-store"
-import {
-  useMarketFeeds,
-  type MarketDay,
-} from "@/components/market-ocean/market-feeds"
+import type { MarketDay } from "@/components/market-live/selected-code-day"
+import { useMarketFeeds } from "@/components/market-ocean/market-feeds"
 
 // React's `act` warns outside a test environment that declares itself.
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
@@ -95,8 +93,7 @@ const mount = async (market: MarketDay) => {
   function Harness() {
     const feeds = useMarketFeeds({
       market,
-      today: TODAY,
-      clockOffset: 0,
+      clock: { today: TODAY, clockOffset: 0 },
       watched: NO_CODES,
       watchlistStores,
       onNewVersion: () => undefined,

@@ -1,4 +1,4 @@
-import { StockCode } from "@workspace/client"
+import { IHSG } from "@workspace/relay"
 import { Effect } from "effect"
 import type { ReactNode } from "react"
 
@@ -16,9 +16,6 @@ import {
 } from "@/components/market-live/market-conditions"
 import { SpeakerToggle } from "@/components/market-live/speaker-toggle"
 import { price } from "@/lib/format"
-
-// The index the strip shows, watched beside the watchlist.
-export const IHSG = StockCode.make("IHSG")
 
 // IHSG's last and change from its Day state: live, or the recorded day's at
 // the cursor; a dash until it comes.

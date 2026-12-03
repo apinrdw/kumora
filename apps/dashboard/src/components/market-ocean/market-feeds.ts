@@ -1,32 +1,16 @@
 import type { StockCode } from "@workspace/client"
-import type { ViewerDown, WibDate } from "@workspace/relay"
+import { IHSG, type ViewerDown } from "@workspace/relay"
 import { Effect } from "effect"
 import { useCallback, useMemo, useState } from "react"
 
-import { useMarketFlowListener } from "@/components/market-bubbles/use-market-flow"
+import {
+  useMarketFlowListener,
+  type MarketClock,
+} from "@/components/market-bubbles/use-market-flow"
 import { makeBookReadingsStore } from "@/components/market-live/book-readings-store"
+import type { MarketDay } from "@/components/market-live/selected-code-day"
 import { useViewerSocket } from "@/components/market-live/use-viewer-socket"
 import { useRadarListener } from "@/components/order-book-radar/use-radar-feed"
-
-import { IHSG } from "./ocean-panes"
-
-// What Market Ocean's market panes show (spec apinrdw/kumora#908, "One
-// viewer socket"): the live day, fed by the page's one socket, which the
-// live tape owns; today's close, the market shut on the live date, fed by a
-// listening socket of their own; or a past day, which they don't show.
-export type MarketDay = "live" | "close" | "past"
-
-// The market panes' day, from the URL's recorded `day` and the day the page
-// opens at its close while the market is shut, if any.
-export const marketDayOf = (
-  day: WibDate | undefined,
-  closed: WibDate | undefined,
-  today: WibDate
-): MarketDay => {
-  if (day !== undefined) return "past"
-  if (closed === undefined) return "live"
-  return closed === today ? "close" : "past"
-}
 
 /**
  * The feeds that only listen, for the map and the Sonar: `hear` hands each
@@ -38,22 +22,20 @@ export const marketDayOf = (
  */
 export function useMarketFeeds({
   market,
-  today,
-  clockOffset,
+  clock,
   watched,
   watchlistStores,
   onNewVersion,
 }: {
   market: MarketDay
-  today: WibDate
-  clockOffset: number
+  clock: MarketClock
   watched: ReadonlyArray<StockCode>
   watchlistStores: ReadonlyArray<{
     readonly apply: (message: ViewerDown) => void
   }>
   onNewVersion: () => void
 }) {
-  const bubbles = useMarketFlowListener(today, clockOffset)
+  const bubbles = useMarketFlowListener(clock)
   // The Sonar's own readings store, so the page's readout isn't told of
   // each message twice. It never tells the book alerts: the live tape does.
   const [readings] = useState(() => Effect.runSync(makeBookReadingsStore))
@@ -84,7 +66,7 @@ export function useMarketFeeds({
     selection,
     hearAtClose,
     onNewVersion,
-    `${today} ${clockOffset}`
+    `${clock.today} ${clock.clockOffset}`
   )
   return { bubbles, radar, hear }
 }

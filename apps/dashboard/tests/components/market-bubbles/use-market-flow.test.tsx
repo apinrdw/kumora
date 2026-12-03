@@ -356,7 +356,7 @@ test("a listener fed by another socket applies each message and follows the back
   mocks.bubbles.mockReturnValue(built([BBCA]))
   const held: { listener?: ReturnType<typeof useMarketFlowListener> } = {}
   function Harness() {
-    held.listener = useMarketFlowListener(MONDAY, 0)
+    held.listener = useMarketFlowListener({ today: MONDAY, clockOffset: 0 })
     return null
   }
   const root = createRoot(document.createElement("div"))

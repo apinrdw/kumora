@@ -1,4 +1,5 @@
 import { cn } from "@workspace/ui/lib/utils"
+import { Effect } from "effect"
 import { useId, type ReactNode } from "react"
 
 import { PanelTabs } from "@/components/market-live/panel-tabs"
@@ -8,7 +9,7 @@ import { PANES, type Pane } from "@/lib/market-ocean-search"
 // What the page hands the layout: each pane's content.
 type Content =
   | "strip"
-  | "wbooks"
+  | "watchlistBooks"
   | "book"
   | "sweeps"
   | "charts"
@@ -35,7 +36,7 @@ const WIDE_NAMES: Record<Pane, string> = { ...NAMES, tape: "Running trades" }
 
 // `pane` when the bar has it, else the bar's first.
 const shownOf = (bar: ReadonlyArray<Pane>, pane: Pane | undefined) =>
-  pane !== undefined && bar.includes(pane) ? pane : bar[0]!
+  Effect.sync(() => (pane !== undefined && bar.includes(pane) ? pane : bar[0]!))
 
 // Hidden by width, in rem: a px breakpoint sorts after the rem ones. Below
 // 1280 px; from 1280 to 2559 px.
@@ -52,8 +53,8 @@ const MID_HIDDEN = "min-[80rem]:max-[160rem]:hidden"
 const PLACE = {
   strip: "[grid-area:strip]",
   charts: "[grid-area:charts] min-[80rem]:min-h-min",
-  wbooks:
-    "[grid-area:pane] min-[80rem]:[grid-area:wbooks] min-[80rem]:contain-size",
+  watchlistBooks:
+    "[grid-area:pane] min-[80rem]:[grid-area:watchlistBooks] min-[80rem]:contain-size",
   book: "[grid-area:pane] min-[80rem]:[grid-area:book] min-[80rem]:min-h-min",
   sweeps:
     "[grid-area:pane] *:min-h-0 *:flex-1 min-[80rem]:[grid-area:sweeps] min-[80rem]:contain-size",
@@ -67,7 +68,7 @@ type Area = keyof typeof PLACE
 // The panes each tabbed area holds, as the bars name them.
 type Tabbed = Exclude<Area, "strip" | "charts">
 const HOLDS: Record<Tabbed, ReadonlyArray<Pane>> = {
-  wbooks: ["watchlist"],
+  watchlistBooks: ["watchlist"],
   book: ["book"],
   sweeps: ["sweeps"],
   flow: FLOW,
@@ -79,14 +80,15 @@ const IN_SIDE: ReadonlyArray<Tabbed> = ["flow", "map", "sonar"]
 
 // A tabbed area's classes: a set height below 1280 px, and hidden where its
 // bar shows another pane (`narrow` below 1280 px, `side` from 1280 px).
-const tabbedClass = (area: Tabbed, narrow: Pane, side: Pane) => {
-  const holds = HOLDS[area]
-  const hidden = [
-    !holds.includes(narrow) && NARROW_HIDDEN,
-    IN_SIDE.includes(area) && !holds.includes(side) && MID_HIDDEN,
-  ]
-  return cn("max-[80rem]:h-[min(75svh,48rem)]", hidden)
-}
+const tabbedClass = (area: Tabbed, narrow: Pane, side: Pane) =>
+  Effect.sync(() => {
+    const holds = HOLDS[area]
+    const hidden = [
+      !holds.includes(narrow) && NARROW_HIDDEN,
+      IN_SIDE.includes(area) && !holds.includes(side) && MID_HIDDEN,
+    ]
+    return cn("max-[80rem]:h-[min(75svh,48rem)]", hidden)
+  })
 
 /**
  * Market Ocean's layout (spec apinrdw/kumora#908, "Layout"; layout D of its
@@ -111,9 +113,9 @@ export function OceanLayout({
 }) {
   const layout = useFillViewport<HTMLDivElement>()
   const id = useId()
-  const narrow = shownOf(PANES, pane)
-  const side = shownOf(SIDE, pane)
-  const flow = shownOf(FLOW, pane)
+  const narrow = Effect.runSync(shownOf(PANES, pane))
+  const side = Effect.runSync(shownOf(SIDE, pane))
+  const flow = Effect.runSync(shownOf(FLOW, pane))
   // A tab controls its pane's element.
   const idOf = (name: Pane) => `${id}-${name}`
   const cell = (
@@ -140,7 +142,7 @@ export function OceanLayout({
     cell(
       area,
       children,
-      tabbedClass(area, narrow, side),
+      Effect.runSync(tabbedClass(area, narrow, side)),
       area === "flow" ? undefined : idOf(HOLDS[area][0]!)
     )
   return (
@@ -151,9 +153,9 @@ export function OceanLayout({
         "grid gap-2.5 [grid-template-areas:'strip'_'charts'_'ntabs'_'pane']",
         "min-[80rem]:min-h-(--fill)",
         // 1280 px.
-        "min-[80rem]:grid-cols-[minmax(0,1.05fr)_minmax(16rem,.8fr)_minmax(0,1.7fr)_minmax(16rem,1.1fr)] min-[80rem]:grid-rows-[auto_auto_minmax(auto,.4fr)_minmax(0,.6fr)] min-[80rem]:[grid-template-areas:'strip_strip_strip_strip'_'wbooks_book_charts_mtabs'_'wbooks_book_charts_side'_'wbooks_sweeps_charts_side']",
+        "min-[80rem]:grid-cols-[minmax(0,1.05fr)_minmax(16rem,.8fr)_minmax(0,1.7fr)_minmax(16rem,1.1fr)] min-[80rem]:grid-rows-[auto_auto_minmax(auto,.4fr)_minmax(0,.6fr)] min-[80rem]:[grid-template-areas:'strip_strip_strip_strip'_'watchlistBooks_book_charts_mtabs'_'watchlistBooks_book_charts_side'_'watchlistBooks_sweeps_charts_side']",
         // 2560 px.
-        "min-[160rem]:grid-cols-[minmax(0,6.6fr)_minmax(0,1.95fr)_minmax(0,5.5fr)_minmax(0,1.95fr)_minmax(0,4fr)] min-[160rem]:grid-rows-[auto_minmax(auto,.36fr)_minmax(0,.64fr)] min-[160rem]:[grid-template-areas:'strip_strip_strip_strip_strip'_'wbooks_book_charts_flow_map'_'wbooks_sweeps_charts_flow_sonar']"
+        "min-[160rem]:grid-cols-[minmax(0,6.6fr)_minmax(0,1.95fr)_minmax(0,5.5fr)_minmax(0,1.95fr)_minmax(0,4fr)] min-[160rem]:grid-rows-[auto_minmax(auto,.36fr)_minmax(0,.64fr)] min-[160rem]:[grid-template-areas:'strip_strip_strip_strip_strip'_'watchlistBooks_book_charts_flow_map'_'watchlistBooks_sweeps_charts_flow_sonar']"
       )}
     >
       {cell("strip", panes.strip)}
@@ -176,7 +178,7 @@ export function OceanLayout({
         onPanel={onPane}
         className="hidden [grid-area:mtabs] min-[80rem]:max-[160rem]:flex"
       />
-      {areaOf("wbooks", panes.wbooks)}
+      {areaOf("watchlistBooks", panes.watchlistBooks)}
       {areaOf("book", panes.book)}
       {areaOf("sweeps", panes.sweeps)}
       {areaOf(

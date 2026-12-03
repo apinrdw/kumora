@@ -25,6 +25,7 @@ export type {
   RelayGap,
 } from "./market-conditions.ts"
 export {
+  IHSG,
   INDEX_CODES,
   INDICES,
   STOCK_CODE_MAX_LENGTH,

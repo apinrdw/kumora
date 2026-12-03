@@ -193,7 +193,9 @@ test("at 5120 px the cards flow side by side, about 330 px each, and wrap at the
     .getByRole("region", { name: "Watchlist" })
     .locator("article[data-code]")
   await expect(cards).toHaveCount(codes.length)
-  const pane = (await page.locator('[data-area="wbooks"]').boundingBox())!
+  const pane = (await page
+    .locator('[data-area="watchlistBooks"]')
+    .boundingBox())!
   const boxes = await Promise.all(
     codes.map(async (_, index) => (await cards.nth(index).boundingBox())!)
   )

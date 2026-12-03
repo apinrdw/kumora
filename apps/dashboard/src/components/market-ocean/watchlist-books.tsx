@@ -51,7 +51,7 @@ function useImbalance(store: BookReadingsStore, code: StockCode) {
 const figure = (
   level: BookLevel | undefined,
   read: (level: BookLevel) => number
-) => (level === undefined ? NONE : Effect.runSync(plain(read(level))))
+) => (level === undefined ? Effect.succeed(NONE) : plain(read(level)))
 
 // The best 5 levels a side: Freq, lots and price, bids left and offers
 // right, each price coloured against the previous close. No book yet: dashes.
@@ -77,20 +77,22 @@ function Levels({ book }: { book: WatchedBook | undefined }) {
           return (
             <tr key={index}>
               <td className={cn(CELL, "text-right text-muted-foreground")}>
-                {figure(bid, (level) => level.orders)}
+                {Effect.runSync(figure(bid, (level) => level.orders))}
               </td>
               <td className={cn(CELL, "text-right")}>
-                {figure(bid, (level) => level.lots)}
+                {Effect.runSync(figure(bid, (level) => level.lots))}
               </td>
               <td className={cn(CELL, "text-right font-semibold", tone(bid))}>
-                {figure(bid, (level) => level.price)}
+                {Effect.runSync(figure(bid, (level) => level.price))}
               </td>
               <td className={cn(CELL, "font-semibold", tone(offer))}>
-                {figure(offer, (level) => level.price)}
+                {Effect.runSync(figure(offer, (level) => level.price))}
               </td>
-              <td className={CELL}>{figure(offer, (level) => level.lots)}</td>
+              <td className={CELL}>
+                {Effect.runSync(figure(offer, (level) => level.lots))}
+              </td>
               <td className={cn(CELL, "text-muted-foreground")}>
-                {figure(offer, (level) => level.orders)}
+                {Effect.runSync(figure(offer, (level) => level.orders))}
               </td>
             </tr>
           )

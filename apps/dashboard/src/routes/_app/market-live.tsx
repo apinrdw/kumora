@@ -47,7 +47,7 @@ function MarketLivePage() {
   const { day } = Route.useSearch()
   const { closed, today, changesIn } = Route.useLoaderData()
   useLoaderRefresh(changesIn)
-  const shown = shownDay(day, closed)
+  const shown = Effect.runSync(shownDay(day, closed, today))
   return (
     <div className="flex flex-col gap-4">
       <DayStrip shown={day} closedDay={closed?.day} />

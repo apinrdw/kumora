@@ -1,6 +1,7 @@
-import { StockCode, clientRuntime, fetchBubbles } from "@workspace/client"
+import { clientRuntime, fetchBubbles } from "@workspace/client"
 import {
   FLUSH_PAST_MINUTE,
+  IHSG,
   MINUTE_MS,
   type ViewerDown,
   type WibDate,
@@ -18,9 +19,14 @@ import {
   type MarketFlow,
 } from "@/lib/bubbles"
 
-const IHSG = StockCode.make("IHSG")
-
 const BACKFILL_RETRY = Schedule.spaced("15 seconds")
+
+// The market clock: its date, the live page's day, and how far it runs
+// ahead of the browser's clock, in ms. They change together, from the loader.
+export interface MarketClock {
+  readonly today: WibDate
+  readonly clockOffset: number
+}
 
 // `live` once a snapshot came; `new-version` when the Worker runs a newer
 // viewer protocol and the page must reload.
@@ -117,7 +123,7 @@ function useDayFlow(today: WibDate): MarketFlow {
  * applyBubbles merges it without counting a minute twice. Also the feed's
  * status and IHSG's last price, none before its first Day state.
  */
-export function useMarketFlowListener(today: WibDate, clockOffset: number) {
+export function useMarketFlowListener({ today, clockOffset }: MarketClock) {
   const flow = useDayFlow(today)
   const [status, setStatus] = useState<FlowStatus>("connecting")
   // IHSG's last price with the day it came from, so a page open overnight
@@ -177,10 +183,10 @@ export function useMarketFlow(
   readonly status: FlowStatus
   readonly ihsg: number | undefined
 } {
-  const { flow, status, ihsg, hear, outdated } = useMarketFlowListener(
+  const { flow, status, ihsg, hear, outdated } = useMarketFlowListener({
     today,
-    clockOffset
-  )
+    clockOffset,
+  })
   // A new day or market clock reopens the socket, for that day's snapshot.
   useViewerSocket(SELECTION, hear, outdated, `${today} ${clockOffset}`)
   return { flow, status, ihsg }

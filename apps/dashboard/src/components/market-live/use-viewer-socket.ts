@@ -1,7 +1,8 @@
 import { clientRuntime, viewerMessages } from "@workspace/client"
 import {
+  IHSG,
   MarketLivePath,
-  StockCode,
+  type StockCode,
   ViewerProtocolVersion,
   type ViewerDown,
   type ViewerUp,
@@ -23,40 +24,43 @@ export interface ViewerSelection {
 }
 
 // Held while closed: an index, which has no book to send.
-const IHSG = StockCode.make("IHSG")
+const CLOSED: ViewerSelection = { selected: IHSG, watchlist: [] }
 
-const selectOf = ({ selected, watchlist }: ViewerSelection): ViewerUp => ({
-  _tag: "Select",
-  protocolVersion: ViewerProtocolVersion,
-  selected,
-  watchlist,
-})
+const selectOf = ({ selected, watchlist }: ViewerSelection) =>
+  Effect.succeed<ViewerUp>({
+    _tag: "Select",
+    protocolVersion: ViewerProtocolVersion,
+    selected,
+    watchlist,
+  })
 
 /**
  * A viewer socket that only listens: open while `selection` is set, each
  * message handed to `hear` after the market conditions take it. A new
  * selection goes down the open socket; it never reopens it. A 4401 close
  * sends the visitor to sign in and back; a 4426 close calls `onNewVersion`;
- * any other close reconnects from a fresh snapshot. A new `connection`
+ * any other close reconnects from a fresh snapshot. A new `reopenOn`
  * closes the socket and opens another, for a page that needs a fresh
- * snapshot, such as a new day's.
+ * snapshot, such as a new day's; the logs name the socket by it.
  */
 export function useViewerSocket(
   selection: ViewerSelection | undefined,
   hear: (message: ViewerDown) => void,
   onNewVersion: () => void,
-  connection = ""
+  reopenOn = ""
 ) {
   const [select] = useState(() =>
     Effect.runSync(
-      SubscriptionRef.make(
-        selectOf(selection ?? { selected: IHSG, watchlist: [] })
-      )
+      Effect.flatMap(selectOf(selection ?? CLOSED), SubscriptionRef.make)
     )
   )
   useEffect(() => {
     if (selection === undefined) return
-    clientRuntime.runFork(SubscriptionRef.set(select, selectOf(selection)))
+    clientRuntime.runFork(
+      Effect.flatMap(selectOf(selection), (up) =>
+        SubscriptionRef.set(select, up)
+      )
+    )
   }, [select, selection])
   // The latest listeners, so a new one doesn't reopen the socket.
   const heard = useRef(hear)
@@ -86,7 +90,7 @@ export function useViewerSocket(
           SignInRequired: () => signInAgain,
           NewVersion: () => Effect.sync(() => outdated.current()),
         }),
-        Effect.annotateLogs("connection", connection)
+        Effect.annotateLogs("connection", reopenOn)
       )
     )
     return () => {
@@ -94,5 +98,5 @@ export function useViewerSocket(
         Fiber.interrupt(fiber).pipe(Effect.andThen(resetConditions))
       )
     }
-  }, [open, select, connection])
+  }, [open, select, reopenOn])
 }

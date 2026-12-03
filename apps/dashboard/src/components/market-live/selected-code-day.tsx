@@ -70,16 +70,41 @@ export function useLoaderRefresh(changesIn: number) {
   }, [router, changesIn])
 }
 
-// The day a page shows: the URL's recorded day; else, while the market is
-// shut, the latest trading day at its close; else none, the live day. The
-// closed market's answer holds for the live page only.
+// What Market Ocean's market panes show (spec apinrdw/kumora#908, "One
+// viewer socket"): the live day, fed by the page's one socket, which the
+// live tape owns; today's close, the market shut on the live date, fed by a
+// listening socket of their own; or a past day, which they don't show.
+export type MarketDay = "live" | "close" | "past"
+
+/**
+ * The day a page shows: the URL's recorded `day`; else, while the market is
+ * shut, the latest trading day at its close; else none, the live day. The
+ * closed market's answer holds for the live page only. `market` is the
+ * market panes' day: today's close only with no `day` in the URL and the
+ * closed day being `today`, the market clock's date.
+ */
 export const shownDay = (
   day: WibDate | undefined,
-  closed: ClosedMarket["closed"]
+  closed: ClosedMarket["closed"],
+  today: WibDate
 ) =>
-  day === undefined
-    ? { shown: closed?.day, closed }
-    : { shown: day, closed: undefined }
+  Effect.sync(
+    (): {
+      readonly shown: WibDate | undefined
+      readonly closed: ClosedMarket["closed"]
+      readonly market: MarketDay
+    } => {
+      if (day !== undefined)
+        return { shown: day, closed: undefined, market: "past" }
+      if (closed === undefined)
+        return { shown: undefined, closed, market: "live" }
+      return {
+        shown: closed.day,
+        closed,
+        market: closed.day === today ? "close" : "past",
+      }
+    }
+  )
 
 interface CodeSearch {
   readonly code?: StockCode | undefined
