@@ -90,7 +90,7 @@ test("the map draws the live day from the page's one socket, keeps its view in t
     `${DASHBOARD}${PAGE}?code=BBCA&sector=${encodeURIComponent(sector)}`
   )
   const map = page.getByRole("region", { name: "Market map" })
-  await expect(map.locator('[data-flow="live"]')).toHaveCount(1)
+  await expect(map).toHaveAttribute("data-flow", "live")
 
   const relay = await openIngest()
   await relay.sendAjaib([
