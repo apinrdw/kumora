@@ -1,35 +1,16 @@
-import type { MarketPhase, RecordedDay, WibDate } from "@workspace/relay"
-import { clientRuntime } from "@workspace/client"
-import { Effect, Fiber } from "effect"
+import type { MarketPhase, WibDate } from "@workspace/relay"
+import { Effect } from "effect"
 import { useEffect, useState } from "react"
 
 import { Delta } from "@/components/k/delta"
 import { PhaseLabel } from "@/components/market-live/market-conditions"
-import { stripLoad } from "@/components/market-live/day-strip"
+import { useSealedDays } from "@/components/market-live/day-strip"
 import { sizeFigure, type MarketFlow } from "@/lib/bubbles"
 import { compact, price, tapeTime } from "@/lib/format"
 import { ihsgChange, marketStrip, type MarketStrip } from "@/lib/market-strip"
 
 // The strip's figures refresh as often as the map's.
 const REFRESH_MS = 1000
-
-const NO_DAYS: ReadonlyArray<RecordedDay> = []
-
-// The sealed days, for IHSG's last close; none while they don't load. A
-// page open overnight loads them again when the live date turns over, for
-// the day that sealed since.
-function useSealedDays(today: WibDate) {
-  const [held, setHeld] = useState({ today, days: NO_DAYS })
-  useEffect(() => {
-    const fiber = clientRuntime.runFork(
-      stripLoad(false, (days) => setHeld({ today, days }))
-    )
-    return () => {
-      clientRuntime.runFork(Fiber.interrupt(fiber))
-    }
-  }, [today])
-  return held.days
-}
 
 // The market's figures each second, and the market's clock: `clockOffset`
 // ms ahead of the browser's.

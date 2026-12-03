@@ -22,7 +22,7 @@ const ITEM =
 // (apps/dashboard/docs/adr/0027-the-day-strip-reloads-after-the-market-shuts.md)
 const SEAL_SETTLED = "1 minute"
 
-export const stripLoad = (
+const stripLoad = (
   fresh: boolean,
   setDays: (days: ReadonlyArray<RecordedDay>) => void
 ) =>
@@ -42,6 +42,18 @@ const fork = (
   return () => {
     clientRuntime.runFork(Fiber.interrupt(fiber))
   }
+}
+
+// The sealed days, for IHSG's last close; none while they don't load. A
+// page open overnight loads them again when the live date turns over, for
+// the day that sealed since.
+export function useSealedDays(today: WibDate) {
+  const [held, setHeld] = useState({ today, days: NO_DAYS })
+  useEffect(
+    () => fork(stripLoad(false, (days) => setHeld({ today, days }))),
+    [today]
+  )
+  return held.days
 }
 
 // The day strip (spec apinrdw/kumora#138, "Closed market and recorded

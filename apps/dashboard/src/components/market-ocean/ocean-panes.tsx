@@ -1,4 +1,4 @@
-import { IHSG } from "@workspace/relay"
+import { IHSG, type RecordedDay, type WibDate } from "@workspace/relay"
 import { Effect } from "effect"
 import type { ReactNode } from "react"
 
@@ -17,11 +17,27 @@ import {
 import { SpeakerToggle } from "@/components/market-live/speaker-toggle"
 import type { ListenerStatus } from "@/components/market-live/use-viewer-socket"
 import { price } from "@/lib/format"
+import { ihsgChange } from "@/lib/market-strip"
 
 // IHSG's last and change from its Day state: live, or the recorded day's at
-// the cursor; a dash until it comes.
-function IhsgFigure({ store }: { store: DayStateStore }) {
+// the cursor; a dash until it comes. An index frame carries no change, so it
+// is taken against the newest sealed day before `date`, the shown day, as
+// Market Ocean Bubbles' strip does.
+function IhsgFigure({
+  store,
+  sealedDays,
+  date,
+}: {
+  store: DayStateStore
+  sealedDays: ReadonlyArray<RecordedDay>
+  date: WibDate
+}) {
   const state = useDayState(store, IHSG)
+  const change =
+    state === undefined
+      ? undefined
+      : (state.change?.percent ??
+        Effect.runSync(ihsgChange(state.last, sealedDays, date)))
   return (
     <span aria-label="IHSG" className="text-[13px] whitespace-nowrap">
       <span className="text-muted-foreground">IHSG </span>
@@ -32,9 +48,7 @@ function IhsgFigure({ store }: { store: DayStateStore }) {
           <span className="tabular-nums">
             {Effect.runSync(price(state.last))}
           </span>{" "}
-          {state.change !== undefined && (
-            <Delta value={state.change.percent} className="text-[11px]" />
-          )}
+          <Delta value={change} empty={null} className="text-[11px]" />
         </>
       )}
     </span>
@@ -82,18 +96,23 @@ export function OceanStrip({
   dayStates,
   figures,
   days,
+  sealedDays,
+  date,
   alert,
 }: {
   dayStates: DayStateStore
   figures: ReactNode
   days: ReactNode
+  // The sealed days and the shown date, for IHSG's change.
+  sealedDays: ReadonlyArray<RecordedDay>
+  date: WibDate
   alert: ReactNode
 }) {
   return (
     <>
       <header className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <h1 className="text-2xl font-bold">Market Ocean</h1>
-        <IhsgFigure store={dayStates} />
+        <IhsgFigure store={dayStates} sealedDays={sealedDays} date={date} />
         {figures}
         <StripPhase />
         <div className="min-w-0 flex-1">{days}</div>

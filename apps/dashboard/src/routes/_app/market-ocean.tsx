@@ -10,7 +10,7 @@ import type { MarketClock } from "@/components/market-bubbles/use-market-flow"
 import { useCodeNames } from "@/components/market-bubbles/use-bubble-frame"
 import { useBubbleView } from "@/components/market-bubbles/use-bubble-view"
 
-import { DayStrip } from "@/components/market-live/day-strip"
+import { DayStrip, useSealedDays } from "@/components/market-live/day-strip"
 import {
   SelectedCodeBook,
   SelectedCodeChart,
@@ -256,6 +256,7 @@ function MarketOceanDay({
   })
   const { flow, watchlist } = view
   const marketPanes = useMarketPanes(view, market, clock, selectAt)
+  const sealedDays = useSealedDays(clock.today)
   return (
     <>
       <OceanLayout
@@ -265,6 +266,8 @@ function MarketOceanDay({
               dayStates={view.stores.dayStates}
               figures={marketPanes.figures}
               days={days}
+              sealedDays={sealedDays}
+              date={day ?? clock.today}
               alert={view.newVersion.alert}
             />
           ),
