@@ -12,6 +12,7 @@ Undoing it means giving the map and the Sonar sockets of their own again, and a 
 Sites:
 
 - `apps/dashboard/src/routes/_app/market-ocean.tsx`
+- `apps/dashboard/src/components/market-ocean/ocean-day.tsx`
 - `apps/dashboard/src/components/market-live/selected-code-day.tsx`
 - `apps/dashboard/src/components/market-ocean/market-listeners.ts`
 - `apps/dashboard/src/components/market-live/use-viewer-socket.ts`

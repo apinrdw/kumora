@@ -1,0 +1,275 @@
+import { useRouter } from "@tanstack/react-router"
+import { clientRuntime, type StockCode } from "@workspace/client"
+import { IHSG, type WibDate } from "@workspace/relay"
+import { Effect } from "effect"
+import { useCallback, useEffect, useMemo } from "react"
+
+import { MarketFlowFigures } from "@/components/market-bubbles/market-strip-bar"
+import type { MarketClock } from "@/components/market-bubbles/use-market-flow"
+import { useCodeNames } from "@/components/market-bubbles/use-bubble-frame"
+import { useBubbleView } from "@/components/market-bubbles/use-bubble-view"
+import { useSealedDays } from "@/components/market-live/day-strip"
+import {
+  SelectedCodeBook,
+  SelectedCodeChart,
+  SelectedCodeReadout,
+  SelectedCodeTape,
+  type MarketDay,
+  type SelectedCodeDay,
+  useSearchChange,
+  useSelectedCodeDay,
+} from "@/components/market-live/selected-code-day"
+import { StockCodePalette } from "@/components/market-live/stock-code-palette"
+import { SweepLog } from "@/components/market-live/sweep-log"
+import { useMarketListeners } from "@/components/market-ocean/market-listeners"
+import {
+  OceanLayout,
+  useEventPane,
+} from "@/components/market-ocean/ocean-layout"
+import { OceanMap } from "@/components/market-ocean/ocean-map"
+import {
+  LiveDayOnly,
+  OceanStrip,
+  PaneFreshness,
+} from "@/components/market-ocean/ocean-panes"
+import { OceanSonar } from "@/components/market-ocean/ocean-sonar"
+import { WatchlistBooks } from "@/components/market-ocean/watchlist-books"
+import { eventKey } from "@/lib/book-events"
+import { rememberStock } from "@/lib/last-stock"
+import type { MarketOceanSearch, Pane } from "@/lib/market-ocean-search"
+import type { MarketEvent } from "@/lib/order-flow-events"
+import type { ClosedMarket } from "@/server/market-live/closed-market"
+
+// Market Ocean's day (spec apinrdw/kumora#908): the page's stores and its
+// one viewer socket for one day mode, and the panes over them.
+// Decision: Market Ocean opens one viewer socket
+// (apps/dashboard/docs/adr/0171-market-ocean-opens-one-viewer-socket.md)
+
+// The page's URL: its search params and the navigate that changes them.
+export interface OceanRoute {
+  readonly search: MarketOceanSearch
+  readonly navigate: (options: {
+    search: (previous: MarketOceanSearch) => MarketOceanSearch
+    replace: boolean
+    resetScroll: boolean
+  }) => Promise<void>
+}
+
+// Picking a code adds a history entry, leaves the event and is remembered
+// for the next visit; switching a pane replaces the entry and keeps the
+// scroll.
+function useMarketOceanSearch(
+  { search, navigate }: OceanRoute,
+  selected: StockCode
+) {
+  const { event } = search
+  const { pane, leaves } = useEventPane(search.pane, event)
+  const { change, select } = useSearchChange<MarketOceanSearch>(navigate)
+  const pickPane = useCallback(
+    (next: Pane) =>
+      change({ pane: next, ...(leaves(next) && { event: undefined }) }, true),
+    [change, leaves]
+  )
+  // An event picks its code, and the readout's list lands on it.
+  const selectAt = useCallback(
+    (picked: MarketEvent) =>
+      change(
+        { code: picked.code, event: Effect.runSync(eventKey(picked)) },
+        false
+      ),
+    [change]
+  )
+  useEffect(() => {
+    clientRuntime.runFork(rememberStock(selected))
+  }, [selected])
+  return { select, selectAt, pane, pickPane, event }
+}
+
+// Market Ocean on a code: its address, for a bubble's link.
+function useOceanHref() {
+  const router = useRouter()
+  return useCallback(
+    (code: StockCode) =>
+      router.buildLocation({ to: "/market-ocean", search: { code } }).href,
+    [router]
+  )
+}
+
+/**
+ * The market panes on `market`'s day: the strip's market figures, the map
+ * and the Order Book Sonar, over listeners (market-listeners.ts). `tapeView` is `view`
+ * with its viewer messages and a newer protocol handed to those listeners too,
+ * for the live tape, whose socket is the page's one on the live day.
+ */
+function useMarketPanes(
+  route: OceanRoute,
+  view: SelectedCodeDay,
+  market: MarketDay,
+  clock: MarketClock,
+  onEvent: (event: MarketEvent) => void
+) {
+  const { readings, watchedBooks } = view.stores
+  const watchlistStores = useMemo(
+    () => [readings, watchedBooks],
+    [readings, watchedBooks]
+  )
+  const listeners = useMarketListeners({
+    market,
+    clock,
+    watched: view.watched,
+    watchlistStores,
+    page: { apply: view.apply, outdated: view.newVersion.outdated },
+  })
+  const { view: mapView, change: changeMap } = useBubbleView(
+    route.search,
+    route.navigate
+  )
+  const names = useCodeNames(view.codes)
+  const hrefOf = useOceanHref()
+  const { bubbles } = listeners
+  const { clockOffset } = clock
+  const tapeView = {
+    ...view,
+    apply: listeners.tape.apply,
+    newVersion: { ...view.newVersion, outdated: listeners.tape.outdated },
+  }
+  if (market === "past")
+    return {
+      tapeView,
+      figures: undefined,
+      map: <LiveDayOnly label="Market map" />,
+      sonar: <LiveDayOnly label="Order Book Sonar" />,
+    }
+  return {
+    tapeView,
+    figures: (
+      <MarketFlowFigures flow={bubbles.flow} clockOffset={clockOffset} />
+    ),
+    map: (
+      <OceanMap
+        flow={bubbles.flow}
+        status={bubbles.status}
+        clockOffset={clockOffset}
+        view={mapView}
+        onView={changeMap}
+        names={names}
+        selected={view.selected}
+        hrefOf={hrefOf}
+        onSelect={view.select}
+        freshness={<PaneFreshness market={market} status={bubbles.status} />}
+      />
+    ),
+    sonar: (
+      <OceanSonar
+        radar={listeners.radar}
+        watchlist={view.watchlist.codes}
+        selected={view.selected}
+        onSelect={view.select}
+        onEvent={onEvent}
+        freshness={
+          <PaneFreshness market={market} status={listeners.radar.status} />
+        }
+      />
+    ),
+  }
+}
+
+// IHSG is watched beside the watchlist, so the strip has its Day state.
+const ALSO_WATCH: ReadonlyArray<StockCode> = [IHSG]
+
+/**
+ * Market Ocean on one day mode (`shownDay`'s `mount`): every store and
+ * socket that day mode fills, and the panes over them. The page keys it by
+ * the mount.
+ */
+export function MarketOceanDay({
+  route,
+  selected,
+  day,
+  clock,
+  market,
+  days,
+  closed,
+}: {
+  route: OceanRoute
+  selected: StockCode
+  day: WibDate | undefined
+  clock: MarketClock
+  // The day the map shows, or none on a past day.
+  market: MarketDay
+  days: React.ReactNode
+  closed: ClosedMarket["closed"]
+}) {
+  const { select, selectAt, pane, pickPane, event } = useMarketOceanSearch(
+    route,
+    selected
+  )
+  const view = useSelectedCodeDay({
+    day,
+    today: clock.today,
+    selected,
+    select,
+    alsoWatch: ALSO_WATCH,
+    page: "Market Ocean",
+  })
+  const { flow, watchlist } = view
+  const marketPanes = useMarketPanes(route, view, market, clock, selectAt)
+  const sealedDays = useSealedDays(clock.today)
+  return (
+    <>
+      <OceanLayout
+        panes={{
+          strip: (
+            <OceanStrip
+              dayStates={view.stores.dayStates}
+              figures={marketPanes.figures}
+              days={days}
+              sealedDays={sealedDays}
+              date={day ?? clock.today}
+              alert={view.newVersion.alert}
+            />
+          ),
+          watchlistBooks: (
+            <WatchlistBooks
+              codes={watchlist.codes}
+              list={view.codes}
+              dayStates={view.stores.dayStates}
+              readings={view.stores.readings}
+              books={view.stores.watchedBooks}
+              onAdd={watchlist.add}
+              onRemove={watchlist.remove}
+              onSelect={select}
+            />
+          ),
+          book: (
+            <>
+              <SelectedCodeBook view={view} />
+              <SelectedCodeReadout view={view} event={event} />
+            </>
+          ),
+          sweeps: flow && (
+            <SweepLog
+              store={flow.sweeps}
+              cursor={view.cursor}
+              withBrokers={view.withBrokers}
+            />
+          ),
+          charts: <SelectedCodeChart view={view} closed={closed} />,
+          // None for an index; a recorded day's says it shows today only.
+          allCodes:
+            flow === undefined ? undefined : day === undefined ? (
+              view.allCodes
+            ) : (
+              <LiveDayOnly label="All codes" />
+            ),
+          tape: <SelectedCodeTape view={marketPanes.tapeView} />,
+          map: marketPanes.map,
+          sonar: marketPanes.sonar,
+        }}
+        pane={pane}
+        onPane={pickPane}
+      />
+      <StockCodePalette list={view.codes} onPick={select} />
+    </>
+  )
+}
