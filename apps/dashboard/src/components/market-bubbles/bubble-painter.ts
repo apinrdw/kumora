@@ -291,6 +291,30 @@ export const makeBubblePainter = Effect.fnUntraced(function* (
     context.stroke()
   }
 
+  // Draws every body but the active one, too small ones skipped; the
+  // active body, drawn last, lifted, and the selected one, to ring.
+  const drawBodies = (
+    bodies: ReadonlyArray<Body>,
+    active: Frame["active"],
+    matches: SearchMatch,
+    selected: Frame["selected"]
+  ) => {
+    const glowFrom =
+      bodies.length > GLOWING ? bodies[bodies.length - GLOWING]!.r : 0
+    let top: Body | undefined
+    let mark: Body | undefined
+    for (const body of bodies) {
+      if (body.code === active) {
+        top = body
+        continue
+      }
+      if (body.r < 0.6) continue
+      searched(body, matches, body.r >= glowFrom && body.r > 14)
+      if (body.code === selected) mark = body
+    }
+    return { top, mark }
+  }
+
   return {
     // The canvas's pixels, for its size and the display's.
     resize: (size: Room) =>
@@ -305,19 +329,7 @@ export const makeBubblePainter = Effect.fnUntraced(function* (
       Effect.sync((): ReadonlyArray<LabelBox> => {
         context.setTransform(ratio, 0, 0, ratio, 0, 0)
         context.clearRect(0, 0, room.width, room.height)
-        const glowFrom =
-          bodies.length > GLOWING ? bodies[bodies.length - GLOWING]!.r : 0
-        let top: Body | undefined
-        let mark: Body | undefined
-        for (const body of bodies) {
-          if (body.code === active) {
-            top = body
-            continue
-          }
-          if (body.r < 0.6) continue
-          searched(body, matches, body.r >= glowFrom && body.r > 14)
-          if (body.code === selected) mark = body
-        }
+        const { top, mark } = drawBodies(bodies, active, matches, selected)
         context.globalAlpha = 1
         const boxes = drawSectorLabels(bodies, labels)
         if (mark !== undefined) ringSelected(mark)
