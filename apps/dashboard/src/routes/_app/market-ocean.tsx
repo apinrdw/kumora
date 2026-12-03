@@ -2,7 +2,7 @@ import { createFileRoute, useRouter } from "@tanstack/react-router"
 import { clientRuntime, type StockCode } from "@workspace/client"
 import { IHSG, type ViewerDown, type WibDate } from "@workspace/relay"
 import { loadServerFn, runLoader } from "@workspace/server/loader"
-import { Effect, Fiber } from "effect"
+import { Effect } from "effect"
 import { useCallback, useEffect, useMemo } from "react"
 
 import { MarketFlowFigures } from "@/components/market-bubbles/market-strip-bar"
@@ -35,8 +35,9 @@ import {
 } from "@/components/market-ocean/ocean-panes"
 import { OceanSonar } from "@/components/market-ocean/ocean-sonar"
 import { WatchlistBooks } from "@/components/market-ocean/watchlist-books"
+import { useLastStock } from "@/components/use-last-stock"
 import { eventKey } from "@/lib/book-events"
-import { lastStock, rememberStock } from "@/lib/last-stock"
+import { rememberStock } from "@/lib/last-stock"
 import type { MarketEvent } from "@/lib/order-flow-events"
 import {
   parseMarketOceanSearch,
@@ -65,30 +66,23 @@ export const Route = createFileRoute("/_app/market-ocean")({
 })
 
 // No code in the URL: the code this browser viewed last, else BBCA, put in
-// it. Browser storage exists only in the browser, so the page waits for it
-// there.
+// it.
 function useLastCode(code: StockCode | undefined) {
   const navigate = Route.useNavigate()
-  useEffect(() => {
-    if (code !== undefined) return
-    const fiber = clientRuntime.runFork(
-      Effect.flatMap(lastStock, (last) =>
-        Effect.sync(
-          () =>
-            void navigate({
-              search: (previous: MarketOceanSearch) => ({
-                ...previous,
-                code: last,
-              }),
-              replace: true,
-            })
-        )
-      )
+  useLastStock(
+    code === undefined,
+    useCallback(
+      (last: StockCode) =>
+        void navigate({
+          search: (previous: MarketOceanSearch) => ({
+            ...previous,
+            code: last,
+          }),
+          replace: true,
+        }),
+      [navigate]
     )
-    return () => {
-      clientRuntime.runFork(Fiber.interrupt(fiber))
-    }
-  }, [code, navigate])
+  )
 }
 
 function MarketOceanPage() {
