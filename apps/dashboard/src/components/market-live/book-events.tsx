@@ -324,7 +324,7 @@ export function BookEventList({
   return (
     <section
       aria-label="Events"
-      className="flex min-w-0 flex-col gap-1 lg:col-span-2 2xl:col-span-1"
+      className="flex min-w-0 flex-col gap-1 @[40rem]/readout:col-span-2 @[50rem]/readout:col-span-1"
     >
       <h3 className="text-[10px] tracking-[0.08em] text-muted-foreground uppercase">
         Events

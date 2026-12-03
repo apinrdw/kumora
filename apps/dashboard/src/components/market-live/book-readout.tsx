@@ -288,15 +288,15 @@ function RecordedReadings({
   return <Readings readings={readings} prices={prices} paused={undefined} />
 }
 
-// The strip's columns on a wide screen, by how many parts sit beside the
-// readings.
+// The strip's columns, by how many parts sit beside the readings, from its
+// own width rather than the window's, as Market Ocean's book column is a
+// fifth of the window: side by side from 40rem, where the fill estimate's
+// order size fits beside the readings, and the book events third from
+// 50rem (Live Waves' chart column from 1920 px). Narrower, the parts stack.
 const PART_COLUMNS = [
   undefined,
-  "lg:grid-cols-[1.1fr_1fr]",
-  // The book events sit under the readings and the fill estimate
-  // until 2xl: in layout B's chart column at lg, three parts squeeze the fill
-  // estimate's controls under the events list.
-  "lg:grid-cols-[1.1fr_1fr] 2xl:grid-cols-[1.1fr_1fr_1.2fr]",
+  "@[40rem]/readout:grid-cols-[1.1fr_1fr]",
+  "@[40rem]/readout:grid-cols-[1.1fr_1fr] @[50rem]/readout:grid-cols-[1.1fr_1fr_1.2fr]",
 ]
 
 // The header's note: the levels read and, on a recorded day, the frame's time.
@@ -358,7 +358,7 @@ export function BookReadout({
   return (
     <section
       aria-label="Book readout"
-      className="flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-card p-2.5"
+      className="@container/readout flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-card p-2.5"
     >
       <header className="flex items-center gap-2">
         <h2 className="text-sm font-semibold">Book readout</h2>
