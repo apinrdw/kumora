@@ -67,7 +67,7 @@ const pauseNote = Effect.fnUntraced(function* (
 })
 
 // The diverging bar: bids to the right of the middle, offers to the left.
-function ImbalanceBar({ imbalance }: { imbalance: number | undefined }) {
+export function ImbalanceBar({ imbalance }: { imbalance: number | undefined }) {
   const share = imbalance ?? 0
   return (
     <span
