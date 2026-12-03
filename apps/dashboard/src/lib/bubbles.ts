@@ -869,35 +869,53 @@ export const bubbleTone = (bubble: BubbleFigures, view: BubbleView) =>
 const FILL = 0.34
 
 // The smallest radius a bubble is drawn at, up to 300 shown: room for its
-// code at 8 px, the smallest a code is read at.
-const MIN_RADIUS = 13
+// code at 10 px, read across a 5120 px screen.
+const MIN_RADIUS = 18
 
 // The radius scale: a bubble's radius is k·√size, so the bubbles of `sizes`
 // fill FILL of a `width` × `height` canvas (px), but no smaller than the
-// floor, which is smaller when more than 300 are shown. One code far larger
-// than the rest on a short canvas would outgrow it: the largest bubble's
-// diameter is at most the height. A canvas with no room, as a hidden tab's,
-// scales every bubble to nothing.
+// floor, which is smaller when more than 300 are shown. The floored bubbles'
+// area comes out of the larger ones', so the larger shrink to make room for
+// the small ones' codes. One code far larger than the rest on a short canvas
+// would outgrow it: the largest bubble's diameter is at most the height. A
+// canvas with no room, as a hidden tab's, scales every bubble to nothing.
 export const bubbleScale = (
   sizes: ReadonlyArray<number>,
   width: number,
   height: number
 ) =>
   Effect.sync(() => {
-    let total = 0
-    let largest = 0
-    for (const size of sizes) {
-      total += size
-      largest = Math.max(largest, size)
+    const minRadius = sizes.length > 300 ? 4 : MIN_RADIUS
+    const total = sizes.reduce((held, size) => held + size, 0)
+    if (total <= 0 || width <= 0 || height <= 0) return { k: 0, minRadius }
+    const room = FILL * width * height
+    let k = Math.sqrt(room / (Math.PI * total))
+    // Each pass floors more bubbles and shrinks k, so it ends by the count.
+    for (const _ of sizes) {
+      const next = flooredK(sizes, k, minRadius, room)
+      if (next >= k) break
+      k = next
     }
-    if (total <= 0 || width <= 0 || height <= 0)
-      return { k: 0, minRadius: sizes.length > 300 ? 4 : MIN_RADIUS }
-    const filling = Math.sqrt((FILL * width * height) / (Math.PI * total))
-    return {
-      k: Math.min(filling, height / 2 / Math.sqrt(largest)),
-      minRadius: sizes.length > 300 ? 4 : MIN_RADIUS,
-    }
+    const largest = Math.max(...sizes)
+    return { k: Math.min(k, height / 2 / Math.sqrt(largest)), minRadius }
   })
+
+// The scale at which the bubbles above the floor at `k` fill what the
+// floored ones leave of `room` (px²); 0 when they leave none.
+const flooredK = (
+  sizes: ReadonlyArray<number>,
+  k: number,
+  minRadius: number,
+  room: number
+) => {
+  let floored = 0
+  let rest = 0
+  for (const size of sizes)
+    if (k * Math.sqrt(size) < minRadius) floored += 1
+    else rest += size
+  const free = room - floored * Math.PI * minRadius ** 2
+  return free > 0 && rest > 0 ? Math.sqrt(free / (Math.PI * rest)) : 0
+}
 
 // The radius from which a bubble writes each line: its code, then its
 // metric %, then its size figure; and from which it draws its company's logo
@@ -905,7 +923,7 @@ export const bubbleScale = (
 // All's smallest names its code.
 export const LABEL_RADII = {
   code: MIN_RADIUS,
-  metric: 17,
+  metric: 22,
   figure: 26,
   logo: 26,
 } as const
@@ -916,12 +934,12 @@ const CODE_WIDTH_SHARE = 0.86
 const CODE_FONT_FLOOR = 7
 
 // A code's font size in a bubble of `radius`, given the code's width at a
-// 1 px font: a third of the radius between 8 and 30 px, shrunk to fit within
+// 1 px font: a third of the radius between 10 and 30 px, shrunk to fit within
 // the bubble; none below the code's radius or the font floor.
 export const codeFontSize = (radius: number, widthAtOnePx: number) =>
   Effect.sync(() => {
     if (radius < LABEL_RADII.code) return undefined
-    const natural = Math.max(8, Math.min(30, radius * 0.36))
+    const natural = Math.max(10, Math.min(30, radius * 0.36))
     const fits = (2 * radius * CODE_WIDTH_SHARE) / widthAtOnePx
     const size = Math.min(natural, fits)
     return size < CODE_FONT_FLOOR ? undefined : size

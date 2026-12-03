@@ -835,7 +835,7 @@ describe("radii and labels", () => {
         const area = (size: number) => Math.PI * (k * Math.sqrt(size)) ** 2
         expect((area(400) + area(100)) / (1000 * 500)).toBeCloseTo(0.34)
         expect(k * Math.sqrt(400)).toBeCloseTo(2 * k * Math.sqrt(100))
-        expect(minRadius).toBe(13)
+        expect(minRadius).toBe(18)
         expect(
           (yield* bubbleScale(
             Array.from({ length: 301 }, () => 1),
@@ -843,6 +843,22 @@ describe("radii and labels", () => {
             1000
           )).minRadius
         ).toBe(4)
+      })
+  )
+
+  it.effect(
+    "takes the floored bubbles' area from the larger ones, which shrink",
+    () =>
+      Effect.gen(function* () {
+        // One code far larger than 99 small ones, all of which floor.
+        const sizes = [10_000, ...Array.from({ length: 99 }, () => 1)]
+        const { k, minRadius } = yield* bubbleScale(sizes, 1000, 500)
+        const largest = k * Math.sqrt(10_000)
+        const unfloored = Math.sqrt((0.34 * 1000 * 500) / (Math.PI * 10_099))
+        expect(largest).toBeLessThan(unfloored * 100)
+        // The canvas's FILL holds the floored bubbles and the larger one.
+        const area = Math.PI * largest ** 2 + 99 * Math.PI * minRadius ** 2
+        expect(area / (1000 * 500)).toBeCloseTo(0.34)
       })
   )
 
@@ -866,11 +882,11 @@ describe("radii and labels", () => {
   // A code's width at a 1 px font, about four capitals in the map's bold.
   const FOUR_CAPITALS = 2.6
 
-  it.effect("writes the code of every bubble from the map's 13 px floor", () =>
+  it.effect("writes the code of every bubble from the map's 18 px floor", () =>
     Effect.gen(function* () {
-      expect(yield* codeFontSize(13, FOUR_CAPITALS)).toBeDefined()
+      expect(yield* codeFontSize(18, FOUR_CAPITALS)).toBeDefined()
       // Only All's 4 px floor, over 300 codes, leaves a bubble unwritten.
-      expect(yield* codeFontSize(12.9, FOUR_CAPITALS)).toBeUndefined()
+      expect(yield* codeFontSize(17.9, FOUR_CAPITALS)).toBeUndefined()
     })
   )
 
@@ -878,9 +894,9 @@ describe("radii and labels", () => {
     "writes a code at a readable size that fits within its bubble",
     () =>
       Effect.gen(function* () {
-        // Four capitals at the floor read at 8 px, as on a larger bubble.
-        expect(yield* codeFontSize(13, FOUR_CAPITALS)).toBe(8)
-        for (const radius of [13, 14, 16, 20]) {
+        // Four capitals at the floor read at 10 px, as on a larger bubble.
+        expect(yield* codeFontSize(18, FOUR_CAPITALS)).toBe(10)
+        for (const radius of [18, 20, 24, 28]) {
           const size = (yield* codeFontSize(radius, FOUR_CAPITALS))!
           expect(size * FOUR_CAPITALS).toBeLessThanOrEqual(2 * radius * 0.86)
           expect(size).toBeGreaterThanOrEqual(7)
@@ -894,7 +910,7 @@ describe("radii and labels", () => {
   it.effect("writes no code smaller than 7 px", () =>
     Effect.gen(function* () {
       // Six wide capitals at the floor would need a font under 7 px.
-      expect(yield* codeFontSize(13, 4.2)).toBeUndefined()
+      expect(yield* codeFontSize(18, 4.6)).toBeUndefined()
     })
   )
 

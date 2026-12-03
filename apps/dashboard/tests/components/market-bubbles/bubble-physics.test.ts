@@ -154,6 +154,14 @@ test("a code that leaves shrinks out, and its body goes", () => {
   expect([...physics.bodies.keys()]).toEqual([codeOf(1), codeOf(2)])
 })
 
+test("a bubble that grows lands on its radius, not a hair under it", () => {
+  const physics = settled(1)
+  const body = physics.bodies.get(codeOf(0))!
+  body.r = body.targetR / 2
+  steps(physics, 600)
+  expect(body.r).toBe(body.targetR)
+})
+
 test("a hovered bubble is drawn 1.7 times its radius, and keeps its place", () => {
   const physics = settled(2)
   const body = physics.bodies.get(codeOf(1))!

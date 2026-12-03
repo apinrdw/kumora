@@ -85,6 +85,8 @@ interface Touch {
 // Motion (spec apinrdw/kumora#427, "Cadence"): radius and tone ease 12 % and
 // 10 % of the way to their targets each frame.
 const RADIUS_EASE = 0.12
+// Within this of its target (px), a radius is at it.
+const RADIUS_LANDED = 0.01
 const TONE_EASE = 0.1
 const HOVER_EASE = 0.25
 const HOVER_SCALE = 1.7
@@ -239,7 +241,11 @@ export const makeBubblePhysics = Effect.sync(() => {
 
   // One body's radius, tone and hover ease.
   const ease = (body: Body, hovered: StockCode | undefined) => {
-    body.r += ((body.leaving ? 0 : body.targetR) - body.r) * RADIUS_EASE
+    const toR = body.leaving ? 0 : body.targetR
+    body.r += (toR - body.r) * RADIUS_EASE
+    // Lands on its target: an ease alone stops a hair short, under the
+    // radius a label starts at.
+    if (Math.abs(toR - body.r) < RADIUS_LANDED) body.r = toR
     body.tone += (body.targetTone - body.tone) * TONE_EASE
     body.shownR += (shownAt(body, hovered) - body.shownR) * HOVER_EASE
   }
