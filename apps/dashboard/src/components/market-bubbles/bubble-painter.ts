@@ -5,7 +5,7 @@
 import type { SectorName, StockCode } from "@workspace/relay"
 import { Effect } from "effect"
 
-import { LABEL_RADII } from "@/lib/bubbles"
+import { codeFontSize, LABEL_RADII } from "@/lib/bubbles"
 
 import {
   LABEL_EDGE,
@@ -118,11 +118,17 @@ export const makeBubblePainter = Effect.fnUntraced(function* (
       ? Math.min(radius * LOGO_SHARE, LOGO_MAX)
       : 0
 
+  // The code's width at a 1 px font, measured at 100 px for precision.
+  const codeWidth = (code: string) => {
+    context.font = `800 100px ${palette.font}`
+    return context.measureText(code).width / 100
+  }
+
   const label = (body: Body, radius: number) => {
-    if (radius < LABEL_RADII.code) return
+    const size = Effect.runSync(codeFontSize(radius, codeWidth(body.code)))
+    if (size === undefined) return
     const lines =
       radius >= LABEL_RADII.figure ? 3 : radius >= LABEL_RADII.metric ? 2 : 1
-    const size = Math.max(8, Math.min(30, radius * 0.36))
     const lineHeight = size * 0.95
     // The logo sits above the code, and the whole block stays centred.
     const across = logoWidth(body, radius)

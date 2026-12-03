@@ -19,6 +19,7 @@ import {
   bubbleScale,
   bubbleTone,
   bubblesOf,
+  codeFontSize,
   makeMarketFlow,
   missingFromBackfill,
   sizeFigure,
@@ -859,6 +860,38 @@ describe("radii and labels", () => {
       // A hidden tab's canvas, under the label band.
       expect((yield* bubbleScale([400, 100], 0, -32)).k).toBe(0)
       expect((yield* bubbleScale([400, 100], 390, 0)).k).toBe(0)
+    })
+  )
+
+  // A code's width at a 1 px font, about four capitals in the map's bold.
+  const FOUR_CAPITALS = 2.6
+
+  it.effect("writes the code of every bubble from the map's 7 px floor", () =>
+    Effect.gen(function* () {
+      expect(yield* codeFontSize(7, FOUR_CAPITALS)).toBeDefined()
+      expect(yield* codeFontSize(9, FOUR_CAPITALS)).toBeDefined()
+      // Only All's 4 px floor, over 300 codes, leaves a bubble unwritten.
+      expect(yield* codeFontSize(6.9, FOUR_CAPITALS)).toBeUndefined()
+    })
+  )
+
+  it.effect("shrinks a code to fit within its bubble", () =>
+    Effect.gen(function* () {
+      for (const radius of [7, 8, 9, 10, 11, 13, 16]) {
+        const size = (yield* codeFontSize(radius, FOUR_CAPITALS))!
+        expect(size * FOUR_CAPITALS).toBeLessThanOrEqual(2 * radius * 0.86)
+        expect(size).toBeGreaterThanOrEqual(4.5)
+      }
+      // A larger bubble keeps the size it had, a third of its radius.
+      expect(yield* codeFontSize(50, FOUR_CAPITALS)).toBe(18)
+      expect(yield* codeFontSize(120, FOUR_CAPITALS)).toBe(30)
+    })
+  )
+
+  it.effect("writes no code too small to read", () =>
+    Effect.gen(function* () {
+      // Six wide capitals in a 7 px bubble would need a font under 4.5 px.
+      expect(yield* codeFontSize(7, 4.2)).toBeUndefined()
     })
   )
 
