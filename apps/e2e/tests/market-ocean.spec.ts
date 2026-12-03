@@ -380,3 +380,47 @@ test("with Market Live Waves open in another tab, a sweep alert plays once", asy
   expect((await buys(ocean)) + (await buys(waves))).toBe(1)
   relay.close()
 })
+
+test("from 2560 px, the panes sit in layout D's five columns", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 5120, height: 1440 })
+  await page.goto(`${DASHBOARD}${PAGE}?code=BBCA`)
+  await expect(
+    page.getByRole("region", { name: "Chart" }).getByRole("heading", {
+      name: "BBCA",
+    })
+  ).toBeVisible()
+  const box = async (area: string) => {
+    const found = await page.locator(`[data-area="${area}"]`).boundingBox()
+    if (found === null) throw new Error(`${area} is not laid out`)
+    return found
+  }
+  const [strip, wbooks, book, sweeps, charts, flow, map, sonar] =
+    await Promise.all(
+      [
+        "strip",
+        "wbooks",
+        "book",
+        "sweeps",
+        "charts",
+        "flow",
+        "map",
+        "sonar",
+      ].map(box)
+    )
+  // The strip spans the columns over them.
+  for (const pane of [wbooks!, book!, charts!, flow!, map!])
+    expect(pane.y).toBeGreaterThanOrEqual(strip!.y + strip!.height)
+  // Left to right: the watchlist books, the book, the charts, the flow, the
+  // map.
+  const columns = [wbooks!, book!, charts!, flow!, map!].map((pane) => pane.x)
+  expect(columns).toEqual([...columns].sort((a, b) => a - b))
+  // The sweep log under the book, the Sonar under the map.
+  expect(sweeps!.x).toBe(book!.x)
+  expect(sweeps!.y).toBeGreaterThan(book!.y)
+  expect(sonar!.x).toBe(map!.x)
+  expect(sonar!.y).toBeGreaterThan(map!.y)
+  // The charts are the widest column after the watchlist books.
+  expect(charts!.width).toBeGreaterThan(book!.width * 2)
+})
