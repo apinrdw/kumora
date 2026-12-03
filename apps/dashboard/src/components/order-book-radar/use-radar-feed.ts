@@ -1,22 +1,14 @@
-import { clientRuntime, viewerMessages } from "@workspace/client"
-import {
-  MarketLivePath,
-  StockCode,
-  ViewerProtocolVersion,
-  type ViewerUp,
-} from "@workspace/relay"
-import { DateTime, Effect, Fiber, Stream, SubscriptionRef } from "effect"
-import { useEffect, useMemo, useRef, useState } from "react"
+import { StockCode, type ViewerDown } from "@workspace/relay"
+import { DateTime, Effect } from "effect"
+import { useCallback, useMemo, useRef, useState } from "react"
 
 import { useBookAlerts } from "@/components/book-alerts/use-book-alerts"
-import { makeBookReadingsStore } from "@/components/market-live/book-readings-store"
 import {
-  applyConditions,
-  conditionsReconnecting,
-  resetConditions,
-} from "@/components/market-live/market-conditions"
+  makeBookReadingsStore,
+  type BookReadingsStore,
+} from "@/components/market-live/book-readings-store"
 import { makeOrderBookStore } from "@/components/market-live/order-book-store"
-import { signInAgain } from "@/components/market-live/sign-in-again"
+import { useViewerSocket } from "@/components/market-live/use-viewer-socket"
 
 import { makeFiguresStore } from "./figures-store"
 import { makeRadarEventsStore } from "./radar-events-store"
@@ -28,31 +20,42 @@ import { makeRadarEventsStore } from "./radar-events-store"
 // See spec apinrdw/kumora#517, "Data" and "The scanner".
 const IHSG = StockCode.make("IHSG")
 
-const selectOf = (
-  unfolded: StockCode | undefined,
-  watchlist: ReadonlyArray<StockCode>
-): Effect.Effect<ViewerUp> =>
-  Effect.succeed({
-    _tag: "Select",
-    protocolVersion: ViewerProtocolVersion,
-    selected: unfolded ?? IHSG,
-    watchlist,
-  })
-
 type FeedStatus = "connecting" | "live" | "new-version"
 
-// The scanner's viewer socket: every code's readings, figures and book
-// events, the
-// unfolded code's book, the market conditions, and how far the market
-// clock runs ahead of the browser's, from each message's sent instant.
-// Every message feeds the browser's book event alerts too.
+/**
+ * What the scanner ranks, fed by whichever viewer socket the page holds:
+ * every code's readings (into `readings`), figures and book events, and how
+ * far the market clock runs ahead of the browser's, from each message's
+ * sent instant. `hear` takes each message.
+ */
+export function useRadarListener(readings: BookReadingsStore) {
+  const [figures] = useState(() => Effect.runSync(makeFiguresStore))
+  const [events] = useState(() => Effect.runSync(makeRadarEventsStore))
+  const [status, setStatus] = useState<FeedStatus>("connecting")
+  const clockOffset = useRef(0)
+  const hear = useCallback(
+    (message: ViewerDown) => {
+      clockOffset.current = DateTime.toEpochMillis(message.at) - Date.now()
+      readings.apply(message)
+      figures.apply(message)
+      events.apply(message)
+      if (message._tag === "Snapshot") setStatus("live")
+    },
+    [readings, figures, events]
+  )
+  const outdated = useCallback(() => setStatus("new-version"), [])
+  return { readings, figures, events, status, clockOffset, hear, outdated }
+}
+
+// The scanner's own viewer socket: the listener's figures, the unfolded
+// code's book, the market conditions. Every message feeds the browser's book
+// event alerts too.
 export function useRadarFeed(
   unfolded: StockCode | undefined,
   watchlist: ReadonlyArray<StockCode>
 ) {
   const [readings] = useState(() => Effect.runSync(makeBookReadingsStore))
-  const [figures] = useState(() => Effect.runSync(makeFiguresStore))
-  const [events] = useState(() => Effect.runSync(makeRadarEventsStore))
+  const listener = useRadarListener(readings)
   const book = useMemo(
     () =>
       unfolded === undefined
@@ -60,62 +63,21 @@ export function useRadarFeed(
         : Effect.runSync(makeOrderBookStore(unfolded)),
     [unfolded]
   )
-  const [status, setStatus] = useState<FeedStatus>("connecting")
-  const clockOffset = useRef(0)
-  const [select] = useState(() =>
-    Effect.runSync(
-      Effect.flatMap(selectOf(unfolded, watchlist), SubscriptionRef.make)
-    )
-  )
-  useEffect(() => {
-    clientRuntime.runFork(
-      Effect.flatMap(selectOf(unfolded, watchlist), (next) =>
-        SubscriptionRef.set(select, next)
-      )
-    )
-  }, [select, unfolded, watchlist])
-  // The latest book store, so a new unfolded code doesn't reopen the socket.
-  const held = useRef(book)
-  useEffect(() => {
-    held.current = book
-  }, [book])
   const tellAlerts = useBookAlerts()
-  const heard = useRef(tellAlerts)
-  useEffect(() => {
-    heard.current = tellAlerts
-  }, [tellAlerts])
-
-  useEffect(() => {
-    const scheme = window.location.protocol === "https:" ? "wss" : "ws"
-    const messages = viewerMessages({
-      url: `${scheme}://${window.location.host}${MarketLivePath.live}`,
-      select,
-      onReconnecting: conditionsReconnecting,
-    })
-    const fiber = clientRuntime.runFork(
-      Stream.runForEach(messages, (message) =>
-        Effect.sync(() => {
-          clockOffset.current = DateTime.toEpochMillis(message.at) - Date.now()
-          readings.apply(message)
-          figures.apply(message)
-          events.apply(message)
-          held.current?.apply(message)
-          heard.current(message)
-          if (message._tag === "Snapshot") setStatus("live")
-        }).pipe(Effect.andThen(applyConditions(message)))
-      ).pipe(
-        Effect.catchTags({
-          SignInRequired: () => signInAgain,
-          NewVersion: () => Effect.sync(() => setStatus("new-version")),
-        })
-      )
-    )
-    return () => {
-      clientRuntime.runFork(
-        Fiber.interrupt(fiber).pipe(Effect.andThen(resetConditions))
-      )
-    }
-  }, [select, readings, figures, events])
-
+  const { hear: listen, outdated } = listener
+  const hear = useCallback(
+    (message: ViewerDown) => {
+      listen(message)
+      book?.apply(message)
+      tellAlerts(message)
+    },
+    [listen, book, tellAlerts]
+  )
+  const selection = useMemo(
+    () => ({ selected: unfolded ?? IHSG, watchlist }),
+    [unfolded, watchlist]
+  )
+  useViewerSocket(selection, hear, outdated)
+  const { figures, events, status, clockOffset } = listener
   return { readings, figures, events, book, status, clockOffset }
 }
