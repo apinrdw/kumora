@@ -11,6 +11,8 @@ import { act } from "react"
 import { createRoot } from "react-dom/client"
 import { afterEach, expect, test, vi } from "vitest"
 
+import { makeBookReadingsStore } from "@/components/market-live/book-readings-store"
+import { makeWatchedBooksStore } from "@/components/market-live/watched-books-store"
 import {
   useMarketFeeds,
   type MarketDay,
@@ -65,6 +67,14 @@ const snapshot = (): ViewerDown => ({
       offer: { lots: 300, lotsPerOrder: 10 },
     },
   ],
+  watchedBooks: [
+    {
+      code: BBCA,
+      bids: [{ price: 9000, lots: 120, orders: 7 }],
+      offers: [{ price: 9025, lots: 80, orders: 4 }],
+      previousClose: 9000,
+    },
+  ],
 })
 
 // The feeds on `market`'s day, the Sonar's readings of BBCA, and `send`
@@ -76,12 +86,19 @@ const mount = async (market: MarketDay) => {
     bbca: () => BookReadings | undefined
     hear: (message: ViewerDown) => void
   } = { bbca: () => undefined, hear: () => undefined }
+  // The page's own stores, which the watchlist cards read.
+  const cards = {
+    readings: Effect.runSync(makeBookReadingsStore),
+    books: Effect.runSync(makeWatchedBooksStore),
+  }
+  const watchlistStores = [cards.readings, cards.books]
   function Harness() {
     const feeds = useMarketFeeds({
       market,
       today: TODAY,
       clockOffset: 0,
       watched: NO_CODES,
+      watchlistStores,
       onNewVersion: () => undefined,
     })
     held.bbca = () => feeds.radar.readings.readingsOf(BBCA)
@@ -92,6 +109,7 @@ const mount = async (market: MarketDay) => {
   await act<void>(() => root.render(<Harness />))
   return {
     held,
+    cards,
     send: (message: ViewerDown) => Queue.offerUnsafe(socket, message),
     unmount: () => act<void>(() => root.unmount()),
   }
@@ -110,11 +128,23 @@ test("at today's close the Sonar ranks from the market panes' own listening sock
   await page.unmount()
 })
 
+test("at today's close the watchlist cards fill from the listening socket", async () => {
+  vi.useFakeTimers({ now: NOW })
+  const page = await mount("close")
+  page.send(snapshot())
+  await settle()
+  expect(page.cards.books.bookOf(BBCA)?.bids[0]?.lots).toBe(120)
+  expect(page.cards.readings.readingsOf(BBCA)?.imbalance).toBe(0.4)
+  await page.unmount()
+})
+
 test("on the live day the Sonar hears the page's socket and opens none", async () => {
   vi.useFakeTimers({ now: NOW })
   const page = await mount("live")
   act(() => page.held.hear(snapshot()))
   expect(page.held.bbca()?.imbalance).toBe(0.4)
   expect(mocks.socket.opened).toBe(0)
+  // The page's socket feeds the cards' stores itself, through the page.
+  expect(page.cards.books.bookOf(BBCA)).toBeUndefined()
   await page.unmount()
 })

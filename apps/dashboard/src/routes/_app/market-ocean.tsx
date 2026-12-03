@@ -3,7 +3,7 @@ import { clientRuntime, type StockCode } from "@workspace/client"
 import type { ViewerDown, WibDate } from "@workspace/relay"
 import { loadServerFn, runLoader } from "@workspace/server/loader"
 import { Effect, Fiber } from "effect"
-import { useCallback, useEffect } from "react"
+import { useCallback, useEffect, useMemo } from "react"
 
 import { MarketFlowFigures } from "@/components/market-bubbles/market-strip-bar"
 import { useCodeNames } from "@/components/market-bubbles/use-bubble-frame"
@@ -165,11 +165,17 @@ function useMarketPanes(
   clockOffset: number,
   onEvent: (event: MarketEvent) => void
 ) {
+  const { readings, watchedBooks } = view.stores
+  const watchlistStores = useMemo(
+    () => [readings, watchedBooks],
+    [readings, watchedBooks]
+  )
   const feeds = useMarketFeeds({
     market,
     today: view.today,
     clockOffset,
     watched: view.watched,
+    watchlistStores,
     onNewVersion: view.newVersion.outdated,
   })
   const { apply } = view

@@ -32,20 +32,25 @@ export const marketDayOf = (
  * The feeds that only listen, for the map and the Sonar: `hear` hands each
  * viewer message to every one. On the live day the page's socket calls it;
  * at today's close a listening socket selecting IHSG and watching `watched`
- * does, telling `onNewVersion` of a newer protocol; on a past day nothing
- * opens.
+ * does, telling `onNewVersion` of a newer protocol, and feeds
+ * `watchlistStores` too, the page's stores the watchlist cards read, which
+ * the page's socket feeds on the live day; on a past day nothing opens.
  */
 export function useMarketFeeds({
   market,
   today,
   clockOffset,
   watched,
+  watchlistStores,
   onNewVersion,
 }: {
   market: MarketDay
   today: WibDate
   clockOffset: number
   watched: ReadonlyArray<StockCode>
+  watchlistStores: ReadonlyArray<{
+    readonly apply: (message: ViewerDown) => void
+  }>
   onNewVersion: () => void
 }) {
   const bubbles = useMarketFlowListener(today, clockOffset)
@@ -62,12 +67,24 @@ export function useMarketFeeds({
     },
     [hearBubbles, hearRadar]
   )
+  const hearAtClose = useCallback(
+    (message: ViewerDown) => {
+      hear(message)
+      for (const store of watchlistStores) store.apply(message)
+    },
+    [hear, watchlistStores]
+  )
   const selection = useMemo(
     () =>
       market === "close" ? { selected: IHSG, watchlist: watched } : undefined,
     [market, watched]
   )
   // A new day or market clock reopens it, for that day's snapshot.
-  useViewerSocket(selection, hear, onNewVersion, `${today} ${clockOffset}`)
+  useViewerSocket(
+    selection,
+    hearAtClose,
+    onNewVersion,
+    `${today} ${clockOffset}`
+  )
   return { bubbles, radar, hear }
 }
