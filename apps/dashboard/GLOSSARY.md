@@ -185,6 +185,10 @@ _Avoid_: Quote, summary
 The resting buy orders (bid) and sell orders (offer) for one stock code, as price levels with their lots and number of orders. Live viewers see every code's. A day records a code's order book only from the first time a viewer selects or watches it that day to the close, and only for a code the day's code list names (before the list arrives, up to a fixed cap of codes); a day recorded before that change recorded every code's.
 _Avoid_: Depth, market depth
 
+**Watched book**:
+A watchlist code's best five order book price levels a side, each with its lots and frequency, and the code's previous close: what Market Ocean's watchlist shows of each code. Live only; a recorded day has none.
+_Avoid_: Mini book, book card, depth
+
 **Book reading**:
 A figure the Order Book Sonar measures from one stock code's order book, over the best five levels of each side: imbalance, lots per order and heavy side. Readings are measured only in sessions 1 and 2; in any other market phase they keep their last values, marked as paused. They describe liquidity and pressure, never which way the price will go.
 _Avoid_: Signal, indicator

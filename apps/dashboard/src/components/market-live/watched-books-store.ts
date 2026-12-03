@@ -13,7 +13,7 @@ export interface WatchedBooksStore {
 // watchlist's, so it replaces them all; a delta carries every viewer's
 // watched codes that changed, and its books replace theirs.
 // Decision: watched codes' best 5 levels ride every viewer message
-// (apps/dashboard/docs/adr/0171-watched-codes-best-5-levels-ride-every-viewer-message.md)
+// (packages/relay/docs/adr/0029-watched-codes-best-5-levels-ride-every-viewer-message.md)
 export const makeWatchedBooksStore = Effect.sync((): WatchedBooksStore => {
   let held = new Map<StockCode, WatchedBook>()
   const listeners = new Set<() => void>()

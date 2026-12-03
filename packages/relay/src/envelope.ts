@@ -39,6 +39,8 @@ const acceptedIngestVersions: ReadonlyArray<unknown> = [
 // 11: snapshots carry the day's standout sweeps (spec apinrdw/kumora#705).
 // 12: snapshots and deltas carry watched codes' best 5 levels (spec
 // apinrdw/kumora#908).
+// Decision: watched codes' best 5 levels ride every viewer message
+// (packages/relay/docs/adr/0029-watched-codes-best-5-levels-ride-every-viewer-message.md)
 export const ViewerProtocolVersion = 12
 
 // Decision: 4403 refuses the token, 4426 a protocol; both stop ingest retries

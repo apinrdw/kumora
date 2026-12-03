@@ -936,7 +936,7 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
   // The changed books' watched books that differ from those sent, of codes
   // some viewer selected or watches.
   // Decision: watched codes' best 5 levels ride every viewer message
-  // (apps/dashboard/docs/adr/0171-watched-codes-best-5-levels-ride-every-viewer-message.md)
+  // (packages/relay/docs/adr/0029-watched-codes-best-5-levels-ride-every-viewer-message.md)
   const changedWatched = Effect.fnUntraced(function* (
     changedBooks: ReadonlyArray<OrderBook>
   ) {
@@ -1807,7 +1807,7 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
 
   // A Select's watchlist codes that have a book, as watched books.
   // Decision: watched codes' best 5 levels ride every viewer message
-  // (apps/dashboard/docs/adr/0171-watched-codes-best-5-levels-ride-every-viewer-message.md)
+  // (packages/relay/docs/adr/0029-watched-codes-best-5-levels-ride-every-viewer-message.md)
   const watchedBooksOf = Effect.fnUntraced(function* (
     watchlist: ReadonlyArray<StockCode>,
     live: boolean
