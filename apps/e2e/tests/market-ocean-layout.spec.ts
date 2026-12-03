@@ -298,6 +298,58 @@ test("from 1280 px, the right column's tabs switch between the map, the Sonar, A
   await shows("Running trades")
 })
 
+// An index (IHSG) has no sweep log and no All codes: no bar offers either,
+// a bar showing one falls back to another, and the fixed sweeps area says
+// why it is empty.
+test("with an index selected, no bar offers Sweeps or All codes, and no area is left blank", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 5120, height: 1440 })
+  await page.goto(`${DASHBOARD}${PAGE}?code=IHSG&pane=allCodes`)
+  const all = panes(page)
+  // Hydrated: the map's feed is live.
+  await expect(all.Map).toHaveAttribute("data-flow", "live")
+  const flow = page.getByRole("tablist", { name: "Market flow" })
+  await expect(flow.getByRole("tab")).toHaveText(["Running trades"])
+  await expect(all["Running trades"]).toBeVisible()
+  await expect(all["All codes"]).toHaveCount(0)
+  await expect(all.Sweeps).toHaveCount(0)
+  await expect(
+    area(page, "sweeps").getByRole("region", { name: "Sweeps" })
+  ).toContainText("No sweeps for an index")
+
+  await page.setViewportSize({ width: 1920, height: 1080 })
+  const side = page.getByRole("tablist", { name: "Market panes" })
+  await expect(side.getByRole("tab")).toHaveText([
+    "Map",
+    "Sonar",
+    "Running trades",
+  ])
+  await expect(side.getByRole("tab", { name: "Map" })).toHaveAttribute(
+    "aria-selected",
+    "true"
+  )
+  await expect(all.Map).toBeVisible()
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto(`${DASHBOARD}${PAGE}?code=IHSG&pane=sweeps`)
+  await expect(all.Map).toHaveAttribute("data-flow", "live")
+  const tabs = page.getByRole("tablist", { name: "Panes", exact: true })
+  await expect(tabs.getByRole("tab")).toHaveText([
+    "Map",
+    "Sonar",
+    "Tape",
+    "Watchlist",
+    "Book",
+  ])
+  await expect(tabs.getByRole("tab", { name: "Map" })).toHaveAttribute(
+    "aria-selected",
+    "true"
+  )
+  await expect(all.Map).toBeVisible()
+  await expect(area(page, "sweeps")).toBeHidden()
+})
+
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true })
 
