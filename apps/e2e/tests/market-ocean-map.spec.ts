@@ -58,6 +58,16 @@ const settledAt = (node: Locator) =>
       })
   )
 
+// A strip's market figures, joined: value, frequency and the counts.
+const figuresOf = async (strip: Locator) =>
+  (
+    await Promise.all(
+      ["Value", "Freq", "Up", "Down", "Unchanged"].map((figure) =>
+        strip.getByLabel(figure).innerText()
+      )
+    )
+  ).join("|")
+
 // The page's viewer sockets open at once, the most ever: React's
 // development double mount opens and closes one at once.
 async function countSockets(page: Page) {
@@ -91,6 +101,19 @@ test("the map draws the live day from the page's one socket, keeps its view in t
   )
   const map = page.getByRole("region", { name: "Market map" })
   await expect(map).toHaveAttribute("data-flow", "live")
+  // The strip's market phase, as Market Ocean Bubbles' strip shows it.
+  await expect(
+    page.locator('[data-area="strip"]').getByLabel("Market phase")
+  ).toBeVisible()
+
+  // Market Ocean Bubbles beside it, open before the trade, so both hear it
+  // live rather than one from its backfill.
+  const bubblesPage = await page.context().newPage()
+  await bubblesPage.goto(`${DASHBOARD}/market-bubbles`)
+  const bubblesStrip = bubblesPage.getByRole("group", {
+    name: "Market figures",
+  })
+  await expect(bubblesStrip).toBeVisible()
 
   const relay = await openIngest()
   await relay.sendAjaib([
@@ -102,6 +125,8 @@ test("the map draws the live day from the page's one socket, keeps its view in t
       lot: 50_000,
     }),
   ])
+  // A feed arriving: the map's freshness pill says Live.
+  await expect(map).toContainText("LIVE")
   relay.close()
 
   const bubble = bubbleOf(page, code)
@@ -111,11 +136,23 @@ test("the map draws the live day from the page's one socket, keeps its view in t
   )
   await expect(bubble).not.toHaveAttribute("aria-current", "true")
 
-  // The strip counts the day so far, as Market Ocean Bubbles' does.
+  // The strip counts the day so far, as Market Ocean Bubbles' does: the
+  // same figures, read until both pages have taken the same trades.
   const strip = page.getByRole("group", { name: "Market figures" })
   await expect(strip.getByLabel("Value")).toContainText("Rp")
-  for (const figure of ["Freq", "Up", "Down", "Unchanged"])
-    await expect(strip.getByLabel(figure)).toHaveText(/\d/)
+  await expect(bubblesStrip.getByLabel("Value")).toContainText("Rp")
+  await expect
+    .poll(
+      async () => {
+        const [ocean, bubbles] = await Promise.all(
+          [strip, bubblesStrip].map((group) => figuresOf(group))
+        )
+        return ocean === bubbles ? ocean : `${ocean} ≠ ${bubbles}`
+      },
+      { timeout: 10_000 }
+    )
+    .toMatch(/^Value Rp.*\|Freq \d/)
+  await bubblesPage.close()
 
   // A filter changes the view and lands in the URL beside the code.
   await map
