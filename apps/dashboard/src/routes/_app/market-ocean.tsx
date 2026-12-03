@@ -23,7 +23,6 @@ import {
 } from "@/components/market-live/selected-code-day"
 import { StockCodePalette } from "@/components/market-live/stock-code-palette"
 import { SweepLog } from "@/components/market-live/sweep-log"
-import { Watchlist } from "@/components/market-live/watchlist"
 import {
   marketDayOf,
   useMarketFeeds,
@@ -38,6 +37,7 @@ import {
   OceanStrip,
 } from "@/components/market-ocean/ocean-panes"
 import { OceanSonar } from "@/components/market-ocean/ocean-sonar"
+import { WatchlistBooks } from "@/components/market-ocean/watchlist-books"
 import { eventKey } from "@/lib/book-events"
 import { lastStock, rememberStock } from "@/lib/last-stock"
 import type { MarketEvent } from "@/lib/order-flow-events"
@@ -275,10 +275,12 @@ function MarketOceanDay({
             />
           ),
           wbooks: (
-            <Watchlist
+            <WatchlistBooks
               codes={watchlist.codes}
               list={view.codes}
-              store={view.stores.dayStates}
+              dayStates={view.stores.dayStates}
+              readings={view.stores.readings}
+              books={view.stores.watchedBooks}
               onAdd={watchlist.add}
               onRemove={watchlist.remove}
               onSelect={select}

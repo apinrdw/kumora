@@ -8,25 +8,13 @@ import { compact, plain, tapeTime } from "@/lib/format"
 import { LadderMarks, LadderMarksLegend } from "./book-events"
 import { StaleSince, useMergedStale } from "./market-conditions"
 import type { OrderBookStore } from "./order-book-store"
+import { priceTone } from "./price-tone"
 
 // The ladder shows 10 levels a side; the depth curve draws 20 (spec
 // apinrdw/kumora#138, "Order book").
 const LADDER_LEVELS = 10
 
 const PROVENANCE = { Stockbit: "Stockbit", Ajaib: "Ajaib (fallback)" } as const
-
-// A level's price against the previous close: up green, down red, and
-// yellow at it, as IDX broker apps colour a book; neutral with no close.
-const priceTone = (price: number, previousClose: number | undefined) =>
-  Effect.sync(() =>
-    previousClose === undefined
-      ? "text-neutral"
-      : price === previousClose
-        ? "text-warning"
-        : price > previousClose
-          ? "text-up"
-          : "text-down"
-  )
 
 // A lot figure with its bar behind it, scaled to the largest level shown:
 // bids grow from the right edge, offers from the left.
