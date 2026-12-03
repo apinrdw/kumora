@@ -28,6 +28,8 @@ const mocks = vi.hoisted(() => ({
     vi.fn<(fresh?: boolean) => Effect.Effect<ReadonlyArray<RecordedDay>>>(),
   // The loader's answer.
   market: undefined as unknown as ClosedMarket,
+  // The day's mounts, each by its market day and shown date.
+  mounts: [] as Array<string>,
 }))
 
 vi.mock("@workspace/client", async (importOriginal) => ({
@@ -39,12 +41,24 @@ vi.mock("@/server/market-live/market-ocean.functions", () => ({
   marketOceanFn: () => Promise.resolve({ ...mocks.market, clockOffset: 0 }),
 }))
 // The day's stores and panes have their own tests: here, its strip of days
-// only, remounted with each day mode as the page keys it.
-vi.mock("@/components/market-ocean/ocean-day", () => ({
-  MarketOceanDay: ({ days }: Parameters<typeof MarketOceanDay>[0]) => (
-    <>{days}</>
-  ),
-}))
+// only, remounted with each day mode as the page keys it, and its mounts.
+vi.mock("@/components/market-ocean/ocean-day", async () => {
+  const { useEffect, useState } = await import("react")
+  return {
+    MarketOceanDay: ({
+      days,
+      market,
+      day,
+    }: Parameters<typeof MarketOceanDay>[0]) => {
+      // The props it mounted with: a mount's, not a later render's.
+      const [mounted] = useState(() => `${market} ${day ?? "-"}`)
+      useEffect(() => {
+        mocks.mounts.push(mounted)
+      }, [mounted])
+      return <>{days}</>
+    },
+  }
+})
 
 const FRIDAY = WibDate.make("2026-11-06")
 const MONDAY = WibDate.make("2026-11-09")
@@ -70,6 +84,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers()
   mocks.fetchDayStrip.mockReset()
+  mocks.mounts = []
 })
 
 // The route under the app's pathless layout, as routeTree.gen.ts nests it,
@@ -128,5 +143,29 @@ test("at 17:00 the live day turns to today's close and the day strip still asks 
     "Mon, Nov 9IHSG ▲ 0.50% naik",
     "Fri, Nov 6IHSG ▲ 0.50% naik",
   ])
+  await close()
+})
+
+test("the day remounts with each day mode, today's close picked as a recorded day included", async () => {
+  mocks.fetchDayStrip.mockImplementation(() => Effect.succeed([row(FRIDAY)]))
+  mocks.market = { today: MONDAY, changesIn: LATER }
+  const { router, close } = await open("/market-ocean?code=BBCA")
+  expect(mocks.mounts).toEqual(["live -"])
+  // 17:00: today's close.
+  mocks.market = {
+    closed: { day: MONDAY, phase: "closed" },
+    today: MONDAY,
+    changesIn: LATER,
+  }
+  await act(() => router.invalidate())
+  expect(mocks.mounts).toEqual(["live -", "close 2026-11-09"])
+  // The same date picked from the strip: recorded, on fresh stores.
+  await act(async () =>
+    router.history.push(`/market-ocean?code=BBCA&day=${MONDAY}`)
+  )
+  expect(
+    mocks.mounts,
+    "today's close picked as a recorded day mounts a fresh day"
+  ).toEqual(["live -", "close 2026-11-09", "past 2026-11-09"])
   await close()
 })
