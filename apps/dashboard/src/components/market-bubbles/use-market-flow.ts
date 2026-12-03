@@ -1,36 +1,15 @@
-import {
-  StockCode,
-  clientRuntime,
-  fetchBubbles,
-  viewerMessages,
-} from "@workspace/client"
+import { StockCode, clientRuntime, fetchBubbles } from "@workspace/client"
 import {
   FLUSH_PAST_MINUTE,
-  MarketLivePath,
   MINUTE_MS,
-  ViewerProtocolVersion,
   type ViewerDown,
-  type ViewerUp,
   type WibDate,
 } from "@workspace/relay"
-import {
-  Clock,
-  Duration,
-  Effect,
-  Fiber,
-  Option,
-  Schedule,
-  Stream,
-  SubscriptionRef,
-} from "effect"
-import { useEffect, useState } from "react"
+import { Clock, Duration, Effect, Fiber, Option, Schedule } from "effect"
+import { useCallback, useEffect, useRef, useState } from "react"
 
-import {
-  applyConditions,
-  conditionsReconnecting,
-  resetConditions,
-} from "@/components/market-live/market-conditions"
 import { signInAgain } from "@/components/market-live/sign-in-again"
+import { useViewerSocket } from "@/components/market-live/use-viewer-socket"
 import {
   applyBubbles,
   applyMessage,
@@ -39,29 +18,13 @@ import {
   type MarketFlow,
 } from "@/lib/bubbles"
 
-// The page selects IHSG on the viewer socket. Every delta carries
-// every code's changed candles and the whole tape whatever is selected, and
-// an index has no book or sweeps to send; the header strip reads IHSG's Day
-// state from it (spec apinrdw/kumora#427, "The header strip").
 const IHSG = StockCode.make("IHSG")
-const SELECT: ViewerUp = {
-  _tag: "Select",
-  protocolVersion: ViewerProtocolVersion,
-  selected: IHSG,
-  watchlist: [],
-}
 
 const BACKFILL_RETRY = Schedule.spaced("15 seconds")
 
 // `live` once a snapshot came; `new-version` when the Worker runs a newer
 // viewer protocol and the page must reload.
 export type FlowStatus = "connecting" | "live" | "new-version"
-
-interface FlowListeners {
-  readonly setStatus: (status: FlowStatus) => void
-  // IHSG's last price, each time a message carries its Day state.
-  readonly setIhsg: (last: number) => void
-}
 
 const noteIhsg = (message: ViewerDown, setIhsg: (last: number) => void) =>
   Effect.sync(() => {
@@ -134,54 +97,6 @@ const followBackfill = Effect.fnUntraced(function* (
   }
 })
 
-// The live day's market flow into `flow`: the viewer socket's deltas and
-// tape, and the backfill after each snapshot, a reconnect's included, the
-// last snapshot's ask dropped; applyBubbles merges it without counting a
-// minute twice.
-const followMarketFlow = Effect.fnUntraced(
-  function* (
-    flow: MarketFlow,
-    { today, clockOffset }: DayClock,
-    { setStatus, setIhsg }: FlowListeners
-  ) {
-    const scheme = window.location.protocol === "https:" ? "wss" : "ws"
-    const select = yield* SubscriptionRef.make(SELECT)
-    const messages = viewerMessages({
-      url: `${scheme}://${window.location.host}${MarketLivePath.live}`,
-      select,
-      onReconnecting: conditionsReconnecting,
-    })
-    let backfill: Fiber.Fiber<void, unknown> | undefined
-    yield* Stream.runForEach(messages, (message) =>
-      Effect.gen(function* () {
-        yield* applyConditions(message)
-        yield* noteIhsg(message, setIhsg)
-        yield* applyMessage(flow, message)
-        if (message._tag === "Delta") return
-        yield* Effect.sync(() => setStatus("live"))
-        if (backfill !== undefined) yield* Fiber.interrupt(backfill)
-        backfill = yield* Effect.forkChild(
-          followBackfill(flow, today, clockOffset)
-        )
-      })
-    )
-  },
-  (effect, _flow, _clock, { setStatus }) =>
-    effect.pipe(
-      Effect.catchTags({
-        SignInRequired: () => signInAgain,
-        NewVersion: () => Effect.sync(() => setStatus("new-version")),
-      })
-    )
-)
-
-// The live day, and how far the market clock runs ahead of the browser's,
-// in ms.
-interface DayClock {
-  readonly today: WibDate
-  readonly clockOffset: number
-}
-
 // A fresh market flow for each day, so a page open overnight starts the new
 // day empty.
 function useDayFlow(today: WibDate): MarketFlow {
@@ -195,8 +110,65 @@ function useDayFlow(today: WibDate): MarketFlow {
   return next.flow
 }
 
-// The live day's market flow, the socket's status, and IHSG's last price;
-// none before its first Day state.
+/**
+ * The live day's market flow, fed by whichever viewer socket the page holds:
+ * `hear` takes each message, and after each snapshot, a reconnect's
+ * included, the backfill follows, the last snapshot's ask dropped;
+ * applyBubbles merges it without counting a minute twice. Also the feed's
+ * status and IHSG's last price, none before its first Day state.
+ */
+export function useMarketFlowListener(today: WibDate, clockOffset: number) {
+  const flow = useDayFlow(today)
+  const [status, setStatus] = useState<FlowStatus>("connecting")
+  // IHSG's last price with the day it came from, so a page open overnight
+  // shows none until the new day's own Day state.
+  const [ihsg, setIhsgOf] = useState<
+    { readonly today: WibDate; readonly last: number } | undefined
+  >(undefined)
+  // The day's listener, which follows one backfill at a time: a new
+  // snapshot replaces it, and it stops with the page or its day.
+  const heard = useRef<(message: ViewerDown) => void>(() => undefined)
+  useEffect(() => {
+    let backfill: Fiber.Fiber<void, unknown> | undefined
+    const drop = () => {
+      if (backfill !== undefined)
+        clientRuntime.runFork(Fiber.interrupt(backfill))
+    }
+    heard.current = (message) => {
+      clientRuntime.runSync(
+        Effect.andThen(
+          noteIhsg(message, (last) => setIhsgOf({ today, last })),
+          applyMessage(flow, message)
+        )
+      )
+      if (message._tag === "Delta") return
+      setStatus("live")
+      drop()
+      backfill = clientRuntime.runFork(followBackfill(flow, today, clockOffset))
+    }
+    return () => {
+      heard.current = () => undefined
+      drop()
+    }
+  }, [flow, today, clockOffset])
+  const hear = useCallback((message: ViewerDown) => heard.current(message), [])
+  const outdated = useCallback(() => setStatus("new-version"), [])
+  return {
+    flow,
+    status,
+    ihsg: ihsg?.today === today ? ihsg.last : undefined,
+    hear,
+    outdated,
+  }
+}
+
+// The page selects IHSG on its own viewer socket. Every delta carries
+// every code's changed candles and the whole tape whatever is selected, and
+// an index has no book or sweeps to send; the header strip reads IHSG's Day
+// state from it (spec apinrdw/kumora#427, "The header strip").
+const SELECTION = { selected: IHSG, watchlist: [] }
+
+// The live day's market flow on its own viewer socket.
 export function useMarketFlow(
   today: WibDate,
   clockOffset: number
@@ -205,23 +177,11 @@ export function useMarketFlow(
   readonly status: FlowStatus
   readonly ihsg: number | undefined
 } {
-  const flow = useDayFlow(today)
-  const [status, setStatus] = useState<FlowStatus>("connecting")
-  // IHSG's last price with the day it came from, so a page open overnight
-  // shows none until the new day's own Day state.
-  const [ihsg, setIhsgOf] = useState<
-    { readonly today: WibDate; readonly last: number } | undefined
-  >(undefined)
-  useEffect(() => {
-    const setIhsg = (last: number) => setIhsgOf({ today, last })
-    const fiber = clientRuntime.runFork(
-      followMarketFlow(flow, { today, clockOffset }, { setStatus, setIhsg })
-    )
-    return () => {
-      clientRuntime.runFork(
-        Fiber.interrupt(fiber).pipe(Effect.andThen(resetConditions))
-      )
-    }
-  }, [flow, today, clockOffset])
-  return { flow, status, ihsg: ihsg?.today === today ? ihsg.last : undefined }
+  const { flow, status, ihsg, hear, outdated } = useMarketFlowListener(
+    today,
+    clockOffset
+  )
+  // A new day or market clock reopens the socket, for that day's snapshot.
+  useViewerSocket(SELECTION, hear, outdated, `${today} ${clockOffset}`)
+  return { flow, status, ihsg }
 }

@@ -149,10 +149,13 @@ function OrderBookRadarPage() {
             marketNow,
             watchlist: watched,
             events: scanner.events,
-            unfolded,
-            onUnfold: setUnfolded,
-            book: feed.book,
-            onOpen: open,
+            pick: {
+              _tag: "Unfold",
+              unfolded,
+              onUnfold: setUnfolded,
+              book: feed.book,
+              onOpen: open,
+            },
           }}
         />
         <EventFeed
