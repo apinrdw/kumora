@@ -931,7 +931,9 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
 
   // Each watched code's watched book every ready viewer holds, as JSON. A code
   // whose book changes while no viewer watches it is dropped, so a viewer
-  // watching it later, which starts from its snapshot's, gets every change.
+  // watching it later, which starts from its snapshot's, gets every change. A
+  // snapshot that hands a viewer other levels drops the code too, so the next
+  // delta sends it to all, as `sentFigures` does.
   const sentWatched = new Map<StockCode, string>()
   // The changed books' watched books that differ from those sent, of codes
   // some viewer selected or watches.
@@ -1805,7 +1807,8 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
     }
   })
 
-  // A Select's watchlist codes that have a book, as watched books.
+  // A Select's watchlist codes that have a book, as watched books. A code
+  // whose watched book differs from the one sent leaves `sentWatched`.
   // Decision: watched codes' best 5 levels ride every viewer message
   // (packages/relay/docs/adr/0029-watched-codes-best-5-levels-ride-every-viewer-message.md)
   const watchedBooksOf = Effect.fnUntraced(function* (
@@ -1815,7 +1818,11 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
     const watched: Array<WatchedBook> = []
     for (const code of new Set(watchlist)) {
       const book = yield* books.bookOf(code, live)
-      if (book?._tag === "OrderBook") watched.push(watchedBookOf(book))
+      if (book?._tag !== "OrderBook") continue
+      const handed = watchedBookOf(book)
+      if (sentWatched.get(code) !== JSON.stringify(handed))
+        sentWatched.delete(code)
+      watched.push(handed)
     }
     return watched
   })
