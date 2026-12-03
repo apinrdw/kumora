@@ -17,7 +17,7 @@ import {
 } from "@/components/market-live/selected-code-day"
 import { SpeakerToggle } from "@/components/market-live/speaker-toggle"
 import { StockCodePalette } from "@/components/market-live/stock-code-palette"
-import { SweepLog } from "@/components/market-live/sweep-log"
+import { BigOnlyToggle, SweepLog } from "@/components/market-live/sweep-log"
 import { Watchlist } from "@/components/market-live/watchlist"
 import {
   DEFAULT_CODE,
@@ -97,7 +97,7 @@ function useMarketLiveSearch() {
     event,
     panel,
     pickPanel,
-    log: { bigOnly: big === true, onBigOnly: setBigOnly },
+    log: { on: big === true, onChange: setBigOnly },
   }
 }
 
@@ -132,7 +132,8 @@ function MarketLiveDay({
               store={flow.sweeps}
               cursor={view.cursor}
               withBrokers={view.withBrokers}
-              {...search.log}
+              bigOnly={search.log.on}
+              controls={<BigOnlyToggle {...search.log} />}
             />
           )
         }
