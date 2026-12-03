@@ -63,6 +63,55 @@ function Figure({
   )
 }
 
+// The day's value and frequency, and the up / down / unchanged counts.
+function FlowFigures({ figures }: { figures: MarketStrip }) {
+  return (
+    <>
+      <Figure label="Value">
+        <b className="num">
+          {Effect.runSync(sizeFigure("value", figures.value))}
+        </b>
+      </Figure>
+      <Figure label="Freq">
+        <b className="num">{Effect.runSync(compact(figures.frequency))}</b>
+      </Figure>
+      <Figure label="Up">
+        <b className="num text-up">{figures.up}</b>
+      </Figure>
+      <Figure label="Down">
+        <b className="num text-down">{figures.down}</b>
+      </Figure>
+      <Figure label="Unchanged">
+        <b className="num">{figures.unchanged}</b>
+      </Figure>
+    </>
+  )
+}
+
+/**
+ * The market's figures as the header strip shows them, each second, for a
+ * page whose strip has the rest: Market Ocean's.
+ */
+export function MarketFlowFigures({
+  flow,
+  clockOffset,
+}: {
+  flow: MarketFlow
+  clockOffset: number
+}) {
+  const held = useStripNow(flow, clockOffset)
+  if (held === undefined) return null
+  return (
+    <div
+      role="group"
+      aria-label="Market figures"
+      className="flex flex-wrap items-baseline gap-x-3.5 gap-y-1 text-xs"
+    >
+      <FlowFigures figures={held.figures} />
+    </div>
+  )
+}
+
 // The header strip (spec apinrdw/kumora#427, "The header strip"): IHSG and
 // its change against the last sealed day's close, the day's value and
 // frequency, the up / down / unchanged counts, then the Market phase and the
@@ -100,23 +149,7 @@ export function MarketStripBar({
         </b>{" "}
         <Delta value={change} empty={null} />
       </Figure>
-      <Figure label="Value">
-        <b className="num">
-          {Effect.runSync(sizeFigure("value", figures.value))}
-        </b>
-      </Figure>
-      <Figure label="Freq">
-        <b className="num">{Effect.runSync(compact(figures.frequency))}</b>
-      </Figure>
-      <Figure label="Up">
-        <b className="num text-up">{figures.up}</b>
-      </Figure>
-      <Figure label="Down">
-        <b className="num text-down">{figures.down}</b>
-      </Figure>
-      <Figure label="Unchanged">
-        <b className="num">{figures.unchanged}</b>
-      </Figure>
+      <FlowFigures figures={figures} />
       <span className="ml-auto flex gap-2 whitespace-nowrap">
         {phase !== undefined && <PhaseLabel phase={phase} />}
         <time aria-label="Market clock" className="num">

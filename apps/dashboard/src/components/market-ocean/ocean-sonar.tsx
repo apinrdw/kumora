@@ -1,13 +1,12 @@
-import type { StockCode, ViewerDown } from "@workspace/relay"
+import type { StockCode } from "@workspace/relay"
 import { Effect } from "effect"
-import { useCallback, useMemo, useState } from "react"
+import { useMemo, useState } from "react"
 
-import { makeBookReadingsStore } from "@/components/market-live/book-readings-store"
 import { useSpecialBoard } from "@/components/market-live/use-special-board"
 import { EventFeed } from "@/components/order-book-radar/event-feed"
 import { Halves } from "@/components/order-book-radar/scanner"
 import { Toolbar } from "@/components/order-book-radar/toolbar"
-import { useRadarListener } from "@/components/order-book-radar/use-radar-feed"
+import type { useRadarListener } from "@/components/order-book-radar/use-radar-feed"
 import { useRadarSettings } from "@/components/order-book-radar/use-radar-settings"
 import {
   useRanking,
@@ -17,26 +16,6 @@ import type { MarketEvent } from "@/lib/order-flow-events"
 import { coverageNote } from "@/lib/order-book-radar"
 
 type Radar = ReturnType<typeof useRadarListener>
-
-/**
- * The Sonar's listener on the page's viewer socket: `hear` hands each
- * message to `apply`, the rest of the page's, then to the Sonar. Its own
- * readings store, so the page's readout isn't told of each message twice.
- * The book alerts stay with the socket's owner, which tells them once.
- */
-export function useOceanRadar(apply: (message: ViewerDown) => void) {
-  const [readings] = useState(() => Effect.runSync(makeBookReadingsStore))
-  const radar = useRadarListener(readings)
-  const { hear: listen } = radar
-  const hear = useCallback(
-    (message: ViewerDown) => {
-      apply(message)
-      listen(message)
-    },
-    [apply, listen]
-  )
-  return { radar, hear }
-}
 
 /**
  * Market Ocean's Order Book Sonar (apinrdw/kumora#913): the scanner's

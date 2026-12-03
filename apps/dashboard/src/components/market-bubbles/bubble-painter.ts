@@ -18,14 +18,15 @@ import { liftedCircle, type Body, type Room } from "./bubble-physics"
 import type { SearchMatch } from "./bubble-search"
 
 // What a frame shows: the bodies, the smallest first, the sectors' labels, the
-// active bubble, what else the focus rings (a bubble or a label), and what the
-// search matches.
+// active bubble, what else the focus rings (a bubble or a label), what the
+// search matches, and the selected code, "" for none.
 interface Frame {
   readonly bodies: ReadonlyArray<Body>
   readonly labels: ReadonlyMap<SectorName, SectorLabel>
   readonly active: StockCode | undefined
   readonly focusRing: Body | LabelBox | undefined
   readonly matches: SearchMatch
+  readonly selected: string
 }
 
 type Rgb = readonly [number, number, number]
@@ -270,6 +271,10 @@ export const makeBubblePainter = Effect.fnUntraced(function* (
     label(shown, radius)
   }
 
+  // The selected code's mark: a ring off its bubble's edge, as the focus's is
+  // a ring on it.
+  const ringSelected = (on: Body) => ring(on.x, on.y, on.r + 4, 2)
+
   // Round what has the focus: a bubble, off its own edge, or a label.
   const ringFocus = (on: Body | LabelBox) => {
     if ("code" in on) return ring(on.x, on.y, on.r + 2, 2.5)
@@ -296,23 +301,26 @@ export const makeBubblePainter = Effect.fnUntraced(function* (
         surface.height = Math.round(room.height * ratio)
       }),
     // Draws a frame; where it drew the sector labels.
-    paint: ({ bodies, labels, active, focusRing, matches }: Frame) =>
+    paint: ({ bodies, labels, active, focusRing, matches, selected }: Frame) =>
       Effect.sync((): ReadonlyArray<LabelBox> => {
         context.setTransform(ratio, 0, 0, ratio, 0, 0)
         context.clearRect(0, 0, room.width, room.height)
         const glowFrom =
           bodies.length > GLOWING ? bodies[bodies.length - GLOWING]!.r : 0
         let top: Body | undefined
+        let mark: Body | undefined
         for (const body of bodies) {
           if (body.code === active) {
             top = body
             continue
           }
-          if (body.r >= 0.6)
-            searched(body, matches, body.r >= glowFrom && body.r > 14)
+          if (body.r < 0.6) continue
+          searched(body, matches, body.r >= glowFrom && body.r > 14)
+          if (body.code === selected) mark = body
         }
         context.globalAlpha = 1
         const boxes = drawSectorLabels(bodies, labels)
+        if (mark !== undefined) ringSelected(mark)
         if (focusRing !== undefined) ringFocus(focusRing)
         if (top !== undefined) lifted(top)
         return boxes

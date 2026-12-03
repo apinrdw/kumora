@@ -1,0 +1,120 @@
+// @vitest-environment happy-dom
+import type * as Client from "@workspace/client"
+import {
+  StockCode,
+  WibDate,
+  type BookReadings,
+  type ViewerDown,
+} from "@workspace/relay"
+import { DateTime, Effect, Option, Queue, Stream } from "effect"
+import { act } from "react"
+import { createRoot } from "react-dom/client"
+import { afterEach, expect, test, vi } from "vitest"
+
+import {
+  useMarketFeeds,
+  type MarketDay,
+} from "@/components/market-ocean/market-feeds"
+
+// React's `act` warns outside a test environment that declares itself.
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+
+const mocks = vi.hoisted(() => ({
+  socket: { messages: undefined as unknown, opened: 0 },
+}))
+
+vi.mock("@workspace/client", async (importOriginal) => ({
+  ...(await importOriginal<typeof Client>()),
+  fetchBubbles: () => Effect.succeed(Option.none()),
+  viewerMessages: () => {
+    mocks.socket.opened++
+    return mocks.socket.messages
+  },
+}))
+
+afterEach(() => {
+  vi.useRealTimers()
+  mocks.socket.opened = 0
+})
+
+const TODAY = WibDate.make("2026-12-03")
+const NOW = Date.parse("2026-12-03T17:30:00+07:00")
+const BBCA = StockCode.make("BBCA")
+const NO_CODES: ReadonlyArray<StockCode> = []
+
+// A snapshot with BBCA's readings, bid-heavy.
+const snapshot = (): ViewerDown => ({
+  _tag: "Snapshot",
+  at: DateTime.makeUnsafe(Date.now()),
+  selected: StockCode.make("IHSG"),
+  tape: [],
+  candles: [],
+  footprints: [],
+  conditions: {
+    phase: "closed",
+    relayOnline: true,
+    feeds: { Stockbit: "live", Ajaib: "live" },
+    gaps: [],
+  },
+  bookReadings: [
+    {
+      code: BBCA,
+      at: DateTime.makeUnsafe(NOW),
+      imbalance: 0.4,
+      bid: { lots: 700, lotsPerOrder: 10 },
+      offer: { lots: 300, lotsPerOrder: 10 },
+    },
+  ],
+})
+
+// The feeds on `market`'s day, the Sonar's readings of BBCA, and `send`
+// down a listening socket if one opens.
+const mount = async (market: MarketDay) => {
+  const socket = Effect.runSync(Queue.unbounded<ViewerDown>())
+  mocks.socket.messages = Stream.fromQueue(socket)
+  const held: {
+    bbca: () => BookReadings | undefined
+    hear: (message: ViewerDown) => void
+  } = { bbca: () => undefined, hear: () => undefined }
+  function Harness() {
+    const feeds = useMarketFeeds({
+      market,
+      today: TODAY,
+      clockOffset: 0,
+      watched: NO_CODES,
+      onNewVersion: () => undefined,
+    })
+    held.bbca = () => feeds.radar.readings.readingsOf(BBCA)
+    held.hear = feeds.hear
+    return null
+  }
+  const root = createRoot(document.createElement("div"))
+  await act<void>(() => root.render(<Harness />))
+  return {
+    held,
+    send: (message: ViewerDown) => Queue.offerUnsafe(socket, message),
+    unmount: () => act<void>(() => root.unmount()),
+  }
+}
+
+const settle = () => act(() => vi.advanceTimersByTimeAsync(20))
+
+// No e2e can shut the Test stage's market, so today's close is checked here.
+test("at today's close the Sonar ranks from the market panes' own listening socket", async () => {
+  vi.useFakeTimers({ now: NOW })
+  const page = await mount("close")
+  expect(mocks.socket.opened).toBe(1)
+  page.send(snapshot())
+  await settle()
+  expect(page.held.bbca()?.imbalance).toBe(0.4)
+  await page.unmount()
+})
+
+test("on the live day the Sonar hears the page's socket and opens none", async () => {
+  vi.useFakeTimers({ now: NOW })
+  const page = await mount("live")
+  act(() => page.held.hear(snapshot()))
+  expect(page.held.bbca()?.imbalance).toBe(0.4)
+  expect(mocks.socket.opened).toBe(0)
+  await page.unmount()
+})

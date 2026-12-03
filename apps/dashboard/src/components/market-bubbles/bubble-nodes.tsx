@@ -37,9 +37,11 @@ const groupsOf = Effect.fnUntraced(function* (
 // writes both without a style to match.
 const BubbleLink = memo(function BubbleLink({
   code,
+  current,
   hrefOf,
 }: {
   code: StockCode
+  current: boolean
   hrefOf: (code: StockCode) => string
 }) {
   const href = useMemo(() => hrefOf(code), [hrefOf, code])
@@ -49,6 +51,7 @@ const BubbleLink = memo(function BubbleLink({
     { kind: "bubble", value: code },
     {
       href,
+      "aria-current": current ? "true" : undefined,
       className: "outline-none",
       children: (
         <>
@@ -83,11 +86,13 @@ export function BubbleNodes({
   bubbles,
   sectors,
   labels,
+  selected,
   hrefOf,
 }: {
   bubbles: ReadonlyArray<BubbleFigures>
   sectors: SectorLookup
   labels: ReadonlyMap<SectorName, SectorLabel>
+  selected: StockCode | undefined
   hrefOf: (code: StockCode) => string
 }) {
   const groups = useMemo(
@@ -105,7 +110,12 @@ export function BubbleNodes({
           <LabelButton sector={sector} />
           <svg role="presentation" className="absolute inset-0 size-full">
             {group.map(({ code }) => (
-              <BubbleLink key={code} code={code} hrefOf={hrefOf} />
+              <BubbleLink
+                key={code}
+                code={code}
+                current={code === selected}
+                hrefOf={hrefOf}
+              />
             ))}
           </svg>
         </div>

@@ -263,7 +263,7 @@ test("a click on All codes, the tape or the watchlist, or the Ctrl+K palette, se
   relay.close()
 })
 
-test("a recorded day replays the charts, the book and the tape at the cursor on no socket, and All codes and the Sonar are live only", async ({
+test("a recorded day replays the charts, the book and the tape at the cursor on no socket, and All codes, the map and the Sonar are live only", async ({
   page,
 }) => {
   const base = freshTradeNumbers()
@@ -312,9 +312,12 @@ test("a recorded day replays the charts, the book and the tape at the cursor on 
   await expect(page.getByRole("region", { name: "All codes" })).toContainText(
     "Live day only"
   )
-  await expect(
-    page.getByRole("region", { name: "Order Book Sonar", exact: true })
-  ).toContainText("Live day only")
+  // The map and the Sonar show today only, and have no feed of it on a
+  // recorded day.
+  for (const pane of ["Market map", "Order Book Sonar"])
+    await expect(
+      page.getByRole("region", { name: pane, exact: true })
+    ).toContainText("Live day only")
   // A recorded day opens no viewer socket.
   expect(socket.most()).toBe(0)
 })

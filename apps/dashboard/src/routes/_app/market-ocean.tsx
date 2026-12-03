@@ -1,9 +1,13 @@
-import { createFileRoute } from "@tanstack/react-router"
+import { createFileRoute, useRouter } from "@tanstack/react-router"
 import { clientRuntime, type StockCode } from "@workspace/client"
-import type { WibDate } from "@workspace/relay"
+import type { ViewerDown, WibDate } from "@workspace/relay"
 import { loadServerFn, runLoader } from "@workspace/server/loader"
 import { Effect, Fiber } from "effect"
 import { useCallback, useEffect } from "react"
+
+import { MarketFlowFigures } from "@/components/market-bubbles/market-strip-bar"
+import { useCodeNames } from "@/components/market-bubbles/use-bubble-frame"
+import { useBubbleView } from "@/components/market-bubbles/use-bubble-view"
 
 import { DayStrip } from "@/components/market-live/day-strip"
 import {
@@ -13,24 +17,27 @@ import {
   SelectedCodeTape,
   useLoaderRefresh,
   shownDay,
+  type SelectedCodeDay,
   useSearchChange,
   useSelectedCodeDay,
 } from "@/components/market-live/selected-code-day"
 import { StockCodePalette } from "@/components/market-live/stock-code-palette"
 import { SweepLog } from "@/components/market-live/sweep-log"
 import { Watchlist } from "@/components/market-live/watchlist"
+import {
+  marketDayOf,
+  useMarketFeeds,
+  type MarketDay,
+} from "@/components/market-ocean/market-feeds"
 import { OceanLayout } from "@/components/market-ocean/ocean-layout"
+import { OceanMap } from "@/components/market-ocean/ocean-map"
 import {
   FlowTabs,
   IHSG,
   LiveDayOnly,
   OceanStrip,
-  PanePlaceholder,
 } from "@/components/market-ocean/ocean-panes"
-import {
-  OceanSonar,
-  useOceanRadar,
-} from "@/components/market-ocean/ocean-sonar"
+import { OceanSonar } from "@/components/market-ocean/ocean-sonar"
 import { eventKey } from "@/lib/book-events"
 import { lastStock, rememberStock } from "@/lib/last-stock"
 import type { MarketEvent } from "@/lib/order-flow-events"
@@ -40,7 +47,7 @@ import {
   type Pane,
 } from "@/lib/market-ocean-search"
 import type { ClosedMarket } from "@/server/market-live/closed-market"
-import { closedMarketFn } from "@/server/market-live/closed-market.functions"
+import { marketOceanFn } from "@/server/market-live/market-ocean.functions"
 
 // Market Ocean (spec apinrdw/kumora#908): the market map, the Order Book
 // Sonar and Market Live Waves' charts and tape on one screen, every pane
@@ -52,8 +59,9 @@ export const Route = createFileRoute("/_app/market-ocean")({
   },
   validateSearch: (raw: Record<string, unknown>) =>
     Effect.runSync(parseMarketOceanSearch(raw)),
-  // Live Waves' loader: the closed market, looked at again when it may change.
-  loader: () => runLoader(loadServerFn(() => closedMarketFn())),
+  // Live Waves' loader: the closed market, looked at again when it may
+  // change; with Market Ocean Bubbles' market clock offset, for the map.
+  loader: () => runLoader(loadServerFn(() => marketOceanFn())),
   staleTime: 60_000,
   head: () => ({ meta: [{ title: "Market Ocean · KUMORA Terminal" }] }),
   component: MarketOceanPage,
@@ -88,7 +96,7 @@ function useLastCode(code: StockCode | undefined) {
 
 function MarketOceanPage() {
   const { code, day } = Route.useSearch()
-  const { closed, today, changesIn } = Route.useLoaderData()
+  const { closed, today, changesIn, clockOffset } = Route.useLoaderData()
   useLoaderRefresh(changesIn)
   useLastCode(code)
   const shown = shownDay(day, closed)
@@ -100,6 +108,8 @@ function MarketOceanPage() {
         selected={code}
         day={shown.shown}
         today={today}
+        clockOffset={clockOffset}
+        market={marketDayOf(day, closed?.day, today)}
         days={<DayStrip shown={day} closedDay={closed?.day} />}
         closed={shown.closed}
       />
@@ -134,6 +144,89 @@ function useMarketOceanSearch(selected: StockCode) {
   return { select, selectAt, pane, pickPane, event }
 }
 
+// Market Ocean on a code: its address, for a bubble's link.
+function useOceanHref() {
+  const router = useRouter()
+  return useCallback(
+    (code: StockCode) =>
+      router.buildLocation({ to: "/market-ocean", search: { code } }).href,
+    [router]
+  )
+}
+
+/**
+ * The market panes on `market`'s day: the strip's market figures, the map
+ * and the Order Book Sonar, over feeds that only listen (market-feeds.ts). `tapeView` is `view`
+ * with its viewer messages handed to those feeds too, for the live tape,
+ * whose socket is the page's one on the live day.
+ */
+function useMarketPanes(
+  view: SelectedCodeDay,
+  market: MarketDay,
+  clockOffset: number,
+  onEvent: (event: MarketEvent) => void
+) {
+  const feeds = useMarketFeeds({
+    market,
+    today: view.today,
+    clockOffset,
+    watched: view.watched,
+    onNewVersion: view.newVersion.outdated,
+  })
+  const { apply } = view
+  const hearMarket = feeds.hear
+  const applyAll = useCallback(
+    (message: ViewerDown) => {
+      apply(message)
+      hearMarket(message)
+    },
+    [apply, hearMarket]
+  )
+  const { view: mapView, change: changeMap } = useBubbleView(
+    Route.useSearch(),
+    Route.useNavigate()
+  )
+  const names = useCodeNames(view.codes)
+  const hrefOf = useOceanHref()
+  const { bubbles } = feeds
+  const tapeView = { ...view, apply: applyAll }
+  if (market === "past")
+    return {
+      tapeView,
+      figures: undefined,
+      map: <LiveDayOnly label="Market map" />,
+      sonar: <LiveDayOnly label="Order Book Sonar" />,
+    }
+  return {
+    tapeView,
+    figures: (
+      <MarketFlowFigures flow={bubbles.flow} clockOffset={clockOffset} />
+    ),
+    map: (
+      <OceanMap
+        flow={bubbles.flow}
+        status={bubbles.status}
+        clockOffset={clockOffset}
+        view={mapView}
+        onView={changeMap}
+        names={names}
+        selected={view.selected}
+        hrefOf={hrefOf}
+        onSelect={view.select}
+      />
+    ),
+    sonar: (
+      <OceanSonar
+        radar={feeds.radar}
+        watchlist={view.watchlist.codes}
+        selected={view.selected}
+        onSelect={view.select}
+        onEvent={onEvent}
+      />
+    ),
+  }
+}
+
 // IHSG is watched beside the watchlist, so the strip has its Day state.
 const ALSO_WATCH: ReadonlyArray<StockCode> = [IHSG]
 
@@ -141,6 +234,8 @@ function MarketOceanDay({
   selected,
   day,
   today,
+  clockOffset,
+  market,
   days,
   closed,
 }: {
@@ -148,6 +243,10 @@ function MarketOceanDay({
   day: WibDate | undefined
   // The market clock's date: the live page's day.
   today: WibDate
+  // How far the market clock runs ahead of the browser's, in ms.
+  clockOffset: number
+  // The day the map shows, or none on a past day.
+  market: MarketDay
   days: React.ReactNode
   closed: ClosedMarket["closed"]
 }) {
@@ -162,8 +261,7 @@ function MarketOceanDay({
     page: "Market Ocean",
   })
   const { flow, watchlist } = view
-  // The tape's socket feeds the Sonar too.
-  const sonar = useOceanRadar(view.apply)
+  const marketPanes = useMarketPanes(view, market, clockOffset, selectAt)
   return (
     <>
       <OceanLayout
@@ -171,6 +269,7 @@ function MarketOceanDay({
           strip: (
             <OceanStrip
               dayStates={view.stores.dayStates}
+              figures={marketPanes.figures}
               days={days}
               alert={view.newVersion.alert}
             />
@@ -210,23 +309,11 @@ function MarketOceanDay({
                   <LiveDayOnly label="All codes" />
                 )
               }
-              tape={<SelectedCodeTape view={{ ...view, apply: sonar.hear }} />}
+              tape={<SelectedCodeTape view={marketPanes.tapeView} />}
             />
           ),
-          map: <PanePlaceholder label="Market map" />,
-          // Today's close opens no socket yet: live only, as a recorded day.
-          sonar:
-            day === undefined ? (
-              <OceanSonar
-                radar={sonar.radar}
-                watchlist={watchlist.codes}
-                selected={selected}
-                onSelect={select}
-                onEvent={selectAt}
-              />
-            ) : (
-              <LiveDayOnly label="Order Book Sonar" />
-            ),
+          map: marketPanes.map,
+          sonar: marketPanes.sonar,
         }}
       />
       <StockCodePalette list={view.codes} onPick={select} />
