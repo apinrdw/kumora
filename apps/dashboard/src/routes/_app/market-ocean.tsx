@@ -27,7 +27,13 @@ import {
   OceanStrip,
   PanePlaceholder,
 } from "@/components/market-ocean/ocean-panes"
+import {
+  OceanSonar,
+  useOceanRadar,
+} from "@/components/market-ocean/ocean-sonar"
+import { eventKey } from "@/lib/book-events"
 import { lastStock, rememberStock } from "@/lib/last-stock"
+import type { MarketEvent } from "@/lib/order-flow-events"
 import {
   parseMarketOceanSearch,
   type MarketOceanSearch,
@@ -113,10 +119,19 @@ function useMarketOceanSearch(selected: StockCode) {
     (next: Pane) => change({ pane: next }, true),
     [change]
   )
+  // An event picks its code, and the readout's list lands on it.
+  const selectAt = useCallback(
+    (picked: MarketEvent) =>
+      change(
+        { code: picked.code, event: Effect.runSync(eventKey(picked)) },
+        false
+      ),
+    [change]
+  )
   useEffect(() => {
     clientRuntime.runFork(rememberStock(selected))
   }, [selected])
-  return { select, pane, pickPane, event }
+  return { select, selectAt, pane, pickPane, event }
 }
 
 // IHSG is watched beside the watchlist, so the strip has its Day state.
@@ -136,7 +151,8 @@ function MarketOceanDay({
   days: React.ReactNode
   closed: ClosedMarket["closed"]
 }) {
-  const { select, pane, pickPane, event } = useMarketOceanSearch(selected)
+  const { select, selectAt, pane, pickPane, event } =
+    useMarketOceanSearch(selected)
   const view = useSelectedCodeDay({
     day,
     today,
@@ -146,6 +162,8 @@ function MarketOceanDay({
     page: "Market Ocean",
   })
   const { flow, watchlist } = view
+  // The tape's socket feeds the Sonar too.
+  const sonar = useOceanRadar(view.apply)
   return (
     <>
       <OceanLayout
@@ -192,11 +210,23 @@ function MarketOceanDay({
                   <LiveDayOnly label="All codes" />
                 )
               }
-              tape={<SelectedCodeTape view={view} />}
+              tape={<SelectedCodeTape view={{ ...view, apply: sonar.hear }} />}
             />
           ),
           map: <PanePlaceholder label="Market map" />,
-          sonar: <PanePlaceholder label="Order Book Sonar" />,
+          // Today's close opens no socket yet: live only, as a recorded day.
+          sonar:
+            day === undefined ? (
+              <OceanSonar
+                radar={sonar.radar}
+                watchlist={watchlist.codes}
+                selected={selected}
+                onSelect={select}
+                onEvent={selectAt}
+              />
+            ) : (
+              <LiveDayOnly label="Order Book Sonar" />
+            ),
         }}
       />
       <StockCodePalette list={view.codes} onPick={select} />

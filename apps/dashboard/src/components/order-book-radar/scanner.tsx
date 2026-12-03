@@ -428,9 +428,21 @@ export function Halves({
     <div
       onPointerEnter={() => onHover(true)}
       onPointerLeave={() => onHover(false)}
-      className="flex min-w-0 flex-col gap-2.5"
+      className={cn(
+        "flex min-w-0 flex-col gap-2.5",
+        view.pick._tag === "Select" && "@container/halves"
+      )}
     >
-      <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+      {/* Side by side from the page's md, or, selecting in a pane, from the
+          pane's 42rem. */}
+      <div
+        className={cn(
+          "grid grid-cols-1 gap-2.5",
+          view.pick._tag === "Select"
+            ? "@2xl/halves:grid-cols-2"
+            : "md:grid-cols-2"
+        )}
+      >
         {HALVES.map(({ half, title, tone }) => (
           <section
             key={half}

@@ -3,6 +3,7 @@
 // codes' book and order flow events, mixed newest first, live. Each opens
 // Market Live Waves at the event.
 import type { StockCode } from "@workspace/relay"
+import { cn } from "@workspace/ui/lib/utils"
 import { DateTime, Effect } from "effect"
 import { useMemo, useSyncExternalStore } from "react"
 
@@ -54,10 +55,13 @@ export function EventFeed({
   store,
   codes,
   onOpen,
+  className,
 }: {
   store: RadarEventsStore
   codes: ReadonlySet<StockCode>
   onOpen: (event: MarketEvent) => void
+  // A page's own size and placing, over the Order Book Sonar's.
+  className?: string
 }) {
   const events = useSyncExternalStore(
     store.subscribe,
@@ -71,7 +75,10 @@ export function EventFeed({
   return (
     <section
       aria-label="Events"
-      className="bg-surface max-h-[50vh] min-w-0 overflow-auto rounded-md border border-border min-[1100px]:sticky min-[1100px]:top-2 min-[1100px]:max-h-[74vh]"
+      className={cn(
+        "bg-surface max-h-[50vh] min-w-0 overflow-auto rounded-md border border-border min-[1100px]:sticky min-[1100px]:top-2 min-[1100px]:max-h-[74vh]",
+        className
+      )}
     >
       <h2 className="bg-surface sticky top-0 flex justify-between border-b border-border px-2.5 py-2 text-[13px] font-semibold">
         <span>Events</span>
