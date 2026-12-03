@@ -127,6 +127,46 @@ test("an event's click selects its code and the book readout's list lands on it"
   relay.close()
 })
 
+test.describe("on a phone", () => {
+  test.use({ hasTouch: true })
+
+  test("an event's tap opens the Book tab, its readout's list landed on the event", async ({
+    page,
+  }) => {
+    // The file's 5120 px, set before each test, made a phone's.
+    await page.setViewportSize({ width: 390, height: 844 })
+    const code = freshCode("OP")
+    const relay = await openIngest()
+    await relay.sendStockbit(bookOf(code, 300, 100))
+    let first: number | undefined
+    await withFigures(page, [code], (sentAt) => [
+      eaten(code, (first ??= sentAt), 5_000),
+    ])
+    await page.goto(`${DASHBOARD}${PAGE}?code=BBCA&pane=sonar`)
+    // Hydrated: the Sonar's feed is live.
+    await expect(sonar(page)).toHaveAttribute("data-feed", "live")
+    await search(page, "OP")
+    const item = sonar(page)
+      .getByRole("region", { name: "Events" })
+      .getByRole("button", { name: new RegExp(code) })
+    await expect(item).toContainText("Eaten")
+    await item.click()
+    await expect(page).toHaveURL(new RegExp(`[?&]code=${code}(&|$)`))
+    const tabs = page.getByRole("tablist", { name: "Panes", exact: true })
+    await expect(tabs.getByRole("tab", { name: "Book" })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    )
+    const picked = page
+      .getByRole("region", { name: "Book readout" })
+      .getByRole("region", { name: "Events" })
+      .getByRole("button", { name: /Eaten/ })
+    await expect(picked).toHaveAttribute("aria-pressed", "true")
+    await expect(picked).toBeInViewport()
+    relay.close()
+  })
+})
+
 // The page's socket, through Playwright: `send` hands the open one a delta
 // of a wall of 10 K lots at 9,000 pulled from `code`'s bid now.
 const pulledFeed = async (page: Page) => {
