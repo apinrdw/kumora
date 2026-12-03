@@ -70,7 +70,7 @@ export function BubbleCanvas({
   const tip = useRef<HTMLDivElement>(null)
   const map = usePrimitive(bubbleMap, {
     query: search.trim().toUpperCase(),
-    selected: selected ?? "",
+    selected,
     tooltip,
     tip,
     onPick,

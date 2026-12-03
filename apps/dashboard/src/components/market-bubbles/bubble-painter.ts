@@ -19,14 +19,14 @@ import type { SearchMatch } from "./bubble-search"
 
 // What a frame shows: the bodies, the smallest first, the sectors' labels, the
 // active bubble, what else the focus rings (a bubble or a label), what the
-// search matches, and the selected code, "" for none.
+// search matches, and the selected code, if any.
 interface Frame {
   readonly bodies: ReadonlyArray<Body>
   readonly labels: ReadonlyMap<SectorName, SectorLabel>
   readonly active: StockCode | undefined
   readonly focusRing: Body | LabelBox | undefined
   readonly matches: SearchMatch
-  readonly selected: string
+  readonly selected: StockCode | undefined
 }
 
 type Rgb = readonly [number, number, number]

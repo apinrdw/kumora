@@ -337,7 +337,9 @@ const Row = memo(function Row({
     >
       <button
         type="button"
-        {...rowButton({ code, selects, active, onUnfold, onSelect })}
+        {...Effect.runSync(
+          rowButton({ code, selects, active, onUnfold, onSelect })
+        )}
       >
         <RowCells
           code={code}
@@ -366,24 +368,26 @@ const rowButton = ({
   onUnfold,
   onSelect,
 }: Pick<RowProps, "code" | "selects" | "active" | "onUnfold" | "onSelect">) =>
-  selects
-    ? {
-        "aria-pressed": active,
-        onClick: () => onSelect?.(code),
-        className: cn(
-          ROW_BUTTON,
-          "grid-cols-[64px_1fr_44px_16px] @[26rem]:grid-cols-[72px_1fr_48px_78px_16px] @[34rem]:grid-cols-[88px_1fr_52px_78px_100px_64px]",
-          active && "bg-selected"
-        ),
-      }
-    : {
-        "aria-expanded": active,
-        onClick: () => onUnfold?.(active ? undefined : code),
-        className: cn(
-          ROW_BUTTON,
-          "grid-cols-[72px_1fr_44px_78px_16px] sm:grid-cols-[96px_1fr_52px_78px_100px_64px]"
-        ),
-      }
+  Effect.succeed(
+    selects
+      ? {
+          "aria-pressed": active,
+          onClick: () => onSelect?.(code),
+          className: cn(
+            ROW_BUTTON,
+            "grid-cols-[64px_1fr_44px_16px] @[26rem]:grid-cols-[72px_1fr_48px_78px_16px] @[34rem]:grid-cols-[88px_1fr_52px_78px_100px_64px]",
+            active && "bg-selected"
+          ),
+        }
+      : {
+          "aria-expanded": active,
+          onClick: () => onUnfold?.(active ? undefined : code),
+          className: cn(
+            ROW_BUTTON,
+            "grid-cols-[72px_1fr_44px_78px_16px] sm:grid-cols-[96px_1fr_52px_78px_100px_64px]"
+          ),
+        }
+  )
 
 const RANKED_PAGE =
   "hidden text-right text-muted-foreground tabular-nums sm:block"
@@ -395,23 +399,25 @@ const ROW_BUTTON =
 
 // A row's part of the page's pick.
 const rowPick = (pick: RowPick, code: StockCode) =>
-  pick._tag === "Unfold"
-    ? {
-        selects: false,
-        active: pick.unfolded === code,
-        onUnfold: pick.onUnfold,
-        onSelect: undefined,
-        book: pick.unfolded === code ? pick.book : undefined,
-        onOpen: pick.onOpen,
-      }
-    : {
-        selects: true,
-        active: pick.selected === code,
-        onUnfold: undefined,
-        onSelect: pick.onSelect,
-        book: undefined,
-        onOpen: undefined,
-      }
+  Effect.succeed(
+    pick._tag === "Unfold"
+      ? {
+          selects: false,
+          active: pick.unfolded === code,
+          onUnfold: pick.onUnfold,
+          onSelect: undefined,
+          book: pick.unfolded === code ? pick.book : undefined,
+          onOpen: pick.onOpen,
+        }
+      : {
+          selects: true,
+          active: pick.selected === code,
+          onUnfold: undefined,
+          onSelect: pick.onSelect,
+          book: undefined,
+          onOpen: undefined,
+        }
+  )
 
 // The two halves, side by side, stacked on a phone; the order holds while
 // the pointer is over them.
@@ -469,7 +475,7 @@ export function Halves({
                   marketNow={view.marketNow}
                   watched={view.watchlist.has(code)}
                   events={view.events.get(code)}
-                  {...rowPick(view.pick, code)}
+                  {...Effect.runSync(rowPick(view.pick, code))}
                 />
               ))}
             </ol>

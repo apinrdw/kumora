@@ -39,8 +39,8 @@ import { tipPlace } from "./tip-place"
 type MapOptions = {
   // The search, as a code would contain it; "" for none.
   query?: string
-  // The code whose bubble is marked; "" for none.
-  selected?: string
+  // The code whose bubble is marked, if any.
+  selected?: StockCode | undefined
   // The bubbles' one tooltip.
   tooltip?: TooltipController<BubbleFigures>
   // Its element, while there is one.
@@ -148,7 +148,7 @@ export const bubbleMap = definePrimitive({
   name: "market-bubbles",
   options: {
     query: "string",
-    selected: "string",
+    selected: "value",
     tooltip: "value",
     tip: "value",
     onPick: "callback",
@@ -398,7 +398,7 @@ export const bubbleMap = definePrimitive({
           )
           if (stepped === undefined) return
           stepped.sort((a, b) => a.r - b.r)
-          const { query = "", selected = "" } = context.options()
+          const { query = "", selected } = context.options()
           const matches = Effect.runSync(searchMatch(query))
           boxes = Effect.runSync(
             painter.paint({
