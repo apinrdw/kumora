@@ -10,7 +10,6 @@ import { useEffect, useRef, useState } from "react"
 
 import { Delta } from "@/components/k/delta"
 import { dayLabel } from "@/lib/format"
-import type { MarketLiveSearch } from "@/lib/market-live-search"
 
 import { signInAgain } from "./sign-in-again"
 
@@ -48,7 +47,8 @@ const fork = (
 // The day strip (spec apinrdw/kumora#138, "Closed market and recorded
 // days"): Today · live, then each recorded day newest first with IHSG's
 // change. `shown` is the URL's day; none means the live page. `closedDay` is
-// the day the loader says the market shut on; none while it's open.
+// the day the loader says the market shut on; none while it's open. Each day
+// links to the page it sits on, its other search params kept.
 export function DayStrip({
   shown,
   closedDay,
@@ -70,12 +70,8 @@ export function DayStrip({
       <ul className="flex gap-2">
         <li>
           <Link
-            from="/market-live"
-            to="/market-live"
-            search={(previous: MarketLiveSearch) => ({
-              ...previous,
-              day: undefined,
-            })}
+            to="."
+            search={(previous) => ({ ...previous, day: undefined })}
             aria-current={shown === undefined ? "page" : undefined}
             className={ITEM}
           >
@@ -85,9 +81,8 @@ export function DayStrip({
         {days.map(({ day, ihsg }) => (
           <li key={day}>
             <Link
-              from="/market-live"
-              to="/market-live"
-              search={(previous: MarketLiveSearch) => ({ ...previous, day })}
+              to="."
+              search={(previous) => ({ ...previous, day })}
               aria-current={shown === day ? "page" : undefined}
               className={ITEM}
             >

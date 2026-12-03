@@ -11,7 +11,6 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 
 import { KButton } from "@/components/k/button"
 import { KStatusPill } from "@/components/k/status-pill"
-import { SpeakerToggle } from "@/components/market-live/speaker-toggle"
 import {
   SOURCES,
   TapeList,
@@ -50,18 +49,22 @@ const NO_CODES: ReadonlyArray<StockCode> = []
 // its code; each change of `selected` or `watchlist` is sent down the open
 // socket.
 // `onMessage` hears every viewer message too: the chart reads its candles.
+// The header holds `controls`: the Speaker toggle, unless the page shows it
+// elsewhere.
 export function LiveTape({
   selected,
   watchlist = NO_CODES,
   onSelect,
   onMessage,
   onNewVersion,
+  controls,
 }: {
   selected: StockCode
   watchlist?: ReadonlyArray<StockCode>
   onSelect: (code: StockCode) => void
   onMessage?: (message: ViewerDown) => void
   onNewVersion: () => void
+  controls?: ReactNode
 }) {
   const { tape, frame, apply } = useFramedTape()
   const stale = useMergedStale()
@@ -146,7 +149,7 @@ export function LiveTape({
   }, [apply, select])
 
   return (
-    <TapeSection stale={stale} controls={<SpeakerToggle />}>
+    <TapeSection stale={stale} controls={controls}>
       <TapeList
         tape={tape}
         frame={frame}
@@ -160,16 +163,15 @@ export function LiveTape({
   )
 }
 
-// The reload alert, shown once `outdated` is called: the viewer socket closed
-// with 4426 and the page stops updating until reloaded.
-export function useNewVersion() {
+// The reload alert for the page named `page`, shown once `outdated` is
+// called: the viewer socket closed with 4426 and the page stops updating
+// until reloaded.
+export function useNewVersion(page = "Market Live Waves") {
   const [newVersion, setNewVersion] = useState(false)
   const outdated = useCallback(() => setNewVersion(true), [])
   const alert = newVersion && (
     <div role="alert" className="flex items-center gap-3 text-[13px]">
-      <span>
-        A new version of Market Live Waves is out. Reload to continue.
-      </span>
+      <span>A new version of {page} is out. Reload to continue.</span>
       <KButton size="sm" onClick={() => window.location.reload()}>
         Reload
       </KButton>
