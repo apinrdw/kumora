@@ -74,6 +74,8 @@ export function useLoaderRefresh(changesIn: number) {
 // viewer socket"): the live day, fed by the page's one socket, which the
 // live tape owns; today's close, the market shut on the live date, fed by a
 // listening socket of their own; or a past day, which they don't show.
+// Decision: Market Ocean opens one viewer socket
+// (apps/dashboard/docs/adr/0171-market-ocean-opens-one-viewer-socket.md)
 export type MarketDay = "live" | "close" | "past"
 
 /**
@@ -450,6 +452,8 @@ function BookPanel({
  * a new version; or as of the cursor. A recorded day never alerts. The live
  * tape's header holds `controls`.
  */
+// Decision: Market Ocean opens one viewer socket
+// (apps/dashboard/docs/adr/0171-market-ocean-opens-one-viewer-socket.md)
 export function SelectedCodeTape({
   view,
   controls,

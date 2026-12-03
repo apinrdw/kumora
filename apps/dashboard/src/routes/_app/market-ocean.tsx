@@ -50,6 +50,8 @@ import { marketOceanFn } from "@/server/market-live/market-ocean.functions"
 // Market Ocean (spec apinrdw/kumora#908): the market map, the Order Book
 // Sonar and Market Live Waves' charts and tape on one screen, every pane
 // showing the one selected code, on Live Waves' one viewer socket.
+// Decision: Market Ocean opens one viewer socket
+// (apps/dashboard/docs/adr/0171-market-ocean-opens-one-viewer-socket.md)
 export const Route = createFileRoute("/_app/market-ocean")({
   staticData: {
     feature: "market-live",

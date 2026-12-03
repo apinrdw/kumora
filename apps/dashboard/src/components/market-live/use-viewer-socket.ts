@@ -41,8 +41,11 @@ const selectOf = ({ selected, watchlist }: ViewerSelection) =>
  * sends the visitor to sign in and back; a 4426 close calls `onNewVersion`;
  * any other close reconnects from a fresh snapshot. A new `reopenOn`
  * closes the socket and opens another, for a page that needs a fresh
- * snapshot, such as a new day's; the logs name the socket by it.
+ * snapshot, such as a new day's; the logs name the socket by it. Market
+ * Ocean's listeners hear the page's one socket instead on the live day.
  */
+// Decision: Market Ocean opens one viewer socket
+// (apps/dashboard/docs/adr/0171-market-ocean-opens-one-viewer-socket.md)
 export function useViewerSocket(
   selection: ViewerSelection | undefined,
   hear: (message: ViewerDown) => void,
