@@ -50,3 +50,39 @@ describe("the day Market Live Waves and Market Ocean show", () => {
     })
   })
 })
+
+// Market Ocean keys every store and socket by `feed`: a store outliving the
+// feed that filled it shows that feed's figures under the next one's.
+describe("the feed a shown day's stores are filled from", () => {
+  const feed = (...args: Parameters<typeof shownDay>) => shown(...args).feed
+
+  test("changes when the live day shuts into today's close", () => {
+    expect(feed(undefined, undefined, TODAY)).not.toBe(
+      feed(undefined, closedOn(TODAY), TODAY)
+    )
+  })
+
+  test("changes when today's close is picked as a recorded day, the date the same", () => {
+    expect(feed(undefined, closedOn(TODAY), TODAY)).not.toBe(
+      feed(TODAY, closedOn(TODAY), TODAY)
+    )
+  })
+
+  test("changes when a recorded day goes back to the live day", () => {
+    expect(feed(YESTERDAY, undefined, TODAY)).not.toBe(
+      feed(undefined, undefined, TODAY)
+    )
+    expect(feed(YESTERDAY, closedOn(TODAY), TODAY)).not.toBe(
+      feed(undefined, undefined, TODAY)
+    )
+  })
+
+  test("stays while the same day is shown from the same feed", () => {
+    expect(feed(YESTERDAY, undefined, TODAY)).toBe(
+      feed(YESTERDAY, closedOn(TODAY), TODAY)
+    )
+    expect(feed(undefined, closedOn(YESTERDAY), TODAY)).toBe(
+      feed(YESTERDAY, undefined, TODAY)
+    )
+  })
+})
