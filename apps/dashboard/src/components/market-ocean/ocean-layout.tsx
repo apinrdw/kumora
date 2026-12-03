@@ -43,6 +43,14 @@ const shownOf = (bar: ReadonlyArray<Pane>, pane: Pane | undefined) =>
 const NARROW_HIDDEN = "max-[80rem]:hidden"
 const MID_HIDDEN = "min-[80rem]:max-[160rem]:hidden"
 
+/**
+ * Whether the book (its readout too) is behind a tab now: below 1280 px,
+ * where `NARROW_HIDDEN` hides every pane but the tab bar's.
+ */
+export const bookBehindTab = Effect.sync(
+  () => window.matchMedia("(width < 80rem)").matches
+)
+
 // Each area's place, by width, as literal class names so Tailwind finds
 // them. Below 1280 px the tab bar's panes share one cell under it; from
 // 1280 px the map, the Sonar and the flow share the right column's. There,

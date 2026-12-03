@@ -26,7 +26,10 @@ import {
 import { StockCodePalette } from "@/components/market-live/stock-code-palette"
 import { SweepLog } from "@/components/market-live/sweep-log"
 import { useMarketListeners } from "@/components/market-ocean/market-listeners"
-import { OceanLayout } from "@/components/market-ocean/ocean-layout"
+import {
+  bookBehindTab,
+  OceanLayout,
+} from "@/components/market-ocean/ocean-layout"
 import { OceanMap } from "@/components/market-ocean/ocean-map"
 import {
   LiveDayOnly,
@@ -122,11 +125,16 @@ function useMarketOceanSearch(selected: StockCode) {
     (next: Pane) => change({ pane: next }, true),
     [change]
   )
-  // An event picks its code, and the readout's list lands on it.
+  // An event picks its code, and the readout's list lands on it; where the
+  // readout is behind a tab, that tab opens, or it would land unseen.
   const selectAt = useCallback(
     (picked: MarketEvent) =>
       change(
-        { code: picked.code, event: Effect.runSync(eventKey(picked)) },
+        {
+          code: picked.code,
+          event: Effect.runSync(eventKey(picked)),
+          ...(Effect.runSync(bookBehindTab) && { pane: "book" as const }),
+        },
         false
       ),
     [change]
