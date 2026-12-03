@@ -692,6 +692,29 @@ describe("the pointer", () => {
     expect(link("XABB").getAttribute("tabindex")).toBe("0")
   })
 
+  test("the selected code's bubble is marked, its link current, and the mark follows the selection", async () => {
+    expect(link("CCCC").getAttribute("aria-current")).toBeNull()
+    const ringedAt = (code: string) => {
+      const { x, y, width } = placeOf(link(code))
+      return rings.filter(
+        (ring) =>
+          Math.abs(ring.x - x) < 2 &&
+          Math.abs(ring.y - y) < 2 &&
+          ring.r > width / 2
+      )
+    }
+    expect(ringedAt("CCCC")).toEqual([])
+    await draw(MARKET, { selected: StockCode.make("CCCC") })
+    await frames(2)
+    expect(link("CCCC").getAttribute("aria-current")).toBe("true")
+    expect(ringedAt("CCCC")).toHaveLength(1)
+    await draw(MARKET, { selected: StockCode.make("DDDD") })
+    await frames(2)
+    expect(link("CCCC").getAttribute("aria-current")).toBeNull()
+    expect(link("DDDD").getAttribute("aria-current")).toBe("true")
+    expect(ringedAt("CCCC")).toEqual([])
+  })
+
   test("a click on the map that leaves it up keeps its tooltip", async () => {
     const at = placeOf(link("AAAA"))
     await point("pointermove", at, { buttons: 0 })
