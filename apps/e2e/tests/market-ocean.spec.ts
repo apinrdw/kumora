@@ -312,6 +312,10 @@ test("a recorded day replays the charts, the book and the tape at the cursor on 
   await expect(page.getByRole("region", { name: "All codes" })).toContainText(
     "Live day only"
   )
+  // The map shows today only, and has no feed of it on a recorded day.
+  await expect(page.getByRole("region", { name: "Market map" })).toContainText(
+    "Live day only"
+  )
   // A recorded day opens no viewer socket.
   expect(socket.most()).toBe(0)
 })

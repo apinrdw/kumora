@@ -1,0 +1,64 @@
+import type { StockCode } from "@workspace/client"
+import type { ViewerDown, WibDate } from "@workspace/relay"
+import { useCallback, useMemo } from "react"
+
+import { useMarketFlowListener } from "@/components/market-bubbles/use-market-flow"
+import { useViewerSocket } from "@/components/market-live/use-viewer-socket"
+
+import { IHSG } from "./ocean-panes"
+
+// What Market Ocean's market panes show (spec apinrdw/kumora#908, "One
+// viewer socket"): the live day, fed by the page's one socket, which the
+// live tape owns; today's close, the market shut on the live date, fed by a
+// listening socket of their own; or a past day, which they don't show.
+export type MarketDay = "live" | "close" | "past"
+
+// The market panes' day, from the URL's recorded `day` and the day the page
+// opens at its close while the market is shut, if any.
+export const marketDayOf = (
+  day: WibDate | undefined,
+  closed: WibDate | undefined,
+  today: WibDate
+): MarketDay => {
+  if (day !== undefined) return "past"
+  if (closed === undefined) return "live"
+  return closed === today ? "close" : "past"
+}
+
+/**
+ * The feeds that only listen, for the map (and the Sonar): `hear` hands each
+ * viewer message to every one. On the live day the page's socket calls it;
+ * at today's close a listening socket selecting IHSG and watching `watched`
+ * does, telling `onNewVersion` of a newer protocol; on a past day nothing
+ * opens.
+ */
+export function useMarketFeeds({
+  market,
+  today,
+  clockOffset,
+  watched,
+  onNewVersion,
+}: {
+  market: MarketDay
+  today: WibDate
+  clockOffset: number
+  watched: ReadonlyArray<StockCode>
+  onNewVersion: () => void
+}) {
+  const bubbles = useMarketFlowListener(today, clockOffset)
+  const hearBubbles = bubbles.hear
+  const hear = useCallback(
+    (message: ViewerDown) => {
+      hearBubbles(message)
+    },
+    [hearBubbles]
+  )
+  const selection = useMemo(
+    () =>
+      market === "close" ? { selected: IHSG, watchlist: watched } : undefined,
+    [market, watched]
+  )
+  // A new day or market clock reopens it, for that day's snapshot.
+  useViewerSocket(selection, hear, onNewVersion, `${today} ${clockOffset}`)
+  return { bubbles, hear }
+}

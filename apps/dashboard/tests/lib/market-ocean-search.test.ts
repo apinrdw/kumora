@@ -33,6 +33,32 @@ describe("the Market Ocean search params", () => {
     })
   )
 
+  it.effect("keeps the map's view as Market Ocean Bubbles does", () =>
+    Effect.gen(function* () {
+      expect(
+        yield* parseMarketOceanSearch({
+          code: "BBCA",
+          size: "freq",
+          colour: "change",
+          window: "1m",
+          top: 50,
+          sector: "Energy",
+        })
+      ).toMatchObject({
+        code: "BBCA",
+        size: "freq",
+        colour: "change",
+        window: "1m",
+        top: 50,
+        sector: "Energy",
+      })
+      // A default stays out of the URL.
+      expect(
+        (yield* parseMarketOceanSearch({ window: "5m" })).window
+      ).toBeUndefined()
+    })
+  )
+
   it.effect(
     "drops Live Waves' panel and Big only, and anything that doesn't parse",
     () =>
@@ -45,12 +71,19 @@ describe("the Market Ocean search params", () => {
             event: "",
             panel: "tape",
             big: true,
+            size: "weight",
+            top: 7,
           })
         ).toStrictEqual({
           code: undefined,
           day: undefined,
           pane: undefined,
           event: undefined,
+          size: undefined,
+          colour: undefined,
+          window: undefined,
+          top: undefined,
+          sector: undefined,
         })
       })
   )

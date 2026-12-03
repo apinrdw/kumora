@@ -42,16 +42,18 @@ function IhsgFigure({ store }: { store: DayStateStore }) {
 
 /**
  * The strip across the top (spec apinrdw/kumora#908): the page's title and
- * IHSG, the trading days, Alert rules, the bell and the sweep sound's
+ * IHSG, the market's `figures`, the trading days, Alert rules, the bell and the sweep sound's
  * Speaker toggle; `alert` under it, the reload prompt once a newer viewer
  * protocol is out.
  */
 export function OceanStrip({
   dayStates,
+  figures,
   days,
   alert,
 }: {
   dayStates: DayStateStore
+  figures: ReactNode
   days: ReactNode
   alert: ReactNode
 }) {
@@ -60,6 +62,7 @@ export function OceanStrip({
       <header className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <h1 className="text-2xl font-bold">Market Ocean</h1>
         <IhsgFigure store={dayStates} />
+        {figures}
         <div className="min-w-0 flex-1">{days}</div>
         <div className="flex items-center gap-2">
           <AlertRules />
@@ -126,7 +129,8 @@ export function FlowTabs({
   )
 }
 
-// A pane that lists the live day only, on a recorded day: All codes.
+// A pane that shows the live day only, on a recorded day: All codes, the
+// market map.
 export function LiveDayOnly({ label }: { label: string }) {
   return (
     <section
