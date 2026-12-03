@@ -440,12 +440,15 @@ test.describe("on a phone", () => {
 // narrow as its pane: the selected code's book readout, with its readings,
 // fill estimate and an event, and a Sonar row with its last event's chip and
 // minute. Nothing in them spills (apinrdw/kumora#908's second review round).
+// The code is of the widest letters, 14 of the 16 a code may hold: a fresh
+// code's claimed number varies, and the readout header held a wide one past
+// its 217 px column at 2560 px only on some runs.
 for (const width of [1920, 2560, 5120])
   test(`at ${width} px, nothing in the book readout or a Sonar row spills out of its place`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 1440 })
-    const code = freshCode("OS")
+    const code = freshCode("OSWMWM")
     const relay = await openIngest()
     await relay.sendStockbit(bookOf(code, 300, 100))
     let first: number | undefined
