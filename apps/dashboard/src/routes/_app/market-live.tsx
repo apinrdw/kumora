@@ -4,7 +4,7 @@ import { loadServerFn, runLoader } from "@workspace/server/loader"
 import type { WibDate } from "@workspace/relay"
 import { useCallback } from "react"
 
-import { DayStrip } from "@/components/market-live/day-strip"
+import { DayStrip, useRecordedDays } from "@/components/market-live/day-strip"
 import { LayoutB } from "@/components/market-live/layout-b"
 import {
   SelectedCodeBook,
@@ -47,10 +47,11 @@ function MarketLivePage() {
   const { day } = Route.useSearch()
   const { closed, today, changesIn } = Route.useLoaderData()
   useLoaderRefresh(changesIn)
+  const days = useRecordedDays(today, closed?.day)
   const shown = Effect.runSync(shownDay(day, closed, today))
   return (
     <div className="flex flex-col gap-4">
-      <DayStrip shown={day} closedDay={closed?.day} />
+      <DayStrip shown={day} days={days} />
       {/* Fresh stores and sockets for each day shown. */}
       <MarketLiveDay
         key={shown.shown ?? "live"}

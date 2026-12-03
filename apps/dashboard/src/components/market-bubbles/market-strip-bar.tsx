@@ -4,7 +4,7 @@ import { useEffect, useState } from "react"
 
 import { Delta } from "@/components/k/delta"
 import { PhaseLabel } from "@/components/market-live/market-conditions"
-import { useSealedDays } from "@/components/market-live/day-strip"
+import { useRecordedDays } from "@/components/market-live/day-strip"
 import { sizeFigure, type MarketFlow } from "@/lib/bubbles"
 import { compact, price, tapeTime } from "@/lib/format"
 import { ihsgChange, marketStrip, type MarketStrip } from "@/lib/market-strip"
@@ -110,7 +110,7 @@ export function MarketStripBar({
   phase: MarketPhase | undefined
   clockOffset: number
 }) {
-  const days = useSealedDays(today)
+  const days = useRecordedDays(today)
   const held = useStripNow(flow, clockOffset)
   if (held === undefined) return null
   const { figures, now } = held

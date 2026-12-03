@@ -4,7 +4,7 @@ import { loadServerFn, runLoader } from "@workspace/server/loader"
 import { Effect } from "effect"
 import { useCallback } from "react"
 
-import { DayStrip } from "@/components/market-live/day-strip"
+import { DayStrip, useRecordedDays } from "@/components/market-live/day-strip"
 import {
   shownDay,
   useLoaderRefresh,
@@ -64,11 +64,16 @@ function MarketOceanPage() {
   const { closed, today, changesIn, clockOffset } = Route.useLoaderData()
   useLoaderRefresh(changesIn)
   useLastCode(code)
+  // Held outside the day's mount, so the 17:00 switch to today's close keeps
+  // the strip's reload after the seal.
+  // Decision: the day strip reloads past day-index.ts's 17:01 WIB cache
+  // (apps/dashboard/docs/adr/0027-the-day-strip-reloads-after-the-market-shuts.md)
+  const days = useRecordedDays(today, closed?.day)
   const shown = Effect.runSync(shownDay(day, closed, today))
   return (
     code !== undefined && (
       // Fresh stores and sockets for each mount: a day shown live, at
-      // today's close or recorded.
+      // today's close or recorded. Nothing in it outlives the day mode.
       <MarketOceanDay
         key={shown.mount}
         route={route}
@@ -76,7 +81,8 @@ function MarketOceanPage() {
         day={shown.shown}
         clock={{ today, clockOffset }}
         market={shown.market}
-        days={<DayStrip shown={day} closedDay={closed?.day} />}
+        days={<DayStrip shown={day} days={days} />}
+        sealedDays={days}
         closed={shown.closed}
       />
     )

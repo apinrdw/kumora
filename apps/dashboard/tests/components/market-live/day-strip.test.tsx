@@ -13,7 +13,7 @@ import { act, useSyncExternalStore } from "react"
 import { createRoot } from "react-dom/client"
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
 
-import { DayStrip } from "@/components/market-live/day-strip"
+import { DayStrip, useRecordedDays } from "@/components/market-live/day-strip"
 
 // React's `act` warns outside a test environment that declares itself.
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
@@ -56,7 +56,7 @@ function Page() {
     },
     () => closedDay
   )
-  return <DayStrip shown={undefined} closedDay={day} />
+  return <DayStrip shown={undefined} days={useRecordedDays(MONDAY, day)} />
 }
 
 beforeEach(() => {

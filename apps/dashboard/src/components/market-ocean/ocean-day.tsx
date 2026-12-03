@@ -1,6 +1,6 @@
 import { useRouter } from "@tanstack/react-router"
 import { clientRuntime, type StockCode } from "@workspace/client"
-import { IHSG, type WibDate } from "@workspace/relay"
+import { IHSG, type RecordedDay, type WibDate } from "@workspace/relay"
 import { Effect } from "effect"
 import { useCallback, useEffect, useMemo } from "react"
 
@@ -8,7 +8,6 @@ import { MarketFlowFigures } from "@/components/market-bubbles/market-strip-bar"
 import type { MarketClock } from "@/components/market-bubbles/use-market-flow"
 import { useCodeNames } from "@/components/market-bubbles/use-bubble-frame"
 import { useBubbleView } from "@/components/market-bubbles/use-bubble-view"
-import { useSealedDays } from "@/components/market-live/day-strip"
 import {
   SelectedCodeBook,
   SelectedCodeChart,
@@ -189,6 +188,7 @@ export function MarketOceanDay({
   clock,
   market,
   days,
+  sealedDays,
   closed,
 }: {
   route: OceanRoute
@@ -197,7 +197,9 @@ export function MarketOceanDay({
   clock: MarketClock
   // The day the map shows, or none on a past day.
   market: MarketDay
+  // The day strip, and the days it shows, held by the page across mounts.
   days: React.ReactNode
+  sealedDays: ReadonlyArray<RecordedDay>
   closed: ClosedMarket["closed"]
 }) {
   const { select, selectAt, pane, pickPane, event } = useMarketOceanSearch(
@@ -214,7 +216,6 @@ export function MarketOceanDay({
   })
   const { flow, watchlist } = view
   const marketPanes = useMarketPanes(route, view, market, clock, selectAt)
-  const sealedDays = useSealedDays(clock.today)
   return (
     <>
       <OceanLayout
