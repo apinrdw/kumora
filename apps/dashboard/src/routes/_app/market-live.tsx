@@ -64,6 +64,7 @@ import { TransportBar } from "@/components/market-live/transport-bar"
 import { useRememberedTopN } from "@/components/market-live/use-chart-settings"
 import { useStockCodeList } from "@/components/market-live/use-stock-code-list"
 import { useWatchlist } from "@/components/market-live/use-watchlist"
+import { makeWatchedBooksStore } from "@/components/market-live/watched-books-store"
 import { Watchlist } from "@/components/market-live/watchlist"
 import {
   DEFAULT_CODE,
@@ -396,9 +397,12 @@ function MarketLiveDay({
   // Every code's book readings: a snapshot carries them all, whichever code
   // it selected, so one store serves every code picked. The live page's
   // standout sweeps, every code's, likewise (`useAllCodes`).
-  const [{ dayStates, readings }] = useState(() => ({
+  // The watched codes' best levels, which Market Ocean's watchlist books read
+  // (spec apinrdw/kumora#908); this page's watchlist shows none yet.
+  const [{ dayStates, readings, watchedBooks }] = useState(() => ({
     dayStates: clientRuntime.runSync(makeDayStateStore()),
     readings: Effect.runSync(makeBookReadingsStore),
+    watchedBooks: Effect.runSync(makeWatchedBooksStore),
   }))
   const { store: standouts, tab: allCodes } = useAllCodes({
     day,
@@ -428,6 +432,7 @@ function MarketLiveDay({
       heatmap.apply(message)
       dayStates.apply(message)
       readings.apply(message)
+      watchedBooks.apply(message)
       bookEvents.apply(message)
       standouts.apply(message)
       clientRuntime.runFork(player.hear(message))
@@ -439,6 +444,7 @@ function MarketLiveDay({
       heatmap,
       dayStates,
       readings,
+      watchedBooks,
       bookEvents,
       standouts,
       player,

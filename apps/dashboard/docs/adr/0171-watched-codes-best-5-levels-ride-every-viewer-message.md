@@ -15,5 +15,6 @@ Undoing it means a viewer protocol bump and a watchlist card without levels.
 Sites:
 
 - `apps/dashboard/src/server/market-live/trading-day.ts`
+- `apps/dashboard/src/components/market-live/watched-books-store.ts`
 
 Source: apinrdw/kumora#910
