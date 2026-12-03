@@ -897,13 +897,31 @@ export const bubbleScale = (
 
 // The radius from which a bubble writes each line: its code, then its
 // metric %, then its size figure; and from which it draws its company's logo
-// above the code.
+// above the code. The code starts at the map's 7 px floor, so every bubble
+// but All's smallest names its code.
 export const LABEL_RADII = {
-  code: 11,
+  code: 7,
   metric: 17,
   figure: 26,
   logo: 26,
 } as const
+
+// The share of a bubble's width its code may take, and the smallest font a
+// code is still read at.
+const CODE_WIDTH_SHARE = 0.86
+const CODE_FONT_FLOOR = 4.5
+
+// A code's font size in a bubble of `radius`, given the code's width at a
+// 1 px font: a third of the radius between 8 and 30 px, shrunk to fit within
+// the bubble; none below the code's radius or the font floor.
+export const codeFontSize = (radius: number, widthAtOnePx: number) =>
+  Effect.sync(() => {
+    if (radius < LABEL_RADII.code) return undefined
+    const natural = Math.max(8, Math.min(30, radius * 0.36))
+    const fits = (2 * radius * CODE_WIDTH_SHARE) / widthAtOnePx
+    const size = Math.min(natural, fits)
+    return size < CODE_FONT_FLOOR ? undefined : size
+  })
 
 const twoDigits = new Intl.NumberFormat("en-US", {
   minimumFractionDigits: 2,
