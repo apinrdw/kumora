@@ -18,6 +18,7 @@ import { makeWatchedBooksStore } from "@/components/market-live/watched-books-st
 import type { MarketDay } from "@/components/market-live/selected-code-day"
 import { useMarketListeners } from "@/components/market-ocean/market-listeners"
 import { PaneFreshness } from "@/components/market-ocean/ocean-panes"
+import { OceanSonar } from "@/components/market-ocean/ocean-sonar"
 
 // React's `act` warns outside a test environment that declares itself.
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
@@ -29,6 +30,12 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@workspace/client", async (importOriginal) => ({
   ...(await importOriginal<typeof Client>()),
   fetchBubbles: () => Effect.succeed(Option.none()),
+  // No Special Monitoring Board; read when the factory runs, before the
+  // file's imports are bound.
+  fetchSpecialBoard: (await import("effect")).Effect.succeed({
+    fetchedAt: null,
+    codes: [],
+  }),
   viewerMessages: () => {
     mocks.socket.opened++
     return mocks.socket.messages
@@ -149,19 +156,20 @@ test("on the live day the Sonar hears the page's socket and opens none", async (
   await page.unmount()
 })
 
-// The live day's panes over the page's socket, the live tape's, as the route
-// wires them: the map's and the Sonar's freshness pills, and whether the
-// reload alert was asked for.
-test("a 4426 close of the page's socket after a snapshot stops the map's and the Sonar's pills reading Live", async () => {
-  vi.useFakeTimers({ now: NOW })
+// The market panes on `market`'s day as the route wires them: the map's
+// freshness pill, the Order Book Sonar with its own, and on the live day the
+// live tape, whose socket is the page's. `fail` closes the one socket with a
+// newer protocol, 4426.
+const mountPanes = async (market: "live" | "close") => {
   const socket = Effect.runSync(
     Queue.unbounded<ViewerDown, Client.NewVersion>()
   )
   mocks.socket.messages = Stream.fromQueue(socket)
   const alerted = { reload: false }
+  const held = { mapStatus: () => "" }
   function Harness() {
     const listeners = useMarketListeners({
-      market: "live",
+      market,
       clock: { today: TODAY, clockOffset: 0 },
       watched: NO_CODES,
       watchlistStores: [],
@@ -172,20 +180,30 @@ test("a 4426 close of the page's socket after a snapshot stops the map's and the
         },
       },
     })
+    held.mapStatus = () => listeners.bubbles.status
     return (
       <>
-        <LiveTape
+        {market === "live" && (
+          <LiveTape
+            selected={BBCA}
+            onSelect={() => undefined}
+            onMessage={listeners.tape.apply}
+            onNewVersion={listeners.tape.outdated}
+          />
+        )}
+        <p data-pane="map">
+          <PaneFreshness market={market} status={listeners.bubbles.status} />
+        </p>
+        <OceanSonar
+          radar={listeners.radar}
+          watchlist={NO_CODES}
           selected={BBCA}
           onSelect={() => undefined}
-          onMessage={listeners.tape.apply}
-          onNewVersion={listeners.tape.outdated}
+          onEvent={() => undefined}
+          freshness={
+            <PaneFreshness market={market} status={listeners.radar.status} />
+          }
         />
-        <p data-pane="map">
-          <PaneFreshness market="live" status={listeners.bubbles.status} />
-        </p>
-        <p data-pane="sonar">
-          <PaneFreshness market="live" status={listeners.radar.status} />
-        </p>
       </>
     )
   }
@@ -193,18 +211,70 @@ test("a 4426 close of the page's socket after a snapshot stops the map's and the
   document.body.append(container)
   const root = createRoot(container)
   await act<void>(() => root.render(<Harness />))
-  const pill = (pane: string) =>
-    container.querySelector(`[data-pane="${pane}"]`)?.textContent ?? ""
-  Queue.offerUnsafe(socket, snapshot())
+  const sonar = () =>
+    container.querySelector('section[aria-label="Order Book Sonar"]')
+  return {
+    alerted,
+    held,
+    pill: {
+      map: () =>
+        container.querySelector('[data-pane="map"]')?.textContent ?? "",
+      // The Sonar's pill sits in its heading, after its name.
+      sonar: () =>
+        (sonar()?.querySelector("h2")?.textContent ?? "").replace(
+          "Order Book Sonar",
+          ""
+        ),
+    },
+    sonarFeed: () => sonar()?.getAttribute("data-feed"),
+    send: (message: ViewerDown) => Queue.offerUnsafe(socket, message),
+    fail: () =>
+      Queue.failCauseUnsafe(socket, Cause.fail(new Client.NewVersion())),
+    unmount: async () => {
+      await act<void>(() => root.unmount())
+      container.remove()
+      act(() => Effect.runSync(resetConditions))
+    },
+  }
+}
+
+test("a 4426 close of the page's socket after a snapshot stops the map's and the Sonar's pills reading Live", async () => {
+  vi.useFakeTimers({ now: NOW })
+  const panes = await mountPanes("live")
+  panes.send(snapshot())
   await settle()
-  expect(pill("map")).toMatch(/^LIVE/)
-  expect(pill("sonar")).toMatch(/^LIVE/)
-  Queue.failCauseUnsafe(socket, Cause.fail(new Client.NewVersion()))
+  expect(panes.pill.map()).toMatch(/^LIVE/)
+  expect(panes.pill.sonar(), "the Sonar's heading shows its pill").toMatch(
+    /^LIVE/
+  )
+  panes.fail()
   await settle()
-  expect(alerted.reload).toBe(true)
-  expect(pill("map")).toMatch(/^STALE/)
-  expect(pill("sonar")).toMatch(/^STALE/)
-  await act<void>(() => root.unmount())
-  container.remove()
-  act(() => Effect.runSync(resetConditions))
+  expect(panes.alerted.reload).toBe(true)
+  expect(panes.pill.map()).toMatch(/^STALE/)
+  expect(panes.pill.sonar()).toMatch(/^STALE/)
+  await panes.unmount()
+})
+
+// At today's close the pills read Recorded whatever the feed, so the
+// listeners' own status shows that the listening socket outdated them.
+test("a 4426 close of today's close listening socket outdates the map's and the Sonar's listeners and asks for the reload", async () => {
+  vi.useFakeTimers({ now: NOW })
+  const panes = await mountPanes("close")
+  expect(mocks.socket.opened).toBe(1)
+  panes.send(snapshot())
+  await settle()
+  expect(panes.sonarFeed()).toBe("live")
+  expect(panes.pill.sonar(), "the Sonar's heading shows its pill").toMatch(
+    /^RECORDED/
+  )
+  panes.fail()
+  await settle()
+  expect(panes.alerted.reload).toBe(true)
+  expect(panes.held.mapStatus(), "the map's listener is outdated").toBe(
+    "new-version"
+  )
+  expect(panes.sonarFeed(), "the Sonar's listener is outdated").toBe(
+    "new-version"
+  )
+  await panes.unmount()
 })
