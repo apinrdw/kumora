@@ -83,11 +83,11 @@ export type MarketDay = "live" | "close" | "past"
  * shut, the latest trading day at its close; else none, the live day. The
  * closed market's answer holds for the live page only. `market` is the
  * market panes' day: today's close only with no `day` in the URL and the
- * closed day being `today`, the market clock's date. `feed` names what fills
+ * closed day being `today`, the market clock's date. `mount` names what fills
  * the page's stores, the market panes' socket included: it changes whenever
  * `shown` or `market` does, so a page keyed by it drops every store and
- * socket with the feed that filled them (today's close picked as a recorded
- * day keeps the date and changes the feed).
+ * socket with the day mode that filled them (today's close picked as a
+ * recorded day keeps the date and changes the mount).
  */
 export const shownDay = (
   day: WibDate | undefined,
@@ -99,7 +99,7 @@ export const shownDay = (
       readonly shown: WibDate | undefined
       readonly closed: ClosedMarket["closed"]
       readonly market: MarketDay
-      readonly feed: string
+      readonly mount: string
     } => {
       const of = (
         shown: WibDate | undefined,
@@ -109,7 +109,7 @@ export const shownDay = (
         shown,
         closed: closedNow,
         market,
-        feed: `${market} ${shown ?? ""}`,
+        mount: `${market} ${shown ?? ""}`,
       })
       if (day !== undefined) return of(day, undefined, "past")
       if (closed === undefined) return of(undefined, closed, "live")
