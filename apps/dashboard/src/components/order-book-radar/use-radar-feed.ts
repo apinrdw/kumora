@@ -8,7 +8,10 @@ import {
   type BookReadingsStore,
 } from "@/components/market-live/book-readings-store"
 import { makeOrderBookStore } from "@/components/market-live/order-book-store"
-import { useViewerSocket } from "@/components/market-live/use-viewer-socket"
+import {
+  useViewerSocket,
+  type ListenerStatus,
+} from "@/components/market-live/use-viewer-socket"
 
 import { makeFiguresStore } from "./figures-store"
 import { makeRadarEventsStore } from "./radar-events-store"
@@ -19,8 +22,6 @@ import { makeRadarEventsStore } from "./radar-events-store"
 // too: those codes stay live through Ajaib's book while Stockbit is stale.
 // See spec apinrdw/kumora#517, "Data" and "The scanner".
 
-type FeedStatus = "connecting" | "live" | "new-version"
-
 /**
  * What the scanner ranks, fed by whichever viewer socket the page holds:
  * every code's readings (into `readings`), figures and book events, and how
@@ -30,7 +31,7 @@ type FeedStatus = "connecting" | "live" | "new-version"
 export function useRadarListener(readings: BookReadingsStore) {
   const [figures] = useState(() => Effect.runSync(makeFiguresStore))
   const [events] = useState(() => Effect.runSync(makeRadarEventsStore))
-  const [status, setStatus] = useState<FeedStatus>("connecting")
+  const [status, setStatus] = useState<ListenerStatus>("connecting")
   const clockOffset = useRef(0)
   const hear = useCallback(
     (message: ViewerDown) => {

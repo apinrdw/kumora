@@ -15,6 +15,7 @@ import {
   useMergedStale,
 } from "@/components/market-live/market-conditions"
 import { SpeakerToggle } from "@/components/market-live/speaker-toggle"
+import type { ListenerStatus } from "@/components/market-live/use-viewer-socket"
 import { price } from "@/lib/format"
 
 // IHSG's last and change from its Day state: live, or the recorded day's at
@@ -50,10 +51,6 @@ function StripPhase() {
     </span>
   )
 }
-
-// A listener's state: connecting, live, or outdated by a newer protocol
-// (the map's and the Sonar's listeners).
-type ListenerStatus = "connecting" | "live" | "new-version"
 
 /**
  * A market pane's freshness pill (the map, the Sonar): Live once its listener's

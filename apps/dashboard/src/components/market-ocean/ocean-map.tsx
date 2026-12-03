@@ -12,7 +12,7 @@ import {
   useSectorFrame,
   useSnapshot,
 } from "@/components/market-bubbles/use-bubble-view"
-import type { FlowStatus } from "@/components/market-bubbles/use-market-flow"
+import type { ListenerStatus } from "@/components/market-live/use-viewer-socket"
 import type { BubbleView, MarketFlow } from "@/lib/bubbles"
 import type { MarketBubblesSearch } from "@/lib/market-bubbles-search"
 
@@ -36,7 +36,7 @@ export function OceanMap({
   freshness,
 }: {
   flow: MarketFlow
-  status: FlowStatus
+  status: ListenerStatus
   clockOffset: number
   view: BubbleView
   onView: (patch: MarketBubblesSearch) => void

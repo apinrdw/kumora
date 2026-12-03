@@ -35,6 +35,13 @@ const selectOf = ({ selected, watchlist }: ViewerSelection) =>
   })
 
 /**
+ * A listener's state, the map's and the Sonar's alike: `connecting` until
+ * its first snapshot, then `live`; `new-version` when the Worker runs a
+ * newer viewer protocol and the page must reload.
+ */
+export type ListenerStatus = "connecting" | "live" | "new-version"
+
+/**
  * A viewer socket that only listens: open while `selection` is set, each
  * message handed to `hear` after the market conditions take it. A new
  * selection goes down the open socket; it never reopens it. A 4401 close

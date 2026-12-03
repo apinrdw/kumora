@@ -10,7 +10,10 @@ import { Clock, Duration, Effect, Fiber, Option, Schedule } from "effect"
 import { useCallback, useEffect, useRef, useState } from "react"
 
 import { signInAgain } from "@/components/market-live/sign-in-again"
-import { useViewerSocket } from "@/components/market-live/use-viewer-socket"
+import {
+  useViewerSocket,
+  type ListenerStatus,
+} from "@/components/market-live/use-viewer-socket"
 import {
   applyBubbles,
   applyMessage,
@@ -27,10 +30,6 @@ export interface MarketClock {
   readonly today: WibDate
   readonly clockOffset: number
 }
-
-// `live` once a snapshot came; `new-version` when the Worker runs a newer
-// viewer protocol and the page must reload.
-export type FlowStatus = "connecting" | "live" | "new-version"
 
 const noteIhsg = (message: ViewerDown, setIhsg: (last: number) => void) =>
   Effect.sync(() => {
@@ -125,7 +124,7 @@ function useDayFlow(today: WibDate): MarketFlow {
  */
 export function useMarketFlowListener({ today, clockOffset }: MarketClock) {
   const flow = useDayFlow(today)
-  const [status, setStatus] = useState<FlowStatus>("connecting")
+  const [status, setStatus] = useState<ListenerStatus>("connecting")
   // IHSG's last price with the day it came from, so a page open overnight
   // shows none until the new day's own Day state.
   const [ihsg, setIhsgOf] = useState<
@@ -180,7 +179,7 @@ export function useMarketFlow(
   clockOffset: number
 ): {
   readonly flow: MarketFlow
-  readonly status: FlowStatus
+  readonly status: ListenerStatus
   readonly ihsg: number | undefined
 } {
   const { flow, status, ihsg, hear, outdated } = useMarketFlowListener({
