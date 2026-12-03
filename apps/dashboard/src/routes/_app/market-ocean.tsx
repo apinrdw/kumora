@@ -81,7 +81,7 @@ function MarketOceanPage() {
         day={shown.shown}
         clock={{ today, clockOffset }}
         market={shown.market}
-        days={<DayStrip shown={day} days={days} />}
+        days={<DayStrip shown={day} days={days} wide />}
         sealedDays={days}
         closed={shown.closed}
       />

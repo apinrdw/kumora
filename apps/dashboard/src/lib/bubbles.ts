@@ -868,6 +868,10 @@ export const bubbleTone = (bubble: BubbleFigures, view: BubbleView) =>
 // Share of the canvas the bubbles' area fills.
 const FILL = 0.34
 
+// The smallest radius a bubble is drawn at, up to 300 shown: room for its
+// code at 8 px, the smallest a code is read at.
+const MIN_RADIUS = 13
+
 // The radius scale: a bubble's radius is k·√size, so the bubbles of `sizes`
 // fill FILL of a `width` × `height` canvas (px), but no smaller than the
 // floor, which is smaller when more than 300 are shown. One code far larger
@@ -887,20 +891,20 @@ export const bubbleScale = (
       largest = Math.max(largest, size)
     }
     if (total <= 0 || width <= 0 || height <= 0)
-      return { k: 0, minRadius: sizes.length > 300 ? 4 : 7 }
+      return { k: 0, minRadius: sizes.length > 300 ? 4 : MIN_RADIUS }
     const filling = Math.sqrt((FILL * width * height) / (Math.PI * total))
     return {
       k: Math.min(filling, height / 2 / Math.sqrt(largest)),
-      minRadius: sizes.length > 300 ? 4 : 7,
+      minRadius: sizes.length > 300 ? 4 : MIN_RADIUS,
     }
   })
 
 // The radius from which a bubble writes each line: its code, then its
 // metric %, then its size figure; and from which it draws its company's logo
-// above the code. The code starts at the map's 7 px floor, so every bubble
-// but All's smallest names its code.
+// above the code. The code starts at the map's floor, so every bubble but
+// All's smallest names its code.
 export const LABEL_RADII = {
-  code: 7,
+  code: MIN_RADIUS,
   metric: 17,
   figure: 26,
   logo: 26,
@@ -909,7 +913,7 @@ export const LABEL_RADII = {
 // The share of a bubble's width its code may take, and the smallest font a
 // code is still read at.
 const CODE_WIDTH_SHARE = 0.86
-const CODE_FONT_FLOOR = 4.5
+const CODE_FONT_FLOOR = 7
 
 // A code's font size in a bubble of `radius`, given the code's width at a
 // 1 px font: a third of the radius between 8 and 30 px, shrunk to fit within

@@ -39,7 +39,10 @@ function IhsgFigure({
       : (state.change?.percent ??
         Effect.runSync(ihsgChange(state.last, sealedDays, date)))
   return (
-    <span aria-label="IHSG" className="text-[13px] whitespace-nowrap">
+    <span
+      aria-label="IHSG"
+      className="text-[13px] whitespace-nowrap min-[160rem]:text-lg"
+    >
       <span className="text-muted-foreground">IHSG </span>
       {state === undefined ? (
         "—"
@@ -48,7 +51,11 @@ function IhsgFigure({
           <span className="tabular-nums">
             {Effect.runSync(price(state.last))}
           </span>{" "}
-          <Delta value={change} empty={null} className="text-[11px]" />
+          <Delta
+            value={change}
+            empty={null}
+            className="text-[11px] min-[160rem]:text-sm"
+          />
         </>
       )}
     </span>
@@ -60,7 +67,7 @@ function IhsgFigure({
 function StripPhase() {
   const phase = useMarketPhase()
   return phase === undefined ? null : (
-    <span className="text-xs whitespace-nowrap">
+    <span className="text-xs whitespace-nowrap min-[160rem]:text-base">
       <PhaseLabel phase={phase} />
     </span>
   )
@@ -111,7 +118,9 @@ export function OceanStrip({
   return (
     <>
       <header className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <h1 className="text-2xl font-bold">Market Ocean</h1>
+        <h1 className="text-2xl font-bold min-[160rem]:text-3xl">
+          Market Ocean
+        </h1>
         <IhsgFigure store={dayStates} sealedDays={sealedDays} date={date} />
         {figures}
         <StripPhase />

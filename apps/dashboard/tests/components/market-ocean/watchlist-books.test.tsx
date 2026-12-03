@@ -114,6 +114,15 @@ test("a watched book shows its best 5 levels a side with Freq, and follows its b
   expect(rows(host, "BBCA")[0]).toEqual(["9", "77", "9,000", "—", "—", "—"])
 })
 
+test("the watched books are in code order, A to Z, whatever order they were added in", () => {
+  const { host } = render([TLKM, StockCode.make("ASII"), BBCA])
+  expect(
+    [...host.querySelectorAll<HTMLElement>("[data-code]")].map(
+      (book) => book.dataset["code"]
+    )
+  ).toEqual(["ASII", "BBCA", "TLKM"])
+})
+
 test("a code with no book yet shows its watched book with '—' levels, not zeros", () => {
   const { host } = render([TLKM])
   expect(rows(host, "TLKM")).toEqual(

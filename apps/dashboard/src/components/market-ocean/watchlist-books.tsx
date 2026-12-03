@@ -2,7 +2,7 @@ import { IconX } from "@tabler/icons-react"
 import type { BookLevel, StockCode, WatchedBook } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
-import { memo, useSyncExternalStore } from "react"
+import { memo, useMemo, useSyncExternalStore } from "react"
 
 import { Delta } from "@/components/k/delta"
 import { KIconButton } from "@/components/k/button"
@@ -217,6 +217,8 @@ export function WatchlistBooks({
   onRemove: (code: StockCode) => void
   onSelect: (code: StockCode) => void
 }) {
+  // In code order, A to Z, whatever order the codes were added in.
+  const sorted = useMemo(() => [...codes].sort(), [codes])
   const names =
     list._tag === "Ready"
       ? new Map(list.codes.map((listed) => [listed.code, listed.name]))
@@ -237,7 +239,7 @@ export function WatchlistBooks({
             stale && "opacity-50"
           )}
         >
-          {codes.map((code) => (
+          {sorted.map((code) => (
             <WatchedBookView
               key={code}
               code={code}

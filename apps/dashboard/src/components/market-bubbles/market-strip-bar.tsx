@@ -86,7 +86,7 @@ export function MarketFlowFigures({
     <div
       role="group"
       aria-label="Market figures"
-      className="flex flex-wrap items-baseline gap-x-3.5 gap-y-1 text-xs"
+      className="flex flex-wrap items-baseline gap-x-3.5 gap-y-1 text-xs min-[160rem]:text-base"
     >
       <FlowFigures figures={held.figures} />
     </div>
