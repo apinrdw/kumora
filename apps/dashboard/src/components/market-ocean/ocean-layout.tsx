@@ -1,6 +1,6 @@
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
-import { useId, type ReactNode } from "react"
+import { useCallback, useId, useSyncExternalStore, type ReactNode } from "react"
 
 import { PanelTabs } from "@/components/market-live/panel-tabs"
 import { useFillViewport } from "@/components/market-live/use-fill-viewport"
@@ -47,13 +47,36 @@ const shownOf = (bar: ReadonlyArray<Pane>, pane: Pane | undefined) =>
 const NARROW_HIDDEN = "max-[80rem]:hidden"
 const MID_HIDDEN = "min-[80rem]:max-[160rem]:hidden"
 
+// Below 1280 px, where `NARROW_HIDDEN` hides every pane but the tab bar's,
+// the book and its readout are behind a tab. None on the server.
+const BEHIND_TAB = "(width < 80rem)"
+const onBehindTab = (changed: () => void) => {
+  const query = window.matchMedia(BEHIND_TAB)
+  query.addEventListener("change", changed)
+  return () => query.removeEventListener("change", changed)
+}
+const behindTab = () => window.matchMedia(BEHIND_TAB).matches
+const notBehindTab = () => false
+
 /**
- * Whether the book (its readout too) is behind a tab now: below 1280 px,
- * where `NARROW_HIDDEN` hides every pane but the tab bar's.
+ * The pane the bars show for the URL's `pane` and `event`. Where the readout
+ * is behind a tab, an event shows the Book tab, however it reached the URL
+ * (a click, a link, Back or Forward, a resize), so the readout's list lands
+ * on it in view; picking another tab there `leaves` the event, or the Book
+ * tab would stay.
  */
-export const bookBehindTab = Effect.sync(
-  () => window.matchMedia("(width < 80rem)").matches
-)
+export function useEventPane(
+  pane: Pane | undefined,
+  event: string | undefined
+) {
+  const behind = useSyncExternalStore(onBehindTab, behindTab, notBehindTab)
+  const landing = behind && event !== undefined
+  const leaves = useCallback(
+    (next: Pane) => landing && next !== "book",
+    [landing]
+  )
+  return { pane: landing ? ("book" as const) : pane, leaves }
+}
 
 // Each area's place, by width, as literal class names so Tailwind finds
 // them. Below 1280 px the tab bar's panes share one cell under it; from

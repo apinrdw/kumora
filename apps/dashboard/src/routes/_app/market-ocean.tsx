@@ -27,8 +27,8 @@ import { StockCodePalette } from "@/components/market-live/stock-code-palette"
 import { SweepLog } from "@/components/market-live/sweep-log"
 import { useMarketListeners } from "@/components/market-ocean/market-listeners"
 import {
-  bookBehindTab,
   OceanLayout,
+  useEventPane,
 } from "@/components/market-ocean/ocean-layout"
 import { OceanMap } from "@/components/market-ocean/ocean-map"
 import {
@@ -117,24 +117,22 @@ function MarketOceanPage() {
 // for the next visit; switching a pane replaces the entry and keeps the
 // scroll.
 function useMarketOceanSearch(selected: StockCode) {
-  const { pane, event } = Route.useSearch()
+  const search = Route.useSearch()
+  const { event } = search
+  const { pane, leaves } = useEventPane(search.pane, event)
   const { change, select } = useSearchChange<MarketOceanSearch>(
     Route.useNavigate()
   )
   const pickPane = useCallback(
-    (next: Pane) => change({ pane: next }, true),
-    [change]
+    (next: Pane) =>
+      change({ pane: next, ...(leaves(next) && { event: undefined }) }, true),
+    [change, leaves]
   )
-  // An event picks its code, and the readout's list lands on it; where the
-  // readout is behind a tab, that tab opens, or it would land unseen.
+  // An event picks its code, and the readout's list lands on it.
   const selectAt = useCallback(
     (picked: MarketEvent) =>
       change(
-        {
-          code: picked.code,
-          event: Effect.runSync(eventKey(picked)),
-          ...(Effect.runSync(bookBehindTab) && { pane: "book" as const }),
-        },
+        { code: picked.code, event: Effect.runSync(eventKey(picked)) },
         false
       ),
     [change]
