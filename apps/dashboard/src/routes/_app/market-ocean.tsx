@@ -25,7 +25,7 @@ import {
 } from "@/components/market-live/selected-code-day"
 import { StockCodePalette } from "@/components/market-live/stock-code-palette"
 import { SweepLog } from "@/components/market-live/sweep-log"
-import { useMarketFeeds } from "@/components/market-ocean/market-feeds"
+import { useMarketListeners } from "@/components/market-ocean/market-listeners"
 import { OceanLayout } from "@/components/market-ocean/ocean-layout"
 import { OceanMap } from "@/components/market-ocean/ocean-map"
 import {
@@ -146,8 +146,8 @@ function useOceanHref() {
 
 /**
  * The market panes on `market`'s day: the strip's market figures, the map
- * and the Order Book Sonar, over feeds that only listen (market-feeds.ts). `tapeView` is `view`
- * with its viewer messages and a newer protocol handed to those feeds too,
+ * and the Order Book Sonar, over listeners (market-listeners.ts). `tapeView` is `view`
+ * with its viewer messages and a newer protocol handed to those listeners too,
  * for the live tape, whose socket is the page's one on the live day.
  */
 function useMarketPanes(
@@ -161,7 +161,7 @@ function useMarketPanes(
     () => [readings, watchedBooks],
     [readings, watchedBooks]
   )
-  const feeds = useMarketFeeds({
+  const listeners = useMarketListeners({
     market,
     clock,
     watched: view.watched,
@@ -174,12 +174,12 @@ function useMarketPanes(
   )
   const names = useCodeNames(view.codes)
   const hrefOf = useOceanHref()
-  const { bubbles } = feeds
+  const { bubbles } = listeners
   const { clockOffset } = clock
   const tapeView = {
     ...view,
-    apply: feeds.tape.apply,
-    newVersion: { ...view.newVersion, outdated: feeds.tape.outdated },
+    apply: listeners.tape.apply,
+    newVersion: { ...view.newVersion, outdated: listeners.tape.outdated },
   }
   if (market === "past")
     return {
@@ -209,13 +209,13 @@ function useMarketPanes(
     ),
     sonar: (
       <OceanSonar
-        radar={feeds.radar}
+        radar={listeners.radar}
         watchlist={view.watchlist.codes}
         selected={view.selected}
         onSelect={view.select}
         onEvent={onEvent}
         freshness={
-          <PaneFreshness market={market} status={feeds.radar.status} />
+          <PaneFreshness market={market} status={listeners.radar.status} />
         }
       />
     ),

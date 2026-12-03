@@ -51,12 +51,12 @@ function StripPhase() {
   )
 }
 
-// A listening feed's state: connecting, live, or outdated by a newer
-// protocol (the map's and the Sonar's feeds).
-type FeedStatus = "connecting" | "live" | "new-version"
+// A listener's state: connecting, live, or outdated by a newer protocol
+// (the map's and the Sonar's listeners).
+type ListenerStatus = "connecting" | "live" | "new-version"
 
 /**
- * A market pane's freshness pill (the map, the Sonar): Live once its feed's
+ * A market pane's freshness pill (the map, the Sonar): Live once its listener's
  * first snapshot is in, Stale while neither market feed arrives or a newer
  * version is out, and Recorded at today's close, as the charts' conditions
  * bar beside it says; the feeds being shut then doesn't make the close stale.
@@ -66,7 +66,7 @@ export function PaneFreshness({
   status,
 }: {
   market: "live" | "close"
-  status: FeedStatus
+  status: ListenerStatus
 }) {
   const stale = useMergedStale()
   if (market === "close")

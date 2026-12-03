@@ -918,7 +918,7 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
     }
   })
 
-  // A served book's best levels and previous close, as a watchlist card
+  // A served book's best levels and previous close, as a watched book
   // reads them.
   const watchedBookOf = (book: OrderBook): WatchedBook => ({
     code: book.code,

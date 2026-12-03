@@ -13,16 +13,16 @@ import { useViewerSocket } from "@/components/market-live/use-viewer-socket"
 import { useRadarListener } from "@/components/order-book-radar/use-radar-feed"
 
 /**
- * The feeds that only listen, for the map and the Sonar, and `tape`, the
- * handlers of the socket that feeds them: on the live day the page's socket
+ * The listeners for the map and the Sonar, and `tape`, the handlers of the
+ * socket they hear: on the live day the page's socket
  * hands each viewer message to `page.apply` and every feed; at today's close
  * a listening socket selecting IHSG and watching `watched` feeds them and
  * `watchlistStores`, the page's stores the watched books read, which the
  * page's socket feeds on the live day; on a past day nothing opens. A newer
- * protocol on either socket outdates every feed and tells `page.outdated`, so
+ * protocol on either socket outdates every listener and tells `page.outdated`, so
  * no pane reads Live over a socket that closed for good.
  */
-export function useMarketFeeds({
+export function useMarketListeners({
   market,
   clock,
   watched,

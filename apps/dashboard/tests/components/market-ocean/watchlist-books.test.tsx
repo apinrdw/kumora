@@ -84,19 +84,19 @@ const render = (
   return { host, stores }
 }
 
-const card = (host: HTMLElement, code: string) =>
+const shown = (host: HTMLElement, code: string) =>
   host.querySelector<HTMLElement>(`[data-code="${code}"]`)!
 
-// A card's ladder rows, each row's cells' text.
+// A watched book's ladder rows, each row's cells' text.
 const rows = (host: HTMLElement, code: string) =>
-  [...card(host, code).querySelectorAll("tbody tr")].map((row) =>
+  [...shown(host, code).querySelectorAll("tbody tr")].map((row) =>
     [...row.querySelectorAll("td")].map((cell) => cell.textContent)
   )
 
-test("a watched code's card shows its best 5 levels a side with Freq, and follows its book", () => {
+test("a watched book shows its best 5 levels a side with Freq, and follows its book", () => {
   const { host, stores } = render([BBCA])
   act(() => stores.books.apply(delta([BOOK])))
-  expect(card(host, "BBCA").textContent).toContain("Bank Central Asia Tbk.")
+  expect(shown(host, "BBCA").textContent).toContain("Bank Central Asia Tbk.")
   expect(rows(host, "BBCA")).toEqual([
     ["1", "10", "9,000", "9,025", "10", "1"],
     ["2", "20", "8,975", "9,050", "20", "2"],
@@ -114,17 +114,17 @@ test("a watched code's card shows its best 5 levels a side with Freq, and follow
   expect(rows(host, "BBCA")[0]).toEqual(["9", "77", "9,000", "—", "—", "—"])
 })
 
-test("a code with no book yet shows its card with '—' levels, not zeros", () => {
+test("a code with no book yet shows its watched book with '—' levels, not zeros", () => {
   const { host } = render([TLKM])
   expect(rows(host, "TLKM")).toEqual(
     Array.from({ length: 5 }, () => ["—", "—", "—", "—", "—", "—"])
   )
 })
 
-test("a card's prices are coloured against the previous close, Amber at it", () => {
+test("a watched book's prices are coloured against the previous close, Amber at it", () => {
   const { host, stores } = render([BBCA])
   act(() => stores.books.apply(delta([BOOK])))
-  const tones = [...card(host, "BBCA").querySelectorAll("tbody tr")]
+  const tones = [...shown(host, "BBCA").querySelectorAll("tbody tr")]
     .at(0)!
     .querySelectorAll("td.font-semibold")
   expect(
@@ -134,13 +134,13 @@ test("a card's prices are coloured against the previous close, Amber at it", () 
       )
     )
   ).toEqual(["text-warning", "text-up"])
-  const below = card(host, "BBCA").querySelectorAll("tbody tr")[1]!
+  const below = shown(host, "BBCA").querySelectorAll("tbody tr")[1]!
   expect(below.querySelector("td.font-semibold")!.classList).toContain(
     "text-down"
   )
 })
 
-test("a card's code selects it, and its × removes it without selecting", () => {
+test("a watched book's code selects it, and its × removes it without selecting", () => {
   const selected: Array<StockCode> = []
   const removed: Array<StockCode> = []
   const { host } = render([BBCA, TLKM], {
@@ -148,13 +148,13 @@ test("a card's code selects it, and its × removes it without selecting", () => 
     onRemove: (code) => removed.push(code),
   })
   act(() =>
-    card(host, "TLKM")
+    shown(host, "TLKM")
       .querySelector<HTMLButtonElement>("header button")!
       .click()
   )
   expect(selected).toEqual([TLKM])
   act(() =>
-    card(host, "BBCA")
+    shown(host, "BBCA")
       .querySelector<HTMLButtonElement>('button[aria-label="Remove BBCA"]')!
       .click()
   )

@@ -19,7 +19,7 @@ import type { WatchedBooksStore } from "@/components/market-live/watched-books-s
 import { WatchlistFrame } from "@/components/market-live/watchlist"
 import { CHANGE_TONE, direction, plain, price } from "@/lib/format"
 
-// The levels a card shows a side, as the watched book carries them.
+// The levels a side a watched book carries and shows.
 const LEVELS = 5
 
 const NONE = "—"
@@ -97,7 +97,7 @@ function Levels({ book }: { book: WatchedBook | undefined }) {
   )
 }
 
-// The card's top line: the last price (or, in an auction, where the code
+// The watched book's top line: the last price (or, in an auction, where the code
 // would match) and the day's change.
 function LastPrice({
   code,
@@ -132,7 +132,7 @@ function LastPrice({
   )
 }
 
-interface CardProps {
+interface WatchedBookViewProps {
   readonly code: StockCode
   readonly name: string | undefined
   readonly dayStates: DayStateStore
@@ -142,9 +142,9 @@ interface CardProps {
   readonly onRemove: (code: StockCode) => void
 }
 
-// One watched code's order book card, memoized: it re-renders when its own
+// One watched code's watched book, memoized: it re-renders when its own
 // figures change. A click anywhere on it but its × selects its code.
-const BookCard = memo(function BookCard({
+const WatchedBookView = memo(function WatchedBookView({
   code,
   name,
   dayStates,
@@ -152,7 +152,7 @@ const BookCard = memo(function BookCard({
   books,
   onSelect,
   onRemove,
-}: CardProps) {
+}: WatchedBookViewProps) {
   const book = useWatchedBook(books, code)
   const imbalance = useImbalance(readings, code)
   return (
@@ -162,7 +162,7 @@ const BookCard = memo(function BookCard({
       className="bg-surface hover:bg-elevated relative flex flex-col gap-1.5 rounded-md border border-border p-2"
     >
       <header className="flex min-w-0 items-center gap-2 text-[12px]">
-        {/* Stretched over the card, so a click anywhere on it selects. */}
+        {/* Stretched over the watched book, so a click anywhere on it selects. */}
         <button
           type="button"
           className="font-semibold after:absolute after:inset-0 after:content-[''] hover:underline"
@@ -193,9 +193,9 @@ const BookCard = memo(function BookCard({
 
 /**
  * Market Ocean's watchlist books (spec apinrdw/kumora#908, "Watchlist books
- * pane"): each watchlist code as a small order book card, live from the
+ * pane"): each watchlist code as a small order book, its watched book, live from the
  * viewer socket, in as many columns as the pane fits. The header's picker
- * adds a code; a card's × removes it; a click on a card selects it. The
+ * adds a code; a watched book's × removes it; a click on a watched book selects it. The
  * watchlist is the browser's own, shared with Live Waves.
  */
 export function WatchlistBooks({
@@ -238,7 +238,7 @@ export function WatchlistBooks({
           )}
         >
           {codes.map((code) => (
-            <BookCard
+            <WatchedBookView
               key={code}
               code={code}
               name={names?.get(code)}

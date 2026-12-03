@@ -16,7 +16,7 @@ import { LiveTape } from "@/components/market-live/live-tape"
 import { resetConditions } from "@/components/market-live/market-conditions"
 import { makeWatchedBooksStore } from "@/components/market-live/watched-books-store"
 import type { MarketDay } from "@/components/market-live/selected-code-day"
-import { useMarketFeeds } from "@/components/market-ocean/market-feeds"
+import { useMarketListeners } from "@/components/market-ocean/market-listeners"
 import { PaneFreshness } from "@/components/market-ocean/ocean-panes"
 
 // React's `act` warns outside a test environment that declares itself.
@@ -78,7 +78,7 @@ const snapshot = (): ViewerDown => ({
   ],
 })
 
-// The feeds on `market`'s day, the Sonar's readings of BBCA, and `send`
+// The listeners on `market`'s day, the Sonar's readings of BBCA, and `send`
 // down a listening socket if one opens.
 const mount = async (market: MarketDay) => {
   const socket = Effect.runSync(Queue.unbounded<ViewerDown>())
@@ -87,29 +87,29 @@ const mount = async (market: MarketDay) => {
     bbca: () => BookReadings | undefined
     hear: (message: ViewerDown) => void
   } = { bbca: () => undefined, hear: () => undefined }
-  // The page's own stores, which the watchlist cards read.
-  const cards = {
+  // The page's own stores, which the watched books read.
+  const stores = {
     readings: Effect.runSync(makeBookReadingsStore),
     books: Effect.runSync(makeWatchedBooksStore),
   }
-  const watchlistStores = [cards.readings, cards.books]
+  const watchlistStores = [stores.readings, stores.books]
   function Harness() {
-    const feeds = useMarketFeeds({
+    const listeners = useMarketListeners({
       market,
       clock: { today: TODAY, clockOffset: 0 },
       watched: NO_CODES,
       watchlistStores,
       page: { apply: () => undefined, outdated: () => undefined },
     })
-    held.bbca = () => feeds.radar.readings.readingsOf(BBCA)
-    held.hear = feeds.tape.apply
+    held.bbca = () => listeners.radar.readings.readingsOf(BBCA)
+    held.hear = listeners.tape.apply
     return null
   }
   const root = createRoot(document.createElement("div"))
   await act<void>(() => root.render(<Harness />))
   return {
     held,
-    cards,
+    stores,
     send: (message: ViewerDown) => Queue.offerUnsafe(socket, message),
     unmount: () => act<void>(() => root.unmount()),
   }
@@ -128,13 +128,13 @@ test("at today's close the Sonar ranks from the market panes' own listening sock
   await page.unmount()
 })
 
-test("at today's close the watchlist cards fill from the listening socket", async () => {
+test("at today's close the watched books fill from the listening socket", async () => {
   vi.useFakeTimers({ now: NOW })
   const page = await mount("close")
   page.send(snapshot())
   await settle()
-  expect(page.cards.books.bookOf(BBCA)?.bids[0]?.lots).toBe(120)
-  expect(page.cards.readings.readingsOf(BBCA)?.imbalance).toBe(0.4)
+  expect(page.stores.books.bookOf(BBCA)?.bids[0]?.lots).toBe(120)
+  expect(page.stores.readings.readingsOf(BBCA)?.imbalance).toBe(0.4)
   await page.unmount()
 })
 
@@ -144,8 +144,8 @@ test("on the live day the Sonar hears the page's socket and opens none", async (
   act(() => page.held.hear(snapshot()))
   expect(page.held.bbca()?.imbalance).toBe(0.4)
   expect(mocks.socket.opened).toBe(0)
-  // The page's socket feeds the cards' stores itself, through the page.
-  expect(page.cards.books.bookOf(BBCA)).toBeUndefined()
+  // The page's socket feeds the watched books' stores itself, through the page.
+  expect(page.stores.books.bookOf(BBCA)).toBeUndefined()
   await page.unmount()
 })
 
@@ -160,7 +160,7 @@ test("a 4426 close of the page's socket after a snapshot stops the map's and the
   mocks.socket.messages = Stream.fromQueue(socket)
   const alerted = { reload: false }
   function Harness() {
-    const feeds = useMarketFeeds({
+    const listeners = useMarketListeners({
       market: "live",
       clock: { today: TODAY, clockOffset: 0 },
       watched: NO_CODES,
@@ -177,14 +177,14 @@ test("a 4426 close of the page's socket after a snapshot stops the map's and the
         <LiveTape
           selected={BBCA}
           onSelect={() => undefined}
-          onMessage={feeds.tape.apply}
-          onNewVersion={feeds.tape.outdated}
+          onMessage={listeners.tape.apply}
+          onNewVersion={listeners.tape.outdated}
         />
         <p data-pane="map">
-          <PaneFreshness market="live" status={feeds.bubbles.status} />
+          <PaneFreshness market="live" status={listeners.bubbles.status} />
         </p>
         <p data-pane="sonar">
-          <PaneFreshness market="live" status={feeds.radar.status} />
+          <PaneFreshness market="live" status={listeners.radar.status} />
         </p>
       </>
     )

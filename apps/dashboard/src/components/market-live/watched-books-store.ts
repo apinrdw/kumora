@@ -9,7 +9,7 @@ export interface WatchedBooksStore {
 }
 
 // Each watched code's latest watched book from the viewer socket, outside
-// React, for the watchlist's order book cards. A snapshot carries its own
+// React, for the watchlist's watched books. A snapshot carries its own
 // watchlist's, so it replaces them all; a delta carries every viewer's
 // watched codes that changed, and its books replace theirs.
 // Decision: watched codes' best 5 levels ride every viewer message

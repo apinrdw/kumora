@@ -1,9 +1,9 @@
 // Seam 1 of spec apinrdw/kumora#908, the watchlist books pane
 // (apinrdw/kumora#914): each watchlist code on /market-ocean is a small order
-// book card, its best 5 levels a side with Freq, prices coloured against the
+// watched book, its best 5 levels a side with Freq, prices coloured against the
 // previous close, live from the one viewer socket; dashes until its book
 // comes. The header's picker adds a code to the next Select, × removes it,
-// and a click on a card selects its code.
+// and a click on a watched book selects its code.
 import type { Page } from "@playwright/test"
 
 import { DASHBOARD, MEMBER } from "../support/accounts"
@@ -47,7 +47,7 @@ test.use({ storageState: MEMBER.storageState })
 
 test.beforeEach(({ request }) => storeRecordedCodeList(request))
 
-test("a watched code's card shows dashes, then its best 5 levels a side with Freq coloured against the previous close, and follows its book", async ({
+test("a watched book shows dashes, then its best 5 levels a side with Freq coloured against the previous close, and follows its book", async ({
   page,
 }) => {
   const relay = await openIngest()
@@ -58,10 +58,10 @@ test("a watched code's card shows dashes, then its best 5 levels a side with Fre
     [WATCHLIST_KEY, [code]] as const
   )
   await open(page)
-  const card = page
+  const shown = page
     .getByRole("region", { name: "Watchlist" })
     .locator(`[data-code="${code}"]`)
-  const rows = card.locator("tbody tr")
+  const rows = shown.locator("tbody tr")
   await expect(rows).toHaveCount(5)
   for (let index = 0; index < 5; index++)
     await expect(rows.nth(index).getByRole("cell")).toHaveText(
@@ -105,10 +105,10 @@ test("a watched code's card shows dashes, then its best 5 levels a side with Fre
   await expect(rows.nth(1).getByRole("cell").nth(2)).toHaveClass(
     /\btext-down\b/
   )
-  await expect(card.getByLabel("Last price")).toHaveText("1,000")
-  await expect(card.getByRole("meter", { name: "Imbalance" })).toBeVisible()
+  await expect(shown.getByLabel("Last price")).toHaveText("1,000")
+  await expect(shown.getByRole("meter", { name: "Imbalance" })).toBeVisible()
 
-  // The book moves: the card follows.
+  // The book moves: the watched book follows.
   await relay.sendStockbit([
     stockbitOrderBookFrame(code, "BID", [[1_000, 9, 77]]),
   ])
@@ -124,7 +124,7 @@ test("a watched code's card shows dashes, then its best 5 levels a side with Fre
   relay.close()
 })
 
-test("the header picker adds a card and sends it in the next Select, × removes it, the list survives a reload, and a click on a card selects its code", async ({
+test("the header picker adds a watched book and sends it in the next Select, × removes it, the list survives a reload, and a click on a watched book selects its code", async ({
   page,
 }) => {
   const socket = await recordSelects(page)
@@ -140,32 +140,32 @@ test("the header picker adds a card and sends it in the next Select, × removes 
       .first()
       .click()
   }
-  const cards = watchlist.locator("article[data-code]")
-  await expect(cards).toHaveCount(2)
-  await expect(cards.nth(0)).toHaveAttribute("data-code", "BREN")
-  await expect(cards.nth(1)).toHaveAttribute("data-code", "AMAG")
+  const books = watchlist.locator("article[data-code]")
+  await expect(books).toHaveCount(2)
+  await expect(books.nth(0)).toHaveAttribute("data-code", "BREN")
+  await expect(books.nth(1)).toHaveAttribute("data-code", "AMAG")
   await expect
     .poll(() => socket.last()?.watchlist)
     .toEqual(expect.arrayContaining(["BREN", "AMAG"]))
 
-  // Escape closes the list, which may lie over the cards in a narrow column.
+  // Escape closes the list, which may lie over the watched books in a narrow column.
   await add.press("Escape")
   await watchlist.getByRole("button", { name: "Remove BREN" }).click()
-  await expect(cards).toHaveCount(1)
+  await expect(books).toHaveCount(1)
   await expect.poll(() => socket.last()?.watchlist).not.toContain("BREN")
   // Removing selects nothing.
   await expect(page).toHaveURL(new RegExp(`[?&]code=BBCA(&|$)`))
 
   await page.reload()
-  await expect(cards).toHaveCount(1)
-  await expect(cards.nth(0)).toHaveAttribute("data-code", "AMAG")
+  await expect(books).toHaveCount(1)
+  await expect(books.nth(0)).toHaveAttribute("data-code", "AMAG")
 
-  // A click on the card's levels, away from its code, selects it: the
-  // card's code button is stretched over the whole card.
-  const card = await cards.nth(0).boundingBox()
-  const level = await cards.nth(0).locator("tbody tr").nth(2).boundingBox()
-  await cards.nth(0).click({
-    position: { x: card!.width / 2, y: level!.y - card!.y + level!.height / 2 },
+  // A click on the watched book's levels, away from its code, selects it: the
+  // watched book's code button is stretched over the whole of it.
+  const box = await books.nth(0).boundingBox()
+  const level = await books.nth(0).locator("tbody tr").nth(2).boundingBox()
+  await books.nth(0).click({
+    position: { x: box!.width / 2, y: level!.y - box!.y + level!.height / 2 },
   })
   await expect(page).toHaveURL(new RegExp(`[?&]code=AMAG(&|$)`))
   await expect(
@@ -176,7 +176,7 @@ test("the header picker adds a card and sends it in the next Select, × removes 
   ).toBeVisible()
 })
 
-test("at 5120 px the cards flow side by side, about 330 px each, and wrap at the pane's edge", async ({
+test("at 5120 px the watched books flow side by side, about 330 px each, and wrap at the pane's edge", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 5120, height: 1440 })
@@ -186,15 +186,15 @@ test("at 5120 px the cards flow side by side, about 330 px each, and wrap at the
     [WATCHLIST_KEY, codes] as const
   )
   await open(page)
-  const cards = page
+  const books = page
     .getByRole("region", { name: "Watchlist" })
     .locator("article[data-code]")
-  await expect(cards).toHaveCount(codes.length)
+  await expect(books).toHaveCount(codes.length)
   const pane = (await page
     .locator('[data-area="watchlistBooks"]')
     .boundingBox())!
   const boxes = await Promise.all(
-    codes.map(async (_, index) => (await cards.nth(index).boundingBox())!)
+    codes.map(async (_, index) => (await books.nth(index).boundingBox())!)
   )
   const perRow = boxes.filter((box) => box.y === boxes[0]!.y).length
   // As many as fit: one more would not.
