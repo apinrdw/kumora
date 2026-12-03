@@ -12,13 +12,16 @@ export const StockCode = Schema.String.check(
 ).pipe(Schema.brand("StockCode"))
 export type StockCode = typeof StockCode.Type
 
+// The IDX Composite, the market's index.
+export const IHSG = StockCode.make("IHSG")
+
 // Decision: the three indices travel as stock codes in every viewer message
 // (packages/relay/docs/adr/0018-the-three-indices-travel-as-stock-codes.md)
 export const INDICES: ReadonlyArray<{
   readonly code: StockCode
   readonly name: string
 }> = [
-  { code: StockCode.make("IHSG"), name: "IDX Composite" },
+  { code: IHSG, name: "IDX Composite" },
   // TN: the cash market's board; NG: the negotiated market's.
   { code: StockCode.make("TN.IHSG"), name: "IDX Composite, cash market" },
   { code: StockCode.make("NG.IHSG"), name: "IDX Composite, negotiated market" },

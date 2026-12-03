@@ -18,6 +18,7 @@ import { marketNow } from "../support/clock"
 import { freshCode, openIngest } from "../support/ingest"
 import { stockbitOrderBookFrame } from "../support/stockbit"
 import { expect, test } from "../support/test"
+import { WATCHLIST_KEY } from "../support/watchlist"
 
 test.use({ storageState: MEMBER.storageState })
 
@@ -150,7 +151,7 @@ test("the watchlist, search and price band filter the halves", async ({
   const dear = freshCode("RF")
   await page.addInitScript(
     ([key, seeded]) => window.localStorage.setItem(key, JSON.stringify(seeded)),
-    ["kumora:market-live:watchlist", [watched]] as const
+    [WATCHLIST_KEY, [watched]] as const
   )
   const relay = await openIngest()
   await relay.sendStockbit([

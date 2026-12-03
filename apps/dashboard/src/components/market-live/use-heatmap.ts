@@ -24,8 +24,8 @@ export function useHeatmap(
 ) {
   const date = day ?? today
   const live = day === undefined
-  // The page mounts afresh for each day shown, so a code's store is one
-  // day's.
+  // Each page mounts afresh at least whenever the day shown changes (Market
+  // Ocean also when its day mode does), so a code's store is one day's.
   const store = useMemo(
     () => Effect.runSync(makeHeatmapStore(code, date)),
     [code, date]

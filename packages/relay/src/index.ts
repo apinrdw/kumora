@@ -25,6 +25,7 @@ export type {
   RelayGap,
 } from "./market-conditions.ts"
 export {
+  IHSG,
   INDEX_CODES,
   INDICES,
   STOCK_CODE_MAX_LENGTH,
@@ -153,6 +154,7 @@ export {
   BOOK_DEPTH,
   BookLevel,
   SHARES_PER_LOT,
+  WATCHED_BOOK_DEPTH,
   levelValue,
 } from "./order-book.ts"
 export {
@@ -191,7 +193,7 @@ export {
   encodeRecordedHeatmap,
 } from "./heatmap.ts"
 export type { HeatLevel, HeatSlice, RecordedHeatmap } from "./heatmap.ts"
-export type { IndexHasNoBook, OrderBook } from "./order-book.ts"
+export type { IndexHasNoBook, OrderBook, WatchedBook } from "./order-book.ts"
 export {
   BATCH_ROWS,
   BROKER_CODES_AUTH_SCHEME,

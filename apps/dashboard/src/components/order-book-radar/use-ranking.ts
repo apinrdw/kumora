@@ -115,3 +115,24 @@ export function useRanking(inputs: Inputs & { readonly hovering: boolean }) {
     resortsIn: Math.max(0, Math.ceil((RESORT_MS - (now - ranking.at)) / 1000)),
   }
 }
+
+// The rows' book and order flow events as of now, shown live between
+// re-sorts, and the codes the events feed lists: the halves' and those at a
+// limit.
+export function useScannerCodes(
+  store: RadarEventsStore,
+  scanned: Scan,
+  marketNow: number
+) {
+  const events = useMemo(() => store.byCode(marketNow), [store, marketNow])
+  const codes = useMemo(
+    () =>
+      new Set([
+        ...scanned.bid,
+        ...scanned.offer,
+        ...scanned.limits.map(({ code }) => code),
+      ]),
+    [scanned]
+  )
+  return { events, codes }
+}

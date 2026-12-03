@@ -17,7 +17,10 @@ import { Halves } from "@/components/order-book-radar/scanner"
 import { Toolbar } from "@/components/order-book-radar/toolbar"
 import { useRadarFeed } from "@/components/order-book-radar/use-radar-feed"
 import { useRadarSettings } from "@/components/order-book-radar/use-radar-settings"
-import { useRanking } from "@/components/order-book-radar/use-ranking"
+import {
+  useRanking,
+  useScannerCodes,
+} from "@/components/order-book-radar/use-ranking"
 import { eventKey } from "@/lib/book-events"
 import type { MarketEvent } from "@/lib/order-flow-events"
 import { DISCLAIMER } from "@/lib/book-readings"
@@ -34,9 +37,8 @@ export const Route = createFileRoute("/_app/order-book-radar")({
   component: OrderBookRadarPage,
 })
 
-// The rows' book and order flow events as of now, shown live between re-sorts; the feed's
-// codes; and the way to Market Live Waves at an event, which its readout's list
-// picks once it lands.
+// The rows' events and the feed's codes, and the way to Market Live Waves
+// at an event, which its readout's list picks once it lands.
 function useScannerEvents(
   store: RadarEventsStore,
   scan: Scan,
@@ -54,17 +56,7 @@ function useScannerEvents(
       }),
     [navigate]
   )
-  const events = useMemo(() => store.byCode(marketNow), [store, marketNow])
-  const codes = useMemo(
-    () =>
-      new Set([
-        ...scan.bid,
-        ...scan.offer,
-        ...scan.limits.map(({ code }) => code),
-      ]),
-    [scan]
-  )
-  return { events, codes, openAt }
+  return { ...useScannerCodes(store, scan, marketNow), openAt }
 }
 
 function OrderBookRadarPage() {
@@ -149,10 +141,13 @@ function OrderBookRadarPage() {
             marketNow,
             watchlist: watched,
             events: scanner.events,
-            unfolded,
-            onUnfold: setUnfolded,
-            book: feed.book,
-            onOpen: open,
+            pick: {
+              _tag: "Unfold",
+              unfolded,
+              onUnfold: setUnfolded,
+              book: feed.book,
+              onOpen: open,
+            },
           }}
         />
         <EventFeed

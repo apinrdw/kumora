@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-// The Shell's command palette: Ctrl/⌘+K opens it everywhere but Market Live Waves,
-// and it runs the viewer's pages, account actions and stocks.
+// The Shell's command palette: Ctrl/⌘+K opens it everywhere but Market Live Waves
+// and Market Ocean, and it runs the viewer's pages, account actions and stocks.
 import {
   Outlet,
   RouterProvider,
@@ -133,6 +133,7 @@ test("Ctrl/⌘+K opens the viewer's pages and account actions, without stocks un
 
   expect(search()).not.toBeNull()
   expect(commandNames()).toEqual([
+    "Market Ocean",
     "Market Live Waves",
     "Market Ocean Bubbles",
     "Order Book Sonar",
@@ -180,21 +181,27 @@ test("Sign out signs out and goes to sign-in, back to the page after", async () 
   expect(router.state.location.search).toEqual({ redirect: "/investor-tides" })
 })
 
-test("on Market Live Waves, Ctrl/⌘+K is left to its own palette; the trigger still opens this one", async () => {
-  await renderAt("/market-live")
+test.each([
+  ["Market Live Waves", "/market-live"],
+  ["Market Ocean", "/market-ocean"],
+])(
+  "on %s, Ctrl/⌘+K is left to its own palette; the trigger still opens this one",
+  async (_page, path) => {
+    await renderAt(path)
 
-  await pressModK()
-  expect(search()).toBeNull()
+    await pressModK()
+    expect(search()).toBeNull()
 
-  const trigger = document.querySelector<HTMLButtonElement>(
-    '[data-slot="dialog-trigger"]'
-  )!
-  expect(trigger.textContent).toContain("Commands")
-  expect(trigger.hasAttribute("aria-keyshortcuts")).toBe(false)
-  await act(async () => trigger.click())
-  await settle()
-  expect(search()).not.toBeNull()
-})
+    const trigger = document.querySelector<HTMLButtonElement>(
+      '[data-slot="dialog-trigger"]'
+    )!
+    expect(trigger.textContent).toContain("Commands")
+    expect(trigger.hasAttribute("aria-keyshortcuts")).toBe(false)
+    await act(async () => trigger.click())
+    await settle()
+    expect(search()).not.toBeNull()
+  }
+)
 
 test("an account without the stocks feature sees no stocks and loads none", async () => {
   await renderAt("/", { ...viewer, features: ["market-live", "account"] })

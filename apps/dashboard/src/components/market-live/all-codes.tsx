@@ -68,7 +68,7 @@ const StandoutRow = memo(function StandoutRow({
         <span>
           {Effect.runSync(tapeTime(DateTime.toEpochMillis(sweep.time)))}
         </span>
-        <span className="font-semibold">{row.code}</span>
+        <span className="truncate font-semibold">{row.code}</span>
         <span className={side.tone}>{side.label}</span>
         <span className="truncate">
           {Effect.runSync(lots(sweep.lots))} @{" "}
@@ -144,36 +144,42 @@ function AllCodes({
           </span>
         </p>
       </header>
-      <div
-        aria-hidden
-        className={cn(
-          "grid gap-1.5 border-b border-border px-2.5 py-1 text-[10px] tracking-[0.06em] text-muted-foreground uppercase",
-          COLUMNS
-        )}
-      >
-        <span>Time</span>
-        <span>Code</span>
-        <span>Side</span>
-        <span>Lots @ price</span>
-        <span className="text-right">Value</span>
-      </div>
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        {rows.length === 0 ? (
-          <p className="px-2.5 py-2 text-[12px] text-muted-foreground">
-            No standout sweeps yet. A code lists once a side has 100 sweeps
-            today.
-          </p>
-        ) : (
-          <ol aria-label="Standout sweeps, newest first">
-            {rows.map((row) => (
-              <StandoutRow
-                key={Effect.runSync(standoutKey(row))}
-                row={row}
-                onSelect={onSelect}
-              />
-            ))}
-          </ol>
-        )}
+      {/* The columns scroll sideways below 18rem, which Market Ocean's flow
+          column is narrower than at 2560 px: the fixed ones take 240 px. */}
+      <div className="flex min-h-0 flex-1 overflow-x-auto">
+        <div className="flex min-w-[18rem] flex-1 flex-col">
+          <div
+            aria-hidden
+            className={cn(
+              "grid gap-1.5 border-b border-border px-2.5 py-1 text-[10px] tracking-[0.06em] text-muted-foreground uppercase",
+              COLUMNS
+            )}
+          >
+            <span>Time</span>
+            <span>Code</span>
+            <span>Side</span>
+            <span>Lots @ price</span>
+            <span className="text-right">Value</span>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            {rows.length === 0 ? (
+              <p className="px-2.5 py-2 text-[12px] text-muted-foreground">
+                No standout sweeps yet. A code lists once a side has 100 sweeps
+                today.
+              </p>
+            ) : (
+              <ol aria-label="Standout sweeps, newest first">
+                {rows.map((row) => (
+                  <StandoutRow
+                    key={Effect.runSync(standoutKey(row))}
+                    row={row}
+                    onSelect={onSelect}
+                  />
+                ))}
+              </ol>
+            )}
+          </div>
+        </div>
       </div>
     </section>
   )

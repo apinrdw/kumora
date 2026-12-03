@@ -21,8 +21,9 @@ import { DateTime, Effect } from "effect"
 // Decision: a side lists and alerts nothing until it holds 100 sweeps, then its top 1%, 5% and 10%
 // (apps/dashboard/docs/adr/0097-a-side-alerts-nothing-until-it-holds-100-sweeps.md)
 //
-// apps/e2e/tests/market-live-sweep-alerts.spec.ts and
-// market-live-all-codes.spec.ts repeat the 100 (`WARM_UP`).
+// apps/e2e/tests/market-live-sweep-alerts.spec.ts,
+// market-live-all-codes.spec.ts and market-ocean.spec.ts repeat the 100
+// (`WARM_UP`).
 const WARM_UP = 100
 
 // Decision: a sweep closed over 10 s before the decision ranks but stays silent

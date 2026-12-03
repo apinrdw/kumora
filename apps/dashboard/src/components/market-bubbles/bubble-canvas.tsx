@@ -37,7 +37,8 @@ export interface BubbleMapHandle {
 // neighbours aside. A bubble is a link to `hrefOf` its code, which a click
 // hands to `onPick`, and a click on a sector label hands its sector to
 // `onPickSector`, unless `view` shows it alone. A `search` rings the codes that
-// contain it and dims the rest, without moving any.
+// contain it and dims the rest, without moving any. The `selected` code's
+// bubble is marked, and its link is the current one.
 // Decision: the bubble map is a canvas with ui-sdk nodes over it
 // (apps/dashboard/docs/adr/0145-the-bubble-map-is-a-canvas-with-ui-sdk-nodes-over-it.md)
 export function BubbleCanvas({
@@ -47,6 +48,7 @@ export function BubbleCanvas({
   names = NO_NAMES,
   sectors = NO_SECTORS,
   search = "",
+  selected,
   hrefOf,
   onPick,
   onPickSector,
@@ -58,6 +60,7 @@ export function BubbleCanvas({
   names?: ReadonlyMap<StockCode, string>
   sectors?: SectorLookup
   search?: string
+  selected?: StockCode | undefined
   hrefOf: (code: StockCode) => string
   onPick: (code: StockCode) => void
   onPickSector: (sector: SectorName) => void
@@ -67,6 +70,7 @@ export function BubbleCanvas({
   const tip = useRef<HTMLDivElement>(null)
   const map = usePrimitive(bubbleMap, {
     query: search.trim().toUpperCase(),
+    selected,
     tooltip,
     tip,
     onPick,
@@ -101,6 +105,7 @@ export function BubbleCanvas({
             bubbles={bubbles}
             sectors={sectors}
             labels={picture.labels}
+            selected={selected}
             hrefOf={hrefOf}
           />
         </>

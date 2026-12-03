@@ -336,9 +336,47 @@ describe("viewer protocol, down", () => {
       })
   )
 
+  it.effect(
+    "watched books round trip in a delta, and more than 5 levels a side is refused",
+    () =>
+      Effect.gen(function* () {
+        const level = { price: 5025, lots: 360, orders: 19 }
+        const delta: ViewerDown = {
+          _tag: "Delta",
+          at: DateTime.makeUnsafe("2026-11-18T03:00:00.250Z"),
+          tape: [],
+          candles: [],
+          watchedBooks: [
+            {
+              code: StockCode.make("BBCA"),
+              bids: [level],
+              offers: [{ ...level, price: 5050 }],
+              previousClose: 5025,
+            },
+          ],
+        }
+        assert.deepStrictEqual(
+          yield* decodeViewerDown(yield* encodeViewerDown(delta)),
+          delta
+        )
+        const deep = {
+          ...delta,
+          watchedBooks: [
+            {
+              code: StockCode.make("BBCA"),
+              bids: Array.from({ length: 6 }, () => level),
+              offers: [],
+            },
+          ],
+        }
+        const refused = yield* Effect.flip(encodeViewerDown(deep))
+        assert.strictEqual(refused._tag, "SchemaError")
+      })
+  )
+
   it.effect("book readings round trip in a delta and a snapshot", () =>
     Effect.gen(function* () {
-      assert.strictEqual(ViewerProtocolVersion, 11)
+      assert.strictEqual(ViewerProtocolVersion, 12)
       const readings: BookReadings = {
         code: StockCode.make("ERAA"),
         at: DateTime.makeUnsafe("2026-11-18T03:00:00.125Z"),

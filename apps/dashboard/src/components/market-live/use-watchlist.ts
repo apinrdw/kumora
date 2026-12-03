@@ -8,6 +8,8 @@ import { jsonText, makeStoredValue } from "@/lib/stored-value"
 
 // Decision: each browser keeps its own settings in localStorage
 // (apps/dashboard/docs/adr/0021-each-browser-keeps-its-own-settings-in-localstorage.md)
+//
+// apps/e2e/support/watchlist.ts repeats it (`WATCHLIST_KEY`).
 const KEY = "kumora:market-live:watchlist"
 
 const NONE: ReadonlyArray<StockCode> = []

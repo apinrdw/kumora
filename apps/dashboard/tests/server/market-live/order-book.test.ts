@@ -173,7 +173,10 @@ const tradingDay = Effect.fnUntraced(function* () {
       })
     )
   })
-  const viewer = Effect.fnUntraced(function* (selected: string) {
+  const viewer = Effect.fnUntraced(function* (
+    selected: string,
+    watchlist: ReadonlyArray<string> = []
+  ) {
     const socket = new FakeSocket()
     viewers.push(socket)
     yield* day.viewerMessage(
@@ -182,7 +185,7 @@ const tradingDay = Effect.fnUntraced(function* () {
         _tag: "Select",
         protocolVersion: ViewerProtocolVersion,
         selected: StockCode.make(selected),
-        watchlist: [],
+        watchlist: watchlist.map((code) => StockCode.make(code)),
       })
     )
     return socket
@@ -651,6 +654,158 @@ describe("book readings and the delta", () => {
           [["BBCA", SEEN]]
         )
       })
+  )
+})
+
+// The watched books every delta carried for `code`, in order.
+const deltaWatched = (messages: ReadonlyArray<ViewerDown>, code: string) =>
+  messages.flatMap((message) =>
+    message._tag === "Delta"
+      ? (message.watchedBooks ?? []).filter((book) => book.code === code)
+      : []
+  )
+
+// The recorded BBCA sides' best 5 levels, as a watched book carries them.
+const BBCA_BEST_5 = {
+  bids: [
+    { price: 5025, lots: 36_009, orders: 193 },
+    { price: 5000, lots: 28_935, orders: 348 },
+    { price: 4990, lots: 30_547, orders: 1087 },
+    { price: 4980, lots: 30_325, orders: 801 },
+    { price: 4970, lots: 12_858, orders: 394 },
+  ],
+  offers: [
+    { price: 5050, lots: 14_151, orders: 77 },
+    { price: 5075, lots: 50_029, orders: 208 },
+    { price: 5100, lots: 43_693, orders: 625 },
+    { price: 5125, lots: 41_333, orders: 744 },
+    { price: 5150, lots: 37_932, orders: 631 },
+  ],
+}
+
+describe("watched books", () => {
+  it.effect(
+    "a Select's watchlist codes with a book get their best 5 levels a side and previous close in its snapshot",
+    () =>
+      Effect.gen(function* () {
+        const { stockbit, viewer } = yield* tradingDay()
+        yield* stockbit([
+          livePriceFrame({ code: "BBCA", previous: 5025 }),
+          ...BBCA_SIDES,
+          ...sidesOf("TLKM"),
+        ])
+        const [snapshot] = yield* received(
+          yield* viewer("TLKM", ["BBCA", "ASII"])
+        )
+        assert(snapshot?._tag === "Snapshot")
+        // TLKM is selected, not watched; ASII has no book.
+        assert.deepStrictEqual(snapshot.watchedBooks, [
+          { code: StockCode.make("BBCA"), ...BBCA_BEST_5, previousClose: 5025 },
+        ])
+      })
+  )
+
+  it.effect(
+    "a watched code's book change goes out trimmed to 5 levels in the next delta, an unwatched code's doesn't, and a selected code's whole book still does",
+    () =>
+      Effect.gen(function* () {
+        const { stockbit, viewer } = yield* tradingDay()
+        const page = yield* viewer("ASII", ["BBCA"])
+        yield* stockbit([...BBCA_SIDES, ...sidesOf("TLKM"), ...sidesOf("ASII")])
+        yield* TestClock.adjust("1 second")
+        yield* stockbit([NEWER_BID])
+        yield* TestClock.adjust("1 second")
+        const messages = yield* received(page)
+        assert.deepStrictEqual(deltaWatched(messages, "BBCA"), [
+          { code: StockCode.make("BBCA"), ...BBCA_BEST_5 },
+          {
+            code: StockCode.make("BBCA"),
+            bids: [
+              { price: 5030, lots: 500, orders: 5 },
+              ...BBCA_BEST_5.bids.slice(1),
+            ],
+            offers: BBCA_BEST_5.offers,
+          },
+        ])
+        assert.deepStrictEqual(deltaWatched(messages, "TLKM"), [])
+        // ASII is selected, which counts as watched, and keeps its whole book.
+        assert.strictEqual(deltaWatched(messages, "ASII").length, 1)
+        assert.strictEqual(deltaBooks(messages, "ASII")[0]?.bids.length, 20)
+        assert.deepStrictEqual(deltaBooks(messages, "BBCA"), [])
+      })
+  )
+
+  it.effect(
+    "a watched book's change past its 5 levels sends no watched book",
+    () =>
+      Effect.gen(function* () {
+        const { stockbit, viewer } = yield* tradingDay()
+        const page = yield* viewer("ASII", ["BBCA"])
+        yield* stockbit(BBCA_SIDES)
+        yield* TestClock.adjust("1 second")
+        yield* stockbit([
+          orderBookFrame(
+            "BBCA",
+            bbca.bid.replace("4960;329;1477600", "4960;330;1477700"),
+            "2026-11-09T14:20:27.246+07:00"
+          ),
+        ])
+        yield* TestClock.adjust("1 second")
+        assert.strictEqual(
+          deltaWatched(yield* received(page), "BBCA").length,
+          1
+        )
+      })
+  )
+
+  it.effect(
+    "a book back at the levels last sent goes out again when a snapshot since handed another viewer other levels",
+    () =>
+      Effect.gen(function* () {
+        const { stockbit, viewer } = yield* tradingDay()
+        yield* viewer("ASII", ["BBCA"])
+        yield* stockbit(BBCA_SIDES)
+        yield* TestClock.adjust("1 second")
+        yield* stockbit([NEWER_BID])
+        const late = yield* viewer("ASII", ["BBCA"])
+        const [snapshot] = yield* received(late)
+        assert(snapshot?._tag === "Snapshot")
+        assert.strictEqual(snapshot.watchedBooks?.[0]?.bids[0]?.price, 5030)
+        // The book returns to the levels the last delta sent.
+        yield* stockbit([
+          orderBookFrame("BBCA", bbca.bid, "2026-11-09T14:20:28.000+07:00"),
+        ])
+        yield* TestClock.adjust("1 second")
+        assert.deepStrictEqual(
+          deltaWatched(yield* received(late), "BBCA").at(-1)?.bids,
+          BBCA_BEST_5.bids
+        )
+      })
+  )
+
+  it.effect("while Stockbit is stale, a watched code's book is Ajaib's", () =>
+    Effect.gen(function* () {
+      const { stockbit, ajaib, viewer } = yield* tradingDay()
+      yield* stockbit(BBCA_SIDES)
+      const page = yield* viewer("ASII", ["BBCA"])
+      yield* TestClock.adjust("16 seconds")
+      yield* ajaib(recorded.ajaib.bbca)
+      yield* TestClock.adjust("1 second")
+      const fallback = deltaWatched(yield* received(page), "BBCA").at(-1)
+      // Ajaib's deltas raised 4990 to 30,548 lots in 1,088 orders.
+      assert.deepStrictEqual(fallback?.bids[2], {
+        price: 4990,
+        lots: 30_548,
+        orders: 1088,
+      })
+      const [snapshot] = yield* received(yield* viewer("ASII", ["BBCA"]))
+      assert(snapshot?._tag === "Snapshot")
+      assert.deepStrictEqual(snapshot.watchedBooks?.[0]?.bids[2], {
+        price: 4990,
+        lots: 30_548,
+        orders: 1088,
+      })
+    })
   )
 })
 

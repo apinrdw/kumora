@@ -17,10 +17,11 @@ import {
   keptStandouts,
   encodeRecordedGaps,
   encodeViewerDown,
+  IHSG,
   MarketConditions,
   marketMomentAt,
   sealInstant,
-  StockCode,
+  type StockCode,
   tradeNumberValue,
   wibDateAt,
   wibDayEnd,
@@ -36,8 +37,10 @@ import {
   type RunningTrade,
   type StandoutSweep,
   type TradeNumber,
+  type WatchedBook,
   type WibDate,
   BUBBLE_MINUTES,
+  WATCHED_BOOK_DEPTH,
   FLUSH_PAST_MINUTE,
   MINUTE_MS,
 } from "@workspace/relay"
@@ -210,8 +213,6 @@ const ihsgOf = Effect.fnUntraced(function* (price: LivePrice | undefined) {
         },
       }
 })
-
-const IHSG = StockCode.make("IHSG")
 
 // An instant after any trade a day holds: a tape cursor there reads by
 // trade number alone, as the move walks the tape back (cold-tape.ts).
@@ -917,6 +918,46 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
     }
   })
 
+  // A served book's best levels and previous close, as a watched book
+  // reads them.
+  const watchedBookOf = (book: OrderBook): WatchedBook => ({
+    code: book.code,
+    bids: book.bids.slice(0, WATCHED_BOOK_DEPTH),
+    offers: book.offers.slice(0, WATCHED_BOOK_DEPTH),
+    ...(book.previousClose === undefined
+      ? {}
+      : { previousClose: book.previousClose }),
+  })
+
+  // Each watched code's watched book every ready viewer holds, as JSON. A code
+  // whose book changes while no viewer watches it is dropped, so a viewer
+  // watching it later, which starts from its snapshot's, gets every change. A
+  // snapshot that hands a viewer other levels drops the code too, so the next
+  // delta sends it to all, as `sentFigures` does.
+  const sentWatched = new Map<StockCode, string>()
+  // The changed books' watched books that differ from those sent, of codes
+  // some viewer selected or watches.
+  // Decision: watched codes' best 5 levels ride every viewer message
+  // (packages/relay/docs/adr/0029-watched-codes-best-5-levels-ride-every-viewer-message.md)
+  const changedWatched = Effect.fnUntraced(function* (
+    changedBooks: ReadonlyArray<OrderBook>
+  ) {
+    const watching = yield* onDemand.watched
+    const changed: Array<WatchedBook> = []
+    for (const book of changedBooks) {
+      if (!watching.has(book.code)) {
+        sentWatched.delete(book.code)
+        continue
+      }
+      const watched = watchedBookOf(book)
+      const key = JSON.stringify(watched)
+      if (sentWatched.get(book.code) === key) continue
+      sentWatched.set(book.code, key)
+      changed.push(watched)
+    }
+    return changed
+  })
+
   // A code's scanner figures, for a snapshot and a delta.
   const figuresOf = Effect.fnUntraced(function* (code: StockCode) {
     const prices = yield* dayStates.pricesOf(code, yield* stockbitLive)
@@ -1016,6 +1057,7 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
       sweepAlerts: changed.sweepAlerts,
       standoutSweeps: changed.standoutSweeps,
       orderBooks,
+      watchedBooks: yield* changedWatched(changedBooks),
       bookReadings,
       scannerFigures: yield* changedFigures,
       bookEvents: yield* bookEvents.takeDelta,
@@ -1765,6 +1807,26 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
     }
   })
 
+  // A Select's watchlist codes that have a book, as watched books. A code
+  // whose watched book differs from the one sent leaves `sentWatched`.
+  // Decision: watched codes' best 5 levels ride every viewer message
+  // (packages/relay/docs/adr/0029-watched-codes-best-5-levels-ride-every-viewer-message.md)
+  const watchedBooksOf = Effect.fnUntraced(function* (
+    watchlist: ReadonlyArray<StockCode>,
+    live: boolean
+  ) {
+    const watched: Array<WatchedBook> = []
+    for (const code of new Set(watchlist)) {
+      const book = yield* books.bookOf(code, live)
+      if (book?._tag !== "OrderBook") continue
+      const handed = watchedBookOf(book)
+      if (sentWatched.get(code) !== JSON.stringify(handed))
+        sentWatched.delete(code)
+      watched.push(handed)
+    }
+    return watched
+  })
+
   // The page's Select, on open and on every change, in a message no longer
   // than VIEWER_MESSAGE_LIMIT: answered with a snapshot, after which the
   // socket gets deltas. A longer message is closed with 1011 unread. A Select
@@ -1823,6 +1885,7 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
           selectedBookEvents: selectedEvents,
           orderFlowEvents: newestOrderFlow,
           selectedOrderFlowEvents: selectedOrderFlow,
+          watchedBooks: yield* watchedBooksOf(watchlist, live),
         })),
         ...(bookReadings.length === 0 ? {} : { bookReadings, scannerFigures }),
       })

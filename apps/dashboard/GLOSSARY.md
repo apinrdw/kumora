@@ -31,8 +31,8 @@ A running trade worth at least Rp1 B (one billion rupiah).
 _Avoid_: Whale trade
 
 **Frequency**:
-A count: of the running trades a stock code has had in the day so far, or of the resting orders at one order book price level.
-_Avoid_: Trade count, ticks
+A count: of the running trades a stock code has had in the day so far, or of the resting orders at one order book price level. A column header shortens it to "Freq"; the broker figure called Freq is named in full wherever the two could be confused.
+_Avoid_: Trade count, ticks, orders (for the count at a price level)
 
 **Running trade**:
 One executed trade on the exchange's tape: its time, stock code, price and lots, and the buyer and seller brokers when the feed carries them. The running trades of every stock code together make the tape.
@@ -185,6 +185,10 @@ _Avoid_: Quote, summary
 The resting buy orders (bid) and sell orders (offer) for one stock code, as price levels with their lots and number of orders. Live viewers see every code's. A day records a code's order book only from the first time a viewer selects or watches it that day to the close, and only for a code the day's code list names (before the list arrives, up to a fixed cap of codes); a day recorded before that change recorded every code's.
 _Avoid_: Depth, market depth
 
+**Watched book**:
+A watchlist code's best five order book price levels a side, each with its lots and frequency, and the code's previous close: what Market Ocean's watchlist shows of each code. Live only; a recorded day has none.
+_Avoid_: Mini book, book card, depth
+
 **Book reading**:
 A figure the Order Book Sonar measures from one stock code's order book, over the best five levels of each side: imbalance, lots per order and heavy side. Readings are measured only in sessions 1 and 2; in any other market phase they keep their last values, marked as paused. They describe liquidity and pressure, never which way the price will go.
 _Avoid_: Signal, indicator
@@ -268,6 +272,10 @@ _Avoid_: Notification (that is one way an alert arrives), signal
 **Net flow**:
 Net broker buying minus selling for an instrument over a period, in rupiah, from end-of-day data. Absent when the feed has no coverage.
 _Avoid_: Broker flow (for the figure), flow
+
+**Market Ocean**:
+The page that puts Market Ocean Bubbles' map, the Order Book Sonar's scanner and Market Live Waves' charts and tape on one screen, every part of it showing the one selected stock code that a click in any of them picks. It plays recorded days as Market Live Waves does, but its map and scanner show only today. It owns the alerts, sweep alert sounds included, while it is open.
+_Avoid_: Merged page, combined page
 
 **Market Ocean Bubbles**:
 The live map of every stock code as a bubble, sized and coloured by figures over a window, grouped by sector.

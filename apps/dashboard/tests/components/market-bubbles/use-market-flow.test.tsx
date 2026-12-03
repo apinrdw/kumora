@@ -12,14 +12,17 @@ import { act } from "react"
 import { createRoot } from "react-dom/client"
 import { afterEach, expect, test, vi } from "vitest"
 
-import { useMarketFlow } from "@/components/market-bubbles/use-market-flow"
+import {
+  useMarketFlow,
+  useMarketFlowListener,
+} from "@/components/market-bubbles/use-market-flow"
 import type { MarketFlow } from "@/lib/bubbles"
 
 // React's `act` warns outside a test environment that declares itself.
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 
 const mocks = vi.hoisted(() => ({
-  socket: { messages: undefined as unknown },
+  socket: { messages: undefined as unknown, opened: 0 },
   bubbles:
     vi.fn<
       (
@@ -32,11 +35,15 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@workspace/client", async (importOriginal) => ({
   ...(await importOriginal<typeof Client>()),
   fetchBubbles: (date: string, fresh: boolean) => mocks.bubbles(date, fresh),
-  viewerMessages: () => mocks.socket.messages,
+  viewerMessages: () => {
+    mocks.socket.opened++
+    return mocks.socket.messages
+  },
 }))
 
 afterEach(() => {
   vi.useRealTimers()
+  mocks.socket.opened = 0
   mocks.bubbles.mockReset()
 })
 
@@ -305,4 +312,72 @@ test("stops asking after five fresh backfills in a row that leave it waiting, un
   await act(() => vi.advanceTimersByTimeAsync(30 * 60_000))
   expect(mocks.bubbles).toHaveBeenCalledTimes(12)
   await page.unmount()
+})
+
+// A backfill ask that never answers and notes when it is dropped.
+const hanging = (dropped: () => void) =>
+  Effect.never.pipe(Effect.onInterrupt(() => Effect.sync(dropped)))
+
+test("a new day reopens its socket for a fresh snapshot and drops the old day's backfill", async () => {
+  vi.useFakeTimers({ now: wib("10:00:30") })
+  const dropped = vi.fn<() => void>()
+  mocks.bubbles.mockReturnValueOnce(hanging(dropped))
+  mocks.bubbles.mockReturnValue(Effect.succeed(Option.none()))
+  const page = await mount(MONDAY)
+  act(() => page.held.apply(snapshot()))
+  await settle()
+  expect(mocks.socket.opened).toBe(1)
+
+  await page.show(TUESDAY)
+  await settle()
+  expect(mocks.socket.opened).toBe(2)
+  expect(dropped).toHaveBeenCalledOnce()
+  await page.unmount()
+})
+
+test("the page going stops the backfill it follows", async () => {
+  vi.useFakeTimers({ now: wib("10:00:30") })
+  const dropped = vi.fn<() => void>()
+  mocks.bubbles.mockReturnValue(hanging(dropped))
+  const page = await mount(MONDAY)
+  act(() => page.held.apply(snapshot()))
+  await settle()
+  expect(dropped).not.toHaveBeenCalled()
+
+  await page.unmount()
+  await settle()
+  expect(dropped).toHaveBeenCalledOnce()
+})
+
+test("a listener fed by another socket applies each message and follows the backfill after each snapshot", async () => {
+  vi.useFakeTimers({ now: wib("10:00:30") })
+  const dropped = vi.fn<() => void>()
+  mocks.bubbles.mockReturnValueOnce(hanging(dropped))
+  mocks.bubbles.mockReturnValue(built([BBCA]))
+  const held: { listener?: ReturnType<typeof useMarketFlowListener> } = {}
+  function Harness() {
+    held.listener = useMarketFlowListener({ today: MONDAY, clockOffset: 0 })
+    return null
+  }
+  const root = createRoot(document.createElement("div"))
+  await act<void>(() => root.render(<Harness />))
+  expect(held.listener!.status).toBe("connecting")
+
+  act(() => held.listener!.hear(snapshot()))
+  await settle()
+  expect(held.listener!.status).toBe("live")
+  act(() => held.listener!.hear(delta([candle(BBRI, wib("10:00:00"))])))
+  expect(held.listener!.flow.codes.has(BBRI)).toBe(true)
+
+  // A reconnect's snapshot drops the last one's ask.
+  act(() => held.listener!.hear(snapshot()))
+  await settle()
+  expect(dropped).toHaveBeenCalledOnce()
+  expect(mocks.bubbles).toHaveBeenCalledTimes(2)
+  expect(held.listener!.flow.codes.has(BBCA)).toBe(true)
+
+  act(() => held.listener!.outdated())
+  expect(held.listener!.status).toBe("new-version")
+  expect(mocks.socket.opened).toBe(0)
+  await act<void>(() => root.unmount())
 })

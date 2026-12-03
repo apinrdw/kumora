@@ -6,6 +6,7 @@ import {
   IconChartCandle,
   IconFileText,
   IconFileZip,
+  IconRipple,
   IconRadar,
   IconUsers,
   type Icon,
@@ -37,6 +38,14 @@ export const NAV: ReadonlyArray<NavGroup> = [
   {
     label: "Market",
     items: [
+      {
+        label: "Market Ocean",
+        shortLabel: "Ocean",
+        icon: IconRipple,
+        link: { to: "/market-ocean" },
+        feature: "market-live",
+        mobile: true,
+      },
       {
         label: "Market Live Waves",
         shortLabel: "Waves",

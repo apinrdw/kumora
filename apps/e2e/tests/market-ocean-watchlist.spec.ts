@@ -1,0 +1,209 @@
+// Seam 1 of spec apinrdw/kumora#908, the watchlist books pane
+// (apinrdw/kumora#914): each watchlist code on /market-ocean is a small order
+// watched book, its best 5 levels a side with Freq, prices coloured against the
+// previous close, live from the one viewer socket; dashes until its book
+// comes. The header's picker adds a code to the next Select, × removes it,
+// and a click on a watched book selects its code.
+import type { Page } from "@playwright/test"
+
+import { DASHBOARD, MEMBER } from "../support/accounts"
+import { freshCode, openIngest, storeRecordedCodeList } from "../support/ingest"
+import {
+  stockbitLivePriceFrameNow,
+  stockbitOrderBookFrame,
+} from "../support/stockbit"
+import { expect, test } from "../support/test"
+import { WATCHLIST_KEY } from "../support/watchlist"
+
+const PAGE = "/market-ocean"
+
+const DASH = "—"
+
+// The page's viewer socket, passed through Playwright so the test reads each
+// Select the page sends.
+async function recordSelects(page: Page) {
+  const selects: Array<{ selected: string; watchlist: Array<string> }> = []
+  await page.routeWebSocket(/\/market-live\/live$/, (socket) => {
+    const server = socket.connectToServer()
+    socket.onMessage((message) => {
+      selects.push(JSON.parse(String(message)))
+      server.send(message)
+    })
+  })
+  return { last: () => selects.at(-1) }
+}
+
+// Loads the page on BBCA and waits until it is hydrated: its viewer socket
+// opens from an effect.
+async function open(page: Page) {
+  const live = page.waitForEvent("websocket", (socket) =>
+    socket.url().endsWith("/market-live/live")
+  )
+  await page.goto(`${DASHBOARD}${PAGE}?code=BBCA`)
+  await live
+}
+
+test.use({ storageState: MEMBER.storageState })
+
+test.beforeEach(({ request }) => storeRecordedCodeList(request))
+
+test("a watched book shows dashes, then its best 5 levels a side with Freq coloured against the previous close, and follows its book", async ({
+  page,
+}) => {
+  const relay = await openIngest()
+  // A code of its own: today's object keeps every code's last book.
+  const code = freshCode("WB")
+  await page.addInitScript(
+    ([key, seeded]) => window.localStorage.setItem(key, JSON.stringify(seeded)),
+    [WATCHLIST_KEY, [code]] as const
+  )
+  await open(page)
+  const shown = page
+    .getByRole("region", { name: "Watchlist" })
+    .locator(`[data-code="${code}"]`)
+  const rows = shown.locator("tbody tr")
+  await expect(rows).toHaveCount(5)
+  for (let index = 0; index < 5; index++)
+    await expect(rows.nth(index).getByRole("cell")).toHaveText(
+      Array.from({ length: 6 }, () => DASH)
+    )
+
+  // A previous close of 1,000, then 5 levels a side: bids from the close
+  // down, offers from a tick above it up; level n has n orders and 10·n lots.
+  const levels = (prices: ReadonlyArray<number>) =>
+    prices.map((price, index) => [price, index + 1, (index + 1) * 10] as const)
+  await relay.sendStockbit([
+    stockbitLivePriceFrameNow(code, 1_000, 1_000),
+    stockbitOrderBookFrame(code, "BID", levels([1_000, 995, 990, 985, 980])),
+    stockbitOrderBookFrame(
+      code,
+      "OFFER",
+      levels([1_005, 1_010, 1_015, 1_020, 1_025])
+    ),
+  ])
+  await expect(rows.nth(0).getByRole("cell")).toHaveText([
+    "1",
+    "10",
+    "1,000",
+    "1,005",
+    "10",
+    "1",
+  ])
+  await expect(rows.nth(4).getByRole("cell")).toHaveText([
+    "5",
+    "50",
+    "980",
+    "1,025",
+    "50",
+    "5",
+  ])
+  // At the close Amber, above it green, below it red.
+  await expect(rows.nth(0).getByRole("cell").nth(2)).toHaveClass(
+    /\btext-warning\b/
+  )
+  await expect(rows.nth(0).getByRole("cell").nth(3)).toHaveClass(/\btext-up\b/)
+  await expect(rows.nth(1).getByRole("cell").nth(2)).toHaveClass(
+    /\btext-down\b/
+  )
+  await expect(shown.getByLabel("Last price")).toHaveText("1,000")
+  await expect(shown.getByRole("meter", { name: "Imbalance" })).toBeVisible()
+
+  // The book moves: the watched book follows.
+  await relay.sendStockbit([
+    stockbitOrderBookFrame(code, "BID", [[1_000, 9, 77]]),
+  ])
+  await expect(rows.nth(0).getByRole("cell")).toHaveText([
+    "9",
+    "77",
+    "1,000",
+    "1,005",
+    "10",
+    "1",
+  ])
+  await expect(rows.nth(1).getByRole("cell").nth(0)).toHaveText(DASH)
+  relay.close()
+})
+
+test("the header picker adds a watched book and sends it in the next Select, × removes it, the list survives a reload, and a click on a watched book selects its code", async ({
+  page,
+}) => {
+  const socket = await recordSelects(page)
+  await open(page)
+  const watchlist = page.getByRole("region", { name: "Watchlist" })
+  await expect(watchlist).toContainText("No codes yet. Add one above.")
+
+  const add = watchlist.getByRole("combobox", { name: "Add code…" })
+  for (const code of ["BREN", "AMAG"]) {
+    await add.fill(code.toLowerCase())
+    await watchlist
+      .getByRole("option", { name: new RegExp(`^${code}`) })
+      .first()
+      .click()
+  }
+  const books = watchlist.locator("article[data-code]")
+  await expect(books).toHaveCount(2)
+  await expect(books.nth(0)).toHaveAttribute("data-code", "BREN")
+  await expect(books.nth(1)).toHaveAttribute("data-code", "AMAG")
+  await expect
+    .poll(() => socket.last()?.watchlist)
+    .toEqual(expect.arrayContaining(["BREN", "AMAG"]))
+
+  // Escape closes the list, which may lie over the watched books in a narrow column.
+  await add.press("Escape")
+  await watchlist.getByRole("button", { name: "Remove BREN" }).click()
+  await expect(books).toHaveCount(1)
+  await expect.poll(() => socket.last()?.watchlist).not.toContain("BREN")
+  // Removing selects nothing.
+  await expect(page).toHaveURL(new RegExp(`[?&]code=BBCA(&|$)`))
+
+  await page.reload()
+  await expect(books).toHaveCount(1)
+  await expect(books.nth(0)).toHaveAttribute("data-code", "AMAG")
+
+  // A click on the watched book's levels, away from its code, selects it: the
+  // watched book's code button is stretched over the whole of it.
+  const box = await books.nth(0).boundingBox()
+  const level = await books.nth(0).locator("tbody tr").nth(2).boundingBox()
+  await books.nth(0).click({
+    position: { x: box!.width / 2, y: level!.y - box!.y + level!.height / 2 },
+  })
+  await expect(page).toHaveURL(new RegExp(`[?&]code=AMAG(&|$)`))
+  await expect(
+    page.getByRole("region", { name: "Chart" }).getByRole("heading", {
+      name: "AMAG",
+      exact: true,
+    })
+  ).toBeVisible()
+})
+
+test("at 5120 px the watched books flow side by side, about 330 px each, and wrap at the pane's edge", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 5120, height: 1440 })
+  const codes = ["BBCA", "BBRI", "BMRI", "TLKM", "ASII", "BREN", "AMAG"]
+  await page.addInitScript(
+    ([key, seeded]) => window.localStorage.setItem(key, JSON.stringify(seeded)),
+    [WATCHLIST_KEY, codes] as const
+  )
+  await open(page)
+  const books = page
+    .getByRole("region", { name: "Watchlist" })
+    .locator("article[data-code]")
+  await expect(books).toHaveCount(codes.length)
+  const pane = (await page
+    .locator('[data-area="watchlistBooks"]')
+    .boundingBox())!
+  const boxes = await Promise.all(
+    codes.map(async (_, index) => (await books.nth(index).boundingBox())!)
+  )
+  const perRow = boxes.filter((box) => box.y === boxes[0]!.y).length
+  // As many as fit: one more would not.
+  expect(perRow).toBeGreaterThan(1)
+  expect(perRow).toBe(
+    Math.min(codes.length, Math.floor((pane.width + 8) / (320 + 8)))
+  )
+  for (const box of boxes) {
+    expect(box.width).toBeGreaterThanOrEqual(320)
+    expect(box.x + box.width).toBeLessThanOrEqual(pane.x + pane.width + 1)
+  }
+})

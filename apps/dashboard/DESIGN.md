@@ -223,7 +223,7 @@ A cool, low-chroma navy ground (hue ≈255) with a single teal accent and a rese
 
 **The Teal Rule.** Teal marks what the trader can act on now (primary action, active page, focus, selection) and nothing else. It never colors data.
 
-**The Reserved Colors Rule.** Green/red mean up/down or buy/sell; amber/blue mean foreign/domestic on the tape (with the `[F]`/`[D]` cue beside the broker code so no meaning rests on color alone). A new feature may not reuse these hues for decoration or for a different meaning. Holdings name local and foreign by the origin violet and rose instead, never by amber and blue.
+**The Reserved Colors Rule.** Green/red mean up/down or buy/sell; amber/blue mean foreign/domestic on the tape (with the `[F]`/`[D]` cue beside the broker code so no meaning rests on color alone). A new feature may not reuse these hues for decoration or for a different meaning. Holdings name local and foreign by the origin violet and rose instead, never by amber and blue. One exception, the IDX broker apps' own: an order book price at the previous close is Amber, between the green above it and the red below.
 
 ## Typography
 

@@ -26,6 +26,7 @@ import { Route as AppInvestorHarborRouteImport } from './routes/_app/investor-ha
 import { Route as AppInvestorTidesRouteImport } from './routes/_app/investor-tides'
 import { Route as AppMarketBubblesRouteImport } from './routes/_app/market-bubbles'
 import { Route as AppMarketLiveRouteImport } from './routes/_app/market-live'
+import { Route as AppMarketOceanRouteImport } from './routes/_app/market-ocean'
 import { Route as AppOrderBookRadarRouteImport } from './routes/_app/order-book-radar'
 import { Route as LogosCodeRouteImport } from './routes/logos/$code'
 import { Route as AppAdminDisclosuresRouteImport } from './routes/_app/admin/disclosures'
@@ -120,6 +121,11 @@ const AppMarketLiveRoute = AppMarketLiveRouteImport.update({
   path: '/market-live',
   getParentRoute: () => AppRoute,
 } as any)
+const AppMarketOceanRoute = AppMarketOceanRouteImport.update({
+  id: '/market-ocean',
+  path: '/market-ocean',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppOrderBookRadarRoute = AppOrderBookRadarRouteImport.update({
   id: '/order-book-radar',
   path: '/order-book-radar',
@@ -183,6 +189,7 @@ export interface FileRoutesByFullPath {
   '/investor-tides': typeof AppInvestorTidesRoute
   '/market-bubbles': typeof AppMarketBubblesRoute
   '/market-live': typeof AppMarketLiveRoute
+  '/market-ocean': typeof AppMarketOceanRoute
   '/order-book-radar': typeof AppOrderBookRadarRoute
   '/logos/$code': typeof LogosCodeRoute
   '/admin/disclosures': typeof AppAdminDisclosuresRoute
@@ -209,6 +216,7 @@ export interface FileRoutesByTo {
   '/investor-tides': typeof AppInvestorTidesRoute
   '/market-bubbles': typeof AppMarketBubblesRoute
   '/market-live': typeof AppMarketLiveRoute
+  '/market-ocean': typeof AppMarketOceanRoute
   '/order-book-radar': typeof AppOrderBookRadarRoute
   '/logos/$code': typeof LogosCodeRoute
   '/': typeof AppIndexRoute
@@ -238,6 +246,7 @@ export interface FileRoutesById {
   '/_app/investor-tides': typeof AppInvestorTidesRoute
   '/_app/market-bubbles': typeof AppMarketBubblesRoute
   '/_app/market-live': typeof AppMarketLiveRoute
+  '/_app/market-ocean': typeof AppMarketOceanRoute
   '/_app/order-book-radar': typeof AppOrderBookRadarRoute
   '/logos/$code': typeof LogosCodeRoute
   '/_app/': typeof AppIndexRoute
@@ -268,6 +277,7 @@ export interface FileRouteTypes {
     | '/investor-tides'
     | '/market-bubbles'
     | '/market-live'
+    | '/market-ocean'
     | '/order-book-radar'
     | '/logos/$code'
     | '/admin/disclosures'
@@ -294,6 +304,7 @@ export interface FileRouteTypes {
     | '/investor-tides'
     | '/market-bubbles'
     | '/market-live'
+    | '/market-ocean'
     | '/order-book-radar'
     | '/logos/$code'
     | '/'
@@ -322,6 +333,7 @@ export interface FileRouteTypes {
     | '/_app/investor-tides'
     | '/_app/market-bubbles'
     | '/_app/market-live'
+    | '/_app/market-ocean'
     | '/_app/order-book-radar'
     | '/logos/$code'
     | '/_app/'
@@ -469,6 +481,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppMarketLiveRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/market-ocean': {
+      id: '/_app/market-ocean'
+      path: '/market-ocean'
+      fullPath: '/market-ocean'
+      preLoaderRoute: typeof AppMarketOceanRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/order-book-radar': {
       id: '/_app/order-book-radar'
       path: '/order-book-radar'
@@ -543,6 +562,7 @@ interface AppRouteChildren {
   AppInvestorTidesRoute: typeof AppInvestorTidesRoute
   AppMarketBubblesRoute: typeof AppMarketBubblesRoute
   AppMarketLiveRoute: typeof AppMarketLiveRoute
+  AppMarketOceanRoute: typeof AppMarketOceanRoute
   AppOrderBookRadarRoute: typeof AppOrderBookRadarRoute
   AppIndexRoute: typeof AppIndexRoute
   AppAdminDisclosuresRoute: typeof AppAdminDisclosuresRoute
@@ -561,6 +581,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppInvestorTidesRoute: AppInvestorTidesRoute,
   AppMarketBubblesRoute: AppMarketBubblesRoute,
   AppMarketLiveRoute: AppMarketLiveRoute,
+  AppMarketOceanRoute: AppMarketOceanRoute,
   AppOrderBookRadarRoute: AppOrderBookRadarRoute,
   AppIndexRoute: AppIndexRoute,
   AppAdminDisclosuresRoute: AppAdminDisclosuresRoute,

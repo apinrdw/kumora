@@ -1,32 +1,11 @@
 import type { StockCode } from "@workspace/client"
 import { cn } from "@workspace/ui/lib/utils"
-import { useEffect, useId, useRef, type ReactNode } from "react"
+import { useId, type ReactNode } from "react"
 
 import { PANELS, type Panel } from "@/lib/market-live-search"
 
-// The gap kept under the layout, the page's bottom padding.
-const BOTTOM_GAP = 16
-
-// The element's minimum height runs from its top to the viewport's bottom,
-// measured again on each resize, as `--fill`.
-function useFillViewport<E extends HTMLElement>() {
-  const ref = useRef<E>(null)
-  useEffect(() => {
-    const element = ref.current
-    if (element === null) return
-    const fit = () => {
-      const top = element.getBoundingClientRect().top + window.scrollY
-      element.style.setProperty(
-        "--fill",
-        `${Math.max(0, window.innerHeight - top - BOTTOM_GAP)}px`
-      )
-    }
-    fit()
-    window.addEventListener("resize", fit)
-    return () => window.removeEventListener("resize", fit)
-  }, [])
-  return ref
-}
+import { PanelTabs } from "./panel-tabs"
+import { useFillViewport } from "./use-fill-viewport"
 
 // Each panel's tab name on a phone.
 const TAB_NAMES: Record<Panel, string> = {
@@ -40,56 +19,6 @@ const TAB_NAMES: Record<Panel, string> = {
 // The panels the middle column holds from `lg`, as its tabs. The others
 // stack in the right column.
 const MIDDLE: ReadonlyArray<Panel> = ["sweeps", "allCodes", "tape"]
-
-// A bar of tabs, one per panel in `panels`, `shown` selected. Each tab
-// controls its panel's element, `${id}-${name}`.
-function PanelTabs({
-  label,
-  panels,
-  shown,
-  names,
-  id,
-  onPanel,
-  className,
-}: {
-  label: string
-  panels: ReadonlyArray<Panel>
-  shown: Panel | undefined
-  names: Record<Panel, string>
-  id: string
-  onPanel: (panel: Panel) => void
-  className: string
-}) {
-  return (
-    <div
-      role="tablist"
-      aria-label={label}
-      className={cn(
-        "flex gap-0.5 rounded-md border border-border bg-sidebar p-0.5 text-[13px]",
-        className
-      )}
-    >
-      {panels.map((name) => (
-        <button
-          key={name}
-          type="button"
-          role="tab"
-          aria-selected={name === shown}
-          aria-controls={`${id}-${name}`}
-          onClick={() => onPanel(name)}
-          className={cn(
-            "min-w-0 flex-1 truncate rounded-sm px-2 py-1",
-            name === shown
-              ? "bg-elevated text-foreground"
-              : "text-muted-foreground hover:text-foreground"
-          )}
-        >
-          {names[name]}
-        </button>
-      ))}
-    </div>
-  )
-}
 
 /**
  * Layout B (spec apinrdw/kumora#263, "Layout, settings, indices and

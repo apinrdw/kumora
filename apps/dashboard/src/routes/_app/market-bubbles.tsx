@@ -1,9 +1,8 @@
 import { createFileRoute, useRouter } from "@tanstack/react-router"
 import type { SectorName, StockCode } from "@workspace/relay"
-import { clientRuntime } from "@workspace/client"
 import { loadServerFn, runLoader } from "@workspace/server/loader"
 import { Effect } from "effect"
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 
 import { KButton } from "@/components/k/button"
 import { KEmptyState } from "@/components/k/empty-state"
@@ -13,28 +12,16 @@ import {
 } from "@/components/market-bubbles/bubble-canvas"
 import { Filters } from "@/components/market-bubbles/filters"
 import { MarketStripBar } from "@/components/market-bubbles/market-strip-bar"
-import { snapshotMap } from "@/components/market-bubbles/snapshot"
+import { useCodeNames } from "@/components/market-bubbles/use-bubble-frame"
 import {
-  useBubbleFrame,
-  useCodeNames,
-  type BubbleFrame,
-} from "@/components/market-bubbles/use-bubble-frame"
+  SessionLabel,
+  useBubbleView,
+  useSectorFrame,
+  useSnapshot,
+} from "@/components/market-bubbles/use-bubble-view"
 import { useMarketFlow } from "@/components/market-bubbles/use-market-flow"
-import { usePhone } from "@/components/market-bubbles/use-phone"
-import { useSectors } from "@/components/market-bubbles/use-sectors"
-import { useMarketPhase } from "@/components/market-live/market-conditions"
 import { useStockCodeList } from "@/components/market-live/use-stock-code-list"
-import { inSector } from "@/lib/bubble-sectors"
-import type { BubbleFigures, BubbleView, MarketFlow } from "@/lib/bubbles"
-import { tapeTime } from "@/lib/format"
-import {
-  DEFAULT_VIEW,
-  parseMarketBubblesSearch,
-  PHONE_VIEW,
-  searchOfView,
-  viewOfSearch,
-  type MarketBubblesSearch,
-} from "@/lib/market-bubbles-search"
+import { parseMarketBubblesSearch } from "@/lib/market-bubbles-search"
 import { marketBubblesFn } from "@/server/market-live/market-bubbles.functions"
 
 export const Route = createFileRoute("/_app/market-bubbles")({
@@ -48,73 +35,6 @@ export const Route = createFileRoute("/_app/market-bubbles")({
   head: () => ({ meta: [{ title: "Market Ocean Bubbles · KUMORA Terminal" }] }),
   component: MarketBubblesPage,
 })
-
-// The map's bubbles each second, the view's sector cut from the ranked ones.
-function useSectorFrame(
-  flow: MarketFlow,
-  view: BubbleView,
-  clockOffset: number
-) {
-  const sectors = useSectors()
-  const { sector } = view
-  const cut = useCallback(
-    (ranked: ReadonlyArray<BubbleFigures>) => inSector(ranked, sectors, sector),
-    [sectors, sector]
-  )
-  const phase = useMarketPhase()
-  const frame = useBubbleFrame(flow, view, cut, phase, clockOffset)
-  return { frame, sectors, phase }
-}
-
-// The snapshot button's handler, and the ref of the box that holds the
-// map's canvas. The caption's time is Market Live Waves' clock, `clockOffset` ms
-// ahead of the browser's.
-function useSnapshot(view: BubbleView, clockOffset: number) {
-  const map = useRef<HTMLDivElement>(null)
-  const snapshot = useCallback(() => {
-    const canvas = map.current?.querySelector("canvas")
-    if (canvas === null || canvas === undefined) return
-    clientRuntime.runFork(
-      snapshotMap(canvas, view, Date.now() + clockOffset).pipe(
-        Effect.catchTag("SnapshotFailed", (error) =>
-          Effect.logWarning("Snapshot not saved", error)
-        )
-      )
-    )
-  }, [view, clockOffset])
-  return { map, snapshot }
-}
-
-// The view the URL names, over the device's defaults (Top 50 on a phone),
-// and its change, which keeps those defaults out of the URL.
-function useBubbleView() {
-  const search = Route.useSearch()
-  const navigate = Route.useNavigate()
-  const phone = usePhone()
-  const defaults = phone ? PHONE_VIEW : DEFAULT_VIEW
-  const view = useMemo(
-    () => Effect.runSync(viewOfSearch(search, defaults)),
-    [search, defaults]
-  )
-  const change = useCallback(
-    (patch: MarketBubblesSearch) => {
-      const next = Effect.runSync(searchOfView(patch, defaults))
-      void navigate({
-        search: (previous: MarketBubblesSearch) => ({ ...previous, ...next }),
-        replace: true,
-        resetScroll: false,
-      })
-    },
-    [navigate, defaults]
-  )
-  // A `top` the URL names that is this device's default leaves the URL, once
-  // the device is known (the comment at parseMarketBubblesSearch).
-  const { top } = search
-  useEffect(() => {
-    if (phone !== undefined && top === defaults.top) change({ top })
-  }, [phone, top, defaults, change])
-  return { view, change }
-}
 
 // The loader's live day, asked again once its date turns, as Market Live Waves'
 // is, so the flow, its backfill and the code list move to the new day
@@ -148,7 +68,7 @@ function useLiveLink() {
 
 function MarketBubblesPage() {
   const { today, clockOffset } = useLiveDay()
-  const { view, change } = useBubbleView()
+  const { view, change } = useBubbleView(Route.useSearch(), Route.useNavigate())
   const { hrefOf, openLive } = useLiveLink()
   const { flow, status, ihsg } = useMarketFlow(today, clockOffset)
   const { frame, sectors, phase } = useSectorFrame(flow, view, clockOffset)
@@ -223,15 +143,5 @@ function MarketBubblesPage() {
         </div>
       )}
     </div>
-  )
-}
-
-// "Session closed, showing up to 15:49:58" while no session runs.
-function SessionLabel({ frame }: { frame: BubbleFrame }) {
-  if (frame._tag !== "Shown" || !frame.closed) return null
-  return (
-    <p role="status" className="text-warning text-xs">
-      Session closed, showing up to {Effect.runSync(tapeTime(frame.end))}
-    </p>
   )
 }

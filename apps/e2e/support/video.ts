@@ -10,7 +10,7 @@ import { test } from "@playwright/test"
 export const SWITCH = "E2E_VIDEO"
 
 /** The specs the config's trading-day project runs. */
-export const TRADING_DAY_SPECS = /market-live[\w-]*\.spec\.ts$/
+export const TRADING_DAY_SPECS = /market-(live|ocean)[\w-]*\.spec\.ts$/
 
 /** The spec the config's cold-day project runs. */
 export const COLD_DAY_SPEC = /cold-day\.spec\.ts$/

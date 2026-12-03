@@ -5,5 +5,6 @@ The day strip is loaded on mount, and again past the copy the browser keeps unti
 Sites:
 
 - `apps/dashboard/src/components/market-live/day-strip.tsx`
+- `apps/dashboard/src/routes/_app/market-ocean.tsx`
 
 Source: apinrdw/kumora#157
