@@ -612,7 +612,7 @@ Scripless shares are a stock's shares held electronically in KSEI accounts, the 
 _Avoid_: Free float, which is a different measure
 
 **Stock page**:
-The page of one stock, `/stocks/<code>`, open to every signed-in member: who holds the stock, from parsed holdings.
+The page of one stock, `/stocks/<code>`, open to every signed-in member: its broker inventory first, then who holds the stock, from parsed holdings.
 _Avoid_: Ownership page, stock detail
 
 **Shareholders composition**:
