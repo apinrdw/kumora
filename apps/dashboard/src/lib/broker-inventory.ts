@@ -342,10 +342,17 @@ export interface SummarySort {
 }
 export const DEFAULT_SUMMARY_SORT: SummarySort = { column: "net", dir: "desc" }
 
-// The direction a click on `column`'s new header starts it in: a figure
+// The direction a click on a column's new header starts it in: a figure
 // highest first, Broker from A.
-export const firstDir = (column: SummaryColumn): SortDir =>
-  column === "broker" ? "asc" : "desc"
+export const FIRST_DIR: Readonly<Record<SummaryColumn, SortDir>> = {
+  broker: "asc",
+  buyLots: "desc",
+  avgBuy: "desc",
+  sellLots: "desc",
+  avgSell: "desc",
+  net: "desc",
+  freq: "desc",
+}
 
 // The sort after a click on `column`'s header: the same header flips it; a
 // new one starts in its first direction.
@@ -355,7 +362,7 @@ export const nextSummarySort = Effect.fnUntraced(function* (
 ) {
   if (sort.column === column)
     return { column, dir: sort.dir === "asc" ? "desc" : "asc" } as const
-  return { column, dir: firstDir(column) } as const
+  return { column, dir: FIRST_DIR[column] } as const
 })
 
 // A sorted copy of `summary`. An average of a side never traded goes last

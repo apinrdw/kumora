@@ -21,7 +21,7 @@ import {
   DEFAULT_RANGE,
   type InventoryWindow,
   DEFAULT_SUMMARY_SORT,
-  firstDir,
+  FIRST_DIR,
   isGroup,
   type Lens,
   RANGE_PRESETS,
@@ -214,7 +214,7 @@ const parseSummarySort = (raw: Record<string, unknown>) =>
       column,
       dir: Option.getOrElse(
         Schema.decodeUnknownOption(SortDir)(raw.sortDir),
-        () => firstDir(column)
+        () => FIRST_DIR[column]
       ),
     }
   })
@@ -352,14 +352,15 @@ export const lensSearch = ({ measure, investor }: Lens) =>
 export const summarySortOf = (search: StockSearch) =>
   Effect.succeed<SummarySort>({
     column: search.sort ?? DEFAULT_SUMMARY_SORT.column,
-    dir: search.sortDir ?? firstDir(search.sort ?? DEFAULT_SUMMARY_SORT.column),
+    dir:
+      search.sortDir ?? FIRST_DIR[search.sort ?? DEFAULT_SUMMARY_SORT.column],
   })
 
 // The search params that name `sort`.
 export const summarySortSearch = ({ column, dir }: SummarySort) =>
   Effect.succeed<StockSearch>({
     sort: column === DEFAULT_SUMMARY_SORT.column ? undefined : column,
-    sortDir: dir === firstDir(column) ? undefined : dir,
+    sortDir: dir === FIRST_DIR[column] ? undefined : dir,
   })
 
 // The chips the tab plots, in order.

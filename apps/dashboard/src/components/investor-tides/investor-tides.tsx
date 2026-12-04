@@ -117,6 +117,8 @@ const KINDS: Record<
     close: "each stock's close that day",
     columns: COLUMNS,
     transfers: true,
+    // Decision: the Stock page opens on Broker inventory, Holdings at ?tab=holdings
+    // (apps/dashboard/docs/adr/0172-the-stock-page-opens-on-broker-inventory.md)
     link: (holdersDay) =>
       Effect.map(tabSearch("holdings"), (tab) => ({
         search: { ...tab, holdersDay },
@@ -146,6 +148,8 @@ const KINDS: Record<
     // The above-1% report lists no accounts.
     columns: COLUMNS.filter((column) => column !== "Through"),
     transfers: false,
+    // Decision: the Stock page opens on Broker inventory, Holdings at ?tab=holdings
+    // (apps/dashboard/docs/adr/0172-the-stock-page-opens-on-broker-inventory.md)
     link: Effect.fnUntraced(function* (period) {
       return {
         search: {
