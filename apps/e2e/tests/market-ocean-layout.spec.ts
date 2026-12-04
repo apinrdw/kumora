@@ -186,23 +186,26 @@ test("from 2560 px, every pane is visible at once in layout D's five columns", a
   const [strip, watchlistBooks, book, sweeps, charts, flow, map, sonar] =
     await Promise.all(AREAS.map((name) => boxOf(area(page, name))))
   // The strip spans the columns over them.
-  for (const pane of [watchlistBooks!, book!, charts!, flow!, map!])
+  for (const pane of [watchlistBooks!, book!, charts!, sweeps!, map!])
     expect(pane.y).toBeGreaterThanOrEqual(strip!.y + strip!.height)
-  // Left to right: the watchlist books, the book, the charts, the flow, the
-  // map.
-  const columns = [watchlistBooks!, book!, charts!, flow!, map!].map(
+  // Left to right: the watchlist books, the book, the charts, the sweep log,
+  // the map.
+  const columns = [watchlistBooks!, book!, charts!, sweeps!, map!].map(
     (pane) => pane.x
   )
   expect(columns).toEqual([...columns].sort((a, b) => a - b))
-  // The sweep log under the book, the Sonar under the map.
-  expect(sweeps!.x).toBe(book!.x)
-  expect(sweeps!.y).toBeGreaterThan(book!.y)
+  // The sweep log down its whole column.
+  expect(sweeps!.y).toBe(book!.y)
+  expect(sweeps!.y + sweeps!.height).toBe(flow!.y + flow!.height)
+  // The flow under the book, the Sonar under the map.
+  expect(flow!.x).toBe(book!.x)
+  expect(flow!.y).toBeGreaterThan(book!.y)
   expect(sonar!.x).toBe(map!.x)
   expect(sonar!.y).toBeGreaterThan(map!.y)
   // The charts are the widest column after the watchlist books.
   expect(charts!.width).toBeGreaterThan(book!.width * 2)
 
-  // Every pane shows; only the flow column has tabs.
+  // Every pane shows; only the flow has tabs.
   for (const [name, pane] of Object.entries(panes(page)))
     if (name !== "Running trades") await expect(pane).toBeVisible()
   await expect(page.getByRole("tablist", { name: "Market flow" })).toBeVisible()
