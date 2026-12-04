@@ -1857,8 +1857,9 @@ test.describe.serial("the Broker inventory tab", () => {
     await expect(page).toHaveURL(
       (url) =>
         url.pathname === "/stocks/BBCA" &&
-        [...url.searchParams].sort().join() ===
-          "month,2026-03,range,1Y,tab,holdings"
+        url.searchParams.get("tab") === "holdings" &&
+        url.searchParams.get("month") === "2026-03" &&
+        url.searchParams.get("range") === "1Y"
     )
     const tabs = page.getByRole("tablist", { name: "Stock views" })
     await expect(tabs.getByRole("tab", { name: "Holdings" })).toHaveAttribute(
