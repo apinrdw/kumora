@@ -1789,12 +1789,18 @@ test.describe.serial("the Broker inventory tab", () => {
     })
     const summary = summaryTable(page)
     await expect(summary).toBeVisible()
-    const chartBox = await inventoryChart(page).boundingBox()
-    const railStart = await rail.boundingBox()
-    // Beside the chart, not under it.
-    expect(
-      railStart && chartBox && railStart.x > chartBox.x + chartBox.width
-    ).toBe(true)
+    // Beside the chart, not under it, once the chart has measured its width.
+    await expect
+      .poll(async () => {
+        const chartBox = await inventoryChart(page).boundingBox()
+        const railBox = await rail.boundingBox()
+        return (
+          chartBox !== null &&
+          railBox !== null &&
+          railBox.x > chartBox.x + chartBox.width
+        )
+      })
+      .toBe(true)
     const height = await page.evaluate(() => document.body.scrollHeight)
     for (let y = 0; y <= height; y += 150) {
       await page.evaluate((top) => window.scrollTo(0, top), y)
