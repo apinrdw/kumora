@@ -39,6 +39,7 @@ import {
   type InventoryWindow,
   type Lens,
   hoverDay,
+  type SummarySort,
   isGroup,
   type Measure,
   plottedBrokers,
@@ -163,6 +164,8 @@ export function BrokerInventory({
   onLens,
   onChips,
   onSelection,
+  sort,
+  onSort,
 }: {
   code: StockCode
   read: BrokerInventoryRead
@@ -175,6 +178,9 @@ export function BrokerInventory({
   onLens: (lens: Lens) => void
   onChips: (chips: ReadonlyArray<Chip>) => void
   onSelection: (span: DaySpan | undefined) => void
+  // The Broker summary's sort, from the URL.
+  sort: SummarySort
+  onSort: (sort: SummarySort) => void
 }) {
   const view = useMemo(
     () => Effect.runSync(inventoryView(read, lens, chips)),
@@ -253,6 +259,8 @@ export function BrokerInventory({
               colors={view.colors}
               singles={view.singles}
               onToggle={toggleBroker}
+              sort={sort}
+              onSort={onSort}
             />
           </div>
         </div>

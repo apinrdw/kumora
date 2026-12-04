@@ -292,6 +292,8 @@ describe("the Broker inventory range in the URL", () => {
           measure: "value",
           investor: "foreign",
           brokers: ["sell"],
+          sort: undefined,
+          sortDir: undefined,
         })
         // Both groups are the default; single brokers alone leave no chips.
         expect((yield* carried({ brokers: "buy,YP,sell" })).brokers).toBe(

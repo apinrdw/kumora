@@ -29,6 +29,8 @@ import {
   selectionOf,
   type StockSearch,
   strayTab,
+  summarySortOf,
+  summarySortSearch,
   type Tab,
   tabSearch,
   windowSearch,
@@ -139,6 +141,13 @@ function StockPageView() {
     () => Effect.runSync(chipsOf({ brokers: search.brokers })),
     [search.brokers]
   )
+  const sort = useMemo(
+    () =>
+      Effect.runSync(
+        summarySortOf({ sort: search.sort, sortDir: search.sortDir })
+      ),
+    [search.sort, search.sortDir]
+  )
   // Dropped while it reaches outside the read's days.
   const selection = useMemo(
     () =>
@@ -239,6 +248,8 @@ function StockPageView() {
           onWindow={(window) => setSearch(Effect.runSync(windowSearch(window)))}
           onLens={(next) => setSearch(Effect.runSync(lensSearch(next)))}
           onChips={(next) => setSearch(Effect.runSync(chipsSearch(next)))}
+          sort={sort}
+          onSort={(next) => setSearch(Effect.runSync(summarySortSearch(next)))}
           onSelection={(span) =>
             setSearch({
               selFrom: span && inventory.days[span[0]],

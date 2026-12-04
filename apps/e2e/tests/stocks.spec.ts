@@ -2197,9 +2197,13 @@ test.describe.serial("the Broker inventory tab", () => {
     await page.reload()
     await expect(header("Broker")).toHaveAttribute("aria-sort", "descending")
     await expect.poll(order).toStrictEqual([...codes].reverse())
-    // A row still adds its broker.
-    await summaryRow(page, "MG").click()
-    await expect(page).toHaveURL(/[?&]brokers=buy%2Csell%2CMG/)
+    // A row still adds its broker, once the reloaded page has hydrated.
+    await expect(async () => {
+      await summaryRow(page, "MG").click()
+      await expect(page).toHaveURL(/[?&]brokers=buy%2Csell%2CMG/, {
+        timeout: 1000,
+      })
+    }).toPass()
     await expect.poll(() => plotted(page)).toStrictEqual([...TOP_3M, "MG"])
   })
 

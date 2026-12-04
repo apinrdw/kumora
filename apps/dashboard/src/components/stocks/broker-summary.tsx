@@ -6,13 +6,12 @@
 import type { BrokerCode } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
-import { useMemo, useState } from "react"
+import { useMemo } from "react"
 
 import { SortButton } from "@/components/k/data-table"
 import { kFocus } from "@/components/k/styles"
 import { BrokerTag } from "@/components/stocks/broker-tag"
 import {
-  DEFAULT_SUMMARY_SORT,
   type Measure,
   nextSummarySort,
   type SummaryColumn,
@@ -111,6 +110,8 @@ export function BrokerSummary({
   colors,
   singles,
   onToggle,
+  sort,
+  onSort,
 }: {
   rows: ReadonlyArray<SummaryRow>
   footer: SummaryFooter
@@ -120,8 +121,10 @@ export function BrokerSummary({
   // The brokers with a single-broker chip.
   singles: ReadonlySet<BrokerCode>
   onToggle: (broker: BrokerCode) => void
+  // From the URL.
+  sort: SummarySort
+  onSort: (sort: SummarySort) => void
 }) {
-  const [sort, setSort] = useState(DEFAULT_SUMMARY_SORT)
   const sorted = useMemo(
     () => Effect.runSync(sortSummary(rows, sort)),
     [rows, sort]
@@ -157,7 +160,7 @@ export function BrokerSummary({
                       : label
                   }
                   sort={sort}
-                  onSort={setSort}
+                  onSort={onSort}
                 />
               ))}
             </tr>

@@ -324,29 +324,38 @@ export const summaryFooter = Effect.fnUntraced(function* (
 
 // The Broker summary's sort (spec apinrdw/kumora#925): a column and its
 // direction, net highest first by default.
-export type SummaryColumn =
-  | "broker"
-  | "buyLots"
-  | "avgBuy"
-  | "sellLots"
-  | "avgSell"
-  | "net"
-  | "freq"
+export const SummaryColumn = Schema.Literals([
+  "broker",
+  "buyLots",
+  "avgBuy",
+  "sellLots",
+  "avgSell",
+  "net",
+  "freq",
+])
+export type SummaryColumn = typeof SummaryColumn.Type
+export const SortDir = Schema.Literals(["asc", "desc"])
+export type SortDir = typeof SortDir.Type
 export interface SummarySort {
   readonly column: SummaryColumn
-  readonly dir: "asc" | "desc"
+  readonly dir: SortDir
 }
 export const DEFAULT_SUMMARY_SORT: SummarySort = { column: "net", dir: "desc" }
 
+// The direction a click on `column`'s new header starts it in: a figure
+// highest first, Broker from A.
+export const firstDir = (column: SummaryColumn): SortDir =>
+  column === "broker" ? "asc" : "desc"
+
 // The sort after a click on `column`'s header: the same header flips it; a
-// new one starts a figure highest first and Broker from A.
+// new one starts in its first direction.
 export const nextSummarySort = Effect.fnUntraced(function* (
   sort: SummarySort,
   column: SummaryColumn
 ) {
   if (sort.column === column)
     return { column, dir: sort.dir === "asc" ? "desc" : "asc" } as const
-  return { column, dir: column === "broker" ? "asc" : "desc" } as const
+  return { column, dir: firstDir(column) } as const
 })
 
 // A sorted copy of `summary`. An average of a side never traded goes last
