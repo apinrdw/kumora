@@ -15,6 +15,7 @@ import {
   parseStockSearch,
   pickerSearch,
   selectionOf,
+  strayTab,
   windowSearch,
 } from "@/lib/stock-search"
 
@@ -47,11 +48,17 @@ describe("Daily holders' day in the URL", () => {
 })
 
 describe("the stock page's Broker inventory search params", () => {
-  it.effect("keeps the tab, a preset and a Custom range", () =>
+  it.effect("keeps the Holdings tab, a preset and a Custom range", () =>
     Effect.gen(function* () {
-      expect(yield* parseStockSearch({ tab: "brokers" })).toMatchObject({
-        tab: "brokers",
+      expect(yield* parseStockSearch({ tab: "holdings" })).toMatchObject({
+        tab: "holdings",
       })
+      // The tab leads the URL, before the panels' params.
+      expect(
+        stringifySearch(
+          yield* parseStockSearch({ panel: "local", tab: "holdings" })
+        )
+      ).toBe("?tab=holdings&panel=local")
       for (const range of ["2W", "1M", "6M", "YTD", "1Y"])
         expect((yield* parseStockSearch({ range })).range).toBe(range)
       expect(
@@ -60,7 +67,7 @@ describe("the stock page's Broker inventory search params", () => {
     })
   )
 
-  it.effect("leaves the defaults out: Holdings and 3M", () =>
+  it.effect("leaves the defaults out: Broker inventory and 3M", () =>
     Effect.gen(function* () {
       expect(yield* parseStockSearch({})).toMatchObject({
         tab: undefined,
@@ -74,7 +81,7 @@ describe("the stock page's Broker inventory search params", () => {
 
   it.effect("drops a tab, preset or date that doesn't parse", () =>
     Effect.gen(function* () {
-      for (const tab of ["holdings", "Brokers", 1, ""])
+      for (const tab of ["brokers", "Holdings", 1, ""])
         expect((yield* parseStockSearch({ tab })).tab).toBeUndefined()
       for (const range of ["2w", "3Y", "MAX", 6, ""])
         expect((yield* parseStockSearch({ range })).range).toBeUndefined()
@@ -83,6 +90,25 @@ describe("the stock page's Broker inventory search params", () => {
           yield* parseStockSearch({ from, to: "2026-09-30" })
         ).toMatchObject({ from: undefined, to: undefined })
     })
+  )
+
+  it.effect(
+    "sends a link with a tab the page doesn't have to the bare URL",
+    () =>
+      Effect.gen(function* () {
+        for (const tab of ["brokers", "Holdings", 1, ""])
+          expect(yield* strayTab({ tab, range: "1Y" })).toBe(true)
+        expect(yield* strayTab({ tab: "holdings" })).toBe(false)
+        expect(yield* strayTab({ range: "1Y" })).toBe(false)
+        // The URL it lands on keeps the other params.
+        expect(
+          stringifySearch(
+            yield* parseStockSearch(
+              defaultParseSearch("?tab=brokers&range=1Y&measure=value")
+            )
+          )
+        ).toBe("?range=1Y&measure=value")
+      })
   )
 
   it.effect(
@@ -157,7 +183,7 @@ describe("the Broker inventory range in the URL", () => {
       expect(
         yield* pickerSearch(
           yield* parseStockSearch({
-            tab: "brokers",
+            tab: "holdings",
             range: "1Y",
             month: "2026-09",
             sizeMonth: "2026-09",
@@ -167,7 +193,7 @@ describe("the Broker inventory range in the URL", () => {
           })
         )
       ).toStrictEqual({
-        tab: "brokers",
+        tab: "holdings",
         range: "1Y",
         from: undefined,
         to: undefined,
@@ -183,9 +209,7 @@ describe("the Broker inventory range in the URL", () => {
     () =>
       Effect.gen(function* () {
         const carried = (raw: Record<string, unknown>) =>
-          Effect.flatMap(parseStockSearch({ tab: "brokers", ...raw }), (s) =>
-            pickerSearch(s)
-          )
+          Effect.flatMap(parseStockSearch(raw), (s) => pickerSearch(s))
         expect(
           yield* carried({
             measure: "value",
@@ -195,7 +219,7 @@ describe("the Broker inventory range in the URL", () => {
             to: "2026-09-30",
           })
         ).toStrictEqual({
-          tab: "brokers",
+          tab: undefined,
           range: undefined,
           from: "2026-06-01",
           to: "2026-09-30",
@@ -284,8 +308,8 @@ describe("the Broker inventory lens and chips in the URL", () => {
       expect(yield* chipsSearch(["sell", YP])).toStrictEqual({
         brokers: ["sell", YP],
       })
-      expect(stringifySearch({ tab: "brokers", brokers: ["sell", YP] })).toBe(
-        "?tab=brokers&brokers=sell%2CYP"
+      expect(stringifySearch({ range: "1Y", brokers: ["sell", YP] })).toBe(
+        "?range=1Y&brokers=sell%2CYP"
       )
       expect(stringifySearch({ brokers: [] })).toBe("?brokers=")
     })
@@ -411,7 +435,6 @@ describe("the drag selection in the URL", () => {
     Effect.gen(function* () {
       const carried = yield* pickerSearch(
         yield* parseStockSearch({
-          tab: "brokers",
           selFrom: "2026-11-03",
           selTo: "2026-11-05",
         })

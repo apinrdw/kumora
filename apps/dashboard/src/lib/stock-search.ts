@@ -37,9 +37,9 @@ export type ChartView = typeof ChartView.Type | "bars"
 const SizeBase = Schema.Literals(["scripless"])
 export type SizeBase = typeof SizeBase.Type | "outstanding"
 
-// The open tab; absent for Holdings.
-const Tab = Schema.Literals(["brokers"])
-export type Tab = typeof Tab.Type | "holdings"
+// The open tab; absent for Broker inventory, the page's first.
+const Tab = Schema.Literals(["holdings"])
+export type Tab = typeof Tab.Type | "brokers"
 
 // A range preset; absent for the default, 3M.
 const RangeParam = Schema.Literals(
@@ -154,6 +154,8 @@ export const parseStockSearch = (
     const custom = yield* customRange(raw.from, raw.to)
     const selection = yield* datePair(raw.selFrom, raw.selTo)
     return {
+      // First, so it leads the URL.
+      tab: Option.getOrUndefined(Schema.decodeUnknownOption(Tab)(raw.tab)),
       month: Option.getOrUndefined(
         Schema.decodeUnknownOption(Month)(raw.month)
       ),
@@ -184,7 +186,6 @@ export const parseStockSearch = (
       holdersDay: Option.getOrUndefined(
         Schema.decodeUnknownOption(WibDate)(raw.holdersDay)
       ),
-      tab: Option.getOrUndefined(Schema.decodeUnknownOption(Tab)(raw.tab)),
       range:
         custom.to === undefined
           ? Option.getOrUndefined(
@@ -203,6 +204,16 @@ export const parseStockSearch = (
       selTo: selection?.to,
     }
   })
+
+// A raw search's tab the page doesn't have, such as `brokers`, which named
+// Broker inventory before it opened first: its link is sent to the URL
+// without it.
+export const strayTab = (raw: Record<string, unknown>) =>
+  Effect.sync(
+    () =>
+      raw.tab !== undefined &&
+      Option.isNone(Schema.decodeUnknownOption(Tab)(raw.tab))
+  )
 
 // The range the Broker inventory tab reads.
 export const inventoryWindow = (search: StockSearch) =>

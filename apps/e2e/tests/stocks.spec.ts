@@ -560,7 +560,7 @@ test.describe.serial("the stock page", () => {
     test("opens a stock's newest month, compared with the month before", async ({
       page,
     }) => {
-      await page.goto(`${DASHBOARD}/stocks/BBCA`)
+      await page.goto(`${DASHBOARD}/stocks/BBCA?tab=holdings`)
       await expect(page).toHaveTitle("BBCA · KUMORA Terminal")
       await expect(page.getByRole("heading", { level: 1 })).toHaveText(
         `BBCA ${BBCA}`
@@ -591,13 +591,16 @@ test.describe.serial("the stock page", () => {
     test("switches month and origin in the URL, and keeps them on reload", async ({
       page,
     }) => {
-      await page.goto(`${DASHBOARD}/stocks/BBCA`)
+      await page.goto(`${DASHBOARD}/stocks/BBCA?tab=holdings`)
       // The page has just loaded: retry until hydration lets it switch.
       await expect(async () => {
         await origin(page, "Local").click()
-        await expect(page).toHaveURL(/\/stocks\/BBCA\?panel=local$/, {
-          timeout: 1000,
-        })
+        await expect(page).toHaveURL(
+          /\/stocks\/BBCA\?tab=holdings&panel=local$/,
+          {
+            timeout: 1000,
+          }
+        )
       }).toPass()
       await expect(holder(page, "Individual")).toContainText(
         "92.31% → ▲ 92.59%"
@@ -633,9 +636,12 @@ test.describe.serial("the stock page", () => {
       // Back on a split month, the URL's origin shows again.
       await expect(async () => {
         await monthTab(page, "Oct 2026").click()
-        await expect(page).toHaveURL(/\/stocks\/BBCA\?panel=local$/, {
-          timeout: 1000,
-        })
+        await expect(page).toHaveURL(
+          /\/stocks\/BBCA\?tab=holdings&panel=local$/,
+          {
+            timeout: 1000,
+          }
+        )
       }).toPass()
       await expect(origin(page, "Local")).toHaveAttribute(
         "aria-pressed",
@@ -644,7 +650,7 @@ test.describe.serial("the stock page", () => {
     })
 
     test("disables a month the stock isn't in", async ({ page }) => {
-      await page.goto(`${DASHBOARD}/stocks/WBSA?month=2026-03`)
+      await page.goto(`${DASHBOARD}/stocks/WBSA?tab=holdings&month=2026-03`)
       // March has no WBSA row: its newest month opens.
       await expect(monthTab(page, "Oct 2026")).toHaveAttribute(
         "aria-pressed",
@@ -691,7 +697,7 @@ test.describe.serial("the stock page", () => {
       page,
     }) => {
       await page.goto(
-        `${DASHBOARD}/stocks/BBCA?tab=brokers&range=1Y&measure=value&investor=domestic&brokers=MG%2Csell`
+        `${DASHBOARD}/stocks/BBCA?range=1Y&measure=value&investor=domestic&brokers=MG%2Csell`
       )
       const picker = page.getByRole("combobox", { name: "Stock", exact: true })
       await expect(async () => {
@@ -703,7 +709,7 @@ test.describe.serial("the stock page", () => {
       }).toPass()
       await page.getByRole("option", { name: /WBSA/ }).click()
       await expect(page).toHaveURL(
-        /\/stocks\/WBSA\?tab=brokers&range=1Y&measure=value&investor=domestic&brokers=sell$/
+        /\/stocks\/WBSA\?range=1Y&measure=value&investor=domestic&brokers=sell$/
       )
       await expect(lensPick(page, "Investor", "Domestic")).toHaveAttribute(
         "aria-pressed",
@@ -714,17 +720,17 @@ test.describe.serial("the stock page", () => {
     test("shows scrip vs scripless from KSEI's listed shares", async ({
       page,
     }) => {
-      await page.goto(`${DASHBOARD}/stocks/BBCA`)
+      await page.goto(`${DASHBOARD}/stocks/BBCA?tab=holdings`)
       const bar = panel(page).getByRole("group", { name: "Scrip vs Scripless" })
       await expect(bar).toHaveText(/Scrip\s*Scripless\s*84\.59%\s*15\.41%/)
-      await page.goto(`${DASHBOARD}/stocks/BBCA?month=2026-03`)
+      await page.goto(`${DASHBOARD}/stocks/BBCA?tab=holdings&month=2026-03`)
       await expect(bar).toContainText(
         "Unavailable: KSEI has no listed shares for Mar 2026."
       )
     })
 
     test("says a stock only KSEI has isn't in the report", async ({ page }) => {
-      await page.goto(`${DASHBOARD}/stocks/APOL`)
+      await page.goto(`${DASHBOARD}/stocks/APOL?tab=holdings`)
       await expect(
         page.getByText(
           "APOL isn't in IDX's classification report, so its shareholders composition isn't shown."
@@ -750,7 +756,7 @@ test.describe.serial("the stock page", () => {
     })
 
     test("says a stock neither source has has no data", async ({ page }) => {
-      await page.goto(`${DASHBOARD}/stocks/ZZZZ`)
+      await page.goto(`${DASHBOARD}/stocks/ZZZZ?tab=holdings`)
       await expect(
         page.getByText("No holdings data for ZZZZ. Pick another stock.")
       ).toBeVisible()
@@ -763,7 +769,7 @@ test.describe.serial("the stock page", () => {
     test("shows Major holders for a stock only an above-1% report has", async ({
       page,
     }) => {
-      await page.goto(`${DASHBOARD}/stocks/UNVR`)
+      await page.goto(`${DASHBOARD}/stocks/UNVR?tab=holdings`)
       await expect(
         page.getByText(
           "UNVR isn't in IDX's classification report, so its shareholders composition isn't shown."
@@ -774,14 +780,16 @@ test.describe.serial("the stock page", () => {
       ).toHaveCount(1)
     })
 
-    test("answers not found to a code that isn't a stock code", async ({
+    test("answers not found to a code that isn't a stock code, on either tab", async ({
       page,
     }) => {
-      const response = await page.goto(`${DASHBOARD}/stocks/bbca`)
-      expect(response?.status()).toBe(404)
-      await expect(
-        page.getByRole("heading", { name: "Halaman tidak ditemukan" })
-      ).toBeVisible()
+      for (const url of ["/stocks/bbca", "/stocks/bbca?tab=holdings"]) {
+        const response = await page.goto(`${DASHBOARD}${url}`)
+        expect(response?.status()).toBe(404)
+        await expect(
+          page.getByRole("heading", { name: "Halaman tidak ditemukan" })
+        ).toBeVisible()
+      }
     })
   })
 
@@ -791,7 +799,7 @@ test.describe.serial("the stock page", () => {
     test("splits shares outstanding into scrip, ≥5% and <5%, against the month before", async ({
       page,
     }) => {
-      await page.goto(`${DASHBOARD}/stocks/BBCA`)
+      await page.goto(`${DASHBOARD}/stocks/BBCA?tab=holdings`)
       // Between the two composition panels, Major holders then Daily
       // holders last.
       await expect(page.getByRole("heading", { level: 2 })).toHaveText([
@@ -834,13 +842,16 @@ test.describe.serial("the stock page", () => {
     test("switches denominator and origin in the URL, and keeps them on reload", async ({
       page,
     }) => {
-      await page.goto(`${DASHBOARD}/stocks/BBCA`)
+      await page.goto(`${DASHBOARD}/stocks/BBCA?tab=holdings`)
       // The page has just loaded: retry until hydration lets it switch.
       await expect(async () => {
         await sizeChoice(page, "Share of", "Scripless").click()
-        await expect(page).toHaveURL(/\/stocks\/BBCA\?sizeBase=scripless$/, {
-          timeout: 1000,
-        })
+        await expect(page).toHaveURL(
+          /\/stocks\/BBCA\?tab=holdings&sizeBase=scripless$/,
+          {
+            timeout: 1000,
+          }
+        )
       }).toPass()
       await expect(sizeBar(page)).not.toContainText(/Scrip\s*\d/)
       await expect(sizeBar(page)).toContainText(/≥5% holders\s*32\.00%/)
@@ -868,7 +879,7 @@ test.describe.serial("the stock page", () => {
     }) => {
       // shareholding-admin.spec.ts's classification Parse now may give AADI
       // a Dec 2025 classification month, so its other panels aren't checked.
-      await page.goto(`${DASHBOARD}/stocks/AADI`)
+      await page.goto(`${DASHBOARD}/stocks/AADI?tab=holdings`)
       await expect(sizeChoice(page, "Month", "Oct 2026")).toHaveAttribute(
         "aria-pressed",
         "true"
@@ -882,9 +893,12 @@ test.describe.serial("the stock page", () => {
       )
       await expect(async () => {
         await sizeChoice(page, "Month", "Nov 2025").click()
-        await expect(page).toHaveURL(/\/stocks\/AADI\?sizeMonth=2025-11$/, {
-          timeout: 1000,
-        })
+        await expect(page).toHaveURL(
+          /\/stocks\/AADI\?tab=holdings&sizeMonth=2025-11$/,
+          {
+            timeout: 1000,
+          }
+        )
       }).toPass()
       // Nov 2025 doesn't split local from foreign.
       const local = sizeChoice(page, "Origin", "Local")
@@ -907,12 +921,15 @@ test.describe.serial("the stock page", () => {
     test("switches to a Table of every month, kept in the URL on reload", async ({
       page,
     }) => {
-      await page.goto(`${DASHBOARD}/stocks/BBCA`)
+      await page.goto(`${DASHBOARD}/stocks/BBCA?tab=holdings`)
       await expect(async () => {
         await sizeChoice(page, "View", "Table").click()
-        await expect(page).toHaveURL(/\/stocks\/BBCA\?sizeView=table$/, {
-          timeout: 1000,
-        })
+        await expect(page).toHaveURL(
+          /\/stocks\/BBCA\?tab=holdings&sizeView=table$/,
+          {
+            timeout: 1000,
+          }
+        )
       }).toPass()
       await page.reload()
       await expect(sizeChoice(page, "View", "Table")).toHaveAttribute(
@@ -939,7 +956,7 @@ test.describe.serial("the stock page", () => {
       page,
     }) => {
       await page.goto(
-        `${DASHBOARD}/stocks/AADI?sizeView=table&sizeOrigin=local`
+        `${DASHBOARD}/stocks/AADI?tab=holdings&sizeView=table&sizeOrigin=local`
       )
       await expectColumns(page, [
         "Nov 2025: n/a, not split by origin",
@@ -955,9 +972,12 @@ test.describe.serial("the stock page", () => {
 
       await expect(async () => {
         await sizeChoice(page, "Origin", "All").click()
-        await expect(page).toHaveURL(/\/stocks\/AADI\?sizeView=table$/, {
-          timeout: 1000,
-        })
+        await expect(page).toHaveURL(
+          /\/stocks\/AADI\?tab=holdings&sizeView=table$/,
+          {
+            timeout: 1000,
+          }
+        )
       }).toPass()
       await expect(sizeColumns(page).first()).toHaveAccessibleName(
         /^Nov 2025: ≥5% holders 62\.30%/
@@ -965,7 +985,7 @@ test.describe.serial("the stock page", () => {
     })
 
     test("says a stock with no ≥5% holders has none", async ({ page }) => {
-      await page.goto(`${DASHBOARD}/stocks/HOBI?sizeView=table`)
+      await page.goto(`${DASHBOARD}/stocks/HOBI?tab=holdings&sizeView=table`)
       await expect(holderSize(page)).toContainText(
         "HOBI has no ≥5% holders in any month."
       )
@@ -981,7 +1001,7 @@ test.describe.serial("the stock page", () => {
     test("stacks local vs foreign from KSEI, a gap marked", async ({
       page,
     }) => {
-      await page.goto(`${DASHBOARD}/stocks/BBCA`)
+      await page.goto(`${DASHBOARD}/stocks/BBCA?tab=holdings`)
       await expect(chart(page)).toContainText("KSEI")
       await expect(chart(page).getByLabel("Local share")).toHaveText("32.78%")
       await expect(chart(page).getByLabel("Foreign share")).toHaveText("67.22%")
@@ -1031,7 +1051,7 @@ test.describe.serial("the stock page", () => {
     test("Escape hides the Bars tooltip and the next arrow key brings it back", async ({
       page,
     }) => {
-      await page.goto(`${DASHBOARD}/stocks/BBCA`)
+      await page.goto(`${DASHBOARD}/stocks/BBCA?tab=holdings`)
       await focusNewest(page, "Oct 2026")
       await page.keyboard.press("Escape")
       await expect(barsTooltip(page)).toBeHidden()
@@ -1044,7 +1064,7 @@ test.describe.serial("the stock page", () => {
     test("Escape hides a hovered Bars tooltip while focus is elsewhere", async ({
       page,
     }) => {
-      await page.goto(`${DASHBOARD}/stocks/BBCA`)
+      await page.goto(`${DASHBOARD}/stocks/BBCA?tab=holdings`)
       // Retried until hydration shows it.
       await expect(async () => {
         await page.mouse.move(0, 0)
@@ -1065,7 +1085,7 @@ test.describe.serial("the stock page", () => {
     test("steps the arrow keys from the month the pointer hovered", async ({
       page,
     }) => {
-      await page.goto(`${DASHBOARD}/stocks/BBCA`)
+      await page.goto(`${DASHBOARD}/stocks/BBCA?tab=holdings`)
       await focusNewest(page, "Oct 2026")
       const box = await bars(page).boundingBox()
       if (box === null) throw new Error("The Bars chart has no box")
@@ -1079,7 +1099,7 @@ test.describe.serial("the stock page", () => {
     test("steps the arrow keys from a hovered month that Escape hid", async ({
       page,
     }) => {
-      await page.goto(`${DASHBOARD}/stocks/BBCA`)
+      await page.goto(`${DASHBOARD}/stocks/BBCA?tab=holdings`)
       await focusNewest(page, "Oct 2026")
       const box = await bars(page).boundingBox()
       if (box === null) throw new Error("The Bars chart has no box")
@@ -1110,7 +1130,7 @@ test.describe.serial("the stock page", () => {
         ].map((property) => `${property}: ${style.getPropertyValue(property)}`)
       }
       // May doesn't split, so the Local origin is a KTooltip trigger.
-      await page.goto(`${DASHBOARD}/stocks/BBCA?month=2026-05`)
+      await page.goto(`${DASHBOARD}/stocks/BBCA?tab=holdings&month=2026-05`)
       const kTooltip = page.locator('[data-slot="tooltip-content"]')
       await expect(async () => {
         await page.mouse.move(0, 0)
@@ -1129,7 +1149,7 @@ test.describe.serial("the stock page", () => {
     }) => {
       // On a narrow phone BBCA's six months overflow their scroller.
       await page.setViewportSize({ width: 320, height: 800 })
-      await page.goto(`${DASHBOARD}/stocks/BBCA`)
+      await page.goto(`${DASHBOARD}/stocks/BBCA?tab=holdings`)
       await focusNewest(page, "Oct 2026")
       await bars(page).blur()
       const scrollLeft = () =>
@@ -1155,12 +1175,15 @@ test.describe.serial("the stock page", () => {
     test("keeps a series' % of its origin when the legend hides the rest", async ({
       page,
     }) => {
-      await page.goto(`${DASHBOARD}/stocks/BBCA`)
+      await page.goto(`${DASHBOARD}/stocks/BBCA?tab=holdings`)
       await expect(async () => {
         await chartChoice(page, "Chart origin", "Foreign").click()
-        await expect(page).toHaveURL(/\/stocks\/BBCA\?chart=foreign$/, {
-          timeout: 1000,
-        })
+        await expect(page).toHaveURL(
+          /\/stocks\/BBCA\?tab=holdings&chart=foreign$/,
+          {
+            timeout: 1000,
+          }
+        )
       }).toPass()
       await legendEntry(page, "Mutual fund").click()
       await expect(legendEntry(page, "Mutual fund")).toHaveAttribute(
@@ -1203,11 +1226,11 @@ test.describe.serial("the stock page", () => {
     })
 
     test("switches to a table, kept in the URL on reload", async ({ page }) => {
-      await page.goto(`${DASHBOARD}/stocks/BBCA?chart=foreign`)
+      await page.goto(`${DASHBOARD}/stocks/BBCA?tab=holdings&chart=foreign`)
       await expect(async () => {
         await chartChoice(page, "View", "Table").click()
         await expect(page).toHaveURL(
-          /\/stocks\/BBCA\?chart=foreign&view=table$/,
+          /\/stocks\/BBCA\?tab=holdings&chart=foreign&view=table$/,
           { timeout: 1000 }
         )
       }).toPass()
@@ -1234,7 +1257,7 @@ test.describe.serial("the stock page", () => {
     test("opens on the newest parsed day, each holder against the day before", async ({
       page,
     }) => {
-      await page.goto(`${DASHBOARD}/stocks/BBCA`)
+      await page.goto(`${DASHBOARD}/stocks/BBCA?tab=holdings`)
       const daily = dailyHolders(page)
       await expect(
         daily.getByRole("combobox", { name: "Trading day" })
@@ -1272,9 +1295,12 @@ test.describe.serial("the stock page", () => {
         await daily
           .getByRole("button", { name: "Previous trading day" })
           .click()
-        await expect(page).toHaveURL(/\/stocks\/BBCA\?holdersDay=2026-11-23$/, {
-          timeout: 1000,
-        })
+        await expect(page).toHaveURL(
+          /\/stocks\/BBCA\?tab=holdings&holdersDay=2026-11-23$/,
+          {
+            timeout: 1000,
+          }
+        )
       }).toPass()
       await expect(daily).toContainText(
         "2 holders hold 60.04% of listed shares"
@@ -1282,7 +1308,7 @@ test.describe.serial("the stock page", () => {
     })
 
     test("says so for a stock without an above-5% holder", async ({ page }) => {
-      await page.goto(`${DASHBOARD}/stocks/BBRI`)
+      await page.goto(`${DASHBOARD}/stocks/BBRI?tab=holdings`)
       await expect(dailyHolders(page)).toContainText(
         "BBRI has no holder above 5% on any day parsed from IDX's daily report."
       )
@@ -1295,7 +1321,7 @@ test.describe.serial("the stock page", () => {
     test("lists the newest month's ≥1% holders against the month before", async ({
       page,
     }) => {
-      await page.goto(`${DASHBOARD}/stocks/BBCA`)
+      await page.goto(`${DASHBOARD}/stocks/BBCA?tab=holdings`)
       await expect(holdersTab(page, "Sep 2026")).toHaveAttribute(
         "aria-pressed",
         "true"
@@ -1356,7 +1382,7 @@ test.describe.serial("the stock page", () => {
     test("splits the month's listed shares among its holders in the ownership bar", async ({
       page,
     }) => {
-      await page.goto(`${DASHBOARD}/stocks/BBCA`)
+      await page.goto(`${DASHBOARD}/stocks/BBCA?tab=holdings`)
       const segments = majorHolders(page)
         .getByRole("img", { name: "Ownership of listed shares" })
         .locator("> *")
@@ -1421,12 +1447,15 @@ test.describe.serial("the stock page", () => {
     test("opens the stock's first month with nothing to compare, kept in the URL on reload", async ({
       page,
     }) => {
-      await page.goto(`${DASHBOARD}/stocks/BBCA`)
+      await page.goto(`${DASHBOARD}/stocks/BBCA?tab=holdings`)
       await expect(async () => {
         await holdersTab(page, "Aug 2026").click()
-        await expect(page).toHaveURL(/\/stocks\/BBCA\?holdersMonth=2026-08$/, {
-          timeout: 1000,
-        })
+        await expect(page).toHaveURL(
+          /\/stocks\/BBCA\?tab=holdings&holdersMonth=2026-08$/,
+          {
+            timeout: 1000,
+          }
+        )
       }).toPass()
       const firstMonth =
         "4 holders hold 58.94% of listed shares · First month reported, nothing to compare"
@@ -1448,7 +1477,7 @@ test.describe.serial("the stock page", () => {
     test("grids every month's holders, outlining and sorting by the month picked", async ({
       page,
     }) => {
-      await page.goto(`${DASHBOARD}/stocks/BBCA`)
+      await page.goto(`${DASHBOARD}/stocks/BBCA?tab=holdings`)
       const rows = everyMonthRows(page)
       // Jul has BBRI only, so its column is all dots.
       await expect(rows.first()).toContainText(
@@ -1481,7 +1510,7 @@ test.describe.serial("the stock page", () => {
     test.use({ storageState: ADMIN.storageState })
 
     test("opens too", async ({ page }) => {
-      await page.goto(`${DASHBOARD}/stocks/BBCA`)
+      await page.goto(`${DASHBOARD}/stocks/BBCA?tab=holdings`)
       await expect(holder(page, "Individual")).toContainText("65.79%")
     })
   })
@@ -1713,18 +1742,20 @@ test.describe.serial("the Broker inventory tab", () => {
 
   test.use({ storageState: MEMBER.storageState })
 
-  test("opens from the tab bar on Top 5 net buy and sell over 3M", async ({
+  test("opens first, its tab before Holdings, on Top 5 net buy and sell over 3M", async ({
     page,
   }) => {
     await page.goto(`${DASHBOARD}/stocks/BBCA`)
-    const tab = page
+    const tabs = page
       .getByRole("tablist", { name: "Stock views" })
-      .getByRole("tab", { name: "Broker inventory" })
-    await expect(async () => {
-      await tab.click()
-      await expect(page).toHaveURL(/\?tab=brokers$/, { timeout: 1000 })
-    }).toPass()
-    await expect(tab).toHaveAttribute("aria-selected", "true")
+      .getByRole("tab")
+    await expect(tabs).toHaveText(["Broker inventory", "Holdings"])
+    await expect(tabs.first()).toHaveAttribute("aria-selected", "true")
+    await expect(page).toHaveURL(/\/stocks\/BBCA$/)
+    // The issuer name, without the holdings read.
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+      `BBCA ${BBCA}`
+    )
     await expect(rangePreset(page, "3M")).toHaveAttribute(
       "aria-pressed",
       "true"
@@ -1740,10 +1771,73 @@ test.describe.serial("the Broker inventory tab", () => {
     await expect(brokerInventory(page)).toContainText(/Today \(.+\) is pending/)
   })
 
-  test("opens from ?tab=brokers and re-ranks for another preset", async ({
+  test("lands an old ?tab=brokers link on the URL without it, its other params kept", async ({
     page,
   }) => {
-    await page.goto(`${DASHBOARD}/stocks/BBCA?tab=brokers`)
+    await page.goto(`${DASHBOARD}/stocks/BBCA?tab=brokers&range=1Y`)
+    await expect(page).toHaveURL(/\/stocks\/BBCA\?range=1Y$/)
+    await expect(rangePreset(page, "1Y")).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+    await expect(
+      page
+        .getByRole("tablist", { name: "Stock views" })
+        .getByRole("tab", { name: "Broker inventory" })
+    ).toHaveAttribute("aria-selected", "true")
+  })
+
+  test("opens Holdings at ?tab=holdings, kept on reload, and never reads the holdings on Broker inventory", async ({
+    page,
+  }) => {
+    // The server functions the page calls, by name: a dev server's function
+    // id is its file and export, base64url-encoded.
+    const calls: Array<string> = []
+    page.on("request", (request) => {
+      const id = /\/_serverFn\/([^?]+)/.exec(request.url())?.[1]
+      if (id !== undefined)
+        calls.push(
+          (
+            JSON.parse(Buffer.from(id, "base64url").toString()) as {
+              export: string
+            }
+          ).export.replace(/_.*/, "")
+        )
+    })
+    await page.goto(`${DASHBOARD}/stocks/BBCA`)
+    const views = page.getByRole("tablist", { name: "Stock views" })
+    await expect(async () => {
+      await views.getByRole("tab", { name: "Holdings" }).click()
+      await expect(page).toHaveURL(/\/stocks\/BBCA\?tab=holdings$/, {
+        timeout: 1000,
+      })
+    }).toPass()
+    await expect(holder(page, "Individual")).toContainText("65.79%")
+    await page.reload()
+    await expect(views.getByRole("tab", { name: "Holdings" })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    )
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+      `BBCA ${BBCA}`
+    )
+    await expect(holder(page, "Individual")).toContainText("65.79%")
+    await expect(brokerInventory(page)).toHaveCount(0)
+    calls.length = 0
+    await expect(async () => {
+      await views.getByRole("tab", { name: "Broker inventory" }).click()
+      await expect(page).toHaveURL(/\/stocks\/BBCA$/, { timeout: 1000 })
+    }).toPass()
+    await expect.poll(() => plotted(page)).toStrictEqual(TOP_3M)
+    await rangePreset(page, "2W").click()
+    await expect.poll(() => plotted(page)).toContain("NI")
+    // One Broker inventory read per range, and no holdings read.
+    expect(calls.filter((name) => name === "brokerInventoryFn")).toHaveLength(2)
+    expect(calls).not.toContain("stockPageFn")
+  })
+
+  test("opens bare and re-ranks for another preset", async ({ page }) => {
+    await page.goto(`${DASHBOARD}/stocks/BBCA`)
     await expect.poll(() => plotted(page)).toStrictEqual(TOP_3M)
     await expect(async () => {
       await rangePreset(page, "2W").click()
@@ -1774,7 +1868,7 @@ test.describe.serial("the Broker inventory tab", () => {
     // The reload's page may not have hydrated yet.
     await expect(async () => {
       await rangePreset(page, "3M").click()
-      await expect(page).toHaveURL(/\/stocks\/BBCA\?tab=brokers$/, {
+      await expect(page).toHaveURL(/\/stocks\/BBCA$/, {
         timeout: 1000,
       })
     }).toPass()
@@ -1785,7 +1879,7 @@ test.describe.serial("the Broker inventory tab", () => {
     page,
   }) => {
     // 1Y holds all 80 days.
-    await page.goto(`${DASHBOARD}/stocks/BBCA?tab=brokers&range=1Y`)
+    await page.goto(`${DASHBOARD}/stocks/BBCA?range=1Y`)
     const rows = summaryTable(page).locator("tbody tr")
     await expect(rows).toHaveCount(12)
     // 69 days of 650 lots and 10 of 1,050, a trade every 5 lots.
@@ -1836,7 +1930,7 @@ test.describe.serial("the Broker inventory tab", () => {
     page,
   }) => {
     // Over 1Y, as over 3M, MG is a net buyer outside the Top 5.
-    await page.goto(`${DASHBOARD}/stocks/BBCA?tab=brokers&range=1Y`)
+    await page.goto(`${DASHBOARD}/stocks/BBCA?range=1Y`)
     await expect.poll(() => plotted(page)).toStrictEqual(TOP_3M)
     await expect(async () => {
       await summaryRow(page, "MG").click()
@@ -1866,12 +1960,12 @@ test.describe.serial("the Broker inventory tab", () => {
     await expect.poll(() => plotted(page)).toStrictEqual(TOP_3M.slice(0, 5))
     await chips(page).getByRole("button", { name: "Top 5 net sell" }).click()
     // Both groups again are the default, left out of the URL.
-    await expect(page).toHaveURL(/\/stocks\/BBCA\?tab=brokers&range=1Y$/)
+    await expect(page).toHaveURL(/\/stocks\/BBCA\?range=1Y$/)
     await expect.poll(() => plotted(page)).toStrictEqual(TOP_3M)
   })
 
   test("keeps no chips as an empty list", async ({ page }) => {
-    await page.goto(`${DASHBOARD}/stocks/BBCA?tab=brokers&brokers=`)
+    await page.goto(`${DASHBOARD}/stocks/BBCA?brokers=`)
     await expect(summaryTable(page).locator("tbody tr")).toHaveCount(12)
     await expect.poll(() => plotted(page)).toStrictEqual([])
     await page.reload()
@@ -1884,7 +1978,7 @@ test.describe.serial("the Broker inventory tab", () => {
   }) => {
     const newest = BROKER_DAYS.at(-1)?.day ?? ""
     const gap = tradingDaysBeforeToday(80)[55] ?? ""
-    await page.goto(`${DASHBOARD}/stocks/BBCA?tab=brokers`)
+    await page.goto(`${DASHBOARD}/stocks/BBCA`)
     // 3M's built days each have a candle and a volume bar; its gap has none.
     await expect(candleOf(page, newest)).toHaveCount(1)
     const built = await candles(page).count()
@@ -1905,9 +1999,7 @@ test.describe.serial("the Broker inventory tab", () => {
       `${DASHBOARD}/market-live?code=BBCA&day=${newest}`
     )
     await page.goBack()
-    await expect(page).toHaveURL(
-      `${DASHBOARD}/stocks/BBCA?tab=brokers&range=2W`
-    )
+    await expect(page).toHaveURL(`${DASHBOARD}/stocks/BBCA?range=2W`)
     await expect(rangePreset(page, "2W")).toHaveAttribute(
       "aria-pressed",
       "true"
@@ -1921,7 +2013,7 @@ test.describe.serial("the Broker inventory tab", () => {
   }) => {
     const days = tradingDaysBeforeToday(80)
     const [first, second, third] = [days[60], days[65], days[70]]
-    const url = `${DASHBOARD}/stocks/BBCA?tab=brokers&range=1Y`
+    const url = `${DASHBOARD}/stocks/BBCA?range=1Y`
     await page.goto(url)
     // With nothing hovered, the newest day.
     await expect.poll(() => linkedDay(dayPanel(page))).toBe(days.at(-1))
@@ -1975,7 +2067,7 @@ test.describe.serial("the Broker inventory tab", () => {
   }) => {
     const days = tradingDaysBeforeToday(80)
     const [from, to] = [days[60], days[69]]
-    await page.goto(`${DASHBOARD}/stocks/BBCA?tab=brokers&range=1Y`)
+    await page.goto(`${DASHBOARD}/stocks/BBCA?range=1Y`)
     await expect(candleOf(page, from)).toHaveCount(1)
     // From one candle's body to another's: a drag, which opens neither.
     await expect(async () => {
@@ -2027,10 +2119,9 @@ test.describe.serial("the Broker inventory tab", () => {
     // Back may reload the page, which may not have hydrated yet.
     await expect(async () => {
       await selectionPanel(page).getByRole("button", { name: "Clear" }).click()
-      await expect(page).toHaveURL(
-        `${DASHBOARD}/stocks/BBCA?tab=brokers&range=1Y`,
-        { timeout: 1000 }
-      )
+      await expect(page).toHaveURL(`${DASHBOARD}/stocks/BBCA?range=1Y`, {
+        timeout: 1000,
+      })
     }).toPass()
     await expect(selectionPanel(page)).toHaveCount(0)
   })
@@ -2042,11 +2133,9 @@ test.describe.serial("the Broker inventory tab", () => {
     // 2W holds only the newest days; these are months back.
     const [from, to] = [days[10], days[19]]
     await page.goto(
-      `${DASHBOARD}/stocks/BBCA?tab=brokers&range=2W&selFrom=${from}&selTo=${to}`
+      `${DASHBOARD}/stocks/BBCA?range=2W&selFrom=${from}&selTo=${to}`
     )
-    await expect(page).toHaveURL(
-      `${DASHBOARD}/stocks/BBCA?tab=brokers&range=2W`
-    )
+    await expect(page).toHaveURL(`${DASHBOARD}/stocks/BBCA?range=2W`)
     await expect(selectionPanel(page)).toHaveCount(0)
   })
 })
