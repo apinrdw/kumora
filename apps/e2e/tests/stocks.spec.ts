@@ -1707,13 +1707,13 @@ const summaryRow = (page: Page, broker: string) =>
     })
 
 // A Net buyers or Net sellers table.
-const rankingTable = (page: Page, side: "Net buyers" | "Net sellers") =>
+const netTable = (page: Page, side: "Net buyers" | "Net sellers") =>
   brokerInventory(page).getByRole("table", { name: side })
 
-// A ranking table's brokers, in its order: each row header's code, without
+// A Net buyers or Net sellers table's brokers, in its order: each row header's code, without
 // its [F] or [D].
 const ranked = (page: Page, side: "Net buyers" | "Net sellers") =>
-  rankingTable(page, side)
+  netTable(page, side)
     .locator("tbody th")
     .allInnerTexts()
     .then((codes) => codes.map((code) => code.replace(/\W*\[[FD]\]$/, "")))
@@ -2005,17 +2005,17 @@ test.describe.serial("the Broker inventory tab", () => {
       .toStrictEqual(["BK", "ZP", "RX", "CS", "DX", "NI"])
     // KZ trades for foreign investors, YP for domestic ones; a net keeps
     // its sign and never takes a triangle.
-    const kz = rankingTable(page, "Net buyers").getByRole("row", {
+    const kz = netTable(page, "Net buyers").getByRole("row", {
       name: /^KZ/,
     })
     await expect(kz.getByRole("rowheader")).toHaveText("KZ[F]")
     await expect(kz).toContainText(/\+[\d,]+/)
     await expect(kz).not.toContainText(/[▲▼]/)
     await expect(
-      rankingTable(page, "Net buyers").getByRole("rowheader", { name: /^YP/ })
+      netTable(page, "Net buyers").getByRole("rowheader", { name: /^YP/ })
     ).toHaveText("YP[D]")
     await expect(
-      rankingTable(page, "Net sellers").getByRole("row", { name: /^BK/ })
+      netTable(page, "Net sellers").getByRole("row", { name: /^BK/ })
     ).toContainText(/−[\d,]+/)
     // Over 2W, NI's late buying and MG's late selling swap their sides.
     await expect(async () => {
@@ -2034,7 +2034,7 @@ test.describe.serial("the Broker inventory tab", () => {
     await expect.poll(() => ranked(page, "Net sellers")).toStrictEqual(["BK"])
   })
 
-  test("shows each ranking table's Freq whole at 1440 and on the foldables", async ({
+  test("shows each Net buyers and Net sellers table's Freq whole at 1440 and on the foldables", async ({
     page,
   }) => {
     for (const [width, height] of [
@@ -2047,7 +2047,7 @@ test.describe.serial("the Broker inventory tab", () => {
       await page.setViewportSize({ width, height })
       await page.goto(`${DASHBOARD}/stocks/BBCA`)
       for (const side of ["Net buyers", "Net sellers"] as const) {
-        const table = rankingTable(page, side)
+        const table = netTable(page, side)
         const freq = table.getByRole("columnheader", { name: "Freq" })
         await freq.scrollIntoViewIfNeeded()
         await expect(freq, `${side} at ${width}`).toBeInViewport({ ratio: 1 })

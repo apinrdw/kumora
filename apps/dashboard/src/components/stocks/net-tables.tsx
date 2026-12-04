@@ -27,7 +27,7 @@ import {
   netSides,
   type SummaryRow,
 } from "@/lib/broker-inventory"
-import { count, MOVE_INK, plain, toneClass } from "@/lib/format"
+import { count, SIGN_INK, plain, toneClass } from "@/lib/format"
 import type { BrokerInventoryRead } from "@/server/broker-totals/inventory"
 
 type Side = "buyers" | "sellers"
@@ -37,13 +37,13 @@ const SIDE = {
     label: "Net buyers",
     average: "Avg buy",
     averageOf: "avgBuy",
-    move: "up",
+    sign: "positive",
   },
   sellers: {
     label: "Net sellers",
     average: "Avg sell",
     averageOf: "avgSell",
-    move: "down",
+    sign: "negative",
   },
 } as const satisfies Record<
   Side,
@@ -51,7 +51,7 @@ const SIDE = {
     label: string
     average: string
     averageOf: keyof SummaryRow
-    move: keyof typeof MOVE_INK
+    sign: keyof typeof SIGN_INK
   }
 >
 
@@ -67,10 +67,10 @@ const SPARK_H = 24
 // A broker's running net over the Range, against a dashed 0.
 function Spark({
   values,
-  move,
+  sign,
 }: {
   values: ReadonlyArray<number>
-  move: keyof typeof MOVE_INK
+  sign: keyof typeof SIGN_INK
 }) {
   const low = Math.min(0, ...values)
   const high = Math.max(0, ...values)
@@ -102,7 +102,7 @@ function Spark({
       <path
         d={path}
         fill="none"
-        className={MOVE_INK[move].stroke}
+        className={SIGN_INK[sign].stroke}
         strokeWidth={1.5}
         vectorEffect="non-scaling-stroke"
       />
@@ -120,8 +120,8 @@ function NetBar({ net, largest }: { net: number; largest: number }) {
         className={cn(
           "absolute top-0 h-1.5 rounded-[2px]",
           net >= 0
-            ? [MOVE_INK.up.bg, "left-1/2"]
-            : [MOVE_INK.down.bg, "right-1/2"]
+            ? [SIGN_INK.positive.bg, "left-1/2"]
+            : [SIGN_INK.negative.bg, "right-1/2"]
         )}
         style={{ width: `${width}%` }}
       />
@@ -130,7 +130,7 @@ function NetBar({ net, largest }: { net: number; largest: number }) {
 }
 
 // One broker's row: a click anywhere on it toggles its chip.
-function RankRow({
+function NetRow({
   row,
   side,
   net,
@@ -152,7 +152,7 @@ function RankRow({
   plotted: boolean
   onToggle: (broker: BrokerCode) => void
 }) {
-  const { move, averageOf } = SIDE[side]
+  const { sign, averageOf } = SIDE[side]
   return (
     <tr
       onClick={() => onToggle(row.broker)}
@@ -179,7 +179,7 @@ function RankRow({
         </button>
       </th>
       <td>
-        <Spark values={net} move={move} />
+        <Spark values={net} sign={sign} />
       </td>
       <td className={Effect.runSync(toneClass(row.net))}>
         {Effect.runSync(netCell(row.net, measure))}
@@ -244,7 +244,7 @@ function SideTable({
           </thead>
           <tbody className="num">
             {rows.map((row) => (
-              <RankRow
+              <NetRow
                 key={row.broker}
                 row={row}
                 side={side}
@@ -272,7 +272,7 @@ function SideTable({
 
 // The two tables over the Range under the lens, from the Broker summary's
 // rows.
-const rankingView = Effect.fnUntraced(function* (
+const netTablesView = Effect.fnUntraced(function* (
   read: BrokerInventoryRead,
   lens: Lens,
   summary: ReadonlyArray<SummaryRow>
@@ -290,7 +290,7 @@ const rankingView = Effect.fnUntraced(function* (
   }
 })
 
-export function NetRankings({
+export function NetTables({
   read,
   lens,
   summary,
@@ -308,7 +308,7 @@ export function NetRankings({
   onToggle: (broker: BrokerCode) => void
 }) {
   const view = useMemo(
-    () => Effect.runSync(rankingView(read, lens, summary)),
+    () => Effect.runSync(netTablesView(read, lens, summary)),
     [read, lens, summary]
   )
   const shared = {

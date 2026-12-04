@@ -60,24 +60,30 @@ export type Direction = "up" | "down" | "flat"
 export const direction = (n: number) =>
   Effect.sync((): Direction => (n > 0 ? "up" : n < 0 ? "down" : "flat"))
 
-// The up and down colours, one class for each way a figure is drawn: a
-// buyer's or a rising candle's, a seller's or a falling one's.
-export const MOVE_INK = {
-  up: { text: "text-up", bg: "bg-up", fill: "fill-up", stroke: "stroke-up" },
-  down: {
+// The colours of a figure's sign, one class for each way it is drawn: a
+// positive one's, such as a net buyer's or a rising candle's change, and a
+// negative one's, such as a net seller's or a falling candle's.
+export const SIGN_INK = {
+  positive: {
+    text: "text-up",
+    bg: "bg-up",
+    fill: "fill-up",
+    stroke: "stroke-up",
+  },
+  negative: {
     text: "text-down",
     bg: "bg-down",
     fill: "fill-down",
     stroke: "stroke-down",
   },
 } as const satisfies Record<
-  Exclude<Direction, "flat">,
+  "positive" | "negative",
   Record<"text" | "bg" | "fill" | "stroke", string>
 >
 
 const TONE_CLASSES: Record<Direction, string> = {
-  up: MOVE_INK.up.text,
-  down: MOVE_INK.down.text,
+  up: SIGN_INK.positive.text,
+  down: SIGN_INK.negative.text,
   flat: "",
 }
 

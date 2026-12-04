@@ -29,7 +29,7 @@ import {
 import { BrokerSummary } from "@/components/stocks/broker-summary"
 import { BrokerTag } from "@/components/stocks/broker-tag"
 import { Picks } from "@/components/stocks/choice"
-import { NetRankings } from "@/components/stocks/net-rankings"
+import { NetTables } from "@/components/stocks/net-tables"
 import {
   brokersToDate,
   brokerSummary,
@@ -232,8 +232,8 @@ export function BrokerInventory({
             measure={lens.measure}
             selection={selection}
             onSelection={onSelection}
-            rankings={
-              <NetRankings
+            netTables={
+              <NetTables
                 read={read}
                 lens={lens}
                 summary={view.summary}
@@ -399,9 +399,9 @@ const rangeSpan = Effect.fnUntraced(function* (read: BrokerInventoryRead) {
 
 type InventoryView = Effect.Success<ReturnType<typeof inventoryView>>
 
-// Variant A: the filter strip, chart and legend in one card, the ranking
-// tables under it, and beside them the rail of the hovered or pinned day and
-// the drag selection. Below 1100px all four stack: chart, rail, ranking. At
+// Variant A: the filter strip, chart and legend in one card, the Net buyers
+// and Net sellers tables under it, and beside them the rail of the hovered or pinned day and
+// the drag selection. Below 1100px all four stack: chart, rail, net tables. At
 // 1100px and wider the rail is a 380px column that sticks while the column
 // beside it scrolls, held in this wrapper so it stops above the summary. At
 // 2600px, with the summary beside this wrapper, the rail widens to 440px.
@@ -412,7 +412,7 @@ function ChartAndRail({
   measure,
   selection,
   onSelection,
-  rankings,
+  netTables,
   children,
 }: {
   code: StockCode
@@ -422,7 +422,7 @@ function ChartAndRail({
   selection: DaySpan | undefined
   onSelection: (span: DaySpan | undefined) => void
   // The Net buyers and Net sellers tables.
-  rankings: ReactNode
+  netTables: ReactNode
   // The filter strip.
   children: ReactNode
 }) {
@@ -488,7 +488,7 @@ function ChartAndRail({
             />
           </div>
         </div>
-        {rankings}
+        {netTables}
       </div>
       <aside
         aria-label="Day and selection"

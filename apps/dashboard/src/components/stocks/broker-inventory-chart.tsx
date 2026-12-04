@@ -25,7 +25,7 @@ import {
   useState,
 } from "react"
 
-import { compact, MOVE_INK, price, shortDay, sign } from "@/lib/format"
+import { compact, SIGN_INK, price, shortDay, sign } from "@/lib/format"
 import { labelPrices, priceLabel } from "@/lib/price-axis"
 import type { CandleColumns } from "@/server/broker-totals/inventory"
 
@@ -498,7 +498,7 @@ function CloseTag({
   rising: boolean
 }) {
   const y = frame.priceY(close)
-  const ink = MOVE_INK[rising ? "up" : "down"]
+  const ink = SIGN_INK[rising ? "positive" : "negative"]
   return (
     <g>
       <line
@@ -629,7 +629,7 @@ const Candles = memo(function Candles({
         const height = Math.max(BODY_MIN, Math.abs(open - close))
         const up = Effect.runSync(rising(candles, k))
         return (
-          <g key={day} className={MOVE_INK[up ? "up" : "down"].text}>
+          <g key={day} className={SIGN_INK[up ? "positive" : "negative"].text}>
             <line
               x1={x}
               x2={x}
@@ -701,7 +701,9 @@ const VolumeBars = memo(function VolumeBars({
             height={height}
             fillOpacity={0.55}
             className={
-              MOVE_INK[Effect.runSync(rising(candles, k)) ? "up" : "down"].fill
+              SIGN_INK[
+                Effect.runSync(rising(candles, k)) ? "positive" : "negative"
+              ].fill
             }
           />
         )
