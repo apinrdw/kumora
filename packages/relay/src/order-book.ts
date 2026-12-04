@@ -54,6 +54,22 @@ export const OrderBook = Schema.TaggedStruct("OrderBook", {
 })
 export type OrderBook = typeof OrderBook.Type
 
+// Levels a side a watched book carries: Market Ocean's watchlist shows 5.
+// Decision: watched codes' best 5 levels ride every viewer message
+// (packages/relay/docs/adr/0029-watched-codes-best-5-levels-ride-every-viewer-message.md)
+export const WATCHED_BOOK_DEPTH = 5
+
+// A watched code's best WATCHED_BOOK_DEPTH levels a side and its previous
+// close, for the watchlist's watched books. A whole book goes out only to a
+// code some viewer selected.
+export const WatchedBook = Schema.Struct({
+  code: StockCode,
+  bids: Schema.Array(BookLevel).check(Schema.isMaxLength(WATCHED_BOOK_DEPTH)),
+  offers: Schema.Array(BookLevel).check(Schema.isMaxLength(WATCHED_BOOK_DEPTH)),
+  previousClose: Schema.optionalKey(Schema.Finite),
+})
+export type WatchedBook = typeof WatchedBook.Type
+
 // The selected code is an index: it has no order book.
 export const IndexHasNoBook = Schema.TaggedStruct("IndexHasNoBook", {
   code: StockCode,

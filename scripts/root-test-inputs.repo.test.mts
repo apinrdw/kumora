@@ -1,6 +1,6 @@
 // A cached root test task must miss when a file one of its tests reads
 // changes, so each task's inputs must hold every file its tests read: the test
-// itself and the scripts modules it imports, the root Vitest config, each repo
+// itself and the repo modules it imports, the root Vitest config, each repo
 // file a test opens by path, and the files a tool it or a module it imports
 // spawns reads on its own.
 import { NodeServices } from "@effect/platform-node"
@@ -10,6 +10,7 @@ import { Effect, FileSystem, Path, Schema } from "effect"
 import { repoRoot } from "./lib/check.mts"
 import { stdoutOf } from "./lib/command.mts"
 import { turboDryRun } from "./lib/turbo.mts"
+import { projectDirs } from "./lib/workspace.mts"
 
 const rootTestTasks = ["test:root", "test:repo"]
 
@@ -19,14 +20,17 @@ const Manifest = Schema.fromJsonString(
 const Listed = Schema.fromJsonString(
   Schema.Array(Schema.Struct({ file: Schema.String }))
 )
-const Projects = Schema.fromJsonString(
-  Schema.Array(Schema.Struct({ path: Schema.String }))
-)
 
 const repoRead = /path\.resolve\(\s*import\.meta\.dirname,\s*"\.\.\/([^"]+)"/g
-const spawned = /"(?:[^"\s]*\/)?(turbo|pnpm|oxlint)"/g
+const spawned = /"(?:[^"\s]*\/)?(turbo|pnpm|vp)"/g
 const vitestRun = /^vitest run (.+)$/
-const localImport = /from "(\.\.?\/[^"]+\.mts)"/g
+const localImport = /from "(\.\.?\/[^"]+\.m?ts)"/g
+
+// Modules that spawn a tool only in a temporary root they build, so it reads
+// none of the repo's files: lint-bans runs `vp lint` in its own package.
+const scratchSpawns: Readonly<Record<string, string>> = {
+  "scripts/lint-bans.test.mts": "vp",
+}
 
 // The files under `target`, or `target` itself when it is a file.
 const filesAt = Effect.fnUntraced(function* (root: string, target: string) {
@@ -69,19 +73,14 @@ const importedModules = Effect.fnUntraced(function* (
 const toolReads = Effect.gen(function* () {
   const path = yield* Path.Path
   const root = yield* repoRoot
-  const projects = yield* Schema.decodeEffect(Projects)(
-    yield* stdoutOf("pnpm", ["ls", "-r", "--depth", "-1", "--json"], {
-      cwd: root,
-    })
-  )
-  const manifests = projects.map(({ path: dir }) =>
+  const manifests = (yield* projectDirs).map((dir) =>
     path.relative(root, path.join(dir, "package.json"))
   )
   const workspace = ["pnpm-workspace.yaml", ...manifests]
   const reads: Record<string, ReadonlyArray<string>> = {
     turbo: ["turbo.json", "pnpm-lock.yaml", ...workspace],
     pnpm: workspace,
-    oxlint: [".oxlintrc.json"],
+    vp: workspace,
   }
   return reads
 })
@@ -97,7 +96,7 @@ const testFiles = Effect.fnUntraced(function* (task: string) {
   const args = vitestRun.exec(scripts[task] ?? "")?.[1]
   assert.isDefined(args, `the ${task} script is a vitest run`)
   const listed = yield* stdoutOf(
-    "pnpm",
+    "vp",
     [
       "exec",
       "vitest",
@@ -120,27 +119,34 @@ const taskInputs = Effect.fnUntraced(function* (task: string) {
   return new Set(Object.keys(planned?.inputs ?? {}))
 })
 
+// Each file the tests read, with the first thing found to read it.
 const filesRead = Effect.fnUntraced(function* (tests: ReadonlyArray<string>) {
   const fs = yield* FileSystem.FileSystem
   const root = yield* repoRoot
   const tools = yield* toolReads
-  const read = new Set(
-    (yield* fs.readDirectory(root)).filter((name) =>
-      /^vitest\.config\.[cm]?[jt]s$/.test(name)
-    )
+  const read = new Map<string, string>(
+    (yield* fs.readDirectory(root))
+      .filter((name) => /^vitest\.config\.[cm]?[jt]s$/.test(name))
+      .map((name) => [name, "the root Vitest config"])
   )
   assert.isAbove(read.size, 0, "found the root Vitest config")
+  const note = (file: string, why: string) => {
+    if (!read.has(file)) read.set(file, why)
+  }
   for (const test of tests) {
     const modules = yield* importedModules(root, test)
     for (const [module, source] of modules) {
-      read.add(module)
+      note(module, module === test ? "a test" : `imported for ${test}`)
       for (const [, tool] of source.matchAll(spawned))
-        for (const file of tools[tool as string] ?? []) read.add(file)
+        if (scratchSpawns[module] !== tool)
+          for (const file of tools[tool as string] ?? [])
+            note(file, `"${tool}" in ${module}`)
     }
     // A module in scripts/lib resolves `../` from there, so only the test's
     // own reads by path are taken.
     for (const [, target] of (modules.get(test) ?? "").matchAll(repoRead))
-      for (const file of yield* filesAt(root, target as string)) read.add(file)
+      for (const file of yield* filesAt(root, target as string))
+        note(file, `opened by ${test}`)
   }
   return read
 })
@@ -168,7 +174,10 @@ layer(NodeServices.layer)("root test inputs", (it) => {
         assert.isAbove(tests.length, 0, `${task} runs a test`)
         const read = yield* filesRead(tests)
         assert.deepStrictEqual(
-          [...read].filter((file) => !inputs.has(file)).sort(),
+          [...read]
+            .filter(([file]) => !inputs.has(file))
+            .map(([file, why]) => `${file} (${why})`)
+            .sort(),
           []
         )
       })

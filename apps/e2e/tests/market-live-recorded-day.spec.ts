@@ -10,17 +10,14 @@ import {
   BrokerCode,
   BrokerCodesProtocolVersion,
   TradeNumber,
-  type StockCode,
   WibDate,
-  decodeRecordedCandles,
   encodeBrokerCodesBatch,
-  recordedDayPath,
 } from "@workspace/relay"
-import type { Page } from "@playwright/test"
 import { Effect } from "effect"
 
 import { DASHBOARD, MEMBER } from "../support/accounts"
 import { cursorPlace, volumeInk } from "../support/chart"
+import { untilRecorded } from "../support/recorded-day"
 import {
   MERGE_WINDOW,
   marketNow,
@@ -37,37 +34,11 @@ import {
   wibToday,
 } from "../support/ingest"
 import { expect, test } from "../support/test"
+import { WATCHLIST_KEY } from "../support/watchlist"
 
 const PAGE = "/market-live"
-const WATCHLIST_KEY = "kumora:market-live:watchlist"
 
 test.use({ storageState: MEMBER.storageState })
-
-// Waits until `day`'s recorded candles of `code` hold `volume` lots: the
-// relay's close flushed its trades.
-const untilRecorded = (
-  page: Page,
-  day: WibDate,
-  code: StockCode,
-  volume: number
-) => {
-  const candlesUrl = `${DASHBOARD}${Effect.runSync(
-    recordedDayPath(day, { _tag: "Candles", code })
-  )}`
-  return expect
-    .poll(
-      async () => {
-        const answer = await page.request.get(candlesUrl)
-        if (answer.status() !== 200) return 0
-        const { candles } = await Effect.runPromise(
-          decodeRecordedCandles(await answer.text())
-        )
-        return candles.reduce((sum, candle) => sum + candle.volume, 0)
-      },
-      { timeout: 15_000, intervals: [500] }
-    )
-    .toBe(volume)
-}
 
 test("the day strip opens a recorded day at its close, it replays, and Today · live returns", async ({
   page,
@@ -115,7 +86,7 @@ test("the day strip opens a recorded day at its close, it replays, and Today · 
   )
   // A desktop's width: 10 minutes of the footprint chart then read as text.
   await page.setViewportSize({ width: 1920, height: 1080 })
-  await page.goto(`${DASHBOARD}${PAGE}?code=${code}`)
+  await page.goto(`${DASHBOARD}${PAGE}?code=${code}&panel=tape`)
   const conditions = page.getByRole("group", { name: "Market conditions" })
   await expect(conditions.getByRole("list", { name: "Feeds" })).toBeVisible()
 
@@ -139,7 +110,7 @@ test("the day strip opens a recorded day at its close, it replays, and Today · 
   await untilRecorded(page, day, code, 5)
 
   const strip = page.getByRole("navigation", { name: "Trading days" })
-  await strip.getByRole("link", { name: /IHSG \+0\.50%/ }).click()
+  await strip.getByRole("link", { name: /IHSG 0\.50% naik/ }).click()
   await expect(page).toHaveURL(new RegExp(`[?&]day=${day}(&|$)`))
   await expect(conditions).toContainText("RECORDED")
   await expect(conditions).toContainText("at the close")
@@ -263,7 +234,7 @@ test("a recorded day's tape shows each trade's Buyer and Seller as the extension
     }),
     ajaibTradeToday({ seq: base + 2, time, ticker: code, price: 505, lot: 2 }),
   ])
-  await page.goto(`${DASHBOARD}${PAGE}?code=${code}`)
+  await page.goto(`${DASHBOARD}${PAGE}?code=${code}&panel=tape`)
   const tape = page.getByRole("region", { name: "Running trades" })
   const cells = (n: number) =>
     tape.locator(`tr[data-trade-number="${n}"]`).locator("td")
@@ -307,10 +278,20 @@ test("a recorded day's tape shows each trade's Buyer and Seller as the extension
   )
   expect(posted.status()).toBe(200)
 
-  await page.goto(`${DASHBOARD}${PAGE}?code=${code}&day=${day}`)
+  await page.goto(`${DASHBOARD}${PAGE}?code=${code}&day=${day}&panel=tape`)
   await expect(
     page.getByRole("group", { name: "Market conditions" })
   ).toContainText("RECORDED")
+  // A recorded day's middle column has the live page's tabs but All codes,
+  // which is live only, on the tape.
+  const tabs = page.getByRole("tablist", { name: "Trades" })
+  await expect(tabs.getByRole("tab")).toHaveText([
+    `Buy/Sell sweeps · ${code}`,
+    "Running trades",
+  ])
+  await expect(tabs.getByRole("tab", { selected: true })).toHaveText(
+    "Running trades"
+  )
   // The price cell keeps its index; Buyer and Seller follow Value.
   await expect(cells(base + 1).nth(2)).toContainText("45,000")
   await expect(cells(base + 1).nth(3)).toHaveText("123,456")

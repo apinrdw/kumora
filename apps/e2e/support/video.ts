@@ -1,18 +1,25 @@
 import { test } from "@playwright/test"
 
 /**
- * The switch an evidence run sets to record video of the specs it will post:
- * `E2E_VIDEO=<spec>,<spec>`, each a spec file under tests/ by name or by a
- * path ending in it. Unset or empty, nothing records. scripts/e2e-evidence.mts
- * sets it by name, so change the two together.
+ * The switch an evidence run sets to run and record video of only the specs
+ * it will post: `E2E_VIDEO=<spec>,<spec>`, each a spec file under tests/ by
+ * name or by a path ending in it. Unset or empty, the whole suite runs and
+ * nothing records. scripts/e2e-evidence.mts sets it by name, so change the
+ * two together.
  */
 export const SWITCH = "E2E_VIDEO"
 
 /** The specs the config's trading-day project runs. */
-export const TRADING_DAY_SPECS = /market-live[\w-]*\.spec\.ts$/
+export const TRADING_DAY_SPECS = /market-(live|ocean)[\w-]*\.spec\.ts$/
 
 /** The spec the config's cold-day project runs. */
 export const COLD_DAY_SPEC = /cold-day\.spec\.ts$/
+
+/** The spec the config's investor-tides project runs. */
+export const INVESTOR_TIDES_SPEC = /investor-tides\.spec\.ts$/
+
+/** The spec the config's investor-harbor project runs. */
+export const INVESTOR_HARBOR_SPEC = /investor-harbor\.spec\.ts$/
 
 /** The spec the config's relay-load project runs. */
 export const RELAY_LOAD_SPEC = /relay-load\.spec\.ts$/
@@ -31,10 +38,10 @@ const isNamedBy = (typed: string) => (file: string) =>
   file === typed || typed.endsWith(`/${file}`)
 
 /**
- * What records, from the switch's value and the files under tests/: the
- * picked chromium specs, and whether the trading-day project records.
+ * The spec files under tests/ the switch's value picks, by file name. An
+ * evidence run runs these alone (support/projects.ts's onlyFiles).
  */
-export function recording(
+export function pickedFiles(
   value: string | undefined,
   files: ReadonlyArray<string>
 ) {
@@ -45,9 +52,19 @@ export function recording(
     throw new Error(
       `${SWITCH}=${JSON.stringify(value)}: no spec file under apps/e2e/tests is ${unknown.join(", ")}. Set it to the spec files to record, comma-separated, or unset it.`
     )
-  const picked = specs.filter((file) =>
-    typed.some((spec) => isNamedBy(spec)(file))
-  )
+  return specs.filter((file) => typed.some((spec) => isNamedBy(spec)(file)))
+}
+
+/**
+ * What records, from the switch's value and the files under tests/: the
+ * picked chromium specs, and whether the trading-day, cold-day,
+ * investor-tides and investor-harbor projects record.
+ */
+export function recording(
+  value: string | undefined,
+  files: ReadonlyArray<string>
+) {
+  const picked = pickedFiles(value, files)
   return {
     // A picked relay-load spec or repaint bench records nothing,
     // since encoding video would take CPU from the relay whose lag, or the
@@ -56,10 +73,14 @@ export function recording(
       (file) =>
         !TRADING_DAY_SPECS.test(file) &&
         !COLD_DAY_SPEC.test(file) &&
+        !INVESTOR_TIDES_SPEC.test(file) &&
+        !INVESTOR_HARBOR_SPEC.test(file) &&
         !TIMED_SPECS.some((spec) => spec.test(file))
     ),
     tradingDay: picked.some((file) => TRADING_DAY_SPECS.test(file)),
     coldDay: picked.some((file) => COLD_DAY_SPEC.test(file)),
+    investorTides: picked.some((file) => INVESTOR_TIDES_SPEC.test(file)),
+    investorHarbor: picked.some((file) => INVESTOR_HARBOR_SPEC.test(file)),
   }
 }
 

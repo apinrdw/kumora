@@ -1,12 +1,12 @@
 # Where company logos can come from, and whether Kumora may show them
 
-Research for [#411](https://github.com/apinrdw/kumora/issues/411), part of the Market Bubbles map [#409](https://github.com/apinrdw/kumora/issues/409). Read on 2026-11-16 from a machine in Indonesia. Nobody signed in to anything. Every coverage number comes from one anonymous request per stock code per source, made that day, against the 944 stock codes in IDX's own company list.
+Research for [#411](https://github.com/apinrdw/kumora/issues/411), part of the Market Ocean Bubbles map [#409](https://github.com/apinrdw/kumora/issues/409). Read on 2026-11-16 from a machine in Indonesia. Nobody signed in to anything. Every coverage number comes from one anonymous request per stock code per source, made that day, against the 944 stock codes in IDX's own company list.
 
 I am not a lawyer. The terms-of-use readings below quote each source's own text. The trademark reading quotes the statute. Neither is legal advice.
 
 ## Verdict
 
-**Ship Market Bubbles with code-text-only bubbles, and leave a logo slot that a later ticket can fill from Logo.dev if its IDX coverage measures well.**
+**Ship Market Ocean Bubbles with code-text-only bubbles, and leave a logo slot that a later ticket can fill from Logo.dev if its IDX coverage measures well.**
 
 - **Stockbit's CDN is the only source that covers the whole market well.** It has all 944 codes as uniform 160 × 160 transparent PNG circles, and it adds new listings before they list. But Stockbit drew those circles itself. Its terms allow personal, non-commercial use only, and they forbid retransmitting content and bulk extraction without written consent. Its CDN also sends no CORS header, so a canvas bubble map could draw the logos only through a Kumora proxy, and a proxy is exactly the copying the terms forbid. Without written permission from Stockbit, this source is not usable.
 - **Ajaib** has a code-to-logo list behind sign-in (`/v1/stock/data/company/logo/`). Serving it to members raises the same problem as Stockbit's set (Ajaib's own terms were not read), and it is harder to reach.
@@ -18,31 +18,31 @@ I am not a lawyer. The terms-of-use readings below quote each source's own text.
 
 ## Sources
 
-| Tag | Source | Read |
-|---|---|---|
-| **[idx-list]** | `GET https://www.idx.id/primary/ListedCompany/GetCompanyProfiles?emitenType=s&start=0&length=9999`, which returns `recordsTotal: 944` and a `Logo` and `Website` field per code | 2026-11-16 |
-| **[idx-tou]** | IDX Terms of Use, `GET https://www.idx.id/primary/page/en/terms-of-use/` (CMS record of `/en/terms-of-use/`) | 2026-11-16 |
-| **[sb-bundle]** | stockbit.com Next.js bundle, `buildId` `v3.56.0`, chunk `61450-0c18e847babf8835.js` and others | 2026-11-16 |
-| **[sb-terms]** | Stockbit Terms, rendered from `/_next/static/chunks/pages/terms-f4b7890fe61d05de.js` (the page at `https://stockbit.com/terms`) | 2026-11-16 |
-| **[aj-bundle]** | Ajaib Trade bundle, entry `index-BZJGQdhq.js`, chunk `useStockIcon-s8xZ4NZu.js` | 2026-11-16 |
-| **[fmp-tos]** | [FMP Terms of Service](https://site.financialmodelingprep.com/terms-of-service), "Last updated: August 1, 2023" | 2026-11-16 |
-| **[logodev]** | Logo.dev docs: [ticker](https://www.logo.dev/docs/logo-images/ticker), [self-hosting](https://www.logo.dev/docs/platform/self-hosting), [caching](https://www.logo.dev/docs/platform/caching), [fair use](https://www.logo.dev/docs/platform/fair-use), [pricing](https://www.logo.dev/pricing) | 2026-11-16 |
-| **[brandfetch]** | [Brandfetch Logo API guidelines](https://docs.brandfetch.com/logo-api/guidelines) | 2026-11-16 |
-| **[uu-merek]** | UU No. 20 Tahun 2016 tentang Merek dan Indikasi Geografis, PDF from [peraturan.bpk.go.id](https://peraturan.bpk.go.id/Details/37595/uu-no-20-tahun-2016) | 2026-11-16 |
+| Tag              | Source                                                                                                                                                                                                                                                                                          | Read       |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| **[idx-list]**   | `GET https://www.idx.id/primary/ListedCompany/GetCompanyProfiles?emitenType=s&start=0&length=9999`, which returns `recordsTotal: 944` and a `Logo` and `Website` field per code                                                                                                                 | 2026-11-16 |
+| **[idx-tou]**    | IDX Terms of Use, `GET https://www.idx.id/primary/page/en/terms-of-use/` (CMS record of `/en/terms-of-use/`)                                                                                                                                                                                    | 2026-11-16 |
+| **[sb-bundle]**  | stockbit.com Next.js bundle, `buildId` `v3.56.0`, chunk `61450-0c18e847babf8835.js` and others                                                                                                                                                                                                  | 2026-11-16 |
+| **[sb-terms]**   | Stockbit Terms, rendered from `/_next/static/chunks/pages/terms-f4b7890fe61d05de.js` (the page at `https://stockbit.com/terms`)                                                                                                                                                                 | 2026-11-16 |
+| **[aj-bundle]**  | Ajaib Trade bundle, entry `index-BZJGQdhq.js`, chunk `useStockIcon-s8xZ4NZu.js`                                                                                                                                                                                                                 | 2026-11-16 |
+| **[fmp-tos]**    | [FMP Terms of Service](https://site.financialmodelingprep.com/terms-of-service), "Last updated: August 1, 2023"                                                                                                                                                                                 | 2026-11-16 |
+| **[logodev]**    | Logo.dev docs: [ticker](https://www.logo.dev/docs/logo-images/ticker), [self-hosting](https://www.logo.dev/docs/platform/self-hosting), [caching](https://www.logo.dev/docs/platform/caching), [fair use](https://www.logo.dev/docs/platform/fair-use), [pricing](https://www.logo.dev/pricing) | 2026-11-16 |
+| **[brandfetch]** | [Brandfetch Logo API guidelines](https://docs.brandfetch.com/logo-api/guidelines)                                                                                                                                                                                                               | 2026-11-16 |
+| **[uu-merek]**   | UU No. 20 Tahun 2016 tentang Merek dan Indikasi Geografis, PDF from [peraturan.bpk.go.id](https://peraturan.bpk.go.id/Details/37595/uu-no-20-tahun-2016)                                                                                                                                        | 2026-11-16 |
 
 ## Coverage and format
 
 Each row is one `GET` per code for all 944 codes in **[idx-list]**.
 
-| Source | URL per code | Found | Format | Size | Last-Modified |
-|---|---|---|---|---|---|
-| Stockbit | `https://assets.stockbit.com/logos/companies/{CODE}.png` | **944** | PNG, RGBA, a filled circle on a transparent square | 160 or 161 px square for 935; median 5.1 KB; 5.1 MB in all | 738 from 2022, then 75 / 60 / 31 / 40 for 2023–2026 |
-| IDX | `https://www.idx.id/Portals/0/StaticData/ListedCompanies/LogoEmiten/{CODE}.jpg` | 419 (525 are 404) | JPEG (2 are PNGs named `.jpg`), mostly on white | any size: 271 are wider than 1.5 : 1; one is ~99 megapixels (886 KB) | 165 from 2010, a few dozen a year since |
-| Financial Modeling Prep | `https://financialmodelingprep.com/image-stock/{CODE}.JK.png` | 828 (116 are 404) | PNG | 100 × 100 or 128 × 128 | not sent |
-| EODHD | `https://eodhd.com/img/logos/JK/{CODE}.png` | 271 | PNG | mostly 200 × 200 or 180 × 180 | 268 from 2024 |
-| Ajaib | list from `GET ht2.ajaib.co.id/api/v1/stock/data/company/logo/` | not probed (sign-in) | `icon_url` per code on `cdn-stock.ajaib.co.id` | unknown | unknown |
-| Logo.dev | `https://img.logo.dev/ticker/{CODE}.JK?token=…`, or the API by domain | **not measured** | WebP or PNG, size chosen per request | | |
-| Issuer sites | none in common | 60-code sample: 51 sites answered, 27 had an `apple-touch-icon`, 47 a favicon | mixed | mixed | |
+| Source                  | URL per code                                                                    | Found                                                                         | Format                                             | Size                                                                 | Last-Modified                                       |
+| ----------------------- | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- | -------------------------------------------------- | -------------------------------------------------------------------- | --------------------------------------------------- |
+| Stockbit                | `https://assets.stockbit.com/logos/companies/{CODE}.png`                        | **944**                                                                       | PNG, RGBA, a filled circle on a transparent square | 160 or 161 px square for 935; median 5.1 KB; 5.1 MB in all           | 738 from 2022, then 75 / 60 / 31 / 40 for 2023–2026 |
+| IDX                     | `https://www.idx.id/Portals/0/StaticData/ListedCompanies/LogoEmiten/{CODE}.jpg` | 419 (525 are 404)                                                             | JPEG (2 are PNGs named `.jpg`), mostly on white    | any size: 271 are wider than 1.5 : 1; one is ~99 megapixels (886 KB) | 165 from 2010, a few dozen a year since             |
+| Financial Modeling Prep | `https://financialmodelingprep.com/image-stock/{CODE}.JK.png`                   | 828 (116 are 404)                                                             | PNG                                                | 100 × 100 or 128 × 128                                               | not sent                                            |
+| EODHD                   | `https://eodhd.com/img/logos/JK/{CODE}.png`                                     | 271                                                                           | PNG                                                | mostly 200 × 200 or 180 × 180                                        | 268 from 2024                                       |
+| Ajaib                   | list from `GET ht2.ajaib.co.id/api/v1/stock/data/company/logo/`                 | not probed (sign-in)                                                          | `icon_url` per code on `cdn-stock.ajaib.co.id`     | unknown                                                              | unknown                                             |
+| Logo.dev                | `https://img.logo.dev/ticker/{CODE}.JK?token=…`, or the API by domain           | **not measured**                                                              | WebP or PNG, size chosen per request               |                                                                      |                                                     |
+| Issuer sites            | none in common                                                                  | 60-code sample: 51 sites answered, 27 had an `apple-touch-icon`, 47 a favicon | mixed                                              | mixed                                                                |                                                     |
 
 What the numbers mean:
 

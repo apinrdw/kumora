@@ -2,11 +2,12 @@ import { IconX } from "@tabler/icons-react"
 import type { DayState, IndicativePrice, StockCode } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
-import { memo } from "react"
+import { memo, type ReactNode } from "react"
 
 import { KIconButton } from "@/components/k/button"
 import { KStatusPill } from "@/components/k/status-pill"
-import { compact, direction, pct, plain, price, signed } from "@/lib/format"
+import { Delta } from "@/components/k/delta"
+import { CHANGE_TONE, compact, direction, plain, price } from "@/lib/format"
 
 import {
   useDayState,
@@ -18,12 +19,6 @@ import { StockCodePicker } from "./stock-code-picker"
 import type { StockCodeList } from "./use-stock-code-list"
 
 const CELL = "h-7 px-1.5 whitespace-nowrap tabular-nums"
-
-const CHANGE_TONE = {
-  up: "text-up",
-  down: "text-down",
-  flat: "text-muted-foreground",
-} as const
 
 interface RowProps {
   readonly code: StockCode
@@ -111,11 +106,12 @@ export function WatchlistCells({
             ) : (
               <>
                 {Effect.runSync(
-                  signed(change.amount, Number.isInteger(change.amount) ? 0 : 2)
+                  plain(
+                    Math.abs(change.amount),
+                    Number.isInteger(change.amount) ? 0 : 2
+                  )
                 )}{" "}
-                <span className="text-[11px]">
-                  {Effect.runSync(pct(change.percent))}
-                </span>
+                <Delta value={change.percent} className="text-[11px]" />
               </>
             )}
           </td>
@@ -149,34 +145,39 @@ export function WatchlistCells({
   )
 }
 
-// The viewer's watchlist (spec apinrdw/kumora#138, "Watchlist"): each code's
-// Day state, live from the viewer socket through `store`. Clicking a code
-// selects it. The header names Ajaib when the figures are its fallback.
-export function Watchlist({
+/**
+ * A watchlist pane's frame: the "Watchlist" heading, Stale while both feeds
+ * are down, Ajaib when `store`'s figures are its fallback, and a picker that
+ * adds a code; under it the empty prompt, or `children` given whether the
+ * figures are stale, which then stay, dimmed. `className` and
+ * `headerClassName` add to the section's and the header's.
+ */
+export function WatchlistFrame({
   codes,
   list,
   store,
   onAdd,
-  onRemove,
-  onSelect,
+  className,
+  headerClassName,
+  children,
 }: {
   codes: ReadonlyArray<StockCode>
   list: StockCodeList
   store: DayStateStore
   onAdd: (code: StockCode) => void
-  onRemove: (code: StockCode) => void
-  onSelect: (code: StockCode) => void
+  className?: string
+  headerClassName?: string
+  children: (stale: boolean) => ReactNode
 }) {
   const fallback = useDayStateFallback(store)
-  // Both feeds down: the last figures stay, dimmed.
   const stale = useMergedStale()
   return (
     <section
       aria-label="Watchlist"
       data-stale={stale || undefined}
-      className="flex flex-col gap-2"
+      className={cn("flex flex-col gap-2", className)}
     >
-      <header className="flex items-center gap-3">
+      <header className={cn("flex items-center", headerClassName)}>
         <h2 className="flex items-center gap-2 text-sm font-semibold">
           Watchlist
           {stale && <KStatusPill status="stale" />}
@@ -202,6 +203,39 @@ export function Watchlist({
           No codes yet. Add one above.
         </p>
       ) : (
+        children(stale)
+      )}
+    </section>
+  )
+}
+
+// The viewer's watchlist (spec apinrdw/kumora#138, "Watchlist"): each code's
+// Day state, live from the viewer socket through `store`. Clicking a code
+// selects it. The header names Ajaib when the figures are its fallback.
+export function Watchlist({
+  codes,
+  list,
+  store,
+  onAdd,
+  onRemove,
+  onSelect,
+}: {
+  codes: ReadonlyArray<StockCode>
+  list: StockCodeList
+  store: DayStateStore
+  onAdd: (code: StockCode) => void
+  onRemove: (code: StockCode) => void
+  onSelect: (code: StockCode) => void
+}) {
+  return (
+    <WatchlistFrame
+      codes={codes}
+      list={list}
+      store={store}
+      onAdd={onAdd}
+      headerClassName="gap-3"
+    >
+      {(stale) => (
         <table className={cn("w-full text-[12px]", stale && "opacity-50")}>
           <thead className="text-[11px] text-muted-foreground">
             <tr className="border-b border-border">
@@ -229,6 +263,6 @@ export function Watchlist({
           </tbody>
         </table>
       )}
-    </section>
+    </WatchlistFrame>
   )
 }

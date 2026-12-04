@@ -194,7 +194,9 @@ finish() {
 TOTAL_STAGES=10
 
 cd "$(git rev-parse --show-toplevel)"
-ACCOUNT="8ecc24065089e01c57d5470fa0848f9a"
+# The Cloudflare account ID stays out of this public repo: Infisical holds it
+# as CLOUDFLARE_ACCOUNT_ID at / in each environment (docs/runbooks/deploy.md).
+ACCOUNT="${CLOUDFLARE_ACCOUNT_ID:?Set CLOUDFLARE_ACCOUNT_ID to the Cloudflare account ID, from Infisical (project kumora, / in prod or staging)}"
 CF="https://dash.cloudflare.com/$ACCOUNT"
 INFISICAL="https://app.infisical.com"
 SIGN_IN_PR="https://github.com/apinrdw/kumora/pull/94"
@@ -309,7 +311,7 @@ step "GOOGLE_CLIENT_ID      = the client ID from stage 1"
 step "GOOGLE_CLIENT_SECRET  = the client secret from stage 1"
 step "ADMIN_EMAILS          = comma-separated emails that become admins once verified, e.g. you@pusat.ai"
 note "Only those addresses become admins, and only after they verify. Changing the list later needs a redeploy."
-step "INGEST_TOKEN          = the Market Live relay's secret: a long random string, e.g. from \`openssl rand -base64 32\`"
+step "INGEST_TOKEN          = the Market Live Waves relay's secret: a long random string, e.g. from \`openssl rand -base64 32\`"
 note "Paste the same INGEST_TOKEN into the extension's options page for Production."
 pause "Added all four? Press Enter to check them."
 note "The check uses the infisical CLI. The project ID is on the project's Settings page in Infisical (path unverified, not yet observed; the ID is not a secret)."
@@ -320,7 +322,7 @@ pause
 
 # ── 3 ─────────────────────────────────────────────────────────────────────
 stage "Infisical staging: the same four values"
-say "Staging reads /dashboard of staging, and so do every Preview and your pnpm dev."
+say "Staging reads /dashboard of staging, and so do every Preview and your vp run dev."
 open_url "$INFISICAL"
 step "Project kumora → environment staging → folder /dashboard (path unverified, not yet observed)."
 step "GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET: the same client as prod."

@@ -23,6 +23,7 @@ import {
   type InlineFixture,
 } from "./fake-idx.ts"
 import { localSteps } from "../archive/local-steps.ts"
+import { archiveDbOf, shareholdingParse, storedRun } from "../archive/runs.ts"
 import { type MemoryBucket, memoryBucket } from "../archive/memory-bucket.ts"
 import {
   type MemoryHoldingsDb,
@@ -46,11 +47,16 @@ const world = (): World => ({
 const archive = ({ idx, bucket }: World, id: string) =>
   TestClock.adjust("1 hour").pipe(
     Effect.andThen(
-      archiveRun(localSteps(Layer.merge(idx.layer, bucket.layer)), {
-        id: RunId.make(id),
-        trigger: "cron",
-        startedAt: new Date("2026-11-14T13:00:00Z"),
-      })
+      archiveRun(
+        localSteps(
+          Layer.mergeAll(idx.layer, bucket.layer, archiveDbOf(bucket).layer)
+        ),
+        {
+          id: RunId.make(id),
+          trigger: "cron",
+          startedAt: new Date("2026-11-14T13:00:00Z"),
+        }
+      )
     )
   )
 
@@ -58,7 +64,13 @@ const parse = ({ bucket, holdings }: World, id: string) =>
   TestClock.adjust("1 hour").pipe(
     Effect.andThen(
       classificationParseRuns.run(
-        localSteps(Layer.merge(bucket.layer, holdings.layer)),
+        localSteps(
+          Layer.mergeAll(
+            bucket.layer,
+            holdings.layer,
+            archiveDbOf(bucket).layer
+          )
+        ),
         {
           id: RunId.make(id),
           trigger: "cron",
@@ -87,8 +99,12 @@ const republishOctober = (w: World) => republish(w, "2026-10-30", "2026-09-30")
 
 // A parse run's record as the admin page reads it.
 const runRecord = ({ bucket }: World, id: string) =>
-  Schema.decodeUnknownSync(Schema.fromJsonString(ParseRunResult))(
-    bucket.objects.get(`parse-runs/investor-classification/${id}.json`)?.body
+  Schema.decodeUnknownSync(ParseRunResult)(
+    storedRun(
+      archiveDbOf(bucket),
+      shareholdingParse("investor-classification"),
+      id
+    )
   )
 
 const page = ({ holdings }: World, code: string, month?: string) =>
@@ -348,7 +364,7 @@ describe("a classification report that doesn't match what's expected", () => {
 
   for (const { what, fixture, reason } of cases)
     it.effect(
-      `fails its month with ${what}, keeps the month's rows, and tries it again next run`,
+      `fails its month with ${what}, keeps the month's rows, and waits for a new version`,
       () =>
         Effect.gen(function* () {
           const w = world()
@@ -366,9 +382,22 @@ describe("a classification report that doesn't match what's expected", () => {
           assert.deepStrictEqual(runRecord(w, "cron-2026-11-15"), failed)
           assert.deepStrictEqual(yield* read(w, "2026-10-30", "BBCA"), october)
 
-          const retried = yield* parse(w, "cron-2026-11-16")
-          assert.deepInclude(retried, { outcome: "partial", monthsParsed: 0 })
-          assert.deepStrictEqual(retried.parseFailures, failed.parseFailures)
+          // The same version under the same parser fails the same way.
+          const next = yield* parse(w, "cron-2026-11-16")
+          assert.deepInclude(next, {
+            outcome: "complete",
+            monthsParsed: 0,
+            parseFailures: [],
+          })
+
+          // A new version of the report is parsed again.
+          republish(w, "2026-10-30", "2026-09-30")
+          yield* archive(w, "cron-2026-11-16T13")
+          const republished = yield* parse(w, "cron-2026-11-17")
+          assert.deepInclude(republished, {
+            outcome: "complete",
+            monthsParsed: 1,
+          })
         })
     )
 
@@ -385,6 +414,17 @@ describe("a classification report that doesn't match what's expected", () => {
       )
       assert.isUndefined(yield* read(w, "2026-05-29", "BBCA"))
       assert.isDefined(yield* read(w, "2026-03-31", "BBCA"))
+
+      // Not picked again until the report or the parser has a new version.
+      const next = yield* parse(w, "cron-2026-11-15")
+      assert.deepInclude(next, { outcome: "complete", monthsParsed: 0 })
+      w.holdings.database
+        .prepare(
+          "UPDATE unparsed_month SET parser_version = parser_version - 1"
+        )
+        .run()
+      const bumped = yield* parse(w, "cron-2026-11-16")
+      assert.deepInclude(bumped, { outcome: "partial", monthsParsed: 0 })
     })
   )
 })

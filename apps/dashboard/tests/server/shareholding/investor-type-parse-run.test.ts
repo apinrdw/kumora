@@ -27,6 +27,12 @@ import {
   investorTypeItems,
 } from "./fake-idx.ts"
 import { localSteps } from "../archive/local-steps.ts"
+import {
+  archiveDbOf,
+  shareholdingParse,
+  type ShareholdingParseKind,
+  storedRun,
+} from "../archive/runs.ts"
 import { type MemoryBucket, memoryBucket } from "../archive/memory-bucket.ts"
 import {
   type MemoryHoldingsDb,
@@ -57,11 +63,16 @@ const world = (withClassification = false): World => ({
 const archive = ({ idx, bucket }: World, id: string) =>
   TestClock.adjust("1 hour").pipe(
     Effect.andThen(
-      archiveRun(localSteps(Layer.merge(idx.layer, bucket.layer)), {
-        id: RunId.make(id),
-        trigger: "cron",
-        startedAt: new Date("2026-11-14T13:00:00Z"),
-      })
+      archiveRun(
+        localSteps(
+          Layer.mergeAll(idx.layer, bucket.layer, archiveDbOf(bucket).layer)
+        ),
+        {
+          id: RunId.make(id),
+          trigger: "cron",
+          startedAt: new Date("2026-11-14T13:00:00Z"),
+        }
+      )
     )
   )
 
@@ -70,11 +81,20 @@ const runParse =
   ({ bucket, holdings }: World, id: string) =>
     TestClock.adjust("1 hour").pipe(
       Effect.andThen(
-        runs.run(localSteps(Layer.merge(bucket.layer, holdings.layer)), {
-          id: RunId.make(id),
-          trigger: "cron",
-          startedAt: new Date("2026-11-14T14:00:00Z"),
-        })
+        runs.run(
+          localSteps(
+            Layer.mergeAll(
+              bucket.layer,
+              holdings.layer,
+              archiveDbOf(bucket).layer
+            )
+          ),
+          {
+            id: RunId.make(id),
+            trigger: "cron",
+            startedAt: new Date("2026-11-14T14:00:00Z"),
+          }
+        )
       )
     )
 
@@ -94,9 +114,13 @@ const republish = (
 }
 
 // A parse run's record as the admin page reads it.
-const runRecord = ({ bucket }: World, kind: string, id: string) =>
-  Schema.decodeUnknownSync(Schema.fromJsonString(ParseRunResult))(
-    bucket.objects.get(`parse-runs/${kind}/${id}.json`)?.body
+const runRecord = (
+  { bucket }: World,
+  kind: ShareholdingParseKind,
+  id: string
+) =>
+  Schema.decodeUnknownSync(ParseRunResult)(
+    storedRun(archiveDbOf(bucket), shareholdingParse(kind), id)
   )
 
 interface StockMonth {
@@ -345,7 +369,7 @@ describe("an investor-type report that doesn't match what's expected", () => {
 
   for (const { what, month, fixture, reason } of cases)
     it.effect(
-      `fails its month with ${what}, keeps the month's rows, and tries it again next run`,
+      `fails its month with ${what}, keeps the month's rows, and waits for a new version`,
       () =>
         Effect.gen(function* () {
           const w = world()
@@ -367,9 +391,13 @@ describe("an investor-type report that doesn't match what's expected", () => {
           )
           assert.deepStrictEqual(yield* read(w, month, "AADI"), before)
 
-          const retried = yield* parse(w, "cron-2026-11-16")
-          assert.deepInclude(retried, { outcome: "partial", monthsParsed: 0 })
-          assert.deepStrictEqual(retried.parseFailures, failed.parseFailures)
+          // The same version under the same parser fails the same way.
+          const next = yield* parse(w, "cron-2026-11-16")
+          assert.deepInclude(next, {
+            outcome: "complete",
+            monthsParsed: 0,
+            parseFailures: [],
+          })
         })
     )
 

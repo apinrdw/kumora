@@ -19,7 +19,7 @@ import { lots as lotsText, plain, tapeTime } from "./format"
 import { BIG_TRADE_IDR } from "./tape"
 
 // The top-N presets, All first; the slider steps by 5 between them.
-export const TOP_N_PRESETS = [100, 50, 25, 10, 1] as const
+export const TOP_N_PRESETS = [100, 50, 25, 10, 5, 1] as const
 export const TOP_N_DEFAULT = 25
 
 // The lot count a sweep needs to show, and each side's cut it came from;
@@ -76,10 +76,7 @@ const count = new Intl.NumberFormat("en-US")
 
 // The threshold beside the control, `≥ 26 lots (buy 26, sell 34)`, or
 // `≥ 26 lots of AK (…)` with AK picked; nothing while it hides nothing.
-export const thresholdText = (
-  threshold: SweepThreshold,
-  picked?: BrokerCode | undefined
-) =>
+export const thresholdText = (threshold: SweepThreshold, picked?: BrokerCode) =>
   Effect.sync(() => {
     if (threshold.lots === 0) return ""
     const sides = [

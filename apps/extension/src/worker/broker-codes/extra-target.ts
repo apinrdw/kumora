@@ -7,7 +7,6 @@ import type {
   BrokerCodesBatch,
   BrokerCodesStatus,
   Feed,
-  OrderNumberCounts,
   TradeNumber,
   WibDate,
 } from "@workspace/relay"
@@ -81,6 +80,15 @@ export const holdsSame = (a: BrokerCodesStatus, b: BrokerCodesStatus) =>
       a.missingCount === b.missingCount &&
       JSON.stringify(a.missing) === JSON.stringify(b.missing)
   )
+
+// The trades Ajaib gave a status's day order numbers for: those it keeps, and
+// those it keeps Stockbit's of because the two differed.
+const ajaibSupplied = ({ orderNumbers }: BrokerCodesStatus) =>
+  Effect.succeed(orderNumbers.ajaib + orderNumbers.corrected)
+
+// The trades a status's day holds order numbers for.
+const ordersHeld = ({ orderNumbers }: BrokerCodesStatus) =>
+  Effect.succeed(orderNumbers.ajaib + orderNumbers.stockbit)
 
 export const makeExtraTarget = Effect.fnUntraced(function* (options: {
   // Production as its settings stand now, whose status the catch-up
@@ -174,13 +182,11 @@ export const makeExtraTarget = Effect.fnUntraced(function* (options: {
     return !(Option.isSome(leading) && (yield* holdsSame(leading.value, held)))
   })
 
-  // Production's order number counts of a day; none when it is unset or
-  // gave no status.
-  const leadingOrders = Effect.fnUntraced(function* (day: WibDate) {
+  // Production's status of a day; none when it is unset or gave none.
+  const leadingStatus = Effect.fnUntraced(function* (day: WibDate) {
     const production = yield* options.production
-    if (Option.isNone(production)) return Option.none<OrderNumberCounts>()
-    const leading = yield* statusOnce(options.get, production.value, day)
-    return Option.map(leading, (status) => status.orderNumbers)
+    if (Option.isNone(production)) return Option.none<BrokerCodesStatus>()
+    return yield* statusOnce(options.get, production.value, day)
   })
 
   return {
@@ -205,10 +211,11 @@ export const makeExtraTarget = Effect.fnUntraced(function* (options: {
     // resends a batch of them its lane dropped. `walks` post to it: the Done
     // Details walk its held matched trades, Stockbit's walk its whole day.
     // The extra target converges on Production's order number
-    // counts: fewer with Ajaib's has the Done Details walk post its held
-    // trades again, then fewer in all has Stockbit's day walked whole. No
-    // batch is kept until the extra target takes it: that would hold a day
-    // for an unreachable target. See apinrdw/kumora#632.
+    // counts: fewer trades Ajaib supplied, kept or corrected, has the Done
+    // Details walk post its held trades again, then fewer in all, or fewer
+    // differences, has Stockbit's day walked whole. No batch is kept until
+    // the extra target takes it: that would hold a day for an unreachable
+    // target. See apinrdw/kumora#632.
     ordersCatchUp: (walks: {
       readonly ajaib: OrdersWalk
       readonly stockbit: OrdersWalk
@@ -219,19 +226,29 @@ export const makeExtraTarget = Effect.fnUntraced(function* (options: {
         const post = (batch: BrokerCodesBatch) => postTo(walking, batch)
         const before = yield* statusOn(walking, day)
         if (Option.isNone(before)) return stopped
-        const leading = yield* leadingOrders(day)
+        const leading = yield* leadingStatus(day)
         if (Option.isNone(leading))
           return { _tag: "walked" } satisfies CatchUpResult
-        let held = before.value.orderNumbers
-        if (held.ajaib < leading.value.ajaib) {
+        let held = before.value
+        if (
+          (yield* ajaibSupplied(held)) < (yield* ajaibSupplied(leading.value))
+        ) {
           if ((yield* walks.ajaib(day, post))._tag === "stopped") return stopped
           const after = yield* statusOn(walking, day)
           if (Option.isNone(after)) return stopped
-          held = after.value.orderNumbers
+          held = after.value
         }
+        // Ajaib's all there and still fewer differences means a lane dropped
+        // Stockbit's copy of a trade they differ on. Without Ajaib's, as on a
+        // day whose matched trades are gone, Stockbit's walk could add no
+        // difference, and would run on every catch-up.
+        const lacksDifferences =
+          (yield* ajaibSupplied(held)) >=
+            (yield* ajaibSupplied(leading.value)) &&
+          held.orderNumbers.differences < leading.value.orderNumbers.differences
         if (
-          held.ajaib + held.stockbit >=
-          leading.value.ajaib + leading.value.stockbit
+          !lacksDifferences &&
+          (yield* ordersHeld(held)) >= (yield* ordersHeld(leading.value))
         )
           return { _tag: "walked" } satisfies CatchUpResult
         const result = yield* walks.stockbit(day, post)

@@ -4,19 +4,16 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "lint": "oxlint --deny-warnings",
-    "format": "oxfmt --write \"**/*.{ts,tsx}\" package.json",
-    "format:check": "oxfmt --check \"**/*.{ts,tsx}\" package.json",
-    "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
   "exports": {
     ".": "./src/index.ts",
+    "./d1": "./src/d1.ts",
     "./loader": "./src/loader.ts",
     "./workflow": "./src/workflow.ts"
   },
   "dependencies": {
-    "@tanstack/react-router": "latest",
+    "@tanstack/react-router": "^1.170.46",
     "effect": "catalog:"
   },
   "devDependencies": {
@@ -24,6 +21,6 @@
     "@effect/vitest": "catalog:",
     "@types/node": "^22",
     "typescript": "7.0.2",
-    "vitest": "^5.0.5"
+    "vitest": "^5.1.1"
   }
 }

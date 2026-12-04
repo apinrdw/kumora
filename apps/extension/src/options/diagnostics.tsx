@@ -1,4 +1,4 @@
-import { Button } from "@workspace/ui/components/button"
+import { Button } from "@ui-sdk/react/button"
 import {
   Card,
   CardContent,
@@ -9,48 +9,17 @@ import {
 import { Effect, Option } from "effect"
 import { useState } from "react"
 
-import type { ErrorLogEntry } from "../worker/error-log.ts"
 import {
   errorLogStore,
   isErrorLogChange,
   isRelayStoppedChange,
   loadDiagnosticKeys,
   loadRelayStopped,
-  type RelayStopped,
+  stallRecordStore,
 } from "../worker/settings.ts"
+import { diagnosticsText } from "./diagnostics-text.ts"
 import { optionsRuntime } from "./runtime.ts"
 import { useStored } from "./use-stored.ts"
-
-// The plain text Copy diagnostics puts on the clipboard: the version, the
-// stopped relay's cause, the kept error lines and the broker codes keys.
-const diagnosticsText = Effect.fnUntraced(function* (parts: {
-  readonly version: string
-  readonly stopped: Option.Option<RelayStopped>
-  readonly errors: ReadonlyArray<ErrorLogEntry>
-  readonly keys: ReadonlyArray<readonly [string, unknown]>
-}) {
-  const stopped = Option.match(parts.stopped, {
-    onNone: () => ["Relay stopped: no"],
-    onSome: ({ at, cause }) => [
-      `Relay stopped: ${new Date(at).toISOString()}`,
-      cause,
-    ],
-  })
-  const errors = parts.errors.flatMap(({ at, level, message, cause }) => [
-    `${new Date(at).toISOString()} ${level} ${message}`,
-    ...(cause === undefined ? [] : [cause]),
-  ])
-  return [
-    `Kumora relay ${parts.version}`,
-    ...stopped,
-    "",
-    `Errors (${parts.errors.length}):`,
-    ...errors,
-    "",
-    "Broker codes keys:",
-    ...parts.keys.map(([key, value]) => `${key}: ${JSON.stringify(value)}`),
-  ].join("\n")
-})
 
 const copyDiagnostics = Effect.gen(function* () {
   const text = yield* diagnosticsText({
@@ -58,6 +27,7 @@ const copyDiagnostics = Effect.gen(function* () {
     stopped: yield* loadRelayStopped,
     errors: yield* errorLogStore.load,
     keys: yield* loadDiagnosticKeys,
+    stalls: yield* stallRecordStore.load,
   })
   yield* Effect.tryPromise(() => navigator.clipboard.writeText(text))
 })
@@ -110,16 +80,12 @@ export function DiagnosticsCard() {
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-4">
-        <p className="text-sm">
+        <p>
           Errors kept: <output aria-label="Errors kept">{errors.length}</output>
         </p>
         <div className="flex items-center gap-4">
-          <Button type="button" variant="outline" onClick={copy}>
-            Copy diagnostics
-          </Button>
-          <p role="status" className="text-sm">
-            {message}
-          </p>
+          <Button onClick={copy}>Copy diagnostics</Button>
+          <p role="status">{message}</p>
         </div>
       </CardContent>
     </Card>

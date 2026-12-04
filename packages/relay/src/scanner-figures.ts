@@ -1,4 +1,4 @@
-// What the order book radar's scanner filters a code by besides its book
+// What the Order Book Sonar's scanner filters a code by besides its book
 // readings (spec apinrdw/kumora#517, "The scanner"): its last price for the
 // price band, its previous close for the Rp1–10 exclusion, and its
 // regular-board value today and on the previous trading day for the value

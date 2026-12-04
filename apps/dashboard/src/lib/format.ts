@@ -1,4 +1,4 @@
-import type { WibDate } from "@workspace/relay"
+import { SHARES_PER_LOT, type WibDate } from "@workspace/relay"
 import { Effect } from "effect"
 
 export const MINUS = "−"
@@ -31,6 +31,16 @@ const secondsWib = new Intl.DateTimeFormat("en-US", {
 const dateTimeWib = new Intl.DateTimeFormat("en-US", {
   day: "2-digit",
   month: "short",
+  hour: "2-digit",
+  minute: "2-digit",
+  timeZone: "Asia/Jakarta",
+  hourCycle: "h23",
+})
+
+const datedTimeWib = new Intl.DateTimeFormat("en-US", {
+  day: "2-digit",
+  month: "short",
+  year: "numeric",
   hour: "2-digit",
   minute: "2-digit",
   timeZone: "Asia/Jakarta",
@@ -77,6 +87,38 @@ export const pct = (n: number) =>
     ? Effect.succeed("0.00%")
     : Effect.map(sign(n), (s) => s + nf2.format(Math.abs(n)) + "%")
 
+// Decision: a change shows ▲/▼ and no sign; a balance keeps its +/− sign
+// (apps/dashboard/docs/adr/0168-only-a-change-gets-a-triangle-a-balance-keeps-its-sign.md)
+export const CHANGE_GLYPH: Record<Direction, string> = {
+  up: "▲",
+  down: "▼",
+  flat: "",
+}
+
+export const CHANGE_TONE: Record<Direction, string> = {
+  up: "text-up",
+  down: "text-down",
+  flat: "text-muted-foreground",
+}
+
+// A change's or a balance's colour class: zero is muted, never up.
+export const directionTone = (n: number) =>
+  Effect.map(direction(n), (towards) => CHANGE_TONE[towards])
+
+/** 1.35 → `1.35%`, the size of a % change without its direction. */
+export const changePercent = (n: number) =>
+  Effect.map(plain(Math.abs(n), 2), (text) => `${text}%`)
+
+/** ▲ 1.35%, ▼ 1.35%, 0.00%: a change's text, its size after its triangle. */
+export const changeText = Effect.fnUntraced(function* (
+  n: number,
+  size: (n: number) => Effect.Effect<string> = changePercent
+) {
+  const glyph = CHANGE_GLYPH[yield* direction(n)]
+  const text = yield* size(n)
+  return glyph === "" ? text : `${glyph} ${text}`
+})
+
 /** A price: 9,275 for a stock, 7,243.18 for an index, whose prices are fractional. */
 export const price = (n: number) => plain(n, Number.isInteger(n) ? 0 : 2)
 
@@ -103,8 +145,15 @@ export const compactIdr = Effect.fnUntraced(function* (n: number) {
   return (yield* sign(n)) + "Rp" + (yield* compact(n))
 })
 
+/** An amount, not a change, so unsigned: Rp1.23 B */
+export const rupiah = (n: number) =>
+  Effect.map(compact(n), (figure) => `Rp${figure}`)
+
 /** 1,250 or 0.25: a lot is SHARES_PER_LOT shares, so an odd lot needs its hundredths */
 export const lots = (n: number) => Effect.sync(() => nfUpTo2.format(n))
+
+/** A share count in lots: 1,250,025 shares → 12,500.25 */
+export const lotsOfShares = (n: number) => lots(n / SHARES_PER_LOT)
 
 /** 12.4 M shares */
 export const shares = (n: number) =>
@@ -133,9 +182,17 @@ export const feedLag = (ms: number) =>
 export const dateTime = (iso: string) =>
   Effect.sync(() => dateTimeWib.format(new Date(iso)) + " WIB")
 
+/** An instant of any year: Oct 24, 2025, 14:45 WIB */
+export const datedTime = (iso: string) =>
+  Effect.sync(() => datedTimeWib.format(new Date(iso)) + " WIB")
+
 /** A `YYYY-MM-DD` trading day: Fri, Nov 6 */
 export const dayLabel = (date: WibDate) =>
   Effect.sync(() => dayOfDate.format(new Date(`${date}T00:00:00Z`)))
+
+/** A `YYYY-MM-DD` day without its weekday: Nov 6 */
+export const shortDay = (date: WibDate) =>
+  Effect.map(dayLabel(date), (label) => label.slice(label.indexOf(" ") + 1))
 
 /** A span of time, to the second: 34 s, 1 min 12 s */
 export const duration = (ms: number) =>

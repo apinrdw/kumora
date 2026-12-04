@@ -1,8 +1,9 @@
-// Market Bubbles' sectors (spec apinrdw/kumora#427, "Sectors" and "The
+// Market Ocean Bubbles' sectors (spec apinrdw/kumora#427, "Sectors" and "The
 // page"): which sector each code is in, the sector filter, each sector's
 // figures for its label, and the two-level pack that places one cluster per
 // sector on the canvas.
 import {
+  IDX_SECTORS,
   UNCLASSIFIED,
   type SectorMap,
   type SectorName,
@@ -11,6 +12,9 @@ import {
 import { Effect } from "effect"
 
 import type { BubbleFigures } from "@/lib/bubbles"
+
+// The sectors a bubble can be in, in the market's order.
+export const SECTORS: ReadonlyArray<SectorName> = [...IDX_SECTORS, UNCLASSIFIED]
 
 export type SectorLookup = ReadonlyMap<StockCode, SectorName>
 

@@ -1,5 +1,6 @@
 // The stock this browser last opened, for bare /stocks (spec
-// apinrdw/kumora#363, "Stock page UI").
+// apinrdw/kumora#363, "Stock page UI") and /market-ocean with no code (spec
+// apinrdw/kumora#908): a stock page or Market Ocean's selected code.
 import { StockCode } from "@workspace/relay"
 import { Effect, Option, Schema } from "effect"
 
@@ -10,7 +11,7 @@ import { DEFAULT_CODE } from "@/lib/market-live-search"
 const KEY = "kumora:stocks:last"
 
 // Storage blocked, or a stored value that isn't a stock code, reads as none:
-// Market Live's default code.
+// Market Live Waves' default code.
 export const lastStock = Effect.try(() =>
   window.localStorage.getItem(KEY)
 ).pipe(

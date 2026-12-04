@@ -13,6 +13,9 @@ export const ObjectPath = {
   // A broker codes batch (POST) or the day's status (GET), the token already
   // checked by the entry (broker-codes-route.ts).
   brokerCodes: "/broker-codes",
+  // The day's held order numbers, a page by trade number (GET), the admin
+  // already checked by the entry (order-numbers-route.ts).
+  orderNumbers: "/order-numbers",
   // The reconcile cron's poke (POST) to build the day's broker totals
   // (src/server/broker-totals/reconcile.ts). No Worker route reaches it.
   brokerTotals: "/broker-totals",
@@ -41,7 +44,7 @@ export const SessionId = Schema.NonEmptyString.pipe(Schema.brand("SessionId"))
 export type SessionId = typeof SessionId.Type
 
 // The gated viewer's account, session and the session's end; the object tags
-// the socket with them. The end is epoch ms on Market Live's clock, the one
+// the socket with them. The end is epoch ms on Market Live Waves' clock, the one
 // the object compares it against (market-clock.ts).
 export const ViewerHeader = {
   userId: "x-kumora-user-id",

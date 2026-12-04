@@ -3,9 +3,13 @@ import { act } from "react"
 import { createRoot } from "react-dom/client"
 import { afterEach, describe, expect, test } from "vitest"
 
-import { ParseCoverageCard } from "@/components/admin/archive/parse-coverage-card"
+import {
+  ParseCoverageGrid,
+  ParseCoverageLegend,
+} from "@/components/admin/archive/parse-coverage-card"
 import { RunId } from "@/server/archive/run"
 import type {
+  DailyParseCoverage,
   ParseCoverage,
   ParseCoverageMonth,
   ParseCoverageState,
@@ -37,16 +41,18 @@ const month = (
 
 const card = (parseCoverage: ParseCoverage) =>
   renderAt("/", () => (
-    <ParseCoverageCard
-      grids={[{ title: "Securities holdings", parseCoverage }]}
-    />
+    <>
+      <ParseCoverageLegend />
+      <ParseCoverageGrid
+        grid={{ title: "Above 1%", layout: "month", parseCoverage }}
+      />
+    </>
   ))
 
-describe("a parse coverage card", () => {
+describe("a parse coverage grid", () => {
   test("says no report is archived yet before any month", async () => {
     const html = text(await card([]))
-    expect(html).toContain("Parse coverage")
-    expect(html).toContain("No Securities holdings report is archived yet.")
+    expect(html).toContain("No Above 1% report is archived yet.")
   })
 
   test("marks each archived month's state and leaves the rest blank", async () => {
@@ -68,9 +74,9 @@ describe("a parse coverage card", () => {
         ],
       },
     ])
-    expect(html).toContain('aria-label="Securities holdings parse coverage"')
+    expect(html).toContain('aria-label="Above 1% parse coverage"')
     expect(text(html)).toContain(
-      "Parsed Stale Failed Not parsed yet Securities holdings"
+      "Parsed Stale Failed Not parsed yet Missing, red when late Above 1%"
     )
     expect(html).toContain('title="December 2025: Parsed (2025-12-31)"')
     expect(html).toContain('title="January 2026: Stale (2026-01-30)"')
@@ -132,10 +138,14 @@ describe("a parse coverage month's detail", () => {
   ]
 
   const render = () =>
-    act(() =>
+    act<void>(() =>
       root.render(
-        <ParseCoverageCard
-          grids={[{ title: "Securities holdings", parseCoverage: COVERAGE }]}
+        <ParseCoverageGrid
+          grid={{
+            title: "Above 1%",
+            layout: "month",
+            parseCoverage: COVERAGE,
+          }}
         />
       )
     )
@@ -148,12 +158,12 @@ describe("a parse coverage month's detail", () => {
     return button
   }
 
-  const select = (name: string) => act(() => cell(name).click())
+  const select = (name: string) => act<void>(() => cell(name).click())
 
   // The panel's heading, then each detail's label and value, space-separated.
   const panel = () => {
     const section = container.querySelector(
-      '[aria-label="Securities holdings month detail"]'
+      '[aria-label="Above 1% month detail"]'
     )
     return section === null
       ? undefined
@@ -225,5 +235,134 @@ describe("a parse coverage month's detail", () => {
     expect(detail).toContain("Newest version 666666666666")
     expect(detail).toContain("No parsed holdings")
     expect(detail).not.toContain("Parsed from")
+  })
+})
+
+describe("a by-day parse coverage", () => {
+  const container = document.createElement("div")
+  document.body.append(container)
+  const root = createRoot(container)
+  afterEach(() => act(() => root.render(null)))
+
+  // Days by day of month from the 1st; null where none is archived.
+  const days = (...cells: ReadonlyArray<[number, ParseCoverageMonth]>) => {
+    const row: Array<ParseCoverageMonth | null> = []
+    for (const [day, cell] of cells) row[day - 1] = cell
+    return Array.from(row, (cell) => cell ?? null)
+  }
+
+  const DAYS: DailyParseCoverage = [
+    {
+      month: "2026-06",
+      days: days(
+        [11, month("2026-06-11", "parsed")],
+        [12, month("2026-06-12", "stale")]
+      ),
+    },
+    { month: "2026-07", days: [] },
+    {
+      month: "2026-11",
+      days: days(
+        [19, month("2026-11-19", "not-parsed", { newestSha256: sha("7") })],
+        [
+          20,
+          month("2026-11-20", "failed", {
+            newestSha256: sha("8"),
+            parsed: {
+              sha256: sha("9"),
+              parserVersion: 1,
+              parsedAt: "2026-11-20T14:00:00.000Z",
+              stockCount: 7,
+            },
+            failure: {
+              message: "BIKE's Perubahan isn't the known label",
+              run: RunId.make("cron-2026-11-25"),
+            },
+          }),
+        ]
+      ),
+    },
+  ]
+
+  const render = () =>
+    act<void>(() =>
+      root.render(
+        <ParseCoverageGrid
+          grid={{ title: "Above 5%", layout: "day", parseCoverage: DAYS }}
+        />
+      )
+    )
+
+  const dayGrid = () =>
+    container.querySelector('[aria-label="Above 5% parse coverage"]')
+
+  const select = (name: string) =>
+    act<void>(() => {
+      const button = [...container.querySelectorAll("button")].find((b) =>
+        b.getAttribute("aria-label")?.startsWith(name)
+      )
+      if (button === undefined) throw new Error(`no ${name} cell`)
+      button.click()
+    })
+
+  const panel = () => {
+    const section = container.querySelector(
+      '[aria-label="Above 5% day detail"]'
+    )
+    return section === null
+      ? undefined
+      : [...section.querySelectorAll("h4, dt, dd")]
+          .map((element) => element.textContent)
+          .join(" ")
+  }
+
+  test("lays out each archived day as a square in its month's row", async () => {
+    await render()
+    const grid = dayGrid()
+    expect(grid).not.toBeNull()
+    // A row per month, its days under columns 01 to 31.
+    const rows = [...(grid?.querySelectorAll("tbody tr") ?? [])]
+    expect(rows.map((row) => row.querySelector("th")?.textContent)).toEqual([
+      "Nov 2026",
+      "Jul 2026",
+      "Jun 2026",
+    ])
+    const squares = (row: Element | undefined) =>
+      [...(row?.querySelectorAll("td") ?? [])].flatMap((cell, i) =>
+        cell.title === "" ? [] : [`${i + 1} ${cell.title}`]
+      )
+    expect(squares(rows[2])).toEqual([
+      "11 11 June 2026: Parsed (2026-06-11)",
+      "12 12 June 2026: Stale (2026-06-12)",
+    ])
+    expect(squares(rows[1])).toEqual([])
+    expect(squares(rows[0])).toEqual([
+      "19 19 November 2026: Not parsed yet (2026-11-19)",
+      "20 20 November 2026: Failed (2026-11-20)",
+    ])
+    expect(grid?.querySelectorAll("thead th[abbr]")).toHaveLength(31)
+  })
+
+  test("shows a failed day's message and its run", async () => {
+    await render()
+    expect(panel()).toBeUndefined()
+    await select("20 November 2026")
+    const detail = panel()
+    expect(detail).toContain("20 November 2026 2026-11-20 Failed")
+    expect(detail).toContain("Newest version 888888888888")
+    expect(detail).toContain("Parsed from 999999999999")
+    expect(detail).toContain("Stocks 7")
+    expect(detail).toContain("Failure BIKE's Perubahan isn't the known label")
+    expect(detail).toContain("Run cron-2026-11-25")
+  })
+
+  test("moves the detail to another selected day, and hides it on a second press", async () => {
+    await render()
+    await select("20 November 2026")
+    await select("19 November 2026")
+    expect(panel()).toContain("19 November 2026 2026-11-19 Not parsed yet")
+    expect(panel()).toContain("No parsed holdings")
+    await select("19 November 2026")
+    expect(panel()).toBeUndefined()
   })
 })

@@ -1,7 +1,28 @@
 // Parsed holdings' vocabulary, shared by the server's reads and the stock
 // page: origins, the 39 investor classifications and KSEI's 9 investor
 // types.
-import { Schema } from "effect"
+import { StockCode, WibDate } from "@workspace/relay"
+import { Effect, Schema } from "effect"
+
+// A report month as a URL or a server function spells it, `YYYY-MM`: a
+// classification, investor-type or above-1% report's month.
+export const Month = Schema.String.check(
+  Schema.isPattern(/^\d{4}-(0[1-9]|1[0-2])$/)
+).pipe(Schema.brand("Month"))
+export type Month = typeof Month.Type
+
+// The month of a report's data date, `YYYY-MM-DD`.
+export const monthOf = (dataDate: string) =>
+  Effect.sync(() => Month.make(dataDate.slice(0, 7)))
+
+// The month `by` months after `month`, or before it.
+export const monthAfter = (month: Month, by = 1) =>
+  Effect.sync(() => {
+    const months =
+      Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7)) - 1 + by
+    const year = String(Math.floor(months / 12)).padStart(4, "0")
+    return Month.make(`${year}-${String((months % 12) + 1).padStart(2, "0")}`)
+  })
 
 // Whether holdings are local or foreign: KSEI's holdings always are, and a
 // split classification report month's.
@@ -261,3 +282,120 @@ export const Classification = Schema.Literals(
   Object.keys(CLASSIFICATIONS) as ReadonlyArray<keyof typeof CLASSIFICATIONS>
 )
 export type Classification = typeof Classification.Type
+
+// What Investor Tides shows: Daily is above-5% holders by trading day,
+// Monthly ≥1% holders by above-1% report month.
+export const MOVE_KINDS = ["daily", "monthly"] as const
+export type MoveKind = (typeof MOVE_KINDS)[number]
+
+// Which period of a kind Investor Tides shows: a trading day of Daily, or an
+// above-1% report month of Monthly; absent for the newest parsed.
+export const MovesSelection = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("daily"),
+    day: Schema.optional(WibDate),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("monthly"),
+    month: Schema.optional(Month),
+  }),
+])
+export type MovesSelection = typeof MovesSelection.Type
+
+// The periods Investor Tides' strip shows of each kind, newest last, each
+// with one before it.
+export const STRIP_PERIODS = {
+  daily: 60,
+  monthly: 12,
+} as const satisfies Record<MoveKind, number>
+
+// The stake, in % of listed shares, under which each kind's report lists no
+// holder.
+export const REPORT_THRESHOLD = {
+  daily: 5,
+  monthly: 1,
+} as const satisfies Record<MoveKind, number>
+
+// The shares a move counts toward its stock's tide: an Up's or a Down's
+// change, a crossing's stake above the report's threshold only, a
+// Transfer's none. `stake` is % × 100 on each side it is listed; a crossing
+// listed on neither side counts none. The strip's SQL
+// (server/holdings/investor-tides.ts) counts the same.
+//
+// Decision: a crossing counts toward the tide only above the report's
+// threshold (apps/dashboard/docs/adr/0167-a-crossing-counts-toward-the-tide-only-above-the-reports-threshold.md)
+export const tideShares = (
+  kind: MoveKind,
+  move: "new" | "up" | "down" | "transfer" | "off list",
+  shareChange: number | undefined,
+  stake: { readonly before?: number; readonly now?: number }
+) =>
+  Effect.sync(() => {
+    if (move === "transfer" || shareChange === undefined) return 0
+    if (move === "up" || move === "down") return shareChange
+    const crossed = move === "new" ? stake.now : stake.before
+    if (crossed === undefined || crossed <= 0) return 0
+    return (
+      shareChange * Math.max(0, 1 - (REPORT_THRESHOLD[kind] * 100) / crossed)
+    )
+  })
+
+// The periods a holder's Trend covers, on Major holders, Daily holders and
+// Investor Tides alike, ending at the selected one. Its oldest bar compares
+// with the period before them.
+export const TREND_PERIODS = 20
+
+// The longest published name the parses take (ADR 0045).
+export const NAME_LENGTH = 256
+
+// A key made of a published name: never blank, and at most as long as the
+// name.
+const NameKey = Schema.String.check(
+  Schema.isPattern(/\S/),
+  Schema.isMaxLength(NAME_LENGTH)
+)
+
+// A holder's name as matched across periods, stocks and reports
+// (server/holdings/holder-key.ts): its words upper-cased, sorted, with
+// punctuation, legal forms, titles and degrees dropped.
+export const HolderKey = NameKey.pipe(Schema.brand("HolderKey"))
+export type HolderKey = typeof HolderKey.Type
+
+// Whether a key is one word: an ultimate beneficial owner's is then matched within the
+// stock reporting it alone, since two people of one word are more likely two.
+// SEVERAL_WORDS (server/holdings/investor-harbor-reported.ts) says it in SQL.
+//
+// Decision: a one-word ultimate beneficial owner is matched within its stock
+// (apps/dashboard/docs/adr/0161-a-one-word-ultimate-beneficial-owner-is-matched-within-its-stock.md)
+export const isOneWord = (key: HolderKey) => Effect.succeed(!key.includes(" "))
+
+// A custodian as one Investor Harbor node across stocks
+// (server/holdings/investor-harbor-custodians.ts, `custodianOf`): its broker
+// code, or, with none, `NAME:` and its name keyed as a holder's name is,
+// so up to that prefix longer than a name.
+export const CustodianId = Schema.String.check(
+  Schema.isPattern(/\S/),
+  Schema.isMaxLength(NAME_LENGTH + "NAME:".length)
+).pipe(Schema.brand("CustodianId"))
+export type CustodianId = typeof CustodianId.Type
+
+// What Investor Harbor is drawn around, and as of which trading day: a
+// stock, a holder, a custodian, or nothing for the landing view; the day
+// absent for the newest parsed.
+export const InvestorHarborQuery = Schema.Struct({
+  focus: Schema.UndefinedOr(
+    Schema.Union([
+      Schema.Struct({ kind: Schema.Literal("stock"), code: StockCode }),
+      Schema.Struct({
+        kind: Schema.Literal("holder"),
+        key: HolderKey,
+        // For a one-word key: that stock's ultimate beneficial owner, not the
+        // holder of the key in any stock. Any other key takes none.
+        of: Schema.optional(StockCode),
+      }),
+      Schema.Struct({ kind: Schema.Literal("custodian"), id: CustodianId }),
+    ])
+  ),
+  day: Schema.UndefinedOr(WibDate),
+})
+export type InvestorHarborQuery = typeof InvestorHarborQuery.Type

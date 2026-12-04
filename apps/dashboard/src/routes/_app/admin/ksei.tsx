@@ -1,18 +1,26 @@
 import { createFileRoute } from "@tanstack/react-router"
 import { Effect } from "effect"
+import { useRef } from "react"
 import { loadServerFn, runLoader } from "@workspace/server/loader"
 
+import { useLivePage } from "@/components/admin/archive/use-live-page"
+import { KseiStatusLine } from "@/components/admin/ksei/archive-status"
+import { KseiJobs } from "@/components/admin/ksei/jobs"
 import {
-  KseiRecentRunsCard,
-  KseiTotalsCard,
-} from "@/components/admin/ksei/archive-history"
-import { KseiCoverageCard } from "@/components/admin/ksei/coverage-card"
-import { KseiLastRunCard } from "@/components/admin/ksei/last-run-card"
-import { ParseCoverageCard } from "@/components/admin/archive/parse-coverage-card"
-import { ParseRunCard } from "@/components/admin/archive/parse-run-card"
-import { kseiArchiveFn, parseKseiNowFn } from "@/server/admin/ksei.functions"
-import { KIND_LABEL } from "@/server/ksei/kind"
-import { KSEI_PARSE_TIMES_WIB } from "@/server/ksei/schedule"
+  KseiArchiveHolds,
+  MonthsWall,
+} from "@/components/admin/ksei/months-wall"
+import { KseiNeedsAttention } from "@/components/admin/ksei/needs-attention"
+import { KseiDayLog } from "@/components/admin/ksei/run-log"
+import { DayLogFilter } from "@/lib/day-log"
+import {
+  logFilterOf,
+  logFilterSearch,
+  parseLogFilterSearch,
+} from "@/lib/log-filter-search"
+import { kseiArchiveFn } from "@/server/admin/ksei.functions"
+
+const loadPage = loadServerFn(() => kseiArchiveFn())
 
 export const Route = createFileRoute("/_app/admin/ksei")({
   staticData: {
@@ -20,74 +28,80 @@ export const Route = createFileRoute("/_app/admin/ksei")({
     crumbs: () =>
       Effect.succeed([{ label: "Admin" }, { label: "KSEI archive" }]),
   },
-  loader: () => runLoader(loadServerFn(() => kseiArchiveFn())),
+  // No loaderDeps: the filter narrows the runs already read.
+  validateSearch: (raw: Record<string, unknown>) =>
+    Effect.runSync(parseLogFilterSearch(DayLogFilter, raw)),
+  loader: () => runLoader(loadPage),
   head: () => ({ meta: [{ title: "KSEI archive · KUMORA Terminal" }] }),
   component: KseiPage,
 })
 
+// The jobs and the wall beside the day log in a wide window, by the window's
+// width as the wall's (months-wall.tsx) and its panel's (month-panel.tsx) own
+// 3200px ones are: change them together (spec apinrdw/kumora#836, "Wide
+// screens"). Classes alone, so the server's HTML is laid out and a resize
+// keeps what is open.
+const COLUMNS =
+  "grid grid-cols-[minmax(0,1fr)] items-start gap-6 min-[2000px]:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] min-[3200px]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]"
+
 function KseiPage() {
-  const {
-    recentRuns,
-    totals,
-    coverage,
-    lastDeepRun,
-    lastParseRun,
-    nextParseRun,
-    parseCoverage,
-    ...lastRun
-  } = Route.useLoaderData()
+  const search = Route.useSearch()
+  const navigate = Route.useNavigate()
+  const heading = useRef<HTMLHeadingElement>(null)
+  const archive = useLivePage(Route.useLoaderData(), {
+    inProgress: ({ status: { waiting } }) => waiting.inProgress.length > 0,
+    unrecorded: ({ recentRuns }) =>
+      recentRuns.some(({ outcome }) => outcome === "running"),
+    load: loadPage,
+    landing: heading,
+  })
+  const { status, now } = archive
   return (
     <div className="flex flex-col gap-6 py-6">
-      <header className="flex max-w-[65ch] flex-col gap-2">
-        <h1 className="text-[28px] leading-9 font-semibold tracking-[-0.02em]">
+      <header className="flex flex-col gap-1">
+        <h1
+          ref={heading}
+          tabIndex={-1}
+          className="text-[28px] leading-9 font-semibold tracking-[-0.01em]"
+        >
           KSEI archive
         </h1>
-        <p className="text-secondary-text text-[15px] leading-6 text-pretty">
-          Every {KIND_LABEL["securities-statistics"]} and{" "}
-          {KIND_LABEL["securities-holdings"]} report KSEI publishes, kept with
-          each version, and the holdings parsed for the stock pages.
-        </p>
+        <KseiStatusLine status={status} />
       </header>
-      {/* At xl, the archive's column on the left and its parse
-          run's on the right, each run over its coverage, so neither card
-          leaves a hole beside a taller one. Narrower, the columns dissolve
-          (contents) and both run cards come first, so Parse now stays near
-          the top; no coverage card holds a focus stop before it. */}
-      <div className="flex flex-col gap-6 xl:grid xl:grid-cols-[3fr_2fr] xl:items-start">
-        <div className="contents xl:flex xl:min-w-0 xl:flex-col xl:gap-6">
-          <div className="order-1 min-w-0">
-            <KseiLastRunCard {...lastRun} />
-          </div>
-          <div className="order-3 min-w-0">
-            <KseiCoverageCard coverage={coverage} lastDeepRun={lastDeepRun} />
-          </div>
+      <KseiNeedsAttention
+        attention={status.attention}
+        runs={archive.recentRuns}
+      />
+      <div className={COLUMNS}>
+        <div className="flex min-w-0 flex-col gap-6">
+          <KseiJobs
+            lastRun={archive.lastRun}
+            lastParseRun={archive.lastParseRun}
+            now={now}
+          />
+          <MonthsWall
+            coverage={archive.coverage}
+            deep={archive.lastDeepBackfill}
+            deepEnd={archive.lastDeepEnd}
+            inProgress={archive.lastRun?.inProgress ?? false}
+            runsSchedule={status.schedule !== null}
+          />
         </div>
-        <div className="contents xl:flex xl:min-w-0 xl:flex-col xl:gap-6">
-          <div className="order-2 min-w-0">
-            <ParseRunCard
-              title="Last parse run"
-              emptyMessage="No KSEI parse run has happened yet."
-              lastParseRun={lastParseRun}
-              parseNow={parseKseiNowFn}
-              times={KSEI_PARSE_TIMES_WIB}
-              nextParseRun={nextParseRun}
-              now={lastRun.now}
-            />
-          </div>
-          <div className="order-4 min-w-0">
-            <ParseCoverageCard
-              grids={[
-                {
-                  title: KIND_LABEL["securities-holdings"],
-                  parseCoverage,
-                },
-              ]}
-            />
-          </div>
-        </div>
+        <KseiDayLog
+          runs={archive.recentRuns}
+          scheduled={archive.scheduledRuns}
+          now={now}
+          filter={Effect.runSync(logFilterOf(search))}
+          onFilter={(filter) =>
+            void navigate({
+              search: Effect.runSync(logFilterSearch(filter)),
+              replace: true,
+              resetScroll: false,
+            })
+          }
+        />
       </div>
-      <KseiRecentRunsCard runs={recentRuns} />
-      <KseiTotalsCard totals={totals} />
+      <KseiArchiveHolds totals={archive.totals} />
     </div>
   )
 }

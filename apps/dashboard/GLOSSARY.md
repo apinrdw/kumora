@@ -1,10 +1,18 @@
 # Dashboard
 
-The market terminal for the Indonesian stock exchange. Today it has the shell, sign-in and accounts, `/account` and the admin pages; Market Live is still to come.
+The market terminal for the Indonesian stock exchange. Today it has the shell, sign-in and accounts, `/account` and the admin pages; Market Live Waves is still to come.
 
 ## Language
 
 ### Prices and flow
+
+**Change**:
+How far a figure moved from an earlier value of itself: a price from the previous close, IHSG from yesterday, a stake or a holding's lots from the month or day before, and the Tide and each holder's part of it, an investor type's share from the month before. A change in a percentage is itself written in %.
+_Avoid_: Delta (that is aggressor lots), pp, pts, percentage points
+
+**Balance**:
+One side minus the other at one time, never against an earlier value: a broker's net, Delta and cumulative delta, Buy/Sell delta %, Imbalance. Its sign names the heavier side, not a move.
+_Avoid_: Change, move
 
 **Candle**:
 The open, high, low, close, and volume of one period.
@@ -23,8 +31,8 @@ A running trade worth at least Rp1 B (one billion rupiah).
 _Avoid_: Whale trade
 
 **Frequency**:
-A count: of the running trades a stock code has had in the day so far, or of the resting orders at one order book price level.
-_Avoid_: Trade count, ticks
+A count: of the running trades a stock code has had in the day so far, or of the resting orders at one order book price level. A column header shortens it to "Freq"; the broker figure called Freq is named in full wherever the two could be confused.
+_Avoid_: Trade count, ticks, orders (for the count at a price level)
 
 **Running trade**:
 One executed trade on the exchange's tape: its time, stock code, price and lots, and the buyer and seller brokers when the feed carries them. The running trades of every stock code together make the tape.
@@ -51,7 +59,7 @@ A running trade's time, stock code, price, lots, board and aggressor side: what 
 _Avoid_: Trade details, trade row
 
 **Held trade**:
-A trade of a trading day that has its broker codes and its trade fields. The fields come from the day's tape, or, for a trade the tape lacks, from a walk after the close; a trade the tape holds always uses the tape's fields, and for one it lacks, the first walk's fields are kept. On a day the relay recorded, fields from a walk never join the tape or anything Market Live shows; a day whose tape source is the walks takes their fields as its tape until it is sealed, and once buildable becomes a recorded day. Once a day is sealed, whatever its tape source, a walk's fields of a trade its tape lacks hold that trade without joining the tape, as on a day the relay recorded.
+A trade of a trading day that has its broker codes and its trade fields. The fields come from the day's tape, or, for a trade the tape lacks, from a walk after the close; a trade the tape holds always uses the tape's fields, and for one it lacks, the first walk's fields are kept. On a day the relay recorded, fields from a walk never join the tape or anything Market Live Waves shows; a day whose tape source is the walks takes their fields as its tape until it is sealed, and once buildable becomes a recorded day. Once a day is sealed, whatever its tape source, a walk's fields of a trade its tape lacks hold that trade without joining the tape, as on a day the relay recorded.
 _Avoid_: Covered trade (covered counts the cross-check's agreements)
 
 **Tape source**:
@@ -67,7 +75,7 @@ N, the day's highest trade number, is known, and at most the **missing allowance
 _Avoid_: Complete (that allows no missing trade), near complete
 
 **Codes complete**:
-Every trade 1..N of the day has broker codes, whatever its fields. It is what Market Live's recorded day reads to show its brokers, and a tape hole doesn't stop it.
+Every trade 1..N of the day has broker codes, whatever its fields. It is what Market Live Waves' recorded day reads to show its brokers, and a tape hole doesn't stop it.
 _Avoid_: Complete (that also needs every trade's fields)
 
 **Trade number**:
@@ -79,7 +87,7 @@ The exchange market a running trade happens on: regular, cash, or negotiated. Ca
 _Avoid_: Market type
 
 **Settled trade**:
-A running trade past the time in which a later copy of it from another feed may still change its side, time or board, so the candle it falls in counts it as it stands. The day store keeps settled trades' candles, and Market Bubbles' bubbles answer holds only settled trades: every one that reached the trading-day Durable Object before the instant it names.
+A running trade past the time in which a later copy of it from another feed may still change its side, time or board, so the candle it falls in counts it as it stands. The day store keeps settled trades' candles, and Market Ocean Bubbles' bubbles answer holds only settled trades: every one that reached the trading-day Durable Object before the instant it names.
 _Avoid_: Final trade, confirmed trade
 
 **Indicative price**:
@@ -99,17 +107,21 @@ A stock code's running trades in one second that share an aggressor side, taken 
 _Avoid_: Group, burst
 
 **Sweep alert**:
-A sweep that reached its stock code's top-1% cutoff for its side, among at least 100 earlier sweeps of that side today, decided live. Market Live plays its side's sound and marks its trades on the tape.
+A standout sweep at 1%. Market Live Waves plays its side's sound and marks its trades on the tape. Picking 5% or 10% in the All codes tab never makes a sweep alert.
+
+**Standout sweep**:
+A sweep that reached its stock code's top-1%, 5% or 10% cutoff for its side, among at least 100 earlier sweeps of that side today, decided live. Its level is the smallest of the three it reached. Market Live Waves' All codes tab lists the day's standout sweeps of every code at or under the picked level, newest first.
+_Avoid_: Top sweep (top names the top-N filter), big sweep (big names a Big trade), market sweep (the cutoff is the code's own, never the market's)
 
 **Top-1% cutoff**:
-The lots that a side's biggest 1% of sweeps so far reach.
+The lots that a side's biggest 1% of sweeps so far reach. The top-5% and top-10% cutoffs are the same at 5% and 10%.
 
 **Speaker toggle**:
 The button in the live Running trades header that turns Sweep alert sounds on for this browser. Off until turned on, and remembered per browser.
 _Avoid_: Mute button, sound setting
 
 **Playing tab**:
-The one open Market Live tab in a browser that plays Sweep alert sounds: the one focused last, or one alone. The others mark alerts but stay silent.
+The one open Market Live Waves tab in a browser that plays Sweep alert sounds: the one focused last, or one alone. The others mark alerts but stay silent.
 _Avoid_: Role, leader, main tab
 
 **Lead broker**:
@@ -150,11 +162,11 @@ A candle's lots split by price and aggressor side: at each price it traded, the 
 _Avoid_: Cluster chart, volume profile (that is the whole day by price)
 
 **Footprint chart**:
-Market Live's upper chart: the selected stock code's footprint for each minute, with its delta. It shows a short window of minutes that the candle chart shades.
+Market Live Waves' upper chart: the selected stock code's footprint for each minute, with its delta. It shows a short window of minutes that the candle chart shades.
 _Avoid_: Chart 2
 
 **Candle chart**:
-Market Live's lower chart: the selected stock code's one-minute candles and volume, its sweeps drawn as bubbles over its book heatmap.
+Market Live Waves' lower chart: the selected stock code's one-minute candles and volume, its sweeps drawn as bubbles over its book heatmap.
 _Avoid_: Chart 1, bubble chart
 
 **Delta**:
@@ -173,12 +185,16 @@ _Avoid_: Quote, summary
 The resting buy orders (bid) and sell orders (offer) for one stock code, as price levels with their lots and number of orders. Live viewers see every code's. A day records a code's order book only from the first time a viewer selects or watches it that day to the close, and only for a code the day's code list names (before the list arrives, up to a fixed cap of codes); a day recorded before that change recorded every code's.
 _Avoid_: Depth, market depth
 
+**Watched book**:
+A watchlist code's best five order book price levels a side, each with its lots and frequency, and the code's previous close: what Market Ocean's watchlist shows of each code. Live only; a recorded day has none.
+_Avoid_: Mini book, book card, depth
+
 **Book reading**:
-A figure the order book radar measures from one stock code's order book, over the best five levels of each side: imbalance, lots per order and heavy side. Readings are measured only in sessions 1 and 2; in any other market phase they keep their last values, marked as paused. They describe liquidity and pressure, never which way the price will go.
+A figure the Order Book Sonar measures from one stock code's order book, over the best five levels of each side: imbalance, lots per order and heavy side. Readings are measured only in sessions 1 and 2; in any other market phase they keep their last values, marked as paused. They describe liquidity and pressure, never which way the price will go.
 _Avoid_: Signal, indicator
 
 **Scanner**:
-The order book radar's live ranked list of stock codes with their book readings: every code above the value floor except Special Monitoring Board codes and codes priced Rp1–10.
+The Order Book Sonar's live ranked list of stock codes with their book readings: every code above the value floor except Special Monitoring Board codes and codes priced Rp1–10.
 _Avoid_: Screener, radar (the radar is the scanner and the per-code readout together)
 
 **Value floor**:
@@ -250,14 +266,18 @@ Which market events and heavy side changes a browser wants to be told of: one or
 _Avoid_: Alert (that is one delivery), trigger, watch
 
 **Alert**:
-One market event or heavy side change an alert rule matched, told to the user while the order book radar or Market Live is open live, once per browser from the page that holds its alert lock (`use-alert-owner.ts`): a toast on the visible page, a browser notification from a background tab. The same code and kind alert at most once in two minutes, and the browser at most six a minute, across its tabs and reloads.
+One market event or heavy side change an alert rule matched, told to the user while the Order Book Sonar or Market Live Waves is open live, once per browser from the page that holds its alert lock (`use-alert-owner.ts`): a toast on the visible page, a browser notification from a background tab. The same code and kind alert at most once in two minutes, and the browser at most six a minute, across its tabs and reloads.
 _Avoid_: Notification (that is one way an alert arrives), signal
 
 **Net flow**:
 Net broker buying minus selling for an instrument over a period, in rupiah, from end-of-day data. Absent when the feed has no coverage.
 _Avoid_: Broker flow (for the figure), flow
 
-**Market Bubbles**:
+**Market Ocean**:
+The page that puts Market Ocean Bubbles' map, the Order Book Sonar's scanner and Market Live Waves' charts and tape on one screen, every part of it showing the one selected stock code that a click in any of them picks. It plays recorded days as Market Live Waves does, but its map and scanner show only today. It owns the alerts, sweep alert sounds included, while it is open.
+_Avoid_: Merged page, combined page
+
+**Market Ocean Bubbles**:
 The live map of every stock code as a bubble, sized and coloured by figures over a window, grouped by sector.
 _Avoid_: Heatmap, bubble chart
 
@@ -373,7 +393,87 @@ _Avoid_: Ownership archive, IDX archive
 
 **Archive run**:
 One pass that compares IDX's list of shareholding reports with the shareholding archive and stores any report, or new version of one, that the archive lacks. The schedule starts one twice a day, and an admin can start one when none is in progress. It ends **complete**, **partial** (some reports could not be stored, and wait for the next run) or **failed** (IDX's list could not be read).
-_Avoid_: Sync, scrape, job
+_Avoid_: Sync, scrape; job, which is what runs
+
+**Expected report**:
+A shareholding report IDX should publish: a holders-above-5% report for each trading day, and each of the other three report kinds for each month-end, from the first its kind holds in the shareholding archive. A month-end kind has one a calendar month, whichever date in the month it bears.
+_Avoid_: Scheduled report, due report
+
+**Missing report**:
+An expected report the shareholding archive lacks, dated between the first and newest dates it holds of that kind. A weekend or market holiday is never missing.
+_Avoid_: Gap, hole, not parsed yet (which the archive holds)
+
+**Late report**:
+An expected report the shareholding archive lacks after its deadline, whether or not a newer one is held. The deadline is the evening archive run on the second trading day after its date for holders above 5%, and on the seventh day of the next month for the other three kinds. A report is late only once an archive run started at its deadline or since could read IDX's list. Judged on Production only.
+_Avoid_: Overdue, delayed (a freshness state)
+
+**Missed run**:
+A run the schedule should have started and didn't, with no run of its kind in progress then and none started since. Judged on Production only, the one stage whose schedule starts runs.
+_Avoid_: Skipped run, late run
+
+**Archive status**:
+What the shareholding archive as a whole asks of an admin. **Current**: nothing needs attention and nothing waits. **Waiting**: the next run is expected to settle what is left, a stale or not yet parsed date or a run in progress. **Needs attention**: a last finished run that failed or was partial, a sector run that failed or kept the old table, a report of an unknown kind in the last archive run, a missed run, or a late report. Needs attention outranks waiting. An archive that holds no report has no status: **Nothing archived** stands in its place.
+_Avoid_: Health, parse status, outcome (which is one run's)
+
+### Disclosures
+
+**Disclosure**:
+One announcement IDX publishes on its Keterbukaan Informasi page, for a listed company, fund, bond, broker or IDX itself, identified by when it was published and its number. It is kept exactly as published and never changes once stored; a correction is a disclosure of its own.
+_Avoid_: Announcement, pengumuman, filing, news
+
+**Disclosure version**:
+The Indonesian or the English text of a disclosure, with the attachments IDX lists for that language. A disclosure may have only one of the two for a while.
+_Avoid_: Translation, listing, edition
+
+**Register report**:
+A disclosure a company files each month of who holds its securities, which IDX titles "Laporan Bulanan Registrasi Pemegang Efek" (LBRE), or a correction of one, a disclosure of its own. It reports one month, its **period**, and from April 2026 on ends in a table of the company's ultimate beneficial owners. One filed under another title is a register report when its file is headed as one.
+_Avoid_: LBRE in text, monthly report; report, which is a file of the shareholding or KSEI archive
+
+**Disclosure archive**:
+Every disclosure the dashboard has kept, both versions and every attachment of each. Nothing in it is ever overwritten or removed. It is separate from the shareholding and KSEI archives.
+_Avoid_: Announcement archive, IDX archive
+
+**Disclosure run**:
+One pass that compares IDX's Keterbukaan Informasi list with the disclosure archive and stores any disclosure, version or attachment the archive lacks, newest first: the recent days first, then the older days not yet complete, those already begun before any other, back toward IDX's first disclosure day. The schedule starts one every 15 minutes, and an admin can start one when none is in progress. It ends **complete**, **partial** or **failed** (IDX's list of a recent day could not be read; an older day's is left for the next run, and the run ends partial).
+_Avoid_: Archive run, which is the shareholding archive's; backfill run; sync, scrape
+
+**Disclosure day**:
+The disclosures IDX published on one Jakarta date. A day older than the recent days is **complete** once every disclosure, version and attachment IDX listed for it is stored or unavailable; runs never list it again.
+_Avoid_: Complete, which is a day's broker codes; covered day
+
+**Recent day**:
+Today's disclosure day and each of the 6 before it. Every run lists them again, so a recent day is never complete and is not incomplete either.
+_Avoid_: Open day, incomplete (which an older day is)
+
+**Unavailable attachment**:
+An attachment IDX lists that no run could download for 7 days. It is recorded as such and no run tries it again; an admin can, and once stored it is unavailable no more.
+_Avoid_: Missing file, dead link
+
+**Stuck**:
+Said of an attachment that could not be downloaded or stored, or of an older disclosure day that could not be listed, for 24 hours while runs still retry it. Only failed downloads make an attachment unavailable; one the dashboard's own storage refuses stays stuck.
+_Avoid_: Failing (which may be minutes old), late
+
+**Backfill**:
+The disclosure days older than the recent ones that aren't complete yet, back to IDX's first. It is done when none is left.
+_Avoid_: Backlog, history sync
+
+**Disclosure status**:
+What the disclosure archive as a whole asks of an admin. **Nothing archived**: it holds no disclosure yet, so it asks for its first run. **Current**: the recent days have nothing waiting, the backfill is done and the last finished run did not fail. **Waiting**: the next runs are expected to settle what is left: attachments waiting in the recent days, backfill days left, or a last finished run that failed and needs no attention yet. **Needs attention**: no run has read IDX's lists for an hour (off Production, the last finished run failed), something is stuck, an attachment became unavailable in the last 7 days, the last finished run skipped a listing entry, the last finished register-report parse run failed or was partial, or a scheduled one was missed. Nothing archived outranks the others, and needs attention outranks waiting; a run in progress changes nothing.
+_Avoid_: Archive status, which is the shareholding archive's; health
+
+**Run log**:
+The disclosure runs and the register-report parse runs by WIB day, newest first: the disclosure archive's day log, under the name its page gives it. It differs from a day log in what it shows first and what it folds. It shows the recent days, and the rest of the 30 once asked. Today starts open and every earlier day closed; a closed day still shows its runs that are not complete, except a partial run that only spent its budget. An open day, today too, folds its runs that stored or parsed nothing and are complete or only spent their budget. Its Not complete filter leaves out the partial runs that only spent their budget, and it lists no run the schedule is still to start.
+_Avoid_: Day log, which is the shareholding and KSEI archives'; recent runs, history
+
+### Profile snapshots
+
+**Profile snapshot**:
+The dashboard's dated copy of what IDX's profile of a listed company showed: its directors, commissioners, shareholders and subsidiaries, each list a version with the dates the dashboard first and last saw it, and the company's listing. IDX dates none of it. It holds no contact details, and nothing is drawn from it.
+_Avoid_: Company profile, which is IDX's page; board history, since a change is seen up to a week late
+
+**Profile snapshot run**:
+One pass that reads IDX's profile of every listed code and stores each list that changed. The schedule starts one a week, an admin can start one, and one is in progress at a time. It ends **complete**, **partial** (a company couldn't be read, or a list that had rows came back empty, and each keeps its last copy) or **failed** (IDX refused a request, 10 companies failed in a row, or a step failed).
+_Avoid_: Archive run, which stores reports; sector run; crawl, scrape
 
 ### KSEI
 
@@ -385,6 +485,10 @@ _Avoid_: KSEI file, Balancepos file
 Which of KSEI's two monthly reports a file is: **Securities statistics** (Statistik Efek) or **Securities holdings** (Kepemilikan Efek, holdings by investor type).
 _Avoid_: Report kind, which is IDX's
 
+**Empty holdings report**:
+A Securities holdings report with no equity in it, such as the one KSEI published for the 31 December 2021 holiday, which holds only government bonds. The KSEI archive keeps it as it keeps every report, but it is no month's report: nothing is parsed from it, and it is not a parse failure.
+_Avoid_: Stub, bad report, parse failure
+
 **KSEI archive**:
 Every KSEI report the dashboard has kept, each version of it included. Nothing in it is ever overwritten or removed. It is separate from the shareholding archive.
 _Avoid_: KSEI mirror, shareholding archive
@@ -393,13 +497,45 @@ _Avoid_: KSEI mirror, shareholding archive
 One pass that compares KSEI's lists of reports with the KSEI archive and stores any report, or new version of one, that the archive lacks. The schedule starts one each day, and an admin can start one when no KSEI archive run is in progress. It ends **complete**, **partial** (a list or some reports could not be read or stored, and wait for the next run) or **failed** (neither list could be read).
 _Avoid_: Archive run, which is IDX's; sync, scrape
 
+**Report index**:
+One row per archived version of a report, in either archive, kept in ArchiveDb so the admin pages read the totals, coverage and parse coverage without listing the archive. The archive stays the truth: the index is rebuilt from it, and each archive run first adds any version the index lacks.
+_Avoid_: Report table, manifest, catalog
+
+**ArchiveDb**:
+The database, near where the admin pages are served, that holds the report index of both archives and every run. The reports themselves stay in the archives. Runs recorded before ArchiveDb held them are copied in once for each kind of run, starting the first time that kind is read or started there. A copy can take several page loads or starts. Until it finishes, each one answers that the archive's runs are still being copied into ArchiveDb.
+_Avoid_: Archive database for the archives themselves, which are buckets of reports
+
 **Deep backfill**:
-A KSEI archive run an admin starts that also looks for KSEI reports older than KSEI's lists, by filenames known from elsewhere and by guessing each month's period end. Scheduled runs never do this.
+A KSEI archive run an admin starts that also looks for KSEI reports older than KSEI's lists, by filenames known from elsewhere and by guessing each month's period end. A guess that finds an empty holdings report stores it and guesses on, earlier in the month, and a month whose held Securities holdings reports are all empty is looked for again, from the day before the earliest. Scheduled runs never do this.
 _Avoid_: History run, full sync
 
+**KSEI listing range**:
+The months KSEI's lists cover: the 36 ending at the last calendar month that has ended. It rolls forward a month at a time, so a month that leaves it is listed nowhere.
+_Avoid_: Window, listed years
+
+**KSEI coverage**:
+Each KSEI report kind's months from November 2018, and whether the KSEI archive holds each: **held**, **not archived yet** (absent, in the KSEI listing range or the running month, not late), **late** (a late KSEI report), **not found** (older than the range, and the latest Deep backfill that ended with its finds looked and KSEI had no file) or **never looked for** (older than the range, and that Deep backfill neither stored it nor learned that KSEI had no file: it didn't probe for it, its probe failed, or it couldn't store the file). The running month is in it, for both kinds, only once either kind holds it.
+_Avoid_: Parse coverage, which is how far held months are parsed; gap for all four
+
+**Late KSEI report**:
+A KSEI report in the KSEI listing range that the KSEI archive lacks after its deadline, the KSEI archive run on the seventh day of the month after its own. It is late only once a KSEI archive run started at its deadline or since could read its kind's list. Judged on Production only, and not while the archive is empty.
+_Avoid_: Overdue, missing, delayed (a freshness state)
+
+**KSEI archive status**:
+What the KSEI archive as a whole asks of an admin. **Current**: no report is late and every held Securities holdings report is parsed. **Waiting**: the next run is expected to settle what is left, a stale or not yet parsed month or a run in progress. **Needs attention**: the last finished KSEI archive run (a Deep backfill included) or KSEI parse run failed or was partial, a scheduled run of either didn't start, a report is late, or a month is empty and no Deep backfill has looked for it again since it became so. Needs attention outranks waiting. Months not found or never looked for don't change it. An archive that holds no report has no status: **Nothing archived** stands in its place.
+_Avoid_: Archive status, which is the shareholding archive's; health
+
 **Run**:
-One pass of either archive (an archive run or a KSEI archive run) or one parse run (a classification parse run, an investor-type parse run, an above-1% parse run or a KSEI parse run). What they share (a run id, its outcome, one run of each in progress at a time) is said of a run.
-_Avoid_: Archive run for both, which is IDX's; job
+One pass of an archive (an archive run, a KSEI archive run or a disclosure run) or one parse run (a classification parse run, an investor-type parse run, an above-1% parse run, an above-5% parse run, a register-report parse run or a KSEI parse run), or one profile snapshot run. What they share (a run id, its outcome, one run of each in progress at a time) is said of a run. Every run is recorded in ArchiveDb, and starting one claims it there: of two starts of one kind at once, one starts the run and the other is refused.
+_Avoid_: Archive run for both, which is IDX's; job, which a run is one execution of
+
+**Job**:
+What runs, on a schedule or when an admin starts it, such as the archive run, a kind's parse run, the profile snapshot run or the sector run. A run is one execution of it.
+_Avoid_: Run for the job itself, task
+
+**Day log**:
+The runs of the shareholding or the KSEI archive, its parse runs and, for the shareholding archive, its profile snapshot runs over the past 30 days, by WIB day, newest first. Today shows in full, with the runs the schedule is still to start on Production. An earlier day folds its **quiet runs**, which were complete and recorded no count above 0. The KSEI archive's also folds quiet days next to each other, whose runs are all quiet, to one line. Opening a run shows its whole record. The disclosure archive's is its **run log**, which shows and folds otherwise.
+_Avoid_: Recent runs (an archive run's alone), history
 
 ### Holdings
 
@@ -408,7 +544,7 @@ What the dashboard has read out of its archived holdings reports, one set of row
 _Avoid_: Holdings database, parsed data
 
 **Parse failure**:
-A month a parse run picked to parse but couldn't: most often its archived report doesn't match what the parser expects, such as an unknown header or a row whose holdings don't add up to its total, but also its report missing from the archive, or the parsed holdings unwritable after retries. Nothing of it is stored: the month keeps its earlier parsed holdings, or stays absent, and the next run tries it again.
+A month a parse run picked to parse but couldn't: most often its archived report doesn't match what the parser expects, such as an unknown header or a row whose holdings don't add up to its total, but also its report missing from the archive, or the parsed holdings unwritable after retries. Nothing of it is stored: the month keeps its earlier parsed holdings, or stays absent. A report the parser rejected is parsed again only once its month has a newer version or the parser a new version; a month that failed for any other reason is tried again by the next run. Only the run that met the failure is partial for it.
 _Avoid_: Parse error, bad month
 
 **Investor classification**:
@@ -436,7 +572,7 @@ One of KSEI's 9 parent categories of investor: ID (Individual), CP (Corporate), 
 _Avoid_: Investor group, category
 
 **Classification parse run**:
-One pass that parses each holdings-by-investor-classification report in the shareholding archive whose newest version, or the parser's version, hasn't been parsed into classification holdings. The schedule starts one each day, an hour after the evening archive run, and an admin can start one when none is in progress. It ends **complete**, **partial** (some months could not be parsed and wait for the next run) or **failed**.
+One pass that parses each holdings-by-investor-classification report in the shareholding archive whose newest version, or the parser's version, hasn't been parsed into classification holdings. The schedule starts one each day, an hour after the evening archive run, and an admin can start one when none is in progress. It ends **complete**, **partial** (some months it picked could not be parsed) or **failed**.
 _Avoid_: Archive run, which stores reports; import, sync
 
 **Investor-type parse run**:
@@ -447,13 +583,25 @@ _Avoid_: Archive run; IDX parse run
 The same pass for holders-above-1% reports, parsed into ≥1% holders, on its own schedule and in its own progress. It ends **complete**, **partial** or **failed** as a classification parse run does.
 _Avoid_: Archive run; holder parse run
 
+**Above-5% parse run**:
+The same pass for holders-above-5% reports, parsed into above-5% holders, one trading day per report rather than one month, on its own schedule and in its own progress. It ends **complete**, **partial** or **failed** as a classification parse run does.
+_Avoid_: Daily parse run; archive run
+
+**Register-report parse run**:
+One pass that reads each register report in the disclosure archive that the parser's version hasn't read, newest first, into its ultimate beneficial owners. The schedule starts one each day with the other parse runs, and an admin can start one when none is in progress. A report that can't be read fails alone, keeps its earlier rows and is read again only by a new parser version. It ends **complete**, **partial** (some reports failed, or their stores couldn't be reached) or **failed**.
+_Avoid_: Disclosure run, which stores disclosures; LBRE run
+
+**Register-report coverage**:
+For each period, the companies whose register report is **parsed**, **failed** or **missing**. Of a company's several reports of a period, the last published counts. Missing is a stock in the period's investor-classification report with no register report read, whether it wasn't filed, isn't archived or waits for a run, and isn't known until that report is parsed. A failed report whose period couldn't be read counts in the month before its publish day's.
+_Avoid_: Parse coverage, which is of a kind's archived months
+
 **KSEI parse run**:
-One pass that parses each Securities holdings report in the KSEI archive whose newest version, or the parser's version, hasn't been parsed into KSEI holdings, from November 2018 on. The schedule starts one each day, an hour after the KSEI archive run, and an admin can start one when no KSEI parse run is in progress. A report that doesn't read exactly as expected is rejected whole and keeps the month's earlier holdings. It ends **complete**, **partial** (some months could not be parsed and wait for the next run) or **failed**.
+One pass that parses each month's Securities holdings report in the KSEI archive whose newest version, or the parser's version, hasn't been parsed into KSEI holdings, from November 2018 on. A month's report is its latest period end that isn't an empty holdings report. The schedule starts one each day, an hour after the KSEI archive run, and an admin can start one when no KSEI parse run is in progress. A report that doesn't read exactly as expected is rejected whole and keeps the month's earlier holdings. It ends **complete**, **partial** (some months it picked could not be parsed) or **failed**.
 _Avoid_: KSEI archive run, which stores reports; import, sync
 
 **Parse coverage**:
-Each archived month a parse run reads, of a Report kind or a KSEI report kind, and how far it is parsed: **parsed** (from its newest version, by the current parser), **stale** (from an older version or by an older parser, so the next parse run parses it again), **failed** (the last finished parse run had a parse failure on it), or **not parsed yet** (never parsed). A failed month may still have its earlier parsed holdings.
-_Avoid_: Coverage, which is the KSEI archive's held months; parse status
+Each archived month a parse run reads (each archived trading day, for an above-5% parse run), of a Report kind or a KSEI report kind, and how far it is parsed: **parsed** (from its newest version, by the current parser), **stale** (from an older version or by an older parser, so the next parse run parses it again), **failed** (the last parse run that tried it had a parse failure on it), **empty** (a KSEI month whose held Securities holdings reports are all empty holdings reports), or **not parsed yet** (never parsed). A failed month may still have its earlier parsed holdings. A shareholding report kind's also marks its missing and late reports, which the archive doesn't hold, so they are in none of these states.
+_Avoid_: KSEI coverage, which is whether the KSEI archive holds each month; parse status
 
 **Retail / institution**:
 Retail is the holdings of the Individual KSEI investor type; institution is every other type's.
@@ -480,28 +628,76 @@ A ≥5% holder is one investor holding at least 5% of a stock's shares outstandi
 _Avoid_: Minor holders, insiders, block holders
 
 **Major holders**:
-The stock page's panel that lists a stock's ≥1% holders for one above-1% report month, each against the month before, with the stock's listed shares split among them, and every holder's share across every month the stock has.
+The stock page's panel that lists a stock's ≥1% holders for one above-1% report month, each against the month before, with the stock's listed shares split among them, and every holder's share across every month the stock has. Every earlier ≥1% holder of the stock stays listed below them as Off list since the month it left. A calendar month with two above-1% reports shows the newer one that lists the stock.
 _Avoid_: Shareholder list, top holders, ≥5% holders (Holder size's band)
 
+**Daily holders**:
+The stock page's panel that lists a stock's above-5% holders for one trading day, each against the trading day before, with every securities account each holds through, the stock's listed shares split among them, and the holder moves of each over the last 20 trading days. Every earlier above-5% holder of the stock stays listed below them as Off list since the day it left.
+_Avoid_: Block holders, ≥5% holders (Holder size's band), Major holders
+
+**Investor Tides**:
+The page that shows, across every stock, the holders that moved in one period: above-5% holders against the trading day before (Daily), or ≥1% holders against the month before (Monthly). It leads with each stock's tide, as a map and a strip of the last periods' tides, then lists the stocks by stock code with their holders' moves. Each daily holder move names the brokers it went through.
+_Avoid_: Holder moves (the page's former name; holder moves are its rows' changes), 5% holders page, block-holder feed
+
+**Holder move**:
+A holder's change against the period before: New, Up, Down, Transfer or Off list. An unchanged holder has none.
+_Avoid_: Move (that is how a hot day turns cold), exit, entry
+
+**Tide**:
+A stock's net holder change in one period, in rupiah: the shares its holders gained or shed, valued at the stock's close on the period's trading day (a month's report date), with no earlier close standing in. Up and Down count their change. A crossing (a New or Off-list holder) counts only what surely crossed the report's threshold: a New holder's stake above it, an Off-list holder's last stake above it, since the report shows nothing under it; so a holder handing its stake to others nets out instead of showing as an inflow. A Transfer leaves it unchanged. A stock has no tide when it has no close that day, or when its only moves are Transfers. The market's tide for a period sums its stocks' in and out.
+_Avoid_: Net flow (that is broker buying and selling), holder flow, net change
+
+**Day's holder moves**:
+Every above-5% holder's holder move on one trading day, across all stocks, each against its stock's trading day before. A New or Off list move is the holder going above 5% or leaving the list. Each is valued as its change in shares at its stock's close that day, and they are listed by the size of that value, largest first, a gain and a loss alike. Investor Harbor lists them on its start page, before a focus is picked. The ≥1% holders' moves are not among them: their report is monthly.
+_Avoid_: Day's moves, notable moves, top movers
+
+**Investor Harbor**:
+The page that draws, around one stock, one holder or one custodian, who holds what: the stock's holders and each holder's other stocks, the holder's stocks and their other holders, or the above-5% holders holding through the custodian, with the custodians of above-5% holders' securities accounts. Nominee and custody names are drawn like any holder, every stock included. It is drawn as of one trading day: the 5%-and-above band is that day's above-5% holders, and the 1%-to-5% band is the ≥1% holders under 5% of the newest above-1% month on or before it that are not already an above-5% holder of the stock; a ≥1% holder at 5% or more with no above-5% holder of its name that day stays in the 1%-to-5% band, marked. A holder that crossed 5% between the bands' periods moves Up into 5% or Down out of 5%, never Off list and New. Each other holding's holder move is against its own report's period before, and an above-5% holder of several blocks on either trading day moves as one holder: New, Up, Down or Transfer judged on its blocks and accounts summed on both days. The focus's earlier holders show faded as Off list. Around a stock it draws the ultimate beneficial owners of the stock's register report as of the day, the newest period's published by then, the last published of that period: a holder that is one is marked, and any other is a node of its own, neither a holder nor in a band. A toggle hides those nodes, the marks and their links, and the stocks drawn only for them, never the side panel's list. Their links, to the stock or to the holder they hold through, are no stake, and where the report's figure isn't the band's the side panel shows both. It lists the report's rows that name no single person, which the map doesn't draw, and says when there is no report by the day, its table is empty, or the newest couldn't be read. Around a holder it draws the stocks whose register report names them an ultimate beneficial owner too, apart from the stocks they hold, and around a stock its owners' other reported stocks, each by that stock's own report as of the day. A person who holds nothing has a map as an ultimate beneficial owner, which that toggle leaves whole. A one-word name is an ultimate beneficial owner within one stock alone. A repeat block listed under a name of another key is drawn, searched and focused as the holder it repeats. A custodian is one custodian across stocks by its broker code, or, without one, by its name matched as a holder's is. The map draws and filters one with a broker code as a Broker, and any other as a Custodian bank: "bank" covers every custodian without a code, as the report doesn't tell a bank from another. The side panel calls both Custodian, with the code of a Broker. Across stocks, and across the two reports, a holder is one holder when its name matches as a ≥1% holder's does, so two unrelated investors of one name show as one. A stake's value is its shares at its stock's close on the as-of day, from that built day's candle: of the 1%-to-5% band, a ≥1% holder's shares of the month at that day's close too. With no candle that day it has no value. A click, a tap or Enter on a node selects it: the map rings it and draws its satellites, and the side panel shows its details in place of the focus's overview; Esc, or a click on the focus or on empty map, selects none. Only the details' "Center on" or a double-click on a node refocuses the map on it: a click no longer does.
+_Avoid_: Holder map (its former name), investor map, ownership graph, network
+
+**Transfer**:
+The holder move of an above-5% holder whose total shares are unchanged against the trading day before while shares left some of its securities accounts for accounts at a different broker or custodian: the same owner, held through someone else. It names the brokers the shares went from and to, and how many moved. Shares moved between accounts at one broker or custodian are no Transfer. A holder whose total changed is Up or Down, whatever moved between its accounts. Never Monthly: the above-1% report has no accounts.
+_Avoid_: Shift, re-custody, Up or Down (the total did not change)
+
+**Through**:
+The broker codes of the securities accounts an above-5% holder moved through: those whose shares changed. One held at a bank or other custodian that is not an exchange member has no broker code and shows as Custodian, on Investor Harbor as a Custodian bank.
+_Avoid_: Broker of record
+
 **≥1% holder**:
-One investor IDX lists as holding at least 1% of a stock's listed shares, scrip included, as of an above-1% report's data date. The report names each holder, sometimes on several rows; rows whose names match once case, punctuation, legal forms, titles and word order are ignored count as one holder, summed. A holder can still appear under an unrelated name from one month to the next, so a few look like one leaving and another arriving.
+One investor IDX lists as holding at least 1% of a stock's listed shares, scrip included, as of an above-1% report's data date. The report names each holder, sometimes on several rows; rows whose names match once case, punctuation, legal forms, titles, degrees and word order are ignored count as one holder, summed. A holder that leaves the list and later returns under a matching name is the same holder. A holder can still appear under an unrelated name from one month to the next, so a few look like one leaving and another arriving.
 _Avoid_: Major holder, shareholder, ≥5% holder (scripless, of shares outstanding)
 
 **Off list**:
-A ≥1% holder listed in the month before and not in this one: it sold out or fell below 1%, which the report can't tell apart.
+A ≥1% holder listed in the month before and not in this one: it sold out or fell below 1%, which the report can't tell apart. Likewise an above-5% holder listed on the trading day before and not on this one, below 5%. A holder stays off list, since the period it left, until it returns.
 _Avoid_: Exited, sold
 
+**Above-5% holder**:
+One investor IDX lists on a trading day's above-5% report as holding at least 5% of a stock's listed shares in scripless form, with the securities accounts its holding sits in. The report can leave an account out, so a holder's shares can be more than its listed securities accounts'. Until 19 Nov 2026 the report could list one investor once per name variant, each with the same accounts; the stock page shows those as one holder. From one trading day to the next a holder is the same when its name matches as a ≥1% holder's does, or when one name leaves and another arrives in the same stock with the same shares or a securities account in common. A holder that returns to the list under a matching name is the same holder. The stock page and Investor Tides never match it to a ≥1% holder; Investor Harbor does, by name.
+_Avoid_: ≥5% holder (Holder size's band, grouped by investor type), daily ≥5% holder, major holder
+
+**Securities account**:
+An account an above-5% holder's shares sit in: a custodian and an account name, with the account's origin, domicile and scripless shares. One holder can hold through several.
+_Avoid_: Account (that is a person's identity on the dashboard), sub-account
+
 **Controller**:
-A ≥1% holder IDX marks as a listed company's controller, or as an affiliate of the controller, from the company's own monthly report for the month before. Marked from Oct 2026 on.
-_Avoid_: Owner, insider, majority holder
+A ≥1% holder IDX marks as a listed company's controller, or as an affiliate of the controller, from the company's own monthly report for the month before. Marked from Oct 2026 on. It is a mark on a holder, and Investor Harbor doesn't draw it: a person a register report names is a Ultimate beneficial owner, who may hold nothing.
+_Avoid_: Ultimate beneficial owner, owner, insider, majority holder
+
+**Ultimate beneficial owner**:
+An individual controller a company names in its register report's table, with the holder it holds the stock through when it doesn't hold it directly. It is what the company itself reports, never a holding: an indirect row's percentage is the holder's it goes through. A row may name no single person, such as the public, a family, the state or a company. Every public text says "ultimate beneficial owner"; Investor Harbor's side panel also names the report it is from by its month and publish day.
+_Avoid_: Reported beneficial owner, Beneficial owner, Controller, which is IDX's mark on a ≥1% holder; ultimate owner, UBO, holder
 
 **Holding composition**:
 The stock page's chart of the stock's KSEI holdings, one column per month from its first period end to its last, with a month KSEI has no data for marked: local against foreign, or one origin's KSEI investor types. Every share is of the whole origin, even with some types hidden. Its local/foreign split can differ from Shareholders composition's, which is IDX's.
 _Avoid_: Ownership chart, holding history
 
 **Stock search**:
-The search in the Shell header, on every page, that opens a stock page. It offers the stocks parsed holdings have, code matches before issuer-name matches, and `/` focuses it. Bare `/stocks` opens the stock page this browser last opened.
-_Avoid_: Code picker, which picks Market Live's code
+The search in the Shell header, on every page, that opens a stock page. It offers the stocks parsed holdings have, code matches before issuer-name matches, and `/` focuses it, except while an Investor Harbor map is drawn, when `/` focuses the map's own search (ADR 0170). Bare `/stocks` opens the stock page this browser last opened.
+_Avoid_: Code picker, which picks Market Live Waves' code
+
+**Command palette**:
+The Shell's dialog that runs a command by name: open a page the account may view, open Account or sign out and, once something is typed, open a stock page from the stock search's list. Ctrl/⌘+K or the header's Commands button opens it; on Market Live Waves, Ctrl/⌘+K stays with Market Live Waves' own Go to code palette.
+_Avoid_: Quick switcher, which reads as pages only
 
 ### Access
 
@@ -522,11 +718,11 @@ One signed-in browser of an account, from sign-in until sign-out, expiry, revoke
 _Avoid_: Login, token
 
 **Sign-in gate**:
-The check every page, the Market Live socket and every recorded day load must pass: a session of a verified account that isn't suspended.
+The check every page, the Market Live Waves socket and every recorded day load must pass: a session of a verified account that isn't suspended.
 _Avoid_: Auth wall, login wall
 
 **Feature**:
-A part of the dashboard that access is decided for as a whole, such as Market Live or the admin pages.
+A part of the dashboard that access is decided for as a whole, such as Market Live Waves or the admin pages.
 _Avoid_: Module, permission
 
 **Access policy**:

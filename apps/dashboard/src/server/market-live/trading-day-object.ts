@@ -17,6 +17,7 @@ import {
 import { Clock, DateTime, Effect, Option, Schema, Scope } from "effect"
 
 import { brokerTotalsDbD1 } from "../broker-totals/db.ts"
+import { orderNumbersMoved } from "./broker-codes.ts"
 import { durableSql } from "./durable-sql.ts"
 import { marketClockOffset, withMarketClock } from "./market-clock.ts"
 import type { CodeListStore } from "./code-list.ts"
@@ -269,6 +270,7 @@ const coldFetch = Effect.fnUntraced(function* (
     if (request.method !== "POST") return yield* cold.status(url.searchParams)
     return yield* cold.post(yield* Effect.promise(() => request.text()))
   }
+  if (url.pathname === ObjectPath.orderNumbers) return yield* orderNumbersMoved
   const poked: ReadonlyArray<string> = [
     ObjectPath.endSessions,
     ObjectPath.brokerTotals,
@@ -303,7 +305,7 @@ export class TradingDayObject {
     const date = decodeDate(ctx.id.name)
     // Lives as long as the object; it holds the delta timers.
     const scope = Scope.makeUnsafe()
-    // The alarm runs on the Worker's clock; the seal on Market Live's.
+    // The alarm runs on the Worker's clock; the seal on Market Live Waves'.
     const start = Effect.gen(function* () {
       const peerFor = yield* peerLookup(ctx, yield* watchingStore(ctx.storage))
       const viewers = Effect.suspend(() =>
@@ -380,7 +382,7 @@ export class TradingDayObject {
   }
 
   // Accepts the socket the Worker entry routed here, a viewer's already
-  // gated and the relay's tagged with the instant on Market Live's clock its
+  // gated and the relay's tagged with the instant on Market Live Waves' clock its
   // token deadline counts from; answers the sessions a user still holds
   // (live-viewers.ts) and the recorded day GETs, also gated; and takes the
   // broker codes route's batches and status GETs, their token checked, and
@@ -417,6 +419,10 @@ export class TradingDayObject {
         )
       )
     }
+    if (pathname === ObjectPath.orderNumbers)
+      return respond(
+        withMarketClock(this.day.brokerCodes.orderNumbers(url.searchParams))
+      )
     // A newer day's seal, or the reconcile cron, asks the day to move.
     if (pathname === ObjectPath.move)
       return respond(

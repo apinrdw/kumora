@@ -1,6 +1,6 @@
 import { NodeServices } from "@effect/platform-node"
 import { assert, layer } from "@effect/vitest"
-import { Config, Effect, FileSystem, Path, Stream } from "effect"
+import { Config, DateTime, Effect, FileSystem, Path, Stream } from "effect"
 import { ChildProcess } from "effect/process"
 
 import { collect } from "./lib/command.mts"
@@ -228,6 +228,32 @@ layer(NodeServices.layer)("fallow gate hook", (it) => {
       )
       assert.strictEqual(exitCode, 0)
       assert.isTrue(audited)
+    })
+  )
+
+  it.effect("a gate clears reports over an hour old and nothing else", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const dir = yield* fs.makeTempDirectoryScoped({
+        prefix: "fallow-gate-test-",
+      })
+      const hoursAgo = DateTime.toDateUtc(
+        DateTime.subtract(yield* DateTime.now, { hours: 2 })
+      )
+      const old = path.join(dir, "fallow-gate-aB3xYz")
+      const fresh = path.join(dir, "fallow-gate-Qw9rTy")
+      const other = path.join(dir, "fallow-gate-test-notes")
+      for (const file of [old, fresh, other])
+        yield* fs.writeFileString(file, "{}")
+      for (const file of [old, other])
+        yield* fs.utimes(file, hoursAgo, hoursAgo)
+      yield* fakeBinary(path.join(dir, "fallow"), `echo '{"verdict":"pass"}'\n`)
+      const { exitCode } = yield* runHook(dir, "git commit", [dir])
+      assert.strictEqual(exitCode, 0)
+      assert.isFalse(yield* fs.exists(old))
+      assert.isTrue(yield* fs.exists(fresh))
+      assert.isTrue(yield* fs.exists(other))
     })
   )
 

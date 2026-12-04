@@ -169,6 +169,20 @@ const tradingDay = Effect.fnUntraced(function* (
   const orderNumbers = Effect.map(status, (each) => each.orderNumbers)
   const heldOrders = (number: number) =>
     day.brokerCodes.heldOrders(TradeNumber.make(String(number)))
+  // The held order numbers GET's answer, with the GET's query.
+  const orderNumbersAnswer = Effect.fnUntraced(function* (search = "") {
+    const response = yield* day.brokerCodes.orderNumbers(
+      new URLSearchParams(search)
+    )
+    assert.strictEqual(
+      response.headers.get("Cache-Control"),
+      "private, no-store"
+    )
+    return {
+      code: response.status,
+      body: yield* Effect.promise(() => response.json()),
+    }
+  })
   const missing = Effect.map(status, (each) =>
     each.missing.map(([from, to]) => [Number(from), Number(to)])
   )
@@ -230,6 +244,7 @@ const tradingDay = Effect.fnUntraced(function* (
     held,
     orderNumbers,
     heldOrders,
+    orderNumbersAnswer,
     missing,
     alarms,
     indexed,
@@ -534,7 +549,7 @@ describe("a day's order numbers", () => {
   const HOPE_8801 = orders(276_574, 79_327)
 
   it.effect(
-    "Ajaib's stand: Stockbit's agreeing marks both, differing counts one difference, and fills a trade Ajaib's lack",
+    "Stockbit's agreeing marks both, differing replaces Ajaib's and counts one corrected difference, and fills a trade Ajaib's lack",
     () =>
       Effect.gen(function* () {
         const day = yield* tradingDay()
@@ -547,6 +562,7 @@ describe("a day's order numbers", () => {
           ajaib: 2,
           stockbit: 0,
           differences: 0,
+          corrected: 0,
         })
         const stockbit = [
           [1, YP_CC, FIELDS, HOPE_8799],
@@ -554,7 +570,7 @@ describe("a day's order numbers", () => {
           [3, YP_CC, FIELDS, HOPE_8801],
         ] as const
         yield* day.post("Stockbit", stockbit)
-        const counts = { ajaib: 2, stockbit: 1, differences: 1 }
+        const counts = { ajaib: 1, stockbit: 2, differences: 1, corrected: 1 }
         assert.deepStrictEqual(yield* day.orderNumbers, counts)
         assert.deepStrictEqual(
           yield* day.heldOrders(1),
@@ -562,7 +578,7 @@ describe("a day's order numbers", () => {
         )
         assert.deepStrictEqual(
           yield* day.heldOrders(2),
-          Option.some({ orders: HOPE_8800, source: "Ajaib" as const })
+          Option.some({ orders: HOPE_8801, source: "Stockbit" as const })
         )
         assert.deepStrictEqual(
           yield* day.heldOrders(3),
@@ -579,7 +595,7 @@ describe("a day's order numbers", () => {
   )
 
   it.effect(
-    "Ajaib's replace Stockbit's, counting a difference when they differ",
+    "Ajaib's never replace Stockbit's, counting a corrected difference when they differ, however often they are sent",
     () =>
       Effect.gen(function* () {
         const day = yield* tradingDay()
@@ -592,15 +608,102 @@ describe("a day's order numbers", () => {
           [2, YP_CC, null, HOPE_8800],
         ])
         assert.deepStrictEqual(yield* day.orderNumbers, {
-          ajaib: 2,
-          stockbit: 0,
+          ajaib: 1,
+          stockbit: 1,
           differences: 1,
+          corrected: 1,
         })
         assert.deepStrictEqual(
           yield* day.heldOrders(2),
-          Option.some({ orders: HOPE_8800, source: "Ajaib" as const })
+          Option.some({ orders: HOPE_8801, source: "Stockbit" as const })
         )
+        const before = yield* day.statusText
+        yield* day.post("Ajaib", [[2, YP_CC, null, HOPE_8800]])
+        assert.strictEqual(yield* day.statusText, before)
+
+        // Ajaib's differing from an agreed copy leaves Stockbit's, and
+        // agreeing again clears the difference.
+        yield* day.post("Ajaib", [[1, YP_CC, null, HOPE_8800]])
+        assert.deepStrictEqual(
+          yield* day.heldOrders(1),
+          Option.some({ orders: HOPE_8799, source: "Stockbit" as const })
+        )
+        yield* day.post("Ajaib", [
+          [1, YP_CC, null, HOPE_8799],
+          [2, YP_CC, null, HOPE_8801],
+        ])
+        assert.deepStrictEqual(yield* day.orderNumbers, {
+          ajaib: 2,
+          stockbit: 0,
+          differences: 0,
+          corrected: 0,
+        })
       })
+  )
+
+  // A day walked while Ajaib's stood: its fact has no `corrected`, and its
+  // differing trade a `D` record of Ajaib's.
+  it.effect("a Stockbit row corrects a difference Ajaib's once stood in", () =>
+    Effect.gen(function* () {
+      const sql = memorySql()
+      const day = yield* tradingDay({ sql })
+      yield* day.post("Ajaib", [
+        [1, YP_CC, null, HOPE_8800],
+        [2, YP_CC, null, HOPE_8800],
+      ])
+      const [row] = sql.exec("SELECT orders FROM order_number_chunks")
+      const records = new Uint8Array(row!.orders as Uint8Array)
+      records[8] = "D".charCodeAt(0)
+      records[17] = "D".charCodeAt(0)
+      sql.exec("UPDATE order_number_chunks SET orders = ?", records)
+      sql.exec(
+        "UPDATE facts SET value = ? WHERE key = 'order-numbers'",
+        JSON.stringify({ ajaib: 2, stockbit: 0, differences: 2 })
+      )
+      assert.deepStrictEqual(yield* day.orderNumbers, {
+        ajaib: 2,
+        stockbit: 0,
+        differences: 2,
+        corrected: 0,
+      })
+      yield* day.post("Ajaib", [[1, YP_CC, null, HOPE_8800]])
+      assert.strictEqual((yield* day.orderNumbers).differences, 2)
+      yield* day.post("Stockbit", [
+        [1, YP_CC, FIELDS, HOPE_8801],
+        [2, YP_CC, FIELDS, HOPE_8800],
+      ])
+      assert.deepStrictEqual(yield* day.orderNumbers, {
+        ajaib: 1,
+        stockbit: 1,
+        differences: 1,
+        corrected: 1,
+      })
+      assert.deepStrictEqual(
+        yield* day.heldOrders(1),
+        Option.some({ orders: HOPE_8801, source: "Stockbit" as const })
+      )
+    })
+  )
+
+  it.effect("Stockbit's newest replaces an agreed or corrected copy", () =>
+    Effect.gen(function* () {
+      const day = yield* tradingDay()
+      yield* day.post("Ajaib", [[1, YP_CC, null, HOPE_8799]])
+      yield* day.post("Stockbit", [[1, YP_CC, FIELDS, HOPE_8799]])
+      for (const newest of [HOPE_8800, HOPE_8801]) {
+        yield* day.post("Stockbit", [[1, YP_CC, FIELDS, newest]])
+        assert.deepStrictEqual(
+          yield* day.heldOrders(1),
+          Option.some({ orders: newest, source: "Stockbit" as const })
+        )
+        assert.deepStrictEqual(yield* day.orderNumbers, {
+          ajaib: 0,
+          stockbit: 1,
+          differences: 1,
+          corrected: 1,
+        })
+      }
+    })
   )
 
   it.effect(
@@ -630,6 +733,7 @@ describe("a day's order numbers", () => {
           ajaib: 0,
           stockbit: 2,
           differences: 0,
+          corrected: 0,
         })
       })
   )
@@ -651,12 +755,119 @@ describe("a day's order numbers", () => {
           ajaib: 0,
           stockbit: 0,
           differences: 0,
+          corrected: 0,
         })
         assert.isTrue(Option.isNone(yield* day.heldOrders(1)))
 
         yield* day.post("Stockbit", [[1, YP_CC, FIELDS, HOPE_8799]])
         assert.include(tables(), "order_number_chunks")
       })
+  )
+})
+
+// The held order numbers an admin reads for research (ADR 0141): each held
+// trade's buy and sell order numbers and its source byte's letter, a page at
+// a time by trade number.
+describe("a day's held order numbers page", () => {
+  const orders = (buy: number, sell: number): OrderNumbers => [
+    OrderNumber.make(buy),
+    OrderNumber.make(sell),
+  ]
+
+  it.effect(
+    "answers each held trade with its source's letter: a C record carries Stockbit's numbers, Ajaib's not being kept",
+    () =>
+      Effect.gen(function* () {
+        const day = yield* tradingDay()
+        yield* day.post("Ajaib", [
+          [1, YP_CC, null, orders(276_574, 53_352)],
+          [2, YP_CC, null, orders(276_574, 125_666)],
+          [3, YP_CC],
+          [4, YP_CC, null, orders(11, 12)],
+        ])
+        yield* day.post("Stockbit", [
+          [1, YP_CC, FIELDS, orders(276_574, 53_352)],
+          [2, YP_CC, FIELDS, orders(276_574, 79_327)],
+          [3, YP_CC, FIELDS, orders(276_574, 79_327)],
+          [5, YP_CC, FIELDS],
+        ])
+        assert.deepStrictEqual(yield* day.orderNumbersAnswer(), {
+          code: 200,
+          body: {
+            day: "2026-11-09",
+            after: 0,
+            next: null,
+            rows: [
+              [1, 276_574, 53_352, "B"],
+              [2, 276_574, 79_327, "C"],
+              [3, 276_574, 79_327, "S"],
+              [4, 11, 12, "A"],
+            ],
+          },
+        })
+      })
+  )
+
+  it.effect(
+    "pages by trade number across chunks, `next` the cursor until the last chunk is read",
+    () =>
+      Effect.gen(function* () {
+        const day = yield* tradingDay()
+        yield* day.post(
+          "Stockbit",
+          [998, 999, 1_000, 1_001, 2_500].map(
+            (number) =>
+              [number, YP_CC, FIELDS, orders(number, number + 1)] as const
+          )
+        )
+        const page = (search: string) =>
+          Effect.map(day.orderNumbersAnswer(search), ({ body }) => body)
+        assert.deepStrictEqual(yield* page("limit=3"), {
+          day: "2026-11-09",
+          after: 0,
+          next: 1_000,
+          rows: [
+            [998, 998, 999, "S"],
+            [999, 999, 1_000, "S"],
+            [1_000, 1_000, 1_001, "S"],
+          ],
+        })
+        assert.deepStrictEqual(yield* page("after=1000&limit=3"), {
+          day: "2026-11-09",
+          after: 1_000,
+          next: null,
+          rows: [
+            [1_001, 1_001, 1_002, "S"],
+            [2_500, 2_500, 2_501, "S"],
+          ],
+        })
+        assert.deepStrictEqual((yield* page("after=2500")).rows, [])
+      })
+  )
+
+  it.effect("answers no rows on a day whose batches carried none", () =>
+    Effect.gen(function* () {
+      const day = yield* tradingDay()
+      yield* day.post("Ajaib", [[1, YP_CC]], 1)
+      assert.deepStrictEqual((yield* day.orderNumbersAnswer()).body, {
+        day: "2026-11-09",
+        after: 0,
+        next: null,
+        rows: [],
+      })
+    })
+  )
+
+  it.effect("refuses a bad cursor or limit with 400", () =>
+    Effect.gen(function* () {
+      const day = yield* tradingDay()
+      for (const search of ["after=x", "limit=0", "limit=50001", "limit=2.5"])
+        assert.strictEqual(
+          (yield* day.orderNumbersAnswer(search)).code,
+          400,
+          search
+        )
+    })
   )
 })
 

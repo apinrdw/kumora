@@ -200,7 +200,7 @@ const alertDetail = Effect.fnUntraced(function* (event: AlertEvent) {
   }
 })
 
-// The alert told for an event: its key, the event Market Live picks, its
+// The alert told for an event: its key, the event Market Live Waves picks, its
 // title and detail.
 export const alertOf = Effect.fnUntraced(function* (event: AlertEvent) {
   const split = yield* splitAlertEvent(event)
@@ -219,7 +219,7 @@ export const alertOf = Effect.fnUntraced(function* (event: AlertEvent) {
   } satisfies Alert
 })
 
-// Where an alert's Open lands on Market Live: its code, and its event when
+// Where an alert's Open lands on Market Live Waves: its code, and its event when
 // the readout lists one.
 export const alertLink = (alert: Alert) =>
   Effect.succeed({
@@ -347,7 +347,7 @@ export interface Alert {
   // The event's key (lib/book-events.ts `eventKey`, or
   // `heavySideKey`).
   readonly key: string
-  // The key Open picks on Market Live: a book or order flow event's; null
+  // The key Open picks on Market Live Waves: a book or order flow event's; null
   // for a heavy side change, which the readout doesn't list. An alert stored
   // before alerts named it has none, and was a book event's: its `key`.
   readonly event?: string | null | undefined

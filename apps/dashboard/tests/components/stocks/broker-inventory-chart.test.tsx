@@ -21,10 +21,7 @@ const CANDLES: CandleColumns = {
   trades: [0, 0, 0],
 }
 
-const render = (
-  marked: number | undefined = undefined,
-  selection: readonly [number, number] | undefined = undefined
-) =>
+const render = (marked?: number, selection?: readonly [number, number]) =>
   renderAt("/stocks/BBCA?tab=brokers", () => (
     <BrokerInventoryChart
       marked={marked}
@@ -51,7 +48,7 @@ const count = (html: string, pattern: RegExp) =>
   [...html.matchAll(pattern)].length
 
 describe("BrokerInventoryChart", () => {
-  test("links each built day's candle to that recorded day in Market Live", async () => {
+  test("links each built day's candle to that recorded day in Market Live Waves", async () => {
     const html = await render()
     const hrefs = [...html.matchAll(/href="([^"]*market-live[^"]*)"/g)].map(
       ([, href]) => href?.replaceAll("&amp;", "&")
@@ -61,7 +58,7 @@ describe("BrokerInventoryChart", () => {
       "/market-live?code=BBCA&day=2026-11-11",
       "/market-live?code=BBCA&day=2026-11-13",
     ])
-    expect(html).toContain('aria-label="Open Nov 13 in Market Live"')
+    expect(html).toContain('aria-label="Open Nov 13 in Market Live Waves"')
   })
 
   test("draws a volume bar for each candle and none for the gap", async () => {

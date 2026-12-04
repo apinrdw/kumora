@@ -83,16 +83,7 @@ async function renderLog(pieces: ReadonlyArray<SweepPiece>) {
   const root = createRoot(
     document.body.appendChild(document.createElement("div"))
   )
-  await act(() =>
-    root.render(
-      <SweepLog
-        store={store}
-        withBrokers
-        bigOnly={false}
-        onBigOnly={() => {}}
-      />
-    )
-  )
+  await act<void>(() => root.render(<SweepLog store={store} withBrokers />))
   mounted.push(() => act(async () => root.unmount()))
 }
 

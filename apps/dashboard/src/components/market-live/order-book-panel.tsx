@@ -8,21 +8,13 @@ import { compact, plain, tapeTime } from "@/lib/format"
 import { LadderMarks, LadderMarksLegend } from "./book-events"
 import { StaleSince, useMergedStale } from "./market-conditions"
 import type { OrderBookStore } from "./order-book-store"
+import { priceTone } from "./price-tone"
 
 // The ladder shows 10 levels a side; the depth curve draws 20 (spec
 // apinrdw/kumora#138, "Order book").
 const LADDER_LEVELS = 10
 
 const PROVENANCE = { Stockbit: "Stockbit", Ajaib: "Ajaib (fallback)" } as const
-
-const priceTone = (price: number, previousClose: number | undefined) =>
-  Effect.sync(() =>
-    previousClose === undefined || price === previousClose
-      ? "text-neutral"
-      : price > previousClose
-        ? "text-up"
-        : "text-down"
-  )
 
 // A lot figure with its bar behind it, scaled to the largest level shown:
 // bids grow from the right edge, offers from the left.
@@ -243,7 +235,9 @@ export function OrderBookPanel({
         stale && "border-warning rounded-md border p-2"
       )}
     >
-      <header className="flex items-center gap-2">
+      {/* Wraps the feed or frame tag under the code in Market Ocean's 217 px
+          column at 2560 px; Live Waves' book is wide enough for one line. */}
+      <header className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
         <h2 className="text-sm font-semibold">Order book</h2>
         <span className="text-sm font-bold">{store.code}</span>
         {stale && book?._tag === "OrderBook" && <StaleSince at={book.at} />}

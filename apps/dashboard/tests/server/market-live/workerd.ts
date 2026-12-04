@@ -5,7 +5,6 @@
 // beside alchemy's local R2 (the one `alchemy dev` runs), builds the busy day
 // (billing/busy-day.ts) once, and stops workerd when the tests are done.
 import { request as httpRequest } from "node:http"
-import { createServer } from "node:net"
 
 import { NodeServices } from "@effect/platform-node"
 import { loadInternalWorker } from "@alchemy.run/cloudflare-runtime/core/internal/internal-worker"
@@ -23,12 +22,11 @@ import {
   Schedule,
   Schema,
 } from "effect"
-import { ChildProcess, ChildProcessSpawner } from "effect/process"
-import { build } from "vite"
-import workerdBinary, { compatibilityDate } from "workerd"
+import { compatibilityDate } from "workerd"
 
 import { WHOLE_DAY } from "../../../billing/busy-figures"
 import type { OperationName } from "../../../billing/operations"
+import { bundleWorker, freePort, serveWorkerd } from "../workerd"
 
 const Rows = Schema.Struct({
   rowsRead: Schema.Number,
@@ -104,47 +102,6 @@ const decodeBuilt = Schema.decodeUnknownEffect(
   Schema.fromJsonString(Schema.Struct({ ms: Schema.Number }))
 )
 
-const dashboard = `${import.meta.dirname}/../../..`
-
-// The Worker as one ES module, Node built-ins and `cloudflare:` modules left
-// to workerd.
-const bundle = (outDir: string) =>
-  Effect.promise(() =>
-    build({
-      configFile: false,
-      root: dashboard,
-      logLevel: "error",
-      publicDir: false,
-      resolve: {
-        tsconfigPaths: true,
-        conditions: ["workerd", "worker", "module", "import"],
-      },
-      ssr: { target: "webworker", noExternal: true },
-      build: {
-        ssr: "billing/worker.ts",
-        outDir,
-        emptyOutDir: true,
-        minify: false,
-        target: "esnext",
-        rollupOptions: {
-          external: [/^cloudflare:/, /^node:/],
-          output: { entryFileNames: "worker.js" },
-        },
-      },
-    })
-  )
-
-// A port no socket holds right now.
-const freePort = Effect.callback<number>((resume) => {
-  const server = createServer()
-  server.listen(0, "127.0.0.1", () => {
-    const address = server.address()
-    const port =
-      typeof address === "object" && address !== null ? address.port : 0
-    server.close(() => resume(Effect.succeed(port)))
-  })
-})
-
 // The local R2 worker's one module, as alchemy ships it.
 const R2_MODULE = "r2/R2Bucket.worker.mjs"
 
@@ -210,7 +167,7 @@ export class BusyDay extends Context.Service<
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const dir = yield* fs.makeTempDirectoryScoped({ prefix: "row-budgets-" })
-      yield* bundle(path.join(dir, "out"))
+      yield* bundleWorker("billing/worker.ts", path.join(dir, "out"))
       yield* fs.makeDirectory(path.join(dir, "dodata"))
       yield* fs.makeDirectory(path.join(dir, "r2data"))
       yield* fs.makeDirectory(path.join(dir, "r2"))
@@ -225,14 +182,7 @@ export class BusyDay extends Context.Service<
       )
       const port = yield* freePort
       yield* fs.writeFileString(path.join(dir, "config.capnp"), config(port))
-      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-      yield* spawner.spawn(
-        ChildProcess.make(workerdBinary, ["serve", "config.capnp"], {
-          cwd: dir,
-          stdout: "ignore",
-          stderr: "inherit",
-        })
-      )
+      yield* serveWorkerd(dir)
       const ask = Effect.fnUntraced(function* (
         route: string,
         init?: RequestInit

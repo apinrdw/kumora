@@ -92,6 +92,39 @@ export function stockbitIndexFrameNow(last: number): Uint8Array {
 }
 
 /**
+ * One stock's `liveprice` frame (wrapper case 9) now, on the regular board:
+ * `last` and the previous close `previous`, with the change between them.
+ */
+export function stockbitLivePriceFrameNow(
+  code: string,
+  last: number,
+  previous: number
+): Uint8Array {
+  const change = last - previous
+  return Uint8Array.from(
+    messageField(9, [
+      ...messageField(1, [...new TextEncoder().encode(code)]),
+      ...doubleField(2, last),
+      ...doubleField(3, 10_000),
+      ...doubleField(4, last),
+      ...doubleField(5, last),
+      ...doubleField(6, last),
+      ...doubleField(7, 10),
+      ...messageField(11, [
+        ...new TextEncoder().encode(new Date(marketNow()).toISOString()),
+      ]),
+      ...doubleField(13, previous),
+      ...doubleField(14, last * 10_000),
+      ...messageField(15, [
+        ...doubleField(1, change),
+        ...doubleField(2, (change / previous) * 100),
+      ]),
+      ...varintField(23, 1),
+    ])
+  )
+}
+
+/**
  * One `orderbook` frame (wrapper case 10): one full side of `code`'s book,
  * levels of `[price, orders, lots]`, as Stockbit's socket sends it now, or
  * stamped `at` on the market clock.

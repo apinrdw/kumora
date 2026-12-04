@@ -104,6 +104,10 @@ test("the Ctrl+K palette selects a code", async ({ page }) => {
   await page.keyboard.press("Control+k")
   const palette = page.getByRole("dialog", { name: "Go to code" })
   await expect(palette).toBeVisible()
+  // Market Live Waves keeps Ctrl+K; the Shell's command palette leaves it alone.
+  await expect(
+    page.getByRole("dialog", { name: "Command palette" })
+  ).toHaveCount(0)
   await page.keyboard.type("bbri")
   await page.keyboard.press("Enter")
   await expect(palette).toBeHidden()
@@ -123,13 +127,13 @@ test("clicking a tape row selects its code", async ({ page }) => {
   const base = freshTradeNumbers()
   await relay.sendAjaib(session1Today(base).slice(0, 10))
   const selected = await recordSelects(page)
-  await page.goto(`${DASHBOARD}${PAGE}`)
+  await page.goto(`${DASHBOARD}${PAGE}?panel=tape`)
   await expect.poll(() => selected).toEqual(["BBCA"])
   const tape = page.getByRole("region", { name: "Running trades" })
   const row = tape.locator(`tr[data-trade-number="${base + 22265}"]`)
   await expect(row).toContainText("BREN")
   await row.click()
-  await expect(page).toHaveURL(`${DASHBOARD}${PAGE}?code=BREN`)
+  await expect(page).toHaveURL(`${DASHBOARD}${PAGE}?panel=tape&code=BREN`)
   await expect(
     page.getByRole("region", { name: "Chart" }).getByRole("heading", {
       name: "BREN",

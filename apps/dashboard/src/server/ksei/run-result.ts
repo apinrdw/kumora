@@ -1,5 +1,5 @@
-// A KSEI archive run's result: written to runs/<id>.json while it runs and
-// when it ends, and returned as the Workflow instance's output. The admin
+// A KSEI archive run's result: written to its ArchiveDb row while it runs
+// and when it ends, and returned as the Workflow instance's output. The admin
 // page reads it back with this Schema (spec apinrdw/kumora#327, "Run result
 // shape").
 import { DateTime, Effect, Schema, Struct } from "effect"
@@ -7,7 +7,7 @@ import { DateTime, Effect, Schema, Struct } from "effect"
 import { type Run, RunId, type RunParams, RunOutcome } from "../archive/run.ts"
 import { KseiReportKind } from "./kind.ts"
 
-// A deep run is a Deep backfill: the scheduled pass, then the files older
+// deep: a Deep backfill, which is the scheduled pass, then the files older
 // than the listing (deep.ts).
 export const KseiTrigger = Schema.Literals(["cron", "admin", "deep"])
 export type KseiTrigger = typeof KseiTrigger.Type
@@ -26,10 +26,9 @@ const DeepFinds = Schema.Struct({
   foundFromSeed: Schema.Array(Schema.String),
   // Filenames a probe found and the run stored.
   foundByProbing: Schema.Array(Schema.String),
-  // Per kind, the months of the probed years (`YYYY-MM`) no probe found a
-  // file for, oldest first. They don't make a run partial. The admin page's
-  // coverage grid reads them from the latest deep run (lastKseiDeepRun,
-  // runs.ts).
+  // Per kind, the probed months (`YYYY-MM`) no probe found a file for, oldest
+  // first. They don't make a run partial. The admin page's coverage reads them
+  // from the latest Deep backfill with finds (lastKseiDeepBackfills, runs.ts).
   monthsNotFound: Schema.Record(KseiReportKind, Schema.Array(Schema.String)),
   // Probe steps that still failed after their retries: their months are
   // neither found nor not found, and the run is partial.
@@ -65,29 +64,39 @@ export const KseiRunResult = Schema.Struct({
   notStored: Schema.Array(Schema.String),
   // At most MAX_RUN_ERROR_LENGTH characters.
   error: Schema.NullOr(Schema.String),
-  // A deep run's finds, once it has ended; null for any other run.
-  deep: Schema.NullOr(DeepFinds),
+  // A Deep backfill's finds, once it has ended; null for any other run.
+  // Decision: old run records, from before Deep backfill, still decode
+  // (apps/dashboard/docs/adr/0052-old-run-records-still-decode.md)
+  deep: Schema.NullOr(DeepFinds).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(null))
+  ),
 })
 export type KseiRunResult = typeof KseiRunResult.Type
 
-// A run as the recent runs table shows it.
-const KseiRunSummary = KseiRunResult.mapFields(
-  Struct.pick([
-    "id",
-    "trigger",
-    "startedAt",
-    "outcome",
-    "reportsAdded",
-    "newVersions",
-  ])
-)
-export type KseiRunSummary = typeof KseiRunSummary.Type
-
-// The custom metadata of runs/<id>.json: its summary, ~150 bytes of R2's
-// 2 KB of custom metadata.
-export const KseiRunMetadata = Schema.Struct({
-  run: Schema.fromJsonString(KseiRunSummary),
+// A run as the day log shows it.
+export const KseiRunSummary = Schema.Struct({
+  ...KseiRunResult.mapFields(
+    Struct.pick([
+      "id",
+      "trigger",
+      "startedAt",
+      "finishedAt",
+      "outcome",
+      "reportsAdded",
+      "newVersions",
+    ])
+  ).fields,
+  // How many stored filenames' MD5s differ from their ETags.
+  md5MismatchCount: Schema.Number,
+  // How many listings it couldn't read.
+  listingFailureCount: Schema.Number,
+  // How many filenames it couldn't store.
+  notStoredCount: Schema.Number,
+  // How many of a Deep backfill's probes failed: null for a run without
+  // finds.
+  probeFailureCount: Schema.NullOr(Schema.Number),
 })
+export type KseiRunSummary = typeof KseiRunSummary.Type
 
 export const runningKseiResult = Effect.fnUntraced(function* (
   run: Run<KseiTrigger>

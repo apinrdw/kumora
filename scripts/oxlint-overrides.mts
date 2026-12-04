@@ -1,36 +1,53 @@
-// Fails when an .oxlintrc.json override's no-restricted-imports omits a root
-// path or pattern. An override's rule options replace the root ones rather
-// than merge, so an override that bans more imports must restate the root bans
-// or silently drop them in its files.
-import { Console, Effect, FileSystem, Option, Path, Schema } from "effect"
+// Checks the overrides in the lint block of the root vite.config.ts. An
+// override's rule options replace the earlier ones rather than merge, so it
+// silently drops each ban it doesn't restate. Fails when an override of a rule
+// in banRules omits a ban the root or an earlier override listed.
+import { Console, Effect, Schema } from "effect"
 
 import { CheckFailed } from "./lib/check.mts"
 
-const rule = "no-restricted-imports"
+const importRule = "no-restricted-imports"
 
-// Root paths an override may leave out, and the only files it may do so for.
-// The bridge and the Workflow runner (packages/server/src/workflow.ts says why
-// it reaches it too) are the only modules that may reach cloudflare:workers.
-const allowedOmissions: Readonly<Record<string, ReadonlyArray<string>>> = {
-  "cloudflare:workers": [
-    "packages/server/src/bridge.ts",
-    "packages/server/src/workflow.ts",
-  ],
+const banRules = [
+  importRule,
+  "kumora/restricted-syntax",
+  "no-restricted-properties",
+  "no-restricted-globals",
+]
+
+// By rule, the bans (as banKey writes them) an override may leave out and the only files it may do so
+// for. Each of these overrides says why in vite.config.ts.
+const allowedOmissions: Readonly<
+  Record<string, Readonly<Record<string, ReadonlyArray<string>>>>
+> = {
+  [importRule]: {
+    '{"name":"cloudflare:workers"}': [
+      "packages/server/src/bridge.ts",
+      "packages/server/src/workflow.ts",
+    ],
+  },
+  "kumora/restricted-syntax": {
+    '{"selector":"ThrowStatement"}': [
+      "apps/web/src/routes/**",
+      "apps/dashboard/src/routes/**",
+    ],
+  },
+  "no-restricted-properties": {
+    '{"object":"process","property":"env"}': [
+      "packages/deploy/src/token-swap.ts",
+      "packages/deploy/tests/token-swap.test.ts",
+    ],
+  },
 }
 
-const Pattern = Schema.Struct({
-  group: Schema.optional(Schema.Array(Schema.String)),
-  regex: Schema.optional(Schema.String),
+const mayOmit = Effect.fnUntraced(function* (
+  rule: string,
+  ban: string,
+  files: ReadonlyArray<string>
+) {
+  return files.every((file) => allowedOmissions[rule]?.[ban]?.includes(file))
 })
-const ImportBans = Schema.Tuple([
-  Schema.String,
-  Schema.Struct({
-    paths: Schema.optional(
-      Schema.Array(Schema.Struct({ name: Schema.String }))
-    ),
-    patterns: Schema.optional(Schema.Array(Pattern)),
-  }),
-])
+
 const Rules = Schema.optional(Schema.Record(Schema.String, Schema.Unknown))
 const Config = Schema.Struct({
   rules: Rules,
@@ -41,76 +58,72 @@ const Config = Schema.Struct({
   ),
 })
 
-// .oxlintrc.json is JSONC: drop comments and trailing commas outside strings.
-const jsonc = Effect.fnUntraced(function* (text: string) {
-  return text
-    .replace(
-      /("(?:\\.|[^"\\])*")|\/\/[^\n]*|\/\*[\s\S]*?\*\//g,
-      (_, s) => s ?? ""
-    )
-    .replace(/("(?:\\.|[^"\\])*")|,(\s*[}\]])/g, (_, s, close) => s ?? close)
+const isRecord = Schema.is(Schema.Record(Schema.String, Schema.Unknown))
+
+// A ban's whole entry but its message, its keys sorted: an entry that differs
+// in anything else, such as importNames, is another ban.
+const banKey = Effect.fnUntraced(function* (entry: unknown) {
+  if (!isRecord(entry)) return JSON.stringify(entry)
+  const fields = Object.entries(entry).filter(([key]) => key !== "message")
+  return JSON.stringify(
+    Object.fromEntries(fields.sort(([a], [b]) => (a < b ? -1 : 1)))
+  )
 })
 
-const describePattern = Effect.fnUntraced(function* ({
-  group,
-  regex,
-}: typeof Pattern.Type) {
-  return group === undefined
-    ? `regex ${regex}`
-    : `group ${JSON.stringify(group)}`
+// The bans a banRules rule's options list, by key; none when it is off.
+// no-restricted-imports may nest them in an entry's paths and patterns.
+const listedBans = Effect.fnUntraced(function* (options: unknown) {
+  if (!Array.isArray(options)) return []
+  const [severity, ...entries] = options as ReadonlyArray<unknown>
+  if (severity === "off" || severity === "allow" || severity === 0) return []
+  const bans = entries.flatMap((entry) =>
+    isRecord(entry) && ("paths" in entry || "patterns" in entry)
+      ? [entry["paths"] ?? [], entry["patterns"] ?? []].flat()
+      : [entry]
+  )
+  return yield* Effect.forEach(bans, banKey)
+})
+
+// Each ban of `rule` the root or an earlier override lists and a later
+// override drops.
+const droppedBans = Effect.fnUntraced(function* (
+  config: typeof Config.Type,
+  rule: string
+) {
+  const earlier = new Set(yield* listedBans(config.rules?.[rule]))
+  const findings: Array<string> = []
+  for (const [index, { files, rules }] of (config.overrides ?? []).entries()) {
+    if (rules === undefined || !(rule in rules)) continue
+    const bans = yield* listedBans(rules[rule])
+    for (const ban of earlier)
+      if (!bans.includes(ban) && !(yield* mayOmit(rule, ban, files)))
+        findings.push(
+          `overrides[${index}] (${files.join(", ")}): ${rule} drops ${ban}`
+        )
+    for (const ban of bans) earlier.add(ban)
+  }
+  return findings
 })
 
 export const checkOxlintOverrides = Effect.fn("checkOxlintOverrides")(
-  function* (root: string) {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const text = yield* fs.readFileString(path.join(root, ".oxlintrc.json"))
-    const config = yield* Schema.decodeUnknownEffect(
-      Schema.fromJsonString(Config)
-    )(yield* jsonc(text))
-    const [, rootBans] = yield* Schema.decodeUnknownEffect(ImportBans)(
-      config.rules?.[rule]
-    )
-    const overrides = config.overrides ?? []
-    const rootPatterns = yield* Effect.forEach(
-      rootBans.patterns ?? [],
-      describePattern
-    )
-    const perOverride = yield* Effect.forEach(
-      overrides,
-      Effect.fnUntraced(function* ({ files, rules }, index) {
-        if (rules === undefined || !(rule in rules)) return []
-        const where = `overrides[${index}] (${files.join(", ")})`
-        const bans = Schema.decodeUnknownOption(ImportBans)(rules[rule])
-        if (Option.isNone(bans))
-          return [`${where}: sets ${rule} without the root paths and patterns`]
-        const [, { paths = [], patterns = [] }] = bans.value
-        const names = new Set(paths.map(({ name }) => name))
-        const restated = new Set(
-          yield* Effect.forEach(patterns, describePattern)
-        )
-        const missingPaths = (rootBans.paths ?? [])
-          .map(({ name }) => name)
-          .filter((name) => !names.has(name))
-          .filter(
-            (name) =>
-              !files.every((file) => allowedOmissions[name]?.includes(file))
-          )
-          .map((name) => `${where}: missing path "${name}"`)
-        const missingPatterns = rootPatterns
-          .filter((pattern) => !restated.has(pattern))
-          .map((pattern) => `${where}: missing pattern ${pattern}`)
-        return [...missingPaths, ...missingPatterns]
+  function* (lint: unknown) {
+    const config = yield* Schema.decodeUnknownEffect(Config)(lint)
+    if ((yield* listedBans(config.rules?.[importRule])).length === 0)
+      return yield* new CheckFailed({
+        summary: "The root rules must list import bans (vite.config.ts):",
+        findings: [importRule],
       })
-    )
-    const findings = perOverride.flat()
+    const findings = (yield* Effect.forEach(banRules, (rule) =>
+      droppedBans(config, rule)
+    )).flat()
     if (findings.length > 0)
       return yield* new CheckFailed({
-        summary: `An override's ${rule} replaces the root options, so it must restate every root path and pattern (.oxlintrc.json):`,
+        summary:
+          "An override's rule options replace the root's and earlier overrides', so it must restate their bans (vite.config.ts):",
         findings,
       })
     yield* Console.log(
-      `Checked ${overrides.length} overrides, each restates the root import bans.`
+      `Checked ${config.overrides?.length ?? 0} overrides, none drops a ban it must restate.`
     )
   }
 )

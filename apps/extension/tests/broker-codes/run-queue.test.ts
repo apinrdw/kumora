@@ -88,7 +88,9 @@ const tagged = (
 // newest closed day the last run walked.
 const memoryDays = (days: ReadonlyArray<string> = [], lastNewest?: string) => {
   let kept = days.map((day) => WibDate.make(day))
-  let newest = Option.map(Option.fromUndefinedOr(lastNewest), WibDate.make)
+  let newest = Option.map(Option.fromUndefinedOr(lastNewest), (day) =>
+    WibDate.make(day)
+  )
   return {
     days: () => kept,
     store: {
@@ -160,7 +162,7 @@ const statusOf =
         : [],
       missingCount: incomplete.includes(day) ? 1000 : 0,
       sources: { ajaib: 0, stockbit: 1000 },
-      orderNumbers: { ajaib: 0, stockbit: 0, differences: 0 },
+      orderNumbers: { ajaib: 0, stockbit: 0, differences: 0, corrected: 0 },
       crossCheck: { state: "none" },
     })
 

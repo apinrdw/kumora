@@ -1,4 +1,4 @@
-// A cold day on Market Live (spec apinrdw/kumora#556, tickets #580 and
+// A cold day on Market Live Waves (spec apinrdw/kumora#556, tickets #580 and
 // #581): a past day the walks filled, sealed, built, then moved by its own
 // alarm chain to the Test stage's local R2, as a day out of the
 // 10-trading-day window does, and its object emptied. It replays with its
@@ -195,7 +195,7 @@ test("a cold day replays, is never rechecked, and reloads from the browser's cac
   await page.context().unrouteAll()
   const gets = await dayGets(page, day)
   await page.setViewportSize({ width: 1920, height: 1080 })
-  await page.goto(`${DASHBOARD}/market-live?code=${code}&day=${day}`)
+  await page.goto(`${DASHBOARD}/market-live?code=${code}&day=${day}&panel=tape`)
   await expect(
     page.getByRole("group", { name: "Market conditions" })
   ).toContainText("RECORDED")
@@ -206,7 +206,12 @@ test("a cold day replays, is never rechecked, and reloads from the browser's cac
   const last = tape.locator(`tr[data-trade-number="${N - 1}"]`).locator("td")
   await expect(last.nth(5)).toHaveText("YP [D]")
   await expect(last.nth(6)).toHaveText("CC [D]")
-  // The sweeps, newest first, with their lead brokers.
+  // The sweeps, newest first, with their lead brokers, in the tab beside the
+  // tape's.
+  await page
+    .getByRole("tablist", { name: "Trades" })
+    .getByRole("tab", { name: `Buy/Sell sweeps · ${code}` })
+    .click()
   const log = page.getByRole("region", { name: "Sweep log" })
   const rows = log.locator("[data-sweep-id]")
   await expect(rows).toHaveCount(2)
@@ -244,37 +249,35 @@ test("a cold day replays, is never rechecked, and reloads from the browser's cac
   await page.waitForTimeout(35_000)
   expect(gets.slice(loaded)).toEqual([])
 
-  // Reloaded, the browser's copies answer the day's GETs.
-  // Reloaded twice, the second read. The dev build mounts the
-  // page's effects twice, interrupting the first loads, and an interrupted
-  // GET of the selected code's candles, which two loads ask for at once,
-  // can leave no copy, so the first reload may ask it again.
-  const reload = async () => {
+  // Reloaded, the browser's copies answer the day's GETs. The dev build mounts
+  // the page's effects twice, interrupting the first loads, and an interrupted
+  // GET of the selected code's candles, which two loads ask for at once, can
+  // leave no copy on any load, so one of a few reloads shows it. An answer the
+  // browser never keeps fails them all.
+  await expect(async () => {
+    const reloadedFrom = gets.length
     await page.reload()
     await expect(page.getByText("One-minute candles: 2")).toBeAttached()
     await expect(rows).toHaveCount(2)
     await expect(rows.nth(1)).toContainText("AK [F]")
-  }
-  await reload()
-  const reloadedFrom = gets.length
-  await reload()
-  const reloaded = gets.slice(reloadedFrom).filter((get) => get.answered)
-  expect(new Set(reloaded.map((get) => get.resource))).toEqual(
-    new Set([
-      "codes",
-      "trades",
-      "broker-codes",
-      "candles",
-      "sweeps",
-      "sweep-brokers",
-      "books",
-      "gaps",
-      "heatmap",
-      "book-events",
-      "order-flow-events",
-    ])
-  )
-  expect(
-    reloaded.filter((get) => !get.cached && !NOT_KEPT.has(get.resource))
-  ).toEqual([])
+    const reloaded = gets.slice(reloadedFrom).filter((get) => get.answered)
+    expect(new Set(reloaded.map((get) => get.resource))).toEqual(
+      new Set([
+        "codes",
+        "trades",
+        "broker-codes",
+        "candles",
+        "sweeps",
+        "sweep-brokers",
+        "books",
+        "gaps",
+        "heatmap",
+        "book-events",
+        "order-flow-events",
+      ])
+    )
+    expect(
+      reloaded.filter((get) => !get.cached && !NOT_KEPT.has(get.resource))
+    ).toEqual([])
+  }).toPass({ timeout: 40_000 })
 })

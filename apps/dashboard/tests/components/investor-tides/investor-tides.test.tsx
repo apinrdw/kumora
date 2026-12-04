@@ -1,0 +1,658 @@
+// @vitest-environment happy-dom
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router"
+import { BrokerCode, StockCode, WibDate } from "@workspace/relay"
+import { TooltipProvider } from "@workspace/ui/components/tooltip"
+import { Effect } from "effect"
+import { act, useState } from "react"
+import { createRoot } from "react-dom/client"
+import { afterEach, describe, expect, test } from "vitest"
+
+import { InvestorTidesPage } from "@/components/investor-tides/investor-tides"
+import type { HolderId } from "@/lib/holder-identity"
+import type { MoveKind } from "@/domain/holdings"
+import {
+  type Direction,
+  type InvestorTides,
+  investorTidesOf,
+  type MoveFilter,
+  type UnvaluedLine,
+} from "@/lib/investor-tides"
+
+// React's `act` warns outside a test environment that declares itself.
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+
+const line = (
+  code: string,
+  name: string,
+  move: UnvaluedLine["move"],
+  through: ReadonlyArray<string>,
+  stake: UnvaluedLine["stake"],
+  shareChange?: number
+): UnvaluedLine => ({
+  code: StockCode.make(code),
+  issuerName: `${code} TBK`,
+  holder: `${name}#1` as HolderId,
+  name,
+  aliases: [],
+  renamedFrom: undefined,
+  move,
+  through: through.map((each) =>
+    each === "custodian" ? "custodian" : BrokerCode.make(each)
+  ),
+  shareChange,
+  stake,
+  percentageChange:
+    stake.before !== undefined && stake.now !== undefined
+      ? stake.now - stake.before
+      : undefined,
+  transfer: undefined,
+  trend: [
+    null,
+    1000,
+    move === "new" ? "in" : move === "off list" ? "out" : -500,
+  ],
+})
+
+const LINES = [
+  {
+    ...line(
+      "ENRG",
+      "MAYBANK SEKURITAS INDONESIA",
+      "up",
+      ["ZP"],
+      { before: 657, now: 658 },
+      20_000
+    ),
+    renamedFrom: "PT MAYBANK SEKURITAS INDONESIA - REGISTRAR",
+  },
+  line(
+    "ENRG",
+    "CGS INTERNATIONAL SEKURITAS INDONESIA",
+    "down",
+    ["YU"],
+    { before: 685, now: 684 },
+    -500
+  ),
+  line(
+    "NSSS",
+    "PT SAMUEL TUMBUH BERSAMA",
+    "new",
+    ["IF"],
+    { now: 3430 },
+    8_162_940_500
+  ),
+  line(
+    "NSSS",
+    "PARADISO RESOURCES LTD",
+    "off list",
+    ["custodian"],
+    { before: 531 },
+    -1_263_800_000
+  ),
+]
+
+const CLOSES = new Map([
+  [StockCode.make("ENRG"), 1_000],
+  [StockCode.make("NSSS"), 100],
+  [StockCode.make("TRUE"), 50],
+])
+
+const STRIP: InvestorTides["strip"] = [
+  {
+    period: WibDate.make("2026-11-18"),
+    counts: { new: 0, up: 1, down: 0, transfer: 0, offList: 0 },
+    tide: undefined,
+  },
+  {
+    period: WibDate.make("2026-11-19"),
+    counts: { new: 3, up: 6, down: 3, transfer: 0, offList: 1 },
+    tide: { in: 5e11, out: -2e11 },
+  },
+  {
+    period: WibDate.make("2026-11-20"),
+    counts: { new: 1, up: 1, down: 1, transfer: 0, offList: 1 },
+    tide: { in: 697_320_748_250, out: -7_378_616_760 },
+  },
+]
+
+const daily = (
+  lines: ReadonlyArray<UnvaluedLine> = LINES,
+  closes: ReadonlyMap<StockCode, number> = CLOSES
+) =>
+  Effect.runSync(
+    investorTidesOf(
+      {
+        kind: "daily",
+        period: WibDate.make("2026-11-20"),
+        against: WibDate.make("2026-11-19"),
+        strip: STRIP,
+      },
+      lines,
+      closes
+    )
+  )
+
+const MOVES = daily()
+
+const container = document.createElement("div")
+document.body.append(container)
+const root = createRoot(container)
+afterEach(() => act(() => root.render(null)))
+
+// The page in a memory router, so its links resolve, holding the filters,
+// the search and the picked stock as the route's URL would; each period and
+// kind picked is recorded.
+const render = async (
+  moves: InvestorTides | undefined,
+  kind: MoveKind = moves?.kind ?? "daily"
+) => {
+  const picked: Array<string> = []
+  function Stateful() {
+    const [direction, setDirection] = useState<Direction>("all")
+    const [filter, setFilter] = useState<MoveFilter>("all")
+    const [search, setSearch] = useState("")
+    const [stock, setStock] = useState<StockCode>()
+    return (
+      <TooltipProvider>
+        <InvestorTidesPage
+          kind={kind}
+          moves={moves}
+          direction={direction}
+          filter={filter}
+          search={search}
+          stock={stock}
+          onDirection={setDirection}
+          onFilter={setFilter}
+          onSearch={setSearch}
+          onPeriod={(period) => picked.push(period)}
+          onKind={(next) => picked.push(next)}
+          onStock={setStock}
+        />
+      </TooltipProvider>
+    )
+  }
+  const router = createRouter({
+    routeTree: createRootRoute({ component: Stateful }),
+    history: createMemoryHistory({ initialEntries: ["/investor-tides"] }),
+  })
+  await act(() => router.load())
+  await act(async () => root.render(<RouterProvider router={router} />))
+  return picked
+}
+
+const text = () => container.textContent ?? ""
+
+// Each stock's line: its code, issuer, crossings, links and tide.
+const stocks = () =>
+  [...container.querySelectorAll("tbody[data-stock]")].map(
+    (tbody) => tbody.querySelector('th[scope="rowgroup"]')?.textContent
+  )
+
+// Each mover's cells but its Trend.
+const rows = () =>
+  [...container.querySelectorAll("tbody tr[data-move]")].map((tr) =>
+    [...tr.querySelectorAll(":scope > td, :scope > th")]
+      .filter((cell) => cell.querySelector("svg") === null)
+      .map((cell) =>
+        cell.hasAttribute("data-through")
+          ? [...cell.querySelectorAll("[data-chip]")]
+              .map((chip) => chip.textContent)
+              .join(" ")
+          : cell.textContent
+      )
+  )
+
+const button = (name: string) => {
+  const found = [...container.querySelectorAll("button")].find(
+    (each) =>
+      each.getAttribute("aria-label") === name ||
+      each.textContent?.startsWith(name)
+  )
+  expect(found).toBeDefined()
+  return found as HTMLButtonElement
+}
+
+const radios = (group: string) =>
+  [
+    ...container.querySelectorAll<HTMLButtonElement>(
+      `[role="radiogroup"][aria-label="${group}"] button[role="radio"]`
+    ),
+  ].map((each) => ({
+    label: each.textContent,
+    checked: each.getAttribute("aria-checked") === "true",
+    click: () => act<void>(() => each.click()),
+  }))
+
+const radio = (group: string, label: string) => {
+  const found = radios(group).find((each) => each.label?.startsWith(label))
+  expect(found).toBeDefined()
+  return found as NonNullable<typeof found>
+}
+
+const typeSearch = (value: string) =>
+  act<void>(() => {
+    const input = container.querySelector(
+      'input[aria-label="Search stock, holder or broker"]'
+    ) as HTMLInputElement
+    // The prototype's setter, so React sees the value change.
+    Reflect.set(HTMLInputElement.prototype, "value", value, input)
+    input.dispatchEvent(new Event("input", { bubbles: true }))
+  })
+
+describe("Investor Tides", () => {
+  test("heads the day's tide and figures, and lists its stocks by stock code", async () => {
+    await render(MOVES)
+    expect(text()).toContain(
+      "4 holders above 5% moved across 2 stocks on 20 Nov 2026, against 19 Nov 2026. The tide ran ▲ Rp689.94 B, led in by NSSS (▲ Rp689.92 B)."
+    )
+    expect(
+      [...container.querySelectorAll("dl > div")].map(
+        (each) => each.textContent
+      )
+    ).toEqual([
+      "In▲ Rp697.32 B naik",
+      "Out▼ Rp7.38 B turun",
+      "Net tide▲ Rp689.94 B naik",
+      "Crossings1 in · 1 out",
+    ])
+    expect(stocks()).toEqual([
+      "ENRGENRG TBKInvestor Harbor▲ Rp19.5 M naik",
+      "NSSSNSSS TBKCrossings 1 in · 1 outInvestor Harbor▲ Rp689.92 B naik",
+    ])
+    // Within a stock, the largest value first.
+    expect(rows()).toEqual([
+      [
+        "MAYBANK SEKURITAS INDONESIARenamed from PT MAYBANK SEKURITAS INDONESIA - REGISTRAR",
+        "Up",
+        "ZP",
+        "▲ Rp20 M naik",
+        "▲ 200 naik",
+        "6.57% → 6.58%▲ 0.01% naik",
+      ],
+      [
+        "CGS INTERNATIONAL SEKURITAS INDONESIA",
+        "Down",
+        "YU",
+        "▼ Rp500 K turun",
+        "▼ 5 turun",
+        "6.85% → 6.84%▼ 0.01% turun",
+      ],
+      [
+        "PT SAMUEL TUMBUH BERSAMA",
+        "New",
+        "IF",
+        "at least▲ Rp697.3 B naik",
+        "▲ 81,629,405 naik",
+        "under 5% → 34.30%",
+      ],
+      [
+        "PARADISO RESOURCES LTD",
+        "Off list",
+        "Custodian",
+        "at least▼ Rp7.38 B turun",
+        "▼ 12,638,000 turun",
+        "5.31% → under 5%",
+      ],
+    ])
+    // A stake's change takes its direction's color.
+    expect(
+      [...container.querySelectorAll("tbody tr[data-move] td div > span")]
+        .filter((each) => each.textContent?.startsWith("▲") ?? false)
+        .map((each) => each.className)
+    ).toEqual([expect.stringContaining("text-up")])
+  })
+
+  test("ranks each stock's tide for a phone, in to the right", async () => {
+    await render(MOVES)
+    expect(
+      [
+        ...container.querySelectorAll(
+          "button[aria-label$=' M'], button[aria-label$=' B']"
+        ),
+      ]
+        .map((each) => each.getAttribute("aria-label"))
+        .filter((label) => label?.includes(" tide "))
+    ).toEqual(["NSSS tide +Rp689.92 B", "ENRG tide +Rp19.5 M"])
+  })
+
+  test("filters by move, its options counting each", async () => {
+    await render(MOVES)
+    expect(radios("Move").map(({ label }) => label)).toEqual([
+      "All 4",
+      "New 1",
+      "Up 1",
+      "Down 1",
+      "Transfer 0",
+      "Off list 1",
+    ])
+    await radio("Move", "Off list").click()
+    expect(radio("Move", "Off list").checked).toBe(true)
+    expect(rows().map((row) => row[0])).toEqual(["PARADISO RESOURCES LTD"])
+    // A stock keeps its whole tide while its rows narrow.
+    expect(stocks()).toEqual([
+      "NSSSNSSS TBKCrossings 1 in · 1 outInvestor Harbor▲ Rp689.92 B naik",
+    ])
+  })
+
+  test("keeps only the stocks whose tide ran in, or out", async () => {
+    await render(
+      daily([
+        ...LINES,
+        line("TRUE", "DJONI", "down", ["YP"], { before: 900, now: 880 }, -1e6),
+      ])
+    )
+    await radio("Direction", "Out").click()
+    expect(stocks()).toEqual(["TRUETRUE TBKInvestor Harbor▼ Rp50 M turun"])
+    await radio("Direction", "In").click()
+    expect(stocks().map((each) => each?.slice(0, 4))).toEqual(["ENRG", "NSSS"])
+  })
+
+  // CMNP on 24 Nov 2026: Hamka's 290,000,000 shares left HSBC for
+  // Profindo (RG), his total unchanged.
+  test("shows a Transfer's brokers from and to, the lots that moved, and no tide", async () => {
+    const hamka: UnvaluedLine = {
+      ...line(
+        "CMNP",
+        "MOHAMMAD JUSUF HAMKA",
+        "transfer",
+        ["RG", "custodian"],
+        { before: 922, now: 922 },
+        0
+      ),
+      transfer: {
+        from: ["custodian"],
+        to: [BrokerCode.make("RG")],
+        shares: 290_000_000,
+      },
+      trend: [null, "transfer"],
+    }
+    await render(daily([...LINES, hamka]))
+    expect(radio("Move", "All").label).toBe("All 5")
+    await radio("Move", "Transfer").click()
+    expect(stocks()).toEqual([
+      "CMNPCMNP TBKInvestor HarborNo tide · Transfer only",
+    ])
+    expect(rows()).toEqual([
+      [
+        "MOHAMMAD JUSUF HAMKA",
+        "Transfer",
+        "Custodian RG",
+        "—",
+        "2,900,000",
+        "9.22% → 9.22%0.00% tidak berubah",
+      ],
+    ])
+    expect(container.querySelector("[data-through]")?.textContent).toBe(
+      "Custodian→RG"
+    )
+    expect(text()).toContain("No tide: 1 stock (transfer only 1)")
+  })
+
+  test("gives a stock without a close no tide, and its values none", async () => {
+    await render(daily(LINES, new Map([[StockCode.make("ENRG"), 1_000]])))
+    expect(stocks()).toEqual([
+      "ENRGENRG TBKInvestor Harbor▲ Rp19.5 M naik",
+      "NSSSNSSS TBKCrossings 1 in · 1 outInvestor HarborNo tide · No close",
+    ])
+    expect(rows().map((row) => row[3])).toEqual([
+      "▲ Rp20 M naik",
+      "▼ Rp500 K turun",
+      "—",
+      "—",
+    ])
+    expect(text()).toContain("No tide: 1 stock (no close 1)")
+  })
+
+  test("says when no stock has a close", async () => {
+    await render(daily(LINES, new Map()))
+    expect(text()).toContain(
+      "against 19 Nov 2026. No stock has a close for it, so no tide."
+    )
+    expect(
+      [...container.querySelectorAll("dl > div")].map(
+        (each) => each.textContent
+      )
+    ).toEqual(["In—", "Out—", "Net tide—", "Crossings1 in · 1 out"])
+  })
+
+  test("picks a stock from its tide, and again to drop it", async () => {
+    await render(MOVES)
+    const nsss = () => container.querySelector('tbody[data-stock="NSSS"]')
+    await act<void>(() => button("▲ Rp689.92 B naik").click())
+    expect(nsss()?.hasAttribute("data-picked")).toBe(true)
+    await act<void>(() => button("▲ Rp689.92 B naik").click())
+    expect(nsss()?.hasAttribute("data-picked")).toBe(false)
+  })
+
+  test("searches stock, issuer, holder and broker code", async () => {
+    await render(MOVES)
+    await typeSearch("zp")
+    expect(rows().map((row) => row[0])).toEqual([
+      "MAYBANK SEKURITAS INDONESIARenamed from PT MAYBANK SEKURITAS INDONESIA - REGISTRAR",
+    ])
+    await typeSearch("nsss")
+    expect(rows()).toHaveLength(2)
+    await typeSearch("paradiso")
+    expect(stocks().map((each) => each?.slice(0, 4))).toEqual(["NSSS"])
+    await typeSearch("no such holder")
+    expect(rows()).toEqual([])
+    expect(text()).toContain("No holder matches. Clear the search or pick All.")
+  })
+
+  test("renders every move of a period longer than the server renders, and filters and searches them all", async () => {
+    const lines = Array.from({ length: 250 }, (_, at) =>
+      line(
+        `S${String(at % 50).padStart(3, "0")}`,
+        `HOLDER ${String(at).padStart(3, "0")}`,
+        "new",
+        ["ZP"],
+        { now: 9000 - at },
+        1_000
+      )
+    )
+    await render(daily(lines))
+    expect(rows()).toHaveLength(250)
+    expect(radio("Move", "New").label).toBe("New 250")
+    await typeSearch("holder 249")
+    expect(rows().map((row) => row[0])).toEqual(["HOLDER 249"])
+    await typeSearch("")
+    expect(rows()).toHaveLength(250)
+  })
+
+  test("links each stock to its Daily holders and Investor Harbor on the day", async () => {
+    await render(MOVES)
+    expect(
+      [...container.querySelectorAll("tbody[data-stock] a")].map((link) =>
+        link.getAttribute("href")
+      )
+    ).toEqual([
+      "/stocks/ENRG?holdersDay=2026-11-20#daily-holders",
+      "/investor-harbor?stock=ENRG&day=2026-11-20",
+      "/stocks/NSSS?holdersDay=2026-11-20#daily-holders",
+      "/investor-harbor?stock=NSSS&day=2026-11-20",
+    ])
+  })
+
+  test("strips the last days' tides, picking one on click", async () => {
+    const picked = await render(MOVES)
+    expect(text()).toContain("Last 3 trading days")
+    expect(
+      button("18 Nov 2026: no closes, 1 holder moves").getAttribute(
+        "aria-pressed"
+      )
+    ).toBe("false")
+    const day = button(
+      "19 Nov 2026: in +Rp500 B, out −Rp200 B, 13 holder moves"
+    )
+    expect(
+      button(
+        "20 Nov 2026: in +Rp697.32 B, out −Rp7.38 B, 4 holder moves"
+      ).getAttribute("aria-pressed")
+    ).toBe("true")
+    await act<void>(() => day.click())
+    expect(picked).toEqual(["2026-11-19"])
+  })
+
+  test("says when nothing moved, or nothing is compared", async () => {
+    await render(daily([]))
+    expect(text()).toContain("0 holders above 5% moved across 0 stocks")
+    expect(text()).toContain("No holder above 5% moved on 20 Nov 2026.")
+    await render({
+      ...daily([]),
+      period: WibDate.make("2026-06-11"),
+      against: undefined,
+      strip: [],
+    })
+    expect(text()).toContain(
+      "11 Jun 2026 is the first day parsed, so nothing to compare it with."
+    )
+  })
+
+  test("says so before any day is parsed", async () => {
+    await render(undefined)
+    expect(text()).toContain("No day of IDX's above-5% report is parsed yet.")
+    expect(container.querySelector("table")).toBeNull()
+  })
+
+  test("toggles between Daily and Monthly", async () => {
+    const picked = await render(MOVES)
+    expect(
+      radios("Kind").map(({ label, checked }) => [label, checked])
+    ).toEqual([
+      ["Daily", true],
+      ["Monthly", false],
+    ])
+    await radio("Kind", "Monthly").click()
+    expect(picked).toEqual(["monthly"])
+  })
+
+  test("offers the toggle before a month is parsed", async () => {
+    const picked = await render(undefined, "monthly")
+    expect(text()).toContain("No month of IDX's above-1% report is parsed yet.")
+    await radio("Kind", "Daily").click()
+    expect(picked).toEqual(["daily"])
+  })
+})
+
+const MONTHLY = Effect.runSync(
+  investorTidesOf(
+    {
+      kind: "monthly",
+      period: WibDate.make("2026-08-31"),
+      against: WibDate.make("2026-04-30"),
+      strip: [
+        {
+          period: WibDate.make("2026-04-30"),
+          counts: { new: 3, up: 3, down: 5, transfer: 0, offList: 6 },
+          tide: undefined,
+        },
+        {
+          period: WibDate.make("2026-08-31"),
+          counts: { new: 1, up: 1, down: 0, transfer: 0, offList: 1 },
+          tide: { in: 1e12, out: -1e11 },
+        },
+      ],
+    },
+    [
+      {
+        ...line("TLKM", "DANANTARA", "new", [], { now: 5157 }, 5_000_000_000),
+        trend: [null, "out", "in"],
+      },
+      line(
+        "TLKM",
+        "THE BANK OF NEW YORK MELLON",
+        "up",
+        [],
+        { before: 594, now: 631 },
+        362_889_000
+      ),
+      line("TRUE", "DJONI", "off list", [], { before: 509 }, -200_000_000),
+    ],
+    new Map([
+      [StockCode.make("TLKM"), 3_000],
+      [StockCode.make("TRUE"), 50],
+    ])
+  )
+)
+
+describe("Investor Tides, Monthly", () => {
+  test("heads the month's ≥1% moves, with no Through column", async () => {
+    await render(MONTHLY)
+    expect(text()).toContain(
+      "3 holders above 1% moved across 2 stocks in Aug 2026, against Apr 2026."
+    )
+    expect(
+      [...container.querySelectorAll("thead th")].map((th) => th.textContent)
+    ).toEqual(["Holder", "Move", "Value", "Lots", "Stake", "Trend"])
+    expect(rows()).toEqual([
+      [
+        "DANANTARA",
+        "New",
+        "at least▲ Rp14,709.13 B naik",
+        "▲ 50,000,000 naik",
+        "under 1% → 51.57%",
+      ],
+      [
+        "THE BANK OF NEW YORK MELLON",
+        "Up",
+        "▲ Rp1,088.67 B naik",
+        "▲ 3,628,890 naik",
+        "5.94% → 6.31%▲ 0.37% naik",
+      ],
+      [
+        "DJONI",
+        "Off list",
+        "at least▼ Rp8.04 B turun",
+        "▼ 2,000,000 turun",
+        "5.09% → under 1%",
+      ],
+    ])
+    expect(
+      container
+        .querySelector("tbody tr[data-move] svg")
+        ?.getAttribute("aria-label")
+    ).toBe("DANANTARA: change in lots on each of the last 3 months")
+  })
+
+  test("links each stock to its Major holders in the month, and Investor Harbor", async () => {
+    await render(MONTHLY)
+    expect(
+      [...container.querySelectorAll("tbody[data-stock] a")].map((link) =>
+        link.getAttribute("href")
+      )
+    ).toEqual([
+      "/stocks/TLKM?holdersMonth=2026-08#major-holders",
+      "/investor-harbor?stock=TLKM",
+      "/stocks/TRUE?holdersMonth=2026-08#major-holders",
+      "/investor-harbor?stock=TRUE",
+    ])
+  })
+
+  test("strips the last months' tides, picking one on click", async () => {
+    const picked = await render(MONTHLY)
+    expect(text()).toContain("Last 2 months")
+    await act<void>(() =>
+      button("Apr 2026: no closes, 17 holder moves").click()
+    )
+    expect(picked).toEqual(["2026-04-30"])
+  })
+
+  test("says when the month is the first parsed", async () => {
+    await render({
+      ...MONTHLY,
+      period: WibDate.make("2026-02-27"),
+      against: undefined,
+      lines: [],
+      stocks: [],
+      strip: [],
+    })
+    expect(text()).toContain(
+      "Feb 2026 is the first month parsed, so nothing to compare it with."
+    )
+  })
+})

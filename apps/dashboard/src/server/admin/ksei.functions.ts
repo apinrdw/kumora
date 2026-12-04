@@ -1,8 +1,9 @@
 import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
 import { runServerEffect } from "@workspace/server"
-import { Effect, Layer } from "effect"
+import { Effect, Layer, Schema } from "effect"
 
+import { archiveDbD1 } from "@/server/archive/archive-db"
 import { Auth } from "@/server/auth/auth"
 import { holdingsDbD1 } from "@/server/holdings/db"
 import {
@@ -10,16 +11,19 @@ import {
   kseiParseWorkflowBinding,
   kseiWorkflowBinding,
 } from "@/server/ksei/bindings"
+import { KseiLoggedRunKey } from "@/server/ksei/logged-runs"
 
 import {
   deepBackfillKsei,
   kseiArchivePage,
+  kseiRun,
   parseKseiNow,
   runKseiNow,
 } from "./ksei.ts"
 
 const services = Layer.mergeAll(
   Auth.layer,
+  archiveDbD1,
   holdingsDbD1,
   kseiBucketR2,
   kseiWorkflowBinding,
@@ -31,6 +35,15 @@ export const kseiArchiveFn = createServerFn({ method: "GET" }).handler(() =>
     kseiArchivePage(getRequest().headers).pipe(Effect.provide(services))
   )
 )
+
+// A run of the day log, when an admin opens it.
+export const kseiRunFn = createServerFn({ method: "GET" })
+  .validator(Schema.decodeUnknownSync(KseiLoggedRunKey))
+  .handler(({ data }) =>
+    runServerEffect(
+      kseiRun(getRequest().headers, data).pipe(Effect.provide(services))
+    )
+  )
 
 export const runKseiNowFn = createServerFn({ method: "POST" }).handler(() =>
   runServerEffect(

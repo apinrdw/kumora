@@ -1,6 +1,6 @@
 // The sector table served as one map from stock code to sector (spec
 // apinrdw/kumora#427, "Sectors"), at SectorsPath on the Worker entry
-// (../market-live/entry.ts). Market Bubbles joins it to its live codes; a
+// (../market-live/entry.ts). Market Ocean Bubbles joins it to its live codes; a
 // code it leaves out is Unclassified.
 import { Sector, StockCode, type SectorMap } from "@workspace/relay"
 import { Effect, Schema } from "effect"

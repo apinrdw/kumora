@@ -5,11 +5,16 @@ import { vi } from "vitest"
 import { timesWib } from "@/server/archive/schedule"
 import { RECONCILE_CRON } from "@/server/broker-totals/schedule"
 import {
+  DISCLOSURE_CRON,
+  nextDisclosureRun,
+} from "@/server/disclosures/schedule"
+import {
   KSEI_CRON,
   KSEI_PARSE_CRON,
   nextKseiParseRun,
   nextKseiRun,
 } from "@/server/ksei/schedule"
+import { PROFILE_SNAPSHOT_CRON } from "@/server/profile-snapshots/schedule"
 import { SECTOR_CRON } from "@/server/sectors/schedule"
 import { SPECIAL_BOARD_CRON } from "@/server/special-board/schedule"
 import { LOGO_CRON } from "@/server/logos/schedule"
@@ -45,6 +50,14 @@ const runLogoCron = vi.fn<() => Promise<void>>(() =>
   Effect.runPromise(Effect.void)
 )
 vi.mock("@/server/logos/cron", () => ({ runLogoCron }))
+const runDisclosureCron = vi.fn<(scheduledTime: number) => Promise<void>>(() =>
+  Effect.runPromise(Effect.void)
+)
+vi.mock("@/server/disclosures/cron", () => ({ runDisclosureCron }))
+const runProfileSnapshotCron = vi.fn<(scheduledTime: number) => Promise<void>>(
+  () => Effect.runPromise(Effect.void)
+)
+vi.mock("@/server/profile-snapshots/cron", () => ({ runProfileSnapshotCron }))
 const runReconcileCron = vi.fn<() => Promise<void>>(() =>
   Effect.runPromise(Effect.void)
 )
@@ -53,7 +66,7 @@ vi.mock("@/server/shareholding/cron", () => ({ runArchiveCron, runParseCron }))
 vi.mock("@/server/broker-totals/cron", () => ({ runReconcileCron }))
 
 const { runCron } = await import("@/server/crons")
-const { stageCrons } = await import("@/server/stage-crons")
+const { runsSourceCrons, stageCrons } = await import("@/server/stage-crons")
 
 const scheduledTime = Date.parse("2026-11-14T03:00:00Z")
 
@@ -139,9 +152,12 @@ describe("a cron firing", () => {
   )
 
   it.effect(
-    "sets the reconcile cron on every stage, the archive, parse, sector, logo and board crons on Production only",
+    "sets the reconcile cron on every stage, the archive, parse, sector, logo, board, disclosure and profile snapshot crons on Production only",
     () =>
       Effect.gen(function* () {
+        assert.isTrue(yield* runsSourceCrons("production"))
+        for (const kind of ["staging", "preview", "dev", "test"] as const)
+          assert.isFalse(yield* runsSourceCrons(kind))
         assert.deepStrictEqual(stageCrons(false), [RECONCILE_CRON])
         assert.sameMembers(stageCrons(true), [
           RECONCILE_CRON,
@@ -152,6 +168,8 @@ describe("a cron firing", () => {
           SECTOR_CRON,
           LOGO_CRON,
           SPECIAL_BOARD_CRON,
+          DISCLOSURE_CRON,
+          PROFILE_SNAPSHOT_CRON,
         ])
       })
   )
@@ -209,6 +227,58 @@ describe("a cron firing", () => {
         assert.strictEqual(runSectorCron.mock.calls.length, 0)
         assert.strictEqual(runArchiveCron.mock.calls.length, 0)
         assert.strictEqual(yield* timesWib(SPECIAL_BOARD_CRON), "23:00 WIB")
+      })
+  )
+
+  it.effect(
+    "starts a disclosure run, and no other, on the disclosure cron",
+    () =>
+      Effect.gen(function* () {
+        yield* Effect.promise(() => runCron(DISCLOSURE_CRON, scheduledTime))
+
+        assert.deepStrictEqual(runDisclosureCron.mock.calls, [[scheduledTime]])
+        assert.strictEqual(runArchiveCron.mock.calls.length, 0)
+        assert.strictEqual(runSpecialBoardCron.mock.calls.length, 0)
+      })
+  )
+
+  it.effect(
+    "starts a profile snapshot run, and no other, on its weekly cron, off the disclosure cron's quarters",
+    () =>
+      Effect.gen(function* () {
+        yield* Effect.promise(() =>
+          runCron(PROFILE_SNAPSHOT_CRON, scheduledTime)
+        )
+
+        assert.deepStrictEqual(runProfileSnapshotCron.mock.calls, [
+          [scheduledTime],
+        ])
+        assert.strictEqual(runArchiveCron.mock.calls.length, 0)
+        assert.strictEqual(runSectorCron.mock.calls.length, 0)
+        assert.strictEqual(runDisclosureCron.mock.calls.length, 0)
+        assert.strictEqual(PROFILE_SNAPSHOT_CRON, "5 18 * * 6")
+        // No other daily or weekly cron fires in its hour.
+        for (const cron of stageCrons(true))
+          if (cron !== PROFILE_SNAPSHOT_CRON)
+            assert.notInclude((cron.split(" ")[1] ?? "").split(","), "18")
+      })
+  )
+
+  it.effect(
+    "fires the disclosure cron every 15 minutes, apart from every other cron",
+    () =>
+      Effect.gen(function* () {
+        for (const [now, next] of [
+          ["2026-11-26T03:00:00Z", "2026-11-26T03:15:00.000Z"],
+          ["2026-11-26T03:14:59Z", "2026-11-26T03:15:00.000Z"],
+          ["2026-11-26T23:50:00Z", "2026-11-27T00:00:00.000Z"],
+        ] as const)
+          assert.strictEqual(
+            (yield* nextDisclosureRun(new Date(now))).toISOString(),
+            next
+          )
+        const crons = stageCrons(true)
+        assert.strictEqual(new Set(crons).size, crons.length)
       })
   )
 })

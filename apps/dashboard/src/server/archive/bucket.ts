@@ -1,7 +1,7 @@
 // An archive's R2 bucket, as its runs and its admin page use it. Each archive
 // has its own bucket, which it provides as this service: bucket-r2.ts adapts
 // an R2 binding; tests provide an in-memory one.
-import { Context, Effect, Schema } from "effect"
+import { Context, Effect, Schema, Stream } from "effect"
 
 export class BucketError extends Schema.TaggedError<BucketError>()(
   "BucketError",
@@ -48,8 +48,6 @@ export interface ListOptions {
 // An object as `get` reads it.
 interface StoredObject {
   readonly body: string
-  // What `putIfUnchanged` compares.
-  readonly etag: string
   readonly uploaded: Date
 }
 
@@ -68,6 +66,10 @@ export class ArchiveBucket extends Context.Service<
       options?: ListOptions
     ) => Effect.Effect<ReadonlyArray<ListedObject>, BucketError>
     readonly exists: (key: string) => Effect.Effect<boolean, BucketError>
+    // The bytes of the object at `key`; undefined when there is none.
+    readonly size: (
+      key: string
+    ) => Effect.Effect<number | undefined, BucketError>
     // Undefined when there is no object at `key`.
     readonly get: (
       key: string
@@ -82,14 +84,71 @@ export class ArchiveBucket extends Context.Service<
       body: Uint8Array | string,
       options: PutOptions
     ) => Effect.Effect<void, BucketError>
-    // Writes only while the object's ETag is still `etag`, or, with `etag`
-    // undefined, while there is no object; in one step, so of two writers
-    // that read the same ETag, one writes. Whether it wrote.
-    readonly putIfUnchanged: (
+    // Writes `body` as it streams in, holding PUT_PART_BYTES of it at most,
+    // whatever its size, unless `key` holds an object, which it never
+    // replaces: the bucket checks and writes in one step, so of any writers
+    // of one key the first's object stays. Answers the bytes of the object
+    // `key` then holds: `body`'s, or those of the object that was there. A
+    // body that fails, or a write that does, writes nothing at `key`.
+    // Decision: a stored disclosure version or attachment is never fetched again
+    // (apps/dashboard/docs/adr/0137-a-stored-disclosure-is-never-fetched-again.md)
+    readonly putStreamIfAbsent: <E>(
       key: string,
-      body: string,
-      options: PutOptions,
-      etag: string | undefined
-    ) => Effect.Effect<boolean, BucketError>
+      body: Stream.Stream<Uint8Array, E>,
+      options: PutOptions
+    ) => Effect.Effect<number, BucketError | E>
   }
 >()("dashboard/archive/ArchiveBucket") {}
+
+// The bytes of a body putStreamIfAbsent holds at once: a body up to this
+// size is one put; a longer one a multipart upload of parts this size, the
+// last shorter. R2 takes parts of 5 MiB to 5 GiB, all but the last the same
+// size, and one put of up to 5 GiB, which is the longest body
+// putStreamIfAbsent writes (STAGING_PREFIX).
+export const PUT_PART_BYTES = 8 * 1024 * 1024
+
+// Where putStreamIfAbsent keeps a body over one part until one put copies
+// it to its key, at `staging/<a random id>`. R2 checks that a key is empty
+// only in a put, never when it completes a multipart upload, and a put takes
+// a body as it streams in only at a known length, which an object the bucket
+// holds has. The staged object is deleted once copied or refused; a Worker
+// cut off in between leaves it, and nothing reads it.
+// Decision: a stored disclosure version or attachment is never fetched again
+// (apps/dashboard/docs/adr/0137-a-stored-disclosure-is-never-fetched-again.md)
+export const STAGING_PREFIX = "staging/"
+
+// Fills parts of `partBytes` from `body` as it streams in, and hands each
+// full one but the last to `part`, numbered from 1, before reading on.
+// Answers the last part, at most `partBytes` and empty only for an empty
+// body, and the body's size.
+export const forEachPart = Effect.fnUntraced(function* <E, E2, R>(
+  body: Stream.Stream<Uint8Array, E>,
+  partBytes: number,
+  part: (bytes: Uint8Array, partNumber: number) => Effect.Effect<void, E2, R>
+) {
+  let buffer = new Uint8Array(partBytes)
+  let filled = 0
+  let parts = 0
+  let size = 0
+  yield* Stream.runForEach(
+    body,
+    Effect.fnUntraced(function* (chunk) {
+      size += chunk.length
+      for (let offset = 0; offset < chunk.length;) {
+        // A full part is handed on only once more follows it, so a body of
+        // exactly one part is still one put.
+        if (filled === partBytes) {
+          parts += 1
+          yield* part(buffer, parts)
+          buffer = new Uint8Array(partBytes)
+          filled = 0
+        }
+        const take = Math.min(partBytes - filled, chunk.length - offset)
+        buffer.set(chunk.subarray(offset, offset + take), filled)
+        filled += take
+        offset += take
+      }
+    })
+  )
+  return { rest: buffer.subarray(0, filled), size }
+})

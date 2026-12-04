@@ -157,7 +157,7 @@ const sessionEndWrite = (sql: Sql, time: string) =>
     return new Response("written")
   })
 
-// Market Bubbles' answer, which today's sealed object builds after it
+// Market Ocean Bubbles' answer, which today's sealed object builds after it
 // restores the live day.
 const bubblesGet = (day: TradingDay) => day.recorded({ _tag: "Bubbles" })
 
@@ -283,7 +283,7 @@ const heatmapGet = (day: TradingDay) =>
 
 export const operations = {
   "status pass": { measure: statusPass },
-  // Today's object in the evening, woken for one of Market Live's broker
+  // Today's object in the evening, woken for one of Market Live Waves' broker
   // codes rechecks.
   "status pass on its own evening, freshly started": {
     at: "2026-11-09T19:00:00+07:00",

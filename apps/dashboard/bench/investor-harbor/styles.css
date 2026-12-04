@@ -1,0 +1,4 @@
+/* The app's, with the classes of its own source: Tailwind looks for them under
+   the build's root, which is this directory. */
+@import "../../src/styles.css";
+@source "../../src";

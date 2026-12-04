@@ -1,6 +1,6 @@
 // The Broker inventory chart's side panels (apinrdw/kumora#421, "Amended
 // 2026-11-16"): the hovered or pinned day's figures, and the drag
-// selection's. Each date opens that recorded day in Market Live.
+// selection's. Each date opens that recorded day in Market Live Waves.
 import type { BrokerCode, StockCode, WibDate } from "@workspace/relay"
 import { Link } from "@tanstack/react-router"
 import { cn } from "@workspace/ui/lib/utils"
@@ -8,6 +8,7 @@ import { Effect } from "effect"
 import type { ReactNode } from "react"
 
 import { KButton } from "@/components/k/button"
+import { Delta } from "@/components/k/delta"
 import { kFocus } from "@/components/k/styles"
 import { averageCell, netCell } from "@/components/stocks/broker-summary"
 import type {
@@ -15,7 +16,7 @@ import type {
   Measure,
   SelectionSummary,
 } from "@/lib/broker-inventory"
-import { count, dayLabel, pct, plain, price } from "@/lib/format"
+import { count, dayLabel, plain, price } from "@/lib/format"
 
 const tableClass =
   "w-full text-[12px] whitespace-nowrap [&_td]:py-0.5 [&_td]:pl-2 [&_td]:text-right [&_th]:py-0.5 [&_th]:pl-2 [&_th]:text-right [&_th]:font-medium [&_th]:text-muted-foreground [&_th:first-child]:pl-0 [&_th:first-child]:text-left"
@@ -23,16 +24,16 @@ const tableClass =
 const tone = (net: number) =>
   Effect.sync(() => cn(net > 0 && "text-up", net < 0 && "text-down"))
 
-// A day, as a link to its recorded day in Market Live.
+// A day, as a link to its recorded day in Market Live Waves.
 function DayLink({ code, day }: { code: StockCode; day: WibDate }) {
   const label = Effect.runSync(dayLabel(day))
   return (
     <Link
       to="/market-live"
       search={{ code, day }}
-      aria-label={`Open ${label} in Market Live`}
-      title="Open in Market Live"
-      className={cn("font-semibold underline-offset-2 hover:underline", kFocus)}
+      aria-label={`Open ${label} in Market Live Waves`}
+      title="Open in Market Live Waves"
+      className={cn("font-semibold", kFocus)}
     >
       {label}
     </Link>
@@ -171,13 +172,7 @@ export function SelectionPanel({
       </p>
       <p className="text-[12px] text-muted-foreground">
         {Effect.runSync(count(selection.days, "day", "days"))} · price{" "}
-        <span
-          className={cn("num", Effect.runSync(tone(selection.change ?? 0)))}
-        >
-          {selection.change === undefined
-            ? "–"
-            : Effect.runSync(pct(selection.change))}
-        </span>
+        <Delta value={selection.change} empty="–" />
       </p>
       <table aria-label="Selection figures" className={tableClass}>
         <Head columns={["Broker", "Net", "Avg buy", "Avg sell", "Freq"]} />

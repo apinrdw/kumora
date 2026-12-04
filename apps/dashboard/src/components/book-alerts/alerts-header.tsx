@@ -17,7 +17,7 @@ import { useState } from "react"
 
 import { KButton, KIconButton } from "@/components/k/button"
 import { KInput } from "@/components/k/input"
-import { Pressed } from "@/components/market-bubbles/pressed"
+import { KSegmentedControl } from "@/components/k/segmented-control"
 import {
   ALERT_KIND_NAMES,
   alertLink,
@@ -153,7 +153,12 @@ function NewRule() {
           )
         })}
       </div>
-      <Pressed label="Scope" options={SCOPES} value={scope} onPick={setScope} />
+      <KSegmentedControl
+        label="Scope"
+        options={SCOPES}
+        value={scope}
+        onPick={setScope}
+      />
       {scope === "codes" && (
         <KInput
           label="Codes"
@@ -162,7 +167,7 @@ function NewRule() {
           onChange={(event) => setCodesText(event.target.value)}
         />
       )}
-      <Pressed
+      <KSegmentedControl
         label="Minimum value"
         options={MIN_VALUE_OPTIONS}
         value={minValue}
@@ -200,9 +205,9 @@ export function AlertRules() {
           <SheetHeader className="pb-0">
             <SheetTitle>Alert rules</SheetTitle>
             <SheetDescription>
-              Alerts fire while the order book radar or Market Live is open,
-              live only. The same code and kind alert at most once in 2 minutes,
-              and at most 6 a minute.
+              Alerts fire while the Order Book Sonar or Market Live Waves is
+              open, live only. The same code and kind alert at most once in 2
+              minutes, and at most 6 a minute.
             </SheetDescription>
           </SheetHeader>
           <div className="flex flex-col gap-3 px-4 pb-4">

@@ -1,7 +1,7 @@
 // Book readings (spec apinrdw/kumora#517, "Book readings"): what the order
 // book radar measures from one stock code's order book. The trading-day
 // Durable Object reads every changed book on each delta tick in Sessions 1
-// and 2; the Market Live page reads a recorded day's stored frame at the
+// and 2; the Market Live Waves page reads a recorded day's stored frame at the
 // cursor with the same functions.
 import { Effect, Schema, SchemaGetter } from "effect"
 

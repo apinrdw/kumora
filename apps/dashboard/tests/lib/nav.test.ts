@@ -9,7 +9,7 @@ const NAV: ReadonlyArray<NavGroup> = [
     label: "Market",
     items: [
       {
-        label: "Market Live",
+        label: "Market Live Waves",
         shortLabel: "Live",
         icon: IconChartCandle,
         link: { to: "/" },
@@ -38,7 +38,7 @@ describe("visibleNav", () => {
   it.effect("keeps the items of features the account may view", () =>
     Effect.gen(function* () {
       expect(labels(yield* visibleNav(NAV, ["market-live", "admin"]))).toEqual([
-        ["Market", ["Market Live"]],
+        ["Market", ["Market Live Waves"]],
         ["Admin", ["Accounts"]],
       ])
     })
@@ -48,7 +48,7 @@ describe("visibleNav", () => {
     Effect.gen(function* () {
       expect(
         labels(yield* visibleNav(NAV, ["market-live", "account"]))
-      ).toEqual([["Market", ["Market Live"]]])
+      ).toEqual([["Market", ["Market Live Waves"]]])
     })
   )
 })

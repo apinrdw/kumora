@@ -1,8 +1,9 @@
-# Release tags (scripts/release-tag.mts). Pushing a Candidate tag,
-# v<version>-<YYYYMMDD>-<N>, marks a staging commit tried on Staging.
-# Publishing a GitHub Release on a Production tag, v<version>-<YYYYMMDD>,
-# fast-forwards main to its Candidate's commit, and Workers Builds deploys
-# main to Production.
+# Release tags (scripts/release-tag.mts). The owner pushes a Release tag,
+# v<version>-<YYYYMMDD>, on a staging commit whose Release version it names and
+# which passed CI and merges that version's bump; this run waits for that CI
+# and deletes a tag it refuses.
+# Publishing a GitHub Release on that tag fast-forwards main to its commit, and
+# Workers Builds deploys main to Production.
 name: Release
 
 on:
@@ -11,19 +12,27 @@ on:
   release:
     types: [published]
 
+# A tag's push and its Release run one after the other. Other tags have groups
+# of their own: GitHub keeps one run pending per group, so a tag pushed while
+# another waits for CI would cancel a queued Release. The judge fetches main
+# again after its wait, so it sees another tag's Release.
+# Decision: each tag's Release runs have a concurrency group of their own
+# (docs/adr/0020-a-release-tag-names-the-release-version-on-a-staging-commit.md)
 concurrency:
-  group: release
+  group: release-${{ github.event.release.tag_name || github.ref_name }}
 
 permissions:
+  actions: read # the tagged commit's CI run
   contents: write
   statuses: write
 
 jobs:
   release:
-    # A pre-release is a note on a Candidate, never a release.
+    # A draft or a pre-release releases nothing.
     if: github.event_name == 'push' || !github.event.release.prerelease
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Waits up to 25 minutes for the commit's CI (scripts/release-ci.mts).
+    timeout-minutes: 35
     env:
       TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || github.ref_name }}
       GH_TOKEN: ${{ github.token }}
@@ -31,60 +40,52 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v5
+      # Decision: vp is the CLI; pnpm resolves underneath; turbo still runs the tasks
+      # (docs/adr/0021-vp-is-the-cli-pnpm-resolves-underneath-turbo-still-runs-the-tasks.md)
+      - uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
         with:
+          version: 1.8.0
           node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - id: tag
-        run: node scripts/judge-release-tag.mts "$TAG" >> "$GITHUB_OUTPUT"
-      - env:
-          KIND: ${{ steps.tag.outputs.kind }}
-        run: |
-          case "$GITHUB_EVENT_NAME:$KIND" in
-            push:candidate | release:production) ;;
-            release:candidate)
-              echo "::error::A Release is published on a Production tag, v<version>-<YYYYMMDD>; $TAG is a Candidate."
-              exit 1
-              ;;
-            # Decision: publishing a Release fast-forwards main; no PR reaches Production
-            # (docs/adr/0007-production-is-reached-by-a-release-that-fast-forwards-main.md)
-            push:production)
-              published="$(gh release view "$TAG" --json isDraft,isPrerelease --jq '(.isDraft or .isPrerelease) | not' 2>/dev/null || true)"
-              if [ "$published" != "true" ]; then
-                echo "::error::Publish a GitHub Release for $TAG instead of pushing the tag alone."
-                exit 1
-              fi
-              ;;
-          esac
+          cache: true
+          run-install: false
+      - run: vp install --frozen-lockfile
+      # Decision: a Release tag names the Release version on a staging commit
+      # (docs/adr/0020-a-release-tag-names-the-release-version-on-a-staging-commit.md)
+      - run: node scripts/judge-release-tag.mts "$TAG" "$GITHUB_EVENT_NAME" "$GITHUB_ENV"
+      - run: |
           sha="$(git rev-parse "$TAG^{commit}")"
           if ! git merge-base --is-ancestor "$sha" origin/staging; then
             echo "::error::$TAG ($sha) is not on staging."
+            echo REFUSED=true >> "$GITHUB_ENV"
             exit 1
           fi
+      # Decision: publishing a Release fast-forwards main; no PR reaches Production
+      # (docs/adr/0007-production-is-reached-by-a-release-that-fast-forwards-main.md)
       - if: github.event_name == 'release'
         run: |
           sha="$(git rev-parse "$TAG^{commit}")"
           if ! git merge-base --is-ancestor origin/main "$sha"; then
-            echo "::error::main has commits $TAG lacks. Merge the open Sync PR into staging, then tag a new Candidate."
+            echo "::error::main has commits $TAG lacks. Merge the open Sync PR into staging, bump the Release version, then push a new Release tag."
+            echo REFUSED=true >> "$GITHUB_ENV"
             exit 1
           fi
-          # The release branches' ruleset requires e2e-evidence on main's new
-          # head, and every commit this moves passed it on its own PR.
+          # The release branches' ruleset requires five checks. CI's three ran on
+          # this commit, e2e on its PR head, whose files are the same
+          # (judgeBumpMerge), and e2e-evidence is a status no run sets here: every
+          # commit this moves passed it on its own PR.
           gh api "repos/$GITHUB_REPOSITORY/statuses/$sha" \
             -f state=success -f context=e2e-evidence \
             -f description="released as $TAG; its PRs passed this gate"
           git push origin "$sha:refs/heads/main"
-      # Decision: N counts every Candidate ever tagged; refused tags are deleted
-      # (docs/adr/0008-candidate-numbers-count-every-candidate-ever-tagged.md)
-      - if: failure()
-        env:
-          KIND: ${{ steps.tag.outputs.kind }}
+      # A refused push deletes its tag. A refused Release deletes the Release
+      # and keeps its tag, which deploys nothing. REFUSED comes from the steps
+      # above and markRefusal in scripts/release-ci.mts.
+      # Decision: a Release run that broke before its verdict deletes nothing
+      # (docs/adr/0020-a-release-tag-names-the-release-version-on-a-staging-commit.md)
+      - if: failure() && env.REFUSED == 'true'
         run: |
           if [ "$GITHUB_EVENT_NAME" = release ]; then
             gh release delete "$TAG" --yes
-          fi
-          if [ "$KIND" != candidate ] || [ "$GITHUB_EVENT_NAME" = push ]; then
+          else
             git push origin ":refs/tags/$TAG"
           fi

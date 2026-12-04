@@ -7,18 +7,23 @@ import type { AnyRouteMatch } from "@tanstack/react-router"
 import type { Crumb } from "@/lib/crumbs"
 import type { Viewer } from "@/server/auth/gate"
 
+import { CommandPalette } from "./command-palette"
 import { StockSearch } from "./stock-search"
 import { UserMenu } from "./user-menu"
 
+/** Its height, by which a page that fills the screen stops short of it. */
+export const HEADER_HEIGHT = "3.5rem"
+
 export function AppHeader({ viewer }: { viewer: Viewer }) {
   return (
-    <header className="bg-canvas/82 sticky top-(--banner-h,0px) z-20 flex h-14 items-center gap-3 border-b border-border px-4 backdrop-blur-[16px]">
+    <header className="bg-canvas/82 sticky top-(--banner-h,0px) z-20 flex h-(--header-h) items-center gap-3 border-b border-border px-4 backdrop-blur-[16px]">
       <a href="/" className="shrink-0 md:hidden">
         <img src="/kumora-mark.png" alt="KUMORA AI" className="size-7" />
       </a>
       <Breadcrumbs />
       <span className="flex-1" />
       <StockSearch />
+      <CommandPalette viewer={viewer} />
       <WibClock />
       {/* The sidebar holds the menu from 768px up. */}
       <span className="md:hidden">

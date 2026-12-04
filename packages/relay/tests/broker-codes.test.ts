@@ -305,7 +305,7 @@ describe("a broker codes status", () => {
       missingCount: 20,
       sources: { ajaib: 0, stockbit: 0 },
       crossCheck: { state: "none" },
-      orderNumbers: { ajaib: 0, stockbit: 0, differences: 0 },
+      orderNumbers: { ajaib: 0, stockbit: 0, differences: 0, corrected: 0 },
     },
     {
       version: BrokerCodesProtocolVersion,
@@ -316,7 +316,12 @@ describe("a broker codes status", () => {
       missingCount: 3,
       sources: { ajaib: 1_500_487, stockbit: 0 },
       crossCheck: { state: "pending", walkedTo: number("0") },
-      orderNumbers: { ajaib: 1_500_000, stockbit: 0, differences: 0 },
+      orderNumbers: {
+        ajaib: 1_500_000,
+        stockbit: 0,
+        differences: 0,
+        corrected: 0,
+      },
     },
     {
       version: BrokerCodesProtocolVersion,
@@ -327,7 +332,12 @@ describe("a broker codes status", () => {
       missingCount: 0,
       sources: { ajaib: 1_500_487, stockbit: 3 },
       crossCheck: { state: "compared", covered: 1_500_487, differences: 4 },
-      orderNumbers: { ajaib: 1_499_000, stockbit: 1_490, differences: 2 },
+      orderNumbers: {
+        ajaib: 1_499_000,
+        stockbit: 1_490,
+        differences: 2,
+        corrected: 0,
+      },
     },
   ]
   for (const status of statuses)
@@ -339,6 +349,19 @@ describe("a broker codes status", () => {
           assert.deepStrictEqual(yield* decodeBrokerCodesStatus(wire), status)
         })
     )
+
+  it.effect("from before corrections reads as having none", () =>
+    Effect.gen(function* () {
+      const { corrected, ...orderNumbers } = statuses[2]!.orderNumbers
+      assert.strictEqual(corrected, 0)
+      assert.deepStrictEqual(
+        yield* decodeBrokerCodesStatus(
+          JSON.stringify({ ...statuses[2], orderNumbers })
+        ),
+        statuses[2]
+      )
+    })
+  )
 
   it.effect(`lists at most ${MISSING_RANGES} ranges`, () =>
     Effect.gen(function* () {

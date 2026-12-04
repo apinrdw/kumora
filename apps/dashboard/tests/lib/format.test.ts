@@ -7,14 +7,18 @@ import {
   asOf,
   tapeTime,
   billionShort,
+  changeText,
   compact,
   compactIdr,
   dateTime,
+  datedTime,
   dayLabel,
   direction,
+  directionTone,
   idr,
   pct,
   plain,
+  rupiah,
   shares,
   signed,
 } from "@/lib/format"
@@ -51,6 +55,27 @@ describe("en-US number formatting", () => {
     })
   )
 
+  it.effect(
+    "changeText puts a triangle before a change's size, and none on zero",
+    () =>
+      Effect.gen(function* () {
+        expect(yield* changeText(1.35)).toBe("▲ 1.35%")
+        expect(yield* changeText(-1.35)).toBe("▼ 1.35%")
+        expect(yield* changeText(0)).toBe("0.00%")
+        expect(
+          yield* changeText(-2, (n) => Effect.succeed(`${Math.abs(n)} lots`))
+        ).toBe("▼ 2 lots")
+      })
+  )
+
+  it.effect("directionTone mutes zero rather than counting it as up", () =>
+    Effect.gen(function* () {
+      expect(yield* directionTone(3)).toBe("text-up")
+      expect(yield* directionTone(-3)).toBe("text-down")
+      expect(yield* directionTone(0)).toBe("text-muted-foreground")
+    })
+  )
+
   it.effect("direction classifies the sign", () =>
     Effect.gen(function* () {
       expect(yield* direction(3)).toBe("up")
@@ -84,6 +109,13 @@ describe("K, M and B suffixes", () => {
       expect(yield* compactIdr(4.2e6)).toBe("+Rp4.2 M")
       expect(yield* compactIdr(950)).toBe("+Rp950")
       expect(yield* compactIdr(0)).toBe("Rp0")
+    })
+  )
+
+  it.effect("rupiah is unsigned", () =>
+    Effect.gen(function* () {
+      expect(yield* rupiah(1.23e9)).toBe("Rp1.23 B")
+      expect(yield* rupiah(0)).toBe("Rp0")
     })
   )
 
@@ -133,6 +165,14 @@ describe("WIB timestamps", () => {
     Effect.gen(function* () {
       expect(yield* dayLabel(WibDate.make("2026-11-06"))).toBe("Fri, Nov 6")
       expect(yield* dayLabel(WibDate.make("2027-01-04"))).toBe("Mon, Jan 4")
+    })
+  )
+
+  it.effect("datedTime includes the year", () =>
+    Effect.gen(function* () {
+      expect(yield* datedTime("2026-12-31T17:30:00Z")).toBe(
+        "Jan 01, 2027, 00:30 WIB"
+      )
     })
   )
 

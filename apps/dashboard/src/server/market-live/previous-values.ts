@@ -1,5 +1,5 @@
 // Each stock code's regular-board value on the previous trading day (spec
-// apinrdw/kumora#517, "Data"), for the order book radar's value floor: the
+// apinrdw/kumora#517, "Data"), for the Order Book Sonar's value floor: the
 // previous sealed day's object answers it (`dayValuesAnswer`), and today's
 // asks it once a day and keeps it (`makePreviousValues`).
 import { StockCode, WibDate, isTradingDay } from "@workspace/relay"

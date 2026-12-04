@@ -115,7 +115,7 @@ const holding = (options: {
     options.missingCount ??
     options.missing.reduce((sum, [from, to]) => sum + to - from + 1, 0),
   sources: { ajaib: options.held, stockbit: 0 },
-  orderNumbers: { ajaib: 0, stockbit: 0, differences: 0 },
+  orderNumbers: { ajaib: 0, stockbit: 0, differences: 0, corrected: 0 },
   crossCheck: { state: "none" },
 })
 const COMPLETE = holding({ n: 5, missing: [], held: 5 })
@@ -231,6 +231,7 @@ const ordersDashboard = () => {
                 (site) => site === "Stockbit"
               ).length,
               differences: 0,
+              corrected: 0,
             },
           })
         ),
@@ -621,6 +622,68 @@ describe("the extra target", () => {
         assert.deepStrictEqual(result, { _tag: "walked" })
         assert.lengthOf(production.held(), 5)
         assert.deepStrictEqual(extra.held(), production.held())
+        assert.deepStrictEqual(walks.walks, { ajaib: 0, stockbit: 1 })
+      })
+  )
+
+  // Both keep Stockbit's on trades 4 and 5, but only Production got Ajaib's,
+  // which differed there.
+  it.effect(
+    "gets the Done Details order numbers its lane dropped of trades Production corrected",
+    () =>
+      Effect.gen(function* () {
+        const walks = orderWalks([4, 5], [])
+        const counts = { ajaib: 3, stockbit: 2 }
+        const target = yield* harness({
+          production: fakeDashboard({
+            status: {
+              ...COMPLETE,
+              orderNumbers: { ...counts, differences: 2, corrected: 2 },
+            },
+          }),
+          extra: fakeDashboard({
+            status: {
+              ...COMPLETE,
+              orderNumbers: { ...counts, differences: 0, corrected: 0 },
+            },
+          }),
+        })
+        yield* target.extra.ordersCatchUp(walks).walk(DAY)
+        assert.deepStrictEqual(walks.walks, { ajaib: 1, stockbit: 0 })
+      })
+  )
+
+  // Its lane dropped Stockbit's copy of trades 4 and 5, so it keeps Ajaib's.
+  it.effect(
+    "gets the Stockbit order numbers its lane dropped of trades Production corrected",
+    () =>
+      Effect.gen(function* () {
+        const walks = orderWalks([], [])
+        const target = yield* harness({
+          production: fakeDashboard({
+            status: {
+              ...COMPLETE,
+              orderNumbers: {
+                ajaib: 3,
+                stockbit: 2,
+                differences: 2,
+                corrected: 2,
+              },
+            },
+          }),
+          extra: fakeDashboard({
+            status: {
+              ...COMPLETE,
+              orderNumbers: {
+                ajaib: 5,
+                stockbit: 0,
+                differences: 0,
+                corrected: 0,
+              },
+            },
+          }),
+        })
+        yield* target.extra.ordersCatchUp(walks).walk(DAY)
         assert.deepStrictEqual(walks.walks, { ajaib: 0, stockbit: 1 })
       })
   )

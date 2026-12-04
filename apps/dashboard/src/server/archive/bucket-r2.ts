@@ -7,8 +7,11 @@ import {
   ArchiveBucket,
   BucketError,
   checkListed,
+  forEachPart,
   type ListedObject,
   type ListOptions,
+  PUT_PART_BYTES,
+  STAGING_PREFIX,
 } from "./bucket.ts"
 
 // The binding's members this layer uses. The admin pages' server functions
@@ -31,23 +34,47 @@ interface R2Binding {
     readonly truncated: boolean
     readonly cursor?: string
   }>
-  readonly head: (key: string) => Promise<unknown>
+  readonly head: (key: string) => Promise<{ readonly size: number } | null>
   readonly get: (key: string) => Promise<{
     readonly httpEtag: string
     readonly uploaded: Date
+    // The object's bytes as they stream out, at a length R2 knows.
+    readonly body: ReadableStream
     readonly text: () => Promise<string>
     readonly arrayBuffer: () => Promise<ArrayBuffer>
   } | null>
   // Null when `onlyIf` doesn't hold.
   readonly put: (
     key: string,
-    body: Uint8Array | string,
+    body: Uint8Array | string | ReadableStream,
     options: {
       readonly httpMetadata: { readonly contentType: string }
       readonly customMetadata: Record<string, string>
       readonly onlyIf?: Headers
     }
   ) => Promise<unknown>
+  readonly delete: (key: string) => Promise<void>
+  readonly createMultipartUpload: (
+    key: string,
+    options: {
+      readonly httpMetadata: { readonly contentType: string }
+      readonly customMetadata: Record<string, string>
+    }
+  ) => Promise<R2Upload>
+}
+
+interface R2UploadedPart {
+  readonly partNumber: number
+  readonly etag: string
+}
+
+interface R2Upload {
+  readonly uploadPart: (
+    partNumber: number,
+    value: Uint8Array
+  ) => Promise<R2UploadedPart>
+  readonly complete: (parts: Array<R2UploadedPart>) => Promise<unknown>
+  readonly abort: () => Promise<void>
 }
 
 // The archive bucket over the R2 binding `binding` picks from the Worker's
@@ -107,17 +134,59 @@ export const r2ArchiveBucket = (binding: (env: WorkerEnvShape) => R2Binding) =>
               : attempt("get", key, () => read(object))
           )
         )
+      // Writes `body` at `key` only while it holds no object: R2 checks
+      // and writes in one step, and answers null when it holds one.
+      // Decision: a stored disclosure version or attachment is never fetched again
+      // (apps/dashboard/docs/adr/0137-a-stored-disclosure-is-never-fetched-again.md)
+      const putIfAbsent = (
+        operation: string,
+        key: string,
+        body: Uint8Array | ReadableStream,
+        metadata: {
+          readonly httpMetadata: { readonly contentType: string }
+          readonly customMetadata: Record<string, string>
+        }
+      ) =>
+        attempt(operation, key, () =>
+          bucket.put(key, body, {
+            ...metadata,
+            onlyIf: new Headers({ "if-none-match": "*" }),
+          })
+        )
+      // The bytes of the object `key` holds after a putIfAbsent of `size`
+      // bytes answered `put`: the body's, or those of the object R2
+      // refused the put for.
+      const held = Effect.fnUntraced(function* (
+        key: string,
+        put: unknown,
+        size: number
+      ) {
+        if (put !== null) return size
+        const object = yield* attempt("head", key, () => bucket.head(key))
+        if (object === null)
+          return yield* new BucketError({
+            operation: "put",
+            key,
+            cause: new Error(
+              "R2 refused the put for an object it doesn't hold"
+            ),
+          })
+        return object.size
+      })
       return ArchiveBucket.of({
         list,
         exists: (key) =>
           attempt("head", key, () => bucket.head(key)).pipe(
             Effect.map((object) => object !== null)
           ),
+        size: (key) =>
+          attempt("head", key, () => bucket.head(key)).pipe(
+            Effect.map((object) => object?.size)
+          ),
         get: (key) =>
           readObject(key, (object) =>
             object.text().then((body) => ({
               body,
-              etag: object.httpEtag,
               uploaded: object.uploaded,
             }))
           ),
@@ -132,20 +201,88 @@ export const r2ArchiveBucket = (binding: (env: WorkerEnvShape) => R2Binding) =>
               customMetadata: customMetadata ?? {},
             })
           ).pipe(Effect.asVoid),
-        // R2 checks the condition and writes in one step, and answers null
-        // when it doesn't hold.
-        putIfUnchanged: (key, body, { contentType, customMetadata }, etag) =>
-          attempt("put", key, () =>
-            bucket.put(key, body, {
+        putStreamIfAbsent: (key, body, { contentType, customMetadata }) =>
+          Effect.suspend(() => {
+            const metadata = {
               httpMetadata: { contentType },
               customMetadata: customMetadata ?? {},
-              onlyIf: new Headers(
-                etag === undefined
-                  ? { "if-none-match": "*" }
-                  : { "if-match": etag }
-              ),
+            }
+            const staging = `${STAGING_PREFIX}${crypto.randomUUID()}`
+            // Started by the first full part; a body within one part is a
+            // put.
+            let upload: R2Upload | undefined
+            // Whether R2 answered that it completed the upload.
+            let completed = false
+            const uploaded: Array<R2UploadedPart> = []
+            const uploadPart = Effect.fnUntraced(function* (
+              bytes: Uint8Array,
+              partNumber: number
+            ) {
+              const started =
+                upload ??
+                (yield* attempt("createMultipartUpload", key, () =>
+                  bucket.createMultipartUpload(staging, metadata)
+                ))
+              upload = started
+              uploaded.push(
+                yield* attempt("uploadPart", key, () =>
+                  started.uploadPart(partNumber, bytes)
+                )
+              )
             })
-          ).pipe(Effect.map((object) => object !== null)),
+            // The staged parts as one object, then that object put at
+            // `key` only if it is empty.
+            const copy = Effect.fnUntraced(function* (started: R2Upload) {
+              yield* attempt("completeMultipartUpload", key, () =>
+                started.complete([...uploaded])
+              )
+              completed = true
+              const staged = yield* attempt("copy", key, () =>
+                bucket.get(staging)
+              )
+              if (staged === null)
+                return yield* new BucketError({
+                  operation: "copy",
+                  key,
+                  cause: new Error(`No staged object at ${staging}`),
+                })
+              return yield* putIfAbsent("copy", key, staged.body, metadata)
+            })
+            // Whatever came of the upload, no part of it is left behind: its
+            // object is deleted, and one R2 never answered it completed is
+            // aborted first. R2 may have written that one's object too,
+            // when completing it failed here or was cut off.
+            const discard = Effect.suspend(() => {
+              const started = upload
+              if (started === undefined) return Effect.void
+              const abort = completed
+                ? Effect.void
+                : attempt("abortMultipartUpload", key, () =>
+                    started.abort()
+                  ).pipe(Effect.ignore)
+              return abort.pipe(
+                Effect.andThen(
+                  attempt("delete", key, () => bucket.delete(staging))
+                ),
+                Effect.ignore
+              )
+            })
+            return Effect.gen(function* () {
+              const { rest, size } = yield* forEachPart(
+                body,
+                PUT_PART_BYTES,
+                uploadPart
+              )
+              if (upload === undefined)
+                return yield* held(
+                  key,
+                  yield* putIfAbsent("put", key, rest, metadata),
+                  size
+                )
+              if (rest.length > 0) yield* uploadPart(rest, uploaded.length + 1)
+              return yield* held(key, yield* copy(upload), size)
+            }).pipe(Effect.ensuring(discard))
+          }),
       })
     })
   )

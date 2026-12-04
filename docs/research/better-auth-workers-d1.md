@@ -18,6 +18,7 @@ Sources:
   - **(B) Alchemy's `@alchemy.run/better-auth` in a separate Effect-native auth Worker.** The dashboard forwards `/api/auth/*` to it over a service binding. This gives automatic deploy-time migrations and a managed secret.
 
   `Website.Vite` takes no Effect implementation, so it cannot host `@alchemy.run/better-auth` directly.
+
 - **Recommend (A).** It keeps one Worker per stage, keeps the session check in-process for route loaders, server functions and the Durable Object upgrade, and keeps the client's plugin type inference. The cost is generating migration SQL by script.
 - **TanStack Start.** Mount `auth.handler` in the splat server route `src/routes/api/auth/$.ts`. Read the session with `auth.api.getSession({ headers })`. Use one global request middleware in `src/start.ts`, or a `_protected` layout `beforeLoad` that calls a server function.
 - **Admin plugin.** It covers roles, ban/unban (ban also deletes sessions), revoke one session, revoke all sessions, and list users. The `member` role needs custom access control, because without it only `admin` and `user` are valid roles. A `databaseHooks.user.create.before` hook can set `role: "admin"` from a config email list. A `hooks.before` on `/admin/set-role` can refuse to demote listed admins.
@@ -39,6 +40,7 @@ Sources:
   - SCIM in 1.7 cannot run on D1 (`BA:docs/content/docs/guides/1-7-upgrade-guide.mdx:566`; `AL:website/src/content/docs/better-auth/databases/cloudflare-d1.mdx`, "Transaction and migration limits").
 
   Neither matters for the map's feature set.
+
 - **Drizzle.** It would only help if the dashboard also wanted a typed ORM over the same D1. Better Auth's own docs point D1 + Drizzle users to drizzle-kit (`BA:docs/content/docs/concepts/database.mdx:118-121`). Nothing in the map needs that.
 
 ### 2. Hosting: where the Better Auth instance lives
@@ -57,7 +59,7 @@ Sources:
 **Option (A): plain `better-auth` in the dashboard Worker.**
 
 - Declare `const AuthDb = Cloudflare.D1.Database("AuthDb", { migrations: "./migrations" })` and bind it with `env: { AUTH_DB: AuthDb }` on the existing `Website` in `apps/dashboard/alchemy.run.ts`. `InferEnv` maps a D1 resource to `D1Database` (`AL:packages/cloudflare/src/Workers/InferEnv.ts:101-102`). `AL:examples/cloudflare-worker-async/alchemy.run.ts` shows the same `env` binding.
-- Better Auth runs in the same isolate as SSR, server functions and the Market Live Durable Object. The upgrade check is a direct `auth.api.getSession({ headers: request.headers })` call.
+- Better Auth runs in the same isolate as SSR, server functions and the Market Live Waves Durable Object. The upgrade check is a direct `auth.api.getSession({ headers: request.headers })` call.
 - **Migrations.**
   - The D1 resource applies `.sql` files in numeric-prefix order on every deploy and records them in `__alchemy_migrations` (`AL:website/src/content/docs/cloudflare/data/d1.mdx`, "Migrations"; `AL:packages/cloudflare/src/D1/Database.ts:81-95, 505-551`). The local provider runs the same pipeline under `alchemy dev` (`Database.ts:569-660`).
   - The SQL comes from `npx auth@1.7.x generate`. For the Kysely adapter, it "will generate an SQL file you can run directly on your database". However, Kysely generation "still requires the configured database": it introspects a live database and emits the difference (`BA:docs/content/docs/concepts/cli.mdx`, "Generate"). The CLI cannot reach D1 (`BA:docs/content/docs/concepts/database.mdx:68`).
@@ -84,7 +86,7 @@ Sources:
   - Server functions call an `ensureSession` helper.
   - For "the whole dashboard", a global request middleware is the alternative. `src/start.ts` → `createStart(() => ({ requestMiddleware: [authMiddleware] }))` runs "before every request, including server routes, SSR and server functions". It passes `next({ context: { session } })` downstream ([middleware guide](https://tanstack.com/start/latest/docs/framework/react/guide/middleware)).
   - That middleware must let `/api/auth/*`, the sign-in pages and the extension's ingest path through.
-- **Durable Object export.** A custom `src/server.ts` can export Durable Object classes beside the Start handler ([server entry guide](https://tanstack.com/start/latest/docs/framework/react/guide/server-entry-point)). `Website.Vite` takes `main` for such an entry (`Vite.ts`, "Custom Worker Entry"). Market Live's work already sets up the Durable Object, so the upgrade check sits in that same `fetch` before `stub.fetch`.
+- **Durable Object export.** A custom `src/server.ts` can export Durable Object classes beside the Start handler ([server entry guide](https://tanstack.com/start/latest/docs/framework/react/guide/server-entry-point)). `Website.Vite` takes `main` for such an entry (`Vite.ts`, "Custom Worker Entry"). Market Live Waves' work already sets up the Durable Object, so the upgrade check sits in that same `fetch` before `stub.fetch`.
 - **Reading `env`.** Top-level `import { env } from "cloudflare:workers"` breaks under the TanStack Start dev server, because route modules evaluate outside a request. Read `env` lazily, for example by building `auth` on first use (`AL:website/src/content/docs/cloudflare/frontend/tanstack-start.mdx`, "Read bindings in server code"; `AL:examples/cloudflare-website-tanstack-start/src/env.ts`).
 - **Static assets bypass the Worker.** Static assets are served before the Worker unless `runWorkerFirst` routes them through it, so any prerendered page would bypass the gate. The dashboard has no `prerender` today (`apps/dashboard/vite.config.ts`). Keep it that way for gated routes. Files in `public/` stay public.
 
@@ -102,6 +104,7 @@ Sources:
   - `impersonate-user`
 
   A `session.create.before` hook refuses new sessions for banned users and lifts expired bans (`BA:packages/better-auth/src/plugins/admin/admin.ts:90-122`).
+
 - **The `member` role.** By default, new users get `defaultRole` (`"user"`). "When not using custom access control, only `admin` and `user` exist as valid roles" (admin.mdx:795).
   - For admin and member, define `createAccessControl` roles `{ admin, member }`, built from `adminAc` and `userAc`, and set `defaultRole: "member"`.
   - With `roles` set, `set-role` rejects unknown roles (`routes.ts:146-157`).

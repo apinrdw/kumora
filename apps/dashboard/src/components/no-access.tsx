@@ -3,7 +3,7 @@ import { IconLock } from "@tabler/icons-react"
 import type { Feature } from "@/server/auth/policy"
 
 const NAME = {
-  "market-live": "Market Live",
+  "market-live": "Market Live Waves",
   stocks: "stock pages",
   account: "your account",
   admin: "the admin pages",

@@ -1,4 +1,4 @@
-// Both Market Live charts' price axis on IDX ticks (spec apinrdw/kumora#263,
+// Both Market Live Waves charts' price axis on IDX ticks (spec apinrdw/kumora#263,
 // "Both charts", "IDX tick axis", and "Chart 2", "Rows"), apart from
 // Lightweight Charts: price-axis.ts in the components draws what these work
 // out.

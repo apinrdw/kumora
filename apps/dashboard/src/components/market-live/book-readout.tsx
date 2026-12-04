@@ -29,7 +29,7 @@ import {
   isCheap,
   type CodePrices,
 } from "@/lib/book-readings"
-import { plain, signed, tapeTime } from "@/lib/format"
+import { directionTone, plain, signed, tapeTime } from "@/lib/format"
 import { gapAt } from "@/lib/replay"
 
 import type { BookReadingsStore } from "./book-readings-store"
@@ -67,7 +67,7 @@ const pauseNote = Effect.fnUntraced(function* (
 })
 
 // The diverging bar: bids to the right of the middle, offers to the left.
-function ImbalanceBar({ imbalance }: { imbalance: number | undefined }) {
+export function ImbalanceBar({ imbalance }: { imbalance: number | undefined }) {
   const share = imbalance ?? 0
   return (
     <span
@@ -120,15 +120,15 @@ function Imbalance({
         aria-label="Imbalance reading"
         className="flex flex-wrap items-center justify-end gap-1 tabular-nums"
       >
+        {/* Decision: a change shows ▲/▼ and no sign; a balance keeps its +/− sign
+            (apps/dashboard/docs/adr/0168-only-a-change-gets-a-triangle-a-balance-keeps-its-sign.md) */}
         <b
           aria-label="Imbalance value"
-          className={cn(
+          className={
             shown === undefined
               ? "text-muted-foreground"
-              : shown >= 0
-                ? "text-up"
-                : "text-down"
-          )}
+              : Effect.runSync(directionTone(Math.round(shown * 100)))
+          }
         >
           {shown === undefined
             ? "—"
@@ -288,15 +288,15 @@ function RecordedReadings({
   return <Readings readings={readings} prices={prices} paused={undefined} />
 }
 
-// The strip's columns on a wide screen, by how many parts sit beside the
-// readings.
+// The strip's columns, by how many parts sit beside the readings, from its
+// own width rather than the window's, as Market Ocean's book column is a
+// fifth of the window: side by side from 40rem, where the fill estimate's
+// order size fits beside the readings, and the book events third from
+// 50rem (Live Waves' chart column from 1920 px). Narrower, the parts stack.
 const PART_COLUMNS = [
   undefined,
-  "lg:grid-cols-[1.1fr_1fr]",
-  // The book events sit under the readings and the fill estimate
-  // until 2xl: in layout B's chart column at lg, three parts squeeze the fill
-  // estimate's controls under the events list.
-  "lg:grid-cols-[1.1fr_1fr] 2xl:grid-cols-[1.1fr_1fr_1.2fr]",
+  "@[40rem]/readout:grid-cols-[1.1fr_1fr]",
+  "@[40rem]/readout:grid-cols-[1.1fr_1fr] @[50rem]/readout:grid-cols-[1.1fr_1fr_1.2fr]",
 ]
 
 // The header's note: the levels read and, on a recorded day, the frame's time.
@@ -358,9 +358,11 @@ export function BookReadout({
   return (
     <section
       aria-label="Book readout"
-      className="flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-card p-2.5"
+      className="@container/readout flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-card p-2.5"
     >
-      <header className="flex items-center gap-2">
+      {/* Wraps the note under the code in Market Ocean's 217 px column at
+          2560 px; Live Waves' readout is wide enough for one line. */}
+      <header className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
         <h2 className="text-sm font-semibold">Book readout</h2>
         <span className="text-sm font-bold">{code}</span>
         <span className="ml-auto text-[11px] text-muted-foreground">

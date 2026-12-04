@@ -28,7 +28,7 @@ export const manifest = (
   // One version, the package's: Chrome shows it on chrome://extensions.
   version: packageJson.version,
   description:
-    "Relays Stockbit's and Ajaib's live data from signed-in tabs to Kumora's Market Live.",
+    "Relays Stockbit's and Ajaib's live data from signed-in tabs to Kumora's Market Live Waves.",
   // Port messages keep the service worker alive from 110, websocket traffic
   // from 116. Manifest-declared MAIN-world scripts need 111.
   minimum_chrome_version: "116",

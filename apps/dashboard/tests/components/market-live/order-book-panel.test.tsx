@@ -1,0 +1,81 @@
+// @vitest-environment happy-dom
+import { StockCode, type OrderBook } from "@workspace/relay"
+import { DateTime, Effect } from "effect"
+import { act } from "react"
+import { createRoot, type Root } from "react-dom/client"
+import { afterEach, expect, test } from "vitest"
+
+import { OrderBookPanel } from "@/components/market-live/order-book-panel"
+import { makeOrderBookStore } from "@/components/market-live/order-book-store"
+
+// React's `act` warns outside a test environment that declares itself.
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+
+const BBCA = StockCode.make("BBCA")
+
+let root: Root | undefined
+
+afterEach(() => {
+  act(() => root?.unmount())
+  root = undefined
+  document.body.innerHTML = ""
+})
+
+// The ladder around a previous close of 9,000: bids from it down, offers
+// from one tick above it up.
+const book = (previousClose: number | undefined): OrderBook => ({
+  _tag: "OrderBook",
+  code: BBCA,
+  bids: [
+    { price: 9_000, lots: 10, orders: 1 },
+    { price: 8_975, lots: 20, orders: 2 },
+  ],
+  offers: [
+    { price: 9_025, lots: 30, orders: 3 },
+    { price: 9_050, lots: 40, orders: 4 },
+  ],
+  bidLots: 30,
+  offerLots: 70,
+  at: DateTime.makeUnsafe(Date.parse("2026-11-17T02:17:00Z")),
+  provenance: "Stockbit",
+  ...(previousClose === undefined ? {} : { previousClose }),
+})
+
+const render = (shown: OrderBook) => {
+  const store = Effect.runSync(makeOrderBookStore(BBCA))
+  store.replace(shown)
+  const host = document.createElement("div")
+  document.body.append(host)
+  root = createRoot(host)
+  act(() => root!.render(<OrderBookPanel store={store} />))
+  return host
+}
+
+// Each price cell's text and colour token, in reading order.
+const priceTones = (host: HTMLElement) =>
+  [...host.querySelectorAll("tbody td.font-semibold")]
+    .filter((cell) => cell.textContent !== "")
+    .map((cell) => [
+      cell.textContent,
+      ["text-warning", "text-up", "text-down", "text-neutral"].find((tone) =>
+        cell.classList.contains(tone)
+      ),
+    ])
+
+test("a price at the previous close shows Amber, above it green and below it red", () => {
+  expect(priceTones(render(book(9_000)))).toEqual([
+    ["9,000", "text-warning"],
+    ["9,025", "text-up"],
+    ["8,975", "text-down"],
+    ["9,050", "text-up"],
+  ])
+})
+
+test("with no previous close known, every price is neutral", () => {
+  expect(priceTones(render(book(undefined)))).toEqual([
+    ["9,000", "text-neutral"],
+    ["9,025", "text-neutral"],
+    ["8,975", "text-neutral"],
+    ["9,050", "text-neutral"],
+  ])
+})

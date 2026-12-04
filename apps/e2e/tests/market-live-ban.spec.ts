@@ -7,7 +7,7 @@ const PAGE = "/market-live"
 
 test.use({ storageState: ADMIN.storageState })
 
-test("a ban closes the member's open Market Live page, which lands on sign-in", async ({
+test("a ban closes the member's open Market Live Waves page, which lands on sign-in", async ({
   browser,
   page: admin,
 }) => {

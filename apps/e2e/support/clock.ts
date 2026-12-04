@@ -1,7 +1,7 @@
 import { WIB_UTC_OFFSET_HOURS, isTradingDay, wibDateAt } from "@workspace/relay"
 import { DateTime, Effect } from "effect"
 
-// The WIB time of day the Test stage's Market Live clock reads at the start
+// The WIB time of day the Test stage's Market Live Waves clock reads at the start
 // of a run: session 1, where silence counts and trades are expected.
 const MARKET_TIME = "10:00:00"
 const DAY = 86_400_000
@@ -30,7 +30,7 @@ const latestTradingDay = (now: number) => {
 }
 
 /**
- * Milliseconds the Test stage's Market Live clock runs ahead of (or behind)
+ * Milliseconds the Test stage's Market Live Waves clock runs ahead of (or behind)
  * the real one, so the page opens in session 1 of a trading day
  * (apps/dashboard/src/server/market-live/market-clock.ts). Computed once,
  * where playwright.config.ts first loads this, and kept in the environment,
@@ -42,7 +42,7 @@ export const MARKET_CLOCK_OFFSET = Number(
   ))
 )
 
-/** Now on the Test stage's Market Live clock, in epoch ms. */
+/** Now on the Test stage's Market Live Waves clock, in epoch ms. */
 export const marketNow = () => Date.now() + MARKET_CLOCK_OFFSET
 
 /**

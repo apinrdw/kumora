@@ -56,7 +56,8 @@ export type RecordedSectorRun =
 const isSector = Schema.is(Sector)
 const isStockCode = Schema.is(StockCode)
 
-const fetchProfiles = Effect.gen(function* () {
+// Every company profile IDX lists, unchecked against MAX_PROFILES.
+export const fetchProfiles = Effect.gen(function* () {
   const client = HttpClient.filterStatusOk(yield* HttpClient.HttpClient)
   return yield* client.get(PROFILES_URL).pipe(
     Effect.flatMap((response) =>
@@ -181,7 +182,7 @@ export const syncSectors = Effect.fn("syncSectors")(function* (
   return replaced
 })
 
-// The run, with its outcome kept in sector_run for the Sectors card. A
+// The run, with its outcome kept in sector_run for the Sectors row. A
 // NonRetryable is IDX failing, so it becomes Failed rather than an error.
 export const recordedSectorRun = Effect.fn("recordedSectorRun")(function* (
   ranAt: Date

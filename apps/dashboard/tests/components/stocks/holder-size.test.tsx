@@ -60,7 +60,7 @@ const root = createRoot(container)
 afterEach(() => act(() => root.render(null)))
 
 const render = (props: Partial<HolderSizeProps>) =>
-  act(() =>
+  act<void>(() =>
     root.render(
       <HolderSize
         code={StockCode.make("BBCA")}
@@ -107,7 +107,7 @@ describe("the Table view", () => {
     const table = [
       ...container.querySelectorAll('[aria-label="View"] button'),
     ].find((button) => button.textContent === "Table") as HTMLButtonElement
-    await act(() => table.click())
+    await act<void>(() => table.click())
     expect(picked).toEqual(["table"])
   })
 
@@ -203,8 +203,8 @@ describe("the Bars view", () => {
       ],
     })
     expect(text()).toContain("Changes are from Sep 2026.")
-    expect(barPart("≥5% holders")).toBe("25.00% ▲ 5.00 pts")
-    expect(barPart("<5% holders")).toBe("25.00% ▼ 5.00 pts")
-    expect(barPart("Scrip")).toBe("50.00% 0.00 pts")
+    expect(barPart("≥5% holders")).toBe("25.00% ▲ 5.00% naik")
+    expect(barPart("<5% holders")).toBe("25.00% ▼ 5.00% turun")
+    expect(barPart("Scrip")).toBe("50.00% 0.00% tidak berubah")
   })
 })

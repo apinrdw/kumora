@@ -14,12 +14,14 @@ import {
   decodeBookChunk,
   decodeViewerUp,
   bookAt,
+  keptStandouts,
   encodeRecordedGaps,
   encodeViewerDown,
+  IHSG,
   MarketConditions,
   marketMomentAt,
   sealInstant,
-  StockCode,
+  type StockCode,
   tradeNumberValue,
   wibDateAt,
   wibDayEnd,
@@ -33,9 +35,12 @@ import {
   type RecordedDay,
   type RecordedResource,
   type RunningTrade,
+  type StandoutSweep,
   type TradeNumber,
+  type WatchedBook,
   type WibDate,
   BUBBLE_MINUTES,
+  WATCHED_BOOK_DEPTH,
   FLUSH_PAST_MINUTE,
   MINUTE_MS,
 } from "@workspace/relay"
@@ -71,6 +76,7 @@ import { makeReadingsBook } from "./readings-book.ts"
 import { dayValuesAnswer, makePreviousValues } from "./previous-values.ts"
 import {
   makeBrokerCodes,
+  orderNumbersMoved,
   summarizeTape,
   summarizeAddedTrades,
 } from "./broker-codes.ts"
@@ -207,8 +213,6 @@ const ihsgOf = Effect.fnUntraced(function* (price: LivePrice | undefined) {
         },
       }
 })
-
-const IHSG = StockCode.make("IHSG")
 
 // An instant after any trade a day holds: a tape cursor there reads by
 // trade number alone, as the move walks the tape back (cold-tape.ts).
@@ -627,6 +631,15 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
     }
   )
   const keptAlerts = yield* makeKeptAlerts
+  // Decision: sweep alerts live only in object memory; the page keeps its marks
+  // (apps/dashboard/docs/adr/0087-sweep-alerts-live-only-in-the-object-s-memory.md)
+  //
+  // Decision: each standout level keeps its newest 500 sweeps
+  // (packages/relay/docs/adr/0027-each-standout-level-keeps-its-newest-500-sweeps.md)
+  //
+  // The day's standout sweeps for a snapshot, newest first, kept by
+  // `keptStandouts`: a restarted object starts it empty.
+  let standouts: ReadonlyArray<StandoutSweep> = []
   const ingests = options.ingests ?? Effect.succeed([])
   const books = yield* makeOrderBooks(options.date)
   const readings = yield* makeReadingsBook({ date: options.date })
@@ -905,6 +918,46 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
     }
   })
 
+  // A served book's best levels and previous close, as a watched book
+  // reads them.
+  const watchedBookOf = (book: OrderBook): WatchedBook => ({
+    code: book.code,
+    bids: book.bids.slice(0, WATCHED_BOOK_DEPTH),
+    offers: book.offers.slice(0, WATCHED_BOOK_DEPTH),
+    ...(book.previousClose === undefined
+      ? {}
+      : { previousClose: book.previousClose }),
+  })
+
+  // Each watched code's watched book every ready viewer holds, as JSON. A code
+  // whose book changes while no viewer watches it is dropped, so a viewer
+  // watching it later, which starts from its snapshot's, gets every change. A
+  // snapshot that hands a viewer other levels drops the code too, so the next
+  // delta sends it to all, as `sentFigures` does.
+  const sentWatched = new Map<StockCode, string>()
+  // The changed books' watched books that differ from those sent, of codes
+  // some viewer selected or watches.
+  // Decision: watched codes' best 5 levels ride every viewer message
+  // (packages/relay/docs/adr/0029-watched-codes-best-5-levels-ride-every-viewer-message.md)
+  const changedWatched = Effect.fnUntraced(function* (
+    changedBooks: ReadonlyArray<OrderBook>
+  ) {
+    const watching = yield* onDemand.watched
+    const changed: Array<WatchedBook> = []
+    for (const book of changedBooks) {
+      if (!watching.has(book.code)) {
+        sentWatched.delete(book.code)
+        continue
+      }
+      const watched = watchedBookOf(book)
+      const key = JSON.stringify(watched)
+      if (sentWatched.get(book.code) === key) continue
+      sentWatched.set(book.code, key)
+      changed.push(watched)
+    }
+    return changed
+  })
+
   // A code's scanner figures, for a snapshot and a delta.
   const figuresOf = Effect.fnUntraced(function* (code: StockCode) {
     const prices = yield* dayStates.pricesOf(code, yield* stockbitLive)
@@ -971,6 +1024,9 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
     pending = new Map()
     const selected = yield* onDemand.selected
     const changed = yield* candles.takeChanged(selected)
+    // Kept before they are sent: a snapshot between the two then carries
+    // them, and the page joins the delta's copy once.
+    standouts = yield* keptStandouts(standouts, changed.standoutSweeps)
     const live = yield* stockbitLive
     const changedBooks = yield* books.takeChanged(live)
     for (const book of changedBooks)
@@ -999,7 +1055,9 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
       footprints: changed.footprints,
       sweeps: changed.sweeps,
       sweepAlerts: changed.sweepAlerts,
+      standoutSweeps: changed.standoutSweeps,
       orderBooks,
+      watchedBooks: yield* changedWatched(changedBooks),
       bookReadings,
       scannerFigures: yield* changedFigures,
       bookEvents: yield* bookEvents.takeDelta,
@@ -1749,6 +1807,26 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
     }
   })
 
+  // A Select's watchlist codes that have a book, as watched books. A code
+  // whose watched book differs from the one sent leaves `sentWatched`.
+  // Decision: watched codes' best 5 levels ride every viewer message
+  // (packages/relay/docs/adr/0029-watched-codes-best-5-levels-ride-every-viewer-message.md)
+  const watchedBooksOf = Effect.fnUntraced(function* (
+    watchlist: ReadonlyArray<StockCode>,
+    live: boolean
+  ) {
+    const watched: Array<WatchedBook> = []
+    for (const code of new Set(watchlist)) {
+      const book = yield* books.bookOf(code, live)
+      if (book?._tag !== "OrderBook") continue
+      const handed = watchedBookOf(book)
+      if (sentWatched.get(code) !== JSON.stringify(handed))
+        sentWatched.delete(code)
+      watched.push(handed)
+    }
+    return watched
+  })
+
   // The page's Select, on open and on every change, in a message no longer
   // than VIEWER_MESSAGE_LIMIT: answered with a snapshot, after which the
   // socket gets deltas. A longer message is closed with 1011 unread. A Select
@@ -1802,10 +1880,12 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
         ...(indicative.length === 0 ? {} : { indicative }),
         ...(yield* nonEmpty({
           sweepAlerts: yield* keptAlerts.on(snapshotTape),
+          standoutSweeps: standouts,
           bookEvents: newestEvents,
           selectedBookEvents: selectedEvents,
           orderFlowEvents: newestOrderFlow,
           selectedOrderFlowEvents: selectedOrderFlow,
+          watchedBooks: yield* watchedBooksOf(watchlist, live),
         })),
         ...(bookReadings.length === 0 ? {} : { bookReadings, scannerFigures }),
       })
@@ -1903,7 +1983,7 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
   })
 
   // A walk day answers bubbles as a past day does, 404, even on its
-  // own date: Market Bubbles is live only, and a History walk sends no live
+  // own date: Market Ocean Bubbles is live only, and a History walk sends no live
   // tape, so its bubble book never fills. See apinrdw/kumora#436.
   const recorded = (resource: RecordedResource) =>
     resource._tag === "Bubbles"
@@ -2148,6 +2228,10 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
         ),
       status: (search: URLSearchParams) =>
         turned(brokerCodes.status(search), (emptied) => emptied.status(search)),
+      // An admin's read of the held order numbers (ADR 0141), which a day
+      // moved to R2 no longer holds.
+      orderNumbers: (search: URLSearchParams) =>
+        turned(brokerCodes.orderNumbers(search), () => orderNumbersMoved),
       held: (tradeNumber: TradeNumber) =>
         turned(brokerCodes.held(tradeNumber), () =>
           Effect.die("The day moved")

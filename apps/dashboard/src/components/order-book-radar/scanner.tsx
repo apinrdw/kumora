@@ -1,4 +1,4 @@
-// The order book radar's scanner (spec apinrdw/kumora#517, "The scanner"),
+// The Order Book Sonar's scanner (spec apinrdw/kumora#517, "The scanner"),
 // layout D: the Bid-heavy and Offer-heavy halves, each row unfolding its
 // best 5 levels, the codes at a limit under them, each row with its last
 // book or order flow event's chip.
@@ -50,11 +50,27 @@ export interface RowView {
   readonly watchlist: ReadonlySet<StockCode>
   // Each code's book events, as of marketNow.
   readonly events: ReadonlyMap<StockCode, CodeEvents>
-  readonly unfolded: StockCode | undefined
-  readonly onUnfold: (code: StockCode | undefined) => void
-  readonly book: OrderBookStore | undefined
-  readonly onOpen: (code: StockCode) => void
+  readonly pick: RowPick
 }
+
+/**
+ * What a row's click does. The Order Book Sonar unfolds the row to its best
+ * levels, with the way to Market Live Waves; Market Ocean selects its code
+ * for the whole page, whose order book already shows them.
+ */
+export type RowPick =
+  | {
+      readonly _tag: "Unfold"
+      readonly unfolded: StockCode | undefined
+      readonly onUnfold: (code: StockCode | undefined) => void
+      readonly book: OrderBookStore | undefined
+      readonly onOpen: (code: StockCode) => void
+    }
+  | {
+      readonly _tag: "Select"
+      readonly selected: StockCode
+      readonly onSelect: (code: StockCode) => void
+    }
 
 // The diverging bar, sized by |imbalance|: growing right from the left
 // edge in the Bid-heavy half, left from the right edge in the Offer-heavy.
@@ -73,13 +89,17 @@ function TugBar({ imbalance, half }: { imbalance: number; half: Half }) {
 }
 
 // The row's last event of the last 5 minutes, book or order flow: its
-// mark, and from 640 px its minute; its name and detail on hover.
+// mark, and its minute where the row gives it room (from 640 px on the
+// Sonar, from the half's 34rem when it selects); its name and detail on
+// hover.
 function LastEvent({
   events,
   now,
+  selects,
 }: {
   events: CodeEvents | undefined
   now: number
+  selects: boolean
 }) {
   const event = events?.last
   const recent =
@@ -89,8 +109,13 @@ function LastEvent({
     <span aria-label="Last event" className="text-right whitespace-nowrap">
       {recent && (
         <>
-          <EventChip event={event} />
-          <span className="ml-1 hidden text-[10px] text-muted-foreground sm:inline">
+          <EventChip event={event} inPane={selects} />
+          <span
+            className={cn(
+              "ml-1 hidden text-[10px] text-muted-foreground",
+              selects ? "@[34rem]:inline" : "sm:inline"
+            )}
+          >
             {Effect.runSync(wibClock(DateTime.toEpochMillis(event.at)))}
           </span>
         </>
@@ -101,10 +126,18 @@ function LastEvent({
 
 // The row's heavy side chip, if any. The halves hold no code at a limit
 // (`scan`).
-function HeavySideCell({ readings }: { readings: BookReadings }) {
+function HeavySideCell({
+  readings,
+  selects,
+}: {
+  readings: BookReadings
+  selects: boolean
+}) {
   const heavy = Effect.runSync(heavySideOf(readings, undefined))
   return (
-    <span className="flex justify-start">
+    <span
+      className={cn("justify-start", selects ? "hidden @[26rem]:flex" : "flex")}
+    >
       {heavy !== undefined && <HeavySideChip heavy={heavy} />}
     </span>
   )
@@ -151,7 +184,7 @@ function Levels({
 }
 
 // The unfolded row: its best 5 levels a side from the code's whole book,
-// which the page selected, and the way to Market Live.
+// which the page selected, and the way to Market Live Waves.
 function Unfolded({
   code,
   book,
@@ -204,7 +237,7 @@ function Unfolded({
         className="self-start"
         onClick={() => onOpen(code)}
       >
-        Open {code} in Market Live
+        Open {code} in Market Live Waves
       </KButton>
     </div>
   )
@@ -218,11 +251,66 @@ interface RowProps {
   readonly marketNow: number
   readonly watched: boolean
   readonly events: CodeEvents | undefined
-  readonly unfolded: boolean
-  readonly onUnfold: (code: StockCode | undefined) => void
+  // Whether a click selects the code rather than unfolding the row.
+  readonly selects: boolean
+  // Unfolded, or selected.
+  readonly active: boolean
+  readonly onUnfold: ((code: StockCode | undefined) => void) | undefined
+  readonly onSelect: ((code: StockCode) => void) | undefined
   // The selected code's book, for the unfolded row only.
   readonly book: OrderBookStore | undefined
-  readonly onOpen: (code: StockCode) => void
+  readonly onOpen: ((code: StockCode) => void) | undefined
+}
+
+// A row's cells: its code, the tug bar, the imbalance, the heavy side, the
+// ranked-by figure and the last event.
+function RowCells({
+  code,
+  half,
+  readings,
+  rankBy,
+  marketNow,
+  watched,
+  events,
+  selects,
+}: Pick<
+  RowProps,
+  "code" | "half" | "rankBy" | "marketNow" | "watched" | "events" | "selects"
+> & { readonly readings: BookReadings }) {
+  const imbalance = readings.imbalance ?? 0
+  return (
+    <>
+      {/* A code too long for its column truncates; the star never
+          shrinks away beside it. */}
+      <span className="flex min-w-0 items-center gap-1 font-bold tracking-[0.02em]">
+        <span className="truncate">{code}</span>
+        {watched && (
+          <IconStarFilled
+            aria-label="On the watchlist"
+            className="size-3 shrink-0 text-primary"
+          />
+        )}
+      </span>
+      <TugBar imbalance={imbalance} half={half} />
+      <span
+        aria-label="Imbalance"
+        className={cn(
+          "text-right tabular-nums",
+          half === "bid" ? "text-up" : "text-down"
+        )}
+      >
+        {Effect.runSync(signed(imbalance * 100, 0))}%
+      </span>
+      <HeavySideCell readings={readings} selects={selects} />
+      <span
+        aria-label="Ranked by"
+        className={selects ? RANKED_POOL : RANKED_PAGE}
+      >
+        {Effect.runSync(rankedFigure(readings, rankBy, marketNow, events))}
+      </span>
+      <LastEvent events={events} now={marketNow} selects={selects} />
+    </>
+  )
 }
 
 // A row selects its own code's readings, so a delta re-renders only the
@@ -236,8 +324,10 @@ const Row = memo(function Row({
   marketNow,
   watched,
   events,
-  unfolded,
+  selects,
+  active,
   onUnfold,
+  onSelect,
   book,
   onOpen,
 }: RowProps) {
@@ -247,7 +337,6 @@ const Row = memo(function Row({
     () => undefined
   )
   if (readings === undefined) return null
-  const imbalance = readings.imbalance ?? 0
   const stale = Effect.runSync(isStale(readings, marketNow))
   return (
     <li
@@ -257,42 +346,87 @@ const Row = memo(function Row({
     >
       <button
         type="button"
-        aria-expanded={unfolded}
-        onClick={() => onUnfold(unfolded ? undefined : code)}
-        className="hover:bg-elevated grid w-full grid-cols-[72px_1fr_44px_78px_16px] items-center gap-2 px-2.5 py-1.5 text-left text-[12px] sm:grid-cols-[96px_1fr_52px_78px_100px_64px]"
+        {...Effect.runSync(
+          rowButton({ code, selects, active, onUnfold, onSelect })
+        )}
       >
-        <span className="flex items-center gap-1 font-bold tracking-[0.02em]">
-          {code}
-          {watched && (
-            <IconStarFilled
-              aria-label="On the watchlist"
-              className="size-3 text-primary"
-            />
-          )}
-        </span>
-        <TugBar imbalance={imbalance} half={half} />
-        <span
-          aria-label="Imbalance"
-          className={cn(
-            "text-right tabular-nums",
-            half === "bid" ? "text-up" : "text-down"
-          )}
-        >
-          {Effect.runSync(signed(imbalance * 100, 0))}%
-        </span>
-        <HeavySideCell readings={readings} />
-        <span
-          aria-label="Ranked by"
-          className="hidden text-right text-muted-foreground tabular-nums sm:block"
-        >
-          {Effect.runSync(rankedFigure(readings, rankBy, marketNow, events))}
-        </span>
-        <LastEvent events={events} now={marketNow} />
+        <RowCells
+          code={code}
+          half={half}
+          readings={readings}
+          rankBy={rankBy}
+          marketNow={marketNow}
+          watched={watched}
+          events={events}
+          selects={selects}
+        />
       </button>
-      {unfolded && <Unfolded code={code} book={book} onOpen={onOpen} />}
+      {active && onOpen !== undefined && (
+        <Unfolded code={code} book={book} onOpen={onOpen} />
+      )}
     </li>
   )
 })
+
+// A row's button: it selects its code on Market Ocean, whose half is as
+// narrow as its pane rather than the window; on the Sonar it unfolds.
+const rowButton = ({
+  code,
+  selects,
+  active,
+  onUnfold,
+  onSelect,
+}: Pick<RowProps, "code" | "selects" | "active" | "onUnfold" | "onSelect">) =>
+  Effect.succeed(
+    selects
+      ? {
+          "aria-pressed": active,
+          onClick: () => onSelect?.(code),
+          className: cn(
+            ROW_BUTTON,
+            "grid-cols-[64px_1fr_44px_16px] @[26rem]:grid-cols-[72px_1fr_48px_78px_16px] @[34rem]:grid-cols-[88px_1fr_52px_78px_100px_64px]",
+            active && "bg-selected"
+          ),
+        }
+      : {
+          "aria-expanded": active,
+          onClick: () => onUnfold?.(active ? undefined : code),
+          className: cn(
+            ROW_BUTTON,
+            "grid-cols-[72px_1fr_44px_78px_16px] sm:grid-cols-[96px_1fr_52px_78px_100px_64px]"
+          ),
+        }
+  )
+
+const RANKED_PAGE =
+  "hidden text-right text-muted-foreground tabular-nums sm:block"
+const RANKED_POOL =
+  "hidden text-right text-muted-foreground tabular-nums @[34rem]:block"
+
+const ROW_BUTTON =
+  "hover:bg-elevated grid w-full items-center gap-2 px-2.5 py-1.5 text-left text-[12px]"
+
+// A row's part of the page's pick.
+const rowPick = (pick: RowPick, code: StockCode) =>
+  Effect.succeed(
+    pick._tag === "Unfold"
+      ? {
+          selects: false,
+          active: pick.unfolded === code,
+          onUnfold: pick.onUnfold,
+          onSelect: undefined,
+          book: pick.unfolded === code ? pick.book : undefined,
+          onOpen: pick.onOpen,
+        }
+      : {
+          selects: true,
+          active: pick.selected === code,
+          onUnfold: undefined,
+          onSelect: pick.onSelect,
+          book: undefined,
+          onOpen: undefined,
+        }
+  )
 
 // The two halves, side by side, stacked on a phone; the order holds while
 // the pointer is over them.
@@ -309,14 +443,29 @@ export function Halves({
     <div
       onPointerEnter={() => onHover(true)}
       onPointerLeave={() => onHover(false)}
-      className="flex min-w-0 flex-col gap-2.5"
+      className={cn(
+        "flex min-w-0 flex-col gap-2.5",
+        view.pick._tag === "Select" && "@container/halves"
+      )}
     >
-      <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+      {/* Side by side from the page's md, or, selecting in a pane, from the
+          pane's 42rem. */}
+      <div
+        className={cn(
+          "grid grid-cols-1 gap-2.5",
+          view.pick._tag === "Select"
+            ? "@2xl/halves:grid-cols-2"
+            : "md:grid-cols-2"
+        )}
+      >
         {HALVES.map(({ half, title, tone }) => (
           <section
             key={half}
             aria-label={title}
-            className="bg-surface min-w-0 rounded-md border border-border"
+            className={cn(
+              "bg-surface min-w-0 rounded-md border border-border",
+              view.pick._tag === "Select" && "@container"
+            )}
           >
             <h2 className="flex justify-between border-b border-border px-2.5 py-2 text-[13px] font-semibold">
               <span className={tone}>{title}</span>
@@ -335,10 +484,7 @@ export function Halves({
                   marketNow={view.marketNow}
                   watched={view.watchlist.has(code)}
                   events={view.events.get(code)}
-                  unfolded={view.unfolded === code}
-                  onUnfold={view.onUnfold}
-                  book={view.unfolded === code ? view.book : undefined}
-                  onOpen={view.onOpen}
+                  {...Effect.runSync(rowPick(view.pick, code))}
                 />
               ))}
             </ol>

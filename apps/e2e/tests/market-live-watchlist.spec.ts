@@ -9,12 +9,9 @@ import { marketNow } from "../support/clock"
 import { freshCode, openIngest, storeRecordedCodeList } from "../support/ingest"
 import { stockbitIndexFrameNow } from "../support/stockbit"
 import { expect, test } from "../support/test"
+import { WATCHLIST_KEY } from "../support/watchlist"
 
 const PAGE = "/market-live"
-
-// Where the page keeps its watchlist, as apps/dashboard's use-watchlist.ts
-// defines it.
-const WATCHLIST_KEY = "kumora:market-live:watchlist"
 
 // The Ajaib on-demand set the relay was last sent.
 const lastOnDemandCodes = (received: ReadonlyArray<string>) =>
@@ -117,8 +114,7 @@ test("a watched code's row fills from Ajaib's PRICE, and the relay is asked for 
     }),
   ])
   await expect(row).toContainText("4,120")
-  await expect(row).toContainText("+70")
-  await expect(row).toContainText("+1.73%")
+  await expect(row).toContainText("70 ▲ 1.73% naik")
   await expect(watchlist.getByText("Ajaib", { exact: true })).toBeVisible()
   relay.close()
 })
@@ -171,7 +167,7 @@ test("the chart header shows the selected code's last price and change, and an i
   ])
   const chart = page.getByRole("region", { name: "Chart" })
   await expect(chart.getByLabel("Last price")).toHaveText("26,150")
-  await expect(chart.getByLabel("Change")).toHaveText("−350 −1.32%")
+  await expect(chart.getByLabel("Change")).toHaveText("350 ▼ 1.32% turun")
 
   // Ajaib's list has no index; the day's list adds the three.
   await chart.getByRole("combobox", { name: "Search stock code" }).fill("ihsg")

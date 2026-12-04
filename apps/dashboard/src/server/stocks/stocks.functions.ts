@@ -4,13 +4,21 @@ import { runServerEffect } from "@workspace/server"
 import { WibDate } from "@workspace/relay"
 import { Effect, Layer, Schema } from "effect"
 
+import { InvestorHarborQuery, MovesSelection } from "@/domain/holdings"
 import { RANGE_PRESETS } from "@/lib/broker-inventory"
 import { safeRedirect } from "@/lib/redirect"
 import { Auth } from "@/server/auth/auth"
 import { brokerTotalsDbD1 } from "@/server/broker-totals/db"
 import { holdingsDbD1 } from "@/server/holdings/db"
 
-import { brokerInventoryView, stockListView, stockPageView } from "./stocks.ts"
+import {
+  brokerInventoryView,
+  investorHarborPageView,
+  investorHarborSearchListView,
+  investorTidesPageView,
+  stockListView,
+  stockPageView,
+} from "./stocks.ts"
 
 const services = Layer.mergeAll(Auth.layer, holdingsDbD1, brokerTotalsDbD1)
 
@@ -60,5 +68,59 @@ export const stockListFn = createServerFn({ method: "GET" })
   .handler(({ data }) =>
     runServerEffect(
       stockListView(getRequest().headers, data).pipe(Effect.provide(services))
+    )
+  )
+
+const decodeInvestorHarbor = Schema.decodeUnknownSync(InvestorHarborQuery)
+
+// /investor-harbor's loader.
+export const investorHarborFn = createServerFn({ method: "GET" })
+  .validator(decodeInvestorHarbor)
+  .handler(({ data }) =>
+    runServerEffect(
+      investorHarborPageView(getRequest().headers, data).pipe(
+        Effect.provide(services)
+      )
+    )
+  )
+
+const decodeSearchListDay = Schema.decodeUnknownSync(
+  Schema.Struct({ day: Schema.UndefinedOr(WibDate) })
+)
+
+// The Investor Harbor search's stocks and holders as of the map's `day` (the
+// newest when undefined); `href` is the page the visitor returns to after
+// signing in again.
+export const investorHarborSearchListFn = createServerFn({ method: "GET" })
+  .validator((data: unknown) => ({
+    href: Effect.runSync(
+      safeRedirect(
+        typeof data === "object" && data !== null && "href" in data
+          ? data.href
+          : undefined
+      )
+    ),
+    day: decodeSearchListDay(data).day,
+  }))
+  .handler(({ data }) =>
+    runServerEffect(
+      investorHarborSearchListView(
+        getRequest().headers,
+        data.href,
+        data.day
+      ).pipe(Effect.provide(services))
+    )
+  )
+
+const decodeInvestorTides = Schema.decodeUnknownSync(MovesSelection)
+
+// /investor-tides' loader.
+export const investorTidesFn = createServerFn({ method: "GET" })
+  .validator(decodeInvestorTides)
+  .handler(({ data }) =>
+    runServerEffect(
+      investorTidesPageView(getRequest().headers, data).pipe(
+        Effect.provide(services)
+      )
     )
   )

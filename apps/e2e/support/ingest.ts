@@ -13,6 +13,7 @@ import { WebSocket } from "ws"
 
 import { DASHBOARD } from "./accounts"
 import { WIB_OFFSET, marketNow, wibDate, wibTime } from "./clock"
+import { wsFrame } from "./ws-frame"
 
 /** The Test stage's INGEST_TOKEN (playwright.config.ts sets it). */
 export const TEST_INGEST_TOKEN = "e2e-ingest-token-not-a-secret"
@@ -48,7 +49,7 @@ const RECORDED_CODE_LIST: string = JSON.parse(
 ).body
 
 /**
- * Today in WIB on the Test stage's Market Live clock, `YYYY-MM-DD`: the
+ * Today in WIB on the Test stage's Market Live Waves clock, `YYYY-MM-DD`: the
  * trading-day object the page reads.
  */
 export const wibToday = () => wibDate(marketNow())
@@ -230,7 +231,7 @@ export async function openIngest(token = TEST_INGEST_TOKEN) {
   // token.
   const received: Array<string> = []
   socket.addEventListener("message", (event) =>
-    received.push(String(event.data))
+    received.push(wsFrame(event.data).toString())
   )
   await send(socket, {
     _tag: "Token",

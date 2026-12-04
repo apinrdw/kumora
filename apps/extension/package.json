@@ -1,18 +1,17 @@
 {
   "name": "extension",
-  "version": "0.0.55",
+  "version": "0.0.68",
   "type": "module",
   "private": true,
   "scripts": {
     "build": "vite build",
     "dev": "vite build --watch",
-    "lint": "oxlint --deny-warnings",
-    "format": "oxfmt --write \"**/*.{ts,tsx}\" package.json",
-    "format:check": "oxfmt --check \"**/*.{ts,tsx}\" package.json",
-    "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
   "dependencies": {
+    "@tabler/icons-react": "^3.49.0",
+    "@ui-sdk/core": "0.1.0-beta.17",
+    "@ui-sdk/react": "0.1.0-beta.17",
     "@workspace/relay": "workspace:*",
     "@workspace/ui": "workspace:*",
     "effect": "catalog:",
@@ -28,8 +27,10 @@
     "@types/react-dom": "^19",
     "@vitejs/plugin-react": "^6",
     "@workspace/deploy": "workspace:*",
+    "fake-indexeddb": "^6.2.8",
+    "happy-dom": "^21.0.4",
     "typescript": "7.0.2",
     "vite": "^8",
-    "vitest": "^5.0.5"
+    "vitest": "^5.1.1"
   }
 }

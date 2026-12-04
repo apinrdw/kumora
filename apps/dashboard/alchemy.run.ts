@@ -10,6 +10,7 @@ import {
 } from "@workspace/deploy"
 import { stackOptions, stackStage, websiteProps } from "@workspace/deploy/stack"
 import * as Alchemy from "alchemy"
+import * as RemovalPolicy from "alchemy/RemovalPolicy"
 import { Stack } from "alchemy/Stack"
 import * as Config from "effect/Config"
 import * as Effect from "effect/Effect"
@@ -17,21 +18,45 @@ import * as Redacted from "effect/Redacted"
 
 import { SENDER, SENDING_SUBDOMAIN } from "./src/server/auth/sender.ts"
 import type { RunParams } from "./src/server/archive/run.ts"
-import { stageCrons } from "./src/server/stage-crons.ts"
+import { runsSourceCrons, stageCrons } from "./src/server/stage-crons.ts"
+
+// Every D1 is created in apac. The hint is fixed at creation, so a stage
+// whose database predates it had it replaced, copied by a clone that was
+// removed once each production cutover was confirmed. A later replace
+// copies nothing.
+const apacDatabase = (id: string, migrations: string) =>
+  Cloudflare.D1.Database(id, { migrations, primaryLocationHint: "apac" })
+
+// Which apac AuthDb this is. apac names a region, not a city: rolls 1 and 2
+// landed in Tokyo and Osaka, roll 3 in Hong Kong, ~55 ms from the Singapore
+// requests. The name keeps the database in place; changing it would replace
+// AuthDb and lose its data, since nothing clones it any more.
+const AUTH_DB_ROLL = 3
 
 // scripts/auth-schema.ts replays the same directory for the drift check and
 // the handler test seam. apps/e2e/reset-test-stage.ts reads this resource's
 // state file, AuthDb.json, by this id.
-const AuthDb = Cloudflare.D1.Database("AuthDb", { migrations: "./migrations" })
+// Decision: every D1 is recreated in apac by cloning the one it replaces
+// (apps/dashboard/docs/adr/0124-every-d1-is-recreated-in-apac-by-cloning-the-one-it-replaces.md)
+const AuthDb = Effect.gen(function* () {
+  const { name, stage } = yield* Stack
+  return yield* Cloudflare.D1.Database("AuthDb", {
+    // D1 names are at most 64 characters.
+    name: `${name}-AuthDb-${AUTH_DB_ROLL}-${stage}`.slice(0, 64),
+    migrations: "./migrations",
+    primaryLocationHint: "apac",
+  })
+})
 
 // Parsed holdings: the parse runs parse reports into it, the stock page
 // reads it. Bound on every stage like the archive buckets; only
 // Production's fills, since only Production's buckets hold reports.
 // Decision: a data set gets a D1 of its own, read replication off
 // (apps/dashboard/docs/adr/0001-each-data-set-gets-its-own-d1-with-read-replication-off.md)
-const HoldingsDb = Cloudflare.D1.Database("HoldingsDb", {
-  migrations: "./holdings-migrations",
-})
+//
+// Decision: every D1 is recreated in apac by cloning the one it replaces
+// (apps/dashboard/docs/adr/0124-every-d1-is-recreated-in-apac-by-cloning-the-one-it-replaces.md)
+const HoldingsDb = apacDatabase("HoldingsDb", "./holdings-migrations")
 
 // Each buildable day's broker totals and candles: every stage's trading-day
 // objects write their own stage's, and its stock page reads them by range.
@@ -40,9 +65,23 @@ const HoldingsDb = Cloudflare.D1.Database("HoldingsDb", {
 // the migration's column order.
 // Decision: a data set gets a D1 of its own, read replication off
 // (apps/dashboard/docs/adr/0001-each-data-set-gets-its-own-d1-with-read-replication-off.md)
-const BrokerTotalsDb = Cloudflare.D1.Database("BrokerTotalsDb", {
-  migrations: "./broker-totals-migrations",
-})
+//
+// Decision: every D1 is recreated in apac by cloning the one it replaces
+// (apps/dashboard/docs/adr/0124-every-d1-is-recreated-in-apac-by-cloning-the-one-it-replaces.md)
+const BrokerTotalsDb = apacDatabase(
+  "BrokerTotalsDb",
+  "./broker-totals-migrations"
+)
+
+// Both archives' metadata: the report index, read by the admin pages. On
+// every stage like the archive buckets; it fills from its stage's buckets
+// (src/server/archive/report-index.ts).
+// Decision: a data set gets a D1 of its own, read replication off
+// (apps/dashboard/docs/adr/0001-each-data-set-gets-its-own-d1-with-read-replication-off.md)
+//
+// Decision: every D1 is recreated in apac by cloning the one it replaces
+// (apps/dashboard/docs/adr/0124-every-d1-is-recreated-in-apac-by-cloning-the-one-it-replaces.md)
+const ArchiveDb = apacDatabase("ArchiveDb", "./archive-migrations")
 
 // Decision: Production alone owns the mailer.pusat.ai sending subdomain
 // (apps/dashboard/docs/adr/0002-production-alone-owns-the-mail-sending-subdomain.md)
@@ -104,7 +143,7 @@ export const Website = Cloudflare.Website.Vite(
           GOOGLE_CLIENT_SECRET: Config.Redacted("GOOGLE_CLIENT_SECRET"),
         }
       : {}
-    // Decision: the Test stage alone takes a Market Live clock offset
+    // Decision: the Test stage alone takes a Market Live Waves clock offset
     // (apps/dashboard/docs/adr/0004-the-test-stage-alone-takes-a-market-live-clock-offset.md)
     const clockOffset: Partial<
       Record<
@@ -125,12 +164,13 @@ export const Website = Cloudflare.Website.Vite(
     const testMoves: Partial<Record<"MARKET_LIVE_MOVES_ANY_HOUR", "on">> =
       stage === TEST ? { MARKET_LIVE_MOVES_ANY_HOUR: "on" } : {}
     // The stage's crons and their Decisions: src/server/stage-crons.ts.
-    const crons = stageCrons((yield* stageKind(stage)) === "production")
+    const kind = yield* stageKind(stage)
+    const crons = stageCrons(yield* runsSourceCrons(kind))
     return {
       ...(yield* websiteProps("dashboard", stage)),
       crons,
       rootDir: import.meta.dirname,
-      // Market Live's sockets ahead of TanStack Start, and the Durable Object
+      // Market Live Waves' sockets ahead of TanStack Start, and the Durable Object
       // classes (spec apinrdw/kumora#138, "The custom Worker entry and the gate").
       main: "src/worker.ts",
       dev: { port: yield* devPort("dashboard"), strictPort: true },
@@ -138,7 +178,15 @@ export const Website = Cloudflare.Website.Vite(
         AUTH_DB: AuthDb,
         HOLDINGS_DB: HoldingsDb,
         BROKER_TOTALS_DB: BrokerTotalsDb,
+        // Decision: only Production's ArchiveDb survives a stack destroy
+        // (apps/dashboard/docs/adr/0126-only-production-s-archivedb-survives-a-stack-destroy.md)
+        ARCHIVE_DB: ArchiveDb.pipe(
+          RemovalPolicy.retain((yield* stageKind(stage)) === "production")
+        ),
         AUTH_BASE_URL: yield* stageUrl("dashboard", stage),
+        // Decision: the Worker learns its stage kind from its stack
+        // (apps/dashboard/docs/adr/0150-the-worker-learns-its-stage-kind-from-its-stack.md)
+        STAGE_KIND: kind,
         BETTER_AUTH_SECRET: Alchemy.makeRandom("BetterAuthSecret"),
         EMAIL: Cloudflare.Email.SendEmail("Email", {
           allowedSenderAddresses: [SENDER],
@@ -198,6 +246,18 @@ export const Website = Cloudflare.Website.Vite(
         KSEI_ARCHIVE: Cloudflare.Workflow<RunParams>("KseiArchive", {
           className: "KseiArchive",
         }),
+        // The disclosure archive and its disclosure run, on every stage like
+        // the other archives, in a bucket of their own.
+        DISCLOSURE_ARCHIVE_BUCKET: Cloudflare.R2.Bucket(
+          "DisclosureArchiveBucket",
+          // Decision: one bucket per stage; only Production's survives a stack destroy
+          // (apps/dashboard/docs/adr/0006-only-production-s-buckets-survive-a-stack-destroy.md)
+          { forceDestroy: (yield* stageKind(stage)) !== "production" }
+        ),
+        DISCLOSURE_ARCHIVE: Cloudflare.Workflow<RunParams>(
+          "DisclosureArchive",
+          { className: "DisclosureArchive" }
+        ),
         // The KSEI parse run, which parses the KSEI archive's Kepemilikan
         // Efek files into HoldingsDb, on every stage like the archive runs.
         KSEI_PARSE: Cloudflare.Workflow<RunParams>("KseiParse", {
@@ -222,6 +282,25 @@ export const Website = Cloudflare.Website.Vite(
         // other parse runs.
         ABOVE_1_PARSE: Cloudflare.Workflow<RunParams>("Above1Parse", {
           className: "Above1Parse",
+        }),
+        // The above-5% parse run, which parses the shareholding archive's
+        // daily holders-above-5% reports into HoldingsDb, on every stage
+        // like the other parse runs.
+        ABOVE_5_PARSE: Cloudflare.Workflow<RunParams>("Above5Parse", {
+          className: "Above5Parse",
+        }),
+        // The register-report parse run, which parses the disclosure archive's
+        // register reports into HoldingsDb, on every stage like the other
+        // parse runs.
+        REGISTER_REPORT_PARSE: Cloudflare.Workflow<RunParams>(
+          "RegisterReportParse",
+          { className: "RegisterReportParse" }
+        ),
+        // The weekly profile snapshot run, which keeps each company's board,
+        // shareholder and subsidiary lists in ArchiveDb, on every stage like
+        // the archive runs.
+        PROFILE_SNAPSHOT: Cloudflare.Workflow<RunParams>("ProfileSnapshot", {
+          className: "ProfileSnapshot",
         }),
         // Company logos, which /logos/{CODE} serves (src/server/logos/).
         // On every stage like the archive buckets; only Production's fills.

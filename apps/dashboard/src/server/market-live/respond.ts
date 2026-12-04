@@ -1,4 +1,4 @@
-// Runs a Market Live answer through the bridge's result runner (spec
+// Runs a Market Live Waves answer through the bridge's result runner (spec
 // apinrdw/kumora#138, "The custom Worker entry and the gate"). Each surface
 // maps its own HTTP errors to an answer first, so anything still failing is
 // the runner's logged 500, or a bare 500.

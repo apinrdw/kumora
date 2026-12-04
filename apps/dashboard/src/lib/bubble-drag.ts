@@ -1,4 +1,4 @@
-// Dragging a bubble on Market Bubbles (spec apinrdw/kumora#427, "Drag"): the
+// Dragging a bubble on Market Ocean Bubbles (spec apinrdw/kumora#427, "Drag"): the
 // held bubble follows the pointer and never yields; on release it keeps a
 // little of the drag's speed and eases home on a soft, damped pull, so it
 // never swings round its cluster.

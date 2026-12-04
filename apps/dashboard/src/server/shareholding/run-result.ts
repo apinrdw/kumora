@@ -1,5 +1,5 @@
-// An archive run's result: written to runs/<id>.json while it runs and when
-// it ends, and returned as the Workflow instance's output. The admin page
+// An archive run's result: written to its ArchiveDb row while it runs and
+// when it ends, and returned as the Workflow instance's output. The admin page
 // reads it back with this Schema.
 import { DateTime, Effect, Schema, Struct } from "effect"
 
@@ -47,7 +47,7 @@ export const ArchiveRunResult = Schema.Struct({
   // URLs the run couldn't store; the next run retries them.
   notStored: Schema.Array(Schema.String),
   // Decision: old run records' parse fields stay optional so they still decode
-  // (apps/dashboard/docs/adr/0052-old-run-records-keep-their-parse-fields-optional.md)
+  // (apps/dashboard/docs/adr/0052-old-run-records-still-decode.md)
   monthsParsed: Schema.optionalKey(Schema.Number),
   parseFailures: Schema.optionalKey(Schema.Array(ParseFailure)),
   // Reports archived under `other`: an unknown description prefix.
@@ -59,26 +59,23 @@ export const ArchiveRunResult = Schema.Struct({
 })
 export type ArchiveRunResult = typeof ArchiveRunResult.Type
 
-// A run as the recent runs table shows it.
-export const RunSummary = ArchiveRunResult.mapFields(
-  Struct.pick([
-    "id",
-    "trigger",
-    "startedAt",
-    "outcome",
-    "reportsAdded",
-    "newVersions",
-  ])
-)
-export type RunSummary = typeof RunSummary.Type
-
-// The custom metadata of runs/<id>.json (`putRunRecord`): its summary, so
-// the recent runs table reads the listing of runs/ and no record, whose
-// URLs can take most of a MiB. A summary takes ~150 bytes of R2's 2 KB of
-// custom metadata. S3 lowercases metadata names, hence the lowercase name.
-export const RunMetadata = Schema.Struct({
-  run: Schema.fromJsonString(RunSummary),
+// A run as the day log shows it.
+export const RunSummary = Schema.Struct({
+  ...ArchiveRunResult.mapFields(
+    Struct.pick([
+      "id",
+      "trigger",
+      "startedAt",
+      "finishedAt",
+      "outcome",
+      "reportsAdded",
+      "newVersions",
+    ])
+  ).fields,
+  // How many URLs it couldn't store.
+  notStoredCount: Schema.Number,
 })
+export type RunSummary = typeof RunSummary.Type
 
 export const runningResult = Effect.fnUntraced(function* (
   run: Run<ArchiveTrigger>

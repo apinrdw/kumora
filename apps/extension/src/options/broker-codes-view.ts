@@ -11,6 +11,7 @@ import type { BrokerCodesTarget } from "../worker/broker-codes/poster.ts"
 import type {
   BrokerCodesProgress,
   PauseCause,
+  StallCause,
   WalkPhase,
 } from "../worker/broker-codes/run-queue.ts"
 import { fetchGet, statusOnce } from "../worker/broker-codes/status.ts"
@@ -26,7 +27,7 @@ const wibClock = (epochMs: number) =>
     })
   )
 
-const causeLabels: Record<PauseCause, string> = {
+export const causeLabels: Record<PauseCause, string> = {
   "streaming-hours":
     "Streaming hours: walks resume when the live relay stops at 16:35 WIB.",
   "no-tab": "No broker tab: open a signed-in Stockbit or Ajaib tab.",
@@ -114,24 +115,34 @@ const crossCheckLabel = Effect.fnUntraced(function* (
   return `${yield* count(crossCheck.differences)} differences`
 })
 
-// The trades holding order numbers from each site and how many of
-// Stockbit's differed, as "1,311 from Ajaib, 23 from Stockbit, 4 differ";
-// blank for a day holding none, as every day recorded before them.
+// The trades holding order numbers from each site and how many the two
+// differed on, as "1,311 from Ajaib, 23 from Stockbit, 4 differ, Stockbit's
+// kept", or "4 differ, 3 corrected" while some keep Ajaib's; blank for a day
+// holding none, as every day recorded before them.
 const orderNumbersLabel = Effect.fnUntraced(function* ({
   ajaib,
   stockbit,
   differences,
+  corrected,
 }: BrokerCodesStatus["orderNumbers"]) {
   const parts: Array<string> = []
   if (ajaib > 0) parts.push(`${yield* count(ajaib)} from Ajaib`)
   if (stockbit > 0) parts.push(`${yield* count(stockbit)} from Stockbit`)
   if (differences > 0) parts.push(`${yield* count(differences)} differ`)
+  if (corrected > 0)
+    parts.push(
+      corrected === differences
+        ? `${siteNames.stockbit}'s kept`
+        : `${yield* count(corrected)} corrected`
+    )
   return parts.join(", ")
 })
 
 // One of the last 10 days: complete or how many trades are missing and
 // which, which site supplied it, its cross-check, its trades with order
 // numbers, and whether the extra target's copy is behind Production's.
+// `incomplete`, `crossCheckDiffers` and `orderNumbersDiffer` mark what
+// stands out.
 export const dayView = Effect.fnUntraced(function* (
   production: Option.Option<BrokerCodesStatus>,
   extra: Option.Option<BrokerCodesStatus>
@@ -139,20 +150,28 @@ export const dayView = Effect.fnUntraced(function* (
   if (Option.isNone(production))
     return {
       held: "Unknown",
+      incomplete: false,
       missing: [],
       more: 0,
       sites: "",
       crossCheck: "",
+      crossCheckDiffers: false,
       orderNumbers: "",
+      orderNumbersDiffer: false,
       behind: false,
     }
   const status = production.value
   return {
     held: yield* heldLabel(status),
+    incomplete: !status.complete,
     ...(yield* missingLabels(status)),
     sites: yield* sitesLabel(status.sources),
     crossCheck: yield* crossCheckLabel(status.crossCheck),
+    crossCheckDiffers:
+      status.crossCheck.state === "compared" &&
+      status.crossCheck.differences > 0,
     orderNumbers: yield* orderNumbersLabel(status.orderNumbers),
+    orderNumbersDiffer: status.orderNumbers.differences > 0,
     behind:
       Option.isSome(extra) &&
       !extra.value.complete &&
@@ -180,27 +199,48 @@ const leftLabel = Effect.fnUntraced(function* (
   return `${yield* count(Math.max(1, Math.ceil(remaining / perSecond / 60)))} min left`
 })
 
+const stallKinds: Record<StallCause["kind"], string> = {
+  "refused-token": "Ajaib refused the walk token",
+  "no-answer": "the Ajaib tab got no answer",
+  timeout: "the Ajaib tab didn't answer in time",
+}
+
+// Why a call is retrying in place, after its phase; blank while none is.
+const stallLabel = Effect.fnUntraced(function* (stall: StallCause | undefined) {
+  if (stall === undefined) return ""
+  const calls = stall.failures === 1 ? "call" : "calls"
+  const token = stall.tokenChanged
+    ? "walk token changed since the first"
+    : "walk token unchanged"
+  return `, retrying: ${stallKinds[stall.kind]}, ${yield* count(stall.failures)} ${calls} failed in a row, ${token}`
+})
+
 // What the walk is doing and since when, in WIB; blank until it says.
 const phaseLabel = Effect.fnUntraced(function* (phase: WalkPhase | undefined) {
   if (phase === undefined) return ""
   const since = yield* wibClock(phase.since)
+  const stall = yield* stallLabel(phase.stall)
   switch (phase.step) {
     case "awaiting-close":
-      return `waiting for Ajaib's close since ${since}`
-    case "fetching":
-      return `fetching since ${since}`
+      return `waiting for Ajaib's close since ${since}${stall}`
+    case "fetching": {
+      const { pass, page, pages } = phase
+      const at =
+        pass === undefined || page === undefined || pages === undefined
+          ? ""
+          : `, ${pass} pass, page ${yield* count(page)} of ${yield* count(pages)}`
+      return `fetching since ${since}${at}${stall}`
+    }
     case "awaiting-token":
       return phase.reloads === 0
-        ? `waiting for a fresh Ajaib token since ${since}`
-        : `waiting for a fresh Ajaib token since ${since}, tab reloaded ${yield* count(phase.reloads)}×`
+        ? `waiting for a fresh Ajaib token since ${since}${stall}`
+        : `waiting for a fresh Ajaib token since ${since}, tab reloaded ${yield* count(phase.reloads)}×${stall}`
   }
 })
 
 // The walk in progress: its site and day, what it is doing since when,
 // trades fetched of N, the Done Details walk's codes walked of the day's,
-// pace and time left, each blank until known. In Ajaib's repair pass the trades are
-// the first pass's last, so its blocks show in place of the trades' pace,
-// and the time left is the blocks'.
+// pace and time left, each blank until known.
 export const walkView = Effect.fnUntraced(function* (
   progress: Extract<BrokerCodesProgress, { state: "walking" }>
 ) {
@@ -210,7 +250,7 @@ export const walkView = Effect.fnUntraced(function* (
       : progress.feed
   const walk = `${site}, ${progress.day} (${walkNames[progress.walk]})`
   const phase = yield* phaseLabel(progress.phase)
-  const { trades, repair, stockCodes } = progress
+  const { trades, stockCodes } = progress
   const codes =
     stockCodes === undefined
       ? ""
@@ -221,28 +261,32 @@ export const walkView = Effect.fnUntraced(function* (
       : trades.of === null
         ? `${yield* count(trades.fetched)} trades`
         : `${yield* count(trades.fetched)} of ${yield* count(trades.of)} trades`
-  if (repair !== undefined)
-    return {
-      walk,
-      phase,
-      trades: fetched,
-      repair: `repairing page seams: ${yield* count(repair.done)} of ${yield* count(repair.of)} blocks`,
-      codes,
-      pace: "",
-      left: yield* leftLabel(repair.of - repair.done, repair.perSecond),
-    }
   if (trades === undefined)
-    return { walk, phase, trades: "", repair: "", codes, pace: "", left: "" }
+    return { walk, phase, trades: "", codes, pace: "", left: "" }
   const { of, perSecond } = trades
   return {
     walk,
     phase,
     trades: fetched,
-    repair: "",
     codes,
     pace: perSecond === null ? "" : `${yield* count(perSecond)} trades/s`,
     left: yield* leftLabel(of === null ? null : of - trades.fetched, perSecond),
   }
+})
+
+// How far the walk is: the Done Details walk's codes, else the trades; none
+// until their total is known.
+export const walkProgress = Effect.fnUntraced(function* (
+  progress: Extract<BrokerCodesProgress, { state: "walking" }>
+) {
+  const { stockCodes, trades } = progress
+  const [done, of, unit] =
+    stockCodes === undefined
+      ? [trades?.fetched ?? 0, trades?.of ?? 0, "trades"]
+      : [stockCodes.done, stockCodes.of, "codes"]
+  if (of <= 0) return Option.none()
+  const text = `${yield* count(done)} of ${yield* count(of)} ${unit}`
+  return Option.some({ done, of, text })
 })
 
 // The History walk is finished once its position says it ended,

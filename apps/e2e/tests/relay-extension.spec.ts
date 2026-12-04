@@ -13,6 +13,9 @@ import { readFileSync } from "node:fs"
 
 import { MEMBER } from "../support/accounts"
 import {
+  AJAIB_DEVICE_SIGNATURE,
+  AJAIB_PAGE_TOKEN,
+  AJAIB_STATIC_HEADERS,
   AJAIB_TAB,
   AJAIB_USER_ID,
   PIN_ANSWERS,
@@ -125,6 +128,59 @@ test("the relay streams only in IDX hours and subscribes Ajaib's on-demand codes
   } finally {
     await context.close()
     await ingest.close()
+    await brokers.close()
+  }
+})
+
+test("the options page's fields and buttons are readable on a light system", async () => {
+  const brokers = await startFakeBrokers()
+  const { context, optionsUrl } = await launchWithExtension(brokers.port)
+  try {
+    const options = await context.newPage()
+    await options.emulateMedia({ colorScheme: "light" })
+    await options.goto(optionsUrl)
+    // The page is always dark, so its text is light: its red channel, as
+    // canvas paints the computed color, which may be oklch.
+    const textRed = (locator: ReturnType<typeof options.locator>) =>
+      locator.evaluate((element) => {
+        const paint = document.createElement("canvas").getContext("2d")!
+        paint.fillStyle = getComputedStyle(element).color
+        paint.fillRect(0, 0, 1, 1)
+        return paint.getImageData(0, 0, 1, 1).data[0]
+      })
+    for (const locator of [
+      options.getByLabel("Production ingest token"),
+      options.getByRole("button", { name: "Pause" }),
+      options.getByRole("button", { name: "Copy diagnostics" }),
+    ])
+      await expect.poll(() => textRed(locator)).toBeGreaterThan(200)
+  } finally {
+    await context.close()
+    await brokers.close()
+  }
+})
+
+test("the options page's Fix link moves focus to the token, and Show reveals it until saved", async () => {
+  const brokers = await startFakeBrokers()
+  const { context, optionsUrl } = await launchWithExtension(brokers.port)
+  try {
+    const options = await context.newPage()
+    await options.goto(optionsUrl)
+    await options.getByRole("link", { name: "Fix Production token" }).click()
+    const token = options.getByLabel("Production ingest token")
+    await expect(token).toBeFocused()
+    await token.fill("any")
+    await options.getByRole("button", { name: "Show Production token" }).click()
+    await expect(token).toHaveAttribute("type", "text")
+    await options.getByRole("button", { name: "Save" }).click()
+    await expect(token).toHaveAttribute("type", "password")
+
+    await options.getByLabel("Extra target URL").fill("not a url")
+    await options.getByRole("button", { name: "Save" }).click()
+    await expect(options.getByLabel("Extra target URL")).toBeFocused()
+    await expect(options.getByText("Saved.")).toHaveCount(0)
+  } finally {
+    await context.close()
     await brokers.close()
   }
 })
@@ -336,7 +392,7 @@ const completeDay = (day: WibDate): BrokerCodesStatus => ({
   missing: [],
   missingCount: 0,
   sources: { ajaib: 990, stockbit: 10 },
-  orderNumbers: { ajaib: 0, stockbit: 0, differences: 0 },
+  orderNumbers: { ajaib: 0, stockbit: 0, differences: 0, corrected: 0 },
   crossCheck: { state: "compared", covered: 1000, differences: 0 },
 })
 
@@ -409,7 +465,7 @@ test("the options page shows the broker codes walks, and Pause and Run now steer
     const days = options.getByRole("table", { name: "Last 10 trading days" })
     await expect(days.locator("tbody tr")).toHaveCount(10)
     await expect(days.locator(`tr[data-day="${newest}"]`)).toHaveText(
-      `${newest}6 missing5–10Stockbitno cross-check`
+      `${newest}6 missingStockbitno cross-check`
     )
     await expect(days.locator(`tr[data-day="${before}"]`)).toHaveText(
       `${before}CompleteAjaib and StockbitmatchesBehind`
@@ -448,23 +504,6 @@ test("the options page shows the broker codes walks, and Pause and Run now steer
       .poll(() => worker.evaluate("chrome.action.getBadgeText({})"))
       .toBe("PIN")
 
-    // Ajaib's repair pass: its blocks and their time left, in place of the
-    // first pass's pace and time left.
-    await worker.evaluate(`chrome.storage.session.set({ brokerCodesProgress: {
-      state: "walking", walk: "newest", day: "2026-10-02", feed: "Ajaib",
-      trades: { fetched: 1597070, of: 1597351, perSecond: 1040 },
-      repair: { done: 12, of: 87, perSecond: 0.07 } } })`)
-    await expect(options.getByLabel("Broker codes trades")).toHaveText(
-      "1,597,070 of 1,597,351 trades"
-    )
-    await expect(options.getByLabel("Broker codes repair")).toHaveText(
-      "repairing page seams: 12 of 87 blocks"
-    )
-    await expect(options.getByLabel("Broker codes time left")).toHaveText(
-      "18 min left"
-    )
-    await expect(options.getByLabel("Broker codes pace")).toHaveCount(0)
-
     // Resume runs the queue again, and it stops on Streaming hours.
     await options.getByRole("button", { name: "Resume" }).click()
     await expect
@@ -498,6 +537,12 @@ const CLOSED_DAY = WibDate.make("2026-11-10")
 // that tick starts Ajaib's walk of the real day, which asks for its tab once
 // a minute (guard in apps/extension/src/worker/broker-codes/ajaib-walk.ts).
 const AJAIB_TAB_POLL = { timeout: 70_000 }
+
+// A test that waits on Streaming hours moves the clock into them before it
+// saves a setting. A tick into Streaming hours starts no run (newestClosedDay
+// in hours.ts), so a run a later setting starts reports them, after any run
+// still going ends; the runs started on the real clock may all have ended
+// before the clock moves, and report nothing after. See apinrdw/kumora#731.
 
 test("Run now with a Stockbit tab open starts a broker codes walk, at any hour, posting its trades' order numbers", async () => {
   test.setTimeout(120_000)
@@ -642,8 +687,9 @@ const ajaibTape = (query: URLSearchParams) => {
   }
 }
 
-// HOPE's Done Details rows: each side's order id is the day and its order
-// number. The closing auction's time is `HH:mm`.
+// HOPE's Done Details rows, newest first as Ajaib answers them: each side's
+// order id is the day and its order number. The closing auction's time is
+// `HH:mm`.
 const detail = (time: string, buy: number, sell: number) => ({
   time,
   code: "HOPE",
@@ -664,9 +710,9 @@ const detail = (time: string, buy: number, sell: number) => ({
   },
 })
 const HOPE_DETAILS = [
-  detail("08:58", 1_000, 1_500),
-  detail("10:00:05", 2_002, 1_800),
   detail("10:00:05", 2_003, 1_800),
+  detail("10:00:05", 2_002, 1_800),
+  detail("08:58", 1_000, 1_500),
 ]
 
 test("after Ajaib's tape walk, its Done Details walk posts the kept trades' order numbers", async () => {
@@ -695,14 +741,12 @@ test("after Ajaib's tape walk, its Done Details walk posts the kept trades' orde
     brokers.port
   )
   try {
-    // A run waits on Production's token, then Session 1 stops whatever run
-    // the worker's first tick started.
+    await setRelayClock(worker, SESSION_1)
     const options = await context.newPage()
     await options.goto(optionsUrl)
     await options.getByLabel("Production ingest token").fill("any")
     await options.getByRole("button", { name: "Save" }).click()
     await expect(options.getByLabel("Production state")).toHaveText("Connected")
-    await setRelayClock(worker, SESSION_1)
     await expect
       .poll(
         () => stored(worker, "session", "brokerCodesProgress"),
@@ -730,8 +774,9 @@ test("after Ajaib's tape walk, its Done Details walk posts the kept trades' orde
 
     // The tape walk posted every trade first, then the Done Details walk
     // posted HOPE's three with their order numbers and no fields; BBCA's
-    // has none. The tied trades are one run, and take their rows in order
-    // of their aggressor orders.
+    // has none. Each row, newest first, takes the highest-numbered trade
+    // left of its key (ADR 0026, done-details-walk.ts), so the newest tied
+    // row, 2,003, takes trade 3.
     expect(
       rows()
         .filter(([, , , pair]) => pair === undefined)
@@ -770,6 +815,81 @@ test("after Ajaib's tape walk, its Done Details walk posts the kept trades' orde
     await expect(options.getByLabel("Broker codes stock codes")).toHaveText(
       "12 of 900 codes"
     )
+  } finally {
+    await context.close()
+    await brokers.close()
+  }
+})
+
+test("after the Ajaib tab reloads and its page makes no call, a walk call still carries the page's static headers", async () => {
+  test.setTimeout(240_000)
+  const brokers = await startFakeBrokers()
+  brokers.production.statuses = (day) =>
+    day === CLOSED_DAY
+      ? {
+          ...completeDay(day),
+          n: null,
+          complete: false,
+          sources: { ajaib: 0, stockbit: 0 },
+          crossCheck: { state: "none" },
+        }
+      : completeDay(day)
+  brokers.tapes.ajaibStatus = () => ({ result: { status: "CLOSED" } })
+  brokers.tapes.ajaib = ajaibTape
+  const { context, worker, optionsUrl } = await launchWithExtension(
+    brokers.port
+  )
+  try {
+    // The PIN sign-in's token is the walk's once the page holds none.
+    await setRelayClock(worker, SESSION_1)
+    const options = await context.newPage()
+    await options.goto(optionsUrl)
+    await options.getByLabel("Production ingest token").fill("any")
+    await options.getByRole("button", { name: "Save" }).click()
+    await expect(options.getByLabel("Production state")).toHaveText("Connected")
+    await options.getByLabel("Ajaib PIN").fill("123456")
+    await options.getByRole("button", { name: "Sign in" }).click()
+    await expect
+      .poll(
+        () => stored(worker, "session", "brokerCodesProgress"),
+        AJAIB_TAB_POLL
+      )
+      .toEqual({ state: "paused", cause: "streaming-hours" })
+    const ajaibTab = await context.newPage()
+    await ajaibTab.goto(AJAIB_TAB)
+    await ajaibAttached(worker, brokers)
+    await expect(options.getByLabel("Ajaib sign-in state")).toHaveText(
+      "Signed in."
+    )
+
+    // After the close the reloaded page drives its data over sockets and
+    // makes no REST call of its own.
+    brokers.ajaibPage.calls = false
+    const reloadedAt = brokers.requests.length
+    await ajaibTab.reload()
+    await setRelayClock(worker, EVENING)
+    const walkCalls = () =>
+      brokers.requests
+        .slice(reloadedAt)
+        .filter((request) =>
+          request.path.startsWith("/api/v1/stock/detail/running_trades/")
+        )
+    await expect
+      .poll(() => walkCalls().length, { timeout: 180_000, intervals: [1_000] })
+      .toBeGreaterThan(0)
+
+    const [call] = walkCalls()
+    expect(call?.headers).toMatchObject({
+      ...AJAIB_STATIC_HEADERS,
+      authorization: `jwt ${PIN_ANSWERS.approved.result.access_token}`,
+    })
+    expect(call?.headers).not.toHaveProperty("x-device-signature")
+    // Nothing secret is kept.
+    const session = await worker.evaluate(
+      "chrome.storage.session.get(null).then((all) => JSON.stringify(all))"
+    )
+    expect(session).not.toContain(AJAIB_PAGE_TOKEN)
+    expect(session).not.toContain(AJAIB_DEVICE_SIGNATURE)
   } finally {
     await context.close()
     await brokers.close()
@@ -917,7 +1037,7 @@ test("the options page asks the last 10 days again when the targets change", asy
     await options.getByLabel("Extra target ingest token").fill("any")
     await options.getByRole("button", { name: "Save" }).click()
     await expect(days.locator(`tr[data-day="${newest}"]`)).toHaveText(
-      `${newest}6 missing5–10Stockbitno cross-check`
+      `${newest}6 missingStockbitno cross-check`
     )
     await expect(days.locator(`tr[data-day="${before}"]`)).toHaveText(
       `${before}CompleteAjaib and StockbitmatchesBehind`

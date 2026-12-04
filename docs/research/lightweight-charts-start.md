@@ -1,6 +1,6 @@
 # Lightweight Charts in a TanStack Start page on Workers
 
-Research for #42 (map #38, Market Live). Read 2026-11-06.
+Research for #42 (map #38, Market Live Waves). Read 2026-11-06.
 
 ## Verdict
 
@@ -73,7 +73,7 @@ useEffect(() => {
 
 `useEffect` alone never runs on the server, so `ClientOnly` is not strictly needed for safety. It does give a clear SSR fallback and keeps the effect from running before hydration. The upstream skill says: "Create the chart once in `useEffect` … destroy it in cleanup with `chart.remove()`. Recreating on every render duplicates DOM and leaks listeners."
 
-Bundle option: a static import puts about 60 kB gzipped into the Worker's server bundle and into the Market Live route chunk. `const { createChart, ... } = await import("lightweight-charts")` inside the effect keeps it out of both. That variant needs an "unmounted before import resolved" guard. The static import is simpler, and Market Live is the only consumer (#38: "Lightweight Charts on Market Live only").
+Bundle option: a static import puts about 60 kB gzipped into the Worker's server bundle and into the Market Live Waves route chunk. `const { createChart, ... } = await import("lightweight-charts")` inside the effect keeps it out of both. That variant needs an "unmounted before import resolved" guard. The static import is simpler, and Market Live Waves is the only consumer (#38: "Lightweight Charts on Market Live Waves only").
 
 The volume overlay comes from upstream `website/examples/price-scales/price-and-volume.js`: `priceScaleId: ''` plus `scaleMargins` on that series' price scale. For a separate volume pane, use `addSeries(HistogramSeries, opts, 1)` and then `chart.panes()[1].setHeight(px)`.
 
@@ -129,7 +129,7 @@ createChart(el, {
   Copyright (с) 2025 TradingView, Inc. https://www.tradingview.com/
   ```
 - `LayoutOptions.attributionLogo: boolean`, default `true`. The typings say: "Using this attribution logo is sufficient for meeting this linking requirement." It is not sufficient for the NOTICE text.
-- For Market Live: keep `attributionLogo: true`, and add the NOTICE line, linking tradingview.com, to the page, for example in a muted footnote under the chart. Turning the logo off is allowed only when the page already has the tradingview.com link.
+- For Market Live Waves: keep `attributionLogo: true`, and add the NOTICE line, linking tradingview.com, to the page, for example in a muted footnote under the chart. Turning the logo off is allowed only when the page already has the tradingview.com link.
 
 ## Theming from CSS tokens
 

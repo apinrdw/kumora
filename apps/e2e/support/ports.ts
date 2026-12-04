@@ -2,21 +2,8 @@ import { APPS, DEV_PORT_VARIABLES, devPort } from "@workspace/deploy"
 import * as ConfigProvider from "effect/ConfigProvider"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
-import { execFileSync } from "node:child_process"
 
-// Ports the OS has free, found in a child process: listening is asynchronous,
-// and every module that builds a test URL needs them while it loads.
-const FREE_PORTS = (count: number) => `
-const net = require("node:net")
-const ports = []
-for (let i = 0; i < ${count}; i++) {
-  const server = net.createServer().listen(0, "localhost", () => {
-    ports.push(server.address().port)
-    if (ports.length === ${count}) process.stdout.write(ports.join(" "))
-    server.unref()
-  })
-}
-`
+import { freePorts } from "./free-ports"
 
 /**
  * Gives each app of this e2e run a free port, once, where
@@ -45,13 +32,11 @@ const unset = APPS.filter((app) => {
   return false
 })
 if (unset.length > 0) {
-  const ports = execFileSync(
-    process.execPath,
-    ["-e", FREE_PORTS(unset.length)],
-    {
-      encoding: "utf8",
-    }
-  ).split(" ")
+  // Not a port the other app was given, which nothing listens on yet.
+  const preset = APPS.flatMap(
+    (app) => process.env[DEV_PORT_VARIABLES[app]] || []
+  )
+  const ports = freePorts(unset.length, preset)
   unset.forEach((app, i) => {
     process.env[DEV_PORT_VARIABLES[app]] = ports[i]
   })

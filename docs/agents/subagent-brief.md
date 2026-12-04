@@ -1,6 +1,6 @@
 # Briefing a subagent
 
-What every implementer or reviewer brief in this repo carries. Copy the shape; fill the pointers.
+What every implementer or reviewer brief in this repo carries. A brief points at this file and adds only its own: the integration branch, the ticket, the notes folder, and what this spec settled.
 
 ## Pointers, not restatement
 
@@ -9,18 +9,34 @@ What every implementer or reviewer brief in this repo carries. Copy the shape; f
 - The exact config: the spec doc under `docs/specs/`.
 - The decisions: the `Decision:` pointers in the files the ticket touches, and the ADRs they name.
 - Repo rules: `AGENTS.md`. Review rules: `CODING_STANDARDS.md`.
-- Shared notes for later agents: `~/.t3/notes/<repo>/<spec>/`, never the checkout or `/tmp` (a tmpfs here: a reboot during spec #244 wiped its notes before the retro read them). Ask the agent to leave one short file there with what the next ticket's implementer should reuse. A read-only agent (`Explore`, `Plan`) cannot write files: ask it to return the notes in its report, and save them yourself.
+- Shared notes for later agents: `~/.t3/notes/<repo>/<spec>/`, never the checkout or `/tmp` (a tmpfs here: a reboot during spec #244 wiped its notes before the retro read them). Ask the agent to leave one short file there (`<ticket>.md`, under 40 lines) with what the next ticket's implementer should reuse or avoid. A read-only agent (`Explore`, `Plan`) cannot write files: ask it to return the notes in its report, and save them yourself.
+
+## An implementer's steps
+
+1. In its own worktree: `git fetch origin`, then a branch at `origin/<integration>`, without tracking it. `git rev-list --count HEAD..origin/<integration>` prints `0`. `vp install` before the first repo script.
+2. Read the pointers above, the touched workspaces' `GLOSSARY.md`, and the notes folder.
+3. Build the ticket test-first (the `mattpocock-skills:tdd` skill), and stay inside it: other tickets own the rest, and one may be in flight beside it.
+4. Commit early and in small logical commits: uncommitted work is what a killed agent loses.
+5. Before reporting, merge `origin/<integration>` and rerun the checks if it moved.
+6. A criterion that can't be met is reported, not dropped. Pushing, PRs and GitHub issues stay with the orchestrator; it starts no subagents.
+
+## A ticket that replaces something
+
+Before the swap, list what the old code does that the ticket doesn't mention (its pointer, touch, wheel and keyboard inputs, combinations of them, resize, narrow and phone widths, focus moving by itself), and give each a test that passes on the old code. The swap keeps those tests green, or the report names the behaviour given up. The Spec reviewer gets the list. Specs #770 and #780 lost five such behaviours to a rebuild, each found only in review: a wheel during a drag, a tap's tooltip, the reader's place on a resize, a tooltip kept on a phone's screen, and hover over recovered focus.
+
+## Shell
+
+- The working directory persists between Bash calls: run from the worktree root with paths from there, or use absolute ones. A `cd apps/<app>` repeated in a later call fails.
+- The fallow hook refuses the whole command, so an edit goes in a call before its `git commit`, not in a chain with it. `vp exec fallow audit --quiet` before the first commit finds the complexity it would block on.
 
 ## Worktree guard
 
-An isolated subagent's shell refuses any command it cannot prove stays inside its worktree. Tell it:
+For a native `Agent` with worktree isolation only, whose shell refuses any command it cannot prove stays inside its worktree. A `delegate_task` child has no such guard; leave this section out of its brief.
 
-- Each `git` command gets a Bash call of its own, run where the shell starts: the worktree root. A `git` command in a chain or loop (`&&`, `;`, `for`, a `cd <worktree> &&` prefix) is refused, and so is the same chain retried with a `cd` in front.
-- Create and change files with the Write and Edit tools. For an edit too big for Edit (many replacements, a rename across files), Write a script to the scratchpad and run it as `python3 <path>`, which passes. A heredoc (`python3 - <<EOF`, `cat > f <<EOF`) is refused.
+- Each `git` command gets a Bash call of its own, run where the shell starts: the worktree root.
+- Create and change files with the Write and Edit tools. For an edit too big for Edit (many replacements, a rename across files), Write a script to the scratchpad and run it as `python3 <path>`, which passes. A heredoc is refused.
 - The command itself is plain too: no `$(...)`, shell variables, `timeout`, or `VAR=` prefix.
-- A check you ask for prints its answer. For "based on the integration branch", give `git rev-list --count HEAD..origin/<branch>` (`0` means yes), not `git merge-base --is-ancestor`, which answers only in its exit code: agents append `; echo $?` to read it and are refused. That was 16 of spec #244's 33 refusals.
-
-Each refusal costs a round trip and a rewrite. Spec #175's sixteen implementers and fixers hit 39 across 1,059 calls. Specs #303 and #327 hit 30 across 72 agents, even with this list in every brief: half were heredoc edits into `python3`, the rest `git` in a chain.
+- A check you ask for prints its answer: `git rev-list --count`, not `git merge-base --is-ancestor`, which answers only in its exit code.
 
 ## Secrets
 
@@ -29,21 +45,24 @@ Never print a secret value; hash prefixes only. Never run `alchemy deploy` or `a
 ## Done means
 
 - The verify command or test the spec names passes, with the exact command and output in the report.
-- From the repo root: `pnpm check`, which is what CI runs, and the lint and format commands in `AGENTS.md` exit 0.
+- From the repo root: `vp run check`, which is what CI runs, and the lint and format commands in `AGENTS.md` exit 0.
 - A Vitest test that is slow on purpose sets its own `timeout`. The local default is 2.5 s, half CI's (`vitest.timeout.mts`), so a test that would time out on CI's 2 cores times out here first.
-- An e2e change passes `pnpm test:e2e`, which runs only on the dev machine. A per-ticket implementer inside an implement-spec run posts no evidence; `post-implementation-review` runs `pnpm e2e:evidence` on the integration PR.
+- An e2e change passes the project it touches locally: `E2E_PROJECTS=<project> vp run test:e2e`, by the names in `apps/e2e/playwright.config.ts`. Naming a spec file works only for a project that waits on `setup` alone; the config refuses the others. CI's `e2e` check runs the whole suite. A per-ticket implementer inside an implement-spec run posts no evidence; `post-implementation-review` runs `vp run e2e:evidence` on the integration PR.
 - A new entry file, such as a `scripts/*.mts` that a command runs, lands in the same commit as the `package.json` script that runs it. Until then fallow's commit gate blocks it as an unused file.
-- A name is exported only when another file imports it in the same commit. An export kept for a test that doesn't exist yet, or for a later ticket, led every one of specs #303 and #327's 13 commit-gate blocks.
-- Small logical commits whose messages end with the attribution line the harness requires. Before reporting, merge the integration branch's current tip.
+- A name is exported only when another file imports it in the same commit.
+- Each commit message ends with the attribution line the harness requires. Servers stopped, worktree clean.
 
 ## Report
 
-Branch, commit list, the verify output, each check's exit code, deviations from the spec, open concerns. Dev servers stopped.
+Branch, worktree path, commit list, each check's exact command, exit code and test count, deviations from the spec, open concerns, and the criteria it did not see pass.
 
 ## Fan-out
 
 At most 20 subagents run at once. Any spawned past that fails at once with "Concurrent subagent limit reached" and is not queued, so send a fan-out over 20 in waves: start the next wave as the last one finishes. Spec #643's 26 judges, sent in one message, lost 9 and had to be resent by hand.
 
-## e2e in parallel
+## CPU and memory
 
-Ports are per run (`apps/e2e/support/ports.ts` says how a preset one is treated) and local state is per worktree, so parallel implementers run `pnpm test:e2e` with no lock. CPU is the shared limit: give each run `--workers=<cores / runs>`. Two runs at 8 workers each on 16 cores timed out sign-in specs; at 4 each, both passed.
+Ports are per run (`apps/e2e/support/ports.ts` says how a preset one is treated) and local state is per worktree, so parallel implementers run `vp run test:e2e` with no lock. The machine is what they share, with each other and with other sessions:
+
+- Give each e2e run `--workers=<cores / runs>`. Two runs at 8 workers each on 16 cores timed out sign-in specs; at 4 each, both passed.
+- Before e2e, a bench or `vp run check`, wait until `free -g` shows 8 GB available, and run one of them at a time. Spec #790's first implementer was killed out of memory running e2e beside two other suites.

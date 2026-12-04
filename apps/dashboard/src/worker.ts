@@ -1,4 +1,4 @@
-// The dashboard Worker's entry (`main` in alchemy.run.ts): Market Live's
+// The dashboard Worker's entry (`main` in alchemy.run.ts): Market Live Waves'
 // sockets first, then TanStack Start. It also exports the Durable Object and
 // Workflow classes the stack declares.
 import startEntry from "@tanstack/react-start/server-entry"
@@ -10,10 +10,14 @@ import { respond } from "./server/market-live/respond.ts"
 
 export { DayIndexObject as DayIndex } from "./server/market-live/day-index-object.ts"
 export { TradingDayObject as TradingDay } from "./server/market-live/trading-day-object.ts"
+export { DisclosureArchive } from "./server/disclosures/workflow.ts"
 export { KseiArchive } from "./server/ksei/workflow.ts"
 export { KseiParse } from "./server/ksei/parse-workflow.ts"
+export { ProfileSnapshot } from "./server/profile-snapshots/workflow.ts"
+export { RegisterReportParse } from "./server/register-reports/workflow.ts"
 export {
   Above1Parse,
+  Above5Parse,
   ClassificationParse,
   InvestorTypeParse,
 } from "./server/shareholding/parse-workflow.ts"

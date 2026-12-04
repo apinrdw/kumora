@@ -10,6 +10,7 @@ import { DateTime, Effect, Option } from "effect"
 import {
   dayView,
   historyView,
+  walkProgress,
   walkView,
 } from "../src/options/broker-codes-view.ts"
 import { recentClosedDays } from "../src/worker/broker-codes/hours.ts"
@@ -24,7 +25,7 @@ const COMPLETE: BrokerCodesStatus = {
   missing: [],
   missingCount: 0,
   sources: { ajaib: 990, stockbit: 10 },
-  orderNumbers: { ajaib: 0, stockbit: 0, differences: 0 },
+  orderNumbers: { ajaib: 0, stockbit: 0, differences: 0, corrected: 0 },
   crossCheck: { state: "compared", covered: 1000, differences: 0 },
 }
 const at = (wib: string) => DateTime.makeUnsafe(`${wib}+07:00`)
@@ -48,11 +49,14 @@ describe("the options page's broker codes section", () => {
         yield* dayView(Option.some(COMPLETE), Option.none()),
         {
           held: "Complete",
+          incomplete: false,
           missing: [],
           more: 0,
           sites: "Ajaib and Stockbit",
           crossCheck: "matches",
+          crossCheckDiffers: false,
           orderNumbers: "",
+          orderNumbersDiffer: false,
           behind: false,
         }
       )
@@ -71,11 +75,14 @@ describe("the options page's broker codes section", () => {
         yield* dayView(Option.some(partial), Option.none()),
         {
           held: "6 missing",
+          incomplete: true,
           missing: ["5–9", "262,370"],
           more: 0,
           sites: "Stockbit",
           crossCheck: "no cross-check",
+          crossCheckDiffers: false,
           orderNumbers: "",
+          orderNumbersDiffer: false,
           behind: false,
         }
       )
@@ -102,14 +109,18 @@ describe("the options page's broker codes section", () => {
       }
       assert.include(yield* dayView(Option.some(differs), Option.none()), {
         crossCheck: "3 differences",
+        crossCheckDiffers: true,
       })
       assert.deepStrictEqual(yield* dayView(Option.none(), Option.none()), {
         held: "Unknown",
+        incomplete: false,
         missing: [],
         more: 0,
         sites: "",
         crossCheck: "",
+        crossCheckDiffers: false,
         orderNumbers: "",
+        orderNumbersDiffer: false,
         behind: false,
       })
     })
@@ -126,23 +137,107 @@ describe("the options page's broker codes section", () => {
             (view) => view.orderNumbers
           )
         assert.strictEqual(
-          yield* counted({ ajaib: 0, stockbit: 1_312, differences: 0 }),
+          yield* counted({
+            ajaib: 0,
+            stockbit: 1_312,
+            differences: 0,
+            corrected: 0,
+          }),
           "1,312 from Stockbit"
         )
         assert.strictEqual(
-          yield* counted({ ajaib: 23_005, stockbit: 23, differences: 4 }),
+          yield* counted({
+            ajaib: 23_005,
+            stockbit: 23,
+            differences: 4,
+            corrected: 0,
+          }),
           "23,005 from Ajaib, 23 from Stockbit, 4 differ"
         )
         assert.strictEqual(
-          yield* counted({ ajaib: 1_311, stockbit: 0, differences: 0 }),
+          yield* counted({
+            ajaib: 23_005,
+            stockbit: 27,
+            differences: 4,
+            corrected: 4,
+          }),
+          "23,005 from Ajaib, 27 from Stockbit, 4 differ, Stockbit's kept"
+        )
+        assert.strictEqual(
+          yield* counted({
+            ajaib: 23_005,
+            stockbit: 24,
+            differences: 4,
+            corrected: 1,
+          }),
+          "23,005 from Ajaib, 24 from Stockbit, 4 differ, 1 corrected"
+        )
+        assert.strictEqual(
+          yield* counted({
+            ajaib: 1_311,
+            stockbit: 0,
+            differences: 0,
+            corrected: 0,
+          }),
           "1,311 from Ajaib"
         )
         // A day holding none, as every day recorded before them.
         assert.strictEqual(
-          yield* counted({ ajaib: 0, stockbit: 0, differences: 0 }),
+          yield* counted({
+            ajaib: 0,
+            stockbit: 0,
+            differences: 0,
+            corrected: 0,
+          }),
           ""
         )
       })
+  )
+
+  it.effect("marks a day whose order numbers differ", () =>
+    Effect.gen(function* () {
+      const differs: BrokerCodesStatus = {
+        ...COMPLETE,
+        orderNumbers: { ajaib: 10, stockbit: 5, differences: 4, corrected: 4 },
+      }
+      assert.isTrue(
+        (yield* dayView(Option.some(differs), Option.none())).orderNumbersDiffer
+      )
+    })
+  )
+
+  it.effect("measures a walk by its codes, else its trades' total", () =>
+    Effect.gen(function* () {
+      const walk = {
+        state: "walking",
+        walk: "newest",
+        day: DAY,
+        feed: "Ajaib",
+      } as const
+      const trades = { fetched: 460_000, of: 1_000_000, perSecond: null }
+      assert.deepStrictEqual(
+        yield* walkProgress({ ...walk, trades }),
+        Option.some({
+          done: 460_000,
+          of: 1_000_000,
+          text: "460,000 of 1,000,000 trades",
+        })
+      )
+      assert.deepStrictEqual(
+        yield* walkProgress({
+          ...walk,
+          trades,
+          stockCodes: { done: 12, of: 900 },
+        }),
+        Option.some({ done: 12, of: 900, text: "12 of 900 codes" })
+      )
+      // Until the total is known.
+      assert.deepStrictEqual(
+        yield* walkProgress({ ...walk, trades: { ...trades, of: null } }),
+        Option.none()
+      )
+      assert.deepStrictEqual(yield* walkProgress(walk), Option.none())
+    })
   )
 
   it.effect("marks a day the extra target holds less of", () =>
@@ -181,7 +276,6 @@ describe("the options page's broker codes section", () => {
           walk: "Stockbit, 2026-11-12 (newest closed day)",
           phase: "",
           trades: "460,000 of 1,000,000 trades",
-          repair: "",
           codes: "",
           pace: "300 trades/s",
           left: "30 min left",
@@ -198,7 +292,6 @@ describe("the options page's broker codes section", () => {
           walk: "Stockbit, 2026-11-12 (History)",
           phase: "",
           trades: "",
-          repair: "",
           codes: "",
           pace: "",
           left: "",
@@ -223,7 +316,6 @@ describe("the options page's broker codes section", () => {
           walk: "Ajaib Done Details, 2026-11-12 (newest closed day)",
           phase: "fetching since 00:02",
           trades: "",
-          repair: "",
           codes: "12 of 900 codes",
           pace: "",
           left: "",
@@ -232,78 +324,6 @@ describe("the options page's broker codes section", () => {
       // Before its first code.
       assert.strictEqual((yield* walkView(doneDetails)).codes, "")
     })
-  )
-
-  it.effect(
-    "shows the repair pass's blocks and its own time left, not the first pass's",
-    () =>
-      Effect.gen(function* () {
-        const walking = {
-          state: "walking",
-          walk: "newest",
-          day: DAY,
-          feed: "Ajaib",
-        } as const
-        const trades = { fetched: 1_597_070, of: 1_597_351, perSecond: 1_040 }
-        // The pass has just started: no block walked again yet, so no pace.
-        assert.deepStrictEqual(
-          yield* walkView({
-            ...walking,
-            trades,
-            repair: { done: 0, of: 87, perSecond: null },
-          }),
-          {
-            walk: "Ajaib, 2026-11-12 (newest closed day)",
-            phase: "",
-            trades: "1,597,070 of 1,597,351 trades",
-            repair: "repairing page seams: 0 of 87 blocks",
-            codes: "",
-            pace: "",
-            left: "",
-          }
-        )
-        assert.deepStrictEqual(
-          yield* walkView({
-            ...walking,
-            trades,
-            repair: { done: 12, of: 87, perSecond: 0.07 },
-          }),
-          {
-            walk: "Ajaib, 2026-11-12 (newest closed day)",
-            phase: "",
-            trades: "1,597,070 of 1,597,351 trades",
-            repair: "repairing page seams: 12 of 87 blocks",
-            codes: "",
-            pace: "",
-            left: "18 min left",
-          }
-        )
-        // The last block is walked again: nothing is left to time.
-        assert.strictEqual(
-          (yield* walkView({
-            ...walking,
-            trades,
-            repair: { done: 87, of: 87, perSecond: 0.07 },
-          })).left,
-          ""
-        )
-        // A worker restarted in the repair pass has no first-pass trades.
-        assert.deepStrictEqual(
-          yield* walkView({
-            ...walking,
-            repair: { done: 3, of: 75, perSecond: 0.11 },
-          }),
-          {
-            walk: "Ajaib, 2026-11-12 (newest closed day)",
-            phase: "",
-            trades: "",
-            repair: "repairing page seams: 3 of 75 blocks",
-            codes: "",
-            pace: "",
-            left: "11 min left",
-          }
-        )
-      })
   )
 
   it.effect("shows the History walk running, waiting or finished", () =>
@@ -381,6 +401,81 @@ describe("the walk's phase", () => {
         yield* phaseOf({ step: "fetching", since: wibAt("17:05:00") }),
         "fetching since 17:05"
       )
+      // The tape walk names its pass and page, of the pass's pages.
+      assert.strictEqual(
+        yield* phaseOf({
+          step: "fetching",
+          since: wibAt("17:05:00"),
+          pass: "second",
+          page: 7,
+          pages: 23,
+        }),
+        "fetching since 17:05, second pass, page 7 of 23"
+      )
     })
+  )
+
+  it.effect(
+    "while a call retries, says its stall cause, failed calls in a row and whether the walk token changed",
+    () =>
+      Effect.gen(function* () {
+        const since = Date.parse("2026-11-20T17:05:00+07:00")
+        const phaseOf = (phase: WalkPhase) =>
+          Effect.map(
+            walkView({
+              state: "walking",
+              walk: "newest",
+              day: DAY,
+              feed: "Ajaib",
+              phase,
+            }),
+            (view) => view.phase
+          )
+        assert.strictEqual(
+          yield* phaseOf({
+            step: "fetching",
+            since,
+            stall: { kind: "refused-token", failures: 1, tokenChanged: false },
+          }),
+          "fetching since 17:05, retrying: Ajaib refused the walk token, 1 call failed in a row, walk token unchanged"
+        )
+        assert.strictEqual(
+          yield* phaseOf({
+            step: "fetching",
+            since,
+            stall: { kind: "no-answer", failures: 2, tokenChanged: true },
+          }),
+          "fetching since 17:05, retrying: the Ajaib tab got no answer, 2 calls failed in a row, walk token changed since the first"
+        )
+        // The stall cause follows the tape walk's pass and page.
+        assert.strictEqual(
+          yield* phaseOf({
+            step: "fetching",
+            since,
+            pass: "first",
+            page: 1,
+            pages: 22,
+            stall: { kind: "timeout", failures: 3, tokenChanged: false },
+          }),
+          "fetching since 17:05, first pass, page 1 of 22, retrying: the Ajaib tab didn't answer in time, 3 calls failed in a row, walk token unchanged"
+        )
+        assert.strictEqual(
+          yield* phaseOf({
+            step: "awaiting-close",
+            since,
+            stall: { kind: "timeout", failures: 12, tokenChanged: false },
+          }),
+          "waiting for Ajaib's close since 17:05, retrying: the Ajaib tab didn't answer in time, 12 calls failed in a row, walk token unchanged"
+        )
+        assert.strictEqual(
+          yield* phaseOf({
+            step: "awaiting-token",
+            since,
+            reloads: 2,
+            stall: { kind: "refused-token", failures: 3, tokenChanged: true },
+          }),
+          "waiting for a fresh Ajaib token since 17:05, tab reloaded 2×, retrying: Ajaib refused the walk token, 3 calls failed in a row, walk token changed since the first"
+        )
+      })
   )
 })

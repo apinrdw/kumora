@@ -1,0 +1,172 @@
+// @vitest-environment happy-dom
+import { clientRuntime } from "@workspace/client"
+import { StockCode, type ViewerDown, type WatchedBook } from "@workspace/relay"
+import { DateTime, Effect } from "effect"
+import { act } from "react"
+import { createRoot, type Root } from "react-dom/client"
+import { afterEach, expect, test } from "vitest"
+
+import { makeBookReadingsStore } from "@/components/market-live/book-readings-store"
+import { makeDayStateStore } from "@/components/market-live/day-state-store"
+import { makeWatchedBooksStore } from "@/components/market-live/watched-books-store"
+import { WatchlistBooks } from "@/components/market-ocean/watchlist-books"
+
+// React's `act` warns outside a test environment that declares itself.
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+
+const BBCA = StockCode.make("BBCA")
+const TLKM = StockCode.make("TLKM")
+
+let root: Root | undefined
+
+afterEach(() => {
+  act(() => root?.unmount())
+  root = undefined
+  document.body.innerHTML = ""
+})
+
+const delta = (watchedBooks: ReadonlyArray<WatchedBook>): ViewerDown => ({
+  _tag: "Delta",
+  at: DateTime.makeUnsafe(0),
+  tape: [],
+  candles: [],
+  watchedBooks,
+})
+
+// BBCA's best 5 a side around a previous close of 9,000: bids from it down,
+// offers from one tick above it up; level n has n orders and 10·n lots.
+const BOOK: WatchedBook = {
+  code: BBCA,
+  bids: [9_000, 8_975, 8_950, 8_925, 8_900].map((price, index) => ({
+    price,
+    lots: (index + 1) * 10,
+    orders: index + 1,
+  })),
+  offers: [9_025, 9_050, 9_075, 9_100, 9_125].map((price, index) => ({
+    price,
+    lots: (index + 1) * 10,
+    orders: index + 1,
+  })),
+  previousClose: 9_000,
+}
+
+const render = (
+  codes: ReadonlyArray<StockCode>,
+  handlers: {
+    onSelect?: (code: StockCode) => void
+    onRemove?: (code: StockCode) => void
+  } = {}
+) => {
+  const stores = {
+    dayStates: clientRuntime.runSync(makeDayStateStore()),
+    readings: Effect.runSync(makeBookReadingsStore),
+    books: Effect.runSync(makeWatchedBooksStore),
+  }
+  const host = document.body.appendChild(document.createElement("div"))
+  root = createRoot(host)
+  act(() =>
+    root!.render(
+      <WatchlistBooks
+        codes={codes}
+        list={{
+          _tag: "Ready",
+          codes: [
+            { code: BBCA, name: "Bank Central Asia Tbk.", kind: "share" },
+          ],
+        }}
+        {...stores}
+        onAdd={() => {}}
+        onRemove={handlers.onRemove ?? (() => {})}
+        onSelect={handlers.onSelect ?? (() => {})}
+      />
+    )
+  )
+  return { host, stores }
+}
+
+const shown = (host: HTMLElement, code: string) =>
+  host.querySelector<HTMLElement>(`[data-code="${code}"]`)!
+
+// A watched book's ladder rows, each row's cells' text.
+const rows = (host: HTMLElement, code: string) =>
+  [...shown(host, code).querySelectorAll("tbody tr")].map((row) =>
+    [...row.querySelectorAll("td")].map((cell) => cell.textContent)
+  )
+
+test("a watched book shows its best 5 levels a side with Freq, and follows its book", () => {
+  const { host, stores } = render([BBCA])
+  act(() => stores.books.apply(delta([BOOK])))
+  expect(shown(host, "BBCA").textContent).toContain("Bank Central Asia Tbk.")
+  expect(rows(host, "BBCA")).toEqual([
+    ["1", "10", "9,000", "9,025", "10", "1"],
+    ["2", "20", "8,975", "9,050", "20", "2"],
+    ["3", "30", "8,950", "9,075", "30", "3"],
+    ["4", "40", "8,925", "9,100", "40", "4"],
+    ["5", "50", "8,900", "9,125", "50", "5"],
+  ])
+  act(() =>
+    stores.books.apply(
+      delta([
+        { ...BOOK, bids: [{ price: 9_000, lots: 77, orders: 9 }], offers: [] },
+      ])
+    )
+  )
+  expect(rows(host, "BBCA")[0]).toEqual(["9", "77", "9,000", "—", "—", "—"])
+})
+
+test("the watched books are in code order, A to Z, whatever order they were added in", () => {
+  const { host } = render([TLKM, StockCode.make("ASII"), BBCA])
+  expect(
+    [...host.querySelectorAll<HTMLElement>("[data-code]")].map(
+      (book) => book.dataset["code"]
+    )
+  ).toEqual(["ASII", "BBCA", "TLKM"])
+})
+
+test("a code with no book yet shows its watched book with '—' levels, not zeros", () => {
+  const { host } = render([TLKM])
+  expect(rows(host, "TLKM")).toEqual(
+    Array.from({ length: 5 }, () => ["—", "—", "—", "—", "—", "—"])
+  )
+})
+
+test("a watched book's prices are coloured against the previous close, Amber at it", () => {
+  const { host, stores } = render([BBCA])
+  act(() => stores.books.apply(delta([BOOK])))
+  const tones = [...shown(host, "BBCA").querySelectorAll("tbody tr")]
+    .at(0)!
+    .querySelectorAll("td.font-semibold")
+  expect(
+    [...tones].map((cell) =>
+      ["text-warning", "text-up", "text-down", "text-neutral"].find((tone) =>
+        cell.classList.contains(tone)
+      )
+    )
+  ).toEqual(["text-warning", "text-up"])
+  const below = shown(host, "BBCA").querySelectorAll("tbody tr")[1]!
+  expect(below.querySelector("td.font-semibold")!.classList).toContain(
+    "text-down"
+  )
+})
+
+test("a watched book's code selects it, and its × removes it without selecting", () => {
+  const selected: Array<StockCode> = []
+  const removed: Array<StockCode> = []
+  const { host } = render([BBCA, TLKM], {
+    onSelect: (code) => selected.push(code),
+    onRemove: (code) => removed.push(code),
+  })
+  act(() =>
+    shown(host, "TLKM")
+      .querySelector<HTMLButtonElement>("header button")!
+      .click()
+  )
+  expect(selected).toEqual([TLKM])
+  act(() =>
+    shown(host, "BBCA")
+      .querySelector<HTMLButtonElement>('button[aria-label="Remove BBCA"]')!
+      .click()
+  )
+  expect(removed).toEqual([BBCA])
+  expect(selected).toEqual([TLKM])
+})

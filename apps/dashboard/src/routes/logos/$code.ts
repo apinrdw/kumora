@@ -3,7 +3,7 @@ import { runServerEffect } from "@workspace/server"
 
 import { logoResponse } from "@/server/logos/serve"
 
-// A stock code's logo, for Market Bubbles' canvas (src/server/logos/serve.ts).
+// A stock code's logo, for Market Ocean Bubbles' canvas (src/server/logos/serve.ts).
 export const Route = createFileRoute("/logos/$code")({
   server: {
     handlers: {

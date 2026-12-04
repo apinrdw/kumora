@@ -1,5 +1,5 @@
 // Book event alerts of spec apinrdw/kumora#517: this browser's alert rules,
-// set in the order book radar's header, toast the live book events they
+// set in the Order Book Sonar's header, toast the live book events they
 // match, at most once in 2 minutes per code and kind and 6 a minute, the
 // rest folded into one count; the Alerts bell keeps today's. Heavy side
 // alerts of spec apinrdw/kumora#605 toast a code's tag becoming big or
@@ -180,7 +180,7 @@ const savePulledRule = async (page: Page, codes: ReadonlyArray<string>) => {
   const sheet = page.getByRole("dialog", { name: "Alert rules" })
   const rule = sheet.getByRole("region", { name: "New rule" })
   await rule.getByRole("button", { name: "Wall pulled" }).click()
-  await rule.getByRole("button", { name: "Named codes" }).click()
+  await rule.getByRole("radio", { name: "Named codes" }).click()
   await rule.getByLabel("Codes").fill(codes.join(", "))
   await rule.getByRole("button", { name: "Save rule" }).click()
   await expect(sheet.getByRole("list", { name: "Rules" })).toContainText(
@@ -196,7 +196,7 @@ const openRadar = async (page: Page) => {
   await expect(page.locator("[data-feed]")).toHaveAttribute("data-feed", "live")
 }
 
-test("a rule's event toasts with its side and detail, and Open goes to it on Market Live", async ({
+test("a rule's event toasts with its side and detail, and Open goes to it on Market Live Waves", async ({
   page,
 }) => {
   const code = freshCode("AL")
@@ -355,7 +355,7 @@ test("a code turning offer-heavy with big orders toasts once while the tag stays
   await expect(rule).toContainText(
     "Minimum value applies only to book event kinds."
   )
-  await rule.getByRole("button", { name: "Named codes" }).click()
+  await rule.getByRole("radio", { name: "Named codes" }).click()
   await rule.getByLabel("Codes").fill(code)
   await rule.getByRole("button", { name: "Save rule" }).click()
   await expect(sheet.getByRole("list", { name: "Rules" })).toContainText(
@@ -377,7 +377,7 @@ test("a code turning offer-heavy with big orders toasts once while the tag stays
   await expect(page).toHaveURL(new RegExp(`/market-live\\?code=${code}$`))
 })
 
-test("an order flow event toasts with its title and figures, and Open goes to it on Market Live", async ({
+test("an order flow event toasts with its title and figures, and Open goes to it on Market Live Waves", async ({
   page,
 }) => {
   const code = freshCode("AO")
@@ -390,7 +390,7 @@ test("an order flow event toasts with its title and figures, and Open goes to it
   await expect(rule).toContainText(
     "Minimum value applies only to book event kinds."
   )
-  await rule.getByRole("button", { name: "Named codes" }).click()
+  await rule.getByRole("radio", { name: "Named codes" }).click()
   await rule.getByLabel("Codes").fill(code)
   await rule.getByRole("button", { name: "Save rule" }).click()
   await expect(sheet.getByRole("list", { name: "Rules" })).toContainText(

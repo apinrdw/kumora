@@ -1,42 +1,47 @@
-// The shareholding archive's totals per report kind, for the admin page
-// (spec apinrdw/kumora#303, "The admin page").
+// What the shareholding archive holds, for the admin page (spec
+// apinrdw/kumora#303, "The admin page", and #824), from the report index
+// (report-index.ts), as a part of the admin page's ArchiveDb batch.
 import { Effect, Schema } from "effect"
 
-import { ArchiveBucket } from "../archive/bucket.ts"
-import { REPORTS_PREFIX } from "../archive/run.ts"
-import { kindPrefix } from "./keys.ts"
-import { ReportKind } from "./listing.ts"
+import { mapRead } from "../archive/page-read.ts"
+import { PARSED_KINDS, type ParsedKind } from "./kind.ts"
+import { shareholdingIndex } from "./report-index.ts"
+
+const KindHeld = Schema.Struct({
+  // Report dates held, each once however many versions it has.
+  dates: Schema.Number,
+  // The newest of them, YYYY-MM-DD, null when none is held.
+  newest: Schema.NullOr(Schema.String),
+})
 
 const ArchiveTotals = Schema.Struct({
-  // Every report kind, in the listing's order, with its stored files.
-  kinds: Schema.Array(
-    Schema.Struct({ kind: ReportKind, reports: Schema.Number })
-  ),
+  kinds: Schema.Record(Schema.Literals(PARSED_KINDS), KindHeld),
+  // Stored files of every kind, each version of a report counted.
   reports: Schema.Number,
+  // Those of them under `other`.
+  other: Schema.Number,
   // Every object under reports/: the files and their records.
   bytes: Schema.Number,
 })
 export type ArchiveTotals = typeof ArchiveTotals.Type
 
-// One listing of reports/. A report counts once per stored file, so each
-// version of it counts.
-// The totals list every object under reports/, as the spec asks
-// ("one bucket listing of reports/ with custom metadata"): about 150 files
-// and their records on 2026-11-14, plus ~50 objects a month (~24 files,
-// docs/research/idx-kepemilikan-listing.md), a few hundred KB of keys, held
-// only for the count. See apinrdw/kumora#303 and #310.
-export const archiveTotals = Effect.gen(function* () {
-  const objects = yield* (yield* ArchiveBucket).list(REPORTS_PREFIX)
-  const files = objects.filter(({ key }) => key.endsWith(".xlsx"))
-  const kinds = yield* Effect.forEach(ReportKind.literals, (kind) =>
-    Effect.map(kindPrefix(kind), (prefix) => ({
-      kind,
-      reports: files.filter(({ key }) => key.startsWith(prefix)).length,
-    }))
-  )
-  return ArchiveTotals.make({
-    kinds,
-    reports: files.length,
-    bytes: objects.reduce((sum, { size }) => sum + size, 0),
+export const archiveTotals = mapRead(
+  shareholdingIndex.kindTotals,
+  Effect.fnUntraced(function* (indexed) {
+    const held = (kind: ParsedKind) => {
+      const row = indexed.find((each) => each.kind === kind)
+      return { dates: row?.dates ?? 0, newest: row?.newest ?? null }
+    }
+    return ArchiveTotals.make({
+      kinds: {
+        "above-5": held("above-5"),
+        "above-1": held("above-1"),
+        "investor-type": held("investor-type"),
+        "investor-classification": held("investor-classification"),
+      },
+      reports: indexed.reduce((sum, { files }) => sum + files, 0),
+      other: indexed.find(({ kind }) => kind === "other")?.files ?? 0,
+      bytes: indexed.reduce((sum, { bytes }) => sum + bytes, 0),
+    })
   })
-})
+)

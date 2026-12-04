@@ -25,6 +25,7 @@ export type {
   RelayGap,
 } from "./market-conditions.ts"
 export {
+  IHSG,
   INDEX_CODES,
   INDICES,
   STOCK_CODE_MAX_LENGTH,
@@ -59,6 +60,8 @@ export {
   TradeNumberOrder,
   TradeNumberValue,
   tradeNumberValue,
+  ALERT_LEVEL,
+  STANDOUT_LEVELS,
   VIEWER_MESSAGE_LIMIT,
   ViewerCloseCode,
   ViewerProtocolVersion,
@@ -83,6 +86,9 @@ export type {
   MinuteSweeps,
   Sweep,
   AlertSide,
+  SidedSweep,
+  StandoutLevel,
+  StandoutSweep,
   SweepAlert,
   ViewerDown,
   ViewerUp,
@@ -148,6 +154,7 @@ export {
   BOOK_DEPTH,
   BookLevel,
   SHARES_PER_LOT,
+  WATCHED_BOOK_DEPTH,
   levelValue,
 } from "./order-book.ts"
 export {
@@ -186,7 +193,7 @@ export {
   encodeRecordedHeatmap,
 } from "./heatmap.ts"
 export type { HeatLevel, HeatSlice, RecordedHeatmap } from "./heatmap.ts"
-export type { IndexHasNoBook, OrderBook } from "./order-book.ts"
+export type { IndexHasNoBook, OrderBook, WatchedBook } from "./order-book.ts"
 export {
   BATCH_ROWS,
   BROKER_CODES_AUTH_SCHEME,
@@ -224,6 +231,12 @@ export type {
   OrderNumbers,
   TradeFields,
 } from "./broker-codes.ts"
+export {
+  STANDOUTS_PER_LEVEL,
+  keptStandouts,
+  shownStandouts,
+  standoutKey,
+} from "./standout-sweeps.ts"
 export type { RecordedSweeps } from "./sweeps.ts"
 export {
   decodeRecordedSweeps,

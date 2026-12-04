@@ -103,6 +103,23 @@ test("sweeps show as bubbles and log rows; top-N filters them; a row rings its b
   await expect(threshold).toHaveText("≥ 5 lots (buy 5, sell 6)")
   await expect(rows).toHaveCount(7)
   await expect(candles).toHaveAttribute("data-bubbles", "7")
+  // The presets run All, 50%, 25%, 10%, 5% and 1%. At 5%, each side's
+  // largest is the cut.
+  const presets = chart.getByRole("group", { name: "Top sweeps" })
+  await expect(presets.getByRole("button")).toHaveText([
+    "All",
+    "50%",
+    "25%",
+    "10%",
+    "5%",
+    "1%",
+  ])
+  const fivePercent = presets.getByRole("button", { name: "5%", exact: true })
+  await fivePercent.click()
+  await expect(fivePercent).toHaveAttribute("aria-pressed", "true")
+  await expect(threshold).toHaveText("≥ 8 lots (buy 20,000, sell 8)")
+  await expect(rows).toHaveCount(3)
+  await expect(candles).toHaveAttribute("data-bubbles", "3")
   await chart.getByRole("button", { name: "All" }).click()
   await expect(threshold).toHaveText("")
   await expect(rows).toHaveCount(13)
@@ -111,6 +128,7 @@ test("sweeps show as bubbles and log rows; top-N filters them; a row rings its b
   const slider = chart.getByLabel("Top N percent of sweeps")
   await slider.press("Home")
   await expect(slider).toHaveValue("5")
+  await expect(fivePercent).toHaveAttribute("aria-pressed", "true")
   await expect(threshold).toHaveText("≥ 8 lots (buy 20,000, sell 8)")
   await expect(rows).toHaveCount(3)
 

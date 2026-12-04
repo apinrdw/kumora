@@ -58,7 +58,10 @@ const ORDER_NUMBER_CHUNKS = `CREATE TABLE IF NOT EXISTS order_number_chunks (
 
 // Decision: order numbers are uint32s in their own 9-byte record chunk table
 // (packages/relay/docs/adr/0005-order-numbers-get-their-own-chunk-table-of-uint32-records.md)
-const OrderSource = { ...Source, differed: 68 } as const
+//
+// Decision: Stockbit's order numbers stand where the two sites differ
+// (packages/relay/docs/adr/0028-stockbit-s-order-numbers-stand-where-the-two-sites-differ.md)
+const OrderSource = { ...Source, differed: 68, corrected: 67 } as const
 
 // The status's order number counts, kept as the `order-numbers` fact.
 const OrderNumberCountsFact = Schema.fromJsonString(OrderNumberCounts)
@@ -68,48 +71,141 @@ const decodeOrderNumberCounts = Schema.decodeUnknownOption(
 const encodeOrderNumberCounts = Schema.encodeSync(OrderNumberCountsFact)
 
 // What each order record source byte means, 0 for an absent record:
-// - `counts`, what it adds to the status's counts: Stockbit's to Stockbit's,
-//   every other to Ajaib's, and a difference to the differences;
+// - `counts`, what it adds to the status's counts: the site whose order
+//   numbers are kept, and a difference to the differences, corrected once
+//   Stockbit's are kept;
 // - `site`, the site `heldOrders` names; none for an absent record;
 // - `next`, the source byte a feed's row leaves on it: the first when the
 //   row's order numbers agree with the held ones, the second when they
-//   differ. Ajaib's against Stockbit's agree (`B`) or differ (`D`), against
-//   a `B` record's they differ from the Stockbit copy that agreed, and a `D`
-//   record stays one. Stockbit's fill an absent record or Stockbit's own;
-//   against Ajaib's they only compare.
+//   differ. Ajaib's and Stockbit's agree (`B`) or differ (`C`). No row makes
+//   a record `D` any more. Days walked when Ajaib's stood hold it: Ajaib's,
+//   that a Stockbit copy not kept differed from.
+// - `ajaibLands`, whether Ajaib's order numbers replace the held ones.
+//   Stockbit's always do.
 interface OrderSourceRule {
   readonly counts: OrderNumberCounts
   readonly site: Option.Option<Feed | "both">
   readonly next: Record<Feed, readonly [agree: number, differ: number]>
+  readonly ajaibLands: boolean
 }
-const { ajaib: A, stockbit: S, both: B, differed: D } = OrderSource
+const {
+  ajaib: A,
+  stockbit: S,
+  both: B,
+  differed: D,
+  corrected: C,
+} = OrderSource
 const ORDER_SOURCES: Record<number, OrderSourceRule> = {
   0: {
     counts: NO_ORDER_NUMBERS,
     site: Option.none(),
     next: { Ajaib: [A, A], Stockbit: [S, S] },
+    ajaibLands: true,
   },
   [A]: {
-    counts: { ajaib: 1, stockbit: 0, differences: 0 },
+    counts: { ajaib: 1, stockbit: 0, differences: 0, corrected: 0 },
     site: Option.some("Ajaib"),
-    next: { Ajaib: [A, A], Stockbit: [B, D] },
+    next: { Ajaib: [A, A], Stockbit: [B, C] },
+    ajaibLands: true,
   },
   [S]: {
-    counts: { ajaib: 0, stockbit: 1, differences: 0 },
+    counts: { ajaib: 0, stockbit: 1, differences: 0, corrected: 0 },
     site: Option.some("Stockbit"),
-    next: { Ajaib: [B, D], Stockbit: [S, S] },
+    next: { Ajaib: [B, C], Stockbit: [S, S] },
+    ajaibLands: false,
   },
   [B]: {
-    counts: { ajaib: 1, stockbit: 0, differences: 0 },
+    counts: { ajaib: 1, stockbit: 0, differences: 0, corrected: 0 },
     site: Option.some("both"),
-    next: { Ajaib: [B, D], Stockbit: [B, D] },
+    next: { Ajaib: [B, C], Stockbit: [B, C] },
+    ajaibLands: false,
   },
   [D]: {
-    counts: { ajaib: 1, stockbit: 0, differences: 1 },
+    counts: { ajaib: 1, stockbit: 0, differences: 1, corrected: 0 },
     site: Option.some("Ajaib"),
-    next: { Ajaib: [D, D], Stockbit: [B, D] },
+    next: { Ajaib: [D, D], Stockbit: [B, C] },
+    ajaibLands: true,
+  },
+  [C]: {
+    counts: { ajaib: 0, stockbit: 1, differences: 1, corrected: 1 },
+    site: Option.some("Stockbit"),
+    next: { Ajaib: [B, C], Stockbit: [C, C] },
+    ajaibLands: false,
   },
 }
+
+// A held order numbers page holds at most this many trades, by default a
+// tenth of it: a 1.13M-trade day reads in 23 pages at the most.
+const ORDER_PAGE_LIMIT = 50_000
+const ORDER_PAGE_DEFAULT = 5_000
+// Decision: held order numbers are read by admins only, uncached, from a hot day
+// (apps/dashboard/docs/adr/0141-held-order-numbers-are-read-by-admins-only.md)
+const ORDER_CACHE = "private, no-store"
+
+// Each source byte a held order record has, as the page's letter.
+const ORDER_LETTERS: Record<number, string> = {
+  [A]: "A",
+  [S]: "S",
+  [B]: "B",
+  [D]: "D",
+  [C]: "C",
+}
+
+// A held order numbers page's `limit`: none for a bad one.
+const orderPageLimit = (search: URLSearchParams) =>
+  Effect.sync(() => {
+    const text = search.get("limit")
+    if (text === null) return Option.some(ORDER_PAGE_DEFAULT)
+    const limit = /^[0-9]+$/.test(text) ? Number(text) : 0
+    return limit >= 1 && limit <= ORDER_PAGE_LIMIT
+      ? Option.some(limit)
+      : Option.none<number>()
+  })
+
+// A held trade on a held order numbers page: its number, buy and sell
+// order numbers, and its source letter.
+type HeldOrderRow = readonly [number, number, number, string]
+
+// An order chunk row's held trades after `after` onto `rows`, until they
+// hold `limit`.
+const pushHeldOrders = (
+  rows: Array<HeldOrderRow>,
+  row: Record<string, SqlValue>,
+  page: { readonly after: number; readonly limit: number }
+) =>
+  Effect.sync(() => {
+    const chunk = Number(row.chunk)
+    const orders = new Uint8Array(row.orders as Uint8Array)
+    const view = new DataView(orders.buffer)
+    const first = Math.max(0, page.after - chunk * CHUNK)
+    for (
+      let index = first;
+      index < CHUNK && rows.length < page.limit;
+      index++
+    ) {
+      const at = index * ORDER_RECORD
+      const letter = ORDER_LETTERS[orders[at + ORDER_SOURCE]!]
+      if (letter !== undefined)
+        rows.push([
+          chunk * CHUNK + index + 1,
+          view.getUint32(at),
+          view.getUint32(at + 4),
+          letter,
+        ])
+    }
+  })
+
+// The held order numbers answer of a day moved to R2, whose cold archive
+// keeps no order numbers.
+export const orderNumbersMoved = Effect.sync(() =>
+  Response.json(
+    {
+      error: "NotAvailable",
+      message: "The day moved to R2, which keeps no order numbers",
+    },
+    { status: 404, headers: { "Cache-Control": ORDER_CACHE } }
+  )
+)
 
 // The rule of an order record's source byte, which the store wrote.
 const orderSourceOf = (source: number) =>
@@ -446,9 +542,8 @@ const sameOrders = (held: Uint8Array, at: number, orders: Uint8Array) =>
   })
 
 // A row's order numbers into the held record at `at`, by `feed`'s rule
-// (ORDER_SOURCES' `next`): Ajaib's replace what is held, Stockbit's land
-// only on a record they leave Stockbit's. Answers the rule of the record's
-// source byte before it.
+// (ORDER_SOURCES): Stockbit's always land, Ajaib's only where no Stockbit
+// copy is held. Answers the rule of the record's source byte before it.
 const mergeOrders = Effect.fnUntraced(function* (
   feed: Feed,
   held: Uint8Array,
@@ -458,7 +553,7 @@ const mergeOrders = Effect.fnUntraced(function* (
   const rule = yield* orderSourceOf(held[at + ORDER_SOURCE]!)
   const [agree, differ] = rule.next[feed]
   const next = (yield* sameOrders(held, at, orders)) ? agree : differ
-  if (feed === "Ajaib" || next === S) held.set(orders, at)
+  if (feed === "Stockbit" || rule.ajaibLands) held.set(orders, at)
   held[at + ORDER_SOURCE] = next
   return rule
 })
@@ -808,6 +903,7 @@ export const makeBrokerCodes = Effect.fnUntraced(function* (options: {
       ajaib: counts.ajaib - was.ajaib + now.ajaib,
       stockbit: counts.stockbit - was.stockbit + now.stockbit,
       differences: counts.differences - was.differences + now.differences,
+      corrected: counts.corrected - was.corrected + now.corrected,
     })
     return !(yield* sameOrders(held, at, before))
   })
@@ -1139,6 +1235,55 @@ export const makeBrokerCodes = Effect.fnUntraced(function* (options: {
     return found
   })
 
+  // The held trades after `after`, at most `limit`, each as its trade
+  // number, buy and sell order numbers and source letter, read a run of
+  // chunks at a time. `next` is the last trade answered when the page
+  // filled, else none: the day holds no more.
+  const orderNumbersPage = Effect.fnUntraced(function* (
+    after: number,
+    limit: number
+  ) {
+    const rows: Array<HeldOrderRow> = []
+    if (Option.isNone(yield* orderCountsFact))
+      return { rows, next: null as number | null }
+    const span = Math.ceil(limit / CHUNK) + 1
+    let from = Math.floor(after / CHUNK)
+    for (;;) {
+      const chunks = yield* Effect.sync(() =>
+        sql.exec(
+          "SELECT chunk, orders FROM order_number_chunks WHERE chunk >= ? ORDER BY chunk LIMIT ?",
+          from,
+          span
+        )
+      )
+      for (const row of chunks) {
+        yield* pushHeldOrders(rows, row, { after, limit })
+        if (rows.length === limit) return { rows, next: rows.at(-1)![0] }
+      }
+      if (chunks.length < span) return { rows, next: null }
+      from = Number(chunks.at(-1)!.chunk) + 1
+    }
+  })
+
+  // A held order numbers GET's answer: 400 when its `after` isn't a trade
+  // number or its `limit` isn't 1 to ORDER_PAGE_LIMIT.
+  const orderNumbersAnswer = Effect.fnUntraced(function* (
+    search: URLSearchParams
+  ) {
+    const after = yield* brokerCodesAfter(search)
+    const limit = yield* orderPageLimit(search)
+    if (Option.isNone(after) || Option.isNone(limit))
+      return Response.json(
+        { error: "BadRequest", message: "Bad after or limit" },
+        { status: 400, headers: { "Cache-Control": ORDER_CACHE } }
+      )
+    const page = yield* orderNumbersPage(after.value, limit.value)
+    return Response.json(
+      { day: options.date, after: after.value, ...page },
+      { headers: { "Cache-Control": ORDER_CACHE } }
+    )
+  })
+
   // The trades of chunks first..last the tape lacks, marked 1 in `unfielded`
   // from the first chunk's first trade, read from the tape summary.
   const summaryHoles = (first: number, last: number, unfielded: Uint8Array) =>
@@ -1293,7 +1438,7 @@ export const makeBrokerCodes = Effect.fnUntraced(function* (options: {
   })
 
   // Whether the day has codes for every trade 1..N, its fields held or not,
-  // from its codes-complete fact. Market Live's answers read this, not the
+  // from its codes-complete fact. Market Live Waves' answers read this, not the
   // status's `complete`. Play asks for the codes answer that carries it as
   // often as the tape (TAPE_INTERVAL_MS in src/lib/replay.ts).
   // Decision: each batch writes the codes-complete fact; old days write it once
@@ -1411,6 +1556,7 @@ export const makeBrokerCodes = Effect.fnUntraced(function* (options: {
     heldOrders,
     heldCodes,
     heldOrderNumbers,
+    orderNumbers: orderNumbersAnswer,
     codesComplete,
     codesCompleteFactForSeal,
     buildable,

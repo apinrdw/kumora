@@ -13,6 +13,7 @@ import { useState } from "react"
 import type { ComponentProps, ReactNode } from "react"
 
 import { asOf, compactIdr, idr, shares } from "@/lib/format"
+import { BoundedRows } from "./bounded-rows"
 import { Delta } from "./delta"
 import { KStateBody } from "./empty-state"
 import type { KDataState } from "./empty-state"
@@ -133,7 +134,9 @@ const KIND_RENDERERS: Record<CellKind, KindRenderer> = {
     ),
   shares: (v) => numberCell(v, shares),
   ticker: (v, row) =>
-    Effect.succeed(<TickerCell symbol={String(v)} row={row} />),
+    Effect.succeed(
+      typeof v === "string" ? <TickerCell symbol={v} row={row} /> : "—"
+    ),
   status: (v) =>
     Effect.succeed(isFreshness(v) ? <KStatusPill status={v} hideAsOf /> : "—"),
   asOf: (v) => (typeof v === "string" ? asOf(v) : Effect.succeed("—")),
@@ -387,9 +390,12 @@ function TableRows<TRow extends object>({
     )
   }
   const rowHeight = density === "compact" ? "h-9" : "h-11 text-sm"
+  // A table's rows are often stored rows, as many as a read returns.
+  // Decision: a page renders a list of stored rows through BoundedRows
+  // (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md)
   return (
-    <>
-      {rows.map((row) => {
+    <BoundedRows rows={rows}>
+      {(row) => {
         const id = getRowId(row)
         return (
           <DataRow
@@ -402,8 +408,8 @@ function TableRows<TRow extends object>({
             onRowClick={onRowClick}
           />
         )
-      })}
-    </>
+      }}
+    </BoundedRows>
   )
 }
 

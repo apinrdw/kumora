@@ -79,7 +79,10 @@ import {
   loadSettings,
   loadTargetStates,
   saveAjaibLock,
+  loadStaticHeaders,
+  saveStaticHeaders,
   saveBrokerCodesProgress,
+  stallRecordStore,
   saveBrokerCodesRun,
   saveCodeListRelay,
   saveRelayStopped,
@@ -332,6 +335,7 @@ const main = Effect.gen(function* () {
     hooks: onDemand.hooks,
     page: (event): Effect.Effect<void> =>
       Effect.suspend(() => ajaibLock.page(event)),
+    staticHeaders: { load: loadStaticHeaders, save: saveStaticHeaders },
   })
   const tabs = [stockbitTab, ajaibTab]
   const ajaibLock = yield* makeAjaibLock({
@@ -374,7 +378,7 @@ const main = Effect.gen(function* () {
   yield* Effect.forkScoped(stockbitPacer.run)
   yield* Effect.forkScoped(ajaibPacer.run)
   // The Ajaib backfill's paced calls, and whether their tab is still there.
-  // The code list feeds Market Live's search, so it goes with the backfill.
+  // The code list feeds Market Live Waves' search, so it goes with the backfill.
   const ajaibBackfillTab = {
     ...ajaibPacer.tab("backfill"),
     attached: ajaibTab.attached,
@@ -423,6 +427,7 @@ const main = Effect.gen(function* () {
     ...ajaibPacer.tab("walk"),
     attached: ajaibTab.attached,
     reload: ajaibTab.reload,
+    signInToken: ajaibSession.fallbackToken,
   }
   // The trades Ajaib's walk keeps for its Done Details walk, which then
   // gives them their order numbers before Stockbit's walk.
@@ -432,15 +437,16 @@ const main = Effect.gen(function* () {
     post: extra.tee(production.post),
     store: yield* ajaibWalkStore,
     trades: progress.trades,
-    repaired: progress.repair,
     phase: progress.phase,
     keep: keptTrades.keep,
+    stalls: stallRecordStore.record,
   })
   const doneDetailsWalk = yield* makeDoneDetailsWalk({
     tab: ajaibWalkTab,
     post: extra.tee(production.post),
     store: keptTrades,
     codes: progress.codes,
+    stalls: stallRecordStore.record,
     phase: progress.phase,
   })
   // The Stockbit walks' paced calls, and whether their tab is still there.
@@ -460,7 +466,7 @@ const main = Effect.gen(function* () {
       makeAjaibWalk({ tab: ajaibWalkTab, post, store })
     )
   )
-  // Then the order numbers it holds fewer of than Production: the Done
+  // Then the order numbers its counts say it lacks of Production's: the Done
   // Details walk's held trades, then Stockbit's whole day.
   const ordersCatchUp = extra.ordersCatchUp({
     ajaib: doneDetailsWalk.resend,
