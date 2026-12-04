@@ -340,6 +340,21 @@ export const topBrokers = Effect.fnUntraced(function* (
   } satisfies TopBrokers
 })
 
+// The Net buyers and Net sellers tables: every broker with a net above 0,
+// largest first, and every other one, most negative first; ties in code
+// order. A broker that netted 0 is a seller.
+export const netSides = Effect.fnUntraced(function* (
+  summary: ReadonlyArray<SummaryRow>
+) {
+  const byCode = [...summary].sort((a, b) =>
+    a.broker < b.broker ? -1 : a.broker > b.broker ? 1 : 0
+  )
+  return {
+    buyers: byCode.filter(({ net }) => net > 0).sort((a, b) => b.net - a.net),
+    sellers: byCode.filter(({ net }) => net <= 0).sort((a, b) => a.net - b.net),
+  }
+})
+
 // One plotted line's broker, the chip that plots it and its rank in that
 // chip (0 for a single broker).
 interface PlottedBroker {
