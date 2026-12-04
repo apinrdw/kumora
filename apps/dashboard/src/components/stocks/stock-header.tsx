@@ -1,6 +1,7 @@
 // The Stock page header (spec apinrdw/kumora#925, variant A): the stock's
 // code and issuer name, then its last close, the change over the Range and
 // a Recorded pill, with the stock picker beside them.
+import type { StockCode } from "@workspace/relay"
 import { Effect } from "effect"
 import type { ReactNode } from "react"
 
@@ -15,7 +16,7 @@ export function StockHeader({
   quote,
   picker,
 }: {
-  code: string
+  code: StockCode
   issuerName: string | undefined
   // The Range's figures and how the Range reads ("3M", "the range"), on
   // Broker inventory only: Holdings has no Range and reads no candles, so
