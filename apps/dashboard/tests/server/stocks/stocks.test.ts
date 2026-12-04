@@ -86,11 +86,13 @@ describe("the stock page", () => {
         yield* stockListView(headers(cookie), "/stocks/BBCA"),
         []
       )
-      const { read, issuerName } = yield* brokerInventoryView(
+      const { code, read, issuerName } = yield* brokerInventoryView(
         headers(cookie),
         "BBCA",
         { range: "3M" }
       )
+      // The code it answered for, a stock's, which the page carries.
+      assert.strictEqual(code, "BBCA")
       assert.deepStrictEqual(read.days, [])
       // Named by the stock list's source, which has no BBCA here.
       assert.isUndefined(issuerName)
