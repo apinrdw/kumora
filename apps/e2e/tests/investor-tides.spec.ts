@@ -147,7 +147,7 @@ test.describe("Investor Tides", () => {
       .getByRole("link", { name: /^ENRG / })
       .click()
     await expect(page).toHaveURL(
-      /\/stocks\/ENRG\?holdersDay=2026-11-19#daily-holders$/
+      /\/stocks\/ENRG\?tab=holdings&holdersDay=2026-11-19#daily-holders$/
     )
     await expect(
       page
@@ -203,7 +203,7 @@ test.describe("Investor Tides", () => {
       .getByRole("link", { name: /^TLKM / })
       .click()
     await expect(page).toHaveURL(
-      /\/stocks\/TLKM\?holdersMonth=2026-09#major-holders$/
+      /\/stocks\/TLKM\?tab=holdings&holdersMonth=2026-09#major-holders$/
     )
     const majorHolders = page.getByRole("region", { name: "Major holders" })
     await expect(

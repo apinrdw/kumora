@@ -109,6 +109,49 @@ describe("the stock page's Broker inventory search params", () => {
     })
   )
 
+  it.effect("opens Holdings for a link with a Holdings panel's param", () =>
+    Effect.gen(function* () {
+      for (const raw of [
+        { month: "2026-03" },
+        { panel: "local" },
+        { chart: "foreign" },
+        { view: "table" },
+        { sizeMonth: "2026-03" },
+        { sizeOrigin: "local" },
+        { sizeBase: "scripless" },
+        { sizeView: "table" },
+        { holdersMonth: "2026-09" },
+        { holdersDay: "2026-11-19" },
+      ])
+        expect((yield* parseStockSearch(raw)).tab).toBe("holdings")
+      // A param that doesn't parse, or a Broker inventory one, doesn't.
+      expect((yield* parseStockSearch({ month: "Mar" })).tab).toBeUndefined()
+      expect((yield* parseStockSearch({ range: "1Y" })).tab).toBeUndefined()
+      // Investor Tides' link, as the router settles it.
+      expect(
+        stringifySearch(
+          yield* parseStockSearch(defaultParseSearch("?holdersDay=2026-11-19"))
+        )
+      ).toBe("?tab=holdings&holdersDay=2026-11-19")
+    })
+  )
+
+  it.effect(
+    "leaves the Holdings panels' params behind on Broker inventory",
+    () =>
+      Effect.gen(function* () {
+        const holdings = yield* parseStockSearch({
+          tab: "holdings",
+          month: "2026-03",
+          holdersDay: "2026-11-19",
+          range: "1Y",
+        })
+        const next = { ...holdings, ...(yield* tabSearch("brokers")) }
+        expect(stringifySearch(next)).toBe("?range=1Y")
+        expect((yield* parseStockSearch(next)).tab).toBeUndefined()
+      })
+  )
+
   it.effect(
     "sends a link with a tab the page doesn't have to the bare URL",
     () =>

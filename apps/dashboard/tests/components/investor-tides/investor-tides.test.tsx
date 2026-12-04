@@ -471,9 +471,9 @@ describe("Investor Tides", () => {
         link.getAttribute("href")
       )
     ).toEqual([
-      "/stocks/ENRG?holdersDay=2026-11-20#daily-holders",
+      "/stocks/ENRG?tab=holdings&holdersDay=2026-11-20#daily-holders",
       "/investor-harbor?stock=ENRG&day=2026-11-20",
-      "/stocks/NSSS?holdersDay=2026-11-20#daily-holders",
+      "/stocks/NSSS?tab=holdings&holdersDay=2026-11-20#daily-holders",
       "/investor-harbor?stock=NSSS&day=2026-11-20",
     ])
   })
@@ -626,9 +626,9 @@ describe("Investor Tides, Monthly", () => {
         link.getAttribute("href")
       )
     ).toEqual([
-      "/stocks/TLKM?holdersMonth=2026-08#major-holders",
+      "/stocks/TLKM?tab=holdings&holdersMonth=2026-08#major-holders",
       "/investor-harbor?stock=TLKM",
-      "/stocks/TRUE?holdersMonth=2026-08#major-holders",
+      "/stocks/TRUE?tab=holdings&holdersMonth=2026-08#major-holders",
       "/investor-harbor?stock=TRUE",
     ])
   })

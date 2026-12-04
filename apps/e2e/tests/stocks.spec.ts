@@ -1849,6 +1849,30 @@ test.describe.serial("the Broker inventory tab", () => {
     ).toHaveAttribute("aria-selected", "true")
   })
 
+  test("opens Holdings for a link with a Holdings panel's param, and leaves it behind on Broker inventory", async ({
+    page,
+  }) => {
+    // A Holdings link from before Broker inventory opened first.
+    await page.goto(`${DASHBOARD}/stocks/BBCA?month=2026-03&range=1Y`)
+    await expect(page).toHaveURL(
+      /\/stocks\/BBCA\?tab=holdings&month=2026-03&range=1Y$/
+    )
+    const tabs = page.getByRole("tablist", { name: "Stock views" })
+    await expect(tabs.getByRole("tab", { name: "Holdings" })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    )
+    await expect(async () => {
+      await tabs.getByRole("tab", { name: "Broker inventory" }).click()
+      await expect(page).toHaveURL(/\/stocks\/BBCA\?range=1Y$/, {
+        timeout: 1000,
+      })
+    }).toPass()
+    await expect(
+      tabs.getByRole("tab", { name: "Broker inventory" })
+    ).toHaveAttribute("aria-selected", "true")
+  })
+
   test("opens Holdings at ?tab=holdings, kept on reload, and never reads the holdings on Broker inventory", async ({
     page,
   }) => {
