@@ -271,7 +271,7 @@ const GapBands = memo(function GapBands({
               width={width}
               height={frame.volumeBottom - frame.top}
               strokeDasharray="2 3"
-              className="fill-warning/10 stroke-warning/35"
+              className="fill-warning/15 stroke-warning/50"
             />
             <title>gap</title>
             {width >= BAND_LABEL ? (
