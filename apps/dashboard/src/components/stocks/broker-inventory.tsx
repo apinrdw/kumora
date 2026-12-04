@@ -1,13 +1,14 @@
 // The stock page's Broker inventory tab (spec apinrdw/kumora#437, "Dashboard:
-// the stock page"; prototype variant B, as amended on apinrdw/kumora#421):
-// the range, measure and investor controls, the plotted-brokers chips, the
-// chart with its Net buy / Net sell legend beside the hover-day and
-// selection panels, and the Broker summary, all from one read.
+// the stock page"; laid out as variant A of spec apinrdw/kumora#925): the
+// filter strip of range, measure, investor and plotted-brokers chips over
+// the chart and its Net buy / Net sell legend, the rail of the hovered day
+// and the drag selection beside it, and the Broker summary below, all from
+// one read.
 import { IconPlus, IconX } from "@tabler/icons-react"
 import { type BrokerCode, type StockCode, WibDate } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect, Option, Schema } from "effect"
-import { useEffect, useMemo, useState } from "react"
+import { type ReactNode, useEffect, useMemo, useState } from "react"
 
 import { KInput } from "@/components/k/input"
 import { kCard, kFocus } from "@/components/k/styles"
@@ -40,7 +41,7 @@ import {
   summaryFooter,
   topBrokers,
 } from "@/lib/broker-inventory"
-import { dayLabel } from "@/lib/format"
+import { count, dayLabel, shortDay } from "@/lib/format"
 import type { BrokerInventoryRead } from "@/server/broker-totals/inventory"
 
 // Each group's line colours, by rank.
@@ -169,6 +170,103 @@ export function BrokerInventory({
     () => Effect.runSync(inventoryView(read, lens, chips)),
     [read, lens, chips]
   )
+  const toggleBroker = (broker: BrokerCode) =>
+    onChips(
+      chips.includes(broker)
+        ? chips.filter((chip) => chip !== broker)
+        : [...chips, broker]
+    )
+  const strip = (
+    <FilterStrip
+      read={read}
+      window={window}
+      lens={lens}
+      chips={chips}
+      colors={view.colors}
+      onWindow={onWindow}
+      onLens={onLens}
+      onChips={onChips}
+    />
+  )
+  return (
+    // Its columns follow its own width, not the viewport's, so the sidebar's
+    // width never shifts the breakpoints.
+    <section
+      aria-labelledby="broker-inventory"
+      className="@container/inventory flex min-w-0 flex-col gap-3.5"
+    >
+      <h2 id="broker-inventory" className="sr-only">
+        Broker inventory
+      </h2>
+      {read.days.length === 0 ? (
+        <div className={cn(kCard, "flex flex-col gap-3")}>
+          {strip}
+          <p className="text-muted-foreground">
+            No broker inventory for {code} in this range yet.
+          </p>
+        </div>
+      ) : (
+        <>
+          <ChartAndRail
+            code={code}
+            read={read}
+            view={view}
+            measure={lens.measure}
+            selection={selection}
+            onSelection={onSelection}
+          >
+            {strip}
+          </ChartAndRail>
+          {/* Over the Range, never the drag selection. */}
+          <div className={cn(kCard, "order-4 min-w-0")}>
+            <BrokerSummary
+              rows={view.summary}
+              footer={view.footer}
+              measure={lens.measure}
+              colors={view.colors}
+              singles={view.singles}
+              onToggle={toggleBroker}
+            />
+          </div>
+        </>
+      )}
+    </section>
+  )
+}
+
+// A filter's small caps label over its control.
+function Field({ label, children }: { label: ReactNode; children: ReactNode }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <span className="text-[11px] font-medium tracking-[0.04em] text-muted-foreground uppercase">
+        {label}
+      </span>
+      {children}
+    </div>
+  )
+}
+
+// The Range, with the days it covers, the Measure, the Investor and the
+// plotted-brokers chips, over the chart.
+function FilterStrip({
+  read,
+  window,
+  lens,
+  chips,
+  colors,
+  onWindow,
+  onLens,
+  onChips,
+}: {
+  read: BrokerInventoryRead
+  window: InventoryWindow
+  lens: Lens
+  chips: ReadonlyArray<Chip>
+  colors: ReadonlyMap<Chip, string>
+  onWindow: (window: InventoryWindow) => void
+  onLens: (lens: Lens) => void
+  onChips: (chips: ReadonlyArray<Chip>) => void
+}) {
   const choice: RangeChoice = "range" in window ? window.range : "custom"
   // A picked date that parses, From kept before To.
   const pickDate = (end: "from" | "to", value: string) => {
@@ -178,68 +276,74 @@ export function BrokerInventory({
     const to = end === "to" ? date.value : read.to
     onWindow(from <= to ? { from, to } : { from: date.value, to: date.value })
   }
-  const toggleBroker = (broker: BrokerCode) =>
-    onChips(
-      chips.includes(broker)
-        ? chips.filter((chip) => chip !== broker)
-        : [...chips, broker]
-    )
   return (
-    <section
-      aria-labelledby="broker-inventory"
-      className={cn(kCard, "flex flex-col gap-3")}
-    >
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <h2 id="broker-inventory" className="text-[15px] font-semibold">
-          Broker inventory
-        </h2>
-        <div className="flex flex-wrap items-end gap-3">
+    <div className="flex flex-col gap-2 border-b border-border pb-3">
+      <div className="flex flex-wrap items-start gap-x-7 gap-y-3">
+        <Field
+          label={
+            <>
+              Range
+              <span className="num ml-1.5 font-normal tracking-normal normal-case">
+                {Effect.runSync(rangeSpan(read))}
+              </span>
+            </>
+          }
+        >
+          <div className="flex flex-wrap items-end gap-2">
+            <Picks
+              label="Range"
+              options={RANGES}
+              value={choice}
+              onPick={(next) =>
+                onWindow(
+                  next === "custom"
+                    ? { from: read.from, to: read.to }
+                    : { range: next }
+                )
+              }
+            />
+            {choice === "custom" && (
+              <>
+                <KInput
+                  label="From"
+                  type="date"
+                  value={read.from}
+                  min={read.earliest}
+                  max={read.to}
+                  onChange={(event) => pickDate("from", event.target.value)}
+                  className="w-36"
+                />
+                <KInput
+                  label="To"
+                  type="date"
+                  value={read.to}
+                  min={read.from}
+                  onChange={(event) => pickDate("to", event.target.value)}
+                  className="w-36"
+                />
+              </>
+            )}
+          </div>
+        </Field>
+        <Field label="Measure">
           <Picks
             label="Measure"
             options={MEASURES}
             value={lens.measure}
             onPick={(measure) => onLens({ ...lens, measure })}
           />
+        </Field>
+        <Field label="Investor">
           <Picks
             label="Investor"
             options={INVESTORS}
             value={lens.investor}
             onPick={(investor) => onLens({ ...lens, investor })}
           />
-          <Picks
-            label="Range"
-            options={RANGES}
-            value={choice}
-            onPick={(next) =>
-              onWindow(
-                next === "custom"
-                  ? { from: read.from, to: read.to }
-                  : { range: next }
-              )
-            }
-          />
-          {choice === "custom" && (
-            <>
-              <KInput
-                label="From"
-                type="date"
-                value={read.from}
-                min={read.earliest}
-                max={read.to}
-                onChange={(event) => pickDate("from", event.target.value)}
-                className="w-36"
-              />
-              <KInput
-                label="To"
-                type="date"
-                value={read.to}
-                min={read.from}
-                onChange={(event) => pickDate("to", event.target.value)}
-                className="w-36"
-              />
-            </>
-          )}
-        </div>
+        </Field>
+        <Field label="Brokers plotted">
+          <Chips chips={chips} colors={colors} onChips={onChips} />
+        </Field>
       </div>
       {read.pending !== undefined && (
         <p className="text-warning text-[12px]">
@@ -247,46 +351,32 @@ export function BrokerInventory({
           codes arrive after the close.
         </p>
       )}
-      <Chips chips={chips} colors={view.colors} onChips={onChips} />
-      {read.days.length === 0 ? (
-        <p className="text-muted-foreground">
-          No broker inventory for {code} in this range yet.
-        </p>
-      ) : (
-        <>
-          <ChartWithPanels
-            code={code}
-            read={read}
-            view={view}
-            measure={lens.measure}
-            selection={selection}
-            onSelection={onSelection}
-          />
-          <BrokerSummary
-            rows={view.summary}
-            footer={view.footer}
-            measure={lens.measure}
-            colors={view.colors}
-            singles={view.singles}
-            onToggle={toggleBroker}
-          />
-        </>
-      )}
-    </section>
+    </div>
   )
 }
 
+// "Sep 3 – Dec 2, 2026 · 63 trading days": the read's first and last days,
+// and the trading days its axis holds, gaps included.
+const rangeSpan = Effect.fnUntraced(function* (read: BrokerInventoryRead) {
+  const days = yield* count(read.days.length, "trading day", "trading days")
+  return `${yield* shortDay(read.from)} – ${yield* shortDay(read.to)}, ${read.to.slice(0, 4)} · ${days}`
+})
+
 type InventoryView = Effect.Success<ReturnType<typeof inventoryView>>
 
-// The chart and its legend, beside the hovered or pinned day's panel and
-// the drag selection's.
-function ChartWithPanels({
+// Variant A: the filter strip, chart and legend in one card, the ranking
+// tables under it, and beside them the rail of the hovered or pinned day and
+// the drag selection. Below 1100px all four stack: chart, rail, ranking. At
+// 1100px and wider the rail is a 380px column that sticks while the column
+// beside it scrolls, held in this wrapper so it stops above the summary.
+function ChartAndRail({
   code,
   read,
   view,
   measure,
   selection,
   onSelection,
+  children,
 }: {
   code: StockCode
   read: BrokerInventoryRead
@@ -294,6 +384,8 @@ function ChartWithPanels({
   measure: Measure
   selection: DaySpan | undefined
   onSelection: (span: DaySpan | undefined) => void
+  // The filter strip.
+  children: ReactNode
 }) {
   // The hovered and the pinned day, each of the read it indexes, so a new
   // read drops them.
@@ -323,37 +415,45 @@ function ChartWithPanels({
     [read, view, selection]
   )
   return (
-    <div className="flex flex-col gap-4 xl:flex-row xl:items-start">
-      <div className="flex min-w-0 flex-1 flex-col gap-3">
-        <BrokerInventoryChart
-          code={code}
-          days={read.days}
-          built={read.built}
-          candles={read.candles}
-          lines={view.lines}
-          marked={marked}
-          pinned={pinned !== undefined}
-          selection={selection}
-          onHover={(day) =>
-            setHovered(day === undefined ? undefined : { read, day })
-          }
-          onPin={(day) =>
-            setPin(pinned === undefined ? { read, day } : undefined)
-          }
-          onSelect={onSelection}
-        />
-        <div className="flex flex-wrap gap-x-6 gap-y-1 text-[12px]">
-          <Legend
-            label="Net buy"
-            lines={view.lines.filter(({ buyer }) => buyer)}
+    <div className="contents @min-[68.75rem]/inventory:grid @min-[68.75rem]/inventory:grid-cols-[minmax(0,1fr)_380px] @min-[68.75rem]/inventory:items-start @min-[68.75rem]/inventory:gap-3.5">
+      <div className="contents @min-[68.75rem]/inventory:flex @min-[68.75rem]/inventory:min-w-0 @min-[68.75rem]/inventory:flex-col @min-[68.75rem]/inventory:gap-3.5">
+        <div className={cn(kCard, "order-1 flex min-w-0 flex-col gap-3")}>
+          {children}
+          <BrokerInventoryChart
+            code={code}
+            days={read.days}
+            built={read.built}
+            candles={read.candles}
+            lines={view.lines}
+            marked={marked}
+            pinned={pinned !== undefined}
+            selection={selection}
+            onHover={(day) =>
+              setHovered(day === undefined ? undefined : { read, day })
+            }
+            onPin={(day) =>
+              setPin(pinned === undefined ? { read, day } : undefined)
+            }
+            onSelect={onSelection}
           />
-          <Legend
-            label="Net sell"
-            lines={view.lines.filter(({ buyer }) => !buyer)}
-          />
+          <div className="flex flex-wrap gap-x-6 gap-y-1 text-[12px]">
+            <Legend
+              label="Net buy"
+              lines={view.lines.filter(({ buyer }) => buyer)}
+            />
+            <Legend
+              label="Net sell"
+              lines={view.lines.filter(({ buyer }) => !buyer)}
+            />
+          </div>
         </div>
+        {/* The Net buyers and Net sellers tables go here, order-3
+            (apinrdw/kumora#930). */}
       </div>
-      <div className="flex flex-col gap-3 xl:w-[360px] xl:shrink-0">
+      <aside
+        aria-label="Day and selection"
+        className="order-2 grid min-w-0 grid-cols-1 items-start gap-3.5 @min-[45rem]/inventory:grid-cols-2 @min-[68.75rem]/inventory:sticky @min-[68.75rem]/inventory:top-[calc(var(--banner-h,0px)+var(--header-h)+1rem)] @min-[68.75rem]/inventory:grid-cols-1"
+      >
         <HoverDayPanel
           code={code}
           hover={hover}
@@ -361,16 +461,14 @@ function ChartWithPanels({
           measure={measure}
           colors={view.colors}
         />
-        {summary !== undefined && (
-          <SelectionPanel
-            code={code}
-            selection={summary}
-            measure={measure}
-            colors={view.colors}
-            onClear={() => onSelection(undefined)}
-          />
-        )}
-      </div>
+        <SelectionPanel
+          code={code}
+          selection={summary}
+          measure={measure}
+          colors={view.colors}
+          onClear={() => onSelection(undefined)}
+        />
+      </aside>
     </div>
   )
 }
