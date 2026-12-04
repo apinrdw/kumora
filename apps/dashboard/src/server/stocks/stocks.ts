@@ -40,7 +40,7 @@ export const stockPageView = Effect.fn("stockPageView")(function* (
   code: string,
   month: string | undefined
 ) {
-  yield* authorize(headers, `/stocks/${encodeURIComponent(code)}`)
+  yield* authorize(headers, `/stocks/${encodeURIComponent(code)}?tab=holdings`)
   return yield* stockPage(yield* stockCode(code), month)
 })
 
@@ -50,7 +50,7 @@ export const brokerInventoryView = Effect.fn("brokerInventoryView")(function* (
   code: string,
   window: InventoryWindow
 ) {
-  yield* authorize(headers, `/stocks/${encodeURIComponent(code)}?tab=brokers`)
+  yield* authorize(headers, `/stocks/${encodeURIComponent(code)}`)
   return yield* brokerInventory(
     yield* stockCode(code),
     window,

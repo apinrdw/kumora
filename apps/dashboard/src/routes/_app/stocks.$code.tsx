@@ -1,11 +1,13 @@
-import { createFileRoute } from "@tanstack/react-router"
+import { createFileRoute, redirect } from "@tanstack/react-router"
 import { clientRuntime } from "@workspace/client"
 import { loadServerFn, runLoader } from "@workspace/server/loader"
+import { StockCode } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
-import { Effect } from "effect"
+import { Effect, Schema } from "effect"
 import { useCallback, useEffect, useMemo } from "react"
 
 import { StockCodePicker } from "@/components/market-live/stock-code-picker"
+import type { StockCodeList } from "@/components/market-live/use-stock-code-list"
 import { monthOf } from "@/domain/holdings"
 import { BrokerInventory } from "@/components/stocks/broker-inventory"
 import { DailyHolders } from "@/components/stocks/daily-holders"
@@ -25,6 +27,7 @@ import {
   pickerSearch,
   selectionOf,
   type StockSearch,
+  strayTab,
   type Tab,
   windowSearch,
 } from "@/lib/stock-search"
@@ -35,15 +38,19 @@ import {
   stockPageFn,
 } from "@/server/stocks/stocks.functions"
 
-interface StockPageData {
-  readonly page: StockPage
-  // Only on the Broker inventory tab.
-  readonly inventory: BrokerInventoryRead | undefined
-}
+// Each tab's own read, and nothing else: Broker inventory never reads the
+// holdings. Either read answers not found to a code that isn't a stock's.
+type StockPageData = { readonly code: StockCode } & (
+  | { readonly tab: "brokers"; readonly inventory: BrokerInventoryRead }
+  | { readonly tab: "holdings"; readonly page: StockPage }
+)
+
+// The code a read answered for, so a stock's.
+const answeredCode = Schema.decodeUnknownSync(StockCode)
 
 const TABS: ReadonlyArray<{ value: Tab; label: string }> = [
-  { value: "holdings", label: "Holdings" },
   { value: "brokers", label: "Broker inventory" },
+  { value: "holdings", label: "Holdings" },
 ]
 
 export const Route = createFileRoute("/_app/stocks/$code")({
@@ -54,34 +61,43 @@ export const Route = createFileRoute("/_app/stocks/$code")({
   },
   validateSearch: (raw: Record<string, unknown>) =>
     Effect.runSync(parseStockSearch(raw)),
-  // The range only on its tab, so the holdings never reload for it.
-  loaderDeps: ({ search }) => ({
-    month: search.month,
-    inventory:
-      search.tab === "brokers"
-        ? Effect.runSync(inventoryWindow(search))
-        : undefined,
-  }),
+  // An old `?tab=brokers` link opens Broker inventory on the URL without it.
+  // `location.search` is the raw search, before validateSearch.
+  beforeLoad: ({ location, params, search }) => {
+    if (Effect.runSync(strayTab(location.search)))
+      throw redirect({ to: "/stocks/$code", params, search, replace: true })
+  },
+  // Each tab's params only, so neither tab reloads for the other's.
+  loaderDeps: ({ search }) =>
+    search.tab === "holdings"
+      ? { tab: search.tab, month: search.month }
+      : {
+          tab: "brokers" as const,
+          window: Effect.runSync(inventoryWindow(search)),
+        },
   // Declared, so the route's type doesn't depend on itself through
   // loadServerFn.
   loader: ({ params, deps }): Promise<StockPageData> =>
-    runLoader(
-      Effect.all(
-        {
-          page: loadServerFn(() =>
-            stockPageFn({ data: { code: params.code, month: deps.month } })
-          ),
-          inventory:
-            deps.inventory === undefined
-              ? Effect.succeed(undefined)
-              : loadServerFn(() =>
-                  brokerInventoryFn({
-                    data: { code: params.code, window: deps.inventory },
-                  })
-                ),
-        },
-        { concurrency: "unbounded" }
-      )
+    runLoader<StockPageData>(
+      deps.tab === "holdings"
+        ? Effect.map(
+            loadServerFn(() =>
+              stockPageFn({ data: { code: params.code, month: deps.month } })
+            ),
+            (page) => ({ code: page.code, tab: "holdings", page })
+          )
+        : Effect.map(
+            loadServerFn(() =>
+              brokerInventoryFn({
+                data: { code: params.code, window: deps.window },
+              })
+            ),
+            (inventory) => ({
+              code: answeredCode(params.code),
+              tab: "brokers",
+              inventory,
+            })
+          )
     ),
   head: ({ params }) => ({
     meta: [{ title: `${params.code} · KUMORA Terminal` }],
@@ -89,10 +105,20 @@ export const Route = createFileRoute("/_app/stocks/$code")({
   component: StockPageView,
 })
 
+// The holdings read's issuer name on its tab; the picker's list's
+// otherwise, which names it once loaded.
+function issuerNameOf(data: StockPageData, list: StockCodeList) {
+  if (data.tab === "holdings") return data.page.issuerName
+  if (list._tag !== "Ready") return undefined
+  return list.codes.find(({ code }) => code === data.code)?.name || undefined
+}
+
 function StockPageView() {
-  const { page, inventory }: StockPageData = Route.useLoaderData()
+  const data: StockPageData = Route.useLoaderData()
+  const { code } = data
   const search = Route.useSearch()
-  const tab = search.tab ?? "holdings"
+  const tab = data.tab
+  const inventory = data.tab === "brokers" ? data.inventory : undefined
   const navigate = Route.useNavigate()
   // Stable while their params are, so the tab's figures recompute only when
   // one changes.
@@ -120,11 +146,12 @@ function StockPageView() {
           ),
     [inventory, search.selFrom, search.selTo]
   )
-  const list = useStockList(`/stocks/${page.code}`)
+  const list = useStockList(`/stocks/${code}`)
+  const issuerName = issuerNameOf(data, list)
   // Bare /stocks opens it next time.
   useEffect(() => {
-    clientRuntime.runFork(rememberStock(page.code))
-  }, [page.code])
+    clientRuntime.runFork(rememberStock(code))
+  }, [code])
   // Each control changes its own search param, at its default left out.
   const setSearch = useCallback(
     (change: StockSearch) =>
@@ -154,10 +181,10 @@ function StockPageView() {
     >
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold">
-          {page.code}{" "}
-          {page.issuerName && (
+          {code}{" "}
+          {issuerName && (
             <span className="font-medium text-muted-foreground">
-              {page.issuerName}
+              {issuerName}
             </span>
           )}
         </h1>
@@ -166,10 +193,10 @@ function StockPageView() {
           label="Stock"
           placeholder="Switch stock"
           className="w-full sm:w-72"
-          onPick={(code) =>
+          onPick={(picked) =>
             void navigate({
               to: "/stocks/$code",
-              params: { code },
+              params: { code: picked },
               search: Effect.runSync(pickerSearch(search)),
             })
           }
@@ -187,7 +214,7 @@ function StockPageView() {
             role="tab"
             aria-selected={value === tab}
             onClick={() =>
-              setSearch({ tab: value === "holdings" ? undefined : value })
+              setSearch({ tab: value === "brokers" ? undefined : value })
             }
             className={cn(
               "-mb-px border-b-2 py-2",
@@ -200,9 +227,9 @@ function StockPageView() {
           </button>
         ))}
       </div>
-      {inventory !== undefined && tab === "brokers" ? (
+      {inventory !== undefined ? (
         <BrokerInventory
-          code={page.code}
+          code={code}
           read={inventory}
           window={Effect.runSync(inventoryWindow(search))}
           lens={lens}
@@ -219,7 +246,9 @@ function StockPageView() {
           }
         />
       ) : (
-        <Holdings page={page} setSearch={setSearch} />
+        data.tab === "holdings" && (
+          <Holdings page={data.page} setSearch={setSearch} />
+        )
       )}
     </div>
   )

@@ -59,14 +59,16 @@ describe("the stock page", () => {
       )
       assert.deepStrictEqual(
         error,
-        new Unauthorized({ redirectTo: "/sign-in?redirect=%2Fstocks%2FBBCA" })
+        new Unauthorized({
+          redirectTo: "/sign-in?redirect=%2Fstocks%2FBBCA%3Ftab%3Dholdings",
+        })
       )
       assert.deepStrictEqual(
         yield* Effect.flip(
           brokerInventoryView(headers(), "BBCA", { range: "3M" })
         ),
         new Unauthorized({
-          redirectTo: "/sign-in?redirect=%2Fstocks%2FBBCA%3Ftab%3Dbrokers",
+          redirectTo: "/sign-in?redirect=%2Fstocks%2FBBCA",
         })
       )
       const list = yield* Effect.flip(stockListView(headers(), "/stocks/BBCA"))
