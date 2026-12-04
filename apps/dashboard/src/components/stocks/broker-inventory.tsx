@@ -2,8 +2,8 @@
 // the stock page"; laid out as variant A of spec apinrdw/kumora#925): the
 // filter strip of range, measure, investor and plotted-brokers chips over
 // the chart and its Net buy / Net sell legend, the rail of the hovered day
-// and the drag selection beside it, and the Broker summary below, all from
-// one read.
+// and the drag selection beside it, the Net buyers and Net sellers under
+// the chart, and the Broker summary below, all from one read.
 import { IconPlus, IconX } from "@tabler/icons-react"
 import { type BrokerCode, type StockCode, WibDate } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
@@ -23,6 +23,7 @@ import {
 } from "@/components/stocks/broker-inventory-panels"
 import { BrokerSummary } from "@/components/stocks/broker-summary"
 import { Picks } from "@/components/stocks/choice"
+import { NetRankings } from "@/components/stocks/net-rankings"
 import {
   brokersToDate,
   brokerSummary,
@@ -214,6 +215,16 @@ export function BrokerInventory({
             measure={lens.measure}
             selection={selection}
             onSelection={onSelection}
+            rankings={
+              <NetRankings
+                read={read}
+                lens={lens}
+                summary={view.summary}
+                colors={view.colors}
+                singles={view.singles}
+                onToggle={toggleBroker}
+              />
+            }
           >
             {strip}
           </ChartAndRail>
@@ -376,6 +387,7 @@ function ChartAndRail({
   measure,
   selection,
   onSelection,
+  rankings,
   children,
 }: {
   code: StockCode
@@ -384,6 +396,8 @@ function ChartAndRail({
   measure: Measure
   selection: DaySpan | undefined
   onSelection: (span: DaySpan | undefined) => void
+  // The Net buyers and Net sellers tables.
+  rankings: ReactNode
   // The filter strip.
   children: ReactNode
 }) {
@@ -447,8 +461,7 @@ function ChartAndRail({
             />
           </div>
         </div>
-        {/* The Net buyers and Net sellers tables go here, order-3
-            (apinrdw/kumora#930). */}
+        {rankings}
       </div>
       <aside
         aria-label="Day and selection"

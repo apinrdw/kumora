@@ -1706,6 +1706,18 @@ const summaryRow = (page: Page, broker: string) =>
       has: page.getByRole("rowheader", { name: new RegExp(`^${broker}`) }),
     })
 
+// A Net buyers or Net sellers table.
+const rankingTable = (page: Page, side: "Net buyers" | "Net sellers") =>
+  brokerInventory(page).getByRole("table", { name: side })
+
+// A ranking table's brokers, in its order: each row header's code, without
+// its [F] or [D].
+const ranked = (page: Page, side: "Net buyers" | "Net sellers") =>
+  rankingTable(page, side)
+    .locator("tbody th")
+    .allInnerTexts()
+    .then((codes) => codes.map((code) => code.replace(/\W*\[[FD]\]$/, "")))
+
 // A table row's last cell: its Freq.
 const freqCell = (row: Locator) => row.locator("td").last()
 
@@ -1948,6 +1960,82 @@ test.describe.serial("the Broker inventory tab", () => {
       })
     }).toPass()
     await expect.poll(() => plotted(page)).toStrictEqual(TOP_3M)
+  })
+
+  test("ranks Net buyers above 0 and Net sellers at or below it, and re-ranks for the Range and the Investor filter", async ({
+    page,
+  }) => {
+    await page.goto(`${DASHBOARD}/stocks/BBCA`)
+    // Over 3M, as in the Top 5 chips, then MG a buyer and NI a seller.
+    await expect
+      .poll(() => ranked(page, "Net buyers"))
+      .toStrictEqual(["YP", "PD", "CC", "KZ", "AK", "MG"])
+    await expect
+      .poll(() => ranked(page, "Net sellers"))
+      .toStrictEqual(["BK", "ZP", "RX", "CS", "DX", "NI"])
+    // KZ trades for foreign investors, YP for domestic ones; a net keeps
+    // its sign and never takes a triangle.
+    const kz = rankingTable(page, "Net buyers").getByRole("row", {
+      name: /^KZ/,
+    })
+    await expect(kz.getByRole("rowheader")).toHaveText("KZ[F]")
+    await expect(kz).toContainText(/\+[\d,]+/)
+    await expect(kz).not.toContainText(/[▲▼]/)
+    await expect(
+      rankingTable(page, "Net buyers").getByRole("rowheader", { name: /^YP/ })
+    ).toHaveText("YP[D]")
+    await expect(
+      rankingTable(page, "Net sellers").getByRole("row", { name: /^BK/ })
+    ).toContainText(/−[\d,]+/)
+    // Over 2W, NI's late buying and MG's late selling swap their sides.
+    await expect(async () => {
+      await rangePreset(page, "2W").click()
+      await expect(page).toHaveURL(/[?&]range=2W/, { timeout: 1000 })
+    }).toPass()
+    await expect
+      .poll(() => ranked(page, "Net buyers"))
+      .toStrictEqual(["NI", "YP", "PD", "CC", "KZ", "AK"])
+    await expect
+      .poll(() => ranked(page, "Net sellers"))
+      .toStrictEqual(["MG", "BK", "ZP", "RX", "CS", "DX"])
+    await lensPick(page, "Investor", "Foreign").click()
+    await expect(page).toHaveURL(/[?&]investor=foreign/)
+    await expect.poll(() => ranked(page, "Net buyers")).toStrictEqual(["KZ"])
+    await expect.poll(() => ranked(page, "Net sellers")).toStrictEqual(["BK"])
+  })
+
+  test("shows each ranking table's Freq whole at 1440 and on the foldables", async ({
+    page,
+  }) => {
+    for (const [width, height] of [
+      [1440, 900],
+      [1224, 924],
+      [984, 1092],
+      [884, 1028],
+      [626, 890],
+    ] as const) {
+      await page.setViewportSize({ width, height })
+      await page.goto(`${DASHBOARD}/stocks/BBCA`)
+      for (const side of ["Net buyers", "Net sellers"] as const) {
+        const table = rankingTable(page, side)
+        const freq = table.getByRole("columnheader", { name: "Freq" })
+        await freq.scrollIntoViewIfNeeded()
+        await expect(freq, `${side} at ${width}`).toBeInViewport({ ratio: 1 })
+        // The table fits its card: nothing scrolls sideways out of sight.
+        await expect
+          .poll(
+            () =>
+              table.evaluate((element) => {
+                const scroller = element.parentElement
+                return scroller === null
+                  ? false
+                  : scroller.scrollWidth <= scroller.clientWidth
+              }),
+            { message: `${side} at ${width}` }
+          )
+          .toBe(true)
+      }
+    }
   })
 
   test("the investor filter and measure reshape the summary and lines, and a reload keeps them", async ({
