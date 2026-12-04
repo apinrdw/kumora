@@ -1724,9 +1724,13 @@ const dayPanel = (page: Page) =>
 const selectionPanel = (page: Page) =>
   brokerInventory(page).getByRole("region", { name: "Selection", exact: true })
 
-// The middle of `day`'s candle body: the chart's x for that day.
+// The middle of `day`'s candle body: the chart's x for that day. Scrolled
+// into view first: the chart's height follows the screen's, so a candle low
+// on the price scale can sit under the fold, where the mouse reaches nothing.
 const candleCentre = async (page: Page, day: string) => {
-  const box = await candleOf(page, day).boundingBox()
+  const candle = candleOf(page, day)
+  await candle.scrollIntoViewIfNeeded()
+  const box = await candle.boundingBox()
   if (box === null) throw new Error(`no candle for ${day}`)
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
 }
@@ -2145,6 +2149,13 @@ test.describe.serial("the Broker inventory tab", () => {
     await expect(async () => {
       const start = await candleCentre(page, from)
       const end = await candleCentre(page, to)
+      // The press lands on the candle's link, as a reader's would.
+      expect(
+        await candleOf(page, from).evaluate(
+          (link, { x, y }) => link.contains(document.elementFromPoint(x, y)),
+          start
+        )
+      ).toBe(true)
       await page.mouse.move(start.x, start.y)
       await page.mouse.down()
       await page.mouse.move(end.x, end.y, { steps: 8 })
