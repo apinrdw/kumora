@@ -857,10 +857,11 @@ export function BrokerInventoryChart({
   const shaded = drag ?? selection
   return (
     // Its height follows the screen's, as variant A's chart does (spec
-    // apinrdw/kumora#925); the SVG is drawn at the size measured.
+    // apinrdw/kumora#925), and grows taller beside the 2600px summary
+    // column; the SVG is drawn at the size measured.
     <div
       ref={ref}
-      className="h-[clamp(22.5rem,62svh,53.75rem)] w-full min-w-0 overflow-hidden"
+      className="h-[clamp(22.5rem,62svh,53.75rem)] w-full min-w-0 overflow-hidden @min-[162.5rem]/inventory:h-[min(70svh,65rem)]"
     >
       <svg
         width={frame.width}

@@ -1,13 +1,25 @@
 // The Broker inventory tab's Broker summary (spec apinrdw/kumora#437,
-// "Broker summary"; prototype variant B): every broker that traded the code
-// in the range, by net, with a swatch on each plotted one. A row's click
-// adds or removes its single-broker chip.
+// "Broker summary"; sortable as in spec apinrdw/kumora#925): every broker
+// that traded the code in the range, by net unless a header sorts it, with a
+// swatch on each plotted one. A row's click adds or removes its
+// single-broker chip.
 import type { BrokerCode } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
+import { useMemo, useState } from "react"
 
+import { SortButton } from "@/components/k/data-table"
 import { kFocus } from "@/components/k/styles"
-import type { Measure, SummaryFooter, SummaryRow } from "@/lib/broker-inventory"
+import {
+  DEFAULT_SUMMARY_SORT,
+  type Measure,
+  nextSummarySort,
+  type SummaryColumn,
+  type SummaryFooter,
+  type SummaryRow,
+  type SummarySort,
+  sortSummary,
+} from "@/lib/broker-inventory"
 import { compact, compactIdr, count, lots, plain, sign } from "@/lib/format"
 
 /** +1,250 lots or −Rp1.23 B */
@@ -37,6 +49,48 @@ const footerLine = Effect.fnUntraced(function* (footer: SummaryFooter) {
   ].join(" · ")
 })
 
+// The headers, in column order; Net's label follows the Measure.
+const COLUMNS: ReadonlyArray<{ column: SummaryColumn; label: string }> = [
+  { column: "broker", label: "Broker" },
+  { column: "buyLots", label: "Buy lots" },
+  { column: "avgBuy", label: "Avg buy" },
+  { column: "sellLots", label: "Sell lots" },
+  { column: "avgSell", label: "Avg sell" },
+  { column: "net", label: "Net" },
+  { column: "freq", label: "Freq" },
+]
+
+const ARIA_SORT = { asc: "ascending", desc: "descending" } as const
+
+// A header that sorts its column, and flips the sort when it already does.
+function SortHeader({
+  column,
+  label,
+  sort,
+  onSort,
+}: {
+  column: SummaryColumn
+  label: string
+  sort: SummarySort
+  onSort: (sort: SummarySort) => void
+}) {
+  const dir = sort.column === column ? sort.dir : undefined
+  return (
+    <th
+      scope="col"
+      aria-sort={dir === undefined ? "none" : ARIA_SORT[dir]}
+      className={cn(dir !== undefined && "text-foreground")}
+    >
+      <SortButton
+        label={label}
+        align={column === "broker" ? "left" : "right"}
+        dir={dir}
+        onClick={() => onSort(Effect.runSync(nextSummarySort(sort, column)))}
+      />
+    </th>
+  )
+}
+
 export function BrokerSummary({
   rows,
   footer,
@@ -54,36 +108,51 @@ export function BrokerSummary({
   singles: ReadonlySet<BrokerCode>
   onToggle: (broker: BrokerCode) => void
 }) {
+  const [sort, setSort] = useState(DEFAULT_SUMMARY_SORT)
+  const sorted = useMemo(
+    () => Effect.runSync(sortSummary(rows, sort)),
+    [rows, sort]
+  )
   return (
-    <section aria-labelledby="broker-summary" className="flex flex-col gap-2">
+    <section
+      aria-labelledby="broker-summary"
+      className="flex min-h-0 flex-1 flex-col gap-2"
+    >
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h3 id="broker-summary" className="text-[13px] font-semibold">
           Broker summary
         </h3>
         <span className="text-[12px] text-muted-foreground">
-          Click a row to add or remove its line
+          Sort by any column · click a row to add or remove its line
         </span>
       </div>
-      <div className="overflow-x-auto">
+      {/* Beside the chart column at 2600px it scrolls within its height. */}
+      <div className="min-h-0 flex-1 overflow-auto">
         <table
           aria-label="Broker summary"
-          className="w-full text-[13px] whitespace-nowrap [&_td]:px-2 [&_td]:py-1 [&_td]:text-right [&_th]:px-2 [&_th]:py-1 [&_th]:text-right [&_th]:font-medium [&_th]:text-muted-foreground [&_th:first-child]:text-left [&_tr]:border-b [&_tr]:border-border"
+          className="[&_thead_th]:bg-surface w-full text-[13px] whitespace-nowrap [&_td]:px-2 [&_td]:py-1 [&_td]:text-right [&_th]:px-2 [&_th]:py-1 [&_th]:text-right [&_th]:font-medium [&_th]:text-muted-foreground [&_th:first-child]:text-left [&_thead_th]:sticky [&_thead_th]:top-0 [&_tr]:border-b [&_tr]:border-border"
         >
           <thead>
             <tr>
-              <th scope="col">Broker</th>
-              <th scope="col">Buy lots</th>
-              <th scope="col">Avg buy</th>
-              <th scope="col">Sell lots</th>
-              <th scope="col">Avg sell</th>
-              <th scope="col">
-                {measure === "lots" ? "Net lots" : "Net value"}
-              </th>
-              <th scope="col">Freq</th>
+              {COLUMNS.map(({ column, label }) => (
+                <SortHeader
+                  key={column}
+                  column={column}
+                  label={
+                    column !== "net"
+                      ? label
+                      : measure === "lots"
+                        ? "Net lots"
+                        : "Net value"
+                  }
+                  sort={sort}
+                  onSort={setSort}
+                />
+              ))}
             </tr>
           </thead>
           <tbody className="num">
-            {rows.map((row) => {
+            {sorted.map((row) => {
               const color = colors.get(row.broker)
               return (
                 <tr

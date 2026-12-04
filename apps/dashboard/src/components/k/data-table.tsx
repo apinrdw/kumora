@@ -214,7 +214,7 @@ const bodyState = (
   )
 
 /** Spreads every other button prop so it can serve as a tooltip trigger. */
-function SortButton({
+export function SortButton({
   label,
   align,
   dir,
