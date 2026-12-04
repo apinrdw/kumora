@@ -186,14 +186,17 @@ test("from 2560 px, every pane is visible at once in layout D's five columns", a
   const [strip, watchlistBooks, book, sweeps, charts, flow, map, sonar] =
     await Promise.all(AREAS.map((name) => boxOf(area(page, name))))
   // The strip spans the columns over them.
-  for (const pane of [watchlistBooks!, book!, charts!, flow!, map!])
+  for (const pane of [watchlistBooks!, flow!, charts!, book!, map!])
     expect(pane.y).toBeGreaterThanOrEqual(strip!.y + strip!.height)
-  // Left to right: the watchlist books, the book, the charts, the flow, the
+  // Left to right: the watchlist books, the flow, the charts, the book, the
   // map.
-  const columns = [watchlistBooks!, book!, charts!, flow!, map!].map(
+  const columns = [watchlistBooks!, flow!, charts!, book!, map!].map(
     (pane) => pane.x
   )
   expect(columns).toEqual([...columns].sort((a, b) => a - b))
+  // The flow down its whole column.
+  expect(flow!.y).toBe(book!.y)
+  expect(flow!.y + flow!.height).toBe(sweeps!.y + sweeps!.height)
   // The sweep log under the book, the Sonar under the map.
   expect(sweeps!.x).toBe(book!.x)
   expect(sweeps!.y).toBeGreaterThan(book!.y)

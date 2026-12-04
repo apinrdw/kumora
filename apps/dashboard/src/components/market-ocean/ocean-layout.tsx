@@ -128,8 +128,8 @@ const tabbedClass = (area: Tabbed, narrow: Pane, side: Pane) =>
 /**
  * Market Ocean's layout (spec apinrdw/kumora#908, "Layout"; layout D of its
  * prototype). From 2560 px, five columns under the strip: the watchlist
- * books; the selected code's book over its sweep log; the charts; All codes
- * and the tape, as tabs; the map over the Sonar. From 1280 px, four: the
+ * books; All codes and the tape, as tabs; the charts; the selected code's
+ * book over its sweep log; the map over the Sonar. From 1280 px, four: the
  * map, the Sonar, All codes and the tape share the right column's tabs.
  * Both are at least as tall as the window below them, the charts and the
  * book setting the rows, and every other pane scrolls inside its cell. Narrower, the strip, the charts, then one tab bar showing one
@@ -200,7 +200,7 @@ export function OceanLayout({
         // 1280 px.
         "min-[80rem]:grid-cols-[minmax(0,1.05fr)_minmax(16rem,.8fr)_minmax(0,1.7fr)_minmax(16rem,1.1fr)] min-[80rem]:grid-rows-[auto_auto_minmax(auto,.4fr)_minmax(0,.6fr)] min-[80rem]:[grid-template-areas:'strip_strip_strip_strip'_'watchlistBooks_book_charts_mtabs'_'watchlistBooks_book_charts_side'_'watchlistBooks_sweeps_charts_side']",
         // 2560 px.
-        "min-[160rem]:grid-cols-[minmax(0,6.6fr)_minmax(0,1.95fr)_minmax(0,5.5fr)_minmax(0,1.95fr)_minmax(0,4fr)] min-[160rem]:grid-rows-[auto_minmax(auto,.36fr)_minmax(0,.64fr)] min-[160rem]:[grid-template-areas:'strip_strip_strip_strip_strip'_'watchlistBooks_book_charts_flow_map'_'watchlistBooks_sweeps_charts_flow_sonar']"
+        "min-[160rem]:grid-cols-[minmax(0,6.6fr)_minmax(0,1.95fr)_minmax(0,5.5fr)_minmax(0,1.95fr)_minmax(0,4fr)] min-[160rem]:grid-rows-[auto_minmax(auto,.36fr)_minmax(0,.64fr)] min-[160rem]:[grid-template-areas:'strip_strip_strip_strip_strip'_'watchlistBooks_flow_charts_book_map'_'watchlistBooks_flow_charts_sweeps_sonar']"
       )}
     >
       {cell("strip", panes.strip)}
