@@ -1623,7 +1623,9 @@ test.describe.serial("the stock page", () => {
 })
 
 // BBCA's last 80 trading days before today, with the one 25 trading days
-// back never built. Ten brokers buy or sell the same lots every day; over
+// back never built. Every candle sits at 9,000 but the oldest, which opens
+// at 11,000, and the newest, which closes at 9,900: so the header's change is
+// +10% over any Range short of the oldest day, and −10% over 1Y. Ten brokers buy or sell the same lots every day; over
 // the last 10 days NI turns from seller to the biggest buyer and MG the
 // other way, so 2W's Top 5 differ from 3M's.
 const STEADY = {
@@ -1650,6 +1652,8 @@ const BROKER_DAYS: ReadonlyArray<SeededDay> = tradingDaysBeforeToday(80)
     return {
       day,
       price: 9_000,
+      ...(index === 0 && { open: 11_000 }),
+      ...(index === 79 && { close: 9_900 }),
       // The newest day built with 3 of its trades missing.
       missingTrades: index === 79 ? 3 : 0,
       flows: Object.entries(nets).map(([broker, net]) => ({
@@ -1834,6 +1838,33 @@ test.describe.serial("the Broker inventory tab", () => {
     // One Broker inventory read per range, and no holdings read.
     expect(calls.filter((name) => name === "brokerInventoryFn")).toHaveLength(2)
     expect(calls).not.toContain("stockPageFn")
+  })
+
+  test("heads the page with the last close and its change over the Range, Recorded", async ({
+    page,
+  }) => {
+    const quote = page.getByRole("group", { name: "Last close" })
+    await page.goto(`${DASHBOARD}/stocks/BBCA`)
+    // 3M opens on a 9,000 open; the newest day closes at 9,900.
+    await expect(quote).toContainText(/^9,900\s*▲ 10\.00% naik\s*over 3M/)
+    await expect(quote).toContainText("RECORDED")
+    // Until the page hydrates, a click does nothing.
+    await expect(async () => {
+      await rangePreset(page, "1Y").click()
+      await expect(page).toHaveURL(/[?&]range=1Y/, { timeout: 1000 })
+    }).toPass()
+    // 1Y reaches the oldest day, which opens at 11,000.
+    await expect(quote).toContainText(/^9,900\s*▼ 10\.00% turun\s*over 1Y/)
+    // Holdings has no Range: the same header, without the close.
+    await page
+      .getByRole("tablist", { name: "Stock views" })
+      .getByRole("tab", { name: "Holdings" })
+      .click()
+    await expect(page).toHaveURL(/[?&]tab=holdings/)
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+      `BBCA ${BBCA}`
+    )
+    await expect(quote).toHaveCount(0)
   })
 
   test("opens bare and re-ranks for another preset", async ({ page }) => {
