@@ -36,16 +36,17 @@ export interface InventoryLine {
   readonly values: ReadonlyArray<number>
 }
 
-// The SVG's height, and the margins around the plot: net labels on the
-// left, the lines' broker codes then prices on the right, day labels below.
+// The SVG's height until its container is measured, and the margins around
+// the plot: net labels on the left, the lines' broker codes then prices on
+// the right, day labels below.
 const HEIGHT = 420
 const LEFT = 64
 const RIGHT = 84
 const TOP = 16
 const BOTTOM = 24
-// The volume strip's height under the plot, about 15% of the chart's, and
-// the space above it.
-const VOLUME = Math.round(HEIGHT * 0.15)
+// The volume strip's share of the chart's height under the plot, and the
+// space above it.
+const VOLUME = 0.15
 const VOLUME_GAP = 10
 // `labelPrices` keeps labels 13 px apart; the price axis asks it for a
 // pane this many times shorter, so its labels sit about 52 px apart.
@@ -119,7 +120,7 @@ const niceStep = (span: number, count: number) =>
   })
 
 const chartFrame = Effect.fnUntraced(function* (
-  width: number,
+  { width, height }: Size,
   days: number,
   lines: ReadonlyArray<InventoryLine>,
   candles: CandleColumns
@@ -138,8 +139,9 @@ const chartFrame = Effect.fnUntraced(function* (
   for (let net = bottomNet; net <= topNet + tick / 2; net += tick)
     netTicks.push(net)
   const right = width - RIGHT
-  const volumeBottom = HEIGHT - BOTTOM
-  const volumeTop = volumeBottom - VOLUME
+  const volume = Math.round(height * VOLUME)
+  const volumeBottom = height - BOTTOM
+  const volumeTop = volumeBottom - volume
   const bottom = volumeTop - VOLUME_GAP
   const step = (right - LEFT) / Math.max(1, days)
   const lowPrice = Math.min(...candles.low)
@@ -161,7 +163,7 @@ const chartFrame = Effect.fnUntraced(function* (
   const maxVolume = Math.max(0, ...candles.volume)
   return {
     width,
-    height: HEIGHT,
+    height,
     left: LEFT,
     right,
     top: TOP,
@@ -180,8 +182,8 @@ const chartFrame = Effect.fnUntraced(function* (
     priceTicks,
     volumeTop,
     volumeBottom,
-    volumeHeight: (volume: number) =>
-      maxVolume > 0 ? (volume / maxVolume) * VOLUME : 0,
+    volumeHeight: (at: number) =>
+      maxVolume > 0 ? (at / maxVolume) * volume : 0,
     maxVolume,
   } satisfies ChartFrame
 })
@@ -219,20 +221,33 @@ const labelYs = Effect.fnUntraced(function* (ends: ReadonlyArray<number>) {
   return ys
 })
 
-// The container's width, measured.
-function useWidth() {
+interface Size {
+  readonly width: number
+  readonly height: number
+}
+
+// The container's size, measured; its height while it has none, the default.
+function useSize() {
   const ref = useRef<HTMLDivElement>(null)
-  const [width, setWidth] = useState(DEFAULT_WIDTH)
+  const [size, setSize] = useState<Size>({
+    width: DEFAULT_WIDTH,
+    height: HEIGHT,
+  })
   useLayoutEffect(() => {
     const element = ref.current
     if (!element) return
     const observer = new ResizeObserver(([entry]) => {
-      if (entry) setWidth(Math.max(320, Math.round(entry.contentRect.width)))
+      if (!entry) return
+      const { width, height } = entry.contentRect
+      setSize({
+        width: Math.max(320, Math.round(width)),
+        height: height > 0 ? Math.round(height) : HEIGHT,
+      })
     })
     observer.observe(element)
     return () => observer.disconnect()
   }, [])
-  return [ref, width] as const
+  return [ref, size] as const
 }
 
 // The last candle's close, and whether it rose from the day before's (or,
@@ -811,10 +826,10 @@ export function BrokerInventoryChart({
   onPin: (day: number) => void
   onSelect: (span: DaySpan) => void
 }) {
-  const [ref, width] = useWidth()
+  const [ref, size] = useSize()
   const frame = useMemo(
-    () => Effect.runSync(chartFrame(width, days.length, lines, candles)),
-    [width, days.length, lines, candles]
+    () => Effect.runSync(chartFrame(size, days.length, lines, candles)),
+    [size, days.length, lines, candles]
   )
   // The press in progress: where it started, and whether it became a drag.
   const press = useRef<{ x: number; day: number; drag: boolean }>(undefined)
@@ -841,7 +856,12 @@ export function BrokerInventoryChart({
   const ordered = (a: number, b: number): DaySpan => (a <= b ? [a, b] : [b, a])
   const shaded = drag ?? selection
   return (
-    <div ref={ref} className="w-full min-w-0 overflow-hidden">
+    // Its height follows the screen's, as variant A's chart does (spec
+    // apinrdw/kumora#925); the SVG is drawn at the size measured.
+    <div
+      ref={ref}
+      className="h-[clamp(22.5rem,62svh,53.75rem)] w-full min-w-0 overflow-hidden"
+    >
       <svg
         width={frame.width}
         height={frame.height}

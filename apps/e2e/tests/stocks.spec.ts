@@ -1717,7 +1717,7 @@ const lensPick = (page: Page, group: string, label: string) =>
     .getByRole("group", { name: group })
     .getByRole("button", { name: label, exact: true })
 
-// The hover-day panel and the drag selection's.
+// The rail's rows: the hovered or pinned day, and the drag selection.
 const dayPanel = (page: Page) =>
   brokerInventory(page).getByRole("region", { name: "Day", exact: true })
 
@@ -1773,6 +1773,46 @@ test.describe.serial("the Broker inventory tab", () => {
     await expect(inventoryChart(page).locator("[data-gap]")).toHaveCount(1)
     await expect(inventoryChart(page).locator("[data-zero]")).toHaveCount(1)
     await expect(brokerInventory(page)).toContainText(/Today \(.+\) is pending/)
+    // The Range's first and last days, and its trading days, gap included.
+    await expect(brokerInventory(page)).toContainText(
+      /Range\s*\w{3} \d{1,2} – \w{3} \d{1,2}, \d{4} · \d+ trading days/
+    )
+    // Before any drag, the Selection row says what a drag does.
+    await expect(selectionPanel(page)).toContainText(
+      "Drag across the chart to total the plotted brokers over those days."
+    )
+  })
+
+  test("at 1440 wide the rail sticks beside the chart and never covers the Broker summary", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto(`${DASHBOARD}/stocks/BBCA`)
+    const rail = brokerInventory(page).getByRole("complementary", {
+      name: "Day and selection",
+    })
+    const summary = summaryTable(page)
+    await expect(summary).toBeVisible()
+    // Beside the chart, not under it, once the chart has measured its width.
+    await expect
+      .poll(async () => {
+        const chartBox = await inventoryChart(page).boundingBox()
+        const railBox = await rail.boundingBox()
+        return (
+          chartBox !== null &&
+          railBox !== null &&
+          railBox.x > chartBox.x + chartBox.width
+        )
+      })
+      .toBe(true)
+    const height = await page.evaluate(() => document.body.scrollHeight)
+    for (let y = 0; y <= height; y += 150) {
+      await page.evaluate((top) => window.scrollTo(0, top), y)
+      const railBox = await rail.boundingBox()
+      const summaryBox = await summary.boundingBox()
+      if (railBox === null || summaryBox === null) throw new Error("hidden")
+      expect(railBox.y + railBox.height).toBeLessThanOrEqual(summaryBox.y)
+    }
   })
 
   test("lands an old ?tab=brokers link on the URL without it, its other params kept", async ({
@@ -2065,13 +2105,14 @@ test.describe.serial("the Broker inventory tab", () => {
         .toBe(first)
     }).toPass()
     // YP buys a steady 100 lots a day: day 60 is its 60th built day, 0 to 59
-    // less the gap at 55, so 60 × 100 by then.
+    // less the gap at 55, so 60 × 100 by then. It buys 120 lots a day, a
+    // trade every 5 lots: a Freq of 24.
     await expect(
       dayPanel(page)
         .getByRole("row")
         .filter({ has: page.getByRole("rowheader", { name: "YP" }) })
         .getByRole("cell")
-    ).toHaveText(["+6,000", "+100", "9,000", "9,000"])
+    ).toHaveText(["+6,000", "+100", "9,000", "9,000", "24"])
     await page.mouse.click(empty.x, empty.y)
     await expect(dayPanel(page)).toContainText("Pinned")
     await expect(
@@ -2154,7 +2195,7 @@ test.describe.serial("the Broker inventory tab", () => {
         timeout: 1000,
       })
     }).toPass()
-    await expect(selectionPanel(page)).toHaveCount(0)
+    await expect(selectionPanel(page)).toContainText("Drag across the chart")
   })
 
   test("a link whose selection falls outside the range drops it from the URL", async ({
@@ -2167,6 +2208,6 @@ test.describe.serial("the Broker inventory tab", () => {
       `${DASHBOARD}/stocks/BBCA?range=2W&selFrom=${from}&selTo=${to}`
     )
     await expect(page).toHaveURL(`${DASHBOARD}/stocks/BBCA?range=2W`)
-    await expect(selectionPanel(page)).toHaveCount(0)
+    await expect(selectionPanel(page)).toContainText("Drag across the chart")
   })
 })

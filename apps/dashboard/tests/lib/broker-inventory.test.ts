@@ -551,6 +551,7 @@ describe("the hover day and the selection", () => {
               dayNet: 100,
               avgBuy: 1050,
               avgSell: undefined,
+              freq: 12,
             },
             {
               broker: "PD",
@@ -558,6 +559,7 @@ describe("the hover day and the selection", () => {
               dayNet: -100,
               avgBuy: undefined,
               avgSell: 1050,
+              freq: 9,
             },
           ],
         })
@@ -568,11 +570,32 @@ describe("the hover day and the selection", () => {
           dayNet: -50,
           avgBuy: 1050,
           avgSell: 1200,
+          freq: 3,
         })
       })
   )
 
-  it.effect("shows a gap with no close and no day net", () =>
+  it.effect(
+    "gives each broker's Freq on the day: its trades on the side it leaned that day",
+    () =>
+      Effect.gen(function* () {
+        const toDate = yield* brokersToDate(week, LOTS, [YP, PD])
+        // Tuesday YP bought in 12 trades and PD sold in 9.
+        expect(
+          (yield* hoverDay(week, toDate, 1)).rows.map(({ freq }) => freq)
+        ).toStrictEqual([12, 9])
+        // Friday they turned: YP sold in 3 trades, PD bought in 4.
+        expect(
+          (yield* hoverDay(week, toDate, 4)).rows.map(({ freq }) => freq)
+        ).toStrictEqual([3, 4])
+        // Thursday the stock didn't trade: no trades.
+        expect(
+          (yield* hoverDay(week, toDate, 3)).rows.map(({ freq }) => freq)
+        ).toStrictEqual([0, 0])
+      })
+  )
+
+  it.effect("shows a gap with no close, no day net and no Freq", () =>
     Effect.gen(function* () {
       const toDate = yield* brokersToDate(week, LOTS, [YP])
       expect(yield* hoverDay(week, toDate, 2)).toStrictEqual({
@@ -585,6 +608,7 @@ describe("the hover day and the selection", () => {
             dayNet: 0,
             avgBuy: 1050,
             avgSell: undefined,
+            freq: 0,
           },
         ],
       })

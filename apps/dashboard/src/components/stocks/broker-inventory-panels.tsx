@@ -1,6 +1,7 @@
-// The Broker inventory chart's side panels (apinrdw/kumora#421, "Amended
-// 2026-11-16"): the hovered or pinned day's figures, and the drag
-// selection's. Each date opens that recorded day in Market Live Waves.
+// The Broker inventory rail's two rows (spec apinrdw/kumora#925, variant A):
+// the hovered or pinned day's figures, and the drag selection's, which shows
+// an empty state until a drag. Each date opens that recorded day in Market
+// Live Waves.
 import type { BrokerCode, StockCode, WibDate } from "@workspace/relay"
 import { Link } from "@tanstack/react-router"
 import { cn } from "@workspace/ui/lib/utils"
@@ -9,7 +10,7 @@ import type { ReactNode } from "react"
 
 import { KButton } from "@/components/k/button"
 import { Delta } from "@/components/k/delta"
-import { kFocus } from "@/components/k/styles"
+import { kCard, kFocus } from "@/components/k/styles"
 import { averageCell, netCell } from "@/components/stocks/broker-summary"
 import type {
   HoverDay,
@@ -19,7 +20,7 @@ import type {
 import { count, dayLabel, plain, price } from "@/lib/format"
 
 const tableClass =
-  "w-full text-[12px] whitespace-nowrap [&_td]:py-0.5 [&_td]:pl-2 [&_td]:text-right [&_th]:py-0.5 [&_th]:pl-2 [&_th]:text-right [&_th]:font-medium [&_th]:text-muted-foreground [&_th:first-child]:pl-0 [&_th:first-child]:text-left"
+  "w-full text-[12.5px] whitespace-nowrap [&_td]:py-1 [&_td]:pl-1 [&_td]:text-right [&_th]:py-1 [&_th]:pl-1 [&_th]:text-right [&_th]:font-medium [&_th]:text-muted-foreground [&_th:first-child]:pl-0 [&_th:first-child]:text-left [&_thead_th]:text-[11.5px] [&_tbody_tr]:border-t [&_tbody_tr]:border-border"
 
 const tone = (net: number) =>
   Effect.sync(() => cn(net > 0 && "text-up", net < 0 && "text-down"))
@@ -33,7 +34,10 @@ function DayLink({ code, day }: { code: StockCode; day: WibDate }) {
       search={{ code, day }}
       aria-label={`Open ${label} in Market Live Waves`}
       title="Open in Market Live Waves"
-      className={cn("font-semibold", kFocus)}
+      className={cn(
+        "decoration-strong font-semibold underline underline-offset-[3px]",
+        kFocus
+      )}
     >
       {label}
     </Link>
@@ -61,6 +65,39 @@ function BrokerCell({
   )
 }
 
+// A broker's row: its net, any cells `children` adds after it, its
+// averages and its Freq.
+function FigureRow({
+  row,
+  measure,
+  color,
+  children,
+}: {
+  row: {
+    readonly broker: BrokerCode
+    readonly net: number
+    readonly avgBuy: number | undefined
+    readonly avgSell: number | undefined
+    readonly freq: number
+  }
+  measure: Measure
+  color: string | undefined
+  children?: ReactNode
+}) {
+  return (
+    <tr>
+      <BrokerCell broker={row.broker} color={color} />
+      <td className={Effect.runSync(tone(row.net))}>
+        {Effect.runSync(netCell(row.net, measure))}
+      </td>
+      {children}
+      <td>{Effect.runSync(averageCell(row.avgBuy))}</td>
+      <td>{Effect.runSync(averageCell(row.avgSell))}</td>
+      <td>{Effect.runSync(plain(row.freq))}</td>
+    </tr>
+  )
+}
+
 function Head({ columns }: { columns: ReadonlyArray<string> }) {
   return (
     <thead>
@@ -75,15 +112,28 @@ function Head({ columns }: { columns: ReadonlyArray<string> }) {
   )
 }
 
-function Panel({ label, children }: { label: string; children: ReactNode }) {
+function Panel({
+  label,
+  className,
+  children,
+}: {
+  label: string
+  className?: string
+  children: ReactNode
+}) {
   return (
     <section
       aria-label={label}
-      className="flex flex-col gap-2 rounded-md border border-border p-3"
+      className={cn(kCard, "flex min-w-0 flex-col gap-2", className)}
     >
       {children}
     </section>
   )
+}
+
+// A table too wide for its row scrolls inside it.
+function Scroll({ children }: { children: ReactNode }) {
+  return <div className="min-w-0 overflow-x-auto">{children}</div>
 }
 
 export function HoverDayPanel({
@@ -105,31 +155,34 @@ export function HoverDayPanel({
         <DayLink code={code} day={hover.day} />
         <span className="text-muted-foreground">
           Close{" "}
-          <span className="num text-foreground">
+          <span className="num font-semibold text-foreground">
             {hover.close === undefined
               ? "–"
               : Effect.runSync(price(hover.close))}
           </span>
         </span>
       </div>
-      <table aria-label="Day figures" className={tableClass}>
-        <Head columns={["Broker", "Net", "Day", "Avg buy", "Avg sell"]} />
-        <tbody className="num">
-          {hover.rows.map((row) => (
-            <tr key={row.broker}>
-              <BrokerCell broker={row.broker} color={colors.get(row.broker)} />
-              <td className={Effect.runSync(tone(row.net))}>
-                {Effect.runSync(netCell(row.net, measure))}
-              </td>
-              <td className={Effect.runSync(tone(row.dayNet))}>
-                {Effect.runSync(netCell(row.dayNet, measure))}
-              </td>
-              <td>{Effect.runSync(averageCell(row.avgBuy))}</td>
-              <td>{Effect.runSync(averageCell(row.avgSell))}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <Scroll>
+        <table aria-label="Day figures" className={tableClass}>
+          <Head
+            columns={["Broker", "Net", "Day", "Avg buy", "Avg sell", "Freq"]}
+          />
+          <tbody className="num">
+            {hover.rows.map((row) => (
+              <FigureRow
+                key={row.broker}
+                row={row}
+                measure={measure}
+                color={colors.get(row.broker)}
+              >
+                <td className={Effect.runSync(tone(row.dayNet))}>
+                  {Effect.runSync(netCell(row.dayNet, measure))}
+                </td>
+              </FigureRow>
+            ))}
+          </tbody>
+        </table>
+      </Scroll>
       <p className="text-[11px] text-muted-foreground">
         {pinned
           ? "Pinned · Esc or a click on the chart unpins"
@@ -139,6 +192,7 @@ export function HoverDayPanel({
   )
 }
 
+// The drag selection's row: its figures, or before a drag, what a drag does.
 export function SelectionPanel({
   code,
   selection,
@@ -147,62 +201,79 @@ export function SelectionPanel({
   onClear,
 }: {
   code: StockCode
-  selection: SelectionSummary
+  selection: SelectionSummary | undefined
   measure: Measure
   colors: ReadonlyMap<BrokerCode, string>
   onClear: () => void
 }) {
+  if (selection === undefined)
+    return (
+      <Panel
+        label="Selection"
+        className="border-strong border-dashed bg-transparent"
+      >
+        <h3 className="text-secondary-text text-[13px] font-semibold">
+          Selection
+        </h3>
+        <p className="text-[13px] text-muted-foreground">
+          Drag across the chart to total the plotted brokers over those days.
+        </p>
+      </Panel>
+    )
   const { total } = selection
   return (
-    <Panel label="Selection">
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="text-[13px] font-semibold">Selection</h3>
+    <Panel label="Selection" className="border-ring/40">
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex flex-col gap-0.5 text-[13px]">
+          <h3 className="sr-only">Selection</h3>
+          <p className="flex flex-wrap items-baseline gap-x-1.5">
+            <DayLink code={code} day={selection.from} />
+            {selection.to !== selection.from && (
+              <>
+                <span aria-hidden>–</span>
+                <DayLink code={code} day={selection.to} />
+              </>
+            )}
+          </p>
+          <p className="text-[12px] text-muted-foreground">
+            <span className="num">
+              {Effect.runSync(count(selection.days, "day", "days"))}
+            </span>{" "}
+            · price <Delta value={selection.change} empty="–" />
+          </p>
+        </div>
         <KButton variant="ghost" size="sm" onClick={onClear}>
           Clear
         </KButton>
       </div>
-      <p className="flex flex-wrap items-baseline gap-x-1.5 text-[13px]">
-        <DayLink code={code} day={selection.from} />
-        {selection.to !== selection.from && (
-          <>
-            <span aria-hidden>–</span>
-            <DayLink code={code} day={selection.to} />
-          </>
-        )}
-      </p>
-      <p className="text-[12px] text-muted-foreground">
-        {Effect.runSync(count(selection.days, "day", "days"))} · price{" "}
-        <Delta value={selection.change} empty="–" />
-      </p>
-      <table aria-label="Selection figures" className={tableClass}>
-        <Head columns={["Broker", "Net", "Avg buy", "Avg sell", "Freq"]} />
-        <tbody className="num">
-          {selection.rows.map((row) => (
-            <tr key={row.broker}>
-              <BrokerCell broker={row.broker} color={colors.get(row.broker)} />
-              <td className={Effect.runSync(tone(row.net))}>
-                {Effect.runSync(netCell(row.net, measure))}
+      <Scroll>
+        <table aria-label="Selection figures" className={tableClass}>
+          <Head columns={["Broker", "Net", "Avg buy", "Avg sell", "Freq"]} />
+          <tbody className="num">
+            {selection.rows.map((row) => (
+              <FigureRow
+                key={row.broker}
+                row={row}
+                measure={measure}
+                color={colors.get(row.broker)}
+              />
+            ))}
+          </tbody>
+          <tfoot className="num border-strong border-t font-semibold">
+            <tr>
+              <th scope="row" className="font-sans">
+                Total
+              </th>
+              <td className={Effect.runSync(tone(total.net))}>
+                {Effect.runSync(netCell(total.net, measure))}
               </td>
-              <td>{Effect.runSync(averageCell(row.avgBuy))}</td>
-              <td>{Effect.runSync(averageCell(row.avgSell))}</td>
-              <td>{Effect.runSync(plain(row.freq))}</td>
+              <td>{Effect.runSync(averageCell(total.avgBuy))}</td>
+              <td>{Effect.runSync(averageCell(total.avgSell))}</td>
+              <td aria-label="No Freq: it counts one broker's trades" />
             </tr>
-          ))}
-        </tbody>
-        <tfoot className="num border-t border-border">
-          <tr>
-            <th scope="row" className="font-sans">
-              Total
-            </th>
-            <td className={Effect.runSync(tone(total.net))}>
-              {Effect.runSync(netCell(total.net, measure))}
-            </td>
-            <td>{Effect.runSync(averageCell(total.avgBuy))}</td>
-            <td>{Effect.runSync(averageCell(total.avgSell))}</td>
-            <td aria-label="No Freq: it counts one broker's trades" />
-          </tr>
-        </tfoot>
-      </table>
+          </tfoot>
+        </table>
+      </Scroll>
     </Panel>
   )
 }

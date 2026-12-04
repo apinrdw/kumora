@@ -226,8 +226,11 @@ describe("BrokerInventoryChart's crosshair", () => {
   let container: HTMLDivElement
   let root: Root
   let width = 900
+  // Unset, the container reports no height, as before layout.
+  let height: number | undefined
 
   beforeEach(() => {
+    height = undefined
     container = document.createElement("div")
     document.body.append(container)
     root = createRoot(container)
@@ -237,11 +240,11 @@ describe("BrokerInventoryChart's crosshair", () => {
       class {
         constructor(
           private readonly report: (
-            entries: Array<{ contentRect: { width: number } }>
+            entries: Array<{ contentRect: { width: number; height: number } }>
           ) => void
         ) {}
         observe() {
-          this.report([{ contentRect: { width } }])
+          this.report([{ contentRect: { width, height: height ?? 0 } }])
         }
         disconnect() {}
       }
@@ -311,6 +314,16 @@ describe("BrokerInventoryChart's crosshair", () => {
     mountAt(root, "/stocks/BBCA", () =>
       chart(undefined, undefined, DAYS, BUILT, CANDLES, handlers)
     )
+
+  test("draws at its container's height, the volume strip still about 15% of it", async () => {
+    height = 640
+    await mountHandled({})
+    expect(num(svg(), "height")).toBe(640)
+    const bars = [...svg().querySelectorAll("[data-volume]")]
+    const tallest = Math.max(...bars.map((bar) => num(bar, "height")))
+    expect(tallest / 640).toBeGreaterThan(0.13)
+    expect(tallest / 640).toBeLessThan(0.17)
+  })
 
   test("hovering reads the day under the pointer, and leaving clears it", async () => {
     const onHover = vi.fn<(day: number | undefined) => void>()
