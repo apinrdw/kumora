@@ -17,6 +17,8 @@ import {
   selectionOf,
   stockHref,
   strayTab,
+  summarySortOf,
+  summarySortSearch,
   tabSearch,
   windowSearch,
 } from "@/lib/stock-search"
@@ -250,6 +252,8 @@ describe("the Broker inventory range in the URL", () => {
             holdersMonth: "2026-09",
             holdersDay: "2026-11-19",
             panel: "foreign",
+            sort: "avgBuy",
+            sortDir: "asc",
           })
         )
       ).toStrictEqual({
@@ -260,6 +264,8 @@ describe("the Broker inventory range in the URL", () => {
         measure: undefined,
         investor: undefined,
         brokers: undefined,
+        sort: "avgBuy",
+        sortDir: "asc",
       })
     })
   )
@@ -501,6 +507,50 @@ describe("the drag selection in the URL", () => {
       )
       expect(carried).not.toHaveProperty("selFrom")
       expect(carried).not.toHaveProperty("selTo")
+    })
+  )
+})
+
+describe("the Broker summary's sort in the URL", () => {
+  it.effect("keeps a column and direction, at their defaults left out", () =>
+    Effect.gen(function* () {
+      const sortOf = (raw: Record<string, unknown>) =>
+        Effect.flatMap(parseStockSearch(raw), (search) => summarySortOf(search))
+      expect(yield* sortOf({})).toEqual({ column: "net", dir: "desc" })
+      expect(yield* sortOf({ sort: "broker" })).toEqual({
+        column: "broker",
+        dir: "asc",
+      })
+      expect(yield* sortOf({ sort: "avgSell", sortDir: "asc" })).toEqual({
+        column: "avgSell",
+        dir: "asc",
+      })
+      expect(yield* sortOf({ sortDir: "asc" })).toEqual({
+        column: "net",
+        dir: "asc",
+      })
+      // A column or direction that doesn't parse is dropped.
+      for (const raw of [{ sort: "Net" }, { sort: "x" }, { sortDir: "up" }])
+        expect(yield* sortOf(raw)).toEqual({ column: "net", dir: "desc" })
+      // Each at its default stays out of the URL.
+      for (const [sort, url] of [
+        [{ column: "net", dir: "desc" }, ""],
+        [{ column: "net", dir: "asc" }, "?sortDir=asc"],
+        [{ column: "broker", dir: "asc" }, "?sort=broker"],
+        [{ column: "broker", dir: "desc" }, "?sort=broker&sortDir=desc"],
+        [{ column: "freq", dir: "desc" }, "?sort=freq"],
+      ] as const)
+        expect(stringifySearch(yield* summarySortSearch(sort))).toBe(url)
+      expect(
+        stringifySearch(
+          yield* parseStockSearch({ sort: "net", sortDir: "desc" })
+        )
+      ).toBe("")
+      expect(
+        stringifySearch(
+          yield* parseStockSearch({ sort: "broker", sortDir: "asc" })
+        )
+      ).toBe("?sort=broker")
     })
   )
 })

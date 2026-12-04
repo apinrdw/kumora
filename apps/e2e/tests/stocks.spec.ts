@@ -2158,7 +2158,7 @@ test.describe.serial("the Broker inventory tab", () => {
     await expect.poll(() => plotted(page)).toStrictEqual(TOP_3M)
   })
 
-  test("sorts the Broker summary by a header, flips it on a second click, and a sorted row still adds its chip", async ({
+  test("sorts the Broker summary by a header, flips it on a second click, keeps it on reload, and a sorted row still adds its chip", async ({
     page,
   }) => {
     await page.goto(`${DASHBOARD}/stocks/BBCA`)
@@ -2191,8 +2191,12 @@ test.describe.serial("the Broker inventory tab", () => {
     await header("Broker").getByRole("button").click()
     await expect(header("Broker")).toHaveAttribute("aria-sort", "descending")
     await expect.poll(order).toStrictEqual([...codes].reverse())
-    // The sort stays out of the URL; a row still adds its broker.
-    await expect(page).toHaveURL(/\/stocks\/BBCA$/)
+    // The sort is in the URL, so a reload keeps it.
+    await expect(page).toHaveURL(/\/stocks\/BBCA\?sort=broker&sortDir=desc$/)
+    await page.reload()
+    await expect(header("Broker")).toHaveAttribute("aria-sort", "descending")
+    await expect.poll(order).toStrictEqual([...codes].reverse())
+    // A row still adds its broker.
     await summaryRow(page, "MG").click()
     await expect(page).toHaveURL(/[?&]brokers=buy%2Csell%2CMG/)
     await expect.poll(() => plotted(page)).toStrictEqual([...TOP_3M, "MG"])
