@@ -190,11 +190,10 @@ export function BrokerInventory({
   )
   return (
     // Its columns follow its own width, not the viewport's, so the sidebar's
-    // width never shifts the breakpoints. At 2600px the Broker summary is a
-    // 900px column beside the rest, as tall as it.
+    // width never shifts the breakpoints.
     <section
       aria-labelledby="broker-inventory"
-      className="@container/inventory flex min-w-0 flex-col gap-3.5 @min-[162.5rem]/inventory:grid @min-[162.5rem]/inventory:grid-cols-[minmax(0,1fr)_900px] @min-[162.5rem]/inventory:items-stretch"
+      className="@container/inventory flex min-w-0 flex-col gap-3.5"
     >
       <h2 id="broker-inventory" className="sr-only">
         Broker inventory
@@ -207,7 +206,9 @@ export function BrokerInventory({
           </p>
         </div>
       ) : (
-        <>
+        // At 2600px the Broker summary is a 900px column beside the rest, as
+        // tall as it. A container never queries itself, so this div does.
+        <div className="flex min-w-0 flex-col gap-3.5 @min-[162.5rem]/inventory:grid @min-[162.5rem]/inventory:grid-cols-[minmax(0,1fr)_900px] @min-[162.5rem]/inventory:items-stretch">
           <ChartAndRail
             code={code}
             read={read}
@@ -234,7 +235,7 @@ export function BrokerInventory({
               onToggle={toggleBroker}
             />
           </div>
-        </>
+        </div>
       )}
     </section>
   )
