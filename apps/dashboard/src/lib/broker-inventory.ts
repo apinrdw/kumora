@@ -162,9 +162,9 @@ const rowsUnder = Effect.fnUntraced(function* (
   return { counts, net }
 })
 
-// The hover-day panel: one axis day's close, then per plotted broker its
-// running net, that day's net, and its averages from the start of the
-// range through that day. A gap has no close.
+// The rail's Day row: one axis day's close, then per plotted broker its
+// running net, that day's net and Freq, and its averages from the start of
+// the range through that day. A gap has no close.
 export interface HoverDay {
   readonly day: WibDate
   readonly close: number | undefined
@@ -174,6 +174,8 @@ export interface HoverDay {
     readonly dayNet: number
     readonly avgBuy: number | undefined
     readonly avgSell: number | undefined
+    // That day's trades on the side it leaned that day (`leanFreq`).
+    readonly freq: number
   }>
 }
 
@@ -479,7 +481,7 @@ const closeOn = (read: BrokerInventoryRead, day: number) =>
     return k === -1 ? undefined : read.candles.close[k]
   })
 
-// The hover-day panel for axis day `day`, a row per broker of `toDate`.
+// The Day row for axis day `day`, a row per broker of `toDate`.
 export const hoverDay = Effect.fnUntraced(function* (
   read: BrokerInventoryRead,
   toDate: ReadonlyMap<BrokerCode, ToDate>,
@@ -495,6 +497,7 @@ export const hoverDay = Effect.fnUntraced(function* (
       dayNet: today.net,
       avgBuy: through.avgBuy,
       avgSell: through.avgSell,
+      freq: today.freq,
     })
   }
   return {
