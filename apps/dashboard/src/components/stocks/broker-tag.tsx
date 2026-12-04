@@ -1,5 +1,6 @@
 // A broker code with its investor type after it, [F] in the foreign amber
-// or [D] in the domestic blue, as the tape colours them.
+// or [D] in the domestic blue, as the tape colours them; the code alone when
+// the type isn't known, as for a plotted broker that didn't trade.
 import type { BrokerCode, InvestorType } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
 
@@ -15,8 +16,9 @@ export function BrokerTag({
   investorType,
 }: {
   broker: BrokerCode
-  investorType: InvestorType
+  investorType: InvestorType | undefined
 }) {
+  if (investorType === undefined) return broker
   return (
     <span className="inline-flex items-baseline gap-1">
       {broker}

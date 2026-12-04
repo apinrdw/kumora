@@ -15,7 +15,11 @@ import { useMemo } from "react"
 
 import { kCard, kFocus } from "@/components/k/styles"
 import { BrokerTag } from "@/components/stocks/broker-tag"
-import { averageCell, netCell } from "@/components/stocks/broker-summary"
+import {
+  averageCell,
+  netCell,
+  netHeader,
+} from "@/components/stocks/broker-summary"
 import {
   brokersToDate,
   type Lens,
@@ -23,7 +27,7 @@ import {
   netSides,
   type SummaryRow,
 } from "@/lib/broker-inventory"
-import { count, plain, toneClass } from "@/lib/format"
+import { count, MOVE_INK, plain, toneClass } from "@/lib/format"
 import type { BrokerInventoryRead } from "@/server/broker-totals/inventory"
 
 type Side = "buyers" | "sellers"
@@ -33,24 +37,29 @@ const SIDE = {
     label: "Net buyers",
     average: "Avg buy",
     averageOf: "avgBuy",
-    ink: "var(--semantic-up)",
+    move: "up",
   },
   sellers: {
     label: "Net sellers",
     average: "Avg sell",
     averageOf: "avgSell",
-    ink: "var(--semantic-down)",
+    move: "down",
   },
 } as const satisfies Record<
   Side,
-  { label: string; average: string; averageOf: keyof SummaryRow; ink: string }
+  {
+    label: string
+    average: string
+    averageOf: keyof SummaryRow
+    move: keyof typeof MOVE_INK
+  }
 >
 
 const tableClass =
-  "w-full text-[13px] whitespace-nowrap [&_td]:px-2 [&_td]:py-1 [&_td]:text-right [&_th]:px-2 [&_th]:py-1 [&_th]:text-right [&_th]:font-medium [&_th]:text-muted-foreground [&_th:first-child]:pl-0 [&_th:first-child]:text-left [&_td:first-child]:pl-0 [&_td:first-child]:text-left [&_td:nth-child(2)]:text-left [&_th:nth-child(2)]:text-left [&_td:last-child]:pr-0 [&_th:last-child]:pr-0 [&_thead_th]:text-[12px] [&_tbody_tr]:border-t [&_tbody_tr]:border-border @max-[68.75rem]/duel:text-[12px] @max-[68.75rem]/duel:[&_td]:px-1 @max-[68.75rem]/duel:[&_th]:px-1 @max-[68.75rem]/duel:[&_thead_th]:text-[11px]"
+  "w-full text-[13px] whitespace-nowrap [&_td]:px-2 [&_td]:py-1 [&_td]:text-right [&_th]:px-2 [&_th]:py-1 [&_th]:text-right [&_th]:font-medium [&_th]:text-muted-foreground [&_th:first-child]:pl-0 [&_th:first-child]:text-left [&_td:first-child]:pl-0 [&_td:first-child]:text-left [&_td:nth-child(2)]:text-left [&_th:nth-child(2)]:text-left [&_td:last-child]:pr-0 [&_th:last-child]:pr-0 [&_thead_th]:text-[12px] [&_tbody_tr]:border-t [&_tbody_tr]:border-border @max-[68.75rem]/net-tables:text-[12px] @max-[68.75rem]/net-tables:[&_td]:px-1 @max-[68.75rem]/net-tables:[&_th]:px-1 @max-[68.75rem]/net-tables:[&_thead_th]:text-[11px]"
 
 // Below 1100px of the tables' width.
-const wideOnly = "@max-[68.75rem]/duel:hidden"
+const wideOnly = "@max-[68.75rem]/net-tables:hidden"
 
 const SPARK_W = 96
 const SPARK_H = 24
@@ -58,10 +67,10 @@ const SPARK_H = 24
 // A broker's running net over the Range, against a dashed 0.
 function Spark({
   values,
-  ink,
+  move,
 }: {
   values: ReadonlyArray<number>
-  ink: string
+  move: keyof typeof MOVE_INK
 }) {
   const low = Math.min(0, ...values)
   const high = Math.max(0, ...values)
@@ -79,7 +88,7 @@ function Spark({
       aria-hidden
       viewBox={`0 0 ${SPARK_W} ${SPARK_H}`}
       preserveAspectRatio="none"
-      className="block h-6 w-24 @max-[68.75rem]/duel:w-13"
+      className="block h-6 w-24 @max-[68.75rem]/net-tables:w-13"
     >
       <line
         x1={0}
@@ -93,7 +102,7 @@ function Spark({
       <path
         d={path}
         fill="none"
-        stroke={ink}
+        className={MOVE_INK[move].stroke}
         strokeWidth={1.5}
         vectorEffect="non-scaling-stroke"
       />
@@ -110,7 +119,9 @@ function NetBar({ net, largest }: { net: number; largest: number }) {
       <span
         className={cn(
           "absolute top-0 h-1.5 rounded-[2px]",
-          net >= 0 ? "bg-up left-1/2" : "bg-down right-1/2"
+          net >= 0
+            ? [MOVE_INK.up.bg, "left-1/2"]
+            : [MOVE_INK.down.bg, "right-1/2"]
         )}
         style={{ width: `${width}%` }}
       />
@@ -141,7 +152,7 @@ function RankRow({
   plotted: boolean
   onToggle: (broker: BrokerCode) => void
 }) {
-  const { ink, averageOf } = SIDE[side]
+  const { move, averageOf } = SIDE[side]
   return (
     <tr
       onClick={() => onToggle(row.broker)}
@@ -168,7 +179,7 @@ function RankRow({
         </button>
       </th>
       <td>
-        <Spark values={net} ink={ink} />
+        <Spark values={net} move={move} />
       </td>
       <td className={Effect.runSync(toneClass(row.net))}>
         {Effect.runSync(netCell(row.net, measure))}
@@ -223,9 +234,7 @@ function SideTable({
             <tr>
               <th scope="col">Broker</th>
               <th scope="col">Inventory</th>
-              <th scope="col">
-                {measure === "lots" ? "Net lots" : "Net value"}
-              </th>
+              <th scope="col">{Effect.runSync(netHeader(measure))}</th>
               <th scope="col" className={cn("min-w-[90px]", wideOnly)}>
                 <span className="sr-only">Net bar</span>
               </th>
@@ -311,8 +320,8 @@ export function NetRankings({
     onToggle,
   }
   return (
-    <div className="@container/duel order-3 min-w-0">
-      <div className="grid grid-cols-1 items-start gap-3.5 @min-[45rem]/duel:grid-cols-2">
+    <div className="@container/net-tables order-3 min-w-0">
+      <div className="grid grid-cols-1 items-start gap-3.5 @min-[45rem]/net-tables:grid-cols-2">
         <SideTable side="buyers" rows={view.buyers} {...shared} />
         <SideTable side="sellers" rows={view.sellers} {...shared} />
       </div>

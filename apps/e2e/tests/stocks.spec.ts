@@ -2066,7 +2066,9 @@ test.describe.serial("the Broker inventory tab", () => {
     // Only KZ and BK trade for foreign investors.
     await expect.poll(() => plotted(page)).toStrictEqual(["KZ", "BK"])
     await expect(rows).toHaveCount(2)
-    await expect(summaryRow(page, "KZ")).toContainText(/^KZ\s*F/)
+    await expect(summaryRow(page, "KZ").getByRole("rowheader")).toHaveText(
+      "KZ[F]"
+    )
     // KZ buys 60 lots a day, BK sells 120.
     await expect(freqCell(summaryRow(page, "KZ"))).toHaveText("948")
     await expect(freqCell(summaryRow(page, "BK"))).toHaveText("1,896")
@@ -2106,7 +2108,7 @@ test.describe.serial("the Broker inventory tab", () => {
     await expect.poll(() => plotted(page)).toStrictEqual([...TOP_3M, "MG"])
     await expect(
       brokerInventory(page).getByRole("list", { name: "Net buy" })
-    ).toContainText("MG")
+    ).toContainText("MG[D]")
     await chips(page)
       .getByRole("button", { name: "Remove Top 5 net sell" })
       .click()
@@ -2279,12 +2281,17 @@ test.describe.serial("the Broker inventory tab", () => {
     // YP buys a steady 100 lots a day: day 60 is its 60th built day, 0 to 59
     // less the gap at 55, so 60 × 100 by then. It buys 120 lots a day, a
     // trade every 5 lots: a Freq of 24.
-    await expect(
-      dayPanel(page)
-        .getByRole("row")
-        .filter({ has: page.getByRole("rowheader", { name: "YP" }) })
-        .getByRole("cell")
-    ).toHaveText(["+6,000", "+100", "9,000", "9,000", "24"])
+    const ypDay = dayPanel(page)
+      .getByRole("row")
+      .filter({ has: page.getByRole("rowheader", { name: /^YP/ }) })
+    await expect(ypDay.getByRole("rowheader")).toHaveText("YP[D]")
+    await expect(ypDay.getByRole("cell")).toHaveText([
+      "+6,000",
+      "+100",
+      "9,000",
+      "9,000",
+      "24",
+    ])
     await page.mouse.click(empty.x, empty.y)
     await expect(dayPanel(page)).toContainText("Pinned")
     await expect(
@@ -2343,8 +2350,8 @@ test.describe.serial("the Broker inventory tab", () => {
     const rows = selection.locator("tbody tr")
     await expect(rows).toHaveCount(10)
     // By net over the 10 days: YP's steady 100 a day first, BK's −100 last.
-    await expect(rows.first()).toContainText("YP+1,000")
-    await expect(rows.last()).toContainText("BK−1,000")
+    await expect(rows.first()).toContainText("YP[D]+1,000")
+    await expect(rows.last()).toContainText("BK[F]−1,000")
     // Every lot the plotted brokers bought, one of them sold: the Top 5
     // each side net out to 0 over these days.
     await expect(selection.locator("tfoot")).toContainText("Total0")

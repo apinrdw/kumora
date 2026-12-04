@@ -10,6 +10,7 @@ import { useMemo, useState } from "react"
 
 import { SortButton } from "@/components/k/data-table"
 import { kFocus } from "@/components/k/styles"
+import { BrokerTag } from "@/components/stocks/broker-tag"
 import {
   DEFAULT_SUMMARY_SORT,
   type Measure,
@@ -20,7 +21,15 @@ import {
   type SummarySort,
   sortSummary,
 } from "@/lib/broker-inventory"
-import { compact, compactIdr, count, lots, plain, sign } from "@/lib/format"
+import {
+  compact,
+  compactIdr,
+  count,
+  lots,
+  plain,
+  sign,
+  toneClass,
+} from "@/lib/format"
 
 /** +1,250 lots or −Rp1.23 B */
 export const netCell = Effect.fnUntraced(function* (
@@ -31,6 +40,10 @@ export const netCell = Effect.fnUntraced(function* (
     ? (yield* sign(net)) + (yield* lots(Math.abs(net)))
     : yield* compactIdr(net)
 })
+
+// A Net column's header, by the Measure.
+export const netHeader = (measure: Measure) =>
+  Effect.succeed(measure === "lots" ? "Net lots" : "Net value")
 
 export const averageCell = (average: number | undefined) =>
   average === undefined ? Effect.succeed("–") : plain(average)
@@ -139,11 +152,9 @@ export function BrokerSummary({
                   key={column}
                   column={column}
                   label={
-                    column !== "net"
-                      ? label
-                      : measure === "lots"
-                        ? "Net lots"
-                        : "Net value"
+                    column === "net"
+                      ? Effect.runSync(netHeader(measure))
+                      : label
                   }
                   sort={sort}
                   onSort={setSort}
@@ -178,22 +189,17 @@ export function BrokerSummary({
                           color === undefined && "border border-border"
                         )}
                       />
-                      {row.broker}
-                      <span className="text-[10px] font-normal text-muted-foreground">
-                        {row.investorType}
-                      </span>
+                      <BrokerTag
+                        broker={row.broker}
+                        investorType={row.investorType}
+                      />
                     </button>
                   </th>
                   <td>{Effect.runSync(lots(row.buyLots))}</td>
                   <td>{Effect.runSync(averageCell(row.avgBuy))}</td>
                   <td>{Effect.runSync(lots(row.sellLots))}</td>
                   <td>{Effect.runSync(averageCell(row.avgSell))}</td>
-                  <td
-                    className={cn(
-                      row.net > 0 && "text-up",
-                      row.net < 0 && "text-down"
-                    )}
-                  >
+                  <td className={Effect.runSync(toneClass(row.net))}>
                     {Effect.runSync(netCell(row.net, measure))}
                   </td>
                   <td>{Effect.runSync(plain(row.freq))}</td>

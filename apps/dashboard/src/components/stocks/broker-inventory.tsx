@@ -5,7 +5,12 @@
 // and the drag selection beside it, the Net buyers and Net sellers under
 // the chart, and the Broker summary below, all from one read.
 import { IconPlus, IconX } from "@tabler/icons-react"
-import { type BrokerCode, type StockCode, WibDate } from "@workspace/relay"
+import {
+  type BrokerCode,
+  type InvestorType,
+  type StockCode,
+  WibDate,
+} from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect, Option, Schema } from "effect"
 import { type ReactNode, useEffect, useMemo, useState } from "react"
@@ -22,6 +27,7 @@ import {
   SelectionPanel,
 } from "@/components/stocks/broker-inventory-panels"
 import { BrokerSummary } from "@/components/stocks/broker-summary"
+import { BrokerTag } from "@/components/stocks/broker-tag"
 import { Picks } from "@/components/stocks/choice"
 import { NetRankings } from "@/components/stocks/net-rankings"
 import {
@@ -139,6 +145,9 @@ const inventoryView = Effect.fnUntraced(function* (
     toDate,
     lines,
     colors: new Map(lines.map(({ broker, color }) => [broker, color])),
+    types: new Map(
+      summary.map(({ broker, investorType }) => [broker, investorType])
+    ),
     singles: new Set(singles),
   }
 })
@@ -462,10 +471,12 @@ function ChartAndRail({
             <Legend
               label="Net buy"
               lines={view.lines.filter(({ buyer }) => buyer)}
+              types={view.types}
             />
             <Legend
               label="Net sell"
               lines={view.lines.filter(({ buyer }) => !buyer)}
+              types={view.types}
             />
           </div>
         </div>
@@ -480,13 +491,13 @@ function ChartAndRail({
           hover={hover}
           pinned={pinned !== undefined}
           measure={measure}
-          colors={view.colors}
+          marks={view}
         />
         <SelectionPanel
           code={code}
           selection={summary}
           measure={measure}
-          colors={view.colors}
+          marks={view}
           onClear={() => onSelection(undefined)}
         />
       </aside>
@@ -562,9 +573,11 @@ function Chips({
 function Legend({
   label,
   lines,
+  types,
 }: {
   label: string
   lines: ReadonlyArray<InventoryLine>
+  types: ReadonlyMap<BrokerCode, InvestorType>
 }) {
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -577,7 +590,7 @@ function Legend({
               style={{ background: color }}
               className="size-2 rounded-full"
             />
-            {broker}
+            <BrokerTag broker={broker} investorType={types.get(broker)} />
           </li>
         ))}
         {lines.length === 0 && <li className="text-muted-foreground">–</li>}

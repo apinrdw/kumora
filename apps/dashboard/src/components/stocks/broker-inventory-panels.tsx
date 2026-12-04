@@ -2,7 +2,12 @@
 // the hovered or pinned day's figures, and the drag selection's, which shows
 // an empty state until a drag. Each date opens that recorded day in Market
 // Live Waves.
-import type { BrokerCode, StockCode, WibDate } from "@workspace/relay"
+import type {
+  BrokerCode,
+  InvestorType,
+  StockCode,
+  WibDate,
+} from "@workspace/relay"
 import { Link } from "@tanstack/react-router"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
@@ -11,19 +16,17 @@ import type { ReactNode } from "react"
 import { KButton } from "@/components/k/button"
 import { Delta } from "@/components/k/delta"
 import { kCard, kFocus } from "@/components/k/styles"
+import { BrokerTag } from "@/components/stocks/broker-tag"
 import { averageCell, netCell } from "@/components/stocks/broker-summary"
 import type {
   HoverDay,
   Measure,
   SelectionSummary,
 } from "@/lib/broker-inventory"
-import { count, dayLabel, plain, price } from "@/lib/format"
+import { count, dayLabel, plain, price, toneClass } from "@/lib/format"
 
 const tableClass =
   "w-full text-[12.5px] whitespace-nowrap [&_td]:py-1 [&_td]:pl-1 [&_td]:text-right [&_th]:py-1 [&_th]:pl-1 [&_th]:text-right [&_th]:font-medium [&_th]:text-muted-foreground [&_th:first-child]:pl-0 [&_th:first-child]:text-left [&_thead_th]:text-[11.5px] [&_tbody_tr]:border-t [&_tbody_tr]:border-border"
-
-const tone = (net: number) =>
-  Effect.sync(() => cn(net > 0 && "text-up", net < 0 && "text-down"))
 
 // A day, as a link to its recorded day in Market Live Waves.
 function DayLink({ code, day }: { code: StockCode; day: WibDate }) {
@@ -44,22 +47,28 @@ function DayLink({ code, day }: { code: StockCode; day: WibDate }) {
   )
 }
 
+// Each plotted broker's line colour and investor type.
+interface BrokerMarks {
+  readonly colors: ReadonlyMap<BrokerCode, string>
+  readonly types: ReadonlyMap<BrokerCode, InvestorType>
+}
+
 function BrokerCell({
   broker,
-  color,
+  marks,
 }: {
   broker: BrokerCode
-  color: string | undefined
+  marks: BrokerMarks
 }) {
   return (
     <th scope="row" className="font-sans">
       <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
         <span
           aria-hidden
-          style={{ background: color }}
+          style={{ background: marks.colors.get(broker) }}
           className="size-2 rounded-full"
         />
-        {broker}
+        <BrokerTag broker={broker} investorType={marks.types.get(broker)} />
       </span>
     </th>
   )
@@ -70,7 +79,7 @@ function BrokerCell({
 function FigureRow({
   row,
   measure,
-  color,
+  marks,
   children,
 }: {
   row: {
@@ -81,13 +90,13 @@ function FigureRow({
     readonly freq: number
   }
   measure: Measure
-  color: string | undefined
+  marks: BrokerMarks
   children?: ReactNode
 }) {
   return (
     <tr>
-      <BrokerCell broker={row.broker} color={color} />
-      <td className={Effect.runSync(tone(row.net))}>
+      <BrokerCell broker={row.broker} marks={marks} />
+      <td className={Effect.runSync(toneClass(row.net))}>
         {Effect.runSync(netCell(row.net, measure))}
       </td>
       {children}
@@ -141,13 +150,13 @@ export function HoverDayPanel({
   hover,
   pinned,
   measure,
-  colors,
+  marks,
 }: {
   code: StockCode
   hover: HoverDay
   pinned: boolean
   measure: Measure
-  colors: ReadonlyMap<BrokerCode, string>
+  marks: BrokerMarks
 }) {
   return (
     <Panel label="Day">
@@ -173,9 +182,9 @@ export function HoverDayPanel({
                 key={row.broker}
                 row={row}
                 measure={measure}
-                color={colors.get(row.broker)}
+                marks={marks}
               >
-                <td className={Effect.runSync(tone(row.dayNet))}>
+                <td className={Effect.runSync(toneClass(row.dayNet))}>
                   {Effect.runSync(netCell(row.dayNet, measure))}
                 </td>
               </FigureRow>
@@ -197,13 +206,13 @@ export function SelectionPanel({
   code,
   selection,
   measure,
-  colors,
+  marks,
   onClear,
 }: {
   code: StockCode
   selection: SelectionSummary | undefined
   measure: Measure
-  colors: ReadonlyMap<BrokerCode, string>
+  marks: BrokerMarks
   onClear: () => void
 }) {
   if (selection === undefined)
@@ -255,7 +264,7 @@ export function SelectionPanel({
                 key={row.broker}
                 row={row}
                 measure={measure}
-                color={colors.get(row.broker)}
+                marks={marks}
               />
             ))}
           </tbody>
@@ -264,7 +273,7 @@ export function SelectionPanel({
               <th scope="row" className="font-sans">
                 Total
               </th>
-              <td className={Effect.runSync(tone(total.net))}>
+              <td className={Effect.runSync(toneClass(total.net))}>
                 {Effect.runSync(netCell(total.net, measure))}
               </td>
               <td>{Effect.runSync(averageCell(total.avgBuy))}</td>

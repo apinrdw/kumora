@@ -25,7 +25,7 @@ import {
   useState,
 } from "react"
 
-import { compact, price, shortDay, sign } from "@/lib/format"
+import { compact, MOVE_INK, price, shortDay, sign } from "@/lib/format"
 import { labelPrices, priceLabel } from "@/lib/price-axis"
 import type { CandleColumns } from "@/server/broker-totals/inventory"
 
@@ -498,6 +498,7 @@ function CloseTag({
   rising: boolean
 }) {
   const y = frame.priceY(close)
+  const ink = MOVE_INK[rising ? "up" : "down"]
   return (
     <g>
       <line
@@ -507,7 +508,8 @@ function CloseTag({
         y1={y}
         y2={y}
         strokeDasharray="1 3"
-        className={rising ? "stroke-up/70" : "stroke-down/70"}
+        strokeOpacity={0.7}
+        className={ink.stroke}
       />
       <Tag
         kind="close"
@@ -515,8 +517,8 @@ function CloseTag({
         y={y}
         width={PRICE_TAG_WIDTH}
         label={Effect.runSync(price(close))}
-        className={rising ? "fill-up" : "fill-down"}
-        ink="fill-primary-foreground"
+        className={ink.fill}
+        ink="fill-canvas"
       />
     </g>
   )
@@ -627,7 +629,7 @@ const Candles = memo(function Candles({
         const height = Math.max(BODY_MIN, Math.abs(open - close))
         const up = Effect.runSync(rising(candles, k))
         return (
-          <g key={day} className={up ? "text-up" : "text-down"}>
+          <g key={day} className={MOVE_INK[up ? "up" : "down"].text}>
             <line
               x1={x}
               x2={x}
@@ -697,8 +699,9 @@ const VolumeBars = memo(function VolumeBars({
             y={frame.volumeBottom - height}
             width={frame.bar}
             height={height}
+            fillOpacity={0.55}
             className={
-              Effect.runSync(rising(candles, k)) ? "fill-up/55" : "fill-down/55"
+              MOVE_INK[Effect.runSync(rising(candles, k)) ? "up" : "down"].fill
             }
           />
         )
