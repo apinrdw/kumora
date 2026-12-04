@@ -59,14 +59,16 @@ describe("the stock page", () => {
       )
       assert.deepStrictEqual(
         error,
-        new Unauthorized({ redirectTo: "/sign-in?redirect=%2Fstocks%2FBBCA" })
+        new Unauthorized({
+          redirectTo: "/sign-in?redirect=%2Fstocks%2FBBCA%3Ftab%3Dholdings",
+        })
       )
       assert.deepStrictEqual(
         yield* Effect.flip(
           brokerInventoryView(headers(), "BBCA", { range: "3M" })
         ),
         new Unauthorized({
-          redirectTo: "/sign-in?redirect=%2Fstocks%2FBBCA%3Ftab%3Dbrokers",
+          redirectTo: "/sign-in?redirect=%2Fstocks%2FBBCA",
         })
       )
       const list = yield* Effect.flip(stockListView(headers(), "/stocks/BBCA"))
@@ -84,10 +86,16 @@ describe("the stock page", () => {
         yield* stockListView(headers(cookie), "/stocks/BBCA"),
         []
       )
-      const inventory = yield* brokerInventoryView(headers(cookie), "BBCA", {
-        range: "3M",
-      })
-      assert.deepStrictEqual(inventory.days, [])
+      const { code, read, issuerName } = yield* brokerInventoryView(
+        headers(cookie),
+        "BBCA",
+        { range: "3M" }
+      )
+      // The code it answered for, a stock's, which the page carries.
+      assert.strictEqual(code, "BBCA")
+      assert.deepStrictEqual(read.days, [])
+      // Named by the stock list's source, which has no BBCA here.
+      assert.isUndefined(issuerName)
     }).pipe(Effect.provide(layer))
   })
 

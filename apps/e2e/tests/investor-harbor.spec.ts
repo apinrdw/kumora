@@ -1047,7 +1047,7 @@ test.describe.serial("Investor Harbor", () => {
     page,
   }) => {
     for (const panel of ["Major holders", "Daily holders"]) {
-      await page.goto(`${DASHBOARD}/stocks/TRUE`)
+      await page.goto(`${DASHBOARD}/stocks/TRUE?tab=holdings`)
       await page
         .getByRole("region", { name: panel })
         .getByRole("link", { name: "Investor Harbor of TRUE" })

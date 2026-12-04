@@ -786,3 +786,21 @@ export const stockList = Effect.gen(function* () {
         : []
   )
 })
+
+const NameRow = Schema.Struct({ issuer_name: Schema.NullOr(Schema.String) })
+
+// `code`'s issuer name as the stock list names it: the newest
+// classification month's. A stock only KSEI or the investor-type report has
+// is named by neither, so it has none.
+export const issuerName = Effect.fnUntraced(function* (code: StockCode) {
+  const [rows = []] = yield* (yield* HoldingsDb).batch([
+    {
+      sql: `SELECT issuer_name FROM classification_stock_month
+        WHERE stock_code = ?
+          AND data_date = (SELECT MAX(data_date) FROM classification_month)`,
+      params: [code],
+    },
+  ])
+  const [row] = Schema.decodeUnknownSync(Schema.Array(NameRow))(rows)
+  return row?.issuer_name ?? undefined
+})

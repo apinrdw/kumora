@@ -162,9 +162,9 @@ const rowsUnder = Effect.fnUntraced(function* (
   return { counts, net }
 })
 
-// The hover-day panel: one axis day's close, then per plotted broker its
-// running net, that day's net, and its averages from the start of the
-// range through that day. A gap has no close.
+// The rail's Day row: one axis day's close, then per plotted broker its
+// running net, that day's net and Freq, and its averages from the start of
+// the range through that day. A gap has no close.
 export interface HoverDay {
   readonly day: WibDate
   readonly close: number | undefined
@@ -174,6 +174,8 @@ export interface HoverDay {
     readonly dayNet: number
     readonly avgBuy: number | undefined
     readonly avgSell: number | undefined
+    // That day's trades on the side it leaned that day (`leanFreq`).
+    readonly freq: number
   }>
 }
 
@@ -320,6 +322,70 @@ export const summaryFooter = Effect.fnUntraced(function* (
   } satisfies SummaryFooter
 })
 
+// The Broker summary's sort (spec apinrdw/kumora#925): a column and its
+// direction, net highest first by default.
+export const SummaryColumn = Schema.Literals([
+  "broker",
+  "buyLots",
+  "avgBuy",
+  "sellLots",
+  "avgSell",
+  "net",
+  "freq",
+])
+export type SummaryColumn = typeof SummaryColumn.Type
+export const SortDir = Schema.Literals(["asc", "desc"])
+export type SortDir = typeof SortDir.Type
+export interface SummarySort {
+  readonly column: SummaryColumn
+  readonly dir: SortDir
+}
+export const DEFAULT_SUMMARY_SORT: SummarySort = { column: "net", dir: "desc" }
+
+// The direction a click on a column's new header starts it in: a figure
+// highest first, Broker from A.
+export const FIRST_DIR: Readonly<Record<SummaryColumn, SortDir>> = {
+  broker: "asc",
+  buyLots: "desc",
+  avgBuy: "desc",
+  sellLots: "desc",
+  avgSell: "desc",
+  net: "desc",
+  freq: "desc",
+}
+
+// The sort after a click on `column`'s header: the same header flips it; a
+// new one starts in its first direction.
+export const nextSummarySort = Effect.fnUntraced(function* (
+  sort: SummarySort,
+  column: SummaryColumn
+) {
+  if (sort.column === column)
+    return { column, dir: sort.dir === "asc" ? "desc" : "asc" } as const
+  return { column, dir: FIRST_DIR[column] } as const
+})
+
+// A sorted copy of `summary`. An average of a side never traded goes last
+// either way; ties keep the summary's order.
+export const sortSummary = Effect.fnUntraced(function* (
+  summary: ReadonlyArray<SummaryRow>,
+  { column, dir }: SummarySort
+) {
+  const flip = dir === "asc" ? 1 : -1
+  return [...summary].sort((a, b) => {
+    const x = a[column]
+    const y = b[column]
+    if (x === undefined || y === undefined)
+      return Number(x === undefined) - Number(y === undefined)
+    return (
+      flip *
+      (typeof x === "string" || typeof y === "string"
+        ? String(x).localeCompare(String(y))
+        : x - y)
+    )
+  })
+})
+
 // Top 5 net buy and Top 5 net sell: the five highest positive nets and the
 // five lowest negative ones, each biggest first. A side with fewer has fewer.
 export const topBrokers = Effect.fnUntraced(function* (
@@ -336,6 +402,21 @@ export const topBrokers = Effect.fnUntraced(function* (
       .slice(0, TOP)
       .map(({ broker }) => broker),
   } satisfies TopBrokers
+})
+
+// The Net buyers and Net sellers tables: every broker with a net above 0,
+// largest first, and every other one, most negative first; ties in code
+// order. A broker that netted 0 is a seller.
+export const netSides = Effect.fnUntraced(function* (
+  summary: ReadonlyArray<SummaryRow>
+) {
+  const byCode = [...summary].sort((a, b) =>
+    a.broker < b.broker ? -1 : a.broker > b.broker ? 1 : 0
+  )
+  return {
+    buyers: byCode.filter(({ net }) => net > 0).sort((a, b) => b.net - a.net),
+    sellers: byCode.filter(({ net }) => net <= 0).sort((a, b) => a.net - b.net),
+  }
 })
 
 // One plotted line's broker, the chip that plots it and its rank in that
@@ -479,7 +560,7 @@ const closeOn = (read: BrokerInventoryRead, day: number) =>
     return k === -1 ? undefined : read.candles.close[k]
   })
 
-// The hover-day panel for axis day `day`, a row per broker of `toDate`.
+// The Day row for axis day `day`, a row per broker of `toDate`.
 export const hoverDay = Effect.fnUntraced(function* (
   read: BrokerInventoryRead,
   toDate: ReadonlyMap<BrokerCode, ToDate>,
@@ -495,6 +576,7 @@ export const hoverDay = Effect.fnUntraced(function* (
       dayNet: today.net,
       avgBuy: through.avgBuy,
       avgSell: through.avgSell,
+      freq: today.freq,
     })
   }
   return {
@@ -519,6 +601,41 @@ const priceChange = (read: BrokerInventoryRead, first: number, last: number) =>
       ? undefined
       : ((close - open) / open) * 100
   })
+
+// The Stock page header's figures for a read: its newest candle's day and
+// close, and the change over the whole Range, by the drag selection's rule.
+// Undefined for a Range without a candle.
+export interface RangeQuote {
+  readonly day: WibDate
+  readonly close: number
+  readonly change: number | undefined
+}
+
+export const rangeQuote = Effect.fnUntraced(function* (
+  read: BrokerInventoryRead
+) {
+  const last = read.candles.day.length - 1
+  const day = read.days[read.candles.day[last] ?? -1]
+  const close = read.candles.close[last]
+  if (day === undefined || close === undefined) return undefined
+  return {
+    day,
+    close,
+    change: yield* priceChange(read, 0, read.days.length - 1),
+  } satisfies RangeQuote
+})
+
+// The Stock page header's figures over `window`: the read's quote, and how
+// the Range reads, by its preset or "the range" for Custom.
+export const headerQuote = Effect.fnUntraced(function* (
+  read: BrokerInventoryRead,
+  window: InventoryWindow
+) {
+  return {
+    range: "range" in window ? window.range : "the range",
+    figures: yield* rangeQuote(read),
+  }
+})
 
 // The drag selection's panel over axis days `span`, a row per broker of
 // `toDate`.

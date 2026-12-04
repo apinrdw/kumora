@@ -11,6 +11,7 @@ import { BrokerCode, WibDate } from "@workspace/relay"
 import { Effect, Option, Schema } from "effect"
 
 import { Month, SplitOrigin } from "@/domain/holdings"
+import { stringifySearch } from "@/lib/search-url"
 import {
   type Chip,
   ChipGroup,
@@ -19,9 +20,14 @@ import {
   DEFAULT_LENS,
   DEFAULT_RANGE,
   type InventoryWindow,
+  DEFAULT_SUMMARY_SORT,
+  FIRST_DIR,
   isGroup,
   type Lens,
   RANGE_PRESETS,
+  SortDir,
+  SummaryColumn,
+  type SummarySort,
 } from "@/lib/broker-inventory"
 
 // The origin the panel or the chart shows: one, or all holdings.
@@ -37,9 +43,11 @@ export type ChartView = typeof ChartView.Type | "bars"
 const SizeBase = Schema.Literals(["scripless"])
 export type SizeBase = typeof SizeBase.Type | "outstanding"
 
-// The open tab; absent for Holdings.
-const Tab = Schema.Literals(["brokers"])
-export type Tab = typeof Tab.Type | "holdings"
+// The open tab; absent for Broker inventory, the page's first.
+// Decision: the Stock page opens on Broker inventory, Holdings at ?tab=holdings
+// (apps/dashboard/docs/adr/0172-the-stock-page-opens-on-broker-inventory.md)
+const Tab = Schema.Literals(["holdings"])
+export type Tab = typeof Tab.Type | "brokers"
 
 // A range preset; absent for the default, 3M.
 const RangeParam = Schema.Literals(
@@ -51,6 +59,13 @@ const MeasureParam = Schema.Literals(["value"])
 
 // Foreign or domestic sides only; absent for all.
 const InvestorParam = Schema.Literals(["foreign", "domestic"])
+
+// The Broker summary's sort column; absent for net.
+const SortParam = Schema.Literals(
+  SummaryColumn.literals.filter(
+    (column) => column !== DEFAULT_SUMMARY_SORT.column
+  )
+)
 
 const decodeGroup = Schema.decodeUnknownOption(ChipGroup)
 const decodeBroker = Schema.decodeUnknownOption(BrokerCode)
@@ -87,6 +102,10 @@ export interface StockSearch {
   // hover day is never in the URL.
   readonly selFrom?: WibDate | undefined
   readonly selTo?: WibDate | undefined
+  // The Broker summary's sort column, and its direction, absent for the
+  // column's first.
+  readonly sort?: typeof SortParam.Type | undefined
+  readonly sortDir?: SortDir | undefined
 }
 
 const decodeDate = Schema.decodeUnknownOption(WibDate)
@@ -153,38 +172,16 @@ export const parseStockSearch = (
   Effect.gen(function* () {
     const custom = yield* customRange(raw.from, raw.to)
     const selection = yield* datePair(raw.selFrom, raw.selTo)
+    const holdings = yield* holdingsParams(raw)
     return {
-      month: Option.getOrUndefined(
-        Schema.decodeUnknownOption(Month)(raw.month)
-      ),
-      panel: Option.getOrUndefined(
-        Schema.decodeUnknownOption(SplitOrigin)(raw.panel)
-      ),
-      chart: Option.getOrUndefined(
-        Schema.decodeUnknownOption(SplitOrigin)(raw.chart)
-      ),
-      view: Option.getOrUndefined(
-        Schema.decodeUnknownOption(ChartView)(raw.view)
-      ),
-      sizeMonth: Option.getOrUndefined(
-        Schema.decodeUnknownOption(Month)(raw.sizeMonth)
-      ),
-      sizeOrigin: Option.getOrUndefined(
-        Schema.decodeUnknownOption(SplitOrigin)(raw.sizeOrigin)
-      ),
-      sizeBase: Option.getOrUndefined(
-        Schema.decodeUnknownOption(SizeBase)(raw.sizeBase)
-      ),
-      sizeView: Option.getOrUndefined(
-        Schema.decodeUnknownOption(ChartView)(raw.sizeView)
-      ),
-      holdersMonth: Option.getOrUndefined(
-        Schema.decodeUnknownOption(Month)(raw.holdersMonth)
-      ),
-      holdersDay: Option.getOrUndefined(
-        Schema.decodeUnknownOption(WibDate)(raw.holdersDay)
-      ),
-      tab: Option.getOrUndefined(Schema.decodeUnknownOption(Tab)(raw.tab)),
+      // First, so it leads the URL. A Holdings panel's param opens Holdings:
+      // a link to a panel, or one from before Broker inventory opened first.
+      // Decision: the Stock page opens on Broker inventory, Holdings at ?tab=holdings
+      // (apps/dashboard/docs/adr/0172-the-stock-page-opens-on-broker-inventory.md)
+      tab: Object.values(holdings).some((param) => param !== undefined)
+        ? "holdings"
+        : Option.getOrUndefined(Schema.decodeUnknownOption(Tab)(raw.tab)),
+      ...holdings,
       range:
         custom.to === undefined
           ? Option.getOrUndefined(
@@ -201,8 +198,93 @@ export const parseStockSearch = (
       brokers: yield* parseChips(raw.brokers),
       selFrom: selection?.from,
       selTo: selection?.to,
+      ...(yield* summarySortSearch(yield* parseSummarySort(raw))),
     }
   })
+
+// A raw sort and direction as the sort they name, either that doesn't
+// parse at its default.
+const parseSummarySort = (raw: Record<string, unknown>) =>
+  Effect.sync((): SummarySort => {
+    const column = Option.getOrElse(
+      Schema.decodeUnknownOption(SummaryColumn)(raw.sort),
+      () => DEFAULT_SUMMARY_SORT.column
+    )
+    return {
+      column,
+      dir: Option.getOrElse(
+        Schema.decodeUnknownOption(SortDir)(raw.sortDir),
+        () => FIRST_DIR[column]
+      ),
+    }
+  })
+
+// The Holdings panels' params that parse, the others `undefined`.
+const holdingsParams = (raw: Record<string, unknown>) =>
+  Effect.sync(
+    () =>
+      ({
+        month: Option.getOrUndefined(
+          Schema.decodeUnknownOption(Month)(raw.month)
+        ),
+        panel: Option.getOrUndefined(
+          Schema.decodeUnknownOption(SplitOrigin)(raw.panel)
+        ),
+        chart: Option.getOrUndefined(
+          Schema.decodeUnknownOption(SplitOrigin)(raw.chart)
+        ),
+        view: Option.getOrUndefined(
+          Schema.decodeUnknownOption(ChartView)(raw.view)
+        ),
+        sizeMonth: Option.getOrUndefined(
+          Schema.decodeUnknownOption(Month)(raw.sizeMonth)
+        ),
+        sizeOrigin: Option.getOrUndefined(
+          Schema.decodeUnknownOption(SplitOrigin)(raw.sizeOrigin)
+        ),
+        sizeBase: Option.getOrUndefined(
+          Schema.decodeUnknownOption(SizeBase)(raw.sizeBase)
+        ),
+        sizeView: Option.getOrUndefined(
+          Schema.decodeUnknownOption(ChartView)(raw.sizeView)
+        ),
+        holdersMonth: Option.getOrUndefined(
+          Schema.decodeUnknownOption(Month)(raw.holdersMonth)
+        ),
+        holdersDay: Option.getOrUndefined(
+          Schema.decodeUnknownOption(WibDate)(raw.holdersDay)
+        ),
+      }) satisfies StockSearch
+  )
+
+// The `tab` param that opens `tab`. Broker inventory leaves the Holdings
+// panels' params behind, since any of them opens Holdings.
+export const tabSearch = Effect.fnUntraced(function* (tab: Tab) {
+  if (tab === "holdings") return { tab } satisfies StockSearch
+  return {
+    tab: undefined,
+    ...(yield* holdingsParams({})),
+  } satisfies StockSearch
+})
+
+// The stock page's URL on `tab`, such as a sign-in return path. `code` is
+// raw, as the request named it.
+export const stockHref = Effect.fnUntraced(function* (code: string, tab: Tab) {
+  const search = stringifySearch(yield* tabSearch(tab))
+  return `/stocks/${encodeURIComponent(code)}${search}`
+})
+
+// A raw search's tab the page doesn't have, such as `brokers`, which named
+// Broker inventory before it opened first: its link is sent to the URL
+// without it.
+// Decision: the Stock page opens on Broker inventory, Holdings at ?tab=holdings
+// (apps/dashboard/docs/adr/0172-the-stock-page-opens-on-broker-inventory.md)
+export const strayTab = (raw: Record<string, unknown>) =>
+  Effect.sync(
+    () =>
+      raw.tab !== undefined &&
+      Option.isNone(Schema.decodeUnknownOption(Tab)(raw.tab))
+  )
 
 // The range the Broker inventory tab reads.
 export const inventoryWindow = (search: StockSearch) =>
@@ -266,13 +348,29 @@ export const lensSearch = ({ measure, investor }: Lens) =>
     investor: investor === DEFAULT_LENS.investor ? undefined : investor,
   })
 
+// The Broker summary's sort.
+export const summarySortOf = (search: StockSearch) =>
+  Effect.succeed<SummarySort>({
+    column: search.sort ?? DEFAULT_SUMMARY_SORT.column,
+    dir:
+      search.sortDir ?? FIRST_DIR[search.sort ?? DEFAULT_SUMMARY_SORT.column],
+  })
+
+// The search params that name `sort`.
+export const summarySortSearch = ({ column, dir }: SummarySort) =>
+  Effect.succeed<StockSearch>({
+    sort: column === DEFAULT_SUMMARY_SORT.column ? undefined : column,
+    sortDir: dir === FIRST_DIR[column] ? undefined : dir,
+  })
+
 // The chips the tab plots, in order.
 export const chipsOf = (search: StockSearch) =>
   Effect.succeed(search.brokers ?? DEFAULT_CHIPS)
 
 // What the Stock picker carries to the next stock: the tab, the range, the
-// measure, the filter and the group chips. Single brokers, the selection
-// and the holdings panels' months are the stock's own.
+// measure, the filter, the group chips and the summary's sort. Single
+// brokers, the selection and the holdings panels' months are the stock's
+// own.
 export const pickerSearch = Effect.fnUntraced(function* (search: StockSearch) {
   const groups = (yield* chipsOf(search)).filter(isGroup)
   return {
@@ -283,5 +381,7 @@ export const pickerSearch = Effect.fnUntraced(function* (search: StockSearch) {
     measure: search.measure,
     investor: search.investor,
     brokers: (yield* chipsSearch(groups)).brokers,
+    sort: search.sort,
+    sortDir: search.sortDir,
   } satisfies StockSearch
 })

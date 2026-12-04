@@ -19,10 +19,15 @@ export interface SeededFlow {
   readonly sellLots: number
 }
 
-/** A built day's flows in one stock code, at one price. */
+/**
+ * A built day's flows in one stock code, at one price. Its candle opens and
+ * closes at that price unless `open` or `close` names another.
+ */
 export interface SeededDay {
   readonly day: string
   readonly price: number
+  readonly open?: number
+  readonly close?: number
   readonly flows: ReadonlyArray<SeededFlow>
   /** The trades of the day its build missed; none by default. */
   readonly missingTrades?: number
@@ -53,7 +58,14 @@ export function seedBrokerTotals(code: string, days: ReadonlyArray<SeededDay>) {
     const built = db.prepare(
       "INSERT INTO built_days VALUES (?, ?, '2026-11-14T10:00:00.000Z', ?)"
     )
-    for (const { day, price, flows, missingTrades = 0 } of days) {
+    for (const {
+      day,
+      price,
+      open = price,
+      close = price,
+      flows,
+      missingTrades = 0,
+    } of days) {
       // A lot is 100 shares.
       const value = (lots: number) => lots * 100 * price
       // One trade every 5 lots.
@@ -77,10 +89,10 @@ export function seedBrokerTotals(code: string, days: ReadonlyArray<SeededDay>) {
       candle.run(
         code,
         day,
-        price,
-        price,
-        price,
-        price,
+        open,
+        Math.max(open, close),
+        Math.min(open, close),
+        close,
         volume,
         value(volume),
         trades(volume)
