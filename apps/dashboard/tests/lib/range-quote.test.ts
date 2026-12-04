@@ -2,7 +2,7 @@ import { describe, expect, it } from "@effect/vitest"
 import { WibDate } from "@workspace/relay"
 import { Effect } from "effect"
 
-import { rangeQuote } from "@/lib/broker-inventory"
+import { headerQuote, rangeQuote } from "@/lib/broker-inventory"
 import type { BrokerInventoryRead } from "@/server/broker-totals/inventory"
 
 // A read over `days` with one candle per [axis day, open, close]; the days
@@ -111,6 +111,25 @@ describe("rangeQuote", () => {
         close: 50,
         change: undefined,
       })
+    })
+  )
+})
+
+describe("headerQuote", () => {
+  it.effect("names a preset Range by itself and Custom as the range", () =>
+    Effect.gen(function* () {
+      const week = read(WEEK, [[0, 8000, 8800]])
+      const figures = yield* rangeQuote(week)
+      expect(yield* headerQuote(week, { range: "2W" })).toEqual({
+        range: "2W",
+        figures,
+      })
+      expect(
+        yield* headerQuote(week, {
+          from: WibDate.make("2026-11-02"),
+          to: WibDate.make("2026-11-06"),
+        })
+      ).toEqual({ range: "the range", figures })
     })
   )
 })

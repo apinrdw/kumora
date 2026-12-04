@@ -609,6 +609,18 @@ export const rangeQuote = Effect.fnUntraced(function* (
   } satisfies RangeQuote
 })
 
+// The Stock page header's figures over `window`: the read's quote, and how
+// the Range reads, by its preset or "the range" for Custom.
+export const headerQuote = Effect.fnUntraced(function* (
+  read: BrokerInventoryRead,
+  window: InventoryWindow
+) {
+  return {
+    range: "range" in window ? window.range : "the range",
+    figures: yield* rangeQuote(read),
+  }
+})
+
 // The drag selection's panel over axis days `span`, a row per broker of
 // `toDate`.
 export const selectionSummary = Effect.fnUntraced(function* (

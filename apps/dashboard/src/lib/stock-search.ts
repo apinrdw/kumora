@@ -11,6 +11,7 @@ import { BrokerCode, WibDate } from "@workspace/relay"
 import { Effect, Option, Schema } from "effect"
 
 import { Month, SplitOrigin } from "@/domain/holdings"
+import { stringifySearch } from "@/lib/search-url"
 import {
   type Chip,
   ChipGroup,
@@ -38,6 +39,8 @@ const SizeBase = Schema.Literals(["scripless"])
 export type SizeBase = typeof SizeBase.Type | "outstanding"
 
 // The open tab; absent for Broker inventory, the page's first.
+// Decision: the Stock page opens on Broker inventory, Holdings at ?tab=holdings
+// (apps/dashboard/docs/adr/0172-the-stock-page-opens-on-broker-inventory.md)
 const Tab = Schema.Literals(["holdings"])
 export type Tab = typeof Tab.Type | "brokers"
 
@@ -205,9 +208,22 @@ export const parseStockSearch = (
     }
   })
 
+// The `tab` param that opens `tab`.
+export const tabSearch = (tab: Tab) =>
+  Effect.succeed<StockSearch>({ tab: tab === "brokers" ? undefined : tab })
+
+// The stock page's URL on `tab`, such as a sign-in return path. `code` is
+// raw, as the request named it.
+export const stockHref = Effect.fnUntraced(function* (code: string, tab: Tab) {
+  const search = stringifySearch(yield* tabSearch(tab))
+  return `/stocks/${encodeURIComponent(code)}${search}`
+})
+
 // A raw search's tab the page doesn't have, such as `brokers`, which named
 // Broker inventory before it opened first: its link is sent to the URL
 // without it.
+// Decision: the Stock page opens on Broker inventory, Holdings at ?tab=holdings
+// (apps/dashboard/docs/adr/0172-the-stock-page-opens-on-broker-inventory.md)
 export const strayTab = (raw: Record<string, unknown>) =>
   Effect.sync(
     () =>

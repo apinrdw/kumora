@@ -15,7 +15,9 @@ import {
   parseStockSearch,
   pickerSearch,
   selectionOf,
+  stockHref,
   strayTab,
+  tabSearch,
   windowSearch,
 } from "@/lib/stock-search"
 
@@ -89,6 +91,21 @@ describe("the stock page's Broker inventory search params", () => {
         expect(
           yield* parseStockSearch({ from, to: "2026-09-30" })
         ).toMatchObject({ from: undefined, to: undefined })
+    })
+  )
+
+  it.effect("names Broker inventory by no tab and Holdings by its own", () =>
+    Effect.gen(function* () {
+      expect(yield* tabSearch("brokers")).toEqual({ tab: undefined })
+      expect(yield* tabSearch("holdings")).toEqual({ tab: "holdings" })
+      expect(yield* stockHref("BBCA", "brokers")).toBe("/stocks/BBCA")
+      expect(yield* stockHref("BBCA", "holdings")).toBe(
+        "/stocks/BBCA?tab=holdings"
+      )
+      // An href from a raw code, as a sign-in return path holds it.
+      expect(yield* stockHref("a/b", "holdings")).toBe(
+        "/stocks/a%2Fb?tab=holdings"
+      )
     })
   )
 

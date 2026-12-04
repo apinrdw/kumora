@@ -86,10 +86,14 @@ describe("the stock page", () => {
         yield* stockListView(headers(cookie), "/stocks/BBCA"),
         []
       )
-      const inventory = yield* brokerInventoryView(headers(cookie), "BBCA", {
-        range: "3M",
-      })
-      assert.deepStrictEqual(inventory.days, [])
+      const { read, issuerName } = yield* brokerInventoryView(
+        headers(cookie),
+        "BBCA",
+        { range: "3M" }
+      )
+      assert.deepStrictEqual(read.days, [])
+      // Named by the stock list's source, which has no BBCA here.
+      assert.isUndefined(issuerName)
     }).pipe(Effect.provide(layer))
   })
 

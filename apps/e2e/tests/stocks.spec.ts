@@ -1758,6 +1758,8 @@ const linkedDay = (side: ReturnType<typeof dayPanel>) =>
 test.describe.serial("the Broker inventory tab", () => {
   test.beforeAll(() => {
     seedBrokerTotals("BBCA", BROKER_DAYS)
+    // The header's issuer name, the same months "the stock page" seeds.
+    seedClassificationMonths(MONTHS)
   })
 
   test.use({ storageState: MEMBER.storageState })
@@ -1772,7 +1774,7 @@ test.describe.serial("the Broker inventory tab", () => {
     await expect(tabs).toHaveText(["Broker inventory", "Holdings"])
     await expect(tabs.first()).toHaveAttribute("aria-selected", "true")
     await expect(page).toHaveURL(/\/stocks\/BBCA$/)
-    // The issuer name, without the holdings read.
+    // The issuer name, without the holdings read, in the first render.
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(
       `BBCA ${BBCA}`
     )

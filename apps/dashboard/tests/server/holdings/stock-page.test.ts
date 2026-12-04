@@ -13,6 +13,7 @@ import { RunId } from "@/server/archive/run"
 import { parseClassificationMonth } from "@/server/holdings/classification"
 import {
   type CompositionMonth,
+  issuerName,
   stockList,
   stockPage,
 } from "@/server/holdings/stock-page"
@@ -327,6 +328,18 @@ describe("the stock page read", () => {
         { code: "TRUE", issuerName: undefined },
         { code: "WBSA", issuerName: "BSA LOGISTICS INDONESIA Tbk" },
       ])
+    })
+  )
+
+  it.effect("names one stock's issuer as the stock list does", () =>
+    Effect.gen(function* () {
+      const layer = yield* parsed
+      const nameOf = (code: string) =>
+        issuerName(StockCode.make(code)).pipe(Effect.provide(layer))
+      assert.strictEqual(yield* nameOf("BBCA"), "BANK CENTRAL ASIA Tbk")
+      // KSEI's report names no issuer, and ZZZZ is in no source.
+      assert.isUndefined(yield* nameOf("APOL"))
+      assert.isUndefined(yield* nameOf("ZZZZ"))
     })
   )
 })

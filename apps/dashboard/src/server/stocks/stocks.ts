@@ -6,6 +6,7 @@ import { NotFound } from "@workspace/server"
 import { Effect, Option, Schema } from "effect"
 
 import type { InventoryWindow } from "@/lib/broker-inventory"
+import { stockHref } from "@/lib/stock-search"
 import { Auth } from "@/server/auth/auth"
 import { decide } from "@/server/auth/policy"
 import { refusal } from "@/server/auth/refusal"
@@ -15,7 +16,7 @@ import { brokerInventory } from "@/server/broker-totals/inventory"
 import { investorHarborRead } from "@/server/holdings/investor-harbor"
 import { investorHarborSearchList } from "@/server/holdings/investor-harbor-search-list"
 import { investorTidesRead } from "@/server/holdings/investor-tides"
-import { stockList, stockPage } from "@/server/holdings/stock-page"
+import { issuerName, stockList, stockPage } from "@/server/holdings/stock-page"
 import { marketToday } from "@/server/market-live/market-clock"
 
 const authorize = Effect.fnUntraced(function* (headers: Headers, href: string) {
@@ -40,22 +41,28 @@ export const stockPageView = Effect.fn("stockPageView")(function* (
   code: string,
   month: string | undefined
 ) {
-  yield* authorize(headers, `/stocks/${encodeURIComponent(code)}?tab=holdings`)
+  // Decision: the Stock page opens on Broker inventory, Holdings at ?tab=holdings
+  // (apps/dashboard/docs/adr/0172-the-stock-page-opens-on-broker-inventory.md)
+  yield* authorize(headers, yield* stockHref(code, "holdings"))
   return yield* stockPage(yield* stockCode(code), month)
 })
 
-// The Broker inventory tab's read, as of today on Market Live Waves' clock.
+// The Broker inventory tab's read, as of today on Market Live Waves' clock,
+// and the issuer name for the page's header, which the read doesn't carry.
 export const brokerInventoryView = Effect.fn("brokerInventoryView")(function* (
   headers: Headers,
   code: string,
   window: InventoryWindow
 ) {
-  yield* authorize(headers, `/stocks/${encodeURIComponent(code)}`)
-  return yield* brokerInventory(
-    yield* stockCode(code),
-    window,
-    yield* marketToday
+  // Decision: the Stock page opens on Broker inventory, Holdings at ?tab=holdings
+  // (apps/dashboard/docs/adr/0172-the-stock-page-opens-on-broker-inventory.md)
+  yield* authorize(headers, yield* stockHref(code, "brokers"))
+  const stock = yield* stockCode(code)
+  const [read, name] = yield* Effect.all(
+    [brokerInventory(stock, window, yield* marketToday), issuerName(stock)],
+    { concurrency: "unbounded" }
   )
+  return { read, issuerName: name }
 })
 
 export const stockListView = Effect.fn("stockListView")(function* (
