@@ -15,7 +15,9 @@ import { HolderSize } from "@/components/stocks/holder-size"
 import { HoldingComposition } from "@/components/stocks/holding-composition"
 import { MajorHolders } from "@/components/stocks/major-holders"
 import { ShareholdersComposition } from "@/components/stocks/shareholders-composition"
+import { StockHeader } from "@/components/stocks/stock-header"
 import { useStockList } from "@/components/stocks/use-stock-list"
+import { type InventoryWindow, rangeQuote } from "@/lib/broker-inventory"
 import { rememberStock } from "@/lib/last-stock"
 import {
   chipsOf,
@@ -113,6 +115,15 @@ function issuerNameOf(data: StockPageData, list: StockCodeList) {
   return list.codes.find(({ code }) => code === data.code)?.name || undefined
 }
 
+// The header's figures over the Range: the read's last close and change,
+// the Range named by its preset, or "the range" for Custom.
+function quoteOf(read: BrokerInventoryRead, window: InventoryWindow) {
+  return {
+    range: "range" in window ? window.range : "the range",
+    figures: Effect.runSync(rangeQuote(read)),
+  }
+}
+
 function StockPageView() {
   const data: StockPageData = Route.useLoaderData()
   const { code } = data
@@ -146,6 +157,7 @@ function StockPageView() {
           ),
     [inventory, search.selFrom, search.selTo]
   )
+  const range = Effect.runSync(inventoryWindow(search))
   const list = useStockList(`/stocks/${code}`)
   const issuerName = issuerNameOf(data, list)
   // Bare /stocks opens it next time.
@@ -179,29 +191,26 @@ function StockPageView() {
         tab === "holdings" && "max-w-[1080px]"
       )}
     >
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold">
-          {code}{" "}
-          {issuerName && (
-            <span className="font-medium text-muted-foreground">
-              {issuerName}
-            </span>
-          )}
-        </h1>
-        <StockCodePicker
-          list={list}
-          label="Stock"
-          placeholder="Switch stock"
-          className="w-full sm:w-72"
-          onPick={(picked) =>
-            void navigate({
-              to: "/stocks/$code",
-              params: { code: picked },
-              search: Effect.runSync(pickerSearch(search)),
-            })
-          }
-        />
-      </header>
+      <StockHeader
+        code={code}
+        issuerName={issuerName}
+        quote={inventory && quoteOf(inventory, range)}
+        picker={
+          <StockCodePicker
+            list={list}
+            label="Stock"
+            placeholder="Switch stock"
+            className="w-full sm:w-72"
+            onPick={(picked) =>
+              void navigate({
+                to: "/stocks/$code",
+                params: { code: picked },
+                search: Effect.runSync(pickerSearch(search)),
+              })
+            }
+          />
+        }
+      />
       <div
         role="tablist"
         aria-label="Stock views"
@@ -231,7 +240,7 @@ function StockPageView() {
         <BrokerInventory
           code={code}
           read={inventory}
-          window={Effect.runSync(inventoryWindow(search))}
+          window={range}
           lens={lens}
           chips={chips}
           selection={selection}

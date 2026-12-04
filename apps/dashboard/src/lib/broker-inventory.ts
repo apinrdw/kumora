@@ -520,6 +520,29 @@ const priceChange = (read: BrokerInventoryRead, first: number, last: number) =>
       : ((close - open) / open) * 100
   })
 
+// The Stock page header's figures for a read: its newest candle's day and
+// close, and the change over the whole Range, by the drag selection's rule.
+// Undefined for a Range without a candle.
+export interface RangeQuote {
+  readonly day: WibDate
+  readonly close: number
+  readonly change: number | undefined
+}
+
+export const rangeQuote = Effect.fnUntraced(function* (
+  read: BrokerInventoryRead
+) {
+  const last = read.candles.day.length - 1
+  const day = read.days[read.candles.day[last] ?? -1]
+  const close = read.candles.close[last]
+  if (day === undefined || close === undefined) return undefined
+  return {
+    day,
+    close,
+    change: yield* priceChange(read, 0, read.days.length - 1),
+  } satisfies RangeQuote
+})
+
 // The drag selection's panel over axis days `span`, a row per broker of
 // `toDate`.
 export const selectionSummary = Effect.fnUntraced(function* (
