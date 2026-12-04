@@ -48,7 +48,8 @@ export const stockPageView = Effect.fn("stockPageView")(function* (
 })
 
 // The Broker inventory tab's read, as of today on Market Live Waves' clock,
-// and the issuer name for the page's header, which the read doesn't carry.
+// and the stock's code and issuer name for the page's header, which the
+// read doesn't carry.
 export const brokerInventoryView = Effect.fn("brokerInventoryView")(function* (
   headers: Headers,
   code: string,
@@ -62,7 +63,7 @@ export const brokerInventoryView = Effect.fn("brokerInventoryView")(function* (
     [brokerInventory(stock, window, yield* marketToday), issuerName(stock)],
     { concurrency: "unbounded" }
   )
-  return { read, issuerName: name }
+  return { code: stock, read, issuerName: name }
 })
 
 export const stockListView = Effect.fn("stockListView")(function* (

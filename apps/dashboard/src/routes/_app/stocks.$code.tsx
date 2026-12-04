@@ -1,9 +1,9 @@
 import { createFileRoute, redirect } from "@tanstack/react-router"
 import { clientRuntime } from "@workspace/client"
 import { loadServerFn, runLoader } from "@workspace/server/loader"
-import { StockCode } from "@workspace/relay"
+import type { StockCode } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
-import { Effect, Schema } from "effect"
+import { Effect } from "effect"
 import { useCallback, useEffect, useMemo } from "react"
 
 import { StockCodePicker } from "@/components/market-live/stock-code-picker"
@@ -52,9 +52,6 @@ type StockPageData = {
   | { readonly tab: "brokers"; readonly inventory: BrokerInventoryRead }
   | { readonly tab: "holdings"; readonly page: StockPage }
 )
-
-// The code a read answered for, so a stock's.
-const answeredCode = Schema.decodeUnknownSync(StockCode)
 
 const TABS: ReadonlyArray<{ value: Tab; label: string }> = [
   { value: "brokers", label: "Broker inventory" },
@@ -107,8 +104,8 @@ export const Route = createFileRoute("/_app/stocks/$code")({
                 data: { code: params.code, window: deps.window },
               })
             ),
-            ({ read, issuerName }) => ({
-              code: answeredCode(params.code),
+            ({ code, read, issuerName }) => ({
+              code,
               issuerName,
               tab: "brokers",
               inventory: read,
