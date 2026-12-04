@@ -301,6 +301,10 @@ _Avoid_: Position, holdings (those are what KSEI reports), net flow
 Each broker code's lots and value bought and sold in one stock code over a range of days, its net, its average buy and sell price weighted by lots, and its Freq, from the same trades broker inventory counts.
 _Avoid_: Broker ranking, done summary
 
+**Net buyers**, **Net sellers**:
+The broker summary's brokers split by their net over the range: a net above 0 is a net buyer, largest first; a net of 0 or below is a net seller, most negative first.
+_Avoid_: Top buyers, Top sellers (those are the chart's Top 5 chips)
+
 **Broker totals**:
 One day's lots, value and trades each broker code bought and sold in each stock code, by investor type, with each code's daily candle and the day's count of missing trades, built from its held trades once the day is sealed and buildable. Broker inventory and the broker summary sum them over a range.
 _Avoid_: Running sums (totals are per day)
