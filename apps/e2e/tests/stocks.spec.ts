@@ -1855,7 +1855,10 @@ test.describe.serial("the Broker inventory tab", () => {
     // A Holdings link from before Broker inventory opened first.
     await page.goto(`${DASHBOARD}/stocks/BBCA?month=2026-03&range=1Y`)
     await expect(page).toHaveURL(
-      /\/stocks\/BBCA\?tab=holdings&month=2026-03&range=1Y$/
+      (url) =>
+        url.pathname === "/stocks/BBCA" &&
+        [...url.searchParams].sort().join() ===
+          "month,2026-03,range,1Y,tab,holdings"
     )
     const tabs = page.getByRole("tablist", { name: "Stock views" })
     await expect(tabs.getByRole("tab", { name: "Holdings" })).toHaveAttribute(

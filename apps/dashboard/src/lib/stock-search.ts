@@ -156,39 +156,16 @@ export const parseStockSearch = (
   Effect.gen(function* () {
     const custom = yield* customRange(raw.from, raw.to)
     const selection = yield* datePair(raw.selFrom, raw.selTo)
+    const holdings = yield* holdingsParams(raw)
     return {
-      // First, so it leads the URL.
-      tab: Option.getOrUndefined(Schema.decodeUnknownOption(Tab)(raw.tab)),
-      month: Option.getOrUndefined(
-        Schema.decodeUnknownOption(Month)(raw.month)
-      ),
-      panel: Option.getOrUndefined(
-        Schema.decodeUnknownOption(SplitOrigin)(raw.panel)
-      ),
-      chart: Option.getOrUndefined(
-        Schema.decodeUnknownOption(SplitOrigin)(raw.chart)
-      ),
-      view: Option.getOrUndefined(
-        Schema.decodeUnknownOption(ChartView)(raw.view)
-      ),
-      sizeMonth: Option.getOrUndefined(
-        Schema.decodeUnknownOption(Month)(raw.sizeMonth)
-      ),
-      sizeOrigin: Option.getOrUndefined(
-        Schema.decodeUnknownOption(SplitOrigin)(raw.sizeOrigin)
-      ),
-      sizeBase: Option.getOrUndefined(
-        Schema.decodeUnknownOption(SizeBase)(raw.sizeBase)
-      ),
-      sizeView: Option.getOrUndefined(
-        Schema.decodeUnknownOption(ChartView)(raw.sizeView)
-      ),
-      holdersMonth: Option.getOrUndefined(
-        Schema.decodeUnknownOption(Month)(raw.holdersMonth)
-      ),
-      holdersDay: Option.getOrUndefined(
-        Schema.decodeUnknownOption(WibDate)(raw.holdersDay)
-      ),
+      // First, so it leads the URL. A Holdings panel's param opens Holdings:
+      // a link to a panel, or one from before Broker inventory opened first.
+      // Decision: the Stock page opens on Broker inventory, Holdings at ?tab=holdings
+      // (apps/dashboard/docs/adr/0172-the-stock-page-opens-on-broker-inventory.md)
+      tab: Object.values(holdings).some((param) => param !== undefined)
+        ? "holdings"
+        : Option.getOrUndefined(Schema.decodeUnknownOption(Tab)(raw.tab)),
+      ...holdings,
       range:
         custom.to === undefined
           ? Option.getOrUndefined(
@@ -208,9 +185,53 @@ export const parseStockSearch = (
     }
   })
 
-// The `tab` param that opens `tab`.
-export const tabSearch = (tab: Tab) =>
-  Effect.succeed<StockSearch>({ tab: tab === "brokers" ? undefined : tab })
+// The Holdings panels' params that parse, the others `undefined`.
+const holdingsParams = (raw: Record<string, unknown>) =>
+  Effect.sync(
+    () =>
+      ({
+        month: Option.getOrUndefined(
+          Schema.decodeUnknownOption(Month)(raw.month)
+        ),
+        panel: Option.getOrUndefined(
+          Schema.decodeUnknownOption(SplitOrigin)(raw.panel)
+        ),
+        chart: Option.getOrUndefined(
+          Schema.decodeUnknownOption(SplitOrigin)(raw.chart)
+        ),
+        view: Option.getOrUndefined(
+          Schema.decodeUnknownOption(ChartView)(raw.view)
+        ),
+        sizeMonth: Option.getOrUndefined(
+          Schema.decodeUnknownOption(Month)(raw.sizeMonth)
+        ),
+        sizeOrigin: Option.getOrUndefined(
+          Schema.decodeUnknownOption(SplitOrigin)(raw.sizeOrigin)
+        ),
+        sizeBase: Option.getOrUndefined(
+          Schema.decodeUnknownOption(SizeBase)(raw.sizeBase)
+        ),
+        sizeView: Option.getOrUndefined(
+          Schema.decodeUnknownOption(ChartView)(raw.sizeView)
+        ),
+        holdersMonth: Option.getOrUndefined(
+          Schema.decodeUnknownOption(Month)(raw.holdersMonth)
+        ),
+        holdersDay: Option.getOrUndefined(
+          Schema.decodeUnknownOption(WibDate)(raw.holdersDay)
+        ),
+      }) satisfies StockSearch
+  )
+
+// The `tab` param that opens `tab`. Broker inventory leaves the Holdings
+// panels' params behind, since any of them opens Holdings.
+export const tabSearch = Effect.fnUntraced(function* (tab: Tab) {
+  if (tab === "holdings") return { tab } satisfies StockSearch
+  return {
+    tab: undefined,
+    ...(yield* holdingsParams({})),
+  } satisfies StockSearch
+})
 
 // The stock page's URL on `tab`, such as a sign-in return path. `code` is
 // raw, as the request named it.

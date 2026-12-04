@@ -45,7 +45,7 @@ import {
   visibleStocks,
 } from "@/lib/investor-tides"
 import { dayDateLabel, monthLabel } from "@/lib/stock-page-display"
-import type { StockSearch } from "@/lib/stock-search"
+import { type StockSearch, tabSearch } from "@/lib/stock-search"
 import { stripScale, tideMap } from "@/lib/tide-map"
 
 export type InvestorTidesPageProps = {
@@ -80,7 +80,7 @@ const RIGHT: ReadonlySet<Column> = new Set(["Value", "Lots", "Stake", "Trend"])
 
 // Where a stock leads: its panel of the kind, at the period.
 interface StockLink {
-  readonly search: Pick<StockSearch, "holdersDay" | "holdersMonth">
+  readonly search: StockSearch
   readonly hash: string
 }
 
@@ -118,7 +118,10 @@ const KINDS: Record<
     columns: COLUMNS,
     transfers: true,
     link: (holdersDay) =>
-      Effect.succeed({ search: { holdersDay }, hash: "daily-holders" }),
+      Effect.map(tabSearch("holdings"), (tab) => ({
+        search: { ...tab, holdersDay },
+        hash: "daily-holders",
+      })),
     notes: {
       Move: "Against the parsed day before, following shares. New and Off list cross the 5% line; the report lists nobody under it.",
       Through:
@@ -143,11 +146,15 @@ const KINDS: Record<
     // The above-1% report lists no accounts.
     columns: COLUMNS.filter((column) => column !== "Through"),
     transfers: false,
-    link: (period) =>
-      Effect.map(monthOf(period), (holdersMonth) => ({
-        search: { holdersMonth },
+    link: Effect.fnUntraced(function* (period) {
+      return {
+        search: {
+          ...(yield* tabSearch("holdings")),
+          holdersMonth: yield* monthOf(period),
+        },
         hash: "major-holders",
-      })),
+      }
+    }),
     notes: {
       Move: "Against the report month before, following the change in percent, as Major holders' do. New and Off list cross the 1% line.",
       Value:
