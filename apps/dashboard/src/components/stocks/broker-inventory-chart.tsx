@@ -1,12 +1,15 @@
 // The Broker inventory tab's chart (spec apinrdw/kumora#437, "Dashboard: the
-// stock page"; prototype variant B): each plotted broker's running net, one
-// point per day of the axis, labelled at its end, over a zero line. A day
-// that isn't built, a gap day, is a shaded "gap" band the lines cross dotted.
-// Behind the lines, the code's daily candles on a right-hand price axis, and
-// its daily volume in a strip underneath (apinrdw/kumora#421, "Amended
-// 2026-11-16"). A candle's body opens that recorded day in Market Live Waves.
-// The pointer reads a day: hovering one, a click on empty space pinning it,
-// a drag selecting days, which the selection shades.
+// stock page"; redrawn NeoBDM-style by spec apinrdw/kumora#925, "Chart"):
+// each plotted broker's running net, one point per day of the axis, labelled
+// at its end, over a zero line. A day that isn't built, a gap day, is an
+// amber dashed band the lines cross dotted. Over the lines, the code's daily
+// candles at full strength on a right-hand price axis, hollow when up; its
+// daily volume in a strip of its own underneath (apinrdw/kumora#421,
+// "Amended 2026-11-16"). A candle's body opens that recorded day in Market
+// Live Waves. The pointer reads a day: hovering one, a click on empty space
+// pinning it, a drag selecting days, which the selection shades teal. Tags
+// on the axes read the last close and the crosshair's price and day; an axis
+// label too close to a tag is left out.
 //
 // An SVG of layers over one frame: the frame maps day indexes, nets, prices
 // and volumes to pixels, and each layer draws from it alone.
@@ -14,6 +17,7 @@ import type { BrokerCode, StockCode, WibDate } from "@workspace/relay"
 import { Link } from "@tanstack/react-router"
 import { Effect } from "effect"
 import {
+  memo,
   type PointerEvent,
   useLayoutEffect,
   useMemo,
@@ -22,7 +26,7 @@ import {
 } from "react"
 
 import { compact, price, shortDay, sign } from "@/lib/format"
-import { labelPrices } from "@/lib/price-axis"
+import { labelPrices, priceLabel } from "@/lib/price-axis"
 import type { CandleColumns } from "@/server/broker-totals/inventory"
 
 // One plotted broker's line: its running net per axis day.
@@ -39,8 +43,9 @@ const LEFT = 64
 const RIGHT = 84
 const TOP = 16
 const BOTTOM = 24
-// The volume strip's height under the plot, and the space above it.
-const VOLUME = 64
+// The volume strip's height under the plot, about 15% of the chart's, and
+// the space above it.
+const VOLUME = Math.round(HEIGHT * 0.15)
 const VOLUME_GAP = 10
 // `labelPrices` keeps labels 13 px apart; the price axis asks it for a
 // pane this many times shorter, so its labels sit about 52 px apart.
@@ -65,6 +70,14 @@ const BAND_LABEL_DOWN = 12
 const LABEL_GAP = 11
 // A press that moves further than this many px is a drag, not a click.
 const DRAG = 4
+// A price tag's size at the right edge, and a date tag's under the plot.
+const PRICE_TAG_WIDTH = 50
+const DATE_TAG_WIDTH = 54
+const TAG_HEIGHT = 16
+// A price label this close to a price tag's middle is left out, as is a day
+// label this close to the date tag's.
+const PRICE_TAG_CLEAR = 14
+const DATE_TAG_CLEAR = 56
 
 // A span of axis days, first and last.
 export type DaySpan = readonly [first: number, last: number]
@@ -86,6 +99,8 @@ interface ChartFrame {
   readonly netTicks: ReadonlyArray<number>
   // The price axis, over the same plot as the nets.
   readonly priceY: (price: number) => number
+  // The price at a y on the plot.
+  readonly priceAt: (y: number) => number
   readonly priceTicks: ReadonlyArray<number>
   // The volume strip under the plot; a bar's height for a volume.
   readonly volumeTop: number
@@ -160,6 +175,8 @@ const chartFrame = Effect.fnUntraced(function* (
     netTicks,
     priceY: (at: number) =>
       TOP + ((topPrice - at) * (bottom - TOP)) / (topPrice - bottomPrice),
+    priceAt: (y: number) =>
+      topPrice - ((y - TOP) * (topPrice - bottomPrice)) / (bottom - TOP),
     priceTicks,
     volumeTop,
     volumeBottom,
@@ -218,7 +235,22 @@ function useWidth() {
   return [ref, width] as const
 }
 
-function GapBands({
+// The last candle's close, and whether it rose from the day before's (or,
+// with no day before, from its open).
+const lastClose = (candles: CandleColumns) =>
+  Effect.sync(() => {
+    const last = candles.close.length - 1
+    const close = candles.close[last]
+    if (close === undefined) return undefined
+    const before = candles.close[last - 1] ?? candles.open[last] ?? close
+    return { close, rising: close >= before }
+  })
+
+// Whether `at` sits further than `clear` px from every tag.
+const clearOf = (at: number, tags: ReadonlyArray<number>, clear: number) =>
+  tags.every((tag) => Math.abs(at - tag) > clear)
+
+const GapBands = memo(function GapBands({
   frame,
   built,
 }: {
@@ -238,7 +270,8 @@ function GapBands({
               y={frame.top}
               width={width}
               height={frame.volumeBottom - frame.top}
-              className="fill-muted-foreground/15"
+              strokeDasharray="2 3"
+              className="fill-warning/15 stroke-warning/50"
             />
             <title>gap</title>
             {width >= BAND_LABEL ? (
@@ -246,14 +279,14 @@ function GapBands({
                 x={x + width / 2}
                 y={frame.top + 10}
                 textAnchor="middle"
-                className="fill-muted-foreground text-[10px]"
+                className="fill-warning text-[10px]"
               >
                 gap
               </text>
             ) : width >= BAND_LABEL_DOWN ? (
               <text
                 transform={`translate(${x + width / 2 + 3},${frame.top + 6}) rotate(90)`}
-                className="fill-muted-foreground text-[10px]"
+                className="fill-warning text-[10px]"
               >
                 gap
               </text>
@@ -263,7 +296,7 @@ function GapBands({
       })}
     </g>
   )
-}
+})
 
 // The days a selection or a drag covers, shaded.
 function SelectionBand({ frame, span }: { frame: ChartFrame; span: DaySpan }) {
@@ -276,36 +309,162 @@ function SelectionBand({ frame, span }: { frame: ChartFrame; span: DaySpan }) {
       y={frame.top}
       width={frame.step * (last - first + 1)}
       height={frame.volumeBottom - frame.top}
-      className="fill-info/15 stroke-info/40"
+      className="fill-primary/10 stroke-primary/40"
     />
   )
 }
 
-// The hovered or pinned day's crosshair.
+// A label on a filled tag, centred on (`x`, `y`).
+function Tag({
+  kind,
+  x,
+  y,
+  width,
+  label,
+  className,
+  ink,
+}: {
+  kind: "close" | "price" | "date"
+  x: number
+  y: number
+  width: number
+  label: string
+  className: string
+  ink: string
+}) {
+  return (
+    <g data-tag={kind} pointerEvents="none">
+      <rect
+        x={x - width / 2}
+        y={y - TAG_HEIGHT / 2}
+        width={width}
+        height={TAG_HEIGHT}
+        rx={3}
+        className={className}
+      />
+      <text
+        x={x}
+        y={y + 3.5}
+        textAnchor="middle"
+        className={`${ink} text-[10px] font-semibold tabular-nums`}
+      >
+        {label}
+      </text>
+    </g>
+  )
+}
+
+// A price tag at the right edge, over the price axis.
+const priceTagX = (frame: ChartFrame) => frame.width - PRICE_TAG_WIDTH / 2
+
+// A date tag's middle under a day, kept inside the chart.
+const dateTagX = (frame: ChartFrame, day: number) =>
+  Math.min(
+    frame.width - DATE_TAG_WIDTH / 2,
+    Math.max(DATE_TAG_WIDTH / 2, frame.x(day))
+  )
+
+// The hovered or pinned day's crosshair, with its date tagged under the
+// plot.
 function DayMarker({
   frame,
   day,
+  date,
   pinned,
 }: {
   frame: ChartFrame
   day: number
+  date: WibDate
   pinned: boolean
 }) {
   return (
-    <line
-      data-marker={pinned ? "pinned" : "hover"}
-      pointerEvents="none"
-      x1={frame.x(day)}
-      x2={frame.x(day)}
-      y1={frame.top}
-      y2={frame.volumeBottom}
-      strokeDasharray={pinned ? undefined : "3 3"}
-      className="stroke-foreground/60"
-    />
+    <g>
+      <line
+        data-marker={pinned ? "pinned" : "hover"}
+        pointerEvents="none"
+        x1={frame.x(day)}
+        x2={frame.x(day)}
+        y1={frame.top}
+        y2={frame.volumeBottom}
+        strokeDasharray={pinned ? undefined : "3 3"}
+        className={pinned ? "stroke-primary" : "stroke-secondary-text"}
+      />
+      <Tag
+        kind="date"
+        x={dateTagX(frame, day)}
+        y={frame.height - 11}
+        width={DATE_TAG_WIDTH}
+        label={Effect.runSync(shortDay(date))}
+        className="fill-elevated stroke-strong"
+        ink="fill-foreground"
+      />
+    </g>
   )
 }
 
-function NetAxis({ frame }: { frame: ChartFrame }) {
+// The pointer's price: a dashed line across the plot, tagged at the right.
+function PriceCrosshair({ frame, y }: { frame: ChartFrame; y: number }) {
+  return (
+    <g>
+      <line
+        pointerEvents="none"
+        x1={frame.left}
+        x2={frame.right}
+        y1={y}
+        y2={y}
+        strokeDasharray="3 3"
+        className="stroke-secondary-text"
+      />
+      <Tag
+        kind="price"
+        x={priceTagX(frame)}
+        y={y}
+        width={PRICE_TAG_WIDTH}
+        label={Effect.runSync(priceLabel(frame.priceAt(y)))}
+        className="fill-elevated stroke-strong"
+        ink="fill-foreground"
+      />
+    </g>
+  )
+}
+
+// The last close: a dotted line across the plot, tagged at the right in
+// the colour of its move.
+function CloseTag({
+  frame,
+  close,
+  rising,
+}: {
+  frame: ChartFrame
+  close: number
+  rising: boolean
+}) {
+  const y = frame.priceY(close)
+  return (
+    <g>
+      <line
+        pointerEvents="none"
+        x1={frame.left}
+        x2={frame.right}
+        y1={y}
+        y2={y}
+        strokeDasharray="1 3"
+        className={rising ? "stroke-up/70" : "stroke-down/70"}
+      />
+      <Tag
+        kind="close"
+        x={priceTagX(frame)}
+        y={y}
+        width={PRICE_TAG_WIDTH}
+        label={Effect.runSync(price(close))}
+        className={rising ? "fill-up" : "fill-down"}
+        ink="fill-primary-foreground"
+      />
+    </g>
+  )
+}
+
+const NetAxis = memo(function NetAxis({ frame }: { frame: ChartFrame }) {
   return (
     <g>
       {frame.netTicks.map((net) => (
@@ -330,22 +489,31 @@ function NetAxis({ frame }: { frame: ChartFrame }) {
       ))}
     </g>
   )
-}
+})
 
-function PriceAxis({ frame }: { frame: ChartFrame }) {
+// The price labels, less any too close to a tag's y.
+function PriceAxis({
+  frame,
+  tags,
+}: {
+  frame: ChartFrame
+  tags: ReadonlyArray<number>
+}) {
   return (
     <g data-price-axis="">
-      {frame.priceTicks.map((at) => (
-        <text
-          key={at}
-          x={frame.width - 4}
-          y={frame.priceY(at) + 3}
-          textAnchor="end"
-          className="fill-muted-foreground text-[10px] tabular-nums"
-        >
-          {Effect.runSync(price(at))}
-        </text>
-      ))}
+      {frame.priceTicks
+        .filter((at) => clearOf(frame.priceY(at), tags, PRICE_TAG_CLEAR))
+        .map((at) => (
+          <text
+            key={at}
+            x={frame.width - 4}
+            y={frame.priceY(at) + 3}
+            textAnchor="end"
+            className="fill-muted-foreground text-[10px] tabular-nums"
+          >
+            {Effect.runSync(price(at))}
+          </text>
+        ))}
     </g>
   )
 }
@@ -370,8 +538,9 @@ const candleTitle = Effect.fnUntraced(function* (
   return `${yield* shortDay(day)} · ${figures.join(" ")}`
 })
 
-// Each built day's candle, a link to that recorded day in Market Live Waves.
-function Candles({
+// Each built day's candle, a link to that recorded day in Market Live Waves:
+// hollow when it closes at or over its open, filled when under.
+const Candles = memo(function Candles({
   frame,
   code,
   days,
@@ -383,7 +552,7 @@ function Candles({
   candles: CandleColumns
 }) {
   return (
-    <g data-candles="" opacity={0.5}>
+    <g data-candles="">
       {candles.day.map((index, k) => {
         const day = days[index]
         if (day === undefined) return null
@@ -391,13 +560,9 @@ function Candles({
         const open = frame.priceY(candles.open[k] ?? 0)
         const close = frame.priceY(candles.close[k] ?? 0)
         const height = Math.max(BODY_MIN, Math.abs(open - close))
+        const up = Effect.runSync(rising(candles, k))
         return (
-          <g
-            key={day}
-            className={
-              Effect.runSync(rising(candles, k)) ? "text-up" : "text-down"
-            }
-          >
+          <g key={day} className={up ? "text-up" : "text-down"}>
             <line
               x1={x}
               x2={x}
@@ -416,7 +581,10 @@ function Candles({
                 y={(open + close) / 2 - height / 2}
                 width={frame.bar}
                 height={height}
-                fill="currentColor"
+                stroke="currentColor"
+                {...(up
+                  ? { className: "fill-card" }
+                  : { fill: "currentColor" })}
               />
               <title>{Effect.runSync(candleTitle(day, candles, k))}</title>
             </Link>
@@ -425,9 +593,9 @@ function Candles({
       })}
     </g>
   )
-}
+})
 
-function VolumeBars({
+const VolumeBars = memo(function VolumeBars({
   frame,
   candles,
 }: {
@@ -464,27 +632,31 @@ function VolumeBars({
             width={frame.bar}
             height={height}
             className={
-              Effect.runSync(rising(candles, k)) ? "fill-up/40" : "fill-down/40"
+              Effect.runSync(rising(candles, k)) ? "fill-up/55" : "fill-down/55"
             }
           />
         )
       })}
     </g>
   )
-}
+})
 
+// Every few days' label, less any too close to the date tag's x.
 function DayAxis({
   frame,
   days,
+  tag,
 }: {
   frame: ChartFrame
   days: ReadonlyArray<WibDate>
+  tag: number | undefined
 }) {
   const every = Math.max(1, Math.ceil(days.length / DAY_TICKS))
+  const tags = tag === undefined ? [] : [tag]
   return (
-    <g>
+    <g data-day-axis="">
       {days.map((day, index) =>
-        index % every === 0 ? (
+        index % every === 0 && clearOf(frame.x(index), tags, DATE_TAG_CLEAR) ? (
           <text
             key={day}
             x={frame.x(index)}
@@ -500,7 +672,7 @@ function DayAxis({
   )
 }
 
-function BrokerLines({
+const BrokerLines = memo(function BrokerLines({
   frame,
   built,
   lines,
@@ -560,6 +732,56 @@ function BrokerLines({
       })}
     </g>
   )
+})
+
+// `y` when it lies on the net plot.
+const overPlot = (frame: ChartFrame, y: number | undefined) =>
+  y !== undefined && y >= frame.top && y <= frame.bottom ? y : undefined
+
+// The price and day axes with the tags over them: the last close, and the
+// crosshair's day and the pointer's price. An axis label too close to a tag
+// is left out.
+function AxesAndTags({
+  frame,
+  days,
+  candles,
+  marked,
+  pinned,
+  pointerY,
+}: {
+  frame: ChartFrame
+  days: ReadonlyArray<WibDate>
+  candles: CandleColumns
+  marked: number | undefined
+  pinned: boolean
+  pointerY: number | undefined
+}) {
+  const last = useMemo(() => Effect.runSync(lastClose(candles)), [candles])
+  const markedDay = marked === undefined ? undefined : days[marked]
+  // The pointer's price shows only over the net plot, and only with candles.
+  const priceY = last === undefined ? undefined : overPlot(frame, pointerY)
+  const priceTags = [last && frame.priceY(last.close), priceY].filter(
+    (y) => y !== undefined
+  )
+  const dateX = markedDay && dateTagX(frame, marked ?? 0)
+  return (
+    <>
+      <PriceAxis frame={frame} tags={priceTags} />
+      <DayAxis frame={frame} days={days} tag={dateX} />
+      {last !== undefined && (
+        <CloseTag frame={frame} close={last.close} rising={last.rising} />
+      )}
+      {marked !== undefined && markedDay !== undefined && (
+        <DayMarker
+          frame={frame}
+          day={marked}
+          date={markedDay}
+          pinned={pinned}
+        />
+      )}
+      {priceY !== undefined && <PriceCrosshair frame={frame} y={priceY} />}
+    </>
+  )
 }
 
 export function BrokerInventoryChart({
@@ -600,6 +822,8 @@ export function BrokerInventoryChart({
   // a candle's day.
   const dragged = useRef(false)
   const [drag, setDrag] = useState<DaySpan>()
+  // The pointer's y on the chart, while it is over it.
+  const [pointerY, setPointerY] = useState<number>()
   // The day under the pointer, from the SVG's rendered box, so it holds at
   // whatever width the SVG is drawn.
   const dayAt = (event: PointerEvent<SVGSVGElement>) => {
@@ -609,6 +833,10 @@ export function BrokerInventoryChart({
       days.length - 1,
       Math.max(0, Math.floor((x - frame.left) / frame.step))
     )
+  }
+  const yAt = (event: PointerEvent<SVGSVGElement>) => {
+    const box = event.currentTarget.getBoundingClientRect()
+    return ((event.clientY - box.top) * frame.height) / (box.height || 1)
   }
   const ordered = (a: number, b: number): DaySpan => (a <= b ? [a, b] : [b, a])
   const shaded = drag ?? selection
@@ -641,6 +869,7 @@ export function BrokerInventoryChart({
               setDrag(ordered(current.day, day))
             }
           }
+          setPointerY(yAt(event))
           onHover(day)
         }}
         onPointerUp={(event) => {
@@ -662,7 +891,9 @@ export function BrokerInventoryChart({
           setDrag(undefined)
         }}
         onPointerLeave={() => {
-          if (press.current?.drag !== true) onHover(undefined)
+          if (press.current?.drag === true) return
+          setPointerY(undefined)
+          onHover(undefined)
         }}
         onClickCapture={(event) => {
           if (!dragged.current) return
@@ -682,14 +913,17 @@ export function BrokerInventoryChart({
         />
         {shaded !== undefined && <SelectionBand frame={frame} span={shaded} />}
         <NetAxis frame={frame} />
-        <PriceAxis frame={frame} />
-        <Candles frame={frame} code={code} days={days} candles={candles} />
         <VolumeBars frame={frame} candles={candles} />
-        <DayAxis frame={frame} days={days} />
         <BrokerLines frame={frame} built={built} lines={lines} />
-        {marked !== undefined && (
-          <DayMarker frame={frame} day={marked} pinned={pinned} />
-        )}
+        <Candles frame={frame} code={code} days={days} candles={candles} />
+        <AxesAndTags
+          frame={frame}
+          days={days}
+          candles={candles}
+          marked={marked}
+          pinned={pinned}
+          pointerY={pointerY}
+        />
       </svg>
     </div>
   )
