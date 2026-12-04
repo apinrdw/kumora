@@ -222,6 +222,51 @@ describe("BrokerInventoryChart", () => {
   })
 })
 
+// The net axis's labels' and the volume strip's label's text y, from a
+// chart of one line over `values`.
+const axisLabels = async (values: ReadonlyArray<number>) => {
+  const host = document.createElement("div")
+  host.innerHTML = await renderAt("/stocks/BBCA", () => (
+    <BrokerInventoryChart
+      marked={undefined}
+      pinned={false}
+      selection={undefined}
+      onHover={() => undefined}
+      onPin={() => undefined}
+      onSelect={() => undefined}
+      code={StockCode.make("BBCA")}
+      days={DAYS}
+      built={BUILT}
+      candles={CANDLES}
+      lines={[{ broker: BrokerCode.make("YP"), color: "red", values }]}
+    />
+  ))
+  return {
+    net: [...host.querySelectorAll("[data-net-axis] text")].map((text) => ({
+      label: text.textContent,
+      y: num(text, "y"),
+    })),
+    volume: host.querySelector("[data-volume-label]"),
+  }
+}
+
+describe("BrokerInventoryChart's left axis", () => {
+  test("leaves out the lowest net label where it would touch the volume strip's", async () => {
+    const { net, volume } = await axisLabels([-10_000, -4_000, 2_000, 6_000])
+    expect(volume?.textContent).toBe("2.5 K")
+    const volumeY = num(volume, "y")
+    for (const { y } of net) expect(Math.abs(y - volumeY)).toBeGreaterThan(16)
+    expect(net.map(({ label }) => label)).not.toContain("−10 K")
+    expect(net.map(({ label }) => label)).toContain("−5 K")
+  })
+
+  test("keeps a lowest net label of 0 and leaves out the volume strip's", async () => {
+    const { net, volume } = await axisLabels([100, 200, 300, 400])
+    expect(net.map(({ label }) => label)).toContain("0")
+    expect(volume).toBeNull()
+  })
+})
+
 describe("BrokerInventoryChart's crosshair", () => {
   let container: HTMLDivElement
   let root: Root

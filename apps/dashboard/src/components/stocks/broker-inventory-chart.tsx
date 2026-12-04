@@ -79,6 +79,10 @@ const TAG_HEIGHT = 16
 // label this close to the date tag's.
 const PRICE_TAG_CLEAR = 14
 const DATE_TAG_CLEAR = 56
+// The volume strip's label sits this far under its top, and a net label
+// this close to it is left out: the lowest one, a bit above the strip.
+const VOLUME_LABEL_DOWN = 8
+const VOLUME_LABEL_CLEAR = 16
 
 // A span of axis days, first and last.
 export type DaySpan = readonly [first: number, last: number]
@@ -263,7 +267,43 @@ const lastClose = (candles: CandleColumns) =>
 
 // Whether `at` sits further than `clear` px from every tag.
 const clearOf = (at: number, tags: ReadonlyArray<number>, clear: number) =>
-  tags.every((tag) => Math.abs(at - tag) > clear)
+  Effect.sync(() => tags.every((tag) => Math.abs(at - tag) > clear))
+
+// The y of a net label's text, and of the volume strip's label's.
+const netLabelY = (frame: ChartFrame, net: number) =>
+  Effect.sync(() => frame.y(net) + 3)
+const volumeLabelY = (frame: ChartFrame) =>
+  Effect.sync(() => frame.volumeTop + VOLUME_LABEL_DOWN)
+
+// Whether the volume strip has its label: it has volume, and the lowest net
+// label isn't 0, which keeps its place over it.
+const volumeLabelled = Effect.fnUntraced(function* (frame: ChartFrame) {
+  if (frame.maxVolume <= 0) return false
+  const lowest = frame.netTicks[0]
+  return !(
+    lowest === 0 &&
+    !(yield* clearOf(
+      yield* netLabelY(frame, 0),
+      [yield* volumeLabelY(frame)],
+      VOLUME_LABEL_CLEAR
+    ))
+  )
+})
+
+// The net labels drawn: those clear of the volume strip's label, when it
+// has one.
+const netLabels = Effect.fnUntraced(function* (frame: ChartFrame) {
+  const volume = (yield* volumeLabelled(frame))
+    ? [yield* volumeLabelY(frame)]
+    : []
+  const labels: Array<number> = []
+  for (const net of frame.netTicks)
+    if (
+      yield* clearOf(yield* netLabelY(frame, net), volume, VOLUME_LABEL_CLEAR)
+    )
+      labels.push(net)
+  return labels
+})
 
 const GapBands = memo(function GapBands({
   frame,
@@ -370,13 +410,16 @@ function Tag({
 }
 
 // A price tag at the right edge, over the price axis.
-const priceTagX = (frame: ChartFrame) => frame.width - PRICE_TAG_WIDTH / 2
+const priceTagX = (frame: ChartFrame) =>
+  Effect.sync(() => frame.width - PRICE_TAG_WIDTH / 2)
 
 // A date tag's middle under a day, kept inside the chart.
 const dateTagX = (frame: ChartFrame, day: number) =>
-  Math.min(
-    frame.width - DATE_TAG_WIDTH / 2,
-    Math.max(DATE_TAG_WIDTH / 2, frame.x(day))
+  Effect.sync(() =>
+    Math.min(
+      frame.width - DATE_TAG_WIDTH / 2,
+      Math.max(DATE_TAG_WIDTH / 2, frame.x(day))
+    )
   )
 
 // The hovered or pinned day's crosshair, with its date tagged under the
@@ -406,7 +449,7 @@ function DayMarker({
       />
       <Tag
         kind="date"
-        x={dateTagX(frame, day)}
+        x={Effect.runSync(dateTagX(frame, day))}
         y={frame.height - 11}
         width={DATE_TAG_WIDTH}
         label={Effect.runSync(shortDay(date))}
@@ -432,7 +475,7 @@ function PriceCrosshair({ frame, y }: { frame: ChartFrame; y: number }) {
       />
       <Tag
         kind="price"
-        x={priceTagX(frame)}
+        x={Effect.runSync(priceTagX(frame))}
         y={y}
         width={PRICE_TAG_WIDTH}
         label={Effect.runSync(priceLabel(frame.priceAt(y)))}
@@ -468,7 +511,7 @@ function CloseTag({
       />
       <Tag
         kind="close"
-        x={priceTagX(frame)}
+        x={Effect.runSync(priceTagX(frame))}
         y={y}
         width={PRICE_TAG_WIDTH}
         label={Effect.runSync(price(close))}
@@ -479,9 +522,12 @@ function CloseTag({
   )
 }
 
+// Each net tick's grid line, and its label unless it would touch the
+// volume strip's.
 const NetAxis = memo(function NetAxis({ frame }: { frame: ChartFrame }) {
+  const labels = useMemo(() => Effect.runSync(netLabels(frame)), [frame])
   return (
-    <g>
+    <g data-net-axis="">
       {frame.netTicks.map((net) => (
         <g key={net}>
           <line
@@ -492,14 +538,16 @@ const NetAxis = memo(function NetAxis({ frame }: { frame: ChartFrame }) {
             className={net === 0 ? "stroke-muted-foreground" : "stroke-grid"}
             data-zero={net === 0 ? "" : undefined}
           />
-          <text
-            x={frame.left - 6}
-            y={frame.y(net) + 3}
-            textAnchor="end"
-            className="fill-muted-foreground text-[10px] tabular-nums"
-          >
-            {Effect.runSync(netLabel(net))}
-          </text>
+          {labels.includes(net) && (
+            <text
+              x={frame.left - 6}
+              y={Effect.runSync(netLabelY(frame, net))}
+              textAnchor="end"
+              className="fill-muted-foreground text-[10px] tabular-nums"
+            >
+              {Effect.runSync(netLabel(net))}
+            </text>
+          )}
         </g>
       ))}
     </g>
@@ -517,7 +565,9 @@ function PriceAxis({
   return (
     <g data-price-axis="">
       {frame.priceTicks
-        .filter((at) => clearOf(frame.priceY(at), tags, PRICE_TAG_CLEAR))
+        .filter((at) =>
+          Effect.runSync(clearOf(frame.priceY(at), tags, PRICE_TAG_CLEAR))
+        )
         .map((at) => (
           <text
             key={at}
@@ -626,10 +676,11 @@ const VolumeBars = memo(function VolumeBars({
         y2={frame.volumeBottom}
         className="stroke-grid"
       />
-      {frame.maxVolume > 0 && (
+      {Effect.runSync(volumeLabelled(frame)) && (
         <text
+          data-volume-label=""
           x={frame.left - 6}
-          y={frame.volumeTop + 8}
+          y={Effect.runSync(volumeLabelY(frame))}
           textAnchor="end"
           className="fill-muted-foreground text-[10px] tabular-nums"
         >
@@ -671,7 +722,8 @@ function DayAxis({
   return (
     <g data-day-axis="">
       {days.map((day, index) =>
-        index % every === 0 && clearOf(frame.x(index), tags, DATE_TAG_CLEAR) ? (
+        index % every === 0 &&
+        Effect.runSync(clearOf(frame.x(index), tags, DATE_TAG_CLEAR)) ? (
           <text
             key={day}
             x={frame.x(index)}
@@ -751,7 +803,9 @@ const BrokerLines = memo(function BrokerLines({
 
 // `y` when it lies on the net plot.
 const overPlot = (frame: ChartFrame, y: number | undefined) =>
-  y !== undefined && y >= frame.top && y <= frame.bottom ? y : undefined
+  Effect.sync(() =>
+    y !== undefined && y >= frame.top && y <= frame.bottom ? y : undefined
+  )
 
 // The price and day axes with the tags over them: the last close, and the
 // crosshair's day and the pointer's price. An axis label too close to a tag
@@ -774,11 +828,12 @@ function AxesAndTags({
   const last = useMemo(() => Effect.runSync(lastClose(candles)), [candles])
   const markedDay = marked === undefined ? undefined : days[marked]
   // The pointer's price shows only over the net plot, and only with candles.
-  const priceY = last === undefined ? undefined : overPlot(frame, pointerY)
+  const priceY =
+    last === undefined ? undefined : Effect.runSync(overPlot(frame, pointerY))
   const priceTags = [last && frame.priceY(last.close), priceY].filter(
     (y) => y !== undefined
   )
-  const dateX = markedDay && dateTagX(frame, marked ?? 0)
+  const dateX = markedDay && Effect.runSync(dateTagX(frame, marked ?? 0))
   return (
     <>
       <PriceAxis frame={frame} tags={priceTags} />
