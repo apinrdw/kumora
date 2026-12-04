@@ -207,7 +207,9 @@ export function BrokerInventory({
           </p>
         </div>
       ) : (
-        <>
+        // At 2600px the Broker summary is a 900px column beside the rest, as
+        // tall as it. A container never queries itself, so this div does.
+        <div className="flex min-w-0 flex-col gap-3.5 @min-[162.5rem]/inventory:grid @min-[162.5rem]/inventory:grid-cols-[minmax(0,1fr)_900px] @min-[162.5rem]/inventory:items-stretch">
           <ChartAndRail
             code={code}
             read={read}
@@ -229,7 +231,12 @@ export function BrokerInventory({
             {strip}
           </ChartAndRail>
           {/* Over the Range, never the drag selection. */}
-          <div className={cn(kCard, "order-4 min-w-0")}>
+          <div
+            className={cn(
+              kCard,
+              "order-4 min-w-0 @min-[162.5rem]/inventory:col-start-2 @min-[162.5rem]/inventory:row-start-1 @min-[162.5rem]/inventory:flex @min-[162.5rem]/inventory:h-0 @min-[162.5rem]/inventory:min-h-full @min-[162.5rem]/inventory:flex-col"
+            )}
+          >
             <BrokerSummary
               rows={view.summary}
               footer={view.footer}
@@ -239,7 +246,7 @@ export function BrokerInventory({
               onToggle={toggleBroker}
             />
           </div>
-        </>
+        </div>
       )}
     </section>
   )
@@ -379,7 +386,8 @@ type InventoryView = Effect.Success<ReturnType<typeof inventoryView>>
 // tables under it, and beside them the rail of the hovered or pinned day and
 // the drag selection. Below 1100px all four stack: chart, rail, ranking. At
 // 1100px and wider the rail is a 380px column that sticks while the column
-// beside it scrolls, held in this wrapper so it stops above the summary.
+// beside it scrolls, held in this wrapper so it stops above the summary. At
+// 2600px, with the summary beside this wrapper, the rail widens to 440px.
 function ChartAndRail({
   code,
   read,
@@ -429,7 +437,7 @@ function ChartAndRail({
     [read, view, selection]
   )
   return (
-    <div className="contents @min-[68.75rem]/inventory:grid @min-[68.75rem]/inventory:grid-cols-[minmax(0,1fr)_380px] @min-[68.75rem]/inventory:items-start @min-[68.75rem]/inventory:gap-3.5">
+    <div className="contents @min-[68.75rem]/inventory:grid @min-[68.75rem]/inventory:grid-cols-[minmax(0,1fr)_380px] @min-[68.75rem]/inventory:items-start @min-[68.75rem]/inventory:gap-3.5 @min-[162.5rem]/inventory:grid-cols-[minmax(0,1fr)_440px]">
       <div className="contents @min-[68.75rem]/inventory:flex @min-[68.75rem]/inventory:min-w-0 @min-[68.75rem]/inventory:flex-col @min-[68.75rem]/inventory:gap-3.5">
         <div className={cn(kCard, "order-1 flex min-w-0 flex-col gap-3")}>
           {children}

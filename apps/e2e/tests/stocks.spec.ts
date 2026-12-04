@@ -2127,6 +2127,84 @@ test.describe.serial("the Broker inventory tab", () => {
     await expect.poll(() => plotted(page)).toStrictEqual(TOP_3M)
   })
 
+  test("sorts the Broker summary by a header, flips it on a second click, and a sorted row still adds its chip", async ({
+    page,
+  }) => {
+    await page.goto(`${DASHBOARD}/stocks/BBCA`)
+    const header = (name: string) =>
+      summaryTable(page).getByRole("columnheader", { name })
+    // Each row's broker code, top to bottom.
+    const order = () =>
+      summaryTable(page)
+        .getByRole("rowheader")
+        .evaluateAll((cells) =>
+          cells.map((cell) => cell.textContent?.slice(0, 2))
+        )
+    await expect(header("Net lots")).toHaveAttribute("aria-sort", "descending")
+    await expect(header("Broker")).toHaveAttribute("aria-sort", "none")
+    await expect.poll(async () => (await order())[0]).toBe("YP")
+    await expect(async () => {
+      await header("Net lots").getByRole("button").click()
+      await expect(header("Net lots")).toHaveAttribute(
+        "aria-sort",
+        "ascending",
+        { timeout: 1000 }
+      )
+    }).toPass()
+    await expect.poll(async () => (await order())[0]).toBe("BK")
+    await header("Broker").getByRole("button").click()
+    await expect(header("Broker")).toHaveAttribute("aria-sort", "ascending")
+    await expect(header("Net lots")).toHaveAttribute("aria-sort", "none")
+    const codes = [...TOP_3M, "NI", "MG"].sort()
+    await expect.poll(order).toStrictEqual(codes)
+    await header("Broker").getByRole("button").click()
+    await expect(header("Broker")).toHaveAttribute("aria-sort", "descending")
+    await expect.poll(order).toStrictEqual([...codes].reverse())
+    // The sort stays out of the URL; a row still adds its broker.
+    await expect(page).toHaveURL(/\/stocks\/BBCA$/)
+    await summaryRow(page, "MG").click()
+    await expect(page).toHaveURL(/[?&]brokers=buy%2Csell%2CMG/)
+    await expect.poll(() => plotted(page)).toStrictEqual([...TOP_3M, "MG"])
+  })
+
+  test("at 5120 wide the Broker summary is a column beside the chart column, as tall as it", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 5120, height: 1440 })
+    await page.goto(`${DASHBOARD}/stocks/BBCA`)
+    const summary = brokerInventory(page).getByRole("region", {
+      name: "Broker summary",
+    })
+    const rail = brokerInventory(page).getByRole("complementary", {
+      name: "Day and selection",
+    })
+    await expect(summaryTable(page)).toBeVisible()
+    // Once the chart has measured, the summary sits right of the rail, from
+    // the top of the tab to its bottom (its card's padding apart).
+    await expect
+      .poll(async () => {
+        const all = await brokerInventory(page).boundingBox()
+        const chartBox = await inventoryChart(page).boundingBox()
+        const railBox = await rail.boundingBox()
+        const box = await summary.boundingBox()
+        if (!all || !chartBox || !railBox || !box) return "hidden"
+        return {
+          right: box.x > railBox.x + railBox.width,
+          rail: Math.round(railBox.width),
+          top: Math.abs(box.y - all.y) <= 20,
+          bottom: Math.abs(box.y + box.height - (all.y + all.height)) <= 20,
+          beside: chartBox.y + chartBox.height <= all.y + all.height,
+        }
+      })
+      .toStrictEqual({
+        right: true,
+        rail: 440,
+        top: true,
+        bottom: true,
+        beside: true,
+      })
+  })
+
   test("keeps no chips as an empty list", async ({ page }) => {
     await page.goto(`${DASHBOARD}/stocks/BBCA?brokers=`)
     await expect(summaryTable(page).locator("tbody tr")).toHaveCount(12)

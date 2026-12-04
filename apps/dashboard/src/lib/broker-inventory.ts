@@ -322,6 +322,54 @@ export const summaryFooter = Effect.fnUntraced(function* (
   } satisfies SummaryFooter
 })
 
+// The Broker summary's sort (spec apinrdw/kumora#925): a column and its
+// direction, net highest first by default.
+export type SummaryColumn =
+  | "broker"
+  | "buyLots"
+  | "avgBuy"
+  | "sellLots"
+  | "avgSell"
+  | "net"
+  | "freq"
+export interface SummarySort {
+  readonly column: SummaryColumn
+  readonly dir: "asc" | "desc"
+}
+export const DEFAULT_SUMMARY_SORT: SummarySort = { column: "net", dir: "desc" }
+
+// The sort after a click on `column`'s header: the same header flips it; a
+// new one starts a figure highest first and Broker from A.
+export const nextSummarySort = Effect.fnUntraced(function* (
+  sort: SummarySort,
+  column: SummaryColumn
+) {
+  if (sort.column === column)
+    return { column, dir: sort.dir === "asc" ? "desc" : "asc" } as const
+  return { column, dir: column === "broker" ? "asc" : "desc" } as const
+})
+
+// A sorted copy of `summary`. An average of a side never traded goes last
+// either way; ties keep the summary's order.
+export const sortSummary = Effect.fnUntraced(function* (
+  summary: ReadonlyArray<SummaryRow>,
+  { column, dir }: SummarySort
+) {
+  const flip = dir === "asc" ? 1 : -1
+  return [...summary].sort((a, b) => {
+    const x = a[column]
+    const y = b[column]
+    if (x === undefined || y === undefined)
+      return Number(x === undefined) - Number(y === undefined)
+    return (
+      flip *
+      (typeof x === "string" || typeof y === "string"
+        ? String(x).localeCompare(String(y))
+        : x - y)
+    )
+  })
+})
+
 // Top 5 net buy and Top 5 net sell: the five highest positive nets and the
 // five lowest negative ones, each biggest first. A side with fewer has fewer.
 export const topBrokers = Effect.fnUntraced(function* (
