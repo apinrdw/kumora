@@ -145,6 +145,21 @@ const flatPad: AutoscaleInfoProvider = (original) => {
   }
 }
 
+// The net axis fits zero as well as the lines, so a plot whose lines are all
+// on one side of it keeps its zero line in view.
+const withZero: AutoscaleInfoProvider = (original) => {
+  const info = original()
+  if (info?.priceRange == null) return info
+  const { minValue, maxValue } = info.priceRange
+  return {
+    ...info,
+    priceRange: {
+      minValue: Math.min(0, minValue),
+      maxValue: Math.max(0, maxValue),
+    },
+  }
+}
+
 interface Drawing {
   readonly chart: IChartApi
   readonly candles: ISeriesApi<"Candlestick", Time>
@@ -440,6 +455,7 @@ function useLines(
         priceLineVisible: false,
         crosshairMarkerVisible: false,
         priceFormat: { type: "custom", minMove: 1, formatter: netLabel },
+        autoscaleInfoProvider: withZero,
       })
       series.setData(
         days.map((time, day) => ({
