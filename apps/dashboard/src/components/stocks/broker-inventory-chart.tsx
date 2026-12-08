@@ -13,7 +13,7 @@
 // `broker-inventory-canvas.tsx`, drawn only in the browser.
 import type { StockCode, WibDate } from "@workspace/relay"
 import { ClientOnly } from "@tanstack/react-router"
-import { Suspense, lazy, useState } from "react"
+import { Suspense, lazy, useState, type ReactNode } from "react"
 
 import { BrokerInventoryChartText } from "@/components/stocks/broker-inventory-chart-text"
 import type { Line, Measure } from "@/lib/broker-inventory"
@@ -60,6 +60,7 @@ export function BrokerInventoryChart({
   onHover,
   onPin,
   onSelect,
+  legend,
 }: {
   code: StockCode
   days: ReadonlyArray<WibDate>
@@ -78,16 +79,20 @@ export function BrokerInventoryChart({
   // A click on empty space.
   onPin: (day: number) => void
   onSelect: (span: DaySpan) => void
+  // Laid over the plot's top left, right of the net axis.
+  legend: ReactNode
 }) {
   // The price under the pointer, while it is over the net plot.
   const [price, setPrice] = useState<string>()
   // The days the canvas shows: the whole Range until it zooms.
   const [view, setView] = useState<DaySpan>()
+  // The net axis' width, once the canvas has drawn it.
+  const [netAxis, setNetAxis] = useState(0)
   return (
     // Its height follows the screen's, as variant A's chart does (spec
     // apinrdw/kumora#925), and grows taller beside the 2600px summary
     // column; the canvas fills it.
-    <div className="h-[clamp(22.5rem,62svh,53.75rem)] w-full min-w-0 overflow-hidden @min-[162.5rem]/inventory:h-[min(70svh,65rem)]">
+    <div className="relative h-[clamp(22.5rem,62svh,53.75rem)] w-full min-w-0 overflow-hidden @min-[162.5rem]/inventory:h-[min(70svh,65rem)]">
       <div role="img" aria-label="Broker inventory chart" className="size-full">
         <ClientOnly fallback={null}>
           <Suspense fallback={null}>
@@ -106,9 +111,21 @@ export function BrokerInventoryChart({
               onSelect={onSelect}
               onPrice={setPrice}
               onView={setView}
+              onNetAxis={setNetAxis}
             />
           </Suspense>
         </ClientOnly>
+      </div>
+      {/* Clear of the net axis' tags on the left and the price axis on the
+          right, which is narrower than 4rem. */}
+      <div
+        className="pointer-events-none absolute top-1.5 z-10"
+        style={{
+          left: netAxis + 6,
+          maxWidth: `calc(100% - ${netAxis + 6}px - 4rem)`,
+        }}
+      >
+        {legend}
       </div>
       {/* Decision: the canvas has no links: the text copy carries each candle's
           (apps/dashboard/docs/adr/0174-the-broker-inventory-chart-is-drawn-with-lightweight-charts.md) */}

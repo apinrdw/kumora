@@ -4,7 +4,7 @@ The Broker inventory chart was a hand-drawn SVG: the whole Range at one fixed sc
 
 A drag on the plot stays a selection of days, as on the SVG chart: the library's pan on a pressed drag is off, and the chart's own pointer handlers read days off the time scale for hover, pin, drag and a candle's click. Zoom and pan in time come from the wheel, horizontal scrolling and the time axis instead (#941): the wheel and a pinch zoom, a horizontal wheel, a drag on the time axis and two fingers pan, and a vertical swipe still scrolls the page. The days in view stay inside the Range and out of the URL; a new Range, a new stock or a reload fits the whole Range, and anything else keeps the days in view. A drag on a price axis stretches it and a double click on any axis fits it, with no log or percent scale. The canvas has no links, so the text copy beside it lists each candle's link to Market Live Waves.
 
-The rail beside the chart, with its Day and Selection rows, folds into a legend on the plot (#942); until then it stays as it was.
+The rail beside the chart, with its Day and Selection rows, folds into a legend on the plot (#942), so the figures sit by the lines they explain and the chart takes the rail's width. The legend is HTML laid over the canvas, right of the net axis; its rows let the pointer through to the chart, and its heading, with the dates and Clear, takes it.
 
 Rejected:
 

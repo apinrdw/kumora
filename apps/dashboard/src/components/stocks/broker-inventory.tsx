@@ -1,9 +1,10 @@
 // The stock page's Broker inventory tab (spec apinrdw/kumora#437, "Dashboard:
 // the stock page"; laid out as variant A of spec apinrdw/kumora#925): the
 // filter strip of range, measure, investor and plotted-brokers chips over
-// the chart and its Net buy / Net sell legend, the rail of the hovered day
-// and the drag selection beside it, the Net buyers and Net sellers under
-// the chart, and the Broker summary below, all from one read.
+// the chart, its legend on the plot (the hovered day, the drag selection or
+// the Range) and its Net buy / Net sell key under it, the Net buyers and
+// Net sellers under the chart, and the Broker summary below, all from one
+// read.
 import { IconPlus, IconX } from "@tabler/icons-react"
 import { type StockCode, WibDate } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
@@ -17,10 +18,7 @@ import {
   type DaySpan,
   type InventoryLine,
 } from "@/components/stocks/broker-inventory-chart"
-import {
-  HoverDayPanel,
-  SelectionPanel,
-} from "@/components/stocks/broker-inventory-panels"
+import { BrokerInventoryLegend } from "@/components/stocks/broker-inventory-legend"
 import { BrokerSummary } from "@/components/stocks/broker-summary"
 import { BrokerTag } from "@/components/stocks/broker-tag"
 import { Picks } from "@/components/stocks/choice"
@@ -34,17 +32,16 @@ import {
   type InventoryWindow,
   type Lens,
   type LineKey,
-  hoverDay,
   type SummaryRow,
   type SummarySort,
   isGroup,
+  legendFigures,
   lineOf,
   type Measure,
   plottedLines,
   pressedRows,
   RANGE_PRESETS,
   type RangePreset,
-  selectionSummary,
   summaryFooter,
   toggleRow,
 } from "@/lib/broker-inventory"
@@ -233,7 +230,7 @@ export function BrokerInventory({
         // At 2600px the Broker summary is a 900px column beside the rest, as
         // tall as it. A container never queries itself, so this div does.
         <div className="flex min-w-0 flex-col gap-3.5 @min-[162.5rem]/inventory:grid @min-[162.5rem]/inventory:grid-cols-[minmax(0,1fr)_900px] @min-[162.5rem]/inventory:items-stretch">
-          <ChartAndRail
+          <ChartAndLegend
             code={code}
             read={read}
             view={view}
@@ -252,7 +249,7 @@ export function BrokerInventory({
             }
           >
             {strip}
-          </ChartAndRail>
+          </ChartAndLegend>
           {/* Over the Range, never the drag selection. */}
           <div
             className={cn(
@@ -407,13 +404,10 @@ const rangeSpan = Effect.fnUntraced(function* (read: BrokerInventoryRead) {
 
 type InventoryView = Effect.Success<ReturnType<typeof inventoryView>>
 
-// Variant A: the filter strip, chart and legend in one card, the Net buyers
-// and Net sellers tables under it, and beside them the rail of the hovered or pinned day and
-// the drag selection. Below 1100px all four stack: chart, rail, net tables. At
-// 1100px and wider the rail is a 380px column that sticks while the column
-// beside it scrolls, held in this wrapper so it stops above the summary. At
-// 2600px, with the summary beside this wrapper, the rail widens to 440px.
-function ChartAndRail({
+// Variant A: the filter strip and the chart, its legend on the plot and its
+// Net buy / Net sell key under it, in one card, the Net buyers and Net
+// sellers tables under that.
+function ChartAndLegend({
   code,
   read,
   view,
@@ -440,8 +434,6 @@ function ChartAndRail({
   const [pin, setPin] = useState<DayOf>()
   const pinned = pin?.read === read ? pin.day : undefined
   const marked = pinned ?? (hovered?.read === read ? hovered.day : undefined)
-  // With nothing hovered, the newest day; the read has one.
-  const shown = marked ?? read.days.length - 1
   useEffect(() => {
     if (pinned === undefined) return
     const unpin = (event: KeyboardEvent) => {
@@ -450,75 +442,58 @@ function ChartAndRail({
     document.addEventListener("keydown", unpin)
     return () => document.removeEventListener("keydown", unpin)
   }, [pinned])
-  const hover = useMemo(
-    () => Effect.runSync(hoverDay(read, view.toDate, shown)),
-    [read, view, shown]
-  )
-  const summary = useMemo(
+  const legend = useMemo(
     () =>
-      selection === undefined
-        ? undefined
-        : Effect.runSync(selectionSummary(read, view.toDate, selection)),
-    [read, view, selection]
+      Effect.runSync(legendFigures(read, view.toDate, { marked, selection })),
+    [read, view, marked, selection]
   )
   return (
-    <div className="contents @min-[68.75rem]/inventory:grid @min-[68.75rem]/inventory:grid-cols-[minmax(0,1fr)_380px] @min-[68.75rem]/inventory:items-start @min-[68.75rem]/inventory:gap-3.5 @min-[162.5rem]/inventory:grid-cols-[minmax(0,1fr)_440px]">
-      <div className="contents @min-[68.75rem]/inventory:flex @min-[68.75rem]/inventory:min-w-0 @min-[68.75rem]/inventory:flex-col @min-[68.75rem]/inventory:gap-3.5">
-        <div className={cn(kCard, "order-1 flex min-w-0 flex-col gap-3")}>
-          {children}
-          <BrokerInventoryChart
-            code={code}
-            days={read.days}
-            range={[read.from, read.to]}
-            built={read.built}
-            candles={read.candles}
-            lines={view.lines}
-            measure={measure}
-            marked={marked}
-            pinned={pinned !== undefined}
-            selection={selection}
-            onHover={(day) =>
-              setHovered(day === undefined ? undefined : { read, day })
-            }
-            onPin={(day) =>
-              setPin(pinned === undefined ? { read, day } : undefined)
-            }
-            onSelect={onSelection}
-          />
-          <div className="flex flex-wrap gap-x-6 gap-y-1 text-[12px]">
-            <Legend
-              label="Net buy"
-              lines={view.lines.filter(({ buyer }) => buyer)}
-            />
-            <Legend
-              label="Net sell"
-              lines={view.lines.filter(({ buyer }) => !buyer)}
-            />
-          </div>
-        </div>
-        {netTables}
-      </div>
-      {/* Decision: the rail folds into the chart's legend (#942)
-          (apps/dashboard/docs/adr/0174-the-broker-inventory-chart-is-drawn-with-lightweight-charts.md) */}
-      <aside
-        aria-label="Day and selection"
-        className="order-2 grid min-w-0 grid-cols-1 items-start gap-3.5 @min-[45rem]/inventory:grid-cols-2 @min-[68.75rem]/inventory:sticky @min-[68.75rem]/inventory:top-[calc(var(--banner-h,0px)+var(--header-h)+1rem)] @min-[68.75rem]/inventory:grid-cols-1"
-      >
-        <HoverDayPanel
+    <div className="order-1 flex min-w-0 flex-col gap-3.5">
+      <div className={cn(kCard, "flex min-w-0 flex-col gap-3")}>
+        {children}
+        {/* Decision: the rail folds into the chart's legend
+            (apps/dashboard/docs/adr/0174-the-broker-inventory-chart-is-drawn-with-lightweight-charts.md) */}
+        <BrokerInventoryChart
           code={code}
-          hover={hover}
+          days={read.days}
+          range={[read.from, read.to]}
+          built={read.built}
+          candles={read.candles}
+          lines={view.lines}
+          measure={measure}
+          marked={marked}
           pinned={pinned !== undefined}
-          measure={measure}
-          marks={view}
+          selection={selection}
+          onHover={(day) =>
+            setHovered(day === undefined ? undefined : { read, day })
+          }
+          onPin={(day) =>
+            setPin(pinned === undefined ? { read, day } : undefined)
+          }
+          onSelect={onSelection}
+          legend={
+            <BrokerInventoryLegend
+              code={code}
+              legend={legend}
+              lines={view.lines}
+              measure={measure}
+              pinned={pinned !== undefined}
+              onClear={() => onSelection(undefined)}
+            />
+          }
         />
-        <SelectionPanel
-          code={code}
-          selection={summary}
-          measure={measure}
-          marks={view}
-          onClear={() => onSelection(undefined)}
-        />
-      </aside>
+        <div className="flex flex-wrap gap-x-6 gap-y-1 text-[12px]">
+          <Legend
+            label="Net buy"
+            lines={view.lines.filter(({ buyer }) => buyer)}
+          />
+          <Legend
+            label="Net sell"
+            lines={view.lines.filter(({ buyer }) => !buyer)}
+          />
+        </div>
+      </div>
+      {netTables}
     </div>
   )
 }

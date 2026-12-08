@@ -246,6 +246,7 @@ interface Props {
   readonly days?: ReadonlyArray<WibDate>
   readonly range?: readonly [from: WibDate, to: WibDate]
   readonly lines?: typeof LINES
+  readonly onNetAxis?: (width: number) => void
 }
 
 let container: HTMLDivElement
@@ -306,6 +307,7 @@ function Harness({ initial }: { initial: Props }) {
       onSelect={props.onSelect ?? (() => undefined)}
       onPrice={props.onPrice ?? (() => undefined)}
       onView={props.onView ?? (() => undefined)}
+      onNetAxis={props.onNetAxis ?? (() => undefined)}
     />
   )
 }
@@ -523,6 +525,12 @@ describe("BrokerInventoryCanvas", () => {
       "AK [F] −2.37K",
       "YP [D] +400",
     ])
+  })
+
+  test("reports the net axis' width, where the legend starts, once drawn", async () => {
+    const widths: Array<number> = []
+    await mount({ onNetAxis: (width) => widths.push(width) })
+    expect(widths.at(-1)).toBe(0)
   })
 
   test("tags the last close in the colour of its move", async () => {
