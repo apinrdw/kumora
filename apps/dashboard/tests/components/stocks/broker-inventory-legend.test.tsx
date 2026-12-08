@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { BrokerCode, StockCode, WibDate } from "@workspace/relay"
-import { act, useEffect, useState } from "react"
+import { act, useEffect, useLayoutEffect, useState } from "react"
 import { createRoot } from "react-dom/client"
 import { afterEach, describe, expect, test, vi } from "vitest"
 
@@ -36,19 +36,20 @@ const parse = async (legend: LegendFigures, pinned = false) => {
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 
 // happy-dom lays nothing out. Here the table's box is `room` px wide, and
-// the table 100 px a column; a resize observer is told when `resized` runs,
-// as the browser tells it after the table grows or shrinks.
+// the table 100 px a column. The browser tells a resize observer of a new
+// size after layout, before the effects React runs after paint: the
+// harness below tells them then.
+const observers = new Set<() => void>()
 const layout = (room: number) => {
-  const told = new Set<() => void>()
   vi.stubGlobal(
     "ResizeObserver",
     class {
       constructor(private readonly callback: () => void) {}
       observe() {
-        told.add(this.callback)
+        observers.add(this.callback)
       }
       disconnect() {
-        told.delete(this.callback)
+        observers.delete(this.callback)
       }
     }
   )
@@ -64,15 +65,10 @@ const layout = (room: number) => {
       return columns(this) === 0 ? 0 : room
     }
   )
-  return {
-    resized: () =>
-      act(() => {
-        for (const callback of told) callback()
-      }),
-  }
 }
 
 afterEach(() => {
+  observers.clear()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
@@ -103,6 +99,10 @@ const mountLegend = async (legend: LegendFigures) => {
     useEffect(() => {
       show = setShown
     }, [])
+    // After the legend's own layout effects, as the browser's layout is.
+    useLayoutEffect(() => {
+      for (const told of observers) told()
+    }, [shown])
     return (
       <BrokerInventoryLegend
         onFocus={() => undefined}
@@ -219,31 +219,27 @@ describe("BrokerInventoryLegend", () => {
 
   test("a hovered day never changes whether the table takes the pointer: the Range's fit decides it, and a pinned day's", async () => {
     // Room for the Range's 5 columns, not a day's 6.
-    const { resized } = layout(550)
+    layout(550)
     const legend = await mountLegend(RANGE)
     expect(legend.takesPointer()).toBe(false)
     // The pointer over the plot reads a day whose table overflows: were
     // the table to take the pointer now, the hover under it would end, the
     // Range's table fit again, and the two take turns.
     legend.show({ legend: DAY, pinned: false })
-    resized()
     expect(legend.takesPointer()).toBe(false)
     // Pinned, the day holds without the pointer: its table scrolls.
     legend.show({ legend: DAY, pinned: true })
-    resized()
     expect(legend.takesPointer()).toBe(true)
     legend.show({ legend: RANGE, pinned: false })
-    resized()
     expect(legend.takesPointer()).toBe(false)
     legend.unmount()
   })
 
   test("where the Range overflows, its table takes the pointer, and a hovered day keeps it", async () => {
-    const { resized } = layout(450)
+    layout(450)
     const legend = await mountLegend(RANGE)
     expect(legend.takesPointer()).toBe(true)
     legend.show({ legend: DAY, pinned: false })
-    resized()
     expect(legend.takesPointer()).toBe(true)
     legend.unmount()
   })
