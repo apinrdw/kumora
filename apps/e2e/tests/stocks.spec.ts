@@ -2648,6 +2648,62 @@ test.describe.serial("the Broker inventory tab", () => {
     await expect(selectionPanel(page)).toContainText("Drag across the chart")
   })
 
+  test("a screen reader reaches a candle's day as a link to it in Market Live Waves", async ({
+    page,
+  }) => {
+    const newest = tradingDaysBeforeToday(80).at(-1) ?? ""
+    // The day as the chart names it: Nov 13.
+    const named = new Intl.DateTimeFormat("en-US", {
+      month: "short",
+      day: "numeric",
+      timeZone: "UTC",
+    }).format(new Date(`${newest}T00:00:00Z`))
+    await page.goto(`${DASHBOARD}/stocks/BBCA?range=2W`)
+    const candle = brokerInventory(page).getByRole("link", {
+      name: `Open ${named} in Market Live Waves`,
+      exact: true,
+    })
+    // Its href, not a click: a screen reader follows it natively, which a
+    // synthetic click can't, and Enter on the SVG chart's links opens
+    // nothing.
+    await expect(candle).toHaveAttribute(
+      "href",
+      `/market-live?code=BBCA&day=${newest}`
+    )
+  })
+
+  test("a selection and a pinned day hold through a resize, and the pointer reads days at a phone's width", async ({
+    page,
+  }) => {
+    const days = tradingDaysBeforeToday(80)
+    const [from, to, pin] = [days[60] ?? "", days[69] ?? "", days[65] ?? ""]
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto(
+      `${DASHBOARD}/stocks/BBCA?range=1Y&selFrom=${from}&selTo=${to}`
+    )
+    const selected = copyLine(page, /^Selection:/)
+    await expect(selected).toHaveText(/, 10 days$/)
+    // A phone's cover screen.
+    await page.setViewportSize({ width: 626, height: 900 })
+    await expect(selected).toHaveText(/, 10 days$/)
+    expect(await copyDays(selected)).toStrictEqual([from, to])
+    let point = { x: 0, y: 0 }
+    await expect(async () => {
+      point = {
+        x: await dayX(page, days, pin),
+        y: hoverY(await chartArea(page)),
+      }
+      await page.mouse.move(point.x, point.y)
+      await expect.poll(() => markedDay(page), { timeout: 1000 }).toBe(pin)
+    }).toPass()
+    await page.mouse.click(point.x, point.y)
+    await expect(copyLine(page, /day:/)).toHaveText(/^Pinned day:/)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await expect(copyLine(page, /day:/)).toHaveText(/^Pinned day:/)
+    expect(await markedDay(page)).toBe(pin)
+    await expect(selected).toHaveText(/, 10 days$/)
+  })
+
   test("a link whose selection falls outside the range drops it from the URL", async ({
     page,
   }) => {
