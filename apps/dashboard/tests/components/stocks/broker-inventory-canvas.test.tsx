@@ -441,6 +441,37 @@ const fills = (series: InstanceType<typeof FakeSeries>) => {
   return drawn
 }
 
+// What a series' primitives write in its pane: each text and its y, in
+// bitmap pixels at a pixel ratio of 1.
+const texts = (series: InstanceType<typeof FakeSeries>) => {
+  const written: Array<{ text: string; y: number }> = []
+  const context = new Proxy(
+    {
+      fillText: (text: string, _x: number, y: number) =>
+        written.push({ text, y }),
+      measureText: (text: string) => ({ width: text.length * 6 }),
+    } as Record<string | symbol, unknown>,
+    { get: (target, key) => target[key] ?? (() => undefined) }
+  )
+  const scope = {
+    context,
+    horizontalPixelRatio: 1,
+    verticalPixelRatio: 1,
+    bitmapSize: { width: 400, height: 300 },
+    mediaSize: { width: 400, height: 300 },
+  }
+  const target = {
+    useBitmapCoordinateSpace: (draw: (scope: unknown) => void) => draw(scope),
+    useMediaCoordinateSpace: (draw: (scope: unknown) => void) => draw(scope),
+  }
+  for (const primitive of series.primitives) {
+    primitive.updateAllViews?.()
+    for (const view of primitive.paneViews?.() ?? [])
+      view.renderer()?.draw(target)
+  }
+  return written
+}
+
 describe("BrokerInventoryCanvas", () => {
   test("draws the candles on the right price scale, hollow when up, with no candle on the gap day", async () => {
     await mount()
@@ -572,7 +603,7 @@ describe("BrokerInventoryCanvas", () => {
     expect(close?.axisLabelVisible).toBe(true)
   })
 
-  test("draws each Avg line dashed on the candles, in its line's colour, tagged", async () => {
+  test("draws each Avg line dashed on the candles, in its line's colour, with neither the library's title nor its axis label", async () => {
     await mount({
       avgLines: [
         {
@@ -584,17 +615,20 @@ describe("BrokerInventoryCanvas", () => {
         },
       ],
     })
+    // Lightweight Charts 5.2.1 draws a price line's title only beside its
+    // axis label, so the line's own label is drawn by one primitive.
     expect(candleSeries().priceLines).toContainEqual(
       expect.objectContaining({
         price: 9_245,
         color: "#ff7987",
         lineStyle: 2,
-        title: "AK [F] avg buy 9,245",
+        axisLabelVisible: false,
+        title: "",
       })
     )
   })
 
-  test("tags an Avg line between IDX ticks on the price axis at its own price, as the legend reads it", async () => {
+  test("labels an Avg line between IDX ticks whole at its own price, as the legend reads it, and with no second number", async () => {
     await mount({
       avgLines: [
         {
@@ -606,19 +640,15 @@ describe("BrokerInventoryCanvas", () => {
         },
       ],
     })
-    // The library would label the line through the candles' format, which
-    // snaps 9,012.5 to the tick 9,025.
-    expect(candleSeries().priceLines).toContainEqual(
-      expect.objectContaining({ price: 9_012.5, axisLabelVisible: false })
-    )
-    const tags = candleSeries().primitives.flatMap((primitive) => {
-      primitive.updateAllViews?.()
-      return (primitive.priceAxisViews?.() ?? []).map((view) => ({
-        text: view.text(),
-        y: view.coordinate(),
-      }))
+    expect(texts(candleSeries())).toContainEqual({
+      text: "AK [F] avg buy 9,013",
+      y: (10_000 - 9_012.5) / 5,
     })
-    expect(tags).toContainEqual({ text: "9,013", y: (10_000 - 9_012.5) / 5 })
+    const axisTags = candleSeries().primitives.flatMap((primitive) => {
+      primitive.updateAllViews?.()
+      return (primitive.priceAxisViews?.() ?? []).map((view) => view.text())
+    })
+    expect(axisTags).toStrictEqual([])
   })
 
   test("the pointer on a line's tag on the net axis focuses that line, and off it unfocuses", async () => {
