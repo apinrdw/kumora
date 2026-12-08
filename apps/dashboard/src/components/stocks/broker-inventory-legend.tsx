@@ -141,7 +141,8 @@ const tableClass =
 // of the plot stays in view. Where the table outgrows it either way, the box
 // takes the pointer and the keyboard's focus and scrolls, with the header
 // row and the lines' column held in place, so every figure stays in reach.
-// Elsewhere its rows let the pointer through to the plot.
+// Elsewhere its rows let the pointer through to the plot. A hovered day
+// keeps what the legend did without it: a pin holds a day to scroll.
 const scrollerClass =
   "min-h-0 min-w-0 overflow-auto overscroll-contain @max-[28rem]/legend:max-h-56"
 const scrollingClass = cn(
@@ -150,12 +151,13 @@ const scrollingClass = cn(
 )
 
 // Whether the box, while it is in the page, holds less than its content,
-// either way, as either resizes; and the ref that finds the box.
-function useOverflows() {
+// either way, as either resizes; and the ref that finds the box. It is
+// measured only while `settled`: unsettled, the answer holds as it was.
+function useOverflows(settled: boolean) {
   const [element, setElement] = useState<HTMLDivElement | null>(null)
   const [overflows, setOverflows] = useState(false)
   useEffect(() => {
-    if (element === null) return
+    if (element === null || !settled) return
     const measure = () =>
       setOverflows(
         element.scrollWidth > element.clientWidth + 1 ||
@@ -166,7 +168,7 @@ function useOverflows() {
     for (const child of element.children) resized.observe(child)
     measure()
     return () => resized.disconnect()
-  }, [element])
+  }, [element, settled])
   return [overflows, setElement] as const
 }
 
@@ -192,7 +194,12 @@ export function BrokerInventoryLegend({
 }) {
   // Folded, it keeps only its heading, so a narrow plot shows its lines.
   const [open, setOpen] = useState(true)
-  const [scrolls, scroller] = useOverflows()
+  // Whether the table takes the pointer is decided by what the legend reads
+  // with no hover: the Range, the selection or the pinned day. A hovered
+  // day's table, a Day column wider, never decides it: taking the pointer
+  // would end the hover under it, the Range's table would fit again and let
+  // it through, and the two would take turns under a moving pointer.
+  const [scrolls, scroller] = useOverflows(legend.kind !== "day" || pinned)
   const color = new Map(lines.map((line) => [line.key, line.color]))
   const columns = [
     "Line",
