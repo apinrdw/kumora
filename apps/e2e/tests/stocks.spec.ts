@@ -2807,7 +2807,8 @@ test.describe.serial("the Broker inventory tab", () => {
     // less the gap at 55, so 60 × 100 by then. It buys 120 lots a day, a
     // trade every 5 lots: a Freq of 24.
     await expect.poll(() => linkedDay(legend(page))).toBe(first)
-    // The day's candle, as the SVG chart's tooltip read it.
+    // The day's candle, as the old SVG chart's tooltip read it before the
+    // chart moved to Lightweight Charts.
     await expect(legend(page)).toContainText("O 9,000 H 9,000 L 9,000 C 9,000")
     const ypDay = legendRow(page, "YP")
     await expect(ypDay.getByRole("rowheader")).toHaveText("YP[D]")
