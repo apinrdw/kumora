@@ -840,6 +840,17 @@ describe("BrokerInventoryCanvas", () => {
       expect(onPin).not.toHaveBeenCalled()
     })
 
+    test("a second finger pans from where the first has moved to, not where it landed", async () => {
+      await mount()
+      viewTo(-0.5, 1.5)
+      touch("pointerdown", 1, 100)
+      touch("pointermove", 1, 150)
+      touch("pointerdown", 2, 300)
+      // The middle moves from 225 to 175: 50 px, half a day.
+      touch("pointermove", 1, 50)
+      expect(shown()).toStrictEqual({ from: 0, to: 2 })
+    })
+
     test("a resize keeps the days in view", async () => {
       await mount()
       viewTo(0.5, 2.5)
