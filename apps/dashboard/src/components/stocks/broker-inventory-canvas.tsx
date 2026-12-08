@@ -16,6 +16,7 @@ import {
   LineSeries,
   LineStyle,
   createChart,
+  type AutoscaleInfoProvider,
   type IChartApi,
   type ISeriesApi,
   type Logical,
@@ -38,6 +39,7 @@ import {
   type DayGeometry,
   useDayPointer,
 } from "@/components/stocks/inventory-pointer"
+import { idxPriceAxis } from "@/components/market-live/price-axis"
 import { gapRuns, lastClose } from "@/lib/broker-inventory"
 import { compact, shortDay, sign } from "@/lib/format"
 import { lineTag } from "@/lib/line-tags"
@@ -100,6 +102,34 @@ const dayLabel = (time: Time) =>
 const netLabel = (net: number) =>
   Effect.runSync(Effect.map(sign(net), (s) => s + Effect.runSync(compact(net))))
 
+// A tag's padding and the axis' tick and border beside its text, in px.
+const TAG_PADDING = 22
+// The library's own type: 11 px in its default family.
+const AXIS_FONT =
+  "11px -apple-system, BlinkMacSystemFont, 'Trebuchet MS', Roboto, Ubuntu, sans-serif"
+
+// `text`'s width in the axis' type.
+const textWidth = (text: string) => {
+  const context = document.createElement("canvas").getContext("2d")
+  if (context === null) return text.length * 7
+  context.font = AXIS_FONT
+  return context.measureText(text).width
+}
+
+// A flat price range opens to 1% either side of its middle, so the axis
+// never repeats a label; the library's margins pad any other.
+const flatPad: AutoscaleInfoProvider = (original) => {
+  const info = original()
+  if (info?.priceRange == null) return info
+  const { minValue, maxValue } = info.priceRange
+  const middle = (minValue + maxValue) / 2
+  if (maxValue - minValue >= middle * 0.02) return info
+  return {
+    ...info,
+    priceRange: { minValue: middle * 0.99, maxValue: middle * 1.01 },
+  }
+}
+
 interface Drawing {
   readonly chart: IChartApi
   readonly candles: ISeriesApi<"Candlestick", Time>
@@ -109,6 +139,8 @@ interface Drawing {
     Effect.Success<ReturnType<typeof makeDayMarker>>
   >
   readonly palette: Palette
+  // Puts the price axis on the IDX ticks of a price.
+  readonly priceAxis: { readonly setPrice: (latest: number) => void }
 }
 
 const draw = (element: HTMLElement): Drawing => {
@@ -123,7 +155,7 @@ const draw = (element: HTMLElement): Drawing => {
     },
     grid: {
       vertLines: { visible: false },
-      horzLines: { color: colors.grid },
+      horzLines: { visible: false },
     },
     leftPriceScale: {
       visible: true,
@@ -169,11 +201,7 @@ const draw = (element: HTMLElement): Drawing => {
     borderVisible: true,
     lastValueVisible: false,
     priceLineVisible: false,
-    priceFormat: {
-      type: "custom",
-      minMove: 1,
-      formatter: (value: number) => Effect.runSync(priceLabel(value)),
-    },
+    autoscaleInfoProvider: flatPad,
   })
   const volume = chart.addSeries(
     HistogramSeries,
@@ -212,7 +240,12 @@ const draw = (element: HTMLElement): Drawing => {
       if (primitive !== undefined) series.attachPrimitive(primitive)
   // The whole Range, at any width.
   chart.timeScale().subscribeSizeChange(() => chart.timeScale().fitContent())
-  return { chart, candles, volume, bands, markers, palette: colors }
+  // The price axis labels IDX ticks and draws the grid at them, as Market
+  // Live's do.
+  const priceAxis = Effect.runSync(
+    idxPriceAxis(candles, { text: colors.muted, grid: colors.grid })
+  )
+  return { chart, candles, volume, bands, markers, palette: colors, priceAxis }
 }
 
 // The candles and volume, a whitespace point on each gap day.
@@ -264,6 +297,7 @@ function useCandles(
         axisLabelVisible: true,
         title: "",
       })
+    drawing.priceAxis.setPrice(Math.max(0, ...candles.high))
     drawing.chart.timeScale().fitContent()
     return () => {
       if (line) drawing.candles.removePriceLine(line)
@@ -310,7 +344,20 @@ function useLines(
   useEffect(() => {
     if (drawing === undefined) return
     const { chart, palette: colors } = drawing
-    chart.applyOptions({ leftPriceScale: { visible: lines.length > 0 } })
+    // Wide enough for the widest tag: the library measures its labels only
+    // when it lays the axis out again.
+    const widest = Math.max(
+      0,
+      ...lines.map((line) =>
+        textWidth(Effect.runSync(lineTag(line, line.values.at(-1) ?? 0)))
+      )
+    )
+    chart.applyOptions({
+      leftPriceScale: {
+        visible: lines.length > 0,
+        minimumWidth: Math.ceil(widest) + TAG_PADDING,
+      },
+    })
     const added: Array<ISeriesApi<SeriesType, Time>> = []
     const tagged = lines.map((line) => {
       const color = resolve(colors, line.color)

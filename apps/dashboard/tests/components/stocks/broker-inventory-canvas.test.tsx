@@ -204,6 +204,8 @@ beforeEach(() => {
   navigate.mockClear()
   document.documentElement.style.setProperty("--semantic-info", "#7dbcf5")
   document.documentElement.style.setProperty("--semantic-down", "#ff7987")
+  document.documentElement.style.setProperty("--semantic-warning", "#f4c36e")
+  document.documentElement.style.setProperty("--accent-primary", "#55d9c7")
   container = document.createElement("div")
   document.body.append(container)
   root = createRoot(container)
@@ -435,11 +437,10 @@ describe("BrokerInventoryCanvas", () => {
   test("shades the gap day amber and a selection teal", async () => {
     await mount({ selection: [0, 1] })
     const drawn = fills(candleSeries())
-    // Day 2's whole column, 200 to 300 px, and days 0–1's, 0 to 200 px.
-    expect(drawn).toContainEqual(
-      expect.objectContaining({ from: 200, to: 300 })
-    )
-    expect(drawn).toContainEqual(expect.objectContaining({ from: 0, to: 200 }))
+    // Day 2's whole column, 200 to 300 px, amber at 15%, and days 0–1's,
+    // 0 to 200 px, teal at 10%.
+    expect(drawn).toContainEqual({ color: "#f4c36e26", from: 200, to: 300 })
+    expect(drawn).toContainEqual({ color: "#55d9c71a", from: 0, to: 200 })
   })
 
   test("hovering reads the day under the pointer and its price over the net plot; leaving clears both", async () => {
@@ -493,9 +494,11 @@ describe("BrokerInventoryCanvas", () => {
     fire("pointerdown", dayX(3), 150)
     fire("pointermove", dayX(2), 150)
     fire("pointermove", dayX(0), 150)
-    expect(fills(candleSeries())).toContainEqual(
-      expect.objectContaining({ from: 0, to: 400 })
-    )
+    expect(fills(candleSeries())).toContainEqual({
+      color: "#55d9c71a",
+      from: 0,
+      to: 400,
+    })
     // Leaving mid-drag keeps the hovered day.
     leave()
     expect(onHover).toHaveBeenLastCalledWith(0)
@@ -503,9 +506,9 @@ describe("BrokerInventoryCanvas", () => {
     expect(onSelect).toHaveBeenCalledExactlyOnceWith([0, 3])
     expect(onPin).not.toHaveBeenCalled()
     expect(navigate).not.toHaveBeenCalled()
-    expect(fills(candleSeries())).not.toContainEqual(
-      expect.objectContaining({ from: 0, to: 400 })
-    )
+    expect(
+      fills(candleSeries()).filter(({ color }) => color === "#55d9c71a")
+    ).toStrictEqual([])
   })
 
   test("a cancelled press neither selects nor pins", async () => {
