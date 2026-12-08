@@ -3,8 +3,10 @@
 // sell and Freq. While a day is hovered or pinned it reads that day: the
 // running net, the day's net, the averages through that day and that day's
 // Freq. Otherwise it reads the drag selection, or the whole Range with none.
-// It lies over the canvas and lets the pointer through, save its links and
-// buttons. Each date opens that recorded day in Market Live Waves.
+// It lies over the canvas and lets the pointer through its rows. Its
+// heading takes the pointer: the chart's hover ends there, so the heading
+// reads the selection again and its Clear stays put under the pointer.
+// Each date opens that recorded day in Market Live Waves.
 import type { StockCode, WibDate } from "@workspace/relay"
 import { IconChevronDown } from "@tabler/icons-react"
 import { Link } from "@tanstack/react-router"
@@ -180,7 +182,7 @@ export function BrokerInventoryLegend({
           : "border-border"
       )}
     >
-      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+      <div className="pointer-events-auto flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
         <button
           type="button"
           aria-expanded={open}
