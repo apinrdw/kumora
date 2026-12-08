@@ -13,7 +13,7 @@ import { IconChevronDown } from "@tabler/icons-react"
 import { Link } from "@tanstack/react-router"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
-import { type ReactNode, useEffect, useState } from "react"
+import { type ReactNode, useLayoutEffect, useState } from "react"
 
 import { Delta } from "@/components/k/delta"
 import { kFocus } from "@/components/k/styles"
@@ -153,10 +153,12 @@ const scrollingClass = cn(
 // Whether the box, while it is in the page, holds less than its content,
 // either way, as either resizes; and the ref that finds the box. It is
 // measured only while `settled`: unsettled, the answer holds as it was.
+// The observer stops in the layout phase: the browser tells it the
+// unsettled content's size after layout, before an effect would stop it.
 function useOverflows(settled: boolean) {
   const [element, setElement] = useState<HTMLDivElement | null>(null)
   const [overflows, setOverflows] = useState(false)
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (element === null || !settled) return
     const measure = () =>
       setOverflows(
