@@ -638,6 +638,12 @@ function useView(
     let width = timeScale.width()
     let shown: DaySpan | undefined
     const hold = () => {
+      // A day may be as wide as the plot when it is the whole Range, and
+      // half the plot otherwise, as Lightweight Charts 5.2.1 holds it by
+      // default (:6562): at half, a fit of one day shows the day before it.
+      timeScale.applyOptions({
+        maxBarSpacing: timeScale.width() / Math.max(1, Math.min(days, 2)),
+      })
       const view = kept.current
       if (view === undefined) timeScale.fitContent()
       else
