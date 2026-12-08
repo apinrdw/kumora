@@ -1684,20 +1684,50 @@ const brokerInventory = (page: Page) =>
 const inventoryChart = (page: Page) =>
   brokerInventory(page).getByRole("img", { name: "Broker inventory chart" })
 
+// The chart's visually hidden text copy: what it draws, for a screen reader.
+// Every case below reads the chart through it, visible text, roles, URLs
+// and the chart's bounding box, never its drawing, so they hold for the SVG
+// chart and the canvas chart that replaces it (spec apinrdw/kumora#938).
+const textCopy = (page: Page) =>
+  brokerInventory(page).getByRole("group", {
+    name: "Broker inventory chart as text",
+  })
+
+// The plotted lines as the text copy lists them: `AK [F] +2,370`.
+const plottedLines = (page: Page) =>
+  textCopy(page)
+    .getByRole("list", { name: "Plotted lines" })
+    .getByRole("listitem")
+    .allTextContents()
+
 // The brokers the chart draws a line for, in its order.
 const plotted = (page: Page) =>
-  inventoryChart(page)
-    .locator("[data-broker]")
-    .evaluateAll((lines) =>
-      lines.map((line) => line.getAttribute("data-broker"))
-    )
+  plottedLines(page).then((lines) => lines.map((line) => line.split(" ")[0]))
 
-// The chart's candle bodies, each a link to its day in Market Live Waves.
-const candles = (page: Page) =>
-  inventoryChart(page).getByRole("link", { name: /in Market Live Waves$/ })
+// A paragraph of the text copy, by the label it starts with.
+const copyLine = (page: Page, label: RegExp) =>
+  textCopy(page).locator("p").filter({ hasText: label })
 
-const candleOf = (page: Page, day: string) =>
-  candles(page).and(page.locator(`[href$="day=${day}"]`))
+// The days a paragraph of the text copy names, as `YYYY-MM-DD`.
+const copyDays = (line: Locator) =>
+  line
+    .locator("time")
+    .evaluateAll((times) => times.map((time) => time.getAttribute("datetime")))
+
+// The day the crosshair marks, hovered or pinned; undefined with none.
+const markedDay = async (page: Page) => {
+  const line = copyLine(page, /^(Hovered|Pinned) day:/)
+  if ((await line.count()) === 0) return undefined
+  return (await copyDays(line))[0] ?? undefined
+}
+
+// The price under the pointer, while it is over the net plot.
+const crosshairPrice = async (page: Page) => {
+  const line = copyLine(page, /^Crosshair price:/)
+  if ((await line.count()) === 0) return undefined
+  const text = await line.textContent()
+  return Number(text?.replace(/[^\d.]/g, ""))
+}
 
 const rangePreset = (page: Page, label: string) =>
   brokerInventory(page)
@@ -1748,15 +1778,105 @@ const dayPanel = (page: Page) =>
 const selectionPanel = (page: Page) =>
   brokerInventory(page).getByRole("region", { name: "Selection", exact: true })
 
-// The middle of `day`'s candle body: the chart's x for that day. Scrolled
-// into view first: the chart's height follows the screen's, so a candle low
-// on the price scale can sit under the fold, where the mouse reaches nothing.
-const candleCentre = async (page: Page, day: string) => {
-  const candle = candleOf(page, day)
-  await candle.scrollIntoViewIfNeeded()
-  const box = await candle.boundingBox()
-  if (box === null) throw new Error(`no candle for ${day}`)
-  return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+// The chart's box, scrolled into view: its height follows the screen's, so
+// part of it can sit under the fold, where the mouse reaches nothing.
+const chartArea = async (page: Page) => {
+  const drawing = inventoryChart(page)
+  await drawing.scrollIntoViewIfNeeded()
+  const box = await drawing.boundingBox()
+  if (box === null) throw new Error("no chart")
+  return box
+}
+
+// What `read` gives with the pointer at (`x`, `y`), the pointer coming
+// from off the chart so nothing earlier is read.
+const readAt = async <A>(
+  page: Page,
+  x: number,
+  y: number,
+  read: () => Promise<A | undefined>
+) => {
+  await page.mouse.move(1, 1)
+  await page.mouse.move(x, y)
+  let value: A | undefined
+  await expect
+    .poll(async () => {
+      value = await read()
+      return value
+    })
+    .toBeDefined()
+  return value as A
+}
+
+// The height the cases point at the chart: a third of the way down, over
+// the net plot, above the flat candles at 9,000.
+const hoverY = (box: { y: number; height: number }) => box.y + box.height / 3
+
+// An x inside `day`'s column, one of `days`: read off the crosshair at two
+// points, then stepped until it marks `day`. Days are evenly spaced.
+const dayX = async (page: Page, days: ReadonlyArray<string>, day: string) => {
+  const box = await chartArea(page)
+  const y = hoverY(box)
+  const indexAt = async (x: number) =>
+    days.indexOf(await readAt(page, x, y, () => markedDay(page)))
+  const [left, right] = [box.x + box.width / 4, box.x + (box.width * 3) / 4]
+  const [first, last] = [await indexAt(left), await indexAt(right)]
+  const step = (right - left) / (last - first)
+  const target = days.indexOf(day)
+  if (target < 0 || first < 0 || last <= first)
+    throw new Error(`no column for ${day}`)
+  let x = left + (target - first) * step
+  for (let tries = 0; tries < 8; tries++) {
+    const at = await indexAt(x)
+    if (at === target) return x
+    x += (target - at) * step
+  }
+  throw new Error(`never reached ${day}`)
+}
+
+// The x of `day`'s middle: half a column past the edge where the crosshair
+// turns from the day before to `day`, a column being the step between that
+// edge and the day before's. The newest day's far edge is the axis, so
+// both edges are on its near side.
+const dayCentre = async (
+  page: Page,
+  days: ReadonlyArray<string>,
+  day: string
+) => {
+  const y = hoverY(await chartArea(page))
+  const at = days.indexOf(day)
+  const [twoBack, oneBack] = [days[at - 2] ?? "", days[at - 1] ?? ""]
+  const xs = [
+    await dayX(page, days, twoBack),
+    await dayX(page, days, oneBack),
+    await dayX(page, days, day),
+  ]
+  // The x where the crosshair turns to `into`, between `from` and `to`.
+  const edge = async (from: number, to: number, into: string) => {
+    let [before, after] = [from, to]
+    while (after - before > 0.5) {
+      const middle = (before + after) / 2
+      if ((await readAt(page, middle, y, () => markedDay(page))) === into)
+        after = middle
+      else before = middle
+    }
+    return after
+  }
+  const [first = 0, second = 0, third = 0] = xs
+  const near = await edge(second, third, day)
+  return near + (near - (await edge(first, second, oneBack))) / 2
+}
+
+// The y of `price` at `x`, read off the crosshair at two heights over the
+// net plot: the price scale is linear.
+const priceY = async (page: Page, x: number, price: number) => {
+  const box = await chartArea(page)
+  const [top, bottom] = [box.y + box.height / 6, box.y + box.height / 2]
+  const [high, low] = [
+    await readAt(page, x, top, () => crosshairPrice(page)),
+    await readAt(page, x, bottom, () => crosshairPrice(page)),
+  ]
+  return top + ((high - price) * (bottom - top)) / (high - low)
 }
 
 // The day a panel's date link opens.
@@ -1795,13 +1915,17 @@ test.describe.serial("the Broker inventory tab", () => {
       "true"
     )
     await expect.poll(() => plotted(page)).toStrictEqual(TOP_3M)
-    for (const broker of TOP_3M)
-      await expect(
-        inventoryChart(page).getByText(broker, { exact: true })
-      ).toBeVisible()
-    // The day never built is a band the lines cross dotted.
-    await expect(inventoryChart(page).locator("[data-gap]")).toHaveCount(1)
-    await expect(inventoryChart(page).locator("[data-zero]")).toHaveCount(1)
+    // Each line with its investor type and its last running net.
+    await expect
+      .poll(() => plottedLines(page))
+      .toContainEqual(expect.stringMatching(/^YP \[D\] \+[\d,]+$/))
+    await expect
+      .poll(() => plottedLines(page))
+      .toContainEqual(expect.stringMatching(/^BK \[F\] −[\d,]+$/))
+    // The day never built is a gap day.
+    await expect
+      .poll(() => copyDays(copyLine(page, /^Gap days:/)))
+      .toStrictEqual([tradingDaysBeforeToday(80)[55]])
     await expect(brokerInventory(page)).toContainText(/Today \(.+\) is pending/)
     // The Range's first and last days, and its trading days, gap included.
     await expect(brokerInventory(page)).toContainText(
@@ -1986,7 +2110,7 @@ test.describe.serial("the Broker inventory tab", () => {
         "RX",
         "CS",
       ])
-    await expect(inventoryChart(page).locator("[data-gap]")).toHaveCount(0)
+    await expect(copyLine(page, /^Gap days:/)).toHaveText("Gap days: none")
     await page.reload()
     await expect(rangePreset(page, "2W")).toHaveAttribute(
       "aria-pressed",
@@ -2119,7 +2243,7 @@ test.describe.serial("the Broker inventory tab", () => {
     ).toBeVisible()
     // 79 built days of 40 lots at 9,000.
     await expect(summaryRow(page, "KZ")).toContainText("+Rp2.84 B")
-    await expect(inventoryChart(page)).toContainText(/ B/)
+    await expect.poll(() => plottedLines(page)).toContain("KZ [F] +Rp2.84 B")
     await page.reload()
     await expect(lensPick(page, "Investor", "Foreign")).toHaveAttribute(
       "aria-pressed",
@@ -2287,15 +2411,13 @@ test.describe.serial("the Broker inventory tab", () => {
     ).toHaveText(["AK[D]"])
     // Top 5 net buy plots AK's foreign line, Top 5 net sell its domestic.
     const lines = () =>
-      inventoryChart(page)
-        .locator("[data-broker]")
-        .evaluateAll((each) =>
-          each.map(
-            (line) =>
-              `${line.getAttribute("data-broker")}.${line.getAttribute("data-investor-type")}`
-          )
-        )
-    await expect.poll(lines).toStrictEqual(["AK.F", "YP.D", "AK.D"])
+      plottedLines(page).then((each) =>
+        each.map((line) => line.replace(/^(\w+) \[([FD])\].*/, "$1.$2"))
+      )
+    // Each line's tag and last running net, over the 79 built days.
+    await expect
+      .poll(() => plottedLines(page))
+      .toStrictEqual(["AK [F] +2,370", "YP [D] +1,580", "AK [D] −3,950"])
     // The rail's Day row has a row for each.
     await expect(dayPanel(page).getByRole("rowheader")).toHaveText([
       "AK[F]",
@@ -2324,28 +2446,43 @@ test.describe.serial("the Broker inventory tab", () => {
     await expect.poll(() => plotted(page)).toStrictEqual([])
   })
 
+  test("tags the last close and its move", async ({ page }) => {
+    await page.goto(`${DASHBOARD}/stocks/BBCA`)
+    // The newest day closes at 9,900, up from 9,000.
+    await expect(copyLine(page, /^Last close:/)).toHaveText(
+      "Last close: 9,900, up"
+    )
+  })
+
   test("opens a candle's day in Market Live Waves, and Back restores the view", async ({
     page,
   }) => {
-    const newest = BROKER_DAYS.at(-1)?.day ?? ""
-    const gap = tradingDaysBeforeToday(80)[55] ?? ""
+    const days = tradingDaysBeforeToday(80)
+    const newest = days.at(-1) ?? ""
     await page.goto(`${DASHBOARD}/stocks/BBCA`)
-    // 3M's built days each have a candle and a volume bar; its gap has none.
-    await expect(candleOf(page, newest)).toHaveCount(1)
-    const built = await candles(page).count()
-    await expect(inventoryChart(page).locator("[data-volume]")).toHaveCount(
-      built
-    )
-    await expect(inventoryChart(page).locator("[data-gap]")).toHaveCount(1)
-    await expect(candleOf(page, gap)).toHaveCount(0)
     await expect(async () => {
       await rangePreset(page, "2W").click()
       await expect(page).toHaveURL(/[?&]range=2W/, { timeout: 1000 })
     }).toPass()
     await expect.poll(() => plotted(page)).toContain("NI")
-    const shown = await candles(page).count()
-    const twoWeeks = await plotted(page)
-    await candleOf(page, newest).click()
+    const twoWeeks = await plottedLines(page)
+    // The newest candle's body runs from its open at 9,000 to its close at
+    // 9,900; its middle opens the day.
+    let body = { x: 0, y: 0 }
+    await expect(async () => {
+      // Measured each try: until the page hydrates, the chart is drawn at
+      // its default width.
+      const x = await dayCentre(page, days, newest)
+      body = { x, y: await priceY(page, x, 9_450) }
+      await page.mouse.move(body.x, body.y)
+      await expect
+        .poll(() => crosshairPrice(page), { timeout: 1000 })
+        .toBeGreaterThan(9_100)
+      await expect
+        .poll(() => crosshairPrice(page), { timeout: 1000 })
+        .toBeLessThan(9_800)
+    }).toPass()
+    await page.mouse.click(body.x, body.y)
     await expect(page).toHaveURL(
       `${DASHBOARD}/market-live?code=BBCA&day=${newest}`
     )
@@ -2355,8 +2492,22 @@ test.describe.serial("the Broker inventory tab", () => {
       "aria-pressed",
       "true"
     )
-    await expect.poll(() => plotted(page)).toStrictEqual(twoWeeks)
-    await expect(candles(page)).toHaveCount(shown)
+    await expect.poll(() => plottedLines(page)).toStrictEqual(twoWeeks)
+    // A drag that starts on the candle selects days and opens nothing.
+    const from = days[75] ?? ""
+    await expect(async () => {
+      const x = await dayCentre(page, days, newest)
+      const start = { x, y: await priceY(page, x, 9_450) }
+      const end = await dayX(page, days, from)
+      await page.mouse.move(start.x, start.y)
+      await page.mouse.down()
+      await page.mouse.move(end, start.y, { steps: 8 })
+      await page.mouse.up()
+      await expect(page).toHaveURL(
+        new RegExp(`/stocks/BBCA\\?.*selFrom=${from}&selTo=${newest}`),
+        { timeout: 1000 }
+      )
+    }).toPass()
   })
 
   test("hovering reads a day; a click on empty space pins it, Esc or another click unpins, and the URL never changes", async ({
@@ -2366,23 +2517,32 @@ test.describe.serial("the Broker inventory tab", () => {
     const [first, second, third] = [days[60], days[65], days[70]]
     const url = `${DASHBOARD}/stocks/BBCA?range=1Y`
     await page.goto(url)
-    // With nothing hovered, the newest day.
+    // With nothing hovered, no day is marked, and the rail reads the newest.
     await expect.poll(() => linkedDay(dayPanel(page))).toBe(days.at(-1))
-    // Above a candle: empty space, whatever the lines cross there.
-    const above = async (day: string) => {
-      const { x, y } = await candleCentre(page, day)
-      return { x, y: y - 40 }
-    }
-    let empty = { x: 0, y: 0 }
+    await expect.poll(() => markedDay(page)).toBeUndefined()
+    // A third of the way down: empty space, above the flat candles.
+    const at = async (day: string | undefined) => ({
+      x: await dayX(page, days, day ?? ""),
+      y: hoverY(await chartArea(page)),
+    })
+    let [empty, elsewhere, last] = [
+      { x: 0, y: 0 },
+      { x: 0, y: 0 },
+      { x: 0, y: 0 },
+    ]
     await expect(async () => {
       // Measured each try: until the page hydrates, the chart is drawn at
-      // its default width.
-      empty = await above(first)
-      await page.mouse.move(empty.x - 2, empty.y)
+      // its default width. All before the pin, which holds the marked day.
+      ;[elsewhere, last, empty] = [
+        await at(second),
+        await at(third),
+        await at(first),
+      ]
       await page.mouse.move(empty.x, empty.y)
-      await expect
-        .poll(() => linkedDay(dayPanel(page)), { timeout: 1000 })
-        .toBe(first)
+      await expect(copyLine(page, /day:/)).toHaveText(/^Hovered day:/, {
+        timeout: 1000,
+      })
+      await expect.poll(() => markedDay(page), { timeout: 1000 }).toBe(first)
     }).toPass()
     // YP buys a steady 100 lots a day: day 60 is its 60th built day, 0 to 59
     // less the gap at 55, so 60 × 100 by then. It buys 120 lots a day, a
@@ -2399,23 +2559,23 @@ test.describe.serial("the Broker inventory tab", () => {
       "24",
     ])
     await page.mouse.click(empty.x, empty.y)
-    await expect(dayPanel(page)).toContainText("Pinned")
-    await expect(
-      inventoryChart(page).locator('[data-marker="pinned"]')
-    ).toHaveCount(1)
-    const elsewhere = await above(second)
+    await expect(copyLine(page, /day:/)).toHaveText(/^Pinned day:/)
+    expect(await markedDay(page)).toBe(first)
     await page.mouse.move(elsewhere.x, elsewhere.y)
-    await expect.poll(() => linkedDay(dayPanel(page))).toBe(first)
+    await expect.poll(() => markedDay(page)).toBe(first)
     await page.keyboard.press("Escape")
-    await expect(dayPanel(page)).not.toContainText("Pinned")
+    await expect(copyLine(page, /day:/)).toHaveText(/^Hovered day:/)
     await page.mouse.move(elsewhere.x + 1, elsewhere.y)
-    await expect.poll(() => linkedDay(dayPanel(page))).toBe(second)
+    await expect.poll(() => markedDay(page)).toBe(second)
     // Another click unpins too.
     await page.mouse.click(elsewhere.x, elsewhere.y)
-    await expect(dayPanel(page)).toContainText("Pinned")
-    const last = await above(third)
-    await page.mouse.click(last.x, last.y)
-    await expect(dayPanel(page)).not.toContainText("Pinned")
+    await expect(copyLine(page, /day:/)).toHaveText(/^Pinned day:/)
+    await page.mouse.click(elsewhere.x, elsewhere.y)
+    await expect(copyLine(page, /day:/)).toHaveText(/^Hovered day:/)
+    await page.mouse.move(last.x, last.y)
+    await expect.poll(() => markedDay(page)).toBe(third)
+    await page.mouse.move(1, 1)
+    await expect.poll(() => markedDay(page)).toBeUndefined()
     await expect(page).toHaveURL(url)
   })
 
@@ -2425,21 +2585,15 @@ test.describe.serial("the Broker inventory tab", () => {
     const days = tradingDaysBeforeToday(80)
     const [from, to] = [days[60], days[69]]
     await page.goto(`${DASHBOARD}/stocks/BBCA?range=1Y`)
-    await expect(candleOf(page, from)).toHaveCount(1)
-    // From one candle's body to another's: a drag, which opens neither.
+    const selected = copyLine(page, /^Selection:/)
+    await expect(selected).toHaveText("Selection: none")
     await expect(async () => {
-      const start = await candleCentre(page, from)
-      const end = await candleCentre(page, to)
-      // The press lands on the candle's link, as a reader's would.
-      expect(
-        await candleOf(page, from).evaluate(
-          (link, { x, y }) => link.contains(document.elementFromPoint(x, y)),
-          start
-        )
-      ).toBe(true)
-      await page.mouse.move(start.x, start.y)
+      const start = await dayX(page, days, from ?? "")
+      const end = await dayX(page, days, to ?? "")
+      const y = hoverY(await chartArea(page))
+      await page.mouse.move(start, y)
       await page.mouse.down()
-      await page.mouse.move(end.x, end.y, { steps: 8 })
+      await page.mouse.move(end, y, { steps: 8 })
       await page.mouse.up()
       await expect(page).toHaveURL(
         new RegExp(`[?&]selFrom=${from}&selTo=${to}`),
@@ -2447,12 +2601,13 @@ test.describe.serial("the Broker inventory tab", () => {
       )
     }).toPass()
     await expect(page).toHaveURL(/\/stocks\/BBCA\?/)
+    await expect(selected).toHaveText(/, 10 days$/)
+    expect(await copyDays(selected)).toStrictEqual([from, to])
+    // A drag neither pins nor opens a day.
+    await expect(copyLine(page, /^Pinned day:/)).toHaveCount(0)
     const selection = selectionPanel(page)
     await expect(selection).toContainText("10 days")
     await expect(selection).toContainText("0.00%")
-    await expect(inventoryChart(page).locator("[data-selection]")).toHaveCount(
-      1
-    )
     const rows = selection.locator("tbody tr")
     await expect(rows).toHaveCount(10)
     // By net over the 10 days: YP's steady 100 a day first, BK's −100 last.
@@ -2465,6 +2620,8 @@ test.describe.serial("the Broker inventory tab", () => {
     await expect(freqCell(rows.first())).toHaveText("240")
     await expect(freqCell(rows.last())).toHaveText("240")
     await page.reload()
+    await expect(selected).toHaveText(/, 10 days$/)
+    expect(await copyDays(selected)).toStrictEqual([from, to])
     await expect(selectionPanel(page)).toContainText("10 days")
     await expect.poll(() => linkedDay(selectionPanel(page))).toBe(from)
     await expect(async () => {
@@ -2479,7 +2636,7 @@ test.describe.serial("the Broker inventory tab", () => {
     }).toPass()
     await page.goBack()
     await expect(page).toHaveURL(new RegExp(`[?&]selFrom=${from}&selTo=${to}`))
-    await expect(selectionPanel(page)).toContainText("10 days")
+    await expect(selected).toHaveText(/, 10 days$/)
     // Back may reload the page, which may not have hydrated yet.
     await expect(async () => {
       await selectionPanel(page).getByRole("button", { name: "Clear" }).click()
@@ -2487,6 +2644,7 @@ test.describe.serial("the Broker inventory tab", () => {
         timeout: 1000,
       })
     }).toPass()
+    await expect(selected).toHaveText("Selection: none")
     await expect(selectionPanel(page)).toContainText("Drag across the chart")
   })
 
