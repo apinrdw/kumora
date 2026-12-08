@@ -2106,7 +2106,9 @@ test.describe.serial("the Broker inventory tab", () => {
   test("keeps every row of a tall legend in reach at any width: its table scrolls inside the plot, by wheel or by keyboard", async ({
     page,
   }) => {
-    for (const width of [1440, 5120, 360]) {
+    // At 5120 the legend has more than 28rem of room; at 1440 the docked
+    // Broker summary leaves it less, as a phone does.
+    for (const width of [5120, 1440, 360]) {
       // The shortest chart: 22.5rem tall, a plot of about 17rem.
       await page.setViewportSize({ width, height: 540 })
       await page.goto(
@@ -2118,26 +2120,34 @@ test.describe.serial("the Broker inventory tab", () => {
       await expect
         .poll(async () => ((await legend(page).boundingBox())?.x ?? 0) - area.x)
         .toBeGreaterThanOrEqual(40)
-      // The legend stays inside the plot, never past the chart's bottom.
-      const shown = await legend(page).boundingBox()
-      if (shown === null) throw new Error("no legend")
-      expect(shown.y + shown.height).toBeLessThanOrEqual(
-        area.y + area.height - 28
-      )
+      // The legend stays inside the plot, above the time axis. Boxes are
+      // read together: the page can still move under them.
+      const bounded = async () => {
+        const plot = await inventoryChart(page).boundingBox()
+        const shown = await legend(page).boundingBox()
+        if (plot === null || shown === null) throw new Error("no legend")
+        return shown.y + shown.height <= plot.y + plot.height - 28
+      }
+      await expect.poll(bounded).toBe(true)
       // A wheel over the first line's name brings the last row into the
       // legend, inside the plot.
       const last = table.getByRole("rowheader").last()
+      // The legend may sit under the fold, where the wheel scrolls the page.
+      // The pointer stays where the first row starts: the row scrolls away.
+      await legend(page).scrollIntoViewIfNeeded()
+      const box = await table.getByRole("rowheader").first().boundingBox()
+      if (box === null) throw new Error("no legend row")
       await expect(async () => {
-        const box = await table.getByRole("rowheader").first().boundingBox()
-        if (box === null) throw new Error("no legend row")
         await page.mouse.move(box.x + 8, box.y + box.height / 2)
         await page.mouse.wheel(0, 2000)
         const row = await last.boundingBox()
         const now = await legend(page).boundingBox()
-        if (row === null || now === null) throw new Error("no legend")
+        const plot = await inventoryChart(page).boundingBox()
+        if (row === null || now === null || plot === null)
+          throw new Error("no legend")
         expect({
           inLegend: row.y >= now.y && row.y + row.height <= now.y + now.height,
-          inPlot: row.y + row.height <= area.y + area.height,
+          inPlot: row.y + row.height <= plot.y + plot.height,
         }).toStrictEqual({ inLegend: true, inPlot: true })
       }).toPass()
       // The scroller is a region the keyboard reaches: Home takes it back
