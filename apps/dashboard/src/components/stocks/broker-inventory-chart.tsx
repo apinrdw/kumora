@@ -99,8 +99,8 @@ export function BrokerInventoryChart({
   const [netAxis, setNetAxis] = useState(0)
   return (
     // Its height follows the screen's, as variant A's chart does (spec
-    // apinrdw/kumora#925), and grows taller beside the 2600px summary
-    // column; the canvas fills it.
+    // apinrdw/kumora#925), and grows taller from 2600px; the canvas fills
+    // its width, which the docked Broker summary narrows.
     <div className="relative h-[clamp(22.5rem,62svh,53.75rem)] w-full min-w-0 overflow-hidden @min-[162.5rem]/inventory:h-[min(70svh,65rem)]">
       <div role="img" aria-label="Broker inventory chart" className="size-full">
         <ClientOnly fallback={null}>

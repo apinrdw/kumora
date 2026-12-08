@@ -5,7 +5,7 @@
 // removes its line (`toggleRow`).
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
-import { useMemo } from "react"
+import { type ReactNode, useMemo } from "react"
 
 import { SortButton } from "@/components/k/data-table"
 import { kFocus } from "@/components/k/styles"
@@ -114,6 +114,7 @@ export function BrokerSummary({
   onFocus,
   sort,
   onSort,
+  action,
 }: {
   rows: ReadonlyArray<SummaryRow>
   footer: SummaryFooter
@@ -128,6 +129,8 @@ export function BrokerSummary({
   // From the URL.
   sort: SummarySort
   onSort: (sort: SummarySort) => void
+  // At the heading row's end: the dock's collapse button.
+  action?: ReactNode
 }) {
   const sorted = useMemo(
     () => Effect.runSync(sortSummary(rows, sort)),
@@ -138,19 +141,23 @@ export function BrokerSummary({
       aria-labelledby="broker-summary"
       className="flex min-h-0 flex-1 flex-col gap-2"
     >
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h3 id="broker-summary" className="text-[13px] font-semibold">
-          Broker summary
-        </h3>
-        <span className="text-[12px] text-muted-foreground">
-          Sort by any column · click a row to add or remove its line
-        </span>
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+          <h3 id="broker-summary" className="text-[13px] font-semibold">
+            Broker summary
+          </h3>
+          <span className="text-[12px] text-muted-foreground">
+            Sort by any column · click a row to add or remove its line
+          </span>
+        </div>
+        {action}
       </div>
-      {/* Beside the chart column at 2600px it scrolls within its height. */}
+      {/* Docked beside the plot, it scrolls within the plot's height. Its
+          figures are a size down until 2600px, so its columns fit the dock. */}
       <div className="min-h-0 flex-1 overflow-auto">
         <table
           aria-label="Broker summary"
-          className="[&_thead_th]:bg-surface w-full text-[13px] whitespace-nowrap [&_td]:px-2 [&_td]:py-1 [&_td]:text-right [&_th]:px-2 [&_th]:py-1 [&_th]:text-right [&_th]:font-medium [&_th]:text-muted-foreground [&_th:first-child]:text-left [&_thead_th]:sticky [&_thead_th]:top-0 [&_tr]:border-b [&_tr]:border-border"
+          className="w-full text-[12px] whitespace-nowrap @min-[162.5rem]/inventory:text-[13px] [&_td]:px-1.5 [&_td]:py-1 [&_td]:text-right @min-[162.5rem]/inventory:[&_td]:px-2 [&_td:last-child]:pr-0 [&_th]:px-1.5 [&_th]:py-1 [&_th]:text-right [&_th]:font-medium [&_th]:text-muted-foreground @min-[162.5rem]/inventory:[&_th]:px-2 [&_th:first-child]:pl-0 [&_th:first-child]:text-left [&_th:last-child]:pr-0 [&_thead_th]:sticky [&_thead_th]:top-0 [&_thead_th]:bg-card [&_tr]:border-b [&_tr]:border-border"
         >
           <thead>
             <tr>
