@@ -4,7 +4,10 @@
 // last close, the hovered or pinned day and the crosshair's price. It
 // reads the chart's props, never its drawing, so the SVG chart and the
 // canvas chart that replaces it carry the same copy, and e2e reads it.
-import type { WibDate } from "@workspace/relay"
+// Each candle is a link to its day in Market Live Waves, as the SVG's
+// candles were: the canvas has none.
+import type { StockCode, WibDate } from "@workspace/relay"
+import { Link } from "@tanstack/react-router"
 import { Effect } from "effect"
 import { Fragment } from "react"
 
@@ -45,7 +48,54 @@ function Days({
   )
 }
 
+/** O 9,150 H 9,400 L 9,100 C 9,350 */
+const ohlc = (candles: CandleColumns, k: number) =>
+  Effect.runSync(
+    Effect.all(
+      (["open", "high", "low", "close"] as const).map((side) =>
+        Effect.map(
+          price(candles[side][k] ?? 0),
+          (text) => `${side[0]?.toUpperCase()} ${text}`
+        )
+      )
+    )
+  ).join(" ")
+
+// Each built day's candle, a link to that recorded day in Market Live Waves,
+// with its open, high, low and close.
+function Candles({
+  code,
+  days,
+  candles,
+}: {
+  code: StockCode
+  days: ReadonlyArray<WibDate>
+  candles: CandleColumns
+}) {
+  return (
+    <ul aria-label="Candles">
+      {candles.day.map((index, k) => {
+        const day = days[index]
+        if (day === undefined) return null
+        return (
+          <li key={day}>
+            <Link
+              to="/market-live"
+              search={{ code, day }}
+              aria-label={`Open ${Effect.runSync(shortDay(day))} in Market Live Waves`}
+            >
+              {Effect.runSync(shortDay(day))}
+            </Link>{" "}
+            {ohlc(candles, k)}
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
 export function BrokerInventoryChartText({
+  code,
   days,
   built,
   candles,
@@ -56,6 +106,7 @@ export function BrokerInventoryChartText({
   selection,
   pointerPrice,
 }: {
+  code: StockCode
   days: ReadonlyArray<WibDate>
   built: ReadonlyArray<boolean>
   candles: CandleColumns
@@ -120,6 +171,7 @@ export function BrokerInventoryChartText({
         </p>
       )}
       {pointerPrice !== undefined && <p>Crosshair price: {pointerPrice}</p>}
+      <Candles code={code} days={days} candles={candles} />
     </div>
   )
 }

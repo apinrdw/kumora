@@ -1,0 +1,23 @@
+# The Broker inventory chart is drawn with Lightweight Charts
+
+The Broker inventory chart was a hand-drawn SVG: the whole Range at one fixed scale, every element in the DOM, and nothing like the TradingView-based charts on Market Live. The owner decided it is drawn with Lightweight Charts 5.2.1, the library Market Live already loads, only in the browser (ADR 0025). Pane 0 holds the lines on a left net scale and the candles on the right price scale; pane 1 holds the volume. Gap days stay on the time axis as whitespace, so a day's logical index is its axis index and a gap is a band. The gap bands, the selection band, the lines' dotted crossing of a gap, the marked day's crosshair and the lines' tags on the net axis are series primitives.
+
+A drag on the plot stays a selection of days, as on the SVG chart: the library's pan on a pressed drag is off, and the chart's own pointer handlers read days off the time scale for hover, pin, drag and a candle's click. Zoom and pan in time come from the wheel, horizontal scrolling and the time axis instead (#941). The canvas has no links, so the text copy beside it lists each candle's link to Market Live Waves.
+
+The rail beside the chart, with its Day and Selection rows, folds into a legend on the plot (#942); until then it stays as it was.
+
+Rejected:
+
+- Keeping the SVG and adding zoom by hand: the DOM grows with the Range and the brokers, and the chart would still differ from Market Live's.
+- Drag pans, as the library does by default: members select days by dragging today, and the selection feeds the rail, the legend and the URL.
+- Lines as two series each, solid and dotted, for the gap crossings: twice the series, and their colours would have to stay in step.
+
+Undoing it means a chart drawn in the DOM again, the primitives and the canvas's pointer handlers dropped, and the parity e2e cases that read the chart through its text copy kept as they are.
+
+Sites:
+
+- `apps/dashboard/src/components/stocks/broker-inventory-canvas.tsx`
+- `apps/dashboard/src/components/stocks/broker-inventory-chart.tsx`
+- `apps/dashboard/src/components/stocks/broker-inventory.tsx`
+
+Source: apinrdw/kumora#938

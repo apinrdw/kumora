@@ -497,6 +497,8 @@ function ChartAndRail({
         </div>
         {netTables}
       </div>
+      {/* Decision: the rail folds into the chart's legend (#942)
+          (apps/dashboard/docs/adr/0174-the-broker-inventory-chart-is-drawn-with-lightweight-charts.md) */}
       <aside
         aria-label="Day and selection"
         className="order-2 grid min-w-0 grid-cols-1 items-start gap-3.5 @min-[45rem]/inventory:grid-cols-2 @min-[68.75rem]/inventory:sticky @min-[68.75rem]/inventory:top-[calc(var(--banner-h,0px)+var(--header-h)+1rem)] @min-[68.75rem]/inventory:grid-cols-1"

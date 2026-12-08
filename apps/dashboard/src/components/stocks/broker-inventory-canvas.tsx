@@ -1,0 +1,479 @@
+// The Broker inventory chart on Lightweight Charts (spec apinrdw/kumora#938):
+// pane 0 holds the lines on a left net scale and the candles, hollow when
+// up, on the right price scale; pane 1 holds the volume. Gap days stay on
+// the time axis, so a day's logical index is its axis index and a gap is a
+// band. The pointer reads days off the time scale: hovering one, a click on
+// empty space pinning it, a drag selecting days, a click on a candle's body
+// opening that day in Market Live Waves. Loaded only in the browser, by
+// `broker-inventory-chart.tsx`.
+import type { StockCode, WibDate } from "@workspace/relay"
+import { useNavigate } from "@tanstack/react-router"
+import { Effect } from "effect"
+import {
+  CandlestickSeries,
+  CrosshairMode,
+  HistogramSeries,
+  LineSeries,
+  LineStyle,
+  createChart,
+  type IChartApi,
+  type ISeriesApi,
+  type Logical,
+  type SeriesType,
+  type Time,
+} from "lightweight-charts"
+import { useEffect, useRef, useState } from "react"
+
+import type {
+  DaySpan,
+  InventoryLine,
+} from "@/components/stocks/broker-inventory-chart"
+import {
+  makeDayBands,
+  makeDayMarker,
+  makeGapCrossings,
+  makeLineTags,
+} from "@/components/stocks/inventory-primitives"
+import {
+  type DayGeometry,
+  useDayPointer,
+} from "@/components/stocks/inventory-pointer"
+import { gapRuns, lastClose } from "@/lib/broker-inventory"
+import { compact, shortDay, sign } from "@/lib/format"
+import { lineTag } from "@/lib/line-tags"
+import { priceLabel } from "@/lib/price-axis"
+import type { CandleColumns } from "@/server/broker-totals/inventory"
+
+// The volume pane's share of the panes' height.
+const VOLUME = 0.15
+// A candle's body takes clicks this far either side of its day, as a share
+// of the day's column, and at least this many px above and below it.
+const BODY = 0.4
+const BODY_SLOP = 2
+
+// The theme tokens the chart draws with, read once: the canvas takes
+// colours, not CSS variables.
+const palette = () => {
+  const css = getComputedStyle(document.documentElement)
+  const token = (name: string) => css.getPropertyValue(name).trim()
+  return {
+    token,
+    up: token("--semantic-up"),
+    down: token("--semantic-down"),
+    warning: token("--semantic-warning"),
+    primary: token("--accent-primary"),
+    muted: token("--text-muted"),
+    text: token("--text-primary"),
+    grid: token("--chart-grid"),
+    border: token("--border-subtle"),
+    canvas: token("--bg-canvas"),
+    elevated: token("--bg-elevated"),
+  }
+}
+type Palette = ReturnType<typeof palette>
+
+// A line's colour is a CSS variable, `var(--investor-sc)`: its value.
+const resolve = ({ token }: Palette, color: string) => {
+  const name = /^var\((--[\w-]+)\)$/.exec(color.trim())?.[1]
+  return name === undefined ? color : token(name) || color
+}
+
+// A #rrggbb token at `alpha` (0–1).
+const alpha = (color: string, share: number) =>
+  `${color}${Math.round(share * 255)
+    .toString(16)
+    .padStart(2, "0")}`
+
+// A day on the time axis: Lightweight Charts takes `YYYY-MM-DD` as a business
+// day, and hands it back as one.
+const dayOf = (time: Time) =>
+  typeof time === "string"
+    ? time
+    : typeof time === "number"
+      ? new Date(time * 1000).toISOString().slice(0, 10)
+      : `${time.year}-${String(time.month).padStart(2, "0")}-${String(time.day).padStart(2, "0")}`
+
+const dayLabel = (time: Time) =>
+  Effect.runSync(shortDay(dayOf(time) as WibDate))
+
+/** −1.2 K, +350 */
+const netLabel = (net: number) =>
+  Effect.runSync(Effect.map(sign(net), (s) => s + Effect.runSync(compact(net))))
+
+interface Drawing {
+  readonly chart: IChartApi
+  readonly candles: ISeriesApi<"Candlestick", Time>
+  readonly volume: ISeriesApi<"Histogram", Time>
+  readonly bands: ReadonlyArray<Effect.Success<ReturnType<typeof makeDayBands>>>
+  readonly markers: ReadonlyArray<
+    Effect.Success<ReturnType<typeof makeDayMarker>>
+  >
+  readonly palette: Palette
+}
+
+const draw = (element: HTMLElement): Drawing => {
+  const colors = palette()
+  const chart = createChart(element, {
+    autoSize: true,
+    layout: {
+      background: { color: "transparent" },
+      textColor: colors.muted,
+      fontSize: 11,
+      panes: { separatorColor: colors.border },
+    },
+    grid: {
+      vertLines: { visible: false },
+      horzLines: { color: colors.grid },
+    },
+    leftPriceScale: {
+      visible: true,
+      borderColor: colors.border,
+      alignLabels: false,
+      scaleMargins: { top: 0.06, bottom: 0.06 },
+    },
+    rightPriceScale: {
+      borderColor: colors.border,
+      scaleMargins: { top: 0.06, bottom: 0.06 },
+    },
+    timeScale: {
+      borderColor: colors.border,
+      rightOffset: 0,
+      fixLeftEdge: true,
+      fixRightEdge: true,
+      tickMarkFormatter: dayLabel,
+    },
+    // The marked day's crosshair is `DayMarker`'s: the library draws only
+    // the pointer's price.
+    crosshair: {
+      mode: CrosshairMode.Normal,
+      vertLine: { visible: false, labelVisible: false },
+      horzLine: {
+        color: colors.muted,
+        style: LineStyle.Dashed,
+        labelBackgroundColor: colors.elevated,
+      },
+    },
+    localization: { locale: "en-US", timeFormatter: dayLabel },
+    // Decision: a drag on the plot selects days, never pans
+    // (apps/dashboard/docs/adr/0174-the-broker-inventory-chart-is-drawn-with-lightweight-charts.md)
+    handleScroll: false,
+    handleScale: false,
+  })
+  const candles = chart.addSeries(CandlestickSeries, {
+    upColor: "transparent",
+    downColor: colors.down,
+    borderUpColor: colors.up,
+    borderDownColor: colors.down,
+    wickUpColor: colors.up,
+    wickDownColor: colors.down,
+    borderVisible: true,
+    lastValueVisible: false,
+    priceLineVisible: false,
+    priceFormat: {
+      type: "custom",
+      minMove: 1,
+      formatter: (value: number) => Effect.runSync(priceLabel(value)),
+    },
+  })
+  const volume = chart.addSeries(
+    HistogramSeries,
+    {
+      priceFormat: { type: "volume" },
+      lastValueVisible: false,
+      priceLineVisible: false,
+    },
+    1
+  )
+  const [plot, strip] = chart.panes()
+  plot?.setStretchFactor(1 - VOLUME)
+  strip?.setStretchFactor(VOLUME)
+  const bandColors = {
+    gap: alpha(colors.warning, 0.15),
+    gapEdge: alpha(colors.warning, 0.5),
+    gapText: colors.warning,
+    selection: alpha(colors.primary, 0.1),
+    selectionEdge: alpha(colors.primary, 0.4),
+  }
+  const markerColors = {
+    pinned: colors.primary,
+    hover: colors.muted,
+    tag: colors.elevated,
+    tagText: colors.text,
+  }
+  // One of each per pane: the plot's labels its gaps and tags its date.
+  const bands = [true, false].map((labelled) =>
+    Effect.runSync(makeDayBands(bandColors, labelled))
+  )
+  const markers = [true, false].map((tagged) =>
+    Effect.runSync(makeDayMarker(markerColors, tagged))
+  )
+  for (const [pane, series] of [candles, volume].entries())
+    for (const primitive of [bands[pane], markers[pane]])
+      if (primitive !== undefined) series.attachPrimitive(primitive)
+  // The whole Range, at any width.
+  chart.timeScale().subscribeSizeChange(() => chart.timeScale().fitContent())
+  return { chart, candles, volume, bands, markers, palette: colors }
+}
+
+// The candles and volume, a whitespace point on each gap day.
+function useCandles(
+  drawing: Drawing | undefined,
+  days: ReadonlyArray<WibDate>,
+  candles: CandleColumns
+) {
+  useEffect(() => {
+    if (drawing === undefined) return
+    const { up, down } = drawing.palette
+    const at = new Map(candles.day.map((day, k) => [day, k]))
+    const rising = (k: number) =>
+      (candles.close[k] ?? 0) >= (candles.open[k] ?? 0)
+    drawing.candles.setData(
+      days.map((time, day) => {
+        const k = at.get(day)
+        return k === undefined
+          ? { time }
+          : {
+              time,
+              open: candles.open[k] ?? 0,
+              high: candles.high[k] ?? 0,
+              low: candles.low[k] ?? 0,
+              close: candles.close[k] ?? 0,
+            }
+      })
+    )
+    drawing.volume.setData(
+      days.map((time, day) => {
+        const k = at.get(day)
+        return k === undefined
+          ? { time }
+          : {
+              time,
+              value: candles.volume[k] ?? 0,
+              color: alpha(rising(k) ? up : down, 0.55),
+            }
+      })
+    )
+    const last = Effect.runSync(lastClose(candles))
+    const line =
+      last &&
+      drawing.candles.createPriceLine({
+        price: last.close,
+        color: last.rising ? up : down,
+        lineStyle: LineStyle.Dotted,
+        lineWidth: 1,
+        axisLabelVisible: true,
+        title: "",
+      })
+    drawing.chart.timeScale().fitContent()
+    return () => {
+      if (line) drawing.candles.removePriceLine(line)
+    }
+  }, [drawing, days, candles])
+}
+
+// The gap days' bands and the selection's or drag's.
+function useBands(
+  drawing: Drawing | undefined,
+  built: ReadonlyArray<boolean>,
+  shaded: DaySpan | undefined
+) {
+  useEffect(() => {
+    const gaps = Effect.runSync(gapRuns(built))
+    for (const band of drawing?.bands ?? []) band.set(gaps, shaded)
+  }, [drawing, built, shaded])
+}
+
+// The marked day's crosshair and date tag.
+function useMarker(
+  drawing: Drawing | undefined,
+  days: ReadonlyArray<WibDate>,
+  marked: number | undefined,
+  pinned: boolean
+) {
+  useEffect(() => {
+    const day = marked === undefined ? undefined : days[marked]
+    const label = day === undefined ? "" : Effect.runSync(shortDay(day))
+    for (const marker of drawing?.markers ?? [])
+      marker.set(day === undefined ? undefined : marked, pinned, label)
+  }, [drawing, days, marked, pinned])
+}
+
+// One line series per plotted line on the left net scale, a point a day.
+// A point's colour is its segment to the next day's: a segment that touches
+// a gap day is transparent, and `GapCrossings` dots it.
+function useLines(
+  drawing: Drawing | undefined,
+  days: ReadonlyArray<WibDate>,
+  built: ReadonlyArray<boolean>,
+  lines: ReadonlyArray<InventoryLine>
+) {
+  useEffect(() => {
+    if (drawing === undefined) return
+    const { chart, palette: colors } = drawing
+    chart.applyOptions({ leftPriceScale: { visible: lines.length > 0 } })
+    const added: Array<ISeriesApi<SeriesType, Time>> = []
+    const tagged = lines.map((line) => {
+      const color = resolve(colors, line.color)
+      const series = chart.addSeries(LineSeries, {
+        color,
+        lineWidth: 2,
+        priceScaleId: "left",
+        lastValueVisible: false,
+        priceLineVisible: false,
+        crosshairMarkerVisible: false,
+        priceFormat: { type: "custom", minMove: 1, formatter: netLabel },
+      })
+      series.setData(
+        days.map((time, day) => ({
+          time,
+          value: line.values[day] ?? 0,
+          color:
+            day === days.length - 1 || (built[day] && built[day + 1])
+              ? color
+              : "transparent",
+        }))
+      )
+      series.attachPrimitive(
+        Effect.runSync(makeGapCrossings(built, line.values, color))
+      )
+      added.push(series)
+      return {
+        tag: (net: number) => Effect.runSync(lineTag(line, net)),
+        values: line.values,
+        color,
+      }
+    })
+    const [first] = added
+    first?.createPriceLine({
+      price: 0,
+      color: alpha(colors.muted, 0.6),
+      lineStyle: LineStyle.Solid,
+      lineWidth: 1,
+      axisLabelVisible: false,
+      title: "",
+    })
+    first?.attachPrimitive(Effect.runSync(makeLineTags(tagged, colors.canvas)))
+    return () => {
+      for (const series of added) chart.removeSeries(series)
+    }
+  }, [drawing, days, built, lines])
+}
+
+// Where the pointer is on `drawing`, drawn in `element`.
+const geometryOf = (
+  { chart, candles: series }: Drawing,
+  element: HTMLElement,
+  days: number,
+  candles: CandleColumns
+): DayGeometry => {
+  const timeScale = chart.timeScale()
+  // The pointer's x on the time scale, right of the net axis.
+  const scaleX = (clientX: number) =>
+    clientX -
+    element.getBoundingClientRect().left -
+    chart.priceScale("left").width()
+  const dayAt = (clientX: number) => {
+    const logical = timeScale.coordinateToLogical(scaleX(clientX))
+    if (logical === null) return undefined
+    return Math.min(days - 1, Math.max(0, Math.round(logical)))
+  }
+  // The pointer's y in the plot's pane, while it is over it.
+  const plotY = (clientY: number) => {
+    const height = chart.panes()[0]?.getHeight() ?? 0
+    const y = clientY - element.getBoundingClientRect().top
+    return y >= 0 && y <= height ? y : undefined
+  }
+  // Whether (`x`, `y`) is on candle `k`'s body, on `day`.
+  const onBody = (k: number, day: number, x: number, y: number) => {
+    const centre = timeScale.logicalToCoordinate(day as Logical) ?? Number.NaN
+    const half = Math.max(BODY_SLOP, timeScale.options().barSpacing * BODY)
+    const ends = [candles.open[k] ?? 0, candles.close[k] ?? 0].map(
+      (at) => series.priceToCoordinate(at) ?? Number.NaN
+    )
+    return (
+      Math.abs(x - centre) <= half &&
+      y >= Math.min(...ends) - BODY_SLOP &&
+      y <= Math.max(...ends) + BODY_SLOP
+    )
+  }
+  return {
+    dayAt,
+    priceAt: (clientY) => {
+      const y = plotY(clientY)
+      const at = y === undefined ? null : series.coordinateToPrice(y)
+      return at === null || candles.day.length === 0
+        ? undefined
+        : Effect.runSync(priceLabel(at))
+    },
+    candleAt: (clientX, clientY) => {
+      const day = dayAt(clientX)
+      const y = plotY(clientY)
+      const k = day === undefined ? -1 : candles.day.indexOf(day)
+      return day !== undefined &&
+        y !== undefined &&
+        k >= 0 &&
+        onBody(k, day, scaleX(clientX), y)
+        ? day
+        : undefined
+    },
+  }
+}
+
+interface CanvasProps {
+  readonly code: StockCode
+  readonly days: ReadonlyArray<WibDate>
+  readonly built: ReadonlyArray<boolean>
+  readonly candles: CandleColumns
+  readonly lines: ReadonlyArray<InventoryLine>
+  readonly marked: number | undefined
+  readonly pinned: boolean
+  readonly selection: DaySpan | undefined
+  readonly onHover: (day: number | undefined) => void
+  readonly onPin: (day: number) => void
+  readonly onSelect: (span: DaySpan) => void
+  // The price under the pointer while it is over the net plot, labelled.
+  readonly onPrice: (price: string | undefined) => void
+}
+
+export default function BrokerInventoryCanvas(props: CanvasProps) {
+  const { code, days, candles } = props
+  const host = useRef<HTMLDivElement>(null)
+  const [drawing, setDrawing] = useState<Drawing>()
+  const navigate = useNavigate()
+  const { drag, overCandle, handlers } = useDayPointer({
+    geometry: () =>
+      drawing === undefined || host.current === null
+        ? undefined
+        : geometryOf(drawing, host.current, days.length, candles),
+    onHover: props.onHover,
+    onPin: props.onPin,
+    onSelect: props.onSelect,
+    onPrice: props.onPrice,
+    onCandle: (day) => {
+      const opened = days[day]
+      if (opened !== undefined)
+        void navigate({ to: "/market-live", search: { code, day: opened } })
+    },
+  })
+
+  useEffect(() => {
+    const element = host.current
+    if (element === null) return
+    const made = draw(element)
+    setDrawing(made)
+    return () => made.chart.remove()
+  }, [])
+  useCandles(drawing, days, candles)
+  useLines(drawing, days, props.built, props.lines)
+  useBands(drawing, props.built, drag ?? props.selection)
+  useMarker(drawing, days, props.marked, props.pinned)
+
+  return (
+    <div
+      ref={host}
+      data-chart-host=""
+      className={`size-full touch-pan-y select-none ${overCandle ? "cursor-pointer" : "cursor-crosshair"}`}
+      {...handlers}
+    />
+  )
+}

@@ -27,7 +27,7 @@ describe("pushApart", () => {
 
   test("never lets any two tags overlap, however crowded", () => {
     const ys = apart([50, 52, 51, 300, 305, 299, 301, 120, 121])
-    const sorted = ys.toSorted((a, b) => a - b)
+    const sorted = [...ys].sort((a, b) => a - b)
     for (let at = 1; at < sorted.length; at++)
       expect((sorted[at] ?? 0) - (sorted[at - 1] ?? 0)).toBeGreaterThanOrEqual(
         16
