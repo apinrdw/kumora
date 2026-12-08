@@ -55,7 +55,9 @@ const render = (
   handlers: {
     onSelect?: (code: StockCode) => void
     onRemove?: (code: StockCode) => void
-  } = {}
+    onTogglePin?: (code: StockCode) => void
+  } = {},
+  pinned: ReadonlyArray<StockCode> = []
 ) => {
   const stores = {
     dayStates: clientRuntime.runSync(makeDayStateStore()),
@@ -68,6 +70,7 @@ const render = (
     root!.render(
       <WatchlistBooks
         codes={codes}
+        pinned={pinned}
         list={{
           _tag: "Ready",
           codes: [
@@ -77,6 +80,7 @@ const render = (
         {...stores}
         onAdd={() => {}}
         onRemove={handlers.onRemove ?? (() => {})}
+        onTogglePin={handlers.onTogglePin ?? (() => {})}
         onSelect={handlers.onSelect ?? (() => {})}
       />
     )
@@ -114,13 +118,50 @@ test("a watched book shows its best 5 levels a side with Freq, and follows its b
   expect(rows(host, "BBCA")[0]).toEqual(["9", "77", "9,000", "—", "—", "—"])
 })
 
+const order = (host: HTMLElement) =>
+  [...host.querySelectorAll<HTMLElement>("[data-code]")].map(
+    (book) => book.dataset["code"]
+  )
+
 test("the watched books are in code order, A to Z, whatever order they were added in", () => {
   const { host } = render([TLKM, StockCode.make("ASII"), BBCA])
-  expect(
-    [...host.querySelectorAll<HTMLElement>("[data-code]")].map(
-      (book) => book.dataset["code"]
-    )
-  ).toEqual(["ASII", "BBCA", "TLKM"])
+  expect(order(host)).toEqual(["ASII", "BBCA", "TLKM"])
+})
+
+test("pinned codes come first, then the rest, each A to Z, whatever order they were pinned in", () => {
+  const ADRO = StockCode.make("ADRO")
+  const GOTO = StockCode.make("GOTO")
+  const { host } = render(
+    [BBCA, TLKM, ADRO, GOTO, StockCode.make("BBRI")],
+    {},
+    [TLKM, StockCode.make("BBRI")]
+  )
+  expect(order(host)).toEqual(["BBRI", "TLKM", "ADRO", "BBCA", "GOTO"])
+})
+
+test("a watched book's pin is pressed and Teal when pinned, and toggles its code without selecting it", () => {
+  const selected: Array<StockCode> = []
+  const toggled: Array<StockCode> = []
+  const { host } = render(
+    [BBCA, TLKM],
+    {
+      onSelect: (code) => selected.push(code),
+      onTogglePin: (code) => toggled.push(code),
+    },
+    [TLKM]
+  )
+  const pin = (code: string) =>
+    shown(host, code).querySelector<HTMLButtonElement>(
+      `button[aria-label="Pin ${code}"]`
+    )!
+  expect(pin("TLKM").getAttribute("aria-pressed")).toBe("true")
+  expect(pin("BBCA").getAttribute("aria-pressed")).toBe("false")
+  expect(shown(host, "TLKM").classList).toContain("border-primary/55")
+  expect(shown(host, "BBCA").classList).not.toContain("border-primary/55")
+  act(() => pin("BBCA").click())
+  act(() => pin("TLKM").click())
+  expect(toggled).toEqual([BBCA, TLKM])
+  expect(selected).toEqual([])
 })
 
 test("a code with no book yet shows its watched book with '—' levels, not zeros", () => {
