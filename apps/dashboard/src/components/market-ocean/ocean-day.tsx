@@ -19,6 +19,7 @@ import {
   useSelectedCodeDay,
 } from "@/components/market-live/selected-code-day"
 import { StockCodePalette } from "@/components/market-live/stock-code-palette"
+import { useWatchlistPins } from "@/components/market-live/use-watchlist"
 import { SweepLog } from "@/components/market-live/sweep-log"
 import { useMarketListeners } from "@/components/market-ocean/market-listeners"
 import {
@@ -238,6 +239,7 @@ export function MarketOceanDay({
     page: "Market Ocean",
   })
   const { watchlist } = view
+  const pins = useWatchlistPins(watchlist.codes)
   const marketPanes = useMarketPanes(route, view, market, clock, selectAt)
   return (
     <>
@@ -256,6 +258,8 @@ export function MarketOceanDay({
           watchlistBooks: (
             <WatchlistBooks
               codes={watchlist.codes}
+              pinned={pins.pinned}
+              onTogglePin={pins.toggle}
               list={view.codes}
               dayStates={view.stores.dayStates}
               readings={view.stores.readings}

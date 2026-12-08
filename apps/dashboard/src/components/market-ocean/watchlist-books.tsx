@@ -1,8 +1,15 @@
-import { IconX } from "@tabler/icons-react"
+import { IconPin, IconPinFilled, IconX } from "@tabler/icons-react"
 import type { BookLevel, StockCode, WatchedBook } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
-import { memo, useMemo, useSyncExternalStore } from "react"
+import {
+  memo,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useSyncExternalStore,
+} from "react"
 
 import { Delta } from "@/components/k/delta"
 import { KIconButton } from "@/components/k/button"
@@ -135,23 +142,28 @@ function LastPrice({
 interface WatchedBookViewProps {
   readonly code: StockCode
   readonly name: string | undefined
+  readonly pinned: boolean
   readonly dayStates: DayStateStore
   readonly readings: BookReadingsStore
   readonly books: WatchedBooksStore
   readonly onSelect: (code: StockCode) => void
   readonly onRemove: (code: StockCode) => void
+  readonly onTogglePin: (code: StockCode) => void
 }
 
 // One watched code's watched book, memoized: it re-renders when its own
-// figures change. A click anywhere on it but its × selects its code.
+// figures change. A click anywhere on it but its pin and × selects its code.
+// Pinned, its pin is filled and its border Teal.
 const WatchedBookView = memo(function WatchedBookView({
   code,
   name,
+  pinned,
   dayStates,
   readings,
   books,
   onSelect,
   onRemove,
+  onTogglePin,
 }: WatchedBookViewProps) {
   const book = useWatchedBook(books, code)
   const imbalance = useImbalance(readings, code)
@@ -159,7 +171,10 @@ const WatchedBookView = memo(function WatchedBookView({
     <article
       data-code={code}
       aria-label={`${code} order book`}
-      className="bg-surface hover:bg-elevated relative flex flex-col gap-1.5 rounded-md border border-border p-2"
+      className={cn(
+        "bg-surface hover:bg-elevated relative flex flex-col gap-1.5 rounded-md border border-border p-2",
+        pinned && "border-primary/55"
+      )}
     >
       <header className="flex min-w-0 items-center gap-2 text-[12px]">
         {/* Stretched over the watched book, so a click anywhere on it selects. */}
@@ -174,6 +189,18 @@ const WatchedBookView = memo(function WatchedBookView({
           {name}
         </span>
         <LastPrice code={code} dayStates={dayStates} />
+        <KIconButton
+          icon={pinned ? IconPinFilled : IconPin}
+          label={`Pin ${code}`}
+          aria-pressed={pinned}
+          size="sm"
+          tooltip={false}
+          className={cn(
+            "relative z-10",
+            pinned && "hover:text-accent-hover text-primary"
+          )}
+          onClick={() => onTogglePin(code)}
+        />
         <KIconButton
           icon={IconX}
           label={`Remove ${code}`}
@@ -191,34 +218,97 @@ const WatchedBookView = memo(function WatchedBookView({
   )
 })
 
+// Where each watched book in `grid` stands, by code, read against the grid,
+// so its scroll moves none.
+const placesIn = (grid: HTMLElement | null) =>
+  new Map(
+    [...(grid?.querySelectorAll<HTMLElement>("[data-code]") ?? [])].map(
+      (book) => [
+        book.dataset["code"],
+        { x: book.offsetLeft, y: book.offsetTop },
+      ]
+    )
+  )
+
+// Slides each watched book that `order` moved from where it stood to its new
+// place, so the eye follows a pinned book to the front. A resized pane only
+// re-reads the places. Off under reduced motion.
+function useReorderMotion(order: ReadonlyArray<StockCode>) {
+  const grid = useRef<HTMLDivElement>(null)
+  const places = useRef(placesIn(null))
+  useLayoutEffect(() => {
+    const now = placesIn(grid.current)
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    for (const code of order) {
+      const book = grid.current?.querySelector<HTMLElement>(
+        `[data-code="${code}"]`
+      )
+      const was = places.current.get(code)
+      if (book === null || book === undefined) continue
+      const dx = was === undefined ? 0 : was.x - book.offsetLeft
+      const dy = was === undefined ? 0 : was.y - book.offsetTop
+      if (!still && (dx !== 0 || dy !== 0))
+        book.animate(
+          [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }],
+          { duration: 260, easing: "cubic-bezier(0.16, 1, 0.3, 1)" }
+        )
+    }
+    places.current = now
+  }, [order])
+  useEffect(() => {
+    const node = grid.current
+    if (node === null) return
+    const resized = new ResizeObserver(() => {
+      places.current = placesIn(node)
+    })
+    resized.observe(node)
+    return () => resized.disconnect()
+  }, [])
+  return grid
+}
+
 /**
  * Market Ocean's watchlist books (spec apinrdw/kumora#908, "Watchlist books
  * pane"): each watchlist code as a small order book, its watched book, live from the
  * viewer socket, in as many columns as the pane fits. The header's picker
  * adds a code; a watched book's × removes it; a click on a watched book selects it. The
- * watchlist is the browser's own, shared with Live Waves.
+ * watchlist is the browser's own, shared with Live Waves. A watched book's pin
+ * keeps its code at the front: pinned codes first, then the rest, each in
+ * code order; a book that moves for it slides to its new place.
  */
 export function WatchlistBooks({
   codes,
+  pinned,
   list,
   dayStates,
   readings,
   books,
   onAdd,
   onRemove,
+  onTogglePin,
   onSelect,
 }: {
   codes: ReadonlyArray<StockCode>
+  pinned: ReadonlyArray<StockCode>
   list: StockCodeList
   dayStates: DayStateStore
   readings: BookReadingsStore
   books: WatchedBooksStore
   onAdd: (code: StockCode) => void
   onRemove: (code: StockCode) => void
+  onTogglePin: (code: StockCode) => void
   onSelect: (code: StockCode) => void
 }) {
-  // In code order, A to Z, whatever order the codes were added in.
-  const sorted = useMemo(() => [...codes].sort(), [codes])
+  // Pinned codes first, then the rest, each A to Z, whatever order the codes
+  // were added or pinned in.
+  const sorted = useMemo(() => {
+    const inCodeOrder = [...codes].sort()
+    return [
+      ...inCodeOrder.filter((code) => pinned.includes(code)),
+      ...inCodeOrder.filter((code) => !pinned.includes(code)),
+    ]
+  }, [codes, pinned])
+  const grid = useReorderMotion(sorted)
   const names =
     list._tag === "Ready"
       ? new Map(list.codes.map((listed) => [listed.code, listed.name]))
@@ -234,8 +324,9 @@ export function WatchlistBooks({
     >
       {(stale) => (
         <div
+          ref={grid}
           className={cn(
-            "grid min-h-0 grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] content-start gap-2 overflow-y-auto",
+            "relative grid min-h-0 grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] content-start gap-2 overflow-y-auto",
             stale && "opacity-50"
           )}
         >
@@ -244,11 +335,13 @@ export function WatchlistBooks({
               key={code}
               code={code}
               name={names?.get(code)}
+              pinned={pinned.includes(code)}
               dayStates={dayStates}
               readings={readings}
               books={books}
               onSelect={onSelect}
               onRemove={onRemove}
+              onTogglePin={onTogglePin}
             />
           ))}
         </div>

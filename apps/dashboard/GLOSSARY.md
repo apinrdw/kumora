@@ -26,6 +26,10 @@ _Avoid_: Symbol, ticker
 The stock codes and indices a user chooses to keep an eye on, each with its day state. Each browser keeps its own.
 _Avoid_: Favourites, portfolio
 
+**Pinned code**:
+A watchlist code the user keeps at the front of Market Ocean's watchlist: pinned codes come first, then the rest, each group in code order. A code stops being pinned when it leaves the watchlist. Each browser keeps its own.
+_Avoid_: Favourite, starred code
+
 **Big trade**:
 A running trade worth at least Rp1 B (one billion rupiah).
 _Avoid_: Whale trade

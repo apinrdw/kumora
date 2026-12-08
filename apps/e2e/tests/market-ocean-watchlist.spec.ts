@@ -3,7 +3,8 @@
 // watched book, its best 5 levels a side with Freq, prices coloured against the
 // previous close, live from the one viewer socket; dashes until its book
 // comes. The header's picker adds a code to the next Select, × removes it,
-// and a click on a watched book selects its code.
+// a click on a watched book selects its code, and a pin keeps its code at the
+// front.
 import type { Page } from "@playwright/test"
 
 import { DASHBOARD, MEMBER } from "../support/accounts"
@@ -207,4 +208,48 @@ test("at 5120 px the watched books flow side by side, about 330 px each, and wra
     expect(box.width).toBeGreaterThanOrEqual(320)
     expect(box.x + box.width).toBeLessThanOrEqual(pane.x + pane.width + 1)
   }
+})
+
+test("a pinned code's watched book moves to the front, pinned codes A to Z before the rest, and its pin survives a reload but not its removal", async ({
+  page,
+}) => {
+  await page.addInitScript(
+    ([key, seeded]) => {
+      // Seeded once: a reload keeps what the page stored since.
+      if (window.localStorage.getItem(key) === null)
+        window.localStorage.setItem(key, JSON.stringify(seeded))
+    },
+    [WATCHLIST_KEY, ["BBCA", "TLKM", "ASII", "BREN"]] as const
+  )
+  await open(page)
+  const watchlist = page.getByRole("region", { name: "Watchlist" })
+  const books = watchlist.locator("article[data-code]")
+  const order = () =>
+    books.evaluateAll((all) => all.map((book) => book.dataset["code"]))
+  await expect.poll(order).toEqual(["ASII", "BBCA", "BREN", "TLKM"])
+
+  const pin = (code: string) =>
+    watchlist.getByRole("button", { name: `Pin ${code}`, exact: true })
+  await pin("TLKM").click()
+  await pin("BREN").click()
+  await expect(pin("TLKM")).toHaveAttribute("aria-pressed", "true")
+  await expect.poll(order).toEqual(["BREN", "TLKM", "ASII", "BBCA"])
+  // Pinning selects nothing.
+  await expect(page).toHaveURL(new RegExp(`[?&]code=BBCA(&|$)`))
+
+  await page.reload()
+  await expect.poll(order).toEqual(["BREN", "TLKM", "ASII", "BBCA"])
+
+  // Removed and added back, BREN starts unpinned.
+  await watchlist.getByRole("button", { name: "Remove BREN" }).click()
+  const add = watchlist.getByRole("combobox", { name: "Add code…" })
+  await add.fill("bren")
+  await watchlist.getByRole("option", { name: /^BREN/ }).first().click()
+  await add.press("Escape")
+  await expect(pin("BREN")).toHaveAttribute("aria-pressed", "false")
+  await expect.poll(order).toEqual(["TLKM", "ASII", "BBCA", "BREN"])
+
+  await pin("TLKM").click()
+  await expect(pin("TLKM")).toHaveAttribute("aria-pressed", "false")
+  await expect.poll(order).toEqual(["ASII", "BBCA", "BREN", "TLKM"])
 })
