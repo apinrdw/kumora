@@ -42,6 +42,12 @@ const { charts, FakeSeries, fakeTimeScale, fakeScales, navigate, netAxis } =
     // The view, `from` to `to` in bars, starts on the whole of the 4 days and
     // tells its listeners each change at once.
     type Range = { from: number; to: number }
+    const made: Array<{
+      options: Record<string, unknown>
+      applied: Array<Record<string, unknown>>
+      series: Array<Series>
+      removed: boolean
+    }> = []
     const timeScale = {
       days: 4,
       view: { from: 0, to: 3 } as Range,
@@ -62,12 +68,30 @@ const { charts, FakeSeries, fakeTimeScale, fakeScales, navigate, netAxis } =
             (timeScale.view.to - logical + 0.5) * timeScale.spacing()
           : 0,
       getVisibleLogicalRange: () => timeScale.view,
+      // The library's base index: the last day any series has a value or a
+      // candle on. Whitespace rows don't count (Lightweight Charts 5.2.1
+      // keeps only plot rows, dist/lightweight-charts.development.mjs:11780,
+      // and takes the last one's index, :11837), and with no plot row at all
+      // it is day 0.
+      baseIndex: () =>
+        Math.max(
+          0,
+          ...(made.at(-1)?.series ?? []).map((series) =>
+            series.data.reduce(
+              (last, row, day) =>
+                row.value !== undefined || row.open !== undefined ? day : last,
+              -1
+            )
+          )
+        ),
       // As the library leaves it: no wider than the bars, at least 2 bars
-      // wide (its widest bar spacing is half the scale), and inside them.
+      // wide (its widest bar spacing is half the scale), inside them, and
+      // never right of the base index: a fixed right edge holds the right
+      // offset at 0 (:6629), and that check runs after the left edge's.
       setVisibleLogicalRange(range: Range) {
         const last = timeScale.days - 1
         const width = Math.min(Math.max(range.to - range.from, 1), last)
-        const to = Math.min(last, Math.max(range.to, width))
+        const to = Math.min(timeScale.baseIndex(), Math.max(range.to, width))
         timeScale.view = { from: to - width, to }
         for (const listener of timeScale.listeners) listener(timeScale.view)
       },
@@ -146,12 +170,6 @@ const { charts, FakeSeries, fakeTimeScale, fakeScales, navigate, netAxis } =
           throw new Error("Value is undefined")
       }
     }
-    const made: Array<{
-      options: Record<string, unknown>
-      applied: Array<Record<string, unknown>>
-      series: Array<Series>
-      removed: boolean
-    }> = []
     return {
       charts: made,
       FakeSeries: Series,
@@ -274,6 +292,7 @@ interface Props {
   readonly days?: ReadonlyArray<WibDate>
   readonly range?: readonly [from: WibDate, to: WibDate]
   readonly lines?: typeof LINES
+  readonly candles?: CandleColumns
   readonly onNetAxis?: (width: number) => void
   readonly avgLines?: ReadonlyArray<ShownAvgLine>
   readonly onFocus?: (key: LineKey | undefined) => void
@@ -329,7 +348,7 @@ function Harness({ initial }: { initial: Props }) {
         ]
       }
       built={BUILT}
-      candles={CANDLES}
+      candles={props.candles ?? CANDLES}
       lines={props.lines ?? LINES}
       marked={props.marked}
       pinned={props.pinned ?? false}
@@ -851,6 +870,47 @@ describe("BrokerInventoryCanvas", () => {
         })
       )
       expect(tags).toContain("YP [D] +400")
+    })
+
+    test("with no lines plotted, shows, reports and hovers the Range's last days though they have no candle", async () => {
+      const onView = vi.fn<(span: DaySpan) => void>()
+      const onHover = vi.fn<(day: number | undefined) => void>()
+      // Candles on Nov 10 and 11 only: Nov 12 and 13 are whitespace.
+      const early: CandleColumns = {
+        day: [0, 1],
+        open: [9_000, 9_100],
+        high: [9_150, 9_200],
+        low: [8_950, 9_050],
+        close: [9_100, 9_050],
+        volume: [1_000, 400],
+        value: [0, 0],
+        trades: [0, 0],
+      }
+      await mount({ lines: [], candles: early, onView, onHover })
+      expect(shown()).toStrictEqual({ from: 0, to: 3 })
+      expect(onView).toHaveBeenLastCalledWith([0, 3])
+      fire("pointermove", dayX(3), 100)
+      expect(onHover).toHaveBeenLastCalledWith(3)
+      viewTo(2, 3)
+      expect(shown()).toStrictEqual({ from: 2, to: 3 })
+      expect(onView).toHaveBeenLastCalledWith([2, 3])
+    })
+
+    test("with no candle and no line at all, still hovers each of the Range's days", async () => {
+      const onHover = vi.fn<(day: number | undefined) => void>()
+      const none: CandleColumns = {
+        day: [],
+        open: [],
+        high: [],
+        low: [],
+        close: [],
+        volume: [],
+        value: [],
+        trades: [],
+      }
+      await mount({ lines: [], candles: none, onHover })
+      fire("pointermove", dayX(2), 100)
+      expect(onHover).toHaveBeenLastCalledWith(2)
     })
 
     test("a drag on the time axis pans, up to the Range's edge, and pins and selects nothing", async () => {
