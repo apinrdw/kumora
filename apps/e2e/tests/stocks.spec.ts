@@ -2054,27 +2054,29 @@ test.describe.serial("the Broker inventory tab", () => {
       await expect
         .poll(async () => ((await legend(page).boundingBox())?.x ?? 0) - area.x)
         .toBeGreaterThanOrEqual(40)
-      const box = await table.boundingBox()
-      if (box === null) throw new Error("no legend table")
-      // A wheel sideways over the table's first column, as a trackpad's
-      // swipe, brings its last column into the plot, the page itself not
-      // scrolled from under it.
-      await page.mouse.move(box.x + 16, box.y + box.height - 6)
-      await page.mouse.wheel(2000, 0)
-      await expect
-        .poll(async () => {
-          const plot = await inventoryChart(page).boundingBox()
-          const freq = await table
-            .getByRole("columnheader", { name: "Freq" })
-            .boundingBox()
-          return (
-            plot !== null &&
-            freq !== null &&
-            freq.x >= plot.x &&
-            freq.x + freq.width <= plot.x + plot.width
-          )
-        })
-        .toBe(true)
+      // A wheel sideways over the first line's name, as a trackpad's swipe,
+      // brings the table's last column into the legend, inside the plot.
+      await legend(page).scrollIntoViewIfNeeded()
+      await expect(async () => {
+        const box = await table.getByRole("rowheader").first().boundingBox()
+        if (box === null) throw new Error("no legend row")
+        await page.mouse.move(box.x + 8, box.y + box.height / 2)
+        await page.mouse.wheel(2000, 0)
+        const plot = await inventoryChart(page).boundingBox()
+        const shown = await legend(page).boundingBox()
+        const freq = await table
+          .getByRole("columnheader", { name: "Freq" })
+          .boundingBox()
+        if (plot === null || shown === null || freq === null)
+          throw new Error("no legend")
+        expect({
+          inLegend:
+            freq.x >= shown.x && freq.x + freq.width <= shown.x + shown.width,
+          inPlot:
+            freq.x >= plot.x && freq.x + freq.width <= plot.x + plot.width,
+        }).toStrictEqual({ inLegend: true, inPlot: true })
+      }).toPass()
+      // The page itself never scrolled from under it.
       expect(await page.evaluate(() => window.scrollX)).toBe(0)
     }
   })
