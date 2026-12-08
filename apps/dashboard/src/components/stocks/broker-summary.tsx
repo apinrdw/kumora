@@ -149,11 +149,12 @@ export function BrokerSummary({
         </div>
         {action}
       </div>
-      {/* Docked beside the plot, it scrolls within the plot's height. */}
+      {/* Docked beside the plot, it scrolls within the plot's height. Its
+          figures are a size down until 2600px, so its columns fit the dock. */}
       <div className="min-h-0 flex-1 overflow-auto">
         <table
           aria-label="Broker summary"
-          className="[&_thead_th]:bg-surface w-full text-[13px] whitespace-nowrap [&_td]:px-2 [&_td]:py-1 [&_td]:text-right [&_th]:px-2 [&_th]:py-1 [&_th]:text-right [&_th]:font-medium [&_th]:text-muted-foreground [&_th:first-child]:text-left [&_thead_th]:sticky [&_thead_th]:top-0 [&_tr]:border-b [&_tr]:border-border"
+          className="w-full text-[12px] whitespace-nowrap @min-[162.5rem]/inventory:text-[13px] [&_td]:px-1.5 [&_td]:py-1 [&_td]:text-right @min-[162.5rem]/inventory:[&_td]:px-2 [&_td:last-child]:pr-0 [&_th]:px-1.5 [&_th]:py-1 [&_th]:text-right [&_th]:font-medium [&_th]:text-muted-foreground @min-[162.5rem]/inventory:[&_th]:px-2 [&_th:first-child]:pl-0 [&_th:first-child]:text-left [&_th:last-child]:pr-0 [&_thead_th]:sticky [&_thead_th]:top-0 [&_thead_th]:bg-card [&_tr]:border-b [&_tr]:border-border"
         >
           <thead>
             <tr>
