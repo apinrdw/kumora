@@ -5,7 +5,7 @@
 // removes its line (`toggleRow`).
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
-import { useMemo } from "react"
+import { type ReactNode, useMemo } from "react"
 
 import { SortButton } from "@/components/k/data-table"
 import { kFocus } from "@/components/k/styles"
@@ -113,6 +113,7 @@ export function BrokerSummary({
   onToggle,
   sort,
   onSort,
+  action,
 }: {
   rows: ReadonlyArray<SummaryRow>
   footer: SummaryFooter
@@ -125,6 +126,8 @@ export function BrokerSummary({
   // From the URL.
   sort: SummarySort
   onSort: (sort: SummarySort) => void
+  // At the heading row's end: the dock's collapse button.
+  action?: ReactNode
 }) {
   const sorted = useMemo(
     () => Effect.runSync(sortSummary(rows, sort)),
@@ -135,15 +138,18 @@ export function BrokerSummary({
       aria-labelledby="broker-summary"
       className="flex min-h-0 flex-1 flex-col gap-2"
     >
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h3 id="broker-summary" className="text-[13px] font-semibold">
-          Broker summary
-        </h3>
-        <span className="text-[12px] text-muted-foreground">
-          Sort by any column · click a row to add or remove its line
-        </span>
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+          <h3 id="broker-summary" className="text-[13px] font-semibold">
+            Broker summary
+          </h3>
+          <span className="text-[12px] text-muted-foreground">
+            Sort by any column · click a row to add or remove its line
+          </span>
+        </div>
+        {action}
       </div>
-      {/* Beside the chart column at 2600px it scrolls within its height. */}
+      {/* Docked beside the plot, it scrolls within the plot's height. */}
       <div className="min-h-0 flex-1 overflow-auto">
         <table
           aria-label="Broker summary"

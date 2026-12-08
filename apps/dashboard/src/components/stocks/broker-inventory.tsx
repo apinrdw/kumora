@@ -2,9 +2,9 @@
 // the stock page"; laid out as variant A of spec apinrdw/kumora#925): the
 // filter strip of range, measure, investor and plotted-brokers chips over
 // the chart, its legend on the plot (the hovered day, the drag selection or
-// the Range) and its Net buy / Net sell key under it, the Net buyers and
-// Net sellers under the chart, and the Broker summary below, all from one
-// read.
+// the Range) and its Net buy / Net sell key under it, the Broker summary
+// docked on the plot's right edge, and the Net buyers and Net sellers under
+// the chart, all from one read.
 import { IconPlus, IconX } from "@tabler/icons-react"
 import { type StockCode, WibDate } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
@@ -20,6 +20,7 @@ import {
 } from "@/components/stocks/broker-inventory-chart"
 import { BrokerInventoryLegend } from "@/components/stocks/broker-inventory-legend"
 import { BrokerSummary } from "@/components/stocks/broker-summary"
+import { BrokerSummaryDock } from "@/components/stocks/broker-summary-dock"
 import { BrokerTag } from "@/components/stocks/broker-tag"
 import { Picks } from "@/components/stocks/choice"
 import { NetTables } from "@/components/stocks/net-tables"
@@ -227,36 +228,15 @@ export function BrokerInventory({
           </p>
         </div>
       ) : (
-        // At 2600px the Broker summary is a 900px column beside the rest, as
-        // tall as it. A container never queries itself, so this div does.
-        <div className="flex min-w-0 flex-col gap-3.5 @min-[162.5rem]/inventory:grid @min-[162.5rem]/inventory:grid-cols-[minmax(0,1fr)_900px] @min-[162.5rem]/inventory:items-stretch">
-          <ChartAndLegend
-            code={code}
-            read={read}
-            view={view}
-            measure={lens.measure}
-            selection={selection}
-            onSelection={onSelection}
-            netTables={
-              <NetTables
-                read={read}
-                lens={lens}
-                summary={view.summary}
-                colors={view.colors}
-                pressed={view.pressed}
-                onToggle={toggle}
-              />
-            }
-          >
-            {strip}
-          </ChartAndLegend>
-          {/* Over the Range, never the drag selection. */}
-          <div
-            className={cn(
-              kCard,
-              "order-4 min-w-0 @min-[162.5rem]/inventory:col-start-2 @min-[162.5rem]/inventory:row-start-1 @min-[162.5rem]/inventory:flex @min-[162.5rem]/inventory:h-0 @min-[162.5rem]/inventory:min-h-full @min-[162.5rem]/inventory:flex-col"
-            )}
-          >
+        <ChartAndLegend
+          code={code}
+          read={read}
+          view={view}
+          measure={lens.measure}
+          selection={selection}
+          onSelection={onSelection}
+          summary={(collapse) => (
+            // Over the Range, never the drag selection.
             <BrokerSummary
               rows={view.summary}
               footer={view.footer}
@@ -266,9 +246,22 @@ export function BrokerInventory({
               onToggle={toggle}
               sort={sort}
               onSort={onSort}
+              action={collapse}
             />
-          </div>
-        </div>
+          )}
+          netTables={
+            <NetTables
+              read={read}
+              lens={lens}
+              summary={view.summary}
+              colors={view.colors}
+              pressed={view.pressed}
+              onToggle={toggle}
+            />
+          }
+        >
+          {strip}
+        </ChartAndLegend>
       )}
     </section>
   )
@@ -404,9 +397,9 @@ const rangeSpan = Effect.fnUntraced(function* (read: BrokerInventoryRead) {
 
 type InventoryView = Effect.Success<ReturnType<typeof inventoryView>>
 
-// Variant A: the filter strip and the chart, its legend on the plot and its
-// Net buy / Net sell key under it, in one card, the Net buyers and Net
-// sellers tables under that.
+// Variant A: the filter strip and the chart, its legend on the plot, the
+// Broker summary docked on its right edge and its Net buy / Net sell key
+// under it, in one card, the Net buyers and Net sellers tables under that.
 function ChartAndLegend({
   code,
   read,
@@ -414,6 +407,7 @@ function ChartAndLegend({
   measure,
   selection,
   onSelection,
+  summary,
   netTables,
   children,
 }: {
@@ -423,6 +417,8 @@ function ChartAndLegend({
   measure: Measure
   selection: DaySpan | undefined
   onSelection: (span: DaySpan | undefined) => void
+  // The Broker summary, given its dock's collapse button.
+  summary: (collapse: ReactNode) => ReactNode
   // The Net buyers and Net sellers tables.
   netTables: ReactNode
   // The filter strip.
@@ -448,38 +444,43 @@ function ChartAndLegend({
     [read, view, marked, selection]
   )
   return (
-    <div className="order-1 flex min-w-0 flex-col gap-3.5">
+    <div className="flex min-w-0 flex-col gap-3.5">
       <div className={cn(kCard, "flex min-w-0 flex-col gap-3")}>
         {children}
         {/* Decision: the rail folds into the chart's legend
             (apps/dashboard/docs/adr/0174-the-broker-inventory-chart-is-drawn-with-lightweight-charts.md) */}
-        <BrokerInventoryChart
-          code={code}
-          days={read.days}
-          built={read.built}
-          candles={read.candles}
-          lines={view.lines}
-          measure={measure}
-          marked={marked}
-          pinned={pinned !== undefined}
-          selection={selection}
-          onHover={(day) =>
-            setHovered(day === undefined ? undefined : { read, day })
-          }
-          onPin={(day) =>
-            setPin(pinned === undefined ? { read, day } : undefined)
-          }
-          onSelect={onSelection}
-          legend={
-            <BrokerInventoryLegend
+        <BrokerSummaryDock
+          plot={
+            <BrokerInventoryChart
               code={code}
-              legend={legend}
+              days={read.days}
+              built={read.built}
+              candles={read.candles}
               lines={view.lines}
               measure={measure}
+              marked={marked}
               pinned={pinned !== undefined}
-              onClear={() => onSelection(undefined)}
+              selection={selection}
+              onHover={(day) =>
+                setHovered(day === undefined ? undefined : { read, day })
+              }
+              onPin={(day) =>
+                setPin(pinned === undefined ? { read, day } : undefined)
+              }
+              onSelect={onSelection}
+              legend={
+                <BrokerInventoryLegend
+                  code={code}
+                  legend={legend}
+                  lines={view.lines}
+                  measure={measure}
+                  pinned={pinned !== undefined}
+                  onClear={() => onSelection(undefined)}
+                />
+              }
             />
           }
+          summary={summary}
         />
         <div className="flex flex-wrap gap-x-6 gap-y-1 text-[12px]">
           <Legend
