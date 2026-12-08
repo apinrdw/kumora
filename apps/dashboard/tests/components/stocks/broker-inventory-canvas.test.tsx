@@ -86,14 +86,28 @@ const { charts, FakeSeries, fakeTimeScale, fakeScales, navigate, netAxis } =
             )
           )
         ),
-      // As the library leaves it: no wider than the bars, at least 2 bars
-      // wide (its widest bar spacing is half the scale), inside them, and
-      // never right of the base index: a fixed right edge holds the right
-      // offset at 0 (:6629), and that check runs after the left edge's.
+      // The time scale's `maxBarSpacing` option, 0 until the chart sets it.
+      maxBarSpacing: 0,
+      // As the library leaves it: its bar spacing clamped between the
+      // narrowest that shows every bar (both edges fixed, :6574) and the
+      // widest, `maxBarSpacing` or else half the scale (:6562), the widest
+      // winning when they cross (:4061); inside the bars; and never right of
+      // the base index: a fixed right edge holds the right offset at 0
+      // (:6629), and that check runs after the left edge's. It tells its
+      // listeners only a view that changed (:6662).
       setVisibleLogicalRange(range: Range) {
         const last = timeScale.days - 1
-        const width = Math.min(Math.max(range.to - range.from, 1), last)
+        const widest =
+          timeScale.maxBarSpacing > 0
+            ? timeScale.maxBarSpacing
+            : timeScale.size / 2
+        const width = Math.max(
+          Math.min(range.to - range.from, last),
+          timeScale.size / widest - 1
+        )
         const to = Math.min(timeScale.baseIndex(), Math.max(range.to, width))
+        if (timeScale.view.from === to - width && timeScale.view.to === to)
+          return
         timeScale.view = { from: to - width, to }
         for (const listener of timeScale.listeners) listener(timeScale.view)
       },
@@ -114,7 +128,10 @@ const { charts, FakeSeries, fakeTimeScale, fakeScales, navigate, netAxis } =
         timeScale.sized.splice(timeScale.sized.indexOf(listener), 1)
       },
       options: () => ({ barSpacing: timeScale.spacing() }),
-      applyOptions() {},
+      applyOptions(options: { maxBarSpacing?: number }) {
+        if (options.maxBarSpacing !== undefined)
+          timeScale.maxBarSpacing = options.maxBarSpacing
+      },
       fitContent() {
         timeScale.fits += 1
         timeScale.setVisibleLogicalRange({ from: 0, to: timeScale.days - 1 })
@@ -332,6 +349,11 @@ beforeEach(() => {
     sized: [],
     fits: 0,
     size: 400,
+    maxBarSpacing: 0,
+  })
+  Object.defineProperty(window, "devicePixelRatio", {
+    value: 1,
+    configurable: true,
   })
   fakeScales.clear()
   navigate.mockClear()
@@ -870,6 +892,64 @@ describe("BrokerInventoryCanvas", () => {
     expect(onFocus).toHaveBeenLastCalledWith(undefined)
     expect(onFocus).toHaveBeenCalledTimes(4)
   })
+
+  // Lightweight Charts 5.2.1 draws a primitive's tag on a price axis 11 px
+  // type, 2.5/12 of it padding and 2/12 more above and below (:312, :3285),
+  // 19.25 px, rounded to device pixels with the parity of its 1 px tick
+  // (:874-877): 19 px at a pixel ratio of 1, 20 px at 2.
+  test.each([
+    [1, 19],
+    [2, 20],
+  ])(
+    "at a pixel ratio of %i, tags lines that end close together on the net axis %i px apart, as tall as the library draws them, each whole in the pane, and the pointer anywhere on one focuses its line",
+    async (ratio, height) => {
+      Object.defineProperty(window, "devicePixelRatio", {
+        value: ratio,
+        configurable: true,
+      })
+      netAxis.width = 60
+      const onFocus = vi.fn<(key: LineKey | undefined) => void>()
+      // YP and AK end on one net, y 200; BK at the pane's top, y 0.
+      const [yp, ak] = LINES
+      if (yp === undefined || ak === undefined) throw new Error("no lines")
+      const lines = [
+        { ...yp, values: [9_000, 9_000, 9_000, 9_000] },
+        { ...ak, values: [9_000, 9_000, 9_000, 9_000] },
+        {
+          ...yp,
+          key: BrokerPair.make("BK.D"),
+          broker: BrokerCode.make("BK"),
+          color: "var(--semantic-warning)",
+          values: [10_000, 10_000, 10_000, 10_000],
+        },
+      ]
+      await mount({ lines, onFocus })
+      const tags = netLines()
+        .flatMap((series) =>
+          series.primitives.flatMap((primitive) => {
+            primitive.updateAllViews?.()
+            return (primitive.priceAxisViews?.() ?? []).map((view) => ({
+              text: view.text(),
+              y: view.coordinate(),
+            }))
+          })
+        )
+        .sort((a, b) => a.y - b.y)
+      expect(tags).toHaveLength(3)
+      const apart = tags.slice(1).map(({ y }, at) => y - (tags[at]?.y ?? 0))
+      for (const gap of apart) expect(gap).toBeGreaterThanOrEqual(height)
+      expect(tags[0]?.y).toBeGreaterThanOrEqual(height / 2)
+      expect(tags.at(-1)?.y).toBeLessThanOrEqual(300 - height / 2)
+      // Half a pixel in from each tag's top and bottom edge.
+      for (const { text, y } of tags) {
+        const key = lines.find(({ broker }) => text.startsWith(broker))?.key
+        for (const edge of [-1, 1]) {
+          fire("pointermove", 30, y + edge * (height / 2 - 0.5))
+          expect(onFocus).toHaveBeenLastCalledWith(key)
+        }
+      }
+    }
+  )
 
   test("shades the gap day amber and a selection teal", async () => {
     await mount({ selection: [0, 1] })
