@@ -75,7 +75,7 @@ function Heading({
           <span className="num text-muted-foreground">
             {Effect.runSync(candleFigures(legend.candle)).map(
               ({ letter, text }, at) => (
-                <span key={letter}>
+                <span key={letter} className={at > 0 ? "ml-1" : undefined}>
                   {at > 0 && " "}
                   {letter}{" "}
                   <span className="font-semibold text-foreground">{text}</span>
