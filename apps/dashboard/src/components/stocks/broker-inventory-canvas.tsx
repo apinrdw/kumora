@@ -194,6 +194,9 @@ const draw = Effect.fnUntraced(function* (element: HTMLElement) {
       attributionLogo: false,
       panes: { separatorColor: colors.border },
     },
+    // The candles stay above the lines, as the SVG chart drew them: the
+    // library would raise a hovered line over them.
+    hoveredSeriesOnTop: false,
     grid: {
       vertLines: { visible: false },
       horzLines: { visible: false },
@@ -496,6 +499,10 @@ function useLines(
         color,
       }
     })
+    // The library paints a pane's series in the order they were added: the
+    // candles move back above the lines just added. It clamps the order to
+    // the pane's last place.
+    drawing.candles.setSeriesOrder(Number.MAX_SAFE_INTEGER)
     const [first] = added
     first?.createPriceLine({
       price: 0,
