@@ -15,10 +15,13 @@ import type { CandleColumns } from "@/server/broker-totals/inventory"
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 
 // Lightweight Charts draws on a canvas happy-dom lacks. This stands in for
-// its chart: day `d`'s middle sits at x 100·d + 50 on a time scale that
-// starts at the chart's left edge, a price `p` at y (10,000 − p) / 5, and the
-// first pane is 300 px tall. Each series keeps its type, pane, options,
-// data and primitives.
+// its chart: a price `p` sits at y (10,000 − p) / 5, and the first pane is
+// 300 px tall. Each series keeps its type, pane, options, data and
+// primitives. Its time scale is Lightweight Charts 5.2.1's with both edges
+// fixed, less its last pixel: the visible logical range runs from the
+// leftmost bar's middle to the rightmost's, half a bar inside the scale's
+// edges, so the whole of the 4 days, 400 px wide, puts day `d`'s middle at
+// x 100·d + 50.
 const { charts, FakeSeries, fakeTimeScale, fakeScales, navigate, netAxis } =
   vi.hoisted(() => {
     type Primitive = {
@@ -36,19 +39,36 @@ const { charts, FakeSeries, fakeTimeScale, fakeScales, navigate, netAxis } =
         text: () => string
       }>
     }
-    // The view, `from` to `to` in days, starts on the whole of the 4 days and
+    // The view, `from` to `to` in bars, starts on the whole of the 4 days and
     // tells its listeners each change at once.
     type Range = { from: number; to: number }
     const timeScale = {
-      view: { from: -0.5, to: 3.5 } as Range,
+      days: 4,
+      view: { from: 0, to: 3 } as Range,
       listeners: [] as Array<(range: Range | null) => void>,
       sized: [] as Array<() => void>,
       fits: 0,
-      coordinateToLogical: (x: number) => x / 100 - 0.5,
-      logicalToCoordinate: (logical: number) => logical * 100 + 50,
+      spacing: () =>
+        timeScale.size / (timeScale.view.to - timeScale.view.from + 1),
+      // The bar whose column holds `x`.
+      coordinateToLogical: (x: number) =>
+        Math.ceil(
+          timeScale.view.to - (timeScale.size - x) / timeScale.spacing()
+        ),
+      // A whole bar's middle; the library answers 0 for a fraction.
+      logicalToCoordinate: (logical: number) =>
+        Number.isInteger(logical)
+          ? timeScale.size -
+            (timeScale.view.to - logical + 0.5) * timeScale.spacing()
+          : 0,
       getVisibleLogicalRange: () => timeScale.view,
+      // As the library leaves it: no wider than the bars, at least 2 bars
+      // wide (its widest bar spacing is half the scale), and inside them.
       setVisibleLogicalRange(range: Range) {
-        timeScale.view = { ...range }
+        const last = timeScale.days - 1
+        const width = Math.min(Math.max(range.to - range.from, 1), last)
+        const to = Math.min(last, Math.max(range.to, width))
+        timeScale.view = { from: to - width, to }
         for (const listener of timeScale.listeners) listener(timeScale.view)
       },
       subscribeVisibleLogicalRangeChange(
@@ -67,11 +87,11 @@ const { charts, FakeSeries, fakeTimeScale, fakeScales, navigate, netAxis } =
       unsubscribeSizeChange(listener: () => void) {
         timeScale.sized.splice(timeScale.sized.indexOf(listener), 1)
       },
-      options: () => ({ barSpacing: 100 }),
+      options: () => ({ barSpacing: timeScale.spacing() }),
       applyOptions() {},
       fitContent() {
         timeScale.fits += 1
-        timeScale.setVisibleLogicalRange({ from: -0.5, to: 3.5 })
+        timeScale.setVisibleLogicalRange({ from: 0, to: timeScale.days - 1 })
       },
       size: 400,
       width: () => timeScale.size,
@@ -266,7 +286,8 @@ beforeEach(() => {
   charts.length = 0
   netAxis.width = 0
   Object.assign(fakeTimeScale, {
-    view: { from: -0.5, to: 3.5 },
+    days: 4,
+    view: { from: 0, to: 3 },
     listeners: [],
     sized: [],
     fits: 0,
@@ -811,24 +832,41 @@ describe("BrokerInventoryCanvas", () => {
       const onView = vi.fn<(span: DaySpan) => void>()
       await mount({ onView })
       expect(onView).toHaveBeenLastCalledWith([0, 3])
-      viewTo(2.5, 4.5)
-      expect(shown()).toStrictEqual({ from: 1.5, to: 3.5 })
-      expect(onView).toHaveBeenLastCalledWith([2, 3])
+      viewTo(2, 4)
+      expect(shown()).toStrictEqual({ from: 1, to: 3 })
+      expect(onView).toHaveBeenLastCalledWith([1, 3])
+    })
+
+    test("reports every day whose middle a view with fractional bounds shows, and tags the lines at the last", async () => {
+      const onView = vi.fn<(span: DaySpan) => void>()
+      await mount({ onView })
+      // Day 1's middle sits 18 px in from the left edge, day 3's 18 px in
+      // from the right.
+      viewTo(1.4, 2.6)
+      expect(onView).toHaveBeenLastCalledWith([1, 3])
+      const tags = ofType("line").flatMap((series) =>
+        series.primitives.flatMap((primitive) => {
+          primitive.updateAllViews?.()
+          return (primitive.priceAxisViews?.() ?? []).map((view) => view.text())
+        })
+      )
+      expect(tags).toContain("YP [D] +400")
     })
 
     test("a drag on the time axis pans, up to the Range's edge, and pins and selects nothing", async () => {
       const onPin = vi.fn<(day: number) => void>()
       const onSelect = vi.fn<(span: DaySpan) => void>()
       await mount({ onPin, onSelect })
-      viewTo(0.5, 2.5)
+      // 2 days in view, 200 px a day.
+      viewTo(1, 2)
       fire("pointerdown", 200, TIME_AXIS)
       fire("pointermove", 100, TIME_AXIS)
-      expect(shown()).toStrictEqual({ from: 1.5, to: 3.5 })
-      fire("pointermove", 0, TIME_AXIS)
-      expect(shown()).toStrictEqual({ from: 1.5, to: 3.5 })
-      fire("pointermove", 300, TIME_AXIS)
-      expect(shown()).toStrictEqual({ from: -0.5, to: 1.5 })
-      fire("pointerup", 300, TIME_AXIS)
+      expect(shown()).toStrictEqual({ from: 1.5, to: 2.5 })
+      fire("pointermove", -100, TIME_AXIS)
+      expect(shown()).toStrictEqual({ from: 2, to: 3 })
+      fire("pointermove", 500, TIME_AXIS)
+      expect(shown()).toStrictEqual({ from: 0, to: 1 })
+      fire("pointerup", 500, TIME_AXIS)
       expect(onPin).not.toHaveBeenCalled()
       expect(onSelect).not.toHaveBeenCalled()
     })
@@ -836,7 +874,7 @@ describe("BrokerInventoryCanvas", () => {
     test("a double click on the time axis fits the whole Range", async () => {
       const onView = vi.fn<(span: DaySpan) => void>()
       await mount({ onView })
-      viewTo(0.5, 2.5)
+      viewTo(1, 2)
       act(() => {
         host().dispatchEvent(
           new MouseEvent("dblclick", {
@@ -846,7 +884,7 @@ describe("BrokerInventoryCanvas", () => {
           })
         )
       })
-      expect(shown()).toStrictEqual({ from: -0.5, to: 3.5 })
+      expect(shown()).toStrictEqual({ from: 0, to: 3 })
       expect(onView).toHaveBeenLastCalledWith([0, 3])
     })
 
@@ -858,13 +896,15 @@ describe("BrokerInventoryCanvas", () => {
       touch("pointermove", 1, dayX(2))
       touch("pointerup", 1, dayX(2))
       expect(onSelect).toHaveBeenCalledExactlyOnceWith([0, 2])
-      viewTo(-0.5, 1.5)
+      // 2 days in view, 200 px a day: their middle moving 50 px pans a
+      // quarter day.
+      viewTo(0, 1)
       touch("pointerdown", 1, 100)
       touch("pointerdown", 2, 200)
       touch("pointermove", 1, 0)
-      expect(shown()).toStrictEqual({ from: 0, to: 2 })
+      expect(shown()).toStrictEqual({ from: 0.25, to: 1.25 })
       touch("pointermove", 2, 100)
-      expect(shown()).toStrictEqual({ from: 0.5, to: 2.5 })
+      expect(shown()).toStrictEqual({ from: 0.5, to: 1.5 })
       touch("pointerup", 1, 0)
       touch("pointerup", 2, 100)
       expect(onSelect).toHaveBeenCalledOnce()
@@ -873,37 +913,39 @@ describe("BrokerInventoryCanvas", () => {
 
     test("a second finger pans from where the first has moved to, not where it landed", async () => {
       await mount()
-      viewTo(-0.5, 1.5)
+      viewTo(0, 1)
       touch("pointerdown", 1, 100)
       touch("pointermove", 1, 150)
       touch("pointerdown", 2, 300)
-      // The middle moves from 225 to 175: 50 px, half a day.
+      // The middle moves from 225 to 175: 50 px, a quarter day at 200 px a
+      // day.
       touch("pointermove", 1, 50)
-      expect(shown()).toStrictEqual({ from: 0, to: 2 })
+      expect(shown()).toStrictEqual({ from: 0.25, to: 1.25 })
     })
 
     test("a resize keeps the days in view", async () => {
       await mount()
-      viewTo(0.5, 2.5)
+      viewTo(1, 2)
       fakeTimeScale.size = 200
-      // What the library leaves at the new width.
-      viewTo(0.5, 1.5)
-      expect(shown()).toStrictEqual({ from: 0.5, to: 2.5 })
+      // What the library would leave at the new width, its bar spacing
+      // kept.
+      viewTo(1, 1.5)
+      expect(shown()).toStrictEqual({ from: 1, to: 2 })
     })
 
     test("other lines keep the days in view and refit the net axis alone", async () => {
       await mount()
-      viewTo(0.5, 2.5)
+      viewTo(1, 2)
       for (const scale of fakeScales.values()) scale.autoScale = false
       act(() => rerender({ lines: LINES.slice(0, 1) }))
-      expect(shown()).toStrictEqual({ from: 0.5, to: 2.5 })
+      expect(shown()).toStrictEqual({ from: 1, to: 2 })
       expect(fakeScales.get("left")?.autoScale).toBe(true)
       expect(fakeScales.get("right")?.autoScale).toBe(false)
     })
 
     test("another Range fits the whole of it, both price axes too, even when it holds the same days", async () => {
       await mount()
-      viewTo(0.5, 2.5)
+      viewTo(1, 2)
       for (const scale of fakeScales.values()) scale.autoScale = false
       // 6M after 1Y, on a stock with only these days recorded.
       act(() =>
@@ -911,7 +953,7 @@ describe("BrokerInventoryCanvas", () => {
           range: [WibDate.make("2026-06-01"), WibDate.make("2026-11-13")],
         })
       )
-      expect(shown()).toStrictEqual({ from: -0.5, to: 3.5 })
+      expect(shown()).toStrictEqual({ from: 0, to: 3 })
       expect(fakeScales.get("left")?.autoScale).toBe(true)
       expect(fakeScales.get("right")?.autoScale).toBe(true)
     })
@@ -926,9 +968,9 @@ describe("BrokerInventoryCanvas", () => {
           return width === undefined ? [] : [width]
         })
       const whole = widths().at(-1) ?? 0
-      // Day 0's tags, `YP [D] +100` and `AK [F] −100`, are narrower than
+      // Day 1's tags, `YP [D] +200` and `AK [F] −2K`, are narrower than
       // `AK [F] −2.37K`.
-      viewTo(-0.5, 0.5)
+      viewTo(0, 1)
       expect(widths().at(-1)).toBeLessThan(whole)
     })
   })
