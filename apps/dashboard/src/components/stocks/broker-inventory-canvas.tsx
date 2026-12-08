@@ -480,6 +480,24 @@ interface CanvasProps {
   readonly onSelect: (span: DaySpan) => void
   // The price under the pointer while it is over the net plot, labelled.
   readonly onPrice: (price: string | undefined) => void
+  // The net axis' width in px, whenever the plot beside it resizes.
+  readonly onNetAxis: (width: number) => void
+}
+
+// Reports the net axis' width: the plot's left edge, where the legend
+// starts. The axis widens with its tags, which resizes the time scale.
+function useNetAxis(
+  drawing: Drawing | undefined,
+  onNetAxis: (width: number) => void
+) {
+  useEffect(() => {
+    if (drawing === undefined) return
+    const { chart } = drawing
+    const report = () => onNetAxis(chart.priceScale("left").width())
+    chart.timeScale().subscribeSizeChange(report)
+    report()
+    return () => chart.timeScale().unsubscribeSizeChange(report)
+  }, [drawing, onNetAxis])
 }
 
 export default function BrokerInventoryCanvas(props: CanvasProps) {
@@ -514,6 +532,7 @@ export default function BrokerInventoryCanvas(props: CanvasProps) {
   useLines(drawing, days, props.built, props.lines)
   useBands(drawing, props.built, drag ?? props.selection)
   useMarker(drawing, days, props.marked, props.pinned)
+  useNetAxis(drawing, props.onNetAxis)
 
   return (
     <div

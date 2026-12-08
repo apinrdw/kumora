@@ -41,6 +41,7 @@ const { charts, FakeSeries, fakeTimeScale, navigate } = vi.hoisted(() => {
     getVisibleLogicalRange: () => ({ from: -0.5, to: 3.5 }),
     subscribeVisibleLogicalRangeChange() {},
     subscribeSizeChange() {},
+    unsubscribeSizeChange() {},
     unsubscribeVisibleLogicalRangeChange() {},
     options: () => ({ barSpacing: 100 }),
     applyOptions() {},
@@ -194,6 +195,7 @@ interface Props {
   readonly onPin?: (day: number) => void
   readonly onSelect?: (span: DaySpan) => void
   readonly onPrice?: (price: string | undefined) => void
+  readonly onNetAxis?: (width: number) => void
 }
 
 let container: HTMLDivElement
@@ -232,6 +234,7 @@ const mount = (props: Props = {}) =>
       onPin={props.onPin ?? (() => undefined)}
       onSelect={props.onSelect ?? (() => undefined)}
       onPrice={props.onPrice ?? (() => undefined)}
+      onNetAxis={props.onNetAxis ?? (() => undefined)}
     />
   ))
 
@@ -425,6 +428,12 @@ describe("BrokerInventoryCanvas", () => {
       "AK [F] −2.37K",
       "YP [D] +400",
     ])
+  })
+
+  test("reports the net axis' width, where the legend starts, once drawn", async () => {
+    const widths: Array<number> = []
+    await mount({ onNetAxis: (width) => widths.push(width) })
+    expect(widths.at(-1)).toBe(0)
   })
 
   test("tags the last close in the colour of its move", async () => {

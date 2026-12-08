@@ -1,0 +1,232 @@
+// The Broker inventory chart's legend (spec apinrdw/kumora#938, "Legend"):
+// at the plot's top left, a row per plotted line with its Net, Avg buy, Avg
+// sell and Freq. While a day is hovered or pinned it reads that day: the
+// running net, the day's net, the averages through that day and that day's
+// Freq. Otherwise it reads the drag selection, or the whole Range with none.
+// It lies over the canvas and lets the pointer through, save its links and
+// buttons. Each date opens that recorded day in Market Live Waves.
+import type { StockCode, WibDate } from "@workspace/relay"
+import { IconChevronDown } from "@tabler/icons-react"
+import { Link } from "@tanstack/react-router"
+import { cn } from "@workspace/ui/lib/utils"
+import { Effect } from "effect"
+import { useState, type ReactNode } from "react"
+
+import { Delta } from "@/components/k/delta"
+import { kFocus } from "@/components/k/styles"
+import type { InventoryLine } from "@/components/stocks/broker-inventory-chart"
+import { averageCell, netCell } from "@/components/stocks/broker-summary"
+import { BrokerTag } from "@/components/stocks/broker-tag"
+import type { LegendFigures, Measure } from "@/lib/broker-inventory"
+import { count, dayLabel, plain, price, toneClass } from "@/lib/format"
+
+type LegendRow = LegendFigures["rows"][number]
+
+const interactive = cn("pointer-events-auto", kFocus)
+
+// A day, as a link to its recorded day in Market Live Waves.
+function DayLink({ code, day }: { code: StockCode; day: WibDate }) {
+  const label = Effect.runSync(dayLabel(day))
+  return (
+    <Link
+      to="/market-live"
+      search={{ code, day }}
+      aria-label={`Open ${label} in Market Live Waves`}
+      title="Open in Market Live Waves"
+      className={cn(
+        "decoration-strong font-semibold text-foreground underline underline-offset-[3px]",
+        interactive
+      )}
+    >
+      {label}
+    </Link>
+  )
+}
+
+// What the legend reads: its label, its days, and what else they carry.
+function Heading({
+  code,
+  legend,
+  pinned,
+  onClear,
+}: {
+  code: StockCode
+  legend: LegendFigures
+  pinned: boolean
+  onClear: () => void
+}) {
+  if (legend.kind === "day")
+    return (
+      <>
+        <span className="text-muted-foreground">
+          {pinned ? "Pinned" : "Day"}
+        </span>
+        <DayLink code={code} day={legend.day} />
+        <span className="text-muted-foreground">
+          Close{" "}
+          <span className="num font-semibold text-foreground">
+            {legend.close === undefined
+              ? "–"
+              : Effect.runSync(price(legend.close))}
+          </span>
+        </span>
+        {pinned && <span className="text-muted-foreground">Esc unpins</span>}
+      </>
+    )
+  const selection = legend.kind === "selection"
+  return (
+    <>
+      <span className={selection ? "text-primary" : "text-muted-foreground"}>
+        {selection ? "Selection" : "Range"}
+      </span>
+      <span className="inline-flex flex-wrap items-baseline gap-x-1">
+        <DayLink code={code} day={legend.from} />
+        {legend.to !== legend.from && (
+          <>
+            <span aria-hidden>–</span>
+            <DayLink code={code} day={legend.to} />
+          </>
+        )}
+      </span>
+      <span className="num text-muted-foreground">
+        {Effect.runSync(count(legend.days, "day", "days"))}
+      </span>
+      <span className="text-muted-foreground">
+        price <Delta value={legend.change} empty="–" />
+      </span>
+      {selection && (
+        <button
+          type="button"
+          onClick={onClear}
+          className={cn(
+            "hover:bg-selected rounded-xs px-1 font-medium text-primary",
+            interactive
+          )}
+        >
+          Clear
+        </button>
+      )}
+    </>
+  )
+}
+
+function Cell({ net, measure }: { net: number; measure: Measure }) {
+  return (
+    <td className={Effect.runSync(toneClass(net))}>
+      {Effect.runSync(netCell(net, measure))}
+    </td>
+  )
+}
+
+const tableClass =
+  "num text-[11.5px] leading-[18px] whitespace-nowrap [&_td]:pl-3 [&_td]:text-right [&_th]:text-left [&_th]:font-medium [&_thead_th]:pl-3 [&_thead_th]:text-right [&_thead_th]:text-[10.5px] [&_thead_th]:text-muted-foreground [&_thead_th:first-child]:pl-0 [&_thead_th:first-child]:text-left"
+
+export function BrokerInventoryLegend({
+  code,
+  legend,
+  lines,
+  measure,
+  pinned,
+  onClear,
+}: {
+  code: StockCode
+  legend: LegendFigures
+  // The plotted lines, for each row's colour.
+  lines: ReadonlyArray<InventoryLine>
+  measure: Measure
+  pinned: boolean
+  // Clears the drag selection.
+  onClear: () => void
+}) {
+  // Folded, it keeps only its heading, so a narrow plot shows its lines.
+  const [open, setOpen] = useState(true)
+  const color = new Map(lines.map((line) => [line.key, line.color]))
+  const columns = [
+    "Line",
+    "Net",
+    ...(legend.kind === "day" ? ["Day"] : []),
+    "Avg buy",
+    "Avg sell",
+    "Freq",
+  ]
+  const rows: ReactNode = (legend.rows as ReadonlyArray<LegendRow>).map(
+    (row) => (
+      <tr key={row.key}>
+        <th scope="row" className="font-sans">
+          <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
+            <span
+              aria-hidden
+              style={{ background: color.get(row.key) }}
+              className="h-0.5 w-2.5 rounded-full"
+            />
+            <BrokerTag broker={row.broker} investorType={row.investorType} />
+          </span>
+        </th>
+        <Cell net={row.net} measure={measure} />
+        {"dayNet" in row && <Cell net={row.dayNet} measure={measure} />}
+        <td>{Effect.runSync(averageCell(row.avgBuy))}</td>
+        <td>{Effect.runSync(averageCell(row.avgSell))}</td>
+        <td>{Effect.runSync(plain(row.freq))}</td>
+      </tr>
+    )
+  )
+  return (
+    <section
+      aria-label="Chart legend"
+      className={cn(
+        "bg-canvas/80 pointer-events-none flex max-w-full flex-col gap-1 rounded-sm border px-2 py-1.5 text-[12px] backdrop-blur-[2px]",
+        legend.kind === "selection" || pinned
+          ? "border-primary/40"
+          : "border-border"
+      )}
+    >
+      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-label={
+            open ? "Hide the legend's figures" : "Show the legend's figures"
+          }
+          onClick={() => setOpen(!open)}
+          className={cn(
+            "grid size-4 place-items-center self-center rounded-xs text-muted-foreground hover:text-foreground",
+            interactive
+          )}
+        >
+          <IconChevronDown
+            aria-hidden
+            stroke={1.75}
+            className={cn(
+              "size-3.5 transition-transform",
+              !open && "-rotate-90"
+            )}
+          />
+        </button>
+        <Heading
+          code={code}
+          legend={legend}
+          pinned={pinned}
+          onClear={onClear}
+        />
+      </div>
+      {open && legend.rows.length > 0 && (
+        <table aria-label="Legend figures" className={tableClass}>
+          <thead>
+            <tr>
+              {columns.map((column) => (
+                <th key={column} scope="col">
+                  {column === "Line" ? (
+                    <span className="sr-only">Line</span>
+                  ) : (
+                    column
+                  )}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>{rows}</tbody>
+        </table>
+      )}
+    </section>
+  )
+}

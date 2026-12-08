@@ -53,6 +53,7 @@ const chart = (
     onHover={handlers.onHover ?? (() => undefined)}
     onPin={handlers.onPin ?? (() => undefined)}
     onSelect={handlers.onSelect ?? (() => undefined)}
+    legend={null}
     code={StockCode.make("BBCA")}
     days={days}
     built={built}
@@ -190,6 +191,7 @@ describe("BrokerInventoryChart's text copy", () => {
         onHover={() => undefined}
         onPin={() => undefined}
         onSelect={() => undefined}
+        legend={null}
       />
     ))
     expect(texts(textCopy(host), "p")).toContain("Pinned day: Nov 13")
