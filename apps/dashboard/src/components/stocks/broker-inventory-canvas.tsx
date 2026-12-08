@@ -193,12 +193,12 @@ const draw = (element: HTMLElement): Drawing => {
       },
     },
     localization: { locale: "en-US", timeFormatter: dayLabel },
-    // Decision: a drag on the plot selects days, never pans; the wheel zooms
-    // (apps/dashboard/docs/adr/0174-the-broker-inventory-chart-is-drawn-with-lightweight-charts.md)
     // The wheel zooms in time and a horizontal wheel pans. A pressed drag
     // and a finger's are the pointer's; a vertical swipe scrolls the page.
     // A drag on the time axis pans, and a double click on it fits the
     // Range: both are the pointer's too.
+    // Decision: a drag on the plot selects days, never pans; the wheel zooms
+    // (apps/dashboard/docs/adr/0174-the-broker-inventory-chart-is-drawn-with-lightweight-charts.md)
     handleScroll: {
       mouseWheel: true,
       pressedMouseMove: false,

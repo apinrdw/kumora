@@ -101,7 +101,8 @@ export function useDayPointer({
     return true
   }
 
-  // A press on the time axis pans it as the pointer moves.
+  // Decision: a drag on the time axis pans; on the plot it selects days
+  // (apps/dashboard/docs/adr/0174-the-broker-inventory-chart-is-drawn-with-lightweight-charts.md)
   const panTo = (event: PointerEvent<HTMLElement>) => {
     const current = press.current
     if (current?.kind !== "pan") return
