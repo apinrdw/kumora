@@ -23,6 +23,7 @@ import type {
   LineKey,
   Measure,
 } from "@/lib/broker-inventory"
+import { viewInRange } from "@/lib/days-in-view"
 import type { CandleColumns } from "@/server/broker-totals/inventory"
 
 // Decision: Lightweight Charts runs only in the browser, in its own chunk
@@ -40,18 +41,6 @@ export interface InventoryLine extends Line {
 // An Avg line on the price axis, in its line's colour (a CSS colour or
 // variable).
 export type ShownAvgLine = AvgLine & { readonly color: string }
-
-// The days in view, or the whole Range of `days` days while the canvas has
-// told none, or told days the Range no longer holds.
-const inRange = (
-  view: DaySpan | undefined,
-  days: number
-): DaySpan | undefined =>
-  days === 0
-    ? undefined
-    : view === undefined || view[1] >= days
-      ? [0, days - 1]
-      : view
 
 export function BrokerInventoryChart({
   code,
@@ -153,7 +142,7 @@ export function BrokerInventoryChart({
         marked={marked}
         pinned={pinned}
         selection={selection}
-        inView={inRange(view, days.length)}
+        inView={viewInRange(view, days.length)}
         pointerPrice={price}
         avgLines={avgLines}
       />

@@ -46,3 +46,17 @@ export const daysInView = (view: View, days: number) =>
 /** Whether `view` shows every day of a Range of `days` days. */
 export const showsAll = (view: View, days: number) =>
   Effect.sync(() => view.from <= -0.5 + HAIR && view.to >= days - 0.5 - HAIR)
+
+/**
+ * The days in view, or the whole Range of `days` days while the chart has
+ * told none, or told days the Range no longer holds.
+ */
+export const viewInRange = (
+  view: DaySpan | undefined,
+  days: number
+): DaySpan | undefined =>
+  days === 0
+    ? undefined
+    : view === undefined || view[1] >= days
+      ? [0, days - 1]
+      : view
