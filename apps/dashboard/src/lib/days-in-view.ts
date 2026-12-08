@@ -4,6 +4,8 @@
 // leaves the Range's first and last day.
 import { Effect } from "effect"
 
+import type { DaySpan } from "@/lib/broker-inventory"
+
 // A span of the time axis, in days.
 export interface View {
   readonly from: number
@@ -30,7 +32,7 @@ export const clampView = (view: View, days: number) =>
  * `days` days; a view narrower than a day names the day it sits in.
  */
 export const daysInView = (view: View, days: number) =>
-  Effect.sync((): readonly [first: number, last: number] => {
+  Effect.sync((): DaySpan => {
     const hold = (day: number) => Math.max(0, Math.min(days - 1, day))
     const [first, last] = [
       hold(Math.ceil(view.from)),

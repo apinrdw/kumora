@@ -4,9 +4,10 @@
 // days. A drag on the time axis pans it, a double click on it fits the
 // whole Range, and on touch two fingers pan by their middle (#941). It reads
 // the chart through `DayGeometry`, so it holds whatever draws the chart.
+import { Effect } from "effect"
 import { type MouseEvent, type PointerEvent, useRef, useState } from "react"
 
-import type { DaySpan } from "@/components/stocks/broker-inventory-chart"
+import type { DaySpan } from "@/lib/broker-inventory"
 
 // A press that moves further than this many px is a drag, not a click.
 const DRAG = 4
@@ -41,9 +42,13 @@ type Press =
 
 // The middle of the fingers down, by x.
 const middle = (fingers: ReadonlyMap<number, number>) =>
-  [...fingers.values()].reduce((sum, x) => sum + x, 0) / fingers.size
+  Effect.sync(
+    () => [...fingers.values()].reduce((sum, x) => sum + x, 0) / fingers.size
+  )
 
-const ordered = (a: number, b: number): DaySpan => (a <= b ? [a, b] : [b, a])
+// The days from `a` to `b`, first to last.
+const ordered = (a: number, b: number) =>
+  Effect.succeed<DaySpan>(a <= b ? [a, b] : [b, a])
 
 export function useDayPointer({
   geometry,
@@ -80,7 +85,7 @@ export function useDayPointer({
     if (!current.drag) return
     // A drag that wanders over the panels selects no text.
     document.getSelection()?.removeAllRanges()
-    setDrag(ordered(current.day, day))
+    setDrag(Effect.runSync(ordered(current.day, day)))
   }
 
   const dragging = () => press.current?.kind === "days" && press.current.drag
@@ -95,9 +100,9 @@ export function useDayPointer({
     if (all.size < 2 || !all.has(event.pointerId)) return false
     press.current = undefined
     setDrag(undefined)
-    const before = middle(all)
+    const before = Effect.runSync(middle(all))
     all.set(event.pointerId, event.clientX)
-    geometry()?.panBy(middle(all) - before)
+    geometry()?.panBy(Effect.runSync(middle(all)) - before)
     return true
   }
 
@@ -150,7 +155,7 @@ export function useDayPointer({
       const day = at?.dayAt(event.clientX) ?? current.day
       if (current.drag) {
         setDrag(undefined)
-        onSelect(ordered(current.day, day))
+        onSelect(Effect.runSync(ordered(current.day, day)))
         return
       }
       const candle = at?.candleAt(event.clientX, event.clientY)

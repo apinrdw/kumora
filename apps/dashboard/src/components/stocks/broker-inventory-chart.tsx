@@ -16,7 +16,13 @@ import { ClientOnly } from "@tanstack/react-router"
 import { Suspense, lazy, useState, type ReactNode } from "react"
 
 import { BrokerInventoryChartText } from "@/components/stocks/broker-inventory-chart-text"
-import type { AvgLine, Line, LineKey, Measure } from "@/lib/broker-inventory"
+import type {
+  AvgLine,
+  DaySpan,
+  Line,
+  LineKey,
+  Measure,
+} from "@/lib/broker-inventory"
 import type { CandleColumns } from "@/server/broker-totals/inventory"
 
 // Decision: Lightweight Charts runs only in the browser, in its own chunk
@@ -34,9 +40,6 @@ export interface InventoryLine extends Line {
 // An Avg line on the price axis, in its line's colour (a CSS colour or
 // variable).
 export type ShownAvgLine = AvgLine & { readonly color: string }
-
-// A span of axis days, first and last.
-export type DaySpan = readonly [first: number, last: number]
 
 // The days in view, or the whole Range of `days` days while the canvas has
 // told none, or told days the Range no longer holds.

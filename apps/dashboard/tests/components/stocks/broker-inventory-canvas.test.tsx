@@ -7,11 +7,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 
 import { mountAt } from "../../support/render-at"
 import BrokerInventoryCanvas from "@/components/stocks/broker-inventory-canvas"
-import type {
-  DaySpan,
-  ShownAvgLine,
-} from "@/components/stocks/broker-inventory-chart"
-import { BrokerPair, type LineKey } from "@/lib/broker-inventory"
+import type { ShownAvgLine } from "@/components/stocks/broker-inventory-chart"
+import { BrokerPair, type DaySpan, type LineKey } from "@/lib/broker-inventory"
 import type { CandleColumns } from "@/server/broker-totals/inventory"
 
 // React's `act` warns outside a test environment that declares itself.

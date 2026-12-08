@@ -119,6 +119,18 @@ export interface Line {
   readonly investorType: InvestorType | undefined
 }
 
+/** AK [F], or AK for a broker code alone. */
+export const lineName = ({
+  broker,
+  investorType,
+}: Pick<Line, "broker" | "investorType">) =>
+  Effect.succeed(
+    investorType === undefined ? broker : `${broker} [${investorType}]`
+  )
+
+// A span of axis days, first and last, as indexes into a read's days.
+export type DaySpan = readonly [first: number, last: number]
+
 const pairOf = (broker: BrokerCode, investorType: InvestorType) =>
   Effect.succeed(BrokerPair.make(`${broker}.${investorType}`))
 
@@ -781,7 +793,7 @@ export const legendFigures = Effect.fnUntraced(function* (
   toDate: ReadonlyMap<LineKey, ToDate>,
   focus: {
     readonly marked: number | undefined
-    readonly selection: readonly [first: number, last: number] | undefined
+    readonly selection: DaySpan | undefined
   }
 ) {
   if (focus.marked !== undefined)
@@ -828,7 +840,7 @@ export interface AvgLine {
 export const avgLines = Effect.fnUntraced(function* (
   read: BrokerInventoryRead,
   toDate: ReadonlyMap<LineKey, ToDate>,
-  selection: readonly [first: number, last: number] | undefined
+  selection: DaySpan | undefined
 ) {
   const { rows } = yield* legendFigures(read, toDate, {
     marked: undefined,
@@ -836,7 +848,7 @@ export const avgLines = Effect.fnUntraced(function* (
   })
   const drawn: Array<AvgLine> = []
   for (const { key, broker, investorType, avgBuy, avgSell } of rows) {
-    const type = investorType === undefined ? "" : ` [${investorType}]`
+    const name = yield* lineName({ broker, investorType })
     for (const [side, price] of [
       ["buy", avgBuy],
       ["sell", avgSell],
@@ -846,7 +858,7 @@ export const avgLines = Effect.fnUntraced(function* (
           key,
           side,
           price,
-          label: `${broker}${type} avg ${side} ${yield* plain(price)}`,
+          label: `${name} avg ${side} ${yield* plain(price)}`,
         })
   }
   return drawn
@@ -856,7 +868,7 @@ export const avgLines = Effect.fnUntraced(function* (
 export const gapRuns = Effect.fnUntraced(function* (
   built: ReadonlyArray<boolean>
 ) {
-  const runs: Array<readonly [number, number]> = []
+  const runs: Array<DaySpan> = []
   built.forEach((isBuilt, day) => {
     if (isBuilt) return
     const last = runs.at(-1)

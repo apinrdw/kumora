@@ -29,7 +29,6 @@ import {
 import { type RefObject, useEffect, useRef, useState } from "react"
 
 import type {
-  DaySpan,
   InventoryLine,
   ShownAvgLine,
 } from "@/components/stocks/broker-inventory-chart"
@@ -44,10 +43,15 @@ import {
   useDayPointer,
 } from "@/components/stocks/inventory-pointer"
 import { idxPriceAxis } from "@/components/market-live/price-axis"
-import { gapRuns, lastClose, type LineKey } from "@/lib/broker-inventory"
+import {
+  type DaySpan,
+  gapRuns,
+  lastClose,
+  type LineKey,
+} from "@/lib/broker-inventory"
 import { type View, clampView, daysInView, showsAll } from "@/lib/days-in-view"
-import { compact, shortDay, sign } from "@/lib/format"
-import { lineTag } from "@/lib/line-tags"
+import { shortDay } from "@/lib/format"
+import { lineTag, signedNet } from "@/lib/line-tags"
 import { priceLabel } from "@/lib/price-axis"
 import type { CandleColumns } from "@/server/broker-totals/inventory"
 
@@ -60,7 +64,7 @@ const BODY_SLOP = 2
 
 // The theme tokens the chart draws with, read once: the canvas takes
 // colours, not CSS variables.
-const palette = () => {
+const readPalette = Effect.sync(() => {
   const css = getComputedStyle(document.documentElement)
   const token = (name: string) => css.getPropertyValue(name).trim()
   return {
@@ -76,36 +80,40 @@ const palette = () => {
     canvas: token("--bg-canvas"),
     elevated: token("--bg-elevated"),
   }
-}
-type Palette = ReturnType<typeof palette>
+})
+type Palette = Effect.Success<typeof readPalette>
 
 // A line's colour is a CSS variable, `var(--investor-sc)`: its value.
-const resolve = ({ token }: Palette, color: string) => {
-  const name = /^var\((--[\w-]+)\)$/.exec(color.trim())?.[1]
-  return name === undefined ? color : token(name) || color
-}
+const resolveColor = ({ token }: Palette, color: string) =>
+  Effect.sync(() => {
+    const name = /^var\((--[\w-]+)\)$/.exec(color.trim())?.[1]
+    return name === undefined ? color : token(name) || color
+  })
 
-// A #rrggbb token at `alpha` (0–1).
-const alpha = (color: string, share: number) =>
-  `${color}${Math.round(share * 255)
-    .toString(16)
-    .padStart(2, "0")}`
+// A #rrggbb token at `share` opacity (0–1).
+const withAlpha = (color: string, share: number) =>
+  Effect.succeed(
+    `${color}${Math.round(share * 255)
+      .toString(16)
+      .padStart(2, "0")}`
+  )
 
 // A day on the time axis: Lightweight Charts takes `YYYY-MM-DD` as a business
 // day, and hands it back as one.
 const dayOf = (time: Time) =>
-  typeof time === "string"
-    ? time
-    : typeof time === "number"
-      ? new Date(time * 1000).toISOString().slice(0, 10)
-      : `${time.year}-${String(time.month).padStart(2, "0")}-${String(time.day).padStart(2, "0")}`
+  Effect.sync(() =>
+    typeof time === "string"
+      ? time
+      : typeof time === "number"
+        ? new Date(time * 1000).toISOString().slice(0, 10)
+        : `${time.year}-${String(time.month).padStart(2, "0")}-${String(time.day).padStart(2, "0")}`
+  )
 
 const dayLabel = (time: Time) =>
-  Effect.runSync(shortDay(dayOf(time) as WibDate))
+  Effect.runSync(Effect.flatMap(dayOf(time), (day) => shortDay(day as WibDate)))
 
-/** −1.2 K, +350 */
-const netLabel = (net: number) =>
-  Effect.runSync(Effect.map(sign(net), (s) => s + Effect.runSync(compact(net))))
+/** −1.2K, +350 */
+const netLabel = (net: number) => Effect.runSync(signedNet(net))
 
 // A tag's padding and the axis' tick and border beside its text, in px.
 const TAG_PADDING = 22
@@ -115,12 +123,13 @@ const AXIS_FONT =
 
 // `text`'s width in the axis' type.
 let measure: CanvasRenderingContext2D | null | undefined
-const textWidth = (text: string) => {
-  measure ??= document.createElement("canvas").getContext("2d")
-  if (measure === null) return text.length * 7
-  measure.font = AXIS_FONT
-  return measure.measureText(text).width
-}
+const textWidth = (text: string) =>
+  Effect.sync(() => {
+    measure ??= document.createElement("canvas").getContext("2d")
+    if (measure === null) return text.length * 7
+    measure.font = AXIS_FONT
+    return measure.measureText(text).width
+  })
 
 // A flat price range opens to 1% either side of its middle, so the axis
 // never repeats a label; the library's margins pad any other.
@@ -154,8 +163,8 @@ interface Drawing {
   readonly removed: () => boolean
 }
 
-const draw = (element: HTMLElement): Drawing => {
-  const colors = palette()
+const draw = Effect.fnUntraced(function* (element: HTMLElement) {
+  const colors = yield* readPalette
   const chart = createChart(element, {
     autoSize: true,
     layout: {
@@ -243,11 +252,11 @@ const draw = (element: HTMLElement): Drawing => {
   plot?.setStretchFactor(1 - VOLUME)
   strip?.setStretchFactor(VOLUME)
   const bandColors = {
-    gap: alpha(colors.warning, 0.15),
-    gapEdge: alpha(colors.warning, 0.5),
+    gap: yield* withAlpha(colors.warning, 0.15),
+    gapEdge: yield* withAlpha(colors.warning, 0.5),
     gapText: colors.warning,
-    selection: alpha(colors.primary, 0.1),
-    selectionEdge: alpha(colors.primary, 0.4),
+    selection: yield* withAlpha(colors.primary, 0.1),
+    selectionEdge: yield* withAlpha(colors.primary, 0.4),
   }
   const markerColors = {
     pinned: colors.primary,
@@ -256,20 +265,21 @@ const draw = (element: HTMLElement): Drawing => {
     tagText: colors.text,
   }
   // One of each per pane: the plot's labels its gaps and tags its date.
-  const bands = [true, false].map((labelled) =>
-    Effect.runSync(makeDayBands(bandColors, labelled))
+  const bands = yield* Effect.forEach([true, false], (labelled) =>
+    makeDayBands(bandColors, labelled)
   )
-  const markers = [true, false].map((tagged) =>
-    Effect.runSync(makeDayMarker(markerColors, tagged))
+  const markers = yield* Effect.forEach([true, false], (tagged) =>
+    makeDayMarker(markerColors, tagged)
   )
   for (const [pane, series] of [candles, volume].entries())
     for (const primitive of [bands[pane], markers[pane]])
       if (primitive !== undefined) series.attachPrimitive(primitive)
   // The price axis labels IDX ticks and draws the grid at them, as Market
   // Live's do.
-  const priceAxis = Effect.runSync(
-    idxPriceAxis(candles, { text: colors.muted, grid: colors.grid })
-  )
+  const priceAxis = yield* idxPriceAxis(candles, {
+    text: colors.muted,
+    grid: colors.grid,
+  })
   let removed = false
   return {
     chart,
@@ -284,8 +294,8 @@ const draw = (element: HTMLElement): Drawing => {
       chart.remove()
     },
     removed: () => removed,
-  }
-}
+  } satisfies Drawing
+})
 
 // The candles and volume, a whitespace point on each gap day.
 function useCandles(
@@ -296,6 +306,9 @@ function useCandles(
   useEffect(() => {
     if (drawing === undefined) return
     const { up, down } = drawing.palette
+    const [upVolume, downVolume] = Effect.runSync(
+      Effect.all([withAlpha(up, 0.55), withAlpha(down, 0.55)])
+    )
     const at = new Map(candles.day.map((day, k) => [day, k]))
     const rising = (k: number) =>
       (candles.close[k] ?? 0) >= (candles.open[k] ?? 0)
@@ -321,7 +334,7 @@ function useCandles(
           : {
               time,
               value: candles.volume[k] ?? 0,
-              color: alpha(rising(k) ? up : down, 0.55),
+              color: rising(k) ? upVolume : downVolume,
             }
       })
     )
@@ -399,7 +412,9 @@ function useLines(
       const widest = Math.max(
         0,
         ...lines.map((line) =>
-          textWidth(Effect.runSync(lineTag(line, line.values[last] ?? 0)))
+          Effect.runSync(
+            Effect.flatMap(lineTag(line, line.values[last] ?? 0), textWidth)
+          )
         )
       )
       const next = Math.ceil(widest) + TAG_PADDING
@@ -413,7 +428,7 @@ function useLines(
     timeScale.subscribeVisibleLogicalRangeChange(fitAxis)
     const added: Array<ISeriesApi<SeriesType, Time>> = []
     const tagged = lines.map((line) => {
-      const color = resolve(colors, line.color)
+      const color = Effect.runSync(resolveColor(colors, line.color))
       const series = chart.addSeries(LineSeries, {
         color,
         lineWidth: 2,
@@ -447,7 +462,7 @@ function useLines(
     const [first] = added
     first?.createPriceLine({
       price: 0,
-      color: alpha(colors.muted, 0.6),
+      color: Effect.runSync(withAlpha(colors.muted, 0.6)),
       lineStyle: LineStyle.Solid,
       lineWidth: 1,
       axisLabelVisible: false,
@@ -478,7 +493,7 @@ function useAvgLines(
     const drawn = avgLines.map(({ price, label, color }) =>
       drawing.candles.createPriceLine({
         price,
-        color: resolve(drawing.palette, color),
+        color: Effect.runSync(resolveColor(drawing.palette, color)),
         lineStyle: LineStyle.Dashed,
         lineWidth: 1,
         axisLabelVisible: true,
@@ -526,8 +541,8 @@ function useTagFocus(
 }
 
 // Whether two views differ by more than rounding.
-const moved = (a: View, b: View) =>
-  Math.abs(a.from - b.from) + Math.abs(a.to - b.to) > 1e-6
+const viewsDiffer = (a: View, b: View) =>
+  Effect.succeed(Math.abs(a.from - b.from) + Math.abs(a.to - b.to) > 1e-6)
 
 // The days in view: the whole Range for another Range or stock, both price
 // axes fitted again; through anything else, a resize too, the days kept.
@@ -576,7 +591,7 @@ function useView(
         return
       }
       const view = Effect.runSync(clampView(range, days))
-      if (moved(view, range)) {
+      if (Effect.runSync(viewsDiffer(view, range))) {
         timeScale.setVisibleLogicalRange(view)
         return
       }
@@ -604,80 +619,81 @@ const geometryOf = (
   element: HTMLElement,
   days: number,
   candles: CandleColumns
-): DayGeometry => {
-  const timeScale = chart.timeScale()
-  // The pointer's x on the time scale, right of the net axis.
-  const scaleX = (clientX: number) =>
-    clientX -
-    element.getBoundingClientRect().left -
-    chart.priceScale("left").width()
-  const dayAt = (clientX: number) => {
-    const logical = timeScale.coordinateToLogical(scaleX(clientX))
-    if (logical === null) return undefined
-    return Math.min(days - 1, Math.max(0, Math.round(logical)))
-  }
-  // The pointer's y in the plot's pane, while it is over it.
-  const plotY = (clientY: number) => {
-    const height = chart.panes()[0]?.getHeight() ?? 0
-    const y = clientY - element.getBoundingClientRect().top
-    return y >= 0 && y <= height ? y : undefined
-  }
-  // Whether (`x`, `y`) is on candle `k`'s body, on `day`.
-  const onBody = (k: number, day: number, x: number, y: number) => {
-    const centre = timeScale.logicalToCoordinate(day as Logical) ?? Number.NaN
-    const half = Math.max(BODY_SLOP, timeScale.options().barSpacing * BODY)
-    const ends = [candles.open[k] ?? 0, candles.close[k] ?? 0].map(
-      (at) => series.priceToCoordinate(at) ?? Number.NaN
-    )
-    return (
-      Math.abs(x - centre) <= half &&
-      y >= Math.min(...ends) - BODY_SLOP &&
-      y <= Math.max(...ends) + BODY_SLOP
-    )
-  }
-  return {
-    dayAt,
-    areaAt: (clientX, clientY) => {
-      const box = element.getBoundingClientRect()
-      const x = clientX - box.left
-      const left = chart.priceScale("left").width()
-      if (x < left || x > left + timeScale.width()) return "price"
-      const panes = chart
-        .panes()
-        .reduce((sum, pane) => sum + pane.getHeight(), 0)
-      return clientY - box.top > panes ? "time" : "plot"
-    },
-    panBy: (dx) => {
-      const range = timeScale.getVisibleLogicalRange()
-      if (range === null) return
-      const shift = -dx / timeScale.options().barSpacing
-      timeScale.setVisibleLogicalRange(
-        Effect.runSync(
-          clampView({ from: range.from + shift, to: range.to + shift }, days)
-        )
+) =>
+  Effect.sync((): DayGeometry => {
+    const timeScale = chart.timeScale()
+    // The pointer's x on the time scale, right of the net axis.
+    const scaleX = (clientX: number) =>
+      clientX -
+      element.getBoundingClientRect().left -
+      chart.priceScale("left").width()
+    const dayAt = (clientX: number) => {
+      const logical = timeScale.coordinateToLogical(scaleX(clientX))
+      if (logical === null) return undefined
+      return Math.min(days - 1, Math.max(0, Math.round(logical)))
+    }
+    // The pointer's y in the plot's pane, while it is over it.
+    const plotY = (clientY: number) => {
+      const height = chart.panes()[0]?.getHeight() ?? 0
+      const y = clientY - element.getBoundingClientRect().top
+      return y >= 0 && y <= height ? y : undefined
+    }
+    // Whether (`x`, `y`) is on candle `k`'s body, on `day`.
+    const onBody = (k: number, day: number, x: number, y: number) => {
+      const centre = timeScale.logicalToCoordinate(day as Logical) ?? Number.NaN
+      const half = Math.max(BODY_SLOP, timeScale.options().barSpacing * BODY)
+      const ends = [candles.open[k] ?? 0, candles.close[k] ?? 0].map(
+        (at) => series.priceToCoordinate(at) ?? Number.NaN
       )
-    },
-    fit: () => timeScale.fitContent(),
-    priceAt: (clientY) => {
-      const y = plotY(clientY)
-      const at = y === undefined ? null : series.coordinateToPrice(y)
-      return at === null || candles.day.length === 0
-        ? undefined
-        : Effect.runSync(priceLabel(at))
-    },
-    candleAt: (clientX, clientY) => {
-      const day = dayAt(clientX)
-      const y = plotY(clientY)
-      const k = day === undefined ? -1 : candles.day.indexOf(day)
-      return day !== undefined &&
-        y !== undefined &&
-        k >= 0 &&
-        onBody(k, day, scaleX(clientX), y)
-        ? day
-        : undefined
-    },
-  }
-}
+      return (
+        Math.abs(x - centre) <= half &&
+        y >= Math.min(...ends) - BODY_SLOP &&
+        y <= Math.max(...ends) + BODY_SLOP
+      )
+    }
+    return {
+      dayAt,
+      areaAt: (clientX, clientY) => {
+        const box = element.getBoundingClientRect()
+        const x = clientX - box.left
+        const left = chart.priceScale("left").width()
+        if (x < left || x > left + timeScale.width()) return "price"
+        const panes = chart
+          .panes()
+          .reduce((sum, pane) => sum + pane.getHeight(), 0)
+        return clientY - box.top > panes ? "time" : "plot"
+      },
+      panBy: (dx) => {
+        const range = timeScale.getVisibleLogicalRange()
+        if (range === null) return
+        const shift = -dx / timeScale.options().barSpacing
+        timeScale.setVisibleLogicalRange(
+          Effect.runSync(
+            clampView({ from: range.from + shift, to: range.to + shift }, days)
+          )
+        )
+      },
+      fit: () => timeScale.fitContent(),
+      priceAt: (clientY) => {
+        const y = plotY(clientY)
+        const at = y === undefined ? null : series.coordinateToPrice(y)
+        return at === null || candles.day.length === 0
+          ? undefined
+          : Effect.runSync(priceLabel(at))
+      },
+      candleAt: (clientX, clientY) => {
+        const day = dayAt(clientX)
+        const y = plotY(clientY)
+        const k = day === undefined ? -1 : candles.day.indexOf(day)
+        return day !== undefined &&
+          y !== undefined &&
+          k >= 0 &&
+          onBody(k, day, scaleX(clientX), y)
+          ? day
+          : undefined
+      },
+    }
+  })
 
 interface CanvasProps {
   readonly code: StockCode
@@ -731,7 +747,9 @@ export default function BrokerInventoryCanvas(props: CanvasProps) {
     geometry: () =>
       drawing === undefined || host.current === null
         ? undefined
-        : geometryOf(drawing, host.current, days.length, candles),
+        : Effect.runSync(
+            geometryOf(drawing, host.current, days.length, candles)
+          ),
     onHover: props.onHover,
     onPin: props.onPin,
     onSelect: props.onSelect,
@@ -746,7 +764,7 @@ export default function BrokerInventoryCanvas(props: CanvasProps) {
   useEffect(() => {
     const element = host.current
     if (element === null) return
-    const made = draw(element)
+    const made = Effect.runSync(draw(element))
     setDrawing(made)
     return made.remove
   }, [])

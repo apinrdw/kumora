@@ -3,11 +3,8 @@ import { BrokerCode, StockCode, WibDate } from "@workspace/relay"
 import { describe, expect, test, vi } from "vitest"
 
 import { renderAt } from "../../support/render-at"
-import {
-  BrokerInventoryChart,
-  type DaySpan,
-} from "@/components/stocks/broker-inventory-chart"
-import { BrokerPair } from "@/lib/broker-inventory"
+import { BrokerInventoryChart } from "@/components/stocks/broker-inventory-chart"
+import { BrokerPair, type DaySpan } from "@/lib/broker-inventory"
 import type { CandleColumns } from "@/server/broker-totals/inventory"
 
 // The server render must never load Lightweight Charts (ADR 0025).

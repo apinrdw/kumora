@@ -16,7 +16,7 @@ import type {
 
 import { Effect } from "effect"
 
-import type { DaySpan } from "@/components/stocks/broker-inventory-chart"
+import type { DaySpan } from "@/lib/broker-inventory"
 import { pushApart } from "@/lib/line-tags"
 
 // A tag on the net axis is this many px tall: 11 px type and its padding.
@@ -60,22 +60,20 @@ abstract class Drawn implements ISeriesPrimitive<Time> {
   protected edges(span: DaySpan) {
     const timeScale = this.attachedTo?.chart.timeScale()
     if (timeScale === undefined) return undefined
-    return columnEdges(timeScale, span)
+    return Effect.runSync(columnEdges(timeScale, span))
   }
 }
 
-const columnEdges = (
-  timeScale: ITimeScaleApi<Time>,
-  [first, last]: DaySpan
-) => {
-  // Whole days only: Lightweight Charts 5.2.1's logicalToCoordinate
-  // answers 0 for a fractional position.
-  const left = timeScale.logicalToCoordinate(first as Logical)
-  const right = timeScale.logicalToCoordinate(last as Logical)
-  if (left === null || right === null) return undefined
-  const half = timeScale.options().barSpacing / 2
-  return { left: left - half, right: right + half }
-}
+const columnEdges = (timeScale: ITimeScaleApi<Time>, [first, last]: DaySpan) =>
+  Effect.sync(() => {
+    // Whole days only: Lightweight Charts 5.2.1's logicalToCoordinate
+    // answers 0 for a fractional position.
+    const left = timeScale.logicalToCoordinate(first as Logical)
+    const right = timeScale.logicalToCoordinate(last as Logical)
+    if (left === null || right === null) return undefined
+    const half = timeScale.options().barSpacing / 2
+    return { left: left - half, right: right + half }
+  })
 
 interface BandColors {
   readonly gap: string

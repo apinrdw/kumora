@@ -4,17 +4,20 @@
 // are pushed apart.
 import { Effect } from "effect"
 
-import type { Line } from "@/lib/broker-inventory"
+import { type Line, lineName } from "@/lib/broker-inventory"
 import { compact, sign } from "@/lib/format"
 
-/** AK [F] +2.37K, YP −350: a net keeps its sign (ADR 0168). */
+/** +2.37K, −350: a net keeps its sign, as balances do. */
+export const signedNet = Effect.fnUntraced(function* (net: number) {
+  return `${yield* sign(net)}${(yield* compact(net)).replace(" ", "")}`
+})
+
+/** AK [F] +2.37K, YP −350 */
 export const lineTag = Effect.fnUntraced(function* (
-  { broker, investorType }: Pick<Line, "broker" | "investorType">,
+  line: Pick<Line, "broker" | "investorType">,
   net: number
 ) {
-  const type = investorType === undefined ? "" : ` [${investorType}]`
-  const figure = (yield* compact(net)).replace(" ", "")
-  return `${broker}${type} ${yield* sign(net)}${figure}`
+  return `${yield* lineName(line)} ${yield* signedNet(net)}`
 })
 
 // A run of tags a gap apart, from `start`, holding these tags' indexes.

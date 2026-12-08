@@ -15,7 +15,6 @@ import { KInput } from "@/components/k/input"
 import { kCard, kFocus } from "@/components/k/styles"
 import {
   BrokerInventoryChart,
-  type DaySpan,
   type InventoryLine,
   type ShownAvgLine,
 } from "@/components/stocks/broker-inventory-chart"
@@ -31,6 +30,7 @@ import {
   brokerSummary,
   type Chip,
   type ChipGroup,
+  type DaySpan,
   type Investor,
   type InventoryWindow,
   type Lens,

@@ -13,17 +13,17 @@ import { Fragment } from "react"
 
 import { netCell } from "@/components/stocks/broker-summary"
 import {
+  type DaySpan,
   gapRuns,
   lastClose,
   type Line,
+  lineName,
   type Measure,
 } from "@/lib/broker-inventory"
 import { count, price, shortDay } from "@/lib/format"
 import type { CandleColumns } from "@/server/broker-totals/inventory"
 
-// A span of axis days, first and last, and a plotted line's running net per
-// axis day, as the chart takes them.
-type DaySpan = readonly [first: number, last: number]
+// A plotted line's running net per axis day, as the chart takes them.
 type PlottedLine = Line & { readonly values: ReadonlyArray<number> }
 
 function Day({ date }: { date: WibDate | undefined }) {
@@ -50,7 +50,7 @@ function Days({
 
 /** O 9,150 H 9,400 L 9,100 C 9,350 */
 const ohlc = (candles: CandleColumns, k: number) =>
-  Effect.runSync(
+  Effect.map(
     Effect.all(
       (["open", "high", "low", "close"] as const).map((side) =>
         Effect.map(
@@ -58,8 +58,9 @@ const ohlc = (candles: CandleColumns, k: number) =>
           (text) => `${side[0]?.toUpperCase()} ${text}`
         )
       )
-    )
-  ).join(" ")
+    ),
+    (sides) => sides.join(" ")
+  )
 
 // Each built day's candle, a link to that recorded day in Market Live Waves,
 // with its open, high, low and close.
@@ -86,7 +87,7 @@ function Candles({
             >
               {Effect.runSync(shortDay(day))}
             </Link>{" "}
-            {ohlc(candles, k)}
+            {Effect.runSync(ohlc(candles, k))}
           </li>
         )
       })}
@@ -172,11 +173,10 @@ export function BrokerInventoryChartText({
       className="sr-only"
     >
       <ul aria-label="Plotted lines">
-        {lines.map(({ key, broker, investorType, values }) => (
-          <li key={key}>
-            {broker}
-            {investorType === undefined ? "" : ` [${investorType}]`}{" "}
-            {Effect.runSync(netCell(values.at(-1) ?? 0, measure))}
+        {lines.map((line) => (
+          <li key={line.key}>
+            {Effect.runSync(lineName(line))}{" "}
+            {Effect.runSync(netCell(line.values.at(-1) ?? 0, measure))}
           </li>
         ))}
       </ul>
