@@ -105,6 +105,7 @@ export function BrokerInventoryChartText({
   pinned,
   selection,
   pointerPrice,
+  avgLines,
 }: {
   code: StockCode
   days: ReadonlyArray<WibDate>
@@ -117,6 +118,8 @@ export function BrokerInventoryChartText({
   selection: DaySpan | undefined
   // The price under the pointer, while it is over the net plot.
   pointerPrice: string | undefined
+  // The Avg lines shown on the price axis, by their tags.
+  avgLines: ReadonlyArray<{ readonly label: string }>
 }) {
   const gaps = Effect.runSync(gapRuns(built))
   const last = Effect.runSync(lastClose(candles))
@@ -171,6 +174,15 @@ export function BrokerInventoryChartText({
         </p>
       )}
       {pointerPrice !== undefined && <p>Crosshair price: {pointerPrice}</p>}
+      {avgLines.length === 0 ? (
+        <p>Avg lines: none</p>
+      ) : (
+        <ul aria-label="Avg lines">
+          {avgLines.map(({ label }) => (
+            <li key={label}>{label}</li>
+          ))}
+        </ul>
+      )}
       <Candles code={code} days={days} candles={candles} />
     </div>
   )

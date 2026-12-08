@@ -19,7 +19,7 @@ import { kFocus } from "@/components/k/styles"
 import type { InventoryLine } from "@/components/stocks/broker-inventory-chart"
 import { averageCell, netCell } from "@/components/stocks/broker-summary"
 import { BrokerTag } from "@/components/stocks/broker-tag"
-import type { LegendFigures, Measure } from "@/lib/broker-inventory"
+import type { LegendFigures, LineKey, Measure } from "@/lib/broker-inventory"
 import { count, dayLabel, plain, price, toneClass } from "@/lib/format"
 
 type LegendRow = LegendFigures["rows"][number]
@@ -130,6 +130,7 @@ export function BrokerInventoryLegend({
   measure,
   pinned,
   onClear,
+  onFocus,
 }: {
   code: StockCode
   legend: LegendFigures
@@ -139,6 +140,8 @@ export function BrokerInventoryLegend({
   pinned: boolean
   // Clears the drag selection.
   onClear: () => void
+  // The pointer on a row's line, or off it: the chart draws its Avg lines.
+  onFocus: (key: LineKey | undefined) => void
 }) {
   // Folded, it keeps only its heading, so a narrow plot shows its lines.
   const [open, setOpen] = useState(true)
@@ -154,7 +157,14 @@ export function BrokerInventoryLegend({
   const rows: ReactNode = (legend.rows as ReadonlyArray<LegendRow>).map(
     (row) => (
       <tr key={row.key}>
-        <th scope="row" className="font-sans">
+        {/* Only the line's cell takes the pointer: the rest of the row lets
+            it through to the plot. */}
+        <th
+          scope="row"
+          className="pointer-events-auto font-sans"
+          onPointerEnter={() => onFocus(row.key)}
+          onPointerLeave={() => onFocus(undefined)}
+        >
           <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
             <span
               aria-hidden

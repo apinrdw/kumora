@@ -17,6 +17,7 @@ import {
   BrokerInventoryChart,
   type DaySpan,
   type InventoryLine,
+  type ShownAvgLine,
 } from "@/components/stocks/broker-inventory-chart"
 import { BrokerInventoryLegend } from "@/components/stocks/broker-inventory-legend"
 import { BrokerSummary } from "@/components/stocks/broker-summary"
@@ -24,6 +25,7 @@ import { BrokerTag } from "@/components/stocks/broker-tag"
 import { Picks } from "@/components/stocks/choice"
 import { NetTables } from "@/components/stocks/net-tables"
 import {
+  avgLines,
   brokersToDate,
   brokerSummary,
   type Chip,
@@ -31,6 +33,7 @@ import {
   type Investor,
   type InventoryWindow,
   type Lens,
+  type Line,
   type LineKey,
   type SummaryRow,
   type SummarySort,
@@ -197,6 +200,17 @@ export function BrokerInventory({
   )
   const toggle = (row: SummaryRow) =>
     onChips(Effect.runSync(toggleRow(chips, row, lens, view.summary)))
+  // The line a summary row, a legend row or a line's tag has the pointer,
+  // and "Avg lines: all": neither is in the URL.
+  const [focus, setFocus] = useState<LineKey>()
+  const [allAvg, setAllAvg] = useState(false)
+  const shown = useMemo(
+    () =>
+      Effect.runSync(
+        shownAvgLines(read, lens, view, { focus, all: allAvg }, selection)
+      ),
+    [read, lens, view, focus, allAvg, selection]
+  )
   const strip = (
     <FilterStrip
       read={read}
@@ -207,6 +221,8 @@ export function BrokerInventory({
       onWindow={onWindow}
       onLens={onLens}
       onChips={onChips}
+      allAvg={allAvg}
+      onAllAvg={setAllAvg}
     />
   )
   return (
@@ -237,6 +253,8 @@ export function BrokerInventory({
             measure={lens.measure}
             selection={selection}
             onSelection={onSelection}
+            avgLines={shown}
+            onFocus={setFocus}
             netTables={
               <NetTables
                 read={read}
@@ -264,6 +282,7 @@ export function BrokerInventory({
               colors={view.colors}
               pressed={view.pressed}
               onToggle={toggle}
+              onFocus={setFocus}
               sort={sort}
               onSort={onSort}
             />
@@ -297,6 +316,8 @@ function FilterStrip({
   onWindow,
   onLens,
   onChips,
+  allAvg,
+  onAllAvg,
 }: {
   read: BrokerInventoryRead
   window: InventoryWindow
@@ -306,6 +327,9 @@ function FilterStrip({
   onWindow: (window: InventoryWindow) => void
   onLens: (lens: Lens) => void
   onChips: (chips: ReadonlyArray<Chip>) => void
+  // "Avg lines: all": every plotted line's Avg lines on the price axis.
+  allAvg: boolean
+  onAllAvg: (all: boolean) => void
 }) {
   const choice: RangeChoice = "range" in window ? window.range : "custom"
   // A picked date that parses, From kept before To.
@@ -382,7 +406,10 @@ function FilterStrip({
           />
         </Field>
         <Field label="Brokers plotted">
-          <Chips chips={chips} colors={colors} onChips={onChips} />
+          <div className="flex flex-wrap items-center gap-2">
+            <Chips chips={chips} colors={colors} onChips={onChips} />
+            <AllAvgSwitch on={allAvg} onSwitch={onAllAvg} />
+          </div>
         </Field>
       </div>
       {read.pending !== undefined && (
@@ -404,6 +431,31 @@ const rangeSpan = Effect.fnUntraced(function* (read: BrokerInventoryRead) {
 
 type InventoryView = Effect.Success<ReturnType<typeof inventoryView>>
 
+// The Avg lines shown over `selection`, else the Range: every plotted
+// line's with "Avg lines: all", and the focused line's, plotted or not. A
+// line not plotted draws in the text's colour.
+const shownAvgLines = Effect.fnUntraced(function* (
+  read: BrokerInventoryRead,
+  lens: Lens,
+  view: InventoryView,
+  shown: { readonly focus: LineKey | undefined; readonly all: boolean },
+  selection: DaySpan | undefined
+) {
+  const lines: Array<Line> = shown.all ? [...view.lines] : []
+  if (
+    shown.focus !== undefined &&
+    !lines.some(({ key }) => key === shown.focus)
+  )
+    lines.push(yield* lineOf(shown.focus))
+  const toDate = yield* brokersToDate(read, lens, lines)
+  return (yield* avgLines(read, toDate, selection)).map(
+    (line): ShownAvgLine => ({
+      ...line,
+      color: view.colors.get(line.key) ?? "var(--text-primary)",
+    })
+  )
+})
+
 // Variant A: the filter strip and the chart, its legend on the plot and its
 // Net buy / Net sell key under it, in one card, the Net buyers and Net
 // sellers tables under that.
@@ -414,6 +466,8 @@ function ChartAndLegend({
   measure,
   selection,
   onSelection,
+  avgLines: shownAvg,
+  onFocus,
   netTables,
   children,
 }: {
@@ -423,6 +477,9 @@ function ChartAndLegend({
   measure: Measure
   selection: DaySpan | undefined
   onSelection: (span: DaySpan | undefined) => void
+  // The Avg lines shown, and the line a legend row or tag has the pointer.
+  avgLines: ReadonlyArray<ShownAvgLine>
+  onFocus: (key: LineKey | undefined) => void
   // The Net buyers and Net sellers tables.
   netTables: ReactNode
   // The filter strip.
@@ -470,6 +527,8 @@ function ChartAndLegend({
             setPin(pinned === undefined ? { read, day } : undefined)
           }
           onSelect={onSelection}
+          avgLines={shownAvg}
+          onFocus={onFocus}
           legend={
             <BrokerInventoryLegend
               code={code}
@@ -478,6 +537,7 @@ function ChartAndLegend({
               measure={measure}
               pinned={pinned !== undefined}
               onClear={() => onSelection(undefined)}
+              onFocus={onFocus}
             />
           }
         />
@@ -494,6 +554,39 @@ function ChartAndLegend({
       </div>
       {netTables}
     </div>
+  )
+}
+
+// "Avg lines: all", a switch beside the chips.
+function AllAvgSwitch({
+  on,
+  onSwitch,
+}: {
+  on: boolean
+  onSwitch: (on: boolean) => void
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      onClick={() => onSwitch(!on)}
+      className={cn(
+        chipClass,
+        "hover:bg-elevated pr-3 pl-2",
+        on ? "border-primary text-primary" : "text-muted-foreground",
+        kFocus
+      )}
+    >
+      <span
+        aria-hidden
+        className={cn(
+          "w-3 border-t border-dashed",
+          on ? "border-primary" : "border-muted-foreground"
+        )}
+      />
+      Avg lines: all
+    </button>
   )
 }
 

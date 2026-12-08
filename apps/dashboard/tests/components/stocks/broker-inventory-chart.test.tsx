@@ -46,6 +46,8 @@ const chart = (
   handlers: Handlers = {}
 ) => (
   <BrokerInventoryChart
+    avgLines={[]}
+    onFocus={() => undefined}
     marked={marked}
     pinned={false}
     selection={selection}
@@ -179,6 +181,8 @@ describe("BrokerInventoryChart's text copy", () => {
     const host = document.createElement("div")
     host.innerHTML = await renderAt("/stocks/BBCA", () => (
       <BrokerInventoryChart
+        avgLines={[]}
+        onFocus={() => undefined}
         code={StockCode.make("BBCA")}
         days={DAYS}
         built={BUILT}

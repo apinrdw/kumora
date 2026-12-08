@@ -23,11 +23,12 @@ import {
   type SeriesType,
   type Time,
 } from "lightweight-charts"
-import { useEffect, useRef, useState } from "react"
+import { type RefObject, useEffect, useRef, useState } from "react"
 
 import type {
   DaySpan,
   InventoryLine,
+  ShownAvgLine,
 } from "@/components/stocks/broker-inventory-chart"
 import {
   makeDayBands,
@@ -40,7 +41,7 @@ import {
   useDayPointer,
 } from "@/components/stocks/inventory-pointer"
 import { idxPriceAxis } from "@/components/market-live/price-axis"
-import { gapRuns, lastClose } from "@/lib/broker-inventory"
+import { gapRuns, lastClose, type LineKey } from "@/lib/broker-inventory"
 import { compact, shortDay, sign } from "@/lib/format"
 import { lineTag } from "@/lib/line-tags"
 import { priceLabel } from "@/lib/price-axis"
@@ -341,6 +342,8 @@ function useLines(
   built: ReadonlyArray<boolean>,
   lines: ReadonlyArray<InventoryLine>
 ) {
+  // The lines' tags, for the pointer to find one on the axis.
+  const tags = useRef<LineTagsOf>(undefined)
   useEffect(() => {
     if (drawing === undefined) return
     const { chart, palette: colors } = drawing
@@ -385,6 +388,7 @@ function useLines(
       )
       added.push(series)
       return {
+        key: line.key,
         tag: (net: number) => Effect.runSync(lineTag(line, net)),
         values: line.values,
         color,
@@ -399,11 +403,73 @@ function useLines(
       axisLabelVisible: false,
       title: "",
     })
-    first?.attachPrimitive(Effect.runSync(makeLineTags(tagged, colors.canvas)))
+    tags.current = Effect.runSync(makeLineTags(tagged, colors.canvas))
+    first?.attachPrimitive(tags.current)
     return () => {
+      tags.current = undefined
       for (const series of added) chart.removeSeries(series)
     }
   }, [drawing, days, built, lines])
+  return tags
+}
+
+type LineTagsOf = Effect.Success<ReturnType<typeof makeLineTags>>
+
+// The shown Avg lines: each a dashed price line on the candles at its
+// price, in its line's colour, tagged `AK [F] avg buy 1,245`.
+function useAvgLines(
+  drawing: Drawing | undefined,
+  avgLines: ReadonlyArray<ShownAvgLine>
+) {
+  useEffect(() => {
+    if (drawing === undefined) return
+    const drawn = avgLines.map(({ price, label, color }) =>
+      drawing.candles.createPriceLine({
+        price,
+        color: resolve(drawing.palette, color),
+        lineStyle: LineStyle.Dashed,
+        lineWidth: 1,
+        axisLabelVisible: true,
+        title: label,
+      })
+    )
+    return () => {
+      for (const line of drawn) drawing.candles.removePriceLine(line)
+    }
+  }, [drawing, avgLines])
+}
+
+// The pointer over a line's tag on the net axis focuses that line, and
+// leaving it unfocuses it.
+function useTagFocus(
+  drawing: Drawing | undefined,
+  host: RefObject<HTMLDivElement | null>,
+  tags: RefObject<LineTagsOf | undefined>,
+  onFocus: (key: LineKey | undefined) => void
+) {
+  useEffect(() => {
+    const element = host.current
+    if (drawing === undefined || element === null) return
+    let focused: string | undefined
+    const set = (key: string | undefined) => {
+      if (key === focused) return
+      focused = key
+      onFocus(key as LineKey | undefined)
+    }
+    const move = (event: PointerEvent) => {
+      const box = element.getBoundingClientRect()
+      const x = event.clientX - box.left
+      const onAxis = x < drawing.chart.priceScale("left").width()
+      set(onAxis ? tags.current?.tagAt(event.clientY - box.top) : undefined)
+    }
+    const leave = () => set(undefined)
+    element.addEventListener("pointermove", move)
+    element.addEventListener("pointerleave", leave)
+    return () => {
+      element.removeEventListener("pointermove", move)
+      element.removeEventListener("pointerleave", leave)
+    }
+  }, [drawing, host, tags, onFocus])
 }
 
 // Where the pointer is on `drawing`, drawn in `element`.
@@ -482,6 +548,10 @@ interface CanvasProps {
   readonly onPrice: (price: string | undefined) => void
   // The net axis' width in px, whenever the plot beside it resizes.
   readonly onNetAxis: (width: number) => void
+  // The Avg lines shown on the price axis.
+  readonly avgLines: ReadonlyArray<ShownAvgLine>
+  // The pointer on a line's tag, or off it.
+  readonly onFocus: (key: LineKey | undefined) => void
 }
 
 // Reports the net axis' width: the plot's left edge, where the legend
@@ -529,7 +599,9 @@ export default function BrokerInventoryCanvas(props: CanvasProps) {
     return () => made.chart.remove()
   }, [])
   useCandles(drawing, days, candles)
-  useLines(drawing, days, props.built, props.lines)
+  const tags = useLines(drawing, days, props.built, props.lines)
+  useAvgLines(drawing, props.avgLines)
+  useTagFocus(drawing, host, tags, props.onFocus)
   useBands(drawing, props.built, drag ?? props.selection)
   useMarker(drawing, days, props.marked, props.pinned)
   useNetAxis(drawing, props.onNetAxis)

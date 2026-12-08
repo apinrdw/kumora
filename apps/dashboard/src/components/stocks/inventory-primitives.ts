@@ -249,6 +249,7 @@ class DayMarker extends Drawn {
 }
 
 interface TaggedLine {
+  readonly key: string
   readonly tag: (net: number) => string
   readonly values: ReadonlyArray<number>
   readonly color: string
@@ -260,6 +261,8 @@ interface TaggedLine {
 class LineTags implements ISeriesPrimitive<Time> {
   private attachedTo: SeriesAttachedParameter<Time> | undefined
   private views: ReadonlyArray<ISeriesPrimitiveAxisView> = []
+  // Each drawn tag's line and its centre's y, for `tagAt`.
+  private placed: ReadonlyArray<{ key: string; y: number }> = []
 
   constructor(
     private readonly lines: ReadonlyArray<TaggedLine>,
@@ -280,6 +283,7 @@ class LineTags implements ISeriesPrimitive<Time> {
     const days = this.lines[0]?.values.length ?? 0
     if (series === undefined || range == null || days === 0) {
       this.views = []
+      this.placed = []
       return
     }
     const day = Math.max(0, Math.min(days - 1, Math.floor(range.to)))
@@ -294,6 +298,10 @@ class LineTags implements ISeriesPrimitive<Time> {
         { gap: TAG_HEIGHT, top: 0, bottom: series.getPane().getHeight() }
       )
     )
+    this.placed = shown.map(({ line }, at) => ({
+      key: line.key,
+      y: ys[at] ?? 0,
+    }))
     this.views = shown.map(({ line, net }, at) => {
       const text = line.tag(net)
       const y = ys[at] ?? 0
@@ -308,6 +316,11 @@ class LineTags implements ISeriesPrimitive<Time> {
 
   priceAxisViews() {
     return this.views
+  }
+
+  // The line whose tag is at `y` on the axis, if any.
+  tagAt(y: number) {
+    return this.placed.find((tag) => Math.abs(tag.y - y) <= TAG_HEIGHT / 2)?.key
   }
 }
 
@@ -344,4 +357,7 @@ export const makeDayMarker = (colors: MarkerColors, tagged: boolean) =>
 
 // The line tags for `lines`, written in `ink` on each line's colour.
 export const makeLineTags = (lines: ReadonlyArray<TaggedLine>, ink: string) =>
-  Effect.sync((): Primitive => new LineTags(lines, ink))
+  Effect.sync(
+    (): Primitive & { readonly tagAt: (y: number) => string | undefined } =>
+      new LineTags(lines, ink)
+  )

@@ -12,6 +12,7 @@ import {
   pressedRows,
   rangeStart,
   brokersToDate,
+  avgLines,
   hoverDay,
   type Lens,
   legendFigures,
@@ -932,4 +933,71 @@ describe("the hover day and the selection", () => {
       })
     })
   )
+  describe("the Avg lines", () => {
+    it.effect(
+      "draw each line's Avg buy and Avg sell over the selection, as the legend reads them",
+      () =>
+        Effect.gen(function* () {
+          const toDate = yield* brokersToDate(week, LOTS, lines("PD.D", "YP.D"))
+          // Tuesday to Friday, the legend's selection figures.
+          expect(yield* avgLines(week, toDate, [1, 4])).toStrictEqual([
+            {
+              key: "PD.D",
+              side: "buy",
+              price: 1200,
+              label: "PD [D] avg buy 1,200",
+            },
+            {
+              key: "PD.D",
+              side: "sell",
+              price: 1100,
+              label: "PD [D] avg sell 1,100",
+            },
+            {
+              key: "YP.D",
+              side: "buy",
+              price: 1100,
+              label: "YP [D] avg buy 1,100",
+            },
+            {
+              key: "YP.D",
+              side: "sell",
+              price: 1200,
+              label: "YP [D] avg sell 1,200",
+            },
+          ])
+        })
+    )
+
+    it.effect("draw them over the whole Range with nothing selected", () =>
+      Effect.gen(function* () {
+        const toDate = yield* brokersToDate(week, LOTS, lines("YP.D"))
+        expect(yield* avgLines(week, toDate, undefined)).toStrictEqual([
+          {
+            key: "YP.D",
+            side: "buy",
+            price: 1050,
+            label: "YP [D] avg buy 1,050",
+          },
+          {
+            key: "YP.D",
+            side: "sell",
+            price: 1200,
+            label: "YP [D] avg sell 1,200",
+          },
+        ])
+      })
+    )
+
+    it.effect("draw no line for a side the period never traded", () =>
+      Effect.gen(function* () {
+        const toDate = yield* brokersToDate(week, LOTS, lines("YP.D"))
+        // Monday and Tuesday YP only bought; Wednesday is a gap.
+        expect(
+          (yield* avgLines(week, toDate, [0, 1])).map(({ side }) => side)
+        ).toStrictEqual(["buy"])
+        expect(yield* avgLines(week, toDate, [2, 2])).toStrictEqual([])
+      })
+    )
+  })
 })

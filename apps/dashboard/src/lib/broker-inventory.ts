@@ -9,6 +9,7 @@ import {
 } from "@workspace/relay"
 import { DateTime, Effect, Schema } from "effect"
 
+import { plain } from "@/lib/format"
 import type {
   BrokerInventoryRead,
   CandleColumns,
@@ -810,6 +811,45 @@ export const legendFigures = Effect.fnUntraced(function* (
     change: yield* priceChange(read, first, last),
     rows,
   } satisfies LegendFigures
+})
+
+// One of the Avg lines on the price axis: a broker's average buy or sell
+// price over a period, tagged `AK [F] avg buy 1,245`.
+export interface AvgLine {
+  readonly key: LineKey
+  readonly side: "buy" | "sell"
+  readonly price: number
+  readonly label: string
+}
+
+// The Avg buy and Avg sell lines of each line of `toDate`, over `selection`,
+// else the whole Range, as the legend reads them with no day marked. A side
+// the period never traded has no line.
+export const avgLines = Effect.fnUntraced(function* (
+  read: BrokerInventoryRead,
+  toDate: ReadonlyMap<LineKey, ToDate>,
+  selection: readonly [first: number, last: number] | undefined
+) {
+  const { rows } = yield* legendFigures(read, toDate, {
+    marked: undefined,
+    selection,
+  })
+  const drawn: Array<AvgLine> = []
+  for (const { key, broker, investorType, avgBuy, avgSell } of rows) {
+    const type = investorType === undefined ? "" : ` [${investorType}]`
+    for (const [side, price] of [
+      ["buy", avgBuy],
+      ["sell", avgSell],
+    ] as const)
+      if (price !== undefined)
+        drawn.push({
+          key,
+          side,
+          price,
+          label: `${broker}${type} avg ${side} ${yield* plain(price)}`,
+        })
+  }
+  return drawn
 })
 
 // Runs of consecutive unbuilt days, as [first, last] day indexes.

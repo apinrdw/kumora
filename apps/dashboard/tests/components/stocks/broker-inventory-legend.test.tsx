@@ -16,6 +16,7 @@ const parse = async (legend: LegendFigures, pinned = false) => {
   const host = document.createElement("div")
   host.innerHTML = await renderAt("/stocks/BBCA", () => (
     <BrokerInventoryLegend
+      onFocus={() => undefined}
       code={StockCode.make("BBCA")}
       legend={legend}
       lines={[{ ...YP, color: "red", values: [] }]}

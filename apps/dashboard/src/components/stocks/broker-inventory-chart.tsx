@@ -16,7 +16,7 @@ import { ClientOnly } from "@tanstack/react-router"
 import { Suspense, lazy, useState, type ReactNode } from "react"
 
 import { BrokerInventoryChartText } from "@/components/stocks/broker-inventory-chart-text"
-import type { Line, Measure } from "@/lib/broker-inventory"
+import type { AvgLine, Line, LineKey, Measure } from "@/lib/broker-inventory"
 import type { CandleColumns } from "@/server/broker-totals/inventory"
 
 // Decision: Lightweight Charts runs only in the browser, in its own chunk
@@ -30,6 +30,10 @@ export interface InventoryLine extends Line {
   readonly color: string
   readonly values: ReadonlyArray<number>
 }
+
+// An Avg line on the price axis, in its line's colour (a CSS colour or
+// variable).
+export type ShownAvgLine = AvgLine & { readonly color: string }
 
 // A span of axis days, first and last.
 export type DaySpan = readonly [first: number, last: number]
@@ -47,6 +51,8 @@ export function BrokerInventoryChart({
   onHover,
   onPin,
   onSelect,
+  avgLines,
+  onFocus,
   legend,
 }: {
   code: StockCode
@@ -64,6 +70,9 @@ export function BrokerInventoryChart({
   // A click on empty space.
   onPin: (day: number) => void
   onSelect: (span: DaySpan) => void
+  // The Avg lines shown, and a line's tag hovered or left.
+  avgLines: ReadonlyArray<ShownAvgLine>
+  onFocus: (key: LineKey | undefined) => void
   // Laid over the plot's top left, right of the net axis.
   legend: ReactNode
 }) {
@@ -93,6 +102,8 @@ export function BrokerInventoryChart({
               onSelect={onSelect}
               onPrice={setPrice}
               onNetAxis={setNetAxis}
+              avgLines={avgLines}
+              onFocus={onFocus}
             />
           </Suspense>
         </ClientOnly>
@@ -121,6 +132,7 @@ export function BrokerInventoryChart({
         pinned={pinned}
         selection={selection}
         pointerPrice={price}
+        avgLines={avgLines}
       />
     </div>
   )

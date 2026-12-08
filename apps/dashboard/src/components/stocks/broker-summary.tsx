@@ -111,6 +111,7 @@ export function BrokerSummary({
   colors,
   pressed,
   onToggle,
+  onFocus,
   sort,
   onSort,
 }: {
@@ -122,6 +123,8 @@ export function BrokerSummary({
   // The rows a single-broker chip plots.
   pressed: ReadonlySet<BrokerPair>
   onToggle: (row: SummaryRow) => void
+  // The pointer on a row, or off it: the chart draws its Avg lines.
+  onFocus: (key: LineKey | undefined) => void
   // From the URL.
   sort: SummarySort
   onSort: (sort: SummarySort) => void
@@ -173,6 +176,8 @@ export function BrokerSummary({
                 <tr
                   key={row.key}
                   onClick={() => onToggle(row)}
+                  onPointerEnter={() => onFocus(row.key)}
+                  onPointerLeave={() => onFocus(undefined)}
                   className="hover:bg-elevated cursor-pointer"
                 >
                   <th scope="row" className="font-sans">

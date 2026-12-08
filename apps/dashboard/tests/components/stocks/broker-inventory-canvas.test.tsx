@@ -7,8 +7,11 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 
 import { mountAt } from "../../support/render-at"
 import BrokerInventoryCanvas from "@/components/stocks/broker-inventory-canvas"
-import type { DaySpan } from "@/components/stocks/broker-inventory-chart"
-import { BrokerPair } from "@/lib/broker-inventory"
+import type {
+  DaySpan,
+  ShownAvgLine,
+} from "@/components/stocks/broker-inventory-chart"
+import { BrokerPair, type LineKey } from "@/lib/broker-inventory"
 import type { CandleColumns } from "@/server/broker-totals/inventory"
 
 // React's `act` warns outside a test environment that declares itself.
@@ -19,90 +22,94 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 // starts at the chart's left edge, a price `p` at y (10,000 − p) / 5, and the
 // first pane is 300 px tall. Each series keeps its type, pane, options,
 // data and primitives.
-const { charts, FakeSeries, fakeTimeScale, navigate } = vi.hoisted(() => {
-  type Primitive = {
-    attached?: (parameter: Record<string, unknown>) => void
-    updateAllViews?: () => void
-    paneViews?: () => ReadonlyArray<{
-      renderer: () => { draw: (target: unknown) => void } | null
-    }>
-    priceAxisViews?: () => ReadonlyArray<{
-      coordinate: () => number
-      text: () => string
-    }>
-    timeAxisViews?: () => ReadonlyArray<{
-      coordinate: () => number
-      text: () => string
-    }>
+const { charts, FakeSeries, fakeTimeScale, navigate, netAxis } = vi.hoisted(
+  () => {
+    type Primitive = {
+      attached?: (parameter: Record<string, unknown>) => void
+      updateAllViews?: () => void
+      paneViews?: () => ReadonlyArray<{
+        renderer: () => { draw: (target: unknown) => void } | null
+      }>
+      priceAxisViews?: () => ReadonlyArray<{
+        coordinate: () => number
+        text: () => string
+      }>
+      timeAxisViews?: () => ReadonlyArray<{
+        coordinate: () => number
+        text: () => string
+      }>
+    }
+    const timeScale = {
+      coordinateToLogical: (x: number) => x / 100 - 0.5,
+      logicalToCoordinate: (logical: number) => logical * 100 + 50,
+      getVisibleLogicalRange: () => ({ from: -0.5, to: 3.5 }),
+      subscribeVisibleLogicalRangeChange() {},
+      subscribeSizeChange() {},
+      unsubscribeSizeChange() {},
+      unsubscribeVisibleLogicalRangeChange() {},
+      options: () => ({ barSpacing: 100 }),
+      applyOptions() {},
+      fitContent() {},
+      width: () => 400,
+    }
+    class Series {
+      data: ReadonlyArray<Record<string, unknown>> = []
+      readonly primitives: Array<Primitive> = []
+      readonly priceLines: Array<Record<string, unknown>> = []
+      constructor(
+        readonly type: string,
+        readonly options: Record<string, unknown>,
+        readonly pane: number,
+        readonly chart: unknown
+      ) {}
+      setData(data: ReadonlyArray<Record<string, unknown>>) {
+        this.data = data
+      }
+      applyOptions(options: Record<string, unknown>) {
+        Object.assign(this.options, options)
+      }
+      priceScale() {
+        return { applyOptions() {} }
+      }
+      attachPrimitive(primitive: Primitive) {
+        this.primitives.push(primitive)
+        primitive.attached?.({
+          chart: this.chart,
+          series: this,
+          requestUpdate() {},
+        })
+      }
+      detachPrimitive() {}
+      priceToCoordinate(price: number) {
+        return (10_000 - price) / 5
+      }
+      coordinateToPrice(y: number) {
+        return 10_000 - y * 5
+      }
+      getPane() {
+        return { getHeight: () => (this.pane === 0 ? 300 : 60) }
+      }
+      createPriceLine(options: Record<string, unknown>) {
+        this.priceLines.push(options)
+        return options
+      }
+      removePriceLine() {}
+    }
+    const made: Array<{
+      options: Record<string, unknown>
+      series: Array<Series>
+      removed: boolean
+    }> = []
+    return {
+      charts: made,
+      FakeSeries: Series,
+      fakeTimeScale: timeScale,
+      navigate: vi.fn<(to: unknown) => void>(),
+      // The left net axis' width, 0 unless a test widens it.
+      netAxis: { width: 0 },
+    }
   }
-  const timeScale = {
-    coordinateToLogical: (x: number) => x / 100 - 0.5,
-    logicalToCoordinate: (logical: number) => logical * 100 + 50,
-    getVisibleLogicalRange: () => ({ from: -0.5, to: 3.5 }),
-    subscribeVisibleLogicalRangeChange() {},
-    subscribeSizeChange() {},
-    unsubscribeSizeChange() {},
-    unsubscribeVisibleLogicalRangeChange() {},
-    options: () => ({ barSpacing: 100 }),
-    applyOptions() {},
-    fitContent() {},
-    width: () => 400,
-  }
-  class Series {
-    data: ReadonlyArray<Record<string, unknown>> = []
-    readonly primitives: Array<Primitive> = []
-    readonly priceLines: Array<Record<string, unknown>> = []
-    constructor(
-      readonly type: string,
-      readonly options: Record<string, unknown>,
-      readonly pane: number,
-      readonly chart: unknown
-    ) {}
-    setData(data: ReadonlyArray<Record<string, unknown>>) {
-      this.data = data
-    }
-    applyOptions(options: Record<string, unknown>) {
-      Object.assign(this.options, options)
-    }
-    priceScale() {
-      return { applyOptions() {} }
-    }
-    attachPrimitive(primitive: Primitive) {
-      this.primitives.push(primitive)
-      primitive.attached?.({
-        chart: this.chart,
-        series: this,
-        requestUpdate() {},
-      })
-    }
-    detachPrimitive() {}
-    priceToCoordinate(price: number) {
-      return (10_000 - price) / 5
-    }
-    coordinateToPrice(y: number) {
-      return 10_000 - y * 5
-    }
-    getPane() {
-      return { getHeight: () => (this.pane === 0 ? 300 : 60) }
-    }
-    createPriceLine(options: Record<string, unknown>) {
-      this.priceLines.push(options)
-      return options
-    }
-    removePriceLine() {}
-  }
-  const made: Array<{
-    options: Record<string, unknown>
-    series: Array<Series>
-    removed: boolean
-  }> = []
-  return {
-    charts: made,
-    FakeSeries: Series,
-    fakeTimeScale: timeScale,
-    navigate: vi.fn<(to: unknown) => void>(),
-  }
-})
+)
 
 // A candle opens its day through the router.
 vi.mock("@tanstack/react-router", async (importOriginal) => ({
@@ -126,7 +133,7 @@ vi.mock("lightweight-charts", () => {
       charts.push(made)
       const chart = {
         timeScale: () => fakeTimeScale,
-        priceScale: () => ({ width: () => 0, applyOptions() {} }),
+        priceScale: () => ({ width: () => netAxis.width, applyOptions() {} }),
         panes: () => [
           { getHeight: () => 300, setStretchFactor() {} },
           { getHeight: () => 60, setStretchFactor() {} },
@@ -196,6 +203,8 @@ interface Props {
   readonly onSelect?: (span: DaySpan) => void
   readonly onPrice?: (price: string | undefined) => void
   readonly onNetAxis?: (width: number) => void
+  readonly avgLines?: ReadonlyArray<ShownAvgLine>
+  readonly onFocus?: (key: LineKey | undefined) => void
 }
 
 let container: HTMLDivElement
@@ -203,6 +212,7 @@ let root: Root
 
 beforeEach(() => {
   charts.length = 0
+  netAxis.width = 0
   navigate.mockClear()
   document.documentElement.style.setProperty("--semantic-info", "#7dbcf5")
   document.documentElement.style.setProperty("--semantic-down", "#ff7987")
@@ -235,6 +245,8 @@ const mount = (props: Props = {}) =>
       onSelect={props.onSelect ?? (() => undefined)}
       onPrice={props.onPrice ?? (() => undefined)}
       onNetAxis={props.onNetAxis ?? (() => undefined)}
+      avgLines={props.avgLines ?? []}
+      onFocus={props.onFocus ?? (() => undefined)}
     />
   ))
 
@@ -441,6 +453,57 @@ describe("BrokerInventoryCanvas", () => {
     const [close] = candleSeries().priceLines
     expect(close?.price).toBe(9_350)
     expect(close?.axisLabelVisible).toBe(true)
+  })
+
+  test("draws each Avg line dashed on the candles, in its line's colour, tagged", async () => {
+    await mount({
+      avgLines: [
+        {
+          key: BrokerPair.make("AK.F"),
+          side: "buy",
+          price: 9_245,
+          label: "AK [F] avg buy 9,245",
+          color: "var(--semantic-down)",
+        },
+      ],
+    })
+    expect(candleSeries().priceLines).toContainEqual(
+      expect.objectContaining({
+        price: 9_245,
+        color: "#ff7987",
+        lineStyle: 2,
+        axisLabelVisible: true,
+        title: "AK [F] avg buy 9,245",
+      })
+    )
+  })
+
+  test("the pointer on a line's tag on the net axis focuses that line, and off it unfocuses", async () => {
+    netAxis.width = 60
+    const onFocus = vi.fn<(key: LineKey | undefined) => void>()
+    await mount({ onFocus })
+    const tags = ofType("line").flatMap((series) =>
+      series.primitives.flatMap((primitive) => {
+        primitive.updateAllViews?.()
+        return (primitive.priceAxisViews?.() ?? []).map((view) => ({
+          text: view.text(),
+          y: view.coordinate(),
+        }))
+      })
+    )
+    const ak = tags.find(({ text }) => text.startsWith("AK"))
+    if (ak === undefined) throw new Error("no AK tag")
+    fire("pointermove", 30, ak.y)
+    expect(onFocus).toHaveBeenLastCalledWith("AK.F")
+    // Into the plot, off the axis.
+    fire("pointermove", 200, ak.y)
+    expect(onFocus).toHaveBeenLastCalledWith(undefined)
+    fire("pointermove", 30, ak.y)
+    act(() => {
+      host().dispatchEvent(new PointerEvent("pointerleave"))
+    })
+    expect(onFocus).toHaveBeenLastCalledWith(undefined)
+    expect(onFocus).toHaveBeenCalledTimes(4)
   })
 
   test("shades the gap day amber and a selection teal", async () => {
