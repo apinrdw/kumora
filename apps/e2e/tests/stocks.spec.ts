@@ -2583,7 +2583,9 @@ test.describe.serial("the Broker inventory tab", () => {
     await page.goto(url)
     await expect(copyLine(page, /^Avg lines:/)).toHaveText("Avg lines: none")
     // PD isn't plotted; every BBCA trade is at 9,000.
+    // A hover before hydration is lost: come back to the row each try.
     await expect(async () => {
+      await page.mouse.move(1, 1)
       await summaryRow(page, "PD").hover()
       expect(await avgLinesShown(page)).toStrictEqual([
         "PD [D] avg buy 9,000",
@@ -2642,7 +2644,9 @@ test.describe.serial("the Broker inventory tab", () => {
     )
     await expect(copyLine(page, /^Selection:/)).toHaveText(/, 10 days$/)
     // The last 10 days traded at 1,000; the Range's average is 1,175.
+    // A hover before hydration is lost: come back to the row each try.
     await expect(async () => {
+      await page.mouse.move(1, 1)
       await summaryRow(page, "YP").hover()
       expect(await avgLinesShown(page)).toStrictEqual(["YP [D] avg buy 1,000"])
     }).toPass()
