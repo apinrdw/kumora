@@ -510,6 +510,25 @@ describe("BrokerInventoryCanvas", () => {
     ])
   })
 
+  test("the net axis fits zero too, when every line is on one side of it", async () => {
+    await mount({ lines: LINES.slice(0, 1) })
+    const [line] = ofType("line")
+    const fit = line?.options.autoscaleInfoProvider as
+      | ((original: () => unknown) => {
+          priceRange: { minValue: number; maxValue: number }
+        })
+      | undefined
+    // What the library would fit to the line alone, +100 to +400.
+    const fitted = fit?.(() => ({
+      priceRange: { minValue: 100, maxValue: 400 },
+    }))
+    expect(fitted?.priceRange).toStrictEqual({ minValue: 0, maxValue: 400 })
+    const below = fit?.(() => ({
+      priceRange: { minValue: -400, maxValue: -100 },
+    }))
+    expect(below?.priceRange).toStrictEqual({ minValue: -400, maxValue: 0 })
+  })
+
   test("leaves a line's segments into and out of a gap day to the dotted crossing", async () => {
     await mount()
     const [line] = ofType("line")
