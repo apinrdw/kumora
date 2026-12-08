@@ -2223,6 +2223,8 @@ test.describe.serial("the Broker inventory tab", () => {
   test("the investor filter and measure reshape the summary and lines, and a reload keeps them", async ({
     page,
   }) => {
+    // Wide enough for the Broker summary to be docked open.
+    await page.setViewportSize({ width: 1440, height: 900 })
     // 1Y holds all 80 days.
     await page.goto(`${DASHBOARD}/stocks/BBCA?range=1Y`)
     const rows = summaryTable(page).locator("tbody tr")
@@ -2463,6 +2465,8 @@ test.describe.serial("the Broker inventory tab", () => {
   test("under All, gives a broker that traded for both investor types a row and a line for each, with its own figures and tag; Foreign one", async ({
     page,
   }) => {
+    // Wide enough for the Broker summary to be docked open.
+    await page.setViewportSize({ width: 1440, height: 900 })
     // 1Y holds all 79 built days.
     await page.goto(`${DASHBOARD}/stocks/WBSA?range=1Y`)
     const rows = summaryTable(page).locator("tbody tr")
@@ -2515,6 +2519,8 @@ test.describe.serial("the Broker inventory tab", () => {
   })
 
   test("keeps no chips as an empty list", async ({ page }) => {
+    // Wide enough for the Broker summary to be docked open.
+    await page.setViewportSize({ width: 1440, height: 900 })
     await page.goto(`${DASHBOARD}/stocks/BBCA?brokers=`)
     await expect(summaryTable(page).locator("tbody tr")).toHaveCount(12)
     await expect.poll(() => plotted(page)).toStrictEqual([])
