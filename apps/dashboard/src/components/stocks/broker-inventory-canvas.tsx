@@ -187,8 +187,8 @@ const draw = Effect.fnUntraced(function* (element: HTMLElement) {
       background: { color: "transparent" },
       textColor: colors.muted,
       fontSize: 11,
-      // The tab carries the attribution under the chart, as Market Live's
-      // candle chart does.
+      // Decision: the logo is hidden only where ChartCredit is shown
+      // (apps/dashboard/docs/adr/0175-a-chart-hides-the-library-logo-only-under-chartcredit.md)
       attributionLogo: false,
       panes: { separatorColor: colors.border },
     },
