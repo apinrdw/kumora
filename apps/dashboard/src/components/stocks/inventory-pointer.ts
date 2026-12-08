@@ -97,7 +97,13 @@ export function useDayPointer({
     const all = fingers.current
     if (event.type === "pointerdown") all.set(event.pointerId, event.clientX)
     else if (event.type !== "pointermove") all.delete(event.pointerId)
-    if (all.size < 2 || !all.has(event.pointerId)) return false
+    if (!all.has(event.pointerId)) return false
+    // A lone finger's moves are kept too, so a second finger pans from
+    // where the first has got to.
+    if (all.size < 2) {
+      all.set(event.pointerId, event.clientX)
+      return false
+    }
     press.current = undefined
     setDrag(undefined)
     const before = Effect.runSync(middle(all))
