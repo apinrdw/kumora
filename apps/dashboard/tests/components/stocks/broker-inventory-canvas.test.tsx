@@ -1120,6 +1120,46 @@ describe("BrokerInventoryCanvas", () => {
       expect(tags).toContain("YP [D] +400")
     })
 
+    // Lightweight Charts 5.2.1's widest bar spacing is half the scale unless
+    // `maxBarSpacing` says otherwise (:6562), so a fit of one day alone
+    // leaves the view a day before it, { from: −1, to: 0 }.
+    test.each([1, 2])(
+      "a Range of %i day(s) fills the plot, reports its days, and hovers its first from the plot's left edge",
+      async (count) => {
+        fakeTimeScale.days = count
+        const onView = vi.fn<(span: DaySpan) => void>()
+        const onHover = vi.fn<(day: number | undefined) => void>()
+        const days = DAYS.slice(0, count)
+        const first = (values: ReadonlyArray<number>) => values.slice(0, count)
+        const candles: CandleColumns = {
+          day: first(CANDLES.day),
+          open: first(CANDLES.open),
+          high: first(CANDLES.high),
+          low: first(CANDLES.low),
+          close: first(CANDLES.close),
+          volume: first(CANDLES.volume),
+          value: first(CANDLES.value),
+          trades: first(CANDLES.trades),
+        }
+        const nov10 = WibDate.make("2026-11-10")
+        await mount({
+          days,
+          range: [nov10, days.at(-1) ?? nov10],
+          candles,
+          lines: LINES.map((line) => ({
+            ...line,
+            values: line.values.slice(0, count),
+          })),
+          onView,
+          onHover,
+        })
+        expect(shown()).toStrictEqual({ from: 0, to: count - 1 })
+        expect(onView).toHaveBeenLastCalledWith([0, count - 1])
+        fire("pointermove", 5, 100)
+        expect(onHover).toHaveBeenLastCalledWith(0)
+      }
+    )
+
     test("with no lines plotted, shows, reports and hovers the Range's last days though they have no candle", async () => {
       const onView = vi.fn<(span: DaySpan) => void>()
       const onHover = vi.fn<(day: number | undefined) => void>()
