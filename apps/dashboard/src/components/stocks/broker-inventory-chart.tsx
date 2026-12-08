@@ -34,9 +34,22 @@ export interface InventoryLine extends Line {
 // A span of axis days, first and last.
 export type DaySpan = readonly [first: number, last: number]
 
+// The days in view, or the whole Range of `days` days while the canvas has
+// told none, or told days the Range no longer holds.
+const inRange = (
+  view: DaySpan | undefined,
+  days: number
+): DaySpan | undefined =>
+  days === 0
+    ? undefined
+    : view === undefined || view[1] >= days
+      ? [0, days - 1]
+      : view
+
 export function BrokerInventoryChart({
   code,
   days,
+  range,
   built,
   candles,
   lines,
@@ -51,6 +64,8 @@ export function BrokerInventoryChart({
 }: {
   code: StockCode
   days: ReadonlyArray<WibDate>
+  // The Range asked for, its first and last day.
+  range: readonly [from: WibDate, to: WibDate]
   built: ReadonlyArray<boolean>
   candles: CandleColumns
   lines: ReadonlyArray<InventoryLine>
@@ -69,6 +84,8 @@ export function BrokerInventoryChart({
 }) {
   // The price under the pointer, while it is over the net plot.
   const [price, setPrice] = useState<string>()
+  // The days the canvas shows: the whole Range until it zooms.
+  const [view, setView] = useState<DaySpan>()
   // The net axis' width, once the canvas has drawn it.
   const [netAxis, setNetAxis] = useState(0)
   return (
@@ -82,6 +99,7 @@ export function BrokerInventoryChart({
             <BrokerInventoryCanvas
               code={code}
               days={days}
+              range={range}
               built={built}
               candles={candles}
               lines={lines}
@@ -92,6 +110,7 @@ export function BrokerInventoryChart({
               onPin={onPin}
               onSelect={onSelect}
               onPrice={setPrice}
+              onView={setView}
               onNetAxis={setNetAxis}
             />
           </Suspense>
@@ -120,6 +139,7 @@ export function BrokerInventoryChart({
         marked={marked}
         pinned={pinned}
         selection={selection}
+        inView={inRange(view, days.length)}
         pointerPrice={price}
       />
     </div>

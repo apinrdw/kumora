@@ -4,7 +4,9 @@
 // the time axis, so a day's logical index is its axis index and a gap is a
 // band. The pointer reads days off the time scale: hovering one, a click on
 // empty space pinning it, a drag selecting days, a click on a candle's body
-// opening that day in Market Live Waves. Loaded only in the browser, by
+// opening that day in Market Live Waves. The wheel zooms in time, a
+// horizontal wheel or a drag on the time axis pans, within the Range, and a
+// drag on a price axis stretches it (#941). Loaded only in the browser, by
 // `broker-inventory-chart.tsx`.
 import type { StockCode, WibDate } from "@workspace/relay"
 import { useNavigate } from "@tanstack/react-router"
@@ -20,6 +22,7 @@ import {
   type IChartApi,
   type ISeriesApi,
   type Logical,
+  type LogicalRange,
   type SeriesType,
   type Time,
 } from "lightweight-charts"
@@ -41,6 +44,7 @@ import {
 } from "@/components/stocks/inventory-pointer"
 import { idxPriceAxis } from "@/components/market-live/price-axis"
 import { gapRuns, lastClose } from "@/lib/broker-inventory"
+import { type View, clampView, daysInView, showsAll } from "@/lib/days-in-view"
 import { compact, shortDay, sign } from "@/lib/format"
 import { lineTag } from "@/lib/line-tags"
 import { priceLabel } from "@/lib/price-axis"
@@ -109,11 +113,12 @@ const AXIS_FONT =
   "11px -apple-system, BlinkMacSystemFont, 'Trebuchet MS', Roboto, Ubuntu, sans-serif"
 
 // `text`'s width in the axis' type.
+let measure: CanvasRenderingContext2D | null | undefined
 const textWidth = (text: string) => {
-  const context = document.createElement("canvas").getContext("2d")
-  if (context === null) return text.length * 7
-  context.font = AXIS_FONT
-  return context.measureText(text).width
+  measure ??= document.createElement("canvas").getContext("2d")
+  if (measure === null) return text.length * 7
+  measure.font = AXIS_FONT
+  return measure.measureText(text).width
 }
 
 // A flat price range opens to 1% either side of its middle, so the axis
@@ -172,6 +177,8 @@ const draw = (element: HTMLElement): Drawing => {
       rightOffset: 0,
       fixLeftEdge: true,
       fixRightEdge: true,
+      // A resize keeps the days in view.
+      lockVisibleTimeRangeOnResize: true,
       tickMarkFormatter: dayLabel,
     },
     // The marked day's crosshair is `DayMarker`'s: the library draws only
@@ -186,10 +193,24 @@ const draw = (element: HTMLElement): Drawing => {
       },
     },
     localization: { locale: "en-US", timeFormatter: dayLabel },
-    // Decision: a drag on the plot selects days, never pans
+    // The wheel zooms in time and a horizontal wheel pans. A pressed drag
+    // and a finger's are the pointer's; a vertical swipe scrolls the page.
+    // A drag on the time axis pans, and a double click on it fits the
+    // Range: both are the pointer's too.
+    // Decision: a drag on the plot selects days, never pans; the wheel zooms
     // (apps/dashboard/docs/adr/0174-the-broker-inventory-chart-is-drawn-with-lightweight-charts.md)
-    handleScroll: false,
-    handleScale: false,
+    handleScroll: {
+      mouseWheel: true,
+      pressedMouseMove: false,
+      horzTouchDrag: false,
+      vertTouchDrag: false,
+    },
+    handleScale: {
+      mouseWheel: true,
+      pinch: true,
+      axisPressedMouseMove: { time: false, price: true },
+      axisDoubleClickReset: { time: false, price: true },
+    },
   })
   const candles = chart.addSeries(CandlestickSeries, {
     upColor: "transparent",
@@ -238,8 +259,6 @@ const draw = (element: HTMLElement): Drawing => {
   for (const [pane, series] of [candles, volume].entries())
     for (const primitive of [bands[pane], markers[pane]])
       if (primitive !== undefined) series.attachPrimitive(primitive)
-  // The whole Range, at any width.
-  chart.timeScale().subscribeSizeChange(() => chart.timeScale().fitContent())
   // The price axis labels IDX ticks and draws the grid at them, as Market
   // Live's do.
   const priceAxis = Effect.runSync(
@@ -298,7 +317,6 @@ function useCandles(
         title: "",
       })
     drawing.priceAxis.setPrice(Math.max(0, ...candles.high))
-    drawing.chart.timeScale().fitContent()
     return () => {
       if (line) drawing.candles.removePriceLine(line)
     }
@@ -344,20 +362,33 @@ function useLines(
   useEffect(() => {
     if (drawing === undefined) return
     const { chart, palette: colors } = drawing
-    // Wide enough for the widest tag: the library measures its labels only
-    // when it lays the axis out again.
-    const widest = Math.max(
-      0,
-      ...lines.map((line) =>
-        textWidth(Effect.runSync(lineTag(line, line.values.at(-1) ?? 0)))
+    const timeScale = chart.timeScale()
+    // Other lines keep the days in view and refit the net axis.
+    chart.priceScale("left").setAutoScale(true)
+    // Wide enough for the widest tag at the last day in view: the library
+    // measures its labels only when it lays the axis out again.
+    let width = -1
+    const fitAxis = () => {
+      const range = timeScale.getVisibleLogicalRange()
+      const last =
+        range === null
+          ? days.length - 1
+          : Effect.runSync(daysInView(range, days.length))[1]
+      const widest = Math.max(
+        0,
+        ...lines.map((line) =>
+          textWidth(Effect.runSync(lineTag(line, line.values[last] ?? 0)))
+        )
       )
-    )
-    chart.applyOptions({
-      leftPriceScale: {
-        visible: lines.length > 0,
-        minimumWidth: Math.ceil(widest) + TAG_PADDING,
-      },
-    })
+      const next = Math.ceil(widest) + TAG_PADDING
+      if (next === width) return
+      width = next
+      chart.applyOptions({
+        leftPriceScale: { visible: lines.length > 0, minimumWidth: next },
+      })
+    }
+    fitAxis()
+    timeScale.subscribeVisibleLogicalRangeChange(fitAxis)
     const added: Array<ISeriesApi<SeriesType, Time>> = []
     const tagged = lines.map((line) => {
       const color = resolve(colors, line.color)
@@ -401,9 +432,83 @@ function useLines(
     })
     first?.attachPrimitive(Effect.runSync(makeLineTags(tagged, colors.canvas)))
     return () => {
+      timeScale.unsubscribeVisibleLogicalRangeChange(fitAxis)
       for (const series of added) chart.removeSeries(series)
     }
   }, [drawing, days, built, lines])
+}
+
+// Whether two views differ by more than rounding.
+const moved = (a: View, b: View) =>
+  Math.abs(a.from - b.from) + Math.abs(a.to - b.to) > 1e-6
+
+// The days in view: the whole Range for another Range or stock, both price
+// axes fitted again; through anything else, a resize too, the days kept.
+// Held inside the Range, and reported as they change.
+function useView(
+  drawing: Drawing | undefined,
+  // Another Range or stock: what fits the whole Range again.
+  fitFor: string,
+  days: number,
+  onView: (span: DaySpan) => void
+) {
+  // Undefined while the view shows the whole Range, at any width.
+  const kept = useRef<View>(undefined)
+  // What the view last fitted the whole Range for.
+  const fitted = useRef("")
+  const report = useRef(onView)
+  useEffect(() => {
+    report.current = onView
+  })
+  useEffect(() => {
+    if (drawing === undefined) return
+    const { chart } = drawing
+    fitted.current = fitFor
+    kept.current = undefined
+    chart.timeScale().fitContent()
+    for (const side of ["left", "right"])
+      chart.priceScale(side).setAutoScale(true)
+  }, [drawing, fitFor])
+  useEffect(() => {
+    if (drawing === undefined) return
+    const timeScale = drawing.chart.timeScale()
+    let width = timeScale.width()
+    let shown: DaySpan | undefined
+    const hold = () => {
+      const view = kept.current
+      if (view === undefined) timeScale.fitContent()
+      else
+        timeScale.setVisibleLogicalRange(Effect.runSync(clampView(view, days)))
+    }
+    const changed = (range: LogicalRange | null) => {
+      if (range === null) return
+      // A resize: the library moved the view, not the member.
+      if (timeScale.width() !== width) {
+        width = timeScale.width()
+        hold()
+        return
+      }
+      const view = Effect.runSync(clampView(range, days))
+      if (moved(view, range)) {
+        timeScale.setVisibleLogicalRange(view)
+        return
+      }
+      kept.current = Effect.runSync(showsAll(view, days)) ? undefined : view
+      const span = Effect.runSync(daysInView(view, days))
+      if (shown?.[0] === span[0] && shown[1] === span[1]) return
+      shown = span
+      report.current(span)
+    }
+    const sized = () => changed(timeScale.getVisibleLogicalRange())
+    timeScale.subscribeVisibleLogicalRangeChange(changed)
+    timeScale.subscribeSizeChange(sized)
+    hold()
+    changed(timeScale.getVisibleLogicalRange())
+    return () => {
+      timeScale.unsubscribeVisibleLogicalRangeChange(changed)
+      timeScale.unsubscribeSizeChange(sized)
+    }
+  }, [drawing, days])
 }
 
 // Where the pointer is on `drawing`, drawn in `element`.
@@ -445,6 +550,27 @@ const geometryOf = (
   }
   return {
     dayAt,
+    areaAt: (clientX, clientY) => {
+      const box = element.getBoundingClientRect()
+      const x = clientX - box.left
+      const left = chart.priceScale("left").width()
+      if (x < left || x > left + timeScale.width()) return "price"
+      const panes = chart
+        .panes()
+        .reduce((sum, pane) => sum + pane.getHeight(), 0)
+      return clientY - box.top > panes ? "time" : "plot"
+    },
+    panBy: (dx) => {
+      const range = timeScale.getVisibleLogicalRange()
+      if (range === null) return
+      const shift = -dx / timeScale.options().barSpacing
+      timeScale.setVisibleLogicalRange(
+        Effect.runSync(
+          clampView({ from: range.from + shift, to: range.to + shift }, days)
+        )
+      )
+    },
+    fit: () => timeScale.fitContent(),
     priceAt: (clientY) => {
       const y = plotY(clientY)
       const at = y === undefined ? null : series.coordinateToPrice(y)
@@ -469,6 +595,9 @@ const geometryOf = (
 interface CanvasProps {
   readonly code: StockCode
   readonly days: ReadonlyArray<WibDate>
+  // The Range asked for, its first and last day: another fits the whole of
+  // it, though it may hold the same days.
+  readonly range: readonly [from: WibDate, to: WibDate]
   readonly built: ReadonlyArray<boolean>
   readonly candles: CandleColumns
   readonly lines: ReadonlyArray<InventoryLine>
@@ -480,6 +609,8 @@ interface CanvasProps {
   readonly onSelect: (span: DaySpan) => void
   // The price under the pointer while it is over the net plot, labelled.
   readonly onPrice: (price: string | undefined) => void
+  // The first and last day in view, as they change.
+  readonly onView: (span: DaySpan) => void
   // The net axis' width in px, whenever the plot beside it resizes.
   readonly onNetAxis: (width: number) => void
 }
@@ -532,6 +663,12 @@ export default function BrokerInventoryCanvas(props: CanvasProps) {
   useLines(drawing, days, props.built, props.lines)
   useBands(drawing, props.built, drag ?? props.selection)
   useMarker(drawing, days, props.marked, props.pinned)
+  useView(
+    drawing,
+    `${code} ${props.range.join(" ")}`,
+    days.length,
+    props.onView
+  )
   useNetAxis(drawing, props.onNetAxis)
 
   return (

@@ -1,7 +1,7 @@
 // The Broker inventory chart's text copy (spec apinrdw/kumora#938): what the
 // chart draws, visually hidden beside the drawing for a screen reader. The
-// plotted lines with their last values, the gap days, the selection, the
-// last close, the hovered or pinned day and the crosshair's price. It
+// plotted lines with their last values, the gap days, the days in view, the
+// selection, the last close, the hovered or pinned day and the crosshair's price. It
 // reads the chart's props, never its drawing, so the SVG chart and the
 // canvas chart that replaces it carry the same copy, and e2e reads it.
 // Each candle is a link to its day in Market Live Waves, as the SVG's
@@ -104,6 +104,7 @@ export function BrokerInventoryChartText({
   marked,
   pinned,
   selection,
+  inView,
   pointerPrice,
 }: {
   code: StockCode
@@ -115,6 +116,8 @@ export function BrokerInventoryChartText({
   marked: number | undefined
   pinned: boolean
   selection: DaySpan | undefined
+  // The first and last day the chart shows.
+  inView: DaySpan | undefined
   // The price under the pointer, while it is over the net plot.
   pointerPrice: string | undefined
 }) {
@@ -146,6 +149,12 @@ export function BrokerInventoryChartText({
               </Fragment>
             ))}
       </p>
+      {inView !== undefined && (
+        <p>
+          In view: <Days days={days} span={inView} />,{" "}
+          {Effect.runSync(count(inView[1] - inView[0] + 1, "day", "days"))}
+        </p>
+      )}
       <p>
         Selection:{" "}
         {selection === undefined ? (

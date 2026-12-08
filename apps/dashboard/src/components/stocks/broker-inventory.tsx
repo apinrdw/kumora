@@ -454,6 +454,7 @@ function ChartAndLegend({
             <BrokerInventoryChart
               code={code}
               days={read.days}
+              range={[read.from, read.to]}
               built={read.built}
               candles={read.candles}
               lines={view.lines}
