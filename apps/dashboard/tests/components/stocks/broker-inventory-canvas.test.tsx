@@ -151,6 +151,24 @@ const { charts, FakeSeries, fakeTimeScale, fakeScales, navigate, netAxis } =
         })
       }
       detachPrimitive() {}
+      // Its chart's series on its pane, in the order the pane paints them.
+      private siblings() {
+        const all = (this.chart as { all: Array<Series> }).all
+        return all.filter((series) => series.pane === this.pane)
+      }
+      // As Lightweight Charts 5.2.1's: its index among its pane's series
+      // (dist/lightweight-charts.development.mjs:12890), and a move to
+      // another, clamped to the pane's (:5536).
+      seriesOrder() {
+        return this.siblings().indexOf(this)
+      }
+      setSeriesOrder(order: number) {
+        const all = (this.chart as { all: Array<Series> }).all
+        const siblings = this.siblings().filter((series) => series !== this)
+        siblings.splice(Math.min(Math.max(order, 0), siblings.length), 0, this)
+        const others = all.filter((series) => series.pane !== this.pane)
+        all.splice(0, all.length, ...others, ...siblings)
+      }
       priceToCoordinate(price: number) {
         return (10_000 - price) / 5
       }
@@ -203,6 +221,7 @@ vi.mock("lightweight-charts", () => {
       }
       charts.push(made)
       const chart = {
+        all: made.series,
         timeScale: () => fakeTimeScale,
         priceScale: (id: string) => {
           const scale = fakeScales.get(id) ?? { autoScale: true }
@@ -378,6 +397,15 @@ const ofType = (type: string) =>
 // The plotted lines, on the left net scale.
 const netLines = () =>
   ofType("line").filter(({ options }) => options.priceScaleId === "left")
+// The plot pane's series bottom to top, as Lightweight Charts 5.2.1 paints
+// them: in their order, but for a hovered one, which it paints last unless
+// `hoveredSeriesOnTop` is off (:5519, :4191).
+const painted = (hovered?: InstanceType<typeof FakeSeries>) => {
+  const pane = chart().series.filter((series) => series.pane === 0)
+  if (hovered === undefined || chart().options.hoveredSeriesOnTop === false)
+    return pane
+  return [...pane.filter((series) => series !== hovered), hovered]
+}
 const candleSeries = () => {
   const [series] = ofType("candlestick")
   if (series === undefined) throw new Error("no candles")
@@ -938,6 +966,22 @@ describe("BrokerInventoryCanvas", () => {
     act(() => root.unmount())
     expect(chart().removed).toBe(true)
     root = createRoot(container)
+  })
+
+  test("paints the candles above every line, hovered or not, and still after other lines replace them", async () => {
+    await mount()
+    const below = (hovered?: InstanceType<typeof FakeSeries>) => {
+      const order = painted(hovered)
+      const candles = order.indexOf(candleSeries())
+      return netLines().filter((line) => order.indexOf(line) > candles).length
+    }
+    expect(netLines()).toHaveLength(2)
+    expect(below()).toBe(0)
+    for (const line of netLines()) expect(below(line)).toBe(0)
+    act(() => rerender({ lines: [...LINES].reverse() }))
+    expect(netLines()).toHaveLength(2)
+    expect(below()).toBe(0)
+    for (const line of netLines()) expect(below(line)).toBe(0)
   })
 
   describe("zoom and pan", () => {
