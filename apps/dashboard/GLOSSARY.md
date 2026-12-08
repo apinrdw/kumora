@@ -210,7 +210,7 @@ Bid lots minus offer lots, over their sum, across the best five levels of each s
 _Avoid_: Bid share (that is the whole book's bids over its total), pressure
 
 **Lots per order**:
-A level's lots over its frequency; for a side, its best five levels' lots over their orders.
+A level's lots over its frequency; for a side, its best five levels' lots over their orders. The order book ladder and each watched book show each level's in whole lots, under a column header shortened to "Lot/Ord"; a ladder too narrow for it tells it in its Freq cells' tooltips.
 _Avoid_: Order size (that is the user's fill estimate amount), average lot
 
 **Heavy side**:

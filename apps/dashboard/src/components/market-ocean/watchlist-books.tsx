@@ -55,7 +55,19 @@ const figure = (
   read: (level: BookLevel) => number
 ) => (level === undefined ? Effect.succeed(NONE) : plain(read(level)))
 
-// The best 5 levels a side: Freq, lots and price, bids left and offers
+// A level's lots per order, in whole lots; a dash without orders.
+const perOrder = (level: BookLevel | undefined) =>
+  level !== undefined && level.orders > 0
+    ? plain(Math.round(level.lots / level.orders))
+    : Effect.succeed(NONE)
+
+const LOTS_PER_ORDER = (
+  <abbr title="Lots per order" className="no-underline">
+    Lot/Ord
+  </abbr>
+)
+
+// The best 5 levels a side: lots per order, Freq, lots and price, bids left and offers
 // right, each price coloured against the previous close. No book yet: dashes.
 function Levels({ book }: { book: WatchedBook | undefined }) {
   const tone = (level: BookLevel | undefined) =>
@@ -64,12 +76,14 @@ function Levels({ book }: { book: WatchedBook | undefined }) {
     <table className="w-full text-[11px]">
       <thead className="text-[10px] tracking-[0.08em] text-muted-foreground uppercase">
         <tr>
+          <th className="text-right font-medium">{LOTS_PER_ORDER}</th>
           <th className="text-right font-medium">Freq</th>
           <th className="text-right font-medium">Lot</th>
           <th className="pr-1 text-right font-medium">Bid</th>
           <th className="pl-1 text-left font-medium">Offer</th>
           <th className="text-left font-medium">Lot</th>
           <th className="text-left font-medium">Freq</th>
+          <th className="text-left font-medium">{LOTS_PER_ORDER}</th>
         </tr>
       </thead>
       <tbody>
@@ -78,6 +92,9 @@ function Levels({ book }: { book: WatchedBook | undefined }) {
           const offer = book?.offers[index]
           return (
             <tr key={index}>
+              <td className={cn(CELL, "text-right text-muted-foreground")}>
+                {Effect.runSync(perOrder(bid))}
+              </td>
               <td className={cn(CELL, "text-right text-muted-foreground")}>
                 {Effect.runSync(figure(bid, (level) => level.orders))}
               </td>
@@ -95,6 +112,9 @@ function Levels({ book }: { book: WatchedBook | undefined }) {
               </td>
               <td className={cn(CELL, "text-muted-foreground")}>
                 {Effect.runSync(figure(offer, (level) => level.orders))}
+              </td>
+              <td className={cn(CELL, "text-muted-foreground")}>
+                {Effect.runSync(perOrder(offer))}
               </td>
             </tr>
           )

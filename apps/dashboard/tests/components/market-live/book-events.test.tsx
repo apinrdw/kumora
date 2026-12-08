@@ -243,7 +243,8 @@ test("the ladder marks a level's events of the last 2 minutes under a legend", (
   const host = render(
     <OrderBookPanel store={store} marks={[appeared(34, 100)]} />
   )
-  const marks = [...host.querySelectorAll("abbr")]
+  // A level's marks, not the Lot/Ord headers'.
+  const marks = [...host.querySelectorAll<HTMLElement>("td abbr")]
   expect(marks.map((mark) => [mark.textContent, mark.title])).toEqual([
     ["W+", "Wall appeared: 50 K lots at 100 · 1 order · 6 ticks away"],
   ])

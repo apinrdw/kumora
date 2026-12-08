@@ -66,7 +66,7 @@ test("a watched book shows dashes, then its best 5 levels a side with Freq colou
   await expect(rows).toHaveCount(5)
   for (let index = 0; index < 5; index++)
     await expect(rows.nth(index).getByRole("cell")).toHaveText(
-      Array.from({ length: 6 }, () => DASH)
+      Array.from({ length: 8 }, () => DASH)
     )
 
   // A previous close of 1,000, then 5 levels a side: bids from the close
@@ -82,28 +82,33 @@ test("a watched book shows dashes, then its best 5 levels a side with Freq colou
       levels([1_005, 1_010, 1_015, 1_020, 1_025])
     ),
   ])
+  // Each side's outer cell is its lots per order: 10·n lots over n orders.
   await expect(rows.nth(0).getByRole("cell")).toHaveText([
+    "10",
     "1",
     "10",
     "1,000",
     "1,005",
     "10",
     "1",
+    "10",
   ])
   await expect(rows.nth(4).getByRole("cell")).toHaveText([
+    "10",
     "5",
     "50",
     "980",
     "1,025",
     "50",
     "5",
+    "10",
   ])
   // At the close Amber, above it green, below it red.
-  await expect(rows.nth(0).getByRole("cell").nth(2)).toHaveClass(
+  await expect(rows.nth(0).getByRole("cell").nth(3)).toHaveClass(
     /\btext-warning\b/
   )
-  await expect(rows.nth(0).getByRole("cell").nth(3)).toHaveClass(/\btext-up\b/)
-  await expect(rows.nth(1).getByRole("cell").nth(2)).toHaveClass(
+  await expect(rows.nth(0).getByRole("cell").nth(4)).toHaveClass(/\btext-up\b/)
+  await expect(rows.nth(1).getByRole("cell").nth(3)).toHaveClass(
     /\btext-down\b/
   )
   await expect(shown.getByLabel("Last price")).toHaveText("1,000")
@@ -113,13 +118,16 @@ test("a watched book shows dashes, then its best 5 levels a side with Freq colou
   await relay.sendStockbit([
     stockbitOrderBookFrame(code, "BID", [[1_000, 9, 77]]),
   ])
+  // 77 lots over 9 orders.
   await expect(rows.nth(0).getByRole("cell")).toHaveText([
+    "9",
     "9",
     "77",
     "1,000",
     "1,005",
     "10",
     "1",
+    "10",
   ])
   await expect(rows.nth(1).getByRole("cell").nth(0)).toHaveText(DASH)
   relay.close()
