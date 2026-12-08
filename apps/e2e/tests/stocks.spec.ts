@@ -2555,11 +2555,30 @@ test.describe.serial("the Broker inventory tab", () => {
     await expect
       .poll(() => plottedLines(page))
       .toStrictEqual(["AK [F] +2,370", "YP [D] +1,580", "AK [D] −3,950"])
-    // The legend has a row for each.
+    // The legend has a row for each, with no day hovered over the Range: AK
+    // bought 30 lots a day for foreign investors and sold 50 for domestic
+    // ones at 1,175 on average, a trade every 5 lots, over 79 built days.
+    await expect(legend(page)).toContainText(/Range.+80 days/)
     await expect(legend(page).getByRole("rowheader")).toHaveText([
       "AK[F]",
       "YP[D]",
       "AK[D]",
+    ])
+    const rangeRow = (tag: string) =>
+      legend(page)
+        .getByRole("row")
+        .filter({ has: page.getByRole("rowheader").getByText(tag) })
+    await expect(rangeRow("AK[F]").getByRole("cell")).toHaveText([
+      "+2,370",
+      "1,175",
+      "–",
+      "474",
+    ])
+    await expect(rangeRow("AK[D]").getByRole("cell")).toHaveText([
+      "−3,950",
+      "–",
+      "1,175",
+      "790",
     ])
     // A link's bare code plots a line for each type it traded.
     await page.goto(`${DASHBOARD}/stocks/WBSA?range=1Y&brokers=AK`)
@@ -2788,6 +2807,8 @@ test.describe.serial("the Broker inventory tab", () => {
     // less the gap at 55, so 60 × 100 by then. It buys 120 lots a day, a
     // trade every 5 lots: a Freq of 24.
     await expect.poll(() => linkedDay(legend(page))).toBe(first)
+    // The day's candle, as the SVG chart's tooltip read it.
+    await expect(legend(page)).toContainText("O 9,000 H 9,000 L 9,000 C 9,000")
     const ypDay = legendRow(page, "YP")
     await expect(ypDay.getByRole("rowheader")).toHaveText("YP[D]")
     await expect(ypDay.getByRole("cell")).toHaveText([
@@ -2907,6 +2928,40 @@ test.describe.serial("the Broker inventory tab", () => {
       "href",
       `/market-live?code=BBCA&day=${newest}`
     )
+    // Hidden until focused; focused by the keyboard, it shows over the
+    // chart, so a sighted keyboard user sees where focus is.
+    // Whether the link is what shows at its own middle: a visually hidden
+    // one is clipped away, so the page shows what lies under it.
+    const shown = () =>
+      candle.evaluate((link) => {
+        const box = link.getBoundingClientRect()
+        const at = document.elementFromPoint(
+          box.x + box.width / 2,
+          box.y + box.height / 2
+        )
+        return at !== null && link.contains(at)
+      })
+    expect(await shown()).toBe(false)
+    await expect(async () => {
+      await candle.focus()
+      await expect(candle).toBeFocused({ timeout: 1000 })
+    }).toPass()
+    await expect.poll(shown).toBe(true)
+    const chartBox = await inventoryChart(page).boundingBox()
+    const box = await candle.boundingBox()
+    expect(chartBox).not.toBeNull()
+    expect(box).not.toBeNull()
+    if (chartBox !== null && box !== null) {
+      expect(box.x).toBeGreaterThanOrEqual(chartBox.x)
+      expect(box.y).toBeGreaterThanOrEqual(chartBox.y)
+      expect(box.x + box.width).toBeLessThanOrEqual(chartBox.x + chartBox.width)
+      expect(box.y + box.height).toBeLessThanOrEqual(
+        chartBox.y + chartBox.height
+      )
+    }
+    // Tab moves on to the candle before, which shows in its place.
+    await page.keyboard.press("Shift+Tab")
+    await expect.poll(shown).toBe(false)
   })
 
   test("a selection and a pinned day hold through a resize, and the pointer reads days at a phone's width", async ({

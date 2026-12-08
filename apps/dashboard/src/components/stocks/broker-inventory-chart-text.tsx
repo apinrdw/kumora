@@ -5,12 +5,15 @@
 // reads the chart's props, never its drawing, so the SVG chart and the
 // canvas chart that replaces it carry the same copy, and e2e reads it.
 // Each candle is a link to its day in Market Live Waves, as the SVG's
-// candles were: the canvas has none.
+// candles were: the canvas has none. A candle's link shows over the chart
+// while it has focus, so a keyboard shows where it is.
 import type { StockCode, WibDate } from "@workspace/relay"
 import { Link } from "@tanstack/react-router"
+import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 import { Fragment } from "react"
 
+import { kFocus } from "@/components/k/styles"
 import { netCell } from "@/components/stocks/broker-summary"
 import {
   candleAt,
@@ -57,7 +60,8 @@ const ohlc = (candles: CandleColumns, k: number) =>
   )
 
 // Each built day's candle, a link to that recorded day in Market Live Waves,
-// with its open, high, low and close.
+// with its open, high, low and close. Visually hidden but for the one with
+// focus, which shows at the bottom of the plot.
 function Candles({
   code,
   days,
@@ -68,7 +72,10 @@ function Candles({
   candles: CandleColumns
 }) {
   return (
-    <ul aria-label="Candles">
+    <ul
+      aria-label="Candles"
+      className="focus-within:bg-canvas sr-only focus-within:pointer-events-auto focus-within:not-sr-only focus-within:absolute focus-within:bottom-[22%] focus-within:left-1/2 focus-within:z-10 focus-within:-translate-x-1/2 focus-within:rounded-sm focus-within:border focus-within:border-border focus-within:px-2 focus-within:py-1 focus-within:text-[12px] focus-within:whitespace-nowrap focus-within:text-muted-foreground [&>li:not(:focus-within)]:sr-only"
+    >
       {candles.day.map((index, k) => {
         const day = days[index]
         if (day === undefined) return null
@@ -78,6 +85,10 @@ function Candles({
               to="/market-live"
               search={{ code, day }}
               aria-label={`Open ${Effect.runSync(shortDay(day))} in Market Live Waves`}
+              className={cn(
+                "font-semibold text-foreground underline underline-offset-[3px]",
+                kFocus
+              )}
             >
               {Effect.runSync(shortDay(day))}
             </Link>{" "}
@@ -161,52 +172,55 @@ export function BrokerInventoryChartText({
 }) {
   const last = Effect.runSync(lastClose(candles))
   return (
+    // Over the plot, so a focused candle's link can show there.
     <div
       role="group"
       aria-label="Broker inventory chart as text"
-      className="sr-only"
+      className="pointer-events-none absolute inset-0"
     >
-      <ul aria-label="Plotted lines">
-        {lines.map((line) => (
-          <li key={line.key}>
-            {Effect.runSync(lineName(line))}{" "}
-            {Effect.runSync(netCell(line.values.at(-1) ?? 0, measure))}
-          </li>
-        ))}
-      </ul>
-      <GapDays days={days} built={built} />
-      {inView !== undefined && (
-        <p>
-          In view: <Days days={days} span={inView} />,{" "}
-          {Effect.runSync(count(inView[1] - inView[0] + 1, "day", "days"))}
-        </p>
-      )}
-      <p>
-        Selection:{" "}
-        {selection === undefined ? (
-          "none"
-        ) : (
-          <>
-            <Days days={days} span={selection} />,{" "}
-            {Effect.runSync(
-              count(selection[1] - selection[0] + 1, "day", "days")
-            )}
-          </>
+      <div className="sr-only">
+        <ul aria-label="Plotted lines">
+          {lines.map((line) => (
+            <li key={line.key}>
+              {Effect.runSync(lineName(line))}{" "}
+              {Effect.runSync(netCell(line.values.at(-1) ?? 0, measure))}
+            </li>
+          ))}
+        </ul>
+        <GapDays days={days} built={built} />
+        {inView !== undefined && (
+          <p>
+            In view: <Days days={days} span={inView} />,{" "}
+            {Effect.runSync(count(inView[1] - inView[0] + 1, "day", "days"))}
+          </p>
         )}
-      </p>
-      {last !== undefined && (
         <p>
-          Last close: {Effect.runSync(price(last.close))},{" "}
-          {last.rising ? "up" : "down"}
+          Selection:{" "}
+          {selection === undefined ? (
+            "none"
+          ) : (
+            <>
+              <Days days={days} span={selection} />,{" "}
+              {Effect.runSync(
+                count(selection[1] - selection[0] + 1, "day", "days")
+              )}
+            </>
+          )}
         </p>
-      )}
-      {marked !== undefined && (
-        <p>
-          {pinned ? "Pinned" : "Hovered"} day: <Day date={days[marked]} />
-        </p>
-      )}
-      {pointerPrice !== undefined && <p>Crosshair price: {pointerPrice}</p>}
-      <AvgLines avgLines={avgLines} />
+        {last !== undefined && (
+          <p>
+            Last close: {Effect.runSync(price(last.close))},{" "}
+            {last.rising ? "up" : "down"}
+          </p>
+        )}
+        {marked !== undefined && (
+          <p>
+            {pinned ? "Pinned" : "Hovered"} day: <Day date={days[marked]} />
+          </p>
+        )}
+        {pointerPrice !== undefined && <p>Crosshair price: {pointerPrice}</p>}
+        <AvgLines avgLines={avgLines} />
+      </div>
       <Candles code={code} days={days} candles={candles} />
     </div>
   )
