@@ -12,6 +12,7 @@ import { Effect, Option, Schema } from "effect"
 import { type ReactNode, useEffect, useMemo, useState } from "react"
 
 import { KInput } from "@/components/k/input"
+import { ChartCredit } from "@/components/k/chart-credit"
 import { kCard, kFocus } from "@/components/k/styles"
 import {
   BrokerInventoryChart,
@@ -451,7 +452,7 @@ const shownAvgLines = Effect.fnUntraced(function* (
 
 // Variant A: the filter strip and the chart, its legend on the plot, the
 // Broker summary docked on its right edge and its Net buy / Net sell key
-// under it, in one card, the Net buyers and Net sellers tables under that.
+// and the library's credit under it, in one card, the Net buyers and Net sellers tables under that.
 function ChartAndLegend({
   code,
   read,
@@ -553,6 +554,7 @@ function ChartAndLegend({
             lines={view.lines.filter(({ buyer }) => !buyer)}
           />
         </div>
+        <ChartCredit />
       </div>
       {netTables}
     </div>

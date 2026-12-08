@@ -171,6 +171,9 @@ const draw = Effect.fnUntraced(function* (element: HTMLElement) {
       background: { color: "transparent" },
       textColor: colors.muted,
       fontSize: 11,
+      // The tab carries the attribution under the chart, as Market Live's
+      // candle chart does.
+      attributionLogo: false,
       panes: { separatorColor: colors.border },
     },
     grid: {
