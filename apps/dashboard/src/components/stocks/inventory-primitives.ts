@@ -19,8 +19,13 @@ import { Effect } from "effect"
 
 import type { DaySpan } from "@/lib/broker-inventory"
 import { daysInView } from "@/lib/days-in-view"
-import { LABEL_PADDING, type LabelBox, layoutAvgLabels } from "@/lib/avg-labels"
-import { TAG_HEIGHT, pushApart } from "@/lib/line-tags"
+import {
+  LABEL_HEIGHT,
+  LABEL_PADDING,
+  type LabelBox,
+  layoutAvgLabels,
+} from "@/lib/avg-labels"
+import { lineTagHeight, pushApart } from "@/lib/line-tags"
 
 // A band's "gap" label runs across it from this many px wide; a narrower
 // band has none.
@@ -260,8 +265,9 @@ interface TaggedLine {
 class LineTags implements ISeriesPrimitive<Time> {
   private attachedTo: SeriesAttachedParameter<Time> | undefined
   private views: ReadonlyArray<ISeriesPrimitiveAxisView> = []
-  // Each drawn tag's line and its centre's y, for `tagAt`.
+  // Each drawn tag's line and its centre's y, and their height, for `tagAt`.
   private placed: ReadonlyArray<{ key: string; y: number }> = []
+  private height = 0
 
   constructor(
     private readonly lines: ReadonlyArray<TaggedLine>,
@@ -291,10 +297,11 @@ class LineTags implements ISeriesPrimitive<Time> {
       const y = series.priceToCoordinate(net)
       return y === null ? [] : [{ line, net, y }]
     })
+    this.height = Effect.runSync(lineTagHeight(window.devicePixelRatio || 1))
     const ys = Effect.runSync(
       pushApart(
         shown.map(({ y }) => y),
-        { gap: TAG_HEIGHT, top: 0, bottom: series.getPane().getHeight() }
+        { gap: this.height, top: 0, bottom: series.getPane().getHeight() }
       )
     )
     this.placed = shown.map(({ line }, at) => ({
@@ -319,7 +326,8 @@ class LineTags implements ISeriesPrimitive<Time> {
 
   // The line whose tag is at `y` on the axis, if any.
   tagAt(y: number) {
-    return this.placed.find((tag) => Math.abs(tag.y - y) <= TAG_HEIGHT / 2)?.key
+    return this.placed.find((tag) => Math.abs(tag.y - y) <= this.height / 2)
+      ?.key
   }
 }
 
@@ -380,9 +388,9 @@ class AvgLabels extends Drawn {
         context.fillStyle = color
         context.fillRect(
           box.left * h,
-          (box.y - TAG_HEIGHT / 2) * v,
+          (box.y - LABEL_HEIGHT / 2) * v,
           (box.right - box.left) * h,
-          TAG_HEIGHT * v
+          LABEL_HEIGHT * v
         )
         context.fillStyle = this.colors.ink
         context.fillText(box.text, (box.right - LABEL_PADDING) * h, box.y * v)

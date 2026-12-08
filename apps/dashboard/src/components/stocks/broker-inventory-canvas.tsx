@@ -52,7 +52,7 @@ import {
 } from "@/lib/broker-inventory"
 import { type View, clampView, daysInView, showsAll } from "@/lib/days-in-view"
 import { shortDay } from "@/lib/format"
-import { lineTag, signedNet } from "@/lib/line-tags"
+import { AXIS_FONT_SIZE, lineTag, signedNet } from "@/lib/line-tags"
 import { priceLabel } from "@/lib/price-axis"
 import type { CandleColumns } from "@/server/broker-totals/inventory"
 
@@ -118,9 +118,8 @@ const netLabel = (net: number) => Effect.runSync(signedNet(net))
 
 // A tag's padding and the axis' tick and border beside its text, in px.
 const TAG_PADDING = 22
-// The library's own type: 11 px in its default family.
-const AXIS_FONT =
-  "11px -apple-system, BlinkMacSystemFont, 'Trebuchet MS', Roboto, Ubuntu, sans-serif"
+// The axis type in the library's default family.
+const AXIS_FONT = `${AXIS_FONT_SIZE}px -apple-system, BlinkMacSystemFont, 'Trebuchet MS', Roboto, Ubuntu, sans-serif`
 
 // `text`'s width in the axis' type.
 let measure: CanvasRenderingContext2D | null | undefined
@@ -188,7 +187,7 @@ const draw = Effect.fnUntraced(function* (element: HTMLElement) {
     layout: {
       background: { color: "transparent" },
       textColor: colors.muted,
-      fontSize: 11,
+      fontSize: AXIS_FONT_SIZE,
       // Decision: the logo is hidden only where ChartCredit is shown
       // (apps/dashboard/docs/adr/0175-a-chart-hides-the-library-logo-only-under-chartcredit.md)
       attributionLogo: false,

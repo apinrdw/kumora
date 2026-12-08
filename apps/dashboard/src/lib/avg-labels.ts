@@ -3,10 +3,12 @@
 // line's price, none over another.
 import { Effect } from "effect"
 
-import { TAG_HEIGHT, stackApart } from "@/lib/line-tags"
+import { stackApart } from "@/lib/line-tags"
 
-// A label is a tag, `TAG_HEIGHT` tall, with this many px each side of its
-// text, and a column of labels this many px between it and the next.
+// A label is this many px tall, its 11 px type drawn by us, not by the
+// library as the lines' tags are, with this many px each side of its text,
+// and a column of labels this many px between it and the next.
+export const LABEL_HEIGHT = 17
 export const LABEL_PADDING = 4
 const COLUMN_GAP = 2
 
@@ -50,7 +52,7 @@ const inColumns = Effect.fnUntraced(function* (
 ) {
   const placed = yield* stackApart(
     rows.map(({ y }) => y),
-    { gap: TAG_HEIGHT, top: 0, bottom: pane.height }
+    { gap: LABEL_HEIGHT, top: 0, bottom: pane.height }
   )
   const widest: Array<number> = []
   rows.forEach(({ width }, at) => {
@@ -83,7 +85,7 @@ export const layoutAvgLabels = Effect.fnUntraced(function* (
   measure: (text: string) => number
 ) {
   const none: AvgLabelLayout = { shown: [], more: undefined }
-  const holds = Math.floor(pane.height / TAG_HEIGHT)
+  const holds = Math.floor(pane.height / LABEL_HEIGHT)
   if (holds === 0 || labels.length === 0) return none
   const row = (y: number, text: string): Row => ({
     y,

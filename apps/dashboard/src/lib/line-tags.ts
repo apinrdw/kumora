@@ -7,11 +7,23 @@ import { Effect } from "effect"
 import { type Line, lineName } from "@/lib/broker-inventory"
 import { compact, sign } from "@/lib/format"
 
+/** The chart's axis type, px: its axes' labels and the lines' tags. */
+export const AXIS_FONT_SIZE = 11
+
 /**
- * A tag against an axis is this many px tall, 11 px type and its padding:
- * a line's on the net axis and an Avg line's label on the price axis.
+ * How tall, in px, Lightweight Charts 5.2.1 draws a line's tag on the net
+ * axis at `ratio` device pixels a px: the axis type with 2.5/12 of it
+ * padding above and below (dist/lightweight-charts.development.mjs:312) and
+ * 2/12 more for a primitive's label (:3285), rounded to device pixels and
+ * made even or odd as its tick is (:874-877). 19 px at a ratio of 1, 20 at 2.
  */
-export const TAG_HEIGHT = 17
+export const lineTagHeight = (ratio: number) =>
+  Effect.sync(() => {
+    const tall = AXIS_FONT_SIZE * (1 + (2 * (2.5 + 2)) / 12)
+    const tick = Math.max(1, Math.floor(ratio))
+    const pixels = Math.round(tall * ratio)
+    return (pixels % 2 === tick % 2 ? pixels : pixels + 1) / ratio
+  })
 
 /** +2.37K, −350: a net keeps its sign, as balances do. */
 export const signedNet = Effect.fnUntraced(function* (net: number) {
