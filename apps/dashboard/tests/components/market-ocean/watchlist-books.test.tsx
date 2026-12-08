@@ -93,16 +93,16 @@ const rows = (host: HTMLElement, code: string) =>
     [...row.querySelectorAll("td")].map((cell) => cell.textContent)
   )
 
-test("a watched book shows its best 5 levels a side with Freq, and follows its book", () => {
+test("a watched book shows its best 5 levels a side with Freq and lots per order, and follows its book", () => {
   const { host, stores } = render([BBCA])
   act(() => stores.books.apply(delta([BOOK])))
   expect(shown(host, "BBCA").textContent).toContain("Bank Central Asia Tbk.")
   expect(rows(host, "BBCA")).toEqual([
-    ["1", "10", "9,000", "9,025", "10", "1"],
-    ["2", "20", "8,975", "9,050", "20", "2"],
-    ["3", "30", "8,950", "9,075", "30", "3"],
-    ["4", "40", "8,925", "9,100", "40", "4"],
-    ["5", "50", "8,900", "9,125", "50", "5"],
+    ["10", "1", "10", "9,000", "9,025", "10", "1", "10"],
+    ["10", "2", "20", "8,975", "9,050", "20", "2", "10"],
+    ["10", "3", "30", "8,950", "9,075", "30", "3", "10"],
+    ["10", "4", "40", "8,925", "9,100", "40", "4", "10"],
+    ["10", "5", "50", "8,900", "9,125", "50", "5", "10"],
   ])
   act(() =>
     stores.books.apply(
@@ -111,7 +111,17 @@ test("a watched book shows its best 5 levels a side with Freq, and follows its b
       ])
     )
   )
-  expect(rows(host, "BBCA")[0]).toEqual(["9", "77", "9,000", "—", "—", "—"])
+  // 77 lots over 9 orders.
+  expect(rows(host, "BBCA")[0]).toEqual([
+    "9",
+    "9",
+    "77",
+    "9,000",
+    "—",
+    "—",
+    "—",
+    "—",
+  ])
 })
 
 test("the watched books are in code order, A to Z, whatever order they were added in", () => {
@@ -126,7 +136,7 @@ test("the watched books are in code order, A to Z, whatever order they were adde
 test("a code with no book yet shows its watched book with '—' levels, not zeros", () => {
   const { host } = render([TLKM])
   expect(rows(host, "TLKM")).toEqual(
-    Array.from({ length: 5 }, () => ["—", "—", "—", "—", "—", "—"])
+    Array.from({ length: 5 }, () => Array.from({ length: 8 }, () => "—"))
   )
 })
 
