@@ -72,23 +72,50 @@ export function useDayPointer({
   const press = useRef<Press>(undefined)
   // Each finger on a touch screen, by its x.
   const fingers = useRef(new Map<number, number>())
+  // Where the pointer last was over the chart, until it leaves.
+  const last = useRef<{ readonly x: number; readonly y: number }>(undefined)
 
   // A press that moved far enough drags from then on.
-  const dragTo = (event: PointerEvent<HTMLElement>, day: number) => {
+  const startDrag = (event: PointerEvent<HTMLElement>) => {
     const current = press.current
-    if (current?.kind !== "days") return
-    if (!current.drag && Math.abs(event.clientX - current.x) > DRAG) {
-      current.drag = true
-      // A drag released off the chart still selects.
-      event.currentTarget.setPointerCapture(event.pointerId)
-    }
-    if (!current.drag) return
-    // A drag that wanders over the panels selects no text.
-    document.getSelection()?.removeAllRanges()
-    setDrag(Effect.runSync(ordered(current.day, day)))
+    if (current?.kind !== "days" || current.drag) return
+    if (Math.abs(event.clientX - current.x) <= DRAG) return
+    current.drag = true
+    // A drag released off the chart still selects.
+    event.currentTarget.setPointerCapture(event.pointerId)
   }
 
   const dragging = () => press.current?.kind === "days" && press.current.drag
+
+  // What the pointer at (`x`, `y`) reads: the day under it, which a drag
+  // runs to, whether it is on a candle's body, and the price under it.
+  const readAt = (x: number, y: number) => {
+    const at = geometry()
+    const day = at?.dayAt(x)
+    const current = press.current
+    if (day !== undefined && current?.kind === "days" && current.drag) {
+      // A drag that wanders over the panels selects no text.
+      document.getSelection()?.removeAllRanges()
+      setDrag(Effect.runSync(ordered(current.day, day)))
+    }
+    setOverCandle(!dragging() && at?.candleAt(x, y) !== undefined)
+    onPrice(at?.priceAt(y))
+    onHover(day)
+  }
+
+  // The view moved under the pointer: it reads where it is again, or
+  // nothing once it has left. Two fingers' pan reads nothing as it runs.
+  const reread = () => {
+    if (fingers.current.size >= 2) return
+    const at = last.current
+    if (at !== undefined) {
+      readAt(at.x, at.y)
+      return
+    }
+    setOverCandle(false)
+    onPrice(undefined)
+    onHover(undefined)
+  }
 
   // A second finger ends any selection and pans with the first; a finger
   // lifted leaves the others. Whether `event` is two fingers' pan.
@@ -138,19 +165,15 @@ export function useDayPointer({
   const handlers = {
     onPointerDown: (event: PointerEvent<HTMLElement>) => {
       if (twoFingers(event)) return
+      last.current = { x: event.clientX, y: event.clientY }
       press.current = pressAt(event)
     },
     onPointerMove: (event: PointerEvent<HTMLElement>) => {
       if (twoFingers(event)) return
+      last.current = { x: event.clientX, y: event.clientY }
       panTo(event)
-      const at = geometry()
-      const day = at?.dayAt(event.clientX)
-      if (day !== undefined) dragTo(event, day)
-      setOverCandle(
-        !dragging() && at?.candleAt(event.clientX, event.clientY) !== undefined
-      )
-      onPrice(at?.priceAt(event.clientY))
-      onHover(day)
+      startDrag(event)
+      readAt(event.clientX, event.clientY)
     },
     onPointerUp: (event: PointerEvent<HTMLElement>) => {
       twoFingers(event)
@@ -179,10 +202,9 @@ export function useDayPointer({
     },
     onPointerLeave: () => {
       if (dragging()) return
-      setOverCandle(false)
-      onPrice(undefined)
-      onHover(undefined)
+      last.current = undefined
+      reread()
     },
   }
-  return { drag, overCandle, handlers }
+  return { drag, overCandle, handlers, reread }
 }

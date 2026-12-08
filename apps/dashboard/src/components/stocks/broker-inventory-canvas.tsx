@@ -829,12 +829,39 @@ function usePlotBox(
   }, [drawing, host, onPlot])
 }
 
-export default function BrokerInventoryCanvas(props: CanvasProps) {
+// A zoom or pan moves the days under a pointer held still: once the library
+// has laid the view out, the pointer reads the day and price now under it.
+function useRereadOnView(drawing: Drawing | undefined, reread: () => void) {
+  const latest = useRef(reread)
+  useEffect(() => {
+    latest.current = reread
+  })
+  useEffect(() => {
+    if (drawing === undefined) return
+    const timeScale = drawing.chart.timeScale()
+    let frame = 0
+    const later = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => latest.current())
+    }
+    timeScale.subscribeVisibleLogicalRangeChange(later)
+    return () => {
+      cancelAnimationFrame(frame)
+      timeScale.unsubscribeVisibleLogicalRangeChange(later)
+    }
+  }, [drawing])
+}
+
+// The pointer on the canvas, read through its geometry, and read again
+// as the view moves under it.
+function useCanvasPointer(
+  drawing: Drawing | undefined,
+  host: RefObject<HTMLDivElement | null>,
+  props: CanvasProps
+) {
   const { code, days, candles } = props
-  const host = useRef<HTMLDivElement>(null)
-  const [drawing, setDrawing] = useState<Drawing>()
   const navigate = useNavigate()
-  const { drag, overCandle, handlers } = useDayPointer({
+  const pointer = useDayPointer({
     geometry: () =>
       drawing === undefined || host.current === null
         ? undefined
@@ -851,6 +878,15 @@ export default function BrokerInventoryCanvas(props: CanvasProps) {
         void navigate({ to: "/market-live", search: { code, day: opened } })
     },
   })
+  useRereadOnView(drawing, pointer.reread)
+  return pointer
+}
+
+export default function BrokerInventoryCanvas(props: CanvasProps) {
+  const { code, days, candles } = props
+  const host = useRef<HTMLDivElement>(null)
+  const [drawing, setDrawing] = useState<Drawing>()
+  const { drag, overCandle, handlers } = useCanvasPointer(drawing, host, props)
 
   useEffect(() => {
     const element = host.current
