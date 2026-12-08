@@ -73,7 +73,9 @@ export function OceanSonar({
       <p aria-label="Coverage" className="text-[12px] text-muted-foreground">
         {Effect.runSync(coverageNote(scan))}
       </p>
-      <div className="min-h-0 flex-1 overflow-auto">
+      {/* The halves and the events split the height evenly, so the events
+          feed reads more than a handful of entries. */}
+      <div className="min-h-40 flex-1 basis-0 overflow-auto">
         <Halves
           scan={scan}
           onHover={setHovering}
@@ -91,7 +93,7 @@ export function OceanSonar({
         store={radar.events}
         codes={codes}
         onOpen={onEvent}
-        className="max-h-64 shrink-0 min-[1100px]:static min-[1100px]:max-h-64"
+        className="max-h-none min-h-40 flex-1 basis-0 min-[1100px]:static min-[1100px]:max-h-none"
       />
     </section>
   )

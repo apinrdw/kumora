@@ -23,6 +23,12 @@ const lotBar = (level: BookLevel, largest: number, side: "bid" | "offer") =>
     background: `linear-gradient(to ${side === "bid" ? "left" : "right"}, color-mix(in oklab, var(--semantic-${side === "bid" ? "up" : "down"}) 18%, transparent) ${(level.lots / largest) * 100}%, transparent 0)`,
   }))
 
+// A level's lots per order, in whole lots; none without orders.
+const perOrder = (level: BookLevel | undefined) =>
+  level && level.orders > 0
+    ? Effect.runSync(plain(Math.round(level.lots / level.orders)))
+    : undefined
+
 const CURVE_WIDTH = 360
 const CURVE_HEIGHT = 64
 
@@ -134,18 +140,31 @@ function Ladder({
       <table className="w-full text-[12px] tabular-nums">
         <thead className="text-[10px] tracking-[0.08em] text-muted-foreground uppercase">
           <tr className="h-6">
-            <th className="pl-1 text-right font-medium">Freq</th>
+            <th className="pl-1 text-right font-medium">
+              <abbr title="Lots per order" className="no-underline">
+                Lot/Ord
+              </abbr>
+            </th>
+            <th className="text-right font-medium">Freq</th>
             <th className="text-right font-medium">Lot</th>
             <th className="pr-2 text-right font-medium">Bid</th>
             <th className="pl-2 text-left font-medium">Offer</th>
             <th className="text-left font-medium">Lot</th>
-            <th className="pr-1 text-left font-medium">Freq</th>
+            <th className="text-left font-medium">Freq</th>
+            <th className="pr-1 text-left font-medium">
+              <abbr title="Lots per order" className="no-underline">
+                Lot/Ord
+              </abbr>
+            </th>
           </tr>
         </thead>
         <tbody>
           {rows.map(([bid, offer], index) => (
             <tr key={index} className="h-[22px]">
               <td className="pl-1 text-right text-muted-foreground">
+                {perOrder(bid)}
+              </td>
+              <td className="text-right text-muted-foreground">
                 {bid && Effect.runSync(plain(bid.orders))}
               </td>
               <td
@@ -191,9 +210,10 @@ function Ladder({
                   />
                 )}
               </td>
-              <td className="pr-1 text-muted-foreground">
+              <td className="text-muted-foreground">
                 {offer && Effect.runSync(plain(offer.orders))}
               </td>
+              <td className="pr-1 text-muted-foreground">{perOrder(offer)}</td>
             </tr>
           ))}
         </tbody>
