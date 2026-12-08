@@ -595,6 +595,33 @@ describe("BrokerInventoryCanvas", () => {
     )
   })
 
+  test("tags an Avg line between IDX ticks on the price axis at its own price, as the legend reads it", async () => {
+    await mount({
+      avgLines: [
+        {
+          key: BrokerPair.make("AK.F"),
+          side: "buy",
+          price: 9_012.5,
+          label: "AK [F] avg buy 9,013",
+          color: "var(--semantic-down)",
+        },
+      ],
+    })
+    // The library would label the line through the candles' format, which
+    // snaps 9,012.5 to the tick 9,025.
+    expect(candleSeries().priceLines).toContainEqual(
+      expect.objectContaining({ price: 9_012.5, axisLabelVisible: false })
+    )
+    const tags = candleSeries().primitives.flatMap((primitive) => {
+      primitive.updateAllViews?.()
+      return (primitive.priceAxisViews?.() ?? []).map((view) => ({
+        text: view.text(),
+        y: view.coordinate(),
+      }))
+    })
+    expect(tags).toContainEqual({ text: "9,013", y: (10_000 - 9_012.5) / 5 })
+  })
+
   test("the pointer on a line's tag on the net axis focuses that line, and off it unfocuses", async () => {
     netAxis.width = 60
     const onFocus = vi.fn<(key: LineKey | undefined) => void>()
