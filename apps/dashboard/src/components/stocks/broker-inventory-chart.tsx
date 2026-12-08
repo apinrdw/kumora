@@ -13,7 +13,7 @@
 //
 // An SVG of layers over one frame: the frame maps day indexes, nets, prices
 // and volumes to pixels, and each layer draws from it alone.
-import type { BrokerCode, StockCode, WibDate } from "@workspace/relay"
+import type { StockCode, WibDate } from "@workspace/relay"
 import { Link } from "@tanstack/react-router"
 import { Effect } from "effect"
 import {
@@ -25,20 +25,20 @@ import {
   useState,
 } from "react"
 
+import type { Line } from "@/lib/broker-inventory"
 import { compact, SIGN_INK, price, shortDay, sign } from "@/lib/format"
 import { labelPrices, priceLabel } from "@/lib/price-axis"
 import type { CandleColumns } from "@/server/broker-totals/inventory"
 
-// One plotted broker's line: its running net per axis day.
-export interface InventoryLine {
-  readonly broker: BrokerCode
+// One plotted line: its running net per axis day.
+export interface InventoryLine extends Line {
   readonly color: string
   readonly values: ReadonlyArray<number>
 }
 
 // The SVG's height until its container is measured, and the margins around
-// the plot: net labels on the left, the lines' broker codes then prices on
-// the right, day labels below.
+// the plot: net labels on the left, the lines' broker codes and investor
+// types then prices on the right, day labels below.
 const HEIGHT = 420
 const LEFT = 64
 const RIGHT = 84
@@ -762,7 +762,7 @@ const BrokerLines = memo(function BrokerLines({
   )
   return (
     <g>
-      {lines.map(({ broker, color, values }, line) => {
+      {lines.map(({ key, broker, investorType, color, values }, line) => {
         let solid = ""
         let dotted = ""
         for (let day = 1; day < values.length; day++) {
@@ -772,8 +772,9 @@ const BrokerLines = memo(function BrokerLines({
         }
         return (
           <g
-            key={broker}
+            key={key}
             data-broker={broker}
+            data-investor-type={investorType}
             style={{ color }}
             pointerEvents="none"
           >
@@ -797,7 +798,12 @@ const BrokerLines = memo(function BrokerLines({
               fill="currentColor"
               className="text-[10px] font-semibold"
             >
-              {broker}
+              <tspan>{broker}</tspan>
+              {investorType !== undefined && (
+                <tspan dx={2} className="font-medium">
+                  [{investorType}]
+                </tspan>
+              )}
             </text>
           </g>
         )

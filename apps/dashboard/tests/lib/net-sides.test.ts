@@ -2,10 +2,11 @@ import { describe, expect, it } from "@effect/vitest"
 import { BrokerCode } from "@workspace/relay"
 import { Effect } from "effect"
 
-import { netSides, type SummaryRow } from "@/lib/broker-inventory"
+import { BrokerPair, netSides, type SummaryRow } from "@/lib/broker-inventory"
 
 // A summary row with only its broker and net set.
 const row = (broker: string, net: number): SummaryRow => ({
+  key: BrokerPair.make(`${broker}.D`),
   broker: BrokerCode.make(broker),
   investorType: "D",
   buyLots: 0,
@@ -52,6 +53,20 @@ describe("Net buyers and Net sellers", () => {
       expect(codes(buyers)).toStrictEqual(["AK", "ZP"])
       expect(codes(sellers)).toStrictEqual(["CS", "XL", "BB", "YU"])
     })
+  )
+
+  it.effect(
+    "puts each investor type of a broker on its own side, as its own row",
+    () =>
+      Effect.gen(function* () {
+        const { buyers, sellers } = yield* netSides([
+          { ...row("AK", 40), key: BrokerPair.make("AK.F"), investorType: "F" },
+          row("YP", 10),
+          row("AK", -25),
+        ])
+        expect(buyers.map(({ key }) => key)).toStrictEqual(["AK.F", "YP.D"])
+        expect(sellers.map(({ key }) => key)).toStrictEqual(["AK.D"])
+      })
   )
 
   it.effect("leaves a side empty when no broker is on it", () =>

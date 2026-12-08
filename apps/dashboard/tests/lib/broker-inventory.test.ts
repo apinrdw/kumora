@@ -3,9 +3,13 @@ import { BrokerCode, type InvestorType, WibDate } from "@workspace/relay"
 import { Effect } from "effect"
 
 import {
+  BrokerPair,
   brokerSummary,
   customFrom,
-  plottedBrokers,
+  type Line,
+  lineOf,
+  plottedLines,
+  pressedRows,
   rangeStart,
   brokersToDate,
   hoverDay,
@@ -13,6 +17,7 @@ import {
   selectionSummary,
   type SummaryRow,
   summaryFooter,
+  toggleRow,
   topBrokers,
 } from "@/lib/broker-inventory"
 import type { BrokerInventoryRead } from "@/server/broker-totals/inventory"
@@ -75,8 +80,17 @@ const read = (
 
 const LOTS = { measure: "lots", investor: "all" } as const
 const VALUE = { measure: "value", investor: "all" } as const
+const FOREIGN = { measure: "lots", investor: "foreign" } as const
+const DOMESTIC = { measure: "lots", investor: "domestic" } as const
 const YP = BrokerCode.make("YP")
 const PD = BrokerCode.make("PD")
+
+// A line, by its key: `YP.D` for a pair, `YP` for a broker alone.
+const lineAt = (key: string): Line =>
+  Effect.runSync(
+    lineOf(key.includes(".") ? BrokerPair.make(key) : BrokerCode.make(key))
+  )
+const lines = (...keys: ReadonlyArray<string>) => keys.map(lineAt)
 
 // Mon 2 Nov to Fri 6 Nov 2026. Wednesday is a gap; on Thursday the stock
 // didn't trade.
@@ -90,7 +104,7 @@ const WEEK = [
 
 describe("broker inventory", () => {
   it.effect(
-    "carries each broker's running net across a gap and a day it didn't trade",
+    "carries each pair's running net across a gap and a day it didn't trade, a broker's foreign and domestic sides apart",
     () =>
       Effect.gen(function* () {
         const week = read(
@@ -105,9 +119,21 @@ describe("broker inventory", () => {
             [4, "PD", "D", 20, 10],
           ]
         )
-        const nets = yield* brokersToDate(week, LOTS, [YP, PD])
-        expect(nets.get(YP)?.net).toStrictEqual([60, 90, 90, 90, 80])
-        expect(nets.get(PD)?.net).toStrictEqual([-60, -90, -90, -90, -80])
+        const nets = yield* brokersToDate(
+          week,
+          LOTS,
+          lines("YP.D", "YP.F", "PD.D", "PD.F")
+        )
+        const net = (key: string) => nets.get(lineAt(key).key)?.net
+        expect(net("YP.D")).toStrictEqual([60, 60, 60, 60, 50])
+        expect(net("YP.F")).toStrictEqual([0, 30, 30, 30, 30])
+        expect(net("PD.D")).toStrictEqual([0, -30, -30, -30, -20])
+        expect(net("PD.F")).toStrictEqual([-60, -60, -60, -60, -60])
+        expect(nets.get(lineAt("YP.D").key)).toMatchObject({
+          key: "YP.D",
+          broker: "YP",
+          investorType: "D",
+        })
       })
   )
 
@@ -120,18 +146,19 @@ describe("broker inventory", () => {
         const flat = read(WEEK.slice(0, 2), [], rows)
         expect(gap.built).toStrictEqual([true, false])
         expect(flat.built).toStrictEqual([true, true])
+        const yp = lineAt("YP.D")
         expect(
-          (yield* brokersToDate(gap, LOTS, [YP])).get(YP)?.net
+          (yield* brokersToDate(gap, LOTS, [yp])).get(yp.key)?.net
         ).toStrictEqual([10, 10])
         expect(
-          (yield* brokersToDate(flat, LOTS, [YP])).get(YP)?.net
+          (yield* brokersToDate(flat, LOTS, [yp])).get(yp.key)?.net
         ).toStrictEqual([10, 10])
       })
   )
 
   it.effect("plots nothing for a broker the range never saw", () =>
     Effect.gen(function* () {
-      const nets = yield* brokersToDate(read(WEEK, [], []), LOTS, [YP])
+      const nets = yield* brokersToDate(read(WEEK, [], []), LOTS, lines("YP"))
       expect(nets.get(YP)?.net).toStrictEqual([0, 0, 0, 0, 0])
     })
   )
@@ -162,13 +189,13 @@ describe("broker inventory", () => {
         const top = (week: BrokerInventoryRead) =>
           Effect.flatMap(brokerSummary(week, LOTS), topBrokers)
         expect(yield* top(read(WEEK.slice(0, 2), [], rows))).toStrictEqual({
-          buy: ["AA", "BB", "CC", "DD", "EE"],
-          sell: ["GG", "HH", "II", "JJ", "KK"],
+          buy: ["AA.D", "BB.D", "CC.D", "DD.F", "EE.D"],
+          sell: ["GG.D", "HH.D", "II.F", "JJ.D", "KK.D"],
         })
         // Days 0 to 3: Thursday's index is 3 in the longer range.
         expect(yield* top(read(WEEK.slice(0, 4), [], rows))).toStrictEqual({
-          buy: ["CC", "DD", "EE", "MM", "FF"],
-          sell: ["GG", "BB", "AA", "HH", "II"],
+          buy: ["CC.D", "DD.F", "EE.D", "MM.D", "FF.D"],
+          sell: ["GG.D", "BB.D", "AA.D", "HH.D", "II.F"],
         })
       })
   )
@@ -186,39 +213,161 @@ describe("broker inventory", () => {
       )
       expect(
         yield* Effect.flatMap(brokerSummary(week, LOTS), topBrokers)
-      ).toStrictEqual({ buy: ["YP"], sell: ["PD"] })
+      ).toStrictEqual({ buy: ["YP.D"], sell: ["PD.D"] })
     })
   )
 })
 
-describe("the plotted brokers", () => {
-  const top = {
-    buy: [BrokerCode.make("AA"), YP],
-    sell: [BrokerCode.make("ZZ")],
-  }
+describe("the plotted lines", () => {
+  // AA buys for both investor types; ZZ sells for domestic ones; YP buys
+  // for domestic ones, PD for foreign ones.
+  const week = read(
+    WEEK,
+    [],
+    [
+      [0, "AA", "F", 50, 0],
+      [0, "AA", "D", 40, 0],
+      [0, "YP", "D", 10, 0],
+      [0, "PD", "F", 5, 0],
+      [0, "ZZ", "D", 0, 105],
+    ]
+  )
+  const plotted = (chips: Parameters<typeof plottedLines>[0], lens: Lens) =>
+    Effect.flatMap(brokerSummary(week, lens), (summary) =>
+      plottedLines(chips, summary, lens)
+    )
 
   it.effect(
-    "plots each chip's brokers in chip order, a broker once, by its first chip",
+    "plots each chip's lines in chip order, a line once, by its first chip",
     () =>
       Effect.gen(function* () {
         expect(
-          yield* plottedBrokers(["sell", PD, "buy", YP], top)
+          (yield* plotted(["sell", PD, "buy", YP], LOTS)).map(
+            ({ line, chip, rank }) => [line.key, chip, rank]
+          )
         ).toStrictEqual([
-          { broker: "ZZ", chip: "sell", rank: 0 },
-          { broker: "PD", chip: "PD", rank: 0 },
-          { broker: "AA", chip: "buy", rank: 0 },
-          { broker: "YP", chip: "buy", rank: 1 },
+          ["ZZ.D", "sell", 0],
+          ["PD.F", "PD", 0],
+          ["AA.F", "buy", 0],
+          ["AA.D", "buy", 1],
+          ["YP.D", "buy", 2],
         ])
         expect(
-          (yield* plottedBrokers([YP, "buy"], top)).map(({ broker }) => broker)
-        ).toStrictEqual(["YP", "AA"])
+          (yield* plotted([YP, "buy"], LOTS)).map(({ line }) => line.key)
+        ).toStrictEqual(["YP.D", "AA.F", "AA.D", "PD.F"])
+      })
+  )
+
+  it.effect(
+    "plots a bare broker code as a line per investor type it traded, and a pair's chip as that pair alone",
+    () =>
+      Effect.gen(function* () {
+        const AA = BrokerCode.make("AA")
+        expect(
+          (yield* plotted([AA], LOTS)).map(({ line, rank }) => [line, rank])
+        ).toStrictEqual([
+          [{ key: "AA.F", broker: "AA", investorType: "F" }, 0],
+          [{ key: "AA.D", broker: "AA", investorType: "D" }, 1],
+        ])
+        expect(
+          (yield* plotted([BrokerPair.make("AA.D")], LOTS)).map(
+            ({ line }) => line.key
+          )
+        ).toStrictEqual(["AA.D"])
+        // Under a filter the code has the one type the filter keeps.
+        expect(
+          (yield* plotted([AA], FOREIGN)).map(({ line }) => line.key)
+        ).toStrictEqual(["AA.F"])
+      })
+  )
+
+  it.effect(
+    "plots a broker the lens saw no side of flat and untagged, and no line for a pair the filter leaves out",
+    () =>
+      Effect.gen(function* () {
+        expect(
+          (yield* plotted([BrokerCode.make("CC"), PD], DOMESTIC)).map(
+            ({ line }) => line
+          )
+        ).toStrictEqual([
+          { key: "CC", broker: "CC", investorType: undefined },
+          { key: "PD", broker: "PD", investorType: undefined },
+        ])
+        expect(
+          yield* plotted([BrokerPair.make("AA.D")], FOREIGN)
+        ).toStrictEqual([])
+        // Under All a pair it never traded is that pair's flat line.
+        expect(
+          (yield* plotted([BrokerPair.make("YP.F")], LOTS)).map(
+            ({ line }) => line.key
+          )
+        ).toStrictEqual(["YP.F"])
       })
   )
 
   it.effect("plots nothing with no chips", () =>
     Effect.gen(function* () {
-      expect(yield* plottedBrokers([], top)).toStrictEqual([])
+      expect(yield* plotted([], LOTS)).toStrictEqual([])
     })
+  )
+})
+
+describe("a summary row's click", () => {
+  const week = read(
+    WEEK,
+    [],
+    [
+      [0, "AA", "F", 50, 0],
+      [0, "AA", "D", 40, 0],
+      [0, "YP", "D", 10, 0],
+    ]
+  )
+  const AA = BrokerCode.make("AA")
+  const row = (summary: ReadonlyArray<SummaryRow>, key: string) =>
+    Effect.fromNullishOr(summary.find((each) => each.key === key))
+
+  it.effect(
+    "adds its pair under All and its code under a filter, and a second click removes it",
+    () =>
+      Effect.gen(function* () {
+        const all = yield* brokerSummary(week, LOTS)
+        const added = yield* toggleRow(
+          ["buy"],
+          yield* row(all, "AA.D"),
+          LOTS,
+          all
+        )
+        expect(added).toStrictEqual(["buy", "AA.D"])
+        expect(yield* pressedRows(added, all)).toStrictEqual(new Set(["AA.D"]))
+        expect(
+          yield* toggleRow(added, yield* row(all, "AA.D"), LOTS, all)
+        ).toStrictEqual(["buy"])
+        const foreign = yield* brokerSummary(week, FOREIGN)
+        const kept = yield* toggleRow(
+          [],
+          yield* row(foreign, "AA.F"),
+          FOREIGN,
+          foreign
+        )
+        expect(kept).toStrictEqual(["AA"])
+        expect(
+          yield* toggleRow(kept, yield* row(foreign, "AA.F"), FOREIGN, foreign)
+        ).toStrictEqual([])
+      })
+  )
+
+  it.effect(
+    "under All, takes one type's line off a bare code's chip and keeps the other's",
+    () =>
+      Effect.gen(function* () {
+        const all = yield* brokerSummary(week, LOTS)
+        expect(yield* pressedRows([AA, "sell"], all)).toStrictEqual(
+          new Set(["AA.F", "AA.D"])
+        )
+        expect(
+          yield* toggleRow([AA, "sell"], yield* row(all, "AA.F"), LOTS, all)
+        ).toStrictEqual(["AA.D", "sell"])
+      })
   )
 })
 
@@ -234,14 +383,24 @@ describe("the broker summary", () => {
           [2, "YP", "F", 0, 10, 4500],
         ]
       )
-      const [yp] = yield* brokerSummary(week, LOTS)
-      // (100 × 1,000 + 300 × 2,000) / 400 and (40 × 2,000 + 10 × 4,500) / 50.
+      const [yp, foreign] = yield* brokerSummary(week, LOTS)
+      // (100 × 1,000 + 300 × 2,000) / 400; its foreign sides apart.
       expect(yp).toMatchObject({
+        key: "YP.D",
         broker: "YP",
+        investorType: "D",
         buyLots: 400,
         avgBuy: 1750,
-        sellLots: 50,
-        avgSell: 2500,
+        sellLots: 40,
+        avgSell: 2000,
+      })
+      expect(foreign).toMatchObject({
+        key: "YP.F",
+        investorType: "F",
+        buyLots: 0,
+        avgBuy: undefined,
+        sellLots: 10,
+        avgSell: 4500,
       })
     })
   )
@@ -264,20 +423,23 @@ describe("the broker summary", () => {
         )
         const lots = yield* brokerSummary(week, LOTS)
         const value = yield* brokerSummary(week, VALUE)
-        expect(lots.map(({ broker, net }) => [broker, net])).toStrictEqual([
-          ["PD", 20],
-          ["YP", -20],
+        expect(lots.map(({ key, net }) => [key, net])).toStrictEqual([
+          ["PD.D", 20],
+          ["YP.D", -20],
         ])
-        expect(value.map(({ broker, net }) => [broker, net])).toStrictEqual([
-          ["YP", 500_000],
-          ["PD", -500_000],
+        expect(value.map(({ key, net }) => [key, net])).toStrictEqual([
+          ["YP.D", 500_000],
+          ["PD.D", -500_000],
         ])
         expect(yield* topBrokers(value)).toStrictEqual({
-          buy: ["YP"],
-          sell: ["PD"],
+          buy: ["YP.D"],
+          sell: ["PD.D"],
         })
+        const yp = lineAt("YP.D")
         expect(
-          (yield* brokersToDate(week, VALUE, [YP])).get(YP)?.net?.slice(0, 2)
+          (yield* brokersToDate(week, VALUE, [yp]))
+            .get(yp.key)
+            ?.net?.slice(0, 2)
         ).toStrictEqual([2_000_000, 500_000])
       })
   )
@@ -305,26 +467,28 @@ describe("the broker summary", () => {
         )
         const freqs = (lens: Lens) =>
           Effect.map(brokerSummary(week, lens), (rows) =>
-            Object.fromEntries(rows.map(({ broker, freq }) => [broker, freq]))
+            Object.fromEntries(rows.map(({ key, freq }) => [key, freq]))
           )
-        expect(yield* freqs(LOTS)).toStrictEqual({
-          YP: 9,
-          PD: 7,
-          CC: 8,
-          AK: 4,
+        // Under All each type's sides lean on their own.
+        const all = {
+          "YP.F": 5,
+          "YP.D": 9,
+          "PD.F": 4,
+          "PD.D": 7,
+          "CC.F": 2,
+          "CC.D": 6,
+          "AK.D": 4,
+        }
+        expect(yield* freqs(LOTS)).toStrictEqual(all)
+        expect(yield* freqs(VALUE)).toStrictEqual(all)
+        expect(yield* freqs(FOREIGN)).toStrictEqual({
+          "YP.F": 5,
+          "PD.F": 4,
+          "CC.F": 2,
         })
-        expect(yield* freqs(VALUE)).toStrictEqual({
-          YP: 9,
-          PD: 7,
-          CC: 8,
-          AK: 4,
-        })
-        expect(
-          yield* freqs({ measure: "lots", investor: "foreign" })
-        ).toStrictEqual({ YP: 5, PD: 4, CC: 2 })
         expect(
           yield* freqs({ measure: "value", investor: "domestic" })
-        ).toStrictEqual({ YP: 9, PD: 7, CC: 6, AK: 4 })
+        ).toStrictEqual({ "YP.D": 9, "PD.D": 7, "CC.D": 6, "AK.D": 4 })
       })
   )
 
@@ -345,8 +509,8 @@ describe("the broker summary", () => {
             [1, "CC", "D", 10, 0],
           ]
         )
-        const foreign = { measure: "lots", investor: "foreign" } as const
-        const domestic = { measure: "lots", investor: "domestic" } as const
+        const foreign = FOREIGN
+        const domestic = DOMESTIC
         expect(yield* brokerSummary(week, foreign)).toMatchObject([
           { broker: "YP", buyLots: 50, avgBuy: 1000, sellLots: 0, net: 50 },
           { broker: "PD", buyLots: 0, sellLots: 40, avgSell: 1100, net: -40 },
@@ -356,21 +520,32 @@ describe("the broker summary", () => {
           { broker: "CC", buyLots: 10, net: 10 },
           { broker: "YP", sellLots: 80, avgSell: 1200, net: -80 },
         ])
-        // Under All, YP's sides cancel to a net seller.
+        // Under All, YP's foreign buying and domestic selling stay apart.
         expect(
           yield* Effect.flatMap(brokerSummary(week, LOTS), topBrokers)
-        ).toStrictEqual({ buy: ["PD", "CC"], sell: ["YP"] })
+        ).toStrictEqual({
+          buy: ["PD.D", "YP.F", "CC.D"],
+          sell: ["YP.D", "PD.F"],
+        })
         expect(
           yield* Effect.flatMap(brokerSummary(week, foreign), topBrokers)
-        ).toStrictEqual({ buy: ["YP"], sell: ["PD"] })
+        ).toStrictEqual({ buy: ["YP.F"], sell: ["PD.F"] })
+        const pd = lineAt("PD.F")
         expect(
-          (yield* brokersToDate(week, foreign, [YP, PD])).get(PD)?.net?.[0]
+          (yield* brokersToDate(week, foreign, [lineAt("YP.F"), pd])).get(
+            pd.key
+          )?.net?.[0]
         ).toBe(-40)
+        // A filter's type has no line of the other type's.
+        const other = lineAt("PD.D")
+        expect(
+          (yield* brokersToDate(week, foreign, [other])).get(other.key)?.net
+        ).toStrictEqual([0, 0, 0, 0, 0])
       })
   )
 
   it.effect(
-    "tags each broker with the investor type the filter keeps, or under All with the one behind most of its lots",
+    "under All, gives a broker that traded both investor types a row per type, each with its own figures and tag",
     () =>
       Effect.gen(function* () {
         const week = read(
@@ -379,23 +554,55 @@ describe("the broker summary", () => {
           [
             [0, "YP", "F", 50, 10],
             [0, "YP", "D", 0, 30],
-            [0, "PD", "F", 10, 0],
             [0, "PD", "D", 5, 30],
           ]
         )
         const tags = (rows: ReadonlyArray<SummaryRow>) =>
-          Object.fromEntries(
-            rows.map(({ broker, investorType }) => [broker, investorType])
-          )
-        expect(tags(yield* brokerSummary(week, LOTS))).toStrictEqual({
-          YP: "F",
-          PD: "D",
-        })
-        expect(
-          tags(
-            yield* brokerSummary(week, { measure: "lots", investor: "foreign" })
-          )
-        ).toStrictEqual({ YP: "F", PD: "F" })
+          rows.map(({ key, broker, investorType, buyLots, sellLots, net }) => ({
+            key,
+            broker,
+            investorType,
+            buyLots,
+            sellLots,
+            net,
+          }))
+        expect(tags(yield* brokerSummary(week, LOTS))).toStrictEqual([
+          {
+            key: "YP.F",
+            broker: "YP",
+            investorType: "F",
+            buyLots: 50,
+            sellLots: 10,
+            net: 40,
+          },
+          {
+            key: "PD.D",
+            broker: "PD",
+            investorType: "D",
+            buyLots: 5,
+            sellLots: 30,
+            net: -25,
+          },
+          {
+            key: "YP.D",
+            broker: "YP",
+            investorType: "D",
+            buyLots: 0,
+            sellLots: 30,
+            net: -30,
+          },
+        ])
+        // A filter keeps one type, so one row a broker.
+        expect(tags(yield* brokerSummary(week, FOREIGN))).toStrictEqual([
+          {
+            key: "YP.F",
+            broker: "YP",
+            investorType: "F",
+            buyLots: 50,
+            sellLots: 10,
+            net: 40,
+          },
+        ])
       })
   )
 
@@ -438,12 +645,12 @@ describe("the broker summary", () => {
           missingTrades: 4,
           gapDays: 2,
         })
-        // Every lot has a buy side and a sell side; foreign sides here are
+        // YP's two rows are one broker. Every lot has a buy side and a sell
+        // side, whichever row each is in; foreign sides here are
         // half of each trade, so they traded half its lots. The trades
         // counted are the range's, whatever the filter.
-        const foreign = { measure: "lots", investor: "foreign" } as const
         expect(
-          yield* summaryFooter(week, yield* brokerSummary(week, foreign))
+          yield* summaryFooter(week, yield* brokerSummary(week, FOREIGN))
         ).toStrictEqual({
           brokers: 2,
           lots: 35,
@@ -540,13 +747,15 @@ describe("the hover day and the selection", () => {
     "shows the day's close and each broker's running net, day net and averages to that day",
     () =>
       Effect.gen(function* () {
-        const toDate = yield* brokersToDate(week, LOTS, [YP, PD])
+        const toDate = yield* brokersToDate(week, LOTS, lines("YP.D", "PD.D"))
         expect(yield* hoverDay(week, toDate, 1)).toStrictEqual({
           day: "2026-11-03",
           close: 1100,
           rows: [
             {
+              key: "YP.D",
               broker: "YP",
+              investorType: "D",
               net: 200,
               dayNet: 100,
               avgBuy: 1050,
@@ -554,7 +763,9 @@ describe("the hover day and the selection", () => {
               freq: 12,
             },
             {
+              key: "PD.D",
               broker: "PD",
+              investorType: "D",
               net: -200,
               dayNet: -100,
               avgBuy: undefined,
@@ -565,7 +776,9 @@ describe("the hover day and the selection", () => {
         })
         // Friday: YP sold 50 at 1,200; its buys still average 1,050.
         expect((yield* hoverDay(week, toDate, 4)).rows[0]).toStrictEqual({
+          key: "YP.D",
           broker: "YP",
+          investorType: "D",
           net: 150,
           dayNet: -50,
           avgBuy: 1050,
@@ -579,7 +792,7 @@ describe("the hover day and the selection", () => {
     "gives each broker's Freq on the day: its trades on the side it leaned that day",
     () =>
       Effect.gen(function* () {
-        const toDate = yield* brokersToDate(week, LOTS, [YP, PD])
+        const toDate = yield* brokersToDate(week, LOTS, lines("YP.D", "PD.D"))
         // Tuesday YP bought in 12 trades and PD sold in 9.
         expect(
           (yield* hoverDay(week, toDate, 1)).rows.map(({ freq }) => freq)
@@ -597,13 +810,15 @@ describe("the hover day and the selection", () => {
 
   it.effect("shows a gap with no close, no day net and no Freq", () =>
     Effect.gen(function* () {
-      const toDate = yield* brokersToDate(week, LOTS, [YP])
+      const toDate = yield* brokersToDate(week, LOTS, lines("YP.D"))
       expect(yield* hoverDay(week, toDate, 2)).toStrictEqual({
         day: "2026-11-04",
         close: undefined,
         rows: [
           {
+            key: "YP.D",
             broker: "YP",
+            investorType: "D",
             net: 200,
             dayNet: 0,
             avgBuy: 1050,
@@ -619,7 +834,7 @@ describe("the hover day and the selection", () => {
     "sums the selection's days per broker, by net, with a Total row and the price change",
     () =>
       Effect.gen(function* () {
-        const toDate = yield* brokersToDate(week, LOTS, [PD, YP])
+        const toDate = yield* brokersToDate(week, LOTS, lines("PD.D", "YP.D"))
         // Tuesday to Friday: Tuesday opened at 1,000, Friday closed at 1,200.
         const selection = yield* selectionSummary(week, toDate, [1, 4])
         expect(selection).toMatchObject({
@@ -630,7 +845,9 @@ describe("the hover day and the selection", () => {
         })
         expect(selection.rows).toStrictEqual([
           {
+            key: "YP.D",
             broker: "YP",
+            investorType: "D",
             net: 50,
             buyLots: 100,
             buyValue: 11_000_000,
@@ -643,7 +860,9 @@ describe("the hover day and the selection", () => {
             freq: 12,
           },
           {
+            key: "PD.D",
             broker: "PD",
+            investorType: "D",
             net: -50,
             buyLots: 50,
             buyValue: 6_000_000,
@@ -669,7 +888,7 @@ describe("the hover day and the selection", () => {
 
   it.effect("has no price change for a selection with no candle", () =>
     Effect.gen(function* () {
-      const toDate = yield* brokersToDate(week, LOTS, [YP])
+      const toDate = yield* brokersToDate(week, LOTS, lines("YP.D"))
       const selection = yield* selectionSummary(week, toDate, [2, 2])
       expect(selection).toMatchObject({ days: 1, change: undefined })
       expect(selection.total).toMatchObject({

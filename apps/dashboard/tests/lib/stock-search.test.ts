@@ -3,7 +3,7 @@ import { defaultParseSearch } from "@tanstack/react-router"
 import { BrokerCode, WibDate } from "@workspace/relay"
 import { Effect } from "effect"
 
-import type { Chip } from "@/lib/broker-inventory"
+import { BrokerPair, type Chip } from "@/lib/broker-inventory"
 import { stringifySearch } from "@/lib/search-url"
 
 import {
@@ -418,6 +418,27 @@ describe("the Broker inventory lens and chips in the URL", () => {
         ).toStrictEqual(["YP", "buy", "PD"])
         for (const brokers of ["XYZ,top", ",", 42, ["XYZ"], [42]])
           expect((yield* parseStockSearch({ brokers })).brokers).toBeUndefined()
+      })
+  )
+
+  it.effect(
+    "reads a broker code and investor type as one pair's chip, beside a bare code, and round-trips it",
+    () =>
+      Effect.gen(function* () {
+        expect(
+          (yield* parseStockSearch({ brokers: "AK.F,AK,AK.D,AK.F,AK.X,ak.f" }))
+            .brokers
+        ).toStrictEqual(["AK.F", "AK", "AK.D"])
+        const chips: ReadonlyArray<Chip> = [
+          "buy",
+          BrokerPair.make("AK.F"),
+          BrokerCode.make("YP"),
+        ]
+        const url = stringifySearch(yield* chipsSearch(chips))
+        expect(url).toBe("?brokers=buy%2CAK.F%2CYP")
+        expect(
+          yield* chipsOf(yield* parseStockSearch(defaultParseSearch(url)))
+        ).toStrictEqual(chips)
       })
   )
 

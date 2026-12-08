@@ -2,7 +2,7 @@
 // inventory read and math"): everything the Broker inventory tab shows,
 // summed in the browser from one range read, with no refetch.
 import {
-  type BrokerCode,
+  BrokerCode,
   type InvestorType,
   SHARES_PER_LOT,
   WibDate,
@@ -95,20 +95,56 @@ const INVESTOR_TYPE = {
   domestic: "D",
 } as const satisfies Record<Exclude<Investor, "all">, InvestorType>
 
-// A plotted-brokers chip: the Top 5 net buy or Top 5 net sell group, or
-// one broker. The chart opens on both groups.
+// Decision: a broker's foreign and domestic sides are never summed together
+// (apps/dashboard/docs/adr/0173-broker-inventory-keeps-each-investor-type-apart.md)
+//
+// One broker code's sides of one investor type, written `AK.F`: the unit
+// every figure of the tab sums, its rows and its lines.
+export const BrokerPair = Schema.String.check(
+  Schema.isPattern(/^[A-Z]{2}\.[DF]$/)
+).pipe(Schema.brand("BrokerPair"))
+export type BrokerPair = typeof BrokerPair.Type
+
+// What a plotted line and a rail row are of: a pair, or a broker code alone
+// for a chip's broker the lens saw no side of, whose line is flat at 0.
+export type LineKey = BrokerPair | BrokerCode
+export interface Line {
+  readonly key: LineKey
+  readonly broker: BrokerCode
+  // Undefined for a broker code alone.
+  readonly investorType: InvestorType | undefined
+}
+
+const pairOf = (broker: BrokerCode, investorType: InvestorType) =>
+  Effect.succeed(BrokerPair.make(`${broker}.${investorType}`))
+
+const isPair: (key: LineKey) => key is BrokerPair = Schema.is(BrokerPair)
+
+export const lineOf = (key: LineKey) =>
+  Effect.succeed<Line>(
+    isPair(key)
+      ? {
+          key,
+          broker: BrokerCode.make(key.slice(0, 2)),
+          investorType: key.endsWith("F") ? "F" : "D",
+        }
+      : { key, broker: key, investorType: undefined }
+  )
+
+// A plotted-brokers chip: the Top 5 net buy or Top 5 net sell group, one
+// pair, or a broker code, which plots each pair of it the lens counts. The
+// chart opens on both groups.
 export const ChipGroup = Schema.Literals(["buy", "sell"])
 export type ChipGroup = typeof ChipGroup.Type
-export type Chip = ChipGroup | BrokerCode
+export type Chip = ChipGroup | BrokerCode | BrokerPair
 export const isGroup: (chip: Chip) => chip is ChipGroup = Schema.is(ChipGroup)
 export const DEFAULT_CHIPS: ReadonlyArray<Chip> = ["buy", "sell"]
 
-// One broker's buys and sells over the range, and its net under the lens.
+// One pair's buys and sells over the range, and its net under the lens.
 // An average is undefined for a side it never traded.
 export interface SummaryRow {
+  readonly key: BrokerPair
   readonly broker: BrokerCode
-  // Whose sides these are: the type the filter keeps, or under All the one
-  // behind most of the broker's lots.
   readonly investorType: InvestorType
   readonly buyLots: number
   readonly buyValue: number
@@ -132,10 +168,10 @@ export interface SummaryFooter {
   readonly gapDays: number
 }
 
-// The brokers each default group chip plots.
+// The pairs each default group chip plots.
 interface TopBrokers {
-  readonly buy: ReadonlyArray<BrokerCode>
-  readonly sell: ReadonlyArray<BrokerCode>
+  readonly buy: ReadonlyArray<BrokerPair>
+  readonly sell: ReadonlyArray<BrokerPair>
 }
 
 const TOP = 5
@@ -162,32 +198,33 @@ const rowsUnder = Effect.fnUntraced(function* (
   return { counts, net }
 })
 
-// The rail's Day row: one axis day's close, then per plotted broker its
+// The rail's Day row: one axis day's close, then per plotted line its
 // running net, that day's net and Freq, and its averages from the start of
 // the range through that day. A gap has no close.
 export interface HoverDay {
   readonly day: WibDate
   readonly close: number | undefined
-  readonly rows: ReadonlyArray<{
-    readonly broker: BrokerCode
-    readonly net: number
-    readonly dayNet: number
-    readonly avgBuy: number | undefined
-    readonly avgSell: number | undefined
-    // That day's trades on the side it leaned that day (`leanFreq`).
-    readonly freq: number
-  }>
+  readonly rows: ReadonlyArray<
+    Line & {
+      readonly net: number
+      readonly dayNet: number
+      readonly avgBuy: number | undefined
+      readonly avgSell: number | undefined
+      // That day's trades on the side it leaned that day (`leanFreq`).
+      readonly freq: number
+    }
+  >
 }
 
 // The drag selection's panel: its first and last days, how many days it
-// covers and the price change over them in %, then per plotted broker its
+// covers and the price change over them in %, then per plotted line its
 // figures over them, by net, highest first, and their Total.
 export interface SelectionSummary {
   readonly from: WibDate
   readonly to: WibDate
   readonly days: number
   readonly change: number | undefined
-  readonly rows: ReadonlyArray<SpanFigures & { readonly broker: BrokerCode }>
+  readonly rows: ReadonlyArray<SpanFigures & Line>
   // Freq is one broker's lean, so the Total has none.
   readonly total: Omit<SpanFigures, "freq">
 }
@@ -220,24 +257,26 @@ const ROW_SIDES = [
   "sellFreq",
 ] as const
 
-// One broker's sums over the range under the lens.
-type BrokerSums = { -readonly [Side in keyof Sides]: number } & {
-  // Its foreign sides' lots, buys and sells.
-  foreignLots: number
-}
+// One pair's sums over the range under the lens.
+type PairSums = { -readonly [Side in keyof Sides]: number }
 
-// Each broker's sums under the lens, keyed by its index into `brokers`.
-const sumsByBroker = Effect.fnUntraced(function* (
+// A totals row's pair, as a number that sorts in code order, then D before
+// F: its broker's index into `brokers`, doubled, plus 1 for foreign.
+const pairIndex = (broker: number, investorType: InvestorType | undefined) =>
+  broker * 2 + (investorType === "F" ? 1 : 0)
+
+// Each pair's sums under the lens, keyed by its `pairIndex`.
+const sumsByPair = Effect.fnUntraced(function* (
   read: BrokerInventoryRead,
   lens: Lens
 ) {
   const { totals } = read
   const rows = yield* rowsUnder(read, lens)
-  const sums = new Map<number, BrokerSums>()
+  const sums = new Map<number, PairSums>()
   for (let row = 0; row < totals.day.length; row++) {
     if (!rows.counts[row]) continue
-    const broker = totals.broker[row] ?? 0
-    const sum = sums.get(broker) ?? {
+    const pair = pairIndex(totals.broker[row] ?? 0, totals.investorType[row])
+    const sum = sums.get(pair) ?? {
       net: 0,
       buyLots: 0,
       buyValue: 0,
@@ -245,46 +284,32 @@ const sumsByBroker = Effect.fnUntraced(function* (
       sellValue: 0,
       buyFreq: 0,
       sellFreq: 0,
-      foreignLots: 0,
     }
     for (const side of ROW_SIDES) sum[side] += totals[side][row] ?? 0
     sum.net += rows.net[row] ?? 0
-    if (totals.investorType[row] === "F")
-      sum.foreignLots +=
-        (totals.buyLots[row] ?? 0) + (totals.sellLots[row] ?? 0)
-    sums.set(broker, sum)
+    sums.set(pair, sum)
   }
   return sums
 })
 
-// Whose sides a broker's are: the type the filter keeps, or under All the
-// one behind most of its lots.
-const sidesType = (
-  lens: Lens,
-  { foreignLots, buyLots, sellLots }: BrokerSums
-) =>
-  Effect.succeed<InvestorType>(
-    lens.investor !== "all"
-      ? INVESTOR_TYPE[lens.investor]
-      : foreignLots * 2 > buyLots + sellLots
-        ? "F"
-        : "D"
-  )
-
-// Every broker that traded the code in the range, by net, highest first;
-// ties in code order.
+// Every pair that traded the code in the range, by net, highest first;
+// ties in code order, D before F. Under All a broker that traded for both
+// investor types has a row for each.
 export const brokerSummary = Effect.fnUntraced(function* (
   read: BrokerInventoryRead,
   lens: Lens
 ) {
-  const sums = yield* sumsByBroker(read, lens)
+  const sums = yield* sumsByPair(read, lens)
   const summary: Array<SummaryRow> = []
-  for (const [broker, sum] of [...sums].sort(
+  for (const [pair, sum] of [...sums].sort(
     ([a, x], [b, y]) => y.net - x.net || a - b
-  ))
+  )) {
+    const broker = read.brokers[Math.floor(pair / 2)] as BrokerCode
+    const investorType = pair % 2 === 1 ? "F" : "D"
     summary.push({
-      broker: read.brokers[broker] as BrokerCode,
-      investorType: yield* sidesType(lens, sum),
+      key: yield* pairOf(broker, investorType),
+      broker,
+      investorType,
       buyLots: sum.buyLots,
       buyValue: sum.buyValue,
       sellLots: sum.sellLots,
@@ -294,13 +319,20 @@ export const brokerSummary = Effect.fnUntraced(function* (
       avgSell: yield* average(sum.sellValue, sum.sellLots),
       freq: yield* leanFreq(sum),
     })
+  }
   return summary
 })
+
+// The broker codes `rows` name: a broker with a row for each investor type
+// counts once.
+export const brokerCount = (rows: ReadonlyArray<SummaryRow>) =>
+  Effect.succeed(new Set(rows.map(({ broker }) => broker)).size)
 
 // Lots traded counts each lot once under All, as the day's
 // volume does: every lot has a buy side and a sell side, so each side is
 // half a lot. Under a filter, a trade with one side of that type counts
-// half. See spec apinrdw/kumora#437, "Broker summary".
+// half. Splitting a broker's sides by type moves no side between rows'
+// sums. See spec apinrdw/kumora#437, "Broker summary".
 //
 // The Broker summary's footer for `summary`, from `read`.
 export const summaryFooter = Effect.fnUntraced(function* (
@@ -314,7 +346,7 @@ export const summaryFooter = Effect.fnUntraced(function* (
   let missingTrades = 0
   for (const count of read.missingTrades) missingTrades += count
   return {
-    brokers: summary.length,
+    brokers: yield* brokerCount(summary),
     lots: sides / 2,
     trades,
     missingTrades,
@@ -395,23 +427,23 @@ export const topBrokers = Effect.fnUntraced(function* (
     buy: summary
       .filter(({ net }) => net > 0)
       .slice(0, TOP)
-      .map(({ broker }) => broker),
+      .map(({ key }) => key),
     sell: summary
       .filter(({ net }) => net < 0)
       .reverse()
       .slice(0, TOP)
-      .map(({ broker }) => broker),
+      .map(({ key }) => key),
   } satisfies TopBrokers
 })
 
-// The Net buyers and Net sellers tables: every broker with a net above 0,
+// The Net buyers and Net sellers tables: every pair with a net above 0,
 // largest first, and every other one, most negative first; ties in code
-// order. A broker that netted 0 is a seller.
+// order. A pair that netted 0 is a seller.
 export const netSides = Effect.fnUntraced(function* (
   summary: ReadonlyArray<SummaryRow>
 ) {
   const byCode = [...summary].sort((a, b) =>
-    a.broker < b.broker ? -1 : a.broker > b.broker ? 1 : 0
+    a.key < b.key ? -1 : a.key > b.key ? 1 : 0
   )
   return {
     buyers: byCode.filter(({ net }) => net > 0).sort((a, b) => b.net - a.net),
@@ -419,30 +451,101 @@ export const netSides = Effect.fnUntraced(function* (
   }
 })
 
-// One plotted line's broker, the chip that plots it and its rank in that
-// chip (0 for a single broker).
-interface PlottedBroker {
-  readonly broker: BrokerCode
+// One plotted line, the chip that plots it and its rank in that chip.
+interface PlottedLine {
+  readonly line: Line
   readonly chip: Chip
   readonly rank: number
 }
 
-// The brokers `chips` plot, in chip order: a group's in its rank order. A
-// broker two chips name is plotted once, by the first.
-export const plottedBrokers = Effect.fnUntraced(function* (
-  chips: ReadonlyArray<Chip>,
-  top: TopBrokers
+// The lines one chip plots: a group's pairs in rank order; a pair, when the
+// lens counts its type; a broker code's pairs in the summary, by net, or
+// the code alone when it has none.
+const chipLines = Effect.fnUntraced(function* (
+  chip: Chip,
+  summary: ReadonlyArray<SummaryRow>,
+  top: TopBrokers,
+  lens: Lens
 ) {
-  const plotted: Array<PlottedBroker> = []
-  for (const chip of chips) {
-    const brokers = isGroup(chip) ? top[chip] : [chip]
-    brokers.forEach((broker, rank) => {
-      if (!plotted.some((line) => line.broker === broker))
-        plotted.push({ broker, chip, rank })
-    })
+  if (isGroup(chip)) {
+    const lines: Array<Line> = []
+    for (const key of top[chip]) lines.push(yield* lineOf(key))
+    return lines
   }
+  const line = yield* lineOf(chip)
+  if (line.investorType !== undefined)
+    return lens.investor === "all" ||
+      INVESTOR_TYPE[lens.investor] === line.investorType
+      ? [line]
+      : []
+  const rows = summary.filter(({ broker }) => broker === chip)
+  return rows.length === 0
+    ? [line]
+    : rows.map(({ key, broker, investorType }) => ({
+        key,
+        broker,
+        investorType,
+      }))
+})
+
+// The lines `chips` plot over `summary`, in chip order: a group's in its
+// rank order. A line two chips name is plotted once, by the first.
+export const plottedLines = Effect.fnUntraced(function* (
+  chips: ReadonlyArray<Chip>,
+  summary: ReadonlyArray<SummaryRow>,
+  lens: Lens
+) {
+  const top = yield* topBrokers(summary)
+  const plotted: Array<PlottedLine> = []
+  for (const chip of chips)
+    (yield* chipLines(chip, summary, top, lens)).forEach((line, rank) => {
+      if (!plotted.some((each) => each.line.key === line.key))
+        plotted.push({ line, chip, rank })
+    })
   return plotted
 })
+
+// The summary rows a single-broker chip plots: its pair's, or each of its
+// broker code's.
+export const pressedRows = (
+  chips: ReadonlyArray<Chip>,
+  summary: ReadonlyArray<SummaryRow>
+) =>
+  Effect.sync(
+    () =>
+      new Set(
+        summary
+          .filter(({ key, broker }) =>
+            chips.some((chip) => chip === key || chip === broker)
+          )
+          .map(({ key }) => key)
+      )
+  )
+
+// The chips after a click on `row`: one a single-broker chip plots loses
+// its line, a broker code's other pairs kept as chips of their own; any
+// other gains its pair's chip under All, or under a filter its broker
+// code's, as before the split.
+export const toggleRow = (
+  chips: ReadonlyArray<Chip>,
+  row: SummaryRow,
+  lens: Lens,
+  summary: ReadonlyArray<SummaryRow>
+) =>
+  Effect.sync((): ReadonlyArray<Chip> => {
+    if (!chips.some((chip) => chip === row.key || chip === row.broker))
+      return [...chips, lens.investor === "all" ? row.key : row.broker]
+    return chips.flatMap((chip): ReadonlyArray<Chip> => {
+      if (chip === row.key) return []
+      if (chip !== row.broker) return [chip]
+      return summary
+        .filter(
+          ({ key, broker }) =>
+            broker === row.broker && key !== row.key && !chips.includes(key)
+        )
+        .map(({ key }) => key)
+    })
+  })
 
 // A broker's sides under the lens, summed over some days.
 interface Sides {
@@ -456,9 +559,11 @@ interface Sides {
   readonly sellFreq: number
 }
 
-// One broker's sides summed from the start of the range through each axis
+// One line's sides summed from the start of the range through each axis
 // day: `net` is its broker inventory, the line the chart plots.
-type ToDate = { readonly [Side in keyof Sides]: ReadonlyArray<number> }
+type ToDate = Line & {
+  readonly [Side in keyof Sides]: ReadonlyArray<number>
+}
 
 // Sides summed over a span of days, with the averages and Freq they make.
 interface SpanFigures extends Sides {
@@ -486,32 +591,53 @@ const runningSum = (column: ReadonlyArray<number>) =>
     return column.map((value) => (sum += value))
   })
 
-// Each of `brokers`' sums to date, in their order. A gap or a day it didn't
-// trade adds nothing, so the sums carry across it.
+// Each line's daily sums, zero until added to, and the same columns by
+// `pairIndex` for a line of a pair `read` names. A broker code alone has
+// no pair, so nothing adds to it.
+const lineColumns = Effect.fnUntraced(function* (
+  read: BrokerInventoryRead,
+  lines: ReadonlyArray<Line>
+) {
+  const byPair = new Map<number, Columns>()
+  const byLine = new Map<LineKey, Columns>()
+  for (const line of lines) {
+    const columns = yield* zeroColumns(read.days.length)
+    byLine.set(line.key, columns)
+    const broker = read.brokers.indexOf(line.broker)
+    if (line.investorType !== undefined && broker !== -1)
+      byPair.set(pairIndex(broker, line.investorType), columns)
+  }
+  return { byPair, byLine }
+})
+
+// Each of `lines`' sums to date, in their order. A gap or a day it didn't
+// trade adds nothing, so the sums carry across it. A broker code alone
+// sums nothing: its line is flat.
 export const brokersToDate = Effect.fnUntraced(function* (
   read: BrokerInventoryRead,
   lens: Lens,
-  brokers: ReadonlyArray<BrokerCode>
+  lines: ReadonlyArray<Line>
 ) {
-  const length = read.days.length
-  const daily = new Map<number, Columns>()
-  for (const broker of brokers)
-    daily.set(read.brokers.indexOf(broker), yield* zeroColumns(length))
+  const { byPair, byLine } = yield* lineColumns(read, lines)
   const { totals } = read
   const rows = yield* rowsUnder(read, lens)
   for (let row = 0; row < totals.day.length; row++) {
-    const sums = daily.get(totals.broker[row] ?? -1)
+    const sums = byPair.get(
+      pairIndex(totals.broker[row] ?? -1, totals.investorType[row])
+    )
     if (sums === undefined || !rows.counts[row]) continue
     const day = totals.day[row] ?? 0
     sums.net[day] = (sums.net[day] ?? 0) + (rows.net[row] ?? 0)
     for (const side of ROW_SIDES)
       sums[side][day] = (sums[side][day] ?? 0) + (totals[side][row] ?? 0)
   }
-  const toDate = new Map<BrokerCode, ToDate>()
-  for (const broker of brokers) {
-    const sums =
-      daily.get(read.brokers.indexOf(broker)) ?? (yield* zeroColumns(length))
-    toDate.set(broker, {
+  const toDate = new Map<LineKey, ToDate>()
+  for (const line of lines) {
+    const sums = byLine.get(line.key) ?? (yield* zeroColumns(read.days.length))
+    toDate.set(line.key, {
+      key: line.key,
+      broker: line.broker,
+      investorType: line.investorType,
       net: yield* runningSum(sums.net),
       buyLots: yield* runningSum(sums.buyLots),
       buyValue: yield* runningSum(sums.buyValue),
@@ -560,18 +686,20 @@ const closeOn = (read: BrokerInventoryRead, day: number) =>
     return k === -1 ? undefined : read.candles.close[k]
   })
 
-// The Day row for axis day `day`, a row per broker of `toDate`.
+// The Day row for axis day `day`, a row per line of `toDate`.
 export const hoverDay = Effect.fnUntraced(function* (
   read: BrokerInventoryRead,
-  toDate: ReadonlyMap<BrokerCode, ToDate>,
+  toDate: ReadonlyMap<LineKey, ToDate>,
   day: number
 ) {
   const rows = []
-  for (const [broker, sums] of toDate) {
+  for (const sums of toDate.values()) {
     const through = yield* spanFigures(sums, 0, day)
     const today = yield* spanFigures(sums, day, day)
     rows.push({
-      broker,
+      key: sums.key,
+      broker: sums.broker,
+      investorType: sums.investorType,
       net: through.net,
       dayNet: today.net,
       avgBuy: through.avgBuy,
@@ -637,17 +765,22 @@ export const headerQuote = Effect.fnUntraced(function* (
   }
 })
 
-// The drag selection's panel over axis days `span`, a row per broker of
+// The drag selection's panel over axis days `span`, a row per line of
 // `toDate`.
 export const selectionSummary = Effect.fnUntraced(function* (
   read: BrokerInventoryRead,
-  toDate: ReadonlyMap<BrokerCode, ToDate>,
+  toDate: ReadonlyMap<LineKey, ToDate>,
   span: readonly [first: number, last: number]
 ) {
   const [first, last] = span
-  const rows: Array<SpanFigures & { readonly broker: BrokerCode }> = []
-  for (const [broker, sums] of toDate)
-    rows.push({ broker, ...(yield* spanFigures(sums, first, last)) })
+  const rows: Array<SpanFigures & Line> = []
+  for (const sums of toDate.values())
+    rows.push({
+      key: sums.key,
+      broker: sums.broker,
+      investorType: sums.investorType,
+      ...(yield* spanFigures(sums, first, last)),
+    })
   rows.sort((a, b) => b.net - a.net)
   let total: Sides = {
     net: 0,
