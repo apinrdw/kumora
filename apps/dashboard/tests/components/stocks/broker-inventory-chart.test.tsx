@@ -49,6 +49,7 @@ const chart = (
     marked={marked}
     pinned={false}
     selection={selection}
+    measure="lots"
     onHover={handlers.onHover ?? (() => undefined)}
     onPin={handlers.onPin ?? (() => undefined)}
     onSelect={handlers.onSelect ?? (() => undefined)}
@@ -241,6 +242,7 @@ const axisLabels = async (values: ReadonlyArray<number>) => {
       marked={undefined}
       pinned={false}
       selection={undefined}
+      measure="lots"
       onHover={() => undefined}
       onPin={() => undefined}
       onSelect={() => undefined}
@@ -480,6 +482,25 @@ describe("BrokerInventoryChart's crosshair", () => {
     trades: days.map(() => 0),
   }
 
+  test("the text copy reads the crosshair's price over the net plot, and drops it when the pointer leaves", async () => {
+    await mountAt(root, "/stocks/BBCA", () =>
+      chart(undefined, undefined, DAYS, BUILT, CANDLES)
+    )
+    const crosshair = () =>
+      texts(textCopy(container), "p").find((text) =>
+        text?.startsWith("Crosshair price")
+      )
+    expect(crosshair()).toBeUndefined()
+    hover(400, 150)
+    expect(crosshair()).toMatch(/^Crosshair price: 9,\d\d\d$/)
+    // Over the volume strip, under the net plot: no price.
+    hover(400, 400)
+    expect(crosshair()).toBeUndefined()
+    hover(400, 150)
+    leave()
+    expect(crosshair()).toBeUndefined()
+  })
+
   test("tags the price under the pointer and drops it when the pointer leaves", async () => {
     await mountAt(root, "/stocks/BBCA", () =>
       chart(undefined, undefined, DAYS, BUILT, CANDLES)
@@ -525,4 +546,91 @@ describe("BrokerInventoryChart's crosshair", () => {
       }
     }
   )
+})
+
+// The chart's text copy: what it draws, read without the drawing.
+const textCopy = (host: ParentNode) => {
+  const copy = host.querySelector(
+    '[role="group"][aria-label="Broker inventory chart as text"]'
+  )
+  if (copy === null) throw new Error("no text copy")
+  return copy
+}
+
+const texts = (copy: Element, selector: string) =>
+  [...copy.querySelectorAll(selector)].map((each) => each.textContent)
+
+describe("BrokerInventoryChart's text copy", () => {
+  test("lists each plotted line by its broker code, investor type and last value", async () => {
+    const copy = textCopy(await parse())
+    expect(
+      copy.querySelector('ul[aria-label="Plotted lines"]')?.textContent
+    ).toBe("YP [D] +400")
+  })
+
+  test("names the gap days, each a dated time", async () => {
+    const copy = textCopy(await parse())
+    expect(texts(copy, "p")).toContain("Gap days: Nov 12")
+    expect(copy.querySelector('time[datetime="2026-11-12"]')?.textContent).toBe(
+      "Nov 12"
+    )
+  })
+
+  test("says when the Range has no gap day", async () => {
+    const host = document.createElement("div")
+    host.innerHTML = await renderAt("/stocks/BBCA", () =>
+      chart(
+        undefined,
+        undefined,
+        DAYS,
+        DAYS.map(() => true)
+      )
+    )
+    expect(texts(textCopy(host), "p")).toContain("Gap days: none")
+  })
+
+  test("reads the selection's first and last days and its day count, or none", async () => {
+    expect(texts(textCopy(await parse()), "p")).toContain("Selection: none")
+    const copy = textCopy(await parse(undefined, [1, 3]))
+    expect(texts(copy, "p")).toContain("Selection: Nov 11 – Nov 13, 3 days")
+    expect(
+      [...copy.querySelectorAll("time")].map((time) =>
+        time.getAttribute("datetime")
+      )
+    ).toStrictEqual(["2026-11-12", "2026-11-11", "2026-11-13"])
+  })
+
+  test("reads the last close and its move from the day before", async () => {
+    expect(texts(textCopy(await parse()), "p")).toContain(
+      "Last close: 9,350, up"
+    )
+  })
+
+  test("reads the pinned day", async () => {
+    const host = document.createElement("div")
+    host.innerHTML = await renderAt("/stocks/BBCA", () => (
+      <BrokerInventoryChart
+        code={StockCode.make("BBCA")}
+        days={DAYS}
+        built={BUILT}
+        candles={CANDLES}
+        lines={[]}
+        measure="lots"
+        marked={3}
+        pinned
+        selection={undefined}
+        onHover={() => undefined}
+        onPin={() => undefined}
+        onSelect={() => undefined}
+      />
+    ))
+    expect(texts(textCopy(host), "p")).toContain("Pinned day: Nov 13")
+  })
+
+  test("reads the hovered day, and nothing while no day is marked", async () => {
+    expect(texts(textCopy(await parse()), "p").join()).not.toMatch(/day:/)
+    expect(texts(textCopy(await parse(1)), "p")).toContain(
+      "Hovered day: Nov 11"
+    )
+  })
 })

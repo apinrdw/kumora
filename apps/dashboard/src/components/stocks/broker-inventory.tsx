@@ -472,6 +472,7 @@ function ChartAndRail({
             built={read.built}
             candles={read.candles}
             lines={view.lines}
+            measure={measure}
             marked={marked}
             pinned={pinned !== undefined}
             selection={selection}

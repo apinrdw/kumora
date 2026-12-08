@@ -25,7 +25,13 @@ import {
   useState,
 } from "react"
 
-import type { Line } from "@/lib/broker-inventory"
+import { BrokerInventoryChartText } from "@/components/stocks/broker-inventory-chart-text"
+import {
+  gapRuns,
+  lastClose,
+  type Line,
+  type Measure,
+} from "@/lib/broker-inventory"
 import { compact, SIGN_INK, price, shortDay, sign } from "@/lib/format"
 import { labelPrices, priceLabel } from "@/lib/price-axis"
 import type { CandleColumns } from "@/server/broker-totals/inventory"
@@ -197,19 +203,6 @@ const netLabel = Effect.fnUntraced(function* (net: number) {
   return (yield* sign(net)) + (yield* compact(net))
 })
 
-// Runs of consecutive unbuilt days, as [first, last] day indexes.
-const gapRuns = Effect.fnUntraced(function* (built: ReadonlyArray<boolean>) {
-  const runs: Array<readonly [number, number]> = []
-  built.forEach((isBuilt, day) => {
-    if (isBuilt) return
-    const last = runs.at(-1)
-    if (last !== undefined && last[1] === day - 1)
-      runs[runs.length - 1] = [last[0], day]
-    else runs.push([day, day])
-  })
-  return runs
-})
-
 // Each line's end label y, nudged apart where two would overlap, in the
 // lines' order.
 const labelYs = Effect.fnUntraced(function* (ends: ReadonlyArray<number>) {
@@ -253,17 +246,6 @@ function useSize() {
   }, [])
   return [ref, size] as const
 }
-
-// The last candle's close, and whether it rose from the day before's (or,
-// with no day before, from its open).
-const lastClose = (candles: CandleColumns) =>
-  Effect.sync(() => {
-    const last = candles.close.length - 1
-    const close = candles.close[last]
-    if (close === undefined) return undefined
-    const before = candles.close[last - 1] ?? candles.open[last] ?? close
-    return { close, rising: close >= before }
-  })
 
 // Whether `at` sits further than `clear` px from every tag.
 const clearOf = (at: number, tags: ReadonlyArray<number>, clear: number) =>
@@ -353,8 +335,15 @@ const GapBands = memo(function GapBands({
   )
 })
 
-// The days a selection or a drag covers, shaded.
-function SelectionBand({ frame, span }: { frame: ChartFrame; span: DaySpan }) {
+// The days a selection or a drag covers, shaded; none without either.
+function SelectionBand({
+  frame,
+  span,
+}: {
+  frame: ChartFrame
+  span: DaySpan | undefined
+}) {
+  if (span === undefined) return null
   const [first, last] = span
   return (
     <rect
@@ -818,6 +807,18 @@ const overPlot = (frame: ChartFrame, y: number | undefined) =>
     y !== undefined && y >= frame.top && y <= frame.bottom ? y : undefined
   )
 
+// The price under the pointer's `y`, labelled, while it is over the net plot
+// of a chart with candles.
+const pointerPrice = Effect.fnUntraced(function* (
+  frame: ChartFrame,
+  candles: CandleColumns,
+  y: number | undefined
+) {
+  const over = yield* overPlot(frame, y)
+  if (candles.close.length === 0 || over === undefined) return undefined
+  return yield* priceLabel(frame.priceAt(over))
+})
+
 // The price and day axes with the tags over them: the last close, and the
 // crosshair's day and the pointer's price. An axis label too close to a tag
 // is left out.
@@ -871,6 +872,7 @@ export function BrokerInventoryChart({
   built,
   candles,
   lines,
+  measure,
   marked,
   pinned,
   selection,
@@ -883,6 +885,8 @@ export function BrokerInventoryChart({
   built: ReadonlyArray<boolean>
   candles: CandleColumns
   lines: ReadonlyArray<InventoryLine>
+  // What the lines' nets count, for the text copy's last values.
+  measure: Measure
   // The hovered or pinned day, marked with a crosshair.
   marked: number | undefined
   pinned: boolean
@@ -920,7 +924,7 @@ export function BrokerInventoryChart({
     return ((event.clientY - box.top) * frame.height) / (box.height || 1)
   }
   const ordered = (a: number, b: number): DaySpan => (a <= b ? [a, b] : [b, a])
-  const shaded = drag ?? selection
+  const crosshairPrice = Effect.runSync(pointerPrice(frame, candles, pointerY))
   return (
     // Its height follows the screen's, as variant A's chart does (spec
     // apinrdw/kumora#925), and grows taller beside the 2600px summary
@@ -998,7 +1002,7 @@ export function BrokerInventoryChart({
           height={frame.volumeBottom - frame.top}
           fill="transparent"
         />
-        {shaded !== undefined && <SelectionBand frame={frame} span={shaded} />}
+        <SelectionBand frame={frame} span={drag ?? selection} />
         <NetAxis frame={frame} />
         <VolumeBars frame={frame} candles={candles} />
         <BrokerLines frame={frame} built={built} lines={lines} />
@@ -1012,6 +1016,17 @@ export function BrokerInventoryChart({
           pointerY={pointerY}
         />
       </svg>
+      <BrokerInventoryChartText
+        days={days}
+        built={built}
+        candles={candles}
+        lines={lines}
+        measure={measure}
+        marked={marked}
+        pinned={pinned}
+        selection={selection}
+        pointerPrice={crosshairPrice}
+      />
     </div>
   )
 }

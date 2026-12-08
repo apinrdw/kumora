@@ -9,7 +9,10 @@ import {
 } from "@workspace/relay"
 import { DateTime, Effect, Schema } from "effect"
 
-import type { BrokerInventoryRead } from "@/server/broker-totals/inventory"
+import type {
+  BrokerInventoryRead,
+  CandleColumns,
+} from "@/server/broker-totals/inventory"
 
 // The range presets, in the order the tab offers them; 3M is the default.
 export const RANGE_PRESETS = ["2W", "1M", "3M", "6M", "YTD", "1Y"] as const
@@ -814,3 +817,29 @@ export const selectionSummary = Effect.fnUntraced(function* (
     },
   } satisfies SelectionSummary
 })
+
+// Runs of consecutive unbuilt days, as [first, last] day indexes.
+export const gapRuns = Effect.fnUntraced(function* (
+  built: ReadonlyArray<boolean>
+) {
+  const runs: Array<readonly [number, number]> = []
+  built.forEach((isBuilt, day) => {
+    if (isBuilt) return
+    const last = runs.at(-1)
+    if (last !== undefined && last[1] === day - 1)
+      runs[runs.length - 1] = [last[0], day]
+    else runs.push([day, day])
+  })
+  return runs
+})
+
+// A read's last candle's close, and whether it rose from the day before's (or,
+// with no day before, from its open).
+export const lastClose = (candles: CandleColumns) =>
+  Effect.sync(() => {
+    const last = candles.close.length - 1
+    const close = candles.close[last]
+    if (close === undefined) return undefined
+    const before = candles.close[last - 1] ?? candles.open[last] ?? close
+    return { close, rising: close >= before }
+  })
