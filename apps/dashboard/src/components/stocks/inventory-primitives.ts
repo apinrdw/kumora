@@ -18,6 +18,7 @@ import type {
 import { Effect } from "effect"
 
 import type { DaySpan } from "@/lib/broker-inventory"
+import { daysInView } from "@/lib/days-in-view"
 import { pushApart } from "@/lib/line-tags"
 
 // A tag on the net axis is this many px tall: 11 px type and its padding.
@@ -287,7 +288,7 @@ class LineTags implements ISeriesPrimitive<Time> {
       this.placed = []
       return
     }
-    const day = Math.max(0, Math.min(days - 1, Math.floor(range.to)))
+    const [, day] = Effect.runSync(daysInView(range, days))
     const shown = this.lines.flatMap((line) => {
       const net = line.values[day] ?? 0
       const y = series.priceToCoordinate(net)
