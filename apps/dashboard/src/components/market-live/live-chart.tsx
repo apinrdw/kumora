@@ -5,6 +5,7 @@ import type { ReactNode } from "react"
 import type { RelayGap, StockCode } from "@workspace/relay"
 import { Effect, DateTime } from "effect"
 
+import { ChartCredit } from "@/components/k/chart-credit"
 import { KStatusPill } from "@/components/k/status-pill"
 import { Delta } from "@/components/k/delta"
 import { CHANGE_TONE, direction, plain, price, shares } from "@/lib/format"
@@ -277,17 +278,9 @@ export function LiveChart({
           </ClientOnly>
         </div>
         <MarksLegend shown={bookEvents !== undefined} />
-        <p className="text-[11px] text-muted-foreground">
-          <a
-            href="https://www.tradingview.com/"
-            className="hover:text-foreground"
-            target="_blank"
-            rel="noreferrer"
-          >
-            TradingView Lightweight Charts™
-          </a>{" "}
-          / Copyright (с) 2025 TradingView, Inc.
-        </p>
+        {/* Decision: the logo is hidden only where ChartCredit is shown
+            (apps/dashboard/docs/adr/0175-a-chart-hides-the-library-logo-only-under-chartcredit.md) */}
+        <ChartCredit />
       </section>
     </section>
   )

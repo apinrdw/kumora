@@ -302,12 +302,24 @@ One broker code's running sum of net lots or value (bought minus sold) for one i
 _Avoid_: Position, holdings (those are what KSEI reports), net flow
 
 **Broker summary**:
-Each broker code's lots and value bought and sold for each investor type in one stock code over a range of days, its net, its average buy and sell price weighted by lots, and its Freq, from the same trades broker inventory counts. A broker code that traded for both investor types has a row for each; no figure adds the two.
+Each broker code's lots and value bought and sold for each investor type in one stock code over a range of days, its net, its average buy and sell price weighted by lots, and its Freq, from the same trades broker inventory counts. A broker code that traded for both investor types has a row for each; no figure adds the two. It docks on the Broker inventory chart's right edge: open beside the plot from 1100px of the tab's width, collapsed below that to a tab that opens it.
 _Avoid_: Broker ranking, done summary
 
 **Net buyers**, **Net sellers**:
 The broker summary's rows, each a broker code and investor type, split by their net over the range: a net above 0 is a net buyer, largest first; a net of 0 or below is a net seller, most negative first.
 _Avoid_: Top buyers, Top sellers (those are the chart's Top 5 chips)
+
+**Broker inventory legend**:
+The figures over the Broker inventory chart's plot, a row per plotted line: its net, average buy and sell price, and Freq. While a day is hovered or pinned they are that day's: the running net, the day's own net, the averages from the start of the range through that day, and that day's Freq. Otherwise they cover the drag selection, or the whole range with none, with its first and last days and how many days it holds.
+_Avoid_: Rail, Day row, Selection row (the column beside the chart it replaced), tooltip
+
+**Avg lines**:
+Dashed lines across the Broker inventory chart's price axis at a broker's average buy and average sell price, in its line's colour and tagged `AK [F] avg buy 1,245`, over the drag selection, or the whole range with none, as the Broker inventory legend reads them with no day marked. Where the plot can't hold every label whole, each label shrinks to its compact form, `AK [F] B 1,245`, and past that the labels that still don't fit fold into one `+N more` marker; the Broker inventory legend and the chart's text copy keep every whole figure. A side the period never traded has none. They show for the focused broker, and with "Avg lines: all" for every plotted line too. Neither is kept in the URL.
+_Avoid_: Price lines (the library's name for any horizontal line), average bands
+
+**Focused broker**:
+The broker code and investor type whose Broker summary row, Broker inventory legend row or line tag on the net axis has the pointer, which the chart draws Avg lines for, plotted or not. Moving off it unfocuses it.
+_Avoid_: Selected broker, highlighted line, pinned broker
 
 **Broker totals**:
 One day's lots, value and trades each broker code bought and sold in each stock code, by investor type, with each code's daily candle and the day's count of missing trades, built from its held trades once the day is sealed and buildable. Broker inventory and the broker summary sum them over a range.

@@ -9,7 +9,11 @@ import {
 } from "@workspace/relay"
 import { DateTime, Effect, Schema } from "effect"
 
-import type { BrokerInventoryRead } from "@/server/broker-totals/inventory"
+import { plain, price } from "@/lib/format"
+import type {
+  BrokerInventoryRead,
+  CandleColumns,
+} from "@/server/broker-totals/inventory"
 
 // The range presets, in the order the tab offers them; 3M is the default.
 export const RANGE_PRESETS = ["2W", "1M", "3M", "6M", "YTD", "1Y"] as const
@@ -105,7 +109,7 @@ export const BrokerPair = Schema.String.check(
 ).pipe(Schema.brand("BrokerPair"))
 export type BrokerPair = typeof BrokerPair.Type
 
-// What a plotted line and a rail row are of: a pair, or a broker code alone
+// What a plotted line and a legend row are of: a pair, or a broker code alone
 // for a chip's broker the lens saw no side of, whose line is flat at 0.
 export type LineKey = BrokerPair | BrokerCode
 export interface Line {
@@ -114,6 +118,18 @@ export interface Line {
   // Undefined for a broker code alone.
   readonly investorType: InvestorType | undefined
 }
+
+/** AK [F], or AK for a broker code alone. */
+export const lineName = ({
+  broker,
+  investorType,
+}: Pick<Line, "broker" | "investorType">) =>
+  Effect.succeed(
+    investorType === undefined ? broker : `${broker} [${investorType}]`
+  )
+
+// A span of axis days, first and last, as indexes into a read's days.
+export type DaySpan = readonly [first: number, last: number]
 
 const pairOf = (broker: BrokerCode, investorType: InvestorType) =>
   Effect.succeed(BrokerPair.make(`${broker}.${investorType}`))
@@ -198,12 +214,13 @@ const rowsUnder = Effect.fnUntraced(function* (
   return { counts, net }
 })
 
-// The rail's Day row: one axis day's close, then per plotted line its
+// The legend's day: one axis day's close, then per plotted line its
 // running net, that day's net and Freq, and its averages from the start of
 // the range through that day. A gap has no close.
 export interface HoverDay {
   readonly day: WibDate
-  readonly close: number | undefined
+  // Undefined on a gap day.
+  readonly candle: DayCandle | undefined
   readonly rows: ReadonlyArray<
     Line & {
       readonly net: number
@@ -216,18 +233,23 @@ export interface HoverDay {
   >
 }
 
-// The drag selection's panel: its first and last days, how many days it
-// covers and the price change over them in %, then per plotted line its
-// figures over them, by net, highest first, and their Total.
-export interface SelectionSummary {
-  readonly from: WibDate
-  readonly to: WibDate
-  readonly days: number
-  readonly change: number | undefined
-  readonly rows: ReadonlyArray<SpanFigures & Line>
-  // Freq is one broker's lean, so the Total has none.
-  readonly total: Omit<SpanFigures, "freq">
-}
+// The legend over the chart: the hovered or pinned day as `HoverDay` has
+// it, or else the drag selection's days, or the whole Range's with none:
+// their first and last days, how many days they cover and the price change
+// over them in %, then per plotted line, in the lines' order, its figures
+// over them.
+export type LegendFigures =
+  | (HoverDay & { readonly kind: "day" })
+  | {
+      readonly kind: "selection" | "range"
+      readonly from: WibDate
+      readonly to: WibDate
+      readonly days: number
+      readonly change: number | undefined
+      readonly rows: ReadonlyArray<
+        Line & Pick<SpanFigures, "net" | "avgBuy" | "avgSell" | "freq">
+      >
+    }
 
 // Weighted by lots: value ÷ (lots × 100); undefined for no lots.
 const average = (value: number, lots: number) =>
@@ -679,14 +701,40 @@ const spanFigures = Effect.fnUntraced(function* (
   } satisfies SpanFigures
 })
 
-// The close of axis day `day`; undefined for a gap, which has no candle.
-const closeOn = (read: BrokerInventoryRead, day: number) =>
-  Effect.sync(() => {
-    const k = read.candles.day.indexOf(day)
-    return k === -1 ? undefined : read.candles.close[k]
+// One day's candle.
+export interface DayCandle {
+  readonly open: number
+  readonly high: number
+  readonly low: number
+  readonly close: number
+}
+
+// Candle `k` of `candles`.
+export const candleAt = (candles: CandleColumns, k: number) =>
+  Effect.succeed<DayCandle>({
+    open: candles.open[k] ?? 0,
+    high: candles.high[k] ?? 0,
+    low: candles.low[k] ?? 0,
+    close: candles.close[k] ?? 0,
   })
 
-// The Day row for axis day `day`, a row per line of `toDate`.
+// The candle of axis day `day`; undefined for a gap, which has none.
+const candleOn = (read: BrokerInventoryRead, day: number) =>
+  Effect.suspend(() => {
+    const k = read.candles.day.indexOf(day)
+    return k === -1 ? Effect.undefined : candleAt(read.candles, k)
+  })
+
+/** O 9,150 H 9,400 L 9,100 C 9,350, as letter and price pairs. */
+export const candleFigures = (candle: DayCandle) =>
+  Effect.forEach(["open", "high", "low", "close"] as const, (side) =>
+    Effect.map(price(candle[side]), (text) => ({
+      letter: side.charAt(0).toUpperCase(),
+      text,
+    }))
+  )
+
+// The legend's figures for axis day `day`, a row per line of `toDate`.
 export const hoverDay = Effect.fnUntraced(function* (
   read: BrokerInventoryRead,
   toDate: ReadonlyMap<LineKey, ToDate>,
@@ -709,7 +757,7 @@ export const hoverDay = Effect.fnUntraced(function* (
   }
   return {
     day: read.days[day] as WibDate,
-    close: yield* closeOn(read, day),
+    candle: yield* candleOn(read, day),
     rows,
   } satisfies HoverDay
 })
@@ -731,7 +779,7 @@ const priceChange = (read: BrokerInventoryRead, first: number, last: number) =>
   })
 
 // The Stock page header's figures for a read: its newest candle's day and
-// close, and the change over the whole Range, by the drag selection's rule.
+// close, and the change over the whole Range, by the legend's rule.
 // Undefined for a Range without a candle.
 export interface RangeQuote {
   readonly day: WibDate
@@ -765,52 +813,111 @@ export const headerQuote = Effect.fnUntraced(function* (
   }
 })
 
-// The drag selection's panel over axis days `span`, a row per line of
-// `toDate`.
-export const selectionSummary = Effect.fnUntraced(function* (
+// The legend's figures: the `marked` day's, else `selection`'s, else the
+// whole Range's, a row per line of `toDate`.
+export const legendFigures = Effect.fnUntraced(function* (
   read: BrokerInventoryRead,
   toDate: ReadonlyMap<LineKey, ToDate>,
-  span: readonly [first: number, last: number]
+  focus: {
+    readonly marked: number | undefined
+    readonly selection: DaySpan | undefined
+  }
 ) {
-  const [first, last] = span
-  const rows: Array<SpanFigures & Line> = []
-  for (const sums of toDate.values())
+  if (focus.marked !== undefined)
+    return {
+      kind: "day",
+      ...(yield* hoverDay(read, toDate, focus.marked)),
+    } satisfies LegendFigures
+  const [first, last] = focus.selection ?? [0, read.days.length - 1]
+  const rows = []
+  for (const sums of toDate.values()) {
+    const { net, avgBuy, avgSell, freq } = yield* spanFigures(sums, first, last)
     rows.push({
       key: sums.key,
       broker: sums.broker,
       investorType: sums.investorType,
-      ...(yield* spanFigures(sums, first, last)),
+      net,
+      avgBuy,
+      avgSell,
+      freq,
     })
-  rows.sort((a, b) => b.net - a.net)
-  let total: Sides = {
-    net: 0,
-    buyLots: 0,
-    buyValue: 0,
-    sellLots: 0,
-    sellValue: 0,
-    buyFreq: 0,
-    sellFreq: 0,
   }
-  for (const row of rows)
-    total = {
-      net: total.net + row.net,
-      buyLots: total.buyLots + row.buyLots,
-      buyValue: total.buyValue + row.buyValue,
-      sellLots: total.sellLots + row.sellLots,
-      sellValue: total.sellValue + row.sellValue,
-      buyFreq: total.buyFreq + row.buyFreq,
-      sellFreq: total.sellFreq + row.sellFreq,
-    }
   return {
+    kind: focus.selection === undefined ? "range" : "selection",
     from: read.days[first] as WibDate,
     to: read.days[last] as WibDate,
     days: last - first + 1,
     change: yield* priceChange(read, first, last),
     rows,
-    total: {
-      ...total,
-      avgBuy: yield* average(total.buyValue, total.buyLots),
-      avgSell: yield* average(total.sellValue, total.sellLots),
-    },
-  } satisfies SelectionSummary
+  } satisfies LegendFigures
 })
+
+// One of the Avg lines on the price axis: a broker's average buy or sell
+// price over a period, tagged `AK [F] avg buy 1,245`, or `AK [F] B 1,245`
+// where the plot can't hold the whole tag.
+export interface AvgLine {
+  readonly key: LineKey
+  readonly side: "buy" | "sell"
+  readonly price: number
+  readonly label: string
+  readonly compact: string
+}
+
+// The Avg buy and Avg sell lines of each line of `toDate`, over `selection`,
+// else the whole Range, as the legend reads them with no day marked. A side
+// the period never traded has no line.
+export const avgLines = Effect.fnUntraced(function* (
+  read: BrokerInventoryRead,
+  toDate: ReadonlyMap<LineKey, ToDate>,
+  selection: DaySpan | undefined
+) {
+  const { rows } = yield* legendFigures(read, toDate, {
+    marked: undefined,
+    selection,
+  })
+  const drawn: Array<AvgLine> = []
+  for (const { key, broker, investorType, avgBuy, avgSell } of rows) {
+    const name = yield* lineName({ broker, investorType })
+    for (const [side, at] of [
+      ["buy", avgBuy],
+      ["sell", avgSell],
+    ] as const)
+      if (at !== undefined) {
+        const figure = yield* plain(at)
+        drawn.push({
+          key,
+          side,
+          price: at,
+          label: `${name} avg ${side} ${figure}`,
+          compact: `${name} ${side === "buy" ? "B" : "S"} ${figure}`,
+        })
+      }
+  }
+  return drawn
+})
+
+// Runs of consecutive unbuilt days, as [first, last] day indexes.
+export const gapRuns = Effect.fnUntraced(function* (
+  built: ReadonlyArray<boolean>
+) {
+  const runs: Array<DaySpan> = []
+  built.forEach((isBuilt, day) => {
+    if (isBuilt) return
+    const last = runs.at(-1)
+    if (last !== undefined && last[1] === day - 1)
+      runs[runs.length - 1] = [last[0], day]
+    else runs.push([day, day])
+  })
+  return runs
+})
+
+// A read's last candle's close, and whether it rose from the day before's (or,
+// with no day before, from its open).
+export const lastClose = (candles: CandleColumns) =>
+  Effect.sync(() => {
+    const last = candles.close.length - 1
+    const close = candles.close[last]
+    if (close === undefined) return undefined
+    const before = candles.close[last - 1] ?? candles.open[last] ?? close
+    return { close, rising: close >= before }
+  })

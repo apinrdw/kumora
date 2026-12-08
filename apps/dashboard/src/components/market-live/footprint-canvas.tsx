@@ -850,7 +850,8 @@ export default function FootprintCanvas({
         background: { color: "transparent" },
         textColor: palette.muted,
         fontSize: 11,
-        // The candle chart carries the attribution, with the link under it.
+        // Decision: the logo is hidden only where ChartCredit is shown
+        // (apps/dashboard/docs/adr/0175-a-chart-hides-the-library-logo-only-under-chartcredit.md)
         attributionLogo: false,
         panes: { separatorColor: palette.border },
       },

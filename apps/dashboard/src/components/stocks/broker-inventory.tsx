@@ -1,9 +1,10 @@
 // The stock page's Broker inventory tab (spec apinrdw/kumora#437, "Dashboard:
 // the stock page"; laid out as variant A of spec apinrdw/kumora#925): the
 // filter strip of range, measure, investor and plotted-brokers chips over
-// the chart and its Net buy / Net sell legend, the rail of the hovered day
-// and the drag selection beside it, the Net buyers and Net sellers under
-// the chart, and the Broker summary below, all from one read.
+// the chart, its legend on the plot (the hovered day, the drag selection or
+// the Range) and its Net buy / Net sell key under it, the Broker summary
+// docked on the plot's right edge, and the Net buyers and Net sellers under
+// the chart, all from one read.
 import { IconPlus, IconX } from "@tabler/icons-react"
 import { type StockCode, WibDate } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
@@ -11,40 +12,41 @@ import { Effect, Option, Schema } from "effect"
 import { type ReactNode, useEffect, useMemo, useState } from "react"
 
 import { KInput } from "@/components/k/input"
+import { ChartCredit } from "@/components/k/chart-credit"
 import { kCard, kFocus } from "@/components/k/styles"
 import {
   BrokerInventoryChart,
-  type DaySpan,
   type InventoryLine,
+  type ShownAvgLine,
 } from "@/components/stocks/broker-inventory-chart"
-import {
-  HoverDayPanel,
-  SelectionPanel,
-} from "@/components/stocks/broker-inventory-panels"
+import { BrokerInventoryLegend } from "@/components/stocks/broker-inventory-legend"
 import { BrokerSummary } from "@/components/stocks/broker-summary"
+import { BrokerSummaryDock } from "@/components/stocks/broker-summary-dock"
 import { BrokerTag } from "@/components/stocks/broker-tag"
 import { Picks } from "@/components/stocks/choice"
 import { NetTables } from "@/components/stocks/net-tables"
 import {
+  avgLines,
   brokersToDate,
   brokerSummary,
   type Chip,
   type ChipGroup,
+  type DaySpan,
   type Investor,
   type InventoryWindow,
   type Lens,
+  type Line,
   type LineKey,
-  hoverDay,
   type SummaryRow,
   type SummarySort,
   isGroup,
+  legendFigures,
   lineOf,
   type Measure,
   plottedLines,
   pressedRows,
   RANGE_PRESETS,
   type RangePreset,
-  selectionSummary,
   summaryFooter,
   toggleRow,
 } from "@/lib/broker-inventory"
@@ -200,6 +202,17 @@ export function BrokerInventory({
   )
   const toggle = (row: SummaryRow) =>
     onChips(Effect.runSync(toggleRow(chips, row, lens, view.summary)))
+  // The line a summary row, a legend row or a line's tag has the pointer,
+  // and "Avg lines: all": neither is in the URL.
+  const [focus, setFocus] = useState<LineKey>()
+  const [allAvg, setAllAvg] = useState(false)
+  const shown = useMemo(
+    () =>
+      Effect.runSync(
+        shownAvgLines(read, lens, view, { focus, all: allAvg }, selection)
+      ),
+    [read, lens, view, focus, allAvg, selection]
+  )
   const strip = (
     <FilterStrip
       read={read}
@@ -210,6 +223,8 @@ export function BrokerInventory({
       onWindow={onWindow}
       onLens={onLens}
       onChips={onChips}
+      allAvg={allAvg}
+      onAllAvg={setAllAvg}
     />
   )
   return (
@@ -230,36 +245,17 @@ export function BrokerInventory({
           </p>
         </div>
       ) : (
-        // At 2600px the Broker summary is a 900px column beside the rest, as
-        // tall as it. A container never queries itself, so this div does.
-        <div className="flex min-w-0 flex-col gap-3.5 @min-[162.5rem]/inventory:grid @min-[162.5rem]/inventory:grid-cols-[minmax(0,1fr)_900px] @min-[162.5rem]/inventory:items-stretch">
-          <ChartAndRail
-            code={code}
-            read={read}
-            view={view}
-            measure={lens.measure}
-            selection={selection}
-            onSelection={onSelection}
-            netTables={
-              <NetTables
-                read={read}
-                lens={lens}
-                summary={view.summary}
-                colors={view.colors}
-                pressed={view.pressed}
-                onToggle={toggle}
-              />
-            }
-          >
-            {strip}
-          </ChartAndRail>
-          {/* Over the Range, never the drag selection. */}
-          <div
-            className={cn(
-              kCard,
-              "order-4 min-w-0 @min-[162.5rem]/inventory:col-start-2 @min-[162.5rem]/inventory:row-start-1 @min-[162.5rem]/inventory:flex @min-[162.5rem]/inventory:h-0 @min-[162.5rem]/inventory:min-h-full @min-[162.5rem]/inventory:flex-col"
-            )}
-          >
+        <ChartAndLegend
+          code={code}
+          read={read}
+          view={view}
+          measure={lens.measure}
+          selection={selection}
+          onSelection={onSelection}
+          avgLines={shown}
+          onFocus={setFocus}
+          summary={(collapse) => (
+            // Over the Range, never the drag selection.
             <BrokerSummary
               rows={view.summary}
               footer={view.footer}
@@ -267,11 +263,25 @@ export function BrokerInventory({
               colors={view.colors}
               pressed={view.pressed}
               onToggle={toggle}
+              onFocus={setFocus}
               sort={sort}
               onSort={onSort}
+              action={collapse}
             />
-          </div>
-        </div>
+          )}
+          netTables={
+            <NetTables
+              read={read}
+              lens={lens}
+              summary={view.summary}
+              colors={view.colors}
+              pressed={view.pressed}
+              onToggle={toggle}
+            />
+          }
+        >
+          {strip}
+        </ChartAndLegend>
       )}
     </section>
   )
@@ -300,6 +310,8 @@ function FilterStrip({
   onWindow,
   onLens,
   onChips,
+  allAvg,
+  onAllAvg,
 }: {
   read: BrokerInventoryRead
   window: InventoryWindow
@@ -309,6 +321,9 @@ function FilterStrip({
   onWindow: (window: InventoryWindow) => void
   onLens: (lens: Lens) => void
   onChips: (chips: ReadonlyArray<Chip>) => void
+  // "Avg lines: all": every plotted line's Avg lines on the price axis.
+  allAvg: boolean
+  onAllAvg: (all: boolean) => void
 }) {
   const choice: RangeChoice = "range" in window ? window.range : "custom"
   // A picked date that parses, From kept before To.
@@ -385,7 +400,10 @@ function FilterStrip({
           />
         </Field>
         <Field label="Brokers plotted">
-          <Chips chips={chips} colors={colors} onChips={onChips} />
+          <div className="flex flex-wrap items-center gap-2">
+            <Chips chips={chips} colors={colors} onChips={onChips} />
+            <AllAvgSwitch on={allAvg} onSwitch={onAllAvg} />
+          </div>
         </Field>
       </div>
       {read.pending !== undefined && (
@@ -407,19 +425,44 @@ const rangeSpan = Effect.fnUntraced(function* (read: BrokerInventoryRead) {
 
 type InventoryView = Effect.Success<ReturnType<typeof inventoryView>>
 
-// Variant A: the filter strip, chart and legend in one card, the Net buyers
-// and Net sellers tables under it, and beside them the rail of the hovered or pinned day and
-// the drag selection. Below 1100px all four stack: chart, rail, net tables. At
-// 1100px and wider the rail is a 380px column that sticks while the column
-// beside it scrolls, held in this wrapper so it stops above the summary. At
-// 2600px, with the summary beside this wrapper, the rail widens to 440px.
-function ChartAndRail({
+// The Avg lines shown over `selection`, else the Range: every plotted
+// line's with "Avg lines: all", and the focused line's, plotted or not. A
+// line not plotted draws in the text's colour.
+const shownAvgLines = Effect.fnUntraced(function* (
+  read: BrokerInventoryRead,
+  lens: Lens,
+  view: InventoryView,
+  shown: { readonly focus: LineKey | undefined; readonly all: boolean },
+  selection: DaySpan | undefined
+) {
+  const lines: Array<Line> = shown.all ? [...view.lines] : []
+  if (
+    shown.focus !== undefined &&
+    !lines.some(({ key }) => key === shown.focus)
+  )
+    lines.push(yield* lineOf(shown.focus))
+  const toDate = yield* brokersToDate(read, lens, lines)
+  return (yield* avgLines(read, toDate, selection)).map(
+    (line): ShownAvgLine => ({
+      ...line,
+      color: view.colors.get(line.key) ?? "var(--text-primary)",
+    })
+  )
+})
+
+// Variant A: the filter strip and the chart, its legend on the plot, the
+// Broker summary docked on its right edge and its Net buy / Net sell key
+// and the library's credit under it, in one card, the Net buyers and Net sellers tables under that.
+function ChartAndLegend({
   code,
   read,
   view,
   measure,
   selection,
   onSelection,
+  avgLines: shownAvg,
+  onFocus,
+  summary,
   netTables,
   children,
 }: {
@@ -429,6 +472,11 @@ function ChartAndRail({
   measure: Measure
   selection: DaySpan | undefined
   onSelection: (span: DaySpan | undefined) => void
+  // The Avg lines shown, and the line a legend row or tag has the pointer.
+  avgLines: ReadonlyArray<ShownAvgLine>
+  onFocus: (key: LineKey | undefined) => void
+  // The Broker summary, given its dock's collapse button.
+  summary: (collapse: ReactNode) => ReactNode
   // The Net buyers and Net sellers tables.
   netTables: ReactNode
   // The filter strip.
@@ -440,8 +488,6 @@ function ChartAndRail({
   const [pin, setPin] = useState<DayOf>()
   const pinned = pin?.read === read ? pin.day : undefined
   const marked = pinned ?? (hovered?.read === read ? hovered.day : undefined)
-  // With nothing hovered, the newest day; the read has one.
-  const shown = marked ?? read.days.length - 1
   useEffect(() => {
     if (pinned === undefined) return
     const unpin = (event: KeyboardEvent) => {
@@ -450,72 +496,103 @@ function ChartAndRail({
     document.addEventListener("keydown", unpin)
     return () => document.removeEventListener("keydown", unpin)
   }, [pinned])
-  const hover = useMemo(
-    () => Effect.runSync(hoverDay(read, view.toDate, shown)),
-    [read, view, shown]
-  )
-  const summary = useMemo(
+  const legend = useMemo(
     () =>
-      selection === undefined
-        ? undefined
-        : Effect.runSync(selectionSummary(read, view.toDate, selection)),
-    [read, view, selection]
+      Effect.runSync(legendFigures(read, view.toDate, { marked, selection })),
+    [read, view, marked, selection]
   )
   return (
-    <div className="contents @min-[68.75rem]/inventory:grid @min-[68.75rem]/inventory:grid-cols-[minmax(0,1fr)_380px] @min-[68.75rem]/inventory:items-start @min-[68.75rem]/inventory:gap-3.5 @min-[162.5rem]/inventory:grid-cols-[minmax(0,1fr)_440px]">
-      <div className="contents @min-[68.75rem]/inventory:flex @min-[68.75rem]/inventory:min-w-0 @min-[68.75rem]/inventory:flex-col @min-[68.75rem]/inventory:gap-3.5">
-        <div className={cn(kCard, "order-1 flex min-w-0 flex-col gap-3")}>
-          {children}
-          <BrokerInventoryChart
-            code={code}
-            days={read.days}
-            built={read.built}
-            candles={read.candles}
-            lines={view.lines}
-            marked={marked}
-            pinned={pinned !== undefined}
-            selection={selection}
-            onHover={(day) =>
-              setHovered(day === undefined ? undefined : { read, day })
-            }
-            onPin={(day) =>
-              setPin(pinned === undefined ? { read, day } : undefined)
-            }
-            onSelect={onSelection}
+    <div className="flex min-w-0 flex-col gap-3.5">
+      <div className={cn(kCard, "flex min-w-0 flex-col gap-3")}>
+        {children}
+        {/* Decision: the rail folds into the chart's legend
+            (apps/dashboard/docs/adr/0174-the-broker-inventory-chart-is-drawn-with-lightweight-charts.md) */}
+        <BrokerSummaryDock
+          plot={
+            <BrokerInventoryChart
+              code={code}
+              days={read.days}
+              range={[read.from, read.to]}
+              built={read.built}
+              candles={read.candles}
+              lines={view.lines}
+              measure={measure}
+              marked={marked}
+              pinned={pinned !== undefined}
+              selection={selection}
+              onHover={(day) =>
+                setHovered(day === undefined ? undefined : { read, day })
+              }
+              onPin={(day) =>
+                setPin(pinned === undefined ? { read, day } : undefined)
+              }
+              onSelect={onSelection}
+              avgLines={shownAvg}
+              onFocus={onFocus}
+              legend={
+                <BrokerInventoryLegend
+                  code={code}
+                  legend={legend}
+                  lines={view.lines}
+                  measure={measure}
+                  pinned={pinned !== undefined}
+                  onClear={() => onSelection(undefined)}
+                  onFocus={onFocus}
+                />
+              }
+            />
+          }
+          summary={summary}
+        />
+        <div className="flex flex-wrap gap-x-6 gap-y-1 text-[12px]">
+          <Legend
+            label="Net buy"
+            lines={view.lines.filter(({ buyer }) => buyer)}
           />
-          <div className="flex flex-wrap gap-x-6 gap-y-1 text-[12px]">
-            <Legend
-              label="Net buy"
-              lines={view.lines.filter(({ buyer }) => buyer)}
-            />
-            <Legend
-              label="Net sell"
-              lines={view.lines.filter(({ buyer }) => !buyer)}
-            />
-          </div>
+          <Legend
+            label="Net sell"
+            lines={view.lines.filter(({ buyer }) => !buyer)}
+          />
         </div>
-        {netTables}
+        {/* Decision: the logo is hidden only where ChartCredit is shown
+            (apps/dashboard/docs/adr/0175-a-chart-hides-the-library-logo-only-under-chartcredit.md) */}
+        <ChartCredit />
       </div>
-      <aside
-        aria-label="Day and selection"
-        className="order-2 grid min-w-0 grid-cols-1 items-start gap-3.5 @min-[45rem]/inventory:grid-cols-2 @min-[68.75rem]/inventory:sticky @min-[68.75rem]/inventory:top-[calc(var(--banner-h,0px)+var(--header-h)+1rem)] @min-[68.75rem]/inventory:grid-cols-1"
-      >
-        <HoverDayPanel
-          code={code}
-          hover={hover}
-          pinned={pinned !== undefined}
-          measure={measure}
-          marks={view}
-        />
-        <SelectionPanel
-          code={code}
-          selection={summary}
-          measure={measure}
-          marks={view}
-          onClear={() => onSelection(undefined)}
-        />
-      </aside>
+      {netTables}
     </div>
+  )
+}
+
+// "Avg lines: all", a switch beside the chips.
+function AllAvgSwitch({
+  on,
+  onSwitch,
+}: {
+  on: boolean
+  onSwitch: (on: boolean) => void
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      onClick={() => onSwitch(!on)}
+      className={cn(
+        chipClass,
+        "hover:bg-elevated pr-3 pl-2",
+        on ? "border-primary text-primary" : "text-muted-foreground",
+        kFocus
+      )}
+    >
+      <span
+        aria-hidden
+        className={cn(
+          "w-3 border-t border-dashed",
+          on ? "border-primary" : "border-muted-foreground"
+        )}
+      />
+      Avg lines: all
+    </button>
   )
 }
 
