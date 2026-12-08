@@ -73,3 +73,35 @@ export const pushApart = (
       })
     return placed
   })
+
+/**
+ * Each label's column and y, in the order given, no two in a column closer
+ * than `gap` and every one between `top` and `bottom`: as many columns as it
+ * takes for each to hold its labels, dealt to them in order of y so each
+ * column's sit near their own, and each column's pushed apart.
+ */
+export const stackApart = Effect.fnUntraced(function* (
+  ys: ReadonlyArray<number>,
+  bounds: { gap: number; top: number; bottom: number }
+) {
+  const holds = Math.max(
+    1,
+    Math.floor((bounds.bottom - bounds.top) / bounds.gap)
+  )
+  const columns = Math.max(1, Math.ceil(ys.length / holds))
+  const order = ys
+    .map((_, label) => label)
+    .sort((a, b) => (ys[a] ?? 0) - (ys[b] ?? 0))
+  const placed: Array<{ column: number; y: number }> = []
+  for (let column = 0; column < columns; column++) {
+    const dealt = order.filter((_, at) => at % columns === column)
+    const apart = yield* pushApart(
+      dealt.map((label) => ys[label] ?? 0),
+      bounds
+    )
+    dealt.forEach((label, at) => {
+      placed[label] = { column, y: apart[at] ?? 0 }
+    })
+  }
+  return placed
+})

@@ -19,15 +19,17 @@ import { Effect } from "effect"
 
 import type { DaySpan } from "@/lib/broker-inventory"
 import { daysInView } from "@/lib/days-in-view"
-import { pushApart } from "@/lib/line-tags"
+import { pushApart, stackApart } from "@/lib/line-tags"
 
 // A tag on the net axis is this many px tall: 11 px type and its padding.
 const TAG_HEIGHT = 17
 // A band's "gap" label runs across it from this many px wide; a narrower
 // band has none.
 const BAND_LABEL = 28
-// An Avg line's label has this many px each side of its text.
+// An Avg line's label has this many px each side of its text, and a column
+// of labels this many px between it and the next.
 const LABEL_PADDING = 4
+const COLUMN_GAP = 2
 
 // A base for primitives that draw in a pane: they keep what they were
 // attached to and ask for a redraw when they change.
@@ -338,6 +340,10 @@ interface AvgLabel {
 // `ink` on the line's colour. The library's price line draws only the
 // dashed line: Lightweight Charts 5.2.1 shows a price line's title only
 // beside its axis label, which reads the price snapped to IDX ticks.
+// Labels are opaque, so none may sit over another: `stackApart` pushes
+// labels that would overlap apart, and deals more than the pane holds in
+// one column to columns further left. A label whose line is off the pane
+// is not drawn, as its line isn't.
 class AvgLabels extends Drawn {
   constructor(
     private readonly labels: ReadonlyArray<AvgLabel>,
@@ -351,15 +357,43 @@ class AvgLabels extends Drawn {
       const series = this.attachedTo?.series
       if (series === undefined) return
       const { context, horizontalPixelRatio: h, verticalPixelRatio: v } = scope
-      const right = scope.bitmapSize.width
+      const height = scope.mediaSize.height
       context.save()
       context.font = `${Math.round(11 * v)}px sans-serif`
       context.textAlign = "right"
       context.textBaseline = "middle"
-      for (const { price, text, color } of this.labels) {
-        const y = series.priceToCoordinate(price)
-        if (y === null) continue
-        const width = context.measureText(text).width + 2 * LABEL_PADDING * h
+      const shown = this.labels.flatMap((label) => {
+        const y = series.priceToCoordinate(label.price)
+        return y === null || y < 0 || y > height
+          ? []
+          : [
+              {
+                ...label,
+                y,
+                width:
+                  context.measureText(label.text).width + 2 * LABEL_PADDING * h,
+              },
+            ]
+      })
+      const placed = Effect.runSync(
+        stackApart(
+          shown.map(({ y }) => y),
+          { gap: TAG_HEIGHT, top: 0, bottom: height }
+        )
+      )
+      // Each column's right edge: the first's at the pane's, each next one
+      // left of the widest label before it.
+      const widest: Array<number> = []
+      shown.forEach(({ width }, at) => {
+        const column = placed[at]?.column ?? 0
+        widest[column] = Math.max(widest[column] ?? 0, width)
+      })
+      const rights = [scope.bitmapSize.width]
+      for (const width of widest)
+        rights.push((rights.at(-1) ?? 0) - width - COLUMN_GAP * h)
+      for (const [at, { text, color, width }] of shown.entries()) {
+        const { column, y } = placed[at] ?? { column: 0, y: 0 }
+        const right = rights[column] ?? 0
         context.fillStyle = color
         context.fillRect(
           right - width,
