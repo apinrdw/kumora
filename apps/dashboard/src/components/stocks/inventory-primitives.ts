@@ -19,16 +19,9 @@ import { Effect } from "effect"
 
 import type { DaySpan } from "@/lib/broker-inventory"
 import { daysInView } from "@/lib/days-in-view"
-import {
-  LABEL_HEIGHT,
-  LABEL_PADDING,
-  type LabelBox,
-  layoutAvgLabels,
-} from "@/lib/avg-labels"
-import { pushApart } from "@/lib/line-tags"
+import { LABEL_PADDING, type LabelBox, layoutAvgLabels } from "@/lib/avg-labels"
+import { TAG_HEIGHT, pushApart } from "@/lib/line-tags"
 
-// A tag on the net axis is this many px tall: 11 px type and its padding.
-const TAG_HEIGHT = 17
 // A band's "gap" label runs across it from this many px wide; a narrower
 // band has none.
 const BAND_LABEL = 28
@@ -387,9 +380,9 @@ class AvgLabels extends Drawn {
         context.fillStyle = color
         context.fillRect(
           box.left * h,
-          (box.y - LABEL_HEIGHT / 2) * v,
+          (box.y - TAG_HEIGHT / 2) * v,
           (box.right - box.left) * h,
-          LABEL_HEIGHT * v
+          TAG_HEIGHT * v
         )
         context.fillStyle = this.colors.ink
         context.fillText(box.text, (box.right - LABEL_PADDING) * h, box.y * v)

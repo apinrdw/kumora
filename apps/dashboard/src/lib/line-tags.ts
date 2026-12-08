@@ -7,6 +7,12 @@ import { Effect } from "effect"
 import { type Line, lineName } from "@/lib/broker-inventory"
 import { compact, sign } from "@/lib/format"
 
+/**
+ * A tag against an axis is this many px tall, 11 px type and its padding:
+ * a line's on the net axis and an Avg line's label on the price axis.
+ */
+export const TAG_HEIGHT = 17
+
 /** +2.37K, −350: a net keeps its sign, as balances do. */
 export const signedNet = Effect.fnUntraced(function* (net: number) {
   return `${yield* sign(net)}${(yield* compact(net)).replace(" ", "")}`
