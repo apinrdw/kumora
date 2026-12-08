@@ -51,12 +51,11 @@ export const showsAll = (view: View, days: number) =>
  * The days in view, or the whole Range of `days` days while the chart has
  * told none, or told days the Range no longer holds.
  */
-export const viewInRange = (
-  view: DaySpan | undefined,
-  days: number
-): DaySpan | undefined =>
-  days === 0
-    ? undefined
-    : view === undefined || view[1] >= days
-      ? [0, days - 1]
-      : view
+export const viewInRange = (view: DaySpan | undefined, days: number) =>
+  Effect.succeed<DaySpan | undefined>(
+    days === 0
+      ? undefined
+      : view === undefined || view[1] >= days
+        ? [0, days - 1]
+        : view
+  )

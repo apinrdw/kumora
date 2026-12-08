@@ -13,6 +13,7 @@
 // `broker-inventory-canvas.tsx`, drawn only in the browser.
 import type { StockCode, WibDate } from "@workspace/relay"
 import { ClientOnly } from "@tanstack/react-router"
+import { Effect } from "effect"
 import { Suspense, lazy, useState, type ReactNode } from "react"
 
 import { BrokerInventoryChartText } from "@/components/stocks/broker-inventory-chart-text"
@@ -142,7 +143,7 @@ export function BrokerInventoryChart({
         marked={marked}
         pinned={pinned}
         selection={selection}
-        inView={viewInRange(view, days.length)}
+        inView={Effect.runSync(viewInRange(view, days.length))}
         pointerPrice={price}
         avgLines={avgLines}
       />
