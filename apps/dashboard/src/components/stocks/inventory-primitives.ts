@@ -2,7 +2,7 @@
 // (spec apinrdw/kumora#938, "Panes and scales"): the amber gap-day bands and
 // the teal selection band, the lines' dotted crossing of a gap, the marked
 // day's crosshair with its date tag, the lines' tags on the net axis, and
-// the Avg lines' tags on the price axis.
+// the Avg lines' labels against the price axis.
 // Loaded only in the browser, by the canvas.
 import type {
   IPrimitivePaneRenderer,
@@ -25,6 +25,8 @@ const TAG_HEIGHT = 17
 // A band's "gap" label runs across it from this many px wide; a narrower
 // band has none.
 const BAND_LABEL = 28
+// An Avg line's label has this many px each side of its text.
+const LABEL_PADDING = 4
 
 // A base for primitives that draw in a pane: they keep what they were
 // attached to and ask for a redraw when they change.
@@ -323,55 +325,52 @@ class LineTags implements ISeriesPrimitive<Time> {
   }
 }
 
-// A tag on the price axis at a price, in its own text: the Avg lines'
-// prices, which sit between IDX ticks and would read snapped through the
-// candles' price format.
-interface PriceTag {
+// One Avg line's label: its whole text, `AK [F] avg buy 1,245`, at its
+// price, on its colour.
+interface AvgLabel {
   readonly price: number
   readonly text: string
   readonly color: string
 }
 
-class PriceTags implements ISeriesPrimitive<Time> {
-  private attachedTo: SeriesAttachedParameter<Time> | undefined
-  private views: ReadonlyArray<ISeriesPrimitiveAxisView> = []
-
+// Each Avg line's whole label against the price axis, at its price, in
+// `ink` on the line's colour. The library's price line draws only the
+// dashed line: Lightweight Charts 5.2.1 shows a price line's title only
+// beside its axis label, which reads the price snapped to IDX ticks.
+class AvgLabels extends Drawn {
   constructor(
-    private readonly tags: ReadonlyArray<PriceTag>,
+    private readonly labels: ReadonlyArray<AvgLabel>,
     private readonly ink: string
-  ) {}
-
-  attached(parameter: SeriesAttachedParameter<Time>) {
-    this.attachedTo = parameter
+  ) {
+    super("top")
   }
 
-  detached() {
-    this.attachedTo = undefined
-  }
-
-  updateAllViews() {
-    const series = this.attachedTo?.series
-    this.views =
-      series === undefined
-        ? []
-        : this.tags.flatMap(({ price, text, color }) => {
-            const y = series.priceToCoordinate(price)
-            return y === null
-              ? []
-              : [
-                  {
-                    coordinate: () => y,
-                    text: () => text,
-                    textColor: () => this.ink,
-                    backColor: () => color,
-                  },
-                ]
-          })
-  }
-
-  priceAxisViews() {
-    return this.views
-  }
+  protected draw: IPrimitivePaneRenderer["draw"] = (target) =>
+    target.useBitmapCoordinateSpace((scope) => {
+      const series = this.attachedTo?.series
+      if (series === undefined) return
+      const { context, horizontalPixelRatio: h, verticalPixelRatio: v } = scope
+      const right = scope.bitmapSize.width
+      context.save()
+      context.font = `${Math.round(11 * v)}px sans-serif`
+      context.textAlign = "right"
+      context.textBaseline = "middle"
+      for (const { price, text, color } of this.labels) {
+        const y = series.priceToCoordinate(price)
+        if (y === null) continue
+        const width = context.measureText(text).width + 2 * LABEL_PADDING * h
+        context.fillStyle = color
+        context.fillRect(
+          right - width,
+          Math.round((y - TAG_HEIGHT / 2) * v),
+          width,
+          Math.round(TAG_HEIGHT * v)
+        )
+        context.fillStyle = this.ink
+        context.fillText(text, right - LABEL_PADDING * h, y * v)
+      }
+      context.restore()
+    })
 }
 
 type Primitive = ISeriesPrimitive<Time>
@@ -412,6 +411,6 @@ export const makeLineTags = (lines: ReadonlyArray<TaggedLine>, ink: string) =>
       new LineTags(lines, ink)
   )
 
-// The tags of `tags` on the price axis, written in `ink` on each's colour.
-export const makePriceTags = (tags: ReadonlyArray<PriceTag>, ink: string) =>
-  Effect.sync((): Primitive => new PriceTags(tags, ink))
+// The Avg lines' labels of `labels`, written in `ink` on each's colour.
+export const makeAvgLabels = (labels: ReadonlyArray<AvgLabel>, ink: string) =>
+  Effect.sync((): Primitive => new AvgLabels(labels, ink))

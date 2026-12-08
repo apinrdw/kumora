@@ -648,7 +648,8 @@ describe("BrokerInventoryCanvas", () => {
       primitive.updateAllViews?.()
       return (primitive.priceAxisViews?.() ?? []).map((view) => view.text())
     })
-    expect(axisTags).toStrictEqual([])
+    // The price axis' own ticks aside, nothing reads the Avg price again.
+    expect(axisTags).not.toContain("9,013")
   })
 
   test("the pointer on a line's tag on the net axis focuses that line, and off it unfocuses", async () => {

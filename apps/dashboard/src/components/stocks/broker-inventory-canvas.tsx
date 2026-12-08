@@ -36,8 +36,8 @@ import {
   makeDayBands,
   makeDayMarker,
   makeGapCrossings,
+  makeAvgLabels,
   makeLineTags,
-  makePriceTags,
 } from "@/components/stocks/inventory-primitives"
 import {
   type DayGeometry,
@@ -51,7 +51,7 @@ import {
   type LineKey,
 } from "@/lib/broker-inventory"
 import { type View, clampView, daysInView, showsAll } from "@/lib/days-in-view"
-import { plain, shortDay } from "@/lib/format"
+import { shortDay } from "@/lib/format"
 import { lineTag, signedNet } from "@/lib/line-tags"
 import { priceLabel } from "@/lib/price-axis"
 import type { CandleColumns } from "@/server/broker-totals/inventory"
@@ -503,44 +503,37 @@ function useLines(
 type LineTagsOf = Effect.Success<ReturnType<typeof makeLineTags>>
 
 // The shown Avg lines: each a dashed price line on the candles at its
-// price, in its line's colour, tagged `AK [F] avg buy 1,245`.
+// price, in its line's colour, and `AvgLabels` draws its whole label,
+// `AK [F] avg buy 1,245`, as the legend and the text copy read it.
 function useAvgLines(
   drawing: Drawing | undefined,
   avgLines: ReadonlyArray<ShownAvgLine>
 ) {
   useEffect(() => {
     if (drawing === undefined) return
-    const resolved = avgLines.map((line) => ({
-      ...line,
-      color: Effect.runSync(resolveColor(drawing.palette, line.color)),
+    const resolved = avgLines.map(({ price, label, color }) => ({
+      price,
+      text: label,
+      color: Effect.runSync(resolveColor(drawing.palette, color)),
     }))
-    const drawn = resolved.map(({ price, label, color }) =>
+    const drawn = resolved.map(({ price, color }) =>
       drawing.candles.createPriceLine({
         price,
         color,
         lineStyle: LineStyle.Dashed,
         lineWidth: 1,
-        // The library would label it through the candles' price format,
-        // which snaps to IDX ticks: `PriceTags` labels it as the legend does.
         axisLabelVisible: false,
-        title: label,
+        title: "",
       })
     )
-    const tags = Effect.runSync(
-      makePriceTags(
-        resolved.map(({ price, color }) => ({
-          price,
-          text: Effect.runSync(plain(price)),
-          color,
-        })),
-        drawing.palette.canvas
-      )
+    const labels = Effect.runSync(
+      makeAvgLabels(resolved, drawing.palette.canvas)
     )
-    drawing.candles.attachPrimitive(tags)
+    drawing.candles.attachPrimitive(labels)
     return () => {
       if (drawing.removed()) return
       for (const line of drawn) drawing.candles.removePriceLine(line)
-      drawing.candles.detachPrimitive(tags)
+      drawing.candles.detachPrimitive(labels)
     }
   }, [drawing, avgLines])
 }
