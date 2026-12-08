@@ -1,7 +1,7 @@
 // The Broker inventory chart's legend (spec apinrdw/kumora#938, "Legend"):
 // at the plot's top left, a row per plotted line with its Net, Avg buy, Avg
-// sell and Freq. While a day is hovered or pinned it reads that day: the
-// running net, the day's net, the averages through that day and that day's
+// sell and Freq. While a day is hovered or pinned it reads that day: its
+// open, high, low and close, the running net, the day's net, the averages through that day and that day's
 // Freq. Otherwise it reads the drag selection, or the whole Range with none.
 // It lies over the canvas and lets the pointer through its rows. Its
 // heading takes the pointer: the chart's hover ends there, so the heading
@@ -19,8 +19,13 @@ import { kFocus } from "@/components/k/styles"
 import type { InventoryLine } from "@/components/stocks/broker-inventory-chart"
 import { averageCell, netCell } from "@/components/stocks/broker-summary"
 import { BrokerTag } from "@/components/stocks/broker-tag"
-import type { LegendFigures, LineKey, Measure } from "@/lib/broker-inventory"
-import { count, dayLabel, plain, price, toneClass } from "@/lib/format"
+import {
+  candleFigures,
+  type LegendFigures,
+  type LineKey,
+  type Measure,
+} from "@/lib/broker-inventory"
+import { count, dayLabel, plain, toneClass } from "@/lib/format"
 
 type LegendRow = LegendFigures["rows"][number]
 
@@ -64,14 +69,21 @@ function Heading({
           {pinned ? "Pinned" : "Day"}
         </span>
         <DayLink code={code} day={legend.day} />
-        <span className="text-muted-foreground">
-          Close{" "}
-          <span className="num font-semibold text-foreground">
-            {legend.close === undefined
-              ? "–"
-              : Effect.runSync(price(legend.close))}
+        {legend.candle === undefined ? (
+          <span className="text-muted-foreground">No candle</span>
+        ) : (
+          <span className="num text-muted-foreground">
+            {Effect.runSync(candleFigures(legend.candle)).map(
+              ({ letter, text }, at) => (
+                <span key={letter}>
+                  {at > 0 && " "}
+                  {letter}{" "}
+                  <span className="font-semibold text-foreground">{text}</span>
+                </span>
+              )
+            )}
           </span>
-        </span>
+        )}
         {pinned && <span className="text-muted-foreground">Esc unpins</span>}
       </>
     )

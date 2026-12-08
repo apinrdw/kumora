@@ -745,13 +745,13 @@ describe("the hover day and the selection", () => {
   } satisfies BrokerInventoryRead
 
   it.effect(
-    "shows the day's close and each broker's running net, day net and averages to that day",
+    "shows the day's candle and each broker's running net, day net and averages to that day",
     () =>
       Effect.gen(function* () {
         const toDate = yield* brokersToDate(week, LOTS, lines("YP.D", "PD.D"))
         expect(yield* hoverDay(week, toDate, 1)).toStrictEqual({
           day: "2026-11-03",
-          close: 1100,
+          candle: { open: 1000, high: 1110, low: 990, close: 1100 },
           rows: [
             {
               key: "YP.D",
@@ -809,12 +809,12 @@ describe("the hover day and the selection", () => {
       })
   )
 
-  it.effect("shows a gap with no close, no day net and no Freq", () =>
+  it.effect("shows a gap with no candle, no day net and no Freq", () =>
     Effect.gen(function* () {
       const toDate = yield* brokersToDate(week, LOTS, lines("YP.D"))
       expect(yield* hoverDay(week, toDate, 2)).toStrictEqual({
         day: "2026-11-04",
-        close: undefined,
+        candle: undefined,
         rows: [
           {
             key: "YP.D",
@@ -844,7 +844,10 @@ describe("the hover day and the selection", () => {
           kind: "day",
           ...(yield* hoverDay(week, toDate, 1)),
         })
-        expect(legend).toMatchObject({ day: "2026-11-03", close: 1100 })
+        expect(legend).toMatchObject({
+          day: "2026-11-03",
+          candle: { close: 1100 },
+        })
       })
   )
 

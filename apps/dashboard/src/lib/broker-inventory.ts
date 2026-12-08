@@ -9,7 +9,7 @@ import {
 } from "@workspace/relay"
 import { DateTime, Effect, Schema } from "effect"
 
-import { plain } from "@/lib/format"
+import { plain, price } from "@/lib/format"
 import type {
   BrokerInventoryRead,
   CandleColumns,
@@ -219,7 +219,8 @@ const rowsUnder = Effect.fnUntraced(function* (
 // the range through that day. A gap has no close.
 export interface HoverDay {
   readonly day: WibDate
-  readonly close: number | undefined
+  // Undefined on a gap day.
+  readonly candle: DayCandle | undefined
   readonly rows: ReadonlyArray<
     Line & {
       readonly net: number
@@ -700,12 +701,38 @@ const spanFigures = Effect.fnUntraced(function* (
   } satisfies SpanFigures
 })
 
-// The close of axis day `day`; undefined for a gap, which has no candle.
-const closeOn = (read: BrokerInventoryRead, day: number) =>
-  Effect.sync(() => {
-    const k = read.candles.day.indexOf(day)
-    return k === -1 ? undefined : read.candles.close[k]
+// One day's candle.
+export interface DayCandle {
+  readonly open: number
+  readonly high: number
+  readonly low: number
+  readonly close: number
+}
+
+// Candle `k` of `candles`.
+export const candleAt = (candles: CandleColumns, k: number) =>
+  Effect.succeed<DayCandle>({
+    open: candles.open[k] ?? 0,
+    high: candles.high[k] ?? 0,
+    low: candles.low[k] ?? 0,
+    close: candles.close[k] ?? 0,
   })
+
+// The candle of axis day `day`; undefined for a gap, which has none.
+const candleOn = (read: BrokerInventoryRead, day: number) =>
+  Effect.suspend(() => {
+    const k = read.candles.day.indexOf(day)
+    return k === -1 ? Effect.undefined : candleAt(read.candles, k)
+  })
+
+/** O 9,150 H 9,400 L 9,100 C 9,350, as letter and price pairs. */
+export const candleFigures = (candle: DayCandle) =>
+  Effect.forEach(["open", "high", "low", "close"] as const, (side) =>
+    Effect.map(price(candle[side]), (text) => ({
+      letter: side.charAt(0).toUpperCase(),
+      text,
+    }))
+  )
 
 // The legend's figures for axis day `day`, a row per line of `toDate`.
 export const hoverDay = Effect.fnUntraced(function* (
@@ -730,7 +757,7 @@ export const hoverDay = Effect.fnUntraced(function* (
   }
   return {
     day: read.days[day] as WibDate,
-    close: yield* closeOn(read, day),
+    candle: yield* candleOn(read, day),
     rows,
   } satisfies HoverDay
 })
@@ -849,16 +876,16 @@ export const avgLines = Effect.fnUntraced(function* (
   const drawn: Array<AvgLine> = []
   for (const { key, broker, investorType, avgBuy, avgSell } of rows) {
     const name = yield* lineName({ broker, investorType })
-    for (const [side, price] of [
+    for (const [side, at] of [
       ["buy", avgBuy],
       ["sell", avgSell],
     ] as const)
-      if (price !== undefined)
+      if (at !== undefined)
         drawn.push({
           key,
           side,
-          price,
-          label: `${name} avg ${side} ${yield* plain(price)}`,
+          price: at,
+          label: `${name} avg ${side} ${yield* plain(at)}`,
         })
   }
   return drawn

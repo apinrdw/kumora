@@ -13,6 +13,8 @@ import { Fragment } from "react"
 
 import { netCell } from "@/components/stocks/broker-summary"
 import {
+  candleAt,
+  candleFigures,
   type DaySpan,
   gapRuns,
   lastClose,
@@ -50,16 +52,8 @@ function Days({
 
 /** O 9,150 H 9,400 L 9,100 C 9,350 */
 const ohlc = (candles: CandleColumns, k: number) =>
-  Effect.map(
-    Effect.all(
-      (["open", "high", "low", "close"] as const).map((side) =>
-        Effect.map(
-          price(candles[side][k] ?? 0),
-          (text) => `${side[0]?.toUpperCase()} ${text}`
-        )
-      )
-    ),
-    (sides) => sides.join(" ")
+  Effect.map(Effect.flatMap(candleAt(candles, k), candleFigures), (figures) =>
+    figures.map(({ letter, text }) => `${letter} ${text}`).join(" ")
   )
 
 // Each built day's candle, a link to that recorded day in Market Live Waves,

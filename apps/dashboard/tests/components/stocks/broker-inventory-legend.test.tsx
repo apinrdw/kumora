@@ -34,12 +34,12 @@ const cells = (section: Element, selector: string) =>
   [...section.querySelectorAll(selector)].map((each) => each.textContent)
 
 describe("BrokerInventoryLegend", () => {
-  test("reads a pinned day: its close, and each line's running net, day net, averages and Freq", async () => {
+  test("reads a pinned day: its open, high, low and close, and each line's running net, day net, averages and Freq", async () => {
     const section = await parse(
       {
         kind: "day",
         day: WibDate.make("2026-11-13"),
-        close: 9_350,
+        candle: { open: 9_150, high: 9_400, low: 9_100, close: 9_350 },
         rows: [
           {
             ...YP,
@@ -54,7 +54,7 @@ describe("BrokerInventoryLegend", () => {
       true
     )
     expect(section.textContent).toContain("Pinned")
-    expect(section.textContent).toContain("Close 9,350")
+    expect(section.textContent).toContain("O 9,150 H 9,400 L 9,100 C 9,350")
     expect(
       section
         .querySelector('a[aria-label="Open Fri, Nov 13 in Market Live Waves"]')
