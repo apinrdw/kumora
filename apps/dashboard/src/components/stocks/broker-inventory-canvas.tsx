@@ -520,17 +520,19 @@ function useLines(
 type LineTagsOf = Effect.Success<ReturnType<typeof makeLineTags>>
 
 // The shown Avg lines: each a dashed price line on the candles at its
-// price, in its line's colour, and `AvgLabels` draws its whole label,
-// `AK [F] avg buy 1,245`, as the legend and the text copy read it.
+// price, in its line's colour, and `AvgLabels` draws its label, whole,
+// `AK [F] avg buy 1,245`, where the pane holds it, else compact or counted
+// in a `+N more`: the legend and the text copy keep every whole figure.
 function useAvgLines(
   drawing: Drawing | undefined,
   avgLines: ReadonlyArray<ShownAvgLine>
 ) {
   useEffect(() => {
     if (drawing === undefined) return
-    const resolved = avgLines.map(({ price, label, color }) => ({
+    const resolved = avgLines.map(({ price, label, compact, color }) => ({
       price,
       text: label,
+      compact,
       color: Effect.runSync(resolveColor(drawing.palette, color)),
     }))
     const drawn = resolved.map(({ price, color }) =>
@@ -544,7 +546,10 @@ function useAvgLines(
       })
     )
     const labels = Effect.runSync(
-      makeAvgLabels(resolved, drawing.palette.canvas)
+      makeAvgLabels(resolved, {
+        ink: drawing.palette.canvas,
+        more: drawing.palette.muted,
+      })
     )
     drawing.candles.attachPrimitive(labels)
     return () => {

@@ -19,17 +19,19 @@ import { Effect } from "effect"
 
 import type { DaySpan } from "@/lib/broker-inventory"
 import { daysInView } from "@/lib/days-in-view"
-import { pushApart, stackApart } from "@/lib/line-tags"
+import {
+  LABEL_HEIGHT,
+  LABEL_PADDING,
+  type LabelBox,
+  layoutAvgLabels,
+} from "@/lib/avg-labels"
+import { pushApart } from "@/lib/line-tags"
 
 // A tag on the net axis is this many px tall: 11 px type and its padding.
 const TAG_HEIGHT = 17
 // A band's "gap" label runs across it from this many px wide; a narrower
 // band has none.
 const BAND_LABEL = 28
-// An Avg line's label has this many px each side of its text, and a column
-// of labels this many px between it and the next.
-const LABEL_PADDING = 4
-const COLUMN_GAP = 2
 
 // A base for primitives that draw in a pane: they keep what they were
 // attached to and ask for a redraw when they change.
@@ -328,26 +330,25 @@ class LineTags implements ISeriesPrimitive<Time> {
   }
 }
 
-// One Avg line's label: its whole text, `AK [F] avg buy 1,245`, at its
-// price, on its colour.
+// One Avg line's label: its whole text, `AK [F] avg buy 1,245`, its compact
+// one, `AK [F] B 1,245`, its price, and its colour.
 interface AvgLabel {
   readonly price: number
   readonly text: string
+  readonly compact: string
   readonly color: string
 }
 
-// Each Avg line's whole label against the price axis, at its price, in
-// `ink` on the line's colour. The library's price line draws only the
-// dashed line: Lightweight Charts 5.2.1 shows a price line's title only
-// beside its axis label, which reads the price snapped to IDX ticks.
-// Labels are opaque, so none may sit over another: `stackApart` pushes
-// labels that would overlap apart, and deals more than the pane holds in
-// one column to columns further left. A label whose line is off the pane
-// is not drawn, as its line isn't.
+// Each Avg line's label against the price axis, at its price, in `ink` on
+// the line's colour, where `layoutAvgLabels` puts it. The library's price
+// line draws only the dashed line: Lightweight Charts 5.2.1 shows a price
+// line's title only beside its axis label, which reads the price snapped to
+// IDX ticks. A label whose line is off the pane is not drawn, as its line
+// isn't.
 class AvgLabels extends Drawn {
   constructor(
     private readonly labels: ReadonlyArray<AvgLabel>,
-    private readonly ink: string
+    private readonly colors: { readonly ink: string; readonly more: string }
   ) {
     super("top")
   }
@@ -357,7 +358,7 @@ class AvgLabels extends Drawn {
       const series = this.attachedTo?.series
       if (series === undefined) return
       const { context, horizontalPixelRatio: h, verticalPixelRatio: v } = scope
-      const height = scope.mediaSize.height
+      const { width, height } = scope.mediaSize
       context.save()
       context.font = `${Math.round(11 * v)}px sans-serif`
       context.textAlign = "right"
@@ -368,42 +369,34 @@ class AvgLabels extends Drawn {
           ? []
           : [
               {
-                ...label,
                 y,
-                width:
-                  context.measureText(label.text).width + 2 * LABEL_PADDING * h,
+                full: label.text,
+                compact: label.compact,
+                color: label.color,
               },
             ]
       })
-      const placed = Effect.runSync(
-        stackApart(
-          shown.map(({ y }) => y),
-          { gap: TAG_HEIGHT, top: 0, bottom: height }
+      const layout = Effect.runSync(
+        layoutAvgLabels(
+          { width, height },
+          shown,
+          (text) => context.measureText(text).width / h
         )
       )
-      // Each column's right edge: the first's at the pane's, each next one
-      // left of the widest label before it.
-      const widest: Array<number> = []
-      shown.forEach(({ width }, at) => {
-        const column = placed[at]?.column ?? 0
-        widest[column] = Math.max(widest[column] ?? 0, width)
-      })
-      const rights = [scope.bitmapSize.width]
-      for (const width of widest)
-        rights.push((rights.at(-1) ?? 0) - width - COLUMN_GAP * h)
-      for (const [at, { text, color, width }] of shown.entries()) {
-        const { column, y } = placed[at] ?? { column: 0, y: 0 }
-        const right = rights[column] ?? 0
+      const paint = (box: LabelBox, color: string) => {
         context.fillStyle = color
         context.fillRect(
-          right - width,
-          Math.round((y - TAG_HEIGHT / 2) * v),
-          width,
-          Math.round(TAG_HEIGHT * v)
+          box.left * h,
+          (box.y - LABEL_HEIGHT / 2) * v,
+          (box.right - box.left) * h,
+          LABEL_HEIGHT * v
         )
-        context.fillStyle = this.ink
-        context.fillText(text, right - LABEL_PADDING * h, y * v)
+        context.fillStyle = this.colors.ink
+        context.fillText(box.text, (box.right - LABEL_PADDING) * h, box.y * v)
       }
+      for (const box of layout.shown)
+        paint(box, shown[box.label]?.color ?? this.colors.more)
+      if (layout.more !== undefined) paint(layout.more, this.colors.more)
       context.restore()
     })
 }
@@ -446,6 +439,9 @@ export const makeLineTags = (lines: ReadonlyArray<TaggedLine>, ink: string) =>
       new LineTags(lines, ink)
   )
 
-// The Avg lines' labels of `labels`, written in `ink` on each's colour.
-export const makeAvgLabels = (labels: ReadonlyArray<AvgLabel>, ink: string) =>
-  Effect.sync((): Primitive => new AvgLabels(labels, ink))
+// The Avg lines' labels of `labels`, written in `ink` on each's colour, and
+// the `+N more` marker for those the pane can't hold on `more`.
+export const makeAvgLabels = (
+  labels: ReadonlyArray<AvgLabel>,
+  colors: { readonly ink: string; readonly more: string }
+) => Effect.sync((): Primitive => new AvgLabels(labels, colors))

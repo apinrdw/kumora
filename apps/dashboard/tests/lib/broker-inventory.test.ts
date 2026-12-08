@@ -949,24 +949,28 @@ describe("the hover day and the selection", () => {
               side: "buy",
               price: 1200,
               label: "PD [D] avg buy 1,200",
+              compact: "PD [D] B 1,200",
             },
             {
               key: "PD.D",
               side: "sell",
               price: 1100,
               label: "PD [D] avg sell 1,100",
+              compact: "PD [D] S 1,100",
             },
             {
               key: "YP.D",
               side: "buy",
               price: 1100,
               label: "YP [D] avg buy 1,100",
+              compact: "YP [D] B 1,100",
             },
             {
               key: "YP.D",
               side: "sell",
               price: 1200,
               label: "YP [D] avg sell 1,200",
+              compact: "YP [D] S 1,200",
             },
           ])
         })
@@ -981,12 +985,14 @@ describe("the hover day and the selection", () => {
             side: "buy",
             price: 1050,
             label: "YP [D] avg buy 1,050",
+            compact: "YP [D] B 1,050",
           },
           {
             key: "YP.D",
             side: "sell",
             price: 1200,
             label: "YP [D] avg sell 1,200",
+            compact: "YP [D] S 1,200",
           },
         ])
       })

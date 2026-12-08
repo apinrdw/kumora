@@ -853,12 +853,14 @@ export const legendFigures = Effect.fnUntraced(function* (
 })
 
 // One of the Avg lines on the price axis: a broker's average buy or sell
-// price over a period, tagged `AK [F] avg buy 1,245`.
+// price over a period, tagged `AK [F] avg buy 1,245`, or `AK [F] B 1,245`
+// where the plot can't hold the whole tag.
 export interface AvgLine {
   readonly key: LineKey
   readonly side: "buy" | "sell"
   readonly price: number
   readonly label: string
+  readonly compact: string
 }
 
 // The Avg buy and Avg sell lines of each line of `toDate`, over `selection`,
@@ -880,13 +882,16 @@ export const avgLines = Effect.fnUntraced(function* (
       ["buy", avgBuy],
       ["sell", avgSell],
     ] as const)
-      if (at !== undefined)
+      if (at !== undefined) {
+        const figure = yield* plain(at)
         drawn.push({
           key,
           side,
           price: at,
-          label: `${name} avg ${side} ${yield* plain(at)}`,
+          label: `${name} avg ${side} ${figure}`,
+          compact: `${name} ${side === "buy" ? "B" : "S"} ${figure}`,
         })
+      }
   }
   return drawn
 })

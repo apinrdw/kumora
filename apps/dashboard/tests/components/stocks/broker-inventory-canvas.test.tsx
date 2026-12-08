@@ -727,6 +727,7 @@ describe("BrokerInventoryCanvas", () => {
           side: "buy",
           price: 9_245,
           label: "AK [F] avg buy 9,245",
+          compact: "AK [F] B 9,245",
           color: "var(--semantic-down)",
         },
       ],
@@ -752,6 +753,7 @@ describe("BrokerInventoryCanvas", () => {
           side: "buy",
           price: 9_012.5,
           label: "AK [F] avg buy 9,013",
+          compact: "AK [F] B 9,013",
           color: "var(--semantic-down)",
         },
       ],
@@ -774,6 +776,7 @@ describe("BrokerInventoryCanvas", () => {
       side,
       price: 9_245,
       label: `AK [F] avg ${side} 9,245`,
+      compact: `AK [F] ${side === "buy" ? "B" : "S"} 9,245`,
       color: "var(--semantic-down)",
     })
     await mount({ avgLines: [at("buy"), at("sell")] })
@@ -793,6 +796,7 @@ describe("BrokerInventoryCanvas", () => {
       side: "buy" as const,
       price: 9_000 + at * 5,
       label: `B${String.fromCodePoint(65 + at)} [D] avg buy ${9_000 + at * 5}`,
+      compact: `B${String.fromCodePoint(65 + at)} [D] B ${9_000 + at * 5}`,
       color: "var(--semantic-info)",
     }))
     await mount({ avgLines })
@@ -926,6 +930,7 @@ describe("BrokerInventoryCanvas", () => {
           side: "buy",
           price: 9_000,
           label: "YP [D] avg buy 9,000",
+          compact: "YP [D] B 9,000",
           color: "var(--semantic-info)",
         },
       ],
