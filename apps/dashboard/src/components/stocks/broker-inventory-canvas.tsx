@@ -192,7 +192,9 @@ const draw = Effect.fnUntraced(function* (element: HTMLElement) {
       // Decision: the logo is hidden only where ChartCredit is shown
       // (apps/dashboard/docs/adr/0175-a-chart-hides-the-library-logo-only-under-chartcredit.md)
       attributionLogo: false,
-      panes: { separatorColor: colors.border },
+      // The panes keep their heights: a drag on the divider would pin a
+      // day, and the legend follows only the host's and the axis's size.
+      panes: { separatorColor: colors.border, enableResize: false },
     },
     // The candles stay above the lines, as the SVG chart drew them: the
     // library would raise a hovered line over them.
