@@ -244,6 +244,7 @@ interface Props {
   readonly onPrice?: (price: string | undefined) => void
   readonly onView?: (span: DaySpan) => void
   readonly days?: ReadonlyArray<WibDate>
+  readonly range?: readonly [from: WibDate, to: WibDate]
   readonly lines?: typeof LINES
 }
 
@@ -288,6 +289,12 @@ function Harness({ initial }: { initial: Props }) {
     <BrokerInventoryCanvas
       code={StockCode.make("BBCA")}
       days={props.days ?? DAYS}
+      range={
+        props.range ?? [
+          DAYS[0] ?? WibDate.make("2026-11-10"),
+          WibDate.make("2026-11-13"),
+        ]
+      }
       built={BUILT}
       candles={CANDLES}
       lines={props.lines ?? LINES}
@@ -725,15 +732,14 @@ describe("BrokerInventoryCanvas", () => {
       expect(fakeScales.get("right")?.autoScale).toBe(false)
     })
 
-    test("another Range fits the whole of it, both price axes too", async () => {
+    test("another Range fits the whole of it, both price axes too, even when it holds the same days", async () => {
       await mount()
       viewTo(0.5, 2.5)
       for (const scale of fakeScales.values()) scale.autoScale = false
+      // 6M after 1Y, on a stock with only these days recorded.
       act(() =>
         rerender({
-          days: ["2026-11-11", "2026-11-12", "2026-11-13", "2026-11-14"].map(
-            (day) => WibDate.make(day)
-          ),
+          range: [WibDate.make("2026-06-01"), WibDate.make("2026-11-13")],
         })
       )
       expect(shown()).toStrictEqual({ from: -0.5, to: 3.5 })

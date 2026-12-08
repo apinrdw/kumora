@@ -595,6 +595,9 @@ const geometryOf = (
 interface CanvasProps {
   readonly code: StockCode
   readonly days: ReadonlyArray<WibDate>
+  // The Range asked for, its first and last day: another fits the whole of
+  // it, though it may hold the same days.
+  readonly range: readonly [from: WibDate, to: WibDate]
   readonly built: ReadonlyArray<boolean>
   readonly candles: CandleColumns
   readonly lines: ReadonlyArray<InventoryLine>
@@ -644,7 +647,7 @@ export default function BrokerInventoryCanvas(props: CanvasProps) {
   useMarker(drawing, days, props.marked, props.pinned)
   useView(
     drawing,
-    `${code} ${days[0]} ${days.at(-1)}`,
+    `${code} ${props.range.join(" ")}`,
     days.length,
     props.onView
   )

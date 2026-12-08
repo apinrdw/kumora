@@ -49,6 +49,7 @@ const inRange = (
 export function BrokerInventoryChart({
   code,
   days,
+  range,
   built,
   candles,
   lines,
@@ -62,6 +63,8 @@ export function BrokerInventoryChart({
 }: {
   code: StockCode
   days: ReadonlyArray<WibDate>
+  // The Range asked for, its first and last day.
+  range: readonly [from: WibDate, to: WibDate]
   built: ReadonlyArray<boolean>
   candles: CandleColumns
   lines: ReadonlyArray<InventoryLine>
@@ -91,6 +94,7 @@ export function BrokerInventoryChart({
             <BrokerInventoryCanvas
               code={code}
               days={days}
+              range={range}
               built={built}
               candles={candles}
               lines={lines}

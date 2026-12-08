@@ -55,6 +55,7 @@ const chart = (
     onSelect={handlers.onSelect ?? (() => undefined)}
     code={StockCode.make("BBCA")}
     days={days}
+    range={[WibDate.make("2026-11-10"), WibDate.make("2026-11-13")]}
     built={built}
     candles={candles}
     lines={[
@@ -189,6 +190,7 @@ describe("BrokerInventoryChart's text copy", () => {
       <BrokerInventoryChart
         code={StockCode.make("BBCA")}
         days={DAYS}
+        range={[WibDate.make("2026-11-10"), WibDate.make("2026-11-13")]}
         built={BUILT}
         candles={CANDLES}
         lines={[]}
