@@ -671,6 +671,13 @@ describe("BrokerInventoryCanvas", () => {
     expect(bars[0]?.color).not.toBe(bars[1]?.color)
   })
 
+  test("the divider between the price and volume panes doesn't resize them", async () => {
+    await mount()
+    expect(chart().options.layout).toMatchObject({
+      panes: { enableResize: false },
+    })
+  })
+
   test("draws each line on the left net scale in its colour, resolved for the canvas", async () => {
     await mount()
     const lines = netLines()
