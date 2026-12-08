@@ -20,6 +20,7 @@ import { Effect } from "effect"
 import type { DaySpan } from "@/lib/broker-inventory"
 import { daysInView } from "@/lib/days-in-view"
 import {
+  LABEL_FONT_SIZE,
   LABEL_HEIGHT,
   LABEL_PADDING,
   type LabelBox,
@@ -361,7 +362,7 @@ class AvgLabels extends Drawn {
       const { context, horizontalPixelRatio: h, verticalPixelRatio: v } = scope
       const { width, height } = scope.mediaSize
       context.save()
-      context.font = `${Math.round(11 * v)}px sans-serif`
+      context.font = `${Math.round(LABEL_FONT_SIZE * v)}px sans-serif`
       context.textAlign = "right"
       context.textBaseline = "middle"
       const shown = this.labels.flatMap((label) => {

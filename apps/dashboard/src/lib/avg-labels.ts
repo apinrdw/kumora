@@ -3,12 +3,16 @@
 // line's price, none over another.
 import { Effect } from "effect"
 
-import { stackApart } from "@/lib/line-tags"
+import { AXIS_FONT_SIZE, stackApart } from "@/lib/line-tags"
 
-// A label is this many px tall, its 11 px type drawn by us, not by the
-// library as the lines' tags are, with this many px each side of its text,
-// and a column of labels this many px between it and the next.
-export const LABEL_HEIGHT = 17
+// A label's type, px: the axis type, as the price axis it lies against and
+// the lines' tags are set in, though we draw it, not the library.
+export const LABEL_FONT_SIZE = AXIS_FONT_SIZE
+// A label is its type and this many px above and below it tall, with this
+// many px each side of its text, and a column of labels this many px
+// between it and the next.
+const LABEL_LEADING = 3
+export const LABEL_HEIGHT = LABEL_FONT_SIZE + 2 * LABEL_LEADING
 export const LABEL_PADDING = 4
 const COLUMN_GAP = 2
 
