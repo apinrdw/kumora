@@ -515,6 +515,79 @@ const texts = (series: InstanceType<typeof FakeSeries>) => {
   return written
 }
 
+// Each Avg line's label as its primitive paints it: its text, where the text
+// is written, and the box filled under it just before, in bitmap pixels at
+// a pixel ratio of 1 on a 400 × 300 pane.
+const avgLabels = (series: InstanceType<typeof FakeSeries>) => {
+  const drawn: Array<{
+    text: string
+    x: number
+    y: number
+    box: { left: number; top: number; right: number; bottom: number }
+  }> = []
+  let box = { left: 0, top: 0, right: 0, bottom: 0 }
+  const context = new Proxy(
+    {
+      fillRect: (x: number, y: number, width: number, height: number) => {
+        box = { left: x, top: y, right: x + width, bottom: y + height }
+      },
+      fillText: (text: string, x: number, y: number) => {
+        if (text.includes(" avg ")) drawn.push({ text, x, y, box })
+      },
+      measureText: (text: string) => ({ width: text.length * 6 }),
+    } as Record<string | symbol, unknown>,
+    { get: (target, key) => target[key] ?? (() => undefined) }
+  )
+  const scope = {
+    context,
+    horizontalPixelRatio: 1,
+    verticalPixelRatio: 1,
+    bitmapSize: { width: 400, height: 300 },
+    mediaSize: { width: 400, height: 300 },
+  }
+  const target = {
+    useBitmapCoordinateSpace: (draw: (scope: unknown) => void) => draw(scope),
+    useMediaCoordinateSpace: (draw: (scope: unknown) => void) => draw(scope),
+  }
+  for (const primitive of series.primitives) {
+    primitive.updateAllViews?.()
+    for (const view of primitive.paneViews?.() ?? [])
+      view.renderer()?.draw(target)
+  }
+  return drawn
+}
+
+// Whether every label is whole: its text inside its own box, in the pane,
+// and no box over another's, so no later label paints over an earlier one.
+const expectEveryLabelWhole = (drawn: ReturnType<typeof avgLabels>) => {
+  // Right-aligned text, 6 px a character.
+  const cut = drawn.filter(
+    ({ text, x, y, box }) =>
+      x - text.length * 6 < box.left ||
+      x > box.right ||
+      y <= box.top ||
+      y >= box.bottom ||
+      box.left < 0 ||
+      box.right > 400 ||
+      box.top < 0 ||
+      box.bottom > 300
+  )
+  expect(cut.map(({ text }) => text)).toStrictEqual([])
+  const over = drawn.flatMap((one, at) =>
+    drawn
+      .slice(at + 1)
+      .filter(
+        (other) =>
+          one.box.right > other.box.left &&
+          other.box.right > one.box.left &&
+          one.box.bottom > other.box.top &&
+          other.box.bottom > one.box.top
+      )
+      .map((other) => `${other.text} over ${one.text}`)
+  )
+  expect(over).toStrictEqual([])
+}
+
 describe("BrokerInventoryCanvas", () => {
   test("draws the candles on the right price scale, hollow when up, with no candle on the gap day", async () => {
     await mount()
@@ -693,6 +766,39 @@ describe("BrokerInventoryCanvas", () => {
     })
     // The price axis' own ticks aside, nothing reads the Avg price again.
     expect(axisTags).not.toContain("9,013")
+  })
+
+  test("labels a broker's Avg buy and Avg sell at one price both whole, neither over the other", async () => {
+    const at = (side: "buy" | "sell") => ({
+      key: BrokerPair.make("AK.F"),
+      side,
+      price: 9_245,
+      label: `AK [F] avg ${side} 9,245`,
+      color: "var(--semantic-down)",
+    })
+    await mount({ avgLines: [at("buy"), at("sell")] })
+    const drawn = avgLabels(candleSeries())
+    expect(drawn.map(({ text }) => text).sort()).toStrictEqual([
+      "AK [F] avg buy 9,245",
+      "AK [F] avg sell 9,245",
+    ])
+    expectEveryLabelWhole(drawn)
+  })
+
+  test("with Avg lines for every plotted line, more than the pane holds in one stack, labels each whole", async () => {
+    // 20 labels within 20 px of one another: 17 px each, a 300 px pane holds
+    // 17 in a stack.
+    const avgLines = Array.from({ length: 20 }, (_, at) => ({
+      key: BrokerPair.make(`B${String.fromCodePoint(65 + at)}.D`),
+      side: "buy" as const,
+      price: 9_000 + at * 5,
+      label: `B${String.fromCodePoint(65 + at)} [D] avg buy ${9_000 + at * 5}`,
+      color: "var(--semantic-info)",
+    }))
+    await mount({ avgLines })
+    const drawn = avgLabels(candleSeries())
+    expect(drawn).toHaveLength(20)
+    expectEveryLabelWhole(drawn)
   })
 
   test("the pointer on a line's tag on the net axis focuses that line, and off it unfocuses", async () => {
