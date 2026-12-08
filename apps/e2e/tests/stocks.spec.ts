@@ -2041,6 +2041,44 @@ test.describe.serial("the Broker inventory tab", () => {
     }
   })
 
+  test("keeps every legend figure in reach on a phone: its table scrolls sideways inside the plot", async ({
+    page,
+  }) => {
+    for (const width of [360, 626]) {
+      await page.setViewportSize({ width, height: 800 })
+      await page.goto(`${DASHBOARD}/stocks/BBCA`)
+      const table = legend(page).getByRole("table", { name: "Legend figures" })
+      await expect(table).toBeVisible()
+      const area = await chartArea(page)
+      // Once the canvas draws its net axis, the legend sits past it.
+      await expect
+        .poll(async () => ((await legend(page).boundingBox())?.x ?? 0) - area.x)
+        .toBeGreaterThanOrEqual(40)
+      const box = await table.boundingBox()
+      if (box === null) throw new Error("no legend table")
+      // A wheel sideways over the table's first column, as a trackpad's
+      // swipe, brings its last column into the plot, the page itself not
+      // scrolled from under it.
+      await page.mouse.move(box.x + 16, box.y + box.height - 6)
+      await page.mouse.wheel(2000, 0)
+      await expect
+        .poll(async () => {
+          const plot = await inventoryChart(page).boundingBox()
+          const freq = await table
+            .getByRole("columnheader", { name: "Freq" })
+            .boundingBox()
+          return (
+            plot !== null &&
+            freq !== null &&
+            freq.x >= plot.x &&
+            freq.x + freq.width <= plot.x + plot.width
+          )
+        })
+        .toBe(true)
+      expect(await page.evaluate(() => window.scrollX)).toBe(0)
+    }
+  })
+
   test("lands an old ?tab=brokers link on the URL without it, its other params kept", async ({
     page,
   }) => {
