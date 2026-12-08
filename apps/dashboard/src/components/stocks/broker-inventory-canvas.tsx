@@ -142,6 +142,11 @@ interface Drawing {
   readonly palette: Palette
   // Puts the price axis on the IDX ticks of a price.
   readonly priceAxis: { readonly setPrice: (latest: number) => void }
+  // Removes the chart. Unmounting runs it before the other hooks' cleanups,
+  // which then find `removed` and leave the gone chart alone: its series
+  // assert once it is removed.
+  readonly remove: () => void
+  readonly removed: () => boolean
 }
 
 const draw = (element: HTMLElement): Drawing => {
@@ -246,7 +251,21 @@ const draw = (element: HTMLElement): Drawing => {
   const priceAxis = Effect.runSync(
     idxPriceAxis(candles, { text: colors.muted, grid: colors.grid })
   )
-  return { chart, candles, volume, bands, markers, palette: colors, priceAxis }
+  let removed = false
+  return {
+    chart,
+    candles,
+    volume,
+    bands,
+    markers,
+    palette: colors,
+    priceAxis,
+    remove: () => {
+      removed = true
+      chart.remove()
+    },
+    removed: () => removed,
+  }
 }
 
 // The candles and volume, a whitespace point on each gap day.
@@ -301,7 +320,7 @@ function useCandles(
     drawing.priceAxis.setPrice(Math.max(0, ...candles.high))
     drawing.chart.timeScale().fitContent()
     return () => {
-      if (line) drawing.candles.removePriceLine(line)
+      if (line && !drawing.removed()) drawing.candles.removePriceLine(line)
     }
   }, [drawing, days, candles])
 }
@@ -407,6 +426,7 @@ function useLines(
     first?.attachPrimitive(tags.current)
     return () => {
       tags.current = undefined
+      if (drawing.removed()) return
       for (const series of added) chart.removeSeries(series)
     }
   }, [drawing, days, built, lines])
@@ -434,6 +454,7 @@ function useAvgLines(
       })
     )
     return () => {
+      if (drawing.removed()) return
       for (const line of drawn) drawing.candles.removePriceLine(line)
     }
   }, [drawing, avgLines])
@@ -596,7 +617,7 @@ export default function BrokerInventoryCanvas(props: CanvasProps) {
     if (element === null) return
     const made = draw(element)
     setDrawing(made)
-    return () => made.chart.remove()
+    return made.remove
   }, [])
   useCandles(drawing, days, candles)
   const tags = useLines(drawing, days, props.built, props.lines)

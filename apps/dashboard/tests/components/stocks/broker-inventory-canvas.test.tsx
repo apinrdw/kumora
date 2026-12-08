@@ -93,7 +93,11 @@ const { charts, FakeSeries, fakeTimeScale, navigate, netAxis } = vi.hoisted(
         this.priceLines.push(options)
         return options
       }
-      removePriceLine() {}
+      // A removed chart's series asserts, as the library's does.
+      removePriceLine() {
+        if ((this.chart as { removed?: boolean }).removed)
+          throw new Error("Value is undefined")
+      }
     }
     const made: Array<{
       options: Record<string, unknown>
@@ -147,12 +151,15 @@ vi.mock("lightweight-charts", () => {
           made.series.push(added)
           return added
         },
+        removed: false,
         removeSeries: (gone: InstanceType<typeof FakeSeries>) => {
+          if (chart.removed) throw new Error("Value is undefined")
           made.series.splice(made.series.indexOf(gone), 1)
         },
         applyOptions() {},
         remove: () => {
           made.removed = true
+          chart.removed = true
         },
       }
       return chart
@@ -595,8 +602,18 @@ describe("BrokerInventoryCanvas", () => {
     expect(onPin).not.toHaveBeenCalled()
   })
 
-  test("removes its chart when it unmounts", async () => {
-    await mount()
+  test("removes its chart when it unmounts, its lines and Avg lines with it", async () => {
+    await mount({
+      avgLines: [
+        {
+          key: BrokerPair.make("YP.D"),
+          side: "buy",
+          price: 9_000,
+          label: "YP [D] avg buy 9,000",
+          color: "var(--semantic-info)",
+        },
+      ],
+    })
     act(() => root.unmount())
     expect(chart().removed).toBe(true)
     root = createRoot(container)
