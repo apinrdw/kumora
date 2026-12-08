@@ -314,7 +314,7 @@ The figures over the Broker inventory chart's plot, a row per plotted line: its 
 _Avoid_: Rail, Day row, Selection row (the column beside the chart it replaced), tooltip
 
 **Avg lines**:
-Dashed lines across the Broker inventory chart's price axis at a broker's average buy and average sell price, in its line's colour and tagged `AK [F] avg buy 1,245`, over the drag selection, or the whole range with none, as the Broker inventory legend reads them with no day marked. A side the period never traded has none. They show for the focused broker, and with "Avg lines: all" for every plotted line too. Neither is kept in the URL.
+Dashed lines across the Broker inventory chart's price axis at a broker's average buy and average sell price, in its line's colour and tagged `AK [F] avg buy 1,245`, over the drag selection, or the whole range with none, as the Broker inventory legend reads them with no day marked. Where the plot can't hold every label whole, each label shrinks to its compact form, `AK [F] B 1,245`, and past that the labels that still don't fit fold into one `+N more` marker; the Broker inventory legend and the chart's text copy keep every whole figure. A side the period never traded has none. They show for the focused broker, and with "Avg lines: all" for every plotted line too. Neither is kept in the URL.
 _Avoid_: Price lines (the library's name for any horizontal line), average bands
 
 **Focused broker**:
