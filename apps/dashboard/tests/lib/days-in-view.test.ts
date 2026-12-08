@@ -1,7 +1,12 @@
 import { Effect } from "effect"
 import { describe, expect, test } from "vitest"
 
-import { clampView, daysInView, showsAll } from "@/lib/days-in-view"
+import {
+  clampView,
+  daysInView,
+  showsAll,
+  viewInRange,
+} from "@/lib/days-in-view"
 
 // Ten days on the axis: day d's column runs from d − 0.5 to d + 0.5.
 const DAYS = 10
@@ -70,5 +75,20 @@ describe("showsAll", () => {
 
   test("is false once a day is out of view", () => {
     expect(Effect.runSync(showsAll({ from: 0.5, to: 9.5 }, DAYS))).toBe(false)
+  })
+})
+
+describe("viewInRange", () => {
+  test("is the days in view, while the Range holds them", () => {
+    expect(Effect.runSync(viewInRange([2, 5], DAYS))).toStrictEqual([2, 5])
+  })
+
+  test("is the whole Range before the chart tells a view, or once it holds the view no longer", () => {
+    expect(Effect.runSync(viewInRange(undefined, DAYS))).toStrictEqual([0, 9])
+    expect(Effect.runSync(viewInRange([2, 12], DAYS))).toStrictEqual([0, 9])
+  })
+
+  test("is no days for an empty Range", () => {
+    expect(Effect.runSync(viewInRange([2, 5], 0))).toBeUndefined()
   })
 })
