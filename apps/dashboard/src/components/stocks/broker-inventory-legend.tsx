@@ -3,9 +3,9 @@
 // sell and Freq. While a day is hovered or pinned it reads that day: its
 // open, high, low and close, the running net, the day's net, the averages through that day and that day's
 // Freq. Otherwise it reads the drag selection, or the whole Range with none.
-// It lies over the canvas and lets the pointer through its rows, but for
-// where it is too narrow for its table, which then scrolls. Its
-// heading takes the pointer: the chart's hover ends there, so the heading
+// It lies over the canvas, inside the plot, and lets the pointer through its
+// rows, but for where the plot is too small for its table, which then
+// scrolls. Its heading takes the pointer: the chart's hover ends there, so the heading
 // reads the selection again and its Clear stays put under the pointer.
 // Each date opens that recorded day in Market Live Waves.
 import type { StockCode, WibDate } from "@workspace/relay"
@@ -13,7 +13,7 @@ import { IconChevronDown } from "@tabler/icons-react"
 import { Link } from "@tanstack/react-router"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
-import { useState, type ReactNode } from "react"
+import { type ReactNode, useEffect, useState } from "react"
 
 import { Delta } from "@/components/k/delta"
 import { kFocus } from "@/components/k/styles"
@@ -136,14 +136,39 @@ function Cell({ net, measure }: { net: number; measure: Measure }) {
 const tableClass =
   "num text-[11.5px] leading-[18px] whitespace-nowrap [&_td]:pl-3 [&_td]:text-right [&_th]:text-left [&_th]:font-medium [&_thead_th]:pl-3 [&_thead_th]:text-right [&_thead_th]:text-[10.5px] [&_thead_th]:text-muted-foreground [&_thead_th:first-child]:pl-0 [&_thead_th:first-child]:text-left"
 
-// The table's box. Where the room right of the net axis is narrower than
-// 28rem, as on a phone, the table can outgrow it: the box then takes the
-// pointer, scrolls sideways and, past 14rem tall, down, with the header row
-// and the lines' column held in place, so every figure stays in reach and
-// most of the plot stays in view. Wider, its rows let the pointer through
-// to the plot.
+// The table's box: as big as the room the plot leaves it, and no taller
+// than 14rem where that room is narrower than 28rem, as on a phone, so most
+// of the plot stays in view. Where the table outgrows it either way, the box
+// takes the pointer and the keyboard's focus and scrolls, with the header
+// row and the lines' column held in place, so every figure stays in reach.
+// Elsewhere its rows let the pointer through to the plot.
 const scrollerClass =
-  "min-w-0 overflow-x-auto overscroll-contain @max-[28rem]/legend:pointer-events-auto @max-[28rem]/legend:max-h-56 @max-[28rem]/legend:overflow-y-auto @max-[28rem]/legend:[&_thead_th]:sticky @max-[28rem]/legend:[&_thead_th]:top-0 @max-[28rem]/legend:[&_thead_th]:z-10 @max-[28rem]/legend:[&_th:first-child]:sticky @max-[28rem]/legend:[&_th:first-child]:left-0 @max-[28rem]/legend:[&_th]:bg-canvas @max-[28rem]/legend:[&_thead_th:first-child]:z-20 @max-[28rem]/legend:[&_tbody_th]:pr-1"
+  "min-h-0 min-w-0 overflow-auto overscroll-contain @max-[28rem]/legend:max-h-56"
+const scrollingClass = cn(
+  "[&_th]:bg-canvas pointer-events-auto rounded-xs [&_tbody_th]:pr-1 [&_th:first-child]:sticky [&_th:first-child]:left-0 [&_thead_th]:sticky [&_thead_th]:top-0 [&_thead_th]:z-10 [&_thead_th:first-child]:z-20",
+  kFocus
+)
+
+// Whether the box, while it is in the page, holds less than its content,
+// either way, as either resizes; and the ref that finds the box.
+function useOverflows() {
+  const [element, setElement] = useState<HTMLDivElement | null>(null)
+  const [overflows, setOverflows] = useState(false)
+  useEffect(() => {
+    if (element === null) return
+    const measure = () =>
+      setOverflows(
+        element.scrollWidth > element.clientWidth + 1 ||
+          element.scrollHeight > element.clientHeight + 1
+      )
+    const resized = new ResizeObserver(measure)
+    resized.observe(element)
+    for (const child of element.children) resized.observe(child)
+    measure()
+    return () => resized.disconnect()
+  }, [element])
+  return [overflows, setElement] as const
+}
 
 export function BrokerInventoryLegend({
   code,
@@ -167,6 +192,7 @@ export function BrokerInventoryLegend({
 }) {
   // Folded, it keeps only its heading, so a narrow plot shows its lines.
   const [open, setOpen] = useState(true)
+  const [scrolls, scroller] = useOverflows()
   const color = new Map(lines.map((line) => [line.key, line.color]))
   const columns = [
     "Line",
@@ -207,7 +233,7 @@ export function BrokerInventoryLegend({
     <section
       aria-label="Chart legend"
       className={cn(
-        "bg-canvas/80 pointer-events-none flex w-fit max-w-full flex-col gap-1 rounded-sm border px-2 py-1.5 text-[12px] backdrop-blur-[2px]",
+        "bg-canvas/80 pointer-events-none flex max-h-full w-fit max-w-full flex-col gap-1 rounded-sm border px-2 py-1.5 text-[12px] backdrop-blur-[2px]",
         legend.kind === "selection" || pinned
           ? "border-primary/40"
           : "border-border"
@@ -243,7 +269,15 @@ export function BrokerInventoryLegend({
         />
       </div>
       {open && legend.rows.length > 0 && (
-        <div className={scrollerClass}>
+        <div
+          ref={scroller}
+          {...(scrolls && {
+            role: "region",
+            "aria-label": "Legend figures, scrollable",
+            tabIndex: 0,
+          })}
+          className={cn(scrollerClass, scrolls && scrollingClass)}
+        >
           <table aria-label="Legend figures" className={tableClass}>
             <thead>
               <tr>

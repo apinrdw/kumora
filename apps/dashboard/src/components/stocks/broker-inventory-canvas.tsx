@@ -774,28 +774,52 @@ interface CanvasProps {
   readonly onPrice: (price: string | undefined) => void
   // The first and last day in view, as they change.
   readonly onView: (span: DaySpan) => void
-  // The net axis' width in px, whenever the plot beside it resizes.
-  readonly onNetAxis: (width: number) => void
+  // The plot's box, whenever it resizes.
+  readonly onPlot: (plot: PlotBox) => void
   // The Avg lines shown on the price axis.
   readonly avgLines: ReadonlyArray<ShownAvgLine>
   // The pointer on a line's tag, or off it.
   readonly onFocus: (key: LineKey | undefined) => void
 }
 
-// Reports the net axis' width: the plot's left edge, where the legend
-// starts. The axis widens with its tags, which resizes the time scale.
-function useNetAxis(
+/** The plot pane's left edge, right of the net axis, and its height, in px. */
+export interface PlotBox {
+  readonly left: number
+  readonly height: number
+}
+
+// Reports the plot's box, where the legend lies. The net axis widens with
+// its tags, which resizes the time scale; the chart's own height moves the
+// plot pane's, which the library lays out before the next frame.
+function usePlotBox(
   drawing: Drawing | undefined,
-  onNetAxis: (width: number) => void
+  host: RefObject<HTMLDivElement | null>,
+  onPlot: (plot: PlotBox) => void
 ) {
   useEffect(() => {
-    if (drawing === undefined) return
+    const element = host.current
+    if (drawing === undefined || element === null) return
     const { chart } = drawing
-    const report = () => onNetAxis(chart.priceScale("left").width())
+    let frame = 0
+    const report = () =>
+      onPlot({
+        left: chart.priceScale("left").width(),
+        height: chart.panes()[0]?.getHeight() ?? 0,
+      })
+    const later = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(report)
+    }
+    const resized = new ResizeObserver(later)
+    resized.observe(element)
     chart.timeScale().subscribeSizeChange(report)
     report()
-    return () => chart.timeScale().unsubscribeSizeChange(report)
-  }, [drawing, onNetAxis])
+    return () => {
+      cancelAnimationFrame(frame)
+      resized.disconnect()
+      chart.timeScale().unsubscribeSizeChange(report)
+    }
+  }, [drawing, host, onPlot])
 }
 
 export default function BrokerInventoryCanvas(props: CanvasProps) {
@@ -840,7 +864,7 @@ export default function BrokerInventoryCanvas(props: CanvasProps) {
     days.length,
     props.onView
   )
-  useNetAxis(drawing, props.onNetAxis)
+  usePlotBox(drawing, host, props.onPlot)
 
   return (
     <div

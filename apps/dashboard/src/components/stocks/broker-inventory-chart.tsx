@@ -24,6 +24,7 @@ import type {
   LineKey,
   Measure,
 } from "@/lib/broker-inventory"
+import type { PlotBox } from "@/components/stocks/broker-inventory-canvas"
 import { viewInRange } from "@/lib/days-in-view"
 import type { CandleColumns } from "@/server/broker-totals/inventory"
 
@@ -42,6 +43,31 @@ export interface InventoryLine extends Line {
 // An Avg line on the price axis, in its line's colour (a CSS colour or
 // variable).
 export type ShownAvgLine = AvgLine & { readonly color: string }
+
+// The legend's room on the plot, at its top left: clear of the net axis'
+// tags on the left and the price axis on the right, which is narrower than
+// 4rem; on a plot narrower than 24rem, as on a phone, the legend may lie
+// over the price axis, and folds off it. As wide as that room, for the
+// legend's container queries, and as tall as the plot pane, above the
+// volume: the legend is only as big as it needs, and scrolls its table past
+// either bound.
+function LegendFrame({
+  plot,
+  children,
+}: {
+  plot: PlotBox | undefined
+  children: ReactNode
+}) {
+  const height = plot === undefined ? undefined : Math.max(0, plot.height - 12)
+  return (
+    <div
+      className="@container/legend pointer-events-none absolute top-1.5 right-16 z-10 @max-[24rem]/plot:right-1.5"
+      style={{ left: (plot?.left ?? 0) + 6, height }}
+    >
+      {children}
+    </div>
+  )
+}
 
 export function BrokerInventoryChart({
   code,
@@ -88,8 +114,8 @@ export function BrokerInventoryChart({
   const [price, setPrice] = useState<string>()
   // The days the canvas shows: the whole Range until it zooms.
   const [view, setView] = useState<DaySpan>()
-  // The net axis' width, once the canvas has drawn it.
-  const [netAxis, setNetAxis] = useState(0)
+  // The plot's box, once the canvas has drawn it.
+  const [plot, setPlot] = useState<PlotBox>()
   return (
     // Its height follows the screen's, as variant A's chart does (spec
     // apinrdw/kumora#925), and grows taller from 2600px; the canvas fills
@@ -113,24 +139,14 @@ export function BrokerInventoryChart({
               onSelect={onSelect}
               onPrice={setPrice}
               onView={setView}
-              onNetAxis={setNetAxis}
+              onPlot={setPlot}
               avgLines={avgLines}
               onFocus={onFocus}
             />
           </Suspense>
         </ClientOnly>
       </div>
-      {/* Clear of the net axis' tags on the left and the price axis on the
-          right, which is narrower than 4rem; on a plot narrower than 24rem,
-          as on a phone, the legend may lie over the price axis, and folds
-          off it. As wide as that room, for the legend's container queries;
-          the legend is only as wide as it needs. */}
-      <div
-        className="@container/legend pointer-events-none absolute top-1.5 right-16 z-10 @max-[24rem]/plot:right-1.5"
-        style={{ left: netAxis + 6 }}
-      >
-        {legend}
-      </div>
+      <LegendFrame plot={plot}>{legend}</LegendFrame>
       {/* Decision: the canvas has no links: the text copy carries each candle's
           (apps/dashboard/docs/adr/0174-the-broker-inventory-chart-is-drawn-with-lightweight-charts.md) */}
       <BrokerInventoryChartText

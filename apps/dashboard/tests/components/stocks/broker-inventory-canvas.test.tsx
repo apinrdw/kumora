@@ -6,7 +6,9 @@ import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 
 import { mountAt } from "../../support/render-at"
-import BrokerInventoryCanvas from "@/components/stocks/broker-inventory-canvas"
+import BrokerInventoryCanvas, {
+  type PlotBox,
+} from "@/components/stocks/broker-inventory-canvas"
 import type { ShownAvgLine } from "@/components/stocks/broker-inventory-chart"
 import { BrokerPair, type DaySpan, type LineKey } from "@/lib/broker-inventory"
 import type { CandleColumns } from "@/server/broker-totals/inventory"
@@ -312,7 +314,7 @@ interface Props {
   readonly range?: readonly [from: WibDate, to: WibDate]
   readonly lines?: typeof LINES
   readonly candles?: CandleColumns
-  readonly onNetAxis?: (width: number) => void
+  readonly onPlot?: (box: PlotBox) => void
   readonly avgLines?: ReadonlyArray<ShownAvgLine>
   readonly onFocus?: (key: LineKey | undefined) => void
 }
@@ -377,7 +379,7 @@ function Harness({ initial }: { initial: Props }) {
       onSelect={props.onSelect ?? (() => undefined)}
       onPrice={props.onPrice ?? (() => undefined)}
       onView={props.onView ?? (() => undefined)}
-      onNetAxis={props.onNetAxis ?? (() => undefined)}
+      onPlot={props.onPlot ?? (() => undefined)}
       avgLines={props.avgLines ?? []}
       onFocus={props.onFocus ?? (() => undefined)}
     />
@@ -734,10 +736,11 @@ describe("BrokerInventoryCanvas", () => {
     ])
   })
 
-  test("reports the net axis' width, where the legend starts, once drawn", async () => {
-    const widths: Array<number> = []
-    await mount({ onNetAxis: (width) => widths.push(width) })
-    expect(widths.at(-1)).toBe(0)
+  test("reports the plot's box, right of the net axis and as tall as its pane, where the legend lies, once drawn", async () => {
+    const boxes: Array<PlotBox> = []
+    netAxis.width = 60
+    await mount({ onPlot: (box) => boxes.push(box) })
+    expect(boxes.at(-1)).toStrictEqual({ left: 60, height: 300 })
   })
 
   test("tags the last close in the colour of its move", async () => {
