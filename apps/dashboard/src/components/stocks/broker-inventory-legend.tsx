@@ -157,15 +157,14 @@ export function BrokerInventoryLegend({
   const rows: ReactNode = (legend.rows as ReadonlyArray<LegendRow>).map(
     (row) => (
       <tr key={row.key}>
-        {/* Only the line's cell takes the pointer: the rest of the row lets
-            it through to the plot. */}
-        <th
-          scope="row"
-          className="pointer-events-auto font-sans"
-          onPointerEnter={() => onFocus(row.key)}
-          onPointerLeave={() => onFocus(undefined)}
-        >
-          <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
+        <th scope="row" className="font-sans">
+          {/* Only the line's tag takes the pointer: the rest of the row lets
+              it through to the plot. */}
+          <span
+            className="pointer-events-auto inline-flex items-center gap-1.5 font-semibold text-foreground"
+            onPointerEnter={() => onFocus(row.key)}
+            onPointerLeave={() => onFocus(undefined)}
+          >
             <span
               aria-hidden
               style={{ background: color.get(row.key) }}

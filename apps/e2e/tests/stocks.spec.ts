@@ -1667,16 +1667,20 @@ const BROKER_DAYS: ReadonlyArray<SeededDay> = tradingDaysBeforeToday(80)
   .filter((_, index) => index !== 55)
 
 // WBSA on BBCA's built days: AK buys 30 lots a day for foreign investors
-// and sells 50 for domestic ones, YP buys 20 for domestic ones.
-const SPLIT_DAYS: ReadonlyArray<SeededDay> = BROKER_DAYS.map(({ day }) => ({
-  day,
-  price: 1_000,
-  flows: [
-    { broker: "AK", investorType: "F", buyLots: 30, sellLots: 0 },
-    { broker: "AK", investorType: "D", buyLots: 0, sellLots: 50 },
-    { broker: "YP", investorType: "D", buyLots: 20, sellLots: 0 },
-  ],
-}))
+// and sells 50 for domestic ones, YP buys 20 for domestic ones. It trades at
+// 1,200 until the last 10 days, at 1,000, so its averages over 1Y are 1,175
+// and over those 10 days 1,000.
+const SPLIT_DAYS: ReadonlyArray<SeededDay> = BROKER_DAYS.map(
+  ({ day }, index) => ({
+    day,
+    price: index >= BROKER_DAYS.length - 10 ? 1_000 : 1_200,
+    flows: [
+      { broker: "AK", investorType: "F", buyLots: 30, sellLots: 0 },
+      { broker: "AK", investorType: "D", buyLots: 0, sellLots: 50 },
+      { broker: "YP", investorType: "D", buyLots: 20, sellLots: 0 },
+    ],
+  })
+)
 
 const brokerInventory = (page: Page) =>
   page.getByRole("region", { name: "Broker inventory" })
@@ -1784,6 +1788,18 @@ const legendRow = (page: Page, broker: string) =>
       has: page.getByRole("rowheader", { name: new RegExp(`^${broker}`) }),
     })
 
+// The Avg lines the chart draws on the price axis, by their tags, as the
+// text copy lists them: `AK [F] avg buy 1,175`.
+const avgLinesShown = async (page: Page) => {
+  const list = textCopy(page).getByRole("list", { name: "Avg lines" })
+  return (await list.count()) === 0
+    ? []
+    : list.getByRole("listitem").allTextContents()
+}
+
+const allAvgSwitch = (page: Page) =>
+  brokerInventory(page).getByRole("switch", { name: "Avg lines: all" })
+
 // The chart's box, scrolled into view: its height follows the screen's, so
 // part of it can sit under the fold, where the mouse reaches nothing.
 const chartArea = async (page: Page) => {
@@ -1814,9 +1830,10 @@ const readAt = async <A>(
   return value as A
 }
 
-// The height the cases point at the chart: a third of the way down, over
-// the net plot, above the flat candles at 9,000.
-const hoverY = (box: { y: number; height: number }) => box.y + box.height / 3
+// The height the cases point at the chart: 60% of the way down, over the
+// net plot, below the legend's rows, whose tags take the pointer to focus
+// a broker, and above the flat candles at 9,000.
+const hoverY = (box: { y: number; height: number }) => box.y + box.height * 0.6
 
 // An x inside `day`'s column, one of `days`: read off the crosshair at two
 // points, then stepped until it marks `day`. Days are evenly spaced.
@@ -2429,6 +2446,93 @@ test.describe.serial("the Broker inventory tab", () => {
     await expect(rows.getByRole("rowheader")).toHaveText("AK[F]")
     await expect(rows).toContainText("+2,370")
     await expect.poll(lines).toStrictEqual(["AK.F"])
+  })
+
+  test("hovering a summary row or a legend row draws that broker's Avg lines over the Range, plotted or not, and leaves the URL alone", async ({
+    page,
+  }) => {
+    const url = `${DASHBOARD}/stocks/BBCA?range=1Y&brokers=YP`
+    await page.goto(url)
+    await expect(copyLine(page, /^Avg lines:/)).toHaveText("Avg lines: none")
+    // PD isn't plotted; every BBCA trade is at 9,000.
+    await expect(async () => {
+      await summaryRow(page, "PD").hover()
+      expect(await avgLinesShown(page)).toStrictEqual([
+        "PD [D] avg buy 9,000",
+        "PD [D] avg sell 9,000",
+      ])
+    }).toPass()
+    await summaryRow(page, "YP").hover()
+    await expect
+      .poll(() => avgLinesShown(page))
+      .toStrictEqual(["YP [D] avg buy 9,000", "YP [D] avg sell 9,000"])
+    // Off the rows, nothing is focused.
+    await page.mouse.move(1, 1)
+    await expect.poll(() => avgLinesShown(page)).toStrictEqual([])
+    await legendRow(page, "YP").getByRole("rowheader").hover()
+    await expect
+      .poll(() => avgLinesShown(page))
+      .toStrictEqual(["YP [D] avg buy 9,000", "YP [D] avg sell 9,000"])
+    await page.mouse.move(1, 1)
+    await expect.poll(() => avgLinesShown(page)).toStrictEqual([])
+    await expect(page).toHaveURL(url)
+  })
+
+  test("Avg lines: all draws every plotted line's Avg lines over the Range, and stays out of the URL", async ({
+    page,
+  }) => {
+    const url = `${DASHBOARD}/stocks/WBSA?range=1Y`
+    await page.goto(url)
+    await expect(allAvgSwitch(page)).toHaveAttribute("aria-checked", "false")
+    await expect(async () => {
+      await allAvgSwitch(page).click()
+      await expect(allAvgSwitch(page)).toHaveAttribute("aria-checked", "true", {
+        timeout: 1000,
+      })
+    }).toPass()
+    // Each pair trades one side only, so each has one line.
+    await expect
+      .poll(() => avgLinesShown(page))
+      .toStrictEqual([
+        "AK [F] avg buy 1,175",
+        "YP [D] avg buy 1,175",
+        "AK [D] avg sell 1,175",
+      ])
+    await expect(page).toHaveURL(url)
+    await page.reload()
+    await expect(allAvgSwitch(page)).toHaveAttribute("aria-checked", "false")
+    await expect(copyLine(page, /^Avg lines:/)).toHaveText("Avg lines: none")
+  })
+
+  test("a selection gives the Avg lines its own averages", async ({ page }) => {
+    const days = tradingDaysBeforeToday(80)
+    const [from, to] = [days[70], days[79]]
+    await page.goto(
+      `${DASHBOARD}/stocks/WBSA?range=1Y&selFrom=${from}&selTo=${to}`
+    )
+    await expect(copyLine(page, /^Selection:/)).toHaveText(/, 10 days$/)
+    // The last 10 days traded at 1,000; the Range's average is 1,175.
+    await expect(async () => {
+      await summaryRow(page, "YP").hover()
+      expect(await avgLinesShown(page)).toStrictEqual(["YP [D] avg buy 1,000"])
+    }).toPass()
+    await page.mouse.move(1, 1)
+    await allAvgSwitch(page).click()
+    await expect
+      .poll(() => avgLinesShown(page))
+      .toStrictEqual([
+        "AK [F] avg buy 1,000",
+        "YP [D] avg buy 1,000",
+        "AK [D] avg sell 1,000",
+      ])
+    await legend(page).getByRole("button", { name: "Clear" }).click()
+    await expect
+      .poll(() => avgLinesShown(page))
+      .toStrictEqual([
+        "AK [F] avg buy 1,175",
+        "YP [D] avg buy 1,175",
+        "AK [D] avg sell 1,175",
+      ])
   })
 
   test("keeps no chips as an empty list", async ({ page }) => {
