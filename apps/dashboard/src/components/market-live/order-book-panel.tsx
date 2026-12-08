@@ -29,6 +29,24 @@ const perOrder = (level: BookLevel | undefined) =>
     ? Effect.runSync(plain(Math.round(level.lots / level.orders)))
     : undefined
 
+// The Lot/Ord columns, shown from a ladder 16rem wide: below it, as in
+// Market Ocean's book column at 2560 px, the ladder keeps its 6 columns and
+// a Freq cell's tooltip tells its level's lots per order.
+const PER_ORDER = "hidden @[16rem]/ladder:table-cell"
+
+const PER_ORDER_HEADER = (
+  <abbr title="Lots per order" className="no-underline">
+    Lot/
+    <br />
+    Ord
+  </abbr>
+)
+
+const perOrderTip = (level: BookLevel | undefined) => {
+  const figure = perOrder(level)
+  return figure === undefined ? undefined : `${figure} lots per order`
+}
+
 const CURVE_WIDTH = 360
 const CURVE_HEIGHT = 64
 
@@ -137,87 +155,110 @@ function Ladder({
     level && Effect.runSync(priceTone(level.price, book.previousClose))
   return (
     <>
-      <table className="w-full text-[12px] tabular-nums">
-        <thead className="text-[10px] tracking-[0.08em] text-muted-foreground uppercase">
-          <tr className="h-6">
-            <th className="pl-1 text-right font-medium">
-              <abbr title="Lots per order" className="no-underline">
-                Lot/Ord
-              </abbr>
-            </th>
-            <th className="text-right font-medium">Freq</th>
-            <th className="text-right font-medium">Lot</th>
-            <th className="pr-2 text-right font-medium">Bid</th>
-            <th className="pl-2 text-left font-medium">Offer</th>
-            <th className="text-left font-medium">Lot</th>
-            <th className="text-left font-medium">Freq</th>
-            <th className="pr-1 text-left font-medium">
-              <abbr title="Lots per order" className="no-underline">
-                Lot/Ord
-              </abbr>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map(([bid, offer], index) => (
-            <tr key={index} className="h-[22px]">
-              <td className="pl-1 text-right text-muted-foreground">
-                {perOrder(bid)}
-              </td>
-              <td className="text-right text-muted-foreground">
-                {bid && Effect.runSync(plain(bid.orders))}
-              </td>
-              <td
-                className="text-right"
-                style={bid && Effect.runSync(lotBar(bid, largest, "bid"))}
-              >
-                {bid && (
-                  <LadderMarks
-                    events={marks ?? []}
-                    side="bid"
-                    price={bid.price}
-                  />
-                )}
-                {bid && Effect.runSync(plain(bid.lots))}
-              </td>
-              <td
+      <div className="@container/ladder">
+        <table className="w-full text-[12px] tabular-nums">
+          <thead className="text-[10px] tracking-[0.08em] text-muted-foreground uppercase">
+            <tr className="h-6">
+              <th
                 className={cn(
-                  "pr-2 text-right font-semibold",
-                  tone(bid),
-                  index === 0 && "underline decoration-dotted"
+                  PER_ORDER,
+                  "pl-1 text-right leading-tight font-medium"
                 )}
               >
-                {bid && Effect.runSync(plain(bid.price))}
-              </td>
-              <td
+                {PER_ORDER_HEADER}
+              </th>
+              <th className="pl-1 text-right font-medium">Freq</th>
+              <th className="text-right font-medium">Lot</th>
+              <th className="pr-2 text-right font-medium">Bid</th>
+              <th className="pl-2 text-left font-medium">Offer</th>
+              <th className="text-left font-medium">Lot</th>
+              <th className="pr-1 text-left font-medium">Freq</th>
+              <th
                 className={cn(
-                  "pl-2 font-semibold",
-                  tone(offer),
-                  index === 0 && "underline decoration-dotted"
+                  PER_ORDER,
+                  "pr-1 text-left leading-tight font-medium"
                 )}
               >
-                {offer && Effect.runSync(plain(offer.price))}
-              </td>
-              <td
-                style={offer && Effect.runSync(lotBar(offer, largest, "offer"))}
-              >
-                {offer && Effect.runSync(plain(offer.lots))}
-                {offer && (
-                  <LadderMarks
-                    events={marks ?? []}
-                    side="offer"
-                    price={offer.price}
-                  />
-                )}
-              </td>
-              <td className="text-muted-foreground">
-                {offer && Effect.runSync(plain(offer.orders))}
-              </td>
-              <td className="pr-1 text-muted-foreground">{perOrder(offer)}</td>
+                {PER_ORDER_HEADER}
+              </th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {rows.map(([bid, offer], index) => (
+              <tr key={index} className="h-[22px]">
+                <td
+                  className={cn(
+                    PER_ORDER,
+                    "pl-1 text-right text-muted-foreground"
+                  )}
+                >
+                  {perOrder(bid)}
+                </td>
+                <td
+                  className="pl-1 text-right text-muted-foreground"
+                  title={perOrderTip(bid)}
+                >
+                  {bid && Effect.runSync(plain(bid.orders))}
+                </td>
+                <td
+                  className="text-right"
+                  style={bid && Effect.runSync(lotBar(bid, largest, "bid"))}
+                >
+                  {bid && (
+                    <LadderMarks
+                      events={marks ?? []}
+                      side="bid"
+                      price={bid.price}
+                    />
+                  )}
+                  {bid && Effect.runSync(plain(bid.lots))}
+                </td>
+                <td
+                  className={cn(
+                    "pr-2 text-right font-semibold",
+                    tone(bid),
+                    index === 0 && "underline decoration-dotted"
+                  )}
+                >
+                  {bid && Effect.runSync(plain(bid.price))}
+                </td>
+                <td
+                  className={cn(
+                    "pl-2 font-semibold",
+                    tone(offer),
+                    index === 0 && "underline decoration-dotted"
+                  )}
+                >
+                  {offer && Effect.runSync(plain(offer.price))}
+                </td>
+                <td
+                  style={
+                    offer && Effect.runSync(lotBar(offer, largest, "offer"))
+                  }
+                >
+                  {offer && Effect.runSync(plain(offer.lots))}
+                  {offer && (
+                    <LadderMarks
+                      events={marks ?? []}
+                      side="offer"
+                      price={offer.price}
+                    />
+                  )}
+                </td>
+                <td
+                  className="pr-1 text-muted-foreground"
+                  title={perOrderTip(offer)}
+                >
+                  {offer && Effect.runSync(plain(offer.orders))}
+                </td>
+                <td className={cn(PER_ORDER, "pr-1 text-muted-foreground")}>
+                  {perOrder(offer)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
       {marks !== undefined && <LadderMarksLegend />}
     </>
   )
