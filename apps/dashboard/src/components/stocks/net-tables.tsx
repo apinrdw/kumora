@@ -1,14 +1,13 @@
 // The Broker inventory tab's Net buyers and Net sellers tables (spec
-// apinrdw/kumora#925, variant A), under the chart: each broker on its side
-// of 0 over the Range, with a spark of its broker inventory, its net, a bar
+// apinrdw/kumora#925, variant A), under the chart: each broker code and
+// investor type on its side of 0 over the Range, with a spark of its broker inventory, its net, a bar
 // of that net against the largest one, its average price on that side and
-// its Freq. A row's click adds or removes its single-broker chip, as the
-// Broker summary's does.
+// its Freq. A row's click adds or removes its line, as the Broker
+// summary's does.
 //
 // Their columns follow their own width: below 1100px the cells tighten, the
 // spark shrinks and the bar goes, so Freq is never cut off; below 720px the
 // two stack.
-import type { BrokerCode } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 import { useMemo } from "react"
@@ -21,8 +20,11 @@ import {
   netHeader,
 } from "@/components/stocks/broker-summary"
 import {
+  brokerCount,
+  type BrokerPair,
   brokersToDate,
   type Lens,
+  type LineKey,
   type Measure,
   netSides,
   type SummaryRow,
@@ -148,14 +150,14 @@ function NetRow({
   measure: Measure
   // Its line colour, when the chart plots it.
   color: string | undefined
-  // Whether it has a single-broker chip.
+  // Whether a single-broker chip plots it.
   plotted: boolean
-  onToggle: (broker: BrokerCode) => void
+  onToggle: (row: SummaryRow) => void
 }) {
   const { sign, averageOf } = SIDE[side]
   return (
     <tr
-      onClick={() => onToggle(row.broker)}
+      onClick={() => onToggle(row)}
       className="hover:bg-elevated cursor-pointer"
     >
       <th scope="row" className="font-sans">
@@ -200,17 +202,17 @@ function SideTable({
   largest,
   measure,
   colors,
-  singles,
+  pressed,
   onToggle,
 }: {
   side: Side
   rows: ReadonlyArray<SummaryRow>
-  toDate: ReadonlyMap<BrokerCode, { readonly net: ReadonlyArray<number> }>
+  toDate: ReadonlyMap<LineKey, { readonly net: ReadonlyArray<number> }>
   largest: number
   measure: Measure
-  colors: ReadonlyMap<BrokerCode, string>
-  singles: ReadonlySet<BrokerCode>
-  onToggle: (broker: BrokerCode) => void
+  colors: ReadonlyMap<LineKey, string>
+  pressed: ReadonlySet<BrokerPair>
+  onToggle: (row: SummaryRow) => void
 }) {
   const { label, average } = SIDE[side]
   const id = `net-${side}`
@@ -224,8 +226,12 @@ function SideTable({
           {label}
         </h3>
         <span className={cn("text-[11px] text-muted-foreground", wideOnly)}>
-          {Effect.runSync(count(rows.length, "broker", "brokers"))} · click to
-          plot
+          {Effect.runSync(
+            Effect.flatMap(brokerCount(rows), (brokers) =>
+              count(brokers, "broker", "brokers")
+            )
+          )}{" "}
+          · click to plot
         </span>
       </div>
       <div className="min-w-0 overflow-x-auto">
@@ -245,14 +251,14 @@ function SideTable({
           <tbody className="num">
             {rows.map((row) => (
               <NetRow
-                key={row.broker}
+                key={row.key}
                 row={row}
                 side={side}
-                net={toDate.get(row.broker)?.net ?? []}
+                net={toDate.get(row.key)?.net ?? []}
                 largest={largest}
                 measure={measure}
-                color={colors.get(row.broker)}
-                plotted={singles.has(row.broker)}
+                color={colors.get(row.key)}
+                plotted={pressed.has(row.key)}
                 onToggle={onToggle}
               />
             ))}
@@ -281,11 +287,7 @@ const netTablesView = Effect.fnUntraced(function* (
   for (const { net } of summary) largest = Math.max(largest, Math.abs(net))
   return {
     ...(yield* netSides(summary)),
-    toDate: yield* brokersToDate(
-      read,
-      lens,
-      summary.map(({ broker }) => broker)
-    ),
+    toDate: yield* brokersToDate(read, lens, summary),
     largest,
   }
 })
@@ -295,17 +297,17 @@ export function NetTables({
   lens,
   summary,
   colors,
-  singles,
+  pressed,
   onToggle,
 }: {
   read: BrokerInventoryRead
   lens: Lens
   summary: ReadonlyArray<SummaryRow>
-  // Each plotted broker's line colour.
-  colors: ReadonlyMap<BrokerCode, string>
-  // The brokers with a single-broker chip.
-  singles: ReadonlySet<BrokerCode>
-  onToggle: (broker: BrokerCode) => void
+  // Each plotted line's colour.
+  colors: ReadonlyMap<LineKey, string>
+  // The rows a single-broker chip plots.
+  pressed: ReadonlySet<BrokerPair>
+  onToggle: (row: SummaryRow) => void
 }) {
   const view = useMemo(
     () => Effect.runSync(netTablesView(read, lens, summary)),
@@ -316,7 +318,7 @@ export function NetTables({
     largest: view.largest,
     measure: lens.measure,
     colors,
-    singles,
+    pressed,
     onToggle,
   }
   return (

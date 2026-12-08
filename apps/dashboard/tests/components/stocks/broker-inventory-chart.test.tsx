@@ -9,6 +9,7 @@ import {
   BrokerInventoryChart,
   type DaySpan,
 } from "@/components/stocks/broker-inventory-chart"
+import { BrokerPair } from "@/lib/broker-inventory"
 import type { CandleColumns } from "@/server/broker-totals/inventory"
 
 // React's `act` warns outside a test environment that declares itself.
@@ -57,7 +58,9 @@ const chart = (
     candles={candles}
     lines={[
       {
+        key: BrokerPair.make("YP.D"),
         broker: BrokerCode.make("YP"),
+        investorType: "D",
         color: "red",
         values: days.map((_, day) => 100 * (day + 1)),
       },
@@ -152,6 +155,13 @@ describe("BrokerInventoryChart", () => {
     expect(html).toMatch(/data-price-axis="">.*>9,000<.*>9,200</)
   })
 
+  test("labels a line's end with its broker code and investor type", async () => {
+    const host = await parse()
+    const line = host.querySelector('[data-broker="YP"]')
+    expect(line?.getAttribute("data-investor-type")).toBe("D")
+    expect(line?.querySelector("text")?.textContent).toBe("YP[D]")
+  })
+
   test("draws full-strength candles over the broker lines, hollow when up and filled when down", async () => {
     const html = await render()
     expect(html.indexOf("data-broker")).toBeGreaterThan(-1)
@@ -238,7 +248,15 @@ const axisLabels = async (values: ReadonlyArray<number>) => {
       days={DAYS}
       built={BUILT}
       candles={CANDLES}
-      lines={[{ broker: BrokerCode.make("YP"), color: "red", values }]}
+      lines={[
+        {
+          key: BrokerPair.make("YP.D"),
+          broker: BrokerCode.make("YP"),
+          investorType: "D",
+          color: "red",
+          values,
+        },
+      ]}
     />
   ))
   return {

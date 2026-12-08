@@ -13,6 +13,7 @@ import { Effect, Option, Schema } from "effect"
 import { Month, SplitOrigin } from "@/domain/holdings"
 import { stringifySearch } from "@/lib/search-url"
 import {
+  BrokerPair,
   type Chip,
   ChipGroup,
   customFrom,
@@ -69,6 +70,7 @@ const SortParam = Schema.Literals(
 
 const decodeGroup = Schema.decodeUnknownOption(ChipGroup)
 const decodeBroker = Schema.decodeUnknownOption(BrokerCode)
+const decodePair = Schema.decodeUnknownOption(BrokerPair)
 
 export interface StockSearch {
   // Absent for the stock's newest month, as are the other months.
@@ -95,7 +97,8 @@ export interface StockSearch {
   readonly measure?: typeof MeasureParam.Type | undefined
   readonly investor?: typeof InvestorParam.Type | undefined
   // The chips, in order: `buy` and `sell` are the groups, a broker code a
-  // single broker. Empty for no chips; absent for both groups. The URL
+  // single broker's pairs, and a code and investor type, `AK.F`, one pair.
+  // Empty for no chips; absent for both groups. The URL
   // holds them comma-separated (lib/search-url.ts).
   readonly brokers?: ReadonlyArray<Chip> | undefined
   // The drag selection's first and last days, both or neither. The pinned
@@ -142,7 +145,12 @@ const chipsIn = (entries: ReadonlyArray<unknown>) =>
   Effect.sync(() => {
     const chips: Array<Chip> = []
     for (const entry of entries) {
-      const chip = Option.orElse(decodeGroup(entry), () => decodeBroker(entry))
+      // Decision: a broker's foreign and domestic sides are never summed together
+      // (apps/dashboard/docs/adr/0173-broker-inventory-keeps-each-investor-type-apart.md)
+      const chip = decodeGroup(entry).pipe(
+        Option.orElse((): Option.Option<Chip> => decodeBroker(entry)),
+        Option.orElse(() => decodePair(entry))
+      )
       if (Option.isSome(chip) && !chips.includes(chip.value))
         chips.push(chip.value)
     }

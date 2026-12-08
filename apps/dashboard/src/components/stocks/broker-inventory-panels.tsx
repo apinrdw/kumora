@@ -2,12 +2,7 @@
 // the hovered or pinned day's figures, and the drag selection's, which shows
 // an empty state until a drag. Each date opens that recorded day in Market
 // Live Waves.
-import type {
-  BrokerCode,
-  InvestorType,
-  StockCode,
-  WibDate,
-} from "@workspace/relay"
+import type { StockCode, WibDate } from "@workspace/relay"
 import { Link } from "@tanstack/react-router"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
@@ -20,6 +15,8 @@ import { BrokerTag } from "@/components/stocks/broker-tag"
 import { averageCell, netCell } from "@/components/stocks/broker-summary"
 import type {
   HoverDay,
+  Line,
+  LineKey,
   Measure,
   SelectionSummary,
 } from "@/lib/broker-inventory"
@@ -47,34 +44,27 @@ function DayLink({ code, day }: { code: StockCode; day: WibDate }) {
   )
 }
 
-// Each plotted broker's line colour and investor type.
+// Each plotted line's colour.
 interface BrokerMarks {
-  readonly colors: ReadonlyMap<BrokerCode, string>
-  readonly types: ReadonlyMap<BrokerCode, InvestorType>
+  readonly colors: ReadonlyMap<LineKey, string>
 }
 
-function BrokerCell({
-  broker,
-  marks,
-}: {
-  broker: BrokerCode
-  marks: BrokerMarks
-}) {
+function BrokerCell({ line, marks }: { line: Line; marks: BrokerMarks }) {
   return (
     <th scope="row" className="font-sans">
       <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
         <span
           aria-hidden
-          style={{ background: marks.colors.get(broker) }}
+          style={{ background: marks.colors.get(line.key) }}
           className="size-2 rounded-full"
         />
-        <BrokerTag broker={broker} investorType={marks.types.get(broker)} />
+        <BrokerTag broker={line.broker} investorType={line.investorType} />
       </span>
     </th>
   )
 }
 
-// A broker's row: its net, any cells `children` adds after it, its
+// A line's row: its net, any cells `children` adds after it, its
 // averages and its Freq.
 function FigureRow({
   row,
@@ -82,8 +72,7 @@ function FigureRow({
   marks,
   children,
 }: {
-  row: {
-    readonly broker: BrokerCode
+  row: Line & {
     readonly net: number
     readonly avgBuy: number | undefined
     readonly avgSell: number | undefined
@@ -95,7 +84,7 @@ function FigureRow({
 }) {
   return (
     <tr>
-      <BrokerCell broker={row.broker} marks={marks} />
+      <BrokerCell line={row} marks={marks} />
       <td className={Effect.runSync(toneClass(row.net))}>
         {Effect.runSync(netCell(row.net, measure))}
       </td>
@@ -179,7 +168,7 @@ export function HoverDayPanel({
           <tbody className="num">
             {hover.rows.map((row) => (
               <FigureRow
-                key={row.broker}
+                key={row.key}
                 row={row}
                 measure={measure}
                 marks={marks}
@@ -261,7 +250,7 @@ export function SelectionPanel({
           <tbody className="num">
             {selection.rows.map((row) => (
               <FigureRow
-                key={row.broker}
+                key={row.key}
                 row={row}
                 measure={measure}
                 marks={marks}

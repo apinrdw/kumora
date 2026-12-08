@@ -298,15 +298,15 @@ A stock code's IDX-IC sector, from IDX's company profiles; Unclassified when IDX
 _Avoid_: Industry (for the top level), category
 
 **Broker inventory**:
-One broker code's running sum of net lots or value (bought minus sold) in one stock code, day by day from the start of a range of days, counting regular-board trades and auction matches. A day counts once it is buildable: at most 0.1% of its trades lack stored broker codes or their stock code, price, lots and board, from the running trades or the broker site's own listing. Any other day is a gap day the sum carries across, and the trades a counted day missed are shown beside the sums.
+One broker code's running sum of net lots or value (bought minus sold) for one investor type in one stock code, day by day from the start of a range of days, counting regular-board trades and auction matches. A day counts once it is buildable: at most 0.1% of its trades lack stored broker codes or their stock code, price, lots and board, from the running trades or the broker site's own listing. Any other day is a gap day the sum carries across, and the trades a counted day missed are shown beside the sums.
 _Avoid_: Position, holdings (those are what KSEI reports), net flow
 
 **Broker summary**:
-Each broker code's lots and value bought and sold in one stock code over a range of days, its net, its average buy and sell price weighted by lots, and its Freq, from the same trades broker inventory counts.
+Each broker code's lots and value bought and sold for each investor type in one stock code over a range of days, its net, its average buy and sell price weighted by lots, and its Freq, from the same trades broker inventory counts. A broker code that traded for both investor types has a row for each; no figure adds the two.
 _Avoid_: Broker ranking, done summary
 
 **Net buyers**, **Net sellers**:
-The broker summary's brokers split by their net over the range: a net above 0 is a net buyer, largest first; a net of 0 or below is a net seller, most negative first.
+The broker summary's rows, each a broker code and investor type, split by their net over the range: a net above 0 is a net buyer, largest first; a net of 0 or below is a net seller, most negative first.
 _Avoid_: Top buyers, Top sellers (those are the chart's Top 5 chips)
 
 **Broker totals**:
@@ -314,7 +314,7 @@ One day's lots, value and trades each broker code bought and sold in each stock 
 _Avoid_: Running sums (totals are per day)
 
 **Freq**:
-The trades on the side a broker code leans over a range of days: the trades it bought in when its net lots are 0 or more, the trades it sold in otherwise. A trade between two sides of one broker code and investor type counts once on each side.
+The trades on the side a broker code leans for one investor type over a range of days: the trades it bought in when its net lots are 0 or more, the trades it sold in otherwise. A trade between two sides of one broker code and investor type counts once on each side.
 _Avoid_: Frequency (on its own), trade count
 
 **Built day**:

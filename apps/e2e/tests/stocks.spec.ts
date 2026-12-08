@@ -1666,6 +1666,18 @@ const BROKER_DAYS: ReadonlyArray<SeededDay> = tradingDaysBeforeToday(80)
   })
   .filter((_, index) => index !== 55)
 
+// WBSA on BBCA's built days: AK buys 30 lots a day for foreign investors
+// and sells 50 for domestic ones, YP buys 20 for domestic ones.
+const SPLIT_DAYS: ReadonlyArray<SeededDay> = BROKER_DAYS.map(({ day }) => ({
+  day,
+  price: 1_000,
+  flows: [
+    { broker: "AK", investorType: "F", buyLots: 30, sellLots: 0 },
+    { broker: "AK", investorType: "D", buyLots: 0, sellLots: 50 },
+    { broker: "YP", investorType: "D", buyLots: 20, sellLots: 0 },
+  ],
+}))
+
 const brokerInventory = (page: Page) =>
   page.getByRole("region", { name: "Broker inventory" })
 
@@ -1757,7 +1769,7 @@ const linkedDay = (side: ReturnType<typeof dayPanel>) =>
 
 test.describe.serial("the Broker inventory tab", () => {
   test.beforeAll(() => {
-    seedBrokerTotals("BBCA", BROKER_DAYS)
+    seedBrokerTotals({ BBCA: BROKER_DAYS, WBSA: SPLIT_DAYS })
     // The header's issuer name, the same months "the stock page" seeds.
     seedClassificationMonths(MONTHS)
   })
@@ -2129,7 +2141,7 @@ test.describe.serial("the Broker inventory tab", () => {
     await expect.poll(() => plotted(page)).toStrictEqual(TOP_3M)
     await expect(async () => {
       await summaryRow(page, "MG").click()
-      await expect(page).toHaveURL(/[?&]brokers=buy%2Csell%2CMG/, {
+      await expect(page).toHaveURL(/[?&]brokers=buy%2Csell%2CMG\.D$/, {
         timeout: 1000,
       })
     }).toPass()
@@ -2140,7 +2152,7 @@ test.describe.serial("the Broker inventory tab", () => {
     await chips(page)
       .getByRole("button", { name: "Remove Top 5 net sell" })
       .click()
-    await expect(page).toHaveURL(/[?&]brokers=buy%2CMG/)
+    await expect(page).toHaveURL(/[?&]brokers=buy%2CMG\.D$/)
     await expect
       .poll(() => plotted(page))
       .toStrictEqual([...TOP_3M.slice(0, 5), "MG"])
@@ -2149,7 +2161,9 @@ test.describe.serial("the Broker inventory tab", () => {
       .poll(() => plotted(page))
       .toStrictEqual([...TOP_3M.slice(0, 5), "MG"])
     await expect(async () => {
-      await chips(page).getByRole("button", { name: "Remove MG" }).click()
+      await chips(page)
+        .getByRole("button", { name: "Remove MG [D]", exact: true })
+        .click()
       await expect(page).toHaveURL(/[?&]brokers=buy$/, { timeout: 1000 })
     }).toPass()
     await expect.poll(() => plotted(page)).toStrictEqual(TOP_3M.slice(0, 5))
@@ -2200,7 +2214,7 @@ test.describe.serial("the Broker inventory tab", () => {
     // A row still adds its broker, once the reloaded page has hydrated.
     await expect(async () => {
       await summaryRow(page, "MG").click()
-      await expect(page).toHaveURL(/[?&]brokers=buy%2Csell%2CMG/, {
+      await expect(page).toHaveURL(/[?&]brokers=buy%2Csell%2CMG\.D$/, {
         timeout: 1000,
       })
     }).toPass()
@@ -2243,6 +2257,62 @@ test.describe.serial("the Broker inventory tab", () => {
         bottom: true,
         beside: true,
       })
+  })
+
+  test("under All, gives a broker that traded for both investor types a row and a line for each, with its own figures and tag; Foreign one", async ({
+    page,
+  }) => {
+    // 1Y holds all 79 built days.
+    await page.goto(`${DASHBOARD}/stocks/WBSA?range=1Y`)
+    const rows = summaryTable(page).locator("tbody tr")
+    await expect(rows).toHaveCount(3)
+    const row = (tag: string) =>
+      rows.filter({ has: page.getByRole("rowheader").getByText(tag) })
+    await expect(row("AK[F]").getByRole("rowheader")).toHaveText("AK[F]")
+    await expect(row("AK[F]")).toContainText("+2,370")
+    await expect(row("AK[D]").getByRole("rowheader")).toHaveText("AK[D]")
+    await expect(row("AK[D]")).toContainText("−3,950")
+    // AK's two rows are one broker; each lot is counted once.
+    await expect(brokerInventory(page)).toContainText(
+      "2 brokers · 3.95 K lots traded"
+    )
+    await expect
+      .poll(() => ranked(page, "Net buyers"))
+      .toStrictEqual(["AK", "YP"])
+    await expect(
+      netTable(page, "Net buyers").getByRole("rowheader").first()
+    ).toHaveText("AK[F]")
+    await expect(
+      netTable(page, "Net sellers").getByRole("rowheader")
+    ).toHaveText(["AK[D]"])
+    // Top 5 net buy plots AK's foreign line, Top 5 net sell its domestic.
+    const lines = () =>
+      inventoryChart(page)
+        .locator("[data-broker]")
+        .evaluateAll((each) =>
+          each.map(
+            (line) =>
+              `${line.getAttribute("data-broker")}.${line.getAttribute("data-investor-type")}`
+          )
+        )
+    await expect.poll(lines).toStrictEqual(["AK.F", "YP.D", "AK.D"])
+    // The rail's Day row has a row for each.
+    await expect(dayPanel(page).getByRole("rowheader")).toHaveText([
+      "AK[F]",
+      "YP[D]",
+      "AK[D]",
+    ])
+    // A link's bare code plots a line for each type it traded.
+    await page.goto(`${DASHBOARD}/stocks/WBSA?range=1Y&brokers=AK`)
+    await expect.poll(lines).toStrictEqual(["AK.F", "AK.D"])
+    await expect(async () => {
+      await lensPick(page, "Investor", "Foreign").click()
+      await expect(page).toHaveURL(/[?&]investor=foreign/, { timeout: 1000 })
+    }).toPass()
+    await expect(rows).toHaveCount(1)
+    await expect(rows.getByRole("rowheader")).toHaveText("AK[F]")
+    await expect(rows).toContainText("+2,370")
+    await expect.poll(lines).toStrictEqual(["AK.F"])
   })
 
   test("keeps no chips as an empty list", async ({ page }) => {

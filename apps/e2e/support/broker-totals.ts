@@ -46,8 +46,13 @@ export function tradingDaysBeforeToday(count: number): ReadonlyArray<string> {
   return days
 }
 
-/** Replaces every built day with `days`, each `code`'s. */
-export function seedBrokerTotals(code: string, days: ReadonlyArray<SeededDay>) {
+/**
+ * Replaces every built day with each code's `days`. A day is built once for
+ * every code: the first code to name it gives its missing trades.
+ */
+export function seedBrokerTotals(
+  byCode: Readonly<Record<string, ReadonlyArray<SeededDay>>>
+) {
   replaceTables("BrokerTotalsDb", ["totals", "candles", "built_days"], (db) => {
     const total = db.prepare(
       "INSERT INTO totals VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
@@ -56,49 +61,50 @@ export function seedBrokerTotals(code: string, days: ReadonlyArray<SeededDay>) {
       "INSERT INTO candles VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
     )
     const built = db.prepare(
-      "INSERT INTO built_days VALUES (?, ?, '2026-11-14T10:00:00.000Z', ?)"
+      "INSERT OR IGNORE INTO built_days VALUES (?, ?, '2026-11-14T10:00:00.000Z', ?)"
     )
-    for (const {
-      day,
-      price,
-      open = price,
-      close = price,
-      flows,
-      missingTrades = 0,
-    } of days) {
-      // A lot is 100 shares.
-      const value = (lots: number) => lots * 100 * price
-      // One trade every 5 lots.
-      const trades = (lots: number) => Math.ceil(lots / 5)
-      let volume = 0
-      for (const { broker, investorType, buyLots, sellLots } of flows) {
-        total.run(
+    for (const [code, days] of Object.entries(byCode))
+      for (const {
+        day,
+        price,
+        open = price,
+        close = price,
+        flows,
+        missingTrades = 0,
+      } of days) {
+        // A lot is 100 shares.
+        const value = (lots: number) => lots * 100 * price
+        // One trade every 5 lots.
+        const trades = (lots: number) => Math.ceil(lots / 5)
+        let volume = 0
+        for (const { broker, investorType, buyLots, sellLots } of flows) {
+          total.run(
+            code,
+            day,
+            broker,
+            investorType,
+            buyLots,
+            value(buyLots),
+            sellLots,
+            value(sellLots),
+            trades(buyLots),
+            trades(sellLots)
+          )
+          volume += buyLots
+        }
+        candle.run(
           code,
           day,
-          broker,
-          investorType,
-          buyLots,
-          value(buyLots),
-          sellLots,
-          value(sellLots),
-          trades(buyLots),
-          trades(sellLots)
+          open,
+          Math.max(open, close),
+          Math.min(open, close),
+          close,
+          volume,
+          value(volume),
+          trades(volume)
         )
-        volume += buyLots
+        built.run(day, BROKER_TOTALS_VERSION, missingTrades)
       }
-      candle.run(
-        code,
-        day,
-        open,
-        Math.max(open, close),
-        Math.min(open, close),
-        close,
-        volume,
-        value(volume),
-        trades(volume)
-      )
-      built.run(day, BROKER_TOTALS_VERSION, missingTrades)
-    }
   })
 }
 

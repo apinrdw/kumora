@@ -5,12 +5,7 @@
 // and the drag selection beside it, the Net buyers and Net sellers under
 // the chart, and the Broker summary below, all from one read.
 import { IconPlus, IconX } from "@tabler/icons-react"
-import {
-  type BrokerCode,
-  type InvestorType,
-  type StockCode,
-  WibDate,
-} from "@workspace/relay"
+import { type StockCode, WibDate } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect, Option, Schema } from "effect"
 import { type ReactNode, useEffect, useMemo, useState } from "react"
@@ -38,16 +33,20 @@ import {
   type Investor,
   type InventoryWindow,
   type Lens,
+  type LineKey,
   hoverDay,
+  type SummaryRow,
   type SummarySort,
   isGroup,
+  lineOf,
   type Measure,
-  plottedBrokers,
+  plottedLines,
+  pressedRows,
   RANGE_PRESETS,
   type RangePreset,
   selectionSummary,
   summaryFooter,
-  topBrokers,
+  toggleRow,
 } from "@/lib/broker-inventory"
 import { count, dayLabel, shortDay } from "@/lib/format"
 import type { BrokerInventoryRead } from "@/server/broker-totals/inventory"
@@ -69,7 +68,8 @@ const GROUP_COLORS = {
     "var(--investor-ot)",
   ],
 } satisfies Record<ChipGroup, ReadonlyArray<string>>
-// Single brokers' line colours, by their order among the single chips.
+// Single brokers' line colours, by their order among the lines single
+// chips plot.
 const SINGLE_COLORS = [
   "var(--semantic-info)",
   "var(--chart-vwap)",
@@ -113,7 +113,7 @@ const INVESTORS: ReadonlyArray<{ value: Investor; label: string }> = [
 const decodeDate = Schema.decodeUnknownOption(WibDate)
 
 // Everything the tab shows under `lens` with `chips` plotted: the summary
-// and its footer, the plotted brokers' sums to date, and the lines, each a
+// and its footer, the plotted lines' sums to date, and the lines, each a
 // colour and a side of the legend.
 const inventoryView = Effect.fnUntraced(function* (
   read: BrokerInventoryRead,
@@ -121,35 +121,47 @@ const inventoryView = Effect.fnUntraced(function* (
   chips: ReadonlyArray<Chip>
 ) {
   const summary = yield* brokerSummary(read, lens)
-  const plotted = yield* plottedBrokers(chips, yield* topBrokers(summary))
+  const plotted = yield* plottedLines(chips, summary, lens)
   const toDate = yield* brokersToDate(
     read,
     lens,
-    plotted.map(({ broker }) => broker)
+    plotted.map(({ line }) => line)
   )
-  const singles = chips.filter((chip): chip is BrokerCode => !isGroup(chip))
-  const netOf = new Map(summary.map(({ broker, net }) => [broker, net]))
-  const lines = plotted.map(({ broker, chip, rank }) => ({
-    broker,
+  const netOf = new Map<LineKey, number>(
+    summary.map(({ key, net }) => [key, net])
+  )
+  const singleLines = plotted.filter(({ chip }) => !isGroup(chip))
+  const lines = plotted.map(({ line, chip, rank }) => ({
+    ...line,
     color:
       (isGroup(chip)
         ? GROUP_COLORS[chip][rank]
-        : SINGLE_COLORS[singles.indexOf(chip) % SINGLE_COLORS.length]) ??
-      "currentColor",
-    values: toDate.get(broker)?.net ?? [],
-    // The legend's side: a broker that didn't trade is under Net buy.
-    buyer: (netOf.get(broker) ?? 0) >= 0,
+        : SINGLE_COLORS[
+            singleLines.findIndex((each) => each.line.key === line.key) %
+              SINGLE_COLORS.length
+          ]) ?? "currentColor",
+    values: toDate.get(line.key)?.net ?? [],
+    // The legend's side: a line that didn't trade is under Net buy.
+    buyer: (netOf.get(line.key) ?? 0) >= 0,
   })) satisfies ReadonlyArray<InventoryLine & { buyer: boolean }>
   return {
     summary,
     footer: yield* summaryFooter(read, summary),
     toDate,
     lines,
-    colors: new Map(lines.map(({ broker, color }) => [broker, color])),
-    types: new Map(
-      summary.map(({ broker, investorType }) => [broker, investorType])
+    colors: new Map<LineKey, string>(
+      lines.map(({ key, color }) => [key, color])
     ),
-    singles: new Set(singles),
+    // Each single chip's lines' colours: a broker code's, one a type.
+    chipColors: new Map(
+      chips.map((chip) => [
+        chip,
+        lines
+          .filter(({ key, broker }) => key === chip || broker === chip)
+          .map(({ color }) => color),
+      ])
+    ),
+    pressed: yield* pressedRows(chips, summary),
   }
 })
 
@@ -186,19 +198,15 @@ export function BrokerInventory({
     () => Effect.runSync(inventoryView(read, lens, chips)),
     [read, lens, chips]
   )
-  const toggleBroker = (broker: BrokerCode) =>
-    onChips(
-      chips.includes(broker)
-        ? chips.filter((chip) => chip !== broker)
-        : [...chips, broker]
-    )
+  const toggle = (row: SummaryRow) =>
+    onChips(Effect.runSync(toggleRow(chips, row, lens, view.summary)))
   const strip = (
     <FilterStrip
       read={read}
       window={window}
       lens={lens}
       chips={chips}
-      colors={view.colors}
+      colors={view.chipColors}
       onWindow={onWindow}
       onLens={onLens}
       onChips={onChips}
@@ -238,8 +246,8 @@ export function BrokerInventory({
                 lens={lens}
                 summary={view.summary}
                 colors={view.colors}
-                singles={view.singles}
-                onToggle={toggleBroker}
+                pressed={view.pressed}
+                onToggle={toggle}
               />
             }
           >
@@ -257,8 +265,8 @@ export function BrokerInventory({
               footer={view.footer}
               measure={lens.measure}
               colors={view.colors}
-              singles={view.singles}
-              onToggle={toggleBroker}
+              pressed={view.pressed}
+              onToggle={toggle}
               sort={sort}
               onSort={onSort}
             />
@@ -297,7 +305,7 @@ function FilterStrip({
   window: InventoryWindow
   lens: Lens
   chips: ReadonlyArray<Chip>
-  colors: ReadonlyMap<Chip, string>
+  colors: ReadonlyMap<Chip, ReadonlyArray<string>>
   onWindow: (window: InventoryWindow) => void
   onLens: (lens: Lens) => void
   onChips: (chips: ReadonlyArray<Chip>) => void
@@ -479,12 +487,10 @@ function ChartAndRail({
             <Legend
               label="Net buy"
               lines={view.lines.filter(({ buyer }) => buyer)}
-              types={view.types}
             />
             <Legend
               label="Net sell"
               lines={view.lines.filter(({ buyer }) => !buyer)}
-              types={view.types}
             />
           </div>
         </div>
@@ -516,33 +522,50 @@ function ChartAndRail({
 const chipClass =
   "inline-flex h-7 items-center gap-1.5 rounded-full border border-strong bg-surface pr-1 pl-3 text-[13px] whitespace-nowrap"
 
+// A chip's name: a group's label, a broker code, or a pair's code and type.
+const chipLabel = (chip: Chip) =>
+  Effect.gen(function* () {
+    if (isGroup(chip))
+      return GROUPS.find((each) => each.chip === chip)?.label ?? chip
+    const { broker, investorType } = yield* lineOf(chip)
+    return investorType === undefined ? broker : `${broker} [${investorType}]`
+  })
+
 // The plotted-brokers chips, each with an ✕, and an add chip for each
-// group not shown.
+// group not shown. A single broker's chip has a dot for each line it plots.
 function Chips({
   chips,
   colors,
   onChips,
 }: {
   chips: ReadonlyArray<Chip>
-  colors: ReadonlyMap<Chip, string>
+  colors: ReadonlyMap<Chip, ReadonlyArray<string>>
   onChips: (chips: ReadonlyArray<Chip>) => void
 }) {
   const missing = GROUPS.filter(({ chip }) => !chips.includes(chip))
   return (
     <ul aria-label="Plotted brokers" className="flex flex-wrap gap-2">
       {chips.map((chip) => {
-        const group = GROUPS.find((each) => each.chip === chip)
-        const label = group?.label ?? chip
+        const label = Effect.runSync(chipLabel(chip))
+        const single = isGroup(chip) ? undefined : Effect.runSync(lineOf(chip))
         return (
           <li key={chip} className={chipClass}>
-            {group === undefined && (
+            {(colors.get(chip) ?? []).map((color, line) => (
               <span
+                key={line}
                 aria-hidden
-                style={{ background: colors.get(chip) }}
+                style={{ background: color }}
                 className="size-2 rounded-full"
               />
+            ))}
+            {single === undefined ? (
+              label
+            ) : (
+              <BrokerTag
+                broker={single.broker}
+                investorType={single.investorType}
+              />
             )}
-            {label}
             <button
               type="button"
               aria-label={`Remove ${label}`}
@@ -577,28 +600,26 @@ function Chips({
   )
 }
 
-// One side of the legend: its lines' brokers, each by its colour.
+// One side of the legend: its lines, each by its colour.
 function Legend({
   label,
   lines,
-  types,
 }: {
   label: string
   lines: ReadonlyArray<InventoryLine>
-  types: ReadonlyMap<BrokerCode, InvestorType>
 }) {
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
       <span className="text-muted-foreground">{label}</span>
       <ul aria-label={label} className="flex flex-wrap gap-x-3 gap-y-1">
-        {lines.map(({ broker, color }) => (
-          <li key={broker} className="inline-flex items-center gap-1.5">
+        {lines.map(({ key, broker, investorType, color }) => (
+          <li key={key} className="inline-flex items-center gap-1.5">
             <span
               aria-hidden
               style={{ background: color }}
               className="size-2 rounded-full"
             />
-            <BrokerTag broker={broker} investorType={types.get(broker)} />
+            <BrokerTag broker={broker} investorType={investorType} />
           </li>
         ))}
         {lines.length === 0 && <li className="text-muted-foreground">–</li>}

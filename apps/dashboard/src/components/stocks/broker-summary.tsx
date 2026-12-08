@@ -1,9 +1,8 @@
 // The Broker inventory tab's Broker summary (spec apinrdw/kumora#437,
 // "Broker summary"; sortable as in spec apinrdw/kumora#925): every broker
-// that traded the code in the range, by net unless a header sorts it, with a
-// swatch on each plotted one. A row's click adds or removes its
-// single-broker chip.
-import type { BrokerCode } from "@workspace/relay"
+// code and investor type that traded the code in the range, by net unless a
+// header sorts it, with a swatch on each plotted one. A row's click adds or
+// removes its line (`toggleRow`).
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 import { useMemo } from "react"
@@ -12,6 +11,8 @@ import { SortButton } from "@/components/k/data-table"
 import { kFocus } from "@/components/k/styles"
 import { BrokerTag } from "@/components/stocks/broker-tag"
 import {
+  type BrokerPair,
+  type LineKey,
   type Measure,
   nextSummarySort,
   type SummaryColumn,
@@ -108,7 +109,7 @@ export function BrokerSummary({
   footer,
   measure,
   colors,
-  singles,
+  pressed,
   onToggle,
   sort,
   onSort,
@@ -116,11 +117,11 @@ export function BrokerSummary({
   rows: ReadonlyArray<SummaryRow>
   footer: SummaryFooter
   measure: Measure
-  // Each plotted broker's line colour.
-  colors: ReadonlyMap<BrokerCode, string>
-  // The brokers with a single-broker chip.
-  singles: ReadonlySet<BrokerCode>
-  onToggle: (broker: BrokerCode) => void
+  // Each plotted line's colour.
+  colors: ReadonlyMap<LineKey, string>
+  // The rows a single-broker chip plots.
+  pressed: ReadonlySet<BrokerPair>
+  onToggle: (row: SummaryRow) => void
   // From the URL.
   sort: SummarySort
   onSort: (sort: SummarySort) => void
@@ -167,17 +168,17 @@ export function BrokerSummary({
           </thead>
           <tbody className="num">
             {sorted.map((row) => {
-              const color = colors.get(row.broker)
+              const color = colors.get(row.key)
               return (
                 <tr
-                  key={row.broker}
-                  onClick={() => onToggle(row.broker)}
+                  key={row.key}
+                  onClick={() => onToggle(row)}
                   className="hover:bg-elevated cursor-pointer"
                 >
                   <th scope="row" className="font-sans">
                     <button
                       type="button"
-                      aria-pressed={singles.has(row.broker)}
+                      aria-pressed={pressed.has(row.key)}
                       className={cn(
                         "inline-flex items-center gap-1.5",
                         color !== undefined && "font-semibold",

@@ -3,6 +3,7 @@ import { BrokerCode } from "@workspace/relay"
 import { Effect } from "effect"
 
 import {
+  BrokerPair,
   DEFAULT_SUMMARY_SORT,
   nextSummarySort,
   type SummaryRow,
@@ -14,6 +15,7 @@ const row = (
   broker: string,
   figures: Partial<Omit<SummaryRow, "broker">>
 ): SummaryRow => ({
+  key: BrokerPair.make(`${broker}.D`),
   broker: BrokerCode.make(broker),
   investorType: "D",
   buyLots: 0,
