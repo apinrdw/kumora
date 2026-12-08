@@ -37,6 +37,7 @@ import {
   makeDayMarker,
   makeGapCrossings,
   makeLineTags,
+  makePriceTags,
 } from "@/components/stocks/inventory-primitives"
 import {
   type DayGeometry,
@@ -50,7 +51,7 @@ import {
   type LineKey,
 } from "@/lib/broker-inventory"
 import { type View, clampView, daysInView, showsAll } from "@/lib/days-in-view"
-import { shortDay } from "@/lib/format"
+import { plain, shortDay } from "@/lib/format"
 import { lineTag, signedNet } from "@/lib/line-tags"
 import { priceLabel } from "@/lib/price-axis"
 import type { CandleColumns } from "@/server/broker-totals/inventory"
@@ -509,19 +510,37 @@ function useAvgLines(
 ) {
   useEffect(() => {
     if (drawing === undefined) return
-    const drawn = avgLines.map(({ price, label, color }) =>
+    const resolved = avgLines.map((line) => ({
+      ...line,
+      color: Effect.runSync(resolveColor(drawing.palette, line.color)),
+    }))
+    const drawn = resolved.map(({ price, label, color }) =>
       drawing.candles.createPriceLine({
         price,
-        color: Effect.runSync(resolveColor(drawing.palette, color)),
+        color,
         lineStyle: LineStyle.Dashed,
         lineWidth: 1,
-        axisLabelVisible: true,
+        // The library would label it through the candles' price format,
+        // which snaps to IDX ticks: `PriceTags` labels it as the legend does.
+        axisLabelVisible: false,
         title: label,
       })
     )
+    const tags = Effect.runSync(
+      makePriceTags(
+        resolved.map(({ price, color }) => ({
+          price,
+          text: Effect.runSync(plain(price)),
+          color,
+        })),
+        drawing.palette.canvas
+      )
+    )
+    drawing.candles.attachPrimitive(tags)
     return () => {
       if (drawing.removed()) return
       for (const line of drawn) drawing.candles.removePriceLine(line)
+      drawing.candles.detachPrimitive(tags)
     }
   }, [drawing, avgLines])
 }

@@ -1,7 +1,8 @@
 // What the Broker inventory chart draws over Lightweight Charts' series
 // (spec apinrdw/kumora#938, "Panes and scales"): the amber gap-day bands and
 // the teal selection band, the lines' dotted crossing of a gap, the marked
-// day's crosshair with its date tag, and the lines' tags on the net axis.
+// day's crosshair with its date tag, the lines' tags on the net axis, and
+// the Avg lines' tags on the price axis.
 // Loaded only in the browser, by the canvas.
 import type {
   IPrimitivePaneRenderer,
@@ -322,6 +323,57 @@ class LineTags implements ISeriesPrimitive<Time> {
   }
 }
 
+// A tag on the price axis at a price, in its own text: the Avg lines'
+// prices, which sit between IDX ticks and would read snapped through the
+// candles' price format.
+interface PriceTag {
+  readonly price: number
+  readonly text: string
+  readonly color: string
+}
+
+class PriceTags implements ISeriesPrimitive<Time> {
+  private attachedTo: SeriesAttachedParameter<Time> | undefined
+  private views: ReadonlyArray<ISeriesPrimitiveAxisView> = []
+
+  constructor(
+    private readonly tags: ReadonlyArray<PriceTag>,
+    private readonly ink: string
+  ) {}
+
+  attached(parameter: SeriesAttachedParameter<Time>) {
+    this.attachedTo = parameter
+  }
+
+  detached() {
+    this.attachedTo = undefined
+  }
+
+  updateAllViews() {
+    const series = this.attachedTo?.series
+    this.views =
+      series === undefined
+        ? []
+        : this.tags.flatMap(({ price, text, color }) => {
+            const y = series.priceToCoordinate(price)
+            return y === null
+              ? []
+              : [
+                  {
+                    coordinate: () => y,
+                    text: () => text,
+                    textColor: () => this.ink,
+                    backColor: () => color,
+                  },
+                ]
+          })
+  }
+
+  priceAxisViews() {
+    return this.views
+  }
+}
+
 type Primitive = ISeriesPrimitive<Time>
 
 // The bands for one pane; the plot's pane labels each gap.
@@ -359,3 +411,7 @@ export const makeLineTags = (lines: ReadonlyArray<TaggedLine>, ink: string) =>
     (): Primitive & { readonly tagAt: (y: number) => string | undefined } =>
       new LineTags(lines, ink)
   )
+
+// The tags of `tags` on the price axis, written in `ink` on each's colour.
+export const makePriceTags = (tags: ReadonlyArray<PriceTag>, ink: string) =>
+  Effect.sync((): Primitive => new PriceTags(tags, ink))

@@ -589,7 +589,6 @@ describe("BrokerInventoryCanvas", () => {
         price: 9_245,
         color: "#ff7987",
         lineStyle: 2,
-        axisLabelVisible: true,
         title: "AK [F] avg buy 9,245",
       })
     )
