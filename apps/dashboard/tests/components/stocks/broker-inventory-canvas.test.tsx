@@ -485,6 +485,14 @@ const leave = () =>
       })
     )
   })
+// The next frame, once the library has laid out what changed.
+const nextFrame = () =>
+  act(
+    () =>
+      new Promise<void>((done) => {
+        requestAnimationFrame(() => done())
+      })
+  )
 // Day `day`'s middle.
 const dayX = (day: number) => day * 100 + 50
 
@@ -974,6 +982,27 @@ describe("BrokerInventoryCanvas", () => {
     fire("pointermove", dayX(3), 330)
     expect(onPrice).toHaveBeenLastCalledWith(undefined)
     leave()
+    expect(onHover).toHaveBeenLastCalledWith(undefined)
+    expect(onPrice).toHaveBeenLastCalledWith(undefined)
+  })
+
+  test("a view that moves under a still pointer reads the day now under it, a pinned day staying pinned; with the pointer gone, it reads none", async () => {
+    const onHover = vi.fn<(day: number | undefined) => void>()
+    const onPrice = vi.fn<(price: string | undefined) => void>()
+    const onPin = vi.fn<(day: number) => void>()
+    await mount({ onHover, onPrice, onPin, marked: 0, pinned: true })
+    // Day 1's middle, with all 4 days in view.
+    fire("pointermove", 150, 100)
+    expect(onHover).toHaveBeenLastCalledWith(1)
+    // A wheel: days 2 and 3 in view, 200 px each, so x 150 is on day 2.
+    viewTo(2, 3)
+    await nextFrame()
+    expect(onHover).toHaveBeenLastCalledWith(2)
+    expect(onPrice).toHaveBeenLastCalledWith("9,500")
+    expect(onPin).not.toHaveBeenCalled()
+    leave()
+    viewTo(0, 3)
+    await nextFrame()
     expect(onHover).toHaveBeenLastCalledWith(undefined)
     expect(onPrice).toHaveBeenLastCalledWith(undefined)
   })
