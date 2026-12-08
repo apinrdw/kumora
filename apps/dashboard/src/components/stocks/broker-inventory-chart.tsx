@@ -34,6 +34,18 @@ export interface InventoryLine extends Line {
 // A span of axis days, first and last.
 export type DaySpan = readonly [first: number, last: number]
 
+// The days in view, or the whole Range of `days` days while the canvas has
+// told none, or told days the Range no longer holds.
+const inRange = (
+  view: DaySpan | undefined,
+  days: number
+): DaySpan | undefined =>
+  days === 0
+    ? undefined
+    : view === undefined || view[1] >= days
+      ? [0, days - 1]
+      : view
+
 export function BrokerInventoryChart({
   code,
   days,
@@ -66,6 +78,8 @@ export function BrokerInventoryChart({
 }) {
   // The price under the pointer, while it is over the net plot.
   const [price, setPrice] = useState<string>()
+  // The days the canvas shows: the whole Range until it zooms.
+  const [view, setView] = useState<DaySpan>()
   return (
     // Its height follows the screen's, as variant A's chart does (spec
     // apinrdw/kumora#925), and grows taller beside the 2600px summary
@@ -87,6 +101,7 @@ export function BrokerInventoryChart({
               onPin={onPin}
               onSelect={onSelect}
               onPrice={setPrice}
+              onView={setView}
             />
           </Suspense>
         </ClientOnly>
@@ -103,6 +118,7 @@ export function BrokerInventoryChart({
         marked={marked}
         pinned={pinned}
         selection={selection}
+        inView={inRange(view, days.length)}
         pointerPrice={price}
       />
     </div>
