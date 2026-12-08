@@ -1848,10 +1848,24 @@ const dayX = async (page: Page, days: ReadonlyArray<string>, day: string) => {
   if (target < 0 || first < 0 || last <= first)
     throw new Error(`no column for ${day}`)
   let x = left + (target - first) * step
-  for (let tries = 0; tries < 8; tries++) {
+  // Each overshoot halves the step: the estimate can be off by more than a
+  // narrow column, and the full step would jump over it both ways.
+  let [jump, before] = [step, 0]
+  for (let tries = 0; tries < 12; tries++) {
     const at = await indexAt(x)
+    // Clear of the column's edges by 2px, where it is that wide: the cases
+    // move a pixel off the x they get.
+    if (at === target)
+      for (const inside of [x, x - 2, x + 2])
+        if (
+          (await indexAt(inside - 2)) === target &&
+          (await indexAt(inside + 2)) === target
+        )
+          return inside
     if (at === target) return x
-    x += (target - at) * step
+    if (before !== 0 && Math.sign(target - at) !== before) jump /= 2
+    before = Math.sign(target - at)
+    x += (target - at) * jump
   }
   throw new Error(`never reached ${day}`)
 }
