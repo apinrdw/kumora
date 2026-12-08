@@ -1,9 +1,10 @@
 // The Broker inventory chart's pointer (spec apinrdw/kumora#938, "Pointer"):
 // hovering reads a day and the price under the pointer, a click on empty
 // space pins a day, a click on a candle's body opens it, and a drag selects
-// days. It reads the chart through `DayGeometry`, so it holds whatever draws
-// the chart.
-import { type PointerEvent, useRef, useState } from "react"
+// days. A drag on the time axis pans it, a double click on it fits the
+// whole Range, and on touch two fingers pan by their middle (#941). It reads
+// the chart through `DayGeometry`, so it holds whatever draws the chart.
+import { type MouseEvent, type PointerEvent, useRef, useState } from "react"
 
 import type { DaySpan } from "@/components/stocks/broker-inventory-chart"
 
@@ -18,7 +19,29 @@ export interface DayGeometry {
   readonly priceAt: (y: number) => string | undefined
   // The day of the candle whose body is under the pointer.
   readonly candleAt: (x: number, y: number) => number | undefined
+  // What is under the pointer: the panes, the time axis below them, or a
+  // price axis beside them, which the chart stretches itself.
+  readonly areaAt: (x: number, y: number) => "plot" | "time" | "price"
+  // Moves the days in view as far as the pointer moved, `dx` px.
+  readonly panBy: (dx: number) => void
+  // Shows the whole Range.
+  readonly fit: () => void
 }
+
+// A press on the plot, from where it started and whether it became a drag,
+// or a press on the time axis, panning from the pointer's last x.
+type Press =
+  | {
+      readonly kind: "days"
+      readonly x: number
+      readonly day: number
+      drag: boolean
+    }
+  | { readonly kind: "pan"; x: number }
+
+// The middle of the fingers down, by x.
+const middle = (fingers: ReadonlyMap<number, number>) =>
+  [...fingers.values()].reduce((sum, x) => sum + x, 0) / fingers.size
 
 const ordered = (a: number, b: number): DaySpan => (a <= b ? [a, b] : [b, a])
 
@@ -40,13 +63,15 @@ export function useDayPointer({
   // The drag in progress, shaded as it runs.
   const [drag, setDrag] = useState<DaySpan>()
   const [overCandle, setOverCandle] = useState(false)
-  // The press in progress: where it started, and whether it became a drag.
-  const press = useRef<{ x: number; day: number; drag: boolean }>(undefined)
+  // The press in progress.
+  const press = useRef<Press>(undefined)
+  // Each finger on a touch screen, by its x.
+  const fingers = useRef(new Map<number, number>())
 
   // A press that moved far enough drags from then on.
   const dragTo = (event: PointerEvent<HTMLElement>, day: number) => {
     const current = press.current
-    if (current === undefined) return
+    if (current?.kind !== "days") return
     if (!current.drag && Math.abs(event.clientX - current.x) > DRAG) {
       current.drag = true
       // A drag released off the chart still selects.
@@ -58,27 +83,69 @@ export function useDayPointer({
     setDrag(ordered(current.day, day))
   }
 
+  const dragging = () => press.current?.kind === "days" && press.current.drag
+
+  // A second finger ends any selection and pans with the first; a finger
+  // lifted leaves the others. Whether `event` is two fingers' pan.
+  const twoFingers = (event: PointerEvent<HTMLElement>) => {
+    if (event.pointerType !== "touch") return false
+    const all = fingers.current
+    if (event.type === "pointerdown") all.set(event.pointerId, event.clientX)
+    else if (event.type !== "pointermove") all.delete(event.pointerId)
+    if (all.size < 2 || !all.has(event.pointerId)) return false
+    press.current = undefined
+    setDrag(undefined)
+    const before = middle(all)
+    all.set(event.pointerId, event.clientX)
+    geometry()?.panBy(middle(all) - before)
+    return true
+  }
+
+  // Decision: a drag on the time axis pans; on the plot it selects days
+  // (apps/dashboard/docs/adr/0174-the-broker-inventory-chart-is-drawn-with-lightweight-charts.md)
+  const panTo = (event: PointerEvent<HTMLElement>) => {
+    const current = press.current
+    if (current?.kind !== "pan") return
+    geometry()?.panBy(event.clientX - current.x)
+    current.x = event.clientX
+  }
+
+  const pressAt = (event: PointerEvent<HTMLElement>): Press | undefined => {
+    const at = geometry()
+    const area = at?.areaAt(event.clientX, event.clientY)
+    if (event.button !== 0 || area === "price") return undefined
+    if (area === "time") {
+      event.currentTarget.setPointerCapture(event.pointerId)
+      return { kind: "pan", x: event.clientX }
+    }
+    const day = at?.dayAt(event.clientX)
+    return day === undefined
+      ? undefined
+      : { kind: "days", x: event.clientX, day, drag: false }
+  }
+
   const handlers = {
     onPointerDown: (event: PointerEvent<HTMLElement>) => {
-      const day = geometry()?.dayAt(event.clientX)
-      if (event.button !== 0 || day === undefined) return
-      press.current = { x: event.clientX, day, drag: false }
+      if (twoFingers(event)) return
+      press.current = pressAt(event)
     },
     onPointerMove: (event: PointerEvent<HTMLElement>) => {
+      if (twoFingers(event)) return
+      panTo(event)
       const at = geometry()
       const day = at?.dayAt(event.clientX)
       if (day !== undefined) dragTo(event, day)
       setOverCandle(
-        press.current?.drag !== true &&
-          at?.candleAt(event.clientX, event.clientY) !== undefined
+        !dragging() && at?.candleAt(event.clientX, event.clientY) !== undefined
       )
       onPrice(at?.priceAt(event.clientY))
       onHover(day)
     },
     onPointerUp: (event: PointerEvent<HTMLElement>) => {
+      twoFingers(event)
       const current = press.current
       press.current = undefined
-      if (current === undefined) return
+      if (current?.kind !== "days") return
       const at = geometry()
       const day = at?.dayAt(event.clientX) ?? current.day
       if (current.drag) {
@@ -90,12 +157,17 @@ export function useDayPointer({
       if (candle === undefined) onPin(day)
       else onCandle(candle)
     },
-    onPointerCancel: () => {
+    onPointerCancel: (event: PointerEvent<HTMLElement>) => {
+      twoFingers(event)
       press.current = undefined
       setDrag(undefined)
     },
+    onDoubleClick: (event: MouseEvent<HTMLElement>) => {
+      const at = geometry()
+      if (at?.areaAt(event.clientX, event.clientY) === "time") at.fit()
+    },
     onPointerLeave: () => {
-      if (press.current?.drag === true) return
+      if (dragging()) return
       setOverCandle(false)
       onPrice(undefined)
       onHover(undefined)

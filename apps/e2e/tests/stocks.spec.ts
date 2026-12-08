@@ -1902,6 +1902,31 @@ const priceY = async (page: Page, x: number, price: number) => {
   return top + ((high - price) * (bottom - top)) / (high - low)
 }
 
+// The days the chart shows, as the text copy reads them: the first and
+// last, as `YYYY-MM-DD`, and how many.
+const inView = async (page: Page) => {
+  const line = copyLine(page, /^In view:/)
+  const [first, last] = await copyDays(line)
+  const text = (await line.textContent()) ?? ""
+  return {
+    first,
+    last: last ?? first,
+    count: Number(/(\d+) days?$/.exec(text)?.[1]),
+  }
+}
+
+// Zooms in with the wheel near the chart's right edge, the newest days,
+// until it shows at most `most` days; returns the days it shows.
+const zoomIn = async (page: Page, most: number) => {
+  const box = await chartArea(page)
+  await page.mouse.move(box.x + box.width * 0.85, hoverY(box))
+  await expect(async () => {
+    await page.mouse.wheel(0, -100)
+    expect((await inView(page)).count).toBeLessThanOrEqual(most)
+  }).toPass()
+  return inView(page)
+}
+
 // The day the legend's first date link opens.
 const linkedDay = (side: Locator) =>
   side
@@ -2803,6 +2828,113 @@ test.describe.serial("the Broker inventory tab", () => {
     await expect(copyLine(page, /day:/)).toHaveText(/^Pinned day:/)
     expect(await markedDay(page)).toBe(pin)
     await expect(selected).toHaveText(/, 10 days$/)
+  })
+
+  test("the wheel zooms in time, the text copy reads the days in view, and the URL keeps none of it", async ({
+    page,
+  }) => {
+    const url = `${DASHBOARD}/stocks/BBCA?range=1Y`
+    await page.goto(url)
+    await expect(copyLine(page, /^In view:/)).toHaveCount(1)
+    const whole = await inView(page)
+    const newest = tradingDaysBeforeToday(80).at(-1)
+    expect(whole.last).toBe(newest)
+    const zoomed = await zoomIn(page, 30)
+    expect(zoomed.count).toBeLessThan(whole.count)
+    expect(zoomed.count).toBeGreaterThan(1)
+    // Zoomed at its right edge, the newest day stays in view.
+    expect(zoomed.last).toBe(newest)
+    await expect(page).toHaveURL(url)
+  })
+
+  test("panning, by a horizontal wheel or a drag on the time axis, stops at the Range's edges", async ({
+    page,
+  }) => {
+    await page.goto(`${DASHBOARD}/stocks/BBCA?range=1Y`)
+    await expect(copyLine(page, /^In view:/)).toHaveCount(1)
+    const whole = await inView(page)
+    const zoomed = await zoomIn(page, 30)
+    const box = await chartArea(page)
+    // Far past the oldest day: the view stops at it, as wide as it was.
+    await expect(async () => {
+      await page.mouse.wheel(-2000, 0)
+      expect(await inView(page)).toStrictEqual({
+        first: whole.first,
+        last: expect.any(String),
+        count: zoomed.count,
+      })
+    }).toPass()
+    // A drag on the time axis, below the panes, pans toward the newest days
+    // and stops at the newest.
+    const axisY = box.y + box.height - 8
+    await expect(async () => {
+      await page.mouse.move(box.x + box.width * 0.8, axisY)
+      await page.mouse.down()
+      await page.mouse.move(box.x + box.width * 0.1, axisY, { steps: 6 })
+      await page.mouse.up()
+      expect(await inView(page)).toStrictEqual({
+        first: expect.any(String),
+        last: whole.last,
+        count: zoomed.count,
+      })
+    }).toPass()
+    // The drag neither pinned nor selected a day.
+    await expect(copyLine(page, /^Pinned day:/)).toHaveCount(0)
+    await expect(copyLine(page, /^Selection:/)).toHaveText("Selection: none")
+    // A double click on the time axis fits the whole Range again.
+    await page.mouse.dblclick(box.x + box.width / 2, axisY)
+    await expect.poll(() => inView(page)).toStrictEqual(whole)
+  })
+
+  test("after a zoom, a chip change keeps the days in view, and a new Range or a reload fits the whole Range", async ({
+    page,
+  }) => {
+    await page.goto(`${DASHBOARD}/stocks/BBCA?range=6M`)
+    await expect(copyLine(page, /^In view:/)).toHaveCount(1)
+    const sixMonths = await inView(page)
+    await page.goto(`${DASHBOARD}/stocks/BBCA?range=1Y`)
+    await expect(copyLine(page, /^In view:/)).toHaveCount(1)
+    const year = await inView(page)
+    const zoomed = await zoomIn(page, 30)
+    await chips(page)
+      .getByRole("button", { name: "Remove Top 5 net sell" })
+      .click()
+    await expect(page).toHaveURL(/[?&]brokers=buy$/)
+    await expect.poll(() => plotted(page)).toStrictEqual(TOP_3M.slice(0, 5))
+    expect(await inView(page)).toStrictEqual(zoomed)
+    await page.reload()
+    await expect.poll(() => inView(page)).toStrictEqual(year)
+    await zoomIn(page, 30)
+    await rangePreset(page, "6M").click()
+    await expect(page).toHaveURL(/[?&]range=6M/)
+    await expect.poll(() => inView(page)).toStrictEqual(sixMonths)
+  })
+
+  test("after a zoom, a drag on the plot still selects days", async ({
+    page,
+  }) => {
+    const days = tradingDaysBeforeToday(80)
+    const [from, to] = [days[66] ?? "", days[70] ?? ""]
+    await page.goto(`${DASHBOARD}/stocks/BBCA?range=1Y`)
+    await expect(copyLine(page, /^In view:/)).toHaveCount(1)
+    const zoomed = await zoomIn(page, 30)
+    expect(days.indexOf(zoomed.first ?? "")).toBeLessThan(66)
+    await expect(async () => {
+      const start = await dayX(page, days, from)
+      const end = await dayX(page, days, to)
+      const y = hoverY(await chartArea(page))
+      await page.mouse.move(start, y)
+      await page.mouse.down()
+      await page.mouse.move(end, y, { steps: 8 })
+      await page.mouse.up()
+      await expect(page).toHaveURL(
+        new RegExp(`[?&]selFrom=${from}&selTo=${to}`),
+        { timeout: 1000 }
+      )
+    }).toPass()
+    await expect(copyLine(page, /^Selection:/)).toHaveText(/, 5 days$/)
+    // Selecting moved no day out of view.
+    expect(await inView(page)).toStrictEqual(zoomed)
   })
 
   test("a link whose selection falls outside the range drops it from the URL", async ({

@@ -58,6 +58,7 @@ const chart = (
     legend={null}
     code={StockCode.make("BBCA")}
     days={days}
+    range={[WibDate.make("2026-11-10"), WibDate.make("2026-11-13")]}
     built={built}
     candles={candles}
     lines={[
@@ -164,11 +165,20 @@ describe("BrokerInventoryChart's text copy", () => {
     expect(texts(textCopy(await parse()), "p")).toContain("Selection: none")
     const copy = textCopy(await parse(undefined, [1, 3]))
     expect(texts(copy, "p")).toContain("Selection: Nov 11 – Nov 13, 3 days")
+    const selection = [...copy.querySelectorAll("p")].find((line) =>
+      line.textContent.startsWith("Selection:")
+    )
     expect(
-      [...copy.querySelectorAll("time")].map((time) =>
+      [...(selection?.querySelectorAll("time") ?? [])].map((time) =>
         time.getAttribute("datetime")
       )
-    ).toStrictEqual(["2026-11-12", "2026-11-11", "2026-11-13"])
+    ).toStrictEqual(["2026-11-11", "2026-11-13"])
+  })
+
+  test("reads the days in view, the whole Range until the chart zooms", async () => {
+    expect(texts(textCopy(await parse()), "p")).toContain(
+      "In view: Nov 10 – Nov 13, 4 days"
+    )
   })
 
   test("reads the last close and its move from the day before", async () => {
@@ -185,6 +195,7 @@ describe("BrokerInventoryChart's text copy", () => {
         onFocus={() => undefined}
         code={StockCode.make("BBCA")}
         days={DAYS}
+        range={[WibDate.make("2026-11-10"), WibDate.make("2026-11-13")]}
         built={BUILT}
         candles={CANDLES}
         lines={[]}

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { BrokerCode, StockCode, WibDate } from "@workspace/relay"
 import type * as Router from "@tanstack/react-router"
-import { act } from "react"
+import { act, useEffect, useState } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 
@@ -22,8 +22,8 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 // starts at the chart's left edge, a price `p` at y (10,000 − p) / 5, and the
 // first pane is 300 px tall. Each series keeps its type, pane, options,
 // data and primitives.
-const { charts, FakeSeries, fakeTimeScale, navigate, netAxis } = vi.hoisted(
-  () => {
+const { charts, FakeSeries, fakeTimeScale, fakeScales, navigate, netAxis } =
+  vi.hoisted(() => {
     type Primitive = {
       attached?: (parameter: Record<string, unknown>) => void
       updateAllViews?: () => void
@@ -39,19 +39,49 @@ const { charts, FakeSeries, fakeTimeScale, navigate, netAxis } = vi.hoisted(
         text: () => string
       }>
     }
+    // The view, `from` to `to` in days, starts on the whole of the 4 days and
+    // tells its listeners each change at once.
+    type Range = { from: number; to: number }
     const timeScale = {
+      view: { from: -0.5, to: 3.5 } as Range,
+      listeners: [] as Array<(range: Range | null) => void>,
+      sized: [] as Array<() => void>,
+      fits: 0,
       coordinateToLogical: (x: number) => x / 100 - 0.5,
       logicalToCoordinate: (logical: number) => logical * 100 + 50,
-      getVisibleLogicalRange: () => ({ from: -0.5, to: 3.5 }),
-      subscribeVisibleLogicalRangeChange() {},
-      subscribeSizeChange() {},
-      unsubscribeSizeChange() {},
-      unsubscribeVisibleLogicalRangeChange() {},
+      getVisibleLogicalRange: () => timeScale.view,
+      setVisibleLogicalRange(range: Range) {
+        timeScale.view = { ...range }
+        for (const listener of timeScale.listeners) listener(timeScale.view)
+      },
+      subscribeVisibleLogicalRangeChange(
+        listener: (range: Range | null) => void
+      ) {
+        timeScale.listeners.push(listener)
+      },
+      unsubscribeVisibleLogicalRangeChange(
+        listener: (range: Range | null) => void
+      ) {
+        timeScale.listeners.splice(timeScale.listeners.indexOf(listener), 1)
+      },
+      subscribeSizeChange(listener: () => void) {
+        timeScale.sized.push(listener)
+      },
+      unsubscribeSizeChange(listener: () => void) {
+        timeScale.sized.splice(timeScale.sized.indexOf(listener), 1)
+      },
       options: () => ({ barSpacing: 100 }),
       applyOptions() {},
-      fitContent() {},
-      width: () => 400,
+      fitContent() {
+        timeScale.fits += 1
+        timeScale.setVisibleLogicalRange({ from: -0.5, to: 3.5 })
+      },
+      size: 400,
+      width: () => timeScale.size,
+      height: () => 28,
     }
+    // Each price scale's options and whether it fits its series.
+    const scales = new Map<string, { autoScale: boolean }>()
     class Series {
       data: ReadonlyArray<Record<string, unknown>> = []
       readonly primitives: Array<Primitive> = []
@@ -101,6 +131,7 @@ const { charts, FakeSeries, fakeTimeScale, navigate, netAxis } = vi.hoisted(
     }
     const made: Array<{
       options: Record<string, unknown>
+      applied: Array<Record<string, unknown>>
       series: Array<Series>
       removed: boolean
     }> = []
@@ -108,12 +139,12 @@ const { charts, FakeSeries, fakeTimeScale, navigate, netAxis } = vi.hoisted(
       charts: made,
       FakeSeries: Series,
       fakeTimeScale: timeScale,
+      fakeScales: scales,
       navigate: vi.fn<(to: unknown) => void>(),
       // The left net axis' width, 0 unless a test widens it.
       netAxis: { width: 0 },
     }
-  }
-)
+  })
 
 // A candle opens its day through the router.
 vi.mock("@tanstack/react-router", async (importOriginal) => ({
@@ -131,13 +162,24 @@ vi.mock("lightweight-charts", () => {
     createChart: (_element: HTMLElement, options: Record<string, unknown>) => {
       const made = {
         options,
+        applied: [] as Array<Record<string, unknown>>,
         series: [] as Array<InstanceType<typeof FakeSeries>>,
         removed: false,
       }
       charts.push(made)
       const chart = {
         timeScale: () => fakeTimeScale,
-        priceScale: () => ({ width: () => netAxis.width, applyOptions() {} }),
+        priceScale: (id: string) => {
+          const scale = fakeScales.get(id) ?? { autoScale: true }
+          fakeScales.set(id, scale)
+          return {
+            width: () => (id === "left" ? netAxis.width : 0),
+            applyOptions() {},
+            setAutoScale(on: boolean) {
+              scale.autoScale = on
+            },
+          }
+        },
         panes: () => [
           { getHeight: () => 300, setStretchFactor() {} },
           { getHeight: () => 60, setStretchFactor() {} },
@@ -156,7 +198,9 @@ vi.mock("lightweight-charts", () => {
           if (chart.removed) throw new Error("Value is undefined")
           made.series.splice(made.series.indexOf(gone), 1)
         },
-        applyOptions() {},
+        applyOptions(next: Record<string, unknown>) {
+          made.applied.push(next)
+        },
         remove: () => {
           made.removed = true
           chart.removed = true
@@ -209,6 +253,10 @@ interface Props {
   readonly onPin?: (day: number) => void
   readonly onSelect?: (span: DaySpan) => void
   readonly onPrice?: (price: string | undefined) => void
+  readonly onView?: (span: DaySpan) => void
+  readonly days?: ReadonlyArray<WibDate>
+  readonly range?: readonly [from: WibDate, to: WibDate]
+  readonly lines?: typeof LINES
   readonly onNetAxis?: (width: number) => void
   readonly avgLines?: ReadonlyArray<ShownAvgLine>
   readonly onFocus?: (key: LineKey | undefined) => void
@@ -220,6 +268,14 @@ let root: Root
 beforeEach(() => {
   charts.length = 0
   netAxis.width = 0
+  Object.assign(fakeTimeScale, {
+    view: { from: -0.5, to: 3.5 },
+    listeners: [],
+    sized: [],
+    fits: 0,
+    size: 400,
+  })
+  fakeScales.clear()
   navigate.mockClear()
   document.documentElement.style.setProperty("--semantic-info", "#7dbcf5")
   document.documentElement.style.setProperty("--semantic-down", "#ff7987")
@@ -236,14 +292,27 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-const mount = (props: Props = {}) =>
-  mountAt(root, "/stocks/BBCA", () => (
+// Renders the canvas again with other props.
+let rerender: (props: Props) => void = () => undefined
+
+function Harness({ initial }: { initial: Props }) {
+  const [props, setProps] = useState(initial)
+  useEffect(() => {
+    rerender = setProps
+  }, [])
+  return (
     <BrokerInventoryCanvas
       code={StockCode.make("BBCA")}
-      days={DAYS}
+      days={props.days ?? DAYS}
+      range={
+        props.range ?? [
+          DAYS[0] ?? WibDate.make("2026-11-10"),
+          WibDate.make("2026-11-13"),
+        ]
+      }
       built={BUILT}
       candles={CANDLES}
-      lines={LINES}
+      lines={props.lines ?? LINES}
       marked={props.marked}
       pinned={props.pinned ?? false}
       selection={props.selection}
@@ -251,11 +320,16 @@ const mount = (props: Props = {}) =>
       onPin={props.onPin ?? (() => undefined)}
       onSelect={props.onSelect ?? (() => undefined)}
       onPrice={props.onPrice ?? (() => undefined)}
+      onView={props.onView ?? (() => undefined)}
       onNetAxis={props.onNetAxis ?? (() => undefined)}
       avgLines={props.avgLines ?? []}
       onFocus={props.onFocus ?? (() => undefined)}
     />
-  ))
+  )
+}
+
+const mount = (props: Props = {}) =>
+  mountAt(root, "/stocks/BBCA", () => <Harness initial={props} />)
 
 const chart = () => {
   const made = charts.at(-1)
@@ -289,6 +363,26 @@ const fire = (type: string, x: number, y: number, button = 0) =>
       })
     )
   })
+// Finger `finger` on a touch screen.
+const touch = (type: string, finger: number, x: number, y = 30) =>
+  act(() => {
+    host().dispatchEvent(
+      new PointerEvent(type, {
+        bubbles: true,
+        clientX: x,
+        clientY: y,
+        button: 0,
+        pointerId: finger,
+        pointerType: "touch",
+      })
+    )
+  })
+// Below both panes, 300 and 60 px tall: the time axis.
+const TIME_AXIS = 370
+// The view the library would leave, as a wheel or a pinch does.
+const viewTo = (from: number, to: number) =>
+  act(() => fakeTimeScale.setVisibleLogicalRange({ from, to }))
+const shown = () => fakeTimeScale.view
 // React reads a leave from the pointer going out to another element.
 const leave = () =>
   act(() => {
@@ -617,5 +711,141 @@ describe("BrokerInventoryCanvas", () => {
     act(() => root.unmount())
     expect(chart().removed).toBe(true)
     root = createRoot(container)
+  })
+
+  describe("zoom and pan", () => {
+    test("the wheel zooms in time and a horizontal wheel pans; a drag on the plot is the chart's own, a drag on an axis stretches it", async () => {
+      await mount()
+      const { options } = chart()
+      expect(options.handleScale).toStrictEqual({
+        mouseWheel: true,
+        pinch: true,
+        axisPressedMouseMove: { time: false, price: true },
+        axisDoubleClickReset: { time: false, price: true },
+      })
+      expect(options.handleScroll).toStrictEqual({
+        mouseWheel: true,
+        pressedMouseMove: false,
+        horzTouchDrag: false,
+        vertTouchDrag: false,
+      })
+      expect(options.timeScale).toMatchObject({
+        lockVisibleTimeRangeOnResize: true,
+      })
+    })
+
+    test("reports the days in view, and holds a view inside the Range", async () => {
+      const onView = vi.fn<(span: DaySpan) => void>()
+      await mount({ onView })
+      expect(onView).toHaveBeenLastCalledWith([0, 3])
+      viewTo(2.5, 4.5)
+      expect(shown()).toStrictEqual({ from: 1.5, to: 3.5 })
+      expect(onView).toHaveBeenLastCalledWith([2, 3])
+    })
+
+    test("a drag on the time axis pans, up to the Range's edge, and pins and selects nothing", async () => {
+      const onPin = vi.fn<(day: number) => void>()
+      const onSelect = vi.fn<(span: DaySpan) => void>()
+      await mount({ onPin, onSelect })
+      viewTo(0.5, 2.5)
+      fire("pointerdown", 200, TIME_AXIS)
+      fire("pointermove", 100, TIME_AXIS)
+      expect(shown()).toStrictEqual({ from: 1.5, to: 3.5 })
+      fire("pointermove", 0, TIME_AXIS)
+      expect(shown()).toStrictEqual({ from: 1.5, to: 3.5 })
+      fire("pointermove", 300, TIME_AXIS)
+      expect(shown()).toStrictEqual({ from: -0.5, to: 1.5 })
+      fire("pointerup", 300, TIME_AXIS)
+      expect(onPin).not.toHaveBeenCalled()
+      expect(onSelect).not.toHaveBeenCalled()
+    })
+
+    test("a double click on the time axis fits the whole Range", async () => {
+      const onView = vi.fn<(span: DaySpan) => void>()
+      await mount({ onView })
+      viewTo(0.5, 2.5)
+      act(() => {
+        host().dispatchEvent(
+          new MouseEvent("dblclick", {
+            bubbles: true,
+            clientX: 200,
+            clientY: TIME_AXIS,
+          })
+        )
+      })
+      expect(shown()).toStrictEqual({ from: -0.5, to: 3.5 })
+      expect(onView).toHaveBeenLastCalledWith([0, 3])
+    })
+
+    test("on touch, one finger selects, and two pan by their middle, ending the selection", async () => {
+      const onSelect = vi.fn<(span: DaySpan) => void>()
+      const onPin = vi.fn<(day: number) => void>()
+      await mount({ onSelect, onPin })
+      touch("pointerdown", 1, dayX(0))
+      touch("pointermove", 1, dayX(2))
+      touch("pointerup", 1, dayX(2))
+      expect(onSelect).toHaveBeenCalledExactlyOnceWith([0, 2])
+      viewTo(-0.5, 1.5)
+      touch("pointerdown", 1, 100)
+      touch("pointerdown", 2, 200)
+      touch("pointermove", 1, 0)
+      expect(shown()).toStrictEqual({ from: 0, to: 2 })
+      touch("pointermove", 2, 100)
+      expect(shown()).toStrictEqual({ from: 0.5, to: 2.5 })
+      touch("pointerup", 1, 0)
+      touch("pointerup", 2, 100)
+      expect(onSelect).toHaveBeenCalledOnce()
+      expect(onPin).not.toHaveBeenCalled()
+    })
+
+    test("a resize keeps the days in view", async () => {
+      await mount()
+      viewTo(0.5, 2.5)
+      fakeTimeScale.size = 200
+      // What the library leaves at the new width.
+      viewTo(0.5, 1.5)
+      expect(shown()).toStrictEqual({ from: 0.5, to: 2.5 })
+    })
+
+    test("other lines keep the days in view and refit the net axis alone", async () => {
+      await mount()
+      viewTo(0.5, 2.5)
+      for (const scale of fakeScales.values()) scale.autoScale = false
+      act(() => rerender({ lines: LINES.slice(0, 1) }))
+      expect(shown()).toStrictEqual({ from: 0.5, to: 2.5 })
+      expect(fakeScales.get("left")?.autoScale).toBe(true)
+      expect(fakeScales.get("right")?.autoScale).toBe(false)
+    })
+
+    test("another Range fits the whole of it, both price axes too, even when it holds the same days", async () => {
+      await mount()
+      viewTo(0.5, 2.5)
+      for (const scale of fakeScales.values()) scale.autoScale = false
+      // 6M after 1Y, on a stock with only these days recorded.
+      act(() =>
+        rerender({
+          range: [WibDate.make("2026-06-01"), WibDate.make("2026-11-13")],
+        })
+      )
+      expect(shown()).toStrictEqual({ from: -0.5, to: 3.5 })
+      expect(fakeScales.get("left")?.autoScale).toBe(true)
+      expect(fakeScales.get("right")?.autoScale).toBe(true)
+    })
+
+    test("sizes the net axis to the tags at the last day in view", async () => {
+      await mount()
+      const widths = () =>
+        chart().applied.flatMap(({ leftPriceScale }) => {
+          const width = (
+            leftPriceScale as { minimumWidth?: number } | undefined
+          )?.minimumWidth
+          return width === undefined ? [] : [width]
+        })
+      const whole = widths().at(-1) ?? 0
+      // Day 0's tags, `YP [D] +100` and `AK [F] −100`, are narrower than
+      // `AK [F] −2.37K`.
+      viewTo(-0.5, 0.5)
+      expect(widths().at(-1)).toBeLessThan(whole)
+    })
   })
 })
