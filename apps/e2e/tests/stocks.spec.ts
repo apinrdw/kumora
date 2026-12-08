@@ -1682,6 +1682,24 @@ const SPLIT_DAYS: ReadonlyArray<SeededDay> = BROKER_DAYS.map(
   })
 )
 
+// BMRI on BBCA's built days: 30 brokers, AA to BD, each buying a few lots a
+// day, to plot more lines than a short plot holds rows for in its legend.
+const MANY_BROKERS = Array.from(
+  { length: 30 },
+  (_, k) =>
+    `${String.fromCodePoint(65 + Math.floor(k / 26))}${String.fromCodePoint(65 + (k % 26))}`
+)
+const MANY_DAYS: ReadonlyArray<SeededDay> = BROKER_DAYS.map(({ day }) => ({
+  day,
+  price: 4_000,
+  flows: MANY_BROKERS.map((broker, k) => ({
+    broker,
+    investorType: "D" as const,
+    buyLots: 10 + k,
+    sellLots: 0,
+  })),
+}))
+
 const brokerInventory = (page: Page) =>
   page.getByRole("region", { name: "Broker inventory" })
 
@@ -1967,7 +1985,11 @@ const linkedDay = (side: Locator) =>
 
 test.describe.serial("the Broker inventory tab", () => {
   test.beforeAll(() => {
-    seedBrokerTotals({ BBCA: BROKER_DAYS, WBSA: SPLIT_DAYS })
+    seedBrokerTotals({
+      BBCA: BROKER_DAYS,
+      WBSA: SPLIT_DAYS,
+      BMRI: MANY_DAYS,
+    })
     // The header's issuer name, the same months "the stock page" seeds.
     seedClassificationMonths(MONTHS)
   })
@@ -2078,6 +2100,61 @@ test.describe.serial("the Broker inventory tab", () => {
       }).toPass()
       // The page itself never scrolled from under it.
       expect(await page.evaluate(() => window.scrollX)).toBe(0)
+    }
+  })
+
+  test("keeps every row of a tall legend in reach at any width: its table scrolls inside the plot, by wheel or by keyboard", async ({
+    page,
+  }) => {
+    for (const width of [1440, 5120, 360]) {
+      // The shortest chart: 22.5rem tall, a plot of about 17rem.
+      await page.setViewportSize({ width, height: 540 })
+      await page.goto(
+        `${DASHBOARD}/stocks/BMRI?range=3M&brokers=${MANY_BROKERS.join("%2C")}`
+      )
+      const table = legend(page).getByRole("table", { name: "Legend figures" })
+      await expect(table.getByRole("rowheader")).toHaveCount(30)
+      const area = await chartArea(page)
+      await expect
+        .poll(async () => ((await legend(page).boundingBox())?.x ?? 0) - area.x)
+        .toBeGreaterThanOrEqual(40)
+      // The legend stays inside the plot, never past the chart's bottom.
+      const shown = await legend(page).boundingBox()
+      if (shown === null) throw new Error("no legend")
+      expect(shown.y + shown.height).toBeLessThanOrEqual(
+        area.y + area.height - 28
+      )
+      // A wheel over the first line's name brings the last row into the
+      // legend, inside the plot.
+      const last = table.getByRole("rowheader").last()
+      await expect(async () => {
+        const box = await table.getByRole("rowheader").first().boundingBox()
+        if (box === null) throw new Error("no legend row")
+        await page.mouse.move(box.x + 8, box.y + box.height / 2)
+        await page.mouse.wheel(0, 2000)
+        const row = await last.boundingBox()
+        const now = await legend(page).boundingBox()
+        if (row === null || now === null) throw new Error("no legend")
+        expect({
+          inLegend: row.y >= now.y && row.y + row.height <= now.y + now.height,
+          inPlot: row.y + row.height <= area.y + area.height,
+        }).toStrictEqual({ inLegend: true, inPlot: true })
+      }).toPass()
+      // The scroller is a region the keyboard reaches: Home takes it back
+      // to its first row.
+      const scroller = legend(page).getByRole("region", {
+        name: "Legend figures, scrollable",
+      })
+      await scroller.focus()
+      await expect(scroller).toBeFocused()
+      await page.keyboard.press("Home")
+      await expect
+        .poll(() => scroller.evaluate((element) => element.scrollTop))
+        .toBe(0)
+      await page.keyboard.press("End")
+      await expect
+        .poll(() => scroller.evaluate((element) => element.scrollTop))
+        .toBeGreaterThan(0)
     }
   })
 
