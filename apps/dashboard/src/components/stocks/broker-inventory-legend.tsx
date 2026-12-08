@@ -3,7 +3,8 @@
 // sell and Freq. While a day is hovered or pinned it reads that day: its
 // open, high, low and close, the running net, the day's net, the averages through that day and that day's
 // Freq. Otherwise it reads the drag selection, or the whole Range with none.
-// It lies over the canvas and lets the pointer through its rows. Its
+// It lies over the canvas and lets the pointer through its rows, but for
+// where it is too narrow for its table, which then scrolls. Its
 // heading takes the pointer: the chart's hover ends there, so the heading
 // reads the selection again and its Clear stays put under the pointer.
 // Each date opens that recorded day in Market Live Waves.
@@ -135,6 +136,15 @@ function Cell({ net, measure }: { net: number; measure: Measure }) {
 const tableClass =
   "num text-[11.5px] leading-[18px] whitespace-nowrap [&_td]:pl-3 [&_td]:text-right [&_th]:text-left [&_th]:font-medium [&_thead_th]:pl-3 [&_thead_th]:text-right [&_thead_th]:text-[10.5px] [&_thead_th]:text-muted-foreground [&_thead_th:first-child]:pl-0 [&_thead_th:first-child]:text-left"
 
+// The table's box. Where the room right of the net axis is narrower than
+// 28rem, as on a phone, the table can outgrow it: the box then takes the
+// pointer, scrolls sideways and, past 14rem tall, down, with the header row
+// and the lines' column held in place, so every figure stays in reach and
+// most of the plot stays in view. Wider, its rows let the pointer through
+// to the plot.
+const scrollerClass =
+  "min-w-0 overflow-x-auto overscroll-contain @max-[28rem]/legend:pointer-events-auto @max-[28rem]/legend:max-h-56 @max-[28rem]/legend:overflow-y-auto @max-[28rem]/legend:[&_thead_th]:sticky @max-[28rem]/legend:[&_thead_th]:top-0 @max-[28rem]/legend:[&_thead_th]:z-10 @max-[28rem]/legend:[&_th:first-child]:sticky @max-[28rem]/legend:[&_th:first-child]:left-0 @max-[28rem]/legend:[&_th]:bg-canvas @max-[28rem]/legend:[&_thead_th:first-child]:z-20 @max-[28rem]/legend:[&_tbody_th]:pr-1"
+
 export function BrokerInventoryLegend({
   code,
   legend,
@@ -197,7 +207,7 @@ export function BrokerInventoryLegend({
     <section
       aria-label="Chart legend"
       className={cn(
-        "bg-canvas/80 pointer-events-none flex max-w-full flex-col gap-1 rounded-sm border px-2 py-1.5 text-[12px] backdrop-blur-[2px]",
+        "bg-canvas/80 pointer-events-none flex w-fit max-w-full flex-col gap-1 rounded-sm border px-2 py-1.5 text-[12px] backdrop-blur-[2px]",
         legend.kind === "selection" || pinned
           ? "border-primary/40"
           : "border-border"
@@ -233,22 +243,24 @@ export function BrokerInventoryLegend({
         />
       </div>
       {open && legend.rows.length > 0 && (
-        <table aria-label="Legend figures" className={tableClass}>
-          <thead>
-            <tr>
-              {columns.map((column) => (
-                <th key={column} scope="col">
-                  {column === "Line" ? (
-                    <span className="sr-only">Line</span>
-                  ) : (
-                    column
-                  )}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>{rows}</tbody>
-        </table>
+        <div className={scrollerClass}>
+          <table aria-label="Legend figures" className={tableClass}>
+            <thead>
+              <tr>
+                {columns.map((column) => (
+                  <th key={column} scope="col">
+                    {column === "Line" ? (
+                      <span className="sr-only">Line</span>
+                    ) : (
+                      column
+                    )}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>{rows}</tbody>
+          </table>
+        </div>
       )}
     </section>
   )

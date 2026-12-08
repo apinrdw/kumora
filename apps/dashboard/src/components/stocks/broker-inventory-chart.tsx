@@ -94,7 +94,7 @@ export function BrokerInventoryChart({
     // Its height follows the screen's, as variant A's chart does (spec
     // apinrdw/kumora#925), and grows taller from 2600px; the canvas fills
     // its width, which the docked Broker summary narrows.
-    <div className="relative h-[clamp(22.5rem,62svh,53.75rem)] w-full min-w-0 overflow-hidden @min-[162.5rem]/inventory:h-[min(70svh,65rem)]">
+    <div className="@container/plot relative h-[clamp(22.5rem,62svh,53.75rem)] w-full min-w-0 overflow-hidden @min-[162.5rem]/inventory:h-[min(70svh,65rem)]">
       <div role="img" aria-label="Broker inventory chart" className="size-full">
         <ClientOnly fallback={null}>
           <Suspense fallback={null}>
@@ -121,13 +121,13 @@ export function BrokerInventoryChart({
         </ClientOnly>
       </div>
       {/* Clear of the net axis' tags on the left and the price axis on the
-          right, which is narrower than 4rem. */}
+          right, which is narrower than 4rem; on a plot narrower than 24rem,
+          as on a phone, the legend may lie over the price axis, and folds
+          off it. As wide as that room, for the legend's container queries;
+          the legend is only as wide as it needs. */}
       <div
-        className="pointer-events-none absolute top-1.5 z-10"
-        style={{
-          left: netAxis + 6,
-          maxWidth: `calc(100% - ${netAxis + 6}px - 4rem)`,
-        }}
+        className="@container/legend pointer-events-none absolute top-1.5 right-16 z-10 @max-[24rem]/plot:right-1.5"
+        style={{ left: netAxis + 6 }}
       >
         {legend}
       </div>
