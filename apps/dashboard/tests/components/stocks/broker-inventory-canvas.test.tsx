@@ -375,6 +375,9 @@ const chart = () => {
 }
 const ofType = (type: string) =>
   chart().series.filter((series) => series.type === type)
+// The plotted lines, on the left net scale.
+const netLines = () =>
+  ofType("line").filter(({ options }) => options.priceScaleId === "left")
 const candleSeries = () => {
   const [series] = ofType("candlestick")
   if (series === undefined) throw new Error("no candles")
@@ -567,7 +570,7 @@ describe("BrokerInventoryCanvas", () => {
 
   test("draws each line on the left net scale in its colour, resolved for the canvas", async () => {
     await mount()
-    const lines = ofType("line")
+    const lines = netLines()
     expect(lines.map(({ options }) => options.priceScaleId)).toStrictEqual([
       "left",
       "left",
@@ -583,7 +586,7 @@ describe("BrokerInventoryCanvas", () => {
 
   test("the net axis fits zero too, when every line is on one side of it", async () => {
     await mount({ lines: LINES.slice(0, 1) })
-    const [line] = ofType("line")
+    const [line] = netLines()
     const fit = line?.options.autoscaleInfoProvider as
       | ((original: () => unknown) => {
           priceRange: { minValue: number; maxValue: number }
@@ -602,7 +605,7 @@ describe("BrokerInventoryCanvas", () => {
 
   test("leaves a line's segments into and out of a gap day to the dotted crossing", async () => {
     await mount()
-    const [line] = ofType("line")
+    const [line] = netLines()
     // A point's colour is its segment to the next day's: day 1 → 2 and
     // 2 → 3 touch the gap.
     expect(line?.data.map(({ color }) => color)).toStrictEqual([
@@ -615,7 +618,7 @@ describe("BrokerInventoryCanvas", () => {
 
   test("tags each line on the net axis at its last value, pushed apart", async () => {
     await mount()
-    const tags = ofType("line").flatMap((series) =>
+    const tags = netLines().flatMap((series) =>
       series.primitives.flatMap((primitive) => {
         primitive.updateAllViews?.()
         return (primitive.priceAxisViews?.() ?? []).map((view) => ({
@@ -696,7 +699,7 @@ describe("BrokerInventoryCanvas", () => {
     netAxis.width = 60
     const onFocus = vi.fn<(key: LineKey | undefined) => void>()
     await mount({ onFocus })
-    const tags = ofType("line").flatMap((series) =>
+    const tags = netLines().flatMap((series) =>
       series.primitives.flatMap((primitive) => {
         primitive.updateAllViews?.()
         return (primitive.priceAxisViews?.() ?? []).map((view) => ({
@@ -863,7 +866,7 @@ describe("BrokerInventoryCanvas", () => {
       // from the right.
       viewTo(1.4, 2.6)
       expect(onView).toHaveBeenLastCalledWith([1, 3])
-      const tags = ofType("line").flatMap((series) =>
+      const tags = netLines().flatMap((series) =>
         series.primitives.flatMap((primitive) => {
           primitive.updateAllViews?.()
           return (primitive.priceAxisViews?.() ?? []).map((view) => view.text())

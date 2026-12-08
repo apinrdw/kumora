@@ -165,6 +165,8 @@ interface Drawing {
   readonly chart: IChartApi
   readonly candles: ISeriesApi<"Candlestick", Time>
   readonly volume: ISeriesApi<"Histogram", Time>
+  // A hidden series with a value on every axis day, on a scale of its own.
+  readonly timeline: ISeriesApi<"Line", Time>
   readonly bands: ReadonlyArray<Effect.Success<ReturnType<typeof makeDayBands>>>
   readonly markers: ReadonlyArray<
     Effect.Success<ReturnType<typeof makeDayMarker>>
@@ -267,6 +269,18 @@ const draw = Effect.fnUntraced(function* (element: HTMLElement) {
     },
     1
   )
+  // Lightweight Charts 5.2.1 holds a fixed right edge at the last day any
+  // series has a value on: a whitespace day counts for none. With no line
+  // plotted and no candle on the Range's last days, they would stay out of
+  // view, and the pointer could not reach them. This series ends on the
+  // Range's last day whatever the others hold, and draws nothing.
+  const timeline = chart.addSeries(LineSeries, {
+    visible: false,
+    priceScaleId: "timeline",
+    lastValueVisible: false,
+    priceLineVisible: false,
+    crosshairMarkerVisible: false,
+  })
   const [plot, strip] = chart.panes()
   plot?.setStretchFactor(1 - VOLUME)
   strip?.setStretchFactor(VOLUME)
@@ -304,6 +318,7 @@ const draw = Effect.fnUntraced(function* (element: HTMLElement) {
     chart,
     candles,
     volume,
+    timeline,
     bands,
     markers,
     palette: colors,
@@ -316,7 +331,8 @@ const draw = Effect.fnUntraced(function* (element: HTMLElement) {
   } satisfies Drawing
 })
 
-// The candles and volume, a whitespace point on each gap day.
+// The candles and volume, a whitespace point on each gap day, and a point
+// on every day for the timeline.
 function useCandles(
   drawing: Drawing | undefined,
   days: ReadonlyArray<WibDate>,
@@ -345,6 +361,7 @@ function useCandles(
             }
       })
     )
+    drawing.timeline.setData(days.map((time) => ({ time, value: 0 })))
     drawing.volume.setData(
       days.map((time, day) => {
         const k = at.get(day)
