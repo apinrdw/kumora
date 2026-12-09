@@ -165,6 +165,10 @@ _Avoid_: Broker lots, filtered lots
 A candle's lots split by price and aggressor side: at each price it traded, the sell-aggressor lots and the buy-aggressor lots.
 _Avoid_: Cluster chart, volume profile (that is the whole day by price)
 
+**Charts**:
+Market Ocean's footprint chart over its candle chart, for the selected stock code.
+_Avoid_: Waves, Market Live Waves (the retired page)
+
 **Footprint chart**:
 Market Ocean's upper chart: the selected stock code's footprint for each minute, with its delta. It shows a short window of minutes that the candle chart shades.
 _Avoid_: Chart 2
@@ -197,9 +201,13 @@ _Avoid_: Mini book, book card, depth
 A figure the Sonar measures from one stock code's order book, over the best five levels of each side: imbalance, lots per order and heavy side. Readings are measured only in sessions 1 and 2; in any other market phase they keep their last values, marked as paused. They describe liquidity and pressure, never which way the price will go.
 _Avoid_: Signal, indicator
 
+**Sonar**:
+Market Ocean's pane of book readings: the scanner beside its event feed. Live only.
+_Avoid_: Order Book Sonar (the retired page), radar
+
 **Scanner**:
-Market Ocean's Sonar pane: the live ranked list of stock codes with their book readings: every code above the value floor except Special Monitoring Board codes and codes priced Rp1–10.
-_Avoid_: Screener, radar (the radar is the scanner and the per-code readout together)
+The Sonar's live ranked list of stock codes with their book readings: every code above the value floor except Special Monitoring Board codes and codes priced Rp1–10.
+_Avoid_: Screener, radar
 
 **Value floor**:
 The least value traded, today or on the previous trading day, whichever is larger, for a stock code to join the scanner. Each browser sets its own.
@@ -279,7 +287,7 @@ _Avoid_: Broker flow (for the figure), flow
 
 **Market Ocean**:
 The page that puts the map, the Sonar's scanner and the charts, tape and book on one screen, every part of it showing the one selected stock code that a click in any of them picks. It plays recorded days, but its map and scanner show only today. In Dec 2026 it replaced Market Live Waves (`/market-live`), Market Ocean Bubbles (`/market-bubbles`) and the Order Book Sonar (`/order-book-radar`), each its own page until then; their paths redirect to it. It owns the alerts, sweep alert sounds included, while it is open.
-_Avoid_: Merged page, combined page
+_Avoid_: Merged page, combined page, Market Live Waves
 
 **Map**:
 Market Ocean's live map of every stock code as a bubble, sized and coloured by figures over a window, grouped by sector.
