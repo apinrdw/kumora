@@ -29,7 +29,7 @@ import {
 } from "../support/ingest"
 import { expect, test } from "../support/test"
 
-const PAGE = "/market-live"
+const PAGE = "/market-ocean"
 
 test.use({ storageState: MEMBER.storageState })
 
