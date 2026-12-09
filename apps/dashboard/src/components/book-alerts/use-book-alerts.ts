@@ -199,14 +199,14 @@ export function useBookAlerts(live = true) {
   const open = useCallback(
     (alert: Alert) =>
       void navigate({
-        to: "/market-live",
+        to: "/market-ocean",
         search: Effect.runSync(alertLink(alert)),
       }),
     [navigate]
   )
   const view = useCallback(() => {
     alertBell.set(true)
-    void navigate({ to: "/order-book-radar" })
+    void navigate({ to: "/market-ocean", search: { pane: "sonar" } })
   }, [navigate])
 
   return useCallback(

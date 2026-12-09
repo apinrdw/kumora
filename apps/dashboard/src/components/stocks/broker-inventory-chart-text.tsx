@@ -82,9 +82,9 @@ function Candles({
         return (
           <li key={day}>
             <Link
-              to="/market-live"
+              to="/market-ocean"
               search={{ code, day }}
-              aria-label={`Open ${Effect.runSync(shortDay(day))} in Market Live Waves`}
+              aria-label={`Open ${Effect.runSync(shortDay(day))} in Market Ocean`}
               className={cn(
                 "font-semibold text-foreground underline underline-offset-[3px]",
                 kFocus

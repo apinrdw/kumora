@@ -875,7 +875,7 @@ function useCanvasPointer(
     onCandle: (day) => {
       const opened = days[day]
       if (opened !== undefined)
-        void navigate({ to: "/market-live", search: { code, day: opened } })
+        void navigate({ to: "/market-ocean", search: { code, day: opened } })
     },
   })
   useRereadOnView(drawing, pointer.reread)

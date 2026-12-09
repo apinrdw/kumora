@@ -124,7 +124,6 @@ describe("the sweep log", () => {
         )
         const rows = yield* logRows(sweeps, {
           threshold: 60,
-          bigOnly: false,
           at: at("09:06:00"),
         })
         expect(rows.map((row) => [row.side, row.lots, row.big])).toEqual([
@@ -133,12 +132,6 @@ describe("the sweep log", () => {
           ["buy", 60, false],
           ["none", 9_999, false],
         ])
-        const bigRows = yield* logRows(sweeps, {
-          threshold: 0,
-          bigOnly: true,
-          at: at("09:06:00"),
-        })
-        expect(bigRows.map((row) => row.lots)).toEqual([2_000])
       })
   )
 })
@@ -536,7 +529,6 @@ describe("the broker filter", () => {
         // auction match.
         const rows = yield* logRows(kept, {
           threshold: threshold.lots,
-          bigOnly: false,
           at: at("09:10:00"),
         })
         expect(rows.map((row) => [row.lots, row.own])).toEqual([

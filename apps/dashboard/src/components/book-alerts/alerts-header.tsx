@@ -314,7 +314,7 @@ export function AlertsBell() {
                       onClick={() => {
                         alertBell.set(false)
                         void navigate({
-                          to: "/market-live",
+                          to: "/market-ocean",
                           search: Effect.runSync(alertLink(alert)),
                         })
                       }}
