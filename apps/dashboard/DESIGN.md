@@ -215,7 +215,7 @@ A cool, low-chroma navy ground (hue ≈255) with a single teal accent and a rese
 
 - **VWAP violet** (`chart-vwap`, #b3a0ff), **Volume gray** (`chart-volume`, #627f9b), **Grid** (`chart-grid`, #26384b).
 - Footprint: **Imbalance cyan** (#6fe3ff) for buy and **Imbalance magenta** (#ff8cf0) for sell; the day VWAP in Blue with its ±1σ/±2σ/±3σ bands in Up green, Lime (#9ad96c) and Amber.
-- Market Ocean Bubbles reuse up/down/neutral for each bubble's rim and glow, with the canvas as the core.
+- Market Ocean's map bubbles reuse up/down/neutral for each bubble's rim and glow, with the canvas as the core.
 - Holdings: nine fixed KSEI investor-type colors (`--investor-*`) and local/foreign (`--origin-local` violet, `--origin-foreign` rose), defined in `styles.css`. The investor types belong to the stock page's holdings charts only; the origins color holders there and on Investor Harbor.
 - Investor Harbor's map: a holder is a circle in its origin's color (`origin-local`, `origin-foreign`), neutral when mixed or unknown. Stocks, custodians and ultimate beneficial owners are neutral tones (secondary, muted and primary text) told apart by shape: a stock a rounded square, a custodian a diamond (a broker filled, a custodian bank outlined), an owner a triangle. The 5% band is filled, the 1% band outlined, the Off list dashed and faded. Each band sits on its own tonal annulus stepping up from the canvas: **5% band** (`harbor-band-5`, #1a2b3f), **1% band** (`harbor-band-1`, #152536), **Off list** (`harbor-band-off`, #111e2d), under a dotted ring guide, named on a canvas pill in a gap at 12 o'clock. Up green and Down red appear only on holder-move marks (New and Up green, Down and Off list red, Transfer neutral), each with its own glyph. Teal rings only the focus, the node pointed at and, outside its ring, the node selected.
 
@@ -235,7 +235,7 @@ Note: `--font-mono` is deliberately Manrope. The `num` utility sets `font-family
 ### Hierarchy
 
 - **Display** (650, 28px/34px, tabular): the headline figure of a metric card. Compact metrics use 20px/28px semibold.
-- **Headline** (700, 24px/32px): the page h1 ("Market Live Waves", "Account"). One per page. Auth pages use 20px semibold.
+- **Headline** (700, 24px/32px): the page h1 ("Investor Tides", "Account"). One per page. Auth pages use 20px semibold.
 - **Title** (600, 15px/22px): section and panel titles; the wordmark uses 15px extrabold.
 - **Body** (400, 14px/22px): the base text on `body`.
 - **Control** (500, 13px/18px): buttons, inputs, chips, nav (13.5px), breadcrumbs, table cells.
