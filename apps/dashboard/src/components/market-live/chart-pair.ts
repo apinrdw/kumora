@@ -435,14 +435,15 @@ export const makeChartPair = () =>
   })
 
 // Lands `pair` on each event picked in `store`, in the Book readout's list or
-// by a link, until the returned stop: an effect hook's body. An unpick moves
-// nothing.
+// by a link, until the returned stop: an effect hook's body. The one picked
+// before it listened lands too: a child's effect, the list's, runs before
+// the page's. An unpick moves nothing.
 export const landOnPicked = (
   store: BookEventStore,
   pair: Pick<ChartPair, "landOn">
 ) => {
-  let last = store.picked()
-  return store.subscribe(() => {
+  let last: string | undefined
+  const land = () => {
     const picked = store.picked()
     if (picked === last) return
     last = picked
@@ -453,5 +454,7 @@ export const landOnPicked = (
       pair.landOn(
         Math.floor(DateTime.toEpochMillis(event.at) / MINUTE_MS) * MINUTE_MS
       )
-  })
+  }
+  land()
+  return store.subscribe(land)
 }

@@ -758,6 +758,17 @@ describe("an event picked in the Book readout's list or by a link", () => {
     expect(landed).toEqual([minuteOf("10:03:00")])
   })
 
+  it("lands on the event picked before it listened", () => {
+    const store = Effect.runSync(makeBookEventStore(BBCA))
+    store.loadOrderFlow({ code: BBCA, events: [exhaustion], recorded: true })
+    store.pick(keyOf(exhaustion))
+    const landed: Array<number> = []
+
+    landOnPicked(store, { landOn: (minute) => void landed.push(minute) })()
+
+    expect(landed).toEqual([minuteOf("10:03:00")])
+  })
+
   it("lands on nothing once stopped", () => {
     const { store, landed, stop } = picking()
     stop()
