@@ -1,5 +1,5 @@
 // Book event alerts of spec apinrdw/kumora#517: this browser's alert rules,
-// set in the Order Book Sonar's header, toast the live book events they
+// set in Market Ocean's header, toast the live book events they
 // match, at most once in 2 minutes per code and kind and 6 a minute, the
 // rest folded into one count; the Alerts bell keeps today's. Heavy side
 // alerts of spec apinrdw/kumora#605 toast a code's tag becoming big or
@@ -19,7 +19,7 @@ import { expect, test } from "../support/test"
 
 test.use({ storageState: MEMBER.storageState })
 
-const PAGE = "/order-book-radar"
+const PAGE = "/market-ocean?pane=sonar"
 
 // A book event as the wire carries it.
 interface Pulled {
@@ -190,19 +190,23 @@ const savePulledRule = async (page: Page, codes: ReadonlyArray<string>) => {
   await expect(sheet).toBeHidden()
 }
 
-// The radar, live: its snapshot has landed.
-const openRadar = async (page: Page) => {
+// The Order Book Sonar's pane, in Market Ocean.
+const sonar = (page: Page) =>
+  page.getByRole("region", { name: "Order Book Sonar", exact: true })
+
+// Market Ocean on its Sonar pane, live: its snapshot has landed.
+const openOcean = async (page: Page) => {
   await page.goto(`${DASHBOARD}${PAGE}`)
-  await expect(page.locator("[data-feed]")).toHaveAttribute("data-feed", "live")
+  await expect(sonar(page)).toHaveAttribute("data-feed", "live")
 }
 
-test("a rule's event toasts with its side and detail, and Open goes to it on Market Live Waves", async ({
+test("a rule's event toasts with its side and detail, and Open goes to it on Market Ocean", async ({
   page,
 }) => {
   const code = freshCode("AL")
   const other = freshCode("AL")
   const feed = await bookEventFeed(page)
-  await openRadar(page)
+  await openOcean(page)
   await savePulledRule(page, [code])
   const event = pulled(code)
   // Another code, and another kind on this one, match no rule.
@@ -215,7 +219,9 @@ test("a rule's event toasts with its side and detail, and Open goes to it on Mar
   await expect(toast).toContainText("10 K lots at 9,000 · 3 orders · 4 ticks")
   await expect(page.locator("[data-sonner-toast]")).toHaveCount(1)
   await toast.getByRole("button", { name: "Open" }).click()
-  await expect(page).toHaveURL(new RegExp(`/market-live\\?code=${code}&event=`))
+  await expect(page).toHaveURL(
+    new RegExp(`/market-ocean\\?code=${code}&event=`)
+  )
   const events = page
     .getByRole("region", { name: "Book readout" })
     .getByRole("region", { name: "Events" })
@@ -230,7 +236,7 @@ test("past 6 a minute the rest fold into one updating toast whose View opens the
 }) => {
   const codes = Array.from({ length: 10 }, () => freshCode("AF"))
   const feed = await bookEventFeed(page)
-  await openRadar(page)
+  await openOcean(page)
   await savePulledRule(page, codes)
   feed.send(codes.slice(0, 9).map((code) => pulled(code)))
   const fold = page
@@ -281,7 +287,7 @@ test("the bell keeps today's alerts once per 2 minutes a code and kind, through 
     [wibDate(marketNow() - 86_400_000)]
   )
   const feed = await bookEventFeed(page)
-  await openRadar(page)
+  await openOcean(page)
   const bellButton = page.getByRole("button", { name: /^Alerts/ })
   await expect(bellButton).toHaveText("Alerts")
   await savePulledRule(page, [code])
@@ -291,7 +297,7 @@ test("the bell keeps today's alerts once per 2 minutes a code and kind, through 
   feed.send([{ ...pulled(code, now - 1_000 + 60_000), price: 9_100 }])
   await expect(bellButton).toHaveText("Alerts (1)")
   await page.reload()
-  await expect(page.locator("[data-feed]")).toHaveAttribute("data-feed", "live")
+  await expect(sonar(page)).toHaveAttribute("data-feed", "live")
   await bellButton.click()
   const bell = page.getByRole("dialog", { name: "Alerts" })
   await expect(bell.getByRole("listitem")).toHaveCount(1)
@@ -319,7 +325,7 @@ test("from a background tab an alert is a browser notification, not a toast", as
     Object.assign(window, { Notification: Recorded })
   })
   const feed = await bookEventFeed(page)
-  await openRadar(page)
+  await openOcean(page)
   await savePulledRule(page, [code])
   await page.evaluate(() =>
     Object.defineProperty(document, "visibilityState", { value: "hidden" })
@@ -347,7 +353,7 @@ test("a code turning offer-heavy with big orders toasts once while the tag stays
 }) => {
   const code = freshCode("AH")
   const feed = await bookEventFeed(page)
-  await openRadar(page)
+  await openOcean(page)
   await page.getByRole("button", { name: "Alert rules" }).click()
   const sheet = page.getByRole("dialog", { name: "Alert rules" })
   const rule = sheet.getByRole("region", { name: "New rule" })
@@ -374,15 +380,15 @@ test("a code turning offer-heavy with big orders toasts once while the tag stays
   await expect(page.locator("[data-sonner-toast]")).toHaveCount(1)
   // The readout lists no heavy side change: Open lands on the code alone.
   await toast.getByRole("button", { name: "Open" }).click()
-  await expect(page).toHaveURL(new RegExp(`/market-live\\?code=${code}$`))
+  await expect(page).toHaveURL(new RegExp(`/market-ocean\\?code=${code}$`))
 })
 
-test("an order flow event toasts with its title and figures, and Open goes to it on Market Live Waves", async ({
+test("an order flow event toasts with its title and figures, and Open goes to it on Market Ocean", async ({
   page,
 }) => {
   const code = freshCode("AO")
   const feed = await bookEventFeed(page)
-  await openRadar(page)
+  await openOcean(page)
   await page.getByRole("button", { name: "Alert rules" }).click()
   const sheet = page.getByRole("dialog", { name: "Alert rules" })
   const rule = sheet.getByRole("region", { name: "New rule" })
@@ -407,7 +413,7 @@ test("an order flow event toasts with its title and figures, and Open goes to it
   )
   await toast.getByRole("button", { name: "Open" }).click()
   await expect(page).toHaveURL(
-    new RegExp(`/market-live\\?code=${code}&event=${code}`)
+    new RegExp(`/market-ocean\\?code=${code}&event=${code}`)
   )
   const picked = page
     .getByRole("region", { name: "Book readout" })
