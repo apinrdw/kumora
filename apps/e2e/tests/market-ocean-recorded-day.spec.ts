@@ -1,10 +1,10 @@
-// Seam (b) of spec apinrdw/kumora#138, a recorded day: the day strip opens a
-// day at its close under `?day=`, with its whole-day candles, the watchlist
-// rows worked out in the browser, its tape and the RECORDED pill; the replay
-// cursor scrubs back, plays forward and reads "Not recorded" in a relay gap;
-// Today · live goes back to the live page; a 401 answer sends the viewer to
-// sign in. The tape's Buyer and Seller show the broker codes the extension
-// posted (spec apinrdw/kumora#280).
+// Seam (b) of spec apinrdw/kumora#138, a recorded day, on Market Ocean: the
+// day strip opens a day at its close under `?day=`, with its whole-day
+// candles, its tape and the RECORDED pill; the replay cursor scrubs back,
+// plays forward and reads "Not recorded" in a relay gap; Today · live goes
+// back to the live page; a 401 answer sends the viewer to sign in. The tape's
+// Buyer and Seller show the broker codes the extension posted (spec
+// apinrdw/kumora#280). A kept Market Live Waves link lands here.
 import {
   BROKER_CODES_AUTH_SCHEME,
   BrokerCode,
@@ -36,7 +36,7 @@ import {
 import { expect, test } from "../support/test"
 import { WATCHLIST_KEY } from "../support/watchlist"
 
-const PAGE = "/market-live"
+const PAGE = "/market-ocean"
 
 test.use({ storageState: MEMBER.storageState })
 
@@ -84,9 +84,10 @@ test("the day strip opens a recorded day at its close, it replays, and Today · 
     ([key, watched]) => window.localStorage.setItem(key, watched),
     [WATCHLIST_KEY, JSON.stringify([code])] as const
   )
-  // A desktop's width: 10 minutes of the footprint chart then read as text.
-  await page.setViewportSize({ width: 1920, height: 1080 })
-  await page.goto(`${DASHBOARD}${PAGE}?code=${code}&panel=tape`)
+  // A wide desktop's width: 10 minutes of the footprint chart then read as
+  // text in Market Ocean's charts column.
+  await page.setViewportSize({ width: 5120, height: 1440 })
+  await page.goto(`${DASHBOARD}${PAGE}?code=${code}&pane=tape`)
   const conditions = page.getByRole("group", { name: "Market conditions" })
   await expect(conditions.getByRole("list", { name: "Feeds" })).toBeVisible()
 
@@ -137,13 +138,12 @@ test("the day strip opens a recorded day at its close, it replays, and Today · 
     "data-draw-mode",
     "text"
   )
-  const row = page
+  // The watched book's last price, worked out in the browser.
+  const last = page
     .getByRole("region", { name: "Watchlist" })
-    .locator(`tr[data-code="${code}"]`)
-  // Last 505; 5 lots in 2 trades.
-  await expect(row.locator("td").nth(1)).toHaveText("505")
-  await expect(row.locator("td").nth(4)).toHaveText("5")
-  await expect(row.locator("td").nth(5)).toHaveText("2")
+    .locator(`[data-code="${code}"]`)
+    .getByLabel("Last price")
+  await expect(last).toHaveText("505")
   await expect(
     tape.locator(`tr[data-trade-number="${base + 2}"]`)
   ).toBeVisible()
@@ -157,10 +157,10 @@ test("the day strip opens a recorded day at its close, it replays, and Today · 
     0
   )
   await expect(tape.locator("tr[data-relay-gap]")).toContainText("Not recorded")
-  await expect(page.getByRole("region", { name: "Order book" })).toContainText(
-    "Not recorded"
-  )
-  await expect(row).toContainText("no data yet")
+  await expect(
+    page.getByRole("region", { name: "Order book", exact: true })
+  ).toContainText("Not recorded")
+  await expect(last).toHaveCount(0)
   // The footprint follows the cursor: its minute hasn't come yet.
   await expect(footprint).toContainText("Footprint minutes: 0")
   // The candle chart's volume bar is greyed: its minute comes after the cursor.
@@ -175,12 +175,12 @@ test("the day strip opens a recorded day at its close, it replays, and Today · 
   // Past the gap, then Play at 60× runs into the trades.
   await scrubber.fill(String(gapTo + 60_000))
   await expect(
-    page.getByRole("region", { name: "Order book" })
+    page.getByRole("region", { name: "Order book", exact: true })
   ).not.toContainText("Not recorded")
   const replay = page.getByRole("group", { name: "Replay" })
   await replay.getByRole("button", { name: "60×" }).click()
   await replay.getByRole("button", { name: "Play" }).click()
-  await expect(row.locator("td").nth(1)).toHaveText("505", { timeout: 15_000 })
+  await expect(last).toHaveText("505", { timeout: 15_000 })
   await expect(
     tape.locator(`tr[data-trade-number="${base + 2}"]`)
   ).toBeVisible()
@@ -234,7 +234,7 @@ test("a recorded day's tape shows each trade's Buyer and Seller as the extension
     }),
     ajaibTradeToday({ seq: base + 2, time, ticker: code, price: 505, lot: 2 }),
   ])
-  await page.goto(`${DASHBOARD}${PAGE}?code=${code}&panel=tape`)
+  await page.goto(`${DASHBOARD}${PAGE}?code=${code}&pane=tape`)
   const tape = page.getByRole("region", { name: "Running trades" })
   const cells = (n: number) =>
     tape.locator(`tr[data-trade-number="${n}"]`).locator("td")
@@ -278,20 +278,16 @@ test("a recorded day's tape shows each trade's Buyer and Seller as the extension
   )
   expect(posted.status()).toBe(200)
 
-  await page.goto(`${DASHBOARD}${PAGE}?code=${code}&day=${day}&panel=tape`)
+  await page.goto(`${DASHBOARD}${PAGE}?code=${code}&day=${day}&pane=tape`)
   await expect(
     page.getByRole("group", { name: "Market conditions" })
   ).toContainText("RECORDED")
-  // A recorded day's middle column has the live page's tabs but All codes,
-  // which is live only, on the tape.
-  const tabs = page.getByRole("tablist", { name: "Trades" })
-  await expect(tabs.getByRole("tab")).toHaveText([
-    `Buy/Sell sweeps · ${code}`,
-    "Running trades",
-  ])
-  await expect(tabs.getByRole("tab", { selected: true })).toHaveText(
-    "Running trades"
-  )
+  // `pane=tape` shows the tape in the right column's tabs.
+  await expect(
+    page
+      .getByRole("tablist", { name: "Market panes" })
+      .getByRole("tab", { selected: true })
+  ).toHaveText("Running trades")
   // The price cell keeps its index; Buyer and Seller follow Value.
   await expect(cells(base + 1).nth(2)).toContainText("45,000")
   await expect(cells(base + 1).nth(3)).toHaveText("123,456")
@@ -309,8 +305,12 @@ test("a recorded day's tape shows each trade's Buyer and Seller as the extension
     )
   expect(await clipped()).toEqual([])
   await page.setViewportSize({ width: 390, height: 844 })
-  // A phone shows one panel at a time (layout-b.tsx).
-  await page.getByRole("tab", { name: "Tape" }).click()
+  // A phone shows one pane at a time, behind its tab bar
+  // (ocean-layout.tsx).
+  await page
+    .getByRole("tablist", { name: "Panes" })
+    .getByRole("tab", { name: "Tape" })
+    .click()
   await expect(cells(base + 2).nth(2)).toContainText("505")
   expect(await clipped()).toEqual([])
   await expect(cells(base + 2).nth(5)).toHaveText("")
@@ -328,7 +328,22 @@ test("a 401 recorded day answer sends the viewer to sign in", async ({
         json: { error: "Unauthorized", message: "Sign in" },
       })
   )
-  const path = `${PAGE}?day=${wibToday()}`
+  const path = `${PAGE}?code=BBCA&day=${wibToday()}`
   await page.goto(`${DASHBOARD}${path}`)
   await expect(page).toHaveURL(signInUrl(path), { timeout: 15_000 })
+})
+
+test("a kept Market Live Waves link lands on Market Ocean with its code, day and event", async ({
+  page,
+}) => {
+  const day = wibToday()
+  const event = "BBRI-appeared-1"
+  await page.goto(
+    `${DASHBOARD}/market-live?code=BBRI&day=${day}&event=${event}`
+  )
+  await expect(page).toHaveURL(new RegExp(`${PAGE}\\?`))
+  const search = new URL(page.url()).searchParams
+  expect(search.get("code")).toBe("BBRI")
+  expect(search.get("day")).toBe(day)
+  expect(search.get("event")).toBe(event)
 })
