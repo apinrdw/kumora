@@ -662,6 +662,85 @@ describe("the broker summary", () => {
       })
   )
 
+  it.effect("sums only a marked day's rows, and footers that day alone", () =>
+    Effect.gen(function* () {
+      const rows = read(
+        WEEK,
+        ["2026-11-03"],
+        [
+          [0, "YP", "D", 50, 0, 1000, 7, 0],
+          [0, "PD", "D", 0, 50],
+          [2, "YP", "D", 0, 20, 2000, 0, 4],
+          [2, "CC", "F", 20, 0],
+        ]
+      )
+      const week = {
+        ...rows,
+        missingTrades: [3, 0, 1, 0, 0],
+        candles: {
+          day: [0, 2],
+          open: [1000, 1000],
+          high: [1000, 1000],
+          low: [1000, 1000],
+          close: [1000, 1000],
+          volume: [50, 20],
+          value: [5_000_000, 4_000_000],
+          trades: [30, 12],
+        },
+      }
+      const wednesday = yield* brokerSummary(week, LOTS, [2, 2])
+      expect(wednesday).toStrictEqual([
+        {
+          key: "CC.F",
+          broker: "CC",
+          investorType: "F",
+          buyLots: 20,
+          buyValue: 2_000_000,
+          avgBuy: 1000,
+          sellLots: 0,
+          sellValue: 0,
+          avgSell: undefined,
+          net: 20,
+          freq: 0,
+        },
+        {
+          key: "YP.D",
+          broker: "YP",
+          investorType: "D",
+          buyLots: 0,
+          buyValue: 0,
+          avgBuy: undefined,
+          sellLots: 20,
+          sellValue: 4_000_000,
+          avgSell: 2000,
+          net: -20,
+          freq: 4,
+        },
+      ])
+      expect(yield* summaryFooter(week, wednesday, [2, 2])).toStrictEqual({
+        brokers: 2,
+        lots: 20,
+        trades: 12,
+        missingTrades: 1,
+        gapDays: 0,
+      })
+      // The gap day traded nothing and skips itself.
+      expect(
+        yield* summaryFooter(
+          week,
+          yield* brokerSummary(week, LOTS, [1, 1]),
+          [1, 1]
+        )
+      ).toStrictEqual({
+        brokers: 0,
+        lots: 0,
+        trades: 0,
+        missingTrades: 0,
+        gapDays: 1,
+      })
+    })
+  )
+
   it.effect("has no average for a side the broker never traded", () =>
     Effect.gen(function* () {
       const [yp] = yield* brokerSummary(

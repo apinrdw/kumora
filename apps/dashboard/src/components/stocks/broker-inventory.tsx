@@ -9,7 +9,13 @@ import { IconPlus, IconX } from "@tabler/icons-react"
 import { type StockCode, WibDate } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect, Option, Schema } from "effect"
-import { type ReactNode, useEffect, useMemo, useState } from "react"
+import {
+  type ComponentProps,
+  type ReactNode,
+  useEffect,
+  useMemo,
+  useState,
+} from "react"
 
 import { KInput } from "@/components/k/input"
 import { ChartCredit } from "@/components/k/chart-credit"
@@ -29,6 +35,7 @@ import {
   avgLines,
   brokersToDate,
   brokerSummary,
+  daySummary,
   type Chip,
   type ChipGroup,
   type DaySpan,
@@ -94,6 +101,13 @@ type RangeChoice = RangePreset | "custom"
 interface DayOf {
   readonly read: BrokerInventoryRead
   readonly day: number
+}
+
+// The axis day the chart marks, hovered or pinned, and how to unpin it.
+interface MarkedDay {
+  readonly day: number
+  readonly pinned: boolean
+  readonly unpin: () => void
 }
 
 const RANGES: ReadonlyArray<{ value: RangeChoice; label: string }> = [
@@ -254,12 +268,13 @@ export function BrokerInventory({
           onSelection={onSelection}
           avgLines={shown}
           onFocus={setFocus}
-          summary={(collapse) => (
-            // Over the Range, never the drag selection.
-            <BrokerSummary
-              rows={view.summary}
-              footer={view.footer}
-              measure={lens.measure}
+          summary={(collapse, marked) => (
+            // Over the marked day, else the Range; never the drag selection.
+            <DockedSummary
+              read={read}
+              lens={lens}
+              view={view}
+              marked={marked}
               colors={view.colors}
               pressed={view.pressed}
               onToggle={toggle}
@@ -284,6 +299,66 @@ export function BrokerInventory({
         </ChartAndLegend>
       )}
     </section>
+  )
+}
+
+// The docked Broker summary: the marked day's rows and footer, else the
+// Range's. The plotted lines and a row click's chips stay the Range's.
+function DockedSummary({
+  read,
+  lens,
+  view,
+  marked,
+  ...props
+}: {
+  read: BrokerInventoryRead
+  lens: Lens
+  view: InventoryView
+  marked: MarkedDay | undefined
+} & Omit<
+  ComponentProps<typeof BrokerSummary>,
+  "rows" | "footer" | "measure" | "period"
+>) {
+  const day = marked?.day
+  const { summary, footer } = view
+  const figures = useMemo(
+    () =>
+      day === undefined
+        ? { rows: summary, footer }
+        : Effect.runSync(daySummary(read, lens, day)),
+    [read, lens, summary, footer, day]
+  )
+  const date = day === undefined ? undefined : read.days[day]
+  return (
+    <BrokerSummary
+      {...props}
+      rows={figures.rows}
+      footer={figures.footer}
+      measure={lens.measure}
+      period={
+        marked !== undefined &&
+        date !== undefined && (
+          <span className="flex items-baseline gap-2 text-[12px]">
+            <span className="font-semibold">
+              {Effect.runSync(dayLabel(date))}
+            </span>
+            {marked.pinned && (
+              <button
+                type="button"
+                onClick={marked.unpin}
+                aria-label="Show the Range in the Broker summary"
+                className={cn(
+                  "hover:bg-elevated rounded-sm px-1 text-muted-foreground underline underline-offset-2 hover:text-foreground",
+                  kFocus
+                )}
+              >
+                Range
+              </button>
+            )}
+          </span>
+        )
+      }
+    />
   )
 }
 
@@ -475,8 +550,8 @@ function ChartAndLegend({
   // The Avg lines shown, and the line a legend row or tag has the pointer.
   avgLines: ReadonlyArray<ShownAvgLine>
   onFocus: (key: LineKey | undefined) => void
-  // The Broker summary, given its dock's collapse button.
-  summary: (collapse: ReactNode) => ReactNode
+  // The Broker summary, given its dock's collapse button and the marked day.
+  summary: (collapse: ReactNode, marked: MarkedDay | undefined) => ReactNode
   // The Net buyers and Net sellers tables.
   netTables: ReactNode
   // The filter strip.
@@ -542,7 +617,18 @@ function ChartAndLegend({
               }
             />
           }
-          summary={summary}
+          summary={(collapse) =>
+            summary(
+              collapse,
+              marked === undefined
+                ? undefined
+                : {
+                    day: marked,
+                    pinned: pinned !== undefined,
+                    unpin: () => setPin(undefined),
+                  }
+            )
+          }
         />
         <div className="flex flex-wrap gap-x-6 gap-y-1 text-[12px]">
           <Legend

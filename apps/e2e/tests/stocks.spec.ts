@@ -2968,6 +2968,61 @@ test.describe.serial("the Broker inventory tab", () => {
     await expect(page).toHaveURL(url)
   })
 
+  test("the docked Broker summary reads the hovered day, keeps a pinned one, and its Range button unpins it", async ({
+    page,
+  }) => {
+    // Wide enough for the Broker summary to be docked open.
+    await page.setViewportSize({ width: 1440, height: 900 })
+    const days = tradingDaysBeforeToday(80)
+    const day = days[60] ?? ""
+    const label = new Intl.DateTimeFormat("en-US", {
+      weekday: "short",
+      month: "short",
+      day: "numeric",
+      timeZone: "UTC",
+    }).format(new Date(`${day}T00:00:00Z`))
+    await page.goto(`${DASHBOARD}/stocks/BBCA?range=1Y`)
+    const region = brokerInventory(page).getByRole("region", {
+      name: "Broker summary",
+    })
+    const range = region.getByRole("button", {
+      name: "Show the Range in the Broker summary",
+    })
+    // The Range: YP's 79 built days, and the gap day skipped.
+    await expect(summaryRow(page, "YP")).toContainText("+7,900")
+    await expect(region).toContainText("1 gap day skipped")
+    await expect(region).not.toContainText(label)
+    let at = { x: 0, y: 0 }
+    await expect(async () => {
+      at = {
+        x: await dayX(page, days, day),
+        y: hoverY(await chartArea(page)),
+      }
+      await page.mouse.move(at.x, at.y)
+      await expect(region).toContainText(label, { timeout: 1000 })
+    }).toPass()
+    // That day alone: YP's 100 lots, and no gap.
+    await expect(summaryRow(page, "YP")).toContainText("+100")
+    await expect(region).toContainText("0 gap days skipped")
+    await expect(range).toBeHidden()
+    // Off the plot, it reads the Range again.
+    await page.mouse.move(1, 1)
+    await expect(region).not.toContainText(label)
+    await expect(summaryRow(page, "YP")).toContainText("+7,900")
+    // A pinned day stays while the pointer goes to the summary itself.
+    await page.mouse.move(at.x, at.y)
+    await expect(region).toContainText(label)
+    await page.mouse.click(at.x, at.y)
+    await expect(copyLine(page, /day:/)).toHaveText(/^Pinned day:/)
+    await summaryRow(page, "YP").hover()
+    await expect(region).toContainText(label)
+    await expect(summaryRow(page, "YP")).toContainText("+100")
+    await range.click()
+    await expect(region).not.toContainText(label)
+    await expect(summaryRow(page, "YP")).toContainText("+7,900")
+    await expect(copyLine(page, /^Pinned day:/)).toHaveCount(0)
+  })
+
   test("a drag selects days, a reload keeps them, and a date opens Market Ocean with Back restoring them", async ({
     page,
   }) => {

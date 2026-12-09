@@ -310,7 +310,7 @@ One broker code's running sum of net lots or value (bought minus sold) for one i
 _Avoid_: Position, holdings (those are what KSEI reports), net flow
 
 **Broker summary**:
-Each broker code's lots and value bought and sold for each investor type in one stock code over a range of days, its net, its average buy and sell price weighted by lots, and its Freq, from the same trades broker inventory counts. A broker code that traded for both investor types has a row for each; no figure adds the two. It docks on the Broker inventory chart's right edge: open beside the plot from 1100px of the tab's width, collapsed below that to a tab that opens it.
+Each broker code's lots and value bought and sold for each investor type in one stock code over a range of days, its net, its average buy and sell price weighted by lots, and its Freq, from the same trades broker inventory counts. A broker code that traded for both investor types has a row for each; no figure adds the two. It docks on the Broker inventory chart's right edge: open beside the plot from 1100px of the tab's width, collapsed below that to a tab that opens it. Docked, it reads the day the chart marks, hovered or pinned, while there is one, and the range otherwise; the plotted lines and the Net buyers and Net sellers stay the range's.
 _Avoid_: Broker ranking, done summary
 
 **Net buyers**, **Net sellers**:
