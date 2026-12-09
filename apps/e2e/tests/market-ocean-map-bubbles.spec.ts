@@ -1,4 +1,8 @@
-import type { Locator, Page } from "@playwright/test"
+// Market Ocean's market map, bubble by bubble (spec apinrdw/kumora#908, "Map
+// bubbles"): the filters and their URL, hovering, dragging, search, the
+// keyboard, the snapshot, reduced motion and the phone's Filters drawer. A
+// click on a bubble selects its code in place.
+import type { Page } from "@playwright/test"
 
 import { DASHBOARD, MEMBER } from "../support/accounts"
 import { marketNow, wibTime } from "../support/clock"
@@ -9,59 +13,34 @@ import {
   freshTradeNumbers,
   openIngest,
 } from "../support/ingest"
+import { bubbleOf, mapOf, settledAt, tipOf } from "../support/market-map"
 import { expect, test } from "../support/test"
 
-const PAGE = "/market-bubbles"
+const PAGE = "/market-ocean"
 
 test.use({ storageState: MEMBER.storageState })
 
-// The map, and what it paints on.
-const mapOf = (page: Page) =>
-  page.getByRole("group", { name: /^Market Ocean Bubbles:/ })
+// From 2560 px the map has an area of its own, beside nothing it shares a
+// tab with.
+const WIDE = { width: 2560, height: 1440 }
+
+// The page on BBCA with `search` beside it, so no remembered code joins the
+// URL.
+const pageAt = (search = "") =>
+  `${DASHBOARD}${PAGE}?code=BBCA${search === "" ? "" : `&${search}`}`
+
+// The page's search params, whatever order the router writes them in.
+const searchOf = (page: Page) =>
+  Object.fromEntries(new URL(page.url()).searchParams)
+
+// The map's pane: its filters, its freshness pill and the map.
+const paneOf = (page: Page) => page.getByRole("region", { name: "Market map" })
+
+// The socket's snapshot came: what follows reaches the map as deltas.
+const mapLive = (page: Page) =>
+  expect(paneOf(page)).toHaveAttribute("data-flow", "live")
+
 const canvasOf = (page: Page) => mapOf(page).locator("canvas")
-
-const bubbleOf = (page: Page, code: string) =>
-  mapOf(page).getByRole("link", { name: new RegExp(`^${code} `) })
-
-const tipOf = (page: Page, code: string) =>
-  page.getByRole("tooltip", { name: `${code} figures` })
-
-// The viewport point of a link's or a label button's centre, once the layout
-// has about stopped moving it: two recomputes running placed it within 8 px. A
-// node keeps the place its last recompute gave it, so reading that twice on a
-// timer agrees on a bubble already on its way.
-const settledAt = (node: Locator) =>
-  node.evaluate(
-    (el) =>
-      new Promise<{ x: number; y: number }>((resolve, reject) => {
-        let last: { x: number; y: number; at: number } | undefined
-        const observer = new MutationObserver(() => {
-          const box = el.getBoundingClientRect()
-          const now = {
-            x: box.x + box.width / 2,
-            y: box.y + box.height / 2,
-            at: performance.now(),
-          }
-          // A changed view or size recomputes at once, with no time to move.
-          if (last !== undefined && now.at - last.at < 500) return
-          const moved =
-            last && box.width > 0
-              ? Math.hypot(now.x - last.x, now.y - last.y)
-              : Infinity
-          last = now
-          if (moved > 8) return
-          observer.disconnect()
-          resolve({ x: now.x, y: now.y })
-        })
-        // What a recompute writes to place a node, the same place or not.
-        observer.observe(el, {
-          attributes: true,
-          attributeFilter: ["points", "style"],
-          subtree: true,
-        })
-        setTimeout(() => reject(new Error("The node never settled.")), 15_000)
-      })
-  )
 
 // Lets the test stop the market on its page: the specs share one day, and
 // another test's codes joining the whole market would move the test's own from
@@ -119,23 +98,22 @@ const sectorLabels = (page: Page) =>
     )
 
 const windowOption = (page: Page, name: string) =>
-  page
+  paneOf(page)
     .getByRole("radiogroup", { name: "Window" })
     .getByRole("radio", { name, exact: true })
 
-test("the map draws the market's trades, keeps its view in the URL, and a click opens Market Live Waves", async ({
+const topOption = (page: Page, name: string) =>
+  paneOf(page)
+    .getByRole("radiogroup", { name: "Codes shown" })
+    .getByRole("radio", { name })
+
+test("the map draws the market's trades, keeps its view in the URL, and a click selects its code in place", async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 1600, height: 1000 })
+  await page.setViewportSize(WIDE)
   const stopMarket = await stoppableMarket(page)
-  await page.goto(`${DASHBOARD}/account`)
-  await page
-    .getByRole("navigation", { name: "Main navigation" })
-    .getByRole("link", { name: "Market Ocean Bubbles" })
-    .click()
-  await expect(page).toHaveURL(`${DASHBOARD}${PAGE}`)
-  // The socket's snapshot came: what follows reaches the page as deltas.
-  await expect(page.locator('[data-flow="live"]')).toHaveCount(1)
+  await page.goto(pageAt())
+  await mapLive(page)
 
   // A code of its own, far larger than any other test's, so it leads the
   // map: today's object keeps every spec's trades.
@@ -168,46 +146,44 @@ test("the map draws the market's trades, keeps its view in the URL, and a click 
   // Each window keeps it, and lands in the URL; the default leaves it.
   for (const window of ["1m", "30s", "D"]) {
     await windowOption(page, window).click()
-    await expect(page).toHaveURL(new RegExp(`[?&]window=${window}(&|$)`))
+    await expect.poll(() => searchOf(page)).toEqual({ code: "BBCA", window })
     await expect.poll(() => largest(page)).toBe(code)
   }
-  await page
-    .getByRole("radiogroup", { name: "Codes shown" })
-    .getByRole("radio", { name: "Top 50" })
-    .click()
-  await expect(page).toHaveURL(/[?&]top=50(&|$)/)
+  await topOption(page, "Top 50").click()
+  await expect
+    .poll(() => searchOf(page))
+    .toEqual({ code: "BBCA", window: "D", top: "50" })
   await windowOption(page, "5m").click()
-  await expect(page).toHaveURL(`${DASHBOARD}${PAGE}?top=50`)
+  await expect.poll(() => searchOf(page)).toEqual({ code: "BBCA", top: "50" })
 
   // The keyboard picks too: one tab stop in, the arrows move and pick.
   await expect(windowOption(page, "5m")).toBeChecked()
-  await page.getByRole("combobox", { name: "Colour" }).focus()
+  await paneOf(page).getByRole("combobox", { name: "Colour" }).focus()
   await page.keyboard.press("Tab")
   await expect(windowOption(page, "5m")).toBeFocused()
   await page.keyboard.press("ArrowRight")
   await expect(windowOption(page, "15m")).toBeFocused()
   await expect(windowOption(page, "15m")).toBeChecked()
-  await expect(page).toHaveURL(/[?&]window=15m(&|$)/)
+  await expect
+    .poll(() => searchOf(page))
+    .toEqual({ code: "BBCA", window: "15m", top: "50" })
   await page.keyboard.press("ArrowLeft")
-  await expect(page).toHaveURL(`${DASHBOARD}${PAGE}?top=50`)
+  await expect.poll(() => searchOf(page)).toEqual({ code: "BBCA", top: "50" })
   await expect(windowOption(page, "5m")).toBeChecked()
   await page.keyboard.press("Tab")
-  await expect(
-    page
-      .getByRole("radiogroup", { name: "Codes shown" })
-      .getByRole("radio", { name: "Top 50" })
-  ).toBeFocused()
+  await expect(topOption(page, "Top 50")).toBeFocused()
 
   // Hovering shows its figures: Rp2.00 T of value, half of it bought over the
   // sold, so a delta of +50.00%.
   stopMarket()
-  const centre = await settledAt(bubbleOf(page, code))
+  const bubble = bubbleOf(page, code)
+  const centre = await settledAt(bubble)
   await page.mouse.move(centre.x, centre.y)
   const tip = tipOf(page, code)
   await expect(tip).toContainText("Rp2.00 T")
   await expect(tip).toContainText("+50.00%")
 
-  // Ctrl and the middle button open it in a new tab.
+  // Ctrl and the middle button open Market Ocean on it in a new tab.
   for (const press of [
     async () => {
       await page.keyboard.down("Control")
@@ -219,18 +195,21 @@ test("the map draws the market's trades, keeps its view in the URL, and a click 
     const opened = page.context().waitForEvent("page")
     await press()
     const tab = await opened
-    await expect(tab).toHaveURL(`${DASHBOARD}/market-live?code=${code}`)
+    await expect(tab).toHaveURL(`${DASHBOARD}${PAGE}?code=${code}`)
     await tab.close()
   }
+  await expect.poll(() => searchOf(page)).toEqual({ code: "BBCA", top: "50" })
 
+  // A plain click selects it in place, the map's view kept.
   await page.mouse.click(centre.x, centre.y)
-  await expect(page).toHaveURL(`${DASHBOARD}/market-live?code=${code}`)
+  await expect.poll(() => searchOf(page)).toEqual({ code, top: "50" })
+  await expect(bubble).toHaveAttribute("aria-current", "true")
 })
 
 test("the page loads to a live map with no console errors", async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 1600, height: 1000 })
+  await page.setViewportSize(WIDE)
   const errors: string[] = []
   page.on("console", (message) => {
     // A 404 is an answer, not a page error: today's code list before a relay
@@ -239,8 +218,8 @@ test("the page loads to a live map with no console errors", async ({
     if (message.type() === "error") errors.push(message.text())
   })
   page.on("pageerror", (error) => errors.push(error.message))
-  await page.goto(`${DASHBOARD}${PAGE}`)
-  await expect(page.locator('[data-flow="live"]')).toHaveCount(1)
+  await page.goto(pageAt())
+  await mapLive(page)
   // The map's first recomputes are out.
   await page.waitForTimeout(2_000)
   expect(errors).toEqual([])
@@ -249,27 +228,15 @@ test("the page loads to a live map with no console errors", async ({
 test("a link's Top N leaves the URL when it is the device's default, and stays when not", async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 1600, height: 1000 })
-  const top = (n: string) =>
-    page
-      .getByRole("radiogroup", { name: "Codes shown" })
-      .getByRole("radio", { name: n })
-  await page.goto(`${DASHBOARD}${PAGE}?top=100&window=1m`)
-  await expect(page).toHaveURL(`${DASHBOARD}${PAGE}?window=1m`)
-  await expect(top("Top 100")).toBeChecked()
-  await page.goto(`${DASHBOARD}${PAGE}?top=50`)
-  await expect(top("Top 50")).toBeChecked()
-  await expect(page).toHaveURL(`${DASHBOARD}${PAGE}?top=50`)
-})
-
-test("a phone's nav leads to Market Ocean Bubbles", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 })
-  await page.goto(`${DASHBOARD}/market-live`)
-  await page
-    .getByRole("navigation", { name: "Main navigation" })
-    .getByRole("link", { name: "Bubbles" })
-    .click()
-  await expect(page).toHaveURL(`${DASHBOARD}${PAGE}`)
+  await page.setViewportSize(WIDE)
+  await page.goto(pageAt("top=100&window=1m"))
+  await expect
+    .poll(() => searchOf(page))
+    .toEqual({ code: "BBCA", window: "1m" })
+  await expect(topOption(page, "Top 100")).toBeChecked()
+  await page.goto(pageAt("top=50"))
+  await expect(topOption(page, "Top 50")).toBeChecked()
+  await expect.poll(() => searchOf(page)).toEqual({ code: "BBCA", top: "50" })
 })
 
 test("a large bubble draws its logo from the dashboard's own origin, and the map still exports", async ({
@@ -284,9 +251,9 @@ test("a large bubble draws its logo from the dashboard's own origin, and the map
     requested.push(new URL(route.request().url()).pathname)
     return route.fulfill({ contentType: "image/png", body: LOGO })
   })
-  await page.setViewportSize({ width: 1600, height: 1000 })
-  await page.goto(`${DASHBOARD}${PAGE}`)
-  await expect(page.locator('[data-flow="live"]')).toHaveCount(1)
+  await page.setViewportSize(WIDE)
+  await page.goto(pageAt())
+  await mapLive(page)
 
   const code = freshCode("BL")
   const served = page.waitForResponse((response) =>
@@ -323,15 +290,15 @@ test("a large bubble draws its logo from the dashboard's own origin, and the map
 test("search rings a code without moving the map, a drag lets it go home, and the snapshot saves the map with its caption", async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 1600, height: 1000 })
+  await page.setViewportSize(WIDE)
   // A sector no other test seeds, shown alone: the specs share one day, and
   // another test's codes joining the map would move this one's bubble from
   // under the pointer. Seeded before the page reads the sector map.
   const code = freshCode("BS")
   seedStockSectors({ [code]: "Healthcare" })
-  const shownPage = `${DASHBOARD}${PAGE}?sector=Healthcare`
-  await page.goto(shownPage)
-  await expect(page.locator('[data-flow="live"]')).toHaveCount(1)
+  await page.goto(pageAt("sector=Healthcare"))
+  await mapLive(page)
+  const shown = { code: "BBCA", sector: "Healthcare" }
 
   // Big enough to hover and drag, yet smaller than the first test's code,
   // which leads the map: this test finds its code by search, not by size.
@@ -347,20 +314,21 @@ test("search rings a code without moving the map, a drag lets it go home, and th
   ])
   relay.close()
 
-  // The header strip counts the day so far.
+  // The strip counts the day so far.
   const strip = page.getByRole("group", { name: "Market figures" })
   await expect(strip.getByLabel("Value")).toContainText("Rp")
-  await expect(strip.getByLabel("Market clock")).toContainText("WIB")
 
   const canvas = canvasOf(page)
   const bubble = bubbleOf(page, code)
   await expect(canvas).toHaveAttribute("data-matches", "0")
   await settledAt(bubble)
-  const shown = await mapOf(page).getByRole("link").count()
-  await page.getByRole("searchbox", { name: "Find a stock code" }).fill(code)
+  const count = await mapOf(page).getByRole("link").count()
+  await paneOf(page)
+    .getByRole("searchbox", { name: "Find a stock code" })
+    .fill(code)
   await expect(canvas).toHaveAttribute("data-matches", "1")
   // Search only highlights: every bubble stays on the map.
-  expect(await mapOf(page).getByRole("link").count()).toBe(shown)
+  expect(await mapOf(page).getByRole("link").count()).toBe(count)
   const found = await settledAt(bubble)
 
   // Hovering shows its figures; its bubble grows without moving away from
@@ -371,10 +339,15 @@ test("search rings a code without moving the map, a drag lets it go home, and th
   await page.waitForTimeout(1000)
   await expect(tip).toBeVisible()
 
-  // A drag holds it under the pointer, opens nothing, and on release it eases
-  // back toward the cluster.
+  // A drag holds it under the pointer, selects nothing, and on release it
+  // eases back toward the cluster. Toward the map's middle, so it stays on
+  // the map.
+  const map = (await canvas.boundingBox())!
+  const to = {
+    x: found.x + (found.x < map.x + map.width / 2 ? 120 : -120),
+    y: found.y + (found.y < map.y + map.height / 2 ? 60 : -60),
+  }
   await page.mouse.down()
-  const to = { x: found.x - 240, y: found.y + 60 }
   await page.mouse.move(to.x, to.y, { steps: 12 })
   await expect
     .poll(async () => {
@@ -398,14 +371,14 @@ test("search rings a code without moving the map, a drag lets it go home, and th
   const again = await settledAt(bubble)
   expect(Math.hypot(again.x - to.x, again.y - to.y)).toBeGreaterThan(60)
   await page.mouse.up()
-  await expect(page).toHaveURL(shownPage)
+  expect(searchOf(page)).toEqual(shown)
 
   // The snapshot: the canvas at its pixel ratio, with the caption strip
   // under it, named for the time in WIB.
   const ratio = await page.evaluate(() => Math.min(2, window.devicePixelRatio))
   const box = (await canvas.boundingBox())!
   const saved = page.waitForEvent("download")
-  await page.getByRole("button", { name: "Snapshot" }).click()
+  await paneOf(page).getByRole("button", { name: "Snapshot" }).click()
   const download = await saved
   expect(download.suggestedFilename()).toMatch(
     /^market-bubbles-\d{8}-\d{6}\.png$/
@@ -417,21 +390,24 @@ test("search rings a code without moving the map, a drag lets it go home, and th
   expect(png.subarray(1, 4).toString()).toBe("PNG")
   const size = pngSize(png)
   expect(size.width).toBe(Math.round(box.width * ratio))
-  expect(size.height).toBe(
-    Math.round(box.height * ratio) + Math.round(34 * ratio)
+  // The caption strip: 8 px above and below its lines of 18 px, as many as
+  // the pane's width wraps it to.
+  const caption = (size.height - Math.round(box.height * ratio)) / ratio
+  expect([1, 2, 3, 4].map((lines) => 16 + 18 * lines)).toContain(
+    Math.round(caption)
   )
 })
 
 test("a sector label's click shows that sector alone, and the Sector filter brings the rest back", async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 1600, height: 1000 })
+  await page.setViewportSize(WIDE)
   // Before the page loads: it reads the sector map once a visit.
   const code = freshCode("BS")
   seedStockSectors({ [code]: "Energy" })
   const stopMarket = await stoppableMarket(page)
-  await page.goto(`${DASHBOARD}${PAGE}`)
-  await expect(page.locator('[data-flow="live"]')).toHaveCount(1)
+  await page.goto(pageAt())
+  await mapLive(page)
 
   // An Energy code, under the other test's Rp2.00 T so it never takes that
   // test's lead, and an Unclassified one.
@@ -463,40 +439,43 @@ test("a sector label's click shows that sector alone, and the Sector filter brin
   await expect(bubbleOf(page, other)).toHaveCount(1)
 
   stopMarket()
+  const sector = paneOf(page).getByRole("combobox", { name: "Sector" })
   const label = await settledAt(sectorLabel(page, "Energy"))
   await page.mouse.click(label.x, label.y)
-  await expect(page).toHaveURL(`${DASHBOARD}${PAGE}?sector=Energy`)
+  await expect
+    .poll(() => searchOf(page))
+    .toEqual({ code: "BBCA", sector: "Energy" })
   await expect.poll(() => sectorLabels(page)).toEqual(["Energy"])
   await expect.poll(() => largest(page)).toBe(code)
-  await expect(page.getByRole("combobox", { name: "Sector" })).toContainText(
-    "Energy"
-  )
+  await expect(sector).toContainText("Energy")
 
   // Unclassified is a sector like any other.
-  await page.getByRole("combobox", { name: "Sector" }).click()
+  await sector.click()
   await page.getByRole("option", { name: "Unclassified" }).click()
-  await expect(page).toHaveURL(`${DASHBOARD}${PAGE}?sector=Unclassified`)
+  await expect
+    .poll(() => searchOf(page))
+    .toEqual({ code: "BBCA", sector: "Unclassified" })
   await expect.poll(() => sectorLabels(page)).toEqual(["Unclassified"])
   await expect(bubbleOf(page, code)).toHaveCount(0)
 
-  await page.getByRole("combobox", { name: "Sector" }).click()
+  await sector.click()
   await page.getByRole("option", { name: "All sectors" }).click()
-  await expect(page).toHaveURL(`${DASHBOARD}${PAGE}`)
+  await expect.poll(() => searchOf(page)).toEqual({ code: "BBCA" })
   await expect.poll(() => sectorLabels(page)).toContain("Energy")
   await expect.poll(() => sectorLabels(page)).toContain("Unclassified")
 })
 
-test("the keyboard reaches each bubble and sector label, shows its figures and opens it", async ({
+test("the keyboard reaches each bubble and sector label, shows its figures and selects it", async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 1600, height: 1000 })
+  await page.setViewportSize(WIDE)
   // A sector no other test seeds, shown alone.
   const large = freshCode("BK")
   const small = freshCode("BK")
   seedStockSectors({ [large]: "Technology", [small]: "Technology" })
-  const shownPage = `${DASHBOARD}${PAGE}?sector=Technology`
-  await page.goto(`${DASHBOARD}${PAGE}`)
-  await expect(page.locator('[data-flow="live"]')).toHaveCount(1)
+  const shown = { code: "BBCA", sector: "Technology" }
+  await page.goto(pageAt())
+  await mapLive(page)
   const relay = await openIngest()
   const base = freshTradeNumbers()
   const time = wibTime(marketNow())
@@ -518,7 +497,7 @@ test("the keyboard reaches each bubble and sector label, shows its figures and o
   await expect(label).toBeVisible()
   await label.focus()
   await page.keyboard.press("Enter")
-  await expect(page).toHaveURL(shownPage)
+  await expect.poll(() => searchOf(page)).toEqual(shown)
   await expect.poll(() => sectorLabels(page)).toEqual(["Technology"])
   await expect(label).toBeFocused()
   await settledAt(bubbleOf(page, large))
@@ -527,7 +506,7 @@ test("the keyboard reaches each bubble and sector label, shows its figures and o
   // One tab stop, between Snapshot and what follows the map: the node last
   // focused.
   await page.keyboard.press("Home")
-  await page.getByRole("button", { name: "Snapshot" }).focus()
+  await paneOf(page).getByRole("button", { name: "Snapshot" }).focus()
   await page.keyboard.press("Tab")
   await expect(bubbleOf(page, large)).toBeFocused()
   await expect(tipOf(page, large)).toBeVisible()
@@ -553,14 +532,17 @@ test("the keyboard reaches each bubble and sector label, shows its figures and o
   for (let press = 0; press < 3; press++) await page.keyboard.press("ArrowUp")
   await expect(label).toBeFocused()
   await page.keyboard.press("Enter")
-  await expect(page).toHaveURL(shownPage)
+  expect(searchOf(page)).toEqual(shown)
   await page.keyboard.press("ArrowDown")
   await expect(label).not.toBeFocused()
 
   await page.keyboard.press("Home")
   await expect(bubbleOf(page, large)).toBeFocused()
   await page.keyboard.press("Enter")
-  await expect(page).toHaveURL(`${DASHBOARD}/market-live?code=${large}`)
+  await expect
+    .poll(() => searchOf(page))
+    .toEqual({ code: large, sector: "Technology" })
+  await expect(bubbleOf(page, large)).toHaveAttribute("aria-current", "true")
 })
 
 // How many different pictures the canvas shows while `act` runs and for a
@@ -594,15 +576,15 @@ test("under reduced motion the map is still, a drag jumps home, and the setting 
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: "reduce" })
-  await page.setViewportSize({ width: 1600, height: 1000 })
+  await page.setViewportSize(WIDE)
   // A sector no other test seeds, shown alone, over the whole day: no trade
   // leaves it while the test runs. Small trades, so their bubbles barely move
   // the other tests' whole market.
   const large = freshCode("BR")
   const small = freshCode("BR")
   seedStockSectors({ [large]: "Financials", [small]: "Financials" })
-  await page.goto(`${DASHBOARD}${PAGE}?sector=Financials&window=D`)
-  await expect(page.locator('[data-flow="live"]')).toHaveCount(1)
+  await page.goto(pageAt("sector=Financials&window=D"))
+  await mapLive(page)
   const relay = await openIngest()
   const base = freshTradeNumbers()
   const time = wibTime(marketNow())
@@ -636,7 +618,12 @@ test("under reduced motion the map is still, a drag jumps home, and the setting 
     return Math.hypot(now.x - from.x, now.y - from.y)
   }
   const other = await bubbleOf(page, small).boundingBox()
-  const to = { x: at.x - 240, y: at.y + 60 }
+  // Toward the map's middle, so it stays on the map.
+  const map = (await canvasOf(page).boundingBox())!
+  const to = {
+    x: at.x + (at.x < map.x + map.width / 2 ? 120 : -120),
+    y: at.y + (at.y < map.y + map.height / 2 ? 60 : -60),
+  }
   for (const release of [
     () => page.mouse.up(),
     () => page.keyboard.press("Escape"),
@@ -664,9 +651,8 @@ async function showTwo(page: Page, sector: string) {
   const small = freshCode("BF")
   const large = freshCode("BF")
   seedStockSectors({ [small]: sector, [large]: sector })
-  const shownPage = `${DASHBOARD}${PAGE}?sector=${sector}`
-  await page.goto(shownPage)
-  await expect(page.locator('[data-flow="live"]')).toHaveCount(1)
+  await page.goto(pageAt(`sector=${sector}`))
+  await mapLive(page)
   const relay = await openIngest()
   const base = freshTradeNumbers()
   const time = wibTime(marketNow())
@@ -684,16 +670,18 @@ async function showTwo(page: Page, sector: string) {
   relay.close()
   await expect(bubbleOf(page, small)).toHaveCount(1)
   await expect(bubbleOf(page, large)).toHaveCount(1)
-  return { small, large, shownPage }
+  return { small, large, shown: { code: "BBCA", sector } }
 }
 
 test("Enter in Find a code focuses the largest match, and Escape clears the search", async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 1600, height: 1000 })
-  const { large, shownPage } = await showTwo(page, "Infrastructures")
+  await page.setViewportSize(WIDE)
+  const { large, shown } = await showTwo(page, "Infrastructures")
   const canvas = canvasOf(page)
-  const field = page.getByRole("searchbox", { name: "Find a stock code" })
+  const field = paneOf(page).getByRole("searchbox", {
+    name: "Find a stock code",
+  })
 
   // Nothing matches: the focus stays.
   await field.fill("QQQQQ")
@@ -725,19 +713,23 @@ test("Enter in Find a code focuses the largest match, and Escape clears the sear
   await field.fill(large)
   await field.press("Enter")
   await expect(bubbleOf(page, large)).toBeFocused()
-  await expect(page).toHaveURL(shownPage)
+  expect(searchOf(page)).toEqual(shown)
   await page.keyboard.press("Enter")
-  await expect(page).toHaveURL(`${DASHBOARD}/market-live?code=${large}`)
+  await expect.poll(() => searchOf(page)).toEqual({ ...shown, code: large })
 })
 
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true })
 
+  // The map's pane, the narrow bar's first, scrolled into view under the
+  // charts.
+  const mapInView = (page: Page) => paneOf(page).scrollIntoViewIfNeeded()
+
   test("a link's Top 50 leaves the URL, and its Top 100 stays", async ({
     page,
   }) => {
     const checked = async (n: string) => {
-      await page.getByRole("button", { name: "Filters" }).tap()
+      await paneOf(page).getByRole("button", { name: "Filters" }).tap()
       const drawer = page.getByRole("dialog", { name: "Filters" })
       await expect(
         drawer
@@ -747,23 +739,24 @@ test.describe("on a phone", () => {
       await drawer.getByRole("button", { name: "Close" }).tap()
       await expect(drawer).toHaveCount(0)
     }
-    const live = page.locator('[data-flow="live"]')
-    await page.goto(`${DASHBOARD}${PAGE}?top=50`)
-    await expect(live).toHaveCount(1)
-    await expect(page).toHaveURL(`${DASHBOARD}${PAGE}`)
+    await page.goto(pageAt("top=50"))
+    await mapLive(page)
+    await expect.poll(() => searchOf(page)).toEqual({ code: "BBCA" })
     await checked("Top 50")
-    await page.goto(`${DASHBOARD}${PAGE}?top=100`)
-    await expect(live).toHaveCount(1)
+    await page.goto(pageAt("top=100"))
+    await mapLive(page)
     await checked("Top 100")
-    await expect(page).toHaveURL(`${DASHBOARD}${PAGE}?top=100`)
+    await expect
+      .poll(() => searchOf(page))
+      .toEqual({ code: "BBCA", top: "100" })
   })
 
   test("the Filters drawer closes by dragging, Escape, outside press and Close", async ({
     page,
   }) => {
-    await page.goto(`${DASHBOARD}${PAGE}`)
-    await expect(page.locator('[data-flow="live"]')).toHaveCount(1)
-    const trigger = page.getByRole("button", { name: "Filters" })
+    await page.goto(pageAt())
+    await mapLive(page)
+    const trigger = paneOf(page).getByRole("button", { name: "Filters" })
     const drawer = page.getByRole("dialog", { name: "Filters" })
     const open = async () => {
       await trigger.click()
@@ -791,7 +784,7 @@ test.describe("on a phone", () => {
     await drawer.getByRole("combobox", { name: "Sector" }).click()
     await expect(page.getByRole("option", { name: "Energy" })).toBeVisible()
     await page.keyboard.press("Escape")
-    await expect(page.getByRole("option")).toHaveCount(0)
+    await expect(page.getByRole("option", { name: "Energy" })).toHaveCount(0)
     await expect(drawer).toBeVisible()
     await page.keyboard.press("Escape")
     await expect(drawer).toHaveCount(0)
@@ -809,14 +802,15 @@ test.describe("on a phone", () => {
   test("a finger's swipe down closes the Filters drawer, its choices kept", async ({
     page,
   }) => {
-    await page.goto(`${DASHBOARD}${PAGE}`)
-    await expect(page.locator('[data-flow="live"]')).toHaveCount(1)
-    await page.getByRole("button", { name: "Filters" }).tap()
+    await page.goto(pageAt())
+    await mapLive(page)
+    await paneOf(page).getByRole("button", { name: "Filters" }).tap()
     const drawer = page.getByRole("dialog", { name: "Filters" })
     await expect(drawer).toBeInViewport({ ratio: 1 })
     await drawer.getByRole("combobox", { name: "Sector" }).tap()
     await page.getByRole("option", { name: "Energy" }).tap()
-    await expect(page).toHaveURL(`${DASHBOARD}${PAGE}?sector=Energy`)
+    const chosen = { code: "BBCA", sector: "Energy" }
+    await expect.poll(() => searchOf(page)).toEqual(chosen)
     const { y } = (await drawer.boundingBox())!
     const touch = await page.context().newCDPSession(page)
     const at = (by: number) => ({ x: 195, y: Math.round(y + 20 + by) })
@@ -834,10 +828,10 @@ test.describe("on a phone", () => {
       touchPoints: [],
     })
     await expect(drawer).toHaveCount(0)
-    await expect(page).toHaveURL(`${DASHBOARD}${PAGE}?sector=Energy`)
+    expect(searchOf(page)).toEqual(chosen)
   })
 
-  test("the Filters drawer opens on Top 50, a tap shows a bubble's figures, a tap on another moves them, and a second tap opens Market Live Waves", async ({
+  test("the Filters drawer opens on Top 50, a tap shows a bubble's figures, a tap on another moves them, and a second tap selects its code", async ({
     page,
   }) => {
     // A sector no other test seeds, shown alone. The second is twice the
@@ -849,9 +843,9 @@ test.describe("on a phone", () => {
       [first]: "Basic Materials",
       [second]: "Basic Materials",
     })
-    const shownPage = `${DASHBOARD}${PAGE}?sector=Basic+Materials`
-    await page.goto(shownPage)
-    await expect(page.locator('[data-flow="live"]')).toHaveCount(1)
+    const shown = { code: "BBCA", sector: "Basic Materials" }
+    await page.goto(pageAt("sector=Basic+Materials"))
+    await mapLive(page)
 
     // Big enough to tap, under the first test's Rp2.00 T.
     const relay = await openIngest()
@@ -870,12 +864,15 @@ test.describe("on a phone", () => {
     )
     relay.close()
 
-    // Every control is in the drawer, and the phone's Top 50 stays out of the
-    // URL.
+    // Every control is in the drawer, so the map keeps the pane's width
+    // inside its card's padding, and the phone's Top 50 stays out of the URL.
     const canvas = canvasOf(page)
-    expect((await canvas.boundingBox())!.width).toBeGreaterThan(340)
+    const pane = (await paneOf(page).boundingBox())!
+    expect((await canvas.boundingBox())!.width).toBeGreaterThanOrEqual(
+      pane.width - 20
+    )
     const find = async (code: string) => {
-      await page.getByRole("button", { name: "Filters" }).tap()
+      await paneOf(page).getByRole("button", { name: "Filters" }).tap()
       const drawer = page.getByRole("dialog", { name: "Filters" })
       await expect(
         drawer
@@ -891,9 +888,10 @@ test.describe("on a phone", () => {
       await drawer.getByRole("button", { name: "Close" }).tap()
       await expect(drawer).toHaveCount(0)
       await expect(canvas).toHaveAttribute("data-matches", "1")
+      await mapInView(page)
       return settledAt(bubbleOf(page, code))
     }
-    expect(page.url()).toBe(shownPage)
+    expect(searchOf(page)).toEqual(shown)
 
     // Only the canvas takes the finger's drag; the page scrolls elsewhere.
     expect(
@@ -911,19 +909,20 @@ test.describe("on a phone", () => {
     await page.touchscreen.tap(next.x, next.y)
     await expect(tipOf(page, second)).toBeVisible()
     await expect(page.getByRole("tooltip")).toHaveCount(1)
-    await expect(page).toHaveURL(shownPage)
+    expect(searchOf(page)).toEqual(shown)
 
     await page.touchscreen.tap(next.x, next.y)
-    await expect(page).toHaveURL(`${DASHBOARD}/market-live?code=${second}`)
+    await expect.poll(() => searchOf(page)).toEqual({ ...shown, code: second })
+    await expect(bubbleOf(page, second)).toHaveAttribute("aria-current", "true")
   })
 
   test("each bubble of a crowd shows its figures whole", async ({ page }) => {
     // A sector no other test seeds, shown alone.
-    const sector = "Transportation & Logistic"
+    const sector = "Properties & Real Estate"
     const codes = Array.from({ length: 12 }, () => freshCode("BT"))
     seedStockSectors(Object.fromEntries(codes.map((code) => [code, sector])))
-    await page.goto(`${DASHBOARD}${PAGE}?sector=${encodeURIComponent(sector)}`)
-    await expect(page.locator('[data-flow="live"]')).toHaveCount(1)
+    await page.goto(pageAt(`sector=${encodeURIComponent(sector)}`))
+    await mapLive(page)
     const relay = await openIngest()
     const base = freshTradeNumbers()
     const time = wibTime(marketNow())
@@ -939,6 +938,7 @@ test.describe("on a phone", () => {
       )
     )
     relay.close()
+    await mapInView(page)
     await Promise.all(codes.map((code) => settledAt(bubbleOf(page, code))))
     for (const code of codes) {
       await bubbleOf(page, code).focus()
@@ -946,12 +946,12 @@ test.describe("on a phone", () => {
     }
   })
 
-  test("Enter in the drawer's Find a code closes it and focuses the largest match, and a tap opens Market Live Waves", async ({
+  test("Enter in the drawer's Find a code closes it and focuses the largest match, and a tap selects its code", async ({
     page,
   }) => {
-    const { large, shownPage } = await showTwo(page, "Industrials")
+    const { large, shown } = await showTwo(page, "Industrials")
     const canvas = canvasOf(page)
-    const trigger = page.getByRole("button", { name: "Filters" })
+    const trigger = paneOf(page).getByRole("button", { name: "Filters" })
     const drawer = page.getByRole("dialog", { name: "Filters" })
     const field = drawer.getByRole("searchbox", { name: "Find a stock code" })
     await trigger.tap()
@@ -979,11 +979,12 @@ test.describe("on a phone", () => {
     await expect(bubbleOf(page, large)).toBeFocused()
     await expect(tipOf(page, large)).toBeVisible()
     await expect(canvas).toHaveAttribute("data-matches", "2")
-    await expect(page).toHaveURL(shownPage)
+    expect(searchOf(page)).toEqual(shown)
 
+    await mapInView(page)
     const at = await settledAt(bubbleOf(page, large))
     await expect(bubbleOf(page, large)).toBeFocused()
     await page.touchscreen.tap(at.x, at.y)
-    await expect(page).toHaveURL(`${DASHBOARD}/market-live?code=${large}`)
+    await expect.poll(() => searchOf(page)).toEqual({ ...shown, code: large })
   })
 })
