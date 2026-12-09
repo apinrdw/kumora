@@ -35,7 +35,7 @@ import { expect, test } from "../support/test"
 
 // The relay-extension tests that need only a fake ingest server, never the
 // trading-day object; the one that relays to the real dashboard lives in
-// market-live-relay-extension.spec.ts.
+// market-ocean-relay-extension.spec.ts.
 
 // Waits until the Ajaib tab just opened is attached: the tab attaches on a
 // browser event, not on a tick, so this ticks the relay until a tick's code

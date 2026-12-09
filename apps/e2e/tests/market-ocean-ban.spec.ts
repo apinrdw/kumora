@@ -3,11 +3,12 @@ import { signInUrl, signUp } from "../support/flows"
 import { verificationLink } from "../support/mail"
 import { expect, newClientContext, test } from "../support/test"
 
-const PAGE = "/market-live"
+// A code in the URL, so the page keeps it as it is.
+const PAGE = "/market-ocean?code=BBCA"
 
 test.use({ storageState: ADMIN.storageState })
 
-test("a ban closes the member's open Market Live Waves page, which lands on sign-in", async ({
+test("a ban closes the member's open Market Ocean page, which lands on sign-in", async ({
   browser,
   page: admin,
 }) => {

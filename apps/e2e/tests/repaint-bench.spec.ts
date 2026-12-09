@@ -99,7 +99,7 @@ test("both charts repaint within 16 ms at p95 on VKTR's open at 4× CPU slowdown
 
   await page.addInitScript(timeRepaints)
   await page.setViewportSize(VIEWPORT)
-  await page.goto(`${DASHBOARD}/market-live?code=${code}`)
+  await page.goto(`${DASHBOARD}/market-ocean?code=${code}`)
   const footprint = page.getByRole("region", { name: "Footprint" })
   await expect(footprint).toContainText(
     `Footprint minutes: ${VKTR_OPEN.minutes}`,

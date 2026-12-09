@@ -4,7 +4,7 @@ import { DASHBOARD, MEMBER } from "../support/accounts"
 import { accountMenu, signIn, signInUrl, signUp } from "../support/flows"
 import { verificationLink } from "../support/mail"
 
-const PAGE = "/market-live?day=2026-11-06"
+const PAGE = "/market-ocean?code=BBCA&day=2026-11-06"
 
 test("an anonymous visit goes to sign-in, keeping the page asked for", async ({
   page,

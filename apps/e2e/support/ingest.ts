@@ -49,7 +49,7 @@ const RECORDED_CODE_LIST: string = JSON.parse(
 ).body
 
 /**
- * Today in WIB on the Test stage's Market Live Waves clock, `YYYY-MM-DD`: the
+ * Today in WIB on the Test stage's market clock, `YYYY-MM-DD`: the
  * trading-day object the page reads.
  */
 export const wibToday = () => wibDate(marketNow())

@@ -1,4 +1,5 @@
-// Market Live Waves' All codes tab (apinrdw/kumora#703): the standout sweeps of
+// Market Ocean's All codes pane, Market Live Waves' All codes tab until Dec
+// 2026 (apinrdw/kumora#703): the standout sweeps of
 // every stock code, decided live by today's trading-day object, at or under
 // the level the picker keeps for the browser, and refilled from the
 // object's backlog on open and reconnect (apinrdw/kumora#704).
@@ -14,7 +15,7 @@ import {
 } from "../support/ingest"
 import { expect, test } from "../support/test"
 
-const PAGE = "/market-live"
+const PAGE = "/market-ocean"
 
 test.use({
   storageState: MEMBER.storageState,
@@ -72,7 +73,7 @@ const rowsOf = (page: Page, code: string) =>
     .getByRole("region", { name: "All codes" })
     .locator(`button[data-code="${code}"]`)
 
-test("the All codes tab fills live with a code's standout sweeps at the picked level, the 1% ones the sweeps that alert, and its picker survives a reload", async ({
+test("the All codes pane fills live with a code's standout sweeps at the picked level, the 1% ones the sweeps that alert, and its picker survives a reload", async ({
   page,
 }) => {
   const relay = await openIngest()
@@ -89,21 +90,17 @@ test("the All codes tab fills live with a code's standout sweeps at the picked l
       lot: 1,
     }),
   ])
-  await page.goto(`${DASHBOARD}${PAGE}?code=${other}&panel=tape`)
+  await page.goto(`${DASHBOARD}${PAGE}?code=${other}&pane=tape`)
   // The page is live once the other code's trade is on its tape.
   await expect(
     page
       .getByRole("region", { name: "Running trades" })
       .locator(`tr[data-trade-number="${base + 5_000}"]`)
   ).toBeVisible()
-  const tabs = page.getByRole("tablist", { name: "Trades" })
-  await expect(tabs.getByRole("tab")).toHaveText([
-    `Buy/Sell sweeps · ${other}`,
-    "All codes",
-    "Running trades",
-  ])
+  // The right column's tabs at this width.
+  const tabs = page.getByRole("tablist", { name: "Market panes" })
   await tabs.getByRole("tab", { name: "All codes" }).click()
-  await expect(page).toHaveURL(/[?&]panel=allCodes(&|$)/)
+  await expect(page).toHaveURL(/[?&]pane=allCodes(&|$)/)
   const list = page.getByRole("region", { name: "All codes" })
   await expect(list).toBeVisible()
   const picker = list.getByRole("radiogroup", { name: "Standout level" })
@@ -136,16 +133,16 @@ test("the All codes tab fills live with a code's standout sweeps at the picked l
   for (const seq of [seqOf[97], seqOf[95]])
     await expect(tapeRow(seq)).not.toHaveAttribute("data-sweep-alert")
 
-  // Clicking a row selects its code, and the All codes tab stays open.
+  // Clicking a row selects its code, and the All codes pane stays open.
   await tabs.getByRole("tab", { name: "All codes" }).click()
   await rows.first().click()
   await expect(page).toHaveURL(new RegExp(`[?&]code=${code}(&|$)`))
   await expect(tabs.getByRole("tab", { selected: true })).toHaveText(
     "All codes"
   )
-  await expect(tabs.getByRole("tab").first()).toHaveText(
-    `Buy/Sell sweeps · ${code}`
-  )
+  await expect(
+    page.getByRole("region", { name: "Sweep log" }).getByRole("heading")
+  ).toHaveText(`Buy/Sell sweeps · ${code}`)
   await expect(list).toBeVisible()
 
   // A reload keeps the picker's level.
@@ -184,7 +181,7 @@ test("a reload refills the All codes list from the object's backlog, and a recon
   const code = freshCode("AB")
   const { trades } = standingOut(code, base)
   await relay.sendAjaib(trades)
-  await page.goto(`${DASHBOARD}${PAGE}?code=${code}&panel=allCodes`)
+  await page.goto(`${DASHBOARD}${PAGE}?code=${code}&pane=allCodes`)
   const rows = rowsOf(page, code)
   // The 1% sweep listed: the page is live before the picker is clicked.
   await expect(rows).toHaveCount(1)
