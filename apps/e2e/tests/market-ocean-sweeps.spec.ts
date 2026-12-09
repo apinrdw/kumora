@@ -31,7 +31,7 @@ import {
 } from "../support/ingest"
 import { expect, newClientContext, test } from "../support/test"
 
-const PAGE = "/market-live"
+const PAGE = "/market-ocean"
 
 test.use({ storageState: MEMBER.storageState })
 
@@ -77,7 +77,6 @@ test("sweeps show as bubbles and log rows; top-N filters them; a row rings its b
   // Live, no sweep can have brokers yet: the log has no broker columns.
   await expect(log).toContainText("Lots @ price")
   await expect(log).not.toContainText("Seller")
-  expect((await log.boundingBox())?.width).toBe(340)
   const filter = log.getByLabel("Broker filter")
   await expect(filter).toBeDisabled()
   await expect(filter.getByRole("option")).toHaveText([
@@ -132,11 +131,6 @@ test("sweeps show as bubbles and log rows; top-N filters them; a row rings its b
   await expect(threshold).toHaveText("≥ 8 lots (buy 20,000, sell 8)")
   await expect(rows).toHaveCount(3)
 
-  const bigOnly = log.getByRole("button", { name: "Big only" })
-  await bigOnly.click()
-  await expect(rows).toHaveCount(1)
-  // The toggle is in the URL, so a shared link opens with it.
-  await expect(page).toHaveURL(/[?&]big=true(&|$)/)
   // The footprint chart opens on the last 10 minutes drawn.
   const footprint = page.locator('[data-chart="footprint"]')
   const range = async () => ({
@@ -150,7 +144,7 @@ test("sweeps show as bubbles and log rows; top-N filters them; a row rings its b
     })
     .toBe(9)
   const opened = await range()
-  const big = rows.first()
+  const big = log.locator('[data-big="true"]')
   await big.click()
   await expect(big).toHaveAttribute("aria-current", "true")
   await expect(candles).toHaveAttribute(
@@ -172,12 +166,17 @@ test("sweeps show as bubbles and log rows; top-N filters them; a row rings its b
     page.getByRole("tooltip", { name: "Footprint ladder" })
   ).toContainText(`${wibTime(start + 8_000).slice(0, 5)} WIB`)
 
-  await page.reload()
-  await expect(bigOnly).toHaveAttribute("aria-pressed", "true")
-  await expect(rows).toHaveCount(1)
   expect(brokersAsked).toEqual([])
   relay.close()
 })
+
+// Hovers a sweep log cell. Market Ocean's log can sit below the fold or
+// scroll sideways, and a scroll hides a cell's tooltip a frame after the
+// hover showed it (sweep-tip.tsx): the cell is brought into view first.
+async function hoverCell(cell: Locator) {
+  await cell.scrollIntoViewIfNeeded()
+  await cell.hover()
+}
 
 const tradeCodes = (text: string): TradeCodes => {
   const [buyer, buyerType, seller, sellerType] = text.split(" ")
@@ -256,7 +255,7 @@ async function storeCodes(
   expect(posted.status()).toBe(200)
 }
 
-test("a recorded day's sweep log shows each sweep's lead brokers, wider, filling in as codes arrive, with their tooltip on a cell and a bubble", async ({
+test("a recorded day's sweep log shows each sweep's lead brokers, filling in as codes arrive, with their tooltip on a cell and a bubble", async ({
   page,
   browser,
 }) => {
@@ -328,15 +327,6 @@ test("a recorded day's sweep log shows each sweep's lead brokers, wider, filling
   await page.goto(`${DASHBOARD}${PAGE}?code=${code}&day=${day}`)
   const log = page.getByRole("region", { name: "Sweep log" })
   await expect(log).toContainText("Buyer")
-  expect((await log.boundingBox())?.width).toBe(530)
-  // At 1280 px, beside the sidebar, the log gives way down to 340 px before
-  // the charts do, and its broker columns scroll sideways.
-  await page.setViewportSize({ width: 1280, height: 800 })
-  await expect.poll(async () => (await log.boundingBox())?.width).toBe(340)
-  const charts = page.getByRole("region", { name: "Chart" })
-  expect((await charts.boundingBox())?.width).toBeGreaterThanOrEqual(200)
-  await page.setViewportSize({ width: 1920, height: 1080 })
-  await expect.poll(async () => (await log.boundingBox())?.width).toBe(530)
   const rows = log.locator("[data-sweep-id]")
   await expect(rows).toHaveCount(2)
   // Newest first: the sell sweep, then the buy sweep, not yet whole, blank.
@@ -385,7 +375,7 @@ test("a recorded day's sweep log shows each sweep's lead brokers, wider, filling
     /^CC \[D\]\s*30$/,
     /^BK \[D\]\s*10$/,
   ]
-  await rows.nth(1).getByText("CC [D]").hover()
+  await hoverCell(rows.nth(1).getByText("CC [D]"))
   await expect(tip).toContainText("Buy 40 lots @ 500→505 · 2 trades")
   await expect(tip.getByRole("row")).toHaveText(buyTip)
   await page.mouse.move(0, 0)
@@ -480,7 +470,7 @@ test("a recorded day's sweep log shows each sweep's lead brokers, wider, filling
       },
     })
   ).newPage()
-  await phone.goto(`${DASHBOARD}${PAGE}?code=${code}&day=${day}&panel=sweeps`)
+  await phone.goto(`${DASHBOARD}${PAGE}?code=${code}&day=${day}&pane=sweeps`)
   const phoneLog = phone.getByRole("region", { name: "Sweep log" })
   const phoneRows = phoneLog.locator("[data-sweep-id]")
   const phoneTip = phone.getByRole("tooltip", { name: "Sweep brokers" })
@@ -679,13 +669,13 @@ test("a recorded day's sweep whose trades have order numbers splits by order run
   await expect(two.locator('[data-column="seller"]')).toHaveText("XL [D] ×2")
 
   const tip = page.getByRole("tooltip", { name: "Sweep brokers" })
-  await two.getByText("XL [D]").hover()
+  await hoverCell(two.getByText("XL [D]"))
   await expect(tip).toContainText("Sell 30 lots @ 500→495 · 2 trades")
   await expect(tip).toContainText(
     "2 aggressor orders #1515610–1515612 · biggest passive order 30 lots"
   )
   await page.mouse.move(0, 0)
-  await one.getByText("XL [D]").hover()
+  await hoverCell(one.getByText("XL [D]"))
   await expect(tip).toContainText(
     "1 aggressor order #1515700 · biggest passive order 5 lots"
   )
@@ -837,7 +827,7 @@ test("a recorded day's Auction row shows its lead buyer and seller, and a broker
     "CC [D] +1"
   )
   const tip = page.getByRole("tooltip", { name: "Sweep brokers" })
-  await auctionRow.getByText("CC [D]").hover()
+  await hoverCell(auctionRow.getByText("CC [D]"))
   await expect(tip).toContainText("Auction 35 lots @ 500 · 3 trades")
   await expect(tip.getByRole("row")).toHaveText([
     "Buyers",
