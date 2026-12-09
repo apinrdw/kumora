@@ -431,15 +431,8 @@ export default function ChartCanvas({
           ...blank.map((time) => ({ time })),
         ].sort((a, b) => a.time - b.time)
       )
-      // The volume series hold the whitespace too, so every series of the
-      // chart holds the same minutes. Lightweight Charts 5.2.1 loses every
-      // bar's place in time otherwise: while the candle series alone has
-      // rows (a code with no trade yet, on a day with a relay gap), a redraw
-      // of the same minutes leaves its data layer's sorted points stale
-      // (DataLayer.setSeriesData, _replaceTimeScalePoints), and the redraw
-      // after the volume series' first bar then deletes every point. The
-      // candle kept its place on the canvas, but its minute read as bar 0:
-      // a mark on it was drawn a whole day's bars to the left.
+      // Decision: the candle chart's volume series hold every minute its candles do
+      // (apps/dashboard/docs/adr/0176-the-candle-charts-volume-series-hold-every-minute-its-candles-do.md)
       volume.setData(
         all.map((candle, index) => volumeOf(candle, times[index]!)),
         blank

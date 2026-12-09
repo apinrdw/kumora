@@ -86,8 +86,9 @@ export const makeVolumePane = (chart: IChartApi, colors: VolumeColors) =>
     const series = [all, sides, buys] as const
 
     return {
-      // `blank` are the minutes the candles draw as whitespace: each
-      // histogram holds them too (chart-canvas.tsx's `redraw` says why).
+      // `blank` are the minutes the candles draw as whitespace.
+      // Decision: the candle chart's volume series hold every minute its candles do
+      // (apps/dashboard/docs/adr/0176-the-candle-charts-volume-series-hold-every-minute-its-candles-do.md)
       setData: (
         bars: ReadonlyArray<VolumeBar>,
         blank: ReadonlyArray<UTCTimestamp>

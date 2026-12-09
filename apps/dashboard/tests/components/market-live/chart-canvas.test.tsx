@@ -205,8 +205,8 @@ test("a candle backfilled into a relay gap after the last candle goes on the cha
   await act<void>(() => root.unmount())
 })
 
-// Lightweight Charts 5.2.1 loses every bar's place in time when one series
-// holds minutes no other does: chart-canvas.tsx's `redraw` says how.
+// Lightweight Charts 5.2.1 loses every bar's place in time otherwise: the
+// decision at chart-canvas.tsx's `redraw` says how.
 test("the volume pane's series hold every minute the candles do, a relay gap's included", async () => {
   series.length = 0
   const store = Effect.runSync(makeCandleStore(BBCA))
