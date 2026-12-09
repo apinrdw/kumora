@@ -287,16 +287,23 @@ type PairSums = { -readonly [Side in keyof Sides]: number }
 const pairIndex = (broker: number, investorType: InvestorType | undefined) =>
   broker * 2 + (investorType === "F" ? 1 : 0)
 
-// Each pair's sums under the lens, keyed by its `pairIndex`.
+// Whether axis day `day` lies in `span`; every day does with no span.
+const dayInSpan = (day: number, span: DaySpan | undefined) =>
+  Effect.succeed(span === undefined || (day >= span[0] && day <= span[1]))
+
+// Each pair's sums under the lens over `span`, or the whole range, keyed
+// by its `pairIndex`.
 const sumsByPair = Effect.fnUntraced(function* (
   read: BrokerInventoryRead,
-  lens: Lens
+  lens: Lens,
+  span: DaySpan | undefined
 ) {
   const { totals } = read
   const rows = yield* rowsUnder(read, lens)
   const sums = new Map<number, PairSums>()
   for (let row = 0; row < totals.day.length; row++) {
-    if (!rows.counts[row]) continue
+    if (!rows.counts[row] || !(yield* dayInSpan(totals.day[row] ?? -1, span)))
+      continue
     const pair = pairIndex(totals.broker[row] ?? 0, totals.investorType[row])
     const sum = sums.get(pair) ?? {
       net: 0,
@@ -314,14 +321,15 @@ const sumsByPair = Effect.fnUntraced(function* (
   return sums
 })
 
-// Every pair that traded the code in the range, by net, highest first;
-// ties in code order, D before F. Under All a broker that traded for both
-// investor types has a row for each.
+// Every pair that traded the code in the range, or in `span`'s days, by
+// net, highest first; ties in code order, D before F. Under All a broker
+// that traded for both investor types has a row for each.
 export const brokerSummary = Effect.fnUntraced(function* (
   read: BrokerInventoryRead,
-  lens: Lens
+  lens: Lens,
+  span?: DaySpan
 ) {
-  const sums = yield* sumsByPair(read, lens)
+  const sums = yield* sumsByPair(read, lens, span)
   const summary: Array<SummaryRow> = []
   for (const [pair, sum] of [...sums].sort(
     ([a, x], [b, y]) => y.net - x.net || a - b
@@ -356,24 +364,44 @@ export const brokerCount = (rows: ReadonlyArray<SummaryRow>) =>
 // half. Splitting a broker's sides by type moves no side between rows'
 // sums. See spec apinrdw/kumora#437, "Broker summary".
 //
-// The Broker summary's footer for `summary`, from `read`.
+// The Broker summary's footer for `summary`, from `read` over `span`'s
+// days, or the whole range.
 export const summaryFooter = Effect.fnUntraced(function* (
   read: BrokerInventoryRead,
-  summary: ReadonlyArray<SummaryRow>
+  summary: ReadonlyArray<SummaryRow>,
+  span?: DaySpan
 ) {
   let sides = 0
   for (const { buyLots, sellLots } of summary) sides += buyLots + sellLots
   let trades = 0
-  for (const count of read.candles.trades) trades += count
+  for (let k = 0; k < read.candles.trades.length; k++)
+    if (yield* dayInSpan(read.candles.day[k] ?? -1, span))
+      trades += read.candles.trades[k] ?? 0
   let missingTrades = 0
-  for (const count of read.missingTrades) missingTrades += count
+  let gapDays = 0
+  for (let day = 0; day < read.days.length; day++) {
+    if (!(yield* dayInSpan(day, span))) continue
+    missingTrades += read.missingTrades[day] ?? 0
+    if (read.built[day] === false) gapDays++
+  }
   return {
     brokers: yield* brokerCount(summary),
     lots: sides / 2,
     trades,
     missingTrades,
-    gapDays: read.built.filter((built) => !built).length,
+    gapDays,
   } satisfies SummaryFooter
+})
+
+// The Broker summary's rows and footer over one axis day.
+export const daySummary = Effect.fnUntraced(function* (
+  read: BrokerInventoryRead,
+  lens: Lens,
+  day: number
+) {
+  const span: DaySpan = [day, day]
+  const rows = yield* brokerSummary(read, lens, span)
+  return { rows, footer: yield* summaryFooter(read, rows, span) }
 })
 
 // The Broker summary's sort (spec apinrdw/kumora#925): a column and its
