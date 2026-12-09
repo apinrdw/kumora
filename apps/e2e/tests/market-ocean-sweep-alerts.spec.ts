@@ -9,7 +9,7 @@ import {
 import { BUY_FIRST_NOTE, recordNotes } from "../support/sweep-sound"
 import { expect, test } from "../support/test"
 
-const PAGE = "/market-live"
+const PAGE = "/market-ocean"
 
 test.use({ storageState: MEMBER.storageState })
 
@@ -27,7 +27,7 @@ test("a sweep that reaches its code's top-1% cutoff marks its rows on the live t
   // A code of its own: today's object ranks every code's sweeps all day.
   const code = freshCode("SL")
   await page.addInitScript(recordNotes)
-  await page.goto(`${DASHBOARD}${PAGE}?panel=tape`)
+  await page.goto(`${DASHBOARD}${PAGE}?pane=tape`)
   const tape = page.getByRole("region", { name: "Running trades" })
   const row = (seq: number) =>
     tape.locator(`tr[data-trade-number="${base + seq}"]`)
@@ -43,9 +43,9 @@ test("a sweep that reaches its code's top-1% cutoff marks its rows on the live t
     }),
   ])
   await expect(row(1_000)).toBeVisible()
-  // Sound is off until the member turns it on. The live row says the page
-  // has hydrated, so the click reaches the toggle.
-  const speaker = tape.getByRole("button", { name: "Sweep alert sound" })
+  // Sound is off until the member turns it on, in the strip. The live row
+  // says the page has hydrated, so the click reaches the toggle.
+  const speaker = page.getByRole("button", { name: "Sweep alert sound" })
   await expect(speaker).toHaveAttribute("aria-pressed", "false")
   await speaker.click()
   await expect(speaker).toHaveAttribute("aria-pressed", "true")
