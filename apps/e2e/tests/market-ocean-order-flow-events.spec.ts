@@ -27,11 +27,10 @@ test.use({ storageState: MEMBER.storageState })
 type WireEvent = Record<string, unknown> & { code: string; at: number }
 
 // Every snapshot's scanner figures with `code` above the value floor, and
-// its order flow events with `code`'s Exhaustion, on the minute before the
-// first snapshot's, in the market's and, when selected, the code's.
-const withExhaustion = (page: Page, code: string) => {
-  let minute: number | undefined
-  return page.routeWebSocket(/\/market-live\/live$/, (socket) => {
+// its order flow events with `code`'s Exhaustion on `minute`, in the
+// market's and, when selected, the code's.
+const withExhaustion = (page: Page, code: string, minute: number) =>
+  page.routeWebSocket(/\/market-live\/live$/, (socket) => {
     const server = socket.connectToServer()
     server.onMessage((message) => {
       if (typeof message !== "string") return socket.send(message)
@@ -47,7 +46,7 @@ const withExhaustion = (page: Page, code: string) => {
         const event: WireEvent = {
           kind: "exhaustion",
           code,
-          at: (minute ??= Math.floor(parsed.at / 60_000) * 60_000 - 60_000),
+          at: minute,
           side: "buy",
           price: 1250,
           lots: 900,
@@ -69,7 +68,6 @@ const withExhaustion = (page: Page, code: string) => {
       socket.send(JSON.stringify(parsed))
     })
   })
-}
 
 test("an Exhaustion lists in the Sonar's feed and chip, and opens on Market Ocean's readout and charts", async ({
   page,
@@ -81,16 +79,19 @@ test("an Exhaustion lists in the Sonar's feed and chip, and opens on Market Ocea
     stockbitOrderBookFrame(code, "OFFER", [[1250, 2, 100]]),
   ])
   // One trade, so the charts have a price scale to mark on.
+  const tradedAt = marketNow() - 5_000
   await relay.sendAjaib([
     ajaibTradeToday({
       seq: freshTradeNumbers() + 1,
-      time: wibTime(marketNow() - 5_000),
+      time: wibTime(tradedAt),
       ticker: code,
       price: 1250,
       lot: 1,
     }),
   ])
-  await withExhaustion(page, code)
+  // The Exhaustion fires on the trade's minute, so its mark sits on the
+  // code's one candle, in a minute the relay gap before it shades too.
+  await withExhaustion(page, code, Math.floor(tradedAt / 60_000) * 60_000)
   await page.goto(`${DASHBOARD}/market-ocean?pane=sonar`)
   const sonar = page.getByRole("region", {
     name: "Sonar",

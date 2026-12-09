@@ -86,10 +86,20 @@ export const makeVolumePane = (chart: IChartApi, colors: VolumeColors) =>
     const series = [all, sides, buys] as const
 
     return {
-      setData: (bars: ReadonlyArray<VolumeBar>) => {
+      // `blank` are the minutes the candles draw as whitespace: each
+      // histogram holds them too (chart-canvas.tsx's `redraw` says why).
+      setData: (
+        bars: ReadonlyArray<VolumeBar>,
+        blank: ReadonlyArray<UTCTimestamp>
+      ) => {
         const drawn = bars.map(points)
+        const empty = blank.map((time) => ({ time }))
         series.forEach((histogram, index) =>
-          histogram.setData(drawn.map((bar) => bar[index]))
+          histogram.setData(
+            [...drawn.map((bar) => bar[index]), ...empty].sort(
+              (a, b) => a.time - b.time
+            )
+          )
         )
       },
       update: (bar: VolumeBar, historical: boolean) => {

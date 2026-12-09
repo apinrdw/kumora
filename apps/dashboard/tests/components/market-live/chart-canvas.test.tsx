@@ -204,6 +204,39 @@ test("a candle backfilled into a relay gap after the last candle goes on the cha
   await act<void>(() => root.unmount())
 })
 
+// Lightweight Charts 5.2.1 loses every bar's place in time when one series
+// holds minutes no other does: chart-canvas.tsx's `redraw` says how.
+test("the volume pane's series hold every minute the candles do, a relay gap's included", async () => {
+  series.length = 0
+  const store = Effect.runSync(makeCandleStore(BBCA))
+  const root = createRoot(
+    document.body.appendChild(document.createElement("div"))
+  )
+  await act<void>(() =>
+    root.render(
+      <ChartCanvas store={store} gaps={[gap("09:00", "09:03")]} pair={alone} />
+    )
+  )
+  const gapMinutes = ["09:00", "09:01", "09:02"].map(seconds)
+  for (const each of series) expect([...each.rows.keys()]).toEqual(gapMinutes)
+
+  // The code's first candle, in a minute of the gap.
+  await act<void>(() =>
+    store.apply({
+      _tag: "Delta",
+      at: DateTime.makeUnsafe(0),
+      tape: [],
+      candles: [candle("09:02", 100)],
+    })
+  )
+  await nextFrame()
+  for (const each of series) expect([...each.rows.keys()]).toEqual(gapMinutes)
+  const [candles, volume] = series
+  expect(candles!.rows.get(seconds("09:02"))).toMatchObject({ close: 100 })
+  expect(volume!.rows.get(seconds("09:02"))).toMatchObject({ value: 1 })
+  await act<void>(() => root.unmount())
+})
+
 test("a minute its last regular-board trade left goes off the chart, its volume bar with it", async () => {
   series.length = 0
   const store = Effect.runSync(makeCandleStore(BBCA))
