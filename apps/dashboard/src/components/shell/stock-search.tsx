@@ -26,9 +26,9 @@ export function StockSearch() {
     if (open) input.current?.focus()
   }, [open])
 
-  // `/` is the stock search's on every page, Market Live Waves included
-  // (apinrdw/kumora#370: "`/` focuses the search from Market Live Waves"); Market
-  // Live's own code palette keeps Ctrl/⌘+K. Investor Harbor's map takes it for
+  // `/` is the stock search's on every page, Market Ocean included
+  // (apinrdw/kumora#370, which said so of Market Live Waves); Market Ocean's
+  // own code palette keeps Ctrl/⌘+K. Investor Harbor's map takes it for
   // its own search (apinrdw/kumora#893, "Header bar").
   // Decision: Investor Harbor's map takes `/` from the shell's stock search
   // (apps/dashboard/docs/adr/0170-investor-harbors-map-takes-slash-from-the-shells-stock-search.md)

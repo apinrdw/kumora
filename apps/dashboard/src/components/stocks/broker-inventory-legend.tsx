@@ -7,7 +7,7 @@
 // rows, but for where the plot is too small for its table, which then
 // scrolls. Its heading takes the pointer: the chart's hover ends there, so the heading
 // reads the selection again and its Clear stays put under the pointer.
-// Each date opens that recorded day in Market Live Waves.
+// Each date opens that recorded day in Market Ocean.
 import type { StockCode, WibDate } from "@workspace/relay"
 import { IconChevronDown } from "@tabler/icons-react"
 import { Link } from "@tanstack/react-router"
@@ -32,15 +32,15 @@ type LegendRow = LegendFigures["rows"][number]
 
 const interactive = cn("pointer-events-auto", kFocus)
 
-// A day, as a link to its recorded day in Market Live Waves.
+// A day, as a link to its recorded day in Market Ocean.
 function DayLink({ code, day }: { code: StockCode; day: WibDate }) {
   const label = Effect.runSync(dayLabel(day))
   return (
     <Link
-      to="/market-live"
+      to="/market-ocean"
       search={{ code, day }}
-      aria-label={`Open ${label} in Market Live Waves`}
-      title="Open in Market Live Waves"
+      aria-label={`Open ${label} in Market Ocean`}
+      title="Open in Market Ocean"
       className={cn(
         "decoration-strong font-semibold text-foreground underline underline-offset-[3px]",
         interactive

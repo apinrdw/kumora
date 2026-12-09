@@ -4,7 +4,7 @@
 // the time axis, so a day's logical index is its axis index and a gap is a
 // band. The pointer reads days off the time scale: hovering one, a click on
 // empty space pinning it, a drag selecting days, a click on a candle's body
-// opening that day in Market Live Waves. The wheel zooms in time, a
+// opening that day in Market Ocean. The wheel zooms in time, a
 // horizontal wheel or a drag on the time axis pans, within the Range, and a
 // drag on a price axis stretches it (#941). Loaded only in the browser, by
 // `broker-inventory-chart.tsx`.

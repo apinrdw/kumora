@@ -89,7 +89,7 @@ describe("BrokerInventoryChart", () => {
     expect(textCopy(host)).not.toBeNull()
   })
 
-  test("links each built day's candle to that recorded day in Market Live Waves, with its prices", async () => {
+  test("links each built day's candle to that recorded day in Market Ocean, with its prices", async () => {
     const copy = textCopy(await parse())
     const candles = copy.querySelector('ul[aria-label="Candles"]')
     const links = [...(candles?.querySelectorAll("a") ?? [])]
@@ -99,18 +99,9 @@ describe("BrokerInventoryChart", () => {
         link.getAttribute("href"),
       ])
     ).toStrictEqual([
-      [
-        "Open Nov 10 in Market Live Waves",
-        "/market-live?code=BBCA&day=2026-11-10",
-      ],
-      [
-        "Open Nov 11 in Market Live Waves",
-        "/market-live?code=BBCA&day=2026-11-11",
-      ],
-      [
-        "Open Nov 13 in Market Live Waves",
-        "/market-live?code=BBCA&day=2026-11-13",
-      ],
+      ["Open Nov 10 in Market Ocean", "/market-ocean?code=BBCA&day=2026-11-10"],
+      ["Open Nov 11 in Market Ocean", "/market-ocean?code=BBCA&day=2026-11-11"],
+      ["Open Nov 13 in Market Ocean", "/market-ocean?code=BBCA&day=2026-11-13"],
     ])
     expect(candles?.lastElementChild?.textContent).toBe(
       "Nov 13 O 9,150 H 9,400 L 9,100 C 9,350"

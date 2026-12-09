@@ -14,9 +14,7 @@ describe("AppSidebar", () => {
   test("shows a member the Market group, without Admin", async () => {
     const html = await renderAt("/", () => <AppSidebar viewer={viewer} />)
     expect(html).toContain(">Market<")
-    expect(html).toMatch(
-      /<a title="Market Live Waves"[^>]*href="\/market-live"/
-    )
+    expect(html).toMatch(/<a title="Market Ocean"[^>]*href="\/market-ocean"/)
     expect(html).not.toContain(">Admin<")
     expect(html).not.toContain('title="Accounts"')
   })

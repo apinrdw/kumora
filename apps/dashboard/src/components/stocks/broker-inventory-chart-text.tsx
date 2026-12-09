@@ -4,7 +4,7 @@
 // selection, the last close, the hovered or pinned day and the crosshair's price. It
 // reads the chart's props, never its drawing, so the SVG chart and the
 // canvas chart that replaces it carry the same copy, and e2e reads it.
-// Each candle is a link to its day in Market Live Waves, as the SVG's
+// Each candle is a link to its day in Market Ocean, as the SVG's
 // candles were: the canvas has none. A candle's link shows over the chart
 // while it has focus, so a keyboard shows where it is.
 import type { StockCode, WibDate } from "@workspace/relay"
@@ -59,7 +59,7 @@ const ohlc = (candles: CandleColumns, k: number) =>
     figures.map(({ letter, text }) => `${letter} ${text}`).join(" ")
   )
 
-// Each built day's candle, a link to that recorded day in Market Live Waves,
+// Each built day's candle, a link to that recorded day in Market Ocean,
 // with its open, high, low and close. Visually hidden but for the one with
 // focus, which shows at the bottom of the plot.
 function Candles({

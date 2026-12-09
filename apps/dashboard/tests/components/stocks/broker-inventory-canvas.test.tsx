@@ -1018,7 +1018,7 @@ describe("BrokerInventoryCanvas", () => {
     expect(onPin).toHaveBeenCalledOnce()
   })
 
-  test("a click on a candle's body opens its day in Market Live Waves, pinning nothing", async () => {
+  test("a click on a candle's body opens its day in Market Ocean, pinning nothing", async () => {
     const onPin = vi.fn<(day: number) => void>()
     await mount({ onPin })
     // Nov 13's body runs from 9,150 to 9,350: y 130 to 170.
@@ -1026,7 +1026,7 @@ describe("BrokerInventoryCanvas", () => {
     fire("pointerup", dayX(3), 150)
     expect(onPin).not.toHaveBeenCalled()
     expect(navigate).toHaveBeenCalledExactlyOnceWith({
-      to: "/market-live",
+      to: "/market-ocean",
       search: { code: "BBCA", day: "2026-11-13" },
     })
   })
