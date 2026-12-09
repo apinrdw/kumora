@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-import { Effect } from "effect"
 import { afterEach, beforeEach, describe, expect, it } from "@effect/vitest"
 import type {
   IChartApi,
@@ -9,7 +8,19 @@ import type {
 } from "lightweight-charts"
 import { vi } from "vitest"
 
-import { makeChartPair } from "@/components/market-live/chart-pair"
+import {
+  StockCode,
+  type BookEvent,
+  type OrderFlowEvent,
+} from "@workspace/relay"
+import { DateTime, Effect } from "effect"
+
+import { makeBookEventStore } from "@/components/market-live/book-event-store"
+import {
+  landOnPicked,
+  makeChartPair,
+} from "@/components/market-live/chart-pair"
+import { eventKey } from "@/lib/book-events"
 import type { BarRange } from "@/lib/chart-nav"
 
 // A chart as the pair sees one of Lightweight Charts 5.2.1's:
@@ -17,8 +28,13 @@ import type { BarRange } from "@/lib/chart-nav"
 //   the range, and only to the handlers subscribed by then;
 // - a range set on it applies at its next paint;
 // - its own handlers hear a wheel after the page's capturing listeners and
-//   before its bubbling ones, and scroll at once.
-const chartShowing = (opening: BarRange | null) => {
+//   before its bubbling ones, and scroll at once;
+// - a time's bar is the first of its `drawn` minutes (epoch ms) at or after
+//   it, else the last, and none while it has drawn no bar.
+const chartShowing = (
+  opening: BarRange | null,
+  drawn: { minutes: ReadonlyArray<number> } = { minutes: MINUTES }
+) => {
   let shown = opening
   let reported = opening
   let queued: BarRange | undefined
@@ -64,6 +80,11 @@ const chartShowing = (opening: BarRange | null) => {
       unsubscribeVisibleLogicalRangeChange: (
         handler: (range: BarRange | null) => void
       ) => handlers.delete(handler),
+      timeToIndex: (time: number) => {
+        const index = drawn.minutes.findIndex((minute) => minute >= time * 1000)
+        if (drawn.minutes.length === 0) return null
+        return index === -1 ? drawn.minutes.length - 1 : index
+      },
     }),
     subscribeCrosshairMove() {},
     unsubscribeCrosshairMove() {},
@@ -516,6 +537,234 @@ describe("a drag on the footprint chart begun before its jump is painted", () =>
 
     expect(footprint.range()).toEqual({ from: 24, to: 33 })
     expect(candles.range()).toEqual({ from: -67, to: 63 })
+  })
+})
+
+describe("a picked event lands both charts on its minute", () => {
+  it("the candle chart centred on it at its zoom, the footprint chart's window around it", () => {
+    const { pair, candles, footprint, frame } = paired(
+      chartShowing({ from: 36, to: 69 })
+    )
+
+    pair.landOn(30 * 60_000)
+    frame()
+    frame()
+
+    expect(candles.range()).toEqual({ from: 13.5, to: 46.5 })
+    // Its own window, not the candle chart's move passed on.
+    expect(footprint.range()).toEqual({ from: 26, to: 35 })
+  })
+
+  it("a candle chart zoomed out past an hour shows half an hour around it", () => {
+    const { pair, candles, frame } = paired()
+
+    pair.landOn(30 * 60_000)
+    frame()
+
+    expect(candles.range()).toEqual({ from: 15, to: 45 })
+  })
+
+  it("a drag on the candle chart afterwards moves the footprint chart from its window", () => {
+    const charts = paired(chartShowing({ from: 36, to: 69 }))
+    charts.pair.landOn(30 * 60_000)
+    charts.frame()
+    charts.frame()
+
+    charts.drag(charts.candles, -3)
+
+    expect(charts.candles.range()).toEqual({ from: 10.5, to: 43.5 })
+    expect(charts.footprint.range()).toEqual({ from: 23, to: 32 })
+  })
+
+  // A link lands on an event as its code's first snapshot arrives: the
+  // charts may not have drawn the code yet.
+  it("a candle chart attached after the pick centres on it once attached", () => {
+    const pair = Effect.runSync(makeChartPair())
+    const candles = chartShowing({ from: 36, to: 69 })
+    pair.landOn(30 * 60_000)
+    vi.advanceTimersToNextFrame()
+
+    detaches.push(pair.attachCandles(candles.side, COLORS))
+    vi.advanceTimersToNextFrame()
+    candles.paint()
+
+    expect(candles.range()).toEqual({ from: 13.5, to: 46.5 })
+  })
+
+  it("a candle chart with no bar yet centres on it once its bars are drawn", () => {
+    const drawn = { minutes: [] as ReadonlyArray<number> }
+    const { pair, candles, frame } = paired(chartShowing(null, drawn))
+    pair.landOn(30 * 60_000)
+    frame()
+    expect(candles.range()).toBeNull()
+
+    // Its code's candles arrive: it shows the latest ones.
+    drawn.minutes = MINUTES
+    candles.show({ from: 36, to: 69 })
+    frame()
+    frame()
+
+    expect(candles.range()).toEqual({ from: 13.5, to: 46.5 })
+  })
+
+  it("a footprint chart with no minute yet opens on it, not on its latest minutes", () => {
+    const pair = Effect.runSync(makeChartPair())
+    const footprint = chartShowing(null)
+    let minutes: ReadonlyArray<number> = []
+    detaches.push(
+      pair.attachFootprint({
+        ...footprint.side,
+        minutes: () => minutes,
+        windowMinutes: () => undefined,
+      })
+    )
+    pair.landOn(30 * 60_000)
+
+    // Its code's minutes arrive, and it asks for its opening window.
+    minutes = MINUTES
+    pair.showUpTo(69 * 60_000)
+    vi.advanceTimersToNextFrame()
+    footprint.paint()
+
+    expect(footprint.range()).toEqual({ from: 26, to: 35 })
+  })
+
+  it("a landing still waiting goes with its charts: the next code's open their own way", () => {
+    const pair = Effect.runSync(makeChartPair())
+    const hidden = {
+      candles: chartShowing(null, { minutes: [] }),
+      footprint: chartShowing(null),
+    }
+    const detach = [
+      pair.attachCandles(hidden.candles.side, COLORS),
+      pair.attachFootprint({
+        ...hidden.footprint.side,
+        minutes: () => [],
+        windowMinutes: () => undefined,
+      }),
+    ]
+    pair.landOn(30 * 60_000)
+    vi.advanceTimersToNextFrame()
+    for (const each of detach) each()
+
+    const next = {
+      candles: chartShowing({ from: 36, to: 69 }),
+      footprint: chartShowing(null),
+    }
+    detaches.push(
+      pair.attachCandles(next.candles.side, COLORS),
+      pair.attachFootprint({
+        ...next.footprint.side,
+        minutes: () => MINUTES,
+        windowMinutes: () => undefined,
+      })
+    )
+    pair.showUpTo(69 * 60_000)
+    for (let frames = 0; frames < 2; frames++) {
+      vi.advanceTimersToNextFrame()
+      next.candles.paint()
+      next.footprint.paint()
+    }
+
+    expect(next.candles.range()).toEqual({ from: 36, to: 69 })
+    expect(next.footprint.range()).toEqual({ from: 60, to: 69 })
+  })
+})
+
+describe("a picked sweep's jump still waiting", () => {
+  it("gives way to the footprint chart's opening window", () => {
+    const pair = Effect.runSync(makeChartPair())
+    const footprint = chartShowing(null)
+    let minutes: ReadonlyArray<number> = []
+    detaches.push(
+      pair.attachFootprint({
+        ...footprint.side,
+        minutes: () => minutes,
+        windowMinutes: () => undefined,
+      })
+    )
+    pair.jumpTo(30 * 60_000)
+
+    minutes = MINUTES
+    pair.showUpTo(69 * 60_000)
+    vi.advanceTimersToNextFrame()
+    footprint.paint()
+
+    expect(footprint.range()).toEqual({ from: 60, to: 69 })
+  })
+})
+
+describe("an event picked in the Book readout's list or by a link", () => {
+  const BBCA = StockCode.make("BBCA")
+  const at = (wib: string) => DateTime.makeUnsafe(`2026-11-09T${wib}+07:00`)
+  const exhaustion: OrderFlowEvent = {
+    kind: "exhaustion",
+    code: BBCA,
+    at: at("10:03:00"),
+    side: "buy",
+    price: 1250,
+    lots: 900,
+    peakLots: 2400,
+    ticks: 1,
+    widestTicks: 5,
+  }
+  const eaten: BookEvent = {
+    kind: "eaten",
+    code: BBCA,
+    at: at("09:31:20"),
+    side: "bid",
+    price: 1245,
+    lots: 50_000,
+    orders: 12,
+    share: 0.9,
+  }
+  const picking = () => {
+    const store = Effect.runSync(makeBookEventStore(BBCA))
+    store.load({ code: BBCA, events: [eaten], recorded: true })
+    store.loadOrderFlow({ code: BBCA, events: [exhaustion], recorded: true })
+    const landed: Array<number> = []
+    const stop = landOnPicked(store, {
+      landOn: (minute) => void landed.push(minute),
+    })
+    return { store, landed, stop }
+  }
+  const keyOf = (event: BookEvent | OrderFlowEvent) =>
+    Effect.runSync(eventKey(event))
+  const minuteOf = (wib: string) => DateTime.toEpochMillis(at(wib))
+
+  it("lands the charts on an order flow event's minute", () => {
+    const { store, landed } = picking()
+
+    store.pick(keyOf(exhaustion))
+
+    expect(landed).toEqual([minuteOf("10:03:00")])
+  })
+
+  it("lands the charts on the minute a book event fell in", () => {
+    const { store, landed } = picking()
+
+    store.pick(keyOf(eaten))
+
+    expect(landed).toEqual([minuteOf("09:31:00")])
+  })
+
+  it("lands once a pick: the store's other changes and an unpick move nothing", () => {
+    const { store, landed } = picking()
+    store.pick(keyOf(exhaustion))
+
+    store.loadOrderFlow({ code: BBCA, events: [exhaustion], recorded: true })
+    store.pick(undefined)
+
+    expect(landed).toEqual([minuteOf("10:03:00")])
+  })
+
+  it("lands on nothing once stopped", () => {
+    const { store, landed, stop } = picking()
+    stop()
+
+    store.pick(keyOf(exhaustion))
+
+    expect(landed).toEqual([])
   })
 })
 

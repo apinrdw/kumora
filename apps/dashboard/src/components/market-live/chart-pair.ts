@@ -2,7 +2,8 @@
 // apinrdw/kumora#263, "Own zoom", "Pan sync" and "Window band"). The page makes
 // one pair per selected code; each chart canvas attaches its chart once drawn,
 // and the page calls `jumpTo` when a sweep is picked, in the log or on the
-// candle chart. Both charts draw the same minutes (lib/chart-nav.ts
+// candle chart, and `landOn` when an event is, in the Book readout's list or
+// by a link. Both charts draw the same minutes (lib/chart-nav.ts
 // `chartMinutes`), so a logical bar index is the same minute on each.
 //
 // - The footprint chart opens and refits at its window's width, 10 whole
@@ -19,7 +20,8 @@
 //
 // The module imports Lightweight Charts' types only, so the page can make a
 // pair on the server.
-import { Effect } from "effect"
+import { MINUTE_MS } from "@workspace/relay"
+import { DateTime, Effect } from "effect"
 import type {
   IChartApi,
   ISeriesApi,
@@ -29,9 +31,16 @@ import type {
   Time,
 } from "lightweight-charts"
 
-import { panShift, windowAround, type BarRange } from "@/lib/chart-nav"
+import { eventKey } from "@/lib/book-events"
+import {
+  centredOn,
+  panShift,
+  windowAround,
+  type BarRange,
+} from "@/lib/chart-nav"
 import { windowOfLast } from "@/lib/footprint"
 
+import type { BookEventStore } from "./book-event-store"
 import { makeWindowBand } from "./window-band"
 
 // The footprint chart opens on 10 whole minutes, the most whose cells
@@ -65,6 +74,11 @@ export interface ChartPair {
   readonly attachFootprint: (side: PairedFootprint) => () => void
   // The footprint chart to its window around `minute` (a picked sweep's).
   readonly jumpTo: (minute: number) => void
+  // Both charts to `minute` (a picked event's): the candle chart centred on
+  // it and the footprint chart's window around it. A chart that hasn't drawn
+  // its code yet goes there once it has, in place of its opening window: a
+  // link lands on an event as its code's first snapshot arrives.
+  readonly landOn: (minute: number) => void
   // The footprint chart to its window ending at the last minute at or before
   // `minute`: its opening window, and a recorded day's cursor.
   readonly showUpTo: (minute: number) => void
@@ -74,7 +88,12 @@ export interface ChartPair {
 }
 
 type Fit =
-  | { readonly _tag: "Around"; readonly minute: number }
+  // `landing`: a picked event's minute, which waits out an `UpTo`.
+  | {
+      readonly _tag: "Around"
+      readonly minute: number
+      readonly landing: boolean
+    }
   | { readonly _tag: "UpTo"; readonly minute: number }
   | { readonly _tag: "Middle"; readonly logical: number }
 
@@ -141,8 +160,12 @@ export const makeChartPair = () =>
     }
     // Fits the footprint chart on the next frame, the last fit asked winning. A
     // chart without a width or minutes keeps the fit until it has them: zooming
-    // before the chart has a size crushes it to the right edge.
+    // before the chart has a size crushes it to the right edge. A landing
+    // still waiting is the one fit an `UpTo` leaves: the chart asks for its
+    // opening window as its minutes arrive, after the event was picked.
+    const landing = () => pending?._tag === "Around" && pending.landing
     const fit = (next: Fit) => {
+      if (next._tag === "UpTo" && landing()) return
       pending = next
       cancelAnimationFrame(frame)
       frame = requestAnimationFrame(() => {
@@ -154,6 +177,28 @@ export const makeChartPair = () =>
         pending = undefined
         panning = undefined
         move(side.chart, range)
+      })
+    }
+    // The minute the candle chart is still to centre on, a picked event's.
+    let centring: number | undefined
+    let centreFrame = 0
+    // Centres the candle chart on `minute`'s bar on the next frame, or the
+    // nearest after it. A chart not attached, without a width or with no bar
+    // drawn keeps the minute until it has them.
+    const centre = (minute: number) => {
+      centring = minute
+      cancelAnimationFrame(centreFrame)
+      centreFrame = requestAnimationFrame(() => {
+        centreFrame = 0
+        const side = candles
+        if (side === undefined || side.element.clientWidth === 0) return
+        const timeScale = side.chart.timeScale()
+        const index = timeScale.timeToIndex((minute / 1000) as Time, true)
+        const shown =
+          sentTo.get(side.chart) ?? timeScale.getVisibleLogicalRange()
+        if (index === null || shown === null) return
+        centring = undefined
+        move(side.chart, Effect.runSync(centredOn(index, shown)))
       })
     }
     // Refits the window around its middle, or the fit still waiting.
@@ -243,6 +288,9 @@ export const makeChartPair = () =>
         element.dataset.from = range.from.toFixed(2)
         element.dataset.to = range.to.toFixed(2)
         if (side === footprint) band?.update()
+        // The candle chart's bars were drawn, or it got its width.
+        if (side === candles && centring !== undefined && centreFrame === 0)
+          centre(centring)
         const previous = reported.get(chart)
         reported.set(chart, range)
         const echo = echoes.get(chart)
@@ -340,12 +388,17 @@ export const makeChartPair = () =>
         }
         side.chart.subscribeClick(click)
         const unfollow = follow(side, () => footprint)
+        if (centring !== undefined) centre(centring)
         return () => {
           unfollow()
           side.chart.unsubscribeClick(click)
           side.series.detachPrimitive(shade)
           band = undefined
           candles = undefined
+          // A landing it never showed was its code's.
+          cancelAnimationFrame(centreFrame)
+          centreFrame = 0
+          centring = undefined
         }
       },
       attachFootprint: (side) => {
@@ -367,10 +420,38 @@ export const makeChartPair = () =>
           unfollow()
           cancelAnimationFrame(frame)
           footprint = undefined
+          // A landing it never showed was its code's.
+          if (landing()) pending = undefined
         }
       },
-      jumpTo: (minute) => fit({ _tag: "Around", minute }),
+      jumpTo: (minute) => fit({ _tag: "Around", minute, landing: false }),
+      landOn: (minute) => {
+        centre(minute)
+        fit({ _tag: "Around", minute, landing: true })
+      },
       showUpTo: (minute) => fit({ _tag: "UpTo", minute }),
       refit,
     }
   })
+
+// Lands `pair` on each event picked in `store`, in the Book readout's list or
+// by a link, until the returned stop: an effect hook's body. An unpick moves
+// nothing.
+export const landOnPicked = (
+  store: BookEventStore,
+  pair: Pick<ChartPair, "landOn">
+) => {
+  let last = store.picked()
+  return store.subscribe(() => {
+    const picked = store.picked()
+    if (picked === last) return
+    last = picked
+    const event = [...store.events(), ...store.orderFlowEvents()].find(
+      (each) => Effect.runSync(eventKey(each)) === picked
+    )
+    if (event !== undefined)
+      pair.landOn(
+        Math.floor(DateTime.toEpochMillis(event.at) / MINUTE_MS) * MINUTE_MS
+      )
+  })
+}

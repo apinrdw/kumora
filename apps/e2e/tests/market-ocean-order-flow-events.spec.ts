@@ -3,16 +3,17 @@
 // feed with its ▲E mark, the scanner row's last-event chip, and the row
 // selecting its code in place with `?code=&event=`, whose Book readout lists
 // it picked and whose candle and footprint charts mark it, ringed, with its
-// tooltip on hover.
+// tooltip on hover. An earlier event picked in the readout's list brings
+// both charts to its minute.
 //
 // The code's book goes through the relay to the Test stage's trading-day
 // object, so the scanner has its row. An Exhaustion needs six minutes of
 // trades, so Playwright adds one to each snapshot instead, as the Sonar's
 // spec adds scanner figures (market-ocean-sonar-scanner.spec.ts).
-import type { Page } from "@playwright/test"
+import type { Locator, Page } from "@playwright/test"
 
 import { DASHBOARD, MEMBER } from "../support/accounts"
-import { marketNow, wibTime } from "../support/clock"
+import { marketNow, wibDate, wibInstant, wibTime } from "../support/clock"
 import {
   ajaibTradeToday,
   freshCode,
@@ -28,7 +29,9 @@ type WireEvent = Record<string, unknown> & { code: string; at: number }
 
 // Every snapshot's scanner figures with `code` above the value floor, and
 // its order flow events with `code`'s Exhaustion on `minute`, in the
-// market's and, when selected, the code's.
+// market's and, when selected, the code's. The code's own also hold a
+// selling one at 09:10: a minute of the relay gap before the run's first
+// frame, which both charts draw, some 50 bars before `minute`'s.
 const withExhaustion = (page: Page, code: string, minute: number) =>
   page.routeWebSocket(/\/market-live\/live$/, (socket) => {
     const server = socket.connectToServer()
@@ -58,6 +61,11 @@ const withExhaustion = (page: Page, code: string, minute: number) =>
         if (parsed.selected === code)
           parsed.selectedOrderFlowEvents = [
             ...(parsed.selectedOrderFlowEvents ?? []),
+            {
+              ...event,
+              at: wibInstant(`${wibDate(minute)}T09:10:00`),
+              side: "sell",
+            },
             event,
           ]
         parsed.scannerFigures = [
@@ -68,6 +76,24 @@ const withExhaustion = (page: Page, code: string, minute: number) =>
       socket.send(JSON.stringify(parsed))
     })
   })
+
+// The picked mark's centre on `chart`, in viewport pixels, once the chart
+// shows it: its place is in the pane's pixels, from the chart's top left.
+const pickedMark = async (chart: Locator) => {
+  let centre = { x: 0, y: 0 }
+  await expect(async () => {
+    const [x, y] = (
+      (await chart.getAttribute("data-picked-order-flow-at")) ?? ""
+    )
+      .split(",")
+      .map(Number)
+    const box = (await chart.boundingBox())!
+    expect(x).toBeGreaterThanOrEqual(0)
+    expect(x).toBeLessThanOrEqual(box.width)
+    centre = { x: box.x + x!, y: box.y + y! }
+  }).toPass({ timeout: 5_000 })
+  return centre
+}
 
 test("an Exhaustion lists in the Sonar's feed and chip, and opens on Market Ocean's readout and charts", async ({
   page,
@@ -119,33 +145,42 @@ test("an Exhaustion lists in the Sonar's feed and chip, and opens on Market Ocea
   await expect(page).toHaveURL(
     new RegExp(`/market-ocean\\?.*code=${code}&.*event=${code}`)
   )
-  const picked = page
+  const listed = page
     .getByRole("region", { name: "Book readout" })
     .getByRole("region", { name: "Events" })
-    .getByRole("button", { name: /Buying exhaustion/ })
+  const picked = listed.getByRole("button", { name: /Buying exhaustion/ })
   await expect(picked).toHaveAttribute("aria-pressed", "true")
   await expect(picked).toContainText("▲E")
 
   const footprint = page.locator('[data-chart="footprint"]')
-  await expect(footprint).toHaveAttribute("data-order-flow-marks", "1")
-  await expect(footprint).toHaveAttribute("data-picked-order-flow-at", /,/)
+  await expect(footprint).toHaveAttribute("data-order-flow-marks", "2")
+  await pickedMark(footprint)
   const candles = page.locator('[data-chart="candles"]')
-  await expect(candles).toHaveAttribute("data-order-flow-marks", "1")
-  await expect(candles).toHaveAttribute("data-picked-order-flow-at", /,/)
-  const [x, y] = (
-    (await candles.getAttribute("data-picked-order-flow-at")) ?? ""
-  )
-    .split(",")
-    .map(Number)
+  await expect(candles).toHaveAttribute("data-order-flow-marks", "2")
   await candles.scrollIntoViewIfNeeded()
-  // The mark's centre is in the candle pane's pixels, from the chart's
-  // top left.
-  const shown = (await candles.boundingBox())!
-  await page.mouse.move(shown.x + x!, shown.y + y!)
+  const landed = await pickedMark(candles)
+  await page.mouse.move(landed.x, landed.y)
   const tip = page.getByRole("tooltip", { name: "Order flow event" })
   await expect(tip).toContainText("Buying exhaustion at the day's high")
   await expect(tip).toContainText(
     "buy-aggressor lots 2,400 → 900 a minute · range 5 → 1 ticks"
   )
+
+  // The morning's event, off the left of both charts until it is picked.
+  const before = await candles.getAttribute("data-picked-order-flow-at")
+  const earlier = listed.getByRole("button", { name: /Selling exhaustion/ })
+  // By the keyboard: with the Sonar pane open, the sweep log's panel lies
+  // over this row's place once the page has scrolled to the candle chart.
+  await earlier.press("Enter")
+  await expect(earlier).toHaveAttribute("aria-pressed", "true")
+  await expect(candles).not.toHaveAttribute(
+    "data-picked-order-flow-at",
+    before ?? ""
+  )
+  await pickedMark(footprint)
+  await candles.scrollIntoViewIfNeeded()
+  const morning = await pickedMark(candles)
+  await page.mouse.move(morning.x, morning.y)
+  await expect(tip).toContainText("Selling exhaustion at the day's low")
   relay.close()
 })

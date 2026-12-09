@@ -149,6 +149,7 @@ const alone: ChartPair = {
   attachCandles: () => () => {},
   attachFootprint: () => () => {},
   jumpTo: () => {},
+  landOn: () => {},
   showUpTo: () => {},
   refit: () => {},
 }

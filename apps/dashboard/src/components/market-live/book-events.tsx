@@ -275,7 +275,8 @@ function useLandOn(
 /**
  * The readout's Events part: the code's book and order flow events,
  * mixed newest first. Picking
- * one rings its heatmap mark; on a recorded day those after the cursor are
+ * one rings its mark and brings both charts to its minute (chart-pair.ts
+ * `landOn`); on a recorded day those after the cursor are
  * dimmed. A link can land on one, `landOn` by its key.
  */
 export function BookEventList({
