@@ -1,7 +1,7 @@
 // Recorded day loads on the Test stage (spec apinrdw/kumora#138, "Recorded
 // day loads"): what the relay sends lands in today's trading-day object's
 // SQLite store at the flush its close runs, and the gated GETs read it back.
-// The page that replays a recorded day is apinrdw/kumora#152's.
+// Market Ocean replays a recorded day (apinrdw/kumora#152, #908).
 import { request as requests } from "@playwright/test"
 import {
   WibDate,
@@ -50,7 +50,7 @@ test("trades and order books the relay sent are read back from the store after t
   // the trade (candles.ts) and the book's chunk is the minute the object served
   // its frame in (book-chunks.ts), both after the spec sent them. See
   // apinrdw/kumora#191.
-  await page.goto(`${DASHBOARD}/market-live?code=${code}&panel=tape`)
+  await page.goto(`${DASHBOARD}/market-ocean?code=${code}&pane=tape`)
   await expect(
     page
       .getByRole("group", { name: "Market conditions" })

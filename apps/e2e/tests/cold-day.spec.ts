@@ -1,4 +1,4 @@
-// A cold day on Market Live Waves (spec apinrdw/kumora#556, tickets #580 and
+// A cold day on Market Ocean (spec apinrdw/kumora#556, tickets #580 and
 // #581): a past day the walks filled, sealed, built, then moved by its own
 // alarm chain to the Test stage's local R2, as a day out of the
 // 10-trading-day window does, and its object emptied. It replays with its
@@ -145,8 +145,11 @@ const dayGets = async (page: Page, day: WibDate) => {
 
 // A cold day's 404 is not kept (cold-days.ts `notStored`): the
 // day has no code list, so its codes answer is one, and so is its book, as
-// the walks recorded none. Every other answer comes from R2, kept for good.
+// the walks recorded none, and so are IHSG's candles, which Market Ocean
+// reads for its strip, as the walks recorded no index. Every other answer
+// comes from R2, kept for good.
 const NOT_KEPT = new Set(["codes", "books"])
+const NOT_KEPT_PATHS = new Set(["candles/IHSG"])
 
 test("a cold day replays, is never rechecked, and reloads from the browser's cache", async ({
   page,
@@ -187,6 +190,13 @@ test("a cold day replays, is never rechecked, and reloads from the browser's cac
     error: "NotFound",
     message: "Not recorded",
   })
+  expect(
+    (
+      await page.request.get(
+        `${DASHBOARD}/market-live/days/${day}/candles/IHSG`
+      )
+    ).status()
+  ).toBe(404)
 
   // The context's routes go (support/test.ts sets the client
   // address and the Turnstile stub through them): Playwright turns the
@@ -195,7 +205,7 @@ test("a cold day replays, is never rechecked, and reloads from the browser's cac
   await page.context().unrouteAll()
   const gets = await dayGets(page, day)
   await page.setViewportSize({ width: 1920, height: 1080 })
-  await page.goto(`${DASHBOARD}/market-live?code=${code}&day=${day}&panel=tape`)
+  await page.goto(`${DASHBOARD}/market-ocean?code=${code}&day=${day}&pane=tape`)
   await expect(
     page.getByRole("group", { name: "Market conditions" })
   ).toContainText("RECORDED")
@@ -206,12 +216,8 @@ test("a cold day replays, is never rechecked, and reloads from the browser's cac
   const last = tape.locator(`tr[data-trade-number="${N - 1}"]`).locator("td")
   await expect(last.nth(5)).toHaveText("YP [D]")
   await expect(last.nth(6)).toHaveText("CC [D]")
-  // The sweeps, newest first, with their lead brokers, in the tab beside the
-  // tape's.
-  await page
-    .getByRole("tablist", { name: "Trades" })
-    .getByRole("tab", { name: `Buy/Sell sweeps · ${code}` })
-    .click()
+  // The sweeps, newest first, with their lead brokers, in their own pane
+  // under the book.
   const log = page.getByRole("region", { name: "Sweep log" })
   const rows = log.locator("[data-sweep-id]")
   await expect(rows).toHaveCount(2)
@@ -277,7 +283,12 @@ test("a cold day replays, is never rechecked, and reloads from the browser's cac
       ])
     )
     expect(
-      reloaded.filter((get) => !get.cached && !NOT_KEPT.has(get.resource))
+      reloaded.filter(
+        (get) =>
+          !get.cached &&
+          !NOT_KEPT.has(get.resource) &&
+          !NOT_KEPT_PATHS.has(get.path)
+      )
     ).toEqual([])
   }).toPass({ timeout: 40_000 })
 })
