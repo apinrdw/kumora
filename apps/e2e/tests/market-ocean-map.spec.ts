@@ -1,8 +1,9 @@
 // Market Ocean's market map (apinrdw/kumora#912, spec apinrdw/kumora#908):
-// Market Ocean Bubbles' map, fed from the page's one viewer socket, its
-// view in the URL; a click on a bubble selects its code in place, and the
-// strip counts the market as Market Ocean Bubbles' strip does.
-import type { Locator, Page } from "@playwright/test"
+// the map Market Ocean Bubbles had, fed from the page's one viewer socket,
+// its view in the URL; a click on a bubble selects its code in place, and
+// the strip counts the market. Market Ocean Bubbles' old address lands here
+// with its view.
+import type { Page } from "@playwright/test"
 
 import { DASHBOARD, MEMBER } from "../support/accounts"
 import { marketNow, wibTime } from "../support/clock"
@@ -13,60 +14,12 @@ import {
   freshTradeNumbers,
   openIngest,
 } from "../support/ingest"
+import { bubbleOf, settledAt } from "../support/market-map"
 import { expect, test } from "../support/test"
 
 const PAGE = "/market-ocean"
 
 test.use({ storageState: MEMBER.storageState })
-
-const mapOf = (page: Page) =>
-  page.getByRole("group", { name: /^Market Ocean Bubbles:/ })
-
-const bubbleOf = (page: Page, code: string) =>
-  mapOf(page).getByRole("link", { name: new RegExp(`^${code} `) })
-
-// A node's centre once two recomputes a second apart placed it within 8 px,
-// as market-bubbles.spec.ts reads it.
-const settledAt = (node: Locator) =>
-  node.evaluate(
-    (el) =>
-      new Promise<{ x: number; y: number }>((resolve, reject) => {
-        let last: { x: number; y: number; at: number } | undefined
-        const observer = new MutationObserver(() => {
-          const box = el.getBoundingClientRect()
-          const now = {
-            x: box.x + box.width / 2,
-            y: box.y + box.height / 2,
-            at: performance.now(),
-          }
-          if (last !== undefined && now.at - last.at < 500) return
-          const moved =
-            last && box.width > 0
-              ? Math.hypot(now.x - last.x, now.y - last.y)
-              : Infinity
-          last = now
-          if (moved > 8) return
-          observer.disconnect()
-          resolve({ x: now.x, y: now.y })
-        })
-        observer.observe(el, {
-          attributes: true,
-          attributeFilter: ["points"],
-          subtree: true,
-        })
-        setTimeout(() => reject(new Error("The node never settled.")), 15_000)
-      })
-  )
-
-// A strip's market figures, joined: value, frequency and the counts.
-const figuresOf = async (strip: Locator) =>
-  (
-    await Promise.all(
-      ["Value", "Freq", "Up", "Down", "Unchanged"].map((figure) =>
-        strip.getByLabel(figure).innerText()
-      )
-    )
-  ).join("|")
 
 // The page's viewer sockets open at once, the most ever: React's
 // development double mount opens and closes one at once.
@@ -101,19 +54,10 @@ test("the map draws the live day from the page's one socket, keeps its view in t
   )
   const map = page.getByRole("region", { name: "Market map" })
   await expect(map).toHaveAttribute("data-flow", "live")
-  // The strip's market phase, as Market Ocean Bubbles' strip shows it.
+  // The strip's market phase.
   await expect(
     page.locator('[data-area="strip"]').getByLabel("Market phase")
   ).toBeVisible()
-
-  // Market Ocean Bubbles beside it, open before the trade, so both hear it
-  // live rather than one from its backfill.
-  const bubblesPage = await page.context().newPage()
-  await bubblesPage.goto(`${DASHBOARD}/market-bubbles`)
-  const bubblesStrip = bubblesPage.getByRole("group", {
-    name: "Market figures",
-  })
-  await expect(bubblesStrip).toBeVisible()
 
   const relay = await openIngest()
   await relay.sendAjaib([
@@ -136,23 +80,10 @@ test("the map draws the live day from the page's one socket, keeps its view in t
   )
   await expect(bubble).not.toHaveAttribute("aria-current", "true")
 
-  // The strip counts the day so far, as Market Ocean Bubbles' does: the
-  // same figures, read until both pages have taken the same trades.
+  // The strip counts the day so far.
   const strip = page.getByRole("group", { name: "Market figures" })
   await expect(strip.getByLabel("Value")).toContainText("Rp")
-  await expect(bubblesStrip.getByLabel("Value")).toContainText("Rp")
-  await expect
-    .poll(
-      async () => {
-        const [ocean, bubbles] = await Promise.all(
-          [strip, bubblesStrip].map((group) => figuresOf(group))
-        )
-        return ocean === bubbles ? ocean : `${ocean} ≠ ${bubbles}`
-      },
-      { timeout: 10_000 }
-    )
-    .toMatch(/^Value Rp.*\|Freq \d/)
-  await bubblesPage.close()
+  await expect(strip.getByLabel("Freq")).toContainText(/\d/)
 
   // A filter changes the view and lands in the URL beside the code.
   await map
@@ -183,4 +114,22 @@ test("the map draws the live day from the page's one socket, keeps its view in t
 
   // Still the page's one viewer socket.
   expect(sockets.open()).toBe(1)
+})
+
+test("a link to Market Ocean Bubbles opens Market Ocean's map with the view it names", async ({
+  page,
+}) => {
+  // Wide enough for the map's filters in a row.
+  await page.setViewportSize({ width: 2560, height: 1440 })
+  await page.goto(`${DASHBOARD}/market-bubbles?window=D&sector=Energy`)
+  await expect(page).toHaveURL(new RegExp(`${PAGE}\\?`))
+  const search = new URL(page.url()).searchParams
+  expect(search.get("window")).toBe("D")
+  expect(search.get("sector")).toBe("Energy")
+  const map = page.getByRole("region", { name: "Market map" })
+  await expect(
+    map
+      .getByRole("radiogroup", { name: "Window" })
+      .getByRole("radio", { name: "D", exact: true })
+  ).toBeChecked()
 })
