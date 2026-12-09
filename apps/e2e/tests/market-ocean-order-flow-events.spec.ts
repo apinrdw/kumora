@@ -169,9 +169,7 @@ test("an Exhaustion lists in the Sonar's feed and chip, and opens on Market Ocea
   // The morning's event, off the left of both charts until it is picked.
   const before = await candles.getAttribute("data-picked-order-flow-at")
   const earlier = listed.getByRole("button", { name: /Selling exhaustion/ })
-  // By the keyboard: with the Sonar pane open, the sweep log's panel lies
-  // over this row's place once the page has scrolled to the candle chart.
-  await earlier.press("Enter")
+  await earlier.click()
   await expect(earlier).toHaveAttribute("aria-pressed", "true")
   await expect(candles).not.toHaveAttribute(
     "data-picked-order-flow-at",
