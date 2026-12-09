@@ -85,6 +85,9 @@ export function useEventPane(
 // need and set the rows; every other area is sized out of its content
 // (`contain-size`), fills its cell and scrolls inside it. The sweep log's
 // own 420 px floor, which Live Waves keeps, gives way to its cell.
+// Only the last row is flexible, at least 12rem so the sweep log and the
+// Sonar keep some height: the book in an `fr` row ran past it, under the
+// sweep log (apinrdw/kumora#947).
 const PLACE = {
   strip: "[grid-area:strip]",
   charts: "[grid-area:charts] min-[80rem]:min-h-min",
@@ -198,9 +201,9 @@ export function OceanLayout({
         "grid gap-2.5 [grid-template-areas:'strip'_'charts'_'ntabs'_'pane']",
         "min-[80rem]:min-h-(--fill)",
         // 1280 px.
-        "min-[80rem]:grid-cols-[minmax(0,1.05fr)_minmax(16rem,.8fr)_minmax(0,1.7fr)_minmax(16rem,1.1fr)] min-[80rem]:grid-rows-[auto_auto_minmax(auto,.4fr)_minmax(0,.6fr)] min-[80rem]:[grid-template-areas:'strip_strip_strip_strip'_'watchlistBooks_book_charts_mtabs'_'watchlistBooks_book_charts_side'_'watchlistBooks_sweeps_charts_side']",
+        "min-[80rem]:grid-cols-[minmax(0,1.05fr)_minmax(16rem,.8fr)_minmax(0,1.7fr)_minmax(16rem,1.1fr)] min-[80rem]:grid-rows-[auto_auto_auto_minmax(12rem,1fr)] min-[80rem]:[grid-template-areas:'strip_strip_strip_strip'_'watchlistBooks_book_charts_mtabs'_'watchlistBooks_book_charts_side'_'watchlistBooks_sweeps_charts_side']",
         // 2560 px.
-        "min-[160rem]:grid-cols-[minmax(0,6.6fr)_minmax(0,1.95fr)_minmax(0,5.5fr)_minmax(0,1.95fr)_minmax(0,4fr)] min-[160rem]:grid-rows-[auto_minmax(auto,.36fr)_minmax(0,.64fr)] min-[160rem]:[grid-template-areas:'strip_strip_strip_strip_strip'_'watchlistBooks_flow_charts_book_map'_'watchlistBooks_flow_charts_sweeps_sonar']"
+        "min-[160rem]:grid-cols-[minmax(0,6.6fr)_minmax(0,1.95fr)_minmax(0,5.5fr)_minmax(0,1.95fr)_minmax(0,4fr)] min-[160rem]:grid-rows-[auto_auto_minmax(12rem,1fr)] min-[160rem]:[grid-template-areas:'strip_strip_strip_strip_strip'_'watchlistBooks_flow_charts_book_map'_'watchlistBooks_flow_charts_sweeps_sonar']"
       )}
     >
       {cell("strip", panes.strip)}
