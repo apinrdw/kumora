@@ -1,6 +1,6 @@
 {
   "name": "dashboard",
-  "version": "0.7.64",
+  "version": "0.7.65",
   "type": "module",
   "private": true,
   "scripts": {
