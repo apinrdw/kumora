@@ -1975,9 +1975,8 @@ const zoomIn = async (page: Page, most: number) => {
   return inView(page)
 }
 
-// The legend's date links, which still name Market Live Waves and link to
-// its /market-live path, a redirect that opens the day in Market Ocean.
-const LEGEND_DAY_LINK = /in Market Live Waves$/
+// The legend's date links, each opening its day in Market Ocean.
+const LEGEND_DAY_LINK = /in Market Ocean$/
 
 // The day the legend's first date link opens.
 const linkedDay = (side: Locator) =>

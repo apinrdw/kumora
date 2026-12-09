@@ -211,8 +211,7 @@ const mountPanes = async (market: "live" | "close") => {
   document.body.append(container)
   const root = createRoot(container)
   await act<void>(() => root.render(<Harness />))
-  const sonar = () =>
-    container.querySelector('section[aria-label="Order Book Sonar"]')
+  const sonar = () => container.querySelector('section[aria-label="Sonar"]')
   return {
     alerted,
     held,
@@ -221,10 +220,7 @@ const mountPanes = async (market: "live" | "close") => {
         container.querySelector('[data-pane="map"]')?.textContent ?? "",
       // The Sonar's pill sits in its heading, after its name.
       sonar: () =>
-        (sonar()?.querySelector("h2")?.textContent ?? "").replace(
-          "Order Book Sonar",
-          ""
-        ),
+        (sonar()?.querySelector("h2")?.textContent ?? "").replace("Sonar", ""),
     },
     sonarFeed: () => sonar()?.getAttribute("data-feed"),
     send: (message: ViewerDown) => Queue.offerUnsafe(socket, message),

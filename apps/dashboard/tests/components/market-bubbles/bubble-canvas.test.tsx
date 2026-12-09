@@ -271,9 +271,7 @@ afterEach(async () => {
 
 describe("the nodes", () => {
   test("the frame is a group named by its count, its canvas hidden", () => {
-    expect(frame().getAttribute("aria-label")).toBe(
-      "Market Ocean Bubbles: 4 stock codes"
-    )
+    expect(frame().getAttribute("aria-label")).toBe("Market map: 4 stock codes")
     expect(surface().getAttribute("aria-hidden")).toBe("true")
   })
 

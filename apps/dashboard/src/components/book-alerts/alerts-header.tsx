@@ -205,9 +205,8 @@ export function AlertRules() {
           <SheetHeader className="pb-0">
             <SheetTitle>Alert rules</SheetTitle>
             <SheetDescription>
-              Alerts fire while the Order Book Sonar or Market Live Waves is
-              open, live only. The same code and kind alert at most once in 2
-              minutes, and at most 6 a minute.
+              Alerts fire while Market Ocean is open, live only. The same code
+              and kind alert at most once in 2 minutes, and at most 6 a minute.
             </SheetDescription>
           </SheetHeader>
           <div className="flex flex-col gap-3 px-4 pb-4">

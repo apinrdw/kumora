@@ -381,7 +381,7 @@ test("search rings a code without moving the map, a drag lets it go home, and th
   await paneOf(page).getByRole("button", { name: "Snapshot" }).click()
   const download = await saved
   expect(download.suggestedFilename()).toMatch(
-    /^market-bubbles-\d{8}-\d{6}\.png$/
+    /^market-ocean-map-\d{8}-\d{6}\.png$/
   )
   const chunks: Array<Buffer> = []
   for await (const chunk of await download.createReadStream())

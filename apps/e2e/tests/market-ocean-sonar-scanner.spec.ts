@@ -26,7 +26,7 @@ test.use({ storageState: MEMBER.storageState })
 const PAGE = "/market-ocean?pane=sonar"
 
 const sonar = (page: Page) =>
-  page.getByRole("region", { name: "Order Book Sonar", exact: true })
+  page.getByRole("region", { name: "Sonar", exact: true })
 
 // The Sonar pane, live: its snapshot has landed.
 const openSonar = async (page: Page) => {

@@ -93,7 +93,7 @@ test("an Exhaustion lists in the Sonar's feed and chip, and opens on Market Ocea
   await withExhaustion(page, code)
   await page.goto(`${DASHBOARD}/market-ocean?pane=sonar`)
   const sonar = page.getByRole("region", {
-    name: "Order Book Sonar",
+    name: "Sonar",
     exact: true,
   })
   await expect(sonar).toHaveAttribute("data-feed", "live")

@@ -1,4 +1,4 @@
-// Market Ocean Bubbles' snapshot (spec apinrdw/kumora#427, "Snapshot"): the map as
+// The map's snapshot (spec apinrdw/kumora#427, "Snapshot"): the map as
 // a PNG named for its WIB time, with a caption strip of what it shows.
 import { Effect } from "effect"
 
@@ -46,20 +46,20 @@ const TOP: Record<`${TopN}`, string> = {
   all: "All codes",
 }
 
-// market-bubbles-20261116-100005.png, for an instant in epoch ms.
+// market-ocean-map-20261116-100005.png, for an instant in epoch ms.
 export const snapshotName = (at: number) =>
   Effect.sync(() => {
     const part = Object.fromEntries(
       stamp.formatToParts(at).map(({ type, value }) => [type, value])
     )
-    return `market-bubbles-${part.year}${part.month}${part.day}-${part.hour}${part.minute}${part.second}.png`
+    return `market-ocean-map-${part.year}${part.month}${part.day}-${part.hour}${part.minute}${part.second}.png`
   })
 
 // The caption's parts, the title first: the date and time in WIB, the
 // window, the size and colour metrics, and the filter.
 export const snapshotCaption = (view: BubbleView, at: number) =>
   Effect.sync((): ReadonlyArray<string> => [
-    "Market Ocean Bubbles",
+    "Market Ocean map",
     `${date.format(at)} · ${time.format(at)} WIB`,
     `Window ${view.window}`,
     `Size ${SIZE[view.size]}`,

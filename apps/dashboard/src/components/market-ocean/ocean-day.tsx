@@ -138,7 +138,7 @@ function useMarketPanes(
       tapeView,
       figures: undefined,
       map: <LiveDayOnly label="Market map" />,
-      sonar: <LiveDayOnly label="Order Book Sonar" />,
+      sonar: <LiveDayOnly label="Sonar" />,
     }
   return {
     tapeView,

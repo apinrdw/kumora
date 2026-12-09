@@ -192,7 +192,7 @@ const savePulledRule = async (page: Page, codes: ReadonlyArray<string>) => {
 
 // The Order Book Sonar's pane, in Market Ocean.
 const sonar = (page: Page) =>
-  page.getByRole("region", { name: "Order Book Sonar", exact: true })
+  page.getByRole("region", { name: "Sonar", exact: true })
 
 // Market Ocean on its Sonar pane, live: its snapshot has landed. These
 // specs open it first among their project's while the dev server still

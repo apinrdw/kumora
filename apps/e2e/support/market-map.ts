@@ -4,7 +4,7 @@ import type { Locator, Page } from "@playwright/test"
 
 // The map's canvas and its nodes.
 export const mapOf = (page: Page) =>
-  page.getByRole("group", { name: /^Market Ocean Bubbles:/ })
+  page.getByRole("group", { name: /^Market map:/ })
 
 export const bubbleOf = (page: Page, code: string) =>
   mapOf(page).getByRole("link", { name: new RegExp(`^${code} `) })

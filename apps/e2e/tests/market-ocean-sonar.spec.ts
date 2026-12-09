@@ -21,7 +21,7 @@ test.use({ storageState: MEMBER.storageState })
 const PAGE = "/market-ocean"
 
 const sonar = (page: Page) =>
-  page.getByRole("region", { name: "Order Book Sonar", exact: true })
+  page.getByRole("region", { name: "Sonar", exact: true })
 
 const half = (page: Page, name: "Bid-heavy" | "Offer-heavy") =>
   sonar(page).getByRole("region", { name })

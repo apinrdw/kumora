@@ -329,7 +329,7 @@ test("a recorded day replays the charts, the book, the sweeps and the tape at th
   // recorded day.
   for (const [tab, pane] of [
     ["Map", "Market map"],
-    ["Sonar", "Order Book Sonar"],
+    ["Sonar", "Sonar"],
   ] as const) {
     await page
       .getByRole("tablist", { name: "Market panes" })

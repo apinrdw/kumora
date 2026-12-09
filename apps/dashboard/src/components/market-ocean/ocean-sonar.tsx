@@ -57,12 +57,12 @@ export function OceanSonar({
   const { events, codes } = useScannerCodes(radar.events, scan, marketNow)
   return (
     <section
-      aria-label="Order Book Sonar"
+      aria-label="Sonar"
       data-feed={radar.status}
       className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden"
     >
       <h2 className="flex items-center gap-2 text-[13px] font-semibold">
-        Order Book Sonar
+        Sonar
         {freshness}
       </h2>
       <Toolbar
