@@ -83,7 +83,8 @@ test("a Special Monitoring Board code says why it has no readings", async ({
 // Fixme: from 1280 px the book area runs past its grid rows, so the sweep
 // log under it is drawn over the readout's lower half (at 1920 × 1080 the
 // book's cell ends at 1231 px, the sweeps' starts at 624) and takes the
-// clicks on Lots and on an event's row. Live Waves had no sweep log there.
+// clicks on Lots and on an event's row. Live Waves had no sweep log there
+// (apinrdw/kumora#947).
 test.fixme("the fill estimate walks the book in rupiah or lots, kept on reload", async ({
   page,
 }) => {
@@ -262,8 +263,7 @@ const bidLevels = (wall: boolean) =>
       : ([price, 10, 1000] as const)
   })
 
-// Fixme: the sweep log covers the readout's events, as the fill estimate's
-// test says.
+// Fixme: the sweep log covers the readout's events (apinrdw/kumora#947).
 test.fixme("a wall that appears is listed, marked on the ladder and on the heatmap", async ({
   page,
 }) => {
