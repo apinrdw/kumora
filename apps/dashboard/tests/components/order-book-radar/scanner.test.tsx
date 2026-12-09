@@ -67,21 +67,14 @@ test("a code's new readings re-render its row alone, and the same view none", ()
   store.apply(delta([readings(FIRST, 300), readings(SECOND, 300)]))
   const watchlist = new Set<Code>()
   const events = new Map()
-  const onUnfold = () => undefined
-  const onOpen = () => undefined
+  const onSelect = () => undefined
   const view = (): RowView => ({
     readings: store,
     rankBy: "imbalance",
     marketNow: NOW,
     watchlist,
     events,
-    pick: {
-      _tag: "Unfold",
-      unfolded: undefined,
-      onUnfold,
-      book: undefined,
-      onOpen,
-    },
+    pick: { selected: SECOND, onSelect },
   })
   const scan: Scan = {
     bid: [FIRST, SECOND],
@@ -162,13 +155,7 @@ test("a row's last-event chip shows an order flow event's mark and its minute", 
           marketNow: NOW,
           watchlist: new Set(),
           events,
-          pick: {
-            _tag: "Unfold",
-            unfolded: undefined,
-            onUnfold: () => undefined,
-            book: undefined,
-            onOpen: () => undefined,
-          },
+          pick: { selected: FIRST, onSelect: () => undefined },
         }}
         onHover={() => {}}
       />
@@ -207,13 +194,7 @@ test("a lopsided row shows its heavy side's chip after the imbalance", () => {
     marketNow: NOW,
     watchlist: new Set(),
     events: new Map(),
-    pick: {
-      _tag: "Unfold",
-      unfolded: undefined,
-      onUnfold: () => undefined,
-      book: undefined,
-      onOpen: () => undefined,
-    },
+    pick: { selected: FIRST, onSelect: () => undefined },
   }
   const scan: Scan = {
     bid: [FIRST, SMALL, UNTAGGED],
@@ -235,7 +216,7 @@ test("a lopsided row shows its heavy side's chip after the imbalance", () => {
   expect(chipOf(UNTAGGED)).toBeNull()
 })
 
-test("on Market Ocean a row's click selects its code, marks it, and unfolds nothing", () => {
+test("a row's click selects its code, and the selected code's row is marked", () => {
   const store = Effect.runSync(makeBookReadingsStore)
   store.apply(delta([readings(FIRST, 300), readings(SECOND, 300)]))
   const onSelect = vi.fn<(code: Code) => void>()
@@ -245,7 +226,7 @@ test("on Market Ocean a row's click selects its code, marks it, and unfolds noth
     marketNow: NOW,
     watchlist: new Set(),
     events: new Map(),
-    pick: { _tag: "Select", selected, onSelect },
+    pick: { selected, onSelect },
   })
   const scan: Scan = {
     bid: [FIRST, SECOND],
@@ -266,69 +247,7 @@ test("on Market Ocean a row's click selects its code, marks it, and unfolds noth
   expect(button(FIRST).className).toContain("bg-selected")
   expect(button(SECOND).getAttribute("aria-pressed")).toBe("false")
   expect(button(SECOND).className).not.toContain("bg-selected")
-  expect(button(SECOND).hasAttribute("aria-expanded")).toBe(false)
 
   act(() => button(SECOND).click())
   expect(onSelect).toHaveBeenCalledWith(SECOND)
-  expect(
-    host.querySelector(`[data-code="${SECOND}"] button + *`),
-    "no unfolded book under the row"
-  ).toBeNull()
-})
-
-test("on the Sonar a row's click unfolds it to its book and the way to Market Live Waves, and folds it again", () => {
-  const store = Effect.runSync(makeBookReadingsStore)
-  store.apply(delta([readings(FIRST, 300), readings(SECOND, 300)]))
-  const onUnfold = vi.fn<(code: Code | undefined) => void>()
-  const onOpen = vi.fn<(code: Code) => void>()
-  const view = (unfolded: Code | undefined): RowView => ({
-    readings: store,
-    rankBy: "imbalance",
-    marketNow: NOW,
-    watchlist: new Set(),
-    events: new Map(),
-    pick: { _tag: "Unfold", unfolded, onUnfold, book: undefined, onOpen },
-  })
-  const scan: Scan = {
-    bid: [FIRST, SECOND],
-    offer: [],
-    limits: [],
-    above: 2,
-    board: 0,
-    cheap: 0,
-  }
-  const host = document.createElement("div")
-  root = createRoot(host)
-  act(() =>
-    root!.render(
-      <Halves scan={scan} view={view(undefined)} onHover={() => {}} />
-    )
-  )
-  const button = (code: Code) =>
-    host.querySelector<HTMLButtonElement>(`[data-code="${code}"] button`)!
-  expect(button(FIRST).getAttribute("aria-expanded")).toBe("false")
-  expect(button(FIRST).hasAttribute("aria-pressed")).toBe(false)
-  act(() => button(FIRST).click())
-  expect(onUnfold).toHaveBeenLastCalledWith(FIRST)
-
-  act(() =>
-    root!.render(<Halves scan={scan} view={view(FIRST)} onHover={() => {}} />)
-  )
-  expect(button(FIRST).getAttribute("aria-expanded")).toBe("true")
-  expect(button(FIRST).className).not.toContain("bg-selected")
-  const open = [
-    ...host.querySelectorAll<HTMLButtonElement>(
-      `[data-code="${FIRST}"] button`
-    ),
-  ].find((each) => each.textContent === `Open ${FIRST} in Market Live Waves`)
-  expect(open, "the unfolded row offers Market Live Waves").toBeDefined()
-  act(() => open!.click())
-  expect(onOpen).toHaveBeenCalledWith(FIRST)
-  expect(
-    host.querySelector(`[data-code="${SECOND}"] button + *`),
-    "only the unfolded row unfolds"
-  ).toBeNull()
-
-  act(() => button(FIRST).click())
-  expect(onUnfold).toHaveBeenLastCalledWith(undefined)
 })
