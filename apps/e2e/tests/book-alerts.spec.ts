@@ -194,10 +194,14 @@ const savePulledRule = async (page: Page, codes: ReadonlyArray<string>) => {
 const sonar = (page: Page) =>
   page.getByRole("region", { name: "Order Book Sonar", exact: true })
 
-// Market Ocean on its Sonar pane, live: its snapshot has landed.
+// Market Ocean on its Sonar pane, live: its snapshot has landed. These
+// specs open it first among their project's while the dev server still
+// bundles its modules, which can pass 5 s.
 const openOcean = async (page: Page) => {
   await page.goto(`${DASHBOARD}${PAGE}`)
-  await expect(sonar(page)).toHaveAttribute("data-feed", "live")
+  await expect(sonar(page)).toHaveAttribute("data-feed", "live", {
+    timeout: 15_000,
+  })
 }
 
 test("a rule's event toasts with its side and detail, and Open goes to it on Market Ocean", async ({
