@@ -10,7 +10,9 @@ import {
 } from "../support/ingest"
 import { expect, test } from "../support/test"
 
-const PAGE = "/market-live"
+// Market Ocean's charts as Market Live Waves drew them: an index's, and on a
+// phone, where market-ocean-layout.spec.ts drives the tab bar under them.
+const PAGE = "/market-ocean"
 
 test.use({ storageState: MEMBER.storageState })
 
@@ -68,7 +70,7 @@ test.describe("on a phone", () => {
     await cdp.detach()
   }
 
-  test("a busy code's sweep log scrolls inside its panel", async ({ page }) => {
+  test("a busy code's sweep log scrolls inside its pane", async ({ page }) => {
     const relay = await openIngest()
     const base = freshTradeNumbers()
     const code = freshCode("PB")
@@ -86,15 +88,16 @@ test.describe("on a phone", () => {
         })
       )
     )
-    await page.goto(`${DASHBOARD}${PAGE}?code=${code}`)
+    await page.goto(`${DASHBOARD}${PAGE}?code=${code}&pane=sweeps`)
     const log = page.getByRole("region", { name: "Sweep log" })
     await expect(log.locator("[data-sweep-id]").first()).toBeVisible()
     await expect(log).toContainText("200 sweeps")
-    expect((await log.boundingBox())!.height).toBeLessThan(600)
+    // Within its pane, at most 75% of the window's height.
+    expect((await log.boundingBox())!.height).toBeLessThanOrEqual(844 * 0.75)
     relay.close()
   })
 
-  test("the charts stack full width with tabs below them, and a finger drag pans both charts", async ({
+  test("the charts stack full width with the tab bar below them, and a finger drag pans both charts", async ({
     page,
   }) => {
     const relay = await openIngest()
@@ -149,46 +152,9 @@ test.describe("on a phone", () => {
       )
     ).toBe(true)
 
-    // Below the charts, one tab at a time: Sweeps first.
-    const tabs = page.getByRole("tablist", { name: "Panels" })
-    await expect(tabs.getByRole("tab")).toHaveText([
-      "Sweeps",
-      "All codes",
-      "Tape",
-      "Watchlist",
-      "Order book",
-    ])
+    // Below the charts, the tab bar.
+    const tabs = page.getByRole("tablist", { name: "Panes", exact: true })
     expect((await tabs.boundingBox())!.y).toBeGreaterThan(box2.y + box2.height)
-    const panels = {
-      Sweeps: page.getByRole("region", { name: "Sweep log" }),
-      "All codes": page.getByRole("region", { name: "All codes" }),
-      Watchlist: page.getByRole("region", { name: "Watchlist" }),
-      "Order book": page.getByRole("region", { name: "Order book" }),
-      Tape: page.getByRole("region", { name: "Running trades" }),
-    }
-    const shows = async (name: keyof typeof panels) => {
-      await expect(tabs.getByRole("tab", { name })).toHaveAttribute(
-        "aria-selected",
-        "true"
-      )
-      for (const [other, panel] of Object.entries(panels))
-        if (other === name) await expect(panel).toBeVisible()
-        else await expect(panel).toBeHidden()
-    }
-    await shows("Sweeps")
-    // The desktop's middle-column tabs are not shown on a phone.
-    await expect(page.getByRole("tablist", { name: "Trades" })).toBeHidden()
-    for (const name of [
-      "All codes",
-      "Watchlist",
-      "Order book",
-      "Tape",
-    ] as const) {
-      await tabs.getByRole("tab", { name }).click()
-      await shows(name)
-    }
-    // The tab is in the URL, so a shared link opens on it.
-    await expect(page).toHaveURL(/[?&]panel=tape(&|$)/)
 
     // A finger dragged across the candle chart pans the footprint chart by the
     // same minutes.
@@ -249,9 +215,6 @@ test.describe("on a phone", () => {
         return Math.abs(one.from - dragged1.from - (two.from - dragged2.from))
       })
       .toBeLessThan(0.05)
-
-    await page.reload()
-    await shows("Tape")
     relay.close()
   })
 })

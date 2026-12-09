@@ -13,7 +13,13 @@ import {
 } from "../support/ingest"
 import { expect, test } from "../support/test"
 
-const PAGE = "/market-live"
+// Market Ocean's live day, as Market Live Waves drove it: the tape, the
+// charts, the feeds' pills and the page's viewer socket, and the ingest
+// socket that feeds them.
+const PAGE = "/market-ocean"
+// BBCA selected and the tape shown, in the right column's tabs at the
+// default 1280 px.
+const TAPE = `${PAGE}?code=BBCA&pane=tape`
 
 test.describe("signed in", () => {
   test.use({ storageState: MEMBER.storageState })
@@ -26,7 +32,7 @@ test.describe("signed in", () => {
     const frames = session1Today(base)
     // Before the page opens: the snapshot carries these.
     await relay.sendAjaib(frames.slice(0, 10))
-    await page.goto(`${DASHBOARD}${PAGE}?panel=tape`)
+    await page.goto(`${DASHBOARD}${TAPE}`)
     const tape = page.getByRole("region", { name: "Running trades" })
     // A recorded trade number, as this test renumbered it.
     const row = (recorded: number) =>
@@ -121,8 +127,9 @@ test.describe("signed in", () => {
         type: "SELL",
       }),
     ])
-    // A desktop's width: 10 minutes of the footprint chart then read as text.
-    await page.setViewportSize({ width: 1920, height: 1080 })
+    // A 5K screen's width: 10 minutes of the footprint chart, in Market
+    // Ocean's charts column, then read as text.
+    await page.setViewportSize({ width: 5120, height: 1440 })
     await page.goto(`${DASHBOARD}${PAGE}?code=${code}`)
     const footprint = page.getByRole("region", { name: "Footprint" })
     const minute = (at: number) => `${wibTime(at).slice(0, 5)}:00`
@@ -310,7 +317,9 @@ test.describe("signed in", () => {
       })
       .toBeLessThan(0.05)
 
-    // The wheel zooms the footprint chart alone.
+    // The wheel zooms the footprint chart alone, over its plot: the drag
+    // ended over its price scale.
+    await page.mouse.move(box2.x + box2.width / 2, y2)
     const before1 = await range(candleChart)
     await page.mouse.wheel(0, -600)
     await expect.poll(() => width(footprintChart)).toBeLessThan(9)
@@ -457,7 +466,7 @@ test.describe("signed in", () => {
     const relay = await openIngest()
     await relay.sendAjaib(session1Today(freshTradeNumbers()).slice(0, 5))
     await relay.report("Stockbit", "alive")
-    await page.goto(`${DASHBOARD}${PAGE}?panel=tape`)
+    await page.goto(`${DASHBOARD}${TAPE}`)
     const conditions = page.getByRole("group", { name: "Market conditions" })
     const pill = (feed: string) =>
       conditions.getByRole("listitem").filter({ hasText: feed })
@@ -507,7 +516,7 @@ test.describe("signed in", () => {
         void socket.close({ code: 1012, reason: "Restart" })
       }
     })
-    await page.goto(`${DASHBOARD}${PAGE}?panel=tape`)
+    await page.goto(`${DASHBOARD}${TAPE}`)
     const conditions = page.getByRole("group", { name: "Market conditions" })
     await expect(conditions.getByRole("list", { name: "Feeds" })).toBeVisible()
     await expect.poll(() => dropPage !== undefined).toBe(true)
@@ -524,12 +533,6 @@ test.describe("signed in", () => {
     })
   })
 
-  test("the nav leads to Market Live Waves", async ({ page }) => {
-    await page.goto(`${DASHBOARD}/account`)
-    await page.getByRole("link", { name: "Market Live Waves" }).first().click()
-    await expect(page).toHaveURL(`${DASHBOARD}${PAGE}`)
-  })
-
   test("a signed-out reconnect closes with 4401 and lands on sign-in", async ({
     page,
     context,
@@ -541,7 +544,7 @@ test.describe("signed in", () => {
       dropPage = () => socket.close({ code: 1012, reason: "Restart" })
       void server
     })
-    await page.goto(`${DASHBOARD}${PAGE}?panel=tape`)
+    await page.goto(`${DASHBOARD}${TAPE}`)
     await expect(
       page.getByRole("heading", { name: "Running trades" })
     ).toBeVisible()
@@ -549,21 +552,16 @@ test.describe("signed in", () => {
     await page.unrouteAll()
     await context.clearCookies()
     dropPage!()
-    await expect(page).toHaveURL(signInUrl(`${PAGE}?panel=tape`), {
+    await expect(page).toHaveURL(signInUrl(TAPE), {
       timeout: 15_000,
     })
   })
 
-  test("a 4426 close asks for a reload whichever tab is open", async ({
-    page,
-  }) => {
+  test("a 4426 close asks for a reload", async ({ page }) => {
     await page.routeWebSocket(/\/market-live\/live$/, (socket) =>
       socket.close({ code: 4426, reason: "New version, reload" })
     )
-    await page.goto(`${DASHBOARD}${PAGE}`)
-    await expect(
-      page.getByRole("tab", { name: /^Buy\/Sell sweeps/ })
-    ).toHaveAttribute("aria-selected", "true")
+    await page.goto(`${DASHBOARD}${PAGE}?code=BBCA`)
     const alert = page.getByRole("alert")
     await expect(alert).toBeVisible()
     await expect(alert).toContainText("Reload to continue")
@@ -593,7 +591,7 @@ test.describe("the tape at peak", () => {
         })
       )
     )
-    await page.goto(`${DASHBOARD}${PAGE}?panel=tape`)
+    await page.goto(`${DASHBOARD}${TAPE}`)
     const tape = page.getByRole("region", { name: "Running trades" })
     await expect(
       tape.locator(`tr[data-trade-number="${base + newer}"]`)
@@ -681,7 +679,7 @@ test.describe("the tape at peak", () => {
         board: "NG",
       }),
     ])
-    await page.goto(`${DASHBOARD}${PAGE}?panel=tape`)
+    await page.goto(`${DASHBOARD}${TAPE}`)
     const tape = page.getByRole("region", { name: "Running trades" })
     const row = (n: number) =>
       tape.locator(`tr[data-trade-number="${base + n}"]`)
@@ -733,7 +731,7 @@ test.describe("the tape at peak", () => {
         })
       )
     await relay.sendAjaib(trades(1, 100))
-    await page.goto(`${DASHBOARD}${PAGE}?panel=tape`)
+    await page.goto(`${DASHBOARD}${TAPE}`)
     const tape = page.getByRole("region", { name: "Running trades" })
     const row = (n: number) =>
       tape.locator(`tr[data-trade-number="${base + n}"]`)
@@ -772,7 +770,7 @@ test.describe("the tape at peak", () => {
         })
       )
     )
-    await page.goto(`${DASHBOARD}${PAGE}?panel=tape`)
+    await page.goto(`${DASHBOARD}${TAPE}`)
     const tape = page.getByRole("region", { name: "Running trades" })
     await expect(
       tape.locator(`tr[data-trade-number="${base + 100}"]`)

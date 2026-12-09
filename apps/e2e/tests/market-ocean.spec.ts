@@ -2,7 +2,7 @@
 // /market-ocean shows the selected code in depth on Market Live Waves' one
 // viewer socket. A click on the tape, All codes or the watchlist, or the
 // Ctrl+K palette, selects in place; a recorded day replays; a sweep alert
-// plays from one tab only beside Live Waves.
+// plays from one tab only.
 import type { Page } from "@playwright/test"
 import { WibDate } from "@workspace/relay"
 
@@ -134,12 +134,13 @@ test("Market Ocean is first in the Market group and opens on BBCA over one socke
     "title",
     "Market Ocean"
   )
+  // The pages it took the place of are gone from the nav.
   for (const old of [
     "Market Live Waves",
     "Market Ocean Bubbles",
     "Order Book Sonar",
   ])
-    await expect(sidebar.getByRole("link", { name: old })).toBeVisible()
+    await expect(sidebar.getByRole("link", { name: old })).toHaveCount(0)
 
   await sidebar.getByRole("link", { name: "Market Ocean", exact: true }).click()
   await expect(page).toHaveURL(`${DASHBOARD}${PAGE}?code=BBCA`)
@@ -283,7 +284,7 @@ test("a recorded day replays the charts, the book, the sweeps and the tape at th
   const row = tape.locator(`tr[data-trade-number="${base + 2}"]`)
   await expect(row).toBeVisible()
   // Closed once the trades left the merge window, and recorded once the
-  // close's flush has run, as market-live-recorded-day.spec.ts does.
+  // close's flush has run, as market-ocean-recorded-day.spec.ts does.
   const arrivedBy = marketNow()
   await page.waitForTimeout(untilMarketTime(arrivedBy + MERGE_WINDOW))
   relay.close()
@@ -302,7 +303,7 @@ test("a recorded day replays the charts, the book, the sweeps and the tape at th
   await expect(row).toBeVisible()
   // The book is the recorded day's, at the cursor. A fresh code is off the
   // day's stored code list, so the day never records its book (ADR 0095 in
-  // apps/dashboard/docs/adr); market-live-recorded-day.spec.ts replays one.
+  // apps/dashboard/docs/adr); market-ocean-recorded-day.spec.ts replays one.
   const book = page.getByRole("region", { name: "Order book" })
   await expect(book).toContainText("Not recorded")
   const sweeps = page.getByRole("region", { name: "Sweep log" })
@@ -342,7 +343,7 @@ test("a recorded day replays the charts, the book, the sweeps and the tape at th
   expect(socket.most()).toBe(0)
 })
 
-test("with Market Live Waves open in another tab, a sweep alert plays once", async ({
+test("with Market Ocean open in two tabs, a sweep alert plays once", async ({
   context,
 }) => {
   await context.addInitScript(recordNotes)
@@ -351,8 +352,8 @@ test("with Market Live Waves open in another tab, a sweep alert plays once", asy
   const code = freshCode("OS")
   const ocean = await context.newPage()
   await ocean.goto(`${DASHBOARD}${PAGE}?code=BBCA&pane=tape`)
-  const waves = await context.newPage()
-  await waves.goto(`${DASHBOARD}/market-live?panel=tape`)
+  const other = await context.newPage()
+  await other.goto(`${DASHBOARD}${PAGE}?code=BBCA&pane=tape`)
   // Both pages live: another code's trade is on both tapes.
   await relay.sendAjaib([
     ajaibTradeToday({
@@ -363,7 +364,7 @@ test("with Market Live Waves open in another tab, a sweep alert plays once", asy
       lot: 1,
     }),
   ])
-  for (const page of [ocean, waves])
+  for (const page of [ocean, other])
     await expect(
       page
         .getByRole("region", { name: "Running trades" })
@@ -378,16 +379,16 @@ test("with Market Live Waves open in another tab, a sweep alert plays once", asy
   const speaker = ocean.getByRole("button", { name: "Sweep alert sound" })
   await speaker.click()
   await expect(speaker).toHaveAttribute("aria-pressed", "true")
-  // Live Waves' tab hears the toggle and is woken by a key press too, so
+  // The other tab hears the toggle and is woken by a key press too, so
   // either tab could play.
   await expect(
-    waves.getByRole("button", { name: "Sweep alert sound" })
+    other.getByRole("button", { name: "Sweep alert sound" })
   ).toHaveAttribute("aria-pressed", "true")
-  await waves.keyboard.press("Shift")
+  await other.keyboard.press("Shift")
 
   const { trades, bigSeq } = standingOut(code, base)
   await relay.sendAjaib(trades)
-  for (const page of [ocean, waves])
+  for (const page of [ocean, other])
     await expect(
       page
         .getByRole("region", { name: "Running trades" })
@@ -399,10 +400,10 @@ test("with Market Live Waves open in another tab, a sweep alert plays once", asy
       BUY_FIRST_NOTE
     )
   await expect
-    .poll(async () => (await buys(ocean)) + (await buys(waves)))
+    .poll(async () => (await buys(ocean)) + (await buys(other)))
     .toBe(1)
   // And no second sound follows.
   await ocean.waitForTimeout(1_000)
-  expect((await buys(ocean)) + (await buys(waves))).toBe(1)
+  expect((await buys(ocean)) + (await buys(other))).toBe(1)
   relay.close()
 })

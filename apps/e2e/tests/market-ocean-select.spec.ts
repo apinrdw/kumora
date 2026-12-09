@@ -1,20 +1,16 @@
-// Seam (b) of spec apinrdw/kumora#138, choosing the selected stock code: the
-// chart header's search, the `/` and Ctrl+K palette, and a tape row. Each
-// lands in the URL and goes down the viewer socket as a new Select.
+// Seam (b) of spec apinrdw/kumora#138, choosing the selected stock code, as
+// Market Live Waves had it and Market Ocean keeps it: the chart header's
+// search and the Ctrl+K palette. Each lands in the URL and goes down the
+// viewer socket as a new Select. market-ocean.spec.ts selects from the tape,
+// All codes and the watchlist.
 import type { Page } from "@playwright/test"
 
 import { DASHBOARD, MEMBER } from "../support/accounts"
-import {
-  freshTradeNumbers,
-  openIngest,
-  session1Today,
-  storeRecordedCodeList,
-  wibToday,
-} from "../support/ingest"
+import { storeRecordedCodeList, wibToday } from "../support/ingest"
 import { expect, test } from "../support/test"
 import { recordVideo } from "../support/video"
 
-const PAGE = "/market-live"
+const PAGE = "/market-ocean"
 
 // The page's viewer socket, passed through Playwright so the test reads each
 // Select the page sends.
@@ -104,7 +100,7 @@ test("the Ctrl+K palette selects a code", async ({ page }) => {
   await page.keyboard.press("Control+k")
   const palette = page.getByRole("dialog", { name: "Go to code" })
   await expect(palette).toBeVisible()
-  // Market Live Waves keeps Ctrl+K; the Shell's command palette leaves it alone.
+  // Market Ocean keeps Ctrl+K; the Shell's command palette leaves it alone.
   await expect(
     page.getByRole("dialog", { name: "Command palette" })
   ).toHaveCount(0)
@@ -122,28 +118,7 @@ test("the Ctrl+K palette selects a code", async ({ page }) => {
   await expect.poll(() => selected).toEqual(["BBCA", "BBRI", "GOTO"])
 })
 
-test("clicking a tape row selects its code", async ({ page }) => {
-  const relay = await openIngest()
-  const base = freshTradeNumbers()
-  await relay.sendAjaib(session1Today(base).slice(0, 10))
-  const selected = await recordSelects(page)
-  await page.goto(`${DASHBOARD}${PAGE}?panel=tape`)
-  await expect.poll(() => selected).toEqual(["BBCA"])
-  const tape = page.getByRole("region", { name: "Running trades" })
-  const row = tape.locator(`tr[data-trade-number="${base + 22265}"]`)
-  await expect(row).toContainText("BREN")
-  await row.click()
-  await expect(page).toHaveURL(`${DASHBOARD}${PAGE}?panel=tape&code=BREN`)
-  await expect(
-    page.getByRole("region", { name: "Chart" }).getByRole("heading", {
-      name: "BREN",
-    })
-  ).toBeVisible()
-  await expect.poll(() => selected).toEqual(["BBCA", "BREN"])
-  relay.close()
-})
-
-test("the selected code survives a reload, and a bad one falls back", async ({
+test("the selected code survives a reload, and a bad one falls back to the code viewed last", async ({
   page,
 }) => {
   const selected = await recordSelects(page)
@@ -157,5 +132,6 @@ test("the selected code survives a reload, and a bad one falls back", async ({
   await expect.poll(() => selected).toEqual(["GOTO", "GOTO"])
 
   await page.goto(`${DASHBOARD}${PAGE}?code=not%20a%20code`)
-  await expect(chart.getByRole("heading", { name: "BBCA" })).toBeVisible()
+  await expect(page).toHaveURL(`${DASHBOARD}${PAGE}?code=GOTO`)
+  await expect(chart.getByRole("heading", { name: "GOTO" })).toBeVisible()
 })
