@@ -1,8 +1,9 @@
 // The Broker inventory tab's Broker summary (spec apinrdw/kumora#437,
 // "Broker summary"; sortable as in spec apinrdw/kumora#925): every broker
-// code and investor type that traded the code in the range, by net unless a
-// header sorts it, with a swatch on each plotted one. A row's click adds or
-// removes its line (`toggleRow`).
+// code and investor type that traded the code in the range, or on the day
+// the chart marks (apinrdw/kumora#949), by net unless a header sorts it,
+// with a swatch on each plotted one. A row's click adds or removes its line
+// (`toggleRow`).
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 import { type ReactNode, useMemo } from "react"
@@ -114,6 +115,7 @@ export function BrokerSummary({
   onFocus,
   sort,
   onSort,
+  period,
   action,
 }: {
   rows: ReadonlyArray<SummaryRow>
@@ -129,6 +131,8 @@ export function BrokerSummary({
   // From the URL.
   sort: SummarySort
   onSort: (sort: SummarySort) => void
+  // Beside the heading: the day the rows read, when not the range.
+  period?: ReactNode
   // At the heading row's end: the dock's collapse button.
   action?: ReactNode
 }) {
@@ -146,6 +150,7 @@ export function BrokerSummary({
           <h3 id="broker-summary" className="text-[13px] font-semibold">
             Broker summary
           </h3>
+          {period}
           <span className="text-[12px] text-muted-foreground">
             Sort by any column · click a row to add or remove its line
           </span>
