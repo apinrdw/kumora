@@ -1,7 +1,12 @@
 import { DateTime, Effect } from "effect"
 import { describe, expect, it } from "@effect/vitest"
 
-import { chartMinutes, panShift, windowAround } from "@/lib/chart-nav"
+import {
+  centredOn,
+  chartMinutes,
+  panShift,
+  windowAround,
+} from "@/lib/chart-nav"
 
 const at = (wib: string) =>
   DateTime.toEpochMillis(DateTime.makeUnsafe(`2026-11-09T${wib}+07:00`))
@@ -15,6 +20,26 @@ describe("the footprint chart's 10-minute window", () => {
         // A fractional middle (a resize mid-pan) lands on whole indices.
         expect(yield* windowAround(20.6, 10)).toEqual({ from: 17, to: 26 })
       })
+  )
+})
+
+describe("the candle chart centred on a picked minute", () => {
+  it.effect("keeps its zoom around the minute's bar", () =>
+    Effect.gen(function* () {
+      expect(yield* centredOn(30, { from: 36, to: 69 })).toEqual({
+        from: 13.5,
+        to: 46.5,
+      })
+    })
+  )
+
+  it.effect("zoomed out past an hour, shows half an hour around it", () =>
+    Effect.gen(function* () {
+      expect(yield* centredOn(30, { from: -65, to: 65 })).toEqual({
+        from: 15,
+        to: 45,
+      })
+    })
   )
 })
 

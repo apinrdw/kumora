@@ -22,6 +22,21 @@ export const windowAround = (middle: number, count: number) =>
     return { from, to: from + count - 1 }
   })
 
+// The widest the candle chart stays when it centres on a picked minute, and
+// what it shows instead, in bars: a minute among more than an hour's is too
+// small to find.
+const CENTRED_MOST = 60
+const CENTRED_INSTEAD = 30
+
+// The visible logical range that centres bar `index`: `shown`'s zoom kept,
+// unless that is wider than an hour.
+export const centredOn = (index: number, shown: BarRange) =>
+  Effect.sync((): BarRange => {
+    const width = shown.to - shown.from
+    const half = (width > CENTRED_MOST ? CENTRED_INSTEAD : width) / 2
+    return { from: index - half, to: index + half }
+  })
+
 // How many bars a range change moved, when it is a pan: the width kept and
 // the range moved. A zoom (the width changed) or no move is no pan.
 export const panShift = (previous: BarRange, next: BarRange) =>

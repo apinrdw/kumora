@@ -86,10 +86,21 @@ export const makeVolumePane = (chart: IChartApi, colors: VolumeColors) =>
     const series = [all, sides, buys] as const
 
     return {
-      setData: (bars: ReadonlyArray<VolumeBar>) => {
+      // `blank` are the minutes the candles draw as whitespace.
+      // Decision: the candle chart's volume series hold every minute its candles do
+      // (apps/dashboard/docs/adr/0176-the-candle-charts-volume-series-hold-every-minute-its-candles-do.md)
+      setData: (
+        bars: ReadonlyArray<VolumeBar>,
+        blank: ReadonlyArray<UTCTimestamp>
+      ) => {
         const drawn = bars.map(points)
+        const empty = blank.map((time) => ({ time }))
         series.forEach((histogram, index) =>
-          histogram.setData(drawn.map((bar) => bar[index]))
+          histogram.setData(
+            [...drawn.map((bar) => bar[index]), ...empty].sort(
+              (a, b) => a.time - b.time
+            )
+          )
         )
       },
       update: (bar: VolumeBar, historical: boolean) => {
