@@ -9,12 +9,12 @@ const PROJECTS = [
   {
     name: "chromium",
     dependencies: ["setup"],
-    testIgnore: [/market-live[\w-]*\.spec\.ts$/, /cold-day\.spec\.ts$/],
+    testIgnore: [/market-ocean[\w-]*\.spec\.ts$/, /cold-day\.spec\.ts$/],
   },
   {
     name: "trading-day",
     dependencies: ["setup"],
-    testMatch: /market-live[\w-]*\.spec\.ts$/,
+    testMatch: /market-ocean[\w-]*\.spec\.ts$/,
     workers: 1,
   },
   {
@@ -107,10 +107,13 @@ describe("onlyFiles", () => {
 
   it("narrows a project to its picked specs and drops the projects it waited on", () => {
     expect(
-      onlyFiles(PROJECTS, ["market-live-select.spec.ts", "cold-day.spec.ts"])
+      onlyFiles(PROJECTS, [
+        "market-ocean-watchlist.spec.ts",
+        "cold-day.spec.ts",
+      ])
     ).toEqual([
       PROJECTS[0],
-      { ...PROJECTS[2], testMatch: ["market-live-select.spec.ts"] },
+      { ...PROJECTS[2], testMatch: ["market-ocean-watchlist.spec.ts"] },
       {
         ...PROJECTS[3],
         dependencies: ["setup", "trading-day"],

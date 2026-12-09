@@ -20,11 +20,12 @@ test("Ctrl+K opens the command palette, and a page command opens that page", asy
   await expect(palette.getByRole("option", { name: "Sign out" })).toBeVisible()
   await expect(palette.getByRole("option", { name: "Accounts" })).toHaveCount(0)
 
-  await page.keyboard.type("bubbles")
+  await page.keyboard.type("ocean")
   await page.keyboard.press("Enter")
 
   await expect(palette).toBeHidden()
-  await expect(page).toHaveURL(`${DASHBOARD}/market-bubbles`)
+  // The page puts the code viewed last in the URL.
+  await expect(page).toHaveURL(new RegExp(`^${DASHBOARD}/market-ocean(\\?|$)`))
 })
 
 test("the header's Commands button opens the palette, and Escape returns focus to it", async ({

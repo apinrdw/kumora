@@ -36,11 +36,13 @@ test("the sidebar's links aren't underlined, and Collapse holds it to the icon r
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto(`${DASHBOARD}/account`)
   const sidebar = page.getByRole("navigation", { name: "Main navigation" })
-  const waves = sidebar.getByRole("link", { name: "Market Live Waves" })
-  await expect(waves).toBeVisible()
-  await expect(waves).toHaveCSS("text-decoration-line", "none")
-  await expect(sidebar.getByText("Order Book Sonar")).toBeVisible()
-  await expect(sidebar.getByText("Market Ocean Bubbles")).toBeVisible()
+  const ocean = sidebar.getByRole("link", {
+    name: "Market Ocean",
+    exact: true,
+  })
+  await expect(ocean).toBeVisible()
+  await expect(ocean).toHaveCSS("text-decoration-line", "none")
+  await expect(sidebar.getByText("Investor Tides")).toBeVisible()
   await expect(sidebar).toHaveCSS("width", "244px")
 
   const collapse = sidebar.getByRole("button", { name: "Collapse navigation" })
@@ -48,7 +50,7 @@ test("the sidebar's links aren't underlined, and Collapse holds it to the icon r
   await collapse.click()
   await expect(collapse).toHaveAttribute("aria-pressed", "true")
   await expect(sidebar).toHaveCSS("width", "64px")
-  await expect(sidebar.getByText("Market Live Waves")).toBeHidden()
+  await expect(sidebar.getByText("Market Ocean", { exact: true })).toBeHidden()
 
   await page.reload()
   await expect(sidebar).toHaveCSS("width", "64px")
@@ -56,5 +58,5 @@ test("the sidebar's links aren't underlined, and Collapse holds it to the icon r
   await collapse.click()
   await expect(collapse).toHaveAttribute("aria-pressed", "false")
   await expect(sidebar).toHaveCSS("width", "244px")
-  await expect(sidebar.getByText("Market Live Waves")).toBeVisible()
+  await expect(sidebar.getByText("Market Ocean", { exact: true })).toBeVisible()
 })

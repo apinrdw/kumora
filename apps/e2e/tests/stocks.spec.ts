@@ -1546,9 +1546,9 @@ test.describe.serial("the stock page", () => {
       )
     })
 
-    test("/ focuses it from Market Live Waves", async ({ page }) => {
+    test("/ focuses it from Market Ocean", async ({ page }) => {
       await page.setViewportSize({ width: 1280, height: 800 })
-      await page.goto(`${DASHBOARD}/market-live`)
+      await page.goto(`${DASHBOARD}/market-ocean?code=BBCA`)
       await expect(async () => {
         await page.locator("body").press("/")
         await expect(stockSearch(page)).toBeFocused({ timeout: 1000 })
@@ -1580,7 +1580,7 @@ test.describe.serial("the stock page", () => {
       await expect(open).toBeVisible()
     })
 
-    test("/stocks opens Market Live Waves' default, then the last stock viewed", async ({
+    test("/stocks opens Market Ocean's default, then the last stock viewed", async ({
       page,
     }) => {
       await page.goto(`${DASHBOARD}/stocks`)
@@ -1975,10 +1975,14 @@ const zoomIn = async (page: Page, most: number) => {
   return inView(page)
 }
 
+// The legend's date links, which still name Market Live Waves and link to
+// its /market-live path, a redirect that opens the day in Market Ocean.
+const LEGEND_DAY_LINK = /in Market Live Waves$/
+
 // The day the legend's first date link opens.
 const linkedDay = (side: Locator) =>
   side
-    .getByRole("link", { name: /in Market Live Waves$/ })
+    .getByRole("link", { name: LEGEND_DAY_LINK })
     .first()
     .getAttribute("href")
     .then((href) => href?.replace(/.*day=/, ""))
@@ -2834,7 +2838,7 @@ test.describe.serial("the Broker inventory tab", () => {
     )
   })
 
-  test("opens a candle's day in Market Live Waves, and Back restores the view", async ({
+  test("opens a candle's day in Market Ocean, and Back restores the view", async ({
     page,
   }) => {
     const days = tradingDaysBeforeToday(80)
@@ -2864,7 +2868,7 @@ test.describe.serial("the Broker inventory tab", () => {
     }).toPass()
     await page.mouse.click(body.x, body.y)
     await expect(page).toHaveURL(
-      `${DASHBOARD}/market-live?code=BBCA&day=${newest}`
+      `${DASHBOARD}/market-ocean?code=BBCA&day=${newest}`
     )
     await page.goBack()
     await expect(page).toHaveURL(`${DASHBOARD}/stocks/BBCA?range=2W`)
@@ -2901,9 +2905,7 @@ test.describe.serial("the Broker inventory tab", () => {
     // Range, through the newest day.
     await expect(legend(page)).toContainText("Range")
     await expect(
-      legend(page)
-        .getByRole("link", { name: /in Market Live Waves$/ })
-        .last()
+      legend(page).getByRole("link", { name: LEGEND_DAY_LINK }).last()
     ).toHaveAttribute("href", new RegExp(`day=${days.at(-1)}$`))
     await expect.poll(() => markedDay(page)).toBeUndefined()
     // A third of the way down: empty space, above the flat candles.
@@ -2967,7 +2969,7 @@ test.describe.serial("the Broker inventory tab", () => {
     await expect(page).toHaveURL(url)
   })
 
-  test("a drag selects days, a reload keeps them, and a date opens Market Live Waves with Back restoring them", async ({
+  test("a drag selects days, a reload keeps them, and a date opens Market Ocean with Back restoring them", async ({
     page,
   }) => {
     const days = tradingDaysBeforeToday(80)
@@ -3012,11 +3014,11 @@ test.describe.serial("the Broker inventory tab", () => {
     await expect.poll(() => linkedDay(legend(page))).toBe(from)
     await expect(async () => {
       await legend(page)
-        .getByRole("link", { name: /in Market Live Waves$/ })
+        .getByRole("link", { name: LEGEND_DAY_LINK })
         .first()
         .click()
       await expect(page).toHaveURL(
-        `${DASHBOARD}/market-live?code=BBCA&day=${from}`,
+        `${DASHBOARD}/market-ocean?code=BBCA&day=${from}`,
         { timeout: 1000 }
       )
     }).toPass()
@@ -3034,7 +3036,7 @@ test.describe.serial("the Broker inventory tab", () => {
     await expect(legend(page)).toContainText(/Range.+\d+ days/)
   })
 
-  test("a screen reader reaches a candle's day as a link to it in Market Live Waves", async ({
+  test("a screen reader reaches a candle's day as a link to it in Market Ocean", async ({
     page,
   }) => {
     const newest = tradingDaysBeforeToday(80).at(-1) ?? ""
@@ -3046,7 +3048,7 @@ test.describe.serial("the Broker inventory tab", () => {
     }).format(new Date(`${newest}T00:00:00Z`))
     await page.goto(`${DASHBOARD}/stocks/BBCA?range=2W`)
     const candle = brokerInventory(page).getByRole("link", {
-      name: `Open ${named} in Market Live Waves`,
+      name: `Open ${named} in Market Ocean`,
       exact: true,
     })
     // Its href, not a click: a screen reader follows it natively, which a
@@ -3054,7 +3056,7 @@ test.describe.serial("the Broker inventory tab", () => {
     // nothing.
     await expect(candle).toHaveAttribute(
       "href",
-      `/market-live?code=BBCA&day=${newest}`
+      `/market-ocean?code=BBCA&day=${newest}`
     )
     // Hidden until focused; focused by the keyboard, it shows over the
     // chart, so a sighted keyboard user sees where focus is.
