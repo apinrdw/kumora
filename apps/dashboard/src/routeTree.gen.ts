@@ -14,6 +14,9 @@ import { Route as AccountDeletedRouteImport } from './routes/account-deleted'
 import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
 import { Route as HolderMapRouteImport } from './routes/holder-map'
 import { Route as HolderMovesRouteImport } from './routes/holder-moves'
+import { Route as MarketBubblesRouteImport } from './routes/market-bubbles'
+import { Route as MarketLiveRouteImport } from './routes/market-live'
+import { Route as OrderBookRadarRouteImport } from './routes/order-book-radar'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as SignUpRouteImport } from './routes/sign-up'
@@ -24,10 +27,7 @@ import { Route as AppAccountRouteImport } from './routes/_app/account'
 import { Route as AppDeleteAccountRouteImport } from './routes/_app/delete-account'
 import { Route as AppInvestorHarborRouteImport } from './routes/_app/investor-harbor'
 import { Route as AppInvestorTidesRouteImport } from './routes/_app/investor-tides'
-import { Route as AppMarketBubblesRouteImport } from './routes/_app/market-bubbles'
-import { Route as AppMarketLiveRouteImport } from './routes/_app/market-live'
 import { Route as AppMarketOceanRouteImport } from './routes/_app/market-ocean'
-import { Route as AppOrderBookRadarRouteImport } from './routes/_app/order-book-radar'
 import { Route as LogosCodeRouteImport } from './routes/logos/$code'
 import { Route as AppAdminDisclosuresRouteImport } from './routes/_app/admin/disclosures'
 import { Route as AppAdminKseiRouteImport } from './routes/_app/admin/ksei'
@@ -59,6 +59,21 @@ const HolderMapRoute = HolderMapRouteImport.update({
 const HolderMovesRoute = HolderMovesRouteImport.update({
   id: '/holder-moves',
   path: '/holder-moves',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MarketBubblesRoute = MarketBubblesRouteImport.update({
+  id: '/market-bubbles',
+  path: '/market-bubbles',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MarketLiveRoute = MarketLiveRouteImport.update({
+  id: '/market-live',
+  path: '/market-live',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OrderBookRadarRoute = OrderBookRadarRouteImport.update({
+  id: '/order-book-radar',
+  path: '/order-book-radar',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ResetPasswordRoute = ResetPasswordRouteImport.update({
@@ -111,24 +126,9 @@ const AppInvestorTidesRoute = AppInvestorTidesRouteImport.update({
   path: '/investor-tides',
   getParentRoute: () => AppRoute,
 } as any)
-const AppMarketBubblesRoute = AppMarketBubblesRouteImport.update({
-  id: '/market-bubbles',
-  path: '/market-bubbles',
-  getParentRoute: () => AppRoute,
-} as any)
-const AppMarketLiveRoute = AppMarketLiveRouteImport.update({
-  id: '/market-live',
-  path: '/market-live',
-  getParentRoute: () => AppRoute,
-} as any)
 const AppMarketOceanRoute = AppMarketOceanRouteImport.update({
   id: '/market-ocean',
   path: '/market-ocean',
-  getParentRoute: () => AppRoute,
-} as any)
-const AppOrderBookRadarRoute = AppOrderBookRadarRouteImport.update({
-  id: '/order-book-radar',
-  path: '/order-book-radar',
   getParentRoute: () => AppRoute,
 } as any)
 const LogosCodeRoute = LogosCodeRouteImport.update({
@@ -178,6 +178,9 @@ export interface FileRoutesByFullPath {
   '/forgot-password': typeof ForgotPasswordRoute
   '/holder-map': typeof HolderMapRoute
   '/holder-moves': typeof HolderMovesRoute
+  '/market-bubbles': typeof MarketBubblesRoute
+  '/market-live': typeof MarketLiveRoute
+  '/order-book-radar': typeof OrderBookRadarRoute
   '/reset-password': typeof ResetPasswordRoute
   '/sign-in': typeof SignInRoute
   '/sign-up': typeof SignUpRoute
@@ -187,10 +190,7 @@ export interface FileRoutesByFullPath {
   '/delete-account': typeof AppDeleteAccountRoute
   '/investor-harbor': typeof AppInvestorHarborRoute
   '/investor-tides': typeof AppInvestorTidesRoute
-  '/market-bubbles': typeof AppMarketBubblesRoute
-  '/market-live': typeof AppMarketLiveRoute
   '/market-ocean': typeof AppMarketOceanRoute
-  '/order-book-radar': typeof AppOrderBookRadarRoute
   '/logos/$code': typeof LogosCodeRoute
   '/admin/disclosures': typeof AppAdminDisclosuresRoute
   '/admin/ksei': typeof AppAdminKseiRoute
@@ -205,6 +205,9 @@ export interface FileRoutesByTo {
   '/forgot-password': typeof ForgotPasswordRoute
   '/holder-map': typeof HolderMapRoute
   '/holder-moves': typeof HolderMovesRoute
+  '/market-bubbles': typeof MarketBubblesRoute
+  '/market-live': typeof MarketLiveRoute
+  '/order-book-radar': typeof OrderBookRadarRoute
   '/reset-password': typeof ResetPasswordRoute
   '/sign-in': typeof SignInRoute
   '/sign-up': typeof SignUpRoute
@@ -214,10 +217,7 @@ export interface FileRoutesByTo {
   '/delete-account': typeof AppDeleteAccountRoute
   '/investor-harbor': typeof AppInvestorHarborRoute
   '/investor-tides': typeof AppInvestorTidesRoute
-  '/market-bubbles': typeof AppMarketBubblesRoute
-  '/market-live': typeof AppMarketLiveRoute
   '/market-ocean': typeof AppMarketOceanRoute
-  '/order-book-radar': typeof AppOrderBookRadarRoute
   '/logos/$code': typeof LogosCodeRoute
   '/': typeof AppIndexRoute
   '/admin/disclosures': typeof AppAdminDisclosuresRoute
@@ -235,6 +235,9 @@ export interface FileRoutesById {
   '/forgot-password': typeof ForgotPasswordRoute
   '/holder-map': typeof HolderMapRoute
   '/holder-moves': typeof HolderMovesRoute
+  '/market-bubbles': typeof MarketBubblesRoute
+  '/market-live': typeof MarketLiveRoute
+  '/order-book-radar': typeof OrderBookRadarRoute
   '/reset-password': typeof ResetPasswordRoute
   '/sign-in': typeof SignInRoute
   '/sign-up': typeof SignUpRoute
@@ -244,10 +247,7 @@ export interface FileRoutesById {
   '/_app/delete-account': typeof AppDeleteAccountRoute
   '/_app/investor-harbor': typeof AppInvestorHarborRoute
   '/_app/investor-tides': typeof AppInvestorTidesRoute
-  '/_app/market-bubbles': typeof AppMarketBubblesRoute
-  '/_app/market-live': typeof AppMarketLiveRoute
   '/_app/market-ocean': typeof AppMarketOceanRoute
-  '/_app/order-book-radar': typeof AppOrderBookRadarRoute
   '/logos/$code': typeof LogosCodeRoute
   '/_app/': typeof AppIndexRoute
   '/_app/admin/disclosures': typeof AppAdminDisclosuresRoute
@@ -266,6 +266,9 @@ export interface FileRouteTypes {
     | '/forgot-password'
     | '/holder-map'
     | '/holder-moves'
+    | '/market-bubbles'
+    | '/market-live'
+    | '/order-book-radar'
     | '/reset-password'
     | '/sign-in'
     | '/sign-up'
@@ -275,10 +278,7 @@ export interface FileRouteTypes {
     | '/delete-account'
     | '/investor-harbor'
     | '/investor-tides'
-    | '/market-bubbles'
-    | '/market-live'
     | '/market-ocean'
-    | '/order-book-radar'
     | '/logos/$code'
     | '/admin/disclosures'
     | '/admin/ksei'
@@ -293,6 +293,9 @@ export interface FileRouteTypes {
     | '/forgot-password'
     | '/holder-map'
     | '/holder-moves'
+    | '/market-bubbles'
+    | '/market-live'
+    | '/order-book-radar'
     | '/reset-password'
     | '/sign-in'
     | '/sign-up'
@@ -302,10 +305,7 @@ export interface FileRouteTypes {
     | '/delete-account'
     | '/investor-harbor'
     | '/investor-tides'
-    | '/market-bubbles'
-    | '/market-live'
     | '/market-ocean'
-    | '/order-book-radar'
     | '/logos/$code'
     | '/'
     | '/admin/disclosures'
@@ -322,6 +322,9 @@ export interface FileRouteTypes {
     | '/forgot-password'
     | '/holder-map'
     | '/holder-moves'
+    | '/market-bubbles'
+    | '/market-live'
+    | '/order-book-radar'
     | '/reset-password'
     | '/sign-in'
     | '/sign-up'
@@ -331,10 +334,7 @@ export interface FileRouteTypes {
     | '/_app/delete-account'
     | '/_app/investor-harbor'
     | '/_app/investor-tides'
-    | '/_app/market-bubbles'
-    | '/_app/market-live'
     | '/_app/market-ocean'
-    | '/_app/order-book-radar'
     | '/logos/$code'
     | '/_app/'
     | '/_app/admin/disclosures'
@@ -352,6 +352,9 @@ export interface RootRouteChildren {
   ForgotPasswordRoute: typeof ForgotPasswordRoute
   HolderMapRoute: typeof HolderMapRoute
   HolderMovesRoute: typeof HolderMovesRoute
+  MarketBubblesRoute: typeof MarketBubblesRoute
+  MarketLiveRoute: typeof MarketLiveRoute
+  OrderBookRadarRoute: typeof OrderBookRadarRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
   SignInRoute: typeof SignInRoute
   SignUpRoute: typeof SignUpRoute
@@ -395,6 +398,27 @@ declare module '@tanstack/react-router' {
       path: '/holder-moves'
       fullPath: '/holder-moves'
       preLoaderRoute: typeof HolderMovesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/market-bubbles': {
+      id: '/market-bubbles'
+      path: '/market-bubbles'
+      fullPath: '/market-bubbles'
+      preLoaderRoute: typeof MarketBubblesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/market-live': {
+      id: '/market-live'
+      path: '/market-live'
+      fullPath: '/market-live'
+      preLoaderRoute: typeof MarketLiveRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/order-book-radar': {
+      id: '/order-book-radar'
+      path: '/order-book-radar'
+      fullPath: '/order-book-radar'
+      preLoaderRoute: typeof OrderBookRadarRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/reset-password': {
@@ -467,32 +491,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppInvestorTidesRouteImport
       parentRoute: typeof AppRoute
     }
-    '/_app/market-bubbles': {
-      id: '/_app/market-bubbles'
-      path: '/market-bubbles'
-      fullPath: '/market-bubbles'
-      preLoaderRoute: typeof AppMarketBubblesRouteImport
-      parentRoute: typeof AppRoute
-    }
-    '/_app/market-live': {
-      id: '/_app/market-live'
-      path: '/market-live'
-      fullPath: '/market-live'
-      preLoaderRoute: typeof AppMarketLiveRouteImport
-      parentRoute: typeof AppRoute
-    }
     '/_app/market-ocean': {
       id: '/_app/market-ocean'
       path: '/market-ocean'
       fullPath: '/market-ocean'
       preLoaderRoute: typeof AppMarketOceanRouteImport
-      parentRoute: typeof AppRoute
-    }
-    '/_app/order-book-radar': {
-      id: '/_app/order-book-radar'
-      path: '/order-book-radar'
-      fullPath: '/order-book-radar'
-      preLoaderRoute: typeof AppOrderBookRadarRouteImport
       parentRoute: typeof AppRoute
     }
     '/logos/$code': {
@@ -560,10 +563,7 @@ interface AppRouteChildren {
   AppDeleteAccountRoute: typeof AppDeleteAccountRoute
   AppInvestorHarborRoute: typeof AppInvestorHarborRoute
   AppInvestorTidesRoute: typeof AppInvestorTidesRoute
-  AppMarketBubblesRoute: typeof AppMarketBubblesRoute
-  AppMarketLiveRoute: typeof AppMarketLiveRoute
   AppMarketOceanRoute: typeof AppMarketOceanRoute
-  AppOrderBookRadarRoute: typeof AppOrderBookRadarRoute
   AppIndexRoute: typeof AppIndexRoute
   AppAdminDisclosuresRoute: typeof AppAdminDisclosuresRoute
   AppAdminKseiRoute: typeof AppAdminKseiRoute
@@ -579,10 +579,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppDeleteAccountRoute: AppDeleteAccountRoute,
   AppInvestorHarborRoute: AppInvestorHarborRoute,
   AppInvestorTidesRoute: AppInvestorTidesRoute,
-  AppMarketBubblesRoute: AppMarketBubblesRoute,
-  AppMarketLiveRoute: AppMarketLiveRoute,
   AppMarketOceanRoute: AppMarketOceanRoute,
-  AppOrderBookRadarRoute: AppOrderBookRadarRoute,
   AppIndexRoute: AppIndexRoute,
   AppAdminDisclosuresRoute: AppAdminDisclosuresRoute,
   AppAdminKseiRoute: AppAdminKseiRoute,
@@ -600,6 +597,9 @@ const rootRouteChildren: RootRouteChildren = {
   ForgotPasswordRoute: ForgotPasswordRoute,
   HolderMapRoute: HolderMapRoute,
   HolderMovesRoute: HolderMovesRoute,
+  MarketBubblesRoute: MarketBubblesRoute,
+  MarketLiveRoute: MarketLiveRoute,
+  OrderBookRadarRoute: OrderBookRadarRoute,
   ResetPasswordRoute: ResetPasswordRoute,
   SignInRoute: SignInRoute,
   SignUpRoute: SignUpRoute,

@@ -15,10 +15,10 @@ describe("a snapshot", () => {
   it.effect("is named for its date and time in WIB", () =>
     Effect.gen(function* () {
       expect(yield* snapshotName(MORNING)).toBe(
-        "market-bubbles-20261116-100005.png"
+        "market-ocean-map-20261116-100005.png"
       )
       expect(yield* snapshotName(LATE)).toBe(
-        "market-bubbles-20261115-235959.png"
+        "market-ocean-map-20261115-235959.png"
       )
     })
   )
@@ -33,7 +33,7 @@ describe("a snapshot", () => {
             MORNING
           )
         ).toEqual([
-          "Market Ocean Bubbles",
+          "Market Ocean map",
           "Mon, 16 Nov 2026 · 10:00:05 WIB",
           "Window 5m",
           "Size Value",
@@ -46,7 +46,7 @@ describe("a snapshot", () => {
             LATE
           )
         ).toEqual([
-          "Market Ocean Bubbles",
+          "Market Ocean map",
           "Sun, 15 Nov 2026 · 23:59:59 WIB",
           "Window D",
           "Size Frequency",

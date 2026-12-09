@@ -11,8 +11,9 @@ import { expect, test } from "../support/test"
 const CPU_SLOWDOWN = 4
 const FRAMES = 120
 const P95_BAR_MS = 16
-// The footprint chart draws its widest view, `sell × buy` text, at this size.
-const VIEWPORT = { width: 1920, height: 1080 }
+// The footprint chart draws its widest view, `sell × buy` text, at this size:
+// Market Ocean's charts column is too narrow for it at 1920 px.
+const VIEWPORT = { width: 5120, height: 1440 }
 // Frames a send carries: about 200 KB of Ajaib JSON.
 const BATCH = 1_000
 // How long the bench serves books, one every half second, so the minutes it
@@ -99,7 +100,7 @@ test("both charts repaint within 16 ms at p95 on VKTR's open at 4× CPU slowdown
 
   await page.addInitScript(timeRepaints)
   await page.setViewportSize(VIEWPORT)
-  await page.goto(`${DASHBOARD}/market-live?code=${code}`)
+  await page.goto(`${DASHBOARD}/market-ocean?code=${code}`)
   const footprint = page.getByRole("region", { name: "Footprint" })
   await expect(footprint).toContainText(
     `Footprint minutes: ${VKTR_OPEN.minutes}`,

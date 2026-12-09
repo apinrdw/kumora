@@ -20,7 +20,6 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
-  type ReactNode,
 } from "react"
 
 import { cn } from "@workspace/ui/lib/utils"
@@ -493,53 +492,22 @@ function ArrivingNote({ view }: { view: SweepView }) {
   )
 }
 
-// The sweep log's Big only toggle, which keeps the sweeps of at least
-// Rp1 B.
-export function BigOnlyToggle({
-  on,
-  onChange,
-}: {
-  on: boolean
-  onChange: (on: boolean) => void
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={on}
-      onClick={() => onChange(!on)}
-      className={cn(
-        "rounded-md border border-border px-1.5 py-px text-[11px] font-normal",
-        on ? "border-primary text-primary" : "hover:bg-elevated"
-      )}
-    >
-      Big only
-    </button>
-  )
-}
-
 /**
  * The Buy/Sell sweep log (layout B's middle column): the selected code's
  * sweeps up to the cursor, newest first, filtered by the picked broker, the
- * top-N threshold and, on a page that has the toggle (`BigOnlyToggle`, in
- * `controls`), Big only (`bigOnly`), auction matches as neutral rows. Clicking a row selects its sweep, which jumps the candle chart
+ * top-N threshold, auction matches as neutral rows. Clicking a row selects its sweep, which jumps the candle chart
  * there; a bubble picked on the candle chart scrolls its row into view.
  */
 export function SweepLog({
   store,
   cursor,
   withBrokers,
-  bigOnly = false,
-  controls,
 }: {
   store: SweepStore
   cursor?: ReplayCursor | undefined
   // Whether the shown day can have broker codes: a recorded day. Its log
   // gains the broker columns.
   withBrokers: boolean
-  // Big only, kept by the page in its URL; off where the page has no toggle.
-  bigOnly?: boolean
-  // The header's own controls after the broker filter: Live Waves' Big only.
-  controls?: ReactNode
 }) {
   const view = useSweepView(store, cursor)
   const empty = useMemo(
@@ -551,11 +519,10 @@ export function SweepLog({
       Effect.runSync(
         logRows(view.kept, {
           threshold: view.threshold.lots,
-          bigOnly,
           at: view.at,
         })
       ),
-    [view.kept, view.threshold, view.at, bigOnly]
+    [view.kept, view.threshold, view.at]
   )
   const counts = useMemo(() => {
     let buy = 0
@@ -583,7 +550,6 @@ export function SweepLog({
         <div className="flex flex-wrap items-center gap-2 text-[13px] font-semibold">
           <h2>Buy/Sell sweeps · {store.code}</h2>
           <BrokerFilter store={store} view={view} withBrokers={withBrokers} />
-          {controls}
         </div>
         <p className="mt-0.5 text-[11px] text-muted-foreground tabular-nums">
           {Effect.runSync(plain(counts.buy + counts.sell))} sweeps · Buy{" "}

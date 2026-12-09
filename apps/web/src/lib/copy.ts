@@ -53,20 +53,12 @@ export const COPY = {
       "The tape is the first page. Your access opens the rest of the terminal.",
     index: [
       {
-        name: "Market Live Waves",
-        body: "The running trade with brokers on every line, a footprint chart of each minute, and sweeps drawn over the order book.",
+        name: "Market Ocean",
+        body: "One screen for the market: a live map of every stock, the Sonar reading every order book for walls and its heavy side, and charts of each minute's footprint with sweeps drawn over the book, beside the running trade with brokers on every line.",
       },
       {
         name: "Sweep alerts",
         body: "A sound and a mark on the tape when a sweep is among the top 1% of that stock's day.",
-      },
-      {
-        name: "Order Book Sonar",
-        body: "Walls absorbed, eaten or reloaded, and the heavy side of each book, across the market.",
-      },
-      {
-        name: "Market Ocean Bubbles",
-        body: "Every stock in one live map, sized and coloured by its buying and selling, grouped by sector.",
       },
       {
         name: "Holdings",
@@ -133,20 +125,12 @@ export const COPY = {
       "Running trade adalah halaman pertama. Akses Anda membuka seluruh terminal.",
     index: [
       {
-        name: "Market Live Waves",
-        body: "Running trade dengan broker di setiap baris, footprint chart per menit, dan sweep di atas order book.",
+        name: "Market Ocean",
+        body: "Satu layar untuk seluruh pasar: peta langsung setiap saham, Sonar yang membaca wall dan sisi berat setiap order book, serta chart footprint per menit dengan sweep di atas order book, di samping running trade dengan broker di setiap baris.",
       },
       {
         name: "Sweep alert",
         body: "Bunyi dan tanda di running trade saat sebuah sweep masuk 1% teratas saham itu hari ini.",
-      },
-      {
-        name: "Order Book Sonar",
-        body: "Wall yang diserap, dimakan, atau diisi ulang, dan sisi berat setiap order book, di seluruh pasar.",
-      },
-      {
-        name: "Market Ocean Bubbles",
-        body: "Setiap saham dalam satu peta langsung, diukur dan diwarnai dari pembelian dan penjualannya, dikelompokkan per sektor.",
       },
       {
         name: "Kepemilikan",

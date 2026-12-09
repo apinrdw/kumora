@@ -42,7 +42,7 @@ function Page() {
         onSnapshot={() => {}}
       />
       <svg>
-        <a href="/market-live?code=BBCA">BBCA</a>
+        <a href="/market-ocean?code=BBCA">BBCA</a>
       </svg>
     </>
   )

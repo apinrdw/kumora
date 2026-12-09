@@ -5,8 +5,8 @@ import { safeRedirect } from "@/lib/redirect"
 
 describe("safeRedirect", () => {
   it.effect.each([
-    ["/market-live", "/market-live"],
-    ["/market-live?day=2026-11-06#tape", "/market-live?day=2026-11-06#tape"],
+    ["/market-ocean", "/market-ocean"],
+    ["/market-ocean?day=2026-11-06#tape", "/market-ocean?day=2026-11-06#tape"],
     ["/", "/"],
   ])("keeps the same-origin path %s", ([raw, expected]) =>
     Effect.gen(function* () {

@@ -8,7 +8,7 @@ import {
 } from "../support/ingest"
 import { expect, test } from "../support/test"
 
-const PAGE = "/market-live"
+const PAGE = "/market-ocean"
 
 test.use({ storageState: MEMBER.storageState })
 
@@ -33,8 +33,9 @@ test("the footprint chart's tabs, imbalance select and POC and VWAP toggles chan
     }),
     ajaibTradeToday({ seq: base + 2, time, ticker: code, price: 505, lot: 30 }),
   ])
-  // A desktop's width: the footprint's cells draw as text.
-  await page.setViewportSize({ width: 1920, height: 1080 })
+  // Wide enough that Market Ocean's charts column draws the footprint's
+  // cells as text and labels its footer: at 1920 px they are compact.
+  await page.setViewportSize({ width: 5120, height: 1440 })
   await page.goto(`${DASHBOARD}${PAGE}?code=${code}`)
   const footprint = page.getByRole("region", { name: "Footprint" })
   const canvas = footprint.locator('[data-chart="footprint"]')

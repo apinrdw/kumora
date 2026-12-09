@@ -1,8 +1,8 @@
-// The Order Book Sonar's scanner of spec apinrdw/kumora#517: every code
-// above the value floor, today or on the previous trading day, split into
-// the Bid-heavy and Offer-heavy halves and ranked within each; a row
-// unfolds its best 5 levels and opens Market Live Waves. The Events feed
-// lists the scanner's codes' events and opens Market Live Waves at one.
+// Market Ocean's Sonar pane (`?pane=sonar`): the Order Book Sonar's scanner
+// of spec apinrdw/kumora#517, every code above the value floor, today or on
+// the previous trading day, split into the Bid-heavy and Offer-heavy halves
+// and ranked within each, and its Events feed of the scanner's codes'
+// events. A row's click selecting its code is market-ocean-sonar.spec.ts's.
 //
 // Books go through the relay to the Test stage's trading-day object. Its
 // previous trading day was never sealed, and the codes made here trade
@@ -16,72 +16,26 @@ import { DASHBOARD, MEMBER } from "../support/accounts"
 import { seedSpecialBoard } from "../support/holdings"
 import { marketNow } from "../support/clock"
 import { freshCode, openIngest } from "../support/ingest"
+import { bookOf as book, eaten, withFigures } from "../support/ocean-sonar"
 import { stockbitOrderBookFrame } from "../support/stockbit"
 import { expect, test } from "../support/test"
 import { WATCHLIST_KEY } from "../support/watchlist"
 
 test.use({ storageState: MEMBER.storageState })
 
-const PAGE = "/order-book-radar"
+const PAGE = "/market-ocean?pane=sonar"
 
-interface Figures {
-  readonly last?: number
-  readonly previousClose?: number
-  readonly previousValue?: number
-  readonly value?: number
+const sonar = (page: Page) =>
+  page.getByRole("region", { name: "Sonar", exact: true })
+
+// The Sonar pane, live: its snapshot has landed.
+const openSonar = async (page: Page) => {
+  await page.goto(`${DASHBOARD}${PAGE}`)
+  await expect(sonar(page)).toHaveAttribute("data-feed", "live")
 }
 
-// A book event as the wire carries it, `at` in epoch ms.
-type WireEvent = Record<string, unknown> & { code: string; at: number }
-
-// Every snapshot's scanner figures, with `figures` for their codes, and its
-// book events with `events`, stamped from the snapshot's send time.
-const withFigures = (
-  page: Page,
-  figures: Record<string, Figures>,
-  events: (sentAt: number) => ReadonlyArray<WireEvent> = () => []
-) =>
-  page.routeWebSocket(/\/market-live\/live$/, (socket) => {
-    const server = socket.connectToServer()
-    server.onMessage((message) => {
-      if (typeof message !== "string") return socket.send(message)
-      const parsed = JSON.parse(message) as {
-        _tag: string
-        at: number
-        scannerFigures?: Array<[string, ...Array<number | null>]>
-        bookEvents?: Array<WireEvent>
-      }
-      if (parsed._tag === "Snapshot") {
-        parsed.bookEvents = [
-          ...(parsed.bookEvents ?? []),
-          ...events(parsed.at),
-        ].sort((a, b) => a.at - b.at)
-        const rows = (parsed.scannerFigures ?? []).filter(
-          ([code]) => !(code in figures)
-        )
-        for (const [code, each] of Object.entries(figures))
-          rows.push([
-            code,
-            each.last ?? null,
-            each.previousClose ?? null,
-            each.previousValue ?? null,
-            each.value ?? 0,
-          ])
-        parsed.scannerFigures = rows
-      }
-      socket.send(JSON.stringify(parsed))
-    })
-  })
-
-// `code`'s book: one bid level and one offer level of `bid` and `offer`
-// lots, at 1,000 and 1,005.
-const book = (code: string, bid: number, offer: number) => [
-  stockbitOrderBookFrame(code, "BID", [[1000, 2, bid]]),
-  stockbitOrderBookFrame(code, "OFFER", [[1005, 2, offer]]),
-]
-
 const half = (page: Page, name: "Bid-heavy" | "Offer-heavy") =>
-  page.getByRole("region", { name })
+  sonar(page).getByRole("region", { name })
 
 // A half's codes, in order.
 const codesOf = (page: Page, name: "Bid-heavy" | "Offer-heavy") =>
@@ -90,19 +44,22 @@ const codesOf = (page: Page, name: "Bid-heavy" | "Offer-heavy") =>
     .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-code")))
 
 const search = (page: Page, prefix: string) =>
-  page.getByRole("searchbox", { name: "Search" }).fill(prefix)
+  sonar(page).getByRole("searchbox", { name: "Search" }).fill(prefix)
 
 const pickFloor = async (page: Page, label: string) => {
-  await page.getByRole("combobox", { name: "Value floor" }).click()
+  await sonar(page).getByRole("combobox", { name: "Value floor" }).click()
   await page.getByRole("option", { name: label }).click()
 }
 
 const pickRank = async (page: Page, label: string) => {
-  await page.getByRole("combobox", { name: "Rank by" }).click()
+  await sonar(page).getByRole("combobox", { name: "Rank by" }).click()
   await page.getByRole("option", { name: label, exact: true }).click()
 }
 
-test("the scanner loads under Market Live Waves and covers codes by the value floor", async ({
+const highToLow = (page: Page) =>
+  sonar(page).getByRole("button", { name: "High → low" })
+
+test("the scanner loads in Market Ocean's Sonar pane and covers codes by the value floor", async ({
   page,
 }) => {
   const rich = freshCode("RL")
@@ -117,10 +74,15 @@ test("the scanner loads under Market Live Waves and covers codes by the value fl
   await page.goto(DASHBOARD)
   await page
     .getByRole("navigation")
-    .getByRole("link", { name: "Order Book Sonar" })
+    .getByRole("link", { name: "Market Ocean" })
     .first()
     .click()
-  await expect(page).toHaveURL(/\/order-book-radar$/)
+  await expect(page).toHaveURL(/\/market-ocean(\?|$)/)
+  await page
+    .getByRole("tablist", { name: "Market panes", exact: true })
+    .getByRole("tab", { name: "Sonar" })
+    .click()
+  await expect(page).toHaveURL(/[?&]pane=sonar(&|$)/)
   await search(page, "RL")
   // The default floor is Rp1 B.
   await expect.poll(() => codesOf(page, "Bid-heavy")).toContain(rich)
@@ -128,17 +90,19 @@ test("the scanner loads under Market Live Waves and covers codes by the value fl
     half(page, "Bid-heavy").locator(`[data-code="${rich}"]`)
   ).toContainText("+50%")
   expect(await codesOf(page, "Offer-heavy")).not.toContain(thin)
-  await expect(page.getByLabel("Coverage")).toContainText(
+  await expect(sonar(page).getByLabel("Coverage")).toContainText(
     /\d+ codes? above the floor/
   )
   await pickFloor(page, "Rp100 M")
   await expect.poll(() => codesOf(page, "Offer-heavy")).toContain(thin)
   // Kept in this browser.
   await page.reload()
-  await expect(page.getByRole("combobox", { name: "Value floor" })).toHaveText(
-    /Rp100 M/
-  )
+  await expect(
+    sonar(page).getByRole("combobox", { name: "Value floor" })
+  ).toHaveText(/Rp100 M/)
+  await search(page, "RL")
   await expect.poll(() => codesOf(page, "Offer-heavy")).toContain(thin)
+  // The disclaimer, at the Book readout's foot on the same page.
   await expect(page.getByText("They don't predict price")).toBeVisible()
   relay.close()
 })
@@ -164,25 +128,27 @@ test("the watchlist, search and price band filter the halves", async ({
     [cheap]: { previousValue: 2e9, last: 150 },
     [dear]: { previousValue: 2e9, last: 9_000 },
   })
-  await page.goto(`${DASHBOARD}${PAGE}`)
+  await openSonar(page)
   await search(page, "RF")
   await expect
     .poll(() => codesOf(page, "Bid-heavy"))
     .toEqual(expect.arrayContaining([watched, cheap]))
-  await page.getByRole("radio", { name: "Watchlist", exact: true }).click()
+  await sonar(page)
+    .getByRole("radio", { name: "Watchlist", exact: true })
+    .click()
   await expect.poll(() => codesOf(page, "Bid-heavy")).toEqual([watched])
   await expect(
     half(page, "Bid-heavy").getByLabel("On the watchlist")
   ).toBeVisible()
-  await page
+  await sonar(page)
     .getByRole("radio", { name: "All above floor", exact: true })
     .click()
-  await page.getByLabel("Lowest price").fill("500")
-  await page.getByLabel("Highest price").fill("5000")
+  await sonar(page).getByLabel("Lowest price").fill("500")
+  await sonar(page).getByLabel("Highest price").fill("5000")
   await expect.poll(() => codesOf(page, "Bid-heavy")).toEqual([watched])
   expect(await codesOf(page, "Offer-heavy")).not.toContain(dear)
-  await page.getByLabel("Lowest price").fill("100")
-  await page.getByLabel("Highest price").fill("200")
+  await sonar(page).getByLabel("Lowest price").fill("100")
+  await sonar(page).getByLabel("Highest price").fill("200")
   await expect.poll(() => codesOf(page, "Bid-heavy")).toEqual([cheap])
   relay.close()
 })
@@ -203,13 +169,8 @@ test("Rank by orders each half in both directions, never mixing them", async ({
     ...book(c, 150, 100),
     ...book(offer, 100, 300),
   ])
-  await withFigures(page, {
-    [a]: { previousValue: 2e9 },
-    [b]: { previousValue: 2e9 },
-    [c]: { previousValue: 2e9 },
-    [offer]: { previousValue: 2e9 },
-  })
-  await page.goto(`${DASHBOARD}${PAGE}`)
+  await withFigures(page, [a, b, c, offer])
+  await openSonar(page)
   await search(page, "RR")
   await expect.poll(() => codesOf(page, "Bid-heavy")).toEqual([b, a, c])
   await expect.poll(() => codesOf(page, "Offer-heavy")).toEqual([offer])
@@ -219,9 +180,9 @@ test("Rank by orders each half in both directions, never mixing them", async ({
       .locator(`[data-code="${b}"]`)
       .getByLabel("Ranked by")
   ).toHaveText("450 vs 50")
-  await page.getByRole("button", { name: "High → low" }).click()
+  await highToLow(page).click()
   await expect.poll(() => codesOf(page, "Bid-heavy")).toEqual([c, a, b])
-  await page.getByRole("combobox", { name: "Rank by" }).click()
+  await sonar(page).getByRole("combobox", { name: "Rank by" }).click()
   for (const removed of [
     "Near depth bid",
     "Near depth offer",
@@ -233,14 +194,14 @@ test("Rank by orders each half in both directions, never mixing them", async ({
     .getByRole("option", { name: "Lots per order", exact: true })
     .click()
   // A new reading ranks High → low again.
-  await expect(page.getByRole("button", { name: "High → low" })).toBeVisible()
+  await expect(highToLow(page)).toBeVisible()
   await expect.poll(() => codesOf(page, "Bid-heavy")).toEqual([b, a, c])
   await expect(
     half(page, "Bid-heavy")
       .locator(`[data-code="${b}"]`)
       .getByLabel("Ranked by")
   ).toHaveText("450 lots/ord")
-  await page.getByRole("button", { name: "High → low" }).click()
+  await highToLow(page).click()
   await expect.poll(() => codesOf(page, "Bid-heavy")).toEqual([c, a, b])
   await expect.poll(() => codesOf(page, "Offer-heavy")).toEqual([offer])
   relay.close()
@@ -261,12 +222,8 @@ test("Heavy side tags lopsided rows, filters the halves and ranks them", async (
     stockbitOrderBookFrame(small, "OFFER", [[1005, 2, 100]]),
     ...book(untagged, 150, 100),
   ])
-  await withFigures(page, {
-    [big]: { previousValue: 2e9 },
-    [small]: { previousValue: 2e9 },
-    [untagged]: { previousValue: 2e9 },
-  })
-  await page.goto(`${DASHBOARD}${PAGE}`)
+  await withFigures(page, [big, small, untagged])
+  await openSonar(page)
   await search(page, "RH")
   const row = (code: string) =>
     half(page, "Bid-heavy").locator(`[data-code="${code}"]`)
@@ -279,7 +236,7 @@ test("Heavy side tags lopsided rows, filters the halves and ranks them", async (
     .toEqual([big, small, untagged])
   await expect(row(big).getByLabel("Ranked by")).toHaveText("9.0×")
   const pickHeavySide = async (label: string) => {
-    await page.getByRole("combobox", { name: "Heavy side" }).click()
+    await sonar(page).getByRole("combobox", { name: "Heavy side" }).click()
     await page.getByRole("option", { name: label, exact: true }).click()
   }
   await pickHeavySide("Big orders")
@@ -307,16 +264,13 @@ test("the order holds while the pointer is on the list and re-sorts after", asyn
     ...book(first, 900, 100),
     ...book(second, 300, 100),
   ])
-  await withFigures(page, {
-    [first]: { previousValue: 2e9 },
-    [second]: { previousValue: 2e9 },
-  })
-  await page.goto(`${DASHBOARD}${PAGE}`)
+  await withFigures(page, [first, second])
+  await openSonar(page)
   await search(page, "RH")
   await expect.poll(() => codesOf(page, "Bid-heavy")).toEqual([first, second])
   await half(page, "Bid-heavy").locator(`[data-code="${second}"]`).hover()
   await expect(
-    page.getByRole("status").filter({ hasText: "order held" })
+    sonar(page).getByRole("status").filter({ hasText: "order held" })
   ).toBeVisible()
   // The second code turns the more lopsided: its reading shows, its place
   // holds past a re-sort.
@@ -333,48 +287,6 @@ test("the order holds while the pointer is on the list and re-sorts after", asyn
   relay.close()
 })
 
-test("a row unfolds its best 5 levels and opens Market Live Waves", async ({
-  page,
-}) => {
-  const code = freshCode("RU")
-  const relay = await openIngest()
-  await relay.sendStockbit([
-    stockbitOrderBookFrame(code, "BID", [
-      [1000, 3, 300],
-      [995, 1, 50],
-    ]),
-    stockbitOrderBookFrame(code, "OFFER", [[1005, 2, 100]]),
-  ])
-  await withFigures(page, { [code]: { previousValue: 2e9 } })
-  await page.goto(`${DASHBOARD}${PAGE}`)
-  await search(page, "RU")
-  const row = half(page, "Bid-heavy").locator(`[data-code="${code}"]`)
-  await row.getByRole("button").first().click()
-  const bids = row.getByRole("list", { name: `${code} best bids` })
-  await expect(bids.getByRole("listitem")).toHaveCount(2)
-  await expect(bids.getByRole("listitem").first()).toContainText("1,000")
-  await expect(
-    row.getByRole("list", { name: `${code} best offers` })
-  ).toContainText("1,005")
-  await row
-    .getByRole("button", { name: `Open ${code} in Market Live Waves` })
-    .click()
-  await expect(page).toHaveURL(new RegExp(`/market-live\\?code=${code}$`))
-  relay.close()
-})
-
-// An eaten offer at 1,000 on `code`, `ago` ms before `sentAt`.
-const eaten = (code: string, sentAt: number, ago: number): WireEvent => ({
-  kind: "eaten",
-  code,
-  at: sentAt - ago,
-  side: "offer",
-  price: 1000,
-  lots: 500,
-  orders: 3,
-  share: 0.9,
-})
-
 test("Rank by Last event and Events in 5 minutes order each half", async ({
   page,
 }) => {
@@ -388,21 +300,13 @@ test("Rank by Last event and Events in 5 minutes order each half", async ({
     ...book(busy, 900, 100),
     ...book(none, 600, 100),
   ])
-  await withFigures(
-    page,
-    {
-      [once]: { previousValue: 2e9 },
-      [busy]: { previousValue: 2e9 },
-      [none]: { previousValue: 2e9 },
-    },
-    (sentAt) => [
-      eaten(once, sentAt, 60_000),
-      eaten(busy, sentAt, 100_000),
-      eaten(busy, sentAt, 30_000),
-      eaten(busy, sentAt, 5_000),
-    ]
-  )
-  await page.goto(`${DASHBOARD}${PAGE}`)
+  await withFigures(page, [once, busy, none], (sentAt) => [
+    eaten(once, sentAt, 60_000),
+    eaten(busy, sentAt, 100_000),
+    eaten(busy, sentAt, 30_000),
+    eaten(busy, sentAt, 5_000),
+  ])
+  await openSonar(page)
   await search(page, "RV")
   await expect
     .poll(() => codesOf(page, "Bid-heavy"))
@@ -422,7 +326,7 @@ test("Rank by Last event and Events in 5 minutes order each half", async ({
     .toEqual([busy, once, none])
   await expect(row(once).getByLabel("Ranked by")).toHaveText(/^1m ago$/)
   await expect(row(none).getByLabel("Ranked by")).toHaveText("—")
-  await page.getByRole("button", { name: "High → low" }).click()
+  await highToLow(page).click()
   await expect
     .poll(() => codesOf(page, "Bid-heavy"))
     .toEqual([once, busy, none])
@@ -431,7 +335,7 @@ test("Rank by Last event and Events in 5 minutes order each half", async ({
     .poll(() => codesOf(page, "Bid-heavy"))
     .toEqual([busy, once, none])
   await expect(row(busy).getByLabel("Ranked by")).toHaveText("3 in 5m")
-  await page.getByRole("button", { name: "High → low" }).click()
+  await highToLow(page).click()
   await expect
     .poll(() => codesOf(page, "Bid-heavy"))
     .toEqual([none, once, busy])
@@ -448,12 +352,12 @@ const bidLevels = (wall: boolean) =>
       : ([price, 10, 1000] as const)
   })
 
-test("the feed lists the scanner's codes' book events live and opens Market Live Waves at one", async ({
+test("the feed lists the scanner's codes' book events live, and an event's click selects its code with the readout landed on it", async ({
   page,
 }) => {
   const code = freshCode("RE")
-  await withFigures(page, { [code]: { previousValue: 2e9 } })
-  await page.goto(`${DASHBOARD}${PAGE}`)
+  await withFigures(page, [code])
+  await openSonar(page)
   await search(page, "RE")
   const relay = await openIngest()
   const now = marketNow()
@@ -472,7 +376,7 @@ test("the feed lists the scanner's codes' book events live and opens Market Live
     ])
     await page.waitForTimeout(600)
   }
-  const feed = page.getByRole("region", { name: "Events" })
+  const feed = sonar(page).getByRole("region", { name: "Events" })
   const item = feed.getByRole("button", { name: new RegExp(code) })
   await expect(item).toContainText("Wall appeared")
   await expect(item).toContainText("6 K lots at 990 · 2 orders · 2 ticks away")
@@ -489,7 +393,16 @@ test("the feed lists the scanner's codes' book events live and opens Market Live
   ).toHaveCount(0)
   await search(page, "RE")
   await item.click()
-  await expect(page).toHaveURL(new RegExp(`/market-live\\?code=${code}&event=`))
+  // In place: the page stays Market Ocean, on the event's code.
+  await expect(page).toHaveURL(
+    new RegExp(`/market-ocean\\?.*code=${code}&.*event=`)
+  )
+  await expect(
+    page.getByRole("region", { name: "Chart" }).getByRole("heading", {
+      name: code,
+      exact: true,
+    })
+  ).toBeVisible()
   const picked = page
     .getByRole("region", { name: "Book readout" })
     .getByRole("region", { name: "Events" })
@@ -518,10 +431,10 @@ test("Special Monitoring Board and Rp1–10 codes never appear, and the note cou
     [cheap]: { previousValue: 2e9, previousClose: 8 },
     [shown]: { previousValue: 2e9 },
   })
-  await page.goto(`${DASHBOARD}${PAGE}`)
+  await openSonar(page)
   await search(page, "RX")
   await expect.poll(() => codesOf(page, "Bid-heavy")).toEqual([shown])
-  await expect(page.getByLabel("Coverage")).toContainText(
+  await expect(sonar(page).getByLabel("Coverage")).toContainText(
     /\d+ Special Monitoring Board codes? and \d+ codes? at Rp1–10 are not ranked/
   )
   relay.close()
@@ -537,18 +450,15 @@ test.describe("on a phone", () => {
     const offer = freshCode("RP")
     const relay = await openIngest()
     await relay.sendStockbit([...book(bid, 300, 100), ...book(offer, 100, 300)])
-    await withFigures(page, {
-      [bid]: { previousValue: 2e9 },
-      [offer]: { previousValue: 2e9 },
-    })
-    await page.goto(`${DASHBOARD}${PAGE}`)
+    await withFigures(page, [bid, offer])
+    await openSonar(page)
     await search(page, "RP")
     await expect.poll(() => codesOf(page, "Offer-heavy")).toEqual([offer])
     const top = await half(page, "Bid-heavy").boundingBox()
     const below = await half(page, "Offer-heavy").boundingBox()
     expect(below!.y).toBeGreaterThanOrEqual(top!.y + top!.height)
     expect(below!.x).toBeCloseTo(top!.x, 0)
-    const feed = await page
+    const feed = await sonar(page)
       .getByRole("region", { name: "Events" })
       .boundingBox()
     expect(feed!.y).toBeGreaterThanOrEqual(below!.y + below!.height)

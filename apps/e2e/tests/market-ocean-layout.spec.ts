@@ -33,7 +33,7 @@ const AREAS = [
 
 const panes = (page: Page) => ({
   Map: page.getByRole("region", { name: "Market map", exact: true }),
-  Sonar: page.getByRole("region", { name: "Order Book Sonar", exact: true }),
+  Sonar: page.getByRole("region", { name: "Sonar", exact: true }),
   Sweeps: page.getByRole("region", { name: "Sweep log", exact: true }),
   "All codes": page.getByRole("region", { name: "All codes", exact: true }),
   "Running trades": page.getByRole("region", {

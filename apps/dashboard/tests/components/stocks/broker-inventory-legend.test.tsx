@@ -163,9 +163,9 @@ describe("BrokerInventoryLegend", () => {
     expect(section.textContent).toContain("O 9,150 H 9,400 L 9,100 C 9,350")
     expect(
       section
-        .querySelector('a[aria-label="Open Fri, Nov 13 in Market Live Waves"]')
+        .querySelector('a[aria-label="Open Fri, Nov 13 in Market Ocean"]')
         ?.getAttribute("href")
-    ).toBe("/market-live?code=BBCA&day=2026-11-13")
+    ).toBe("/market-ocean?code=BBCA&day=2026-11-13")
     expect(cells(section, "thead th").slice(1)).toStrictEqual([
       "Net",
       "Day",

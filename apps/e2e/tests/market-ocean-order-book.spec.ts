@@ -1,5 +1,5 @@
 // Seam (b) of spec apinrdw/kumora#138, the order book: the selected code's
-// book reaches the page as an IDX ladder, Ajaib's as the fallback while
+// book reaches Market Ocean as an IDX ladder, Ajaib's as the fallback while
 // Stockbit has none, then Stockbit's once it sends one. Each level shows its
 // lots per order beside its Freq.
 import { MEMBER, DASHBOARD } from "../support/accounts"
@@ -34,7 +34,7 @@ test("the selected code's order book appears, Ajaib's as the fallback, then Stoc
     }),
   ])
 
-  await page.goto(`${DASHBOARD}/market-live?code=${code}`)
+  await page.goto(`${DASHBOARD}/market-ocean?code=${code}`)
   const book = page.getByRole("region", { name: "Order book" })
   await expect(book.getByText("Ajaib (fallback)")).toBeVisible()
   const best = book.getByRole("row").nth(1)

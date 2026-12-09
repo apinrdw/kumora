@@ -4,12 +4,16 @@
 // previous close, live from the one viewer socket; dashes until its book
 // comes. The header's picker adds a code to the next Select, × removes it,
 // a click on a watched book selects its code, and a pin keeps its code at the
-// front.
+// front. The watchlist goes down the relay's ingest socket as the Ajaib
+// on-demand set, whose PRICE frames stand in while Stockbit is lost, as on
+// Market Live Waves (seam (b) of spec apinrdw/kumora#138).
 import type { Page } from "@playwright/test"
 
 import { DASHBOARD, MEMBER } from "../support/accounts"
+import { marketNow } from "../support/clock"
 import { freshCode, openIngest, storeRecordedCodeList } from "../support/ingest"
 import {
+  stockbitIndexFrameNow,
   stockbitLivePriceFrameNow,
   stockbitOrderBookFrame,
 } from "../support/stockbit"
@@ -33,6 +37,13 @@ async function recordSelects(page: Page) {
   })
   return { last: () => selects.at(-1) }
 }
+
+// The Ajaib on-demand set the relay was last sent.
+const lastOnDemandCodes = (received: ReadonlyArray<string>) =>
+  received
+    .map((text) => JSON.parse(text))
+    .filter((message) => message._tag === "OnDemandCodes")
+    .at(-1)?.codes
 
 // Loads the page on BBCA and waits until it is hydrated: its viewer socket
 // opens from an effect.
@@ -260,4 +271,119 @@ test("a pinned code's watched book moves to the front, pinned codes A to Z befor
   await pin("TLKM").click()
   await expect(pin("TLKM")).toHaveAttribute("aria-pressed", "false")
   await expect.poll(order).toEqual(["ASII", "BBCA", "BREN", "TLKM"])
+})
+
+test("a watched book's last price fills from Ajaib's PRICE while Stockbit is lost, and the relay is asked for its code", async ({
+  page,
+}) => {
+  const relay = await openIngest()
+  // A code of its own, watched from the start: today's object keeps every
+  // code's figures, so a listed code would have them from a repeat's run.
+  const code = freshCode("WL")
+  await page.addInitScript(
+    ([key, seeded]) => window.localStorage.setItem(key, JSON.stringify(seeded)),
+    [WATCHLIST_KEY, [code]] as const
+  )
+  await open(page)
+  const book = page
+    .getByRole("region", { name: "Watchlist" })
+    .locator(`article[data-code="${code}"]`)
+  await expect(book).toBeVisible()
+  await expect(book.getByLabel("Last price")).toHaveCount(0)
+
+  // The selected BBCA and the watched code.
+  await expect
+    .poll(() => lastOnDemandCodes(relay.received))
+    .toEqual(expect.arrayContaining(["BBCA", code]))
+
+  // Stockbit lost (another spec may have sent its frames moments ago), so
+  // Ajaib's figures stand in: the 2026-11-06 BBCA PRICE frame's shape, as
+  // the watched code's today.
+  await relay.report("Stockbit", "closed")
+  await relay.sendAjaib([
+    JSON.stringify({
+      ticker: code,
+      updateTime: marketNow(),
+      price: 4120,
+      change: 70,
+      pctChange: 0.017284,
+      tradableVolume: 1234500,
+      hi: 4150,
+      lo: 4030,
+      open: 4050,
+      close: 4050,
+      p: 0,
+      co: 2795,
+      s: 2798,
+      eb: 3,
+    }),
+  ])
+  await expect(book.getByLabel("Last price")).toHaveText("4,120")
+  await expect(book).toContainText("1.73%")
+  relay.close()
+})
+
+// 3,000 codes serialize past the 16 KiB a socket attachment may hold.
+test("a watchlist larger than a socket attachment reaches the relay whole as the on-demand set", async ({
+  page,
+}) => {
+  const relay = await openIngest()
+  const codes = Array.from(
+    { length: 3_000 },
+    (_, index) => `W${String(index).padStart(4, "0")}`
+  )
+  await page.addInitScript(
+    ([key, seeded]) => window.localStorage.setItem(key, JSON.stringify(seeded)),
+    [WATCHLIST_KEY, codes] as const
+  )
+  await open(page)
+  await expect(
+    page
+      .getByRole("region", { name: "Watchlist" })
+      .locator("article[data-code]")
+  ).toHaveCount(codes.length)
+  await expect
+    .poll(() => lastOnDemandCodes(relay.received))
+    .toEqual(expect.arrayContaining(codes))
+  relay.close()
+})
+
+test("the chart header shows the selected code's last price and change, and an index can be chosen", async ({
+  page,
+}) => {
+  const relay = await openIngest()
+  const live = page.waitForEvent("websocket", (socket) =>
+    socket.url().endsWith("/market-live/live")
+  )
+  await page.goto(`${DASHBOARD}${PAGE}?code=UNTR`)
+  await live
+  await relay.report("Stockbit", "closed")
+  await relay.sendAjaib([
+    JSON.stringify({
+      ticker: "UNTR",
+      updateTime: marketNow(),
+      price: 26_150,
+      change: -350,
+      pctChange: -0.013208,
+      tradableVolume: 2_000_000,
+      hi: 26_600,
+      lo: 26_000,
+      open: 26_500,
+      close: 26_500,
+    }),
+  ])
+  const chart = page.getByRole("region", { name: "Chart" })
+  await expect(chart.getByLabel("Last price")).toHaveText("26,150")
+  await expect(chart.getByLabel("Change")).toHaveText("350 ▼ 1.32% turun")
+
+  // Ajaib's list has no index; the day's list adds the three.
+  await chart.getByRole("combobox", { name: "Search stock code" }).fill("ihsg")
+  await chart.getByRole("option", { name: /^IHSG\b/ }).click()
+  await expect(page).toHaveURL(`${DASHBOARD}${PAGE}?code=IHSG`)
+  await expect(chart.getByRole("heading", { name: "IHSG" })).toBeVisible()
+  // An index's frames carry no previous close: no change is shown.
+  await relay.sendStockbit([stockbitIndexFrameNow(4_971.287)])
+  await expect(chart.getByLabel("Last price")).toHaveText("4,971.29")
+  await expect(chart.getByLabel("Change")).toHaveText("—")
+  relay.close()
 })

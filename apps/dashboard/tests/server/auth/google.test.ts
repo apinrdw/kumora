@@ -19,7 +19,7 @@ import {
 } from "./seam.ts"
 
 const GOOGLE = { clientId: "google-client-id", clientSecret: "google-secret" }
-const RETURN_TO = "/market-live"
+const RETURN_TO = "/market-ocean"
 const ERROR_URL = "/sign-in?redirect=%2Fmarket-live"
 
 const startGoogle = post("/sign-in/social", {

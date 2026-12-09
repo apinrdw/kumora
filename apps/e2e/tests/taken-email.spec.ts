@@ -4,7 +4,7 @@ import { DASHBOARD } from "../support/accounts"
 import { accountMenu, signIn, signInUrl, signUp } from "../support/flows"
 import { resetLink } from "../support/mail"
 
-const PAGE = "/market-live?day=2026-11-06"
+const PAGE = "/market-ocean?code=BBCA&day=2026-11-06"
 
 test("the owner of a squatted email takes the account through the mailed link", async ({
   browser,

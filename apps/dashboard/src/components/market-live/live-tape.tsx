@@ -166,7 +166,7 @@ export function LiveTape({
 // The reload alert for the page named `page`, shown once `outdated` is
 // called: the viewer socket closed with 4426 and the page stops updating
 // until reloaded.
-export function useNewVersion(page = "Market Live Waves") {
+export function useNewVersion(page = "Market Ocean") {
   const [newVersion, setNewVersion] = useState(false)
   const outdated = useCallback(() => setNewVersion(true), [])
   const alert = newVersion && (

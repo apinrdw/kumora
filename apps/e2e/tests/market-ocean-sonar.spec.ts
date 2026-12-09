@@ -5,7 +5,8 @@
 //
 // Books go through the relay to the Test stage's trading-day object; the
 // page's socket goes through Playwright, which writes each snapshot's
-// scanner figures for this spec's codes, as order-book-radar.spec.ts does.
+// scanner figures for this spec's codes, as market-ocean-sonar-scanner.spec.ts
+// does.
 // Search keeps each test to its own prefix.
 import type { Page, WebSocketRoute } from "@playwright/test"
 
@@ -20,7 +21,7 @@ test.use({ storageState: MEMBER.storageState })
 const PAGE = "/market-ocean"
 
 const sonar = (page: Page) =>
-  page.getByRole("region", { name: "Order Book Sonar", exact: true })
+  page.getByRole("region", { name: "Sonar", exact: true })
 
 const half = (page: Page, name: "Bid-heavy" | "Offer-heavy") =>
   sonar(page).getByRole("region", { name })
@@ -248,7 +249,15 @@ const pulledFeed = async (page: Page) => {
   }
 }
 
-test("with the Order Book Sonar open in another tab, a book alert is told once", async ({
+test("the Order Book Sonar's old address opens Market Ocean's Sonar pane", async ({
+  page,
+}) => {
+  await page.goto(`${DASHBOARD}/order-book-radar`)
+  await expect(page).toHaveURL(/\/market-ocean\?pane=sonar$/)
+  await expect(sonar(page)).toBeVisible()
+})
+
+test("with Market Ocean open in another tab, a book alert is told once", async ({
   context,
 }) => {
   const code = freshCode("OA")
@@ -284,20 +293,18 @@ test("with the Order Book Sonar open in another tab, a book alert is told once",
     "Wall pulled ·"
   )
   await ocean.keyboard.press("Escape")
-  const radar = await context.newPage()
-  const radarFeed = await pulledFeed(radar)
-  await radar.goto(`${DASHBOARD}/order-book-radar`)
-  await expect(radar.locator("[data-feed]")).toHaveAttribute(
-    "data-feed",
-    "live"
-  )
+  // A second Market Ocean, on its Sonar pane at the default width.
+  const other = await context.newPage()
+  const otherFeed = await pulledFeed(other)
+  await other.goto(`${DASHBOARD}${PAGE}?code=BBCA&pane=sonar`)
+  await expect(sonar(other)).toHaveAttribute("data-feed", "live")
   // The one event, down both pages' sockets.
   const at = marketNow()
   oceanFeed.send(code, at)
-  radarFeed.send(code, at)
+  otherFeed.send(code, at)
   const told = async () => {
     let count = 0
-    for (const page of [ocean, radar]) {
+    for (const page of [ocean, other]) {
       count += await page
         .locator("[data-sonner-toast]")
         .filter({ hasText: `${code} · Wall pulled on the bid` })

@@ -1,13 +1,14 @@
-// Order flow events on the page, spec apinrdw/kumora#605 ("Order flow
-// events: on the page"): an Exhaustion's row in the radar's Events feed with
-// its ▲E mark, the scanner row's last-event chip, and the row opening Market
-// Live with `?code=&event=`, whose Book readout lists it picked and whose
-// candle and footprint charts mark it, ringed, with its tooltip on hover.
+// Order flow events on Market Ocean, spec apinrdw/kumora#605 ("Order flow
+// events: on the page"): an Exhaustion's row in the Sonar pane's Events
+// feed with its ▲E mark, the scanner row's last-event chip, and the row
+// selecting its code in place with `?code=&event=`, whose Book readout lists
+// it picked and whose candle and footprint charts mark it, ringed, with its
+// tooltip on hover.
 //
 // The code's book goes through the relay to the Test stage's trading-day
 // object, so the scanner has its row. An Exhaustion needs six minutes of
-// trades, so Playwright adds one to each snapshot instead, as the radar's
-// spec adds scanner figures (order-book-radar.spec.ts).
+// trades, so Playwright adds one to each snapshot instead, as the Sonar's
+// spec adds scanner figures (market-ocean-sonar-scanner.spec.ts).
 import type { Page } from "@playwright/test"
 
 import { DASHBOARD, MEMBER } from "../support/accounts"
@@ -70,7 +71,7 @@ const withExhaustion = (page: Page, code: string) => {
   })
 }
 
-test("an Exhaustion lists in the radar's feed and chip, and opens on Market Live Waves' readout and charts", async ({
+test("an Exhaustion lists in the Sonar's feed and chip, and opens on Market Ocean's readout and charts", async ({
   page,
 }) => {
   const code = freshCode("OF")
@@ -90,10 +91,15 @@ test("an Exhaustion lists in the radar's feed and chip, and opens on Market Live
     }),
   ])
   await withExhaustion(page, code)
-  await page.goto(`${DASHBOARD}/order-book-radar`)
-  await page.getByRole("searchbox", { name: "Search" }).fill("OF")
+  await page.goto(`${DASHBOARD}/market-ocean?pane=sonar`)
+  const sonar = page.getByRole("region", {
+    name: "Sonar",
+    exact: true,
+  })
+  await expect(sonar).toHaveAttribute("data-feed", "live")
+  await sonar.getByRole("searchbox", { name: "Search" }).fill("OF")
 
-  const item = page
+  const item = sonar
     .getByRole("region", { name: "Events" })
     .getByRole("button", { name: new RegExp(code) })
   await expect(item).toContainText("▲E")
@@ -101,15 +107,16 @@ test("an Exhaustion lists in the radar's feed and chip, and opens on Market Live
   await expect(item).toContainText(
     "buy-aggressor lots 2,400 → 900 a minute · range 5 → 1 ticks"
   )
-  const chip = page
+  const chip = sonar
     .getByRole("region", { name: "Bid-heavy" })
     .locator(`[data-code="${code}"]`)
     .getByLabel("Last event")
   await expect(chip.locator("abbr")).toHaveText("▲E")
 
+  // In place: Market Ocean selects the code, landed on the event.
   await item.click()
   await expect(page).toHaveURL(
-    new RegExp(`/market-live\\?code=${code}&event=${code}`)
+    new RegExp(`/market-ocean\\?.*code=${code}&.*event=${code}`)
   )
   const picked = page
     .getByRole("region", { name: "Book readout" })

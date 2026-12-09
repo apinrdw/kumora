@@ -104,12 +104,11 @@ export interface LogRow extends KeptSweep {
 }
 
 // The sweep log's rows: the kept sweeps up to `at`, newest first, that the
-// threshold shows, only big trades when `bigOnly`.
+// threshold shows.
 export const logRows = Effect.fnUntraced(function* (
   sweeps: ReadonlyArray<KeptSweep>,
   options: {
     readonly threshold: number
-    readonly bigOnly: boolean
     readonly at: number
   }
 ) {
@@ -119,7 +118,6 @@ export const logRows = Effect.fnUntraced(function* (
     const sweep = upTo[index]!
     if (!(yield* shown(sweep, options.threshold))) continue
     const big = yield* isBigSweep(sweep)
-    if (options.bigOnly && !big) continue
     rows.push({ ...sweep, big })
   }
   return rows

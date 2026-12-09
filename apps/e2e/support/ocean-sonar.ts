@@ -8,17 +8,39 @@ import { stockbitOrderBookFrame } from "./stockbit"
 // A book event as the wire carries it, `at` in epoch ms.
 type WireEvent = Record<string, unknown> & { code: string; at: number }
 
+// A code's scanner figures; a missing one goes as none.
+interface Figures {
+  readonly last?: number
+  readonly previousClose?: number
+  readonly previousValue?: number
+  readonly value?: number
+}
+
 /**
- * Every snapshot's scanner figures: a Rp2 B previous day for `codes`, so
- * they clear the default floor; and its book events with `events`, also in
- * the selected code's list when they are its.
+ * Every message's scanner figures: `codes`' own, or, for a list of codes,
+ * a Rp2 B previous day, so they clear the default floor; and each
+ * snapshot's book events with `events`, also in the selected code's list
+ * when they are its.
  */
 export const withFigures = (
   page: Page,
-  codes: ReadonlyArray<string>,
+  codes: ReadonlyArray<string> | Readonly<Record<string, Figures>>,
   events: (sentAt: number) => ReadonlyArray<WireEvent> = () => []
-) =>
-  page.routeWebSocket(/\/market-live\/live$/, (socket) => {
+) => {
+  const figures: Readonly<Record<string, Figures>> = Array.isArray(codes)
+    ? Object.fromEntries(codes.map((code) => [code, { previousValue: 2e9 }]))
+    : codes
+  const rowOf = (code: string): [string, ...Array<number | null>] => {
+    const each = figures[code]!
+    return [
+      code,
+      each.last ?? null,
+      each.previousClose ?? null,
+      each.previousValue ?? null,
+      each.value ?? 0,
+    ]
+  }
+  return page.routeWebSocket(/\/market-live\/live$/, (socket) => {
     const server = socket.connectToServer()
     server.onMessage((message) => {
       if (typeof message !== "string") return socket.send(message)
@@ -40,15 +62,22 @@ export const withFigures = (
           ...(parsed.selectedBookEvents ?? []),
           ...made.filter((event) => event.code === parsed.selected),
         ].sort((a, b) => a.at - b.at)
-        const rows = (parsed.scannerFigures ?? []).filter(
-          ([code]) => !codes.includes(code)
+        parsed.scannerFigures = [
+          ...(parsed.scannerFigures ?? []).filter(
+            ([code]) => !(code in figures)
+          ),
+          ...Object.keys(figures).map(rowOf),
+        ]
+      } else if (parsed.scannerFigures !== undefined)
+        // A code's first book after the snapshot sends its figures in a
+        // delta, which would overwrite the spec's.
+        parsed.scannerFigures = parsed.scannerFigures.map((row) =>
+          row[0] in figures ? rowOf(row[0]) : row
         )
-        for (const code of codes) rows.push([code, null, null, 2e9, 0])
-        parsed.scannerFigures = rows
-      }
       socket.send(JSON.stringify(parsed))
     })
   })
+}
 
 /**
  * `code`'s book: one bid level and one offer level of `bid` and `offer`

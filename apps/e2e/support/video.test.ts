@@ -5,8 +5,8 @@ import { recording } from "./video"
 const FILES = [
   "account.spec.ts",
   "sign-in.spec.ts",
-  "market-live.spec.ts",
-  "market-live-select.spec.ts",
+  "market-ocean.spec.ts",
+  "market-ocean-watchlist.spec.ts",
   "relay-load.spec.ts",
   "cold-day.spec.ts",
   "investor-tides.spec.ts",
@@ -48,7 +48,7 @@ describe("recording", () => {
   })
 
   it("records the whole trading-day project when one of its specs is picked", () => {
-    expect(recording("market-live-select.spec.ts", FILES)).toEqual({
+    expect(recording("market-ocean-watchlist.spec.ts", FILES)).toEqual({
       chromium: [],
       tradingDay: true,
       coldDay: false,
@@ -109,7 +109,7 @@ describe("recording", () => {
 
   it("takes several picked specs, comma-separated", () => {
     expect(
-      recording("sign-in.spec.ts,market-live.spec.ts,account.spec.ts", FILES)
+      recording("sign-in.spec.ts,market-ocean.spec.ts,account.spec.ts", FILES)
     ).toEqual({
       chromium: ["account.spec.ts", "sign-in.spec.ts"],
       tradingDay: true,

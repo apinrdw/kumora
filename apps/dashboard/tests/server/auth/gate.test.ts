@@ -20,7 +20,7 @@ import {
 } from "./seam.ts"
 
 const page = {
-  href: "/market-live?day=2026-11-06",
+  href: "/market-ocean?day=2026-11-06",
   feature: "market-live",
 } as const
 
@@ -162,7 +162,7 @@ describe("verifyScreen", () => {
   it.effect("sends a visitor with no session to sign-in", () => {
     const { layer } = seam()
     return Effect.gen(function* () {
-      const error = yield* Effect.flip(verifyScreen(headers(), "/market-live"))
+      const error = yield* Effect.flip(verifyScreen(headers(), "/market-ocean"))
       assert.deepStrictEqual(
         error,
         new Unauthorized({ redirectTo: "/sign-in?redirect=%2Fmarket-live" })
@@ -174,7 +174,7 @@ describe("verifyScreen", () => {
     const { layer } = seam()
     return Effect.gen(function* () {
       const cookie = yield* signedUp("ayu@example.com")
-      const screen = yield* verifyScreen(headers(cookie), "/market-live")
+      const screen = yield* verifyScreen(headers(cookie), "/market-ocean")
       assert.deepStrictEqual(screen, {
         _tag: "Unverified",
         email: "ayu@example.com",
@@ -201,7 +201,7 @@ describe("verifyScreen", () => {
         assert.strictEqual(response.status, 200)
         const screen = yield* verifyScreen(
           headers(cookiesAfter(admin, response)),
-          "/market-live"
+          "/market-ocean"
         )
         assert.deepStrictEqual(screen, {
           _tag: "Unverified",
@@ -219,11 +219,11 @@ describe("verifyScreen", () => {
       const cookie = yield* signedUp("ayu@example.com")
       yield* send(linkIn(mails[0]))
       const error = yield* Effect.flip(
-        verifyScreen(headers(cookie), "/market-live")
+        verifyScreen(headers(cookie), "/market-ocean")
       )
       assert.deepStrictEqual(
         error,
-        new Unauthorized({ redirectTo: "/market-live" })
+        new Unauthorized({ redirectTo: "/market-ocean" })
       )
     }).pipe(Effect.provide(layer))
   })

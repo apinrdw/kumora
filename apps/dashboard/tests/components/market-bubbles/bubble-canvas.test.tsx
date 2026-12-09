@@ -114,7 +114,7 @@ const draw = (
         bubbles={bubbles}
         view={DEFAULT_VIEW}
         sectors={sectorsOf(SECTORS)}
-        hrefOf={(code) => `/market-live?code=${code}`}
+        hrefOf={(code) => `/market-ocean?code=${code}`}
         onPick={onPick}
         onPickSector={onPickSector}
         {...more}
@@ -271,14 +271,12 @@ afterEach(async () => {
 
 describe("the nodes", () => {
   test("the frame is a group named by its count, its canvas hidden", () => {
-    expect(frame().getAttribute("aria-label")).toBe(
-      "Market Ocean Bubbles: 4 stock codes"
-    )
+    expect(frame().getAttribute("aria-label")).toBe("Market map: 4 stock codes")
     expect(surface().getAttribute("aria-hidden")).toBe("true")
   })
 
   test("each bubble is a link to its code, named by it and its figures", async () => {
-    expect(link("AAAA").getAttribute("href")).toBe("/market-live?code=AAAA")
+    expect(link("AAAA").getAttribute("href")).toBe("/market-ocean?code=AAAA")
     expect(nameOf("AAAA")).toBe(
       "AAAA −2.00%, Price 9,000, Value (5m) Rp100.00 B, Volume 1,000 lots, Frequency 20, Buy/Sell delta +100.00%, Change (5m) +1.50%"
     )
@@ -634,9 +632,9 @@ describe("the pointer", () => {
       })
     expect(onPick).toHaveBeenCalledTimes(1)
     expect(openTab.mock.calls.map(([href]) => String(href))).toEqual([
-      "/market-live?code=AAAA",
-      "/market-live?code=AAAA",
-      "/market-live?code=AAAA",
+      "/market-ocean?code=AAAA",
+      "/market-ocean?code=AAAA",
+      "/market-ocean?code=AAAA",
     ])
   })
 

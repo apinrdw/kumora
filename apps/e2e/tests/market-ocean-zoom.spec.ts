@@ -10,7 +10,7 @@ import {
 } from "../support/ingest"
 import { expect, test } from "../support/test"
 
-const PAGE = "/market-live"
+const PAGE = "/market-ocean"
 const SETTINGS = "kumora:market-live:charts"
 
 test.use({ storageState: MEMBER.storageState })
