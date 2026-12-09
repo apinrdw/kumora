@@ -509,3 +509,29 @@ for (const width of [1920, 2560, 5120])
     await nothingSpills(page)
     relay.close()
   })
+
+// The book is as tall as it needs and sets its rows, the sweep log fills the
+// rest of its column under it: from 1280 px the book's cell ran past its
+// rows and the sweep log was drawn over the readout (apinrdw/kumora#947).
+for (const [width, height] of [
+  [1280, 720],
+  [1920, 1080],
+  [2560, 1440],
+  [5120, 1440],
+] as const)
+  test(`at ${width} × ${height} px, the sweep log sits under the book, not over it`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height })
+    await page.goto(`${DASHBOARD}${PAGE}?code=BBCA`)
+    await expect(panes(page).Map).toHaveAttribute("data-flow", "live")
+    await expect(
+      page.getByRole("region", { name: "Book readout" })
+    ).toBeVisible()
+    const [book, sweeps] = await Promise.all(
+      [area(page, "book"), area(page, "sweeps")].map(boxOf)
+    )
+    expect(book!.y + book!.height).toBeLessThanOrEqual(sweeps!.y)
+    // Not squeezed out under a tall book: the last row's 12rem floor.
+    expect(sweeps!.height).toBeGreaterThanOrEqual(192)
+  })
