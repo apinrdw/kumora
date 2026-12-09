@@ -9,7 +9,7 @@ import type {
   IPrimitivePaneView,
   ISeriesApi,
   ISeriesPrimitive,
-  Logical,
+  LogicalRange,
   MouseEventParams,
   PrimitiveHoveredItem,
   SeriesAttachedParameter,
@@ -17,6 +17,7 @@ import type {
   Time,
 } from "lightweight-charts"
 
+import { centredOn } from "@/lib/chart-nav"
 import {
   bubbleOffset,
   bubbleRadius,
@@ -318,11 +319,9 @@ export function attachSweepBubbles({
     const index = timeScale.timeToIndex((minute / 1000) as Time, true)
     const range = timeScale.getVisibleLogicalRange()
     if (index === null || range === null) return
-    const width = range.to - range.from > 60 ? 30 : range.to - range.from
-    timeScale.setVisibleLogicalRange({
-      from: (index - width / 2) as Logical,
-      to: (index + width / 2) as Logical,
-    })
+    timeScale.setVisibleLogicalRange(
+      Effect.runSync(centredOn(index, range)) as LogicalRange
+    )
   }
   // The place of the pin this layer last placed: its sweep's id, time and
   // average price, which set its bubble. A pinned tooltip whose sweep

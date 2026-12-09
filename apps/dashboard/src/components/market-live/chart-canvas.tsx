@@ -431,8 +431,11 @@ export default function ChartCanvas({
           ...blank.map((time) => ({ time })),
         ].sort((a, b) => a.time - b.time)
       )
+      // Decision: the candle chart's volume series hold every minute its candles do
+      // (apps/dashboard/docs/adr/0176-the-candle-charts-volume-series-hold-every-minute-its-candles-do.md)
       volume.setData(
-        all.map((candle, index) => volumeOf(candle, times[index]!))
+        all.map((candle, index) => volumeOf(candle, times[index]!)),
+        blank
       )
       sessions.setTimes(Effect.runSync(sessionStarts(all)))
       shades.setRuns(runs)

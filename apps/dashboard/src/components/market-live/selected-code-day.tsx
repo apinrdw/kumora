@@ -28,7 +28,7 @@ import {
 import { makeBookReadingsStore } from "./book-readings-store"
 import { BookReadout } from "./book-readout"
 import { makeCandleStore } from "./candle-store"
-import { makeChartPair } from "./chart-pair"
+import { landOnPicked, makeChartPair } from "./chart-pair"
 import { makeDayStateStore } from "./day-state-store"
 import type { HeatmapStore } from "./heatmap-store"
 import { LiveChart } from "./live-chart"
@@ -174,8 +174,9 @@ function useCodeStores(
 
 // The candle chart and the footprint chart, moving together; each code's
 // charts attach afresh. A sweep picked in the log or on the candle chart moves
-// the footprint chart to its minute.
-function useChartPair(sweeps: SweepStore) {
+// the footprint chart to its minute, and an event picked in the Book
+// readout's list or by a link lands both charts on its minute.
+function useChartPair(sweeps: SweepStore, bookEvents: BookEventStore) {
   const [pair] = useState(() => Effect.runSync(makeChartPair()))
   useEffect(
     () =>
@@ -184,6 +185,7 @@ function useChartPair(sweeps: SweepStore) {
       }),
     [sweeps, pair]
   )
+  useEffect(() => landOnPicked(bookEvents, pair), [bookEvents, pair])
   return pair
 }
 
@@ -222,7 +224,7 @@ export function useSelectedCodeDay({
   const flow = INDEX_CODES.includes(selected)
     ? undefined
     : { heatmap, sweeps, bookEvents }
-  const pair = useChartPair(sweeps)
+  const pair = useChartPair(sweeps, bookEvents)
   // The watchlist's Day state store starts empty on the server, and
   // the loader gives it no server snapshot. The watchlist's codes live in the
   // browser's localStorage (use-watchlist.ts), so the server can't know which
