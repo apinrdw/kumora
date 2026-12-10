@@ -11,7 +11,6 @@ import type {
   IPrimitivePaneView,
   ISeriesApi,
   ISeriesPrimitive,
-  Logical,
   SeriesAttachedParameter,
   SeriesType,
   Time,
@@ -21,6 +20,7 @@ import { WALL_KINDS, eventKey } from "@/lib/book-events"
 import { cursorLogical } from "@/lib/replay"
 
 import type { BookEventStore } from "./book-event-store"
+import { logicalX } from "./logical-x"
 import type { ReplayCursor } from "./replay-cursor"
 
 // A mark's half width, in CSS pixels.
@@ -88,7 +88,8 @@ class BookEventMarks implements ISeriesPrimitive<Time> {
 
   constructor(
     private readonly colors: Colors,
-    private readonly marks: HTMLElement
+    private readonly marks: HTMLElement,
+    private readonly times: () => ReadonlyArray<number>
   ) {}
 
   attached(parameter: SeriesAttachedParameter<Time>) {
@@ -111,23 +112,22 @@ class BookEventMarks implements ISeriesPrimitive<Time> {
 
   // The marks at the chart's current scale, in CSS pixels: each at its
   // candle's centre plus its second's share of the candle spacing, or else
-  // half a candle after the candle before it.
+  // half a bar after the time point before it.
   // Decision: a candle-less minute's mark sits where the cursor line would
   // (apps/dashboard/docs/adr/0024-chart-marks-in-an-empty-minute-sit-where-the-cursor-would.md)
   private placed() {
     const attached = this.attachedTo
     if (attached === undefined) return []
     const timeScale = attached.chart.timeScale()
-    let bars: ReadonlyArray<number> | undefined
     const xOf = (at: number, minute: number) => {
       const centre = timeScale.timeToCoordinate((minute / 1000) as Time)
       if (centre !== null)
         return (
           centre + ((at - minute) / MINUTE_MS) * timeScale.options().barSpacing
         )
-      bars ??= attached.series.data().map((bar) => bar.time as number)
-      return timeScale.logicalToCoordinate(
-        Effect.runSync(cursorLogical(bars, at)) as Logical
+      return logicalX(
+        timeScale,
+        Effect.runSync(cursorLogical(this.times(), at))
       )
     }
     return this.events.flatMap((event) => {
@@ -143,15 +143,17 @@ class BookEventMarks implements ISeriesPrimitive<Time> {
 
 // Marks `store`'s events on `candles` until the effect cleans up, redrawn at
 // most once an animation frame when they, the picked one or the cursor
-// change.
+// change. `times` gives every time point the chart draws, epoch seconds,
+// whitespace included, as the cursor line has them.
 export function attachBookEventMarks(
   candles: ISeriesApi<SeriesType, Time>,
   store: BookEventStore,
   cursor: ReplayCursor | undefined,
   colors: Colors,
-  marks: HTMLElement
+  marks: HTMLElement,
+  times: () => ReadonlyArray<number>
 ) {
-  const primitive = new BookEventMarks(colors, marks)
+  const primitive = new BookEventMarks(colors, marks, times)
   candles.attachPrimitive(primitive)
   let frame = 0
   const redraw = () => {

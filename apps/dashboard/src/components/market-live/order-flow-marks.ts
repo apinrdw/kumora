@@ -17,7 +17,6 @@ import type {
   IPrimitivePaneView,
   ISeriesApi,
   ISeriesPrimitive,
-  Logical,
   MouseEventParams,
   SeriesAttachedParameter,
   SeriesType,
@@ -30,6 +29,7 @@ import { cursorLogical } from "@/lib/replay"
 import type { BookEventStore } from "./book-event-store"
 import type { CandleStore } from "./candle-store"
 import type { ListenerStore } from "./listener-store"
+import { logicalX } from "./logical-x"
 import type { ReplayCursor } from "./replay-cursor"
 
 // A triangle's half width, and how far its centre sits from the candle's
@@ -120,7 +120,8 @@ class OrderFlowMarks implements ISeriesPrimitive<Time> {
   constructor(
     private readonly colors: Colors,
     private readonly marks: HTMLElement,
-    private readonly row: boolean
+    private readonly row: boolean,
+    private readonly times: () => ReadonlyArray<number>
   ) {}
 
   attached(parameter: SeriesAttachedParameter<Time>) {
@@ -160,13 +161,12 @@ class OrderFlowMarks implements ISeriesPrimitive<Time> {
     const attached = this.attachedTo
     if (attached === undefined) return []
     const timeScale = attached.chart.timeScale()
-    let bars: ReadonlyArray<number> | undefined
     const xOf = (minute: number) => {
       const centre = timeScale.timeToCoordinate((minute / 1000) as Time)
       if (centre !== null) return centre
-      bars ??= attached.series.data().map((bar) => bar.time as number)
-      return timeScale.logicalToCoordinate(
-        Effect.runSync(cursorLogical(bars, minute)) as Logical
+      return logicalX(
+        timeScale,
+        Effect.runSync(cursorLogical(this.times(), minute))
       )
     }
     // How many marks already sit at each minute's place: a side of its
@@ -191,7 +191,9 @@ class OrderFlowMarks implements ISeriesPrimitive<Time> {
 
 // Marks `store`'s order flow events on `series` until `detach`, redrawn at
 // most once an animation frame when they, the picked one, the candles or the
-// cursor change. `row` puts them in the footprint chart's row. Returns
+// cursor change. `row` puts them in the footprint chart's row. `times` gives
+// every time point the chart draws, epoch seconds, whitespace included, as
+// the cursor line has them. Returns
 // `click`, which the chart's click handler calls first: a click or a tap on
 // a mark pins its tooltip, and it says whether it was on one.
 export function attachOrderFlowMarks({
@@ -204,6 +206,7 @@ export function attachOrderFlowMarks({
   marks,
   tip,
   row = false,
+  times,
 }: {
   chart: IChartApi
   series: ISeriesApi<SeriesType, Time>
@@ -214,8 +217,9 @@ export function attachOrderFlowMarks({
   marks: HTMLElement
   tip: ListenerStore<OrderFlowTipAt | undefined>
   row?: boolean
+  times: () => ReadonlyArray<number>
 }) {
-  const primitive = new OrderFlowMarks(colors, marks, row)
+  const primitive = new OrderFlowMarks(colors, marks, row, times)
   series.attachPrimitive(primitive)
   let frame = 0
   const redraw = () => {
