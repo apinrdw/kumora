@@ -197,6 +197,9 @@ export const makeOrderBooks = (date: WibDate) =>
     const stockbit = new Map<StockCode, StockbitBook>()
     const ajaib = new Map<StockCode, AjaibBook>()
     const previous = new Map<StockCode, number>()
+    // Codes whose previous close came from Stockbit, which Ajaib's never
+    // replaces.
+    const stockbitClosed = new Set<StockCode>()
     const indices = new Set<StockCode>()
     // Codes whose books took a frame since the last delta, and whose Ajaib
     // book did since the last flush.
@@ -349,9 +352,20 @@ export const makeOrderBooks = (date: WibDate) =>
       Effect.sync(() => {
         if (price.isIndex) indices.add(price.code)
         if (price.previous === undefined) return
+        stockbitClosed.add(price.code)
         if (previous.get(price.code) === price.previous) return
         previous.set(price.code, price.previous)
         changed.add(price.code)
+      })
+
+    // Ajaib's previous close, for a code Stockbit's `liveprice` frames have
+    // given none: without it every price in the book shows neutral, not
+    // against the close.
+    const ajaibClose = (code: StockCode, close: number) =>
+      Effect.sync(() => {
+        if (stockbitClosed.has(code) || previous.get(code) === close) return
+        previous.set(code, close)
+        changed.add(code)
       })
 
     // The book a viewer selecting `code` starts from.
@@ -468,6 +482,7 @@ export const makeOrderBooks = (date: WibDate) =>
       stockbitFrames,
       ajaibFrames,
       livePrice,
+      ajaibClose,
       bookOf,
       hasChanges,
       takeChanged,

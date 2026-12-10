@@ -19,6 +19,7 @@ import { DateTime, Effect, Layer, Scope } from "effect"
 import { TestClock } from "effect/testing"
 
 import { makeOrderBooks } from "@/server/market-live/order-books"
+import { stockbitLivePrices } from "@/server/market-live/stockbit-liveprice"
 import {
   makeTradingDay,
   type Peer,
@@ -853,6 +854,45 @@ describe("Ajaib's ORDER_BOOK_CUSTOM frames", () => {
           { bids: [{ price: 5000, lots: 30, orders: 3 }], at: at(2) }
         )
       })
+  )
+})
+
+describe("the order book's previous close", () => {
+  const BBCA = StockCode.make("BBCA")
+  const ajaibBook = JSON.stringify({
+    ticker: "BBCA",
+    is_initial: "true",
+    buy: [{ price: 5000, lot: 10, num: 1 }],
+    sell: [],
+    updateTime: Date.UTC(2026, 10, 9, 2, 0, 0),
+  })
+
+  it.effect(
+    "without Stockbit's liveprice, the book takes Ajaib's, so its prices colour against it",
+    () =>
+      Effect.gen(function* () {
+        const books = yield* makeOrderBooks(DAY)
+        yield* books.ajaibFrames([ajaibBook])
+        yield* books.ajaibClose(BBCA, 4990)
+        const book = yield* books.bookOf(BBCA, false)
+        assert(book?._tag === "OrderBook")
+        assert.strictEqual(book.previousClose, 4990)
+      })
+  )
+
+  it.effect("Stockbit's previous close wins over Ajaib's", () =>
+    Effect.gen(function* () {
+      const books = yield* makeOrderBooks(DAY)
+      yield* books.ajaibFrames([ajaibBook])
+      for (const price of yield* stockbitLivePrices(DAY, [
+        livePriceFrame({ code: "BBCA", previous: 5025 }),
+      ]))
+        yield* books.livePrice(price)
+      yield* books.ajaibClose(BBCA, 4990)
+      const book = yield* books.bookOf(BBCA, false)
+      assert(book?._tag === "OrderBook")
+      assert.strictEqual(book.previousClose, 5025)
+    })
   )
 })
 

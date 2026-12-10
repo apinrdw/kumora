@@ -1680,12 +1680,15 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
     return true
   })
 
-  // Ajaib's `PRICE` frames, for the Day state fallback.
+  // Ajaib's `PRICE` frames, for the Day state fallback and the books'
+  // previous close.
   const ajaibPriceFrames = Effect.fnUntraced(function* (
     frames: ReadonlyArray<string>
   ) {
-    for (const price of yield* ajaibPrices(options.date, frames))
+    for (const price of yield* ajaibPrices(options.date, frames)) {
       yield* dayStates.ajaibPrice(price)
+      yield* books.ajaibClose(price.code, price.previousClose)
+    }
   })
 
   const framesIn = Effect.fnUntraced(function* (
