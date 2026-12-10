@@ -1,11 +1,13 @@
+import { Effect } from "effect"
 import type {
   IPrimitivePaneRenderer,
   IPrimitivePaneView,
   ISeriesPrimitive,
-  Logical,
   SeriesAttachedParameter,
   Time,
 } from "lightweight-charts"
+
+import { logicalX } from "./logical-x"
 
 // Draws the replay cursor as a 2-pixel vertical line at a logical bar
 // position, over the candles. `host` takes the drawn x, its minute's centre
@@ -19,14 +21,12 @@ export class CursorLine implements ISeriesPrimitive<Time> {
       target.useBitmapCoordinateSpace((scope) => {
         const timeScale = this.attachedTo?.chart.timeScale()
         if (timeScale === undefined || this.logical === undefined) return
-        // Lightweight Charts 5.2.1's logicalToCoordinate returns 0
-        // for a fractional position, so the line starts from its whole
-        // minute's coordinate and adds the fraction of the bar spacing.
-        const whole = Math.floor(this.logical)
-        const centre = timeScale.logicalToCoordinate(whole as Logical)
-        if (centre === null) return
+        const x = Effect.runSync(logicalX(timeScale, this.logical))
+        const centre = Effect.runSync(
+          logicalX(timeScale, Math.floor(this.logical))
+        )
+        if (x === null || centre === null) return
         const spacing = timeScale.options().barSpacing
-        const x = centre + (this.logical - whole) * spacing
         this.host.dataset["cursorX"] = x.toFixed(2)
         this.host.dataset["cursorMinuteX"] = centre.toFixed(2)
         this.host.dataset["barSpacing"] = spacing.toFixed(2)

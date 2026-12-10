@@ -1,6 +1,7 @@
 // The charts' order flow marks (spec apinrdw/kumora#605, "Order flow events:
-// on the page"), on a fake chart drawing bars 10 px apart from x 50, a
-// price's y 1,500 less the price.
+// on the page"), on a fake chart drawing time points 10 px apart from x 50,
+// a price's y 1,500 less the price, that answers as Lightweight Charts 5.2.1
+// does: 0 for a fractional logical, and no whitespace in the series' data.
 import { StockCode, type Candle, type OrderFlowEvent } from "@workspace/relay"
 import { DateTime, Effect } from "effect"
 import { describe, expect, it } from "@effect/vitest"
@@ -67,26 +68,30 @@ const divergence = (time: string, side: "buy" | "sell"): OrderFlowEvent => ({
 const keyOf = (each: OrderFlowEvent) =>
   `FOLK|${each.kind}|${each.side}|1000|${DateTime.toEpochMillis(each.at)}`
 
-// Draws `events` once over `candles` on the candle chart, or the footprint
-// chart's row, and hands back the marks' dataset, the tooltip store and the
-// chart's crosshair and click handlers.
+// Draws `events` once over `candles`, and `blank` minutes of whitespace, on
+// the candle chart, or the footprint chart's row, and hands back the marks'
+// dataset, the tooltip store and the chart's crosshair and click handlers.
 const drawn = (
   candles: ReadonlyArray<Candle>,
   events: ReadonlyArray<OrderFlowEvent>,
   picked: string | undefined,
   row = false,
-  cursor?: ReplayCursor
+  cursor?: ReplayCursor,
+  blank: ReadonlyArray<string> = []
 ) => {
   const bars = candles.map((each) => DateTime.toEpochMillis(each.minute) / 1000)
+  const times = [...bars, ...blank.map(seconds)].sort((a, b) => a - b)
   let primitive: ISeriesPrimitive<Time> | undefined
   let hover: ((parameter: MouseEventParams<Time>) => void) | undefined
   const chart = {
     timeScale: () => ({
+      options: () => ({ barSpacing: 10 }),
       timeToCoordinate: (time: number) => {
-        const index = bars.indexOf(time)
+        const index = times.indexOf(time)
         return index < 0 ? null : 50 + 10 * index
       },
-      logicalToCoordinate: (logical: number) => 50 + 10 * logical,
+      logicalToCoordinate: (logical: number) =>
+        Number.isInteger(logical) ? 50 + 10 * logical : 0,
     }),
     subscribeCrosshairMove: (handler: typeof hover) => {
       hover = handler
@@ -129,6 +134,7 @@ const drawn = (
     marks,
     tip,
     row,
+    times: () => times,
   })
   const context = new Proxy({}, { get: () => () => {} })
   const renderer = primitive!
@@ -204,6 +210,23 @@ describe("the charts' order flow marks", () => {
     const { places, tips } = placesOf(events, true)
     expect(places, "each at its own place").toBe(3)
     expect(tips, "each place hovers its own").toEqual(events.map(keyOf))
+  })
+
+  it("puts an event in a minute with no candle where the cursor would be", () => {
+    // Candles at 09:00 and 09:01, a relay gap's 09:02 and 09:03 as
+    // whitespace, and a candle at 09:05; an empty minute's Exhaustion at
+    // 09:04.
+    const exhaustion = event("09:04:00", "buy")
+    const chart = drawn(
+      [...candles, candle("09:05:00", 990, 1000)],
+      [exhaustion],
+      keyOf(exhaustion),
+      false,
+      undefined,
+      ["09:02:00", "09:03:00"]
+    )
+    const [x] = pickedAt(chart.dataset)
+    expect(x, "half way between 09:03 at 80 and 09:05 at 90").toBe(85)
   })
 
   it("shows a mark's tooltip on hover, and pins it on a tap", () => {

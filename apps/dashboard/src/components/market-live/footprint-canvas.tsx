@@ -1072,6 +1072,7 @@ export default function FootprintCanvas({
         marks: element,
         tip: orderFlowTip,
         row: true,
+        times: () => minutes.map((minute) => minute / 1000),
       })
     const click = (parameter: MouseEventParams<Time>) =>
       void orderFlow?.click(parameter)

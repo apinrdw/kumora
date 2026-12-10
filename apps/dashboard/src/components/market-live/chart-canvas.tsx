@@ -202,6 +202,9 @@ export default function ChartCanvas({
   const host = useRef<HTMLDivElement>(null)
   const shownGaps = useRef(gaps)
   const redrawGaps = useRef<() => void>(undefined)
+  // Every time point the candles draw, epoch seconds ascending, whitespace
+  // included: the cursor line's and the marks' place among them.
+  const shownTimes = useRef<ReadonlyArray<number>>([])
   // The candle series, once drawn: the indicative line goes on it.
   const [series, setSeries] = useState<ReturnType<
     ReturnType<typeof createChart>["addSeries"]
@@ -384,6 +387,7 @@ export default function ChartCanvas({
         },
         marks: element,
         tip: orderFlowTip,
+        times: () => shownTimes.current,
       })
     const marker = new CursorLine(token("--text-primary"), element)
     if (cursor !== undefined) candles.attachPrimitive(marker)
@@ -393,12 +397,10 @@ export default function ChartCanvas({
     // before it can only go in with the historical flag, or by redrawing.
     let drawn = new Set<number>()
     let latest = 0
-    // Every bar's time, ascending: the cursor line's place among them.
-    let bars: ReadonlyArray<number> = []
     const placeCursor = () => {
       if (cursor !== undefined)
         marker.setLogical(
-          Effect.runSync(cursorLogical(bars, cursor.state().at))
+          Effect.runSync(cursorLogical(shownTimes.current, cursor.state().at))
         )
     }
     const redraw = () => {
@@ -440,7 +442,7 @@ export default function ChartCanvas({
       sessions.setTimes(Effect.runSync(sessionStarts(all)))
       shades.setRuns(runs)
       axis?.setPrice(all.at(-1)?.close)
-      bars = [...drawn, ...blank].sort((a, b) => a - b)
+      shownTimes.current = [...drawn, ...blank].sort((a, b) => a - b)
       placeCursor()
     }
     redraw()
@@ -495,7 +497,10 @@ export default function ChartCanvas({
         volume.update(volumeOf(candle, time), historical)
         if (!drawn.has(time)) {
           starts = true
-          if (!bars.includes(time)) bars = [...bars, time].sort((a, b) => a - b)
+          if (!shownTimes.current.includes(time))
+            shownTimes.current = [...shownTimes.current, time].sort(
+              (a, b) => a - b
+            )
         }
         drawn.add(time)
         latest = Math.max(latest, time)
@@ -561,7 +566,8 @@ export default function ChartCanvas({
         edge: token("--bg-canvas"),
         picked: token("--accent-primary"),
       },
-      element
+      element,
+      () => shownTimes.current
     )
   }, [series, bookEvents, cursor])
 
