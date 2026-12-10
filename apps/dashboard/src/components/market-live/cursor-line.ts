@@ -1,3 +1,4 @@
+import { Effect } from "effect"
 import type {
   IPrimitivePaneRenderer,
   IPrimitivePaneView,
@@ -20,8 +21,10 @@ export class CursorLine implements ISeriesPrimitive<Time> {
       target.useBitmapCoordinateSpace((scope) => {
         const timeScale = this.attachedTo?.chart.timeScale()
         if (timeScale === undefined || this.logical === undefined) return
-        const x = logicalX(timeScale, this.logical)
-        const centre = logicalX(timeScale, Math.floor(this.logical))
+        const x = Effect.runSync(logicalX(timeScale, this.logical))
+        const centre = Effect.runSync(
+          logicalX(timeScale, Math.floor(this.logical))
+        )
         if (x === null || centre === null) return
         const spacing = timeScale.options().barSpacing
         this.host.dataset["cursorX"] = x.toFixed(2)

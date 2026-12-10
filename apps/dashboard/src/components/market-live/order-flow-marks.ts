@@ -154,7 +154,8 @@ class OrderFlowMarks implements ISeriesPrimitive<Time> {
   }
 
   // The marks at the chart's current scale, in CSS pixels, each at its
-  // minute's centre.
+  // minute's centre, or, in a minute with no time point, where the cursor
+  // line would sit at its start.
   // Decision: a candle-less minute's mark sits where the cursor line would
   // (apps/dashboard/docs/adr/0024-chart-marks-in-an-empty-minute-sit-where-the-cursor-would.md)
   private placed(): ReadonlyArray<Placed> {
@@ -164,9 +165,8 @@ class OrderFlowMarks implements ISeriesPrimitive<Time> {
     const xOf = (minute: number) => {
       const centre = timeScale.timeToCoordinate((minute / 1000) as Time)
       if (centre !== null) return centre
-      return logicalX(
-        timeScale,
-        Effect.runSync(cursorLogical(this.times(), minute))
+      return Effect.runSync(
+        logicalX(timeScale, Effect.runSync(cursorLogical(this.times(), minute)))
       )
     }
     // How many marks already sit at each minute's place: a side of its

@@ -112,7 +112,7 @@ class BookEventMarks implements ISeriesPrimitive<Time> {
 
   // The marks at the chart's current scale, in CSS pixels: each at its
   // candle's centre plus its second's share of the candle spacing, or else
-  // half a bar after the time point before it.
+  // half way between the time points either side of its minute.
   // Decision: a candle-less minute's mark sits where the cursor line would
   // (apps/dashboard/docs/adr/0024-chart-marks-in-an-empty-minute-sit-where-the-cursor-would.md)
   private placed() {
@@ -125,9 +125,8 @@ class BookEventMarks implements ISeriesPrimitive<Time> {
         return (
           centre + ((at - minute) / MINUTE_MS) * timeScale.options().barSpacing
         )
-      return logicalX(
-        timeScale,
-        Effect.runSync(cursorLogical(this.times(), at))
+      return Effect.runSync(
+        logicalX(timeScale, Effect.runSync(cursorLogical(this.times(), at)))
       )
     }
     return this.events.flatMap((event) => {
