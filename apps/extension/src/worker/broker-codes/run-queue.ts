@@ -218,7 +218,10 @@ export const makeRunQueue = Effect.fnUntraced(function* (options: {
   // extra target's catch-up of it (history.ts).
   readonly history: {
     readonly walk: (newest: WibDate) => Effect.Effect<Option.Option<PauseCause>>
-    readonly catchUp: (newest: WibDate) => Effect.Effect<void>
+    readonly catchUp: (
+      newest: WibDate,
+      older: ReadonlyArray<WibDate>
+    ) => Effect.Effect<void>
   }
   // The extra target's catch-up of the newest closed day, in the same order:
   // walks that post only to the extra target, only what it misses
@@ -372,7 +375,7 @@ export const makeRunQueue = Effect.fnUntraced(function* (options: {
     yield* Effect.raceFirst(
       Effect.all([
         catchUp(day.value, older),
-        options.history.catchUp(day.value),
+        options.history.catchUp(day.value, older),
         options.report({ state: "idle" }),
       ]),
       Effect.andThen(Queue.take(wakes), trigger)

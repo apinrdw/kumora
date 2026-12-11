@@ -72,7 +72,21 @@ export const makeHistoryWalk = Effect.fnUntraced(function* (options: {
         onSome: ({ oldest }) => oldest,
       })
     )
+    const checked = yield* options.incompleteDays.checked
     while (true) {
+      // A day already checked, as the older days' walk may have done this
+      // run to the days a lost position starts on, had its one gap walk:
+      // History walks no call for it. It held trades, as only an
+      // `unserved: incomplete` end checks a day, so it resets the empty
+      // count as a traded day does.
+      // Decision: a gap walk checks an older day once
+      // (apps/extension/docs/adr/0029-a-gap-walk-checks-an-older-day-once.md)
+      if (checked.includes(day)) {
+        empty = 0
+        yield* options.store.save({ oldest: day, empty, ended: false })
+        day = yield* weekdayBefore(day)
+        continue
+      }
       yield* options.report({
         state: "walking",
         walk: "history",
@@ -104,12 +118,23 @@ export const makeHistoryWalk = Effect.fnUntraced(function* (options: {
   // the newest closed day) back to Production's oldest, each day from its
   // own status. Production's walk alone knows a day is untraded, and
   // asked nothing more of Stockbit. See apinrdw/kumora#244, "Targets".
-  const catchUp = Effect.fnUntraced(function* (newest: WibDate) {
+  // It skips `older`, the days listed as the run began: the extra target's
+  // gaps catch-up walked them this run, a day checked in it among them. A
+  // day History checked is not among them, so this walk is its catch-up.
+  const catchUp = Effect.fnUntraced(function* (
+    newest: WibDate,
+    older: ReadonlyArray<WibDate>
+  ) {
     const reached = yield* options.store.load
     if (Option.isNone(reached)) return
     const kept = yield* options.catchUpStore.load
     let day = yield* weekdayBefore(Option.getOrElse(kept, () => newest))
     while (day >= reached.value.oldest) {
+      if (older.includes(day)) {
+        yield* options.catchUpStore.save(day)
+        day = yield* weekdayBefore(day)
+        continue
+      }
       const result = yield* options.catchUp.walk(day)
       if (result._tag === "stopped") return
       yield* options.catchUpStore.save(day)
