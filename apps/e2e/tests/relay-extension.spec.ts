@@ -362,7 +362,7 @@ test("the relay fills a requested gap from Stockbit's REST tape, and what Stockb
   }
 })
 
-// The two newest trading days closed now, newest first: the options page's
+// The three newest trading days closed now, newest first: the options page's
 // last 10 days follow the real clock, not the relay's schedule clock.
 const newestClosedDays = () =>
   Effect.runSync(
@@ -372,7 +372,7 @@ const newestClosedDays = () =>
       const days: Array<WibDate> = []
       for (
         let back = wib.slice(11, 19) >= "16:35:00" ? 0 : 1;
-        days.length < 2;
+        days.length < 3;
         back++
       ) {
         const day = WibDate.make(
@@ -380,7 +380,7 @@ const newestClosedDays = () =>
         )
         if (yield* isTradingDay(day)) days.push(day)
       }
-      return days as [WibDate, WibDate]
+      return days as [WibDate, WibDate, WibDate]
     })
   )
 
@@ -406,21 +406,29 @@ test("the options page shows the broker codes walks, and Pause and Run now steer
   test.setTimeout(120_000)
   const brokers = await startFakeBrokers()
   const ingest = await startFakeIngest()
-  const [newest, before] = newestClosedDays()
-  // Production lacks 6 trades of the newest day, which only Stockbit gave
-  // and nothing has cross-checked; the extra target lacks 10 of the day
-  // before.
+  const [newest, before, older] = newestClosedDays()
+  // Production lacks 6 trades of the newest day and 4 of the older one,
+  // which only Stockbit gave and nothing has cross-checked; the extra target
+  // lacks 10 of the day before.
+  const short = (
+    day: WibDate,
+    from: string,
+    to: string,
+    missingCount: number
+  ): BrokerCodesStatus => ({
+    ...completeDay(day),
+    complete: false,
+    missing: [[TradeNumber.make(from), TradeNumber.make(to)]],
+    missingCount,
+    sources: { ajaib: 0, stockbit: 1000 - missingCount },
+    crossCheck: { state: "none" },
+  })
   brokers.production.statuses = (day) =>
     day === newest
-      ? {
-          ...completeDay(day),
-          complete: false,
-          missing: [[TradeNumber.make("5"), TradeNumber.make("10")]],
-          missingCount: 6,
-          sources: { ajaib: 0, stockbit: 994 },
-          crossCheck: { state: "none" },
-        }
-      : completeDay(day)
+      ? short(day, "5", "10", 6)
+      : day === older
+        ? short(day, "20", "23", 4)
+        : completeDay(day)
   ingest.brokerCodes.statuses = (day) =>
     day === before
       ? {
@@ -470,6 +478,9 @@ test("the options page shows the broker codes walks, and Pause and Run now steer
     await expect(days.locator(`tr[data-day="${before}"]`)).toHaveText(
       `${before}CompleteAjaib and StockbitmatchesBehind`
     )
+    await expect(days.locator(`tr[data-day="${older}"]`)).toHaveText(
+      `${older}4 missingStockbitno cross-check`
+    )
     const missing = days.getByLabel(`Missing trades on ${newest}`)
     await expect(missing).toBeHidden()
     await days.getByText("6 missing").click()
@@ -477,20 +488,24 @@ test("the options page shows the broker codes walks, and Pause and Run now steer
 
     // A walk in progress, the History position, an Ajaib lock and the
     // checked days, as the worker writes them. The lock shows on the badge.
-    // A checked day still short says so; a complete one reads as before.
+    // A checked day still short says so; one completed since, and the
+    // newest day, which a gap walk never checks, read as before.
     await worker.evaluate(`Promise.all([
       chrome.storage.session.set({ brokerCodesProgress: {
         state: "walking", walk: "history", day: "2026-10-02", feed: "Stockbit",
         trades: { fetched: 460000, of: 1000000, perSecond: 300 } } }),
       chrome.storage.session.set({ ajaibLock: { state: "locked", reason: "no-pin" } }),
       chrome.storage.local.set({ brokerCodesHistoryTrades: { oldest: "2026-10-05", empty: 0, ended: false } }),
-      chrome.storage.local.set({ brokerCodesCheckedDays: ["${newest}", "${before}"] }),
+      chrome.storage.local.set({ brokerCodesCheckedDays: ["${older}", "${before}"] }),
     ])`)
-    await expect(days.locator(`tr[data-day="${newest}"]`)).toHaveText(
-      `${newest}Checked: 6 missingStockbitno cross-check`
+    await expect(days.locator(`tr[data-day="${older}"]`)).toHaveText(
+      `${older}Checked: 4 missingStockbitno cross-check`
     )
     await expect(days.locator(`tr[data-day="${before}"]`)).toHaveText(
       `${before}CompleteAjaib and StockbitmatchesBehind`
+    )
+    await expect(days.locator(`tr[data-day="${newest}"]`)).toHaveText(
+      `${newest}6 missingStockbitno cross-check`
     )
     await expect(options.getByLabel("Broker codes walk")).toHaveText(
       "Stockbit, 2026-10-02 (History)"
