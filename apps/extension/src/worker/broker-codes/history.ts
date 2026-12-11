@@ -74,10 +74,10 @@ export const makeHistoryWalk = Effect.fnUntraced(function* (options: {
     )
     const checked = yield* options.incompleteDays.checked
     while (true) {
-      // A day already checked, as the older days' walk may have done this
-      // run to the days a lost position starts on, had its one gap walk:
-      // History walks no call for it. It held trades, as only an
-      // `unserved: incomplete` end checks a day, so it resets the empty
+      // A checked day had its one gap walk, so History makes no call for
+      // it. A lost position starts on days the older days' walk may have
+      // checked this same run. A checked day held trades (only an
+      // `unserved: incomplete` end checks one), so it resets the empty
       // count as a traded day does.
       // Decision: a gap walk checks an older day once
       // (apps/extension/docs/adr/0029-a-gap-walk-checks-an-older-day-once.md)
