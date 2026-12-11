@@ -170,7 +170,9 @@ describe("the heatmap store", () => {
       Effect.gen(function* () {
         const store = yield* makeHeatmapStore(UNTR, DAY, () => wib("16:00:00"))
         let heard = 0
-        store.subscribe(() => void heard++)
+        store.subscribe(() => {
+          heard++
+        })
         store.seed(answer)
         expect(store.notRecorded()).toBe(false)
         store.seed({ ...answer, slices: [], notRecorded: true })

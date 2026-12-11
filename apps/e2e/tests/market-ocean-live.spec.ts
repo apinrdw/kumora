@@ -540,9 +540,8 @@ test.describe("signed in", () => {
     // The page's socket goes through Playwright, so the test can drop it.
     let dropPage: (() => void) | undefined
     await page.routeWebSocket(/\/market-live\/live$/, (socket) => {
-      const server = socket.connectToServer()
+      socket.connectToServer()
       dropPage = () => socket.close({ code: 1012, reason: "Restart" })
-      void server
     })
     await page.goto(`${DASHBOARD}${TAPE}`)
     await expect(

@@ -15,7 +15,7 @@
     "@effect/vitest": "catalog:",
     "@types/node": "^22",
     "typescript": "7.0.2",
-    "vitest": "^5.1.1"
+    "vitest": "^5.1.2"
   },
   "dependencies": {
     "@alchemy.run/cloudflare": "catalog:",
