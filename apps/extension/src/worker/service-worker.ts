@@ -78,6 +78,9 @@ import {
   loadClockOffset,
   loadSettings,
   loadTargetStates,
+  loadStockbitSignIn,
+  isStockbitSignInChange,
+  saveStockbitSignIn,
   saveAjaibLock,
   loadStaticHeaders,
   saveStaticHeaders,
@@ -102,6 +105,7 @@ import {
   type Subscriptions,
 } from "./subscriptions.ts"
 import { withChromeCookies } from "./stockbit.ts"
+import { makeStockbitRenewal, writeChromeCookies } from "./stockbit-renewal.ts"
 import { makeBrokerTab, type BrokerTab } from "./tab.ts"
 import { relayScheduler } from "./scheduler.ts"
 import { runTarget } from "./target.ts"
@@ -171,6 +175,7 @@ const storageEvents = Effect.fnUntraced(function* (
     isTargetStatesChange,
     isAjaibLockChange,
     isBrokerCodesProgressChange,
+    isStockbitSignInChange,
   ]
   for (const check of badge)
     if (yield* check(changes, area))
@@ -182,12 +187,14 @@ chrome.storage.onChanged.addListener((changes, area) => {
 })
 
 // The toolbar badge follows what the worker stores: the target states, the
-// Ajaib tab's lock and the broker codes progress (badge.ts).
+// Ajaib tab's lock, the broker codes progress and the Stockbit sign-in
+// (badge.ts).
 const showBadge = Effect.gen(function* () {
   const { text, title } = yield* badgeOf({
     states: yield* loadTargetStates,
     lock: yield* loadAjaibLock,
     progress: yield* loadBrokerCodesProgress,
+    stockbitSignIn: yield* loadStockbitSignIn,
   })
   yield* Effect.promise(() => chrome.action.setBadgeText({ text }))
   yield* Effect.promise(() => chrome.action.setTitle({ title }))
@@ -395,6 +402,18 @@ const main = Effect.gen(function* () {
     publish,
   })
   yield* Effect.forkScoped(backfill.run)
+  // Stockbit renewal: after the close, before the sign-in would expire in the
+  // next window, the relay renews it and reloads the Stockbit tab.
+  const stockbitRenewal = yield* makeStockbitRenewal({
+    tab: {
+      ...stockbitPacer.tab("backfill"),
+      attached: stockbitTab.attached,
+      reload: stockbitTab.reload,
+    },
+    write: writeChromeCookies,
+    save: saveStockbitSignIn,
+    stored: yield* loadStockbitSignIn,
+  })
   // Broker codes: the newest closed day's walks, then Stockbit's gap walk of
   // older incomplete days, then the History walk, post to Production, and
   // resume from its status.
@@ -549,6 +568,7 @@ const main = Effect.gen(function* () {
     for (const tab of tabs) yield* tab.tick(window)
     const session = yield* Effect.forkScoped(ajaibSession.tick)
     yield* ajaibLock.tick
+    yield* Effect.forkScoped(stockbitRenewal.tick(window, schedule))
     yield* brokerCodes.tick
     const fetch = yield* codeList.tick(ajaibBackfillTab, schedule)
     const earlier = settled

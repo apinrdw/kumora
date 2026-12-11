@@ -20,7 +20,11 @@ export const WEBSOCKET_KEY_URL =
 // sign-in (seen 2026-11-20) it holds the user's profile and no token, and
 // the token is in `sb_social_access_token`, with the same `data.uid`.
 // `credentialStorage` is read first. See apinrdw/kumora#591.
-const CREDENTIAL_COOKIES = ["credentialStorage", "sb_social_access_token"]
+// A Google sign-in's pair, which Stockbit renewal also writes
+// (stockbit-renewal.ts).
+export const ACCESS_COOKIE = "sb_social_access_token"
+export const REFRESH_COOKIE = "sb_social_refresh_token"
+const CREDENTIAL_COOKIES = ["credentialStorage", ACCESS_COOKIE]
 
 // Both REST calls stay on `exodus.stockbit.com` with the token as a
 // Bearer header. The page itself now calls `exodus.api.stockbit.com` with its

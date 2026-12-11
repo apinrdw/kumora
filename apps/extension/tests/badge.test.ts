@@ -6,6 +6,7 @@ import type { AjaibLock } from "../src/worker/ajaib-lock.ts"
 import { badgeOf } from "../src/worker/badge.ts"
 import type { BrokerCodesProgress } from "../src/worker/broker-codes/run-queue.ts"
 import type { TargetStates } from "../src/worker/settings.ts"
+import type { StockbitSignIn } from "../src/worker/stockbit-renewal.ts"
 
 const CONNECTED: TargetStates = { production: "connected", extra: "off" }
 const UNLOCKED: AjaibLock = { state: "unlocked" }
@@ -19,12 +20,14 @@ const NO_PIN: AjaibLock = { state: "locked", reason: "no-pin" }
 const badge = (
   states: TargetStates,
   lock: AjaibLock = UNLOCKED,
-  progress: BrokerCodesProgress = IDLE
+  progress: BrokerCodesProgress = IDLE,
+  stockbitSignIn: StockbitSignIn = { expiresAt: 0, signedOut: false }
 ) =>
   badgeOf({
     states: Option.some(states),
     lock: Option.some(lock),
     progress: Option.some(progress),
+    stockbitSignIn: Option.some(stockbitSignIn),
   })
 
 describe("the toolbar badge", () => {
@@ -92,8 +95,25 @@ describe("the toolbar badge", () => {
         states: Option.none(),
         lock: Option.none(),
         progress: Option.none(),
+        stockbitSignIn: Option.none(),
       })
       assert.strictEqual(shown.text, "")
     })
+  )
+
+  it.effect(
+    "shows OUT for a Stockbit sign-in its renewal could not keep, after PIN",
+    () =>
+      Effect.gen(function* () {
+        const out = yield* badge(CONNECTED, UNLOCKED, IDLE, {
+          expiresAt: 0,
+          signedOut: true,
+        })
+        assert.strictEqual(out.text, "OUT")
+        assert.include(out.title, "Stockbit signed out")
+        const pin = yield* badge(CONNECTED, NO_PIN, IDLE, { signedOut: true })
+        assert.strictEqual(pin.text, "PIN")
+        assert.include(pin.title, "Stockbit signed out")
+      })
   )
 })

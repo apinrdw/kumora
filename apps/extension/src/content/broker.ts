@@ -205,7 +205,12 @@ const answer = async (
     case "cookie":
       return [200, cookie(request.name)]
     case "fetch": {
-      return read(await fetch(request.url, { headers: request.headers }))
+      return read(
+        await fetch(request.url, {
+          method: request.method ?? "GET",
+          headers: request.headers,
+        })
+      )
     }
     case "page-fetch": {
       const headers = pageHeaders(request.bearer, request.token)
