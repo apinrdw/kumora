@@ -57,10 +57,12 @@ export type BrokerCommand =
 export type TabRequest =
   // A cookie's value, "" when it is missing.
   | { readonly _tag: "cookie"; readonly name: string }
+  // A GET, or a POST with an empty body, to `url` with these headers alone.
   | {
       readonly _tag: "fetch"
       readonly url: string
       readonly headers: Readonly<Record<string, string>>
+      readonly method?: "POST"
     }
   // A GET of `path` on the page's own REST API with the page's own headers,
   // as the MAIN-world wrapper last saw them. `bearer`, or before the page

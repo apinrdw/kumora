@@ -4,6 +4,7 @@ import { Feed, WibDate } from "@workspace/relay"
 import { Effect, Option, Schema } from "effect"
 
 import { AjaibLock } from "./ajaib-lock.ts"
+import { StockbitSession } from "./stockbit-renewal.ts"
 import { SignIn, type PinEntry, type PinStore } from "./ajaib-session.ts"
 import {
   AjaibWalkPosition,
@@ -347,6 +348,38 @@ export const saveAjaibLock = Effect.fnUntraced(function* (lock: AjaibLock) {
   yield* Effect.promise(() =>
     chrome.storage.session.set({ [AJAIB_LOCK_KEY]: encoded })
   )
+})
+
+// The Stockbit sign-in as its renewal last read it (stockbit-renewal.ts), in
+// session storage beside the Ajaib lock: it describes this browser session's
+// tab only, and holds no token.
+const STOCKBIT_SESSION_KEY = "stockbitSession"
+
+export const saveStockbitSession = Effect.fnUntraced(function* (
+  session: StockbitSession
+) {
+  const encoded = yield* Effect.orDie(
+    Schema.encodeEffect(StockbitSession)(session)
+  )
+  yield* Effect.promise(() =>
+    chrome.storage.session.set({ [STOCKBIT_SESSION_KEY]: encoded })
+  )
+})
+
+export const loadStockbitSession = Effect.gen(function* () {
+  const stored = yield* Effect.promise(() =>
+    chrome.storage.session.get(STOCKBIT_SESSION_KEY)
+  )
+  return Schema.decodeUnknownOption(StockbitSession)(
+    stored[STOCKBIT_SESSION_KEY]
+  )
+})
+
+export const isStockbitSessionChange = Effect.fnUntraced(function* (
+  changes: Readonly<Record<string, unknown>>,
+  area: string
+) {
+  return area === "session" && STOCKBIT_SESSION_KEY in changes
 })
 
 // The Ajaib page's latest static headers, until Chrome closes, so a

@@ -6,6 +6,7 @@ import { Effect, Option } from "effect"
 import { lockReasons, type AjaibLock } from "./ajaib-lock.ts"
 import type { BrokerCodesProgress } from "./broker-codes/run-queue.ts"
 import type { TargetState, TargetStates } from "./settings.ts"
+import type { StockbitSession } from "./stockbit-renewal.ts"
 
 const targetBadges: Record<TargetState, { text: string; title: string }> = {
   off: { text: "", title: "no ingest token" },
@@ -26,13 +27,15 @@ const severity: ReadonlyArray<TargetState> = [
 
 // A target state with a badge of its own shows first; only when
 // none does, `PIN` (the Ajaib tab locked) and then `OUT` (the Stockbit tab
-// signed out). Progress, throttling, Streaming hours and the owner's pause
-// never show, since nothing waits on the owner. See apinrdw/kumora#244,
+// signed out, by its walk's wait or its renewal). Progress, throttling,
+// Streaming hours and the owner's pause never show, since nothing waits on
+// the owner. See apinrdw/kumora#244,
 // "The badge".
 export const badgeOf = Effect.fnUntraced(function* (stored: {
   readonly states: Option.Option<TargetStates>
   readonly lock: Option.Option<AjaibLock>
   readonly progress: Option.Option<BrokerCodesProgress>
+  readonly stockbit: Option.Option<StockbitSession>
 }) {
   const states = Option.getOrElse(stored.states, (): TargetStates => ({
     production: "off",
@@ -48,10 +51,12 @@ export const badgeOf = Effect.fnUntraced(function* (stored: {
     lock?.state === "locked"
       ? `Ajaib locked: ${lockReasons[lock.reason].cause}`
       : undefined
-  const signedOut = Option.exists(
-    stored.progress,
-    (progress) => progress.state === "paused" && progress.cause === "signed-out"
-  )
+  const signedOut =
+    Option.exists(
+      stored.progress,
+      (progress) =>
+        progress.state === "paused" && progress.cause === "signed-out"
+    ) || Option.exists(stored.stockbit, (session) => session.signedOut)
   if (locked !== undefined) lines.push(locked)
   if (signedOut) lines.push("Stockbit signed out")
   const text =

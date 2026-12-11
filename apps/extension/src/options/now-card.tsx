@@ -4,23 +4,25 @@ import {
   CardHeader,
   CardTitle,
 } from "@workspace/ui/components/card"
-import { Option } from "effect"
+import { Effect, Option } from "effect"
 
 import { lockReasons } from "../worker/ajaib-lock.ts"
 import {
   isAjaibLockChange,
   isBrokerCodesProgressChange,
   isSignInChange,
+  isStockbitSessionChange,
   isTargetStatesChange,
   loadAjaibLock,
   loadBrokerCodesProgress,
   loadSignIn,
+  loadStockbitSession,
   loadTargetStates,
   type TargetName,
 } from "../worker/settings.ts"
 import { AjaibSignIn } from "./ajaib-sign-in.tsx"
-import { causeLabels } from "./broker-codes-view.ts"
 import { FixLink, StateLine } from "./state-line.tsx"
+import { stockbitLine } from "./stockbit-view.ts"
 import {
   fieldIds,
   pinFixes,
@@ -95,18 +97,21 @@ function AjaibLines() {
 }
 
 function StockbitLine() {
-  const progress = Option.getOrUndefined(
-    useStored(
-      loadBrokerCodesProgress,
-      isBrokerCodesProgressChange,
-      Option.none()
-    )
+  const progress = useStored(
+    loadBrokerCodesProgress,
+    isBrokerCodesProgressChange,
+    Option.none()
   )
-  if (progress?.state !== "paused" || progress.cause !== "signed-out")
-    return null
+  const session = useStored(
+    loadStockbitSession,
+    isStockbitSessionChange,
+    Option.none()
+  )
+  const line = Effect.runSync(stockbitLine({ session, progress }))
+  if (line === undefined) return null
   return (
-    <StateLine name="Stockbit tab" label="Stockbit tab state" tone="action">
-      {causeLabels["signed-out"]}
+    <StateLine name="Stockbit tab" label="Stockbit tab state" tone={line.tone}>
+      {line.text}
     </StateLine>
   )
 }
