@@ -66,7 +66,7 @@ export function KField({
   )
 }
 
-export type KInputProps = Omit<ComponentProps<"input">, "size"> & {
+export type KInputProps = Omit<ComponentProps<typeof Input>, "size"> & {
   label: string
   hideLabel?: boolean
   hint?: string
