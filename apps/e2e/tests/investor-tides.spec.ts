@@ -171,14 +171,11 @@ test.describe("Investor Tides", () => {
     await expect(headline(page)).toContainText(
       "15 holders above 1% moved across 5 stocks in Oct 2026, against Sep 2026."
     )
-    await expect(table(page).locator("thead th")).toHaveText([
-      "Holder",
-      "Move",
-      "Value",
-      "Lots",
-      "Stake",
-      "Trend",
-    ])
+    await expect(table(page).locator("thead th")).toHaveText(
+      ["Holder", "Move", "Value", "Lots", "Stake", "Trend"],
+      // A header's closed tooltip stays in it, hidden.
+      { useInnerText: true }
+    )
     // TLKM's Danantara, back on the list under a new name.
     await expect(
       stock(page, "TLKM")
