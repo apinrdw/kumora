@@ -482,6 +482,8 @@ export const ajaibCatchUpStore = (
 // value that doesn't decode reads as none.
 const INCOMPLETE_DAYS_KEY = "brokerCodesIncompleteDays"
 const LAST_NEWEST_DAY_KEY = "brokerCodesLastNewestDay"
+// Decision: a gap walk checks an older day once
+// (apps/extension/docs/adr/0029-a-gap-walk-checks-an-older-day-once.md)
 const CHECKED_DAYS_KEY = "brokerCodesCheckedDays"
 const decodeDays = Schema.decodeUnknownOption(Schema.Array(WibDate))
 

@@ -8,5 +8,6 @@ Sites:
 
 - `apps/extension/src/worker/broker-codes/run-queue.ts`
 - `apps/extension/src/worker/broker-codes/history.ts`
+- `apps/extension/src/worker/settings.ts`
 
 Source: apinrdw/kumora#963
