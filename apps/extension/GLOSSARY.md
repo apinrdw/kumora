@@ -64,6 +64,10 @@ _Avoid_: error, stuck reason
 What is kept of one stall of an Ajaib walk (the tape or Done Details) after the card stops showing its stall cause: when its first failed call was sent and when a call answered or the walk ended, the day and where the walk was (the tape's pass and page, or the Done Details code, its pass and its page), the last failure's kind, failures in a row, whether the walk token changed, each kind's count and the tab reloads meanwhile. The last 50 live in `chrome.storage.session`, and Copy diagnostics lists them. One the worker never ended stays open. Never a token, a header or a path.
 _Avoid_: stall log, retry history
 
+**Checked day**:
+An older trading day still incomplete after its one gap walk from Stockbit, on a later evening than its own, fetched every missing range: Stockbit's tape doesn't have its holes. The options page marks it checked with its missing count. Which walks pass it over, and when: `apps/extension/docs/adr/0029-a-gap-walk-checks-an-older-day-once.md`.
+_Avoid_: given-up day (Stockbit answering with no rows gives a day up), done day
+
 **Stockbit renewal**:
 The relay trading the Stockbit sign-in's refresh token for a new access and refresh token, while the streaming window is closed and the access token would expire before the next window ends. The new pair goes into the tab's own sign-in cookies, then the Stockbit tab reloads. The relay is Stockbit's only renewer: a renewal retires both old tokens, and a page that refreshes with a retired one signs itself out.
 _Avoid_: token refresh (the page's own, on a 401), reload before expiry (a reload alone renews nothing)

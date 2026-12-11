@@ -7,7 +7,7 @@ import { Effect, Option, Schema } from "effect"
 
 import { weekdayBefore } from "./hours.ts"
 import {
-  joinIncomplete,
+  checkDay,
   type BrokerCodesProgress,
   type CatchUpWalk,
   type DayWalk,
@@ -72,7 +72,21 @@ export const makeHistoryWalk = Effect.fnUntraced(function* (options: {
         onSome: ({ oldest }) => oldest,
       })
     )
+    const checked = yield* options.incompleteDays.checked
     while (true) {
+      // A checked day had its one gap walk, so History makes no call for
+      // it. A lost position starts on days the older days' walk may have
+      // checked this same run. A checked day held trades (only an
+      // `unserved: incomplete` end checks one), so it resets the empty
+      // count as a traded day does.
+      // Decision: a gap walk checks an older day once
+      // (apps/extension/docs/adr/0029-a-gap-walk-checks-an-older-day-once.md)
+      if (checked.includes(day)) {
+        empty = 0
+        yield* options.store.save({ oldest: day, empty, ended: false })
+        day = yield* weekdayBefore(day)
+        continue
+      }
       yield* options.report({
         state: "walking",
         walk: "history",
@@ -81,12 +95,13 @@ export const makeHistoryWalk = Effect.fnUntraced(function* (options: {
       })
       const result = yield* options.walk.walk(day)
       if (result._tag === "stopped") return Option.some(result.cause)
-      // A day the walk leaves incomplete joins the incomplete-days
-      // list, so later runs refetch its gaps from Stockbit: a gap walk
-      // fetches only the missing ranges, and gives up a day with no rows.
-      // See apinrdw/kumora#244, "Complete".
+      // A day the walk leaves incomplete had its gap walk already: the
+      // History walk is Stockbit's gap walk, on a later evening than the
+      // day's own. It is checked at once, never listed.
+      // Decision: a gap walk checks an older day once
+      // (apps/extension/docs/adr/0029-a-gap-walk-checks-an-older-day-once.md)
       if (result._tag === "unserved" && result.reason === "incomplete")
-        yield* joinIncomplete(options.incompleteDays, [day])
+        yield* checkDay(options.incompleteDays, day)
       empty =
         result._tag === "unserved" && result.reason === "no-rows"
           ? empty + 1
@@ -103,12 +118,23 @@ export const makeHistoryWalk = Effect.fnUntraced(function* (options: {
   // the newest closed day) back to Production's oldest, each day from its
   // own status. Production's walk alone knows a day is untraded, and
   // asked nothing more of Stockbit. See apinrdw/kumora#244, "Targets".
-  const catchUp = Effect.fnUntraced(function* (newest: WibDate) {
+  // It skips `caughtUp`, the older days the extra target's gaps catch-up
+  // walked this run, a day checked in it among them. A day History checked
+  // is never among them, so this walk is its catch-up.
+  const catchUp = Effect.fnUntraced(function* (
+    newest: WibDate,
+    caughtUp: ReadonlyArray<WibDate>
+  ) {
     const reached = yield* options.store.load
     if (Option.isNone(reached)) return
     const kept = yield* options.catchUpStore.load
     let day = yield* weekdayBefore(Option.getOrElse(kept, () => newest))
     while (day >= reached.value.oldest) {
+      if (caughtUp.includes(day)) {
+        yield* options.catchUpStore.save(day)
+        day = yield* weekdayBefore(day)
+        continue
+      }
       const result = yield* options.catchUp.walk(day)
       if (result._tag === "stopped") return
       yield* options.catchUpStore.save(day)

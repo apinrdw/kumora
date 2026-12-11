@@ -47,6 +47,8 @@ const noIncompleteDays: IncompleteDaysStore = {
   save: () => Effect.void,
   lastNewest: Effect.succeedNone,
   saveLastNewest: () => Effect.void,
+  checked: Effect.succeed([]),
+  saveChecked: () => Effect.void,
 }
 const wib = (date: string, time: string) => Date.parse(`${date}T${time}+07:00`)
 const N = 2_345

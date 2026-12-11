@@ -85,14 +85,20 @@ const tagged = (
 })
 
 // The incomplete-days list as chrome.storage.local keeps it, with the
-// newest closed day the last run walked.
-const memoryDays = (days: ReadonlyArray<string> = [], lastNewest?: string) => {
+// newest closed day the last run walked and the checked days.
+const memoryDays = (
+  days: ReadonlyArray<string> = [],
+  lastNewest?: string,
+  checkedDays: ReadonlyArray<string> = []
+) => {
   let kept = days.map((day) => WibDate.make(day))
   let newest = Option.map(Option.fromUndefinedOr(lastNewest), (day) =>
     WibDate.make(day)
   )
+  let checked = checkedDays.map((day) => WibDate.make(day))
   return {
     days: () => kept,
+    checked: () => checked,
     store: {
       load: Effect.sync(() => kept),
       save: (next: ReadonlyArray<WibDate>) =>
@@ -103,6 +109,11 @@ const memoryDays = (days: ReadonlyArray<string> = [], lastNewest?: string) => {
       saveLastNewest: (day: WibDate) =>
         Effect.sync(() => {
           newest = Option.some(day)
+        }),
+      checked: Effect.sync(() => checked),
+      saveChecked: (next: ReadonlyArray<WibDate>) =>
+        Effect.sync(() => {
+          checked = [...next]
         }),
     } satisfies IncompleteDaysStore,
   }
@@ -529,7 +540,7 @@ describe("the broker codes run queue: older incomplete days", () => {
   )
 
   it.effect(
-    "drops a day once complete or given up, and keeps one still incomplete",
+    "drops a day once complete or given up, and checks one still incomplete",
     () =>
       Effect.gen(function* () {
         yield* TestClock.setTime(wib("2026-11-12", "17:00:00"))
@@ -547,8 +558,43 @@ describe("the broker codes run queue: older incomplete days", () => {
           }
         )
         yield* queue.trigger
-        // The new day is kept too, and checked once it is an older day.
-        assert.deepStrictEqual(queue.days.days(), ["2026-11-11", "2026-11-12"])
+        // The new day is kept, and gap-walked once it is an older day.
+        assert.deepStrictEqual(queue.days.days(), ["2026-11-12"])
+        // Only the day its gap walk left incomplete is checked.
+        assert.deepStrictEqual(queue.days.checked(), ["2026-11-11"])
+      })
+  )
+
+  it.effect(
+    "a checked day is skipped on the next run that evening and on later evenings",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(wib("2026-11-12", "17:00:00"))
+        const queue = yield* harness(
+          (walked) => [fakeWalk("Ajaib", walked)],
+          undefined,
+          {
+            days: memoryDays(["2026-11-11"], "2026-11-11"),
+            // Production still shows it short, as Stockbit can't fill it.
+            status: statusOf(["2026-11-11"]),
+            gaps: (day) =>
+              Effect.succeed(
+                day === "2026-11-11"
+                  ? { _tag: "unserved", reason: "incomplete" }
+                  : { _tag: "walked" }
+              ),
+          }
+        )
+        yield* queue.trigger
+        yield* queue.trigger
+        yield* TestClock.setTime(wib("2026-11-13", "17:00:00"))
+        yield* queue.tick
+        assert.deepStrictEqual(
+          queue.walked.filter((each) => each.startsWith("gaps ")),
+          ["gaps 2026-11-11", "gaps 2026-11-12"]
+        )
+        assert.deepStrictEqual(queue.days.days(), ["2026-11-13"])
+        assert.deepStrictEqual(queue.days.checked(), ["2026-11-11"])
       })
   )
 
@@ -577,6 +623,8 @@ describe("the broker codes run queue: older incomplete days", () => {
         "2026-11-10",
         "2026-11-12",
       ])
+      // A walk that stopped partway checks nothing.
+      assert.deepStrictEqual(queue.days.checked(), [])
     })
   )
 
@@ -606,11 +654,12 @@ describe("the broker codes run queue: older incomplete days", () => {
           "catch-up gaps 2026-11-10",
           "catch-up gaps 2026-11-09",
         ])
-        assert.deepStrictEqual(queue.days.days(), [
-          "2026-11-09",
-          "2026-11-10",
+        // Each had its one gap walk, and is checked.
+        assert.deepStrictEqual(queue.days.days(), ["2026-11-12"])
+        assert.deepStrictEqual(queue.days.checked(), [
           "2026-11-11",
-          "2026-11-12",
+          "2026-11-10",
+          "2026-11-09",
         ])
       })
   )
@@ -639,6 +688,87 @@ describe("the broker codes run queue: older incomplete days", () => {
           "catch-up gaps 2026-11-06",
         ])
         assert.deepStrictEqual(queue.days.days(), ["2026-11-17"])
+      })
+  )
+
+  it.effect(
+    "the recent check skips a checked day, and checks a day that rejoined once its gap walk leaves it incomplete",
+    () =>
+      Effect.gen(function* () {
+        // 2026-11-10 is checked; 2026-11-06 left the list complete and
+        // Production now shows it short.
+        yield* TestClock.setTime(wib("2026-11-17", "17:00:00"))
+        const queue = yield* harness(
+          (walked) => [fakeWalk("Ajaib", walked)],
+          undefined,
+          {
+            days: memoryDays([], "2026-11-16", ["2026-11-10"]),
+            status: statusOf(["2026-11-06", "2026-11-10"]),
+            gaps: () =>
+              Effect.succeed({ _tag: "unserved", reason: "incomplete" }),
+          }
+        )
+        yield* queue.trigger
+        yield* queue.trigger
+        assert.deepStrictEqual(
+          queue.walked.filter((each) => each.startsWith("gaps ")),
+          ["gaps 2026-11-06"]
+        )
+        assert.deepStrictEqual(queue.days.days(), ["2026-11-17"])
+        assert.deepStrictEqual(queue.days.checked(), [
+          "2026-11-10",
+          "2026-11-06",
+        ])
+      })
+  )
+
+  it.effect(
+    "the extra target's catch-up walks a day checked in the same run, and not on the next",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(wib("2026-11-12", "17:00:00"))
+        const queue = yield* harness(
+          (walked) => [fakeWalk("Ajaib", walked)],
+          undefined,
+          {
+            days: memoryDays(["2026-11-10"], "2026-11-11"),
+            gaps: () =>
+              Effect.succeed({ _tag: "unserved", reason: "incomplete" }),
+          }
+        )
+        yield* queue.trigger
+        yield* queue.trigger
+        assert.deepStrictEqual(
+          queue.walked.filter((each) => each.startsWith("catch-up gaps ")),
+          ["catch-up gaps 2026-11-10"]
+        )
+      })
+  )
+
+  it.effect(
+    "keeps only the checked days within the last 10 closed trading days",
+    () =>
+      Effect.gen(function* () {
+        // The last 10 closed days on 2026-11-17's evening run back to
+        // 2026-11-04.
+        yield* TestClock.setTime(wib("2026-11-17", "17:00:00"))
+        const queue = yield* harness(
+          (walked) => [fakeWalk("Ajaib", walked)],
+          undefined,
+          {
+            days: memoryDays([], "2026-11-16", [
+              "2026-10-20",
+              "2026-11-03",
+              "2026-11-04",
+              "2026-11-13",
+            ]),
+          }
+        )
+        yield* queue.trigger
+        assert.deepStrictEqual(queue.days.checked(), [
+          "2026-11-04",
+          "2026-11-13",
+        ])
       })
   )
 
@@ -803,16 +933,20 @@ describe("the broker codes run queue: the History walk", () => {
   )
 
   it.effect(
-    "a History day left incomplete joins the incomplete days, and the next run walks its gaps",
+    "a History day left incomplete is checked at once, and no later run walks its gaps",
     () =>
       Effect.gen(function* () {
         yield* TestClock.setTime(wib("2026-11-12", "17:00:00"))
         const days = memoryDays()
+        // Production holds nothing of it until History walks it, then shows
+        // it short on every later run's recent check.
+        let short: ReadonlyArray<string> = []
         const queue = yield* harness(
           (walked) => [fakeWalk("Ajaib", walked)],
           undefined,
           {
             days,
+            status: (day) => statusOf(short)(day),
             history: unpositioned(),
             historyWalk: (day) =>
               Effect.succeed(
@@ -823,13 +957,99 @@ describe("the broker codes run queue: the History walk", () => {
           }
         )
         yield* queue.trigger
-        assert.deepStrictEqual(days.days(), ["2026-11-12", "2026-11-11"])
+        assert.deepStrictEqual(days.days(), ["2026-11-12"])
+        assert.deepStrictEqual(days.checked(), ["2026-11-11"])
+        // The extra target's History catch-up still walks the day.
+        assert.include(queue.walked, "catch-up history 2026-11-11")
+        short = ["2026-11-11"]
         yield* TestClock.setTime(wib("2026-11-13", "17:00:00"))
         yield* queue.tick
-        assert.includeMembers(queue.walked, [
-          "gaps 2026-11-11",
-          "gaps 2026-11-12",
+        assert.deepStrictEqual(
+          queue.walked.filter((each) => each.startsWith("gaps ")),
+          ["gaps 2026-11-12"]
+        )
+      })
+  )
+
+  it.effect(
+    "a History walk with no position skips the days the older days' walk checked, each a traded day",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(wib("2026-11-12", "17:00:00"))
+        // A lost position: History starts on 2026-11-11, which the older
+        // days' walk checked this run, as it did 2026-11-09.
+        const queue = yield* harness(
+          (walked) => [fakeWalk("Ajaib", walked)],
+          undefined,
+          {
+            days: memoryDays(["2026-11-11", "2026-11-09"], "2026-11-11"),
+            gaps: () =>
+              Effect.succeed({ _tag: "unserved", reason: "incomplete" }),
+            history: unpositioned(),
+            historyWalk: tape([]),
+          }
+        )
+        yield* queue.trigger
+        const history = queue.walked.filter((each) =>
+          each.startsWith("history ")
+        )
+        // 2026-11-10 is empty, and 2026-11-09 starts the count again: it
+        // ends 15 empty weekdays past it.
+        assert.deepStrictEqual(history, [
+          "history 2026-11-10",
+          ...FIFTEEN_BEFORE_NOV_9.map((day) => `history ${day}`),
         ])
+        assert.deepStrictEqual(
+          queue.history.position(),
+          Option.some({
+            oldest: WibDate.make("2026-10-19"),
+            empty: 15,
+            ended: true,
+          })
+        )
+        // The extra target walks each checked day once, in its gaps
+        // catch-up, and its History catch-up skips them.
+        assert.deepStrictEqual(
+          queue.walked.filter((each) => each.startsWith("catch-up ")),
+          [
+            "catch-up gaps 2026-11-11",
+            "catch-up gaps 2026-11-09",
+            "catch-up history 2026-11-10",
+            ...FIFTEEN_BEFORE_NOV_9.map((day) => `catch-up history ${day}`),
+          ]
+        )
+        assert.deepStrictEqual(
+          queue.history.caughtUp(),
+          Option.some(WibDate.make("2026-10-19"))
+        )
+      })
+  )
+
+  it.effect(
+    "the History catch-up walks a checked day the gaps catch-up stopped before",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(wib("2026-11-12", "17:00:00"))
+        const queue = yield* harness(
+          (walked) => [fakeWalk("Ajaib", walked)],
+          undefined,
+          {
+            days: memoryDays(["2026-11-11"], "2026-11-11"),
+            gaps: () =>
+              Effect.succeed({ _tag: "unserved", reason: "incomplete" }),
+            gapsCatchUp: () =>
+              Effect.succeed({ _tag: "stopped", cause: "rejected-token" }),
+            history: unpositioned(),
+            historyWalk: tape([]),
+          }
+        )
+        yield* queue.trigger
+        assert.deepStrictEqual(
+          queue.walked
+            .filter((each) => each.startsWith("catch-up "))
+            .slice(0, 2),
+          ["catch-up gaps 2026-11-11", "catch-up history 2026-11-11"]
+        )
       })
   )
 

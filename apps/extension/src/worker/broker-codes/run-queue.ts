@@ -36,7 +36,7 @@ export type PauseCause = typeof PauseCause.Type
 // - unserved: its site can't serve the day, and the next walk takes it;
 //   `no-rows` is Stockbit answering the day with no rows, which gives it up;
 //   `incomplete` is a gap walk that fetched every gap and still left the
-//   day incomplete, which a later run walks again;
+//   day incomplete, which checks it;
 // - stopped: it stopped in place, and the run ends until the next trigger.
 export type WalkResult =
   | { readonly _tag: "walked" }
@@ -159,24 +159,50 @@ export type BrokerCodesProgress = typeof BrokerCodesProgress.Type
 
 // The days that may still be incomplete, kept across restarts
 // (settings.ts): each newest closed day joins it with the evenings missed
-// since the last one, as does a History day left incomplete (history.ts).
-// A day leaves once its gap walk finds it complete or Stockbit gives it up.
+// since the last one. A day leaves once its gap walk finds it complete,
+// Stockbit gives it up, or the walk checks it.
 export interface IncompleteDaysStore {
   readonly load: Effect.Effect<ReadonlyArray<WibDate>>
   readonly save: (days: ReadonlyArray<WibDate>) => Effect.Effect<void>
   // The newest closed day the last run walked.
   readonly lastNewest: Effect.Effect<Option.Option<WibDate>>
   readonly saveLastNewest: (day: WibDate) => Effect.Effect<void>
+  // The checked days: incomplete after their one gap walk, or a History
+  // walk, and walked no more. Its writers, joinNewest's prune and checkDay
+  // from the older-days and History walks, each read, change and save it,
+  // yet never overwrite each other: they run in turn inside runOnce, and the
+  // queue runs one run at a time.
+  readonly checked: Effect.Effect<ReadonlyArray<WibDate>>
+  readonly saveChecked: (days: ReadonlyArray<WibDate>) => Effect.Effect<void>
 }
 
 // Adds days to the list, once each.
-export const joinIncomplete = Effect.fnUntraced(function* (
+const joinIncomplete = Effect.fnUntraced(function* (
   store: IncompleteDaysStore,
   days: ReadonlyArray<WibDate>
 ) {
   const kept = yield* store.load
   const added = days.filter((day) => !kept.includes(day))
   if (added.length > 0) yield* store.save([...kept, ...added])
+})
+
+// Takes a day off the list.
+const leaveIncomplete = Effect.fnUntraced(function* (
+  store: IncompleteDaysStore,
+  day: WibDate
+) {
+  const kept = yield* store.load
+  if (kept.includes(day)) yield* store.save(kept.filter((each) => each !== day))
+})
+
+// Checks a day: it leaves the list and joins the checked days, once.
+export const checkDay = Effect.fnUntraced(function* (
+  store: IncompleteDaysStore,
+  day: WibDate
+) {
+  yield* leaveIncomplete(store, day)
+  const checked = yield* store.checked
+  if (!checked.includes(day)) yield* store.saveChecked([...checked, day])
 })
 
 export const makeRunQueue = Effect.fnUntraced(function* (options: {
@@ -192,7 +218,10 @@ export const makeRunQueue = Effect.fnUntraced(function* (options: {
   // extra target's catch-up of it (history.ts).
   readonly history: {
     readonly walk: (newest: WibDate) => Effect.Effect<Option.Option<PauseCause>>
-    readonly catchUp: (newest: WibDate) => Effect.Effect<void>
+    readonly catchUp: (
+      newest: WibDate,
+      caughtUp: ReadonlyArray<WibDate>
+    ) => Effect.Effect<void>
   }
   // The extra target's catch-up of the newest closed day, in the same order:
   // walks that post only to the extra target, only what it misses
@@ -215,18 +244,22 @@ export const makeRunQueue = Effect.fnUntraced(function* (options: {
   // so it also gets the days Production completed in this run. A day
   // Production completed in an earlier run, while the extra target failed,
   // isn't walked again. See apinrdw/kumora#244, "Targets".
+  // It answers the older days it walked, which the History catch-up skips.
   const catchUp = Effect.fnUntraced(function* (
     day: WibDate,
     older: ReadonlyArray<WibDate>
   ) {
+    const caughtUp: Array<WibDate> = []
     for (const { walk } of options.catchUp) {
       const result = yield* walk(day)
-      if (result._tag === "stopped") return
+      if (result._tag === "stopped") return caughtUp
     }
     for (const each of older) {
       const result = yield* options.gapsCatchUp.walk(each)
-      if (result._tag === "stopped") return
+      if (result._tag === "stopped") return caughtUp
+      caughtUp.push(each)
     }
+    return caughtUp
   })
 
   // Each run checks the last RECENT_DAYS days before the newest
@@ -234,13 +267,16 @@ export const makeRunQueue = Effect.fnUntraced(function* (options: {
   // A day can leave the list complete and fall short later, as #437's held
   // rule left the days walked before it. A day holding nothing is the
   // History walk's; a refusal ends the check. See apinrdw/kumora#455.
+  // Decision: a gap walk checks an older day once
+  // (apps/extension/docs/adr/0029-a-gap-walk-checks-an-older-day-once.md)
   const recentIncomplete = Effect.fnUntraced(function* (
-    now: DateTime.DateTime,
+    recent: ReadonlyArray<WibDate>,
+    checked: ReadonlyArray<WibDate>,
     newest: WibDate
   ) {
     const days: Array<WibDate> = []
-    for (const day of yield* recentClosedDays(now, RECENT_DAYS)) {
-      if (day >= newest) continue
+    for (const day of recent) {
+      if (day >= newest || checked.includes(day)) continue
       const status = yield* options.status(day)
       if (typeof status === "string") break
       const held = status.sources.ajaib + status.sources.stockbit
@@ -263,7 +299,12 @@ export const makeRunQueue = Effect.fnUntraced(function* (options: {
     const missed = Option.isSome(last)
       ? yield* tradingDaysBetween(last.value, newest)
       : []
-    const fallenShort = yield* recentIncomplete(now, newest)
+    // The checked days are kept only while the recent check can reach them.
+    const recent = yield* recentClosedDays(now, RECENT_DAYS)
+    const checked = yield* store.checked
+    const reachable = checked.filter((day) => recent.includes(day))
+    if (reachable.length < checked.length) yield* store.saveChecked(reachable)
+    const fallenShort = yield* recentIncomplete(recent, reachable, newest)
     yield* joinIncomplete(store, [...missed, ...fallenShort, newest])
     yield* store.saveLastNewest(newest)
   })
@@ -271,8 +312,11 @@ export const makeRunQueue = Effect.fnUntraced(function* (options: {
   // Older incomplete days' gaps go newest first, each once a run,
   // so the days the options page lists fill before History's (2026-11-17).
   // A day leaves the list once its gap walk finds it complete or Stockbit
-  // answers it with no rows; any other end keeps it for a later run. See
-  // apinrdw/kumora#244, "Order on each run".
+  // answers it with no rows. See apinrdw/kumora#244, "Order on each run".
+  // A walk that fetched every gap and left the day incomplete checks it; a
+  // stopped one keeps it for a later run.
+  // Decision: a gap walk checks an older day once
+  // (apps/extension/docs/adr/0029-a-gap-walk-checks-an-older-day-once.md)
   const olderDays = Effect.fnUntraced(function* (days: ReadonlyArray<WibDate>) {
     for (const day of days) {
       yield* options.report({
@@ -286,10 +330,10 @@ export const makeRunQueue = Effect.fnUntraced(function* (options: {
       if (
         result._tag === "walked" ||
         (result._tag === "unserved" && result.reason === "no-rows")
-      ) {
-        const kept = yield* options.incompleteDays.load
-        yield* options.incompleteDays.save(kept.filter((each) => each !== day))
-      }
+      )
+        yield* leaveIncomplete(options.incompleteDays, day)
+      if (result._tag === "unserved" && result.reason === "incomplete")
+        yield* checkDay(options.incompleteDays, day)
     }
     return Option.none<PauseCause>()
   })
@@ -334,8 +378,9 @@ export const makeRunQueue = Effect.fnUntraced(function* (options: {
     yield* options.report({ state: "catching-up" })
     yield* Effect.raceFirst(
       Effect.all([
-        catchUp(day.value, older),
-        options.history.catchUp(day.value),
+        Effect.flatMap(catchUp(day.value, older), (caughtUp) =>
+          options.history.catchUp(day.value, caughtUp)
+        ),
         options.report({ state: "idle" }),
       ]),
       Effect.andThen(Queue.take(wakes), trigger)
