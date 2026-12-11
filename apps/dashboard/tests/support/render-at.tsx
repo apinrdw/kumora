@@ -7,7 +7,6 @@ import {
 } from "@tanstack/react-router"
 import { act, type ReactNode } from "react"
 import type { Root } from "react-dom/client"
-import { TooltipProvider } from "@workspace/ui/components/tooltip"
 import { renderToStaticMarkup } from "react-dom/server"
 
 /**
@@ -17,10 +16,10 @@ import { renderToStaticMarkup } from "react-dom/server"
 export async function renderAt(url: string, ui: () => ReactNode) {
   const rootRoute = createRootRoute({
     component: () => (
-      <TooltipProvider>
+      <>
         {ui()}
         <Outlet />
-      </TooltipProvider>
+      </>
     ),
   })
   const router = createRouter({

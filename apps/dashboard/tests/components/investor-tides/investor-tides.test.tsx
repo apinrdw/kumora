@@ -6,7 +6,6 @@ import {
   RouterProvider,
 } from "@tanstack/react-router"
 import { BrokerCode, StockCode, WibDate } from "@workspace/relay"
-import { TooltipProvider } from "@workspace/ui/components/tooltip"
 import { Effect } from "effect"
 import { act, useState } from "react"
 import { createRoot } from "react-dom/client"
@@ -158,7 +157,7 @@ const render = async (
     const [search, setSearch] = useState("")
     const [stock, setStock] = useState<StockCode>()
     return (
-      <TooltipProvider>
+      <>
         <InvestorTidesPage
           kind={kind}
           moves={moves}
@@ -173,7 +172,7 @@ const render = async (
           onKind={(next) => picked.push(next)}
           onStock={setStock}
         />
-      </TooltipProvider>
+      </>
     )
   }
   const router = createRouter({

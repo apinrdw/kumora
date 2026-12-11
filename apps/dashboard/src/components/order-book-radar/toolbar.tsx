@@ -63,7 +63,7 @@ function PriceField({
       label={label}
       hideLabel
       placeholder={placeholder}
-      value={value ?? ""}
+      value={value === undefined ? "" : String(value)}
       onChange={(event) =>
         onChange(Effect.runSync(priceOf(event.target.value)))
       }

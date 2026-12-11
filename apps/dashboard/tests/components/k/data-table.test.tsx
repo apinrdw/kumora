@@ -1,4 +1,3 @@
-import { TooltipProvider } from "@workspace/ui/components/tooltip"
 import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, test } from "vitest"
 
@@ -10,7 +9,7 @@ type Row = { ticker: string; sector: string }
 
 function headerHtml() {
   const html = renderToStaticMarkup(
-    <TooltipProvider>
+    <>
       <KDataTable<Row>
         label="Saham"
         columns={[
@@ -24,7 +23,7 @@ function headerHtml() {
         rows={[{ ticker: "BBCA", sector: "Keuangan" }]}
         getRowId={(r) => r.ticker}
       />
-    </TooltipProvider>
+    </>
   )
   return html.slice(html.indexOf("<thead"), html.indexOf("</thead>"))
 }
@@ -41,7 +40,7 @@ describe("KDataTable column headers", () => {
 
   test("a sortable column with a description makes its sort button the tooltip trigger", () => {
     const html = renderToStaticMarkup(
-      <TooltipProvider>
+      <>
         <KDataTable<Row>
           label="Saham"
           columns={[
@@ -55,7 +54,7 @@ describe("KDataTable column headers", () => {
           rows={[{ ticker: "BBCA", sector: "Keuangan" }]}
           getRowId={(r) => r.ticker}
         />
-      </TooltipProvider>
+      </>
     )
     const [kode] = headers(html)
     expect(kode).toMatch(
@@ -126,7 +125,7 @@ const QUOTES: ReadonlyArray<Quote> = [
 
 function tableHtml(props: Partial<KDataTableProps<Quote>> = {}) {
   return renderToStaticMarkup(
-    <TooltipProvider>
+    <>
       <KDataTable<Quote>
         label="Kutipan"
         columns={[
@@ -142,7 +141,7 @@ function tableHtml(props: Partial<KDataTableProps<Quote>> = {}) {
         getRowId={(r) => r.ticker}
         {...props}
       />
-    </TooltipProvider>
+    </>
   )
 }
 
