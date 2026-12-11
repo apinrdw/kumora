@@ -183,13 +183,21 @@ const joinIncomplete = Effect.fnUntraced(function* (
   if (added.length > 0) yield* store.save([...kept, ...added])
 })
 
-// Checks a day: it leaves the list and joins the checked days, once.
-export const checkDay = Effect.fnUntraced(function* (
+// Takes a day off the list.
+const leaveIncomplete = Effect.fnUntraced(function* (
   store: IncompleteDaysStore,
   day: WibDate
 ) {
   const kept = yield* store.load
   if (kept.includes(day)) yield* store.save(kept.filter((each) => each !== day))
+})
+
+// Checks a day: it leaves the list and joins the checked days, once.
+export const checkDay = Effect.fnUntraced(function* (
+  store: IncompleteDaysStore,
+  day: WibDate
+) {
+  yield* leaveIncomplete(store, day)
   const checked = yield* store.checked
   if (!checked.includes(day)) yield* store.saveChecked([...checked, day])
 })
@@ -312,10 +320,8 @@ export const makeRunQueue = Effect.fnUntraced(function* (options: {
       if (
         result._tag === "walked" ||
         (result._tag === "unserved" && result.reason === "no-rows")
-      ) {
-        const kept = yield* options.incompleteDays.load
-        yield* options.incompleteDays.save(kept.filter((each) => each !== day))
-      }
+      )
+        yield* leaveIncomplete(options.incompleteDays, day)
       if (result._tag === "unserved" && result.reason === "incomplete")
         yield* checkDay(options.incompleteDays, day)
     }
