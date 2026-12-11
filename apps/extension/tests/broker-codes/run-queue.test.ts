@@ -1025,6 +1025,34 @@ describe("the broker codes run queue: the History walk", () => {
       })
   )
 
+  it.effect(
+    "the History catch-up walks a checked day the gaps catch-up stopped before",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(wib("2026-11-12", "17:00:00"))
+        const queue = yield* harness(
+          (walked) => [fakeWalk("Ajaib", walked)],
+          undefined,
+          {
+            days: memoryDays(["2026-11-11"], "2026-11-11"),
+            gaps: () =>
+              Effect.succeed({ _tag: "unserved", reason: "incomplete" }),
+            gapsCatchUp: () =>
+              Effect.succeed({ _tag: "stopped", cause: "rejected-token" }),
+            history: unpositioned(),
+            historyWalk: tape([]),
+          }
+        )
+        yield* queue.trigger
+        assert.deepStrictEqual(
+          queue.walked
+            .filter((each) => each.startsWith("catch-up "))
+            .slice(0, 2),
+          ["catch-up gaps 2026-11-11", "catch-up history 2026-11-11"]
+        )
+      })
+  )
+
   it.effect("a traded day resets the count of empty weekdays", () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(wib("2026-11-12", "17:00:00"))
