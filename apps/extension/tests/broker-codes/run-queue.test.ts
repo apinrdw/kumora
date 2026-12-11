@@ -959,12 +959,68 @@ describe("the broker codes run queue: the History walk", () => {
         yield* queue.trigger
         assert.deepStrictEqual(days.days(), ["2026-11-12"])
         assert.deepStrictEqual(days.checked(), ["2026-11-11"])
+        // The extra target's History catch-up still walks the day.
+        assert.include(queue.walked, "catch-up history 2026-11-11")
         short = ["2026-11-11"]
         yield* TestClock.setTime(wib("2026-11-13", "17:00:00"))
         yield* queue.tick
         assert.deepStrictEqual(
           queue.walked.filter((each) => each.startsWith("gaps ")),
           ["gaps 2026-11-12"]
+        )
+      })
+  )
+
+  it.effect(
+    "a History walk with no position skips the days the older days' walk checked, each a traded day",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(wib("2026-11-12", "17:00:00"))
+        // A lost position: History starts on 2026-11-11, which the older
+        // days' walk checked this run, as it did 2026-11-09.
+        const queue = yield* harness(
+          (walked) => [fakeWalk("Ajaib", walked)],
+          undefined,
+          {
+            days: memoryDays(["2026-11-11", "2026-11-09"], "2026-11-11"),
+            gaps: () =>
+              Effect.succeed({ _tag: "unserved", reason: "incomplete" }),
+            history: unpositioned(),
+            historyWalk: tape([]),
+          }
+        )
+        yield* queue.trigger
+        const history = queue.walked.filter((each) =>
+          each.startsWith("history ")
+        )
+        // 2026-11-10 is empty, and 2026-11-09 starts the count again: it
+        // ends 15 empty weekdays past it.
+        assert.deepStrictEqual(history, [
+          "history 2026-11-10",
+          ...FIFTEEN_BEFORE_NOV_9.map((day) => `history ${day}`),
+        ])
+        assert.deepStrictEqual(
+          queue.history.position(),
+          Option.some({
+            oldest: WibDate.make("2026-10-19"),
+            empty: 15,
+            ended: true,
+          })
+        )
+        // The extra target walks each checked day once, in its gaps
+        // catch-up, and its History catch-up skips them.
+        assert.deepStrictEqual(
+          queue.walked.filter((each) => each.startsWith("catch-up ")),
+          [
+            "catch-up gaps 2026-11-11",
+            "catch-up gaps 2026-11-09",
+            "catch-up history 2026-11-10",
+            ...FIFTEEN_BEFORE_NOV_9.map((day) => `catch-up history ${day}`),
+          ]
+        )
+        assert.deepStrictEqual(
+          queue.history.caughtUp(),
+          Option.some(WibDate.make("2026-10-19"))
         )
       })
   )
