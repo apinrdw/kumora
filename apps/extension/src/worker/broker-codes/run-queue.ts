@@ -168,7 +168,10 @@ export interface IncompleteDaysStore {
   readonly lastNewest: Effect.Effect<Option.Option<WibDate>>
   readonly saveLastNewest: (day: WibDate) => Effect.Effect<void>
   // The checked days: incomplete after their one gap walk, or a History
-  // walk, and walked no more.
+  // walk, and walked no more. Its writers, joinNewest's prune and checkDay
+  // from the older-days and History walks, each read, change and save it,
+  // yet never overwrite each other: they run in turn inside runOnce, and the
+  // queue runs one run at a time.
   readonly checked: Effect.Effect<ReadonlyArray<WibDate>>
   readonly saveChecked: (days: ReadonlyArray<WibDate>) => Effect.Effect<void>
 }
