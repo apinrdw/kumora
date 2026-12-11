@@ -65,7 +65,7 @@ What is kept of one stall of an Ajaib walk (the tape or Done Details) after the 
 _Avoid_: stall log, retry history
 
 **Checked day**:
-An older trading day that had its one gap walk from Stockbit on a later evening than its own, fetching every missing range, and is still incomplete. Stockbit's tape doesn't have its holes, so no walk asks again: it leaves the incomplete days, the extra target's catch-up skips it, the check of the last 10 days doesn't bring it back, and the options page marks it checked with its missing count. A History day the walk leaves incomplete is checked at once. A gap walk that stops partway checks nothing.
+An older trading day still incomplete after its one gap walk from Stockbit, on a later evening than its own, fetched every missing range: Stockbit's tape doesn't have its holes. The options page marks it checked with its missing count. Which walks pass it over, and when: `apps/extension/docs/adr/0029-a-gap-walk-checks-an-older-day-once.md`.
 _Avoid_: given-up day (Stockbit answering with no rows gives a day up), done day
 
 **Stockbit renewal**:
