@@ -484,6 +484,9 @@ const INCOMPLETE_DAYS_KEY = "brokerCodesIncompleteDays"
 const LAST_NEWEST_DAY_KEY = "brokerCodesLastNewestDay"
 // Decision: a gap walk checks an older day once
 // (apps/extension/docs/adr/0029-a-gap-walk-checks-an-older-day-once.md)
+//
+// apps/e2e/tests/relay-extension.spec.ts names this key too: it marks days
+// checked.
 const CHECKED_DAYS_KEY = "brokerCodesCheckedDays"
 const decodeDays = Schema.decodeUnknownOption(Schema.Array(WibDate))
 
