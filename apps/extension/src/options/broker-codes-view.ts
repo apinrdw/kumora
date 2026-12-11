@@ -73,11 +73,10 @@ const heldLabel = Effect.fnUntraced(function* (
   checked: boolean
 ) {
   if (status.complete) return "Complete"
-  const missing =
-    status.missingCount > 0
-      ? `${yield* count(status.missingCount)} missing`
-      : "Incomplete"
-  return checked ? `Checked: ${missing.toLowerCase()}` : missing
+  if (status.missingCount === 0)
+    return checked ? "Checked: incomplete" : "Incomplete"
+  const missing = `${yield* count(status.missingCount)} missing`
+  return checked ? `Checked: ${missing}` : missing
 })
 
 // The listed missing ranges as "262,370" or "5–9", and how many trades
