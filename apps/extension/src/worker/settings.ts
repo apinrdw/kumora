@@ -478,26 +478,30 @@ export const ajaibCatchUpStore = (
 // The days whose broker codes may still be incomplete (run-queue.ts), and
 // the newest closed day the last run walked, in local storage so a
 // restarted worker or browser still walks their gaps and the evenings it
-// missed. A value that doesn't decode reads as none.
+// missed, and the checked days, so a restart doesn't walk them again. A
+// value that doesn't decode reads as none.
 const INCOMPLETE_DAYS_KEY = "brokerCodesIncompleteDays"
 const LAST_NEWEST_DAY_KEY = "brokerCodesLastNewestDay"
-const IncompleteDays = Schema.Array(WibDate)
-const decodeIncompleteDays = Schema.decodeUnknownOption(IncompleteDays)
+const CHECKED_DAYS_KEY = "brokerCodesCheckedDays"
+const decodeDays = Schema.decodeUnknownOption(Schema.Array(WibDate))
 
-export const incompleteDaysStore: IncompleteDaysStore = {
-  load: Effect.gen(function* () {
-    const stored = yield* Effect.promise(() =>
-      chrome.storage.local.get(INCOMPLETE_DAYS_KEY)
-    )
+const loadDays = (key: string) =>
+  Effect.gen(function* () {
+    const stored = yield* Effect.promise(() => chrome.storage.local.get(key))
     return Option.getOrElse(
-      decodeIncompleteDays(stored[INCOMPLETE_DAYS_KEY]),
+      decodeDays(stored[key]),
       (): ReadonlyArray<WibDate> => []
     )
-  }),
-  save: (days) =>
-    Effect.promise(() =>
-      chrome.storage.local.set({ [INCOMPLETE_DAYS_KEY]: days })
-    ),
+  })
+
+const saveDays = (key: string) => (days: ReadonlyArray<WibDate>) =>
+  Effect.promise(() => chrome.storage.local.set({ [key]: days }))
+
+export const incompleteDaysStore: IncompleteDaysStore = {
+  load: loadDays(INCOMPLETE_DAYS_KEY),
+  save: saveDays(INCOMPLETE_DAYS_KEY),
+  checked: loadDays(CHECKED_DAYS_KEY),
+  saveChecked: saveDays(CHECKED_DAYS_KEY),
   lastNewest: Effect.gen(function* () {
     const stored = yield* Effect.promise(() =>
       chrome.storage.local.get(LAST_NEWEST_DAY_KEY)
