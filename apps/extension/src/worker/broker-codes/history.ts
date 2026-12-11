@@ -118,19 +118,19 @@ export const makeHistoryWalk = Effect.fnUntraced(function* (options: {
   // the newest closed day) back to Production's oldest, each day from its
   // own status. Production's walk alone knows a day is untraded, and
   // asked nothing more of Stockbit. See apinrdw/kumora#244, "Targets".
-  // It skips `older`, the days listed as the run began: the extra target's
-  // gaps catch-up walked them this run, a day checked in it among them. A
-  // day History checked is not among them, so this walk is its catch-up.
+  // It skips `caughtUp`, the older days the extra target's gaps catch-up
+  // walked this run, a day checked in it among them. A day History checked
+  // is never among them, so this walk is its catch-up.
   const catchUp = Effect.fnUntraced(function* (
     newest: WibDate,
-    older: ReadonlyArray<WibDate>
+    caughtUp: ReadonlyArray<WibDate>
   ) {
     const reached = yield* options.store.load
     if (Option.isNone(reached)) return
     const kept = yield* options.catchUpStore.load
     let day = yield* weekdayBefore(Option.getOrElse(kept, () => newest))
     while (day >= reached.value.oldest) {
-      if (older.includes(day)) {
+      if (caughtUp.includes(day)) {
         yield* options.catchUpStore.save(day)
         day = yield* weekdayBefore(day)
         continue

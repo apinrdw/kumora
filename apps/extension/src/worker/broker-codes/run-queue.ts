@@ -220,7 +220,7 @@ export const makeRunQueue = Effect.fnUntraced(function* (options: {
     readonly walk: (newest: WibDate) => Effect.Effect<Option.Option<PauseCause>>
     readonly catchUp: (
       newest: WibDate,
-      older: ReadonlyArray<WibDate>
+      caughtUp: ReadonlyArray<WibDate>
     ) => Effect.Effect<void>
   }
   // The extra target's catch-up of the newest closed day, in the same order:
@@ -244,18 +244,22 @@ export const makeRunQueue = Effect.fnUntraced(function* (options: {
   // so it also gets the days Production completed in this run. A day
   // Production completed in an earlier run, while the extra target failed,
   // isn't walked again. See apinrdw/kumora#244, "Targets".
+  // It answers the older days it walked, which the History catch-up skips.
   const catchUp = Effect.fnUntraced(function* (
     day: WibDate,
     older: ReadonlyArray<WibDate>
   ) {
+    const caughtUp: Array<WibDate> = []
     for (const { walk } of options.catchUp) {
       const result = yield* walk(day)
-      if (result._tag === "stopped") return
+      if (result._tag === "stopped") return caughtUp
     }
     for (const each of older) {
       const result = yield* options.gapsCatchUp.walk(each)
-      if (result._tag === "stopped") return
+      if (result._tag === "stopped") return caughtUp
+      caughtUp.push(each)
     }
+    return caughtUp
   })
 
   // Each run checks the last RECENT_DAYS days before the newest
@@ -374,8 +378,9 @@ export const makeRunQueue = Effect.fnUntraced(function* (options: {
     yield* options.report({ state: "catching-up" })
     yield* Effect.raceFirst(
       Effect.all([
-        catchUp(day.value, older),
-        options.history.catchUp(day.value, older),
+        Effect.flatMap(catchUp(day.value, older), (caughtUp) =>
+          options.history.catchUp(day.value, caughtUp)
+        ),
         options.report({ state: "idle" }),
       ]),
       Effect.andThen(Queue.take(wakes), trigger)
