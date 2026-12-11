@@ -485,7 +485,7 @@ const LAST_NEWEST_DAY_KEY = "brokerCodesLastNewestDay"
 const CHECKED_DAYS_KEY = "brokerCodesCheckedDays"
 const decodeDays = Schema.decodeUnknownOption(Schema.Array(WibDate))
 
-const loadDays = (key: string) =>
+const readStoredDays = (key: string) =>
   Effect.gen(function* () {
     const stored = yield* Effect.promise(() => chrome.storage.local.get(key))
     return Option.getOrElse(
@@ -498,9 +498,9 @@ const saveDays = (key: string) => (days: ReadonlyArray<WibDate>) =>
   Effect.promise(() => chrome.storage.local.set({ [key]: days }))
 
 export const incompleteDaysStore: IncompleteDaysStore = {
-  load: loadDays(INCOMPLETE_DAYS_KEY),
+  load: readStoredDays(INCOMPLETE_DAYS_KEY),
   save: saveDays(INCOMPLETE_DAYS_KEY),
-  checked: loadDays(CHECKED_DAYS_KEY),
+  checked: readStoredDays(CHECKED_DAYS_KEY),
   saveChecked: saveDays(CHECKED_DAYS_KEY),
   lastNewest: Effect.gen(function* () {
     const stored = yield* Effect.promise(() =>
