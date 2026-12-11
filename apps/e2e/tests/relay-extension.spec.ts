@@ -475,15 +475,23 @@ test("the options page shows the broker codes walks, and Pause and Run now steer
     await days.getByText("6 missing").click()
     await expect(missing).toHaveText("5–10")
 
-    // A walk in progress, the History position and an Ajaib lock, as the
-    // worker writes them. The lock shows on the badge.
+    // A walk in progress, the History position, an Ajaib lock and the
+    // checked days, as the worker writes them. The lock shows on the badge.
+    // A checked day still short says so; a complete one reads as before.
     await worker.evaluate(`Promise.all([
       chrome.storage.session.set({ brokerCodesProgress: {
         state: "walking", walk: "history", day: "2026-10-02", feed: "Stockbit",
         trades: { fetched: 460000, of: 1000000, perSecond: 300 } } }),
       chrome.storage.session.set({ ajaibLock: { state: "locked", reason: "no-pin" } }),
       chrome.storage.local.set({ brokerCodesHistoryTrades: { oldest: "2026-10-05", empty: 0, ended: false } }),
+      chrome.storage.local.set({ brokerCodesCheckedDays: ["${newest}", "${before}"] }),
     ])`)
+    await expect(days.locator(`tr[data-day="${newest}"]`)).toHaveText(
+      `${newest}Checked: 6 missingStockbitno cross-check`
+    )
+    await expect(days.locator(`tr[data-day="${before}"]`)).toHaveText(
+      `${before}CompleteAjaib and StockbitmatchesBehind`
+    )
     await expect(options.getByLabel("Broker codes walk")).toHaveText(
       "Stockbit, 2026-10-02 (History)"
     )
