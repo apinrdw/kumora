@@ -130,6 +130,8 @@ From **[bundle]** module `5386`:
 
 In every approach, the extension must **never call `/login/refresh`**: refresh rotates the token, and the web app refreshes on its own. Read the current token from the tab each time, and treat a `401` or `not authorized` reply as "Freshness: stale, owner action needed".
 
+Superseded on 2026-12-11 for a Google sign-in, which the page lets lapse after 24 h: the relay renews it and writes the new pair into the tab's cookies (`apps/extension/docs/adr/0028-the-relay-renews-the-stockbit-sign-in-and-writes-its-cookies.md`).
+
 ## 5. Owner must confirm in DevTools (signed-in tab, market open)
 
 1. Network → WS → `wss-jkt.trading.stockbit.com/ws`. Confirm the `web` subprotocol and binary frames, and that `window.datafeedSocket` is set in the console.

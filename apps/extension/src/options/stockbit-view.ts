@@ -3,7 +3,10 @@
 import { Effect, Option } from "effect"
 
 import type { BrokerCodesProgress } from "../worker/broker-codes/run-queue.ts"
-import type { StockbitSession } from "../worker/stockbit-renewal.ts"
+import {
+  stockbitSignedOut,
+  type StockbitSignIn,
+} from "../worker/stockbit-renewal.ts"
 import { causeLabels } from "./broker-codes-view.ts"
 import type { Tone } from "./states.ts"
 
@@ -23,21 +26,25 @@ const wibDayAndClock = (epochMs: number) =>
   })
 
 export const stockbitLine = Effect.fnUntraced(function* (stored: {
-  readonly session: Option.Option<StockbitSession>
+  readonly signIn: Option.Option<StockbitSignIn>
   readonly progress: Option.Option<BrokerCodesProgress>
 }): Effect.fn.Return<
   { readonly tone: Tone; readonly text: string } | undefined
 > {
-  const waiting = Option.exists(
-    stored.progress,
-    (progress) => progress.state === "paused" && progress.cause === "signed-out"
-  )
-  const session = Option.getOrUndefined(stored.session)
-  if (waiting || session?.signedOut === true)
-    return { tone: "action", text: causeLabels["signed-out"] }
-  if (session?.expiresAt === undefined) return undefined
+  const expiresAt = Option.getOrUndefined(stored.signIn)?.expiresAt
+  const expiry =
+    expiresAt === undefined ? undefined : yield* wibDayAndClock(expiresAt)
+  if (stockbitSignedOut(stored))
+    return {
+      tone: "action",
+      text:
+        expiry === undefined
+          ? causeLabels["signed-out"]
+          : `${causeLabels["signed-out"]} Its token expires ${expiry} WIB.`,
+    }
+  if (expiry === undefined) return undefined
   return {
     tone: "ok",
-    text: `Signed in until ${yield* wibDayAndClock(session.expiresAt)} WIB, renewed after the close`,
+    text: `Signed in until ${expiry} WIB, renewed after the close`,
   }
 })

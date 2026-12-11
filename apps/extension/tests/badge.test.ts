@@ -6,7 +6,7 @@ import type { AjaibLock } from "../src/worker/ajaib-lock.ts"
 import { badgeOf } from "../src/worker/badge.ts"
 import type { BrokerCodesProgress } from "../src/worker/broker-codes/run-queue.ts"
 import type { TargetStates } from "../src/worker/settings.ts"
-import type { StockbitSession } from "../src/worker/stockbit-renewal.ts"
+import type { StockbitSignIn } from "../src/worker/stockbit-renewal.ts"
 
 const CONNECTED: TargetStates = { production: "connected", extra: "off" }
 const UNLOCKED: AjaibLock = { state: "unlocked" }
@@ -21,13 +21,13 @@ const badge = (
   states: TargetStates,
   lock: AjaibLock = UNLOCKED,
   progress: BrokerCodesProgress = IDLE,
-  stockbit: StockbitSession = { expiresAt: 0, signedOut: false }
+  stockbitSignIn: StockbitSignIn = { expiresAt: 0, signedOut: false }
 ) =>
   badgeOf({
     states: Option.some(states),
     lock: Option.some(lock),
     progress: Option.some(progress),
-    stockbit: Option.some(stockbit),
+    stockbitSignIn: Option.some(stockbitSignIn),
   })
 
 describe("the toolbar badge", () => {
@@ -95,7 +95,7 @@ describe("the toolbar badge", () => {
         states: Option.none(),
         lock: Option.none(),
         progress: Option.none(),
-        stockbit: Option.none(),
+        stockbitSignIn: Option.none(),
       })
       assert.strictEqual(shown.text, "")
     })

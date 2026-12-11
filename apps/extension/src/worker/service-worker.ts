@@ -78,9 +78,9 @@ import {
   loadClockOffset,
   loadSettings,
   loadTargetStates,
-  loadStockbitSession,
-  isStockbitSessionChange,
-  saveStockbitSession,
+  loadStockbitSignIn,
+  isStockbitSignInChange,
+  saveStockbitSignIn,
   saveAjaibLock,
   loadStaticHeaders,
   saveStaticHeaders,
@@ -175,7 +175,7 @@ const storageEvents = Effect.fnUntraced(function* (
     isTargetStatesChange,
     isAjaibLockChange,
     isBrokerCodesProgressChange,
-    isStockbitSessionChange,
+    isStockbitSignInChange,
   ]
   for (const check of badge)
     if (yield* check(changes, area))
@@ -194,7 +194,7 @@ const showBadge = Effect.gen(function* () {
     states: yield* loadTargetStates,
     lock: yield* loadAjaibLock,
     progress: yield* loadBrokerCodesProgress,
-    stockbit: yield* loadStockbitSession,
+    stockbitSignIn: yield* loadStockbitSignIn,
   })
   yield* Effect.promise(() => chrome.action.setBadgeText({ text }))
   yield* Effect.promise(() => chrome.action.setTitle({ title }))
@@ -411,7 +411,8 @@ const main = Effect.gen(function* () {
       reload: stockbitTab.reload,
     },
     write: writeChromeCookies,
-    save: saveStockbitSession,
+    save: saveStockbitSignIn,
+    stored: yield* loadStockbitSignIn,
   })
   // Broker codes: the newest closed day's walks, then Stockbit's gap walk of
   // older incomplete days, then the History walk, post to Production, and

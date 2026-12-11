@@ -6,7 +6,7 @@ import { Effect, Option } from "effect"
 import { lockReasons, type AjaibLock } from "./ajaib-lock.ts"
 import type { BrokerCodesProgress } from "./broker-codes/run-queue.ts"
 import type { TargetState, TargetStates } from "./settings.ts"
-import type { StockbitSession } from "./stockbit-renewal.ts"
+import { stockbitSignedOut, type StockbitSignIn } from "./stockbit-renewal.ts"
 
 const targetBadges: Record<TargetState, { text: string; title: string }> = {
   off: { text: "", title: "no ingest token" },
@@ -35,7 +35,7 @@ export const badgeOf = Effect.fnUntraced(function* (stored: {
   readonly states: Option.Option<TargetStates>
   readonly lock: Option.Option<AjaibLock>
   readonly progress: Option.Option<BrokerCodesProgress>
-  readonly stockbit: Option.Option<StockbitSession>
+  readonly stockbitSignIn: Option.Option<StockbitSignIn>
 }) {
   const states = Option.getOrElse(stored.states, (): TargetStates => ({
     production: "off",
@@ -51,12 +51,10 @@ export const badgeOf = Effect.fnUntraced(function* (stored: {
     lock?.state === "locked"
       ? `Ajaib locked: ${lockReasons[lock.reason].cause}`
       : undefined
-  const signedOut =
-    Option.exists(
-      stored.progress,
-      (progress) =>
-        progress.state === "paused" && progress.cause === "signed-out"
-    ) || Option.exists(stored.stockbit, (session) => session.signedOut)
+  const signedOut = stockbitSignedOut({
+    progress: stored.progress,
+    signIn: stored.stockbitSignIn,
+  })
   if (locked !== undefined) lines.push(locked)
   if (signedOut) lines.push("Stockbit signed out")
   const text =

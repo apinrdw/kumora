@@ -11,12 +11,12 @@ import {
   isAjaibLockChange,
   isBrokerCodesProgressChange,
   isSignInChange,
-  isStockbitSessionChange,
+  isStockbitSignInChange,
   isTargetStatesChange,
   loadAjaibLock,
   loadBrokerCodesProgress,
   loadSignIn,
-  loadStockbitSession,
+  loadStockbitSignIn,
   loadTargetStates,
   type TargetName,
 } from "../worker/settings.ts"
@@ -102,12 +102,12 @@ function StockbitLine() {
     isBrokerCodesProgressChange,
     Option.none()
   )
-  const session = useStored(
-    loadStockbitSession,
-    isStockbitSessionChange,
+  const signIn = useStored(
+    loadStockbitSignIn,
+    isStockbitSignInChange,
     Option.none()
   )
-  const line = Effect.runSync(stockbitLine({ session, progress }))
+  const line = Effect.runSync(stockbitLine({ signIn, progress }))
   if (line === undefined) return null
   return (
     <StateLine name="Stockbit tab" label="Stockbit tab state" tone={line.tone}>

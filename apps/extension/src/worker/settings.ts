@@ -4,7 +4,7 @@ import { Feed, WibDate } from "@workspace/relay"
 import { Effect, Option, Schema } from "effect"
 
 import { AjaibLock } from "./ajaib-lock.ts"
-import { StockbitSession } from "./stockbit-renewal.ts"
+import { StockbitSignIn } from "./stockbit-renewal.ts"
 import { SignIn, type PinEntry, type PinStore } from "./ajaib-session.ts"
 import {
   AjaibWalkPosition,
@@ -353,33 +353,33 @@ export const saveAjaibLock = Effect.fnUntraced(function* (lock: AjaibLock) {
 // The Stockbit sign-in as its renewal last read it (stockbit-renewal.ts), in
 // session storage beside the Ajaib lock: it describes this browser session's
 // tab only, and holds no token.
-const STOCKBIT_SESSION_KEY = "stockbitSession"
+const STOCKBIT_SIGN_IN_KEY = "stockbitSignIn"
 
-export const saveStockbitSession = Effect.fnUntraced(function* (
-  session: StockbitSession
+export const saveStockbitSignIn = Effect.fnUntraced(function* (
+  signIn: StockbitSignIn
 ) {
   const encoded = yield* Effect.orDie(
-    Schema.encodeEffect(StockbitSession)(session)
+    Schema.encodeEffect(StockbitSignIn)(signIn)
   )
   yield* Effect.promise(() =>
-    chrome.storage.session.set({ [STOCKBIT_SESSION_KEY]: encoded })
+    chrome.storage.session.set({ [STOCKBIT_SIGN_IN_KEY]: encoded })
   )
 })
 
-export const loadStockbitSession = Effect.gen(function* () {
+export const loadStockbitSignIn = Effect.gen(function* () {
   const stored = yield* Effect.promise(() =>
-    chrome.storage.session.get(STOCKBIT_SESSION_KEY)
+    chrome.storage.session.get(STOCKBIT_SIGN_IN_KEY)
   )
-  return Schema.decodeUnknownOption(StockbitSession)(
-    stored[STOCKBIT_SESSION_KEY]
+  return Schema.decodeUnknownOption(StockbitSignIn)(
+    stored[STOCKBIT_SIGN_IN_KEY]
   )
 })
 
-export const isStockbitSessionChange = Effect.fnUntraced(function* (
+export const isStockbitSignInChange = Effect.fnUntraced(function* (
   changes: Readonly<Record<string, unknown>>,
   area: string
 ) {
-  return area === "session" && STOCKBIT_SESSION_KEY in changes
+  return area === "session" && STOCKBIT_SIGN_IN_KEY in changes
 })
 
 // The Ajaib page's latest static headers, until Chrome closes, so a

@@ -1,21 +1,22 @@
-// Stockbit renewal (apinrdw/kumora#959): a Google sign-in's access token and
-// `sb_is_social_logged_in` both end 24 h after sign-in, and the page then
-// signs itself out though its refresh token lasts 7 days. So while the
-// relay's streaming window is closed, the relay trades the refresh token for
-// a new pair before the access token would expire during the next window,
-// writes the pair into the tab's own cookies and reloads the tab.
+// Stockbit renewal (apinrdw/kumora#959): the relay keeps a Google sign-in
+// alive past its 24 h access token while the streaming window is closed.
 import { nextOpenAfter, streamingEndOf, wibDateAt } from "@workspace/relay"
 import { DateTime, Effect, Option, Schema, Semaphore } from "effect"
 
+import type { BrokerCodesProgress } from "./broker-codes/run-queue.ts"
 import type { Window } from "./broker.ts"
 import { jwtPayloadText } from "./jwt.ts"
 import type { RequestingTab } from "./pacer.ts"
-import { tabCredential } from "./stockbit.ts"
+import { ACCESS_COOKIE, REFRESH_COOKIE, tabCredential } from "./stockbit.ts"
 
-// Decision: the relay is Stockbit's only refresher, and writes the new pair into the tab's cookies
+// Decision: the relay is Stockbit's only renewer, and writes the new pair into the tab's cookies
 // (apps/extension/docs/adr/0028-the-relay-renews-the-stockbit-sign-in-and-writes-its-cookies.md)
 export const REFRESH_URL = "https://exodus.stockbit.com/login/refresh"
-const REFRESH_COOKIE = "sb_social_refresh_token"
+
+// A sign-in that would expire this soon is renewed whenever the window is
+// closed, so it outlasts a weekend or a holiday, when the next window is
+// more than a renewed token's lifetime away.
+const KEEP_ALIVE_MS = 60 * 60_000
 
 // One JWT and its expiry, in epoch seconds as the JWT gives it.
 export interface Token {
@@ -28,12 +29,25 @@ export interface TokenPair {
 }
 
 // The Stockbit sign-in as the options page and badge show it: when its
-// access token expires, and whether the relay may no longer use it.
-export const StockbitSession = Schema.Struct({
+// access token expires, and whether the relay may no longer use it. Kept in
+// session storage, it also keeps a refused renewal from being tried again
+// after a worker restart.
+export const StockbitSignIn = Schema.Struct({
   expiresAt: Schema.optional(Schema.Finite),
   signedOut: Schema.Boolean,
 })
-export type StockbitSession = typeof StockbitSession.Type
+export type StockbitSignIn = typeof StockbitSignIn.Type
+
+// Whether the owner must sign in to Stockbit again: its walk waits on a
+// signed-out tab, or its renewal could not keep the sign-in.
+export const stockbitSignedOut = (stored: {
+  readonly progress: Option.Option<BrokerCodesProgress>
+  readonly signIn: Option.Option<StockbitSignIn>
+}) =>
+  Option.exists(
+    stored.progress,
+    (progress) => progress.state === "paused" && progress.cause === "signed-out"
+  ) || Option.exists(stored.signIn, (signIn) => signIn.signedOut)
 
 const Claims = Schema.fromJsonString(
   Schema.Struct({ exp: Schema.Finite, iat: Schema.optional(Schema.Finite) })
@@ -71,100 +85,147 @@ const pairOf = Effect.fnUntraced(function* (body: string) {
 // schedule.
 const nextWindowEnd = Effect.fnUntraced(function* (now: DateTime.Utc) {
   const open = yield* nextOpenAfter(now)
-  if (open === undefined) return Option.none<DateTime.Utc>()
-  return Option.some(yield* streamingEndOf(yield* wibDateAt(open)))
+  if (open === undefined) return Option.none<number>()
+  return Option.some(
+    DateTime.toEpochMillis(yield* streamingEndOf(yield* wibDateAt(open)))
+  )
 })
+
+// The access token as the tick reads it: its expiry, and how long a renewed
+// one lasts (its own lifetime), both in milliseconds.
+interface Access {
+  readonly expiresAt: number
+  readonly lifetime: Option.Option<number>
+}
+
+// Whether a closed window's tick renews now: the token would expire in the
+// next window and one renewed now would not, or it would expire within the
+// hour, as over a weekend.
+const isDue = Effect.fnUntraced(function* (access: Access, now: DateTime.Utc) {
+  const nowMs = DateTime.toEpochMillis(now)
+  if (access.expiresAt - nowMs <= KEEP_ALIVE_MS) return true
+  const end = yield* nextWindowEnd(now)
+  if (Option.isNone(end) || access.expiresAt > end.value) return false
+  return Option.exists(
+    access.lifetime,
+    (lifetime) => nowMs + lifetime > end.value
+  )
+})
+
+// A refresh Stockbit refused for the token itself; any other failure retired
+// nothing, so the next tick tries again.
+const REFUSED = new Set([401, 403])
 
 export const makeStockbitRenewal = Effect.fnUntraced(function* (options: {
   readonly tab: RequestingTab & {
     readonly attached: Effect.Effect<boolean>
     readonly reload: Effect.Effect<void>
   }
-  readonly write: (pair: TokenPair) => Effect.Effect<void>
-  readonly save: (session: StockbitSession) => Effect.Effect<void>
+  // Writes the pair into the tab's cookies; false when it could not.
+  readonly write: (pair: TokenPair) => Effect.Effect<boolean>
+  readonly save: (signIn: StockbitSignIn) => Effect.Effect<void>
+  // What an earlier worker saved, before a restart.
+  readonly stored: Option.Option<StockbitSignIn>
 }) {
   const { tab } = options
   // A tick that finds a renewal still running skips it: a second refresh
   // would send the refresh token the first just retired.
   const running = yield* Semaphore.make(1)
 
-  // None until this worker saved a session: session storage outlives a
+  // None until this worker saved a sign-in: session storage outlives a
   // worker restart, so the first is saved even when it is unchanged.
-  let shown = Option.none<StockbitSession>()
-  const show = (session: StockbitSession) =>
+  let shown = Option.none<StockbitSignIn>()
+  const show = (signIn: StockbitSignIn) =>
     Effect.suspend(() => {
       if (
         Option.isSome(shown) &&
-        JSON.stringify(session) === JSON.stringify(shown.value)
+        JSON.stringify(signIn) === JSON.stringify(shown.value)
       )
         return Effect.void
-      shown = Option.some(session)
-      return options.save(session)
+      shown = Option.some(signIn)
+      return options.save(signIn)
     })
 
-  // The access token's expiry whose renewal Stockbit refused: no renewal is
-  // tried again until the tab holds another token.
-  let refused: number | undefined
+  // The expiry of the access token whose renewal failed for good: no renewal
+  // is tried again until the tab holds another token.
+  let refused = Option.getOrUndefined(
+    Option.flatMap(
+      Option.filter(options.stored, (signIn) => signIn.signedOut),
+      (signIn) => Option.fromUndefinedOr(signIn.expiresAt)
+    )
+  )
 
-  const renew = Effect.fnUntraced(function* (now: DateTime.Utc) {
-    if (!(yield* tab.attached)) return
+  const signOut = (expiresAt: number) =>
+    Effect.suspend(() => {
+      refused = expiresAt
+      return show({ expiresAt, signedOut: true })
+    })
+
+  // The tab's access token, shown as it stands; none when there is none the
+  // relay may renew.
+  const readSignIn = Effect.fnUntraced(function* (now: DateTime.Utc) {
+    if (!(yield* tab.attached)) return Option.none<Access>()
     const credential = yield* tabCredential(tab)
-    if (Option.isNone(credential)) return yield* show({ signedOut: true })
+    if (Option.isNone(credential)) {
+      yield* show({ signedOut: true })
+      return Option.none<Access>()
+    }
     const claims = yield* claimsOf(credential.value.accessToken)
-    if (Option.isNone(claims)) return
-    const { exp } = claims.value
+    if (Option.isNone(claims)) return Option.none<Access>()
+    const { exp, iat } = claims.value
     const expiresAt = exp * 1000
-    if (expiresAt <= DateTime.toEpochMillis(now) || refused === exp)
-      return yield* show({ expiresAt, signedOut: true })
+    if (expiresAt <= DateTime.toEpochMillis(now) || refused === expiresAt) {
+      yield* show({ expiresAt, signedOut: true })
+      return Option.none<Access>()
+    }
     yield* show({ expiresAt, signedOut: false })
-    return { exp, expiresAt }
+    return Option.some<Access>({
+      expiresAt,
+      lifetime: Option.map(Option.fromUndefinedOr(iat), (issued) =>
+        Math.max(0, (exp - issued) * 1000)
+      ),
+    })
+  })
+
+  const renew = Effect.fnUntraced(function* (access: Access) {
+    const cookie = yield* tab.request({ _tag: "cookie", name: REFRESH_COOKIE })
+    const refreshToken = Option.getOrElse(
+      Option.map(cookie, (each) => each.body),
+      () => ""
+    )
+    if (refreshToken === "") return
+    const answer = yield* tab.request({
+      _tag: "fetch",
+      method: "POST",
+      url: REFRESH_URL,
+      headers: { authorization: `Bearer ${refreshToken}` },
+    })
+    if (Option.isNone(answer)) return
+    const { status, body } = answer.value
+    if (REFUSED.has(status)) {
+      yield* Effect.logWarning(`Stockbit refused the renewal (${status})`)
+      return yield* signOut(access.expiresAt)
+    }
+    if (status !== 200) return
+    // A 200 retired the old pair: one that can't be read or written leaves
+    // the tab signed out, and a reload would only show it.
+    const pair = yield* pairOf(body)
+    if (Option.isNone(pair)) {
+      yield* Effect.logWarning("Stockbit's renewal answer held no pair")
+      return yield* signOut(access.expiresAt)
+    }
+    if (!(yield* options.write(pair.value)))
+      return yield* signOut(access.expiresAt)
+    yield* show({ expiresAt: pair.value.access.exp * 1000, signedOut: false })
+    yield* tab.reload
   })
 
   const tick = (window: Window, now: DateTime.Utc) =>
     running.withPermitsIfAvailable(1)(
       Effect.gen(function* () {
-        const current = yield* renew(now)
-        if (current === undefined || window !== "closed") return
-        const end = yield* nextWindowEnd(now)
-        if (
-          Option.isNone(end) ||
-          current.expiresAt > DateTime.toEpochMillis(end.value)
-        )
-          return
-        const cookie = yield* tab.request({
-          _tag: "cookie",
-          name: REFRESH_COOKIE,
-        })
-        const refreshToken = Option.getOrElse(
-          Option.map(cookie, (each) => each.body),
-          () => ""
-        )
-        if (refreshToken === "") return
-        const answer = yield* tab.request({
-          _tag: "fetch",
-          method: "POST",
-          url: REFRESH_URL,
-          headers: { authorization: `Bearer ${refreshToken}` },
-        })
-        // No answer: nothing was retired, so the next tick tries again.
-        if (Option.isNone(answer) || answer.value.status === 0) return
-        const pair =
-          answer.value.status === 200
-            ? yield* pairOf(answer.value.body)
-            : Option.none<TokenPair>()
-        if (Option.isNone(pair)) {
-          refused = current.exp
-          yield* Effect.logWarning(
-            `Stockbit refused the renewal (${answer.value.status})`
-          )
-          return yield* show({ expiresAt: current.expiresAt, signedOut: true })
-        }
-        yield* options.write(pair.value)
-        yield* show({
-          expiresAt: pair.value.access.exp * 1000,
-          signedOut: false,
-        })
-        yield* tab.reload
+        const access = yield* readSignIn(now)
+        if (Option.isNone(access) || window !== "closed") return
+        if (yield* isDue(access.value, now)) yield* renew(access.value)
       })
     )
 
@@ -183,12 +244,12 @@ const API_COOKIES = {
 const SITE_URL = "https://stockbit.com/"
 const SIGNED_IN_FLAG = "sb_is_social_logged_in"
 
-// Decision: the relay is Stockbit's only refresher, and writes the new pair into the tab's cookies
+// Decision: the relay is Stockbit's only renewer, and writes the new pair into the tab's cookies
 // (apps/extension/docs/adr/0028-the-relay-renews-the-stockbit-sign-in-and-writes-its-cookies.md)
 export const writeChromeCookies = (pair: TokenPair) =>
   Effect.gen(function* () {
     for (const [name, token] of [
-      ["sb_social_access_token", pair.access],
+      [ACCESS_COOKIE, pair.access],
       [REFRESH_COOKIE, pair.refresh],
     ] as const)
       yield* Effect.tryPromise(() =>
@@ -206,7 +267,7 @@ export const writeChromeCookies = (pair: TokenPair) =>
     const flag = yield* Effect.tryPromise(() =>
       chrome.cookies.get({ url: SITE_URL, name: SIGNED_IN_FLAG })
     )
-    if (flag === null || flag === undefined) return
+    if (flag === null || flag === undefined) return true
     yield* Effect.tryPromise(() =>
       chrome.cookies.set({
         url: SITE_URL,
@@ -219,9 +280,10 @@ export const writeChromeCookies = (pair: TokenPair) =>
         expirationDate: pair.access.exp,
       })
     )
+    return true
   }).pipe(
     Effect.tapError((error) =>
       Effect.logWarning("Stockbit cookie write failed", error)
     ),
-    Effect.ignore
+    Effect.orElseSucceed(() => false)
   )
