@@ -67,7 +67,9 @@ const harness = Effect.fnUntraced(function* (options: {
         }),
     },
     envelopes,
-    changed: Effect.sync(() => void changed++),
+    changed: Effect.sync(() => {
+      changed++
+    }),
   })
   const tab = {
     attached: Effect.succeed(true),
