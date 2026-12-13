@@ -255,11 +255,11 @@ export const sealInstant = Effect.fnUntraced(function* (date: WibDate) {
 // The market opens with pre-opening, 08:45 WIB.
 const OPENS_AT = "08:45:00"
 
-// The next trading day's opening after `instant`, looking up to a month
-// ahead. Undefined past the baked schedule.
+// The next trading day's opening after `instant`. Undefined past the baked
+// schedule, where the search ends.
 export const nextOpenAfter = Effect.fnUntraced(
   function* (instant: DateTime.Utc) {
-    for (let days = 0; days <= 31; days++) {
+    for (let days = 0; ; days++) {
       const date = WibDate.make(
         DateTime.formatIsoDate(
           DateTime.add(instant, { hours: WIB_UTC_OFFSET_HOURS, days })
@@ -269,7 +269,6 @@ export const nextOpenAfter = Effect.fnUntraced(
       if (DateTime.Order(open, instant) <= 0) continue
       if (yield* isTradingDay(date)) return open
     }
-    return undefined
   },
   Effect.catchTag("ScheduleYearMissing", () => Effect.succeed(undefined))
 )
@@ -279,6 +278,7 @@ export const nextOpenAfter = Effect.fnUntraced(
 // or holiday, and before the relay streams (08:40) on a trading day, the
 // latest trading day before; from a trading day's 17:00 seal, that day. None
 // from 08:40 until the seal: the live page shows the day, its close included.
+// The look-back ends at the baked schedule's start, with ScheduleYearMissing.
 export const closedTradingDay = Effect.fnUntraced(function* (
   instant: DateTime.Utc
 ) {
@@ -290,7 +290,7 @@ export const closedTradingDay = Effect.fnUntraced(function* (
     return DateTime.isLessThan(instant, yield* sealInstant(date))
       ? Option.none<WibDate>()
       : Option.some(date)
-  for (let days = 1; days <= 31; days++) {
+  for (let days = 1; ; days++) {
     const before = WibDate.make(
       DateTime.formatIsoDate(
         DateTime.add(instant, { hours: WIB_UTC_OFFSET_HOURS, days: -days })
@@ -298,7 +298,6 @@ export const closedTradingDay = Effect.fnUntraced(function* (
     )
     if (yield* isTradingDay(before)) return Option.some(before)
   }
-  return Option.none<WibDate>()
 })
 
 // One stretch of a trading day as instants, from its first second to just
@@ -335,9 +334,10 @@ const intervalOf = Effect.fnUntraced(function* (date: WibDate, span: Span) {
 })
 
 // The stretches of `date` that expect trades, in order: the 08:58 match
-// minute, session 1, session 2, the 16:00 match minute and post-trading
-// (adjacent stretches joined). None on a weekend or holiday. Freshness counts
-// silence and relay gaps only inside these.
+// minute, session 1, session 2, the 16:00 match minute and post-trading. None
+// on a weekend or holiday. Freshness counts silence and relay gaps only inside
+// these. No two touch in Rule II-A's timetable, so none are joined; the schedule
+// oracle (tests/schedule.oracle.ts) fails if a timetable change makes two touch.
 export const expectedStretches = Effect.fnUntraced(function* (date: WibDate) {
   if (!(yield* isTradingDay(date))) return []
   const { weekDay } = DateTime.toPartsUtc(DateTime.makeUnsafe(date))
@@ -348,16 +348,5 @@ export const expectedStretches = Effect.fnUntraced(function* (date: WibDate) {
     ...day.filter((stretch) => tradingPhases.has(stretch.phase)),
   ])
     spans.push(yield* intervalOf(date, span))
-  spans.sort((a, b) => DateTime.Order(a.from, b.from))
-  const joined: Array<Interval> = []
-  for (const span of spans) {
-    const last = joined.at(-1)
-    if (last !== undefined && DateTime.Order(last.to, span.from) >= 0)
-      joined[joined.length - 1] = {
-        from: last.from,
-        to: DateTime.max(last.to, span.to),
-      }
-    else joined.push(span)
-  }
-  return joined
+  return spans.sort((a, b) => DateTime.Order(a.from, b.from))
 })

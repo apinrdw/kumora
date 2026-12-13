@@ -4,7 +4,8 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:oracles": "vitest run --config vitest.oracle.config.ts"
   },
   "exports": {
     ".": "./src/index.ts"
@@ -14,6 +15,8 @@
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",
+    "@tanstack/oracles": "^0.0.5",
+    "fast-check": "^4.11.0",
     "typescript": "7.0.2",
     "vitest": "^5.1.2"
   }

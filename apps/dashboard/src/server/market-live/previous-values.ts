@@ -36,8 +36,8 @@ export const dayValuesAnswer = Effect.fnUntraced(function* (
   return dayValuesResponse(yield* encodeDayValues({ values }))
 })
 
-// The previous trading day looks back at most this many days,
-// the longest IDX closure the schedule allows for (`closedTradingDay`).
+// The previous trading day looks back at most this many days, far past the
+// longest IDX closure in the baked schedule.
 const LOOK_BACK_DAYS = 31
 
 // The trading day before `date`; none past the schedule's years.
