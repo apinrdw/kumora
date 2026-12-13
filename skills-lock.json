@@ -1,12 +1,19 @@
 {
-  "version": 2,
   "skills": {
+    "shadcn": {
+      "commit": "c666d3cf934de461faf5ebfb24717cf06ab3bbd5",
+      "computedHash": "837ecde5b9364a0fd9b8c422c00476e7b3e962d94d6380d6a203d5b6913463ed",
+      "skillPath": "skills/shadcn/SKILL.md",
+      "source": "shadcn-ui/ui",
+      "sourceType": "github"
+    },
     "ui-sdk": {
-      "source": "vercel-labs/ui",
       "commit": "8c5d8cf22854bad67389fb342bdeca2fd7c37539",
-      "sourceType": "github",
+      "computedHash": "780dfb7ccc0917df009a10faee5dc13118d67b168d90b5befba9b86340688587",
       "skillPath": "packages/core/skills/ui-sdk/SKILL.md",
-      "computedHash": "780dfb7ccc0917df009a10faee5dc13118d67b168d90b5befba9b86340688587"
+      "source": "vercel-labs/ui",
+      "sourceType": "github"
     }
-  }
+  },
+  "version": 2
 }

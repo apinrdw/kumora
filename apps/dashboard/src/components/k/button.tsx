@@ -2,7 +2,7 @@ import { IconLoader2 } from "@tabler/icons-react"
 import type { TablerIcon } from "@tabler/icons-react"
 import { Button } from "@workspace/ui/components/button"
 import { cn } from "@workspace/ui/lib/utils"
-import type { ComponentProps } from "react"
+import type { ComponentProps, ReactNode } from "react"
 
 import { KTooltip } from "./tooltip"
 import { kFocus } from "./styles"
@@ -50,9 +50,13 @@ const ICON_SIZE = {
 
 const GLYPH = { sm: "size-4", md: "size-4.5", lg: "size-5" } as const
 
-type ButtonBaseProps = Omit<ComponentProps<typeof Button>, "variant" | "size">
+type ButtonBaseProps = Omit<
+  ComponentProps<typeof Button>,
+  "variant" | "size" | "children"
+>
 
 export type KButtonProps = ButtonBaseProps & {
+  children?: ReactNode
   variant?: KButtonVariant
   /** sm 32 · md 36 · lg 40 */
   size?: KButtonSize

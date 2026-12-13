@@ -148,6 +148,8 @@ describe("InvestorHarborPage's stocks most held", () => {
 const rowsOf = (html: string) =>
   [...html.matchAll(/<tr[^>]*tabindex="0"[^>]*>(.*?)<\/tr>/g)].map(([, row]) =>
     (row ?? "")
+      // A closed tooltip renders hidden, with its arrow as its last child.
+      .replaceAll(/<div[^>]*role="tooltip"[^>]*>.*?<\/div><\/div>/g, "")
       .replaceAll(/<\/td>/g, " | ")
       .replaceAll(/<[^>]+>/g, "")
       .replaceAll("&#x27;", "'")

@@ -14,7 +14,6 @@ import {
   RouterProvider,
 } from "@tanstack/react-router"
 import { StockCode } from "@workspace/relay"
-import { TooltipProvider } from "@workspace/ui/components/tooltip"
 import { Effect } from "effect"
 
 import { DailyHolders } from "@/components/stocks/daily-holders"
@@ -72,7 +71,7 @@ Effect.runFork(
       history: createMemoryHistory({ initialEntries: [`/stocks/${CODE}`] }),
     })
     const panels = (
-      <TooltipProvider>
+      <>
         <DailyHolders
           code={CODE}
           days={page.dailyHolders}
@@ -85,7 +84,7 @@ Effect.runFork(
           month={undefined}
           onMonth={() => {}}
         />
-      </TooltipProvider>
+      </>
     )
     yield* Effect.promise(() => router.load())
     const { rows, found } = yield* serverRender(
