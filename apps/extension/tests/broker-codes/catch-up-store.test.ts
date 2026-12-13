@@ -1,5 +1,6 @@
 // The extra target's Ajaib catch-up position over a chrome.storage.local
-// kept in memory: another extra target starts its own.
+// kept in memory: another extra target starts its own. And the checked days
+// over the same storage.
 import { afterEach, assert, describe, it, vi } from "@effect/vitest"
 import { WibDate } from "@workspace/relay"
 import { Effect, Option } from "effect"
@@ -7,6 +8,7 @@ import { Effect, Option } from "effect"
 import type { AjaibWalkPosition } from "../../src/worker/broker-codes/ajaib-walk.ts"
 import {
   ajaibCatchUpStore,
+  incompleteDaysStore,
   type DashboardOrigin,
 } from "../../src/worker/settings.ts"
 
@@ -93,6 +95,31 @@ describe("the Ajaib catch-up position", () => {
         Effect.succeed(Option.some(STAGING))
       )
       assert.isTrue(Option.isNone(yield* store.load))
+    })
+  )
+})
+
+describe("the checked days", () => {
+  it.effect("are kept beside the incomplete days", () =>
+    Effect.gen(function* () {
+      memoryLocal()
+      assert.deepStrictEqual(yield* incompleteDaysStore.checked, [])
+      yield* incompleteDaysStore.save([DAY])
+      yield* incompleteDaysStore.saveChecked([WibDate.make("2026-11-11")])
+      assert.deepStrictEqual(yield* incompleteDaysStore.load, [DAY])
+      assert.deepStrictEqual(yield* incompleteDaysStore.checked, [
+        WibDate.make("2026-11-11"),
+      ])
+    })
+  )
+
+  it.effect("read a value that doesn't decode as none", () =>
+    Effect.gen(function* () {
+      memoryLocal()
+      yield* Effect.promise(() =>
+        chrome.storage.local.set({ brokerCodesCheckedDays: ["11/11/2026"] })
+      )
+      assert.deepStrictEqual(yield* incompleteDaysStore.checked, [])
     })
   )
 })

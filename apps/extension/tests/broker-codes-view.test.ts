@@ -46,7 +46,7 @@ describe("the options page's broker codes section", () => {
   it.effect("shows a day's completeness, sites and cross-check", () =>
     Effect.gen(function* () {
       assert.deepStrictEqual(
-        yield* dayView(Option.some(COMPLETE), Option.none()),
+        yield* dayView(Option.some(COMPLETE), Option.none(), false),
         {
           held: "Complete",
           incomplete: false,
@@ -72,7 +72,7 @@ describe("the options page's broker codes section", () => {
         crossCheck: { state: "none" },
       }
       assert.deepStrictEqual(
-        yield* dayView(Option.some(partial), Option.none()),
+        yield* dayView(Option.some(partial), Option.none(), false),
         {
           held: "6 missing",
           incomplete: true,
@@ -90,7 +90,8 @@ describe("the options page's broker codes section", () => {
       assert.include(
         yield* dayView(
           Option.some({ ...partial, missingCount: 750_000 }),
-          Option.none()
+          Option.none(),
+          false
         ),
         { held: "750,000 missing", more: 749_994 }
       )
@@ -99,30 +100,39 @@ describe("the options page's broker codes section", () => {
         sources: { ajaib: 1000, stockbit: 0 },
         crossCheck: { state: "pending", walkedTo: TradeNumber.make("400") },
       }
-      assert.include(yield* dayView(Option.some(checking), Option.none()), {
-        sites: "Ajaib",
-        crossCheck: "checking",
-      })
+      assert.include(
+        yield* dayView(Option.some(checking), Option.none(), false),
+        {
+          sites: "Ajaib",
+          crossCheck: "checking",
+        }
+      )
       const differs: BrokerCodesStatus = {
         ...COMPLETE,
         crossCheck: { state: "compared", covered: 1000, differences: 3 },
       }
-      assert.include(yield* dayView(Option.some(differs), Option.none()), {
-        crossCheck: "3 differences",
-        crossCheckDiffers: true,
-      })
-      assert.deepStrictEqual(yield* dayView(Option.none(), Option.none()), {
-        held: "Unknown",
-        incomplete: false,
-        missing: [],
-        more: 0,
-        sites: "",
-        crossCheck: "",
-        crossCheckDiffers: false,
-        orderNumbers: "",
-        orderNumbersDiffer: false,
-        behind: false,
-      })
+      assert.include(
+        yield* dayView(Option.some(differs), Option.none(), false),
+        {
+          crossCheck: "3 differences",
+          crossCheckDiffers: true,
+        }
+      )
+      assert.deepStrictEqual(
+        yield* dayView(Option.none(), Option.none(), false),
+        {
+          held: "Unknown",
+          incomplete: false,
+          missing: [],
+          more: 0,
+          sites: "",
+          crossCheck: "",
+          crossCheckDiffers: false,
+          orderNumbers: "",
+          orderNumbersDiffer: false,
+          behind: false,
+        }
+      )
     })
   )
 
@@ -133,7 +143,11 @@ describe("the options page's broker codes section", () => {
       Effect.gen(function* () {
         const counted = (orderNumbers: BrokerCodesStatus["orderNumbers"]) =>
           Effect.map(
-            dayView(Option.some({ ...COMPLETE, orderNumbers }), Option.none()),
+            dayView(
+              Option.some({ ...COMPLETE, orderNumbers }),
+              Option.none(),
+              false
+            ),
             (view) => view.orderNumbers
           )
         assert.strictEqual(
@@ -194,6 +208,43 @@ describe("the options page's broker codes section", () => {
       })
   )
 
+  // Spec apinrdw/kumora#963: a checked day had its one gap walk and stays
+  // incomplete, so it reads as checked rather than waiting its turn.
+  it.effect("marks an incomplete checked day as checked, with its count", () =>
+    Effect.gen(function* () {
+      const partial: BrokerCodesStatus = {
+        ...COMPLETE,
+        complete: false,
+        missing: [[TradeNumber.make("5"), TradeNumber.make("9")]],
+        missingCount: 5,
+      }
+      assert.include(
+        yield* dayView(Option.some(partial), Option.none(), true),
+        { held: "Checked: 5 missing", incomplete: true }
+      )
+      assert.include(
+        yield* dayView(
+          Option.some({ ...partial, missing: [], missingCount: 0 }),
+          Option.none(),
+          true
+        ),
+        { held: "Checked: incomplete", incomplete: true }
+      )
+      // Unchecked and complete days read as before.
+      assert.include(
+        yield* dayView(Option.some(partial), Option.none(), false),
+        { held: "5 missing" }
+      )
+      assert.include(
+        yield* dayView(Option.some(COMPLETE), Option.none(), true),
+        { held: "Complete", incomplete: false }
+      )
+      assert.include(yield* dayView(Option.none(), Option.none(), true), {
+        held: "Unknown",
+      })
+    })
+  )
+
   it.effect("marks a day whose order numbers differ", () =>
     Effect.gen(function* () {
       const differs: BrokerCodesStatus = {
@@ -201,7 +252,8 @@ describe("the options page's broker codes section", () => {
         orderNumbers: { ajaib: 10, stockbit: 5, differences: 4, corrected: 4 },
       }
       assert.isTrue(
-        (yield* dayView(Option.some(differs), Option.none())).orderNumbersDiffer
+        (yield* dayView(Option.some(differs), Option.none(), false))
+          .orderNumbersDiffer
       )
     })
   )
@@ -250,14 +302,15 @@ describe("the options page's broker codes section", () => {
         sources: { ajaib: 990, stockbit: 0 },
       }
       assert.isTrue(
-        (yield* dayView(Option.some(COMPLETE), Option.some(less))).behind
+        (yield* dayView(Option.some(COMPLETE), Option.some(less), false)).behind
       )
       assert.isFalse(
-        (yield* dayView(Option.some(COMPLETE), Option.some(COMPLETE))).behind
+        (yield* dayView(Option.some(COMPLETE), Option.some(COMPLETE), false))
+          .behind
       )
       // Lacking what Production lacks is not behind.
       assert.isFalse(
-        (yield* dayView(Option.some(less), Option.some(less))).behind
+        (yield* dayView(Option.some(less), Option.some(less), false)).behind
       )
     })
   )

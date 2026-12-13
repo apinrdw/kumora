@@ -12,6 +12,7 @@ import { RECENT_DAYS, recentClosedDays } from "../worker/broker-codes/hours.ts"
 import { brokerCodesTargets } from "../worker/broker-codes/poster.ts"
 import type { BrokerCodesProgress } from "../worker/broker-codes/run-queue.ts"
 import {
+  incompleteDaysStore,
   isSettingsChange,
   loadSettings,
   type Settings,
@@ -23,9 +24,10 @@ import { useStored } from "./use-stored.ts"
 type DayRow = { day: WibDate } & Effect.Success<ReturnType<typeof dayView>>
 
 // The last 10 trading days, from Production's status, each with whether
-// the extra target's copy is behind.
+// it is a checked day and whether the extra target's copy is behind.
 const loadDays = Effect.fnUntraced(function* (settings: Settings) {
   const days = yield* recentClosedDays(yield* DateTime.now, RECENT_DAYS)
+  const checked = yield* incompleteDaysStore.checked
   const { production, extra } = yield* brokerCodesTargets(settings)
   const statusFrom = (target: typeof extra, day: WibDate) =>
     Option.isSome(target)
@@ -37,7 +39,8 @@ const loadDays = Effect.fnUntraced(function* (settings: Settings) {
       Effect.gen(function* () {
         const view = yield* dayView(
           yield* statusFrom(production, day),
-          yield* statusFrom(extra, day)
+          yield* statusFrom(extra, day),
+          checked.includes(day)
         )
         return { day, ...view } satisfies DayRow
       }),

@@ -66,11 +66,17 @@ export const causesView = Effect.fnUntraced(function* (stored: {
 export const dayStatus = (target: BrokerCodesTarget, day: WibDate) =>
   statusOnce(fetchGet, target, day)
 
-const heldLabel = Effect.fnUntraced(function* (status: BrokerCodesStatus) {
+// A checked day stays incomplete for good, so it says so rather than read as
+// waiting for its gap walk.
+const heldLabel = Effect.fnUntraced(function* (
+  status: BrokerCodesStatus,
+  checked: boolean
+) {
   if (status.complete) return "Complete"
-  return status.missingCount > 0
-    ? `${yield* count(status.missingCount)} missing`
-    : "Incomplete"
+  if (status.missingCount === 0)
+    return checked ? "Checked: incomplete" : "Incomplete"
+  const missing = `${yield* count(status.missingCount)} missing`
+  return checked ? `Checked: ${missing}` : missing
 })
 
 // The listed missing ranges as "262,370" or "5–9", and how many trades
@@ -139,13 +145,14 @@ const orderNumbersLabel = Effect.fnUntraced(function* ({
 })
 
 // One of the last 10 days: complete or how many trades are missing and
-// which, which site supplied it, its cross-check, its trades with order
-// numbers, and whether the extra target's copy is behind Production's.
-// `incomplete`, `crossCheckDiffers` and `orderNumbersDiffer` mark what
-// stands out.
+// which, whether it is a checked day, which site supplied it, its
+// cross-check, its trades with order numbers, and whether the extra target's
+// copy is behind Production's. `incomplete`, `crossCheckDiffers` and
+// `orderNumbersDiffer` mark what stands out.
 export const dayView = Effect.fnUntraced(function* (
   production: Option.Option<BrokerCodesStatus>,
-  extra: Option.Option<BrokerCodesStatus>
+  extra: Option.Option<BrokerCodesStatus>,
+  checked: boolean
 ) {
   if (Option.isNone(production))
     return {
@@ -162,7 +169,7 @@ export const dayView = Effect.fnUntraced(function* (
     }
   const status = production.value
   return {
-    held: yield* heldLabel(status),
+    held: yield* heldLabel(status, checked),
     incomplete: !status.complete,
     ...(yield* missingLabels(status)),
     sites: yield* sitesLabel(status.sources),
