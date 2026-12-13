@@ -1,6 +1,5 @@
 import { HeadContent, Scripts, createRootRoute } from "@tanstack/react-router"
 import { Toaster } from "@workspace/ui/components/sonner"
-import { TooltipProvider } from "@workspace/ui/components/tooltip"
 
 import { NotFound } from "@/components/not-found"
 import appCss from "@/styles.css?url"
@@ -35,7 +34,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
       <body>
         {/* The shell wraps only the gated pages (routes/_app.tsx); the
             sign-in pages stand alone. */}
-        <TooltipProvider>{children}</TooltipProvider>
+        {children}
         <Toaster position="bottom-right" />
         <Scripts />
       </body>

@@ -13,7 +13,6 @@ import {
   RouterProvider,
 } from "@tanstack/react-router"
 import { StockCode, WibDate } from "@workspace/relay"
-import { TooltipProvider } from "@workspace/ui/components/tooltip"
 import { Effect } from "effect"
 
 import { InvestorTidesPage } from "@/components/investor-tides/investor-tides"
@@ -77,7 +76,7 @@ const read: InvestorTidesRead = {
 function Page() {
   const moves = Effect.runSync(investorTidesView(read))
   return (
-    <TooltipProvider>
+    <>
       <InvestorTidesPage
         kind={kind}
         moves={moves}
@@ -92,7 +91,7 @@ function Page() {
         onPeriod={() => {}}
         onKind={() => {}}
       />
-    </TooltipProvider>
+    </>
   )
 }
 

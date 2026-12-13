@@ -1131,7 +1131,7 @@ test.describe.serial("the stock page", () => {
       }
       // May doesn't split, so the Local origin is a KTooltip trigger.
       await page.goto(`${DASHBOARD}/stocks/BBCA?tab=holdings&month=2026-05`)
-      const kTooltip = page.locator('[data-slot="tooltip-content"]')
+      const kTooltip = page.locator('[data-slot="tooltip-content"][data-open]')
       await expect(async () => {
         await page.mouse.move(0, 0)
         await origin(page, "Local").hover()
@@ -1287,7 +1287,9 @@ test.describe.serial("the stock page", () => {
       await expect(
         table.getByRole("row").filter({ hasText: "BANK GAMMA LTD" }).first()
       ).toContainText(
-        /Off list\s*Custodian\s*▼ 63,000,000 turun\s*5\.10% → under 5%/
+        /Off list\s*Custodian\s*▼ 63,000,000\s+turun\s*5\.10% → under 5%/,
+        // A closed tooltip stays in the row, hidden.
+        { useInnerText: true }
       )
 
       // Retried, since a click before hydration does nothing.
@@ -1364,7 +1366,8 @@ test.describe.serial("the stock page", () => {
         .getByRole("row")
         .last()
       await expect(gamma).toContainText(
-        /GAMMA FUND LTD.*Off list\s*—was 1\.20%/
+        /GAMMA FUND LTD[\s\S]*Off list\s*—\s*was 1\.20%/,
+        { useInnerText: true }
       )
       await expect(async () => {
         await page.mouse.move(0, 0)
