@@ -1,5 +1,5 @@
 // The Broker inventory chart's line tags (spec apinrdw/kumora#938, "Line
-// tags on the net axis"): each plotted line's tag sits on the left net axis
+// tags on the net axis"): each plotted line's tag sits on the right net axis
 // at its last visible value, `AK [F] +2.37K`, and tags that would overlap
 // are pushed apart.
 import { Effect } from "effect"

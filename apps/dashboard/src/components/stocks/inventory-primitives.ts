@@ -363,7 +363,7 @@ class AvgLabels extends Drawn {
       const { width, height } = scope.mediaSize
       context.save()
       context.font = `${Math.round(LABEL_FONT_SIZE * v)}px sans-serif`
-      context.textAlign = "right"
+      context.textAlign = "left"
       context.textBaseline = "middle"
       const shown = this.labels.flatMap((label) => {
         const y = series.priceToCoordinate(label.price)
@@ -385,16 +385,19 @@ class AvgLabels extends Drawn {
           (text) => context.measureText(text).width / h
         )
       )
+      // The layout stacks the labels from the pane's right edge; the price
+      // axis is on its left, so each box is drawn mirrored, against it.
       const paint = (box: LabelBox, color: string) => {
+        const left = width - box.right
         context.fillStyle = color
         context.fillRect(
-          box.left * h,
+          left * h,
           (box.y - LABEL_HEIGHT / 2) * v,
           (box.right - box.left) * h,
           LABEL_HEIGHT * v
         )
         context.fillStyle = this.colors.ink
-        context.fillText(box.text, (box.right - LABEL_PADDING) * h, box.y * v)
+        context.fillText(box.text, (left + LABEL_PADDING) * h, box.y * v)
       }
       for (const box of layout.shown)
         paint(box, shown[box.label]?.color ?? this.colors.more)

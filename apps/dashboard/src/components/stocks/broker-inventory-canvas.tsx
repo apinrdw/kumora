@@ -1,6 +1,6 @@
 // The Broker inventory chart on Lightweight Charts (spec apinrdw/kumora#938):
-// pane 0 holds the lines on a left net scale and the candles, hollow when
-// up, on the right price scale; pane 1 holds the volume. Gap days stay on
+// pane 0 holds the lines on a right net scale and the candles, hollow when
+// up, on the left price scale; pane 1 holds the volume. Gap days stay on
 // the time axis, so a day's logical index is its axis index and a gap is a
 // band. The pointer reads days off the time scale: hovering one, a click on
 // empty space pinning it, a drag selecting days, a click on a candle's body
@@ -202,14 +202,16 @@ const draw = Effect.fnUntraced(function* (element: HTMLElement) {
       vertLines: { visible: false },
       horzLines: { visible: false },
     },
+    // The price axis is on the left, the lines' net axis and its tags on
+    // the right, by the lines' latest values.
     leftPriceScale: {
       visible: true,
       borderColor: colors.border,
-      alignLabels: false,
       scaleMargins: { top: 0.06, bottom: 0.06 },
     },
     rightPriceScale: {
       borderColor: colors.border,
+      alignLabels: false,
       scaleMargins: { top: 0.06, bottom: 0.06 },
     },
     timeScale: {
@@ -253,6 +255,7 @@ const draw = Effect.fnUntraced(function* (element: HTMLElement) {
     },
   })
   const candles = chart.addSeries(CandlestickSeries, {
+    priceScaleId: "left",
     upColor: "transparent",
     downColor: colors.down,
     borderUpColor: colors.up,
@@ -267,6 +270,7 @@ const draw = Effect.fnUntraced(function* (element: HTMLElement) {
   const volume = chart.addSeries(
     HistogramSeries,
     {
+      priceScaleId: "left",
       priceFormat: { type: "volume" },
       lastValueVisible: false,
       priceLineVisible: false,
@@ -423,7 +427,7 @@ function useMarker(
   }, [drawing, days, marked, pinned])
 }
 
-// One line series per plotted line on the left net scale, a point a day.
+// One line series per plotted line on the right net scale, a point a day.
 // A point's colour is its segment to the next day's: a segment that touches
 // a gap day is transparent, and `GapCrossings` dots it.
 function useLines(
@@ -439,7 +443,7 @@ function useLines(
     const { chart, palette: colors } = drawing
     const timeScale = chart.timeScale()
     // Other lines keep the days in view and refit the net axis.
-    chart.priceScale("left").setAutoScale(true)
+    chart.priceScale("right").setAutoScale(true)
     // Wide enough for the widest tag at the last day in view: the library
     // measures its labels only when it lays the axis out again.
     let width = -1
@@ -461,7 +465,7 @@ function useLines(
       if (next === width) return
       width = next
       chart.applyOptions({
-        leftPriceScale: { visible: lines.length > 0, minimumWidth: next },
+        rightPriceScale: { visible: lines.length > 0, minimumWidth: next },
       })
     }
     fitAxis()
@@ -472,7 +476,7 @@ function useLines(
       const series = chart.addSeries(LineSeries, {
         color,
         lineWidth: 2,
-        priceScaleId: "left",
+        priceScaleId: "right",
         lastValueVisible: false,
         priceLineVisible: false,
         crosshairMarkerVisible: false,
@@ -588,7 +592,9 @@ function useTagFocus(
     const move = (event: PointerEvent) => {
       const box = element.getBoundingClientRect()
       const x = event.clientX - box.left
-      const onAxis = x < drawing.chart.priceScale("left").width()
+      const { chart } = drawing
+      const onAxis =
+        x >= chart.priceScale("left").width() + chart.timeScale().width()
       set(onAxis ? tags.current?.tagAt(event.clientY - box.top) : undefined)
     }
     const leave = () => set(undefined)
@@ -689,7 +695,7 @@ const geometryOf = (
 ) =>
   Effect.sync((): DayGeometry => {
     const timeScale = chart.timeScale()
-    // The pointer's x on the time scale, right of the net axis.
+    // The pointer's x on the time scale, right of the price axis.
     const scaleX = (clientX: number) =>
       clientX -
       element.getBoundingClientRect().left -
@@ -789,9 +795,13 @@ interface CanvasProps {
   readonly onFocus: (key: LineKey | undefined) => void
 }
 
-/** The plot pane's left edge, right of the net axis, and its height, in px. */
+/**
+ * The plot pane's left edge, right of the price axis, its right inset, left
+ * of the net axis, and its height, in px.
+ */
 export interface PlotBox {
   readonly left: number
+  readonly right: number
   readonly height: number
 }
 
@@ -811,6 +821,7 @@ function usePlotBox(
     const report = () =>
       onPlot({
         left: chart.priceScale("left").width(),
+        right: chart.priceScale("right").width(),
         height: chart.panes()[0]?.getHeight() ?? 0,
       })
     const later = () => {
