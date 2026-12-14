@@ -22,7 +22,11 @@ afterEach(() => window.localStorage.clear())
 
 // A standout sweep of UNTR at `level`, its first trade `firstTrade`, that
 // many seconds into the day: a later trade is a newer row.
-const standout = (firstTrade: number, level: StandoutLevel): StandoutSweep => ({
+const standout = (
+  firstTrade: number,
+  level: StandoutLevel,
+  sweep: Partial<StandoutSweep["sweep"]> = {}
+): StandoutSweep => ({
   code: StockCode.make("UNTR"),
   level,
   sweep: {
@@ -36,6 +40,7 @@ const standout = (firstTrade: number, level: StandoutLevel): StandoutSweep => ({
     lots: 100,
     value: 10_000_000,
     trades: 3,
+    ...sweep,
   },
 })
 
@@ -87,6 +92,18 @@ const mount = () => {
         row.getAttribute("title")!
       ),
     shown: () => host.querySelector('[aria-label="Rows shown"]')!.textContent,
+    big: () =>
+      [...host.querySelectorAll("ol li button")].map(
+        (row) =>
+          row.hasAttribute("data-big") &&
+          row.textContent!.endsWith("◆Big trade")
+      ),
+    bigShown: () =>
+      host.querySelector('[aria-label="Big sweeps shown"]')!.textContent,
+    ticks: () =>
+      [...host.querySelectorAll("ol li button")].map(
+        (row) => row.querySelector("[data-ticks]")?.textContent
+      ),
     unmount: () => {
       act(() => root.unmount())
       host.remove()
@@ -141,3 +158,34 @@ test(
     page.unmount()
   }
 )
+
+test("a sweep worth Rp1 B or more is marked big, and the header counts the big rows shown", () => {
+  const page = mount()
+  page.apply(
+    snapshotOf([
+      standout(4, 10, { value: 2_000_000_000 }),
+      standout(3, 1, { value: 1_000_000_000 }),
+      standout(2, 1, { value: 999_999_999 }),
+      standout(1, 5, { value: 1_500_000_000 }),
+    ])
+  )
+  page.pick(1)
+  expect(page.big()).toEqual([true, false])
+  expect(page.bigShown()).toBe("Big 1")
+  page.pick(10)
+  expect(page.big()).toEqual([true, true, false, true])
+  expect(page.bigShown()).toBe("Big 3")
+  page.unmount()
+})
+
+test("a row names the ticks its sweep walked, and none at one price", () => {
+  const page = mount()
+  page.apply(
+    snapshotOf([
+      standout(2, 1, { side: "sell", first: 1_150, last: 1_140 }),
+      standout(1, 1),
+    ])
+  )
+  expect(page.ticks()).toEqual(["(2 ticks)", undefined])
+  page.unmount()
+})

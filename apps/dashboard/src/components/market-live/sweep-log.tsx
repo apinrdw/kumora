@@ -33,7 +33,6 @@ import {
   isBigSweep,
   leadBroker,
   logRows,
-  pricePath,
   sweepsUpTo,
   thresholdText,
   type KeptSweep,
@@ -41,6 +40,7 @@ import {
   type SweepThreshold,
 } from "@/lib/sweeps"
 
+import { LotsAtPrice } from "./lots-at-price"
 import { runLoad } from "./recorded-day"
 import type { ReplayCursor } from "./replay-cursor"
 import { makeSweepStore, type SweepStore } from "./sweep-store"
@@ -251,9 +251,11 @@ const COLUMNS = {
 // (about 360 px), and from lg a log given way below 530 px (layout-b.tsx).
 // Time to Seller need about 520 px with the lots and price path whole.
 const BROKER_COLUMNS_MIN = "min-w-[528px]"
-// The live columns scroll too below 17rem, which Market Ocean's sweep log
-// column is narrower than at 2560 px: the fixed ones take 220 px.
-const LIVE_COLUMNS_MIN = "min-w-[17rem]"
+// The live columns scroll too below 20rem, which Market Ocean's sweep log
+// column is narrower than at 2560 px: the fixed ones take 220 px, which
+// leaves the lots and price about 100 px, enough for its `(N ticks)` and
+// the start of its path.
+const LIVE_COLUMNS_MIN = "min-w-[20rem]"
 
 // Shows the sweep tooltip at a broker cell, pinned for a click or a tap, or
 // hides it.
@@ -376,7 +378,6 @@ const LogRowView = memo(function LogRowView({
   onPick: (id: TradeNumber) => void
   onTip: OnTip
 }) {
-  const path = Effect.runSync(pricePath(row))
   return (
     <li style={{ height: ROW_HEIGHT }}>
       <button
@@ -400,10 +401,10 @@ const LogRowView = memo(function LogRowView({
           {Effect.runSync(tapeTime(DateTime.toEpochMillis(row.time)))}
         </span>
         <span className={SIDE[row.side].tone}>{SIDE[row.side].label}</span>
-        <span className="truncate">
-          {filtered && <>{Effect.runSync(lots(row.own))}/</>}
-          {Effect.runSync(lots(row.lots))} @ {path}
-        </span>
+        <LotsAtPrice
+          lots={`${filtered ? `${Effect.runSync(lots(row.own))}/` : ""}${Effect.runSync(lots(row.lots))}`}
+          sweep={row}
+        />
         <span className="text-right">
           Rp{Effect.runSync(compact(row.value))}
         </span>

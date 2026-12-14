@@ -19,6 +19,7 @@ import {
   largestPiece,
   leadBroker,
   logRows,
+  priceTicks,
   splitSweeps,
   sweepPrice,
   sweepThreshold,
@@ -207,6 +208,43 @@ describe("a side's lead broker", () => {
   )
 })
 
+describe("a sweep's ticks", () => {
+  const walked = (first: number, last: number): Sweep => ({
+    ...sweep("09:01:02", "buy", 10),
+    first,
+    last,
+  })
+
+  it.effect("count the IDX ticks from its first price to its last", () =>
+    Effect.gen(function* () {
+      expect(yield* priceTicks(walked(1_150, 1_140))).toBe("(2 ticks)")
+      expect(yield* priceTicks(walked(1_140, 1_150))).toBe("(2 ticks)")
+      expect(yield* priceTicks(walked(5_000, 5_250))).toBe("(10 ticks)")
+    })
+  )
+
+  it.effect("count each band at its own tick across a band's edge", () =>
+    Effect.gen(function* () {
+      // 490→500 at Rp2 is 5 ticks, 500→510 at Rp5 is 2.
+      expect(yield* priceTicks(walked(490, 510))).toBe("(7 ticks)")
+      // 1,990→2,000 at Rp5 is 2 ticks, 2,000→2,030 at Rp10 is 3.
+      expect(yield* priceTicks(walked(2_030, 1_990))).toBe("(5 ticks)")
+    })
+  )
+
+  it.effect("read one tick in the singular", () =>
+    Effect.gen(function* () {
+      expect(yield* priceTicks(walked(500, 505))).toBe("(1 tick)")
+    })
+  )
+
+  it.effect("are none for a sweep at one price", () =>
+    Effect.gen(function* () {
+      expect(yield* priceTicks(walked(1_000, 1_000))).toBeUndefined()
+    })
+  )
+})
+
 describe("a sweep's tooltip", () => {
   const buy: Sweep = {
     ...sweep("09:01:02", "buy", 1_240),
@@ -232,7 +270,7 @@ describe("a sweep's tooltip", () => {
             other,
           })
         ).toEqual({
-          title: "Buy 1,240 lots @ 500→510 · 3 trades · 09:01:02",
+          title: "Buy 1,240 lots @ 500→510 (2 ticks) · 3 trades · 09:01:02",
           sides: [
             { label: "Buyers · aggressor", brokers: aggressor },
             { label: "Sellers", brokers: other },
