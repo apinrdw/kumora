@@ -12,9 +12,10 @@ import { DateTime, Effect } from "effect"
 import { memo, useCallback, useState, useSyncExternalStore } from "react"
 
 import { compact, lots, plain, tapeTime } from "@/lib/format"
-import { pricePath } from "@/lib/sweeps"
+import { isBigSweep } from "@/lib/sweeps"
 import { makeStoredValue } from "@/lib/stored-value"
 
+import { LotsAtPrice } from "./lots-at-price"
 import { makeStandoutStore, type StandoutStore } from "./standout-store"
 
 // Decision: each browser keeps its own settings in localStorage
@@ -40,7 +41,7 @@ const SIDE = {
   sell: { label: "Sell", tone: "text-down" },
 } as const
 
-const COLUMNS = "grid-cols-[58px_40px_34px_minmax(0,1fr)_64px]"
+const COLUMNS = "grid-cols-[58px_40px_34px_minmax(0,1fr)_64px_10px]"
 
 const StandoutRow = memo(function StandoutRow({
   row,
@@ -51,6 +52,7 @@ const StandoutRow = memo(function StandoutRow({
 }) {
   const { sweep } = row
   const side = SIDE[sweep.side]
+  const big = Effect.runSync(isBigSweep(sweep))
   return (
     <li>
       <button
@@ -58,11 +60,13 @@ const StandoutRow = memo(function StandoutRow({
         data-code={row.code}
         data-side={sweep.side}
         data-level={row.level}
+        data-big={big || undefined}
         title={`${row.code} · top ${row.level}% · ${sweep.trades} trades`}
         onClick={() => onSelect(row.code)}
         className={cn(
           "hover:bg-elevated grid h-6 w-full items-center gap-1.5 px-2.5 text-left font-mono text-[12px] whitespace-nowrap",
-          COLUMNS
+          COLUMNS,
+          big && "bg-warning/10"
         )}
       >
         <span>
@@ -70,12 +74,17 @@ const StandoutRow = memo(function StandoutRow({
         </span>
         <span className="truncate font-semibold">{row.code}</span>
         <span className={side.tone}>{side.label}</span>
-        <span className="truncate">
-          {Effect.runSync(lots(sweep.lots))} @{" "}
-          {Effect.runSync(pricePath(sweep))}
-        </span>
+        <LotsAtPrice lots={Effect.runSync(lots(sweep.lots))} sweep={sweep} />
         <span className="text-right">
           Rp{Effect.runSync(compact(sweep.value))}
+        </span>
+        <span className="text-warning">
+          {big && (
+            <>
+              <span aria-hidden>◆</span>
+              <span className="sr-only">Big trade</span>
+            </>
+          )}
         </span>
       </button>
     </li>
@@ -101,6 +110,7 @@ function AllCodes({
   )
   const shown = useCallback(() => store.shown(level), [store, level])
   const rows = useSyncExternalStore(store.subscribe, shown, shown)
+  const big = rows.filter((row) => Effect.runSync(isBigSweep(row.sweep))).length
   // `contain: size`, as the sweep log: the list scrolls inside its
   // column rather than stretching the charts beside it.
   return (
@@ -139,15 +149,21 @@ function AllCodes({
         </div>
         <p className="mt-0.5 text-[11px] text-muted-foreground tabular-nums">
           Top {level}% of each code's sweeps by side ·{" "}
+          <span aria-label="Big sweeps shown">
+            Big {Effect.runSync(plain(big))}
+          </span>{" "}
+          ·{" "}
           <span aria-label="Rows shown">
             showing {Effect.runSync(plain(rows.length))}
           </span>
         </p>
       </header>
-      {/* The columns scroll sideways below 18rem, which Market Ocean's flow
-          column is narrower than at 2560 px: the fixed ones take 240 px. */}
+      {/* The columns scroll sideways below 22rem, which Market Ocean's flow
+          column is narrower than at 2560 px: the fixed ones take 256 px,
+          which leaves the lots and price about 96 px, enough for its
+          `(N ticks)` and the start of its path. */}
       <div className="flex min-h-0 flex-1 overflow-x-auto">
-        <div className="flex min-w-[18rem] flex-1 flex-col">
+        <div className="flex min-w-[22rem] flex-1 flex-col">
           <div
             aria-hidden
             className={cn(
@@ -160,6 +176,7 @@ function AllCodes({
             <span>Side</span>
             <span>Lots @ price</span>
             <span className="text-right">Value</span>
+            <span />
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto">
             {rows.length === 0 ? (

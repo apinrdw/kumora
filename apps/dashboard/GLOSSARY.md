@@ -31,7 +31,7 @@ A watchlist code the user keeps at the front of Market Ocean's watchlist: pinned
 _Avoid_: Favourite, starred code
 
 **Big trade**:
-A running trade worth at least Rp1 B (one billion rupiah).
+A running trade worth at least Rp1 B (one billion rupiah). A sweep worth that much is marked big too, with ◆ and a tint, in the sweep log and the All codes tab, and each header counts the big rows it shows.
 _Avoid_: Whale trade
 
 **Frequency**:
@@ -109,6 +109,10 @@ _Avoid_: HAKA/HAKI (on the page), trade direction
 **Sweep**:
 A stock code's running trades in one second that share an aggressor side, taken together: their lots, value, and first and last price. Another code's trades between them don't break it; this code trading on the other side does. Once every trade of the sweep has stored broker codes, it is also split by aggressor broker (the seller of a sell sweep, the buyer of a buy sweep), so each sweep has one aggressor broker; all of one broker's trades in it are one sweep, however interleaved with other brokers' trades.
 _Avoid_: Group, burst
+
+**Sweep ticks**:
+How many IDX ticks (fraksi harga) a sweep walked from its first price to its last, each band at its own tick. A sweep row and the sweep tooltip write them after the price path, `1,150→1,140 (2 ticks)`; a sweep at one price has none.
+_Avoid_: Price levels, spread
 
 **Sweep alert**:
 A standout sweep at 1%. Market Ocean plays its side's sound and marks its trades on the tape. Picking 5% or 10% in the All codes tab never makes a sweep alert.

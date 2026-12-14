@@ -2,7 +2,7 @@
 // show them (spec apinrdw/kumora#263, "Chart 1"): the top-N filter, the log's
 // rows, and where a bubble sits. Pure, so the renderers only draw.
 import { CODES_RECHECK } from "@workspace/client"
-import { MINUTE_MS, SHARES_PER_LOT } from "@workspace/relay"
+import { MINUTE_MS, SHARES_PER_LOT, ticksBetween } from "@workspace/relay"
 import type {
   BrokerCode,
   InvestorType,
@@ -298,6 +298,24 @@ export const pricePath = Effect.fnUntraced(function* (sweep: Sweep) {
     : `${first}→${yield* plain(sweep.last)}`
 })
 
+// How many IDX ticks a sweep walked from its first price to its last,
+// across price bands, as `(2 ticks)`; undefined when it stayed at one price.
+export const priceTicks = Effect.fnUntraced(function* (sweep: Sweep) {
+  const ticks = yield* ticksBetween(
+    Math.min(sweep.first, sweep.last),
+    Math.max(sweep.first, sweep.last)
+  )
+  if (ticks === 0) return undefined
+  return `(${yield* plain(ticks)} ${ticks === 1 ? "tick" : "ticks"})`
+})
+
+// The price path with its ticks, `500→510 (2 ticks)`, as one line of text.
+const pricePathText = Effect.fnUntraced(function* (sweep: Sweep) {
+  const path = yield* pricePath(sweep)
+  const ticks = yield* priceTicks(sweep)
+  return ticks === undefined ? path : `${path} ${ticks}`
+})
+
 // What the tooltip on a sweep's bubble and broker cells shows: a title, an
 // order run's aggressor orders and biggest passive order, then each side's
 // brokers as stored, largest first, `aggressor` first; no sides while the
@@ -338,7 +356,7 @@ export const sweepTip = Effect.fnUntraced(function* (
   const trades = `${yield* plain(sweep.trades)} ${sweep.trades === 1 ? "trade" : "trades"}`
   const time = yield* tapeTime(DateTime.toEpochMillis(sweep.time))
   const tip: SweepTipText = {
-    title: `${words.side} ${yield* lotsText(sweep.lots)} lots @ ${yield* pricePath(sweep)} · ${trades} · ${time}`,
+    title: `${words.side} ${yield* lotsText(sweep.lots)} lots @ ${yield* pricePathText(sweep)} · ${trades} · ${time}`,
     orders:
       brokers?.orders === undefined
         ? undefined

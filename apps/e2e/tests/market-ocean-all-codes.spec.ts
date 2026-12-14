@@ -218,3 +218,60 @@ test("a reload refills the All codes list from the object's backlog, and a recon
   await held()
   relay.close()
 })
+
+test("a standout sweep worth Rp1 B or more is marked big in All codes and the sweep log, and each row names the ticks its sweep walked", async ({
+  page,
+}) => {
+  const relay = await openIngest()
+  const base = freshTradeNumbers()
+  const code = freshCode("AG")
+  const now = marketNow()
+  const [warmAt, standoutAt, laterAt] = [now - 2_000, now - 1_000, now].map(
+    wibTime
+  )
+  const trade = (
+    seq: number,
+    time: string,
+    lot: number,
+    type: "BUY" | "SELL",
+    price = 5_000
+  ) =>
+    ajaibTradeToday({ seq: base + seq, time, ticker: code, price, lot, type })
+  // A warm-up of WARM_UP buy sweeps of 1 to 100 lots at Rp5,000, as
+  // `standingOut`; then two buy sweeps above all of them, so both reach 1%:
+  // 101 lots at one price, Rp50.5 M, and 3,000 lots walked from Rp5,000 to
+  // Rp5,050, 2 ticks of Rp25, Rp1.51 B.
+  await relay.sendAjaib([
+    ...Array.from({ length: WARM_UP }, (_, index) => [
+      trade(index * 2 + 1, warmAt!, index + 1, "BUY"),
+      trade(index * 2 + 2, warmAt!, 2, "SELL"),
+    ]).flat(),
+    trade(1_000, standoutAt!, 1, "SELL"),
+    trade(1_001, standoutAt!, 101, "BUY"),
+    trade(1_002, standoutAt!, 1, "SELL"),
+    trade(1_003, standoutAt!, 1_500, "BUY"),
+    trade(1_004, standoutAt!, 1_500, "BUY", 5_050),
+    trade(1_100, laterAt!, 1, "SELL"),
+  ])
+  await page.goto(`${DASHBOARD}${PAGE}?code=${code}&pane=allCodes`)
+  const list = page.getByRole("region", { name: "All codes" })
+  const rows = rowsOf(page, code)
+  await expect(rows).toHaveCount(2)
+  await expect(rows.nth(0)).toContainText("3,000 @ 5,000→5,050 (2 ticks)")
+  await expect(rows.nth(0)).toHaveAttribute("data-big", "true")
+  await expect(rows.nth(0)).toContainText("Big trade")
+  await expect(rows.nth(1)).toContainText("101 @ 5,000")
+  await expect(rows.nth(1)).not.toContainText("tick")
+  await expect(rows.nth(1)).not.toHaveAttribute("data-big")
+  await expect(list.getByLabel("Big sweeps shown")).toHaveText("Big 1")
+
+  // The selected code's sweep log marks and names it the same.
+  const log = page.getByRole("region", { name: "Sweep log" })
+  const big = log.locator("button[data-big]")
+  await expect(big).toHaveCount(1)
+  await expect(big).toContainText("3,000 @ 5,000→5,050 (2 ticks)")
+  await expect(
+    log.locator("button", { hasText: "101 @ 5,000" })
+  ).not.toHaveAttribute("data-big")
+  relay.close()
+})
