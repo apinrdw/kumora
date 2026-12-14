@@ -376,7 +376,7 @@ test("a recorded day's sweep log shows each sweep's lead brokers, filling in as 
     /^BK \[D\]\s*10$/,
   ]
   await hoverCell(rows.nth(1).getByText("CC [D]"))
-  await expect(tip).toContainText("Buy 40 lots @ 500→505 · 2 trades")
+  await expect(tip).toContainText("Buy 40 lots @ 500→505 (1 tick) · 2 trades")
   await expect(tip.getByRole("row")).toHaveText(buyTip)
   await page.mouse.move(0, 0)
   await expect(tip).toBeHidden()
@@ -670,7 +670,7 @@ test("a recorded day's sweep whose trades have order numbers splits by order run
 
   const tip = page.getByRole("tooltip", { name: "Sweep brokers" })
   await hoverCell(two.getByText("XL [D]"))
-  await expect(tip).toContainText("Sell 30 lots @ 500→495 · 2 trades")
+  await expect(tip).toContainText("Sell 30 lots @ 500→495 (3 ticks) · 2 trades")
   await expect(tip).toContainText(
     "2 aggressor orders #1515610–1515612 · biggest passive order 30 lots"
   )
