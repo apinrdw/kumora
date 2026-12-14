@@ -213,7 +213,9 @@ const { charts, FakeSeries, fakeTimeScale, fakeScales, navigate, netAxis } =
       fakeTimeScale: timeScale,
       fakeScales: scales,
       navigate: vi.fn<(to: unknown) => void>(),
-      // The left net axis' width, 0 unless a test widens it.
+      // The right net axis' width, 0 unless a test widens it; the price
+      // axis on the left is 0 wide, so the net axis starts at the time
+      // scale's right edge, x 400.
       netAxis: { width: 0 },
     }
   })
@@ -246,7 +248,7 @@ vi.mock("lightweight-charts", () => {
           const scale = fakeScales.get(id) ?? { autoScale: true }
           fakeScales.set(id, scale)
           return {
-            width: () => (id === "left" ? netAxis.width : 0),
+            width: () => (id === "right" ? netAxis.width : 0),
             applyOptions() {},
             setAutoScale(on: boolean) {
               scale.autoScale = on
@@ -418,9 +420,9 @@ const chart = () => {
 }
 const ofType = (type: string) =>
   chart().series.filter((series) => series.type === type)
-// The plotted lines, on the left net scale.
+// The plotted lines, on the right net scale.
 const netLines = () =>
-  ofType("line").filter(({ options }) => options.priceScaleId === "left")
+  ofType("line").filter(({ options }) => options.priceScaleId === "right")
 // The plot pane's series bottom to top, as Lightweight Charts 5.2.1 paints
 // them: in their order, but for a hovered one, which it paints last unless
 // `hoveredSeriesOnTop` is off (:5519, :4191).
@@ -620,11 +622,11 @@ const avgLabels = (series: InstanceType<typeof FakeSeries>) => {
 // Whether every label is whole: its text inside its own box, in the pane,
 // and no box over another's, so no later label paints over an earlier one.
 const expectEveryLabelWhole = (drawn: ReturnType<typeof avgLabels>) => {
-  // Right-aligned text, 6 px a character.
+  // Left-aligned text, 6 px a character.
   const cut = drawn.filter(
     ({ text, x, y, box }) =>
-      x - text.length * 6 < box.left ||
-      x > box.right ||
+      x < box.left ||
+      x + text.length * 6 > box.right ||
       y <= box.top ||
       y >= box.bottom ||
       box.left < 0 ||
@@ -649,11 +651,11 @@ const expectEveryLabelWhole = (drawn: ReturnType<typeof avgLabels>) => {
 }
 
 describe("BrokerInventoryCanvas", () => {
-  test("draws the candles on the right price scale, hollow when up, with no candle on the gap day", async () => {
+  test("draws the candles on the left price scale, hollow when up, with no candle on the gap day", async () => {
     await mount()
     const series = candleSeries()
     expect(series.pane).toBe(0)
-    expect(series.options.priceScaleId ?? "right").toBe("right")
+    expect(series.options.priceScaleId).toBe("left")
     expect(series.options.upColor).toBe("transparent")
     expect(series.options.borderUpColor).not.toBe("transparent")
     expect(series.options.downColor).toBe(series.options.borderDownColor)
@@ -708,12 +710,12 @@ describe("BrokerInventoryCanvas", () => {
     })
   })
 
-  test("draws each line on the left net scale in its colour, resolved for the canvas", async () => {
+  test("draws each line on the right net scale in its colour, resolved for the canvas", async () => {
     await mount()
     const lines = netLines()
     expect(lines.map(({ options }) => options.priceScaleId)).toStrictEqual([
-      "left",
-      "left",
+      "right",
+      "right",
     ])
     expect(lines.map(({ options }) => options.color)).toStrictEqual([
       "#7dbcf5",
@@ -773,11 +775,11 @@ describe("BrokerInventoryCanvas", () => {
     ])
   })
 
-  test("reports the plot's box, right of the net axis and as tall as its pane, where the legend lies, once drawn", async () => {
+  test("reports the plot's box, right of the price axis, left of the net axis and as tall as its pane, where the legend lies, once drawn", async () => {
     const boxes: Array<PlotBox> = []
     netAxis.width = 60
     await mount({ onPlot: (box) => boxes.push(box) })
-    expect(boxes.at(-1)).toStrictEqual({ left: 60, height: 300 })
+    expect(boxes.at(-1)).toStrictEqual({ left: 0, right: 60, height: 300 })
   })
 
   test("tags the last close in the colour of its move", async () => {
@@ -854,6 +856,8 @@ describe("BrokerInventoryCanvas", () => {
       "AK [F] avg sell 9,245",
     ])
     expectEveryLabelWhole(drawn)
+    // Against the price axis, on the pane's left edge.
+    expect(Math.min(...drawn.map(({ box }) => box.left))).toBe(0)
   })
 
   test("with Avg lines for every plotted line, more than the pane holds in one stack, labels each whole", async () => {
@@ -888,12 +892,12 @@ describe("BrokerInventoryCanvas", () => {
     )
     const ak = tags.find(({ text }) => text.startsWith("AK"))
     if (ak === undefined) throw new Error("no AK tag")
-    fire("pointermove", 30, ak.y)
+    fire("pointermove", 430, ak.y)
     expect(onFocus).toHaveBeenLastCalledWith("AK.F")
     // Into the plot, off the axis.
     fire("pointermove", 200, ak.y)
     expect(onFocus).toHaveBeenLastCalledWith(undefined)
-    fire("pointermove", 30, ak.y)
+    fire("pointermove", 430, ak.y)
     act(() => {
       host().dispatchEvent(new PointerEvent("pointerleave"))
     })
@@ -952,7 +956,7 @@ describe("BrokerInventoryCanvas", () => {
       for (const { text, y } of tags) {
         const key = lines.find(({ broker }) => text.startsWith(broker))?.key
         for (const edge of [-1, 1]) {
-          fire("pointermove", 30, y + edge * (height / 2 - 0.5))
+          fire("pointermove", 430, y + edge * (height / 2 - 0.5))
           expect(onFocus).toHaveBeenLastCalledWith(key)
         }
       }
@@ -1316,8 +1320,8 @@ describe("BrokerInventoryCanvas", () => {
       for (const scale of fakeScales.values()) scale.autoScale = false
       act(() => rerender({ lines: LINES.slice(0, 1) }))
       expect(shown()).toStrictEqual({ from: 1, to: 2 })
-      expect(fakeScales.get("left")?.autoScale).toBe(true)
-      expect(fakeScales.get("right")?.autoScale).toBe(false)
+      expect(fakeScales.get("right")?.autoScale).toBe(true)
+      expect(fakeScales.get("left")?.autoScale).toBe(false)
     })
 
     test("another Range fits the whole of it, both price axes too, even when it holds the same days", async () => {
@@ -1338,9 +1342,9 @@ describe("BrokerInventoryCanvas", () => {
     test("sizes the net axis to the tags at the last day in view", async () => {
       await mount()
       const widths = () =>
-        chart().applied.flatMap(({ leftPriceScale }) => {
+        chart().applied.flatMap(({ rightPriceScale }) => {
           const width = (
-            leftPriceScale as { minimumWidth?: number } | undefined
+            rightPriceScale as { minimumWidth?: number } | undefined
           )?.minimumWidth
           return width === undefined ? [] : [width]
         })

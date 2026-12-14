@@ -2041,7 +2041,7 @@ test.describe.serial("the Broker inventory tab", () => {
     await expect(legend(page)).toContainText(/Range.+\d+ days/)
   })
 
-  test("has no rail at any width: the legend sits on the plot, right of the net axis' tags", async ({
+  test("has no rail at any width: the legend sits on the plot, right of the price axis and, but on a phone, clear of the net axis' tags", async ({
     page,
   }) => {
     for (const width of [626, 1440, 5120]) {
@@ -2053,7 +2053,9 @@ test.describe.serial("the Broker inventory tab", () => {
           name: "Day and selection",
         })
       ).toHaveCount(0)
-      // Inside the chart's box, at its top, past the net axis.
+      // Inside the chart's box, at its top, past the price axis; on a plot
+      // wider than a phone's, short of the net axis on the right too.
+      const tagRoom = width >= 1440 ? 40 : 0
       await expect
         .poll(async () => {
           const chartBox = await inventoryChart(page).boundingBox()
@@ -2062,7 +2064,7 @@ test.describe.serial("the Broker inventory tab", () => {
           return {
             top: box.y >= chartBox.y && box.y - chartBox.y <= 16,
             pastAxis: box.x - chartBox.x >= 40,
-            inside: box.x + box.width <= chartBox.x + chartBox.width,
+            inside: box.x + box.width <= chartBox.x + chartBox.width - tagRoom,
           }
         })
         .toStrictEqual({ top: true, pastAxis: true, inside: true })
@@ -2078,7 +2080,7 @@ test.describe.serial("the Broker inventory tab", () => {
       const table = legend(page).getByRole("table", { name: "Legend figures" })
       await expect(table).toBeVisible()
       const area = await chartArea(page)
-      // Once the canvas draws its net axis, the legend sits past it.
+      // Once the canvas draws its price axis, the legend sits past it.
       await expect
         .poll(async () => ((await legend(page).boundingBox())?.x ?? 0) - area.x)
         .toBeGreaterThanOrEqual(40)
