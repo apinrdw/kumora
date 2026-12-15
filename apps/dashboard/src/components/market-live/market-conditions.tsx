@@ -11,6 +11,7 @@ import { DateTime, Effect } from "effect"
 import { useEffect, useState, useSyncExternalStore } from "react"
 
 import { KStatusPill } from "@/components/k/status-pill"
+import { FEED_LABEL } from "@/lib/feed-label"
 import { dateTime, feedLag } from "@/lib/format"
 
 // What the page knows besides the tape, from the viewer socket (spec
@@ -225,7 +226,7 @@ export function MarketConditionsBar() {
               reason = `Running trades arrive ${behind} behind the exchange`
             return (
               <li key={feed} className="inline-flex items-center gap-1">
-                {feed}
+                {FEED_LABEL[feed]}
                 <KStatusPill
                   status={feeds[feed]}
                   {...(behind === undefined ? {} : { detail: behind })}
