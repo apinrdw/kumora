@@ -20,6 +20,7 @@ import {
   useSyncExternalStore,
 } from "react"
 
+import { FEED_LABEL } from "@/lib/feed-label"
 import { compact, lots, plain, tapeTime } from "@/lib/format"
 import {
   applyViewerMessage,
@@ -135,8 +136,8 @@ export const SOURCES: ReadonlyArray<{
   readonly label: string
   readonly dot: string
 }> = [
-  { source: "Stockbit", label: "Stockbit", dot: "bg-info" },
-  { source: "Ajaib", label: "Ajaib", dot: "bg-vwap" },
+  { source: "Stockbit", label: FEED_LABEL.Stockbit, dot: "bg-info" },
+  { source: "Ajaib", label: FEED_LABEL.Ajaib, dot: "bg-vwap" },
   { source: "backfill", label: "Backfill", dot: "bg-neutral" },
   { source: "walk", label: "Walk", dot: "bg-muted-foreground" },
 ]

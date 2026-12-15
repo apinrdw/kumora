@@ -11,6 +11,7 @@ import { act } from "react"
 import { createRoot } from "react-dom/client"
 import { expect, test } from "vitest"
 
+import { TapeSection } from "@/components/market-live/live-tape"
 import { TapeList } from "@/components/market-live/tape-list"
 import { applyViewerMessage, emptyTape } from "@/lib/tape"
 
@@ -242,6 +243,45 @@ test("a trade's Buyer and Seller show each broker code and investor type, after 
   ])
   const [, , price, , , buyer, seller] = cellsOf(container, 1)
   expect([price, buyer, seller]).toEqual(["9,000 buy", "AK [F]", "CD [D]"])
+  act(() => root.unmount())
+})
+
+test("the sources legend and a trade's source dots name the feeds XL and XC", () => {
+  const container = document.body.appendChild(document.createElement("div"))
+  const root = createRoot(container)
+  const both = Effect.runSync(
+    applyViewerMessage(Effect.runSync(emptyTape()), {
+      _tag: "Delta",
+      at: DateTime.makeUnsafe(0),
+      tape: [{ ...trade(1), feeds: ["Stockbit", "Ajaib"] }],
+      candles: [],
+      footprints: [],
+    })
+  )
+  act(() =>
+    root.render(
+      <TapeSection>
+        <TapeList
+          tape={both}
+          frame={1}
+          codes={CODES}
+          selected={StockCode.make("BBCA")}
+          onSelect={() => {}}
+        />
+      </TapeSection>
+    )
+  )
+  expect(
+    [...container.querySelectorAll('[aria-label="Sources"] li')].map(
+      (item) => item.textContent
+    )
+  ).toEqual(["XL", "XC", "Backfill", "Walk"])
+  expect(
+    container
+      .querySelector('tr[data-trade-number="1"] [role="img"]')
+      ?.getAttribute("aria-label")
+  ).toBe("XL, XC")
+  expect(container.innerHTML).not.toMatch(/Stockbit|Ajaib/)
   act(() => root.unmount())
 })
 
