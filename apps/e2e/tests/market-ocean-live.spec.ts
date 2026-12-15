@@ -43,10 +43,10 @@ test.describe("signed in", () => {
     )
     await expect(row(22265)).toContainText("2,130")
     // One dot for the one feed that saw it, explained by the header legend.
-    await expect(row(22265).getByRole("img")).toHaveAccessibleName("Ajaib")
+    await expect(row(22265).getByRole("img")).toHaveAccessibleName("XC")
     await expect(
       tape.getByRole("list", { name: "Sources" }).getByRole("listitem")
-    ).toHaveText(["Stockbit", "Ajaib", "Backfill", "Walk"])
+    ).toHaveText(["XL", "XC", "Backfill", "Walk"])
 
     // After: a delta. 22266 arrives late and sorts below 22268.
     await relay.sendAjaib(frames.slice(10, 20))
@@ -473,20 +473,20 @@ test.describe("signed in", () => {
     const tape = page.getByRole("region", { name: "Running trades" })
     // The Test stage's clock offset puts the market in session 1.
     await expect(conditions.getByLabel("Market phase")).toHaveText("Session 1")
-    await expect(pill("Stockbit")).toContainText("LIVE")
-    await expect(pill("Ajaib")).toContainText("LIVE")
+    await expect(pill("XL")).toContainText("LIVE")
+    await expect(pill("XC")).toContainText("LIVE")
     // The morning before the first relay connected wasn't recorded.
     await expect(tape.locator("tr[data-relay-gap]").first()).toContainText(
       "Not recorded"
     )
 
     await relay.report("Stockbit", "closed")
-    await expect(pill("Stockbit")).toContainText("UNAVAILABLE")
-    await expect(pill("Ajaib")).toContainText("LIVE")
+    await expect(pill("XL")).toContainText("UNAVAILABLE")
+    await expect(pill("XC")).toContainText("LIVE")
     await expect(tape).not.toHaveAttribute("data-stale")
 
     await relay.report("Ajaib", "closed")
-    await expect(pill("Ajaib")).toContainText("UNAVAILABLE")
+    await expect(pill("XC")).toContainText("UNAVAILABLE")
     await expect(tape).toHaveAttribute("data-stale", "true")
     await expect(
       tape.getByRole("heading", { name: /Running trades/ })

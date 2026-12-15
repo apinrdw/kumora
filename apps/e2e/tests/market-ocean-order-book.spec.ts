@@ -36,7 +36,7 @@ test("the selected code's order book appears, Ajaib's as the fallback, then Stoc
 
   await page.goto(`${DASHBOARD}/market-ocean?code=${code}`)
   const book = page.getByRole("region", { name: "Order book" })
-  await expect(book.getByText("Ajaib (fallback)")).toBeVisible()
+  await expect(book.getByText("XC (fallback)")).toBeVisible()
   const best = book.getByRole("row").nth(1)
   // Each side's outer cell is its lots per order, in whole lots: 340 over
   // 12 orders, 90 over 4.
@@ -63,7 +63,7 @@ test("the selected code's order book appears, Ajaib's as the fallback, then Stoc
     stockbitOrderBookFrame(code, "BID", [[1000, 15, 400]]),
     stockbitOrderBookFrame(code, "OFFER", [[1005, 3, 50]]),
   ])
-  await expect(book.getByText("Stockbit", { exact: true })).toBeVisible()
+  await expect(book.getByText("XL", { exact: true })).toBeVisible()
   await expect(best.getByRole("cell")).toHaveText([
     "27",
     "15",
