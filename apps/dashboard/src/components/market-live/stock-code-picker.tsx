@@ -7,6 +7,7 @@ import { useId, useMemo, useState } from "react"
 import type { KeyboardEvent, Ref } from "react"
 
 import { KInput } from "@/components/k/input"
+import { FEED_LABEL } from "@/lib/feed-label"
 
 import type { StockCodeList } from "./use-stock-code-list"
 
@@ -23,8 +24,7 @@ const KIND_TAG: Record<ListedCode["kind"], string | undefined> = {
 const EMPTY_TEXT: Record<StockCodeList["_tag"], string> = {
   Loading: "Loading codes…",
   Ready: "No code matches.",
-  Missing:
-    "No code list for this day yet. The relay sends it from the Ajaib tab.",
+  Missing: `No code list for this day yet. The relay sends it from the ${FEED_LABEL.Ajaib} tab.`,
 }
 
 export type StockCodePickerProps = {
