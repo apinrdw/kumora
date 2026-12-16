@@ -37,9 +37,17 @@ const decodeCurve = Schema.decodeUnknownEffect(BaselineJson)
 const ReadDaysJson = Schema.fromJsonString(Schema.Array(WibDate))
 const encodeReadDays = Schema.encodeEffect(ReadDaysJson)
 
+// A day's answer to ObjectPath.dayVolumes with its encoded lots, as its
+// object built it or the move stored it (cold-days.ts); and a day's answer
+// without them.
 export const dayVolumesResponse = (body: ReadableStream | string) =>
-  new Response(body, { headers: { "Content-Type": "application/json" } })
-export const noDayVolumes = () => new Response(null, { status: 404 })
+  Effect.sync(
+    () =>
+      new Response(body, { headers: { "Content-Type": "application/json" } })
+  )
+export const noDayVolumes = Effect.sync(
+  () => new Response(null, { status: 404 })
+)
 
 // What a day's answer reads of its store.
 interface DayCandles {
@@ -63,7 +71,7 @@ export const dayVolumesAnswer = Effect.fnUntraced(function* (
   sealed: boolean,
   day: DayCandles
 ) {
-  if (!sealed) return noDayVolumes()
+  if (!sealed) return yield* noDayVolumes
   const parts: Array<string> = []
   for (const code of yield* day.candleCodes) {
     if (isIndex(code)) continue
@@ -73,7 +81,7 @@ export const dayVolumesAnswer = Effect.fnUntraced(function* (
     if (minutes.length > 0)
       parts.push(yield* encodeCodeVolumes([code, minutes]))
   }
-  return dayVolumesResponse(`{"codes":[${parts.join(",")}]}`)
+  return yield* dayVolumesResponse(`{"codes":[${parts.join(",")}]}`)
 })
 
 const RETRY_AFTER = "1 minute"
@@ -138,7 +146,6 @@ export const makeVolumeBaselines = Effect.fnUntraced(function* (options: {
     const rows: Array<readonly [Code, number, string]> = []
     for (const [code, baseline] of yield* folded.baselines)
       rows.push([code, baseline.days, yield* encodeCurve(baseline.curve)])
-    // Code run inside the transaction stays plain (ADR 0076).
     yield* Effect.sync(() =>
       sql.transaction(() => {
         sql.exec("DELETE FROM volume_baselines")

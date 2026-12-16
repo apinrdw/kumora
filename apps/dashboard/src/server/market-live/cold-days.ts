@@ -390,7 +390,7 @@ export const coldDayValues = Effect.fnUntraced(function* (
 ) {
   const { dayValues: key } = yield* dayKeys(date)
   const stored = yield* Effect.promise(() => bucket.get(key))
-  return stored === null ? noDayValues() : dayValuesResponse(stored.body)
+  return yield* stored === null ? noDayValues : dayValuesResponse(stored.body)
 })
 
 // A cold day's answer to a later day's ask for its lots by minute; 404 for
@@ -401,7 +401,7 @@ const coldDayVolumes = Effect.fnUntraced(function* (
 ) {
   const { dayVolumes: key } = yield* dayKeys(date)
   const stored = yield* Effect.promise(() => bucket.get(key))
-  return stored === null ? noDayVolumes() : dayVolumesResponse(stored.body)
+  return yield* stored === null ? noDayVolumes : dayVolumesResponse(stored.body)
 })
 
 // A stored final status's text as this protocol's status reads it.
