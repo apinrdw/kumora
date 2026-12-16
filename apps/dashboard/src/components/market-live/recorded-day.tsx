@@ -188,32 +188,33 @@ const loadCandles = (day: WibDate, selected: StockCode, candles: CandleStore) =>
 // The selected code's volume baseline on `day`, from the recorded days
 // before it, asked for once per day and code; none until it lands, or when
 // it fails.
-function makeEarlierBaseline(day: WibDate, selected: StockCode) {
-  let baseline: VolumeBaseline | undefined
-  const listeners = new Set<() => void>()
-  return {
-    get: () => baseline,
-    subscribe: (listener: () => void) => {
-      listeners.add(listener)
-      return () => void listeners.delete(listener)
-    },
-    load: () =>
-      runLoad(
-        Effect.gen(function* () {
-          const strip = yield* fetchDayStrip()
-          baseline = yield* earlierBaseline({
-            day,
-            code: selected,
-            recorded: strip.map((each) => each.day),
-            candles: (date) => fetchRecordedCandles(date, selected),
+const makeEarlierBaseline = (day: WibDate, selected: StockCode) =>
+  Effect.sync(() => {
+    let baseline: VolumeBaseline | undefined
+    const listeners = new Set<() => void>()
+    return {
+      get: () => baseline,
+      subscribe: (listener: () => void) => {
+        listeners.add(listener)
+        return () => void listeners.delete(listener)
+      },
+      load: () =>
+        runLoad(
+          Effect.gen(function* () {
+            const strip = yield* fetchDayStrip()
+            baseline = yield* earlierBaseline({
+              day,
+              code: selected,
+              recorded: strip.map((each) => each.day),
+              candles: (date) => fetchRecordedCandles(date, selected),
+            })
+            for (const listener of listeners) listener()
           })
-          for (const listener of listeners) listener()
-        })
-      ),
-  }
-}
+        ),
+    }
+  })
 
-type EarlierBaseline = ReturnType<typeof makeEarlierBaseline>
+type EarlierBaseline = Effect.Success<ReturnType<typeof makeEarlierBaseline>>
 
 // Each watchlist code's candles once, its row worked out at each minute of
 // the cursor, and the selected code's book figures with it; a watched book
@@ -356,7 +357,10 @@ export function useRecordedDay({
     [selected, watchlist]
   )
   const baseline = useMemo(
-    () => (day === undefined ? undefined : makeEarlierBaseline(day, selected)),
+    () =>
+      day === undefined
+        ? undefined
+        : Effect.runSync(makeEarlierBaseline(day, selected)),
     [day, selected]
   )
   useEffect(() => baseline?.load(), [baseline])
