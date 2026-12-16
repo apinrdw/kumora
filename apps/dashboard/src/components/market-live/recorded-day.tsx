@@ -31,6 +31,7 @@ import type { HttpClient } from "effect/http/HttpClient"
 import { useEffect, useMemo, useState } from "react"
 
 import { KStatusPill } from "@/components/k/status-pill"
+import { isIndex } from "@/lib/bubbles"
 import { dayLabel, tapeTime } from "@/lib/format"
 import { bookFiguresAt, dayStateAt, earlierBaseline } from "@/lib/recorded-day"
 import type { VolumeBaseline } from "@/lib/volume-baseline"
@@ -188,7 +189,7 @@ const loadCandles = (day: WibDate, selected: StockCode, candles: CandleStore) =>
 
 // The selected code's volume baseline on `day`, from the recorded days
 // before it, asked for once per day and code; none until it lands, or when
-// it fails.
+// it fails. An index has no book figures to compare, so it asks for nothing.
 const makeEarlierBaseline = (day: WibDate, selected: StockCode) =>
   Effect.sync(() => {
     let baseline: VolumeBaseline | undefined
@@ -200,18 +201,20 @@ const makeEarlierBaseline = (day: WibDate, selected: StockCode) =>
         return () => void listeners.delete(listener)
       },
       load: () =>
-        runLoad(
-          Effect.gen(function* () {
-            const strip = yield* fetchDayStrip()
-            baseline = yield* earlierBaseline({
-              day,
-              code: selected,
-              recorded: strip.map((each) => each.day),
-              candles: (date) => fetchRecordedCandles(date, selected),
-            })
-            for (const listener of listeners) listener()
-          })
-        ),
+        isIndex(selected)
+          ? undefined
+          : runLoad(
+              Effect.gen(function* () {
+                const strip = yield* fetchDayStrip()
+                baseline = yield* earlierBaseline({
+                  day,
+                  code: selected,
+                  recorded: strip.map((each) => each.day),
+                  candles: (date) => fetchRecordedCandles(date, selected),
+                })
+                for (const listener of listeners) listener()
+              })
+            ),
     }
   })
 
