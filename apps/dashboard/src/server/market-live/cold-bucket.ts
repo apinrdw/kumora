@@ -51,6 +51,8 @@ export const dayKeys = (date: WibDate) =>
       dayValues: `${day}/day-values.json`,
       // The day's answer to a later day's ask for its lots by minute
       // (volume-baselines.ts), as its object answered it.
+      // Decision: today's volume baselines fold at most 40 recorded days, once a day
+      // (apps/dashboard/docs/adr/0177-today-s-object-keeps-every-code-s-volume-baseline.md)
       dayVolumes: `${day}/day-volumes.json`,
       // Whether the day recorded book events: what a code without a stored
       // BookEvents answer answers.

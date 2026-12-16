@@ -278,6 +278,8 @@ const finish = Effect.fnUntraced(function* (
   const valuesText = yield* Effect.promise(() => values.text())
   if (values.status === 200)
     yield* putObject(bucket, keys.dayValues, valuesText, "application/json")
+  // Decision: today's volume baselines fold at most 40 recorded days, once a day
+  // (apps/dashboard/docs/adr/0177-today-s-object-keeps-every-code-s-volume-baseline.md)
   const volumes = yield* day.dayVolumes
   const volumesText = yield* Effect.promise(() => volumes.text())
   if (volumes.status === 200)

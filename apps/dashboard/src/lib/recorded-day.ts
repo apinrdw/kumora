@@ -123,6 +123,8 @@ const ASK_AT_ONCE = 4
  * day the terminal didn't keep. Asking stops once the code holds 20 days it
  * traded on, as later ones would not count. None with fewer than 5.
  */
+// Decision: today's volume baselines fold at most 40 recorded days, once a day
+// (apps/dashboard/docs/adr/0177-today-s-object-keeps-every-code-s-volume-baseline.md)
 export const earlierBaseline = Effect.fnUntraced(function* <E, R>(options: {
   readonly day: WibDate
   readonly code: StockCode

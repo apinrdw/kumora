@@ -787,6 +787,8 @@ export const makeCandleBook = Effect.fnUntraced(function* (
   // The figures of `code`'s regular-board trades still inside their merge
   // window, as its candles hold them: what a day's settled sums lack of the
   // candles sent. Undefined with none.
+  // Decision: book figures count the trades still inside their merge window
+  // (packages/relay/docs/adr/0030-book-figures-count-the-trades-still-inside-their-merge-window.md)
   const openFigures = (code: StockCode) =>
     Effect.sync(() => {
       let figures: CandleFigures | undefined
