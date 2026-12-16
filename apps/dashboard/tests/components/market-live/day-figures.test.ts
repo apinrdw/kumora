@@ -89,6 +89,14 @@ test("with no Day state yet every figure is an untinted dash", () => {
   )
 })
 
+test("VWAP needs no Day state: before the code's first, it shows neutral beside dashes", () => {
+  expect(read(undefined, false, 8_990.4)).toEqual([
+    ...["Open", "High", "Low", "Prev"].map((label) => [label, "—", undefined]),
+    ["VWAP", "8,990", "text-neutral"],
+    ...["Val", "Vol", "Freq"].map((label) => [label, "—", undefined]),
+  ])
+})
+
 test("VWAP rounds to the rupiah, Amber at the previous close, and is a dash before the first trade", () => {
   expect(read(day(), false, 9_000.49)[4]).toEqual([
     "VWAP",

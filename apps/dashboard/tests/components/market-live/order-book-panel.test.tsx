@@ -404,6 +404,29 @@ test("the book's RVOL is today's volume over its baseline's, amber from 2x, its 
   }
 })
 
+test("trades before the code's first Day state show VWAP, neutral without a previous close, beside dashes for the Day state's figures", async () => {
+  const stores = makeStores()
+  const host = render(book(9_000), stores)
+  act(() =>
+    stores.bookFigures.replace([
+      {
+        code: BBCA,
+        value: 467_480_000,
+        volume: 520,
+        buyValue: 180_000_000,
+        sellValue: 300_000_000,
+      },
+    ])
+  )
+  await settle()
+  expect(figures(host)).toEqual([
+    ...["Open", "High", "Low", "Prev"].map((label) => [label, "—", undefined]),
+    ["VWAP", "8,990", "text-neutral"],
+    ...["Val", "Vol", "Freq", "Last"].map((label) => [label, "—", undefined]),
+  ])
+  expect(netFlow(host).text).toBe("−120 M")
+})
+
 test("an index's Order book shows VWAP and Net flow as dashes", async () => {
   const IHSG = StockCode.make("IHSG")
   const stores = makeStores()
