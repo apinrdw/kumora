@@ -4,7 +4,7 @@ import { Effect } from "effect"
 import type { ReactNode } from "react"
 
 import { KMeter } from "@/components/k/meter"
-import { bookReading } from "@/lib/book-figures"
+import { readBookFigures } from "@/lib/book-figures"
 import { NONE, compact, directionTone, sign } from "@/lib/format"
 
 import { useBookFigures, type BookFiguresStore } from "./book-figures-store"
@@ -25,9 +25,9 @@ const rvolText = (rvol: number) => Effect.sync(() => `${rvol.toFixed(1)}x`)
 
 /**
  * A bar under its label and value, as the books show their meters: the value
- * right-aligned in `tone`, or a muted dash with no reading.
+ * right-aligned in `tone`, or a muted dash with no figure.
  */
-export function BarReading({
+export function LabelledBar({
   label,
   value,
   tone,
@@ -61,7 +61,7 @@ export function BarReading({
  * from the start and red for the rest. A dash and an empty meter before the
  * code's first aggressor trade, and always for an index. Beside it, RVOL over
  * a meter from 0 to 3x, amber from 2x; a dash without a baseline. `none`
- * shows no reading at all: a watched book on a recorded day, which stays
+ * shows no figure at all: a watched book on a recorded day, which stays
  * live only.
  */
 export function BookMeters({
@@ -77,12 +77,12 @@ export function BookMeters({
 }) {
   const figures = useBookFigures(store, code)
   const { netFlow, buyShare, rvol } = Effect.runSync(
-    bookReading(none ? undefined : figures)
+    readBookFigures(none ? undefined : figures)
   )
   const hot = rvol !== undefined && rvol >= RVOL_WARN
   return (
     <div className={cn("grid grid-cols-2 gap-x-3", className)}>
-      <BarReading
+      <LabelledBar
         label="Net flow"
         value={
           netFlow === undefined
@@ -104,8 +104,8 @@ export function BookMeters({
           shape="split"
           none={buyShare === undefined}
         />
-      </BarReading>
-      <BarReading
+      </LabelledBar>
+      <LabelledBar
         label="RVOL"
         value={rvol === undefined ? undefined : Effect.runSync(rvolText(rvol))}
         tone={hot ? "text-warning" : undefined}
@@ -125,7 +125,7 @@ export function BookMeters({
           none={rvol === undefined}
           warn={hot}
         />
-      </BarReading>
+      </LabelledBar>
     </div>
   )
 }

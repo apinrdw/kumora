@@ -2,14 +2,14 @@ import { StockCode, type BookFigures } from "@workspace/relay"
 import { Effect } from "effect"
 import { describe, expect, it } from "@effect/vitest"
 
-import { bookReading } from "@/lib/book-figures"
+import { readBookFigures } from "@/lib/book-figures"
 import { footprintColumns } from "@/lib/footprint"
 
 import { seededDay } from "../support/seeded-day"
 
 const UNTR = StockCode.make("UNTR")
 
-describe("a book's reading of its figures", () => {
+describe("what a book reads from its figures", () => {
   it.effect(
     "has the footprint chart's VWAP, to the rupiah, at every minute of a day",
     () =>
@@ -35,7 +35,7 @@ describe("a book's reading of its figures", () => {
             day.footprints.slice(0, index + 1),
             Infinity
           )).at(-1)!.vwap!.mean
-          const book = (yield* bookReading(figures)).vwap!
+          const book = (yield* readBookFigures(figures)).vwap!
           if (Math.round(book) !== Math.round(line))
             wrong.push(`minute ${index}: book ${book}, line ${line}`)
         }
@@ -54,10 +54,10 @@ describe("a book's reading of its figures", () => {
           buyValue: 705_500,
           sellValue: 299_000,
         }
-        const reading = yield* bookReading(figures)
-        expect(reading.vwap).toBe(1_002.25)
-        expect(reading.netFlow).toBe(406_500)
-        expect(reading.buyShare).toBeCloseTo(70.2339, 4)
+        const values = yield* readBookFigures(figures)
+        expect(values.vwap).toBe(1_002.25)
+        expect(values.netFlow).toBe(406_500)
+        expect(values.buyShare).toBeCloseTo(70.2339, 4)
       })
   )
 
@@ -66,7 +66,7 @@ describe("a book's reading of its figures", () => {
     () =>
       Effect.gen(function* () {
         expect(
-          yield* bookReading({
+          yield* readBookFigures({
             code: UNTR,
             value: 1_000_000,
             volume: 10,
@@ -79,7 +79,7 @@ describe("a book's reading of its figures", () => {
           buyShare: undefined,
           rvol: undefined,
         })
-        expect(yield* bookReading(undefined)).toEqual({
+        expect(yield* readBookFigures(undefined)).toEqual({
           vwap: undefined,
           netFlow: undefined,
           buyShare: undefined,
@@ -99,12 +99,12 @@ describe("a book's reading of its figures", () => {
           buyValue: 0,
           sellValue: 0,
         }
-        expect((yield* bookReading(figures)).rvol).toBeUndefined()
+        expect((yield* readBookFigures(figures)).rvol).toBeUndefined()
         expect(
-          (yield* bookReading({ ...figures, baselineVolume: 8 })).rvol
+          (yield* readBookFigures({ ...figures, baselineVolume: 8 })).rvol
         ).toBe(3.75)
         expect(
-          (yield* bookReading({ ...figures, baselineVolume: 0 })).rvol
+          (yield* readBookFigures({ ...figures, baselineVolume: 0 })).rvol
         ).toBeUndefined()
       })
   )

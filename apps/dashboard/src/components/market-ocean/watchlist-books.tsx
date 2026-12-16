@@ -16,7 +16,7 @@ import { KIconButton } from "@/components/k/button"
 import { ImbalanceBar } from "@/components/market-live/book-readout"
 import type { BookReadingsStore } from "@/components/market-live/book-readings-store"
 import type { BookFiguresStore } from "@/components/market-live/book-figures-store"
-import { BarReading, BookMeters } from "@/components/market-live/book-meters"
+import { LabelledBar, BookMeters } from "@/components/market-live/book-meters"
 import { DayFigures } from "@/components/market-live/day-figures"
 import {
   useDayState,
@@ -173,7 +173,7 @@ function LastPrice({
 function Imbalance({ imbalance }: { imbalance: number | undefined }) {
   const percent = imbalance === undefined ? undefined : imbalance * 100
   return (
-    <BarReading
+    <LabelledBar
       label="Imbalance"
       value={
         // Decision: a change shows ▲/▼ and no sign; a balance keeps its +/− sign
@@ -189,7 +189,7 @@ function Imbalance({ imbalance }: { imbalance: number | undefined }) {
       }
     >
       <ImbalanceBar imbalance={imbalance} />
-    </BarReading>
+    </LabelledBar>
   )
 }
 

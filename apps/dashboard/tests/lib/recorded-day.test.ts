@@ -8,7 +8,7 @@ import {
 import { DateTime, Effect, Option } from "effect"
 import { describe, expect, it } from "@effect/vitest"
 
-import { bookReading } from "@/lib/book-figures"
+import { readBookFigures } from "@/lib/book-figures"
 import { footprintColumns } from "@/lib/footprint"
 import { baselineVolumeAt } from "@/lib/volume-baseline"
 import {
@@ -204,10 +204,10 @@ describe("the Order book's figures on a recorded day", () => {
         }
         const figures = yield* bookFiguresAt(flow, at("09:01:30"), baseline)
         expect(figures?.baselineVolume).toBe(50)
-        expect((yield* bookReading(figures)).rvol).toBe(40 / 50)
+        expect((yield* readBookFigures(figures)).rvol).toBe(40 / 50)
         const early = yield* bookFiguresAt(flow, at("09:00:30"), baseline)
         expect(early).not.toHaveProperty("baselineVolume")
-        expect((yield* bookReading(early)).rvol).toBeUndefined()
+        expect((yield* readBookFigures(early)).rvol).toBeUndefined()
       })
   )
 
@@ -227,7 +227,7 @@ describe("the Order book's figures on a recorded day", () => {
         const wrong: Array<string> = []
         for (const column of columns) {
           const cursor = DateTime.makeUnsafe(column.minute + 30_000)
-          const book = (yield* bookReading(
+          const book = (yield* readBookFigures(
             yield* bookFiguresAt(answer, cursor)
           )).vwap
           const line = column.vwap?.mean

@@ -3,7 +3,7 @@ import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 import { Fragment } from "react"
 
-import { bookReading } from "@/lib/book-figures"
+import { readBookFigures } from "@/lib/book-figures"
 import { NONE, compact, price } from "@/lib/format"
 
 import { useBookFigures, type BookFiguresStore } from "./book-figures-store"
@@ -17,16 +17,16 @@ interface DayFigure {
   readonly tone: string | undefined
 }
 
-type Reading = Omit<DayFigure, "label">
+type FigureText = Omit<DayFigure, "label">
 
-const NO_READING: Reading = { text: NONE, tone: undefined }
+const NO_FIGURE: FigureText = { text: NONE, tone: undefined }
 
 // A price tinted against the previous close.
 const tinted = Effect.fnUntraced(function* (
   figure: number | undefined,
   state: DayState
-): Effect.fn.Return<Reading> {
-  if (figure === undefined) return NO_READING
+): Effect.fn.Return<FigureText> {
+  if (figure === undefined) return NO_FIGURE
   return {
     text: yield* price(figure),
     tone: yield* priceTone(figure, state.previousClose),
@@ -35,7 +35,7 @@ const tinted = Effect.fnUntraced(function* (
 
 // A day total, compact and untinted.
 const total = (figure: number) =>
-  Effect.map(compact(figure), (text): Reading => ({ text, tone: undefined }))
+  Effect.map(compact(figure), (text): FigureText => ({ text, tone: undefined }))
 
 // One figure of the grid: its label and how it reads a code's Day state and
 // VWAP.
@@ -44,7 +44,7 @@ interface GridFigure {
   readonly read: (
     state: DayState,
     vwap: number | undefined
-  ) => Effect.Effect<Reading>
+  ) => Effect.Effect<FigureText>
 }
 
 // A watched book's grid, two columns at a time: Open/High, Low/Prev,
@@ -58,8 +58,8 @@ export const WATCHED_GRID: ReadonlyArray<GridFigure> = [
     label: "Prev",
     read: (state) =>
       state.previousClose === undefined
-        ? Effect.succeed(NO_READING)
-        : Effect.map(price(state.previousClose), (text): Reading => ({
+        ? Effect.succeed(NO_FIGURE)
+        : Effect.map(price(state.previousClose), (text): FigureText => ({
             text,
             tone: undefined,
           })),
@@ -91,7 +91,7 @@ export const dayFigures = Effect.fnUntraced(function* (
   for (const { label, read } of grid)
     figures.push({
       label,
-      ...(state === undefined ? NO_READING : yield* read(state, vwap)),
+      ...(state === undefined ? NO_FIGURE : yield* read(state, vwap)),
     })
   return figures
 })
@@ -120,7 +120,7 @@ export function DayFigures({
 }) {
   const state = useDayState(dayStates, code)
   const { vwap } = Effect.runSync(
-    bookReading(useBookFigures(bookFigures, code))
+    readBookFigures(useBookFigures(bookFigures, code))
   )
   const figures = Effect.runSync(
     dayFigures(

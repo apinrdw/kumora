@@ -10,7 +10,7 @@ import { Effect } from "effect"
 //   undefined too before the first trade with a side.
 // - rvol: Relative volume, the day's volume over its baseline's up to this
 //   minute; undefined too without a baseline, or one with no lots yet.
-export const bookReading = (figures: BookFigures | undefined) =>
+export const readBookFigures = (figures: BookFigures | undefined) =>
   Effect.sync(() => {
     if (figures === undefined)
       return {
