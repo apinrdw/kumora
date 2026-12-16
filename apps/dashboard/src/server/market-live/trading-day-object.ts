@@ -295,6 +295,8 @@ const askDay = (path: (typeof ObjectPath)["dayValues" | "dayVolumes"]) =>
 // The recorded days the index lists, and each one's lots by minute
 // (volume-baselines.ts). Only a listed day is asked, so no object is made
 // for a day never recorded.
+// Decision: today's volume baselines fold at most 40 recorded days, once a day
+// (packages/relay/docs/adr/0031-today-s-object-keeps-every-code-s-volume-baseline.md)
 const earlierDays = {
   recorded: Effect.map(stripDays, (days) => days.map(({ day }) => day)),
   dayVolumes: askDay(ObjectPath.dayVolumes),

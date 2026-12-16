@@ -77,12 +77,14 @@ export const dayStateAt = Effect.fnUntraced(function* (
 
 /**
  * The selected code's book figures at `cursor`, to the minute, as the live
- * book's equal the sums of the candles a viewer holds (relay ADR 0030): the
+ * book's equal the sums of the candles a viewer holds: the
  * candles up to the cursor's minute summed, so VWAP is the footprint chart's
  * line at the cursor. With `baseline`, its mean lots up to the cursor's
  * minute. None before the code's first candle, and none for an index, which
  * has no regular-board trades.
  */
+// Decision: book figures count the trades still inside their merge window
+// (packages/relay/docs/adr/0030-book-figures-count-the-trades-still-inside-their-merge-window.md)
 export const bookFiguresAt = Effect.fnUntraced(function* (
   answer: RecordedCandles,
   cursor: DateTime.Utc,

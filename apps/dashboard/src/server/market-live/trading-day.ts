@@ -1000,6 +1000,8 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
   })
   // The baselines' stamp when book figures were last compared: another
   // minute, or a read landing, can change them with no candle.
+  // Decision: today's volume baselines fold at most 40 recorded days, once a day
+  // (packages/relay/docs/adr/0031-today-s-object-keeps-every-code-s-volume-baseline.md)
   let comparedStamp = ""
   const bookFiguresPending = Effect.gen(function* () {
     if ((yield* onDemand.watched).size === 0) return false
