@@ -118,9 +118,10 @@ export const dayFigures = Effect.fnUntraced(function* (
 
 /**
  * `code`'s day figures from its Day state and its book figures, live, as
- * label/value pairs: 3 columns, or 2 in a container narrower than 15rem,
- * like a watched book in Market Ocean's watchlist column below about
- * 1520 px. `withLast` adds Last, which a watched book keeps in its header
+ * label/value pairs: 3 columns from 17rem, which a 20rem watched book
+ * gives, 2 from 12rem, else 1, the widths the widest figures need
+ * ("1,888.88 B" for Val). A value's column never narrows past its figure.
+ * `withLast` adds Last, which a watched book keeps in its header
  * instead. `none` shows every figure as a dash: a watched book on a
  * recorded day, which stays live only.
  */
@@ -154,7 +155,7 @@ export function DayFigures({
     <div className={cn("@container/figures", className)}>
       <dl
         aria-label="Day figures"
-        className="grid grid-cols-[repeat(2,auto_minmax(0,1fr))] gap-x-1.5 gap-y-px text-[11px] leading-4 @[15rem]/figures:grid-cols-[repeat(3,auto_minmax(0,1fr))]"
+        className="grid grid-cols-[auto_minmax(max-content,1fr)] gap-x-1.5 gap-y-px text-[11px] leading-4 @[12rem]/figures:grid-cols-[repeat(2,auto_minmax(max-content,1fr))] @[17rem]/figures:grid-cols-[repeat(3,auto_minmax(max-content,1fr))]"
       >
         {figures.map((figure) => (
           <Fragment key={figure.label}>

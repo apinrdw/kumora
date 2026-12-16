@@ -80,52 +80,58 @@ export function BookMeters({
     readBookFigures(none ? undefined : figures)
   )
   const hot = rvol !== undefined && rvol >= RVOL_WARN
+  // Side by side from 16rem, which "Net flow +1,958.95 B" needs beside RVOL;
+  // narrower, one over the other.
   return (
-    <div className={cn("grid grid-cols-2 gap-x-3", className)}>
-      <LabelledBar
-        label="Net flow"
-        value={
-          netFlow === undefined
-            ? undefined
-            : Effect.runSync(netFlowText(netFlow))
-        }
-        tone={
-          netFlow === undefined
-            ? undefined
-            : Effect.runSync(directionTone(netFlow))
-        }
-      >
-        <KMeter
+    <div className={cn("@container/meters", className)}>
+      <div className="grid gap-x-3 gap-y-1.5 @[16rem]/meters:grid-cols-2">
+        <LabelledBar
           label="Net flow"
-          value={Math.round(buyShare ?? 0)}
-          format={(value) =>
-            buyShare === undefined ? "none" : `${value}% buy`
+          value={
+            netFlow === undefined
+              ? undefined
+              : Effect.runSync(netFlowText(netFlow))
           }
-          shape="split"
-          none={buyShare === undefined}
-        />
-      </LabelledBar>
-      <LabelledBar
-        label="RVOL"
-        value={rvol === undefined ? undefined : Effect.runSync(rvolText(rvol))}
-        tone={hot ? "text-warning" : undefined}
-      >
-        <KMeter
+          tone={
+            netFlow === undefined
+              ? undefined
+              : Effect.runSync(directionTone(netFlow))
+          }
+        >
+          <KMeter
+            label="Net flow"
+            value={Math.round(buyShare ?? 0)}
+            format={(value) =>
+              buyShare === undefined ? "none" : `${value}% buy`
+            }
+            shape="split"
+            none={buyShare === undefined}
+          />
+        </LabelledBar>
+        <LabelledBar
           label="RVOL"
           value={
-            rvol === undefined
-              ? 0
-              : Math.round(Math.min(rvol, RVOL_FULL) * 10) / 10
+            rvol === undefined ? undefined : Effect.runSync(rvolText(rvol))
           }
-          max={RVOL_FULL}
-          format={() =>
-            rvol === undefined ? "none" : Effect.runSync(rvolText(rvol))
-          }
-          shape="fill"
-          none={rvol === undefined}
-          warn={hot}
-        />
-      </LabelledBar>
+          tone={hot ? "text-warning" : undefined}
+        >
+          <KMeter
+            label="RVOL"
+            value={
+              rvol === undefined
+                ? 0
+                : Math.round(Math.min(rvol, RVOL_FULL) * 10) / 10
+            }
+            max={RVOL_FULL}
+            format={() =>
+              rvol === undefined ? "none" : Effect.runSync(rvolText(rvol))
+            }
+            shape="fill"
+            none={rvol === undefined}
+            warn={hot}
+          />
+        </LabelledBar>
+      </div>
     </div>
   )
 }
