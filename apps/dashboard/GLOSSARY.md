@@ -198,7 +198,7 @@ The resting buy orders (bid) and sell orders (offer) for one stock code, as pric
 _Avoid_: Depth, market depth
 
 **Watched book**:
-A watchlist code's best five order book price levels a side, each with its lots and frequency, and the code's previous close: what Market Ocean's watchlist shows of each code. Live only; a recorded day has none.
+A watchlist code's best five order book price levels a side, each with its lots and frequency, and the code's Day state, VWAP, Net flow and Relative volume: what Market Ocean's watchlist shows of each code. Live only; a recorded day has none.
 _Avoid_: Mini book, book card, depth
 
 **Book reading**:
@@ -285,9 +285,21 @@ _Avoid_: Alert (that is one delivery), trigger, watch
 One market event or heavy side change an alert rule matched, told to the user while Market Ocean is open live, once per browser from the page that holds its alert lock (`use-alert-owner.ts`): a toast on the visible page, a browser notification from a background tab. The same code and kind alert at most once in two minutes, and the browser at most six a minute, across its tabs and reloads.
 _Avoid_: Notification (that is one way an alert arrives), signal
 
-**Net flow**:
+**Broker net flow**:
 Net broker buying minus selling for an instrument over a period, in rupiah, from end-of-day data. Absent when the feed has no coverage.
-_Avoid_: Broker flow (for the figure), flow
+_Avoid_: Net flow (that is the live aggressor figure), flow
+
+**Net flow**:
+A stock code's buy-aggressor value minus sell-aggressor value over the trading day so far, in rupiah. A trade with no aggressor side, such as an auction match, counts toward neither.
+_Avoid_: Broker net flow (that is end-of-day broker buying and selling), delta (that is in lots), Buy/Sell delta % (that is a ratio over a window)
+
+**VWAP**:
+A stock code's regular-board value over its regular-board volume for the trading day so far: the day's average traded price, the one the footprint chart draws.
+_Avoid_: Avg, average price
+
+**Relative volume**:
+A stock code's regular-board volume over the trading day so far, over its average regular-board volume up to the same minute across the last 20 recorded days it traded on before, looking back past days it didn't trade or the terminal didn't keep. With fewer than 5 such days it has none. Shortened to RVOL.
+_Avoid_: Volume ratio, unusual volume
 
 **Market Ocean**:
 The page that puts the map, the Sonar's scanner and the charts, tape and book on one screen, every part of it showing the one selected stock code that a click in any of them picks. It plays recorded days, but its map and scanner show only today. In Dec 2026 it replaced Market Live Waves (`/market-live`), Market Ocean Bubbles (`/market-bubbles`) and the Order Book Sonar (`/order-book-radar`), each its own page until then; their paths redirect to it. It owns the alerts, sweep alert sounds included, while it is open.
@@ -680,7 +692,7 @@ _Avoid_: Move (that is how a hot day turns cold), exit, entry
 
 **Tide**:
 A stock's net holder change in one period, in rupiah: the shares its holders gained or shed, valued at the stock's close on the period's trading day (a month's report date), with no earlier close standing in. Up and Down count their change. A crossing (a New or Off-list holder) counts only what surely crossed the report's threshold: a New holder's stake above it, an Off-list holder's last stake above it, since the report shows nothing under it; so a holder handing its stake to others nets out instead of showing as an inflow. A Transfer leaves it unchanged. A stock has no tide when it has no close that day, or when its only moves are Transfers. The market's tide for a period sums its stocks' in and out.
-_Avoid_: Net flow (that is broker buying and selling), holder flow, net change
+_Avoid_: Broker net flow (that is broker buying and selling), net flow, holder flow, net change
 
 **Day's holder moves**:
 Every above-5% holder's holder move on one trading day, across all stocks, each against its stock's trading day before. A New or Off list move is the holder going above 5% or leaving the list. Each is valued as its change in shares at its stock's close that day, and they are listed by the size of that value, largest first, a gain and a loss alike. Investor Harbor lists them on its start page, before a focus is picked. The ≥1% holders' moves are not among them: their report is monthly.
