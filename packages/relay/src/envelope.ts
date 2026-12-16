@@ -570,6 +570,11 @@ const Delta = Schema.TaggedStruct("Delta", {
   // figures differ from those the viewers were last sent, whatever each
   // viewer watches. Absent when none does.
   bookFigures: Schema.optionalKey(Schema.Array(BookFigures)),
+  // The codes some viewer selected or watches whose book figures the viewers
+  // may hold but that have none now: a merge moved the code's last
+  // regular-board trade to another board. The page drops its copy. Absent
+  // when none has.
+  droppedBookFigures: Schema.optionalKey(Schema.Array(StockCode)),
   // The readings of every code whose served book changed since the last
   // delta, whatever each viewer selected, taken only in Sessions 1 and 2.
   // Absent when none changed.

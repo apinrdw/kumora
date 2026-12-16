@@ -279,6 +279,22 @@ test("the book's VWAP and Net flow follow its code's book figures from the viewe
   await settle()
   expect(figures(host)[4]).toEqual(["VWAP", "9,009", "text-up"])
   expect(netFlow(host).text).toBe("+880 M")
+  // A merge moved BBCA's last regular-board trade to another board.
+  act(() =>
+    dayStates.apply({
+      _tag: "Delta",
+      at: DateTime.makeUnsafe(500),
+      tape: [],
+      candles: [],
+      droppedBookFigures: [BBCA],
+    })
+  )
+  await settle()
+  expect(figures(host)[4]).toEqual(["VWAP", "—", undefined])
+  expect(netFlow(host)).toEqual({
+    text: "—",
+    meter: { slot: "meter", range: ["0", "100"], now: "0", text: "none" },
+  })
 })
 
 // The book's RVOL figure, its colour, and its meter.

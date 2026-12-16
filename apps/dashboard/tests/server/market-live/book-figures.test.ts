@@ -36,6 +36,8 @@ const held = Effect.fnUntraced(function* (socket: Page) {
     const message = yield* decodeViewerDown(text)
     if (message._tag === "Snapshot") figures = new Map()
     for (const each of message.bookFigures ?? []) figures.set(each.code, each)
+    if (message._tag === "Delta")
+      for (const code of message.droppedBookFigures ?? []) figures.delete(code)
     for (const candle of message.candles)
       candles.set(
         `${candle.code} ${DateTime.toEpochMillis(candle.minute)}`,
@@ -265,6 +267,57 @@ describe("the books' figures", () => {
           want,
           "a restarted object reads them from the stored candles"
         )
+      })
+  )
+
+  it.effect.each(["NG", "TN"] as const)(
+    "a page drops them when a merge moves the code's last regular-board trade to %s",
+    (board) =>
+      Effect.gen(function* () {
+        yield* at("09:00:00.000")
+        const day = yield* tradingDay()
+        // A selects UNTR; B watches it beside BBCA.
+        const a = yield* day.viewer("UNTR")
+        const b = yield* day.viewer("BBCA", undefined, ["UNTR"])
+        // Ajaib's copy comes first, on the regular board.
+        yield* day.ajaibTrades([
+          ajaibTrade({
+            number: 1,
+            time: "09:00:00",
+            price: 1000,
+            lots: 2,
+            side: "buy",
+          }),
+        ])
+        yield* TestClock.adjust("300 millis")
+        for (const page of [a, b])
+          assert.isTrue(
+            (yield* held(page)).figures.has(UNTR),
+            "the regular-board trade gives figures"
+          )
+        // Stockbit's copy, inside the merge window, puts it on another board.
+        yield* at("09:00:02.000")
+        yield* day.trades([
+          stockbitTrade({
+            number: 1,
+            time: "09:00:00",
+            price: 1000,
+            lots: 2,
+            side: "buy",
+            board,
+          }),
+        ])
+        yield* TestClock.adjust("300 millis")
+        const fresh = yield* day.viewer("UNTR")
+        for (const [name, page] of [
+          ["A", a],
+          ["B", b],
+          ["a fresh page", fresh],
+        ] as const)
+          assert.isFalse(
+            (yield* held(page)).figures.has(UNTR),
+            `${name} holds no figures`
+          )
       })
   )
 
