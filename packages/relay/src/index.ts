@@ -172,6 +172,7 @@ export type {
   OrderSize,
 } from "./book-readings.ts"
 export type { ScannerFigures } from "./scanner-figures.ts"
+export type { BookFigures } from "./book-figures.ts"
 export {
   BOOK_EVENT_WINDOW_MS,
   BookEvent,

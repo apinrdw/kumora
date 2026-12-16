@@ -38,6 +38,7 @@ import {
   type StandoutSweep,
   type TradeNumber,
   type WatchedBook,
+  type BookFigures,
   type WibDate,
   BUBBLE_MINUTES,
   WATCHED_BOOK_DEPTH,
@@ -958,6 +959,62 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
     return changed
   })
 
+  // A code's book figures: its settled day sums with its trades still inside
+  // their merge window, so they equal the sums of the candles sent. None for
+  // an index or a code with no regular-board trade.
+  // Decision: book figures count the trades still inside their merge window
+  // (packages/relay/docs/adr/0030-book-figures-count-the-trades-still-inside-their-merge-window.md)
+  const bookFiguresOf = Effect.fnUntraced(function* (code: StockCode) {
+    const settled = yield* bubbles.daySums(code)
+    const open = yield* candles.openFigures(code)
+    if (settled === undefined && open === undefined) return undefined
+    const sum = (field: "value" | "volume" | "buyValue" | "sellValue") =>
+      (settled?.[field] ?? 0) + (open?.[field] ?? 0)
+    return {
+      code,
+      value: sum("value"),
+      volume: sum("volume"),
+      buyValue: sum("buyValue"),
+      sellValue: sum("sellValue"),
+    } satisfies BookFigures
+  })
+  // Each watched code's book figures every ready viewer holds, as JSON, kept
+  // as `sentWatched` is: a code no viewer watches is dropped, and so is one a
+  // snapshot hands other figures, so the next delta sends it to all.
+  const sentBookFigures = new Map<StockCode, string>()
+  // The book figures that differ from those sent, of codes some viewer
+  // selected or watches. They change only with a candle: a settle moves a
+  // trade from the open part to the settled one.
+  const changedBookFigures = Effect.gen(function* () {
+    const watching = yield* onDemand.watched
+    for (const code of sentBookFigures.keys())
+      if (!watching.has(code)) sentBookFigures.delete(code)
+    const changed: Array<BookFigures> = []
+    for (const code of watching) {
+      const figures = yield* bookFiguresOf(code)
+      if (figures === undefined) continue
+      const key = JSON.stringify(figures)
+      if (sentBookFigures.get(code) === key) continue
+      sentBookFigures.set(code, key)
+      changed.push(figures)
+    }
+    return changed
+  })
+  // The book figures a Select's codes have, for its snapshot.
+  const bookFiguresFor = Effect.fnUntraced(function* (
+    codes: ReadonlyArray<StockCode>
+  ) {
+    const handed: Array<BookFigures> = []
+    for (const code of codes) {
+      const figures = yield* bookFiguresOf(code)
+      if (figures === undefined) continue
+      if (sentBookFigures.get(code) !== JSON.stringify(figures))
+        sentBookFigures.delete(code)
+      handed.push(figures)
+    }
+    return handed
+  })
+
   // A code's scanner figures, for a snapshot and a delta.
   const figuresOf = Effect.fnUntraced(function* (code: StockCode) {
     const prices = yield* dayStates.pricesOf(code, yield* stockbitLive)
@@ -1058,6 +1115,7 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
       standoutSweeps: changed.standoutSweeps,
       orderBooks,
       watchedBooks: yield* changedWatched(changedBooks),
+      bookFigures: yield* changedBookFigures,
       bookReadings,
       scannerFigures: yield* changedFigures,
       bookEvents: yield* bookEvents.takeDelta,
@@ -1889,6 +1947,7 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
           orderFlowEvents: newestOrderFlow,
           selectedOrderFlowEvents: selectedOrderFlow,
           watchedBooks: yield* watchedBooksOf(watchlist, live),
+          bookFigures: yield* bookFiguresFor(watching),
         })),
         ...(bookReadings.length === 0 ? {} : { bookReadings, scannerFigures }),
       })

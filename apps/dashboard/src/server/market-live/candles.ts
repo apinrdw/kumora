@@ -784,6 +784,18 @@ export const makeCandleBook = Effect.fnUntraced(function* (
 
   const hasChanges = Effect.sync(() => changed.size > 0)
 
+  // The figures of `code`'s regular-board trades still inside their merge
+  // window, as its candles hold them: what a day's settled sums lack of the
+  // candles sent. Undefined with none.
+  const openFigures = (code: StockCode) =>
+    Effect.sync(() => {
+      let figures: CandleFigures | undefined
+      for (const slot of series.get(code)?.values() ?? [])
+        for (const open of slot.open.values())
+          figures = add(figures, printOf(open))
+      return figures
+    })
+
   // A trade still inside its merge window, as the book holds it: a second
   // feed's copy merges into it even once the tape evicted it.
   const openTrade = Effect.fnUntraced(function* (tradeNumber: TradeNumber) {
@@ -905,6 +917,7 @@ export const makeCandleBook = Effect.fnUntraced(function* (
     foldAfter,
     takeChanged,
     hasChanges,
+    openFigures,
     openTrade,
     settledBefore,
     holds,

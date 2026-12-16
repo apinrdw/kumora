@@ -172,10 +172,15 @@ export const makeBubbleBook = Effect.sync(() => {
       )
     })
 
+  // A code's day sums over its settled regular-board trades: undefined
+  // before its first.
+  const daySums = (code: StockCode) =>
+    Effect.sync((): DaySums | undefined => codes.get(code)?.day)
+
   // A code's regular-board value today in rupiah: 0 before its first
   // settled trade.
   const dayValue = (code: StockCode) =>
-    Effect.sync(() => codes.get(code)?.day.value ?? 0)
+    Effect.map(daySums(code), (sums) => sums?.value ?? 0)
 
-  return { settled, build, dayValue, restore }
+  return { settled, build, daySums, dayValue, restore }
 })
