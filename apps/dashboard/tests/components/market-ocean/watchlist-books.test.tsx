@@ -66,7 +66,8 @@ const render = (
     onRemove?: (code: StockCode) => void
     onTogglePin?: (code: StockCode) => void
   } = {},
-  pinned: ReadonlyArray<StockCode> = []
+  pinned: ReadonlyArray<StockCode> = [],
+  recorded = false
 ) => {
   const stores = {
     dayStates: clientRuntime.runSync(makeDayStateStore()),
@@ -87,6 +88,7 @@ const render = (
           ],
         }}
         {...stores}
+        recorded={recorded}
         onAdd={() => {}}
         onRemove={handlers.onRemove ?? (() => {})}
         onTogglePin={handlers.onTogglePin ?? (() => {})}
@@ -163,6 +165,44 @@ test("a watched book's imbalance bar is a meter from −100 to 100 at its code's
     now: "67",
     text: "+67%",
   })
+})
+
+// A watched book's bars in reading order, each named with the text of the
+// label and value over it.
+const bars = (host: HTMLElement, code: string) =>
+  [...shown(host, code).querySelectorAll<HTMLElement>('[role="meter"]')].map(
+    (meter) => [
+      meter.getAttribute("aria-label"),
+      meter.parentElement?.parentElement?.textContent,
+    ]
+  )
+
+test("a watched book's three bars each sit under their own label and value: Net flow, RVOL, then Imbalance", () => {
+  const { host, stores } = render([BBCA])
+  expect(bars(host, "BBCA")).toEqual([
+    ["Net flow", "Net flow—"],
+    ["RVOL", "RVOL—"],
+    ["Imbalance", "Imbalance—"],
+  ])
+  act(() =>
+    stores.readings.apply({
+      ...delta([]),
+      bookReadings: [
+        {
+          code: BBCA,
+          at: DateTime.makeUnsafe(0),
+          imbalance: -0.42,
+          bid: { lots: 100, lotsPerOrder: 10 },
+          offer: { lots: 245, lotsPerOrder: 10 },
+        },
+      ],
+    })
+  )
+  const imbalance = shown(host, "BBCA").querySelector<HTMLElement>(
+    '[aria-label="Imbalance value"]'
+  )
+  expect(imbalance?.textContent).toBe("−42%")
+  expect(imbalance?.className).toContain("text-down")
 })
 
 const order = (host: HTMLElement) =>
@@ -435,6 +475,31 @@ test("a watched book's RVOL follows its book figures: a dash without a baseline,
     amber: true,
     meter: { slot: "meter", range: ["0", "3"], now: "3", text: "4.0x" },
   })
+})
+
+test("on a recorded day a watched book stays live only: the replayed day shows in its header alone, its day figures and meters dashes", async () => {
+  const { host, stores } = render([BBCA], {}, [], true)
+  // The replay's rows at the cursor, BBCA's book figures with them as when
+  // it is also the selected code.
+  act(() =>
+    stores.dayStates.replace(
+      [BBCA_DAY],
+      [{ ...BBCA_FIGURES, baselineVolume: 250_000 }]
+    )
+  )
+  await settle()
+  expect(
+    shown(host, "BBCA").querySelector('[aria-label="Last price"]')?.textContent
+  ).toBe("9,050")
+  expect(figures(host, "BBCA")).toEqual(
+    ["Open", "High", "Low", "Prev", "VWAP", "Val", "Vol", "Freq"].map(
+      (label) => [label, "—"]
+    )
+  )
+  expect(netFlow(host, "BBCA")?.text).toBe("—")
+  expect(meterIn(shown(host, "BBCA"), "Net flow")?.text).toBe("none")
+  expect(rvol(host, "BBCA")).toMatchObject({ text: "—", amber: false })
+  expect(rvol(host, "BBCA").meter?.text).toBe("none")
 })
 
 test("an agent finds every control on a watched book by name, the day figures adding none it can't name", async () => {

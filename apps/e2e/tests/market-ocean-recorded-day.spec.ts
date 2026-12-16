@@ -154,6 +154,16 @@ test("the day strip opens a recorded day at its close, it replays, and Today · 
     .locator(`[data-code="${code}"]`)
     .getByLabel("Last price")
   await expect(last).toHaveText("505")
+  // The watched book stays live only: the replayed day shows in its header,
+  // not in its day figures or meters.
+  const card = page
+    .getByRole("region", { name: "Watchlist" })
+    .locator(`[data-code="${code}"]`)
+  await expect(card.getByLabel("Day figures").locator("dd")).toHaveText(
+    Array.from({ length: 8 }, () => "—")
+  )
+  await expect(card.getByLabel("Net flow value")).toHaveText("—")
+  await expect(card.getByLabel("RVOL value")).toHaveText("—")
   await expect(
     tape.locator(`tr[data-trade-number="${base + 2}"]`)
   ).toBeVisible()

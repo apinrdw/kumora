@@ -261,6 +261,7 @@ export function MarketOceanDay({
               pinned={pins.pinned}
               onTogglePin={pins.toggle}
               list={view.codes}
+              recorded={day !== undefined}
               dayStates={view.stores.dayStates}
               readings={view.stores.readings}
               books={view.stores.watchedBooks}

@@ -103,23 +103,30 @@ export const dayFigures = Effect.fnUntraced(function* (
  * `code`'s day figures from its Day state and book figures, live, as
  * label/value pairs: 3 columns, or 2 in a container narrower than 15rem,
  * like Market Ocean's 217 px book column. `withLast` adds Last, which a
- * watched book keeps in its header instead.
+ * watched book keeps in its header instead. `none` shows every figure as a
+ * dash: a watched book on a recorded day, which stays live only.
  */
 export function DayFigures({
   store,
   code,
   withLast = false,
+  none = false,
   className,
 }: {
   store: DayStateStore
   code: StockCode
   withLast?: boolean
+  none?: boolean
   className?: string | undefined
 }) {
   const state = useDayState(store, code)
   const { vwap } = Effect.runSync(bookReading(useBookFigures(store, code)))
   const figures = Effect.runSync(
-    dayFigures(state, vwap, withLast ? ORDER_BOOK_GRID : WATCHED_GRID)
+    dayFigures(
+      none ? undefined : state,
+      vwap,
+      withLast ? ORDER_BOOK_GRID : WATCHED_GRID
+    )
   )
   return (
     <div className={cn("@container/figures", className)}>
