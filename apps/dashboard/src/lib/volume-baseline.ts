@@ -1,0 +1,87 @@
+// A code's volume baseline (spec apinrdw/kumora#974, "Figures"): its mean
+// regular-board volume up to each minute of the day over the newest 20
+// recorded days it traded on, the denominator of its Relative volume. Today's
+// trading-day object folds every code's from the days before it
+// (server/market-live/volume-baselines.ts); a recorded day's replay can fold
+// one code's the same way.
+import {
+  MINUTE_MS,
+  WIB_UTC_OFFSET_HOURS,
+  type StockCode,
+} from "@workspace/relay"
+import { Effect } from "effect"
+
+// One day's regular-board lots of a code by WIB minute of the day, ascending,
+// only the minutes it traded in.
+export type MinuteVolumes = ReadonlyArray<readonly [number, number]>
+
+// The days a baseline averages, and the lots they traded up to each minute,
+// summed over them: a running total, ascending by minute.
+export interface VolumeBaseline {
+  readonly days: number
+  readonly curve: MinuteVolumes
+}
+
+const BASELINE_DAYS = 20
+const FEWEST_DAYS = 5
+
+const DAY_MS = 86_400_000
+const WIB_OFFSET_MS = WIB_UTC_OFFSET_HOURS * 3_600_000
+
+// The minute of the WIB day an instant falls in, from 0 at midnight.
+export const wibMinuteOf = (epochMs: number) =>
+  Effect.sync(() =>
+    Math.floor(
+      ((((epochMs + WIB_OFFSET_MS) % DAY_MS) + DAY_MS) % DAY_MS) / MINUTE_MS
+    )
+  )
+
+// Folds recorded days, newest first: each code counts a day it traded on
+// until it holds 20. `baselines` keeps the codes with at least 5.
+export const makeBaselineFold = Effect.sync(() => {
+  const held = new Map<StockCode, { days: number; lots: Map<number, number> }>()
+  const add = (day: Iterable<readonly [StockCode, MinuteVolumes]>) =>
+    Effect.sync(() => {
+      for (const [code, minutes] of day) {
+        if (!minutes.some(([, lots]) => lots > 0)) continue
+        let sums = held.get(code)
+        if (sums === undefined) {
+          sums = { days: 0, lots: new Map() }
+          held.set(code, sums)
+        }
+        if (sums.days === BASELINE_DAYS) continue
+        sums.days++
+        for (const [minute, lots] of minutes)
+          sums.lots.set(minute, (sums.lots.get(minute) ?? 0) + lots)
+      }
+    })
+  const baselines = Effect.sync(() => {
+    const kept = new Map<StockCode, VolumeBaseline>()
+    for (const [code, { days, lots }] of held) {
+      if (days < FEWEST_DAYS) continue
+      let total = 0
+      const curve = [...lots]
+        .sort(([a], [b]) => a - b)
+        .map(([minute, each]) => [minute, (total += each)] as const)
+      kept.set(code, { days, curve })
+    }
+    return kept
+  })
+  return { add, baselines }
+})
+
+// The baseline's mean lots up to `minute`; none before any of its days
+// traded by then.
+export const baselineVolumeAt = (baseline: VolumeBaseline, minute: number) =>
+  Effect.sync(() => {
+    const { curve } = baseline
+    let low = 0
+    let high = curve.length
+    while (low < high) {
+      const middle = (low + high) >>> 1
+      if (curve[middle]![0] <= minute) low = middle + 1
+      else high = middle
+    }
+    const total = low === 0 ? 0 : curve[low - 1]![1]
+    return total > 0 ? total / baseline.days : undefined
+  })
