@@ -1,6 +1,7 @@
 import type { DayState, StockCode } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
+import { Fragment } from "react"
 
 import { compact, price } from "@/lib/format"
 
@@ -78,7 +79,7 @@ export function DayFigures({
         className="grid grid-cols-[repeat(2,auto_minmax(0,1fr))] gap-x-1.5 gap-y-px text-[11px] leading-4 @[15rem]/figures:grid-cols-[repeat(3,auto_minmax(0,1fr))]"
       >
         {Effect.runSync(dayFigures(state, withLast)).map((figure) => (
-          <div key={figure.label} className="contents">
+          <Fragment key={figure.label}>
             <dt className="text-muted-foreground">{figure.label}</dt>
             <dd
               className={cn(
@@ -88,7 +89,7 @@ export function DayFigures({
             >
               {figure.text}
             </dd>
-          </div>
+          </Fragment>
         ))}
       </dl>
     </div>
