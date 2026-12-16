@@ -36,13 +36,18 @@ const mocks = vi.hoisted(() => ({
   candles: new Map<string, RecordedCandles>(),
   candlesAsked: [] as Array<string>,
   strip: [] as Array<RecordedDay>,
+  stripAsked: 0,
 }))
 
 // The recorded day's GETs, answered here.
 vi.mock("@workspace/client", async (importOriginal) => ({
   ...(await importOriginal<typeof Client>()),
   fetchRecordedGaps: () => Effect.succeed([]),
-  fetchDayStrip: () => Effect.succeed(mocks.strip),
+  fetchDayStrip: () =>
+    Effect.sync(() => {
+      mocks.stripAsked += 1
+      return mocks.strip
+    }),
   fetchRecordedCandles: (day: WibDate, code: StockCode) =>
     Effect.sync(() => {
       mocks.candlesAsked.push(`${day} ${code}`)
@@ -59,6 +64,7 @@ beforeEach(() => {
   mocks.candles.clear()
   mocks.candlesAsked.length = 0
   mocks.strip.length = 0
+  mocks.stripAsked = 0
   mocks.bookChunk.mockImplementation(() => Effect.succeed(Option.none()))
 })
 
@@ -92,14 +98,15 @@ const mount = async (
     dayStates: clientRuntime.runSync(makeDayStateStore()),
     bookFigures: clientRuntime.runSync(makeBookFiguresStore()),
   },
-  watchlist: ReadonlyArray<StockCode> = []
+  watchlist: ReadonlyArray<StockCode> = [],
+  selected = BBCA
 ) => {
-  const candles = Effect.runSync(makeCandleStore(BBCA))
+  const candles = Effect.runSync(makeCandleStore(selected))
   function Harness() {
     useRecordedDay({
       day: DAY,
       cursor,
-      selected: BBCA,
+      selected,
       watchlist,
       candles,
       book,
@@ -320,5 +327,36 @@ test("a code the day didn't record shows no figures, not the ones held before", 
   const unmount = await mount(cursor, book, stores)
   await vi.waitFor(() => expect(mocks.candlesAsked).toContain(`${DAY} ${BBCA}`))
   await vi.waitFor(() => expect(figuresOf(stores, BBCA)).toBeUndefined())
+  unmount()
+})
+
+test("an index asks for no earlier day, as it has no book figures to compare", async () => {
+  const IHSG = StockCode.make("IHSG")
+  for (const day of [...EARLIER, DAY])
+    mocks.candles.set(`${day} ${IHSG}`, {
+      code: IHSG,
+      candles: [{ ...candleAt(day, "09:00"), code: IHSG }],
+    })
+  mocks.strip.push(
+    ...[...EARLIER, DAY]
+      .reverse()
+      .map((day) => ({ day, trades: 1, gap: false }))
+  )
+  const cursor = Effect.runSync(
+    Effect.flatMap(replayDay(DAY, []), makeReplayCursor)
+  )
+  const book = Effect.runSync(makeOrderBookStore(IHSG))
+  const stores = watchedStores()
+  const unmount = await mount(cursor, book, stores, [], IHSG)
+  await vi.waitFor(() =>
+    expect(stores.dayStates.getSnapshot().get(IHSG)).toBeDefined()
+  )
+  // Every load the day started has run its course.
+  await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+  expect(mocks.stripAsked).toBe(0)
+  expect(mocks.candlesAsked.filter((asked) => !asked.startsWith(DAY))).toEqual(
+    []
+  )
+  expect(figuresOf(stores, IHSG)).toBeUndefined()
   unmount()
 })
