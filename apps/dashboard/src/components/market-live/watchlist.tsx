@@ -7,6 +7,7 @@ import { memo, type ReactNode } from "react"
 import { KIconButton } from "@/components/k/button"
 import { KStatusPill } from "@/components/k/status-pill"
 import { Delta } from "@/components/k/delta"
+import { FEED_LABEL } from "@/lib/feed-label"
 import { CHANGE_TONE, compact, direction, plain, price } from "@/lib/format"
 
 import {
@@ -185,9 +186,9 @@ export function WatchlistFrame({
         {fallback && (
           <span
             className="text-warning ring-warning/40 rounded-xs px-1 text-[11px] ring-1"
-            title="Stockbit's live prices are lost: figures from Ajaib and the merged tape."
+            title={`${FEED_LABEL.Stockbit}'s live prices are lost: figures from ${FEED_LABEL.Ajaib} and the merged tape.`}
           >
-            Ajaib
+            {FEED_LABEL.Ajaib}
           </span>
         )}
         <StockCodePicker

@@ -79,3 +79,13 @@ test("with no previous close known, every price is neutral", () => {
     ["9,050", "text-neutral"],
   ])
 })
+
+test("the book names its feed: S for Stockbit's, A (fallback) for Ajaib's", () => {
+  const feedLabel = (host: HTMLElement) =>
+    host.querySelector("header i")?.parentElement?.textContent
+  expect(feedLabel(render(book(9_000)))).toBe("S")
+  act(() => root?.unmount())
+  const fallback = render({ ...book(9_000), provenance: "Ajaib" })
+  expect(feedLabel(fallback)).toBe("A (fallback)")
+  expect(fallback.textContent).not.toMatch(/Stockbit|Ajaib/)
+})

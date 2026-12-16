@@ -189,6 +189,52 @@ test("a Day state without a change, an index's whose frames carry no previous cl
   act(() => root.unmount())
 })
 
+test("figures from Ajaib's fallback tag the header A, with a tooltip naming S and A", async () => {
+  const store = clientRuntime.runSync(makeDayStateStore())
+  const container = document.body.appendChild(document.createElement("div"))
+  const root = createRoot(container)
+  act(() =>
+    root.render(
+      <Watchlist
+        codes={[BBCA]}
+        list={{ _tag: "Loading" }}
+        store={store}
+        onAdd={() => {}}
+        onRemove={() => {}}
+        onSelect={() => {}}
+      />
+    )
+  )
+  act(() =>
+    store.replace([
+      {
+        code: BBCA,
+        last: 9_000,
+        open: 8_975,
+        high: 9_025,
+        low: 8_950,
+        volume: 1_000,
+        value: 9_000_000,
+        frequency: 10,
+        asOf: DateTime.makeUnsafe("2026-11-09T14:19:27+07:00"),
+        provenance: "Ajaib",
+      },
+    ])
+  )
+  // The store draws its updates at the next animation frame.
+  await act(() => new Promise<void>((resolve) => setTimeout(resolve, 50)))
+  const header = container.querySelector(
+    'section[aria-label="Watchlist"] header'
+  )!
+  const tag = header.querySelector("[title]")!
+  expect(tag.textContent).toBe("A")
+  expect(tag.getAttribute("title")).toBe(
+    "S's live prices are lost: figures from A and the merged tape."
+  )
+  expect(header.innerHTML).not.toMatch(/Stockbit|Ajaib/)
+  act(() => root.unmount())
+})
+
 test("both feeds delayed leave the watchlist live; both silent dim it", () => {
   const store = clientRuntime.runSync(makeDayStateStore())
   const container = document.body.appendChild(document.createElement("div"))

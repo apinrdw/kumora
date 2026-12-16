@@ -3,6 +3,7 @@ import { cn } from "@workspace/ui/lib/utils"
 import { Effect, DateTime } from "effect"
 import { useSyncExternalStore } from "react"
 
+import { FEED_LABEL } from "@/lib/feed-label"
 import { compact, plain, tapeTime } from "@/lib/format"
 
 import { LadderMarks, LadderMarksLegend } from "./book-events"
@@ -14,7 +15,10 @@ import { priceTone } from "./price-tone"
 // apinrdw/kumora#138, "Order book").
 const LADDER_LEVELS = 10
 
-const PROVENANCE = { Stockbit: "Stockbit", Ajaib: "Ajaib (fallback)" } as const
+const PROVENANCE = {
+  Stockbit: FEED_LABEL.Stockbit,
+  Ajaib: `${FEED_LABEL.Ajaib} (fallback)`,
+} as const
 
 // A lot figure with its bar behind it, scaled to the largest level shown:
 // bids grow from the right edge, offers from the left.

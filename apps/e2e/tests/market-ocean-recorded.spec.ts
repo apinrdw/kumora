@@ -78,7 +78,7 @@ test("trades and order books the relay sent are read back from the store after t
   await expect(
     page
       .getByRole("region", { name: "Order book" })
-      .getByText("Stockbit", { exact: true })
+      .getByText("S", { exact: true })
   ).toBeVisible()
   const arrivedBy = marketNow()
   // The relay closing flushes at once every book chunk whose market-clock

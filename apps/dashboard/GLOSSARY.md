@@ -362,6 +362,9 @@ _Avoid_: Backfill (that is the relay's REST fetch of missed trades)
 **Feed**:
 A source the terminal draws figures from, such as a price feed or a broker end-of-day feed.
 
+**Feed label**:
+The letter the page shows for a broker feed in place of its broker site's name, set in `src/lib/feed-label.ts`. The wire, each recorded day and the Relay extension keep the site's name.
+
 **Relay**:
 The browser extension's path that captures a broker site's live data from the owner's signed-in session and forwards it to the terminal, which keeps each trading day and serves it to viewers. Each broker site it relays from is its own feed.
 
