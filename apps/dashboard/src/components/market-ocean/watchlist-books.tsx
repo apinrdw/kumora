@@ -15,6 +15,7 @@ import { Delta } from "@/components/k/delta"
 import { KIconButton } from "@/components/k/button"
 import { ImbalanceBar } from "@/components/market-live/book-readout"
 import type { BookReadingsStore } from "@/components/market-live/book-readings-store"
+import { DayFigures } from "@/components/market-live/day-figures"
 import {
   useDayState,
   type DayStateStore,
@@ -230,6 +231,7 @@ const WatchedBookView = memo(function WatchedBookView({
           onClick={() => onRemove(code)}
         />
       </header>
+      <DayFigures store={dayStates} code={code} />
       <div className="grid grid-cols-[1fr] items-center">
         <ImbalanceBar imbalance={imbalance} />
       </div>
