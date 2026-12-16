@@ -121,8 +121,9 @@ const ASK_AT_ONCE = 4
  * One code's volume baseline on recorded day `day`, as today's object folds
  * every code's: of the `recorded` days before it, the newest 40,
  * newest first, each day's candles asked for through `candles`; none is a
- * day the terminal didn't keep. Asking stops once the code holds 20 days it
- * traded on, as later ones would not count. None with fewer than 5.
+ * day the terminal didn't keep. It never asks more days at once than it
+ * still needs traded ones, and stops once the code holds 20, as later days
+ * would not count. None with fewer than 5.
  */
 // Decision: today's volume baselines fold at most 40 recorded days, once a day
 // (packages/relay/docs/adr/0031-today-s-object-keeps-every-code-s-volume-baseline.md)
@@ -137,16 +138,17 @@ export const earlierBaseline = Effect.fnUntraced(function* <E, R>(options: {
   const days = yield* earlierDays(options.recorded, options.day)
   const fold = yield* makeBaselineFold
   let traded = 0
-  for (
-    let from = 0;
-    from < days.length && traded < BASELINE_DAYS;
-    from += ASK_AT_ONCE
-  ) {
-    const answers = yield* Effect.forEach(
-      days.slice(from, from + ASK_AT_ONCE),
-      options.candles,
-      { concurrency: ASK_AT_ONCE }
+  let from = 0
+  while (from < days.length && traded < BASELINE_DAYS) {
+    // No more days than it still needs, so a failure past them never counts.
+    const batch = days.slice(
+      from,
+      from + Math.min(ASK_AT_ONCE, BASELINE_DAYS - traded)
     )
+    from += batch.length
+    const answers = yield* Effect.forEach(batch, options.candles, {
+      concurrency: ASK_AT_ONCE,
+    })
     for (const answer of answers) {
       if (Option.isNone(answer)) continue
       const minutes = yield* Effect.forEach(answer.value.candles, (candle) =>
