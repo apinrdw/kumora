@@ -332,6 +332,32 @@ describe("a recorded day's volume baseline of one code", () => {
   )
 
   it.effect(
+    "asks no day past its 20th traded one, so an older day's failure never fails it",
+    () =>
+      Effect.gen(function* () {
+        // Newest first: the newest unkept, the next 20 traded, the 22nd's
+        // request fails.
+        const asked: Array<WibDate> = []
+        const baseline = yield* earlierBaseline({
+          day: shown,
+          code: BBCA,
+          recorded: before,
+          candles: (date: WibDate) =>
+            Effect.suspend(() => {
+              asked.push(date)
+              const k = before.indexOf(date)
+              if (k === 21) return Effect.fail("refused" as const)
+              return Effect.succeed(
+                k === 0 ? Option.none() : Option.some(traded(date, 3))
+              )
+            }),
+        })
+        expect(baseline?.days).toBe(20)
+        expect(asked).not.toContain(before[21])
+      })
+  )
+
+  it.effect(
     "is none with fewer than 5 traded days among the 40 recorded days before it",
     () =>
       Effect.gen(function* () {
