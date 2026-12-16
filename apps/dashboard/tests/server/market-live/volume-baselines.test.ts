@@ -233,7 +233,8 @@ describe("today's volume baselines", () => {
         refuse = false
         yield* TestClock.adjust("1 minute")
         yield* TestClock.adjust("1 second")
-        assert.strictEqual((yield* live.untr)?.baselineVolume, 35)
+        // Now 09:01: 35 lots by 09:00, 20 more by 09:01.
+        assert.strictEqual((yield* live.untr)?.baselineVolume, 55)
       })
   )
 
