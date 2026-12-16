@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { createAgent } from "@ui-sdk/react/agent"
 import { clientRuntime } from "@workspace/client"
 import {
   StockCode,
@@ -23,8 +24,13 @@ import {
 import { makeOrderBookStore } from "@/components/market-live/order-book-store"
 import type { ReplayCursor } from "@/components/market-live/replay-cursor"
 
+import { meterIn } from "../../support/meter"
+
 // React's `act` warns outside a test environment that declares itself.
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+
+// One bridge for the file: it keeps earlier tests' components as off-page.
+const agent = createAgent()
 
 const TODAY = WibDate.make("2026-11-18")
 
@@ -141,6 +147,34 @@ test("live readings show imbalance, lots per order a side and the disclaimer", (
   expect(container.querySelector("[data-paused]")).toBeNull()
 })
 
+test("the imbalance bar is a meter from −100 to 100 at the signed reading in whole percent", () => {
+  const { container } = render(
+    "ERAA",
+    snapshot("session-1", [readingsOf("ERAA", { imbalance: -0.404 })])
+  )
+  expect(meterIn(container, "Imbalance")).toEqual({
+    slot: "meter",
+    range: ["-100", "100"],
+    now: "-40",
+    text: "−40%",
+  })
+})
+
+test("an agent finds the imbalance meter by its name and reads its signed reading", () => {
+  render("ERAA", snapshot("session-1", [readingsOf("ERAA")]))
+  const components = agent.snapshot().filter((entry) => !entry.offPage)
+  for (const entry of components)
+    expect(
+      entry.label,
+      `${entry.component} ${entry.ref} has no name`
+    ).toBeTruthy()
+  expect(
+    components
+      .filter((entry) => entry.component === "meter")
+      .map((entry) => [entry.label, entry.value])
+  ).toEqual([["Imbalance", 25]])
+})
+
 test("a code whose last price reaches its limit after its readings were taken shows the limit pill and no imbalance", async () => {
   const { container, dayStates } = render(
     "ERAA",
@@ -171,6 +205,10 @@ test("a code whose last price reaches its limit after its readings were taken sh
   expect(
     container.querySelector('[aria-label="Imbalance value"]')?.textContent
   ).toBe("—")
+  expect(meterIn(container, "Imbalance")).toMatchObject({
+    now: "0",
+    text: "none",
+  })
 })
 
 test("in the break the readings grey out, naming the phase and when they paused on the object's clock", () => {

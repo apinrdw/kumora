@@ -11,7 +11,9 @@ Sites:
 - `apps/dashboard/src/components/investor-harbor/holder-moves.tsx`
 - `apps/dashboard/src/components/investor-tides/investor-tides.tsx`
 - `apps/dashboard/src/components/market-bubbles/bubble-labels.ts`
+- `apps/dashboard/src/components/market-live/book-meters.tsx`
 - `apps/dashboard/src/components/market-live/book-readout.tsx`
 - `apps/dashboard/src/components/market-live/footprint-canvas.tsx`
+- `apps/dashboard/src/components/market-ocean/watchlist-books.tsx`
 
 Source: none

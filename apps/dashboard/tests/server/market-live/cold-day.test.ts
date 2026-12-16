@@ -397,6 +397,7 @@ describe("a cold day", () => {
           [...sealed.days.objects.keys()].sort(),
           [
             "days/2026-11-09/day-values.json",
+            "days/2026-11-09/day-volumes.json",
             "days/2026-11-09/manifest.json",
             "days/2026-11-09/status.json",
             `${ANSWERS}/book-events.json`,
@@ -753,6 +754,28 @@ describe("a cold day", () => {
         sealed.days.objects.delete("days/2026-11-09/day-values.json")
         const cold = yield* sealed.day.dayValues
         assert.strictEqual(cold.status, 404)
+      })
+  )
+
+  it.effect(
+    "answers a later day's ask for its lots by minute from R2 as its object did, 404 when moved before they were stored",
+    () =>
+      Effect.gen(function* () {
+        const sealed = yield* sealedDay()
+        const hot = yield* sealed.day.dayVolumes
+        const body = yield* textOf(hot)
+        assert.include(body, '["UNTR",')
+
+        assert.isTrue(yield* moved(sealed))
+        const cold = yield* sealed.day.dayVolumes
+        assert.strictEqual(cold.status, 200)
+        assert.strictEqual(
+          cold.headers.get("Content-Type"),
+          hot.headers.get("Content-Type")
+        )
+        assert.strictEqual(yield* textOf(cold), body)
+        sealed.days.objects.delete("days/2026-11-09/day-volumes.json")
+        assert.strictEqual((yield* sealed.day.dayVolumes).status, 404)
       })
   )
 

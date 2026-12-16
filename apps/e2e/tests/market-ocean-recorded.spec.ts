@@ -22,6 +22,7 @@ import {
 } from "../support/clock"
 import {
   ajaibTradeToday,
+  expectNoCodeListYet,
   freshCode,
   freshTradeNumbers,
   openIngest,
@@ -37,7 +38,9 @@ const urlOf = (path: Effect.Effect<string>) =>
 
 test("trades and order books the relay sent are read back from the store after the flush", async ({
   page,
+  request,
 }) => {
+  await expectNoCodeListYet(request)
   // A book chunk is written once its minute is over: up to a minute's wait.
   test.setTimeout(90_000)
   const base = freshTradeNumbers()

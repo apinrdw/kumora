@@ -93,28 +93,34 @@ export function stockbitIndexFrameNow(last: number): Uint8Array {
 
 /**
  * One stock's `liveprice` frame (wrapper case 9) now, on the regular board:
- * `last` and the previous close `previous`, with the change between them.
+ * `last` and the previous close `previous`, with the change between them,
+ * and the day's totals: 10,000 shares in 10 trades unless `day` gives them.
  */
 export function stockbitLivePriceFrameNow(
   code: string,
   last: number,
-  previous: number
+  previous: number,
+  day: {
+    readonly volume: number
+    readonly value: number
+    readonly frequency: number
+  } = { volume: 10_000, value: last * 10_000, frequency: 10 }
 ): Uint8Array {
   const change = last - previous
   return Uint8Array.from(
     messageField(9, [
       ...messageField(1, [...new TextEncoder().encode(code)]),
       ...doubleField(2, last),
-      ...doubleField(3, 10_000),
+      ...doubleField(3, day.volume),
       ...doubleField(4, last),
       ...doubleField(5, last),
       ...doubleField(6, last),
-      ...doubleField(7, 10),
+      ...doubleField(7, day.frequency),
       ...messageField(11, [
         ...new TextEncoder().encode(new Date(marketNow()).toISOString()),
       ]),
       ...doubleField(13, previous),
-      ...doubleField(14, last * 10_000),
+      ...doubleField(14, day.value),
       ...messageField(15, [
         ...doubleField(1, change),
         ...doubleField(2, (change / previous) * 100),

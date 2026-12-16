@@ -266,6 +266,7 @@ const coldFetch = Effect.fnUntraced(function* (
   if (Option.isSome(recorded))
     return yield* cold.recorded(recorded.value.resource)
   if (url.pathname === ObjectPath.dayValues) return yield* cold.dayValues
+  if (url.pathname === ObjectPath.dayVolumes) return yield* cold.dayVolumes
   if (url.pathname === ObjectPath.brokerCodes) {
     if (request.method !== "POST") return yield* cold.status(url.searchParams)
     return yield* cold.post(yield* Effect.promise(() => request.text()))
@@ -281,14 +282,25 @@ const coldFetch = Effect.fnUntraced(function* (
   })
 })
 
-// Another day's values (previous-values.ts), from its object.
-const dayValuesOf = Effect.fnUntraced(function* (date: WibDate) {
-  const env = yield* WorkerEnv
-  const other = env.TRADING_DAY.getByName(date)
-  return yield* Effect.tryPromise(() =>
-    other.fetch(new URL(ObjectPath.dayValues, "https://trading-day.invalid"))
-  )
-})
+// Another day's answer at `path`, from its object.
+const askDay = (path: (typeof ObjectPath)["dayValues" | "dayVolumes"]) =>
+  Effect.fnUntraced(function* (date: WibDate) {
+    const env = yield* WorkerEnv
+    const other = env.TRADING_DAY.getByName(date)
+    return yield* Effect.tryPromise(() =>
+      other.fetch(new URL(path, "https://trading-day.invalid"))
+    )
+  })
+
+// The recorded days the index lists, and each one's lots by minute
+// (volume-baselines.ts). Only a listed day is asked, so no object is made
+// for a day never recorded.
+// Decision: today's volume baselines fold at most 40 recorded days, once a day
+// (packages/relay/docs/adr/0031-today-s-object-keeps-every-code-s-volume-baseline.md)
+const earlierDays = {
+  recorded: Effect.map(stripDays, (days) => days.map(({ day }) => day)),
+  dayVolumes: askDay(ObjectPath.dayVolumes),
+}
 
 // Decision: only the bridge and workflow.ts import cloudflare:workers
 // (packages/server/docs/adr/0001-only-the-bridge-and-the-workflow-runner-import-cloudflare-workers.md)
@@ -354,7 +366,8 @@ export class TradingDayObject {
             askMove: pokeDay(ObjectPath.move),
             anyHour: movesAnyHour,
           },
-          previousDayValues: dayValuesOf,
+          previousDayValues: askDay(ObjectPath.dayValues),
+          earlierDays,
         })
       )
       return { day, peerFor }
@@ -435,6 +448,8 @@ export class TradingDayObject {
       )
     if (pathname === ObjectPath.dayValues)
       return respond(withMarketClock(this.day.dayValues))
+    if (pathname === ObjectPath.dayVolumes)
+      return respond(withMarketClock(this.day.dayVolumes))
     // The reconcile cron's poke: 202 when the day will build, else 204.
     if (pathname === ObjectPath.brokerTotals)
       return respond(

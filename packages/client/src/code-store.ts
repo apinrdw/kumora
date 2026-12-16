@@ -3,36 +3,37 @@ import { Effect, Fiber, Stream } from "effect"
 
 import { FrameScheduler } from "./frame-scheduler.ts"
 
-// One stock code's (or index's) new Day state, as a source emits it.
-export type DayStateUpdate<A> = {
+// One stock code's (or index's) new value, as a source emits it: its Day
+// state, or its book figures.
+export type CodeUpdate<A> = {
   readonly code: StockCode
-  readonly dayState: A
+  readonly value: A
 }
 
-export type DayStateSnapshot<A> = ReadonlyMap<StockCode, A>
+export type CodeSnapshot<A> = ReadonlyMap<StockCode, A>
 
 // The shape useSyncExternalStore takes. React calls these, so they are plain
 // functions.
-export type DayStateStore<A> = {
+export type CodeStore<A> = {
   readonly subscribe: (listener: () => void) => () => void
-  readonly getSnapshot: () => DayStateSnapshot<A>
-  readonly getServerSnapshot: () => DayStateSnapshot<A>
+  readonly getSnapshot: () => CodeSnapshot<A>
+  readonly getServerSnapshot: () => CodeSnapshot<A>
 }
 
 // The per-row selector, pure, so render may runSync it. A row's value keeps its
 // identity until its own stock code updates, so Object.is skips every other row.
-export const selectDayState = Effect.fnUntraced(function* <A>(
-  snapshot: DayStateSnapshot<A>,
+export const selectCode = Effect.fnUntraced(function* <A>(
+  snapshot: CodeSnapshot<A>,
   code: StockCode
 ): Effect.fn.Return<A | undefined> {
   return snapshot.get(code)
 })
 
-export const makeDayStateStore = Effect.fnUntraced(function* <A, R>(options: {
-  readonly source: Stream.Stream<DayStateUpdate<A>, never, R>
-  // The route loader's Day state: the server snapshot, and the client's
-  // snapshot until the first update.
-  readonly initial: DayStateSnapshot<A>
+export const makeCodeStore = Effect.fnUntraced(function* <A, R>(options: {
+  readonly source: Stream.Stream<CodeUpdate<A>, never, R>
+  // What the route loader gave, such as its Day state: the server snapshot,
+  // and the client's snapshot until the first update.
+  readonly initial: CodeSnapshot<A>
 }) {
   // Built inside the client runtime, so the source later runs with that
   // runtime's services; React's subscribe is a plain callback that cannot yield.
@@ -66,9 +67,9 @@ export const makeDayStateStore = Effect.fnUntraced(function* <A, R>(options: {
 
     // The snapshot changes as each update arrives; only notifying waits for
     // the frame. A new Map per update, so useSyncExternalStore sees the change.
-    const apply = ({ code, dayState }: DayStateUpdate<A>) =>
+    const apply = ({ code, value }: CodeUpdate<A>) =>
       Effect.suspend(() => {
-        snapshot = new Map(snapshot).set(code, dayState)
+        snapshot = new Map(snapshot).set(code, value)
         if (frameScheduled) return Effect.void
         frameScheduled = true
         // A child of the source fiber, so stopping the source cancels the frame.
@@ -102,7 +103,7 @@ export const makeDayStateStore = Effect.fnUntraced(function* <A, R>(options: {
     }
   }
 
-  const store: DayStateStore<A> = {
+  const store: CodeStore<A> = {
     subscribe,
     getSnapshot: () => snapshot,
     getServerSnapshot: () => options.initial,

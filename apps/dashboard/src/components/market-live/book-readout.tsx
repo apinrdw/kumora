@@ -23,6 +23,7 @@ import { cn } from "@workspace/ui/lib/utils"
 import { DateTime, Effect } from "effect"
 import { useSyncExternalStore, type ReactNode } from "react"
 
+import { KMeter } from "@/components/k/meter"
 import {
   DISCLAIMER,
   LEANS,
@@ -68,24 +69,18 @@ const pauseNote = Effect.fnUntraced(function* (
 
 // The diverging bar: bids to the right of the middle, offers to the left.
 export function ImbalanceBar({ imbalance }: { imbalance: number | undefined }) {
-  const share = imbalance ?? 0
   return (
-    <span
-      role="meter"
-      aria-label="Imbalance"
-      aria-valuemin={-100}
-      aria-valuemax={100}
-      aria-valuenow={Math.round(share * 100)}
-      className="relative h-2.5 rounded-xs bg-background before:absolute before:inset-y-[-2px] before:left-1/2 before:w-px before:bg-border"
-    >
-      <i
-        className={cn(
-          "absolute inset-y-0 rounded-xs",
-          share >= 0 ? "bg-up left-1/2" : "bg-down right-1/2"
-        )}
-        style={{ width: `${Math.abs(share) * 50}%` }}
-      />
-    </span>
+    <KMeter
+      label="Imbalance"
+      value={Math.round((imbalance ?? 0) * 100)}
+      min={-100}
+      format={(value) =>
+        imbalance === undefined
+          ? "none"
+          : `${Effect.runSync(signed(value, 0))}%`
+      }
+      shape="diverging"
+    />
   )
 }
 

@@ -1,6 +1,7 @@
 import { Effect, Option, Order, Schema, SchemaGetter } from "effect"
 
 import { BookEvent } from "./book-events.ts"
+import { BookFigures } from "./book-figures.ts"
 import { OrderFlowEvent } from "./order-flow-events.ts"
 import { BookReadings } from "./book-readings.ts"
 import { StockCode } from "./codes.ts"
@@ -39,9 +40,15 @@ const acceptedIngestVersions: ReadonlyArray<unknown> = [
 // 11: snapshots carry the day's standout sweeps (spec apinrdw/kumora#705).
 // 12: snapshots and deltas carry watched codes' best 5 levels (spec
 // apinrdw/kumora#908).
+// 13: snapshots and deltas carry the selected and watched codes' book figures,
+// with their baseline volume (spec apinrdw/kumora#974).
+//
 // Decision: watched codes' best 5 levels ride every viewer message
 // (packages/relay/docs/adr/0029-watched-codes-best-5-levels-ride-every-viewer-message.md)
-export const ViewerProtocolVersion = 12
+//
+// Decision: book figures count the trades still inside their merge window
+// (packages/relay/docs/adr/0030-book-figures-count-the-trades-still-inside-their-merge-window.md)
+export const ViewerProtocolVersion = 13
 
 // Decision: 4403 refuses the token, 4426 a protocol; both stop ingest retries
 // (packages/relay/docs/adr/0003-ingest-socket-closes-4403-and-4426-stop-retries.md)
@@ -488,6 +495,9 @@ const Snapshot = Schema.TaggedStruct("Snapshot", {
   // The Select's watchlist codes' that have a book, the selected code only
   // when it is in the watchlist. Absent when none has.
   watchedBooks: Schema.optionalKey(Schema.Array(WatchedBook)),
+  // The selected and watchlist codes' that have a regular-board trade. Absent
+  // when none has.
+  bookFigures: Schema.optionalKey(Schema.Array(BookFigures)),
   conditions: MarketConditions,
   // The selected and watchlist codes' that have one, so the watchlist shows
   // them during an auction. Absent when none has.
@@ -556,6 +566,15 @@ const Delta = Schema.TaggedStruct("Delta", {
   // since the last delta, of a code some viewer selected or watches, whatever
   // each viewer watches. Absent when none changed.
   watchedBooks: Schema.optionalKey(Schema.Array(WatchedBook)),
+  // The book figures of every code some viewer selected or watches whose
+  // figures differ from those the viewers were last sent, whatever each
+  // viewer watches. Absent when none does.
+  bookFigures: Schema.optionalKey(Schema.Array(BookFigures)),
+  // The codes some viewer selected or watches whose book figures the viewers
+  // may hold but that have none now: a merge moved the code's last
+  // regular-board trade to another board. The page drops its copy. Absent
+  // when none has.
+  droppedBookFigures: Schema.optionalKey(Schema.Array(StockCode)),
   // The readings of every code whose served book changed since the last
   // delta, whatever each viewer selected, taken only in Sessions 1 and 2.
   // Absent when none changed.

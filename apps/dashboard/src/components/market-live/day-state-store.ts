@@ -1,9 +1,9 @@
 import {
-  makeDayStateStore as makeKeyedStore,
-  selectDayState,
-  type DayStateSnapshot,
-  type DayStateStore as KeyedStore,
-  type DayStateUpdate,
+  makeCodeStore,
+  selectCode,
+  type CodeSnapshot,
+  type CodeStore,
+  type CodeUpdate,
 } from "@workspace/client"
 import type { DayState, StockCode, ViewerDown } from "@workspace/relay"
 import { Effect, Queue, Stream } from "effect"
@@ -12,14 +12,49 @@ import { useSyncExternalStore } from "react"
 // A code's Day state, or undefined once a snapshot or the cursor dropped it.
 export type HeldDayState = DayState | undefined
 
-// The Day state of each code the page watches, in @workspace/client's keyed
+// One kind of figures by code in @workspace/client's code store, fed from
+// the page's own changes, queued: the queue keeps what arrives before the
+// first row subscribes, and nothing drains it during SSR. A replacement
+// drops every code it doesn't carry.
+export const makeQueuedStore = Effect.fnUntraced(function* <
+  A extends { readonly code: StockCode },
+>() {
+  const changes = yield* Queue.unbounded<CodeUpdate<A | undefined>>()
+  const store = yield* makeCodeStore({
+    source: Stream.fromQueue(changes),
+    initial: new Map<StockCode, A | undefined>(),
+  })
+  // The codes that hold figures once every queued change has applied, so a
+  // replacement knows which codes to drop.
+  let held = new Set<StockCode>()
+  const offer = (updates: ReadonlyArray<CodeUpdate<A | undefined>>) =>
+    void Queue.offerAllUnsafe(changes, updates)
+  const replace = (all: ReadonlyArray<A>) => {
+    const arriving = new Set(all.map((each) => each.code))
+    const dropped = [...held].filter((code) => !arriving.has(code))
+    held = arriving
+    offer([
+      ...all.map((each) => ({ code: each.code, value: each })),
+      ...dropped.map((code) => ({ code, value: undefined })),
+    ])
+  }
+  const update = (some: ReadonlyArray<A>) => {
+    for (const each of some) held.add(each.code)
+    offer(some.map((each) => ({ code: each.code, value: each })))
+  }
+  const drop = (codes: ReadonlyArray<StockCode>) => {
+    for (const code of codes) held.delete(code)
+    offer(codes.map((code) => ({ code, value: undefined })))
+  }
+  return { store, replace, update, drop }
+})
+
+// The Day state of each code the page watches, in @workspace/client's code
 // store: a watchlist row re-renders only when its own code changes, at most
-// once a frame. Its source is the page's own changes, queued: the viewer
-// socket's messages (`apply`) and a recorded day's rows at the cursor
-// (`replace`). The queue keeps what arrives before the first row subscribes,
-// and nothing drains it during SSR.
-export interface DayStateStore extends KeyedStore<HeldDayState> {
-  // A snapshot replaces every code's state; a delta's states replace theirs.
+// once a frame. Its source is the page's own changes: the viewer socket's
+// messages (`apply`) and a recorded day's rows at the cursor (`replace`).
+export interface DayStateStore extends CodeStore<HeldDayState> {
+  // A snapshot replaces every code's state; a delta's replace theirs.
   readonly apply: (message: ViewerDown) => void
   // Every code's state at once: a recorded day's rows at the cursor.
   readonly replace: (states: ReadonlyArray<DayState>) => void
@@ -28,41 +63,21 @@ export interface DayStateStore extends KeyedStore<HeldDayState> {
 // Its server snapshot is empty: the page's route loader has no Day state to
 // give it (market-live.tsx says why).
 export const makeDayStateStore = Effect.fnUntraced(function* () {
-  const changes = yield* Queue.unbounded<DayStateUpdate<HeldDayState>>()
-  const store = yield* makeKeyedStore({
-    source: Stream.fromQueue(changes),
-    initial: new Map<StockCode, HeldDayState>(),
-  })
-  // The codes that hold a Day state once every queued change has applied, so
-  // a replacement knows which codes to drop.
-  let held = new Set<StockCode>()
-  const offer = (updates: ReadonlyArray<DayStateUpdate<HeldDayState>>) =>
-    void Queue.offerAllUnsafe(changes, updates)
-  const replace = (states: ReadonlyArray<DayState>) => {
-    const arriving = new Set(states.map((state) => state.code))
-    const dropped = [...held].filter((code) => !arriving.has(code))
-    held = arriving
-    offer([
-      ...states.map((state) => ({ code: state.code, dayState: state })),
-      ...dropped.map((code) => ({ code, dayState: undefined })),
-    ])
-  }
+  const states = yield* makeQueuedStore<DayState>()
   const marketLive: DayStateStore = {
-    ...store,
+    ...states.store,
     apply: (message) => {
-      const arriving = message.dayStates ?? []
-      if (message._tag === "Snapshot") return replace(arriving)
-      for (const state of arriving) held.add(state.code)
-      offer(arriving.map((state) => ({ code: state.code, dayState: state })))
+      if (message._tag === "Snapshot") states.replace(message.dayStates ?? [])
+      else states.update(message.dayStates ?? [])
     },
-    replace,
+    replace: states.replace,
   }
   return marketLive
 })
 
 // Whether any code's figures are Ajaib's fallback.
 const isFallback = Effect.fnUntraced(function* (
-  snapshot: DayStateSnapshot<HeldDayState>
+  snapshot: CodeSnapshot<HeldDayState>
 ) {
   for (const state of snapshot.values())
     if (state?.provenance === "Ajaib") return true
@@ -73,8 +88,8 @@ const isFallback = Effect.fnUntraced(function* (
 export function useDayState(store: DayStateStore, code: StockCode) {
   return useSyncExternalStore(
     store.subscribe,
-    () => Effect.runSync(selectDayState(store.getSnapshot(), code)),
-    () => Effect.runSync(selectDayState(store.getServerSnapshot(), code))
+    () => Effect.runSync(selectCode(store.getSnapshot(), code)),
+    () => Effect.runSync(selectCode(store.getServerSnapshot(), code))
   )
 }
 

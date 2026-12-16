@@ -176,7 +176,7 @@ const SESSIONS: ReadonlySet<MarketPhase> = new Set(["session-1", "session-2"])
 // secondOf to countTrade), the applies' loops Effects: a delta can carry
 // thousands. Dev machine, 900 codes, 100,000 each, plain then Effect each:
 // trades 53, 71 ms (11-16); candles 94, 108 ms, late ones 60, 75 ms (11-17).
-const isIndex = (code: StockCode) => INDEX_CODES.includes(code)
+export const isIndex = (code: StockCode) => INDEX_CODES.includes(code)
 
 const noSums = (): Sums => ({
   value: 0,

@@ -41,6 +41,7 @@ import { TestClock } from "effect/testing"
 import type { BrokerTotalsDb } from "@/server/broker-totals/db"
 import type { DayBucket } from "@/server/market-live/cold-bucket"
 import type { Sql } from "@/server/market-live/day-store"
+import type { EarlierDays } from "@/server/market-live/volume-baselines"
 import {
   makeTradingDay,
   type Peer,
@@ -175,7 +176,9 @@ export const tradingDay = Effect.fnUntraced(function* (
     readonly bucket: Effect.Effect<DayBucket>
     readonly markCold: Effect.Effect<void, unknown>
     readonly listed?: (date: WibDate) => Effect.Effect<boolean, unknown>
-  }
+  },
+  // The days before it its volume baselines read.
+  earlierDays?: EarlierDays
 ) {
   const scope = yield* Scope.make()
   const alarms: Array<DateTime.Utc> = []
@@ -184,6 +187,7 @@ export const tradingDay = Effect.fnUntraced(function* (
   const day = yield* makeTradingDay({
     sql,
     date: DAY,
+    ...(earlierDays === undefined ? {} : { earlierDays }),
     viewers: Effect.sync(() => viewers),
     viewersOf: () => Effect.succeed([]),
     setAlarm: (at) => Effect.sync(() => void alarms.push(at)),
@@ -416,6 +420,8 @@ export const tradingDay = Effect.fnUntraced(function* (
     asked,
     // The day's answer to the next trading day's ask for its values.
     dayValues: day.dayValues.pipe(Effect.provide(env)),
+    // The day's answer to a later day's ask for its lots by minute.
+    dayVolumes: day.dayVolumes.pipe(Effect.provide(env)),
     // Whether the move emptied the object.
     emptied: Effect.sync(() => emptied),
     // A newer day's seal or the reconcile cron asking it to move.

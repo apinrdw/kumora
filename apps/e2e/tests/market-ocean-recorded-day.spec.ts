@@ -12,8 +12,11 @@ import {
   TradeNumber,
   WibDate,
   encodeBrokerCodesBatch,
+  encodeRecordedCandles,
+  recordedDayPath,
 } from "@workspace/relay"
-import { Effect } from "effect"
+import type { Locator } from "@playwright/test"
+import { DateTime, Effect } from "effect"
 
 import { DASHBOARD, MEMBER } from "../support/accounts"
 import { cursorPlace, volumeInk } from "../support/chart"
@@ -28,6 +31,7 @@ import { signInUrl } from "../support/flows"
 import {
   TEST_INGEST_TOKEN,
   ajaibTradeToday,
+  expectNoCodeListYet,
   freshCode,
   freshTradeNumbers,
   openIngest,
@@ -40,9 +44,19 @@ const PAGE = "/market-ocean"
 
 test.use({ storageState: MEMBER.storageState })
 
+// A book's figure by its label in its day figures grid.
+const figureIn = (scope: Locator, label: string) =>
+  scope
+    .getByLabel("Day figures")
+    .locator("dt", { hasText: label })
+    .locator("+ dd")
+
 test("the day strip opens a recorded day at its close, it replays, and Today · live returns", async ({
   page,
+  request,
 }) => {
+  // Past the relay gap the Order book must not read "Not recorded".
+  await expectNoCodeListYet(request)
   const base = freshTradeNumbers()
   // A code of its own: today's object keeps every code's candles.
   const code = freshCode("RP")
@@ -142,6 +156,16 @@ test("the day strip opens a recorded day at its close, it replays, and Today · 
     .locator(`[data-code="${code}"]`)
     .getByLabel("Last price")
   await expect(last).toHaveText("505")
+  // The watched book stays live only: the replayed day shows in its header,
+  // not in its day figures or meters.
+  const card = page
+    .getByRole("region", { name: "Watchlist" })
+    .locator(`[data-code="${code}"]`)
+  await expect(card.getByLabel("Day figures").locator("dd")).toHaveText(
+    Array.from({ length: 8 }, () => "—")
+  )
+  await expect(card.getByLabel("Net flow value")).toHaveText("—")
+  await expect(card.getByLabel("RVOL value")).toHaveText("—")
   await expect(
     tape.locator(`tr[data-trade-number="${base + 2}"]`)
   ).toBeVisible()
@@ -211,6 +235,188 @@ test("the day strip opens a recorded day at its close, it replays, and Today · 
   await page.getByRole("option", { name: "Today · live" }).click()
   await expect(page).not.toHaveURL(/[?&]day=/)
   await expect(conditions.getByRole("list", { name: "Feeds" })).toBeVisible()
+})
+
+test("a recorded day's Order book shows its day figures, VWAP, Net flow and RVOL as of the replay cursor", async ({
+  page,
+}) => {
+  const base = freshTradeNumbers()
+  const code = freshCode("RF")
+  const day = WibDate.make(wibToday())
+  const now = marketNow()
+  const minute = Math.floor(now / 60_000) * 60_000
+  const before = minute - 2 * 60_000
+  // 10 lots sold at 500 two minutes before 40 bought at 505: Rp0.5 M sold,
+  // then Rp2.02 M bought, a VWAP of 500 and then 25,200 / 50 = 504.
+  const relay = await openIngest()
+  await relay.sendAjaib([
+    ajaibTradeToday({
+      seq: base + 1,
+      time: wibTime(before + 10_000),
+      ticker: code,
+      price: 500,
+      lot: 10,
+      type: "SELL",
+    }),
+    ajaibTradeToday({
+      seq: base + 2,
+      time: wibTime(now),
+      ticker: code,
+      price: 505,
+      lot: 40,
+    }),
+  ])
+  // Five recorded days before today, as the strip lists them: the code
+  // traded 5 lots in the first trade's minute on each, so its baseline is 5
+  // lots from that minute on. The Test stage keeps no earlier day, so their
+  // candles are answered here.
+  const earlier = [1, 2, 3, 4, 5].map((back) =>
+    WibDate.make(
+      new Date(Date.parse(`${day}T00:00:00Z`) - back * 86_400_000)
+        .toISOString()
+        .slice(0, 10)
+    )
+  )
+  await page.route(
+    (url) => url.pathname === "/market-live/days",
+    (route) =>
+      route.fulfill({
+        json: {
+          days: [day, ...earlier].map((each) => ({
+            day: each,
+            trades: 1,
+            gap: false,
+          })),
+        },
+      })
+  )
+  for (const each of earlier) {
+    const path = Effect.runSync(
+      recordedDayPath(each, { _tag: "Candles", code })
+    )
+    const offset =
+      Date.parse(`${each}T00:00:00Z`) - Date.parse(`${day}T00:00:00Z`)
+    const body = Effect.runSync(
+      encodeRecordedCandles({
+        code,
+        candles: [
+          {
+            code,
+            minute: DateTime.makeUnsafe(before + offset),
+            open: 500,
+            high: 500,
+            low: 500,
+            close: 500,
+            volume: 5,
+            value: 250_000,
+            buyValue: 250_000,
+            sellValue: 0,
+            frequency: 1,
+          },
+        ],
+      })
+    )
+    await page.route(
+      (url) => url.pathname === new URL(path, DASHBOARD).pathname,
+      (route) =>
+        route.fulfill({ body, headers: { "Content-Type": "application/json" } })
+    )
+  }
+  await page.setViewportSize({ width: 5120, height: 1440 })
+  // As the first test: closed once the trades left the merge window, and
+  // recorded once the close's flush has run.
+  await page.goto(`${DASHBOARD}${PAGE}?code=${code}&pane=tape`)
+  await expect(
+    page
+      .getByRole("region", { name: "Running trades" })
+      .locator(`tr[data-trade-number="${base + 2}"]`)
+  ).toBeVisible()
+  const book = page.getByRole("region", { name: "Order book", exact: true })
+  await page.waitForTimeout(untilMarketTime(marketNow() + MERGE_WINDOW))
+  relay.close()
+  await untilRecorded(page, day, code, 50)
+
+  await page.goto(`${DASHBOARD}${PAGE}?code=${code}&day=${day}`)
+  const conditions = page.getByRole("group", { name: "Market conditions" })
+  await expect(conditions).toContainText("RECORDED")
+  // The day's two minutes loaded, and the book read at the close first.
+  await expect(page.getByText("One-minute candles: 2")).toBeAttached()
+  await expect(figureIn(book, "VWAP")).toHaveText("504")
+  const header = page
+    .getByRole("region", { name: "Footprint" })
+    .getByRole("group", { name: "Footprint minute" })
+  const scrubber = page.getByRole("slider", { name: "Replay cursor" })
+  const seek = async (at: number) => {
+    await scrubber.fill(String(at))
+    await expect(conditions).toContainText(`at ${wibTime(at)}`)
+  }
+  const shows = async (figures: {
+    readonly last: string
+    readonly vwap: string
+    readonly vol: string
+    readonly netFlow: RegExp
+    readonly buy: string
+    readonly rvol: string
+  }) => {
+    await expect(figureIn(book, "Last")).toHaveText(figures.last)
+    await expect(figureIn(book, "VWAP")).toHaveText(figures.vwap)
+    await expect(figureIn(book, "Vol")).toHaveText(figures.vol)
+    await expect(book.getByLabel("Net flow value")).toHaveText(figures.netFlow)
+    await expect(book.getByRole("meter", { name: "Net flow" })).toHaveAttribute(
+      "aria-valuetext",
+      figures.buy
+    )
+    await expect(book.getByLabel("RVOL value")).toHaveText(figures.rvol)
+  }
+
+  // Before the first trade's minute: nothing traded yet.
+  await seek(before - 60_000 + 30_000)
+  await shows({
+    last: "—",
+    vwap: "—",
+    vol: "—",
+    netFlow: /^—$/,
+    buy: "none",
+    rvol: "—",
+  })
+  // In it: the sale alone, at twice the baseline's 5 lots.
+  await seek(before + 30_000)
+  await shows({
+    last: "500",
+    vwap: "500",
+    vol: "10",
+    netFlow: /^−500 K$/,
+    buy: "0% buy",
+    rvol: "2.0x",
+  })
+  await expect(header).toContainText("VWAP 500.0")
+  await expect(book.getByLabel("RVOL value")).toHaveClass(/\btext-warning\b/)
+
+  // Played at 60× into the purchase's minute.
+  const replay = page.getByRole("group", { name: "Replay" })
+  await replay.getByRole("button", { name: "60×" }).click()
+  await replay.getByRole("button", { name: "Play" }).click()
+  await expect(figureIn(book, "VWAP")).toHaveText("504", { timeout: 15_000 })
+  await replay.getByRole("button", { name: "Pause" }).click()
+  await seek(minute + 30_000)
+  await shows({
+    last: "505",
+    vwap: "504",
+    vol: "50",
+    netFlow: /^\+1\.52 M$/,
+    buy: "80% buy",
+    rvol: "10.0x",
+  })
+  // The footprint chart's VWAP line at the cursor is the book's.
+  await expect(header).toContainText("VWAP 504.0")
+
+  // A code the day didn't record shows dashes, never live figures.
+  await page.goto(`${DASHBOARD}${PAGE}?code=${freshCode("RN")}&day=${day}`)
+  await expect(conditions).toContainText("RECORDED")
+  await expect(figureIn(book, "Open")).toHaveText("—")
+  await expect(figureIn(book, "VWAP")).toHaveText("—")
+  await expect(book.getByLabel("Net flow value")).toHaveText("—")
+  await expect(book.getByLabel("RVOL value")).toHaveText("—")
 })
 
 test("a recorded day's tape shows each trade's Buyer and Seller as the extension stored them", async ({

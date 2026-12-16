@@ -1,15 +1,25 @@
 // @vitest-environment happy-dom
+import { createAgent } from "@ui-sdk/react/agent"
 import { clientRuntime } from "@workspace/client"
-import { StockCode, type ViewerDown, type WatchedBook } from "@workspace/relay"
+import {
+  StockCode,
+  type BookFigures,
+  type DayState,
+  type ViewerDown,
+  type WatchedBook,
+} from "@workspace/relay"
 import { DateTime, Effect } from "effect"
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, expect, test } from "vitest"
 
 import { makeBookReadingsStore } from "@/components/market-live/book-readings-store"
+import { makeBookFiguresStore } from "@/components/market-live/book-figures-store"
 import { makeDayStateStore } from "@/components/market-live/day-state-store"
 import { makeWatchedBooksStore } from "@/components/market-live/watched-books-store"
 import { WatchlistBooks } from "@/components/market-ocean/watchlist-books"
+
+import { meterIn } from "../../support/meter"
 
 // React's `act` warns outside a test environment that declares itself.
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
@@ -57,10 +67,12 @@ const render = (
     onRemove?: (code: StockCode) => void
     onTogglePin?: (code: StockCode) => void
   } = {},
-  pinned: ReadonlyArray<StockCode> = []
+  pinned: ReadonlyArray<StockCode> = [],
+  recorded = false
 ) => {
   const stores = {
     dayStates: clientRuntime.runSync(makeDayStateStore()),
+    bookFigures: clientRuntime.runSync(makeBookFiguresStore()),
     readings: Effect.runSync(makeBookReadingsStore),
     books: Effect.runSync(makeWatchedBooksStore),
   }
@@ -78,6 +90,7 @@ const render = (
           ],
         }}
         {...stores}
+        recorded={recorded}
         onAdd={() => {}}
         onRemove={handlers.onRemove ?? (() => {})}
         onTogglePin={handlers.onTogglePin ?? (() => {})}
@@ -126,6 +139,72 @@ test("a watched book shows its best 5 levels a side with Freq and lots per order
     "—",
     "—",
   ])
+})
+
+test("a watched book's imbalance bar is a meter from −100 to 100 at its code's reading, none until it has one", () => {
+  const { host, stores } = render([BBCA])
+  expect(meterIn(shown(host, "BBCA"), "Imbalance")).toEqual({
+    slot: "meter",
+    range: ["-100", "100"],
+    now: "0",
+    text: "none",
+  })
+  act(() =>
+    stores.readings.apply({
+      ...delta([]),
+      bookReadings: [
+        {
+          code: BBCA,
+          at: DateTime.makeUnsafe(0),
+          imbalance: 0.666,
+          bid: { lots: 500, lotsPerOrder: 10 },
+          offer: { lots: 100, lotsPerOrder: 10 },
+        },
+      ],
+    })
+  )
+  expect(meterIn(shown(host, "BBCA"), "Imbalance")).toMatchObject({
+    now: "67",
+    text: "+67%",
+  })
+})
+
+// A watched book's bars in reading order, each named with the text of the
+// label and value over it.
+const bars = (host: HTMLElement, code: string) =>
+  [...shown(host, code).querySelectorAll<HTMLElement>('[role="meter"]')].map(
+    (meter) => [
+      meter.getAttribute("aria-label"),
+      meter.parentElement?.parentElement?.textContent,
+    ]
+  )
+
+test("a watched book's three bars each sit under their own label and value: Net flow, RVOL, then Imbalance", () => {
+  const { host, stores } = render([BBCA])
+  expect(bars(host, "BBCA")).toEqual([
+    ["Net flow", "Net flow—"],
+    ["RVOL", "RVOL—"],
+    ["Imbalance", "Imbalance—"],
+  ])
+  act(() =>
+    stores.readings.apply({
+      ...delta([]),
+      bookReadings: [
+        {
+          code: BBCA,
+          at: DateTime.makeUnsafe(0),
+          imbalance: -0.42,
+          bid: { lots: 100, lotsPerOrder: 10 },
+          offer: { lots: 245, lotsPerOrder: 10 },
+        },
+      ],
+    })
+  )
+  const imbalance = shown(host, "BBCA").querySelector<HTMLElement>(
+    '[aria-label="Imbalance value"]'
+  )
+  expect(imbalance?.textContent).toBe("−42%")
+  expect(imbalance?.className).toContain("text-down")
 })
 
 const order = (host: HTMLElement) =>
@@ -220,4 +299,224 @@ test("a watched book's code selects it, and its × removes it without selecting"
   )
   expect(removed).toEqual([BBCA])
   expect(selected).toEqual([TLKM])
+})
+
+// A watched book's day figures, each label with its text.
+const figures = (host: HTMLElement, code: string) => {
+  const list = shown(host, code).querySelector('dl[aria-label="Day figures"]')
+  return [...(list?.querySelectorAll("dt") ?? [])].map((term) => [
+    term.textContent,
+    term.nextElementSibling?.textContent,
+  ])
+}
+
+test("a code with no Day state yet shows its day figures as dashes, Last staying in the header", () => {
+  const { host } = render([TLKM])
+  expect(figures(host, "TLKM")).toEqual([
+    ["Open", "—"],
+    ["High", "—"],
+    ["Low", "—"],
+    ["Prev", "—"],
+    ["VWAP", "—"],
+    ["Val", "—"],
+    ["Vol", "—"],
+    ["Freq", "—"],
+  ])
+})
+
+// BBCA's day so far around a previous close of 9,000.
+const BBCA_DAY: DayState = {
+  code: BBCA,
+  last: 9_050,
+  previousClose: 9_000,
+  change: { amount: 50, percent: 0.56 },
+  open: 9_000,
+  high: 9_125,
+  low: 8_950,
+  volume: 1_234_567,
+  value: 11_172_830_000,
+  frequency: 4_321,
+  asOf: DateTime.makeUnsafe(0),
+  provenance: "Stockbit",
+}
+
+// The day state store applies a frame's changes at most once a frame.
+const settle = () =>
+  act(() => new Promise<void>((resolve) => setTimeout(resolve, 50)))
+
+test("a watched book's day figures follow its Day state", async () => {
+  const { host, stores } = render([BBCA])
+  act(() => stores.dayStates.replace([BBCA_DAY]))
+  await settle()
+  expect(figures(host, "BBCA")).toEqual([
+    ["Open", "9,000"],
+    ["High", "9,125"],
+    ["Low", "8,950"],
+    ["Prev", "9,000"],
+    ["VWAP", "—"],
+    ["Val", "11.17 B"],
+    ["Vol", "1.23 M"],
+    ["Freq", "4.32 K"],
+  ])
+  act(() =>
+    stores.dayStates.replace([
+      { ...BBCA_DAY, last: 9_200, high: 9_200, volume: 1_300_000 },
+    ])
+  )
+  await settle()
+  expect(figures(host, "BBCA")[1]).toEqual(["High", "9,200"])
+  expect(figures(host, "BBCA")[6]).toEqual(["Vol", "1.3 M"])
+})
+
+// BBCA's book figures: 1,000,000 lots for Rp904.01 B, Rp400 B of it bought
+// and Rp245 B sold by an aggressor.
+const BBCA_FIGURES: BookFigures = {
+  code: BBCA,
+  value: 904_012_345_678,
+  volume: 1_000_000,
+  buyValue: 400_000_000_000,
+  sellValue: 245_000_000_000,
+}
+
+const withFigures = (bookFigures: ReadonlyArray<BookFigures>): ViewerDown => ({
+  ...delta([]),
+  bookFigures,
+})
+
+// A watched book's Net flow figure, its text and colour.
+const netFlow = (host: HTMLElement, code: string) => {
+  const figure = shown(host, code).querySelector<HTMLElement>(
+    '[aria-label="Net flow value"]'
+  )
+  return figure && { text: figure.textContent, tone: figure.className }
+}
+
+test("a code with no trade yet shows VWAP and Net flow as dashes, its meter reading none", () => {
+  const { host } = render([TLKM])
+  expect(figures(host, "TLKM")[4]).toEqual(["VWAP", "—"])
+  expect(netFlow(host, "TLKM")?.text).toBe("—")
+  expect(meterIn(shown(host, "TLKM"), "Net flow")).toEqual({
+    slot: "meter",
+    range: ["0", "100"],
+    now: "0",
+    text: "none",
+  })
+})
+
+test("a watched book's VWAP, tinted against the previous close, and Net flow follow its book figures", async () => {
+  const { host, stores } = render([BBCA])
+  act(() => {
+    stores.dayStates.replace([BBCA_DAY])
+    stores.bookFigures.apply(withFigures([BBCA_FIGURES]))
+  })
+  await settle()
+  expect(figures(host, "BBCA")[4]).toEqual(["VWAP", "9,040"])
+  const vwap = shown(host, "BBCA").querySelectorAll("dd")[4]!
+  expect(vwap.className).toContain("text-up")
+  expect(netFlow(host, "BBCA")).toEqual({
+    text: "+155 B",
+    tone: expect.stringContaining("text-up"),
+  })
+  // Rp400 B of Rp645 B.
+  expect(meterIn(shown(host, "BBCA"), "Net flow")).toMatchObject({
+    now: "62",
+    text: "62% buy",
+  })
+  act(() =>
+    stores.bookFigures.apply(
+      withFigures([
+        { ...BBCA_FIGURES, value: 0.9e12, sellValue: 1_160_000_000_000 },
+      ])
+    )
+  )
+  await settle()
+  expect(figures(host, "BBCA")[4]).toEqual(["VWAP", "9,000"])
+  expect(netFlow(host, "BBCA")).toEqual({
+    text: "−760 B",
+    tone: expect.stringContaining("text-down"),
+  })
+  expect(meterIn(shown(host, "BBCA"), "Net flow")?.now).toBe("26")
+})
+
+// A watched book's RVOL figure, whether it is amber, and its meter.
+const rvol = (host: HTMLElement, code: string) => {
+  const figure = shown(host, code).querySelector('[aria-label="RVOL value"]')
+  return {
+    text: figure?.textContent,
+    amber: figure?.classList.contains("text-warning"),
+    meter: meterIn(shown(host, code), "RVOL"),
+  }
+}
+
+test("a watched book's RVOL follows its book figures: a dash without a baseline, amber from 2x, the meter full at 3x", async () => {
+  const { host, stores } = render([BBCA])
+  expect(rvol(host, "BBCA")).toEqual({
+    text: "—",
+    amber: false,
+    meter: { slot: "meter", range: ["0", "3"], now: "0", text: "none" },
+  })
+  act(() =>
+    stores.bookFigures.apply(
+      withFigures([{ ...BBCA_FIGURES, baselineVolume: 1_250_000 }])
+    )
+  )
+  await settle()
+  expect(rvol(host, "BBCA")).toEqual({
+    text: "0.8x",
+    amber: false,
+    meter: { slot: "meter", range: ["0", "3"], now: "0.8", text: "0.8x" },
+  })
+  act(() =>
+    stores.bookFigures.apply(
+      withFigures([{ ...BBCA_FIGURES, baselineVolume: 250_000 }])
+    )
+  )
+  await settle()
+  expect(rvol(host, "BBCA")).toEqual({
+    text: "4.0x",
+    amber: true,
+    meter: { slot: "meter", range: ["0", "3"], now: "3", text: "4.0x" },
+  })
+})
+
+test("on a recorded day a watched book stays live only: the replayed day shows in its header alone, its day figures and meters dashes", async () => {
+  const { host, stores } = render([BBCA], {}, [], true)
+  // The replay's rows at the cursor, BBCA's book figures with them as when
+  // it is also the selected code.
+  act(() => {
+    stores.dayStates.replace([BBCA_DAY])
+    stores.bookFigures.replace([{ ...BBCA_FIGURES, baselineVolume: 250_000 }])
+  })
+  await settle()
+  expect(
+    shown(host, "BBCA").querySelector('[aria-label="Last price"]')?.textContent
+  ).toBe("9,050")
+  expect(figures(host, "BBCA")).toEqual(
+    ["Open", "High", "Low", "Prev", "VWAP", "Val", "Vol", "Freq"].map(
+      (label) => [label, "—"]
+    )
+  )
+  expect(netFlow(host, "BBCA")?.text).toBe("—")
+  expect(meterIn(shown(host, "BBCA"), "Net flow")?.text).toBe("none")
+  expect(rvol(host, "BBCA")).toMatchObject({ text: "—", amber: false })
+  expect(rvol(host, "BBCA").meter?.text).toBe("none")
+})
+
+test("an agent finds every control on a watched book by name, the day figures adding none it can't name", async () => {
+  const agent = createAgent()
+  const { host, stores } = render([BBCA])
+  act(() => stores.dayStates.replace([BBCA_DAY]))
+  await settle()
+  expect(figures(host, "BBCA")).toHaveLength(8)
+  const components = agent
+    .snapshot()
+    .filter((entry) => !entry.offPage && entry.component !== "more")
+  for (const entry of components)
+    expect(
+      entry.label,
+      `${entry.component} ${entry.ref} has no name`
+    ).toBeTruthy()
+  const labels = components.map((entry) => entry.label)
+  for (const label of ["Pin BBCA", "Remove BBCA", "Net flow", "RVOL"])
+    expect(labels, `${label} is missing from the snapshot`).toContain(label)
 })

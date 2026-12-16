@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { clientRuntime } from "@workspace/client"
 import {
   StockCode,
   type BookEvent,
@@ -14,6 +15,8 @@ import { afterEach, expect, test, vi } from "vitest"
 
 import { makeBookEventStore } from "@/components/market-live/book-event-store"
 import { BookEventList } from "@/components/market-live/book-events"
+import { makeBookFiguresStore } from "@/components/market-live/book-figures-store"
+import { makeDayStateStore } from "@/components/market-live/day-state-store"
 import { OrderBookPanel } from "@/components/market-live/order-book-panel"
 import {
   applyConditions,
@@ -241,7 +244,12 @@ test("the ladder marks a level's events of the last 2 minutes under a legend", (
   const store = Effect.runSync(makeOrderBookStore(FOLK))
   store.replace(book)
   const host = render(
-    <OrderBookPanel store={store} marks={[appeared(34, 100)]} />
+    <OrderBookPanel
+      store={store}
+      dayStates={clientRuntime.runSync(makeDayStateStore())}
+      bookFigures={clientRuntime.runSync(makeBookFiguresStore())}
+      marks={[appeared(34, 100)]}
+    />
   )
   // A level's marks, not the Lot/Ord headers'.
   const marks = [...host.querySelectorAll<HTMLElement>("td abbr")]

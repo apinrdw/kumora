@@ -29,7 +29,11 @@ import { makeBookReadingsStore } from "./book-readings-store"
 import { BookReadout } from "./book-readout"
 import { makeCandleStore } from "./candle-store"
 import { landOnPicked, makeChartPair } from "./chart-pair"
-import { makeDayStateStore } from "./day-state-store"
+import {
+  makeBookFiguresStore,
+  type BookFiguresStore,
+} from "./book-figures-store"
+import { makeDayStateStore, type DayStateStore } from "./day-state-store"
 import type { HeatmapStore } from "./heatmap-store"
 import { LiveChart } from "./live-chart"
 import { LiveTape, useNewVersion } from "./live-tape"
@@ -234,9 +238,12 @@ export function useSelectedCodeDay({
   // it selected, so one store serves every code picked. The live page's
   // standout sweeps, every code's, likewise (`useAllCodes`). The watched
   // codes' best levels, which Market Ocean's watchlist books read (spec
-  // apinrdw/kumora#908); Live Waves' watchlist shows none.
-  const [{ dayStates, readings, watchedBooks }] = useState(() => ({
+  // apinrdw/kumora#908); Live Waves' watchlist shows none. The selected and
+  // watched codes' book figures, which both books read (spec
+  // apinrdw/kumora#974).
+  const [{ dayStates, bookFigures, readings, watchedBooks }] = useState(() => ({
     dayStates: clientRuntime.runSync(makeDayStateStore()),
+    bookFigures: clientRuntime.runSync(makeBookFiguresStore()),
     readings: Effect.runSync(makeBookReadingsStore),
     watchedBooks: Effect.runSync(makeWatchedBooksStore),
   }))
@@ -262,6 +269,7 @@ export function useSelectedCodeDay({
     candles,
     book,
     dayStates,
+    bookFigures,
   })
   const player = useSweepAlertPlayer(day)
   // The viewer socket feeds the whole page, so its reload alert sits above
@@ -274,6 +282,7 @@ export function useSelectedCodeDay({
       book.apply(message)
       heatmap.apply(message)
       dayStates.apply(message)
+      bookFigures.apply(message)
       readings.apply(message)
       watchedBooks.apply(message)
       bookEvents.apply(message)
@@ -286,6 +295,7 @@ export function useSelectedCodeDay({
       book,
       heatmap,
       dayStates,
+      bookFigures,
       readings,
       watchedBooks,
       bookEvents,
@@ -304,6 +314,7 @@ export function useSelectedCodeDay({
       book,
       heatmap,
       dayStates,
+      bookFigures,
       readings,
       watchedBooks,
       bookEvents,
@@ -421,6 +432,8 @@ export function SelectedCodeBook({ view }: { view: SelectedCodeDay }) {
   return (
     <BookPanel
       store={stores.book}
+      dayStates={stores.dayStates}
+      bookFigures={stores.bookFigures}
       heatmap={stores.heatmap}
       events={stores.bookEvents}
       cursor={cursor}
@@ -431,12 +444,16 @@ export function SelectedCodeBook({ view }: { view: SelectedCodeDay }) {
 
 function BookPanel({
   store,
+  dayStates,
+  bookFigures,
   heatmap,
   events,
   cursor,
   gaps,
 }: {
   store: OrderBookStore
+  dayStates: DayStateStore
+  bookFigures: BookFiguresStore
   heatmap: HeatmapStore
   events: BookEventStore
   cursor: ReplayCursor | undefined
@@ -444,10 +461,17 @@ function BookPanel({
 }) {
   const marks = useRecentBookEvents(events, cursor)
   return cursor === undefined ? (
-    <OrderBookPanel store={store} marks={marks} />
+    <OrderBookPanel
+      store={store}
+      dayStates={dayStates}
+      bookFigures={bookFigures}
+      marks={marks}
+    />
   ) : (
     <RecordedOrderBook
       store={store}
+      dayStates={dayStates}
+      bookFigures={bookFigures}
       heatmap={heatmap}
       cursor={cursor}
       gaps={gaps}

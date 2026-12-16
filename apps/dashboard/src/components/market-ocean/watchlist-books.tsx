@@ -15,6 +15,9 @@ import { Delta } from "@/components/k/delta"
 import { KIconButton } from "@/components/k/button"
 import { ImbalanceBar } from "@/components/market-live/book-readout"
 import type { BookReadingsStore } from "@/components/market-live/book-readings-store"
+import type { BookFiguresStore } from "@/components/market-live/book-figures-store"
+import { LabelledBar, BookMeters } from "@/components/market-live/book-meters"
+import { DayFigures } from "@/components/market-live/day-figures"
 import {
   useDayState,
   type DayStateStore,
@@ -24,12 +27,18 @@ import { priceTone } from "@/components/market-live/price-tone"
 import type { StockCodeList } from "@/components/market-live/use-stock-code-list"
 import type { WatchedBooksStore } from "@/components/market-live/watched-books-store"
 import { WatchlistFrame } from "@/components/market-live/watchlist"
-import { CHANGE_TONE, direction, plain, price } from "@/lib/format"
+import {
+  CHANGE_TONE,
+  NONE,
+  direction,
+  directionTone,
+  plain,
+  price,
+  signed,
+} from "@/lib/format"
 
 // The levels a side a watched book carries and shows.
 const LEVELS = 5
-
-const NONE = "—"
 
 const CELL = "h-5 px-1 tabular-nums"
 
@@ -159,11 +168,39 @@ function LastPrice({
   )
 }
 
+// The book's imbalance under its label and signed percent, apart from the
+// day meters above it.
+function Imbalance({ imbalance }: { imbalance: number | undefined }) {
+  const percent = imbalance === undefined ? undefined : imbalance * 100
+  return (
+    <LabelledBar
+      label="Imbalance"
+      value={
+        // Decision: a change shows ▲/▼ and no sign; a balance keeps its +/− sign
+        // (apps/dashboard/docs/adr/0168-only-a-change-gets-a-triangle-a-balance-keeps-its-sign.md)
+        percent === undefined
+          ? undefined
+          : `${Effect.runSync(signed(percent, 0))}%`
+      }
+      tone={
+        percent === undefined
+          ? undefined
+          : Effect.runSync(directionTone(Math.round(percent)))
+      }
+    >
+      <ImbalanceBar imbalance={imbalance} />
+    </LabelledBar>
+  )
+}
+
 interface WatchedBookViewProps {
   readonly code: StockCode
   readonly name: string | undefined
   readonly pinned: boolean
+  // A recorded day: the book's day figures stay live only.
+  readonly recorded: boolean
   readonly dayStates: DayStateStore
+  readonly bookFigures: BookFiguresStore
   readonly readings: BookReadingsStore
   readonly books: WatchedBooksStore
   readonly onSelect: (code: StockCode) => void
@@ -178,7 +215,9 @@ const WatchedBookView = memo(function WatchedBookView({
   code,
   name,
   pinned,
+  recorded,
   dayStates,
+  bookFigures,
   readings,
   books,
   onSelect,
@@ -230,9 +269,14 @@ const WatchedBookView = memo(function WatchedBookView({
           onClick={() => onRemove(code)}
         />
       </header>
-      <div className="grid grid-cols-[1fr] items-center">
-        <ImbalanceBar imbalance={imbalance} />
-      </div>
+      <DayFigures
+        dayStates={dayStates}
+        bookFigures={bookFigures}
+        code={code}
+        none={recorded}
+      />
+      <BookMeters store={bookFigures} code={code} none={recorded} />
+      <Imbalance imbalance={imbalance} />
       <Levels book={book} />
     </article>
   )
@@ -300,7 +344,9 @@ export function WatchlistBooks({
   codes,
   pinned,
   list,
+  recorded,
   dayStates,
+  bookFigures,
   readings,
   books,
   onAdd,
@@ -311,7 +357,10 @@ export function WatchlistBooks({
   codes: ReadonlyArray<StockCode>
   pinned: ReadonlyArray<StockCode>
   list: StockCodeList
+  // A recorded day, whose watched books show no day figures.
+  recorded: boolean
   dayStates: DayStateStore
+  bookFigures: BookFiguresStore
   readings: BookReadingsStore
   books: WatchedBooksStore
   onAdd: (code: StockCode) => void
@@ -356,7 +405,9 @@ export function WatchlistBooks({
               code={code}
               name={names?.get(code)}
               pinned={pinned.includes(code)}
+              recorded={recorded}
               dayStates={dayStates}
+              bookFigures={bookFigures}
               readings={readings}
               books={books}
               onSelect={onSelect}

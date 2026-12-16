@@ -36,23 +36,32 @@ const dayIndex = Effect.gen(function* () {
   return (yield* WorkerEnv).MARKET_LIVE_INDEX.getByName(DAY_INDEX)
 })
 
-// The day index's rows.
-export const stripDays = Effect.gen(function* () {
-  const index = yield* dayIndex
-  const response = yield* Effect.promise((): Promise<Response> =>
-    index.fetch(new URL(DayIndexPath, "https://day-index.invalid"))
-  )
-  const strip = yield* decodeDayStrip(
-    yield* Effect.promise(() => response.text())
-  )
-  return strip.days
-})
-
-// The index didn't take a post; its sender retries.
+// The index answered a call with an error: a post it didn't take, or a
+// strip it didn't give; its caller retries.
 class IndexRefused extends Schema.TaggedError<IndexRefused>()("IndexRefused", {
   path: Schema.String,
   status: Schema.Int,
 }) {}
+
+// The day index's rows. An index that can't be reached or answers an error
+// fails typed, never as a defect, so a caller's retry sees it.
+// Decision: today's volume baselines fold at most 40 recorded days, once a day
+// (packages/relay/docs/adr/0031-today-s-object-keeps-every-code-s-volume-baseline.md)
+export const stripDays = Effect.gen(function* () {
+  const index = yield* dayIndex
+  const response = yield* Effect.tryPromise((): Promise<Response> =>
+    index.fetch(new URL(DayIndexPath, "https://day-index.invalid"))
+  )
+  if (!response.ok)
+    return yield* new IndexRefused({
+      path: DayIndexPath,
+      status: response.status,
+    })
+  const strip = yield* decodeDayStrip(
+    yield* Effect.tryPromise(() => response.text())
+  )
+  return strip.days
+})
 
 // POSTs `body` to the day index at `path`: a sealed day's row, or a moved
 // day's date to mark it cold.

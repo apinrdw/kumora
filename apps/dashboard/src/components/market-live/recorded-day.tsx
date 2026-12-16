@@ -4,6 +4,7 @@
 // book and tape render unchanged, each read as of the cursor.
 import {
   clientRuntime,
+  fetchDayStrip,
   fetchRecordedBookChunk,
   fetchRecordedCandles,
   fetchRecordedGaps,
@@ -25,16 +26,19 @@ import {
   type WibDate,
   MINUTE_MS,
 } from "@workspace/relay"
-import { DateTime, Effect, Fiber, Option, Predicate } from "effect"
+import { DateTime, Effect, Fiber, Option, Predicate, Semaphore } from "effect"
 import type { HttpClient } from "effect/http/HttpClient"
 import { useEffect, useMemo, useState } from "react"
 
 import { KStatusPill } from "@/components/k/status-pill"
+import { isIndex } from "@/lib/bubbles"
 import { dayLabel, tapeTime } from "@/lib/format"
-import { dayStateAt } from "@/lib/recorded-day"
+import { bookFiguresAt, dayStateAt, earlierBaseline } from "@/lib/recorded-day"
+import type { VolumeBaseline } from "@/lib/volume-baseline"
 import { TAPE_INTERVAL_MS, gapAt, replayDay, tapeInstant } from "@/lib/replay"
 
 import type { CandleStore } from "./candle-store"
+import type { BookFiguresStore } from "./book-figures-store"
 import type { DayStateStore } from "./day-state-store"
 import type { HeatmapStore } from "./heatmap-store"
 import { useHeatmapNotRecorded } from "./use-heatmap"
@@ -183,36 +187,129 @@ const loadCandles = (day: WibDate, selected: StockCode, candles: CandleStore) =>
       })
   })
 
-// Each watchlist code's candles once, its row worked out at each minute of
-// the cursor.
-function followWatchlist(
-  day: WibDate,
-  watchlist: ReadonlyArray<StockCode>,
+// The selected code's volume baseline on `day`, from the recorded days
+// before it, asked for once per day and code; none until it lands, or when
+// it fails. An index has no book figures to compare, so it asks for nothing.
+const makeEarlierBaseline = (day: WibDate, selected: StockCode) =>
+  Effect.sync(() => {
+    let baseline: VolumeBaseline | undefined
+    const listeners = new Set<() => void>()
+    return {
+      get: () => baseline,
+      subscribe: (listener: () => void) => {
+        listeners.add(listener)
+        return () => void listeners.delete(listener)
+      },
+      load: () =>
+        isIndex(selected)
+          ? undefined
+          : runLoad(
+              Effect.gen(function* () {
+                const strip = yield* fetchDayStrip()
+                baseline = yield* earlierBaseline({
+                  day,
+                  code: selected,
+                  recorded: strip.map((each) => each.day),
+                  candles: (date) => fetchRecordedCandles(date, selected),
+                })
+                for (const listener of listeners) listener()
+              })
+            ),
+    }
+  })
+
+type EarlierBaseline = Effect.Success<ReturnType<typeof makeEarlierBaseline>>
+
+// How many of a day's Candles requests run at once.
+const CANDLES_AT_ONCE = 4
+
+// One recorded day's Candles answers by code: a code has none until its
+// answer lands, and none when the day didn't record it. A code is asked for
+// once; a request that failed forgets its code, so the next ask sends it
+// again. A day's answers land here and nowhere else: what follows another
+// day reads that day's holder, so it never shows these, however late they
+// land.
+const makeDayCandles = (day: WibDate) =>
+  Effect.sync(() => {
+    const answers = new Map<StockCode, RecordedCandles>()
+    const asked = new Set<StockCode>()
+    const listeners = new Set<() => void>()
+    const loads = makeLoads()
+    const atOnce = Semaphore.makeUnsafe(CANDLES_AT_ONCE)
+    const load = (code: StockCode) =>
+      Effect.gen(function* () {
+        const answer = yield* atOnce.withPermits(1)(
+          fetchRecordedCandles(day, code)
+        )
+        if (Option.isNone(answer)) return
+        answers.set(code, answer.value)
+        for (const listener of listeners) listener()
+      }).pipe(Effect.onError(() => Effect.sync(() => asked.delete(code))))
+    return {
+      get: (code: StockCode) => answers.get(code),
+      subscribe: (listener: () => void) => {
+        listeners.add(listener)
+        return () => void listeners.delete(listener)
+      },
+      ask: (codes: ReadonlyArray<StockCode>) => {
+        for (const code of codes) {
+          if (asked.has(code)) continue
+          asked.add(code)
+          loads.run(load(code))
+        }
+      },
+      stop: loads.stop,
+    }
+  })
+
+type DayCandles = Effect.Success<ReturnType<typeof makeDayCandles>>
+
+// The selected code's and each watchlist code's row at each minute of the
+// cursor, and the selected code's book figures with it; a watched book stays
+// live only. Every write replaces the stores with what this day's and this
+// code's own holders (`candles`, `baseline`) hold: at once, before anything
+// is asked for, then as each answer lands. So the stores never keep another
+// day's or code's figures while a request is out, or after it failed. Each
+// minute of the cursor asks again for a code whose request failed.
+function followFigures(
+  candles: DayCandles,
+  codes: readonly [StockCode, ...Array<StockCode>],
   cursor: ReplayCursor,
-  dayStates: DayStateStore
+  dayStates: DayStateStore,
+  bookFigures: BookFiguresStore,
+  baseline: EarlierBaseline
 ) {
-  let answers: ReadonlyArray<RecordedCandles> = []
-  let stop = () => {}
   const show = () => {
     const at = DateTime.makeUnsafe(cursor.state().at)
+    const shown = candles.get(codes[0])
+    const figures =
+      shown === undefined
+        ? undefined
+        : Effect.runSync(bookFiguresAt(shown, at, baseline.get()))
     dayStates.replace(
-      answers.flatMap((answer) => Effect.runSync(dayStateAt(answer, at)) ?? [])
+      codes.flatMap((code) => {
+        const answer = candles.get(code)
+        return answer === undefined
+          ? []
+          : (Effect.runSync(dayStateAt(answer, at)) ?? [])
+      })
     )
+    bookFigures.replace(figures === undefined ? [] : [figures])
   }
-  const stopLoad = runLoad(
-    Effect.gen(function* () {
-      const fetched = yield* Effect.forEach(
-        watchlist,
-        (code) => fetchRecordedCandles(day, code),
-        { concurrency: 4 }
-      )
-      answers = fetched.flatMap((answer) => Option.toArray(answer))
-      stop = onCursorKey(cursor, (at) => Math.floor(at / MINUTE_MS), show)
-    })
-  )
+  const stops = [
+    candles.subscribe(show),
+    baseline.subscribe(show),
+    onCursorKey(
+      cursor,
+      (at) => Math.floor(at / MINUTE_MS),
+      () => {
+        show()
+        candles.ask(codes)
+      }
+    ),
+  ]
   return () => {
-    stopLoad()
-    stop()
+    for (const stop of stops) stop()
   }
 }
 
@@ -264,7 +361,9 @@ function followTape(
 /**
  * Fills the stores with `day` at the cursor, when there is one: the selected
  * code's whole-day candles and its book frame in force, and its and each
- * watchlist code's Day state. Returns the day's relay gaps.
+ * watchlist code's Day state. Returns the day's relay gaps. `dayStates` and
+ * `bookFigures` may hold another day's or the live day's figures: they show
+ * none of them under `day`, and none of `day`'s once it is left.
  */
 export function useRecordedDay({
   day,
@@ -274,6 +373,7 @@ export function useRecordedDay({
   candles,
   book,
   dayStates,
+  bookFigures,
 }: {
   day: WibDate | undefined
   cursor: ReplayCursor | undefined
@@ -282,12 +382,17 @@ export function useRecordedDay({
   candles: CandleStore
   book: OrderBookStore
   dayStates: DayStateStore
+  bookFigures: BookFiguresStore
 }): ReadonlyArray<RelayGap> {
-  const [gaps, setGaps] = useState(NO_GAPS)
+  // Kept with the day they answer for, so another day shows none of them.
+  const [held, setHeld] = useState<{
+    readonly day: WibDate
+    readonly gaps: ReadonlyArray<RelayGap>
+  }>()
   useEffect(() => {
     if (day === undefined) return
     return runLoad(
-      Effect.map(fetchRecordedGaps(day), (answer) => setGaps(answer))
+      Effect.map(fetchRecordedGaps(day), (gaps) => setHeld({ day, gaps }))
     )
   }, [day])
   useEffect(() => {
@@ -300,14 +405,52 @@ export function useRecordedDay({
   }, [day, selected, cursor, book])
   // The selected code's figures head the chart.
   const watched = useMemo(
-    () => [...new Set([selected, ...watchlist])],
+    (): readonly [StockCode, ...Array<StockCode>] => [
+      selected,
+      ...watchlist.filter((code) => code !== selected),
+    ],
     [selected, watchlist]
   )
+  const baseline = useMemo(
+    () =>
+      day === undefined
+        ? undefined
+        : Effect.runSync(makeEarlierBaseline(day, selected)),
+    [day, selected]
+  )
+  useEffect(() => baseline?.load(), [baseline])
+  const dayCandles = useMemo(
+    () => (day === undefined ? undefined : Effect.runSync(makeDayCandles(day))),
+    [day]
+  )
+  // Leaving the day stops its loads and takes its rows and figures off the
+  // stores: the next day's are its own, and the live day's come from the
+  // viewer socket.
   useEffect(() => {
-    if (day === undefined || cursor === undefined) return
-    return followWatchlist(day, watched, cursor, dayStates)
-  }, [day, cursor, watched, dayStates])
-  return gaps
+    if (dayCandles === undefined) return
+    return () => {
+      dayCandles.stop()
+      dayStates.replace([])
+      bookFigures.replace([])
+    }
+  }, [dayCandles, dayStates, bookFigures])
+  useEffect(() => {
+    if (
+      dayCandles === undefined ||
+      cursor === undefined ||
+      baseline === undefined
+    )
+      return
+    return followFigures(
+      dayCandles,
+      watched,
+      cursor,
+      dayStates,
+      bookFigures,
+      baseline
+    )
+  }, [dayCandles, cursor, watched, dayStates, bookFigures, baseline])
+  return held !== undefined && held.day === day ? held.gaps : NO_GAPS
 }
 
 const NO_GAPS: ReadonlyArray<RelayGap> = []
@@ -359,12 +502,16 @@ export function RecordedTape({
 // record the code's book, as its heatmap answer says.
 export function RecordedOrderBook({
   store,
+  dayStates,
+  bookFigures,
   heatmap,
   cursor,
   gaps,
   marks,
 }: {
   store: OrderBookStore
+  dayStates: DayStateStore
+  bookFigures: BookFiguresStore
   heatmap: HeatmapStore
   cursor: ReplayCursor
   gaps: ReadonlyArray<RelayGap>
@@ -378,6 +525,8 @@ export function RecordedOrderBook({
   return (
     <OrderBookPanel
       store={store}
+      dayStates={dayStates}
+      bookFigures={bookFigures}
       recorded
       notRecorded={inGap || notRecorded}
       marks={marks}

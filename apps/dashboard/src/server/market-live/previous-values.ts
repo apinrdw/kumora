@@ -19,8 +19,13 @@ const decodeDayValues = Schema.decodeUnknownEffect(DayValuesJson)
 // object built it or the move stored it (cold-days.ts); and a day's answer
 // without values.
 export const dayValuesResponse = (body: ReadableStream | string) =>
-  new Response(body, { headers: { "Content-Type": "application/json" } })
-export const noDayValues = () => new Response(null, { status: 404 })
+  Effect.sync(
+    () =>
+      new Response(body, { headers: { "Content-Type": "application/json" } })
+  )
+export const noDayValues = Effect.sync(
+  () => new Response(null, { status: 404 })
+)
 
 // A day's answer to ObjectPath.dayValues: every stock code's regular-board
 // value once sealed, 404 before, as a day still recording would answer
@@ -31,9 +36,9 @@ export const dayValuesAnswer = Effect.fnUntraced(function* (
     ReadonlyArray<{ readonly code: StockCode; readonly value: number }>
   >
 ) {
-  if (!sealed) return noDayValues()
+  if (!sealed) return yield* noDayValues
   const values = (yield* days).map(({ code, value }) => [code, value] as const)
-  return dayValuesResponse(yield* encodeDayValues({ values }))
+  return yield* dayValuesResponse(yield* encodeDayValues({ values }))
 })
 
 // The previous trading day looks back at most this many days, far past the

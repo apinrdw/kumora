@@ -3,12 +3,17 @@ import { cn } from "@workspace/ui/lib/utils"
 import { Effect, DateTime } from "effect"
 import { useSyncExternalStore } from "react"
 
+import { KMeter } from "@/components/k/meter"
 import { FEED_LABEL } from "@/lib/feed-label"
 import { compact, plain, tapeTime } from "@/lib/format"
 
 import { LadderMarks, LadderMarksLegend } from "./book-events"
+import type { BookFiguresStore } from "./book-figures-store"
+import { BookMeters } from "./book-meters"
+import { DayFigures } from "./day-figures"
+import type { DayStateStore } from "./day-state-store"
 import { StaleSince, useMergedStale } from "./market-conditions"
-import type { OrderBookStore } from "./order-book-store"
+import type { HeldBook, OrderBookStore } from "./order-book-store"
 import { priceTone } from "./price-tone"
 
 // The ladder shows 10 levels a side; the depth curve draws 20 (spec
@@ -124,17 +129,7 @@ function Totals({ book }: { book: OrderBook }) {
           lots
         </span>
       </div>
-      <div
-        role="meter"
-        aria-label="Bid share"
-        aria-valuenow={Math.round(bidShare)}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        className="flex h-1.5 overflow-hidden rounded-full"
-      >
-        <i className="bg-up" style={{ width: `${bidShare}%` }} />
-        <i className="bg-down flex-1" />
-      </div>
+      <KMeter label="Bid share" value={Math.round(bidShare)} shape="split" />
     </div>
   )
 }
@@ -269,17 +264,23 @@ function Ladder({
 }
 
 // The selected code's order book as an IDX ladder, live from the viewer
-// socket through `store`, with its depth curve and totals underneath. On a
-// recorded day, `recorded`: the stored frame in force, headed by its time,
-// and `notRecorded` inside a relay gap. With `marks`, the ladder marks the
+// socket through `store`, under the code's day figures and Net flow from
+// `dayStates` and `bookFigures`, and with its depth curve and totals
+// underneath. On a recorded day,
+// `recorded`: the stored frame in force, headed by its time, and
+// `notRecorded` inside a relay gap. With `marks`, the ladder marks the
 // levels' recent book events, under a legend.
 export function OrderBookPanel({
   store,
+  dayStates,
+  bookFigures,
   recorded = false,
   notRecorded = false,
   marks,
 }: {
   store: OrderBookStore
+  dayStates: DayStateStore
+  bookFigures: BookFiguresStore
   recorded?: boolean
   notRecorded?: boolean
   marks?: ReadonlyArray<BookEvent> | undefined
@@ -291,6 +292,7 @@ export function OrderBookPanel({
   )
   // Both feeds down: the last good book stays, dimmed under a warning border.
   const stale = useMergedStale()
+  const dim = stale ? "opacity-60" : undefined
   return (
     <section
       aria-label="Order book"
@@ -324,25 +326,46 @@ export function OrderBookPanel({
           </span>
         )}
       </header>
-      {notRecorded ? (
-        <p className="py-6 text-center text-[13px] text-muted-foreground">
-          Not recorded
-        </p>
-      ) : book === undefined ? (
-        <p className="py-6 text-center text-[13px] text-muted-foreground">
-          No data yet.
-        </p>
-      ) : book._tag === "IndexHasNoBook" ? (
-        <p className="py-6 text-center text-[13px] text-muted-foreground">
-          Indices have no order book.
-        </p>
-      ) : (
-        <div className={cn("flex flex-col gap-2", stale && "opacity-60")}>
-          <Ladder book={book} marks={marks} />
-          <DepthCurve book={book} />
-          <Totals book={book} />
-        </div>
-      )}
+      <DayFigures
+        dayStates={dayStates}
+        bookFigures={bookFigures}
+        code={store.code}
+        withLast
+        className={dim}
+      />
+      <BookMeters store={bookFigures} code={store.code} className={dim} />
+      <BookBody book={book} notRecorded={notRecorded} dim={dim} marks={marks} />
     </section>
+  )
+}
+
+// The ladder, depth curve and totals, or why there are none.
+function BookBody({
+  book,
+  notRecorded,
+  dim,
+  marks,
+}: {
+  book: HeldBook
+  notRecorded: boolean
+  dim: string | undefined
+  marks: ReadonlyArray<BookEvent> | undefined
+}) {
+  if (notRecorded || book?._tag !== "OrderBook")
+    return (
+      <p className="py-6 text-center text-[13px] text-muted-foreground">
+        {notRecorded
+          ? "Not recorded"
+          : book === undefined
+            ? "No data yet."
+            : "Indices have no order book."}
+      </p>
+    )
+  return (
+    <div className={cn("flex flex-col gap-2", dim)}>
+      <Ladder book={book} marks={marks} />
+      <DepthCurve book={book} />
+      <Totals book={book} />
+    </div>
   )
 }

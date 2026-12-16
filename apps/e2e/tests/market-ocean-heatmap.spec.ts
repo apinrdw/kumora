@@ -22,6 +22,7 @@ import {
 } from "../support/clock"
 import {
   ajaibTradeToday,
+  expectNoCodeListYet,
   freshCode,
   freshTradeNumbers,
   openIngest,
@@ -35,7 +36,9 @@ test.use({ storageState: MEMBER.storageState })
 
 test("the selected code's book heatmap shades behind the candle chart's candles, live and on a recorded day", async ({
   page,
+  request,
 }) => {
+  await expectNoCodeListYet(request)
   // A code of its own, which this page views, so today's object records its
   // books.
   const code = freshCode("HM")

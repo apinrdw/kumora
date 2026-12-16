@@ -374,9 +374,51 @@ describe("viewer protocol, down", () => {
       })
   )
 
+  it.effect("book figures round trip in a snapshot and a delta", () =>
+    Effect.gen(function* () {
+      assert.strictEqual(ViewerProtocolVersion, 13)
+      const figures = {
+        code: StockCode.make("BBCA"),
+        value: 161_250_000_000,
+        volume: 768_900,
+        buyValue: 60_000_000_000,
+        sellValue: 68_760_000_000,
+      }
+      const snapshot: ViewerDown = {
+        _tag: "Snapshot",
+        at: DateTime.makeUnsafe("2026-11-18T03:00:00.250Z"),
+        selected: StockCode.make("BBCA"),
+        tape: [],
+        candles: [],
+        footprints: [],
+        conditions: {
+          phase: "session-1",
+          relayOnline: true,
+          feeds: { Stockbit: "live", Ajaib: "live" },
+          gaps: [],
+        },
+        bookFigures: [figures],
+      }
+      assert.deepStrictEqual(
+        yield* decodeViewerDown(yield* encodeViewerDown(snapshot)),
+        snapshot
+      )
+      const delta: ViewerDown = {
+        _tag: "Delta",
+        at: DateTime.makeUnsafe("2026-11-18T03:00:00.500Z"),
+        tape: [],
+        candles: [],
+        bookFigures: [{ ...figures, buyValue: 61_000_000_000 }],
+      }
+      assert.deepStrictEqual(
+        yield* decodeViewerDown(yield* encodeViewerDown(delta)),
+        delta
+      )
+    })
+  )
+
   it.effect("book readings round trip in a delta and a snapshot", () =>
     Effect.gen(function* () {
-      assert.strictEqual(ViewerProtocolVersion, 12)
       const readings: BookReadings = {
         code: StockCode.make("ERAA"),
         at: DateTime.makeUnsafe("2026-11-18T03:00:00.125Z"),

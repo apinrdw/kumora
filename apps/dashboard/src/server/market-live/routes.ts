@@ -26,6 +26,12 @@ export const ObjectPath = {
   // A sealed day's every code's value (GET), asked by the next trading
   // day's object (previous-values.ts). No Worker route reaches it.
   dayValues: "/day-values",
+  // A sealed day's every code's regular-board lots by minute (GET), asked by
+  // a later day's object for its volume baselines (volume-baselines.ts). No
+  // Worker route reaches it.
+  // Decision: today's volume baselines fold at most 40 recorded days, once a day
+  // (packages/relay/docs/adr/0031-today-s-object-keeps-every-code-s-volume-baseline.md)
+  dayVolumes: "/day-volumes",
 } as const
 
 // The index Durable Object (day-index-object.ts): one, by this name. A day's
