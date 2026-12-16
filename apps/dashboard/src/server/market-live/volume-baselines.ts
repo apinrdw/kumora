@@ -19,16 +19,27 @@ import { Fact, type Sql } from "./day-store.ts"
 
 const Minutes = Schema.Array(Schema.Tuple([Schema.Int, Schema.Finite]))
 const CodeVolumes = Schema.Tuple([StockCode, Minutes])
-// The answer's text is `{"codes":[...]}`, each code's entry encoded, and
-// decoded, alone: a decoded copy of every entry at once held a day's lots
-// twice.
+// The answer's text is `{"codes":[...]}`, each code's entry encoded alone,
+// and checked in place: a decoded copy of every entry at once held a day's
+// lots twice.
 const encodeCodeVolumes = Schema.encodeEffect(
   Schema.fromJsonString(CodeVolumes)
 )
 const decodeDayVolumes = Schema.decodeUnknownEffect(
   Schema.fromJsonString(Schema.Struct({ codes: Schema.Array(Schema.Unknown) }))
 )
-const decodeCodeVolumes = Schema.decodeUnknownEffect(CodeVolumes)
+const isCodeVolumes = Schema.is(CodeVolumes)
+
+// A day's lots by code; none for an answer that doesn't decode, which the
+// day would answer the same again.
+const dayEntries = (text: string) =>
+  decodeDayVolumes(text).pipe(
+    Effect.map(({ codes }) => {
+      const entries = codes.filter(isCodeVolumes)
+      return entries.length === codes.length ? entries : undefined
+    }),
+    Effect.orElseSucceed(() => undefined)
+  )
 
 const BaselineJson = Schema.fromJsonString(Minutes)
 const encodeCurve = Schema.encodeEffect(BaselineJson)
@@ -98,7 +109,14 @@ class DayVolumesRefused extends Schema.TaggedError<DayVolumesRefused>()(
   { date: WibDate, status: Schema.Int }
 ) {}
 
-// What today's object reads its baselines through.
+// SQLite refused the read's rows or the fact of its days.
+class BaselinesNotStored extends Schema.TaggedError<BaselinesNotStored>()(
+  "BaselinesNotStored",
+  { cause: Schema.Defect() }
+) {}
+
+// What today's object reads its baselines through. Each fails typed, never
+// as a defect, so the read's retry sees it.
 export interface EarlierDays {
   // The days the day index lists as recorded.
   readonly recorded: Effect.Effect<ReadonlyArray<WibDate>, unknown, WorkerEnv>
@@ -127,6 +145,27 @@ export const makeVolumeBaselines = Effect.fnUntraced(function* (options: {
   let version = 0
   const held = new Map<Code, VolumeBaseline | undefined>()
 
+  // The read's rows and the fact of its days. SQLite's refusal is a defect
+  // in the day store; here it fails the read, which runs again.
+  const store = Effect.fnUntraced(
+    function* (
+      rows: ReadonlyArray<readonly [Code, number, string]>,
+      days: string
+    ) {
+      yield* Effect.sync(() =>
+        sql.transaction(() => {
+          sql.exec("DELETE FROM volume_baselines")
+          for (const row of rows)
+            sql.exec("INSERT INTO volume_baselines VALUES (?, ?, ?)", ...row)
+        })
+      )
+      yield* options.setFact(Fact.volumeBaselines, days)
+    },
+    Effect.catchDefect((cause) =>
+      Effect.fail(new BaselinesNotStored({ cause }))
+    )
+  )
+
   const fold = Effect.fnUntraced(function* (earlier: EarlierDays) {
     const days = yield* earlierDays(yield* earlier.recorded, options.date)
     const folded = yield* makeBaselineFold
@@ -136,24 +175,20 @@ export const makeVolumeBaselines = Effect.fnUntraced(function* (options: {
       if (response.status === 404) continue
       if (!response.ok)
         return yield* new DayVolumesRefused({ date, status: response.status })
-      const { codes } = yield* decodeDayVolumes(
+      const entries = yield* dayEntries(
         yield* Effect.tryPromise(() => response.text())
       )
-      for (const entry of codes)
-        yield* folded.add([yield* decodeCodeVolumes(entry)])
+      if (entries === undefined) {
+        yield* Effect.logWarning("A day's lots don't decode; not kept", date)
+        continue
+      }
+      yield* folded.add(entries)
       kept.push(date)
     }
     const rows: Array<readonly [Code, number, string]> = []
     for (const [code, baseline] of yield* folded.baselines)
       rows.push([code, baseline.days, yield* encodeCurve(baseline.curve)])
-    yield* Effect.sync(() =>
-      sql.transaction(() => {
-        sql.exec("DELETE FROM volume_baselines")
-        for (const row of rows)
-          sql.exec("INSERT INTO volume_baselines VALUES (?, ?, ?)", ...row)
-      })
-    )
-    yield* options.setFact(Fact.volumeBaselines, yield* encodeReadDays(kept))
+    yield* store(rows, yield* encodeReadDays(kept))
     held.clear()
     read = true
     version++
