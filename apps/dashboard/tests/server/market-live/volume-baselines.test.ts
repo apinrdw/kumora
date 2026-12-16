@@ -10,10 +10,12 @@ import {
   decodeViewerDown,
   type BookFigures,
 } from "@workspace/relay"
+import { WorkerEnv } from "@workspace/server"
 import { Effect } from "effect"
 import { TestClock } from "effect/testing"
 
-import type { Sql } from "@/server/market-live/day-store"
+import { stripDays } from "@/server/market-live/day-calls"
+import type { Sql, SqlValue } from "@/server/market-live/day-store"
 import type { EarlierDays } from "@/server/market-live/volume-baselines"
 
 import { stockbitTrade, tradingDay } from "./day-harness"
@@ -93,6 +95,56 @@ const earlier = (
         : answer()
     }),
 })
+
+// The index's days as the day index answers its strip, through the
+// production read of it, on a Worker whose index Durable Object `fetch`
+// answers as `index` says: today's and SIX_DAYS' days.
+const throughIndex = (
+  index: (strip: Response) => Effect.Effect<Response, Error>,
+  asked: Array<string>
+): EarlierDays => {
+  const strip = () =>
+    new Response(
+      JSON.stringify({
+        days: [TODAY, ...SIX_DAYS.map(([day]) => day)].map((day) => ({
+          day,
+          trades: 1,
+          gap: false,
+        })),
+      })
+    )
+  const env = {
+    MARKET_LIVE_INDEX: {
+      getByName: () => ({
+        fetch: () => Effect.runPromise(index(strip())),
+      }),
+    },
+  } as unknown as WorkerEnv["Service"]
+  return {
+    ...earlier(SIX_DAYS, asked),
+    recorded: Effect.map(stripDays, (days) => days.map(({ day }) => day)).pipe(
+      Effect.provideService(WorkerEnv, env)
+    ),
+  }
+}
+
+// `sql`, its first statement that `refuses` matches thrown by SQLite
+// instead: a query of a table that isn't there.
+const refusingOnce = (
+  sql: Sql,
+  refuses: (query: string, bindings: ReadonlyArray<SqlValue>) => boolean
+): Sql => {
+  let refused = false
+  return {
+    ...sql,
+    exec: (query, ...bindings) => {
+      if (refused || !refuses(query, bindings))
+        return sql.exec(query, ...bindings)
+      refused = true
+      return sql.exec("SELECT * FROM refused_once")
+    },
+  }
+}
 
 // Today's object on `sql` at 09:00:30, its relay connected, with a page
 // watching UNTR; UNTR has traded 30 lots.
@@ -235,6 +287,89 @@ describe("today's volume baselines", () => {
         yield* TestClock.adjust("1 second")
         // Now 09:01: 35 lots by 09:00, 20 more by 09:01.
         assert.strictEqual((yield* live.untr)?.baselineVolume, 55)
+      })
+  )
+
+  it.effect(
+    "a day index that can't be reached is tried again a minute on",
+    () =>
+      Effect.gen(function* () {
+        let reached = false
+        const asked: Array<string> = []
+        const index = (strip: Response) => {
+          if (reached) return Effect.succeed(strip)
+          reached = true
+          return Effect.fail(new TypeError("Network connection lost"))
+        }
+        const live = yield* today(memorySql(), throughIndex(index, asked))
+        assert.isUndefined((yield* live.untr)?.baselineVolume)
+        yield* TestClock.adjust("1 minute")
+        yield* TestClock.adjust("1 second")
+        assert.strictEqual((yield* live.untr)?.baselineVolume, 55)
+      })
+  )
+
+  it.effect("a day index answering an error is tried again a minute on", () =>
+    Effect.gen(function* () {
+      let served = false
+      const index = (strip: Response) => {
+        if (served) return Effect.succeed(strip)
+        served = true
+        return Effect.succeed(new Response("overloaded", { status: 503 }))
+      }
+      const live = yield* today(memorySql(), throughIndex(index, []))
+      assert.isUndefined((yield* live.untr)?.baselineVolume)
+      yield* TestClock.adjust("1 minute")
+      yield* TestClock.adjust("1 second")
+      assert.strictEqual((yield* live.untr)?.baselineVolume, 55)
+    })
+  )
+
+  for (const [what, refuses] of [
+    [
+      "its rows",
+      (query: string) => query.startsWith("INSERT INTO volume_baselines"),
+    ],
+    [
+      "the fact of its days",
+      (query: string, bindings: ReadonlyArray<SqlValue>) =>
+        query.includes("INTO facts") && bindings[0] === "volume-baselines",
+    ],
+  ] as const)
+    it.effect(`storage refusing ${what} is tried again a minute on`, () =>
+      Effect.gen(function* () {
+        const asked: Array<string> = []
+        const live = yield* today(
+          refusingOnce(memorySql(), refuses),
+          earlier(SIX_DAYS, asked)
+        )
+        assert.isUndefined((yield* live.untr)?.baselineVolume)
+        yield* TestClock.adjust("1 minute")
+        yield* TestClock.adjust("1 second")
+        assert.strictEqual((yield* live.untr)?.baselineVolume, 55)
+      })
+    )
+
+  it.effect(
+    "a day whose answer doesn't decode is a day not kept: asking again gets the same answer",
+    () =>
+      Effect.gen(function* () {
+        const asked: Array<string> = []
+        const days = SIX_DAYS.map(
+          ([day, answer]) =>
+            [
+              day,
+              day === "2026-11-04"
+                ? () => answered([["UNTR", [[NINE, Number.NaN]]]])
+                : answer,
+            ] as const
+        )
+        const live = yield* today(memorySql(), earlier(days, asked))
+        // 09:00: (10 + 20 + 40 + 50 + 60) / 5, without 11-04's 30.
+        assert.strictEqual((yield* live.untr)?.baselineVolume, 36)
+        const once = asked.length
+        yield* TestClock.adjust("2 minutes")
+        assert.strictEqual(asked.length, once)
       })
   )
 
