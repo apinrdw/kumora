@@ -63,14 +63,16 @@ export function DayFigures({
   store,
   code,
   withLast = false,
+  className,
 }: {
   store: DayStateStore
   code: StockCode
   withLast?: boolean
+  className?: string | undefined
 }) {
   const state = useDayState(store, code)
   return (
-    <div className="@container/figures">
+    <div className={cn("@container/figures", className)}>
       <dl
         aria-label="Day figures"
         className="grid grid-cols-[repeat(2,auto_minmax(0,1fr))] gap-x-1.5 gap-y-px text-[11px] leading-4 @[15rem]/figures:grid-cols-[repeat(3,auto_minmax(0,1fr))]"

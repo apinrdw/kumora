@@ -29,7 +29,7 @@ import { makeBookReadingsStore } from "./book-readings-store"
 import { BookReadout } from "./book-readout"
 import { makeCandleStore } from "./candle-store"
 import { landOnPicked, makeChartPair } from "./chart-pair"
-import { makeDayStateStore } from "./day-state-store"
+import { makeDayStateStore, type DayStateStore } from "./day-state-store"
 import type { HeatmapStore } from "./heatmap-store"
 import { LiveChart } from "./live-chart"
 import { LiveTape, useNewVersion } from "./live-tape"
@@ -421,6 +421,7 @@ export function SelectedCodeBook({ view }: { view: SelectedCodeDay }) {
   return (
     <BookPanel
       store={stores.book}
+      dayStates={stores.dayStates}
       heatmap={stores.heatmap}
       events={stores.bookEvents}
       cursor={cursor}
@@ -431,12 +432,14 @@ export function SelectedCodeBook({ view }: { view: SelectedCodeDay }) {
 
 function BookPanel({
   store,
+  dayStates,
   heatmap,
   events,
   cursor,
   gaps,
 }: {
   store: OrderBookStore
+  dayStates: DayStateStore
   heatmap: HeatmapStore
   events: BookEventStore
   cursor: ReplayCursor | undefined
@@ -444,10 +447,11 @@ function BookPanel({
 }) {
   const marks = useRecentBookEvents(events, cursor)
   return cursor === undefined ? (
-    <OrderBookPanel store={store} marks={marks} />
+    <OrderBookPanel store={store} dayStates={dayStates} marks={marks} />
   ) : (
     <RecordedOrderBook
       store={store}
+      dayStates={dayStates}
       heatmap={heatmap}
       cursor={cursor}
       gaps={gaps}

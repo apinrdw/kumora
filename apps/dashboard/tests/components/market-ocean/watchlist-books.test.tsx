@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { createAgent } from "@ui-sdk/react/agent"
 import { clientRuntime } from "@workspace/client"
 import {
   StockCode,
@@ -290,4 +291,23 @@ test("a watched book's day figures follow its Day state", async () => {
   await settle()
   expect(figures(host, "BBCA")[1]).toEqual(["High", "9,200"])
   expect(figures(host, "BBCA")[5]).toEqual(["Vol", "1.3 M"])
+})
+
+test("an agent finds every control on a watched book by name, the day figures adding none it can't name", async () => {
+  const agent = createAgent()
+  const { host, stores } = render([BBCA])
+  act(() => stores.dayStates.replace([BBCA_DAY]))
+  await settle()
+  expect(figures(host, "BBCA")).toHaveLength(7)
+  const components = agent
+    .snapshot()
+    .filter((entry) => !entry.offPage && entry.component !== "more")
+  for (const entry of components)
+    expect(
+      entry.label,
+      `${entry.component} ${entry.ref} has no name`
+    ).toBeTruthy()
+  const labels = components.map((entry) => entry.label)
+  for (const label of ["Pin BBCA", "Remove BBCA"])
+    expect(labels, `${label} is missing from the snapshot`).toContain(label)
 })
