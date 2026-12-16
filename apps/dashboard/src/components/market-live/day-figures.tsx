@@ -119,9 +119,10 @@ export const dayFigures = Effect.fnUntraced(function* (
 /**
  * `code`'s day figures from its Day state and its book figures, live, as
  * label/value pairs: 3 columns, or 2 in a container narrower than 15rem,
- * like Market Ocean's 217 px book column. `withLast` adds Last, which a
- * watched book keeps in its header instead. `none` shows every figure as a
- * dash: a watched book on a recorded day, which stays live only.
+ * like a watched book in Market Ocean's watchlist column below about
+ * 1520 px. `withLast` adds Last, which a watched book keeps in its header
+ * instead. `none` shows every figure as a dash: a watched book on a
+ * recorded day, which stays live only.
  */
 export function DayFigures({
   dayStates,

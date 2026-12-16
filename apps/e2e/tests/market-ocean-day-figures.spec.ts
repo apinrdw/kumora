@@ -3,7 +3,7 @@
 // as a grid of label/value pairs above their levels, Open, High, Low and
 // Last tinted against the previous close. The Order book's grid adds Last; a
 // watched book keeps it in its header. 3 columns in a 20rem watched book, 2
-// in Market Ocean's 217 px book column.
+// in a grid narrower than 15rem, as a watched book's is at 1440 px.
 //
 // Ticket apinrdw/kumora#977: both books add VWAP to the grid, equal to the
 // footprint chart's, and Net flow over a meter of the buy share.
@@ -58,11 +58,13 @@ const pairs = (figures: Locator) =>
     ])
   )
 
-// How many label/value columns the grid lays out.
-const columns = (figures: Locator) =>
-  figures.evaluate(
-    (list) => getComputedStyle(list).gridTemplateColumns.split(" ").length / 2
-  )
+// The grid's width and how many label/value columns it lays out, read
+// together so the two are of one layout.
+const laidOut = (figures: Locator) =>
+  figures.evaluate((list) => ({
+    width: list.clientWidth,
+    columns: getComputedStyle(list).gridTemplateColumns.split(" ").length / 2,
+  }))
 
 // The figures that run past their own box or the grid's.
 const clipped = (figures: Locator) =>
@@ -155,30 +157,44 @@ test("a watched book and the Order book show dashes, then the code's day figures
   relay.close()
 })
 
-for (const width of [2560, 5120])
-  test(`at ${width} px a watched book's grid has 3 columns and the Order book's 2 below 15rem, none clipping a figure`, async ({
-    page,
-  }) => {
+// Each grid's columns are expected from its own measured width, never from
+// a width written here: which column is narrow is the page layout's to
+// change. The Order book's was 217 px at 2560 px until apinrdw/kumora#981
+// widened it to 325 px, and the 217 this test held failed only in CI, which
+// runs a PR merged into its base. The widths end by having shown both
+// layouts, so the 2 columns are read off a real narrow grid: the watched
+// book's, 213 px at 1440 px. If no grid is narrow any more, add a width
+// where one is.
+test("from 1440 to 5120 px each book's grid has 3 columns, or 2 when narrower than 15rem, none clipping a figure", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 1440 })
+  const relay = await openIngest()
+  const code = freshCode("DFW")
+  await open(page, code, [code])
+  // Wide figures: a five-digit price and value in the hundreds of millions.
+  await relay.sendStockbit([stockbitLivePriceFrameNow(code, 48_975, 49_000)])
+  const grids = {
+    "watched book": figuresOf(watched(page, code)),
+    "Order book": figuresOf(page.getByRole("region", { name: "Order book" })),
+  }
+  await expect(
+    grids["watched book"].locator("dt", { hasText: "Open" }).locator("+ dd")
+  ).toHaveText("48,975")
+  const shown = new Set<number>()
+  for (const width of [1440, 2560, 5120]) {
     await page.setViewportSize({ width, height: 1440 })
-    const relay = await openIngest()
-    const code = freshCode("DFW")
-    await open(page, code, [code])
-    // Wide figures: a five-digit price and value in the trillions.
-    await relay.sendStockbit([stockbitLivePriceFrameNow(code, 48_975, 49_000)])
-    const card = figuresOf(watched(page, code))
-    const book = figuresOf(page.getByRole("region", { name: "Order book" }))
-    await expect(
-      card.locator("dt", { hasText: "Open" }).locator("+ dd")
-    ).toHaveText("48,975")
-    expect(await columns(card)).toBe(3)
-    const bookWidth = await book.evaluate((list) => list.clientWidth)
-    // Market Ocean's book column is 217 px at 2560 px.
-    if (width === 2560) expect(bookWidth).toBeLessThan(240)
-    expect(await columns(book)).toBe(bookWidth < 240 ? 2 : 3)
-    expect(await clipped(card)).toEqual([])
-    expect(await clipped(book)).toEqual([])
-    relay.close()
-  })
+    for (const [name, grid] of Object.entries(grids)) {
+      const laid = await laidOut(grid)
+      const where = `the ${name}'s grid, ${laid.width} px wide in a ${width} px page`
+      expect(laid.columns, where).toBe(laid.width < 240 ? 2 : 3)
+      expect(await clipped(grid), where).toEqual([])
+      shown.add(laid.columns)
+    }
+  }
+  expect(shown, "the columns these widths showed").toEqual(new Set([2, 3]))
+  relay.close()
+})
 
 // A book's figure by its label in the grid.
 const figure = (scope: Locator, label: string) =>
