@@ -7,7 +7,7 @@ import { KMeter } from "@/components/k/meter"
 import { bookReading } from "@/lib/book-figures"
 import { NONE, compact, directionTone, sign } from "@/lib/format"
 
-import { useBookFigures, type DayStateStore } from "./day-state-store"
+import { useBookFigures, type BookFiguresStore } from "./book-figures-store"
 
 // Net flow as a signed rupiah figure, −8.76 B.
 // Decision: a change shows ▲/▼ and no sign; a balance keeps its +/− sign
@@ -70,7 +70,7 @@ export function BookMeters({
   none = false,
   className,
 }: {
-  store: DayStateStore
+  store: BookFiguresStore
   code: StockCode
   none?: boolean
   className?: string | undefined

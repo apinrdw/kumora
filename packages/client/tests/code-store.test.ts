@@ -3,11 +3,11 @@ import { Deferred, Effect, Queue, Stream } from "effect"
 
 import {
   FrameScheduler,
-  makeDayStateStore,
-  selectDayState,
+  makeCodeStore,
+  selectCode,
   StockCode,
 } from "@workspace/client"
-import type { DayStateUpdate } from "@workspace/client"
+import type { CodeUpdate } from "@workspace/client"
 import { manualFrames } from "@workspace/client/testing"
 
 type TestDayState = { readonly last: number }
@@ -25,21 +25,21 @@ const initial = new Map<StockCode, TestDayState>([
 // A store over a test source the test pushes updates into, with frames
 // stepped by hand.
 const harness = Effect.gen(function* () {
-  const updates = yield* Queue.unbounded<DayStateUpdate<TestDayState>>()
+  const updates = yield* Queue.unbounded<CodeUpdate<TestDayState>>()
   const frames = yield* manualFrames
-  const store = yield* makeDayStateStore({
+  const store = yield* makeCodeStore({
     source: Stream.fromQueue(updates),
     initial,
   }).pipe(Effect.provideService(FrameScheduler, frames.scheduler))
-  const push = (code: StockCode, dayState: TestDayState) =>
-    Queue.offer(updates, { code, dayState })
+  const push = (code: StockCode, value: TestDayState) =>
+    Queue.offer(updates, { code, value })
   return { store, frames, push }
 })
 
 // Lets the forked source fiber drain what the test pushed.
 const settle = Effect.repeat(Effect.yieldNow, { times: 10 })
 
-describe("Day state store", () => {
+describe("Code store", () => {
   it.effect(
     "an update to one stock code changes only that code's selected snapshot",
     () =>
@@ -50,12 +50,9 @@ describe("Day state store", () => {
         yield* push(BBCA, next)
         yield* settle
         yield* frames.step
-        assert.strictEqual(
-          yield* selectDayState(store.getSnapshot(), BBCA),
-          next
-        )
+        assert.strictEqual(yield* selectCode(store.getSnapshot(), BBCA), next)
         assert.isTrue(
-          Object.is(yield* selectDayState(store.getSnapshot(), TLKM), tlkm)
+          Object.is(yield* selectCode(store.getSnapshot(), TLKM), tlkm)
         )
         unsubscribe()
       })
@@ -105,7 +102,7 @@ describe("Day state store", () => {
       Effect.gen(function* () {
         const lifetime = { started: 0, stopped: 0 }
         const frames = yield* manualFrames
-        const store = yield* makeDayStateStore<TestDayState, never>({
+        const store = yield* makeCodeStore<TestDayState, never>({
           source: Stream.never.pipe(
             Stream.onStart(Effect.sync(() => lifetime.started++)),
             Stream.ensuring(Effect.sync(() => lifetime.stopped++))
@@ -138,16 +135,16 @@ describe("Day state store", () => {
     Effect.gen(function* () {
       let started = 0
       const frames = yield* manualFrames
-      const store = yield* makeDayStateStore<TestDayState, never>({
+      const store = yield* makeCodeStore<TestDayState, never>({
         source: Stream.never.pipe(Stream.onStart(Effect.sync(() => started++))),
         initial,
       }).pipe(Effect.provideService(FrameScheduler, frames.scheduler))
 
       assert.strictEqual(
-        yield* selectDayState(store.getServerSnapshot(), BBCA),
+        yield* selectCode(store.getServerSnapshot(), BBCA),
         bbca
       )
-      assert.strictEqual(yield* selectDayState(store.getSnapshot(), BBCA), bbca)
+      assert.strictEqual(yield* selectCode(store.getSnapshot(), BBCA), bbca)
       yield* settle
       yield* frames.step
       assert.strictEqual(started, 0)
@@ -175,9 +172,9 @@ describe("Day state store", () => {
         const last = yield* Deferred.make<void>()
         const frames = yield* manualFrames
         const next = { last: 9_825 }
-        const store = yield* makeDayStateStore<TestDayState, never>({
+        const store = yield* makeCodeStore<TestDayState, never>({
           source: Stream.fromEffect(
-            Effect.as(Deferred.await(last), { code: BBCA, dayState: next })
+            Effect.as(Deferred.await(last), { code: BBCA, value: next })
           ),
           initial,
         }).pipe(Effect.provideService(FrameScheduler, frames.scheduler))
@@ -198,11 +195,11 @@ describe("Day state store", () => {
     "notifies after resubscribing when the last unsubscribe follows a synchronous update",
     () =>
       Effect.gen(function* () {
-        const updates = yield* Queue.unbounded<DayStateUpdate<TestDayState>>()
+        const updates = yield* Queue.unbounded<CodeUpdate<TestDayState>>()
         const frames = yield* manualFrames
-        const store = yield* makeDayStateStore({
+        const store = yield* makeCodeStore({
           source: Stream.concat(
-            Stream.make({ code: BBCA, dayState: { last: 9_825 } }),
+            Stream.make({ code: BBCA, value: { last: 9_825 } }),
             Stream.fromQueue(updates)
           ),
           initial,
@@ -214,7 +211,7 @@ describe("Day state store", () => {
         let notified = 0
         const again = store.subscribe(() => notified++)
         yield* settle
-        yield* Queue.offer(updates, { code: TLKM, dayState: { last: 3_110 } })
+        yield* Queue.offer(updates, { code: TLKM, value: { last: 3_110 } })
         yield* settle
         yield* frames.step
         assert.strictEqual(notified, 1)
@@ -226,10 +223,10 @@ describe("Day state store", () => {
     "notifies after resubscribing while the stopped source still cleans up",
     () =>
       Effect.gen(function* () {
-        const updates = yield* Queue.unbounded<DayStateUpdate<TestDayState>>()
+        const updates = yield* Queue.unbounded<CodeUpdate<TestDayState>>()
         const cleanedUp = yield* Deferred.make<void>()
         const frames = yield* manualFrames
-        const store = yield* makeDayStateStore({
+        const store = yield* makeCodeStore({
           source: Stream.fromQueue(updates).pipe(
             Stream.ensuring(Deferred.await(cleanedUp))
           ),
@@ -237,7 +234,7 @@ describe("Day state store", () => {
         }).pipe(Effect.provideService(FrameScheduler, frames.scheduler))
 
         const first = store.subscribe(() => {})
-        yield* Queue.offer(updates, { code: BBCA, dayState: { last: 9_825 } })
+        yield* Queue.offer(updates, { code: BBCA, value: { last: 9_825 } })
         yield* settle
         first()
         yield* settle
@@ -245,7 +242,7 @@ describe("Day state store", () => {
         let notified = 0
         const again = store.subscribe(() => notified++)
         yield* settle
-        yield* Queue.offer(updates, { code: TLKM, dayState: { last: 3_110 } })
+        yield* Queue.offer(updates, { code: TLKM, value: { last: 3_110 } })
         yield* settle
         yield* Deferred.succeed(cleanedUp, undefined)
         yield* settle

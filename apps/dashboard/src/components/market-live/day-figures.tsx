@@ -6,11 +6,8 @@ import { Fragment } from "react"
 import { bookReading } from "@/lib/book-figures"
 import { NONE, compact, price } from "@/lib/format"
 
-import {
-  useBookFigures,
-  useDayState,
-  type DayStateStore,
-} from "./day-state-store"
+import { useBookFigures, type BookFiguresStore } from "./book-figures-store"
+import { useDayState, type DayStateStore } from "./day-state-store"
 import { priceTone } from "./price-tone"
 
 interface DayFigure {
@@ -100,27 +97,31 @@ export const dayFigures = Effect.fnUntraced(function* (
 })
 
 /**
- * `code`'s day figures from its Day state and book figures, live, as
+ * `code`'s day figures from its Day state and its book figures, live, as
  * label/value pairs: 3 columns, or 2 in a container narrower than 15rem,
  * like Market Ocean's 217 px book column. `withLast` adds Last, which a
  * watched book keeps in its header instead. `none` shows every figure as a
  * dash: a watched book on a recorded day, which stays live only.
  */
 export function DayFigures({
-  store,
+  dayStates,
+  bookFigures,
   code,
   withLast = false,
   none = false,
   className,
 }: {
-  store: DayStateStore
+  dayStates: DayStateStore
+  bookFigures: BookFiguresStore
   code: StockCode
   withLast?: boolean
   none?: boolean
   className?: string | undefined
 }) {
-  const state = useDayState(store, code)
-  const { vwap } = Effect.runSync(bookReading(useBookFigures(store, code)))
+  const state = useDayState(dayStates, code)
+  const { vwap } = Effect.runSync(
+    bookReading(useBookFigures(bookFigures, code))
+  )
   const figures = Effect.runSync(
     dayFigures(
       none ? undefined : state,

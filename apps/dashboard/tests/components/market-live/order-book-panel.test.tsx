@@ -1,12 +1,18 @@
 // @vitest-environment happy-dom
 import { createAgent } from "@ui-sdk/react/agent"
 import { clientRuntime } from "@workspace/client"
-import { StockCode, type DayState, type OrderBook } from "@workspace/relay"
+import {
+  StockCode,
+  type DayState,
+  type OrderBook,
+  type ViewerDown,
+} from "@workspace/relay"
 import { DateTime, Effect } from "effect"
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, expect, test } from "vitest"
 
+import { makeBookFiguresStore } from "@/components/market-live/book-figures-store"
 import { makeDayStateStore } from "@/components/market-live/day-state-store"
 import { OrderBookPanel } from "@/components/market-live/order-book-panel"
 import { makeOrderBookStore } from "@/components/market-live/order-book-store"
@@ -46,17 +52,32 @@ const book = (previousClose: number | undefined): OrderBook => ({
   ...(previousClose === undefined ? {} : { previousClose }),
 })
 
-const render = (
-  shown: OrderBook,
-  dayStates = clientRuntime.runSync(makeDayStateStore())
-) => {
+// The page's Day state and book figures stores, fed a message as the viewer
+// socket feeds them.
+const makeStores = () => {
+  const dayStates = clientRuntime.runSync(makeDayStateStore())
+  const bookFigures = clientRuntime.runSync(makeBookFiguresStore())
+  const apply = (message: ViewerDown) => {
+    dayStates.apply(message)
+    bookFigures.apply(message)
+  }
+  return { dayStates, bookFigures, apply }
+}
+
+const render = (shown: OrderBook, stores = makeStores()) => {
   const store = Effect.runSync(makeOrderBookStore(BBCA))
   store.replace(shown)
   const host = document.createElement("div")
   document.body.append(host)
   root = createRoot(host)
   act(() =>
-    root!.render(<OrderBookPanel store={store} dayStates={dayStates} />)
+    root!.render(
+      <OrderBookPanel
+        store={store}
+        dayStates={stores.dayStates}
+        bookFigures={stores.bookFigures}
+      />
+    )
   )
   return host
 }
@@ -149,8 +170,8 @@ const figures = (host: HTMLElement) =>
   ])
 
 test("the book's day figures sit above its levels, with Last, and follow the code's Day state", async () => {
-  const dayStates = clientRuntime.runSync(makeDayStateStore())
-  const host = render(book(9_000), dayStates)
+  const stores = makeStores()
+  const host = render(book(9_000), stores)
   expect(figures(host).map(([label, text]) => [label, text])).toEqual(
     ["Open", "High", "Low", "Prev", "VWAP", "Val", "Vol", "Freq", "Last"].map(
       (label) => [label, "—"]
@@ -164,7 +185,7 @@ test("the book's day figures sit above its levels, with Last, and follow the cod
   ).toBeTruthy()
 
   act(() =>
-    dayStates.replace([
+    stores.dayStates.replace([
       {
         code: BBCA,
         last: 8_975,
@@ -220,14 +241,14 @@ const netFlow = (host: HTMLElement) => ({
 })
 
 test("the book's VWAP and Net flow follow its code's book figures from the viewer socket", async () => {
-  const dayStates = clientRuntime.runSync(makeDayStateStore())
-  const host = render(book(9_000), dayStates)
+  const stores = makeStores()
+  const host = render(book(9_000), stores)
   expect(netFlow(host)).toEqual({
     text: "—",
     meter: { slot: "meter", range: ["0", "100"], now: "0", text: "none" },
   })
   act(() =>
-    dayStates.apply({
+    stores.apply({
       _tag: "Snapshot",
       at: DateTime.makeUnsafe(0),
       selected: BBCA,
@@ -260,7 +281,7 @@ test("the book's VWAP and Net flow follow its code's book figures from the viewe
     meter: { slot: "meter", range: ["0", "100"], now: "38", text: "38% buy" },
   })
   act(() =>
-    dayStates.apply({
+    stores.apply({
       _tag: "Delta",
       at: DateTime.makeUnsafe(250),
       tape: [],
@@ -281,7 +302,7 @@ test("the book's VWAP and Net flow follow its code's book figures from the viewe
   expect(netFlow(host).text).toBe("+880 M")
   // A merge moved BBCA's last regular-board trade to another board.
   act(() =>
-    dayStates.apply({
+    stores.apply({
       _tag: "Delta",
       at: DateTime.makeUnsafe(500),
       tape: [],
@@ -311,8 +332,8 @@ const rvol = (host: HTMLElement) => {
 }
 
 test("the book's RVOL is today's volume over its baseline's, amber from 2x, its meter full at 3x while the text keeps the ratio", async () => {
-  const dayStates = clientRuntime.runSync(makeDayStateStore())
-  const host = render(book(9_000), dayStates)
+  const stores = makeStores()
+  const host = render(book(9_000), stores)
   expect(rvol(host)).toEqual({
     text: "—",
     amber: false,
@@ -377,7 +398,7 @@ test("the book's RVOL is today's volume over its baseline's, amber from 2x, its 
     ],
   ]
   for (const [baselineVolume, shown] of steps) {
-    act(() => dayStates.apply(figuresWith(baselineVolume)))
+    act(() => stores.apply(figuresWith(baselineVolume)))
     await settle()
     expect(rvol(host), `baseline ${baselineVolume}`).toEqual(shown)
   }
@@ -385,17 +406,25 @@ test("the book's RVOL is today's volume over its baseline's, amber from 2x, its 
 
 test("an index's Order book shows VWAP and Net flow as dashes", async () => {
   const IHSG = StockCode.make("IHSG")
-  const dayStates = clientRuntime.runSync(makeDayStateStore())
+  const stores = makeStores()
   const store = Effect.runSync(makeOrderBookStore(IHSG))
   store.replace({ _tag: "IndexHasNoBook", code: IHSG })
   const host = document.body.appendChild(document.createElement("div"))
   root = createRoot(host)
   act(() =>
-    root!.render(<OrderBookPanel store={store} dayStates={dayStates} />)
+    root!.render(
+      <OrderBookPanel
+        store={store}
+        dayStates={stores.dayStates}
+        bookFigures={stores.bookFigures}
+      />
+    )
   )
   const { previousClose: _close, change: _change, ...day } = BBCA_DAY
   act(() =>
-    dayStates.replace([{ ...day, code: IHSG, last: 7_243.18, open: 7_200.5 }])
+    stores.dayStates.replace([
+      { ...day, code: IHSG, last: 7_243.18, open: 7_200.5 },
+    ])
   )
   await settle()
   expect(figures(host)[0]?.[1]).toBe("7,200.50")

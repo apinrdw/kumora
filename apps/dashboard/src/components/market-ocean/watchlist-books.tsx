@@ -15,6 +15,7 @@ import { Delta } from "@/components/k/delta"
 import { KIconButton } from "@/components/k/button"
 import { ImbalanceBar } from "@/components/market-live/book-readout"
 import type { BookReadingsStore } from "@/components/market-live/book-readings-store"
+import type { BookFiguresStore } from "@/components/market-live/book-figures-store"
 import { BarReading, BookMeters } from "@/components/market-live/book-meters"
 import { DayFigures } from "@/components/market-live/day-figures"
 import {
@@ -199,6 +200,7 @@ interface WatchedBookViewProps {
   // A recorded day: the book's day figures stay live only.
   readonly recorded: boolean
   readonly dayStates: DayStateStore
+  readonly bookFigures: BookFiguresStore
   readonly readings: BookReadingsStore
   readonly books: WatchedBooksStore
   readonly onSelect: (code: StockCode) => void
@@ -215,6 +217,7 @@ const WatchedBookView = memo(function WatchedBookView({
   pinned,
   recorded,
   dayStates,
+  bookFigures,
   readings,
   books,
   onSelect,
@@ -266,8 +269,13 @@ const WatchedBookView = memo(function WatchedBookView({
           onClick={() => onRemove(code)}
         />
       </header>
-      <DayFigures store={dayStates} code={code} none={recorded} />
-      <BookMeters store={dayStates} code={code} none={recorded} />
+      <DayFigures
+        dayStates={dayStates}
+        bookFigures={bookFigures}
+        code={code}
+        none={recorded}
+      />
+      <BookMeters store={bookFigures} code={code} none={recorded} />
       <Imbalance imbalance={imbalance} />
       <Levels book={book} />
     </article>
@@ -338,6 +346,7 @@ export function WatchlistBooks({
   list,
   recorded,
   dayStates,
+  bookFigures,
   readings,
   books,
   onAdd,
@@ -351,6 +360,7 @@ export function WatchlistBooks({
   // A recorded day, whose watched books show no day figures.
   recorded: boolean
   dayStates: DayStateStore
+  bookFigures: BookFiguresStore
   readings: BookReadingsStore
   books: WatchedBooksStore
   onAdd: (code: StockCode) => void
@@ -397,6 +407,7 @@ export function WatchlistBooks({
               pinned={pinned.includes(code)}
               recorded={recorded}
               dayStates={dayStates}
+              bookFigures={bookFigures}
               readings={readings}
               books={books}
               onSelect={onSelect}

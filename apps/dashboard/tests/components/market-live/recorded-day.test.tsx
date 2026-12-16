@@ -17,6 +17,7 @@ import { createRoot } from "react-dom/client"
 import { beforeEach, expect, test, vi } from "vitest"
 
 import { makeCandleStore } from "@/components/market-live/candle-store"
+import { makeBookFiguresStore } from "@/components/market-live/book-figures-store"
 import { makeDayStateStore } from "@/components/market-live/day-state-store"
 import { makeOrderBookStore } from "@/components/market-live/order-book-store"
 import { useRecordedDay } from "@/components/market-live/recorded-day"
@@ -87,7 +88,10 @@ const chunkOf = (minute: number): BookChunk => ({
 const mount = async (
   cursor: Effect.Success<ReturnType<typeof makeReplayCursor>>,
   book: Effect.Success<ReturnType<typeof makeOrderBookStore>>,
-  dayStates = clientRuntime.runSync(makeDayStateStore()),
+  stores = {
+    dayStates: clientRuntime.runSync(makeDayStateStore()),
+    bookFigures: clientRuntime.runSync(makeBookFiguresStore()),
+  },
   watchlist: ReadonlyArray<StockCode> = []
 ) => {
   const candles = Effect.runSync(makeCandleStore(BBCA))
@@ -99,7 +103,7 @@ const mount = async (
       watchlist,
       candles,
       book,
-      dayStates,
+      ...stores,
     })
     return null
   }
@@ -232,19 +236,19 @@ const recordDays = () => {
   })
 }
 
-// A Day state store whose rows and figures are read, as the books read them:
-// the keyed stores apply changes only while subscribed.
-const watchedStore = () => {
+// A Day state store and a book figures store whose rows and figures are
+// read, as the books read them: the code stores apply changes only while
+// subscribed.
+const watchedStores = () => {
   const dayStates = clientRuntime.runSync(makeDayStateStore())
+  const bookFigures = clientRuntime.runSync(makeBookFiguresStore())
   dayStates.subscribe(() => {})
-  dayStates.figures.subscribe(() => {})
-  return dayStates
+  bookFigures.subscribe(() => {})
+  return { dayStates, bookFigures }
 }
 
-const figuresOf = (
-  dayStates: Effect.Success<ReturnType<typeof makeDayStateStore>>,
-  code: StockCode
-) => dayStates.figures.getSnapshot().get(code)
+const figuresOf = (stores: ReturnType<typeof watchedStores>, code: StockCode) =>
+  stores.bookFigures.getSnapshot().get(code)
 
 test("the selected code's book figures follow the cursor, with its baseline from the days before", async () => {
   recordDays()
@@ -252,11 +256,11 @@ test("the selected code's book figures follow the cursor, with its baseline from
     Effect.flatMap(replayDay(DAY, []), makeReplayCursor)
   )
   const book = Effect.runSync(makeOrderBookStore(BBCA))
-  const dayStates = watchedStore()
-  const unmount = await mount(cursor, book, dayStates, [TLKM])
+  const stores = watchedStores()
+  const unmount = await mount(cursor, book, stores, [TLKM])
   act(() => cursor.seek(at("09:00:30")))
   await vi.waitFor(() =>
-    expect(figuresOf(dayStates, BBCA)).toEqual({
+    expect(figuresOf(stores, BBCA)).toEqual({
       code: BBCA,
       value: 9_000_000,
       volume: 10,
@@ -267,7 +271,7 @@ test("the selected code's book figures follow the cursor, with its baseline from
   )
   act(() => cursor.seek(at("09:01:30")))
   await vi.waitFor(() =>
-    expect(figuresOf(dayStates, BBCA)).toEqual({
+    expect(figuresOf(stores, BBCA)).toEqual({
       code: BBCA,
       value: 36_150_000,
       volume: 40,
@@ -277,8 +281,8 @@ test("the selected code's book figures follow the cursor, with its baseline from
     })
   )
   // Watched books stay live only: a watchlist code gets its row, no figures.
-  expect(dayStates.getSnapshot().get(TLKM)).toMatchObject({ volume: 10 })
-  expect(figuresOf(dayStates, TLKM)).toBeUndefined()
+  expect(stores.dayStates.getSnapshot().get(TLKM)).toMatchObject({ volume: 10 })
+  expect(figuresOf(stores, TLKM)).toBeUndefined()
   unmount()
 })
 
@@ -288,14 +292,14 @@ test("the earlier days' candles are asked for once, however the cursor moves", a
     Effect.flatMap(replayDay(DAY, []), makeReplayCursor)
   )
   const book = Effect.runSync(makeOrderBookStore(BBCA))
-  const dayStates = watchedStore()
-  const unmount = await mount(cursor, book, dayStates)
+  const stores = watchedStores()
+  const unmount = await mount(cursor, book, stores)
   await vi.waitFor(() =>
-    expect(figuresOf(dayStates, BBCA)?.baselineVolume).toBe(10)
+    expect(figuresOf(stores, BBCA)?.baselineVolume).toBe(10)
   )
   for (let minute = 0; minute < 30; minute++)
     act(() => cursor.seek(at("09:00:00") + minute * MINUTE_MS))
-  await vi.waitFor(() => expect(figuresOf(dayStates, BBCA)?.volume).toBe(40))
+  await vi.waitFor(() => expect(figuresOf(stores, BBCA)?.volume).toBe(40))
   const earlier = mocks.candlesAsked.filter((asked) => !asked.startsWith(DAY))
   expect([...earlier].sort()).toEqual(EARLIER.map((day) => `${day} ${BBCA}`))
   unmount()
@@ -307,15 +311,14 @@ test("a code the day didn't record shows no figures, not the ones held before", 
     Effect.flatMap(replayDay(DAY, []), makeReplayCursor)
   )
   const book = Effect.runSync(makeOrderBookStore(BBCA))
-  const dayStates = watchedStore()
+  const stores = watchedStores()
   // Live figures held before the day was chosen.
-  dayStates.replace(
-    [],
-    [{ code: BBCA, value: 1, volume: 1, buyValue: 1, sellValue: 0 }]
-  )
-  await vi.waitFor(() => expect(figuresOf(dayStates, BBCA)).toBeDefined())
-  const unmount = await mount(cursor, book, dayStates)
+  stores.bookFigures.replace([
+    { code: BBCA, value: 1, volume: 1, buyValue: 1, sellValue: 0 },
+  ])
+  await vi.waitFor(() => expect(figuresOf(stores, BBCA)).toBeDefined())
+  const unmount = await mount(cursor, book, stores)
   await vi.waitFor(() => expect(mocks.candlesAsked).toContain(`${DAY} ${BBCA}`))
-  await vi.waitFor(() => expect(figuresOf(dayStates, BBCA)).toBeUndefined())
+  await vi.waitFor(() => expect(figuresOf(stores, BBCA)).toBeUndefined())
   unmount()
 })

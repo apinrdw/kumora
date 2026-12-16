@@ -1,11 +1,7 @@
 export { StockCode } from "@workspace/relay"
 export { clientLayer, clientRuntime } from "./client-runtime.ts"
-export { makeDayStateStore, selectDayState } from "./day-state-store.ts"
-export type {
-  DayStateSnapshot,
-  DayStateStore,
-  DayStateUpdate,
-} from "./day-state-store.ts"
+export { makeCodeStore, selectCode } from "./code-store.ts"
+export type { CodeSnapshot, CodeStore, CodeUpdate } from "./code-store.ts"
 export { formFields } from "./form-fields.ts"
 export { FrameScheduler } from "./frame-scheduler.ts"
 export {

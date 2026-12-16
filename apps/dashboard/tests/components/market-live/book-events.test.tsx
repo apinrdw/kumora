@@ -15,6 +15,7 @@ import { afterEach, expect, test, vi } from "vitest"
 
 import { makeBookEventStore } from "@/components/market-live/book-event-store"
 import { BookEventList } from "@/components/market-live/book-events"
+import { makeBookFiguresStore } from "@/components/market-live/book-figures-store"
 import { makeDayStateStore } from "@/components/market-live/day-state-store"
 import { OrderBookPanel } from "@/components/market-live/order-book-panel"
 import {
@@ -246,6 +247,7 @@ test("the ladder marks a level's events of the last 2 minutes under a legend", (
     <OrderBookPanel
       store={store}
       dayStates={clientRuntime.runSync(makeDayStateStore())}
+      bookFigures={clientRuntime.runSync(makeBookFiguresStore())}
       marks={[appeared(34, 100)]}
     />
   )

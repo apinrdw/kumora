@@ -263,6 +263,7 @@ export function MarketOceanDay({
               list={view.codes}
               recorded={day !== undefined}
               dayStates={view.stores.dayStates}
+              bookFigures={view.stores.bookFigures}
               readings={view.stores.readings}
               books={view.stores.watchedBooks}
               onAdd={watchlist.add}

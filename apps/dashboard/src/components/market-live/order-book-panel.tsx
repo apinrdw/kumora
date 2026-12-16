@@ -8,6 +8,7 @@ import { FEED_LABEL } from "@/lib/feed-label"
 import { compact, plain, tapeTime } from "@/lib/format"
 
 import { LadderMarks, LadderMarksLegend } from "./book-events"
+import type { BookFiguresStore } from "./book-figures-store"
 import { BookMeters } from "./book-meters"
 import { DayFigures } from "./day-figures"
 import type { DayStateStore } from "./day-state-store"
@@ -264,19 +265,22 @@ function Ladder({
 
 // The selected code's order book as an IDX ladder, live from the viewer
 // socket through `store`, under the code's day figures and Net flow from
-// `dayStates` and with its depth curve and totals underneath. On a recorded day,
+// `dayStates` and `bookFigures`, and with its depth curve and totals
+// underneath. On a recorded day,
 // `recorded`: the stored frame in force, headed by its time, and
 // `notRecorded` inside a relay gap. With `marks`, the ladder marks the
 // levels' recent book events, under a legend.
 export function OrderBookPanel({
   store,
   dayStates,
+  bookFigures,
   recorded = false,
   notRecorded = false,
   marks,
 }: {
   store: OrderBookStore
   dayStates: DayStateStore
+  bookFigures: BookFiguresStore
   recorded?: boolean
   notRecorded?: boolean
   marks?: ReadonlyArray<BookEvent> | undefined
@@ -323,12 +327,13 @@ export function OrderBookPanel({
         )}
       </header>
       <DayFigures
-        store={dayStates}
+        dayStates={dayStates}
+        bookFigures={bookFigures}
         code={store.code}
         withLast
         className={dim}
       />
-      <BookMeters store={dayStates} code={store.code} className={dim} />
+      <BookMeters store={bookFigures} code={store.code} className={dim} />
       <BookBody book={book} notRecorded={notRecorded} dim={dim} marks={marks} />
     </section>
   )

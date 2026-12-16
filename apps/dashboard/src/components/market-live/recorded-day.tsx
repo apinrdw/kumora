@@ -37,6 +37,7 @@ import type { VolumeBaseline } from "@/lib/volume-baseline"
 import { TAPE_INTERVAL_MS, gapAt, replayDay, tapeInstant } from "@/lib/replay"
 
 import type { CandleStore } from "./candle-store"
+import type { BookFiguresStore } from "./book-figures-store"
 import type { DayStateStore } from "./day-state-store"
 import type { HeatmapStore } from "./heatmap-store"
 import { useHeatmapNotRecorded } from "./use-heatmap"
@@ -224,6 +225,7 @@ function followWatchlist(
   [selected, ...watchlist]: readonly [StockCode, ...Array<StockCode>],
   cursor: ReplayCursor,
   dayStates: DayStateStore,
+  bookFigures: BookFiguresStore,
   baseline: EarlierBaseline
 ) {
   let answers: ReadonlyArray<RecordedCandles> = []
@@ -236,9 +238,9 @@ function followWatchlist(
         ? undefined
         : Effect.runSync(bookFiguresAt(shown, at, baseline.get()))
     dayStates.replace(
-      answers.flatMap((answer) => Effect.runSync(dayStateAt(answer, at)) ?? []),
-      figures === undefined ? [] : [figures]
+      answers.flatMap((answer) => Effect.runSync(dayStateAt(answer, at)) ?? [])
     )
+    bookFigures.replace(figures === undefined ? [] : [figures])
   }
   const stopLoad = runLoad(
     Effect.gen(function* () {
@@ -324,6 +326,7 @@ export function useRecordedDay({
   candles,
   book,
   dayStates,
+  bookFigures,
 }: {
   day: WibDate | undefined
   cursor: ReplayCursor | undefined
@@ -332,6 +335,7 @@ export function useRecordedDay({
   candles: CandleStore
   book: OrderBookStore
   dayStates: DayStateStore
+  bookFigures: BookFiguresStore
 }): ReadonlyArray<RelayGap> {
   const [gaps, setGaps] = useState(NO_GAPS)
   useEffect(() => {
@@ -367,8 +371,15 @@ export function useRecordedDay({
   useEffect(() => {
     if (day === undefined || cursor === undefined || baseline === undefined)
       return
-    return followWatchlist(day, watched, cursor, dayStates, baseline)
-  }, [day, cursor, watched, dayStates, baseline])
+    return followWatchlist(
+      day,
+      watched,
+      cursor,
+      dayStates,
+      bookFigures,
+      baseline
+    )
+  }, [day, cursor, watched, dayStates, bookFigures, baseline])
   return gaps
 }
 
@@ -422,6 +433,7 @@ export function RecordedTape({
 export function RecordedOrderBook({
   store,
   dayStates,
+  bookFigures,
   heatmap,
   cursor,
   gaps,
@@ -429,6 +441,7 @@ export function RecordedOrderBook({
 }: {
   store: OrderBookStore
   dayStates: DayStateStore
+  bookFigures: BookFiguresStore
   heatmap: HeatmapStore
   cursor: ReplayCursor
   gaps: ReadonlyArray<RelayGap>
@@ -443,6 +456,7 @@ export function RecordedOrderBook({
     <OrderBookPanel
       store={store}
       dayStates={dayStates}
+      bookFigures={bookFigures}
       recorded
       notRecorded={inGap || notRecorded}
       marks={marks}

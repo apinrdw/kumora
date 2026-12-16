@@ -14,6 +14,7 @@ import { createRoot, type Root } from "react-dom/client"
 import { afterEach, expect, test } from "vitest"
 
 import { makeBookReadingsStore } from "@/components/market-live/book-readings-store"
+import { makeBookFiguresStore } from "@/components/market-live/book-figures-store"
 import { makeDayStateStore } from "@/components/market-live/day-state-store"
 import { makeWatchedBooksStore } from "@/components/market-live/watched-books-store"
 import { WatchlistBooks } from "@/components/market-ocean/watchlist-books"
@@ -71,6 +72,7 @@ const render = (
 ) => {
   const stores = {
     dayStates: clientRuntime.runSync(makeDayStateStore()),
+    bookFigures: clientRuntime.runSync(makeBookFiguresStore()),
     readings: Effect.runSync(makeBookReadingsStore),
     books: Effect.runSync(makeWatchedBooksStore),
   }
@@ -405,7 +407,7 @@ test("a watched book's VWAP, tinted against the previous close, and Net flow fol
   const { host, stores } = render([BBCA])
   act(() => {
     stores.dayStates.replace([BBCA_DAY])
-    stores.dayStates.apply(withFigures([BBCA_FIGURES]))
+    stores.bookFigures.apply(withFigures([BBCA_FIGURES]))
   })
   await settle()
   expect(figures(host, "BBCA")[4]).toEqual(["VWAP", "9,040"])
@@ -421,7 +423,7 @@ test("a watched book's VWAP, tinted against the previous close, and Net flow fol
     text: "62% buy",
   })
   act(() =>
-    stores.dayStates.apply(
+    stores.bookFigures.apply(
       withFigures([
         { ...BBCA_FIGURES, value: 0.9e12, sellValue: 1_160_000_000_000 },
       ])
@@ -454,7 +456,7 @@ test("a watched book's RVOL follows its book figures: a dash without a baseline,
     meter: { slot: "meter", range: ["0", "3"], now: "0", text: "none" },
   })
   act(() =>
-    stores.dayStates.apply(
+    stores.bookFigures.apply(
       withFigures([{ ...BBCA_FIGURES, baselineVolume: 1_250_000 }])
     )
   )
@@ -465,7 +467,7 @@ test("a watched book's RVOL follows its book figures: a dash without a baseline,
     meter: { slot: "meter", range: ["0", "3"], now: "0.8", text: "0.8x" },
   })
   act(() =>
-    stores.dayStates.apply(
+    stores.bookFigures.apply(
       withFigures([{ ...BBCA_FIGURES, baselineVolume: 250_000 }])
     )
   )
@@ -481,12 +483,10 @@ test("on a recorded day a watched book stays live only: the replayed day shows i
   const { host, stores } = render([BBCA], {}, [], true)
   // The replay's rows at the cursor, BBCA's book figures with them as when
   // it is also the selected code.
-  act(() =>
-    stores.dayStates.replace(
-      [BBCA_DAY],
-      [{ ...BBCA_FIGURES, baselineVolume: 250_000 }]
-    )
-  )
+  act(() => {
+    stores.dayStates.replace([BBCA_DAY])
+    stores.bookFigures.replace([{ ...BBCA_FIGURES, baselineVolume: 250_000 }])
+  })
   await settle()
   expect(
     shown(host, "BBCA").querySelector('[aria-label="Last price"]')?.textContent
