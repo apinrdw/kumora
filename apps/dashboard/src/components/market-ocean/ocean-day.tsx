@@ -271,12 +271,8 @@ export function MarketOceanDay({
               onSelect={select}
             />
           ),
-          book: (
-            <>
-              <SelectedCodeBook view={view} />
-              <SelectedCodeReadout view={view} event={event} />
-            </>
-          ),
+          book: <SelectedCodeBook view={view} />,
+          readout: <SelectedCodeReadout view={view} event={event} />,
           ...flowPanes(view),
           charts: <SelectedCodeChart view={view} closed={closed} />,
           tape: <SelectedCodeTape view={marketPanes.tapeView} />,

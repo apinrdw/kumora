@@ -1,5 +1,5 @@
 // Seam (b) of spec apinrdw/kumora#138, a recorded day, on Market Ocean: the
-// day strip opens a day at its close under `?day=`, with its whole-day
+// day strip's dropdown opens a day at its close under `?day=`, with its whole-day
 // candles, its tape and the RECORDED pill; the replay cursor scrubs back,
 // plays forward and reads "Not recorded" in a relay gap; Today · live goes
 // back to the live page; a 401 answer sends the viewer to sign in. The tape's
@@ -124,16 +124,14 @@ test("the day strip opens a recorded day at its close, it replays, and Today · 
   // Recorded once the close's flush has run.
   await untilRecorded(page, day, code, 5)
 
-  const strip = page.getByRole("navigation", { name: "Trading days" })
-  await strip.getByRole("link", { name: /IHSG 0\.50% naik/ }).click()
+  const strip = page.getByRole("combobox", { name: "Trading day" })
+  await strip.click()
+  await page.getByRole("option", { name: /IHSG 0\.50% naik/ }).click()
   await expect(page).toHaveURL(new RegExp(`[?&]day=${day}(&|$)`))
   await expect(conditions).toContainText("RECORDED")
   await expect(conditions).toContainText("at the close")
   await expect(conditions.getByRole("list", { name: "Feeds" })).toHaveCount(0)
-  await expect(strip.getByRole("link", { name: /IHSG/ })).toHaveAttribute(
-    "aria-current",
-    "page"
-  )
+  await expect(strip).toContainText(/IHSG.*0\.50%/)
 
   await expect(page.getByText("One-minute candles: 1")).toBeAttached()
   // At the close, the candle chart's volume bar shows the 5 lots bought in
@@ -233,7 +231,8 @@ test("the day strip opens a recorded day at its close, it replays, and Today · 
   await scrubber.fill(String(Number(await scrubber.getAttribute("max")) - 999))
   await expect(conditions).toContainText("at the close")
 
-  await strip.getByRole("link", { name: "Today · live" }).click()
+  await strip.click()
+  await page.getByRole("option", { name: "Today · live" }).click()
   await expect(page).not.toHaveURL(/[?&]day=/)
   await expect(conditions.getByRole("list", { name: "Feeds" })).toBeVisible()
 })

@@ -119,6 +119,13 @@ test("an event's click selects its code and the book readout's list lands on it"
   await item.click()
   await expect(page).toHaveURL(new RegExp(`[?&]code=${code}&event=`))
   await chartShows(page, code)
+  // From 2560 px the readout is behind the book column's Readout tab, which
+  // the event shows.
+  await expect(
+    page
+      .getByRole("tablist", { name: "Code panes" })
+      .getByRole("tab", { name: "Readout" })
+  ).toHaveAttribute("aria-selected", "true")
   const picked = page
     .getByRole("region", { name: "Book readout" })
     .getByRole("region", { name: "Events" })
