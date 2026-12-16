@@ -8,7 +8,7 @@ Once a day, on the relay's token, today's object lists the recorded days from th
 
 Book figures carry `baselineVolume`, the code's baseline at the minute the message was sent, and the page divides. The baseline moves each minute with no candle changing, so a new minute, or a read landing, schedules a delta that compares book figures again. The field was added to viewer protocol 13, which no deployed page had yet, so it isn't bumped.
 
-A recorded day's replay (ticket apinrdw/kumora#979) needs one code's baseline for that day, from the 20 recorded days before it. `src/lib/volume-baseline.ts` holds the fold and the reading. Both run on the page as well, so the replay can fold the days from each earlier day's recorded Candles answer for that code, which hot and cold days already serve.
+A recorded day's replay (ticket apinrdw/kumora#979) needs one code's baseline for that day, from the 20 recorded days before it. `src/lib/volume-baseline.ts` holds the fold, the reading and the 40-day cap. All three run on the page as well: once per day and code shown, the replay takes the newest 40 days of the day strip before that day and folds that code's recorded Candles answer from each, which hot and cold days already serve, 4 at a time, newest first. A 404 is a day the terminal didn't keep. It stops asking once the code holds 20 traded days, as the object's fold would not count later ones, so a code that trades daily costs 20 asks. A failed ask leaves the replay without RVOL until the day or code is chosen again.
 
 Rejected:
 
@@ -23,6 +23,7 @@ Undoing it means the books lose RVOL, or another source for every code's minute 
 
 Sites:
 
+- `apps/dashboard/src/lib/volume-baseline.ts`
 - `apps/dashboard/src/server/market-live/volume-baselines.ts`
 - `packages/relay/src/book-figures.ts`
 

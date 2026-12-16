@@ -22,8 +22,12 @@ export interface VolumeBaseline {
   readonly curve: MinuteVolumes
 }
 
-const BASELINE_DAYS = 20
+export const BASELINE_DAYS = 20
 const FEWEST_DAYS = 5
+
+// Decision: today's volume baselines fold at most 40 recorded days, once a day
+// (apps/dashboard/docs/adr/0177-today-s-object-keeps-every-code-s-volume-baseline.md)
+export const LOOK_BACK_DAYS = 40
 
 const DAY_MS = 86_400_000
 const WIB_OFFSET_MS = WIB_UTC_OFFSET_HOURS * 3_600_000

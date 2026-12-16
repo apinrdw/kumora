@@ -13,6 +13,7 @@ import type { WorkerEnv } from "@workspace/server"
 import { Effect, Schedule, Schema, Scope } from "effect"
 
 import {
+  LOOK_BACK_DAYS,
   baselineVolumeAt,
   makeBaselineFold,
   wibMinuteOf,
@@ -64,9 +65,6 @@ export const dayVolumesAnswer = Effect.fnUntraced(function* (
   return dayVolumesResponse(yield* encodeDayVolumes({ codes }))
 })
 
-// Decision: today's volume baselines fold at most 40 recorded days, once a day
-// (apps/dashboard/docs/adr/0177-today-s-object-keeps-every-code-s-volume-baseline.md)
-const LOOK_BACK_DAYS = 40
 const RETRY_AFTER = "1 minute"
 
 const SCHEMA = `CREATE TABLE IF NOT EXISTS volume_baselines (
