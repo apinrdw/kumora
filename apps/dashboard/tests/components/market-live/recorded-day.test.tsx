@@ -11,8 +11,8 @@ import {
   type RecordedDay,
   MINUTE_MS,
 } from "@workspace/relay"
-import { DateTime, Effect, Option } from "effect"
-import { act } from "react"
+import { DateTime, Deferred, Effect, Option } from "effect"
+import { act, useMemo } from "react"
 import { createRoot } from "react-dom/client"
 import { beforeEach, expect, test, vi } from "vitest"
 
@@ -22,6 +22,7 @@ import { makeDayStateStore } from "@/components/market-live/day-state-store"
 import { makeOrderBookStore } from "@/components/market-live/order-book-store"
 import { useRecordedDay } from "@/components/market-live/recorded-day"
 import { makeReplayCursor } from "@/components/market-live/replay-cursor"
+import { dayStateAt } from "@/lib/recorded-day"
 import { replayDay } from "@/lib/replay"
 
 // React's `act` warns outside a test environment that declares itself.
@@ -34,6 +35,12 @@ const mocks = vi.hoisted(() => ({
     >(),
   // Each day's candles of a code; none unless a test sets them.
   candles: new Map<string, RecordedCandles>(),
+  // A day's Candles request of a code that answers some other way: it fails,
+  // never answers, or answers when the test says.
+  requests: new Map<
+    string,
+    Effect.Effect<Option.Option<RecordedCandles>, unknown>
+  >(),
   candlesAsked: [] as Array<string>,
   strip: [] as Array<RecordedDay>,
   stripAsked: 0,
@@ -49,9 +56,14 @@ vi.mock("@workspace/client", async (importOriginal) => ({
       return mocks.strip
     }),
   fetchRecordedCandles: (day: WibDate, code: StockCode) =>
-    Effect.sync(() => {
+    Effect.suspend(() => {
       mocks.candlesAsked.push(`${day} ${code}`)
-      return Option.fromNullishOr(mocks.candles.get(`${day} ${code}`))
+      return (
+        mocks.requests.get(`${day} ${code}`) ??
+        Effect.succeed(
+          Option.fromNullishOr(mocks.candles.get(`${day} ${code}`))
+        )
+      )
     }),
   fetchRecordedBookChunk: (
     _day: WibDate,
@@ -62,6 +74,7 @@ vi.mock("@workspace/client", async (importOriginal) => ({
 
 beforeEach(() => {
   mocks.candles.clear()
+  mocks.requests.clear()
   mocks.candlesAsked.length = 0
   mocks.strip.length = 0
   mocks.stripAsked = 0
@@ -358,5 +371,289 @@ test("an index asks for no earlier day, as it has no book figures to compare", a
     []
   )
   expect(figuresOf(stores, IHSG)).toBeUndefined()
+  unmount()
+})
+
+// A replay context: what the page hands the hook. No day is the live day.
+interface Shown {
+  readonly day: WibDate | undefined
+  readonly selected: StockCode
+  readonly watchlist?: ReadonlyArray<StockCode>
+}
+
+const cursorOf = (day: WibDate) =>
+  Effect.runSync(Effect.flatMap(replayDay(day, []), makeReplayCursor))
+
+// The hook over one replay context after another, as a page that keeps its
+// stores would show them: one Day state store and one book figures store for
+// all of them, a cursor per day, and a candle store and a book per selected
+// code. `show` moves to the next context; `cursor` is a day's.
+const mountShown = async (
+  stores: ReturnType<typeof watchedStores>,
+  first: Shown
+) => {
+  const cursors = new Map<WibDate, ReturnType<typeof cursorOf>>()
+  const cursor = (day: WibDate) => {
+    const held = cursors.get(day) ?? cursorOf(day)
+    cursors.set(day, held)
+    return held
+  }
+  function Harness({ day, selected, watchlist = [] }: Shown) {
+    const candles = useMemo(
+      () => Effect.runSync(makeCandleStore(selected)),
+      [selected]
+    )
+    const book = useMemo(
+      () => Effect.runSync(makeOrderBookStore(selected)),
+      [selected]
+    )
+    useRecordedDay({
+      day,
+      cursor: day === undefined ? undefined : cursor(day),
+      selected,
+      watchlist,
+      candles,
+      book,
+      ...stores,
+    })
+    return null
+  }
+  const container = document.body.appendChild(document.createElement("div"))
+  const root = createRoot(container)
+  const show = (shown: Shown) =>
+    act<void>(() => root.render(<Harness {...shown} />))
+  await show(first)
+  return { show, cursor, unmount: () => act(() => root.unmount()) }
+}
+
+const NEXT = WibDate.make("2026-11-10")
+const BBRI = StockCode.make("BBRI")
+
+const rowOf = (stores: ReturnType<typeof watchedStores>, code: StockCode) =>
+  stores.dayStates.getSnapshot().get(code)
+
+// Figures and a row of `code` the stores hold from another replay context:
+// the live day's, as the viewer socket left them.
+const hold = async (
+  stores: ReturnType<typeof watchedStores>,
+  code: StockCode
+) => {
+  stores.bookFigures.replace([
+    { code, value: 1, volume: 1, buyValue: 1, sellValue: 0 },
+  ])
+  const row = Effect.runSync(
+    dayStateAt(
+      { code, candles: [{ ...candleAt(DAY, "09:00"), code }] },
+      DateTime.makeUnsafe(at("09:00:30"))
+    )
+  )
+  stores.dayStates.replace(row === undefined ? [] : [row])
+  await vi.waitFor(() => {
+    expect(figuresOf(stores, code)).toBeDefined()
+    expect(rowOf(stores, code)).toBeDefined()
+  })
+}
+
+// Long enough for every load a context started to have run its course.
+const settled = () =>
+  act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+
+// A Candles request that fails, and one that hasn't answered.
+const UNANSWERED = [
+  ["fails", Effect.fail("recorded day not served")],
+  ["hasn't answered", Effect.never],
+] as const
+
+test.each(UNANSWERED)(
+  "a day chosen from the live day shows none of the live figures and rows while its Candles request %s",
+  async (_, request) => {
+    const stores = watchedStores()
+    await hold(stores, BBCA)
+    mocks.requests.set(`${DAY} ${BBCA}`, request)
+    const { unmount } = await mountShown(stores, { day: DAY, selected: BBCA })
+    await vi.waitFor(() => {
+      expect(figuresOf(stores, BBCA)).toBeUndefined()
+      expect(rowOf(stores, BBCA)).toBeUndefined()
+    })
+    await settled()
+    expect(figuresOf(stores, BBCA)).toBeUndefined()
+    expect(rowOf(stores, BBCA)).toBeUndefined()
+    unmount()
+  }
+)
+
+test.each(UNANSWERED)(
+  "another day chosen shows none of the first day's figures and rows while its Candles request %s",
+  async (_, request) => {
+    recordDays()
+    const stores = watchedStores()
+    const { show, unmount } = await mountShown(stores, {
+      day: DAY,
+      selected: BBCA,
+      watchlist: [TLKM],
+    })
+    await vi.waitFor(() => {
+      expect(figuresOf(stores, BBCA)?.volume).toBe(40)
+      expect(rowOf(stores, TLKM)).toBeDefined()
+    })
+    mocks.requests.set(`${NEXT} ${BBCA}`, request)
+    mocks.requests.set(`${NEXT} ${TLKM}`, request)
+    await show({ day: NEXT, selected: BBCA, watchlist: [TLKM] })
+    await vi.waitFor(() => {
+      expect(figuresOf(stores, BBCA)).toBeUndefined()
+      expect(rowOf(stores, BBCA)).toBeUndefined()
+      expect(rowOf(stores, TLKM)).toBeUndefined()
+    })
+    await settled()
+    expect(figuresOf(stores, BBCA)).toBeUndefined()
+    expect(rowOf(stores, BBCA)).toBeUndefined()
+    unmount()
+  }
+)
+
+test.each(UNANSWERED)(
+  "another code chosen on the day drops the first code's figures, and the watchlist's rows keep following the cursor, while its Candles request %s",
+  async (_, request) => {
+    recordDays()
+    mocks.candles.set(`${DAY} ${TLKM}`, {
+      code: TLKM,
+      candles: [
+        { ...candleAt(DAY, "09:00"), code: TLKM },
+        { ...candleAt(DAY, "09:01"), code: TLKM, volume: 5 },
+      ],
+    })
+    const stores = watchedStores()
+    const { show, cursor, unmount } = await mountShown(stores, {
+      day: DAY,
+      selected: BBCA,
+      watchlist: [TLKM],
+    })
+    act(() => cursor(DAY).seek(at("09:00:30")))
+    await vi.waitFor(() => {
+      expect(figuresOf(stores, BBCA)?.volume).toBe(10)
+      expect(rowOf(stores, TLKM)?.volume).toBe(10)
+    })
+    mocks.requests.set(`${DAY} ${BBRI}`, request)
+    await show({ day: DAY, selected: BBRI, watchlist: [TLKM] })
+    await vi.waitFor(() => {
+      expect(figuresOf(stores, BBCA)).toBeUndefined()
+      expect(rowOf(stores, BBCA)).toBeUndefined()
+    })
+    // The cursor moves on: no row stays at the minute the code was chosen.
+    act(() => cursor(DAY).seek(at("09:01:30")))
+    await vi.waitFor(() => expect(rowOf(stores, TLKM)?.volume).toBe(15))
+    expect(figuresOf(stores, BBRI)).toBeUndefined()
+    expect(rowOf(stores, BBRI)).toBeUndefined()
+    unmount()
+  }
+)
+
+test("a watchlist code whose Candles request fails costs only its own row", async () => {
+  recordDays()
+  mocks.requests.set(`${DAY} ${TLKM}`, Effect.fail("recorded day not served"))
+  const stores = watchedStores()
+  const { unmount } = await mountShown(stores, {
+    day: DAY,
+    selected: BBCA,
+    watchlist: [TLKM],
+  })
+  await vi.waitFor(() => {
+    expect(figuresOf(stores, BBCA)?.volume).toBe(40)
+    expect(rowOf(stores, BBCA)?.volume).toBe(40)
+  })
+  expect(rowOf(stores, TLKM)).toBeUndefined()
+  unmount()
+})
+
+test("a code whose Candles request failed is asked for again at the cursor's next minute", async () => {
+  recordDays()
+  mocks.requests.set(`${DAY} ${BBCA}`, Effect.fail("recorded day not served"))
+  const stores = watchedStores()
+  const { cursor, unmount } = await mountShown(stores, {
+    day: DAY,
+    selected: BBCA,
+  })
+  await vi.waitFor(() => expect(mocks.candlesAsked).toContain(`${DAY} ${BBCA}`))
+  await settled()
+  expect(figuresOf(stores, BBCA)).toBeUndefined()
+  mocks.requests.delete(`${DAY} ${BBCA}`)
+  act(() => cursor(DAY).seek(at("09:00:30")))
+  await vi.waitFor(() => expect(figuresOf(stores, BBCA)?.volume).toBe(10))
+  unmount()
+})
+
+test("the live day chosen from a recorded day shows none of the day's figures and rows", async () => {
+  recordDays()
+  const stores = watchedStores()
+  const { show, unmount } = await mountShown(stores, {
+    day: DAY,
+    selected: BBCA,
+    watchlist: [TLKM],
+  })
+  await vi.waitFor(() => {
+    expect(figuresOf(stores, BBCA)?.volume).toBe(40)
+    expect(rowOf(stores, TLKM)).toBeDefined()
+  })
+  await show({ day: undefined, selected: BBCA, watchlist: [TLKM] })
+  await vi.waitFor(() => {
+    expect(figuresOf(stores, BBCA)).toBeUndefined()
+    expect(rowOf(stores, BBCA)).toBeUndefined()
+    expect(rowOf(stores, TLKM)).toBeUndefined()
+  })
+  unmount()
+})
+
+// The first day's Candles land after the next day is chosen: in the same
+// turn as the switch, and once the next day's figures show.
+test.each(["as the next day is chosen", "after the next day's figures show"])(
+  "a day's Candles answer landing %s never shows under the next day",
+  async (when) => {
+    recordDays()
+    const late = Deferred.makeUnsafe<Option.Option<RecordedCandles>>()
+    const first = Option.fromNullishOr(mocks.candles.get(`${DAY} ${BBCA}`))
+    const land = () => void Deferred.doneUnsafe(late, Effect.succeed(first))
+    mocks.requests.set(`${DAY} ${BBCA}`, Deferred.await(late))
+    const stores = watchedStores()
+    const { show, cursor, unmount } = await mountShown(stores, {
+      day: DAY,
+      selected: BBCA,
+    })
+    await vi.waitFor(() =>
+      expect(mocks.candlesAsked).toContain(`${DAY} ${BBCA}`)
+    )
+    if (when === "as the next day is chosen") land()
+    await show({ day: NEXT, selected: BBCA })
+    // The next day's own: 10 lots at 09:00.
+    await vi.waitFor(() => expect(figuresOf(stores, BBCA)?.volume).toBe(10))
+    land()
+    // The first day's cursor moves, as one left playing would.
+    act(() => cursor(DAY).seek(at("09:00:30")))
+    await settled()
+    expect(figuresOf(stores, BBCA)?.volume).toBe(10)
+    expect(rowOf(stores, BBCA)?.volume).toBe(10)
+    unmount()
+  }
+)
+
+test("a code's Candles answer landing after another code is chosen shows no figures of the code left", async () => {
+  recordDays()
+  const late = Deferred.makeUnsafe<Option.Option<RecordedCandles>>()
+  mocks.requests.set(`${DAY} ${BBCA}`, Deferred.await(late))
+  const stores = watchedStores()
+  const { show, cursor, unmount } = await mountShown(stores, {
+    day: DAY,
+    selected: BBCA,
+  })
+  await vi.waitFor(() => expect(mocks.candlesAsked).toContain(`${DAY} ${BBCA}`))
+  await show({ day: DAY, selected: TLKM })
+  await vi.waitFor(() => expect(rowOf(stores, TLKM)).toBeDefined())
+  Deferred.doneUnsafe(
+    late,
+    Effect.succeed(Option.fromNullishOr(mocks.candles.get(`${DAY} ${BBCA}`)))
+  )
+  act(() => cursor(DAY).seek(at("09:01:30")))
+  await settled()
+  expect(figuresOf(stores, BBCA)).toBeUndefined()
+  expect(rowOf(stores, BBCA)).toBeUndefined()
   unmount()
 })
