@@ -92,9 +92,23 @@ test("the strip asks for the days again, fresh, a minute after the loader says t
   await act(async () => {
     root.render(<RouterProvider router={router} />)
   })
-  const links = () =>
-    [...container.querySelectorAll("a")].map((link) => link.textContent)
-  expect(links()).toEqual(["Today · live", "Fri, Nov 6IHSG ▲ 0.50% naik"])
+  // The dropdown's days, read with it open.
+  const links = async () => {
+    const trigger = container.querySelector<HTMLElement>(
+      '[data-slot="select-trigger"]'
+    )!
+    await act(async () => {
+      trigger.click()
+    })
+    const days = [...document.querySelectorAll('[role="option"]')].map(
+      (option) => option.textContent
+    )
+    await act(async () => {
+      trigger.click()
+    })
+    return days
+  }
+  expect(await links()).toEqual(["Today · live", "Fri, Nov 6IHSG ▲ 0.50% naik"])
   expect(mocks.fetchDayStrip.mock.calls).toEqual([[false]])
 
   // 17:00: the loader turns to the recorded view of today.
@@ -109,7 +123,7 @@ test("the strip asks for the days again, fresh, a minute after the loader says t
     await vi.advanceTimersByTimeAsync(1_000)
   })
   expect(mocks.fetchDayStrip.mock.calls).toEqual([[false], [true]])
-  expect(links()).toEqual([
+  expect(await links()).toEqual([
     "Today · live",
     "Mon, Nov 9IHSG ▲ 0.50% naik",
     "Fri, Nov 6IHSG ▲ 0.50% naik",
@@ -123,6 +137,51 @@ test("the strip asks for the days again, fresh, a minute after the loader says t
     await vi.advanceTimersByTimeAsync(60_000)
   })
   expect(mocks.fetchDayStrip.mock.calls).toEqual([[false], [true]])
+  await act(async () => {
+    root.unmount()
+  })
+})
+
+test("picking a day from the dropdown opens it under `?day=`, the other search params kept, and Today · live drops it", async () => {
+  const rootRoute = createRootRoute({
+    component: () => (
+      <DayStrip
+        shown={rootRoute.useSearch({
+          select: (search: { day?: WibDate }) => search.day,
+        })}
+        days={[row(MONDAY), row(FRIDAY)]}
+      />
+    ),
+  })
+  const router = createRouter({
+    routeTree: rootRoute,
+    history: createMemoryHistory({ initialEntries: ["/?code=BBCA"] }),
+  })
+  await router.load()
+  const container = document.body.appendChild(document.createElement("div"))
+  const root = createRoot(container)
+  await act(async () => {
+    root.render(<RouterProvider router={router} />)
+  })
+  const trigger = container.querySelector<HTMLElement>(
+    '[data-slot="select-trigger"]'
+  )!
+  const pick = async (text: string) => {
+    await act(async () => trigger.click())
+    const option = [
+      ...document.querySelectorAll<HTMLElement>('[role="option"]'),
+    ].find((found) => found.textContent?.startsWith(text))!
+    await act(async () => option.click())
+  }
+  expect(trigger.textContent).toContain("Today · live")
+
+  await pick("Fri, Nov 6")
+  expect(router.state.location.search).toEqual({ code: "BBCA", day: FRIDAY })
+  expect(trigger.textContent).toContain("Fri, Nov 6")
+  expect(trigger.textContent).toContain("0.50%")
+
+  await pick("Today · live")
+  expect(router.state.location.search).toEqual({ code: "BBCA" })
   await act(async () => {
     root.unmount()
   })

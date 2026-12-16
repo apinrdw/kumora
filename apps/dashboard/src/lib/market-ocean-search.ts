@@ -13,9 +13,9 @@ import {
 } from "@/lib/market-bubbles-search"
 import { parseMarketLiveSearch } from "@/lib/market-live-search"
 
-// The panes a tab bar can show, in the phone's bar's order: the flow
-// column's tabs from 2560 px, the right column's from 1280 px, the phone's
-// below (ocean-layout.tsx).
+// The panes a tab bar can show, in the phone's bar's order (the phone shows
+// the readout with the book): the book column's tabs from 2560 px, the
+// right column's from 1280 px, the phone's below (ocean-layout.tsx).
 export const PANES = [
   "map",
   "sonar",
@@ -24,6 +24,7 @@ export const PANES = [
   "tape",
   "watchlist",
   "book",
+  "readout",
 ] as const
 const Pane = Schema.Literals(PANES)
 export type Pane = typeof Pane.Type
