@@ -3,6 +3,7 @@ import { cn } from "@workspace/ui/lib/utils"
 import { Effect, DateTime } from "effect"
 import { useSyncExternalStore } from "react"
 
+import { KMeter } from "@/components/k/meter"
 import { FEED_LABEL } from "@/lib/feed-label"
 import { compact, plain, tapeTime } from "@/lib/format"
 
@@ -124,17 +125,7 @@ function Totals({ book }: { book: OrderBook }) {
           lots
         </span>
       </div>
-      <div
-        role="meter"
-        aria-label="Bid share"
-        aria-valuenow={Math.round(bidShare)}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        className="flex h-1.5 overflow-hidden rounded-full"
-      >
-        <i className="bg-up" style={{ width: `${bidShare}%` }} />
-        <i className="bg-down flex-1" />
-      </div>
+      <KMeter label="Bid share" value={Math.round(bidShare)} shape="split" />
     </div>
   )
 }

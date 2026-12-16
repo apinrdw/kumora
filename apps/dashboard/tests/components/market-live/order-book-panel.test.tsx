@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { createAgent } from "@ui-sdk/react/agent"
 import { StockCode, type OrderBook } from "@workspace/relay"
 import { DateTime, Effect } from "effect"
 import { act } from "react"
@@ -62,6 +63,28 @@ const priceTones = (host: HTMLElement) =>
       ),
     ])
 
+// A meter's name, range and reading as a screen reader gets them, and
+// whether ui-sdk's Meter drew it.
+const meterIn = (host: HTMLElement, name: string) => {
+  const meter = host.querySelector<HTMLElement>(
+    `[role="meter"][aria-label="${name}"]`
+  )
+  return (
+    meter && {
+      slot: meter.dataset["slot"],
+      range: [
+        meter.getAttribute("aria-valuemin"),
+        meter.getAttribute("aria-valuemax"),
+      ],
+      now: meter.getAttribute("aria-valuenow"),
+      text: meter.getAttribute("aria-valuetext"),
+    }
+  )
+}
+
+// One bridge for the file: it keeps earlier tests' components as off-page.
+const agent = createAgent()
+
 test("a price at the previous close shows Amber, above it green and below it red", () => {
   expect(priceTones(render(book(9_000)))).toEqual([
     ["9,000", "text-warning"],
@@ -88,4 +111,35 @@ test("the book names its feed: S for Stockbit's, A (fallback) for Ajaib's", () =
   const fallback = render({ ...book(9_000), provenance: "Ajaib" })
   expect(feedLabel(fallback)).toBe("A (fallback)")
   expect(fallback.textContent).not.toMatch(/Stockbit|Ajaib/)
+})
+
+test("the bid share bar is a meter of the bids' share of the book's lots, 0 to 100, in whole percent", () => {
+  // 460 of 1,160 lots.
+  const host = render({ ...book(9_000), bidLots: 460, offerLots: 700 })
+  expect(meterIn(host, "Bid share")).toEqual({
+    slot: "meter",
+    range: ["0", "100"],
+    now: "40",
+    text: "40%",
+  })
+})
+
+test("an empty book's bid share sits at the middle", () => {
+  const host = render({ ...book(9_000), bidLots: 0, offerLots: 0 })
+  expect(meterIn(host, "Bid share")?.now).toBe("50")
+})
+
+test("an agent finds the bid share meter by its name and reads its share", () => {
+  render(book(9_000))
+  const components = agent.snapshot().filter((entry) => !entry.offPage)
+  for (const entry of components)
+    expect(
+      entry.label,
+      `${entry.component} ${entry.ref} has no name`
+    ).toBeTruthy()
+  expect(
+    components
+      .filter((entry) => entry.component === "meter")
+      .map((entry) => [entry.label, entry.value])
+  ).toEqual([["Bid share", 30]])
 })
