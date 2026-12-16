@@ -17,8 +17,8 @@ import { useSyncExternalStore } from "react"
 // A code's Day state, or undefined once a snapshot or the cursor dropped it.
 export type HeldDayState = DayState | undefined
 
-// A code's book figures, or undefined once a snapshot or the cursor dropped
-// them.
+// A code's book figures, or undefined once a snapshot, a delta or the cursor
+// dropped them.
 type HeldBookFigures = BookFigures | undefined
 
 // One kind of figures by code in @workspace/client's keyed store, fed from
@@ -52,7 +52,11 @@ const makeCodeStore = Effect.fnUntraced(function* <
     for (const each of some) held.add(each.code)
     offer(some.map((each) => ({ code: each.code, dayState: each })))
   }
-  return { store, replace, update }
+  const drop = (codes: ReadonlyArray<StockCode>) => {
+    for (const code of codes) held.delete(code)
+    offer(codes.map((code) => ({ code, dayState: undefined })))
+  }
+  return { store, replace, update, drop }
 })
 
 // The Day state and book figures of each code the page watches, each in
@@ -62,7 +66,7 @@ const makeCodeStore = Effect.fnUntraced(function* <
 // at the cursor (`replace`).
 export interface DayStateStore extends KeyedStore<HeldDayState> {
   // A snapshot replaces every code's state and figures; a delta's replace
-  // theirs.
+  // theirs, and the figures it drops go.
   readonly apply: (message: ViewerDown) => void
   // Every code's state and figures at once: a recorded day's rows at the
   // cursor. Figures left out are dropped.
@@ -88,6 +92,7 @@ export const makeDayStateStore = Effect.fnUntraced(function* () {
       }
       states.update(message.dayStates ?? [])
       figures.update(message.bookFigures ?? [])
+      figures.drop(message.droppedBookFigures ?? [])
     },
     replace: (all, bookFigures = []) => {
       states.replace(all)

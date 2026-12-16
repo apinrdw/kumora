@@ -1011,24 +1011,36 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
   // as `sentWatched` is: a code no viewer watches is dropped, and so is one a
   // snapshot hands other figures, so the next delta sends it to all.
   const sentBookFigures = new Map<StockCode, string>()
+  // The codes whose book figures some viewer may hold: every code a snapshot
+  // or delta sent figures of, until a delta drops it.
+  const heldBookFigures = new Set<StockCode>()
   // The book figures that differ from those sent, of codes some viewer
-  // selected or watches. They change only with a candle: a settle moves a
-  // trade from the open part to the settled one.
+  // selected or watches, and those codes' that some viewer may hold but that
+  // have none now: a merge moved their last regular-board trade to another
+  // board. A settle moves a trade from the open part to the settled one and
+  // leaves them unchanged; a candle, another minute or a read landing
+  // changes them.
   const changedBookFigures = Effect.gen(function* () {
     comparedStamp = yield* baselines.stamp(yield* Clock.currentTimeMillis)
     const watching = yield* onDemand.watched
     for (const code of sentBookFigures.keys())
       if (!watching.has(code)) sentBookFigures.delete(code)
     const changed: Array<BookFigures> = []
+    const dropped: Array<StockCode> = []
     for (const code of watching) {
       const figures = yield* bookFiguresOf(code)
-      if (figures === undefined) continue
+      if (figures === undefined) {
+        sentBookFigures.delete(code)
+        if (heldBookFigures.delete(code)) dropped.push(code)
+        continue
+      }
+      heldBookFigures.add(code)
       const key = JSON.stringify(figures)
       if (sentBookFigures.get(code) === key) continue
       sentBookFigures.set(code, key)
       changed.push(figures)
     }
-    return changed
+    return { changed, dropped }
   })
   // The book figures a Select's codes have, for its snapshot.
   const bookFiguresFor = Effect.fnUntraced(function* (
@@ -1040,6 +1052,7 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
       if (figures === undefined) continue
       if (sentBookFigures.get(code) !== JSON.stringify(figures))
         sentBookFigures.delete(code)
+      heldBookFigures.add(code)
       handed.push(figures)
     }
     return handed
@@ -1138,6 +1151,7 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
     const encoded = yield* encodeConditions(conditions)
     const conditionsChanged = encoded !== sentConditions
     sentConditions = encoded
+    const bookFigures = yield* changedBookFigures
     const optional = yield* nonEmpty({
       footprints: changed.footprints,
       sweeps: changed.sweeps,
@@ -1145,7 +1159,8 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
       standoutSweeps: changed.standoutSweeps,
       orderBooks,
       watchedBooks: yield* changedWatched(changedBooks),
-      bookFigures: yield* changedBookFigures,
+      bookFigures: bookFigures.changed,
+      droppedBookFigures: bookFigures.dropped,
       bookReadings,
       scannerFigures: yield* changedFigures,
       bookEvents: yield* bookEvents.takeDelta,
