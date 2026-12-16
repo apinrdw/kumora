@@ -9,6 +9,7 @@ import {
   type OrderBook,
   type RecordedCandles,
   type RecordedDay,
+  type RelayGap,
   MINUTE_MS,
 } from "@workspace/relay"
 import { DateTime, Deferred, Effect, Option } from "effect"
@@ -42,6 +43,8 @@ const mocks = vi.hoisted(() => ({
     Effect.Effect<Option.Option<RecordedCandles>, unknown>
   >(),
   candlesAsked: [] as Array<string>,
+  // Each day's Gaps request; a day without one has no relay gap.
+  gaps: new Map<string, Effect.Effect<ReadonlyArray<RelayGap>, unknown>>(),
   strip: [] as Array<RecordedDay>,
   stripAsked: 0,
 }))
@@ -49,7 +52,8 @@ const mocks = vi.hoisted(() => ({
 // The recorded day's GETs, answered here.
 vi.mock("@workspace/client", async (importOriginal) => ({
   ...(await importOriginal<typeof Client>()),
-  fetchRecordedGaps: () => Effect.succeed([]),
+  fetchRecordedGaps: (day: WibDate) =>
+    Effect.suspend(() => mocks.gaps.get(day) ?? Effect.succeed([])),
   fetchDayStrip: () =>
     Effect.sync(() => {
       mocks.stripAsked += 1
@@ -75,6 +79,7 @@ vi.mock("@workspace/client", async (importOriginal) => ({
 beforeEach(() => {
   mocks.candles.clear()
   mocks.requests.clear()
+  mocks.gaps.clear()
   mocks.candlesAsked.length = 0
   mocks.strip.length = 0
   mocks.stripAsked = 0
@@ -387,7 +392,8 @@ const cursorOf = (day: WibDate) =>
 // The hook over one replay context after another, as a page that keeps its
 // stores would show them: one Day state store and one book figures store for
 // all of them, a cursor per day, and a candle store and a book per selected
-// code. `show` moves to the next context; `cursor` is a day's.
+// code. `show` moves to the next context; `cursor` is a day's, and `gaps`
+// the relay gaps the hook last returned.
 const mountShown = async (
   stores: ReturnType<typeof watchedStores>,
   first: Shown
@@ -407,7 +413,7 @@ const mountShown = async (
       () => Effect.runSync(makeOrderBookStore(selected)),
       [selected]
     )
-    useRecordedDay({
+    returned.gaps = useRecordedDay({
       day,
       cursor: day === undefined ? undefined : cursor(day),
       selected,
@@ -418,12 +424,18 @@ const mountShown = async (
     })
     return null
   }
+  const returned: { gaps: ReadonlyArray<RelayGap> } = { gaps: [] }
   const container = document.body.appendChild(document.createElement("div"))
   const root = createRoot(container)
   const show = (shown: Shown) =>
     act<void>(() => root.render(<Harness {...shown} />))
   await show(first)
-  return { show, cursor, unmount: () => act(() => root.unmount()) }
+  return {
+    show,
+    cursor,
+    gaps: () => returned.gaps,
+    unmount: () => act(() => root.unmount()),
+  }
 }
 
 const NEXT = WibDate.make("2026-11-10")
@@ -657,3 +669,26 @@ test("a code's Candles answer landing after another code is chosen shows no figu
   expect(rowOf(stores, BBCA)).toBeUndefined()
   unmount()
 })
+
+test.each(UNANSWERED)(
+  "another day chosen shows none of the first day's relay gaps while its Gaps request %s",
+  async (_, request) => {
+    const gap: RelayGap = {
+      from: DateTime.makeUnsafe(at("10:00:00")),
+      to: DateTime.makeUnsafe(at("10:05:00")),
+    }
+    mocks.gaps.set(DAY, Effect.succeed([gap]))
+    mocks.gaps.set(NEXT, request)
+    const stores = watchedStores()
+    const { show, gaps, unmount } = await mountShown(stores, {
+      day: DAY,
+      selected: BBCA,
+    })
+    await vi.waitFor(() => expect(gaps()).toEqual([gap]))
+    await show({ day: NEXT, selected: BBCA })
+    expect(gaps()).toEqual([])
+    await settled()
+    expect(gaps()).toEqual([])
+    unmount()
+  }
+)
