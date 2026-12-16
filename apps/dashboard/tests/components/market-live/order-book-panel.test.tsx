@@ -133,6 +133,7 @@ test("an agent finds the Net flow and bid share meters by their names and reads 
       .map((entry) => [entry.label, entry.value])
   ).toEqual([
     ["Net flow", 0],
+    ["RVOL", 0],
     ["Bid share", 30],
   ])
 })
@@ -278,6 +279,92 @@ test("the book's VWAP and Net flow follow its code's book figures from the viewe
   await settle()
   expect(figures(host)[4]).toEqual(["VWAP", "9,009", "text-up"])
   expect(netFlow(host).text).toBe("+880 M")
+})
+
+// The book's RVOL figure, its colour, and its meter.
+const rvol = (host: HTMLElement) => {
+  const figure = host.querySelector('[aria-label="RVOL value"]')
+  return {
+    text: figure?.textContent,
+    amber: figure?.classList.contains("text-warning"),
+    meter: meterIn(host, "RVOL"),
+    warn: host
+      .querySelector('[role="meter"][aria-label="RVOL"]')
+      ?.hasAttribute("data-warn"),
+  }
+}
+
+test("the book's RVOL is today's volume over its baseline's, amber from 2x, its meter full at 3x while the text keeps the ratio", async () => {
+  const dayStates = clientRuntime.runSync(makeDayStateStore())
+  const host = render(book(9_000), dayStates)
+  expect(rvol(host)).toEqual({
+    text: "—",
+    amber: false,
+    meter: { slot: "meter", range: ["0", "3"], now: "0", text: "none" },
+    warn: false,
+  })
+  const figuresWith = (baselineVolume?: number) => ({
+    _tag: "Delta" as const,
+    at: DateTime.makeUnsafe(250),
+    tape: [],
+    candles: [],
+    bookFigures: [
+      {
+        code: BBCA,
+        value: 467_480_000,
+        volume: 520,
+        buyValue: 0,
+        sellValue: 0,
+        ...(baselineVolume === undefined ? {} : { baselineVolume }),
+      },
+    ],
+  })
+  const steps: ReadonlyArray<
+    readonly [number | undefined, ReturnType<typeof rvol>]
+  > = [
+    // No baseline: fewer than 5 earlier days.
+    [
+      undefined,
+      {
+        text: "—",
+        amber: false,
+        meter: { slot: "meter", range: ["0", "3"], now: "0", text: "none" },
+        warn: false,
+      },
+    ],
+    [
+      400,
+      {
+        text: "1.3x",
+        amber: false,
+        meter: { slot: "meter", range: ["0", "3"], now: "1.3", text: "1.3x" },
+        warn: false,
+      },
+    ],
+    [
+      260,
+      {
+        text: "2.0x",
+        amber: true,
+        meter: { slot: "meter", range: ["0", "3"], now: "2", text: "2.0x" },
+        warn: true,
+      },
+    ],
+    [
+      100,
+      {
+        text: "5.2x",
+        amber: true,
+        meter: { slot: "meter", range: ["0", "3"], now: "3", text: "5.2x" },
+        warn: true,
+      },
+    ],
+  ]
+  for (const [baselineVolume, shown] of steps) {
+    act(() => dayStates.apply(figuresWith(baselineVolume)))
+    await settle()
+    expect(rvol(host), `baseline ${baselineVolume}`).toEqual(shown)
+  }
 })
 
 test("an index's Order book shows VWAP and Net flow as dashes", async () => {

@@ -154,12 +154,39 @@ describe("a book's reading of its figures", () => {
             buyValue: 0,
             sellValue: 0,
           })
-        ).toEqual({ vwap: 1_000, netFlow: 0, buyShare: undefined })
+        ).toEqual({
+          vwap: 1_000,
+          netFlow: 0,
+          buyShare: undefined,
+          rvol: undefined,
+        })
         expect(yield* bookReading(undefined)).toEqual({
           vwap: undefined,
           netFlow: undefined,
           buyShare: undefined,
+          rvol: undefined,
         })
+      })
+  )
+
+  it.effect(
+    "has a relative volume of today's volume over the baseline's, none without one",
+    () =>
+      Effect.gen(function* () {
+        const figures: BookFigures = {
+          code: UNTR,
+          value: 3_000_000,
+          volume: 30,
+          buyValue: 0,
+          sellValue: 0,
+        }
+        expect((yield* bookReading(figures)).rvol).toBeUndefined()
+        expect(
+          (yield* bookReading({ ...figures, baselineVolume: 8 })).rvol
+        ).toBe(3.75)
+        expect(
+          (yield* bookReading({ ...figures, baselineVolume: 0 })).rvol
+        ).toBeUndefined()
       })
   )
 })

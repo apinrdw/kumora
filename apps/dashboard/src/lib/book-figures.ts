@@ -8,11 +8,19 @@ import { Effect } from "effect"
 // - netFlow: buy-aggressor value less sell-aggressor value, in rupiah.
 // - buyShare: the buy-aggressor value's percent of all aggressor value;
 //   undefined too before the first trade with a side.
+// - rvol: Relative volume, the day's volume over its baseline's up to this
+//   minute; undefined too without a baseline, or one with no lots yet.
 export const bookReading = (figures: BookFigures | undefined) =>
   Effect.sync(() => {
     if (figures === undefined)
-      return { vwap: undefined, netFlow: undefined, buyShare: undefined }
+      return {
+        vwap: undefined,
+        netFlow: undefined,
+        buyShare: undefined,
+        rvol: undefined,
+      }
     const aggressor = figures.buyValue + figures.sellValue
+    const baseline = figures.baselineVolume ?? 0
     return {
       vwap:
         figures.volume === 0
@@ -21,5 +29,6 @@ export const bookReading = (figures: BookFigures | undefined) =>
       netFlow: figures.buyValue - figures.sellValue,
       buyShare:
         aggressor === 0 ? undefined : (figures.buyValue / aggressor) * 100,
+      rvol: baseline > 0 ? figures.volume / baseline : undefined,
     }
   })

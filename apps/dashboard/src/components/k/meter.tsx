@@ -13,6 +13,14 @@ const SHAPES = {
       "flex h-1.5 overflow-hidden rounded-full bg-transparent after:flex-1 after:bg-down in-data-none:after:bg-muted",
     indicator: "static bg-up in-data-none:hidden",
   },
+  // A neutral fill from the start, amber when warned, over a dark track
+  // with a mark a third of the way: 1x on a 0–3x meter.
+  fill: {
+    track:
+      "relative flex h-1.5 overflow-hidden rounded-full bg-background before:absolute before:inset-y-0 before:left-1/3 before:w-px before:bg-border",
+    indicator:
+      "static rounded-full bg-neutral in-data-warn:bg-warning in-data-none:hidden",
+  },
   diverging: {
     track:
       "relative h-2.5 overflow-visible rounded-xs bg-background before:absolute before:inset-y-[-2px] before:left-1/2 before:w-px before:bg-border",
@@ -26,7 +34,8 @@ const SHAPES = {
 // A thin bar reading a value between `min` and `max` (0 and 100 unless
 // given), named `label` for screen readers and agents. `format` is the
 // value's text; a percent of the range unless given. `none` marks a meter
-// with no reading (`data-none`), which a shape may draw apart.
+// with no reading (`data-none`), which a shape may draw apart, and `warn` one
+// past its warning mark (`data-warn`).
 export function KMeter({
   label,
   value,
@@ -35,6 +44,7 @@ export function KMeter({
   format,
   shape,
   none = false,
+  warn = false,
 }: {
   label: string
   value: number
@@ -43,6 +53,7 @@ export function KMeter({
   format?: (value: number) => string
   shape: keyof typeof SHAPES
   none?: boolean
+  warn?: boolean
 }) {
   return (
     <Meter
@@ -53,6 +64,7 @@ export function KMeter({
       format={format}
       data-sign={value < (min + max) / 2 ? "negative" : "positive"}
       data-none={none ? "" : undefined}
+      data-warn={warn ? "" : undefined}
       // web.css lays the root out as a 12rem-wide grid for a label and value.
       className="block min-w-0"
     >

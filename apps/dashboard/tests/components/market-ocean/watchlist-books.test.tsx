@@ -396,6 +396,47 @@ test("a watched book's VWAP, tinted against the previous close, and Net flow fol
   expect(meterIn(shown(host, "BBCA"), "Net flow")?.now).toBe("26")
 })
 
+// A watched book's RVOL figure, whether it is amber, and its meter.
+const rvol = (host: HTMLElement, code: string) => {
+  const figure = shown(host, code).querySelector('[aria-label="RVOL value"]')
+  return {
+    text: figure?.textContent,
+    amber: figure?.classList.contains("text-warning"),
+    meter: meterIn(shown(host, code), "RVOL"),
+  }
+}
+
+test("a watched book's RVOL follows its book figures: a dash without a baseline, amber from 2x, the meter full at 3x", async () => {
+  const { host, stores } = render([BBCA])
+  expect(rvol(host, "BBCA")).toEqual({
+    text: "—",
+    amber: false,
+    meter: { slot: "meter", range: ["0", "3"], now: "0", text: "none" },
+  })
+  act(() =>
+    stores.dayStates.apply(
+      withFigures([{ ...BBCA_FIGURES, baselineVolume: 1_250_000 }])
+    )
+  )
+  await settle()
+  expect(rvol(host, "BBCA")).toEqual({
+    text: "0.8x",
+    amber: false,
+    meter: { slot: "meter", range: ["0", "3"], now: "0.8", text: "0.8x" },
+  })
+  act(() =>
+    stores.dayStates.apply(
+      withFigures([{ ...BBCA_FIGURES, baselineVolume: 250_000 }])
+    )
+  )
+  await settle()
+  expect(rvol(host, "BBCA")).toEqual({
+    text: "4.0x",
+    amber: true,
+    meter: { slot: "meter", range: ["0", "3"], now: "3", text: "4.0x" },
+  })
+})
+
 test("an agent finds every control on a watched book by name, the day figures adding none it can't name", async () => {
   const agent = createAgent()
   const { host, stores } = render([BBCA])
@@ -411,6 +452,6 @@ test("an agent finds every control on a watched book by name, the day figures ad
       `${entry.component} ${entry.ref} has no name`
     ).toBeTruthy()
   const labels = components.map((entry) => entry.label)
-  for (const label of ["Pin BBCA", "Remove BBCA", "Net flow"])
+  for (const label of ["Pin BBCA", "Remove BBCA", "Net flow", "RVOL"])
     expect(labels, `${label} is missing from the snapshot`).toContain(label)
 })
