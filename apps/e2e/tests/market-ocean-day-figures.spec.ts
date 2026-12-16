@@ -18,7 +18,6 @@ import {
   freshCode,
   freshTradeNumbers,
   openIngest,
-  storeRecordedCodeList,
 } from "../support/ingest"
 import {
   stockbitIndexFrameNow,
@@ -28,8 +27,6 @@ import { expect, test } from "../support/test"
 import { WATCHLIST_KEY } from "../support/watchlist"
 
 test.use({ storageState: MEMBER.storageState })
-
-test.beforeEach(({ request }) => storeRecordedCodeList(request))
 
 // Watches `codes` and opens the page on `selected`, hydrated: its viewer
 // socket opens from an effect.
