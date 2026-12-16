@@ -4,6 +4,7 @@
 // book and tape render unchanged, each read as of the cursor.
 import {
   clientRuntime,
+  fetchDayStrip,
   fetchRecordedBookChunk,
   fetchRecordedCandles,
   fetchRecordedGaps,
@@ -31,7 +32,8 @@ import { useEffect, useMemo, useState } from "react"
 
 import { KStatusPill } from "@/components/k/status-pill"
 import { dayLabel, tapeTime } from "@/lib/format"
-import { dayStateAt } from "@/lib/recorded-day"
+import { bookFiguresAt, dayStateAt, earlierBaseline } from "@/lib/recorded-day"
+import type { VolumeBaseline } from "@/lib/volume-baseline"
 import { TAPE_INTERVAL_MS, gapAt, replayDay, tapeInstant } from "@/lib/replay"
 
 import type { CandleStore } from "./candle-store"
@@ -183,31 +185,78 @@ const loadCandles = (day: WibDate, selected: StockCode, candles: CandleStore) =>
       })
   })
 
+// The selected code's volume baseline on `day`, from the recorded days
+// before it, asked for once per day and code; none until it lands, or when
+// it fails.
+function makeEarlierBaseline(day: WibDate, selected: StockCode) {
+  let baseline: VolumeBaseline | undefined
+  const listeners = new Set<() => void>()
+  return {
+    get: () => baseline,
+    subscribe: (listener: () => void) => {
+      listeners.add(listener)
+      return () => void listeners.delete(listener)
+    },
+    load: () =>
+      runLoad(
+        Effect.gen(function* () {
+          const strip = yield* fetchDayStrip()
+          baseline = yield* earlierBaseline({
+            day,
+            code: selected,
+            recorded: strip.map((each) => each.day),
+            candles: (date) => fetchRecordedCandles(date, selected),
+          })
+          for (const listener of listeners) listener()
+        })
+      ),
+  }
+}
+
+type EarlierBaseline = ReturnType<typeof makeEarlierBaseline>
+
 // Each watchlist code's candles once, its row worked out at each minute of
-// the cursor.
+// the cursor, and the selected code's book figures with it; a watched book
+// stays live only.
 function followWatchlist(
   day: WibDate,
-  watchlist: ReadonlyArray<StockCode>,
+  [selected, ...watchlist]: readonly [StockCode, ...Array<StockCode>],
   cursor: ReplayCursor,
-  dayStates: DayStateStore
+  dayStates: DayStateStore,
+  baseline: EarlierBaseline
 ) {
   let answers: ReadonlyArray<RecordedCandles> = []
   let stop = () => {}
   const show = () => {
     const at = DateTime.makeUnsafe(cursor.state().at)
+    const shown = answers.find((answer) => answer.code === selected)
+    const figures =
+      shown === undefined
+        ? undefined
+        : Effect.runSync(bookFiguresAt(shown, at, baseline.get()))
     dayStates.replace(
-      answers.flatMap((answer) => Effect.runSync(dayStateAt(answer, at)) ?? [])
+      answers.flatMap((answer) => Effect.runSync(dayStateAt(answer, at)) ?? []),
+      figures === undefined ? [] : [figures]
     )
   }
   const stopLoad = runLoad(
     Effect.gen(function* () {
       const fetched = yield* Effect.forEach(
-        watchlist,
+        [selected, ...watchlist],
         (code) => fetchRecordedCandles(day, code),
         { concurrency: 4 }
       )
       answers = fetched.flatMap((answer) => Option.toArray(answer))
-      stop = onCursorKey(cursor, (at) => Math.floor(at / MINUTE_MS), show)
+      const stopCursor = onCursorKey(
+        cursor,
+        (at) => Math.floor(at / MINUTE_MS),
+        show
+      )
+      const stopBaseline = baseline.subscribe(show)
+      stop = () => {
+        stopCursor()
+        stopBaseline()
+      }
     })
   )
   return () => {
@@ -300,13 +349,22 @@ export function useRecordedDay({
   }, [day, selected, cursor, book])
   // The selected code's figures head the chart.
   const watched = useMemo(
-    () => [...new Set([selected, ...watchlist])],
+    (): readonly [StockCode, ...Array<StockCode>] => [
+      selected,
+      ...watchlist.filter((code) => code !== selected),
+    ],
     [selected, watchlist]
   )
+  const baseline = useMemo(
+    () => (day === undefined ? undefined : makeEarlierBaseline(day, selected)),
+    [day, selected]
+  )
+  useEffect(() => baseline?.load(), [baseline])
   useEffect(() => {
-    if (day === undefined || cursor === undefined) return
-    return followWatchlist(day, watched, cursor, dayStates)
-  }, [day, cursor, watched, dayStates])
+    if (day === undefined || cursor === undefined || baseline === undefined)
+      return
+    return followWatchlist(day, watched, cursor, dayStates, baseline)
+  }, [day, cursor, watched, dayStates, baseline])
   return gaps
 }
 
