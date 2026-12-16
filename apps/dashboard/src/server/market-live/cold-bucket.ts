@@ -49,6 +49,9 @@ export const dayKeys = (date: WibDate) =>
       // The day's answer to the next trading day's ask for its values
       // (previous-values.ts), as its object answered it.
       dayValues: `${day}/day-values.json`,
+      // The day's answer to a later day's ask for its lots by minute
+      // (volume-baselines.ts), as its object answered it.
+      dayVolumes: `${day}/day-volumes.json`,
       // Whether the day recorded book events: what a code without a stored
       // BookEvents answer answers.
       bookEvents: `${answers}/book-events.json`,

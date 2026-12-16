@@ -26,6 +26,10 @@ export const ObjectPath = {
   // A sealed day's every code's value (GET), asked by the next trading
   // day's object (previous-values.ts). No Worker route reaches it.
   dayValues: "/day-values",
+  // A sealed day's every code's regular-board lots by minute (GET), asked by
+  // a later day's object for its volume baselines (volume-baselines.ts). No
+  // Worker route reaches it.
+  dayVolumes: "/day-volumes",
 } as const
 
 // The index Durable Object (day-index-object.ts): one, by this name. A day's

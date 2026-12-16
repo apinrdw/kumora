@@ -45,6 +45,7 @@ import {
 } from "./cold-tape.ts"
 import { checkedBatch, noStoreAnswer } from "./broker-codes.ts"
 import { dayValuesResponse, noDayValues } from "./previous-values.ts"
+import { dayVolumesResponse, noDayVolumes } from "./volume-baselines.ts"
 
 const Manifest = Schema.Struct({ viewerProtocol: Schema.Int })
 const encodeManifest = Schema.encodeEffect(Schema.fromJsonString(Manifest))
@@ -91,6 +92,9 @@ export interface DayToMove {
   // Its answer to the next trading day's ask for its values
   // (previous-values.ts).
   readonly dayValues: Effect.Effect<Response, unknown>
+  // Its answer to a later day's ask for its lots by minute
+  // (volume-baselines.ts).
+  readonly dayVolumes: Effect.Effect<Response, unknown>
   // Whether the day recorded book events, and the codes with one stored;
   // the same of order flow events.
   readonly bookEvents: RecordedEvents
@@ -274,6 +278,10 @@ const finish = Effect.fnUntraced(function* (
   const valuesText = yield* Effect.promise(() => values.text())
   if (values.status === 200)
     yield* putObject(bucket, keys.dayValues, valuesText, "application/json")
+  const volumes = yield* day.dayVolumes
+  const volumesText = yield* Effect.promise(() => volumes.text())
+  if (volumes.status === 200)
+    yield* putObject(bucket, keys.dayVolumes, volumesText, "application/json")
   yield* putObject(
     bucket,
     keys.manifest,
@@ -383,6 +391,17 @@ export const coldDayValues = Effect.fnUntraced(function* (
   return stored === null ? noDayValues() : dayValuesResponse(stored.body)
 })
 
+// A cold day's answer to a later day's ask for its lots by minute; 404 for
+// a day moved before they were stored, which a baseline skips as unkept.
+const coldDayVolumes = Effect.fnUntraced(function* (
+  bucket: DayBucket,
+  date: WibDate
+) {
+  const { dayVolumes: key } = yield* dayKeys(date)
+  const stored = yield* Effect.promise(() => bucket.get(key))
+  return stored === null ? noDayVolumes() : dayVolumesResponse(stored.body)
+})
+
 // A stored final status's text as this protocol's status reads it.
 // Decision: a status stored at protocol 4 answers with zero order number counts
 // (apps/dashboard/docs/adr/0071-a-status-stored-at-protocol-4-answers-zero-order-counts.md)
@@ -460,6 +479,7 @@ export const coldDay = (
   }),
   post: (text: string) => takenUnwritten(text, date),
   dayValues: Effect.flatMap(bucket, (days) => coldDayValues(days, date)),
+  dayVolumes: Effect.flatMap(bucket, (days) => coldDayVolumes(days, date)),
   status: Effect.fnUntraced(function* (search: URLSearchParams) {
     const after = yield* brokerCodesAfter(search)
     if (Option.isNone(after)) return yield* noStoreAnswer(400, "Bad after")

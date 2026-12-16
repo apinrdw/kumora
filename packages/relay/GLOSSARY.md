@@ -71,5 +71,5 @@ What changed in the trading-day Durable Object in the last ~250 ms, sent as one 
 _Avoid_: update, patch
 
 **Book figures**:
-A stock code's regular-board value, volume, buy-aggressor value and sell-aggressor value for the trading day so far, summed over every trade its candles hold, those still inside their merge window included, so they equal the sums of the candles a viewer holds. The books read VWAP and Net flow from them. An index, or a code with no regular-board trade yet, has none.
+A stock code's regular-board value, volume, buy-aggressor value and sell-aggressor value for the trading day so far, summed over every trade its candles hold, those still inside their merge window included, so they equal the sums of the candles a viewer holds, and, when the code has one, its volume baseline at the minute they were sent. The books read VWAP, Net flow and Relative volume from them. An index, or a code with no regular-board trade yet, has none.
 _Avoid_: day sums (the bubbles' settled totals), Day state (Stockbit's figures)

@@ -267,6 +267,9 @@ export const Fact = {
   // Every code's value on the previous trading day (previous-values.ts),
   // as its object answered it, once a day.
   previousValues: "previous-values",
+  // The recorded days today's volume baselines were read from
+  // (volume-baselines.ts), newest first, as JSON; none until read.
+  volumeBaselines: "volume-baselines",
   // When each alarm duty is next due (wakes.ts): epoch millis, none once
   // done.
   sealWake: "seal-wake",
@@ -754,6 +757,20 @@ export const makeDayStore = (sql: Sql) =>
         )
       )
 
+    // Every code's minutes with regular-board volume, by code then minute:
+    // the minute's start in epoch ms and its lots.
+    const minuteVolumes = Effect.sync(() =>
+      sql
+        .exec(
+          "SELECT code, minute, volume FROM candles WHERE volume > 0 ORDER BY code, minute"
+        )
+        .map((row) => ({
+          code: StockCode.make(String(row.code)),
+          minute: Number(row.minute),
+          lots: Number(row.volume),
+        }))
+    )
+
     // One stock's footprint for one minute.
     const storedFootprint = Effect.fnUntraced(function* (
       code: StockCode,
@@ -1157,6 +1174,7 @@ export const makeDayStore = (sql: Sql) =>
       storedRangesOf,
       storedBubbles,
       candlesOf,
+      minuteVolumes,
       storedFootprint,
       storedFootprintsOf,
       storedMinuteTrades,

@@ -301,6 +301,10 @@ _Avoid_: Avg, average price
 A stock code's regular-board volume over the trading day so far, over its average regular-board volume up to the same minute across the last 20 recorded days it traded on before, looking back past days it didn't trade or the terminal didn't keep. With fewer than 5 such days it has none. Shortened to RVOL.
 _Avoid_: Volume ratio, unusual volume
 
+**Volume baseline**:
+A stock code's average regular-board volume up to each minute of the day across the last 20 recorded days it traded on, among the newest 40 recorded days: the denominator of its Relative volume. Today's trading-day object reads every code's once a day and keeps it.
+_Avoid_: Average volume, ADV
+
 **Market Ocean**:
 The page that puts the map, the Sonar's scanner and the charts, tape and book on one screen, every part of it showing the one selected stock code that a click in any of them picks. It plays recorded days, but its map and scanner show only today. In Dec 2026 it replaced Market Live Waves (`/market-live`), Market Ocean Bubbles (`/market-bubbles`) and the Order Book Sonar (`/order-book-radar`), each its own page until then; their paths redirect to it. It owns the alerts, sweep alert sounds included, while it is open.
 _Avoid_: Merged page, combined page, Market Live Waves

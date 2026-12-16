@@ -40,8 +40,8 @@ const acceptedIngestVersions: ReadonlyArray<unknown> = [
 // 11: snapshots carry the day's standout sweeps (spec apinrdw/kumora#705).
 // 12: snapshots and deltas carry watched codes' best 5 levels (spec
 // apinrdw/kumora#908).
-// 13: snapshots and deltas carry the selected and watched codes' book figures
-// (spec apinrdw/kumora#974).
+// 13: snapshots and deltas carry the selected and watched codes' book figures,
+// with their baseline volume (spec apinrdw/kumora#974).
 //
 // Decision: watched codes' best 5 levels ride every viewer message
 // (packages/relay/docs/adr/0029-watched-codes-best-5-levels-ride-every-viewer-message.md)

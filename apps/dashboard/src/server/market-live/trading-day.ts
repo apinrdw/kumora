@@ -76,6 +76,11 @@ import { makeOrderFlowEventLog } from "./order-flow-event-log.ts"
 import { makeReadingsBook } from "./readings-book.ts"
 import { dayValuesAnswer, makePreviousValues } from "./previous-values.ts"
 import {
+  dayVolumesAnswer,
+  makeVolumeBaselines,
+  type EarlierDays,
+} from "./volume-baselines.ts"
+import {
   makeBrokerCodes,
   orderNumbersMoved,
   summarizeTape,
@@ -534,6 +539,9 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
   readonly previousDayValues?: (
     date: WibDate
   ) => Effect.Effect<Response, unknown, WorkerEnv>
+  // The recorded days before it, read for its volume baselines
+  // (volume-baselines.ts). Never read by default.
+  readonly earlierDays?: EarlierDays
 }) {
   // Delta timers outlive the message that started them.
   const scope = yield* Scope.Scope
@@ -649,6 +657,13 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
     fact: store.fact,
     setFact: store.setFact,
     fetchDay: options.previousDayValues,
+  })
+  const baselines = yield* makeVolumeBaselines({
+    date: options.date,
+    sql: options.sql,
+    fact: store.fact,
+    setFact: store.setFact,
+    earlier: options.earlierDays,
   })
   const bookChunks = yield* makeBookChunks
   const recordedBooks = yield* makeRecordedBooks(store)
@@ -970,13 +985,27 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
     if (settled === undefined && open === undefined) return undefined
     const sum = (field: "value" | "volume" | "buyValue" | "sellValue") =>
       (settled?.[field] ?? 0) + (open?.[field] ?? 0)
+    const baselineVolume = yield* baselines.at(
+      code,
+      yield* Clock.currentTimeMillis
+    )
     return {
       code,
       value: sum("value"),
       volume: sum("volume"),
       buyValue: sum("buyValue"),
       sellValue: sum("sellValue"),
+      ...(baselineVolume === undefined ? {} : { baselineVolume }),
     } satisfies BookFigures
+  })
+  // The baselines' stamp when book figures were last compared: another
+  // minute, or a read landing, can change them with no candle.
+  let comparedStamp = ""
+  const bookFiguresPending = Effect.gen(function* () {
+    if ((yield* onDemand.watched).size === 0) return false
+    return (
+      (yield* baselines.stamp(yield* Clock.currentTimeMillis)) !== comparedStamp
+    )
   })
   // Each watched code's book figures every ready viewer holds, as JSON, kept
   // as `sentWatched` is: a code no viewer watches is dropped, and so is one a
@@ -986,6 +1015,7 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
   // selected or watches. They change only with a candle: a settle moves a
   // trade from the open part to the settled one.
   const changedBookFigures = Effect.gen(function* () {
+    comparedStamp = yield* baselines.stamp(yield* Clock.currentTimeMillis)
     const watching = yield* onDemand.watched
     for (const code of sentBookFigures.keys())
       if (!watching.has(code)) sentBookFigures.delete(code)
@@ -1154,6 +1184,7 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
       !(yield* dayStates.hasChanges) &&
       !(yield* conditionsPending) &&
       !(yield* figuresPending) &&
+      !(yield* bookFiguresPending) &&
       !(yield* orderFlow.due(yield* Clock.currentTimeMillis))
     )
       return
@@ -1812,6 +1843,7 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
           yield* market.relayOnline
           yield* scheduleDelta
           yield* previousValues.load
+          yield* baselines.load
           return yield* onDemand.greet(socket)
         }
         return yield* socket.close(IngestCloseCode.RejectedToken, "Bad token")
@@ -2100,6 +2132,11 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
     )
   )
 
+  // Every code's lots by minute, once sealed (volume-baselines.ts).
+  const dayVolumes = Effect.suspend(() =>
+    dayVolumesAnswer(sealed, store.minuteVolumes)
+  )
+
   // What a sealed day's move to R2 reads (cold-days.ts): its answers as
   // `recorded` builds them, for every code its list names or it holds data
   // of.
@@ -2107,6 +2144,7 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
     answer: recorded,
     status: brokerCodes.status(new URLSearchParams()),
     dayValues,
+    dayVolumes,
     bookEvents: {
       recorded: Effect.sync(() => today || bookEventsMarked),
       codes: store.bookEventCodes,
@@ -2260,6 +2298,9 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
     // Every code's value, for the next trading day's object; a cold day's
     // as its move stored them.
     dayValues: turned(dayValues, (emptied) => emptied.dayValues),
+    // Every code's lots by minute, for a later day's volume baselines; a
+    // cold day's as its move stored them.
+    dayVolumes: turned(dayVolumes, (emptied) => emptied.dayVolumes),
     // Decision: broker codes touch no recorded state of a relay or sealed day
     // (apps/dashboard/docs/adr/0121-broker-codes-touch-no-recorded-day-state.md)
     brokerCodes: {
