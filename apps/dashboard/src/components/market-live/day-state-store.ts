@@ -24,7 +24,8 @@ type HeldBookFigures = BookFigures | undefined
 // One kind of figures by code in @workspace/client's keyed store, fed from
 // the page's own changes, queued: the queue keeps what arrives before the
 // first row subscribes, and nothing drains it during SSR. A replacement
-// drops every code it doesn't carry.
+// drops every code it doesn't carry. The keyed store was built for Day state
+// and names any code's value `dayState`, book figures included.
 const makeCodeStore = Effect.fnUntraced(function* <
   A extends { readonly code: StockCode },
 >() {

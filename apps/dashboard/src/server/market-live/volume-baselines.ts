@@ -13,7 +13,6 @@ import {
   earlierDays,
   makeBaselineFold,
   wibMinuteOf,
-  type MinuteVolumes,
   type VolumeBaseline,
 } from "../../lib/volume-baseline.ts"
 import { Fact, type Sql } from "./day-store.ts"
@@ -162,9 +161,7 @@ export const makeVolumeBaselines = Effect.fnUntraced(function* (options: {
         ? undefined
         : {
             days: Number(row.days),
-            curve: (yield* Effect.orDie(
-              decodeCurve(String(row.curve))
-            )) as MinuteVolumes,
+            curve: yield* Effect.orDie(decodeCurve(String(row.curve))),
           }
     held.set(code, baseline)
     return baseline

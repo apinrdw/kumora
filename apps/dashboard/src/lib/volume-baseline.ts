@@ -14,13 +14,18 @@ import { Effect } from "effect"
 
 // One day's regular-board lots of a code by WIB minute of the day, ascending,
 // only the minutes it traded in.
-export type MinuteVolumes = ReadonlyArray<readonly [number, number]>
+export type MinuteVolumes = ReadonlyArray<
+  readonly [minute: number, lots: number]
+>
 
-// The days a baseline averages, and the lots they traded up to each minute,
-// summed over them: a running total, ascending by minute.
+// The lots a baseline's days traded up to each minute, summed over them: a
+// running total, ascending by minute.
+export type VolumeCurve = ReadonlyArray<readonly [minute: number, upTo: number]>
+
+// The days a baseline averages, and their curve.
 export interface VolumeBaseline {
   readonly days: number
-  readonly curve: MinuteVolumes
+  readonly curve: VolumeCurve
 }
 
 export const BASELINE_DAYS = 20
