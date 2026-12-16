@@ -43,10 +43,10 @@ test.describe("signed in", () => {
     )
     await expect(row(22265)).toContainText("2,130")
     // One dot for the one feed that saw it, explained by the header legend.
-    await expect(row(22265).getByRole("img")).toHaveAccessibleName("XC")
+    await expect(row(22265).getByRole("img")).toHaveAccessibleName("A")
     await expect(
       tape.getByRole("list", { name: "Sources" }).getByRole("listitem")
-    ).toHaveText(["XL", "XC", "Backfill", "Walk"])
+    ).toHaveText(["S", "A", "Backfill", "Walk"])
 
     // After: a delta. 22266 arrives late and sorts below 22268.
     await relay.sendAjaib(frames.slice(10, 20))
@@ -468,25 +468,29 @@ test.describe("signed in", () => {
     await relay.report("Stockbit", "alive")
     await page.goto(`${DASHBOARD}${TAPE}`)
     const conditions = page.getByRole("group", { name: "Market conditions" })
+    // Each item's text starts with its one-letter feed label, which a
+    // status such as UNAVAILABLE also contains.
     const pill = (feed: string) =>
-      conditions.getByRole("listitem").filter({ hasText: feed })
+      conditions
+        .getByRole("listitem")
+        .filter({ hasText: new RegExp(`^${feed}`) })
     const tape = page.getByRole("region", { name: "Running trades" })
     // The Test stage's clock offset puts the market in session 1.
     await expect(conditions.getByLabel("Market phase")).toHaveText("Session 1")
-    await expect(pill("XL")).toContainText("LIVE")
-    await expect(pill("XC")).toContainText("LIVE")
+    await expect(pill("S")).toContainText("LIVE")
+    await expect(pill("A")).toContainText("LIVE")
     // The morning before the first relay connected wasn't recorded.
     await expect(tape.locator("tr[data-relay-gap]").first()).toContainText(
       "Not recorded"
     )
 
     await relay.report("Stockbit", "closed")
-    await expect(pill("XL")).toContainText("UNAVAILABLE")
-    await expect(pill("XC")).toContainText("LIVE")
+    await expect(pill("S")).toContainText("UNAVAILABLE")
+    await expect(pill("A")).toContainText("LIVE")
     await expect(tape).not.toHaveAttribute("data-stale")
 
     await relay.report("Ajaib", "closed")
-    await expect(pill("XC")).toContainText("UNAVAILABLE")
+    await expect(pill("A")).toContainText("UNAVAILABLE")
     await expect(tape).toHaveAttribute("data-stale", "true")
     await expect(
       tape.getByRole("heading", { name: /Running trades/ })

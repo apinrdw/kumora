@@ -189,7 +189,7 @@ test("a Day state without a change, an index's whose frames carry no previous cl
   act(() => root.unmount())
 })
 
-test("figures from Ajaib's fallback tag the header XC, with a tooltip naming XL and XC", async () => {
+test("figures from Ajaib's fallback tag the header A, with a tooltip naming S and A", async () => {
   const store = clientRuntime.runSync(makeDayStateStore())
   const container = document.body.appendChild(document.createElement("div"))
   const root = createRoot(container)
@@ -227,9 +227,9 @@ test("figures from Ajaib's fallback tag the header XC, with a tooltip naming XL 
     'section[aria-label="Watchlist"] header'
   )!
   const tag = header.querySelector("[title]")!
-  expect(tag.textContent).toBe("XC")
+  expect(tag.textContent).toBe("A")
   expect(tag.getAttribute("title")).toBe(
-    "XL's live prices are lost: figures from XC and the merged tape."
+    "S's live prices are lost: figures from A and the merged tape."
   )
   expect(header.innerHTML).not.toMatch(/Stockbit|Ajaib/)
   act(() => root.unmount())

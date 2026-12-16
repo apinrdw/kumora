@@ -121,7 +121,7 @@ test("the built extension relays fake Stockbit and Ajaib tabs to the local tradi
       `tr[data-trade-number="${base + 26320}"]`
     )
     await expect(stockbitTrade).toContainText("ENRG")
-    await expect(stockbitTrade.getByRole("img", { name: "XL" })).toBeVisible()
+    await expect(stockbitTrade.getByRole("img", { name: "S" })).toBeVisible()
 
     // B opens one tick after A's first frame, fully subscribed.
     await expect.poll(() => brokers.on("/ws/trade").length, TICKS).toBe(2)

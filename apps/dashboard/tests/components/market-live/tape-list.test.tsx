@@ -246,7 +246,7 @@ test("a trade's Buyer and Seller show each broker code and investor type, after 
   act(() => root.unmount())
 })
 
-test("the sources legend and a trade's source dots name the feeds XL and XC", () => {
+test("the sources legend and a trade's source dots name the feeds S and A", () => {
   const container = document.body.appendChild(document.createElement("div"))
   const root = createRoot(container)
   const both = Effect.runSync(
@@ -275,12 +275,12 @@ test("the sources legend and a trade's source dots name the feeds XL and XC", ()
     [...container.querySelectorAll('[aria-label="Sources"] li')].map(
       (item) => item.textContent
     )
-  ).toEqual(["XL", "XC", "Backfill", "Walk"])
+  ).toEqual(["S", "A", "Backfill", "Walk"])
   expect(
     container
       .querySelector('tr[data-trade-number="1"] [role="img"]')
       ?.getAttribute("aria-label")
-  ).toBe("XL, XC")
+  ).toBe("S, A")
   expect(container.innerHTML).not.toMatch(/Stockbit|Ajaib/)
   act(() => root.unmount())
 })

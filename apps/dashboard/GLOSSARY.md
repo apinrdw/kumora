@@ -362,6 +362,10 @@ _Avoid_: Backfill (that is the relay's REST fetch of missed trades)
 **Feed**:
 A source the terminal draws figures from, such as a price feed or a broker end-of-day feed.
 
+**Feed label**:
+The name the page shows for a broker feed: S for Stockbit and A for Ajaib. The page never names the broker sites. The wire, the recorded days and the Relay extension keep the real names.
+_Avoid_: showing Stockbit or Ajaib on the page
+
 **Relay**:
 The browser extension's path that captures a broker site's live data from the owner's signed-in session and forwards it to the terminal, which keeps each trading day and serves it to viewers. Each broker site it relays from is its own feed.
 

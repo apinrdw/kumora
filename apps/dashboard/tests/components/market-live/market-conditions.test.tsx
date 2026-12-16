@@ -72,7 +72,7 @@ test("a delta suspended as the socket drops keeps its phase and the reconnect", 
 // The bar's text as a reader gets it, tags dropped.
 const barText = () => bar().replaceAll(/<[^>]+>/g, "")
 
-test("a delayed Stockbit pill reads XL DELAYED with its lag while a live Ajaib one reads XC LIVE", () =>
+test("a delayed Stockbit pill reads S DELAYED with its lag while a live Ajaib one reads A LIVE", () =>
   Effect.runPromise(
     Effect.gen(function* () {
       yield* connected
@@ -85,8 +85,8 @@ test("a delayed Stockbit pill reads XL DELAYED with its lag while a live Ajaib o
         },
       })
       const text = barText()
-      expect(text).toContain("XLDELAYED · 17m")
-      expect(text).toContain("XCLIVE")
+      expect(text).toContain("SDELAYED · 17m")
+      expect(text).toContain("ALIVE")
       expect(text).not.toMatch(/Stockbit|Ajaib/)
     })
   ))
@@ -103,7 +103,7 @@ test("a lag under a minute reads in seconds", () =>
           lags: { Ajaib: 6_400 },
         },
       })
-      expect(barText()).toContain("XCDELAYED · 6s")
+      expect(barText()).toContain("ADELAYED · 6s")
     })
   ))
 
