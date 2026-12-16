@@ -2,7 +2,11 @@ import { StockCode, type DayState } from "@workspace/relay"
 import { DateTime, Effect } from "effect"
 import { expect, test } from "vitest"
 
-import { dayFigures } from "@/components/market-live/day-figures"
+import {
+  ORDER_BOOK_GRID,
+  WATCHED_GRID,
+  dayFigures,
+} from "@/components/market-live/day-figures"
 
 const day = (extra: Partial<DayState> = {}): DayState => ({
   code: StockCode.make("BBCA"),
@@ -21,9 +25,9 @@ const day = (extra: Partial<DayState> = {}): DayState => ({
 })
 
 const read = (state: DayState | undefined, withLast: boolean, vwap?: number) =>
-  Effect.runSync(dayFigures(state, vwap, withLast)).map(
-    ({ label, text, tone }) => [label, text, tone]
-  )
+  Effect.runSync(
+    dayFigures(state, vwap, withLast ? ORDER_BOOK_GRID : WATCHED_GRID)
+  ).map(({ label, text, tone }) => [label, text, tone])
 
 test("Open, High, Low, VWAP and Last are tinted against the previous close: up green, down red, Amber at it; the totals are untinted and compact", () => {
   expect(read(day(), true, 8_990.4)).toEqual([

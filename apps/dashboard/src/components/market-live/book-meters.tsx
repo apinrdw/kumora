@@ -4,27 +4,21 @@ import { Effect } from "effect"
 
 import { KMeter } from "@/components/k/meter"
 import { bookReading } from "@/lib/book-figures"
-import { compact, directionTone, sign } from "@/lib/format"
+import { NONE, compact, directionTone, sign } from "@/lib/format"
 
 import { useBookFigures, type DayStateStore } from "./day-state-store"
 
-const NONE = "—"
-
 // Net flow as a signed rupiah figure, −8.76 B: a balance keeps its sign.
-const netFlowText = (netFlow: number) =>
-  Effect.runSync(
-    Effect.map(
-      Effect.all([sign(netFlow), compact(netFlow)]),
-      ([glyph, figure]) => glyph + figure
-    )
-  )
+const netFlowText = Effect.fnUntraced(function* (netFlow: number) {
+  return (yield* sign(netFlow)) + (yield* compact(netFlow))
+})
 
 // RVOL's meter is full at 3x, and the figure turns amber at 2x.
 const RVOL_FULL = 3
 const RVOL_WARN = 2
 
 // The real ratio, past the meter's end too: 5.2x.
-const rvolText = (rvol: number) => `${rvol.toFixed(1)}x`
+const rvolText = (rvol: number) => Effect.sync(() => `${rvol.toFixed(1)}x`)
 
 /**
  * `code`'s day meters under its day figures: Net flow, coloured by its sign,
@@ -64,7 +58,7 @@ export function BookMeters({
               : Effect.runSync(directionTone(netFlow))
           )}
         >
-          {netFlow === undefined ? NONE : netFlowText(netFlow)}
+          {netFlow === undefined ? NONE : Effect.runSync(netFlowText(netFlow))}
         </b>
         <div className="col-span-2">
           <KMeter
@@ -88,7 +82,7 @@ export function BookMeters({
             hot && "text-warning"
           )}
         >
-          {rvol === undefined ? NONE : rvolText(rvol)}
+          {rvol === undefined ? NONE : Effect.runSync(rvolText(rvol))}
         </b>
         <div className="col-span-2">
           <KMeter
@@ -99,7 +93,9 @@ export function BookMeters({
                 : Math.round(Math.min(rvol, RVOL_FULL) * 10) / 10
             }
             max={RVOL_FULL}
-            format={() => (rvol === undefined ? "none" : rvolText(rvol))}
+            format={() =>
+              rvol === undefined ? "none" : Effect.runSync(rvolText(rvol))
+            }
             shape="fill"
             none={rvol === undefined}
             warn={hot}

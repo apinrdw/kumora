@@ -4,7 +4,7 @@ import { Effect } from "effect"
 import { Fragment } from "react"
 
 import { bookReading } from "@/lib/book-figures"
-import { compact, price } from "@/lib/format"
+import { NONE, compact, price } from "@/lib/format"
 
 import {
   useBookFigures,
@@ -13,8 +13,6 @@ import {
 } from "./day-state-store"
 import { priceTone } from "./price-tone"
 
-const NONE = "—"
-
 interface DayFigure {
   readonly label: string
   readonly text: string
@@ -22,51 +20,84 @@ interface DayFigure {
   readonly tone: string | undefined
 }
 
-const LABELS = ["Open", "High", "Low", "Prev", "VWAP", "Val", "Vol", "Freq"]
+type Reading = Omit<DayFigure, "label">
 
-// A code's day figures as the books' grid reads them, two columns at a
-// time: Open/High, Low/Prev, VWAP/Val, Vol/Freq, and Last on the Order book.
-// VWAP, from the code's book figures, shows to the rupiah, a dash before
-// its first trade. No Day state yet: dashes.
-export const dayFigures = (
+const NO_READING: Reading = { text: NONE, tone: undefined }
+
+// A price tinted against the previous close.
+const tinted = Effect.fnUntraced(function* (
+  figure: number | undefined,
+  state: DayState
+): Effect.fn.Return<Reading> {
+  if (figure === undefined) return NO_READING
+  return {
+    text: yield* price(figure),
+    tone: yield* priceTone(figure, state.previousClose),
+  }
+})
+
+// A day total, compact and untinted.
+const total = (figure: number) =>
+  Effect.map(compact(figure), (text): Reading => ({ text, tone: undefined }))
+
+// One figure of the grid: its label and how it reads a code's Day state and
+// VWAP.
+interface GridFigure {
+  readonly label: string
+  readonly read: (
+    state: DayState,
+    vwap: number | undefined
+  ) => Effect.Effect<Reading>
+}
+
+// A watched book's grid, two columns at a time: Open/High, Low/Prev,
+// VWAP/Val, Vol/Freq. VWAP, from the code's book figures, shows to the
+// rupiah, a dash before its first trade.
+export const WATCHED_GRID: ReadonlyArray<GridFigure> = [
+  { label: "Open", read: (state) => tinted(state.open, state) },
+  { label: "High", read: (state) => tinted(state.high, state) },
+  { label: "Low", read: (state) => tinted(state.low, state) },
+  {
+    label: "Prev",
+    read: (state) =>
+      state.previousClose === undefined
+        ? Effect.succeed(NO_READING)
+        : Effect.map(price(state.previousClose), (text): Reading => ({
+            text,
+            tone: undefined,
+          })),
+  },
+  {
+    label: "VWAP",
+    read: (state, vwap) =>
+      tinted(vwap === undefined ? undefined : Math.round(vwap), state),
+  },
+  { label: "Val", read: (state) => total(state.value) },
+  { label: "Vol", read: (state) => total(state.volume) },
+  { label: "Freq", read: (state) => total(state.frequency) },
+]
+
+// The Order book's grid: a watched book's, then Last, which a watched book
+// keeps in its header instead.
+export const ORDER_BOOK_GRID: ReadonlyArray<GridFigure> = [
+  ...WATCHED_GRID,
+  { label: "Last", read: (state) => tinted(state.last, state) },
+]
+
+// A code's day figures as `grid` lays them out; no Day state yet: dashes.
+export const dayFigures = Effect.fnUntraced(function* (
   state: DayState | undefined,
   vwap: number | undefined,
-  withLast: boolean
-) =>
-  Effect.sync((): ReadonlyArray<DayFigure> => {
-    const labels = withLast ? [...LABELS, "Last"] : LABELS
-    if (state === undefined)
-      return labels.map((label) => ({ label, text: NONE, tone: undefined }))
-    const tinted = (label: string, figure: number | undefined) =>
-      figure === undefined
-        ? { label, text: NONE, tone: undefined }
-        : {
-            label,
-            text: Effect.runSync(price(figure)),
-            tone: Effect.runSync(priceTone(figure, state.previousClose)),
-          }
-    const total = (label: string, figure: number) => ({
+  grid: ReadonlyArray<GridFigure>
+) {
+  const figures: Array<DayFigure> = []
+  for (const { label, read } of grid)
+    figures.push({
       label,
-      text: Effect.runSync(compact(figure)),
-      tone: undefined,
+      ...(state === undefined ? NO_READING : yield* read(state, vwap)),
     })
-    const previous = state.previousClose
-    return [
-      tinted("Open", state.open),
-      tinted("High", state.high),
-      tinted("Low", state.low),
-      {
-        label: "Prev",
-        text: previous === undefined ? NONE : Effect.runSync(price(previous)),
-        tone: undefined,
-      },
-      tinted("VWAP", vwap === undefined ? undefined : Math.round(vwap)),
-      total("Val", state.value),
-      total("Vol", state.volume),
-      total("Freq", state.frequency),
-      ...(withLast ? [tinted("Last", state.last)] : []),
-    ]
-  })
+  return figures
+})
 
 /**
  * `code`'s day figures from its Day state and book figures, live, as
@@ -87,13 +118,16 @@ export function DayFigures({
 }) {
   const state = useDayState(store, code)
   const { vwap } = Effect.runSync(bookReading(useBookFigures(store, code)))
+  const figures = Effect.runSync(
+    dayFigures(state, vwap, withLast ? ORDER_BOOK_GRID : WATCHED_GRID)
+  )
   return (
     <div className={cn("@container/figures", className)}>
       <dl
         aria-label="Day figures"
         className="grid grid-cols-[repeat(2,auto_minmax(0,1fr))] gap-x-1.5 gap-y-px text-[11px] leading-4 @[15rem]/figures:grid-cols-[repeat(3,auto_minmax(0,1fr))]"
       >
-        {Effect.runSync(dayFigures(state, vwap, withLast)).map((figure) => (
+        {figures.map((figure) => (
           <Fragment key={figure.label}>
             <dt className="text-muted-foreground">{figure.label}</dt>
             <dd

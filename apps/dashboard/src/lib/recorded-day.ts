@@ -1,6 +1,6 @@
 // What a recorded day shows at its replay cursor, worked out in the browser
 // from the day's GETs (spec apinrdw/kumora#138, "Recorded day loads").
-import { INDEX_CODES, MINUTE_MS } from "@workspace/relay"
+import { MINUTE_MS } from "@workspace/relay"
 import type {
   BookFigures,
   Candle,
@@ -13,12 +13,13 @@ import { DateTime, Effect, Option } from "effect"
 
 import {
   BASELINE_DAYS,
-  LOOK_BACK_DAYS,
   baselineVolumeAt,
+  earlierDays,
   makeBaselineFold,
   wibMinuteOf,
   type VolumeBaseline,
 } from "./volume-baseline"
+import { isIndex } from "./bubbles"
 
 // Where a recorded day opens: the end of the close's minute, 16:15 WIB, when
 // post-trading ends. Every regular-board trade of the day is at or before
@@ -74,8 +75,6 @@ export const dayStateAt = Effect.fnUntraced(function* (
   }
 })
 
-const INDICES: ReadonlySet<StockCode> = new Set(INDEX_CODES)
-
 /**
  * The selected code's book figures at `cursor`, to the minute, as the live
  * book's equal the sums of the candles a viewer holds (relay ADR 0030): the
@@ -89,7 +88,7 @@ export const bookFiguresAt = Effect.fnUntraced(function* (
   cursor: DateTime.Utc,
   baseline?: VolumeBaseline
 ): Effect.fn.Return<BookFigures | undefined> {
-  if (INDICES.has(answer.code)) return undefined
+  if (isIndex(answer.code)) return undefined
   const upTo = answer.candles.filter((candle) =>
     DateTime.isLessThanOrEqualTo(candle.minute, cursor)
   )
@@ -133,11 +132,7 @@ export const earlierBaseline = Effect.fnUntraced(function* <E, R>(options: {
     date: WibDate
   ) => Effect.Effect<Option.Option<RecordedCandles>, E, R>
 }) {
-  const days = [...new Set(options.recorded)]
-    .filter((date) => date < options.day)
-    .sort()
-    .reverse()
-    .slice(0, LOOK_BACK_DAYS)
+  const days = yield* earlierDays(options.recorded, options.day)
   const fold = yield* makeBaselineFold
   let traded = 0
   for (

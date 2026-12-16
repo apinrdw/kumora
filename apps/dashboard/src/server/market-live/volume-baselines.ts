@@ -3,18 +3,14 @@
 // code's regular-board lots by minute (`dayVolumesAnswer`), and today's
 // folds the recorded days before it once a day and keeps the result
 // (`makeVolumeBaselines`).
-import {
-  INDEX_CODES,
-  StockCode,
-  WibDate,
-  type StockCode as Code,
-} from "@workspace/relay"
+import { StockCode, WibDate, type StockCode as Code } from "@workspace/relay"
 import type { WorkerEnv } from "@workspace/server"
 import { Effect, Schedule, Schema, Scope } from "effect"
 
+import { isIndex } from "../../lib/bubbles.ts"
 import {
-  LOOK_BACK_DAYS,
   baselineVolumeAt,
+  earlierDays,
   makeBaselineFold,
   wibMinuteOf,
   type MinuteVolumes,
@@ -40,8 +36,6 @@ export const dayVolumesResponse = (body: ReadableStream | string) =>
   new Response(body, { headers: { "Content-Type": "application/json" } })
 export const noDayVolumes = () => new Response(null, { status: 404 })
 
-const INDICES: ReadonlySet<Code> = new Set(INDEX_CODES)
-
 // A day's answer to ObjectPath.dayVolumes: every stock's regular-board lots
 // by WIB minute of the day once sealed, 404 before, as a day still recording
 // would answer lots that change.
@@ -58,7 +52,7 @@ export const dayVolumesAnswer = Effect.fnUntraced(function* (
   if (!sealed) return noDayVolumes()
   const codes: Array<readonly [Code, Array<readonly [number, number]>]> = []
   for (const { code, minute, lots } of yield* rows) {
-    if (INDICES.has(code)) continue
+    if (isIndex(code)) continue
     if (codes.at(-1)?.[0] !== code) codes.push([code, []])
     codes.at(-1)![1].push([yield* wibMinuteOf(minute), lots])
   }
@@ -109,11 +103,7 @@ export const makeVolumeBaselines = Effect.fnUntraced(function* (options: {
   const held = new Map<Code, VolumeBaseline | undefined>()
 
   const fold = Effect.fnUntraced(function* (earlier: EarlierDays) {
-    const days = [...(yield* earlier.recorded)]
-      .filter((day) => day < options.date)
-      .sort()
-      .reverse()
-      .slice(0, LOOK_BACK_DAYS)
+    const days = yield* earlierDays(yield* earlier.recorded, options.date)
     const folded = yield* makeBaselineFold
     const kept: Array<WibDate> = []
     for (const date of days) {

@@ -8,6 +8,7 @@ import {
   MINUTE_MS,
   WIB_UTC_OFFSET_HOURS,
   type StockCode,
+  type WibDate,
 } from "@workspace/relay"
 import { Effect } from "effect"
 
@@ -27,7 +28,18 @@ const FEWEST_DAYS = 5
 
 // Decision: today's volume baselines fold at most 40 recorded days, once a day
 // (apps/dashboard/docs/adr/0177-today-s-object-keeps-every-code-s-volume-baseline.md)
-export const LOOK_BACK_DAYS = 40
+const LOOK_BACK_DAYS = 40
+
+// The days a baseline on `day` reads, of the `recorded` days: the newest
+// 40 before it, newest first.
+export const earlierDays = (recorded: ReadonlyArray<WibDate>, day: WibDate) =>
+  Effect.sync(() =>
+    [...new Set(recorded)]
+      .filter((date) => date < day)
+      .sort()
+      .reverse()
+      .slice(0, LOOK_BACK_DAYS)
+  )
 
 const DAY_MS = 86_400_000
 const WIB_OFFSET_MS = WIB_UTC_OFFSET_HOURS * 3_600_000

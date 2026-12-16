@@ -26,12 +26,10 @@ import { priceTone } from "@/components/market-live/price-tone"
 import type { StockCodeList } from "@/components/market-live/use-stock-code-list"
 import type { WatchedBooksStore } from "@/components/market-live/watched-books-store"
 import { WatchlistFrame } from "@/components/market-live/watchlist"
-import { CHANGE_TONE, direction, plain, price } from "@/lib/format"
+import { CHANGE_TONE, NONE, direction, plain, price } from "@/lib/format"
 
 // The levels a side a watched book carries and shows.
 const LEVELS = 5
-
-const NONE = "—"
 
 const CELL = "h-5 px-1 tabular-nums"
 
