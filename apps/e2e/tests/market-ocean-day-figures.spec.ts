@@ -7,6 +7,8 @@
 //
 // Ticket apinrdw/kumora#977: both books add VWAP to the grid, equal to the
 // footprint chart's, and Net flow over a meter of the buy share.
+//
+// Ticket apinrdw/kumora#978: both books add RVOL over a meter from 0 to 3x.
 import type { Locator, Page } from "@playwright/test"
 
 import { DASHBOARD, MEMBER } from "../support/accounts"
@@ -239,5 +241,77 @@ test("both books show VWAP, equal to the footprint chart's, and Net flow over it
   await expect(figure(ihsg, "Open")).toHaveText("7,243.18")
   await expect(figure(ihsg, "VWAP")).toHaveText("—")
   await expect(ihsg.getByLabel("Net flow value")).toHaveText("—")
+  relay.close()
+})
+
+test("both books show RVOL over a 0–3x meter: a dash without a baseline, amber from 2x, the text past the meter's full end", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 2560, height: 1440 })
+  const relay = await openIngest()
+  const base = freshTradeNumbers()
+  const code = freshCode("RV")
+  // The Test stage records no earlier days, so the page's socket goes
+  // through Playwright, which gives the code's book figures a baseline
+  // volume, as today's object would from 20 recorded days.
+  let baseline: number | undefined
+  await page.routeWebSocket(/\/market-live\/live$/, (socket) => {
+    const server = socket.connectToServer()
+    server.onMessage((message) => {
+      if (typeof message !== "string" || baseline === undefined)
+        return socket.send(message)
+      const parsed = JSON.parse(message) as {
+        bookFigures?: Array<{ code: string; baselineVolume?: number }>
+      }
+      for (const figures of parsed.bookFigures ?? [])
+        if (figures.code === code) figures.baselineVolume = baseline
+      socket.send(JSON.stringify(parsed))
+    })
+  })
+  await open(page, code, [code])
+  await relay.sendStockbit([stockbitLivePriceFrameNow(code, 500, 500)])
+  const books = [
+    watched(page, code),
+    page.getByRole("region", { name: "Order book" }),
+  ]
+  const trade = (seq: number, lot: number) =>
+    relay.sendAjaib([
+      ajaibTradeToday({
+        seq: base + seq,
+        time: wibTime(marketNow()),
+        ticker: code,
+        price: 500,
+        lot,
+      }),
+    ])
+  const shows = async (text: string, amber: boolean, now: string) => {
+    for (const scope of books) {
+      const value = scope.getByLabel("RVOL value")
+      await expect(value).toHaveText(text)
+      if (amber) await expect(value).toHaveClass(/\btext-warning\b/)
+      else await expect(value).not.toHaveClass(/\btext-warning\b/)
+      const meter = scope.getByRole("meter", { name: "RVOL" })
+      await expect(meter).toHaveAttribute("aria-valuemax", "3")
+      await expect(meter).toHaveAttribute("aria-valuenow", now)
+      await expect(meter).toHaveAttribute(
+        "aria-valuetext",
+        text === "—" ? "none" : text
+      )
+    }
+  }
+
+  // 50 lots, but no baseline yet: fewer than 5 earlier days.
+  await trade(1, 50)
+  for (const scope of books)
+    await expect(figure(scope, "VWAP")).toHaveText("500")
+  await shows("—", false, "0")
+  // A baseline of 50 lots by now: 1.2x with 10 lots more.
+  baseline = 50
+  await trade(2, 10)
+  await shows("1.2x", false, "1.2")
+  // 20 lots by now: 3.5x, amber, the meter full.
+  baseline = 20
+  await trade(3, 10)
+  await shows("3.5x", true, "3")
   relay.close()
 })
