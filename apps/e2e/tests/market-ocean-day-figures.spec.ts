@@ -3,7 +3,8 @@
 // as a grid of label/value pairs above their levels, Open, High, Low and
 // Last tinted against the previous close. The Order book's grid adds Last; a
 // watched book keeps it in its header. 3 columns in a 20rem watched book, 2
-// in a grid narrower than 15rem, as a watched book's is at 1440 px.
+// in a grid narrower than 17rem, as a watched book's is at 1440 px, and 1
+// narrower than 12rem, as at 1280 px.
 //
 // Ticket apinrdw/kumora#977: both books add VWAP to the grid, equal to the
 // footprint chart's, and Net flow over a meter of the buy share.
@@ -66,20 +67,37 @@ const laidOut = (figures: Locator) =>
     columns: getComputedStyle(list).gridTemplateColumns.split(" ").length / 2,
   }))
 
-// The figures that run past their own box or the grid's.
-const clipped = (figures: Locator) =>
-  figures.evaluate((list) => {
-    const box = list.getBoundingClientRect()
-    return [...list.querySelectorAll("dt, dd")]
-      .filter((cell) => {
-        const rect = cell.getBoundingClientRect()
+// The figures, their labels and the meters in `book` that run past their
+// own box, their grid's or bar's, or the book's: the day figures, Net flow,
+// RVOL and Imbalance. Its header and level table are the page layout's.
+const clipped = (book: Locator) =>
+  book.evaluate((root) => {
+    const outer = root.getBoundingClientRect()
+    const figures = root.querySelector('[aria-label="Day figures"]')
+    const parts = [
+      ...(figures?.querySelectorAll("dt, dd") ?? []),
+      ...[...root.querySelectorAll('b[aria-label$=" value"]')].flatMap(
+        (value) => [value.previousElementSibling ?? value, value]
+      ),
+      ...root.querySelectorAll('[role="meter"]'),
+    ]
+    const past = (inner: DOMRect, box: DOMRect) =>
+      inner.left < box.left - 1 || inner.right > box.right + 1
+    return parts
+      .filter((part) => {
+        const rect = part.getBoundingClientRect()
+        const group = part.parentElement?.getBoundingClientRect() ?? outer
         return (
-          cell.scrollWidth > cell.clientWidth + 1 ||
-          rect.left < box.left - 1 ||
-          rect.right > box.right + 1
+          part.scrollWidth > part.clientWidth + 1 ||
+          rect.width === 0 ||
+          past(rect, group) ||
+          past(rect, outer)
         )
       })
-      .map((cell) => cell.textContent)
+      .map(
+        (part) =>
+          part.getAttribute("aria-label") ?? part.textContent ?? part.tagName
+      )
   })
 
 const DASHES = (labels: ReadonlyArray<string>) =>
@@ -161,38 +179,67 @@ test("a watched book and the Order book show dashes, then the code's day figures
 // a width written here: which column is narrow is the page layout's to
 // change. The Order book's was 217 px at 2560 px until apinrdw/kumora#981
 // widened it to 325 px, and the 217 this test held failed only in CI, which
-// runs a PR merged into its base. The widths end by having shown both
-// layouts, so the 2 columns are read off a real narrow grid: the watched
-// book's, 213 px at 1440 px. If no grid is narrow any more, add a width
-// where one is.
-test("from 1440 to 5120 px each book's grid has 3 columns, or 2 when narrower than 15rem, none clipping a figure", async ({
+// runs a PR merged into its base. The widths end by having shown every
+// layout, each read off a real grid: the watched book's is 152 px at
+// 1280 px, 213 at 1440 and 343 at 1920. If no grid is that narrow any more,
+// add a width where one is.
+test("from 1280 to 5120 px each book's grid has 3 columns from 17rem, 2 from 12rem, else 1, and no figure, label or meter clips at the widest figures", async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 1440, height: 1440 })
+  await page.setViewportSize({ width: 1280, height: 1440 })
   const relay = await openIngest()
+  const base = freshTradeNumbers()
   const code = freshCode("DFW")
   await open(page, code, [code])
-  // Wide figures: a five-digit price and value in the hundreds of millions.
-  await relay.sendStockbit([stockbitLivePriceFrameNow(code, 48_975, 49_000)])
-  const grids = {
-    "watched book": figuresOf(watched(page, code)),
-    "Order book": figuresOf(page.getByRole("region", { name: "Order book" })),
+  // The widest figures a code shows: a five-digit price, a day's value past
+  // a thousand billion, volume and frequency at their unit's widest.
+  await relay.sendStockbit([
+    stockbitLivePriceFrameNow(code, 48_975, 49_000, {
+      volume: 888_880_000,
+      value: 1_888_880_000_000,
+      frequency: 888_880,
+    }),
+  ])
+  // Net flow past a thousand billion too: 400,000 lots bought, 10 sold.
+  const time = wibTime(marketNow())
+  await relay.sendAjaib([
+    ajaibTradeToday({
+      seq: base + 1,
+      time,
+      ticker: code,
+      price: 48_975,
+      lot: 400_000,
+    }),
+    ajaibTradeToday({
+      seq: base + 2,
+      time,
+      ticker: code,
+      price: 48_950,
+      lot: 10,
+      type: "SELL",
+    }),
+  ])
+  const books = {
+    "watched book": watched(page, code),
+    "Order book": page.getByRole("region", { name: "Order book" }),
   }
-  await expect(
-    grids["watched book"].locator("dt", { hasText: "Open" }).locator("+ dd")
-  ).toHaveText("48,975")
+  await expect(figure(books["watched book"], "Val")).toHaveText("1,888.88 B")
+  for (const book of Object.values(books))
+    await expect(book.getByLabel("Net flow value")).toHaveText("+1,958.95 B")
   const shown = new Set<number>()
-  for (const width of [1440, 2560, 5120]) {
+  for (const width of [1280, 1440, 1600, 1920, 2560, 5120]) {
     await page.setViewportSize({ width, height: 1440 })
-    for (const [name, grid] of Object.entries(grids)) {
-      const laid = await laidOut(grid)
-      const where = `the ${name}'s grid, ${laid.width} px wide in a ${width} px page`
-      expect(laid.columns, where).toBe(laid.width < 240 ? 2 : 3)
-      expect(await clipped(grid), where).toEqual([])
+    for (const [name, book] of Object.entries(books)) {
+      const laid = await laidOut(figuresOf(book))
+      const where = `the ${name}, its grid ${laid.width} px wide in a ${width} px page`
+      expect(await clipped(book), where).toEqual([])
+      expect(laid.columns, where).toBe(
+        laid.width >= 272 ? 3 : laid.width >= 192 ? 2 : 1
+      )
       shown.add(laid.columns)
     }
   }
-  expect(shown, "the columns these widths showed").toEqual(new Set([2, 3]))
+  expect(shown, "the columns these widths showed").toEqual(new Set([1, 2, 3]))
   relay.close()
 })
 
