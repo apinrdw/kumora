@@ -5,12 +5,19 @@ import { Meter, MeterIndicator, MeterTrack } from "@ui-sdk/react/meter"
 //   with no reading, the whole track muted.
 // - diverging: the fill runs from the middle mark, green toward the end for
 //   a value above the middle, red toward the start for one below it.
+// Each is styled from the root's state attributes and `--meter-value`, never
+// against the indicator's inline start and width.
+interface Shape {
+  readonly track: string
+  readonly indicator?: string
+}
+
 const SHAPES = {
   split: {
     // The red is the rest of the row, not the track's background, which
     // would show through the green's rounded ends.
     track:
-      "flex h-1.5 overflow-hidden rounded-full bg-transparent after:flex-1 after:bg-down in-data-none:after:bg-muted",
+      "flex h-1.5 overflow-hidden rounded-full bg-transparent after:flex-1 after:bg-down in-data-none:after:bg-muted-foreground/80",
     indicator: "static bg-up in-data-none:hidden",
   },
   // A neutral fill from the start, amber when warned, over a dark track
@@ -21,15 +28,13 @@ const SHAPES = {
     indicator:
       "static rounded-full bg-neutral in-data-warn:bg-warning in-data-none:hidden",
   },
+  // Meter's indicator always runs from the start, so the track draws this
+  // fill itself, from the middle mark to the value.
   diverging: {
     track:
-      "relative h-2.5 overflow-visible rounded-xs bg-background before:absolute before:inset-y-[-2px] before:left-1/2 before:w-px before:bg-border",
-    // Meter sets the indicator's start and width inline, from the start;
-    // `!` anchors it at the middle instead, reaching to the value.
-    indicator:
-      "absolute inset-y-0 rounded-xs bg-up start-1/2! w-[max(var(--meter-value)_-_50%,50%_-_var(--meter-value))]! in-data-[sign=negative]:start-auto! in-data-[sign=negative]:end-1/2 in-data-[sign=negative]:bg-down",
+      "relative h-2.5 overflow-visible rounded-xs bg-background before:absolute before:inset-y-[-2px] before:left-1/2 before:w-px before:bg-border after:absolute after:inset-y-0 after:start-1/2 after:w-[max(var(--meter-value)_-_50%,50%_-_var(--meter-value))] after:rounded-xs after:bg-up in-data-[sign=negative]:after:start-auto in-data-[sign=negative]:after:end-1/2 in-data-[sign=negative]:after:bg-down",
   },
-}
+} satisfies Record<string, Shape>
 
 // A thin bar reading a value between `min` and `max` (0 and 100 unless
 // given), named `label` for screen readers and agents. `format` is the
@@ -55,6 +60,7 @@ export function KMeter({
   none?: boolean
   warn?: boolean
 }) {
+  const { track, indicator }: Shape = SHAPES[shape]
   return (
     <Meter
       aria-label={label}
@@ -68,8 +74,8 @@ export function KMeter({
       // web.css lays the root out as a 12rem-wide grid for a label and value.
       className="block min-w-0"
     >
-      <MeterTrack className={SHAPES[shape].track}>
-        <MeterIndicator className={SHAPES[shape].indicator} />
+      <MeterTrack className={track}>
+        {indicator !== undefined && <MeterIndicator className={indicator} />}
       </MeterTrack>
     </Meter>
   )
