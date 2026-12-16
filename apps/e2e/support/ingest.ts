@@ -224,6 +224,23 @@ export async function storeRecordedCodeList(request: APIRequestContext) {
   relay.close()
 }
 
+/**
+ * Fails unless today's object holds no code list yet. Once it holds one, the
+ * day records the book of a listed code only (dashboard ADR 0095), so a test
+ * that reads its fresh code's recorded book calls this first. Without it, a
+ * spec that sorts before the test and stores a list fails it far from the
+ * cause: its page reads "Not recorded", or its book chunk answers 404.
+ */
+export async function expectNoCodeListYet(request: APIRequestContext) {
+  const response = await request.get(
+    `${DASHBOARD}/market-live/days/${wibToday()}/codes`
+  )
+  expect(
+    response.status(),
+    "Today's object already holds a code list, so it records no book for this test's fresh, unlisted code. A trading-day spec that sorts before this one stored it (storeRecordedCodeList)."
+  ).toBe(404)
+}
+
 /** A fake relay: the ingest socket, opened with `token`. */
 export async function openIngest(token = TEST_INGEST_TOKEN) {
   const { socket, closed } = await dial()

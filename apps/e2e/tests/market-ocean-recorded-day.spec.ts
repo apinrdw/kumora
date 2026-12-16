@@ -31,6 +31,7 @@ import { signInUrl } from "../support/flows"
 import {
   TEST_INGEST_TOKEN,
   ajaibTradeToday,
+  expectNoCodeListYet,
   freshCode,
   freshTradeNumbers,
   openIngest,
@@ -52,7 +53,10 @@ const figureIn = (scope: Locator, label: string) =>
 
 test("the day strip opens a recorded day at its close, it replays, and Today · live returns", async ({
   page,
+  request,
 }) => {
+  // Past the relay gap the Order book must not read "Not recorded".
+  await expectNoCodeListYet(request)
   const base = freshTradeNumbers()
   // A code of its own: today's object keeps every code's candles.
   const code = freshCode("RP")
