@@ -1,6 +1,12 @@
 // @vitest-environment happy-dom
+import { createAgent } from "@ui-sdk/react/agent"
 import { clientRuntime } from "@workspace/client"
-import { StockCode, type ViewerDown, type WatchedBook } from "@workspace/relay"
+import {
+  StockCode,
+  type DayState,
+  type ViewerDown,
+  type WatchedBook,
+} from "@workspace/relay"
 import { DateTime, Effect } from "effect"
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
@@ -250,4 +256,88 @@ test("a watched book's code selects it, and its × removes it without selecting"
   )
   expect(removed).toEqual([BBCA])
   expect(selected).toEqual([TLKM])
+})
+
+// A watched book's day figures, each label with its text.
+const figures = (host: HTMLElement, code: string) => {
+  const list = shown(host, code).querySelector('dl[aria-label="Day figures"]')
+  return [...(list?.querySelectorAll("dt") ?? [])].map((term) => [
+    term.textContent,
+    term.nextElementSibling?.textContent,
+  ])
+}
+
+test("a code with no Day state yet shows its day figures as dashes, Last staying in the header", () => {
+  const { host } = render([TLKM])
+  expect(figures(host, "TLKM")).toEqual([
+    ["Open", "—"],
+    ["High", "—"],
+    ["Low", "—"],
+    ["Prev", "—"],
+    ["Val", "—"],
+    ["Vol", "—"],
+    ["Freq", "—"],
+  ])
+})
+
+// BBCA's day so far around a previous close of 9,000.
+const BBCA_DAY: DayState = {
+  code: BBCA,
+  last: 9_050,
+  previousClose: 9_000,
+  change: { amount: 50, percent: 0.56 },
+  open: 9_000,
+  high: 9_125,
+  low: 8_950,
+  volume: 1_234_567,
+  value: 11_172_830_000,
+  frequency: 4_321,
+  asOf: DateTime.makeUnsafe(0),
+  provenance: "Stockbit",
+}
+
+// The day state store applies a frame's changes at most once a frame.
+const settle = () =>
+  act(() => new Promise<void>((resolve) => setTimeout(resolve, 50)))
+
+test("a watched book's day figures follow its Day state", async () => {
+  const { host, stores } = render([BBCA])
+  act(() => stores.dayStates.replace([BBCA_DAY]))
+  await settle()
+  expect(figures(host, "BBCA")).toEqual([
+    ["Open", "9,000"],
+    ["High", "9,125"],
+    ["Low", "8,950"],
+    ["Prev", "9,000"],
+    ["Val", "11.17 B"],
+    ["Vol", "1.23 M"],
+    ["Freq", "4.32 K"],
+  ])
+  act(() =>
+    stores.dayStates.replace([
+      { ...BBCA_DAY, last: 9_200, high: 9_200, volume: 1_300_000 },
+    ])
+  )
+  await settle()
+  expect(figures(host, "BBCA")[1]).toEqual(["High", "9,200"])
+  expect(figures(host, "BBCA")[5]).toEqual(["Vol", "1.3 M"])
+})
+
+test("an agent finds every control on a watched book by name, the day figures adding none it can't name", async () => {
+  const agent = createAgent()
+  const { host, stores } = render([BBCA])
+  act(() => stores.dayStates.replace([BBCA_DAY]))
+  await settle()
+  expect(figures(host, "BBCA")).toHaveLength(7)
+  const components = agent
+    .snapshot()
+    .filter((entry) => !entry.offPage && entry.component !== "more")
+  for (const entry of components)
+    expect(
+      entry.label,
+      `${entry.component} ${entry.ref} has no name`
+    ).toBeTruthy()
+  const labels = components.map((entry) => entry.label)
+  for (const label of ["Pin BBCA", "Remove BBCA"])
+    expect(labels, `${label} is missing from the snapshot`).toContain(label)
 })

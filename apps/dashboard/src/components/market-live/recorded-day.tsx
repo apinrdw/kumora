@@ -359,12 +359,14 @@ export function RecordedTape({
 // record the code's book, as its heatmap answer says.
 export function RecordedOrderBook({
   store,
+  dayStates,
   heatmap,
   cursor,
   gaps,
   marks,
 }: {
   store: OrderBookStore
+  dayStates: DayStateStore
   heatmap: HeatmapStore
   cursor: ReplayCursor
   gaps: ReadonlyArray<RelayGap>
@@ -378,6 +380,7 @@ export function RecordedOrderBook({
   return (
     <OrderBookPanel
       store={store}
+      dayStates={dayStates}
       recorded
       notRecorded={inGap || notRecorded}
       marks={marks}

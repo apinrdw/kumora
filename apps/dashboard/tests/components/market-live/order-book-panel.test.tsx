@@ -1,11 +1,13 @@
 // @vitest-environment happy-dom
 import { createAgent } from "@ui-sdk/react/agent"
+import { clientRuntime } from "@workspace/client"
 import { StockCode, type OrderBook } from "@workspace/relay"
 import { DateTime, Effect } from "effect"
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, expect, test } from "vitest"
 
+import { makeDayStateStore } from "@/components/market-live/day-state-store"
 import { OrderBookPanel } from "@/components/market-live/order-book-panel"
 import { makeOrderBookStore } from "@/components/market-live/order-book-store"
 
@@ -44,13 +46,18 @@ const book = (previousClose: number | undefined): OrderBook => ({
   ...(previousClose === undefined ? {} : { previousClose }),
 })
 
-const render = (shown: OrderBook) => {
+const render = (
+  shown: OrderBook,
+  dayStates = clientRuntime.runSync(makeDayStateStore())
+) => {
   const store = Effect.runSync(makeOrderBookStore(BBCA))
   store.replace(shown)
   const host = document.createElement("div")
   document.body.append(host)
   root = createRoot(host)
-  act(() => root!.render(<OrderBookPanel store={store} />))
+  act(() =>
+    root!.render(<OrderBookPanel store={store} dayStates={dayStates} />)
+  )
   return host
 }
 
@@ -125,4 +132,60 @@ test("an agent finds the bid share meter by its name and reads its share", () =>
       .filter((entry) => entry.component === "meter")
       .map((entry) => [entry.label, entry.value])
   ).toEqual([["Bid share", 30]])
+})
+
+// The book's day figures, each label with its text and colour token.
+const figures = (host: HTMLElement) =>
+  [...host.querySelectorAll('dl[aria-label="Day figures"] dt')].map((term) => [
+    term.textContent,
+    term.nextElementSibling?.textContent,
+    ["text-warning", "text-up", "text-down", "text-neutral"].find((tone) =>
+      term.nextElementSibling?.classList.contains(tone)
+    ),
+  ])
+
+test("the book's day figures sit above its levels, with Last, and follow the code's Day state", async () => {
+  const dayStates = clientRuntime.runSync(makeDayStateStore())
+  const host = render(book(9_000), dayStates)
+  expect(figures(host).map(([label, text]) => [label, text])).toEqual(
+    ["Open", "High", "Low", "Prev", "Val", "Vol", "Freq", "Last"].map(
+      (label) => [label, "—"]
+    )
+  )
+  const list = host.querySelector('dl[aria-label="Day figures"]')!
+  expect(
+    list.compareDocumentPosition(host.querySelector("table")!) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    "the figures come before the levels"
+  ).toBeTruthy()
+
+  act(() =>
+    dayStates.replace([
+      {
+        code: BBCA,
+        last: 8_975,
+        previousClose: 9_000,
+        change: { amount: -25, percent: -0.28 },
+        open: 9_000,
+        high: 9_050,
+        low: 8_950,
+        volume: 52_000,
+        value: 468_000_000,
+        frequency: 812,
+        asOf: DateTime.makeUnsafe(0),
+        provenance: "Stockbit",
+      },
+    ])
+  )
+  await act(() => new Promise<void>((resolve) => setTimeout(resolve, 50)))
+  expect(figures(host)).toEqual([
+    ["Open", "9,000", "text-warning"],
+    ["High", "9,050", "text-up"],
+    ["Low", "8,950", "text-down"],
+    ["Prev", "9,000", undefined],
+    ["Val", "468 M", undefined],
+    ["Vol", "52 K", undefined],
+    ["Freq", "812", undefined],
+    ["Last", "8,975", "text-down"],
+  ])
 })
