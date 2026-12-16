@@ -298,11 +298,11 @@ A stock code's regular-board value over its regular-board volume for the trading
 _Avoid_: Avg, average price
 
 **Relative volume**:
-A stock code's regular-board volume over the trading day so far, over its average regular-board volume up to the same minute across the last 20 recorded days it traded on before, looking back past days it didn't trade or the terminal didn't keep. With fewer than 5 such days it has none. Shortened to RVOL.
+A stock code's regular-board volume over the trading day so far, over its Volume baseline at the same minute. Without a Volume baseline, or one with no lots by that minute, it has none. Shortened to RVOL.
 _Avoid_: Volume ratio, unusual volume
 
 **Volume baseline**:
-A stock code's average regular-board volume up to each minute of the day across the last 20 recorded days it traded on, among the newest 40 recorded days: the denominator of its Relative volume. Today's trading-day object reads every code's once a day and keeps it.
+A stock code's average regular-board volume up to each minute of the day across the last 20 recorded days before it that it traded on, among the newest 40 recorded days before it, skipping days it didn't trade or the terminal didn't keep; with fewer than 5 such days it has none. The denominator of its Relative volume. Today's trading-day object reads every code's once a day and keeps it.
 _Avoid_: Average volume, ADV
 
 **Market Ocean**:
