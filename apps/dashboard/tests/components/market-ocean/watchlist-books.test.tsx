@@ -11,6 +11,8 @@ import { makeDayStateStore } from "@/components/market-live/day-state-store"
 import { makeWatchedBooksStore } from "@/components/market-live/watched-books-store"
 import { WatchlistBooks } from "@/components/market-ocean/watchlist-books"
 
+import { meterIn } from "../../support/meter"
+
 // React's `act` warns outside a test environment that declares itself.
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 
@@ -126,6 +128,34 @@ test("a watched book shows its best 5 levels a side with Freq and lots per order
     "—",
     "—",
   ])
+})
+
+test("a watched book's imbalance bar is a meter from −100 to 100 at its code's reading, none until it has one", () => {
+  const { host, stores } = render([BBCA])
+  expect(meterIn(shown(host, "BBCA"), "Imbalance")).toEqual({
+    slot: "meter",
+    range: ["-100", "100"],
+    now: "0",
+    text: "none",
+  })
+  act(() =>
+    stores.readings.apply({
+      ...delta([]),
+      bookReadings: [
+        {
+          code: BBCA,
+          at: DateTime.makeUnsafe(0),
+          imbalance: 0.666,
+          bid: { lots: 500, lotsPerOrder: 10 },
+          offer: { lots: 100, lotsPerOrder: 10 },
+        },
+      ],
+    })
+  )
+  expect(meterIn(shown(host, "BBCA"), "Imbalance")).toMatchObject({
+    now: "67",
+    text: "+67%",
+  })
 })
 
 const order = (host: HTMLElement) =>
