@@ -157,7 +157,7 @@ export const earlierBaseline = Effect.fnUntraced(function* <E, R>(options: {
       yield* fold.add([[options.code, minutes]])
     }
   }
-  return (yield* fold.baselines).get(options.code)
+  return yield* fold.baselineOf(options.code)
 })
 
 /**

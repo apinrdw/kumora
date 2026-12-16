@@ -18,11 +18,17 @@ import {
 import { Fact, type Sql } from "./day-store.ts"
 
 const Minutes = Schema.Array(Schema.Tuple([Schema.Int, Schema.Finite]))
-const DayVolumesJson = Schema.fromJsonString(
-  Schema.Struct({ codes: Schema.Array(Schema.Tuple([StockCode, Minutes])) })
+const CodeVolumes = Schema.Tuple([StockCode, Minutes])
+// The answer's text is `{"codes":[...]}`, each code's entry encoded, and
+// decoded, alone: a decoded copy of every entry at once held a day's lots
+// twice.
+const encodeCodeVolumes = Schema.encodeEffect(
+  Schema.fromJsonString(CodeVolumes)
 )
-const encodeDayVolumes = Schema.encodeEffect(DayVolumesJson)
-const decodeDayVolumes = Schema.decodeUnknownEffect(DayVolumesJson)
+const decodeDayVolumes = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(Schema.Struct({ codes: Schema.Array(Schema.Unknown) }))
+)
+const decodeCodeVolumes = Schema.decodeUnknownEffect(CodeVolumes)
 
 const BaselineJson = Schema.fromJsonString(Minutes)
 const encodeCurve = Schema.encodeEffect(BaselineJson)
@@ -35,27 +41,39 @@ export const dayVolumesResponse = (body: ReadableStream | string) =>
   new Response(body, { headers: { "Content-Type": "application/json" } })
 export const noDayVolumes = () => new Response(null, { status: 404 })
 
+// What a day's answer reads of its store.
+interface DayCandles {
+  // The codes with a candle.
+  readonly candleCodes: Effect.Effect<ReadonlyArray<Code>>
+  // One code's minutes with lots, ascending: each minute's start in epoch
+  // ms.
+  readonly minuteVolumesOf: (
+    code: Code
+  ) => Effect.Effect<
+    ReadonlyArray<{ readonly minute: number; readonly lots: number }>
+  >
+}
+
 // A day's answer to ObjectPath.dayVolumes: every stock's regular-board lots
 // by WIB minute of the day once sealed, 404 before, as a day still recording
-// would answer lots that change.
+// would answer lots that change. A code's candles are read and written out
+// at a time, so the answer holds its text and one code's rows, never every
+// candle of the day (day-volumes-memory.test.ts).
 export const dayVolumesAnswer = Effect.fnUntraced(function* (
   sealed: boolean,
-  rows: Effect.Effect<
-    ReadonlyArray<{
-      readonly code: Code
-      readonly minute: number
-      readonly lots: number
-    }>
-  >
+  day: DayCandles
 ) {
   if (!sealed) return noDayVolumes()
-  const codes: Array<readonly [Code, Array<readonly [number, number]>]> = []
-  for (const { code, minute, lots } of yield* rows) {
+  const parts: Array<string> = []
+  for (const code of yield* day.candleCodes) {
     if (isIndex(code)) continue
-    if (codes.at(-1)?.[0] !== code) codes.push([code, []])
-    codes.at(-1)![1].push([yield* wibMinuteOf(minute), lots])
+    const minutes: Array<readonly [number, number]> = []
+    for (const { minute, lots } of yield* day.minuteVolumesOf(code))
+      minutes.push([yield* wibMinuteOf(minute), lots])
+    if (minutes.length > 0)
+      parts.push(yield* encodeCodeVolumes([code, minutes]))
   }
-  return dayVolumesResponse(yield* encodeDayVolumes({ codes }))
+  return dayVolumesResponse(`{"codes":[${parts.join(",")}]}`)
 })
 
 const RETRY_AFTER = "1 minute"
@@ -113,7 +131,8 @@ export const makeVolumeBaselines = Effect.fnUntraced(function* (options: {
       const { codes } = yield* decodeDayVolumes(
         yield* Effect.tryPromise(() => response.text())
       )
-      yield* folded.add(codes)
+      for (const entry of codes)
+        yield* folded.add([yield* decodeCodeVolumes(entry)])
       kept.push(date)
     }
     const rows: Array<readonly [Code, number, string]> = []

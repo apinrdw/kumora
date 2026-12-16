@@ -2133,9 +2133,7 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
   )
 
   // Every code's lots by minute, once sealed (volume-baselines.ts).
-  const dayVolumes = Effect.suspend(() =>
-    dayVolumesAnswer(sealed, store.minuteVolumes)
-  )
+  const dayVolumes = Effect.suspend(() => dayVolumesAnswer(sealed, store))
 
   // What a sealed day's move to R2 reads (cold-days.ts): its answers as
   // `recorded` builds them, for every code its list names or it holds data

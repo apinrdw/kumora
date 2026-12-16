@@ -60,7 +60,7 @@ describe("a volume baseline", () => {
           )
           const fold = yield* makeBaselineFold
           for (const day of days) yield* fold.add([[UNTR, day]])
-          const baseline = (yield* fold.baselines).get(UNTR)
+          const baseline = yield* fold.baselineOf(UNTR)
           for (let minute = 0; minute < 24 * 60; minute++) {
             const want = expected(days, minute)
             const got =
@@ -81,17 +81,17 @@ describe("a volume baseline", () => {
         yield* fold.add([[UNTR, [[OPEN, 10]]]])
         yield* fold.add([[BBCA, []]])
       }
-      expect((yield* fold.baselines).has(UNTR)).toBe(false)
+      expect(yield* fold.baselineOf(UNTR)).toBeUndefined()
       yield* fold.add([[UNTR, [[OPEN, 10]]]])
       // 25 more days with 1,000 lots: the newest 20 count, 15 of them.
       for (let day = 0; day < 25; day++)
         yield* fold.add([[UNTR, [[OPEN, 1_000]]]])
-      const untr = (yield* fold.baselines).get(UNTR)!
+      const untr = (yield* fold.baselineOf(UNTR))!
       expect(untr.days).toBe(20)
       expect(yield* baselineVolumeAt(untr, OPEN)).toBe(
         (5 * 10 + 15 * 1_000) / 20
       )
-      expect((yield* fold.baselines).has(BBCA)).toBe(false)
+      expect(yield* fold.baselineOf(BBCA)).toBeUndefined()
     })
   )
 
@@ -99,7 +99,7 @@ describe("a volume baseline", () => {
     Effect.gen(function* () {
       const fold = yield* makeBaselineFold
       for (let day = 0; day < 5; day++) yield* fold.add([[UNTR, [[OPEN, 10]]]])
-      const untr = (yield* fold.baselines).get(UNTR)!
+      const untr = (yield* fold.baselineOf(UNTR))!
       expect(yield* baselineVolumeAt(untr, OPEN - 1)).toBeUndefined()
       expect(yield* baselineVolumeAt(untr, OPEN)).toBe(10)
     })

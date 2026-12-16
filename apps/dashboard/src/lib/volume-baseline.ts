@@ -57,38 +57,52 @@ export const wibMinuteOf = (epochMs: number) =>
     )
   )
 
+const MINUTES_A_DAY = DAY_MS / MINUTE_MS
+
 // Folds recorded days, newest first: each code counts a day it traded on
-// until it holds 20. `baselines` keeps the codes with at least 5.
+// until it holds 20. `baselines` keeps the codes with at least 5. A code's
+// lots are summed by minute of the day in an array of the day's 1,440
+// minutes, so the fold holds about 11 KB a code however many days it reads:
+// a Map of every code's minutes took over 128 MiB at 900 codes trading every
+// minute (day-volumes-memory.test.ts).
 export const makeBaselineFold = Effect.sync(() => {
-  const held = new Map<StockCode, { days: number; lots: Map<number, number> }>()
+  const held = new Map<StockCode, { days: number; lots: Float64Array }>()
   const add = (day: Iterable<readonly [StockCode, MinuteVolumes]>) =>
     Effect.sync(() => {
       for (const [code, minutes] of day) {
         if (!minutes.some(([, lots]) => lots > 0)) continue
         let sums = held.get(code)
         if (sums === undefined) {
-          sums = { days: 0, lots: new Map() }
+          sums = { days: 0, lots: new Float64Array(MINUTES_A_DAY) }
           held.set(code, sums)
         }
         if (sums.days === BASELINE_DAYS) continue
         sums.days++
-        for (const [minute, lots] of minutes)
-          sums.lots.set(minute, (sums.lots.get(minute) ?? 0) + lots)
+        for (const [minute, lots] of minutes) sums.lots[minute] += lots
       }
     })
-  const baselines = Effect.sync(() => {
-    const kept = new Map<StockCode, VolumeBaseline>()
-    for (const [code, { days, lots }] of held) {
-      if (days < FEWEST_DAYS) continue
+  const baselineOf = (code: StockCode) =>
+    Effect.sync((): VolumeBaseline | undefined => {
+      const sums = held.get(code)
+      if (sums === undefined || sums.days < FEWEST_DAYS) return undefined
       let total = 0
-      const curve = [...lots]
-        .sort(([a], [b]) => a - b)
-        .map(([minute, each]) => [minute, (total += each)] as const)
-      kept.set(code, { days, curve })
+      const curve: Array<readonly [number, number]> = []
+      sums.lots.forEach((each, minute) => {
+        if (each === 0) return
+        total += each
+        curve.push([minute, total])
+      })
+      return { days: sums.days, curve }
+    })
+  // Every kept code's baseline, each curve built as it is reached, so a
+  // reader that writes each out holds one curve at a time.
+  const baselines = Effect.sync(function* () {
+    for (const code of held.keys()) {
+      const baseline = Effect.runSync(baselineOf(code))
+      if (baseline !== undefined) yield [code, baseline] as const
     }
-    return kept
   })
-  return { add, baselines }
+  return { add, baselineOf, baselines }
 })
 
 // The baseline's mean lots up to `minute`; none before any of its days

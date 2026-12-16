@@ -757,19 +757,20 @@ export const makeDayStore = (sql: Sql) =>
         )
       )
 
-    // Every code's minutes with regular-board volume, by code then minute:
-    // the minute's start in epoch ms and its lots.
-    const minuteVolumes = Effect.sync(() =>
-      sql
-        .exec(
-          "SELECT code, minute, volume FROM candles WHERE volume > 0 ORDER BY code, minute"
-        )
-        .map((row) => ({
-          code: StockCode.make(String(row.code)),
-          minute: Number(row.minute),
-          lots: Number(row.volume),
-        }))
-    )
+    // One code's minutes with regular-board volume, ascending: the minute's
+    // start in epoch ms and its lots.
+    const minuteVolumesOf = (code: StockCode) =>
+      Effect.sync(() =>
+        sql
+          .exec(
+            "SELECT minute, volume FROM candles WHERE code = ? AND volume > 0 ORDER BY minute",
+            code
+          )
+          .map((row) => ({
+            minute: Number(row.minute),
+            lots: Number(row.volume),
+          }))
+      )
 
     // One stock's footprint for one minute.
     const storedFootprint = Effect.fnUntraced(function* (
@@ -1078,6 +1079,9 @@ export const makeDayStore = (sql: Sql) =>
           .map((row) => StockCode.make(String(row.code)))
       )
 
+    // The codes with a candle, ascending.
+    const candleCodes = codesOf("candles")
+
     // The codes with a stored book chunk, and one code's chunks as stored,
     // ascending by minute: what a cold day's books are packed from
     // (cold-books.ts).
@@ -1174,7 +1178,8 @@ export const makeDayStore = (sql: Sql) =>
       storedRangesOf,
       storedBubbles,
       candlesOf,
-      minuteVolumes,
+      minuteVolumesOf,
+      candleCodes,
       storedFootprint,
       storedFootprintsOf,
       storedMinuteTrades,
