@@ -1,0 +1,25 @@
+import { SHARES_PER_LOT, type BookFigures } from "@workspace/relay"
+import { Effect } from "effect"
+
+// What a book shows from a code's book figures (packages/relay
+// book-figures.ts), each undefined without them:
+// - vwap: the day's regular-board value over its volume in shares, the
+//   footprint chart's VWAP line at its latest minute.
+// - netFlow: buy-aggressor value less sell-aggressor value, in rupiah.
+// - buyShare: the buy-aggressor value's percent of all aggressor value;
+//   undefined too before the first trade with a side.
+export const bookReading = (figures: BookFigures | undefined) =>
+  Effect.sync(() => {
+    if (figures === undefined)
+      return { vwap: undefined, netFlow: undefined, buyShare: undefined }
+    const aggressor = figures.buyValue + figures.sellValue
+    return {
+      vwap:
+        figures.volume === 0
+          ? undefined
+          : figures.value / (figures.volume * SHARES_PER_LOT),
+      netFlow: figures.buyValue - figures.sellValue,
+      buyShare:
+        aggressor === 0 ? undefined : (figures.buyValue / aggressor) * 100,
+    }
+  })

@@ -19,6 +19,5 @@ Sites:
 - `packages/relay/src/book-figures.ts`
 - `packages/relay/src/envelope.ts`
 - `apps/dashboard/src/server/market-live/trading-day.ts`
-- `apps/dashboard/src/server/market-live/candles.ts`
 
 Source: apinrdw/kumora#977

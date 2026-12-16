@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { createAgent } from "@ui-sdk/react/agent"
 import { clientRuntime } from "@workspace/client"
-import { StockCode, type OrderBook } from "@workspace/relay"
+import { StockCode, type DayState, type OrderBook } from "@workspace/relay"
 import { DateTime, Effect } from "effect"
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
@@ -119,7 +119,7 @@ test("an empty book's bid share sits at the middle", () => {
   expect(meterIn(host, "Bid share")?.now).toBe("50")
 })
 
-test("an agent finds the bid share meter by its name and reads its share", () => {
+test("an agent finds the Net flow and bid share meters by their names and reads their shares", () => {
   render(book(9_000))
   const components = agent.snapshot().filter((entry) => !entry.offPage)
   for (const entry of components)
@@ -131,7 +131,10 @@ test("an agent finds the bid share meter by its name and reads its share", () =>
     components
       .filter((entry) => entry.component === "meter")
       .map((entry) => [entry.label, entry.value])
-  ).toEqual([["Bid share", 30]])
+  ).toEqual([
+    ["Net flow", 0],
+    ["Bid share", 30],
+  ])
 })
 
 // The book's day figures, each label with its text and colour token.
@@ -148,7 +151,7 @@ test("the book's day figures sit above its levels, with Last, and follow the cod
   const dayStates = clientRuntime.runSync(makeDayStateStore())
   const host = render(book(9_000), dayStates)
   expect(figures(host).map(([label, text]) => [label, text])).toEqual(
-    ["Open", "High", "Low", "Prev", "Val", "Vol", "Freq", "Last"].map(
+    ["Open", "High", "Low", "Prev", "VWAP", "Val", "Vol", "Freq", "Last"].map(
       (label) => [label, "—"]
     )
   )
@@ -183,9 +186,117 @@ test("the book's day figures sit above its levels, with Last, and follow the cod
     ["High", "9,050", "text-up"],
     ["Low", "8,950", "text-down"],
     ["Prev", "9,000", undefined],
+    ["VWAP", "—", undefined],
     ["Val", "468 M", undefined],
     ["Vol", "52 K", undefined],
     ["Freq", "812", undefined],
     ["Last", "8,975", "text-down"],
   ])
+})
+
+const BBCA_DAY: DayState = {
+  code: BBCA,
+  last: 8_975,
+  previousClose: 9_000,
+  change: { amount: -25, percent: -0.28 },
+  open: 9_000,
+  high: 9_050,
+  low: 8_950,
+  volume: 52_000,
+  value: 468_000_000,
+  frequency: 812,
+  asOf: DateTime.makeUnsafe(0),
+  provenance: "Stockbit",
+}
+
+const settle = () =>
+  act(() => new Promise<void>((resolve) => setTimeout(resolve, 50)))
+
+// The book's Net flow figure and meter.
+const netFlow = (host: HTMLElement) => ({
+  text: host.querySelector('[aria-label="Net flow value"]')?.textContent,
+  meter: meterIn(host, "Net flow"),
+})
+
+test("the book's VWAP and Net flow follow its code's book figures from the viewer socket", async () => {
+  const dayStates = clientRuntime.runSync(makeDayStateStore())
+  const host = render(book(9_000), dayStates)
+  expect(netFlow(host)).toEqual({
+    text: "—",
+    meter: { slot: "meter", range: ["0", "100"], now: "0", text: "none" },
+  })
+  act(() =>
+    dayStates.apply({
+      _tag: "Snapshot",
+      at: DateTime.makeUnsafe(0),
+      selected: BBCA,
+      tape: [],
+      candles: [],
+      footprints: [],
+      dayStates: [BBCA_DAY],
+      conditions: {
+        phase: "session-1",
+        relayOnline: true,
+        feeds: { Stockbit: "live", Ajaib: "live" },
+        gaps: [],
+      },
+      // 52,000 lots for Rp467.48 M: Rp180 M bought, Rp300 M sold.
+      bookFigures: [
+        {
+          code: BBCA,
+          value: 467_480_000,
+          volume: 520,
+          buyValue: 180_000_000,
+          sellValue: 300_000_000,
+        },
+      ],
+    })
+  )
+  await settle()
+  expect(figures(host)[4]).toEqual(["VWAP", "8,990", "text-down"])
+  expect(netFlow(host)).toEqual({
+    text: "−120 M",
+    meter: { slot: "meter", range: ["0", "100"], now: "38", text: "38% buy" },
+  })
+  act(() =>
+    dayStates.apply({
+      _tag: "Delta",
+      at: DateTime.makeUnsafe(250),
+      tape: [],
+      candles: [],
+      bookFigures: [
+        {
+          code: BBCA,
+          value: 468_480_000,
+          volume: 520,
+          buyValue: 1_180_000_000,
+          sellValue: 300_000_000,
+        },
+      ],
+    })
+  )
+  await settle()
+  expect(figures(host)[4]).toEqual(["VWAP", "9,009", "text-up"])
+  expect(netFlow(host).text).toBe("+880 M")
+})
+
+test("an index's Order book shows VWAP and Net flow as dashes", async () => {
+  const IHSG = StockCode.make("IHSG")
+  const dayStates = clientRuntime.runSync(makeDayStateStore())
+  const store = Effect.runSync(makeOrderBookStore(IHSG))
+  store.replace({ _tag: "IndexHasNoBook", code: IHSG })
+  const host = document.body.appendChild(document.createElement("div"))
+  root = createRoot(host)
+  act(() =>
+    root!.render(<OrderBookPanel store={store} dayStates={dayStates} />)
+  )
+  const { previousClose: _close, change: _change, ...day } = BBCA_DAY
+  act(() =>
+    dayStates.replace([{ ...day, code: IHSG, last: 7_243.18, open: 7_200.5 }])
+  )
+  await settle()
+  expect(figures(host)[0]?.[1]).toBe("7,200.50")
+  expect(figures(host)[4]).toEqual(["VWAP", "—", undefined])
+  expect(netFlow(host).text).toBe("—")
+  expect(netFlow(host).meter?.text).toBe("none")
 })

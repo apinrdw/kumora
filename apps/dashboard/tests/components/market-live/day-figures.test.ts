@@ -20,19 +20,18 @@ const day = (extra: Partial<DayState> = {}): DayState => ({
   ...extra,
 })
 
-const read = (state: DayState | undefined, withLast: boolean) =>
-  Effect.runSync(dayFigures(state, withLast)).map(({ label, text, tone }) => [
-    label,
-    text,
-    tone,
-  ])
+const read = (state: DayState | undefined, withLast: boolean, vwap?: number) =>
+  Effect.runSync(dayFigures(state, vwap, withLast)).map(
+    ({ label, text, tone }) => [label, text, tone]
+  )
 
-test("Open, High, Low and Last are tinted against the previous close: up green, down red, Amber at it; the totals are untinted and compact", () => {
-  expect(read(day(), true)).toEqual([
+test("Open, High, Low, VWAP and Last are tinted against the previous close: up green, down red, Amber at it; the totals are untinted and compact", () => {
+  expect(read(day(), true, 8_990.4)).toEqual([
     ["Open", "9,000", "text-warning"],
     ["High", "9,125", "text-up"],
     ["Low", "8,950", "text-down"],
     ["Prev", "9,000", undefined],
+    ["VWAP", "8,990", "text-down"],
     ["Val", "11.17 B", undefined],
     ["Vol", "1.23 M", undefined],
     ["Freq", "4.32 K", undefined],
@@ -46,6 +45,7 @@ test("Last joins only where asked: a watched book keeps it in its header", () =>
     "High",
     "Low",
     "Prev",
+    "VWAP",
     "Val",
     "Vol",
     "Freq",
@@ -69,6 +69,7 @@ test("an index has no previous close: Prev is a dash and the prices are neutral,
     ["High", "7,250", "text-neutral"],
     ["Low", "7,190.25", "text-neutral"],
     ["Prev", "—", undefined],
+    ["VWAP", "—", undefined],
     ["Val", "4,224.62 B", undefined],
     ["Vol", "674.83 K", undefined],
     ["Freq", "1.23 M", undefined],
@@ -78,8 +79,18 @@ test("an index has no previous close: Prev is a dash and the prices are neutral,
 
 test("with no Day state yet every figure is an untinted dash", () => {
   expect(read(undefined, true)).toEqual(
-    ["Open", "High", "Low", "Prev", "Val", "Vol", "Freq", "Last"].map(
+    ["Open", "High", "Low", "Prev", "VWAP", "Val", "Vol", "Freq", "Last"].map(
       (label) => [label, "—", undefined]
     )
   )
+})
+
+test("VWAP rounds to the rupiah, Amber at the previous close, and is a dash before the first trade", () => {
+  expect(read(day(), false, 9_000.49)[4]).toEqual([
+    "VWAP",
+    "9,000",
+    "text-warning",
+  ])
+  expect(read(day(), false, 9_000.5)[4]).toEqual(["VWAP", "9,001", "text-up"])
+  expect(read(day(), false)[4]).toEqual(["VWAP", "—", undefined])
 })

@@ -4,10 +4,20 @@
 // Last tinted against the previous close. The Order book's grid adds Last; a
 // watched book keeps it in its header. 3 columns in a 20rem watched book, 2
 // in Market Ocean's 217 px book column.
+//
+// Ticket apinrdw/kumora#977: both books add VWAP to the grid, equal to the
+// footprint chart's, and Net flow over a meter of the buy share.
 import type { Locator, Page } from "@playwright/test"
 
 import { DASHBOARD, MEMBER } from "../support/accounts"
-import { freshCode, openIngest, storeRecordedCodeList } from "../support/ingest"
+import { marketNow, wibTime } from "../support/clock"
+import {
+  ajaibTradeToday,
+  freshCode,
+  freshTradeNumbers,
+  openIngest,
+  storeRecordedCodeList,
+} from "../support/ingest"
 import {
   stockbitIndexFrameNow,
   stockbitLivePriceFrameNow,
@@ -74,7 +84,16 @@ const clipped = (figures: Locator) =>
 const DASHES = (labels: ReadonlyArray<string>) =>
   labels.map((label) => [label, "—"])
 
-const WATCHED_LABELS = ["Open", "High", "Low", "Prev", "Val", "Vol", "Freq"]
+const WATCHED_LABELS = [
+  "Open",
+  "High",
+  "Low",
+  "Prev",
+  "VWAP",
+  "Val",
+  "Vol",
+  "Freq",
+]
 
 test("a watched book and the Order book show dashes, then the code's day figures tinted against the previous close, and IHSG's with Prev a dash", async ({
   page,
@@ -161,3 +180,64 @@ for (const width of [2560, 5120])
     expect(await clipped(book)).toEqual([])
     relay.close()
   })
+
+// A book's figure by its label in the grid.
+const figure = (scope: Locator, label: string) =>
+  figuresOf(scope).locator("dt", { hasText: label }).locator("+ dd")
+
+test("both books show VWAP, equal to the footprint chart's, and Net flow over its meter; IHSG shows dashes", async ({
+  page,
+}) => {
+  // Wide enough for the footprint chart's header.
+  await page.setViewportSize({ width: 5120, height: 1440 })
+  const relay = await openIngest()
+  const base = freshTradeNumbers()
+  const code = freshCode("VW")
+  await open(page, code, [code, "IHSG"])
+  const card = watched(page, code)
+  const book = page.getByRole("region", { name: "Order book" })
+  await relay.sendStockbit([stockbitLivePriceFrameNow(code, 505, 500)])
+  for (const scope of [card, book]) {
+    await expect(figure(scope, "VWAP")).toHaveText("—")
+    await expect(scope.getByLabel("Net flow value")).toHaveText("—")
+    await expect(
+      scope.getByRole("meter", { name: "Net flow" })
+    ).toHaveAttribute("aria-valuetext", "none")
+  }
+
+  // 10 lots sold at 500 and 40 bought at 505: Rp2.02 M bought, Rp0.5 M
+  // sold, a VWAP of 25,200 / 50 = 504.
+  const time = wibTime(marketNow())
+  await relay.sendAjaib([
+    ajaibTradeToday({
+      seq: base + 1,
+      time,
+      ticker: code,
+      price: 500,
+      lot: 10,
+      type: "SELL",
+    }),
+    ajaibTradeToday({ seq: base + 2, time, ticker: code, price: 505, lot: 40 }),
+  ])
+  for (const scope of [card, book]) {
+    await expect(figure(scope, "VWAP")).toHaveText("504")
+    await expect(figure(scope, "VWAP")).toHaveClass(/\btext-up\b/)
+    await expect(scope.getByLabel("Net flow value")).toHaveText("+1.52 M")
+    await expect(scope.getByLabel("Net flow value")).toHaveClass(/\btext-up\b/)
+    await expect(
+      scope.getByRole("meter", { name: "Net flow" })
+    ).toHaveAttribute("aria-valuetext", "80% buy")
+  }
+  // The footprint chart's header reads the same VWAP, to a tenth.
+  const header = page
+    .getByRole("region", { name: "Footprint" })
+    .getByRole("group", { name: "Footprint minute" })
+  await expect(header).toContainText("VWAP 504.0")
+
+  const ihsg = watched(page, "IHSG")
+  await relay.sendStockbit([stockbitIndexFrameNow(7_243.18)])
+  await expect(figure(ihsg, "Open")).toHaveText("7,243.18")
+  await expect(figure(ihsg, "VWAP")).toHaveText("—")
+  await expect(ihsg.getByLabel("Net flow value")).toHaveText("—")
+  relay.close()
+})

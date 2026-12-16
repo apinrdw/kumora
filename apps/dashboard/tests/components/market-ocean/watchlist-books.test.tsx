@@ -3,6 +3,7 @@ import { createAgent } from "@ui-sdk/react/agent"
 import { clientRuntime } from "@workspace/client"
 import {
   StockCode,
+  type BookFigures,
   type DayState,
   type ViewerDown,
   type WatchedBook,
@@ -274,6 +275,7 @@ test("a code with no Day state yet shows its day figures as dashes, Last staying
     ["High", "—"],
     ["Low", "—"],
     ["Prev", "—"],
+    ["VWAP", "—"],
     ["Val", "—"],
     ["Vol", "—"],
     ["Freq", "—"],
@@ -309,6 +311,7 @@ test("a watched book's day figures follow its Day state", async () => {
     ["High", "9,125"],
     ["Low", "8,950"],
     ["Prev", "9,000"],
+    ["VWAP", "—"],
     ["Val", "11.17 B"],
     ["Vol", "1.23 M"],
     ["Freq", "4.32 K"],
@@ -320,7 +323,77 @@ test("a watched book's day figures follow its Day state", async () => {
   )
   await settle()
   expect(figures(host, "BBCA")[1]).toEqual(["High", "9,200"])
-  expect(figures(host, "BBCA")[5]).toEqual(["Vol", "1.3 M"])
+  expect(figures(host, "BBCA")[6]).toEqual(["Vol", "1.3 M"])
+})
+
+// BBCA's book figures: 1,000,000 lots for Rp904.01 B, Rp400 B of it bought
+// and Rp245 B sold by an aggressor.
+const BBCA_FIGURES: BookFigures = {
+  code: BBCA,
+  value: 904_012_345_678,
+  volume: 1_000_000,
+  buyValue: 400_000_000_000,
+  sellValue: 245_000_000_000,
+}
+
+const withFigures = (bookFigures: ReadonlyArray<BookFigures>): ViewerDown => ({
+  ...delta([]),
+  bookFigures,
+})
+
+// A watched book's Net flow figure, its text and colour.
+const netFlow = (host: HTMLElement, code: string) => {
+  const figure = shown(host, code).querySelector<HTMLElement>(
+    '[aria-label="Net flow value"]'
+  )
+  return figure && { text: figure.textContent, tone: figure.className }
+}
+
+test("a code with no trade yet shows VWAP and Net flow as dashes, its meter reading none", () => {
+  const { host } = render([TLKM])
+  expect(figures(host, "TLKM")[4]).toEqual(["VWAP", "—"])
+  expect(netFlow(host, "TLKM")?.text).toBe("—")
+  expect(meterIn(shown(host, "TLKM"), "Net flow")).toEqual({
+    slot: "meter",
+    range: ["0", "100"],
+    now: "0",
+    text: "none",
+  })
+})
+
+test("a watched book's VWAP, tinted against the previous close, and Net flow follow its book figures", async () => {
+  const { host, stores } = render([BBCA])
+  act(() => {
+    stores.dayStates.replace([BBCA_DAY])
+    stores.dayStates.apply(withFigures([BBCA_FIGURES]))
+  })
+  await settle()
+  expect(figures(host, "BBCA")[4]).toEqual(["VWAP", "9,040"])
+  const vwap = shown(host, "BBCA").querySelectorAll("dd")[4]!
+  expect(vwap.className).toContain("text-up")
+  expect(netFlow(host, "BBCA")).toEqual({
+    text: "+155 B",
+    tone: expect.stringContaining("text-up"),
+  })
+  // Rp400 B of Rp645 B.
+  expect(meterIn(shown(host, "BBCA"), "Net flow")).toMatchObject({
+    now: "62",
+    text: "62% buy",
+  })
+  act(() =>
+    stores.dayStates.apply(
+      withFigures([
+        { ...BBCA_FIGURES, value: 0.9e12, sellValue: 1_160_000_000_000 },
+      ])
+    )
+  )
+  await settle()
+  expect(figures(host, "BBCA")[4]).toEqual(["VWAP", "9,000"])
+  expect(netFlow(host, "BBCA")).toEqual({
+    text: "−760 B",
+    tone: expect.stringContaining("text-down"),
+  })
+  expect(meterIn(shown(host, "BBCA"), "Net flow")?.now).toBe("26")
 })
 
 test("an agent finds every control on a watched book by name, the day figures adding none it can't name", async () => {
@@ -328,7 +401,7 @@ test("an agent finds every control on a watched book by name, the day figures ad
   const { host, stores } = render([BBCA])
   act(() => stores.dayStates.replace([BBCA_DAY]))
   await settle()
-  expect(figures(host, "BBCA")).toHaveLength(7)
+  expect(figures(host, "BBCA")).toHaveLength(8)
   const components = agent
     .snapshot()
     .filter((entry) => !entry.offPage && entry.component !== "more")
@@ -338,6 +411,6 @@ test("an agent finds every control on a watched book by name, the day figures ad
       `${entry.component} ${entry.ref} has no name`
     ).toBeTruthy()
   const labels = components.map((entry) => entry.label)
-  for (const label of ["Pin BBCA", "Remove BBCA"])
+  for (const label of ["Pin BBCA", "Remove BBCA", "Net flow"])
     expect(labels, `${label} is missing from the snapshot`).toContain(label)
 })

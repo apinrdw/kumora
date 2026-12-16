@@ -1,7 +1,8 @@
 import { Meter, MeterIndicator, MeterTrack } from "@ui-sdk/react/meter"
 
 // How a bar draws its reading:
-// - split: the fill is green from the start, the rest of the track red.
+// - split: the fill is green from the start, the rest of the track red;
+//   with no reading, the whole track muted.
 // - diverging: the fill runs from the middle mark, green toward the end for
 //   a value above the middle, red toward the start for one below it.
 const SHAPES = {
@@ -9,8 +10,8 @@ const SHAPES = {
     // The red is the rest of the row, not the track's background, which
     // would show through the green's rounded ends.
     track:
-      "flex h-1.5 overflow-hidden rounded-full bg-transparent after:flex-1 after:bg-down",
-    indicator: "static bg-up",
+      "flex h-1.5 overflow-hidden rounded-full bg-transparent after:flex-1 after:bg-down in-data-none:after:bg-muted",
+    indicator: "static bg-up in-data-none:hidden",
   },
   diverging: {
     track:
@@ -24,7 +25,8 @@ const SHAPES = {
 
 // A thin bar reading a value between `min` and `max` (0 and 100 unless
 // given), named `label` for screen readers and agents. `format` is the
-// value's text; a percent of the range unless given.
+// value's text; a percent of the range unless given. `none` marks a meter
+// with no reading (`data-none`), which a shape may draw apart.
 export function KMeter({
   label,
   value,
@@ -32,6 +34,7 @@ export function KMeter({
   max = 100,
   format,
   shape,
+  none = false,
 }: {
   label: string
   value: number
@@ -39,6 +42,7 @@ export function KMeter({
   max?: number
   format?: (value: number) => string
   shape: keyof typeof SHAPES
+  none?: boolean
 }) {
   return (
     <Meter
@@ -48,6 +52,7 @@ export function KMeter({
       max={max}
       format={format}
       data-sign={value < (min + max) / 2 ? "negative" : "positive"}
+      data-none={none ? "" : undefined}
       // web.css lays the root out as a 12rem-wide grid for a label and value.
       className="block min-w-0"
     >
