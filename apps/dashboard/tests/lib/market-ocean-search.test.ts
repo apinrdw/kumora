@@ -32,6 +32,7 @@ describe("the Market Ocean search params", () => {
         "tape",
         "watchlist",
         "book",
+        "readout",
       ])
         expect((yield* parseMarketOceanSearch({ pane })).pane).toBe(pane)
     })

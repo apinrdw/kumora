@@ -111,8 +111,18 @@ async function open(url: string) {
   await act(async () => dom.render(<RouterProvider router={router} />))
   return {
     router,
-    links: () =>
-      [...container.querySelectorAll("a")].map((link) => link.textContent),
+    // The day strip's days, read with its dropdown open.
+    links: async () => {
+      const trigger = container.querySelector<HTMLElement>(
+        '[data-slot="select-trigger"]'
+      )!
+      await act(async () => trigger.click())
+      const days = [...document.querySelectorAll('[role="option"]')].map(
+        (option) => option.textContent
+      )
+      await act(async () => trigger.click())
+      return days
+    },
     close: () => act(async () => dom.unmount()),
   }
 }
@@ -125,7 +135,7 @@ test("at 17:00 the live day turns to today's close and the day strip still asks 
   mocks.market = { today: MONDAY, changesIn: LATER }
   const { router, links, close } = await open("/market-ocean?code=BBCA")
   await act(() => vi.advanceTimersByTimeAsync(0))
-  expect(links()).toEqual(["Today · live", "Fri, Nov 6IHSG ▲ 0.50% naik"])
+  expect(await links()).toEqual(["Today · live", "Fri, Nov 6IHSG ▲ 0.50% naik"])
 
   // 17:00: the loader turns to today's close, and the page remounts its day.
   mocks.market = {
@@ -138,7 +148,7 @@ test("at 17:00 the live day turns to today's close and the day strip still asks 
   expect(freshLoads()).toBe(0)
   await act(() => vi.advanceTimersByTimeAsync(1_000))
   expect(freshLoads()).toBe(1)
-  expect(links()).toEqual([
+  expect(await links()).toEqual([
     "Today · live",
     "Mon, Nov 9IHSG ▲ 0.50% naik",
     "Fri, Nov 6IHSG ▲ 0.50% naik",
