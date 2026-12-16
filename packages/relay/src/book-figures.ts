@@ -21,7 +21,7 @@ export const BookFigures = Schema.Struct({
   buyValue: Schema.Finite,
   sellValue: Schema.Finite,
   // Decision: today's volume baselines fold at most 40 recorded days, once a day
-  // (apps/dashboard/docs/adr/0177-today-s-object-keeps-every-code-s-volume-baseline.md)
+  // (packages/relay/docs/adr/0031-today-s-object-keeps-every-code-s-volume-baseline.md)
   baselineVolume: Schema.optionalKey(Schema.Finite),
 })
 export type BookFigures = typeof BookFigures.Type

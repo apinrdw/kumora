@@ -32,7 +32,7 @@ export const BASELINE_DAYS = 20
 const FEWEST_DAYS = 5
 
 // Decision: today's volume baselines fold at most 40 recorded days, once a day
-// (apps/dashboard/docs/adr/0177-today-s-object-keeps-every-code-s-volume-baseline.md)
+// (packages/relay/docs/adr/0031-today-s-object-keeps-every-code-s-volume-baseline.md)
 const LOOK_BACK_DAYS = 40
 
 // The days a baseline on `day` reads, of the `recorded` days: the newest

@@ -101,7 +101,7 @@ export interface EarlierDays {
 }
 
 // Decision: today's volume baselines fold at most 40 recorded days, once a day
-// (apps/dashboard/docs/adr/0177-today-s-object-keeps-every-code-s-volume-baseline.md)
+// (packages/relay/docs/adr/0031-today-s-object-keeps-every-code-s-volume-baseline.md)
 export const makeVolumeBaselines = Effect.fnUntraced(function* (options: {
   readonly date: WibDate
   readonly sql: Sql

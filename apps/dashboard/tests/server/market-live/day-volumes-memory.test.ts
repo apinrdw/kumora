@@ -2,7 +2,7 @@
 // Worker") at the largest day a store holds: about 900 stocks, each trading
 // in every one of the day's 330 regular-board minutes. A sealed day answers
 // every code's lots by minute, and today's object folds the newest 40 such
-// days (apps/dashboard/docs/adr/0177-today-s-object-keeps-every-code-s-volume-baseline.md).
+// days (packages/relay/docs/adr/0031-today-s-object-keeps-every-code-s-volume-baseline.md).
 // Each runs in a worker thread whose heap stops at the bound.
 import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
