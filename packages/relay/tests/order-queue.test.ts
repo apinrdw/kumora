@@ -160,6 +160,27 @@ describe("order queue answer", () => {
   )
 })
 
+describe("a page stored before a field was removed", () => {
+  it.effect("still reads, without the field (ADR 0033)", () =>
+    Effect.gen(function* () {
+      const page = {
+        _tag: "Fetched",
+        code,
+        price: 7800,
+        fetchedAt: 1_797_472_801_500,
+        marketOpen: true,
+        orders: [],
+      }
+      assert.deepStrictEqual(
+        yield* decodeOrderQueueAnswer(
+          JSON.stringify({ ...page, hasNextPage: true })
+        ),
+        yield* decodeOrderQueueAnswer(JSON.stringify(page))
+      )
+    })
+  )
+})
+
 describe("order queue path", () => {
   it.effect("names the day, the code and the price, and a cursor", () =>
     Effect.gen(function* () {
