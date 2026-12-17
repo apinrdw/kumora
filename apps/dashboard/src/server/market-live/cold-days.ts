@@ -394,7 +394,8 @@ export const coldDayValues = Effect.fnUntraced(function* (
 })
 
 // A cold day's answer to a later day's ask for its lots by minute; 404 for
-// a day moved before they were stored, which a baseline skips as unkept.
+// a day moved before they were stored and not backfilled since
+// (day-volumes-backfill.ts), which a baseline skips with a warning.
 const coldDayVolumes = Effect.fnUntraced(function* (
   bucket: DayBucket,
   date: WibDate

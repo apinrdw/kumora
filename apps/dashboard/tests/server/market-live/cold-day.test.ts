@@ -2,7 +2,7 @@
 // recorded days bucket in memory, marked cold in a real day index, and read
 // back through the Worker's recorded day route, gated by the handler seam's
 // real Better Auth.
-import { gunzipSync } from "node:zlib"
+import { gunzipSync, gzipSync } from "node:zlib"
 
 import { assert, describe, it } from "@effect/vitest"
 import {
@@ -20,6 +20,7 @@ import { TestClock } from "effect/testing"
 
 import { makeDayIndex } from "@/server/market-live/day-index"
 import { makeColdDays, recordedDayRoute } from "@/server/market-live/days"
+import { backfillDayVolumes } from "@/server/market-live/day-volumes-backfill"
 
 import { cookiesFrom, linkIn, seam, send, signUp } from "../auth/seam.ts"
 import { stockbitBook, stockbitTrade, tradingDay } from "./day-harness"
@@ -32,6 +33,7 @@ const DAY = WibDate.make("2026-11-09")
 // The folder of the day's answers: protocol 7's, the format they still keep.
 const ANSWERS = "days/2026-11-09/v7"
 const SEALED = "private, max-age=31536000, immutable"
+const VOLUMES = "days/2026-11-09/day-volumes.json"
 const CODES: RecordedResource = { _tag: "Codes" }
 const GAPS: RecordedResource = { _tag: "Gaps" }
 // Each code's views the move stores one object for, by its key's folder.
@@ -776,6 +778,74 @@ describe("a cold day", () => {
         assert.strictEqual(yield* textOf(cold), body)
         sealed.days.objects.delete("days/2026-11-09/day-volumes.json")
         assert.strictEqual((yield* sealed.day.dayVolumes).status, 404)
+      })
+  )
+
+  it.effect(
+    "backfills its lots by minute from its stored candles as its object answered them, once, and never a day still hot",
+    () =>
+      Effect.gen(function* () {
+        const sealed = yield* sealedDay()
+        const body = yield* textOf(yield* sealed.day.dayVolumes)
+        assert.strictEqual(
+          yield* backfillDayVolumes(sealed.days.bucket, DAY),
+          "NotCold"
+        )
+        assert.isFalse(sealed.days.objects.has(VOLUMES))
+
+        assert.isTrue(yield* moved(sealed))
+        sealed.days.objects.delete(VOLUMES)
+        assert.strictEqual(
+          yield* backfillDayVolumes(sealed.days.bucket, DAY),
+          "Stored"
+        )
+        const cold = yield* sealed.day.dayVolumes
+        assert.strictEqual(cold.status, 200)
+        assert.strictEqual(yield* textOf(cold), body)
+        assert.strictEqual(
+          yield* backfillDayVolumes(sealed.days.bucket, DAY),
+          "Present"
+        )
+      })
+  )
+
+  it.effect(
+    "backfills every code a listing pages through, and stores nothing when a stored candle answer doesn't decode",
+    () =>
+      Effect.gen(function* () {
+        const sealed = yield* sealedDay((day) =>
+          day.trades([
+            stockbitTrade({
+              number: 3,
+              time: "09:00:30.000",
+              price: 9_000,
+              lots: 7,
+              code: "BBCA",
+            }),
+          ])
+        )
+        const body = yield* textOf(yield* sealed.day.dayVolumes)
+        assert.include(body, '["BBCA",')
+        assert.isTrue(yield* moved(sealed))
+        sealed.days.objects.delete(VOLUMES)
+        const paged = memoryDayBucket(1)
+        for (const [key, bytes] of sealed.days.objects)
+          paged.objects.set(key, bytes)
+        assert.strictEqual(
+          yield* backfillDayVolumes(paged.bucket, DAY),
+          "Stored"
+        )
+        assert.strictEqual(paged.text(VOLUMES), body)
+
+        sealed.days.objects.set(
+          `${ANSWERS}/candles/UNTR.json.gz`,
+          gzipSync(new TextEncoder().encode("{}"))
+        )
+        const failed = yield* Effect.flip(
+          backfillDayVolumes(sealed.days.bucket, DAY)
+        )
+        assert.strictEqual(failed._tag, "StoredCandlesUnread")
+        assert.isFalse(sealed.days.objects.has(VOLUMES))
       })
   )
 
