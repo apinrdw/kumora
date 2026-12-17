@@ -254,6 +254,7 @@ const tradingDay = Effect.fnUntraced(function* (
     recordedAt,
     requests,
     closed,
+    alarm: day.alarm.pipe(Effect.provide(env)),
   }
 })
 
@@ -757,6 +758,44 @@ describe("recorded Order queues", () => {
         until: undefined,
         orders: ["20261217000101", "20261217000245"],
       })
+    })
+  )
+
+  it.effect("a page that comes after the day sealed records nothing", () =>
+    Effect.gen(function* () {
+      // A relay day's object, started again five seconds before its seal
+      // at 17:00 WIB: a page asked then is still awaited at the seal.
+      const sql = memorySql()
+      yield* tradingDay(DAY, "2026-12-17T09:59:55.000Z", sql)
+      sql.exec("INSERT OR REPLACE INTO facts VALUES ('tape-source', 'relay')")
+      const day = yield* tradingDay(DAY, "2026-12-17T09:59:55.000Z", sql)
+      const relay = yield* day.connect
+      yield* day.stockbitAlive(relay)
+      const fiber = yield* day.ask(7800)
+      const request = (yield* day.requests(relay)).at(-1)!
+      yield* TestClock.adjust("5 seconds")
+      yield* day.alarm
+      const sealedAnswer = yield* day.recordedAt(
+        7800,
+        "2026-12-17T10:00:00.000Z"
+      )
+      assert.strictEqual(
+        sealedAnswer.headers.get("Cache-Control"),
+        "private, max-age=31536000, immutable"
+      )
+      assert.deepStrictEqual(yield* shownOf(sealedAnswer), {
+        _tag: "NotRecorded",
+        until: undefined,
+      })
+      // The page asked before the seal comes up after it.
+      yield* day.page(relay, request.requestId, stockbitPage(false))
+      assert.deepStrictEqual(
+        yield* shownOf(yield* day.recordedAt(7800, "2026-12-17T10:00:00.000Z")),
+        { _tag: "NotRecorded", until: undefined }
+      )
+      // Its viewer is answered as a refused fetch: the day keeps no
+      // answer it didn't record.
+      assert.strictEqual((yield* Fiber.join(fiber)).status, 502)
     })
   )
 })
