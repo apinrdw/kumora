@@ -43,7 +43,12 @@ const MARKET: Record<Width, ReadonlyArray<MarketTab>> = {
   mid: ["map", "sonar", "events"],
   wide: ["map", "sonar"],
 }
-const CODE: ReadonlyArray<CodeTab> = ["sweeps", "allCodes", "tape"]
+const CODE: ReadonlyArray<CodeTab> = [
+  "sweeps",
+  "allCodes",
+  "watchlistSweeps",
+  "tape",
+]
 const COLUMN: ReadonlyArray<ColumnTab> = ["watchlist", "book"]
 
 type Tab = MarketTab | CodeTab | ColumnTab
@@ -53,6 +58,7 @@ const NAMES: Record<Tab, string> = {
   events: "Events",
   sweeps: "Sweeps",
   allCodes: "All codes",
+  watchlistSweeps: "Watchlist sweeps",
   tape: "Running trades",
   watchlist: "Watchlist",
   book: "Book",
@@ -187,14 +193,15 @@ type Content = Cell | "tape" | "map" | "events"
  * Market Ocean's layout (spec apinrdw/kumora#908, "Layout", and
  * apinrdw/kumora#983): one CSS grid placed by width, with two tab groups
  * that hold the same panes at every width, Market (the map, the Sonar and
- * its events) and Code (the selected code's sweep log, All codes and
- * Running trades), and a Watchlist · Book bar below 1280 px. The readout
- * sits right under the book at every width (spec apinrdw/kumora#996). From
- * 2560 px, four columns under the strip: the watchlist books, the charts,
- * the book over its readout over the Code group, the Market group; from
- * 1280 px the charts and the book's column swap. Narrower, the strip, the
- * charts, then the Watchlist · Book, Market and Code bars, each over its
- * pane, the readout under the book in the Book tab. No `sweeps` or `allCodes` (an index): the Code bar offers
+ * its events) and Code (the selected code's sweep log, All codes,
+ * Watchlist sweeps and Running trades), and a Watchlist · Book bar below
+ * 1280 px. The readout sits right under the book at every width (spec
+ * apinrdw/kumora#996). From 2560 px, four columns under the strip: the
+ * watchlist books, the charts, the book over its readout over the Code
+ * group, the Market group; from 1280 px the charts and the book's column
+ * swap. Narrower, the strip, the charts, then the Watchlist · Book, Market
+ * and Code bars, each over its pane, the readout under the book in the
+ * Book tab. No `sweeps` or `allCodes` (an index): the Code bar offers
  * neither. Every panel stays mounted; a pane that is a tab only at some
  * widths is re-homed, never remounted (`useRehomed`, or `useHome` for
  * the Sonar's feed).
@@ -210,6 +217,8 @@ export function OceanLayout({
   panes: Record<Content, ReactNode> & {
     sweeps: ReactNode | undefined
     allCodes: ReactNode | undefined
+    // None on a recorded day, for now.
+    watchlistSweeps: ReactNode | undefined
     sonar: (feed: HomeSlot) => ReactNode
     // The Sonar's feed as the page shows it before it hydrates, in each
     // place the feed may be: the Sonar's own, portalled, takes over.
@@ -230,7 +239,10 @@ export function OceanLayout({
     market: MARKET[width],
     pane: CODE.filter(
       (pane) =>
-        (pane !== "sweeps" && pane !== "allCodes") || panes[pane] !== undefined
+        (pane !== "sweeps" &&
+          pane !== "allCodes" &&
+          pane !== "watchlistSweeps") ||
+        panes[pane] !== undefined
     ),
   }
   const shown = Effect.runSync(shownTabs(width, tabs, event, offered.pane))
@@ -399,6 +411,12 @@ export function OceanLayout({
           panel("sweeps", panes.sweeps, cn("[grid-area:code]", SIZED))}
         {panes.allCodes !== undefined &&
           panel("allCodes", panes.allCodes, cn("[grid-area:code]", SIZED))}
+        {panes.watchlistSweeps !== undefined &&
+          panel(
+            "watchlistSweeps",
+            panes.watchlistSweeps,
+            cn("[grid-area:code]", SIZED)
+          )}
         {/* The tape fills its pane, in place of Live Waves' set height: from
             1280 to 2559 px its row may be as short as 12rem. */}
         {panel(

@@ -4,7 +4,13 @@
 // deltas carry. The page tests join the two through the page's own sweep
 // store: whatever reaches the day, the page's sweeps are a fresh GET's.
 import { assert, describe, it } from "@effect/vitest"
-import { StockCode, decodeViewerDown, type Sweep } from "@workspace/relay"
+import {
+  StockCode,
+  ViewerProtocolVersion,
+  decodeViewerDown,
+  type Sweep,
+  type ViewerDown,
+} from "@workspace/relay"
 import { DateTime, Effect } from "effect"
 import { TestClock } from "effect/testing"
 
@@ -308,6 +314,62 @@ describe("sweeps", () => {
             ],
           ],
         ])
+      })
+  )
+
+  // The codes and sweeps' lots of each minute the deltas `viewer` received
+  // carried.
+  const sweptOf = (viewer: {
+    received: Effect.Effect<ReadonlyArray<ViewerDown>, unknown>
+  }) =>
+    Effect.map(viewer.received, (received) =>
+      received.flatMap((message) =>
+        message._tag === "Delta"
+          ? (message.sweeps ?? []).map((minute) => [
+              minute.code,
+              minute.sweeps.map((sweep) => sweep.lots),
+            ])
+          : []
+      )
+    )
+
+  it.effect(
+    "a delta carries each minute a trade changed of a code a viewer watches, though none selected it",
+    () =>
+      Effect.gen(function* () {
+        yield* at("09:01:10")
+        const day = yield* tradingDay()
+        const viewer = yield* day.viewer("BBCA", ViewerProtocolVersion, [
+          "UNTR",
+        ])
+        yield* day.trades([
+          untr(40001, "09:00:10.100", 23300, 2, "buy"),
+          untr(40003, "09:00:10.500", 23325, 3, "buy"),
+          untr(40004, "09:01:02.000", 23300, 4, "sell"),
+        ])
+        yield* TestClock.adjust("250 millis")
+        assert.deepStrictEqual(yield* sweptOf(viewer), [
+          ["UNTR", [5]],
+          ["UNTR", [4]],
+        ])
+      })
+  )
+
+  it.effect(
+    "a delta carries no minute of a code nobody selects or watches",
+    () =>
+      Effect.gen(function* () {
+        yield* at("09:01:10")
+        const day = yield* tradingDay()
+        const viewer = yield* day.viewer("BBCA", ViewerProtocolVersion, [
+          "TLKM",
+        ])
+        yield* day.trades([
+          untr(40001, "09:00:10.100", 23300, 2, "buy"),
+          untr(40004, "09:01:02.000", 23300, 4, "sell"),
+        ])
+        yield* TestClock.adjust("250 millis")
+        assert.deepStrictEqual(yield* sweptOf(viewer), [])
       })
   )
 

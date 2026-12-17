@@ -21,7 +21,12 @@ const OldMarket = Schema.Literals(["map", "sonar"])
 
 // The Code bar's tabs. An old link's `readout` parses as none: the readout
 // left the bar for a cell under the book (spec apinrdw/kumora#996).
-const CodeTab = Schema.Literals(["sweeps", "allCodes", "tape"])
+const CodeTab = Schema.Literals([
+  "sweeps",
+  "allCodes",
+  "watchlistSweeps",
+  "tape",
+])
 export type CodeTab = typeof CodeTab.Type
 
 // The phone's Watchlist · Book bar's tabs.

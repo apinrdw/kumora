@@ -292,6 +292,7 @@ export function MarketOceanDay({
           book: <SelectedCodeBook view={view} />,
           readout: <SelectedCodeReadout view={view} event={event} />,
           ...flowPanes(view),
+          watchlistSweeps: view.watchlistSweeps,
           charts: <SelectedCodeChart view={view} closed={closed} />,
           tape: <SelectedCodeTape view={marketPanes.tapeView} />,
           map: marketPanes.map,

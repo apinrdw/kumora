@@ -149,11 +149,10 @@ test("an event's click selects its code and the book readout's list, under the b
   await expect(picked).toBeInViewport()
 
   // Another Code tab keeps the event: the readout isn't behind it.
-  await codeBar.getByRole("tab", { name: "Sweeps" }).click()
-  await expect(codeBar.getByRole("tab", { name: "Sweeps" })).toHaveAttribute(
-    "aria-selected",
-    "true"
-  )
+  await codeBar.getByRole("tab", { name: "Sweeps", exact: true }).click()
+  await expect(
+    codeBar.getByRole("tab", { name: "Sweeps", exact: true })
+  ).toHaveAttribute("aria-selected", "true")
   await expect(page).toHaveURL(/[?&]pane=sweeps(&|$)/)
   await expect(page).toHaveURL(/[?&]event=/)
   await expect(picked).toHaveAttribute("aria-pressed", "true")
