@@ -1,0 +1,259 @@
+// @vitest-environment happy-dom
+// The Order queue's later pages (spec apinrdw/kumora#988, ticket #991): on a
+// thick level, scrolling near the end of the loaded rows loads the next 100
+// orders after the last one, until Stockbit says there are no more.
+import {
+  StockCode,
+  type OrderQueueAnswer,
+  type QueueOrder,
+} from "@workspace/relay"
+import { DateTime, Deferred, Effect, Option } from "effect"
+import { act } from "react"
+import { createRoot, type Root } from "react-dom/client"
+import { afterEach, beforeEach, expect, test } from "vitest"
+
+import {
+  OrderQueuePanel,
+  type OrderQueueLoad,
+} from "@/components/order-queue/order-queue-panel"
+
+// React's `act` warns outside a test environment that declares itself.
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+
+const SINI = StockCode.make("SINI")
+
+// An IntersectionObserver the test drives: `scrollTo` says whether the
+// observed end of the table is near the viewer's view.
+const observers = new Set<FakeObserver>()
+class FakeObserver {
+  readonly targets = new Set<Element>()
+  constructor(private readonly callback: IntersectionObserverCallback) {
+    observers.add(this)
+  }
+  observe(target: Element) {
+    this.targets.add(target)
+  }
+  unobserve(target: Element) {
+    this.targets.delete(target)
+  }
+  disconnect() {
+    this.targets.clear()
+    observers.delete(this)
+  }
+  takeRecords() {
+    return []
+  }
+  report(isIntersecting: boolean) {
+    this.callback(
+      [...this.targets].map(
+        (target) => ({ target, isIntersecting }) as IntersectionObserverEntry
+      ),
+      this as unknown as IntersectionObserver
+    )
+  }
+}
+
+const scrolled = (nearEnd: boolean) =>
+  act(() => {
+    for (const observer of observers) observer.report(nearEnd)
+  })
+
+let root: Root | undefined
+const original = globalThis.IntersectionObserver
+
+beforeEach(() => {
+  globalThis.IntersectionObserver =
+    FakeObserver as unknown as typeof IntersectionObserver
+})
+
+afterEach(() => {
+  act(() => root?.unmount())
+  root = undefined
+  document.body.innerHTML = ""
+  observers.clear()
+  globalThis.IntersectionObserver = original
+})
+
+const order = (queue: number): QueueOrder => ({
+  orderNumber: `202612170${String(queue).padStart(5, "0")}`,
+  orderId: `${queue}`,
+  queue,
+  time: DateTime.makeUnsafe(Date.parse("2026-12-17T01:59:00Z") + queue * 1_000),
+  side: "buy",
+  price: 7_800,
+  status: "open",
+  open: 10,
+  lot: 10,
+  board: "RG",
+})
+
+const queue = (from: number, to: number) =>
+  Array.from({ length: to - from + 1 }, (_, index) => order(from + index))
+
+const fetched = (
+  orders: ReadonlyArray<QueueOrder>,
+  hasNextPage: boolean,
+  at = "2026-12-17T02:30:01Z"
+): OrderQueueAnswer => ({
+  _tag: "Fetched",
+  code: SINI,
+  price: 7_800,
+  fetchedAt: DateTime.makeUnsafe(at),
+  hasNextPage,
+  orders,
+})
+
+// A loader whose answers the test gives one at a time, keeping each ask.
+const loader = () => {
+  const asked: Array<string | undefined> = []
+  const answers: Array<
+    Deferred.Deferred<Option.Option<OrderQueueAnswer>, string>
+  > = []
+  const load: OrderQueueLoad = (_code, _price, cursor) =>
+    Effect.suspend(() => {
+      asked.push(cursor)
+      const answer = Deferred.makeUnsafe<
+        Option.Option<OrderQueueAnswer>,
+        string
+      >()
+      answers.push(answer)
+      return Deferred.await(answer)
+    })
+  const settle = async (answer: OrderQueueAnswer | "fail") => {
+    const last = answers.at(-1)!
+    await act(async () => {
+      await Effect.runPromise(
+        answer === "fail"
+          ? Deferred.fail(last, "timed out")
+          : Deferred.succeed(last, Option.some(answer))
+      )
+    })
+  }
+  return { asked, load, settle }
+}
+
+const render = (load: OrderQueueLoad) => {
+  const host = document.createElement("div")
+  document.body.append(host)
+  root = createRoot(host)
+  act(() =>
+    root!.render(
+      <OrderQueuePanel
+        code={SINI}
+        level={{ side: "bid", price: 7_800 }}
+        load={load}
+        onClose={() => {}}
+      />
+    )
+  )
+  return host
+}
+
+// Each row's Queue and Queue lot cells.
+const queues = (host: HTMLElement) =>
+  [...host.querySelectorAll("tbody tr")].map((row) => {
+    const cells = row.querySelectorAll("td")
+    return [cells[0]?.textContent, cells[7]?.textContent]
+  })
+
+const button = (host: HTMLElement, name: string) =>
+  [...host.querySelectorAll("button")].find((each) => each.textContent === name)
+
+test("scrolling near the end loads the page after the last order and appends it in queue order", async () => {
+  const { asked, load, settle } = loader()
+  const host = render(load)
+  await settle(fetched(queue(1, 100), true))
+  expect(asked).toEqual([undefined])
+  scrolled(false)
+  expect(asked).toHaveLength(1)
+  scrolled(true)
+  expect(asked).toEqual([undefined, order(100).orderNumber])
+  expect(host.textContent).toContain("Loading more orders")
+  await settle(fetched(queue(101, 150), false))
+  const shown = queues(host)
+  expect(shown).toHaveLength(150)
+  expect(shown.map(([place]) => place)).toEqual(
+    queue(1, 150).map((each) => `${each.queue}`)
+  )
+  // Queue lot runs on across pages: ten open lots for each order ahead.
+  expect(shown[100]).toEqual(["101", "1,000"])
+  expect(host.textContent).not.toContain("Loading more orders")
+})
+
+test("asks for no page when Stockbit says there is no next one", async () => {
+  const { asked, load, settle } = loader()
+  render(load)
+  await settle(fetched(queue(1, 40), false))
+  scrolled(true)
+  expect(asked).toHaveLength(1)
+
+  const paged = loader()
+  render(paged.load)
+  await paged.settle(fetched(queue(1, 100), true))
+  scrolled(true)
+  await paged.settle(fetched(queue(101, 120), false))
+  scrolled(false)
+  scrolled(true)
+  expect(paged.asked).toHaveLength(2)
+})
+
+test("keeps loading while the end stays in view, one page at a time", async () => {
+  const { asked, load, settle } = loader()
+  render(load)
+  await settle(fetched(queue(1, 100), true))
+  scrolled(true)
+  scrolled(true)
+  expect(asked).toHaveLength(2)
+  await settle(fetched(queue(101, 200), true))
+  expect(asked).toEqual([
+    undefined,
+    order(100).orderNumber,
+    order(200).orderNumber,
+  ])
+})
+
+test("a failed page says so at the end of the table, keeps the rows, and tries again", async () => {
+  const { asked, load, settle } = loader()
+  const host = render(load)
+  await settle(fetched(queue(1, 100), true))
+  scrolled(true)
+  await settle("fail")
+  expect(queues(host)).toHaveLength(100)
+  const table = host.querySelector("table")!
+  const note = [...host.querySelectorAll("p")].find((each) =>
+    each.textContent?.includes("The next orders didn't load")
+  )
+  expect(note).toBeDefined()
+  expect(
+    table.compareDocumentPosition(note!) & Node.DOCUMENT_POSITION_FOLLOWING
+  ).toBeTruthy()
+  // Scrolling again doesn't retry on its own.
+  scrolled(false)
+  scrolled(true)
+  expect(asked).toHaveLength(2)
+  act(() => button(host, "Try again")!.click())
+  expect(asked).toEqual([
+    undefined,
+    order(100).orderNumber,
+    order(100).orderNumber,
+  ])
+  await settle(fetched(queue(101, 110), false))
+  expect(queues(host)).toHaveLength(110)
+  expect(host.textContent).not.toContain("didn't load")
+})
+
+test("Refresh starts again from the first page", async () => {
+  const { asked, load, settle } = loader()
+  const host = render(load)
+  await settle(fetched(queue(1, 100), true))
+  scrolled(true)
+  await settle(fetched(queue(101, 200), true))
+  expect(queues(host)).toHaveLength(200)
+  act(() => button(host, "Refresh")!.click())
+  expect(asked.at(-1)).toBeUndefined()
+  await settle(fetched(queue(1, 100), true, "2026-12-17T02:31:15Z"))
+  expect(queues(host)).toHaveLength(100)
+  scrolled(false)
+  scrolled(true)
+  expect(asked.at(-1)).toBe(order(100).orderNumber)
+})

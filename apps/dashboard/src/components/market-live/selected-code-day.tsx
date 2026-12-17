@@ -494,7 +494,12 @@ function LiveBook({
   )
   const picked = queue?.open === true ? queue.level : undefined
   const load = useCallback<OrderQueueLoad>(
-    (code, price) => fetchOrderQueue(today, { code, price }),
+    (code, price, cursor) =>
+      fetchOrderQueue(today, {
+        code,
+        price,
+        ...(cursor === undefined ? {} : { cursor }),
+      }),
     [today]
   )
   return (

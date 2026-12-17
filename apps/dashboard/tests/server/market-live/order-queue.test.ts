@@ -162,10 +162,15 @@ const tradingDay = Effect.fnUntraced(function* (
       })
     )
   // The GET, started: it waits for its page.
-  const ask = (price: number) =>
+  const ask = (price: number, cursor?: string) =>
     Effect.forkChild(
       day
-        .recorded({ _tag: "OrderQueue", code: SINI, price })
+        .recorded({
+          _tag: "OrderQueue",
+          code: SINI,
+          price,
+          ...(cursor === undefined ? {} : { cursor }),
+        })
         .pipe(Effect.provide(env)),
       { startImmediately: true }
     )
@@ -255,6 +260,21 @@ describe("the Order queue route", () => {
           ]
         )
       })
+  )
+
+  it.effect("a page after a cursor passes the cursor down to the relay", () =>
+    Effect.gen(function* () {
+      const day = yield* tradingDay()
+      const relay = yield* day.connect
+      yield* day.stockbitAlive(relay)
+      const fiber = yield* day.ask(7800, "20261217000245")
+      const [request] = yield* day.requests(relay)
+      assert.strictEqual(request?.price, 7800)
+      assert.strictEqual(request?.cursor, "20261217000245")
+      yield* day.page(relay, request!.requestId, stockbitPage(false))
+      const answer = yield* Effect.flatMap(Fiber.join(fiber), answerOf)
+      assert.isTrue(answer._tag === "Fetched" && !answer.hasNextPage)
+    })
   )
 
   it.effect("each fetch sends its own request with a new id", () =>

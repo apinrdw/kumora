@@ -8,6 +8,10 @@ import { useCallback, useEffect, useState, type ReactNode } from "react"
 
 import { KButton, KIconButton } from "@/components/k"
 import { signInAgain } from "@/components/market-live/sign-in-again"
+import {
+  OrderQueueEnd,
+  useOrderQueuePages,
+} from "@/components/order-queue/order-queue-pages"
 import { plain, tapeTime } from "@/lib/format"
 
 // The level a viewer clicked in the order book ladder.
@@ -16,10 +20,12 @@ export interface OrderQueueLevel {
   readonly price: number
 }
 
-// Asks for one code's Order queue at one price: none when the day has none.
+// Asks for one code's Order queue at one price, the page after `cursor`
+// when given: none when the day has none.
 export type OrderQueueLoad = (
   code: StockCode,
-  price: number
+  price: number,
+  cursor?: string
 ) => Effect.Effect<Option.Option<OrderQueueAnswer>, unknown, HttpClient>
 
 type Shown =
@@ -132,7 +138,13 @@ const COLUMNS = [
   "Order ID",
 ] as const
 
-function QueueTable({ orders }: { orders: ReadonlyArray<QueueOrder> }) {
+function QueueTable({
+  orders,
+  children,
+}: {
+  orders: ReadonlyArray<QueueOrder>
+  children?: ReactNode
+}) {
   const lots = queueLots(orders)
   return (
     // The table scrolls sideways in its own frame, never the page.
@@ -183,6 +195,7 @@ function QueueTable({ orders }: { orders: ReadonlyArray<QueueOrder> }) {
           ))}
         </tbody>
       </table>
+      {children}
     </div>
   )
 }
@@ -199,10 +212,12 @@ function QueueBody({
   shown,
   price,
   retry,
+  pages,
 }: {
   shown: Shown
   price: number
   retry: () => void
+  pages: ReturnType<typeof useOrderQueuePages>
 }) {
   switch (shown._tag) {
     case "Loading":
@@ -233,7 +248,11 @@ function QueueBody({
         )
       if (answer.orders.length === 0)
         return <Note>No orders at {figure(price)}.</Note>
-      return <QueueTable orders={answer.orders} />
+      return (
+        <QueueTable orders={pages.orders}>
+          <OrderQueueEnd {...pages} />
+        </QueueTable>
+      )
     }
   }
 }
@@ -256,10 +275,18 @@ export function OrderQueuePanel({
   onClose: () => void
 }) {
   const { shown, loading, refresh } = useOrderQueue(code, level.price, load)
-  const fetchedAt =
+  const fetched =
     shown._tag === "Answered" && shown.answer._tag === "Fetched"
-      ? shown.answer.fetchedAt
+      ? shown.answer
       : undefined
+  const fetchedAt = fetched?.fetchedAt
+  const pages = useOrderQueuePages(
+    fetched,
+    useCallback(
+      (cursor: string) => load(code, level.price, cursor),
+      [load, code, level.price]
+    )
+  )
   return (
     <section aria-label="Order queue" className="flex min-w-0 flex-col gap-2">
       <header className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -297,7 +324,12 @@ export function OrderQueuePanel({
           />
         </span>
       </header>
-      <QueueBody shown={shown} price={level.price} retry={refresh} />
+      <QueueBody
+        shown={shown}
+        price={level.price}
+        retry={refresh}
+        pages={pages}
+      />
     </section>
   )
 }
