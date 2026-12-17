@@ -49,8 +49,12 @@ const env = Layer.succeed(WorkerEnv)(
 )
 
 // Stockbit's `data` for two orders at 7,800: its times are WIB wall-clock
-// times marked as UTC (read from Stockbit's web bundle, v3.60.0).
-const stockbitPage = (hasNextPage: boolean) =>
+// times marked as UTC (read from Stockbit's web bundle, v3.60.0). During the
+// session its broker codes are empty; after the close they are filled.
+const stockbitPage = (
+  hasNextPage: boolean,
+  closed?: { readonly brokers: readonly [string, string] }
+) =>
   JSON.stringify({
     message: "Successfully retrieved order queue",
     data: {
@@ -69,7 +73,7 @@ const stockbitPage = (hasNextPage: boolean) =>
           board_type: "BOARD_TYPE_REGULAR",
           queue_number: "1",
           queue_lot: 0,
-          broker_code: "",
+          broker_code: closed?.brokers[0] ?? "",
           stock_code: "SINI",
           order_number: "101",
         },
@@ -87,13 +91,13 @@ const stockbitPage = (hasNextPage: boolean) =>
           board_type: "BOARD_TYPE_REGULAR",
           queue_number: "2",
           queue_lot: 40,
-          broker_code: "",
+          broker_code: closed?.brokers[1] ?? "",
           stock_code: "SINI",
           order_number: "245",
         },
       ],
       pagination: { has_next_page: hasNextPage },
-      is_open_market: true,
+      is_open_market: closed === undefined,
     },
   })
 
@@ -227,6 +231,7 @@ describe("the Order queue route", () => {
           "2026-12-17T02:30:01.500Z"
         )
         assert.isTrue(answer.hasNextPage)
+        assert.isTrue(answer.marketOpen)
         assert.deepStrictEqual(
           answer.orders.map((order) => ({
             ...order,
@@ -275,6 +280,37 @@ describe("the Order queue route", () => {
       const answer = yield* Effect.flatMap(Fiber.join(fiber), answerOf)
       assert.isTrue(answer._tag === "Fetched" && !answer.hasNextPage)
     })
+  )
+
+  it.effect(
+    "after the close, answers that the market is closed with each order's broker code",
+    () =>
+      Effect.gen(function* () {
+        const day = yield* tradingDay()
+        const relay = yield* day.connect
+        yield* day.stockbitAlive(relay)
+        const fiber = yield* day.ask(7800)
+        const [request] = yield* day.requests(relay)
+        yield* day.page(
+          relay,
+          request!.requestId,
+          // A code Stockbit sends that isn't a broker code is left out, not
+          // the order.
+          stockbitPage(false, { brokers: ["YP", "??"] })
+        )
+        const answer = yield* answerOf(yield* Fiber.join(fiber))
+        assert.strictEqual(answer._tag, "Fetched")
+        if (answer._tag !== "Fetched") return
+        assert.isFalse(answer.marketOpen)
+        assert.deepStrictEqual(
+          answer.orders.map((order) => [order.orderId, order.broker]),
+          [
+            ["101", "YP"],
+            ["245", undefined],
+          ]
+        )
+        assert.isFalse("broker" in answer.orders[1]!)
+      })
   )
 
   it.effect("each fetch sends its own request with a new id", () =>

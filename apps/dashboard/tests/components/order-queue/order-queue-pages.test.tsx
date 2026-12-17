@@ -100,6 +100,7 @@ const fetched = (
   price: 7_800,
   fetchedAt: DateTime.makeUnsafe(at),
   hasNextPage,
+  marketOpen: true,
   orders,
 })
 

@@ -5,6 +5,7 @@ import { assert, describe, it } from "@effect/vitest"
 import { DateTime, Effect, Option } from "effect"
 
 import {
+  BrokerCode,
   IngestProtocolVersion,
   OrderQueueRequestId,
   StockCode,
@@ -75,6 +76,7 @@ describe("order queue answer", () => {
           price: 7800,
           fetchedAt: DateTime.makeUnsafe("2026-12-17T02:00:01.500Z"),
           hasNextPage: true,
+          marketOpen: true,
           orders: [
             {
               orderNumber: "2026121700001234567",
@@ -87,6 +89,30 @@ describe("order queue answer", () => {
               open: 40,
               lot: 57,
               board: "RG",
+            },
+          ],
+        },
+        // After the close: each order with its broker code.
+        {
+          _tag: "Fetched",
+          code,
+          price: 7800,
+          fetchedAt: DateTime.makeUnsafe("2026-12-17T09:30:01.500Z"),
+          hasNextPage: false,
+          marketOpen: false,
+          orders: [
+            {
+              orderNumber: "2026121700001234567",
+              orderId: "1234567",
+              queue: 1,
+              time: DateTime.makeUnsafe("2026-12-17T01:59:00.000Z"),
+              side: "buy",
+              price: 7800,
+              status: "open",
+              open: 40,
+              lot: 57,
+              board: "RG",
+              broker: BrokerCode.make("YP"),
             },
           ],
         },

@@ -3,6 +3,7 @@
 // Queue, holds the viewer's GET until the page with the same request id comes
 // up or the wait runs out, and answers with the decoded orders.
 import {
+  BrokerCode,
   OrderQueueRequestId,
   WIB_UTC_OFFSET_HOURS,
   encodeIngestDown,
@@ -40,9 +41,9 @@ const answerOf = Effect.fnUntraced(function* (answer: OrderQueueAnswer) {
 })
 
 // Stockbit's `GET /order-trade/order-queue` page, as its web bundle reads it
-// (v3.60.0, chunk 66629 module 4746): `data.orders` and
-// `data.pagination.has_next_page`. Numbers may come as numbers or as
-// comma-grouped text.
+// (v3.60.0, chunk 66629 module 4746): `data.orders`,
+// `data.pagination.has_next_page` and `data.is_open_market`. Numbers may
+// come as numbers or as comma-grouped text.
 const StockbitPage = Schema.fromJsonString(
   Schema.Struct({
     data: Schema.Struct({
@@ -50,6 +51,7 @@ const StockbitPage = Schema.fromJsonString(
       pagination: Schema.optionalKey(
         Schema.Struct({ has_next_page: Schema.optionalKey(Schema.Boolean) })
       ),
+      is_open_market: Schema.optionalKey(Schema.Boolean),
     }),
   })
 )
@@ -67,9 +69,12 @@ const StockbitOrder = Schema.Struct({
   lot: Figure,
   board_type: Schema.String,
   queue_number: Figure,
+  // Empty during the session.
+  broker_code: Schema.optionalKey(Schema.String),
 })
 const decodePage = Schema.decodeUnknownOption(StockbitPage)
 const decodeOrder = Schema.decodeUnknownOption(StockbitOrder)
+const decodeBroker = Schema.decodeUnknownOption(BrokerCode)
 
 const SIDES: ReadonlyMap<string, QueueOrder["side"]> = new Map([
   ["ACTION_TYPE_BUY", "buy"],
@@ -104,7 +109,8 @@ const instantOf = (time: string) =>
   })
 
 // One of Stockbit's orders, or none when a field doesn't read: the row is
-// left out rather than shown wrong.
+// left out rather than shown wrong. A broker code that doesn't read (empty
+// during the session) is left out alone.
 const orderOf = Effect.fnUntraced(function* (raw: unknown) {
   const order = decodeOrder(raw)
   if (Option.isNone(order)) return Option.none<QueueOrder>()
@@ -127,6 +133,7 @@ const orderOf = Effect.fnUntraced(function* (raw: unknown) {
     ![queue, price, open, lot].every(Number.isFinite)
   )
     return Option.none<QueueOrder>()
+  const broker = decodeBroker(row.broker_code)
   return Option.some<QueueOrder>({
     orderNumber: row.exchange_order_number.full,
     orderId: row.exchange_order_number.formatted,
@@ -138,6 +145,7 @@ const orderOf = Effect.fnUntraced(function* (raw: unknown) {
     open,
     lot,
     board,
+    ...(Option.isSome(broker) ? { broker: broker.value } : {}),
   })
 })
 
@@ -159,6 +167,8 @@ const fetchedOf = Effect.fnUntraced(function* (
     price: resource.price,
     fetchedAt: page.receivedAt,
     hasNextPage: body.value.data.pagination?.has_next_page === true,
+    // Unsaid is taken as open: no Broker column for codes it didn't send.
+    marketOpen: body.value.data.is_open_market !== false,
     orders,
   })
 })
