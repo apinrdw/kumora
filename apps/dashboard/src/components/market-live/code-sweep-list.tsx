@@ -1,5 +1,5 @@
 import type { StockCode } from "@workspace/client"
-import type { SidedSweep, StandoutLevel } from "@workspace/relay"
+import type { AlertSide, SidedSweep, StandoutLevel } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
 import { DateTime, Effect } from "effect"
 import { memo, type ReactNode } from "react"
@@ -10,11 +10,12 @@ import { isBigSweep } from "@/lib/sweeps"
 import { LotsAtPrice } from "./lots-at-price"
 
 // A sweep of any code, as All codes and Watchlist sweeps list it: with its
-// standout level when it has one.
+// standout level when it has one, and its side when it set off a sweep alert.
 export interface CodeSweep {
   readonly code: StockCode
   readonly sweep: SidedSweep
   readonly level?: StandoutLevel | undefined
+  readonly alert?: AlertSide | undefined
 }
 
 const SIDE = {
@@ -23,6 +24,18 @@ const SIDE = {
 } as const
 
 const COLUMNS = "grid-cols-[58px_40px_34px_minmax(0,1fr)_64px_10px]"
+// With a column for each row's standout level.
+const LEVEL_COLUMNS = "grid-cols-[58px_40px_34px_minmax(0,1fr)_64px_10px_26px]"
+
+// A sweep alert's mark: its side's arrow in its side's colour, as the tape
+// marked its trades.
+const ALERT_MARK: Record<
+  AlertSide,
+  { readonly glyph: string; readonly text: string }
+> = {
+  buy: { glyph: "▲", text: "text-up" },
+  sell: { glyph: "▼", text: "text-down" },
+}
 
 // How many of `rows` are Big trades, for a header's count.
 export const bigRows = (rows: ReadonlyArray<CodeSweep>) =>
@@ -30,14 +43,17 @@ export const bigRows = (rows: ReadonlyArray<CodeSweep>) =>
 
 const CodeSweepRow = memo(function CodeSweepRow({
   row,
+  levels,
   onSelect,
 }: {
   row: CodeSweep
+  levels: boolean
   onSelect: (code: StockCode) => void
 }) {
-  const { code, sweep, level } = row
+  const { code, sweep, level, alert } = row
   const side = SIDE[sweep.side]
   const big = Effect.runSync(isBigSweep(sweep))
+  const mark = alert && ALERT_MARK[alert]
   return (
     <li>
       <button
@@ -46,6 +62,7 @@ const CodeSweepRow = memo(function CodeSweepRow({
         data-side={sweep.side}
         data-level={level}
         data-big={big || undefined}
+        data-sweep-alert={alert}
         title={[
           code,
           ...(level === undefined ? [] : [`top ${level}%`]),
@@ -54,11 +71,27 @@ const CodeSweepRow = memo(function CodeSweepRow({
         onClick={() => onSelect(code)}
         className={cn(
           "hover:bg-elevated grid h-6 w-full items-center gap-1.5 px-2.5 text-left font-mono text-[12px] whitespace-nowrap",
-          COLUMNS,
+          levels ? LEVEL_COLUMNS : COLUMNS,
           big && "bg-warning/10"
         )}
       >
-        <span>
+        {/* The alert's mark sits in the row's left padding, so the time
+            keeps its place. */}
+        <span className="relative">
+          {mark && (
+            <>
+              <span
+                aria-hidden
+                className={cn(
+                  mark.text,
+                  "absolute -left-2 text-[8px] leading-6"
+                )}
+              >
+                {mark.glyph}
+              </span>
+              <span className="sr-only">{alert} sweep alert, </span>
+            </>
+          )}
           {Effect.runSync(tapeTime(DateTime.toEpochMillis(sweep.time)))}
         </span>
         <span className="truncate font-semibold">{code}</span>
@@ -75,6 +108,13 @@ const CodeSweepRow = memo(function CodeSweepRow({
             </>
           )}
         </span>
+        {levels && (
+          <span className="text-right text-[10px] text-muted-foreground">
+            {level !== undefined && (
+              <span aria-label={`Top ${level}%`}>{level}%</span>
+            )}
+          </span>
+        )}
       </button>
     </li>
   )
@@ -83,7 +123,8 @@ const CodeSweepRow = memo(function CodeSweepRow({
 /**
  * A pane listing sweeps of many codes, newest first (All codes, Watchlist
  * sweeps): `header` over the columns, then `rows`, or `empty` while there
- * are none. Clicking a row selects its code.
+ * are none. With `levels`, a column shows each row's standout level.
+ * Clicking a row selects its code.
  */
 export function CodeSweepList({
   label,
@@ -91,6 +132,7 @@ export function CodeSweepList({
   header,
   rows,
   empty,
+  levels = false,
   onSelect,
 }: {
   label: string
@@ -98,6 +140,7 @@ export function CodeSweepList({
   header: ReactNode
   rows: ReadonlyArray<CodeSweep>
   empty: ReactNode
+  levels?: boolean
   onSelect: (code: StockCode) => void
 }) {
   // `contain: size`, as the sweep log: the list scrolls inside its
@@ -113,14 +156,20 @@ export function CodeSweepList({
       {/* The columns scroll sideways below 22rem, which Market Ocean's flow
           column is narrower than at 2560 px: the fixed ones take 256 px,
           which leaves the lots and price about 96 px, enough for its
-          `(N ticks)` and the start of its path. */}
+          `(N ticks)` and the start of its path. The level column's 32 px
+          move the edge to 24rem. */}
       <div className="flex min-h-0 flex-1 overflow-x-auto">
-        <div className="flex min-w-[22rem] flex-1 flex-col">
+        <div
+          className={cn(
+            "flex flex-1 flex-col",
+            levels ? "min-w-[24rem]" : "min-w-[22rem]"
+          )}
+        >
           <div
             aria-hidden
             className={cn(
               "grid gap-1.5 border-b border-border px-2.5 py-1 text-[10px] tracking-[0.06em] text-muted-foreground uppercase",
-              COLUMNS
+              levels ? LEVEL_COLUMNS : COLUMNS
             )}
           >
             <span>Time</span>
@@ -129,6 +178,7 @@ export function CodeSweepList({
             <span>Lots @ price</span>
             <span className="text-right">Value</span>
             <span />
+            {levels && <span className="text-right">Top</span>}
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto">
             {rows.length === 0 ? (
@@ -141,6 +191,7 @@ export function CodeSweepList({
                   <CodeSweepRow
                     key={`${row.code} ${row.sweep.firstTrade}`}
                     row={row}
+                    levels={levels}
                     onSelect={onSelect}
                   />
                 ))}

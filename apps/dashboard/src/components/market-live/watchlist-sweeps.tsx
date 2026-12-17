@@ -7,6 +7,7 @@ import { plain } from "@/lib/format"
 
 import { bigRows, CodeSweepList } from "./code-sweep-list"
 import { runLoad } from "./recorded-day"
+import type { StandoutStore } from "./standout-store"
 import {
   makeWatchlistSweepsStore,
   type WatchlistSweepsStore,
@@ -34,6 +35,7 @@ function WatchlistSweeps({
       label="Watchlist sweeps"
       listLabel="Watchlist sweeps, newest first"
       rows={rows}
+      levels
       onSelect={onSelect}
       empty={
         watching === 0
@@ -63,20 +65,25 @@ function WatchlistSweeps({
  * The live page's Watchlist sweeps: one store over the watchlist's `codes`,
  * which the page's `apply` feeds each viewer message, each code's day so far
  * loaded from the per-code recorded Sweeps resource whenever the store
- * awaits it, and the tab over it. None on a recorded day (`day`) yet.
+ * awaits it, and the tab over it. Its rows take their levels from
+ * `standouts`, the page's standout store. None on a recorded day (`day`) yet.
  */
 export function useWatchlistSweeps({
   day,
   today,
   codes,
+  standouts,
   onSelect,
 }: {
   day: WibDate | undefined
   today: WibDate
   codes: ReadonlyArray<StockCode>
+  standouts: StandoutStore
   onSelect: (code: StockCode) => void
 }) {
-  const [store] = useState(() => Effect.runSync(makeWatchlistSweepsStore))
+  const [store] = useState(() =>
+    Effect.runSync(makeWatchlistSweepsStore(standouts))
+  )
   useEffect(() => store.watch(codes), [store, codes])
   const date = day ?? today
   useEffect(() => {

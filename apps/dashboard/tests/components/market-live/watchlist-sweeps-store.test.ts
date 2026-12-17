@@ -2,12 +2,14 @@ import {
   IHSG,
   StockCode,
   TradeNumber,
+  type StandoutLevel,
   type Sweep,
   type ViewerDown,
 } from "@workspace/relay"
 import { DateTime, Effect } from "effect"
 import { describe, expect, it } from "@effect/vitest"
 
+import { makeStandoutStore } from "@/components/market-live/standout-store"
 import { makeWatchlistSweepsStore } from "@/components/market-live/watchlist-sweeps-store"
 
 const UNTR = StockCode.make("UNTR")
@@ -27,6 +29,19 @@ const snapshot: ViewerDown = {
     gaps: [],
   },
 }
+
+// A Watchlist sweeps store over a live page's standout store, which the
+// page feeds each message too (`hear`).
+const makeStore = Effect.map(makeStandoutStore, (standouts) => {
+  const store = Effect.runSync(makeWatchlistSweepsStore(standouts))
+  return {
+    ...store,
+    hear: (message: ViewerDown) => {
+      standouts.apply(message)
+      store.apply(message)
+    },
+  }
+})
 
 // A sweep as the tests write it: its first trade's number, WIB time and lots.
 const sweep = (firstTrade: number, time: string, lots: number): Sweep => ({
@@ -67,9 +82,27 @@ const shown = (store: {
     .rows()
     .map((row) => `${row.code} ${row.sweep.firstTrade} ${row.sweep.lots}`)
 
+// The rows with their standout level: "CODE first-trade level".
+const levels = (store: {
+  rows: () => ReadonlyArray<{
+    code: StockCode
+    sweep: Sweep
+    level?: StandoutLevel | undefined
+  }>
+}) =>
+  store
+    .rows()
+    .map((row) => `${row.code} ${row.sweep.firstTrade} ${row.level ?? "none"}`)
+
+// The rows with their sweep alert's side: "CODE first-trade side".
+const alerts = (store: Effect.Success<typeof makeStore>) =>
+  store
+    .rows()
+    .map((row) => `${row.code} ${row.sweep.firstTrade} ${row.alert ?? "none"}`)
+
 // Answers every day load the store awaits with `days`' sweeps of its code.
 const answerAll = (
-  store: Effect.Success<typeof makeWatchlistSweepsStore>,
+  store: Effect.Success<ReturnType<typeof makeWatchlistSweepsStore>>,
   days: Partial<Record<string, ReadonlyArray<Sweep>>>
 ) => {
   for (const load of store.awaiting())
@@ -81,7 +114,7 @@ describe("Watchlist sweeps", () => {
     "a code's day load and its deltas join, each sweep once, newest first",
     () =>
       Effect.gen(function* () {
-        const store = yield* makeWatchlistSweepsStore
+        const store = yield* makeStore
         store.watch([UNTR, BBCA])
         store.apply(snapshot)
         answerAll(store, {
@@ -108,7 +141,7 @@ describe("Watchlist sweeps", () => {
     "a delta heard before the day load answers isn't lost or doubled by it",
     () =>
       Effect.gen(function* () {
-        const store = yield* makeWatchlistSweepsStore
+        const store = yield* makeStore
         store.watch([UNTR])
         store.apply(snapshot)
         store.apply(delta(UNTR, "09:01", [sweep(2, "09:01:10", 25)]))
@@ -122,7 +155,7 @@ describe("Watchlist sweeps", () => {
 
   it.effect("an auction match, which has no side, adds no row", () =>
     Effect.gen(function* () {
-      const store = yield* makeWatchlistSweepsStore
+      const store = yield* makeStore
       store.watch([UNTR])
       store.apply(snapshot)
       answerAll(store, {
@@ -137,7 +170,7 @@ describe("Watchlist sweeps", () => {
 
   it.effect("a delta's sweeps of a code not watched add no rows", () =>
     Effect.gen(function* () {
-      const store = yield* makeWatchlistSweepsStore
+      const store = yield* makeStore
       store.watch([UNTR])
       store.apply(snapshot)
       answerAll(store, {})
@@ -148,7 +181,7 @@ describe("Watchlist sweeps", () => {
 
   it.effect("it keeps the newest 500 rows", () =>
     Effect.gen(function* () {
-      const store = yield* makeWatchlistSweepsStore
+      const store = yield* makeStore
       store.watch([UNTR])
       store.apply(snapshot)
       answerAll(store, {
@@ -171,7 +204,7 @@ describe("Watchlist sweeps", () => {
     "a code added to the watchlist loads its day; a removed code's rows leave",
     () =>
       Effect.gen(function* () {
-        const store = yield* makeWatchlistSweepsStore
+        const store = yield* makeStore
         store.watch([UNTR])
         store.apply(snapshot)
         answerAll(store, { UNTR: [sweep(1, "09:00:05", 10)] })
@@ -194,7 +227,7 @@ describe("Watchlist sweeps", () => {
     "an answer to an older ask is dropped, so a reconnect's reload wins",
     () =>
       Effect.gen(function* () {
-        const store = yield* makeWatchlistSweepsStore
+        const store = yield* makeStore
         store.watch([UNTR])
         const [first] = store.awaiting()
         store.apply(snapshot)
@@ -207,7 +240,7 @@ describe("Watchlist sweeps", () => {
 
   it.effect("an index adds no rows and awaits no load", () =>
     Effect.gen(function* () {
-      const store = yield* makeWatchlistSweepsStore
+      const store = yield* makeStore
       store.watch([IHSG])
       store.apply(snapshot)
       expect(store.awaiting()).toStrictEqual([])
@@ -219,7 +252,7 @@ describe("Watchlist sweeps", () => {
     "a listener hears each change, and rows stay the same list until one",
     () =>
       Effect.gen(function* () {
-        const store = yield* makeWatchlistSweepsStore
+        const store = yield* makeStore
         let heard = 0
         store.subscribe(() => (heard += 1))
         store.watch([UNTR])
@@ -232,5 +265,106 @@ describe("Watchlist sweeps", () => {
         expect(heard).toBe(before + 1)
         expect(store.rows()).not.toBe(rows)
       })
+  )
+
+  it.effect(
+    "a live standout row shows its level; a non-standout row shows none",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* makeStore
+        store.watch([UNTR, BBCA])
+        store.hear(snapshot)
+        answerAll(store, {
+          UNTR: [sweep(1, "09:00:05", 10), sweep(2, "09:01:10", 20)],
+          BBCA: [sweep(3, "09:00:30", 30)],
+        })
+        store.hear({
+          ...delta(UNTR, "09:01", [sweep(2, "09:01:10", 20)]),
+          standoutSweeps: [
+            {
+              code: UNTR,
+              level: 5,
+              sweep: { ...sweep(2, "09:01:10", 20), side: "buy" },
+            },
+            // Another code's trade 1: UNTR's trade 1 isn't a standout.
+            {
+              code: BBCA,
+              level: 1,
+              sweep: { ...sweep(1, "09:00:05", 10), side: "buy" },
+            },
+          ],
+        })
+        expect(levels(store)).toStrictEqual([
+          "UNTR 2 5",
+          "BBCA 3 none",
+          "UNTR 1 none",
+        ])
+        // A reconnect keeps the level the page heard.
+        store.hear(snapshot)
+        expect(levels(store)).toStrictEqual([
+          "UNTR 2 5",
+          "BBCA 3 none",
+          "UNTR 1 none",
+        ])
+      })
+  )
+
+  it.effect(
+    "a sweep alert of a watchlist code marks its row; reconnecting keeps it",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* makeStore
+        store.watch([UNTR])
+        store.hear(snapshot)
+        answerAll(store, {
+          UNTR: [sweep(1, "09:00:05", 10), sweep(4, "09:01:10", 90)],
+        })
+        store.hear({
+          ...delta(UNTR, "09:01", [sweep(4, "09:01:10", 90)]),
+          sweepAlerts: [
+            {
+              code: UNTR,
+              side: "buy",
+              lots: 90,
+              tradeNumbers: [TradeNumber.make("4"), TradeNumber.make("5")],
+            },
+            // Another code's trade 1.
+            {
+              code: BBCA,
+              side: "sell",
+              lots: 10,
+              tradeNumbers: [TradeNumber.make("1")],
+            },
+          ],
+        })
+        expect(alerts(store)).toStrictEqual(["UNTR 4 buy", "UNTR 1 none"])
+        // A restarted object's snapshot holds no alerts, and its reload
+        // brings the sweep back: the mark stays.
+        store.hear(snapshot)
+        answerAll(store, {
+          UNTR: [sweep(1, "09:00:05", 10), sweep(4, "09:01:10", 90)],
+        })
+        expect(alerts(store)).toStrictEqual(["UNTR 4 buy", "UNTR 1 none"])
+      })
+  )
+
+  it.effect("a snapshot's sweep alerts mark rows too", () =>
+    Effect.gen(function* () {
+      const store = yield* makeStore
+      store.watch([UNTR])
+      store.hear({
+        ...snapshot,
+        sweepAlerts: [
+          {
+            code: UNTR,
+            side: "sell",
+            lots: 10,
+            tradeNumbers: [TradeNumber.make("1")],
+          },
+        ],
+      })
+      answerAll(store, { UNTR: [sweep(1, "09:00:05", 10)] })
+      expect(alerts(store)).toStrictEqual(["UNTR 1 sell"])
+    })
   )
 })

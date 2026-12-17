@@ -1,22 +1,32 @@
 import {
   INDEX_CODES,
   TradeNumberOrder,
+  wibDateAt,
+  type AlertSide,
   type RecordedSweeps,
   type SidedSweep,
   type StockCode,
+  type StandoutLevel,
   type Sweep,
+  type TradeNumber,
   type ViewerDown,
+  type WibDate,
 } from "@workspace/relay"
 import { DateTime, Effect } from "effect"
 
 import { sweepMinute } from "@/lib/sweeps"
 
+import type { StandoutStore } from "./standout-store"
+
 // One row of Watchlist sweeps: a whole sweep of a watchlist code, never an
 // auction match, which has no side. Its key is its code and first trade's
-// number, as a standout sweep's.
+// number, as a standout sweep's. On the live day, its standout level when it
+// is a standout sweep, and its side when it set off a sweep alert.
 export interface WatchlistSweep {
   readonly code: StockCode
   readonly sweep: SidedSweep
+  readonly level?: StandoutLevel | undefined
+  readonly alert?: AlertSide | undefined
 }
 
 // A day load the store waits for: `code`'s day so far from the per-code
@@ -43,6 +53,9 @@ export interface WatchlistSweepsStore {
 }
 
 const ROWS = 500
+
+// A trade of a code, as a sweep alert names its trades.
+const tradeKey = (code: StockCode, trade: TradeNumber) => `${code} ${trade}`
 
 const isSided = (sweep: Sweep): sweep is SidedSweep => sweep.side !== "none"
 
@@ -78,15 +91,40 @@ const byMinute = (sweeps: ReadonlyArray<Sweep>) => {
 // snapshot loads each code's day again, since the socket may have missed
 // deltas while it was down; an answer to an older ask is dropped. A
 // recorded day hears no snapshot: its one load per code is the day.
-export const makeWatchlistSweepsStore = Effect.sync(
-  (): WatchlistSweepsStore => {
+//
+// A live row joins its level from `standouts`, the page's standout store; a
+// recorded day's holds none. A sweep alert marks the row whose sweep holds
+// its trades, as it marked them on the tape.
+// Decision: sweep alerts live only in object memory; the page keeps its marks
+// (apps/dashboard/docs/adr/0087-sweep-alerts-live-only-in-the-object-s-memory.md)
+// So a snapshot keeps the marks: a restarted object's holds only the alerts
+// it decided since. A snapshot of another WIB day drops them.
+export const makeWatchlistSweepsStore = (
+  standouts: Pick<StandoutStore, "level" | "subscribe">
+) =>
+  Effect.sync((): WatchlistSweepsStore => {
     const codes = new Map<StockCode, Held>()
+    // Each alerted trade's side, by `tradeKey`.
+    const alerts = new Map<string, AlertSide>()
+    let day: WibDate | undefined
     let rows: ReadonlyArray<WatchlistSweep> | undefined
     let asks = 0
     const listeners = new Set<() => void>()
     const changed = () => {
       rows = undefined
       for (const listener of listeners) listener()
+    }
+    standouts.subscribe(changed)
+    const mark = (message: ViewerDown) => {
+      if (message._tag === "Snapshot") {
+        const today = Effect.runSync(wibDateAt(message.at))
+        if (day !== undefined && today !== day) alerts.clear()
+        day = today
+      }
+      for (const alert of message.sweepAlerts ?? [])
+        for (const trade of alert.tradeNumbers)
+          alerts.set(tradeKey(alert.code, trade), alert.side)
+      return (message.sweepAlerts?.length ?? 0) > 0
     }
     const ask = (held: Held) => {
       asks += 1
@@ -137,11 +175,18 @@ export const makeWatchlistSweepsStore = Effect.sync(
         for (const [code, held] of codes)
           for (const [, sweeps] of new Map([...held.answered, ...held.carried]))
             for (const sweep of sweeps)
-              if (isSided(sweep)) all.push({ code, sweep })
+              if (isSided(sweep))
+                all.push({
+                  code,
+                  sweep,
+                  level: standouts.level(code, sweep),
+                  alert: alerts.get(tradeKey(code, sweep.firstTrade)),
+                })
         rows = all.sort(newestFirst).slice(0, ROWS)
         return rows
       },
       apply: (message) => {
+        const marked = mark(message)
         if (message._tag === "Snapshot") {
           // Shown until the load replaces them.
           for (const held of codes.values()) {
@@ -149,10 +194,10 @@ export const makeWatchlistSweepsStore = Effect.sync(
             held.carried.clear()
             ask(held)
           }
-          if (codes.size > 0) changed()
+          if (codes.size > 0 || marked) changed()
           return
         }
-        let heard = false
+        let heard = marked
         for (const minute of message.sweeps ?? []) {
           const held = codes.get(minute.code)
           if (held === undefined) continue
@@ -166,5 +211,4 @@ export const makeWatchlistSweepsStore = Effect.sync(
         return () => void listeners.delete(listener)
       },
     }
-  }
-)
+  })

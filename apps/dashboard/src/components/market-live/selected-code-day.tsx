@@ -255,7 +255,13 @@ export function useSelectedCodeDay({
   })
   const watchlist = useWatchlist()
   const { store: watchlistSweepsStore, tab: watchlistSweeps } =
-    useWatchlistSweeps({ day, today, codes: watchlist.codes, onSelect: select })
+    useWatchlistSweeps({
+      day,
+      today,
+      codes: watchlist.codes,
+      standouts,
+      onSelect: select,
+    })
   const watched = useMemo(
     () =>
       alsoWatch.length === 0
