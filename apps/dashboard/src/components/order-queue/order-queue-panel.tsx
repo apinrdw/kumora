@@ -1,22 +1,27 @@
 import { IconRefresh, IconX } from "@tabler/icons-react"
 import { clientRuntime } from "@workspace/client"
-import type { OrderQueueAnswer, QueueOrder, StockCode } from "@workspace/relay"
+import type { OrderQueueAnswer, StockCode } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
-import { DateTime, Effect, Fiber, Option, Predicate } from "effect"
+import { Effect, Fiber, Option, Predicate } from "effect"
 import type { HttpClient } from "effect/http/HttpClient"
 import { useCallback, useEffect, useState, type ReactNode } from "react"
 
 import { KButton, KIconButton } from "@/components/k"
+import { SortButton } from "@/components/k/data-table"
 import { signInAgain } from "@/components/market-live/sign-in-again"
-import { plain, tapeTime } from "@/lib/format"
 
+import { QUEUE_COLUMNS, clock, figure } from "./order-queue-columns"
 import { OrderQueueFilterRow } from "./order-queue-filter-row"
 import {
+  QUEUE_SORT,
   filterRows,
   filtersFor,
+  nextSort,
   queueRows,
+  sortRows,
   type OrderQueueFilters,
   type QueueRow,
+  type QueueSort,
 } from "./order-queue-view"
 
 // The level a viewer clicked in the order book ladder.
@@ -90,88 +95,73 @@ function useOrderQueue(code: StockCode, price: number, load: OrderQueueLoad) {
   }
 }
 
-const SIDE = { buy: "Buy", sell: "Sell" } as const
-const SIDE_TONE = { buy: "text-up", sell: "text-down" } as const
+const ARIA_SORT = { asc: "ascending", desc: "descending" } as const
 
-const STATUS = {
-  open: "Open",
-  partial: "Partial match",
-  matched: "Matched",
-  withdrawn: "Withdrawn",
-  amended: "Amended",
-} as const satisfies Record<QueueOrder["status"], string>
-
-const STATUS_TONE = {
-  open: "text-foreground",
-  partial: "text-info",
-  matched: "text-muted-foreground",
-  withdrawn: "text-muted-foreground line-through",
-  amended: "text-warning",
-} as const satisfies Record<QueueOrder["status"], string>
-
-const figure = (n: number) => Effect.runSync(plain(n))
-const clock = (at: DateTime.Utc) =>
-  Effect.runSync(tapeTime(DateTime.toEpochMillis(at)))
-
-const COLUMNS = [
-  "Queue",
-  "Time",
-  "Action",
-  "Price",
-  "Status",
-  "Open",
-  "Lot",
-  "Queue lot",
-  "Board",
-  "Order ID",
-] as const
-
-function QueueTable({ rows }: { rows: ReadonlyArray<QueueRow> }) {
+function QueueTable({
+  rows,
+  sort,
+  onSort,
+}: {
+  rows: ReadonlyArray<QueueRow>
+  sort: QueueSort
+  onSort: (sort: QueueSort) => void
+}) {
+  const context = {
+    sort,
+    most: Math.max(0, ...rows.map(({ order }) => order.open)),
+  }
+  const columns = QUEUE_COLUMNS.filter(
+    (column) => column.shows?.(context) ?? true
+  )
   return (
     // The table scrolls sideways in its own frame, never the page.
     <div className="overflow-x-auto">
       <table className="w-full text-[12px] whitespace-nowrap tabular-nums">
         <thead className="text-[10px] tracking-[0.08em] text-muted-foreground uppercase">
           <tr className="h-6">
-            {COLUMNS.map((column) => (
-              <th
-                key={column}
-                scope="col"
-                className="px-2 text-right font-medium first:text-left"
-              >
-                {column}
-              </th>
-            ))}
+            {columns.map((column) => {
+              const dir = sort.key === column.key ? sort.dir : undefined
+              return (
+                <th
+                  key={column.key}
+                  scope="col"
+                  aria-sort={dir === undefined ? "none" : ARIA_SORT[dir]}
+                  className={cn(
+                    "px-2 font-medium",
+                    column.align === "left" ? "text-left" : "text-right",
+                    dir !== undefined && "text-foreground"
+                  )}
+                >
+                  <SortButton
+                    label={column.label}
+                    align={column.align}
+                    dir={dir}
+                    className="uppercase"
+                    onClick={() => onSort(nextSort(sort, column.key))}
+                  />
+                </th>
+              )
+            })}
           </tr>
         </thead>
         <tbody>
-          {rows.map(({ order, queueLot }) => (
+          {rows.map((row) => (
             <tr
-              key={order.orderNumber}
+              key={row.order.orderNumber}
               className="h-[22px] border-t border-border/40"
             >
-              <td className="px-2 text-left text-muted-foreground">
-                {figure(order.queue)}
-              </td>
-              <td className="px-2 text-right">{clock(order.time)}</td>
-              <td className={cn("px-2 text-right", SIDE_TONE[order.side])}>
-                {SIDE[order.side]}
-              </td>
-              <td className="px-2 text-right">{figure(order.price)}</td>
-              <td className={cn("px-2 text-right", STATUS_TONE[order.status])}>
-                {STATUS[order.status]}
-              </td>
-              <td className="px-2 text-right font-semibold">
-                {figure(order.open)}
-              </td>
-              <td className="px-2 text-right">{figure(order.lot)}</td>
-              <td className="px-2 text-right text-muted-foreground">
-                {figure(queueLot)}
-              </td>
-              <td className="px-2 text-right">{order.board}</td>
-              <td className="px-2 text-right text-muted-foreground">
-                {order.orderId}
-              </td>
+              {columns.map((column) => (
+                <td
+                  key={column.key}
+                  className={cn(
+                    "px-2",
+                    column.align === "left" ? "text-left" : "text-right",
+                    column.cellClassName
+                  )}
+                >
+                  {column.cell(row, context)}
+                </td>
+              ))}
             </tr>
           ))}
         </tbody>
@@ -192,11 +182,15 @@ function QueueBody({
   shown,
   price,
   filters,
+  sort,
+  onSort,
   retry,
 }: {
   shown: Shown
   price: number
   filters: OrderQueueFilters
+  sort: QueueSort
+  onSort: (sort: QueueSort) => void
   retry: () => void
 }) {
   switch (shown._tag) {
@@ -231,7 +225,9 @@ function QueueBody({
       const rows = filterRows(queueRows(answer.orders), filters)
       if (rows.length === 0)
         return <Note>No orders match the filters at {figure(price)}.</Note>
-      return <QueueTable rows={rows} />
+      return (
+        <QueueTable rows={sortRows(rows, sort)} sort={sort} onSort={onSort} />
+      )
     }
   }
 }
@@ -243,6 +239,7 @@ function useQueueView(level: OrderQueueLevel) {
     level,
     price: level.price,
     filters: filtersFor(level.side),
+    sort: QUEUE_SORT,
   })
   type View = ReturnType<typeof fresh>
   const [view, setView] = useState(fresh)
@@ -261,6 +258,7 @@ function useQueueView(level: OrderQueueLevel) {
     setPrice: (price: number) => change(() => ({ price })),
     setFilters: (filters: Partial<OrderQueueFilters>) =>
       change((each) => ({ filters: { ...each.filters, ...filters } })),
+    setSort: (sort: QueueSort) => change(() => ({ sort })),
   }
 }
 
@@ -336,6 +334,8 @@ export function OrderQueuePanel({
         shown={shown}
         price={view.price}
         filters={view.filters}
+        sort={view.sort}
+        onSort={view.setSort}
         retry={refresh}
       />
     </section>

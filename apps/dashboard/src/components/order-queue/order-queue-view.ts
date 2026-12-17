@@ -83,3 +83,64 @@ export const filterRows = (
     )
   })
 }
+
+// What the table sorts by, as its column keys. Ties keep queue order.
+export type SortKey =
+  | "queue"
+  | "time"
+  | "side"
+  | "price"
+  | "status"
+  | "open"
+  | "lot"
+  | "queueLot"
+  | "board"
+  | "orderId"
+
+export interface QueueSort {
+  readonly key: SortKey
+  readonly dir: "asc" | "desc"
+}
+
+// What the Order queue opens on: first in line on top.
+export const QUEUE_SORT: QueueSort = { key: "queue", dir: "asc" }
+
+// A sort by queue or by time keeps the queue's order, so Queue and Queue lot
+// show only under those, as Stockbit's do.
+export const showsQueue = (sort: QueueSort) =>
+  sort.key === "queue" || sort.key === "time" || sort.key === "queueLot"
+
+const byNumber =
+  (value: (row: QueueRow) => number) => (a: QueueRow, b: QueueRow) =>
+    value(a) - value(b)
+const byText =
+  (value: (row: QueueRow) => string) => (a: QueueRow, b: QueueRow) =>
+    value(a).localeCompare(value(b), "en", { numeric: true })
+
+const COMPARE: Record<SortKey, (a: QueueRow, b: QueueRow) => number> = {
+  queue: byNumber((row) => row.order.queue),
+  time: byNumber((row) => DateTime.toEpochMillis(row.order.time)),
+  side: byText((row) => row.order.side),
+  price: byNumber((row) => row.order.price),
+  status: byText((row) => row.order.status),
+  open: byNumber((row) => row.order.open),
+  lot: byNumber((row) => row.order.lot),
+  queueLot: byNumber((row) => row.queueLot),
+  board: byText((row) => row.order.board),
+  orderId: byText((row) => row.order.orderId),
+}
+
+// The rows in `sort`'s order, either way; ties stay in queue order.
+export const sortRows = (rows: ReadonlyArray<QueueRow>, sort: QueueSort) => {
+  const compare = COMPARE[sort.key]
+  const way = sort.dir === "asc" ? 1 : -1
+  return [...rows].sort(
+    (a, b) => way * compare(a, b) || a.order.queue - b.order.queue
+  )
+}
+
+// A click on a column's header: it sorts up, or flips when it already sorts.
+export const nextSort = (sort: QueueSort, key: SortKey): QueueSort => ({
+  key,
+  dir: sort.key === key && sort.dir === "asc" ? "desc" : "asc",
+})

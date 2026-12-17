@@ -389,6 +389,173 @@ test("an empty result says no orders match at that price", async () => {
   expect(host.textContent).toContain("No orders match the filters at 7,800.")
 })
 
+// Sorts by the column headed `name`.
+const sortBy = (host: HTMLElement, name: string) =>
+  act(() =>
+    [...host.querySelectorAll<HTMLButtonElement>("thead th button")]
+      .find((each) => each.textContent === name)!
+      .click()
+  )
+
+const sortedAs = (host: HTMLElement, name: string) =>
+  [...host.querySelectorAll("thead th")]
+    .find((each) => each.textContent === name)
+    ?.getAttribute("aria-sort")
+
+// LEVEL with an amended order at its new price, every filter opened.
+const everyOrder = async () => {
+  const { load, settle } = loader()
+  const { host } = render(load)
+  await settle(
+    Option.some(
+      fetched(
+        LEVEL.map((each) =>
+          each.status === "amended" ? { ...each, price: 7_825 } : each
+        )
+      )
+    )
+  )
+  for (const label of ["Side", "Status", "Board"]) await pick(label, "All")
+  return host
+}
+
+test("opens sorted by queue, first in line on top", async () => {
+  const host = await everyOrder()
+  expect(sortedAs(host, "Queue")).toBe("ascending")
+  expect(column(host, "Queue")).toEqual([
+    "1",
+    "2",
+    "3",
+    "4",
+    "5",
+    "6",
+    "7",
+    "8",
+  ])
+})
+
+// Each column's order IDs sorted up, then down; ties keep queue order.
+test.each<[string, Array<string>, Array<string>]>([
+  [
+    "Queue",
+    ["1", "2", "3", "4", "5", "6", "7", "8"],
+    ["8", "7", "6", "5", "4", "3", "2", "1"],
+  ],
+  [
+    "Time",
+    ["1", "2", "3", "4", "5", "6", "7", "8"],
+    ["8", "7", "6", "5", "4", "3", "2", "1"],
+  ],
+  [
+    "Action",
+    ["2", "3", "4", "5", "6", "7", "8", "1"],
+    ["1", "2", "3", "4", "5", "6", "7", "8"],
+  ],
+  [
+    "Price",
+    ["1", "2", "3", "4", "5", "6", "8", "7"],
+    ["7", "1", "2", "3", "4", "5", "6", "8"],
+  ],
+  [
+    "Status",
+    ["7", "4", "1", "3", "5", "8", "2", "6"],
+    ["6", "2", "1", "3", "5", "8", "4", "7"],
+  ],
+  [
+    "Open",
+    ["4", "6", "7", "8", "2", "1", "3", "5"],
+    ["5", "3", "1", "2", "8", "4", "6", "7"],
+  ],
+  [
+    "Lot",
+    ["8", "7", "4", "6", "1", "2", "3", "5"],
+    ["5", "3", "2", "1", "6", "4", "7", "8"],
+  ],
+  [
+    "Queue lot",
+    ["1", "2", "3", "4", "5", "6", "7", "8"],
+    ["6", "7", "8", "4", "5", "3", "2", "1"],
+  ],
+  [
+    "Board",
+    ["3", "1", "2", "4", "5", "6", "7", "8"],
+    ["1", "2", "4", "5", "6", "7", "8", "3"],
+  ],
+  [
+    "Order ID",
+    ["1", "2", "3", "4", "5", "6", "7", "8"],
+    ["8", "7", "6", "5", "4", "3", "2", "1"],
+  ],
+])("%s sorts both ways", async (name, up, down) => {
+  const host = await everyOrder()
+  const ids = (queues: Array<string>) => queues.map((each) => `10${each}`)
+  // Queue starts sorted up, so its first click turns it down.
+  if (name === "Queue") sortBy(host, "Time")
+  sortBy(host, name)
+  expect(sortedAs(host, name)).toBe("ascending")
+  expect(column(host, "Order ID")).toEqual(ids(up))
+  sortBy(host, name)
+  expect(sortedAs(host, name)).toBe("descending")
+  expect(column(host, "Order ID")).toEqual(ids(down))
+})
+
+test("Queue and Queue lot show only under a queue or time sort", async () => {
+  const host = await everyOrder()
+  sortBy(host, "Lot")
+  expect(headers(host)).toEqual([
+    "Time",
+    "Action",
+    "Price",
+    "Status",
+    "Open",
+    "Lot",
+    "Board",
+    "Order ID",
+  ])
+  sortBy(host, "Time")
+  expect(headers(host)).toContain("Queue")
+  expect(headers(host)).toContain("Queue lot")
+})
+
+test("Queue lot counts every resting order ahead, whatever the filters show", async () => {
+  const { load, settle } = loader()
+  const { host } = render(load)
+  await settle(Option.some(fetched(LEVEL)))
+  // Ahead of 5: 1 (a sell, 50), 2 (partly matched, 40), 3 (Negotiated, 300).
+  await pick("Status", "Partial match")
+  expect(column(host, "Queue lot")).toEqual(["50"])
+  await pick("Status", "Open")
+  expect(column(host, "Queue lot")).toEqual(["50", "390", "1,590"])
+  sortBy(host, "Time")
+  sortBy(host, "Time")
+  expect(column(host, "Queue lot")).toEqual(["1,590", "390", "50"])
+})
+
+test("editing Price fetches that level and shows it", async () => {
+  const { asked, load, settle } = loader()
+  const { host } = render(load)
+  await settle(Option.some(fetched(LEVEL)))
+  type("Price", "7,825")
+  act(() => {
+    const input = [...host.querySelectorAll("input")].find(
+      (each) => each.labels?.[0]?.textContent === "Price"
+    )!
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true })
+    )
+  })
+  expect(asked.at(-1)).toEqual({ code: SINI, price: 7_825 })
+  expect(host.textContent).toContain("Bid 7,825")
+  expect(host.textContent).toContain("Fetching from Stockbit")
+  await settle(
+    Option.some(
+      fetched([{ ...order(1, "open", 70, 70), price: 7_825, orderId: "901" }])
+    )
+  )
+  expect(column(host, "Order ID")).toEqual(["901"])
+  expect(column(host, "Price")).toEqual(["7,825"])
+})
+
 test("Close closes it", () => {
   let closed = 0
   const { load } = loader()
