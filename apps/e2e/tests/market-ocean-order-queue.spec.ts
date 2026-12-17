@@ -1,7 +1,8 @@
-// The Order queue (spec apinrdw/kumora#988, ticket #989): clicking a level in
-// the live order book's ladder asks the relay for its Order queue down the
-// ingest socket, and the page the relay sends up fills the panel below the
-// book. Refresh asks again; another level switches it.
+// The Order queue (spec apinrdw/kumora#988, tickets #989 and #992): clicking
+// a level in the live order book's ladder asks the relay for its Order queue
+// down the ingest socket, and the page the relay sends up fills a modal
+// dialog over Market Ocean, whose book column is too narrow for its ten
+// columns. Refresh asks again; Escape or Close returns to the clicked cell.
 import { MEMBER, DASHBOARD } from "../support/accounts"
 import { freshCode, openIngest } from "../support/ingest"
 import { stockbitOrderBookFrame } from "../support/stockbit"
@@ -24,7 +25,7 @@ const stockbitPage = (
           full: `2026121700000${queue}`,
           formatted: `${100 + queue}`,
         },
-        time: `2026-12-17T09:0${queue}:00Z`,
+        time: `2026-12-17T09:${String(queue).padStart(2, "0")}:00Z`,
         action_type: "ACTION_TYPE_BUY",
         price,
         status,
@@ -42,9 +43,21 @@ const stockbitPage = (
     },
   })
 
-test("a ladder level opens its Order queue below the book, fetched through the relay", async ({
+// Whether focus is inside `locator`.
+const holdsFocus = (locator: Locator) =>
+  locator.evaluate((element) => element.contains(document.activeElement))
+
+// Whether `table` is wider than the frame it scrolls in.
+const scrollsSideways = (table: Locator) =>
+  table.evaluate(
+    (element) =>
+      element.parentElement!.scrollWidth > element.parentElement!.clientWidth
+  )
+
+test("a ladder level opens its Order queue in a dialog, fetched through the relay", async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 })
   // A code of its own: today's trading-day object keeps every code's last
   // book, from earlier runs too.
   const code = freshCode("OQ")
@@ -86,11 +99,13 @@ test("a ladder level opens its Order queue below the book, fetched through the r
 
   await page.goto(`${DASHBOARD}/market-ocean?code=${code}`)
   const book = page.getByRole("region", { name: "Order book" })
-  await book.getByRole("button", { name: "Order queue at bid 1,000" }).click()
+  const bid1000 = book.getByRole("button", { name: "Order queue at bid 1,000" })
+  await bid1000.click()
 
-  // The day asks the relay for the level's first page.
-  const queue = page.getByRole("region", { name: "Order queue" })
-  await expect(queue.getByText("Fetching from Stockbit…")).toBeVisible()
+  // The day asks the relay for the level's first page, shown in a dialog.
+  const dialog = page.getByRole("dialog", { name: "Order queue" })
+  const table = dialog.getByRole("table")
+  await expect(dialog.getByText("Fetching from Stockbit…")).toBeVisible()
   await expect.poll(() => relay.orderQueueRequests().length).toBeGreaterThan(0)
   await serve(
     0,
@@ -99,9 +114,9 @@ test("a ladder level opens its Order queue below the book, fetched through the r
       [1, 40, 57, "ORDER_STATUS_PARTIAL_MATCH"],
       [2, 1200, 1200, "ORDER_STATUS_OPEN"],
     ]),
-    queue.getByRole("table")
+    table
   )
-  await expect(queue.getByRole("columnheader")).toHaveText([
+  await expect(dialog.getByRole("columnheader")).toHaveText([
     "Queue",
     "Time",
     "Action",
@@ -113,7 +128,7 @@ test("a ladder level opens its Order queue below the book, fetched through the r
     "Board",
     "Order ID",
   ])
-  await expect(queue.getByRole("row").nth(1).getByRole("cell")).toHaveText([
+  await expect(dialog.getByRole("row").nth(1).getByRole("cell")).toHaveText([
     "1",
     "09:01:00",
     "Buy",
@@ -126,22 +141,28 @@ test("a ladder level opens its Order queue below the book, fetched through the r
     "101",
   ])
   await expect(
-    queue.getByRole("row").nth(2).getByRole("cell").nth(7)
+    dialog.getByRole("row").nth(2).getByRole("cell").nth(7)
   ).toHaveText("40")
   await expect(
-    queue.getByText(/^Stockbit · fetched \d\d:\d\d:\d\d$/)
+    dialog.getByText(/^Stockbit · fetched \d\d:\d\d:\d\d$/)
   ).toBeVisible()
-  await expect(
-    book.getByRole("button", { name: "Order queue at bid 1,000" })
-  ).toHaveAttribute("aria-pressed", "true")
-  // The queue sits below the book.
+  await expect(bid1000).toHaveAttribute("aria-pressed", "true")
+  // Far wider than the book column it opened from: all ten columns fit.
   const bookBox = (await book.boundingBox())!
-  const queueBox = (await queue.boundingBox())!
-  expect(queueBox.y).toBeGreaterThanOrEqual(bookBox.y + bookBox.height)
+  const dialogBox = (await dialog.boundingBox())!
+  expect(dialogBox.width).toBeGreaterThan(bookBox.width * 2)
+  expect(await scrollsSideways(table)).toBe(false)
+
+  // Tab and Shift+Tab stay in the dialog.
+  for (const key of ["Tab", "Shift+Tab"])
+    for (let step = 0; step < 6; step++) {
+      await page.keyboard.press(key)
+      expect(await holdsFocus(dialog)).toBe(true)
+    }
 
   // Refresh asks the relay again.
   const fetchedBefore = relay.orderQueueRequests().length
-  await queue.getByRole("button", { name: "Refresh" }).click()
+  await dialog.getByRole("button", { name: "Refresh" }).click()
   await expect
     .poll(() => relay.orderQueueRequests().length)
     .toBeGreaterThan(fetchedBefore)
@@ -149,22 +170,28 @@ test("a ladder level opens its Order queue below the book, fetched through the r
     fetchedBefore,
     1000,
     stockbitPage(code, 1000, [[2, 1200, 1200, "ORDER_STATUS_OPEN"]]),
-    queue.getByRole("row").nth(1).getByRole("cell", { name: "1,200" }).first()
+    dialog.getByRole("row").nth(1).getByRole("cell", { name: "1,200" }).first()
   )
-  await expect(queue.getByRole("row")).toHaveCount(2)
+  await expect(dialog.getByRole("row")).toHaveCount(2)
 
-  // Another level switches it, and is highlighted.
+  // Escape closes it, and focus is back on the clicked price.
+  await page.keyboard.press("Escape")
+  await expect(dialog).toBeHidden()
+  await expect(bid1000).toBeFocused()
+  await expect(bid1000).toHaveAttribute("aria-pressed", "false")
+
+  // Another level's lots, opened from the keyboard.
+  const lots995 = book.getByRole("button", {
+    name: "Order queue, lots at bid 995",
+  })
   const switchedBefore = relay.orderQueueRequests().length
-  await book
-    .getByRole("button", { name: "Order queue, lots at bid 995" })
-    .click()
-  await expect(queue.getByText("Bid 995")).toBeVisible()
+  await lots995.focus()
+  await page.keyboard.press("Enter")
+  await expect(dialog.getByText("Bid 995")).toBeVisible()
+  expect(await holdsFocus(dialog)).toBe(true)
   await expect(
     book.getByRole("button", { name: "Order queue at bid 995" })
   ).toHaveAttribute("aria-pressed", "true")
-  await expect(
-    book.getByRole("button", { name: "Order queue at bid 1,000" })
-  ).toHaveAttribute("aria-pressed", "false")
   await expect
     .poll(() => relay.orderQueueRequests().length)
     .toBeGreaterThan(switchedBefore)
@@ -172,10 +199,55 @@ test("a ladder level opens its Order queue below the book, fetched through the r
     switchedBefore,
     995,
     stockbitPage(code, 995, []),
-    queue.getByText("No orders at 995.")
+    dialog.getByText("No orders at 995.")
   )
 
-  await queue.getByRole("button", { name: "Close Order queue" }).click()
-  await expect(queue).toBeHidden()
+  // Its Close button closes it, and focus is back on the lots.
+  await dialog.getByRole("button", { name: "Close Order queue" }).click()
+  await expect(dialog).toBeHidden()
+  await expect(lots995).toBeFocused()
+
+  // On a phone the table scrolls sideways inside the dialog, never the page,
+  // and a long queue scrolls down inside it to its last order.
+  await page.setViewportSize({ width: 390, height: 844 })
+  const phoneBefore = relay.orderQueueRequests().length
+  await bid1000.click()
+  await expect
+    .poll(() => relay.orderQueueRequests().length)
+    .toBeGreaterThan(phoneBefore)
+  await serve(
+    phoneBefore,
+    1000,
+    stockbitPage(
+      code,
+      1000,
+      Array.from(
+        { length: 40 },
+        (_, index) => [index + 1, 10, 10, "ORDER_STATUS_OPEN"] as const
+      )
+    ),
+    table
+  )
+  const last = dialog.getByRole("row").last()
+  // Taller than the dialog, which scrolls down to its last order.
+  expect(
+    await dialog.evaluate(
+      (element) => element.scrollHeight > element.clientHeight
+    )
+  ).toBe(true)
+  await expect(last.getByRole("cell").first()).toHaveText("40")
+  await last.scrollIntoViewIfNeeded()
+  await expect(last).toBeInViewport()
+  const phoneBox = (await dialog.boundingBox())!
+  expect(phoneBox.x).toBeGreaterThanOrEqual(0)
+  expect(phoneBox.x + phoneBox.width).toBeLessThanOrEqual(390)
+  expect(phoneBox.y + phoneBox.height).toBeLessThanOrEqual(844)
+  expect(await scrollsSideways(table)).toBe(true)
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth)
+  ).toBeLessThanOrEqual(390)
+  await page.keyboard.press("Escape")
+  await expect(dialog).toBeHidden()
+  await expect(bid1000).toBeFocused()
   relay.close()
 })

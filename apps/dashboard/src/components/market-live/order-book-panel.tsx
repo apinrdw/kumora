@@ -139,7 +139,8 @@ function Totals({ book }: { book: OrderBook }) {
 // Where a level's Order queue opens from: its price and lot cells become
 // buttons, the open level's pressed.
 interface LevelOpening {
-  readonly onLevel: (level: OrderQueueLevel) => void
+  // `from`: the cell clicked, where focus returns when the queue closes.
+  readonly onLevel: (level: OrderQueueLevel, from: HTMLElement) => void
   readonly picked: OrderQueueLevel | undefined
 }
 
@@ -171,7 +172,9 @@ function LevelFigure({
           : `Order queue at ${side} ${price}`
       }
       aria-pressed={pressed}
-      onClick={() => opening.onLevel({ side, price: level.price })}
+      onClick={(event) =>
+        opening.onLevel({ side, price: level.price }, event.currentTarget)
+      }
       className={cn(
         "cursor-pointer rounded-xs px-0.5 hover:underline aria-pressed:bg-primary/15 aria-pressed:ring-1 aria-pressed:ring-primary",
         kFocus
@@ -359,7 +362,7 @@ export function OrderBookPanel({
   recorded?: boolean
   notRecorded?: boolean
   marks?: ReadonlyArray<BookEvent> | undefined
-  onLevel?: (level: OrderQueueLevel) => void
+  onLevel?: (level: OrderQueueLevel, from: HTMLElement) => void
   picked?: OrderQueueLevel | undefined
 }) {
   const book = useSyncExternalStore(
