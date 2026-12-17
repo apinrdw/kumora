@@ -1,14 +1,13 @@
 import {
   INDEX_CODES,
+  standoutKey,
   TradeNumberOrder,
   wibDateAt,
   type AlertSide,
   type RecordedSweeps,
   type SidedSweep,
   type StockCode,
-  type StandoutLevel,
   type Sweep,
-  type TradeNumber,
   type ViewerDown,
   type WibDate,
 } from "@workspace/relay"
@@ -16,18 +15,8 @@ import { DateTime, Effect } from "effect"
 
 import { isBigSweep, sweepMinute } from "@/lib/sweeps"
 
+import type { CodeSweep } from "./code-sweep-list"
 import type { StandoutStore } from "./standout-store"
-
-// One row of Watchlist sweeps: a whole sweep of a watchlist code, never an
-// auction match, which has no side. Its key is its code and first trade's
-// number, as a standout sweep's. On the live day, its standout level when it
-// is a standout sweep, and its side when it set off a sweep alert.
-export interface WatchlistSweep {
-  readonly code: StockCode
-  readonly sweep: SidedSweep
-  readonly level?: StandoutLevel | undefined
-  readonly alert?: AlertSide | undefined
-}
 
 // A day load the store waits for: `code`'s day so far from the per-code
 // recorded Sweeps resource, answered with `ask` handed back.
@@ -49,10 +38,7 @@ export interface WatchlistSweepsStore {
   // cursor; live, the end of time), newest first, the newest ROWS of them,
   // or with `bigOnly` its Big trades alone: the same list until they or `at`
   // change.
-  readonly rows: (
-    bigOnly: boolean,
-    at?: number
-  ) => ReadonlyArray<WatchlistSweep>
+  readonly rows: (bigOnly: boolean, at?: number) => ReadonlyArray<CodeSweep>
   // `firstOnSocket`: the snapshot is the first on its socket, after an open
   // or a reconnect, not one answering a later Select.
   readonly apply: (message: ViewerDown, firstOnSocket: boolean) => void
@@ -60,9 +46,6 @@ export interface WatchlistSweepsStore {
 }
 
 const ROWS = 500
-
-// A trade of a code, as a sweep alert names its trades.
-const tradeKey = (code: StockCode, trade: TradeNumber) => `${code} ${trade}`
 
 const isSided = (sweep: Sweep): sweep is SidedSweep => sweep.side !== "none"
 
@@ -78,7 +61,7 @@ interface Held {
   selected: boolean
 }
 
-const newestFirst = (a: WatchlistSweep, b: WatchlistSweep) =>
+const newestFirst = (a: CodeSweep, b: CodeSweep) =>
   DateTime.toEpochMillis(b.sweep.time) - DateTime.toEpochMillis(a.sweep.time) ||
   TradeNumberOrder(b.sweep.firstTrade, a.sweep.firstTrade)
 
@@ -98,9 +81,9 @@ const byMinute = (sweeps: ReadonlyArray<Sweep>) => {
 const allRows = (
   codes: ReadonlyMap<StockCode, Held>,
   bigOnly: boolean,
-  row: (code: StockCode, sweep: SidedSweep) => WatchlistSweep
+  row: (code: StockCode, sweep: SidedSweep) => CodeSweep
 ) => {
-  const rows: Array<WatchlistSweep> = []
+  const rows: Array<CodeSweep> = []
   for (const [code, held] of codes)
     for (const sweeps of new Map([...held.answered, ...held.carried]).values())
       for (const sweep of sweeps)
@@ -110,7 +93,7 @@ const allRows = (
 }
 
 // The newest ROWS of `all` (newest first) up to `at`.
-const rowsUpTo = (all: ReadonlyArray<WatchlistSweep>, at: number) => {
+const rowsUpTo = (all: ReadonlyArray<CodeSweep>, at: number) => {
   const from = all.findIndex(
     (row) => DateTime.toEpochMillis(row.sweep.time) <= at
   )
@@ -142,14 +125,15 @@ export const makeWatchlistSweepsStore = (
 ) =>
   Effect.sync((): WatchlistSweepsStore => {
     const codes = new Map<StockCode, Held>()
-    // Each alerted trade's side, by `tradeKey`.
+    // Each alerted trade's side, by `standoutKey` of a sweep it would be the
+    // first trade of.
     const alerts = new Map<string, AlertSide>()
     let day: WibDate | undefined
     // By Big only: every row, newest first, and the last cut of them.
-    const sorted = new Map<boolean, ReadonlyArray<WatchlistSweep>>()
+    const sorted = new Map<boolean, ReadonlyArray<CodeSweep>>()
     const cuts = new Map<
       boolean,
-      { readonly at: number; readonly rows: ReadonlyArray<WatchlistSweep> }
+      { readonly at: number; readonly rows: ReadonlyArray<CodeSweep> }
     >()
     let asks = 0
     const listeners = new Set<() => void>()
@@ -177,7 +161,12 @@ export const makeWatchlistSweepsStore = (
       }
       for (const alert of message.sweepAlerts ?? [])
         for (const trade of alert.tradeNumbers)
-          alerts.set(tradeKey(alert.code, trade), alert.side)
+          alerts.set(
+            Effect.runSync(
+              standoutKey({ code: alert.code, sweep: { firstTrade: trade } })
+            ),
+            alert.side
+          )
       return (message.sweepAlerts?.length ?? 0) > 0
     }
     const ask = (held: Held) => {
@@ -234,7 +223,7 @@ export const makeWatchlistSweepsStore = (
               code,
               sweep,
               level: standouts.level(code, sweep),
-              alert: alerts.get(tradeKey(code, sweep.firstTrade)),
+              alert: alerts.get(Effect.runSync(standoutKey({ code, sweep }))),
             }))
             sorted.set(bigOnly, all)
           }

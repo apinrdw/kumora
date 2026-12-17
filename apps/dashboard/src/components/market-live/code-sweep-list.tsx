@@ -1,5 +1,10 @@
 import type { StockCode } from "@workspace/client"
-import type { AlertSide, SidedSweep, StandoutLevel } from "@workspace/relay"
+import {
+  standoutKey,
+  type AlertSide,
+  type SidedSweep,
+  type StandoutLevel,
+} from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
 import { DateTime, Effect } from "effect"
 import { memo, type ReactNode } from "react"
@@ -9,8 +14,9 @@ import { isBigSweep } from "@/lib/sweeps"
 
 import { LotsAtPrice } from "./lots-at-price"
 
-// A sweep of any code, as All codes and Watchlist sweeps list it: with its
-// standout level when it has one, and its side when it set off a sweep alert.
+// A sweep of any code, as All codes and Watchlist sweeps list it, never an
+// auction match, which has no side: with its standout level when it has one,
+// and its side when it set off a sweep alert. Its key is `standoutKey`.
 export interface CodeSweep {
   readonly code: StockCode
   readonly sweep: SidedSweep
@@ -201,7 +207,7 @@ export function CodeSweepList({
               <ol aria-label={listLabel}>
                 {rows.map((row) => (
                   <CodeSweepRow
-                    key={`${row.code} ${row.sweep.firstTrade}`}
+                    key={Effect.runSync(standoutKey(row))}
                     row={row}
                     levels={levels}
                     onSelect={onSelect}

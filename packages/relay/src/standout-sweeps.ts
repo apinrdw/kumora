@@ -11,12 +11,15 @@ import { STANDOUT_LEVELS, TradeNumberOrder } from "./envelope.ts"
 export const STANDOUTS_PER_LEVEL = 500
 
 // A standout sweep's name for the day: its code and first trade's number.
-// Any sweep of a code has one, so a list of them can find its level.
+// Any sweep of a code has one, so a list of them can find its level, and a
+// sweep alert's trade names the sweep it is the first trade of.
 export const standoutKey = ({
   code,
   sweep,
-}: Pick<StandoutSweep, "code" | "sweep">) =>
-  Effect.succeed(`${code} ${sweep.firstTrade}`)
+}: {
+  readonly code: StandoutSweep["code"]
+  readonly sweep: Pick<StandoutSweep["sweep"], "firstTrade">
+}) => Effect.succeed(`${code} ${sweep.firstTrade}`)
 
 const NewestFirst = Order.flip(
   Order.combine(
