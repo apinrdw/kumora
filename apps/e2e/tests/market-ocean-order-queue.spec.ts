@@ -251,19 +251,21 @@ test("a ladder level opens its Order queue in a dialog, fetched through the rela
   await expect(lots995).toBeFocused()
 
   // On a phone the table scrolls sideways inside the dialog, never the page,
-  // and a long queue scrolls down inside it to its last order.
+  // and a long queue scrolls down inside it to its last order. At bid 995,
+  // so bid 1,000 keeps two snapshots for the replay below.
   await page.setViewportSize({ width: 390, height: 844 })
   const phoneBefore = relay.orderQueueRequests().length
-  await bid1000.click()
+  const bid995 = book.getByRole("button", { name: "Order queue at bid 995" })
+  await bid995.click()
   await expect
     .poll(() => relay.orderQueueRequests().length)
     .toBeGreaterThan(phoneBefore)
   await serve(
     phoneBefore,
-    1000,
+    995,
     stockbitPage(
       code,
-      1000,
+      995,
       Array.from(
         { length: 40 },
         (_, index) => [index + 1, 10, 10, "ORDER_STATUS_OPEN"] as const
@@ -291,8 +293,9 @@ test("a ladder level opens its Order queue in a dialog, fetched through the rela
   ).toBeLessThanOrEqual(390)
   await page.keyboard.press("Escape")
   await expect(dialog).toBeHidden()
-  await expect(bid1000).toBeFocused()
+  await expect(bid995).toBeFocused()
   relay.close()
+  await page.setViewportSize({ width: 1920, height: 1080 })
 
   // Today replayed at its close: the level's latest snapshot, the Refresh's,
   // with its fetch time and age and no Refresh, never asking the relay.
