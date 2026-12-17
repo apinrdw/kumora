@@ -211,3 +211,54 @@ test("a recorded day's Watchlist sweeps lists the watched codes' sweeps of that 
   await expect(rows.first()).toHaveAttribute("data-code", added)
   await expect(list.locator(`button[data-code="${other}"]`)).toHaveCount(0)
 })
+
+// Ticket apinrdw/kumora#1001: Big only keeps the Big trades (Rp1 B or more)
+// alone, off until turned on, and this browser keeps it across a reload.
+test("Watchlist sweeps' Big only switch lists the Big trades alone and survives a reload", async ({
+  page,
+}) => {
+  const relay = await openIngest()
+  const base = freshTradeNumbers()
+  const watched = freshCode("WB")
+  const now = marketNow()
+  const trade = (seq: number, at: number, lot: number) =>
+    ajaibTradeToday({
+      seq: base + seq,
+      time: wibTime(at),
+      ticker: watched,
+      price: 500,
+      lot,
+      type: "BUY",
+    })
+  // The day so far: a Big trade (20,000 lots at 500 is Rp1 B), then one not.
+  await relay.sendAjaib([trade(1, now - 6_000, 20_000)])
+  await relay.sendAjaib([trade(2, now - 4_000, 5)])
+  const { list } = await openWatchlistSweeps(page, watched, [watched])
+  const rows = list.locator("button[data-code]")
+  const bigOnly = list.getByRole("switch", { name: "Big only" })
+  await expect(bigOnly).toHaveAttribute("aria-checked", "false")
+  await expect(rows).toHaveCount(2)
+
+  await bigOnly.click()
+  await expect(bigOnly).toHaveAttribute("aria-checked", "true")
+  await expect(rows).toHaveCount(1)
+  await expect(rows.first()).toContainText("20,000 @ 500")
+  await expect(list.getByLabel("Big sweeps shown")).toHaveText("Big 1")
+  await expect(list.getByLabel("Rows shown")).toHaveText("showing 1")
+
+  // Live: a sweep under Rp1 B stays hidden, a Big trade lists.
+  await relay.sendAjaib([trade(3, now - 2_000, 7)])
+  await relay.sendAjaib([trade(4, now - 1_000, 30_000)])
+  await expect(rows).toHaveCount(2)
+  await expect(rows.first()).toContainText("30,000 @ 500")
+  await expect(list.getByLabel("Big sweeps shown")).toHaveText("Big 2")
+  await expect(list.getByLabel("Rows shown")).toHaveText("showing 2")
+
+  await page.reload()
+  await expect(bigOnly).toHaveAttribute("aria-checked", "true")
+  await expect(rows).toHaveCount(2)
+  await bigOnly.click()
+  await expect(rows).toHaveCount(4)
+  // An open relay keeps a later test's close from flushing (trading-day.ts).
+  relay.close()
+})
