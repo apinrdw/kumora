@@ -495,4 +495,63 @@ describe("Watchlist sweeps", () => {
         expect(store.rows(false)[0]?.sweep).toBe(day[599])
       })
   )
+
+  it.effect(
+    "a store hears the page's standout store until its last listener leaves",
+    () =>
+      Effect.gen(function* () {
+        const standouts = yield* makeStandoutStore
+        // The store's subscriptions to `standouts` still open.
+        let hearing = 0
+        const store = yield* makeWatchlistSweepsStore({
+          level: standouts.level,
+          subscribe: (listener) => {
+            hearing += 1
+            const stop = standouts.subscribe(listener)
+            return () => {
+              hearing -= 1
+              stop()
+            }
+          },
+        })
+        expect(hearing).toBe(0)
+        const unsubscribe = store.subscribe(() => {})
+        const again = store.subscribe(() => {})
+        expect(hearing).toBe(1)
+        unsubscribe()
+        expect(hearing).toBe(1)
+        again()
+        // A store the page left behind, on a day change, hears nothing.
+        expect(hearing).toBe(0)
+      })
+  )
+
+  it.effect(
+    "a level the page hears while nothing reads the store shows on its row",
+    () =>
+      Effect.gen(function* () {
+        const standouts = yield* makeStandoutStore
+        const store = yield* makeWatchlistSweepsStore(standouts)
+        store.watch([UNTR])
+        store.apply(delta(UNTR, "09:00", [sweep(1, "09:00:05", 10)]), false)
+        const stop = store.subscribe(() => {})
+        expect(levels(store)).toStrictEqual(["UNTR 1 none"])
+        stop()
+        standouts.apply({
+          _tag: "Delta",
+          at: DateTime.makeUnsafe("2026-11-09T09:00:30+07:00"),
+          tape: [],
+          candles: [],
+          standoutSweeps: [
+            {
+              code: UNTR,
+              level: 5,
+              sweep: { ...sweep(1, "09:00:05", 10), side: "buy" },
+            },
+          ],
+        })
+        store.subscribe(() => {})
+        expect(levels(store)).toStrictEqual(["UNTR 1 5"])
+      })
+  )
 })
