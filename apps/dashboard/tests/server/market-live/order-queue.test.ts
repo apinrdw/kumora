@@ -14,7 +14,7 @@ import {
   type IngestUp,
 } from "@workspace/relay"
 import { WorkerEnv } from "@workspace/server"
-import { DateTime, Effect, Fiber, Layer, Scope } from "effect"
+import { DateTime, Effect, Fiber, Layer, Scope, type Duration } from "effect"
 import { TestClock } from "effect/testing"
 
 import {
@@ -204,7 +204,7 @@ const tradingDay = Effect.fnUntraced(function* (
     socket: FakeSocket,
     price: number,
     body: string,
-    after: string,
+    after: Duration.Input,
     cursor?: string
   ) {
     const fiber = yield* ask(price, cursor)
