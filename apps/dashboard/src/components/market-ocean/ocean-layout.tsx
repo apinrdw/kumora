@@ -181,7 +181,7 @@ const NARROW = {
 
 // The fixed cells, each a grid area of its own.
 type Cell = "strip" | "charts" | "watchlistBooks" | "book" | "readout"
-type Content = Cell | "watchlistSweeps" | "map" | "events"
+type Content = Cell | "map" | "events"
 
 /**
  * Market Ocean's layout (spec apinrdw/kumora#908, "Layout", and
@@ -211,6 +211,8 @@ export function OceanLayout({
   panes: Record<Content, ReactNode> & {
     sweeps: ReactNode | undefined
     allCodes: ReactNode | undefined
+    // Whether its tab is the one shown: hidden, it loads no day.
+    watchlistSweeps: (shown: boolean) => ReactNode
     sonar: (feed: HomeSlot) => ReactNode
     // The Sonar's feed as the page shows it before it hydrates, in each
     // place the feed may be: the Sonar's own, portalled, takes over.
@@ -399,7 +401,7 @@ export function OceanLayout({
           panel("allCodes", panes.allCodes, cn("[grid-area:code]", SIZED))}
         {panel(
           "watchlistSweeps",
-          panes.watchlistSweeps,
+          panes.watchlistSweeps(shown.pane === "watchlistSweeps"),
           cn("[grid-area:code]", SIZED)
         )}
       </Tabs>

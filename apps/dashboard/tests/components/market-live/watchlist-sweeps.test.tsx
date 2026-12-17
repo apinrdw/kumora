@@ -21,8 +21,15 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 const UNTR = StockCode.make("UNTR")
 const CODES = [UNTR]
 
-// The day loads never answer: the rows come from deltas alone.
-beforeEach(() => vi.stubGlobal("fetch", () => new Promise(() => {})))
+// The day loads never answer, unless a test answers them: the rows come
+// from deltas alone. The client keeps the first `fetch` it reads, so each
+// test's goes through `onFetch`.
+const never = () => new Promise<Response>(() => {})
+let onFetch = never
+beforeEach(() => {
+  onFetch = never
+  vi.stubGlobal("fetch", () => onFetch())
+})
 afterEach(() => {
   vi.unstubAllGlobals()
   window.localStorage.clear()
@@ -73,7 +80,7 @@ const mount = () => {
       onSelect: () => {},
     })
     store = watchlist.store
-    return watchlist.tab
+    return watchlist.tab(true)
   }
   act(() => root.render(<Page />))
   const bigOnly = () =>
@@ -171,7 +178,7 @@ test("today played as a recorded day after live starts its own rows, with no liv
       onSelect: () => {},
     })
     store = watchlist.store
-    return watchlist.tab
+    return watchlist.tab(true)
   }
   act(() => root.render(<Page day={undefined} />))
   const live = store!
@@ -190,6 +197,50 @@ test("today played as a recorded day after live starts its own rows, with no liv
   expect(host.querySelector("ol li button")?.hasAttribute("data-level")).toBe(
     false
   )
+  act(() => root.unmount())
+  host.remove()
+})
+
+// Watched codes of a large watchlist, each with a day to load.
+const MANY = Array.from({ length: 10 }, (_, index) =>
+  StockCode.make(`WL${String(index).padStart(2, "0")}`)
+)
+
+// A few event-loop turns: long enough for a started load to reach `fetch`.
+const settle = () => act(() => new Promise((done) => setTimeout(done, 30)))
+
+test("a watchlist's day loads wait for the tab to show, then go a few at a time", async () => {
+  // Each day load's request, open until the test answers it.
+  const asked: Array<(response: Response) => void> = []
+  onFetch = () => new Promise<Response>((answer) => asked.push(answer))
+  const host = document.createElement("div")
+  document.body.append(host)
+  const root = createRoot(host)
+  const standouts = Effect.runSync(makeStandoutStore)
+  function Page({ shown }: { shown: boolean }) {
+    return useWatchlistSweeps({
+      day: undefined,
+      cursor: undefined,
+      today: WibDate.make("2026-11-09"),
+      codes: MANY,
+      standouts,
+      onSelect: () => {},
+    }).tab(shown)
+  }
+  act(() => root.render(<Page shown={false} />))
+  await settle()
+  expect(asked).toHaveLength(0)
+
+  act(() => root.render(<Page shown />))
+  await vi.waitFor(() => expect(asked).toHaveLength(4))
+  await settle()
+  expect(asked).toHaveLength(4)
+
+  // A day with nothing recorded yet frees its place for the next code's.
+  asked[0]!(new Response(null, { status: 404 }))
+  await vi.waitFor(() => expect(asked).toHaveLength(5))
+  await settle()
+  expect(asked).toHaveLength(5)
   act(() => root.unmount())
   host.remove()
 })

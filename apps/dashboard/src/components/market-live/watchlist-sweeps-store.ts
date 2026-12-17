@@ -158,7 +158,17 @@ export const makeWatchlistSweepsStore = (
       cuts.clear()
       for (const listener of listeners) listener()
     }
-    standouts.subscribe(changed)
+    // The store hears `standouts` from a read or a listener on, until its
+    // last listener leaves, so one the page left behind on a day change
+    // holds no subscription. Unheard, the levels may have changed under the
+    // cached rows: hearing again builds them anew.
+    let unhear: (() => void) | undefined
+    const hear = () => {
+      if (unhear !== undefined) return
+      unhear = standouts.subscribe(changed)
+      sorted.clear()
+      cuts.clear()
+    }
     const mark = (message: ViewerDown) => {
       if (message._tag === "Snapshot") {
         const today = Effect.runSync(wibDateAt(message.at))
@@ -215,6 +225,7 @@ export const makeWatchlistSweepsStore = (
         changed()
       },
       rows: (bigOnly, at = Number.POSITIVE_INFINITY) => {
+        hear()
         let cut = cuts.get(bigOnly)
         if (cut?.at !== at) {
           let all = sorted.get(bigOnly)
@@ -260,7 +271,13 @@ export const makeWatchlistSweepsStore = (
       },
       subscribe: (listener) => {
         listeners.add(listener)
-        return () => void listeners.delete(listener)
+        hear()
+        return () => {
+          listeners.delete(listener)
+          if (listeners.size > 0) return
+          unhear?.()
+          unhear = undefined
+        }
       },
     }
   })
