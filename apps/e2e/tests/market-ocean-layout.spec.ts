@@ -537,6 +537,56 @@ test("a tab switch keeps the map's find text, the Sonar's settings and the tape'
   await expect(find).toHaveValue("BB")
 })
 
+// The panes the resize test marks, each kept through every resize.
+const KEPT: ReadonlyArray<Name> = [
+  "Map",
+  "Sonar",
+  "Events",
+  "Readout",
+  "Running trades",
+  "Watchlist",
+  "Book",
+]
+
+// Each kept pane is the one marked, with the state the resize test gave
+// it: the map's find text, the Sonar's search and the tape's scroll.
+async function keepsState(page: Page) {
+  const all = panes(page)
+  for (const name of KEPT) expect(await isMarked(all[name])).toBe(true)
+  await expect(
+    all.Map.getByRole("searchbox", {
+      name: "Find a stock code",
+      includeHidden: true,
+    })
+  ).toHaveValue("BB")
+  await expect(
+    all.Sonar.getByRole("searchbox", { name: "Search", includeHidden: true })
+  ).toHaveValue("XY")
+  await expect(all["Running trades"]).toBeVisible()
+  await expect
+    .poll(() => tapeScroller(page).evaluate((el) => el.scrollTop))
+    .toBe(400)
+}
+
+// The panes that move by width are in their place at `width`: the
+// watchlist books and the book in the Watchlist · Book bar below 1280 px
+// (its Book tab shown), fixed from there; the readout behind the Code
+// bar's tab from 2560 px; the events under the Sonar from there.
+async function inPlace(page: Page, width: number) {
+  const all = panes(page)
+  const { market, column } = bars(page)
+  await expect(column).toHaveCount(width < 1280 ? 1 : 0)
+  if (width < 1280)
+    await shows(page, column, "Book", { Watchlist: "Watchlist", Book: "Book" })
+  else
+    for (const always of ["Watchlist", "Book"] as const)
+      await expect(all[always]).toBeVisible()
+  const wide = width >= 2560
+  await expect(all.Readout).toBeVisible({ visible: !wide })
+  await market.getByRole("tab", { name: "Sonar" }).click()
+  await expect(all.Events).toBeVisible({ visible: wide })
+}
+
 test("a resize across 1280 and 2560 px remounts no pane and keeps each one's state", async ({
   page,
 }) => {
@@ -544,21 +594,12 @@ test("a resize across 1280 and 2560 px remounts no pane and keeps each one's sta
   await page.setViewportSize({ width: 5120, height: 1440 })
   await page.goto(`${DASHBOARD}${PAGE}?code=${busy}&pane=tape`)
   const all = panes(page)
-  const { market, code, column } = bars(page)
+  const { market, code } = bars(page)
   await expect(all.Map).toHaveAttribute("data-flow", "live")
   await expect(
     all["Running trades"].locator(`tr[data-trade-number="${last}"]`)
   ).toBeVisible()
-  const kept: ReadonlyArray<Name> = [
-    "Map",
-    "Sonar",
-    "Events",
-    "Readout",
-    "Running trades",
-    "Watchlist",
-    "Book",
-  ]
-  for (const name of kept) await mark(all[name])
+  for (const name of KEPT) await mark(all[name])
   await all.Map.getByRole("searchbox", {
     name: "Find a stock code",
     includeHidden: true,
@@ -571,23 +612,7 @@ test("a resize across 1280 and 2560 px remounts no pane and keeps each one's sta
   await tapeScroller(page).evaluate((el) => {
     el.scrollTop = 400
   })
-  const keeps = async () => {
-    for (const name of kept) expect(await isMarked(all[name])).toBe(true)
-    await expect(
-      all.Map.getByRole("searchbox", {
-        name: "Find a stock code",
-        includeHidden: true,
-      })
-    ).toHaveValue("BB")
-    await expect(
-      all.Sonar.getByRole("searchbox", { name: "Search", includeHidden: true })
-    ).toHaveValue("XY")
-    await expect(all["Running trades"]).toBeVisible()
-    await expect
-      .poll(() => tapeScroller(page).evaluate((el) => el.scrollTop))
-      .toBe(400)
-  }
-  await keeps()
+  await keepsState(page)
   for (const [width, height] of [
     [1920, 1080],
     [390, 844],
@@ -597,27 +622,11 @@ test("a resize across 1280 and 2560 px remounts no pane and keeps each one's sta
     [5120, 1440],
   ] as const) {
     await page.setViewportSize({ width, height })
-    await expect(column).toHaveCount(width < 1280 ? 1 : 0)
     await expect(
       code.getByRole("tab", { name: "Running trades" })
     ).toHaveAttribute("aria-selected", "true")
-    await keeps()
-    // The panes that move by width are in their place.
-    if (width < 1280) {
-      await shows(page, column, "Book", {
-        Watchlist: "Watchlist",
-        Book: "Book",
-      })
-      await expect(all.Readout).toBeVisible()
-    } else {
-      for (const always of ["Watchlist", "Book"] as const)
-        await expect(all[always]).toBeVisible()
-      if (width < 2560) await expect(all.Readout).toBeVisible()
-      else await expect(all.Readout).toBeHidden()
-    }
-    await market.getByRole("tab", { name: "Sonar" }).click()
-    if (width < 2560) await expect(all.Events).toBeHidden()
-    else await expect(all.Events).toBeVisible()
+    await keepsState(page)
+    await inPlace(page, width)
   }
 })
 
