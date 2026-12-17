@@ -15,6 +15,7 @@ import {
   SelectedCodeTape,
   type MarketDay,
   type SelectedCodeDay,
+  usePageFeed,
   useSearchChange,
   useSelectedCodeDay,
 } from "@/components/market-live/selected-code-day"
@@ -103,9 +104,9 @@ function useOceanHref() {
 
 /**
  * The market panes on `market`'s day: the strip's market figures, the map
- * and the Sonar, over listeners (market-listeners.ts). `tapeView` is `view`
- * with its viewer messages and a newer protocol handed to those listeners too,
- * for the live tape, whose socket is the page's one on the live day.
+ * and the Sonar, over the page's one viewer socket and its listeners
+ * (market-listeners.ts). On the live day the socket feeds the page
+ * (`usePageFeed`); `tape` is the live tape it fills.
  */
 function useMarketPanes(
   route: OceanRoute,
@@ -119,12 +120,14 @@ function useMarketPanes(
     () => [readings, watchedBooks],
     [readings, watchedBooks]
   )
+  const pageFeed = usePageFeed(view)
   const listeners = useMarketListeners({
     market,
     clock,
+    selected: view.selected,
     watched: view.watched,
     watchlistStores,
-    page: { apply: view.apply, outdated: view.newVersion.outdated },
+    page: { apply: pageFeed.apply, outdated: view.newVersion.outdated },
   })
   const { view: mapView, change: changeMap } = useBubbleView(
     route.search,
@@ -134,14 +137,9 @@ function useMarketPanes(
   const hrefOf = useOceanHref()
   const { bubbles } = listeners
   const { clockOffset } = clock
-  const tapeView = {
-    ...view,
-    apply: listeners.tape.apply,
-    newVersion: { ...view.newVersion, outdated: listeners.tape.outdated },
-  }
   if (market === "past")
     return {
-      tapeView,
+      tape: pageFeed.tape,
       figures: undefined,
       map: <LiveDayOnly label="Market map" />,
       sonar: () => <LiveDayOnly label="Sonar" />,
@@ -152,7 +150,7 @@ function useMarketPanes(
     <PaneFreshness market={market} status={listeners.radar.status} />
   )
   return {
-    tapeView,
+    tape: pageFeed.tape,
     figures: (
       <MarketFlowFigures flow={bubbles.flow} clockOffset={clockOffset} />
     ),
@@ -293,7 +291,7 @@ export function MarketOceanDay({
           readout: <SelectedCodeReadout view={view} event={event} />,
           ...flowPanes(view),
           charts: <SelectedCodeChart view={view} closed={closed} />,
-          tape: <SelectedCodeTape view={marketPanes.tapeView} />,
+          tape: <SelectedCodeTape view={view} tape={marketPanes.tape} />,
           map: marketPanes.map,
           sonar: marketPanes.sonar,
           events: marketPanes.events,

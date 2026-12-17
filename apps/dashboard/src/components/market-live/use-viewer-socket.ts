@@ -43,19 +43,20 @@ export type ListenerStatus = "connecting" | "live" | "new-version"
 
 /**
  * A viewer socket that only listens: open while `selection` is set, each
- * message handed to `hear` after the market conditions take it. A new
+ * message handed to `hear` after the market conditions take it, with
+ * whether it is the first snapshot on its socket: on open and after each
+ * drop (tape-snapshots.ts). A new
  * selection goes down the open socket; it never reopens it. A 4401 close
  * sends the visitor to sign in and back; a 4426 close calls `onNewVersion`;
  * any other close reconnects from a fresh snapshot. A new `reopenOn`
  * closes the socket and opens another, for a page that needs a fresh
- * snapshot, such as a new day's; the logs name the socket by it. Market
- * Ocean's listeners hear the page's one socket instead on the live day.
+ * snapshot, such as a new day's; the logs name the socket by it.
  */
 // Decision: Market Ocean opens one viewer socket
 // (apps/dashboard/docs/adr/0171-market-ocean-opens-one-viewer-socket.md)
 export function useViewerSocket(
   selection: ViewerSelection | undefined,
-  hear: (message: ViewerDown) => void,
+  hear: (message: ViewerDown, firstOnSocket: boolean) => void,
   onNewVersion: () => void,
   reopenOn = ""
 ) {
@@ -85,17 +86,27 @@ export function useViewerSocket(
   useEffect(() => {
     if (!open) return
     const scheme = window.location.protocol === "https:" ? "wss" : "ws"
+    let firstOnSocket = true
     const messages = viewerMessages({
       url: `${scheme}://${window.location.host}${MarketLivePath.live}`,
       select,
-      onReconnecting: conditionsReconnecting,
+      onReconnecting: Effect.andThen(
+        Effect.sync(() => {
+          firstOnSocket = true
+        }),
+        conditionsReconnecting
+      ),
     })
     const fiber = clientRuntime.runFork(
-      Stream.runForEach(messages, (message) =>
-        applyConditions(message).pipe(
-          Effect.andThen(Effect.sync(() => heard.current(message)))
+      Stream.runForEach(messages, (message) => {
+        // Read and cleared at once: a drop in between sets it for the next
+        // socket, whose mark must not be cleared here.
+        const first = firstOnSocket
+        if (message._tag === "Snapshot") firstOnSocket = false
+        return applyConditions(message).pipe(
+          Effect.andThen(Effect.sync(() => heard.current(message, first)))
         )
-      ).pipe(
+      }).pipe(
         Effect.catchTags({
           SignInRequired: () => signInAgain,
           NewVersion: () => Effect.sync(() => outdated.current()),

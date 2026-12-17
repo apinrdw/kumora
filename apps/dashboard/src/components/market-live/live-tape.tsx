@@ -1,13 +1,5 @@
-import { clientRuntime, viewerMessages } from "@workspace/client"
-import {
-  MarketLivePath,
-  ViewerProtocolVersion,
-  type StockCode,
-  type ViewerDown,
-  type ViewerUp,
-} from "@workspace/relay"
-import { Effect, Fiber, Stream, SubscriptionRef } from "effect"
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
+import type { StockCode } from "@workspace/relay"
+import { useCallback, useState, type ReactNode } from "react"
 
 import { KButton } from "@/components/k/button"
 import { KStatusPill } from "@/components/k/status-pill"
@@ -15,139 +7,28 @@ import {
   SOURCES,
   TapeList,
   useFramedTape,
+  type FramedTapeStore,
 } from "@/components/market-live/tape-list"
 
-import {
-  applyConditions,
-  conditionsReconnecting,
-  resetConditions,
-  useMergedStale,
-  useRelayGaps,
-} from "./market-conditions"
-import { signInAgain } from "./sign-in-again"
-import { tapeChangeOf } from "./tape-snapshots"
+import { useMergedStale, useRelayGaps } from "./market-conditions"
 
-// What the socket tells the object the page shows. The tape streams the whole
-// market whatever is selected.
-const selectOf = (
-  selected: StockCode,
-  watchlist: ReadonlyArray<StockCode>
-): Effect.Effect<ViewerUp> =>
-  Effect.succeed({
-    _tag: "Select",
-    protocolVersion: ViewerProtocolVersion,
-    selected,
-    watchlist,
-  })
-
-const NO_CODES: ReadonlyArray<StockCode> = []
-
-// The whole-market tape from the viewer socket. A 4401 close sends the
-// visitor to sign in and back; a 4426 close calls `onNewVersion`, and the
-// page shows `useNewVersion`'s alert whichever tab is open; any other close
-// reconnects and starts over from a fresh snapshot. Clicking a trade selects
-// its code; each change of `selected` or `watchlist` is sent down the open
-// socket.
-// `onMessage` hears every viewer message too: the chart reads its candles.
-// The header holds `controls`: the Speaker toggle, unless the page shows it
-// elsewhere.
+// The whole-market tape the page's viewer socket fills into `store`
+// (selected-code-day.tsx). Clicking a trade selects its code. The header
+// holds `controls`: the Speaker toggle, unless the page shows it elsewhere.
 export function LiveTape({
+  store,
   selected,
-  watchlist = NO_CODES,
   onSelect,
-  onMessage,
-  onNewVersion,
   controls,
 }: {
+  store: FramedTapeStore
   selected: StockCode
-  watchlist?: ReadonlyArray<StockCode>
   onSelect: (code: StockCode) => void
-  onMessage?: (message: ViewerDown) => void
-  onNewVersion: () => void
   controls?: ReactNode
 }) {
-  const { tape, frame, apply } = useFramedTape()
+  const { tape, frame } = useFramedTape(store)
   const stale = useMergedStale()
   const gaps = useRelayGaps()
-  const [select] = useState(() =>
-    Effect.runSync(
-      Effect.flatMap(selectOf(selected, watchlist), SubscriptionRef.make)
-    )
-  )
-
-  // The latest listener, so a new one (the chart's store for a new code)
-  // doesn't reopen the socket. Updated before the Select below goes out.
-  const listener = useRef(onMessage)
-  useEffect(() => {
-    listener.current = onMessage
-  }, [onMessage])
-  const newVersion = useRef(onNewVersion)
-  useEffect(() => {
-    newVersion.current = onNewVersion
-  }, [onNewVersion])
-
-  // The code the socket last sent.
-  const sent = useRef({ selected, watchlist })
-  useEffect(() => {
-    if (
-      sent.current.selected === selected &&
-      sent.current.watchlist === watchlist
-    )
-      return
-    sent.current = { selected, watchlist }
-    clientRuntime.runFork(
-      Effect.flatMap(selectOf(selected, watchlist), (next) =>
-        SubscriptionRef.set(select, next)
-      )
-    )
-  }, [select, selected, watchlist])
-
-  // Whether the next snapshot is the first on the current socket
-  // (tape-snapshots.ts): so on open and after each drop.
-  const firstOnSocket = useRef(true)
-
-  useEffect(() => {
-    const scheme = window.location.protocol === "https:" ? "wss" : "ws"
-    firstOnSocket.current = true
-    const messages = viewerMessages({
-      url: `${scheme}://${window.location.host}${MarketLivePath.live}`,
-      select,
-      onReconnecting: Effect.andThen(
-        Effect.sync(() => {
-          firstOnSocket.current = true
-        }),
-        conditionsReconnecting
-      ),
-    })
-    const fiber = clientRuntime.runFork(
-      Stream.runForEach(messages, (message) => {
-        // Read and cleared at once: a drop in between sets it for the next
-        // socket, whose mark must not be cleared here.
-        const first = firstOnSocket.current
-        if (message._tag === "Snapshot") firstOnSocket.current = false
-        return tapeChangeOf(message, first).pipe(
-          Effect.tap((change) =>
-            Effect.sync(() => {
-              listener.current?.(message)
-              apply(change)
-            })
-          ),
-          Effect.andThen(applyConditions(message))
-        )
-      }).pipe(
-        Effect.catchTags({
-          SignInRequired: () => signInAgain,
-          NewVersion: () => Effect.sync(() => newVersion.current()),
-        })
-      )
-    )
-    return () => {
-      clientRuntime.runFork(
-        Fiber.interrupt(fiber).pipe(Effect.andThen(resetConditions))
-      )
-    }
-  }, [apply, select])
-
   return (
     <TapeSection stale={stale} controls={controls}>
       <TapeList
