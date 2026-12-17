@@ -1439,8 +1439,8 @@ export const makeBrokerCodes = Effect.fnUntraced(function* (options: {
 
   // Whether the day has codes for every trade 1..N, its fields held or not,
   // from its codes-complete fact. Market Live Waves' answers read this, not the
-  // status's `complete`. Play asks for the codes answer that carries it as
-  // often as the tape (TAPE_INTERVAL_MS in src/lib/replay.ts).
+  // status's `complete`. Play asked for the codes answer that carries it
+  // beside the recorded tape, which left the page (spec apinrdw/kumora#996).
   // Decision: each batch writes the codes-complete fact; old days write it once
   // (apps/dashboard/docs/adr/0059-the-codes-complete-fact-is-written-per-batch.md)
   const codesComplete = Effect.gen(function* () {

@@ -56,7 +56,7 @@ const showsBoth = (at: number) =>
 
 // The socket's consumer applies a queued delta on one fiber while the
 // socket's own fiber reports the drop that ends the connection
-// (live-tape.tsx), so either can be suspended at any operation while the
+// (use-viewer-socket.ts), so either can be suspended at any operation while the
 // other runs whole. everySplit returns how many operations `first` took, so
 // the split loop ran.
 test("a delta suspended as the socket drops keeps its phase and the reconnect", () =>

@@ -176,7 +176,7 @@ test("at today's close the watched books fill from the listening socket", async 
   await page.unmount()
 })
 
-test("on the live day the page's one socket opens with no tape pane, and the page and the Sonar hear it", async () => {
+test("on the live day the page's one socket opens, and the page and the Sonar hear it", async () => {
   vi.useFakeTimers({ now: NOW })
   const page = await mount("live")
   expect(mocks.socket.opened).toBe(1)
@@ -189,8 +189,8 @@ test("on the live day the page's one socket opens with no tape pane, and the pag
   await page.unmount()
 })
 
-// The live tape starts over only on its socket's first snapshot; a later
-// one answers a changed Select (tape-snapshots.ts).
+// Watchlist sweeps reloads its days only on its socket's first snapshot; a
+// later one answers a changed Select.
 test("on the live day the page hears which snapshot is the first on its socket, again after a drop", async () => {
   vi.useFakeTimers({ now: NOW })
   const page = await mount("live")
@@ -205,8 +205,7 @@ test("on the live day the page hears which snapshot is the first on its socket, 
   await page.unmount()
 })
 
-// The live tape's own socket sent a new pick down the open socket; the
-// page's does the same, and a sign-in close sends the visitor to sign in.
+// A new pick goes down the page's open socket, and a sign-in close sends the visitor to sign in.
 test("on the live day a newly selected code goes down the page's open socket without reopening it", async () => {
   vi.useFakeTimers({ now: NOW })
   const socket = Effect.runSync(Queue.unbounded<ViewerDown>())

@@ -38,7 +38,7 @@ describe("the Market Ocean search params", () => {
 
   it.effect("keeps the Code bar's tab as the pane", () =>
     Effect.gen(function* () {
-      for (const pane of ["sweeps", "allCodes", "watchlistSweeps", "tape"])
+      for (const pane of ["sweeps", "allCodes", "watchlistSweeps"])
         expect(yield* parseMarketOceanSearch({ pane })).toMatchObject({
           pane,
           market: undefined,
@@ -47,15 +47,17 @@ describe("the Market Ocean search params", () => {
     })
   )
 
-  // The readout left the Code bar for a cell under the book (spec
-  // apinrdw/kumora#996): an old link's Readout tab opens the bar's first.
-  it.effect("reads an old link's readout pane as no Code tab", () =>
+  // The readout left the Code bar for a cell under the book, and Running
+  // trades left the page (spec apinrdw/kumora#996): an old link's Readout or
+  // Running trades tab opens the bar's first.
+  it.effect("reads an old link's readout or tape pane as no Code tab", () =>
     Effect.gen(function* () {
-      expect(yield* parseMarketOceanSearch({ pane: "readout" })).toMatchObject({
-        pane: undefined,
-        market: undefined,
-        column: undefined,
-      })
+      for (const pane of ["readout", "tape"])
+        expect(yield* parseMarketOceanSearch({ pane })).toMatchObject({
+          pane: undefined,
+          market: undefined,
+          column: undefined,
+        })
     })
   )
 

@@ -17,7 +17,6 @@ export {
   fetchBubbles,
   fetchDayStrip,
   fetchRecordedBookChunk,
-  fetchRecordedBrokerCodes,
   fetchRecordedCandles,
   fetchRecordedGaps,
   fetchRecordedBookEvents,
@@ -25,8 +24,4 @@ export {
   fetchRecordedHeatmap,
   followSweepBrokers,
   fetchRecordedSweeps,
-  fetchRecordedTape,
-  makeBrokerCodesFollower,
-  makeNewestWins,
 } from "./recorded-day.ts"
-export type { RecordedTradeCodes } from "./recorded-day.ts"

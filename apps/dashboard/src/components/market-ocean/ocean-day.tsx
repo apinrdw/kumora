@@ -12,7 +12,6 @@ import {
   SelectedCodeBook,
   SelectedCodeChart,
   SelectedCodeReadout,
-  SelectedCodeTape,
   type MarketDay,
   type SelectedCodeDay,
   usePageFeed,
@@ -106,7 +105,7 @@ function useOceanHref() {
  * The market panes on `market`'s day: the strip's market figures, the map
  * and the Sonar, over the page's one viewer socket and its listeners
  * (market-listeners.ts). On the live day the socket feeds the page
- * (`usePageFeed`); `tape` is the live tape it fills.
+ * (`usePageFeed`).
  */
 function useMarketPanes(
   route: OceanRoute,
@@ -139,7 +138,6 @@ function useMarketPanes(
   const { clockOffset } = clock
   if (market === "past")
     return {
-      tape: pageFeed.tape,
       figures: undefined,
       map: <LiveDayOnly label="Market map" />,
       sonar: () => <LiveDayOnly label="Sonar" />,
@@ -150,7 +148,6 @@ function useMarketPanes(
     <PaneFreshness market={market} status={listeners.radar.status} />
   )
   return {
-    tape: pageFeed.tape,
     figures: (
       <MarketFlowFigures flow={bubbles.flow} clockOffset={clockOffset} />
     ),
@@ -292,7 +289,6 @@ export function MarketOceanDay({
           ...flowPanes(view),
           watchlistSweeps: view.watchlistSweeps,
           charts: <SelectedCodeChart view={view} closed={closed} />,
-          tape: <SelectedCodeTape view={view} tape={marketPanes.tape} />,
           map: marketPanes.map,
           sonar: marketPanes.sonar,
           events: marketPanes.events,

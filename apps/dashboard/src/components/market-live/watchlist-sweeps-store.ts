@@ -54,7 +54,7 @@ export interface WatchlistSweepsStore {
     at?: number
   ) => ReadonlyArray<WatchlistSweep>
   // `firstOnSocket`: the snapshot is the first on its socket, after an open
-  // or a reconnect (tape-snapshots.ts), not one answering a later Select.
+  // or a reconnect, not one answering a later Select.
   readonly apply: (message: ViewerDown, firstOnSocket: boolean) => void
   readonly subscribe: (listener: () => void) => () => void
 }

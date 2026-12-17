@@ -7,15 +7,10 @@ import {
   type ViewerDown,
   type WibDate,
 } from "@workspace/relay"
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-  type ReactNode,
-} from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 
 import { useBookAlerts } from "@/components/book-alerts/use-book-alerts"
+import { KButton } from "@/components/k/button"
 import type { ClosedMarket } from "@/server/market-live/closed-market"
 
 import { useAllCodes } from "./all-codes"
@@ -36,21 +31,17 @@ import {
 import { makeDayStateStore, type DayStateStore } from "./day-state-store"
 import type { HeatmapStore } from "./heatmap-store"
 import { LiveChart } from "./live-chart"
-import { LiveTape, useNewVersion } from "./live-tape"
 import { MarketConditionsBar, useRelayGaps } from "./market-conditions"
 import { OrderBookPanel } from "./order-book-panel"
 import { makeOrderBookStore, type OrderBookStore } from "./order-book-store"
 import {
   RecordedConditionsBar,
   RecordedOrderBook,
-  RecordedTape,
   useRecordedDay,
   useReplayCursor,
 } from "./recorded-day"
 import type { ReplayCursor } from "./replay-cursor"
 import { StockCodePicker } from "./stock-code-picker"
-import { makeFramedTapeStore, type FramedTapeStore } from "./tape-list"
-import { tapeChangeOf } from "./tape-snapshots"
 import { useSweepAlertPlayer } from "./sweep-alert-player"
 import { useSweeps } from "./sweep-log"
 import type { SweepStore } from "./sweep-store"
@@ -285,10 +276,10 @@ export function useSelectedCodeDay({
   })
   const player = useSweepAlertPlayer(day)
   // The viewer socket feeds the whole page, so its reload alert sits above
-  // the panels, never inside the tape's, which may be hidden.
+  // the panels.
   const newVersion = useNewVersion(page)
-  // `firstOnSocket`: the message is its socket's first snapshot
-  // (tape-snapshots.ts).
+  // `firstOnSocket`: the message is its socket's first snapshot, after an
+  // open or a reconnect.
   const apply = useCallback(
     (message: ViewerDown, firstOnSocket: boolean) => {
       candles.apply(message)
@@ -499,53 +490,37 @@ function BookPanel({
 
 /**
  * What the page's one viewer socket feeds on the live day, `apply`'s to
- * hand it each message: `view`'s stores, the browser's book event alerts and
- * `tape`, the live tape, which starts over only on the socket's first
- * snapshot (tape-snapshots.ts). A recorded day never alerts.
+ * hand it each message: `view`'s stores and the browser's book event
+ * alerts. A recorded day never alerts.
  */
 // Decision: Market Ocean opens one viewer socket
 // (apps/dashboard/docs/adr/0171-market-ocean-opens-one-viewer-socket.md)
 export function usePageFeed(view: SelectedCodeDay) {
   const { cursor, apply } = view
   const tellAlerts = useBookAlerts(cursor === undefined)
-  const [tape] = useState(() => Effect.runSync(makeFramedTapeStore))
   const hear = useCallback(
     (message: ViewerDown, firstOnSocket: boolean) => {
       apply(message, firstOnSocket)
       tellAlerts(message)
-      tape.apply(Effect.runSync(tapeChangeOf(message, firstOnSocket)))
     },
-    [apply, tellAlerts, tape]
+    [apply, tellAlerts]
   )
-  return { tape, apply: hear }
+  return { apply: hear }
 }
 
-/**
- * The running trades: live, from `tape`, the page feed's; or as of the
- * cursor. The live tape's header holds `controls`.
- */
-export function SelectedCodeTape({
-  view,
-  tape,
-  controls,
-}: {
-  view: SelectedCodeDay
-  tape: FramedTapeStore
-  controls?: ReactNode
-}) {
-  return view.cursor === undefined ? (
-    <LiveTape
-      store={tape}
-      selected={view.selected}
-      onSelect={view.select}
-      controls={controls}
-    />
-  ) : (
-    <RecordedTape
-      cursor={view.cursor}
-      gaps={view.gaps}
-      selected={view.selected}
-      onSelect={view.select}
-    />
+// The reload alert for the page named `page`, shown once `outdated` is
+// called: the viewer socket closed with 4426 and the page stops updating
+// until reloaded.
+function useNewVersion(page = "Market Ocean") {
+  const [newVersion, setNewVersion] = useState(false)
+  const outdated = useCallback(() => setNewVersion(true), [])
+  const alert = newVersion && (
+    <div role="alert" className="flex items-center gap-3 text-[13px]">
+      <span>A new version of {page} is out. Reload to continue.</span>
+      <KButton size="sm" onClick={() => window.location.reload()}>
+        Reload
+      </KButton>
+    </div>
   )
+  return { alert, outdated }
 }

@@ -45,8 +45,7 @@ export type ListenerStatus = "connecting" | "live" | "new-version"
  * A viewer socket that only listens: open while `selection` is set, each
  * message handed to `hear` after the market conditions take it, with
  * whether it is the first snapshot on its socket: on open and after each
- * drop (tape-snapshots.ts). A new
- * selection goes down the open socket; it never reopens it. A 4401 close
+ * drop. A new selection goes down the open socket; it never reopens it. A 4401 close
  * sends the visitor to sign in and back; a 4426 close calls `onNewVersion`;
  * any other close reconnects from a fresh snapshot. A new `reopenOn`
  * closes the socket and opens another, for a page that needs a fresh

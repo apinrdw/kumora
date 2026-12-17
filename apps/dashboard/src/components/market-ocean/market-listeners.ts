@@ -47,7 +47,7 @@ export function useMarketListeners({
 }) {
   const bubbles = useMarketFlowListener(clock)
   // The Sonar's own readings store, so the page's readout isn't told of
-  // each message twice. It never tells the book alerts: the live tape does.
+  // each message twice. It never tells the book alerts: the page feed does.
   const [readings] = useState(() => Effect.runSync(makeBookReadingsStore))
   const radar = useRadarListener(readings)
   const { hear: hearBubbles, outdated: bubblesOutdated } = bubbles
