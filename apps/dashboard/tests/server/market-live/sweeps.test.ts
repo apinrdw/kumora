@@ -10,11 +10,14 @@ import {
   decodeViewerDown,
   type Sweep,
   type ViewerDown,
+  type ViewerUp,
 } from "@workspace/relay"
 import { DateTime, Effect } from "effect"
 import { TestClock } from "effect/testing"
 
+import { makeStandoutStore } from "@/components/market-live/standout-store"
 import { makeSweepStore } from "@/components/market-live/sweep-store"
+import { makeWatchlistSweepsStore } from "@/components/market-live/watchlist-sweeps-store"
 import { SEALED_CACHE } from "@/server/market-live/routes"
 
 import { ajaibTrade, stockbitTrade, sweepOf, tradingDay } from "./day-harness"
@@ -103,6 +106,67 @@ const pageOn = Effect.fnUntraced(function* (
     reconnect,
     asks: () => asks,
     sweeps: () => store.sweeps().map(full),
+  }
+})
+
+// A Market Ocean page selecting `code` and watching `watchlist`: its
+// Watchlist sweeps store hears what the object sends its socket, each
+// snapshot with the Select it answers, as the page's socket hands it on
+// (`viewerMessages` in @workspace/client), and the sweeps GET answers each
+// day load the store asks.
+const watchlistPageOn = Effect.fnUntraced(function* (
+  day: Effect.Success<ReturnType<typeof tradingDay>>,
+  code: string,
+  watchlist: ReadonlyArray<string>
+) {
+  const store = yield* makeWatchlistSweepsStore(yield* makeStandoutStore)
+  const watch = (codes: ReadonlyArray<string>) =>
+    Effect.sync(() => store.watch(codes.map((held) => StockCode.make(held))))
+  yield* watch(watchlist)
+  const socket = yield* day.viewer(code, ViewerProtocolVersion, watchlist)
+  // The Selects the object read and the page hasn't heard the answer of.
+  const unheard: Array<ViewerUp> = [
+    {
+      _tag: "Select",
+      protocolVersion: ViewerProtocolVersion,
+      selected: StockCode.make(code),
+      watchlist: watchlist.map((held) => StockCode.make(held)),
+    },
+  ]
+  let heard = 0
+  let first = true
+  return {
+    watch,
+    // The object reads the page's next Select; its snapshot is on its way.
+    select: Effect.fnUntraced(function* (codes: ReadonlyArray<string>) {
+      unheard.push(
+        yield* day.select(socket, code, ViewerProtocolVersion, codes)
+      )
+    }),
+    // The store hears every message sent since it last heard.
+    hear: Effect.gen(function* () {
+      for (const text of socket.sent.slice(heard)) {
+        const message = yield* decodeViewerDown(text)
+        if (message._tag !== "Snapshot") {
+          store.apply(message)
+          continue
+        }
+        store.apply(message, { select: unheard.shift()!, first })
+        first = false
+      }
+      heard = socket.sent.length
+    }),
+    // Each day load the store awaits is read now and answered.
+    load: Effect.gen(function* () {
+      for (const asked of store.awaiting())
+        store.answer(asked, (yield* day.recordedSweeps(asked.code)).answer)
+    }),
+    sweepsOf: (held: string) =>
+      store
+        .rows(false)
+        .filter((row) => row.code === held)
+        .map((row) => full(row.sweep))
+        .reverse(),
   }
 })
 
@@ -370,6 +434,29 @@ describe("sweeps", () => {
         ])
         yield* TestClock.adjust("250 millis")
         assert.deepStrictEqual(yield* sweptOf(viewer), [])
+      })
+  )
+
+  it.effect(
+    "Watchlist sweeps shows a sweep that landed after a code joined the watchlist and before the object read the Select naming it",
+    () =>
+      Effect.gen(function* () {
+        yield* at("09:01:10")
+        const day = yield* tradingDay()
+        const page = yield* watchlistPageOn(day, "UNTR", ["UNTR"])
+        // BBCA joins the watchlist while the first snapshot is on its way.
+        yield* page.watch(["UNTR", "BBCA"])
+        yield* page.hear
+        // BBCA's day is read before the object hears of BBCA.
+        yield* page.load
+        yield* day.trades([bbca(40002, "09:00:10.200")])
+        yield* TestClock.adjust("250 millis")
+        yield* page.select(["UNTR", "BBCA"])
+        yield* page.hear
+        yield* page.load
+        const whole = yield* fresh(day, "BBCA")
+        assert.strictEqual(whole.length, 1)
+        assert.deepStrictEqual(page.sweepsOf("BBCA"), whole)
       })
   )
 
