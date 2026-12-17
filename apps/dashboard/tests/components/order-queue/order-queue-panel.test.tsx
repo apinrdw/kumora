@@ -910,3 +910,21 @@ test("a recorded snapshot with rows left out shows the rest and says so", async 
     "1 order from Stockbit couldn't be read and is left out."
   )
 })
+
+// Stockbit's first order, 40 open lots, didn't read: the orders behind it
+// have a Queue lot nobody can vouch for, so it shows as unknown, never as a
+// figure that leaves those lots out.
+test("an order behind a row that didn't read shows its Queue lot as unknown", async () => {
+  const { load, settle } = loader()
+  const { host } = render(load)
+  await settle(Option.some({ ...fetched([QUEUE[1]!, QUEUE[3]!]), unread: 1 }))
+  expect(column(host, "Queue")).toEqual(["2", "4"])
+  expect(column(host, "Queue lot")).toEqual(["—", "—"])
+})
+
+test("a recorded snapshot's orders behind a row that didn't read show their Queue lot as unknown", async () => {
+  const { load, settle } = loader()
+  const { host } = renderRecorded(load, Date.parse("2026-12-17T02:42:30Z"))
+  await settle(Option.some({ ...recorded([QUEUE[1]!, QUEUE[3]!]), unread: 1 }))
+  expect(column(host, "Queue lot")).toEqual(["—", "—"])
+})

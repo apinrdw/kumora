@@ -369,3 +369,19 @@ test("a later page none of whose rows read keeps the next ones loading", async (
     "100 orders from Stockbit couldn't be read and are left out."
   )
 })
+
+test("orders on a page after rows that didn't read show their Queue lot as unknown; the pages before keep theirs", async () => {
+  const { load, settle } = loader()
+  const host = render(load)
+  await settle(fetched(queue(1, 100), true))
+  scrolled(true)
+  await settle(
+    fetched([], true, undefined, { count: 100, last: order(200).orderNumber })
+  )
+  await settle(fetched(queue(201, 210), false))
+  const shown = queues(host)
+  expect(shown[99]).toEqual(["100", "990"])
+  expect(shown.slice(100)).toEqual(
+    queue(201, 210).map((each) => [`${each.queue}`, "—"])
+  )
+})
