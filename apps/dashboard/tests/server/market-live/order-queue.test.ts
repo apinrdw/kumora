@@ -104,19 +104,24 @@ const stockbitPage = (
   })
 
 // One more page of the level: Stockbit's orders after the first page's last,
-// each an open buy of 10 lots, queued in the order given.
+// each an open buy of 10 lots, queued in the order given. A status given is
+// Stockbit's own, which the day may not know.
 const laterPage = (
-  orders: ReadonlyArray<{ readonly number: string; readonly queue: number }>,
+  orders: ReadonlyArray<{
+    readonly number: string
+    readonly queue: number
+    readonly status?: string
+  }>,
   hasNextPage = false
 ) =>
   JSON.stringify({
     data: {
-      orders: orders.map(({ number, queue }) => ({
+      orders: orders.map(({ number, queue, status }) => ({
         exchange_order_number: { full: number, formatted: number.slice(-3) },
         time: "2026-12-17T09:05:00Z",
         action_type: "ACTION_TYPE_BUY",
         price: 7800,
-        status: "ORDER_STATUS_OPEN",
+        status: status ?? "ORDER_STATUS_OPEN",
         open: 10,
         lot: 10,
         board_type: "BOARD_TYPE_REGULAR",
@@ -946,6 +951,141 @@ describe("how much a level records", () => {
           ]
         )
         assert.strictEqual((yield* at(20)).until, "2026-12-17T02:30:21.000Z")
+      })
+  )
+})
+
+// A status Stockbit may send that the day doesn't know: its row doesn't read.
+const UNKNOWN = "ORDER_STATUS_SOMETHING_NEW"
+
+describe("rows that don't read", () => {
+  it.effect(
+    "a page none of whose rows read still pages on from its last row, and a page after it joins its snapshot",
+    () =>
+      Effect.gen(function* () {
+        const day = yield* tradingDay()
+        const relay = yield* day.connect
+        yield* day.stockbitAlive(relay)
+        const first = yield* answerOf(
+          yield* day.fetched(
+            relay,
+            7800,
+            laterPage(
+              Array.from({ length: ORDER_QUEUE_PAGE_SIZE }, (_, k) => ({
+                number: `202612170${String(k).padStart(5, "0")}`,
+                queue: k + 1,
+                status: UNKNOWN,
+              })),
+              true
+            ),
+            "1 second"
+          )
+        )
+        assert.strictEqual(first._tag, "Fetched")
+        if (first._tag !== "Fetched") return
+        assert.deepStrictEqual(first.orders, [])
+        assert.strictEqual(first.next, "20261217000099")
+        assert.strictEqual(first.unread, ORDER_QUEUE_PAGE_SIZE)
+        yield* day.fetched(
+          relay,
+          7800,
+          laterPage([{ number: "20261217000377", queue: 101 }]),
+          "1 second",
+          "20261217000099"
+        )
+        const recorded = yield* answerOf(
+          yield* day.recordedAt(7800, "2026-12-17T08:00:00.000Z")
+        )
+        assert.strictEqual(recorded._tag, "Recorded")
+        if (recorded._tag !== "Recorded") return
+        assert.deepStrictEqual(
+          recorded.orders.map((order): string => order.orderNumber),
+          ["20261217000377"]
+        )
+        assert.strictEqual(recorded.unread, ORDER_QUEUE_PAGE_SIZE)
+      })
+  )
+
+  it.effect(
+    "a page whose last row doesn't read pages on from that row, not the last one that read",
+    () =>
+      Effect.gen(function* () {
+        const day = yield* tradingDay()
+        const relay = yield* day.connect
+        yield* day.stockbitAlive(relay)
+        const first = yield* answerOf(
+          yield* day.fetched(
+            relay,
+            7800,
+            laterPage(
+              [
+                { number: "20261217000101", queue: 1 },
+                { number: "20261217000245", queue: 2 },
+                { number: "20261217000300", queue: 3, status: UNKNOWN },
+              ],
+              true
+            ),
+            "1 second"
+          )
+        )
+        assert.strictEqual(first._tag, "Fetched")
+        if (first._tag !== "Fetched") return
+        assert.deepStrictEqual(
+          first.orders.map((order): string => order.orderNumber),
+          ["20261217000101", "20261217000245"]
+        )
+        assert.strictEqual(first.next, "20261217000300")
+        assert.strictEqual(first.unread, 1)
+        yield* day.fetched(
+          relay,
+          7800,
+          laterPage([{ number: "20261217000377", queue: 4 }]),
+          "1 second",
+          "20261217000300"
+        )
+        // A page after the last row that read starts at order 300 again:
+        // it isn't the snapshot's continuation.
+        yield* day.fetched(
+          relay,
+          7800,
+          laterPage([{ number: "20261217000300", queue: 3 }]),
+          "1 second",
+          "20261217000245"
+        )
+        assert.deepStrictEqual(
+          yield* shownOf(
+            yield* day.recordedAt(7800, "2026-12-17T08:00:00.000Z")
+          ),
+          {
+            _tag: "Recorded",
+            fetchedAt: "2026-12-17T02:30:01.000Z",
+            until: undefined,
+            orders: ["20261217000101", "20261217000245", "20261217000377"],
+          }
+        )
+      })
+  )
+
+  it.effect(
+    "a page that says more follow but whose last order number doesn't read answers a failed fetch",
+    () =>
+      Effect.gen(function* () {
+        const day = yield* tradingDay()
+        const relay = yield* day.connect
+        yield* day.stockbitAlive(relay)
+        const response = yield* day.fetched(
+          relay,
+          7800,
+          laterPage(
+            [
+              { number: "20261217000101", queue: 1 },
+              { number: "not a number!", queue: 2 },
+            ],
+            true
+          ),
+          "1 second"
+        )
+        assert.strictEqual(response.status, 502)
       })
   )
 })

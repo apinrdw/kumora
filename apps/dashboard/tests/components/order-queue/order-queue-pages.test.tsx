@@ -94,19 +94,27 @@ const order = (queue: number): QueueOrder => ({
 const queue = (from: number, to: number) =>
   Array.from({ length: to - from + 1 }, (_, index) => order(from + index))
 
+// A page of `orders`; with `more`, Stockbit holds a next page after its last
+// order, or after the row `unread` names when its last rows didn't read.
 const fetched = (
   orders: ReadonlyArray<QueueOrder>,
-  hasNextPage: boolean,
-  at = "2026-12-17T02:30:01Z"
-): OrderQueueAnswer => ({
-  _tag: "Fetched",
-  code: SINI,
-  price: 7_800,
-  fetchedAt: DateTime.makeUnsafe(at),
-  hasNextPage,
-  marketOpen: true,
-  orders,
-})
+  more: boolean,
+  at = "2026-12-17T02:30:01Z",
+  unread?: { readonly count: number; readonly last: OrderQueueCursor }
+): OrderQueueAnswer => {
+  const next = unread?.last ?? orders.at(-1)?.orderNumber
+  return {
+    _tag: "Fetched",
+    code: SINI,
+    price: 7_800,
+    fetchedAt: DateTime.makeUnsafe(at),
+    hasNextPage: more,
+    ...(more && next !== undefined ? { next } : {}),
+    ...(unread === undefined ? {} : { unread: unread.count }),
+    marketOpen: true,
+    orders,
+  }
+}
 
 // A loader whose answers the test gives one at a time, keeping each ask.
 const loader = () => {
@@ -305,4 +313,60 @@ test("a filter that hides every loaded order still loads the next page, and its 
   await settle(fetched(queue(101, 150), false))
   // Its Queue lot: the 119 orders of 10 open lots ahead, across both pages.
   expect(queues(host)).toEqual([["120", "1,190"]])
+})
+
+test("a first page none of whose rows read says how many were left out, not that none are queued, and pages on from its last row", async () => {
+  const { asked, load, settle } = loader()
+  const host = render(load)
+  await settle(
+    fetched([], true, undefined, { count: 100, last: order(100).orderNumber })
+  )
+  expect(host.textContent).not.toContain("No orders at")
+  expect(host.textContent).toContain(
+    "100 orders from Stockbit couldn't be read and are left out."
+  )
+  scrolled(true)
+  expect(asked).toEqual([undefined, order(100).orderNumber])
+  await settle(fetched(queue(101, 110), false))
+  expect(queues(host)).toHaveLength(10)
+  expect(host.textContent).toContain(
+    "100 orders from Stockbit couldn't be read and are left out."
+  )
+})
+
+test("a page whose last row didn't read pages on from that row, not the last one shown", async () => {
+  const { asked, load, settle } = loader()
+  const host = render(load)
+  await settle(
+    fetched(queue(1, 99), true, undefined, {
+      count: 1,
+      last: order(100).orderNumber,
+    })
+  )
+  scrolled(true)
+  expect(asked).toEqual([undefined, order(100).orderNumber])
+  expect(host.textContent).toContain(
+    "1 order from Stockbit couldn't be read and is left out."
+  )
+})
+
+test("a later page none of whose rows read keeps the next ones loading", async () => {
+  const { asked, load, settle } = loader()
+  const host = render(load)
+  await settle(fetched(queue(1, 100), true))
+  scrolled(true)
+  await settle(
+    fetched([], true, undefined, { count: 100, last: order(200).orderNumber })
+  )
+  // The end is still in view: the page after it is asked at once.
+  expect(asked).toEqual([
+    undefined,
+    order(100).orderNumber,
+    order(200).orderNumber,
+  ])
+  await settle(fetched(queue(201, 210), false))
+  expect(queues(host)).toHaveLength(110)
+  expect(host.textContent).toContain(
+    "100 orders from Stockbit couldn't be read and are left out."
+  )
 })

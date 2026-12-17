@@ -891,3 +891,23 @@ test("a snapshot fetched after the close, replayed at the close, says so", async
     "Recorded · fetched 16:20:00, after the close"
   )
 })
+
+test("a recorded snapshot none of whose rows read says how many were left out, not that none are queued", async () => {
+  const { load, settle } = loader()
+  const { host } = renderRecorded(load, Date.parse("2026-12-17T02:42:30Z"))
+  await settle(Option.some({ ...recorded([]), unread: 3 }))
+  expect(host.textContent).not.toContain("No orders at")
+  expect(host.textContent).toContain(
+    "3 orders from Stockbit couldn't be read and are left out."
+  )
+})
+
+test("a recorded snapshot with rows left out shows the rest and says so", async () => {
+  const { load, settle } = loader()
+  const { host } = renderRecorded(load, Date.parse("2026-12-17T02:42:30Z"))
+  await settle(Option.some({ ...recorded(QUEUE), unread: 1 }))
+  expect(rows(host)).toHaveLength(2)
+  expect(host.textContent).toContain(
+    "1 order from Stockbit couldn't be read and is left out."
+  )
+})
