@@ -58,6 +58,8 @@ const answerOf = Effect.fnUntraced(function* (
 // `data.pagination.has_next_page` and `data.is_open_market`. Numbers may
 // come as numbers or as comma-grouped text. A page longer than the relay
 // asks for isn't read, so what a level records stays bounded.
+// Decision: a day records only the Order queues viewers fetch
+// (apps/dashboard/docs/adr/0178-a-day-records-only-the-order-queues-viewers-fetch.md)
 const StockbitPage = Schema.fromJsonString(
   Schema.Struct({
     data: Schema.Struct({

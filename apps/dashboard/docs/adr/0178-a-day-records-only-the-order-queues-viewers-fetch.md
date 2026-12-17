@@ -2,7 +2,7 @@
 
 Stockbit serves an Order queue for the current session only (spec apinrdw/kumora#988), so a recorded day can show one only if the day kept it. Kumora fetches an Order queue only when a viewer clicks a level, through the relay and the Stockbit pacer (ADR 0032 in `packages/relay`), and the day records exactly those pages: each page that answers a viewer's GET is stored in the day store in the day's turn, as the page comes up, and nothing else is fetched to fill the record.
 
-A first page starts a snapshot, keyed by its fetch time; a page loaded by scrolling joins the newest snapshot whose last page ends with the cursor it continues, even past another viewer's Refresh; a page that continues none is left out, since without its first page it cannot answer the level. A refused page records nothing.
+A first page starts a snapshot, keyed by its fetch time; a page loaded by scrolling joins the newest snapshot whose last page ends with the cursor it continues, even past another viewer's Refresh; a page that continues none is left out, since without its first page it cannot answer the level. A refused page records nothing, and so does a page asked before the day's seal that comes up after it: it answers its viewer as refused, so a sealed day's answers never change.
 
 The record is bounded, since the day's replay, its move and the archive's read each hold a level whole on a Worker: a snapshot keeps its first 10 pages (1,000 orders), and a page past them answers its viewer but isn't recorded; a level keeps 20 snapshots, and a later one replaces the newest, so the first fetches of the day and the latest stay. A page holds at most 100 orders (`ORDER_QUEUE_PAGE_SIZE` in `packages/relay`), the size the relay asks Stockbit for, and the day refuses a longer one, so a full level is 20,000 orders, about 3 MB as JSON. Each page is stored as its decoded answer in JSON (ADR 0033 in `packages/relay`), so a field the answer gains (the market-open flag, a broker code) is recorded without a migration per field, in one table keyed by code, price, snapshot and cursor, `WITHOUT ROWID` (ADR 0078). Asked with a replay time, the same route answers the level's latest snapshot at or before it, every page of it, with when the next snapshot was fetched, or "Not recorded"; a replay at the close reads the day's latest, so a level fetched after the close is seen there. A sealed day's answer is immutable, as its recorded-day path's are.
 
@@ -24,5 +24,6 @@ Sites:
 - `apps/dashboard/src/server/market-live/order-queue-snapshots.ts`
 - `apps/dashboard/src/components/order-queue/recorded-order-queue.tsx`
 - `apps/dashboard/src/server/market-live/cold-days.ts`
+- `packages/relay/src/order-queue.ts`
 
 Source: apinrdw/kumora#993, apinrdw/kumora#994

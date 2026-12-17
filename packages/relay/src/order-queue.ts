@@ -10,6 +10,8 @@ import { Board, OrderQueueCursor, OrderQueuePrice } from "./envelope.ts"
 // The orders a page holds at most: the relay asks Stockbit for pages of 100,
 // its own page size, and the day refuses a longer one, so what a level
 // records stays bounded.
+// Decision: a day records only the Order queues viewers fetch
+// (apps/dashboard/docs/adr/0178-a-day-records-only-the-order-queues-viewers-fetch.md)
 export const ORDER_QUEUE_PAGE_SIZE = 100
 
 // An order's status, as Stockbit's Order Queue names them: open, partially
@@ -25,7 +27,7 @@ const QueueOrderStatus = Schema.Literals([
 // One order in an Order queue. `orderNumber` is Stockbit's full exchange
 // order number, the cursor of the next page; `orderId` the short form its
 // Order ID column shows. `queue` is its place in line at the price; `open`
-// the lots still resting of its `lot`. `broker` is the member firm that
+// the lots of its `lot` still open. `broker` is the member firm that
 // placed it, which Stockbit shows only after the close.
 const QueueOrder = Schema.Struct({
   orderNumber: OrderQueueCursor,
