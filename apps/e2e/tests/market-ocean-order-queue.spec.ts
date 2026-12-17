@@ -146,6 +146,32 @@ test("a ladder level opens its Order queue in a dialog, fetched through the rela
   await expect(
     dialog.getByText(/^Stockbit · fetched \d\d:\d\d:\d\d$/)
   ).toBeVisible()
+  await expect(dialog.getByLabel("Order queue summary")).toHaveText(
+    "2 orders shown · 1,240 open lots · largest 1,200 lots"
+  )
+  // Sorting by lot, largest first, hides Queue and Queue lot.
+  const lotHeader = dialog.getByRole("columnheader", {
+    name: "Lot",
+    exact: true,
+  })
+  await lotHeader.getByRole("button").click()
+  await lotHeader.getByRole("button").click()
+  await expect(lotHeader).toHaveAttribute("aria-sort", "descending")
+  await expect(dialog.getByRole("columnheader")).toHaveText([
+    "Time",
+    "Action",
+    "Price",
+    "Status",
+    "Open",
+    "Lot",
+    "Board",
+    "Order ID",
+  ])
+  await expect(
+    dialog.getByRole("row").nth(1).getByRole("cell").last()
+  ).toHaveText("102")
+  await dialog.getByRole("button", { name: "Time" }).click()
+  await expect(dialog.getByRole("columnheader")).toHaveCount(10)
   await expect(bid1000).toHaveAttribute("aria-pressed", "true")
   // Far wider than the book column it opened from: all ten columns fit.
   const bookBox = (await book.boundingBox())!

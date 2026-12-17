@@ -1,18 +1,30 @@
 import { IconRefresh, IconX } from "@tabler/icons-react"
 import { clientRuntime } from "@workspace/client"
-import type { OrderQueueAnswer, QueueOrder, StockCode } from "@workspace/relay"
+import type { OrderQueueAnswer, StockCode } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
-import { DateTime, Effect, Fiber, Option, Predicate } from "effect"
+import { Effect, Fiber, Option, Predicate } from "effect"
 import type { HttpClient } from "effect/http/HttpClient"
 import { useCallback, useEffect, useState, type ReactNode } from "react"
 
 import { KButton, KIconButton } from "@/components/k"
+import { SortButton } from "@/components/k/data-table"
 import { signInAgain } from "@/components/market-live/sign-in-again"
+
+import { QUEUE_COLUMNS, clock, figure } from "./order-queue-columns"
+import { OrderQueueFilterRow } from "./order-queue-filter-row"
+import { OrderQueueEnd, useOrderQueuePages } from "./order-queue-pages"
 import {
-  OrderQueueEnd,
-  useOrderQueuePages,
-} from "@/components/order-queue/order-queue-pages"
-import { plain, tapeTime } from "@/lib/format"
+  QUEUE_SORT,
+  filterRows,
+  filtersFor,
+  nextSort,
+  queueRows,
+  sortRows,
+  summaryOf,
+  type OrderQueueFilters,
+  type QueueRow,
+  type QueueSort,
+} from "./order-queue-view"
 
 // The level a viewer clicked in the order book ladder.
 export interface OrderQueueLevel {
@@ -87,116 +99,88 @@ function useOrderQueue(code: StockCode, price: number, load: OrderQueueLoad) {
   }
 }
 
-const SIDE = { buy: "Buy", sell: "Sell" } as const
-const SIDE_TONE = { buy: "text-up", sell: "text-down" } as const
-
-const STATUS = {
-  open: "Open",
-  partial: "Partial match",
-  matched: "Matched",
-  withdrawn: "Withdrawn",
-  amended: "Amended",
-} as const satisfies Record<QueueOrder["status"], string>
-
-const STATUS_TONE = {
-  open: "text-foreground",
-  partial: "text-info",
-  matched: "text-muted-foreground",
-  withdrawn: "text-muted-foreground line-through",
-  amended: "text-warning",
-} as const satisfies Record<QueueOrder["status"], string>
-
-// An order still resting: open, or partly matched with lots left.
-const resting = (order: QueueOrder) =>
-  order.status === "open" || order.status === "partial"
-
-// Each order's queue lot, in queue order: the open lots of the resting orders
-// ahead of it. The first in line has none.
-const queueLots = (orders: ReadonlyArray<QueueOrder>) => {
-  let ahead = 0
-  return orders.map((order) => {
-    const lot = ahead
-    if (resting(order)) ahead += order.open
-    return lot
-  })
-}
-
-const figure = (n: number) => Effect.runSync(plain(n))
-const clock = (at: DateTime.Utc) =>
-  Effect.runSync(tapeTime(DateTime.toEpochMillis(at)))
-
-const COLUMNS = [
-  "Queue",
-  "Time",
-  "Action",
-  "Price",
-  "Status",
-  "Open",
-  "Lot",
-  "Queue lot",
-  "Board",
-  "Order ID",
-] as const
+const ARIA_SORT = { asc: "ascending", desc: "descending" } as const
 
 function QueueTable({
-  orders,
+  rows,
+  sort,
+  onSort,
   children,
 }: {
-  orders: ReadonlyArray<QueueOrder>
+  rows: ReadonlyArray<QueueRow>
+  sort: QueueSort
+  onSort: (sort: QueueSort) => void
   children?: ReactNode
 }) {
-  const lots = queueLots(orders)
+  const shown = summaryOf(rows)
+  const context = { sort, most: shown.largest }
+  const columns = QUEUE_COLUMNS.filter(
+    (column) => column.shows?.(context) ?? true
+  )
   return (
-    // The table scrolls sideways in its own frame, never the page.
-    <div className="overflow-x-auto">
-      <table className="w-full text-[12px] whitespace-nowrap tabular-nums">
-        <thead className="text-[10px] tracking-[0.08em] text-muted-foreground uppercase">
-          <tr className="h-6">
-            {COLUMNS.map((column) => (
-              <th
-                key={column}
-                scope="col"
-                className="px-2 text-right font-medium first:text-left"
-              >
-                {column}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {orders.map((order, index) => (
-            <tr
-              key={order.orderNumber}
-              className="h-[22px] border-t border-border/40"
-            >
-              <td className="px-2 text-left text-muted-foreground">
-                {figure(order.queue)}
-              </td>
-              <td className="px-2 text-right">{clock(order.time)}</td>
-              <td className={cn("px-2 text-right", SIDE_TONE[order.side])}>
-                {SIDE[order.side]}
-              </td>
-              <td className="px-2 text-right">{figure(order.price)}</td>
-              <td className={cn("px-2 text-right", STATUS_TONE[order.status])}>
-                {STATUS[order.status]}
-              </td>
-              <td className="px-2 text-right font-semibold">
-                {figure(order.open)}
-              </td>
-              <td className="px-2 text-right">{figure(order.lot)}</td>
-              <td className="px-2 text-right text-muted-foreground">
-                {figure(lots[index] ?? 0)}
-              </td>
-              <td className="px-2 text-right">{order.board}</td>
-              <td className="px-2 text-right text-muted-foreground">
-                {order.orderId}
-              </td>
+    <>
+      <p
+        aria-label="Order queue summary"
+        className="text-[12px] text-muted-foreground tabular-nums"
+      >
+        {figure(shown.orders)} {shown.orders === 1 ? "order" : "orders"} shown ·{" "}
+        {figure(shown.open)} open lots · largest {figure(shown.largest)} lots
+      </p>
+      {/* The table scrolls sideways in its own frame, never the page. */}
+      <div className="overflow-x-auto">
+        <table className="w-full text-[12px] whitespace-nowrap tabular-nums">
+          <thead className="text-[10px] tracking-[0.08em] text-muted-foreground uppercase">
+            <tr className="h-6">
+              {columns.map((column) => {
+                const dir = sort.key === column.key ? sort.dir : undefined
+                return (
+                  <th
+                    key={column.key}
+                    scope="col"
+                    aria-sort={dir === undefined ? "none" : ARIA_SORT[dir]}
+                    className={cn(
+                      "px-2 font-medium",
+                      column.align === "left" ? "text-left" : "text-right",
+                      dir !== undefined && "text-foreground"
+                    )}
+                  >
+                    <SortButton
+                      label={column.label}
+                      align={column.align}
+                      dir={dir}
+                      className="uppercase"
+                      onClick={() => onSort(nextSort(sort, column.key))}
+                    />
+                  </th>
+                )
+              })}
             </tr>
-          ))}
-        </tbody>
-      </table>
-      {children}
-    </div>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr
+                key={row.order.orderNumber}
+                className="h-[22px] border-t border-border/40"
+              >
+                {columns.map((column) => (
+                  <td
+                    key={column.key}
+                    className={cn(
+                      "px-2",
+                      column.align === "left" ? "text-left" : "text-right",
+                      column.cellClassName
+                    )}
+                  >
+                    {column.cell(row, context)}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {children}
+      </div>
+    </>
   )
 }
 
@@ -211,11 +195,17 @@ function Note({ children }: { children: ReactNode }) {
 function QueueBody({
   shown,
   price,
+  filters,
+  sort,
+  onSort,
   retry,
   pages,
 }: {
   shown: Shown
   price: number
+  filters: OrderQueueFilters
+  sort: QueueSort
+  onSort: (sort: QueueSort) => void
   retry: () => void
   pages: ReturnType<typeof useOrderQueuePages>
 }) {
@@ -248,12 +238,53 @@ function QueueBody({
         )
       if (answer.orders.length === 0)
         return <Note>No orders at {figure(price)}.</Note>
+      // Filters and sort run over every loaded page; the end stays below
+      // them, so a view the filters empty can still ask for more.
+      const rows = filterRows(queueRows(pages.orders), filters)
+      const end = <OrderQueueEnd {...pages} />
+      if (rows.length === 0)
+        return (
+          <>
+            <Note>No orders match the filters at {figure(price)}.</Note>
+            {end}
+          </>
+        )
       return (
-        <QueueTable orders={pages.orders}>
-          <OrderQueueEnd {...pages} />
+        <QueueTable rows={sortRows(rows, sort)} sort={sort} onSort={onSort}>
+          {end}
         </QueueTable>
       )
     }
+  }
+}
+
+// What the viewer chose to see of the clicked level: its price, which they
+// may edit, and the filters. Another level starts over from its defaults.
+function useQueueView(level: OrderQueueLevel) {
+  const fresh = () => ({
+    level,
+    price: level.price,
+    filters: filtersFor(level.side),
+    sort: QUEUE_SORT,
+  })
+  type View = ReturnType<typeof fresh>
+  const [view, setView] = useState(fresh)
+  const onLevel = (each: View) =>
+    each.level.side === level.side && each.level.price === level.price
+      ? each
+      : fresh()
+  // Each change applies to the latest view, not the one this render saw.
+  const change = (patch: (each: View) => Partial<View>) =>
+    setView((last) => {
+      const each = onLevel(last)
+      return { ...each, ...patch(each) }
+    })
+  return {
+    ...onLevel(view),
+    setPrice: (price: number) => change(() => ({ price })),
+    setFilters: (filters: Partial<OrderQueueFilters>) =>
+      change((each) => ({ filters: { ...each.filters, ...filters } })),
+    setSort: (sort: QueueSort) => change(() => ({ sort })),
   }
 }
 
@@ -274,7 +305,8 @@ export function OrderQueuePanel({
   load: OrderQueueLoad
   onClose: () => void
 }) {
-  const { shown, loading, refresh } = useOrderQueue(code, level.price, load)
+  const view = useQueueView(level)
+  const { shown, loading, refresh } = useOrderQueue(code, view.price, load)
   const fetched =
     shown._tag === "Answered" && shown.answer._tag === "Fetched"
       ? shown.answer
@@ -283,8 +315,8 @@ export function OrderQueuePanel({
   const pages = useOrderQueuePages(
     fetched,
     useCallback(
-      (cursor: string) => load(code, level.price, cursor),
-      [load, code, level.price]
+      (cursor: string) => load(code, view.price, cursor),
+      [load, code, view.price]
     )
   )
   return (
@@ -298,24 +330,14 @@ export function OrderQueuePanel({
             level.side === "bid" ? "text-up" : "text-down"
           )}
         >
-          {level.side === "bid" ? "Bid" : "Offer"} {figure(level.price)}
+          {level.side === "bid" ? "Bid" : "Offer"} {figure(view.price)}
         </span>
         {fetchedAt !== undefined && (
           <span className="text-[11px] text-muted-foreground tabular-nums">
             Stockbit · fetched {clock(fetchedAt)}
           </span>
         )}
-        <span className="ml-auto flex items-center gap-1">
-          <KButton
-            variant="ghost"
-            size="sm"
-            icon={IconRefresh}
-            loading={loading && shown._tag !== "Loading"}
-            disabled={loading}
-            onClick={refresh}
-          >
-            Refresh
-          </KButton>
+        <span className="ml-auto">
           <KIconButton
             icon={IconX}
             label="Close Order queue"
@@ -324,9 +346,30 @@ export function OrderQueuePanel({
           />
         </span>
       </header>
+      <OrderQueueFilterRow
+        filters={view.filters}
+        onFilters={view.setFilters}
+        price={view.price}
+        onPrice={view.setPrice}
+        end={
+          <KButton
+            variant="secondary"
+            size="sm"
+            icon={IconRefresh}
+            loading={loading && shown._tag !== "Loading"}
+            disabled={loading}
+            onClick={refresh}
+          >
+            Refresh
+          </KButton>
+        }
+      />
       <QueueBody
         shown={shown}
-        price={level.price}
+        price={view.price}
+        filters={view.filters}
+        sort={view.sort}
+        onSort={view.setSort}
         retry={refresh}
         pages={pages}
       />
