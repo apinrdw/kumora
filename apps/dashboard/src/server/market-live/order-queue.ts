@@ -184,8 +184,10 @@ export const makeOrderQueue = Effect.fnUntraced(function* (options: {
     Deferred.Deferred<OrderQueuePage>
   >()
 
+  // The newest ready socket: an older one may be a relay that went quiet
+  // without closing.
   const readySocket = Effect.gen(function* () {
-    for (const peer of yield* options.ingests)
+    for (const peer of [...(yield* options.ingests)].reverse())
       if ((yield* peer.open) && (yield* peer.state) === "ready") return peer
     return undefined
   })
