@@ -52,6 +52,7 @@ type Resources = {
   readonly "admin.run-sector-sync": { readonly feature: "admin" }
   readonly "admin.run-profile-snapshot": { readonly feature: "admin" }
   readonly "admin.read-order-numbers": { readonly feature: "admin" }
+  readonly "admin.backfill-day-volumes": { readonly feature: "admin" }
   readonly "admin.ban": Target
   readonly "admin.unban": Target
   readonly "admin.set-role": Target
@@ -69,6 +70,13 @@ export type Action = keyof Resources
 /** What an admin does to an account, on `/admin/users`. */
 export type TargetAction = {
   readonly [A in Action]: Resources[A] extends Target ? A : never
+}[Action]
+
+/** What an admin does with no account as its target: an admin page or route. */
+export type AdminFeatureAction = {
+  readonly [A in Action]: Resources[A] extends { readonly feature: "admin" }
+    ? A
+    : never
 }[Action]
 
 /** What an account does to itself, on `/account`. */
@@ -176,6 +184,8 @@ const rules: Rules = {
   "admin.run-profile-snapshot": (account, { feature }) =>
     featureAccess(account, feature),
   "admin.read-order-numbers": (account, { feature }) =>
+    featureAccess(account, feature),
+  "admin.backfill-day-volumes": (account, { feature }) =>
     featureAccess(account, feature),
   "admin.ban": (account, target) =>
     adminOn(account, target.configAdmin || target.isSelf),
