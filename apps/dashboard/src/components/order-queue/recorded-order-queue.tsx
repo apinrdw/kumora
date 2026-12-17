@@ -46,8 +46,9 @@ const askedTime = (cursor: ReplayCursor) =>
 // A level's loads on a recorded day, outside React. Each load asks at the
 // replay time it starts at (a new level, an edited price, Try again), and
 // only the latest one's answer is held. `load` is replaced by a new one, which
-// the panel runs, dropping the answer it shows, when the replay time is outside the times the held answer
-// holds: checked as the cursor moves and as each answer lands.
+// the panel runs, dropping the answer it shows, when the replay time is
+// outside the times the held answer holds: checked as the cursor moves and as
+// each answer lands.
 const makeReplayedLoads = (cursor: ReplayCursor) =>
   Effect.sync(() => {
     // The latest load's ask, and the times its answer holds once it lands.
