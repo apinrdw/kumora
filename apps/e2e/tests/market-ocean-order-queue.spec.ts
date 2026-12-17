@@ -25,7 +25,7 @@ const stockbitPage = (
           full: `2026121700000${queue}`,
           formatted: `${100 + queue}`,
         },
-        time: `2026-12-17T09:0${queue}:00Z`,
+        time: `2026-12-17T09:${String(queue).padStart(2, "0")}:00Z`,
         action_type: "ACTION_TYPE_BUY",
         price,
         status,
@@ -207,7 +207,8 @@ test("a ladder level opens its Order queue in a dialog, fetched through the rela
   await expect(dialog).toBeHidden()
   await expect(lots995).toBeFocused()
 
-  // On a phone the table scrolls sideways inside the dialog, never the page.
+  // On a phone the table scrolls sideways inside the dialog, never the page,
+  // and a long queue scrolls down inside it to its last order.
   await page.setViewportSize({ width: 390, height: 844 })
   const phoneBefore = relay.orderQueueRequests().length
   await bid1000.click()
@@ -217,12 +218,30 @@ test("a ladder level opens its Order queue in a dialog, fetched through the rela
   await serve(
     phoneBefore,
     1000,
-    stockbitPage(code, 1000, [[2, 1200, 1200, "ORDER_STATUS_OPEN"]]),
+    stockbitPage(
+      code,
+      1000,
+      Array.from(
+        { length: 40 },
+        (_, index) => [index + 1, 10, 10, "ORDER_STATUS_OPEN"] as const
+      )
+    ),
     table
   )
+  const last = dialog.getByRole("row").last()
+  // Taller than the dialog, which scrolls down to its last order.
+  expect(
+    await dialog.evaluate(
+      (element) => element.scrollHeight > element.clientHeight
+    )
+  ).toBe(true)
+  await expect(last.getByRole("cell").first()).toHaveText("40")
+  await last.scrollIntoViewIfNeeded()
+  await expect(last).toBeInViewport()
   const phoneBox = (await dialog.boundingBox())!
   expect(phoneBox.x).toBeGreaterThanOrEqual(0)
   expect(phoneBox.x + phoneBox.width).toBeLessThanOrEqual(390)
+  expect(phoneBox.y + phoneBox.height).toBeLessThanOrEqual(844)
   expect(await scrollsSideways(table)).toBe(true)
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth)
