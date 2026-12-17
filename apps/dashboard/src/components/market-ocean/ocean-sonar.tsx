@@ -2,7 +2,6 @@ import type { StockCode } from "@workspace/relay"
 import { Effect } from "effect"
 import { useMemo, useState, type ReactNode } from "react"
 
-import type { FeedSlot } from "@/components/market-ocean/ocean-layout"
 import { useSpecialBoard } from "@/components/market-live/use-special-board"
 import { EventFeed } from "@/components/order-book-radar/event-feed"
 import { Halves } from "@/components/order-book-radar/scanner"
@@ -13,13 +12,14 @@ import {
   useRanking,
   useScannerCodes,
 } from "@/components/order-book-radar/use-ranking"
+import type { HomeSlot } from "@/components/use-rehomed"
 import type { MarketEvent } from "@/lib/order-flow-events"
 import { coverageNote } from "@/lib/order-book-radar"
 
 type Radar = ReturnType<typeof useRadarListener>
 
 /**
- * Market Ocean's Order Book Sonar (apinrdw/kumora#913): its `freshness`
+ * Market Ocean's Sonar (apinrdw/kumora#913): its `freshness`
  * pill, the scanner's toolbar, the Bid-heavy and Offer-heavy halves and the
  * events feed, ranked from `radar`, the listener on the page's viewer
  * socket. The feed goes into `feed`, under the halves or in a tab of its
@@ -42,7 +42,7 @@ export function OceanSonar({
   onSelect: (code: StockCode) => void
   onEvent: (event: MarketEvent) => void
   freshness: ReactNode
-  feed: FeedSlot
+  feed: HomeSlot
 }) {
   const watched = useMemo(() => new Set(watchlist), [watchlist])
   const board = useSpecialBoard()

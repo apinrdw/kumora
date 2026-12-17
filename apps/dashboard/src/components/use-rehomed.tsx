@@ -5,13 +5,19 @@ import { createPortal } from "react-dom"
 // and running animations; any other browser reinserts, which resets them.
 type Moves = { moveBefore?: (node: Node, child: Node | null) => void }
 
+// What a component that puts part of itself in a home's node gets: `here`,
+// a place inside it, and `into`, which portals that part to wherever the
+// node is.
+export interface HomeSlot {
+  readonly here: ReactNode
+  readonly into: (content: ReactNode) => ReactNode
+}
+
 /**
  * One DOM node that lives in one of several places, by width: `at(place)`
  * holds it while `place` is the window's, such as a tab panel and a fixed
  * grid cell. `into` portals content into it, so a move never remounts that
- * content. It exists because ui-sdk hides an unselected tab panel with a
- * layered `display:none !important` that no class can undo (spec
- * apinrdw/kumora#983, "Panes that are tabs only at some widths").
+ * content.
  *
  * `place` is undefined on the server and while the page hydrates, which
  * can't know the width: nothing is portalled then. Keep every place
@@ -19,6 +25,8 @@ type Moves = { moveBefore?: (node: Node, child: Node | null) => void }
  * the place and the node are `display: contents`, so what it holds lays
  * out in the place's parent.
  */
+// Decision: two stable tab groups, width-only tabs re-homed
+// (apps/dashboard/docs/adr/0177-market-ocean-switches-two-stable-tab-groups.md)
 export function useHome<P extends string>({ place }: { place: P | undefined }) {
   const [held] = useState(() => {
     if (typeof document === "undefined") return undefined

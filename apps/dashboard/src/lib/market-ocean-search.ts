@@ -20,8 +20,8 @@ export type MarketTab = typeof MarketTab.Type
 const OldMarket = Schema.Literals(["map", "sonar"])
 
 // The Code bar's tabs.
-const Pane = Schema.Literals(["sweeps", "readout", "allCodes", "tape"])
-export type Pane = typeof Pane.Type
+const CodeTab = Schema.Literals(["sweeps", "readout", "allCodes", "tape"])
+export type CodeTab = typeof CodeTab.Type
 
 // The phone's Watchlist · Book bar's tabs.
 const ColumnTab = Schema.Literals(["watchlist", "book"])
@@ -34,13 +34,11 @@ export interface MarketOceanSearch extends MarketBubblesSearch {
   readonly day?: WibDate | undefined
   // Each bar's tab; none for its default.
   readonly market?: MarketTab | undefined
-  readonly pane?: Pane | undefined
+  // The Code bar's, under the key `pane`, as links before #983 named it.
+  readonly pane?: CodeTab | undefined
   readonly column?: ColumnTab | undefined
   readonly event?: string | undefined
 }
-
-const decoded = <A>(schema: Schema.Codec<A>, value: unknown) =>
-  Option.getOrUndefined(Schema.decodeUnknownOption(schema)(value))
 
 /**
  * Keeps the fields that parse and drops anything else, so a stale link
@@ -54,13 +52,25 @@ export const parseMarketOceanSearch = (
   raw: Record<string, unknown>
 ): Effect.Effect<MarketOceanSearch> =>
   Effect.all([parseMarketLiveSearch(raw), parseMarketBubblesSearch(raw)]).pipe(
-    Effect.map(([{ code, day, event }, map]) => ({
-      code,
-      day,
-      market: decoded(MarketTab, raw.market) ?? decoded(OldMarket, raw.pane),
-      pane: decoded(Pane, raw.pane),
-      column: decoded(ColumnTab, raw.column) ?? decoded(ColumnTab, raw.pane),
-      event,
-      ...map,
-    }))
+    Effect.map(([{ code, day, event }, map]) => {
+      const market = Schema.decodeUnknownOption(MarketTab)
+      const column = Schema.decodeUnknownOption(ColumnTab)
+      return {
+        code,
+        day,
+        market: Option.getOrUndefined(
+          Option.orElse(market(raw.market), () =>
+            Schema.decodeUnknownOption(OldMarket)(raw.pane)
+          )
+        ),
+        pane: Option.getOrUndefined(
+          Schema.decodeUnknownOption(CodeTab)(raw.pane)
+        ),
+        column: Option.getOrUndefined(
+          Option.orElse(column(raw.column), () => column(raw.pane))
+        ),
+        event,
+        ...map,
+      }
+    })
   )

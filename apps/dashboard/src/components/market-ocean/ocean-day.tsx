@@ -25,7 +25,6 @@ import { useMarketListeners } from "@/components/market-ocean/market-listeners"
 import {
   OceanLayout,
   type BarTabs,
-  type FeedSlot,
 } from "@/components/market-ocean/ocean-layout"
 import { OceanMap } from "@/components/market-ocean/ocean-map"
 import {
@@ -35,6 +34,7 @@ import {
 } from "@/components/market-ocean/ocean-panes"
 import { OceanSonar, SonarFeed } from "@/components/market-ocean/ocean-sonar"
 import { WatchlistBooks } from "@/components/market-ocean/watchlist-books"
+import type { HomeSlot } from "@/components/use-rehomed"
 import { eventKey } from "@/lib/book-events"
 import { rememberStock } from "@/lib/last-stock"
 import type { MarketOceanSearch } from "@/lib/market-ocean-search"
@@ -103,7 +103,7 @@ function useOceanHref() {
 
 /**
  * The market panes on `market`'s day: the strip's market figures, the map
- * and the Order Book Sonar, over listeners (market-listeners.ts). `tapeView` is `view`
+ * and the Sonar, over listeners (market-listeners.ts). `tapeView` is `view`
  * with its viewer messages and a newer protocol handed to those listeners too,
  * for the live tape, whose socket is the page's one on the live day.
  */
@@ -170,7 +170,7 @@ function useMarketPanes(
         freshness={<PaneFreshness market={market} status={bubbles.status} />}
       />
     ),
-    sonar: (feed: FeedSlot) => (
+    sonar: (feed: HomeSlot) => (
       <OceanSonar
         radar={listeners.radar}
         watchlist={view.watchlist.codes}
