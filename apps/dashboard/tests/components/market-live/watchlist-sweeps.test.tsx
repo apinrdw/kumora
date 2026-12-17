@@ -6,11 +6,12 @@ import {
   type Sweep,
   type ViewerDown,
 } from "@workspace/relay"
-import { DateTime } from "effect"
+import { DateTime, Effect } from "effect"
 import { act } from "react"
 import { createRoot } from "react-dom/client"
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
 
+import { makeStandoutStore } from "@/components/market-live/standout-store"
 import { useWatchlistSweeps } from "@/components/market-live/watchlist-sweeps"
 import type { WatchlistSweepsStore } from "@/components/market-live/watchlist-sweeps-store"
 
@@ -61,12 +62,14 @@ const mount = () => {
   document.body.append(host)
   const root = createRoot(host)
   let store: WatchlistSweepsStore | undefined
+  const standouts = Effect.runSync(makeStandoutStore)
   function Page() {
     const watchlist = useWatchlistSweeps({
       day: undefined,
       cursor: undefined,
       today: WibDate.make("2026-11-09"),
       codes: CODES,
+      standouts,
       onSelect: () => {},
     })
     store = watchlist.store

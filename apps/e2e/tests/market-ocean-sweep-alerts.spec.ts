@@ -8,6 +8,7 @@ import {
 } from "../support/ingest"
 import { BUY_FIRST_NOTE, recordNotes } from "../support/sweep-sound"
 import { expect, test } from "../support/test"
+import { WATCHLIST_KEY } from "../support/watchlist"
 
 const PAGE = "/market-ocean"
 
@@ -19,7 +20,7 @@ const WARM_UP = 100
 // The warm-up's trades: a sweep each, the sides in turn.
 const WARMING = WARM_UP * 2
 
-test("a sweep that reaches its code's top-1% cutoff marks its rows on the live tape and plays one buy sound, though another code is selected, and is marked again silently after a reload, where an alert before the first click never plays", async ({
+test("a sweep that reaches its code's top-1% cutoff marks its rows on the live tape and its Watchlist sweeps row, and plays one buy sound, though another code is selected, and is marked again silently after a reload, where an alert before the first click never plays", async ({
   page,
 }) => {
   const relay = await openIngest()
@@ -27,7 +28,16 @@ test("a sweep that reaches its code's top-1% cutoff marks its rows on the live t
   // A code of its own: today's object ranks every code's sweeps all day.
   const code = freshCode("SL")
   await page.addInitScript(recordNotes)
+  // Watched, so Watchlist sweeps lists its sweeps.
+  await page.addInitScript(
+    ([key, watched]) =>
+      window.localStorage.setItem(key, JSON.stringify(watched)),
+    [WATCHLIST_KEY, [code]] as const
+  )
   await page.goto(`${DASHBOARD}${PAGE}?pane=tape`)
+  const codeTabs = page.getByRole("tablist", { name: "Code", exact: true })
+  const showTab = (name: string) =>
+    codeTabs.getByRole("tab", { name, exact: true }).click()
   const tape = page.getByRole("region", { name: "Running trades" })
   const row = (seq: number) =>
     tape.locator(`tr[data-trade-number="${base + seq}"]`)
@@ -100,6 +110,21 @@ test("a sweep that reaches its code's top-1% cutoff marks its rows on the live t
     for (const seq of [WARMING - 1, WARMING])
       await expect(row(seq)).not.toHaveAttribute("data-sweep-alert")
   }
+  // The buy-alerted sweeps' Watchlist sweeps rows, `alerts` of them, carry
+  // the alert's mark and the top-1% level every alert has; the oldest of
+  // them is the big sweep's. The later sells can alert too, as on the tape.
+  const watchedMarked = async (alerts: number) => {
+    const alerted = page
+      .getByRole("region", { name: "Watchlist sweeps" })
+      .locator(`button[data-code="${code}"][data-sweep-alert="buy"]`)
+    await expect(alerted).toHaveCount(alerts)
+    const bigRow = alerted.last()
+    await expect(bigRow).toContainText("buy sweep alert")
+    await expect(bigRow).toContainText("30 @ 505")
+    await expect(bigRow).toHaveAttribute("data-level", "1")
+    await expect(bigRow.getByLabel("Top 1%")).toHaveText("1%")
+    await expect(bigRow.getByText("▲")).toHaveClass(/text-up/)
+  }
   // The buy sounds since the page loaded. The later sell trade can alert
   // too, once another spec's trade closes its second, so only buys count.
   const buys = () =>
@@ -110,8 +135,13 @@ test("a sweep that reaches its code's top-1% cutoff marks its rows on the live t
   await marked()
   // The big buy sweep sounded once.
   await expect.poll(buys).toBe(1)
+  await showTab("Watchlist sweeps")
+  await watchedMarked(1)
+  // Back to the tape before the reload: a click after it would wake the
+  // sound this spec checks stays asleep.
+  await showTab("Running trades")
 
-  // A reload starts the tape over from a snapshot, which carries the alert.
+  // A reload starts the page over from a snapshot, which carries the alert.
   await page.reload()
   await marked()
   // The toggle is remembered, and the snapshot's alert stays silent.
@@ -145,5 +175,9 @@ test("a sweep that reaches its code's top-1% cutoff marks its rows on the live t
   expect(await buys()).toBe(0)
   await page.keyboard.press("Shift")
   expect(await buys()).toBe(0)
+  // The reloaded page's Watchlist sweeps rows are marked too, the snapshot's
+  // alert and the new one.
+  await showTab("Watchlist sweeps")
+  await watchedMarked(2)
   relay.close()
 })

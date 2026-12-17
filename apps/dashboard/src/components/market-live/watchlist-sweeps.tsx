@@ -13,6 +13,7 @@ import { makeStoredValue } from "@/lib/stored-value"
 import { CodeSweepList, RowCounts } from "./code-sweep-list"
 import { runLoad } from "./recorded-day"
 import type { ReplayCursor } from "./replay-cursor"
+import type { StandoutStore } from "./standout-store"
 import {
   makeWatchlistSweepsStore,
   type WatchlistSweepsStore,
@@ -81,6 +82,7 @@ function WatchlistSweeps({
       label="Watchlist sweeps"
       listLabel="Watchlist sweeps, newest first"
       rows={rows}
+      levels
       onSelect={onSelect}
       empty={
         watching === 0
@@ -128,29 +130,32 @@ function WatchlistSweeps({
  * code's day so far loaded from the per-code recorded Sweeps resource
  * whenever the store awaits it, and the tab over it: live, or a recorded
  * `day`'s at its `cursor`, which hears no message, so each code loads once.
+ * Its rows take their levels from `standouts`, the page's standout store.
  */
 export function useWatchlistSweeps({
   day,
   today,
   cursor,
   codes,
+  standouts,
   onSelect,
 }: {
   day: WibDate | undefined
   today: WibDate
   cursor: ReplayCursor | undefined
   codes: ReadonlyArray<StockCode>
+  standouts: StandoutStore
   onSelect: (code: StockCode) => void
 }) {
   const date = day ?? today
   // Another day's rows are none of this one's: a new day starts a new store.
   const [kept, hold] = useState(() => ({
     date,
-    store: Effect.runSync(makeWatchlistSweepsStore),
+    store: Effect.runSync(makeWatchlistSweepsStore(standouts)),
   }))
   let { store } = kept
   if (kept.date !== date) {
-    store = Effect.runSync(makeWatchlistSweepsStore)
+    store = Effect.runSync(makeWatchlistSweepsStore(standouts))
     hold({ date, store })
   }
   useEffect(() => store.watch(codes), [store, codes])

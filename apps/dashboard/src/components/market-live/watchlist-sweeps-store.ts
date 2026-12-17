@@ -1,22 +1,32 @@
 import {
   INDEX_CODES,
   TradeNumberOrder,
+  wibDateAt,
+  type AlertSide,
   type RecordedSweeps,
   type SidedSweep,
   type StockCode,
+  type StandoutLevel,
   type Sweep,
+  type TradeNumber,
   type ViewerDown,
+  type WibDate,
 } from "@workspace/relay"
 import { DateTime, Effect } from "effect"
 
 import { isBigSweep, sweepMinute } from "@/lib/sweeps"
 
+import type { StandoutStore } from "./standout-store"
+
 // One row of Watchlist sweeps: a whole sweep of a watchlist code, never an
 // auction match, which has no side. Its key is its code and first trade's
-// number, as a standout sweep's.
+// number, as a standout sweep's. On the live day, its standout level when it
+// is a standout sweep, and its side when it set off a sweep alert.
 export interface WatchlistSweep {
   readonly code: StockCode
   readonly sweep: SidedSweep
+  readonly level?: StandoutLevel | undefined
+  readonly alert?: AlertSide | undefined
 }
 
 // A day load the store waits for: `code`'s day so far from the per-code
@@ -51,6 +61,9 @@ export interface WatchlistSweepsStore {
 
 const ROWS = 500
 
+// A trade of a code, as a sweep alert names its trades.
+const tradeKey = (code: StockCode, trade: TradeNumber) => `${code} ${trade}`
+
 const isSided = (sweep: Sweep): sweep is SidedSweep => sweep.side !== "none"
 
 // One code's sweeps by minute: its last day load's, and those deltas carried
@@ -80,15 +93,19 @@ const byMinute = (sweeps: ReadonlyArray<Sweep>) => {
   return minutes
 }
 
-// Every watched code's sweeps, or with `bigOnly` its Big trades alone,
-// newest first.
-const allRows = (codes: ReadonlyMap<StockCode, Held>, bigOnly: boolean) => {
+// Every watched code's sweeps, or with `bigOnly` its Big trades alone, as
+// `row` makes them, newest first.
+const allRows = (
+  codes: ReadonlyMap<StockCode, Held>,
+  bigOnly: boolean,
+  row: (code: StockCode, sweep: SidedSweep) => WatchlistSweep
+) => {
   const rows: Array<WatchlistSweep> = []
   for (const [code, held] of codes)
     for (const sweeps of new Map([...held.answered, ...held.carried]).values())
       for (const sweep of sweeps)
         if (isSided(sweep) && (!bigOnly || Effect.runSync(isBigSweep(sweep))))
-          rows.push({ code, sweep })
+          rows.push(row(code, sweep))
   return rows.sort(newestFirst)
 }
 
@@ -112,9 +129,22 @@ const rowsUpTo = (all: ReadonlyArray<WatchlistSweep>, at: number) => {
 // load may have been read before then. An answer to an older ask is
 // dropped. A recorded day hears no snapshot: its one load per code is the
 // day.
-export const makeWatchlistSweepsStore = Effect.sync(
-  (): WatchlistSweepsStore => {
+//
+// A live row joins its level from `standouts`, the page's standout store; a
+// recorded day's holds none. A sweep alert marks the row whose sweep holds
+// its trades, as it marked them on the tape. A snapshot keeps the marks: a
+// restarted object's holds only the alerts it decided since. A snapshot of
+// another WIB day drops them.
+// Decision: sweep alerts live only in object memory; the page keeps its marks
+// (apps/dashboard/docs/adr/0087-sweep-alerts-live-only-in-the-object-s-memory.md)
+export const makeWatchlistSweepsStore = (
+  standouts: Pick<StandoutStore, "level" | "subscribe">
+) =>
+  Effect.sync((): WatchlistSweepsStore => {
     const codes = new Map<StockCode, Held>()
+    // Each alerted trade's side, by `tradeKey`.
+    const alerts = new Map<string, AlertSide>()
+    let day: WibDate | undefined
     // By Big only: every row, newest first, and the last cut of them.
     const sorted = new Map<boolean, ReadonlyArray<WatchlistSweep>>()
     const cuts = new Map<
@@ -127,6 +157,18 @@ export const makeWatchlistSweepsStore = Effect.sync(
       sorted.clear()
       cuts.clear()
       for (const listener of listeners) listener()
+    }
+    standouts.subscribe(changed)
+    const mark = (message: ViewerDown) => {
+      if (message._tag === "Snapshot") {
+        const today = Effect.runSync(wibDateAt(message.at))
+        if (day !== undefined && today !== day) alerts.clear()
+        day = today
+      }
+      for (const alert of message.sweepAlerts ?? [])
+        for (const trade of alert.tradeNumbers)
+          alerts.set(tradeKey(alert.code, trade), alert.side)
+      return (message.sweepAlerts?.length ?? 0) > 0
     }
     const ask = (held: Held) => {
       asks += 1
@@ -177,7 +219,12 @@ export const makeWatchlistSweepsStore = Effect.sync(
         if (cut?.at !== at) {
           let all = sorted.get(bigOnly)
           if (all === undefined) {
-            all = allRows(codes, bigOnly)
+            all = allRows(codes, bigOnly, (code, sweep) => ({
+              code,
+              sweep,
+              level: standouts.level(code, sweep),
+              alert: alerts.get(tradeKey(code, sweep.firstTrade)),
+            }))
             sorted.set(bigOnly, all)
           }
           cut = { at, rows: rowsUpTo(all, at) }
@@ -186,6 +233,7 @@ export const makeWatchlistSweepsStore = Effect.sync(
         return cut.rows
       },
       apply: (message, firstOnSocket) => {
+        const marked = mark(message)
         if (message._tag === "Snapshot") {
           let asked = false
           for (const held of codes.values()) {
@@ -198,10 +246,10 @@ export const makeWatchlistSweepsStore = Effect.sync(
             ask(held)
             asked = true
           }
-          if (asked) changed()
+          if (asked || marked) changed()
           return
         }
-        let heard = false
+        let heard = marked
         for (const minute of message.sweeps ?? []) {
           const held = codes.get(minute.code)
           if (held === undefined) continue
@@ -215,5 +263,4 @@ export const makeWatchlistSweepsStore = Effect.sync(
         return () => void listeners.delete(listener)
       },
     }
-  }
-)
+  })

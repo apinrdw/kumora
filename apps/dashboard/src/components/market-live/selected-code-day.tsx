@@ -268,6 +268,7 @@ export function useSelectedCodeDay({
       today,
       cursor,
       codes: watchlist.codes,
+      standouts,
       onSelect: select,
     })
   const gaps = useRecordedDay({

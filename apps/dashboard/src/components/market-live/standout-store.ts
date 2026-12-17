@@ -1,9 +1,12 @@
 import {
   keptStandouts,
   shownStandouts,
+  standoutKey,
   wibDateAt,
+  type SidedSweep,
   type StandoutLevel,
   type StandoutSweep,
+  type StockCode,
   type ViewerDown,
   type WibDate,
 } from "@workspace/relay"
@@ -14,6 +17,11 @@ export interface StandoutStore {
   // The standout sweeps of every code shown at `level`, newest first: the
   // same list until the rows change.
   readonly shown: (level: StandoutLevel) => ReadonlyArray<StandoutSweep>
+  // The level of `code`'s `sweep` when it is a standout sweep the page holds.
+  readonly level: (
+    code: StockCode,
+    sweep: SidedSweep
+  ) => StandoutLevel | undefined
   readonly apply: (message: ViewerDown) => void
   readonly subscribe: (listener: () => void) => () => void
 }
@@ -34,6 +42,8 @@ export const makeStandoutStore = Effect.sync((): StandoutStore => {
   let day: WibDate | undefined
   // `shown`'s answer per level for the current `rows`.
   let shown = new Map<StandoutLevel, ReadonlyArray<StandoutSweep>>()
+  // Each row's level by `standoutKey`, for the current `rows`.
+  let levels: Map<string, StandoutLevel> | undefined
   const listeners = new Set<() => void>()
   const changed = () => {
     for (const listener of listeners) listener()
@@ -45,6 +55,7 @@ export const makeStandoutStore = Effect.sync((): StandoutStore => {
     if (!another) return
     rows = []
     shown = new Map()
+    levels = undefined
     changed()
   }
   const add = (arriving: ReadonlyArray<StandoutSweep>) => {
@@ -52,6 +63,7 @@ export const makeStandoutStore = Effect.sync((): StandoutStore => {
     if (next === rows) return
     rows = next
     shown = new Map()
+    levels = undefined
     changed()
   }
   return {
@@ -61,6 +73,12 @@ export const makeStandoutStore = Effect.sync((): StandoutStore => {
       const rowsAt = Effect.runSync(shownStandouts(rows, level))
       shown.set(level, rowsAt)
       return rowsAt
+    },
+    level: (code, sweep) => {
+      levels ??= new Map(
+        rows.map((row) => [Effect.runSync(standoutKey(row)), row.level])
+      )
+      return levels.get(Effect.runSync(standoutKey({ code, sweep })))
     },
     apply: (message) => {
       if (message._tag === "Snapshot") startDay(message.at)
