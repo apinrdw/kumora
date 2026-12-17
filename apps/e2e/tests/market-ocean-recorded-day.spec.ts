@@ -487,10 +487,10 @@ test("a recorded day's tape shows each trade's Buyer and Seller as the extension
   await expect(
     page.getByRole("group", { name: "Market conditions" })
   ).toContainText("RECORDED")
-  // `pane=tape` shows the tape in the right column's tabs.
+  // `pane=tape` shows the tape in the Code group's tabs.
   await expect(
     page
-      .getByRole("tablist", { name: "Market panes" })
+      .getByRole("tablist", { name: "Code", exact: true })
       .getByRole("tab", { selected: true })
   ).toHaveText("Running trades")
   // The price cell keeps its index; Buyer and Seller follow Value.
@@ -510,11 +510,11 @@ test("a recorded day's tape shows each trade's Buyer and Seller as the extension
     )
   expect(await clipped()).toEqual([])
   await page.setViewportSize({ width: 390, height: 844 })
-  // A phone shows one pane at a time, behind its tab bar
+  // A phone shows one pane of each group at a time, behind its bar
   // (ocean-layout.tsx).
   await page
-    .getByRole("tablist", { name: "Panes" })
-    .getByRole("tab", { name: "Tape" })
+    .getByRole("tablist", { name: "Code", exact: true })
+    .getByRole("tab", { name: "Running trades" })
     .click()
   await expect(cells(base + 2).nth(2)).toContainText("505")
   expect(await clipped()).toEqual([])

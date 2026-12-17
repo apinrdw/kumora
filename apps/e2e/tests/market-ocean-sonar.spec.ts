@@ -23,6 +23,20 @@ const PAGE = "/market-ocean"
 const sonar = (page: Page) =>
   page.getByRole("region", { name: "Sonar", exact: true })
 
+// The Market group's bar, and the Watchlist · Book bar below 1280 px.
+const marketBar = (page: Page) =>
+  page.getByRole("tablist", { name: "Market", exact: true })
+const columnBar = (page: Page) =>
+  page.getByRole("tablist", { name: "Watchlist and Book", exact: true })
+
+// The Sonar's feed in the Events tab, below 2560 px.
+const eventsTab = async (page: Page) => {
+  await marketBar(page).getByRole("tab", { name: "Events" }).click()
+  return page
+    .getByRole("tabpanel", { name: "Events" })
+    .getByRole("region", { name: "Events" })
+}
+
 const half = (page: Page, name: "Bid-heavy" | "Offer-heavy") =>
   sonar(page).getByRole("region", { name })
 
@@ -61,7 +75,7 @@ test("the halves rank the scanner's codes, and a row's click selects its code fo
     ...bookOf(offer, 100, 300),
   ])
   await withFigures(page, [strong, weak, offer])
-  await page.goto(`${DASHBOARD}${PAGE}?code=BBCA`)
+  await page.goto(`${DASHBOARD}${PAGE}?code=BBCA&market=sonar`)
   await search(page, "OB")
   // As the Order Book Sonar ranks them: by imbalance, high to low.
   await expect.poll(() => codesOf(page, "Bid-heavy")).toEqual([strong, weak])
@@ -110,20 +124,21 @@ test("an event's click selects its code and the book readout's list lands on it"
   await withFigures(page, [code], (sentAt) => [
     eaten(code, (first ??= sentAt), 5_000),
   ])
-  await page.goto(`${DASHBOARD}${PAGE}?code=BBCA`)
+  // From 2560 px the Sonar holds the events under its halves.
+  await page.goto(`${DASHBOARD}${PAGE}?code=BBCA&market=sonar`)
   await search(page, "OE")
   const item = sonar(page)
     .getByRole("region", { name: "Events" })
     .getByRole("button", { name: new RegExp(code) })
   await expect(item).toContainText("Eaten")
   await item.click()
-  await expect(page).toHaveURL(new RegExp(`[?&]code=${code}&event=`))
+  await expect(page).toHaveURL(new RegExp(`[?&]code=${code}&.*event=`))
   await chartShows(page, code)
   // From 2560 px the readout is behind the book column's Readout tab, which
   // the event shows.
   await expect(
     page
-      .getByRole("tablist", { name: "Code panes" })
+      .getByRole("tablist", { name: "Code", exact: true })
       .getByRole("tab", { name: "Readout" })
   ).toHaveAttribute("aria-selected", "true")
   const picked = page
@@ -132,6 +147,40 @@ test("an event's click selects its code and the book readout's list lands on it"
     .getByRole("button", { name: /Eaten/ })
   await expect(picked).toHaveAttribute("aria-pressed", "true")
   await expect(picked).toBeInViewport()
+  relay.close()
+})
+
+test("from 1280 px, an event's click in the Events tab lands the readout, fixed under the Code group, on it", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1920, height: 1080 })
+  const code = freshCode("OM")
+  const relay = await openIngest()
+  await relay.sendStockbit(bookOf(code, 300, 100))
+  let first: number | undefined
+  await withFigures(page, [code], (sentAt) => [
+    eaten(code, (first ??= sentAt), 5_000),
+  ])
+  await page.goto(`${DASHBOARD}${PAGE}?code=BBCA&market=sonar`)
+  await expect(sonar(page)).toHaveAttribute("data-feed", "live")
+  await search(page, "OM")
+  const item = (await eventsTab(page)).getByRole("button", {
+    name: new RegExp(code),
+  })
+  await expect(item).toContainText("Eaten")
+  await item.click()
+  await expect(page).toHaveURL(new RegExp(`[?&]code=${code}&.*event=`))
+  await chartShows(page, code)
+  const picked = page
+    .getByRole("region", { name: "Book readout" })
+    .getByRole("region", { name: "Events" })
+    .getByRole("button", { name: /Eaten/ })
+  await expect(picked).toHaveAttribute("aria-pressed", "true")
+  await expect(picked).toBeInViewport()
+  // The Events tab stays.
+  await expect(
+    marketBar(page).getByRole("tab", { name: "Events" })
+  ).toHaveAttribute("aria-selected", "true")
   relay.close()
 })
 
@@ -150,17 +199,19 @@ test.describe("on a phone", () => {
     await withFigures(page, [code], (sentAt) => [
       eaten(code, (first ??= sentAt), 5_000),
     ])
-    await page.goto(`${DASHBOARD}${PAGE}?code=BBCA&pane=sonar`)
+    await page.goto(`${DASHBOARD}${PAGE}?code=BBCA&market=sonar`)
     // Hydrated: the Sonar's feed is live.
     await expect(sonar(page)).toHaveAttribute("data-feed", "live")
     await search(page, "OP")
-    const item = sonar(page)
-      .getByRole("region", { name: "Events" })
-      .getByRole("button", { name: new RegExp(code) })
+    const item = (await eventsTab(page)).getByRole("button", {
+      name: new RegExp(code),
+    })
     await expect(item).toContainText("Eaten")
+    // The Watchlist tab shown: the event shows the Book tab instead.
+    await columnBar(page).getByRole("tab", { name: "Watchlist" }).click()
     await item.click()
     await expect(page).toHaveURL(new RegExp(`[?&]code=${code}(&|$)`))
-    const tabs = page.getByRole("tablist", { name: "Panes", exact: true })
+    const tabs = columnBar(page)
     await expect(tabs.getByRole("tab", { name: "Book" })).toHaveAttribute(
       "aria-selected",
       "true"
@@ -185,8 +236,8 @@ test.describe("on a phone", () => {
       eaten(code, (first ??= sentAt), 5_000),
     ])
     // The link, from an event's click at the file's 5120 px: it keeps the
-    // pane the reader had, the Sonar.
-    await page.goto(`${DASHBOARD}${PAGE}?code=BBCA&pane=sonar`)
+    // Market tab the reader had, the Sonar, and the Code tab, the tape.
+    await page.goto(`${DASHBOARD}${PAGE}?code=BBCA&market=sonar&pane=tape`)
     await search(page, "OL")
     await sonar(page)
       .getByRole("region", { name: "Events" })
@@ -194,11 +245,12 @@ test.describe("on a phone", () => {
       .click()
     await expect(page).toHaveURL(new RegExp(`[?&]code=${code}&.*event=`))
     const link = new URL(page.url())
-    expect(link.searchParams.get("pane")).toBe("sonar")
+    expect(link.searchParams.get("market")).toBe("sonar")
+    expect(link.searchParams.get("pane")).toBe("tape")
 
     await page.setViewportSize({ width: 390, height: 844 })
     await page.goto(link.href)
-    const tabs = page.getByRole("tablist", { name: "Panes", exact: true })
+    const tabs = columnBar(page)
     await expect(tabs.getByRole("tab", { name: "Book" })).toHaveAttribute(
       "aria-selected",
       "true"
@@ -210,13 +262,21 @@ test.describe("on a phone", () => {
     await expect(picked).toHaveAttribute("aria-pressed", "true")
     await expect(picked).toBeInViewport()
 
-    // Another tab leaves the event's Book tab.
-    await tabs.getByRole("tab", { name: "Sonar" }).click()
-    await expect(tabs.getByRole("tab", { name: "Sonar" })).toHaveAttribute(
+    // A tab of another bar keeps the event; another tab of its bar leaves it.
+    await marketBar(page).getByRole("tab", { name: "Map" }).click()
+    await expect(
+      marketBar(page).getByRole("tab", { name: "Map" })
+    ).toHaveAttribute("aria-selected", "true")
+    await expect(page).toHaveURL(/[?&]event=/)
+    await tabs.getByRole("tab", { name: "Watchlist" }).click()
+    await expect(tabs.getByRole("tab", { name: "Watchlist" })).toHaveAttribute(
       "aria-selected",
       "true"
     )
-    await expect(sonar(page)).toBeVisible()
+    await expect(page).not.toHaveURL(/[?&]event=/)
+    await expect(
+      page.getByRole("region", { name: "Watchlist", exact: true })
+    ).toBeVisible()
     relay.close()
   })
 })
@@ -260,7 +320,7 @@ test("the Order Book Sonar's old address opens Market Ocean's Sonar pane", async
   page,
 }) => {
   await page.goto(`${DASHBOARD}/order-book-radar`)
-  await expect(page).toHaveURL(/\/market-ocean\?pane=sonar$/)
+  await expect(page).toHaveURL(/\/market-ocean\?market=sonar$/)
   await expect(sonar(page)).toBeVisible()
 })
 
@@ -287,7 +347,7 @@ test("with Market Ocean open in another tab, a book alert is told once", async (
   // Wide enough for every pane at once, as the other tests here.
   await ocean.setViewportSize({ width: 5120, height: 1440 })
   const oceanFeed = await pulledFeed(ocean)
-  await ocean.goto(`${DASHBOARD}${PAGE}?code=BBCA`)
+  await ocean.goto(`${DASHBOARD}${PAGE}?code=BBCA&market=sonar`)
   await expect(sonar(ocean)).toHaveAttribute("data-feed", "live")
   await ocean.getByRole("button", { name: "Alert rules" }).click()
   const sheet = ocean.getByRole("dialog", { name: "Alert rules" })
