@@ -18,5 +18,6 @@ Sites:
 
 - `apps/dashboard/src/server/market-live/order-queue.ts`
 - `apps/dashboard/src/server/market-live/order-queue-snapshots.ts`
+- `apps/dashboard/src/components/order-queue/recorded-order-queue.tsx`
 
 Source: apinrdw/kumora#993

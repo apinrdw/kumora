@@ -40,6 +40,8 @@ const heldOf = (answer: Option.Option<OrderQueueAnswer>): Held => {
 
 // The time a replay asks at: at the close, the end of the day, so a level
 // fetched after the close (its brokers shown) is read there.
+// Decision: a day records only the Order queues viewers fetch
+// (apps/dashboard/docs/adr/0178-a-day-records-only-the-order-queues-viewers-fetch.md)
 const askedTime = (cursor: ReplayCursor, at: number) =>
   at >= cursor.day.close ? cursor.day.close + 86_400_000 : at
 
