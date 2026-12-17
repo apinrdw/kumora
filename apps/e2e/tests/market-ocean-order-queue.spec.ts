@@ -131,6 +131,32 @@ test("a ladder level opens its Order queue below the book, fetched through the r
   await expect(
     queue.getByText(/^Stockbit · fetched \d\d:\d\d:\d\d$/)
   ).toBeVisible()
+  await expect(queue.getByLabel("Order queue summary")).toHaveText(
+    "2 orders shown · 1,240 open lots · largest 1,200 lots"
+  )
+  // Sorting by lot, largest first, hides Queue and Queue lot.
+  const lotHeader = queue.getByRole("columnheader", {
+    name: "Lot",
+    exact: true,
+  })
+  await lotHeader.getByRole("button").click()
+  await lotHeader.getByRole("button").click()
+  await expect(lotHeader).toHaveAttribute("aria-sort", "descending")
+  await expect(queue.getByRole("columnheader")).toHaveText([
+    "Time",
+    "Action",
+    "Price",
+    "Status",
+    "Open",
+    "Lot",
+    "Board",
+    "Order ID",
+  ])
+  await expect(
+    queue.getByRole("row").nth(1).getByRole("cell").last()
+  ).toHaveText("102")
+  await queue.getByRole("button", { name: "Time" }).click()
+  await expect(queue.getByRole("columnheader")).toHaveCount(10)
   await expect(
     book.getByRole("button", { name: "Order queue at bid 1,000" })
   ).toHaveAttribute("aria-pressed", "true")
