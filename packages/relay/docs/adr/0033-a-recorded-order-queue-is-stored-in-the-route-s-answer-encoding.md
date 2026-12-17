@@ -4,8 +4,6 @@ A trading day records each Order queue page a viewer fetched (ADR 0178 in `apps/
 
 So the answer's shape is a stored format, not just a wire format. A new optional field reads on every row and object already stored. Any other change (a field renamed, removed, retyped or made required, a tag renamed) breaks the days already recorded: it needs a cold-day answers version bump or a read that converts (ADR 0066 in `apps/dashboard`), and a read of the day store's rows that converts, since that table has no version.
 
-`hasNextPage`, a required field, was removed in favour of `next` (ADR 0034) with neither. That is safe for two reasons. The decoder ignores a key the answer no longer has, so a page stored with `hasNextPage` still reads, and no recorded answer ever said it: a snapshot's pages are joined whether more followed or not. And no released day holds the table: it ships first with the release that already has `next`, so only preview stages ever stored the old shape. Once a released day holds it, the rule above applies.
-
 Rejected:
 
 - A storage format of its own, mapped to and from the answer: a second shape to keep in step for every field, for no reader but the route.
