@@ -8,6 +8,7 @@ import {
   StockCode,
   WibDate,
   decodeOrderQueueAnswer,
+  encodeBookChunk,
   recordedDayPath,
 } from "@workspace/relay"
 import { DateTime, Effect } from "effect"
@@ -56,6 +57,8 @@ const stockbitPage = (
 test("a ladder level opens its Order queue below the book, fetched through the relay", async ({
   page,
 }) => {
+  // The live day, then today replayed.
+  test.setTimeout(60_000)
   // A code of its own: today's trading-day object keeps every code's last
   // book, from earlier runs too.
   const code = freshCode("OQ")
@@ -196,6 +199,45 @@ test("a ladder level opens its Order queue below the book, fetched through the r
   // with its fetch time and age and no Refresh, never asking the relay.
   const askedLive = relay.orderQueueRequests().length
   const day = WibDate.make(wibToday())
+  // Its book as the ladder showed it, at every minute, with no relay gap:
+  // the closed relay leaves today's object a gap to the close.
+  await page.route(
+    (url) => url.pathname === `/market-live/days/${day}/gaps`,
+    (route) => route.fulfill({ json: { gaps: [] } })
+  )
+  await page.route(
+    (url) => url.pathname === `/market-live/days/${day}/books/${code}`,
+    (route) => {
+      const minute = Number(
+        new URL(route.request().url()).searchParams.get("minute")
+      )
+      const bids = [
+        { price: 1000, lots: 1250, orders: 3 },
+        { price: 995, lots: 80, orders: 2 },
+      ]
+      const offers = [{ price: 1005, lots: 50, orders: 1 }]
+      return route.fulfill({
+        contentType: "application/json",
+        body: Effect.runSync(
+          encodeBookChunk({
+            code: StockCode.make(code),
+            minute: DateTime.makeUnsafe(minute),
+            start: {
+              _tag: "OrderBook",
+              code: StockCode.make(code),
+              bids,
+              offers,
+              bidLots: 1330,
+              offerLots: 50,
+              at: DateTime.makeUnsafe(minute),
+              provenance: "Stockbit",
+            },
+            deltas: [],
+          })
+        ),
+      })
+    }
+  )
   await page.goto(`${DASHBOARD}/market-ocean?code=${code}&day=${day}`)
   await expect(
     page.getByRole("group", { name: "Market conditions" })
