@@ -1,7 +1,9 @@
+import type { Answered } from "@workspace/client"
 import {
   IHSG,
   StockCode,
   TradeNumber,
+  ViewerProtocolVersion,
   type StandoutLevel,
   type Sweep,
   type ViewerDown,
@@ -14,6 +16,7 @@ import { makeWatchlistSweepsStore } from "@/components/market-live/watchlist-swe
 
 const UNTR = StockCode.make("UNTR")
 const BBCA = StockCode.make("BBCA")
+const TLKM = StockCode.make("TLKM")
 
 const snapshot: ViewerDown = {
   _tag: "Snapshot",
@@ -30,6 +33,24 @@ const snapshot: ViewerDown = {
   },
 }
 
+// What a snapshot answers: a Select naming `codes`, as the first snapshot
+// on its socket or a later one.
+const answering = (
+  first: boolean,
+  codes: ReadonlyArray<StockCode>
+): Answered => ({
+  first,
+  select: {
+    _tag: "Select",
+    protocolVersion: ViewerProtocolVersion,
+    selected: codes[0] ?? IHSG,
+    watchlist: codes,
+  },
+})
+
+// A socket's first snapshot, its Select naming every code the tests watch.
+const OPENED = answering(true, [UNTR, BBCA, TLKM, IHSG])
+
 // A Watchlist sweeps store over a live page's standout store, which the
 // page feeds each message too (`hear`).
 const makeStore = Effect.map(makeStandoutStore, (standouts) => {
@@ -39,7 +60,7 @@ const makeStore = Effect.map(makeStandoutStore, (standouts) => {
     // A snapshot heard here is its socket's first, as on a reconnect.
     hear: (message: ViewerDown) => {
       standouts.apply(message)
-      store.apply(message, message._tag === "Snapshot")
+      store.apply(message, message._tag === "Snapshot" ? OPENED : undefined)
     },
   }
 })
@@ -117,7 +138,7 @@ const answerAll = (
 const asShown = (row: { code: StockCode; sweep: Sweep }) =>
   `${row.code} ${row.sweep.firstTrade} ${row.sweep.lots}`
 
-const RANDOM_CODES = [UNTR, BBCA, StockCode.make("TLKM")]
+const RANDOM_CODES = [UNTR, BBCA, TLKM]
 const MINUTES = ["09:00", "09:01", "09:02", "09:03"]
 
 // A seeded source of numbers in [0, 1).
@@ -163,12 +184,15 @@ const randomAt = (next: () => number) =>
   )
 
 // What Watchlist sweeps lists, worked out apart from the store: each
-// watched code's minutes as last answered and as carried since the last
-// snapshot, the carried copy shown; every shown sweep with a side up to
-// `at`, sorted newest first and cut at 500.
+// watched code's minutes as last answered and as carried since the snapshot
+// that last asked for its day, the carried copy shown; every shown sweep
+// with a side up to `at`, sorted newest first and cut at 500. A snapshot
+// asks for a code's day when its Select names the code and the snapshot
+// before it didn't, or when it is its socket's first.
 const reference = () => {
   const answered = new Map<StockCode, Map<string, ReadonlyArray<Sweep>>>()
   const carried = new Map<StockCode, Map<string, ReadonlyArray<Sweep>>>()
+  const acknowledged = new Set<StockCode>()
   let watched: ReadonlyArray<StockCode> = []
   const shownSweeps = () =>
     watched.flatMap((code) =>
@@ -186,12 +210,22 @@ const reference = () => {
         if (!codes.includes(code)) {
           answered.delete(code)
           carried.delete(code)
+          acknowledged.delete(code)
         }
     },
-    snapshot: () => {
-      for (const [code, minutes] of carried)
-        answered.set(code, new Map([...(answered.get(code) ?? []), ...minutes]))
-      carried.clear()
+    snapshot: (first: boolean, named: ReadonlyArray<StockCode>) => {
+      for (const code of watched) {
+        const known = acknowledged.has(code) && !first
+        acknowledged.delete(code)
+        if (!named.includes(code)) continue
+        acknowledged.add(code)
+        if (known) continue
+        answered.set(
+          code,
+          new Map([...(answered.get(code) ?? []), ...(carried.get(code) ?? [])])
+        )
+        carried.delete(code)
+      }
     },
     answer: (code: StockCode, day: Map<string, ReadonlyArray<Sweep>>) =>
       void answered.set(code, day),
@@ -225,7 +259,7 @@ describe("Watchlist sweeps", () => {
       Effect.gen(function* () {
         const store = yield* makeStore
         store.watch([UNTR, BBCA])
-        store.apply(snapshot, true)
+        store.apply(snapshot, OPENED)
         answerAll(store, {
           UNTR: [sweep(1, "09:00:05", 10), sweep(2, "09:01:10", 20)],
           BBCA: [sweep(3, "09:00:30", 30)],
@@ -235,8 +269,7 @@ describe("Watchlist sweeps", () => {
           delta(UNTR, "09:01", [
             sweep(2, "09:01:10", 25),
             sweep(4, "09:01:40", 5),
-          ]),
-          false
+          ])
         )
         expect(shown(store)).toStrictEqual([
           "UNTR 4 5",
@@ -253,8 +286,8 @@ describe("Watchlist sweeps", () => {
       Effect.gen(function* () {
         const store = yield* makeStore
         store.watch([UNTR])
-        store.apply(snapshot, true)
-        store.apply(delta(UNTR, "09:01", [sweep(2, "09:01:10", 25)]), false)
+        store.apply(snapshot, OPENED)
+        store.apply(delta(UNTR, "09:01", [sweep(2, "09:01:10", 25)]))
         // The load was read before the delta's regroup.
         answerAll(store, {
           UNTR: [sweep(1, "09:00:05", 10), sweep(2, "09:01:10", 20)],
@@ -267,7 +300,7 @@ describe("Watchlist sweeps", () => {
     Effect.gen(function* () {
       const store = yield* makeStore
       store.watch([UNTR])
-      store.apply(snapshot, true)
+      store.apply(snapshot, OPENED)
       answerAll(store, {
         UNTR: [
           { ...sweep(1, "08:58:00", 54), side: "none" },
@@ -282,9 +315,9 @@ describe("Watchlist sweeps", () => {
     Effect.gen(function* () {
       const store = yield* makeStore
       store.watch([UNTR])
-      store.apply(snapshot, true)
+      store.apply(snapshot, OPENED)
       answerAll(store, {})
-      store.apply(delta(BBCA, "09:01", [sweep(2, "09:01:10", 25)]), false)
+      store.apply(delta(BBCA, "09:01", [sweep(2, "09:01:10", 25)]))
       expect(shown(store)).toStrictEqual([])
     })
   )
@@ -293,7 +326,7 @@ describe("Watchlist sweeps", () => {
     Effect.gen(function* () {
       const store = yield* makeStore
       store.watch([UNTR])
-      store.apply(snapshot, true)
+      store.apply(snapshot, OPENED)
       answerAll(store, {
         UNTR: Array.from({ length: 501 }, (_, index) =>
           sweep(
@@ -316,7 +349,7 @@ describe("Watchlist sweeps", () => {
       Effect.gen(function* () {
         const store = yield* makeStore
         store.watch([UNTR, BBCA])
-        store.apply(snapshot, true)
+        store.apply(snapshot, OPENED)
         // Rp1 B is 10,000 lots at Rp1,000: Big; one lot less is not.
         answerAll(store, {
           UNTR: [sweep(1, "09:00:05", 10_000), sweep(2, "09:00:10", 9_999)],
@@ -326,8 +359,7 @@ describe("Watchlist sweeps", () => {
           delta(UNTR, "09:01", [
             sweep(4, "09:01:05", 20_000),
             sweep(5, "09:01:10", 5),
-          ]),
-          false
+          ])
         )
         expect(shown(store, true)).toStrictEqual([
           "UNTR 4 20000",
@@ -348,7 +380,7 @@ describe("Watchlist sweeps", () => {
     Effect.gen(function* () {
       const store = yield* makeStore
       store.watch([UNTR])
-      store.apply(snapshot, true)
+      store.apply(snapshot, OPENED)
       // 600 sweeps, every other one Big: the oldest Big trade still shows.
       answerAll(store, {
         UNTR: Array.from({ length: 600 }, (_, index) =>
@@ -371,7 +403,7 @@ describe("Watchlist sweeps", () => {
       Effect.gen(function* () {
         const store = yield* makeStore
         store.watch([UNTR])
-        store.apply(snapshot, true)
+        store.apply(snapshot, OPENED)
         answerAll(store, { UNTR: [sweep(1, "09:00:05", 10)] })
         store.watch([UNTR, BBCA])
         expect(store.awaiting().map((load) => load.code)).toStrictEqual([BBCA])
@@ -395,7 +427,7 @@ describe("Watchlist sweeps", () => {
         const store = yield* makeStore
         store.watch([UNTR])
         const [first] = store.awaiting()
-        store.apply(snapshot, true)
+        store.apply(snapshot, OPENED)
         answerAll(store, { UNTR: [sweep(1, "09:00:05", 10)] })
         if (first !== undefined)
           store.answer(first, { code: UNTR, sweeps: [sweep(9, "09:05:00", 9)] })
@@ -407,7 +439,7 @@ describe("Watchlist sweeps", () => {
     Effect.gen(function* () {
       const store = yield* makeStore
       store.watch([IHSG])
-      store.apply(snapshot, true)
+      store.apply(snapshot, OPENED)
       expect(store.awaiting()).toStrictEqual([])
       expect(store.watching()).toBe(0)
     })
@@ -429,7 +461,7 @@ describe("Watchlist sweeps", () => {
         expect(store.rows(true)).toBe(big)
         expect(heard).toBeGreaterThan(0)
         const before = heard
-        store.apply(delta(UNTR, "09:01", [sweep(2, "09:01:10", 25)]), false)
+        store.apply(delta(UNTR, "09:01", [sweep(2, "09:01:10", 25)]))
         expect(heard).toBe(before + 1)
         expect(store.rows(false)).not.toBe(rows)
       })
@@ -537,33 +569,108 @@ describe("Watchlist sweeps", () => {
   )
 
   it.effect(
-    "a re-Select's snapshot loads no code again, but an added code's and a reconnect's do",
+    "a snapshot loads a code's day again only when it is the first to answer a Select naming the code",
     () =>
       Effect.gen(function* () {
         const store = yield* makeStore
+        const awaited = () => store.awaiting().map((load) => load.code)
         store.watch([UNTR])
-        store.apply(snapshot, true)
+        store.apply(snapshot, answering(true, [UNTR]))
         answerAll(store, { UNTR: [sweep(1, "09:00:05", 10)] })
         // A code click re-Selects: UNTR's day is already here.
-        store.apply(snapshot, false)
-        expect(store.awaiting()).toStrictEqual([])
+        store.apply(snapshot, answering(false, [UNTR]))
+        expect(awaited()).toStrictEqual([])
         expect(shown(store)).toStrictEqual(["UNTR 1 10"])
-        // A watchlist change re-Selects: only the added code loads, again
-        // after the snapshot, since its deltas start only once the server
-        // heard the Select.
+        // BBCA joins the watchlist while that Select's answer is on its
+        // way: the snapshot names UNTR alone and says nothing of BBCA.
         store.watch([UNTR, BBCA])
+        answerAll(store, {})
+        store.apply(snapshot, answering(false, [UNTR]))
+        expect(awaited()).toStrictEqual([])
+        // The snapshot answering BBCA's own Select: the object sends its
+        // sweeps from here on, and those since its first load are in no
+        // delta.
+        store.apply(snapshot, answering(false, [UNTR, BBCA]))
+        expect(awaited()).toStrictEqual([BBCA])
         answerAll(store, { BBCA: [sweep(3, "09:00:30", 30)] })
-        store.apply(snapshot, false)
-        expect(store.awaiting().map((load) => load.code)).toStrictEqual([BBCA])
-        answerAll(store, { BBCA: [sweep(3, "09:00:30", 30)] })
-        store.apply(snapshot, false)
-        expect(store.awaiting()).toStrictEqual([])
+        expect(shown(store)).toStrictEqual(["BBCA 3 30", "UNTR 1 10"])
+        store.apply(snapshot, answering(false, [UNTR, BBCA]))
+        expect(awaited()).toStrictEqual([])
         // A reconnect may have missed deltas: every code loads again.
-        store.apply(snapshot, true)
-        expect(store.awaiting().map((load) => load.code)).toStrictEqual([
-          UNTR,
-          BBCA,
-        ])
+        store.apply(snapshot, answering(true, [UNTR, BBCA]))
+        expect(awaited()).toStrictEqual([UNTR, BBCA])
+      })
+  )
+
+  it.effect(
+    "a socket's first snapshot loads only the codes its Select names, the rest once a snapshot names them",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* makeStore
+        const awaited = () => store.awaiting().map((load) => load.code)
+        store.watch([UNTR, BBCA])
+        answerAll(store, {})
+        // The socket reopened with a Select sent before BBCA was watched.
+        store.apply(snapshot, answering(true, [UNTR]))
+        expect(awaited()).toStrictEqual([UNTR])
+        answerAll(store, {})
+        store.apply(snapshot, answering(false, [UNTR, BBCA]))
+        expect(awaited()).toStrictEqual([BBCA])
+      })
+  )
+
+  it.effect(
+    "a code removed and watched again loads again once a snapshot names it, not on the removal's",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* makeStore
+        const awaited = () => store.awaiting().map((load) => load.code)
+        store.watch([UNTR, BBCA])
+        store.apply(snapshot, answering(true, [UNTR, BBCA]))
+        answerAll(store, {})
+        store.watch([UNTR])
+        store.watch([UNTR, BBCA])
+        answerAll(store, {})
+        // The removal's snapshot: the object stops sending BBCA's sweeps.
+        store.apply(snapshot, answering(false, [UNTR]))
+        expect(awaited()).toStrictEqual([])
+        store.apply(snapshot, answering(false, [UNTR, BBCA]))
+        expect(awaited()).toStrictEqual([BBCA])
+      })
+  )
+
+  it.effect(
+    "a code a snapshot left unnamed loads again once a snapshot names it",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* makeStore
+        const awaited = () => store.awaiting().map((load) => load.code)
+        store.watch([UNTR, BBCA])
+        store.apply(snapshot, answering(true, [UNTR, BBCA]))
+        answerAll(store, {})
+        store.apply(snapshot, answering(false, [UNTR]))
+        expect(awaited()).toStrictEqual([])
+        store.apply(snapshot, answering(false, [UNTR, BBCA]))
+        expect(awaited()).toStrictEqual([BBCA])
+      })
+  )
+
+  it.effect(
+    "a Select names its selected code too, and a snapshot answering none names no code",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* makeStore
+        const awaited = () => store.awaiting().map((load) => load.code)
+        store.watch([UNTR, BBCA])
+        answerAll(store, {})
+        store.apply(snapshot)
+        expect(awaited()).toStrictEqual([])
+        // BBCA selected, and a watchlist sent before BBCA joined it.
+        store.apply(snapshot, {
+          first: false,
+          select: { ...answering(false, [UNTR]).select, selected: BBCA },
+        })
+        expect(awaited()).toStrictEqual([UNTR, BBCA])
       })
   )
 
@@ -638,7 +745,7 @@ describe("Watchlist sweeps", () => {
         const standouts = yield* makeStandoutStore
         const store = yield* makeWatchlistSweepsStore(standouts)
         store.watch([UNTR])
-        store.apply(delta(UNTR, "09:00", [sweep(1, "09:00:05", 10)]), false)
+        store.apply(delta(UNTR, "09:00", [sweep(1, "09:00:05", 10)]))
         const stop = store.subscribe(() => {})
         expect(levels(store)).toStrictEqual(["UNTR 1 none"])
         stop()
@@ -675,7 +782,7 @@ describe("Watchlist sweeps", () => {
           subscribe: standouts.subscribe,
         })
         store.watch([UNTR, BBCA])
-        store.apply(snapshot, true)
+        store.apply(snapshot, OPENED)
         // A long day: 5,000 sweeps of each code, one a second.
         const day = (from: number) =>
           Array.from({ length: 5_000 }, (_, index) =>
@@ -701,8 +808,7 @@ describe("Watchlist sweeps", () => {
                 `10:${String(30 + minute).padStart(2, "0")}:01`,
                 10_000
               ),
-            ]),
-            false
+            ])
           )
           looked = 0
           expect(store.rows(false)[0]?.sweep.firstTrade).toBe(
@@ -722,15 +828,15 @@ describe("Watchlist sweeps", () => {
       Effect.gen(function* () {
         const store = yield* makeStore
         store.watch([UNTR])
-        store.apply(snapshot, true)
+        store.apply(snapshot, OPENED)
         answerAll(store, {
           UNTR: [sweep(1, "09:00:05", 10_000), sweep(2, "09:00:10", 10)],
         })
         // 09:00 regrouped into one sweep; then a later delta empties it.
-        store.apply(delta(UNTR, "09:00", [sweep(1, "09:00:05", 10_010)]), false)
+        store.apply(delta(UNTR, "09:00", [sweep(1, "09:00:05", 10_010)]))
         expect(shown(store)).toStrictEqual(["UNTR 1 10010"])
         expect(shown(store, true)).toStrictEqual(["UNTR 1 10010"])
-        store.apply(delta(UNTR, "09:00", []), false)
+        store.apply(delta(UNTR, "09:00", []))
         expect(shown(store)).toStrictEqual([])
         expect(shown(store, true)).toStrictEqual([])
       })
@@ -753,9 +859,12 @@ describe("Watchlist sweeps", () => {
               store.watch(watched)
               model.watch(watched)
             } else if (roll === 1) {
-              // A socket's first: every code merges and asks again.
-              store.apply(snapshot, true)
-              model.snapshot()
+              // A snapshot, a socket's first or a later one, answering a
+              // Select that names some of the codes.
+              const first = pick(2) === 0
+              const named = RANDOM_CODES.filter(() => pick(3) > 0)
+              store.apply(snapshot, answering(first, named))
+              model.snapshot(first, named)
             } else if (roll <= 4) {
               const day = randomDay(next)
               for (const load of store.awaiting())
@@ -766,7 +875,7 @@ describe("Watchlist sweeps", () => {
             } else {
               const minute = MINUTES[pick(MINUTES.length)]!
               const sweeps = randomMinute(next, minute)
-              store.apply(delta(code, minute, sweeps), false)
+              store.apply(delta(code, minute, sweeps))
               model.carry(code, minute, sweeps)
             }
             const at = pick(2) === 0 ? Number.POSITIVE_INFINITY : randomAt(next)

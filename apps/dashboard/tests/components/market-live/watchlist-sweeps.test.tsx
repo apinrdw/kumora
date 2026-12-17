@@ -86,7 +86,7 @@ const mount = () => {
   const bigOnly = () =>
     host.querySelector<HTMLButtonElement>('[role="switch"]')!
   return {
-    apply: (message: ViewerDown) => act(() => store!.apply(message, false)),
+    apply: (message: ViewerDown) => act(() => store!.apply(message)),
     bigOnly: () => bigOnly().getAttribute("aria-checked"),
     toggle: () => act(() => bigOnly().click()),
     listed: () => host.querySelectorAll("ol li button").length,
@@ -182,7 +182,7 @@ test("today played as a recorded day after live starts its own rows, with no liv
   }
   act(() => root.render(<Page day={undefined} />))
   const live = store!
-  act(() => live.apply(delta([sweep(1, 10, 10)]), false))
+  act(() => live.apply(delta([sweep(1, 10, 10)])))
   expect(live.rows(false)[0]?.level).toBe(5)
 
   act(() => root.render(<Page day={today} />))
@@ -228,7 +228,7 @@ test("a recorded day's list has no Top column, as it has no levels", () => {
   const cells = () =>
     [...host.querySelectorAll("ol li button")].map((row) => row.children.length)
   act(() => root.render(<Page day={undefined} />))
-  act(() => store!.apply(delta([sweep(1, 10, 10)]), false))
+  act(() => store!.apply(delta([sweep(1, 10, 10)])))
   expect(headers()).toContain("Top")
   expect(cells()).toStrictEqual([7])
 
@@ -273,7 +273,7 @@ test("a hidden tab reads no rows while deltas arrive, and lists them once shown"
   }
   act(() => root.render(<Page shown={false} />))
   for (let second = 1; second <= 30; second++)
-    act(() => store!.apply(delta([sweep(second, second, 10)]), false))
+    act(() => store!.apply(delta([sweep(second, second, 10)])))
   expect(looked).toBe(0)
   act(() => root.render(<Page shown />))
   expect(host.querySelectorAll("ol li button")).toHaveLength(1)

@@ -11,6 +11,7 @@ import {
   type ViewerDown,
   type WibDate,
 } from "@workspace/relay"
+import type { Answered } from "@workspace/client"
 import { DateTime, Effect } from "effect"
 
 import { isBigSweep, sweepMinute } from "@/lib/sweeps"
@@ -39,24 +40,25 @@ export interface WatchlistSweepsStore {
   // or with `bigOnly` its Big trades alone: the same list until they or `at`
   // change.
   readonly rows: (bigOnly: boolean, at?: number) => ReadonlyArray<CodeSweep>
-  // `firstOnSocket`: the snapshot is the first on its socket, after an open
-  // or a reconnect, not one answering a later Select.
-  readonly apply: (message: ViewerDown, firstOnSocket: boolean) => void
+  // `answered`: what a snapshot answers, its Select and whether it is the
+  // first on its socket (`Answered`, market-live-socket.ts).
+  readonly apply: (message: ViewerDown, answered?: Answered) => void
   readonly subscribe: (listener: () => void) => () => void
 }
 
 const ROWS = 500
 
 // One code's sweeps by minute: its last day load's, and those deltas carried
-// since the snapshot before it.
+// since that load was asked for.
 interface Held {
   answered: ReadonlyMap<number, ReadonlyArray<Sweep>>
   readonly carried: Map<number, ReadonlyArray<Sweep>>
   ask: number
   asking: boolean
-  // Whether a snapshot came since the code was watched: until one does, the
-  // server may not have heard the Select that watches it.
-  selected: boolean
+  // Whether the socket's last snapshot answered a Select that names the
+  // code: from such a snapshot on, and no sooner, the object is known to
+  // send the code's sweeps.
+  acknowledged: boolean
 }
 
 // A sweep of a watched code, as an order holds it.
@@ -88,12 +90,17 @@ const byMinute = Effect.fnUntraced(function* (sweeps: ReadonlyArray<Sweep>) {
 // standout store. Each watched code joins its day load and the deltas as
 // the sweep store joins the selected code's (sweep-store.ts): a delta
 // carries a changed minute's sweeps whole, and a minute carried since the
-// snapshot wins over the load's copy, so each sweep shows once. A socket's
-// first snapshot loads each code's day again, since it may have missed
-// deltas while it was down. A later one, answering a code click or a
-// watchlist change, loads only the codes watched since the last snapshot:
-// their deltas start once the server hears the Select, and their first
-// load may have been read before then. An answer to an older ask is
+// snapshot wins over the load's copy, so each sweep shows once.
+//
+// The object sends a code's sweeps only from the snapshot that answers a
+// Select naming it, and a day load read before that snapshot may miss
+// sweeps no delta carried. So a snapshot loads a code's day again when it
+// is the first on this socket to answer a Select that names the code since
+// the code was watched, or since a snapshot last left it unnamed: a
+// socket's first snapshot does for every code it names, since deltas went
+// missing while the socket was down. A snapshot answering an earlier
+// Select, of a code click or of the watchlist before the code joined it,
+// says nothing of the code and loads nothing. An answer to an older ask is
 // dropped. A recorded day hears no snapshot: its one load per code is the
 // day.
 //
@@ -110,6 +117,9 @@ const byMinute = Effect.fnUntraced(function* (sweeps: ReadonlyArray<Sweep>) {
 // day drops them.
 // Decision: sweep alerts live only in object memory; the page keeps its marks
 // (apps/dashboard/docs/adr/0087-sweep-alerts-live-only-in-the-object-s-memory.md)
+//
+// Decision: a socket's nth snapshot answers its nth Select
+// (packages/relay/docs/adr/0032-a-socket-s-nth-snapshot-answers-its-nth-select.md)
 export const makeWatchlistSweepsStore = (
   standouts: Pick<StandoutStore, "level" | "subscribe">
 ) =>
@@ -259,6 +269,30 @@ export const makeWatchlistSweepsStore = (
       held.ask = asks
       held.asking = true
     }
+    // Takes a snapshot's word on which codes the object sends this socket:
+    // its Select's (`viewerMessage` in
+    // apps/dashboard/src/server/market-live/trading-day.ts), none when it
+    // answers no Select. Asks again for the day of each code it is the
+    // first to name, and says whether it asked.
+    const acknowledge = (answered: Answered | undefined) => {
+      const named = new Set(
+        answered === undefined
+          ? []
+          : [answered.select.selected, ...answered.select.watchlist]
+      )
+      let asked = false
+      for (const [code, held] of codes) {
+        const known = held.acknowledged && answered?.first !== true
+        held.acknowledged = named.has(code)
+        if (known || !held.acknowledged) continue
+        // Shown until the load replaces them.
+        held.answered = new Map([...held.answered, ...held.carried])
+        held.carried.clear()
+        ask(held)
+        asked = true
+      }
+      return asked
+    }
     return {
       watch: (watched) => {
         const next = new Set(
@@ -282,7 +316,7 @@ export const makeWatchlistSweepsStore = (
             carried: new Map(),
             ask: 0,
             asking: false,
-            selected: false,
+            acknowledged: false,
           }
           ask(held)
           codes.set(code, held)
@@ -318,21 +352,10 @@ export const makeWatchlistSweepsStore = (
         reads.set(bigOnly, { version, at, rows })
         return rows
       },
-      apply: (message, firstOnSocket) => {
+      apply: (message, answered) => {
         const marked = mark(message)
         if (message._tag === "Snapshot") {
-          let asked = false
-          for (const held of codes.values()) {
-            const again = firstOnSocket || !held.selected
-            held.selected = true
-            if (!again) continue
-            // Shown until the load replaces them.
-            held.answered = new Map([...held.answered, ...held.carried])
-            held.carried.clear()
-            ask(held)
-            asked = true
-          }
-          if (asked || marked) changed()
+          if (acknowledge(answered) || marked) changed()
           return
         }
         let heard = marked

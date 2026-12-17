@@ -1944,7 +1944,12 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
   // the object couldn't serve, its codes not kept or the on-demand set not
   // sent, closes the socket with 1011 too (the failure is still logged): the
   // page reconnects and sends its Select again, rather than sitting connected
-  // with its codes off the set.
+  // with its codes off the set. Each Select is read in its turn and answered
+  // with one snapshot, and no snapshot goes out unasked: the page ties a
+  // snapshot to its Select by their order alone.
+  //
+  // Decision: a socket's nth snapshot answers its nth Select
+  // (packages/relay/docs/adr/0032-a-socket-s-nth-snapshot-answers-its-nth-select.md)
   const viewerMessage = Effect.fnUntraced(
     function* (socket: Peer, text: string) {
       if (yield* closedUnserved(socket)) return

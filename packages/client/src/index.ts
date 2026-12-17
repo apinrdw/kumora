@@ -9,6 +9,7 @@ export {
   SignInRequired,
   viewerMessages,
 } from "./market-live-socket.ts"
+export type { Answered } from "./market-live-socket.ts"
 export { fetchSectors } from "./sectors.ts"
 export { fetchSpecialBoard } from "./special-board.ts"
 export { fetchStockCodeList, searchStockCodes } from "./stock-code-list.ts"

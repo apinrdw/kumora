@@ -1,4 +1,4 @@
-import type { StockCode } from "@workspace/client"
+import type { Answered, StockCode } from "@workspace/client"
 import { IHSG, type ViewerDown } from "@workspace/relay"
 import { Effect } from "effect"
 import { useCallback, useMemo, useState } from "react"
@@ -15,8 +15,8 @@ import { useRadarListener } from "@/components/order-book-radar/use-radar-feed"
 /**
  * The page's one viewer socket and the listeners for the map and the Sonar
  * that hear it. On the live day it selects `selected` and watches `watched`,
- * and hands each message to `page.apply`, with whether it is the first on
- * its socket (use-viewer-socket.ts), and to every listener; at today's close
+ * and hands each message to `page.apply`, a snapshot with what it answers
+ * (use-viewer-socket.ts), and to every listener; at today's close
  * it selects IHSG, watches `watched` and feeds the listeners and
  * `watchlistStores`, the page's stores the watched books read, which
  * `page.apply` feeds on the live day; on a past day nothing opens. A newer
@@ -41,7 +41,10 @@ export function useMarketListeners({
     readonly apply: (message: ViewerDown) => void
   }>
   page: {
-    readonly apply: (message: ViewerDown, firstOnSocket: boolean) => void
+    readonly apply: (
+      message: ViewerDown,
+      answered: Answered | undefined
+    ) => void
     readonly outdated: () => void
   }
 }) {
@@ -66,8 +69,8 @@ export function useMarketListeners({
     pageOutdated()
   }, [bubblesOutdated, radarOutdated, pageOutdated])
   const hearLive = useCallback(
-    (message: ViewerDown, firstOnSocket: boolean) => {
-      applyPage(message, firstOnSocket)
+    (message: ViewerDown, answered: Answered | undefined) => {
+      applyPage(message, answered)
       hear(message)
     },
     [applyPage, hear]

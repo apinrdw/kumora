@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
 import * as Client from "@workspace/client"
+import type { Answered } from "@workspace/client"
 import {
   StockCode,
+  ViewerProtocolVersion,
   WibDate,
   type BookReadings,
   type ViewerDown,
@@ -35,8 +37,8 @@ const mocks = vi.hoisted(() => ({
   socket: {
     messages: undefined as unknown,
     opened: 0,
-    // What the socket runs when it drops and dials again.
-    reconnecting: undefined as unknown,
+    // What a snapshot the socket hands on answers, when a test says.
+    answered: new Map<unknown, unknown>(),
     // What the socket tells the object the page shows.
     select: undefined as unknown,
   },
@@ -51,17 +53,20 @@ vi.mock("@workspace/client", async (importOriginal) => ({
     fetchedAt: null,
     codes: [],
   }),
-  viewerMessages: (options: { onReconnecting: unknown; select: unknown }) => {
+  viewerMessages: (options: { select: unknown }) => {
     mocks.socket.opened++
-    mocks.socket.reconnecting = options.onReconnecting
     mocks.socket.select = options.select
-    return mocks.socket.messages
+    return Stream.map(
+      mocks.socket.messages as Stream.Stream<ViewerDown>,
+      (message) => ({ message, answered: mocks.socket.answered.get(message) })
+    )
   },
 }))
 
 afterEach(() => {
   vi.useRealTimers()
   mocks.socket.opened = 0
+  mocks.socket.answered.clear()
 })
 
 const TODAY = WibDate.make("2026-12-03")
@@ -119,11 +124,11 @@ const mount = async (market: MarketDay) => {
   const watchlistStores = [stores.readings, stores.books]
   // What the page's stores heard.
   const heard: Array<ViewerDown> = []
-  const firsts: Array<boolean> = []
+  const answers: Array<Answered | undefined> = []
   const pageStores = {
-    apply: (message: ViewerDown, firstOnSocket: boolean) => {
+    apply: (message: ViewerDown, answered: Answered | undefined) => {
       heard.push(message)
-      firsts.push(firstOnSocket)
+      answers.push(answered)
     },
     outdated: () => undefined,
   }
@@ -144,10 +149,8 @@ const mount = async (market: MarketDay) => {
   return {
     held,
     heard,
-    firsts,
+    answers,
     stores,
-    drop: () =>
-      Effect.runSync(mocks.socket.reconnecting as Effect.Effect<void>),
     send: (message: ViewerDown) => Queue.offerUnsafe(socket, message),
     unmount: () => act<void>(() => root.unmount()),
   }
@@ -189,19 +192,27 @@ test("on the live day the page's one socket opens, and the page and the Sonar he
   await page.unmount()
 })
 
-// Watchlist sweeps reloads its days only on its socket's first snapshot; a
-// later one answers a changed Select.
-test("on the live day the page hears which snapshot is the first on its socket, again after a drop", async () => {
+// Watchlist sweeps loads a code's day again only on a snapshot answering a
+// Select that names the code.
+test("on the live day the page hears what each snapshot answers", async () => {
   vi.useFakeTimers({ now: NOW })
   const page = await mount("live")
-  page.send(snapshot())
+  const answered: Answered = {
+    first: true,
+    select: {
+      _tag: "Select",
+      protocolVersion: ViewerProtocolVersion,
+      selected: BBCA,
+      watchlist: [BBCA, TLKM],
+    },
+  }
+  const answering = snapshot()
+  mocks.socket.answered.set(answering, answered)
+  page.send(answering)
   await settle()
   page.send(snapshot())
   await settle()
-  page.drop()
-  page.send(snapshot())
-  await settle()
-  expect(page.firsts).toEqual([true, false, true])
+  expect(page.answers).toEqual([answered, undefined])
   await page.unmount()
 })
 

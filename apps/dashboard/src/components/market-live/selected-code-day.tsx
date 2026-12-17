@@ -1,6 +1,6 @@
 import { useRouter } from "@tanstack/react-router"
 import { Effect } from "effect"
-import { clientRuntime, type StockCode } from "@workspace/client"
+import { clientRuntime, type Answered, type StockCode } from "@workspace/client"
 import {
   INDEX_CODES,
   type RelayGap,
@@ -281,12 +281,12 @@ export function useSelectedCodeDay({
   // the panels.
   const newVersion = useNewVersion(page)
   // What the page's one viewer socket feeds on the live day: every store,
-  // then the browser's book event alerts. `firstOnSocket`: the message is
-  // its socket's first snapshot, after an open or a reconnect.
+  // then the browser's book event alerts. `answered`: what a snapshot
+  // answers (use-viewer-socket.ts).
   // Decision: Market Ocean opens one viewer socket
   // (apps/dashboard/docs/adr/0171-market-ocean-opens-one-viewer-socket.md)
   const apply = useCallback(
-    (message: ViewerDown, firstOnSocket: boolean) => {
+    (message: ViewerDown, answered: Answered | undefined) => {
       candles.apply(message)
       sweeps.apply(message)
       book.apply(message)
@@ -297,7 +297,7 @@ export function useSelectedCodeDay({
       watchedBooks.apply(message)
       bookEvents.apply(message)
       standouts.apply(message)
-      watchlistSweepsStore.apply(message, firstOnSocket)
+      watchlistSweepsStore.apply(message, answered)
       clientRuntime.runFork(player.hear(message))
       tellAlerts(message)
     },
