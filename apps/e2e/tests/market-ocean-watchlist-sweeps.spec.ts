@@ -113,6 +113,8 @@ test("Watchlist sweeps lists a watched code's day so far and its live sweeps, ne
   await expect(
     page.getByRole("region", { name: "Sweep log" }).getByRole("heading")
   ).toHaveText(`Buy/Sell sweeps · ${watched}`)
+  // An open relay keeps a later test's close from flushing (trading-day.ts).
+  relay.close()
 })
 
 for (const [what, watchlist] of [
@@ -153,7 +155,15 @@ test("a recorded day's Watchlist sweeps lists the watched codes' sweeps of that 
     trade(2, added, now - 2_000, 5),
     trade(3, other, now - 1_000, 7),
   ])
-  // Its last trade left the merge window, so the close flushes it.
+  // Closed once the last trade has arrived and left the merge window, and
+  // recorded once the close's flush has run, as
+  // market-ocean-recorded-day.spec.ts does.
+  await page.goto(`${DASHBOARD}/market-ocean?code=${other}&pane=tape`)
+  await expect(
+    page
+      .getByRole("region", { name: "Running trades" })
+      .locator(`tr[data-trade-number="${base + 3}"]`)
+  ).toBeVisible()
   await page.waitForTimeout(untilMarketTime(marketNow() + MERGE_WINDOW))
   relay.close()
   // Today, played as a recorded day, from what its object flushed.
@@ -180,19 +190,23 @@ test("a recorded day's Watchlist sweeps lists the watched codes' sweeps of that 
   // A recorded day keeps no standout levels.
   await expect(rows.first()).not.toHaveAttribute("data-level")
 
-  const watchlist = page.getByRole("region", { name: "Watchlist" })
-  const add = watchlist.getByRole("combobox", { name: "Add code…" })
-  await add.fill(added.toLowerCase())
-  await watchlist
-    .getByRole("option", { name: new RegExp(`^${added}`) })
-    .first()
-    .click()
-  await add.press("Escape")
+  // The picker offers listed codes only, never a fresh one: another tab
+  // adds it, and the page hears its `storage` event.
+  const otherTab = await page.context().newPage()
+  await otherTab.goto(`${DASHBOARD}/market-ocean`)
+  await otherTab.evaluate(
+    ([key, seeded]) => window.localStorage.setItem(key, JSON.stringify(seeded)),
+    [WATCHLIST_KEY, [first, added]] as const
+  )
+  await otherTab.close()
   await expect(rows).toHaveCount(2)
   await expect(rows.nth(0)).toHaveAttribute("data-code", added)
   await expect(rows.nth(0)).toContainText("5 @ 500")
 
-  await watchlist.getByRole("button", { name: `Remove ${first}` }).click()
+  await page
+    .getByRole("region", { name: "Watchlist" })
+    .getByRole("button", { name: `Remove ${first}` })
+    .click()
   await expect(rows).toHaveCount(1)
   await expect(rows.first()).toHaveAttribute("data-code", added)
   await expect(list.locator(`button[data-code="${other}"]`)).toHaveCount(0)
