@@ -735,7 +735,8 @@ export const makeCandleBook = Effect.fnUntraced(function* (
   })
 
   // Every candle changed since the last call, of any code; of `selected`
-  // each minute a trade changed: its footprint and its sweeps; and of any
+  // each minute a trade changed: its footprint; of `watched` (the selected and
+  // watched codes) its sweeps, for Watchlist sweeps; and of any
   // code each minute its last regular-board trade left: a footprint with
   // no cells; and of any code the standout sweeps and sweep alerts decided
   // since (`regroupAll`).
@@ -747,7 +748,8 @@ export const makeCandleBook = Effect.fnUntraced(function* (
   // Decision: a changed minute's sweeps go out whole and the page replaces them
   // (apps/dashboard/docs/adr/0064-a-changed-minute-s-sweeps-go-out-whole.md)
   const takeChanged = Effect.fnUntraced(function* (
-    selected: ReadonlySet<StockCode>
+    selected: ReadonlySet<StockCode>,
+    watched: ReadonlySet<StockCode>
   ) {
     const slots = changed
     const resent = regrouped
@@ -760,12 +762,12 @@ export const makeCandleBook = Effect.fnUntraced(function* (
     for (const slot of slots) {
       const candle = yield* candleOf(slot)
       if (candle !== undefined) candles.push(candle)
-      const whole = selected.has(slot.code) && resent.has(slot)
-      if (whole || candle === undefined)
+      const grouping = resent.has(slot)
+      if ((grouping && selected.has(slot.code)) || candle === undefined)
         footprints.push(
           yield* footprintFrom(slot.code, slot.minute, yield* cellsOf(slot))
         )
-      if (!whole) continue
+      if (!grouping || !watched.has(slot.code)) continue
       sweeps.push({
         code: slot.code,
         minute: DateTime.makeUnsafe(slot.minute),

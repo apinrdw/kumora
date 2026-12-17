@@ -1,5 +1,5 @@
 // A broker code with its investor type after it, [F] in the foreign amber
-// or [D] in the domestic blue, as the tape colours them; the code alone when
+// or [D] in the domestic blue, as the sweep log colours them; the code alone when
 // the type isn't known, as for a plotted broker that didn't trade.
 import type { BrokerCode, InvestorType } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"

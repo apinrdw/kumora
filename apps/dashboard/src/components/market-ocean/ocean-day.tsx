@@ -12,7 +12,6 @@ import {
   SelectedCodeBook,
   SelectedCodeChart,
   SelectedCodeReadout,
-  SelectedCodeTape,
   type MarketDay,
   type SelectedCodeDay,
   useSearchChange,
@@ -103,9 +102,9 @@ function useOceanHref() {
 
 /**
  * The market panes on `market`'s day: the strip's market figures, the map
- * and the Sonar, over listeners (market-listeners.ts). `tapeView` is `view`
- * with its viewer messages and a newer protocol handed to those listeners too,
- * for the live tape, whose socket is the page's one on the live day.
+ * and the Sonar, over the page's one viewer socket and its listeners
+ * (market-listeners.ts). On the live day the socket feeds the page
+ * (`view.apply`).
  */
 function useMarketPanes(
   route: OceanRoute,
@@ -122,6 +121,7 @@ function useMarketPanes(
   const listeners = useMarketListeners({
     market,
     clock,
+    selected: view.selected,
     watched: view.watched,
     watchlistStores,
     page: { apply: view.apply, outdated: view.newVersion.outdated },
@@ -134,14 +134,8 @@ function useMarketPanes(
   const hrefOf = useOceanHref()
   const { bubbles } = listeners
   const { clockOffset } = clock
-  const tapeView = {
-    ...view,
-    apply: listeners.tape.apply,
-    newVersion: { ...view.newVersion, outdated: listeners.tape.outdated },
-  }
   if (market === "past")
     return {
-      tapeView,
       figures: undefined,
       map: <LiveDayOnly label="Market map" />,
       sonar: () => <LiveDayOnly label="Sonar" />,
@@ -152,7 +146,6 @@ function useMarketPanes(
     <PaneFreshness market={market} status={listeners.radar.status} />
   )
   return {
-    tapeView,
     figures: (
       <MarketFlowFigures flow={bubbles.flow} clockOffset={clockOffset} />
     ),
@@ -292,8 +285,8 @@ export function MarketOceanDay({
           book: <SelectedCodeBook view={view} />,
           readout: <SelectedCodeReadout view={view} event={event} />,
           ...flowPanes(view),
+          watchlistSweeps: view.watchlistSweeps,
           charts: <SelectedCodeChart view={view} closed={closed} />,
-          tape: <SelectedCodeTape view={marketPanes.tapeView} />,
           map: marketPanes.map,
           sonar: marketPanes.sonar,
           events: marketPanes.events,

@@ -19,6 +19,7 @@ import {
   encodeBrokerCodesBatch,
   encodeIngestUp,
   encodeViewerUp,
+  type ViewerUp,
   type Feed,
   type Footprint,
   type RecordedResource,
@@ -275,6 +276,30 @@ export const tradingDay = Effect.fnUntraced(function* (
       })
     )
   })
+  // `socket`'s Select of `code` and `watchlist`, read by the object and
+  // answered: what it selected.
+  const select = Effect.fnUntraced(function* (
+    socket: FakeSocket,
+    code: string,
+    protocolVersion: number = ViewerProtocolVersion,
+    watchlist: ReadonlyArray<string> = []
+  ) {
+    const selecting: ViewerUp = {
+      _tag: "Select",
+      protocolVersion: ViewerProtocolVersion,
+      selected: StockCode.make(code),
+      watchlist: watchlist.map((watched) => StockCode.make(watched)),
+    }
+    const text = yield* encodeViewerUp(selecting)
+    yield* day.viewerMessage(
+      socket,
+      text.replace(
+        `"protocolVersion":${ViewerProtocolVersion}`,
+        `"protocolVersion":${protocolVersion}`
+      )
+    )
+    return selecting
+  })
   // A viewer that selected `code` and watches `watchlist`, and so was sent a
   // snapshot.
   const viewer = Effect.fnUntraced(function* (
@@ -284,19 +309,7 @@ export const tradingDay = Effect.fnUntraced(function* (
   ) {
     const socket = new FakeSocket()
     viewers.push(socket)
-    const text = yield* encodeViewerUp({
-      _tag: "Select",
-      protocolVersion: ViewerProtocolVersion,
-      selected: StockCode.make(code),
-      watchlist: watchlist.map((watched) => StockCode.make(watched)),
-    })
-    yield* day.viewerMessage(
-      socket,
-      text.replace(
-        `"protocolVersion":${ViewerProtocolVersion}`,
-        `"protocolVersion":${protocolVersion}`
-      )
-    )
+    yield* select(socket, code, protocolVersion, watchlist)
     return socket
   })
   // A viewer's socket closed: the object stops sending it deltas, and with
@@ -409,6 +422,7 @@ export const tradingDay = Effect.fnUntraced(function* (
     codeList,
     viewers,
     viewer,
+    select,
     left,
     recorded,
     status,

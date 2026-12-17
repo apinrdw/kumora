@@ -189,7 +189,7 @@ const DELTA_INTERVAL = "250 millis"
 // How long an accepted ingest socket has to send its token (`alarm`).
 const INGEST_TOKEN_DEADLINE = Duration.seconds(10)
 
-// Decision: the tape in memory holds the newest 10,000 trades, as the page does
+// Decision: the tape in memory holds the newest 10,000 trades
 // (apps/dashboard/docs/adr/0107-the-live-tape-holds-the-newest-10-000-trades.md)
 const TAPE_LIMIT = 10_000
 // Each feed remembers the last 40,000 trade numbers it timed, four
@@ -1125,7 +1125,10 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
     )
     pending = new Map()
     const selected = yield* onDemand.selected
-    const changed = yield* candles.takeChanged(selected)
+    const watched = yield* onDemand.watched
+    // Decision: a changed minute's sweeps go out whole and the page replaces them
+    // (apps/dashboard/docs/adr/0064-a-changed-minute-s-sweeps-go-out-whole.md)
+    const changed = yield* candles.takeChanged(selected, watched)
     // Kept before they are sent: a snapshot between the two then carries
     // them, and the page joins the delta's copy once.
     standouts = yield* keptStandouts(standouts, changed.standoutSweeps)
@@ -1133,7 +1136,7 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
     const changedBooks = yield* books.takeChanged(live)
     for (const book of changedBooks)
       yield* bookChunks.record(book, yield* recordedBooks.has(book.code))
-    const states = yield* dayStates.takeChanged(live, yield* onDemand.watched)
+    const states = yield* dayStates.takeChanged(live, watched)
     const conditions = yield* market.conditions
     const bookReadings = yield* readings.read(changedBooks, conditions.phase)
     yield* sessionBooks.served(changedBooks, conditions.phase)
@@ -1943,7 +1946,12 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
   // the object couldn't serve, its codes not kept or the on-demand set not
   // sent, closes the socket with 1011 too (the failure is still logged): the
   // page reconnects and sends its Select again, rather than sitting connected
-  // with its codes off the set.
+  // with its codes off the set. Each Select is read in its turn and answered
+  // with one snapshot, and no snapshot goes out unasked: the page ties a
+  // snapshot to its Select by their order alone.
+  //
+  // Decision: a socket's nth snapshot answers its nth Select
+  // (packages/relay/docs/adr/0032-a-socket-s-nth-snapshot-answers-its-nth-select.md)
   const viewerMessage = Effect.fnUntraced(
     function* (socket: Peer, text: string) {
       if (yield* closedUnserved(socket)) return

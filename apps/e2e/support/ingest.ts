@@ -151,27 +151,6 @@ export function ajaibTradeToday(trade: {
   })
 }
 
-/**
- * An opening match of `count` prints today, numbered from `base` + 1, at
- * 08:58:00 over 676 stock codes, as the 2026-11-09 match was (22,264 prints,
- * Ajaib typing them SELL).
- */
-export function openingMatchToday(
-  count: number,
-  base = 0
-): ReadonlyArray<string> {
-  return Array.from({ length: count }, (_, i) =>
-    ajaibTradeToday({
-      seq: base + i + 1,
-      time: "08:58:00",
-      ticker: `M${String.fromCharCode(65 + (i % 26), 65 + (Math.floor(i / 26) % 26))}X`,
-      price: 100 + (i % 50),
-      lot: 1 + (i % 9),
-      type: "SELL",
-    })
-  )
-}
-
 const send = async (socket: WebSocket, message: IngestUp) =>
   socket.send(await Effect.runPromise(encodeIngestUp(message)))
 

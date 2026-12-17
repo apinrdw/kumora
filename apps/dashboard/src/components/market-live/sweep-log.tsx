@@ -247,7 +247,7 @@ const COLUMNS = {
 } as const
 
 // A recorded day's columns scroll sideways inside a log narrower
-// than they need, as the tape does (tape-list.tsx): a phone's Sweeps tab
+// than they need: a phone's Sweeps tab
 // (about 360 px), and from lg a log given way below 530 px (layout-b.tsx).
 // Time to Seller need about 520 px with the lots and price path whole.
 const BROKER_COLUMNS_MIN = "min-w-[528px]"

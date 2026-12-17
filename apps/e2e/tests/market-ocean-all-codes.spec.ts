@@ -14,6 +14,7 @@ import {
   openIngest,
 } from "../support/ingest"
 import { expect, test } from "../support/test"
+import { WATCHLIST_KEY } from "../support/watchlist"
 
 const PAGE = "/market-ocean"
 
@@ -31,8 +32,7 @@ const WARM_UP = 100
 // later and each after a one-lot sell, buy sweeps of 95, 97 and 99 lots,
 // which reach its top 10%, 5% and 1%; and a trade the second after, which
 // closes theirs. No sell stands out: the one-lot sells are under the two
-// lots of every earlier sell. Returns the trades and the standout sweeps'
-// numbers by lots.
+// lots of every earlier sell.
 const standingOut = (code: string, base: number) => {
   const now = marketNow()
   const [warmAt, standoutAt, laterAt] = [now - 2_000, now - 1_000, now].map(
@@ -61,10 +61,7 @@ const standingOut = (code: string, base: number) => {
     trade(1_000 + index * 2, standoutAt!, 1, "SELL"),
     trade(1_001 + index * 2, standoutAt!, lot, "BUY"),
   ])
-  return {
-    trades: [...warm, ...standouts, trade(1_100, laterAt!, 1, "SELL")],
-    seqOf: { 95: 1_001, 97: 1_003, 99: 1_005 } as const,
-  }
+  return [...warm, ...standouts, trade(1_100, laterAt!, 1, "SELL")]
 }
 
 // The All codes list's rows of `code`, by their lots text.
@@ -90,12 +87,17 @@ test("the All codes pane fills live with a code's standout sweeps at the picked 
       lot: 1,
     }),
   ])
-  await page.goto(`${DASHBOARD}${PAGE}?code=${other}&pane=tape`)
-  // The page is live once the other code's trade is on its tape.
+  // The code is watched, so its Watchlist sweeps rows show the alert marks.
+  await page.addInitScript(
+    ([key, seeded]) => window.localStorage.setItem(key, JSON.stringify(seeded)),
+    [WATCHLIST_KEY, [code]] as const
+  )
+  await page.goto(`${DASHBOARD}${PAGE}?code=${other}`)
+  // The page is live once the other code's trade is in its sweep log.
   await expect(
     page
-      .getByRole("region", { name: "Running trades" })
-      .locator(`tr[data-trade-number="${base + 5_000}"]`)
+      .getByRole("region", { name: "Sweep log" })
+      .locator(`[data-sweep-id="${base + 5_000}"]`)
   ).toBeVisible()
   // The Code group's tabs.
   const tabs = page.getByRole("tablist", { name: "Code", exact: true })
@@ -107,8 +109,7 @@ test("the All codes pane fills live with a code's standout sweeps at the picked 
   // 1% until picked.
   await expect(picker.getByRole("radio", { checked: true })).toHaveText("1%")
 
-  const { trades, seqOf } = standingOut(code, base)
-  await relay.sendAjaib(trades)
+  await relay.sendAjaib(standingOut(code, base))
   const rows = rowsOf(page, code)
   // At 1%, the one sweep that alerts.
   await expect(rows).toHaveCount(1)
@@ -124,14 +125,15 @@ test("the All codes pane fills live with a code's standout sweeps at the picked 
   await expect(rows).toHaveCount(3)
   await expect(rows.nth(2)).toContainText("95 @ 500")
 
-  // Only the 1% sweep is marked on the tape, whatever the picker says.
-  await tabs.getByRole("tab", { name: "Running trades" }).click()
-  const tape = page.getByRole("region", { name: "Running trades" })
-  const tapeRow = (seq: number) =>
-    tape.locator(`tr[data-trade-number="${base + seq}"]`)
-  await expect(tapeRow(seqOf[99])).toHaveAttribute("data-sweep-alert", "buy")
-  for (const seq of [seqOf[97], seqOf[95]])
-    await expect(tapeRow(seq)).not.toHaveAttribute("data-sweep-alert")
+  // Only the 1% sweep is marked in Watchlist sweeps, whatever the picker
+  // says.
+  await tabs.getByRole("tab", { name: "Watchlist sweeps" }).click()
+  const marked = page
+    .getByRole("region", { name: "Watchlist sweeps" })
+    .locator(`button[data-code="${code}"][data-sweep-alert]`)
+  await expect(marked).toHaveCount(1)
+  await expect(marked).toHaveAttribute("data-sweep-alert", "buy")
+  await expect(marked).toContainText("99 @ 500")
 
   // Clicking a row selects its code, and the All codes pane stays open.
   await tabs.getByRole("tab", { name: "All codes" }).click()
@@ -142,7 +144,7 @@ test("the All codes pane fills live with a code's standout sweeps at the picked 
   )
   await expect(list).toBeVisible()
   // The sweep log, a tab of the same group, is on the picked code.
-  await tabs.getByRole("tab", { name: "Sweeps" }).click()
+  await tabs.getByRole("tab", { name: "Sweeps", exact: true }).click()
   await expect(
     page.getByRole("region", { name: "Sweep log" }).getByRole("heading")
   ).toHaveText(`Buy/Sell sweeps · ${code}`)
@@ -182,7 +184,7 @@ test("a reload refills the All codes list from the object's backlog, and a recon
   const relay = await openIngest()
   const base = freshTradeNumbers()
   const code = freshCode("AB")
-  const { trades } = standingOut(code, base)
+  const trades = standingOut(code, base)
   await relay.sendAjaib(trades)
   await page.goto(`${DASHBOARD}${PAGE}?code=${code}&pane=allCodes`)
   const rows = rowsOf(page, code)
@@ -271,7 +273,7 @@ test("a standout sweep worth Rp1 B or more is marked big in All codes and the sw
   // The selected code's sweep log marks and names it the same.
   await page
     .getByRole("tablist", { name: "Code", exact: true })
-    .getByRole("tab", { name: "Sweeps" })
+    .getByRole("tab", { name: "Sweeps", exact: true })
     .click()
   const log = page.getByRole("region", { name: "Sweep log" })
   const big = log.locator("button[data-big]")

@@ -1,21 +1,16 @@
 import { useRouter } from "@tanstack/react-router"
 import { Effect } from "effect"
-import { clientRuntime, type StockCode } from "@workspace/client"
+import { clientRuntime, type Answered, type StockCode } from "@workspace/client"
 import {
   INDEX_CODES,
   type RelayGap,
   type ViewerDown,
   type WibDate,
 } from "@workspace/relay"
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-  type ReactNode,
-} from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 
 import { useBookAlerts } from "@/components/book-alerts/use-book-alerts"
+import { KButton } from "@/components/k/button"
 import type { ClosedMarket } from "@/server/market-live/closed-market"
 
 import { useAllCodes } from "./all-codes"
@@ -36,14 +31,12 @@ import {
 import { makeDayStateStore, type DayStateStore } from "./day-state-store"
 import type { HeatmapStore } from "./heatmap-store"
 import { LiveChart } from "./live-chart"
-import { LiveTape, useNewVersion } from "./live-tape"
 import { MarketConditionsBar, useRelayGaps } from "./market-conditions"
 import { OrderBookPanel } from "./order-book-panel"
 import { makeOrderBookStore, type OrderBookStore } from "./order-book-store"
 import {
   RecordedConditionsBar,
   RecordedOrderBook,
-  RecordedTape,
   useRecordedDay,
   useReplayCursor,
 } from "./recorded-day"
@@ -58,6 +51,7 @@ import { useRememberedTopN } from "./use-chart-settings"
 import { useStockCodeList } from "./use-stock-code-list"
 import { useWatchlist } from "./use-watchlist"
 import { makeWatchedBooksStore } from "./watched-books-store"
+import { useWatchlistSweeps } from "./watchlist-sweeps"
 
 // The selected code in depth for one day shown, as Market Live Waves and
 // Market Ocean both show it: its stores, the page's one viewer socket's
@@ -75,8 +69,8 @@ export function useLoaderRefresh(changesIn: number) {
 }
 
 // What Market Ocean's market panes show (spec apinrdw/kumora#908, "One
-// viewer socket"): the live day, fed by the page's one socket, which the
-// live tape owns; today's close, the market shut on the live date, fed by a
+// viewer socket"): the live day, fed by the page's one socket; today's
+// close, the market shut on the live date, fed by a
 // listening socket of their own; or a past day, which they don't show.
 // Decision: Market Ocean opens one viewer socket
 // (apps/dashboard/docs/adr/0171-market-ocean-opens-one-viewer-socket.md)
@@ -261,6 +255,15 @@ export function useSelectedCodeDay({
     [watchlist.codes, alsoWatch]
   )
   const cursor = useReplayCursor(day)
+  const { store: watchlistSweepsStore, tab: watchlistSweeps } =
+    useWatchlistSweeps({
+      day,
+      today,
+      cursor,
+      codes: watchlist.codes,
+      standouts,
+      onSelect: select,
+    })
   const gaps = useRecordedDay({
     day,
     cursor,
@@ -272,11 +275,18 @@ export function useSelectedCodeDay({
     bookFigures,
   })
   const player = useSweepAlertPlayer(day)
+  // A recorded day never alerts.
+  const tellAlerts = useBookAlerts(cursor === undefined)
   // The viewer socket feeds the whole page, so its reload alert sits above
-  // the panels, never inside the tape's, which may be hidden.
+  // the panels.
   const newVersion = useNewVersion(page)
+  // What the page's one viewer socket feeds on the live day: every store,
+  // then the browser's book event alerts. `answered`: what a snapshot
+  // answers (use-viewer-socket.ts).
+  // Decision: Market Ocean opens one viewer socket
+  // (apps/dashboard/docs/adr/0171-market-ocean-opens-one-viewer-socket.md)
   const apply = useCallback(
-    (message: ViewerDown) => {
+    (message: ViewerDown, answered: Answered | undefined) => {
       candles.apply(message)
       sweeps.apply(message)
       book.apply(message)
@@ -287,7 +297,9 @@ export function useSelectedCodeDay({
       watchedBooks.apply(message)
       bookEvents.apply(message)
       standouts.apply(message)
+      watchlistSweepsStore.apply(message, answered)
       clientRuntime.runFork(player.hear(message))
+      tellAlerts(message)
     },
     [
       candles,
@@ -300,7 +312,9 @@ export function useSelectedCodeDay({
       watchedBooks,
       bookEvents,
       standouts,
+      watchlistSweepsStore,
       player,
+      tellAlerts,
     ]
   )
   return {
@@ -322,6 +336,7 @@ export function useSelectedCodeDay({
     flow,
     pair,
     allCodes,
+    watchlistSweeps,
     watchlist,
     watched,
     cursor,
@@ -480,46 +495,19 @@ function BookPanel({
   )
 }
 
-/**
- * The running trades: live, whose socket is the page's one viewer socket,
- * selecting the selected code and watching `view.watched`, feeding the page
- * through `view.apply` and the browser's book event alerts, and telling it of
- * a new version; or as of the cursor. A recorded day never alerts. The live
- * tape's header holds `controls`.
- */
-// Decision: Market Ocean opens one viewer socket
-// (apps/dashboard/docs/adr/0171-market-ocean-opens-one-viewer-socket.md)
-export function SelectedCodeTape({
-  view,
-  controls,
-}: {
-  view: SelectedCodeDay
-  controls?: ReactNode
-}) {
-  const { cursor, apply } = view
-  const tellAlerts = useBookAlerts(cursor === undefined)
-  const heard = useCallback(
-    (message: ViewerDown) => {
-      apply(message)
-      tellAlerts(message)
-    },
-    [apply, tellAlerts]
+// The reload alert for the page named `page`, shown once `outdated` is
+// called: the viewer socket closed with 4426 and the page stops updating
+// until reloaded.
+function useNewVersion(page = "Market Ocean") {
+  const [newVersion, setNewVersion] = useState(false)
+  const outdated = useCallback(() => setNewVersion(true), [])
+  const alert = newVersion && (
+    <div role="alert" className="flex items-center gap-3 text-[13px]">
+      <span>A new version of {page} is out. Reload to continue.</span>
+      <KButton size="sm" onClick={() => window.location.reload()}>
+        Reload
+      </KButton>
+    </div>
   )
-  return cursor === undefined ? (
-    <LiveTape
-      selected={view.selected}
-      watchlist={view.watched}
-      onSelect={view.select}
-      onMessage={heard}
-      onNewVersion={view.newVersion.outdated}
-      controls={controls}
-    />
-  ) : (
-    <RecordedTape
-      cursor={cursor}
-      gaps={view.gaps}
-      selected={view.selected}
-      onSelect={view.select}
-    />
-  )
+  return { alert, outdated }
 }
