@@ -388,9 +388,17 @@ test("a ladder level opens its Order queue in a dialog, fetched through the rela
   const first = await recordedAt(refreshed - 1)
   const scrubber = page.getByRole("slider", { name: "Replay cursor" })
   const conditions = page.getByRole("group", { name: "Market conditions" })
+  // The dialog is modal: the replay moves with it closed, and the level
+  // opens again at the new time.
+  const recordedBid1000 = book.getByRole("button", {
+    name: "Order queue at bid 1,000",
+  })
   const seek = async (at: number) => {
+    await page.keyboard.press("Escape")
+    await expect(dialog).toBeHidden()
     await scrubber.fill(String(at))
     await expect(conditions).toContainText(`at ${wibTime(at)}`)
+    await recordedBid1000.click()
   }
   await seek(Math.ceil(first / 1000) * 1000)
   await expect(dialog.getByRole("row")).toHaveCount(3)
@@ -402,6 +410,8 @@ test("a ladder level opens its Order queue in a dialog, fetched through the rela
   await seek(Math.ceil(refreshed / 1000) * 1000)
   await expect(dialog.getByRole("row")).toHaveCount(2)
   // A level nobody fetched today.
+  await page.keyboard.press("Escape")
+  await expect(dialog).toBeHidden()
   await book.getByRole("button", { name: "Order queue at offer 1,005" }).click()
   await expect(dialog.getByText("Not recorded")).toBeVisible()
   expect(relay.orderQueueRequests()).toHaveLength(askedLive)
