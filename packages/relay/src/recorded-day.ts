@@ -19,6 +19,7 @@ import {
   Candle,
   Footprint,
   OrderQueueCursor,
+  OrderQueuePrice,
   RunningTrade,
   Sweep,
   SweepFields,
@@ -80,10 +81,15 @@ export type RecordedResource =
   | {
       readonly _tag: "OrderQueue"
       readonly code: StockCode
-      readonly price: number
-      readonly cursor?: string
+      readonly price: typeof OrderQueuePrice.Type
+      readonly cursor?: OrderQueueCursor
       readonly at?: DateTime.Utc
     }
+
+export type OrderQueueResource = Extract<
+  RecordedResource,
+  { readonly _tag: "OrderQueue" }
+>
 
 // A cursor without `before` writes the query a page has always
 // asked, not an empty `before=`, so a sealed answer the browser cached by its
@@ -144,6 +150,7 @@ const decodeDate = Schema.decodeUnknownOption(WibDate)
 const decodeCode = Schema.decodeUnknownOption(StockCode)
 const decodeDayTradeNumber = Schema.decodeUnknownOption(DayTradeNumber)
 const decodeCursor = Schema.decodeUnknownOption(OrderQueueCursor)
+const decodePrice = Schema.decodeUnknownOption(OrderQueuePrice)
 
 const instantOf = Effect.fnUntraced(function* (text: string | undefined) {
   return text !== undefined && /^\d{1,15}$/.test(text)
@@ -182,16 +189,24 @@ const cursorOf = Effect.fnUntraced(function* (
   )
 })
 
-// An Order queue's query: a whole positive price, and `at` when it names a
-// replay time, or `after` when it names a cursor.
+// An Order queue's query: a price as `recordedDayPath` writes it (digits, no
+// leading zero), and `at` when it names a replay time, or `after` when it
+// names a cursor.
 const orderQueueOf = Effect.fnUntraced(function* (
   code: StockCode,
   search: ReadonlyMap<string, string>
 ) {
-  const price = search.get("price")
-  if (price === undefined || !/^[1-9]\d{0,9}$/.test(price))
-    return Option.none<RecordedResource>()
-  const resource = { _tag: "OrderQueue" as const, code, price: Number(price) }
+  const written = search.get("price")
+  const price =
+    written !== undefined && /^[1-9]\d{0,9}$/.test(written)
+      ? decodePrice(Number(written))
+      : Option.none()
+  if (Option.isNone(price)) return Option.none<RecordedResource>()
+  const resource = {
+    _tag: "OrderQueue" as const,
+    code,
+    price: price.value,
+  }
   if (search.has("at"))
     return Option.map(
       yield* instantOf(search.get("at")),

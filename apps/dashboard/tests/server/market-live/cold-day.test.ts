@@ -20,6 +20,10 @@ import { DateTime, Effect, Layer, Option } from "effect"
 import { TestClock } from "effect/testing"
 
 import { makeDayIndex } from "@/server/market-live/day-index"
+import {
+  PAGES_PER_SNAPSHOT,
+  SNAPSHOTS_PER_LEVEL,
+} from "@/server/market-live/order-queue-snapshots"
 import { makeColdDays, recordedDayRoute } from "@/server/market-live/days"
 
 import { cookiesFrom, linkIn, seam, send, signUp } from "../auth/seam.ts"
@@ -893,6 +897,69 @@ describe("a cold day", () => {
             hot[k]
           )
       })
+  )
+
+  it.effect(
+    "moves and answers two levels as full as a day records them",
+    () =>
+      Effect.gen(function* () {
+        // Order `order` of page `page` of snapshot `snapshot`.
+        const number = (snapshot: number, page: number, order: number) =>
+          `20261109${String(snapshot).padStart(2, "0")}${String(page).padStart(2, "0")}${String(order).padStart(3, "0")}`
+        const prices = [23_300, 23_325]
+        const sealed = yield* sealedDay(
+          Effect.fnUntraced(function* (day) {
+            for (let snapshot = 0; snapshot < SNAPSHOTS_PER_LEVEL; snapshot++) {
+              yield* at(`09:${10 + snapshot}:00`)
+              for (const price of prices)
+                for (let page = 0; page < PAGES_PER_SNAPSHOT; page++)
+                  yield* day.orderQueue(
+                    "UNTR",
+                    price,
+                    queuePage(
+                      Array.from({ length: 100 }, (_, order) =>
+                        number(snapshot, page, order)
+                      )
+                    ),
+                    page === 0 ? undefined : number(snapshot, page - 1, 99)
+                  )
+            }
+          })
+        )
+        assert.isTrue(yield* moved(sealed))
+        const levels = [...sealed.days.objects.keys()].filter((key) =>
+          key.includes("/order-queue/")
+        )
+        assert.lengthOf(levels, 2)
+        // A full level is about 3 MB as JSON, which the archive's read holds.
+        for (const key of levels)
+          assert.isBelow(sealed.days.text(key, true)!.length, 4_000_000)
+        const after = yield* worker(sealed)
+        for (const price of prices) {
+          const latest = yield* decodeOrderQueueAnswer(
+            yield* textOf(
+              yield* after.get(orderQueueAt("UNTR", price, "12:00:00"))
+            )
+          )
+          assert.isTrue(
+            latest._tag === "Recorded" &&
+              latest.orders.length === PAGES_PER_SNAPSHOT * 100 &&
+              latest.orders.at(-1)?.orderNumber ===
+                number(SNAPSHOTS_PER_LEVEL - 1, PAGES_PER_SNAPSHOT - 1, 99)
+          )
+          const earlier = yield* decodeOrderQueueAnswer(
+            yield* textOf(
+              yield* after.get(orderQueueAt("UNTR", price, "09:15:30"))
+            )
+          )
+          assert.isTrue(
+            earlier._tag === "Recorded" &&
+              earlier.orders[0]?.orderNumber === number(5, 0, 0)
+          )
+        }
+        assert.deepStrictEqual(after.reached, ["index"])
+      }),
+    60_000
   )
 
   it.effect(

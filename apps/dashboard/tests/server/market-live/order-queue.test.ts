@@ -6,6 +6,7 @@
 import { assert, describe, it } from "@effect/vitest"
 import {
   IngestProtocolVersion,
+  OrderQueueCursor,
   StockCode,
   WibDate,
   decodeIngestDown,
@@ -198,7 +199,9 @@ const tradingDay = Effect.fnUntraced(function* (
           _tag: "OrderQueue",
           code: SINI,
           price,
-          ...(cursor === undefined ? {} : { cursor }),
+          ...(cursor === undefined
+            ? {}
+            : { cursor: OrderQueueCursor.make(cursor) }),
         })
         .pipe(Effect.provide(env)),
       { startImmediately: true }
@@ -297,7 +300,7 @@ describe("the Order queue route", () => {
           })),
           [
             {
-              orderNumber: "20261217000101",
+              orderNumber: OrderQueueCursor.make("20261217000101"),
               orderId: "101",
               queue: 1,
               time: "2026-12-17T01:59:01.000Z",
@@ -309,7 +312,7 @@ describe("the Order queue route", () => {
               board: "RG",
             },
             {
-              orderNumber: "20261217000245",
+              orderNumber: OrderQueueCursor.make("20261217000245"),
               orderId: "245",
               queue: 2,
               time: "2026-12-17T02:00:12.000Z",
@@ -455,13 +458,52 @@ describe("the Order queue route", () => {
         )
         const answer = yield* answerOf(response)
         assert.strictEqual(answer._tag, "NotConnected")
+        // Down since the relay closed.
         assert.strictEqual(
           answer._tag === "NotConnected" &&
-            answer.lastSeen !== undefined &&
-            DateTime.formatIso(answer.lastSeen),
-          "2026-12-17T02:30:00.000Z"
+            answer.since !== undefined &&
+            DateTime.formatIso(answer.since),
+          "2026-12-17T02:30:05.000Z"
         )
         assert.lengthOf(yield* day.requests(relay), 0)
+      })
+  )
+
+  it.effect(
+    "a restarted day still says since when Stockbit's feed has been down",
+    () =>
+      Effect.gen(function* () {
+        const sql = memorySql()
+        // What the day stored before its object restarted: Stockbit's feed
+        // came up at 09:00 WIB and went down at 09:10.
+        sql.exec(
+          "CREATE TABLE IF NOT EXISTS facts (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID"
+        )
+        sql.exec(
+          "INSERT OR REPLACE INTO facts VALUES ('feed-downs', ?)",
+          JSON.stringify({
+            Stockbit: [
+              {
+                from: Date.parse("2026-12-17T01:00:00Z"),
+                to: Date.parse("2026-12-17T02:00:00Z"),
+              },
+              { from: Date.parse("2026-12-17T02:10:00Z") },
+            ],
+            Ajaib: [{ from: Date.parse("2026-12-17T01:00:00Z") }],
+          })
+        )
+        const day = yield* tradingDay(DAY, "2026-12-17T02:30:00.000Z", sql)
+        yield* day.connect
+        const answer = yield* Effect.flatMap(
+          Fiber.join(yield* day.ask(7800)),
+          answerOf
+        )
+        assert.strictEqual(
+          answer._tag === "NotConnected" &&
+            answer.since !== undefined &&
+            DateTime.formatIso(answer.since),
+          "2026-12-17T02:10:00.000Z"
+        )
       })
   )
 
@@ -504,7 +546,7 @@ const shownOf = Effect.fnUntraced(function* (response: Response) {
         _tag: answer._tag,
         fetchedAt: iso(answer.fetchedAt),
         until: iso(answer.until),
-        orders: answer.orders.map((order) => order.orderNumber),
+        orders: answer.orders.map((order): string => order.orderNumber),
       }
     case "NotRecorded":
       return { _tag: answer._tag, until: iso(answer.until) }
@@ -715,5 +757,80 @@ describe("recorded Order queues", () => {
         orders: ["20261217000101", "20261217000245"],
       })
     })
+  )
+})
+
+// `count` Stockbit pages after a first page ending at order `20261217000245`,
+// each of one resting buy that the next page continues from.
+const laterPages = (count: number) =>
+  Array.from({ length: count }, (_, k) => ({
+    cursor: k === 0 ? "20261217000245" : `2026121700100${k - 1}`,
+    body: laterPage([{ number: `2026121700100${k}`, queue: 3 + k }], true),
+  }))
+
+describe("how much a level records", () => {
+  it.effect(
+    "a snapshot keeps its first 10 pages; a page past them answers but isn't recorded",
+    () =>
+      Effect.gen(function* () {
+        const day = yield* tradingDay()
+        const relay = yield* day.connect
+        yield* day.stockbitAlive(relay)
+        yield* day.fetched(relay, 7800, stockbitPage(true), "1 second")
+        for (const { cursor, body } of laterPages(10)) {
+          const response = yield* day.fetched(
+            relay,
+            7800,
+            body,
+            "1 millis",
+            cursor
+          )
+          assert.strictEqual(response.status, 200)
+        }
+        const shown = yield* shownOf(
+          yield* day.recordedAt(7800, "2026-12-17T08:00:00.000Z")
+        )
+        // The first page's 2 orders and 9 pages' one each.
+        assert.isTrue(shown._tag === "Recorded")
+        if (shown._tag !== "Recorded") return
+        assert.lengthOf(shown.orders, 11)
+        assert.strictEqual(shown.orders.at(-1), "20261217001008")
+      })
+  )
+
+  it.effect(
+    "a level keeps 20 snapshots: a later Refresh replaces the newest",
+    () =>
+      Effect.gen(function* () {
+        const day = yield* tradingDay()
+        const relay = yield* day.connect
+        yield* day.stockbitAlive(relay)
+        // Fetched at 02:30:01, 02:30:02, … 02:30:21.
+        for (let k = 0; k < 21; k++)
+          yield* day.fetched(relay, 7800, stockbitPage(false), "1 second")
+        const at = (second: number) =>
+          Effect.flatMap(
+            day.recordedAt(
+              7800,
+              `2026-12-17T02:30:${String(second).padStart(2, "0")}.000Z`
+            ),
+            shownOf
+          )
+        assert.deepStrictEqual(
+          [
+            (yield* at(1)).fetchedAt,
+            (yield* at(19)).fetchedAt,
+            (yield* at(20)).fetchedAt,
+            (yield* at(21)).fetchedAt,
+          ],
+          [
+            "2026-12-17T02:30:01.000Z",
+            "2026-12-17T02:30:19.000Z",
+            "2026-12-17T02:30:19.000Z",
+            "2026-12-17T02:30:21.000Z",
+          ]
+        )
+        assert.strictEqual((yield* at(20)).until, "2026-12-17T02:30:21.000Z")
+      })
   )
 })

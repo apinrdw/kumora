@@ -128,6 +128,7 @@ import {
   takenUnwritten,
   type ColdDay,
   type DayToMove,
+  type MovedResource,
 } from "./cold-days.ts"
 import { leavingAt, outsideStreaming, pastWindow } from "./cold-window.ts"
 import {
@@ -694,7 +695,7 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
       const { feeds } = yield* market.conditions
       return {
         connected: feeds.Stockbit !== "unavailable",
-        lastSeen: yield* market.lastSeen("Stockbit"),
+        downSince: yield* market.downSince("Stockbit"),
       }
     }),
   })
@@ -2113,9 +2114,7 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
   // A walk day answers bubbles as a past day does, 404, even on its
   // own date: Market Ocean Bubbles is live only, and a History walk sends no live
   // tape, so its bubble book never fills. See apinrdw/kumora#436.
-  const recorded = (
-    resource: Exclude<RecordedResource, { readonly _tag: "OrderQueue" }>
-  ) =>
+  const recorded = (resource: MovedResource) =>
     resource._tag === "Bubbles"
       ? Effect.flatMap(dayEnded, (ended) =>
           bubblesAnswer(

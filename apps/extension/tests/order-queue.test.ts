@@ -4,6 +4,7 @@
 // with the request's id.
 import { assert, describe, it } from "@effect/vitest"
 import {
+  OrderQueueCursor,
   OrderQueueRequestId,
   StockCode,
   type IngestUp,
@@ -120,7 +121,7 @@ describe("the relay's Order queue", () => {
         requestId,
         code: SINI,
         price: 50,
-        cursor: "20261217000245",
+        cursor: OrderQueueCursor.make("20261217000245"),
       })
       const url = new URL(relay.fetched()[0]!.url)
       assert.strictEqual(

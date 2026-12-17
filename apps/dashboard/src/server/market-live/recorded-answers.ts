@@ -28,7 +28,7 @@ import { codeListAnswer, type CodeListStore } from "./code-list.ts"
 import { Fact, type makeDayStore } from "./day-store.ts"
 import { heatEndOf } from "../../lib/heatmap.ts"
 import { heatmapAnswer, type HeatRow } from "./heat-rows.ts"
-import { SEALED_CACHE } from "./routes.ts"
+import { SEALED_CACHE, recordedCache } from "./routes.ts"
 import type { SweepBrokersStore } from "./sweep-brokers.ts"
 
 // The newest trades a viewer's snapshot carries, and a tape GET at a cursor.
@@ -116,7 +116,7 @@ export const recordedAnswer = Effect.fnUntraced(function* (
   day: RecordedDayOf
 ) {
   const { store } = day
-  const cacheControl = day.sealed ? SEALED_CACHE : "no-store"
+  const cacheControl = yield* recordedCache(day.sealed)
   switch (resource._tag) {
     case "Codes":
       return yield* codeListAnswer(day.codeList, day.date)

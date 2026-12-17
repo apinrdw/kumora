@@ -17,6 +17,7 @@ export {
   fetchBubbles,
   fetchDayStrip,
   fetchOrderQueue,
+  OrderQueueTimedOut,
   fetchRecordedBookChunk,
   fetchRecordedBrokerCodes,
   fetchRecordedCandles,

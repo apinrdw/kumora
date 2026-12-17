@@ -11,6 +11,7 @@ import * as HttpClientResponse from "effect/http/HttpClientResponse"
 import { TestClock } from "effect/testing"
 
 import {
+  fetchOrderQueue,
   fetchRecordedBookChunk,
   fetchRecordedBrokerCodes,
   followSweepBrokers,
@@ -662,4 +663,22 @@ describe("a recorded day's GETs", () => {
         assert.strictEqual(error._tag, "HttpClientError")
       })
     )
+})
+
+describe("an Order queue's GET", () => {
+  const orderQueueFrom = (status: number) =>
+    fetchOrderQueue(DAY, { code: BBCA, price: 9_000 }).pipe(
+      Effect.provideService(HttpClient.HttpClient, worker(status))
+    )
+
+  it.effect("tells a fetch that ran out of time from one that failed", () =>
+    Effect.gen(function* () {
+      const late = yield* Effect.flip(orderQueueFrom(504))
+      assert.strictEqual(late._tag, "OrderQueueTimedOut")
+      for (const status of [500, 502]) {
+        const error = yield* Effect.flip(orderQueueFrom(status))
+        assert.strictEqual(error._tag, "HttpClientError")
+      }
+    })
+  )
 })

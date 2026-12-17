@@ -18,21 +18,22 @@ const ORDER_QUEUE_URL = "https://exodus.stockbit.com/order-trade/order-queue"
 
 // The whole level: every side, board and status, first in line on top, a
 // page of 100 (Stockbit's own page size). The page filters and sorts.
-const wholeLevel = (message: OrderQueueRequest) => {
-  const query = new URLSearchParams({
-    stock_code: message.code,
-    price: String(message.price),
-    action_type: "ACTION_TYPE_ALL",
-    board_type: "BOARD_TYPE_ALL",
-    order_status: "ORDER_STATUS_ALL",
-    limit: "100",
-    sort_by: "SORT_BY_QUEUE",
-    sort_direction: "SORT_DIRECTION_ASC",
+const wholeLevel = (message: OrderQueueRequest) =>
+  Effect.sync(() => {
+    const query = new URLSearchParams({
+      stock_code: message.code,
+      price: String(message.price),
+      action_type: "ACTION_TYPE_ALL",
+      board_type: "BOARD_TYPE_ALL",
+      order_status: "ORDER_STATUS_ALL",
+      limit: "100",
+      sort_by: "SORT_BY_QUEUE",
+      sort_direction: "SORT_DIRECTION_ASC",
+    })
+    if (message.cursor !== undefined)
+      query.set("last_exchange_order_number", message.cursor)
+    return `${ORDER_QUEUE_URL}?${query}`
   })
-  if (message.cursor !== undefined)
-    query.set("last_exchange_order_number", message.cursor)
-  return `${ORDER_QUEUE_URL}?${query}`
-}
 
 export const makeOrderQueue = Effect.fnUntraced(function* (options: {
   // The Stockbit tab, paced at the Order queue's priority.
@@ -45,7 +46,10 @@ export const makeOrderQueue = Effect.fnUntraced(function* (options: {
   // Decision: on-demand fetches ride the ingest socket with a request id
   // (packages/relay/docs/adr/0032-on-demand-fetches-ride-the-ingest-socket-with-a-request-id.md)
   const answer = Effect.fnUntraced(function* (message: OrderQueueRequest) {
-    const fetched = yield* bearerFetch(options.stockbit, wholeLevel(message))
+    const fetched = yield* bearerFetch(
+      options.stockbit,
+      yield* wholeLevel(message)
+    )
     // No answer (signed out, no tab, timed out) still answers the request,
     // so the day says so at once rather than at its timeout.
     yield* options.publish({

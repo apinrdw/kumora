@@ -9,40 +9,46 @@ import {
   StockCode,
   decodeOrderQueueAnswer,
   encodeOrderQueueAnswer,
+  type FetchedOrderQueue,
   type OrderQueueAnswer,
+  type OrderQueueCursor,
+  type OrderQueueResource,
+  type OrderQueueSnapshot,
 } from "@workspace/relay"
 import { DateTime, Effect } from "effect"
 
 import type { Sql } from "./day-store.ts"
 
-type Fetched = Extract<OrderQueueAnswer, { _tag: "Fetched" }>
-
-// A snapshot as a replay time inside it answers, less `until`: every page
-// of it, with its first page's flag of whether the market was open.
-export type Snapshot = Extract<OrderQueueAnswer, { _tag: "Recorded" }>
-
 // One price level of one code.
-export interface Level {
-  readonly code: StockCode
-  readonly price: number
-}
+export type Level = Pick<OrderQueueResource, "code" | "price">
+
+// A snapshot's pages past the 10th (1,000 orders) answer the viewer but
+// aren't recorded; a level's 21st snapshot replaces its newest. A level then
+// holds at most 20,000 orders, about 3 MB as JSON, which the day's replay,
+// its move and the archive's read each hold whole (cold-day.test.ts moves
+// and reads a level that full).
+// Decision: a day records only the Order queues viewers fetch
+// (apps/dashboard/docs/adr/0178-a-day-records-only-the-order-queues-viewers-fetch.md)
+export const PAGES_PER_SNAPSHOT = 10
+export const SNAPSHOTS_PER_LEVEL = 20
 
 // A level's answer at a replay time, from its snapshots oldest first: the
 // latest at or before `at`, or none recorded; either way with when the next
 // snapshot was fetched, before which the answer holds.
 export const snapshotAt = (
-  snapshots: ReadonlyArray<Snapshot>,
+  snapshots: ReadonlyArray<OrderQueueSnapshot>,
   at: DateTime.Utc
-): OrderQueueAnswer => {
-  const next = snapshots.findIndex((snapshot) =>
-    DateTime.isGreaterThan(snapshot.fetchedAt, at)
-  )
-  const latest = snapshots[(next === -1 ? snapshots.length : next) - 1]
-  const until = next === -1 ? {} : { until: snapshots[next]!.fetchedAt }
-  return latest === undefined
-    ? { _tag: "NotRecorded", ...until }
-    : { ...latest, ...until }
-}
+) =>
+  Effect.sync((): OrderQueueAnswer => {
+    const next = snapshots.findIndex((snapshot) =>
+      DateTime.isGreaterThan(snapshot.fetchedAt, at)
+    )
+    const latest = snapshots[(next === -1 ? snapshots.length : next) - 1]
+    const until = next === -1 ? {} : { until: snapshots[next]!.fetchedAt }
+    return latest === undefined
+      ? { _tag: "NotRecorded", ...until }
+      : { ...latest, ...until }
+  })
 
 // One row a page. `snapshot` is the snapshot's first fetch time (epoch ms),
 // `cursor` the order number the page follows ('' for a first page), `last`
@@ -66,29 +72,64 @@ const SCHEMA = `CREATE TABLE IF NOT EXISTS order_queue_pages (
 export const makeOrderQueueSnapshots = Effect.fnUntraced(function* (sql: Sql) {
   yield* Effect.sync(() => sql.exec(SCHEMA))
 
+  // The snapshot a page belongs to: its own fetch time for a first page,
+  // else the newest whose last page ends with its cursor, while that one
+  // holds fewer than PAGES_PER_SNAPSHOT pages; none when it can't join.
+  const snapshotOf = (page: FetchedOrderQueue, cursor: string | undefined) =>
+    Effect.sync(() => {
+      if (cursor === undefined) return DateTime.toEpochMillis(page.fetchedAt)
+      const joined = sql.exec(
+        `SELECT snapshot,
+           (SELECT COUNT(*) FROM order_queue_pages AS kept
+            WHERE kept.code = pages.code AND kept.price = pages.price
+              AND kept.snapshot = pages.snapshot) AS pages
+         FROM order_queue_pages AS pages
+         WHERE code = ? AND price = ? AND last = ?
+         ORDER BY snapshot DESC LIMIT 1`,
+        page.code,
+        page.price,
+        cursor
+      )[0]
+      return joined === undefined || Number(joined.pages) >= PAGES_PER_SNAPSHOT
+        ? undefined
+        : Number(joined.snapshot)
+    })
+
+  // A full level makes room for a new snapshot by dropping its newest.
+  const makeRoom = ({ code, price }: Level) =>
+    Effect.sync(() => {
+      const held = Number(
+        sql.exec(
+          `SELECT COUNT(DISTINCT snapshot) AS held FROM order_queue_pages
+           WHERE code = ? AND price = ?`,
+          code,
+          price
+        )[0]?.held ?? 0
+      )
+      if (held < SNAPSHOTS_PER_LEVEL) return
+      sql.exec(
+        `DELETE FROM order_queue_pages WHERE code = ? AND price = ?
+           AND snapshot = (SELECT MAX(snapshot) FROM order_queue_pages
+                           WHERE code = ? AND price = ?)`,
+        code,
+        price,
+        code,
+        price
+      )
+    })
+
   // Stores a fetched page, after `cursor` when one was asked: a first page
   // starts a snapshot, a later one joins the newest snapshot whose last
-  // page ends with its cursor. A later page that continues none is left
-  // out: without its first page it can't answer the level.
+  // page ends with its cursor. A later page that continues none, or one
+  // past a full snapshot, is left out: without the pages before it, it
+  // can't answer the level.
   const record = Effect.fnUntraced(function* (
-    page: Fetched,
-    cursor: string | undefined
+    page: FetchedOrderQueue,
+    cursor: OrderQueueCursor | undefined
   ) {
-    const fetchedAt = DateTime.toEpochMillis(page.fetchedAt)
-    const snapshot =
-      cursor === undefined
-        ? fetchedAt
-        : Number(
-            sql.exec(
-              `SELECT snapshot FROM order_queue_pages
-               WHERE code = ? AND price = ? AND last = ?
-               ORDER BY snapshot DESC LIMIT 1`,
-              page.code,
-              page.price,
-              cursor
-            )[0]?.snapshot ?? Number.NaN
-          )
-    if (Number.isNaN(snapshot)) return
+    const snapshot = yield* snapshotOf(page, cursor)
+    if (snapshot === undefined) return
+    if (cursor === undefined) yield* makeRoom(page)
     const text = yield* Effect.orDie(encodeOrderQueueAnswer(page))
     sql.exec(
       "INSERT OR REPLACE INTO order_queue_pages VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -96,7 +137,7 @@ export const makeOrderQueueSnapshots = Effect.fnUntraced(function* (sql: Sql) {
       page.price,
       snapshot,
       cursor ?? "",
-      fetchedAt,
+      DateTime.toEpochMillis(page.fetchedAt),
       page.orders.at(-1)?.orderNumber ?? "",
       text
     )
@@ -111,7 +152,7 @@ export const makeOrderQueueSnapshots = Effect.fnUntraced(function* (sql: Sql) {
       code,
       price
     )
-    const snapshots = new Map<number, Snapshot>()
+    const snapshots = new Map<number, OrderQueueSnapshot>()
     for (const row of pages) {
       const page = yield* Effect.orDie(decodeOrderQueueAnswer(row.page))
       if (page._tag !== "Fetched") continue
@@ -156,7 +197,7 @@ export const makeOrderQueueSnapshots = Effect.fnUntraced(function* (sql: Sql) {
 
   // The level's answer at a replay time.
   const answerAt = (level: Level, at: DateTime.Utc) =>
-    Effect.map(snapshotsOf(level), (snapshots) => snapshotAt(snapshots, at))
+    Effect.flatMap(snapshotsOf(level), (snapshots) => snapshotAt(snapshots, at))
 
   return { record, answerAt, snapshotsOf, levels }
 })

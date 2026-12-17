@@ -51,6 +51,8 @@ export {
   IngestToken,
   MarketLivePath,
   OnDemandCodes,
+  OrderQueueCursor,
+  OrderQueuePrice,
   OrderQueueRequestId,
   ProtocolVersionMismatch,
   RunningTrade,
@@ -150,6 +152,7 @@ export type {
   SweepPiece,
   SweepOrders,
   RecordedResource,
+  OrderQueueResource,
   TapeCursor,
 } from "./recorded-day.ts"
 export type { CodeKind, ListedCode } from "./code-list.ts"
@@ -265,4 +268,9 @@ export {
   decodeOrderQueueAnswer,
   encodeOrderQueueAnswer,
 } from "./order-queue.ts"
-export type { OrderQueueAnswer, QueueOrder } from "./order-queue.ts"
+export type {
+  FetchedOrderQueue,
+  OrderQueueAnswer,
+  OrderQueueSnapshot,
+  QueueOrder,
+} from "./order-queue.ts"

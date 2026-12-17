@@ -9,6 +9,7 @@ import {
   IngestProtocolVersion,
   StockCode,
   OrderNumber,
+  OrderQueueCursor,
   TradeNumber,
   ViewerProtocolVersion,
   WibDate,
@@ -313,12 +314,14 @@ export const tradingDay = Effect.fnUntraced(function* (
   })
   const recorded = (resource: RecordedResource) =>
     day.recorded(resource).pipe(Effect.provide(env))
-  // A viewer's fetch of `code`'s Order queue at `price`, which the relay
-  // answers now with Stockbit's page `body`: the GET's answer.
+  // A viewer's fetch of `code`'s Order queue at `price`, the page after
+  // `cursor` when given, which the relay answers now with Stockbit's page
+  // `body`: the GET's answer.
   const orderQueue = Effect.fnUntraced(function* (
     code: string,
     price: number,
-    body: string
+    body: string,
+    cursor?: string
   ) {
     if (!ingests.includes(relay)) ingests.push(relay)
     const now = yield* DateTime.now
@@ -333,7 +336,14 @@ export const tradingDay = Effect.fnUntraced(function* (
       })
     )
     const fiber = yield* Effect.forkChild(
-      recorded({ _tag: "OrderQueue", code: StockCode.make(code), price }),
+      recorded({
+        _tag: "OrderQueue",
+        code: StockCode.make(code),
+        price,
+        ...(cursor === undefined
+          ? {}
+          : { cursor: OrderQueueCursor.make(cursor) }),
+      }),
       { startImmediately: true }
     )
     const request = yield* decodeIngestDown(relay.sent.at(-1)!)

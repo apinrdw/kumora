@@ -165,7 +165,7 @@ export const makeMarketConditions = Effect.fnUntraced(function* (
     restore,
     ingest,
     recordLags: health.recordLags,
-    lastSeen: health.lastSeen,
+    downSince: health.downSince,
     relayOnline,
     relayOffline,
     conditions,

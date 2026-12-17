@@ -7,6 +7,7 @@ import { DateTime, Effect, Option } from "effect"
 import {
   BrokerCode,
   IngestProtocolVersion,
+  OrderQueueCursor,
   OrderQueueRequestId,
   StockCode,
   ViewerProtocolVersion,
@@ -43,7 +44,10 @@ describe("order queue ingest messages", () => {
         code,
         price: 7800,
       }
-      const next: IngestDown = { ...first, cursor: "2026121700001234567" }
+      const next: IngestDown = {
+        ...first,
+        cursor: OrderQueueCursor.make("2026121700001234567"),
+      }
       for (const message of [first, next]) {
         const wire = yield* encodeIngestDown(message)
         assert.deepStrictEqual(yield* decodeIngestDown(wire), message)
@@ -80,7 +84,7 @@ describe("order queue answer", () => {
           marketOpen: true,
           orders: [
             {
-              orderNumber: "2026121700001234567",
+              orderNumber: OrderQueueCursor.make("2026121700001234567"),
               orderId: "1234567",
               queue: 1,
               time: DateTime.makeUnsafe("2026-12-17T01:59:00.000Z"),
@@ -103,7 +107,7 @@ describe("order queue answer", () => {
           marketOpen: false,
           orders: [
             {
-              orderNumber: "2026121700001234567",
+              orderNumber: OrderQueueCursor.make("2026121700001234567"),
               orderId: "1234567",
               queue: 1,
               time: DateTime.makeUnsafe("2026-12-17T01:59:00.000Z"),
@@ -119,7 +123,7 @@ describe("order queue answer", () => {
         },
         {
           _tag: "NotConnected",
-          lastSeen: DateTime.makeUnsafe("2026-12-17T01:30:00.000Z"),
+          since: DateTime.makeUnsafe("2026-12-17T01:30:00.000Z"),
         },
         { _tag: "NotConnected" },
         {
@@ -171,7 +175,7 @@ describe("order queue path", () => {
           _tag: "OrderQueue" as const,
           code,
           price: 50,
-          cursor: "2026121700001234567",
+          cursor: OrderQueueCursor.make("2026121700001234567"),
         },
       ]
       for (const resource of resources) {

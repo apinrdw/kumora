@@ -20,6 +20,7 @@ Sites:
 
 - `apps/dashboard/src/server/market-live/order-queue.ts`
 - `apps/extension/src/worker/order-queue.ts`
+- `apps/extension/src/worker/pacer.ts`
 - `packages/relay/src/envelope.ts`
 
 Source: apinrdw/kumora#989

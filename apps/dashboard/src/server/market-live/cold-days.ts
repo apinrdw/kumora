@@ -19,6 +19,9 @@ import {
   encodeRecordedBookEvents,
   encodeRecordedOrderFlowEvents,
   ViewerProtocolVersion,
+  type OrderQueueResource,
+  type OrderQueueSnapshot,
+  OrderQueuePrice,
   type RecordedResource,
   type WibDate,
 } from "@workspace/relay"
@@ -46,11 +49,7 @@ import {
   type TapeSource,
 } from "./cold-tape.ts"
 import { checkedBatch, noStoreAnswer } from "./broker-codes.ts"
-import {
-  snapshotAt,
-  type Level,
-  type Snapshot,
-} from "./order-queue-snapshots.ts"
+import { snapshotAt, type Level } from "./order-queue-snapshots.ts"
 import { dayValuesResponse, noDayValues } from "./previous-values.ts"
 import { dayVolumesResponse, noDayVolumes } from "./volume-baselines.ts"
 
@@ -67,7 +66,7 @@ const decodeEventsRecorded = Schema.decodeUnknownEffect(EventsRecorded)
 
 // What a move writes as answers: the Order queue moves by level instead
 // (`writeOrderQueues`), as its answer differs at each replay time.
-type MovedResource = Exclude<RecordedResource, { readonly _tag: "OrderQueue" }>
+export type MovedResource = Exclude<RecordedResource, OrderQueueResource>
 
 // The resources the move writes, each once for the day.
 const DAY_RESOURCES: ReadonlyArray<MovedResource> = [
@@ -129,7 +128,7 @@ export interface DayToMove {
     ) => Effect.Effect<ReadonlyArray<Level>>
     readonly snapshotsOf: (
       level: Level
-    ) => Effect.Effect<ReadonlyArray<Snapshot>>
+    ) => Effect.Effect<ReadonlyArray<OrderQueueSnapshot>>
   }
 }
 
@@ -141,7 +140,7 @@ export const MoveProgress = Schema.Union([
   Schema.TaggedStruct("Books", { after: Schema.optionalKey(StockCode) }),
   Schema.TaggedStruct("OrderQueues", {
     after: Schema.optionalKey(
-      Schema.Struct({ code: StockCode, price: Schema.Finite })
+      Schema.Struct({ code: StockCode, price: OrderQueuePrice })
     ),
   }),
   Schema.TaggedStruct("Finish", {}),
@@ -154,6 +153,9 @@ const CODES_PER_RUN = 250
 const SEGMENTS_PER_RUN = 50
 const BOOKS_PER_RUN = 20
 const ORDER_QUEUE_LEVELS_PER_RUN = 100
+// A run also stops after the level that brings it to 20,000 orders, a full
+// level's (order-queue-snapshots.ts), so it reads at most two full levels.
+const ORDER_QUEUE_ORDERS_PER_RUN = 20_000
 
 // The codes after `after`, at most `limit`, and whether any is left past
 // them.
@@ -306,10 +308,13 @@ const writeOrderQueues = Effect.fnUntraced(function* (
     after,
     ORDER_QUEUE_LEVELS_PER_RUN + 1
   )
+  let written = 0
+  let orders = 0
   for (const level of run.slice(0, ORDER_QUEUE_LEVELS_PER_RUN)) {
-    const lines = yield* Effect.forEach(
-      yield* day.orderQueues.snapshotsOf(level),
-      (snapshot) => Effect.orDie(encodeOrderQueueAnswer(snapshot))
+    if (orders >= ORDER_QUEUE_ORDERS_PER_RUN) break
+    const snapshots = yield* day.orderQueues.snapshotsOf(level)
+    const lines = yield* Effect.forEach(snapshots, (snapshot) =>
+      Effect.orDie(encodeOrderQueueAnswer(snapshot))
     )
     yield* putObject(
       bucket,
@@ -317,10 +322,12 @@ const writeOrderQueues = Effect.fnUntraced(function* (
       gzipSync(lines.join("\n")),
       "application/jsonl"
     )
+    written += 1
+    for (const snapshot of snapshots) orders += snapshot.orders.length
   }
   const next: MoveProgress =
-    run.length > ORDER_QUEUE_LEVELS_PER_RUN
-      ? { _tag: "OrderQueues", after: run[ORDER_QUEUE_LEVELS_PER_RUN - 1]! }
+    run.length > written
+      ? { _tag: "OrderQueues", after: run[written - 1]! }
       : { _tag: "Finish" }
   return next
 })
@@ -400,7 +407,7 @@ const coldBook = Effect.fnUntraced(function* (
 const coldOrderQueue = Effect.fnUntraced(function* (
   bucket: DayBucket,
   date: WibDate,
-  resource: Extract<RecordedResource, { readonly _tag: "OrderQueue" }>
+  resource: OrderQueueResource
 ) {
   if (resource.at === undefined) return yield* notStored
   const key = (yield* dayKeys(date)).orderQueue(resource.code, resource.price)
@@ -412,13 +419,13 @@ const coldOrderQueue = Effect.fnUntraced(function* (
           .decode(gunzipSync(yield* bytesOf(stored.body)))
           .split("\n")
           .filter((line) => line !== "")
-  const snapshots: Array<Snapshot> = []
+  const snapshots: Array<OrderQueueSnapshot> = []
   for (const line of lines) {
     const snapshot = yield* decodeOrderQueueAnswer(line)
     if (snapshot._tag === "Recorded") snapshots.push(snapshot)
   }
   return yield* sealedAnswer(
-    yield* encodeOrderQueueAnswer(snapshotAt(snapshots, resource.at)),
+    yield* encodeOrderQueueAnswer(yield* snapshotAt(snapshots, resource.at)),
     "plain"
   )
 }, Effect.orDie)

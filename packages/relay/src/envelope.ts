@@ -212,6 +212,13 @@ export type OrderQueueRequestId = typeof OrderQueueRequestId.Type
 // needs no escaping.
 export const OrderQueueCursor = Schema.String.check(
   Schema.isPattern(/^[\w-]{1,40}$/)
+).pipe(Schema.brand("OrderQueueCursor"))
+export type OrderQueueCursor = typeof OrderQueueCursor.Type
+
+// The price level an Order queue is asked and answered for: a whole positive
+// rupiah price, as the order book's levels are.
+export const OrderQueuePrice = Schema.Int.check(
+  Schema.isGreaterThanOrEqualTo(1)
 )
 
 // One page of Stockbit's `GET /order-trade/order-queue`, fetched to answer an
@@ -264,7 +271,7 @@ export const OnDemandCodes = Schema.TaggedStruct("OnDemandCodes", {
 const OrderQueueRequest = Schema.TaggedStruct("OrderQueueRequest", {
   requestId: OrderQueueRequestId,
   code: StockCode,
-  price: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+  price: OrderQueuePrice,
   cursor: Schema.optionalKey(OrderQueueCursor),
 })
 export type OrderQueueRequest = typeof OrderQueueRequest.Type

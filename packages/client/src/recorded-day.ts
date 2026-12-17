@@ -23,6 +23,7 @@ import {
   recordedDayPath,
   type RecordedBrokerCodes,
   type RecordedSweepBrokers,
+  type OrderQueueResource,
   type RecordedResource,
   type StockCode,
   type TradeCodes,
@@ -30,7 +31,7 @@ import {
   type WibDate,
 } from "@workspace/relay"
 import type { DateTime } from "effect"
-import { Duration, Effect, Option, Predicate } from "effect"
+import { Duration, Effect, Option, Predicate, Schema } from "effect"
 import * as FetchHttpClient from "effect/http/FetchHttpClient"
 import * as HttpClient from "effect/http/HttpClient"
 import * as HttpClientResponse from "effect/http/HttpClientResponse"
@@ -120,14 +121,31 @@ export const fetchBubbles = Effect.fnUntraced(function* (
   return Option.some(yield* decodeRecordedBubbles(body.value))
 })
 
+// The day's wait for Stockbit's page ran out (its 504), as against a fetch
+// Stockbit or the relay refused (502) or that failed on the way.
+export class OrderQueueTimedOut extends Schema.TaggedError<OrderQueueTimedOut>()(
+  "OrderQueueTimedOut",
+  {}
+) {}
+
 // One code's Order queue at one price, a page from `cursor` when given:
 // fetched from Stockbit now on the live day; none when the day has none
-// (404). A failed or timed-out fetch fails. Never kept by the browser.
+// (404). A timed-out fetch fails OrderQueueTimedOut, any other failure as
+// the GET does. Never kept by the browser.
 export const fetchOrderQueue = Effect.fnUntraced(function* (
   date: WibDate,
-  resource: Omit<Extract<RecordedResource, { _tag: "OrderQueue" }>, "_tag">
+  resource: Omit<OrderQueueResource, "_tag">
 ) {
-  const body = yield* getResource(date, { _tag: "OrderQueue", ...resource })
+  const body = yield* getResource(date, {
+    _tag: "OrderQueue",
+    ...resource,
+  }).pipe(
+    Effect.catchTag("HttpClientError", (error) =>
+      Effect.fail(
+        error.response?.status === 504 ? new OrderQueueTimedOut() : error
+      )
+    )
+  )
   if (Option.isNone(body)) return Option.none()
   return Option.some(yield* decodeOrderQueueAnswer(body.value))
 })

@@ -4,55 +4,52 @@
 // up or the wait runs out, and answers with the decoded orders.
 import {
   BrokerCode,
+  OrderQueueCursor,
   OrderQueueRequestId,
   WIB_UTC_OFFSET_HOURS,
   encodeIngestDown,
   encodeOrderQueueAnswer,
   groupedNumber,
+  type FetchedOrderQueue,
   type OrderQueueAnswer,
   type OrderQueuePage,
+  type OrderQueueResource,
   type QueueOrder,
-  type RecordedResource,
 } from "@workspace/relay"
 import { DateTime, Deferred, Effect, Option, Schema } from "effect"
 
 import type { Sql } from "./day-store.ts"
 import { makeOrderQueueSnapshots } from "./order-queue-snapshots.ts"
-import { SEALED_CACHE } from "./routes.ts"
+import { recordedCache } from "./routes.ts"
 import type { Peer } from "./trading-day.ts"
-
-type OrderQueueResource = Extract<RecordedResource, { _tag: "OrderQueue" }>
-type Fetched = Extract<OrderQueueAnswer, { _tag: "Fetched" }>
 
 // Stockbit's own dialog gives a call 1 s; Kumora's also waits for the relay's
 // round trip and the Stockbit pacer, behind any call already spaced there.
 const PAGE_WAIT = "8 seconds"
 
-// Live answers change with every fetch: never kept.
+// A live answer changes with every fetch and belongs to the viewer who asked
+// (spec apinrdw/kumora#988): never kept. A replay time's answer is cached as
+// the recorded-day path's are (`recordedCache`).
 const LIVE_CACHE = "private, no-store"
 
-const answered = (
-  status: number,
-  body: string | null = null,
-  cacheControl = LIVE_CACHE
-) =>
-  new Response(body, {
-    status,
-    headers: {
-      "Cache-Control": cacheControl,
-      ...(body === null ? {} : { "Content-Type": "application/json" }),
-    },
-  })
+// A live fetch's failure: 504 when the page didn't come in time, 502 when it
+// came refused or unreadable.
+const failed = (status: 502 | 504) =>
+  Effect.sync(
+    () =>
+      new Response(null, { status, headers: { "Cache-Control": LIVE_CACHE } })
+  )
 
 const answerOf = Effect.fnUntraced(function* (
   answer: OrderQueueAnswer,
   cacheControl = LIVE_CACHE
 ) {
-  return answered(
-    200,
-    yield* Effect.orDie(encodeOrderQueueAnswer(answer)),
-    cacheControl
-  )
+  return new Response(yield* Effect.orDie(encodeOrderQueueAnswer(answer)), {
+    headers: {
+      "Cache-Control": cacheControl,
+      "Content-Type": "application/json",
+    },
+  })
 })
 
 // Stockbit's `GET /order-trade/order-queue` page, as its web bundle reads it
@@ -90,6 +87,7 @@ const StockbitOrder = Schema.Struct({
 const decodePage = Schema.decodeUnknownOption(StockbitPage)
 const decodeOrder = Schema.decodeUnknownOption(StockbitOrder)
 const decodeBroker = Schema.decodeUnknownOption(BrokerCode)
+const decodeCursor = Schema.decodeUnknownOption(OrderQueueCursor)
 
 const SIDES: ReadonlyMap<string, QueueOrder["side"]> = new Map([
   ["ACTION_TYPE_BUY", "buy"],
@@ -113,7 +111,7 @@ const figureOf = (figure: number | string) =>
 
 // Stockbit marks a WIB wall-clock time as UTC ("…T08:59:01Z" is 08:59:01
 // WIB), as its dialog reads it back.
-const instantOf = (time: string) =>
+const entryTimeOf = (time: string) =>
   Effect.sync(() => {
     const marked = Date.parse(time)
     return Number.isFinite(marked)
@@ -133,7 +131,7 @@ const orderOf = Effect.fnUntraced(function* (raw: unknown) {
   const side = SIDES.get(row.action_type)
   const status = STATUSES.get(row.status)
   const board = BOARDS.get(row.board_type)
-  const time = yield* instantOf(row.time)
+  const time = yield* entryTimeOf(row.time)
   const [queue, price, open, lot] = yield* Effect.all([
     figureOf(row.queue_number),
     figureOf(row.price),
@@ -149,8 +147,10 @@ const orderOf = Effect.fnUntraced(function* (raw: unknown) {
   )
     return Option.none<QueueOrder>()
   const broker = decodeBroker(row.broker_code)
+  const number = decodeCursor(row.exchange_order_number.full)
+  if (Option.isNone(number)) return Option.none<QueueOrder>()
   return Option.some<QueueOrder>({
-    orderNumber: row.exchange_order_number.full,
+    orderNumber: number.value,
     orderId: row.exchange_order_number.formatted,
     queue,
     time: time.value,
@@ -170,13 +170,13 @@ const fetchedOf = Effect.fnUntraced(function* (
   resource: OrderQueueResource,
   page: OrderQueuePage
 ) {
-  if (page.status !== 200) return Option.none<Fetched>()
+  if (page.status !== 200) return Option.none<FetchedOrderQueue>()
   const body = decodePage(page.body)
-  if (Option.isNone(body)) return Option.none<Fetched>()
+  if (Option.isNone(body)) return Option.none<FetchedOrderQueue>()
   const orders = (yield* Effect.forEach(body.value.data.orders, orderOf))
     .filter(Option.isSome)
     .map((order) => order.value)
-  return Option.some<Fetched>({
+  return Option.some<FetchedOrderQueue>({
     _tag: "Fetched",
     code: resource.code,
     price: resource.price,
@@ -201,10 +201,11 @@ export const makeOrderQueue = Effect.fnUntraced(function* (options: {
   readonly live: Effect.Effect<boolean>
   // Whether the day is sealed: its recorded answers never change.
   readonly sealed: Effect.Effect<boolean>
-  // Whether Stockbit's feed is connected now, and when it was last seen.
+  // Whether Stockbit's feed is connected now, and since when it has been
+  // down when it isn't, if it was seen today.
   readonly stockbit: Effect.Effect<{
     readonly connected: boolean
-    readonly lastSeen: DateTime.Utc | undefined
+    readonly downSince: DateTime.Utc | undefined
   }>
 }) {
   const snapshots = yield* makeOrderQueueSnapshots(options.sql)
@@ -214,7 +215,7 @@ export const makeOrderQueue = Effect.fnUntraced(function* (options: {
     OrderQueueRequestId,
     {
       readonly resource: OrderQueueResource
-      readonly paged: Deferred.Deferred<Option.Option<Fetched>>
+      readonly paged: Deferred.Deferred<Option.Option<FetchedOrderQueue>>
     }
   >()
 
@@ -230,13 +231,13 @@ export const makeOrderQueue = Effect.fnUntraced(function* (options: {
   // through the turn.
   const answerWhenPaged = (
     requestId: OrderQueueRequestId,
-    paged: Deferred.Deferred<Option.Option<Fetched>>
+    paged: Deferred.Deferred<Option.Option<FetchedOrderQueue>>
   ) =>
     Effect.gen(function* () {
       const page = yield* Effect.timeoutOption(Deferred.await(paged), PAGE_WAIT)
-      if (Option.isNone(page)) return answered(504)
+      if (Option.isNone(page)) return yield* failed(504)
       return Option.isNone(page.value)
-        ? answered(502)
+        ? yield* failed(502)
         : yield* answerOf(page.value.value)
     }).pipe(Effect.ensuring(Effect.sync(() => waiting.delete(requestId))))
 
@@ -249,22 +250,28 @@ export const makeOrderQueue = Effect.fnUntraced(function* (options: {
       return Effect.succeed(
         yield* answerOf(
           yield* snapshots.answerAt(resource, resource.at),
-          (yield* options.sealed) ? SEALED_CACHE : "no-store"
+          yield* recordedCache(yield* options.sealed)
         )
       )
-    if (!(yield* options.live)) return Effect.succeed(answered(404))
+    if (!(yield* options.live))
+      return Effect.succeed(
+        new Response(null, {
+          status: 404,
+          headers: { "Cache-Control": LIVE_CACHE },
+        })
+      )
     const stockbit = yield* options.stockbit
     const socket = yield* readySocket
     if (!stockbit.connected || socket === undefined)
       return Effect.succeed(
         yield* answerOf(
-          stockbit.lastSeen === undefined
+          stockbit.downSince === undefined
             ? { _tag: "NotConnected" }
-            : { _tag: "NotConnected", lastSeen: stockbit.lastSeen }
+            : { _tag: "NotConnected", since: stockbit.downSince }
         )
       )
     const requestId = yield* newRequestId
-    const paged = yield* Deferred.make<Option.Option<Fetched>>()
+    const paged = yield* Deferred.make<Option.Option<FetchedOrderQueue>>()
     waiting.set(requestId, { resource, paged })
     yield* socket.send(
       yield* Effect.orDie(
