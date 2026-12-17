@@ -37,7 +37,9 @@ export type QueueOrder = typeof QueueOrder.Type
 // The route's answer: a page fetched from Stockbit just now, with when and
 // whether Stockbit holds more after it; or Stockbit not connected, with when
 // its feed was last seen today, if it was. A failed or timed-out fetch is an
-// HTTP error, not an answer.
+// HTTP error, not an answer. Asked at a replay time: the snapshot the day
+// recorded at or before it, every page of it, or none recorded; with `until`,
+// when the level's next snapshot was fetched, before which the answer holds.
 const OrderQueueAnswer = Schema.Union([
   Schema.TaggedStruct("Fetched", {
     code: StockCode,
@@ -48,6 +50,16 @@ const OrderQueueAnswer = Schema.Union([
   }),
   Schema.TaggedStruct("NotConnected", {
     lastSeen: Schema.optionalKey(Schema.DateTimeUtcFromMillis),
+  }),
+  Schema.TaggedStruct("Recorded", {
+    code: StockCode,
+    price: Schema.Finite,
+    fetchedAt: Schema.DateTimeUtcFromMillis,
+    until: Schema.optionalKey(Schema.DateTimeUtcFromMillis),
+    orders: Schema.Array(QueueOrder),
+  }),
+  Schema.TaggedStruct("NotRecorded", {
+    until: Schema.optionalKey(Schema.DateTimeUtcFromMillis),
   }),
 ])
 export type OrderQueueAnswer = typeof OrderQueueAnswer.Type

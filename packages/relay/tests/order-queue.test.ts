@@ -8,6 +8,7 @@ import {
   IngestProtocolVersion,
   OrderQueueRequestId,
   StockCode,
+  ViewerProtocolVersion,
   WibDate,
   decodeIngestDown,
   decodeIngestUp,
@@ -95,6 +96,26 @@ describe("order queue answer", () => {
           lastSeen: DateTime.makeUnsafe("2026-12-17T01:30:00.000Z"),
         },
         { _tag: "NotConnected" },
+        {
+          _tag: "Recorded",
+          code,
+          price: 7800,
+          fetchedAt: DateTime.makeUnsafe("2026-12-17T02:00:01.500Z"),
+          until: DateTime.makeUnsafe("2026-12-17T02:10:00.000Z"),
+          orders: [],
+        },
+        {
+          _tag: "Recorded",
+          code,
+          price: 7800,
+          fetchedAt: DateTime.makeUnsafe("2026-12-17T02:00:01.500Z"),
+          orders: [],
+        },
+        {
+          _tag: "NotRecorded",
+          until: DateTime.makeUnsafe("2026-12-17T02:00:01.500Z"),
+        },
+        { _tag: "NotRecorded" },
       ]
       for (const answer of answers) {
         const wire = yield* encodeOrderQueueAnswer(answer)
@@ -134,6 +155,36 @@ describe("order queue path", () => {
         )
       }
     })
+  )
+
+  it.effect(
+    "a replay time names the recorded Order queue, its path versioned",
+    () =>
+      Effect.gen(function* () {
+        const resource = {
+          _tag: "OrderQueue" as const,
+          code,
+          price: 7800,
+          at: DateTime.makeUnsafe("2026-12-17T03:00:00.000Z"),
+        }
+        const path = yield* recordedDayPath(day, resource)
+        assert.strictEqual(
+          path,
+          `/market-live/days/2026-12-17/order-queue/SINI?price=7800&at=1797476400000&v=${ViewerProtocolVersion}`
+        )
+        assert.deepStrictEqual(
+          yield* recordedDayRequest(new URL(path, "https://kumora.invalid")),
+          Option.some({ date: day, resource })
+        )
+        assert.isTrue(
+          Option.isNone(
+            yield* recordedDayRequest({
+              pathname: "/market-live/days/2026-12-17/order-queue/SINI",
+              search: "?price=7800&at=soon",
+            })
+          )
+        )
+      })
   )
 
   it.effect("a price that is not a whole positive number names nothing", () =>
