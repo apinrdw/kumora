@@ -19,10 +19,10 @@ export type MarketTab = typeof MarketTab.Type
 // The Market tabs an old link's `pane` could name: there was no Events tab.
 const OldMarket = Schema.Literals(["map", "sonar"])
 
-// The Code bar's tabs.
+// The Code bar's tabs. An old link's `readout` parses as none: the readout
+// left the bar for a cell under the book (spec apinrdw/kumora#996).
 const CodeTab = Schema.Literals([
   "sweeps",
-  "readout",
   "allCodes",
   "watchlistSweeps",
   "tape",
