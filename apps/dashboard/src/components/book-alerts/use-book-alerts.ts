@@ -206,7 +206,7 @@ export function useBookAlerts(live = true) {
   )
   const view = useCallback(() => {
     alertBell.set(true)
-    void navigate({ to: "/market-ocean", search: { pane: "sonar" } })
+    void navigate({ to: "/market-ocean", search: { market: "sonar" } })
   }, [navigate])
 
   return useCallback(

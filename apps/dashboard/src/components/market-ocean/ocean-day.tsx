@@ -36,7 +36,12 @@ import { OceanSonar } from "@/components/market-ocean/ocean-sonar"
 import { WatchlistBooks } from "@/components/market-ocean/watchlist-books"
 import { eventKey } from "@/lib/book-events"
 import { rememberStock } from "@/lib/last-stock"
-import type { MarketOceanSearch, Pane } from "@/lib/market-ocean-search"
+import {
+  barKeys,
+  barPane,
+  type BarPane,
+  type MarketOceanSearch,
+} from "@/lib/market-ocean-search"
 import type { MarketEvent } from "@/lib/order-flow-events"
 import type { ClosedMarket } from "@/server/market-live/closed-market"
 
@@ -63,11 +68,14 @@ function useMarketOceanSearch(
   selected: StockCode
 ) {
   const { event } = search
-  const { pane, leaves } = useEventPane(search.pane, event)
+  const { pane, leaves } = useEventPane(barPane(search), event)
   const { change, select } = useSearchChange<MarketOceanSearch>(navigate)
   const pickPane = useCallback(
-    (next: Pane) =>
-      change({ pane: next, ...(leaves(next) && { event: undefined }) }, true),
+    (next: BarPane) =>
+      change(
+        { ...barKeys(next), ...(leaves(next) && { event: undefined }) },
+        true
+      ),
     [change, leaves]
   )
   // An event picks its code, and the readout's list lands on it.

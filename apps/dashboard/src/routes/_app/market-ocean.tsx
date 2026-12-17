@@ -13,6 +13,7 @@ import { MarketOceanDay } from "@/components/market-ocean/ocean-day"
 import { useLastStock } from "@/components/use-last-stock"
 import {
   parseMarketOceanSearch,
+  urlOfBarPane,
   type MarketOceanSearch,
 } from "@/lib/market-ocean-search"
 import { marketOceanFn } from "@/server/market-live/market-ocean.functions"
@@ -29,6 +30,9 @@ export const Route = createFileRoute("/_app/market-ocean")({
   },
   validateSearch: (raw: Record<string, unknown>) =>
     Effect.runSync(parseMarketOceanSearch(raw)),
+  // Every link and pick here writes the bars' one pane as today's `pane`,
+  // until the Market and Code bars land (apinrdw/kumora#985).
+  search: { middlewares: [({ search, next }) => urlOfBarPane(next(search))] },
   // Live Waves' loader: the closed market, looked at again when it may
   // change; with Market Ocean Bubbles' market clock offset, for the map.
   loader: () => runLoader(loadServerFn(() => marketOceanFn())),

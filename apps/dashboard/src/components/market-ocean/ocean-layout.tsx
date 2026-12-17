@@ -5,7 +5,7 @@ import { useCallback, useId, useSyncExternalStore, type ReactNode } from "react"
 import { PanelTabs } from "@/components/market-live/panel-tabs"
 import { useFillViewport } from "@/components/market-live/use-fill-viewport"
 import { NoSweeps } from "@/components/market-ocean/ocean-panes"
-import { PANES, type Pane } from "@/lib/market-ocean-search"
+import type { BarPane } from "@/lib/market-ocean-search"
 
 // What the page hands the layout: each pane's content.
 type Content =
@@ -25,12 +25,19 @@ type Optional = "sweeps" | "allCodes"
 
 // The bars' panes: the book column's from 2560 px, the right column's from
 // 1280 px, and every pane but the readout, which shows under the book, below.
-const FLOW = ["allCodes", "tape"] as const satisfies ReadonlyArray<Pane>
-const UNDER: ReadonlyArray<Pane> = ["sweeps", "readout", ...FLOW]
-const SIDE: ReadonlyArray<Pane> = ["map", "sonar", ...FLOW]
-const NARROW = PANES.filter((pane) => pane !== "readout")
+const FLOW = ["allCodes", "tape"] as const satisfies ReadonlyArray<BarPane>
+const UNDER: ReadonlyArray<BarPane> = ["sweeps", "readout", ...FLOW]
+const SIDE: ReadonlyArray<BarPane> = ["map", "sonar", ...FLOW]
+const NARROW: ReadonlyArray<BarPane> = [
+  "map",
+  "sonar",
+  "sweeps",
+  ...FLOW,
+  "watchlist",
+  "book",
+]
 
-const NAMES: Record<Pane, string> = {
+const NAMES: Record<BarPane, string> = {
   map: "Map",
   sonar: "Sonar",
   sweeps: "Sweeps",
@@ -40,10 +47,10 @@ const NAMES: Record<Pane, string> = {
   book: "Book",
   readout: "Readout",
 }
-const WIDE_NAMES: Record<Pane, string> = { ...NAMES, tape: "Running trades" }
+const WIDE_NAMES: Record<BarPane, string> = { ...NAMES, tape: "Running trades" }
 
 // `pane` when the bar has it, else the bar's first.
-const shownOf = (bar: ReadonlyArray<Pane>, pane: Pane | undefined) =>
+const shownOf = (bar: ReadonlyArray<BarPane>, pane: BarPane | undefined) =>
   Effect.sync(() => (pane !== undefined && bar.includes(pane) ? pane : bar[0]!))
 
 // Hidden by width, in rem: a px breakpoint sorts after the rem ones. Below
@@ -64,7 +71,7 @@ const onWidth = (changed: () => void) => {
     for (const query of queries) query.removeEventListener("change", changed)
   }
 }
-const readoutTab = (): Pane | undefined =>
+const readoutTab = (): BarPane | undefined =>
   window.matchMedia(NARROW_QUERY).matches
     ? "book"
     : window.matchMedia(WIDE_QUERY).matches
@@ -80,13 +87,13 @@ const noReadoutTab = () => undefined
  * readout's tab would stay.
  */
 export function useEventPane(
-  pane: Pane | undefined,
+  pane: BarPane | undefined,
   event: string | undefined
 ) {
   const tab = useSyncExternalStore(onWidth, readoutTab, noReadoutTab)
   const landing = event === undefined ? undefined : tab
   const leaves = useCallback(
-    (next: Pane) => landing !== undefined && next !== landing,
+    (next: BarPane) => landing !== undefined && next !== landing,
     [landing]
   )
   return { pane: landing ?? pane, leaves }
@@ -123,7 +130,7 @@ type Area = keyof typeof PLACE
 
 // The panes each tabbed area holds, as the bars name them.
 type Tabbed = Exclude<Area, "strip" | "charts">
-const HOLDS: Record<Tabbed, ReadonlyArray<Pane>> = {
+const HOLDS: Record<Tabbed, ReadonlyArray<BarPane>> = {
   watchlistBooks: ["watchlist"],
   book: ["book"],
   readout: ["readout"],
@@ -140,9 +147,9 @@ const IN_UNDER: ReadonlyArray<Tabbed> = ["sweeps", "readout", "flow"]
 // What each bar shows: `narrow` below 1280 px, `side` from 1280 px, `under`
 // from 2560 px.
 interface Shown {
-  readonly narrow: Pane
-  readonly side: Pane
-  readonly under: Pane
+  readonly narrow: BarPane
+  readonly side: BarPane
+  readonly under: BarPane
 }
 
 // A tabbed area's classes: a set height below 1280 px (the book and its
@@ -185,12 +192,12 @@ export function OceanLayout({
 }: {
   panes: Record<Exclude<Content, Optional>, ReactNode> &
     Record<Optional, ReactNode | undefined>
-  pane: Pane | undefined
-  onPane: (pane: Pane) => void
+  pane: BarPane | undefined
+  onPane: (pane: BarPane) => void
 }) {
   const layout = useFillViewport<HTMLDivElement>()
   const id = useId()
-  const has = (name: Pane) =>
+  const has = (name: BarPane) =>
     (name !== "sweeps" && name !== "allCodes") || panes[name] !== undefined
   const bars = {
     narrow: NARROW.filter(has),
@@ -208,7 +215,7 @@ export function OceanLayout({
   }
   const flow = Effect.runSync(shownOf(bars.flow, pane))
   // A tab controls its pane's element.
-  const idOf = (name: Pane) => `${id}-${name}`
+  const idOf = (name: BarPane) => `${id}-${name}`
   const cell = (
     area: Area,
     children: ReactNode,
