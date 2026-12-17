@@ -38,7 +38,7 @@ describe("the Market Ocean search params", () => {
 
   it.effect("keeps the Code bar's tab as the pane", () =>
     Effect.gen(function* () {
-      for (const pane of ["sweeps", "allCodes", "tape"])
+      for (const pane of ["sweeps", "allCodes", "watchlistSweeps", "tape"])
         expect(yield* parseMarketOceanSearch({ pane })).toMatchObject({
           pane,
           market: undefined,
