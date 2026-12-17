@@ -48,18 +48,19 @@ export const filtersFor = (side: LevelSide) =>
     broker: "",
   })
 
-// Each order in queue order, with the open lots of the resting orders ahead
-// of it (open, or partly matched with lots left), over the whole level
-// whatever a filter shows.
+// Each order in queue order, with its queue lot: the open lots of the open
+// and partly matched orders ahead of it in its own queue, its side on its
+// board, over the whole level whatever a filter shows.
 export const queueRows = (orders: ReadonlyArray<QueueOrder>) =>
   Effect.sync((): ReadonlyArray<QueueRow> => {
-    let ahead = 0
+    const ahead = new Map<string, number>()
     return [...orders]
       .sort((a, b) => a.queue - b.queue)
       .map((order) => {
-        const queueLot = ahead
+        const queue = `${order.side} ${order.board}`
+        const queueLot = ahead.get(queue) ?? 0
         if (order.status === "open" || order.status === "partial")
-          ahead += order.open
+          ahead.set(queue, queueLot + order.open)
         return { order, queueLot }
       })
   })
