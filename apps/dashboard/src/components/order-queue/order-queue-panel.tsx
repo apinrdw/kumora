@@ -10,6 +10,15 @@ import { KButton, KIconButton } from "@/components/k"
 import { signInAgain } from "@/components/market-live/sign-in-again"
 import { plain, tapeTime } from "@/lib/format"
 
+import { OrderQueueFilterRow } from "./order-queue-filter-row"
+import {
+  filterRows,
+  filtersFor,
+  queueRows,
+  type OrderQueueFilters,
+  type QueueRow,
+} from "./order-queue-view"
+
 // The level a viewer clicked in the order book ladder.
 export interface OrderQueueLevel {
   readonly side: "bid" | "offer"
@@ -100,21 +109,6 @@ const STATUS_TONE = {
   amended: "text-warning",
 } as const satisfies Record<QueueOrder["status"], string>
 
-// An order still resting: open, or partly matched with lots left.
-const resting = (order: QueueOrder) =>
-  order.status === "open" || order.status === "partial"
-
-// Each order's queue lot, in queue order: the open lots of the resting orders
-// ahead of it. The first in line has none.
-const queueLots = (orders: ReadonlyArray<QueueOrder>) => {
-  let ahead = 0
-  return orders.map((order) => {
-    const lot = ahead
-    if (resting(order)) ahead += order.open
-    return lot
-  })
-}
-
 const figure = (n: number) => Effect.runSync(plain(n))
 const clock = (at: DateTime.Utc) =>
   Effect.runSync(tapeTime(DateTime.toEpochMillis(at)))
@@ -132,8 +126,7 @@ const COLUMNS = [
   "Order ID",
 ] as const
 
-function QueueTable({ orders }: { orders: ReadonlyArray<QueueOrder> }) {
-  const lots = queueLots(orders)
+function QueueTable({ rows }: { rows: ReadonlyArray<QueueRow> }) {
   return (
     // The table scrolls sideways in its own frame, never the page.
     <div className="overflow-x-auto">
@@ -152,7 +145,7 @@ function QueueTable({ orders }: { orders: ReadonlyArray<QueueOrder> }) {
           </tr>
         </thead>
         <tbody>
-          {orders.map((order, index) => (
+          {rows.map(({ order, queueLot }) => (
             <tr
               key={order.orderNumber}
               className="h-[22px] border-t border-border/40"
@@ -173,7 +166,7 @@ function QueueTable({ orders }: { orders: ReadonlyArray<QueueOrder> }) {
               </td>
               <td className="px-2 text-right">{figure(order.lot)}</td>
               <td className="px-2 text-right text-muted-foreground">
-                {figure(lots[index] ?? 0)}
+                {figure(queueLot)}
               </td>
               <td className="px-2 text-right">{order.board}</td>
               <td className="px-2 text-right text-muted-foreground">
@@ -198,10 +191,12 @@ function Note({ children }: { children: ReactNode }) {
 function QueueBody({
   shown,
   price,
+  filters,
   retry,
 }: {
   shown: Shown
   price: number
+  filters: OrderQueueFilters
   retry: () => void
 }) {
   switch (shown._tag) {
@@ -233,8 +228,39 @@ function QueueBody({
         )
       if (answer.orders.length === 0)
         return <Note>No orders at {figure(price)}.</Note>
-      return <QueueTable orders={answer.orders} />
+      const rows = filterRows(queueRows(answer.orders), filters)
+      if (rows.length === 0)
+        return <Note>No orders match the filters at {figure(price)}.</Note>
+      return <QueueTable rows={rows} />
     }
+  }
+}
+
+// What the viewer chose to see of the clicked level: its price, which they
+// may edit, and the filters. Another level starts over from its defaults.
+function useQueueView(level: OrderQueueLevel) {
+  const fresh = () => ({
+    level,
+    price: level.price,
+    filters: filtersFor(level.side),
+  })
+  type View = ReturnType<typeof fresh>
+  const [view, setView] = useState(fresh)
+  const onLevel = (each: View) =>
+    each.level.side === level.side && each.level.price === level.price
+      ? each
+      : fresh()
+  // Each change applies to the latest view, not the one this render saw.
+  const change = (patch: (each: View) => Partial<View>) =>
+    setView((last) => {
+      const each = onLevel(last)
+      return { ...each, ...patch(each) }
+    })
+  return {
+    ...onLevel(view),
+    setPrice: (price: number) => change(() => ({ price })),
+    setFilters: (filters: Partial<OrderQueueFilters>) =>
+      change((each) => ({ filters: { ...each.filters, ...filters } })),
   }
 }
 
@@ -255,7 +281,8 @@ export function OrderQueuePanel({
   load: OrderQueueLoad
   onClose: () => void
 }) {
-  const { shown, loading, refresh } = useOrderQueue(code, level.price, load)
+  const view = useQueueView(level)
+  const { shown, loading, refresh } = useOrderQueue(code, view.price, load)
   const fetchedAt =
     shown._tag === "Answered" && shown.answer._tag === "Fetched"
       ? shown.answer.fetchedAt
@@ -271,24 +298,14 @@ export function OrderQueuePanel({
             level.side === "bid" ? "text-up" : "text-down"
           )}
         >
-          {level.side === "bid" ? "Bid" : "Offer"} {figure(level.price)}
+          {level.side === "bid" ? "Bid" : "Offer"} {figure(view.price)}
         </span>
         {fetchedAt !== undefined && (
           <span className="text-[11px] text-muted-foreground tabular-nums">
             Stockbit · fetched {clock(fetchedAt)}
           </span>
         )}
-        <span className="ml-auto flex items-center gap-1">
-          <KButton
-            variant="ghost"
-            size="sm"
-            icon={IconRefresh}
-            loading={loading && shown._tag !== "Loading"}
-            disabled={loading}
-            onClick={refresh}
-          >
-            Refresh
-          </KButton>
+        <span className="ml-auto">
           <KIconButton
             icon={IconX}
             label="Close Order queue"
@@ -297,7 +314,30 @@ export function OrderQueuePanel({
           />
         </span>
       </header>
-      <QueueBody shown={shown} price={level.price} retry={refresh} />
+      <OrderQueueFilterRow
+        filters={view.filters}
+        onFilters={view.setFilters}
+        price={view.price}
+        onPrice={view.setPrice}
+        end={
+          <KButton
+            variant="secondary"
+            size="sm"
+            icon={IconRefresh}
+            loading={loading && shown._tag !== "Loading"}
+            disabled={loading}
+            onClick={refresh}
+          >
+            Refresh
+          </KButton>
+        }
+      />
+      <QueueBody
+        shown={shown}
+        price={view.price}
+        filters={view.filters}
+        retry={refresh}
+      />
     </section>
   )
 }
