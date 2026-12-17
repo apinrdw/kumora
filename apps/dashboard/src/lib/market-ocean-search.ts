@@ -15,17 +15,17 @@ import { parseMarketLiveSearch } from "@/lib/market-live-search"
 
 // The Market bar's tabs.
 const MarketTab = Schema.Literals(["map", "sonar", "events"])
-export type MarketTab = typeof MarketTab.Type
+type MarketTab = typeof MarketTab.Type
 // The Market tabs an old link's `pane` could name: there was no Events tab.
 const OldMarket = Schema.Literals(["map", "sonar"])
 
 // The Code bar's tabs.
 const Pane = Schema.Literals(["sweeps", "readout", "allCodes", "tape"])
-export type Pane = typeof Pane.Type
+type Pane = typeof Pane.Type
 
 // The phone's Watchlist · Book bar's tabs.
 const ColumnTab = Schema.Literals(["watchlist", "book"])
-export type ColumnTab = typeof ColumnTab.Type
+type ColumnTab = typeof ColumnTab.Type
 
 export interface MarketOceanSearch extends MarketBubblesSearch {
   readonly code?: StockCode | undefined
