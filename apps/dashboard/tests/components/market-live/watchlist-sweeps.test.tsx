@@ -274,6 +274,8 @@ test("a hidden tab reads no rows while deltas arrive, and lists them once shown"
   act(() => root.render(<Page shown={false} />))
   for (let second = 1; second <= 30; second++)
     act(() => store!.apply(delta([sweep(second, second, 10)])))
+  // The page renders again for its own reasons, the tab still hidden.
+  act(() => root.render(<Page shown={false} />))
   expect(looked).toBe(0)
   act(() => root.render(<Page shown />))
   expect(host.querySelectorAll("ol li button")).toHaveLength(1)
