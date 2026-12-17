@@ -55,14 +55,22 @@ export function useHome<P extends string>({ place }: { place: P | undefined }) {
         moveBefore.call(at, node, null)
       else {
         // A reinsert scrolls everything in the node back to its start: put
-        // back where each scroller was, once the new place shows, as a tab
-        // panel shows only after this commit.
+        // back where each scroller was once the new place shows, as a tab
+        // panel shows only after this commit, trying for a few frames.
+        for (const el of scrolls.keys())
+          if (!node.contains(el)) scrolls.delete(el)
+        const was = [...scrolls]
         at.appendChild(node)
-        requestAnimationFrame(() => {
-          for (const [el, [left, top]] of scrolls)
-            if (node.contains(el)) el.scrollTo(left, top)
-            else scrolls.delete(el)
-        })
+        const restore = (frames: number) =>
+          requestAnimationFrame(() => {
+            for (const [el, [left, top]] of was) el.scrollTo(left, top)
+            const missed = was.some(
+              ([el, [left, top]]) =>
+                el.scrollLeft !== left || el.scrollTop !== top
+            )
+            if (missed && frames > 1) restore(frames - 1)
+          })
+        restore(10)
       }
       // Left where it is: the next place moves it from there in one step.
       return () => {}

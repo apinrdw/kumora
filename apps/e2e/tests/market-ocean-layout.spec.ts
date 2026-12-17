@@ -957,7 +957,12 @@ test("without moveBefore, a resize keeps a re-homed pane's scroll", async ({
     tall.style.height = "2000px"
     scroller.append(tall)
     pane.append(scroller)
+    // Its scroll event, which the page reads, comes on the next frame.
+    const scrolledOnce = new Promise((done) =>
+      scroller.addEventListener("scroll", done, { once: true })
+    )
     scroller.scrollTop = 300
+    return scrolledOnce
   })
   const scrolled = all.Watchlist.locator("[data-scrolled]")
   expect(await scrolled.evaluate((el) => el.scrollTop)).toBe(300)
