@@ -47,8 +47,6 @@ export interface WatchlistSweepsStore {
 
 const ROWS = 500
 
-const isSided = (sweep: Sweep): sweep is SidedSweep => sweep.side !== "none"
-
 // One code's sweeps by minute: its last day load's, and those deltas carried
 // since the snapshot before it.
 interface Held {
@@ -61,44 +59,30 @@ interface Held {
   selected: boolean
 }
 
-const newestFirst = (a: CodeSweep, b: CodeSweep) =>
-  DateTime.toEpochMillis(b.sweep.time) - DateTime.toEpochMillis(a.sweep.time) ||
-  TradeNumberOrder(b.sweep.firstTrade, a.sweep.firstTrade)
+// A sweep of a watched code, as an order holds it.
+interface Entry {
+  readonly code: StockCode
+  readonly sweep: SidedSweep
+}
 
-const byMinute = (sweeps: ReadonlyArray<Sweep>) => {
+// Rows in the list's order, kept as they change: each sweep time's entries,
+// newest first by first trade, and the times held, ascending.
+interface Order {
+  readonly slots: Map<number, Array<Entry>>
+  readonly times: Array<number>
+}
+
+// A day load's sweeps by minute.
+const byMinute = Effect.fnUntraced(function* (sweeps: ReadonlyArray<Sweep>) {
   const minutes = new Map<number, Array<Sweep>>()
   for (const sweep of sweeps) {
-    const minute = Effect.runSync(sweepMinute(sweep))
+    const minute = yield* sweepMinute(sweep)
     const held = minutes.get(minute)
     if (held === undefined) minutes.set(minute, [sweep])
     else held.push(sweep)
   }
   return minutes
-}
-
-// Every watched code's sweeps, or with `bigOnly` its Big trades alone, as
-// `row` makes them, newest first.
-const allRows = (
-  codes: ReadonlyMap<StockCode, Held>,
-  bigOnly: boolean,
-  row: (code: StockCode, sweep: SidedSweep) => CodeSweep
-) => {
-  const rows: Array<CodeSweep> = []
-  for (const [code, held] of codes)
-    for (const sweeps of new Map([...held.answered, ...held.carried]).values())
-      for (const sweep of sweeps)
-        if (isSided(sweep) && (!bigOnly || Effect.runSync(isBigSweep(sweep))))
-          rows.push(row(code, sweep))
-  return rows.sort(newestFirst)
-}
-
-// The newest ROWS of `all` (newest first) up to `at`.
-const rowsUpTo = (all: ReadonlyArray<CodeSweep>, at: number) => {
-  const from = all.findIndex(
-    (row) => DateTime.toEpochMillis(row.sweep.time) <= at
-  )
-  return from === -1 ? [] : all.slice(from, from + ROWS)
-}
+})
 
 // Watchlist sweeps (spec apinrdw/kumora#996), outside React like the
 // standout store. Each watched code joins its day load and the deltas as
@@ -113,11 +97,17 @@ const rowsUpTo = (all: ReadonlyArray<CodeSweep>, at: number) => {
 // dropped. A recorded day hears no snapshot: its one load per code is the
 // day.
 //
+// A day can hold tens of thousands of sweeps and a delta comes every
+// ~250 ms, so a change costs what it touches: each change moves only its
+// minute's sweeps in an order kept per Big only, and a read walks the
+// newest ROWS from the order, unread until a listener reads it.
+//
 // A live row joins its level from `standouts`, the page's standout store; a
-// recorded day's holds none. A sweep alert marks the row whose sweep holds
-// its trades. A snapshot keeps the marks: a
-// restarted object's holds only the alerts it decided since. A snapshot of
-// another WIB day drops them.
+// recorded day's holds none. A sweep alert marks the row of the sweep its
+// first trade starts, as the object names an alert's trades from its sweep's
+// first (candles.test.ts pins it). A snapshot keeps the marks: a restarted
+// object's holds only the alerts it decided since. A snapshot of another WIB
+// day drops them.
 // Decision: sweep alerts live only in object memory; the page keeps its marks
 // (apps/dashboard/docs/adr/0087-sweep-alerts-live-only-in-the-object-s-memory.md)
 export const makeWatchlistSweepsStore = (
@@ -129,29 +119,124 @@ export const makeWatchlistSweepsStore = (
     // first trade of.
     const alerts = new Map<string, AlertSide>()
     let day: WibDate | undefined
-    // By Big only: every row, newest first, and the last cut of them.
-    const sorted = new Map<boolean, ReadonlyArray<CodeSweep>>()
-    const cuts = new Map<
+    // By Big only: every row's entry in the list's order.
+    const orders = new Map<boolean, Order>([
+      [false, { slots: new Map(), times: [] }],
+      [true, { slots: new Map(), times: [] }],
+    ])
+    // Each change's number, and by Big only the last read of the rows.
+    let version = 0
+    const reads = new Map<
       boolean,
-      { readonly at: number; readonly rows: ReadonlyArray<CodeSweep> }
+      {
+        readonly version: number
+        readonly at: number
+        readonly rows: ReadonlyArray<CodeSweep>
+      }
     >()
+    // Each sweep's last row, kept while its level and alert stay, so an
+    // unchanged row stays the same object.
+    const made = new WeakMap<SidedSweep, CodeSweep>()
     let asks = 0
     const listeners = new Set<() => void>()
     const changed = () => {
-      sorted.clear()
-      cuts.clear()
+      version += 1
       for (const listener of listeners) listener()
     }
     // The store hears `standouts` from a read or a listener on, until its
     // last listener leaves, so one the page left behind on a day change
     // holds no subscription. Unheard, the levels may have changed under the
-    // cached rows: hearing again builds them anew.
+    // last read: hearing again reads them anew.
     let unhear: (() => void) | undefined
     const hear = () => {
       if (unhear !== undefined) return
       unhear = standouts.subscribe(changed)
-      sorted.clear()
-      cuts.clear()
+      version += 1
+    }
+    const sided = (sweep: Sweep): sweep is SidedSweep => sweep.side !== "none"
+    // The place of the first of `times` after `time`.
+    const after = (times: ReadonlyArray<number>, time: number) => {
+      let low = 0
+      let high = times.length
+      while (low < high) {
+        const middle = (low + high) >>> 1
+        if (times[middle]! <= time) low = middle + 1
+        else high = middle
+      }
+      return low
+    }
+    const put = (order: Order, entry: Entry) => {
+      const time = DateTime.toEpochMillis(entry.sweep.time)
+      let slot = order.slots.get(time)
+      if (slot === undefined) {
+        slot = []
+        order.slots.set(time, slot)
+        order.times.splice(after(order.times, time), 0, time)
+      }
+      const before = slot.findIndex(
+        (held) =>
+          TradeNumberOrder(held.sweep.firstTrade, entry.sweep.firstTrade) < 0
+      )
+      slot.splice(before === -1 ? slot.length : before, 0, entry)
+    }
+    const take = (order: Order, entry: Entry) => {
+      const time = DateTime.toEpochMillis(entry.sweep.time)
+      const slot = order.slots.get(time)
+      const at =
+        slot?.findIndex(
+          (held) => held.sweep === entry.sweep && held.code === entry.code
+        ) ?? -1
+      if (slot === undefined || at === -1) return
+      slot.splice(at, 1)
+      if (slot.length > 0) return
+      order.slots.delete(time)
+      order.times.splice(after(order.times, time) - 1, 1)
+    }
+    // `code`'s sweeps of one minute, `before`, replaced by `next` in both
+    // orders.
+    const swap = (
+      code: StockCode,
+      before: ReadonlyArray<Sweep> | undefined,
+      next: ReadonlyArray<Sweep> | undefined
+    ) => {
+      for (const [sweeps, move] of [
+        [before, take],
+        [next, put],
+      ] as const)
+        for (const sweep of sweeps ?? [])
+          if (sided(sweep)) {
+            const entry = { code, sweep }
+            move(orders.get(false)!, entry)
+            if (Effect.runSync(isBigSweep(sweep)))
+              move(orders.get(true)!, entry)
+          }
+    }
+    // The sweeps of `held`'s minute the list shows: the carried copy wins.
+    const shownAt = (held: Held, minute: number) =>
+      held.carried.get(minute) ?? held.answered.get(minute)
+    const row = ({ code, sweep }: Entry) => {
+      const level = standouts.level(code, sweep)
+      const alert = alerts.get(Effect.runSync(standoutKey({ code, sweep })))
+      const kept = made.get(sweep)
+      if (kept !== undefined && kept.level === level && kept.alert === alert)
+        return kept
+      const next: CodeSweep = { code, sweep, level, alert }
+      made.set(sweep, next)
+      return next
+    }
+    // The newest ROWS of `order` up to `at`.
+    const upTo = (order: Order, at: number) => {
+      const rows: Array<CodeSweep> = []
+      for (
+        let place = after(order.times, at) - 1;
+        place >= 0 && rows.length < ROWS;
+        place--
+      )
+        for (const entry of order.slots.get(order.times[place]!)!) {
+          if (rows.length === ROWS) break
+          rows.push(row(entry))
+        }
+      return rows
     }
     const mark = (message: ViewerDown) => {
       if (message._tag === "Snapshot") {
@@ -180,8 +265,13 @@ export const makeWatchlistSweepsStore = (
           watched.filter((code) => !INDEX_CODES.includes(code))
         )
         let moved = false
-        for (const code of codes.keys())
+        for (const [code, held] of codes)
           if (!next.has(code)) {
+            for (const minute of new Set([
+              ...held.answered.keys(),
+              ...held.carried.keys(),
+            ]))
+              swap(code, shownAt(held, minute), undefined)
             codes.delete(code)
             moved = true
           }
@@ -210,27 +300,23 @@ export const makeWatchlistSweepsStore = (
         if (held === undefined || answer.code !== load.code) return
         if (load.ask !== held.ask) return
         held.asking = false
-        held.answered = byMinute(answer.sweeps)
+        const answered = Effect.runSync(byMinute(answer.sweeps))
+        for (const minute of new Set([
+          ...held.answered.keys(),
+          ...answered.keys(),
+        ]))
+          if (!held.carried.has(minute))
+            swap(load.code, held.answered.get(minute), answered.get(minute))
+        held.answered = answered
         changed()
       },
       rows: (bigOnly, at = Number.POSITIVE_INFINITY) => {
         hear()
-        let cut = cuts.get(bigOnly)
-        if (cut?.at !== at) {
-          let all = sorted.get(bigOnly)
-          if (all === undefined) {
-            all = allRows(codes, bigOnly, (code, sweep) => ({
-              code,
-              sweep,
-              level: standouts.level(code, sweep),
-              alert: alerts.get(Effect.runSync(standoutKey({ code, sweep }))),
-            }))
-            sorted.set(bigOnly, all)
-          }
-          cut = { at, rows: rowsUpTo(all, at) }
-          cuts.set(bigOnly, cut)
-        }
-        return cut.rows
+        const read = reads.get(bigOnly)
+        if (read?.version === version && read.at === at) return read.rows
+        const rows = upTo(orders.get(bigOnly)!, at)
+        reads.set(bigOnly, { version, at, rows })
+        return rows
       },
       apply: (message, firstOnSocket) => {
         const marked = mark(message)
@@ -250,10 +336,12 @@ export const makeWatchlistSweepsStore = (
           return
         }
         let heard = marked
-        for (const minute of message.sweeps ?? []) {
-          const held = codes.get(minute.code)
+        for (const carried of message.sweeps ?? []) {
+          const held = codes.get(carried.code)
           if (held === undefined) continue
-          held.carried.set(DateTime.toEpochMillis(minute.minute), minute.sweeps)
+          const minute = DateTime.toEpochMillis(carried.minute)
+          swap(carried.code, shownAt(held, minute), carried.sweeps)
+          held.carried.set(minute, carried.sweeps)
           heard = true
         }
         if (heard) changed()

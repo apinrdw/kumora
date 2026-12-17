@@ -244,6 +244,44 @@ test("a recorded day's list has no Top column, as it has no levels", () => {
   host.remove()
 })
 
+test("a hidden tab reads no rows while deltas arrive, and lists them once shown", () => {
+  const standouts = Effect.runSync(makeStandoutStore)
+  // How many sweeps the store looked up a level for: a list's work.
+  let looked = 0
+  const counting = {
+    ...standouts,
+    level: (...args: Parameters<typeof standouts.level>) => {
+      looked += 1
+      return standouts.level(...args)
+    },
+  }
+  const host = document.createElement("div")
+  document.body.append(host)
+  const root = createRoot(host)
+  let store: WatchlistSweepsStore | undefined
+  function Page({ shown }: { shown: boolean }) {
+    const watchlist = useWatchlistSweeps({
+      day: undefined,
+      cursor: undefined,
+      today: WibDate.make("2026-11-09"),
+      codes: CODES,
+      standouts: counting,
+      onSelect: () => {},
+    })
+    store = watchlist.store
+    return watchlist.tab(shown)
+  }
+  act(() => root.render(<Page shown={false} />))
+  for (let second = 1; second <= 30; second++)
+    act(() => store!.apply(delta([sweep(second, second, 10)]), false))
+  expect(looked).toBe(0)
+  act(() => root.render(<Page shown />))
+  expect(host.querySelectorAll("ol li button")).toHaveLength(1)
+  expect(looked).toBeGreaterThan(0)
+  act(() => root.unmount())
+  host.remove()
+})
+
 // Watched codes of a large watchlist, each with a day to load.
 const MANY = Array.from({ length: 10 }, (_, index) =>
   StockCode.make(`WL${String(index).padStart(2, "0")}`)

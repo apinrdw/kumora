@@ -113,6 +113,111 @@ const answerAll = (
     store.answer(load, { code: load.code, sweeps: days[load.code] ?? [] })
 }
 
+// A row as the random test compares them: "CODE first-trade lots".
+const asShown = (row: { code: StockCode; sweep: Sweep }) =>
+  `${row.code} ${row.sweep.firstTrade} ${row.sweep.lots}`
+
+const RANDOM_CODES = [UNTR, BBCA, StockCode.make("TLKM")]
+const MINUTES = ["09:00", "09:01", "09:02", "09:03"]
+
+// A seeded source of numbers in [0, 1).
+const random = (seed: number) => {
+  let state = seed
+  return () => {
+    state = (state * 1_103_515_245 + 12_345) % 2_147_483_648
+    return state / 2_147_483_648
+  }
+}
+
+// Trade numbers the random sweeps take, rising, each used once.
+let lastTrade = 0
+
+// A minute's sweeps: a few, at random seconds, sides and sizes, half of
+// them Big.
+const randomMinute = (next: () => number, minute: string) =>
+  Array.from({ length: Math.floor(next() * 4) }, () => ({
+    ...sweep(
+      (lastTrade += 1 + Math.floor(next() * 3)),
+      `${minute}:${String(Math.floor(next() * 60)).padStart(2, "0")}`,
+      next() < 0.5
+        ? 10_000 + Math.floor(next() * 5)
+        : 1 + Math.floor(next() * 50)
+    ),
+    side: (["buy", "sell", "none"] as const)[Math.floor(next() * 3)]!,
+  }))
+
+// A day load's minutes: some of MINUTES, each random.
+const randomDay = (next: () => number) =>
+  new Map(
+    MINUTES.filter(() => next() < 0.5).map(
+      (minute) => [minute, randomMinute(next, minute)] as const
+    )
+  )
+
+// A random second within MINUTES, in epoch ms.
+const randomAt = (next: () => number) =>
+  DateTime.toEpochMillis(
+    DateTime.makeUnsafe(
+      `2026-11-09T09:0${Math.floor(next() * 4)}:${String(Math.floor(next() * 60)).padStart(2, "0")}+07:00`
+    )
+  )
+
+// What Watchlist sweeps lists, worked out apart from the store: each
+// watched code's minutes as last answered and as carried since the last
+// snapshot, the carried copy shown; every shown sweep with a side up to
+// `at`, sorted newest first and cut at 500.
+const reference = () => {
+  const answered = new Map<StockCode, Map<string, ReadonlyArray<Sweep>>>()
+  const carried = new Map<StockCode, Map<string, ReadonlyArray<Sweep>>>()
+  let watched: ReadonlyArray<StockCode> = []
+  const shownSweeps = () =>
+    watched.flatMap((code) =>
+      [
+        ...new Map([
+          ...(answered.get(code) ?? []),
+          ...(carried.get(code) ?? []),
+        ]).values(),
+      ].flatMap((sweeps) => sweeps.map((held) => ({ code, sweep: held })))
+    )
+  return {
+    watch: (codes: ReadonlyArray<StockCode>) => {
+      watched = codes
+      for (const code of RANDOM_CODES)
+        if (!codes.includes(code)) {
+          answered.delete(code)
+          carried.delete(code)
+        }
+    },
+    snapshot: () => {
+      for (const [code, minutes] of carried)
+        answered.set(code, new Map([...(answered.get(code) ?? []), ...minutes]))
+      carried.clear()
+    },
+    answer: (code: StockCode, day: Map<string, ReadonlyArray<Sweep>>) =>
+      void answered.set(code, day),
+    carry: (code: StockCode, minute: string, sweeps: ReadonlyArray<Sweep>) => {
+      if (watched.includes(code))
+        carried.set(code, (carried.get(code) ?? new Map()).set(minute, sweeps))
+    },
+    rows: (bigOnly: boolean, at: number) =>
+      shownSweeps()
+        .filter(
+          ({ sweep: held }) =>
+            held.side !== "none" &&
+            (!bigOnly || held.value >= 1_000_000_000) &&
+            DateTime.toEpochMillis(held.time) <= at
+        )
+        .sort(
+          (a, b) =>
+            DateTime.toEpochMillis(b.sweep.time) -
+              DateTime.toEpochMillis(a.sweep.time) ||
+            Number(b.sweep.firstTrade) - Number(a.sweep.firstTrade)
+        )
+        .slice(0, 500)
+        .map(asShown),
+  }
+}
+
 describe("Watchlist sweeps", () => {
   it.effect(
     "a code's day load and its deltas join, each sweep once, newest first",
@@ -553,5 +658,126 @@ describe("Watchlist sweeps", () => {
         store.subscribe(() => {})
         expect(levels(store)).toStrictEqual(["UNTR 1 5"])
       })
+  )
+
+  it.effect(
+    "a change costs what it touches: a read after it joins a level for no more than the rows it lists",
+    () =>
+      Effect.gen(function* () {
+        const standouts = yield* makeStandoutStore
+        // How many sweeps the store looked up a level for.
+        let looked = 0
+        const store = yield* makeWatchlistSweepsStore({
+          level: (code, looking) => {
+            looked += 1
+            return standouts.level(code, looking)
+          },
+          subscribe: standouts.subscribe,
+        })
+        store.watch([UNTR, BBCA])
+        store.apply(snapshot, true)
+        // A long day: 5,000 sweeps of each code, one a second.
+        const day = (from: number) =>
+          Array.from({ length: 5_000 }, (_, index) =>
+            sweep(
+              from + index,
+              `${String(9 + Math.floor(index / 3600)).padStart(2, "0")}:${String(Math.floor(index / 60) % 60).padStart(2, "0")}:${String(index % 60).padStart(2, "0")}`,
+              index % 2 === 0 ? 10_000 : 1
+            )
+          )
+        answerAll(store, { UNTR: day(1), BBCA: day(10_001) })
+        store.subscribe(() => {})
+        for (const bigOnly of [false, true]) {
+          looked = 0
+          expect(store.rows(bigOnly)).toHaveLength(500)
+          expect(looked).toBeLessThanOrEqual(500)
+        }
+        // Each delta then costs a read of the rows it lists, not the day's.
+        for (let minute = 0; minute < 20; minute++) {
+          store.apply(
+            delta(UNTR, `10:${String(30 + minute).padStart(2, "0")}`, [
+              sweep(
+                20_001 + minute,
+                `10:${String(30 + minute).padStart(2, "0")}:01`,
+                10_000
+              ),
+            ]),
+            false
+          )
+          looked = 0
+          expect(store.rows(false)[0]?.sweep.firstTrade).toBe(
+            String(20_001 + minute)
+          )
+          expect(store.rows(true)[0]?.sweep.firstTrade).toBe(
+            String(20_001 + minute)
+          )
+          expect(looked).toBeLessThanOrEqual(1_000)
+        }
+      })
+  )
+
+  it.effect(
+    "a delta that replaces a minute's sweeps drops the ones it no longer holds",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* makeStore
+        store.watch([UNTR])
+        store.apply(snapshot, true)
+        answerAll(store, {
+          UNTR: [sweep(1, "09:00:05", 10_000), sweep(2, "09:00:10", 10)],
+        })
+        // 09:00 regrouped into one sweep; then a later delta empties it.
+        store.apply(delta(UNTR, "09:00", [sweep(1, "09:00:05", 10_010)]), false)
+        expect(shown(store)).toStrictEqual(["UNTR 1 10010"])
+        expect(shown(store, true)).toStrictEqual(["UNTR 1 10010"])
+        store.apply(delta(UNTR, "09:00", []), false)
+        expect(shown(store)).toStrictEqual([])
+        expect(shown(store, true)).toStrictEqual([])
+      })
+  )
+
+  it.effect(
+    "whatever the loads, deltas, snapshots and watchlist changes, the rows are every shown sweep sorted newest first and cut",
+    () =>
+      Effect.gen(function* () {
+        for (let seed = 1; seed <= 40; seed++) {
+          const next = random(seed)
+          const pick = (below: number) => Math.floor(next() * below)
+          const store = yield* makeStore
+          const model = reference()
+          for (let step = 0; step < 60; step++) {
+            const code = RANDOM_CODES[pick(RANDOM_CODES.length)]!
+            const roll = pick(10)
+            if (roll === 0) {
+              const watched = RANDOM_CODES.filter(() => pick(3) > 0)
+              store.watch(watched)
+              model.watch(watched)
+            } else if (roll === 1) {
+              // A socket's first: every code merges and asks again.
+              store.apply(snapshot, true)
+              model.snapshot()
+            } else if (roll <= 4) {
+              const day = randomDay(next)
+              for (const load of store.awaiting())
+                if (load.code === code) {
+                  store.answer(load, { code, sweeps: [...day.values()].flat() })
+                  model.answer(code, day)
+                }
+            } else {
+              const minute = MINUTES[pick(MINUTES.length)]!
+              const sweeps = randomMinute(next, minute)
+              store.apply(delta(code, minute, sweeps), false)
+              model.carry(code, minute, sweeps)
+            }
+            const at = pick(2) === 0 ? Number.POSITIVE_INFINITY : randomAt(next)
+            for (const bigOnly of [false, true])
+              expect(
+                store.rows(bigOnly, at).map(asShown),
+                `seed ${seed} step ${step}`
+              ).toStrictEqual(model.rows(bigOnly, at))
+          }
+        }
+      }),
+    { timeout: 20_000 }
   )
 })

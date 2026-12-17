@@ -10,7 +10,7 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from "react"
 
 import { makeStoredValue } from "@/lib/stored-value"
 
-import { CodeSweepList, RowCounts } from "./code-sweep-list"
+import { CodeSweepList, RowCounts, type CodeSweep } from "./code-sweep-list"
 import { runLoad } from "./recorded-day"
 import type { ReplayCursor } from "./replay-cursor"
 import type { StandoutStore } from "./standout-store"
@@ -19,7 +19,10 @@ import {
   type WatchlistSweepsStore,
 } from "./watchlist-sweeps-store"
 
-const noCursor = () => () => undefined
+// A subscription that hears nothing: no cursor, or a hidden tab's rows.
+const unheard = () => () => undefined
+
+const NO_ROWS: ReadonlyArray<CodeSweep> = []
 
 // A recorded day's standouts: none.
 const NO_LEVELS: Pick<StandoutStore, "level" | "subscribe"> = {
@@ -38,7 +41,7 @@ function useCursorSecond(cursor: ReplayCursor | undefined) {
         : Math.floor(cursor.state().at / 1000) * 1000 + 999,
     [cursor]
   )
-  return useSyncExternalStore(cursor?.subscribe ?? noCursor, second, second)
+  return useSyncExternalStore(cursor?.subscribe ?? unheard, second, second)
 }
 
 // Decision: each browser keeps its own settings in localStorage
@@ -121,6 +124,22 @@ function useDayLoads(
   }, [store, date, shown])
 }
 
+// `store`'s rows up to `at`, or with `bigOnly` its Big trades alone. A
+// hidden tab reads none: the page's messages keep the store's order up to
+// date, and it is read once the tab shows.
+function useRows(
+  store: WatchlistSweepsStore,
+  shown: boolean,
+  bigOnly: boolean,
+  at: number
+) {
+  const listed = useCallback(
+    () => (shown ? store.rows(bigOnly, at) : NO_ROWS),
+    [store, shown, bigOnly, at]
+  )
+  return useSyncExternalStore(shown ? store.subscribe : unheard, listed, listed)
+}
+
 /**
  * The Watchlist sweeps tab (spec apinrdw/kumora#996): every sweep of the
  * watchlist's stock codes, newest first, up to a recorded day's `cursor`, or
@@ -149,12 +168,7 @@ function WatchlistSweeps({
     bigOnlySetting.snapshot,
     () => false
   )
-  const at = useCursorSecond(cursor)
-  const listed = useCallback(
-    () => store.rows(bigOnly, at),
-    [store, bigOnly, at]
-  )
-  const rows = useSyncExternalStore(store.subscribe, listed, listed)
+  const rows = useRows(store, shown, bigOnly, useCursorSecond(cursor))
   const watching = useSyncExternalStore(
     store.subscribe,
     store.watching,
