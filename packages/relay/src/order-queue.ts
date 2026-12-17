@@ -73,6 +73,8 @@ export type OrderQueueSnapshot = typeof Recorded.Type
 // it, or none recorded; with `until`, when the level's next snapshot was
 // fetched, before which the answer holds, and whether the market was open at
 // the snapshot's first page.
+// Decision: a recorded Order queue is stored in the route's answer encoding
+// (packages/relay/docs/adr/0033-a-recorded-order-queue-is-stored-in-the-route-s-answer-encoding.md)
 const OrderQueueAnswer = Schema.Union([
   Fetched,
   Schema.TaggedStruct("NotConnected", {
@@ -85,6 +87,8 @@ const OrderQueueAnswer = Schema.Union([
 ])
 export type OrderQueueAnswer = typeof OrderQueueAnswer.Type
 
+// Decision: a recorded Order queue is stored in the route's answer encoding
+// (packages/relay/docs/adr/0033-a-recorded-order-queue-is-stored-in-the-route-s-answer-encoding.md)
 export const encodeOrderQueueAnswer = Schema.encodeEffect(
   Schema.fromJsonString(OrderQueueAnswer)
 )

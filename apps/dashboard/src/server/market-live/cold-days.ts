@@ -316,6 +316,8 @@ const writeOrderQueues = Effect.fnUntraced(function* (
     // orders, so it reads at most two full levels.
     if (orders >= ORDERS_PER_LEVEL) break
     const snapshots = yield* day.orderQueues.snapshotsOf(level)
+    // Decision: a recorded Order queue is stored in the route's answer encoding
+    // (packages/relay/docs/adr/0033-a-recorded-order-queue-is-stored-in-the-route-s-answer-encoding.md)
     const lines = yield* Effect.forEach(snapshots, (snapshot) =>
       Effect.orDie(encodeOrderQueueAnswer(snapshot))
     )

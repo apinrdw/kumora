@@ -133,6 +133,8 @@ export const makeOrderQueueSnapshots = Effect.fnUntraced(function* (sql: Sql) {
     const snapshot = yield* snapshotOf(page, cursor)
     if (snapshot === undefined) return
     if (cursor === undefined) yield* makeRoom(page)
+    // Decision: a recorded Order queue is stored in the route's answer encoding
+    // (packages/relay/docs/adr/0033-a-recorded-order-queue-is-stored-in-the-route-s-answer-encoding.md)
     const text = yield* Effect.orDie(encodeOrderQueueAnswer(page))
     sql.exec(
       "INSERT OR REPLACE INTO order_queue_pages VALUES (?, ?, ?, ?, ?, ?, ?)",
