@@ -925,3 +925,39 @@ test.describe("before the page hydrates", () => {
     }
   })
 })
+
+// Where the browser has no Element.moveBefore (Firefox, Safari), a re-homed
+// pane is reinserted, which resets what it scrolled: the page keeps it.
+test("without moveBefore, a resize keeps a re-homed pane's scroll", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Reflect.deleteProperty(Element.prototype, "moveBefore")
+  })
+  await page.setViewportSize({ width: 1920, height: 1080 })
+  await page.goto(`${DASHBOARD}${PAGE}?code=BBCA&column=watchlist`)
+  const all = panes(page)
+  await expect(all.Map).toHaveAttribute("data-flow", "live")
+  // A scroller in the watchlist, scrolled 300 px down.
+  await all.Watchlist.evaluate((pane) => {
+    const scroller = document.createElement("div")
+    scroller.dataset.scrolled = ""
+    scroller.style.height = "100px"
+    scroller.style.overflowY = "auto"
+    const tall = document.createElement("div")
+    tall.style.height = "2000px"
+    scroller.append(tall)
+    pane.append(scroller)
+    scroller.scrollTop = 300
+  })
+  const scrolled = all.Watchlist.locator("[data-scrolled]")
+  expect(await scrolled.evaluate((el) => el.scrollTop)).toBe(300)
+  for (const [width, height] of [
+    [390, 844],
+    [1920, 1080],
+  ] as const) {
+    await page.setViewportSize({ width, height })
+    await expect(all.Watchlist).toBeVisible()
+    await expect.poll(() => scrolled.evaluate((el) => el.scrollTop)).toBe(300)
+  }
+})
