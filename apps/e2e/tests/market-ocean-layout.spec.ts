@@ -785,7 +785,7 @@ test("a tab pick keeps the page's scroll and replaces its history entry, and the
   await expect(page).toHaveURL(/[?&]code=BBRI(&|$)/)
 })
 
-test("a tab a narrower bar lacks shows its bar's first there, and shows again once wide, the URL kept", async ({
+test("a tab a narrower bar lacks shows its bar's first there, and shows again once wide, the URL kept until a pick", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 5120, height: 1440 })
@@ -798,6 +798,14 @@ test("a tab a narrower bar lacks shows its bar's first there, and shows again on
   await expect(page).toHaveURL(/[?&]pane=readout(&|$)/)
   await page.setViewportSize({ width: 5120, height: 1440 })
   await shows(page, code, "Readout", WITH_READOUT)
+
+  // A pick of the tab shown in its place writes it, so it stays once wide.
+  await page.setViewportSize({ width: 1920, height: 1080 })
+  await shows(page, code, "Sweeps", CODE)
+  await code.getByRole("tab", { name: "Sweeps" }).click()
+  await expect(page).toHaveURL(/[?&]pane=sweeps(&|$)/)
+  await page.setViewportSize({ width: 5120, height: 1440 })
+  await shows(page, code, "Sweeps", WITH_READOUT)
 })
 
 // The panes Market Ocean shares with the old pages, each in a column as
