@@ -317,8 +317,8 @@ layer(BusyDay.layer, { timeout: "60 seconds", excludeTestServices: true })(
   "row budgets of a move",
   (it) => {
     // Spec apinrdw/kumora#556, "Testing Decisions". Measured on the busy
-    // day's chunked tape: 9 alarm runs, 384,945 rows read and 19 written
-    // (a progress fact and a wake a run). Its deleteAll() ran no SQL
+    // day's chunked tape: 9 alarm runs, 800,184 rows read and 44 written
+    // (a progress fact, a wake and the next try a run). Its deleteAll() ran no SQL
     // statement, so no cursor counted a row: it dropped 352,672 rows, the
     // database from 84,951,040 bytes to 4,096. The move takes about 13 s
     // here, about 1.5 s a run, so it gets 60 s on CI's 2 cores.

@@ -322,6 +322,106 @@ describe("a sealed day's move to R2", () => {
   )
 
   it.effect(
+    "waits twice as long after each failure in a row, 6 hours at most and across Streaming hours, then moves",
+    () =>
+      Effect.gen(function* () {
+        const { day, days } = yield* sealedDay()
+        const codes = (yield* answerKey(DAY, { _tag: "Codes" }))!
+        const gaps = (yield* answerKey(DAY, { _tag: "Gaps" }))!
+        days.refused.add(codes).add(gaps)
+        yield* at("2026-11-24T00:00:00")
+        assert.isTrue(yield* day.move)
+        const waits: Array<number> = []
+        for (let run = 0; run < 12; run++) {
+          yield* day.alarm
+          const due = day.alarms.at(-1)!
+          waits.push(
+            (DateTime.toEpochMillis(due) -
+              DateTime.toEpochMillis(yield* DateTime.now)) /
+              60_000
+          )
+          yield* TestClock.setTime(DateTime.toEpochMillis(due))
+        }
+        // The tenth try, at 08:31, fails; the next is due at 14:31, waits for
+        // Streaming hours to end at 16:35, fails there and waits 6 hours.
+        assert.deepStrictEqual(
+          waits,
+          [1, 2, 4, 8, 16, 32, 64, 128, 256, 360, 124, 360]
+        )
+        days.refused.clear()
+        yield* dueAlarms(day)
+        assert.isTrue(yield* day.emptied)
+      })
+  )
+
+  // A step that outgrows the isolate resets it, so nothing after the step
+  // runs: Production's July days were tried again at once, around the clock.
+  it.effect(
+    "waits after a step that reset the object, twice as long after the next, and no longer after one that landed",
+    () =>
+      Effect.gen(function* () {
+        const sql = memorySql()
+        const days = memoryDayBucket()
+        const r2 = { resets: true }
+        // The object started on its stored day, its bucket never answering
+        // while `resets`.
+        const start = tradingDay(sql, [], memoryBrokerTotalsDb().layer, {
+          bucket: Effect.suspend(() =>
+            r2.resets ? Effect.never : Effect.succeed(days.bucket)
+          ),
+          markCold: Effect.void,
+        })
+        // The alarm run until it stops at the bucket, then the object gone.
+        const resetRun = Effect.gen(function* () {
+          const day = yield* start
+          yield* Effect.forkChild(day.alarm)
+          yield* TestClock.withLive(Effect.sleep("20 millis"))
+          yield* day.evicted
+        })
+        yield* at("2026-11-09T09:01:10")
+        const live = yield* start
+        yield* live.trades([
+          stockbitTrade({ number: 1, time: "09:00:10", price: 100, lots: 3 }),
+        ])
+        yield* at("2026-11-09T17:00:00")
+        yield* live.alarm
+        yield* at("2026-11-24T00:00:00")
+        assert.isTrue(yield* live.move)
+        yield* live.evicted
+
+        yield* resetRun
+        yield* at("2026-11-24T00:00:30")
+        // Cloudflare runs the failed alarm again: nothing is due yet.
+        const early = yield* start
+        yield* early.alarm
+        assert.deepStrictEqual(
+          early.alarms.at(-1),
+          instant("2026-11-24T00:01:00")
+        )
+        yield* early.evicted
+
+        yield* at("2026-11-24T00:01:00")
+        yield* resetRun
+        const again = yield* start
+        yield* again.alarm
+        assert.deepStrictEqual(
+          again.alarms.at(-1),
+          instant("2026-11-24T00:03:00")
+        )
+
+        r2.resets = false
+        yield* at("2026-11-24T00:03:00")
+        yield* again.alarm
+        assert.deepStrictEqual(
+          again.alarms.at(-1),
+          instant("2026-11-24T00:03:00")
+        )
+        yield* dueAlarms(again)
+        assert.isTrue(yield* again.emptied)
+      })
+  )
+
+  it.effect(
     "of a day out of the window, once emptied, takes a batch writing nothing and answers its final status, its missing ranges past `after`",
     () =>
       Effect.gen(function* () {
