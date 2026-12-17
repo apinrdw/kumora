@@ -160,6 +160,7 @@ test("on the live day the Sonar hears the page's socket and opens none", async (
 // freshness pill, the Order Book Sonar with its own, and on the live day the
 // live tape, whose socket is the page's. `fail` closes the one socket with a
 // newer protocol, 4426.
+const NO_FEED = { here: null, into: () => null }
 const mountPanes = async (market: "live" | "close") => {
   const socket = Effect.runSync(
     Queue.unbounded<ViewerDown, Client.NewVersion>()
@@ -203,6 +204,7 @@ const mountPanes = async (market: "live" | "close") => {
           freshness={
             <PaneFreshness market={market} status={listeners.radar.status} />
           }
+          feed={NO_FEED}
         />
       </>
     )
@@ -218,9 +220,8 @@ const mountPanes = async (market: "live" | "close") => {
     pill: {
       map: () =>
         container.querySelector('[data-pane="map"]')?.textContent ?? "",
-      // The Sonar's pill sits in its heading, after its name.
-      sonar: () =>
-        (sonar()?.querySelector("h2")?.textContent ?? "").replace("Sonar", ""),
+      // The Sonar's pill sits at its top.
+      sonar: () => sonar()?.firstElementChild?.textContent ?? "",
     },
     sonarFeed: () => sonar()?.getAttribute("data-feed"),
     send: (message: ViewerDown) => Queue.offerUnsafe(socket, message),
@@ -240,9 +241,7 @@ test("a 4426 close of the page's socket after a snapshot stops the map's and the
   panes.send(snapshot())
   await settle()
   expect(panes.pill.map()).toMatch(/^LIVE/)
-  expect(panes.pill.sonar(), "the Sonar's heading shows its pill").toMatch(
-    /^LIVE/
-  )
+  expect(panes.pill.sonar(), "the Sonar shows its pill").toMatch(/^LIVE/)
   panes.fail()
   await settle()
   expect(panes.alerted.reload).toBe(true)
@@ -260,9 +259,7 @@ test("a 4426 close of today's close listening socket outdates the map's and the 
   panes.send(snapshot())
   await settle()
   expect(panes.sonarFeed()).toBe("live")
-  expect(panes.pill.sonar(), "the Sonar's heading shows its pill").toMatch(
-    /^RECORDED/
-  )
+  expect(panes.pill.sonar(), "the Sonar shows its pill").toMatch(/^RECORDED/)
   panes.fail()
   await settle()
   expect(panes.alerted.reload).toBe(true)

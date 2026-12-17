@@ -24,7 +24,7 @@ import { SweepLog } from "@/components/market-live/sweep-log"
 import { useMarketListeners } from "@/components/market-ocean/market-listeners"
 import {
   OceanLayout,
-  useEventPane,
+  type BarTabs,
 } from "@/components/market-ocean/ocean-layout"
 import { OceanMap } from "@/components/market-ocean/ocean-map"
 import {
@@ -32,11 +32,12 @@ import {
   OceanStrip,
   PaneFreshness,
 } from "@/components/market-ocean/ocean-panes"
-import { OceanSonar } from "@/components/market-ocean/ocean-sonar"
+import { OceanSonar, SonarFeed } from "@/components/market-ocean/ocean-sonar"
 import { WatchlistBooks } from "@/components/market-ocean/watchlist-books"
+import type { HomeSlot } from "@/components/use-rehomed"
 import { eventKey } from "@/lib/book-events"
 import { rememberStock } from "@/lib/last-stock"
-import type { MarketOceanSearch, Pane } from "@/lib/market-ocean-search"
+import type { MarketOceanSearch } from "@/lib/market-ocean-search"
 import type { MarketEvent } from "@/lib/order-flow-events"
 import type { ClosedMarket } from "@/server/market-live/closed-market"
 
@@ -62,13 +63,12 @@ function useMarketOceanSearch(
   { search, navigate }: OceanRoute,
   selected: StockCode
 ) {
-  const { event } = search
-  const { pane, leaves } = useEventPane(search.pane, event)
+  const { event, market, pane, column } = search
   const { change, select } = useSearchChange<MarketOceanSearch>(navigate)
-  const pickPane = useCallback(
-    (next: Pane) =>
-      change({ pane: next, ...(leaves(next) && { event: undefined }) }, true),
-    [change, leaves]
+  const pickTab = useCallback(
+    (picked: BarTabs, leaves: boolean) =>
+      change({ ...picked, ...(leaves && { event: undefined }) }, true),
+    [change]
   )
   // An event picks its code, and the readout's list lands on it.
   const selectAt = useCallback(
@@ -82,7 +82,13 @@ function useMarketOceanSearch(
   useEffect(() => {
     clientRuntime.runFork(rememberStock(selected))
   }, [selected])
-  return { select, selectAt, pane, pickPane, event }
+  return {
+    select,
+    selectAt,
+    tabs: { market, pane, column },
+    pickTab,
+    event,
+  }
 }
 
 // Market Ocean on a code: its address, for a bubble's link.
@@ -97,7 +103,7 @@ function useOceanHref() {
 
 /**
  * The market panes on `market`'s day: the strip's market figures, the map
- * and the Order Book Sonar, over listeners (market-listeners.ts). `tapeView` is `view`
+ * and the Sonar, over listeners (market-listeners.ts). `tapeView` is `view`
  * with its viewer messages and a newer protocol handed to those listeners too,
  * for the live tape, whose socket is the page's one on the live day.
  */
@@ -138,8 +144,13 @@ function useMarketPanes(
       tapeView,
       figures: undefined,
       map: <LiveDayOnly label="Market map" />,
-      sonar: <LiveDayOnly label="Sonar" />,
+      sonar: () => <LiveDayOnly label="Sonar" />,
+      feed: undefined,
+      events: <LiveDayOnly label="Events" />,
     }
+  const sonarFreshness = (
+    <PaneFreshness market={market} status={listeners.radar.status} />
+  )
   return {
     tapeView,
     figures: (
@@ -159,20 +170,27 @@ function useMarketPanes(
         freshness={<PaneFreshness market={market} status={bubbles.status} />}
       />
     ),
-    sonar: (
+    sonar: (feed: HomeSlot) => (
       <OceanSonar
         radar={listeners.radar}
         watchlist={view.watchlist.codes}
         selected={view.selected}
         onSelect={view.select}
         onEvent={onEvent}
-        freshness={
-          <PaneFreshness market={market} status={listeners.radar.status} />
-        }
+        freshness={sonarFreshness}
+        feed={feed}
       />
+    ),
+    // The Events tab shows the Sonar's pill.
+    events: <div className="flex">{sonarFreshness}</div>,
+    feed: (
+      <SonarFeed radar={listeners.radar} codes={NO_CODES} onEvent={onEvent} />
     ),
   }
 }
+
+// The Sonar's feed before the page hydrates lists no code's events.
+const NO_CODES: ReadonlySet<StockCode> = new Set()
 
 // The panes over the selected code's aggressor sides: none for an index,
 // whose sweep area says why; a recorded day's All codes says it shows today
@@ -226,7 +244,7 @@ export function MarketOceanDay({
   sealedDays: ReadonlyArray<RecordedDay>
   closed: ClosedMarket["closed"]
 }) {
-  const { select, selectAt, pane, pickPane, event } = useMarketOceanSearch(
+  const { select, selectAt, tabs, pickTab, event } = useMarketOceanSearch(
     route,
     selected
   )
@@ -278,9 +296,12 @@ export function MarketOceanDay({
           tape: <SelectedCodeTape view={marketPanes.tapeView} />,
           map: marketPanes.map,
           sonar: marketPanes.sonar,
+          events: marketPanes.events,
+          feed: marketPanes.feed,
         }}
-        pane={pane}
-        onPane={pickPane}
+        tabs={tabs}
+        event={event !== undefined}
+        onPick={pickTab}
       />
       <StockCodePalette list={view.codes} onPick={select} />
     </>

@@ -206,7 +206,7 @@ A figure the Sonar measures from one stock code's order book, over the best five
 _Avoid_: Signal, indicator
 
 **Sonar**:
-Market Ocean's pane of book readings: the scanner beside its event feed. Live only.
+Market Ocean's pane of book readings, a tab of its Market group: the scanner over its event feed, which narrower than 2560 px is the group's Events tab instead. The feed lists the scanner's codes wherever it shows. Live only.
 _Avoid_: Order Book Sonar (the retired page), radar
 
 **Scanner**:
@@ -306,7 +306,7 @@ A stock code's average regular-board volume up to each minute of the day across 
 _Avoid_: Average volume, ADV
 
 **Market Ocean**:
-The page that puts the map, the Sonar's scanner and the charts, tape and book on one screen, every part of it showing the one selected stock code that a click in any of them picks. It plays recorded days, but its map and scanner show only today. In Dec 2026 it replaced Market Live Waves (`/market-live`), Market Ocean Bubbles (`/market-bubbles`) and the Order Book Sonar (`/order-book-radar`), each its own page until then; their paths redirect to it. It owns the alerts, sweep alert sounds included, while it is open.
+The page that puts the map, the Sonar's scanner and the charts, tape and book on one screen, every part of it showing the one selected stock code that a click in any of them picks. It plays recorded days, but its map and scanner show only today. In Dec 2026 it replaced Market Live Waves (`/market-live`), Market Ocean Bubbles (`/market-bubbles`) and the Order Book Sonar (`/order-book-radar`), each its own page until then; their paths redirect to it. It owns the alerts, sweep alert sounds included, while it is open. Its panes sit in two tab groups that hold the same panes at every width: Market (the map, the Sonar and its events) and Code (the selected code's sweeps, All codes, Running trades, and its readout on the widest screens); below 1280 px a Watchlist · Book bar is added.
 _Avoid_: Merged page, combined page, Market Live Waves
 
 **Map**:

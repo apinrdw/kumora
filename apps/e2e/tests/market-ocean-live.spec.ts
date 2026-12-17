@@ -17,7 +17,7 @@ import { expect, test } from "../support/test"
 // charts, the feeds' pills and the page's viewer socket, and the ingest
 // socket that feeds them.
 const PAGE = "/market-ocean"
-// BBCA selected and the tape shown, in the right column's tabs at the
+// BBCA selected and the tape shown, in the Code group's tabs at the
 // default 1280 px.
 const TAPE = `${PAGE}?code=BBCA&pane=tape`
 

@@ -71,6 +71,10 @@ const standingOut = (code: string, base: number) => {
   }
 }
 
+// The sweep log, shown or behind another Code tab.
+const sweepLog = (page: Page) =>
+  page.getByRole("region", { name: "Sweep log", includeHidden: true })
+
 // Every pane that shows the selected code shows `code`.
 async function showsCode(page: Page, code: string) {
   await expect(
@@ -84,7 +88,7 @@ async function showsCode(page: Page, code: string) {
       page.getByRole("region", { name: pane, exact: true }).locator("header")
     ).toContainText(code)
   await expect(
-    page.getByRole("region", { name: "Sweep log" }).getByRole("heading")
+    sweepLog(page).getByRole("heading", { includeHidden: true })
   ).toHaveText(`Buy/Sell sweeps · ${code}`)
 }
 
@@ -190,8 +194,8 @@ test("a click on All codes, the tape or the watchlist, or the Ctrl+K palette, se
     }),
   ])
 
-  // All codes, in the right column's tabs at this width.
-  const flow = page.getByRole("tablist", { name: "Market panes" })
+  // All codes, in the Code group's tabs.
+  const flow = page.getByRole("tablist", { name: "Code", exact: true })
   await flow.getByRole("tab", { name: "All codes" }).click()
   await expect(page).toHaveURL(new RegExp(`[?&]pane=allCodes(&|$)`))
   await page
@@ -205,7 +209,7 @@ test("a click on All codes, the tape or the watchlist, or the Ctrl+K palette, se
   await showsCode(page, standout)
 
   // The log has no Big only, and Show top cuts it.
-  const log = page.getByRole("region", { name: "Sweep log" })
+  const log = sweepLog(page)
   await expect(log.getByRole("button", { name: "Big only" })).toHaveCount(0)
   const top = page.getByRole("group", { name: "Top sweeps" })
   const shownRows = async () =>
@@ -306,7 +310,7 @@ test("a recorded day replays the charts, the book, the sweeps and the tape at th
   // apps/dashboard/docs/adr); market-ocean-recorded-day.spec.ts replays one.
   const book = page.getByRole("region", { name: "Order book" })
   await expect(book).toContainText("Not recorded")
-  const sweeps = page.getByRole("region", { name: "Sweep log" })
+  const sweeps = sweepLog(page)
   await expect(sweeps).toContainText("1 sweeps · Buy 1 · Sell 0")
 
   // Scrubbed back before the trades: the footprint, the book, the sweeps
@@ -319,25 +323,22 @@ test("a recorded day replays the charts, the book, the sweeps and the tape at th
   await expect(row).toHaveCount(0)
 
   await page
-    .getByRole("tablist", { name: "Market panes" })
+    .getByRole("tablist", { name: "Code", exact: true })
     .getByRole("tab", { name: "All codes" })
     .click()
   await expect(page.getByRole("region", { name: "All codes" })).toContainText(
     "Live day only"
   )
-  // The map and the Sonar show today only, and have no feed of it on a
-  // recorded day.
-  for (const [tab, pane] of [
-    ["Map", "Market map"],
-    ["Sonar", "Sonar"],
-  ] as const) {
+  // The map, the Sonar and its events show today only, and have no feed of
+  // it on a recorded day.
+  for (const tab of ["Map", "Sonar", "Events"]) {
     await page
-      .getByRole("tablist", { name: "Market panes" })
+      .getByRole("tablist", { name: "Market", exact: true })
       .getByRole("tab", { name: tab })
       .click()
-    await expect(
-      page.getByRole("region", { name: pane, exact: true })
-    ).toContainText("Live day only")
+    await expect(page.getByRole("tabpanel", { name: tab })).toContainText(
+      "Live day only"
+    )
   }
   // A recorded day opens no viewer socket.
   expect(socket.most()).toBe(0)

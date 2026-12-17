@@ -168,15 +168,3 @@ export function LiveDayOnly({ label }: { label: string }) {
     />
   )
 }
-
-// An index's sweeps area, which no tab names but which keeps its place from
-// 1280 px.
-export function NoSweeps() {
-  return (
-    <PaneNote
-      label="Sweeps"
-      title="No sweeps for an index"
-      why="An index has no buy or sell side to sweep."
-    />
-  )
-}

@@ -118,15 +118,26 @@ test("an Exhaustion lists in the Sonar's feed and chip, and opens on Market Ocea
   // The Exhaustion fires on the trade's minute, so its mark sits on the
   // code's one candle, in a minute the relay gap before it shades too.
   await withExhaustion(page, code, Math.floor(tradedAt / 60_000) * 60_000)
-  await page.goto(`${DASHBOARD}/market-ocean?pane=sonar`)
+  await page.goto(`${DASHBOARD}/market-ocean?market=sonar`)
   const sonar = page.getByRole("region", {
     name: "Sonar",
     exact: true,
   })
   await expect(sonar).toHaveAttribute("data-feed", "live")
   await sonar.getByRole("searchbox", { name: "Search" }).fill("OF")
+  const chip = sonar
+    .getByRole("region", { name: "Bid-heavy" })
+    .locator(`[data-code="${code}"]`)
+    .getByLabel("Last event")
+  await expect(chip.locator("abbr")).toHaveText("▲E")
 
-  const item = sonar
+  // The feed, the Market group's Events tab at this width.
+  await page
+    .getByRole("tablist", { name: "Market", exact: true })
+    .getByRole("tab", { name: "Events" })
+    .click()
+  const item = page
+    .getByRole("tabpanel", { name: "Events" })
     .getByRole("region", { name: "Events" })
     .getByRole("button", { name: new RegExp(code) })
   await expect(item).toContainText("▲E")
@@ -134,11 +145,6 @@ test("an Exhaustion lists in the Sonar's feed and chip, and opens on Market Ocea
   await expect(item).toContainText(
     "buy-aggressor lots 2,400 → 900 a minute · range 5 → 1 ticks"
   )
-  const chip = sonar
-    .getByRole("region", { name: "Bid-heavy" })
-    .locator(`[data-code="${code}"]`)
-    .getByLabel("Last event")
-  await expect(chip.locator("abbr")).toHaveText("▲E")
 
   // In place: Market Ocean selects the code, landed on the event.
   await item.click()

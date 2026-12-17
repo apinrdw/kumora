@@ -216,8 +216,13 @@ test("a cold day replays, is never rechecked, and reloads from the browser's cac
   const last = tape.locator(`tr[data-trade-number="${N - 1}"]`).locator("td")
   await expect(last.nth(5)).toHaveText("YP [D]")
   await expect(last.nth(6)).toHaveText("CC [D]")
-  // The sweeps, newest first, with their lead brokers, in their own pane
-  // under the book.
+  // The sweeps, newest first, with their lead brokers, in the Code bar's
+  // Sweeps tab, which the reloads below keep in the URL.
+  await page
+    .getByRole("tablist", { name: "Code", exact: true })
+    .getByRole("tab", { name: "Sweeps" })
+    .click()
+  await expect(page).toHaveURL(/[?&]pane=sweeps(&|$)/)
   const log = page.getByRole("region", { name: "Sweep log" })
   const rows = log.locator("[data-sweep-id]")
   await expect(rows).toHaveCount(2)

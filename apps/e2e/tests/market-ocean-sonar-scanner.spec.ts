@@ -1,8 +1,9 @@
-// Market Ocean's Sonar pane (`?pane=sonar`): the Order Book Sonar's scanner
-// of spec apinrdw/kumora#517, every code above the value floor, today or on
-// the previous trading day, split into the Bid-heavy and Offer-heavy halves
-// and ranked within each, and its Events feed of the scanner's codes'
-// events. A row's click selecting its code is market-ocean-sonar.spec.ts's.
+// Market Ocean's Sonar pane (`?market=sonar`): the Order Book Sonar's
+// scanner of spec apinrdw/kumora#517, every code above the value floor,
+// today or on the previous trading day, split into the Bid-heavy and
+// Offer-heavy halves and ranked within each, and its Events feed of the
+// scanner's codes' events, the Market group's Events tab at the default
+// 1280 px. A row's click selecting its code is market-ocean-sonar.spec.ts's.
 //
 // Books go through the relay to the Test stage's trading-day object. Its
 // previous trading day was never sealed, and the codes made here trade
@@ -23,10 +24,23 @@ import { WATCHLIST_KEY } from "../support/watchlist"
 
 test.use({ storageState: MEMBER.storageState })
 
-const PAGE = "/market-ocean?pane=sonar"
+const PAGE = "/market-ocean?market=sonar"
 
 const sonar = (page: Page) =>
   page.getByRole("region", { name: "Sonar", exact: true })
+
+// The Market group's bar, and its tab `name` picked.
+const marketTab = (page: Page, name: "Sonar" | "Events") =>
+  page
+    .getByRole("tablist", { name: "Market", exact: true })
+    .getByRole("tab", { name, exact: true })
+    .click()
+
+// The Sonar's feed, in the Events tab below 2560 px.
+const feedOf = (page: Page) =>
+  page
+    .getByRole("tabpanel", { name: "Events" })
+    .getByRole("region", { name: "Events" })
 
 // The Sonar pane, live: its snapshot has landed.
 const openSonar = async (page: Page) => {
@@ -78,11 +92,8 @@ test("the scanner loads in Market Ocean's Sonar pane and covers codes by the val
     .first()
     .click()
   await expect(page).toHaveURL(/\/market-ocean(\?|$)/)
-  await page
-    .getByRole("tablist", { name: "Market panes", exact: true })
-    .getByRole("tab", { name: "Sonar" })
-    .click()
-  await expect(page).toHaveURL(/[?&]pane=sonar(&|$)/)
+  await marketTab(page, "Sonar")
+  await expect(page).toHaveURL(/[?&]market=sonar(&|$)/)
   await search(page, "RL")
   // The default floor is Rp1 B.
   await expect.poll(() => codesOf(page, "Bid-heavy")).toContain(rich)
@@ -376,22 +387,28 @@ test("the feed lists the scanner's codes' book events live, and an event's click
     ])
     await page.waitForTimeout(600)
   }
-  const feed = sonar(page).getByRole("region", { name: "Events" })
-  const item = feed.getByRole("button", { name: new RegExp(code) })
-  await expect(item).toContainText("Wall appeared")
-  await expect(item).toContainText("6 K lots at 990 · 2 orders · 2 ticks away")
   await expect(
     half(page, "Bid-heavy")
       .locator(`[data-code="${code}"]`)
       .getByLabel("Last event")
       .locator("abbr")
   ).toHaveText("W+")
-  // Only the scanner's codes.
+  await marketTab(page, "Events")
+  const feed = feedOf(page)
+  const item = feed.getByRole("button", { name: new RegExp(code) })
+  await expect(item).toContainText("Wall appeared")
+  await expect(item).toContainText("6 K lots at 990 · 2 orders · 2 ticks away")
+  // Only the scanner's codes, as the Sonar's settings pick them while its
+  // tab is hidden.
+  await marketTab(page, "Sonar")
   await search(page, "RZ")
+  await marketTab(page, "Events")
   await expect(
     feed.getByRole("button", { name: new RegExp(code) })
   ).toHaveCount(0)
+  await marketTab(page, "Sonar")
   await search(page, "RE")
+  await marketTab(page, "Events")
   await item.click()
   // In place: the page stays Market Ocean, on the event's code.
   await expect(page).toHaveURL(
@@ -443,7 +460,7 @@ test("Special Monitoring Board and Rp1–10 codes never appear, and the note cou
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true })
 
-  test("the halves stack, the book events feed under them", async ({
+  test("the halves stack, and the book events feed is the Events tab under the Market bar", async ({
     page,
   }) => {
     const bid = freshCode("RP")
@@ -458,10 +475,15 @@ test.describe("on a phone", () => {
     const below = await half(page, "Offer-heavy").boundingBox()
     expect(below!.y).toBeGreaterThanOrEqual(top!.y + top!.height)
     expect(below!.x).toBeCloseTo(top!.x, 0)
-    const feed = await sonar(page)
-      .getByRole("region", { name: "Events" })
-      .boundingBox()
-    expect(feed!.y).toBeGreaterThanOrEqual(below!.y + below!.height)
+    await marketTab(page, "Events")
+    const [bar, feed] = await Promise.all(
+      [
+        page.getByRole("tablist", { name: "Market", exact: true }),
+        feedOf(page),
+      ].map((target) => target.boundingBox())
+    )
+    expect(feed!.y).toBeGreaterThanOrEqual(bar!.y + bar!.height)
+    expect(feed!.x + feed!.width).toBeLessThanOrEqual(391)
     // No horizontal scroll.
     expect(
       await page.evaluate(

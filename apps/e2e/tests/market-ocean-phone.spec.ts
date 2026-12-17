@@ -11,7 +11,7 @@ import {
 import { expect, test } from "../support/test"
 
 // Market Ocean's charts as Market Live Waves drew them: an index's, and on a
-// phone, where market-ocean-layout.spec.ts drives the tab bar under them.
+// phone, where market-ocean-layout.spec.ts drives the tab bars under them.
 const PAGE = "/market-ocean"
 
 test.use({ storageState: MEMBER.storageState })
@@ -97,7 +97,7 @@ test.describe("on a phone", () => {
     relay.close()
   })
 
-  test("the charts stack full width with the tab bar below them, and a finger drag pans both charts", async ({
+  test("the charts stack full width with the Watchlist · Book bar below them, and a finger drag pans both charts", async ({
     page,
   }) => {
     const relay = await openIngest()
@@ -152,8 +152,11 @@ test.describe("on a phone", () => {
       )
     ).toBe(true)
 
-    // Below the charts, the tab bar.
-    const tabs = page.getByRole("tablist", { name: "Panes", exact: true })
+    // Below the charts, the first of the tab bars.
+    const tabs = page.getByRole("tablist", {
+      name: "Watchlist and Book",
+      exact: true,
+    })
     expect((await tabs.boundingBox())!.y).toBeGreaterThan(box2.y + box2.height)
 
     // A finger dragged across the candle chart pans the footprint chart by the

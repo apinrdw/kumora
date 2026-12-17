@@ -22,19 +22,74 @@ describe("the Market Ocean search params", () => {
       })
   )
 
-  it.effect("keeps the pane a tab bar shows", () =>
+  it.effect("keeps the Market bar's tab", () =>
     Effect.gen(function* () {
-      for (const pane of [
-        "map",
-        "sonar",
-        "sweeps",
-        "allCodes",
-        "tape",
-        "watchlist",
-        "book",
-        "readout",
-      ])
-        expect((yield* parseMarketOceanSearch({ pane })).pane).toBe(pane)
+      for (const market of ["map", "sonar", "events"])
+        expect((yield* parseMarketOceanSearch({ market })).market).toBe(market)
+    })
+  )
+
+  it.effect("keeps the phone's Watchlist · Book tab", () =>
+    Effect.gen(function* () {
+      for (const column of ["watchlist", "book"])
+        expect((yield* parseMarketOceanSearch({ column })).column).toBe(column)
+    })
+  )
+
+  it.effect("keeps the Code bar's tab as the pane", () =>
+    Effect.gen(function* () {
+      for (const pane of ["sweeps", "readout", "allCodes", "tape"])
+        expect(yield* parseMarketOceanSearch({ pane })).toMatchObject({
+          pane,
+          market: undefined,
+          column: undefined,
+        })
+    })
+  )
+
+  it.effect("reads an old link's market or column pane as its bar's tab", () =>
+    Effect.gen(function* () {
+      expect(yield* parseMarketOceanSearch({ pane: "map" })).toMatchObject({
+        pane: undefined,
+        market: "map",
+        column: undefined,
+      })
+      expect(yield* parseMarketOceanSearch({ pane: "sonar" })).toMatchObject({
+        pane: undefined,
+        market: "sonar",
+        column: undefined,
+      })
+      expect(
+        yield* parseMarketOceanSearch({ pane: "watchlist" })
+      ).toMatchObject({
+        pane: undefined,
+        market: undefined,
+        column: "watchlist",
+      })
+      expect(yield* parseMarketOceanSearch({ pane: "book" })).toMatchObject({
+        pane: undefined,
+        market: undefined,
+        column: "book",
+      })
+    })
+  )
+
+  it.effect("keeps a bar's own key over an old link's pane", () =>
+    Effect.gen(function* () {
+      expect(
+        yield* parseMarketOceanSearch({ pane: "map", market: "events" })
+      ).toMatchObject({ pane: undefined, market: "events" })
+      expect(
+        yield* parseMarketOceanSearch({ pane: "watchlist", column: "book" })
+      ).toMatchObject({ pane: undefined, column: "book" })
+      // A key that doesn't parse is not set, so the old pane fills it.
+      expect(
+        yield* parseMarketOceanSearch({ pane: "sonar", market: "bubbles" })
+      ).toMatchObject({ pane: undefined, market: "sonar" })
+      // The other bar's key leaves the old pane's bar to it.
+      expect(
+        yield* parseMarketOceanSearch({ pane: "book", market: "sonar" })
+      ).toMatchObject({ pane: undefined, market: "sonar", column: "book" })
     })
   )
 
@@ -73,6 +128,8 @@ describe("the Market Ocean search params", () => {
             code: "bbri",
             day: "yesterday",
             pane: "nowhere",
+            market: "bubbles",
+            column: "readout",
             event: "",
             panel: "tape",
             big: true,
@@ -83,6 +140,8 @@ describe("the Market Ocean search params", () => {
           code: undefined,
           day: undefined,
           pane: undefined,
+          market: undefined,
+          column: undefined,
           event: undefined,
           size: undefined,
           colour: undefined,

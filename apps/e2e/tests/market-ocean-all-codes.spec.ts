@@ -97,8 +97,8 @@ test("the All codes pane fills live with a code's standout sweeps at the picked 
       .getByRole("region", { name: "Running trades" })
       .locator(`tr[data-trade-number="${base + 5_000}"]`)
   ).toBeVisible()
-  // The right column's tabs at this width.
-  const tabs = page.getByRole("tablist", { name: "Market panes" })
+  // The Code group's tabs.
+  const tabs = page.getByRole("tablist", { name: "Code", exact: true })
   await tabs.getByRole("tab", { name: "All codes" }).click()
   await expect(page).toHaveURL(/[?&]pane=allCodes(&|$)/)
   const list = page.getByRole("region", { name: "All codes" })
@@ -140,10 +140,13 @@ test("the All codes pane fills live with a code's standout sweeps at the picked 
   await expect(tabs.getByRole("tab", { selected: true })).toHaveText(
     "All codes"
   )
+  await expect(list).toBeVisible()
+  // The sweep log, a tab of the same group, is on the picked code.
+  await tabs.getByRole("tab", { name: "Sweeps" }).click()
   await expect(
     page.getByRole("region", { name: "Sweep log" }).getByRole("heading")
   ).toHaveText(`Buy/Sell sweeps · ${code}`)
-  await expect(list).toBeVisible()
+  await tabs.getByRole("tab", { name: "All codes" }).click()
 
   // A reload keeps the picker's level.
   await page.reload()
@@ -266,6 +269,10 @@ test("a standout sweep worth Rp1 B or more is marked big in All codes and the sw
   await expect(list.getByLabel("Big sweeps shown")).toHaveText("Big 1")
 
   // The selected code's sweep log marks and names it the same.
+  await page
+    .getByRole("tablist", { name: "Code", exact: true })
+    .getByRole("tab", { name: "Sweeps" })
+    .click()
   const log = page.getByRole("region", { name: "Sweep log" })
   const big = log.locator("button[data-big]")
   await expect(big).toHaveCount(1)
