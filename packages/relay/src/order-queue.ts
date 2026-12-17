@@ -39,9 +39,9 @@ export type QueueOrder = typeof QueueOrder.Type
 
 // The route's answer: a page fetched from Stockbit just now, with when,
 // whether Stockbit holds more after it and whether the market was open (its
-// orders carry broker codes only once it isn't); or Stockbit not connected, with when
-// its feed was last seen today, if it was. A failed or timed-out fetch is an
-// HTTP error, not an answer.
+// orders carry broker codes only once it isn't); or Stockbit not connected,
+// with when its feed was last seen today, if it was. A failed or timed-out
+// fetch is an HTTP error, not an answer.
 const OrderQueueAnswer = Schema.Union([
   Schema.TaggedStruct("Fetched", {
     code: StockCode,

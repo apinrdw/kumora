@@ -42,8 +42,8 @@ const answerOf = Effect.fnUntraced(function* (answer: OrderQueueAnswer) {
 
 // Stockbit's `GET /order-trade/order-queue` page, as its web bundle reads it
 // (v3.60.0, chunk 66629 module 4746): `data.orders`,
-// `data.pagination.has_next_page` and `data.is_open_market`. Numbers may come as numbers or as
-// comma-grouped text.
+// `data.pagination.has_next_page` and `data.is_open_market`. Numbers may
+// come as numbers or as comma-grouped text.
 const StockbitPage = Schema.fromJsonString(
   Schema.Struct({
     data: Schema.Struct({
