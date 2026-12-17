@@ -60,11 +60,14 @@ const delta = (
 })
 
 // The rows as the tests compare them: "CODE first-trade lots".
-const shown = (store: {
-  rows: () => ReadonlyArray<{ code: StockCode; sweep: Sweep }>
-}) =>
+const shown = (
+  store: {
+    rows: (bigOnly: boolean) => ReadonlyArray<{ code: StockCode; sweep: Sweep }>
+  },
+  bigOnly = false
+) =>
   store
-    .rows()
+    .rows(bigOnly)
     .map((row) => `${row.code} ${row.sweep.firstTrade} ${row.sweep.lots}`)
 
 // Answers every day load the store awaits with `days`' sweeps of its code.
@@ -168,6 +171,60 @@ describe("Watchlist sweeps", () => {
   )
 
   it.effect(
+    "Big only keeps only Big trades, from a day load and from deltas alike",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* makeWatchlistSweepsStore
+        store.watch([UNTR, BBCA])
+        store.apply(snapshot)
+        // Rp1 B is 10,000 lots at Rp1,000: Big; one lot less is not.
+        answerAll(store, {
+          UNTR: [sweep(1, "09:00:05", 10_000), sweep(2, "09:00:10", 9_999)],
+          BBCA: [sweep(3, "09:00:15", 12_000)],
+        })
+        store.apply(
+          delta(UNTR, "09:01", [
+            sweep(4, "09:01:05", 20_000),
+            sweep(5, "09:01:10", 5),
+          ])
+        )
+        expect(shown(store, true)).toStrictEqual([
+          "UNTR 4 20000",
+          "BBCA 3 12000",
+          "UNTR 1 10000",
+        ])
+        expect(shown(store)).toStrictEqual([
+          "UNTR 5 5",
+          "UNTR 4 20000",
+          "BBCA 3 12000",
+          "UNTR 2 9999",
+          "UNTR 1 10000",
+        ])
+      })
+  )
+
+  it.effect("Big only keeps the newest 500 Big trades", () =>
+    Effect.gen(function* () {
+      const store = yield* makeWatchlistSweepsStore
+      store.watch([UNTR])
+      store.apply(snapshot)
+      // 600 sweeps, every other one Big: the oldest Big trade still shows.
+      answerAll(store, {
+        UNTR: Array.from({ length: 600 }, (_, index) =>
+          sweep(
+            index + 1,
+            `09:${String(Math.floor(index / 60)).padStart(2, "0")}:${String(index % 60).padStart(2, "0")}`,
+            index % 2 === 0 ? 10_000 : 1
+          )
+        ),
+      })
+      const rows = shown(store, true)
+      expect(rows).toHaveLength(300)
+      expect(rows.at(-1)).toBe("UNTR 1 10000")
+    })
+  )
+
+  it.effect(
     "a code added to the watchlist loads its day; a removed code's rows leave",
     () =>
       Effect.gen(function* () {
@@ -216,7 +273,7 @@ describe("Watchlist sweeps", () => {
   )
 
   it.effect(
-    "a listener hears each change, and rows stay the same list until one",
+    "a listener hears each change, and rows stay the same list until one, with Big only or without",
     () =>
       Effect.gen(function* () {
         const store = yield* makeWatchlistSweepsStore
@@ -224,13 +281,16 @@ describe("Watchlist sweeps", () => {
         store.subscribe(() => (heard += 1))
         store.watch([UNTR])
         answerAll(store, { UNTR: [sweep(1, "09:00:05", 10)] })
-        const rows = store.rows()
-        expect(store.rows()).toBe(rows)
+        const rows = store.rows(false)
+        const big = store.rows(true)
+        // Each flag keeps its own list: asking for one keeps the other.
+        expect(store.rows(false)).toBe(rows)
+        expect(store.rows(true)).toBe(big)
         expect(heard).toBeGreaterThan(0)
         const before = heard
         store.apply(delta(UNTR, "09:01", [sweep(2, "09:01:10", 25)]))
         expect(heard).toBe(before + 1)
-        expect(store.rows()).not.toBe(rows)
+        expect(store.rows(false)).not.toBe(rows)
       })
   )
 })
