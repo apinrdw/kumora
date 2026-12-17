@@ -59,7 +59,7 @@ interface Heard {
   readonly answered?: Answered
 }
 
-// Market Live Waves' viewer socket as a Stream of what the trading-day Durable
+// Market Ocean's viewer socket as a Stream of what the trading-day Durable
 // Object sends: a snapshot on every (re)connect, then deltas. It sends the
 // current `select` on each connect and again on every change, each answered
 // with a fresh snapshot, which carries that Select, and fails only on a
