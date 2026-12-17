@@ -55,23 +55,24 @@ export const snapshotAt = (
   })
 
 // One row a page. `snapshot` is the snapshot's first fetch time (epoch ms),
-// `part` the page's place in it (0 for its first page), `last` the order
-// number a page after it names as its cursor, and `page` the page's decoded
-// answer as JSON: a field the answer gains joins without a migration. Keyed
-// by level first, so a snapshot's pages read together and the day's move to
-// the archive can read them a level at a time. A snapshot's parts run 0, 1,
-// 2… with no gap, each continuing the one before: a page joins only after a
-// snapshot's last part, so no page is ever replaced or skipped over.
+// `page_index` the page's place in it (0 for its first page), `last` the
+// order number a page after it names as its cursor, and `page` the page's
+// decoded answer as JSON: a field the answer gains joins without a
+// migration. Keyed by level first, so a snapshot's pages read together and
+// the day's move to the archive can read them a level at a time. A
+// snapshot's page indexes run 0, 1, 2… with no gap, each continuing the one
+// before: a page joins only after a snapshot's last page, so no page is
+// ever replaced or skipped over.
 // Decision: a day records only the Order queues viewers fetch
 // (apps/dashboard/docs/adr/0178-a-day-records-only-the-order-queues-viewers-fetch.md)
 const SCHEMA = `CREATE TABLE IF NOT EXISTS order_queue_snapshot_pages (
   code TEXT NOT NULL,
   price REAL NOT NULL,
   snapshot INTEGER NOT NULL,
-  part INTEGER NOT NULL,
+  page_index INTEGER NOT NULL,
   last TEXT NOT NULL,
   page TEXT NOT NULL,
-  PRIMARY KEY (code, price, snapshot, part)
+  PRIMARY KEY (code, price, snapshot, page_index)
 ) WITHOUT ROWID`
 
 export const makeOrderQueueSnapshots = Effect.fnUntraced(function* (sql: Sql) {
@@ -118,19 +119,19 @@ export const makeOrderQueueSnapshots = Effect.fnUntraced(function* (sql: Sql) {
   // the level has room for it.
   const firstPlace = Effect.fnUntraced(function* (page: FetchedOrderQueue) {
     const snapshot = DateTime.toEpochMillis(page.fetchedAt)
-    return (yield* roomFor(page, snapshot)) ? { snapshot, part: 0 } : undefined
+    return (yield* roomFor(page, snapshot)) ? { snapshot, index: 0 } : undefined
   })
 
-  // Where a later page goes: after the last part of the newest snapshot
+  // Where a later page goes: after the last page of the newest snapshot
   // that ends with its cursor, while that one has room. None when it can't:
   // a continuation of a page another one already continued, of a page not
   // recorded, or past a full snapshot.
   const laterPlace = (page: FetchedOrderQueue, cursor: string) =>
     Effect.sync(() => {
       const tail = sql.exec(
-        `SELECT snapshot, part FROM order_queue_snapshot_pages AS tail
+        `SELECT snapshot, page_index FROM order_queue_snapshot_pages AS tail
          WHERE code = ? AND price = ? AND last = ?
-           AND part = (SELECT MAX(part) FROM order_queue_snapshot_pages
+           AND page_index = (SELECT MAX(page_index) FROM order_queue_snapshot_pages
                        WHERE code = tail.code AND price = tail.price
                          AND snapshot = tail.snapshot)
          ORDER BY snapshot DESC LIMIT 1`,
@@ -139,9 +140,9 @@ export const makeOrderQueueSnapshots = Effect.fnUntraced(function* (sql: Sql) {
         cursor
       )[0]
       if (tail === undefined) return undefined
-      const part = Number(tail.part) + 1
-      return part < PAGES_PER_SNAPSHOT
-        ? { snapshot: Number(tail.snapshot), part }
+      const index = Number(tail.page_index) + 1
+      return index < PAGES_PER_SNAPSHOT
+        ? { snapshot: Number(tail.snapshot), index }
         : undefined
     })
 
@@ -166,7 +167,7 @@ export const makeOrderQueueSnapshots = Effect.fnUntraced(function* (sql: Sql) {
       page.code,
       page.price,
       place.snapshot,
-      place.part,
+      place.index,
       page.orders.at(-1)?.orderNumber ?? "",
       text
     )
@@ -177,7 +178,7 @@ export const makeOrderQueueSnapshots = Effect.fnUntraced(function* (sql: Sql) {
     const pages = sql.exec(
       `SELECT snapshot, page FROM order_queue_snapshot_pages
        WHERE code = ? AND price = ?
-       ORDER BY snapshot, part`,
+       ORDER BY snapshot, page_index`,
       code,
       price
     )
