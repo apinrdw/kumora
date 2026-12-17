@@ -202,7 +202,7 @@ The single orders behind one price level of a stock code's order book, in the or
 _Avoid_: Antrian, queue tracker, level ledger (that never tells one order from another)
 
 **Queue lot**:
-The open lots queued ahead of one order in its order queue: what has to trade or be withdrawn before that order can fill. The first order in line has none.
+The open lots queued ahead of one order in its own queue, its side on its board, counting the open and partly matched orders before it at the price: what has to trade or be withdrawn before that order can fill. An Order queue holds a queue for each side and board, and the first order in each queue has none.
 _Avoid_: Position, lots ahead
 
 **Watched book**:
