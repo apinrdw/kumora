@@ -48,7 +48,7 @@ import { OrderBookPanel } from "./order-book-panel"
 import type { OrderBookStore } from "./order-book-store"
 import { makeReplayCursor, useReplay, type ReplayCursor } from "./replay-cursor"
 import { signInAgain } from "./sign-in-again"
-import { TapeList, useFramedTape } from "./tape-list"
+import { makeFramedTapeStore, TapeList, useFramedTape } from "./tape-list"
 
 // The book frame follows the cursor in quarter seconds, the
 // relay's book delta cadence; finer redraws would show the same frame.
@@ -469,7 +469,8 @@ export function RecordedTape({
   selected: StockCode
   onSelect: (code: StockCode) => void
 }) {
-  const { tape, frame, replace } = useFramedTape()
+  const [store] = useState(() => Effect.runSync(makeFramedTapeStore))
+  const { tape, frame, replace } = useFramedTape(store)
   const [codes, setCodes] = useState<RecordedTradeCodes>(NO_CODES)
   useEffect(() => followTape(cursor, replace, setCodes), [cursor, replace])
   // The gaps that began by the cursor.

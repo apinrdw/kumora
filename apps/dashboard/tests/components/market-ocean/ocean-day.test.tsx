@@ -51,13 +51,14 @@ vi.mock(
       flow: undefined,
       cursor: undefined,
     }),
+    // What the page's socket feeds: no socket opens here.
+    usePageFeed: () => ({ tape: undefined, apply: () => undefined }),
   })
 )
 vi.mock("@/components/market-ocean/market-listeners", () => ({
   useMarketListeners: () => ({
     bubbles: { flow: undefined, status: "connecting" },
     radar: { status: "connecting" },
-    tape: { apply: () => undefined, outdated: () => undefined },
   }),
 }))
 // The panes have their own tests: the layout draws the strip alone.

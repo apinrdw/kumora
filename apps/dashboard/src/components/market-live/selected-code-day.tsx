@@ -49,6 +49,8 @@ import {
 } from "./recorded-day"
 import type { ReplayCursor } from "./replay-cursor"
 import { StockCodePicker } from "./stock-code-picker"
+import { makeFramedTapeStore, type FramedTapeStore } from "./tape-list"
+import { tapeChangeOf } from "./tape-snapshots"
 import { useSweepAlertPlayer } from "./sweep-alert-player"
 import { useSweeps } from "./sweep-log"
 import type { SweepStore } from "./sweep-store"
@@ -496,42 +498,51 @@ function BookPanel({
 }
 
 /**
- * The running trades: live, whose socket is the page's one viewer socket,
- * selecting the selected code and watching `view.watched`, feeding the page
- * through `view.apply` and the browser's book event alerts, and telling it of
- * a new version; or as of the cursor. A recorded day never alerts. The live
- * tape's header holds `controls`.
+ * What the page's one viewer socket feeds on the live day, `apply`'s to
+ * hand it each message: `view`'s stores, the browser's book event alerts and
+ * `tape`, the live tape, which starts over only on the socket's first
+ * snapshot (tape-snapshots.ts). A recorded day never alerts.
  */
 // Decision: Market Ocean opens one viewer socket
 // (apps/dashboard/docs/adr/0171-market-ocean-opens-one-viewer-socket.md)
-export function SelectedCodeTape({
-  view,
-  controls,
-}: {
-  view: SelectedCodeDay
-  controls?: ReactNode
-}) {
+export function usePageFeed(view: SelectedCodeDay) {
   const { cursor, apply } = view
   const tellAlerts = useBookAlerts(cursor === undefined)
-  const heard = useCallback(
+  const [tape] = useState(() => Effect.runSync(makeFramedTapeStore))
+  const hear = useCallback(
     (message: ViewerDown, firstOnSocket: boolean) => {
       apply(message, firstOnSocket)
       tellAlerts(message)
+      tape.apply(Effect.runSync(tapeChangeOf(message, firstOnSocket)))
     },
-    [apply, tellAlerts]
+    [apply, tellAlerts, tape]
   )
-  return cursor === undefined ? (
+  return { tape, apply: hear }
+}
+
+/**
+ * The running trades: live, from `tape`, the page feed's; or as of the
+ * cursor. The live tape's header holds `controls`.
+ */
+export function SelectedCodeTape({
+  view,
+  tape,
+  controls,
+}: {
+  view: SelectedCodeDay
+  tape: FramedTapeStore
+  controls?: ReactNode
+}) {
+  return view.cursor === undefined ? (
     <LiveTape
+      store={tape}
       selected={view.selected}
-      watchlist={view.watched}
       onSelect={view.select}
-      onMessage={heard}
-      onNewVersion={view.newVersion.outdated}
       controls={controls}
     />
   ) : (
     <RecordedTape
-      cursor={cursor}
+      cursor={view.cursor}
       gaps={view.gaps}
       selected={view.selected}
       onSelect={view.select}

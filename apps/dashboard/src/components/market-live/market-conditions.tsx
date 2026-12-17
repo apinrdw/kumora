@@ -33,7 +33,7 @@ let view = initial
 const listeners = new Set<() => void>()
 
 // Reads the view and writes what `next` makes of it in one operation: the
-// socket's consumer and the socket's own fiber (live-tape.tsx) both publish,
+// socket's consumer and the socket's own fiber (use-viewer-socket.ts) both publish,
 // and a scheduler yield between a read and its write would let the other's
 // write land in between and be lost.
 const publish = (next: (held: View) => View) =>
