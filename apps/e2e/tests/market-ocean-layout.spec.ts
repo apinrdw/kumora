@@ -532,6 +532,54 @@ test.describe("on a phone", () => {
   })
 })
 
+// What the hand-built bars did that spec apinrdw/kumora#983 doesn't name,
+// kept across its swap to ui-sdk's Tabs.
+test("a tab pick keeps the page's scroll and replaces its history entry, and the phone's bar stays inside the page", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto(`${DASHBOARD}${PAGE}?code=BBRI`)
+  await page.goto(`${DASHBOARD}${PAGE}?code=BBCA`)
+  await expect(panes(page).Map).toHaveAttribute("data-flow", "live")
+  const tabs = page.getByRole("tablist", { name: "Panes", exact: true })
+  const bar = await boxOf(tabs)
+  expect(bar.x).toBeGreaterThanOrEqual(0)
+  expect(bar.x + bar.width).toBeLessThanOrEqual(391)
+  await tabs.scrollIntoViewIfNeeded()
+  const before = await page.evaluate(() => window.scrollY)
+  expect(before).toBeGreaterThan(0)
+  await tabs.getByRole("tab", { name: "Sonar" }).click()
+  await expect(page).toHaveURL(/[?&]pane=sonar(&|$)/)
+  expect(await page.evaluate(() => window.scrollY)).toBe(before)
+  // Back goes to the code before, not to the tab before.
+  await page.goBack()
+  await expect(page).toHaveURL(/[?&]code=BBRI(&|$)/)
+})
+
+test("a tab a narrower bar lacks shows its bar's first there, and shows again once wide, the URL kept", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 5120, height: 1440 })
+  await page.goto(`${DASHBOARD}${PAGE}?code=BBCA&pane=readout`)
+  await expect(panes(page).Map).toHaveAttribute("data-flow", "live")
+  const readout = page.getByRole("region", { name: "Book readout" })
+  await expect(readout).toBeVisible()
+  await page.setViewportSize({ width: 1920, height: 1080 })
+  await expect(
+    page
+      .getByRole("tablist", { name: "Market panes" })
+      .getByRole("tab", { name: "Map" })
+  ).toHaveAttribute("aria-selected", "true")
+  await expect(page).toHaveURL(/[?&]pane=readout(&|$)/)
+  await page.setViewportSize({ width: 5120, height: 1440 })
+  await expect(
+    page
+      .getByRole("tablist", { name: "Code panes" })
+      .getByRole("tab", { name: "Readout" })
+  ).toHaveAttribute("aria-selected", "true")
+  await expect(readout).toBeVisible()
+})
+
 // The panes Market Ocean shares with the old pages, each in a column as
 // narrow as its pane: the selected code's book readout, with its readings,
 // fill estimate and an event, and a Sonar row with its last event's chip and
