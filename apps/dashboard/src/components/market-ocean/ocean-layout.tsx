@@ -103,10 +103,13 @@ const shownTabs = (
 function Bar({
   label,
   tabs,
+  onPress,
   className,
 }: {
   label: string
   tabs: ReadonlyArray<MarketTab | Pane | ColumnTab>
+  // A tab pressed, the shown one too, which ui-sdk doesn't report.
+  onPress: (tab: string) => void
   className: string
 }) {
   return (
@@ -123,6 +126,7 @@ function Bar({
         <TabsTab
           key={tab}
           value={tab}
+          onClick={() => onPress(tab)}
           className={cn(
             "data-[selected]:bg-elevated m-0 block h-auto min-w-0 flex-auto cursor-pointer truncate rounded-sm border-0 px-2 py-1 text-center text-[13px] font-normal whitespace-nowrap text-muted-foreground hover:text-foreground data-[selected]:text-foreground",
             kFocus,
@@ -207,13 +211,27 @@ export function OceanLayout({
     ),
   }
   const shown = shownTabs(width, tabs, event, offered.pane)
-  // A pick of a tab the bar offers; in the bar the event landed on, it
-  // leaves the event, or the readout's tab would stay.
+  // A pick of a tab the bar offers, written unless the URL already has
+  // it: the tab a bar shows in place of the URL's (one it lacks at this
+  // width) is written once picked, so it stays on a resize. In the bar the
+  // event landed on, another tab leaves the event, or the readout's tab
+  // would stay.
   const pick =
     (bar: Bar, offers: ReadonlyArray<string>) => (tab: string | null) => {
       const picked = offers.find((each) => each === tab)
-      if (picked !== undefined && picked !== shown[bar])
-        onPick({ [bar]: picked }, shown.landing === bar)
+      if (
+        picked === undefined ||
+        (picked === shown[bar] && picked === tabs[bar])
+      )
+        return
+      onPick({ [bar]: picked }, shown.landing === bar && picked !== shown[bar])
+    }
+  // A press is a click (the bar's `onPress`), so of the tabs' changes only
+  // the arrow keys, Home and End pick.
+  const keyed =
+    (bar: Bar, offers: ReadonlyArray<string>) =>
+    (tab: string | null, { reason }: { reason: string }) => {
+      if (reason === "list-navigation") pick(bar, offers)(tab)
     }
   const at = <P extends string>(of: Record<Width, P>) =>
     known === undefined ? undefined : of[known]
@@ -285,13 +303,14 @@ export function OceanLayout({
       {/* Only below 1280 px does a Watchlist · Book tab show. */}
       <Tabs
         value={width === "narrow" ? shown.column : null}
-        onValueChange={pick("column", COLUMN)}
+        onValueChange={keyed("column", COLUMN)}
         className="contents"
       >
         {width === "narrow" && (
           <Bar
             label="Watchlist and Book"
             tabs={COLUMN}
+            onPress={pick("column", COLUMN)}
             className="[grid-area:ctabs] min-[80rem]:hidden"
           />
         )}
@@ -311,12 +330,13 @@ export function OceanLayout({
       </Tabs>
       <Tabs
         value={shown.market}
-        onValueChange={pick("market", offered.market)}
+        onValueChange={keyed("market", offered.market)}
         className="contents"
       >
         <Bar
           label="Market"
           tabs={offered.market}
+          onPress={pick("market", offered.market)}
           className="[grid-area:mtabs]"
         />
         {panel("map", panes.map, cn("[grid-area:market]", SIZED))}
@@ -336,10 +356,15 @@ export function OceanLayout({
       </Tabs>
       <Tabs
         value={shown.pane}
-        onValueChange={pick("pane", offered.pane)}
+        onValueChange={keyed("pane", offered.pane)}
         className="contents"
       >
-        <Bar label="Code" tabs={offered.pane} className="[grid-area:utabs]" />
+        <Bar
+          label="Code"
+          tabs={offered.pane}
+          onPress={pick("pane", offered.pane)}
+          className="[grid-area:utabs]"
+        />
         {panes.sweeps !== undefined &&
           panel("sweeps", panes.sweeps, cn("[grid-area:code]", SIZED))}
         {panel(
