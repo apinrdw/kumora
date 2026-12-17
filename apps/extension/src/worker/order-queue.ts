@@ -1,0 +1,78 @@
+// The relay's side of the Order queue (spec apinrdw/kumora#988): a trading
+// day's OrderQueueRequest is fetched from Stockbit's REST route through the
+// Stockbit tab, and the raw body goes up with the request's id. The Worker
+// decodes it, as it does backfill pages.
+import {
+  IngestProtocolVersion,
+  type IngestUp,
+  type OrderQueueRequest,
+} from "@workspace/relay"
+import { DateTime, Effect, Option } from "effect"
+
+import type { RequestingTab } from "./pacer.ts"
+import { bearerFetch } from "./stockbit.ts"
+
+// Stockbit's Order Queue route, as its web bundle calls it (v3.60.0, chunk
+// 66629 module 4746).
+const ORDER_QUEUE_URL = "https://exodus.stockbit.com/order-trade/order-queue"
+
+// The whole level: every side, board and status, first in line on top, a
+// page of 100 (Stockbit's own page size). The page filters and sorts.
+const wholeLevel = (message: OrderQueueRequest) => {
+  const query = new URLSearchParams({
+    stock_code: message.code,
+    price: String(message.price),
+    action_type: "ACTION_TYPE_ALL",
+    board_type: "BOARD_TYPE_ALL",
+    order_status: "ORDER_STATUS_ALL",
+    limit: "100",
+    sort_by: "SORT_BY_QUEUE",
+    sort_direction: "SORT_DIRECTION_ASC",
+  })
+  if (message.cursor !== undefined)
+    query.set("last_exchange_order_number", message.cursor)
+  return `${ORDER_QUEUE_URL}?${query}`
+}
+
+export const makeOrderQueue = Effect.fnUntraced(function* (options: {
+  // The Stockbit tab, paced at the Order queue's priority.
+  readonly stockbit: RequestingTab
+  readonly publish: (message: IngestUp) => Effect.Effect<unknown>
+}) {
+  // Each request runs on its own, so the target's socket keeps reading.
+  const scope = yield* Effect.scope
+
+  // Decision: on-demand fetches ride the ingest socket with a request id
+  // (packages/relay/docs/adr/0032-on-demand-fetches-ride-the-ingest-socket-with-a-request-id.md)
+  const answer = Effect.fnUntraced(function* (message: OrderQueueRequest) {
+    const fetched = yield* bearerFetch(options.stockbit, wholeLevel(message))
+    // No answer (signed out, no tab, timed out) still answers the request,
+    // so the day says so at once rather than at its timeout.
+    yield* options.publish({
+      _tag: "OrderQueuePage",
+      protocolVersion: IngestProtocolVersion,
+      requestId: message.requestId,
+      receivedAt: yield* DateTime.now,
+      status: Option.match(fetched, {
+        onNone: () => 0,
+        onSome: (received) => received.status,
+      }),
+      body: Option.match(fetched, {
+        onNone: () => "",
+        onSome: (received) => received.body,
+      }),
+    })
+  })
+
+  const request = (message: OrderQueueRequest) =>
+    Effect.asVoid(
+      Effect.forkIn(
+        Effect.catchCause(answer(message), (cause) =>
+          Effect.logError("Order queue fetch failed", cause)
+        ),
+        scope
+      )
+    )
+
+  return { request }
+})

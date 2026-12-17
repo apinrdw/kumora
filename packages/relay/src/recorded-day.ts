@@ -18,6 +18,7 @@ import { StockCode } from "./codes.ts"
 import {
   Candle,
   Footprint,
+  OrderQueueCursor,
   RunningTrade,
   Sweep,
   SweepFields,
@@ -73,6 +74,14 @@ export type RecordedResource =
   // Every code's recent minutes and day totals, for Market Ocean Bubbles: the live
   // day only.
   | { readonly _tag: "Bubbles" }
+  // One code's Order queue at one price, the page after `cursor` when given:
+  // fetched from Stockbit on the live day (spec apinrdw/kumora#988).
+  | {
+      readonly _tag: "OrderQueue"
+      readonly code: StockCode
+      readonly price: number
+      readonly cursor?: string
+    }
 
 // A cursor without `before` writes the query a page has always
 // asked, not an empty `before=`, so a sealed answer the browser cached by its
@@ -112,6 +121,12 @@ export const recordedDayPath = (date: WibDate, resource: RecordedResource) =>
         return `${base}/order-flow-events/${resource.code}`
       case "Bubbles":
         return `${base}/bubbles`
+      case "OrderQueue": {
+        const path = `${base}/order-queue/${resource.code}?price=${resource.price}`
+        return resource.cursor === undefined
+          ? path
+          : `${path}&after=${resource.cursor}`
+      }
     }
   })
 
@@ -122,6 +137,7 @@ export const stockCodeListPath = (date: WibDate) =>
 const decodeDate = Schema.decodeUnknownOption(WibDate)
 const decodeCode = Schema.decodeUnknownOption(StockCode)
 const decodeDayTradeNumber = Schema.decodeUnknownOption(DayTradeNumber)
+const decodeCursor = Schema.decodeUnknownOption(OrderQueueCursor)
 
 const instantOf = Effect.fnUntraced(function* (text: string | undefined) {
   return text !== undefined && /^\d{1,15}$/.test(text)
@@ -160,6 +176,24 @@ const cursorOf = Effect.fnUntraced(function* (
   )
 })
 
+// An Order queue's query: a whole positive price, and `after` when it names
+// a cursor.
+const orderQueueOf = Effect.fnUntraced(function* (
+  code: StockCode,
+  search: ReadonlyMap<string, string>
+) {
+  const price = search.get("price")
+  if (price === undefined || !/^[1-9]\d{0,9}$/.test(price))
+    return Option.none<RecordedResource>()
+  const resource = { _tag: "OrderQueue" as const, code, price: Number(price) }
+  const after = search.get("after")
+  if (after === undefined) return Option.some<RecordedResource>(resource)
+  return Option.map(decodeCursor(after), (cursor): RecordedResource => ({
+    ...resource,
+    cursor,
+  }))
+})
+
 // The resources whose path names no code and no instant. A Map, so a path
 // like `/constructor` reads no prototype member.
 const BARE: ReadonlyMap<string, RecordedResource> = new Map([
@@ -186,6 +220,29 @@ const CODED: ReadonlyMap<
   ["order-flow-events", "OrderFlowEvents"],
 ] as const)
 
+// The resources whose path names one code and whose query says more.
+const QUERIED: ReadonlyMap<
+  string,
+  (
+    code: StockCode,
+    search: ReadonlyMap<string, string>
+  ) => Effect.Effect<Option.Option<RecordedResource>>
+> = new Map([
+  [
+    "books",
+    (code: StockCode, search: ReadonlyMap<string, string>) =>
+      Effect.map(
+        instantOf(search.get("minute")),
+        Option.map((minute): RecordedResource => ({
+          _tag: "Book",
+          code,
+          minute,
+        }))
+      ),
+  ],
+  ["order-queue", (code, search) => orderQueueOf(code, search)],
+])
+
 const resourceOf = Effect.fnUntraced(function* (
   parts: ReadonlyArray<string>,
   search: ReadonlyMap<string, string>
@@ -207,19 +264,15 @@ const resourceOf = Effect.fnUntraced(function* (
       }))
     return Option.none()
   }
+  const stock = decodeCode(code)
+  if (Option.isNone(stock)) return Option.none()
   const coded = CODED.get(kind ?? "")
   if (coded !== undefined)
-    return Option.map(decodeCode(code), (stock) => ({
-      _tag: coded,
-      code: stock,
-    }))
-  if (kind === "books")
-    return Option.zipWith(
-      decodeCode(code),
-      yield* instantOf(search.get("minute")),
-      (stock, minute) => ({ _tag: "Book" as const, code: stock, minute })
-    )
-  return Option.none()
+    return Option.some({ _tag: coded, code: stock.value })
+  const queried = QUERIED.get(kind ?? "")
+  return queried === undefined
+    ? Option.none()
+    : yield* queried(stock.value, search)
 })
 
 // The day and resource a request's path and query name; none for any other

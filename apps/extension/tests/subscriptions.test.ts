@@ -79,7 +79,9 @@ describe("Ajaib's on-demand subscriptions", () => {
 })
 
 const BBCA = StockCode.make("BBCA")
-const asks = (codes: ReadonlyArray<StockCode>): IngestDown => ({
+const asks = (
+  codes: ReadonlyArray<StockCode>
+): Extract<IngestDown, { _tag: "OnDemandCodes" }> => ({
   _tag: "OnDemandCodes",
   codes,
 })

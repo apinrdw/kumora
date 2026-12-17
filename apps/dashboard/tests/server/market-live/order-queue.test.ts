@@ -1,0 +1,379 @@
+// The Order queue route on the trading day (spec apinrdw/kumora#988, ticket
+// #989): the day sends an OrderQueueRequest down a ready ingest socket, holds
+// the GET until the page with the same request id comes up, and answers with
+// its decoded orders. Driven through the day's edges with a fake ingest
+// socket; time moves only by TestClock.
+import { assert, describe, it } from "@effect/vitest"
+import {
+  IngestProtocolVersion,
+  StockCode,
+  WibDate,
+  decodeIngestDown,
+  decodeOrderQueueAnswer,
+  encodeIngestUp,
+  type IngestUp,
+} from "@workspace/relay"
+import { WorkerEnv } from "@workspace/server"
+import { DateTime, Effect, Fiber, Layer, Scope } from "effect"
+import { TestClock } from "effect/testing"
+
+import {
+  makeTradingDay,
+  type Peer,
+  type PeerState,
+} from "@/server/market-live/trading-day"
+
+import { memorySql } from "./sql"
+
+const TOKEN = "e2e-ingest-token"
+const DAY = WibDate.make("2026-12-17")
+const SINI = StockCode.make("SINI")
+
+class FakeSocket implements Peer {
+  opened = true
+  open = Effect.sync(() => this.opened)
+  readonly sent: Array<string> = []
+  private current: PeerState = "new"
+  send = (text: string) => Effect.sync(() => void this.sent.push(text))
+  close = () => Effect.void
+  state = Effect.sync(() => this.current)
+  setState = (state: PeerState) =>
+    Effect.sync(() => {
+      this.current = state
+    })
+}
+
+const env = Layer.succeed(WorkerEnv)(
+  // Only the binding the object reads.
+  { INGEST_TOKEN: TOKEN } as unknown as WorkerEnv["Service"]
+)
+
+// Stockbit's `data` for two orders at 7,800: its times are WIB wall-clock
+// times marked as UTC (read from Stockbit's web bundle, v3.60.0).
+const stockbitPage = (hasNextPage: boolean) =>
+  JSON.stringify({
+    message: "Successfully retrieved order queue",
+    data: {
+      orders: [
+        {
+          exchange_order_number: {
+            full: "20261217000101",
+            formatted: "101",
+          },
+          time: "2026-12-17T08:59:01Z",
+          action_type: "ACTION_TYPE_BUY",
+          price: 7800,
+          status: "ORDER_STATUS_PARTIAL_MATCH",
+          open: 40,
+          lot: 57,
+          board_type: "BOARD_TYPE_REGULAR",
+          queue_number: "1",
+          queue_lot: 0,
+          broker_code: "",
+          stock_code: "SINI",
+          order_number: "101",
+        },
+        {
+          exchange_order_number: {
+            full: "20261217000245",
+            formatted: "245",
+          },
+          time: "2026-12-17T09:00:12Z",
+          action_type: "ACTION_TYPE_BUY",
+          price: "7,800",
+          status: "ORDER_STATUS_OPEN",
+          open: "1,200",
+          lot: "1,200",
+          board_type: "BOARD_TYPE_REGULAR",
+          queue_number: "2",
+          queue_lot: 40,
+          broker_code: "",
+          stock_code: "SINI",
+          order_number: "245",
+        },
+      ],
+      pagination: { has_next_page: hasNextPage },
+      is_open_market: true,
+    },
+  })
+
+const tradingDay = Effect.fnUntraced(function* (
+  date: WibDate = DAY,
+  now = "2026-12-17T02:30:00.000Z"
+) {
+  // Session 1 runs.
+  yield* TestClock.setTime(Date.parse(now))
+  const relays: Array<FakeSocket> = []
+  const scope = yield* Scope.make()
+  const day = yield* makeTradingDay({
+    sql: memorySql(),
+    date,
+    viewers: Effect.succeed([]),
+    viewersOf: () => Effect.succeed([]),
+    ingests: Effect.sync(() => relays),
+  }).pipe(Scope.provide(scope))
+  const ingest = (socket: FakeSocket, text: string) =>
+    day.ingestMessage(socket, text).pipe(Effect.provide(env))
+  const connect = Effect.gen(function* () {
+    const socket = new FakeSocket()
+    relays.push(socket)
+    yield* ingest(
+      socket,
+      yield* encodeIngestUp({
+        _tag: "Token",
+        protocolVersion: IngestProtocolVersion,
+        token: TOKEN,
+      })
+    )
+    return socket
+  })
+  const send = Effect.fnUntraced(function* (
+    socket: FakeSocket,
+    message: IngestUp
+  ) {
+    yield* ingest(socket, yield* encodeIngestUp(message))
+  })
+  // Stockbit's feed shows a sign of life on the socket.
+  const stockbitAlive = (socket: FakeSocket) =>
+    Effect.flatMap(DateTime.now, (at) =>
+      send(socket, {
+        _tag: "FeedStatus",
+        protocolVersion: IngestProtocolVersion,
+        feed: "Stockbit",
+        connection: "A",
+        at,
+        status: "alive",
+      })
+    )
+  const page = (
+    socket: FakeSocket,
+    requestId: string,
+    body: string,
+    status = 200
+  ) =>
+    Effect.flatMap(DateTime.now, (receivedAt) =>
+      send(socket, {
+        _tag: "OrderQueuePage",
+        protocolVersion: IngestProtocolVersion,
+        requestId: requestId as never,
+        receivedAt,
+        status,
+        body,
+      })
+    )
+  // The GET, started: it waits for its page.
+  const ask = (price: number) =>
+    Effect.forkChild(
+      day
+        .recorded({ _tag: "OrderQueue", code: SINI, price })
+        .pipe(Effect.provide(env)),
+      { startImmediately: true }
+    )
+  // The Order queue requests a socket was sent.
+  const requests = (socket: FakeSocket) =>
+    Effect.map(
+      Effect.forEach(socket.sent, (text) => decodeIngestDown(text)),
+      (messages) =>
+        messages.flatMap((message) =>
+          message._tag === "OrderQueueRequest" ? [message] : []
+        )
+    )
+  const closed = (socket: FakeSocket) =>
+    Effect.suspend(() => {
+      socket.opened = false
+      return day.ingestClosed(socket).pipe(Effect.provide(env))
+    })
+  return { connect, stockbitAlive, page, ask, requests, closed }
+})
+
+const answerOf = Effect.fnUntraced(function* (response: Response) {
+  return yield* decodeOrderQueueAnswer(
+    yield* Effect.promise(() => response.text())
+  )
+})
+
+describe("the Order queue route", () => {
+  it.effect(
+    "sends one request down and answers from the page with its id",
+    () =>
+      Effect.gen(function* () {
+        const day = yield* tradingDay()
+        const relay = yield* day.connect
+        yield* day.stockbitAlive(relay)
+        const fiber = yield* day.ask(7800)
+        const [request, ...more] = yield* day.requests(relay)
+        assert.strictEqual(more.length, 0)
+        assert.strictEqual(request?.code, SINI)
+        assert.strictEqual(request?.price, 7800)
+        assert.isUndefined(request?.cursor)
+        yield* TestClock.adjust("1500 millis")
+        yield* day.page(relay, request!.requestId, stockbitPage(true))
+        const response = yield* Fiber.join(fiber)
+        assert.strictEqual(response.status, 200)
+        assert.strictEqual(
+          response.headers.get("Cache-Control"),
+          "private, no-store"
+        )
+        const answer = yield* answerOf(response)
+        assert.strictEqual(answer._tag, "Fetched")
+        if (answer._tag !== "Fetched") return
+        assert.strictEqual(
+          DateTime.formatIso(answer.fetchedAt),
+          "2026-12-17T02:30:01.500Z"
+        )
+        assert.isTrue(answer.hasNextPage)
+        assert.deepStrictEqual(
+          answer.orders.map((order) => ({
+            ...order,
+            time: DateTime.formatIso(order.time),
+          })),
+          [
+            {
+              orderNumber: "20261217000101",
+              orderId: "101",
+              queue: 1,
+              time: "2026-12-17T01:59:01.000Z",
+              side: "buy",
+              price: 7800,
+              status: "partial",
+              open: 40,
+              lot: 57,
+              board: "RG",
+            },
+            {
+              orderNumber: "20261217000245",
+              orderId: "245",
+              queue: 2,
+              time: "2026-12-17T02:00:12.000Z",
+              side: "buy",
+              price: 7800,
+              status: "open",
+              open: 1200,
+              lot: 1200,
+              board: "RG",
+            },
+          ]
+        )
+      })
+  )
+
+  it.effect("each fetch sends its own request with a new id", () =>
+    Effect.gen(function* () {
+      const day = yield* tradingDay()
+      const relay = yield* day.connect
+      yield* day.stockbitAlive(relay)
+      const first = yield* day.ask(7800)
+      const second = yield* day.ask(7800)
+      const [a, b] = yield* day.requests(relay)
+      assert.notStrictEqual(a?.requestId, b?.requestId)
+      yield* day.page(relay, b!.requestId, stockbitPage(false))
+      yield* day.page(relay, a!.requestId, stockbitPage(true))
+      const [firstAnswer, secondAnswer] = yield* Effect.all([
+        Effect.flatMap(Fiber.join(first), answerOf),
+        Effect.flatMap(Fiber.join(second), answerOf),
+      ])
+      assert.isTrue(firstAnswer._tag === "Fetched" && firstAnswer.hasNextPage)
+      assert.isTrue(
+        secondAnswer._tag === "Fetched" && !secondAnswer.hasNextPage
+      )
+    })
+  )
+
+  it.effect("ignores a page with another id, then times out", () =>
+    Effect.gen(function* () {
+      const day = yield* tradingDay()
+      const relay = yield* day.connect
+      yield* day.stockbitAlive(relay)
+      const fiber = yield* day.ask(7800)
+      yield* day.page(relay, "someone-else", stockbitPage(true))
+      yield* TestClock.adjust("7 seconds")
+      assert.isUndefined(fiber.pollUnsafe())
+      yield* TestClock.adjust("1 second")
+      const response = yield* Fiber.join(fiber)
+      assert.strictEqual(response.status, 504)
+      assert.strictEqual(
+        response.headers.get("Cache-Control"),
+        "private, no-store"
+      )
+    })
+  )
+
+  it.effect("a page Stockbit refused answers a failed fetch", () =>
+    Effect.gen(function* () {
+      const day = yield* tradingDay()
+      const relay = yield* day.connect
+      yield* day.stockbitAlive(relay)
+      for (const [status, body] of [
+        [401, '{"message":"Unauthorized"}'],
+        [0, ""],
+        [200, "<html>challenge</html>"],
+      ] as const) {
+        const fiber = yield* day.ask(7800)
+        const request = (yield* day.requests(relay)).at(-1)!
+        yield* day.page(relay, request.requestId, body, status)
+        assert.strictEqual((yield* Fiber.join(fiber)).status, 502)
+      }
+    })
+  )
+
+  it.effect(
+    "with no ready ingest socket, says Stockbit isn't connected and since when",
+    () =>
+      Effect.gen(function* () {
+        const never = yield* tradingDay()
+        const unseen = yield* Effect.flatMap(
+          Fiber.join(yield* never.ask(7800)),
+          answerOf
+        )
+        assert.deepStrictEqual(unseen, { _tag: "NotConnected" })
+
+        const day = yield* tradingDay()
+        const relay = yield* day.connect
+        yield* day.stockbitAlive(relay)
+        yield* TestClock.adjust("5 seconds")
+        yield* day.closed(relay)
+        yield* TestClock.adjust("1 minute")
+        const response = yield* Fiber.join(yield* day.ask(7800))
+        assert.strictEqual(response.status, 200)
+        assert.strictEqual(
+          response.headers.get("Cache-Control"),
+          "private, no-store"
+        )
+        const answer = yield* answerOf(response)
+        assert.strictEqual(answer._tag, "NotConnected")
+        assert.strictEqual(
+          answer._tag === "NotConnected" &&
+            answer.lastSeen !== undefined &&
+            DateTime.formatIso(answer.lastSeen),
+          "2026-12-17T02:30:00.000Z"
+        )
+        assert.lengthOf(yield* day.requests(relay), 0)
+      })
+  )
+
+  it.effect("a ready socket without Stockbit's feed is not connected", () =>
+    Effect.gen(function* () {
+      const day = yield* tradingDay()
+      const relay = yield* day.connect
+      const answer = yield* Effect.flatMap(
+        Fiber.join(yield* day.ask(7800)),
+        answerOf
+      )
+      assert.strictEqual(answer._tag, "NotConnected")
+      assert.lengthOf(yield* day.requests(relay), 0)
+    })
+  )
+
+  it.effect("a day that isn't live has no Order queue recorded yet", () =>
+    Effect.gen(function* () {
+      const day = yield* tradingDay(
+        WibDate.make("2026-12-16"),
+        "2026-12-17T02:30:00.000Z"
+      )
+      const relay = yield* day.connect
+      const response = yield* Fiber.join(yield* day.ask(7800))
+      assert.strictEqual(response.status, 404)
+      assert.lengthOf(yield* day.requests(relay), 0)
+    })
+  )
+})

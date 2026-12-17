@@ -111,6 +111,7 @@ import { makeGaps } from "./gaps.ts"
 import { makeMarketConditions } from "./market-conditions.ts"
 import { makeOnDemand } from "./on-demand.ts"
 import { makeOrderBooks } from "./order-books.ts"
+import { makeOrderQueue } from "./order-queue.ts"
 import { makeRecordedBooks } from "./recorded-books.ts"
 import { makeSessionBooks } from "./session-books.ts"
 import { chunkSlices, endBookOf, heldChunkOf } from "./heat-rows.ts"
@@ -683,6 +684,18 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
   const onDemand = yield* makeOnDemand({ viewers: options.viewers, ingests })
   const feedLags = yield* makeFeedLagLog
   const market = yield* makeMarketConditions(options.date)
+  // Live only: a sealed day's Order queues are its recorded ones.
+  const orderQueue = yield* makeOrderQueue({
+    ingests,
+    live: Effect.sync(() => today && !sealed),
+    stockbit: Effect.gen(function* () {
+      const { feeds } = yield* market.conditions
+      return {
+        connected: feeds.Stockbit !== "unavailable",
+        lastSeen: yield* market.lastSeen("Stockbit"),
+      }
+    }),
+  })
   // Each code's newest `liveprice` frame, merged over the ones before it, and
   // the codes' whose changed since the last flush.
   const lastLivePrices = new Map<StockCode, LivePrice>()
@@ -1866,6 +1879,8 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
         return yield* socket.close(IngestCloseCode.RejectedToken, "Bad token")
       }
       const message = yield* decodeIngestUp(text)
+      if (message._tag === "OrderQueuePage")
+        return yield* orderQueue.page(message)
       // Decision: a day's code list is fixed once taken; only a missing one is filled
       // (apps/dashboard/docs/adr/0120-a-day-s-code-list-is-fixed-once-taken.md)
       if (!(yield* takesIngest)) {
@@ -2096,7 +2111,9 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
   // A walk day answers bubbles as a past day does, 404, even on its
   // own date: Market Ocean Bubbles is live only, and a History walk sends no live
   // tape, so its bubble book never fills. See apinrdw/kumora#436.
-  const recorded = (resource: RecordedResource) =>
+  const recorded = (
+    resource: Exclude<RecordedResource, { readonly _tag: "OrderQueue" }>
+  ) =>
     resource._tag === "Bubbles"
       ? Effect.flatMap(dayEnded, (ended) =>
           bubblesAnswer(
@@ -2304,8 +2321,16 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
     viewerClosed: (socket: Peer) => turned(viewerClosed(socket), nothing),
     ingestClosed: (socket: Peer) => turned(ingestClosed(socket), nothing),
     endSessions: (held: HeldSessions) => turned(endSessions(held), nothing),
+    // An Order queue is asked in the turn and waits for its page outside it,
+    // so the page can come up through the turn.
     recorded: (resource: RecordedResource) =>
-      turned(recorded(resource), (emptied) => emptied.recorded(resource)),
+      resource._tag === "OrderQueue"
+        ? Effect.flatten(
+            turned(orderQueue.ask(resource), (emptied) =>
+              Effect.succeed(emptied.recorded(resource))
+            )
+          )
+        : turned(recorded(resource), (emptied) => emptied.recorded(resource)),
     // A newer day's seal, or the reconcile cron, asks the day to move:
     // whether it moves.
     move: turned(startMove, () => Effect.succeed(false)),

@@ -53,6 +53,9 @@ export type DownRecord = Record<
 
 interface Track {
   lastSign: DateTime.Utc | undefined
+  // The feed's last sign of life, kept when the relay goes: when it was last
+  // seen, for the Order queue's not-connected answer.
+  lastSeen: DateTime.Utc | undefined
   // Connections that showed a sign of life and weren't reported closed since.
   readonly open: Set<Connection>
   readonly downs: Array<Down>
@@ -65,6 +68,7 @@ interface Track {
 
 const newTrack = Effect.sync((): Track => ({
   lastSign: undefined,
+  lastSeen: undefined,
   open: new Set(),
   downs: [],
   lags: [],
@@ -242,6 +246,7 @@ export const makeFeedHealth = Effect.fnUntraced(function* (options: {
       track.lags.length = 0
     }
     track.lastSign = at
+    track.lastSeen = at
     track.open.add(connection)
     const last = track.downs.at(-1)
     if (relayOnline && last !== undefined && last.to === undefined) last.to = at
@@ -358,8 +363,12 @@ export const makeFeedHealth = Effect.fnUntraced(function* (options: {
     return downs
   })
 
+  // When a feed last showed a sign of life since the object started.
+  const lastSeen = (feed: Feed) => Effect.sync(() => tracks[feed].lastSeen)
+
   return {
     recordLags,
+    lastSeen,
     sign,
     closed,
     online,

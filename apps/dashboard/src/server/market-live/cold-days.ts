@@ -58,8 +58,11 @@ const EventsRecorded = Schema.fromJsonString(
 const encodeEventsRecorded = Schema.encodeEffect(EventsRecorded)
 const decodeEventsRecorded = Schema.decodeUnknownEffect(EventsRecorded)
 
+// What a move can write: the Order queue is fetched live, never moved.
+type MovedResource = Exclude<RecordedResource, { readonly _tag: "OrderQueue" }>
+
 // The resources the move writes, each once for the day.
-const DAY_RESOURCES: ReadonlyArray<RecordedResource> = [
+const DAY_RESOURCES: ReadonlyArray<MovedResource> = [
   { _tag: "Codes" },
   { _tag: "Gaps" },
 ]
@@ -86,7 +89,7 @@ interface RecordedEvents {
 // events, its tape and its books.
 export interface DayToMove {
   readonly answer: (
-    resource: RecordedResource
+    resource: MovedResource
   ) => Effect.Effect<Response, unknown, WorkerEnv>
   readonly status: Effect.Effect<Response, unknown>
   // Its answer to the next trading day's ask for its values
@@ -183,7 +186,7 @@ const writeAnswers = Effect.fnUntraced(function* (
   { date, bucket, day }: MoveStep,
   after: StockCode | undefined
 ) {
-  const writeAnswer = Effect.fnUntraced(function* (resource: RecordedResource) {
+  const writeAnswer = Effect.fnUntraced(function* (resource: MovedResource) {
     const key = yield* answerKey(date, resource)
     if (key === undefined) return
     const response = yield* day.answer(resource)

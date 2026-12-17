@@ -1,7 +1,7 @@
 // The on-demand codes as the relay holds them (spec apinrdw/kumora#138, "the
 // ingest envelope"): what each target's trading-day object asked for, and
 // their union, which the Ajaib on-demand sockets keep subscribed.
-import type { IngestDown, StockCode } from "@workspace/relay"
+import type { IngestDown, OrderQueueRequest, StockCode } from "@workspace/relay"
 import { Effect } from "effect"
 
 import type { TargetName } from "./settings.ts"
@@ -21,7 +21,10 @@ export const makeOnDemandCodes = Effect.fnUntraced(function* (options: {
 
   // What a target's socket sent down, or `undefined` once it isn't connected:
   // a target that isn't connected wants no codes.
-  const receive = (name: TargetName, message: IngestDown | undefined) =>
+  const receive = (
+    name: TargetName,
+    message: Exclude<IngestDown, OrderQueueRequest> | undefined
+  ) =>
     Effect.suspend(() => {
       if (message?._tag === "Backfill") return options.backfill(name, message)
       const before = new Set(byTarget.get(name) ?? [])

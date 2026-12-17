@@ -108,7 +108,11 @@ interface RecordedDayOf {
 }
 
 export const recordedAnswer = Effect.fnUntraced(function* (
-  resource: Exclude<RecordedResource, { readonly _tag: "Bubbles" }>,
+  // Bubbles and the Order queue are answered live (trading-day.ts).
+  resource: Exclude<
+    RecordedResource,
+    { readonly _tag: "Bubbles" | "OrderQueue" }
+  >,
   day: RecordedDayOf
 ) {
   const { store } = day

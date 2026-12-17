@@ -39,6 +39,7 @@ export {
   Backfill,
   Board,
   boardOf,
+  groupedNumber,
   CodeList,
   Connection,
   Feed,
@@ -50,6 +51,7 @@ export {
   IngestToken,
   MarketLivePath,
   OnDemandCodes,
+  OrderQueueRequestId,
   ProtocolVersionMismatch,
   RunningTrade,
   Select,
@@ -77,6 +79,8 @@ export {
 } from "./envelope.ts"
 export type {
   BackfillPage,
+  OrderQueuePage,
+  OrderQueueRequest,
   Candle,
   Footprint,
   FootprintCell,
@@ -257,3 +261,8 @@ export type { SectorMap } from "./sectors.ts"
 export { SpecialBoardPath, decodeSpecialBoard } from "./special-board.ts"
 export type { SpecialBoard } from "./special-board.ts"
 export { priceLimitsOf, tickAt, ticksBetween } from "./ticks.ts"
+export {
+  decodeOrderQueueAnswer,
+  encodeOrderQueueAnswer,
+} from "./order-queue.ts"
+export type { OrderQueueAnswer, QueueOrder } from "./order-queue.ts"
