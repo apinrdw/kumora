@@ -8,6 +8,8 @@ So a row left out is counted, and nothing is worked out as if it weren't there:
 - A page's `next` cursor is the order number of the last row Stockbit sent, read alone, whether the rest of that row read or not. A page that says more follow but whose last order number doesn't read can't be gone on from: it is refused (502), not answered as the last one. The day store's `last` column holds the same cursor, so a page joins the snapshot it continues.
 - The answer's `readThrough` is the queue number of the last order before the first row left out. An order past it shows its Queue lot as unknown ("—"), whatever its side and board, and sorts last by Queue lot. It is found from the row's place, since the relay asks for the level in queue order, so it holds when the row's own queue number doesn't read either. With `unread` and no `readThrough`, no order comes before that row, and every Queue lot is unknown. Joining pages, live in the browser or recorded on the day, goes through one function (`joinOrderQueuePage` in `packages/relay`): the level's first row left out decides, and when it opens a page, the last order of the pages before it is the one `readThrough` names.
 
+All of it rests on what the relay asks Stockbit for (`wholeLevel` in `apps/extension`): every side, board and status at the price, sorted by queue ascending. A query that filters or sorts otherwise makes Queue lots too low and `readThrough` meaningless, on the live page and in every snapshot recorded from it.
+
 Rejected:
 
 - Keeping a left-out row's side, board, status, open lots and queue number for the sum when those read: a second, partial kind of order in the answer and the stored format, and the unknown case is still needed for when one of them doesn't read.
@@ -23,5 +25,6 @@ Sites:
 - `apps/dashboard/src/server/market-live/order-queue-snapshots.ts`
 - `apps/dashboard/src/components/order-queue/order-queue-pages.tsx`
 - `apps/dashboard/src/components/order-queue/order-queue-view.ts`
+- `apps/extension/src/worker/order-queue.ts`
 
 Source: apinrdw/kumora#988

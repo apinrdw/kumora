@@ -19,7 +19,10 @@ import { bearerFetch } from "./stockbit.ts"
 const ORDER_QUEUE_URL = "https://exodus.stockbit.com/order-trade/order-queue"
 
 // The whole level: every side, board and status, first in line on top, a
-// page of ORDER_QUEUE_PAGE_SIZE. The page filters and sorts.
+// page of ORDER_QUEUE_PAGE_SIZE. The page filters and sorts. Queue lots and
+// the snapshots a day records hold only for a whole level in queue order.
+// Decision: nothing is worked out past an Order queue row that doesn't read
+// (packages/relay/docs/adr/0034-nothing-is-worked-out-past-an-order-queue-row-that-doesn-t-read.md)
 const wholeLevel = (message: OrderQueueRequest) =>
   Effect.sync(() => {
     const query = new URLSearchParams({
