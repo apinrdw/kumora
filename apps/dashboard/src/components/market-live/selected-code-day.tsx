@@ -254,8 +254,6 @@ export function useSelectedCodeDay({
     onSelect: select,
   })
   const watchlist = useWatchlist()
-  const { store: watchlistSweepsStore, tab: watchlistSweeps } =
-    useWatchlistSweeps({ day, today, codes: watchlist.codes, onSelect: select })
   const watched = useMemo(
     () =>
       alsoWatch.length === 0
@@ -264,6 +262,14 @@ export function useSelectedCodeDay({
     [watchlist.codes, alsoWatch]
   )
   const cursor = useReplayCursor(day)
+  const { store: watchlistSweepsStore, tab: watchlistSweeps } =
+    useWatchlistSweeps({
+      day,
+      today,
+      cursor,
+      codes: watchlist.codes,
+      onSelect: select,
+    })
   const gaps = useRecordedDay({
     day,
     cursor,

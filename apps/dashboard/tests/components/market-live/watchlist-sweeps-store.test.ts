@@ -265,4 +265,33 @@ describe("Watchlist sweeps", () => {
         ])
       })
   )
+
+  it.effect(
+    "a recorded day lists the rows up to its cursor, the newest 500, with no level",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* makeWatchlistSweepsStore
+        // A recorded day hears no snapshot: the loads are the day.
+        store.watch([UNTR])
+        const day = Array.from({ length: 600 }, (_, index) =>
+          sweep(
+            index + 1,
+            `09:${String(Math.floor(index / 60)).padStart(2, "0")}:${String(index % 60).padStart(2, "0")}`,
+            1
+          )
+        )
+        answerAll(store, { UNTR: day })
+        const at = DateTime.toEpochMillis(
+          DateTime.makeUnsafe("2026-11-09T09:09:29+07:00")
+        )
+        const rows = store.rows(at)
+        expect(rows).toHaveLength(500)
+        // 09:09:29 is sweep 570's second.
+        expect(rows[0]).toStrictEqual({ code: UNTR, sweep: day[569] })
+        expect(rows.at(-1)).toStrictEqual({ code: UNTR, sweep: day[70] })
+        expect(store.rows(at)).toBe(rows)
+        expect(store.rows()).toHaveLength(500)
+        expect(store.rows()[0]?.sweep).toBe(day[599])
+      })
+  )
 })

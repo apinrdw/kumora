@@ -35,9 +35,10 @@ export interface WatchlistSweepsStore {
   // The day loads still to make, one per code at most.
   readonly awaiting: () => ReadonlyArray<DayLoad>
   readonly answer: (load: DayLoad, answer: RecordedSweeps) => void
-  // Every watched code's sweeps, newest first, the newest ROWS of them: the
-  // same list until they change.
-  readonly rows: () => ReadonlyArray<WatchlistSweep>
+  // Every watched code's sweeps up to `at` (epoch ms: a recorded day's
+  // cursor; live, the end of time), newest first, the newest ROWS of them:
+  // the same list until they or `at` change.
+  readonly rows: (at?: number) => ReadonlyArray<WatchlistSweep>
   // `firstOnSocket`: the snapshot is the first on its socket, after an open
   // or a reconnect (tape-snapshots.ts), not one answering a later Select.
   readonly apply: (message: ViewerDown, firstOnSocket: boolean) => void
@@ -75,6 +76,23 @@ const byMinute = (sweeps: ReadonlyArray<Sweep>) => {
   return minutes
 }
 
+// Every watched code's sweeps, newest first.
+const allRows = (codes: ReadonlyMap<StockCode, Held>) => {
+  const rows: Array<WatchlistSweep> = []
+  for (const [code, held] of codes)
+    for (const sweeps of new Map([...held.answered, ...held.carried]).values())
+      for (const sweep of sweeps) if (isSided(sweep)) rows.push({ code, sweep })
+  return rows.sort(newestFirst)
+}
+
+// The newest ROWS of `all` (newest first) up to `at`.
+const rowsUpTo = (all: ReadonlyArray<WatchlistSweep>, at: number) => {
+  const from = all.findIndex(
+    (row) => DateTime.toEpochMillis(row.sweep.time) <= at
+  )
+  return from === -1 ? [] : all.slice(from, from + ROWS)
+}
+
 // Watchlist sweeps (spec apinrdw/kumora#996), outside React like the
 // standout store. Each watched code joins its day load and the deltas as
 // the sweep store joins the selected code's (sweep-store.ts): a delta
@@ -90,11 +108,16 @@ const byMinute = (sweeps: ReadonlyArray<Sweep>) => {
 export const makeWatchlistSweepsStore = Effect.sync(
   (): WatchlistSweepsStore => {
     const codes = new Map<StockCode, Held>()
-    let rows: ReadonlyArray<WatchlistSweep> | undefined
+    // Every row, newest first, and the last cut of them.
+    let all: ReadonlyArray<WatchlistSweep> | undefined
+    let cut:
+      | { readonly at: number; readonly rows: ReadonlyArray<WatchlistSweep> }
+      | undefined
     let asks = 0
     const listeners = new Set<() => void>()
     const changed = () => {
-      rows = undefined
+      all = undefined
+      cut = undefined
       for (const listener of listeners) listener()
     }
     const ask = (held: Held) => {
@@ -141,15 +164,12 @@ export const makeWatchlistSweepsStore = Effect.sync(
         held.answered = byMinute(answer.sweeps)
         changed()
       },
-      rows: () => {
-        if (rows !== undefined) return rows
-        const all: Array<WatchlistSweep> = []
-        for (const [code, held] of codes)
-          for (const [, sweeps] of new Map([...held.answered, ...held.carried]))
-            for (const sweep of sweeps)
-              if (isSided(sweep)) all.push({ code, sweep })
-        rows = all.sort(newestFirst).slice(0, ROWS)
-        return rows
+      rows: (at = Number.POSITIVE_INFINITY) => {
+        if (cut?.at !== at) {
+          all ??= allRows(codes)
+          cut = { at, rows: rowsUpTo(all, at) }
+        }
+        return cut.rows
       },
       apply: (message, firstOnSocket) => {
         if (message._tag === "Snapshot") {

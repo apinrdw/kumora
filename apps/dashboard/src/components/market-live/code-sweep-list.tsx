@@ -4,7 +4,7 @@ import { cn } from "@workspace/ui/lib/utils"
 import { DateTime, Effect } from "effect"
 import { memo, type ReactNode } from "react"
 
-import { compact, lots, tapeTime } from "@/lib/format"
+import { compact, lots, plain, tapeTime } from "@/lib/format"
 import { isBigSweep } from "@/lib/sweeps"
 
 import { LotsAtPrice } from "./lots-at-price"
@@ -24,9 +24,22 @@ const SIDE = {
 
 const COLUMNS = "grid-cols-[58px_40px_34px_minmax(0,1fr)_64px_10px]"
 
-// How many of `rows` are Big trades, for a header's count.
-export const bigRows = (rows: ReadonlyArray<CodeSweep>) =>
-  rows.filter((row) => Effect.runSync(isBigSweep(row.sweep))).length
+// How many of `rows` are Big trades, and how many there are, for a
+// header's counts.
+export function RowCounts({ rows }: { rows: ReadonlyArray<CodeSweep> }) {
+  const big = rows.filter((row) => Effect.runSync(isBigSweep(row.sweep)))
+  return (
+    <>
+      <span aria-label="Big sweeps shown">
+        Big {Effect.runSync(plain(big.length))}
+      </span>{" "}
+      ·{" "}
+      <span aria-label="Rows shown">
+        showing {Effect.runSync(plain(rows.length))}
+      </span>
+    </>
+  )
+}
 
 const CodeSweepRow = memo(function CodeSweepRow({
   row,

@@ -1,29 +1,49 @@
 import { fetchRecordedSweeps, type StockCode } from "@workspace/client"
 import type { WibDate } from "@workspace/relay"
 import { Effect, Option } from "effect"
-import { useEffect, useState, useSyncExternalStore } from "react"
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react"
 
-import { plain } from "@/lib/format"
-
-import { bigRows, CodeSweepList } from "./code-sweep-list"
+import { CodeSweepList, RowCounts } from "./code-sweep-list"
 import { runLoad } from "./recorded-day"
+import type { ReplayCursor } from "./replay-cursor"
 import {
   makeWatchlistSweepsStore,
   type WatchlistSweepsStore,
 } from "./watchlist-sweeps-store"
 
+const noCursor = () => () => undefined
+
+// The second a recorded day's cursor is in, as its end, so a sweep shows
+// for the whole second it happened in and the list redraws once a second
+// while it plays; live, the end of time.
+function useCursorSecond(cursor: ReplayCursor | undefined) {
+  const second = useCallback(
+    () =>
+      cursor === undefined
+        ? Number.POSITIVE_INFINITY
+        : Math.floor(cursor.state().at / 1000) * 1000 + 999,
+    [cursor]
+  )
+  return useSyncExternalStore(cursor?.subscribe ?? noCursor, second, second)
+}
+
 /**
  * The Watchlist sweeps tab (spec apinrdw/kumora#996): every sweep of the
- * watchlist's stock codes, newest first. Clicking a row selects its code.
+ * watchlist's stock codes, newest first, up to a recorded day's `cursor`.
+ * Clicking a row selects its code.
  */
 function WatchlistSweeps({
   store,
+  cursor,
   onSelect,
 }: {
   store: WatchlistSweepsStore
+  cursor: ReplayCursor | undefined
   onSelect: (code: StockCode) => void
 }) {
-  const rows = useSyncExternalStore(store.subscribe, store.rows, store.rows)
+  const at = useCursorSecond(cursor)
+  const rowsAt = useCallback(() => store.rows(at), [store, at])
+  const rows = useSyncExternalStore(store.subscribe, rowsAt, rowsAt)
   const watching = useSyncExternalStore(
     store.subscribe,
     store.watching,
@@ -38,20 +58,15 @@ function WatchlistSweeps({
       empty={
         watching === 0
           ? "The watchlist has no stock codes. Add one to list its sweeps."
-          : "No sweeps of the watchlist's codes yet today."
+          : cursor === undefined
+            ? "No sweeps of the watchlist's codes yet today."
+            : "No sweeps of the watchlist's codes by this time."
       }
       header={
         <>
           <h2 className="text-[13px] font-semibold">Watchlist sweeps</h2>
           <p className="mt-0.5 text-[11px] text-muted-foreground tabular-nums">
-            Every sweep of the watchlist's codes ·{" "}
-            <span aria-label="Big sweeps shown">
-              Big {Effect.runSync(plain(bigRows(rows)))}
-            </span>{" "}
-            ·{" "}
-            <span aria-label="Rows shown">
-              showing {Effect.runSync(plain(rows.length))}
-            </span>
+            Every sweep of the watchlist's codes · <RowCounts rows={rows} />
           </p>
         </>
       }
@@ -60,25 +75,37 @@ function WatchlistSweeps({
 }
 
 /**
- * The live page's Watchlist sweeps: one store over the watchlist's `codes`,
- * which the page's `apply` feeds each viewer message, each code's day so far
- * loaded from the per-code recorded Sweeps resource whenever the store
- * awaits it, and the tab over it. None on a recorded day (`day`) yet.
+ * The page's Watchlist sweeps: one store per day over the watchlist's
+ * `codes`, which live the page's `apply` feeds each viewer message, each
+ * code's day so far loaded from the per-code recorded Sweeps resource
+ * whenever the store awaits it, and the tab over it: live, or a recorded
+ * `day`'s at its `cursor`, which hears no message, so each code loads once.
  */
 export function useWatchlistSweeps({
   day,
   today,
+  cursor,
   codes,
   onSelect,
 }: {
   day: WibDate | undefined
   today: WibDate
+  cursor: ReplayCursor | undefined
   codes: ReadonlyArray<StockCode>
   onSelect: (code: StockCode) => void
 }) {
-  const [store] = useState(() => Effect.runSync(makeWatchlistSweepsStore))
-  useEffect(() => store.watch(codes), [store, codes])
   const date = day ?? today
+  // Another day's rows are none of this one's: a new day starts a new store.
+  const [kept, hold] = useState(() => ({
+    date,
+    store: Effect.runSync(makeWatchlistSweepsStore),
+  }))
+  let { store } = kept
+  if (kept.date !== date) {
+    store = Effect.runSync(makeWatchlistSweepsStore)
+    hold({ date, store })
+  }
+  useEffect(() => store.watch(codes), [store, codes])
   useEffect(() => {
     // Each code's newest load; a newer ask cancels the one before it.
     const loading = new Map<StockCode, { ask: number; stop: () => void }>()
@@ -102,9 +129,8 @@ export function useWatchlistSweeps({
       for (const { stop } of loading.values()) stop()
     }
   }, [store, date])
-  const tab =
-    day === undefined ? (
-      <WatchlistSweeps store={store} onSelect={onSelect} />
-    ) : undefined
+  const tab = (
+    <WatchlistSweeps store={store} cursor={cursor} onSelect={onSelect} />
+  )
   return { store, tab }
 }
