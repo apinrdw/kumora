@@ -58,6 +58,7 @@ import { useRememberedTopN } from "./use-chart-settings"
 import { useStockCodeList } from "./use-stock-code-list"
 import { useWatchlist } from "./use-watchlist"
 import { makeWatchedBooksStore } from "./watched-books-store"
+import { useWatchlistSweeps } from "./watchlist-sweeps"
 
 // The selected code in depth for one day shown, as Market Live Waves and
 // Market Ocean both show it: its stores, the page's one viewer socket's
@@ -253,6 +254,8 @@ export function useSelectedCodeDay({
     onSelect: select,
   })
   const watchlist = useWatchlist()
+  const { store: watchlistSweepsStore, tab: watchlistSweeps } =
+    useWatchlistSweeps({ day, today, codes: watchlist.codes, onSelect: select })
   const watched = useMemo(
     () =>
       alsoWatch.length === 0
@@ -287,6 +290,7 @@ export function useSelectedCodeDay({
       watchedBooks.apply(message)
       bookEvents.apply(message)
       standouts.apply(message)
+      watchlistSweepsStore.apply(message)
       clientRuntime.runFork(player.hear(message))
     },
     [
@@ -300,6 +304,7 @@ export function useSelectedCodeDay({
       watchedBooks,
       bookEvents,
       standouts,
+      watchlistSweepsStore,
       player,
     ]
   )
@@ -322,6 +327,7 @@ export function useSelectedCodeDay({
     flow,
     pair,
     allCodes,
+    watchlistSweeps,
     watchlist,
     watched,
     cursor,

@@ -20,7 +20,13 @@ export type MarketTab = typeof MarketTab.Type
 const OldMarket = Schema.Literals(["map", "sonar"])
 
 // The Code bar's tabs.
-const CodeTab = Schema.Literals(["sweeps", "readout", "allCodes", "tape"])
+const CodeTab = Schema.Literals([
+  "sweeps",
+  "readout",
+  "allCodes",
+  "watchlistSweeps",
+  "tape",
+])
 export type CodeTab = typeof CodeTab.Type
 
 // The phone's Watchlist · Book bar's tabs.

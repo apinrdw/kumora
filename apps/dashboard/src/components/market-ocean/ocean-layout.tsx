@@ -44,9 +44,9 @@ const MARKET: Record<Width, ReadonlyArray<MarketTab>> = {
   wide: ["map", "sonar"],
 }
 const CODE: Record<Width, ReadonlyArray<CodeTab>> = {
-  narrow: ["sweeps", "allCodes", "tape"],
-  mid: ["sweeps", "allCodes", "tape"],
-  wide: ["sweeps", "readout", "allCodes", "tape"],
+  narrow: ["sweeps", "allCodes", "watchlistSweeps", "tape"],
+  mid: ["sweeps", "allCodes", "watchlistSweeps", "tape"],
+  wide: ["sweeps", "readout", "allCodes", "watchlistSweeps", "tape"],
 }
 const COLUMN: ReadonlyArray<ColumnTab> = ["watchlist", "book"]
 
@@ -58,6 +58,7 @@ const NAMES: Record<Tab, string> = {
   sweeps: "Sweeps",
   readout: "Readout",
   allCodes: "All codes",
+  watchlistSweeps: "Watchlist sweeps",
   tape: "Running trades",
   watchlist: "Watchlist",
   book: "Book",
@@ -199,8 +200,8 @@ type Content = Cell | "tape" | "map" | "events"
  * Market Ocean's layout (spec apinrdw/kumora#908, "Layout", and
  * apinrdw/kumora#983): one CSS grid placed by width, with two tab groups
  * that hold the same panes at every width, Market (the map, the Sonar and
- * its events) and Code (the selected code's sweep log, All codes and
- * Running trades, and its readout from 2560 px), and a Watchlist · Book
+ * its events) and Code (the selected code's sweep log, All codes,
+ * Watchlist sweeps and Running trades, and its readout from 2560 px), and a Watchlist · Book
  * bar below 1280 px. From 2560 px, four columns under the strip: the
  * watchlist books, the charts, the book over the Code group, the Market
  * group; from 1280 px the book's column stacks the book, the Code group and
@@ -222,6 +223,8 @@ export function OceanLayout({
   panes: Record<Content, ReactNode> & {
     sweeps: ReactNode | undefined
     allCodes: ReactNode | undefined
+    // None on a recorded day, for now.
+    watchlistSweeps: ReactNode | undefined
     sonar: (feed: HomeSlot) => ReactNode
     // The Sonar's feed as the page shows it before it hydrates, in each
     // place the feed may be: the Sonar's own, portalled, takes over.
@@ -242,7 +245,10 @@ export function OceanLayout({
     market: MARKET[width],
     pane: CODE[width].filter(
       (pane) =>
-        (pane !== "sweeps" && pane !== "allCodes") || panes[pane] !== undefined
+        (pane !== "sweeps" &&
+          pane !== "allCodes" &&
+          pane !== "watchlistSweeps") ||
+        panes[pane] !== undefined
     ),
   }
   const shown = Effect.runSync(shownTabs(width, tabs, event, offered.pane))
@@ -416,6 +422,12 @@ export function OceanLayout({
         )}
         {panes.allCodes !== undefined &&
           panel("allCodes", panes.allCodes, cn("[grid-area:code]", SIZED))}
+        {panes.watchlistSweeps !== undefined &&
+          panel(
+            "watchlistSweeps",
+            panes.watchlistSweeps,
+            cn("[grid-area:code]", SIZED)
+          )}
         {/* The tape fills its pane, in place of Live Waves' set height: from
             1280 to 2559 px its row may be as short as 12rem. */}
         {panel(
