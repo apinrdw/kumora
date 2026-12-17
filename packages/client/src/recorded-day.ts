@@ -19,6 +19,7 @@ import {
   decodeRecordedSweepBrokers,
   decodeRecordedSweeps,
   decodeRecordedTape,
+  decodeOrderQueueAnswer,
   recordedDayPath,
   type RecordedBrokerCodes,
   type RecordedSweepBrokers,
@@ -117,6 +118,18 @@ export const fetchBubbles = Effect.fnUntraced(function* (
   const body = yield* getResource(date, { _tag: "Bubbles" }, fresh)
   if (Option.isNone(body)) return Option.none()
   return Option.some(yield* decodeRecordedBubbles(body.value))
+})
+
+// One code's Order queue at one price, a page from `cursor` when given:
+// fetched from Stockbit now on the live day; none when the day has none
+// (404). A failed or timed-out fetch fails. Never kept by the browser.
+export const fetchOrderQueue = Effect.fnUntraced(function* (
+  date: WibDate,
+  resource: Omit<Extract<RecordedResource, { _tag: "OrderQueue" }>, "_tag">
+) {
+  const body = yield* getResource(date, { _tag: "OrderQueue", ...resource })
+  if (Option.isNone(body)) return Option.none()
+  return Option.some(yield* decodeOrderQueueAnswer(body.value))
 })
 
 // The 200 newest running trades at or before `at`, ascending.

@@ -1,8 +1,13 @@
 import { useRouter } from "@tanstack/react-router"
 import { Effect } from "effect"
-import { clientRuntime, type StockCode } from "@workspace/client"
+import {
+  clientRuntime,
+  fetchOrderQueue,
+  type StockCode,
+} from "@workspace/client"
 import {
   INDEX_CODES,
+  type BookEvent,
   type RelayGap,
   type ViewerDown,
   type WibDate,
@@ -16,6 +21,11 @@ import {
 } from "react"
 
 import { useBookAlerts } from "@/components/book-alerts/use-book-alerts"
+import {
+  OrderQueuePanel,
+  type OrderQueueLevel,
+  type OrderQueueLoad,
+} from "@/components/order-queue/order-queue-panel"
 import type { ClosedMarket } from "@/server/market-live/closed-market"
 
 import { useAllCodes } from "./all-codes"
@@ -438,7 +448,50 @@ export function SelectedCodeBook({ view }: { view: SelectedCodeDay }) {
       events={stores.bookEvents}
       cursor={cursor}
       gaps={view.gaps}
+      today={view.today}
     />
+  )
+}
+
+// The live book, and below it the Order queue of the level last clicked in
+// its ladder, until closed. Keyed by code, so a new code starts closed.
+function LiveBook({
+  store,
+  dayStates,
+  bookFigures,
+  marks,
+  today,
+}: {
+  store: OrderBookStore
+  dayStates: DayStateStore
+  bookFigures: BookFiguresStore
+  marks: ReadonlyArray<BookEvent> | undefined
+  today: WibDate
+}) {
+  const [picked, setPicked] = useState<OrderQueueLevel>()
+  const load = useCallback<OrderQueueLoad>(
+    (code, price) => fetchOrderQueue(today, { code, price }),
+    [today]
+  )
+  return (
+    <div className="flex min-w-0 flex-col gap-3">
+      <OrderBookPanel
+        store={store}
+        dayStates={dayStates}
+        bookFigures={bookFigures}
+        marks={marks}
+        onLevel={setPicked}
+        picked={picked}
+      />
+      {picked !== undefined && (
+        <OrderQueuePanel
+          code={store.code}
+          level={picked}
+          load={load}
+          onClose={() => setPicked(undefined)}
+        />
+      )}
+    </div>
   )
 }
 
@@ -450,6 +503,7 @@ function BookPanel({
   events,
   cursor,
   gaps,
+  today,
 }: {
   store: OrderBookStore
   dayStates: DayStateStore
@@ -458,14 +512,17 @@ function BookPanel({
   events: BookEventStore
   cursor: ReplayCursor | undefined
   gaps: ReadonlyArray<RelayGap>
+  today: WibDate
 }) {
   const marks = useRecentBookEvents(events, cursor)
   return cursor === undefined ? (
-    <OrderBookPanel
+    <LiveBook
+      key={store.code}
       store={store}
       dayStates={dayStates}
       bookFigures={bookFigures}
       marks={marks}
+      today={today}
     />
   ) : (
     <RecordedOrderBook

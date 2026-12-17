@@ -455,3 +455,76 @@ test("an index's Order book shows VWAP and Net flow as dashes", async () => {
   expect(netFlow(host).text).toBe("—")
   expect(netFlow(host).meter?.text).toBe("none")
 })
+
+// The ladder with its levels opening an Order queue, `picked` highlighted.
+const renderOpening = (picked?: { side: "bid" | "offer"; price: number }) => {
+  const opened: Array<{ side: "bid" | "offer"; price: number }> = []
+  const stores = makeStores()
+  const store = Effect.runSync(makeOrderBookStore(BBCA))
+  store.replace(book(9_000))
+  const host = document.body.appendChild(document.createElement("div"))
+  root = createRoot(host)
+  act(() =>
+    root!.render(
+      <OrderBookPanel
+        store={store}
+        dayStates={stores.dayStates}
+        bookFigures={stores.bookFigures}
+        onLevel={(level) => opened.push(level)}
+        picked={picked}
+      />
+    )
+  )
+  return { host, opened }
+}
+
+const ladderButton = (host: HTMLElement, name: string) =>
+  [...host.querySelectorAll<HTMLButtonElement>("tbody button")].find(
+    (each) => each.getAttribute("aria-label") === name
+  )
+
+test("a level's price and lot are buttons named for the Order queue they open", () => {
+  const { host, opened } = renderOpening()
+  expect(
+    [...host.querySelectorAll("tbody button")].map((each) =>
+      each.getAttribute("aria-label")
+    )
+  ).toEqual([
+    "Order queue, lots at bid 9,000",
+    "Order queue at bid 9,000",
+    "Order queue at offer 9,025",
+    "Order queue, lots at offer 9,025",
+    "Order queue, lots at bid 8,975",
+    "Order queue at bid 8,975",
+    "Order queue at offer 9,050",
+    "Order queue, lots at offer 9,050",
+  ])
+  act(() => ladderButton(host, "Order queue at bid 8,975")!.click())
+  act(() => ladderButton(host, "Order queue, lots at offer 9,050")!.click())
+  expect(opened).toEqual([
+    { side: "bid", price: 8_975 },
+    { side: "offer", price: 9_050 },
+  ])
+  // The price keeps its tone, the lot its figure.
+  expect(priceTones(host)[0]).toEqual(["9,000", "text-warning"])
+  expect(
+    ladderButton(host, "Order queue, lots at bid 9,000")?.textContent
+  ).toBe("10")
+})
+
+test("the level whose Order queue is open is highlighted", () => {
+  const { host } = renderOpening({ side: "offer", price: 9_050 })
+  const pressed = [...host.querySelectorAll('tbody [aria-pressed="true"]')]
+  expect(pressed.map((each) => each.getAttribute("aria-label"))).toEqual([
+    "Order queue at offer 9,050",
+    "Order queue, lots at offer 9,050",
+  ])
+  expect(
+    ladderButton(host, "Order queue at bid 8,975")?.getAttribute("aria-pressed")
+  ).toBe("false")
+})
+
+test("without a way to open one, the ladder has no buttons", () => {
+  const host = render(book(9_000))
+  expect(host.querySelectorAll("tbody button")).toHaveLength(0)
+})
