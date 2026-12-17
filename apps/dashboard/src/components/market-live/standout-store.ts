@@ -1,7 +1,7 @@
 import {
   keptStandouts,
   shownStandouts,
-  standoutKey,
+  sweepKey,
   wibDateAt,
   type SidedSweep,
   type StandoutLevel,
@@ -31,7 +31,7 @@ export interface StandoutStore {
 //
 // The day's standout sweeps of every code from the live page's viewer
 // socket, outside React. A snapshot's and each delta's join the list, each
-// sweep once by `standoutKey`, the row already held kept: a reconnect drops
+// sweep once by `sweepKey`, the row already held kept: a reconnect drops
 // none, even to an object restarted with an empty backlog. A snapshot of
 // another WIB day starts the list again. The list holds what every level
 // shows, so the page asks for one level's rows, never the list.
@@ -42,7 +42,7 @@ export const makeStandoutStore = Effect.sync((): StandoutStore => {
   let day: WibDate | undefined
   // `shown`'s answer per level for the current `rows`.
   let shown = new Map<StandoutLevel, ReadonlyArray<StandoutSweep>>()
-  // Each row's level by `standoutKey`, for the current `rows`.
+  // Each row's level by `sweepKey`, for the current `rows`.
   let levels: Map<string, StandoutLevel> | undefined
   const listeners = new Set<() => void>()
   const changed = () => {
@@ -76,9 +76,9 @@ export const makeStandoutStore = Effect.sync((): StandoutStore => {
     },
     level: (code, sweep) => {
       levels ??= new Map(
-        rows.map((row) => [Effect.runSync(standoutKey(row)), row.level])
+        rows.map((row) => [Effect.runSync(sweepKey(row)), row.level])
       )
-      return levels.get(Effect.runSync(standoutKey({ code, sweep })))
+      return levels.get(Effect.runSync(sweepKey({ code, sweep })))
     },
     apply: (message) => {
       if (message._tag === "Snapshot") startDay(message.at)

@@ -1,6 +1,6 @@
 import {
   INDEX_CODES,
-  standoutKey,
+  sweepKey,
   TradeNumberOrder,
   wibDateAt,
   type AlertSide,
@@ -125,7 +125,7 @@ export const makeWatchlistSweepsStore = (
 ) =>
   Effect.sync((): WatchlistSweepsStore => {
     const codes = new Map<StockCode, Held>()
-    // Each alerted trade's side, by `standoutKey` of a sweep it would be the
+    // Each alerted trade's side, by `sweepKey` of a sweep it would be the
     // first trade of.
     const alerts = new Map<string, AlertSide>()
     let day: WibDate | undefined
@@ -226,7 +226,7 @@ export const makeWatchlistSweepsStore = (
       held.carried.get(minute) ?? held.answered.get(minute)
     const row = ({ code, sweep }: Entry) => {
       const level = standouts.level(code, sweep)
-      const alert = alerts.get(Effect.runSync(standoutKey({ code, sweep })))
+      const alert = alerts.get(Effect.runSync(sweepKey({ code, sweep })))
       const kept = made.get(sweep)
       if (kept !== undefined && kept.level === level && kept.alert === alert)
         return kept
@@ -258,7 +258,7 @@ export const makeWatchlistSweepsStore = (
         for (const trade of alert.tradeNumbers)
           alerts.set(
             Effect.runSync(
-              standoutKey({ code: alert.code, sweep: { firstTrade: trade } })
+              sweepKey({ code: alert.code, sweep: { firstTrade: trade } })
             ),
             alert.side
           )
