@@ -14,6 +14,16 @@ import { Board, OrderQueueCursor, OrderQueuePrice } from "./envelope.ts"
 // (apps/dashboard/docs/adr/0178-a-day-records-only-the-order-queues-viewers-fetch.md)
 export const ORDER_QUEUE_PAGE_SIZE = 100
 
+// How long a viewer's fetch waits for its page: the day answers the GET as
+// timed out after it, and the relay gives up a request still waiting in the
+// Stockbit pacer by then, so a call nobody waits for never reaches
+// Stockbit. Stockbit's own dialog gives a call 1 s; Kumora's also waits for
+// the relay's round trip and the pacer, behind any call already spaced
+// there.
+// Decision: on-demand fetches ride the ingest socket with a request id
+// (packages/relay/docs/adr/0032-on-demand-fetches-ride-the-ingest-socket-with-a-request-id.md)
+export const ORDER_QUEUE_WAIT = "8 seconds"
+
 // An order's status, as Stockbit's Order Queue names them: open, partially
 // matched, matched, withdrawn or amended.
 const QueueOrderStatus = Schema.Literals([

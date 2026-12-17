@@ -2,7 +2,7 @@
 
 A viewer's Order queue (spec apinrdw/kumora#988) is one page of Stockbit's `GET /order-trade/order-queue`, which only the relay can call: it needs the Stockbit tab's sign-in. The viewer asks the trading day over plain HTTP, on the recorded-day path (`/market-live/days/{date}/order-queue/{code}?price=`), and the day needs the relay to fetch for it while the viewer waits.
 
-So the day sends an `OrderQueueRequest` down one ready ingest socket, the newest (an older one may be a relay gone quiet without closing), carrying a request id it makes (a UUID), the code, the price and an optional cursor. It holds the viewer's GET open until an `OrderQueuePage` with the same id comes up, or until 8 seconds pass (504). The page carries Stockbit's HTTP status and raw body; the day decodes it, as it decodes backfill pages, and answers `private, no-store`. A page whose id no request waits for is ignored. A refusal, a body that isn't a page, or no answer from the tab (status 0, sent at once so the viewer doesn't wait out the timeout) answers 502. With no ready ingest socket, or Stockbit's feed unavailable, the day answers at once that Stockbit isn't connected, with since when its feed has been down, from the down stretches the day stores (`feed-health.ts`). The relay fetches through the Stockbit pacer at its own priority, `order-queue`, ahead of backfill and walks, and never renews the sign-in for it.
+So the day sends an `OrderQueueRequest` down one ready ingest socket, the newest (an older one may be a relay gone quiet without closing), carrying a request id it makes (a UUID), the code, the price and an optional cursor. It holds the viewer's GET open until an `OrderQueuePage` with the same id comes up, or until 8 seconds pass (504; `ORDER_QUEUE_WAIT` in `packages/relay`). The page carries Stockbit's HTTP status and raw body; the day decodes it, as it decodes backfill pages, and answers `private, no-store`. A page whose id no request waits for is ignored. A refusal, a body that isn't a page, or no answer from the tab (status 0, sent at once so the viewer doesn't wait out the timeout) answers 502. With no ready ingest socket, or Stockbit's feed unavailable, the day answers at once that Stockbit isn't connected, with since when its feed has been down, from the down stretches the day stores (`feed-health.ts`). The relay fetches through the Stockbit pacer at its own priority, `order-queue`, ahead of backfill and walks, and never renews the sign-in for it. The relay gives a request the same 8 seconds from when it comes, its wait in the pacer included: one still queued then (a throttle stops the site for minutes) leaves the pacer without calling Stockbit, since nobody waits for its page, and stale clicks would otherwise run ahead of fresh ones and backfill.
 
 The day asks in its turn (ADR 0110 in `apps/dashboard`) and waits for the page outside it, since the page comes up through the turn.
 
@@ -23,5 +23,6 @@ Sites:
 - `apps/extension/src/worker/order-queue.ts`
 - `apps/extension/src/worker/pacer.ts`
 - `packages/relay/src/envelope.ts`
+- `packages/relay/src/order-queue.ts`
 
 Source: apinrdw/kumora#989

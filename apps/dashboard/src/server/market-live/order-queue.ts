@@ -5,6 +5,7 @@
 import {
   BrokerCode,
   ORDER_QUEUE_PAGE_SIZE,
+  ORDER_QUEUE_WAIT,
   OrderQueueCursor,
   OrderQueueRequestId,
   WIB_UTC_OFFSET_HOURS,
@@ -23,10 +24,6 @@ import type { Sql } from "./day-store.ts"
 import { makeOrderQueueSnapshots } from "./order-queue-snapshots.ts"
 import { recordedCache } from "./routes.ts"
 import type { Peer } from "./trading-day.ts"
-
-// Stockbit's own dialog gives a call 1 s; Kumora's also waits for the relay's
-// round trip and the Stockbit pacer, behind any call already spaced there.
-const PAGE_WAIT = "8 seconds"
 
 // A live answer changes with every fetch and belongs to the viewer who asked
 // (spec apinrdw/kumora#988): never kept. A replay time's answer is cached as
@@ -240,7 +237,10 @@ export const makeOrderQueue = Effect.fnUntraced(function* (options: {
     paged: Deferred.Deferred<Option.Option<FetchedOrderQueue>>
   ) =>
     Effect.gen(function* () {
-      const page = yield* Effect.timeoutOption(Deferred.await(paged), PAGE_WAIT)
+      const page = yield* Effect.timeoutOption(
+        Deferred.await(paged),
+        ORDER_QUEUE_WAIT
+      )
       if (Option.isNone(page)) return yield* failed(504)
       return Option.isNone(page.value)
         ? yield* failed(502)

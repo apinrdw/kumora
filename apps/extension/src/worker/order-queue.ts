@@ -5,6 +5,7 @@
 import {
   IngestProtocolVersion,
   ORDER_QUEUE_PAGE_SIZE,
+  ORDER_QUEUE_WAIT,
   type IngestUp,
   type OrderQueueRequest,
 } from "@workspace/relay"
@@ -69,11 +70,16 @@ export const makeOrderQueue = Effect.fnUntraced(function* (options: {
     })
   })
 
+  // A request the day stopped waiting for is dropped wherever it is: one
+  // still queued in the pacer (a throttle's five minutes) leaves it
+  // without calling Stockbit, so stale clicks never run ahead of fresh ones
+  // and backfill.
   const request = (message: OrderQueueRequest) =>
     Effect.asVoid(
       Effect.forkIn(
-        Effect.catchCause(answer(message), (cause) =>
-          Effect.logError("Order queue fetch failed", cause)
+        Effect.catchCause(
+          Effect.timeoutOption(answer(message), ORDER_QUEUE_WAIT),
+          (cause) => Effect.logError("Order queue fetch failed", cause)
         ),
         scope
       )
