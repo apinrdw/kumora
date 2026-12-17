@@ -112,7 +112,7 @@ test("the halves rank the scanner's codes, and a row's click selects its code fo
   relay.close()
 })
 
-test("an event's click selects its code and the book readout's list lands on it", async ({
+test("an event's click selects its code and the book readout's list, under the book, lands on it, the Code tab kept", async ({
   page,
 }) => {
   const code = freshCode("OE")
@@ -125,7 +125,7 @@ test("an event's click selects its code and the book readout's list lands on it"
     eaten(code, (first ??= sentAt), 5_000),
   ])
   // From 2560 px the Sonar holds the events under its halves.
-  await page.goto(`${DASHBOARD}${PAGE}?code=BBCA&market=sonar`)
+  await page.goto(`${DASHBOARD}${PAGE}?code=BBCA&market=sonar&pane=allCodes`)
   await search(page, "OE")
   const item = sonar(page)
     .getByRole("region", { name: "Events" })
@@ -134,13 +134,13 @@ test("an event's click selects its code and the book readout's list lands on it"
   await item.click()
   await expect(page).toHaveURL(new RegExp(`[?&]code=${code}&.*event=`))
   await chartShows(page, code)
-  // From 2560 px the readout is behind the Code bar's Readout tab, which
-  // the event shows.
-  await expect(
-    page
-      .getByRole("tablist", { name: "Code", exact: true })
-      .getByRole("tab", { name: "Readout" })
-  ).toHaveAttribute("aria-selected", "true")
+  // The readout sits under the book: the Code bar keeps its tab.
+  const codeBar = page.getByRole("tablist", { name: "Code", exact: true })
+  await expect(codeBar.getByRole("tab", { name: "All codes" })).toHaveAttribute(
+    "aria-selected",
+    "true"
+  )
+  await expect(page).toHaveURL(/[?&]pane=allCodes(&|$)/)
   const picked = page
     .getByRole("region", { name: "Book readout" })
     .getByRole("region", { name: "Events" })
@@ -148,18 +148,19 @@ test("an event's click selects its code and the book readout's list lands on it"
   await expect(picked).toHaveAttribute("aria-pressed", "true")
   await expect(picked).toBeInViewport()
 
-  // Another Code tab leaves the event, as the Readout tab is its.
-  const codeBar = page.getByRole("tablist", { name: "Code", exact: true })
-  await codeBar.getByRole("tab", { name: "Running trades" }).click()
-  await expect(
-    codeBar.getByRole("tab", { name: "Running trades" })
-  ).toHaveAttribute("aria-selected", "true")
-  await expect(page).toHaveURL(/[?&]pane=tape(&|$)/)
-  await expect(page).not.toHaveURL(/[?&]event=/)
+  // Another Code tab keeps the event: the readout isn't behind it.
+  await codeBar.getByRole("tab", { name: "Sweeps" }).click()
+  await expect(codeBar.getByRole("tab", { name: "Sweeps" })).toHaveAttribute(
+    "aria-selected",
+    "true"
+  )
+  await expect(page).toHaveURL(/[?&]pane=sweeps(&|$)/)
+  await expect(page).toHaveURL(/[?&]event=/)
+  await expect(picked).toHaveAttribute("aria-pressed", "true")
   relay.close()
 })
 
-test("from 1280 px, an event's click in the Events tab lands the readout, fixed under the Code group, on it", async ({
+test("from 1280 px, an event's click in the Events tab lands the readout, fixed under the book, on it", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1920, height: 1080 })
