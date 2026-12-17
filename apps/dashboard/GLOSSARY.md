@@ -31,7 +31,7 @@ A watchlist code the user keeps at the front of Market Ocean's watchlist: pinned
 _Avoid_: Favourite, starred code
 
 **Big trade**:
-A running trade worth at least Rp1 B (one billion rupiah). A sweep worth that much is marked big too, with ◆ and a tint, in the sweep log and the All codes tab, and each header counts the big rows it shows.
+A running trade worth at least Rp1 B (one billion rupiah). A sweep worth that much is marked big too, with ◆ and a tint, in the sweep log, the All codes tab and Watchlist sweeps, and each header counts the big rows it shows.
 _Avoid_: Whale trade
 
 **Frequency**:
@@ -115,17 +115,21 @@ How many IDX ticks (fraksi harga) a sweep walked from its first price to its las
 _Avoid_: Price levels, spread
 
 **Sweep alert**:
-A standout sweep at 1%. Market Ocean plays its side's sound and marks its trades on the tape. Picking 5% or 10% in the All codes tab never makes a sweep alert.
+A standout sweep at 1%. Market Ocean plays its side's sound and, for a watchlist code, marks its row in Watchlist sweeps. Picking 5% or 10% in the All codes tab never makes a sweep alert.
 
 **Standout sweep**:
 A sweep that reached its stock code's top-1%, 5% or 10% cutoff for its side, among at least 100 earlier sweeps of that side today, decided live. Its level is the smallest of the three it reached. Market Ocean's All codes pane lists the day's standout sweeps of every code at or under the picked level, newest first.
 _Avoid_: Top sweep (top names the top-N filter), big sweep (big names a Big trade), market sweep (the cutoff is the code's own, never the market's)
 
+**Watchlist sweeps**:
+Market Ocean's pane of every sweep of the watchlist's stock codes, newest first, live and on recorded days: each row its time, code, side, lots at price and value, marked big when it is a Big trade, and live, its standout level when it has one. A code added to the watchlist brings its sweeps of the whole day. A Big only switch, remembered per browser, keeps the Big trades alone. Clicking a row selects its code.
+_Avoid_: All sweeps (All codes already names every code), watchlist tape
+
 **Top-1% cutoff**:
 The lots that a side's biggest 1% of sweeps so far reach. The top-5% and top-10% cutoffs are the same at 5% and 10%.
 
 **Speaker toggle**:
-The button in the live Running trades header that turns Sweep alert sounds on for this browser. Off until turned on, and remembered per browser.
+The button in Market Ocean's top strip that turns Sweep alert sounds on for this browser. Off until turned on, and remembered per browser.
 _Avoid_: Mute button, sound setting
 
 **Playing tab**:
@@ -306,7 +310,7 @@ A stock code's average regular-board volume up to each minute of the day across 
 _Avoid_: Average volume, ADV
 
 **Market Ocean**:
-The page that puts the map, the Sonar's scanner and the charts, tape and book on one screen, every part of it showing the one selected stock code that a click in any of them picks. It plays recorded days, but its map and scanner show only today. In Dec 2026 it replaced Market Live Waves (`/market-live`), Market Ocean Bubbles (`/market-bubbles`) and the Order Book Sonar (`/order-book-radar`), each its own page until then; their paths redirect to it. It owns the alerts, sweep alert sounds included, while it is open. Its panes sit in two tab groups that hold the same panes at every width: Market (the map, the Sonar and its events) and Code (the selected code's sweeps, All codes, Running trades, and its readout on the widest screens); below 1280 px a Watchlist · Book bar is added.
+The page that puts the map, the Sonar's scanner and the charts, tape and book on one screen, every part of it showing the one selected stock code that a click in any of them picks. It plays recorded days, but its map and scanner show only today. In Dec 2026 it replaced Market Live Waves (`/market-live`), Market Ocean Bubbles (`/market-bubbles`) and the Order Book Sonar (`/order-book-radar`), each its own page until then; their paths redirect to it. It owns the alerts, sweep alert sounds included, while it is open. Its panes sit in two tab groups that hold the same panes at every width: Market (the map, the Sonar and its events) and Code (the selected code's sweeps, All codes and Watchlist sweeps). The selected code's readout sits right under its order book at every width; below 1280 px a Watchlist · Book bar is added. Until Dec 2026 a Running trades tab showed the whole market's tape.
 _Avoid_: Merged page, combined page, Market Live Waves
 
 **Map**:
