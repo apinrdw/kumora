@@ -1,12 +1,7 @@
 import { describe, expect, it } from "@effect/vitest"
 import { Effect } from "effect"
 
-import {
-  barKeys,
-  barPane,
-  parseMarketOceanSearch,
-  urlOfBarPane,
-} from "@/lib/market-ocean-search"
+import { parseMarketOceanSearch } from "@/lib/market-ocean-search"
 
 describe("the Market Ocean search params", () => {
   it.effect(
@@ -154,42 +149,6 @@ describe("the Market Ocean search params", () => {
           top: undefined,
           sector: undefined,
         })
-      })
-  )
-
-  // Until the Market and Code bars land (apinrdw/kumora#985).
-  it.effect(
-    "folds the three keys into today's one pane, as the URL keeps it",
-    () =>
-      Effect.gen(function* () {
-        for (const pane of [
-          "map",
-          "sonar",
-          "sweeps",
-          "allCodes",
-          "tape",
-          "watchlist",
-          "book",
-          "readout",
-        ] as const) {
-          const read = yield* parseMarketOceanSearch({ pane })
-          expect(barPane(read)).toBe(pane)
-          // A pick from another pane's URL shows the picked pane alone.
-          const picked = {
-            ...(yield* parseMarketOceanSearch({ pane: "tape" })),
-            ...barKeys(pane),
-          }
-          expect(barPane(picked)).toBe(pane)
-          expect(urlOfBarPane(picked)).toMatchObject({
-            pane,
-            market: undefined,
-            column: undefined,
-          })
-        }
-        expect(
-          barPane(yield* parseMarketOceanSearch({ market: "events" }))
-        ).toBe("sonar")
-        expect(barPane(yield* parseMarketOceanSearch({}))).toBeUndefined()
       })
   )
 })

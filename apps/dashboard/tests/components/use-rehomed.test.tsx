@@ -1,39 +1,15 @@
 // @vitest-environment happy-dom
-import { act, useEffect, useState } from "react"
+import { act, useEffect, useState, type ReactNode } from "react"
 import { createRoot } from "react-dom/client"
 import { renderToString } from "react-dom/server"
-import { afterEach, expect, test, vi } from "vitest"
+import { afterEach, expect, test } from "vitest"
 
-import { useRehomed } from "@/components/use-rehomed"
+import { useHome, useRehomed } from "@/components/use-rehomed"
 
 // React's `act` warns outside a test environment that declares itself.
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 
-const WIDE = "(width >= 160rem)"
-
-// A window whose width the test sets: WIDE matches while `wide` is on.
-let wide = true
-const lists = new Set<EventTarget>()
-vi.stubGlobal("matchMedia", (query: string) => {
-  const list = Object.assign(new EventTarget(), {
-    get matches() {
-      return query === WIDE && wide
-    },
-  })
-  lists.add(list)
-  return list
-})
-const resize = (to: boolean) =>
-  act(() => {
-    wide = to
-    for (const list of lists) list.dispatchEvent(new Event("change"))
-  })
-
-afterEach(() => {
-  wide = true
-  lists.clear()
-  document.body.innerHTML = ""
-})
+type Place = "tab" | "cell" | "under"
 
 let mounts = 0
 // A pane with state of its own: how often it mounted, and a count it keeps.
@@ -49,14 +25,15 @@ function Counter() {
   )
 }
 
-// The counter is the Readout tab's panel from 2560 px, and fixed in its
-// cell narrower.
-function Page() {
-  const counter = useRehomed(<Counter />, { query: WIDE, serverMatches: false })
+// The counter's three places; `place` is the window's, none while it can't
+// be known.
+function Page({ place }: { place: Place | undefined }) {
+  const counter = useRehomed(<Counter />, { place, serverPlace: "cell" })
   return (
     <>
-      <section aria-label="Tab">{counter.at(true)}</section>
-      <section aria-label="Cell">{counter.at(false)}</section>
+      <section aria-label="tab">{counter.at("tab")}</section>
+      <section aria-label="cell">{counter.at("cell")}</section>
+      <section aria-label="under">{counter.at("under")}</section>
       {counter.portal}
     </>
   )
@@ -65,28 +42,69 @@ function Page() {
 const region = (name: string) =>
   document.querySelector(`section[aria-label="${name}"]`)!
 
-test("a re-homed pane moves to its width's place and keeps its state", () => {
-  mounts = 0
+const mount = (page: (place: Place | undefined) => ReactNode) => {
   const host = document.createElement("div")
   document.body.append(host)
   const root = createRoot(host)
-  act(() => root.render(<Page />))
-  expect(region("Tab").textContent).toBe("0")
-  expect(region("Cell").textContent).toBe("")
+  return {
+    show: (place: Place | undefined) => act(() => root.render(page(place))),
+    unmount: () => act(() => root.unmount()),
+  }
+}
 
-  act(() => region("Tab").querySelector("button")!.click())
-  resize(false)
-  expect(region("Tab").textContent).toBe("")
-  expect(region("Cell").textContent).toBe("1")
-
-  resize(true)
-  expect(region("Tab").textContent).toBe("1")
-  expect(mounts).toBe(1)
-  act(() => root.unmount())
+afterEach(() => {
+  document.body.innerHTML = ""
 })
 
-test("the server renders the pane in its server width's place", () => {
-  expect(renderToString(<Page />)).toMatch(
-    /<section aria-label="Tab"><div class="contents"><\/div><\/section><section aria-label="Cell"><div class="contents"><button[^>]*>0<\/button><\/div><\/section>/
+test("a re-homed pane moves to its place and keeps its state", () => {
+  mounts = 0
+  const page = mount((place) => <Page place={place} />)
+  page.show("tab")
+  expect(region("tab").textContent).toBe("0")
+  expect(region("cell").textContent).toBe("")
+
+  act(() => region("tab").querySelector("button")!.click())
+  page.show("cell")
+  expect(region("tab").textContent).toBe("")
+  expect(region("cell").textContent).toBe("1")
+
+  page.show("under")
+  expect(region("cell").textContent).toBe("")
+  expect(region("under").textContent).toBe("1")
+
+  page.show("tab")
+  expect(region("tab").textContent).toBe("1")
+  expect(mounts).toBe(1)
+  page.unmount()
+})
+
+test("the server renders the pane in its server place", () => {
+  expect(renderToString(<Page place={undefined} />)).toMatch(
+    /<section aria-label="tab"><div class="contents"><\/div><\/section><section aria-label="cell"><div class="contents"><button[^>]*>0<\/button><\/div><\/section>/
   )
+})
+
+// A slot: an empty place another component portals into.
+function SlotPage({ place }: { place: Place | undefined }) {
+  const slot = useHome({ place })
+  return (
+    <>
+      <section aria-label="tab">{slot.at("tab")}</section>
+      <section aria-label="cell">{slot.at("cell")}</section>
+      <div>{slot.into(<Counter />)}</div>
+    </>
+  )
+}
+
+test("a home takes what another part of the page portals into it", () => {
+  mounts = 0
+  const page = mount((place) => <SlotPage place={place} />)
+  page.show(undefined)
+  expect(region("cell").textContent).toBe("")
+  page.show("tab")
+  expect(region("tab").textContent).toBe("0")
+  page.show("cell")
+  expect(region("cell").textContent).toBe("0")
+  expect(mounts).toBe(1)
+  page.unmount()
 })

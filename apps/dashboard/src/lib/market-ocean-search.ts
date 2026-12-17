@@ -15,22 +15,24 @@ import { parseMarketLiveSearch } from "@/lib/market-live-search"
 
 // The Market bar's tabs.
 const MarketTab = Schema.Literals(["map", "sonar", "events"])
-type MarketTab = typeof MarketTab.Type
+export type MarketTab = typeof MarketTab.Type
 // The Market tabs an old link's `pane` could name: there was no Events tab.
 const OldMarket = Schema.Literals(["map", "sonar"])
 
 // The Code bar's tabs.
 const Pane = Schema.Literals(["sweeps", "readout", "allCodes", "tape"])
-type Pane = typeof Pane.Type
+export type Pane = typeof Pane.Type
 
 // The phone's Watchlist · Book bar's tabs.
 const ColumnTab = Schema.Literals(["watchlist", "book"])
-type ColumnTab = typeof ColumnTab.Type
+export type ColumnTab = typeof ColumnTab.Type
 
+// Decision: two stable tab groups, width-only tabs re-homed
+// (apps/dashboard/docs/adr/0177-market-ocean-switches-two-stable-tab-groups.md)
 export interface MarketOceanSearch extends MarketBubblesSearch {
   readonly code?: StockCode | undefined
   readonly day?: WibDate | undefined
-  // Each bar's tab; none for its first.
+  // Each bar's tab; none for its default.
   readonly market?: MarketTab | undefined
   readonly pane?: Pane | undefined
   readonly column?: ColumnTab | undefined
@@ -62,35 +64,3 @@ export const parseMarketOceanSearch = (
       ...map,
     }))
   )
-
-// Until Market Ocean's Market and Code bars land (apinrdw/kumora#985), its
-// bars read one pane, as they did before the three keys: the Code tab, else
-// the Market tab, else the Watchlist · Book tab. The Sonar holds the events.
-export type BarPane = "map" | "sonar" | Pane | ColumnTab
-export const barPane = ({
-  pane,
-  market,
-  column,
-}: MarketOceanSearch): BarPane | undefined =>
-  pane ?? (market === "events" ? "sonar" : market) ?? column
-
-const isPane = Schema.is(Pane)
-const isOldMarket = Schema.is(OldMarket)
-const isColumnTab = Schema.is(ColumnTab)
-
-// The keys that show `pane` alone, for a bar's pick.
-export const barKeys = (pane: BarPane) => ({
-  market: isOldMarket(pane) ? pane : undefined,
-  pane: isPane(pane) ? pane : undefined,
-  column: isColumnTab(pane) ? pane : undefined,
-})
-
-// The search as the URL keeps it until then: the bars' one pane in today's
-// `pane`, which the parser reads back into its key.
-export const urlOfBarPane = (search: MarketOceanSearch) =>
-  ({
-    ...search,
-    market: undefined,
-    column: undefined,
-    pane: barPane(search),
-  }) as MarketOceanSearch
