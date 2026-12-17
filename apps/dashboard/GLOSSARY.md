@@ -437,7 +437,7 @@ What a trading day tells every viewer besides the figures: the market phase, eac
 _Avoid_: Market status, status bar
 
 **Replay cursor**:
-The moment of a recorded day the page shows: the chart, watchlist, order book and sweeps all read as of it.
+The moment of a recorded day the page shows: the chart, watchlist, order book and sweeps all read as of it. The time it stands at is the **replay time**.
 _Avoid_: Playhead, timestamp
 
 ### Shareholding
