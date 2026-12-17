@@ -49,10 +49,21 @@ const fakeTab = (
   return { requests, request: answer, awaitAnswer: answer }
 }
 
-const harness = Effect.fnUntraced(function* (tab: ReturnType<typeof fakeTab>) {
-  yield* TestClock.setTime(Date.parse("2026-12-17T02:30:00.000Z"))
+const START = Date.parse("2026-12-17T02:30:00.000Z")
+
+// The relay's Order queue on a paced Stockbit tab; `stoppedUntil`, a
+// throttle that stopped the site until then (epoch ms).
+const harness = Effect.fnUntraced(function* (
+  tab: ReturnType<typeof fakeTab>,
+  stoppedUntil?: number
+) {
+  yield* TestClock.setTime(START)
   const published: Array<IngestUp> = []
-  const pacer = yield* makePacer({ feed: "Stockbit", tab })
+  const pacer = yield* makePacer({
+    feed: "Stockbit",
+    tab,
+    ...(stoppedUntil === undefined ? {} : { stoppedUntil }),
+  })
   const paced = yield* Effect.forkChild(pacer.run)
   const orderQueue = yield* makeOrderQueue({
     stockbit: pacer.tab("order-queue"),
@@ -70,7 +81,13 @@ const harness = Effect.fnUntraced(function* (tab: ReturnType<typeof fakeTab>) {
     tab.requests.flatMap((request) =>
       request._tag === "fetch" ? [request] : []
     )
-  return { ask, published, fetched, stop: Fiber.interrupt(paced) }
+  return {
+    ask,
+    published,
+    fetched,
+    backfill: pacer.tab("backfill"),
+    stop: Fiber.interrupt(paced),
+  }
 })
 
 const requestId = OrderQueueRequestId.make("req-1")
@@ -162,5 +179,46 @@ describe("the relay's Order queue", () => {
       )
       yield* relay.stop
     })
+  )
+
+  it.effect(
+    "a request whose wait ended in the pacer's queue never calls Stockbit",
+    () =>
+      Effect.gen(function* () {
+        const tab = fakeTab()
+        // A throttle stopped Stockbit for the next five minutes.
+        const relay = yield* harness(tab, START + 5 * 60_000)
+        yield* relay.ask({ requestId, code: SINI, price: 7800 })
+        const backfill = yield* Effect.forkChild(
+          relay.backfill.request({
+            _tag: "fetch",
+            url: "https://backfill",
+            headers: {},
+          })
+        )
+        yield* TestClock.adjust("6 minutes")
+        assert.deepStrictEqual(
+          relay.fetched().map((call) => call.url),
+          ["https://backfill"]
+        )
+        assert.deepStrictEqual(relay.published, [])
+        assert.isTrue(Option.isSome(yield* Fiber.join(backfill)))
+        yield* relay.stop
+      })
+  )
+
+  it.effect(
+    "a request still in its wait when the pacer lets it go is fetched",
+    () =>
+      Effect.gen(function* () {
+        const tab = fakeTab()
+        // The throttle ends 5 seconds after the request comes.
+        const relay = yield* harness(tab, START + 5_000)
+        yield* relay.ask({ requestId, code: SINI, price: 7800 })
+        yield* TestClock.adjust("5 seconds")
+        assert.lengthOf(relay.fetched(), 1)
+        assert.lengthOf(relay.published, 1)
+        yield* relay.stop
+      })
   )
 })
