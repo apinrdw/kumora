@@ -208,7 +208,8 @@ type Content = Cell | "tape" | "map" | "events"
  * strip, the charts, then the Watchlist · Book, Market and Code bars, each
  * over its pane. No `sweeps` or `allCodes` (an index): the Code bar offers
  * neither. Every panel stays mounted; a pane that is a tab only at some
- * widths is re-homed, never remounted (`useRehomed`).
+ * widths is re-homed, never remounted (`useRehomed`, or `useHome` for
+ * the Sonar's feed).
  */
 // Decision: two stable tab groups, width-only tabs re-homed
 // (apps/dashboard/docs/adr/0177-market-ocean-switches-two-stable-tab-groups.md)

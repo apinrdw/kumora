@@ -190,7 +190,7 @@ const savePulledRule = async (page: Page, codes: ReadonlyArray<string>) => {
   await expect(sheet).toBeHidden()
 }
 
-// The Order Book Sonar's pane, in Market Ocean.
+// The Sonar's pane, in Market Ocean.
 const sonar = (page: Page) =>
   page.getByRole("region", { name: "Sonar", exact: true })
 

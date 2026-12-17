@@ -1,4 +1,4 @@
-// Market Ocean's Order Book Sonar (apinrdw/kumora#913, of spec
+// Market Ocean's Sonar (apinrdw/kumora#913, of spec
 // apinrdw/kumora#908): the scanner's toolbar, halves and events feed, fed
 // from the page's one viewer socket. A row or an event selects its code for
 // the whole page instead of unfolding or leaving it.
@@ -77,7 +77,7 @@ test("the halves rank the scanner's codes, and a row's click selects its code fo
   await withFigures(page, [strong, weak, offer])
   await page.goto(`${DASHBOARD}${PAGE}?code=BBCA&market=sonar`)
   await search(page, "OB")
-  // As the Order Book Sonar ranks them: by imbalance, high to low.
+  // As the Sonar ranks them: by imbalance, high to low.
   await expect.poll(() => codesOf(page, "Bid-heavy")).toEqual([strong, weak])
   await expect.poll(() => codesOf(page, "Offer-heavy")).toEqual([offer])
   // Side by side in the map's column, which is far narrower than the window.
