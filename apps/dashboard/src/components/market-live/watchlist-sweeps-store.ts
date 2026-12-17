@@ -14,7 +14,7 @@ import {
 } from "@workspace/relay"
 import { DateTime, Effect } from "effect"
 
-import { sweepMinute } from "@/lib/sweeps"
+import { isBigSweep, sweepMinute } from "@/lib/sweeps"
 
 import type { StandoutStore } from "./standout-store"
 
@@ -45,9 +45,9 @@ export interface WatchlistSweepsStore {
   // The day loads still to make, one per code at most.
   readonly awaiting: () => ReadonlyArray<DayLoad>
   readonly answer: (load: DayLoad, answer: RecordedSweeps) => void
-  // Every watched code's sweeps, newest first, the newest ROWS of them: the
-  // same list until they change.
-  readonly rows: () => ReadonlyArray<WatchlistSweep>
+  // Every watched code's sweeps, newest first, the newest ROWS of them, or
+  // with `bigOnly` its Big trades alone: the same list until they change.
+  readonly rows: (bigOnly: boolean) => ReadonlyArray<WatchlistSweep>
   readonly apply: (message: ViewerDown) => void
   readonly subscribe: (listener: () => void) => () => void
 }
@@ -107,11 +107,12 @@ export const makeWatchlistSweepsStore = (
     // Each alerted trade's side, by `tradeKey`.
     const alerts = new Map<string, AlertSide>()
     let day: WibDate | undefined
-    let rows: ReadonlyArray<WatchlistSweep> | undefined
+    // The rows by Big only, each kept until a change.
+    const rows = new Map<boolean, ReadonlyArray<WatchlistSweep>>()
     let asks = 0
     const listeners = new Set<() => void>()
     const changed = () => {
-      rows = undefined
+      rows.clear()
       for (const listener of listeners) listener()
     }
     standouts.subscribe(changed)
@@ -169,21 +170,26 @@ export const makeWatchlistSweepsStore = (
         held.answered = byMinute(answer.sweeps)
         changed()
       },
-      rows: () => {
-        if (rows !== undefined) return rows
+      rows: (bigOnly) => {
+        const kept = rows.get(bigOnly)
+        if (kept !== undefined) return kept
         const all: Array<WatchlistSweep> = []
         for (const [code, held] of codes)
           for (const [, sweeps] of new Map([...held.answered, ...held.carried]))
             for (const sweep of sweeps)
-              if (isSided(sweep))
+              if (
+                isSided(sweep) &&
+                (!bigOnly || Effect.runSync(isBigSweep(sweep)))
+              )
                 all.push({
                   code,
                   sweep,
                   level: standouts.level(code, sweep),
                   alert: alerts.get(tradeKey(code, sweep.firstTrade)),
                 })
-        rows = all.sort(newestFirst).slice(0, ROWS)
-        return rows
+        const shown = all.sort(newestFirst).slice(0, ROWS)
+        rows.set(bigOnly, shown)
+        return shown
       },
       apply: (message) => {
         const marked = mark(message)
