@@ -292,13 +292,17 @@ export const makeOrderQueue = Effect.fnUntraced(function* (options: {
   })
 
   // A page from the relay, in the day's turn: it answers the request with
-  // its id, if one waits, and the day records it. Any other is ignored.
+  // its id, if one waits, and the day records it. Any other is ignored. One
+  // asked before the seal and come up after it is refused: a sealed day's
+  // answers never change, and the day answers no page it didn't record.
   // Decision: a day records only the Order queues viewers fetch
   // (apps/dashboard/docs/adr/0178-a-day-records-only-the-order-queues-viewers-fetch.md)
   const page = Effect.fnUntraced(function* (message: OrderQueuePage) {
     const asked = waiting.get(message.requestId)
     if (asked === undefined) return
-    const fetched = yield* fetchedOf(asked.resource, message)
+    const fetched = (yield* options.sealed)
+      ? Option.none<FetchedOrderQueue>()
+      : yield* fetchedOf(asked.resource, message)
     if (Option.isSome(fetched))
       yield* snapshots.record(fetched.value, asked.resource.cursor)
     yield* Deferred.succeed(asked.paged, fetched)
