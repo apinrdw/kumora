@@ -147,6 +147,15 @@ test("an event's click selects its code and the book readout's list lands on it"
     .getByRole("button", { name: /Eaten/ })
   await expect(picked).toHaveAttribute("aria-pressed", "true")
   await expect(picked).toBeInViewport()
+
+  // Another Code tab leaves the event, as the Readout tab is its.
+  const codeBar = page.getByRole("tablist", { name: "Code", exact: true })
+  await codeBar.getByRole("tab", { name: "Running trades" }).click()
+  await expect(
+    codeBar.getByRole("tab", { name: "Running trades" })
+  ).toHaveAttribute("aria-selected", "true")
+  await expect(page).toHaveURL(/[?&]pane=tape(&|$)/)
+  await expect(page).not.toHaveURL(/[?&]event=/)
   relay.close()
 })
 
