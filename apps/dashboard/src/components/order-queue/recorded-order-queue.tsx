@@ -46,7 +46,7 @@ const askedTime = (cursor: ReplayCursor) =>
 // A level's loads on a recorded day, outside React. Each load asks at the
 // replay time it starts at (a new level, an edited price, Try again), and
 // only the latest one's answer is held. `load` is replaced by a new one, which
-// the panel runs, when the replay time is outside the times the held answer
+// the panel runs, dropping the answer it shows, when the replay time is outside the times the held answer
 // holds: checked as the cursor moves and as each answer lands.
 const makeReplayedLoads = (cursor: ReplayCursor) =>
   Effect.sync(() => {
@@ -125,6 +125,8 @@ function LevelReplayed({ cursor, ...panel }: Props) {
     [cursor]
   )
   const load = useSyncExternalStore(loads.subscribe, loads.load, loads.load)
-  const replayAt = useReplay(cursor, ({ at }) => Math.floor(at / 1_000) * 1_000)
+  // Up to the next whole second, so a snapshot fetched earlier in this one
+  // doesn't read as fetched after it.
+  const replayAt = useReplay(cursor, ({ at }) => Math.ceil(at / 1_000) * 1_000)
   return <OrderQueuePanel {...panel} load={load} replayAt={replayAt} />
 }

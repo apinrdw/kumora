@@ -11,7 +11,13 @@ import type {
 import { cn } from "@workspace/ui/lib/utils"
 import { DateTime, Effect, Fiber, Option, Predicate } from "effect"
 import type { HttpClient } from "effect/http/HttpClient"
-import { useCallback, useEffect, useState, type ReactNode } from "react"
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react"
 
 import { KButton, KIconButton } from "@/components/k"
 import { SortButton } from "@/components/k/data-table"
@@ -51,7 +57,8 @@ export interface ShownLevel {
 
 // Asks for one code's Order queue at one price, the page after `cursor`
 // when given: none when the day has none. Fails OrderQueueTimedOut when the
-// day's wait for Stockbit ran out.
+// day's wait for Stockbit ran out. A new loader drops the last one's answers:
+// replace it when they stop being true, and only then.
 export type OrderQueueLoad = (
   code: StockCode,
   price: number,
@@ -64,32 +71,27 @@ type Shown =
   | { readonly _tag: "Failed"; readonly timedOut: boolean }
   | { readonly _tag: "NotRecorded" }
 
-// The level's Order queue as last loaded, and whether a load is running. A
-// new level starts over; a refresh keeps the last answer shown until the
-// next one lands.
+// The Order queue that answers the request on screen, and whether a load is
+// running. An answer carries its request and is shown only for that one, so
+// another code, price or loader starts from Loading, as does coming back to
+// an earlier one. A refresh asks the same request again: its last answer
+// stays until the next one lands.
 function useOrderQueue(code: StockCode, price: number, load: OrderQueueLoad) {
+  const request = useMemo(() => ({ code, price, load }), [code, price, load])
   // How many times the viewer asked again (Refresh, Try again).
   const [asked, setAsked] = useState(0)
-  // The last load's answer, by the level and the ask it answered.
+  // The last load's answer, by the request and the ask it answered.
   const [answered, setAnswered] = useState<{
-    readonly level: string
-    readonly ask: string
+    readonly request: typeof request
+    readonly asked: number
     readonly shown: Shown
   }>()
-  const level = `${code} ${price}`
-  const ask = `${level} ${asked}`
   useEffect(() => {
     const settle = (shown: Shown) =>
-      Effect.sync(() =>
-        setAnswered({
-          level: `${code} ${price}`,
-          ask: `${code} ${price} ${asked}`,
-          shown,
-        })
-      )
+      Effect.sync(() => setAnswered({ request, asked, shown }))
     // A 401 sends the visitor to sign in; any other failure is shown.
     const fiber = clientRuntime.runFork(
-      load(code, price).pipe(
+      request.load(request.code, request.price).pipe(
         Effect.matchEffect({
           onFailure: (error) =>
             Predicate.isTagged(error, "SignInRequired")
@@ -108,14 +110,12 @@ function useOrderQueue(code: StockCode, price: number, load: OrderQueueLoad) {
     return () => {
       clientRuntime.runFork(Fiber.interrupt(fiber))
     }
-  }, [code, price, load, asked])
+  }, [request, asked])
   const refresh = useCallback(() => setAsked((count) => count + 1), [])
+  const current = answered?.request === request ? answered : undefined
   return {
-    shown:
-      answered?.level === level
-        ? answered.shown
-        : ({ _tag: "Loading" } as const),
-    loading: answered?.ask !== ask,
+    shown: current?.shown ?? ({ _tag: "Loading" } as const),
+    loading: current?.asked !== asked,
     refresh,
   }
 }
