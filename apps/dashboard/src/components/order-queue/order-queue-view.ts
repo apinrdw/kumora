@@ -37,6 +37,19 @@ export const ORDER_SIDE = {
   offer: "sell",
 } as const satisfies Record<LevelSide, QueueOrder["side"]>
 
+// An order's side and status as the filters and the table name them.
+export const SIDE_LABEL = {
+  buy: "Buy",
+  sell: "Sell",
+} as const satisfies Record<QueueOrder["side"], string>
+export const STATUS_LABEL = {
+  open: "Open",
+  partial: "Partial match",
+  matched: "Matched",
+  withdrawn: "Withdrawn",
+  amended: "Amended",
+} as const satisfies Record<QueueOrder["status"], string>
+
 // What a clicked level opens on: its side, its open orders, the Regular board.
 export const filtersFor = (side: LevelSide) =>
   Effect.succeed<OrderQueueFilters>({

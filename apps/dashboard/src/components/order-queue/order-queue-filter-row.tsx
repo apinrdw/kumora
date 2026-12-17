@@ -2,20 +2,24 @@ import type { ReactNode } from "react"
 
 import { KInput, KSelect } from "@/components/k"
 
-import type { OrderQueueFilters } from "./order-queue-view"
+import {
+  SIDE_LABEL,
+  STATUS_LABEL,
+  type OrderQueueFilters,
+} from "./order-queue-view"
 
 const SIDES = [
   { value: "all", label: "All" },
-  { value: "buy", label: "Buy" },
-  { value: "sell", label: "Sell" },
+  { value: "buy", label: SIDE_LABEL.buy },
+  { value: "sell", label: SIDE_LABEL.sell },
 ] as const
 
 const STATUSES = [
-  { value: "open", label: "Open" },
-  { value: "partial", label: "Partial match" },
-  { value: "matched", label: "Matched" },
-  { value: "withdrawn", label: "Withdrawn" },
-  { value: "amended", label: "Amended" },
+  { value: "open", label: STATUS_LABEL.open },
+  { value: "partial", label: STATUS_LABEL.partial },
+  { value: "matched", label: STATUS_LABEL.matched },
+  { value: "withdrawn", label: STATUS_LABEL.withdrawn },
+  { value: "amended", label: STATUS_LABEL.amended },
   { value: "all", label: "All" },
 ] as const
 

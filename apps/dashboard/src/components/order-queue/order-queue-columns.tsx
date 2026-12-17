@@ -6,23 +6,16 @@ import type { ReactNode } from "react"
 import { plain, tapeTime } from "@/lib/format"
 
 import {
+  SIDE_LABEL,
+  STATUS_LABEL,
   showsQueue,
   type QueueRow,
   type QueueSort,
   type SortKey,
 } from "./order-queue-view"
 
-const SIDE = { buy: "Buy", sell: "Sell" } as const
 // An order's side's tone, which its level's side shares (ORDER_SIDE).
 export const SIDE_TONE = { buy: "text-up", sell: "text-down" } as const
-
-const STATUS = {
-  open: "Open",
-  partial: "Partial match",
-  matched: "Matched",
-  withdrawn: "Withdrawn",
-  amended: "Amended",
-} as const satisfies Record<QueueOrder["status"], string>
 
 const STATUS_TONE = {
   open: "text-foreground",
@@ -95,7 +88,7 @@ export const QUEUE_COLUMNS: ReadonlyArray<QueueColumn> = [
     label: "Action",
     align: "right",
     cell: ({ order }) => (
-      <span className={SIDE_TONE[order.side]}>{SIDE[order.side]}</span>
+      <span className={SIDE_TONE[order.side]}>{SIDE_LABEL[order.side]}</span>
     ),
   },
   {
@@ -109,7 +102,9 @@ export const QUEUE_COLUMNS: ReadonlyArray<QueueColumn> = [
     label: "Status",
     align: "right",
     cell: ({ order }) => (
-      <span className={STATUS_TONE[order.status]}>{STATUS[order.status]}</span>
+      <span className={STATUS_TONE[order.status]}>
+        {STATUS_LABEL[order.status]}
+      </span>
     ),
   },
   {
