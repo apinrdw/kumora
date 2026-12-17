@@ -26,6 +26,7 @@ import {
   type OrderQueueLevel,
   type OrderQueueLoad,
 } from "@/components/order-queue/order-queue-panel"
+import { RecordedOrderQueue } from "@/components/order-queue/recorded-order-queue"
 import type { ClosedMarket } from "@/server/market-live/closed-market"
 
 import { useAllCodes } from "./all-codes"
@@ -525,7 +526,8 @@ function BookPanel({
       today={today}
     />
   ) : (
-    <RecordedOrderBook
+    <RecordedBook
+      key={store.code}
       store={store}
       dayStates={dayStates}
       bookFigures={bookFigures}
@@ -534,6 +536,33 @@ function BookPanel({
       gaps={gaps}
       marks={marks}
     />
+  )
+}
+
+// The recorded book, and below it the recorded Order queue of the level last
+// clicked in its ladder, until closed. Keyed by code, as the live one is.
+function RecordedBook(props: {
+  store: OrderBookStore
+  dayStates: DayStateStore
+  bookFigures: BookFiguresStore
+  heatmap: HeatmapStore
+  cursor: ReplayCursor
+  gaps: ReadonlyArray<RelayGap>
+  marks: ReadonlyArray<BookEvent> | undefined
+}) {
+  const [picked, setPicked] = useState<OrderQueueLevel>()
+  return (
+    <div className="flex min-w-0 flex-col gap-3">
+      <RecordedOrderBook {...props} onLevel={setPicked} picked={picked} />
+      {picked !== undefined && (
+        <RecordedOrderQueue
+          code={props.store.code}
+          level={picked}
+          cursor={props.cursor}
+          onClose={() => setPicked(undefined)}
+        />
+      )}
+    </div>
   )
 }
 

@@ -1,9 +1,11 @@
 // The Order queue (spec apinrdw/kumora#988, ticket #989): clicking a level in
 // the live order book's ladder asks the relay for its Order queue down the
 // ingest socket, and the page the relay sends up fills the panel below the
-// book. Refresh asks again; another level switches it.
+// book. Refresh asks again; another level switches it. The day records what
+// was fetched (ticket #993): today replayed shows the level's latest
+// snapshot, and a level nobody fetched reads Not recorded.
 import { MEMBER, DASHBOARD } from "../support/accounts"
-import { freshCode, openIngest } from "../support/ingest"
+import { freshCode, openIngest, wibToday } from "../support/ingest"
 import { stockbitOrderBookFrame } from "../support/stockbit"
 import { expect, test } from "../support/test"
 import type { Locator } from "@playwright/test"
@@ -178,4 +180,36 @@ test("a ladder level opens its Order queue below the book, fetched through the r
   await queue.getByRole("button", { name: "Close Order queue" }).click()
   await expect(queue).toBeHidden()
   relay.close()
+
+  // Today replayed at its close: the level's latest snapshot, the Refresh's,
+  // with its fetch time and age and no Refresh, never asking the relay.
+  const askedLive = relay.orderQueueRequests().length
+  await page.goto(`${DASHBOARD}/market-ocean?code=${code}&day=${wibToday()}`)
+  await expect(
+    page.getByRole("group", { name: "Market conditions" })
+  ).toContainText("RECORDED")
+  await book.getByRole("button", { name: "Order queue at bid 1,000" }).click()
+  await expect(
+    queue.getByText(
+      /^Recorded · fetched \d\d:\d\d:\d\d, (under 1|[\d,]+) min before the replay time$/
+    )
+  ).toBeVisible()
+  await expect(queue.getByRole("row")).toHaveCount(2)
+  await expect(queue.getByRole("row").nth(1).getByRole("cell")).toHaveText([
+    "2",
+    "09:02:00",
+    "Buy",
+    "1,000",
+    "Open",
+    "1,200",
+    "1,200",
+    "0",
+    "RG",
+    "102",
+  ])
+  await expect(queue.getByRole("button", { name: "Refresh" })).toHaveCount(0)
+  // A level nobody fetched today.
+  await book.getByRole("button", { name: "Order queue at offer 1,005" }).click()
+  await expect(queue.getByText("Not recorded")).toBeVisible()
+  expect(relay.orderQueueRequests()).toHaveLength(askedLive)
 })

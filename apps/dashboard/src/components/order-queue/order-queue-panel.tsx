@@ -199,14 +199,16 @@ function QueueBody({
   shown,
   price,
   retry,
+  replayed,
 }: {
   shown: Shown
   price: number
   retry: () => void
+  replayed: boolean
 }) {
   switch (shown._tag) {
     case "Loading":
-      return <Note>Fetching from Stockbit…</Note>
+      return <Note>{replayed ? "Loading…" : "Fetching from Stockbit…"}</Note>
     case "NotRecorded":
       return <Note>Not recorded</Note>
     case "Failed":
@@ -220,6 +222,7 @@ function QueueBody({
       )
     case "Answered": {
       const { answer } = shown
+      if (answer._tag === "NotRecorded") return <Note>Not recorded</Note>
       if (answer._tag === "NotConnected")
         return (
           <Note>
@@ -238,28 +241,47 @@ function QueueBody({
   }
 }
 
+// How long before the replay time a recorded snapshot was fetched.
+const ageOf = (fetchedAt: DateTime.Utc, replayAt: number) => {
+  const minutes = Math.floor(
+    (replayAt - DateTime.toEpochMillis(fetchedAt)) / 60_000
+  )
+  return minutes < 1 ? "under 1 min" : `${figure(minutes)} min`
+}
+
+// Where the shown answer came from and when.
+const freshnessOf = (shown: Shown, replayAt: number | undefined) => {
+  if (shown._tag !== "Answered") return undefined
+  const { answer } = shown
+  if (answer._tag === "Fetched")
+    return `Stockbit · fetched ${clock(answer.fetchedAt)}`
+  if (answer._tag === "Recorded" && replayAt !== undefined)
+    return `Recorded · fetched ${clock(answer.fetchedAt)}, ${ageOf(answer.fetchedAt, replayAt)} before the replay time`
+  return undefined
+}
+
 /**
  * One level's Order queue: the single orders queued at `level`'s price,
  * first in line on top, as `load` answers them, with their source and fetch
- * time, Refresh and Close. It fills the frame it is put in: below the order
- * book here, or a dialog's body.
+ * time, Refresh and Close. Replayed at `replayAt` on a recorded day, it shows
+ * the snapshot's age and no Refresh. It fills the frame it is put in: below
+ * the order book here, or a dialog's body.
  */
 export function OrderQueuePanel({
   code,
   level,
   load,
   onClose,
+  replayAt,
 }: {
   code: StockCode
   level: OrderQueueLevel
   load: OrderQueueLoad
   onClose: () => void
+  replayAt?: number | undefined
 }) {
   const { shown, loading, refresh } = useOrderQueue(code, level.price, load)
-  const fetchedAt =
-    shown._tag === "Answered" && shown.answer._tag === "Fetched"
-      ? shown.answer.fetchedAt
-      : undefined
+  const freshness = freshnessOf(shown, replayAt)
   return (
     <section aria-label="Order queue" className="flex min-w-0 flex-col gap-2">
       <header className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -273,22 +295,24 @@ export function OrderQueuePanel({
         >
           {level.side === "bid" ? "Bid" : "Offer"} {figure(level.price)}
         </span>
-        {fetchedAt !== undefined && (
+        {freshness !== undefined && (
           <span className="text-[11px] text-muted-foreground tabular-nums">
-            Stockbit · fetched {clock(fetchedAt)}
+            {freshness}
           </span>
         )}
         <span className="ml-auto flex items-center gap-1">
-          <KButton
-            variant="ghost"
-            size="sm"
-            icon={IconRefresh}
-            loading={loading && shown._tag !== "Loading"}
-            disabled={loading}
-            onClick={refresh}
-          >
-            Refresh
-          </KButton>
+          {replayAt === undefined && (
+            <KButton
+              variant="ghost"
+              size="sm"
+              icon={IconRefresh}
+              loading={loading && shown._tag !== "Loading"}
+              disabled={loading}
+              onClick={refresh}
+            >
+              Refresh
+            </KButton>
+          )}
           <KIconButton
             icon={IconX}
             label="Close Order queue"
@@ -297,7 +321,12 @@ export function OrderQueuePanel({
           />
         </span>
       </header>
-      <QueueBody shown={shown} price={level.price} retry={refresh} />
+      <QueueBody
+        shown={shown}
+        price={level.price}
+        retry={refresh}
+        replayed={replayAt !== undefined}
+      />
     </section>
   )
 }
