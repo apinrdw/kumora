@@ -51,8 +51,6 @@ vi.mock(
       flow: undefined,
       cursor: undefined,
     }),
-    // What the page's socket feeds: no socket opens here.
-    usePageFeed: () => ({ apply: () => undefined }),
   })
 )
 vi.mock("@/components/market-ocean/market-listeners", () => ({

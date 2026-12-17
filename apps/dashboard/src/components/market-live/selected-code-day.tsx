@@ -275,11 +275,16 @@ export function useSelectedCodeDay({
     bookFigures,
   })
   const player = useSweepAlertPlayer(day)
+  // A recorded day never alerts.
+  const tellAlerts = useBookAlerts(cursor === undefined)
   // The viewer socket feeds the whole page, so its reload alert sits above
   // the panels.
   const newVersion = useNewVersion(page)
-  // `firstOnSocket`: the message is its socket's first snapshot, after an
-  // open or a reconnect.
+  // What the page's one viewer socket feeds on the live day: every store,
+  // then the browser's book event alerts. `firstOnSocket`: the message is
+  // its socket's first snapshot, after an open or a reconnect.
+  // Decision: Market Ocean opens one viewer socket
+  // (apps/dashboard/docs/adr/0171-market-ocean-opens-one-viewer-socket.md)
   const apply = useCallback(
     (message: ViewerDown, firstOnSocket: boolean) => {
       candles.apply(message)
@@ -294,6 +299,7 @@ export function useSelectedCodeDay({
       standouts.apply(message)
       watchlistSweepsStore.apply(message, firstOnSocket)
       clientRuntime.runFork(player.hear(message))
+      tellAlerts(message)
     },
     [
       candles,
@@ -308,6 +314,7 @@ export function useSelectedCodeDay({
       standouts,
       watchlistSweepsStore,
       player,
+      tellAlerts,
     ]
   )
   return {
@@ -486,26 +493,6 @@ function BookPanel({
       marks={marks}
     />
   )
-}
-
-/**
- * What the page's one viewer socket feeds on the live day, `apply`'s to
- * hand it each message: `view`'s stores and the browser's book event
- * alerts. A recorded day never alerts.
- */
-// Decision: Market Ocean opens one viewer socket
-// (apps/dashboard/docs/adr/0171-market-ocean-opens-one-viewer-socket.md)
-export function usePageFeed(view: SelectedCodeDay) {
-  const { cursor, apply } = view
-  const tellAlerts = useBookAlerts(cursor === undefined)
-  const hear = useCallback(
-    (message: ViewerDown, firstOnSocket: boolean) => {
-      apply(message, firstOnSocket)
-      tellAlerts(message)
-    },
-    [apply, tellAlerts]
-  )
-  return { apply: hear }
 }
 
 // The reload alert for the page named `page`, shown once `outdated` is

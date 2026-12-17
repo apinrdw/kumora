@@ -14,7 +14,6 @@ import {
   SelectedCodeReadout,
   type MarketDay,
   type SelectedCodeDay,
-  usePageFeed,
   useSearchChange,
   useSelectedCodeDay,
 } from "@/components/market-live/selected-code-day"
@@ -105,7 +104,7 @@ function useOceanHref() {
  * The market panes on `market`'s day: the strip's market figures, the map
  * and the Sonar, over the page's one viewer socket and its listeners
  * (market-listeners.ts). On the live day the socket feeds the page
- * (`usePageFeed`).
+ * (`view.apply`).
  */
 function useMarketPanes(
   route: OceanRoute,
@@ -119,14 +118,13 @@ function useMarketPanes(
     () => [readings, watchedBooks],
     [readings, watchedBooks]
   )
-  const pageFeed = usePageFeed(view)
   const listeners = useMarketListeners({
     market,
     clock,
     selected: view.selected,
     watched: view.watched,
     watchlistStores,
-    page: { apply: pageFeed.apply, outdated: view.newVersion.outdated },
+    page: { apply: view.apply, outdated: view.newVersion.outdated },
   })
   const { view: mapView, change: changeMap } = useBubbleView(
     route.search,
