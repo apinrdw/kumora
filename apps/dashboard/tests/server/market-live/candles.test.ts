@@ -698,10 +698,23 @@ describe("the candle book's sweep alerts", () => {
           const model = reference()
           // A delta: its alerts are the reference's, in trade order.
           const delta = Effect.gen(function* () {
-            const { sweepAlerts } = yield* book.takeChanged(
+            const { sweepAlerts, standoutSweeps } = yield* book.takeChanged(
               new Set(),
               new Set()
             )
+            // Each alert names its standout sweep's first trade, which is
+            // all the page has to mark that sweep's Watchlist sweeps row by
+            // (watchlist-sweeps-store.ts).
+            for (const alert of sweepAlerts)
+              assert.isTrue(
+                standoutSweeps.some(
+                  (standout) =>
+                    standout.code === alert.code &&
+                    standout.sweep.side === alert.side &&
+                    alert.tradeNumbers.includes(standout.sweep.firstTrade)
+                ),
+                `seed ${seed}: ${alert.code} ${alert.tradeNumbers.join(",")}`
+              )
             assert.deepStrictEqual(
               inTradeOrder(
                 sweepAlerts.map((alert): Alerted => [
