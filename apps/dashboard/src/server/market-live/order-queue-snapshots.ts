@@ -1,7 +1,7 @@
 // The Order queues a day recorded (spec apinrdw/kumora#988, ticket #993):
 // every page a viewer's fetch brought, grouped in snapshots. A first page
 // starts a snapshot, keyed by its fetch time; a page loaded by scrolling
-// joins the snapshot whose last page it continues. A replay time reads the
+// joins only a snapshot whose last page it continues. A replay time reads the
 // latest snapshot of the level at or before it, every page of it. The day's
 // move takes each level's snapshots to the archive (cold-days.ts), which
 // answers a replay time from them as the day did.
@@ -54,48 +54,62 @@ export const snapshotAt = (
   })
 
 // One row a page. `snapshot` is the snapshot's first fetch time (epoch ms),
-// `cursor` the order number the page follows ('' for a first page), `last`
-// the order number a page after it names as its cursor, and `page` the
-// page's decoded answer as JSON: a field the answer gains joins without a
-// migration. Keyed by level first, so a snapshot's pages read together and
-// the day's move to the archive can read them a level at a time.
+// `part` the page's place in it (0 for its first page), `last` the order
+// number a page after it names as its cursor, and `page` the page's decoded
+// answer as JSON: a field the answer gains joins without a migration. Keyed
+// by level first, so a snapshot's pages read together and the day's move to
+// the archive can read them a level at a time. A snapshot's parts run 0, 1,
+// 2… with no gap, each continuing the one before: a page joins only after a
+// snapshot's last part, so no page is ever replaced or skipped over.
 // Decision: a day records only the Order queues viewers fetch
 // (apps/dashboard/docs/adr/0178-a-day-records-only-the-order-queues-viewers-fetch.md)
-const SCHEMA = `CREATE TABLE IF NOT EXISTS order_queue_pages (
+const SCHEMA = `CREATE TABLE IF NOT EXISTS order_queue_snapshot_pages (
   code TEXT NOT NULL,
   price REAL NOT NULL,
   snapshot INTEGER NOT NULL,
-  cursor TEXT NOT NULL,
-  fetched_at INTEGER NOT NULL,
+  part INTEGER NOT NULL,
   last TEXT NOT NULL,
   page TEXT NOT NULL,
-  PRIMARY KEY (code, price, snapshot, cursor)
+  PRIMARY KEY (code, price, snapshot, part)
 ) WITHOUT ROWID`
 
 export const makeOrderQueueSnapshots = Effect.fnUntraced(function* (sql: Sql) {
   yield* Effect.sync(() => sql.exec(SCHEMA))
 
-  // The snapshot a page belongs to: its own fetch time for a first page,
-  // else the newest whose last page ends with its cursor, while that one
-  // holds fewer than PAGES_PER_SNAPSHOT pages; none when it can't join.
-  const snapshotOf = (page: FetchedOrderQueue, cursor: string | undefined) =>
+  // Where a page goes: a first page starts a snapshot at its fetch time,
+  // unless one already started then; a later page joins the newest snapshot
+  // whose last part ends with its cursor, while that one has room. None
+  // when it can't: a continuation of a page another one already continued,
+  // of a page not recorded, or past a full snapshot.
+  const placeOf = (page: FetchedOrderQueue, cursor: string | undefined) =>
     Effect.sync(() => {
-      if (cursor === undefined) return DateTime.toEpochMillis(page.fetchedAt)
-      const joined = sql.exec(
-        `SELECT snapshot,
-           (SELECT COUNT(*) FROM order_queue_pages AS kept
-            WHERE kept.code = pages.code AND kept.price = pages.price
-              AND kept.snapshot = pages.snapshot) AS pages
-         FROM order_queue_pages AS pages
+      if (cursor === undefined) {
+        const snapshot = DateTime.toEpochMillis(page.fetchedAt)
+        const taken = sql.exec(
+          `SELECT 1 FROM order_queue_snapshot_pages
+           WHERE code = ? AND price = ? AND snapshot = ? LIMIT 1`,
+          page.code,
+          page.price,
+          snapshot
+        )
+        return taken.length > 0 ? undefined : { snapshot, part: 0 }
+      }
+      const tail = sql.exec(
+        `SELECT snapshot, part FROM order_queue_snapshot_pages AS tail
          WHERE code = ? AND price = ? AND last = ?
+           AND part = (SELECT MAX(part) FROM order_queue_snapshot_pages
+                       WHERE code = tail.code AND price = tail.price
+                         AND snapshot = tail.snapshot)
          ORDER BY snapshot DESC LIMIT 1`,
         page.code,
         page.price,
         cursor
       )[0]
-      return joined === undefined || Number(joined.pages) >= PAGES_PER_SNAPSHOT
-        ? undefined
-        : Number(joined.snapshot)
+      if (tail === undefined) return undefined
+      const part = Number(tail.part) + 1
+      return part < PAGES_PER_SNAPSHOT
+        ? { snapshot: Number(tail.snapshot), part }
+        : undefined
     })
 
   // A full level makes room for a new snapshot by dropping its newest.
@@ -103,16 +117,16 @@ export const makeOrderQueueSnapshots = Effect.fnUntraced(function* (sql: Sql) {
     Effect.sync(() => {
       const held = Number(
         sql.exec(
-          `SELECT COUNT(DISTINCT snapshot) AS held FROM order_queue_pages
-           WHERE code = ? AND price = ?`,
+          `SELECT COUNT(DISTINCT snapshot) AS held
+           FROM order_queue_snapshot_pages WHERE code = ? AND price = ?`,
           code,
           price
         )[0]?.held ?? 0
       )
       if (held < SNAPSHOTS_PER_LEVEL) return
       sql.exec(
-        `DELETE FROM order_queue_pages WHERE code = ? AND price = ?
-           AND snapshot = (SELECT MAX(snapshot) FROM order_queue_pages
+        `DELETE FROM order_queue_snapshot_pages WHERE code = ? AND price = ?
+           AND snapshot = (SELECT MAX(snapshot) FROM order_queue_snapshot_pages
                            WHERE code = ? AND price = ?)`,
         code,
         price,
@@ -121,28 +135,25 @@ export const makeOrderQueueSnapshots = Effect.fnUntraced(function* (sql: Sql) {
       )
     })
 
-  // Stores a fetched page, after `cursor` when one was asked: a first page
-  // starts a snapshot, a later one joins the newest snapshot whose last
-  // page ends with its cursor. A later page that continues none, or one
-  // past a full snapshot, is left out: without the pages before it, it
-  // can't answer the level.
+  // Stores a fetched page, after `cursor` when one was asked, where
+  // `placeOf` puts it. A page it puts nowhere is left out, though it still
+  // answers its viewer.
   const record = Effect.fnUntraced(function* (
     page: FetchedOrderQueue,
     cursor: OrderQueueCursor | undefined
   ) {
-    const snapshot = yield* snapshotOf(page, cursor)
-    if (snapshot === undefined) return
-    if (cursor === undefined) yield* makeRoom(page)
+    const place = yield* placeOf(page, cursor)
+    if (place === undefined) return
+    if (place.part === 0) yield* makeRoom(page)
     // Decision: a recorded Order queue is stored in the route's answer encoding
     // (packages/relay/docs/adr/0033-a-recorded-order-queue-is-stored-in-the-route-s-answer-encoding.md)
     const text = yield* Effect.orDie(encodeOrderQueueAnswer(page))
     sql.exec(
-      "INSERT OR REPLACE INTO order_queue_pages VALUES (?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO order_queue_snapshot_pages VALUES (?, ?, ?, ?, ?, ?)",
       page.code,
       page.price,
-      snapshot,
-      cursor ?? "",
-      DateTime.toEpochMillis(page.fetchedAt),
+      place.snapshot,
+      place.part,
       page.orders.at(-1)?.orderNumber ?? "",
       text
     )
@@ -151,9 +162,9 @@ export const makeOrderQueueSnapshots = Effect.fnUntraced(function* (sql: Sql) {
   // The level's snapshots, oldest first.
   const snapshotsOf = Effect.fnUntraced(function* ({ code, price }: Level) {
     const pages = sql.exec(
-      `SELECT snapshot, page FROM order_queue_pages
+      `SELECT snapshot, page FROM order_queue_snapshot_pages
        WHERE code = ? AND price = ?
-       ORDER BY snapshot, fetched_at`,
+       ORDER BY snapshot, part`,
       code,
       price
     )
@@ -186,7 +197,7 @@ export const makeOrderQueueSnapshots = Effect.fnUntraced(function* (sql: Sql) {
     Effect.sync(() =>
       sql
         .exec(
-          `SELECT DISTINCT code, price FROM order_queue_pages
+          `SELECT DISTINCT code, price FROM order_queue_snapshot_pages
            WHERE ? IS NULL OR (code, price) > (?, ?)
            ORDER BY code, price LIMIT ?`,
           after?.code ?? null,
