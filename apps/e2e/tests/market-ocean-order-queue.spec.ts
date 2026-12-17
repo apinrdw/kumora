@@ -4,7 +4,16 @@
 // book. Refresh asks again; another level switches it. The day records what
 // was fetched (ticket #993): today replayed shows the level's latest
 // snapshot, and a level nobody fetched reads Not recorded.
+import {
+  StockCode,
+  WibDate,
+  decodeOrderQueueAnswer,
+  recordedDayPath,
+} from "@workspace/relay"
+import { DateTime, Effect } from "effect"
+
 import { MEMBER, DASHBOARD } from "../support/accounts"
+import { marketNow, wibTime } from "../support/clock"
 import { freshCode, openIngest, wibToday } from "../support/ingest"
 import { stockbitOrderBookFrame } from "../support/stockbit"
 import { expect, test } from "../support/test"
@@ -141,7 +150,9 @@ test("a ladder level opens its Order queue below the book, fetched through the r
   const queueBox = (await queue.boundingBox())!
   expect(queueBox.y).toBeGreaterThanOrEqual(bookBox.y + bookBox.height)
 
-  // Refresh asks the relay again.
+  // Refresh asks the relay again, a second on at least: the replay below
+  // seeks between the two snapshots by whole seconds.
+  await page.waitForTimeout(1_000)
   const fetchedBefore = relay.orderQueueRequests().length
   await queue.getByRole("button", { name: "Refresh" }).click()
   await expect
@@ -184,7 +195,8 @@ test("a ladder level opens its Order queue below the book, fetched through the r
   // Today replayed at its close: the level's latest snapshot, the Refresh's,
   // with its fetch time and age and no Refresh, never asking the relay.
   const askedLive = relay.orderQueueRequests().length
-  await page.goto(`${DASHBOARD}/market-ocean?code=${code}&day=${wibToday()}`)
+  const day = WibDate.make(wibToday())
+  await page.goto(`${DASHBOARD}/market-ocean?code=${code}&day=${day}`)
   await expect(
     page.getByRole("group", { name: "Market conditions" })
   ).toContainText("RECORDED")
@@ -208,6 +220,43 @@ test("a ladder level opens its Order queue below the book, fetched through the r
     "102",
   ])
   await expect(queue.getByRole("button", { name: "Refresh" })).toHaveCount(0)
+
+  // Seeking before the Refresh's fetch shows the first snapshot, and back
+  // past it the Refresh's again.
+  const recordedAt = async (at: number) => {
+    const path = Effect.runSync(
+      recordedDayPath(day, {
+        _tag: "OrderQueue",
+        code: StockCode.make(code),
+        price: 1000,
+        at: DateTime.makeUnsafe(at),
+      })
+    )
+    const answer = await Effect.runPromise(
+      decodeOrderQueueAnswer(
+        await (await page.request.get(`${DASHBOARD}${path}`)).text()
+      )
+    )
+    if (answer._tag !== "Recorded") throw new Error(`${answer._tag} at ${at}`)
+    return DateTime.toEpochMillis(answer.fetchedAt)
+  }
+  const refreshed = await recordedAt(marketNow())
+  const first = await recordedAt(refreshed - 1)
+  const scrubber = page.getByRole("slider", { name: "Replay cursor" })
+  const conditions = page.getByRole("group", { name: "Market conditions" })
+  const seek = async (at: number) => {
+    await scrubber.fill(String(at))
+    await expect(conditions).toContainText(`at ${wibTime(at)}`)
+  }
+  await seek(Math.ceil(first / 1000) * 1000)
+  await expect(queue.getByRole("row")).toHaveCount(3)
+  await expect(
+    queue.getByText(
+      /^Recorded · fetched .*, under 1 min before the replay time$/
+    )
+  ).toBeVisible()
+  await seek(Math.ceil(refreshed / 1000) * 1000)
+  await expect(queue.getByRole("row")).toHaveCount(2)
   // A level nobody fetched today.
   await book.getByRole("button", { name: "Order queue at offer 1,005" }).click()
   await expect(queue.getByText("Not recorded")).toBeVisible()

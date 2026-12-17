@@ -241,12 +241,13 @@ function QueueBody({
   }
 }
 
-// How long before the replay time a recorded snapshot was fetched.
+// How long before the replay time a recorded snapshot was fetched. Only a
+// replay at the close reads one fetched after it.
 const ageOf = (fetchedAt: DateTime.Utc, replayAt: number) => {
-  const minutes = Math.floor(
-    (replayAt - DateTime.toEpochMillis(fetchedAt)) / 60_000
-  )
-  return minutes < 1 ? "under 1 min" : `${figure(minutes)} min`
+  const ms = replayAt - DateTime.toEpochMillis(fetchedAt)
+  if (ms < 0) return "after the close"
+  const minutes = Math.floor(ms / 60_000)
+  return `${minutes < 1 ? "under 1" : figure(minutes)} min before the replay time`
 }
 
 // Where the shown answer came from and when.
@@ -256,7 +257,7 @@ const freshnessOf = (shown: Shown, replayAt: number | undefined) => {
   if (answer._tag === "Fetched")
     return `Stockbit · fetched ${clock(answer.fetchedAt)}`
   if (answer._tag === "Recorded" && replayAt !== undefined)
-    return `Recorded · fetched ${clock(answer.fetchedAt)}, ${ageOf(answer.fetchedAt, replayAt)} before the replay time`
+    return `Recorded · fetched ${clock(answer.fetchedAt)}, ${ageOf(answer.fetchedAt, replayAt)}`
   return undefined
 }
 

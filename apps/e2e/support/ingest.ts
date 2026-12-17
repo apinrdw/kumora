@@ -294,13 +294,16 @@ export async function openIngest(token = TEST_INGEST_TOKEN) {
           ? [message as Extract<IngestDown, { _tag: "OrderQueueRequest" }>]
           : []
       }),
-    /** Answers an Order queue request with Stockbit's page body. */
+    /**
+     * Answers an Order queue request with Stockbit's page body, fetched now
+     * on the market clock, so a replay of today finds its snapshot.
+     */
     sendOrderQueuePage: (requestId: string, body: string, status = 200) =>
       send(socket, {
         _tag: "OrderQueuePage",
         protocolVersion: IngestProtocolVersion,
         requestId: OrderQueueRequestId.make(requestId),
-        receivedAt: DateTime.nowUnsafe(),
+        receivedAt: DateTime.makeUnsafe(marketNow()),
         status,
         body,
       }),

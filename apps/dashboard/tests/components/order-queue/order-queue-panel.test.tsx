@@ -334,3 +334,18 @@ test("a level nobody fetched by the replay time says Not recorded", async () => 
   expect(host.textContent).toContain("Not recorded")
   expect(rows(host)).toHaveLength(0)
 })
+
+test("a snapshot fetched after the close, replayed at the close, says so", async () => {
+  const { load, settle } = loader()
+  // Replayed at 16:15:00 WIB, the close; fetched at 16:20:00 WIB.
+  const { host } = renderRecorded(load, Date.parse("2026-12-17T09:15:00Z"))
+  await settle(
+    Option.some({
+      ...recorded(QUEUE),
+      fetchedAt: DateTime.makeUnsafe("2026-12-17T09:20:00Z"),
+    })
+  )
+  expect(host.textContent).toContain(
+    "Recorded · fetched 16:20:00, after the close"
+  )
+})

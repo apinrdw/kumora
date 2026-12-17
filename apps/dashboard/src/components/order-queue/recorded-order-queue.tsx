@@ -38,6 +38,11 @@ const heldOf = (answer: Option.Option<OrderQueueAnswer>): Held => {
   }
 }
 
+// The time a replay asks at: at the close, the end of the day, so a level
+// fetched after the close (its brokers shown) is read there.
+const askedTime = (cursor: ReplayCursor, at: number) =>
+  at >= cursor.day.close ? cursor.day.close + 86_400_000 : at
+
 /**
  * A recorded day's Order queue at `level`: the level's latest snapshot at
  * or before the replay time, asked again when the replay time moves past
@@ -71,7 +76,9 @@ function LevelReplayed({
 }) {
   const date = cursor.day.date
   // The replay time the level is asked at, and the times its answer holds.
-  const [askedAt, setAskedAt] = useState(() => cursor.state().at)
+  const [askedAt, setAskedAt] = useState(() =>
+    askedTime(cursor, cursor.state().at)
+  )
   const [held, setHeld] = useState<Held>()
   const load = useCallback<OrderQueueLoad>(
     (asked, price) =>
@@ -88,7 +95,7 @@ function LevelReplayed({
   useEffect(
     () =>
       cursor.subscribe(() => {
-        const { at } = cursor.state()
+        const at = askedTime(cursor, cursor.state().at)
         if (held === undefined || (at >= held.from && at < held.until)) return
         setHeld(undefined)
         setAskedAt(at)
