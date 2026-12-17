@@ -1,9 +1,15 @@
-import { fetchRecordedSweeps, type StockCode } from "@workspace/client"
+import {
+  clientRuntime,
+  fetchRecordedSweeps,
+  type StockCode,
+} from "@workspace/client"
 import type { WibDate } from "@workspace/relay"
+import { cn } from "@workspace/ui/lib/utils"
 import { Effect, Option } from "effect"
-import { useEffect, useState, useSyncExternalStore } from "react"
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react"
 
 import { plain } from "@/lib/format"
+import { makeStoredValue } from "@/lib/stored-value"
 
 import { bigRows, CodeSweepList } from "./code-sweep-list"
 import { runLoad } from "./recorded-day"
@@ -12,9 +18,24 @@ import {
   type WatchlistSweepsStore,
 } from "./watchlist-sweeps-store"
 
+// Decision: each browser keeps its own settings in localStorage
+// (apps/dashboard/docs/adr/0021-each-browser-keeps-its-own-settings-in-localstorage.md)
+const KEY = "kumora:market-live:watchlist-big-only"
+const ON = "on"
+
+// Anything but "on" stored, or storage blocked, reads as off.
+const bigOnlySetting = Effect.runSync(
+  makeStoredValue({
+    key: KEY,
+    parse: (raw) => Effect.succeed(raw === ON),
+    serialize: (on) => Effect.succeed(on ? ON : null),
+  })
+)
+
 /**
  * The Watchlist sweeps tab (spec apinrdw/kumora#996): every sweep of the
- * watchlist's stock codes, newest first. Clicking a row selects its code.
+ * watchlist's stock codes, newest first, or the Big trades alone while the
+ * Big only switch this browser keeps is on. Clicking a row selects its code.
  */
 function WatchlistSweeps({
   store,
@@ -23,7 +44,13 @@ function WatchlistSweeps({
   store: WatchlistSweepsStore
   onSelect: (code: StockCode) => void
 }) {
-  const rows = useSyncExternalStore(store.subscribe, store.rows, store.rows)
+  const bigOnly = useSyncExternalStore(
+    bigOnlySetting.subscribe,
+    bigOnlySetting.snapshot,
+    () => false
+  )
+  const shown = useCallback(() => store.rows(bigOnly), [store, bigOnly])
+  const rows = useSyncExternalStore(store.subscribe, shown, shown)
   const watching = useSyncExternalStore(
     store.subscribe,
     store.watching,
@@ -38,13 +65,34 @@ function WatchlistSweeps({
       empty={
         watching === 0
           ? "The watchlist has no stock codes. Add one to list its sweeps."
-          : "No sweeps of the watchlist's codes yet today."
+          : bigOnly
+            ? "No Big trades of the watchlist's codes yet today."
+            : "No sweeps of the watchlist's codes yet today."
       }
       header={
         <>
-          <h2 className="text-[13px] font-semibold">Watchlist sweeps</h2>
+          <div className="flex flex-wrap items-center gap-2 text-[13px] font-semibold">
+            <h2>Watchlist sweeps</h2>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={bigOnly}
+              onClick={() =>
+                clientRuntime.runSync(bigOnlySetting.write(!bigOnly))
+              }
+              className={cn(
+                "ml-auto rounded-md border border-border px-1.5 py-px text-[11px] font-normal",
+                bigOnly ? "border-primary text-primary" : "hover:bg-elevated"
+              )}
+            >
+              Big only
+            </button>
+          </div>
           <p className="mt-0.5 text-[11px] text-muted-foreground tabular-nums">
-            Every sweep of the watchlist's codes ·{" "}
+            {bigOnly
+              ? "Big trades of the watchlist's codes"
+              : "Every sweep of the watchlist's codes"}{" "}
+            ·{" "}
             <span aria-label="Big sweeps shown">
               Big {Effect.runSync(plain(bigRows(rows)))}
             </span>{" "}
