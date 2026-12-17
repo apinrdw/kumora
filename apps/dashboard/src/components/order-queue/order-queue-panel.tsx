@@ -406,6 +406,13 @@ const freshnessOf = Effect.fnUntraced(function* (
   return `Recorded · fetched ${fetched}, ${yield* ageOf(answer.fetchedAt, replayAt)}`
 })
 
+// Whether the shown orders were fetched after the close: they carry broker
+// codes.
+const closedOf = (shown: Shown) =>
+  shown._tag === "Answered" &&
+  (shown.answer._tag === "Fetched" || shown.answer._tag === "Recorded") &&
+  !shown.answer.marketOpen
+
 // The header's level: its side, as clicked or as the book holds an edited
 // price (`sideOf`), toned as its orders are; just the price when it isn't on
 // the book.
@@ -477,11 +484,7 @@ export function OrderQueuePanel({
     )
   )
   const freshness = Effect.runSync(freshnessOf(shown, replayAt))
-  // Orders fetched after the close carry broker codes.
-  const closed =
-    shown._tag === "Answered" &&
-    (shown.answer._tag === "Fetched" || shown.answer._tag === "Recorded") &&
-    !shown.answer.marketOpen
+  const closed = closedOf(shown)
   return (
     <section aria-label="Order queue" className="flex min-w-0 flex-col gap-2">
       <header className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -532,7 +535,9 @@ export function OrderQueuePanel({
       <QueueBody
         shown={shown}
         price={view.price}
-        filters={view.filters}
+        // A Broker filter holds only while its field shows; kept for the
+        // next answer fetched after the close.
+        filters={closed ? view.filters : { ...view.filters, broker: "" }}
         sort={view.sort}
         onSort={view.setSort}
         retry={refresh}
