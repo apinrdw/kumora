@@ -5,7 +5,7 @@ import {
 } from "@workspace/client"
 import type { WibDate } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
-import { Effect, Option } from "effect"
+import { Effect, Exit, Option } from "effect"
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react"
 
 import { makeStoredValue } from "@/lib/stored-value"
@@ -55,6 +55,72 @@ const bigOnlySetting = Effect.runSync(
   })
 )
 
+// The day loads in flight at once: a watchlist of thousands of codes would
+// otherwise send a request for each at once.
+const LOADS = 4
+
+// Loads each code's day `store` awaits while its tab is `shown`, LOADS at a
+// time, in watchlist order; a hidden tab loads nothing, so a page that
+// never shows it never asks. A newer ask, or the code leaving, stops the
+// older load. A load that brings no day (none recorded yet, or a failure)
+// isn't asked again until the store asks again or the tab shows again.
+function useDayLoads(
+  store: WatchlistSweepsStore,
+  date: WibDate,
+  shown: boolean
+) {
+  useEffect(() => {
+    if (!shown) return
+    // Each code's load in flight, by its ask, and the last ask that ended
+    // with no day.
+    const running = new Map<StockCode, { ask: number; stop: () => void }>()
+    const ended = new Map<StockCode, number>()
+    let open = true
+    const load = () => {
+      if (!open) return
+      const awaiting = store.awaiting()
+      const asks = new Map(awaiting.map(({ code, ask }) => [code, ask]))
+      for (const [code, run] of running)
+        if (asks.get(code) !== run.ask) {
+          run.stop()
+          running.delete(code)
+        }
+      for (const asked of awaiting) {
+        if (running.size >= LOADS) return
+        if (running.has(asked.code) || ended.get(asked.code) === asked.ask)
+          continue
+        const done = () => {
+          if (running.get(asked.code)?.ask !== asked.ask) return false
+          running.delete(asked.code)
+          ended.set(asked.code, asked.ask)
+          return true
+        }
+        const stop = runLoad(
+          fetchRecordedSweeps(date, asked.code).pipe(
+            Effect.onExit((exit) =>
+              Effect.sync(() => {
+                if (!done()) return
+                // The answer's change loads the next code; no day, here.
+                if (Exit.isSuccess(exit) && Option.isSome(exit.value))
+                  store.answer(asked, exit.value.value)
+                else load()
+              })
+            )
+          )
+        )
+        running.set(asked.code, { ask: asked.ask, stop })
+      }
+    }
+    load()
+    const unsubscribe = store.subscribe(load)
+    return () => {
+      open = false
+      unsubscribe()
+      for (const { stop } of running.values()) stop()
+    }
+  }, [store, date, shown])
+}
+
 /**
  * The Watchlist sweeps tab (spec apinrdw/kumora#996): every sweep of the
  * watchlist's stock codes, newest first, up to a recorded day's `cursor`, or
@@ -63,21 +129,29 @@ const bigOnlySetting = Effect.runSync(
  */
 function WatchlistSweeps({
   store,
+  date,
+  shown,
   cursor,
   onSelect,
 }: {
   store: WatchlistSweepsStore
+  date: WibDate
+  shown: boolean
   cursor: ReplayCursor | undefined
   onSelect: (code: StockCode) => void
 }) {
+  useDayLoads(store, date, shown)
   const bigOnly = useSyncExternalStore(
     bigOnlySetting.subscribe,
     bigOnlySetting.snapshot,
     () => false
   )
   const at = useCursorSecond(cursor)
-  const shown = useCallback(() => store.rows(bigOnly, at), [store, bigOnly, at])
-  const rows = useSyncExternalStore(store.subscribe, shown, shown)
+  const listed = useCallback(
+    () => store.rows(bigOnly, at),
+    [store, bigOnly, at]
+  )
+  const rows = useSyncExternalStore(store.subscribe, listed, listed)
   const watching = useSyncExternalStore(
     store.subscribe,
     store.watching,
@@ -132,11 +206,12 @@ function WatchlistSweeps({
 
 /**
  * The page's Watchlist sweeps: one store per day over the watchlist's
- * `codes`, which live the page's `apply` feeds each viewer message, each
- * code's day so far loaded from the per-code recorded Sweeps resource
- * whenever the store awaits it, and the tab over it: live, or a recorded
- * `day`'s at its `cursor`, which hears no message, so each code loads once.
- * Its rows take their levels from `standouts`, the page's standout store.
+ * `codes`, which live the page's `apply` feeds each viewer message, and
+ * the tab over it, given whether it is shown: live, or a recorded `day`'s
+ * at its `cursor`, which hears no message, so each code loads once. While
+ * shown, the tab loads each code's day so far the store awaits from the
+ * per-code recorded Sweeps resource. Its rows take their levels from
+ * `standouts`, the page's standout store.
  */
 export function useWatchlistSweeps({
   day,
@@ -169,31 +244,16 @@ export function useWatchlistSweeps({
     hold({ day, date, store })
   }
   useEffect(() => store.watch(codes), [store, codes])
-  useEffect(() => {
-    // Each code's newest load; a newer ask cancels the one before it.
-    const loading = new Map<StockCode, { ask: number; stop: () => void }>()
-    const load = () => {
-      for (const asked of store.awaiting()) {
-        const held = loading.get(asked.code)
-        if (held?.ask === asked.ask) continue
-        held?.stop()
-        const stop = runLoad(
-          Effect.map(fetchRecordedSweeps(date, asked.code), (answer) => {
-            if (Option.isSome(answer)) store.answer(asked, answer.value)
-          })
-        )
-        loading.set(asked.code, { ask: asked.ask, stop })
-      }
-    }
-    load()
-    const unsubscribe = store.subscribe(load)
-    return () => {
-      unsubscribe()
-      for (const { stop } of loading.values()) stop()
-    }
-  }, [store, date])
-  const tab = (
-    <WatchlistSweeps store={store} cursor={cursor} onSelect={onSelect} />
+  // Shown or not as its panel is; live, the page's messages fill it either
+  // way.
+  const tab = (shown: boolean) => (
+    <WatchlistSweeps
+      store={store}
+      date={date}
+      shown={shown}
+      cursor={cursor}
+      onSelect={onSelect}
+    />
   )
   return { store, tab }
 }

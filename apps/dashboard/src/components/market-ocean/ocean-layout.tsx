@@ -217,8 +217,8 @@ export function OceanLayout({
   panes: Record<Content, ReactNode> & {
     sweeps: ReactNode | undefined
     allCodes: ReactNode | undefined
-    // None on a recorded day, for now.
-    watchlistSweeps: ReactNode | undefined
+    // Whether its tab is the one shown: hidden, it loads no day.
+    watchlistSweeps: ((shown: boolean) => ReactNode) | undefined
     sonar: (feed: HomeSlot) => ReactNode
     // The Sonar's feed as the page shows it before it hydrates, in each
     // place the feed may be: the Sonar's own, portalled, takes over.
@@ -414,7 +414,7 @@ export function OceanLayout({
         {panes.watchlistSweeps !== undefined &&
           panel(
             "watchlistSweeps",
-            panes.watchlistSweeps,
+            panes.watchlistSweeps(shown.pane === "watchlistSweeps"),
             cn("[grid-area:code]", SIZED)
           )}
         {/* The tape fills its pane, in place of Live Waves' set height: from
