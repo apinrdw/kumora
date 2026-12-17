@@ -884,3 +884,37 @@ for (const [width, height] of [
       await nothingOverflows(page)
     }
   })
+
+// Before the page hydrates (here, with no script at all), the server's
+// arrangement leaves no pane out: the Sonar's event feed is in its place,
+// and a phone shows the book and its readout.
+test.describe("before the page hydrates", () => {
+  test.use({ javaScriptEnabled: false })
+
+  test("the Events tab holds the Sonar's feed below 2560 px, and the Sonar from there", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1920, height: 1080 })
+    await page.goto(`${DASHBOARD}${PAGE}?code=BBCA&market=events`)
+    await expect(panes(page).Events).toBeVisible()
+    await page.setViewportSize({ width: 5120, height: 1440 })
+    await page.goto(`${DASHBOARD}${PAGE}?code=BBCA&market=sonar`)
+    await expect(
+      panes(page).Sonar.getByRole("region", { name: "Events" })
+    ).toBeVisible()
+  })
+
+  test("a phone shows the book and its readout, inside the page", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto(`${DASHBOARD}${PAGE}?code=BBCA`)
+    const all = panes(page)
+    for (const pane of [all.Book, all.Readout]) {
+      await expect(pane).toBeVisible()
+      const box = await boxOf(pane)
+      expect(box.x).toBeGreaterThanOrEqual(0)
+      expect(box.x + box.width).toBeLessThanOrEqual(391)
+    }
+  })
+})
