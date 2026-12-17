@@ -94,11 +94,11 @@ const byMinute = (sweeps: ReadonlyArray<Sweep>) => {
 //
 // A live row joins its level from `standouts`, the page's standout store; a
 // recorded day's holds none. A sweep alert marks the row whose sweep holds
-// its trades, as it marked them on the tape.
+// its trades, as it marked them on the tape. A snapshot keeps the marks: a
+// restarted object's holds only the alerts it decided since. A snapshot of
+// another WIB day drops them.
 // Decision: sweep alerts live only in object memory; the page keeps its marks
 // (apps/dashboard/docs/adr/0087-sweep-alerts-live-only-in-the-object-s-memory.md)
-// So a snapshot keeps the marks: a restarted object's holds only the alerts
-// it decided since. A snapshot of another WIB day drops them.
 export const makeWatchlistSweepsStore = (
   standouts: Pick<StandoutStore, "level" | "subscribe">
 ) =>
