@@ -220,7 +220,7 @@ test("a cold day replays, is never rechecked, and reloads from the browser's cac
   // Sweeps tab, which the reloads below keep in the URL.
   await page
     .getByRole("tablist", { name: "Code", exact: true })
-    .getByRole("tab", { name: "Sweeps" })
+    .getByRole("tab", { name: "Sweeps", exact: true })
     .click()
   await expect(page).toHaveURL(/[?&]pane=sweeps(&|$)/)
   const log = page.getByRole("region", { name: "Sweep log" })

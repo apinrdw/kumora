@@ -1,0 +1,121 @@
+// Market Ocean's Watchlist sweeps tab (spec apinrdw/kumora#996, ticket
+// apinrdw/kumora#999): every sweep of the watchlist's stock codes, newest
+// first, its day so far loaded when the page opens and the rest live from
+// the deltas; a row's click selects its code.
+import type { Page } from "@playwright/test"
+
+import { DASHBOARD, MEMBER } from "../support/accounts"
+import { marketNow, wibTime } from "../support/clock"
+import {
+  ajaibTradeToday,
+  freshCode,
+  freshTradeNumbers,
+  openIngest,
+} from "../support/ingest"
+import { expect, test } from "../support/test"
+import { WATCHLIST_KEY } from "../support/watchlist"
+
+test.use({
+  storageState: MEMBER.storageState,
+  viewport: { width: 1920, height: 1080 },
+})
+
+// Market Ocean on `code` with `watchlist` in this browser, hydrated, its
+// Watchlist sweeps tab picked.
+const openWatchlistSweeps = async (
+  page: Page,
+  code: string,
+  watchlist: ReadonlyArray<string>
+) => {
+  await page.addInitScript(
+    ([key, seeded]) => window.localStorage.setItem(key, JSON.stringify(seeded)),
+    [WATCHLIST_KEY, watchlist] as const
+  )
+  // Hydrated once its viewer socket opens, from an effect.
+  const live = page.waitForEvent("websocket", (socket) =>
+    socket.url().endsWith("/market-live/live")
+  )
+  await page.goto(`${DASHBOARD}/market-ocean?code=${code}`)
+  await live
+  const tabs = page.getByRole("tablist", { name: "Code", exact: true })
+  await tabs.getByRole("tab", { name: "Watchlist sweeps" }).click()
+  await expect(page).toHaveURL(/[?&]pane=watchlistSweeps(&|$)/)
+  return { tabs, list: page.getByRole("region", { name: "Watchlist sweeps" }) }
+}
+
+test("Watchlist sweeps lists a watched code's day so far and its live sweeps, newest first, marks a Big trade, and a row's click selects its code", async ({
+  page,
+}) => {
+  const relay = await openIngest()
+  const base = freshTradeNumbers()
+  const watched = freshCode("WS")
+  // Selected, never watched: its sweeps list nowhere here.
+  const other = freshCode("WO")
+  const now = marketNow()
+  const trade = (
+    seq: number,
+    ticker: string,
+    at: number,
+    lot: number,
+    type: "BUY" | "SELL"
+  ) =>
+    ajaibTradeToday({
+      seq: base + seq,
+      time: wibTime(at),
+      ticker,
+      price: 500,
+      lot,
+      type,
+    })
+  // Before the page opens: the day so far.
+  await relay.sendAjaib([
+    trade(1, watched, now - 4_000, 3, "BUY"),
+    trade(2, other, now - 4_000, 7, "BUY"),
+  ])
+  const { tabs, list } = await openWatchlistSweeps(page, other, [watched])
+  const rows = list.locator("button[data-code]")
+  await expect(rows).toHaveCount(1)
+  await expect(rows.first()).toHaveAttribute("data-code", watched)
+  await expect(rows.first()).toContainText("3 @ 500")
+
+  // Live: a sell, then a Big trade buy (20,000 lots at 500 is Rp1 B).
+  await relay.sendAjaib([
+    trade(3, watched, now - 2_000, 4, "SELL"),
+    trade(4, other, now - 2_000, 9, "SELL"),
+    trade(5, watched, now - 1_000, 20_000, "BUY"),
+  ])
+  await expect(rows).toHaveCount(3)
+  await expect(rows.nth(0)).toContainText("20,000 @ 500")
+  await expect(rows.nth(0)).toHaveAttribute("data-big", "true")
+  await expect(rows.nth(0)).toContainText("Big trade")
+  await expect(rows.nth(1)).toContainText("Sell")
+  await expect(rows.nth(1)).toContainText("4 @ 500")
+  await expect(rows.nth(2)).toContainText("3 @ 500")
+  await expect(list.getByLabel("Big sweeps shown")).toHaveText("Big 1")
+  await expect(list.locator(`button[data-code="${other}"]`)).toHaveCount(0)
+
+  // Clicking a row selects its code; the tab stays.
+  await rows.nth(1).click()
+  await expect(page).toHaveURL(new RegExp(`[?&]code=${watched}(&|$)`))
+  await expect(tabs.getByRole("tab", { selected: true })).toHaveText(
+    "Watchlist sweeps"
+  )
+  await tabs.getByRole("tab", { name: "Sweeps", exact: true }).click()
+  await expect(
+    page.getByRole("region", { name: "Sweep log" }).getByRole("heading")
+  ).toHaveText(`Buy/Sell sweeps · ${watched}`)
+})
+
+for (const [what, watchlist] of [
+  ["an empty watchlist", []],
+  ["a watchlist of an index alone", ["IHSG"]],
+] as const)
+  test(`Watchlist sweeps notes ${what} has no stock codes`, async ({
+    page,
+  }) => {
+    const { list } = await openWatchlistSweeps(page, "BBCA", watchlist)
+    await expect(list).toContainText(
+      "The watchlist has no stock codes. Add one to list its sweeps."
+    )
+    await expect(list.locator("button[data-code]")).toHaveCount(0)
+  })

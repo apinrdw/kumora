@@ -142,7 +142,7 @@ test("the All codes pane fills live with a code's standout sweeps at the picked 
   )
   await expect(list).toBeVisible()
   // The sweep log, a tab of the same group, is on the picked code.
-  await tabs.getByRole("tab", { name: "Sweeps" }).click()
+  await tabs.getByRole("tab", { name: "Sweeps", exact: true }).click()
   await expect(
     page.getByRole("region", { name: "Sweep log" }).getByRole("heading")
   ).toHaveText(`Buy/Sell sweeps · ${code}`)
@@ -271,7 +271,7 @@ test("a standout sweep worth Rp1 B or more is marked big in All codes and the sw
   // The selected code's sweep log marks and names it the same.
   await page
     .getByRole("tablist", { name: "Code", exact: true })
-    .getByRole("tab", { name: "Sweeps" })
+    .getByRole("tab", { name: "Sweeps", exact: true })
     .click()
   const log = page.getByRole("region", { name: "Sweep log" })
   const big = log.locator("button[data-big]")
