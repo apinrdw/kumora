@@ -6,6 +6,7 @@
 import { assert, describe, it } from "@effect/vitest"
 import {
   IngestProtocolVersion,
+  ORDER_QUEUE_PAGE_SIZE,
   OrderQueueCursor,
   StockCode,
   WibDate,
@@ -768,7 +769,46 @@ const laterPages = (count: number) =>
     body: laterPage([{ number: `2026121700100${k}`, queue: 3 + k }], true),
   }))
 
+// A first page of `count` resting buys.
+const pageOf = (count: number) =>
+  laterPage(
+    Array.from({ length: count }, (_, k) => ({
+      number: `202612170${String(k).padStart(5, "0")}`,
+      queue: k + 1,
+    }))
+  )
+
 describe("how much a level records", () => {
+  it.effect(
+    "a page longer than the relay asks for answers a failed fetch and records nothing",
+    () =>
+      Effect.gen(function* () {
+        const day = yield* tradingDay()
+        const relay = yield* day.connect
+        yield* day.stockbitAlive(relay)
+        const full = yield* day.fetched(
+          relay,
+          7800,
+          pageOf(ORDER_QUEUE_PAGE_SIZE),
+          "1 second"
+        )
+        assert.strictEqual(full.status, 200)
+        const longer = yield* day.fetched(
+          relay,
+          7825,
+          pageOf(ORDER_QUEUE_PAGE_SIZE + 1),
+          "1 second"
+        )
+        assert.strictEqual(longer.status, 502)
+        assert.deepStrictEqual(
+          yield* shownOf(
+            yield* day.recordedAt(7825, "2026-12-17T08:00:00.000Z")
+          ),
+          { _tag: "NotRecorded", until: undefined }
+        )
+      })
+  )
+
   it.effect(
     "a snapshot keeps its first 10 pages; a page past them answers but isn't recorded",
     () =>

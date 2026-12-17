@@ -265,6 +265,7 @@ export { SpecialBoardPath, decodeSpecialBoard } from "./special-board.ts"
 export type { SpecialBoard } from "./special-board.ts"
 export { priceLimitsOf, tickAt, ticksBetween } from "./ticks.ts"
 export {
+  ORDER_QUEUE_PAGE_SIZE,
   decodeOrderQueueAnswer,
   encodeOrderQueueAnswer,
 } from "./order-queue.ts"

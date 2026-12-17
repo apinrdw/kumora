@@ -4,6 +4,7 @@
 // decodes it, as it does backfill pages.
 import {
   IngestProtocolVersion,
+  ORDER_QUEUE_PAGE_SIZE,
   type IngestUp,
   type OrderQueueRequest,
 } from "@workspace/relay"
@@ -17,7 +18,7 @@ import { bearerFetch } from "./stockbit.ts"
 const ORDER_QUEUE_URL = "https://exodus.stockbit.com/order-trade/order-queue"
 
 // The whole level: every side, board and status, first in line on top, a
-// page of 100 (Stockbit's own page size). The page filters and sorts.
+// page of ORDER_QUEUE_PAGE_SIZE. The page filters and sorts.
 const wholeLevel = (message: OrderQueueRequest) =>
   Effect.sync(() => {
     const query = new URLSearchParams({
@@ -26,7 +27,7 @@ const wholeLevel = (message: OrderQueueRequest) =>
       action_type: "ACTION_TYPE_ALL",
       board_type: "BOARD_TYPE_ALL",
       order_status: "ORDER_STATUS_ALL",
-      limit: "100",
+      limit: String(ORDER_QUEUE_PAGE_SIZE),
       sort_by: "SORT_BY_QUEUE",
       sort_direction: "SORT_DIRECTION_ASC",
     })

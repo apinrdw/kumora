@@ -7,6 +7,11 @@ import { BrokerCode } from "./broker-codes.ts"
 import { StockCode } from "./codes.ts"
 import { Board, OrderQueueCursor, OrderQueuePrice } from "./envelope.ts"
 
+// The orders a page holds at most: the relay asks Stockbit for pages of 100,
+// its own page size, and the day refuses a longer one, so what a level
+// records stays bounded.
+export const ORDER_QUEUE_PAGE_SIZE = 100
+
 // An order's status, as Stockbit's Order Queue names them: open, partially
 // matched, matched, withdrawn or amended.
 const QueueOrderStatus = Schema.Literals([
