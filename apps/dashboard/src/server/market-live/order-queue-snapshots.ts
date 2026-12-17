@@ -3,8 +3,8 @@
 // starts a snapshot, keyed by its fetch time; a page loaded by scrolling
 // joins only a snapshot whose last page it continues. A replay time reads the
 // latest snapshot of the level at or before it, every page of it. The day's
-// move takes each level's snapshots to the archive (cold-days.ts), which
-// answers a replay time from them as the day did.
+// move stores each level's snapshots in R2 (cold-days.ts), and the cold day
+// answers a replay time from them as its object did.
 import {
   ORDER_QUEUE_PAGE_SIZE,
   StockCode,
@@ -28,8 +28,8 @@ export type Level = Pick<OrderQueueResource, "code" | "price">
 // recorded; a level keeps its latest snapshot and, of the rest, the
 // SNAPSHOTS_PER_LEVEL - 1 first by fetch time, whatever order they come in.
 // A level then holds at most ORDERS_PER_LEVEL orders (about 3 MB as JSON at
-// these limits), which the day's replay, its move and the archive's read each hold
-// whole (cold-day.test.ts moves and reads a level that full).
+// these limits), which the day's replay, its move and a cold day's answer each
+// hold whole (cold-day.test.ts moves and reads a level that full).
 // Decision: a day records only the Order queues viewers fetch
 // (apps/dashboard/docs/adr/0178-a-day-records-only-the-order-queues-viewers-fetch.md)
 export const PAGES_PER_SNAPSHOT = 10
@@ -61,7 +61,7 @@ export const snapshotAt = (
 // whether it read or not; empty on a last page), and `page` the page's
 // decoded answer as JSON: a field the answer gains joins without a
 // migration. Keyed by level first, so a snapshot's pages read together and
-// the day's move to the archive can read them a level at a time. A
+// the day's move can read them a level at a time. A
 // snapshot's page indexes run 0, 1, 2… with no gap, each continuing the one
 // before: a page joins only after a snapshot's last page, so no page is
 // ever replaced or skipped over.

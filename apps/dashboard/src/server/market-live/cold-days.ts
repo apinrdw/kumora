@@ -296,8 +296,8 @@ const writeBooks = Effect.fnUntraced(function* (
 })
 
 // Each Order queue level's snapshots after `after`, one object a level,
-// one encoded snapshot a line: the archive answers every replay time from
-// them as the day did (`coldOrderQueue`).
+// one encoded snapshot a line: the cold day answers every replay time from
+// them as its object did (`coldOrderQueue`).
 // Decision: a day records only the Order queues viewers fetch
 // (apps/dashboard/docs/adr/0178-a-day-records-only-the-order-queues-viewers-fetch.md)
 const writeOrderQueues = Effect.fnUntraced(function* (

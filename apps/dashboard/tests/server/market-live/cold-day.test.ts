@@ -941,7 +941,7 @@ describe("a cold day", () => {
           key.includes("/order-queue/")
         )
         assert.lengthOf(levels, 2)
-        // A full level is about 3 MB as JSON, which the archive's read holds.
+        // A full level is about 3 MB as JSON, which a cold day's answer holds.
         for (const key of levels)
           assert.isBelow(sealed.days.text(key, true)!.length, 4_000_000)
         const after = yield* worker(sealed)
