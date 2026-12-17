@@ -1,8 +1,8 @@
 import { IconRefresh, IconX } from "@tabler/icons-react"
 import { clientRuntime } from "@workspace/client"
-import type { OrderQueueAnswer, StockCode } from "@workspace/relay"
+import type { OrderQueueAnswer, QueueOrder, StockCode } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
-import { Effect, Fiber, Option, Predicate } from "effect"
+import { DateTime, Effect, Fiber, Option, Predicate } from "effect"
 import type { HttpClient } from "effect/http/HttpClient"
 import { useCallback, useEffect, useState, type ReactNode } from "react"
 
@@ -192,70 +192,105 @@ function Note({ children }: { children: ReactNode }) {
   )
 }
 
-function QueueBody({
-  shown,
+// The level's orders as the viewer filters and sorts them. Filters and sort
+// run over every order loaded, all pages; `end` stays below them, so a view
+// the filters empty can still ask for more.
+function QueueOrders({
+  orders,
   price,
   filters,
   sort,
   onSort,
-  retry,
-  pages,
+  end,
 }: {
-  shown: Shown
+  orders: ReadonlyArray<QueueOrder>
   price: number
   filters: OrderQueueFilters
   sort: QueueSort
   onSort: (sort: QueueSort) => void
-  retry: () => void
+  end?: ReactNode
+}) {
+  const rows = filterRows(queueRows(orders), filters)
+  if (rows.length === 0)
+    return (
+      <>
+        <Note>No orders match the filters at {figure(price)}.</Note>
+        {end}
+      </>
+    )
+  return (
+    <QueueTable rows={sortRows(rows, sort)} sort={sort} onSort={onSort}>
+      {end}
+    </QueueTable>
+  )
+}
+
+type Answered = Exclude<
+  OrderQueueAnswer,
+  { _tag: "NotConnected" | "NotRecorded" }
+>
+
+// An answer with orders: a fetched page with those loaded after it, or a
+// recorded snapshot whole.
+function AnsweredOrders({
+  answer,
+  pages,
+  ...view
+}: Omit<Parameters<typeof QueueOrders>[0], "orders" | "end"> & {
+  answer: Answered
   pages: ReturnType<typeof useOrderQueuePages>
 }) {
-  switch (shown._tag) {
-    case "Loading":
-      return <Note>Fetching from Stockbit…</Note>
-    case "NotRecorded":
-      return <Note>Not recorded</Note>
-    case "Failed":
-      return (
-        <Note>
-          <p>The Order queue didn't load: Stockbit didn't answer in time.</p>
-          <KButton variant="secondary" size="sm" onClick={retry}>
-            Try again
-          </KButton>
-        </Note>
-      )
-    case "Answered": {
-      const { answer } = shown
-      if (answer._tag === "NotConnected")
-        return (
-          <Note>
-            <p>Stockbit isn't connected.</p>
-            <p>
-              {answer.lastSeen === undefined
-                ? "Not seen today."
-                : `Last seen ${clock(answer.lastSeen)}.`}
-            </p>
-          </Note>
-        )
-      if (answer.orders.length === 0)
-        return <Note>No orders at {figure(price)}.</Note>
-      // Filters and sort run over every loaded page; the end stays below
-      // them, so a view the filters empty can still ask for more.
-      const rows = filterRows(queueRows(pages.orders), filters)
-      const end = <OrderQueueEnd {...pages} />
-      if (rows.length === 0)
-        return (
-          <>
-            <Note>No orders match the filters at {figure(price)}.</Note>
-            {end}
-          </>
-        )
-      return (
-        <QueueTable rows={sortRows(rows, sort)} sort={sort} onSort={onSort}>
-          {end}
-        </QueueTable>
-      )
-    }
-  }
+  if (answer.orders.length === 0)
+    return <Note>No orders at {figure(view.price)}.</Note>
+  return answer._tag === "Fetched" ? (
+    <QueueOrders
+      {...view}
+      orders={pages.orders}
+      end={<OrderQueueEnd {...pages} />}
+    />
+  ) : (
+    <QueueOrders {...view} orders={answer.orders} />
+  )
+}
+
+function QueueBody({
+  shown,
+  retry,
+  replayed,
+  ...view
+}: Omit<Parameters<typeof AnsweredOrders>[0], "answer"> & {
+  shown: Shown
+  retry: () => void
+  replayed: boolean
+}) {
+  if (shown._tag === "Loading")
+    return <Note>{replayed ? "Loading…" : "Fetching from Stockbit…"}</Note>
+  if (shown._tag === "Failed")
+    return (
+      <Note>
+        <p>The Order queue didn't load: Stockbit didn't answer in time.</p>
+        <KButton variant="secondary" size="sm" onClick={retry}>
+          Try again
+        </KButton>
+      </Note>
+    )
+  const answer =
+    shown._tag === "Answered"
+      ? shown.answer
+      : ({ _tag: "NotRecorded" } as const)
+  if (answer._tag === "NotRecorded") return <Note>Not recorded</Note>
+  if (answer._tag === "NotConnected")
+    return (
+      <Note>
+        <p>Stockbit isn't connected.</p>
+        <p>
+          {answer.lastSeen === undefined
+            ? "Not seen today."
+            : `Last seen ${clock(answer.lastSeen)}.`}
+        </p>
+      </Note>
+    )
+  return <AnsweredOrders {...view} answer={answer} />
 }
 
 // What the viewer chose to see of the clicked level: its price, which they
@@ -288,22 +323,45 @@ function useQueueView(level: OrderQueueLevel) {
   }
 }
 
+// How long before the replay time a recorded snapshot was fetched. Only a
+// replay at the close reads one fetched after it.
+const ageOf = (fetchedAt: DateTime.Utc, replayAt: number) => {
+  const ms = replayAt - DateTime.toEpochMillis(fetchedAt)
+  if (ms < 0) return "after the close"
+  const minutes = Math.floor(ms / 60_000)
+  return `${minutes < 1 ? "under 1" : figure(minutes)} min before the replay time`
+}
+
+// Where the shown answer came from and when.
+const freshnessOf = (shown: Shown, replayAt: number | undefined) => {
+  if (shown._tag !== "Answered") return undefined
+  const { answer } = shown
+  if (answer._tag === "Fetched")
+    return `Stockbit · fetched ${clock(answer.fetchedAt)}`
+  if (answer._tag === "Recorded" && replayAt !== undefined)
+    return `Recorded · fetched ${clock(answer.fetchedAt)}, ${ageOf(answer.fetchedAt, replayAt)}`
+  return undefined
+}
+
 /**
  * One level's Order queue: the single orders queued at `level`'s price,
  * first in line on top, as `load` answers them, with their source and fetch
- * time, Refresh and Close. It fills the frame it is put in: below the order
- * book here, or a dialog's body.
+ * time, Refresh and Close. Replayed at `replayAt` on a recorded day, it shows
+ * the snapshot's age and no Refresh. It fills the frame it is put in: below
+ * the order book here, or a dialog's body.
  */
 export function OrderQueuePanel({
   code,
   level,
   load,
   onClose,
+  replayAt,
 }: {
   code: StockCode
   level: OrderQueueLevel
   load: OrderQueueLoad
   onClose: () => void
+  replayAt?: number | undefined
 }) {
   const view = useQueueView(level)
   const { shown, loading, refresh } = useOrderQueue(code, view.price, load)
@@ -311,7 +369,6 @@ export function OrderQueuePanel({
     shown._tag === "Answered" && shown.answer._tag === "Fetched"
       ? shown.answer
       : undefined
-  const fetchedAt = fetched?.fetchedAt
   const pages = useOrderQueuePages(
     fetched,
     useCallback(
@@ -319,6 +376,7 @@ export function OrderQueuePanel({
       [load, code, view.price]
     )
   )
+  const freshness = freshnessOf(shown, replayAt)
   return (
     <section aria-label="Order queue" className="flex min-w-0 flex-col gap-2">
       <header className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -332,9 +390,9 @@ export function OrderQueuePanel({
         >
           {level.side === "bid" ? "Bid" : "Offer"} {figure(view.price)}
         </span>
-        {fetchedAt !== undefined && (
+        {freshness !== undefined && (
           <span className="text-[11px] text-muted-foreground tabular-nums">
-            Stockbit · fetched {clock(fetchedAt)}
+            {freshness}
           </span>
         )}
         <span className="ml-auto">
@@ -351,17 +409,20 @@ export function OrderQueuePanel({
         onFilters={view.setFilters}
         price={view.price}
         onPrice={view.setPrice}
+        // A recorded snapshot is fixed: nothing to fetch again.
         end={
-          <KButton
-            variant="secondary"
-            size="sm"
-            icon={IconRefresh}
-            loading={loading && shown._tag !== "Loading"}
-            disabled={loading}
-            onClick={refresh}
-          >
-            Refresh
-          </KButton>
+          replayAt === undefined && (
+            <KButton
+              variant="secondary"
+              size="sm"
+              icon={IconRefresh}
+              loading={loading && shown._tag !== "Loading"}
+              disabled={loading}
+              onClick={refresh}
+            >
+              Refresh
+            </KButton>
+          )
         }
       />
       <QueueBody
@@ -372,6 +433,7 @@ export function OrderQueuePanel({
         onSort={view.setSort}
         retry={refresh}
         pages={pages}
+        replayed={replayAt !== undefined}
       />
     </section>
   )

@@ -684,10 +684,12 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
   const onDemand = yield* makeOnDemand({ viewers: options.viewers, ingests })
   const feedLags = yield* makeFeedLagLog
   const market = yield* makeMarketConditions(options.date)
-  // Live only: a sealed day's Order queues are its recorded ones.
+  // Fetched on the live day only; recorded ones are asked by replay time.
   const orderQueue = yield* makeOrderQueue({
+    sql: options.sql,
     ingests,
     live: Effect.sync(() => today && !sealed),
+    sealed: Effect.sync(() => sealed),
     stockbit: Effect.gen(function* () {
       const { feeds } = yield* market.conditions
       return {

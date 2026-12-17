@@ -75,12 +75,14 @@ export type RecordedResource =
   // day only.
   | { readonly _tag: "Bubbles" }
   // One code's Order queue at one price, the page after `cursor` when given:
-  // fetched from Stockbit on the live day (spec apinrdw/kumora#988).
+  // fetched from Stockbit on the live day (spec apinrdw/kumora#988). With
+  // `at`, the recorded one: the snapshot the day stored at or before it.
   | {
       readonly _tag: "OrderQueue"
       readonly code: StockCode
       readonly price: number
       readonly cursor?: string
+      readonly at?: DateTime.Utc
     }
 
 // A cursor without `before` writes the query a page has always
@@ -123,6 +125,10 @@ export const recordedDayPath = (date: WibDate, resource: RecordedResource) =>
         return `${base}/bubbles`
       case "OrderQueue": {
         const path = `${base}/order-queue/${resource.code}?price=${resource.price}`
+        // Decision: a recorded day's path carries the viewer protocol version
+        // (packages/relay/docs/adr/0021-the-recorded-day-path-carries-the-viewer-protocol-version.md)
+        if (resource.at !== undefined)
+          return `${path}&at=${DateTime.toEpochMillis(resource.at)}&v=${ViewerProtocolVersion}`
         return resource.cursor === undefined
           ? path
           : `${path}&after=${resource.cursor}`
@@ -176,8 +182,8 @@ const cursorOf = Effect.fnUntraced(function* (
   )
 })
 
-// An Order queue's query: a whole positive price, and `after` when it names
-// a cursor.
+// An Order queue's query: a whole positive price, and `at` when it names a
+// replay time, or `after` when it names a cursor.
 const orderQueueOf = Effect.fnUntraced(function* (
   code: StockCode,
   search: ReadonlyMap<string, string>
@@ -186,6 +192,11 @@ const orderQueueOf = Effect.fnUntraced(function* (
   if (price === undefined || !/^[1-9]\d{0,9}$/.test(price))
     return Option.none<RecordedResource>()
   const resource = { _tag: "OrderQueue" as const, code, price: Number(price) }
+  if (search.has("at"))
+    return Option.map(
+      yield* instantOf(search.get("at")),
+      (at): RecordedResource => ({ ...resource, at })
+    )
   const after = search.get("after")
   if (after === undefined) return Option.some<RecordedResource>(resource)
   return Option.map(decodeCursor(after), (cursor): RecordedResource => ({

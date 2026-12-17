@@ -642,3 +642,79 @@ test("Close closes it", () => {
   act(() => button(host, "Close Order queue")!.click())
   expect(closed).toBe(1)
 })
+
+// A recorded day's panel: replayed at `replayAt`, epoch millis.
+const renderRecorded = (load: OrderQueueLoad, replayAt: number) => {
+  const host = document.createElement("div")
+  document.body.append(host)
+  root = createRoot(host)
+  const show = (at: number) =>
+    act(() =>
+      root!.render(
+        <OrderQueuePanel
+          code={SINI}
+          level={{ side: "bid", price: 7_800 }}
+          load={load}
+          onClose={() => {}}
+          replayAt={at}
+        />
+      )
+    )
+  show(replayAt)
+  return { host, show }
+}
+
+const recorded = (orders: ReadonlyArray<QueueOrder>): OrderQueueAnswer => ({
+  _tag: "Recorded",
+  code: SINI,
+  price: 7_800,
+  // 09:30:01 WIB.
+  fetchedAt: DateTime.makeUnsafe("2026-12-17T02:30:01Z"),
+  orders,
+})
+
+test("a recorded Order queue says when it was fetched, how long before the replay time, with no Refresh", async () => {
+  const { load, settle } = loader()
+  // 09:42:30 WIB.
+  const { host, show } = renderRecorded(
+    load,
+    Date.parse("2026-12-17T02:42:30Z")
+  )
+  expect(button(host, "Refresh")).toBeUndefined()
+  await settle(Option.some(recorded(QUEUE)))
+  expect(host.textContent).toContain(
+    "Recorded · fetched 09:30:01, 12 min before the replay time"
+  )
+  expect(host.textContent).not.toContain("Stockbit · fetched")
+  // The open filter hides the withdrawn one, as live.
+  expect(rows(host)).toHaveLength(3)
+  expect(button(host, "Refresh")).toBeUndefined()
+  // The age follows the replay time.
+  show(Date.parse("2026-12-17T02:30:31Z"))
+  expect(host.textContent).toContain(
+    "Recorded · fetched 09:30:01, under 1 min before the replay time"
+  )
+})
+
+test("a level nobody fetched by the replay time says Not recorded", async () => {
+  const { load, settle } = loader()
+  const { host } = renderRecorded(load, Date.parse("2026-12-17T02:42:30Z"))
+  await settle(Option.some({ _tag: "NotRecorded" }))
+  expect(host.textContent).toContain("Not recorded")
+  expect(rows(host)).toHaveLength(0)
+})
+
+test("a snapshot fetched after the close, replayed at the close, says so", async () => {
+  const { load, settle } = loader()
+  // Replayed at 16:15:00 WIB, the close; fetched at 16:20:00 WIB.
+  const { host } = renderRecorded(load, Date.parse("2026-12-17T09:15:00Z"))
+  await settle(
+    Option.some({
+      ...recorded(QUEUE),
+      fetchedAt: DateTime.makeUnsafe("2026-12-17T09:20:00Z"),
+    })
+  )
+  expect(host.textContent).toContain(
+    "Recorded · fetched 16:20:00, after the close"
+  )
+})

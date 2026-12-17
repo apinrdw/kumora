@@ -16,9 +16,13 @@ import {
 } from "@workspace/relay"
 import { DateTime, Deferred, Effect, Option, Schema } from "effect"
 
+import type { Sql } from "./day-store.ts"
+import { makeOrderQueueSnapshots } from "./order-queue-snapshots.ts"
+import { SEALED_CACHE } from "./routes.ts"
 import type { Peer } from "./trading-day.ts"
 
 type OrderQueueResource = Extract<RecordedResource, { _tag: "OrderQueue" }>
+type Fetched = Extract<OrderQueueAnswer, { _tag: "Fetched" }>
 
 // Stockbit's own dialog gives a call 1 s; Kumora's also waits for the relay's
 // round trip and the Stockbit pacer, behind any call already spaced there.
@@ -27,17 +31,28 @@ const PAGE_WAIT = "8 seconds"
 // Live answers change with every fetch: never kept.
 const LIVE_CACHE = "private, no-store"
 
-const answered = (status: number, body: string | null = null) =>
+const answered = (
+  status: number,
+  body: string | null = null,
+  cacheControl = LIVE_CACHE
+) =>
   new Response(body, {
     status,
     headers: {
-      "Cache-Control": LIVE_CACHE,
+      "Cache-Control": cacheControl,
       ...(body === null ? {} : { "Content-Type": "application/json" }),
     },
   })
 
-const answerOf = Effect.fnUntraced(function* (answer: OrderQueueAnswer) {
-  return answered(200, yield* Effect.orDie(encodeOrderQueueAnswer(answer)))
+const answerOf = Effect.fnUntraced(function* (
+  answer: OrderQueueAnswer,
+  cacheControl = LIVE_CACHE
+) {
+  return answered(
+    200,
+    yield* Effect.orDie(encodeOrderQueueAnswer(answer)),
+    cacheControl
+  )
 })
 
 // Stockbit's `GET /order-trade/order-queue` page, as its web bundle reads it
@@ -155,13 +170,13 @@ const fetchedOf = Effect.fnUntraced(function* (
   resource: OrderQueueResource,
   page: OrderQueuePage
 ) {
-  if (page.status !== 200) return Option.none<OrderQueueAnswer>()
+  if (page.status !== 200) return Option.none<Fetched>()
   const body = decodePage(page.body)
-  if (Option.isNone(body)) return Option.none<OrderQueueAnswer>()
+  if (Option.isNone(body)) return Option.none<Fetched>()
   const orders = (yield* Effect.forEach(body.value.data.orders, orderOf))
     .filter(Option.isSome)
     .map((order) => order.value)
-  return Option.some<OrderQueueAnswer>({
+  return Option.some<Fetched>({
     _tag: "Fetched",
     code: resource.code,
     price: resource.price,
@@ -178,20 +193,29 @@ const newRequestId = Effect.sync(() =>
 )
 
 export const makeOrderQueue = Effect.fnUntraced(function* (options: {
+  // The day store's database, which keeps the fetched pages.
+  readonly sql: Sql
   // Every ingest socket the object holds, ready or not.
   readonly ingests: Effect.Effect<ReadonlyArray<Peer>>
   // Whether the day is live: today's, not sealed.
   readonly live: Effect.Effect<boolean>
+  // Whether the day is sealed: its recorded answers never change.
+  readonly sealed: Effect.Effect<boolean>
   // Whether Stockbit's feed is connected now, and when it was last seen.
   readonly stockbit: Effect.Effect<{
     readonly connected: boolean
     readonly lastSeen: DateTime.Utc | undefined
   }>
 }) {
-  // The requests sent down and not yet answered, by id.
+  const snapshots = yield* makeOrderQueueSnapshots(options.sql)
+  // The requests sent down and not yet answered, by id: what each asked,
+  // and its page's answer once it comes, none when it isn't one.
   const waiting = new Map<
     OrderQueueRequestId,
-    Deferred.Deferred<OrderQueuePage>
+    {
+      readonly resource: OrderQueueResource
+      readonly paged: Deferred.Deferred<Option.Option<Fetched>>
+    }
   >()
 
   // The newest ready socket: an older one may be a relay that went quiet
@@ -205,24 +229,29 @@ export const makeOrderQueue = Effect.fnUntraced(function* (options: {
   // The wait for the page, run outside the day's turn: the page arrives
   // through the turn.
   const answerWhenPaged = (
-    resource: OrderQueueResource,
     requestId: OrderQueueRequestId,
-    paged: Deferred.Deferred<OrderQueuePage>
+    paged: Deferred.Deferred<Option.Option<Fetched>>
   ) =>
     Effect.gen(function* () {
       const page = yield* Effect.timeoutOption(Deferred.await(paged), PAGE_WAIT)
       if (Option.isNone(page)) return answered(504)
-      const answer = yield* fetchedOf(resource, page.value)
-      return Option.isNone(answer)
+      return Option.isNone(page.value)
         ? answered(502)
-        : yield* answerOf(answer.value)
+        : yield* answerOf(page.value.value)
     }).pipe(Effect.ensuring(Effect.sync(() => waiting.delete(requestId))))
 
-  // In the day's turn: the answer at once (not live, not connected), or the
-  // wait for the page of the request this sent down.
+  // In the day's turn: the answer at once (a replay time's, not live, not
+  // connected), or the wait for the page of the request this sent down.
   // Decision: on-demand fetches ride the ingest socket with a request id
   // (packages/relay/docs/adr/0032-on-demand-fetches-ride-the-ingest-socket-with-a-request-id.md)
   const ask = Effect.fnUntraced(function* (resource: OrderQueueResource) {
+    if (resource.at !== undefined)
+      return Effect.succeed(
+        yield* answerOf(
+          yield* snapshots.answerAt(resource.code, resource.price, resource.at),
+          (yield* options.sealed) ? SEALED_CACHE : "no-store"
+        )
+      )
     if (!(yield* options.live)) return Effect.succeed(answered(404))
     const stockbit = yield* options.stockbit
     const socket = yield* readySocket
@@ -235,8 +264,8 @@ export const makeOrderQueue = Effect.fnUntraced(function* (options: {
         )
       )
     const requestId = yield* newRequestId
-    const paged = yield* Deferred.make<OrderQueuePage>()
-    waiting.set(requestId, paged)
+    const paged = yield* Deferred.make<Option.Option<Fetched>>()
+    waiting.set(requestId, { resource, paged })
     yield* socket.send(
       yield* Effect.orDie(
         encodeIngestDown({
@@ -248,18 +277,21 @@ export const makeOrderQueue = Effect.fnUntraced(function* (options: {
         })
       )
     )
-    return answerWhenPaged(resource, requestId, paged)
+    return answerWhenPaged(requestId, paged)
   })
 
-  // A page from the relay: it answers the request with its id, if one waits.
-  // Any other is ignored.
-  const page = (message: OrderQueuePage) =>
-    Effect.suspend(() => {
-      const paged = waiting.get(message.requestId)
-      return paged === undefined
-        ? Effect.void
-        : Effect.asVoid(Deferred.succeed(paged, message))
-    })
+  // A page from the relay, in the day's turn: it answers the request with
+  // its id, if one waits, and the day records it. Any other is ignored.
+  // Decision: a day records only the Order queues viewers fetch
+  // (apps/dashboard/docs/adr/0178-a-day-records-only-the-order-queues-viewers-fetch.md)
+  const page = Effect.fnUntraced(function* (message: OrderQueuePage) {
+    const asked = waiting.get(message.requestId)
+    if (asked === undefined) return
+    const fetched = yield* fetchedOf(asked.resource, message)
+    if (Option.isSome(fetched))
+      yield* snapshots.record(fetched.value, asked.resource.cursor)
+    yield* Deferred.succeed(asked.paged, fetched)
+  })
 
   return { ask, page }
 })
