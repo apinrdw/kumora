@@ -2,6 +2,7 @@
 // The Order queue panel (spec apinrdw/kumora#988, ticket #989): what a
 // viewer sees of one level's Order queue, from what its loader answers.
 import {
+  BrokerCode,
   StockCode,
   type OrderQueueAnswer,
   type QueueOrder,
@@ -51,16 +52,18 @@ const order = (
   board: "RG",
 })
 
-// 09:30:01 WIB.
+// 09:30:01 WIB, the market open.
 const fetched = (
   orders: ReadonlyArray<QueueOrder>,
-  at = "2026-12-17T02:30:01Z"
+  at = "2026-12-17T02:30:01Z",
+  marketOpen = true
 ): OrderQueueAnswer => ({
   _tag: "Fetched",
   code: SINI,
   price: 7_800,
   fetchedAt: DateTime.makeUnsafe(at),
   hasNextPage: false,
+  marketOpen,
   orders,
 })
 
@@ -200,6 +203,56 @@ test("shows the level's orders first in line on top, in Stockbit's ten columns",
   expect(host.querySelector("section")?.getAttribute("aria-label")).toBe(
     "Order queue"
   )
+})
+
+test("after the close, a Broker column shows each order's broker code", async () => {
+  const { load, settle } = loader()
+  const { host } = render(load)
+  const [first, second, third] = QUEUE
+  await settle(
+    Option.some(
+      fetched(
+        [
+          { ...first!, broker: BrokerCode.make("YP") },
+          { ...second!, broker: BrokerCode.make("CC") },
+          // An order Stockbit sent no broker code for.
+          third!,
+        ],
+        // 16:30:01 WIB.
+        "2026-12-17T09:30:01Z",
+        false
+      )
+    )
+  )
+  expect(headers(host)).toEqual([
+    "Queue",
+    "Time",
+    "Action",
+    "Price",
+    "Status",
+    "Open",
+    "Lot",
+    "Queue lot",
+    "Board",
+    "Order ID",
+    "Broker",
+  ])
+  expect(rows(host).map((row) => [row[9], row[10]])).toEqual([
+    ["101", "YP"],
+    ["102", "CC"],
+    ["103", "—"],
+  ])
+})
+
+test("during the session, the Broker column is hidden", async () => {
+  const { load, settle } = loader()
+  const { host } = render(load)
+  // Even were a broker code sent while the market is open.
+  await settle(
+    Option.some(fetched([{ ...QUEUE[0]!, broker: BrokerCode.make("YP") }]))
+  )
+  expect(headers(host)).not.toContain("Broker")
+  expect(rows(host)[0]).toHaveLength(10)
 })
 
 test("Refresh fetches the level again and shows the new fetch time", async () => {

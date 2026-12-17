@@ -132,15 +132,24 @@ const COLUMNS = [
   "Order ID",
 ] as const
 
-function QueueTable({ orders }: { orders: ReadonlyArray<QueueOrder> }) {
+// Stockbit fills each order's broker code only after the close, so the
+// column shows only for a page fetched then.
+function QueueTable({
+  orders,
+  marketOpen,
+}: {
+  orders: ReadonlyArray<QueueOrder>
+  marketOpen: boolean
+}) {
   const lots = queueLots(orders)
+  const columns = marketOpen ? COLUMNS : [...COLUMNS, "Broker"]
   return (
     // The table scrolls sideways in its own frame, never the page.
     <div className="overflow-x-auto">
       <table className="w-full text-[12px] whitespace-nowrap tabular-nums">
         <thead className="text-[10px] tracking-[0.08em] text-muted-foreground uppercase">
           <tr className="h-6">
-            {COLUMNS.map((column) => (
+            {columns.map((column) => (
               <th
                 key={column}
                 scope="col"
@@ -179,6 +188,9 @@ function QueueTable({ orders }: { orders: ReadonlyArray<QueueOrder> }) {
               <td className="px-2 text-right text-muted-foreground">
                 {order.orderId}
               </td>
+              {!marketOpen && (
+                <td className="px-2 text-right">{order.broker ?? "—"}</td>
+              )}
             </tr>
           ))}
         </tbody>
@@ -233,7 +245,9 @@ function QueueBody({
         )
       if (answer.orders.length === 0)
         return <Note>No orders at {figure(price)}.</Note>
-      return <QueueTable orders={answer.orders} />
+      return (
+        <QueueTable orders={answer.orders} marketOpen={answer.marketOpen} />
+      )
     }
   }
 }
