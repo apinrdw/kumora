@@ -4,6 +4,7 @@
 // up or the wait runs out, and answers with the decoded orders.
 import {
   BrokerCode,
+  ORDER_QUEUE_PAGE_SIZE,
   OrderQueueCursor,
   OrderQueueRequestId,
   WIB_UTC_OFFSET_HOURS,
@@ -55,11 +56,14 @@ const answerOf = Effect.fnUntraced(function* (
 // Stockbit's `GET /order-trade/order-queue` page, as its web bundle reads it
 // (v3.60.0, chunk 66629 module 4746): `data.orders`,
 // `data.pagination.has_next_page` and `data.is_open_market`. Numbers may
-// come as numbers or as comma-grouped text.
+// come as numbers or as comma-grouped text. A page longer than the relay
+// asks for isn't read, so what a level records stays bounded.
 const StockbitPage = Schema.fromJsonString(
   Schema.Struct({
     data: Schema.Struct({
-      orders: Schema.Array(Schema.Unknown),
+      orders: Schema.Array(Schema.Unknown).check(
+        Schema.isMaxLength(ORDER_QUEUE_PAGE_SIZE)
+      ),
       pagination: Schema.optionalKey(
         Schema.Struct({ has_next_page: Schema.optionalKey(Schema.Boolean) })
       ),
