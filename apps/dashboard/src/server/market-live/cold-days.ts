@@ -3,7 +3,7 @@
 // This module holds the move's steps that write a day's answers and mark it
 // cold, the read the Worker answers a cold day's GET with (days.ts), and the
 // emptied object's answers (`coldDay`).
-import { gzipSync } from "node:zlib"
+import { gunzipSync, gzipSync } from "node:zlib"
 
 import {
   BrokerCodesProtocolVersion,
@@ -13,7 +13,9 @@ import {
   TradeNumber,
   brokerCodesAfter,
   decodeBrokerCodesStatus,
+  decodeOrderQueueAnswer,
   encodeBrokerCodesStatus,
+  encodeOrderQueueAnswer,
   encodeRecordedBookEvents,
   encodeRecordedOrderFlowEvents,
   ViewerProtocolVersion,
@@ -44,6 +46,11 @@ import {
   type TapeSource,
 } from "./cold-tape.ts"
 import { checkedBatch, noStoreAnswer } from "./broker-codes.ts"
+import {
+  snapshotAt,
+  type Level,
+  type Snapshot,
+} from "./order-queue-snapshots.ts"
 import { dayValuesResponse, noDayValues } from "./previous-values.ts"
 import { dayVolumesResponse, noDayVolumes } from "./volume-baselines.ts"
 
@@ -58,7 +65,8 @@ const EventsRecorded = Schema.fromJsonString(
 const encodeEventsRecorded = Schema.encodeEffect(EventsRecorded)
 const decodeEventsRecorded = Schema.decodeUnknownEffect(EventsRecorded)
 
-// What a move can write: the Order queue is fetched live, never moved.
+// What a move writes as answers: the Order queue moves by level instead
+// (`writeOrderQueues`), as its answer differs at each replay time.
 type MovedResource = Exclude<RecordedResource, { readonly _tag: "OrderQueue" }>
 
 // The resources the move writes, each once for the day.
@@ -112,6 +120,17 @@ export interface DayToMove {
       code: StockCode
     ) => Effect.Effect<ReadonlyArray<StoredBookChunk>>
   }
+  // The day's recorded Order queues (order-queue-snapshots.ts): its levels
+  // past one, by code then price, and each level's snapshots.
+  readonly orderQueues: {
+    readonly levels: (
+      after: Level | undefined,
+      limit: number
+    ) => Effect.Effect<ReadonlyArray<Level>>
+    readonly snapshotsOf: (
+      level: Level
+    ) => Effect.Effect<ReadonlyArray<Snapshot>>
+  }
 }
 
 // Where a move stopped: the step it runs next and, in a step that walks
@@ -120,6 +139,11 @@ export const MoveProgress = Schema.Union([
   Schema.TaggedStruct("Answers", { after: Schema.optionalKey(StockCode) }),
   Schema.TaggedStruct("Tape", { tape: TapeProgress }),
   Schema.TaggedStruct("Books", { after: Schema.optionalKey(StockCode) }),
+  Schema.TaggedStruct("OrderQueues", {
+    after: Schema.optionalKey(
+      Schema.Struct({ code: StockCode, price: Schema.Finite })
+    ),
+  }),
   Schema.TaggedStruct("Finish", {}),
 ])
 export type MoveProgress = typeof MoveProgress.Type
@@ -129,6 +153,7 @@ export type MoveProgress = typeof MoveProgress.Type
 const CODES_PER_RUN = 250
 const SEGMENTS_PER_RUN = 50
 const BOOKS_PER_RUN = 20
+const ORDER_QUEUE_LEVELS_PER_RUN = 100
 
 // The codes after `after`, at most `limit`, and whether any is left past
 // them.
@@ -146,7 +171,8 @@ const slice = (
 // One step of a sealed day's move to R2 from `progress`, answering where
 // the next starts; "Cold" once the index marked it. The steps: the day's
 // answers and each code's views, the tape's blocks and index (cold-tape.ts),
-// each code's book (cold-books.ts), then `status.json` and
+// each code's book (cold-books.ts), each Order queue level's snapshots,
+// then `status.json` and
 // `day-values.json`, then `manifest.json`, then the index marks the day
 // cold. Each step rewrites
 // the same keys, so a move that fails partway leaves the day hot, and a
@@ -168,6 +194,8 @@ export const moveStep = (
       return writeTape(step, progress.tape)
     case "Books":
       return writeBooks(step, progress.after)
+    case "OrderQueues":
+      return writeOrderQueues(step, progress.after)
     case "Finish":
       return finish(step, target.markCold)
   }
@@ -255,9 +283,45 @@ const writeBooks = Effect.fnUntraced(function* (
       yield* packBook(yield* day.books.chunksOf(code)),
       "application/octet-stream"
     )
+  // A day with no Order queue recorded skips their step.
   const next: MoveProgress = more
     ? { _tag: "Books", after: run.at(-1)! }
-    : { _tag: "Finish" }
+    : (yield* day.orderQueues.levels(undefined, 1)).length > 0
+      ? { _tag: "OrderQueues" }
+      : { _tag: "Finish" }
+  return next
+})
+
+// Each Order queue level's snapshots after `after`, one object a level,
+// one encoded snapshot a line: the archive answers every replay time from
+// them as the day did (`coldOrderQueue`).
+// Decision: a day records only the Order queues viewers fetch
+// (apps/dashboard/docs/adr/0178-a-day-records-only-the-order-queues-viewers-fetch.md)
+const writeOrderQueues = Effect.fnUntraced(function* (
+  { date, bucket, day }: MoveStep,
+  after: Level | undefined
+) {
+  const keys = yield* dayKeys(date)
+  const run = yield* day.orderQueues.levels(
+    after,
+    ORDER_QUEUE_LEVELS_PER_RUN + 1
+  )
+  for (const level of run.slice(0, ORDER_QUEUE_LEVELS_PER_RUN)) {
+    const lines = yield* Effect.forEach(
+      yield* day.orderQueues.snapshotsOf(level),
+      (snapshot) => Effect.orDie(encodeOrderQueueAnswer(snapshot))
+    )
+    yield* putObject(
+      bucket,
+      keys.orderQueue(level.code, level.price),
+      gzipSync(lines.join("\n")),
+      "application/jsonl"
+    )
+  }
+  const next: MoveProgress =
+    run.length > ORDER_QUEUE_LEVELS_PER_RUN
+      ? { _tag: "OrderQueues", after: run[ORDER_QUEUE_LEVELS_PER_RUN - 1]! }
+      : { _tag: "Finish" }
   return next
 })
 
@@ -327,6 +391,38 @@ const coldBook = Effect.fnUntraced(function* (
     : yield* sealedAnswer(chunk.body, "gzip")
 })
 
+// A level's answer at a replay time from its stored snapshots, as its day
+// answered it: none stored is a level nobody fetched, Not recorded at every
+// time. Without a replay time it is a live fetch, which a cold day never
+// answers.
+// Decision: a day records only the Order queues viewers fetch
+// (apps/dashboard/docs/adr/0178-a-day-records-only-the-order-queues-viewers-fetch.md)
+const coldOrderQueue = Effect.fnUntraced(function* (
+  bucket: DayBucket,
+  date: WibDate,
+  resource: Extract<RecordedResource, { readonly _tag: "OrderQueue" }>
+) {
+  if (resource.at === undefined) return yield* notStored
+  const key = (yield* dayKeys(date)).orderQueue(resource.code, resource.price)
+  const stored = yield* Effect.promise(() => bucket.get(key))
+  const lines =
+    stored === null
+      ? []
+      : new TextDecoder()
+          .decode(gunzipSync(yield* bytesOf(stored.body)))
+          .split("\n")
+          .filter((line) => line !== "")
+  const snapshots: Array<Snapshot> = []
+  for (const line of lines) {
+    const snapshot = yield* decodeOrderQueueAnswer(line)
+    if (snapshot._tag === "Recorded") snapshots.push(snapshot)
+  }
+  return yield* sealedAnswer(
+    yield* encodeOrderQueueAnswer(snapshotAt(snapshots, resource.at)),
+    "plain"
+  )
+}, Effect.orDie)
+
 // A cold day's answer to `resource` from R2; none for a resource still
 // answered by the day's object.
 export const coldAnswer = Effect.fnUntraced(function* (
@@ -341,6 +437,8 @@ export const coldAnswer = Effect.fnUntraced(function* (
       resource.code,
       DateTime.toEpochMillis(resource.minute)
     )
+  if (resource._tag === "OrderQueue")
+    return yield* coldOrderQueue(bucket, date, resource)
   if (resource._tag === "Tape" || resource._tag === "BrokerCodes")
     return (yield* coldTapeAnswer(bucket, date, resource)) ?? (yield* notStored)
   const key = yield* answerKey(date, resource)

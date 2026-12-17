@@ -4,6 +4,8 @@ Stockbit serves an Order queue for the current session only (spec apinrdw/kumora
 
 A first page starts a snapshot, keyed by its fetch time; a page loaded by scrolling joins the newest snapshot whose last page ends with the cursor it continues, even past another viewer's Refresh; a page that continues none is left out, since without its first page it cannot answer the level. A refused page records nothing. Each page is stored as its decoded answer in JSON, so a field the answer gains (the market-open flag, a broker code) is recorded without a migration per field, in one table keyed by code, price, snapshot and cursor, `WITHOUT ROWID` (ADR 0078). Asked with a replay time, the same route answers the level's latest snapshot at or before it, every page of it, with when the next snapshot was fetched, or "Not recorded"; a replay at the close reads the day's latest, so a level fetched after the close is seen there. A sealed day's answer is immutable, as its recorded-day path's are.
 
+The day's move to the archive takes each level's snapshots as one object, one snapshot a line, since an answer differs at every replay time and cannot be stored per time. The archive answers a replay time from them through the same rule as the day (`snapshotAt`), so a cold day answers what its hot day did; a level with no object is "Not recorded" at every time, as is every level of a day that moved before snapshots did.
+
 So a recorded day holds only the levels someone looked at, at the times they looked. A level nobody fetched that day is "Not recorded", never an empty queue.
 
 Rejected:
@@ -19,5 +21,6 @@ Sites:
 - `apps/dashboard/src/server/market-live/order-queue.ts`
 - `apps/dashboard/src/server/market-live/order-queue-snapshots.ts`
 - `apps/dashboard/src/components/order-queue/recorded-order-queue.tsx`
+- `apps/dashboard/src/server/market-live/cold-days.ts`
 
-Source: apinrdw/kumora#993
+Source: apinrdw/kumora#993, apinrdw/kumora#994

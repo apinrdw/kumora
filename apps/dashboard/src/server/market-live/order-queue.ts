@@ -248,7 +248,7 @@ export const makeOrderQueue = Effect.fnUntraced(function* (options: {
     if (resource.at !== undefined)
       return Effect.succeed(
         yield* answerOf(
-          yield* snapshots.answerAt(resource.code, resource.price, resource.at),
+          yield* snapshots.answerAt(resource, resource.at),
           (yield* options.sealed) ? SEALED_CACHE : "no-store"
         )
       )
@@ -293,5 +293,7 @@ export const makeOrderQueue = Effect.fnUntraced(function* (options: {
     yield* Deferred.succeed(asked.paged, fetched)
   })
 
-  return { ask, page }
+  // What the day's move reads: its levels and each one's snapshots.
+  const { levels, snapshotsOf } = snapshots
+  return { ask, page, levels, snapshotsOf }
 })

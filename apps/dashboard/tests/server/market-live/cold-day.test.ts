@@ -8,6 +8,7 @@ import { assert, describe, it } from "@effect/vitest"
 import {
   WibDate,
   decodeDayStrip,
+  decodeOrderQueueAnswer,
   recordedDayPath,
   recordedDayRequest,
   StockCode,
@@ -61,6 +62,43 @@ const book = (code: string, minute: string): RecordedResource => ({
 })
 
 type Day = Effect.Success<ReturnType<typeof tradingDay>>
+
+// Stockbit's Order queue page of UNTR at 23,300: one resting buy per order
+// number given, first in line first. After the close (`brokers`) the market
+// is closed and each order names its broker.
+const queuePage = (
+  numbers: ReadonlyArray<string>,
+  brokers?: ReadonlyArray<string>
+) =>
+  JSON.stringify({
+    data: {
+      orders: numbers.map((number, k) => ({
+        exchange_order_number: { full: number, formatted: number.slice(-3) },
+        time: "2026-11-09T09:00:01Z",
+        action_type: "ACTION_TYPE_BUY",
+        price: 23_300,
+        status: "ORDER_STATUS_OPEN",
+        open: 10 * (k + 1),
+        lot: 10 * (k + 1),
+        board_type: "BOARD_TYPE_REGULAR",
+        queue_number: k + 1,
+        broker_code: brokers?.[k] ?? "",
+      })),
+      pagination: { has_next_page: false },
+      is_open_market: brokers === undefined,
+    },
+  })
+
+const orderQueueAt = (
+  code: string,
+  price: number,
+  time: string
+): RecordedResource => ({
+  _tag: "OrderQueue",
+  code: StockCode.make(code),
+  price,
+  at: wib(time),
+})
 
 const textOf = (response: Response) => Effect.promise(() => response.text())
 
@@ -777,6 +815,115 @@ describe("a cold day", () => {
         sealed.days.objects.delete("days/2026-11-09/day-volumes.json")
         assert.strictEqual((yield* sealed.day.dayVolumes).status, 404)
       })
+  )
+
+  it.effect(
+    "answers each recorded Order queue at a replay time as its object did, and Not recorded for a level nobody fetched",
+    () =>
+      Effect.gen(function* () {
+        const sealed = yield* sealedDay(
+          Effect.fnUntraced(function* (day) {
+            yield* at("09:05:00")
+            yield* day.orderQueue(
+              "UNTR",
+              23_300,
+              queuePage(["20261109000101", "20261109000102"])
+            )
+            yield* at("16:30:00")
+            yield* day.orderQueue(
+              "UNTR",
+              23_300,
+              queuePage(["20261109000102"], ["YP"])
+            )
+          })
+        )
+        const asked = [
+          orderQueueAt("UNTR", 23_300, "09:04:59"),
+          orderQueueAt("UNTR", 23_300, "09:05:00"),
+          orderQueueAt("UNTR", 23_300, "12:00:00"),
+          orderQueueAt("UNTR", 23_300, "17:00:00"),
+          orderQueueAt("UNTR", 23_325, "12:00:00"),
+          orderQueueAt("BBCA", 9_000, "12:00:00"),
+        ]
+        const before = yield* worker(sealed)
+        const hot: Array<string> = []
+        for (const resource of asked) {
+          const response = yield* before.get(resource)
+          assert.strictEqual(response.status, 200)
+          assert.strictEqual(response.headers.get("Cache-Control"), SEALED)
+          hot.push(yield* textOf(response))
+        }
+        const answers = yield* Effect.forEach(hot, (text) =>
+          decodeOrderQueueAnswer(text)
+        )
+        assert.deepStrictEqual(
+          answers.map((answer) => answer._tag),
+          [
+            "NotRecorded",
+            "Recorded",
+            "Recorded",
+            "Recorded",
+            "NotRecorded",
+            "NotRecorded",
+          ]
+        )
+        const closed = answers[3]
+        assert.isTrue(
+          closed?._tag === "Recorded" &&
+            !closed.marketOpen &&
+            closed.orders[0]?.broker === "YP"
+        )
+        assert.include(hot[2], '"until":')
+
+        assert.isTrue(yield* moved(sealed))
+        const after = yield* worker(sealed)
+        for (const [k, resource] of asked.entries()) {
+          const response = yield* after.get(resource)
+          assert.strictEqual(response.status, 200)
+          assert.strictEqual(response.headers.get("Cache-Control"), SEALED)
+          assert.strictEqual(yield* bodyOf(response), hot[k])
+        }
+        assert.deepStrictEqual(after.reached, ["index"])
+
+        // An isolate that still counts the day hot reaches its emptied
+        // object, which answers the same from R2.
+        for (const [k, resource] of asked.entries())
+          assert.strictEqual(
+            yield* bodyOf(yield* sealed.day.recorded(resource)),
+            hot[k]
+          )
+      })
+  )
+
+  it.effect(
+    "moves every recorded Order queue level, past a step's 100",
+    () =>
+      Effect.gen(function* () {
+        const prices = Array.from({ length: 205 }, (_, k) => 22_300 + 5 * k)
+        const sealed = yield* sealedDay(
+          Effect.fnUntraced(function* (day) {
+            yield* at("09:05:00")
+            for (const price of prices)
+              yield* day.orderQueue(
+                "UNTR",
+                price,
+                queuePage(["20261109000101"])
+              )
+          })
+        )
+        assert.isTrue(yield* moved(sealed))
+        const after = yield* worker(sealed)
+        for (const price of prices) {
+          const answer = yield* decodeOrderQueueAnswer(
+            yield* textOf(
+              yield* after.get(orderQueueAt("UNTR", price, "12:00:00"))
+            )
+          )
+          assert.strictEqual(answer._tag, "Recorded", String(price))
+        }
+        assert.deepStrictEqual(after.reached, ["index"])
+      }),
+    10_000
   )
 
   it.effect("stays cold in the strip through a retried seal's row", () =>

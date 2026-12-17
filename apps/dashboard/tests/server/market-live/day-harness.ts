@@ -15,6 +15,7 @@ import {
   decodeRecordedCandles,
   decodeRecordedSweepBrokers,
   decodeRecordedSweeps,
+  decodeIngestDown,
   decodeViewerDown,
   encodeBrokerCodesBatch,
   encodeIngestUp,
@@ -31,6 +32,7 @@ import {
   DateTime,
   Effect,
   Exit,
+  Fiber,
   Layer,
   Logger,
   References,
@@ -184,9 +186,13 @@ export const tradingDay = Effect.fnUntraced(function* (
   const alarms: Array<DateTime.Utc> = []
   const asked: Array<WibDate> = []
   let emptied = false
+  // The ingest sockets the day may send down: the relay, once it answered
+  // an Order queue.
+  const ingests: Array<FakeSocket> = []
   const day = yield* makeTradingDay({
     sql,
     date: DAY,
+    ingests: Effect.sync(() => ingests),
     ...(earlierDays === undefined ? {} : { earlierDays }),
     viewers: Effect.sync(() => viewers),
     viewersOf: () => Effect.succeed([]),
@@ -307,6 +313,44 @@ export const tradingDay = Effect.fnUntraced(function* (
   })
   const recorded = (resource: RecordedResource) =>
     day.recorded(resource).pipe(Effect.provide(env))
+  // A viewer's fetch of `code`'s Order queue at `price`, which the relay
+  // answers now with Stockbit's page `body`: the GET's answer.
+  const orderQueue = Effect.fnUntraced(function* (
+    code: string,
+    price: number,
+    body: string
+  ) {
+    if (!ingests.includes(relay)) ingests.push(relay)
+    const now = yield* DateTime.now
+    yield* ingest(
+      yield* encodeIngestUp({
+        _tag: "FeedStatus",
+        protocolVersion: IngestProtocolVersion,
+        feed: "Stockbit",
+        connection: "A",
+        at: now,
+        status: "alive",
+      })
+    )
+    const fiber = yield* Effect.forkChild(
+      recorded({ _tag: "OrderQueue", code: StockCode.make(code), price }),
+      { startImmediately: true }
+    )
+    const request = yield* decodeIngestDown(relay.sent.at(-1)!)
+    if (request._tag !== "OrderQueueRequest")
+      return yield* Effect.die(`Sent ${request._tag}`)
+    yield* ingest(
+      yield* encodeIngestUp({
+        _tag: "OrderQueuePage",
+        protocolVersion: IngestProtocolVersion,
+        requestId: request.requestId,
+        receivedAt: now,
+        status: 200,
+        body,
+      })
+    )
+    return yield* Fiber.join(fiber)
+  })
   // The broker codes status GET's answer, with the GET's query.
   const status = (search = "") =>
     day.brokerCodes
@@ -411,6 +455,7 @@ export const tradingDay = Effect.fnUntraced(function* (
     viewer,
     left,
     recorded,
+    orderQueue,
     status,
     orderNumbers,
     recordedCandles,

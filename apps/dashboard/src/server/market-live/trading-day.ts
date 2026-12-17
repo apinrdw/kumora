@@ -2205,6 +2205,7 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
       complete: brokerCodes.codesComplete,
     },
     books: { codes: store.bookCodes, chunksOf: store.storedChunksOf },
+    orderQueues: orderQueue,
   } satisfies DayToMove
 
   // Whether the day is due to move: sealed, no build pending, and its walk
