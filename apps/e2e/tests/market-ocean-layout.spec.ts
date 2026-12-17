@@ -2,9 +2,10 @@
 // "Layout", and spec apinrdw/kumora#983): two tab groups that hold the same
 // panes at every width, Market (Map · Sonar · Events; from 2560 px Map ·
 // Sonar, the events under the Sonar's halves) and Code (Sweeps · All codes
-// · Running trades, with a Readout tab from 2560 px), and a Watchlist ·
-// Book bar below 1280 px. A hidden pane stays mounted, a resize remounts
-// none, and each bar's tab is in the URL.
+// · Watchlist sweeps · Running trades), the readout right under the book at
+// every width (spec apinrdw/kumora#996), and a Watchlist · Book bar below
+// 1280 px. A hidden pane stays mounted, a resize remounts none, and each
+// bar's tab is in the URL.
 import type { Locator, Page } from "@playwright/test"
 
 import { DASHBOARD, MEMBER } from "../support/accounts"
@@ -35,6 +36,7 @@ const panes = (page: Page) => ({
   Sweeps: region(page, "Sweep log"),
   Readout: region(page, "Book readout"),
   "All codes": region(page, "All codes"),
+  "Watchlist sweeps": region(page, "Watchlist sweeps"),
   "Running trades": region(page, "Running trades"),
   Watchlist: region(page, "Watchlist"),
   Book: region(page, "Order book"),
@@ -226,16 +228,28 @@ const WITH_EVENTS: Record<string, Name> = { ...MARKET, Events: "Events" }
 const CODE: Record<string, Name> = {
   Sweeps: "Sweeps",
   "All codes": "All codes",
-  "Running trades": "Running trades",
-}
-const WITH_READOUT: Record<string, Name> = {
-  Sweeps: "Sweeps",
-  Readout: "Readout",
-  "All codes": "All codes",
+  "Watchlist sweeps": "Watchlist sweeps",
   "Running trades": "Running trades",
 }
 
-test("from 2560 px, the Market group fills the right column and the Code group sits under the book, its Readout a tab, each tab keeping its pane's state", async ({
+// The readout sits right under the book, the Code bar under the readout.
+// Measured together until they agree: a book that grows as its levels
+// arrive moves the readout down after it.
+const readoutUnderBook = (page: Page) =>
+  expect(async () => {
+    const all = panes(page)
+    const [book, readout, codeBar] = await Promise.all(
+      [all.Book, all.Readout, bars(page).code].map(boxOf)
+    )
+    expect(Math.abs(readout!.x - book!.x)).toBeLessThan(2)
+    expect(Math.abs(readout!.width - book!.width)).toBeLessThan(2)
+    expect(readout!.y).toBeGreaterThanOrEqual(book!.y + book!.height)
+    // Only the layout's 10 px gap between them.
+    expect(readout!.y - (book!.y + book!.height)).toBeLessThan(12)
+    expect(codeBar!.y).toBeGreaterThanOrEqual(readout!.y + readout!.height)
+  }).toPass()
+
+test("from 2560 px, the Market group fills the right column and the readout and the Code group sit under the book, each tab keeping its pane's state", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 5120, height: 1440 })
@@ -252,8 +266,8 @@ test("from 2560 px, the Market group fills the right column and the Code group s
   await expect(market.getByRole("tab")).toHaveText(["Map", "Sonar"])
   await expect(code.getByRole("tab")).toHaveText([
     "Sweeps",
-    "Readout",
     "All codes",
+    "Watchlist sweeps",
     "Running trades",
   ])
   await expect(column).toHaveCount(0)
@@ -276,9 +290,9 @@ test("from 2560 px, the Market group fills the right column and the Code group s
   // group.
   const columns = [watchlist!, charts!, book!, marketBar!].map((pane) => pane.x)
   expect(columns).toEqual([...columns].sort((a, b) => a - b))
-  // The Code bar under the book.
+  // The readout, then the Code bar, under the book.
   expect(Math.abs(codeBar!.x - book!.x)).toBeLessThan(2)
-  expect(codeBar!.y).toBeGreaterThanOrEqual(book!.y + book!.height)
+  await readoutUnderBook(page)
   // The watchlist books are the widest column, then the charts.
   expect(watchlist!.width).toBeGreaterThan(charts!.width)
   expect(charts!.width).toBeGreaterThan(book!.width)
@@ -286,12 +300,12 @@ test("from 2560 px, the Market group fills the right column and the Code group s
   // The map fills the right column, down to the foot of the Code group's
   // pane.
   await shows(page, market, "Map", MARKET)
-  await shows(page, code, "Sweeps", WITH_READOUT)
+  await shows(page, code, "Sweeps", CODE)
   const sweeps = await boxOf(all.Sweeps)
   expect(
     Math.abs(map!.y + map!.height - (sweeps.y + sweeps.height))
   ).toBeLessThan(2)
-  for (const always of ["Watchlist", "Book"] as const)
+  for (const always of ["Watchlist", "Book", "Readout"] as const)
     await expect(all[always]).toBeVisible()
   await nothingOverflows(page)
 
@@ -314,14 +328,15 @@ test("from 2560 px, the Market group fills the right column and the Code group s
   )
   await nothingOverflows(page)
 
-  for (const name of ["Readout", "All codes", "Running trades"]) {
+  for (const name of ["All codes", "Watchlist sweeps", "Running trades"]) {
     await code.getByRole("tab", { name }).click()
-    await shows(page, code, name, WITH_READOUT)
+    await shows(page, code, name, CODE)
+    await expect(all.Readout).toBeVisible()
     await nothingOverflows(page)
   }
   await expect(page).toHaveURL(/[?&]pane=tape(&|$)/)
-  await code.getByRole("tab", { name: "Sweeps" }).click()
-  await shows(page, code, "Sweeps", WITH_READOUT)
+  await code.getByRole("tab", { name: "Sweeps", exact: true }).click()
+  await shows(page, code, "Sweeps", CODE)
   expect(await isMarked(all.Sweeps)).toBe(true)
   await market.getByRole("tab", { name: "Map" }).click()
   expect(await isMarked(all.Map)).toBe(true)
@@ -330,16 +345,16 @@ test("from 2560 px, the Market group fills the right column and the Code group s
   await keysMove(page, market, ["Map", "Sonar"])
   await keysMove(page, code, [
     "Sweeps",
-    "Readout",
     "All codes",
+    "Watchlist sweeps",
     "Running trades",
   ])
 
   // A reload opens the tabs the URL names.
-  await code.getByRole("tab", { name: "Readout" }).click()
+  await code.getByRole("tab", { name: "All codes" }).click()
   await market.getByRole("tab", { name: "Sonar" }).click()
   await page.reload()
-  await shows(page, code, "Readout", WITH_READOUT)
+  await shows(page, code, "All codes", CODE)
   await shows(page, market, "Sonar", MARKET)
 })
 
@@ -386,7 +401,7 @@ test("from 2560 px, the strip's IHSG and its trading-day dropdown, open or shut,
     expect(size).toBeGreaterThanOrEqual(16)
 })
 
-test("from 1280 px, the Market group fills the right column with an Events tab, and the Code group sits between the book and its readout", async ({
+test("from 1280 px, the Market group fills the right column with an Events tab, and the readout and the Code group sit under the book", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1920, height: 1080 })
@@ -400,19 +415,19 @@ test("from 1280 px, the Market group fills the right column with an Events tab, 
   await expect(code.getByRole("tab")).toHaveText([
     "Sweeps",
     "All codes",
+    "Watchlist sweeps",
     "Running trades",
   ])
   await expect(column).toHaveCount(0)
-  // The watchlist books, the book over the Code group over the readout, the
+  // The watchlist books, the book over the readout over the Code group, the
   // charts, then the Market group, left to right.
-  const [watchlist, book, codeBar, sweeps, readout, charts, marketBar] =
+  const [watchlist, book, codeBar, sweeps, charts, marketBar] =
     await Promise.all(
       [
         all.Watchlist,
         all.Book,
         code,
         all.Sweeps,
-        all.Readout,
         area(page, "charts"),
         market,
       ].map(boxOf)
@@ -420,10 +435,8 @@ test("from 1280 px, the Market group fills the right column with an Events tab, 
   const columns = [watchlist!, book!, charts!, marketBar!].map((pane) => pane.x)
   expect(columns).toEqual([...columns].sort((a, b) => a - b))
   expect(Math.abs(codeBar!.x - book!.x)).toBeLessThan(2)
-  expect(codeBar!.y).toBeGreaterThanOrEqual(book!.y + book!.height)
+  await readoutUnderBook(page)
   expect(sweeps!.y).toBeGreaterThanOrEqual(codeBar!.y + codeBar!.height)
-  expect(Math.abs(readout!.x - book!.x)).toBeLessThan(2)
-  expect(readout!.y).toBeGreaterThanOrEqual(sweeps!.y + sweeps!.height)
 
   await shows(page, market, "Map", WITH_EVENTS)
   await shows(page, code, "Sweeps", CODE)
@@ -463,7 +476,12 @@ test("from 1280 px, the Market group fills the right column with an Events tab, 
     await expect(all[always]).toBeVisible()
 
   await keysMove(page, market, ["Map", "Sonar", "Events"])
-  await keysMove(page, code, ["Sweeps", "All codes", "Running trades"])
+  await keysMove(page, code, [
+    "Sweeps",
+    "All codes",
+    "Watchlist sweeps",
+    "Running trades",
+  ])
 
   // A reload opens the tabs the URL names. Hydrated first: before, the
   // Sonar's feed shows in each place it may be.
@@ -527,7 +545,7 @@ test("a tab switch keeps the map's find text, the Sonar's settings and the tape'
   })
   for (const tab of ["Events", "Map", "Sonar"])
     await market.getByRole("tab", { name: tab }).click()
-  await code.getByRole("tab", { name: "Sweeps" }).click()
+  await code.getByRole("tab", { name: "Sweeps", exact: true }).click()
   await code.getByRole("tab", { name: "Running trades" }).click()
   await expect(search).toHaveValue("XY")
   await expect
@@ -570,8 +588,8 @@ async function keepsState(page: Page) {
 
 // The panes that move by width are in their place at `width`: the
 // watchlist books and the book in the Watchlist · Book bar below 1280 px
-// (its Book tab shown), fixed from there; the readout behind the Code
-// bar's tab from 2560 px; the events under the Sonar from there.
+// (its Book tab shown), fixed from there; the readout right under the book
+// at every width; the events under the Sonar from 2560 px.
 async function inPlace(page: Page, width: number) {
   const all = panes(page)
   const { market, column } = bars(page)
@@ -582,7 +600,8 @@ async function inPlace(page: Page, width: number) {
     for (const always of ["Watchlist", "Book"] as const)
       await expect(all[always]).toBeVisible()
   const wide = width >= 2560
-  await expect(all.Readout).toBeVisible({ visible: !wide })
+  await expect(all.Readout).toBeVisible()
+  await readoutUnderBook(page)
   await market.getByRole("tab", { name: "Sonar" }).click()
   await expect(all.Events).toBeVisible({ visible: wide })
 }
@@ -631,7 +650,7 @@ test("a resize across 1280 and 2560 px remounts no pane and keeps each one's sta
 })
 
 // An index (IHSG) has no sweep log and no All codes: no bar offers either,
-// and a bar showing one falls back to its first.
+// and a bar showing one falls back to its first. Watchlist sweeps stays.
 test("with an index selected, no bar offers Sweeps or All codes, and no area is left blank", async ({
   page,
 }) => {
@@ -641,28 +660,36 @@ test("with an index selected, no bar offers Sweeps or All codes, and no area is 
   const { code } = bars(page)
   // Hydrated: the map's feed is live.
   await expect(all.Map).toHaveAttribute("data-flow", "live")
-  await expect(code.getByRole("tab")).toHaveText(["Readout", "Running trades"])
-  await shows(page, code, "Readout", {
-    Readout: "Readout",
+  await expect(code.getByRole("tab")).toHaveText([
+    "Watchlist sweeps",
+    "Running trades",
+  ])
+  // Watchlist sweeps lists the watchlist's codes, whichever is selected.
+  const offered: Record<string, Name> = {
+    "Watchlist sweeps": "Watchlist sweeps",
     "Running trades": "Running trades",
-  })
+  }
+  await shows(page, code, "Watchlist sweeps", offered)
+  await expect(all.Readout).toBeVisible()
   await expect(all["All codes"]).toHaveCount(0)
   await expect(all.Sweeps).toHaveCount(0)
 
   await page.setViewportSize({ width: 1920, height: 1080 })
-  await expect(code.getByRole("tab")).toHaveText(["Running trades"])
-  await shows(page, code, "Running trades", {
-    "Running trades": "Running trades",
-  })
+  await expect(code.getByRole("tab")).toHaveText([
+    "Watchlist sweeps",
+    "Running trades",
+  ])
+  await shows(page, code, "Watchlist sweeps", offered)
   await nothingOverflows(page)
 
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto(`${DASHBOARD}${PAGE}?code=IHSG&pane=sweeps`)
   await expect(all.Map).toHaveAttribute("data-flow", "live")
-  await expect(code.getByRole("tab")).toHaveText(["Running trades"])
-  await shows(page, code, "Running trades", {
-    "Running trades": "Running trades",
-  })
+  await expect(code.getByRole("tab")).toHaveText([
+    "Watchlist sweeps",
+    "Running trades",
+  ])
+  await shows(page, code, "Watchlist sweeps", offered)
 })
 
 test("an old link's pane opens the matching tab, and a pick writes its bar's key", async ({
@@ -708,6 +735,7 @@ test.describe("on a phone", () => {
     await expect(code.getByRole("tab")).toHaveText([
       "Sweeps",
       "All codes",
+      "Watchlist sweeps",
       "Running trades",
     ])
     const COLUMN: Record<string, Name> = {
@@ -735,8 +763,7 @@ test.describe("on a phone", () => {
     expect(columnBar!.y).toBeGreaterThanOrEqual(charts!.y + charts!.height)
     expect(charts!.width).toBeGreaterThan(340)
     // The readout under the book, in the Book tab.
-    const book = await boxOf(all.Book)
-    expect(readout!.y).toBeGreaterThanOrEqual(book.y + book.height)
+    await readoutUnderBook(page)
     expect(marketBar!.y).toBeGreaterThanOrEqual(readout!.y + readout!.height)
     expect(codeBar!.y).toBeGreaterThanOrEqual(map!.y + map!.height)
     for (const bar of [columnBar!, marketBar!, codeBar!])
@@ -769,7 +796,12 @@ test.describe("on a phone", () => {
 
     await keysMove(page, column, ["Watchlist", "Book"])
     await keysMove(page, market, ["Map", "Sonar", "Events"])
-    await keysMove(page, code, ["Sweeps", "All codes", "Running trades"])
+    await keysMove(page, code, [
+      "Sweeps",
+      "All codes",
+      "Watchlist sweeps",
+      "Running trades",
+    ])
   })
 })
 
@@ -800,28 +832,48 @@ test("a tab pick keeps the page's scroll and replaces its history entry, and the
   await expect(page).toHaveURL(/[?&]code=BBRI(&|$)/)
 })
 
-test("a tab a narrower bar lacks shows its bar's first there, and shows again once wide, the URL kept until a pick", async ({
+test("a tab a wider bar lacks shows its stand-in there, and shows again once narrower, the URL kept until a pick", async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 5120, height: 1440 })
-  await page.goto(`${DASHBOARD}${PAGE}?code=BBCA&pane=readout`)
-  const { code } = bars(page)
+  await page.setViewportSize({ width: 1920, height: 1080 })
+  await page.goto(`${DASHBOARD}${PAGE}?code=BBCA&market=events`)
+  const { market } = bars(page)
   await expect(panes(page).Map).toHaveAttribute("data-flow", "live")
-  await shows(page, code, "Readout", WITH_READOUT)
-  await page.setViewportSize({ width: 1920, height: 1080 })
-  await shows(page, code, "Sweeps", CODE)
-  await expect(page).toHaveURL(/[?&]pane=readout(&|$)/)
+  await shows(page, market, "Events", WITH_EVENTS)
   await page.setViewportSize({ width: 5120, height: 1440 })
-  await shows(page, code, "Readout", WITH_READOUT)
+  await shows(page, market, "Sonar", MARKET)
+  await expect(page).toHaveURL(/[?&]market=events(&|$)/)
+  await page.setViewportSize({ width: 1920, height: 1080 })
+  await shows(page, market, "Events", WITH_EVENTS)
 
-  // A pick of the tab shown in its place writes it, so it stays once wide.
-  await page.setViewportSize({ width: 1920, height: 1080 })
-  await shows(page, code, "Sweeps", CODE)
-  await code.getByRole("tab", { name: "Sweeps" }).click()
-  await expect(page).toHaveURL(/[?&]pane=sweeps(&|$)/)
+  // A pick of the tab shown in its place writes it, so it stays once
+  // narrower.
   await page.setViewportSize({ width: 5120, height: 1440 })
-  await shows(page, code, "Sweeps", WITH_READOUT)
+  await shows(page, market, "Sonar", MARKET)
+  await market.getByRole("tab", { name: "Sonar" }).click()
+  await expect(page).toHaveURL(/[?&]market=sonar(&|$)/)
+  await page.setViewportSize({ width: 1920, height: 1080 })
+  await shows(page, market, "Sonar", WITH_EVENTS)
 })
+
+// A link from before spec apinrdw/kumora#996 may name the Readout tab: it
+// opens the Code bar's first, the readout under the book as always.
+for (const [width, height] of [
+  [5120, 1440],
+  [1920, 1080],
+  [390, 844],
+] as const)
+  test(`at ${width} px, an old link to the Readout tab opens the Sweeps tab`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height })
+    await page.goto(`${DASHBOARD}${PAGE}?code=BBCA&pane=readout`)
+    const { code } = bars(page)
+    await expect(panes(page).Map).toHaveAttribute("data-flow", "live")
+    await expect(code.getByRole("tab", { name: "Readout" })).toHaveCount(0)
+    await shows(page, code, "Sweeps", CODE)
+    await expect(panes(page).Readout).toBeVisible()
+  })
 
 // The panes Market Ocean shares with the old pages, each in a column as
 // narrow as its pane: the selected code's book readout, with its readings,
@@ -842,8 +894,7 @@ for (const width of [1920, 2560, 5120])
     await withFigures(page, [code], (sentAt) => [
       eaten(code, (first ??= sentAt), 5_000),
     ])
-    // From 2560 px the readout is behind the Code bar's Readout tab.
-    await page.goto(`${DASHBOARD}${PAGE}?code=${code}&pane=readout`)
+    await page.goto(`${DASHBOARD}${PAGE}?code=${code}`)
     const all = panes(page)
     await expect(all.Map).toHaveAttribute("data-flow", "live")
     await page
@@ -865,14 +916,14 @@ for (const width of [1920, 2560, 5120])
   })
 
 // From 1280 to 2559 px the book and its readout are as tall as they need
-// and set their rows, the Code group fills the rest of its column between
+// and set their rows, the Code group fills the rest of its column under
 // them: the book's cell ran past its rows and the sweep log was drawn over
 // the readout (apinrdw/kumora#947).
 for (const [width, height] of [
   [1280, 720],
   [1920, 1080],
 ] as const)
-  test(`at ${width} × ${height} px, the Code group sits between the book and its readout, over neither`, async ({
+  test(`at ${width} × ${height} px, the Code group sits under the book and its readout, over neither`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height })
@@ -885,12 +936,13 @@ for (const [width, height] of [
     const [book, bar, sweeps, readout] = await Promise.all(
       [all.Book, bars(page).code, all.Sweeps, all.Readout].map(boxOf)
     )
-    expect(book!.y + book!.height).toBeLessThanOrEqual(bar!.y)
-    expect(sweeps!.y + sweeps!.height).toBeLessThanOrEqual(readout!.y)
+    expect(book!.y + book!.height).toBeLessThanOrEqual(readout!.y)
+    expect(readout!.y + readout!.height).toBeLessThanOrEqual(bar!.y)
+    expect(bar!.y + bar!.height).toBeLessThanOrEqual(sweeps!.y)
     // Not squeezed out by a tall book: its row's 12rem floor.
     expect(sweeps!.height).toBeGreaterThanOrEqual(192)
     // Each Code tab's pane fits that row, the tape too.
-    for (const name of ["All codes", "Running trades"]) {
+    for (const name of ["All codes", "Watchlist sweeps", "Running trades"]) {
       await bars(page).code.getByRole("tab", { name }).click()
       await expect(bars(page).code.getByRole("tab", { name })).toHaveAttribute(
         "aria-selected",

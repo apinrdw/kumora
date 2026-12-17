@@ -1125,7 +1125,8 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
     )
     pending = new Map()
     const selected = yield* onDemand.selected
-    const changed = yield* candles.takeChanged(selected)
+    const watched = yield* onDemand.watched
+    const changed = yield* candles.takeChanged(selected, watched)
     // Kept before they are sent: a snapshot between the two then carries
     // them, and the page joins the delta's copy once.
     standouts = yield* keptStandouts(standouts, changed.standoutSweeps)
@@ -1133,7 +1134,7 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
     const changedBooks = yield* books.takeChanged(live)
     for (const book of changedBooks)
       yield* bookChunks.record(book, yield* recordedBooks.has(book.code))
-    const states = yield* dayStates.takeChanged(live, yield* onDemand.watched)
+    const states = yield* dayStates.takeChanged(live, watched)
     const conditions = yield* market.conditions
     const bookReadings = yield* readings.read(changedBooks, conditions.phase)
     yield* sessionBooks.served(changedBooks, conditions.phase)

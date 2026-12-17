@@ -3,7 +3,8 @@
 // Sessions 1 and 2, and on a recorded day read from the stored frame at the
 // replay cursor; its fill estimate walks the selected code's book in this
 // browser's order size. Its book events part lists the code's events, which
-// the ladder and the heatmap mark too.
+// the ladder and the heatmap mark too. It sits right under the order book
+// at every width.
 import type { Page } from "@playwright/test"
 import {
   StockCode,
@@ -65,6 +66,49 @@ test("the readout shows the selected code's live readings and the disclaimer", a
   )
   relay.close()
 })
+
+// Right under the order book at every width, the owner's 5120 px too (spec
+// apinrdw/kumora#996): below 1280 px in the Book tab, from there in a cell
+// of its own, the Code bar under it. No Code tab holds it.
+for (const [width, height] of [
+  [390, 844],
+  [1280, 720],
+  [1920, 1080],
+  [2560, 1440],
+  [5120, 1440],
+] as const)
+  test(`at ${width} px, the readout sits right under the order book`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height })
+    await page.goto(`${DASHBOARD}${PAGE}?code=BBCA`)
+    const readout = page.getByRole("region", { name: "Book readout" })
+    const book = page.getByRole("region", { name: "Order book" })
+    const code = page.getByRole("tablist", { name: "Code", exact: true })
+    // Hydrated: the map's feed is live.
+    await expect(
+      page.getByRole("region", { name: "Market map", includeHidden: true })
+    ).toHaveAttribute("data-flow", "live")
+    await expect(code.getByRole("tab", { name: "Readout" })).toHaveCount(0)
+    await expect(readout).toBeVisible()
+    // Measured together until they agree: a book that grows as its levels
+    // arrive moves the readout down after it.
+    await expect(async () => {
+      const [bookBox, readoutBox] = await Promise.all(
+        [book, readout].map(async (pane) => {
+          const box = await pane.boundingBox()
+          if (box === null) throw new Error(`${String(pane)} is not laid out`)
+          return box
+        })
+      )
+      expect(Math.abs(readoutBox!.x - bookBox!.x)).toBeLessThan(2)
+      expect(Math.abs(readoutBox!.width - bookBox!.width)).toBeLessThan(2)
+      const below = readoutBox!.y - (bookBox!.y + bookBox!.height)
+      // Only the layout's 10 px gap between them.
+      expect(below).toBeGreaterThanOrEqual(0)
+      expect(below).toBeLessThan(12)
+    }).toPass()
+  })
 
 test("a Special Monitoring Board code says why it has no readings", async ({
   page,
