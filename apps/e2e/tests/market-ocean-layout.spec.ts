@@ -865,4 +865,13 @@ for (const [width, height] of [
     expect(sweeps!.y + sweeps!.height).toBeLessThanOrEqual(readout!.y)
     // Not squeezed out by a tall book: its row's 12rem floor.
     expect(sweeps!.height).toBeGreaterThanOrEqual(192)
+    // Each Code tab's pane fits that row, the tape too.
+    for (const name of ["All codes", "Running trades"]) {
+      await bars(page).code.getByRole("tab", { name }).click()
+      await expect(bars(page).code.getByRole("tab", { name })).toHaveAttribute(
+        "aria-selected",
+        "true"
+      )
+      await nothingOverflows(page)
+    }
   })

@@ -118,11 +118,13 @@ function Bar({
       )}
     >
       {tabs.map((tab) => (
+        // ui-sdk marks the selected tab `data-selected=""`, which the
+        // project's `data-selected:` variant (`="true"`) misses.
         <TabsTab
           key={tab}
           value={tab}
           className={cn(
-            "data-selected:bg-elevated min-w-0 flex-1 cursor-pointer truncate rounded-sm px-2 py-1 whitespace-nowrap text-muted-foreground hover:text-foreground data-selected:text-foreground",
+            "data-[selected]:bg-elevated m-0 block h-auto min-w-0 flex-auto cursor-pointer truncate rounded-sm border-0 px-2 py-1 text-center text-[13px] font-normal whitespace-nowrap text-muted-foreground hover:text-foreground data-[selected]:text-foreground",
             kFocus,
             "focus-visible:-outline-offset-2"
           )}
@@ -245,7 +247,7 @@ export function OceanLayout({
       value={value}
       keepMounted
       data-area={value}
-      className={cn(PANE, className)}
+      className={cn(PANE, "p-0", className)}
     >
       {children}
     </TabsPanel>
@@ -347,7 +349,16 @@ export function OceanLayout({
         )}
         {panes.allCodes !== undefined &&
           panel("allCodes", panes.allCodes, cn("[grid-area:code]", SIZED))}
-        {panel("tape", panes.tape, cn("[grid-area:code]", SIZED))}
+        {/* The tape fills its pane, in place of Live Waves' set height: from
+            1280 to 2559 px its row may be as short as 12rem. */}
+        {panel(
+          "tape",
+          panes.tape,
+          cn(
+            "[grid-area:code] [&_[data-frame]]:h-auto [&_[data-frame]]:min-h-0 [&_[data-frame]]:flex-1",
+            SIZED
+          )
+        )}
       </Tabs>
       {watchlist.portal}
       {book.portal}
