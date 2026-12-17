@@ -52,6 +52,10 @@ export interface QueueColumn {
   readonly cell: (row: QueueRow, context: ColumnContext) => ReactNode
 }
 
+// `part` as a percent of `whole`, to a tenth.
+const share = (part: number, whole: number) =>
+  whole > 0 ? Math.round((part / whole) * 1_000) / 10 : 0
+
 // An order's open lots over a bar as long as its share of the largest shown.
 function OpenBar({ order, most }: { order: QueueOrder; most: number }) {
   return (
@@ -63,7 +67,7 @@ function OpenBar({ order, most }: { order: QueueOrder; most: number }) {
           "absolute inset-y-0.5 left-0 rounded-xs",
           order.side === "buy" ? "bg-up/20" : "bg-down/20"
         )}
-        style={{ width: `${most > 0 ? (order.open / most) * 100 : 0}%` }}
+        style={{ width: `${share(order.open, most)}%` }}
       />
       <span className="relative">{figure(order.open)}</span>
     </span>

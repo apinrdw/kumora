@@ -19,6 +19,7 @@ import {
   nextSort,
   queueRows,
   sortRows,
+  summaryOf,
   type OrderQueueFilters,
   type QueueRow,
   type QueueSort,
@@ -106,67 +107,74 @@ function QueueTable({
   sort: QueueSort
   onSort: (sort: QueueSort) => void
 }) {
-  const context = {
-    sort,
-    most: Math.max(0, ...rows.map(({ order }) => order.open)),
-  }
+  const shown = summaryOf(rows)
+  const context = { sort, most: shown.largest }
   const columns = QUEUE_COLUMNS.filter(
     (column) => column.shows?.(context) ?? true
   )
   return (
-    // The table scrolls sideways in its own frame, never the page.
-    <div className="overflow-x-auto">
-      <table className="w-full text-[12px] whitespace-nowrap tabular-nums">
-        <thead className="text-[10px] tracking-[0.08em] text-muted-foreground uppercase">
-          <tr className="h-6">
-            {columns.map((column) => {
-              const dir = sort.key === column.key ? sort.dir : undefined
-              return (
-                <th
-                  key={column.key}
-                  scope="col"
-                  aria-sort={dir === undefined ? "none" : ARIA_SORT[dir]}
-                  className={cn(
-                    "px-2 font-medium",
-                    column.align === "left" ? "text-left" : "text-right",
-                    dir !== undefined && "text-foreground"
-                  )}
-                >
-                  <SortButton
-                    label={column.label}
-                    align={column.align}
-                    dir={dir}
-                    className="uppercase"
-                    onClick={() => onSort(nextSort(sort, column.key))}
-                  />
-                </th>
-              )
-            })}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => (
-            <tr
-              key={row.order.orderNumber}
-              className="h-[22px] border-t border-border/40"
-            >
-              {columns.map((column) => (
-                <td
-                  key={column.key}
-                  className={cn(
-                    "px-2",
-                    column.align === "left" ? "text-left" : "text-right",
-                    column.cellClassName
-                  )}
-                >
-                  {column.cell(row, context)}
-                </td>
-              ))}
+    <>
+      <p
+        aria-label="Order queue summary"
+        className="text-[12px] text-muted-foreground tabular-nums"
+      >
+        {figure(shown.orders)} {shown.orders === 1 ? "order" : "orders"} shown ·{" "}
+        {figure(shown.open)} open lots · largest {figure(shown.largest)} lots
+      </p>
+      {/* The table scrolls sideways in its own frame, never the page. */}
+      <div className="overflow-x-auto">
+        <table className="w-full text-[12px] whitespace-nowrap tabular-nums">
+          <thead className="text-[10px] tracking-[0.08em] text-muted-foreground uppercase">
+            <tr className="h-6">
+              {columns.map((column) => {
+                const dir = sort.key === column.key ? sort.dir : undefined
+                return (
+                  <th
+                    key={column.key}
+                    scope="col"
+                    aria-sort={dir === undefined ? "none" : ARIA_SORT[dir]}
+                    className={cn(
+                      "px-2 font-medium",
+                      column.align === "left" ? "text-left" : "text-right",
+                      dir !== undefined && "text-foreground"
+                    )}
+                  >
+                    <SortButton
+                      label={column.label}
+                      align={column.align}
+                      dir={dir}
+                      className="uppercase"
+                      onClick={() => onSort(nextSort(sort, column.key))}
+                    />
+                  </th>
+                )
+              })}
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr
+                key={row.order.orderNumber}
+                className="h-[22px] border-t border-border/40"
+              >
+                {columns.map((column) => (
+                  <td
+                    key={column.key}
+                    className={cn(
+                      "px-2",
+                      column.align === "left" ? "text-left" : "text-right",
+                      column.cellClassName
+                    )}
+                  >
+                    {column.cell(row, context)}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
   )
 }
 

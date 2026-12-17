@@ -144,3 +144,10 @@ export const nextSort = (sort: QueueSort, key: SortKey): QueueSort => ({
   key,
   dir: sort.key === key && sort.dir === "asc" ? "desc" : "asc",
 })
+
+// The rows shown, their open lots, and the most open lots of any one.
+export const summaryOf = (rows: ReadonlyArray<QueueRow>) => ({
+  orders: rows.length,
+  open: rows.reduce((sum, { order }) => sum + order.open, 0),
+  largest: Math.max(0, ...rows.map(({ order }) => order.open)),
+})

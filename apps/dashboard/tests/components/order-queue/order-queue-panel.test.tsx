@@ -531,6 +531,32 @@ test("Queue lot counts every resting order ahead, whatever the filters show", as
   expect(column(host, "Queue lot")).toEqual(["1,590", "390", "50"])
 })
 
+// Each shown row's open-lot bar width.
+const bars = (host: HTMLElement) =>
+  [...host.querySelectorAll<HTMLElement>("tbody [data-bar]")].map(
+    (each) => each.style.width
+  )
+
+const summary = (host: HTMLElement) =>
+  host.querySelector('[aria-label="Order queue summary"]')?.textContent
+
+test("the summary and the open-lot bars follow the rows shown", async () => {
+  const { load, settle } = loader()
+  const { host } = render(load)
+  await settle(Option.some(fetched(LEVEL)))
+  expect(summary(host)).toBe(
+    "3 orders shown · 1,250 open lots · largest 1,200 lots"
+  )
+  // Each against the largest shown.
+  expect(bars(host)).toEqual(["3.3%", "100%", "0.8%"])
+  await pick("Status", "Partial match")
+  expect(summary(host)).toBe("1 order shown · 40 open lots · largest 40 lots")
+  expect(bars(host)).toEqual(["100%"])
+  await pick("Status", "Withdrawn")
+  expect(summary(host)).toBe("1 order shown · 0 open lots · largest 0 lots")
+  expect(bars(host)).toEqual(["0%"])
+})
+
 test("editing Price fetches that level and shows it", async () => {
   const { asked, load, settle } = loader()
   const { host } = render(load)
