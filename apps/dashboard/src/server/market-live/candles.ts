@@ -735,7 +735,7 @@ export const makeCandleBook = Effect.fnUntraced(function* (
   })
 
   // Every candle changed since the last call, of any code; of `selected`
-  // each minute a trade changed: its footprint; of `swept` (the selected and
+  // each minute a trade changed: its footprint; of `watched` (the selected and
   // watched codes) its sweeps, for Watchlist sweeps; and of any
   // code each minute its last regular-board trade left: a footprint with
   // no cells; and of any code the standout sweeps and sweep alerts decided
@@ -749,7 +749,7 @@ export const makeCandleBook = Effect.fnUntraced(function* (
   // (apps/dashboard/docs/adr/0064-a-changed-minute-s-sweeps-go-out-whole.md)
   const takeChanged = Effect.fnUntraced(function* (
     selected: ReadonlySet<StockCode>,
-    swept: ReadonlySet<StockCode>
+    watched: ReadonlySet<StockCode>
   ) {
     const slots = changed
     const resent = regrouped
@@ -767,7 +767,7 @@ export const makeCandleBook = Effect.fnUntraced(function* (
         footprints.push(
           yield* footprintFrom(slot.code, slot.minute, yield* cellsOf(slot))
         )
-      if (!grouping || !swept.has(slot.code)) continue
+      if (!grouping || !watched.has(slot.code)) continue
       sweeps.push({
         code: slot.code,
         minute: DateTime.makeUnsafe(slot.minute),
