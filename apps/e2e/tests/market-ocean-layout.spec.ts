@@ -839,7 +839,7 @@ for (const width of [1920, 2560, 5120])
     await withFigures(page, [code], (sentAt) => [
       eaten(code, (first ??= sentAt), 5_000),
     ])
-    // From 2560 px the readout is behind the book column's tab.
+    // From 2560 px the readout is behind the Code bar's Readout tab.
     await page.goto(`${DASHBOARD}${PAGE}?code=${code}&pane=readout`)
     const all = panes(page)
     await expect(all.Map).toHaveAttribute("data-flow", "live")

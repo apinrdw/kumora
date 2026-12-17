@@ -19,7 +19,7 @@ import { expect, test } from "../support/test"
 
 test.use({ storageState: MEMBER.storageState })
 
-const PAGE = "/market-ocean?pane=sonar"
+const PAGE = "/market-ocean?market=sonar"
 
 // A book event as the wire carries it.
 interface Pulled {
