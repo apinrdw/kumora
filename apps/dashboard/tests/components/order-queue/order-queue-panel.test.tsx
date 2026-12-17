@@ -751,6 +751,25 @@ test("editing Price fetches that level and shows it", async () => {
   expect(column(host, "Price")).toEqual(["7,825"])
 })
 
+test("a Broker filter set after the close stops filtering where its field is hidden, and holds again where it shows", async () => {
+  const { load, settle } = loader()
+  const { host } = render(load)
+  await settle(Option.some(closedWithBrokers()))
+  type("Broker", "cc")
+  expect(column(host, "Order ID")).toEqual(["104"])
+  // A level fetched in the session: no broker codes, no Broker field.
+  enterPrice(host, "7,825")
+  await settle(
+    Option.some(
+      fetched([{ ...order(1, "open", 70, 70), price: 7_825, orderId: "901" }])
+    )
+  )
+  expect(column(host, "Order ID")).toEqual(["901"])
+  enterPrice(host, "7,800")
+  await settle(Option.some(closedWithBrokers()))
+  expect(column(host, "Order ID")).toEqual(["104"])
+})
+
 test("Close closes it", () => {
   let closed = 0
   const { load } = loader()
