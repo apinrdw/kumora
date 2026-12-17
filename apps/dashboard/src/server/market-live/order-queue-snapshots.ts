@@ -109,9 +109,13 @@ export const makeOrderQueueSnapshots = Effect.fnUntraced(function* (sql: Sql) {
       row.latest
     )
     const orders: Array<QueueOrder> = []
+    // The first page's flag: whether its orders carry broker codes.
+    let marketOpen: boolean | undefined
     for (const { page } of pages) {
       const answer = yield* Effect.orDie(decodeOrderQueueAnswer(page))
-      if (answer._tag === "Fetched") orders.push(...answer.orders)
+      if (answer._tag !== "Fetched") continue
+      marketOpen ??= answer.marketOpen
+      orders.push(...answer.orders)
     }
     return {
       _tag: "Recorded",
@@ -119,6 +123,7 @@ export const makeOrderQueueSnapshots = Effect.fnUntraced(function* (sql: Sql) {
       price,
       fetchedAt: DateTime.makeUnsafe(Number(row.latest)),
       ...until,
+      marketOpen: marketOpen ?? true,
       orders,
     } satisfies OrderQueueAnswer
   })

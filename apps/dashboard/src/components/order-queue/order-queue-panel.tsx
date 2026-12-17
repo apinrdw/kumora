@@ -105,15 +105,17 @@ function QueueTable({
   rows,
   sort,
   onSort,
+  marketOpen,
   children,
 }: {
   rows: ReadonlyArray<QueueRow>
   sort: QueueSort
   onSort: (sort: QueueSort) => void
+  marketOpen: boolean
   children?: ReactNode
 }) {
   const shown = summaryOf(rows)
-  const context = { sort, most: shown.largest }
+  const context = { sort, most: shown.largest, marketOpen }
   const columns = QUEUE_COLUMNS.filter(
     (column) => column.shows?.(context) ?? true
   )
@@ -201,6 +203,7 @@ function QueueOrders({
   filters,
   sort,
   onSort,
+  marketOpen,
   end,
 }: {
   orders: ReadonlyArray<QueueOrder>
@@ -208,6 +211,7 @@ function QueueOrders({
   filters: OrderQueueFilters
   sort: QueueSort
   onSort: (sort: QueueSort) => void
+  marketOpen: boolean
   end?: ReactNode
 }) {
   const rows = filterRows(queueRows(orders), filters)
@@ -219,7 +223,12 @@ function QueueOrders({
       </>
     )
   return (
-    <QueueTable rows={sortRows(rows, sort)} sort={sort} onSort={onSort}>
+    <QueueTable
+      rows={sortRows(rows, sort)}
+      sort={sort}
+      onSort={onSort}
+      marketOpen={marketOpen}
+    >
       {end}
     </QueueTable>
   )
@@ -236,7 +245,7 @@ function AnsweredOrders({
   answer,
   pages,
   ...view
-}: Omit<Parameters<typeof QueueOrders>[0], "orders" | "end"> & {
+}: Omit<Parameters<typeof QueueOrders>[0], "orders" | "end" | "marketOpen"> & {
   answer: Answered
   pages: ReturnType<typeof useOrderQueuePages>
 }) {
@@ -246,10 +255,15 @@ function AnsweredOrders({
     <QueueOrders
       {...view}
       orders={pages.orders}
+      marketOpen={answer.marketOpen}
       end={<OrderQueueEnd {...pages} />}
     />
   ) : (
-    <QueueOrders {...view} orders={answer.orders} />
+    <QueueOrders
+      {...view}
+      orders={answer.orders}
+      marketOpen={answer.marketOpen}
+    />
   )
 }
 
@@ -377,6 +391,11 @@ export function OrderQueuePanel({
     )
   )
   const freshness = freshnessOf(shown, replayAt)
+  // Orders fetched after the close carry broker codes.
+  const closed =
+    shown._tag === "Answered" &&
+    (shown.answer._tag === "Fetched" || shown.answer._tag === "Recorded") &&
+    !shown.answer.marketOpen
   return (
     <section aria-label="Order queue" className="flex min-w-0 flex-col gap-2">
       <header className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -409,6 +428,7 @@ export function OrderQueuePanel({
         onFilters={view.setFilters}
         price={view.price}
         onPrice={view.setPrice}
+        broker={closed}
         // A recorded snapshot is fixed: nothing to fetch again.
         end={
           replayAt === undefined && (

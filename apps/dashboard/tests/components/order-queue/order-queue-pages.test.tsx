@@ -258,3 +258,29 @@ test("Refresh starts again from the first page", async () => {
   scrolled(true)
   expect(asked.at(-1)).toBe(order(100).orderNumber)
 })
+
+// Types `value` into the filter row's field named `label`.
+const type = (label: string, value: string) =>
+  act(() => {
+    const input = [...document.querySelectorAll("input")].find(
+      (each) => each.labels?.[0]?.textContent === label
+    )!
+    // The prototype's setter, so React sees the value change.
+    Reflect.set(HTMLInputElement.prototype, "value", value, input)
+    input.dispatchEvent(new Event("input", { bubbles: true }))
+  })
+
+test("a filter that hides every loaded order still loads the next page, and its match counts the queue before it", async () => {
+  const { asked, load, settle } = loader()
+  const host = render(load)
+  await settle(fetched(queue(1, 100), true))
+  // Order 120 is on the next page: nothing loaded matches yet.
+  type("Order ID", "120")
+  expect(queues(host)).toEqual([])
+  expect(host.textContent).toContain("No orders match the filters")
+  scrolled(true)
+  expect(asked).toEqual([undefined, order(100).orderNumber])
+  await settle(fetched(queue(101, 150), false))
+  // Its Queue lot: the 119 orders of 10 open lots ahead, across both pages.
+  expect(queues(host)).toEqual([["120", "1,190"]])
+})

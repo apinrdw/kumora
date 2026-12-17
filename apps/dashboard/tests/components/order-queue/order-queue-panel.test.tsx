@@ -255,6 +255,7 @@ test("after the close, a Broker column shows each order's broker code", async ()
       )
     )
   )
+  await pick("Status", "All")
   expect(headers(host)).toEqual([
     "Queue",
     "Time",
@@ -284,6 +285,49 @@ test("during the session, the Broker column is hidden", async () => {
   )
   expect(headers(host)).not.toContain("Broker")
   expect(rows(host)[0]).toHaveLength(10)
+})
+
+// After the close: orders with broker codes, the second without one.
+const closedWithBrokers = () =>
+  fetched(
+    [
+      { ...QUEUE[0]!, broker: BrokerCode.make("YP") },
+      QUEUE[1]!,
+      { ...QUEUE[3]!, broker: BrokerCode.make("CC") },
+    ],
+    "2026-12-17T09:30:01Z",
+    false
+  )
+
+test("sorts by Broker either way, orders without a code last", async () => {
+  const { load, settle } = loader()
+  const { host } = render(load)
+  await settle(Option.some(closedWithBrokers()))
+  sortBy(host, "Broker")
+  expect(column(host, "Broker")).toEqual(["CC", "YP", "—"])
+  sortBy(host, "Broker")
+  expect(column(host, "Broker")).toEqual(["YP", "CC", "—"])
+})
+
+test("after the close, filters by broker code", async () => {
+  const { load, settle } = loader()
+  const { host } = render(load)
+  await settle(Option.some(closedWithBrokers()))
+  type("Broker", "cc")
+  expect(column(host, "Order ID")).toEqual(["104"])
+  type("Broker", "")
+  expect(column(host, "Order ID")).toEqual(["101", "102", "104"])
+})
+
+test("during the session, there is no Broker filter", async () => {
+  const { load, settle } = loader()
+  render(load)
+  await settle(Option.some(fetched(QUEUE)))
+  const labels = [...document.querySelectorAll("label")].map(
+    (each) => each.textContent
+  )
+  expect(labels).toContain("Order ID")
+  expect(labels).not.toContain("Broker")
 })
 
 test("Refresh fetches the level again and shows the new fetch time", async () => {
@@ -664,8 +708,12 @@ const renderRecorded = (load: OrderQueueLoad, replayAt: number) => {
   return { host, show }
 }
 
-const recorded = (orders: ReadonlyArray<QueueOrder>): OrderQueueAnswer => ({
+const recorded = (
+  orders: ReadonlyArray<QueueOrder>,
+  marketOpen = true
+): OrderQueueAnswer => ({
   _tag: "Recorded",
+  marketOpen,
   code: SINI,
   price: 7_800,
   // 09:30:01 WIB.
@@ -694,6 +742,32 @@ test("a recorded Order queue says when it was fetched, how long before the repla
   expect(host.textContent).toContain(
     "Recorded · fetched 09:30:01, under 1 min before the replay time"
   )
+})
+
+test("a recorded snapshot fetched after the close shows its brokers, and filters and sorts as live", async () => {
+  const { load, settle } = loader()
+  const { host } = renderRecorded(load, Date.parse("2026-12-17T09:15:00Z"))
+  await settle(
+    Option.some(
+      recorded(
+        [
+          { ...QUEUE[0]!, broker: BrokerCode.make("YP") },
+          { ...QUEUE[1]!, broker: BrokerCode.make("CC") },
+          { ...QUEUE[2]!, broker: BrokerCode.make("CC") },
+          QUEUE[3]!,
+        ],
+        false
+      )
+    )
+  )
+  // Open by default: the withdrawn order is filtered out.
+  expect(column(host, "Broker")).toEqual(["YP", "CC", "—"])
+  sortBy(host, "Lot")
+  sortBy(host, "Lot")
+  expect(column(host, "Order ID")).toEqual(["102", "101", "104"])
+  await pick("Status", "All")
+  type("Broker", "C")
+  expect(column(host, "Order ID")).toEqual(["102", "103"])
 })
 
 test("a level nobody fetched by the replay time says Not recorded", async () => {

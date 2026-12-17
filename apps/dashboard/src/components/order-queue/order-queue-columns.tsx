@@ -35,11 +35,13 @@ const STATUS_TONE = {
   amended: "text-warning",
 } as const satisfies Record<QueueOrder["status"], string>
 
-// What a column needs besides its row: how the table is sorted, and the
-// largest open lots shown, which a full open-lot bar stands for.
+// What a column needs besides its row: how the table is sorted, the
+// largest open lots shown, which a full open-lot bar stands for, and whether
+// the market was open when the orders were fetched.
 export interface ColumnContext {
   readonly sort: QueueSort
   readonly most: number
+  readonly marketOpen: boolean
 }
 
 export interface QueueColumn {
@@ -145,5 +147,14 @@ export const QUEUE_COLUMNS: ReadonlyArray<QueueColumn> = [
     align: "right",
     cellClassName: "text-muted-foreground",
     cell: ({ order }) => order.orderId,
+  },
+  // Stockbit fills each order's broker code only after the close, so the
+  // column shows only for orders fetched then.
+  {
+    key: "broker",
+    label: "Broker",
+    align: "right",
+    shows: ({ marketOpen }) => !marketOpen,
+    cell: ({ order }) => order.broker ?? "—",
   },
 ]

@@ -30,14 +30,16 @@ const field = "h-8 tabular-nums"
 
 /**
  * The Order queue's filter row, as Stockbit's: Order ID, Price, From, To,
- * Side, Status and Board, with `end` (Refresh) last. A new price takes on
- * Enter or when the field loses focus.
+ * Side, Status and Board, then Broker for orders fetched after the close
+ * (`broker`), with `end` (Refresh) last. A new price takes on Enter or when
+ * the field loses focus.
  */
 export function OrderQueueFilterRow({
   filters,
   onFilters,
   price,
   onPrice,
+  broker,
   end,
 }: {
   filters: OrderQueueFilters
@@ -45,6 +47,7 @@ export function OrderQueueFilterRow({
   onFilters: (filters: Partial<OrderQueueFilters>) => void
   price: number
   onPrice: (price: number) => void
+  broker: boolean
   end: ReactNode
 }) {
   const commit = (input: HTMLInputElement) => {
@@ -116,6 +119,16 @@ export function OrderQueueFilterRow({
         value={filters.board}
         onValueChange={(board) => onFilters({ board })}
       />
+      {broker && (
+        <KInput
+          label="Broker"
+          className="w-20"
+          inputClassName={field}
+          placeholder="Any"
+          value={filters.broker}
+          onChange={(event) => onFilters({ broker: event.target.value })}
+        />
+      )}
       <span className="ml-auto">{end}</span>
     </div>
   )

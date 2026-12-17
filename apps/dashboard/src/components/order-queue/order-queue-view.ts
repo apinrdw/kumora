@@ -21,6 +21,8 @@ export interface OrderQueueFilters {
   readonly side: QueueOrder["side"] | "all"
   readonly status: StatusFilter
   readonly board: QueueOrder["board"] | "all"
+  // The start of a broker code, any case, or empty for any.
+  readonly broker: string
 }
 
 // What a clicked level opens on: its side, its open orders, the Regular board.
@@ -31,6 +33,7 @@ export const filtersFor = (side: "bid" | "offer"): OrderQueueFilters => ({
   side: side === "bid" ? "buy" : "sell",
   status: "open",
   board: "RG",
+  broker: "",
 })
 
 // An order still resting: open, or partly matched with lots left.
@@ -71,6 +74,7 @@ export const filterRows = (
   filters: OrderQueueFilters
 ) => {
   const id = filters.orderId.trim()
+  const broker = filters.broker.trim().toUpperCase()
   return rows.filter(({ order }) => {
     const time = wibClock(order.time)
     return (
@@ -78,6 +82,7 @@ export const filterRows = (
       STATUS_SHOWS[filters.status](order) &&
       (filters.board === "all" || order.board === filters.board) &&
       order.orderId.includes(id) &&
+      (broker === "" || order.broker?.startsWith(broker) === true) &&
       time >= filters.from &&
       (filters.to === "" || time.slice(0, filters.to.length) <= filters.to)
     )
@@ -96,6 +101,7 @@ export type SortKey =
   | "queueLot"
   | "board"
   | "orderId"
+  | "broker"
 
 export interface QueueSort {
   readonly key: SortKey
@@ -128,14 +134,24 @@ const COMPARE: Record<SortKey, (a: QueueRow, b: QueueRow) => number> = {
   queueLot: byNumber((row) => row.queueLot),
   board: byText((row) => row.order.board),
   orderId: byText((row) => row.order.orderId),
+  broker: byText((row) => row.order.broker ?? ""),
+}
+
+// Rows a key has no value for, which sort last either way.
+const MISSING: Partial<Record<SortKey, (row: QueueRow) => boolean>> = {
+  broker: (row) => row.order.broker === undefined,
 }
 
 // The rows in `sort`'s order, either way; ties stay in queue order.
 export const sortRows = (rows: ReadonlyArray<QueueRow>, sort: QueueSort) => {
   const compare = COMPARE[sort.key]
+  const missing = MISSING[sort.key] ?? (() => false)
   const way = sort.dir === "asc" ? 1 : -1
   return [...rows].sort(
-    (a, b) => way * compare(a, b) || a.order.queue - b.order.queue
+    (a, b) =>
+      Number(missing(a)) - Number(missing(b)) ||
+      way * compare(a, b) ||
+      a.order.queue - b.order.queue
   )
 }
 

@@ -44,7 +44,8 @@ export type QueueOrder = typeof QueueOrder.Type
 // fetch is an HTTP error, not an answer. Asked at a replay time: the
 // snapshot the day recorded at or before it, every page of it, or none
 // recorded; with `until`, when the level's next snapshot was fetched,
-// before which the answer holds.
+// before which the answer holds, and whether the market was open at the
+// snapshot's first page.
 const OrderQueueAnswer = Schema.Union([
   Schema.TaggedStruct("Fetched", {
     code: StockCode,
@@ -62,6 +63,7 @@ const OrderQueueAnswer = Schema.Union([
     price: Schema.Finite,
     fetchedAt: Schema.DateTimeUtcFromMillis,
     until: Schema.optionalKey(Schema.DateTimeUtcFromMillis),
+    marketOpen: Schema.Boolean,
     orders: Schema.Array(QueueOrder),
   }),
   Schema.TaggedStruct("NotRecorded", {

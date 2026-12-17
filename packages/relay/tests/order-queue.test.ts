@@ -128,6 +128,7 @@ describe("order queue answer", () => {
           price: 7800,
           fetchedAt: DateTime.makeUnsafe("2026-12-17T02:00:01.500Z"),
           until: DateTime.makeUnsafe("2026-12-17T02:10:00.000Z"),
+          marketOpen: true,
           orders: [],
         },
         {
@@ -135,6 +136,7 @@ describe("order queue answer", () => {
           code,
           price: 7800,
           fetchedAt: DateTime.makeUnsafe("2026-12-17T02:00:01.500Z"),
+          marketOpen: false,
           orders: [],
         },
         {

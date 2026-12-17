@@ -556,6 +556,37 @@ describe("recorded Order queues", () => {
       })
   )
 
+  it.effect(
+    "a snapshot fetched after the close answers that the market was closed, with its brokers",
+    () =>
+      Effect.gen(function* () {
+        const day = yield* tradingDay()
+        const relay = yield* day.connect
+        yield* day.stockbitAlive(relay)
+        yield* day.fetched(relay, 7800, stockbitPage(false), "1500 millis")
+        const open = yield* answerOf(
+          yield* day.recordedAt(7800, "2026-12-17T02:30:01.500Z")
+        )
+        assert.isTrue(open._tag === "Recorded" && open.marketOpen)
+        yield* day.fetched(
+          relay,
+          7800,
+          stockbitPage(false, { brokers: ["YP", "CC"] }),
+          "1500 millis"
+        )
+        const closed = yield* answerOf(
+          yield* day.recordedAt(7800, "2026-12-17T08:00:00.000Z")
+        )
+        assert.strictEqual(closed._tag, "Recorded")
+        if (closed._tag !== "Recorded") return
+        assert.isFalse(closed.marketOpen)
+        assert.deepStrictEqual(
+          closed.orders.map((order): string | undefined => order.broker),
+          ["YP", "CC"]
+        )
+      })
+  )
+
   it.effect("a scrolled page joins its snapshot; a Refresh starts one", () =>
     Effect.gen(function* () {
       const day = yield* tradingDay()
