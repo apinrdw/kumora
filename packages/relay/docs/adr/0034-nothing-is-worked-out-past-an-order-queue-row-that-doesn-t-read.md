@@ -1,6 +1,6 @@
 # Nothing is worked out past an Order queue row that doesn't read
 
-The trading day decodes each row of Stockbit's Order queue page alone (spec apinrdw/kumora#988), and a row with a field it can't read (a status Stockbit added, say) is left out rather than shown wrong. What comes after that row still depends on it: the next page starts after the last row Stockbit sent, and an order's Queue lot counts the open lots of every order ahead of it. Worked out from the orders that did read, paging ends early or starts again from an earlier order, and a Queue lot comes out too low.
+The trading day decodes each row of Stockbit's Order queue page alone (spec apinrdw/kumora#988), and a row with a field it can't read (a status Stockbit added, say) is left out rather than shown wrong. What comes after that row still depends on it: the next page starts after the last row Stockbit sent, and an order's Queue lot counts the open lots of the open and partly matched orders ahead of it on its side and board. Worked out from the orders that did read, paging ends early or starts again from an earlier order, and a Queue lot comes out too low.
 
 So a row left out is counted, and nothing is worked out as if it weren't there:
 
