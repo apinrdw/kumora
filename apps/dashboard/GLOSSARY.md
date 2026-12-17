@@ -201,6 +201,14 @@ _Avoid_: Quote, summary
 The resting buy orders (bid) and sell orders (offer) for one stock code, as price levels with their lots and number of orders. Live viewers see every code's. A day records a code's order book only from the first time a viewer selects or watches it that day to the close, and only for a code the day's code list names (before the list arrives, up to a fixed cap of codes); a day recorded before that change recorded every code's.
 _Avoid_: Depth, market depth
 
+**Order queue**:
+The single orders behind one price level of a stock code's order book, in the order the exchange will fill them, first in line on top. Each order has its entry time, side, status (open, partially matched, matched, withdrawn or amended), its lots and the lots still open, its queue lot, its board and its order number, and after the close its broker. It is a snapshot as of when it was fetched, never a live view, and comes from Stockbit only. Opened by clicking a price or a lot in the order book ladder. Until its seal a day records the Order queues viewers fetch, up to 20 snapshots a price level (its first fetches and its latest) of up to 10 pages each. So a recorded day shows a level's latest recorded snapshot at or before the replay time, with its age, or "Not recorded" when it has none.
+_Avoid_: Antrian, queue tracker, level ledger (that never tells one order from another)
+
+**Queue lot**:
+The open lots queued ahead of one order in its own queue, its side on its board, counting the open and partly matched orders before it at the price: what has to trade or be withdrawn before that order can fill. An Order queue holds a queue for each side and board, and the first order in each queue has none.
+_Avoid_: Position, lots ahead
+
 **Watched book**:
 A watchlist code's best five order book price levels a side, each with its lots and frequency, and the code's Day state, VWAP, Net flow and Relative volume: what Market Ocean's watchlist shows of each code. Live only; a recorded day has none.
 _Avoid_: Mini book, book card, depth
@@ -429,7 +437,7 @@ What a trading day tells every viewer besides the figures: the market phase, eac
 _Avoid_: Market status, status bar
 
 **Replay cursor**:
-The moment of a recorded day the page shows: the chart, watchlist, order book and sweeps all read as of it.
+The moment of a recorded day the page shows: the chart, watchlist, order book and sweeps all read as of it. The time it stands at is the **replay time**.
 _Avoid_: Playhead, timestamp
 
 ### Shareholding

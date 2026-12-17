@@ -358,8 +358,23 @@ export const makeFeedHealth = Effect.fnUntraced(function* (options: {
     return downs
   })
 
+  // Since when a feed has been down, from its down stretches, which a
+  // restarted object reads back: none while it is up, or when it was never
+  // seen today (its first stretch, from the record's start, still open).
+  const downSince = (feed: Feed) =>
+    Effect.sync(() => {
+      const { downs } = tracks[feed]
+      const last = downs.at(-1)
+      return last === undefined ||
+        last.to !== undefined ||
+        (downs.length === 1 && DateTime.Equivalence(last.from, options.since))
+        ? undefined
+        : last.from
+    })
+
   return {
     recordLags,
+    downSince,
     sign,
     closed,
     online,

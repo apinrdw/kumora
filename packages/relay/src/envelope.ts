@@ -14,7 +14,8 @@ import type { WibDate } from "./schedule.ts"
 // Bump on any change to an ingest message's shape. The dashboard accepts this
 // version and the one before it, so an extension one release behind keeps
 // relaying while the owner reloads it.
-export const IngestProtocolVersion = 1
+// 2: the Order queue's request and page (spec apinrdw/kumora#988).
+export const IngestProtocolVersion = 2
 const acceptedIngestVersions: ReadonlyArray<unknown> = [
   IngestProtocolVersion,
   IngestProtocolVersion - 1,
@@ -199,6 +200,40 @@ const BackfillPage = Schema.TaggedStruct("BackfillPage", {
 })
 export type BackfillPage = typeof BackfillPage.Type
 
+// Decision: on-demand fetches ride the ingest socket with a request id
+// (packages/relay/docs/adr/0035-on-demand-fetches-ride-the-ingest-socket-with-a-request-id.md)
+export const OrderQueueRequestId = Schema.String.check(
+  Schema.isPattern(/^[\w-]{1,64}$/)
+).pipe(Schema.brand("OrderQueueRequestId"))
+export type OrderQueueRequestId = typeof OrderQueueRequestId.Type
+
+// Where an Order queue page starts: Stockbit's `full` exchange order number
+// of the last order on the page before. Path-safe, so the route's query
+// needs no escaping.
+export const OrderQueueCursor = Schema.String.check(
+  Schema.isPattern(/^[\w-]{1,40}$/)
+).pipe(Schema.brand("OrderQueueCursor"))
+export type OrderQueueCursor = typeof OrderQueueCursor.Type
+
+// The price level an Order queue is asked and answered for: a whole positive
+// rupiah price, as the order book's levels are.
+export const OrderQueuePrice = Schema.Int.check(
+  Schema.isGreaterThanOrEqualTo(1)
+)
+
+// One page of Stockbit's `GET /order-trade/order-queue`, fetched to answer an
+// OrderQueueRequest, as its HTTP status and raw body: the Worker decodes it.
+// Status 0 when the Stockbit tab gave no answer (no tab, signed out, or
+// timed out).
+const OrderQueuePage = Schema.TaggedStruct("OrderQueuePage", {
+  ...versioned,
+  requestId: OrderQueueRequestId,
+  receivedAt: Schema.DateTimeUtcFromMillis,
+  status: Schema.Int,
+  body: Schema.String,
+})
+export type OrderQueuePage = typeof OrderQueuePage.Type
+
 // Extension → trading-day Durable Object.
 const IngestUp = Schema.Union([
   IngestToken,
@@ -207,6 +242,7 @@ const IngestUp = Schema.Union([
   CodeList,
   FeedStatus,
   BackfillPage,
+  OrderQueuePage,
 ])
 export type IngestUp = typeof IngestUp.Type
 
@@ -227,8 +263,21 @@ export const OnDemandCodes = Schema.TaggedStruct("OnDemandCodes", {
   codes: Schema.Array(StockCode),
 })
 
+// A viewer's Order queue: one page of one code's orders at one price, every
+// side, status and board, first in line on top, from `cursor` when given.
+// Answered by an OrderQueuePage with the same id.
+// Decision: on-demand fetches ride the ingest socket with a request id
+// (packages/relay/docs/adr/0035-on-demand-fetches-ride-the-ingest-socket-with-a-request-id.md)
+const OrderQueueRequest = Schema.TaggedStruct("OrderQueueRequest", {
+  requestId: OrderQueueRequestId,
+  code: StockCode,
+  price: OrderQueuePrice,
+  cursor: Schema.optionalKey(OrderQueueCursor),
+})
+export type OrderQueueRequest = typeof OrderQueueRequest.Type
+
 // Trading-day Durable Object → extension.
-const IngestDown = Schema.Union([Backfill, OnDemandCodes])
+const IngestDown = Schema.Union([Backfill, OnDemandCodes, OrderQueueRequest])
 export type IngestDown = typeof IngestDown.Type
 
 // Decision: a watchlist holds at most 10,000 codes, kept in object storage
