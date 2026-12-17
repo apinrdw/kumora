@@ -457,7 +457,7 @@ test("an index's Order book shows VWAP and Net flow as dashes", async () => {
 })
 
 // The ladder with its levels opening an Order queue, `picked` highlighted.
-const renderOpening = (picked?: { side: "bid" | "offer"; price: number }) => {
+const renderOpening = (picked?: { side?: "bid" | "offer"; price: number }) => {
   const opened: Array<{ side: "bid" | "offer"; price: number }> = []
   const stores = makeStores()
   const store = Effect.runSync(makeOrderBookStore(BBCA))
@@ -522,6 +522,15 @@ test("the level whose Order queue is open is highlighted", () => {
   expect(
     ladderButton(host, "Order queue at bid 8,975")?.getAttribute("aria-pressed")
   ).toBe("false")
+})
+
+test("an Order queue at a price edited to another level highlights it on its side", () => {
+  const { host } = renderOpening({ price: 9_025 })
+  const pressed = [...host.querySelectorAll('tbody [aria-pressed="true"]')]
+  expect(pressed.map((each) => each.getAttribute("aria-label"))).toEqual([
+    "Order queue at offer 9,025",
+    "Order queue, lots at offer 9,025",
+  ])
 })
 
 test("without a way to open one, the ladder has no buttons", () => {

@@ -5,7 +5,10 @@ import { useSyncExternalStore, type ReactNode } from "react"
 
 import { KMeter } from "@/components/k/meter"
 import { kFocus } from "@/components/k/styles"
-import type { OrderQueueLevel } from "@/components/order-queue/order-queue-panel"
+import type {
+  OrderQueueLevel,
+  ShownLevel,
+} from "@/components/order-queue/order-queue-panel"
 import { FEED_LABEL } from "@/lib/feed-label"
 import { compact, plain, tapeTime } from "@/lib/format"
 
@@ -141,7 +144,7 @@ function Totals({ book }: { book: OrderBook }) {
 interface LevelOpening {
   // `from`: the cell clicked, where focus returns when the queue closes.
   readonly onLevel: (level: OrderQueueLevel, from: HTMLElement) => void
-  readonly picked: OrderQueueLevel | undefined
+  readonly picked: ShownLevel | undefined
 }
 
 // A level's price or lot figure: a button opening its Order queue when the
@@ -162,7 +165,8 @@ function LevelFigure({
   if (opening === undefined) return children
   const price = Effect.runSync(plain(level.price))
   const pressed =
-    opening.picked?.side === side && opening.picked.price === level.price
+    opening.picked?.price === level.price &&
+    (opening.picked.side ?? side) === side
   return (
     <button
       type="button"
@@ -363,7 +367,7 @@ export function OrderBookPanel({
   notRecorded?: boolean
   marks?: ReadonlyArray<BookEvent> | undefined
   onLevel?: (level: OrderQueueLevel, from: HTMLElement) => void
-  picked?: OrderQueueLevel | undefined
+  picked?: ShownLevel | undefined
 }) {
   const book = useSyncExternalStore(
     store.subscribe,

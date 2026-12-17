@@ -32,7 +32,9 @@ import {
   OrderQueuePanel,
   type OrderQueueLevel,
   type OrderQueueLoad,
+  type ShownLevel,
 } from "@/components/order-queue/order-queue-panel"
+import type { LevelSide } from "@/components/order-queue/order-queue-view"
 import { RecordedOrderQueue } from "@/components/order-queue/recorded-order-queue"
 import type { ClosedMarket } from "@/server/market-live/closed-market"
 
@@ -73,7 +75,7 @@ import type { SweepStore } from "./sweep-store"
 import { TransportBar } from "./transport-bar"
 import { useHeatmap } from "./use-heatmap"
 import { useRememberedTopN } from "./use-chart-settings"
-import { useStockCodeList } from "./use-stock-code-list"
+import { useStockCodeList, type StockCodeList } from "./use-stock-code-list"
 import { useWatchlist } from "./use-watchlist"
 import { makeWatchedBooksStore } from "./watched-books-store"
 
@@ -457,36 +459,74 @@ export function SelectedCodeBook({ view }: { view: SelectedCodeDay }) {
       cursor={cursor}
       gaps={view.gaps}
       today={view.today}
+      name={Effect.runSync(companyOf(view.codes, view.selected))}
     />
   )
 }
+
+// The side of `store`'s book holding `price` now, if either does.
+const bookSideAt = (store: OrderBookStore, price: number) =>
+  Effect.sync((): LevelSide | undefined => {
+    const book = store.book()
+    if (book?._tag !== "OrderBook") return undefined
+    if (book.bids.some((level) => level.price === price)) return "bid"
+    if (book.offers.some((level) => level.price === price)) return "offer"
+    return undefined
+  })
+
+// The company `codes` lists for `code`, once the list has loaded.
+const companyOf = (codes: StockCodeList, code: StockCode) =>
+  Effect.sync(() =>
+    codes._tag === "Ready"
+      ? codes.codes.find((listed) => listed.code === code)?.name
+      : undefined
+  )
 
 // The level whose Order queue is open, in a modal dialog over the page, as
 // the book column is too narrow for its ten columns (spec
 // apinrdw/kumora#988). `open` takes the level and the ladder cell clicked;
 // closing returns focus to that cell. The level stays through the dialog's
-// closing so its content and focus stay until it is gone.
-function useOrderQueueDialog() {
+// closing so its content and focus stay until it is gone. A price edited in
+// the queue moves the ladder's mark to it (`onPrice`), on the side the book
+// holds it, or nowhere off the book.
+function useOrderQueueDialog(store: OrderBookStore) {
   const [queue, setQueue] = useState<{
     readonly level: OrderQueueLevel
+    readonly price: number
     readonly open: boolean
   }>()
   const from = useRef<HTMLElement>(null)
   const open = useCallback((level: OrderQueueLevel, cell: HTMLElement) => {
     from.current = cell
-    setQueue({ level, open: true })
+    setQueue({ level, price: level.price, open: true })
   }, [])
   const close = useCallback(
     () => setQueue((shown) => shown && { ...shown, open: false }),
     []
   )
+  const onPrice = useCallback(
+    (price: number) => setQueue((shown) => shown && { ...shown, price }),
+    []
+  )
+  const sideOf = useCallback(
+    (price: number) => Effect.runSync(bookSideAt(store, price)),
+    [store]
+  )
+  const picked: ShownLevel | undefined =
+    queue?.open !== true
+      ? undefined
+      : queue.price === queue.level.price
+        ? queue.level
+        : { price: queue.price }
   return {
     level: queue?.level,
-    // The level only while open, as the ladder marks it.
-    picked: queue?.open === true ? queue.level : undefined,
+    // The level shown only while open, as the ladder marks it.
+    picked,
     from,
     open,
     close,
+    onPrice,
+    sideOf,
   }
 }
 
@@ -525,14 +565,16 @@ function LiveBook({
   bookFigures,
   marks,
   today,
+  name,
 }: {
   store: OrderBookStore
   dayStates: DayStateStore
   bookFigures: BookFiguresStore
   marks: ReadonlyArray<BookEvent> | undefined
   today: WibDate
+  name: string | undefined
 }) {
-  const queue = useOrderQueueDialog()
+  const queue = useOrderQueueDialog(store)
   const load = useCallback<OrderQueueLoad>(
     (code, price, cursor) =>
       fetchOrderQueue(today, {
@@ -556,9 +598,12 @@ function LiveBook({
         {(level) => (
           <OrderQueuePanel
             code={store.code}
+            name={name}
             level={level}
             load={load}
             onClose={queue.close}
+            sideOf={queue.sideOf}
+            onPrice={queue.onPrice}
           />
         )}
       </OrderQueueDialog>
@@ -575,6 +620,7 @@ function BookPanel({
   cursor,
   gaps,
   today,
+  name,
 }: {
   store: OrderBookStore
   dayStates: DayStateStore
@@ -584,6 +630,7 @@ function BookPanel({
   cursor: ReplayCursor | undefined
   gaps: ReadonlyArray<RelayGap>
   today: WibDate
+  name: string | undefined
 }) {
   const marks = useRecentBookEvents(events, cursor)
   return cursor === undefined ? (
@@ -594,10 +641,12 @@ function BookPanel({
       bookFigures={bookFigures}
       marks={marks}
       today={today}
+      name={name}
     />
   ) : (
     <RecordedBook
       key={store.code}
+      name={name}
       store={store}
       dayStates={dayStates}
       bookFigures={bookFigures}
@@ -611,7 +660,10 @@ function BookPanel({
 
 // The recorded book, and the recorded Order queue of the level clicked in
 // its ladder in the same dialog as live. Keyed by code, as the live one is.
-function RecordedBook(props: {
+function RecordedBook({
+  name,
+  ...props
+}: {
   store: OrderBookStore
   dayStates: DayStateStore
   bookFigures: BookFiguresStore
@@ -619,8 +671,9 @@ function RecordedBook(props: {
   cursor: ReplayCursor
   gaps: ReadonlyArray<RelayGap>
   marks: ReadonlyArray<BookEvent> | undefined
+  name: string | undefined
 }) {
-  const queue = useOrderQueueDialog()
+  const queue = useOrderQueueDialog(props.store)
   return (
     <>
       <RecordedOrderBook
@@ -632,9 +685,12 @@ function RecordedBook(props: {
         {(level) => (
           <RecordedOrderQueue
             code={props.store.code}
+            name={name}
             level={level}
             cursor={props.cursor}
             onClose={queue.close}
+            sideOf={queue.sideOf}
+            onPrice={queue.onPrice}
           />
         )}
       </OrderQueueDialog>

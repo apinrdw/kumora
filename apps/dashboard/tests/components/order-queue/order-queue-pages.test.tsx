@@ -3,10 +3,12 @@
 // thick level, scrolling near the end of the loaded rows loads the next 100
 // orders after the last one, until Stockbit says there are no more.
 import {
+  OrderQueueCursor,
   StockCode,
   type OrderQueueAnswer,
   type QueueOrder,
 } from "@workspace/relay"
+import { OrderQueueTimedOut } from "@workspace/client"
 import { DateTime, Deferred, Effect, Option } from "effect"
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
@@ -75,7 +77,9 @@ afterEach(() => {
 })
 
 const order = (queue: number): QueueOrder => ({
-  orderNumber: `202612170${String(queue).padStart(5, "0")}`,
+  orderNumber: OrderQueueCursor.make(
+    `202612170${String(queue).padStart(5, "0")}`
+  ),
   orderId: `${queue}`,
   queue,
   time: DateTime.makeUnsafe(Date.parse("2026-12-17T01:59:00Z") + queue * 1_000),
@@ -108,25 +112,28 @@ const fetched = (
 const loader = () => {
   const asked: Array<string | undefined> = []
   const answers: Array<
-    Deferred.Deferred<Option.Option<OrderQueueAnswer>, string>
+    Deferred.Deferred<Option.Option<OrderQueueAnswer>, unknown>
   > = []
   const load: OrderQueueLoad = (_code, _price, cursor) =>
     Effect.suspend(() => {
       asked.push(cursor)
       const answer = Deferred.makeUnsafe<
         Option.Option<OrderQueueAnswer>,
-        string
+        unknown
       >()
       answers.push(answer)
       return Deferred.await(answer)
     })
-  const settle = async (answer: OrderQueueAnswer | "fail") => {
+  // "fail": refused or failed on the way; "late": the day's wait ran out.
+  const settle = async (answer: OrderQueueAnswer | "fail" | "late") => {
     const last = answers.at(-1)!
     await act(async () => {
       await Effect.runPromise(
         answer === "fail"
-          ? Deferred.fail(last, "timed out")
-          : Deferred.succeed(last, Option.some(answer))
+          ? Deferred.fail(last, new Error("502 Bad Gateway"))
+          : answer === "late"
+            ? Deferred.fail(last, new OrderQueueTimedOut())
+            : Deferred.succeed(last, Option.some(answer))
       )
     })
   }
@@ -222,7 +229,9 @@ test("a failed page says so at the end of the table, keeps the rows, and tries a
   expect(queues(host)).toHaveLength(100)
   const table = host.querySelector("table")!
   const note = [...host.querySelectorAll("p")].find((each) =>
-    each.textContent?.includes("The next orders didn't load")
+    each.textContent?.includes(
+      "The next orders didn't load: Stockbit refused them, or the relay couldn't fetch them."
+    )
   )
   expect(note).toBeDefined()
   expect(
@@ -241,6 +250,19 @@ test("a failed page says so at the end of the table, keeps the rows, and tries a
   await settle(fetched(queue(101, 110), false))
   expect(queues(host)).toHaveLength(110)
   expect(host.textContent).not.toContain("didn't load")
+})
+
+test("a page that ran out of time says so, and tries again", async () => {
+  const { asked, load, settle } = loader()
+  const host = render(load)
+  await settle(fetched(queue(1, 100), true))
+  scrolled(true)
+  await settle("late")
+  expect(host.textContent).toContain(
+    "The next orders didn't load: Stockbit didn't answer in time."
+  )
+  act(() => button(host, "Try again")!.click())
+  expect(asked).toHaveLength(3)
 })
 
 test("Refresh starts again from the first page", async () => {

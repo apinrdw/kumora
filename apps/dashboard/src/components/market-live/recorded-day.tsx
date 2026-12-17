@@ -31,7 +31,10 @@ import type { HttpClient } from "effect/http/HttpClient"
 import { useEffect, useMemo, useState } from "react"
 
 import { KStatusPill } from "@/components/k/status-pill"
-import type { OrderQueueLevel } from "@/components/order-queue/order-queue-panel"
+import type {
+  OrderQueueLevel,
+  ShownLevel,
+} from "@/components/order-queue/order-queue-panel"
 import { isIndex } from "@/lib/bubbles"
 import { dayLabel, tapeTime } from "@/lib/format"
 import { bookFiguresAt, dayStateAt, earlierBaseline } from "@/lib/recorded-day"
@@ -521,7 +524,7 @@ export function RecordedOrderBook({
   marks?: ReadonlyArray<BookEvent> | undefined
   // A level's price and lot open its recorded Order queue.
   onLevel?: ((level: OrderQueueLevel, from: HTMLElement) => void) | undefined
-  picked?: OrderQueueLevel | undefined
+  picked?: ShownLevel | undefined
 }) {
   const inGap = useReplay(
     cursor,

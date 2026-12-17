@@ -2,7 +2,12 @@
 // thick level, the next 100 orders load as the viewer nears the end of the
 // rows loaded so far, each page after the last order of the one before.
 import { clientRuntime } from "@workspace/client"
-import type { OrderQueueAnswer, QueueOrder } from "@workspace/relay"
+import type {
+  FetchedOrderQueue,
+  OrderQueueAnswer,
+  OrderQueueCursor,
+  QueueOrder,
+} from "@workspace/relay"
 import { Effect, Fiber, Option, Predicate } from "effect"
 import type { HttpClient } from "effect/http/HttpClient"
 import { useCallback, useEffect, useRef, useState } from "react"
@@ -10,43 +15,32 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { KButton } from "@/components/k"
 import { signInAgain } from "@/components/market-live/sign-in-again"
 
-type Fetched = Extract<OrderQueueAnswer, { _tag: "Fetched" }>
-
 // Asks for the page after `cursor`, an order's full exchange order number.
 type NextPage = (
-  cursor: string
+  cursor: OrderQueueCursor
 ) => Effect.Effect<Option.Option<OrderQueueAnswer>, unknown, HttpClient>
 
-type Phase = "idle" | "loading" | "failed"
+// A page failed: "late" when the day's wait for Stockbit ran out, "failed"
+// when it was refused or failed on the way.
+type Phase = "idle" | "loading" | "failed" | "late"
 
 // The pages loaded after one first page. A new first page (a Refresh, another
 // level) starts over from it.
 interface Pages {
-  readonly first: Fetched
+  readonly first: FetchedOrderQueue
   readonly more: ReadonlyArray<QueueOrder>
   readonly hasNextPage: boolean
   readonly phase: Phase
 }
 
-const startingAt = (first: Fetched): Pages => ({
-  first,
-  more: [],
-  hasNextPage: first.hasNextPage,
-  phase: "idle",
-})
-
-// `page` added after the pages loaded so far.
-const appended =
-  (page: Fetched) =>
-  (loaded: Pages): Pages => ({
-    ...loaded,
-    more: [...loaded.more, ...page.orders],
-    // An empty page has no last order to go on from.
-    hasNextPage: page.hasNextPage && page.orders.length > 0,
+// A first page with none loaded after it yet.
+const startingAt = (first: FetchedOrderQueue) =>
+  Effect.succeed<Pages>({
+    first,
+    more: [],
+    hasNextPage: first.hasNextPage,
     phase: "idle",
   })
-
-const failedAt = (loaded: Pages): Pages => ({ ...loaded, phase: "failed" })
 
 /**
  * Every order loaded for `first`'s level, its first page and those loaded
@@ -54,7 +48,7 @@ const failedAt = (loaded: Pages): Pages => ({ ...loaded, phase: "failed" })
  * and none is loading or failed) and `retry` after a failed one.
  */
 export function useOrderQueuePages(
-  first: Fetched | undefined,
+  first: FetchedOrderQueue | undefined,
   nextPage: NextPage
 ) {
   const [kept, setKept] = useState<Pages>()
@@ -63,7 +57,7 @@ export function useOrderQueuePages(
       ? undefined
       : kept?.first === first
         ? kept
-        : startingAt(first)
+        : Effect.runSync(startingAt(first))
   const cursor = (pages?.more.at(-1) ?? first?.orders.at(-1))?.orderNumber
   const loading = pages?.phase === "loading"
 
@@ -73,17 +67,34 @@ export function useOrderQueuePages(
       Effect.sync(() =>
         setKept((before) => (before?.first === first ? next(before) : before))
       )
-    const failed = settle(failedAt)
+    const failed = (error: unknown) =>
+      settle((loaded) => ({
+        ...loaded,
+        phase: Predicate.isTagged(error, "OrderQueueTimedOut")
+          ? "late"
+          : "failed",
+      }))
+    // `page` added after the pages loaded so far.
+    const appended = (page: FetchedOrderQueue) =>
+      settle((loaded) => ({
+        ...loaded,
+        more: [...loaded.more, ...page.orders],
+        // An empty page has no last order to go on from.
+        hasNextPage: page.hasNextPage && page.orders.length > 0,
+        phase: "idle",
+      }))
     // A 401 sends the visitor to sign in; any other failure is shown.
     const fiber = clientRuntime.runFork(
       nextPage(cursor).pipe(
         Effect.matchEffect({
           onFailure: (error) =>
-            Predicate.isTagged(error, "SignInRequired") ? signInAgain : failed,
+            Predicate.isTagged(error, "SignInRequired")
+              ? signInAgain
+              : failed(error),
           onSuccess: (answer) =>
             Option.isSome(answer) && answer.value._tag === "Fetched"
-              ? settle(appended(answer.value))
-              : failed,
+              ? appended(answer.value)
+              : failed(answer),
         })
       )
     )
@@ -93,11 +104,12 @@ export function useOrderQueuePages(
   }, [loading, first, cursor, nextPage])
 
   const ask = useCallback(
-    (from: Phase) =>
+    (from: ReadonlyArray<Phase>) =>
       setKept((before) => {
         if (first === undefined) return before
-        const loaded = before?.first === first ? before : startingAt(first)
-        return loaded.hasNextPage && loaded.phase === from
+        const loaded =
+          before?.first === first ? before : Effect.runSync(startingAt(first))
+        return loaded.hasNextPage && from.includes(loaded.phase)
           ? { ...loaded, phase: "loading" }
           : before
       }),
@@ -106,8 +118,8 @@ export function useOrderQueuePages(
   return {
     orders: pages === undefined ? [] : [...pages.first.orders, ...pages.more],
     phase: pages?.hasNextPage === true ? pages.phase : undefined,
-    loadMore: useCallback(() => ask("idle"), [ask]),
-    retry: useCallback(() => ask("failed"), [ask]),
+    loadMore: useCallback(() => ask(["idle"]), [ask]),
+    retry: useCallback(() => ask(["failed", "late"]), [ask]),
   }
 }
 
@@ -148,9 +160,13 @@ export function OrderQueueEnd({
       className="flex flex-col items-center gap-2 py-2 text-center text-[12px] text-muted-foreground"
     >
       {phase === "loading" && <p>Loading more orders…</p>}
-      {phase === "failed" && (
+      {(phase === "failed" || phase === "late") && (
         <>
-          <p>The next orders didn't load: Stockbit didn't answer in time.</p>
+          <p>
+            {phase === "late"
+              ? "The next orders didn't load: Stockbit didn't answer in time."
+              : "The next orders didn't load: Stockbit refused them, or the relay couldn't fetch them."}
+          </p>
           <KButton variant="secondary" size="sm" onClick={retry}>
             Try again
           </KButton>

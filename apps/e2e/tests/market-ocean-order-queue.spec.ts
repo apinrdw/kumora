@@ -126,7 +126,7 @@ test("a ladder level opens its Order queue in a dialog, fetched through the rela
     0,
     1000,
     stockbitPage(code, 1000, [
-      [1, 40, 57, "ORDER_STATUS_PARTIAL_MATCH"],
+      [1, 40, 57, "ORDER_STATUS_OPEN"],
       [2, 1200, 1200, "ORDER_STATUS_OPEN"],
     ]),
     table
@@ -148,7 +148,7 @@ test("a ladder level opens its Order queue in a dialog, fetched through the rela
     "09:01:00",
     "Buy",
     "1,000",
-    "Partial match",
+    "Open",
     "40",
     "57",
     "0",
@@ -244,6 +244,31 @@ test("a ladder level opens its Order queue in a dialog, fetched through the rela
     stockbitPage(code, 995, []),
     dialog.getByText("No orders at 995.")
   )
+
+  // An edited price takes the header and the ladder's mark to its level,
+  // on the side of the book that holds it, or to neither off the book. Left
+  // unanswered, so nothing is recorded at either.
+  const priceField = dialog.getByLabel("Price")
+  for (const [typed, header, pressed] of [
+    ["1005", "Offer 1,005", "Order queue at offer 1,005"],
+    ["990", "990", undefined],
+  ] as const) {
+    const editedBefore = relay.orderQueueRequests().length
+    await priceField.fill(typed)
+    await priceField.press("Enter")
+    await expect(dialog.locator("header [data-level]")).toHaveText(header)
+    await expect(book.locator('tbody [aria-pressed="true"]')).toHaveCount(
+      pressed === undefined ? 0 : 2
+    )
+    if (pressed !== undefined)
+      await expect(book.getByRole("button", { name: pressed })).toHaveAttribute(
+        "aria-pressed",
+        "true"
+      )
+    await expect
+      .poll(() => relay.orderQueueRequests().length)
+      .toBeGreaterThan(editedBefore)
+  }
 
   // Its Close button closes it, and focus is back on the lots.
   await dialog.getByRole("button", { name: "Close Order queue" }).click()

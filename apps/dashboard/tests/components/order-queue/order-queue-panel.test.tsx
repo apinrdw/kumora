@@ -1,8 +1,10 @@
 // @vitest-environment happy-dom
 // The Order queue panel (spec apinrdw/kumora#988, ticket #989): what a
 // viewer sees of one level's Order queue, from what its loader answers.
+import { OrderQueueTimedOut } from "@workspace/client"
 import {
   BrokerCode,
+  OrderQueueCursor,
   StockCode,
   type OrderQueueAnswer,
   type QueueOrder,
@@ -43,7 +45,7 @@ const order = (
   open: number,
   lot: number
 ): QueueOrder => ({
-  orderNumber: `2026121700000${queue}`,
+  orderNumber: OrderQueueCursor.make(`2026121700000${queue}`),
   orderId: `${100 + queue}`,
   queue,
   // 08:59:00 WIB plus a minute a place.
@@ -84,25 +86,31 @@ const QUEUE = [
 const loader = () => {
   const asked: Array<{ code: StockCode; price: number }> = []
   const answers: Array<
-    Deferred.Deferred<Option.Option<OrderQueueAnswer>, string>
+    Deferred.Deferred<Option.Option<OrderQueueAnswer>, unknown>
   > = []
   const load: OrderQueueLoad = (code, price) =>
     Effect.suspend(() => {
       asked.push({ code, price })
       const answer = Deferred.makeUnsafe<
         Option.Option<OrderQueueAnswer>,
-        string
+        unknown
       >()
       answers.push(answer)
       return Deferred.await(answer)
     })
-  const settle = async (answer: Option.Option<OrderQueueAnswer> | "fail") => {
+  // "fail": Stockbit refused the fetch, or it failed on the way; "late": the
+  // day's wait for the page ran out.
+  const settle = async (
+    answer: Option.Option<OrderQueueAnswer> | "fail" | "late"
+  ) => {
     const last = answers.at(-1)!
     await act(async () => {
       await Effect.runPromise(
         answer === "fail"
-          ? Deferred.fail(last, "timed out")
-          : Deferred.succeed(last, answer)
+          ? Deferred.fail(last, new Error("502 Bad Gateway"))
+          : answer === "late"
+            ? Deferred.fail(last, new OrderQueueTimedOut())
+            : Deferred.succeed(last, answer)
       )
     })
   }
@@ -112,7 +120,11 @@ const loader = () => {
 const render = (
   load: OrderQueueLoad,
   level: OrderQueueLevel = { side: "bid", price: 7_800 },
-  onClose = () => {}
+  onClose = () => {},
+  more: Pick<
+    Parameters<typeof OrderQueuePanel>[0],
+    "name" | "sideOf" | "onPrice"
+  > = {}
 ) => {
   const host = document.createElement("div")
   document.body.append(host)
@@ -125,6 +137,7 @@ const render = (
           level={shown}
           load={load}
           onClose={onClose}
+          {...more}
         />
       )
     )
@@ -281,17 +294,17 @@ test("during the session, the Broker column is hidden", async () => {
   const { host } = render(load)
   // Even were a broker code sent while the market is open.
   await settle(
-    Option.some(fetched([{ ...QUEUE[0]!, broker: BrokerCode.make("YP") }]))
+    Option.some(fetched([{ ...QUEUE[1]!, broker: BrokerCode.make("YP") }]))
   )
   expect(headers(host)).not.toContain("Broker")
   expect(rows(host)[0]).toHaveLength(10)
 })
 
-// After the close: orders with broker codes, the second without one.
+// After the close: open orders with broker codes, the second without one.
 const closedWithBrokers = () =>
   fetched(
     [
-      { ...QUEUE[0]!, broker: BrokerCode.make("YP") },
+      { ...QUEUE[0]!, status: "open", broker: BrokerCode.make("YP") },
       QUEUE[1]!,
       { ...QUEUE[3]!, broker: BrokerCode.make("CC") },
     ],
@@ -352,17 +365,18 @@ test("another level switches the queue to it", async () => {
   expect(rows(host)).toHaveLength(0)
 })
 
-test("says when Stockbit isn't connected, and when it was last seen", async () => {
+test("says when Stockbit isn't connected, and since when", async () => {
   const { load, settle } = loader()
   const { host } = render(load)
   await settle(
     Option.some({
       _tag: "NotConnected",
-      lastSeen: DateTime.makeUnsafe("2026-12-17T02:12:03Z"),
+      since: DateTime.makeUnsafe("2026-12-17T02:12:03Z"),
     })
   )
-  expect(host.textContent).toContain("Stockbit isn't connected")
-  expect(host.textContent).toContain("Last seen 09:12:03")
+  expect(host.textContent).toContain(
+    "Stockbit hasn't been connected since 09:12:03"
+  )
   act(() => root?.unmount())
 
   const never = loader()
@@ -375,11 +389,34 @@ test("a failed fetch says so and tries again", async () => {
   const { asked, load, settle } = loader()
   const { host } = render(load)
   await settle("fail")
-  expect(host.textContent).toContain("The Order queue didn't load")
+  expect(host.textContent).toContain(
+    "The Order queue didn't load: Stockbit refused it, or the relay couldn't fetch it."
+  )
+  expect(host.textContent).not.toContain("in time")
   act(() => button(host, "Try again")!.click())
   expect(asked).toHaveLength(2)
   await settle(Option.some(fetched(QUEUE)))
-  expect(rows(host)).toHaveLength(3)
+  expect(rows(host)).toHaveLength(2)
+})
+
+test("a fetch that ran out of time says so", async () => {
+  const { load, settle } = loader()
+  const { host } = render(load)
+  await settle("late")
+  expect(host.textContent).toContain(
+    "The Order queue didn't load: Stockbit didn't answer in time."
+  )
+})
+
+test("the header names the code's company", async () => {
+  const { load, settle } = loader()
+  const { host } = render(load, undefined, undefined, {
+    name: "Sinar Mas Multiartha",
+  })
+  await settle(Option.some(fetched(QUEUE)))
+  expect(host.querySelector("header")?.textContent).toContain(
+    "SINISinar Mas Multiartha"
+  )
 })
 
 test("an empty level says no orders are queued at its price", async () => {
@@ -425,14 +462,15 @@ test("opens on the clicked level's side, its open orders and the Regular board",
   const bid = loader()
   const { host } = render(bid.load)
   await bid.settle(Option.some(fetched(LEVEL)))
-  // Open shows what rests: open and partly matched orders.
-  expect(column(host, "Queue")).toEqual(["2", "5", "8"])
-  expect(column(host, "Queue lot")).toEqual(["50", "390", "1,590"])
+  // Open shows open orders; Partial match is a status of its own.
+  expect(column(host, "Queue")).toEqual(["5", "8"])
+  // Queue lot still counts the partly matched order's open lots.
+  expect(column(host, "Queue lot")).toEqual(["390", "1,590"])
 })
 
 test.each<[string, ReadonlyArray<readonly [string, string]>, Array<string>]>([
-  ["Side", [["Side", "All"]], ["1", "2", "5", "8"]],
-  ["Board", [["Board", "All"]], ["2", "3", "5", "8"]],
+  ["Side", [["Side", "All"]], ["1", "5", "8"]],
+  ["Board", [["Board", "All"]], ["3", "5", "8"]],
   [
     "Board, one",
     [
@@ -622,10 +660,10 @@ test("Queue lot counts every resting order ahead, whatever the filters show", as
   await pick("Status", "Partial match")
   expect(column(host, "Queue lot")).toEqual(["50"])
   await pick("Status", "Open")
-  expect(column(host, "Queue lot")).toEqual(["50", "390", "1,590"])
+  expect(column(host, "Queue lot")).toEqual(["390", "1,590"])
   sortBy(host, "Time")
   sortBy(host, "Time")
-  expect(column(host, "Queue lot")).toEqual(["1,590", "390", "50"])
+  expect(column(host, "Queue lot")).toEqual(["1,590", "390"])
 })
 
 // Each shown row's open-lot bar width.
@@ -642,10 +680,10 @@ test("the summary and the open-lot bars follow the rows shown", async () => {
   const { host } = render(load)
   await settle(Option.some(fetched(LEVEL)))
   expect(summary(host)).toBe(
-    "3 orders shown · 1,250 open lots · largest 1,200 lots"
+    "2 orders shown · 1,210 open lots · largest 1,200 lots"
   )
   // Each against the largest shown.
-  expect(bars(host)).toEqual(["3.3%", "100%", "0.8%"])
+  expect(bars(host)).toEqual(["100%", "0.8%"])
   await pick("Status", "Partial match")
   expect(summary(host)).toBe("1 order shown · 40 open lots · largest 40 lots")
   expect(bars(host)).toEqual(["100%"])
@@ -654,11 +692,9 @@ test("the summary and the open-lot bars follow the rows shown", async () => {
   expect(bars(host)).toEqual(["0%"])
 })
 
-test("editing Price fetches that level and shows it", async () => {
-  const { asked, load, settle } = loader()
-  const { host } = render(load)
-  await settle(Option.some(fetched(LEVEL)))
-  type("Price", "7,825")
+// Types `price` into Price and takes it with Enter.
+const enterPrice = (host: HTMLElement, price: string) => {
+  type("Price", price)
   act(() => {
     const input = [...host.querySelectorAll("input")].find(
       (each) => each.labels?.[0]?.textContent === "Price"
@@ -667,8 +703,44 @@ test("editing Price fetches that level and shows it", async () => {
       new KeyboardEvent("keydown", { key: "Enter", bubbles: true })
     )
   })
+}
+
+// The header's level: its text and its tone.
+const headerLevel = (host: HTMLElement) => {
+  const badge = host.querySelector<HTMLElement>("header [data-level]")!
+  return {
+    text: badge.textContent,
+    tone: ["text-up", "text-down"].filter((tone) =>
+      badge.classList.contains(tone)
+    ),
+  }
+}
+
+test("the header and the ladder follow an edited price to its side of the book, or none off it", async () => {
+  const taken: Array<number> = []
+  const { load, settle } = loader()
+  const { host } = render(load, undefined, undefined, {
+    sideOf: (price) => (price === 7_825 ? "offer" : undefined),
+    onPrice: (price) => taken.push(price),
+  })
+  await settle(Option.some(fetched(LEVEL)))
+  expect(headerLevel(host)).toEqual({ text: "Bid 7,800", tone: ["text-up"] })
+  enterPrice(host, "7,825")
+  expect(headerLevel(host)).toEqual({
+    text: "Offer 7,825",
+    tone: ["text-down"],
+  })
+  enterPrice(host, "7,900")
+  expect(headerLevel(host)).toEqual({ text: "7,900", tone: [] })
+  expect(taken).toEqual([7_825, 7_900])
+})
+
+test("editing Price fetches that level and shows it", async () => {
+  const { asked, load, settle } = loader()
+  const { host } = render(load)
+  await settle(Option.some(fetched(LEVEL)))
+  enterPrice(host, "7,825")
   expect(asked.at(-1)).toEqual({ code: SINI, price: 7_825 })
-  expect(host.textContent).toContain("Bid 7,825")
   expect(host.textContent).toContain("Fetching from Stockbit")
   await settle(
     Option.some(
@@ -734,8 +806,8 @@ test("a recorded Order queue says when it was fetched, how long before the repla
     "Recorded · fetched 09:30:01, 12 min before the replay time"
   )
   expect(host.textContent).not.toContain("Stockbit · fetched")
-  // The open filter hides the withdrawn one, as live.
-  expect(rows(host)).toHaveLength(3)
+  // The open filter shows the open orders, as live.
+  expect(rows(host)).toHaveLength(2)
   expect(button(host, "Refresh")).toBeUndefined()
   // The age follows the replay time.
   show(Date.parse("2026-12-17T02:30:31Z"))
@@ -751,7 +823,7 @@ test("a recorded snapshot fetched after the close shows its brokers, and filters
     Option.some(
       recorded(
         [
-          { ...QUEUE[0]!, broker: BrokerCode.make("YP") },
+          { ...QUEUE[0]!, status: "open", broker: BrokerCode.make("YP") },
           { ...QUEUE[1]!, broker: BrokerCode.make("CC") },
           { ...QUEUE[2]!, broker: BrokerCode.make("CC") },
           QUEUE[3]!,

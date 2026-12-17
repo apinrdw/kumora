@@ -12,12 +12,9 @@ import {
   type SortKey,
 } from "./order-queue-view"
 
-export const figure = (n: number) => Effect.runSync(plain(n))
-export const clock = (at: DateTime.Utc) =>
-  Effect.runSync(tapeTime(DateTime.toEpochMillis(at)))
-
 const SIDE = { buy: "Buy", sell: "Sell" } as const
-const SIDE_TONE = { buy: "text-up", sell: "text-down" } as const
+// An order's side's tone, which its level's side shares (ORDER_SIDE).
+export const SIDE_TONE = { buy: "text-up", sell: "text-down" } as const
 
 const STATUS = {
   open: "Open",
@@ -56,7 +53,7 @@ export interface QueueColumn {
 
 // `part` as a percent of `whole`, to a tenth.
 const share = (part: number, whole: number) =>
-  whole > 0 ? Math.round((part / whole) * 1_000) / 10 : 0
+  Effect.succeed(whole > 0 ? Math.round((part / whole) * 1_000) / 10 : 0)
 
 // An order's open lots over a bar as long as its share of the largest shown.
 function OpenBar({ order, most }: { order: QueueOrder; most: number }) {
@@ -69,9 +66,9 @@ function OpenBar({ order, most }: { order: QueueOrder; most: number }) {
           "absolute inset-y-0.5 left-0 rounded-xs",
           order.side === "buy" ? "bg-up/20" : "bg-down/20"
         )}
-        style={{ width: `${share(order.open, most)}%` }}
+        style={{ width: `${Effect.runSync(share(order.open, most))}%` }}
       />
-      <span className="relative">{figure(order.open)}</span>
+      <span className="relative">{Effect.runSync(plain(order.open))}</span>
     </span>
   )
 }
@@ -82,15 +79,16 @@ export const QUEUE_COLUMNS: ReadonlyArray<QueueColumn> = [
     key: "queue",
     label: "Queue",
     align: "left",
-    shows: ({ sort }) => showsQueue(sort),
+    shows: ({ sort }) => Effect.runSync(showsQueue(sort)),
     cellClassName: "text-muted-foreground",
-    cell: ({ order }) => figure(order.queue),
+    cell: ({ order }) => Effect.runSync(plain(order.queue)),
   },
   {
     key: "time",
     label: "Time",
     align: "right",
-    cell: ({ order }) => clock(order.time),
+    cell: ({ order }) =>
+      Effect.runSync(tapeTime(DateTime.toEpochMillis(order.time))),
   },
   {
     key: "side",
@@ -104,7 +102,7 @@ export const QUEUE_COLUMNS: ReadonlyArray<QueueColumn> = [
     key: "price",
     label: "Price",
     align: "right",
-    cell: ({ order }) => figure(order.price),
+    cell: ({ order }) => Effect.runSync(plain(order.price)),
   },
   {
     key: "status",
@@ -125,15 +123,15 @@ export const QUEUE_COLUMNS: ReadonlyArray<QueueColumn> = [
     key: "lot",
     label: "Lot",
     align: "right",
-    cell: ({ order }) => figure(order.lot),
+    cell: ({ order }) => Effect.runSync(plain(order.lot)),
   },
   {
     key: "queueLot",
     label: "Queue lot",
     align: "right",
-    shows: ({ sort }) => showsQueue(sort),
+    shows: ({ sort }) => Effect.runSync(showsQueue(sort)),
     cellClassName: "text-muted-foreground",
-    cell: ({ queueLot }) => figure(queueLot),
+    cell: ({ queueLot }) => Effect.runSync(plain(queueLot)),
   },
   {
     key: "board",
