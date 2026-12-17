@@ -1,4 +1,10 @@
 import { useRouter } from "@tanstack/react-router"
+import {
+  Dialog,
+  DialogBackdrop,
+  DialogContent,
+  DialogTitle,
+} from "@ui-sdk/react/dialog"
 import { Effect } from "effect"
 import {
   clientRuntime,
@@ -16,6 +22,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react"
@@ -453,8 +460,10 @@ export function SelectedCodeBook({ view }: { view: SelectedCodeDay }) {
   )
 }
 
-// The live book, and below it the Order queue of the level last clicked in
-// its ladder, until closed. Keyed by code, so a new code starts closed.
+// The live book, and the Order queue of the level clicked in its ladder in a
+// modal dialog over the page, as the book column is too narrow for its ten
+// columns (spec apinrdw/kumora#988). Closing it returns focus to the clicked
+// cell. Keyed by code, so a new code starts closed.
 function LiveBook({
   store,
   dayStates,
@@ -468,30 +477,59 @@ function LiveBook({
   marks: ReadonlyArray<BookEvent> | undefined
   today: WibDate
 }) {
-  const [picked, setPicked] = useState<OrderQueueLevel>()
+  // The level last opened, kept through the dialog's closing so its content
+  // and focus stay until it is gone.
+  const [queue, setQueue] = useState<{
+    readonly level: OrderQueueLevel
+    readonly open: boolean
+  }>()
+  const from = useRef<HTMLElement>(null)
+  const open = useCallback((level: OrderQueueLevel, cell: HTMLElement) => {
+    from.current = cell
+    setQueue({ level, open: true })
+  }, [])
+  const close = useCallback(
+    () => setQueue((shown) => shown && { ...shown, open: false }),
+    []
+  )
+  const picked = queue?.open === true ? queue.level : undefined
   const load = useCallback<OrderQueueLoad>(
     (code, price) => fetchOrderQueue(today, { code, price }),
     [today]
   )
   return (
-    <div className="flex min-w-0 flex-col gap-3">
+    <>
       <OrderBookPanel
         store={store}
         dayStates={dayStates}
         bookFigures={bookFigures}
         marks={marks}
-        onLevel={setPicked}
+        onLevel={open}
         picked={picked}
       />
-      {picked !== undefined && (
-        <OrderQueuePanel
-          code={store.code}
-          level={picked}
-          load={load}
-          onClose={() => setPicked(undefined)}
-        />
-      )}
-    </div>
+      <Dialog
+        open={picked !== undefined}
+        onOpenChange={(next) => {
+          if (!next) close()
+        }}
+      >
+        <DialogBackdrop />
+        <DialogContent
+          finalFocus={() => from.current}
+          className="max-h-[min(760px,calc(100dvh-3rem))] w-[min(1080px,calc(100%-2rem))] bg-popover p-4 text-popover-foreground"
+        >
+          <DialogTitle className="sr-only">Order queue</DialogTitle>
+          {queue !== undefined && (
+            <OrderQueuePanel
+              code={store.code}
+              level={queue.level}
+              load={load}
+              onClose={close}
+            />
+          )}
+        </DialogContent>
+      </Dialog>
+    </>
   )
 }
 
