@@ -18,7 +18,7 @@ import { stripDays } from "@/server/market-live/day-calls"
 import type { Sql, SqlValue } from "@/server/market-live/day-store"
 import type { EarlierDays } from "@/server/market-live/volume-baselines"
 
-import { stockbitTrade, tradingDay } from "./day-harness"
+import { stockbitTrade, tradingDay, withLines } from "./day-harness"
 import { doubleField, messageField, stringField, varintField } from "./protobuf"
 import { memorySql } from "./sql"
 
@@ -245,6 +245,16 @@ describe("today's volume baselines", () => {
         yield* TestClock.adjust("2 seconds")
         assert.strictEqual((yield* live.untr)?.baselineVolume, 55)
       })
+  )
+
+  it.effect("warn of each listed day that answers no lots", () =>
+    withLines("A recorded day has no lots; not kept", (lines) =>
+      Effect.gen(function* () {
+        const live = yield* today(memorySql(), earlier(SIX_DAYS, []))
+        assert.strictEqual((yield* live.untr)?.baselineVolume, 35)
+        assert.deepStrictEqual(lines, [{ date: "2026-10-29" }])
+      })
+    )
   )
 
   it.effect(

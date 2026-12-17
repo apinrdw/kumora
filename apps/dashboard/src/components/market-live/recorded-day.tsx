@@ -1,17 +1,13 @@
 // A recorded day at its replay cursor (spec apinrdw/kumora#138, "Closed
 // market and recorded days", "Recorded day loads"): the day's GETs fill the
-// same stores the viewer socket fills live, so the chart, watchlist, order
-// book and tape render unchanged, each read as of the cursor.
+// same stores the viewer socket fills live, so the chart, watchlist and
+// order book render unchanged, each read as of the cursor.
 import {
   clientRuntime,
   fetchDayStrip,
   fetchRecordedBookChunk,
   fetchRecordedCandles,
   fetchRecordedGaps,
-  fetchRecordedTape,
-  makeBrokerCodesFollower,
-  makeNewestWins,
-  type RecordedTradeCodes,
 } from "@workspace/client"
 import {
   bookAt,
@@ -21,7 +17,6 @@ import {
   type MarketPhase,
   type RecordedCandles,
   type RelayGap,
-  type RunningTrade,
   type StockCode,
   type WibDate,
   MINUTE_MS,
@@ -39,20 +34,18 @@ import { isIndex } from "@/lib/bubbles"
 import { dayLabel, tapeTime } from "@/lib/format"
 import { bookFiguresAt, dayStateAt, earlierBaseline } from "@/lib/recorded-day"
 import type { VolumeBaseline } from "@/lib/volume-baseline"
-import { TAPE_INTERVAL_MS, gapAt, replayDay, tapeInstant } from "@/lib/replay"
+import { gapAt, replayDay } from "@/lib/replay"
 
 import type { CandleStore } from "./candle-store"
 import type { BookFiguresStore } from "./book-figures-store"
 import type { DayStateStore } from "./day-state-store"
 import type { HeatmapStore } from "./heatmap-store"
 import { useHeatmapNotRecorded } from "./use-heatmap"
-import { TAPE_HEIGHT, TapeSection } from "./live-tape"
 import { PhaseLabel } from "./market-conditions"
 import { OrderBookPanel } from "./order-book-panel"
 import type { OrderBookStore } from "./order-book-store"
 import { makeReplayCursor, useReplay, type ReplayCursor } from "./replay-cursor"
 import { signInAgain } from "./sign-in-again"
-import { TapeList, useFramedTape } from "./tape-list"
 
 // The book frame follows the cursor in quarter seconds, the
 // relay's book delta cadence; finer redraws would show the same frame.
@@ -317,51 +310,6 @@ function followFigures(
   }
 }
 
-// The tape at the cursor, and its trades' broker codes asked for the same
-// instant. Paused, each move asks at once; during Play at most 4 times a
-// second. The newest answer asked for wins.
-function followTape(
-  cursor: ReplayCursor,
-  replace: (trades: ReadonlyArray<RunningTrade>) => void,
-  showCodes: (codes: RecordedTradeCodes) => void
-) {
-  const loads = makeLoads()
-  const codes = Effect.runSync(
-    makeBrokerCodesFollower(cursor.day.date, showCodes)
-  )
-  loads.run(codes.recheck)
-  const newest = Effect.runSync(makeNewestWins)
-  let askedAt = Number.NEGATIVE_INFINITY
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const ask = () => {
-    clearTimeout(timer)
-    timer = undefined
-    askedAt = performance.now()
-    const at = DateTime.makeUnsafe(
-      Effect.runSync(tapeInstant(cursor.day, cursor.state().at))
-    )
-    loads.run(newest(fetchRecordedTape(cursor.day.date, at), replace))
-    loads.run(codes.ask(at))
-  }
-  const moved = () => {
-    if (!cursor.state().playing) return ask()
-    if (timer !== undefined) return
-    const wait = askedAt + TAPE_INTERVAL_MS - performance.now()
-    if (wait <= 0) ask()
-    else timer = setTimeout(ask, wait)
-  }
-  const stop = onCursorKey(
-    cursor,
-    (at) => Effect.runSync(tapeInstant(cursor.day, at)),
-    moved
-  )
-  return () => {
-    stop()
-    clearTimeout(timer)
-    loads.stop()
-  }
-}
-
 /**
  * Fills the stores with `day` at the cursor, when there is one: the selected
  * code's whole-day candles and its book frame in force, and its and each
@@ -458,48 +406,6 @@ export function useRecordedDay({
 }
 
 const NO_GAPS: ReadonlyArray<RelayGap> = []
-const NO_CODES: RecordedTradeCodes = new Map()
-
-// The day's newest 200 trades at or before the cursor, with the relay gaps
-// it has reached.
-export function RecordedTape({
-  cursor,
-  gaps,
-  selected,
-  onSelect,
-}: {
-  cursor: ReplayCursor
-  gaps: ReadonlyArray<RelayGap>
-  selected: StockCode
-  onSelect: (code: StockCode) => void
-}) {
-  const { tape, frame, replace } = useFramedTape()
-  const [codes, setCodes] = useState<RecordedTradeCodes>(NO_CODES)
-  useEffect(() => followTape(cursor, replace, setCodes), [cursor, replace])
-  // The gaps that began by the cursor.
-  const reached = useReplay(
-    cursor,
-    ({ at }) =>
-      gaps.filter((gap) => DateTime.toEpochMillis(gap.from) <= at).length
-  )
-  const shownGaps = useMemo(
-    () => gaps.filter((_, index) => index < reached),
-    [gaps, reached]
-  )
-  return (
-    <TapeSection>
-      <TapeList
-        tape={tape}
-        frame={frame}
-        codes={codes}
-        selected={selected}
-        onSelect={onSelect}
-        gaps={shownGaps}
-        className={TAPE_HEIGHT}
-      />
-    </TapeSection>
-  )
-}
 
 // The selected code's stored book frame at the cursor, or "Not recorded"
 // while the cursor is inside a relay gap, or all day when the day did not

@@ -8,43 +8,12 @@ import { WibDate } from "@workspace/relay"
 import { WorkerEnv } from "@workspace/server"
 import { Effect, Option, Schema } from "effect"
 
-import { Auth } from "../auth/auth.ts"
-import { decide } from "../auth/policy.ts"
-import { accountOf } from "../auth/session-account.ts"
+import { adminGate, methodRefused, refused } from "./admin-gate.ts"
 import { ObjectPath } from "./routes.ts"
 
 const PREFIX = "/api/admin/order-numbers/"
-const CACHE = "private, no-store"
 
 const decodeDate = Schema.decodeUnknownOption(WibDate)
-
-const refused = (status: number, error: string, message: string) =>
-  Effect.sync(() =>
-    Response.json(
-      { error, message },
-      { status, headers: { "Cache-Control": CACHE } }
-    )
-  )
-
-// Read past the cookie cache, as the admin pages' server functions read it,
-// so a demotion or ban bites at once. Answers the refusal, or none for an
-// admin.
-const gate = Effect.fnUntraced(function* (request: Request) {
-  const auth = yield* Auth
-  const session = yield* auth.getSession(request.headers, { fresh: true })
-  const decision = yield* decide(
-    yield* accountOf(session),
-    "admin.read-order-numbers",
-    { feature: "admin" }
-  )
-  if (decision._tag === "Allow") return Option.none<Response>()
-  const { reason } = decision
-  return Option.some(
-    yield* reason === "sign-in" || reason === "verify" || reason === "suspended"
-      ? refused(401, "Unauthorized", "Sign in as an admin")
-      : refused(403, "Forbidden", "Admins only")
-  )
-})
 
 // A new request, so no header the client sent, its cookie included,
 // reaches the object; only the query goes on, which the object checks.
@@ -63,12 +32,8 @@ const toTradingDay = Effect.fnUntraced(function* (
 })
 
 const answer = Effect.fnUntraced(function* (request: Request, url: URL) {
-  if (request.method !== "GET")
-    return new Response(null, {
-      status: 405,
-      headers: { Allow: "GET", "Cache-Control": CACHE },
-    })
-  const denied = yield* gate(request)
+  if (request.method !== "GET") return yield* methodRefused("GET")
+  const denied = yield* adminGate(request, "admin.read-order-numbers")
   if (Option.isSome(denied)) return denied.value
   const day = decodeDate(url.pathname.slice(PREFIX.length))
   if (Option.isNone(day))

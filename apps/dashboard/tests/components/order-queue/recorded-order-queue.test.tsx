@@ -85,7 +85,6 @@ const render = (at: number) => {
       date: WibDate.make("2026-12-17"),
       start: wib("08:45:00"),
       close: CLOSE,
-      end: wib("16:35:00"),
       bands: [],
     })
   )

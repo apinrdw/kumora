@@ -13,6 +13,18 @@ import type { RunningTrade } from "./envelope.ts"
 import { Sweep } from "./envelope.ts"
 import { SHARES_PER_LOT } from "./order-book.ts"
 
+// A sweep's name for the day: its code and first trade's number. A code's
+// sweeps each start at a trade of their own, so no two share one. A list
+// keys its rows by it, a standout sweep's level finds its sweep by it, and
+// a sweep alert's trade names the sweep it is the first trade of.
+export const sweepKey = ({
+  code,
+  sweep,
+}: {
+  readonly code: StockCode
+  readonly sweep: Pick<Sweep, "firstTrade">
+}) => Effect.succeed(`${code} ${sweep.firstTrade}`)
+
 // Appends `next` to `sweeps` in place, each in turn after the last: one that
 // shares the last's side and second carries it on, any other starts a sweep.
 // A trade is a sweep of one; two sweeps a grouping left side by side never

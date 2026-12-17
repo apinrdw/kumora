@@ -16,7 +16,6 @@ import type {
 import { DateTime, Duration, Effect } from "effect"
 
 import { lots as lotsText, plain, tapeTime } from "./format"
-import { BIG_TRADE_IDR } from "./tape"
 
 // The top-N presets, All first; the slider steps by 5 between them.
 export const TOP_N_PRESETS = [100, 50, 25, 10, 5, 1] as const
@@ -93,6 +92,10 @@ export const thresholdText = (threshold: SweepThreshold, picked?: BrokerCode) =>
 // auction match has no aggressor side, so the top-N never hides its row.
 const shown = (sweep: KeptSweep, threshold: number) =>
   Effect.sync(() => sweep.side === "none" || sweep.own >= threshold)
+
+// A big trade is worth Rp1 B or more (spec apinrdw/kumora#138, "Tape"), a
+// fixed line for now.
+const BIG_TRADE_IDR = 1_000_000_000
 
 export const isBigSweep = (sweep: Sweep) =>
   Effect.sync(() => sweep.value >= BIG_TRADE_IDR)

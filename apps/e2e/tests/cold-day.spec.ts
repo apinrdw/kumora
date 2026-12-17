@@ -205,24 +205,14 @@ test("a cold day replays, is never rechecked, and reloads from the browser's cac
   await page.context().unrouteAll()
   const gets = await dayGets(page, day)
   await page.setViewportSize({ width: 1920, height: 1080 })
-  await page.goto(`${DASHBOARD}/market-ocean?code=${code}&day=${day}&pane=tape`)
+  await page.goto(`${DASHBOARD}/market-ocean?code=${code}&day=${day}`)
   await expect(
     page.getByRole("group", { name: "Market conditions" })
   ).toContainText("RECORDED")
   // Its whole-day candles, the regular board's: 09:01 and 09:02.
   await expect(page.getByText("One-minute candles: 2")).toBeAttached()
-  // The tape at the close: the day's last trades, with their codes.
-  const tape = page.getByRole("region", { name: "Running trades" })
-  const last = tape.locator(`tr[data-trade-number="${N - 1}"]`).locator("td")
-  await expect(last.nth(5)).toHaveText("YP [D]")
-  await expect(last.nth(6)).toHaveText("CC [D]")
   // The sweeps, newest first, with their lead brokers, in the Code bar's
-  // Sweeps tab, which the reloads below keep in the URL.
-  await page
-    .getByRole("tablist", { name: "Code", exact: true })
-    .getByRole("tab", { name: "Sweeps" })
-    .click()
-  await expect(page).toHaveURL(/[?&]pane=sweeps(&|$)/)
+  // first tab, Sweeps.
   const log = page.getByRole("region", { name: "Sweep log" })
   const rows = log.locator("[data-sweep-id]")
   await expect(rows).toHaveCount(2)
@@ -275,8 +265,6 @@ test("a cold day replays, is never rechecked, and reloads from the browser's cac
     expect(new Set(reloaded.map((get) => get.resource))).toEqual(
       new Set([
         "codes",
-        "trades",
-        "broker-codes",
         "candles",
         "sweeps",
         "sweep-brokers",

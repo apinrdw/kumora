@@ -60,16 +60,18 @@ export const noDayVolumes = Effect.sync(
   () => new Response(null, { status: 404 })
 )
 
-// What a day's answer reads of its store.
-interface DayCandles {
+// What a day's answer reads of its store: a hot day's SQLite, or a cold
+// day's stored candles (day-volumes-backfill.ts).
+export interface DayCandles<E = never> {
   // The codes with a candle.
-  readonly candleCodes: Effect.Effect<ReadonlyArray<Code>>
+  readonly candleCodes: Effect.Effect<ReadonlyArray<Code>, E>
   // One code's minutes with lots, ascending: each minute's start in epoch
   // ms.
   readonly minuteVolumesOf: (
     code: Code
   ) => Effect.Effect<
-    ReadonlyArray<{ readonly minute: number; readonly lots: number }>
+    ReadonlyArray<{ readonly minute: number; readonly lots: number }>,
+    E
   >
 }
 
@@ -78,9 +80,9 @@ interface DayCandles {
 // would answer lots that change. A code's candles are read and written out
 // at a time, so the answer holds its text and one code's rows, never every
 // candle of the day (day-volumes-memory.test.ts).
-export const dayVolumesAnswer = Effect.fnUntraced(function* (
+export const dayVolumesAnswer = Effect.fnUntraced(function* <E>(
   sealed: boolean,
-  day: DayCandles
+  day: DayCandles<E>
 ) {
   if (!sealed) return yield* noDayVolumes
   const parts: Array<string> = []
@@ -172,7 +174,14 @@ export const makeVolumeBaselines = Effect.fnUntraced(function* (options: {
     const kept: Array<WibDate> = []
     for (const date of days) {
       const response = yield* earlier.dayVolumes(date)
-      if (response.status === 404) continue
+      // The day index lists the day, so a 404 is a day whose lots were
+      // never stored: a short baseline, which a warning makes visible.
+      if (response.status === 404) {
+        yield* Effect.logWarning("A recorded day has no lots; not kept").pipe(
+          Effect.annotateLogs({ date })
+        )
+        continue
+      }
       if (!response.ok)
         return yield* new DayVolumesRefused({ date, status: response.status })
       const entries = yield* dayEntries(

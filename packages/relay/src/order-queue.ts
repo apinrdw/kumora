@@ -21,7 +21,7 @@ export const ORDER_QUEUE_PAGE_SIZE = 100
 // the relay's round trip and the pacer, behind any call already spaced
 // there.
 // Decision: on-demand fetches ride the ingest socket with a request id
-// (packages/relay/docs/adr/0032-on-demand-fetches-ride-the-ingest-socket-with-a-request-id.md)
+// (packages/relay/docs/adr/0035-on-demand-fetches-ride-the-ingest-socket-with-a-request-id.md)
 export const ORDER_QUEUE_WAIT = "8 seconds"
 
 // An order's status, as Stockbit's Order Queue names them: open, partially

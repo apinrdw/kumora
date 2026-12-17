@@ -11,7 +11,6 @@ import {
   playFrom,
   replayDay,
   scrubbedTo,
-  tapeInstant,
 } from "@/lib/replay"
 
 // 2026-11-09 is a Monday: session 1 ends 12:00:00, session 2 opens 13:30.
@@ -27,12 +26,6 @@ describe("the replay cursor", () => {
     Effect.gen(function* () {
       expect(day.start).toBe(at("08:45:00"))
       expect(day.close).toBe(at("16:15:59.999"))
-    })
-  )
-
-  it.effect("records until the relay stops streaming, 16:35", () =>
-    Effect.gen(function* () {
-      expect(day.end).toBe(at("16:34:59.999"))
     })
   )
 
@@ -81,28 +74,6 @@ describe("the replay cursor", () => {
     Effect.gen(function* () {
       expect(yield* minuteEnd(at("10:15:00"))).toBe(at("10:15:59.999"))
     })
-  )
-
-  it.effect("asks the tape for the end of the cursor's second", () =>
-    Effect.gen(function* () {
-      expect(yield* tapeInstant(day, at("10:15:32.400"))).toBe(
-        at("10:15:32.999")
-      )
-      expect(yield* tapeInstant(day, at("10:15:32.999"))).toBe(
-        at("10:15:32.999")
-      )
-    })
-  )
-
-  it.effect(
-    "asks the tape at the day's end when the cursor is at the close",
-    () =>
-      Effect.gen(function* () {
-        expect(yield* tapeInstant(day, day.close)).toBe(day.end)
-        expect(yield* tapeInstant(day, at("16:15:59.000"))).toBe(
-          at("16:15:59.999")
-        )
-      })
   )
 })
 

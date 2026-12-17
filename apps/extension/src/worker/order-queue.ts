@@ -46,7 +46,7 @@ export const makeOrderQueue = Effect.fnUntraced(function* (options: {
   const scope = yield* Effect.scope
 
   // Decision: on-demand fetches ride the ingest socket with a request id
-  // (packages/relay/docs/adr/0032-on-demand-fetches-ride-the-ingest-socket-with-a-request-id.md)
+  // (packages/relay/docs/adr/0035-on-demand-fetches-ride-the-ingest-socket-with-a-request-id.md)
   const answer = Effect.fnUntraced(function* (message: OrderQueueRequest) {
     const fetched = yield* bearerFetch(
       options.stockbit,

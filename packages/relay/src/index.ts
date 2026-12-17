@@ -243,13 +243,13 @@ export {
   STANDOUTS_PER_LEVEL,
   keptStandouts,
   shownStandouts,
-  standoutKey,
 } from "./standout-sweeps.ts"
 export type { RecordedSweeps } from "./sweeps.ts"
 export {
   decodeRecordedSweeps,
   encodeRecordedSweeps,
   joinSweeps,
+  sweepKey,
   sweepsOf,
 } from "./sweeps.ts"
 export {

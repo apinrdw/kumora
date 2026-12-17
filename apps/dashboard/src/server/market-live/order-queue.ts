@@ -272,7 +272,7 @@ export const makeOrderQueue = Effect.fnUntraced(function* (options: {
   // In the day's turn: the answer at once (a replay time's, not live, not
   // connected), or the wait for the page of the request this sent down.
   // Decision: on-demand fetches ride the ingest socket with a request id
-  // (packages/relay/docs/adr/0032-on-demand-fetches-ride-the-ingest-socket-with-a-request-id.md)
+  // (packages/relay/docs/adr/0035-on-demand-fetches-ride-the-ingest-socket-with-a-request-id.md)
   const ask = Effect.fnUntraced(function* (resource: OrderQueueResource) {
     if (resource.at !== undefined)
       return Effect.succeed(

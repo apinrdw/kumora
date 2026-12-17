@@ -37,7 +37,10 @@ vi.mock("@workspace/client", async (importOriginal) => ({
   fetchBubbles: (date: string, fresh: boolean) => mocks.bubbles(date, fresh),
   viewerMessages: () => {
     mocks.socket.opened++
-    return mocks.socket.messages
+    return Stream.map(
+      mocks.socket.messages as Stream.Stream<ViewerDown>,
+      (message) => ({ message })
+    )
   },
 }))
 

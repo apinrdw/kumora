@@ -38,7 +38,7 @@ export interface PacedTab extends RequestingTab {
 // the click (spec apinrdw/kumora#988), backfill on a gap in the live tape,
 // and a walk on nobody.
 // Decision: on-demand fetches ride the ingest socket with a request id
-// (packages/relay/docs/adr/0032-on-demand-fetches-ride-the-ingest-socket-with-a-request-id.md)
+// (packages/relay/docs/adr/0035-on-demand-fetches-ride-the-ingest-socket-with-a-request-id.md)
 export type Priority = "order-queue" | "backfill" | "walk"
 const PRIORITIES: ReadonlyArray<Priority> = ["order-queue", "backfill", "walk"]
 

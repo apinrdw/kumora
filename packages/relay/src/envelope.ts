@@ -201,7 +201,7 @@ const BackfillPage = Schema.TaggedStruct("BackfillPage", {
 export type BackfillPage = typeof BackfillPage.Type
 
 // Decision: on-demand fetches ride the ingest socket with a request id
-// (packages/relay/docs/adr/0032-on-demand-fetches-ride-the-ingest-socket-with-a-request-id.md)
+// (packages/relay/docs/adr/0035-on-demand-fetches-ride-the-ingest-socket-with-a-request-id.md)
 export const OrderQueueRequestId = Schema.String.check(
   Schema.isPattern(/^[\w-]{1,64}$/)
 ).pipe(Schema.brand("OrderQueueRequestId"))
@@ -267,7 +267,7 @@ export const OnDemandCodes = Schema.TaggedStruct("OnDemandCodes", {
 // side, status and board, first in line on top, from `cursor` when given.
 // Answered by an OrderQueuePage with the same id.
 // Decision: on-demand fetches ride the ingest socket with a request id
-// (packages/relay/docs/adr/0032-on-demand-fetches-ride-the-ingest-socket-with-a-request-id.md)
+// (packages/relay/docs/adr/0035-on-demand-fetches-ride-the-ingest-socket-with-a-request-id.md)
 const OrderQueueRequest = Schema.TaggedStruct("OrderQueueRequest", {
   requestId: OrderQueueRequestId,
   code: StockCode,

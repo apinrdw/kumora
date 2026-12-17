@@ -1,8 +1,7 @@
 // The replay cursor over a recorded day (spec apinrdw/kumora#138, "Closed
-// market and recorded days"): where Play moves it, and what the tape and
-// relay gaps read at it. Instants are epoch milliseconds.
+// market and recorded days"): where Play moves it, and what the relay gaps
+// read at it. Instants are epoch milliseconds.
 import {
-  streamingEndOf,
   type MarketPhase,
   type PhaseInterval,
   type RelayGap,
@@ -15,10 +14,6 @@ import { closeOf } from "./recorded-day"
 
 export const SPEEDS = [1, 10, 60, 300] as const
 export type Speed = (typeof SPEEDS)[number]
-
-// During Play the tape is asked at most 4 times a second (spec,
-// "Recorded day loads").
-export const TAPE_INTERVAL_MS = 250
 
 export type Band = {
   readonly phase: MarketPhase
@@ -34,11 +29,7 @@ export type ReplayDay = {
   readonly start: number
   readonly close: number
   // The scrubber and Play end at the close, 16:15, as the spec's
-  // transport bar says, but the relay records until it stops streaming at
-  // 16:35, when the negotiated board has closed too. The tape at the close
-  // reads at the record's end, so every stored trade of the day shows there;
-  // the chart and watchlist read regular-board candles, which end by 16:15.
-  readonly end: number
+  // transport bar says.
   readonly bands: ReadonlyArray<Band>
 }
 
@@ -50,7 +41,6 @@ export const replayDay = Effect.fnUntraced(function* (
     date: day,
     start: DateTime.toEpochMillis(DateTime.makeUnsafe(`${day}T08:45:00+07:00`)),
     close: DateTime.toEpochMillis(yield* closeOf(day)),
-    end: DateTime.toEpochMillis(yield* streamingEndOf(day)),
     bands: phases.map(({ phase, from, to }) => ({
       phase,
       from: DateTime.toEpochMillis(from),
@@ -86,15 +76,6 @@ export const playFrom = (day: ReplayDay, at: number) =>
 
 // A candle click's cursor: the end of that candle's minute.
 export const minuteEnd = (minute: number) => Effect.sync(() => minute + 59_999)
-
-// The tape is asked at the end of the cursor's second, a whole
-// second's worth of cursors sharing one URL (so a sealed day's answer
-// caches) and every trade of that second included; at the close it is asked
-// at the day's end, for the trades after 16:15.
-export const tapeInstant = (day: ReplayDay, at: number) =>
-  Effect.sync(() =>
-    at >= day.close ? day.end : Math.floor(at / 1_000) * 1_000 + 999
-  )
 
 // The relay gap the cursor is in: from its start up to, not including, its
 // end; one with no end runs to the close.

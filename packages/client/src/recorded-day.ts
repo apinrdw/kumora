@@ -10,7 +10,6 @@ import {
   decodeBookChunk,
   decodeRecordedBubbles,
   decodeDayStrip,
-  decodeRecordedBrokerCodes,
   decodeRecordedCandles,
   decodeRecordedGaps,
   decodeRecordedBookEvents,
@@ -18,16 +17,12 @@ import {
   decodeRecordedHeatmap,
   decodeRecordedSweepBrokers,
   decodeRecordedSweeps,
-  decodeRecordedTape,
   decodeOrderQueueAnswer,
   recordedDayPath,
-  type RecordedBrokerCodes,
   type RecordedSweepBrokers,
   type OrderQueueResource,
   type RecordedResource,
   type StockCode,
-  type TradeCodes,
-  type TradeNumber,
   type WibDate,
 } from "@workspace/relay"
 import type { DateTime } from "effect"
@@ -150,53 +145,6 @@ export const fetchOrderQueue = Effect.fnUntraced(function* (
   return Option.some(yield* decodeOrderQueueAnswer(body.value))
 })
 
-// The 200 newest running trades at or before `at`, ascending.
-export const fetchRecordedTape = Effect.fnUntraced(function* (
-  date: WibDate,
-  at: DateTime.Utc
-) {
-  const body = yield* getResource(date, { _tag: "Tape", at })
-  if (Option.isNone(body)) return []
-  return (yield* decodeRecordedTape(body.value)).trades
-})
-
-// The broker codes of the trades the tape at `at` holds, and whether the
-// day's codes are complete. `fresh` asks the Worker past the browser's copy,
-// for the recheck while incomplete.
-export const fetchRecordedBrokerCodes = Effect.fnUntraced(function* (
-  date: WibDate,
-  at: DateTime.Utc,
-  fresh = false
-) {
-  const body = yield* getResource(date, { _tag: "BrokerCodes", at }, fresh)
-  if (Option.isNone(body))
-    return { codes: [], complete: false } satisfies RecordedBrokerCodes
-  return yield* decodeRecordedBrokerCodes(body.value)
-})
-
-// The broker codes the tape's rows show, by Trade number.
-export type RecordedTradeCodes = ReadonlyMap<TradeNumber, TradeCodes>
-
-/**
- * Shows the newest answer: the function this makes runs `answer` and hands
- * what it returns to `show`, unless the answer to a later run is already
- * shown.
- */
-export const makeNewestWins = Effect.sync(() => {
-  let asked = 0
-  let shown = 0
-  return <A, E, R>(answer: Effect.Effect<A, E, R>, show: (value: A) => void) =>
-    Effect.suspend(() => {
-      asked += 1
-      const id = asked
-      return Effect.map(answer, (value) => {
-        if (id < shown) return
-        shown = id
-        show(value)
-      })
-    })
-})
-
 // Until the day's codes answer is final, the page asks again every
 // 30 s (spec apinrdw/kumora#280, "Recheck"); the walks store codes for over
 // an hour after the seal. The sweep log's note names it (`arrivingNote` in
@@ -229,52 +177,6 @@ const fetchFinal = <A, E, R>(
     const cold = yield* isColdDay(date)
     const answer = yield* fetch
     return { answer, final: cold || ends(answer) }
-  })
-
-/**
- * Follows a recorded day's broker codes beside its tape. `ask` fetches the
- * codes for a cursor the tape was just asked for, and shows them unless a
- * later ask's answer is already shown. `recheck` asks again for the latest
- * cursor every 30 s, past the browser's copy, until an answer shown is
- * final; a failed recheck other than a 401 is logged and the next one goes
- * ahead.
- */
-export const makeBrokerCodesFollower = (
-  date: WibDate,
-  show: (codes: RecordedTradeCodes) => void
-) =>
-  Effect.gen(function* () {
-    const newest = yield* makeNewestWins
-    let final = false
-    let latest: DateTime.Utc | undefined
-    const ask = (at: DateTime.Utc, fresh = false) =>
-      Effect.suspend(() => {
-        latest = at
-        return newest(
-          fetchFinal(
-            date,
-            fetchRecordedBrokerCodes(date, at, fresh),
-            (codes) => codes.complete
-          ),
-          (shown) => {
-            final ||= shown.final
-            show(new Map(shown.answer.codes))
-          }
-        )
-      })
-    const recheck = Effect.gen(function* () {
-      while (!final) {
-        yield* Effect.sleep(CODES_RECHECK)
-        if (final || latest === undefined) continue
-        yield* ask(latest, true).pipe(
-          Effect.catchIf(
-            (error) => !Predicate.isTagged(error, "SignInRequired"),
-            (error) => Effect.logWarning("Broker codes not rechecked", error)
-          )
-        )
-      }
-    })
-    return { ask: (at: DateTime.Utc) => ask(at), recheck }
   })
 
 /**

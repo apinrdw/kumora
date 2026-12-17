@@ -59,7 +59,7 @@ _Avoid_: schema version, API version
 ### Viewer
 
 **Selection**:
-The page's `Select` message: its selected stock code and watchlist. Sent on every connect and every change; the trading-day Durable Object answers each with a snapshot. The object reads a viewer message only up to 200,000 UTF-16 units, which the largest `Select` fits, and closes a longer one with `1011` unread.
+The page's `Select` message: its selected stock code and watchlist. Sent on every connect and every change; the trading-day Durable Object answers each with one snapshot, in the order a socket sent them, so the page knows which selection a snapshot answers. The object reads a viewer message only up to 200,000 UTF-16 units, which the largest `Select` fits, and closes a longer one with `1011` unread.
 _Avoid_: subscribe
 
 **Snapshot**:
@@ -67,7 +67,7 @@ What a viewer starts from after each selection: the instant the trading-day Dura
 _Avoid_: initial state
 
 **Delta**:
-What changed in the trading-day Durable Object in the last ~250 ms, sent as one message to every viewer that has a snapshot. It carries the instant the object sent it, the running trades that arrived, ascending by trade number, where a late trade can sort below trades the viewer already holds. Everything else it carries whole, and the page replaces its own copy: every candle that changed, of any code; the footprint of each changed minute and the sweeps of each minute a trade regrouped, for the codes some viewer selected; for any code, a footprint with no cells for each minute its last regular-board trade left; every order book that changed of a code some viewer selected, and the readings of every code whose book changed, whatever each viewer selected; the scanner figures of each code with readings whose figures changed since viewers were last sent them; every indicative price that changed; the changed Day states and book figures of the selected and watchlist codes; and the market conditions when they changed. It also names the sweep alerts decided since the last delta and the book events found since it, of any code.
+What changed in the trading-day Durable Object in the last ~250 ms, sent as one message to every viewer that has a snapshot. It carries the instant the object sent it, the running trades that arrived, ascending by trade number, where a late trade can sort below trades the viewer already holds. Everything else it carries whole, and the page replaces its own copy: every candle that changed, of any code; the footprint of each changed minute, for the codes some viewer selected; the sweeps of each minute a trade regrouped, for the codes some viewer selected or watches; for any code, a footprint with no cells for each minute its last regular-board trade left; every order book that changed of a code some viewer selected, and the readings of every code whose book changed, whatever each viewer selected; the scanner figures of each code with readings whose figures changed since viewers were last sent them; every indicative price that changed; the changed Day states and book figures of the selected and watchlist codes; and the market conditions when they changed. It also names the sweep alerts decided since the last delta and the book events found since it, of any code.
 _Avoid_: update, patch
 
 **Book figures**:

@@ -1,7 +1,7 @@
 // Seam 1 of spec apinrdw/kumora#908, its tracer bullet (apinrdw/kumora#911):
 // /market-ocean shows the selected code in depth on Market Live Waves' one
-// viewer socket. A click on the tape, All codes or the watchlist, or the
-// Ctrl+K palette, selects in place; a recorded day replays; a sweep alert
+// viewer socket. A click on All codes, Watchlist sweeps or the watchlist, or
+// the Ctrl+K palette, selects in place; a recorded day replays; a sweep alert
 // plays from one tab only.
 import type { Page } from "@playwright/test"
 import { WibDate } from "@workspace/relay"
@@ -34,9 +34,7 @@ const WARM_UP = 100
 // `code`'s trades: WARM_UP buy sweeps of 1 to 100 lots, each between two-lot
 // sells, so every trade is a sweep of its own; a second later a buy sweep of
 // 150 lots, over every earlier one, so in its top 1%: it stands out and
-// alerts; and a trade
-// the second after, which closes its second. Returns the trades and the big
-// sweep's trade number.
+// alerts; and a trade the second after, which closes its second.
 const standingOut = (code: string, base: number) => {
   const now = marketNow()
   const [warmAt, standoutAt, laterAt] = [now - 2_000, now - 1_000, now].map(
@@ -60,15 +58,12 @@ const standingOut = (code: string, base: number) => {
     trade(index * 2 + 1, warmAt!, index + 1, "BUY"),
     trade(index * 2 + 2, warmAt!, 2, "SELL"),
   ]).flat()
-  return {
-    trades: [
-      ...warm,
-      trade(1_000, standoutAt!, 1, "SELL"),
-      trade(1_001, standoutAt!, 150, "BUY"),
-      trade(1_100, laterAt!, 1, "SELL"),
-    ],
-    bigSeq: 1_001,
-  }
+  return [
+    ...warm,
+    trade(1_000, standoutAt!, 1, "SELL"),
+    trade(1_001, standoutAt!, 150, "BUY"),
+    trade(1_100, laterAt!, 1, "SELL"),
+  ]
 }
 
 // The sweep log, shown or behind another Code tab.
@@ -163,7 +158,7 @@ test("Market Ocean is first in the Market group and opens on BBCA over one socke
   expect(socket.open()).toBe(1)
 })
 
-test("a click on All codes, the tape or the watchlist, or the Ctrl+K palette, selects in place with a history entry, and the sweep log follows Show top with no Big only", async ({
+test("a click on All codes, Watchlist sweeps or the watchlist, or the Ctrl+K palette, selects in place with a history entry, and the sweep log follows Show top with no Big only", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1920, height: 1080 })
@@ -175,16 +170,15 @@ test("a click on All codes, the tape or the watchlist, or the Ctrl+K palette, se
   const watched = freshCode("OW")
   await page.addInitScript(
     ([key, codes]) => window.localStorage.setItem(key, codes),
-    [WATCHLIST_KEY, JSON.stringify([watched])] as const
+    [WATCHLIST_KEY, JSON.stringify([watched, traded])] as const
   )
   const socket = await recordSelects(page)
   await page.goto(`${DASHBOARD}${PAGE}?code=BBCA`)
   await showsCode(page, "BBCA")
   await expect.poll(socket.selected).toEqual(["BBCA"])
 
-  const { trades } = standingOut(standout, base)
   await relay.sendAjaib([
-    ...trades,
+    ...standingOut(standout, base),
     ajaibTradeToday({
       seq: base + 5_000,
       time: wibTime(marketNow()),
@@ -223,12 +217,12 @@ test("a click on All codes, the tape or the watchlist, or the Ctrl+K palette, se
   await expect.poll(shownRows).toBeLessThan(all)
   await expect.poll(shownRows).toBeGreaterThan(0)
 
-  // The tape: its tab replaces the history entry, its row adds one.
-  await flow.getByRole("tab", { name: "Running trades" }).click()
-  await expect(page).toHaveURL(new RegExp(`[?&]pane=tape(&|$)`))
+  // Watchlist sweeps: its tab replaces the history entry, its row adds one.
+  await flow.getByRole("tab", { name: "Watchlist sweeps" }).click()
+  await expect(page).toHaveURL(new RegExp(`[?&]pane=watchlistSweeps(&|$)`))
   await page
-    .getByRole("region", { name: "Running trades" })
-    .locator(`tr[data-trade-number="${base + 5_000}"]`)
+    .getByRole("region", { name: "Watchlist sweeps" })
+    .locator(`button[data-code="${traded}"]`)
     .click()
   await expect(page).toHaveURL(new RegExp(`[?&]code=${traded}(&|$)`))
   await showsCode(page, traded)
@@ -269,7 +263,7 @@ test("a click on All codes, the tape or the watchlist, or the Ctrl+K palette, se
   relay.close()
 })
 
-test("a recorded day replays the charts, the book, the sweeps and the tape at the cursor on no socket, and All codes, the map and the Sonar are live only", async ({
+test("a recorded day replays the charts, the book and the sweeps at the cursor on no socket, and All codes, the map and the Sonar are live only", async ({
   page,
 }) => {
   const base = freshTradeNumbers()
@@ -283,9 +277,8 @@ test("a recorded day replays the charts, the book, the sweeps and the tape at th
     ajaibTradeToday({ seq: base + 2, time, ticker: code, price: 505, lot: 2 }),
   ])
   await page.setViewportSize({ width: 1920, height: 1080 })
-  await page.goto(`${DASHBOARD}${PAGE}?code=${code}&pane=tape`)
-  const tape = page.getByRole("region", { name: "Running trades" })
-  const row = tape.locator(`tr[data-trade-number="${base + 2}"]`)
+  await page.goto(`${DASHBOARD}${PAGE}?code=${code}`)
+  const row = sweepLog(page).locator(`[data-sweep-id="${base + 1}"]`)
   await expect(row).toBeVisible()
   // Closed once the trades left the merge window, and recorded once the
   // close's flush has run, as market-ocean-recorded-day.spec.ts does.
@@ -295,7 +288,7 @@ test("a recorded day replays the charts, the book, the sweeps and the tape at th
   await untilRecorded(page, day, code, 5)
 
   const socket = await recordSelects(page)
-  await page.goto(`${DASHBOARD}${PAGE}?code=${code}&day=${day}&pane=tape`)
+  await page.goto(`${DASHBOARD}${PAGE}?code=${code}&day=${day}`)
   const conditions = page.getByRole("group", { name: "Market conditions" })
   await expect(conditions).toContainText("RECORDED")
   await expect(conditions).toContainText("at the close")
@@ -313,8 +306,8 @@ test("a recorded day replays the charts, the book, the sweeps and the tape at th
   const sweeps = sweepLog(page)
   await expect(sweeps).toContainText("1 sweeps · Buy 1 · Sell 0")
 
-  // Scrubbed back before the trades: the footprint, the book, the sweeps
-  // and the tape follow.
+  // Scrubbed back before the trades: the footprint, the book and the
+  // sweeps follow.
   const scrubber = page.getByRole("slider", { name: "Replay cursor" })
   await scrubber.fill(String(Number(await scrubber.getAttribute("min"))))
   await expect(footprint).toContainText("Footprint minutes: 0")
@@ -351,32 +344,34 @@ test("with Market Ocean open in two tabs, a sweep alert plays once", async ({
   const relay = await openIngest()
   const base = freshTradeNumbers()
   const code = freshCode("OS")
+  // Another watched code, whose trade says a page is live.
+  const first = freshCode("OQ")
+  await context.addInitScript(
+    ([key, watched]) =>
+      window.localStorage.setItem(key, JSON.stringify(watched)),
+    [WATCHLIST_KEY, [code, first]] as const
+  )
+  const watchlistSweeps = (page: Page) =>
+    page.getByRole("region", { name: "Watchlist sweeps" })
   const ocean = await context.newPage()
-  await ocean.goto(`${DASHBOARD}${PAGE}?code=BBCA&pane=tape`)
+  await ocean.goto(`${DASHBOARD}${PAGE}?code=BBCA&pane=watchlistSweeps`)
   const other = await context.newPage()
-  await other.goto(`${DASHBOARD}${PAGE}?code=BBCA&pane=tape`)
-  // Both pages live: another code's trade is on both tapes.
+  await other.goto(`${DASHBOARD}${PAGE}?code=BBCA&pane=watchlistSweeps`)
+  // Both pages live: the other watched code's trade is on both.
   await relay.sendAjaib([
     ajaibTradeToday({
       seq: base + 5_000,
       time: wibTime(marketNow()),
-      ticker: freshCode("OQ"),
+      ticker: first,
       price: 500,
       lot: 1,
     }),
   ])
   for (const page of [ocean, other])
     await expect(
-      page
-        .getByRole("region", { name: "Running trades" })
-        .locator(`tr[data-trade-number="${base + 5_000}"]`)
+      watchlistSweeps(page).locator(`button[data-code="${first}"]`)
     ).toBeVisible()
-  // The strip's Speaker toggle; the tape's header has none.
-  await expect(
-    ocean
-      .getByRole("region", { name: "Running trades" })
-      .getByRole("button", { name: "Sweep alert sound" })
-  ).toHaveCount(0)
+  // The strip's Speaker toggle.
   const speaker = ocean.getByRole("button", { name: "Sweep alert sound" })
   await speaker.click()
   await expect(speaker).toHaveAttribute("aria-pressed", "true")
@@ -387,14 +382,14 @@ test("with Market Ocean open in two tabs, a sweep alert plays once", async ({
   ).toHaveAttribute("aria-pressed", "true")
   await other.keyboard.press("Shift")
 
-  const { trades, bigSeq } = standingOut(code, base)
-  await relay.sendAjaib(trades)
-  for (const page of [ocean, other])
-    await expect(
-      page
-        .getByRole("region", { name: "Running trades" })
-        .locator(`tr[data-trade-number="${base + bigSeq}"]`)
-    ).toHaveAttribute("data-sweep-alert", "buy")
+  await relay.sendAjaib(standingOut(code, base))
+  for (const page of [ocean, other]) {
+    const alerted = watchlistSweeps(page).locator(
+      `button[data-code="${code}"][data-sweep-alert="buy"]`
+    )
+    await expect(alerted).toHaveCount(1)
+    await expect(alerted).toContainText("150 @ 500")
+  }
   const buys = (page: Page) =>
     page.evaluate(
       (buy) => window.__notes?.filter((hz) => hz === buy).length ?? 0,
