@@ -154,6 +154,22 @@ export interface FeedSlot {
   readonly into: (feed: ReactNode) => ReactNode
 }
 
+// Below 1280 px, before the page hydrates and once it has: before, with
+// no Watchlist · Book tab chosen, the book and its readout show in their
+// cells; after, those cells hide, their panes in the Book tab.
+const NARROW = {
+  early: {
+    areas:
+      "[grid-template-areas:'strip'_'charts'_'book'_'readout'_'mtabs'_'market'_'utabs'_'code']",
+    cell: "",
+  },
+  hydrated: {
+    areas:
+      "[grid-template-areas:'strip'_'charts'_'ctabs'_'column'_'mtabs'_'market'_'utabs'_'code']",
+    cell: "max-[80rem]:hidden",
+  },
+}
+
 type Content =
   | "strip"
   | "watchlistBooks"
@@ -191,6 +207,9 @@ export function OceanLayout({
     sweeps: ReactNode | undefined
     allCodes: ReactNode | undefined
     sonar: (feed: FeedSlot) => ReactNode
+    // The Sonar's feed as the page shows it before it hydrates, in each
+    // place the feed may be: the Sonar's own, portalled, takes over.
+    feed: ReactNode | undefined
   }
   tabs: BarTabs
   // Whether the URL names a book event.
@@ -235,6 +254,9 @@ export function OceanLayout({
     }
   const at = <P extends string>(of: Record<Width, P>) =>
     known === undefined ? undefined : of[known]
+  const narrow = NARROW[known === undefined ? "early" : "hydrated"]
+  // The Sonar's feed until the page hydrates.
+  const early = known === undefined ? panes.feed : undefined
   const watchlist = useRehomed(panes.watchlistBooks, {
     place: at({ narrow: "tab", mid: "cell", wide: "cell" }),
     serverPlace: "cell",
@@ -275,7 +297,8 @@ export function OceanLayout({
       ref={layout}
       data-layout="market-ocean"
       className={cn(
-        "grid gap-2.5 [grid-template-areas:'strip'_'charts'_'ctabs'_'column'_'mtabs'_'market'_'utabs'_'code']",
+        "grid gap-2.5",
+        narrow.areas,
         "min-[80rem]:min-h-(--fill)",
         // 1280 px.
         "min-[80rem]:grid-cols-[minmax(0,1.05fr)_minmax(16rem,.8fr)_minmax(0,1.7fr)_minmax(16rem,1.1fr)] min-[80rem]:grid-rows-[auto_auto_auto_auto_minmax(12rem,1fr)_auto] min-[80rem]:[grid-template-areas:'strip_strip_strip_strip'_'watch_book_charts_mtabs'_'watch_book_charts_market'_'watch_utabs_charts_market'_'watch_code_charts_market'_'watch_readout_charts_market']",
@@ -293,12 +316,12 @@ export function OceanLayout({
       {cell(
         "book",
         book.at("cell"),
-        "[grid-area:book] min-h-min max-[80rem]:hidden"
+        cn("min-h-min [grid-area:book]", narrow.cell)
       )}
       {cell(
         "readout",
         readout.at("cell"),
-        "[grid-area:readout] min-h-min max-[80rem]:hidden min-[160rem]:hidden"
+        cn("min-h-min [grid-area:readout] min-[160rem]:hidden", narrow.cell)
       )}
       {/* Only below 1280 px does a Watchlist · Book tab show. */}
       <Tabs
@@ -342,14 +365,20 @@ export function OceanLayout({
         {panel("map", panes.map, cn("[grid-area:market]", SIZED))}
         {panel(
           "sonar",
-          panes.sonar({ here: feed.at("sonar"), into: feed.into }),
+          panes.sonar({
+            here: feed.at(
+              "sonar",
+              <div className="hidden min-[160rem]:contents">{early}</div>
+            ),
+            into: feed.into,
+          }),
           cn("[grid-area:market]", SIZED)
         )}
         {panel(
           "events",
           <>
             {panes.events}
-            {feed.at("tab")}
+            {feed.at("tab", early)}
           </>,
           "[grid-area:market] max-[80rem]:h-[min(75svh,48rem)] min-[80rem]:contain-size"
         )}

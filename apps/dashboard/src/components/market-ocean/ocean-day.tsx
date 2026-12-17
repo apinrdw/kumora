@@ -33,7 +33,7 @@ import {
   OceanStrip,
   PaneFreshness,
 } from "@/components/market-ocean/ocean-panes"
-import { OceanSonar } from "@/components/market-ocean/ocean-sonar"
+import { OceanSonar, SonarFeed } from "@/components/market-ocean/ocean-sonar"
 import { WatchlistBooks } from "@/components/market-ocean/watchlist-books"
 import { eventKey } from "@/lib/book-events"
 import { rememberStock } from "@/lib/last-stock"
@@ -145,6 +145,7 @@ function useMarketPanes(
       figures: undefined,
       map: <LiveDayOnly label="Market map" />,
       sonar: () => <LiveDayOnly label="Sonar" />,
+      feed: undefined,
       events: <LiveDayOnly label="Events" />,
     }
   const sonarFreshness = (
@@ -182,8 +183,14 @@ function useMarketPanes(
     ),
     // The Events tab shows the Sonar's pill.
     events: <div className="flex">{sonarFreshness}</div>,
+    feed: (
+      <SonarFeed radar={listeners.radar} codes={NO_CODES} onEvent={onEvent} />
+    ),
   }
 }
+
+// The Sonar's feed before the page hydrates lists no code's events.
+const NO_CODES: ReadonlySet<StockCode> = new Set()
 
 // The panes over the selected code's aggressor sides: none for an index,
 // whose sweep area says why; a recorded day's All codes says it shows today
@@ -290,6 +297,7 @@ export function MarketOceanDay({
           map: marketPanes.map,
           sonar: marketPanes.sonar,
           events: marketPanes.events,
+          feed: marketPanes.feed,
         }}
         tabs={tabs}
         event={event !== undefined}

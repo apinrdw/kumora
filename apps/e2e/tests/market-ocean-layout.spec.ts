@@ -465,8 +465,10 @@ test("from 1280 px, the Market group fills the right column with an Events tab, 
   await keysMove(page, market, ["Map", "Sonar", "Events"])
   await keysMove(page, code, ["Sweeps", "All codes", "Running trades"])
 
-  // A reload opens the tabs the URL names.
+  // A reload opens the tabs the URL names. Hydrated first: before, the
+  // Sonar's feed shows in each place it may be.
   await page.reload()
+  await expect(all.Map).toHaveAttribute("data-flow", "live")
   await shows(page, market, "Map", WITH_EVENTS)
   await shows(page, code, "Sweeps", CODE)
 })
@@ -666,6 +668,7 @@ test("an old link's pane opens the matching tab, and a pick writes its bar's key
   await expect(page).toHaveURL(/[?&]market=map(&|$)/)
   await expect(page).not.toHaveURL(/[?&]pane=/)
   await page.goto(`${DASHBOARD}${PAGE}?code=BBCA&pane=map`)
+  await expect(panes(page).Map).toHaveAttribute("data-flow", "live")
   await shows(page, market, "Map", WITH_EVENTS)
 
   await page.setViewportSize({ width: 390, height: 844 })
@@ -896,7 +899,11 @@ test.describe("before the page hydrates", () => {
   }) => {
     await page.setViewportSize({ width: 1920, height: 1080 })
     await page.goto(`${DASHBOARD}${PAGE}?code=BBCA&market=events`)
-    await expect(panes(page).Events).toBeVisible()
+    await expect(
+      page
+        .getByRole("tabpanel", { name: "Events" })
+        .getByRole("region", { name: "Events" })
+    ).toBeVisible()
     await page.setViewportSize({ width: 5120, height: 1440 })
     await page.goto(`${DASHBOARD}${PAGE}?code=BBCA&market=sonar`)
     await expect(

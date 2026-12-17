@@ -91,14 +91,31 @@ export function OceanSonar({
         />
       </div>
       {feed.here}
-      {feed.into(
-        <EventFeed
-          store={radar.events}
-          codes={codes}
-          onOpen={onEvent}
-          className="max-h-none min-h-40 flex-1 basis-0 min-[1100px]:static min-[1100px]:max-h-none"
-        />
-      )}
+      {feed.into(<SonarFeed radar={radar} codes={codes} onEvent={onEvent} />)}
     </section>
+  )
+}
+
+/**
+ * The Sonar's events feed: `codes`' events, each opening its code at the
+ * event. Before the page hydrates the layout shows one with no codes in
+ * the feed's place, which the Sonar's own then takes.
+ */
+export function SonarFeed({
+  radar,
+  codes,
+  onEvent,
+}: {
+  radar: Radar
+  codes: ReadonlySet<StockCode>
+  onEvent: (event: MarketEvent) => void
+}) {
+  return (
+    <EventFeed
+      store={radar.events}
+      codes={codes}
+      onOpen={onEvent}
+      className="max-h-none min-h-40 flex-1 basis-0 min-[1100px]:static min-[1100px]:max-h-none"
+    />
   )
 }
