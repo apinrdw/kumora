@@ -434,8 +434,8 @@ test("a day with no Order queue says it wasn't recorded", async () => {
 })
 
 // A whole level as the day answers it: every side, status and board, in
-// queue order. Queue 1 to 8, open lots ahead counted over the resting ones
-// (open and partly matched) whatever their side or board.
+// queue order. Queue 1 to 8; an order's Queue lot counts the open and partly
+// matched orders ahead of it in its own queue, its side on its board.
 const LEVEL = [
   { ...order(1, "open", 50, 50), side: "sell" as const },
   order(2, "partial", 40, 57),
@@ -465,7 +465,7 @@ test("opens on the clicked level's side, its open orders and the Regular board",
   // Open shows open orders; Partial match is a status of its own.
   expect(column(host, "Queue")).toEqual(["5", "8"])
   // Queue lot still counts the partly matched order's open lots.
-  expect(column(host, "Queue lot")).toEqual(["390", "1,590"])
+  expect(column(host, "Queue lot")).toEqual(["40", "1,240"])
 })
 
 test.each<[string, ReadonlyArray<readonly [string, string]>, Array<string>]>([
@@ -652,18 +652,26 @@ test("Queue and Queue lot show only under a queue or time sort", async () => {
   expect(headers(host)).toContain("Queue lot")
 })
 
-test("Queue lot counts every resting order ahead, whatever the filters show", async () => {
+test("Queue lot counts the open orders ahead in its own queue, whatever the filters show", async () => {
   const { load, settle } = loader()
   const { host } = render(load)
   await settle(Option.some(fetched(LEVEL)))
-  // Ahead of 5: 1 (a sell, 50), 2 (partly matched, 40), 3 (Negotiated, 300).
+  // Ahead of 5 in the Regular board's buys: 2 (partly matched, 40); 1 is a
+  // sell and 3 Negotiated, queues of their own.
   await pick("Status", "Partial match")
-  expect(column(host, "Queue lot")).toEqual(["50"])
+  expect(column(host, "Queue lot")).toEqual(["0"])
   await pick("Status", "Open")
-  expect(column(host, "Queue lot")).toEqual(["390", "1,590"])
+  expect(column(host, "Queue lot")).toEqual(["40", "1,240"])
   sortBy(host, "Time")
   sortBy(host, "Time")
-  expect(column(host, "Queue lot")).toEqual(["1,590", "390"])
+  expect(column(host, "Queue lot")).toEqual(["1,240", "40"])
+  // Each queue counts its own: the sell first in its, the Negotiated buy
+  // first in its.
+  await pick("Side", "All")
+  await pick("Board", "All")
+  sortBy(host, "Queue")
+  expect(column(host, "Queue")).toEqual(["1", "3", "5", "8"])
+  expect(column(host, "Queue lot")).toEqual(["0", "0", "40", "1,240"])
 })
 
 // Each shown row's open-lot bar width.
