@@ -1,4 +1,9 @@
-import { INDEX_CODES } from "@workspace/relay"
+import {
+  INDEX_CODES,
+  decodeViewerDown,
+  type RunningTrade,
+} from "@workspace/relay"
+import { Effect } from "effect"
 
 import { DASHBOARD, MEMBER } from "../support/accounts"
 import {
@@ -90,6 +95,16 @@ test("the built extension relays fake Stockbit and Ajaib tabs to the local tradi
     // BRMS trade among them shows in BRMS's sweep log.
     const base = freshTradeNumbers()
     for (const frame of session1Today(base).slice(20, 30)) a.socket.send(frame)
+    // The whole-market trades the page's viewer socket hears.
+    const heard: Array<RunningTrade> = []
+    page.on("websocket", (socket) => {
+      if (!socket.url().endsWith("/market-live/live")) return
+      socket.on("framereceived", ({ payload }) => {
+        const message = Effect.runSync(decodeViewerDown(String(payload)))
+        if (message._tag === "Snapshot" || message._tag === "Delta")
+          heard.push(...message.tape)
+      })
+    })
     await page.goto(`${DASHBOARD}/market-ocean?code=BRMS`)
     await expect(
       page
@@ -118,15 +133,19 @@ test("the built extension relays fake Stockbit and Ajaib tabs to the local tradi
         iepiev: LISTED_CODES,
       })
 
-    // Stockbit's protobuf frames reach the trading-day object too: its
-    // ENRG trade shows in ENRG's sweep log.
+    // Stockbit's protobuf frames reach the trading-day object too, and from
+    // it the page's socket. Its one trade is ENRG's on the cash board, which
+    // no sweep counts and no pane shows, so the socket's tape is read.
     stockbitA.socket.send(stockbitTradeFrameToday(base))
-    await page.goto(`${DASHBOARD}/market-ocean?code=ENRG`)
-    await expect(
-      page
-        .getByRole("region", { name: "Sweep log" })
-        .locator(`[data-sweep-id="${base + 26320}"]`)
-    ).toBeVisible()
+    await expect
+      .poll(
+        () =>
+          heard
+            .filter((trade) => trade.tradeNumber === String(base + 26320))
+            .map(({ code, feeds }) => ({ code, feeds })),
+        TICKS
+      )
+      .toEqual([{ code: "ENRG", feeds: ["Stockbit"] }])
 
     // B opens one tick after A's first frame, fully subscribed.
     await expect.poll(() => brokers.on("/ws/trade").length, TICKS).toBe(2)
