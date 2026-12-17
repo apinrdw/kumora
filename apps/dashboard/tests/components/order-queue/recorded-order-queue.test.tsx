@@ -35,7 +35,7 @@ const mocks = vi.hoisted(() => ({
   asked: [] as Array<{
     price: number
     at: number
-    answer: Deferred.Deferred<Option.Option<OrderQueueAnswer>>
+    answer: Deferred.Deferred<Option.Option<OrderQueueAnswer>, unknown>
   }>,
 }))
 
@@ -48,7 +48,10 @@ vi.mock("@workspace/client", async (importOriginal) => {
       asked: { price: number; at: DateTime.Utc }
     ) =>
       Effect.suspend(() => {
-        const answer = Deferred.makeUnsafe<Option.Option<OrderQueueAnswer>>()
+        const answer = Deferred.makeUnsafe<
+          Option.Option<OrderQueueAnswer>,
+          unknown
+        >()
         mocks.asked.push({
           price: asked.price,
           at: DateTime.toEpochMillis(asked.at),
@@ -135,11 +138,20 @@ const snapshot = (
   ],
 })
 
-// Gives the last ask its answer.
-const settle = (answer: OrderQueueAnswer) =>
+// None recorded until `until`, the level's first snapshot.
+const notRecorded = (until: number): OrderQueueAnswer => ({
+  _tag: "NotRecorded",
+  until: DateTime.makeUnsafe(until),
+})
+
+// Gives an ask its answer, or fails it: the last one, or the one at `index`.
+const settle = (answer: OrderQueueAnswer | "fail", index = -1) =>
   act(async () => {
+    const ask = mocks.asked.at(index)!.answer
     await Effect.runPromise(
-      Deferred.succeed(mocks.asked.at(-1)!.answer, Option.some(answer))
+      answer === "fail"
+        ? Deferred.fail(ask, new Error("502 Bad Gateway"))
+        : Deferred.succeed(ask, Option.some(answer))
     )
   })
 
@@ -184,4 +196,158 @@ test("an answer that lands after the replay time left the times it holds asks ag
   await settle(snapshot(7_800, wib("16:20:00")))
   expect(host.textContent).toContain("fetched 16:20:00, after the close")
   expect(askedTimes()).toHaveLength(2)
+})
+
+// What the panel shows below its filters: the fetch time of the snapshot
+// whose order is in the table, or the note in its place. Each snapshot's one
+// order entered a minute before its fetch, and the header names that fetch.
+const shownOf = (host: HTMLElement) => {
+  const text = host.textContent
+  const note = ["Loading…", "didn't load", "Not recorded"].filter((each) =>
+    text.includes(each)
+  )
+  const fetched = /Recorded · fetched (\d\d:\d\d:\d\d)/.exec(text)?.[1]
+  return {
+    note,
+    fetched,
+    rows: host.querySelectorAll("tbody tr").length,
+  }
+}
+const showing = (fetched: string) => ({ note: [], fetched, rows: 1 })
+const noting = (note: string) => ({
+  note: [note],
+  fetched: undefined,
+  rows: 0,
+})
+
+// The level's snapshots of the day, the replay times each holds for.
+const EARLY = snapshot(7_800, wib("09:30:00"), wib("10:00:00"))
+const LATE = snapshot(7_800, wib("10:00:00"), wib("11:00:00"))
+
+const crossings = [
+  {
+    way: "a rewind",
+    from: wib("10:30:00"),
+    before: LATE,
+    left: "10:00:00",
+    to: wib("09:45:00"),
+    after: EARLY,
+    reached: "09:30:00",
+  },
+  {
+    way: "a move forward",
+    from: wib("09:45:00"),
+    before: EARLY,
+    left: "09:30:00",
+    to: wib("10:30:00"),
+    after: LATE,
+    reached: "10:00:00",
+  },
+]
+
+test.each(crossings)(
+  "$way past a snapshot's times shows it no more, loading until the next answer lands",
+  async ({ from, before, left, to, after, reached }) => {
+    const { host, cursor: shown } = render(from)
+    await settle(before)
+    expect(shownOf(host)).toEqual(showing(left))
+    seek(shown, to)
+    expect(askedTimes().slice(1)).toEqual([{ price: 7_800, at: to }])
+    expect(shownOf(host)).toEqual(noting("Loading…"))
+    await settle(after)
+    expect(shownOf(host)).toEqual(showing(reached))
+    expect(askedTimes()).toHaveLength(2)
+  }
+)
+
+test.each(crossings)(
+  "$way past a snapshot's times whose next load fails says so, and Try again asks at the replay time now",
+  async ({ from, before, to, after, reached }) => {
+    const { host, cursor: shown } = render(from)
+    await settle(before)
+    seek(shown, to)
+    expect(shownOf(host)).toEqual(noting("Loading…"))
+    await settle("fail")
+    expect(shownOf(host)).toEqual(noting("didn't load"))
+    seek(shown, to + 60_000)
+    act(() =>
+      [...host.querySelectorAll("button")]
+        .find((each) => each.textContent === "Try again")!
+        .click()
+    )
+    expect(askedTimes().slice(2)).toEqual([{ price: 7_800, at: to + 60_000 }])
+    await settle(after)
+    expect(shownOf(host)).toEqual(showing(reached))
+  }
+)
+
+test("a rewind before the level's first snapshot says Not recorded once answered, and forward again loads", async () => {
+  const { host, cursor: shown } = render(wib("09:45:00"))
+  await settle(EARLY)
+  seek(shown, wib("09:00:00"))
+  expect(shownOf(host)).toEqual(noting("Loading…"))
+  await settle(notRecorded(wib("09:30:00")))
+  expect(shownOf(host)).toEqual(noting("Not recorded"))
+  seek(shown, wib("09:45:00"))
+  expect(shownOf(host)).toEqual(noting("Loading…"))
+  await settle(EARLY)
+  expect(shownOf(host)).toEqual(showing("09:30:00"))
+})
+
+test("an answer for a replay time left while it loaded is never shown", async () => {
+  const { host, cursor: shown } = render(wib("09:45:00"))
+  await settle(EARLY)
+  seek(shown, wib("10:30:00"))
+  seek(shown, wib("09:50:00"))
+  expect(shownOf(host)).toEqual(noting("Loading…"))
+  await settle(LATE)
+  expect(shownOf(host)).toEqual(noting("Loading…"))
+  expect(askedTimes().at(-1)).toEqual({ price: 7_800, at: wib("09:50:00") })
+  await settle(EARLY)
+  expect(shownOf(host)).toEqual(showing("09:30:00"))
+})
+
+test("back at a price after a replay past its snapshot's times, the old snapshot isn't shown", async () => {
+  const { host, cursor: shown } = render(wib("10:30:00"))
+  await settle(LATE)
+  enterPrice(host, "7,825")
+  expect(shownOf(host)).toEqual(noting("Loading…"))
+  // While the other price loads, no snapshot is held to check.
+  seek(shown, wib("09:45:00"))
+  enterPrice(host, "7,800")
+  expect(askedTimes().at(-1)).toEqual({ price: 7_800, at: wib("09:45:00") })
+  expect(shownOf(host)).toEqual(noting("Loading…"))
+  await settle(EARLY)
+  expect(shownOf(host)).toEqual(showing("09:30:00"))
+})
+
+test("an edited price's answer stays when the price before it answers late", async () => {
+  const { host } = render(wib("09:45:00"))
+  enterPrice(host, "7,825")
+  await settle(snapshot(7_825, wib("09:40:00")), 1)
+  expect(shownOf(host)).toEqual(showing("09:40:00"))
+  await settle(EARLY, 0)
+  expect(shownOf(host)).toEqual(showing("09:40:00"))
+  expect(askedTimes()).toHaveLength(2)
+})
+
+test("a replay inside one snapshot's times keeps its rows on screen and asks nothing", async () => {
+  const { host, cursor: shown } = render(wib("10:30:00"))
+  await settle(LATE)
+  const row = host.querySelector("tbody tr")
+  for (const time of ["10:00:00", "10:59:59", "10:15:00", "10:00:01"]) {
+    seek(shown, wib(time))
+    expect(shownOf(host)).toEqual(showing("10:00:00"))
+    // The same row, never taken down and drawn again.
+    expect(host.querySelector("tbody tr")).toBe(row)
+  }
+  expect(askedTimes()).toHaveLength(1)
+})
+
+test("a snapshot fetched earlier in the replay time's own second isn't said to be after the close", async () => {
+  const { host } = render(wib("10:00:00") + 700)
+  await settle(snapshot(7_800, wib("10:00:00") + 500))
+  expect(host.textContent).toContain(
+    "fetched 10:00:00, under 1 min before the replay time"
+  )
 })
