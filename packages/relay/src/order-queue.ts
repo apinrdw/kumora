@@ -54,11 +54,21 @@ const QueueOrder = Schema.Struct({
 })
 export type QueueOrder = typeof QueueOrder.Type
 
+// How many of the rows Stockbit sent didn't read and were left out: said
+// only when some were.
+const Unread = Schema.optionalKey(
+  Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))
+)
+
+// `next` is the cursor of Stockbit's next page, when it holds one: the order
+// number of the last row it sent, whether that row read or not, so rows left
+// out never end the paging or start it again from an earlier order.
 const Fetched = Schema.TaggedStruct("Fetched", {
   code: StockCode,
   price: OrderQueuePrice,
   fetchedAt: Schema.DateTimeUtcFromMillis,
-  hasNextPage: Schema.Boolean,
+  next: Schema.optionalKey(OrderQueueCursor),
+  unread: Unread,
   marketOpen: Schema.Boolean,
   orders: Schema.Array(QueueOrder),
 })
@@ -70,21 +80,23 @@ const Recorded = Schema.TaggedStruct("Recorded", {
   price: OrderQueuePrice,
   fetchedAt: Schema.DateTimeUtcFromMillis,
   until: Schema.optionalKey(Schema.DateTimeUtcFromMillis),
+  unread: Unread,
   marketOpen: Schema.Boolean,
   orders: Schema.Array(QueueOrder),
 })
 // A snapshot the day recorded, as a replay time inside it answers.
 export type OrderQueueSnapshot = typeof Recorded.Type
 
-// The route's answer: a page fetched from Stockbit just now, with when,
-// whether Stockbit holds more after it and whether the market was open (its
-// orders carry broker codes only once it isn't); or Stockbit not connected,
+// The route's answer: a page fetched from Stockbit just now, with when, the
+// cursor of the page after it if Stockbit holds one, how many of its rows
+// didn't read, and whether the market was open (its orders carry broker
+// codes only once it isn't); or Stockbit not connected,
 // with since when its feed has been down today, if it was seen today. A
 // failed or timed-out fetch is an HTTP error, not an answer. Asked at a
 // replay time: the snapshot the day recorded at or before it, every page of
 // it, or none recorded; with `until`, when the level's next snapshot was
-// fetched, before which the answer holds, and whether the market was open at
-// the snapshot's first page.
+// fetched, before which the answer holds, how many rows of its pages didn't
+// read, and whether the market was open at the snapshot's first page.
 // Decision: a recorded Order queue is stored in the route's answer encoding
 // (packages/relay/docs/adr/0033-a-recorded-order-queue-is-stored-in-the-route-s-answer-encoding.md)
 const OrderQueueAnswer = Schema.Union([

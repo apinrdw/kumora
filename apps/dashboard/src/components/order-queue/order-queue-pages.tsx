@@ -1,6 +1,7 @@
 // The Order queue's later pages (spec apinrdw/kumora#988, ticket #991): on a
 // thick level, the next 100 orders load as the viewer nears the end of the
-// rows loaded so far, each page after the last order of the one before.
+// rows loaded so far, each page from the cursor the one before named: its
+// last row as Stockbit sent it, shown or left out as unreadable.
 import { clientRuntime } from "@workspace/client"
 import type {
   FetchedOrderQueue,
@@ -24,12 +25,15 @@ type NextPage = (
 // when it was refused or failed on the way.
 type Phase = "idle" | "loading" | "failed" | "late"
 
-// The pages loaded after one first page. A new first page (a Refresh, another
-// level) starts over from it.
+// The pages loaded after one first page: their orders, the cursor of the
+// page after the last, if Stockbit holds one, and how many rows of them all
+// didn't read. A new first page (a Refresh, another level) starts over from
+// it.
 interface Pages {
   readonly first: FetchedOrderQueue
   readonly more: ReadonlyArray<QueueOrder>
-  readonly hasNextPage: boolean
+  readonly next: OrderQueueCursor | undefined
+  readonly unread: number
   readonly phase: Phase
 }
 
@@ -38,14 +42,16 @@ const startingAt = (first: FetchedOrderQueue) =>
   Effect.succeed<Pages>({
     first,
     more: [],
-    hasNextPage: first.hasNextPage,
+    next: first.next,
+    unread: first.unread ?? 0,
     phase: "idle",
   })
 
 /**
  * Every order loaded for `first`'s level, its first page and those loaded
- * after it, with `loadMore` to ask for the next page (when Stockbit has one
- * and none is loading or failed) and `retry` after a failed one.
+ * after it, and how many of their rows didn't read, with `loadMore` to ask
+ * for the next page (when Stockbit has one and none is loading or failed)
+ * and `retry` after a failed one.
  */
 export function useOrderQueuePages(
   first: FetchedOrderQueue | undefined,
@@ -58,7 +64,7 @@ export function useOrderQueuePages(
       : kept?.first === first
         ? kept
         : Effect.runSync(startingAt(first))
-  const cursor = (pages?.more.at(-1) ?? first?.orders.at(-1))?.orderNumber
+  const cursor = pages?.next
   const loading = pages?.phase === "loading"
 
   useEffect(() => {
@@ -79,8 +85,8 @@ export function useOrderQueuePages(
       settle((loaded) => ({
         ...loaded,
         more: [...loaded.more, ...page.orders],
-        // An empty page has no last order to go on from.
-        hasNextPage: page.hasNextPage && page.orders.length > 0,
+        next: page.next,
+        unread: loaded.unread + (page.unread ?? 0),
         phase: "idle",
       }))
     // A 401 sends the visitor to sign in; any other failure is shown.
@@ -109,7 +115,7 @@ export function useOrderQueuePages(
         if (first === undefined) return before
         const loaded =
           before?.first === first ? before : Effect.runSync(startingAt(first))
-        return loaded.hasNextPage && from.includes(loaded.phase)
+        return loaded.next !== undefined && from.includes(loaded.phase)
           ? { ...loaded, phase: "loading" }
           : before
       }),
@@ -117,7 +123,8 @@ export function useOrderQueuePages(
   )
   return {
     orders: pages === undefined ? [] : [...pages.first.orders, ...pages.more],
-    phase: pages?.hasNextPage === true ? pages.phase : undefined,
+    unread: pages?.unread ?? 0,
+    phase: pages?.next === undefined ? undefined : pages.phase,
     loadMore: useCallback(() => ask(["idle"]), [ask]),
     retry: useCallback(() => ask(["failed", "late"]), [ask]),
   }

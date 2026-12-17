@@ -298,7 +298,8 @@ describe("the Order queue route", () => {
           DateTime.formatIso(answer.fetchedAt),
           "2026-12-17T02:30:01.500Z"
         )
-        assert.isTrue(answer.hasNextPage)
+        assert.strictEqual(answer.next, "20261217000245")
+        assert.isFalse("unread" in answer)
         assert.isTrue(answer.marketOpen)
         assert.deepStrictEqual(
           answer.orders.map((order) => ({
@@ -346,7 +347,7 @@ describe("the Order queue route", () => {
       assert.strictEqual(request?.cursor, "20261217000245")
       yield* day.page(relay, request!.requestId, stockbitPage(false))
       const answer = yield* Effect.flatMap(Fiber.join(fiber), answerOf)
-      assert.isTrue(answer._tag === "Fetched" && !answer.hasNextPage)
+      assert.isTrue(answer._tag === "Fetched" && !("next" in answer))
     })
   )
 
@@ -396,9 +397,11 @@ describe("the Order queue route", () => {
         Effect.flatMap(Fiber.join(first), answerOf),
         Effect.flatMap(Fiber.join(second), answerOf),
       ])
-      assert.isTrue(firstAnswer._tag === "Fetched" && firstAnswer.hasNextPage)
       assert.isTrue(
-        secondAnswer._tag === "Fetched" && !secondAnswer.hasNextPage
+        firstAnswer._tag === "Fetched" && firstAnswer.next !== undefined
+      )
+      assert.isTrue(
+        secondAnswer._tag === "Fetched" && secondAnswer.next === undefined
       )
     })
   )

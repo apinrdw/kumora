@@ -72,7 +72,8 @@ type Day = Effect.Success<ReturnType<typeof tradingDay>>
 // is closed and each order names its broker.
 const queuePage = (
   numbers: ReadonlyArray<string>,
-  brokers?: ReadonlyArray<string>
+  brokers?: ReadonlyArray<string>,
+  hasNextPage = false
 ) =>
   JSON.stringify({
     data: {
@@ -88,7 +89,7 @@ const queuePage = (
         queue_number: k + 1,
         broker_code: brokers?.[k] ?? "",
       })),
-      pagination: { has_next_page: false },
+      pagination: { has_next_page: hasNextPage },
       is_open_market: brokers === undefined,
     },
   })
@@ -828,10 +829,12 @@ describe("a cold day", () => {
         const sealed = yield* sealedDay(
           Effect.fnUntraced(function* (day) {
             yield* at("09:05:00")
+            // A row whose order number doesn't read is left out, and
+            // counted.
             yield* day.orderQueue(
               "UNTR",
               23_300,
-              queuePage(["20261109000101", "20261109000102"])
+              queuePage(["20261109000101", "not a number!", "20261109000102"])
             )
             yield* at("16:30:00")
             yield* day.orderQueue(
@@ -870,6 +873,9 @@ describe("a cold day", () => {
             "NotRecorded",
             "NotRecorded",
           ]
+        )
+        assert.isTrue(
+          answers[2]?._tag === "Recorded" && answers[2].unread === 1
         )
         const closed = answers[3]
         assert.isTrue(
@@ -919,7 +925,9 @@ describe("a cold day", () => {
                     queuePage(
                       Array.from({ length: 100 }, (_, order) =>
                         number(snapshot, page, order)
-                      )
+                      ),
+                      undefined,
+                      true
                     ),
                     page === 0 ? undefined : number(snapshot, page - 1, 99)
                   )

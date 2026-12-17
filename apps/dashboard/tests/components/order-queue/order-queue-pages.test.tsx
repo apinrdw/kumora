@@ -108,7 +108,6 @@ const fetched = (
     code: SINI,
     price: 7_800,
     fetchedAt: DateTime.makeUnsafe(at),
-    hasNextPage: more,
     ...(more && next !== undefined ? { next } : {}),
     ...(unread === undefined ? {} : { unread: unread.count }),
     marketOpen: true,

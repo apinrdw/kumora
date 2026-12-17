@@ -87,8 +87,14 @@ const StockbitOrder = Schema.Struct({
   // Empty during the session.
   broker_code: Schema.optionalKey(Schema.String),
 })
+// A row's order number alone: the next page's cursor, read from the last
+// row whether the rest of it reads or not.
+const StockbitOrderNumber = Schema.Struct({
+  exchange_order_number: Schema.Struct({ full: OrderQueueCursor }),
+})
 const decodePage = Schema.decodeUnknownOption(StockbitPage)
 const decodeOrder = Schema.decodeUnknownOption(StockbitOrder)
+const decodeOrderNumber = Schema.decodeUnknownOption(StockbitOrderNumber)
 const decodeBroker = Schema.decodeUnknownOption(BrokerCode)
 const decodeCursor = Schema.decodeUnknownOption(OrderQueueCursor)
 
@@ -168,7 +174,9 @@ const orderOf = Effect.fnUntraced(function* (raw: unknown) {
 })
 
 // A page's answer, or none when Stockbit refused it or it isn't a page (a
-// challenge's HTML, an error body).
+// challenge's HTML, an error body). The next page goes on from the last row
+// Stockbit sent, read or not: a page that says more follow but whose last
+// order number doesn't read can't be gone on from, and isn't a page.
 const fetchedOf = Effect.fnUntraced(function* (
   resource: OrderQueueResource,
   page: OrderQueuePage
@@ -176,17 +184,25 @@ const fetchedOf = Effect.fnUntraced(function* (
   if (page.status !== 200) return Option.none<FetchedOrderQueue>()
   const body = decodePage(page.body)
   if (Option.isNone(body)) return Option.none<FetchedOrderQueue>()
-  const orders = (yield* Effect.forEach(body.value.data.orders, orderOf))
+  const { data } = body.value
+  const more = data.pagination?.has_next_page === true
+  const last = decodeOrderNumber(data.orders.at(-1))
+  if (more && Option.isNone(last)) return Option.none<FetchedOrderQueue>()
+  const orders = (yield* Effect.forEach(data.orders, orderOf))
     .filter(Option.isSome)
     .map((order) => order.value)
+  const unread = data.orders.length - orders.length
   return Option.some<FetchedOrderQueue>({
     _tag: "Fetched",
     code: resource.code,
     price: resource.price,
     fetchedAt: page.receivedAt,
-    hasNextPage: body.value.data.pagination?.has_next_page === true,
+    ...(more && Option.isSome(last)
+      ? { next: last.value.exchange_order_number.full }
+      : {}),
+    ...(unread === 0 ? {} : { unread }),
     // Unsaid is taken as open: no Broker column for codes it didn't send.
-    marketOpen: body.value.data.is_open_market !== false,
+    marketOpen: data.is_open_market !== false,
     orders,
   })
 })

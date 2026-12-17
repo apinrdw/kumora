@@ -32,7 +32,9 @@ const pageOf = (
   _tag: "Fetched",
   ...LEVEL,
   fetchedAt: DateTime.makeUnsafe(OPEN + ms),
-  hasNextPage: true,
+  ...(numbers.length === 0
+    ? {}
+    : { next: OrderQueueCursor.make(numbers.at(-1)!) }),
   marketOpen: true,
   orders: numbers.map((number, k) => ({
     orderNumber: OrderQueueCursor.make(number),
@@ -283,5 +285,33 @@ describe("recording a level's pages", () => {
       // Some snapshot was scrolled past its first page.
       assert.isTrue(shown.some((snapshot) => snapshot.orders.length > 2))
     })
+  )
+})
+
+describe("rows a page left out", () => {
+  it.effect(
+    "a page continues from the cursor the page before named, and its snapshot counts every row its pages left out",
+    () =>
+      Effect.gen(function* () {
+        const recorded = yield* makeOrderQueueSnapshots(memorySql())
+        // B, the first page's last row, didn't read.
+        yield* recorded.record(
+          { ...pageOf(0, ["A"]), next: OrderQueueCursor.make("B"), unread: 2 },
+          undefined
+        )
+        yield* recorded.record(
+          { ...pageOf(1, ["C"]), unread: 3 },
+          OrderQueueCursor.make("B")
+        )
+        // From A, the last row that read: not the snapshot's continuation.
+        yield* recorded.record(pageOf(2, ["B"]), OrderQueueCursor.make("A"))
+        const [snapshot, ...more] = yield* recorded.snapshotsOf(LEVEL)
+        assert.lengthOf(more, 0)
+        assert.deepStrictEqual(
+          snapshot?.orders.map((order): string => order.orderNumber),
+          ["A", "C"]
+        )
+        assert.strictEqual(snapshot?.unread, 5)
+      })
   )
 })

@@ -70,7 +70,6 @@ const fetched = (
   code: SINI,
   price: 7_800,
   fetchedAt: DateTime.makeUnsafe(at),
-  hasNextPage: false,
   marketOpen,
   orders,
 })

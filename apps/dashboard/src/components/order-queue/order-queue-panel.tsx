@@ -122,14 +122,29 @@ function useOrderQueue(code: StockCode, price: number, load: OrderQueueLoad) {
 
 const ARIA_SORT = { asc: "ascending", desc: "descending" } as const
 
+// Rows Stockbit sent that didn't read: left out of the table, never shown
+// wrong, and said so, so a level whose rows all failed doesn't read as empty.
+function Unread({ count }: { count: number }) {
+  if (count === 0) return null
+  const one = count === 1
+  return (
+    <p className="text-[12px] text-muted-foreground tabular-nums">
+      {Effect.runSync(plain(count))} {one ? "order" : "orders"} from Stockbit
+      couldn't be read and {one ? "is" : "are"} left out.
+    </p>
+  )
+}
+
 function QueueTable({
   rows,
+  unread,
   sort,
   onSort,
   marketOpen,
   children,
 }: {
   rows: ReadonlyArray<QueueRow>
+  unread: number
   sort: QueueSort
   onSort: (sort: QueueSort) => void
   marketOpen: boolean
@@ -151,6 +166,7 @@ function QueueTable({
         {Effect.runSync(plain(shown.open))} open lots · largest{" "}
         {Effect.runSync(plain(shown.largest))} lots
       </p>
+      <Unread count={unread} />
       {/* The table scrolls sideways in its own frame, never the page. */}
       <div className="overflow-x-auto">
         <table className="w-full text-[12px] whitespace-nowrap tabular-nums">
@@ -219,11 +235,13 @@ function Note({ children }: { children: ReactNode }) {
   )
 }
 
-// The level's orders as the viewer filters and sorts them. Filters and sort
-// run over every order loaded, all pages; `end` stays below them, so a view
-// the filters empty can still ask for more.
+// The level's orders as the viewer filters and sorts them, and how many rows
+// didn't read. Filters and sort run over every order loaded, all pages;
+// `end` stays below them, so a view the filters empty, or with no row read
+// yet, can still ask for more.
 function QueueOrders({
   orders,
+  unread,
   price,
   filters,
   sort,
@@ -232,6 +250,7 @@ function QueueOrders({
   end,
 }: {
   orders: ReadonlyArray<QueueOrder>
+  unread: number
   price: number
   filters: OrderQueueFilters
   sort: QueueSort
@@ -246,7 +265,12 @@ function QueueOrders({
     return (
       <>
         <Note>
-          No orders match the filters at {Effect.runSync(plain(price))}.
+          {orders.length > 0 && (
+            <p>
+              No orders match the filters at {Effect.runSync(plain(price))}.
+            </p>
+          )}
+          <Unread count={unread} />
         </Note>
         {end}
       </>
@@ -254,6 +278,7 @@ function QueueOrders({
   return (
     <QueueTable
       rows={Effect.runSync(sortRows(rows, sort))}
+      unread={unread}
       sort={sort}
       onSort={onSort}
       marketOpen={marketOpen}
@@ -264,29 +289,30 @@ function QueueOrders({
 }
 
 // An answer with orders: a fetched page with those loaded after it, or a
-// recorded snapshot whole.
+// recorded snapshot whole. Empty only when Stockbit sent no rows at all.
 function AnsweredOrders({
   answer,
   pages,
   ...view
-}: Omit<Parameters<typeof QueueOrders>[0], "orders" | "end" | "marketOpen"> & {
+}: Omit<
+  Parameters<typeof QueueOrders>[0],
+  "orders" | "unread" | "end" | "marketOpen"
+> & {
   answer: FetchedOrderQueue | OrderQueueSnapshot
   pages: ReturnType<typeof useOrderQueuePages>
 }) {
-  if (answer.orders.length === 0)
+  const fetched = answer._tag === "Fetched"
+  const orders = fetched ? pages.orders : answer.orders
+  const unread = fetched ? pages.unread : (answer.unread ?? 0)
+  if (orders.length === 0 && unread === 0)
     return <Note>No orders at {Effect.runSync(plain(view.price))}.</Note>
-  return answer._tag === "Fetched" ? (
+  return (
     <QueueOrders
       {...view}
-      orders={pages.orders}
+      orders={orders}
+      unread={unread}
       marketOpen={answer.marketOpen}
-      end={<OrderQueueEnd {...pages} />}
-    />
-  ) : (
-    <QueueOrders
-      {...view}
-      orders={answer.orders}
-      marketOpen={answer.marketOpen}
+      end={fetched && <OrderQueueEnd {...pages} />}
     />
   )
 }

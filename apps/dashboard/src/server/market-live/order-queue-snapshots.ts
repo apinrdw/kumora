@@ -23,12 +23,12 @@ import type { Sql } from "./day-store.ts"
 // One price level of one code.
 export type Level = Pick<OrderQueueResource, "code" | "price">
 
-// A snapshot's pages past the 10th (1,000 orders) answer the viewer but
-// aren't recorded; a level keeps its first 19 snapshots by fetch time and
-// its latest, whatever order they come in. A level then
-// holds at most 20,000 orders, about 3 MB as JSON, which the day's replay,
-// its move and the archive's read each hold whole (cold-day.test.ts moves
-// and reads a level that full).
+// A snapshot's pages past PAGES_PER_SNAPSHOT answer the viewer but aren't
+// recorded; a level keeps its latest snapshot and, of the rest, the
+// SNAPSHOTS_PER_LEVEL - 1 first by fetch time, whatever order they come in.
+// A level then holds at most ORDERS_PER_LEVEL orders (about 3 MB as JSON at
+// these limits), which the day's replay, its move and the archive's read each hold
+// whole (cold-day.test.ts moves and reads a level that full).
 // Decision: a day records only the Order queues viewers fetch
 // (apps/dashboard/docs/adr/0178-a-day-records-only-the-order-queues-viewers-fetch.md)
 export const PAGES_PER_SNAPSHOT = 10
@@ -56,7 +56,8 @@ export const snapshotAt = (
 
 // One row a page. `snapshot` is the snapshot's first fetch time (epoch ms),
 // `page_index` the page's place in it (0 for its first page), `last` the
-// order number a page after it names as its cursor, and `page` the page's
+// cursor a page after it names (the page's `next`, Stockbit's last row
+// whether it read or not; empty on a last page), and `page` the page's
 // decoded answer as JSON: a field the answer gains joins without a
 // migration. Keyed by level first, so a snapshot's pages read together and
 // the day's move to the archive can read them a level at a time. A
@@ -168,7 +169,7 @@ export const makeOrderQueueSnapshots = Effect.fnUntraced(function* (sql: Sql) {
       page.price,
       place.snapshot,
       place.index,
-      page.orders.at(-1)?.orderNumber ?? "",
+      page.next ?? "",
       text
     )
   })
@@ -196,10 +197,17 @@ export const makeOrderQueueSnapshots = Effect.fnUntraced(function* (sql: Sql) {
               code,
               price,
               fetchedAt: DateTime.makeUnsafe(key),
+              ...(page.unread === undefined ? {} : { unread: page.unread }),
               marketOpen: page.marketOpen,
               orders: page.orders,
             }
-          : { ...joined, orders: [...joined.orders, ...page.orders] }
+          : {
+              ...joined,
+              ...(page.unread === undefined
+                ? {}
+                : { unread: (joined.unread ?? 0) + page.unread }),
+              orders: [...joined.orders, ...page.orders],
+            }
       )
     }
     return [...snapshots.values()]

@@ -80,7 +80,8 @@ describe("order queue answer", () => {
           code,
           price: 7800,
           fetchedAt: DateTime.makeUnsafe("2026-12-17T02:00:01.500Z"),
-          hasNextPage: true,
+          next: OrderQueueCursor.make("2026121700001234570"),
+          unread: 2,
           marketOpen: true,
           orders: [
             {
@@ -103,7 +104,6 @@ describe("order queue answer", () => {
           code,
           price: 7800,
           fetchedAt: DateTime.makeUnsafe("2026-12-17T09:30:01.500Z"),
-          hasNextPage: false,
           marketOpen: false,
           orders: [
             {
@@ -132,6 +132,7 @@ describe("order queue answer", () => {
           price: 7800,
           fetchedAt: DateTime.makeUnsafe("2026-12-17T02:00:01.500Z"),
           until: DateTime.makeUnsafe("2026-12-17T02:10:00.000Z"),
+          unread: 3,
           marketOpen: true,
           orders: [],
         },
