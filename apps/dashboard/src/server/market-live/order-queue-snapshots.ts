@@ -131,7 +131,7 @@ export const makeOrderQueueSnapshots = Effect.fnUntraced(function* (sql: Sql) {
   // that ends with its cursor, while that one has room. None when it can't:
   // a continuation of a page another one already continued, of a page not
   // recorded, or past a full snapshot.
-  const laterPlace = (page: FetchedOrderQueue, cursor: string) =>
+  const laterPlace = (page: FetchedOrderQueue, cursor: OrderQueueCursor) =>
     Effect.sync(() => {
       const tail = sql.exec(
         `SELECT snapshot, page_index FROM order_queue_snapshot_pages AS tail
