@@ -388,24 +388,31 @@ describe("the options page's broker codes section", () => {
         feed: "Stockbit",
       } as const
       const position = Option.some({
-        oldest: WibDate.make("2026-10-01"),
-        empty: 0,
+        oldest: WibDate.make("2026-04-24"),
+        filled: WibDate.make("2025-10-03"),
         ended: false,
       })
       assert.strictEqual(
         yield* historyView(position, Option.some(walking)),
-        "Running. Oldest day reached: 2026-10-01."
+        "Running. Reached 2025-10-03, up to 2026-04-24."
       )
       assert.strictEqual(
         yield* historyView(position, Option.some({ ...walking, walk: "gaps" })),
-        "Waiting. Oldest day reached: 2026-10-01."
+        "Waiting. Reached 2025-10-03, up to 2026-04-24."
       )
       assert.strictEqual(
         yield* historyView(
           Option.map(position, (kept) => ({ ...kept, ended: true })),
           Option.none()
         ),
-        "Finished. Oldest day reached: 2026-10-01."
+        "Finished."
+      )
+      assert.strictEqual(
+        yield* historyView(
+          Option.some({ oldest: WibDate.make("2026-04-24"), ended: false }),
+          Option.none()
+        ),
+        "Waiting. No day reached yet, up to 2026-04-24."
       )
       assert.strictEqual(
         yield* historyView(Option.none(), Option.none()),

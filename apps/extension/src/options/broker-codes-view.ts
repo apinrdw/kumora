@@ -313,6 +313,11 @@ export const historyView = Effect.fnUntraced(function* (
       : "Waiting"
   return Option.match(position, {
     onNone: () => `${state}. No day reached yet.`,
-    onSome: ({ oldest }) => `${state}. Oldest day reached: ${oldest}.`,
+    onSome: ({ oldest, filled, ended }) =>
+      ended
+        ? `${state}.`
+        : filled === undefined
+          ? `${state}. No day reached yet, up to ${oldest}.`
+          : `${state}. Reached ${filled}, up to ${oldest}.`,
   })
 })
