@@ -97,16 +97,40 @@ const stockbitPage = (hasNextPage: boolean) =>
     },
   })
 
+// One more page of the level: Stockbit's orders after the first page's last,
+// each a resting buy of `open` lots, queued in the order given.
+const laterPage = (
+  orders: ReadonlyArray<{ readonly number: string; readonly queue: number }>,
+  hasNextPage = false
+) =>
+  JSON.stringify({
+    data: {
+      orders: orders.map(({ number, queue }) => ({
+        exchange_order_number: { full: number, formatted: number.slice(-3) },
+        time: "2026-12-17T09:05:00Z",
+        action_type: "ACTION_TYPE_BUY",
+        price: 7800,
+        status: "ORDER_STATUS_OPEN",
+        open: 10,
+        lot: 10,
+        board_type: "BOARD_TYPE_REGULAR",
+        queue_number: queue,
+      })),
+      pagination: { has_next_page: hasNextPage },
+    },
+  })
+
 const tradingDay = Effect.fnUntraced(function* (
   date: WibDate = DAY,
-  now = "2026-12-17T02:30:00.000Z"
+  now = "2026-12-17T02:30:00.000Z",
+  sql = memorySql()
 ) {
   // Session 1 runs.
   yield* TestClock.setTime(Date.parse(now))
   const relays: Array<FakeSocket> = []
   const scope = yield* Scope.make()
   const day = yield* makeTradingDay({
-    sql: memorySql(),
+    sql,
     date,
     viewers: Effect.succeed([]),
     viewersOf: () => Effect.succeed([]),
@@ -161,14 +185,44 @@ const tradingDay = Effect.fnUntraced(function* (
         body,
       })
     )
-  // The GET, started: it waits for its page.
-  const ask = (price: number) =>
+  // The GET, started: it waits for its page. With a cursor, the page a
+  // scroll loads after it.
+  const ask = (price: number, cursor?: string) =>
     Effect.forkChild(
       day
-        .recorded({ _tag: "OrderQueue", code: SINI, price })
+        .recorded({
+          _tag: "OrderQueue",
+          code: SINI,
+          price,
+          ...(cursor === undefined ? {} : { cursor }),
+        })
         .pipe(Effect.provide(env)),
       { startImmediately: true }
     )
+  // A fetch of `price` answered by `body` once `after` has passed.
+  const fetched = Effect.fnUntraced(function* (
+    socket: FakeSocket,
+    price: number,
+    body: string,
+    after: string,
+    cursor?: string
+  ) {
+    const fiber = yield* ask(price, cursor)
+    const request = (yield* requests(socket)).at(-1)!
+    yield* TestClock.adjust(after)
+    yield* page(socket, request.requestId, body)
+    return yield* Fiber.join(fiber)
+  })
+  // The recorded Order queue at a replay time.
+  const recordedAt = (price: number, at: string) =>
+    day
+      .recorded({
+        _tag: "OrderQueue",
+        code: SINI,
+        price,
+        at: DateTime.makeUnsafe(at),
+      })
+      .pipe(Effect.provide(env))
   // The Order queue requests a socket was sent.
   const requests = (socket: FakeSocket) =>
     Effect.map(
@@ -183,7 +237,16 @@ const tradingDay = Effect.fnUntraced(function* (
       socket.opened = false
       return day.ingestClosed(socket).pipe(Effect.provide(env))
     })
-  return { connect, stockbitAlive, page, ask, requests, closed }
+  return {
+    connect,
+    stockbitAlive,
+    page,
+    ask,
+    fetched,
+    recordedAt,
+    requests,
+    closed,
+  }
 })
 
 const answerOf = Effect.fnUntraced(function* (response: Response) {
@@ -374,6 +437,201 @@ describe("the Order queue route", () => {
       const response = yield* Fiber.join(yield* day.ask(7800))
       assert.strictEqual(response.status, 404)
       assert.lengthOf(yield* day.requests(relay), 0)
+    })
+  )
+})
+
+// What a recorded answer shows: its tag, when it was fetched and until when
+// it holds, and its orders' numbers in queue order.
+const shownOf = Effect.fnUntraced(function* (response: Response) {
+  const answer = yield* answerOf(response)
+  const iso = (at: DateTime.Utc | undefined) =>
+    at === undefined ? undefined : DateTime.formatIso(at)
+  switch (answer._tag) {
+    case "Recorded":
+      return {
+        _tag: answer._tag,
+        fetchedAt: iso(answer.fetchedAt),
+        until: iso(answer.until),
+        orders: answer.orders.map((order) => order.orderNumber),
+      }
+    case "NotRecorded":
+      return { _tag: answer._tag, until: iso(answer.until) }
+    default:
+      return { _tag: answer._tag }
+  }
+})
+
+describe("recorded Order queues", () => {
+  it.effect(
+    "a fetched page answers from its fetch time on, and nothing before",
+    () =>
+      Effect.gen(function* () {
+        const day = yield* tradingDay()
+        const relay = yield* day.connect
+        yield* day.stockbitAlive(relay)
+        yield* day.fetched(relay, 7800, stockbitPage(false), "1500 millis")
+        const before = yield* day.recordedAt(7800, "2026-12-17T02:30:01.499Z")
+        assert.strictEqual(before.status, 200)
+        assert.deepStrictEqual(yield* shownOf(before), {
+          _tag: "NotRecorded",
+          until: "2026-12-17T02:30:01.500Z",
+        })
+        const at = yield* day.recordedAt(7800, "2026-12-17T02:30:01.500Z")
+        assert.strictEqual(at.headers.get("Cache-Control"), "no-store")
+        assert.deepStrictEqual(yield* shownOf(at), {
+          _tag: "Recorded",
+          fetchedAt: "2026-12-17T02:30:01.500Z",
+          until: undefined,
+          orders: ["20261217000101", "20261217000245"],
+        })
+        const answer = yield* answerOf(
+          yield* day.recordedAt(7800, "2026-12-17T08:00:00.000Z")
+        )
+        assert.isTrue(
+          answer._tag === "Recorded" &&
+            answer.orders[1]?.open === 1200 &&
+            DateTime.formatIso(answer.orders[1].time) ===
+              "2026-12-17T02:00:12.000Z"
+        )
+        assert.deepStrictEqual(
+          yield* shownOf(
+            yield* day.recordedAt(7900, "2026-12-17T08:00:00.000Z")
+          ),
+          { _tag: "NotRecorded", until: undefined }
+        )
+        // Asking a recorded Order queue never asks Stockbit.
+        assert.lengthOf(yield* day.requests(relay), 1)
+      })
+  )
+
+  it.effect("a scrolled page joins its snapshot; a Refresh starts one", () =>
+    Effect.gen(function* () {
+      const day = yield* tradingDay()
+      const relay = yield* day.connect
+      yield* day.stockbitAlive(relay)
+      yield* day.fetched(relay, 7800, stockbitPage(true), "1 second")
+      yield* day.fetched(
+        relay,
+        7800,
+        laterPage([{ number: "20261217000377", queue: 3 }]),
+        "1 second",
+        "20261217000245"
+      )
+      yield* TestClock.adjust("1 minute")
+      // Stockbit's feed still alive a minute on.
+      yield* day.stockbitAlive(relay)
+      yield* day.fetched(relay, 7800, stockbitPage(false), "1 second")
+      assert.deepStrictEqual(
+        yield* shownOf(yield* day.recordedAt(7800, "2026-12-17T02:31:02.999Z")),
+        {
+          _tag: "Recorded",
+          fetchedAt: "2026-12-17T02:30:01.000Z",
+          until: "2026-12-17T02:31:03.000Z",
+          orders: ["20261217000101", "20261217000245", "20261217000377"],
+        }
+      )
+      assert.deepStrictEqual(
+        yield* shownOf(yield* day.recordedAt(7800, "2026-12-17T02:31:03.000Z")),
+        {
+          _tag: "Recorded",
+          fetchedAt: "2026-12-17T02:31:03.000Z",
+          until: undefined,
+          orders: ["20261217000101", "20261217000245"],
+        }
+      )
+    })
+  )
+
+  it.effect(
+    "a scrolled page joins the snapshot it continues, past another viewer's Refresh",
+    () =>
+      Effect.gen(function* () {
+        const day = yield* tradingDay()
+        const relay = yield* day.connect
+        yield* day.stockbitAlive(relay)
+        yield* day.fetched(relay, 7800, stockbitPage(true), "1 second")
+        yield* day.fetched(
+          relay,
+          7800,
+          laterPage([{ number: "20261217000101", queue: 1 }]),
+          "1 second"
+        )
+        yield* day.fetched(
+          relay,
+          7800,
+          laterPage([{ number: "20261217000377", queue: 3 }]),
+          "1 second",
+          "20261217000245"
+        )
+        const [first, second] = yield* Effect.all([
+          Effect.flatMap(
+            day.recordedAt(7800, "2026-12-17T02:30:01.000Z"),
+            shownOf
+          ),
+          Effect.flatMap(
+            day.recordedAt(7800, "2026-12-17T02:30:05.000Z"),
+            shownOf
+          ),
+        ])
+        assert.deepStrictEqual(first, {
+          _tag: "Recorded",
+          fetchedAt: "2026-12-17T02:30:01.000Z",
+          until: "2026-12-17T02:30:02.000Z",
+          orders: ["20261217000101", "20261217000245", "20261217000377"],
+        })
+        assert.deepStrictEqual(second, {
+          _tag: "Recorded",
+          fetchedAt: "2026-12-17T02:30:02.000Z",
+          until: undefined,
+          orders: ["20261217000101"],
+        })
+      })
+  )
+
+  it.effect("a refused page records nothing", () =>
+    Effect.gen(function* () {
+      const day = yield* tradingDay()
+      const relay = yield* day.connect
+      yield* day.stockbitAlive(relay)
+      const fiber = yield* day.ask(7800)
+      const request = (yield* day.requests(relay)).at(-1)!
+      yield* day.page(relay, request.requestId, "<html>challenge</html>")
+      assert.strictEqual((yield* Fiber.join(fiber)).status, 502)
+      assert.deepStrictEqual(
+        yield* shownOf(yield* day.recordedAt(7800, "2026-12-17T08:00:00.000Z")),
+        { _tag: "NotRecorded", until: undefined }
+      )
+    })
+  )
+
+  it.effect("a sealed day answers its recorded Order queues for good", () =>
+    Effect.gen(function* () {
+      const sql = memorySql()
+      const live = yield* tradingDay(DAY, "2026-12-17T02:30:00.000Z", sql)
+      const relay = yield* live.connect
+      yield* live.stockbitAlive(relay)
+      yield* live.fetched(relay, 7800, stockbitPage(false), "1 second")
+      // The day sealed, read the next morning.
+      sql.exec(
+        "INSERT OR REPLACE INTO facts VALUES ('sealed', '2026-12-17T10:00:00.000Z')"
+      )
+      sql.exec("INSERT OR REPLACE INTO facts VALUES ('tape-source', 'relay')")
+      const sealed = yield* tradingDay(DAY, "2026-12-18T01:00:00.000Z", sql)
+      const response = yield* sealed.recordedAt(
+        7800,
+        "2026-12-17T09:00:00.000Z"
+      )
+      assert.strictEqual(
+        response.headers.get("Cache-Control"),
+        "private, max-age=31536000, immutable"
+      )
+      assert.deepStrictEqual(yield* shownOf(response), {
+        _tag: "Recorded",
+        fetchedAt: "2026-12-17T02:30:01.000Z",
+        until: undefined,
+        orders: ["20261217000101", "20261217000245"],
+      })
     })
   )
 })
