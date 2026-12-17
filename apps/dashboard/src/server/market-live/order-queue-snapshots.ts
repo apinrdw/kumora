@@ -6,6 +6,7 @@
 // move takes each level's snapshots to the archive (cold-days.ts), which
 // answers a replay time from them as the day did.
 import {
+  ORDER_QUEUE_PAGE_SIZE,
   StockCode,
   decodeOrderQueueAnswer,
   encodeOrderQueueAnswer,
@@ -31,6 +32,8 @@ export type Level = Pick<OrderQueueResource, "code" | "price">
 // (apps/dashboard/docs/adr/0178-a-day-records-only-the-order-queues-viewers-fetch.md)
 export const PAGES_PER_SNAPSHOT = 10
 export const SNAPSHOTS_PER_LEVEL = 20
+export const ORDERS_PER_LEVEL =
+  PAGES_PER_SNAPSHOT * SNAPSHOTS_PER_LEVEL * ORDER_QUEUE_PAGE_SIZE
 
 // A level's answer at a replay time, from its snapshots oldest first: the
 // latest at or before `at`, or none recorded; either way with when the next

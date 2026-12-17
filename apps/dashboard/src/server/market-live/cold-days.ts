@@ -49,7 +49,11 @@ import {
   type TapeSource,
 } from "./cold-tape.ts"
 import { checkedBatch, noStoreAnswer } from "./broker-codes.ts"
-import { snapshotAt, type Level } from "./order-queue-snapshots.ts"
+import {
+  ORDERS_PER_LEVEL,
+  snapshotAt,
+  type Level,
+} from "./order-queue-snapshots.ts"
 import { dayValuesResponse, noDayValues } from "./previous-values.ts"
 import { dayVolumesResponse, noDayVolumes } from "./volume-baselines.ts"
 
@@ -153,9 +157,6 @@ const CODES_PER_RUN = 250
 const SEGMENTS_PER_RUN = 50
 const BOOKS_PER_RUN = 20
 const ORDER_QUEUE_LEVELS_PER_RUN = 100
-// A run also stops after the level that brings it to 20,000 orders, a full
-// level's (order-queue-snapshots.ts), so it reads at most two full levels.
-const ORDER_QUEUE_ORDERS_PER_RUN = 20_000
 
 // The codes after `after`, at most `limit`, and whether any is left past
 // them.
@@ -311,7 +312,9 @@ const writeOrderQueues = Effect.fnUntraced(function* (
   let written = 0
   let orders = 0
   for (const level of run.slice(0, ORDER_QUEUE_LEVELS_PER_RUN)) {
-    if (orders >= ORDER_QUEUE_ORDERS_PER_RUN) break
+    // A run also stops after the level that brings it to a full level's
+    // orders, so it reads at most two full levels.
+    if (orders >= ORDERS_PER_LEVEL) break
     const snapshots = yield* day.orderQueues.snapshotsOf(level)
     const lines = yield* Effect.forEach(snapshots, (snapshot) =>
       Effect.orDie(encodeOrderQueueAnswer(snapshot))
