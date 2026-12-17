@@ -19,6 +19,7 @@ Undoing it means another way for the Worker to reach the Stockbit tab, and every
 Sites:
 
 - `apps/dashboard/src/server/market-live/order-queue.ts`
+- `apps/dashboard/src/server/market-live/trading-day.ts`
 - `apps/extension/src/worker/order-queue.ts`
 - `apps/extension/src/worker/pacer.ts`
 - `packages/relay/src/envelope.ts`

@@ -2325,6 +2325,8 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
     endSessions: (held: HeldSessions) => turned(endSessions(held), nothing),
     // An Order queue is asked in the turn and waits for its page outside it,
     // so the page can come up through the turn.
+    // Decision: on-demand fetches ride the ingest socket with a request id
+    // (packages/relay/docs/adr/0032-on-demand-fetches-ride-the-ingest-socket-with-a-request-id.md)
     recorded: (resource: RecordedResource) =>
       resource._tag === "OrderQueue"
         ? Effect.flatten(
