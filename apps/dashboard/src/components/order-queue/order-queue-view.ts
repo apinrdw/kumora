@@ -1,15 +1,16 @@
 // What the Order queue shows of a level's orders (spec apinrdw/kumora#988,
 // ticket #990): the browser filters and sorts the whole level the day
 // answered, so a recorded snapshot answers any filter later.
-import type { QueueOrder } from "@workspace/relay"
+import type { OrderQueueOrders, QueueOrder } from "@workspace/relay"
 import { DateTime, Effect } from "effect"
 
 import { tapeTime } from "@/lib/format"
 
-// One order as the table shows it, with its queue lot.
+// One order as the table shows it, with its queue lot: unknown when an order
+// ahead of it may have been left out.
 export interface QueueRow {
   readonly order: QueueOrder
-  readonly queueLot: number
+  readonly queueLot: number | undefined
 }
 
 export type StatusFilter = QueueOrder["status"] | "all"
@@ -50,9 +51,13 @@ export const filtersFor = (side: LevelSide) =>
 
 // Each order in queue order, with its queue lot: the open lots of the open
 // and partly matched orders ahead of it in its own queue, its side on its
-// board, over the whole level whatever a filter shows.
-export const queueRows = (orders: ReadonlyArray<QueueOrder>) =>
+// board, over the whole level whatever a filter shows. Past a row that
+// didn't read it is unknown: that row's open lots, side and board are.
+// Decision: nothing is worked out past an Order queue row that doesn't read
+// (packages/relay/docs/adr/0034-nothing-is-worked-out-past-an-order-queue-row-that-doesn-t-read.md)
+export const queueRows = ({ orders, unread, readThrough }: OrderQueueOrders) =>
   Effect.sync((): ReadonlyArray<QueueRow> => {
+    const known = unread === undefined ? Infinity : (readThrough ?? -Infinity)
     const ahead = new Map<string, number>()
     return [...orders]
       .sort((a, b) => a.queue - b.queue)
@@ -61,7 +66,10 @@ export const queueRows = (orders: ReadonlyArray<QueueOrder>) =>
         const queueLot = ahead.get(queue) ?? 0
         if (order.status === "open" || order.status === "partial")
           ahead.set(queue, queueLot + order.open)
-        return { order, queueLot }
+        return {
+          order,
+          queueLot: order.queue <= known ? queueLot : undefined,
+        }
       })
   })
 
@@ -121,7 +129,8 @@ export const showsQueue = (sort: QueueSort) =>
   )
 
 // The rows in `sort`'s order, either way; ties stay in queue order. A row
-// with no broker code sorts last by Broker either way.
+// with no broker code sorts last by Broker either way, and one whose Queue
+// lot is unknown last by Queue lot.
 export const sortRows = (rows: ReadonlyArray<QueueRow>, sort: QueueSort) =>
   Effect.sync(() => {
     const way = sort.dir === "asc" ? 1 : -1

@@ -2,12 +2,15 @@
 // thick level, the next 100 orders load as the viewer nears the end of the
 // rows loaded so far, each page from the cursor the one before named: its
 // last row as Stockbit sent it, shown or left out as unreadable.
+// Decision: nothing is worked out past an Order queue row that doesn't read
+// (packages/relay/docs/adr/0034-nothing-is-worked-out-past-an-order-queue-row-that-doesn-t-read.md)
 import { clientRuntime } from "@workspace/client"
-import type {
-  FetchedOrderQueue,
-  OrderQueueAnswer,
-  OrderQueueCursor,
-  QueueOrder,
+import {
+  joinOrderQueuePage,
+  type FetchedOrderQueue,
+  type OrderQueueAnswer,
+  type OrderQueueCursor,
+  type OrderQueueOrders,
 } from "@workspace/relay"
 import { Effect, Fiber, Option, Predicate } from "effect"
 import type { HttpClient } from "effect/http/HttpClient"
@@ -25,15 +28,13 @@ type NextPage = (
 // when it was refused or failed on the way.
 type Phase = "idle" | "loading" | "failed" | "late"
 
-// The pages loaded after one first page: their orders, the cursor of the
-// page after the last, if Stockbit holds one, and how many rows of them all
-// didn't read. A new first page (a Refresh, another level) starts over from
-// it.
+// One first page and those loaded after it, joined, with the cursor of the
+// page after the last, if Stockbit holds one. A new first page (a Refresh,
+// another level) starts over from it.
 interface Pages {
   readonly first: FetchedOrderQueue
-  readonly more: ReadonlyArray<QueueOrder>
+  readonly loaded: OrderQueueOrders
   readonly next: OrderQueueCursor | undefined
-  readonly unread: number
   readonly phase: Phase
 }
 
@@ -41,17 +42,15 @@ interface Pages {
 const startingAt = (first: FetchedOrderQueue) =>
   Effect.succeed<Pages>({
     first,
-    more: [],
+    loaded: first,
     next: first.next,
-    unread: first.unread ?? 0,
     phase: "idle",
   })
 
 /**
- * Every order loaded for `first`'s level, its first page and those loaded
- * after it, and how many of their rows didn't read, with `loadMore` to ask
- * for the next page (when Stockbit has one and none is loading or failed)
- * and `retry` after a failed one.
+ * What is `loaded` of `first`'s level, its first page and those after it,
+ * with `loadMore` to ask for the next page (when Stockbit has one and none
+ * is loading or failed) and `retry` after a failed one.
  */
 export function useOrderQueuePages(
   first: FetchedOrderQueue | undefined,
@@ -69,24 +68,23 @@ export function useOrderQueuePages(
 
   useEffect(() => {
     if (!loading || first === undefined || cursor === undefined) return
-    const settle = (next: (loaded: Pages) => Pages) =>
+    const settle = (next: (before: Pages) => Pages) =>
       Effect.sync(() =>
         setKept((before) => (before?.first === first ? next(before) : before))
       )
     const failed = (error: unknown) =>
-      settle((loaded) => ({
-        ...loaded,
+      settle((before) => ({
+        ...before,
         phase: Predicate.isTagged(error, "OrderQueueTimedOut")
           ? "late"
           : "failed",
       }))
     // `page` added after the pages loaded so far.
     const appended = (page: FetchedOrderQueue) =>
-      settle((loaded) => ({
-        ...loaded,
-        more: [...loaded.more, ...page.orders],
+      settle((before) => ({
+        ...before,
+        loaded: Effect.runSync(joinOrderQueuePage(before.loaded, page)),
         next: page.next,
-        unread: loaded.unread + (page.unread ?? 0),
         phase: "idle",
       }))
     // A 401 sends the visitor to sign in; any other failure is shown.
@@ -113,17 +111,16 @@ export function useOrderQueuePages(
     (from: ReadonlyArray<Phase>) =>
       setKept((before) => {
         if (first === undefined) return before
-        const loaded =
+        const asking =
           before?.first === first ? before : Effect.runSync(startingAt(first))
-        return loaded.next !== undefined && from.includes(loaded.phase)
-          ? { ...loaded, phase: "loading" }
+        return asking.next !== undefined && from.includes(asking.phase)
+          ? { ...asking, phase: "loading" }
           : before
       }),
     [first]
   )
   return {
-    orders: pages === undefined ? [] : [...pages.first.orders, ...pages.more],
-    unread: pages?.unread ?? 0,
+    loaded: pages?.loaded,
     phase: pages?.next === undefined ? undefined : pages.phase,
     loadMore: useCallback(() => ask(["idle"]), [ask]),
     retry: useCallback(() => ask(["failed", "late"]), [ask]),

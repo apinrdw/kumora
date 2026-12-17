@@ -131,7 +131,8 @@ export const QUEUE_COLUMNS: ReadonlyArray<QueueColumn> = [
     align: "right",
     shows: ({ sort }) => Effect.runSync(showsQueue(sort)),
     cellClassName: "text-muted-foreground",
-    cell: ({ queueLot }) => Effect.runSync(plain(queueLot)),
+    cell: ({ queueLot }) =>
+      queueLot === undefined ? "—" : Effect.runSync(plain(queueLot)),
   },
   {
     key: "board",

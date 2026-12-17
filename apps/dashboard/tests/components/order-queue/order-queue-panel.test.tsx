@@ -928,3 +928,26 @@ test("a recorded snapshot's orders behind a row that didn't read show their Queu
   await settle(Option.some({ ...recorded([QUEUE[1]!, QUEUE[3]!]), unread: 1 }))
   expect(column(host, "Queue lot")).toEqual(["—", "—"])
 })
+
+test("sorted by Queue lot either way, orders whose Queue lot is unknown come last, in queue order", async () => {
+  const { load, settle } = loader()
+  const { host } = render(load)
+  // A row between orders 2 and 4 didn't read.
+  await settle(
+    Option.some({
+      ...fetched([
+        { ...QUEUE[0]!, status: "open" },
+        QUEUE[1]!,
+        QUEUE[3]!,
+        order(5, "open", 5, 5),
+      ]),
+      unread: 1,
+      readThrough: 2,
+    })
+  )
+  sortBy(host, "Queue lot")
+  expect(column(host, "Queue lot")).toEqual(["0", "40", "—", "—"])
+  sortBy(host, "Queue lot")
+  expect(column(host, "Queue lot")).toEqual(["40", "0", "—", "—"])
+  expect(column(host, "Queue")).toEqual(["2", "1", "4", "5"])
+})

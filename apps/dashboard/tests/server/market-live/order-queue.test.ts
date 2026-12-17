@@ -13,12 +13,15 @@ import {
   decodeIngestDown,
   decodeOrderQueueAnswer,
   encodeIngestUp,
+  joinOrderQueuePage,
   type IngestUp,
+  type OrderQueueOrders,
 } from "@workspace/relay"
 import { WorkerEnv } from "@workspace/server"
 import { DateTime, Effect, Fiber, Layer, Scope, type Duration } from "effect"
 import { TestClock } from "effect/testing"
 
+import { queueRows } from "@/components/order-queue/order-queue-view"
 import {
   makeTradingDay,
   type Peer,
@@ -105,18 +108,20 @@ const stockbitPage = (
 
 // One more page of the level: Stockbit's orders after the first page's last,
 // each an open buy of 10 lots, queued in the order given. A status given is
-// Stockbit's own, which the day may not know.
+// Stockbit's own, which the day may not know; `row` replaces any of the
+// row's other fields.
 const laterPage = (
   orders: ReadonlyArray<{
     readonly number: string
     readonly queue: number
     readonly status?: string
+    readonly row?: Readonly<Record<string, unknown>>
   }>,
   hasNextPage = false
 ) =>
   JSON.stringify({
     data: {
-      orders: orders.map(({ number, queue, status }) => ({
+      orders: orders.map(({ number, queue, status, row }) => ({
         exchange_order_number: { full: number, formatted: number.slice(-3) },
         time: "2026-12-17T09:05:00Z",
         action_type: "ACTION_TYPE_BUY",
@@ -126,6 +131,7 @@ const laterPage = (
         lot: 10,
         board_type: "BOARD_TYPE_REGULAR",
         queue_number: queue,
+        ...row,
       })),
       pagination: { has_next_page: hasNextPage },
     },
@@ -1089,6 +1095,100 @@ describe("rows that don't read", () => {
           "1 second"
         )
         assert.strictEqual(response.status, 502)
+      })
+  )
+
+  // Random levels over random pages, some of their rows unreadable in one
+  // way or another. An order's Queue lot is either the one worked out from
+  // every row Stockbit sent or, behind a row that didn't read, unknown; live
+  // pages joined and the recorded snapshot say the same.
+  it.effect(
+    "a Queue lot is the whole level's or unknown, never short of a row left out",
+    () =>
+      Effect.gen(function* () {
+        let seed = 988
+        const below = (n: number) => {
+          seed = (seed * 48_271) % 2_147_483_647
+          return seed % n
+        }
+        const BROKEN = [
+          { status: UNKNOWN },
+          { queue_number: "first" },
+          { board_type: "BOARD_TYPE_NEW" },
+          { action_type: null },
+          { open: "n/a" },
+          { time: "soon" },
+        ]
+        let unknown = 0
+        let known = 0
+        for (let round = 0; round < 60; round++) {
+          const day = yield* tradingDay()
+          const relay = yield* day.connect
+          yield* day.stockbitAlive(relay)
+          const ahead = new Map<string, number>()
+          const expected: Array<readonly [string, number | undefined]> = []
+          let whole = true
+          const level = Array.from({ length: 1 + below(12) }, (_, k) => {
+            const side = below(2) === 0 ? "BUY" : "SELL"
+            const board = below(3) === 0 ? "CASH" : "REGULAR"
+            const open = 1 + below(50)
+            const number = `2026121700${String(k + 1).padStart(4, "0")}`
+            const broken =
+              below(6) === 0 ? BROKEN[below(BROKEN.length)] : undefined
+            const line = `${side} ${board}`
+            const lots = ahead.get(line) ?? 0
+            ahead.set(line, lots + open)
+            if (broken === undefined)
+              expected.push([number, whole ? lots : undefined])
+            else whole = false
+            return {
+              number,
+              queue: k + 1,
+              row: {
+                action_type: `ACTION_TYPE_${side}`,
+                board_type: `BOARD_TYPE_${board}`,
+                open,
+                ...broken,
+              },
+            }
+          })
+          const lotsOf = (orders: OrderQueueOrders) =>
+            Effect.map(queueRows(orders), (rows) =>
+              rows.map(
+                ({ order, queueLot }) => [order.orderNumber, queueLot] as const
+              )
+            )
+          let loaded: OrderQueueOrders = { orders: [] }
+          let cursor: string | undefined
+          for (let from = 0; from < level.length;) {
+            const rows = level.slice(from, from + 1 + below(4))
+            from += rows.length
+            const page = yield* answerOf(
+              yield* day.fetched(
+                relay,
+                7800,
+                laterPage(rows, from < level.length),
+                "1 second",
+                cursor
+              )
+            )
+            if (page._tag !== "Fetched") return assert.fail(page._tag)
+            loaded = yield* joinOrderQueuePage(loaded, page)
+            cursor = page.next
+          }
+          const recorded = yield* answerOf(
+            yield* day.recordedAt(7800, "2026-12-17T08:00:00.000Z")
+          )
+          if (recorded._tag !== "Recorded") return assert.fail(recorded._tag)
+          assert.deepStrictEqual(yield* lotsOf(loaded), expected)
+          assert.deepStrictEqual(yield* lotsOf(recorded), expected)
+          for (const [, lots] of expected)
+            if (lots === undefined) unknown++
+            else known++
+        }
+        // The rounds reached both.
+        assert.isAbove(unknown, 50)
+        assert.isAbove(known, 50)
       })
   )
 })

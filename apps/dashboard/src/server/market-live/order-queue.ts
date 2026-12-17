@@ -177,6 +177,8 @@ const orderOf = Effect.fnUntraced(function* (raw: unknown) {
 // challenge's HTML, an error body). The next page goes on from the last row
 // Stockbit sent, read or not: a page that says more follow but whose last
 // order number doesn't read can't be gone on from, and isn't a page.
+// Decision: nothing is worked out past an Order queue row that doesn't read
+// (packages/relay/docs/adr/0034-nothing-is-worked-out-past-an-order-queue-row-that-doesn-t-read.md)
 const fetchedOf = Effect.fnUntraced(function* (
   resource: OrderQueueResource,
   page: OrderQueuePage
@@ -188,10 +190,13 @@ const fetchedOf = Effect.fnUntraced(function* (
   const more = data.pagination?.has_next_page === true
   const last = decodeOrderNumber(data.orders.at(-1))
   if (more && Option.isNone(last)) return Option.none<FetchedOrderQueue>()
-  const orders = (yield* Effect.forEach(data.orders, orderOf))
-    .filter(Option.isSome)
-    .map((order) => order.value)
-  const unread = data.orders.length - orders.length
+  const rows = yield* Effect.forEach(data.orders, orderOf)
+  const orders = rows.filter(Option.isSome).map((order) => order.value)
+  const unread = rows.length - orders.length
+  // The order just before the first row that didn't read, if both are on this
+  // page: every row ahead of that one is an order, and the relay asks for
+  // them in queue order.
+  const before = orders[rows.findIndex(Option.isNone) - 1]
   return Option.some<FetchedOrderQueue>({
     _tag: "Fetched",
     code: resource.code,
@@ -201,6 +206,7 @@ const fetchedOf = Effect.fnUntraced(function* (
       ? { next: last.value.exchange_order_number.full }
       : {}),
     ...(unread === 0 ? {} : { unread }),
+    ...(before === undefined ? {} : { readThrough: before.queue }),
     // Unsaid is taken as open: no Broker column for codes it didn't send.
     marketOpen: data.is_open_market !== false,
     orders,

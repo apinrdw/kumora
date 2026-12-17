@@ -4,8 +4,8 @@ import type {
   FetchedOrderQueue,
   OrderQueueAnswer,
   OrderQueueCursor,
+  OrderQueueOrders,
   OrderQueueSnapshot,
-  QueueOrder,
   StockCode,
 } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
@@ -240,8 +240,7 @@ function Note({ children }: { children: ReactNode }) {
 // `end` stays below them, so a view the filters empty, or with no row read
 // yet, can still ask for more.
 function QueueOrders({
-  orders,
-  unread,
+  loaded,
   price,
   filters,
   sort,
@@ -249,8 +248,7 @@ function QueueOrders({
   marketOpen,
   end,
 }: {
-  orders: ReadonlyArray<QueueOrder>
-  unread: number
+  loaded: OrderQueueOrders
   price: number
   filters: OrderQueueFilters
   sort: QueueSort
@@ -259,13 +257,14 @@ function QueueOrders({
   end?: ReactNode
 }) {
   const rows = Effect.runSync(
-    Effect.flatMap(queueRows(orders), (all) => filterRows(all, filters))
+    Effect.flatMap(queueRows(loaded), (all) => filterRows(all, filters))
   )
+  const unread = loaded.unread ?? 0
   if (rows.length === 0)
     return (
       <>
         <Note>
-          {orders.length > 0 && (
+          {loaded.orders.length > 0 && (
             <p>
               No orders match the filters at {Effect.runSync(plain(price))}.
             </p>
@@ -294,25 +293,28 @@ function AnsweredOrders({
   answer,
   pages,
   ...view
-}: Omit<
-  Parameters<typeof QueueOrders>[0],
-  "orders" | "unread" | "end" | "marketOpen"
-> & {
+}: Omit<Parameters<typeof QueueOrders>[0], "loaded" | "end" | "marketOpen"> & {
   answer: FetchedOrderQueue | OrderQueueSnapshot
   pages: ReturnType<typeof useOrderQueuePages>
 }) {
   const fetched = answer._tag === "Fetched"
-  const orders = fetched ? pages.orders : answer.orders
-  const unread = fetched ? pages.unread : (answer.unread ?? 0)
-  if (orders.length === 0 && unread === 0)
+  const loaded = fetched ? (pages.loaded ?? answer) : answer
+  if (loaded.orders.length === 0 && loaded.unread === undefined)
     return <Note>No orders at {Effect.runSync(plain(view.price))}.</Note>
   return (
     <QueueOrders
       {...view}
-      orders={orders}
-      unread={unread}
+      loaded={loaded}
       marketOpen={answer.marketOpen}
-      end={fetched && <OrderQueueEnd {...pages} />}
+      end={
+        fetched && (
+          <OrderQueueEnd
+            phase={pages.phase}
+            loadMore={pages.loadMore}
+            retry={pages.retry}
+          />
+        )
+      }
     />
   )
 }

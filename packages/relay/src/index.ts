@@ -269,10 +269,12 @@ export {
   ORDER_QUEUE_WAIT,
   decodeOrderQueueAnswer,
   encodeOrderQueueAnswer,
+  joinOrderQueuePage,
 } from "./order-queue.ts"
 export type {
   FetchedOrderQueue,
   OrderQueueAnswer,
+  OrderQueueOrders,
   OrderQueueSnapshot,
   QueueOrder,
 } from "./order-queue.ts"

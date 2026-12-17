@@ -82,6 +82,7 @@ describe("order queue answer", () => {
           fetchedAt: DateTime.makeUnsafe("2026-12-17T02:00:01.500Z"),
           next: OrderQueueCursor.make("2026121700001234570"),
           unread: 2,
+          readThrough: 1,
           marketOpen: true,
           orders: [
             {
@@ -133,6 +134,7 @@ describe("order queue answer", () => {
           fetchedAt: DateTime.makeUnsafe("2026-12-17T02:00:01.500Z"),
           until: DateTime.makeUnsafe("2026-12-17T02:10:00.000Z"),
           unread: 3,
+          readThrough: 12,
           marketOpen: true,
           orders: [],
         },

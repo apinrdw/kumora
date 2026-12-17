@@ -10,6 +10,7 @@ import {
   StockCode,
   decodeOrderQueueAnswer,
   encodeOrderQueueAnswer,
+  joinOrderQueuePage,
   type FetchedOrderQueue,
   type OrderQueueAnswer,
   type OrderQueueCursor,
@@ -163,6 +164,8 @@ export const makeOrderQueueSnapshots = Effect.fnUntraced(function* (sql: Sql) {
         ? yield* firstPlace(page)
         : yield* laterPlace(page, cursor)
     if (place === undefined) return
+    // Decision: nothing is worked out past an Order queue row that doesn't read
+    // (packages/relay/docs/adr/0034-nothing-is-worked-out-past-an-order-queue-row-that-doesn-t-read.md)
     sql.exec(
       "INSERT INTO order_queue_snapshot_pages VALUES (?, ?, ?, ?, ?, ?)",
       page.code,
@@ -188,27 +191,18 @@ export const makeOrderQueueSnapshots = Effect.fnUntraced(function* (sql: Sql) {
       const page = yield* Effect.orDie(decodeOrderQueueAnswer(row.page))
       if (page._tag !== "Fetched") continue
       const key = Number(row.snapshot)
-      const joined = snapshots.get(key)
-      snapshots.set(
-        key,
-        joined === undefined
-          ? {
-              _tag: "Recorded",
-              code,
-              price,
-              fetchedAt: DateTime.makeUnsafe(key),
-              ...(page.unread === undefined ? {} : { unread: page.unread }),
-              marketOpen: page.marketOpen,
-              orders: page.orders,
-            }
-          : {
-              ...joined,
-              ...(page.unread === undefined
-                ? {}
-                : { unread: (joined.unread ?? 0) + page.unread }),
-              orders: [...joined.orders, ...page.orders],
-            }
-      )
+      const joined = snapshots.get(key) ?? {
+        _tag: "Recorded",
+        code,
+        price,
+        fetchedAt: DateTime.makeUnsafe(key),
+        marketOpen: page.marketOpen,
+        orders: [],
+      }
+      snapshots.set(key, {
+        ...joined,
+        ...(yield* joinOrderQueuePage(joined, page)),
+      })
     }
     return [...snapshots.values()]
   })
