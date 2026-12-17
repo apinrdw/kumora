@@ -189,6 +189,62 @@ describe("recording a level's pages", () => {
       })
   )
 
+  // Two ingest sockets (a relay replacement) bring a level's pages in any
+  // order. Whatever order the same snapshots come in, each scrolled in
+  // order, a full level keeps the day's first fetches and its latest
+  // (ADR 0178), each with every page up to its bound.
+  it.effect(
+    "a level keeps the same snapshots whatever order they come in",
+    () =>
+      Effect.gen(function* () {
+        let seed = 1004
+        const next = (n: number) => {
+          seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648
+          return seed % n
+        }
+        for (let round = 0; round < 40; round++) {
+          // Fetch times, distinct, some rounds just past the bound.
+          const count = SNAPSHOTS_PER_LEVEL + 1 + next(SNAPSHOTS_PER_LEVEL)
+          const offered = Array.from({ length: count }, (_, k) => ({
+            at: k * 10 + next(10),
+            pages: 1 + next(PAGES_PER_SNAPSHOT + 2),
+          }))
+          // The policy: the first SNAPSHOTS_PER_LEVEL - 1 by fetch time and
+          // the latest, each with its first PAGES_PER_SNAPSHOT pages.
+          const byTime = [...offered].sort((a, b) => a.at - b.at)
+          const expected = [
+            ...byTime.slice(0, SNAPSHOTS_PER_LEVEL - 1),
+            byTime.at(-1)!,
+          ].map(({ at, pages }) => ({
+            at,
+            orders: Array.from(
+              { length: Math.min(pages, PAGES_PER_SNAPSHOT) },
+              (_, k) => `${at}-${k}`
+            ),
+          }))
+          // Each step, the next page of a snapshot picked at random.
+          const level = yield* snapshots()
+          const sent = offered.map(() => 0)
+          let left = offered.reduce((sum, { pages }) => sum + pages, 0)
+          for (; left > 0; left--) {
+            const open = offered.flatMap((snapshot, k) =>
+              sent[k]! < snapshot.pages ? [k] : []
+            )
+            const k = open[next(open.length)]!
+            const { at } = offered[k]!
+            const index = sent[k]!++
+            yield* level.record(
+              at + index,
+              [`${at}-${index}`],
+              index === 0 ? undefined : `${at}-${index - 1}`
+            )
+          }
+          assert.deepStrictEqual(yield* level.shown, expected)
+        }
+      }),
+    { timeout: 20_000 }
+  )
+
   // Many viewers paging one level, by a fixed walk: each step a Refresh or
   // a scroll from any page fetched so far, Stockbit answering with fresh
   // order numbers each time. Every snapshot recorded is one run of pages,
