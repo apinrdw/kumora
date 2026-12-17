@@ -3,9 +3,7 @@ import { createPortal } from "react-dom"
 
 // Chrome 133+'s atomic move, which keeps a node's scroll offsets, focus
 // and running animations; any other browser reinserts, which resets them.
-type Moves = { moveBefore: (node: Node, child: Node | null) => void }
-const moves = (place: Element): place is Element & Moves =>
-  "moveBefore" in place
+type Moves = { moveBefore?: (node: Node, child: Node | null) => void }
 
 /**
  * One DOM node that lives in one of several places, by width: `at(place)`
@@ -22,22 +20,46 @@ const moves = (place: Element): place is Element & Moves =>
  * out in the place's parent.
  */
 export function useHome<P extends string>({ place }: { place: P | undefined }) {
-  const [node] = useState(() => {
+  const [held] = useState(() => {
     if (typeof document === "undefined") return undefined
-    const holder = document.createElement("div")
-    holder.style.display = "contents"
-    return holder
+    const node = document.createElement("div")
+    node.style.display = "contents"
+    // Where each scroller in the node last scrolled to. Read at a move it
+    // would be too late: a media query may already have hidden the place
+    // it leaves, which reads every offset as 0.
+    const scrolls = new Map<Element, readonly [number, number]>()
+    node.addEventListener(
+      "scroll",
+      ({ target }) => {
+        if (target instanceof Element)
+          scrolls.set(target, [target.scrollLeft, target.scrollTop])
+      },
+      { capture: true, passive: true }
+    )
+    return { node, scrolls }
   })
   const home = useCallback(
     (at: HTMLDivElement) => {
-      if (node === undefined) return
-      if (node.isConnected && at.isConnected && moves(at))
-        at.moveBefore(node, null)
-      else at.appendChild(node)
+      if (held === undefined) return
+      const { node, scrolls } = held
+      const { moveBefore } = at as Moves
+      if (moveBefore !== undefined && node.isConnected && at.isConnected)
+        moveBefore.call(at, node, null)
+      else {
+        // A reinsert scrolls everything in the node back to its start: put
+        // back where each scroller was, once the new place shows, as a tab
+        // panel shows only after this commit.
+        at.appendChild(node)
+        requestAnimationFrame(() => {
+          for (const [el, [left, top]] of scrolls)
+            if (node.contains(el)) el.scrollTo(left, top)
+            else scrolls.delete(el)
+        })
+      }
       // Left where it is: the next place moves it from there in one step.
       return () => {}
     },
-    [node]
+    [held]
   )
   return {
     at: (where: P, inline?: ReactNode) => (
@@ -46,9 +68,9 @@ export function useHome<P extends string>({ place }: { place: P | undefined }) {
       </div>
     ),
     into: (content: ReactNode) =>
-      place === undefined || node === undefined
+      place === undefined || held === undefined
         ? undefined
-        : createPortal(content, node),
+        : createPortal(content, held.node),
   }
 }
 
