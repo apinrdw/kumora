@@ -201,6 +201,49 @@ test("today played as a recorded day after live starts its own rows, with no liv
   host.remove()
 })
 
+test("a recorded day's list has no Top column, as it has no levels", () => {
+  const today = WibDate.make("2026-11-09")
+  const standouts = Effect.runSync(makeStandoutStore)
+  const host = document.createElement("div")
+  document.body.append(host)
+  const root = createRoot(host)
+  let store: WatchlistSweepsStore | undefined
+  function Page({ day }: { day: WibDate | undefined }) {
+    const watchlist = useWatchlistSweeps({
+      day,
+      cursor: undefined,
+      today,
+      codes: CODES,
+      standouts,
+      onSelect: () => {},
+    })
+    store = watchlist.store
+    return watchlist.tab(true)
+  }
+  // The column headers, and each row's cells.
+  const headers = () =>
+    [...host.querySelectorAll("section div[aria-hidden] > span")].map(
+      (header) => header.textContent
+    )
+  const cells = () =>
+    [...host.querySelectorAll("ol li button")].map((row) => row.children.length)
+  act(() => root.render(<Page day={undefined} />))
+  act(() => store!.apply(delta([sweep(1, 10, 10)]), false))
+  expect(headers()).toContain("Top")
+  expect(cells()).toStrictEqual([7])
+
+  act(() => root.render(<Page day={WibDate.make("2026-11-06")} />))
+  const recorded = store!
+  act(() => {
+    for (const load of recorded.awaiting())
+      recorded.answer(load, { code: load.code, sweeps: [sweep(1, 10, 10)] })
+  })
+  expect(headers()).not.toContain("Top")
+  expect(cells()).toStrictEqual([6])
+  act(() => root.unmount())
+  host.remove()
+})
+
 // Watched codes of a large watchlist, each with a day to load.
 const MANY = Array.from({ length: 10 }, (_, index) =>
   StockCode.make(`WL${String(index).padStart(2, "0")}`)

@@ -125,18 +125,21 @@ function useDayLoads(
  * The Watchlist sweeps tab (spec apinrdw/kumora#996): every sweep of the
  * watchlist's stock codes, newest first, up to a recorded day's `cursor`, or
  * the Big trades alone while the Big only switch this browser keeps is on.
+ * Live, a column shows each row's standout level; a recorded day has none.
  * Clicking a row selects its code.
  */
 function WatchlistSweeps({
   store,
   date,
   shown,
+  live,
   cursor,
   onSelect,
 }: {
   store: WatchlistSweepsStore
   date: WibDate
   shown: boolean
+  live: boolean
   cursor: ReplayCursor | undefined
   onSelect: (code: StockCode) => void
 }) {
@@ -162,7 +165,7 @@ function WatchlistSweeps({
       label="Watchlist sweeps"
       listLabel="Watchlist sweeps, newest first"
       rows={rows}
-      levels
+      levels={live}
       onSelect={onSelect}
       empty={
         watching === 0
@@ -251,6 +254,7 @@ export function useWatchlistSweeps({
       store={store}
       date={date}
       shown={shown}
+      live={day === undefined}
       cursor={cursor}
       onSelect={onSelect}
     />
