@@ -798,6 +798,42 @@ describe("recorded Order queues", () => {
       assert.strictEqual((yield* Fiber.join(fiber)).status, 502)
     })
   )
+
+  it.effect(
+    "a scrolled page that comes after the day sealed records nothing",
+    () =>
+      Effect.gen(function* () {
+        const sql = memorySql()
+        yield* tradingDay(DAY, "2026-12-17T09:59:54.000Z", sql)
+        sql.exec("INSERT OR REPLACE INTO facts VALUES ('tape-source', 'relay')")
+        const day = yield* tradingDay(DAY, "2026-12-17T09:59:54.000Z", sql)
+        const relay = yield* day.connect
+        yield* day.stockbitAlive(relay)
+        yield* day.fetched(relay, 7800, stockbitPage(true), "1 second")
+        // A scroll from its last page, asked before the seal.
+        const fiber = yield* day.ask(7800, "20261217000245")
+        const request = (yield* day.requests(relay)).at(-1)!
+        yield* TestClock.adjust("5 seconds")
+        yield* day.alarm
+        yield* day.page(
+          relay,
+          request.requestId,
+          laterPage([{ number: "20261217000377", queue: 3 }])
+        )
+        assert.strictEqual((yield* Fiber.join(fiber)).status, 502)
+        assert.deepStrictEqual(
+          yield* shownOf(
+            yield* day.recordedAt(7800, "2026-12-17T10:00:00.000Z")
+          ),
+          {
+            _tag: "Recorded",
+            fetchedAt: "2026-12-17T09:59:55.000Z",
+            until: undefined,
+            orders: ["20261217000101", "20261217000245"],
+          }
+        )
+      })
+  )
 })
 
 // `count` Stockbit pages after a first page ending at order `20261217000245`,
