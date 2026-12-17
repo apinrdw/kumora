@@ -757,6 +757,7 @@ test.describe("on a phone", () => {
 
     await keysMove(page, column, ["Watchlist", "Book"])
     await keysMove(page, market, ["Map", "Sonar", "Events"])
+    await keysMove(page, code, ["Sweeps", "All codes", "Running trades"])
   })
 })
 
