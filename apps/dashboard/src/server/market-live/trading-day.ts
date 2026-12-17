@@ -1126,6 +1126,8 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
     pending = new Map()
     const selected = yield* onDemand.selected
     const watched = yield* onDemand.watched
+    // Decision: a changed minute's sweeps go out whole and the page replaces them
+    // (apps/dashboard/docs/adr/0064-a-changed-minute-s-sweeps-go-out-whole.md)
     const changed = yield* candles.takeChanged(selected, watched)
     // Kept before they are sent: a snapshot between the two then carries
     // them, and the page joins the delta's copy once.

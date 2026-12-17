@@ -115,6 +115,9 @@ const byMinute = Effect.fnUntraced(function* (sweeps: ReadonlyArray<Sweep>) {
 // first (candles.test.ts pins it). A snapshot keeps the marks: a restarted
 // object's holds only the alerts it decided since. A snapshot of another WIB
 // day drops them.
+// Decision: a changed minute's sweeps go out whole and the page replaces them
+// (apps/dashboard/docs/adr/0064-a-changed-minute-s-sweeps-go-out-whole.md)
+//
 // Decision: sweep alerts live only in object memory; the page keeps its marks
 // (apps/dashboard/docs/adr/0087-sweep-alerts-live-only-in-the-object-s-memory.md)
 //
