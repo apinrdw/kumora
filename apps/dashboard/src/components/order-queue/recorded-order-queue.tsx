@@ -1,7 +1,7 @@
 import { fetchOrderQueue } from "@workspace/client"
 import type { OrderQueueAnswer } from "@workspace/relay"
 import { DateTime, Effect, Option } from "effect"
-import { useCallback, useEffect, useState } from "react"
+import { useMemo, useSyncExternalStore } from "react"
 
 import {
   useReplay,
@@ -43,6 +43,60 @@ const askedTime = (cursor: ReplayCursor) =>
     return at >= cursor.day.close ? cursor.day.close + 86_400_000 : at
   })
 
+// A level's loads on a recorded day, outside React. Each load asks at the
+// replay time it starts at (a new level, an edited price, Try again), and
+// only the latest one's answer is held. `load` is replaced by a new one, which
+// the panel runs, when the replay time is outside the times the held answer
+// holds: checked as the cursor moves and as each answer lands.
+const makeReplayedLoads = (cursor: ReplayCursor) =>
+  Effect.sync(() => {
+    // The latest load's ask, and the times its answer holds once it lands.
+    let latest: { held?: Held } = {}
+    const listeners = new Set<() => void>()
+    const recheck = () => {
+      const { held } = latest
+      const at = Effect.runSync(askedTime(cursor))
+      if (held === undefined || (at >= held.from && at < held.until)) return
+      latest = {}
+      load = makeLoad()
+      for (const listener of listeners) listener()
+    }
+    const makeLoad = (): OrderQueueLoad => (code, price) =>
+      Effect.suspend(() => {
+        const ask: { held?: Held } = {}
+        latest = ask
+        return askedTime(cursor).pipe(
+          Effect.flatMap((at) =>
+            fetchOrderQueue(cursor.day.date, {
+              code,
+              price,
+              at: DateTime.makeUnsafe(at),
+            })
+          ),
+          Effect.tap((answer) =>
+            Effect.flatMap(heldOf(answer), (held) =>
+              Effect.sync(() => {
+                ask.held = held
+                if (latest === ask) recheck()
+              })
+            )
+          )
+        )
+      })
+    let load = makeLoad()
+    return {
+      load: () => load,
+      subscribe: (listener: () => void) => {
+        listeners.add(listener)
+        const off = cursor.subscribe(recheck)
+        return () => {
+          off()
+          listeners.delete(listener)
+        }
+      },
+    }
+  })
+
 type Props = Omit<
   Parameters<typeof OrderQueuePanel>[0],
   "load" | "replayAt"
@@ -66,38 +120,11 @@ export function RecordedOrderQueue(props: Props) {
 }
 
 function LevelReplayed({ cursor, ...panel }: Props) {
-  const date = cursor.day.date
-  // The replay time the level is asked at, and the times its answer holds.
-  const [askedAt, setAskedAt] = useState(() =>
-    Effect.runSync(askedTime(cursor))
+  const loads = useMemo(
+    () => Effect.runSync(makeReplayedLoads(cursor)),
+    [cursor]
   )
-  const [held, setHeld] = useState<Held>()
-  const load = useCallback<OrderQueueLoad>(
-    (asked, price) =>
-      fetchOrderQueue(date, {
-        code: asked,
-        price,
-        at: DateTime.makeUnsafe(askedAt),
-      }).pipe(
-        Effect.tap((answer) =>
-          Effect.flatMap(heldOf(answer), (next) =>
-            Effect.sync(() => setHeld(next))
-          )
-        )
-      ),
-    [date, askedAt]
-  )
-  // Moving the replay time out of the held times asks again.
-  useEffect(
-    () =>
-      cursor.subscribe(() => {
-        const at = Effect.runSync(askedTime(cursor))
-        if (held === undefined || (at >= held.from && at < held.until)) return
-        setHeld(undefined)
-        setAskedAt(at)
-      }),
-    [cursor, held]
-  )
+  const load = useSyncExternalStore(loads.subscribe, loads.load, loads.load)
   const replayAt = useReplay(cursor, ({ at }) => Math.floor(at / 1_000) * 1_000)
   return <OrderQueuePanel {...panel} load={load} replayAt={replayAt} />
 }
