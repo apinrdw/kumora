@@ -189,7 +189,7 @@ const DELTA_INTERVAL = "250 millis"
 // How long an accepted ingest socket has to send its token (`alarm`).
 const INGEST_TOKEN_DEADLINE = Duration.seconds(10)
 
-// Decision: the tape in memory holds the newest 10,000 trades, as the page does
+// Decision: the tape in memory holds the newest 10,000 trades
 // (apps/dashboard/docs/adr/0107-the-live-tape-holds-the-newest-10-000-trades.md)
 const TAPE_LIMIT = 10_000
 // Each feed remembers the last 40,000 trade numbers it timed, four
