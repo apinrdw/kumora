@@ -245,8 +245,8 @@ test.describe("on a phone", () => {
       eaten(code, (first ??= sentAt), 5_000),
     ])
     // The link, from an event's click at the file's 5120 px: it keeps the
-    // Market tab the reader had, the Sonar, and the Code tab, the tape.
-    await page.goto(`${DASHBOARD}${PAGE}?code=BBCA&market=sonar&pane=tape`)
+    // Market tab the reader had, the Sonar, and the Code tab, All codes.
+    await page.goto(`${DASHBOARD}${PAGE}?code=BBCA&market=sonar&pane=allCodes`)
     await search(page, "OL")
     await sonar(page)
       .getByRole("region", { name: "Events" })
@@ -255,7 +255,7 @@ test.describe("on a phone", () => {
     await expect(page).toHaveURL(new RegExp(`[?&]code=${code}&.*event=`))
     const link = new URL(page.url())
     expect(link.searchParams.get("market")).toBe("sonar")
-    expect(link.searchParams.get("pane")).toBe("tape")
+    expect(link.searchParams.get("pane")).toBe("allCodes")
 
     await page.setViewportSize({ width: 390, height: 844 })
     await page.goto(link.href)

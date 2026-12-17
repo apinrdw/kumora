@@ -20,39 +20,36 @@ const WARM_UP = 100
 // The warm-up's trades: a sweep each, the sides in turn.
 const WARMING = WARM_UP * 2
 
-test("a sweep that reaches its code's top-1% cutoff marks its rows on the live tape and its Watchlist sweeps row, and plays one buy sound, though another code is selected, and is marked again silently after a reload, where an alert before the first click never plays", async ({
+test("a sweep that reaches its code's top-1% cutoff marks its Watchlist sweeps row and plays one buy sound, though another code is selected, and is marked again silently after a reload, where an alert before the first click never plays", async ({
   page,
 }) => {
   const relay = await openIngest()
   const base = freshTradeNumbers()
   // A code of its own: today's object ranks every code's sweeps all day.
   const code = freshCode("SL")
+  // Another watched code, whose trade says the page is live.
+  const first = freshCode("SQ")
   await page.addInitScript(recordNotes)
-  // Watched, so Watchlist sweeps lists its sweeps.
+  // Watched, so Watchlist sweeps lists their sweeps.
   await page.addInitScript(
     ([key, watched]) =>
       window.localStorage.setItem(key, JSON.stringify(watched)),
-    [WATCHLIST_KEY, [code]] as const
+    [WATCHLIST_KEY, [code, first]] as const
   )
-  await page.goto(`${DASHBOARD}${PAGE}?pane=tape`)
-  const codeTabs = page.getByRole("tablist", { name: "Code", exact: true })
-  const showTab = (name: string) =>
-    codeTabs.getByRole("tab", { name, exact: true }).click()
-  const tape = page.getByRole("region", { name: "Running trades" })
-  const row = (seq: number) =>
-    tape.locator(`tr[data-trade-number="${base + seq}"]`)
-  // A live alert reaches only an open socket: another code's trade shows
+  await page.goto(`${DASHBOARD}${PAGE}?pane=watchlistSweeps`)
+  const list = page.getByRole("region", { name: "Watchlist sweeps" })
+  // A live alert reaches only an open socket: the other code's trade shows
   // first, so the page is live before the sweeps go out.
   await relay.sendAjaib([
     ajaibTradeToday({
       seq: base + 1_000,
       time: wibTime(marketNow()),
-      ticker: freshCode("SQ"),
+      ticker: first,
       price: 500,
       lot: 1,
     }),
   ])
-  await expect(row(1_000)).toBeVisible()
+  await expect(list.locator(`button[data-code="${first}"]`)).toBeVisible()
   // Sound is off until the member turns it on, in the strip. The live row
   // says the page has hydrated, so the click reaches the toggle.
   const speaker = page.getByRole("button", { name: "Sweep alert sound" })
@@ -98,25 +95,14 @@ test("a sweep that reaches its code's top-1% cutoff marks its rows on the live t
   })
   await relay.sendAjaib([...warm, ...big, later])
 
-  const marked = async () => {
-    for (const seq of bigSeqs) {
-      await expect(row(seq)).toHaveAttribute("data-sweep-alert", "buy")
-      const mark = row(seq).locator("td").first().locator("[data-sweep-alert]")
-      await expect(mark).toHaveText("▲")
-      await expect(mark).toHaveClass(/text-up/)
-    }
-    // The warm-up's last sweeps alert nothing: each had one too few
-    // earlier.
-    for (const seq of [WARMING - 1, WARMING])
-      await expect(row(seq)).not.toHaveAttribute("data-sweep-alert")
-  }
   // The buy-alerted sweeps' Watchlist sweeps rows, `alerts` of them, carry
   // the alert's mark and the top-1% level every alert has; the oldest of
-  // them is the big sweep's. The later sells can alert too, as on the tape.
+  // them is the big sweep's, so the warm-up's last sweeps alert nothing:
+  // each had one too few earlier. The later sells can alert too.
   const watchedMarked = async (alerts: number) => {
-    const alerted = page
-      .getByRole("region", { name: "Watchlist sweeps" })
-      .locator(`button[data-code="${code}"][data-sweep-alert="buy"]`)
+    const alerted = list.locator(
+      `button[data-code="${code}"][data-sweep-alert="buy"]`
+    )
     await expect(alerted).toHaveCount(alerts)
     const bigRow = alerted.last()
     await expect(bigRow).toContainText("buy sweep alert")
@@ -132,18 +118,15 @@ test("a sweep that reaches its code's top-1% cutoff marks its rows on the live t
       (buy) => window.__notes?.filter((hz) => hz === buy).length,
       BUY_FIRST_NOTE
     )
-  await marked()
+  await watchedMarked(1)
   // The big buy sweep sounded once.
   await expect.poll(buys).toBe(1)
-  await showTab("Watchlist sweeps")
-  await watchedMarked(1)
-  // Back to the tape before the reload: a click after it would wake the
-  // sound this spec checks stays asleep.
-  await showTab("Running trades")
 
   // A reload starts the page over from a snapshot, which carries the alert.
+  // No click after it: a click would wake the sound this spec checks stays
+  // asleep.
   await page.reload()
-  await marked()
+  await watchedMarked(1)
   // The toggle is remembered, and the snapshot's alert stays silent.
   await expect(speaker).toHaveAttribute("aria-pressed", "true")
   expect(await buys()).toBe(0)
@@ -171,13 +154,11 @@ test("a sweep that reaches its code's top-1% cutoff marks its rows on the live t
       type: "SELL",
     }),
   ])
-  await expect(row(301)).toHaveAttribute("data-sweep-alert", "buy")
+  // The reloaded page's Watchlist sweeps rows are marked, the snapshot's
+  // alert and the new one.
+  await watchedMarked(2)
   expect(await buys()).toBe(0)
   await page.keyboard.press("Shift")
   expect(await buys()).toBe(0)
-  // The reloaded page's Watchlist sweeps rows are marked too, the snapshot's
-  // alert and the new one.
-  await showTab("Watchlist sweeps")
-  await watchedMarked(2)
   relay.close()
 })

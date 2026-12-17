@@ -158,11 +158,11 @@ test("a recorded day's Watchlist sweeps lists the watched codes' sweeps of that 
   // Closed once the last trade has arrived and left the merge window, and
   // recorded once the close's flush has run, as
   // market-ocean-recorded-day.spec.ts does.
-  await page.goto(`${DASHBOARD}/market-ocean?code=${other}&pane=tape`)
+  await page.goto(`${DASHBOARD}/market-ocean?code=${other}`)
   await expect(
     page
-      .getByRole("region", { name: "Running trades" })
-      .locator(`tr[data-trade-number="${base + 3}"]`)
+      .getByRole("region", { name: "Sweep log" })
+      .locator(`[data-sweep-id="${base + 3}"]`)
   ).toBeVisible()
   await page.waitForTimeout(untilMarketTime(marketNow() + MERGE_WINDOW))
   relay.close()

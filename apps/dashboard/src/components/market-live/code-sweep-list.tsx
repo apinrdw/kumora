@@ -27,8 +27,7 @@ const COLUMNS = "grid-cols-[58px_40px_34px_minmax(0,1fr)_64px_10px]"
 // With a column for each row's standout level.
 const LEVEL_COLUMNS = "grid-cols-[58px_40px_34px_minmax(0,1fr)_64px_10px_26px]"
 
-// A sweep alert's mark: its side's arrow in its side's colour, as the tape
-// marked its trades.
+// A sweep alert's mark: its side's arrow in its side's colour.
 const ALERT_MARK: Record<
   AlertSide,
   { readonly glyph: string; readonly text: string }

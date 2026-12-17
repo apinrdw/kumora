@@ -132,7 +132,7 @@ const rowsUpTo = (all: ReadonlyArray<WatchlistSweep>, at: number) => {
 //
 // A live row joins its level from `standouts`, the page's standout store; a
 // recorded day's holds none. A sweep alert marks the row whose sweep holds
-// its trades, as it marked them on the tape. A snapshot keeps the marks: a
+// its trades. A snapshot keeps the marks: a
 // restarted object's holds only the alerts it decided since. A snapshot of
 // another WIB day drops them.
 // Decision: sweep alerts live only in object memory; the page keeps its marks

@@ -97,12 +97,12 @@ export function useMarketPhase(): MarketPhase | undefined {
   return useMarketConditions().conditions?.phase
 }
 
-// The relay gaps so far: the tape shows each as a "not recorded" row.
+// The relay gaps so far.
 export function useRelayGaps(): ReadonlyArray<RelayGap> {
   return useMarketConditions().conditions?.gaps ?? []
 }
 
-// The merged views (tape, candles, watchlist, order book panel) are
+// The merged views (candles, watchlist, order book panel) are
 // stale only when neither feed is arriving, or while the page's own socket
 // reconnects. A delayed feed counts as arriving: its frames still come, and
 // its pill already says DELAYED. One feed stale or unavailable leaves them

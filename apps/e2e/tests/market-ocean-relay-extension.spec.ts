@@ -86,14 +86,17 @@ test("the built extension relays fake Stockbit and Ajaib tabs to the local tradi
       )
       .toBe(true)
 
-    // Trades on A reach the trading-day object, and from it the tape.
+    // Trades on A reach the trading-day object, and from it the page: a
+    // BRMS trade among them shows in BRMS's sweep log.
     const base = freshTradeNumbers()
     for (const frame of session1Today(base).slice(20, 30)) a.socket.send(frame)
-    await page.goto(`${DASHBOARD}/market-ocean?code=BBCA&pane=tape`)
-    const tape = page.getByRole("region", { name: "Running trades" })
+    await page.goto(`${DASHBOARD}/market-ocean?code=BRMS`)
     await expect(
-      tape.locator(`tr[data-trade-number="${base + 22323}"]`)
-    ).toContainText("BRMS")
+      page
+        .getByRole("region", { name: "Sweep log" })
+        .locator("[data-sweep-id]")
+        .first()
+    ).toBeVisible()
 
     // The Stockbit tab: the socket opens with the `web` subprotocol, the
     // websocket key is fetched with the tab's token, and the channel message
@@ -115,13 +118,15 @@ test("the built extension relays fake Stockbit and Ajaib tabs to the local tradi
         iepiev: LISTED_CODES,
       })
 
-    // Stockbit's protobuf frames reach the trading-day object too.
+    // Stockbit's protobuf frames reach the trading-day object too: its
+    // ENRG trade shows in ENRG's sweep log.
     stockbitA.socket.send(stockbitTradeFrameToday(base))
-    const stockbitTrade = tape.locator(
-      `tr[data-trade-number="${base + 26320}"]`
-    )
-    await expect(stockbitTrade).toContainText("ENRG")
-    await expect(stockbitTrade.getByRole("img", { name: "S" })).toBeVisible()
+    await page.goto(`${DASHBOARD}/market-ocean?code=ENRG`)
+    await expect(
+      page
+        .getByRole("region", { name: "Sweep log" })
+        .locator(`[data-sweep-id="${base + 26320}"]`)
+    ).toBeVisible()
 
     // B opens one tick after A's first frame, fully subscribed.
     await expect.poll(() => brokers.on("/ws/trade").length, TICKS).toBe(2)

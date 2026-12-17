@@ -1,8 +1,8 @@
 // Seam (b) of spec apinrdw/kumora#138, choosing the selected stock code, as
 // Market Live Waves had it and Market Ocean keeps it: the chart header's
 // search and the Ctrl+K palette. Each lands in the URL and goes down the
-// viewer socket as a new Select. market-ocean.spec.ts selects from the tape,
-// All codes and the watchlist.
+// viewer socket as a new Select. market-ocean.spec.ts selects from All
+// codes, Watchlist sweeps and the watchlist.
 import type { Page } from "@playwright/test"
 
 import { DASHBOARD, MEMBER } from "../support/accounts"

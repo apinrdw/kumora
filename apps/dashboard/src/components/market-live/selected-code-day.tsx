@@ -69,8 +69,8 @@ export function useLoaderRefresh(changesIn: number) {
 }
 
 // What Market Ocean's market panes show (spec apinrdw/kumora#908, "One
-// viewer socket"): the live day, fed by the page's one socket, which the
-// live tape owns; today's close, the market shut on the live date, fed by a
+// viewer socket"): the live day, fed by the page's one socket; today's
+// close, the market shut on the live date, fed by a
 // listening socket of their own; or a past day, which they don't show.
 // Decision: Market Ocean opens one viewer socket
 // (apps/dashboard/docs/adr/0171-market-ocean-opens-one-viewer-socket.md)
