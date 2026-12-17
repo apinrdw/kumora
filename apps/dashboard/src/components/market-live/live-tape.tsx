@@ -48,7 +48,8 @@ const NO_CODES: ReadonlyArray<StockCode> = []
 // reconnects and starts over from a fresh snapshot. Clicking a trade selects
 // its code; each change of `selected` or `watchlist` is sent down the open
 // socket.
-// `onMessage` hears every viewer message too: the chart reads its candles.
+// `onMessage` hears every viewer message too, and whether it is its socket's
+// first snapshot: the chart reads its candles.
 // The header holds `controls`: the Speaker toggle, unless the page shows it
 // elsewhere.
 export function LiveTape({
@@ -62,7 +63,7 @@ export function LiveTape({
   selected: StockCode
   watchlist?: ReadonlyArray<StockCode>
   onSelect: (code: StockCode) => void
-  onMessage?: (message: ViewerDown) => void
+  onMessage?: (message: ViewerDown, firstOnSocket: boolean) => void
   onNewVersion: () => void
   controls?: ReactNode
 }) {
@@ -128,7 +129,7 @@ export function LiveTape({
         return tapeChangeOf(message, first).pipe(
           Effect.tap((change) =>
             Effect.sync(() => {
-              listener.current?.(message)
+              listener.current?.(message, first)
               apply(change)
             })
           ),

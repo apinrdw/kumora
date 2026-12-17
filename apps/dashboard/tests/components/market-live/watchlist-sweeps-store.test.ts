@@ -83,7 +83,7 @@ describe("Watchlist sweeps", () => {
       Effect.gen(function* () {
         const store = yield* makeWatchlistSweepsStore
         store.watch([UNTR, BBCA])
-        store.apply(snapshot)
+        store.apply(snapshot, true)
         answerAll(store, {
           UNTR: [sweep(1, "09:00:05", 10), sweep(2, "09:01:10", 20)],
           BBCA: [sweep(3, "09:00:30", 30)],
@@ -93,7 +93,8 @@ describe("Watchlist sweeps", () => {
           delta(UNTR, "09:01", [
             sweep(2, "09:01:10", 25),
             sweep(4, "09:01:40", 5),
-          ])
+          ]),
+          false
         )
         expect(shown(store)).toStrictEqual([
           "UNTR 4 5",
@@ -110,8 +111,8 @@ describe("Watchlist sweeps", () => {
       Effect.gen(function* () {
         const store = yield* makeWatchlistSweepsStore
         store.watch([UNTR])
-        store.apply(snapshot)
-        store.apply(delta(UNTR, "09:01", [sweep(2, "09:01:10", 25)]))
+        store.apply(snapshot, true)
+        store.apply(delta(UNTR, "09:01", [sweep(2, "09:01:10", 25)]), false)
         // The load was read before the delta's regroup.
         answerAll(store, {
           UNTR: [sweep(1, "09:00:05", 10), sweep(2, "09:01:10", 20)],
@@ -124,7 +125,7 @@ describe("Watchlist sweeps", () => {
     Effect.gen(function* () {
       const store = yield* makeWatchlistSweepsStore
       store.watch([UNTR])
-      store.apply(snapshot)
+      store.apply(snapshot, true)
       answerAll(store, {
         UNTR: [
           { ...sweep(1, "08:58:00", 54), side: "none" },
@@ -139,9 +140,9 @@ describe("Watchlist sweeps", () => {
     Effect.gen(function* () {
       const store = yield* makeWatchlistSweepsStore
       store.watch([UNTR])
-      store.apply(snapshot)
+      store.apply(snapshot, true)
       answerAll(store, {})
-      store.apply(delta(BBCA, "09:01", [sweep(2, "09:01:10", 25)]))
+      store.apply(delta(BBCA, "09:01", [sweep(2, "09:01:10", 25)]), false)
       expect(shown(store)).toStrictEqual([])
     })
   )
@@ -150,7 +151,7 @@ describe("Watchlist sweeps", () => {
     Effect.gen(function* () {
       const store = yield* makeWatchlistSweepsStore
       store.watch([UNTR])
-      store.apply(snapshot)
+      store.apply(snapshot, true)
       answerAll(store, {
         UNTR: Array.from({ length: 501 }, (_, index) =>
           sweep(
@@ -173,7 +174,7 @@ describe("Watchlist sweeps", () => {
       Effect.gen(function* () {
         const store = yield* makeWatchlistSweepsStore
         store.watch([UNTR])
-        store.apply(snapshot)
+        store.apply(snapshot, true)
         answerAll(store, { UNTR: [sweep(1, "09:00:05", 10)] })
         store.watch([UNTR, BBCA])
         expect(store.awaiting().map((load) => load.code)).toStrictEqual([BBCA])
@@ -197,7 +198,7 @@ describe("Watchlist sweeps", () => {
         const store = yield* makeWatchlistSweepsStore
         store.watch([UNTR])
         const [first] = store.awaiting()
-        store.apply(snapshot)
+        store.apply(snapshot, true)
         answerAll(store, { UNTR: [sweep(1, "09:00:05", 10)] })
         if (first !== undefined)
           store.answer(first, { code: UNTR, sweeps: [sweep(9, "09:05:00", 9)] })
@@ -209,7 +210,7 @@ describe("Watchlist sweeps", () => {
     Effect.gen(function* () {
       const store = yield* makeWatchlistSweepsStore
       store.watch([IHSG])
-      store.apply(snapshot)
+      store.apply(snapshot, true)
       expect(store.awaiting()).toStrictEqual([])
       expect(store.watching()).toBe(0)
     })
@@ -228,9 +229,40 @@ describe("Watchlist sweeps", () => {
         expect(store.rows()).toBe(rows)
         expect(heard).toBeGreaterThan(0)
         const before = heard
-        store.apply(delta(UNTR, "09:01", [sweep(2, "09:01:10", 25)]))
+        store.apply(delta(UNTR, "09:01", [sweep(2, "09:01:10", 25)]), false)
         expect(heard).toBe(before + 1)
         expect(store.rows()).not.toBe(rows)
+      })
+  )
+
+  it.effect(
+    "a re-Select's snapshot loads no code again, but an added code's and a reconnect's do",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* makeWatchlistSweepsStore
+        store.watch([UNTR])
+        store.apply(snapshot, true)
+        answerAll(store, { UNTR: [sweep(1, "09:00:05", 10)] })
+        // A code click re-Selects: UNTR's day is already here.
+        store.apply(snapshot, false)
+        expect(store.awaiting()).toStrictEqual([])
+        expect(shown(store)).toStrictEqual(["UNTR 1 10"])
+        // A watchlist change re-Selects: only the added code loads, again
+        // after the snapshot, since its deltas start only once the server
+        // heard the Select.
+        store.watch([UNTR, BBCA])
+        answerAll(store, { BBCA: [sweep(3, "09:00:30", 30)] })
+        store.apply(snapshot, false)
+        expect(store.awaiting().map((load) => load.code)).toStrictEqual([BBCA])
+        answerAll(store, { BBCA: [sweep(3, "09:00:30", 30)] })
+        store.apply(snapshot, false)
+        expect(store.awaiting()).toStrictEqual([])
+        // A reconnect may have missed deltas: every code loads again.
+        store.apply(snapshot, true)
+        expect(store.awaiting().map((load) => load.code)).toStrictEqual([
+          UNTR,
+          BBCA,
+        ])
       })
   )
 })

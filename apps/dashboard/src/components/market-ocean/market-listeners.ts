@@ -38,7 +38,7 @@ export function useMarketListeners({
     readonly apply: (message: ViewerDown) => void
   }>
   page: {
-    readonly apply: (message: ViewerDown) => void
+    readonly apply: (message: ViewerDown, firstOnSocket: boolean) => void
     readonly outdated: () => void
   }
 }) {
@@ -63,8 +63,8 @@ export function useMarketListeners({
     pageOutdated()
   }, [bubblesOutdated, radarOutdated, pageOutdated])
   const apply = useCallback(
-    (message: ViewerDown) => {
-      applyPage(message)
+    (message: ViewerDown, firstOnSocket: boolean) => {
+      applyPage(message, firstOnSocket)
       hear(message)
     },
     [applyPage, hear]

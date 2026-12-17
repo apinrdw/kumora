@@ -92,7 +92,7 @@ const mount = async (market: MarketDay) => {
   mocks.socket.messages = Stream.fromQueue(socket)
   const held: {
     bbca: () => BookReadings | undefined
-    hear: (message: ViewerDown) => void
+    hear: (message: ViewerDown, firstOnSocket: boolean) => void
   } = { bbca: () => undefined, hear: () => undefined }
   // The page's own stores, which the watched books read.
   const stores = {
@@ -148,7 +148,7 @@ test("at today's close the watched books fill from the listening socket", async 
 test("on the live day the Sonar hears the page's socket and opens none", async () => {
   vi.useFakeTimers({ now: NOW })
   const page = await mount("live")
-  act(() => page.held.hear(snapshot()))
+  act(() => page.held.hear(snapshot(), true))
   expect(page.held.bbca()?.imbalance).toBe(0.4)
   expect(mocks.socket.opened).toBe(0)
   // The page's socket feeds the watched books' stores itself, through the page.

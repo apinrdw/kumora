@@ -38,7 +38,9 @@ export interface WatchlistSweepsStore {
   // Every watched code's sweeps, newest first, the newest ROWS of them: the
   // same list until they change.
   readonly rows: () => ReadonlyArray<WatchlistSweep>
-  readonly apply: (message: ViewerDown) => void
+  // `firstOnSocket`: the snapshot is the first on its socket, after an open
+  // or a reconnect (tape-snapshots.ts), not one answering a later Select.
+  readonly apply: (message: ViewerDown, firstOnSocket: boolean) => void
   readonly subscribe: (listener: () => void) => () => void
 }
 
@@ -53,6 +55,9 @@ interface Held {
   readonly carried: Map<number, ReadonlyArray<Sweep>>
   ask: number
   asking: boolean
+  // Whether a snapshot came since the code was watched: until one does, the
+  // server may not have heard the Select that watches it.
+  selected: boolean
 }
 
 const newestFirst = (a: WatchlistSweep, b: WatchlistSweep) =>
@@ -74,10 +79,14 @@ const byMinute = (sweeps: ReadonlyArray<Sweep>) => {
 // standout store. Each watched code joins its day load and the deltas as
 // the sweep store joins the selected code's (sweep-store.ts): a delta
 // carries a changed minute's sweeps whole, and a minute carried since the
-// snapshot wins over the load's copy, so each sweep shows once. Every
-// snapshot loads each code's day again, since the socket may have missed
-// deltas while it was down; an answer to an older ask is dropped. A
-// recorded day hears no snapshot: its one load per code is the day.
+// snapshot wins over the load's copy, so each sweep shows once. A socket's
+// first snapshot loads each code's day again, since it may have missed
+// deltas while it was down. A later one, answering a code click or a
+// watchlist change, loads only the codes watched since the last snapshot:
+// their deltas start once the server hears the Select, and their first
+// load may have been read before then. An answer to an older ask is
+// dropped. A recorded day hears no snapshot: its one load per code is the
+// day.
 export const makeWatchlistSweepsStore = Effect.sync(
   (): WatchlistSweepsStore => {
     const codes = new Map<StockCode, Held>()
@@ -111,6 +120,7 @@ export const makeWatchlistSweepsStore = Effect.sync(
             carried: new Map(),
             ask: 0,
             asking: false,
+            selected: false,
           }
           ask(held)
           codes.set(code, held)
@@ -141,15 +151,20 @@ export const makeWatchlistSweepsStore = Effect.sync(
         rows = all.sort(newestFirst).slice(0, ROWS)
         return rows
       },
-      apply: (message) => {
+      apply: (message, firstOnSocket) => {
         if (message._tag === "Snapshot") {
-          // Shown until the load replaces them.
+          let asked = false
           for (const held of codes.values()) {
+            const again = firstOnSocket || !held.selected
+            held.selected = true
+            if (!again) continue
+            // Shown until the load replaces them.
             held.answered = new Map([...held.answered, ...held.carried])
             held.carried.clear()
             ask(held)
+            asked = true
           }
-          if (codes.size > 0) changed()
+          if (asked) changed()
           return
         }
         let heard = false

@@ -278,8 +278,10 @@ export function useSelectedCodeDay({
   // The viewer socket feeds the whole page, so its reload alert sits above
   // the panels, never inside the tape's, which may be hidden.
   const newVersion = useNewVersion(page)
+  // `firstOnSocket`: the message is its socket's first snapshot
+  // (tape-snapshots.ts).
   const apply = useCallback(
-    (message: ViewerDown) => {
+    (message: ViewerDown, firstOnSocket: boolean) => {
       candles.apply(message)
       sweeps.apply(message)
       book.apply(message)
@@ -290,7 +292,7 @@ export function useSelectedCodeDay({
       watchedBooks.apply(message)
       bookEvents.apply(message)
       standouts.apply(message)
-      watchlistSweepsStore.apply(message)
+      watchlistSweepsStore.apply(message, firstOnSocket)
       clientRuntime.runFork(player.hear(message))
     },
     [
@@ -505,8 +507,8 @@ export function SelectedCodeTape({
   const { cursor, apply } = view
   const tellAlerts = useBookAlerts(cursor === undefined)
   const heard = useCallback(
-    (message: ViewerDown) => {
-      apply(message)
+    (message: ViewerDown, firstOnSocket: boolean) => {
+      apply(message, firstOnSocket)
       tellAlerts(message)
     },
     [apply, tellAlerts]
