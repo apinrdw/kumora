@@ -79,7 +79,7 @@ N, the day's highest trade number, is known, and at most the **missing allowance
 _Avoid_: Complete (that allows no missing trade), near complete
 
 **Codes complete**:
-Every trade 1..N of the day has broker codes, whatever its fields. It is what Market Ocean's recorded day reads to show its brokers, and a tape hole doesn't stop it.
+Every trade 1..N of the day has broker codes, whatever its fields. It is what Market Ocean's recorded day reads to show its sweeps' brokers, and a tape hole doesn't stop it.
 _Avoid_: Complete (that also needs every trade's fields)
 
 **Trade number**:
@@ -310,7 +310,7 @@ A stock code's average regular-board volume up to each minute of the day across 
 _Avoid_: Average volume, ADV
 
 **Market Ocean**:
-The page that puts the map, the Sonar's scanner and the charts, tape and book on one screen, every part of it showing the one selected stock code that a click in any of them picks. It plays recorded days, but its map and scanner show only today. In Dec 2026 it replaced Market Live Waves (`/market-live`), Market Ocean Bubbles (`/market-bubbles`) and the Order Book Sonar (`/order-book-radar`), each its own page until then; their paths redirect to it. It owns the alerts, sweep alert sounds included, while it is open. Its panes sit in two tab groups that hold the same panes at every width: Market (the map, the Sonar and its events) and Code (the selected code's sweeps, All codes and Watchlist sweeps). The selected code's readout sits right under its order book at every width; below 1280 px a Watchlist · Book bar is added. Until Dec 2026 a Running trades tab showed the whole market's tape.
+The page that puts the map, the Sonar's scanner and the charts, sweeps and book on one screen, every part of it showing the one selected stock code that a click in any of them picks. It plays recorded days, but its map and scanner show only today. In Dec 2026 it replaced Market Live Waves (`/market-live`), Market Ocean Bubbles (`/market-bubbles`) and the Order Book Sonar (`/order-book-radar`), each its own page until then; their paths redirect to it. It owns the alerts, sweep alert sounds included, while it is open. Its panes sit in two tab groups that hold the same panes at every width: Market (the map, the Sonar and its events) and Code (the selected code's sweeps, All codes and Watchlist sweeps). The selected code's readout sits right under its order book at every width; below 1280 px a Watchlist · Book bar is added. Until Dec 2026 a Running trades tab showed the whole market's tape.
 _Avoid_: Merged page, combined page, Market Live Waves
 
 **Map**:
@@ -429,7 +429,7 @@ What a trading day tells every viewer besides the figures: the market phase, eac
 _Avoid_: Market status, status bar
 
 **Replay cursor**:
-The moment of a recorded day the page shows: the chart, watchlist, order book and tape all read as of it.
+The moment of a recorded day the page shows: the chart, watchlist, order book and sweeps all read as of it.
 _Avoid_: Playhead, timestamp
 
 ### Shareholding
