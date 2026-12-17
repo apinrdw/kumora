@@ -787,11 +787,14 @@ test("a tab pick keeps the page's scroll and replaces its history entry, and the
   expect(bar.x).toBeGreaterThanOrEqual(0)
   expect(bar.x + bar.width).toBeLessThanOrEqual(391)
   await market.scrollIntoViewIfNeeded()
-  const before = await page.evaluate(() => window.scrollY)
-  expect(before).toBeGreaterThan(0)
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0)
+  // Where the bar sits on screen, not the page's scrollY: a pane above it
+  // that grows late under load moves scrollY by scroll anchoring, while
+  // the bar stays where the reader left it.
+  const before = (await boxOf(market)).y
   await market.getByRole("tab", { name: "Sonar" }).click()
   await expect(page).toHaveURL(/[?&]market=sonar(&|$)/)
-  expect(await page.evaluate(() => window.scrollY)).toBe(before)
+  expect((await boxOf(market)).y).toBeCloseTo(before, 0)
   // Back goes to the code before, not to the tab before.
   await page.goBack()
   await expect(page).toHaveURL(/[?&]code=BBRI(&|$)/)
