@@ -24,7 +24,8 @@ import type { Sql } from "./day-store.ts"
 export type Level = Pick<OrderQueueResource, "code" | "price">
 
 // A snapshot's pages past the 10th (1,000 orders) answer the viewer but
-// aren't recorded; a level's 21st snapshot replaces its newest. A level then
+// aren't recorded; a level keeps its first 19 snapshots by fetch time and
+// its latest, whatever order they come in. A level then
 // holds at most 20,000 orders, about 3 MB as JSON, which the day's replay,
 // its move and the archive's read each hold whole (cold-day.test.ts moves
 // and reads a level that full).
@@ -76,24 +77,56 @@ const SCHEMA = `CREATE TABLE IF NOT EXISTS order_queue_snapshot_pages (
 export const makeOrderQueueSnapshots = Effect.fnUntraced(function* (sql: Sql) {
   yield* Effect.sync(() => sql.exec(SCHEMA))
 
-  // Where a page goes: a first page starts a snapshot at its fetch time,
-  // unless one already started then; a later page joins the newest snapshot
-  // whose last part ends with its cursor, while that one has room. None
-  // when it can't: a continuation of a page another one already continued,
-  // of a page not recorded, or past a full snapshot.
-  const placeOf = (page: FetchedOrderQueue, cursor: string | undefined) =>
+  // Whether a level has room for a snapshot first fetched at `snapshot`,
+  // made by dropping one when it is full. A full level keeps the day's
+  // first fetches and its latest: a snapshot newer than every one held
+  // replaces the latest, one older than the last of the first fetches
+  // replaces that one, and one between them, or at a time already held, is
+  // left out. What a level keeps is then the same whatever order its first
+  // pages come in.
+  const roomFor = ({ code, price }: Level, snapshot: number) =>
     Effect.sync(() => {
-      if (cursor === undefined) {
-        const snapshot = DateTime.toEpochMillis(page.fetchedAt)
-        const taken = sql.exec(
-          `SELECT 1 FROM order_queue_snapshot_pages
-           WHERE code = ? AND price = ? AND snapshot = ? LIMIT 1`,
-          page.code,
-          page.price,
-          snapshot
+      const held = sql
+        .exec(
+          `SELECT DISTINCT snapshot FROM order_queue_snapshot_pages
+           WHERE code = ? AND price = ? ORDER BY snapshot DESC`,
+          code,
+          price
         )
-        return taken.length > 0 ? undefined : { snapshot, part: 0 }
-      }
+        .map((row) => Number(row.snapshot))
+      if (held.includes(snapshot)) return false
+      if (held.length < SNAPSHOTS_PER_LEVEL) return true
+      const [latest = 0, lastFirst = 0] = held
+      const dropped =
+        snapshot > latest
+          ? latest
+          : snapshot < lastFirst
+            ? lastFirst
+            : undefined
+      if (dropped === undefined) return false
+      sql.exec(
+        `DELETE FROM order_queue_snapshot_pages
+         WHERE code = ? AND price = ? AND snapshot = ?`,
+        code,
+        price,
+        dropped
+      )
+      return true
+    })
+
+  // Where a first page goes: a snapshot of its own at its fetch time, when
+  // the level has room for it.
+  const firstPlace = Effect.fnUntraced(function* (page: FetchedOrderQueue) {
+    const snapshot = DateTime.toEpochMillis(page.fetchedAt)
+    return (yield* roomFor(page, snapshot)) ? { snapshot, part: 0 } : undefined
+  })
+
+  // Where a later page goes: after the last part of the newest snapshot
+  // that ends with its cursor, while that one has room. None when it can't:
+  // a continuation of a page another one already continued, of a page not
+  // recorded, or past a full snapshot.
+  const laterPlace = (page: FetchedOrderQueue, cursor: string) =>
+    Effect.sync(() => {
       const tail = sql.exec(
         `SELECT snapshot, part FROM order_queue_snapshot_pages AS tail
          WHERE code = ? AND price = ? AND last = ?
@@ -112,42 +145,22 @@ export const makeOrderQueueSnapshots = Effect.fnUntraced(function* (sql: Sql) {
         : undefined
     })
 
-  // A full level makes room for a new snapshot by dropping its newest.
-  const makeRoom = ({ code, price }: Level) =>
-    Effect.sync(() => {
-      const held = Number(
-        sql.exec(
-          `SELECT COUNT(DISTINCT snapshot) AS held
-           FROM order_queue_snapshot_pages WHERE code = ? AND price = ?`,
-          code,
-          price
-        )[0]?.held ?? 0
-      )
-      if (held < SNAPSHOTS_PER_LEVEL) return
-      sql.exec(
-        `DELETE FROM order_queue_snapshot_pages WHERE code = ? AND price = ?
-           AND snapshot = (SELECT MAX(snapshot) FROM order_queue_snapshot_pages
-                           WHERE code = ? AND price = ?)`,
-        code,
-        price,
-        code,
-        price
-      )
-    })
-
-  // Stores a fetched page, after `cursor` when one was asked, where
-  // `placeOf` puts it. A page it puts nowhere is left out, though it still
-  // answers its viewer.
+  // Stores a fetched page, after `cursor` when one was asked. A page with
+  // no place is left out, though it still answers its viewer.
   const record = Effect.fnUntraced(function* (
     page: FetchedOrderQueue,
     cursor: OrderQueueCursor | undefined
   ) {
-    const place = yield* placeOf(page, cursor)
-    if (place === undefined) return
-    if (place.part === 0) yield* makeRoom(page)
+    // Encoded before a place is made, so a page that can't be stored drops
+    // no snapshot to make room for it.
     // Decision: a recorded Order queue is stored in the route's answer encoding
     // (packages/relay/docs/adr/0033-a-recorded-order-queue-is-stored-in-the-route-s-answer-encoding.md)
     const text = yield* Effect.orDie(encodeOrderQueueAnswer(page))
+    const place =
+      cursor === undefined
+        ? yield* firstPlace(page)
+        : yield* laterPlace(page, cursor)
+    if (place === undefined) return
     sql.exec(
       "INSERT INTO order_queue_snapshot_pages VALUES (?, ?, ?, ?, ?, ?)",
       page.code,

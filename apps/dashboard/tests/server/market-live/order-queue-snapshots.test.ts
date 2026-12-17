@@ -241,8 +241,7 @@ describe("recording a level's pages", () => {
           }
           assert.deepStrictEqual(yield* level.shown, expected)
         }
-      }),
-    { timeout: 20_000 }
+      })
   )
 
   // Many viewers paging one level, by a fixed walk: each step a Refresh or
