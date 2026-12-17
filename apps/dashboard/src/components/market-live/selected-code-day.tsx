@@ -256,8 +256,6 @@ export function useSelectedCodeDay({
     onSelect: select,
   })
   const watchlist = useWatchlist()
-  const { store: watchlistSweepsStore, tab: watchlistSweeps } =
-    useWatchlistSweeps({ day, today, codes: watchlist.codes, onSelect: select })
   const watched = useMemo(
     () =>
       alsoWatch.length === 0
@@ -266,6 +264,15 @@ export function useSelectedCodeDay({
     [watchlist.codes, alsoWatch]
   )
   const cursor = useReplayCursor(day)
+  const { store: watchlistSweepsStore, tab: watchlistSweeps } =
+    useWatchlistSweeps({
+      day,
+      today,
+      cursor,
+      codes: watchlist.codes,
+      standouts,
+      onSelect: select,
+    })
   const gaps = useRecordedDay({
     day,
     cursor,
@@ -280,8 +287,10 @@ export function useSelectedCodeDay({
   // The viewer socket feeds the whole page, so its reload alert sits above
   // the panels, never inside the tape's, which may be hidden.
   const newVersion = useNewVersion(page)
+  // `firstOnSocket`: the message is its socket's first snapshot
+  // (tape-snapshots.ts).
   const apply = useCallback(
-    (message: ViewerDown) => {
+    (message: ViewerDown, firstOnSocket: boolean) => {
       candles.apply(message)
       sweeps.apply(message)
       book.apply(message)
@@ -292,7 +301,7 @@ export function useSelectedCodeDay({
       watchedBooks.apply(message)
       bookEvents.apply(message)
       standouts.apply(message)
-      watchlistSweepsStore.apply(message)
+      watchlistSweepsStore.apply(message, firstOnSocket)
       clientRuntime.runFork(player.hear(message))
     },
     [
@@ -502,7 +511,7 @@ export function usePageFeed(view: SelectedCodeDay) {
   const [tape] = useState(() => Effect.runSync(makeFramedTapeStore))
   const hear = useCallback(
     (message: ViewerDown, firstOnSocket: boolean) => {
-      apply(message)
+      apply(message, firstOnSocket)
       tellAlerts(message)
       tape.apply(Effect.runSync(tapeChangeOf(message, firstOnSocket)))
     },

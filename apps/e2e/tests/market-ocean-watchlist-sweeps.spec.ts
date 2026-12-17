@@ -1,17 +1,26 @@
-// Market Ocean's Watchlist sweeps tab (spec apinrdw/kumora#996, ticket
-// apinrdw/kumora#999): every sweep of the watchlist's stock codes, newest
-// first, its day so far loaded when the page opens and the rest live from
-// the deltas; a row's click selects its code.
+// Market Ocean's Watchlist sweeps tab (spec apinrdw/kumora#996, tickets
+// apinrdw/kumora#999 and apinrdw/kumora#1000): every sweep of the
+// watchlist's stock codes, newest first, its day so far loaded when the page
+// opens and the rest live from the deltas, or a recorded day's; a row's
+// click selects its code.
 import type { Page } from "@playwright/test"
+import { WibDate } from "@workspace/relay"
 
 import { DASHBOARD, MEMBER } from "../support/accounts"
-import { marketNow, wibTime } from "../support/clock"
+import {
+  MERGE_WINDOW,
+  marketNow,
+  untilMarketTime,
+  wibTime,
+} from "../support/clock"
 import {
   ajaibTradeToday,
   freshCode,
   freshTradeNumbers,
   openIngest,
+  wibToday,
 } from "../support/ingest"
+import { untilRecorded } from "../support/recorded-day"
 import { expect, test } from "../support/test"
 import { WATCHLIST_KEY } from "../support/watchlist"
 
@@ -104,6 +113,8 @@ test("Watchlist sweeps lists a watched code's day so far and its live sweeps, ne
   await expect(
     page.getByRole("region", { name: "Sweep log" }).getByRole("heading")
   ).toHaveText(`Buy/Sell sweeps · ${watched}`)
+  // An open relay keeps a later test's close from flushing (trading-day.ts).
+  relay.close()
 })
 
 for (const [what, watchlist] of [
@@ -119,6 +130,87 @@ for (const [what, watchlist] of [
     )
     await expect(list.locator("button[data-code]")).toHaveCount(0)
   })
+
+test("a recorded day's Watchlist sweeps lists the watched codes' sweeps of that day, and a watchlist change adds or drops a code's rows", async ({
+  page,
+}) => {
+  const relay = await openIngest()
+  const base = freshTradeNumbers()
+  const first = freshCode("WR")
+  const added = freshCode("WA")
+  // Selected, never watched.
+  const other = freshCode("WN")
+  const now = marketNow()
+  const trade = (seq: number, ticker: string, at: number, lot: number) =>
+    ajaibTradeToday({
+      seq: base + seq,
+      time: wibTime(at),
+      ticker,
+      price: 500,
+      lot,
+      type: "BUY",
+    })
+  await relay.sendAjaib([
+    trade(1, first, now - 3_000, 3),
+    trade(2, added, now - 2_000, 5),
+    trade(3, other, now - 1_000, 7),
+  ])
+  // Closed once the last trade has arrived and left the merge window, and
+  // recorded once the close's flush has run, as
+  // market-ocean-recorded-day.spec.ts does.
+  await page.goto(`${DASHBOARD}/market-ocean?code=${other}&pane=tape`)
+  await expect(
+    page
+      .getByRole("region", { name: "Running trades" })
+      .locator(`tr[data-trade-number="${base + 3}"]`)
+  ).toBeVisible()
+  await page.waitForTimeout(untilMarketTime(marketNow() + MERGE_WINDOW))
+  relay.close()
+  // Today, played as a recorded day, from what its object flushed.
+  const day = WibDate.make(wibToday())
+  for (const [code, lots] of [
+    [first, 3],
+    [added, 5],
+    [other, 7],
+  ] as const)
+    await untilRecorded(page, day, code, lots)
+
+  await page.addInitScript(
+    ([key, seeded]) => window.localStorage.setItem(key, JSON.stringify(seeded)),
+    [WATCHLIST_KEY, [first]] as const
+  )
+  await page.goto(
+    `${DASHBOARD}/market-ocean?code=${other}&day=${day}&pane=watchlistSweeps`
+  )
+  const list = page.getByRole("region", { name: "Watchlist sweeps" })
+  const rows = list.locator("button[data-code]")
+  await expect(rows).toHaveCount(1)
+  await expect(rows.first()).toHaveAttribute("data-code", first)
+  await expect(rows.first()).toContainText("3 @ 500")
+  // A recorded day keeps no standout levels.
+  await expect(rows.first()).not.toHaveAttribute("data-level")
+
+  // The picker offers listed codes only, never a fresh one: another tab
+  // adds it, and the page hears its `storage` event.
+  const otherTab = await page.context().newPage()
+  await otherTab.goto(`${DASHBOARD}/market-ocean`)
+  await otherTab.evaluate(
+    ([key, seeded]) => window.localStorage.setItem(key, JSON.stringify(seeded)),
+    [WATCHLIST_KEY, [first, added]] as const
+  )
+  await otherTab.close()
+  await expect(rows).toHaveCount(2)
+  await expect(rows.nth(0)).toHaveAttribute("data-code", added)
+  await expect(rows.nth(0)).toContainText("5 @ 500")
+
+  await page
+    .getByRole("region", { name: "Watchlist" })
+    .getByRole("button", { name: `Remove ${first}` })
+    .click()
+  await expect(rows).toHaveCount(1)
+  await expect(rows.first()).toHaveAttribute("data-code", added)
+  await expect(list.locator(`button[data-code="${other}"]`)).toHaveCount(0)
+})
 
 // Ticket apinrdw/kumora#1001: Big only keeps the Big trades (Rp1 B or more)
 // alone, off until turned on, and this browser keeps it across a reload.
@@ -167,4 +259,6 @@ test("Watchlist sweeps' Big only switch lists the Big trades alone and survives 
   await expect(rows).toHaveCount(2)
   await bigOnly.click()
   await expect(rows).toHaveCount(4)
+  // An open relay keeps a later test's close from flushing (trading-day.ts).
+  relay.close()
 })

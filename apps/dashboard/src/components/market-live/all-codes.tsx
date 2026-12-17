@@ -9,10 +9,9 @@ import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 import { useCallback, useState, useSyncExternalStore } from "react"
 
-import { plain } from "@/lib/format"
 import { makeStoredValue } from "@/lib/stored-value"
 
-import { bigRows, CodeSweepList } from "./code-sweep-list"
+import { CodeSweepList, RowCounts } from "./code-sweep-list"
 import { makeStandoutStore, type StandoutStore } from "./standout-store"
 
 // Decision: each browser keeps its own settings in localStorage
@@ -91,13 +90,7 @@ function AllCodes({
           </div>
           <p className="mt-0.5 text-[11px] text-muted-foreground tabular-nums">
             Top {level}% of each code's sweeps by side ·{" "}
-            <span aria-label="Big sweeps shown">
-              Big {Effect.runSync(plain(bigRows(rows)))}
-            </span>{" "}
-            ·{" "}
-            <span aria-label="Rows shown">
-              showing {Effect.runSync(plain(rows.length))}
-            </span>
+            <RowCounts rows={rows} />
           </p>
         </>
       }
