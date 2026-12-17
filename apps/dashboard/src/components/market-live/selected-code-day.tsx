@@ -461,25 +461,12 @@ export function SelectedCodeBook({ view }: { view: SelectedCodeDay }) {
   )
 }
 
-// The live book, and the Order queue of the level clicked in its ladder in a
-// modal dialog over the page, as the book column is too narrow for its ten
-// columns (spec apinrdw/kumora#988). Closing it returns focus to the clicked
-// cell. Keyed by code, so a new code starts closed.
-function LiveBook({
-  store,
-  dayStates,
-  bookFigures,
-  marks,
-  today,
-}: {
-  store: OrderBookStore
-  dayStates: DayStateStore
-  bookFigures: BookFiguresStore
-  marks: ReadonlyArray<BookEvent> | undefined
-  today: WibDate
-}) {
-  // The level last opened, kept through the dialog's closing so its content
-  // and focus stay until it is gone.
+// The level whose Order queue is open, in a modal dialog over the page, as
+// the book column is too narrow for its ten columns (spec
+// apinrdw/kumora#988). `open` takes the level and the ladder cell clicked;
+// closing returns focus to that cell. The level stays through the dialog's
+// closing so its content and focus stay until it is gone.
+function useOrderQueueDialog() {
   const [queue, setQueue] = useState<{
     readonly level: OrderQueueLevel
     readonly open: boolean
@@ -493,7 +480,59 @@ function LiveBook({
     () => setQueue((shown) => shown && { ...shown, open: false }),
     []
   )
-  const picked = queue?.open === true ? queue.level : undefined
+  return {
+    level: queue?.level,
+    // The level only while open, as the ladder marks it.
+    picked: queue?.open === true ? queue.level : undefined,
+    from,
+    open,
+    close,
+  }
+}
+
+// The dialog `useOrderQueueDialog` opens, showing `children` for its level.
+function OrderQueueDialog({
+  queue,
+  children,
+}: {
+  queue: ReturnType<typeof useOrderQueueDialog>
+  children: (level: OrderQueueLevel) => ReactNode
+}) {
+  return (
+    <Dialog
+      open={queue.picked !== undefined}
+      onOpenChange={(next) => {
+        if (!next) queue.close()
+      }}
+    >
+      <DialogBackdrop />
+      <DialogContent
+        finalFocus={() => queue.from.current}
+        className="max-h-[min(760px,calc(100dvh-3rem))] w-[min(1080px,calc(100%-2rem))] bg-popover p-4 text-popover-foreground"
+      >
+        <DialogTitle className="sr-only">Order queue</DialogTitle>
+        {queue.level !== undefined && children(queue.level)}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+// The live book, and the Order queue of the level clicked in its ladder in
+// the dialog. Keyed by code, so a new code starts closed.
+function LiveBook({
+  store,
+  dayStates,
+  bookFigures,
+  marks,
+  today,
+}: {
+  store: OrderBookStore
+  dayStates: DayStateStore
+  bookFigures: BookFiguresStore
+  marks: ReadonlyArray<BookEvent> | undefined
+  today: WibDate
+}) {
+  const queue = useOrderQueueDialog()
   const load = useCallback<OrderQueueLoad>(
     (code, price, cursor) =>
       fetchOrderQueue(today, {
@@ -510,31 +549,19 @@ function LiveBook({
         dayStates={dayStates}
         bookFigures={bookFigures}
         marks={marks}
-        onLevel={open}
-        picked={picked}
+        onLevel={queue.open}
+        picked={queue.picked}
       />
-      <Dialog
-        open={picked !== undefined}
-        onOpenChange={(next) => {
-          if (!next) close()
-        }}
-      >
-        <DialogBackdrop />
-        <DialogContent
-          finalFocus={() => from.current}
-          className="max-h-[min(760px,calc(100dvh-3rem))] w-[min(1080px,calc(100%-2rem))] bg-popover p-4 text-popover-foreground"
-        >
-          <DialogTitle className="sr-only">Order queue</DialogTitle>
-          {queue !== undefined && (
-            <OrderQueuePanel
-              code={store.code}
-              level={queue.level}
-              load={load}
-              onClose={close}
-            />
-          )}
-        </DialogContent>
-      </Dialog>
+      <OrderQueueDialog queue={queue}>
+        {(level) => (
+          <OrderQueuePanel
+            code={store.code}
+            level={level}
+            load={load}
+            onClose={queue.close}
+          />
+        )}
+      </OrderQueueDialog>
     </>
   )
 }
@@ -582,8 +609,8 @@ function BookPanel({
   )
 }
 
-// The recorded book, and below it the recorded Order queue of the level last
-// clicked in its ladder, until closed. Keyed by code, as the live one is.
+// The recorded book, and the recorded Order queue of the level clicked in
+// its ladder in the same dialog as live. Keyed by code, as the live one is.
 function RecordedBook(props: {
   store: OrderBookStore
   dayStates: DayStateStore
@@ -593,19 +620,25 @@ function RecordedBook(props: {
   gaps: ReadonlyArray<RelayGap>
   marks: ReadonlyArray<BookEvent> | undefined
 }) {
-  const [picked, setPicked] = useState<OrderQueueLevel>()
+  const queue = useOrderQueueDialog()
   return (
-    <div className="flex min-w-0 flex-col gap-3">
-      <RecordedOrderBook {...props} onLevel={setPicked} picked={picked} />
-      {picked !== undefined && (
-        <RecordedOrderQueue
-          code={props.store.code}
-          level={picked}
-          cursor={props.cursor}
-          onClose={() => setPicked(undefined)}
-        />
-      )}
-    </div>
+    <>
+      <RecordedOrderBook
+        {...props}
+        onLevel={queue.open}
+        picked={queue.picked}
+      />
+      <OrderQueueDialog queue={queue}>
+        {(level) => (
+          <RecordedOrderQueue
+            code={props.store.code}
+            level={level}
+            cursor={props.cursor}
+            onClose={queue.close}
+          />
+        )}
+      </OrderQueueDialog>
+    </>
   )
 }
 

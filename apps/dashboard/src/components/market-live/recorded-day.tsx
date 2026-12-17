@@ -520,7 +520,7 @@ export function RecordedOrderBook({
   gaps: ReadonlyArray<RelayGap>
   marks?: ReadonlyArray<BookEvent> | undefined
   // A level's price and lot open its recorded Order queue.
-  onLevel?: ((level: OrderQueueLevel) => void) | undefined
+  onLevel?: ((level: OrderQueueLevel, from: HTMLElement) => void) | undefined
   picked?: OrderQueueLevel | undefined
 }) {
   const inGap = useReplay(
