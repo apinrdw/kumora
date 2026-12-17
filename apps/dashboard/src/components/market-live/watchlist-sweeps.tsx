@@ -21,6 +21,12 @@ import {
 
 const noCursor = () => () => undefined
 
+// A recorded day's standouts: none.
+const NO_LEVELS: Pick<StandoutStore, "level" | "subscribe"> = {
+  level: () => undefined,
+  subscribe: () => () => {},
+}
+
 // The second a recorded day's cursor is in, as its end, so a sweep shows
 // for the whole second it happened in and the list redraws once a second
 // while it plays; live, the end of time.
@@ -148,15 +154,19 @@ export function useWatchlistSweeps({
   onSelect: (code: StockCode) => void
 }) {
   const date = day ?? today
-  // Another day's rows are none of this one's: a new day starts a new store.
-  const [kept, hold] = useState(() => ({
-    date,
-    store: Effect.runSync(makeWatchlistSweepsStore(standouts)),
-  }))
+  // Another day's rows are none of this one's, nor are live rows a recorded
+  // day's, even today's: either change starts a new store. A recorded day
+  // has no standout levels; the page's standout store may still hold
+  // today's live ones.
+  const make = () =>
+    Effect.runSync(
+      makeWatchlistSweepsStore(day === undefined ? standouts : NO_LEVELS)
+    )
+  const [kept, hold] = useState(() => ({ day, date, store: make() }))
   let { store } = kept
-  if (kept.date !== date) {
-    store = Effect.runSync(makeWatchlistSweepsStore(standouts))
-    hold({ date, store })
+  if (kept.day !== day || kept.date !== date) {
+    store = make()
+    hold({ day, date, store })
   }
   useEffect(() => store.watch(codes), [store, codes])
   useEffect(() => {

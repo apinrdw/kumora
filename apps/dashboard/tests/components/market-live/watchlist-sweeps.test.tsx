@@ -143,3 +143,53 @@ test("Big only with no Big trade says so", () => {
   expect(page.empty()).toBe("No Big trades of the watchlist's codes yet today.")
   page.unmount()
 })
+
+test("today played as a recorded day after live starts its own rows, with no live level", () => {
+  const today = WibDate.make("2026-11-09")
+  const standouts = Effect.runSync(makeStandoutStore)
+  // The live page heard UNTR's trade 1 as a level 5 standout.
+  standouts.apply({
+    _tag: "Delta",
+    at: DateTime.makeUnsafe("2026-11-09T09:00:30+07:00"),
+    tape: [],
+    candles: [],
+    standoutSweeps: [
+      { code: UNTR, level: 5, sweep: { ...sweep(1, 10, 10), side: "buy" } },
+    ],
+  })
+  const host = document.createElement("div")
+  document.body.append(host)
+  const root = createRoot(host)
+  let store: WatchlistSweepsStore | undefined
+  function Page({ day }: { day: WibDate | undefined }) {
+    const watchlist = useWatchlistSweeps({
+      day,
+      cursor: undefined,
+      today,
+      codes: CODES,
+      standouts,
+      onSelect: () => {},
+    })
+    store = watchlist.store
+    return watchlist.tab
+  }
+  act(() => root.render(<Page day={undefined} />))
+  const live = store!
+  act(() => live.apply(delta([sweep(1, 10, 10)]), false))
+  expect(live.rows(false)[0]?.level).toBe(5)
+
+  act(() => root.render(<Page day={today} />))
+  const recorded = store!
+  expect(recorded).not.toBe(live)
+  act(() => {
+    for (const load of recorded.awaiting())
+      recorded.answer(load, { code: load.code, sweeps: [sweep(1, 10, 10)] })
+  })
+  expect(recorded.rows(false)).toHaveLength(1)
+  expect(recorded.rows(false)[0]?.level).toBeUndefined()
+  expect(host.querySelector("ol li button")?.hasAttribute("data-level")).toBe(
+    false
+  )
+  act(() => root.unmount())
+  host.remove()
+})
