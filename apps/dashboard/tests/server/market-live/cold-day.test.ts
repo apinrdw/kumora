@@ -67,7 +67,7 @@ const book = (code: string, minute: string): RecordedResource => ({
 
 type Day = Effect.Success<ReturnType<typeof tradingDay>>
 
-// Stockbit's Order queue page of UNTR at 23,300: one resting buy per order
+// Stockbit's Order queue page of UNTR at 23,300: one open buy per order
 // number given, first in line first. After the close (`brokers`) the market
 // is closed and each order names its broker.
 const queuePage = (

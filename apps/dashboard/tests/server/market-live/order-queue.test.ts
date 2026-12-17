@@ -104,7 +104,7 @@ const stockbitPage = (
   })
 
 // One more page of the level: Stockbit's orders after the first page's last,
-// each a resting buy of `open` lots, queued in the order given.
+// each an open buy of 10 lots, queued in the order given.
 const laterPage = (
   orders: ReadonlyArray<{ readonly number: string; readonly queue: number }>,
   hasNextPage = false
@@ -801,14 +801,14 @@ describe("recorded Order queues", () => {
 })
 
 // `count` Stockbit pages after a first page ending at order `20261217000245`,
-// each of one resting buy that the next page continues from.
+// each of one open buy that the next page continues from.
 const laterPages = (count: number) =>
   Array.from({ length: count }, (_, k) => ({
     cursor: k === 0 ? "20261217000245" : `2026121700100${k - 1}`,
     body: laterPage([{ number: `2026121700100${k}`, queue: 3 + k }], true),
   }))
 
-// A first page of `count` resting buys.
+// A first page of `count` open buys.
 const pageOf = (count: number) =>
   laterPage(
     Array.from({ length: count }, (_, k) => ({
