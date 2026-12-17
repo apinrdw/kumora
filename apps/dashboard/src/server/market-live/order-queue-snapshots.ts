@@ -67,6 +67,9 @@ export const snapshotAt = (
 // ever replaced or skipped over.
 // Decision: a day records only the Order queues viewers fetch
 // (apps/dashboard/docs/adr/0178-a-day-records-only-the-order-queues-viewers-fetch.md)
+//
+// Decision: day store tables are keyed WITHOUT ROWID; trades are the tape's
+// (apps/dashboard/docs/adr/0078-day-store-tables-are-keyed-without-rowid.md)
 const SCHEMA = `CREATE TABLE IF NOT EXISTS order_queue_snapshot_pages (
   code TEXT NOT NULL,
   price REAL NOT NULL,
