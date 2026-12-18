@@ -1,13 +1,15 @@
 import {
   IngestProtocolVersion,
   MarketLivePath,
+  OrderQueueRequestId,
   encodeIngestUp,
   type Feed,
+  type IngestDown,
   type IngestUp,
   StockCode,
 } from "@workspace/relay"
 import { expect, type APIRequestContext } from "@playwright/test"
-import { DateTime, Effect } from "effect"
+import { DateTime, Effect, Predicate } from "effect"
 import { mkdirSync, readFileSync } from "node:fs"
 import { WebSocket } from "ws"
 
@@ -261,6 +263,27 @@ export async function openIngest(token = TEST_INGEST_TOKEN) {
         _tag: "CodeList",
         protocolVersion: IngestProtocolVersion,
         receivedAt: DateTime.nowUnsafe(),
+        body,
+      }),
+    /** The Order queue requests the object sent down, oldest first. */
+    orderQueueRequests: () =>
+      received.flatMap((text) => {
+        const message: unknown = JSON.parse(text)
+        return Predicate.isTagged(message, "OrderQueueRequest")
+          ? [message as Extract<IngestDown, { _tag: "OrderQueueRequest" }>]
+          : []
+      }),
+    /**
+     * Answers an Order queue request with Stockbit's page body, fetched now
+     * on the market clock, so a replay of today finds its snapshot.
+     */
+    sendOrderQueuePage: (requestId: string, body: string, status = 200) =>
+      send(socket, {
+        _tag: "OrderQueuePage",
+        protocolVersion: IngestProtocolVersion,
+        requestId: OrderQueueRequestId.make(requestId),
+        receivedAt: DateTime.makeUnsafe(marketNow()),
+        status,
         body,
       }),
     /** Reports one of a feed's connections alive (a ping reply) or closed. */

@@ -275,6 +275,7 @@ export const Fact = {
   sealWake: "seal-wake",
   buildWake: "build-wake",
   moveWake: "move-wake",
+  conditionsWake: "conditions-wake",
   // How many times each alarm duty was tried since one last landed
   // (wakes.ts); none while it has none.
   sealTries: "seal-tries",

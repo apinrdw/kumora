@@ -177,6 +177,7 @@ describe("the move to R2", () => {
             complete: unread,
           },
           books: { codes: Effect.succeed([]), chunksOf: () => unread },
+          orderQueues: { levels: () => unread, snapshotsOf: () => unread },
         }
         const step: Effect.Effect<unknown, unknown, WorkerEnv> = moveStep(
           DAY,

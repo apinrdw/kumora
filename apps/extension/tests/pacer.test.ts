@@ -154,6 +154,23 @@ describe("the pacer", () => {
     })
   )
 
+  it.effect("starts an Order queue call before backfill and walk calls", () =>
+    Effect.gen(function* () {
+      const site = fakeSite()
+      const pacer = yield* harness("Stockbit", site)
+      yield* pacer.submitMany("walk", "w", 2)
+      yield* pacer.submitMany("backfill", "b", 2)
+      yield* pacer.submit("order-queue", "q0")
+      yield* TestClock.adjust("2 seconds")
+      // w0 had the site to itself; the viewer's click jumps both queues.
+      assert.deepStrictEqual(
+        site.calls.map((call) => call.path),
+        ["w0", "q0", "b0", "b1", "w1"]
+      )
+      yield* pacer.stop
+    })
+  )
+
   it.effect("keeps one Ajaib call in flight", () =>
     Effect.gen(function* () {
       const site = fakeSite({ takes: "2 seconds" })

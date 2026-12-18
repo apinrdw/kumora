@@ -5,8 +5,12 @@
 import {
   auctionAt,
   expectedStretches,
+  isTradingDay,
   marketMomentAt,
   nextOpenAfter,
+  streamingStartOf,
+  wibDateAt,
+  wibDayEnd,
   wibDayStart,
   type IndicativePrice,
   type IngestUp,
@@ -160,14 +164,40 @@ export const makeMarketConditions = Effect.fnUntraced(function* (
   const restore = (record: DownRecord) =>
     Effect.flatMap(DateTime.now, (now) => health.restore(record, now))
 
+  // Decision: the conditions check runs only while time alone can turn the conditions
+  // (apps/dashboard/docs/adr/0179-the-conditions-check-runs-only-while-time-can-turn-the-conditions.md)
+  //
+  // The next instant time alone can turn the conditions, none while they may
+  // turn any second: in Streaming hours, or with a feed's lag in its window.
+  // Outside them every phase is fixed until midnight WIB, or until 08:40 on
+  // a trading day, and silence counts only in stretches that expect trades.
+  const quietUntil = Effect.gen(function* () {
+    const now = yield* DateTime.now
+    if (!(yield* health.lagsSettled(now))) return undefined
+    const moment = yield* marketMomentAt(now).pipe(
+      Effect.catchTag("ScheduleYearMissing", () => Effect.succeed(undefined))
+    )
+    if (moment?.streaming === true) return undefined
+    const today = yield* wibDateAt(now)
+    const midnight = yield* wibDayEnd(today)
+    const trading = yield* isTradingDay(today).pipe(
+      Effect.catchTag("ScheduleYearMissing", () => Effect.succeed(false))
+    )
+    if (!trading) return midnight
+    const start = yield* streamingStartOf(today)
+    return DateTime.isLessThan(now, start) ? start : midnight
+  })
+
   return {
     record: health.record,
     restore,
     ingest,
     recordLags: health.recordLags,
+    downSince: health.downSince,
     relayOnline,
     relayOffline,
     conditions,
+    quietUntil,
     indicativeOf,
     indicativeChanges,
     indicativePending,

@@ -7,20 +7,26 @@ import { Fact, type DayStore } from "./day-store.ts"
 // (apps/dashboard/docs/adr/0122-alarm-duty-deadlines-are-stored-facts.md)
 //
 // A due move runs after a due build, which it waits for.
-export const WAKES = ["seal", "build", "move"] as const
+export const WAKES = ["seal", "build", "move", "conditions"] as const
 export type Wake = (typeof WAKES)[number]
 
 const FACT: Record<Wake, string> = {
   seal: Fact.sealWake,
   build: Fact.buildWake,
   move: Fact.moveWake,
+  conditions: Fact.conditionsWake,
 }
 
-const TRIES_FACT: Record<Wake, string> = {
+// The duties whose failures back off (`trying`); the conditions check only
+// stops and starts.
+export type Tried = "seal" | "build" | "move"
+
+const TRIES_FACT: Record<Tried, string> = {
   seal: Fact.sealTries,
   build: Fact.buildTries,
   move: Fact.moveTries,
 }
+const TRIED = Object.keys(TRIES_FACT) as ReadonlyArray<Tried>
 
 const MAX_RETRY_MINUTES = 6 * 60
 
@@ -40,8 +46,8 @@ export const makeWakes = Effect.fnUntraced(function* (
       deadlines.set(wake, DateTime.makeUnsafe(Number(stored)))
   }
   // Each duty's tries since one last landed, none while it has none.
-  const tries = new Map<Wake, number>()
-  for (const wake of WAKES) {
+  const tries = new Map<Tried, number>()
+  for (const wake of TRIED) {
     const stored = yield* store.fact(TRIES_FACT[wake])
     if (stored !== undefined) tries.set(wake, Number(stored))
   }
@@ -75,7 +81,7 @@ export const makeWakes = Effect.fnUntraced(function* (
       wake: Wake,
       at: DateTime.Utc | undefined
     ) {
-      if (tries.has(wake)) {
+      if (wake !== "conditions" && tries.has(wake)) {
         yield* store.setFact(TRIES_FACT[wake], undefined)
         tries.delete(wake)
       }
@@ -88,8 +94,8 @@ export const makeWakes = Effect.fnUntraced(function* (
     // deadline once its duties ran, and so does Cloudflare's run of an alarm
     // that failed.
     // Decision: a duty's next try is stored before it runs, doubling to 6 hours
-    // (apps/dashboard/docs/adr/0178-an-alarm-duty-s-next-try-is-stored-before-it-runs.md)
-    trying: Effect.fnUntraced(function* (wake: Wake, now: DateTime.Utc) {
+    // (apps/dashboard/docs/adr/0181-an-alarm-duty-s-next-try-is-stored-before-it-runs.md)
+    trying: Effect.fnUntraced(function* (wake: Tried, now: DateTime.Utc) {
       const count = (tries.get(wake) ?? 0) + 1
       const at = DateTime.add(now, { minutes: retryMinutes(count) })
       // Held before it is stored: a try whose write fails still waits.

@@ -429,6 +429,7 @@ export const bubbleMap = definePrimitive({
         return () => {
           cancelAnimationFrame(frame)
           observer.disconnect()
+          Effect.runSync(painter.dispose)
           drawNow = undefined
         }
       },

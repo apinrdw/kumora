@@ -1,33 +1,20 @@
 import type { MarketPhase, WibDate } from "@workspace/relay"
+import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
-import { useEffect, useState } from "react"
+import { Fragment, type ReactNode } from "react"
 
 import { Delta } from "@/components/k/delta"
 import { PhaseLabel } from "@/components/market-live/market-conditions"
 import { useRecordedDays } from "@/components/market-live/day-strip"
 import { sizeFigure, type MarketFlow } from "@/lib/bubbles"
 import { compact, price, tapeTime } from "@/lib/format"
-import { ihsgChange, marketStrip, type MarketStrip } from "@/lib/market-strip"
-
-// The strip's figures refresh as often as the map's.
-const REFRESH_MS = 1000
-
-// The market's figures each second, and the market's clock: `clockOffset`
-// ms ahead of the browser's.
-function useStripNow(flow: MarketFlow, clockOffset: number) {
-  const [held, setHeld] = useState<{ figures: MarketStrip; now: number }>()
-  useEffect(() => {
-    const read = () =>
-      setHeld({
-        figures: Effect.runSync(marketStrip(flow)),
-        now: Date.now() + clockOffset,
-      })
-    read()
-    const timer = setInterval(read, REFRESH_MS)
-    return () => clearInterval(timer)
-  }, [flow, clockOffset])
-  return held
-}
+import { useStripNow } from "@/components/market-bubbles/use-strip-now"
+import {
+  BREADTH_GROUPS,
+  BreadthGroup,
+  ihsgChange,
+  type MarketStrip,
+} from "@/lib/market-strip"
 
 function Figure({
   label,
@@ -44,8 +31,18 @@ function Figure({
   )
 }
 
-// The day's value and frequency, and the up / down / unchanged counts.
-function FlowFigures({ figures }: { figures: MarketStrip }) {
+/**
+ * The day's value and frequency, and the up / down / unchanged counts. Given
+ * `breadthCount`, each count shows what it returns for the count's group and
+ * its label and figure, as the plain count shows them.
+ */
+export function FlowFigures({
+  figures,
+  breadthCount,
+}: {
+  figures: MarketStrip
+  breadthCount?: (group: BreadthGroup, count: ReactNode) => ReactNode
+}) {
   return (
     <>
       <Figure label="Value">
@@ -56,40 +53,27 @@ function FlowFigures({ figures }: { figures: MarketStrip }) {
       <Figure label="Freq">
         <b className="num">{Effect.runSync(compact(figures.frequency))}</b>
       </Figure>
-      <Figure label="Up">
-        <b className="num text-up">{figures.up}</b>
-      </Figure>
-      <Figure label="Down">
-        <b className="num text-down">{figures.down}</b>
-      </Figure>
-      <Figure label="Unchanged">
-        <b className="num">{figures.unchanged}</b>
-      </Figure>
+      {BreadthGroup.literals.map((group) => {
+        const { name: label, tone } = BREADTH_GROUPS[group]
+        const count = (
+          <>
+            <span className="text-muted-foreground">{label} </span>
+            <b className={cn("num", tone)}>{figures.breadth[group].length}</b>
+          </>
+        )
+        return (
+          <Fragment key={group}>
+            {breadthCount === undefined ? (
+              <span aria-label={label} className="whitespace-nowrap">
+                {count}
+              </span>
+            ) : (
+              breadthCount(group, count)
+            )}
+          </Fragment>
+        )
+      })}
     </>
-  )
-}
-
-/**
- * The market's figures as the header strip shows them, each second, for a
- * page whose strip has the rest: Market Ocean's.
- */
-export function MarketFlowFigures({
-  flow,
-  clockOffset,
-}: {
-  flow: MarketFlow
-  clockOffset: number
-}) {
-  const held = useStripNow(flow, clockOffset)
-  if (held === undefined) return null
-  return (
-    <div
-      role="group"
-      aria-label="Market figures"
-      className="flex flex-wrap items-baseline gap-x-3.5 gap-y-1 text-xs min-[160rem]:text-base"
-    >
-      <FlowFigures figures={held.figures} />
-    </div>
   )
 }
 

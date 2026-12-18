@@ -14,6 +14,7 @@ import { lastCloseAt } from "@/lib/recorded-day"
 import type { CandleStore } from "./candle-store"
 import type { ChartPair } from "./chart-pair"
 import { useDayState, type DayStateStore } from "./day-state-store"
+import { candlesClass, chartColumnClass } from "./chart-stack"
 import { FootprintChart } from "./footprint-chart"
 import type { BookEventStore } from "./book-event-store"
 import type { HeatmapStore } from "./heatmap-store"
@@ -223,11 +224,12 @@ export function LiveChart({
   const last = useLastClose(store, cursor)
   // Both feeds down: the candles stay, dimmed.
   const stale = useMergedStale()
+  const stacked = sweeps !== undefined
   return (
     <section
       aria-label="Chart"
       data-stale={stale || undefined}
-      className="flex min-w-0 flex-col gap-4 lg:flex-[1_1_auto]"
+      className={`flex min-w-0 flex-col gap-4 lg:flex-[1_1_auto] ${chartColumnClass(stacked)}`}
     >
       <div className="flex flex-col gap-2">
         <header className="flex flex-wrap items-baseline gap-3">
@@ -243,7 +245,7 @@ export function LiveChart({
         </header>
         {transport}
       </div>
-      {sweeps !== undefined && (
+      {stacked && (
         <FootprintChart
           store={store}
           bookEvents={bookEvents}
@@ -254,12 +256,14 @@ export function LiveChart({
       )}
       <section
         aria-label="Candles"
-        className="flex min-w-0 flex-col gap-2 lg:flex-[1_1_auto]"
+        className={`flex min-w-0 flex-col gap-2 lg:flex-[1_1_auto] ${candlesClass(stacked)}`}
       >
-        <CandlesTitle sweeps={sweeps} cursor={cursor} />
         {/* The canvas has no text: this says what it draws. */}
         <p className="sr-only">One-minute candles: {count}</p>
-        {heatmap !== undefined && <HeatmapNotRecorded heatmap={heatmap} />}
+        <div className="flex flex-col gap-2 empty:hidden">
+          <CandlesTitle sweeps={sweeps} cursor={cursor} />
+          {heatmap !== undefined && <HeatmapNotRecorded heatmap={heatmap} />}
+        </div>
         <div
           className={`flex min-h-0 flex-1 flex-col ${stale ? "opacity-50" : ""}`}
         >
@@ -277,10 +281,12 @@ export function LiveChart({
             </Suspense>
           </ClientOnly>
         </div>
-        <MarksLegend shown={bookEvents !== undefined} />
-        {/* Decision: the logo is hidden only where ChartCredit is shown
-            (apps/dashboard/docs/adr/0175-a-chart-hides-the-library-logo-only-under-chartcredit.md) */}
-        <ChartCredit />
+        <div className="flex flex-col gap-2">
+          <MarksLegend shown={bookEvents !== undefined} />
+          {/* Decision: the logo is hidden only where ChartCredit is shown
+              (apps/dashboard/docs/adr/0175-a-chart-hides-the-library-logo-only-under-chartcredit.md) */}
+          <ChartCredit />
+        </div>
       </section>
     </section>
   )

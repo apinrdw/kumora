@@ -548,7 +548,7 @@ export const makeSweepBrokers = Effect.fnUntraced(function* (options: {
   // once it is asked for. The rows are read here, still gzipped, so a
   // recompute while the list is read changes none of it.
   // Decision: a sweep brokers answer streams its rows' text, never decoded
-  // (apps/dashboard/docs/adr/0179-a-sweep-brokers-answer-streams-its-rows-text.md)
+  // (apps/dashboard/docs/adr/0182-a-sweep-brokers-answer-streams-its-rows-text.md)
   const listOf = (code: StockCode) =>
     Effect.sync(() => {
       const rows = sql.exec(

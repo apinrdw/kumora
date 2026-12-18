@@ -28,7 +28,7 @@ import { codeListAnswer, type CodeListStore } from "./code-list.ts"
 import { Fact, type makeDayStore } from "./day-store.ts"
 import { heatEndOf } from "../../lib/heatmap.ts"
 import { heatmapAnswer, type HeatRow } from "./heat-rows.ts"
-import { SEALED_CACHE } from "./routes.ts"
+import { SEALED_CACHE, recordedCache } from "./routes.ts"
 import type { SweepBrokersStore } from "./sweep-brokers.ts"
 
 // The newest trades a viewer's snapshot carries, and a tape GET at a cursor.
@@ -64,7 +64,7 @@ const NO_SWEEPS = `"sweeps":[]`
 // `answer`, encoded with no sweeps, as a stream with the pieces of `list` in
 // their place, each made once the reader asks for it.
 // Decision: a sweep brokers answer streams its rows' text, never decoded
-// (apps/dashboard/docs/adr/0179-a-sweep-brokers-answer-streams-its-rows-text.md)
+// (apps/dashboard/docs/adr/0182-a-sweep-brokers-answer-streams-its-rows-text.md)
 const withSweeps = (
   answer: string,
   list: () => Generator<string, void, undefined>
@@ -139,11 +139,15 @@ interface RecordedDayOf {
 }
 
 export const recordedAnswer = Effect.fnUntraced(function* (
-  resource: Exclude<RecordedResource, { readonly _tag: "Bubbles" }>,
+  // Bubbles and the Order queue are answered live (trading-day.ts).
+  resource: Exclude<
+    RecordedResource,
+    { readonly _tag: "Bubbles" | "OrderQueue" }
+  >,
   day: RecordedDayOf
 ) {
   const { store } = day
-  const cacheControl = day.sealed ? SEALED_CACHE : "no-store"
+  const cacheControl = yield* recordedCache(day.sealed)
   switch (resource._tag) {
     case "Codes":
       return yield* codeListAnswer(day.codeList, day.date)

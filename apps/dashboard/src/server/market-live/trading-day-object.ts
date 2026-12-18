@@ -5,6 +5,7 @@
 import {
   WibDate,
   encodeRecordedDay,
+  recordedDayPath,
   recordedDayRequest,
   type RecordedDay,
   type StockCode,
@@ -282,24 +283,26 @@ const coldFetch = Effect.fnUntraced(function* (
   })
 })
 
-// Another day's answer at `path`, from its object.
-const askDay = (path: (typeof ObjectPath)["dayValues" | "dayVolumes"]) =>
+// Another day's answer at the path `pathOf` names for it, from its object.
+const askDay = (pathOf: (date: WibDate) => Effect.Effect<string>) =>
   Effect.fnUntraced(function* (date: WibDate) {
     const env = yield* WorkerEnv
     const other = env.TRADING_DAY.getByName(date)
+    const path = yield* pathOf(date)
     return yield* Effect.tryPromise(() =>
       other.fetch(new URL(path, "https://trading-day.invalid"))
     )
   })
 
-// The recorded days the index lists, and each one's lots by minute
-// (volume-baselines.ts). Only a listed day is asked, so no object is made
-// for a day never recorded.
+// The recorded days the index lists, and each one's lots by minute and
+// relay gaps (volume-baselines.ts). Only a listed day is asked, so no object
+// is made for a day never recorded.
 // Decision: today's volume baselines fold at most 40 recorded days, once a day
 // (packages/relay/docs/adr/0031-today-s-object-keeps-every-code-s-volume-baseline.md)
 const earlierDays = {
   recorded: Effect.map(stripDays, (days) => days.map(({ day }) => day)),
-  dayVolumes: askDay(ObjectPath.dayVolumes),
+  dayVolumes: askDay(() => Effect.succeed(ObjectPath.dayVolumes)),
+  dayGaps: askDay((date) => recordedDayPath(date, { _tag: "Gaps" })),
 }
 
 // Decision: only the bridge and workflow.ts import cloudflare:workers
@@ -366,7 +369,7 @@ export class TradingDayObject {
             askMove: pokeDay(ObjectPath.move),
             anyHour: movesAnyHour,
           },
-          previousDayValues: askDay(ObjectPath.dayValues),
+          previousDayValues: askDay(() => Effect.succeed(ObjectPath.dayValues)),
           earlierDays,
         })
       )

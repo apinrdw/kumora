@@ -30,6 +30,10 @@ _Avoid_: Favourites, portfolio
 A watchlist code the user keeps at the front of Market Ocean's watchlist: pinned codes come first, then the rest, each group in code order. A code stops being pinned when it leaves the watchlist. Each browser keeps its own.
 _Avoid_: Favourite, starred code
 
+**Watchlist filter**:
+Text typed above Market Ocean's watchlist that narrows its watched books to the codes whose stock code or company name contains it, ignoring case, pinned codes too, and says how many of the watchlist it shows. It narrows only what is shown: the watchlist, its pins and Watchlist sweeps keep every code. Adding a code clears it, and a reload forgets it.
+_Avoid_: Watchlist search (search adds codes), code picker (picks a code to add or select)
+
 **Big trade**:
 A running trade worth at least Rp1 B (one billion rupiah). A sweep worth that much is marked big too, with ◆ and a tint, in the sweep log, the All codes tab and Watchlist sweeps, and each header counts the big rows it shows.
 _Avoid_: Whale trade
@@ -174,7 +178,7 @@ A candle's lots split by price and aggressor side: at each price it traded, the 
 _Avoid_: Cluster chart, volume profile (that is the whole day by price)
 
 **Charts**:
-Market Ocean's footprint chart over its candle chart, for the selected stock code.
+Market Ocean's footprint chart over its candle chart, for the selected stock code, the two plots the same height.
 _Avoid_: Waves, Market Live Waves (the retired page)
 
 **Footprint chart**:
@@ -200,6 +204,14 @@ _Avoid_: Quote, summary
 **Order book**:
 The resting buy orders (bid) and sell orders (offer) for one stock code, as price levels with their lots and number of orders. Live viewers see every code's. A day records a code's order book only from the first time a viewer selects or watches it that day to the close, and only for a code the day's code list names (before the list arrives, up to a fixed cap of codes); a day recorded before that change recorded every code's.
 _Avoid_: Depth, market depth
+
+**Order queue**:
+The single orders behind one price level of a stock code's order book, in the order the exchange will fill them, first in line on top. Each order has its entry time, side, status (open, partially matched, matched, withdrawn or amended), its lots and the lots still open, its queue lot, its board and its order number, and after the close its broker. It is a snapshot as of when it was fetched, never a live view, and comes from Stockbit only. Opened by clicking a price or a lot in the order book ladder. Until its seal a day records the Order queues viewers fetch, up to 20 snapshots a price level (its first fetches and its latest) of up to 10 pages each. So a recorded day shows a level's latest recorded snapshot at or before the replay time, with its age, or "Not recorded" when it has none.
+_Avoid_: Antrian, queue tracker, level ledger (that never tells one order from another)
+
+**Queue lot**:
+The open lots queued ahead of one order in its own queue, its side on its board, counting the open and partly matched orders before it at the price: what has to trade or be withdrawn before that order can fill. An Order queue holds a queue for each side and board, and the first order in each queue has none.
+_Avoid_: Position, lots ahead
 
 **Watched book**:
 A watchlist code's best five order book price levels a side, each with its lots and frequency, and the code's Day state, VWAP, Net flow and Relative volume: what Market Ocean's watchlist shows of each code. Live only; a recorded day has none.
@@ -306,7 +318,7 @@ A stock code's regular-board volume over the trading day so far, over its Volume
 _Avoid_: Volume ratio, unusual volume
 
 **Volume baseline**:
-A stock code's average regular-board volume up to each minute of the day across the last 20 recorded days before it that it traded on, among the newest 40 recorded days before it, skipping days it didn't trade or the terminal didn't keep; with fewer than 5 such days it has none. The denominator of its Relative volume. Today's trading-day object reads every code's once a day and keeps it.
+A stock code's average regular-board volume up to each minute of the day across the last 20 recorded days before it that it traded on, among the newest 40 recorded days before it, skipping days it didn't trade, days the terminal didn't keep, and partial days; with fewer than 5 such days it has none. The denominator of its Relative volume. Today's trading-day object reads every code's once a day and keeps it.
 _Avoid_: Average volume, ADV
 
 **Market Ocean**:
@@ -320,6 +332,10 @@ _Avoid_: Heatmap, bubble chart, Market Ocean Bubbles (the retired page)
 **Window**:
 The span of trading a bubble's figures cover: the last 30 seconds, the current minute plus the minutes before it (1m, 5m, 15m, 30m, 1h), or the day so far (D). Out of session it ends at the day's last trade.
 _Avoid_: Timeframe, period
+
+**Breadth**:
+Today's stock codes split into Up, Down and Unchanged by their last price against their previous close; a code with no trade today or no previous close is in none of them. Market Ocean's header counts each, and its Breadth pane, a tab of its Market group, lists each one's codes. Today only.
+_Avoid_: Movers, advancers / decliners
 
 **Buy/Sell delta %**:
 Buy-aggressor value minus sell-aggressor value, over their sum, for one stock code or sector in a window. It is in rupiah, unlike Delta, which is in lots.
@@ -409,6 +425,10 @@ _Avoid_: Market status, session (for the whole day)
 A past trading day the terminal kept, fixed after the day closes, that a viewer can replay.
 _Avoid_: History, archive day
 
+**Partial day**:
+A recorded day with a relay gap of a minute or more inside session 1 or 2. Its volumes miss what traded during the gap, so a Volume baseline leaves it out.
+_Avoid_: gappy day, incomplete day
+
 **Hot day**:
 A recorded day whose broker codes can still change: not yet complete, and among the newest ten trading days.
 
@@ -429,7 +449,7 @@ What a trading day tells every viewer besides the figures: the market phase, eac
 _Avoid_: Market status, status bar
 
 **Replay cursor**:
-The moment of a recorded day the page shows: the chart, watchlist, order book and sweeps all read as of it.
+The moment of a recorded day the page shows: the chart, watchlist, order book and sweeps all read as of it. The time it stands at is the **replay time**.
 _Avoid_: Playhead, timestamp
 
 ### Shareholding
@@ -727,7 +747,7 @@ A ≥1% holder listed in the month before and not in this one: it sold out or fe
 _Avoid_: Exited, sold
 
 **Above-5% holder**:
-One investor IDX lists on a trading day's above-5% report as holding at least 5% of a stock's listed shares in scripless form, with the securities accounts its holding sits in. The report can leave an account out, so a holder's shares can be more than its listed securities accounts'. Until 19 Nov 2026 the report could list one investor once per name variant, each with the same accounts; the stock page shows those as one holder. From one trading day to the next a holder is the same when its name matches as a ≥1% holder's does, or when one name leaves and another arrives in the same stock with the same shares or a securities account in common. A holder that returns to the list under a matching name is the same holder. The stock page and Investor Tides never match it to a ≥1% holder; Investor Harbor does, by name.
+One investor IDX lists on a trading day's above-5% report as holding at least 5% of a stock's listed shares in scripless form, with the securities accounts its holding sits in. The report can leave an account out, so a holder's shares can be more than its listed securities accounts'. On a day such an account reappears, the report can print the trading day before as if the holder weren't listed, while that account's own figure for that day is filled. Until 19 Nov 2026 the report could list one investor once per name variant, each with the same accounts; the stock page shows those as one holder. From one trading day to the next a holder is the same when its name matches as a ≥1% holder's does, or when one name leaves and another arrives in the same stock with the same shares or a securities account in common. A holder that returns to the list under a matching name is the same holder. The stock page and Investor Tides never match it to a ≥1% holder; Investor Harbor does, by name.
 _Avoid_: ≥5% holder (Holder size's band, grouped by investor type), daily ≥5% holder, major holder
 
 **Securities account**:
