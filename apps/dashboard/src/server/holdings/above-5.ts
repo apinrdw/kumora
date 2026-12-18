@@ -574,7 +574,7 @@ const previousSide = Effect.fnUntraced(function* (
 // One account's row, its Perubahan checked against its resolved shares, or,
 // with its investor unlisted the previous day, against its own count then.
 // Decision: an account listed the day before its unlisted investor is kept
-// (apps/dashboard/docs/adr/0179-an-account-listed-the-day-before-its-unlisted-investor-is-kept.md)
+// (apps/dashboard/docs/adr/0180-an-account-listed-the-day-before-its-unlisted-investor-is-kept.md)
 const accountRecord = Effect.fnUntraced(function* (
   block: Block,
   index: number,
