@@ -273,6 +273,55 @@ test("a pinned code's watched book moves to the front, pinned codes A to Z befor
   await expect.poll(order).toEqual(["ASII", "BBCA", "BREN", "TLKM"])
 })
 
+// The Watchlist filter (spec apinrdw/kumora#1019): text above the watched
+// books narrows them by stock code or company name, and Enter on a single
+// match selects its code.
+test("the Watchlist filter narrows the watched books by company name, counts them, keeps its text across 1280 px, and Enter selects the one match", async ({
+  page,
+}) => {
+  await page.addInitScript(
+    ([key, seeded]) => window.localStorage.setItem(key, JSON.stringify(seeded)),
+    [WATCHLIST_KEY, ["BBCA", "BBRI", "BREN", "GOTO", "AMAG"]] as const
+  )
+  await open(page)
+  const watchlist = page.getByRole("region", { name: "Watchlist" })
+  const books = watchlist.locator("article[data-code]")
+  const order = () =>
+    books.evaluateAll((all) => all.map((book) => book.dataset["code"]))
+  await expect.poll(order).toEqual(["AMAG", "BBCA", "BBRI", "BREN", "GOTO"])
+
+  const field = watchlist.getByRole("searchbox", { name: "Filter watchlist" })
+  await field.fill("bank")
+  await expect.poll(order).toEqual(["BBCA", "BBRI"])
+  await expect(watchlist.getByText("2 of 5")).toBeVisible()
+
+  // Below 1280 px the Watchlist moves into its tab and keeps its text.
+  const width = page.viewportSize()!.width
+  await page.setViewportSize({ width: 1000, height: 800 })
+  await page.getByRole("tab", { name: "Watchlist", exact: true }).click()
+  await expect(field).toHaveValue("bank")
+  await expect.poll(order).toEqual(["BBCA", "BBRI"])
+  await page.setViewportSize({ width, height: 800 })
+  await expect(field).toHaveValue("bank")
+
+  await field.fill("rakyat")
+  await expect.poll(order).toEqual(["BBRI"])
+  await expect(watchlist.getByText("1 of 5")).toBeVisible()
+  await field.press("Enter")
+  await expect(page).toHaveURL(new RegExp(`[?&]code=BBRI(&|$)`))
+  await expect(
+    page.getByRole("region", { name: "Chart" }).getByRole("heading", {
+      name: "BBRI",
+      exact: true,
+    })
+  ).toBeVisible()
+
+  // Esc brings every watched book back.
+  await field.press("Escape")
+  await expect(field).toHaveValue("")
+  await expect.poll(order).toEqual(["AMAG", "BBCA", "BBRI", "BREN", "GOTO"])
+})
+
 test("a watched book's last price fills from Ajaib's PRICE while Stockbit is lost, and the relay is asked for its code", async ({
   page,
 }) => {
