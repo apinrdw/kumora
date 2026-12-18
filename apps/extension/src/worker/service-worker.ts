@@ -53,6 +53,7 @@ import { makeCodeList } from "./code-list.ts"
 import { makeErrorLog } from "./error-log.ts"
 import { windowAt } from "./gate.ts"
 import { makeOnDemandCodes } from "./on-demand-codes.ts"
+import { makeOrderQueue } from "./order-queue.ts"
 import { makePacer } from "./pacer.ts"
 import {
   DashboardOrigin,
@@ -402,6 +403,11 @@ const main = Effect.gen(function* () {
     publish,
   })
   yield* Effect.forkScoped(backfill.run)
+  // A viewer's Order queue, served before backfill: someone is waiting on it.
+  const orderQueue = yield* makeOrderQueue({
+    stockbit: stockbitPacer.tab("order-queue"),
+    publish,
+  })
   // Stockbit renewal: after the close, before the sign-in would expire in the
   // next window, the relay renews it and reloads the Stockbit tab.
   const stockbitRenewal = yield* makeStockbitRenewal({
@@ -547,7 +553,10 @@ const main = Effect.gen(function* () {
     envelopes,
     day,
     catchUp: codeList.catchUp,
-    receive: onDemandCodes.receive,
+    receive: (name, message) =>
+      message?._tag === "OrderQueueRequest"
+        ? orderQueue.request(message)
+        : onDemandCodes.receive(name, message),
     holds,
   })
 

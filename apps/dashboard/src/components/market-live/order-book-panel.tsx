@@ -1,9 +1,14 @@
 import type { BookEvent, BookLevel, OrderBook } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect, DateTime } from "effect"
-import { useSyncExternalStore } from "react"
+import { useSyncExternalStore, type ReactNode } from "react"
 
 import { KMeter } from "@/components/k/meter"
+import { kFocus } from "@/components/k/styles"
+import type {
+  OrderQueueLevel,
+  ShownLevel,
+} from "@/components/order-queue/order-queue-panel"
 import { FEED_LABEL } from "@/lib/feed-label"
 import { compact, plain, tapeTime } from "@/lib/format"
 
@@ -134,13 +139,66 @@ function Totals({ book }: { book: OrderBook }) {
   )
 }
 
+// Where a level's Order queue opens from: its price and lot cells become
+// buttons, the open level's pressed.
+interface LevelOpening {
+  // `from`: the cell clicked, where focus returns when the queue closes.
+  readonly onLevel: (level: OrderQueueLevel, from: HTMLElement) => void
+  readonly picked: ShownLevel | undefined
+}
+
+// A level's price or lot figure: a button opening its Order queue when the
+// ladder opens one, else the bare figure.
+function LevelFigure({
+  opening,
+  side,
+  level,
+  lots,
+  children,
+}: {
+  opening: LevelOpening | undefined
+  side: OrderQueueLevel["side"]
+  level: BookLevel
+  lots?: boolean
+  children: ReactNode
+}) {
+  if (opening === undefined) return children
+  const price = Effect.runSync(plain(level.price))
+  const pressed =
+    opening.picked?.price === level.price &&
+    (opening.picked.side ?? side) === side
+  return (
+    <button
+      type="button"
+      aria-label={
+        lots === true
+          ? `Order queue, lots at ${side} ${price}`
+          : `Order queue at ${side} ${price}`
+      }
+      aria-pressed={pressed}
+      onClick={(event) =>
+        opening.onLevel({ side, price: level.price }, event.currentTarget)
+      }
+      className={cn(
+        "cursor-pointer rounded-xs px-0.5 hover:underline aria-pressed:bg-primary/15 aria-pressed:ring-1 aria-pressed:ring-primary",
+        kFocus
+      )}
+    >
+      {children}
+    </button>
+  )
+}
+
 // With `marks`, each level shows its recent book events, under a legend.
+// With `opening`, each level's price and lot open its Order queue.
 function Ladder({
   book,
   marks,
+  opening,
 }: {
   book: OrderBook
   marks: ReadonlyArray<BookEvent> | undefined
+  opening: LevelOpening | undefined
 }) {
   const rows = Array.from(
     { length: LADDER_LEVELS },
@@ -210,7 +268,11 @@ function Ladder({
                       price={bid.price}
                     />
                   )}
-                  {bid && Effect.runSync(plain(bid.lots))}
+                  {bid && (
+                    <LevelFigure opening={opening} side="bid" level={bid} lots>
+                      {Effect.runSync(plain(bid.lots))}
+                    </LevelFigure>
+                  )}
                 </td>
                 <td
                   className={cn(
@@ -219,7 +281,11 @@ function Ladder({
                     index === 0 && "underline decoration-dotted"
                   )}
                 >
-                  {bid && Effect.runSync(plain(bid.price))}
+                  {bid && (
+                    <LevelFigure opening={opening} side="bid" level={bid}>
+                      {Effect.runSync(plain(bid.price))}
+                    </LevelFigure>
+                  )}
                 </td>
                 <td
                   className={cn(
@@ -228,14 +294,27 @@ function Ladder({
                     index === 0 && "underline decoration-dotted"
                   )}
                 >
-                  {offer && Effect.runSync(plain(offer.price))}
+                  {offer && (
+                    <LevelFigure opening={opening} side="offer" level={offer}>
+                      {Effect.runSync(plain(offer.price))}
+                    </LevelFigure>
+                  )}
                 </td>
                 <td
                   style={
                     offer && Effect.runSync(lotBar(offer, largest, "offer"))
                   }
                 >
-                  {offer && Effect.runSync(plain(offer.lots))}
+                  {offer && (
+                    <LevelFigure
+                      opening={opening}
+                      side="offer"
+                      level={offer}
+                      lots
+                    >
+                      {Effect.runSync(plain(offer.lots))}
+                    </LevelFigure>
+                  )}
                   {offer && (
                     <LadderMarks
                       events={marks ?? []}
@@ -269,7 +348,8 @@ function Ladder({
 // underneath. On a recorded day,
 // `recorded`: the stored frame in force, headed by its time, and
 // `notRecorded` inside a relay gap. With `marks`, the ladder marks the
-// levels' recent book events, under a legend.
+// levels' recent book events, under a legend. With `onLevel`, a level's
+// price and lot open its Order queue, the `picked` level's shown pressed.
 export function OrderBookPanel({
   store,
   dayStates,
@@ -277,6 +357,8 @@ export function OrderBookPanel({
   recorded = false,
   notRecorded = false,
   marks,
+  onLevel,
+  picked,
 }: {
   store: OrderBookStore
   dayStates: DayStateStore
@@ -284,6 +366,8 @@ export function OrderBookPanel({
   recorded?: boolean
   notRecorded?: boolean
   marks?: ReadonlyArray<BookEvent> | undefined
+  onLevel?: (level: OrderQueueLevel, from: HTMLElement) => void
+  picked?: ShownLevel | undefined
 }) {
   const book = useSyncExternalStore(
     store.subscribe,
@@ -334,7 +418,13 @@ export function OrderBookPanel({
         className={dim}
       />
       <BookMeters store={bookFigures} code={store.code} className={dim} />
-      <BookBody book={book} notRecorded={notRecorded} dim={dim} marks={marks} />
+      <BookBody
+        book={book}
+        notRecorded={notRecorded}
+        dim={dim}
+        marks={marks}
+        opening={onLevel === undefined ? undefined : { onLevel, picked }}
+      />
     </section>
   )
 }
@@ -345,11 +435,13 @@ function BookBody({
   notRecorded,
   dim,
   marks,
+  opening,
 }: {
   book: HeldBook
   notRecorded: boolean
   dim: string | undefined
   marks: ReadonlyArray<BookEvent> | undefined
+  opening: LevelOpening | undefined
 }) {
   if (notRecorded || book?._tag !== "OrderBook")
     return (
@@ -363,7 +455,7 @@ function BookBody({
     )
   return (
     <div className={cn("flex flex-col gap-2", dim)}>
-      <Ladder book={book} marks={marks} />
+      <Ladder book={book} marks={marks} opening={opening} />
       <DepthCurve book={book} />
       <Totals book={book} />
     </div>

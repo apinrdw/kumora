@@ -89,7 +89,7 @@ describe("the candle book over a full day", () => {
               undefined,
               tradeOf(code, ++number, DateTime.add(minute, { seconds: 10 }), 1)
             )
-          yield* book.takeChanged(new Set())
+          yield* book.takeChanged(new Set(), new Set())
           most = Math.max(most, yield* book.retained)
           yield* flush(book, store, minute)
         }
@@ -125,7 +125,7 @@ describe("the candle book over a full day", () => {
         yield* book.trade(undefined, late)
         const {
           candles: [changed],
-        } = yield* book.takeChanged(new Set())
+        } = yield* book.takeChanged(new Set(), new Set())
         assert.deepStrictEqual(
           { volume: changed?.volume, frequency: changed?.frequency },
           { volume: 4, frequency: 2 }
@@ -211,7 +211,7 @@ describe("a candle's buy value and sell value", () => {
           buyValue: 60_000,
           sellValue: 33_000,
         }
-        const { candles } = yield* book.takeChanged(new Set())
+        const { candles } = yield* book.takeChanged(new Set(), new Set())
         assert.deepStrictEqual(
           split(candles.find((candle) => candle.code === code)),
           expected
@@ -258,12 +258,9 @@ describe("the candle book's sweep alerts", () => {
       ) {
         yield* TestClock.setTime(at(time))
         for (const trade of trades) yield* book.trade(undefined, trade)
-        return (yield* book.takeChanged(new Set())).sweepAlerts.map((alert) => [
-          alert.code,
-          alert.side,
-          alert.lots,
-          alert.tradeNumbers,
-        ])
+        return (yield* book.takeChanged(new Set(), new Set())).sweepAlerts.map(
+          (alert) => [alert.code, alert.side, alert.lots, alert.tradeNumbers]
+        )
       })
       return { book, alerts }
     })
@@ -701,7 +698,23 @@ describe("the candle book's sweep alerts", () => {
           const model = reference()
           // A delta: its alerts are the reference's, in trade order.
           const delta = Effect.gen(function* () {
-            const { sweepAlerts } = yield* book.takeChanged(new Set())
+            const { sweepAlerts, standoutSweeps } = yield* book.takeChanged(
+              new Set(),
+              new Set()
+            )
+            // Each alert names its standout sweep's first trade, which is
+            // all the page has to mark that sweep's Watchlist sweeps row by
+            // (watchlist-sweeps-store.ts).
+            for (const alert of sweepAlerts)
+              assert.isTrue(
+                standoutSweeps.some(
+                  (standout) =>
+                    standout.code === alert.code &&
+                    standout.sweep.side === alert.side &&
+                    alert.tradeNumbers.includes(standout.sweep.firstTrade)
+                ),
+                `seed ${seed}: ${alert.code} ${alert.tradeNumbers.join(",")}`
+              )
             assert.deepStrictEqual(
               inTradeOrder(
                 sweepAlerts.map((alert): Alerted => [

@@ -1,60 +1,21 @@
+import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
-import { useCallback, useId, useSyncExternalStore, type ReactNode } from "react"
+import { useSyncExternalStore, type ReactNode } from "react"
 
-import { PanelTabs } from "@/components/market-live/panel-tabs"
+import { kFocus } from "@/components/k/styles"
 import { useFillViewport } from "@/components/market-live/use-fill-viewport"
-import { NoSweeps } from "@/components/market-ocean/ocean-panes"
-import { PANES, type Pane } from "@/lib/market-ocean-search"
+import { useHome, useRehomed, type HomeSlot } from "@/components/use-rehomed"
+import type {
+  CodeTab,
+  ColumnTab,
+  MarketOceanSearch,
+  MarketTab,
+} from "@/lib/market-ocean-search"
 
-// What the page hands the layout: each pane's content.
-type Content =
-  | "strip"
-  | "watchlistBooks"
-  | "book"
-  | "readout"
-  | "sweeps"
-  | "charts"
-  | "allCodes"
-  | "tape"
-  | "map"
-  | "sonar"
-
-// The panes a code can lack: an index has no sweep log and no All codes.
-type Optional = "sweeps" | "allCodes"
-
-// The bars' panes: the book column's from 2560 px, the right column's from
-// 1280 px, and every pane but the readout, which shows under the book, below.
-const FLOW = ["allCodes", "tape"] as const satisfies ReadonlyArray<Pane>
-const UNDER: ReadonlyArray<Pane> = ["sweeps", "readout", ...FLOW]
-const SIDE: ReadonlyArray<Pane> = ["map", "sonar", ...FLOW]
-const NARROW = PANES.filter((pane) => pane !== "readout")
-
-const NAMES: Record<Pane, string> = {
-  map: "Map",
-  sonar: "Sonar",
-  sweeps: "Sweeps",
-  allCodes: "All codes",
-  tape: "Tape",
-  watchlist: "Watchlist",
-  book: "Book",
-  readout: "Readout",
-}
-const WIDE_NAMES: Record<Pane, string> = { ...NAMES, tape: "Running trades" }
-
-// `pane` when the bar has it, else the bar's first.
-const shownOf = (bar: ReadonlyArray<Pane>, pane: Pane | undefined) =>
-  Effect.sync(() => (pane !== undefined && bar.includes(pane) ? pane : bar[0]!))
-
-// Hidden by width, in rem: a px breakpoint sorts after the rem ones. Below
-// 1280 px; from 1280 to 2559 px; from 2560 px.
-const NARROW_HIDDEN = "max-[80rem]:hidden"
-const MID_HIDDEN = "min-[80rem]:max-[160rem]:hidden"
-const WIDE_HIDDEN = "min-[160rem]:hidden"
-
-// The tab the readout is behind: below 1280 px the Book tab, from 2560 px
-// the book column's Readout tab; from 1280 px to 2559 px, and on the
-// server, none.
+// Below 1280 px, from 1280 to 2559 px, and from 2560 px. In rem, as the
+// layout's classes: a px breakpoint sorts after the rem ones.
+type Width = "narrow" | "mid" | "wide"
 const NARROW_QUERY = "(width < 80rem)"
 const WIDE_QUERY = "(width >= 160rem)"
 const onWidth = (changed: () => void) => {
@@ -64,243 +25,389 @@ const onWidth = (changed: () => void) => {
     for (const query of queries) query.removeEventListener("change", changed)
   }
 }
-const readoutTab = (): Pane | undefined =>
+const widthNow = (): Width =>
   window.matchMedia(NARROW_QUERY).matches
-    ? "book"
+    ? "narrow"
     : window.matchMedia(WIDE_QUERY).matches
-      ? "readout"
-      : undefined
-const noReadoutTab = () => undefined
+      ? "wide"
+      : "mid"
+// The server, and the page while it hydrates, can't know the width.
+const noWidth = () => undefined
+const useWidth = (): Width | undefined =>
+  useSyncExternalStore(onWidth, widthNow, noWidth)
+
+// Each bar's tabs at each width: no Events tab from 2560 px, where the
+// Sonar holds the events. The Code bar's are the same at every width.
+const MARKET: Record<Width, ReadonlyArray<MarketTab>> = {
+  narrow: ["map", "sonar", "events"],
+  mid: ["map", "sonar", "events"],
+  wide: ["map", "sonar"],
+}
+const CODE: ReadonlyArray<CodeTab> = ["sweeps", "allCodes", "watchlistSweeps"]
+const COLUMN: ReadonlyArray<ColumnTab> = ["watchlist", "book"]
+
+type Tab = MarketTab | CodeTab | ColumnTab
+const NAMES: Record<Tab, string> = {
+  map: "Map",
+  sonar: "Sonar",
+  events: "Events",
+  sweeps: "Sweeps",
+  allCodes: "All codes",
+  watchlistSweeps: "Watchlist sweeps",
+  watchlist: "Watchlist",
+  book: "Book",
+}
+
+// Each bar's tab, under its URL key: none for its default.
+export type BarTabs = Pick<MarketOceanSearch, "market" | "pane" | "column">
+type BarKey = keyof BarTabs
+// A tab of the bar under `key`.
+type TabOf<K extends BarKey> = NonNullable<BarTabs[K]>
 
 /**
- * The pane the bars show for the URL's `pane` and `event`. Where the readout
- * is behind a tab, an event shows that tab, however it reached the URL (a
- * click, a link, Back or Forward, a resize), so the readout's list lands on
- * it in view; picking another tab there `leaves` the event, or the
- * readout's tab would stay.
+ * What each bar shows at `width`: the URL's tab when the bar offers it,
+ * else its first. Below 1280 px an event in the URL shows the Book tab,
+ * which holds the readout, however it got there (a click, a link, Back or
+ * Forward, a resize), so the readout's list lands on it in view; `landing`
+ * is that bar. From 1280 px the readout is in view under the book, and no
+ * bar moves. From 2560 px `market=events` shows the Sonar, which holds
+ * them.
  */
-export function useEventPane(
-  pane: Pane | undefined,
-  event: string | undefined
-) {
-  const tab = useSyncExternalStore(onWidth, readoutTab, noReadoutTab)
-  const landing = event === undefined ? undefined : tab
-  const leaves = useCallback(
-    (next: Pane) => landing !== undefined && next !== landing,
-    [landing]
-  )
-  return { pane: landing ?? pane, leaves }
-}
-
-// Each area's place, by width, as literal class names so Tailwind finds
-// them. Below 1280 px the tab bar's panes share one cell under it, the
-// book's readout in a row of its own under that; from 1280 px the map, the
-// Sonar and the flow share the right column's; from 2560 px the sweep log,
-// the readout and the flow share the cell under the book column's tabs.
-// The charts and the book (to 2559 px its readout too, from 2560 px the
-// map) are as tall as they need and set the rows; every other area is
-// sized out of its content (`contain-size`), fills its cell and scrolls
-// inside it. The sweep log's own 420 px floor, which Live Waves keeps,
-// gives way to its cell. Only the sweep log's row is flexible, at least
-// 12rem so the sweep log and the Sonar keep some height: the book in an
-// `fr` row ran past it, under the sweep log (apinrdw/kumora#947).
-const PLACE = {
-  strip: "[grid-area:strip]",
-  charts: "[grid-area:charts] min-[80rem]:min-h-min",
-  watchlistBooks:
-    "[grid-area:pane] min-[80rem]:[grid-area:watchlistBooks] min-[80rem]:contain-size",
-  book: "[grid-area:pane] min-[80rem]:[grid-area:book] min-[80rem]:min-h-min",
-  readout:
-    "[grid-area:readout] min-[80rem]:min-h-min min-[160rem]:[grid-area:under] min-[160rem]:min-h-0 min-[160rem]:overflow-y-auto min-[160rem]:contain-size",
-  sweeps:
-    "[grid-area:pane] *:min-h-0 *:flex-1 min-[80rem]:[grid-area:sweeps] min-[80rem]:contain-size min-[160rem]:[grid-area:under]",
-  flow: "[grid-area:pane] min-[80rem]:[grid-area:side] min-[80rem]:contain-size min-[160rem]:[grid-area:under]",
-  map: "[grid-area:pane] min-[80rem]:[grid-area:side] min-[80rem]:contain-size min-[160rem]:[grid-area:map] min-[160rem]:min-h-auto min-[160rem]:contain-none",
-  sonar:
-    "[grid-area:pane] min-[80rem]:[grid-area:side] min-[80rem]:contain-size min-[160rem]:[grid-area:sonar]",
-} as const
-type Area = keyof typeof PLACE
-
-// The panes each tabbed area holds, as the bars name them.
-type Tabbed = Exclude<Area, "strip" | "charts">
-const HOLDS: Record<Tabbed, ReadonlyArray<Pane>> = {
-  watchlistBooks: ["watchlist"],
-  book: ["book"],
-  readout: ["readout"],
-  sweeps: ["sweeps"],
-  flow: FLOW,
-  map: ["map"],
-  sonar: ["sonar"],
-}
-// The areas the right column's tabs switch from 1280 px, and the book
-// column's from 2560 px.
-const IN_SIDE: ReadonlyArray<Tabbed> = ["flow", "map", "sonar"]
-const IN_UNDER: ReadonlyArray<Tabbed> = ["sweeps", "readout", "flow"]
-
-// What each bar shows: `narrow` below 1280 px, `side` from 1280 px, `under`
-// from 2560 px.
-interface Shown {
-  readonly narrow: Pane
-  readonly side: Pane
-  readonly under: Pane
-}
-
-// A tabbed area's classes: a set height below 1280 px (the book and its
-// readout, which shows with it, are as tall as they need, so the readout
-// sits right under the book), and hidden where its bar shows another pane.
-const tabbedClass = (area: Tabbed, { narrow, side, under }: Shown) =>
+const shownTabs = (
+  width: Width,
+  { market, pane, column }: BarTabs,
+  event: boolean,
+  code: ReadonlyArray<CodeTab>
+) =>
   Effect.sync(() => {
-    const holds = HOLDS[area]
-    const hidden = [
-      !HOLDS[area === "readout" ? "book" : area].includes(narrow) &&
-        NARROW_HIDDEN,
-      IN_SIDE.includes(area) && !holds.includes(side) && MID_HIDDEN,
-      IN_UNDER.includes(area) && !holds.includes(under) && WIDE_HIDDEN,
-    ]
-    const sized = area !== "book" && area !== "readout"
-    return cn(sized && "max-[80rem]:h-[min(75svh,48rem)]", hidden)
+    const shownOf = <T extends Tab>(bar: ReadonlyArray<T>, tab?: T) =>
+      tab !== undefined && bar.includes(tab) ? tab : bar[0]!
+    const landing: BarKey | undefined =
+      event && width === "narrow" ? "column" : undefined
+    return {
+      market: shownOf(
+        MARKET[width],
+        width === "wide" && market === "events" ? "sonar" : market
+      ),
+      pane: shownOf(code, pane),
+      column: landing === "column" ? "book" : (column ?? "book"),
+      landing,
+    }
   })
 
-/**
- * Market Ocean's layout (spec apinrdw/kumora#908, "Layout"; layout D of its
- * prototype). From 2560 px, four columns under the strip: the watchlist
- * books; the charts; the selected code's book over one tab bar for its
- * sweep log, its readout, All codes and the tape; the map over the Sonar. From 1280 px, four: the
- * book's column stacks the book, its sweep log and its readout, and the
- * map, the Sonar, All codes and the tape share the right column's tabs.
- * Both are at least as tall as the window below them, the charts and the
- * book setting the rows, and every other pane scrolls inside its cell.
- * Narrower, the strip, the charts, then one tab bar showing one
- * pane at a time. `pane`, kept by the page in its URL, is the tab each bar
- * shows when it has it, else its first. A hidden pane stays mounted (hidden
- * by CSS), so the tape keeps the page's socket and the map its state. No
- * `sweeps` or `allCodes` (an index): no bar offers it, as Live Waves'
- * layout B; the sweeps area, fixed from 1280 to 2559 px, says why it is
- * empty.
- */
-export function OceanLayout({
-  panes,
-  pane,
-  onPane,
+// A bar in Market Ocean's segmented look.
+function Bar<T extends Tab>({
+  label,
+  tabs,
+  onPress,
+  className,
 }: {
-  panes: Record<Exclude<Content, Optional>, ReactNode> &
-    Record<Optional, ReactNode | undefined>
-  pane: Pane | undefined
-  onPane: (pane: Pane) => void
+  label: string
+  tabs: ReadonlyArray<T>
+  // A tab pressed, the shown one too, which ui-sdk doesn't report.
+  onPress: (tab: T) => void
+  className: string
 }) {
-  const layout = useFillViewport<HTMLDivElement>()
-  const id = useId()
-  const has = (name: Pane) =>
-    (name !== "sweeps" && name !== "allCodes") || panes[name] !== undefined
-  const bars = {
-    narrow: NARROW.filter(has),
-    side: SIDE.filter(has),
-    under: UNDER.filter(has),
-    flow: FLOW.filter(has),
-  }
-  const shown: Shown = {
-    // Below 1280 px the readout shows under the book.
-    narrow: Effect.runSync(
-      shownOf(bars.narrow, pane === "readout" ? "book" : pane)
-    ),
-    side: Effect.runSync(shownOf(bars.side, pane)),
-    under: Effect.runSync(shownOf(bars.under, pane)),
-  }
-  const flow = Effect.runSync(shownOf(bars.flow, pane))
-  // A tab controls its pane's element.
-  const idOf = (name: Pane) => `${id}-${name}`
-  const cell = (
-    area: Area,
-    children: ReactNode,
-    className?: string,
-    cellId?: string
-  ) => (
-    <div
-      key={area}
-      data-area={area}
-      id={cellId}
+  return (
+    <TabsList
+      aria-label={label}
       className={cn(
-        "flex min-h-0 min-w-0 flex-col gap-2.5",
-        PLACE[area],
+        "flex gap-0.5 overflow-x-auto rounded-md border border-border bg-sidebar p-0.5 text-[13px]",
         className
       )}
     >
+      {tabs.map((tab) => (
+        // ui-sdk marks the selected tab `data-selected=""`, which the
+        // project's `data-selected:` variant (`="true"`) misses.
+        <TabsTab
+          key={tab}
+          value={tab}
+          onClick={() => onPress(tab)}
+          className={cn(
+            "data-[selected]:bg-elevated m-0 block h-auto min-w-0 flex-auto cursor-pointer truncate rounded-sm border-0 px-2 py-1 text-center text-[13px] font-normal whitespace-nowrap text-muted-foreground hover:text-foreground data-[selected]:text-foreground",
+            kFocus,
+            "focus-visible:-outline-offset-2"
+          )}
+        >
+          {NAMES[tab]}
+        </TabsTab>
+      ))}
+    </TabsList>
+  )
+}
+
+// A pane's box: it fills its cell and scrolls inside it from 1280 px, and
+// below has a set height, bar the book and its readout, as tall as they
+// need.
+const PANE = "flex min-h-0 min-w-0 flex-col gap-2.5"
+const SIZED =
+  "max-[80rem]:h-[min(75svh,48rem)] min-[80rem]:contain-size *:min-h-0 *:flex-1"
+
+// Where each re-homed pane sits at each width: the watchlist books and
+// the book in their tabs below 1280 px, the readout under the book there,
+// each in its fixed cell from 1280 px; the Sonar's event feed in the
+// Events tab below 2560 px, under the Sonar's halves from there.
+const BOOKS_AT: Record<Width, "tab" | "cell"> = {
+  narrow: "tab",
+  mid: "cell",
+  wide: "cell",
+}
+const READOUT_AT: Record<Width, "book" | "cell"> = {
+  narrow: "book",
+  mid: "cell",
+  wide: "cell",
+}
+const FEED_AT: Record<Width, "tab" | "sonar"> = {
+  narrow: "tab",
+  mid: "tab",
+  wide: "sonar",
+}
+
+// Below 1280 px, before the page hydrates and once it has: before, with
+// no Watchlist · Book tab chosen, the book and its readout show in their
+// cells; after, those cells hide, their panes in the Book tab.
+const NARROW = {
+  early: {
+    areas:
+      "[grid-template-areas:'strip'_'charts'_'book'_'readout'_'mtabs'_'market'_'codetabs'_'code']",
+    cell: "",
+  },
+  hydrated: {
+    areas:
+      "[grid-template-areas:'strip'_'charts'_'ctabs'_'column'_'mtabs'_'market'_'codetabs'_'code']",
+    cell: "max-[80rem]:hidden",
+  },
+}
+
+// The fixed cells, each a grid area of its own.
+type Cell = "strip" | "charts" | "watchlistBooks" | "book" | "readout"
+type Content = Cell | "map" | "events"
+
+/**
+ * Market Ocean's layout (spec apinrdw/kumora#908, "Layout", and
+ * apinrdw/kumora#983): one CSS grid placed by width, with two tab groups
+ * that hold the same panes at every width, Market (the map, the Sonar and
+ * its events) and Code (the selected code's sweep log, All codes,
+ * and Watchlist sweeps), and a Watchlist · Book bar below
+ * 1280 px. The readout sits right under the book at every width (spec
+ * apinrdw/kumora#996). From 2560 px, four columns under the strip: the
+ * watchlist books, the charts, the book over its readout over the Code
+ * group, the Market group; from 1280 px the charts and the book's column
+ * swap. Narrower, the strip, the charts, then the Watchlist · Book, Market
+ * and Code bars, each over its pane, the readout under the book in the
+ * Book tab. No `sweeps` or `allCodes` (an index): the Code bar offers
+ * neither. Every panel stays mounted; a pane that is a tab only at some
+ * widths is re-homed, never remounted (`useRehomed`, or `useHome` for
+ * the Sonar's feed).
+ */
+// Decision: two stable tab groups, width-only tabs re-homed
+// (apps/dashboard/docs/adr/0177-market-ocean-switches-two-stable-tab-groups.md)
+export function OceanLayout({
+  panes,
+  tabs,
+  event,
+  onPick,
+}: {
+  panes: Record<Content, ReactNode> & {
+    sweeps: ReactNode | undefined
+    allCodes: ReactNode | undefined
+    // Whether its tab is the one shown: hidden, it loads no day.
+    watchlistSweeps: (shown: boolean) => ReactNode
+    sonar: (feed: HomeSlot) => ReactNode
+    // The Sonar's feed as the page shows it before it hydrates, in each
+    // place the feed may be: the Sonar's own, portalled, takes over.
+    feed: ReactNode | undefined
+  }
+  tabs: BarTabs
+  // Whether the URL names a book event.
+  event: boolean
+  // A tab picked, and whether it leaves the event.
+  onPick: (picked: BarTabs, leaves: boolean) => void
+}) {
+  const layout = useFillViewport<HTMLDivElement>()
+  const known = useWidth()
+  // The server lays out 1280 to 2559 px; the client corrects it once
+  // hydrated.
+  const width = known ?? "mid"
+  const offered = {
+    market: MARKET[width],
+    pane: CODE.filter((pane) => panes[pane] !== undefined),
+  }
+  const shown = Effect.runSync(shownTabs(width, tabs, event, offered.pane))
+  // A pick of a tab the bar offers, written unless the URL already has
+  // it: the tab a bar shows in place of the URL's (one it lacks at this
+  // width) is written once picked, so it stays on a resize. In the bar the
+  // event landed on, another tab leaves the event, or the readout's tab
+  // would stay.
+  const pick =
+    <K extends BarKey>(key: K, offers: ReadonlyArray<TabOf<K>>) =>
+    (tab: TabOf<K> | null) => {
+      if (
+        tab === null ||
+        !offers.includes(tab) ||
+        (tab === shown[key] && tab === tabs[key])
+      )
+        return
+      onPick({ [key]: tab }, shown.landing === key && tab !== shown[key])
+    }
+  // A press is a click (the bar's `onPress`), so of the tabs' changes only
+  // the arrow keys, Home and End pick.
+  const keyed =
+    <K extends BarKey>(key: K, offers: ReadonlyArray<TabOf<K>>) =>
+    (tab: TabOf<K> | null, { reason }: { reason: string }) => {
+      if (reason === "list-navigation") pick(key, offers)(tab)
+    }
+  const at = <P extends string>(of: Record<Width, P>) =>
+    known === undefined ? undefined : of[known]
+  const narrow = NARROW[known === undefined ? "early" : "hydrated"]
+  // The Sonar's feed until the page hydrates.
+  const early = known === undefined ? panes.feed : undefined
+  const books = at(BOOKS_AT)
+  const watchlist = useRehomed(panes.watchlistBooks, {
+    place: books,
+    serverPlace: "cell",
+  })
+  const book = useRehomed(panes.book, { place: books, serverPlace: "cell" })
+  const readout = useRehomed(panes.readout, {
+    place: at(READOUT_AT),
+    serverPlace: "cell",
+  })
+  const feed = useHome({ place: at(FEED_AT) })
+  const cell = (area: Cell, children: ReactNode, className: string) => (
+    <div data-area={area} className={cn(PANE, className)}>
       {children}
     </div>
   )
-  // A tabbed area; the flow's two panes carry their own ids.
-  const areaOf = (area: Tabbed, children: ReactNode) =>
-    cell(
-      area,
-      children,
-      Effect.runSync(tabbedClass(area, shown)),
-      area === "flow" ? undefined : idOf(HOLDS[area][0]!)
-    )
+  const panel = (
+    value: Tab,
+    children: ReactNode,
+    className: string = SIZED
+  ) => (
+    <TabsPanel
+      key={value}
+      value={value}
+      keepMounted
+      data-area={value}
+      className={cn(PANE, "p-0", className)}
+    >
+      {children}
+    </TabsPanel>
+  )
   return (
     <div
       ref={layout}
       data-layout="market-ocean"
       className={cn(
-        "grid gap-2.5 [grid-template-areas:'strip'_'charts'_'ntabs'_'pane'_'readout']",
+        "grid gap-2.5",
+        narrow.areas,
         "min-[80rem]:min-h-(--fill)",
         // 1280 px.
-        "min-[80rem]:grid-cols-[minmax(0,1.05fr)_minmax(16rem,.8fr)_minmax(0,1.7fr)_minmax(16rem,1.1fr)] min-[80rem]:grid-rows-[auto_auto_auto_minmax(12rem,1fr)_auto] min-[80rem]:[grid-template-areas:'strip_strip_strip_strip'_'watchlistBooks_book_charts_mtabs'_'watchlistBooks_book_charts_side'_'watchlistBooks_sweeps_charts_side'_'watchlistBooks_readout_charts_side']",
+        "min-[80rem]:grid-cols-[minmax(0,1.05fr)_minmax(16rem,.8fr)_minmax(0,1.7fr)_minmax(16rem,1.1fr)] min-[80rem]:grid-rows-[auto_auto_auto_auto_auto_minmax(12rem,1fr)] min-[80rem]:[grid-template-areas:'strip_strip_strip_strip'_'watch_book_charts_mtabs'_'watch_book_charts_market'_'watch_readout_charts_market'_'watch_codetabs_charts_market'_'watch_code_charts_market']",
         // 2560 px.
-        "min-[160rem]:grid-cols-[minmax(0,7.6fr)_minmax(0,5.5fr)_minmax(0,2.9fr)_minmax(0,4fr)] min-[160rem]:grid-rows-[auto_auto_auto_minmax(12rem,1fr)] min-[160rem]:[grid-template-areas:'strip_strip_strip_strip'_'watchlistBooks_charts_book_map'_'watchlistBooks_charts_utabs_sonar'_'watchlistBooks_charts_under_sonar']"
+        "min-[160rem]:grid-cols-[minmax(0,7.6fr)_minmax(0,5.5fr)_minmax(0,2.9fr)_minmax(0,4fr)] min-[160rem]:[grid-template-areas:'strip_strip_strip_strip'_'watch_charts_book_mtabs'_'watch_charts_book_market'_'watch_charts_readout_market'_'watch_charts_codetabs_market'_'watch_charts_code_market']"
       )}
     >
-      {cell("strip", panes.strip)}
-      {cell("charts", panes.charts)}
-      <PanelTabs
-        label="Panes"
-        panels={bars.narrow}
-        shown={shown.narrow}
-        names={NAMES}
-        id={id}
-        onPanel={onPane}
-        className="overflow-x-auto [grid-area:ntabs] *:flex-none min-[80rem]:hidden"
-      />
-      <PanelTabs
-        label="Market panes"
-        panels={bars.side}
-        shown={shown.side}
-        names={WIDE_NAMES}
-        id={id}
-        onPanel={onPane}
-        className="hidden [grid-area:mtabs] min-[80rem]:max-[160rem]:flex"
-      />
-      <PanelTabs
-        label="Code panes"
-        panels={bars.under}
-        shown={shown.under}
-        names={WIDE_NAMES}
-        id={id}
-        onPanel={onPane}
-        className="hidden [grid-area:utabs] min-[160rem]:flex"
-      />
-      {areaOf("watchlistBooks", panes.watchlistBooks)}
-      {areaOf("book", panes.book)}
-      {areaOf("sweeps", panes.sweeps ?? <NoSweeps />)}
-      {areaOf("readout", panes.readout)}
-      {areaOf(
-        "flow",
-        bars.flow.map((name) => (
-          <div
-            key={name}
-            id={idOf(name)}
-            role="tabpanel"
-            aria-label={WIDE_NAMES[name]}
-            className={cn(
-              "flex min-h-0 min-w-0 flex-1 flex-col *:flex-1",
-              name !== flow && "hidden"
-            )}
-          >
-            {panes[name]}
-          </div>
-        ))
+      {cell("strip", panes.strip, "[grid-area:strip]")}
+      {cell("charts", panes.charts, "[grid-area:charts] min-[80rem]:min-h-min")}
+      {cell(
+        "watchlistBooks",
+        watchlist.at("cell"),
+        "[grid-area:watch] contain-size max-[80rem]:hidden"
       )}
-      {areaOf("map", panes.map)}
-      {areaOf("sonar", panes.sonar)}
+      {cell(
+        "book",
+        book.at("cell"),
+        cn("min-h-min [grid-area:book]", narrow.cell)
+      )}
+      {cell(
+        "readout",
+        readout.at("cell"),
+        cn("min-h-min [grid-area:readout]", narrow.cell)
+      )}
+      {/* Only below 1280 px does a Watchlist · Book tab show. */}
+      <Tabs
+        value={width === "narrow" ? shown.column : null}
+        onValueChange={keyed("column", COLUMN)}
+        className="contents"
+      >
+        {width === "narrow" && (
+          <Bar
+            label="Watchlist and Book"
+            tabs={COLUMN}
+            onPress={pick("column", COLUMN)}
+            className="[grid-area:ctabs] min-[80rem]:hidden"
+          />
+        )}
+        {panel(
+          "watchlist",
+          watchlist.at("tab"),
+          cn("[grid-area:column]", SIZED)
+        )}
+        {panel(
+          "book",
+          <>
+            {book.at("tab")}
+            {readout.at("book")}
+          </>,
+          "[grid-area:column]"
+        )}
+      </Tabs>
+      <Tabs
+        value={shown.market}
+        onValueChange={keyed("market", offered.market)}
+        className="contents"
+      >
+        <Bar
+          label="Market"
+          tabs={offered.market}
+          onPress={pick("market", offered.market)}
+          className="[grid-area:mtabs]"
+        />
+        {panel("map", panes.map, cn("[grid-area:market]", SIZED))}
+        {panel(
+          "sonar",
+          panes.sonar({
+            here: feed.at(
+              "sonar",
+              <div className="hidden min-[160rem]:contents">{early}</div>
+            ),
+            into: feed.into,
+          }),
+          cn("[grid-area:market]", SIZED)
+        )}
+        {panel(
+          "events",
+          <>
+            {panes.events}
+            {feed.at("tab", early)}
+          </>,
+          "[grid-area:market] max-[80rem]:h-[min(75svh,48rem)] min-[80rem]:contain-size"
+        )}
+      </Tabs>
+      <Tabs
+        value={shown.pane}
+        onValueChange={keyed("pane", offered.pane)}
+        className="contents"
+      >
+        <Bar
+          label="Code"
+          tabs={offered.pane}
+          onPress={pick("pane", offered.pane)}
+          className="[grid-area:codetabs]"
+        />
+        {panes.sweeps !== undefined &&
+          panel("sweeps", panes.sweeps, cn("[grid-area:code]", SIZED))}
+        {panes.allCodes !== undefined &&
+          panel("allCodes", panes.allCodes, cn("[grid-area:code]", SIZED))}
+        {panel(
+          "watchlistSweeps",
+          panes.watchlistSweeps(shown.pane === "watchlistSweeps"),
+          cn("[grid-area:code]", SIZED)
+        )}
+      </Tabs>
+      {watchlist.portal}
+      {book.portal}
+      {readout.portal}
     </div>
   )
 }

@@ -1,17 +1,18 @@
 // The recorded days bucket (cold-days.ts) in memory: `objects` holds each
 // key's stored bytes, and a key in `refused` fails its put, as R2 down.
 // `reads` lists each get, in order: its key and, for a range read, the range.
+// A listing pages `page` keys at a time, as R2 pages its 1,000.
 import { gunzipSync } from "node:zlib"
 
 import { Effect } from "effect"
 
-import type { DayBucket } from "@/server/market-live/cold-bucket"
+import type { ListedDayBucket } from "@/server/market-live/day-volumes-backfill"
 
-export const memoryDayBucket = () => {
+export const memoryDayBucket = (page = 1000) => {
   const objects = new Map<string, Uint8Array<ArrayBuffer>>()
   const refused = new Set<string>()
   const reads: Array<string> = []
-  const bucket: DayBucket = {
+  const bucket: ListedDayBucket = {
     put: (key, body) =>
       Effect.runPromise(
         refused.has(key)
@@ -41,6 +42,21 @@ export const memoryDayBucket = () => {
                 ? stored
                 : stored.slice(range.offset, range.offset + range.length)
             ).body!,
+          }
+        })
+      ),
+    list: ({ prefix, cursor }) =>
+      Effect.runPromise(
+        Effect.sync(() => {
+          const keys = [...objects.keys()]
+            .filter((key) => key.startsWith(prefix))
+            .sort()
+          const from = cursor === undefined ? 0 : Number(cursor)
+          const next = from + page
+          return {
+            objects: keys.slice(from, next).map((key) => ({ key })),
+            truncated: next < keys.length,
+            ...(next < keys.length ? { cursor: String(next) } : {}),
           }
         })
       ),

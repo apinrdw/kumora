@@ -6,7 +6,7 @@ export const Route = createFileRoute("/order-book-radar")({
   beforeLoad: () => {
     throw redirect({
       to: "/market-ocean",
-      search: { pane: "sonar" },
+      search: { market: "sonar" },
       replace: true,
     })
   },

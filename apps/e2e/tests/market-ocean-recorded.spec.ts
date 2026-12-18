@@ -53,7 +53,7 @@ test("trades and order books the relay sent are read back from the store after t
   // the trade (candles.ts) and the book's chunk is the minute the object served
   // its frame in (book-chunks.ts), both after the spec sent them. See
   // apinrdw/kumora#191.
-  await page.goto(`${DASHBOARD}/market-ocean?code=${code}&pane=tape`)
+  await page.goto(`${DASHBOARD}/market-ocean?code=${code}`)
   await expect(
     page
       .getByRole("group", { name: "Market conditions" })
@@ -75,8 +75,8 @@ test("trades and order books the relay sent are read back from the store after t
   ])
   await expect(
     page
-      .getByRole("region", { name: "Running trades" })
-      .locator(`tr[data-trade-number="${base + 1}"]`)
+      .getByRole("region", { name: "Sweep log" })
+      .locator(`[data-sweep-id="${base + 1}"]`)
   ).toBeVisible()
   await expect(
     page

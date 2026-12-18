@@ -27,7 +27,7 @@ const { subscribe, snapshot, write } = toggle
 // delta.
 export const speakerOn = toggle.current
 
-// The Speaker toggle in the live Running trades header. Its click is the
+// The Speaker toggle in Market Ocean's top strip. Its click is the
 // gesture that lets the browser play the sweep alert sounds. The server
 // render has it off.
 export function SpeakerToggle() {

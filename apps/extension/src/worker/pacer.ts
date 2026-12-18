@@ -1,7 +1,7 @@
 // One REST pacer per broker site (spec apinrdw/kumora#244, "The extension:
 // shared REST pacing and throttling"). Every REST call the extension makes on
-// a site goes through it: Market Live Waves' backfill first, broker codes walks
-// with what is left.
+// a site goes through it: a viewer's Order queue first, then backfill, then
+// broker codes walks with what is left.
 import type { Feed } from "@workspace/relay"
 import { Clock, Deferred, Effect, Fiber, Option, Queue } from "effect"
 
@@ -34,8 +34,13 @@ export interface PacedTab extends RequestingTab {
   readonly [pacedBrand]: true
 }
 
-// Who a call is for. Backfill calls start before any waiting walk call.
-export type Priority = "backfill" | "walk"
+// Who a call is for, first served first: a viewer's Order queue waits on
+// the click (spec apinrdw/kumora#988), backfill on a gap in the live tape,
+// and a walk on nobody.
+// Decision: on-demand fetches ride the ingest socket with a request id
+// (packages/relay/docs/adr/0035-on-demand-fetches-ride-the-ingest-socket-with-a-request-id.md)
+export type Priority = "order-queue" | "backfill" | "walk"
+const PRIORITIES: ReadonlyArray<Priority> = ["order-queue", "backfill", "walk"]
 
 // Decision: 3 calls a second per site; a throttle stops the site 5 minutes
 // (apps/extension/docs/adr/0011-the-pacer-spaces-calls-and-backs-off-on-a-throttle.md)
@@ -99,7 +104,11 @@ export const makePacer = Effect.fnUntraced(function* (options: {
     started: boolean
     handedOff: boolean
   }
-  const waiting: Record<Priority, Array<Turn>> = { backfill: [], walk: [] }
+  const waiting: Record<Priority, Array<Turn>> = {
+    "order-queue": [],
+    backfill: [],
+    walk: [],
+  }
   let inFlight = 0
   let nextStart = 0
   let throttledAt =
@@ -184,7 +193,10 @@ export const makePacer = Effect.fnUntraced(function* (options: {
 
   // Starts the next waiting call once the site's pace allows one.
   const dispatch = Effect.gen(function* () {
-    const queue = waiting.backfill.length > 0 ? waiting.backfill : waiting.walk
+    const queue =
+      PRIORITIES.map((priority) => waiting[priority]).find(
+        (calls) => calls.length > 0
+      ) ?? waiting.walk
     if (queue.length === 0 || inFlight >= maxInFlight) {
       yield* Queue.take(wakes)
       return
@@ -196,7 +208,7 @@ export const makePacer = Effect.fnUntraced(function* (options: {
       yield* Effect.sleep(ready - now)
       return
     }
-    // Backfill's first: the queue is chosen again after any wait above.
+    // The first priority's: the queue is chosen again after any wait above.
     const turn = queue.shift()
     if (turn === undefined) return
     turn.started = true

@@ -3,7 +3,8 @@
 // trading-day Durable Object, named by the WIB date; the recorded day GETs
 // (days.ts), the broker codes route (broker-codes-route.ts) and an admin's
 // held order numbers route (order-numbers-route.ts) reach the object of the
-// day they name, and the day strip the index object. The
+// day they name, and the day strip the index object. An admin's day volumes
+// backfill (day-volumes-backfill.ts) writes a cold day's in R2. The
 // sector map (../sectors/map.ts) and the Special Monitoring Board list
 // (../special-board/list.ts) read HoldingsDb.
 import {
@@ -26,6 +27,7 @@ import { brokerCodesRoute } from "./broker-codes-route.ts"
 import { dayStripRoute, makeColdDays, recordedDayRoute } from "./days.ts"
 import { gateLiveViewer } from "./gate.ts"
 import { marketClockOffset, marketToday } from "./market-clock.ts"
+import { dayVolumesBackfillRoute } from "./day-volumes-backfill.ts"
 import { orderNumbersRoute } from "./order-numbers-route.ts"
 import { ObjectPath, SessionEnd, ViewerHeader } from "./routes.ts"
 
@@ -113,6 +115,9 @@ export const marketLiveRoute = Effect.fnUntraced(function* (request: Request) {
   const orderNumbers = yield* orderNumbersRoute(request)
   if (Option.isSome(orderNumbers))
     return Option.some(orderNumbers.value.pipe(Effect.provide(Auth.layer)))
+  const dayVolumes = yield* dayVolumesBackfillRoute(request)
+  if (Option.isSome(dayVolumes))
+    return Option.some(dayVolumes.value.pipe(Effect.provide(Auth.layer)))
   if (pathname === SectorsPath)
     return Option.some(
       sectorsRoute(request).pipe(

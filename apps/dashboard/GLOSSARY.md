@@ -31,7 +31,7 @@ A watchlist code the user keeps at the front of Market Ocean's watchlist: pinned
 _Avoid_: Favourite, starred code
 
 **Big trade**:
-A running trade worth at least Rp1 B (one billion rupiah). A sweep worth that much is marked big too, with ◆ and a tint, in the sweep log and the All codes tab, and each header counts the big rows it shows.
+A running trade worth at least Rp1 B (one billion rupiah). A sweep worth that much is marked big too, with ◆ and a tint, in the sweep log, the All codes tab and Watchlist sweeps, and each header counts the big rows it shows.
 _Avoid_: Whale trade
 
 **Frequency**:
@@ -79,7 +79,7 @@ N, the day's highest trade number, is known, and at most the **missing allowance
 _Avoid_: Complete (that allows no missing trade), near complete
 
 **Codes complete**:
-Every trade 1..N of the day has broker codes, whatever its fields. It is what Market Ocean's recorded day reads to show its brokers, and a tape hole doesn't stop it.
+Every trade 1..N of the day has broker codes, whatever its fields. It is what Market Ocean's recorded day reads to show its sweeps' brokers, and a tape hole doesn't stop it.
 _Avoid_: Complete (that also needs every trade's fields)
 
 **Trade number**:
@@ -115,17 +115,21 @@ How many IDX ticks (fraksi harga) a sweep walked from its first price to its las
 _Avoid_: Price levels, spread
 
 **Sweep alert**:
-A standout sweep at 1%. Market Ocean plays its side's sound and marks its trades on the tape. Picking 5% or 10% in the All codes tab never makes a sweep alert.
+A standout sweep at 1%. Market Ocean plays its side's sound and, for a watchlist code, marks its row in Watchlist sweeps. Picking 5% or 10% in the All codes tab never makes a sweep alert.
 
 **Standout sweep**:
 A sweep that reached its stock code's top-1%, 5% or 10% cutoff for its side, among at least 100 earlier sweeps of that side today, decided live. Its level is the smallest of the three it reached. Market Ocean's All codes pane lists the day's standout sweeps of every code at or under the picked level, newest first.
 _Avoid_: Top sweep (top names the top-N filter), big sweep (big names a Big trade), market sweep (the cutoff is the code's own, never the market's)
 
+**Watchlist sweeps**:
+Market Ocean's pane of every sweep of the watchlist's stock codes, newest first, live and on recorded days: each row its time, code, side, lots at price and value, marked big when it is a Big trade, and live, its standout level when it has one. A code added to the watchlist brings its sweeps of the whole day. A Big only switch, remembered per browser, keeps the Big trades alone. Clicking a row selects its code.
+_Avoid_: All sweeps (All codes already names every code), watchlist tape
+
 **Top-1% cutoff**:
 The lots that a side's biggest 1% of sweeps so far reach. The top-5% and top-10% cutoffs are the same at 5% and 10%.
 
 **Speaker toggle**:
-The button in the live Running trades header that turns Sweep alert sounds on for this browser. Off until turned on, and remembered per browser.
+The button in Market Ocean's top strip that turns Sweep alert sounds on for this browser. Off until turned on, and remembered per browser.
 _Avoid_: Mute button, sound setting
 
 **Playing tab**:
@@ -197,6 +201,14 @@ _Avoid_: Quote, summary
 The resting buy orders (bid) and sell orders (offer) for one stock code, as price levels with their lots and number of orders. Live viewers see every code's. A day records a code's order book only from the first time a viewer selects or watches it that day to the close, and only for a code the day's code list names (before the list arrives, up to a fixed cap of codes); a day recorded before that change recorded every code's.
 _Avoid_: Depth, market depth
 
+**Order queue**:
+The single orders behind one price level of a stock code's order book, in the order the exchange will fill them, first in line on top. Each order has its entry time, side, status (open, partially matched, matched, withdrawn or amended), its lots and the lots still open, its queue lot, its board and its order number, and after the close its broker. It is a snapshot as of when it was fetched, never a live view, and comes from Stockbit only. Opened by clicking a price or a lot in the order book ladder. Until its seal a day records the Order queues viewers fetch, up to 20 snapshots a price level (its first fetches and its latest) of up to 10 pages each. So a recorded day shows a level's latest recorded snapshot at or before the replay time, with its age, or "Not recorded" when it has none.
+_Avoid_: Antrian, queue tracker, level ledger (that never tells one order from another)
+
+**Queue lot**:
+The open lots queued ahead of one order in its own queue, its side on its board, counting the open and partly matched orders before it at the price: what has to trade or be withdrawn before that order can fill. An Order queue holds a queue for each side and board, and the first order in each queue has none.
+_Avoid_: Position, lots ahead
+
 **Watched book**:
 A watchlist code's best five order book price levels a side, each with its lots and frequency, and the code's Day state, VWAP, Net flow and Relative volume: what Market Ocean's watchlist shows of each code. Live only; a recorded day has none.
 _Avoid_: Mini book, book card, depth
@@ -206,7 +218,7 @@ A figure the Sonar measures from one stock code's order book, over the best five
 _Avoid_: Signal, indicator
 
 **Sonar**:
-Market Ocean's pane of book readings: the scanner beside its event feed. Live only.
+Market Ocean's pane of book readings, a tab of its Market group: the scanner over its event feed, which narrower than 2560 px is the group's Events tab instead. The feed lists the scanner's codes wherever it shows. Live only.
 _Avoid_: Order Book Sonar (the retired page), radar
 
 **Scanner**:
@@ -306,7 +318,7 @@ A stock code's average regular-board volume up to each minute of the day across 
 _Avoid_: Average volume, ADV
 
 **Market Ocean**:
-The page that puts the map, the Sonar's scanner and the charts, tape and book on one screen, every part of it showing the one selected stock code that a click in any of them picks. It plays recorded days, but its map and scanner show only today. In Dec 2026 it replaced Market Live Waves (`/market-live`), Market Ocean Bubbles (`/market-bubbles`) and the Order Book Sonar (`/order-book-radar`), each its own page until then; their paths redirect to it. It owns the alerts, sweep alert sounds included, while it is open.
+The page that puts the map, the Sonar's scanner and the charts, sweeps and book on one screen, every part of it showing the one selected stock code that a click in any of them picks. It plays recorded days, but its map and scanner show only today. In Dec 2026 it replaced Market Live Waves (`/market-live`), Market Ocean Bubbles (`/market-bubbles`) and the Order Book Sonar (`/order-book-radar`), each its own page until then; their paths redirect to it. It owns the alerts, sweep alert sounds included, while it is open. Its panes sit in two tab groups that hold the same panes at every width: Market (the map, the Sonar and its events) and Code (the selected code's sweeps, All codes and Watchlist sweeps). The selected code's readout sits right under its order book at every width; below 1280 px a Watchlist · Book bar is added. Until Dec 2026 a Running trades tab showed the whole market's tape.
 _Avoid_: Merged page, combined page, Market Live Waves
 
 **Map**:
@@ -425,7 +437,7 @@ What a trading day tells every viewer besides the figures: the market phase, eac
 _Avoid_: Market status, status bar
 
 **Replay cursor**:
-The moment of a recorded day the page shows: the chart, watchlist, order book and tape all read as of it.
+The moment of a recorded day the page shows: the chart, watchlist, order book and sweeps all read as of it. The time it stands at is the **replay time**.
 _Avoid_: Playhead, timestamp
 
 ### Shareholding

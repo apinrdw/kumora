@@ -7,6 +7,7 @@ import { Effect, Option, Schema } from "effect"
 
 import type { Answer, LocalRequest } from "./broker.ts"
 import { jwtPayloadText } from "./jwt.ts"
+import type { RequestingTab } from "./pacer.ts"
 
 // The key comes from Stockbit's REST host, called from the tab with
 // the token in its credential cookies. The relay never refreshes the token:
@@ -159,6 +160,21 @@ export const tabCredential = (tab: CookieTab) =>
     tabSignIn(tab),
     Option.flatMap((signIn) => signIn.credential)
   )
+
+// A GET from the Stockbit tab with its own bearer token; none without one.
+// It never renews the sign-in: a signed-out tab answers none.
+export const bearerFetch = Effect.fnUntraced(function* (
+  tab: RequestingTab,
+  url: string
+) {
+  const credential = yield* tabCredential(tab)
+  if (Option.isNone(credential)) return Option.none<Answer>()
+  return yield* tab.request({
+    _tag: "fetch",
+    url,
+    headers: { authorization: `Bearer ${credential.value.accessToken}` },
+  })
+})
 
 const KeyAnswer = Schema.fromJsonString(
   Schema.Struct({ data: Schema.Struct({ key: Schema.String }) })

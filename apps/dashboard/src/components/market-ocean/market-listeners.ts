@@ -1,4 +1,4 @@
-import type { StockCode } from "@workspace/client"
+import type { Answered, StockCode } from "@workspace/client"
 import { IHSG, type ViewerDown } from "@workspace/relay"
 import { Effect } from "effect"
 import { useCallback, useMemo, useState } from "react"
@@ -13,38 +13,44 @@ import { useViewerSocket } from "@/components/market-live/use-viewer-socket"
 import { useRadarListener } from "@/components/order-book-radar/use-radar-feed"
 
 /**
- * The listeners for the map and the Sonar, and `tape`, the handlers of the
- * socket they hear: on the live day the page's socket
- * hands each viewer message to `page.apply` and every listener; at today's close
- * a listening socket selecting IHSG and watching `watched` feeds them and
- * `watchlistStores`, the page's stores the watched books read, which the
- * page's socket feeds on the live day; on a past day nothing opens. A newer
- * protocol on either socket outdates every listener and tells `page.outdated`, so
- * no pane reads Live over a socket that closed for good.
+ * The page's one viewer socket and the listeners for the map and the Sonar
+ * that hear it. On the live day it selects `selected` and watches `watched`,
+ * and hands each message to `page.apply`, a snapshot with what it answers
+ * (use-viewer-socket.ts), and to every listener; at today's close
+ * it selects IHSG, watches `watched` and feeds the listeners and
+ * `watchlistStores`, the page's stores the watched books read, which
+ * `page.apply` feeds on the live day; on a past day nothing opens. A newer
+ * protocol outdates every listener and tells `page.outdated`, so no pane
+ * reads Live over a socket that closed for good.
  */
 // Decision: Market Ocean opens one viewer socket
 // (apps/dashboard/docs/adr/0171-market-ocean-opens-one-viewer-socket.md)
 export function useMarketListeners({
   market,
   clock,
+  selected,
   watched,
   watchlistStores,
   page,
 }: {
   market: MarketDay
   clock: MarketClock
+  selected: StockCode
   watched: ReadonlyArray<StockCode>
   watchlistStores: ReadonlyArray<{
     readonly apply: (message: ViewerDown) => void
   }>
   page: {
-    readonly apply: (message: ViewerDown) => void
+    readonly apply: (
+      message: ViewerDown,
+      answered: Answered | undefined
+    ) => void
     readonly outdated: () => void
   }
 }) {
   const bubbles = useMarketFlowListener(clock)
   // The Sonar's own readings store, so the page's readout isn't told of
-  // each message twice. It never tells the book alerts: the live tape does.
+  // each message twice. It never tells the book alerts: the page feed does.
   const [readings] = useState(() => Effect.runSync(makeBookReadingsStore))
   const radar = useRadarListener(readings)
   const { hear: hearBubbles, outdated: bubblesOutdated } = bubbles
@@ -62,9 +68,9 @@ export function useMarketListeners({
     radarOutdated()
     pageOutdated()
   }, [bubblesOutdated, radarOutdated, pageOutdated])
-  const apply = useCallback(
-    (message: ViewerDown) => {
-      applyPage(message)
+  const hearLive = useCallback(
+    (message: ViewerDown, answered: Answered | undefined) => {
+      applyPage(message, answered)
       hear(message)
     },
     [applyPage, hear]
@@ -76,18 +82,17 @@ export function useMarketListeners({
     },
     [hear, watchlistStores]
   )
-  const selection = useMemo(
-    () =>
-      market === "close" ? { selected: IHSG, watchlist: watched } : undefined,
-    [market, watched]
-  )
+  const selection = useMemo(() => {
+    if (market === "live") return { selected, watchlist: watched }
+    if (market === "close") return { selected: IHSG, watchlist: watched }
+    return undefined
+  }, [market, selected, watched])
   // A new day or market clock reopens it, for that day's snapshot.
   useViewerSocket(
     selection,
-    hearAtClose,
+    market === "live" ? hearLive : hearAtClose,
     outdated,
     `${clock.today} ${clock.clockOffset}`
   )
-  const tape = useMemo(() => ({ apply, outdated }), [apply, outdated])
-  return { bubbles, radar, tape }
+  return { bubbles, radar }
 }

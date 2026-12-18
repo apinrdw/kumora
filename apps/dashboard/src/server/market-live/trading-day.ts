@@ -111,6 +111,7 @@ import { makeGaps } from "./gaps.ts"
 import { makeMarketConditions } from "./market-conditions.ts"
 import { makeOnDemand } from "./on-demand.ts"
 import { makeOrderBooks } from "./order-books.ts"
+import { makeOrderQueue } from "./order-queue.ts"
 import { makeRecordedBooks } from "./recorded-books.ts"
 import { makeSessionBooks } from "./session-books.ts"
 import { chunkSlices, endBookOf, heldChunkOf } from "./heat-rows.ts"
@@ -127,6 +128,7 @@ import {
   takenUnwritten,
   type ColdDay,
   type DayToMove,
+  type MovedResource,
 } from "./cold-days.ts"
 import { leavingAt, outsideStreaming, pastWindow } from "./cold-window.ts"
 import {
@@ -189,7 +191,7 @@ const DELTA_INTERVAL = "250 millis"
 // How long an accepted ingest socket has to send its token (`alarm`).
 const INGEST_TOKEN_DEADLINE = Duration.seconds(10)
 
-// Decision: the tape in memory holds the newest 10,000 trades, as the page does
+// Decision: the tape in memory holds the newest 10,000 trades
 // (apps/dashboard/docs/adr/0107-the-live-tape-holds-the-newest-10-000-trades.md)
 const TAPE_LIMIT = 10_000
 // Each feed remembers the last 40,000 trade numbers it timed, four
@@ -683,6 +685,20 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
   const onDemand = yield* makeOnDemand({ viewers: options.viewers, ingests })
   const feedLags = yield* makeFeedLagLog
   const market = yield* makeMarketConditions(options.date)
+  // Fetched on the live day only; recorded ones are asked by replay time.
+  const orderQueue = yield* makeOrderQueue({
+    sql: options.sql,
+    ingests,
+    live: Effect.sync(() => today && !sealed),
+    sealed: Effect.sync(() => sealed),
+    stockbit: Effect.gen(function* () {
+      const { feeds } = yield* market.conditions
+      return {
+        connected: feeds.Stockbit !== "unavailable",
+        downSince: yield* market.downSince("Stockbit"),
+      }
+    }),
+  })
   // Each code's newest `liveprice` frame, merged over the ones before it, and
   // the codes' whose changed since the last flush.
   const lastLivePrices = new Map<StockCode, LivePrice>()
@@ -1125,7 +1141,10 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
     )
     pending = new Map()
     const selected = yield* onDemand.selected
-    const changed = yield* candles.takeChanged(selected)
+    const watched = yield* onDemand.watched
+    // Decision: a changed minute's sweeps go out whole and the page replaces them
+    // (apps/dashboard/docs/adr/0064-a-changed-minute-s-sweeps-go-out-whole.md)
+    const changed = yield* candles.takeChanged(selected, watched)
     // Kept before they are sent: a snapshot between the two then carries
     // them, and the page joins the delta's copy once.
     standouts = yield* keptStandouts(standouts, changed.standoutSweeps)
@@ -1133,7 +1152,7 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
     const changedBooks = yield* books.takeChanged(live)
     for (const book of changedBooks)
       yield* bookChunks.record(book, yield* recordedBooks.has(book.code))
-    const states = yield* dayStates.takeChanged(live, yield* onDemand.watched)
+    const states = yield* dayStates.takeChanged(live, watched)
     const conditions = yield* market.conditions
     const bookReadings = yield* readings.read(changedBooks, conditions.phase)
     yield* sessionBooks.served(changedBooks, conditions.phase)
@@ -1866,6 +1885,8 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
         return yield* socket.close(IngestCloseCode.RejectedToken, "Bad token")
       }
       const message = yield* decodeIngestUp(text)
+      if (message._tag === "OrderQueuePage")
+        return yield* orderQueue.page(message)
       // Decision: a day's code list is fixed once taken; only a missing one is filled
       // (apps/dashboard/docs/adr/0120-a-day-s-code-list-is-fixed-once-taken.md)
       if (!(yield* takesIngest)) {
@@ -1943,7 +1964,12 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
   // the object couldn't serve, its codes not kept or the on-demand set not
   // sent, closes the socket with 1011 too (the failure is still logged): the
   // page reconnects and sends its Select again, rather than sitting connected
-  // with its codes off the set.
+  // with its codes off the set. Each Select is read in its turn and answered
+  // with one snapshot, and no snapshot goes out unasked: the page ties a
+  // snapshot to its Select by their order alone.
+  //
+  // Decision: a socket's nth snapshot answers its nth Select
+  // (packages/relay/docs/adr/0032-a-socket-s-nth-snapshot-answers-its-nth-select.md)
   const viewerMessage = Effect.fnUntraced(
     function* (socket: Peer, text: string) {
       if (yield* closedUnserved(socket)) return
@@ -2096,7 +2122,7 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
   // A walk day answers bubbles as a past day does, 404, even on its
   // own date: Market Ocean Bubbles is live only, and a History walk sends no live
   // tape, so its bubble book never fills. See apinrdw/kumora#436.
-  const recorded = (resource: RecordedResource) =>
+  const recorded = (resource: MovedResource) =>
     resource._tag === "Bubbles"
       ? Effect.flatMap(dayEnded, (ended) =>
           bubblesAnswer(
@@ -2186,6 +2212,7 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
       complete: brokerCodes.codesComplete,
     },
     books: { codes: store.bookCodes, chunksOf: store.storedChunksOf },
+    orderQueues: orderQueue,
   } satisfies DayToMove
 
   // Whether the day is due to move: sealed, no build pending, and its walk
@@ -2304,8 +2331,18 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
     viewerClosed: (socket: Peer) => turned(viewerClosed(socket), nothing),
     ingestClosed: (socket: Peer) => turned(ingestClosed(socket), nothing),
     endSessions: (held: HeldSessions) => turned(endSessions(held), nothing),
+    // An Order queue is asked in the turn and waits for its page outside it,
+    // so the page can come up through the turn.
+    // Decision: on-demand fetches ride the ingest socket with a request id
+    // (packages/relay/docs/adr/0035-on-demand-fetches-ride-the-ingest-socket-with-a-request-id.md)
     recorded: (resource: RecordedResource) =>
-      turned(recorded(resource), (emptied) => emptied.recorded(resource)),
+      resource._tag === "OrderQueue"
+        ? Effect.flatten(
+            turned(orderQueue.ask(resource), (emptied) =>
+              Effect.succeed(emptied.recorded(resource))
+            )
+          )
+        : turned(recorded(resource), (emptied) => emptied.recorded(resource)),
     // A newer day's seal, or the reconcile cron, asks the day to move:
     // whether it moves.
     move: turned(startMove, () => Effect.succeed(false)),

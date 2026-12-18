@@ -191,10 +191,9 @@ describe("the alert rule at the worst day", () => {
         yield* book.trade(undefined, trade(codes[1]!, 2, 0, busyCutoff - 1))
         yield* book.trade(undefined, trade(codes[2]!, 3, 1, 1))
         assert.deepStrictEqual(
-          (yield* book.takeChanged(new Set())).sweepAlerts.map((alert) => [
-            alert.code,
-            alert.lots,
-          ]),
+          (yield* book.takeChanged(new Set(), new Set())).sweepAlerts.map(
+            (alert) => [alert.code, alert.lots]
+          ),
           [[codes[0], busyCutoff]]
         )
       }),

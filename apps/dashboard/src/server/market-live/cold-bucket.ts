@@ -63,6 +63,10 @@ export const dayKeys = (date: WibDate) =>
       // One code's order books: its chunks behind a minute index
       // (cold-books.ts).
       book: (code: StockCode) => `${answers}/book/${code}.bin`,
+      // One Order queue level's snapshots, one encoded answer a line
+      // (cold-days.ts).
+      orderQueue: (code: StockCode, price: number) =>
+        `${answers}/order-queue/${code}/${price}.jsonl.gz`,
       // The tape's blocks behind its index (cold-tape.ts); a segment is
       // named by its first trade's number.
       tapeIndex: `${answers}/tape/index.json`,

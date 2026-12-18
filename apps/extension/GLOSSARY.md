@@ -1,6 +1,6 @@
 # Extension
 
-The relay: an unpacked Chrome MV3 extension that reads the owner's signed-in broker tabs and sends their raw frames to the dashboard's trading-day Durable Object. Words from `packages/relay/GLOSSARY.md` and `apps/dashboard/GLOSSARY.md`: **relay**, **feed**, **ingest envelope**, **ingest token**, **streaming hours**.
+The relay: an unpacked Chrome MV3 extension that reads the owner's signed-in broker tabs and sends their raw frames to the dashboard's trading-day Durable Object. Words from `packages/relay/GLOSSARY.md` and `apps/dashboard/GLOSSARY.md`: **relay**, **feed**, **ingest envelope**, **ingest token**, **streaming hours**, **Order queue**, **Queue lot**.
 
 ## Language
 

@@ -39,6 +39,7 @@ export {
   Backfill,
   Board,
   boardOf,
+  groupedNumber,
   CodeList,
   Connection,
   Feed,
@@ -50,6 +51,9 @@ export {
   IngestToken,
   MarketLivePath,
   OnDemandCodes,
+  OrderQueueCursor,
+  OrderQueuePrice,
+  OrderQueueRequestId,
   ProtocolVersionMismatch,
   RunningTrade,
   Select,
@@ -77,6 +81,8 @@ export {
 } from "./envelope.ts"
 export type {
   BackfillPage,
+  OrderQueuePage,
+  OrderQueueRequest,
   Candle,
   Footprint,
   FootprintCell,
@@ -146,6 +152,7 @@ export type {
   SweepPiece,
   SweepOrders,
   RecordedResource,
+  OrderQueueResource,
   TapeCursor,
 } from "./recorded-day.ts"
 export type { CodeKind, ListedCode } from "./code-list.ts"
@@ -236,13 +243,13 @@ export {
   STANDOUTS_PER_LEVEL,
   keptStandouts,
   shownStandouts,
-  standoutKey,
 } from "./standout-sweeps.ts"
 export type { RecordedSweeps } from "./sweeps.ts"
 export {
   decodeRecordedSweeps,
   encodeRecordedSweeps,
   joinSweeps,
+  sweepKey,
   sweepsOf,
 } from "./sweeps.ts"
 export {
@@ -257,3 +264,17 @@ export type { SectorMap } from "./sectors.ts"
 export { SpecialBoardPath, decodeSpecialBoard } from "./special-board.ts"
 export type { SpecialBoard } from "./special-board.ts"
 export { priceLimitsOf, tickAt, ticksBetween } from "./ticks.ts"
+export {
+  ORDER_QUEUE_PAGE_SIZE,
+  ORDER_QUEUE_WAIT,
+  decodeOrderQueueAnswer,
+  encodeOrderQueueAnswer,
+  joinOrderQueuePage,
+} from "./order-queue.ts"
+export type {
+  FetchedOrderQueue,
+  OrderQueueAnswer,
+  OrderQueueOrders,
+  OrderQueueSnapshot,
+  QueueOrder,
+} from "./order-queue.ts"

@@ -1,6 +1,6 @@
 // What the Worker (entry.ts, live-viewers.ts) and the trading-day Durable
 // Object (trading-day-object.ts) agree on when they talk.
-import { Schema } from "effect"
+import { Effect, Schema } from "effect"
 
 // The object's own paths. The entry builds a new request to them, so no
 // header a client sent reaches the object.
@@ -71,3 +71,8 @@ export type HeldSessions = typeof HeldSessions.Type
 // A sealed day's answers never change, so the browser keeps them (spec
 // apinrdw/kumora#138, "Recorded day loads").
 export const SEALED_CACHE = "private, max-age=31536000, immutable"
+
+// A recorded-day answer's caching: kept for good once its day is sealed,
+// never before, when the next flush may change it.
+export const recordedCache = (sealed: boolean) =>
+  Effect.succeed(sealed ? SEALED_CACHE : "no-store")

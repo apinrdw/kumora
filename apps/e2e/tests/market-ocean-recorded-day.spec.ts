@@ -1,17 +1,11 @@
 // Seam (b) of spec apinrdw/kumora#138, a recorded day, on Market Ocean: the
 // day strip's dropdown opens a day at its close under `?day=`, with its whole-day
-// candles, its tape and the RECORDED pill; the replay cursor scrubs back,
+// candles, its sweeps and the RECORDED pill; the replay cursor scrubs back,
 // plays forward and reads "Not recorded" in a relay gap; Today · live goes
-// back to the live page; a 401 answer sends the viewer to sign in. The tape's
-// Buyer and Seller show the broker codes the extension posted (spec
-// apinrdw/kumora#280). A kept Market Live Waves link lands here.
+// back to the live page; a 401 answer sends the viewer to sign in. A kept
+// Market Live Waves link lands here.
 import {
-  BROKER_CODES_AUTH_SCHEME,
-  BrokerCode,
-  BrokerCodesProtocolVersion,
-  TradeNumber,
   WibDate,
-  encodeBrokerCodesBatch,
   encodeRecordedCandles,
   recordedDayPath,
 } from "@workspace/relay"
@@ -29,7 +23,6 @@ import {
 } from "../support/clock"
 import { signInUrl } from "../support/flows"
 import {
-  TEST_INGEST_TOKEN,
   ajaibTradeToday,
   expectNoCodeListYet,
   freshCode,
@@ -101,7 +94,7 @@ test("the day strip opens a recorded day at its close, it replays, and Today · 
   // A wide desktop's width: 10 minutes of the footprint chart then read as
   // text in Market Ocean's charts column.
   await page.setViewportSize({ width: 5120, height: 1440 })
-  await page.goto(`${DASHBOARD}${PAGE}?code=${code}&pane=tape`)
+  await page.goto(`${DASHBOARD}${PAGE}?code=${code}`)
   const conditions = page.getByRole("group", { name: "Market conditions" })
   await expect(conditions.getByRole("list", { name: "Feeds" })).toBeVisible()
 
@@ -110,10 +103,11 @@ test("the day strip opens a recorded day at its close, it replays, and Today · 
   // trade (candles.ts), which is after the spec sent it and no later than the
   // page showing it, so a slow connection or object can't make the relay
   // close on trades still inside it.
-  const tape = page.getByRole("region", { name: "Running trades" })
-  await expect(
-    tape.locator(`tr[data-trade-number="${base + 2}"]`)
-  ).toBeVisible()
+  // The two buys are one sweep, numbered by its first trade.
+  const sweep = page
+    .getByRole("region", { name: "Sweep log" })
+    .locator(`[data-sweep-id="${base + 1}"]`)
+  await expect(sweep).toBeVisible()
   const arrivedBy = marketNow()
   // The relay closing flushes at once what has left its 5 s merge window
   // (candles.ts), so it closes once the trades have, rather than waiting for
@@ -166,19 +160,14 @@ test("the day strip opens a recorded day at its close, it replays, and Today · 
   )
   await expect(card.getByLabel("Net flow value")).toHaveText("—")
   await expect(card.getByLabel("RVOL value")).toHaveText("—")
-  await expect(
-    tape.locator(`tr[data-trade-number="${base + 2}"]`)
-  ).toBeVisible()
+  await expect(sweep).toBeVisible()
 
-  // Scrubbed back into the relay gap: nothing traded yet, and the book and
-  // tape say it wasn't recorded.
+  // Scrubbed back into the relay gap: nothing traded yet, and the book says
+  // it wasn't recorded.
   const scrubber = page.getByRole("slider", { name: "Replay cursor" })
   await scrubber.fill(String(gapFrom + 60_000))
   await expect(conditions).toContainText(`at ${wibTime(gapFrom + 60_000)}`)
-  await expect(tape.locator(`tr[data-trade-number="${base + 2}"]`)).toHaveCount(
-    0
-  )
-  await expect(tape.locator("tr[data-relay-gap]")).toContainText("Not recorded")
+  await expect(sweep).toHaveCount(0)
   await expect(
     page.getByRole("region", { name: "Order book", exact: true })
   ).toContainText("Not recorded")
@@ -203,9 +192,7 @@ test("the day strip opens a recorded day at its close, it replays, and Today · 
   await replay.getByRole("button", { name: "60×" }).click()
   await replay.getByRole("button", { name: "Play" }).click()
   await expect(last).toHaveText("505", { timeout: 15_000 })
-  await expect(
-    tape.locator(`tr[data-trade-number="${base + 2}"]`)
-  ).toBeVisible()
+  await expect(sweep).toBeVisible()
   await replay.getByRole("button", { name: "Pause" }).click()
   await expect(replay.getByRole("button", { name: "Play" })).toBeVisible()
 
@@ -325,11 +312,11 @@ test("a recorded day's Order book shows its day figures, VWAP, Net flow and RVOL
   await page.setViewportSize({ width: 5120, height: 1440 })
   // As the first test: closed once the trades left the merge window, and
   // recorded once the close's flush has run.
-  await page.goto(`${DASHBOARD}${PAGE}?code=${code}&pane=tape`)
+  await page.goto(`${DASHBOARD}${PAGE}?code=${code}`)
   await expect(
     page
-      .getByRole("region", { name: "Running trades" })
-      .locator(`tr[data-trade-number="${base + 2}"]`)
+      .getByRole("region", { name: "Sweep log" })
+      .locator(`[data-sweep-id="${base + 2}"]`)
   ).toBeVisible()
   const book = page.getByRole("region", { name: "Order book", exact: true })
   await page.waitForTimeout(untilMarketTime(marketNow() + MERGE_WINDOW))
@@ -417,109 +404,6 @@ test("a recorded day's Order book shows its day figures, VWAP, Net flow and RVOL
   await expect(figureIn(book, "VWAP")).toHaveText("—")
   await expect(book.getByLabel("Net flow value")).toHaveText("—")
   await expect(book.getByLabel("RVOL value")).toHaveText("—")
-})
-
-test("a recorded day's tape shows each trade's Buyer and Seller as the extension stored them", async ({
-  page,
-}) => {
-  const base = freshTradeNumbers()
-  const code = freshCode("BK")
-  const day = WibDate.make(wibToday())
-  const time = wibTime(marketNow())
-  const relay = await openIngest()
-  // Trade base + 1 carries the widest figures tape-list.tsx's COLUMN_PX
-  // promises to fit, and is bold as a big trade.
-  await relay.sendAjaib([
-    ajaibTradeToday({
-      seq: base + 1,
-      time,
-      ticker: code,
-      price: 45_000,
-      lot: 123_456,
-    }),
-    ajaibTradeToday({ seq: base + 2, time, ticker: code, price: 505, lot: 2 }),
-  ])
-  await page.goto(`${DASHBOARD}${PAGE}?code=${code}&pane=tape`)
-  const tape = page.getByRole("region", { name: "Running trades" })
-  const cells = (n: number) =>
-    tape.locator(`tr[data-trade-number="${n}"]`).locator("td")
-  // The live tape has no codes: its Buyer and Seller are blank.
-  await expect(cells(base + 2).nth(2)).toContainText("505")
-  await expect(cells(base + 2).nth(5)).toHaveText("")
-  await expect(cells(base + 2).nth(6)).toHaveText("")
-  const arrivedBy = marketNow()
-  // As the first test: closed once the trades left the merge window, and
-  // recorded once the close's flush has run.
-  await page.waitForTimeout(untilMarketTime(arrivedBy + MERGE_WINDOW))
-  relay.close()
-  await untilRecorded(page, day, code, 123_458)
-
-  // The extension stores the day's codes for trade base + 1 only.
-  const posted = await page.request.post(
-    `${DASHBOARD}/api/broker-codes/${day}`,
-    {
-      headers: {
-        authorization: `${BROKER_CODES_AUTH_SCHEME}${TEST_INGEST_TOKEN}`,
-      },
-      data: Effect.runSync(
-        encodeBrokerCodesBatch({
-          version: BrokerCodesProtocolVersion,
-          feed: "Ajaib",
-          day,
-          rows: [
-            [
-              TradeNumber.make(String(base + 1)),
-              {
-                buyer: BrokerCode.make("AK"),
-                buyerType: "F",
-                seller: BrokerCode.make("CD"),
-                sellerType: "D",
-              },
-            ],
-          ],
-        })
-      ),
-    }
-  )
-  expect(posted.status()).toBe(200)
-
-  await page.goto(`${DASHBOARD}${PAGE}?code=${code}&day=${day}&pane=tape`)
-  await expect(
-    page.getByRole("group", { name: "Market conditions" })
-  ).toContainText("RECORDED")
-  // `pane=tape` shows the tape in the right column's tabs.
-  await expect(
-    page
-      .getByRole("tablist", { name: "Market panes" })
-      .getByRole("tab", { selected: true })
-  ).toHaveText("Running trades")
-  // The price cell keeps its index; Buyer and Seller follow Value.
-  await expect(cells(base + 1).nth(2)).toContainText("45,000")
-  await expect(cells(base + 1).nth(3)).toHaveText("123,456")
-  await expect(cells(base + 1).nth(4)).toHaveText("Rp555.55 B")
-  await expect(cells(base + 1).nth(5)).toHaveText("AK [F]")
-  await expect(cells(base + 1).nth(6)).toHaveText("CD [D]")
-  // Price, Lot, Value, Buyer and Seller each show their whole text, at the
-  // desktop layout and at a phone's width.
-  const clipped = () =>
-    cells(base + 1).evaluateAll((tds) =>
-      tds
-        .slice(2, 7)
-        .filter((td) => td.scrollWidth > td.clientWidth)
-        .map((td) => td.textContent)
-    )
-  expect(await clipped()).toEqual([])
-  await page.setViewportSize({ width: 390, height: 844 })
-  // A phone shows one pane at a time, behind its tab bar
-  // (ocean-layout.tsx).
-  await page
-    .getByRole("tablist", { name: "Panes" })
-    .getByRole("tab", { name: "Tape" })
-    .click()
-  await expect(cells(base + 2).nth(2)).toContainText("505")
-  expect(await clipped()).toEqual([])
-  await expect(cells(base + 2).nth(5)).toHaveText("")
-  await expect(cells(base + 2).nth(6)).toHaveText("")
 })
 
 test("a 401 recorded day answer sends the viewer to sign in", async ({

@@ -5,14 +5,11 @@ import { DateTime, Effect, Order } from "effect"
 
 import type { StandoutLevel, StandoutSweep } from "./envelope.ts"
 import { STANDOUT_LEVELS, TradeNumberOrder } from "./envelope.ts"
+import { sweepKey } from "./sweeps.ts"
 
 // Decision: each standout level keeps its newest 500 sweeps
 // (packages/relay/docs/adr/0027-each-standout-level-keeps-its-newest-500-sweeps.md)
 export const STANDOUTS_PER_LEVEL = 500
-
-// A standout sweep's name for the day: its code and first trade's number.
-export const standoutKey = ({ code, sweep }: StandoutSweep) =>
-  Effect.succeed(`${code} ${sweep.firstTrade}`)
 
 const NewestFirst = Order.flip(
   Order.combine(
@@ -37,7 +34,7 @@ export const shownStandouts = (
   )
 
 // `held` with `arriving` joined, newest first, each sweep once by
-// `standoutKey` (the one in `held` kept), and only the rows some level shows
+// `sweepKey` (the one in `held` kept), and only the rows some level shows
 // (`shownStandouts`). `held` is a list this returned.
 export const keptStandouts = Effect.fnUntraced(function* (
   held: ReadonlyArray<StandoutSweep>,
@@ -45,10 +42,10 @@ export const keptStandouts = Effect.fnUntraced(function* (
 ) {
   if (arriving.length === 0) return held
   const keys = new Set<string>()
-  for (const row of held) keys.add(yield* standoutKey(row))
+  for (const row of held) keys.add(yield* sweepKey(row))
   const fresh: Array<StandoutSweep> = []
   for (const row of arriving) {
-    const key = yield* standoutKey(row)
+    const key = yield* sweepKey(row)
     if (keys.has(key)) continue
     keys.add(key)
     fresh.push(row)

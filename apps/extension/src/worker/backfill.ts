@@ -16,10 +16,9 @@ import {
 } from "@workspace/relay"
 import { Clock, DateTime, Effect, Option, Schema } from "effect"
 
-import type { Answer } from "./broker.ts"
 import type { RequestingTab } from "./pacer.ts"
 import type { TargetName } from "./settings.ts"
-import { RUNNING_TRADE_URL, tabCredential } from "./stockbit.ts"
+import { RUNNING_TRADE_URL, bearerFetch } from "./stockbit.ts"
 
 // Backfill makes about one REST call a second per site, the pace
 // apinrdw/kumora#61 set. It calls through the site's pacer (pacer.ts), which
@@ -99,20 +98,6 @@ const numbersOn = Effect.fnUntraced(function* (feed: Feed, body: string) {
   return Option.some<PageNumbers>({
     numbers,
     more: page.value.has_next === true,
-  })
-})
-
-// A GET from the Stockbit tab with its own bearer token; none without one.
-const bearerFetch = Effect.fnUntraced(function* (
-  tab: RequestingTab,
-  url: string
-) {
-  const credential = yield* tabCredential(tab)
-  if (Option.isNone(credential)) return Option.none<Answer>()
-  return yield* tab.request({
-    _tag: "fetch",
-    url,
-    headers: { authorization: `Bearer ${credential.value.accessToken}` },
   })
 })
 
