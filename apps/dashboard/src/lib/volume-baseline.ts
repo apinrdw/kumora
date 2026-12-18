@@ -1,16 +1,18 @@
 // A code's volume baseline (spec apinrdw/kumora#974, "Figures"): its mean
 // regular-board volume up to each minute of the day over the newest 20
-// recorded days it traded on, the denominator of its Relative volume. Today's
+// recorded days it traded on, partial days left out, the denominator of its Relative volume. Today's
 // trading-day object folds every code's from the days before it
 // (server/market-live/volume-baselines.ts); a recorded day's replay can fold
 // one code's the same way.
 import {
   MINUTE_MS,
   WIB_UTC_OFFSET_HOURS,
+  marketPhases,
+  type RelayGap,
   type StockCode,
   type WibDate,
 } from "@workspace/relay"
-import { Effect } from "effect"
+import { DateTime, Effect } from "effect"
 
 // One day's regular-board lots of a code by WIB minute of the day, ascending,
 // only the minutes it traded in.
@@ -45,6 +47,42 @@ export const earlierDays = (recorded: ReadonlyArray<WibDate>, day: WibDate) =>
       .reverse()
       .slice(0, LOOK_BACK_DAYS)
   )
+
+// How much of session 1 and 2 one relay gap covers that makes its day
+// partial. Not any gap: most last a few seconds, and nearly every day has
+// one.
+const PARTIAL_GAP_MS = MINUTE_MS
+const SESSIONS = new Set(["session-1", "session-2"])
+
+// Whether recorded day `date` is a partial day: one of its relay `gaps`
+// covers a minute or more of session 1 and 2, counted together, so its
+// volumes miss what traded then. A gap still open at the seal runs to the
+// sessions' end.
+// Decision: a Volume baseline leaves out partial days
+// (packages/relay/docs/adr/0031-today-s-object-keeps-every-code-s-volume-baseline.md)
+export const isPartialDay = Effect.fnUntraced(
+  function* (date: WibDate, gaps: ReadonlyArray<RelayGap>) {
+    if (gaps.length === 0) return false
+    const sessions = (yield* marketPhases(date)).filter((phase) =>
+      SESSIONS.has(phase.phase)
+    )
+    return gaps.some((gap) => {
+      const from = DateTime.toEpochMillis(gap.from)
+      const to =
+        gap.to === undefined ? Infinity : DateTime.toEpochMillis(gap.to)
+      let inside = 0
+      for (const session of sessions)
+        inside += Math.max(
+          0,
+          Math.min(to, DateTime.toEpochMillis(session.to)) -
+            Math.max(from, DateTime.toEpochMillis(session.from))
+        )
+      return inside >= PARTIAL_GAP_MS
+    })
+  },
+  // A day past the baked schedule has no sessions to miss.
+  Effect.catchTag("ScheduleYearMissing", () => Effect.succeed(false))
+)
 
 const DAY_MS = 86_400_000
 const WIB_OFFSET_MS = WIB_UTC_OFFSET_HOURS * 3_600_000

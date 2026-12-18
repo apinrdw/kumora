@@ -208,6 +208,7 @@ const makeEarlierBaseline = (day: WibDate, selected: StockCode) =>
                   code: selected,
                   recorded: strip.map((each) => each.day),
                   candles: (date) => fetchRecordedCandles(date, selected),
+                  gaps: fetchRecordedGaps,
                 })
                 for (const listener of listeners) listener()
               })

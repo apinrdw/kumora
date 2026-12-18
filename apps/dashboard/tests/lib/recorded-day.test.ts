@@ -4,6 +4,7 @@ import {
   WibDate,
   type Candle,
   type RecordedCandles,
+  type RelayGap,
 } from "@workspace/relay"
 import { DateTime, Effect, Option } from "effect"
 import { describe, expect, it } from "@effect/vitest"
@@ -266,8 +267,12 @@ describe("a recorded day's volume baseline of one code", () => {
   const wib = (date: WibDate, time: string) =>
     DateTime.makeUnsafe(`${date}T${time}:00+07:00`)
 
-  // Answers each day from `answers` and records what was asked.
-  const fromDays = (answers: Map<WibDate, Option.Option<RecordedCandles>>) => {
+  // Answers each day from `answers`, its relay gaps from `gaps` (none
+  // unless listed), and records what was asked.
+  const fromDays = (
+    answers: Map<WibDate, Option.Option<RecordedCandles>>,
+    gaps = new Map<WibDate, ReadonlyArray<RelayGap>>()
+  ) => {
     const asked: Array<WibDate> = []
     return {
       asked,
@@ -276,6 +281,7 @@ describe("a recorded day's volume baseline of one code", () => {
           asked.push(date)
           return answers.get(date) ?? Option.none()
         }),
+      gaps: (date: WibDate) => Effect.succeed(gaps.get(date) ?? []),
     }
   }
 
@@ -305,6 +311,7 @@ describe("a recorded day's volume baseline of one code", () => {
           code: BBCA,
           recorded: [...dates].reverse(),
           candles: days.candles,
+          gaps: days.gaps,
         })
         expect(baseline?.days).toBe(20)
         expect(yield* baselineVolumeAt(baseline!, 9 * 60)).toBe((390 + 20) / 20)
@@ -325,6 +332,7 @@ describe("a recorded day's volume baseline of one code", () => {
         code: BBCA,
         recorded: before,
         candles: days.candles,
+        gaps: days.gaps,
       })
       expect(baseline?.days).toBe(20)
       expect(new Set(days.asked)).toEqual(new Set(before.slice(0, 20)))
@@ -351,6 +359,7 @@ describe("a recorded day's volume baseline of one code", () => {
                 k === 0 ? Option.none() : Option.some(traded(date, 3))
               )
             }),
+          gaps: () => Effect.succeed([]),
         })
         expect(baseline?.days).toBe(20)
         expect(asked).not.toContain(before[21])
@@ -375,9 +384,73 @@ describe("a recorded day's volume baseline of one code", () => {
             code: BBCA,
             recorded: before,
             candles: days.candles,
+            gaps: days.gaps,
           })
         ).toBeUndefined()
         expect(days.asked).not.toContain(before[40])
+      })
+  )
+
+  it.effect(
+    "leaves out a partial day: one with a relay gap of a minute or more inside session 1 or 2",
+    () =>
+      Effect.gen(function* () {
+        // Every day traded 3 lots at 09:00 but the partial ones, which
+        // traded 1,000. before[0..3] are 10-15 to 10-12, Thursday to Monday.
+        const gap = (date: WibDate, from: string, to?: string): RelayGap => ({
+          from: DateTime.makeUnsafe(`${date}T${from}+07:00`),
+          ...(to === undefined
+            ? {}
+            : { to: DateTime.makeUnsafe(`${date}T${to}+07:00`) }),
+        })
+        const [thursday, wednesday, tuesday, monday] = before as [
+          WibDate,
+          WibDate,
+          WibDate,
+          WibDate,
+        ]
+        const gaps = new Map<WibDate, ReadonlyArray<RelayGap>>([
+          // A minute inside session 1.
+          [thursday, [gap(thursday, "10:00:00", "10:01:00")]],
+          // Still open at the seal, from 15:49 in session 2.
+          [wednesday, [gap(wednesday, "15:49:00")]],
+          // 30 s at session 1's end and 30 s at session 2's start: a
+          // minute inside them.
+          [tuesday, [gap(tuesday, "11:59:31", "13:30:30")]],
+          // 59 s, a few seconds' blips, and a long one in the break and
+          // after the close: kept.
+          [
+            monday,
+            [
+              gap(monday, "09:10:00", "09:10:59"),
+              gap(monday, "14:00:00", "14:00:04"),
+              gap(monday, "12:01:00", "13:29:00"),
+              gap(monday, "15:50:00", "16:30:00"),
+            ],
+          ],
+        ])
+        const partials = new Set([thursday, wednesday, tuesday])
+        const days = fromDays(
+          new Map(
+            before.map((date) => [
+              date,
+              Option.some(traded(date, partials.has(date) ? 1_000 : 3)),
+            ])
+          ),
+          gaps
+        )
+        const baseline = yield* earlierBaseline({
+          day: shown,
+          code: BBCA,
+          recorded: before,
+          candles: days.candles,
+          gaps: days.gaps,
+        })
+        expect(baseline?.days).toBe(20)
+        expect(yield* baselineVolumeAt(baseline!, 9 * 60)).toBe(3)
+        // The 20 traded days run 3 past the newest 20, as partial ones
+        // don't count.
+        expect(days.asked).toContain(before[22])
       })
   )
 })

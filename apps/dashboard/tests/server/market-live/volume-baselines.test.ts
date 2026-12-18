@@ -12,6 +12,7 @@ import {
 } from "@workspace/relay"
 import { WorkerEnv } from "@workspace/server"
 import { Effect } from "effect"
+import { gzipSync } from "node:zlib"
 import { TestClock } from "effect/testing"
 
 import { stripDays } from "@/server/market-live/day-calls"
@@ -79,11 +80,28 @@ const SIX_DAYS: ReadonlyArray<readonly [string, () => Response]> = [
   ["2026-10-28", () => untrDay(60, 20)],
 ]
 
-// The index's days, today's own among them, answering as `days` says and
-// counting each ask.
+// A day's relay gaps answer, each gap from and to WIB times on `date`; one
+// without `to` still open at the seal.
+const gapsAnswer = (
+  date: string,
+  gaps: ReadonlyArray<readonly [string, string?]>
+) =>
+  new Response(
+    JSON.stringify({
+      gaps: gaps.map(([from, to]) => ({
+        from: Date.parse(`${date}T${from}+07:00`),
+        ...(to === undefined ? {} : { to: Date.parse(`${date}T${to}+07:00`) }),
+      })),
+    })
+  )
+
+// The index's days, today's own among them, answering their lots as `days`
+// says and their relay gaps as `gaps` does, none unless listed, and counting
+// each ask of their lots.
 const earlier = (
   days: ReadonlyArray<readonly [string, () => Response]>,
-  asked: Array<string>
+  asked: Array<string>,
+  gaps: ReadonlyMap<string, () => Response> = new Map()
 ): EarlierDays => ({
   recorded: Effect.succeed([TODAY, ...days.map(([day]) => WibDate.make(day))]),
   dayVolumes: (date) =>
@@ -94,6 +112,8 @@ const earlier = (
         ? new Response(null, { status: 404 })
         : answer()
     }),
+  dayGaps: (date) =>
+    Effect.sync(() => gaps.get(date)?.() ?? gapsAnswer(date, [])),
 })
 
 // The index's days as the day index answers its strip, through the
@@ -393,5 +413,108 @@ describe("today's volume baselines", () => {
       assert.strictEqual(figures?.volume, 30)
       assert.isUndefined(figures?.baselineVolume)
     })
+  )
+
+  it.effect(
+    "leave out a partial day: one with a relay gap of a minute or more inside session 1 or 2",
+    () =>
+      Effect.gen(function* () {
+        const gaps = new Map([
+          // A minute and a half inside session 1.
+          [
+            "2026-11-04",
+            () => gapsAnswer("2026-11-04", [["10:00:00", "10:01:30"]]),
+          ],
+          // 59 s, and a long one in the break: kept.
+          [
+            "2026-11-05",
+            () =>
+              gapsAnswer("2026-11-05", [
+                ["09:10:00", "09:10:59"],
+                ["12:05:00", "13:25:00"],
+              ]),
+          ],
+        ])
+        const asked: Array<string> = []
+        const live = yield* today(memorySql(), earlier(SIX_DAYS, asked, gaps))
+        // 09:00: (10 + 20 + 40 + 50 + 60) / 5, without 11-04's 30.
+        assert.strictEqual((yield* live.untr)?.baselineVolume, 36)
+        // A partial day's lots are never asked for.
+        assert.notInclude(asked, "2026-11-04")
+      })
+  )
+
+  it.effect(
+    "read a cold day's relay gaps as its object answers them, gzipped",
+    () =>
+      Effect.gen(function* () {
+        const gzipped = gzipSync(
+          yield* Effect.promise(() =>
+            gapsAnswer("2026-11-04", [["10:00:00", "10:01:30"]]).text()
+          )
+        )
+        const gaps = new Map([
+          [
+            "2026-11-04",
+            () =>
+              new Response(gzipped, {
+                headers: { "Content-Encoding": "gzip" },
+              }),
+          ],
+        ])
+        const live = yield* today(memorySql(), earlier(SIX_DAYS, [], gaps))
+        assert.strictEqual((yield* live.untr)?.baselineVolume, 36)
+      })
+  )
+
+  it.effect("a day without relay gaps is a day not kept, with a warning", () =>
+    withLines("A recorded day has no relay gaps; not kept", (lines) =>
+      Effect.gen(function* () {
+        const gaps = new Map([
+          ["2026-11-04", () => new Response(null, { status: 404 })],
+        ])
+        const live = yield* today(memorySql(), earlier(SIX_DAYS, [], gaps))
+        assert.strictEqual((yield* live.untr)?.baselineVolume, 36)
+        assert.deepStrictEqual(lines, [{ date: "2026-11-04" }])
+      })
+    )
+  )
+
+  it.effect(
+    "a day whose relay gaps don't decode is a day not kept, with a warning",
+    () =>
+      withLines("A day's relay gaps don't decode; not kept", (lines) =>
+        Effect.gen(function* () {
+          const gaps = new Map([
+            ["2026-11-04", () => new Response('{"gaps":[{"from":"noon"}]}')],
+          ])
+          const live = yield* today(memorySql(), earlier(SIX_DAYS, [], gaps))
+          assert.strictEqual((yield* live.untr)?.baselineVolume, 36)
+          assert.strictEqual(lines.length, 1)
+        })
+      )
+  )
+
+  it.effect(
+    "a day refusing its relay gaps fails the read, which is tried again a minute on",
+    () =>
+      Effect.gen(function* () {
+        let refuse = true
+        const gaps = new Map([
+          [
+            "2026-11-04",
+            () =>
+              refuse
+                ? new Response(null, { status: 500 })
+                : gapsAnswer("2026-11-04", []),
+          ],
+        ])
+        const live = yield* today(memorySql(), earlier(SIX_DAYS, [], gaps))
+        assert.isUndefined((yield* live.untr)?.baselineVolume)
+        refuse = false
+        yield* TestClock.adjust("1 minute")
+        yield* TestClock.adjust("1 second")
+        assert.strictEqual((yield* live.untr)?.baselineVolume, 55)
+      })
   )
 })

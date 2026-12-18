@@ -3,7 +3,14 @@
 // code's regular-board lots by minute (`dayVolumesAnswer`), and today's
 // folds the recorded days before it once a day and keeps the result
 // (`makeVolumeBaselines`).
-import { StockCode, WibDate, type StockCode as Code } from "@workspace/relay"
+import { gunzipSync } from "node:zlib"
+
+import {
+  StockCode,
+  WibDate,
+  decodeRecordedGaps,
+  type StockCode as Code,
+} from "@workspace/relay"
 import type { WorkerEnv } from "@workspace/server"
 import { Effect, Schedule, Schema, Scope } from "effect"
 
@@ -11,6 +18,7 @@ import { isIndex } from "../../lib/bubbles.ts"
 import {
   baselineVolumeAt,
   earlierDays,
+  isPartialDay,
   makeBaselineFold,
   wibMinuteOf,
   type VolumeBaseline,
@@ -105,17 +113,68 @@ const SCHEMA = `CREATE TABLE IF NOT EXISTS volume_baselines (
   curve TEXT NOT NULL
 ) WITHOUT ROWID`
 
-// An earlier day's object answered neither its lots nor 404.
-class DayVolumesRefused extends Schema.TaggedError<DayVolumesRefused>()(
-  "DayVolumesRefused",
-  { date: WibDate, status: Schema.Int }
+// An earlier day's object answered neither its lots or relay gaps nor 404.
+class EarlierDayRefused extends Schema.TaggedError<EarlierDayRefused>()(
+  "EarlierDayRefused",
+  {
+    date: WibDate,
+    answer: Schema.Literals(["lots", "gaps"]),
+    status: Schema.Int,
+  }
 ) {}
+
+// A day's relay gaps as its object answered them; none for an answer that
+// doesn't decode, which the day would answer the same again. A cold day's is
+// its stored gzip, which this inflates unless the fetch already did: JSON
+// never starts with gzip's magic bytes.
+const dayGapsOf = (response: Response) =>
+  Effect.tryPromise(() => response.arrayBuffer()).pipe(
+    Effect.flatMap((buffer) => {
+      const bytes = new Uint8Array(buffer)
+      return Effect.try(() =>
+        new TextDecoder().decode(
+          bytes[0] === 0x1f && bytes[1] === 0x8b ? gunzipSync(bytes) : bytes
+        )
+      ).pipe(
+        Effect.flatMap(decodeRecordedGaps),
+        Effect.map(({ gaps }) => gaps),
+        Effect.orElseSucceed(() => undefined)
+      )
+    })
+  )
 
 // SQLite refused the read's rows or the fact of its days.
 class BaselinesNotStored extends Schema.TaggedError<BaselinesNotStored>()(
   "BaselinesNotStored",
   { cause: Schema.Defect() }
 ) {}
+
+// Whether a day's relay gaps keep it in the baselines: not a partial day,
+// nor one whose gaps were never stored or don't decode, each logged.
+// Decision: a Volume baseline leaves out partial days
+// (packages/relay/docs/adr/0031-today-s-object-keeps-every-code-s-volume-baseline.md)
+const keptForGaps = Effect.fnUntraced(function* (
+  earlier: EarlierDays,
+  date: WibDate
+) {
+  const response = yield* earlier.dayGaps(date)
+  if (response.status === 404) {
+    yield* Effect.logWarning("A recorded day has no relay gaps; not kept").pipe(
+      Effect.annotateLogs({ date })
+    )
+    return false
+  }
+  if (!response.ok)
+    return yield* new EarlierDayRefused({
+      date,
+      answer: "gaps",
+      status: response.status,
+    })
+  const gaps = yield* dayGapsOf(response)
+  if (gaps !== undefined) return !(yield* isPartialDay(date, gaps))
+  yield* Effect.logWarning("A day's relay gaps don't decode; not kept", date)
+  return false
+})
 
 // What today's object reads its baselines through. Each fails typed, never
 // as a defect, so the read's retry sees it.
@@ -124,6 +183,10 @@ export interface EarlierDays {
   readonly recorded: Effect.Effect<ReadonlyArray<WibDate>, unknown, WorkerEnv>
   // Asks a day's object for its answer to ObjectPath.dayVolumes.
   readonly dayVolumes: (
+    date: WibDate
+  ) => Effect.Effect<Response, unknown, WorkerEnv>
+  // Asks a day's object for its relay gaps, its recorded Gaps answer.
+  readonly dayGaps: (
     date: WibDate
   ) => Effect.Effect<Response, unknown, WorkerEnv>
 }
@@ -173,6 +236,8 @@ export const makeVolumeBaselines = Effect.fnUntraced(function* (options: {
     const folded = yield* makeBaselineFold
     const kept: Array<WibDate> = []
     for (const date of days) {
+      // A partial day's lots are never asked for.
+      if (!(yield* keptForGaps(earlier, date))) continue
       const response = yield* earlier.dayVolumes(date)
       // The day index lists the day, so a 404 is a day whose lots were
       // never stored: a short baseline, which a warning makes visible.
@@ -183,7 +248,11 @@ export const makeVolumeBaselines = Effect.fnUntraced(function* (options: {
         continue
       }
       if (!response.ok)
-        return yield* new DayVolumesRefused({ date, status: response.status })
+        return yield* new EarlierDayRefused({
+          date,
+          answer: "lots",
+          status: response.status,
+        })
       const entries = yield* dayEntries(
         yield* Effect.tryPromise(() => response.text())
       )

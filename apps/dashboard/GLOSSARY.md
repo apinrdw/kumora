@@ -314,7 +314,7 @@ A stock code's regular-board volume over the trading day so far, over its Volume
 _Avoid_: Volume ratio, unusual volume
 
 **Volume baseline**:
-A stock code's average regular-board volume up to each minute of the day across the last 20 recorded days before it that it traded on, among the newest 40 recorded days before it, skipping days it didn't trade or the terminal didn't keep; with fewer than 5 such days it has none. The denominator of its Relative volume. Today's trading-day object reads every code's once a day and keeps it.
+A stock code's average regular-board volume up to each minute of the day across the last 20 recorded days before it that it traded on, among the newest 40 recorded days before it, skipping days it didn't trade, days the terminal didn't keep, and partial days; with fewer than 5 such days it has none. The denominator of its Relative volume. Today's trading-day object reads every code's once a day and keeps it.
 _Avoid_: Average volume, ADV
 
 **Market Ocean**:
@@ -416,6 +416,10 @@ _Avoid_: Market status, session (for the whole day)
 **Recorded day**:
 A past trading day the terminal kept, fixed after the day closes, that a viewer can replay.
 _Avoid_: History, archive day
+
+**Partial day**:
+A recorded day with a relay gap of a minute or more inside session 1 or 2. Its volumes miss what traded during the gap, so a Volume baseline leaves it out.
+_Avoid_: gappy day, incomplete day
 
 **Hot day**:
 A recorded day whose broker codes can still change: not yet complete, and among the newest ten trading days.
