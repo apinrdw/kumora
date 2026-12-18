@@ -369,3 +369,36 @@ test("the standout level picker offers All, 1%, 5% and 10%, All by default, whic
   expect(page.listed()).toBe(3)
   page.unmount()
 })
+
+// UNTR's sweeps newest first: a level 1, an unranked, a level 10 and a level 5
+// standout, the first and last Big trades.
+const ranked = [
+  sweep(4, 40, 20_000),
+  sweep(3, 30, 10),
+  sweep(2, 20, 10),
+  sweep(1, 10, 10_000),
+]
+const rank = (page: ReturnType<typeof mount>) => {
+  page.apply(delta(ranked))
+  page.standout(1, ranked[0]!)
+  page.standout(10, ranked[2]!)
+  page.standout(5, ranked[3]!)
+}
+
+test("each level lists only the standouts at or under it, and the header counts the rows shown", () => {
+  const page = mount()
+  rank(page)
+  page.pick("1%")
+  expect(page.level()).toBe("1%")
+  expect(page.rowLevels()).toStrictEqual(["1"])
+  expect(page.shown()).toBe("showing 1")
+  page.pick("5%")
+  expect(page.rowLevels()).toStrictEqual(["1", "5"])
+  expect(page.bigShown()).toBe("Big 2")
+  page.pick("10%")
+  expect(page.rowLevels()).toStrictEqual(["1", "10", "5"])
+  expect(page.shown()).toBe("showing 3")
+  page.pick("All")
+  expect(page.rowLevels()).toStrictEqual(["1", null, "10", "5"])
+  page.unmount()
+})

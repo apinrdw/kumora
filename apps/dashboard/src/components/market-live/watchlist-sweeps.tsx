@@ -31,8 +31,9 @@ const unheard = () => () => undefined
 const NO_ROWS: ReadonlyArray<CodeSweep> = []
 
 // A recorded day's standouts: none.
-const NO_LEVELS: Pick<StandoutStore, "level" | "subscribe"> = {
+const NO_LEVELS: Pick<StandoutStore, "level" | "shown" | "subscribe"> = {
   level: () => undefined,
+  shown: () => [],
   subscribe: () => () => {},
 }
 
