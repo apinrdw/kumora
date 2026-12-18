@@ -14,6 +14,8 @@ let root: Root | undefined
 
 afterEach(() => {
   act(() => root?.unmount())
+  vi.restoreAllMocks()
+  window.localStorage.clear()
   root = undefined
   document.body.innerHTML = ""
 })
@@ -187,4 +189,106 @@ test("says so when its group has no codes", () => {
     />
   )
   expect(container.textContent).toContain("No codes are down")
+})
+
+// The header's sort button named `name`.
+const sortButton = (container: HTMLElement, name: string) =>
+  [...container.querySelectorAll("th button")].find(
+    (button) => button.textContent === name
+  )
+
+const click = (element: Element | undefined) =>
+  act(() => {
+    element?.dispatchEvent(new MouseEvent("click", { bubbles: true }))
+  })
+
+const ariaSorts = (container: HTMLElement) =>
+  Object.fromEntries(
+    [...container.querySelectorAll("th")].map((th) => [
+      th.textContent,
+      th.getAttribute("aria-sort"),
+    ])
+  )
+
+const UP_ROWS = [row("BBRI", 2, 5e9), row("ADRO", 5, 1e9), row("TLKM", 1, 9e9)]
+
+test("a header click sorts by its column, and a second click reverses it", () => {
+  const container = mount(
+    <BreadthList
+      group="up"
+      rows={UP_ROWS}
+      selected={StockCode.make("BBCA")}
+      onSelect={noSelect}
+    />
+  )
+  click(sortButton(container, "Value"))
+  expect(codesShown(container)).toEqual(["TLKM", "BBRI", "ADRO"])
+  expect(ariaSorts(container)).toMatchObject({
+    Value: "descending",
+    "Change %": "none",
+  })
+  click(sortButton(container, "Value"))
+  expect(codesShown(container)).toEqual(["ADRO", "BBRI", "TLKM"])
+  expect(ariaSorts(container)).toMatchObject({ Value: "ascending" })
+})
+
+test("the picked sort survives a remount and applies to every group", () => {
+  const up = mount(
+    <BreadthList
+      group="up"
+      rows={UP_ROWS}
+      selected={StockCode.make("BBCA")}
+      onSelect={noSelect}
+    />
+  )
+  click(sortButton(up, "Value"))
+  act(() => root?.unmount())
+
+  const down = mount(
+    <BreadthList
+      group="down"
+      rows={[row("BBRI", -2, 5e9), row("ADRO", -5, 1e9), row("TLKM", -1, 9e9)]}
+      selected={StockCode.make("BBCA")}
+      onSelect={noSelect}
+    />
+  )
+  expect(codesShown(down)).toEqual(["TLKM", "BBRI", "ADRO"])
+  expect(ariaSorts(down)).toMatchObject({ Value: "descending" })
+})
+
+test("with storage blocked each group keeps its default sort", () => {
+  window.localStorage.setItem(
+    "kumora:market-ocean:breadth-sort",
+    JSON.stringify({ key: "value", dir: "desc" })
+  )
+  // Each read fails, as a blocked localStorage does.
+  vi.spyOn(window, "localStorage", "get").mockReturnValue(
+    undefined as unknown as Storage
+  )
+  const container = mount(
+    <BreadthList
+      group="up"
+      rows={UP_ROWS}
+      selected={StockCode.make("BBCA")}
+      onSelect={noSelect}
+    />
+  )
+  expect(codesShown(container)).toEqual(["ADRO", "BBRI", "TLKM"])
+  expect(ariaSorts(container)).toMatchObject({ "Change %": "descending" })
+})
+
+test("a stored sort this list cannot read falls back to the defaults", () => {
+  window.localStorage.setItem(
+    "kumora:market-ocean:breadth-sort",
+    JSON.stringify({ key: "name", dir: "up" })
+  )
+  const container = mount(
+    <BreadthList
+      group="up"
+      rows={UP_ROWS}
+      selected={StockCode.make("BBCA")}
+      onSelect={noSelect}
+    />
+  )
+  expect(codesShown(container)).toEqual(["ADRO", "BBRI", "TLKM"])
 })
