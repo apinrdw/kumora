@@ -911,8 +911,8 @@ describe("radii and labels", () => {
     () =>
       Effect.gen(function* () {
         // A few codes, each of which would fill past the cap.
-        const scale = yield* bubbleScale([100, 60, 30, 10], 800, 600)
-        const cap = Math.sqrt(800 * 600) / 15
+        const scale = yield* bubbleScale([100, 60, 30, 10], 1600, 1200)
+        const cap = Math.sqrt(1600 * 1200) / 15
         expect(radiusOf(scale, 100)).toBeCloseTo(cap)
         expect(radiusOf(scale, 100) / radiusOf(scale, 60)).toBeCloseTo(
           Math.sqrt(100 / 60)

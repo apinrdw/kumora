@@ -876,6 +876,9 @@ const MIN_RADIUS = 18
 // side √(width·height): about INET's on a phone's Top 100 map, so one or two
 // codes far larger than the rest don't take the map from the others.
 const MAX_SHARE = 1 / 15
+// The smallest the cap gets, as on a desktop's small map pane: room for a
+// logo above a code, its metric and its size figure.
+const MIN_CAP = 60
 // The share of the bubbles the cap may clip. When more would reach it, the
 // whole map scales down instead, so a map of a few codes keeps their sizes
 // apart.
@@ -902,8 +905,8 @@ export const bubbleRadius = (
 // fill FILL of a `width` × `height` canvas (px), but no smaller than the
 // floor, which is smaller when more than 300 are shown. The floored bubbles'
 // area comes out of the larger ones', so the larger shrink to make room for
-// the small ones' codes. No bubble is larger than the cap, at most half the
-// height: the largest tenth may be clipped to it, and when more would reach
+// the small ones' codes. No bubble is larger than the cap, never under
+// MIN_CAP but at most half the height: the largest tenth may be clipped to it, and when more would reach
 // it, every bubble shrinks until only they do. A canvas with no room, as a
 // hidden tab's, scales every bubble to nothing.
 export const bubbleScale = (
@@ -915,7 +918,10 @@ export const bubbleScale = (
     const minRadius = sizes.length > 300 ? 4 : MIN_RADIUS
     const maxRadius = Math.max(
       minRadius,
-      Math.min(MAX_SHARE * Math.sqrt(Math.max(0, width * height)), height / 2)
+      Math.min(
+        Math.max(MIN_CAP, MAX_SHARE * Math.sqrt(Math.max(0, width * height))),
+        height / 2
+      )
     )
     const total = sizes.reduce((held, size) => held + size, 0)
     if (total <= 0 || width <= 0 || height <= 0)
