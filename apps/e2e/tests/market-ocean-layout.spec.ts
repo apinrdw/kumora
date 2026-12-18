@@ -1,8 +1,8 @@
 // Market Ocean at each width (apinrdw/kumora#915, spec apinrdw/kumora#908,
 // "Layout", and spec apinrdw/kumora#983): two tab groups that hold the same
 // panes at every width, Market (Map · Sonar · Events; from 2560 px Map ·
-// Sonar, the events under the Sonar's halves) and Code (Sweeps · All codes
-// · Watchlist sweeps), the readout right under the book at
+// Sonar, the events under the Sonar's halves) and Code (Sweeps · Watchlist
+// sweeps · All codes), the readout right under the book at
 // every width (spec apinrdw/kumora#996), and a Watchlist · Book bar below
 // 1280 px. A hidden pane stays mounted, a resize remounts none, and each
 // bar's tab is in the URL.
@@ -239,8 +239,8 @@ const MARKET: Record<string, Name> = { Map: "Map", Sonar: "Sonar" }
 const WITH_EVENTS: Record<string, Name> = { ...MARKET, Events: "Events" }
 const CODE: Record<string, Name> = {
   Sweeps: "Sweeps",
-  "All codes": "All codes",
   "Watchlist sweeps": "Watchlist sweeps",
+  "All codes": "All codes",
 }
 
 // The readout sits right under the book, the Code bar under the readout.
@@ -277,8 +277,8 @@ test("from 2560 px, the Market group fills the right column and the readout and 
   await expect(market.getByRole("tab")).toHaveText(["Map", "Sonar", "Breadth"])
   await expect(code.getByRole("tab")).toHaveText([
     "Sweeps",
-    "All codes",
     "Watchlist sweeps",
+    "All codes",
   ])
   await expect(column).toHaveCount(0)
   const [strip, watchlist, charts, book, marketBar, codeBar, map] =
@@ -353,7 +353,7 @@ test("from 2560 px, the Market group fills the right column and the readout and 
 
   // The arrow keys, Home and End move along each bar.
   await keysMove(page, market, ["Map", "Sonar", "Breadth"])
-  await keysMove(page, code, ["Sweeps", "All codes", "Watchlist sweeps"])
+  await keysMove(page, code, ["Sweeps", "Watchlist sweeps", "All codes"])
 
   // A reload opens the tabs the URL names.
   await code.getByRole("tab", { name: "All codes" }).click()
@@ -425,8 +425,8 @@ test("from 1280 px, the Market group fills the right column with an Events tab, 
   ])
   await expect(code.getByRole("tab")).toHaveText([
     "Sweeps",
-    "All codes",
     "Watchlist sweeps",
+    "All codes",
   ])
   await expect(column).toHaveCount(0)
   // The watchlist books, the book over the readout over the Code group, the
@@ -486,7 +486,7 @@ test("from 1280 px, the Market group fills the right column with an Events tab, 
     await expect(all[always]).toBeVisible()
 
   await keysMove(page, market, ["Map", "Sonar", "Events", "Breadth"])
-  await keysMove(page, code, ["Sweeps", "All codes", "Watchlist sweeps"])
+  await keysMove(page, code, ["Sweeps", "Watchlist sweeps", "All codes"])
 
   // A reload opens the tabs the URL names. Hydrated first: before, the
   // Sonar's feed shows in each place it may be.
@@ -737,8 +737,8 @@ test.describe("on a phone", () => {
     ])
     await expect(code.getByRole("tab")).toHaveText([
       "Sweeps",
-      "All codes",
       "Watchlist sweeps",
+      "All codes",
     ])
     const COLUMN: Record<string, Name> = {
       Watchlist: "Watchlist",
@@ -797,7 +797,7 @@ test.describe("on a phone", () => {
 
     await keysMove(page, column, ["Watchlist", "Book"])
     await keysMove(page, market, ["Map", "Sonar", "Events", "Breadth"])
-    await keysMove(page, code, ["Sweeps", "All codes", "Watchlist sweeps"])
+    await keysMove(page, code, ["Sweeps", "Watchlist sweeps", "All codes"])
   })
 })
 
