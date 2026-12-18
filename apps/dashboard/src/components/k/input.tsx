@@ -1,4 +1,5 @@
-import type { TablerIcon } from "@tabler/icons-react"
+import { IconX, type TablerIcon } from "@tabler/icons-react"
+import { InputClear, InputGroup } from "@ui-sdk/react/input"
 import { Input } from "@workspace/ui/components/input"
 import { Label } from "@workspace/ui/components/label"
 import { cn } from "@workspace/ui/lib/utils"
@@ -77,9 +78,70 @@ export type KInputProps = Omit<ComponentProps<typeof Input>, "size"> & {
   icon?: TablerIcon
   /** Keyboard shortcut hint, e.g. "/" or "⌘K". */
   shortcut?: string
+  /** Name of a clear button that shows while the field has text. */
+  clearLabel?: string
   /** Class for the outer field stack; `inputClassName` styles the input. */
   className?: string
   inputClassName?: string
+}
+
+// ui-sdk's default look draws an input group as a 32 px box of its own around
+// the field, which already has KInput's border, height and focus style.
+const BARE_GROUP =
+  "h-auto min-w-auto gap-0 rounded-none border-0 bg-transparent p-0 text-inherit opacity-100 outline-none [cursor:inherit] [font-size:inherit] [&_input::-webkit-search-cancel-button]:hidden"
+
+// InputClear works only inside an InputGroup; every other KInput keeps a plain
+// wrapper.
+function FieldFrame({
+  icon: Icon,
+  clearable,
+  children,
+}: {
+  icon: TablerIcon | undefined
+  clearable: boolean
+  children: ReactNode
+}) {
+  const frame = "relative flex items-center"
+  const content = (
+    <>
+      {Icon && (
+        <Icon
+          aria-hidden
+          stroke={1.75}
+          className="pointer-events-none absolute left-3 size-4.5 text-muted-foreground"
+        />
+      )}
+      {children}
+    </>
+  )
+  return clearable ? (
+    <InputGroup className={cn(frame, BARE_GROUP)}>{content}</InputGroup>
+  ) : (
+    <div className={frame}>{content}</div>
+  )
+}
+
+function FieldEnd({
+  shortcut,
+  clearLabel,
+}: Pick<KInputProps, "shortcut" | "clearLabel">) {
+  return (
+    <>
+      {shortcut && (
+        <kbd className="num pointer-events-none absolute right-2 rounded-xs border border-border px-1 text-[11px] leading-4 text-muted-foreground">
+          {shortcut}
+        </kbd>
+      )}
+      {clearLabel && (
+        <InputClear
+          aria-label={clearLabel}
+          className="absolute right-1.5 grid size-6 place-items-center rounded-xs text-muted-foreground hover:text-foreground"
+        >
+          <IconX aria-hidden className="size-3.5" />
+        </InputClear>
+      )}
+    </>
+  )
 }
 
 export function KInput({
@@ -91,6 +153,7 @@ export function KInput({
   size = "sm",
   icon: Icon,
   shortcut,
+  clearLabel,
   className,
   inputClassName,
   ...props
@@ -106,14 +169,7 @@ export function KInput({
       error={error}
       className={className}
     >
-      <div className="relative flex items-center">
-        {Icon && (
-          <Icon
-            aria-hidden
-            stroke={1.75}
-            className="pointer-events-none absolute left-3 size-4.5 text-muted-foreground"
-          />
-        )}
+      <FieldFrame icon={Icon} clearable={clearLabel !== undefined}>
         <Input
           id={id}
           aria-invalid={error ? true : undefined}
@@ -123,17 +179,13 @@ export function KInput({
             FIELD_HEIGHT[size],
             "px-3 md:text-[13px]",
             Icon && "pl-9",
-            shortcut && "pr-9",
+            (shortcut || clearLabel) && "pr-9",
             inputClassName
           )}
           {...props}
         />
-        {shortcut && (
-          <kbd className="num pointer-events-none absolute right-2 rounded-xs border border-border px-1 text-[11px] leading-4 text-muted-foreground">
-            {shortcut}
-          </kbd>
-        )}
-      </div>
+        <FieldEnd shortcut={shortcut} clearLabel={clearLabel} />
+      </FieldFrame>
     </KField>
   )
 }

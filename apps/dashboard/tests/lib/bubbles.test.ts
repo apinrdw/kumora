@@ -16,10 +16,11 @@ import {
   applyMessage,
   applyTrades,
   BUBBLE_WINDOWS,
+  bubbleLabel,
+  bubbleRadius,
   bubbleScale,
   bubbleTone,
   bubblesOf,
-  codeFontSize,
   makeMarketFlow,
   missingFromBackfill,
   sizeFigure,
@@ -829,15 +830,22 @@ describe("out-of-session window ends", () => {
 })
 
 describe("radii and labels", () => {
+  const radiusOf = (...args: Parameters<typeof bubbleRadius>) =>
+    Effect.runSync(bubbleRadius(...args))
+
   it.effect(
     "sizes by the root of the metric to fill about 34 % of the canvas, with a floor",
     () =>
       Effect.gen(function* () {
-        const { k, minRadius } = yield* bubbleScale([400, 100], 1000, 500)
-        const area = (size: number) => Math.PI * (k * Math.sqrt(size)) ** 2
-        expect((area(400) + area(100)) / (1000 * 500)).toBeCloseTo(0.34)
-        expect(k * Math.sqrt(400)).toBeCloseTo(2 * k * Math.sqrt(100))
-        expect(minRadius).toBe(18)
+        const sizes = [400, ...Array.from({ length: 100 }, () => 100)]
+        const scale = yield* bubbleScale(sizes, 1000, 500)
+        const area = sizes.reduce(
+          (total, size) => total + Math.PI * radiusOf(scale, size) ** 2,
+          0
+        )
+        expect(area / (1000 * 500)).toBeCloseTo(0.34)
+        expect(radiusOf(scale, 400)).toBeCloseTo(2 * radiusOf(scale, 100))
+        expect(scale.minRadius).toBe(18)
         expect(
           (yield* bubbleScale(
             Array.from({ length: 301 }, () => 1),
@@ -852,14 +860,20 @@ describe("radii and labels", () => {
     "takes the floored bubbles' area from the larger ones, which shrink",
     () =>
       Effect.gen(function* () {
-        // One code far larger than 99 small ones, all of which floor.
-        const sizes = [10_000, ...Array.from({ length: 99 }, () => 1)]
-        const { k, minRadius } = yield* bubbleScale(sizes, 1000, 500)
-        const largest = k * Math.sqrt(10_000)
-        const unfloored = Math.sqrt((0.34 * 1000 * 500) / (Math.PI * 10_099))
-        expect(largest).toBeLessThan(unfloored * 100)
-        // The canvas's FILL holds the floored bubbles and the larger one.
-        const area = Math.PI * largest ** 2 + 99 * Math.PI * minRadius ** 2
+        // Twenty mid-size codes beside 80 small ones, all of which floor.
+        const sizes = [
+          ...Array.from({ length: 20 }, () => 10_000),
+          ...Array.from({ length: 80 }, () => 1),
+        ]
+        const scale = yield* bubbleScale(sizes, 1000, 500)
+        expect(radiusOf(scale, 1)).toBe(scale.minRadius)
+        const mid = radiusOf(scale, 10_000)
+        expect(mid).toBeLessThan(scale.maxRadius)
+        const unfloored = Math.sqrt((0.34 * 1000 * 500) / (Math.PI * 200_080))
+        expect(mid).toBeLessThan(unfloored * 100)
+        // The canvas's FILL holds the floored bubbles and the larger ones.
+        const area =
+          20 * Math.PI * mid ** 2 + 80 * Math.PI * scale.minRadius ** 2
         expect(area / (1000 * 500)).toBeCloseTo(0.34)
       })
   )
@@ -868,8 +882,52 @@ describe("radii and labels", () => {
     Effect.gen(function* () {
       // One code far larger than the rest, on Market Live Waves' short panel.
       const sizes = [1_000_000, 1, 1]
-      const { k } = yield* bubbleScale(sizes, 1300, 278)
-      expect(2 * k * Math.sqrt(1_000_000)).toBeCloseTo(278)
+      const scale = yield* bubbleScale(sizes, 1300, 278)
+      expect(2 * radiusOf(scale, 1_000_000)).toBeLessThanOrEqual(278)
+    })
+  )
+
+  it.effect(
+    "caps a bubble's radius at a fifteenth of the canvas's mean side",
+    () =>
+      Effect.gen(function* () {
+        // A phone's map: BBRI and BMRI far larger than the rest, drawn no
+        // larger than INET.
+        const sizes = [
+          1_350,
+          1_340,
+          394,
+          ...Array.from({ length: 97 }, (_, i) => 5 + i),
+        ]
+        const scale = yield* bubbleScale(sizes, 963, 1690)
+        const cap = Math.sqrt(963 * 1690) / 15
+        expect(radiusOf(scale, 1_350)).toBeCloseTo(cap)
+        expect(radiusOf(scale, 1_340)).toBeCloseTo(cap)
+        for (const size of sizes)
+          expect(radiusOf(scale, size)).toBeLessThanOrEqual(cap + 1e-9)
+      })
+  )
+
+  it.effect(
+    "scales the whole map down when more than a tenth would reach the cap",
+    () =>
+      Effect.gen(function* () {
+        // A few codes, each of which would fill past the cap.
+        const scale = yield* bubbleScale([100, 60, 30, 10], 1600, 1200)
+        const cap = Math.sqrt(1600 * 1200) / 15
+        expect(radiusOf(scale, 100)).toBeCloseTo(cap)
+        expect(radiusOf(scale, 100) / radiusOf(scale, 60)).toBeCloseTo(
+          Math.sqrt(100 / 60)
+        )
+      })
+  )
+
+  it.effect("never caps below 60 px, room for a logo and all three lines", () =>
+    Effect.gen(function* () {
+      // A 2560 px desktop's map pane: a fifteenth of it is about 30 px.
+      const scale = yield* bubbleScale([400, 100, 50], 542, 369)
+      expect(radiusOf(scale, 400)).toBeCloseTo(60)
+      expect(radiusOf(scale, 400) / radiusOf(scale, 100)).toBeCloseTo(2)
     })
   )
 
@@ -881,38 +939,168 @@ describe("radii and labels", () => {
     })
   )
 
-  // A code's width at a 1 px font, about four capitals in the map's bold.
+  // Each line's width at a 1 px font: four capitals in the map's bold, a
+  // metric such as +12.34 % and a size figure such as Rp60.82 M.
   const FOUR_CAPITALS = 2.6
+  const WIDTHS = { code: FOUR_CAPITALS, metric: 3.6, figure: 4.9 }
+  const written = (radius: number, hasLogo = false, widths = WIDTHS) =>
+    Effect.map(bubbleLabel(radius, widths, { hasLogo }), ({ lines, logo }) => ({
+      lines: lines.map(({ line }) => line),
+      sizes: lines.map(({ size }) => size),
+      logo: logo !== undefined,
+    }))
 
-  it.effect("writes the code of every bubble from the map's 18 px floor", () =>
+  it.effect("writes a four-capital code and nothing else at the floor", () =>
     Effect.gen(function* () {
-      expect(yield* codeFontSize(18, FOUR_CAPITALS)).toBeDefined()
-      // Only All's 4 px floor, over 300 codes, leaves a bubble unwritten.
-      expect(yield* codeFontSize(17.9, FOUR_CAPITALS)).toBeUndefined()
+      expect(yield* written(18)).toEqual({
+        lines: ["code"],
+        sizes: [11],
+        logo: false,
+      })
+    })
+  )
+
+  it.effect("writes the code and its metric in a bubble of about 30 px", () =>
+    Effect.gen(function* () {
+      expect(yield* written(30)).toEqual({
+        lines: ["code", "metric"],
+        sizes: [11, 11],
+        logo: false,
+      })
     })
   )
 
   it.effect(
-    "writes a code at a readable size that fits within its bubble",
+    "gives up the size figure first, then the metric, then the code",
     () =>
       Effect.gen(function* () {
-        // Four capitals at the floor read at 10 px, as on a larger bubble.
-        expect(yield* codeFontSize(18, FOUR_CAPITALS)).toBe(10)
-        for (const radius of [18, 20, 24, 28]) {
-          const size = (yield* codeFontSize(radius, FOUR_CAPITALS))!
-          expect(size * FOUR_CAPITALS).toBeLessThanOrEqual(2 * radius * 0.86)
-          expect(size).toBeGreaterThanOrEqual(7)
-        }
-        // A larger bubble keeps the size it had, a third of its radius.
-        expect(yield* codeFontSize(50, FOUR_CAPITALS)).toBe(18)
-        expect(yield* codeFontSize(120, FOUR_CAPITALS)).toBe(30)
+        const shown = []
+        for (let radius = 80; radius >= 0; radius -= 0.5)
+          shown.push((yield* written(radius)).lines.join(" "))
+        expect([...new Set(shown)]).toEqual([
+          "code metric figure",
+          "code metric",
+          "code",
+          "",
+        ])
       })
   )
 
-  it.effect("writes no code smaller than 7 px", () =>
+  it.effect("writes no line under 11 px at any radius", () =>
     Effect.gen(function* () {
-      // Six wide capitals at the floor would need a font under 7 px.
-      expect(yield* codeFontSize(18, 4.6)).toBeUndefined()
+      for (let radius = 0; radius <= 200; radius += 0.25)
+        for (const hasLogo of [false, true])
+          for (const size of (yield* written(radius, hasLogo)).sizes)
+            expect(size).toBeGreaterThanOrEqual(11)
+    })
+  )
+
+  it.effect("writes nothing in a bubble whose code is too wide at 11 px", () =>
+    Effect.gen(function* () {
+      // Six wide capitals, like ANDA-W, at the floor: once shrunk to 7 px.
+      expect(yield* written(18, false, { ...WIDTHS, code: 4.6 })).toEqual({
+        lines: [],
+        sizes: [],
+        logo: false,
+      })
+    })
+  )
+
+  it.effect("shrinks a long code to its bubble's width, not below 11 px", () =>
+    Effect.gen(function* () {
+      // A third of 50 px is 18 px, but seven wide capitals fit at about 15 px.
+      const { lines, sizes } = yield* written(50, false, {
+        ...WIDTHS,
+        code: 5.5,
+      })
+      expect(lines[0]).toBe("code")
+      expect(sizes[0]).toBeGreaterThan(15)
+      expect(sizes[0]).toBeLessThan(16)
+    })
+  )
+
+  it.effect("writes a long code shrunk to exactly its bubble's width", () =>
+    Effect.gen(function* () {
+      // Seven wide capitals in 36 px fit alone at about 11.1 px, where the
+      // code's width and the circle's meet.
+      const { lines, sizes } = yield* written(36, false, {
+        ...WIDTHS,
+        code: 5.5,
+      })
+      expect(lines).toEqual(["code"])
+      expect(sizes[0]).toBeGreaterThan(11)
+      expect(sizes[0]).toBeLessThan(11.2)
+    })
+  )
+
+  it.effect(
+    "writes the code whenever it fits alone at 11 px, and never when it overflows",
+    () =>
+      Effect.gen(function* () {
+        // How far an 11 px code overflows 0.86 of the circle's width at the
+        // edge of its 1.1 line box; it fits at zero or less.
+        const overflow = (radius: number, code: number) =>
+          code * 11 -
+          2 * 0.86 * Math.sqrt(Math.max(0, radius ** 2 - (11 * 0.55) ** 2))
+        const unwritten = []
+        for (let code = 1; code <= 9; code += 0.25)
+          for (let radius = 0; radius <= 200; radius += 0.125) {
+            const over = overflow(radius, code)
+            const { lines } = yield* written(radius, false, { ...WIDTHS, code })
+            if (over <= 0 && lines[0] !== "code")
+              unwritten.push({ radius, code })
+            // A hundredth of a pixel is past any rounding.
+            if (over > 0.01) expect(lines).toEqual([])
+          }
+        expect({ unwritten: unwritten.length, first: unwritten[0] }).toEqual({
+          unwritten: 0,
+          first: undefined,
+        })
+      })
+  )
+
+  it.effect(
+    "draws the logo only when the code, metric and figure all fit",
+    () =>
+      Effect.gen(function* () {
+        // At 40 px the three lines fit, but not with a logo above them.
+        expect(yield* written(40, true)).toMatchObject({
+          lines: ["code", "metric", "figure"],
+          logo: false,
+        })
+        expect((yield* written(80, true)).logo).toBe(true)
+        expect((yield* written(80, false)).logo).toBe(false)
+        // A bubble that gives up its figure gives up its logo too.
+        for (let radius = 0; radius <= 200; radius += 0.5) {
+          const label = yield* written(radius, true)
+          if (label.logo) expect(label.lines).toHaveLength(3)
+        }
+      })
+  )
+
+  it.effect("stacks the logo and lines apart, inside the bubble", () =>
+    Effect.gen(function* () {
+      for (let radius = 10; radius <= 200; radius += 0.5) {
+        const { lines, logo } = yield* bubbleLabel(radius, WIDTHS, {
+          hasLogo: true,
+        })
+        // Each line's em box, and the logo's square, top to bottom.
+        const boxes = lines.map(({ y, size }) => [y - size / 2, y + size / 2])
+        if (logo !== undefined) boxes.unshift([logo.y, logo.y + logo.size])
+        for (const [i, [top, bottom]] of boxes.entries()) {
+          expect(top).toBeGreaterThanOrEqual(-radius)
+          expect(bottom).toBeLessThanOrEqual(radius)
+          if (i > 0) expect(top).toBeGreaterThanOrEqual(boxes[i - 1]![1]!)
+        }
+      }
+    })
+  )
+
+  it.effect("keeps the code's 30 px cap and the lines' 0.58 and 0.5", () =>
+    Effect.gen(function* () {
+      expect((yield* written(50)).sizes[0]).toBe(18)
+      expect((yield* written(120)).sizes).toEqual([30, 17.4, 15])
+      expect((yield* written(300, true)).sizes).toEqual([30, 17.4, 15])
     })
   )
 
