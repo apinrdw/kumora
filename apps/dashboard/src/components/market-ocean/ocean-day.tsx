@@ -4,7 +4,7 @@ import { IHSG, type RecordedDay, type WibDate } from "@workspace/relay"
 import { Effect } from "effect"
 import { useCallback, useEffect, useMemo } from "react"
 
-import { MarketFlowFigures } from "@/components/market-bubbles/market-strip-bar"
+import { useStripNow } from "@/components/market-bubbles/use-strip-now"
 import type { MarketClock } from "@/components/market-bubbles/use-market-flow"
 import { useCodeNames } from "@/components/market-bubbles/use-bubble-frame"
 import { useBubbleView } from "@/components/market-bubbles/use-bubble-view"
@@ -25,6 +25,8 @@ import {
   OceanLayout,
   type BarTabs,
 } from "@/components/market-ocean/ocean-layout"
+import { OceanFigures } from "@/components/market-ocean/ocean-figures"
+import { OceanBreadth } from "@/components/market-ocean/ocean-breadth"
 import { OceanMap } from "@/components/market-ocean/ocean-map"
 import {
   LiveDayOnly,
@@ -37,6 +39,7 @@ import type { HomeSlot } from "@/components/use-rehomed"
 import { eventKey } from "@/lib/book-events"
 import { rememberStock } from "@/lib/last-stock"
 import type { MarketOceanSearch } from "@/lib/market-ocean-search"
+import type { Breadth, BreadthGroup } from "@/lib/market-strip"
 import type { MarketEvent } from "@/lib/order-flow-events"
 import type { ClosedMarket } from "@/server/market-live/closed-market"
 
@@ -101,8 +104,8 @@ function useOceanHref() {
 }
 
 /**
- * The market panes on `market`'s day: the strip's market figures, the map
- * and the Sonar, over the page's one viewer socket and its listeners
+ * The market panes on `market`'s day: the strip's market figures, the map,
+ * the Sonar and Breadth, the strip and Breadth on one read each second, over the page's one viewer socket and its listeners
  * (market-listeners.ts). On the live day the socket feeds the page
  * (`view.apply`).
  */
@@ -134,10 +137,26 @@ function useMarketPanes(
   const hrefOf = useOceanHref()
   const { bubbles } = listeners
   const { clockOffset } = clock
+  const strip = useStripNow(
+    market === "past" ? undefined : bubbles.flow,
+    clockOffset
+  )
+  // Switching the Breadth group, a view as a bar's tab is, replaces the
+  // entry; Up, the default, leaves the URL.
+  const pickGroup = (group: BreadthGroup) =>
+    void route.navigate({
+      search: (previous) => ({
+        ...previous,
+        breadth: group === "up" ? undefined : group,
+      }),
+      replace: true,
+      resetScroll: false,
+    })
   if (market === "past")
     return {
       figures: undefined,
       map: <LiveDayOnly label="Market map" />,
+      breadth: <LiveDayOnly label="Breadth" />,
       sonar: () => <LiveDayOnly label="Sonar" />,
       feed: undefined,
       events: <LiveDayOnly label="Events" />,
@@ -145,9 +164,24 @@ function useMarketPanes(
   const sonarFreshness = (
     <PaneFreshness market={market} status={listeners.radar.status} />
   )
+  const mapFreshness = <PaneFreshness market={market} status={bubbles.status} />
   return {
-    figures: (
-      <MarketFlowFigures flow={bubbles.flow} clockOffset={clockOffset} />
+    figures: strip && (
+      <OceanFigures
+        figures={strip.figures}
+        selected={view.selected}
+        onSelect={view.select}
+      />
+    ),
+    breadth: (
+      <OceanBreadth
+        breadth={strip?.figures.breadth ?? NO_BREADTH}
+        selected={view.selected}
+        onSelect={view.select}
+        group={route.search.breadth ?? "up"}
+        onGroup={pickGroup}
+        freshness={mapFreshness}
+      />
     ),
     map: (
       <OceanMap
@@ -160,7 +194,7 @@ function useMarketPanes(
         selected={view.selected}
         hrefOf={hrefOf}
         onSelect={view.select}
-        freshness={<PaneFreshness market={market} status={bubbles.status} />}
+        freshness={mapFreshness}
       />
     ),
     sonar: (feed: HomeSlot) => (
@@ -181,6 +215,9 @@ function useMarketPanes(
     ),
   }
 }
+
+// Breadth before the strip's first read.
+const NO_BREADTH: Breadth = { up: [], down: [], unchanged: [] }
 
 // The Sonar's feed before the page hydrates lists no code's events.
 const NO_CODES: ReadonlySet<StockCode> = new Set()
@@ -290,6 +327,7 @@ export function MarketOceanDay({
           map: marketPanes.map,
           sonar: marketPanes.sonar,
           events: marketPanes.events,
+          breadth: marketPanes.breadth,
           feed: marketPanes.feed,
         }}
         tabs={tabs}

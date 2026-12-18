@@ -333,6 +333,10 @@ _Avoid_: Heatmap, bubble chart, Market Ocean Bubbles (the retired page)
 The span of trading a bubble's figures cover: the last 30 seconds, the current minute plus the minutes before it (1m, 5m, 15m, 30m, 1h), or the day so far (D). Out of session it ends at the day's last trade.
 _Avoid_: Timeframe, period
 
+**Breadth**:
+Today's stock codes split into Up, Down and Unchanged by their last price against their previous close; a code with no trade today or no previous close is in none of them. Market Ocean's header counts each, and its Breadth pane, a tab of its Market group, lists each one's codes. Today only.
+_Avoid_: Movers, advancers / decliners
+
 **Buy/Sell delta %**:
 Buy-aggressor value minus sell-aggressor value, over their sum, for one stock code or sector in a window. It is in rupiah, unlike Delta, which is in lots.
 _Avoid_: Net flow, delta (alone)

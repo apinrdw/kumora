@@ -1,9 +1,9 @@
-import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs"
+import { Tabs, TabsPanel } from "@ui-sdk/react/tabs"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 import { useSyncExternalStore, type ReactNode } from "react"
 
-import { kFocus } from "@/components/k/styles"
+import { KTabBar } from "@/components/k/tab-bar"
 import { useFillViewport } from "@/components/market-live/use-fill-viewport"
 import { useHome, useRehomed, type HomeSlot } from "@/components/use-rehomed"
 import type {
@@ -37,11 +37,12 @@ const useWidth = (): Width | undefined =>
   useSyncExternalStore(onWidth, widthNow, noWidth)
 
 // Each bar's tabs at each width: no Events tab from 2560 px, where the
-// Sonar holds the events. The Code bar's are the same at every width.
+// Sonar holds the events; Breadth at every width. The Code bar's are the
+// same at every width.
 const MARKET: Record<Width, ReadonlyArray<MarketTab>> = {
-  narrow: ["map", "sonar", "events"],
-  mid: ["map", "sonar", "events"],
-  wide: ["map", "sonar"],
+  narrow: ["map", "sonar", "events", "breadth"],
+  mid: ["map", "sonar", "events", "breadth"],
+  wide: ["map", "sonar", "breadth"],
 }
 const CODE: ReadonlyArray<CodeTab> = ["sweeps", "allCodes", "watchlistSweeps"]
 const COLUMN: ReadonlyArray<ColumnTab> = ["watchlist", "book"]
@@ -51,6 +52,7 @@ const NAMES: Record<Tab, string> = {
   map: "Map",
   sonar: "Sonar",
   events: "Events",
+  breadth: "Breadth",
   sweeps: "Sweeps",
   allCodes: "All codes",
   watchlistSweeps: "Watchlist sweeps",
@@ -104,35 +106,16 @@ function Bar<T extends Tab>({
 }: {
   label: string
   tabs: ReadonlyArray<T>
-  // A tab pressed, the shown one too, which ui-sdk doesn't report.
   onPress: (tab: T) => void
   className: string
 }) {
   return (
-    <TabsList
-      aria-label={label}
-      className={cn(
-        "flex gap-0.5 overflow-x-auto rounded-md border border-border bg-sidebar p-0.5 text-[13px]",
-        className
-      )}
-    >
-      {tabs.map((tab) => (
-        // ui-sdk marks the selected tab `data-selected=""`, which the
-        // project's `data-selected:` variant (`="true"`) misses.
-        <TabsTab
-          key={tab}
-          value={tab}
-          onClick={() => onPress(tab)}
-          className={cn(
-            "data-[selected]:bg-elevated m-0 block h-auto min-w-0 flex-auto cursor-pointer truncate rounded-sm border-0 px-2 py-1 text-center text-[13px] font-normal whitespace-nowrap text-muted-foreground hover:text-foreground data-[selected]:text-foreground",
-            kFocus,
-            "focus-visible:-outline-offset-2"
-          )}
-        >
-          {NAMES[tab]}
-        </TabsTab>
-      ))}
-    </TabsList>
+    <KTabBar
+      label={label}
+      tabs={tabs.map((tab) => ({ value: tab, label: NAMES[tab] }))}
+      onPress={onPress}
+      className={className}
+    />
   )
 }
 
@@ -181,13 +164,13 @@ const NARROW = {
 
 // The fixed cells, each a grid area of its own.
 type Cell = "strip" | "charts" | "watchlistBooks" | "book" | "readout"
-type Content = Cell | "map" | "events"
+type Content = Cell | "map" | "events" | "breadth"
 
 /**
  * Market Ocean's layout (spec apinrdw/kumora#908, "Layout", and
  * apinrdw/kumora#983): one CSS grid placed by width, with two tab groups
  * that hold the same panes at every width, Market (the map, the Sonar and
- * its events) and Code (the selected code's sweep log, All codes,
+ * its events, and Breadth) and Code (the selected code's sweep log, All codes,
  * and Watchlist sweeps), and a Watchlist · Book bar below
  * 1280 px. The readout sits right under the book at every width (spec
  * apinrdw/kumora#996). From 2560 px, four columns under the strip: the
@@ -383,6 +366,7 @@ export function OceanLayout({
           </>,
           "[grid-area:market] max-[80rem]:h-[min(75svh,48rem)] min-[80rem]:contain-size"
         )}
+        {panel("breadth", panes.breadth, cn("[grid-area:market]", SIZED))}
       </Tabs>
       <Tabs
         value={shown.pane}

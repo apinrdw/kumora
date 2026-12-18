@@ -1,7 +1,8 @@
 // What /market-ocean reads from its URL (spec apinrdw/kumora#908, "URL"):
 // the selected code, the recorded day and the book event a link lands on, as
 // Market Live Waves reads them, the map's view as Market Ocean Bubbles reads
-// it, and each tab bar's tab (spec apinrdw/kumora#983, "URL schema"). Live
+// it, each tab bar's tab (spec apinrdw/kumora#983, "URL schema") and the
+// Breadth pane's group (spec apinrdw/kumora#1022). Live
 // Waves' `panel` and Big only are not read.
 import type { StockCode } from "@workspace/client"
 import type { WibDate } from "@workspace/relay"
@@ -12,9 +13,10 @@ import {
   type MarketBubblesSearch,
 } from "@/lib/market-bubbles-search"
 import { parseMarketLiveSearch } from "@/lib/market-live-search"
+import { BreadthGroup } from "@/lib/market-strip"
 
 // The Market bar's tabs.
-const MarketTab = Schema.Literals(["map", "sonar", "events"])
+const MarketTab = Schema.Literals(["map", "sonar", "events", "breadth"])
 export type MarketTab = typeof MarketTab.Type
 // The Market tabs an old link's `pane` could name: there was no Events tab.
 const OldMarket = Schema.Literals(["map", "sonar"])
@@ -39,6 +41,8 @@ export interface MarketOceanSearch extends MarketBubblesSearch {
   // The Code bar's, under the key `pane`, as links before #983 named it.
   readonly pane?: CodeTab | undefined
   readonly column?: ColumnTab | undefined
+  // The Breadth pane's group sub-tab (spec apinrdw/kumora#1022).
+  readonly breadth?: BreadthGroup | undefined
   readonly event?: string | undefined
 }
 
@@ -70,6 +74,9 @@ export const parseMarketOceanSearch = (
         ),
         column: Option.getOrUndefined(
           Option.orElse(column(raw.column), () => column(raw.pane))
+        ),
+        breadth: Option.getOrUndefined(
+          Schema.decodeUnknownOption(BreadthGroup)(raw.breadth)
         ),
         event,
         ...map,
