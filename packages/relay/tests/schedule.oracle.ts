@@ -61,18 +61,19 @@ The model is the day plan, written from Rule II-A, ADR 0004 and the IDX
 holiday announcements, with no import of the schedule. It expands a date
 into its seconds, so the interval laws are its maximal runs, not a copy of
 production's merge. Histories are instants: a random time of a day between
-November 2025 and February 2028, or a time within 1.5 s of an edge of the
+November 2024 and February 2028, or a time within 1.5 s of an edge of the
 day plan. Constructed histories enter Fridays, a weekday holiday, a
 weekend, an unbaked year, each edge's millisecond and the match minutes.
 The driver records each answer as data, epoch milliseconds for instants,
 and a failure as its tag; the check compares it with the model exactly.
 
 Limits: `closedTradingDay`'s look-back past the first baked year
-(2026-01-01, and 2026-01-02 before 08:40) is outside its law's domain, since
+(2025-01-01, and 2025-01-02 before 08:40) is outside its law's domain, since
 the schedule does not say whether it fails or gives none there. The holiday
 lists are checked against the model's copy of the IDX announcements, not
-the announcements themselves; the existing tests' 239 and 241 counts check
-that copy.
+the announcements themselves; the existing tests' 236, 239 and 241 counts
+check that copy. The timetable is the regular one on every date: 2025's
+Ramadan weeks, which ran shorter hours, read as regular days.
 */
 import { oracleProperty, differs, pass } from "@tanstack/oracles"
 import type { ConstructedHistory, Observation } from "@tanstack/oracles"
@@ -110,8 +111,15 @@ const clock = (time: string) => {
   return h * H + m * M + s * S
 }
 
-// Peng-00171/BEI.POP/09-2025 (2026) and IDX's 2027 trading holiday calendar.
+// Peng-00213/BEI.POP/10-2024 with Peng-00149/BEI.POP/08-2025's 18 August
+// (2025), Peng-00171/BEI.POP/09-2025 (2026) and IDX's 2027 trading holiday
+// calendar.
 const HOLIDAYS: Readonly<Record<number, ReadonlySet<string>>> = {
+  2025: new Set(
+    "01-01 01-27 01-28 01-29 03-28 03-31 04-01 04-02 04-03 04-04 04-07 04-18 05-01 05-12 05-13 05-29 05-30 06-06 06-09 06-27 08-18 09-05 12-25 12-26 12-31".split(
+      " "
+    )
+  ),
   2026: new Set(
     "01-01 01-16 02-16 02-17 03-18 03-19 03-20 03-23 03-24 04-03 05-01 05-14 05-15 05-27 05-28 06-01 06-16 08-17 08-25 12-24 12-25 12-31".split(
       " "
@@ -134,8 +142,9 @@ type Phase =
   | "closed"
   | "holiday"
 
-// Rule II-A, Kep-00158/BEI/10-2026 IV.2: [phase, first second, just after
-// the last second]. Only Friday differs, with a longer break.
+// Rule II-A, Kep-00158/BEI/10-2026 IV.2, the same hours as Kep-00003/BEI/04-2025
+// before it outside Ramadan: [phase, first second, just after the last
+// second]. Only Friday differs, with a longer break.
 type Stretch = readonly [Phase, number, number]
 const timetable = (friday: boolean): ReadonlyArray<Stretch> => [
   ["pre-opening", clock("08:45:00"), clock("09:00:00")],
@@ -242,7 +251,7 @@ const runsOf = <A>(day: number, value: (at: number) => A | undefined) => {
   return runs
 }
 
-// Both searches end where the baked years end, before 2026 or after 2027.
+// Both searches end where the baked years end, before 2025 or after 2027.
 const latestTradingDayBefore = (day: number) => {
   for (let before = day - 1; dayPlan(before).baked; before--)
     if (dayPlan(before).trading) return dateOf(before)
@@ -268,7 +277,7 @@ const nextOpenOf = (instant: number) => {
   }
 }
 
-// ---- Histories: instants on days from November 2025 to February 2028.
+// ---- Histories: instants on days from November 2024 to February 2028.
 
 interface History {
   readonly day: number
@@ -301,7 +310,7 @@ const EDGES = [
 const EDGE = (time: string) => EDGES.indexOf(clock(time))
 const EDGE_REACH = 1_500
 
-const FIRST_DAY = dayOf("2025-11-01")
+const FIRST_DAY = dayOf("2024-11-01")
 const LAST_DAY = dayOf("2028-02-29")
 
 const histories = (first: number, last: number) =>
@@ -358,6 +367,11 @@ const baseConstructed: ReadonlyArray<ConstructedHistory<History>> = [
     build: onDay("2026-08-17", "12:00:01"),
   },
   {
+    name: "a weekday holiday IDX added",
+    enters: ["weekday holiday"],
+    build: onDay("2025-08-18", "12:00:01"),
+  },
+  {
     name: "weekend",
     enters: ["weekend"],
     build: onDay("2026-11-14", "09:00:00"),
@@ -366,6 +380,11 @@ const baseConstructed: ReadonlyArray<ConstructedHistory<History>> = [
     name: "unbaked year",
     enters: ["unbaked year"],
     build: onDay("2028-02-01", "09:00:00"),
+  },
+  {
+    name: "unbaked year before",
+    enters: ["unbaked year"],
+    build: onDay("2024-12-31", "09:00:00"),
   },
   {
     name: "post-trading ends",
@@ -381,7 +400,7 @@ const BASE_STATES = [
   "edge millisecond",
 ]
 // The same dates for a law of dates, where no edge is in play.
-const dateConstructed = baseConstructed.slice(0, 4).map((each) => ({
+const dateConstructed = baseConstructed.slice(0, 6).map((each) => ({
   ...each,
   enters: each.enters.filter((state) => state !== "edge millisecond"),
 }))
@@ -463,7 +482,7 @@ oracleProperty({
     statement:
       "For every date in a baked year, isTradingDay is true exactly when the date is Monday to Friday and off that year's IDX holiday list; a date in any other year fails with ScheduleYearMissing.",
     authority:
-      "packages/relay/src/schedule.ts, the holidays comment (IDX's yearly announcement; a year with no entry fails with ScheduleYearMissing); Peng-00171/BEI.POP/09-2025 and IDX's 2027 calendar.",
+      "packages/relay/src/schedule.ts, the holidays comment (IDX's yearly announcement; a year with no entry fails with ScheduleYearMissing); Peng-00213/BEI.POP/10-2024 and Peng-00149/BEI.POP/08-2025, Peng-00171/BEI.POP/09-2025 and IDX's 2027 calendar.",
     limits:
       "The holiday lists are checked against the model's copy of the announcements.",
   },
@@ -748,7 +767,7 @@ oracleProperty({
 
 const CLOSED_DAY = "the closed-market day"
 // From the first date whose look-back stays in baked years: see the limits.
-const FIRST_CLOSED_DAY = dayOf("2026-01-03")
+const FIRST_CLOSED_DAY = dayOf("2025-01-03")
 const LAST_BAKED_DAY = dayOf("2027-12-31")
 const before = (base: History) => -1 - (Math.abs(base.offset) % EDGE_REACH)
 oracleProperty({
@@ -760,7 +779,7 @@ oracleProperty({
     authority:
       "packages/relay/src/schedule.ts, the closedTradingDay comment (spec apinrdw/kumora#138, Closed market and recorded days).",
     limits:
-      "Instants whose look-back reaches a year with no holiday list (2026-01-01, and 2026-01-02 before 08:40) are outside the domain: the schedule does not say whether the answer fails or is none there.",
+      "Instants whose look-back reaches a year with no holiday list (2025-01-01, and 2025-01-02 before 08:40) are outside the domain: the schedule does not say whether the answer fails or is none there.",
   },
   histories: {
     arbitrary: histories(FIRST_CLOSED_DAY, LAST_BAKED_DAY),
@@ -777,7 +796,7 @@ oracleProperty({
       "year turn",
     ],
     constructed: [
-      ...baseConstructed.filter(({ name }) => name !== "unbaked year"),
+      ...baseConstructed.filter(({ name }) => !name.startsWith("unbaked year")),
       {
         name: "Monday before streaming",
         enters: ["before streaming"],
@@ -797,6 +816,11 @@ oracleProperty({
         name: "new year's day",
         enters: ["year turn", "weekday holiday"],
         build: onDay("2027-01-01", "09:00:00"),
+      },
+      {
+        name: "into 2026",
+        enters: ["year turn", "weekday holiday"],
+        build: onDay("2026-01-01", "09:00:00"),
       },
     ],
   },
@@ -869,6 +893,11 @@ oracleProperty({
         name: "at the open",
         enters: ["at the open", "edge millisecond"],
         build: onDay("2026-11-09", "08:45:00", () => 0),
+      },
+      {
+        name: "into 2026",
+        enters: ["year turn"],
+        build: onDay("2025-12-30", "17:00:00"),
       },
       {
         name: "into 2027",
@@ -1051,7 +1080,9 @@ oracleProperty({
       "weekend",
       "edge millisecond",
     ],
-    constructed: baseConstructed.filter(({ name }) => name !== "unbaked year"),
+    constructed: baseConstructed.filter(
+      ({ name }) => !name.startsWith("unbaked year")
+    ),
   },
   resolve: instantOf,
   reached: instantStates,

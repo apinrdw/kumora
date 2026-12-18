@@ -1912,7 +1912,7 @@ describe("a day with no tape", () => {
         })
         yield* TestClock.setTime(wib("19:00:00").epochMilliseconds)
         assert.deepStrictEqual(yield* sideOf(HISTORY), ["none"])
-        assert.deepStrictEqual(yield* sideOf(WibDate.make("2025-10-01")), [
+        assert.deepStrictEqual(yield* sideOf(WibDate.make("2024-10-01")), [
           "buy",
         ])
       })
