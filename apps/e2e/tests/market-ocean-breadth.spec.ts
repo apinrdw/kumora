@@ -34,14 +34,15 @@ const subTab = (page: Page, group: string) =>
     .getByRole("tablist", { name: "Breadth groups" })
     .getByRole("tab", { name: new RegExp(`^${group} \\d+$`) })
 
-// The header's count of `group`.
-const headerCount = async (page: Page, group: string) => {
-  const text = await page
+// The header's count of `group` as a button, named "Up 12".
+const countButton = (page: Page, group: string) =>
+  page
     .getByRole("group", { name: "Market figures" })
-    .getByLabel(group, { exact: true })
-    .textContent()
-  return Number(text?.replace(/\D/g, ""))
-}
+    .getByRole("button", { name: new RegExp(`^${group} \\d+$`) })
+
+// The header's count of `group`.
+const headerCount = async (page: Page, group: string) =>
+  Number((await countButton(page, group).textContent())?.replace(/\D/g, ""))
 
 test("the Breadth tab lists today's Up and Down codes with the header's counts, and a row click selects its code", async ({
   page,
@@ -94,7 +95,9 @@ test("the Breadth tab lists today's Up and Down codes with the header's counts, 
     )
   }).toPass()
 
+  // The group picked lands in the URL.
   await subTab(page, "Down").click()
+  await expect(page).toHaveURL(/[?&]breadth=down(&|$)/)
   const downList = breadth(page).getByRole("table", { name: "Down codes" })
   const downRow = downList.getByRole("row").filter({ hasText: down })
   await expect(downRow).toContainText("5.00%")
@@ -207,6 +210,26 @@ test("the Breadth tab is in the Market group at every width", async ({
   }
 })
 
+test("a link opens the Breadth group it names, and Up, the default, leaves the URL", async ({
+  page,
+}) => {
+  await page.goto(
+    `${DASHBOARD}${PAGE}?code=BBCA&market=breadth&breadth=unchanged`
+  )
+  await expect(subTab(page, "Unchanged")).toHaveAttribute(
+    "aria-selected",
+    "true"
+  )
+  // A click before the page hydrates does nothing: click until it takes.
+  await expect(async () => {
+    await subTab(page, "Down").click()
+    await expect(page).toHaveURL(/[?&]breadth=down(&|$)/, { timeout: 1_000 })
+  }).toPass()
+  await subTab(page, "Up").click()
+  await expect(page).not.toHaveURL(/[?&]breadth=/)
+  await expect(page).toHaveURL(/[?&]market=breadth(&|$)/)
+})
+
 test("on a recorded day the Breadth tab says it shows the live day only", async ({
   page,
 }) => {
@@ -219,12 +242,6 @@ test("on a recorded day the Breadth tab says it shows the live day only", async 
     "Live day only"
   )
 })
-
-// The header's count of `group` as a button, named "Up 12".
-const countButton = (page: Page, group: string) =>
-  page
-    .getByRole("group", { name: "Market figures" })
-    .getByRole("button", { name: new RegExp(`^${group} \\d+$`) })
 
 test("a header count opens its group's list, and a row click selects its code and closes it", async ({
   page,
@@ -287,26 +304,82 @@ test("a header count opens its group's list, and a row click selects its code an
 test("on a phone a count's popover fits the screen and its table scrolls inside it", async ({
   page,
 }) => {
+  // A code's previous close reaches the map's flow in the backfill it asks
+  // for each minute: up to a minute's wait.
+  test.setTimeout(120_000)
+  const flat = freshCode("PF")
+  const base = freshTradeNumbers()
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto(`${DASHBOARD}${PAGE}?code=BBCA`)
+  await expect(
+    page.getByRole("region", { name: "Market map", includeHidden: true })
+  ).toHaveAttribute("data-flow", "live")
+
+  // A code traded at its previous close: Unchanged.
+  const relay = await openIngest()
+  await relay.sendStockbit([stockbitLivePriceFrameNow(flat, 1_000, 1_000)])
+  await relay.sendAjaib([
+    ajaibTradeToday({
+      seq: base + 1,
+      time: wibTime(marketNow()),
+      ticker: flat,
+      price: 1_000,
+      lot: 3,
+    }),
+  ])
+  relay.close()
+
   const popover = page.getByRole("dialog", { name: "Unchanged codes" })
   await expect(async () => {
     await countButton(page, "Unchanged").click()
     await expect(popover).toBeVisible({ timeout: 1_000 })
   }).toPass()
+  await expect(popover.getByRole("row").filter({ hasText: flat })).toBeVisible({
+    timeout: 90_000,
+  })
+
   const box = await popover.boundingBox()
   expect(box).not.toBeNull()
   expect((box?.x ?? -1) >= 0).toBe(true)
   expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(390)
-  // The page never widens past the screen.
+
+  // The table is wider than the popover, so it scrolls sideways inside it
+  // while the page stays put, never wider than the screen.
+  const scroller = popover.getByRole("table").locator("xpath=..")
+  const sideways = () =>
+    scroller.evaluate((el) => ({
+      overflow: el.scrollWidth - el.clientWidth,
+      left: el.scrollLeft,
+    }))
+  expect((await sideways()).overflow).toBeGreaterThan(0)
+  await scroller.evaluate((el) => {
+    el.scrollLeft = el.scrollWidth
+  })
+  expect((await sideways()).left).toBeGreaterThan(0)
   expect(
-    await page.evaluate(() => document.documentElement.scrollWidth)
-  ).toBeLessThanOrEqual(390)
+    await page.evaluate(() => ({
+      width: document.documentElement.scrollWidth,
+      x: window.scrollX,
+    }))
+  ).toEqual({ width: 390, x: 0 })
 })
 
-test("on a recorded day the header counts are not buttons", async ({
+test("on a recorded day the header shows no Breadth counts, plain or as buttons", async ({
   page,
 }) => {
+  // The live day's header holds the counts, as buttons: the locators below
+  // find them when they are there.
+  await page.goto(`${DASHBOARD}${PAGE}?code=BBCA&market=breadth`)
+  await expect(
+    page.getByRole("region", { name: "Market map", includeHidden: true })
+  ).toHaveAttribute("data-flow", "live")
+  const figures = page.getByRole("group", { name: "Market figures" })
+  await expect(figures).toBeVisible()
+  for (const group of ["Up", "Down", "Unchanged"])
+    await expect(countButton(page, group)).toBeVisible()
+
+  // A recorded day's header has no market figures at all: the flow they
+  // count is the live day's (spec apinrdw/kumora#1022 kept this).
   const yesterday = new Date(`${wibToday()}T00:00:00Z`)
   yesterday.setUTCDate(yesterday.getUTCDate() - 1)
   const day = yesterday.toISOString().slice(0, 10)
@@ -314,6 +387,8 @@ test("on a recorded day the header counts are not buttons", async ({
   await expect(page.getByRole("tabpanel", { name: "Breadth" })).toContainText(
     "Live day only"
   )
-  for (const group of ["Up", "Down", "Unchanged"])
-    await expect(countButton(page, group)).toHaveCount(0)
+  await expect(figures).toHaveCount(0)
+  await expect(
+    page.getByRole("button", { name: /^(Up|Down|Unchanged) \d+$/ })
+  ).toHaveCount(0)
 })
