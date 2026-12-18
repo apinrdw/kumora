@@ -4,10 +4,7 @@ import { IHSG, type RecordedDay, type WibDate } from "@workspace/relay"
 import { Effect } from "effect"
 import { useCallback, useEffect, useMemo } from "react"
 
-import {
-  MarketFlowFigures,
-  useStripNow,
-} from "@/components/market-bubbles/market-strip-bar"
+import { useStripNow } from "@/components/market-bubbles/market-strip-bar"
 import type { MarketClock } from "@/components/market-bubbles/use-market-flow"
 import { useCodeNames } from "@/components/market-bubbles/use-bubble-frame"
 import { useBubbleView } from "@/components/market-bubbles/use-bubble-view"
@@ -28,6 +25,7 @@ import {
   OceanLayout,
   type BarTabs,
 } from "@/components/market-ocean/ocean-layout"
+import { OceanFigures } from "@/components/market-ocean/ocean-figures"
 import { OceanBreadth } from "@/components/market-ocean/ocean-breadth"
 import { OceanMap } from "@/components/market-ocean/ocean-map"
 import {
@@ -157,7 +155,13 @@ function useMarketPanes(
   )
   const mapFreshness = <PaneFreshness market={market} status={bubbles.status} />
   return {
-    figures: strip && <MarketFlowFigures figures={strip.figures} />,
+    figures: strip && (
+      <OceanFigures
+        figures={strip.figures}
+        selected={view.selected}
+        onSelect={view.select}
+      />
+    ),
     breadth: (
       <OceanBreadth
         breadth={strip?.figures.breadth ?? NO_BREADTH}
