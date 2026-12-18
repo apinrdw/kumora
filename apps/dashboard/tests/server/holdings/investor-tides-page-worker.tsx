@@ -105,12 +105,9 @@ Effect.runFork(
     yield* Effect.promise(() => router.load())
     const { rows, found } = yield* serverRender(
       <RouterProvider router={router} />,
-      {
-        moved: /(\d+ holders above \d% moved)/,
-        crossed: /(\d+ in · \d+ out)/,
-      }
+      { moved: /(\d+ holder moves)/ }
     )
-    return `${found.get("moved") ?? "none"}, crossings ${found.get("crossed") ?? "none"}; ${rows} rows`
+    return `${found.get("moved") ?? "none"}; ${rows} rows`
   }).pipe(
     Effect.catchCause((cause) => Effect.succeed(String(cause))),
     Effect.tap((message) => Effect.sync(() => parentPort?.postMessage(message)))

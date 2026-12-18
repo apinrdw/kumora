@@ -154,8 +154,8 @@ describe("Investor Tides' Monthly derivation and read", () => {
 // thread's limit isn't exact, so the bound leaves room.
 const PAGE_HEAP_MIB = 96
 
-// What the Investor Tides page of `lines` lines of `kind` shows: the lines it
-// counts and the table rows rendered.
+// What the Investor Tides page of `lines` lines of `kind` shows: the moves its
+// headline counts and the table rows rendered.
 const pageInBoundedHeap = (kind: "daily" | "monthly", lines: number) =>
   Effect.flatMap(
     bundled(new URL("./investor-tides-page-worker.tsx", import.meta.url)),
@@ -173,7 +173,7 @@ describe("the Investor Tides page's render", () => {
       Effect.gen(function* () {
         assert.strictEqual(
           yield* pageInBoundedHeap("daily", LINES),
-          `${LINES} holders above 5% moved, crossings ${LINES / 2} in · ${LINES / 2} out; ${2 + ROWS_SHOWN} rows`
+          `${LINES} holder moves; ${2 + ROWS_SHOWN} rows`
         )
       }),
     { timeout: 120_000 }
@@ -185,7 +185,7 @@ describe("the Investor Tides page's render", () => {
       Effect.gen(function* () {
         assert.strictEqual(
           yield* pageInBoundedHeap("monthly", MONTH_LINES),
-          `${MONTH_LINES} holders above 1% moved, crossings ${MONTH_LINES / 2} in · ${MONTH_LINES / 2} out; ${2 + ROWS_SHOWN} rows`
+          `${MONTH_LINES} holder moves; ${2 + ROWS_SHOWN} rows`
         )
       }),
     { timeout: 120_000 }

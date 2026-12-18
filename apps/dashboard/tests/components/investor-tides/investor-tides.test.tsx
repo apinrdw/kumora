@@ -186,6 +186,21 @@ const render = async (
 
 const text = () => container.textContent ?? ""
 
+// The headline's lines, under the title.
+const headline = () =>
+  [
+    ...(container.querySelector("h1")?.parentElement?.nextElementSibling
+      ?.children ?? []),
+  ].map((each) => each.textContent)
+
+// The rows of the rail's panel named `title`.
+const panel = (title: string) =>
+  [
+    ...container.querySelectorAll(
+      `[role="region"][aria-label="${title} list"] li`
+    ),
+  ].map((each) => each.textContent)
+
 // Each stock's line: its code, issuer, crossings, links and tide.
 const stocks = () =>
   [...container.querySelectorAll("tbody[data-stock]")].map(
@@ -244,21 +259,13 @@ const typeSearch = (value: string) =>
   })
 
 describe("Investor Tides", () => {
-  test("heads the day's tide and figures, and lists its stocks by stock code", async () => {
+  test("heads the day's moves and biggest tides, and lists its stocks by stock code", async () => {
     await render(MOVES)
-    expect(text()).toContain(
-      "4 holders above 5% moved across 2 stocks on 20 Nov 2026, against 19 Nov 2026. The tide ran ▲ Rp689.94 B, led in by NSSS (▲ Rp689.92 B)."
-    )
-    expect(
-      [...container.querySelectorAll("dl > div")].map(
-        (each) => each.textContent
-      )
-    ).toEqual([
-      "In▲ Rp697.32 B naik",
-      "Out▼ Rp7.38 B turun",
-      "Net tide▲ Rp689.94 B naik",
-      "Crossings1 in · 1 out",
+    expect(headline()).toEqual([
+      "4 holder moves in 2 stocks, 20 Nov 2026 vs 19 Nov",
+      "Biggest in NSSS ▲ Rp689.92 B",
     ])
+    expect(text()).toContain("IDX above-5% report·Valued at the day's close")
     expect(stocks()).toEqual([
       "ENRGENRG TBKInvestor Harbor▲ Rp19.5 M naik",
       "NSSSNSSS TBKCrossings 1 in · 1 outInvestor Harbor▲ Rp689.92 B naik",
@@ -306,7 +313,7 @@ describe("Investor Tides", () => {
     ).toEqual([expect.stringContaining("text-up")])
   })
 
-  test("ranks each stock's tide for a phone, in to the right", async () => {
+  test("ranks each stock's tide, in to the right", async () => {
     await render(MOVES)
     expect(
       [
@@ -409,14 +416,10 @@ describe("Investor Tides", () => {
 
   test("says when no stock has a close", async () => {
     await render(daily(LINES, new Map()))
-    expect(text()).toContain(
-      "against 19 Nov 2026. No stock has a close for it, so no tide."
-    )
-    expect(
-      [...container.querySelectorAll("dl > div")].map(
-        (each) => each.textContent
-      )
-    ).toEqual(["In—", "Out—", "Net tide—", "Crossings1 in · 1 out"])
+    expect(headline()).toEqual([
+      "4 holder moves in 2 stocks, 20 Nov 2026 vs 19 Nov",
+      "No stock has a close for it, so no tide.",
+    ])
   })
 
   test("picks a stock from its tide, and again to drop it", async () => {
@@ -426,6 +429,46 @@ describe("Investor Tides", () => {
     expect(nsss()?.hasAttribute("data-picked")).toBe(true)
     await act<void>(() => button("▲ Rp689.92 B naik").click())
     expect(nsss()?.hasAttribute("data-picked")).toBe(false)
+  })
+
+  test("lists the shown stocks' largest moves, brokers, stake changes and crossings", async () => {
+    await render(MOVES)
+    expect(panel("Largest holder moves")).toEqual([
+      "PT SAMUEL TUMBUH BERSAMANSSS · Newat least▲ Rp697.3 B naik",
+      "PARADISO RESOURCES LTDNSSS · Off listat least▼ Rp7.38 B turun",
+      "MAYBANK SEKURITAS INDONESIAENRG · Up▲ Rp20 M naik",
+      "CGS INTERNATIONAL SEKURITAS INDONESIAENRG · Down▼ Rp500 K turun",
+    ])
+    // Each move's whole value counts toward its first broker.
+    expect(panel("Brokers")).toEqual([
+      "IF1 move▲ Rp697.3 B naik",
+      "Custodian1 move▼ Rp7.38 B turun",
+      "ZP1 move▲ Rp20 M naik",
+      "YU1 move▼ Rp500 K turun",
+    ])
+    expect(panel("Biggest stake changes")).toEqual([
+      "MAYBANK SEKURITAS INDONESIAENRG · 6.57% → 6.58%▲ 0.01% naik",
+      "CGS INTERNATIONAL SEKURITAS INDONESIAENRG · 6.85% → 6.84%▼ 0.01% turun",
+    ])
+    expect(panel("Crossings")).toEqual([
+      "PT SAMUEL TUMBUH BERSAMANSSS · Newat least▲ Rp697.3 B naik",
+      "PARADISO RESOURCES LTDNSSS · Off listat least▼ Rp7.38 B turun",
+    ])
+    // A row picks its stock.
+    await act<void>(() => button("PARADISO RESOURCES LTD").click())
+    expect(
+      container
+        .querySelector('tbody[data-stock="NSSS"]')
+        ?.hasAttribute("data-picked")
+    ).toBe(true)
+  })
+
+  test("has no brokers in a month, whose report lists no accounts", async () => {
+    await render(MONTHLY)
+    expect(panel("Brokers")).toEqual([])
+    expect(text()).toContain(
+      "The above-1% report lists no accounts, so a month has no brokers."
+    )
   })
 
   test("searches stock, issuer, holder and broker code", async () => {
@@ -477,7 +520,7 @@ describe("Investor Tides", () => {
     ])
   })
 
-  test("strips the last days' tides, picking one on click", async () => {
+  test("tapes the last days' tides, picking one on click", async () => {
     const picked = await render(MOVES)
     expect(text()).toContain("Last 3 trading days")
     expect(
@@ -499,7 +542,9 @@ describe("Investor Tides", () => {
 
   test("says when nothing moved, or nothing is compared", async () => {
     await render(daily([]))
-    expect(text()).toContain("0 holders above 5% moved across 0 stocks")
+    expect(headline()).toEqual([
+      "0 holder moves in 0 stocks, 20 Nov 2026 vs 19 Nov",
+    ])
     expect(text()).toContain("No holder above 5% moved on 20 Nov 2026.")
     await render({
       ...daily([]),
@@ -582,9 +627,10 @@ const MONTHLY = Effect.runSync(
 describe("Investor Tides, Monthly", () => {
   test("heads the month's ≥1% moves, with no Through column", async () => {
     await render(MONTHLY)
-    expect(text()).toContain(
-      "3 holders above 1% moved across 2 stocks in Aug 2026, against Apr 2026."
-    )
+    expect(headline()).toEqual([
+      "3 holder moves in 2 stocks, Aug 2026 vs Apr",
+      "Biggest in TLKM ▲ Rp15,797.8 B · Biggest out TRUE ▼ Rp8.04 B",
+    ])
     expect(
       [...container.querySelectorAll("thead th")].map((th) => th.textContent)
     ).toEqual(["Holder", "Move", "Value", "Lots", "Stake", "Trend"])
@@ -632,7 +678,7 @@ describe("Investor Tides, Monthly", () => {
     ])
   })
 
-  test("strips the last months' tides, picking one on click", async () => {
+  test("tapes the last months' tides, picking one on click", async () => {
     const picked = await render(MONTHLY)
     expect(text()).toContain("Last 2 months")
     await act<void>(() =>

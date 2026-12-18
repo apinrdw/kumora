@@ -1,17 +1,25 @@
 // The Investor Tides page (apinrdw/kumora#679, #680; spec apinrdw/kumora#673's
-// prototype, redesigned from the throwaway prototype on branch
-// prototype/investor-tides-tide-map): across the market, every above-5%
-// holder that moved on one trading day (Daily), or ≥1% holder in one above-1%
-// report month (Monthly). It leads with each stock's tide, the rupiah its
-// holders moved in or out, as a tide map under a strip of the last periods'
-// tides; then lists the stocks by stock code with their holders' moves. A
-// stock opens its Daily holders at that day, or Major holders in that month,
-// and its Investor Harbor.
+// prototype, redesigned from the throwaway prototypes on branches
+// prototype/investor-tides-tide-map and prototype/investor-tides-fill):
+// across the market, every above-5% holder that moved on one trading day
+// (Daily), or ≥1% holder in one above-1% report month (Monthly). Under a tape
+// of the last periods' tides it lists the stocks by stock code with their
+// holders' moves, beside a rail of the shown stocks' tides ranked and the
+// largest holder moves, brokers, stake changes and crossings. A stock opens
+// its Daily holders at that day, or Major holders in that month, and its
+// Investor Harbor.
 import { Link } from "@tanstack/react-router"
+import {
+  ScrollArea,
+  ScrollAreaContent,
+  ScrollAreaScrollbar,
+  ScrollAreaThumb,
+  ScrollAreaViewport,
+} from "@ui-sdk/react/scroll-area"
 import type { StockCode, WibDate } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
-import { type ReactNode, useRef, useState } from "react"
+import { type ReactNode, useEffect, useId, useRef, useState } from "react"
 
 import { BoundedRows, ROWS_SHOWN } from "@/components/k/bounded-rows"
 import { KSegmentedControl } from "@/components/k/segmented-control"
@@ -19,7 +27,6 @@ import { KSourceLine } from "@/components/k/source-line"
 import { Delta } from "@/components/k/delta"
 import { kCard, kFocus } from "@/components/k/styles"
 import { KTooltip } from "@/components/k/tooltip"
-import { useSize } from "@/components/use-size"
 import {
   LotsChange,
   MoveChip,
@@ -35,18 +42,22 @@ import { monthOf, type MoveKind, TREND_PERIODS } from "@/domain/holdings"
 import { changeText, compactIdr, count, rupiah } from "@/lib/format"
 import { investorHarborMoveSearch } from "@/lib/investor-harbor-search"
 import {
+  brokerTides,
+  crossingLines,
   type Direction,
   type InvestorTides,
+  largestMoves,
   type MoveCounts,
   type MoveFilter,
   type MoveLine,
   type StockTide,
+  stakeChanges,
+  stripScale,
   type Untided,
   visibleStocks,
 } from "@/lib/investor-tides"
 import { dayDateLabel, monthLabel } from "@/lib/stock-page-display"
 import { type StockSearch, tabSearch } from "@/lib/stock-search"
-import { stripScale, tideMap } from "@/lib/tide-map"
 
 export type InvestorTidesPageProps = {
   kind: MoveKind
@@ -55,7 +66,7 @@ export type InvestorTidesPageProps = {
   direction: Direction
   filter: MoveFilter
   search: string
-  // The stock picked on the map or the list.
+  // The stock picked on the rail or the list.
   stock: StockCode | undefined
   onDirection: (direction: Direction) => void
   onFilter: (filter: MoveFilter) => void
@@ -90,11 +101,9 @@ const KINDS: Record<
   {
     readonly label: string
     readonly period: (date: WibDate) => Effect.Effect<string>
-    // The strip's tick under a period's bars.
-    readonly tick: (date: WibDate) => Effect.Effect<string>
     readonly unit: string
     readonly units: string
-    // How the headline puts the period: "on 20 Nov 2026", "in Oct 2026".
+    // How the empty list puts the period: "on 20 Nov 2026", "in Oct 2026".
     readonly at: string
     readonly report: string
     // Whose close a value is at.
@@ -109,12 +118,11 @@ const KINDS: Record<
   daily: {
     label: "Daily",
     period: dayDateLabel,
-    tick: (date) => Effect.succeed(String(Number(date.slice(8, 10)))),
     unit: "day",
     units: "trading days",
     at: "on",
     report: "above-5% report",
-    close: "each stock's close that day",
+    close: "the day's close",
     columns: COLUMNS,
     transfers: true,
     // Decision: the Stock page opens on Broker inventory, Holdings at ?tab=holdings
@@ -139,12 +147,11 @@ const KINDS: Record<
   monthly: {
     label: "Monthly",
     period: monthLabel,
-    tick: (date) => Effect.map(monthLabel(date), (label) => label.slice(0, 3)),
     unit: "month",
     units: "months",
     at: "in",
     report: "above-1% report",
-    close: "each stock's close on the report date",
+    close: "the report-date close",
     // The above-1% report lists no accounts.
     columns: COLUMNS.filter((column) => column !== "Through"),
     transfers: false,
@@ -195,10 +202,21 @@ const FILTERS: ReadonlyArray<{
   { filter: "off list", label: "Off list", of: (counts) => counts.offList },
 ]
 
+const MOVE_LABEL: Record<MoveLine["move"], string> = {
+  new: "New",
+  up: "Up",
+  down: "Down",
+  transfer: "Transfer",
+  "off list": "Off list",
+}
+
 const UNTIDED: Record<Untided, string> = {
   "no close": "No close",
   "transfer only": "Transfer only",
 }
+
+// How many rows each panel beside the stocks lists.
+const PANEL_ROWS = 40
 
 // A tide or a holder's value as a screen reader names it, with its sign.
 const idr = (value: number) => Effect.runSync(compactIdr(value))
@@ -219,7 +237,7 @@ const tone = (value: number | undefined) =>
       ? "text-up"
       : "text-down"
 
-// The id of a stock's rows, which the map scrolls to.
+// The id of a stock's rows, which the rail scrolls to.
 const rowsId = (code: StockCode) => `tide-${code}`
 
 export function InvestorTidesPage(props: InvestorTidesPageProps) {
@@ -232,50 +250,89 @@ export function InvestorTidesPage(props: InvestorTidesPageProps) {
   )
 }
 
-// The title, the kind's toggle, the headline, where its figures come from,
-// and the period's figures.
+// The title, the kind's toggle, the headline and where its figures come
+// from.
 function Intro({
   kind,
   moves,
   onKind,
 }: Pick<InvestorTidesPageProps, "kind" | "moves" | "onKind">) {
   const of = KINDS[kind]
+  const lines =
+    moves === undefined
+      ? [
+          `No ${of.unit} of IDX's above-${THRESHOLDS[kind]} report is parsed yet.`,
+        ]
+      : Effect.runSync(headline(moves))
   return (
-    <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
-      <div className="flex max-w-[72ch] min-w-0 flex-col gap-1.5">
-        <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-[24px] leading-8 font-bold tracking-tight">
-            Investor Tides
-          </h1>
-          <div className="text-[12.5px]">
-            <KSegmentedControl
-              label="Kind"
-              options={(Object.keys(KINDS) as ReadonlyArray<MoveKind>).map(
-                (each) => ({ value: each, label: KINDS[each].label })
-              )}
-              value={kind}
-              onPick={onKind}
-            />
-          </div>
-        </div>
-        <p className="text-[15px] leading-[22px]">
-          {moves === undefined
-            ? `No ${of.unit} of IDX's above-${THRESHOLDS[kind]} report is parsed yet.`
-            : Effect.runSync(headline(moves))}
-        </p>
-        {moves && (
-          <KSourceLine
-            source={`IDX ${of.report} · ${Effect.runSync(of.period(moves.period))}${moves.against ? ` against ${Effect.runSync(of.period(moves.against))}` : ""}`}
-            extra={<span>Values at {of.close}</span>}
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <div className="flex flex-wrap items-center gap-3">
+        <h1 className="text-[24px] leading-8 font-bold tracking-tight">
+          Investor Tides
+        </h1>
+        <div className="text-[12.5px]">
+          <KSegmentedControl
+            label="Kind"
+            options={(Object.keys(KINDS) as ReadonlyArray<MoveKind>).map(
+              (each) => ({ value: each, label: KINDS[each].label })
+            )}
+            value={kind}
+            onPick={onKind}
           />
-        )}
+        </div>
       </div>
-      {moves && <Figures moves={moves} />}
+      <p className="text-[15px] leading-[22px]">
+        {lines.map((line, index) => (
+          <span key={index} className="block">
+            {line}
+          </span>
+        ))}
+      </p>
+      {moves && (
+        <KSourceLine
+          source={`IDX ${of.report}`}
+          extra={<span>Valued at {of.close}</span>}
+        />
+      )}
     </div>
   )
 }
 
-// The period's strip, filters, tide map and stocks.
+// The headline's lines: how many moved against which period, then the
+// stocks the tide ran furthest in and out.
+const headline = Effect.fnUntraced(function* (moves: InvestorTides) {
+  const of = KINDS[moves.kind]
+  const period = yield* of.period(moves.period)
+  if (moves.against === undefined)
+    return [
+      `${period} is the first ${of.unit} parsed, so nothing to compare it with.`,
+    ]
+  const against = yield* of.period(moves.against)
+  // The period before without its year when it shares the period's.
+  const year = period.slice(-4)
+  const before = against.endsWith(year) ? against.slice(0, -5) : against
+  const first = `${yield* count(moves.lines.length, "holder move", "holder moves")} in ${yield* count(moves.stockCount, "stock", "stocks")}, ${period} vs ${before}`
+  if (moves.tide === undefined)
+    return moves.lines.length === 0
+      ? [first]
+      : [first, "No stock has a close for it, so no tide."]
+  const tided = moves.stocks
+    .filter((stock) => stock.tide !== undefined)
+    .sort((a, b) => (b.tide ?? 0) - (a.tide ?? 0))
+  const most = tided[0]
+  const least = tided.at(-1)
+  const led = [
+    most?.tide !== undefined && most.tide > 0
+      ? `Biggest in ${most.code} ${yield* changeText(most.tide, rupiahSize)}`
+      : undefined,
+    least?.tide !== undefined && least.tide < 0
+      ? `Biggest out ${least.code} ${yield* changeText(least.tide, rupiahSize)}`
+      : undefined,
+  ].filter((part) => part !== undefined)
+  return led.length > 0 ? [first, led.join(" · ")] : [first]
+})
+
+// The period's tape, filters, stocks and the rail beside them.
 function Tides({
   moves,
   direction,
@@ -288,7 +345,7 @@ function Tides({
   onPeriod,
   onStock,
 }: InvestorTidesPageProps & { moves: InvestorTides }) {
-  // The stock under the pointer, on the map or the list.
+  // The stock under the pointer, on the rail or the list.
   const [hovered, setHovered] = useState<StockCode>()
   const of = KINDS[moves.kind]
   const shown = Effect.runSync(
@@ -300,10 +357,9 @@ function Tides({
       .getElementById(rowsId(code))
       ?.scrollIntoView({ block: "nearest", behavior: "smooth" })
   }
-  const lit = hovered ?? stock
   return (
     <>
-      <Strip moves={moves} onPeriod={onPeriod} />
+      <Tape moves={moves} onPeriod={onPeriod} />
       <div className="flex flex-wrap items-center gap-2.5 text-[12.5px]">
         <KSegmentedControl
           label="Direction"
@@ -334,42 +390,12 @@ function Tides({
           )}
         />
       </div>
-      <div className="grid items-start gap-4 min-[160rem]:grid-cols-[minmax(0,1fr)_minmax(0,94rem)]">
-        <section
-          aria-labelledby="tide-map"
-          className={cn(
-            kCard,
-            "flex min-w-0 flex-col gap-3 min-[160rem]:sticky min-[160rem]:top-18"
-          )}
-        >
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 id="tide-map" className="text-[15px] font-semibold">
-              Tide map
-            </h2>
-            <span className="text-[12px] text-muted-foreground max-sm:hidden">
-              Area is the size of a stock's tide; one far larger is capped.
-            </span>
-          </div>
-          <TideMap
-            stocks={shown}
-            lit={lit}
-            picked={stock}
-            onPick={pick}
-            onHover={setHovered}
-          />
-          <RankedBars
-            stocks={shown}
-            picked={stock}
-            onPick={pick}
-            onHover={setHovered}
-          />
-          <UntidedSummary stocks={shown} onPick={pick} onHover={setHovered} />
-        </section>
+      <div className="grid items-start gap-4 min-[100rem]:grid-cols-[minmax(0,1fr)_30rem] min-[160rem]:grid-cols-[minmax(0,94rem)_minmax(0,1fr)]">
         <section
           aria-labelledby="tide-stocks"
-          className={cn(kCard, "flex min-w-0 flex-col gap-2 p-2")}
+          className={cn(kCard, "flex min-w-0 flex-col gap-2")}
         >
-          <div className="flex flex-wrap items-baseline justify-between gap-2 px-2 pt-2">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 id="tide-stocks" className="text-[15px] font-semibold">
               Stocks
             </h2>
@@ -380,104 +406,27 @@ function Tides({
           <StockList
             moves={moves}
             stocks={shown}
-            lit={lit}
+            lit={hovered ?? stock}
             picked={stock}
             onPick={(code) => onStock(code === stock ? undefined : code)}
             onHover={setHovered}
           />
         </section>
+        <Rail
+          moves={moves}
+          stocks={shown}
+          picked={stock}
+          onPick={pick}
+          onHover={setHovered}
+        />
       </div>
     </>
   )
 }
 
-const headline = Effect.fnUntraced(function* (moves: InvestorTides) {
-  const of = KINDS[moves.kind]
-  const period = yield* of.period(moves.period)
-  if (moves.against === undefined)
-    return `${period} is the first ${of.unit} parsed, so nothing to compare it with.`
-  const threshold = THRESHOLDS[moves.kind]
-  const moved = yield* count(
-    moves.lines.length,
-    `holder above ${threshold} moved`,
-    `holders above ${threshold} moved`
-  )
-  const stocks = yield* count(moves.stockCount, "stock", "stocks")
-  const sentence = `${moved} across ${stocks} ${of.at} ${period}, against ${yield* of.period(moves.against)}.`
-  if (moves.tide === undefined)
-    return moves.lines.length === 0
-      ? sentence
-      : `${sentence} No stock has a close for it, so no tide.`
-  const tided = moves.stocks
-    .filter((stock) => stock.tide !== undefined)
-    .sort((a, b) => (b.tide ?? 0) - (a.tide ?? 0))
-  const first = tided[0]
-  const last = tided.at(-1)
-  const led = [
-    first?.tide !== undefined && first.tide > 0
-      ? `led in by ${first.code} (${yield* changeText(first.tide, rupiahSize)})`
-      : undefined,
-    last?.tide !== undefined && last.tide < 0
-      ? `out by ${last.code} (${yield* changeText(last.tide, rupiahSize)})`
-      : undefined,
-  ].filter((part) => part !== undefined)
-  return `${sentence} The tide ran ${yield* changeText(moves.tide.in + moves.tide.out, rupiahSize)}${led.length > 0 ? `, ${led.join(" and ")}` : ""}.`
-})
-
-function Figures({ moves }: { moves: InvestorTides }) {
-  const { tide } = moves
-  const crossed = {
-    in: moves.stocks.reduce((sum, stock) => sum + stock.crossings.in, 0),
-    out: moves.stocks.reduce((sum, stock) => sum + stock.crossings.out, 0),
-  }
-  const figure = (label: string, value: ReactNode) => (
-    <div className="flex flex-col">
-      <dt className="text-[12px] text-muted-foreground">{label}</dt>
-      <dd className="num text-[20px] leading-7 font-semibold">{value}</dd>
-    </div>
-  )
-  const tideFigure = (value: number | undefined) => (
-    <Delta value={value} size={rupiahSize} />
-  )
-  return (
-    <dl className="grid grid-cols-2 gap-x-7 gap-y-1 sm:grid-cols-4">
-      {figure("In", tideFigure(tide?.in))}
-      {figure("Out", tideFigure(tide?.out))}
-      {figure("Net tide", tideFigure(tide && tide.in + tide.out))}
-      {figure("Crossings", `${crossed.in} in · ${crossed.out} out`)}
-    </dl>
-  )
-}
-
-// A strip bar's half: in above the midline, out below. Past the scale it
-// stands full, with a break near its end.
-function StripBar({
-  value,
-  full,
-  side,
-}: {
-  value: number
-  full: number
-  side: "in" | "out"
-}) {
-  const past = value > full
-  return (
-    <span
-      data-past={past || undefined}
-      className={cn(
-        "block w-1/2",
-        side === "in"
-          ? "bg-up rounded-t-xs data-past:bg-[linear-gradient(to_bottom,var(--color-up)_0_3px,var(--color-surface)_3px_6px,var(--color-up)_6px)]"
-          : "bg-down rounded-b-xs data-past:bg-[linear-gradient(to_top,var(--color-down)_0_3px,var(--color-surface)_3px_6px,var(--color-down)_6px)]"
-      )}
-      style={{ height: `${Math.min(1, value / full) * 100}%` }}
-    />
-  )
-}
-
-const BAR_HEIGHT = 40
-
-function Strip({
+// The last periods' tides, newest right, one cell each: its net tide, what
+// flowed in and out, and how many holders moved. Picking one reads it.
+function Tape({
   moves,
   onPeriod,
 }: {
@@ -486,100 +435,118 @@ function Strip({
 }) {
   const of = KINDS[moves.kind]
   const { strip } = moves
+  const view = useRef<HTMLDivElement>(null)
   const full = Effect.runSync(
     stripScale(strip.flatMap(({ tide }) => (tide ? [tide.in, tide.out] : [])))
   )
-  // A tick under every fifth bar of a long strip, the last and the selected.
-  const every = strip.length > 24 ? 5 : 1
+  const { period: selected } = moves
+  // Bring the selected period into view, the newest at the right end.
+  useEffect(() => {
+    const viewport = view.current
+    const cell = viewport?.querySelector(`[data-period="${selected}"]`)
+    if (!viewport || !cell) return
+    const shown = viewport.getBoundingClientRect()
+    const at = cell.getBoundingClientRect()
+    if (at.right > shown.right) viewport.scrollLeft += at.right - shown.right
+    else if (at.left < shown.left) viewport.scrollLeft -= shown.left - at.left
+  }, [selected])
+  const bar = (value: number) =>
+    `${Math.max(2, Math.min(1, value / full) * 100)}%`
   return (
     <section
-      aria-labelledby="tide-strip"
-      className={cn(kCard, "flex flex-col gap-2")}
+      aria-labelledby="tide-tape"
+      className={cn(kCard, "flex min-w-0 flex-col gap-2")}
     >
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 id="tide-strip" className="text-[15px] font-semibold">
+        <h2 id="tide-tape" className="text-[15px] font-semibold">
           Tide by period
         </h2>
         <span className="text-[12px] text-muted-foreground">
-          Last {strip.length} {of.units}. Pick one to read it.
+          Last {strip.length} {of.units}, newest right. Pick one to read it.
         </span>
       </div>
-      <div
-        className="grid"
-        style={{
-          gridTemplateColumns: `repeat(${Math.max(strip.length, 1)}, minmax(0, 1fr))`,
-        }}
-      >
-        {strip.map(({ period, counts, tide }, index) => {
-          const label = Effect.runSync(of.period(period))
-          const selected = period === moves.period
-          return (
-            <button
-              key={period}
-              type="button"
-              aria-pressed={selected}
-              aria-label={`${label}: ${
-                tide ? `in ${idr(tide.in)}, out ${idr(tide.out)}` : "no closes"
-              }, ${counts.new + counts.up + counts.down + counts.transfer + counts.offList} holder moves`}
-              onClick={() => onPeriod(period)}
-              className={cn(
-                "group hover:bg-elevated aria-pressed:border-border-strong aria-pressed:bg-selected flex flex-col rounded-sm border border-transparent py-1",
-                kFocus
-              )}
-            >
-              <span
-                className={cn(
-                  "border-border-strong flex items-end justify-center border-b",
-                  !tide &&
-                    "mx-[25%] bg-[repeating-linear-gradient(135deg,transparent_0_4px,var(--color-border-strong)_4px_5px)]"
-                )}
-                style={{ height: BAR_HEIGHT }}
-              >
-                {tide && <StripBar value={tide.in} full={full} side="in" />}
-              </span>
-              <span
-                className={cn(
-                  "flex items-start justify-center",
-                  !tide &&
-                    "mx-[25%] bg-[repeating-linear-gradient(135deg,transparent_0_4px,var(--color-border-strong)_4px_5px)]"
-                )}
-                style={{ height: BAR_HEIGHT }}
-              >
-                {tide && <StripBar value={-tide.out} full={full} side="out" />}
-              </span>
-              <span className="num h-4 text-center text-[10.5px] text-muted-foreground group-aria-pressed:text-foreground">
-                {index % every === 0 || index === strip.length - 1 || selected
-                  ? Effect.runSync(of.tick(period))
-                  : ""}
-              </span>
-            </button>
-          )
-        })}
-      </div>
-      <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11.5px] text-muted-foreground">
-        <span>
-          <i
-            aria-hidden
-            className="bg-up mr-1 inline-block size-2 rounded-xs"
-          />
-          In: Up and New holders' value
-        </span>
-        <span>
-          <i
-            aria-hidden
-            className="bg-down mr-1 inline-block size-2 rounded-xs"
-          />
-          Out: Down and Off-list holders' value
-        </span>
-        <span>
-          <i
-            aria-hidden
-            className="mr-1 inline-block size-2 rounded-xs bg-[repeating-linear-gradient(135deg,transparent_0_2px,var(--color-border-strong)_2px_3px)]"
-          />
-          No closes
-        </span>
-        <span>A broken bar runs past the scale; its label has the value</span>
-      </div>
+      <ScrollArea type="auto" className="rounded-none border-0">
+        <ScrollAreaViewport ref={view} className="pb-3">
+          <ScrollAreaContent className="grid auto-cols-[minmax(7rem,1fr)] grid-flow-col gap-0.5 p-0">
+            {strip.map(({ period, counts, tide }) => {
+              const label = Effect.runSync(of.period(period))
+              const [big, small] =
+                moves.kind === "daily"
+                  ? label.split(" ")
+                  : [label.slice(0, 3), label.slice(-4)]
+              return (
+                <button
+                  key={period}
+                  type="button"
+                  data-period={period}
+                  aria-pressed={period === selected}
+                  aria-label={`${label}: ${
+                    tide
+                      ? `in ${idr(tide.in)}, out ${idr(tide.out)}`
+                      : "no closes"
+                  }, ${counts.new + counts.up + counts.down + counts.transfer + counts.offList} holder moves`}
+                  onClick={() => onPeriod(period)}
+                  className={cn(
+                    "bg-canvas aria-pressed:border-border-strong aria-pressed:bg-selected flex min-w-0 flex-col gap-1 rounded-md border border-transparent px-2 pt-2 pb-1.5 text-left text-[11.5px] hover:border-border",
+                    kFocus
+                  )}
+                >
+                  <span className="text-[12px] font-bold">
+                    {big}
+                    <span className="ml-1 font-medium text-muted-foreground">
+                      {small}
+                    </span>
+                  </span>
+                  <span className="num text-[12.5px] font-bold whitespace-nowrap">
+                    {tide ? (
+                      <Delta value={tide.in + tide.out} size={rupiahSize} />
+                    ) : (
+                      <span className="font-normal text-muted-foreground">
+                        No closes
+                      </span>
+                    )}
+                  </span>
+                  {tide && (
+                    <>
+                      <span className="my-0.5 flex flex-col gap-0.5">
+                        <i
+                          className="bg-up block h-1.5 rounded-xs"
+                          style={{ width: bar(tide.in) }}
+                        />
+                        <i
+                          className="bg-down block h-1.5 rounded-xs"
+                          style={{ width: bar(-tide.out) }}
+                        />
+                      </span>
+                      <span className="num whitespace-nowrap text-muted-foreground">
+                        {Effect.runSync(rupiahSize(tide.in))} in
+                        <br />
+                        {Effect.runSync(rupiahSize(tide.out))} out
+                      </span>
+                    </>
+                  )}
+                  <span className="text-muted-foreground">
+                    {Effect.runSync(
+                      count(
+                        counts.new +
+                          counts.up +
+                          counts.down +
+                          counts.transfer +
+                          counts.offList,
+                        "move",
+                        "moves"
+                      )
+                    )}
+                  </span>
+                </button>
+              )
+            })}
+          </ScrollAreaContent>
+        </ScrollAreaViewport>
+        <ScrollAreaScrollbar orientation="horizontal">
+          <ScrollAreaThumb />
+        </ScrollAreaScrollbar>
+      </ScrollArea>
     </section>
   )
 }
@@ -590,98 +557,260 @@ interface Picking {
   onHover: (code: StockCode | undefined) => void
 }
 
-// Each tided stock a tile, its area its tide, green in and red out, deeper
-// the larger. Phones get the ranked bars instead.
-function TideMap({
+// Beside the stocks: their tides ranked, then the four panels drawn from the
+// same stocks. A wide screen keeps it in view as the list scrolls, each panel
+// scrolling on its own: a column at 100rem, three columns at 160rem, five in
+// a row at 240rem. Narrower, it follows the list.
+function Rail({
+  moves,
   stocks,
-  lit,
   picked,
   onPick,
   onHover,
-}: Picking & { stocks: ReadonlyArray<StockTide>; lit: StockCode | undefined }) {
-  const frame = useRef<HTMLDivElement>(null)
-  const size = useSize(frame)
-  const tided = stocks.filter((stock) => stock.tide !== undefined)
-  const tiles = size
-    ? Effect.runSync(
-        tideMap(tided, (stock) => stock.tide ?? 0, size.width, size.height)
-      )
-    : []
-  const largest = Math.max(
-    1,
-    ...tiles.map(({ item, capped }) => (capped ? 0 : Math.abs(item.tide ?? 0)))
-  )
+}: Picking & { moves: InvestorTides; stocks: ReadonlyArray<StockTide> }) {
+  const { kind } = moves
+  const holders = Effect.runSync(largestMoves(stocks, PANEL_ROWS))
+  const stakes = Effect.runSync(stakeChanges(stocks, PANEL_ROWS))
+  const crossings = Effect.runSync(crossingLines(stocks, PANEL_ROWS))
+  const lineRow = (sub: (line: MoveLine) => string) => (line: MoveLine) => ({
+    key: `${line.code} ${line.holder}`,
+    code: line.code,
+    who: line.name,
+    sub: `${line.code} · ${sub(line)}`,
+    value: line.value,
+    least: line.move === "new" || line.move === "off list",
+  })
   return (
     <div
-      ref={frame}
-      role="group"
-      aria-label="Tide map"
       onPointerLeave={() => onHover(undefined)}
-      className={cn("relative max-sm:hidden", tided.length > 0 && "h-110")}
+      className="flex min-w-0 flex-col gap-4 min-[100rem]:sticky min-[100rem]:top-18 min-[100rem]:h-[calc(100dvh-5.5rem)] min-[160rem]:grid min-[160rem]:grid-cols-3 min-[160rem]:grid-rows-2 min-[240rem]:grid-cols-5 min-[240rem]:grid-rows-1"
     >
-      {tided.length === 0 ? (
-        <p className="text-[13px] text-muted-foreground">
-          No stock shown has a tide.
-        </p>
-      ) : (
-        tiles.map(({ item, x, y, width, height, capped }) => {
-          const tide = item.tide ?? 0
-          const depth = Math.round(
-            22 + Math.sqrt(Math.min(1, Math.abs(tide) / largest)) * 48
-          )
-          const roomy = width > 58 && height > 36
-          return (
-            <button
-              key={item.code}
-              type="button"
-              aria-label={`${item.code} tide ${idr(tide)}${capped ? ", size capped" : ""}`}
-              aria-pressed={item.code === picked}
-              data-lit={lit === undefined ? undefined : item.code === lit}
-              data-capped={capped || undefined}
-              onClick={() => onPick(item.code)}
-              onPointerEnter={() => onHover(item.code)}
-              className={cn(
-                "absolute flex flex-col overflow-hidden rounded-xs px-1.5 py-1 text-left transition-[filter] duration-150 aria-pressed:shadow-[inset_0_0_0_2px_var(--color-primary)] data-capped:bg-[repeating-linear-gradient(135deg,transparent_0_10px,rgb(11_20_33/0.12)_10px_12px)] data-[lit=false]:brightness-55 data-[lit=false]:saturate-60",
-                kFocus,
-                depth > 50 ? "text-canvas" : "text-foreground"
+      <Panel
+        title="Ranked tides"
+        note="Every stock shown, in to out"
+        className="min-[100rem]:flex-[1.4_1_0] min-[160rem]:row-span-2 min-[240rem]:row-span-1"
+        viewport="max-h-96"
+        footer={
+          <UntidedSummary stocks={stocks} onPick={onPick} onHover={onHover} />
+        }
+      >
+        <RankedBars
+          stocks={stocks}
+          picked={picked}
+          onPick={onPick}
+          onHover={onHover}
+        />
+      </Panel>
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,22rem),1fr))] gap-4 min-[100rem]:flex min-[100rem]:min-h-0 min-[100rem]:flex-[3_1_0] min-[100rem]:flex-col min-[160rem]:contents">
+        <Panel title="Largest holder moves" note="By value, either way">
+          <Board
+            rows={holders.map(lineRow((line) => MOVE_LABEL[line.move]))}
+            onPick={onPick}
+            onHover={onHover}
+          />
+        </Panel>
+        <Panel
+          title="Brokers"
+          note={
+            kind === "daily"
+              ? "Net value through each move's largest broker"
+              : undefined
+          }
+        >
+          {kind === "daily" ? (
+            <Board
+              rows={Effect.runSync(brokerTides(stocks, PANEL_ROWS)).map(
+                ({ broker, value, moves: each }) => ({
+                  key: broker,
+                  code: undefined,
+                  who: broker === "custodian" ? "Custodian" : broker,
+                  sub: Effect.runSync(count(each, "move", "moves")),
+                  value,
+                  least: false,
+                })
               )}
-              style={{
-                left: x + 1,
-                top: y + 1,
-                width: Math.max(0, width - 2),
-                height: Math.max(0, height - 2),
-                backgroundColor: `color-mix(in oklab, var(--color-${tide > 0 ? "up" : "down"}) ${depth}%, var(--color-surface))`,
-              }}
-            >
-              {roomy ? (
-                <>
-                  <span className="text-[13px] leading-4 font-semibold">
-                    {item.code}
-                  </span>
-                  <span className="num text-[11.5px] leading-4">
-                    {tideText(tide)}
-                  </span>
-                  {capped && (
-                    <span className="mt-auto text-[11px] opacity-85">
-                      Size capped at twice the next stock
-                    </span>
-                  )}
-                </>
-              ) : (
-                width > 34 &&
-                height > 18 && (
-                  <span className="text-[11px] font-semibold">{item.code}</span>
-                )
-              )}
-            </button>
-          )
-        })
-      )}
+              onPick={onPick}
+              onHover={onHover}
+            />
+          ) : (
+            <p className="text-[12.5px] text-muted-foreground">
+              The above-1% report lists no accounts, so a month has no brokers.
+            </p>
+          )}
+        </Panel>
+        <Panel title="Biggest stake changes" note="By change in percent">
+          <Board
+            rows={stakes.map((line) => ({
+              ...lineRow((each) =>
+                Effect.runSync(stakeChangeText(each.stake, kind))
+              )(line),
+              value: line.percentageChange,
+              least: false,
+            }))}
+            size={percentChangeSize}
+            onPick={onPick}
+            onHover={onHover}
+          />
+        </Panel>
+        <Panel
+          title="Crossings"
+          note={`Holders that crossed the ${THRESHOLDS[kind]} line`}
+        >
+          <Board
+            rows={crossings.map(lineRow((line) => MOVE_LABEL[line.move]))}
+            onPick={onPick}
+            onHover={onHover}
+          />
+        </Panel>
+      </div>
     </div>
   )
 }
 
-// A phone's tide map: a row per tided stock, ranked by tide, in to the right.
+// A card of the rail: its title and note, its rows scrolling on their own
+// under them, and what stays below.
+function Panel({
+  title,
+  note,
+  className,
+  viewport = "max-h-80",
+  footer,
+  children,
+}: {
+  title: string
+  note?: string | undefined
+  className?: string
+  // The rows' height where the rail follows the list.
+  viewport?: string
+  footer?: ReactNode
+  children: ReactNode
+}) {
+  const id = useId()
+  return (
+    <section
+      aria-labelledby={id}
+      className={cn(
+        kCard,
+        "flex min-h-0 min-w-0 flex-col gap-2 overflow-hidden min-[100rem]:flex-1",
+        className
+      )}
+    >
+      <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+        <h2 id={id} className="text-[15px] font-semibold">
+          {title}
+        </h2>
+        {note && (
+          <span className="text-[12px] text-muted-foreground">{note}</span>
+        )}
+      </div>
+      <ScrollArea
+        type="auto"
+        // The scrollbar in the card's right padding, beside the rows.
+        className="-mr-3 min-h-0 flex-1 rounded-none border-0"
+      >
+        <ScrollAreaViewport
+          role="region"
+          // Not the card's name: the card is a region of its own.
+          aria-label={`${title} list`}
+          tabIndex={0}
+          className={cn(
+            "overscroll-contain min-[100rem]:max-h-none",
+            viewport,
+            kFocus
+          )}
+        >
+          <ScrollAreaContent className="p-0 pr-3">{children}</ScrollAreaContent>
+        </ScrollAreaViewport>
+        <ScrollAreaScrollbar orientation="vertical">
+          <ScrollAreaThumb />
+        </ScrollAreaScrollbar>
+      </ScrollArea>
+      {footer}
+    </section>
+  )
+}
+
+interface BoardRow {
+  readonly key: string
+  // The stock it picks; none for a broker.
+  readonly code: StockCode | undefined
+  readonly who: string
+  readonly sub: string
+  readonly value: number | undefined
+  // Whether the value is at least what it shows: a crossing's.
+  readonly least: boolean
+}
+
+// A panel's rows: who, what and where, its value, and a bar of its size
+// against the largest.
+function Board({
+  rows,
+  size = rupiahSize,
+  onPick,
+  onHover,
+}: Omit<Picking, "picked"> & {
+  rows: ReadonlyArray<BoardRow>
+  size?: (value: number) => Effect.Effect<string>
+}) {
+  if (rows.length === 0)
+    return <p className="text-[12.5px] text-muted-foreground">None shown.</p>
+  const largest = Math.max(1, ...rows.map(({ value }) => Math.abs(value ?? 0)))
+  return (
+    <ul className="flex flex-col text-[12.5px]">
+      {rows.map(({ key, code, who, sub, value, least }) => {
+        const body = (
+          <>
+            <span className="min-w-0 truncate">
+              {who}
+              <span className="ml-1.5 text-[11.5px] text-muted-foreground">
+                {sub}
+              </span>
+            </span>
+            <span className="num text-right whitespace-nowrap">
+              {least && value !== undefined && (
+                <span className="mr-1 text-[11.5px] text-muted-foreground">
+                  at least
+                </span>
+              )}
+              <Delta value={value} size={size} />
+            </span>
+            <span className="col-span-2 block h-[3px] overflow-hidden rounded-xs bg-border">
+              <i
+                className={cn(
+                  "block h-full",
+                  (value ?? 0) >= 0 ? "bg-up" : "bg-down"
+                )}
+                style={{
+                  width: `${(Math.abs(value ?? 0) / largest) * 100}%`,
+                }}
+              />
+            </span>
+          </>
+        )
+        const row =
+          "grid w-full grid-cols-[minmax(0,1fr)_auto] gap-x-2.5 gap-y-1 px-0.5 py-1.5 text-left"
+        return (
+          <li key={key} className="border-b border-border last:border-b-0">
+            {code === undefined ? (
+              <div className={row}>{body}</div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onPick(code)}
+                onPointerEnter={() => onHover(code)}
+                className={cn(row, "hover:bg-elevated rounded-xs", kFocus)}
+              >
+                {body}
+              </button>
+            )}
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+// A row per tided stock, ranked by tide, in to the right.
 function RankedBars({
   stocks,
   picked,
@@ -691,9 +820,15 @@ function RankedBars({
   const tided = stocks
     .filter((stock) => stock.tide !== undefined)
     .sort((a, b) => (b.tide ?? 0) - (a.tide ?? 0))
+  if (tided.length === 0)
+    return (
+      <p className="text-[12.5px] text-muted-foreground">
+        No stock shown has a tide.
+      </p>
+    )
   const largest = Math.max(1, ...tided.map(({ tide }) => Math.abs(tide ?? 0)))
   return (
-    <div className="flex flex-col sm:hidden">
+    <div className="flex flex-col">
       {tided.map(({ code, tide = 0 }) => {
         const width = `${(Math.abs(tide) / largest) * 100}%`
         return (
@@ -705,7 +840,7 @@ function RankedBars({
             onClick={() => onPick(code)}
             onPointerEnter={() => onHover(code)}
             className={cn(
-              "hover:bg-elevated aria-pressed:bg-selected grid h-6.5 w-full grid-cols-[5ch_minmax(0,1fr)_minmax(0,1fr)_9ch] items-center gap-x-2 rounded-xs px-1.5 text-left",
+              "hover:bg-elevated aria-pressed:bg-selected grid h-6.5 w-full grid-cols-[5ch_minmax(0,1fr)_minmax(0,1fr)_15ch] items-center gap-x-2 rounded-xs px-1.5 text-left",
               kFocus
             )}
           >
@@ -720,7 +855,12 @@ function RankedBars({
                 <i className="bg-up h-3 rounded-r-xs" style={{ width }} />
               )}
             </span>
-            <span className={cn("num text-right text-[12.5px]", tone(tide))}>
+            <span
+              className={cn(
+                "num text-right text-[12.5px] whitespace-nowrap",
+                tone(tide)
+              )}
+            >
               {tideText(tide)}
             </span>
           </button>
@@ -745,7 +885,7 @@ function UntidedSummary({
     }))
     .filter(({ count: each }) => each > 0)
   return (
-    <details className="text-[12px] text-muted-foreground">
+    <details className="max-h-40 shrink-0 overflow-y-auto text-[12px] text-muted-foreground">
       <summary
         className={cn(
           "hover:text-secondary-text w-max max-w-full cursor-pointer rounded-xs",
@@ -814,7 +954,10 @@ function StockList({
         ? `No holder above ${THRESHOLDS[moves.kind]} moved ${of.at} ${Effect.runSync(of.period(moves.period))}.`
         : "No holder matches. Clear the search or pick All."
   return (
-    <div className="overflow-x-auto" onPointerLeave={() => onHover(undefined)}>
+    <div
+      className="-mx-2 overflow-x-auto"
+      onPointerLeave={() => onHover(undefined)}
+    >
       <table
         aria-label="Investor Tides by stock"
         // A phone stacks each move as a card: holder and move, then its
