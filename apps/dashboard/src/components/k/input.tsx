@@ -85,17 +85,41 @@ export type KInputProps = Omit<ComponentProps<typeof Input>, "size"> & {
   inputClassName?: string
 }
 
-// Room for the icon before the text and the shortcut or clear button after it.
-const fieldPadding = ({
-  icon,
-  shortcut,
-  clearLabel,
-}: Pick<KInputProps, "icon" | "shortcut" | "clearLabel">) =>
-  cn(
-    icon && "pl-9",
-    (shortcut || clearLabel) && "pr-9",
-    clearLabel && "[&::-webkit-search-cancel-button]:hidden"
+// ui-sdk's default look draws an input group as a 32 px box of its own around
+// the field, which already has KInput's border, height and focus style.
+const BARE_GROUP =
+  "h-auto min-w-auto gap-0 rounded-none border-0 bg-transparent p-0 text-inherit opacity-100 outline-none [cursor:inherit] [font-size:inherit] [&_input::-webkit-search-cancel-button]:hidden"
+
+// InputClear works only inside an InputGroup; every other KInput keeps a plain
+// wrapper.
+function FieldFrame({
+  icon: Icon,
+  clearable,
+  children,
+}: {
+  icon: TablerIcon | undefined
+  clearable: boolean
+  children: ReactNode
+}) {
+  const frame = "relative flex items-center"
+  const content = (
+    <>
+      {Icon && (
+        <Icon
+          aria-hidden
+          stroke={1.75}
+          className="pointer-events-none absolute left-3 size-4.5 text-muted-foreground"
+        />
+      )}
+      {children}
+    </>
   )
+  return clearable ? (
+    <InputGroup className={cn(frame, BARE_GROUP)}>{content}</InputGroup>
+  ) : (
+    <div className={frame}>{content}</div>
+  )
+}
 
 function FieldEnd({
   shortcut,
@@ -145,14 +169,7 @@ export function KInput({
       error={error}
       className={className}
     >
-      <InputGroup className="relative flex items-center">
-        {Icon && (
-          <Icon
-            aria-hidden
-            stroke={1.75}
-            className="pointer-events-none absolute left-3 size-4.5 text-muted-foreground"
-          />
-        )}
+      <FieldFrame icon={Icon} clearable={clearLabel !== undefined}>
         <Input
           id={id}
           aria-invalid={error ? true : undefined}
@@ -161,13 +178,14 @@ export function KInput({
             fieldControl,
             FIELD_HEIGHT[size],
             "px-3 md:text-[13px]",
-            fieldPadding({ icon: Icon, shortcut, clearLabel }),
+            Icon && "pl-9",
+            (shortcut || clearLabel) && "pr-9",
             inputClassName
           )}
           {...props}
         />
         <FieldEnd shortcut={shortcut} clearLabel={clearLabel} />
-      </InputGroup>
+      </FieldFrame>
     </KField>
   )
 }
