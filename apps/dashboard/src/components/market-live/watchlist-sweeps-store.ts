@@ -6,6 +6,7 @@ import {
   type AlertSide,
   type RecordedSweeps,
   type SidedSweep,
+  type StandoutLevel,
   type StockCode,
   type Sweep,
   type ViewerDown,
@@ -26,6 +27,9 @@ export interface DayLoad {
   readonly ask: number
 }
 
+// A standout level a row's must be at or under, or every row.
+export type LevelFilter = StandoutLevel | "all"
+
 export interface WatchlistSweepsStore {
   // The watchlist's codes; an index has no sweeps and is passed over. A new
   // code awaits its day load, and a removed code's rows leave.
@@ -39,7 +43,11 @@ export interface WatchlistSweepsStore {
   // cursor; live, the end of time), newest first, the newest ROWS of them,
   // or with `bigOnly` its Big trades alone: the same list until they or `at`
   // change.
-  readonly rows: (bigOnly: boolean, at?: number) => ReadonlyArray<CodeSweep>
+  readonly rows: (
+    bigOnly: boolean,
+    at?: number,
+    level?: LevelFilter
+  ) => ReadonlyArray<CodeSweep>
   // `answered`: what a snapshot answers, its Select and whether it is the
   // first on its socket (`Answered`, market-live-socket.ts).
   readonly apply: (message: ViewerDown, answered?: Answered) => void

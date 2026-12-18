@@ -3,6 +3,7 @@ import {
   StockCode,
   TradeNumber,
   WibDate,
+  type StandoutLevel,
   type Sweep,
   type ViewerDown,
 } from "@workspace/relay"
@@ -85,8 +86,39 @@ const mount = () => {
   act(() => root.render(<Page />))
   const bigOnly = () =>
     host.querySelector<HTMLButtonElement>('[role="switch"]')!
+  const radios = () => [
+    ...host.querySelectorAll<HTMLButtonElement>(
+      '[role="radiogroup"][aria-label="Standout level"] [role="radio"]'
+    ),
+  ]
   return {
     apply: (message: ViewerDown) => act(() => store!.apply(message)),
+    // The page's standout store hears `sweep` as a standout at `level`.
+    standout: (level: StandoutLevel, standing: Sweep) =>
+      act(() =>
+        standouts.apply({
+          ...delta([]),
+          standoutSweeps: [
+            { code: UNTR, level, sweep: { ...standing, side: "buy" } },
+          ],
+        })
+      ),
+    // The picker's levels, and the one checked.
+    levels: () => radios().map((radio) => radio.textContent),
+    level: () =>
+      radios().find((radio) => radio.getAttribute("aria-checked") === "true")
+        ?.textContent,
+    pick: (level: string) =>
+      act(() =>
+        radios()
+          .find((radio) => radio.textContent === level)!
+          .click()
+      ),
+    // Each row's standout level, newest first: none when it has none.
+    rowLevels: () =>
+      [...host.querySelectorAll("ol li button")].map((row) =>
+        row.getAttribute("data-level")
+      ),
     bigOnly: () => bigOnly().getAttribute("aria-checked"),
     toggle: () => act(() => bigOnly().click()),
     listed: () => host.querySelectorAll("ol li button").length,
@@ -326,4 +358,14 @@ test("a watchlist's day loads wait for the tab to show, then go a few at a time"
   expect(asked).toHaveLength(5)
   act(() => root.unmount())
   host.remove()
+})
+
+test("the standout level picker offers All, 1%, 5% and 10%, All by default, which lists every sweep", () => {
+  const page = mount()
+  page.apply(delta(sweeps))
+  page.standout(1, sweeps[0]!)
+  expect(page.levels()).toStrictEqual(["All", "1%", "5%", "10%"])
+  expect(page.level()).toBe("All")
+  expect(page.listed()).toBe(3)
+  page.unmount()
 })

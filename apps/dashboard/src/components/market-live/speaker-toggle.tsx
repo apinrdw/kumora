@@ -4,23 +4,13 @@ import { Effect } from "effect"
 import { useEffect, useSyncExternalStore } from "react"
 
 import { KIconButton } from "@/components/k/button"
-import { makeStoredValue } from "@/lib/stored-value"
+import { makeStoredSwitch } from "@/lib/stored-value"
 
 import { wakeSound } from "./sweep-alert-sound"
 
 // Decision: each browser keeps its own settings in localStorage
 // (apps/dashboard/docs/adr/0021-each-browser-keeps-its-own-settings-in-localstorage.md)
-const KEY = "kumora:market-live:speaker"
-const ON = "on"
-
-// Storage blocked reads as off.
-const toggle = Effect.runSync(
-  makeStoredValue({
-    key: KEY,
-    parse: (raw) => Effect.succeed(raw === ON),
-    serialize: (on) => Effect.succeed(on ? ON : null),
-  })
-)
+const toggle = Effect.runSync(makeStoredSwitch("kumora:market-live:speaker"))
 const { subscribe, snapshot, write } = toggle
 
 // Whether the Speaker toggle is on: the sweep alert player reads it at each
