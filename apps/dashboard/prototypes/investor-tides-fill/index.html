@@ -1,0 +1,1911 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Investor Tides layouts</title>
+    <meta
+      name="claude:search"
+      content="A throwaway layout prototype of a stock dashboard page that shows which large shareholders moved money into or out of each stock. Three variants of the page header and its period bar chart, switched from a floating bar at the bottom, above a stock table with sticky columns of ranked bars and leaderboards beside it. Dark trading-terminal look with green and red bars."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <script
+      type="module"
+      src="https://cdn.jsdelivr.net/npm/@ui-sdk/web@0.1.0-beta.17/browser/web.js"
+    ></script>
+    <style>
+      :root {
+        color-scheme: dark;
+        --canvas: #0b1421;
+        --side: #0e1a29;
+        --surface: #142234;
+        --elevated: #1b2c40;
+        --selected: #173a43;
+        --border: #26394e;
+        --strong: #3e566b;
+        --ink: #edf4fb;
+        --ink2: #b0c2d2;
+        --muted: #839aae;
+        --primary: #55d9c7;
+        --on-primary: #09242a;
+        --up: #51dda2;
+        --down: #ff7987;
+        --info: #7dbcf5;
+        --warn: #f4c36e;
+      }
+      * {
+        box-sizing: border-box;
+        min-width: 0;
+      }
+      html,
+      body {
+        background: var(--canvas);
+      }
+      body {
+        margin: 0;
+        color: var(--ink);
+        font:
+          14px/1.45 Manrope,
+          Arial,
+          sans-serif;
+        overflow-x: clip;
+        font-variant-numeric: tabular-nums;
+      }
+      button {
+        font: inherit;
+        color: inherit;
+      }
+      a {
+        color: inherit;
+        text-decoration: none;
+      }
+      :focus-visible {
+        outline: 2px solid var(--primary);
+        outline-offset: 1px;
+      }
+      .up {
+        color: var(--up);
+      }
+      .down {
+        color: var(--down);
+      }
+      .mute {
+        color: var(--muted);
+      }
+      .ink2 {
+        color: var(--ink2);
+      }
+      /* app shell, as on the dashboard */
+      .shell {
+        display: grid;
+        grid-template-columns: 15rem minmax(0, 1fr);
+        min-height: 100vh;
+      }
+      .side {
+        background: var(--side);
+        border-right: 1px solid var(--border);
+        padding: 12px 10px;
+        position: sticky;
+        top: 0;
+        height: 100vh;
+        font-size: 13px;
+      }
+      .side .brand {
+        font-weight: 800;
+        font-size: 15px;
+        padding: 6px 8px 14px;
+      }
+      .side .brand b {
+        color: var(--primary);
+      }
+      .side h6 {
+        margin: 14px 8px 4px;
+        font-size: 11px;
+        color: var(--muted);
+        font-weight: 600;
+      }
+      .side a {
+        display: block;
+        padding: 6px 8px;
+        border-radius: 6px;
+        color: var(--ink2);
+      }
+      .side a[aria-current] {
+        background: var(--selected);
+        color: var(--ink);
+      }
+      .top {
+        height: 52px;
+        border-bottom: 1px solid var(--border);
+        display: flex;
+        align-items: center;
+        padding: 0 20px;
+        font-size: 13px;
+        gap: 8px;
+        position: sticky;
+        top: 0;
+        background: var(--canvas);
+        z-index: 5;
+      }
+      main {
+        padding: 18px 20px 90px;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+      }
+      @media (max-width: 80rem) {
+        .shell {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .side {
+          display: none;
+        }
+      }
+      @media (max-width: 40rem) {
+        main {
+          padding: 14px 12px 90px;
+        }
+      }
+      /* shared pieces */
+      .card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .card > header {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 4px 12px;
+      }
+      h1 {
+        font-size: 24px;
+        line-height: 32px;
+        margin: 0;
+        font-weight: 700;
+        letter-spacing: -0.01em;
+      }
+      h2 {
+        font-size: 15px;
+        margin: 0;
+        font-weight: 600;
+      }
+      .note {
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .intro {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        align-items: flex-end;
+        gap: 16px 32px;
+      }
+      .intro .lede {
+        max-width: 72ch;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .intro p {
+        margin: 0;
+        font-size: 15px;
+        line-height: 22px;
+      }
+      .figs {
+        display: grid;
+        grid-template-columns: repeat(4, auto);
+        gap: 4px 28px;
+        margin: 0;
+      }
+      .figs dt {
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .figs dd {
+        margin: 0;
+        font-size: 20px;
+        font-weight: 600;
+        line-height: 28px;
+      }
+      @media (max-width: 40rem) {
+        .figs {
+          grid-template-columns: repeat(2, auto);
+        }
+      }
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 10px;
+      }
+      /* ui-sdk segmented control */
+      ui-segmented-control {
+        position: relative;
+        display: inline-flex;
+        isolation: isolate;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        overflow: hidden;
+        font-size: 12.5px;
+      }
+      ui-segmented-control-indicator {
+        display: none;
+        position: absolute;
+        z-index: -1;
+        top: var(--segmented-control-indicator-top);
+        left: var(--segmented-control-indicator-left);
+        width: var(--segmented-control-indicator-width);
+        height: var(--segmented-control-indicator-height);
+        background: var(--primary);
+        transition:
+          left 0.15s,
+          width 0.15s;
+      }
+      ui-segmented-control-indicator:not([data-visible]) {
+        display: none;
+      }
+      ui-segmented-control-item {
+        padding: 6px 10px;
+        font-weight: 600;
+        color: var(--ink2);
+        cursor: pointer;
+        white-space: nowrap;
+        background: transparent;
+      }
+      ui-segmented-control-item:not(:first-of-type) {
+        border-left: 1px solid var(--border);
+      }
+      ui-segmented-control-item[data-checked] {
+        color: var(--on-primary);
+        background: var(--primary);
+      }
+      ui-segmented-control-item:not([data-checked]):hover {
+        background: var(--elevated);
+      }
+      ui-segmented-control-item:focus-visible {
+        outline: 2px solid currentColor;
+        outline-offset: -3px;
+      }
+      input[type="search"] {
+        background: var(--canvas);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 6px 10px;
+        color: var(--ink);
+        font: inherit;
+        font-size: 13px;
+        width: 100%;
+        max-width: 18rem;
+      }
+      /* strip */
+      .strip {
+        display: grid;
+        align-items: stretch;
+      }
+      .strip > div {
+        display: flex;
+        flex-direction: column;
+        padding: 4px 0;
+        border-radius: 4px;
+        border: 1px solid transparent;
+      }
+      .strip > div[aria-current] {
+        background: var(--selected);
+        border-color: var(--strong);
+      }
+      .strip .h {
+        height: var(--bh, 40px);
+        display: flex;
+        justify-content: center;
+      }
+      .strip .h.in {
+        align-items: flex-end;
+        border-bottom: 1px solid var(--strong);
+      }
+      .strip .h.out {
+        align-items: flex-start;
+      }
+      .strip i {
+        display: block;
+        width: 50%;
+      }
+      .strip .in i {
+        background: var(--up);
+        border-radius: 2px 2px 0 0;
+      }
+      .strip .out i {
+        background: var(--down);
+        border-radius: 0 0 2px 2px;
+      }
+      .strip span {
+        font-size: 10.5px;
+        color: var(--muted);
+        text-align: center;
+        height: 16px;
+      }
+      /* tide map */
+      .tmap {
+        position: relative;
+        height: 440px;
+      }
+      .tmap button {
+        position: absolute;
+        border: 0;
+        border-radius: 2px;
+        padding: 4px 6px;
+        text-align: left;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        cursor: pointer;
+        transition: filter 0.15s;
+      }
+      .tmap button b {
+        font-size: 13px;
+        line-height: 16px;
+      }
+      .tmap button small {
+        font-size: 11.5px;
+        line-height: 16px;
+      }
+      .tmap[data-lit] button:not([data-lit]) {
+        filter: brightness(0.55) saturate(0.6);
+      }
+      .tmap button[aria-pressed="true"] {
+        box-shadow: inset 0 0 0 2px var(--primary);
+      }
+      .tmap button[data-capped] {
+        background-image: repeating-linear-gradient(
+          135deg,
+          transparent 0 10px,
+          rgb(11 20 33/0.14) 10px 12px
+        );
+      }
+      /* ranked bars */
+      .ranked {
+        display: flex;
+        flex-direction: column;
+      }
+      .ranked button {
+        display: grid;
+        grid-template-columns: 5ch minmax(0, 1fr) minmax(0, 1fr) 10ch;
+        align-items: center;
+        gap: 0 8px;
+        height: 24px;
+        border: 0;
+        background: none;
+        border-radius: 3px;
+        padding: 0 6px;
+        text-align: left;
+        cursor: pointer;
+      }
+      .ranked button:hover,
+      .ranked button[aria-pressed="true"] {
+        background: var(--elevated);
+      }
+      .ranked b {
+        font-size: 12.5px;
+      }
+      .ranked .l {
+        display: flex;
+        justify-content: flex-end;
+        border-right: 1px solid var(--strong);
+        height: 100%;
+        align-items: center;
+      }
+      .ranked .r {
+        display: flex;
+        height: 100%;
+        align-items: center;
+      }
+      .ranked i {
+        height: 10px;
+        display: block;
+      }
+      .ranked .l i {
+        background: var(--down);
+        border-radius: 2px 0 0 2px;
+      }
+      .ranked .r i {
+        background: var(--up);
+        border-radius: 0 2px 2px 0;
+      }
+      .ranked em {
+        font-style: normal;
+        text-align: right;
+        font-size: 12px;
+      }
+      /* leaderboards */
+      .board {
+        display: flex;
+        flex-direction: column;
+        font-size: 12.5px;
+      }
+      .board > div {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 2px 10px;
+        padding: 5px 2px;
+        border-bottom: 1px solid var(--border);
+      }
+      .board > div:last-child {
+        border: 0;
+      }
+      .board .who {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .board .who small {
+        color: var(--muted);
+        margin-left: 6px;
+      }
+      .board .val {
+        text-align: right;
+        white-space: nowrap;
+      }
+      .board .bar {
+        grid-column: 1/-1;
+        height: 3px;
+        background: var(--border);
+        border-radius: 2px;
+        overflow: hidden;
+      }
+      .board .bar i {
+        display: block;
+        height: 100%;
+      }
+      /* stock table */
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13px;
+      }
+      th,
+      td {
+        padding: 6px 8px;
+        vertical-align: top;
+      }
+      thead th {
+        font-size: 12px;
+        font-weight: 450;
+        color: var(--muted);
+        text-align: left;
+        white-space: nowrap;
+        border-bottom: 1px solid var(--border);
+        background: var(--surface);
+      }
+      .num {
+        text-align: right;
+        white-space: nowrap;
+      }
+      tbody {
+        border-bottom: 1px solid var(--border);
+      }
+      tbody[data-lit] th.g,
+      tbody[data-lit] td {
+        background: color-mix(in oklab, var(--elevated) 60%, transparent);
+      }
+      tbody[data-picked] th.g {
+        box-shadow: inset 2px 0 0 var(--primary);
+        background: var(--selected);
+      }
+      th.g {
+        text-align: left;
+        font-weight: 400;
+        padding-top: 10px;
+      }
+      .gh {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 4px 14px;
+      }
+      .gh .code {
+        font-weight: 700;
+        font-size: 14px;
+      }
+      .gh .iss {
+        font-size: 12px;
+        color: var(--ink2);
+        margin-left: 6px;
+      }
+      .gh .harbor {
+        font-size: 12px;
+        color: var(--info);
+      }
+      .gh .t {
+        margin-left: auto;
+        font-weight: 700;
+        font-size: 14px;
+        background: none;
+        border: 0;
+        cursor: pointer;
+        padding: 0;
+      }
+      .chip {
+        display: inline-block;
+        font-size: 11px;
+        font-weight: 700;
+        padding: 1px 7px;
+        border-radius: 999px;
+        background: var(--elevated);
+      }
+      .chip.up {
+        background: color-mix(in oklab, var(--up) 18%, transparent);
+      }
+      .chip.down {
+        background: color-mix(in oklab, var(--down) 18%, transparent);
+      }
+      .chip.new {
+        color: var(--info);
+        background: color-mix(in oklab, var(--info) 18%, transparent);
+      }
+      .chip.off {
+        color: var(--ink2);
+      }
+      .chip.transfer {
+        color: var(--warn);
+        background: color-mix(in oklab, var(--warn) 15%, transparent);
+      }
+      .brk {
+        font-size: 11.5px;
+        color: var(--ink2);
+        font-weight: 600;
+        letter-spacing: 0.02em;
+      }
+      .small {
+        font-size: 11.5px;
+      }
+      .spark {
+        display: inline-flex;
+        align-items: center;
+        gap: 1px;
+        height: 22px;
+      }
+      .spark i {
+        width: 4px;
+        display: block;
+      }
+      .scroll {
+        overflow-x: auto;
+      }
+      @media (max-width: 40rem) {
+        .tmap {
+          display: none;
+        }
+        table.stack thead {
+          display: none;
+        }
+        table.stack tr.mv {
+          display: grid;
+          grid-template-columns: minmax(0, 1fr) auto;
+          gap: 2px 10px;
+          padding: 6px 4px;
+        }
+        table.stack tr.mv > * {
+          padding: 0;
+        }
+        table.stack td.tr {
+          display: none;
+        }
+        table.stack td.num {
+          text-align: left;
+        }
+      }
+      @media (min-width: 40.01rem) {
+        .ranked.phone {
+          display: none;
+        }
+      }
+      /* both: the side columns stay in view beside the long Stocks list */
+      .sticky {
+        position: sticky;
+        top: 68px;
+        max-height: calc(100vh - 84px);
+        overflow: hidden;
+      }
+      .sticky [data-part] {
+        overflow-y: auto;
+        min-height: 0;
+        flex: 1;
+      }
+      .panels {
+        display: grid;
+        gap: 16px;
+      }
+      .panels > .card {
+        overflow: hidden;
+        min-height: 0;
+      }
+      .panels > .card [data-part] {
+        overflow-y: auto;
+        min-height: 0;
+      }
+      .rk [data-part="rankedAll"] {
+        overflow-y: auto;
+        min-height: 0;
+        max-height: 24rem;
+      }
+      @media (min-width: 100rem) {
+        .rk [data-part="rankedAll"] {
+          max-height: none;
+        }
+      }
+      /* each side panel scrolls on its own, with its scrollbar showing */
+      /* the scrollbar sits in the card's right padding, so every column's content keeps 14px each side */
+      .rail [data-part] {
+        overscroll-behavior: contain;
+        scrollbar-width: thin;
+        scrollbar-color: var(--strong) transparent;
+        scrollbar-gutter: stable;
+        margin-right: -11px;
+        padding-right: 1px;
+      }
+      .rail [data-part]::-webkit-scrollbar {
+        width: 8px;
+      }
+      .rail [data-part]::-webkit-scrollbar-thumb {
+        background: var(--strong);
+        border-radius: 4px;
+      }
+      .rail [data-part]::-webkit-scrollbar-track {
+        background: transparent;
+      }
+      .rail [data-part="untided"] {
+        overflow: visible;
+        scrollbar-gutter: auto;
+        flex: none;
+        margin-right: 0;
+        padding-right: 0;
+      }
+      /* B1: list | ranked | panels, the side in view */
+      .v1 {
+        display: grid;
+        gap: 16px;
+        align-items: start;
+      }
+      .v1 .rail {
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+      }
+      .v1 .panels {
+        grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr));
+      }
+      .v1 .panels [data-part] {
+        max-height: 20rem;
+      }
+      @media (min-width: 100rem) {
+        .v1 {
+          grid-template-columns: minmax(0, 1fr) 30rem;
+        }
+        .v1 .rail {
+          position: sticky;
+          top: 68px;
+          height: calc(100vh - 84px);
+        }
+        .v1 .rail > * {
+          flex: 1 1 0;
+          min-height: 0;
+        }
+        .v1 .rail .rk {
+          flex: 1.4 1 0;
+        }
+        .v1 .panels {
+          display: flex;
+          flex-direction: column;
+          flex: 3 1 0;
+        }
+        .v1 .panels > .card {
+          flex: 1 1 0;
+        }
+        .v1 .panels [data-part] {
+          max-height: none;
+          flex: 1;
+        }
+      }
+      @media (min-width: 160rem) {
+        .v1 {
+          grid-template-columns: minmax(0, 94rem) minmax(0, 1fr);
+        }
+        .v1 .rail {
+          display: grid;
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+          grid-template-rows: repeat(2, minmax(0, 1fr));
+        }
+        .v1 .rail .rk {
+          grid-row: 1/3;
+        }
+        .v1 .panels {
+          display: contents;
+        }
+        .v1 .rail > .card,
+        .v1 .panels > .card {
+          min-height: 0;
+          overflow: hidden;
+        }
+      }
+      @media (min-width: 240rem) {
+        .v1 .rail {
+          grid-template-columns: repeat(5, minmax(0, 1fr));
+          grid-template-rows: minmax(0, 1fr);
+        }
+        .v1 .rail .rk {
+          grid-row: auto;
+        }
+      }
+      /* B2: panels across the top, ranked | list under */
+      .v2 {
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+      }
+      .v2 .panels {
+        grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr));
+      }
+      .v2 .panels [data-part] {
+        max-height: 22rem;
+      }
+      .v2-body {
+        display: grid;
+        gap: 16px;
+        align-items: start;
+      }
+      .v2-body > .rk {
+        order: 2;
+      }
+      @media (min-width: 100rem) {
+        .v2-body {
+          grid-template-columns: minmax(0, 1fr) 26rem;
+        }
+        .v2 .rk {
+          position: sticky;
+          top: 68px;
+          max-height: calc(100vh - 84px);
+        }
+      }
+      @media (min-width: 160rem) {
+        .v2 .panels {
+          grid-template-columns: repeat(4, minmax(0, 1fr));
+        }
+        .v2-body {
+          grid-template-columns: minmax(0, 94rem) minmax(0, 1fr);
+        }
+      }
+      .vc-cards {
+        columns: 28rem;
+        column-gap: 16px;
+      }
+      .vc-cards article {
+        break-inside: avoid;
+        margin: 0 0 16px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 12px;
+      }
+      .vc-cards article[data-lit] {
+        border-color: var(--strong);
+        background: var(--elevated);
+      }
+      .vc-cards article[data-picked] {
+        box-shadow: inset 2px 0 0 var(--primary);
+      }
+      .vc-cards .mvl {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto auto;
+        gap: 2px 10px;
+        align-items: baseline;
+        padding: 6px 0;
+        border-top: 1px solid var(--border);
+        font-size: 12.5px;
+      }
+      .vc-cards .mvl .nm {
+        font-weight: 500;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .vc-cards .mvl .sub {
+        grid-column: 1/-1;
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+        align-items: center;
+        color: var(--muted);
+        font-size: 11.5px;
+      }
+      /* ---------- top band variants ---------- */
+      .fig4 {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+        margin: 0;
+      }
+      .fig4 > div {
+        background: var(--canvas);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 8px 12px;
+      }
+      .fig4 dt {
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .fig4 dd {
+        margin: 0;
+        font-size: 20px;
+        font-weight: 600;
+        line-height: 28px;
+        white-space: nowrap;
+      }
+      .h1band {
+        display: grid;
+        gap: 16px 24px;
+        align-items: stretch;
+      }
+      .h1band .lede {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        justify-content: center;
+      }
+      .h1band .lede p {
+        margin: 0;
+        font-size: 15px;
+        line-height: 22px;
+      }
+      .h1band .st {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        min-width: 0;
+        border-left: 1px solid var(--border);
+        padding-left: 20px;
+      }
+      @media (min-width: 100rem) {
+        .h1band {
+          grid-template-columns: minmax(0, 34rem) minmax(0, 1fr);
+        }
+      }
+      @media (max-width: 100rem) {
+        .h1band .st {
+          border: 0;
+          padding: 0;
+        }
+      }
+      /* chart */
+      .chart {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        gap: 0 8px;
+      }
+      .chart .axis {
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        font-size: 10.5px;
+        color: var(--muted);
+        text-align: right;
+        height: calc(var(--bh) * 2);
+      }
+      .chart .cols {
+        display: grid;
+        position: relative;
+        background:
+          linear-gradient(var(--border), var(--border)) 0 25%/100% 1px no-repeat,
+          linear-gradient(var(--border), var(--border)) 0 75%/100% 1px no-repeat;
+      }
+      .chart .col {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        border-radius: 3px;
+        cursor: pointer;
+      }
+      .chart .col:hover {
+        background: var(--elevated);
+      }
+      .chart .col[aria-current] {
+        background: var(--selected);
+        box-shadow: inset 0 0 0 1px var(--strong);
+      }
+      .chart .h {
+        height: var(--bh);
+        display: flex;
+        justify-content: center;
+      }
+      .chart .h.in {
+        align-items: flex-end;
+        border-bottom: 1px solid var(--strong);
+      }
+      .chart .h.out {
+        align-items: flex-start;
+      }
+      .chart .h i {
+        display: block;
+        width: 56%;
+      }
+      .chart .in i {
+        background: var(--up);
+        border-radius: 2px 2px 0 0;
+      }
+      .chart .out i {
+        background: var(--down);
+        border-radius: 0 0 2px 2px;
+      }
+      .chart .net {
+        position: absolute;
+        left: 18%;
+        right: 18%;
+        height: 3px;
+        border-radius: 2px;
+        background: var(--ink);
+        box-shadow: 0 0 0 1px var(--canvas);
+      }
+      .chart .tk {
+        grid-column: 2;
+        display: grid;
+        font-size: 10.5px;
+        color: var(--muted);
+      }
+      .chart .tk span {
+        text-align: center;
+        white-space: nowrap;
+        overflow: visible;
+      }
+      .chart .tk b {
+        font-weight: 700;
+        color: var(--ink2);
+      }
+      .hl {
+        display: block;
+      }
+      .hl b {
+        font-weight: 700;
+      }
+      .readout {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 18px;
+        font-size: 13px;
+        align-items: baseline;
+      }
+      .readout b {
+        font-size: 14px;
+      }
+      .compact {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px 32px;
+      }
+      .compact .row p {
+        margin: 0;
+        font-size: 14px;
+        color: var(--ink2);
+        max-width: 90ch;
+      }
+      .figs.inline {
+        display: flex;
+        gap: 28px;
+      }
+      /* tape */
+      .tape {
+        display: grid;
+        grid-auto-flow: column;
+        grid-auto-columns: minmax(7rem, 1fr);
+        overflow-x: auto;
+        scroll-snap-type: x proximity;
+        gap: 2px;
+        padding-bottom: 6px;
+        scrollbar-width: thin;
+        scrollbar-color: var(--strong) transparent;
+      }
+      .tape > div {
+        scroll-snap-align: end;
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        padding: 8px 8px 6px;
+        border-radius: 6px;
+        background: var(--canvas);
+        border: 1px solid transparent;
+        cursor: pointer;
+        font-size: 11.5px;
+      }
+      .tape > div:hover {
+        border-color: var(--border);
+      }
+      .tape > div[aria-current] {
+        background: var(--selected);
+        border-color: var(--strong);
+      }
+      .tape .d {
+        font-weight: 700;
+        font-size: 12px;
+        color: var(--ink);
+      }
+      .tape .d small {
+        font-weight: 500;
+        color: var(--muted);
+        margin-left: 4px;
+      }
+      .tape .bars {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        margin: 2px 0;
+      }
+      .tape .bars i {
+        display: block;
+        height: 5px;
+        border-radius: 2px;
+      }
+      .tape .n {
+        font-size: 12.5px;
+        font-weight: 700;
+        white-space: nowrap;
+      }
+      .tape .c {
+        white-space: nowrap;
+      }
+      .tape .c {
+        color: var(--muted);
+      }
+      /* prototype switcher: deliberately not part of the design */
+      .proto {
+        position: fixed;
+        left: 50%;
+        bottom: 16px;
+        transform: translateX(-50%);
+        z-index: 50;
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        background: #fff;
+        color: #111;
+        border-radius: 999px;
+        padding: 4px;
+        box-shadow: 0 8px 30px rgb(0 0 0/0.5);
+        font:
+          600 13px/1 system-ui,
+          sans-serif;
+      }
+      .proto button {
+        border: 0;
+        background: #eee;
+        border-radius: 999px;
+        width: 34px;
+        height: 34px;
+        cursor: pointer;
+        font-size: 16px;
+        color: #111;
+      }
+      .proto button:hover {
+        background: #ddd;
+      }
+      .proto span {
+        padding: 0 12px;
+        white-space: nowrap;
+      }
+      .proto small {
+        display: block;
+        font-weight: 400;
+        color: #666;
+        font-size: 11px;
+        margin-top: 2px;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        * {
+          transition: none !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="shell">
+      <nav class="side" aria-label="Main">
+        <div class="brand">KUMORA<b>Terminal</b></div>
+        <h6>Market</h6>
+        <a href="#">Market Ocean</a
+        ><a href="#" aria-current="page">Investor Tides</a
+        ><a href="#">Investor Harbor</a>
+        <h6>Admin</h6>
+        <a href="#">Accounts</a><a href="#">Shareholding archive</a
+        ><a href="#">KSEI archive</a><a href="#">Disclosures</a>
+      </nav>
+      <div>
+        <div class="top">
+          <span class="mute">Investor Tides</span
+          ><span class="mute" style="margin-left: auto"
+            >Prototype · real data of 17 Dec 2026 and Nov 2026, read from
+            Production</span
+          >
+        </div>
+        <main id="main">
+          <p class="mute">Loading 17 Dec 2026's holder moves…</p>
+        </main>
+      </div>
+    </div>
+    <div class="proto" role="group" aria-label="Prototype variant">
+      <button id="prev" aria-label="Previous variant">←</button>
+      <span id="vlabel"></span>
+      <button id="next" aria-label="Next variant">→</button>
+    </div>
+    <script>
+      {
+        const VARIANTS = [
+          {
+            key: "1",
+            name: "One band",
+            note: "Headline, figures and the strip share one row",
+          },
+          {
+            key: "2",
+            name: "Tide chart",
+            note: "A taller strip with a net marker, scale and hover readout",
+          },
+          {
+            key: "3",
+            name: "Period tape",
+            note: "Each period a column with its figures; scrolls sideways",
+          },
+        ]
+        const KIND = {
+          daily: {
+            label: "Daily",
+            unit: "day",
+            units: "trading days",
+            at: "on",
+            threshold: "5%",
+            report: "above-5% report",
+            close: "each stock's close that day",
+            transfers: true,
+          },
+          monthly: {
+            label: "Monthly",
+            unit: "month",
+            units: "months",
+            at: "in",
+            threshold: "1%",
+            report: "above-1% report",
+            close: "each stock's close on the report date",
+            transfers: false,
+          },
+        }
+        const MONTHS = [
+          "Jan",
+          "Feb",
+          "Mar",
+          "Apr",
+          "May",
+          "Jun",
+          "Jul",
+          "Aug",
+          "Sep",
+          "Oct",
+          "Nov",
+          "Dec",
+        ]
+        const esc = (s) =>
+          String(s ?? "").replace(
+            /[&<>"']/g,
+            (c) =>
+              ({
+                "&": "&amp;",
+                "<": "&lt;",
+                ">": "&gt;",
+                '"': "&quot;",
+                "'": "&#39;",
+              })[c]
+          )
+        const dayLabel = (d) =>
+          `${Number(d.slice(8, 10))} ${MONTHS[Number(d.slice(5, 7)) - 1]} ${d.slice(0, 4)}`
+        const monthLabel = (d) =>
+          `${MONTHS[Number(d.slice(5, 7)) - 1]} ${d.slice(0, 4)}`
+        const periodLabel = (kind, d) =>
+          kind === "daily" ? dayLabel(d) : monthLabel(d)
+        const tick = (kind, d) =>
+          kind === "daily"
+            ? String(Number(d.slice(8, 10)))
+            : MONTHS[Number(d.slice(5, 7)) - 1]
+        const rp = (v) => {
+          const a = Math.abs(v)
+          for (const [n, u] of [
+            [1e12, "T"],
+            [1e9, "B"],
+            [1e6, "M"],
+            [1e3, "K"],
+          ])
+            if (a >= n)
+              return `Rp${(a / n).toLocaleString("en-US", { maximumFractionDigits: a / n >= 100 ? 1 : 2 })} ${u}`
+          return `Rp${Math.round(a)}`
+        }
+        const delta = (v, size = rp) =>
+          v === undefined || v === null
+            ? "—"
+            : v === 0
+              ? `<span class="mute">${size(0)}</span>`
+              : `<span class="${v > 0 ? "up" : "down"}">${v > 0 ? "▲" : "▼"} ${size(v)}</span>`
+        const pct = (bp) => `${(bp / 100).toFixed(2)}%`
+        const lots = (shares) =>
+          Math.round(Math.abs(shares) / 100).toLocaleString("en-US")
+        const MOVE = {
+          new: ["New", "new"],
+          up: ["Up", "up"],
+          down: ["Down", "down"],
+          transfer: ["Transfer", "transfer"],
+          "off list": ["Off list", "off"],
+        }
+        const chip = (m) =>
+          `<span class="chip ${MOVE[m][1]}">${MOVE[m][0]}</span>`
+        const through = (l) =>
+          l.transfer
+            ? `<span class="brk">${esc(l.transfer.from.join(" "))} → ${esc(l.transfer.to.join(" "))}</span>`
+            : `<span class="brk">${esc((l.through || []).map((b) => (b === "custodian" ? "Custodian" : b)).join(" "))}</span>`
+        const spark = (cells) => {
+          const max = Math.max(
+            1,
+            ...cells.filter((c) => typeof c === "number").map(Math.abs)
+          )
+          return `<span class="spark" aria-hidden="true">${cells
+            .map((c) => {
+              if (c === null) return `<i></i>`
+              if (c === "in")
+                return `<i style="height:16px;background:var(--info)"></i>`
+              if (c === "out")
+                return `<i style="height:16px;background:var(--strong)"></i>`
+              if (c === "transfer")
+                return `<i style="height:16px;width:2px;background:var(--warn)"></i>`
+              if (c === 0)
+                return `<i style="height:1px;background:var(--strong)"></i>`
+              const h = Math.max(2, Math.round((Math.abs(c) / max) * 11))
+              return `<i style="height:${h}px;background:var(--${c > 0 ? "up" : "down"});transform:translateY(${c > 0 ? -h / 2 : h / 2}px)"></i>`
+            })
+            .join("")}</span>`
+        }
+
+        let DATA,
+          state = {
+            kind: "daily",
+            direction: "all",
+            filter: "all",
+            q: "",
+            picked: undefined,
+            hovered: undefined,
+          }
+        const variant = () =>
+          VARIANTS.find((v) => location.hash === `#variant-${v.key}`) ??
+          VARIANTS[0]
+        const moves = () => DATA[state.kind]
+
+        const MATCH = {
+          all: () => true,
+          new: (l) => l.move === "new",
+          up: (l) => l.move === "up",
+          down: (l) => l.move === "down",
+          transfer: (l) => l.move === "transfer",
+          "off list": (l) => l.move === "off list",
+        }
+        function visible() {
+          const q = state.q.trim().toLowerCase()
+          return moves().stocks.flatMap((s) => {
+            if (state.direction === "in" && !(s.tide > 0)) return []
+            if (state.direction === "out" && !(s.tide < 0)) return []
+            const codeHit = q && s.code.toLowerCase().includes(q)
+            const lines = s.lines.filter(
+              (l) =>
+                MATCH[state.filter](l) &&
+                (!q ||
+                  codeHit ||
+                  l.name.toLowerCase().includes(q) ||
+                  (l.through || []).some((b) => b.toLowerCase().includes(q)))
+            )
+            return lines.length ? [{ ...s, lines }] : []
+          })
+        }
+
+        // ---- shared parts ----
+        function intro() {
+          const t = moves().tide
+          return `<div class="intro">
+    <div class="lede">${titleRow()}<p>${headline()}</p><div class="note">${source()}</div></div>
+  </div>`
+        }
+        function seg(id, label, options, value) {
+          return `<ui-segmented-control data-id="${id}" aria-label="${esc(label)}" value="${esc(value)}"><ui-segmented-control-indicator></ui-segmented-control-indicator>${options.map(([v, l]) => `<ui-segmented-control-item value="${esc(v)}">${esc(l)}</ui-segmented-control-item>`).join("")}</ui-segmented-control>`
+        }
+        function strip(barHeight = 40) {
+          const m = moves(),
+            s = m.strip
+          const vals = s
+            .flatMap((p) => (p.tide ? [p.tide.in, -p.tide.out] : []))
+            .sort((a, b) => a - b)
+          const full = (vals[Math.floor(vals.length * 0.8)] || 1) * 2.5
+          const every = s.length > 24 ? 5 : 1
+          return `<section class="card"><header><h2>Tide by period</h2><span class="note">Last ${s.length} ${KIND[state.kind].units}. Pick one to read it (prototype: only the selected one is loaded).</span></header>
+  <div class="strip" style="--bh:${barHeight}px;grid-template-columns:repeat(${s.length},minmax(0,1fr))">${s
+    .map(
+      (
+        p,
+        i
+      ) => `<div ${p.period === m.period ? 'aria-current="true"' : ""} title="${esc(periodLabel(state.kind, p.period))}${p.tide ? `: in ${rp(p.tide.in)}, out ${rp(p.tide.out)}` : ": no closes"}">
+    <span class="h in">${p.tide ? `<i style="height:${Math.min(1, p.tide.in / full) * 100}%"></i>` : ""}</span>
+    <span class="h out">${p.tide ? `<i style="height:${Math.min(1, -p.tide.out / full) * 100}%"></i>` : ""}</span>
+    <span>${i % every === 0 || i === s.length - 1 || p.period === m.period ? tick(state.kind, p.period) : ""}</span></div>`
+    )
+    .join("")}</div></section>`
+        }
+        function filters() {
+          const c = moves().counts,
+            all = c.new + c.up + c.down + c.transfer + c.offList
+          const opts = [
+            ["all", `All ${all}`],
+            ["new", `New ${c.new}`],
+            ["up", `Up ${c.up}`],
+            ["down", `Down ${c.down}`],
+            ...(KIND[state.kind].transfers
+              ? [["transfer", `Transfer ${c.transfer}`]]
+              : []),
+            ["off list", `Off list ${c.offList}`],
+          ]
+          return `<div class="row">${seg(
+            "direction",
+            "Direction",
+            [
+              ["all", "All"],
+              ["in", "In"],
+              ["out", "Out"],
+            ],
+            state.direction
+          )}${seg("filter", "Move", opts, state.filter)}<input type="search" id="q" aria-label="Search stock, holder or broker" placeholder="Stock, holder, broker" value="${esc(state.q)}"></div>`
+        }
+        const mapCard = (cls = "", extra = "") =>
+          `<section class="card ${cls}"><header><h2>Tide map</h2><span class="note">Area is the size of a stock's tide; one far larger is capped.</span></header><div class="tmap" data-part="map"></div><div class="ranked phone" data-part="ranked"></div>${extra}<div data-part="untided" class="note"></div></section>`
+        const listCard = () =>
+          `<section class="card"><header><h2>Stocks</h2><span class="note" data-part="count"></span></header><div class="scroll" data-part="list"></div></section>`
+        const panel = (title, part, note = "", limit = 12) =>
+          `<section class="card"><header><h2>${title}</h2><span class="note">${note}</span></header><div data-part="${part}" data-limit="${limit}" tabindex="0" aria-label="${title} list"></div></section>`
+
+        // ---- top band variants ----
+        function stripScale() {
+          const m = moves(),
+            s = m.strip
+          const vals = s
+            .flatMap((p) => (p.tide ? [p.tide.in, -p.tide.out] : []))
+            .sort((a, b) => a - b)
+          return {
+            m,
+            s,
+            full: (vals[Math.floor(vals.length * 0.8)] || 1) * 2.5,
+          }
+        }
+        const moveCount = (c) => c.new + c.up + c.down + c.transfer + c.offList
+        const vsText = () => {
+          const m = moves(),
+            short =
+              state.kind === "daily"
+                ? (d) =>
+                    `${Number(d.slice(8, 10))} ${MONTHS[Number(d.slice(5, 7)) - 1]}`
+                : (d) => MONTHS[Number(d.slice(5, 7)) - 1]
+          return `${periodLabel(state.kind, m.period)} vs ${short(m.against)}`
+        }
+        const headline = () => {
+          const m = moves()
+          const tided = m.stocks
+            .filter((s) => s.tide !== undefined && s.tide !== null)
+            .sort((a, b) => b.tide - a.tide)
+          const first = tided[0],
+            last = tided.at(-1)
+          const lines = m.stocks.reduce((n, s) => n + s.lines.length, 0)
+          const top = [
+            first?.tide > 0 &&
+              `Biggest in <b>${esc(first.code)}</b> ${delta(first.tide)}`,
+            last?.tide < 0 &&
+              `Biggest out <b>${esc(last.code)}</b> ${delta(last.tide)}`,
+          ]
+            .filter(Boolean)
+            .join(" · ")
+          return `<span class="hl"><b>${lines}</b> holder moves in <b>${m.stockCount}</b> stocks, ${vsText()}</span>${top ? `<span class="hl">${top}</span>` : ""}`
+        }
+        const source = () =>
+          `IDX ${KIND[state.kind].report} · valued at ${state.kind === "daily" ? "the day's close" : "the report-date close"}`
+        const crossedText = () => {
+          const m = moves()
+          return `${m.stocks.reduce((n, s) => n + s.crossings.in, 0)} in · ${m.stocks.reduce((n, s) => n + s.crossings.out, 0)} out`
+        }
+        const fig4 = () => {
+          const t = moves().tide
+          return `<dl class="fig4"><div><dt>In</dt><dd>${delta(t.in)}</dd></div><div><dt>Out</dt><dd>${delta(t.out)}</dd></div><div><dt>Net tide</dt><dd>${delta(t.in + t.out)}</dd></div><div><dt>Crossings</dt><dd>${crossedText()}</dd></div></dl>`
+        }
+        const titleRow = () =>
+          `<div class="row"><h1>Investor Tides</h1>${seg(
+            "kind",
+            "Kind",
+            Object.entries(KIND).map(([v, k]) => [v, k.label]),
+            state.kind
+          )}</div>`
+        function bars(bh) {
+          const { m, s, full } = stripScale(),
+            every = s.length > 24 ? 5 : 1
+          return `<div class="strip" style="--bh:${bh}px;grid-template-columns:repeat(${s.length},minmax(0,1fr))">${s
+            .map(
+              (
+                p,
+                i
+              ) => `<div ${p.period === m.period ? 'aria-current="true"' : ""} title="${esc(periodLabel(state.kind, p.period))}${p.tide ? `: in ${rp(p.tide.in)}, out ${rp(p.tide.out)}` : ": no closes"}">
+    <span class="h in">${p.tide ? `<i style="height:${Math.min(1, p.tide.in / full) * 100}%"></i>` : ""}</span>
+    <span class="h out">${p.tide ? `<i style="height:${Math.min(1, -p.tide.out / full) * 100}%"></i>` : ""}</span>
+    <span>${i % every === 0 || i === s.length - 1 || p.period === m.period ? tick(state.kind, p.period) : ""}</span></div>`
+            )
+            .join("")}</div>`
+        }
+        const HEAD = {
+          1: () => `<section class="card h1band">
+      <div class="lede">${titleRow()}<p>${headline()}</p><div class="note">${source()}</div></div>
+      <div class="st"><header class="row" style="justify-content:space-between"><h2>Tide by period</h2><span class="note">Last ${moves().strip.length} ${KIND[state.kind].units}</span></header>${bars(44)}</div>
+    </section>`,
+          2: () => {
+            const { m, s, full } = stripScale(),
+              bh = 64
+            const ticks = s
+              .map((p, i) => {
+                const prev = s[i - 1]?.period,
+                  newMonth =
+                    state.kind === "daily" &&
+                    (!prev || prev.slice(5, 7) !== p.period.slice(5, 7))
+                return `<span>${newMonth ? `<b>${MONTHS[Number(p.period.slice(5, 7)) - 1]}</b> ` : ""}${state.kind === "daily" ? (i % 5 === 0 || p.period === m.period || newMonth ? Number(p.period.slice(8, 10)) : "") : tick(state.kind, p.period)}</span>`
+              })
+              .join("")
+            return `<div class="compact">${titleRow().replace("</div>", `<p>${headline()}</p></div>`)}</div>
+    <section class="card"><header><h2>Tide by period</h2><div class="readout" id="readout">${readout(m.strip.find((p) => p.period === m.period))}</div></header>
+      <div class="chart" style="--bh:${bh}px"><div class="axis"><span>▲ ${rp(full)}</span><span>0</span><span>▼ ${rp(full)}</span></div>
+      <div class="cols" style="grid-template-columns:repeat(${s.length},minmax(0,1fr))">${s
+        .map((p) => {
+          const net = p.tide ? p.tide.in + p.tide.out : 0,
+            y = bh - Math.max(-1, Math.min(1, net / full)) * bh
+          return `<div class="col" data-period="${p.period}" ${p.period === m.period ? 'aria-current="true"' : ""}><span class="h in">${p.tide ? `<i style="height:${Math.min(1, p.tide.in / full) * 100}%"></i>` : ""}</span><span class="h out">${p.tide ? `<i style="height:${Math.min(1, -p.tide.out / full) * 100}%"></i>` : ""}</span>${p.tide ? `<span class="net" style="top:${y - 1.5}px"></span>` : ""}</div>`
+        })
+        .join("")}</div>
+      <div class="tk" style="grid-template-columns:repeat(${s.length},minmax(0,1fr))">${ticks}</div></div>
+      <div class="note">Bars: in above, out below · white mark: net tide · ${source()}</div></section>`
+          },
+          3: () => {
+            const { m, s, full } = stripScale()
+            return `${intro()}<section class="card"><header><h2>Tide by period</h2><span class="note">Last ${s.length} ${KIND[state.kind].units}, newest right · pick one to read it</span></header>
+      <div class="tape" id="tape">${s
+        .map((p) => {
+          const net = p.tide ? p.tide.in + p.tide.out : undefined
+          return `<div ${p.period === m.period ? 'aria-current="true"' : ""} title="${esc(periodLabel(state.kind, p.period))}">
+          <span class="d">${state.kind === "daily" ? `${Number(p.period.slice(8, 10))}<small>${MONTHS[Number(p.period.slice(5, 7)) - 1]}</small>` : `${MONTHS[Number(p.period.slice(5, 7)) - 1]}<small>${p.period.slice(0, 4)}</small>`}</span>
+          <span class="n">${net === undefined ? `<span class="mute">No closes</span>` : delta(net)}</span>
+          <span class="bars">${p.tide ? `<i style="width:${Math.max(2, Math.min(1, p.tide.in / full) * 100)}%;background:var(--up)"></i><i style="width:${Math.max(2, Math.min(1, -p.tide.out / full) * 100)}%;background:var(--down)"></i>` : ""}</span>
+          <span class="c">${p.tide ? `${rp(p.tide.in)} in<br>${rp(p.tide.out)} out` : ""}</span>
+          <span class="c">${moveCount(p.counts)} moves</span></div>`
+        })
+        .join("")}</div></section>`
+          },
+        }
+        function readout(p) {
+          if (!p) return ""
+          return `<b>${esc(periodLabel(state.kind, p.period))}</b>${p.tide ? `<span>In ${delta(p.tide.in)}</span><span>Out ${delta(p.tide.out)}</span><span>Net ${delta(p.tide.in + p.tide.out)}</span>` : `<span class="mute">No closes</span>`}<span class="mute">${moveCount(p.counts)} holder moves</span>`
+        }
+
+        // ---- layouts ----
+        const rankedCard = () =>
+          `<section class="card rk"><header><h2>Ranked tides</h2><span class="note">Every stock shown, in to out</span></header><div data-part="rankedAll" tabindex="0" aria-label="Ranked tides list"></div><div data-part="untided" class="note"></div></section>`
+        const panels = (limit) => `<div class="panels">
+  ${panel("Largest holder moves", "holders", "By value, either way", limit)}
+  ${panel("Brokers", "brokers", state.kind === "daily" ? "Net value through each move's largest broker" : "", limit)}
+  ${panel("Biggest stake changes", "stakes", "By change in percent", limit)}
+  ${panel("Crossings", "crossings", `Holders that crossed the ${KIND[state.kind].threshold} line`, limit)}
+</div>`
+        const LAYOUT = Object.fromEntries(
+          Object.keys(HEAD).map((k) => [
+            k,
+            () =>
+              `${HEAD[k]()}${filters()}<div class="v1">${listCard()}<div class="rail">${rankedCard()}${panels(40)}</div></div>`,
+          ])
+        )
+
+        // ---- dynamic parts ----
+        function squarify(items, x, y, w, h) {
+          const out = []
+          const total = items.reduce((s, i) => s + i.area, 0)
+          if (!items.length || w <= 0 || h <= 0) return out
+          const scale = (w * h) / total
+          let rest = items.map((i) => ({ ...i, a: i.area * scale }))
+          while (rest.length) {
+            const short = Math.min(w, h)
+            let row = [rest[0]],
+              worst = Infinity
+            for (let i = 1; i <= rest.length; i++) {
+              const r = rest.slice(0, i),
+                s = r.reduce((n, e) => n + e.a, 0)
+              const wr = Math.max(
+                ...r.map((e) =>
+                  Math.max(
+                    (short * short * e.a) / (s * s),
+                    (s * s) / (short * short * e.a)
+                  )
+                )
+              )
+              if (wr > worst) break
+              worst = wr
+              row = r
+            }
+            const s = row.reduce((n, e) => n + e.a, 0),
+              thick = s / short
+            let off = 0
+            for (const e of row) {
+              const len = e.a / thick
+              out.push(
+                w >= h
+                  ? {
+                      item: e.item,
+                      capped: e.capped,
+                      x,
+                      y: y + off,
+                      width: thick,
+                      height: len,
+                    }
+                  : {
+                      item: e.item,
+                      capped: e.capped,
+                      x: x + off,
+                      y,
+                      width: len,
+                      height: thick,
+                    }
+              )
+              off += len
+            }
+            if (w >= h) {
+              x += thick
+              w -= thick
+            } else {
+              y += thick
+              h -= thick
+            }
+            rest = rest.slice(row.length)
+          }
+          return out
+        }
+        function drawMap(el, stocks, lit) {
+          const tided = stocks
+            .filter((s) => s.tide !== undefined && s.tide !== null)
+            .sort((a, b) => Math.abs(b.tide) - Math.abs(a.tide))
+          if (!tided.length) {
+            el.innerHTML = `<p class="note">No stock shown has a tide.</p>`
+            return
+          }
+          const items = tided.map((s, i) => ({
+            item: s,
+            area: Math.abs(s.tide),
+            capped: false,
+          }))
+          if (items.length > 1 && items[0].area > 2 * items[1].area) {
+            items[0].area = 2 * items[1].area
+            items[0].capped = true
+          }
+          const { width, height } = el.getBoundingClientRect()
+          const tiles = squarify(items, 0, 0, width, height)
+          const largest = Math.max(
+            1,
+            ...tiles.filter((t) => !t.capped).map((t) => Math.abs(t.item.tide))
+          )
+          el.toggleAttribute("data-lit", !!lit)
+          el.innerHTML = tiles
+            .map(({ item, x, y, width: w, height: h, capped }) => {
+              const depth = Math.round(
+                22 + Math.sqrt(Math.min(1, Math.abs(item.tide) / largest)) * 48
+              )
+              const roomy = w > 58 && h > 36
+              return `<button data-pick="${esc(item.code)}" aria-pressed="${item.code === state.picked}" ${item.code === lit ? "data-lit" : ""} ${capped ? "data-capped" : ""} aria-label="${esc(item.code)} tide ${rp(item.tide)}"
+      style="left:${x + 1}px;top:${y + 1}px;width:${Math.max(0, w - 2)}px;height:${Math.max(0, h - 2)}px;color:${depth > 50 ? "var(--canvas)" : "var(--ink)"};background-color:color-mix(in oklab,var(--${item.tide > 0 ? "up" : "down"}) ${depth}%,var(--surface))">
+      ${roomy ? `<b>${esc(item.code)}</b><small>${item.tide > 0 ? "▲" : "▼"} ${rp(item.tide)}</small>${capped ? `<small style="margin-top:auto;opacity:.85">Size capped at twice the next stock</small>` : ""}` : w > 34 && h > 18 ? `<b style="font-size:11px">${esc(item.code)}</b>` : ""}</button>`
+            })
+            .join("")
+        }
+        function rankedBars(stocks, limit) {
+          let t = stocks
+            .filter((s) => s.tide !== undefined && s.tide !== null)
+            .sort((a, b) => b.tide - a.tide)
+          if (limit)
+            t = [
+              ...t.filter((s) => s.tide > 0).slice(0, limit),
+              ...t.filter((s) => s.tide < 0).slice(-limit),
+            ]
+          const largest = Math.max(1, ...t.map((s) => Math.abs(s.tide)))
+          return `<div class="ranked">${t
+            .map((s) => {
+              const w = `${(Math.abs(s.tide) / largest) * 100}%`
+              return `<button data-pick="${esc(s.code)}" aria-pressed="${s.code === state.picked}"><b>${esc(s.code)}</b><span class="l">${s.tide < 0 ? `<i style="width:${w}"></i>` : ""}</span><span class="r">${s.tide > 0 ? `<i style="width:${w}"></i>` : ""}</span><em class="${s.tide > 0 ? "up" : "down"}">${s.tide > 0 ? "▲" : "▼"} ${rp(s.tide)}</em></button>`
+            })
+            .join("")}</div>`
+        }
+        function board(rows) {
+          const max = Math.max(1, ...rows.map((r) => Math.abs(r.v)))
+          return rows.length
+            ? `<div class="board">${rows.map((r) => `<div ${r.code ? `data-hover="${esc(r.code)}"` : ""}><span class="who">${r.who}</span><span class="val">${r.val}</span><span class="bar"><i style="width:${(Math.abs(r.v) / max) * 100}%;background:var(--${r.v >= 0 ? "up" : "down"})"></i></span></div>`).join("")}</div>`
+            : `<p class="note">None shown.</p>`
+        }
+        const PARTS = {
+          ranked: (s) => rankedBars(s),
+          rankedAll: (s) => rankedBars(s),
+          rankedTop: (s) => rankedBars(s, 10),
+          untided: (s) => {
+            const u = s.filter((x) => x.untided)
+            return u.length
+              ? `No tide: ${u.length} stocks (${[...new Set(u.map((x) => x.untided))].map((r) => `${r} ${u.filter((x) => x.untided === r).length}`).join(", ")}) · ${u.map((x) => esc(x.code)).join(" ")}`
+              : ""
+          },
+          count: (s) =>
+            `${s.length} of ${moves().stockCount} stocks · by stock code`,
+          holders: (s, n) =>
+            board(
+              s
+                .flatMap((x) =>
+                  x.lines
+                    .filter((l) => typeof l.value === "number")
+                    .map((l) => ({ code: x.code, l }))
+                )
+                .sort((a, b) => Math.abs(b.l.value) - Math.abs(a.l.value))
+                .slice(0, n)
+                .map(({ code, l }) => ({
+                  code,
+                  v: l.value,
+                  who: `${esc(l.name)}<small>${esc(code)} · ${MOVE[l.move][0]}</small>`,
+                  val: delta(l.value),
+                }))
+            ),
+          brokers: (s, n) => {
+            if (state.kind !== "daily")
+              return `<p class="note">The above-1% report lists no accounts, so a month has no brokers.</p>`
+            const by = new Map()
+            for (const x of s)
+              for (const l of x.lines) {
+                const b = l.through?.[0]
+                if (!b || typeof l.value !== "number") continue
+                const e = by.get(b) ?? { v: 0, n: 0 }
+                e.v += l.value
+                e.n++
+                by.set(b, e)
+              }
+            return board(
+              [...by]
+                .sort((a, b) => Math.abs(b[1].v) - Math.abs(a[1].v))
+                .slice(0, n)
+                .map(([b, e]) => ({
+                  v: e.v,
+                  who: `${b === "custodian" ? "Custodian" : esc(b)}<small>${e.n} move${e.n > 1 ? "s" : ""}</small>`,
+                  val: delta(e.v),
+                }))
+            )
+          },
+          stakes: (s, n) =>
+            board(
+              s
+                .flatMap((x) =>
+                  x.lines
+                    .filter(
+                      (l) =>
+                        typeof l.percentageChange === "number" &&
+                        l.percentageChange !== 0
+                    )
+                    .map((l) => ({ code: x.code, l }))
+                )
+                .sort(
+                  (a, b) =>
+                    Math.abs(b.l.percentageChange) -
+                    Math.abs(a.l.percentageChange)
+                )
+                .slice(0, n)
+                .map(({ code, l }) => ({
+                  code,
+                  v: l.percentageChange,
+                  who: `${esc(l.name)}<small>${esc(code)} · ${pct(l.stake.before ?? 0)} → ${pct(l.stake.now ?? 0)}</small>`,
+                  val: delta(l.percentageChange, pct),
+                }))
+            ),
+          crossings: (s) =>
+            board(
+              s
+                .flatMap((x) =>
+                  x.lines
+                    .filter((l) => l.move === "new" || l.move === "off list")
+                    .map((l) => ({ code: x.code, l }))
+                )
+                .map(({ code, l }) => ({
+                  code,
+                  v: l.value ?? 0,
+                  who: `${chip(l.move)} ${esc(l.name)}<small>${esc(code)}</small>`,
+                  val:
+                    l.value === undefined || l.value === null
+                      ? "—"
+                      : `<span class="small mute">at least</span> ${delta(l.value)}`,
+                }))
+            ),
+          list: (s) => table(s),
+          cards: (s) =>
+            s
+              .map(
+                (x) =>
+                  `<article data-hover="${esc(x.code)}" ${x.code === state.picked ? "data-picked" : ""} id="tide-${esc(x.code)}">${groupHead(x)}${x.lines.map((l) => `<div class="mvl"><span class="nm">${esc(l.name)}</span>${chip(l.move)}<span class="num">${valueCell(l)}</span><span class="sub">${state.kind === "daily" ? through(l) : ""}<span>${lots(l.shareChange ?? 0)} lots</span><span>${stakeText(l)}</span><span style="margin-left:auto">${spark(l.trend)}</span></span></div>`).join("")}</article>`
+              )
+              .join("") ||
+            `<p class="note">No holder matches. Clear the search or pick All.</p>`,
+        }
+        const stakeText = (l) =>
+          `${l.stake.before !== undefined && l.stake.before !== null ? pct(l.stake.before) : `under ${KIND[state.kind].threshold}`} → ${l.stake.now !== undefined && l.stake.now !== null ? pct(l.stake.now) : `under ${KIND[state.kind].threshold}`}`
+        const valueCell = (l) =>
+          l.value === undefined || l.value === null
+            ? "—"
+            : `${l.move === "new" || l.move === "off list" ? `<span class="small mute">at least </span>` : ""}${delta(l.value)}`
+        const groupHead = (x) =>
+          `<div class="gh"><a href="https://kumora-dashboard.kumora.workers.dev/stocks/${esc(x.code)}?tab=holdings"><span class="code">${esc(x.code)}</span><span class="iss">${esc(x.issuerName)}</span></a>${x.crossings.in || x.crossings.out ? `<span class="note">Crossings ${x.crossings.in} in · ${x.crossings.out} out</span>` : ""}<span class="harbor">Investor Harbor</span><button class="t" data-pick="${esc(x.code)}">${x.tide === undefined || x.tide === null ? `<span class="note">No tide · ${esc(x.untided)}</span>` : delta(x.tide)}</button></div>`
+        function table(stocks) {
+          const daily = state.kind === "daily"
+          const cols = [
+            "Holder",
+            "Move",
+            ...(daily ? ["Through"] : []),
+            "Value",
+            "Lots",
+            "Stake",
+            "Trend",
+          ]
+          if (!stocks.length)
+            return `<p class="note" style="padding:8px">No holder matches. Clear the search or pick All.</p>`
+          return `<table class="stack"><thead><tr>${cols.map((c) => `<th class="${["Value", "Lots", "Stake", "Trend"].includes(c) ? "num" : ""}">${c}</th>`).join("")}</tr></thead>${stocks.map((x) => `<tbody id="tide-${esc(x.code)}" data-hover="${esc(x.code)}" ${x.code === state.picked ? "data-picked" : ""}><tr><th class="g" colspan="${cols.length}">${groupHead(x)}</th></tr>${x.lines.map((l) => `<tr class="mv"><th scope="row" style="text-align:left;font-weight:500;min-width:14rem">${esc(l.name)}${l.renamedFrom ? `<div class="note">Renamed from ${esc(l.renamedFrom)}</div>` : ""}</th><td>${chip(l.move)}</td>${daily ? `<td>${through(l)}</td>` : ""}<td class="num">${valueCell(l)}</td><td class="num">${l.shareChange ? `<span class="${l.move === "transfer" ? "" : l.shareChange > 0 ? "up" : "down"}">${l.move === "transfer" ? "" : l.shareChange > 0 ? "▲ " : "▼ "}${lots(l.move === "transfer" ? l.transfer.shares : l.shareChange)}</span>` : "—"}</td><td class="num">${stakeText(l)}${l.percentageChange ? `<div class="small">${delta(l.percentageChange, pct)}</div>` : ""}</td><td class="num tr">${spark(l.trend)}</td></tr>`).join("")}</tbody>`).join("")}</table>`
+        }
+
+        function update() {
+          const s = visible(),
+            lit = state.hovered ?? state.picked
+          for (const el of document.querySelectorAll("[data-part]")) {
+            const p = el.dataset.part
+            if (p === "map") drawMap(el, s, lit)
+            else if (PARTS[p])
+              el.innerHTML = PARTS[p](s, Number(el.dataset.limit) || 12)
+          }
+          lightUp()
+        }
+        function lightUp() {
+          const lit = state.hovered ?? state.picked
+          for (const el of document.querySelectorAll(".tmap"))
+            el.toggleAttribute("data-lit", !!lit)
+          for (const el of document.querySelectorAll(".tmap button"))
+            el.toggleAttribute("data-lit", el.dataset.pick === lit)
+          for (const el of document.querySelectorAll("[data-hover]"))
+            el.toggleAttribute("data-lit", el.dataset.hover === lit)
+        }
+        function render() {
+          const v = variant()
+          document.getElementById("vlabel").innerHTML =
+            `${v.key.toUpperCase()} · ${v.name}<small>${v.note} · ← → keys</small>`
+          document.getElementById("main").innerHTML = LAYOUT[v.key]()
+          for (const c of document.querySelectorAll("ui-segmented-control"))
+            c.addEventListener("valuechange", (e) => {
+              const id = c.dataset.id,
+                value = e.detail.value
+              if (id === "kind") {
+                state = {
+                  ...state,
+                  kind: value,
+                  filter: "all",
+                  picked: undefined,
+                }
+                render()
+                return
+              }
+              state[id] = value
+              update()
+            })
+          document.getElementById("q").addEventListener("input", (e) => {
+            state.q = e.target.value
+            update()
+          })
+          update()
+          const tape = document.getElementById("tape")
+          if (tape) tape.scrollLeft = tape.scrollWidth
+        }
+
+        const main = document.getElementById("main")
+        main.addEventListener("click", (e) => {
+          const b = e.target.closest("[data-pick]")
+          if (!b) return
+          const code = b.dataset.pick
+          state.picked = state.picked === code ? undefined : code
+          for (const el of document.querySelectorAll("[data-picked]"))
+            el.removeAttribute("data-picked")
+          document
+            .getElementById(`tide-${code}`)
+            ?.toggleAttribute("data-picked", state.picked === code)
+          for (const el of document.querySelectorAll("[data-pick]"))
+            if (el.hasAttribute("aria-pressed"))
+              el.setAttribute(
+                "aria-pressed",
+                String(el.dataset.pick === state.picked)
+              )
+          if (!b.closest("tbody,article"))
+            document
+              .getElementById(`tide-${code}`)
+              ?.scrollIntoView({ block: "nearest", behavior: "smooth" })
+          lightUp()
+        })
+        main.addEventListener("pointerover", (e) => {
+          const el = e.target.closest("[data-pick],[data-hover]")
+          const code = el ? (el.dataset.pick ?? el.dataset.hover) : undefined
+          if (code !== state.hovered) {
+            state.hovered = code
+            lightUp()
+          }
+        })
+        main.addEventListener("pointerleave", () => {
+          state.hovered = undefined
+          lightUp()
+        })
+        main.addEventListener("pointerover", (e) => {
+          const col = e.target.closest("[data-period]"),
+            out = document.getElementById("readout")
+          if (!out) return
+          const m = moves(),
+            p = m.strip.find(
+              (x) => x.period === (col?.dataset.period ?? m.period)
+            )
+          out.innerHTML = readout(p)
+        })
+
+        const step = (d) => {
+          const i = VARIANTS.indexOf(variant())
+          location.hash = `variant-${VARIANTS[(i + d + VARIANTS.length) % VARIANTS.length].key}`
+        }
+        document
+          .getElementById("prev")
+          .addEventListener("click", () => step(-1))
+        document.getElementById("next").addEventListener("click", () => step(1))
+        addEventListener("keydown", (e) => {
+          if (
+            e.target.closest?.(
+              "input,textarea,[contenteditable],ui-segmented-control"
+            )
+          )
+            return
+          if (e.key === "ArrowLeft") step(-1)
+          if (e.key === "ArrowRight") step(1)
+        })
+        addEventListener("hashchange", () => DATA && render())
+        const ro = new ResizeObserver(() => {
+          if (!DATA) return
+          const s = visible()
+          for (const el of document.querySelectorAll(".tmap"))
+            drawMap(el, s, state.hovered ?? state.picked)
+        })
+        ro.observe(main)
+
+        fetch("data.json")
+          .then((r) => r.json())
+          .then((d) => {
+            DATA = d
+            render()
+          })
+          .catch((err) => {
+            main.innerHTML = `<p class="down">Could not load the data: ${esc(err.message)}</p>`
+          })
+      }
+    </script>
+  </body>
+</html>
