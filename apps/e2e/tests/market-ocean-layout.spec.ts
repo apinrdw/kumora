@@ -1024,3 +1024,32 @@ test("without moveBefore, a resize keeps a re-homed pane's scroll", async ({
     await expect.poll(() => scrolled.evaluate((el) => el.scrollTop)).toBe(300)
   }
 })
+
+// The footprint chart and the candle chart, stacked, share their height
+// evenly: the two plots are the same height at every width.
+for (const [width, height] of [
+  [390, 844],
+  [1920, 1080],
+  [1360, 1920],
+  [5120, 1440],
+] as const)
+  test(`at ${width} × ${height} px, the footprint and candle plots are the same height`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height })
+    await page.goto(`${DASHBOARD}${PAGE}?code=BBCA`)
+    const footprint = page.locator('[data-chart="footprint"]')
+    const candles = page.locator('[data-chart="candles"]')
+    await expect(footprint).toBeVisible()
+    await expect(candles).toBeVisible()
+    await expect
+      .poll(async () => {
+        const [a, b] = await Promise.all([
+          footprint.boundingBox(),
+          candles.boundingBox(),
+        ])
+        return Math.abs(a!.height - b!.height)
+      })
+      .toBeLessThanOrEqual(1)
+    expect((await footprint.boundingBox())!.height).toBeGreaterThanOrEqual(420)
+  })

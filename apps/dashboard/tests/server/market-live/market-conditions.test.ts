@@ -404,6 +404,30 @@ const everySecond = Effect.fnUntraced(function* (
 
 describe("delayed freshness", () => {
   it.effect(
+    "after Streaming hours a feed's lag still turns with its window, the check running until no lag is left in it",
+    () =>
+      Effect.gen(function* () {
+        const market = yield* marketAt("2026-11-09T16:40:00")
+        // Quiet, the check stops; the trades start it again.
+        yield* TestClock.adjust("2 seconds")
+        const next = yield* everySecond(market, "Stockbit", {
+          first: 50_001,
+          seconds: 10,
+          lag: 6_000,
+        })
+        yield* everySecond(market, "Stockbit", {
+          first: next,
+          seconds: 4,
+          lag: 200,
+        })
+        assert.strictEqual((yield* market.feeds).Stockbit, "delayed")
+        // No trade comes; the late ones leave the 10 s window.
+        yield* TestClock.adjust("3 seconds")
+        assert.strictEqual((yield* market.feeds).Stockbit, "live")
+      })
+  )
+
+  it.effect(
     "Stockbit reads delayed with its lag once the 10 s median passes 5 s",
     () =>
       Effect.gen(function* () {

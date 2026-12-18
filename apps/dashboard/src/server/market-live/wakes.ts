@@ -7,13 +7,14 @@ import { Fact, type DayStore } from "./day-store.ts"
 // (apps/dashboard/docs/adr/0122-alarm-duty-deadlines-are-stored-facts.md)
 //
 // A due move runs after a due build, which it waits for.
-export const WAKES = ["seal", "build", "move"] as const
+export const WAKES = ["seal", "build", "move", "conditions"] as const
 export type Wake = (typeof WAKES)[number]
 
 const FACT: Record<Wake, string> = {
   seal: Fact.sealWake,
   build: Fact.buildWake,
   move: Fact.moveWake,
+  conditions: Fact.conditionsWake,
 }
 
 export const makeWakes = Effect.fnUntraced(function* (
