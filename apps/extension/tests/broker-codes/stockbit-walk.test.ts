@@ -1351,12 +1351,18 @@ describe("the History walk over Stockbit's walk", () => {
     return { ...production, asked, status }
   }
 
+  // Done up to 2026-10-21 and from 2026-11-16 on.
+  const start = Option.some<HistoryPosition>({
+    oldest: WibDate.make("2026-11-16"),
+    filled: WibDate.make("2026-10-21"),
+    ended: false,
+  })
   const memoryPosition = () => {
-    let kept = Option.none<HistoryPosition>()
+    let kept = start
     return {
       position: () => kept,
-      lose: () => {
-        kept = Option.none()
+      rewind: () => {
+        kept = start
       },
       store: {
         load: Effect.sync(() => kept),
@@ -1384,14 +1390,17 @@ describe("the History walk over Stockbit's walk", () => {
       incompleteDays: noIncompleteDays,
       catchUp: { feed: "Stockbit", walk: walk.gaps },
       catchUpStore: { load: Effect.succeedNone, save: () => Effect.void },
+      catchUpFilledStore: {
+        load: Effect.succeedNone,
+        save: () => Effect.void,
+      },
       report: () => Effect.void,
     })
   })
 
-  // The 15 weekdays from 2026-11-11 back.
   const ended = Option.some({
-    oldest: WibDate.make("2026-10-22"),
-    empty: 15,
+    oldest: WibDate.make("2026-11-16"),
+    filled: WibDate.make("2026-11-13"),
     ended: true,
   })
 
@@ -1421,7 +1430,7 @@ describe("the History walk over Stockbit's walk", () => {
   )
 
   it.effect(
-    "walks again a day walked codes-only, whose trades lack their fields, from a fresh position",
+    "walks again a day walked codes-only, whose trades lack their fields, from a position before it",
     () =>
       Effect.gen(function* () {
         yield* TestClock.setTime(wib("2026-11-16", "17:30:00"))
@@ -1455,7 +1464,7 @@ describe("the History walk over Stockbit's walk", () => {
   )
 
   it.effect(
-    "rebuilds a lost position from each day's status, asking Stockbit only of the empty days",
+    "walks days again from each day's status, asking Stockbit only of the empty days",
     () =>
       Effect.gen(function* () {
         yield* TestClock.setTime(wib("2026-11-16", "17:30:00"))
@@ -1464,7 +1473,7 @@ describe("the History walk over Stockbit's walk", () => {
         const first = yield* historyOver(fakeStockbit(), production, position)
         yield* first.walk(WibDate.make("2026-11-16"))
         const posted = production.batches.length
-        position.lose()
+        position.rewind()
         production.asked.length = 0
         const tape = fakeStockbit()
         const again = yield* historyOver(tape, production, position)

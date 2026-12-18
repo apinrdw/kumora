@@ -495,7 +495,7 @@ test("the options page shows the broker codes walks, and Pause and Run now steer
         state: "walking", walk: "history", day: "2026-10-02", feed: "Stockbit",
         trades: { fetched: 460000, of: 1000000, perSecond: 300 } } }),
       chrome.storage.session.set({ ajaibLock: { state: "locked", reason: "no-pin" } }),
-      chrome.storage.local.set({ brokerCodesHistoryTrades: { oldest: "2026-10-05", empty: 0, ended: false } }),
+      chrome.storage.local.set({ brokerCodesHistoryTrades: { oldest: "2026-10-05", filled: "2026-10-01", ended: false } }),
       chrome.storage.local.set({ brokerCodesCheckedDays: ["${older}", "${before}"] }),
     ])`)
     await expect(days.locator(`tr[data-day="${older}"]`)).toHaveText(
@@ -520,7 +520,7 @@ test("the options page shows the broker codes walks, and Pause and Run now steer
       "30 min left"
     )
     await expect(options.getByLabel("History walk")).toHaveText(
-      "Running. Oldest day reached: 2026-10-05."
+      "Running. Reached 2026-10-01, up to 2026-10-05."
     )
     await expect(causes).toContainText("Ajaib locked: enter the PIN")
     await expect

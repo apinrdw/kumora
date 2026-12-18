@@ -42,16 +42,17 @@ const daysFrom = Effect.fnUntraced(function* (date: WibDate, days: number) {
   )
 })
 
-// The weekday before `date`, a holiday or not: the History walk goes back
-// past the baked schedule, where only Stockbit's tape knows a holiday.
-export const weekdayBefore = Effect.fnUntraced(function* (date: WibDate) {
-  let before = yield* daysFrom(date, -1)
-  while (
-    [0, 6].includes(DateTime.toPartsUtc(DateTime.makeUnsafe(before)).weekDay)
-  )
-    before = yield* daysFrom(before, -1)
-  return before
+// The weekday next to `date` in `step`'s direction, a holiday or not: the
+// History walk goes back past the baked schedule, where only Stockbit's tape
+// knows a holiday.
+const weekdayFrom = Effect.fnUntraced(function* (date: WibDate, step: 1 | -1) {
+  let day = yield* daysFrom(date, step)
+  while ([0, 6].includes(DateTime.toPartsUtc(DateTime.makeUnsafe(day)).weekDay))
+    day = yield* daysFrom(day, step)
+  return day
 })
+export const weekdayBefore = (date: WibDate) => weekdayFrom(date, -1)
+export const weekdayAfter = (date: WibDate) => weekdayFrom(date, 1)
 
 // The trading day the run queue works on at `instant`: today from 16:35 on a
 // trading day, else the latest trading day before. None in Streaming

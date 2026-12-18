@@ -62,6 +62,7 @@ import {
   clearRelayStopped,
   codeListStore,
   errorLogStore,
+  historyCatchUpFilledStore,
   historyCatchUpStore,
   historyStore,
   incompleteDaysStore,
@@ -527,6 +528,7 @@ const main = Effect.gen(function* () {
     incompleteDays: incompleteDaysStore,
     catchUp: stockbitExtraCatchUp,
     catchUpStore: yield* historyCatchUpStore(extra.origin),
+    catchUpFilledStore: yield* historyCatchUpFilledStore(extra.origin),
     report: progress.report,
   })
   const brokerCodes = yield* makeRunQueue({

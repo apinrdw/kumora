@@ -545,14 +545,19 @@ export const historyStore: HistoryStore = {
   }),
 }
 
-export const historyCatchUpStore = (
-  origin: Effect.Effect<Option.Option<DashboardOrigin>>
-) =>
-  keptForOrigin(
-    "brokerCodesHistoryTradesCatchUp",
-    WibDate,
-    origin
-  ) satisfies Effect.Effect<HistoryCatchUpStore>
+const historyCatchUpKept =
+  (key: string) => (origin: Effect.Effect<Option.Option<DashboardOrigin>>) =>
+    keptForOrigin(
+      key,
+      WibDate,
+      origin
+    ) satisfies Effect.Effect<HistoryCatchUpStore>
+export const historyCatchUpStore = historyCatchUpKept(
+  "brokerCodesHistoryTradesCatchUp"
+)
+export const historyCatchUpFilledStore = historyCatchUpKept(
+  "brokerCodesHistoryTradesCatchUpFilled"
+)
 
 // What the broker codes run queue is doing (run-queue.ts), for the options
 // page, in session storage: it describes this browser session's walks.

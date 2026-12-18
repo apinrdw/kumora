@@ -59,7 +59,7 @@ A second broker site's copy of a trading day's broker codes and investor types, 
 _Avoid_: Verification, reconciliation
 
 **History walk**:
-Fetching the running trades and broker codes of trading days from before the terminal started keeping them, newest day first, until the broker site stops serving older days. Each day it fetches becomes a recorded day.
+Fetching the running trades and broker codes of trading days from before the terminal started keeping them, oldest day first. The broker site serves a rolling window of past days, its oldest day dropping off as each new one is added, so the walk starts at the oldest day still served and moves toward the days already recorded. Each day it fetches becomes a recorded day.
 _Avoid_: Backfill (that is filling gaps in the live tape)
 
 **Trade fields**:
