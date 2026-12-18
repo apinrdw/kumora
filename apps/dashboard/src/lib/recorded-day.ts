@@ -6,6 +6,7 @@ import type {
   Candle,
   DayState,
   RecordedCandles,
+  RelayGap,
   StockCode,
   WibDate,
 } from "@workspace/relay"
@@ -15,6 +16,7 @@ import {
   BASELINE_DAYS,
   baselineVolumeAt,
   earlierDays,
+  isPartialDay,
   makeBaselineFold,
   wibMinuteOf,
   type VolumeBaseline,
@@ -120,8 +122,9 @@ const ASK_AT_ONCE = 4
 /**
  * One code's volume baseline on recorded day `day`, as today's object folds
  * every code's: of the `recorded` days before it, the newest 40,
- * newest first, each day's candles asked for through `candles`; none is a
- * day the terminal didn't keep. It never asks more days at once than it
+ * newest first, each day's candles asked for through `candles` beside its
+ * relay gaps through `gaps`; no candles is a day the terminal didn't keep,
+ * and a partial day is left out. It never asks more days at once than it
  * still needs traded ones, and stops once the code holds 20, as later days
  * would not count. None with fewer than 5.
  */
@@ -134,6 +137,7 @@ export const earlierBaseline = Effect.fnUntraced(function* <E, R>(options: {
   readonly candles: (
     date: WibDate
   ) => Effect.Effect<Option.Option<RecordedCandles>, E, R>
+  readonly gaps: (date: WibDate) => Effect.Effect<ReadonlyArray<RelayGap>, E, R>
 }) {
   const days = yield* earlierDays(options.recorded, options.day)
   const fold = yield* makeBaselineFold
@@ -146,9 +150,20 @@ export const earlierBaseline = Effect.fnUntraced(function* <E, R>(options: {
       from + Math.min(ASK_AT_ONCE, BASELINE_DAYS - traded)
     )
     from += batch.length
-    const answers = yield* Effect.forEach(batch, options.candles, {
-      concurrency: ASK_AT_ONCE,
-    })
+    const answers = yield* Effect.forEach(
+      batch,
+      (date) =>
+        Effect.all([options.candles(date), options.gaps(date)], {
+          concurrency: 2,
+        }).pipe(
+          Effect.flatMap(([candles, gaps]) =>
+            Effect.map(isPartialDay(date, gaps), (partial) =>
+              partial ? Option.none() : candles
+            )
+          )
+        ),
+      { concurrency: ASK_AT_ONCE }
+    )
     for (const answer of answers) {
       if (Option.isNone(answer)) continue
       const minutes = yield* Effect.forEach(answer.value.candles, (candle) =>
