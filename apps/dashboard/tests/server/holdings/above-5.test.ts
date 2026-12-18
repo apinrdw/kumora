@@ -248,3 +248,84 @@ describe("an above-5% holder's ambiguous previous-day count", () => {
       })
   )
 })
+
+// MYOH's ST INTERNATIONAL CORPORATION on 14 Dec 2026, rows 2021–2022: the
+// previous day's combined and % are `-`, as if it weren't listed, yet its
+// Mandiri account's previous count is filled; its Mirae account's isn't.
+// 11 Dec listed it at 1,302,479,275 shares, 59.03%.
+const UNLISTED_BEFORE_ROWS = `<row r="4">${[
+  number("A4", 1),
+  inline("B4", "MYOH"),
+  inline("C4", "SAMINDO RESOURCES Tbk, PT"),
+  inline("D4", "MANDIRI SEKURITAS, PT"),
+  inline("E4", "ST INTERNATIONAL CORPORATION"),
+  inline("F4", "ST INTERNATIONAL CORPORATION"),
+  inline("K4", "A"),
+  inline("L4", "98,342,916"),
+  inline("M4", "-"),
+  inline("N4", "-"),
+  inline("O4", "98,342,916"),
+  inline("P4", "1,302,479,275"),
+  inline("Q4", "59.03"),
+  inline("R4", "0"),
+].join("")}</row><row r="5">${[
+  inline("B5", "MYOH"),
+  inline("D5", "PT MIRAE ASSET SEKURITAS INDONESIA"),
+  inline("F5", "ST INTERNATIONAL CORPORATION"),
+  inline("K5", "A"),
+  inline("L5", "-"),
+  inline("O5", "1,204,136,359"),
+  inline("R5", "-"),
+].join("")}</row>`
+
+describe("an above-5% holder unlisted the previous day with an account listed then", () => {
+  it.effect(
+    "is stored when each account's Perubahan fits its own previous count",
+    () =>
+      Effect.gen(function* () {
+        const db = memoryHoldingsDb()
+        const report = yield* workbook(
+          TITLE + HEADER + UNLISTED_BEFORE_ROWS + legend(6)
+        )
+        const stocks = yield* parseAbove5Day(
+          "2026-10-30",
+          "sha",
+          report,
+          "2026-11-25T00:00:00Z"
+        ).pipe(Effect.provide(db.layer))
+        assert.strictEqual(stocks, 1)
+        assert.deepStrictEqual(
+          db.database
+            .prepare("SELECT scripless FROM above_5_account ORDER BY ordinal")
+            .all()
+            .map((row) => ({ ...row })),
+          [{ scripless: 98_342_916 }, { scripless: 1_204_136_359 }]
+        )
+      })
+  )
+  it.effect(
+    "fails the day when an account's Perubahan doesn't fit its own previous count",
+    () =>
+      Effect.gen(function* () {
+        const report = yield* workbook(
+          TITLE +
+            HEADER +
+            UNLISTED_BEFORE_ROWS.replace(
+              inline("R4", "0"),
+              inline("R4", "1,000")
+            ) +
+            legend(6)
+        )
+        const failure = yield* parseAbove5Day(
+          "2026-10-30",
+          "sha",
+          report,
+          "2026-11-25T00:00:00Z"
+        ).pipe(Effect.provide(memoryHoldingsDb().layer), Effect.flip)
+        assert.strictEqual(
+          failure.message,
+          "MYOH ST INTERNATIONAL CORPORATION (row 4)'s Perubahan (R) isn't 0, the report date's shares minus the previous day's"
+        )
+      })
+  )
+})
