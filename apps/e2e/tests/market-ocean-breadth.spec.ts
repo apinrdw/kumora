@@ -2,6 +2,8 @@
 // the Market group at every width, lists today's Up, Down and Unchanged
 // codes under sub-tabs whose counts are the header's. A row click selects
 // its code; on a recorded day the tab says it shows the live day only.
+// Ticket #1026: on the live day each header count is a button opening its
+// group's list in a popover; on a recorded day there are no such buttons.
 import type { Page } from "@playwright/test"
 
 import { DASHBOARD, MEMBER } from "../support/accounts"
@@ -135,4 +137,102 @@ test("on a recorded day the Breadth tab says it shows the live day only", async 
   await expect(page.getByRole("tabpanel", { name: "Breadth" })).toContainText(
     "Live day only"
   )
+})
+
+// The header's count of `group` as a button, named "Up 12".
+const countButton = (page: Page, group: string) =>
+  page
+    .getByRole("group", { name: "Market figures" })
+    .getByRole("button", { name: new RegExp(`^${group} \\d+$`) })
+
+test("a header count opens its group's list, and a row click selects its code and closes it", async ({
+  page,
+}) => {
+  // A code's previous close reaches the map's flow in the backfill it asks
+  // for each minute: up to a minute's wait.
+  test.setTimeout(120_000)
+  const up = freshCode("PU")
+  const base = freshTradeNumbers()
+  await page.setViewportSize({ width: 1280, height: 1000 })
+  await page.goto(`${DASHBOARD}${PAGE}?code=BBCA`)
+  await expect(
+    page.getByRole("region", { name: "Market map", includeHidden: true })
+  ).toHaveAttribute("data-flow", "live")
+
+  const relay = await openIngest()
+  await relay.sendStockbit([stockbitLivePriceFrameNow(up, 1_050, 1_000)])
+  await relay.sendAjaib([
+    ajaibTradeToday({
+      seq: base + 1,
+      time: wibTime(marketNow()),
+      ticker: up,
+      price: 1_050,
+      lot: 7,
+    }),
+  ])
+  relay.close()
+
+  const popover = page.getByRole("dialog", { name: "Up codes" })
+  // A click before the page hydrates does nothing: click until it takes.
+  await expect(async () => {
+    await countButton(page, "Up").click()
+    await expect(popover).toBeVisible({ timeout: 1_000 })
+  }).toPass()
+  const upRow = popover.getByRole("row").filter({ hasText: up })
+  await expect(upRow).toBeVisible({ timeout: 90_000 })
+
+  // The popover lists exactly as many codes as its count says.
+  await expect(async () => {
+    const count = Number(
+      (await countButton(page, "Up").textContent())?.replace(/\D/g, "")
+    )
+    await expect(popover.locator("tbody tr")).toHaveCount(count, {
+      timeout: 500,
+    })
+  }).toPass()
+
+  await upRow.click()
+  await expect(page).toHaveURL(new RegExp(`[?&]code=${up}(&|$)`))
+  await expect(popover).toBeHidden()
+
+  // Escape closes it, with focus back on the count.
+  await countButton(page, "Down").click()
+  await expect(page.getByRole("dialog", { name: "Down codes" })).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(page.getByRole("dialog", { name: "Down codes" })).toBeHidden()
+  await expect(countButton(page, "Down")).toBeFocused()
+})
+
+test("on a phone a count's popover fits the screen and its table scrolls inside it", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto(`${DASHBOARD}${PAGE}?code=BBCA`)
+  const popover = page.getByRole("dialog", { name: "Unchanged codes" })
+  await expect(async () => {
+    await countButton(page, "Unchanged").click()
+    await expect(popover).toBeVisible({ timeout: 1_000 })
+  }).toPass()
+  const box = await popover.boundingBox()
+  expect(box).not.toBeNull()
+  expect((box?.x ?? -1) >= 0).toBe(true)
+  expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(390)
+  // The page never widens past the screen.
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth)
+  ).toBeLessThanOrEqual(390)
+})
+
+test("on a recorded day the header counts are not buttons", async ({
+  page,
+}) => {
+  const yesterday = new Date(`${wibToday()}T00:00:00Z`)
+  yesterday.setUTCDate(yesterday.getUTCDate() - 1)
+  const day = yesterday.toISOString().slice(0, 10)
+  await page.goto(`${DASHBOARD}${PAGE}?code=BBCA&day=${day}&market=breadth`)
+  await expect(page.getByRole("tabpanel", { name: "Breadth" })).toContainText(
+    "Live day only"
+  )
+  for (const group of ["Up", "Down", "Unchanged"])
+    await expect(countButton(page, group)).toHaveCount(0)
 })
