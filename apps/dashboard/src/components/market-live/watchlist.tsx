@@ -148,16 +148,17 @@ export function WatchlistCells({
 
 /**
  * A watchlist pane's frame: the "Watchlist" heading, Stale while both feeds
- * are down, Ajaib when `store`'s figures are its fallback, and a picker that
- * adds a code; under it the empty prompt, or `children` given whether the
- * figures are stale, which then stay, dimmed. `className` and
- * `headerClassName` add to the section's and the header's.
+ * are down, Ajaib when `store`'s figures are its fallback, the pane's own
+ * `controls`, and a picker that adds a code; under it the empty prompt, or
+ * `children` given whether the figures are stale, which then stay, dimmed.
+ * `className` and `headerClassName` add to the section's and the header's.
  */
 export function WatchlistFrame({
   codes,
   list,
   store,
   onAdd,
+  controls,
   className,
   headerClassName,
   children,
@@ -166,6 +167,7 @@ export function WatchlistFrame({
   list: StockCodeList
   store: DayStateStore
   onAdd: (code: StockCode) => void
+  controls?: ReactNode
   className?: string
   headerClassName?: string
   children: (stale: boolean) => ReactNode
@@ -191,13 +193,16 @@ export function WatchlistFrame({
             {FEED_LABEL.Ajaib}
           </span>
         )}
-        <StockCodePicker
-          list={list}
-          label="Add code…"
-          placeholder="Add code…"
-          onPick={onAdd}
-          className="ml-auto w-full max-w-[180px]"
-        />
+        <div className="ml-auto flex min-w-0 items-center gap-2">
+          {controls}
+          <StockCodePicker
+            list={list}
+            label="Add code…"
+            placeholder="Add code…"
+            onPick={onAdd}
+            className="w-[180px] min-w-0"
+          />
+        </div>
       </header>
       {codes.length === 0 ? (
         <p className="py-4 text-center text-[13px] text-muted-foreground">

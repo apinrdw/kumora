@@ -1,4 +1,5 @@
-import { IconPin, IconPinFilled, IconX } from "@tabler/icons-react"
+import { IconFilter, IconPin, IconPinFilled, IconX } from "@tabler/icons-react"
+import { Input, InputClear, InputGroup } from "@ui-sdk/react/input"
 import type { BookLevel, StockCode, WatchedBook } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
@@ -8,11 +9,13 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
+  useState,
   useSyncExternalStore,
 } from "react"
 
 import { Delta } from "@/components/k/delta"
 import { KIconButton } from "@/components/k/button"
+import { FIELD_HEIGHT, fieldControl } from "@/components/k/input"
 import { ImbalanceBar } from "@/components/market-live/book-readout"
 import type { BookReadingsStore } from "@/components/market-live/book-readings-store"
 import type { BookFiguresStore } from "@/components/market-live/book-figures-store"
@@ -331,6 +334,45 @@ function useReorderMotion(order: ReadonlyArray<StockCode>) {
   return grid
 }
 
+// The Watchlist filter's field: a search input with a clear button.
+function WatchlistFilter({
+  text,
+  onText,
+}: {
+  text: string
+  onText: (text: string) => void
+}) {
+  return (
+    <InputGroup className="relative flex w-[180px] min-w-0 items-center">
+      <IconFilter
+        aria-hidden
+        stroke={1.75}
+        className="pointer-events-none absolute left-2.5 size-4 text-muted-foreground"
+      />
+      <Input
+        type="search"
+        aria-label="Filter watchlist"
+        placeholder="Filter watchlist"
+        autoComplete="off"
+        spellCheck={false}
+        value={text}
+        onValueChange={onText}
+        className={cn(
+          fieldControl,
+          FIELD_HEIGHT.sm,
+          "pr-8 pl-8 [&::-webkit-search-cancel-button]:hidden"
+        )}
+      />
+      <InputClear
+        aria-label="Clear filter"
+        className="absolute right-1.5 grid size-6 place-items-center rounded-xs text-muted-foreground hover:text-foreground"
+      >
+        <IconX aria-hidden className="size-3.5" />
+      </InputClear>
+    </InputGroup>
+  )
+}
+
 /**
  * Market Ocean's watchlist books (spec apinrdw/kumora#908, "Watchlist books
  * pane"): each watchlist code as a small order book, its watched book, live from the
@@ -377,17 +419,36 @@ export function WatchlistBooks({
       ...inCodeOrder.filter((code) => !pinned.includes(code)),
     ]
   }, [codes, pinned])
-  const grid = useReorderMotion(sorted)
-  const names =
-    list._tag === "Ready"
-      ? new Map(list.codes.map((listed) => [listed.code, listed.name]))
-      : undefined
+  const names = useMemo(
+    () =>
+      list._tag === "Ready"
+        ? new Map(list.codes.map((listed) => [listed.code, listed.name]))
+        : undefined,
+    [list]
+  )
+  const [text, setText] = useState("")
+  const query = text.trim().toLowerCase()
+  const shown = useMemo(
+    () =>
+      query === ""
+        ? sorted
+        : sorted.filter(
+            (code) =>
+              code.toLowerCase().includes(query) ||
+              names?.get(code)?.toLowerCase().includes(query) === true
+          ),
+    [sorted, names, query]
+  )
+  const grid = useReorderMotion(shown)
   return (
     <WatchlistFrame
       codes={codes}
       list={list}
       store={dayStates}
       onAdd={onAdd}
+      controls={
+        codes.length > 0 && <WatchlistFilter text={text} onText={setText} />
+      }
       className="min-h-0 flex-1"
       headerClassName="flex-wrap gap-x-3 gap-y-2"
     >
@@ -399,7 +460,7 @@ export function WatchlistBooks({
             stale && "opacity-50"
           )}
         >
-          {sorted.map((code) => (
+          {shown.map((code) => (
             <WatchedBookView
               key={code}
               code={code}

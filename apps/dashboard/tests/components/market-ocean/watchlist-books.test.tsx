@@ -16,6 +16,7 @@ import { afterEach, expect, test } from "vitest"
 import { makeBookReadingsStore } from "@/components/market-live/book-readings-store"
 import { makeBookFiguresStore } from "@/components/market-live/book-figures-store"
 import { makeDayStateStore } from "@/components/market-live/day-state-store"
+import type { StockCodeList } from "@/components/market-live/use-stock-code-list"
 import { makeWatchedBooksStore } from "@/components/market-live/watched-books-store"
 import { WatchlistBooks } from "@/components/market-ocean/watchlist-books"
 
@@ -66,9 +67,14 @@ const render = (
     onSelect?: (code: StockCode) => void
     onRemove?: (code: StockCode) => void
     onTogglePin?: (code: StockCode) => void
+    onAdd?: (code: StockCode) => void
   } = {},
   pinned: ReadonlyArray<StockCode> = [],
-  recorded = false
+  recorded = false,
+  list: StockCodeList = {
+    _tag: "Ready",
+    codes: [{ code: BBCA, name: "Bank Central Asia Tbk.", kind: "share" }],
+  }
 ) => {
   const stores = {
     dayStates: clientRuntime.runSync(makeDayStateStore()),
@@ -83,15 +89,10 @@ const render = (
       <WatchlistBooks
         codes={codes}
         pinned={pinned}
-        list={{
-          _tag: "Ready",
-          codes: [
-            { code: BBCA, name: "Bank Central Asia Tbk.", kind: "share" },
-          ],
-        }}
+        list={list}
         {...stores}
         recorded={recorded}
-        onAdd={() => {}}
+        onAdd={handlers.onAdd ?? (() => {})}
         onRemove={handlers.onRemove ?? (() => {})}
         onTogglePin={handlers.onTogglePin ?? (() => {})}
         onSelect={handlers.onSelect ?? (() => {})}
@@ -519,4 +520,44 @@ test("an agent finds every control on a watched book by name, the day figures ad
   const labels = components.map((entry) => entry.label)
   for (const label of ["Pin BBCA", "Remove BBCA", "Net flow", "RVOL"])
     expect(labels, `${label} is missing from the snapshot`).toContain(label)
+})
+
+// The Watchlist filter (spec apinrdw/kumora#1019).
+
+const BBRI = StockCode.make("BBRI")
+const ASII = StockCode.make("ASII")
+const GOTO = StockCode.make("GOTO")
+
+const LISTED: StockCodeList = {
+  _tag: "Ready",
+  codes: [
+    { code: BBCA, name: "Bank Central Asia Tbk.", kind: "share" },
+    { code: BBRI, name: "Bank Rakyat Indonesia (Persero) Tbk.", kind: "share" },
+    { code: TLKM, name: "Telkom Indonesia (Persero) Tbk.", kind: "share" },
+    { code: ASII, name: "Astra International Tbk.", kind: "share" },
+    { code: GOTO, name: "GoTo Gojek Tokopedia Tbk.", kind: "share" },
+  ],
+}
+
+// Types `text` into the Watchlist filter as an agent would.
+const filter = async (agent: ReturnType<typeof createAgent>, text: string) => {
+  const result = await agent.act({
+    steps: [{ ref: "Filter watchlist", action: "setValue", args: [text] }],
+  })
+  expect(result.error?.message).toBeUndefined()
+}
+
+test("the Watchlist filter narrows the watched books to codes whose stock code or company name holds the text, ignoring case", async () => {
+  const agent = createAgent()
+  const { host } = render([BBCA, BBRI, TLKM, ASII, GOTO], {}, [], false, LISTED)
+  await filter(agent, "bb")
+  expect(order(host)).toEqual(["BBCA", "BBRI"])
+  await filter(agent, "CA")
+  expect(order(host)).toEqual(["BBCA"])
+  await filter(agent, "BANK")
+  expect(order(host)).toEqual(["BBCA", "BBRI"])
+  await filter(agent, "persero")
+  expect(order(host)).toEqual(["BBRI", "TLKM"])
+  await filter(agent, "")
+  expect(order(host)).toEqual(["ASII", "BBCA", "BBRI", "GOTO", "TLKM"])
 })
