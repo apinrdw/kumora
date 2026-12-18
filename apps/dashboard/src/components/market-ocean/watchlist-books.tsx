@@ -11,10 +11,11 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type Ref,
 } from "react"
 
 import { Delta } from "@/components/k/delta"
-import { KIconButton } from "@/components/k/button"
+import { KButton, KIconButton } from "@/components/k/button"
 import { FIELD_HEIGHT, fieldControl } from "@/components/k/input"
 import { ImbalanceBar } from "@/components/market-live/book-readout"
 import type { BookReadingsStore } from "@/components/market-live/book-readings-store"
@@ -334,13 +335,18 @@ function useReorderMotion(order: ReadonlyArray<StockCode>) {
   return grid
 }
 
-// The Watchlist filter's field: a search input with a clear button.
+// The Watchlist filter's field: a search input with a clear button. Esc
+// clears it and goes no further; Enter calls `onEnter`.
 function WatchlistFilter({
+  field,
   text,
   onText,
+  onEnter,
 }: {
+  field: Ref<HTMLInputElement>
   text: string
   onText: (text: string) => void
+  onEnter: () => void
 }) {
   return (
     <InputGroup className="relative flex w-[180px] min-w-0 items-center">
@@ -350,6 +356,7 @@ function WatchlistFilter({
         className="pointer-events-none absolute left-2.5 size-4 text-muted-foreground"
       />
       <Input
+        ref={field}
         type="search"
         aria-label="Filter watchlist"
         placeholder="Filter watchlist"
@@ -357,6 +364,16 @@ function WatchlistFilter({
         spellCheck={false}
         value={text}
         onValueChange={onText}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            event.preventDefault()
+            event.stopPropagation()
+            onText("")
+          } else if (event.key === "Enter") {
+            event.preventDefault()
+            onEnter()
+          }
+        }}
         className={cn(
           fieldControl,
           FIELD_HEIGHT.sm,
@@ -427,6 +444,7 @@ export function WatchlistBooks({
     [list]
   )
   const [text, setText] = useState("")
+  const field = useRef<HTMLInputElement>(null)
   const query = text.trim().toLowerCase()
   const shown = useMemo(
     () =>
@@ -445,9 +463,30 @@ export function WatchlistBooks({
       codes={codes}
       list={list}
       store={dayStates}
-      onAdd={onAdd}
+      onAdd={(code) => {
+        setText("")
+        onAdd(code)
+      }}
       controls={
-        codes.length > 0 && <WatchlistFilter text={text} onText={setText} />
+        codes.length > 0 && (
+          <>
+            <span
+              aria-live="polite"
+              className="text-[11px] whitespace-nowrap text-muted-foreground tabular-nums"
+            >
+              {query !== "" && `${shown.length} of ${codes.length}`}
+            </span>
+            <WatchlistFilter
+              field={field}
+              text={text}
+              onText={setText}
+              onEnter={() => {
+                const [only, ...rest] = shown
+                if (only !== undefined && rest.length === 0) onSelect(only)
+              }}
+            />
+          </>
+        )
       }
       className="min-h-0 flex-1"
       headerClassName="flex-wrap gap-x-3 gap-y-2"
@@ -460,6 +499,21 @@ export function WatchlistBooks({
             stale && "opacity-50"
           )}
         >
+          {shown.length === 0 && (
+            <div className="col-span-full flex flex-col items-center gap-2 py-4 text-[13px] text-muted-foreground">
+              No codes match
+              <KButton
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  setText("")
+                  field.current?.focus()
+                }}
+              >
+                Clear
+              </KButton>
+            </div>
+          )}
           {shown.map((code) => (
             <WatchedBookView
               key={code}

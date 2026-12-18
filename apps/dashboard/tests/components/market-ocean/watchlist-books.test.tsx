@@ -561,3 +561,180 @@ test("the Watchlist filter narrows the watched books to codes whose stock code o
   await filter(agent, "")
   expect(order(host)).toEqual(["ASII", "BBCA", "BBRI", "GOTO", "TLKM"])
 })
+
+test("pinned codes obey the Watchlist filter, and the shown watched books keep pinned first, then code order", async () => {
+  const agent = createAgent()
+  const { host } = render(
+    [BBCA, BBRI, TLKM, ASII, GOTO],
+    {},
+    [TLKM, BBRI],
+    false,
+    LISTED
+  )
+  await filter(agent, "in")
+  // Neither BBCA's name nor GOTO's holds "in".
+  expect(order(host)).toEqual(["BBRI", "TLKM", "ASII"])
+  await filter(agent, "bank")
+  expect(order(host)).toEqual(["BBRI", "BBCA"])
+})
+
+// The polite count beside the field.
+const count = (host: HTMLElement) =>
+  host.querySelector('[aria-live="polite"]')?.textContent
+
+test("while the Watchlist filter has text, the header says how many watched books it shows of the watchlist, politely", async () => {
+  const agent = createAgent()
+  const { host } = render([BBCA, BBRI, TLKM, ASII, GOTO], {}, [], false, LISTED)
+  expect(count(host)).toBe("")
+  await filter(agent, "bank")
+  expect(count(host)).toBe("2 of 5")
+  await filter(agent, "   ")
+  expect(count(host)).toBe("")
+  expect(order(host)).toHaveLength(5)
+})
+
+const field = (host: HTMLElement) =>
+  host.querySelector<HTMLInputElement>('input[aria-label="Filter watchlist"]')
+
+test("when nothing matches, 'No codes match' replaces the watched books, and its Clear brings every one back", async () => {
+  const agent = createAgent()
+  const { host } = render([BBCA, TLKM], {}, [], false, LISTED)
+  await filter(agent, "zzz")
+  expect(order(host)).toEqual([])
+  expect(host.textContent).toContain("No codes match")
+  expect(count(host)).toBe("0 of 2")
+  const cleared = await agent.act({
+    steps: [{ ref: "Clear", action: "press" }],
+  })
+  expect(cleared.error?.message).toBeUndefined()
+  expect(order(host)).toEqual(["BBCA", "TLKM"])
+  expect(host.textContent).not.toContain("No codes match")
+  expect(field(host)?.value).toBe("")
+  // The Clear button is gone: focus goes back to the field.
+  expect(document.activeElement).toBe(field(host))
+})
+
+// Presses `key` in the Watchlist filter; whether anything above it heard it.
+const press = (host: HTMLElement, key: string) => {
+  let heard = false
+  const listen = () => (heard = true)
+  document.addEventListener("keydown", listen)
+  act(() => {
+    field(host)!.dispatchEvent(
+      new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })
+    )
+  })
+  document.removeEventListener("keydown", listen)
+  return heard
+}
+
+test("Esc in the Watchlist filter clears it without reaching anything above, and its clear button clears it too", async () => {
+  const agent = createAgent()
+  const { host } = render([BBCA, TLKM], {}, [], false, LISTED)
+  await filter(agent, "tlkm")
+  expect(order(host)).toEqual(["TLKM"])
+  expect(press(host, "Escape")).toBe(false)
+  expect(field(host)?.value).toBe("")
+  expect(order(host)).toEqual(["BBCA", "TLKM"])
+
+  await filter(agent, "tlkm")
+  act(() =>
+    host
+      .querySelector<HTMLButtonElement>('button[aria-label="Clear filter"]')!
+      .click()
+  )
+  expect(field(host)?.value).toBe("")
+  expect(order(host)).toEqual(["BBCA", "TLKM"])
+})
+
+test("Enter in the Watchlist filter selects the code only when exactly one watched book is shown", async () => {
+  const selected: Array<StockCode> = []
+  const agent = createAgent()
+  const { host } = render(
+    [BBCA, BBRI, TLKM],
+    { onSelect: (code) => selected.push(code) },
+    [],
+    false,
+    LISTED
+  )
+  press(host, "Enter")
+  await filter(agent, "bank")
+  press(host, "Enter")
+  await filter(agent, "zzz")
+  press(host, "Enter")
+  expect(selected).toEqual([])
+  await filter(agent, "rakyat")
+  press(host, "Enter")
+  expect(selected).toEqual([BBRI])
+})
+
+test("adding a code through the picker clears the Watchlist filter, so the new watched book shows", async () => {
+  const added: Array<StockCode> = []
+  const agent = createAgent()
+  const { host } = render(
+    [BBCA, TLKM],
+    { onAdd: (code) => added.push(code) },
+    [],
+    false,
+    LISTED
+  )
+  await filter(agent, "tlkm")
+  // The picker's list shows while its input has focus.
+  act(() =>
+    host.querySelector<HTMLInputElement>('input[role="combobox"]')!.focus()
+  )
+  const typed = await agent.act({
+    steps: [{ ref: "Add code…", action: "setValue", args: ["goto"] }],
+  })
+  expect(typed.error?.message).toBeUndefined()
+  act(() =>
+    host.querySelector<HTMLElement>('[role="option"][id$="-GOTO"]')!.click()
+  )
+  expect(added).toEqual([GOTO])
+  expect(field(host)?.value).toBe("")
+  expect(order(host)).toEqual(["BBCA", "TLKM"])
+})
+
+test("an empty watchlist has no Watchlist filter", () => {
+  const { host } = render([], {}, [], false, LISTED)
+  expect(host.textContent).toContain("No codes yet. Add one above.")
+  expect(field(host)).toBeNull()
+})
+
+test("before the stock code list is ready, the Watchlist filter matches by stock code alone", async () => {
+  const agent = createAgent()
+  const { host } = render([BBCA, BBRI, TLKM], {}, [], false, {
+    _tag: "Loading",
+  })
+  await filter(agent, "bank")
+  expect(order(host)).toEqual([])
+  await filter(agent, "bb")
+  expect(order(host)).toEqual(["BBCA", "BBRI"])
+})
+
+test("the Watchlist filter changes only what is shown: it adds, removes, pins and selects nothing", async () => {
+  const calls: Array<string> = []
+  const agent = createAgent()
+  const { host } = render(
+    [BBCA, TLKM],
+    {
+      onAdd: (code) => calls.push(`add ${code}`),
+      onRemove: (code) => calls.push(`remove ${code}`),
+      onTogglePin: (code) => calls.push(`pin ${code}`),
+      onSelect: (code) => calls.push(`select ${code}`),
+    },
+    [TLKM],
+    false,
+    LISTED
+  )
+  await filter(agent, "bca")
+  press(host, "Escape")
+  await filter(agent, "zzz")
+  expect(calls).toEqual([])
+  expect(
+    agent
+      .snapshot()
+      .filter((entry) => !entry.offPage)
+      .map((entry) => entry.label)
+  ).toEqual(expect.arrayContaining(["Filter watchlist", "Clear"]))
+})
