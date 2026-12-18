@@ -107,6 +107,7 @@ const mount = () => {
     show,
     store: () => store!,
     apply: (message: ViewerDown) => act(() => store!.apply(message)),
+    standouts,
     // The page's standout store hears `sweep` as a standout at `level`.
     standout: (level: StandoutLevel, standing: Sweep, code = UNTR) =>
       act(() =>
@@ -515,6 +516,39 @@ test("a standout arriving live, or a code just added, joins the picked level", (
   // And leaves it.
   page.show()
   expect(page.rowLevels()).toStrictEqual(["5"])
+  page.unmount()
+})
+
+test("a wider level still lists a 1% standout the 1% list keeps after the wider list dropped it", () => {
+  const page = mount()
+  page.apply(delta([sweep(1, 10, 10)]))
+  page.standout(1, sweep(1, 10, 10))
+  // 500 newer 5% standouts of an unwatched code fill the 5% list's newest
+  // 500, so UNTR's 1% row is held only by the 1% list.
+  const ASII = StockCode.make("ASII")
+  act(() =>
+    page.standouts.apply({
+      _tag: "Delta",
+      at: DateTime.makeUnsafe(0),
+      tape: [],
+      candles: [],
+      standoutSweeps: Array.from({ length: 500 }, (_, index) => ({
+        code: ASII,
+        level: 5 as const,
+        sweep: {
+          ...sweep(index + 1, 0, 10),
+          side: "buy" as const,
+          time: DateTime.makeUnsafe(
+            Date.parse("2026-11-09T09:01:00+07:00") + index * 1000
+          ),
+        },
+      })),
+    })
+  )
+  page.pick("5%")
+  expect(page.rowLevels()).toStrictEqual(["1"])
+  page.pick("10%")
+  expect(page.rowLevels()).toStrictEqual(["1"])
   page.unmount()
 })
 
