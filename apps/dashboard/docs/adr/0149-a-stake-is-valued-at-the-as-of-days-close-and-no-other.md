@@ -11,7 +11,6 @@ Sites:
 - `apps/dashboard/src/lib/investor-harbor.ts`
 - `apps/dashboard/src/lib/investor-harbor-graph.ts`
 - `apps/dashboard/src/server/holdings/investor-harbor-closes.ts`
-- `apps/dashboard/src/server/holdings/investor-harbor-day-holder-moves.ts`
 - `apps/dashboard/src/server/holdings/investor-tides.ts`
 
 Source: apinrdw/kumora#790, apinrdw/kumora#796
