@@ -427,7 +427,9 @@ describe("the day window", () => {
         )).filter((shown) => shown.code === "BBCA")
         expect(bubble?.last).toBe(120)
         expect(bubble?.dayChange).toBeCloseTo(20)
-        expect(yield* marketStrip(flow)).toMatchObject({ up: 1, down: 0 })
+        const { breadth } = yield* marketStrip(flow)
+        expect(breadth.up.map((row) => row.code)).toEqual(["BBCA"])
+        expect(breadth.down).toEqual([])
       })
   )
 

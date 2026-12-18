@@ -569,7 +569,8 @@ describe("figures under feed corrections", () => {
         )
         expect(held?.last).toBe(100)
         expect(held?.dayChange).toBeCloseTo(((100 - 110) / 110) * 100)
-        expect(yield* marketStrip(flow)).toMatchObject({ up: 0, down: 1 })
+        const { breadth } = yield* marketStrip(flow)
+        expect([breadth.up.length, breadth.down.length]).toEqual([0, 1])
       })
   )
 
