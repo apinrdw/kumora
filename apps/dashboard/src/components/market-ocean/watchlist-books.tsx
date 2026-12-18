@@ -485,7 +485,8 @@ export function WatchlistBooks({
               onText={setText}
               onEnter={() => {
                 const [only, ...rest] = shown
-                if (only !== undefined && rest.length === 0) onSelect(only)
+                if (query !== "" && only !== undefined && rest.length === 0)
+                  onSelect(only)
               }}
             />
           </>

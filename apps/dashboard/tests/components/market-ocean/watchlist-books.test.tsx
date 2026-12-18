@@ -668,6 +668,25 @@ test("Enter in the Watchlist filter selects the code only when exactly one watch
   expect(selected).toEqual([BBRI])
 })
 
+test("Enter in an empty Watchlist filter selects nothing, even when the watchlist holds one code", async () => {
+  const selected: Array<StockCode> = []
+  const agent = createAgent()
+  const { host } = render(
+    [BBCA],
+    { onSelect: (code) => selected.push(code) },
+    [],
+    false,
+    LISTED
+  )
+  press(host, "Enter")
+  await filter(agent, "   ")
+  press(host, "Enter")
+  expect(selected).toEqual([])
+  await filter(agent, "bca")
+  press(host, "Enter")
+  expect(selected).toEqual([BBCA])
+})
+
 test("adding a code through the picker clears the Watchlist filter, so the new watched book shows", async () => {
   const added: Array<StockCode> = []
   const agent = createAgent()
