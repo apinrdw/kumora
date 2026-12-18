@@ -90,7 +90,6 @@ Sites:
 - `apps/dashboard/src/server/holdings/investor-harbor.ts`
 - `apps/dashboard/src/server/holdings/investor-harbor-closes.ts`
 - `apps/dashboard/src/server/holdings/investor-harbor-custodians.ts`
-- `apps/dashboard/src/server/holdings/investor-harbor-day-holder-moves.ts`
 - `apps/dashboard/src/server/holdings/investor-harbor-off-list.ts`
 - `apps/dashboard/src/server/holdings/investor-harbor-owners.ts`
 - `apps/dashboard/src/server/holdings/investor-harbor-person.ts`

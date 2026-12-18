@@ -7,6 +7,7 @@ import { InvestorHarborPage } from "@/components/investor-harbor/investor-harbor
 import { useMapFocusList } from "@/components/investor-harbor/use-focus-list"
 import { investorHarborView } from "@/lib/investor-harbor"
 import {
+  defaultFocus,
   type InvestorHarborSearch,
   parseInvestorHarborSearch,
   queryOf,
@@ -23,6 +24,13 @@ export const Route = createFileRoute("/_app/investor-harbor")({
   },
   validateSearch: (raw: Record<string, unknown>) =>
     Effect.runSync(parseInvestorHarborSearch(raw)),
+  // A URL naming no focus opens the default stock's map, in place of this
+  // entry, so Back doesn't return to it.
+  beforeLoad: ({ search }) => {
+    const focused = Effect.runSync(defaultFocus(search))
+    if (focused !== undefined)
+      throw redirect({ to: "/investor-harbor", search: focused, replace: true })
+  },
   loaderDeps: ({ search }) => ({ query: Effect.runSync(queryOf(search)) }),
   // The return type is declared, so the route's type doesn't depend on
   // itself through loadServerFn.

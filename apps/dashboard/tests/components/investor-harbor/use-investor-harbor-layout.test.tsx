@@ -102,8 +102,6 @@ const graphOf = (names: ReadonlyArray<string>) => {
       reportedCut: false,
       undrawnRows: [],
       unreadReport: undefined,
-      mostHeld: [],
-      dayHolderMoves: [],
     } satisfies InvestorHarborRead)
   )
   const graph = view.focus?.graph

@@ -56,8 +56,6 @@ export type FocusPickerProps = {
   // Whether `/` outside a text field focuses it, in place of the shell's
   // stock search.
   shortcut?: boolean
-  // The start page's: the tallest field, in body text.
-  large?: boolean
 }
 
 // `/` focuses `input`: heard on the document, before the window, where the
@@ -79,7 +77,6 @@ export function FocusPicker({
   onPick,
   className,
   shortcut = false,
-  large = false,
 }: FocusPickerProps) {
   const [query, setQuery] = useState("")
   const [open, setOpen] = useState(false)
@@ -126,7 +123,7 @@ export function FocusPicker({
           onFocus={() => setOpen(true)}
           className={cn(
             fieldControl,
-            large ? cn(FIELD_HEIGHT.md, "text-[14px]") : FIELD_HEIGHT.sm,
+            FIELD_HEIGHT.sm,
             "pl-9",
             shortcut ? "pr-9" : "pr-3"
           )}

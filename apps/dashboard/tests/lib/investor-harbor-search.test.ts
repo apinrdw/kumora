@@ -6,6 +6,7 @@ import { CustodianId, HolderKey, Month } from "@/domain/holdings"
 
 import { investorHarborView } from "@/lib/investor-harbor"
 import {
+  defaultFocus,
   type FocusMatch,
   investorHarborMoveSearch,
   parseInvestorHarborSearch,
@@ -177,7 +178,7 @@ describe("parseInvestorHarborSearch", () => {
     })
   )
 
-  it.effect("drops what doesn't parse, leaving the landing view", () =>
+  it.effect("drops what doesn't parse, leaving no focus", () =>
     Effect.gen(function* () {
       const search = yield* parseInvestorHarborSearch({
         stock: "no such code!",
@@ -195,6 +196,33 @@ describe("parseInvestorHarborSearch", () => {
         day: undefined,
       })
     })
+  )
+
+  it.effect(
+    "sends a URL naming no focus on to BBCA, keeping its day and filters",
+    () =>
+      Effect.gen(function* () {
+        const day = WibDate.make("2026-11-19")
+        expect(
+          yield* defaultFocus(
+            yield* parseInvestorHarborSearch({ day, offList: "hide" })
+          )
+        ).toMatchObject({ stock: "BBCA", day, offList: "hide" })
+        // Two foci name none, so it opens BBCA too.
+        expect(
+          yield* defaultFocus(
+            yield* parseInvestorHarborSearch({ stock: "TRUE", holder: "X Y" })
+          )
+        ).toMatchObject({ stock: "BBCA" })
+        for (const focus of [
+          { stock: "TRUE" },
+          { holder: "SAMUEL INTERNATIONAL" },
+          { custodian: "YP" },
+        ])
+          expect(
+            yield* defaultFocus(yield* parseInvestorHarborSearch(focus))
+          ).toBeUndefined()
+      })
   )
 })
 
@@ -487,8 +515,6 @@ describe("pickOf", () => {
       reportedCut: false,
       undrawnRows: [],
       unreadReport: undefined,
-      mostHeld: [],
-      dayHolderMoves: [],
     })
   )
   const stock = (code: string) =>
@@ -577,8 +603,6 @@ describe("pickOf", () => {
         reportedCut: false,
         undrawnRows: [],
         unreadReport: undefined,
-        mostHeld: [],
-        dayHolderMoves: [],
       })
       const owned = yield* investorHarborView({
         ...read(of, ["OTHER"]),

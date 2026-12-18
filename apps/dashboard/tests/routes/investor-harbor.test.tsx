@@ -73,8 +73,6 @@ const holderRead = (key: HolderKey): InvestorHarborRead => ({
   reportedCut: false,
   undrawnRows: [],
   unreadReport: undefined,
-  mostHeld: [],
-  dayHolderMoves: [],
 })
 
 // A focus read as asked.
@@ -125,6 +123,19 @@ test("opens a holder focus the read took under another key on that key, in place
       data.focus?.kind === "holder" ? data.focus.key : undefined
     )
   ).toEqual([ALIAS, MANUNGGAL])
+  expect(router.history.length).toBe(1)
+  close()
+})
+
+test("opens BBCA for a URL naming no focus, its day kept, in place", async () => {
+  mocks.read.mockImplementation(() => Promise.resolve(holderRead(MANUNGGAL)))
+  mocks.list.mockResolvedValue({ stocks: [], holders: [], owners: [] })
+  const { router, close } = await open(`/investor-harbor?day=${DAY}`)
+  expect(router.state.location.search).toEqual({ stock: "BBCA", day: DAY })
+  // Only BBCA's map is read: none with no focus.
+  expect(mocks.read.mock.calls.map(([{ data }]) => data.focus)).toEqual([
+    { kind: "stock", code: "BBCA" },
+  ])
   expect(router.history.length).toBe(1)
   close()
 })

@@ -1,6 +1,6 @@
 // What /investor-harbor reads from its URL (spec apinrdw/kumora#733, "Route"):
 // the focus and the as-of trading day, each left out when absent, so a plain
-// link opens the landing view on the newest day.
+// link opens the default stock's map on the newest day.
 import { StockCode, WibDate } from "@workspace/relay"
 import { Effect, Schema } from "effect"
 
@@ -22,7 +22,7 @@ import { field } from "./search-field"
 
 // At most one is set: the map has one focus.
 export interface InvestorHarborSearch {
-  // The focus stock; absent for the landing view.
+  // The focus stock.
   readonly stock?: StockCode | undefined
   // The focus holder, by its holder key.
   readonly holder?: HolderKey | undefined
@@ -52,8 +52,8 @@ const stockField = (raw: unknown) =>
 
 /**
  * Keeps the fields that parse and drops anything else, an `of` with no
- * one-word holder too; a stock code and a custodian as typed in any case. A URL naming two foci names none: the
- * landing view. A
+ * one-word holder too; a stock code and a custodian as typed in any case. A URL naming two foci names none,
+ * and the route opens the default stock's map (`defaultFocus`). A
  * dropped one is set `undefined`: the router lays the validated search
  * over the raw one, which would keep it.
  */
@@ -83,6 +83,21 @@ export const parseInvestorHarborSearch = Effect.fnUntraced(function* (
     owners: yield* field(HideParam, raw.owners),
   }
 })
+
+// The stock a URL naming no focus opens on: the largest by market cap, fixed
+// rather than ranked each day, as the owner chose (no market cap is read).
+const DEFAULT_STOCK = StockCode.make("BBCA")
+
+// The search a URL naming no focus is sent on to: the default stock's, with
+// its day and filters kept; undefined when it names one.
+export const defaultFocus = (search: InvestorHarborSearch) =>
+  Effect.sync(() =>
+    search.stock === undefined &&
+    search.holder === undefined &&
+    search.custodian === undefined
+      ? { ...search, stock: DEFAULT_STOCK }
+      : undefined
+  )
 
 // A refocus's search over the one before: the new focus, the others
 // cleared, the day and the filters kept.
