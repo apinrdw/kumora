@@ -869,7 +869,7 @@ export const bubbleTone = (bubble: BubbleFigures, view: BubbleView) =>
 const FILL = 0.34
 
 // The smallest radius a bubble is drawn at, up to 300 shown: room for its
-// code at 10 px, read across a 5120 px screen.
+// code at 11 px, read across a 5120 px screen.
 const MIN_RADIUS = 18
 
 // The largest radius a bubble is drawn at, as a share of the canvas's mean
@@ -893,7 +893,10 @@ type BubbleScale = {
 export const bubbleRadius = (
   { k, minRadius, maxRadius }: BubbleScale,
   size: number
-) => Math.min(maxRadius, Math.max(minRadius, k * Math.sqrt(size)))
+) =>
+  Effect.sync(() =>
+    Math.min(maxRadius, Math.max(minRadius, k * Math.sqrt(size)))
+  )
 
 // The radius scale: a bubble's radius is k·√size, so the bubbles of `sizes`
 // fill FILL of a `width` × `height` canvas (px), but no smaller than the

@@ -828,6 +828,9 @@ describe("out-of-session window ends", () => {
 })
 
 describe("radii and labels", () => {
+  const radiusOf = (...args: Parameters<typeof bubbleRadius>) =>
+    Effect.runSync(bubbleRadius(...args))
+
   it.effect(
     "sizes by the root of the metric to fill about 34 % of the canvas, with a floor",
     () =>
@@ -835,13 +838,11 @@ describe("radii and labels", () => {
         const sizes = [400, ...Array.from({ length: 100 }, () => 100)]
         const scale = yield* bubbleScale(sizes, 1000, 500)
         const area = sizes.reduce(
-          (total, size) => total + Math.PI * bubbleRadius(scale, size) ** 2,
+          (total, size) => total + Math.PI * radiusOf(scale, size) ** 2,
           0
         )
         expect(area / (1000 * 500)).toBeCloseTo(0.34)
-        expect(bubbleRadius(scale, 400)).toBeCloseTo(
-          2 * bubbleRadius(scale, 100)
-        )
+        expect(radiusOf(scale, 400)).toBeCloseTo(2 * radiusOf(scale, 100))
         expect(scale.minRadius).toBe(18)
         expect(
           (yield* bubbleScale(
@@ -863,8 +864,8 @@ describe("radii and labels", () => {
           ...Array.from({ length: 80 }, () => 1),
         ]
         const scale = yield* bubbleScale(sizes, 1000, 500)
-        expect(bubbleRadius(scale, 1)).toBe(scale.minRadius)
-        const mid = bubbleRadius(scale, 10_000)
+        expect(radiusOf(scale, 1)).toBe(scale.minRadius)
+        const mid = radiusOf(scale, 10_000)
         expect(mid).toBeLessThan(scale.maxRadius)
         const unfloored = Math.sqrt((0.34 * 1000 * 500) / (Math.PI * 200_080))
         expect(mid).toBeLessThan(unfloored * 100)
@@ -880,7 +881,7 @@ describe("radii and labels", () => {
       // One code far larger than the rest, on Market Live Waves' short panel.
       const sizes = [1_000_000, 1, 1]
       const scale = yield* bubbleScale(sizes, 1300, 278)
-      expect(2 * bubbleRadius(scale, 1_000_000)).toBeLessThanOrEqual(278)
+      expect(2 * radiusOf(scale, 1_000_000)).toBeLessThanOrEqual(278)
     })
   )
 
@@ -898,10 +899,10 @@ describe("radii and labels", () => {
         ]
         const scale = yield* bubbleScale(sizes, 963, 1690)
         const cap = Math.sqrt(963 * 1690) / 15
-        expect(bubbleRadius(scale, 1_350)).toBeCloseTo(cap)
-        expect(bubbleRadius(scale, 1_340)).toBeCloseTo(cap)
+        expect(radiusOf(scale, 1_350)).toBeCloseTo(cap)
+        expect(radiusOf(scale, 1_340)).toBeCloseTo(cap)
         for (const size of sizes)
-          expect(bubbleRadius(scale, size)).toBeLessThanOrEqual(cap + 1e-9)
+          expect(radiusOf(scale, size)).toBeLessThanOrEqual(cap + 1e-9)
       })
   )
 
@@ -912,8 +913,8 @@ describe("radii and labels", () => {
         // A few codes, each of which would fill past the cap.
         const scale = yield* bubbleScale([100, 60, 30, 10], 800, 600)
         const cap = Math.sqrt(800 * 600) / 15
-        expect(bubbleRadius(scale, 100)).toBeCloseTo(cap)
-        expect(bubbleRadius(scale, 100) / bubbleRadius(scale, 60)).toBeCloseTo(
+        expect(radiusOf(scale, 100)).toBeCloseTo(cap)
+        expect(radiusOf(scale, 100) / radiusOf(scale, 60)).toBeCloseTo(
           Math.sqrt(100 / 60)
         )
       })

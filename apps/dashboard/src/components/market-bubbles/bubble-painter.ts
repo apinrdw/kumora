@@ -59,6 +59,7 @@ const LINE_STYLES = {
 // lines for each of All's 900-odd codes, with room for the figures that
 // change as the day moves.
 const WIDTHS_KEPT = 8192
+const FONT_EVENTS = ["loadingdone", "loadingerror"] as const
 
 export const makeBubblePainter = Effect.fnUntraced(function* (
   surface: HTMLCanvasElement,
@@ -119,25 +120,20 @@ export const makeBubblePainter = Effect.fnUntraced(function* (
   }
 
   // Each text's width at a 1 px font, by weight and text, so a steady frame
-  // measures nothing. Widths are kept only while no font loads: one measured
-  // in the fallback before the page's font arrives would outlive it.
+  // measures nothing. A font that finishes loading, or fails to, starts it
+  // over: a width measured in the fallback must not outlive it.
   const widths = new Map<string, number>()
-  let fontsLoading = false
-  const loading = () => document.fonts.status === "loading"
+  const forget = () => widths.clear()
+  for (const type of FONT_EVENTS) document.fonts.addEventListener(type, forget)
 
   // A line's width at a 1 px font in its weight, measured at 100 px for
   // precision.
   const widthAt = (weight: number, text: string) => {
-    if (fontsLoading && !loading()) widths.clear()
-    fontsLoading = loading()
     const key = `${weight} ${text}`
-    const kept = fontsLoading ? undefined : widths.get(key)
+    const kept = widths.get(key)
     if (kept !== undefined) return kept
     context.font = `${weight} 100px ${palette.font}`
     const width = context.measureText(text).width / 100
-    // Measuring in a font not yet asked for starts its load.
-    fontsLoading = loading()
-    if (fontsLoading) return width
     if (widths.size >= WIDTHS_KEPT) widths.clear()
     widths.set(key, width)
     return width
@@ -347,6 +343,11 @@ export const makeBubblePainter = Effect.fnUntraced(function* (
   }
 
   return {
+    // Stops listening for the page's fonts.
+    dispose: Effect.sync(() => {
+      for (const type of FONT_EVENTS)
+        document.fonts.removeEventListener(type, forget)
+    }),
     // The canvas's pixels, for its size and the display's.
     resize: (size: Room) =>
       Effect.sync(() => {

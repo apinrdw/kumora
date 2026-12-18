@@ -477,7 +477,7 @@ export const makeBubblePhysics = Effect.sync(() => {
       yield* retargetOne(
         bodies,
         target,
-        bubbleRadius(scale, target.figures.size),
+        yield* bubbleRadius(scale, target.figures.size),
         anchors.get(target.sector) ?? { x: width / 2, y: height / 2 }
       )
     }
