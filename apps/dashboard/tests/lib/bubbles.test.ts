@@ -959,6 +959,46 @@ describe("radii and labels", () => {
     })
   )
 
+  it.effect("writes a long code shrunk to exactly its bubble's width", () =>
+    Effect.gen(function* () {
+      // Seven wide capitals in 36 px fit alone at about 11.1 px, where the
+      // code's width and the circle's meet.
+      const { lines, sizes } = yield* written(36, false, {
+        ...WIDTHS,
+        code: 5.5,
+      })
+      expect(lines).toEqual(["code"])
+      expect(sizes[0]).toBeGreaterThan(11)
+      expect(sizes[0]).toBeLessThan(11.2)
+    })
+  )
+
+  it.effect(
+    "writes the code whenever it fits alone at 11 px, and never when it overflows",
+    () =>
+      Effect.gen(function* () {
+        // How far an 11 px code overflows 0.86 of the circle's width at the
+        // edge of its 1.1 line box; it fits at zero or less.
+        const overflow = (radius: number, code: number) =>
+          code * 11 -
+          2 * 0.86 * Math.sqrt(Math.max(0, radius ** 2 - (11 * 0.55) ** 2))
+        const unwritten = []
+        for (let code = 1; code <= 9; code += 0.25)
+          for (let radius = 0; radius <= 200; radius += 0.125) {
+            const over = overflow(radius, code)
+            const { lines } = yield* written(radius, false, { ...WIDTHS, code })
+            if (over <= 0 && lines[0] !== "code")
+              unwritten.push({ radius, code })
+            // A hundredth of a pixel is past any rounding.
+            if (over > 0.01) expect(lines).toEqual([])
+          }
+        expect({ unwritten: unwritten.length, first: unwritten[0] }).toEqual({
+          unwritten: 0,
+          first: undefined,
+        })
+      })
+  )
+
   it.effect(
     "draws the logo only when the code, metric and figure all fit",
     () =>
