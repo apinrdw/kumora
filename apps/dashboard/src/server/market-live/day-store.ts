@@ -275,6 +275,7 @@ export const Fact = {
   sealWake: "seal-wake",
   buildWake: "build-wake",
   moveWake: "move-wake",
+  conditionsWake: "conditions-wake",
   // A sealed day's move to R2 (cold-days.ts, `MoveProgress`): where it
   // stopped, as JSON; none until it starts.
   move: "move",
