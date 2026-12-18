@@ -105,3 +105,47 @@ test("follows the newest figures, a code moving from Up to Down", () => {
   expect(tabs(container)).toEqual(["Up 1", "Down 2", "Unchanged 3"])
   expect(codesShown(container)).toEqual(["TLKM"])
 })
+
+const pickTab = (container: HTMLElement, name: string) => {
+  const tab = [...container.querySelectorAll("[role='tab']")].find((t) =>
+    t.textContent?.startsWith(name)
+  )
+  act(() => {
+    tab?.dispatchEvent(new MouseEvent("click", { bubbles: true }))
+  })
+}
+
+const searchFor = (input: HTMLInputElement | undefined, text: string) =>
+  act(() => {
+    if (input === undefined) throw new Error("no code search")
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value"
+    )?.set?.call(input, text)
+    input.dispatchEvent(new Event("input", { bubbles: true }))
+  })
+
+test("one code search narrows every sub-tab's list, and the counts stay the group's", () => {
+  const container = mount(
+    <OceanBreadth
+      breadth={{
+        up: [row("BBCA", 50), row("TLKM", 10)],
+        down: [row("BBRI", -20), row("ASII", -10)],
+        unchanged: [row("ADRO", 0)],
+      }}
+      selected={StockCode.make("BBCA")}
+      onSelect={() => {}}
+    />
+  )
+  const inputs = [...container.querySelectorAll("input")]
+  expect(inputs.map((input) => input.labels?.[0]?.textContent)).toEqual([
+    "Find a code",
+  ])
+  searchFor(inputs[0], "bb")
+  expect(codesShown(container)).toEqual(["BBCA"])
+  pickTab(container, "Down")
+  expect(codesShown(container)).toEqual(["BBRI"])
+  expect(tabs(container)).toEqual(["Up 2", "Down 2", "Unchanged 1"])
+  searchFor(inputs[0], "")
+  expect(codesShown(container)).toEqual(["BBRI", "ASII"])
+})
