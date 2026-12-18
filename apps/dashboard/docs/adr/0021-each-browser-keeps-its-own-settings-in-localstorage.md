@@ -14,5 +14,6 @@ Sites:
 - `apps/dashboard/src/lib/last-stock.ts`
 - `apps/dashboard/src/components/book-alerts/alert-store.ts`
 - `apps/dashboard/src/components/shell/app-sidebar.tsx`
+- `apps/dashboard/src/components/market-ocean/breadth-list.tsx`
 
-Source: apinrdw/kumora#138, apinrdw/kumora#263, apinrdw/kumora#510, apinrdw/kumora#517, apinrdw/kumora#705, apinrdw/kumora#996
+Source: apinrdw/kumora#138, apinrdw/kumora#263, apinrdw/kumora#510, apinrdw/kumora#517, apinrdw/kumora#705, apinrdw/kumora#996, apinrdw/kumora#1027
