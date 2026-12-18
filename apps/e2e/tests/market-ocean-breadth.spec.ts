@@ -2,7 +2,9 @@
 // the Market group at every width, lists today's Up, Down and Unchanged
 // codes under sub-tabs whose counts are the header's. A row click selects
 // its code; on a recorded day the tab says it shows the live day only.
-import type { Page } from "@playwright/test"
+// Ticket #1027: a column header sorts every list, remembered across a reload,
+// and one code search narrows them.
+import type { Locator, Page } from "@playwright/test"
 
 import { DASHBOARD, MEMBER } from "../support/accounts"
 import { marketNow, wibTime } from "../support/clock"
@@ -105,6 +107,85 @@ test("the Breadth tab lists today's Up and Down codes with the header's counts, 
     })
   ).toBeVisible()
   await expect(downRow).toHaveAttribute("aria-selected", "true")
+})
+
+// The codes of `ours` in `list`, top to bottom.
+const orderOf = async (list: Locator, ours: ReadonlyArray<string>) =>
+  (await list.locator("tbody tr td:first-child").allTextContents()).filter(
+    (code) => ours.includes(code)
+  )
+
+test("a Breadth column sorts from the keyboard, the sort is remembered, and a code search narrows the list", async ({
+  page,
+}) => {
+  // A code's previous close reaches the map's flow in the backfill it asks
+  // for each minute: up to a minute's wait.
+  test.setTimeout(150_000)
+  // Up by 1%, 5% and 3%; worth most, middling and least.
+  const [a, b, c] = [freshCode("SA"), freshCode("SB"), freshCode("SC")]
+  const ours = [a, b, c]
+  const base = freshTradeNumbers()
+  await page.setViewportSize({ width: 2560, height: 1440 })
+  await page.goto(`${DASHBOARD}${PAGE}?code=BBCA&market=breadth`)
+  await expect(
+    page.getByRole("region", { name: "Market map", includeHidden: true })
+  ).toHaveAttribute("data-flow", "live")
+
+  const time = wibTime(marketNow())
+  const relay = await openIngest()
+  await relay.sendStockbit([
+    stockbitLivePriceFrameNow(a, 1_010, 1_000),
+    stockbitLivePriceFrameNow(b, 1_050, 1_000),
+    stockbitLivePriceFrameNow(c, 1_030, 1_000),
+  ])
+  await relay.sendAjaib([
+    ajaibTradeToday({ seq: base + 1, time, ticker: a, price: 1_010, lot: 50 }),
+    ajaibTradeToday({ seq: base + 2, time, ticker: b, price: 1_050, lot: 10 }),
+    ajaibTradeToday({ seq: base + 3, time, ticker: c, price: 1_030, lot: 1 }),
+  ])
+  relay.close()
+
+  const upList = breadth(page).getByRole("table", { name: "Up codes" })
+  await expect(async () => {
+    expect(await orderOf(upList, ours)).toEqual([b, c, a])
+  }).toPass({ timeout: 90_000 })
+
+  // Enter on the Value header sorts by it, most first.
+  const valueHeader = upList.getByRole("columnheader", { name: "Value" })
+  await valueHeader.getByRole("button").focus()
+  await page.keyboard.press("Enter")
+  await expect(valueHeader).toHaveAttribute("aria-sort", "descending")
+  await expect(async () => {
+    expect(await orderOf(upList, ours)).toEqual([a, b, c])
+  }).toPass()
+
+  // The sort outlives a reload.
+  await page.reload()
+  await expect(valueHeader).toHaveAttribute("aria-sort", "descending", {
+    timeout: 30_000,
+  })
+  await expect(async () => {
+    expect(await orderOf(upList, ours)).toEqual([a, b, c])
+  }).toPass({ timeout: 90_000 })
+
+  // Again reverses it.
+  await valueHeader.getByRole("button").focus()
+  await page.keyboard.press("Enter")
+  await expect(valueHeader).toHaveAttribute("aria-sort", "ascending")
+  await expect(async () => {
+    expect(await orderOf(upList, ours)).toEqual([c, b, a])
+  }).toPass()
+
+  // Typing a code narrows the list to it; clearing the search lists all.
+  const search = breadth(page).getByRole("searchbox", { name: "Find a code" })
+  await search.focus()
+  await page.keyboard.type(b.toLowerCase())
+  await expect(upList.locator("tbody tr")).toHaveCount(1)
+  await expect(upList.getByRole("row").filter({ hasText: b })).toBeVisible()
+  await search.fill("")
+  await expect(async () => {
+    expect(await orderOf(upList, ours)).toEqual([c, b, a])
+  }).toPass()
 })
 
 test("the Breadth tab is in the Market group at every width", async ({
