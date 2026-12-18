@@ -942,6 +942,9 @@ type BubbleLabel = {
 const TEXT_FLOOR = 11
 // The share of the circle's width at its height a line may take.
 const WIDTH_SHARE = 0.86
+// How far (px) a width may pass its room and still fit: a code shrunk to
+// exactly its bubble's width passes it by rounding alone, about 1e-13 px.
+const FIT_SLACK = 1e-9
 // A line's font size against the code's, and its height against its font.
 const LINE_SHARES = { code: 1, metric: 0.58, figure: 0.5 } as const
 const LINE_HEIGHT = 1.1
@@ -965,7 +968,9 @@ type LabelRow = {
 const stack = (radius: number, rows: ReadonlyArray<LabelRow>, logo: number) => {
   const room = (from: number, to: number) => {
     const y = Math.max(Math.abs(from), Math.abs(to))
-    return 2 * WIDTH_SHARE * Math.sqrt(Math.max(0, radius ** 2 - y ** 2))
+    return (
+      2 * WIDTH_SHARE * Math.sqrt(Math.max(0, radius ** 2 - y ** 2)) + FIT_SLACK
+    )
   }
   const above = logo * (1 + LOGO_GAP)
   const height = rows.reduce(
