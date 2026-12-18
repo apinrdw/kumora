@@ -44,7 +44,7 @@ const MARKET: Record<Width, ReadonlyArray<MarketTab>> = {
   mid: ["map", "sonar", "events", "breadth"],
   wide: ["map", "sonar", "breadth"],
 }
-const CODE: ReadonlyArray<CodeTab> = ["sweeps", "allCodes", "watchlistSweeps"]
+const CODE: ReadonlyArray<CodeTab> = ["sweeps", "watchlistSweeps", "allCodes"]
 const COLUMN: ReadonlyArray<ColumnTab> = ["watchlist", "book"]
 
 type Tab = MarketTab | CodeTab | ColumnTab
@@ -170,8 +170,8 @@ type Content = Cell | "map" | "events" | "breadth"
  * Market Ocean's layout (spec apinrdw/kumora#908, "Layout", and
  * apinrdw/kumora#983): one CSS grid placed by width, with two tab groups
  * that hold the same panes at every width, Market (the map, the Sonar and
- * its events, and Breadth) and Code (the selected code's sweep log, All codes,
- * and Watchlist sweeps), and a Watchlist · Book bar below
+ * its events, and Breadth) and Code (the selected code's sweep log,
+ * Watchlist sweeps, and All codes), and a Watchlist · Book bar below
  * 1280 px. The readout sits right under the book at every width (spec
  * apinrdw/kumora#996). From 2560 px, four columns under the strip: the
  * watchlist books, the charts, the book over its readout over the Code
@@ -381,13 +381,13 @@ export function OceanLayout({
         />
         {panes.sweeps !== undefined &&
           panel("sweeps", panes.sweeps, cn("[grid-area:code]", SIZED))}
-        {panes.allCodes !== undefined &&
-          panel("allCodes", panes.allCodes, cn("[grid-area:code]", SIZED))}
         {panel(
           "watchlistSweeps",
           panes.watchlistSweeps(shown.pane === "watchlistSweeps"),
           cn("[grid-area:code]", SIZED)
         )}
+        {panes.allCodes !== undefined &&
+          panel("allCodes", panes.allCodes, cn("[grid-area:code]", SIZED))}
       </Tabs>
       {watchlist.portal}
       {book.portal}

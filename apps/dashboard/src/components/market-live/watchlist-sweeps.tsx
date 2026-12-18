@@ -3,15 +3,21 @@ import {
   fetchRecordedSweeps,
   type StockCode,
 } from "@workspace/client"
-import type { WibDate } from "@workspace/relay"
-import { cn } from "@workspace/ui/lib/utils"
+import { STANDOUT_LEVELS, type WibDate } from "@workspace/relay"
 import { Effect, Exit, Option } from "effect"
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react"
 
-import { makeStoredValue } from "@/lib/stored-value"
+import { makeStoredSwitch } from "@/lib/stored-value"
 
 import { CodeSweepList, RowCounts, type CodeSweep } from "./code-sweep-list"
 import { runLoad } from "./recorded-day"
+import {
+  HeaderChip,
+  makeLevelSetting,
+  StandoutLevelPicker,
+  useStoredLevel,
+  type LevelFilter,
+} from "./standout-level-picker"
 import type { ReplayCursor } from "./replay-cursor"
 import type { StandoutStore } from "./standout-store"
 import {
@@ -25,8 +31,9 @@ const unheard = () => () => undefined
 const NO_ROWS: ReadonlyArray<CodeSweep> = []
 
 // A recorded day's standouts: none.
-const NO_LEVELS: Pick<StandoutStore, "level" | "subscribe"> = {
+const NO_LEVELS: Pick<StandoutStore, "level" | "heldUpTo" | "subscribe"> = {
   level: () => undefined,
+  heldUpTo: () => [],
   subscribe: () => () => {},
 }
 
@@ -46,17 +53,16 @@ function useCursorSecond(cursor: ReplayCursor | undefined) {
 
 // Decision: each browser keeps its own settings in localStorage
 // (apps/dashboard/docs/adr/0021-each-browser-keeps-its-own-settings-in-localstorage.md)
-const KEY = "kumora:market-live:watchlist-big-only"
-const ON = "on"
-
-// Anything but "on" stored, or storage blocked, reads as off.
 const bigOnlySetting = Effect.runSync(
-  makeStoredValue({
-    key: KEY,
-    parse: (raw) => Effect.succeed(raw === ON),
-    serialize: (on) => Effect.succeed(on ? ON : null),
-  })
+  makeStoredSwitch("kumora:market-live:watchlist-big-only")
 )
+
+// Unpicked, every sweep. Its key is apart from All codes' level's.
+const levelSetting = Effect.runSync(
+  makeLevelSetting("kumora:market-live:watchlist-standout-level", "all")
+)
+
+const LEVEL_OPTIONS: ReadonlyArray<LevelFilter> = ["all", ...STANDOUT_LEVELS]
 
 // The day loads in flight at once: a watchlist of thousands of codes would
 // otherwise send a request for each at once.
@@ -131,21 +137,87 @@ function useRows(
   store: WatchlistSweepsStore,
   shown: boolean,
   bigOnly: boolean,
+  level: LevelFilter,
   at: number
 ) {
   const listed = useCallback(
-    () => (shown ? store.rows(bigOnly, at) : NO_ROWS),
-    [store, shown, bigOnly, at]
+    () => (shown ? store.rows(bigOnly, at, level) : NO_ROWS),
+    [store, shown, bigOnly, level, at]
   )
   return useSyncExternalStore(shown ? store.subscribe : unheard, listed, listed)
+}
+
+// What the list holds, as its header says it, and what its empty list says.
+// A picked level is only live, so its empty list says "yet today" and
+// ignores `when`; at All, the empty list ends with `when`.
+const listing = (bigOnly: boolean, level: LevelFilter, when: string) =>
+  Effect.sync(() => {
+    if (level !== "all")
+      return {
+        held: `${bigOnly ? "Big trades" : "Sweeps"} of the watchlist's codes in their top ${level}%`,
+        none: `No ${bigOnly ? "Big trade" : "sweep"} of the watchlist's codes reached their top ${level}% yet today.`,
+      }
+    return bigOnly
+      ? {
+          held: "Big trades of the watchlist's codes",
+          none: `No Big trades of the watchlist's codes ${when}`,
+        }
+      : {
+          held: "Every sweep of the watchlist's codes",
+          none: `No sweeps of the watchlist's codes ${when}`,
+        }
+  })
+
+// The tab's title, its standout level picker live, its Big only switch,
+// and what it lists with the rows' counts.
+function Header({
+  live,
+  level,
+  bigOnly,
+  held,
+  rows,
+}: {
+  live: boolean
+  level: LevelFilter
+  bigOnly: boolean
+  held: string
+  rows: ReadonlyArray<CodeSweep>
+}) {
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-2 text-[13px] font-semibold">
+        <h2>Watchlist sweeps</h2>
+        {live && (
+          <StandoutLevelPicker
+            options={LEVEL_OPTIONS}
+            level={level}
+            setting={levelSetting}
+          />
+        )}
+        <HeaderChip
+          kind="switch"
+          checked={bigOnly}
+          onClick={() => clientRuntime.runSync(bigOnlySetting.write(!bigOnly))}
+          className={live ? undefined : "ml-auto"}
+        >
+          Big only
+        </HeaderChip>
+      </div>
+      <p className="mt-0.5 text-[11px] text-muted-foreground tabular-nums">
+        {held} · <RowCounts rows={rows} />
+      </p>
+    </>
+  )
 }
 
 /**
  * The Watchlist sweeps tab (spec apinrdw/kumora#996): every sweep of the
  * watchlist's stock codes, newest first, up to a recorded day's `cursor`, or
  * the Big trades alone while the Big only switch this browser keeps is on.
- * Live, a column shows each row's standout level; a recorded day has none.
- * Clicking a row selects its code.
+ * Live, a column shows each row's standout level, and the standout level
+ * picker this browser keeps lists the standouts at or under its level alone
+ * (spec apinrdw/kumora#1030); a recorded day has no levels, so it hides the
+ * picker and lists every sweep. Clicking a row selects its code.
  */
 function WatchlistSweeps({
   store,
@@ -168,11 +240,21 @@ function WatchlistSweeps({
     bigOnlySetting.snapshot,
     () => false
   )
-  const rows = useRows(store, shown, bigOnly, useCursorSecond(cursor))
+  const stored = useStoredLevel(levelSetting, "all")
+  // The stored level stays as it is for live.
+  const level = live ? stored : "all"
+  const rows = useRows(store, shown, bigOnly, level, useCursorSecond(cursor))
   const watching = useSyncExternalStore(
     store.subscribe,
     store.watching,
     store.watching
+  )
+  const { held, none } = Effect.runSync(
+    listing(
+      bigOnly,
+      level,
+      cursor === undefined ? "yet today." : "by this time."
+    )
   )
   return (
     <CodeSweepList
@@ -184,38 +266,16 @@ function WatchlistSweeps({
       empty={
         watching === 0
           ? "The watchlist has no stock codes. Add one to list its sweeps."
-          : `${
-              bigOnly
-                ? "No Big trades of the watchlist's codes"
-                : "No sweeps of the watchlist's codes"
-            } ${cursor === undefined ? "yet today." : "by this time."}`
+          : none
       }
       header={
-        <>
-          <div className="flex flex-wrap items-center gap-2 text-[13px] font-semibold">
-            <h2>Watchlist sweeps</h2>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={bigOnly}
-              onClick={() =>
-                clientRuntime.runSync(bigOnlySetting.write(!bigOnly))
-              }
-              className={cn(
-                "ml-auto rounded-md border border-border px-1.5 py-px text-[11px] font-normal",
-                bigOnly ? "border-primary text-primary" : "hover:bg-elevated"
-              )}
-            >
-              Big only
-            </button>
-          </div>
-          <p className="mt-0.5 text-[11px] text-muted-foreground tabular-nums">
-            {bigOnly
-              ? "Big trades of the watchlist's codes"
-              : "Every sweep of the watchlist's codes"}{" "}
-            · <RowCounts rows={rows} />
-          </p>
-        </>
+        <Header
+          live={live}
+          level={level}
+          bigOnly={bigOnly}
+          held={held}
+          rows={rows}
+        />
       }
     />
   )

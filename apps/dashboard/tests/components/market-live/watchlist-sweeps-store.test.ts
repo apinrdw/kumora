@@ -717,6 +717,7 @@ describe("Watchlist sweeps", () => {
         let hearing = 0
         const store = yield* makeWatchlistSweepsStore({
           level: standouts.level,
+          heldUpTo: standouts.heldUpTo,
           subscribe: (listener) => {
             hearing += 1
             const stop = standouts.subscribe(listener)
@@ -779,6 +780,7 @@ describe("Watchlist sweeps", () => {
             looked += 1
             return standouts.level(code, looking)
           },
+          heldUpTo: standouts.heldUpTo,
           subscribe: standouts.subscribe,
         })
         store.watch([UNTR, BBCA])

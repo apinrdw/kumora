@@ -17,6 +17,11 @@ export interface StandoutStore {
   // The standout sweeps of every code shown at `level`, newest first: the
   // same list until the rows change.
   readonly shown: (level: StandoutLevel) => ReadonlyArray<StandoutSweep>
+  // The standout sweeps of every code held at the levels at or under
+  // `level`, newest first: what `shown` lists at those levels together, so
+  // a 1% row only the 1% list keeps is held up to 10% too. The same list
+  // until the rows change.
+  readonly heldUpTo: (level: StandoutLevel) => ReadonlyArray<StandoutSweep>
   // The level of `code`'s `sweep` when it is a standout sweep the page holds.
   readonly level: (
     code: StockCode,
@@ -40,8 +45,9 @@ export interface StandoutStore {
 export const makeStandoutStore = Effect.sync((): StandoutStore => {
   let rows: ReadonlyArray<StandoutSweep> = []
   let day: WibDate | undefined
-  // `shown`'s answer per level for the current `rows`.
+  // `shown`'s and `heldUpTo`'s answers per level for the current `rows`.
   let shown = new Map<StandoutLevel, ReadonlyArray<StandoutSweep>>()
+  let upTo = new Map<StandoutLevel, ReadonlyArray<StandoutSweep>>()
   // Each row's level by `sweepKey`, for the current `rows`.
   let levels: Map<string, StandoutLevel> | undefined
   const listeners = new Set<() => void>()
@@ -55,6 +61,7 @@ export const makeStandoutStore = Effect.sync((): StandoutStore => {
     if (!another) return
     rows = []
     shown = new Map()
+    upTo = new Map()
     levels = undefined
     changed()
   }
@@ -63,6 +70,7 @@ export const makeStandoutStore = Effect.sync((): StandoutStore => {
     if (next === rows) return
     rows = next
     shown = new Map()
+    upTo = new Map()
     levels = undefined
     changed()
   }
@@ -73,6 +81,17 @@ export const makeStandoutStore = Effect.sync((): StandoutStore => {
       const rowsAt = Effect.runSync(shownStandouts(rows, level))
       shown.set(level, rowsAt)
       return rowsAt
+    },
+    // `rows` keeps only the rows some level shows (`keptStandouts`), and a
+    // row among a level's newest is among its own level's newest too, as
+    // fewer rows are at or under that. So every held row at or under `level`
+    // is one the levels up to it show, and only those are.
+    heldUpTo: (level) => {
+      const held = upTo.get(level)
+      if (held !== undefined) return held
+      const rowsUpTo = rows.filter((row) => row.level <= level)
+      upTo.set(level, rowsUpTo)
+      return rowsUpTo
     },
     level: (code, sweep) => {
       levels ??= new Map(

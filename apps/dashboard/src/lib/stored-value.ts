@@ -110,3 +110,12 @@ export const makeSchemaStoredValue = <A>({
     serialize: (value) => encode(value).pipe(Effect.orDie),
   })
 }
+
+// A switch kept under `key` as "on", off as nothing: anything else stored, or
+// storage blocked, reads as off.
+export const makeStoredSwitch = (key: string) =>
+  makeStoredValue({
+    key,
+    parse: (raw) => Effect.succeed(raw === "on"),
+    serialize: (on) => Effect.succeed(on ? "on" : null),
+  })
