@@ -17,6 +17,23 @@ const FACT: Record<Wake, string> = {
   conditions: Fact.conditionsWake,
 }
 
+// The duties whose failures back off (`trying`); the conditions check only
+// stops and starts.
+export type Tried = "seal" | "build" | "move"
+
+const TRIES_FACT: Record<Tried, string> = {
+  seal: Fact.sealTries,
+  build: Fact.buildTries,
+  move: Fact.moveTries,
+}
+const TRIED = Object.keys(TRIES_FACT) as ReadonlyArray<Tried>
+
+const MAX_RETRY_MINUTES = 6 * 60
+
+// How long a duty waits after its `tries`-th failure in a row.
+const retryMinutes = (tries: number) =>
+  Math.min(2 ** (tries - 1), MAX_RETRY_MINUTES)
+
 export const makeWakes = Effect.fnUntraced(function* (
   store: Pick<DayStore, "fact" | "setFact">,
   // Wakes the object at `at`, unless it is woken sooner already.
@@ -27,6 +44,12 @@ export const makeWakes = Effect.fnUntraced(function* (
     const stored = yield* store.fact(FACT[wake])
     if (stored !== undefined)
       deadlines.set(wake, DateTime.makeUnsafe(Number(stored)))
+  }
+  // Each duty's tries since one last landed, none while it has none.
+  const tries = new Map<Tried, number>()
+  for (const wake of TRIED) {
+    const stored = yield* store.fact(TRIES_FACT[wake])
+    if (stored !== undefined) tries.set(wake, Number(stored))
   }
 
   const write = Effect.fnUntraced(function* (
@@ -41,6 +64,10 @@ export const makeWakes = Effect.fnUntraced(function* (
     else deadlines.set(wake, at)
   })
 
+  // A wake put off to `at`, its tries kept.
+  const defer = (wake: Wake, at: DateTime.Utc) =>
+    Effect.andThen(write(wake, at), arm(at))
+
   return {
     deadline: (wake: Wake) => Effect.sync(() => deadlines.get(wake)),
     due: (wake: Wake, now: DateTime.Utc) =>
@@ -48,11 +75,35 @@ export const makeWakes = Effect.fnUntraced(function* (
         const at = deadlines.get(wake)
         return at !== undefined && !DateTime.isLessThan(now, at)
       }),
-    // A wake's next deadline, none once its duty is done.
-    set: (wake: Wake, at: DateTime.Utc | undefined) =>
-      write(wake, at).pipe(
-        Effect.andThen(at === undefined ? Effect.void : arm(at))
-      ),
+    // A wake's next deadline, none once its duty is done; its tries start
+    // over.
+    set: Effect.fnUntraced(function* (
+      wake: Wake,
+      at: DateTime.Utc | undefined
+    ) {
+      if (wake !== "conditions" && tries.has(wake)) {
+        yield* store.setFact(TRIES_FACT[wake], undefined)
+        tries.delete(wake)
+      }
+      yield* at === undefined ? write(wake, at) : defer(wake, at)
+    }),
+    defer,
+    // A due duty about to run: its next try stored as if this one fails,
+    // twice as far off as the last, until `set` says it landed. Not armed
+    // here, as a duty that lands sets its own; the alarm arms the earliest
+    // deadline once its duties ran, and so does Cloudflare's run of an alarm
+    // that failed.
+    // Decision: a duty's next try is stored before it runs, doubling to 6 hours
+    // (apps/dashboard/docs/adr/0181-an-alarm-duty-s-next-try-is-stored-before-it-runs.md)
+    trying: Effect.fnUntraced(function* (wake: Tried, now: DateTime.Utc) {
+      const count = (tries.get(wake) ?? 0) + 1
+      const at = DateTime.add(now, { minutes: retryMinutes(count) })
+      // Held before it is stored: a try whose write fails still waits.
+      tries.set(wake, count)
+      deadlines.set(wake, at)
+      yield* store.setFact(TRIES_FACT[wake], String(count))
+      yield* write(wake, at)
+    }),
     // A wake with no deadline stored, as a day stored before deadlines were
     // leaves it, takes `first` from the day's facts, stored at once.
     restore: (wake: Wake, first: Effect.Effect<DateTime.Utc | undefined>) =>

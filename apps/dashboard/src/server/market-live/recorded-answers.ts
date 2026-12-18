@@ -43,7 +43,11 @@ const COMPLETE_CODES_CACHE = "private, max-age=60"
 // apinrdw/kumora#427, "Backfill GET").
 const BUBBLES_CACHE = "private, max-age=60"
 
-const json = (text: string, cacheControl: string, status = 200) =>
+const json = (
+  text: string | ReadableStream<Uint8Array<ArrayBuffer>>,
+  cacheControl: string,
+  status = 200
+) =>
   Effect.sync(
     () =>
       new Response(text, {
@@ -54,6 +58,33 @@ const json = (text: string, cacheControl: string, status = 200) =>
         },
       })
   )
+
+const NO_SWEEPS = `"sweeps":[]`
+
+// `answer`, encoded with no sweeps, as a stream with the pieces of `list` in
+// their place, each made once the reader asks for it.
+// Decision: a sweep brokers answer streams its rows' text, never decoded
+// (apps/dashboard/docs/adr/0182-a-sweep-brokers-answer-streams-its-rows-text.md)
+const withSweeps = (
+  answer: string,
+  list: () => Generator<string, void, undefined>
+) =>
+  Effect.sync(() => {
+    const at = answer.indexOf(NO_SWEEPS) + NO_SWEEPS.length - 2
+    const pieces = (function* () {
+      yield answer.slice(0, at)
+      yield* list()
+      yield answer.slice(at + 2)
+    })()
+    const encoder = new TextEncoder()
+    return new ReadableStream<Uint8Array<ArrayBuffer>>({
+      pull: (controller) => {
+        const { done, value } = pieces.next()
+        if (done === true) controller.close()
+        else controller.enqueue(encoder.encode(value))
+      },
+    })
+  })
 
 // The bubbles answer, as last built: the live day only, its seal included.
 // Owner, 2026-11-17: the live date's own body is still answered
@@ -167,12 +198,15 @@ export const recordedAnswer = Effect.fnUntraced(function* (
     case "SweepBrokers": {
       const complete = yield* day.brokerCodes.codesComplete
       return yield* json(
-        yield* encodeRecordedSweepBrokers({
-          code: resource.code,
-          sweeps: yield* day.sweepBrokers.brokersOf(resource.code),
-          complete,
-          takesCodes: yield* day.takesCodes,
-        }),
+        yield* withSweeps(
+          yield* encodeRecordedSweepBrokers({
+            code: resource.code,
+            sweeps: [],
+            complete,
+            takesCodes: yield* day.takesCodes,
+          }),
+          yield* day.sweepBrokers.listOf(resource.code)
+        ),
         complete ? COMPLETE_CODES_CACHE : "no-store"
       )
     }

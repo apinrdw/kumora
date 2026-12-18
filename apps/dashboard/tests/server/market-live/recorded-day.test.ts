@@ -1439,7 +1439,7 @@ describe("the seal", () => {
   )
 
   it.effect(
-    "a seal whose final flush or sealed marker didn't land is retried a minute later",
+    "a seal whose final flush or sealed marker didn't land is retried a minute later, then two",
     () =>
       Effect.gen(function* () {
         yield* TestClock.setTime(wib("16:58:00").epochMilliseconds)
@@ -1458,12 +1458,12 @@ describe("the seal", () => {
         yield* day.alarm
         yield* TestClock.setTime(wib("17:01:00").epochMilliseconds)
         yield* day.alarm
-        yield* TestClock.setTime(wib("17:02:00").epochMilliseconds)
+        yield* TestClock.setTime(wib("17:03:00").epochMilliseconds)
         yield* day.alarm
         assert.deepStrictEqual(day.alarms.map(DateTime.formatIso), [
           "2026-11-09T10:00:00.000Z",
           "2026-11-09T10:01:00.000Z",
-          "2026-11-09T10:02:00.000Z",
+          "2026-11-09T10:03:00.000Z",
         ])
         const { days } = yield* decodeDayStrip(
           yield* textOf(yield* index.strip)
@@ -1475,7 +1475,7 @@ describe("the seal", () => {
         // Sealed: a late print is not taken, and the answers are immutable.
         yield* day.ajaib([ajaibTrade({ seq: 11, time: "16:59:30" })])
         yield* pastFlush
-        const { response, numbers } = yield* tapeAt(day.get, wib("17:02:00"))
+        const { response, numbers } = yield* tapeAt(day.get, wib("17:03:00"))
         assert.deepStrictEqual(numbers, range(1, 10).map(String))
         assert.strictEqual(
           response.headers.get("Cache-Control"),

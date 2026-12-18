@@ -221,9 +221,17 @@ const writeAnswers = Effect.fnUntraced(function* (
     const key = yield* answerKey(date, resource)
     if (key === undefined) return
     const response = yield* day.answer(resource)
-    const text = yield* Effect.promise(() => response.text())
-    if (response.status !== 200) return
-    yield* putObject(bucket, key, gzipSync(text), "application/json")
+    const { body } = response
+    if (body === null) return
+    if (response.status !== 200)
+      return yield* Effect.promise(() => body.cancel())
+    // Gzipped as it streams: only the gzipped bytes are held whole.
+    yield* putObject(
+      bucket,
+      key,
+      yield* bytesOf(body.pipeThrough(new CompressionStream("gzip"))),
+      "application/json"
+    )
   })
   if (after === undefined) {
     for (const resource of DAY_RESOURCES) yield* writeAnswer(resource)

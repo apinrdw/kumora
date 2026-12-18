@@ -90,7 +90,7 @@ class FakeSocket implements Peer {
   )
 }
 
-const env = Layer.succeed(WorkerEnv)(
+export const env = Layer.succeed(WorkerEnv)(
   // Only the binding the object reads.
   { INGEST_TOKEN: TOKEN } as unknown as WorkerEnv["Service"]
 )

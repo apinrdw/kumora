@@ -515,6 +515,9 @@ const run = (seed: number, mode: Mode) =>
     )
     yield* fire
     for (let minute = 0; minute < 20; minute++) yield* advance(60_000)
+    // A duty the faults failed waits up to 6 hours for its next try
+    // (wakes.ts), and the build it sets runs after it.
+    yield* advance(6 * 60 * 60_000)
 
     const final = yield* status
     const built = yield* readBrokerTotals(UNTR, DAY, DAY).pipe(

@@ -46,7 +46,7 @@ import {
   MINUTE_MS,
 } from "@workspace/relay"
 import type { WorkerEnv } from "@workspace/server"
-import type { Cause, Layer } from "effect"
+import type { Layer } from "effect"
 import {
   Clock,
   DateTime,
@@ -139,7 +139,7 @@ import {
 import { type AccountId, type HeldSessions, type SessionId } from "./routes.ts"
 import { stockbitTrades } from "./stockbit.ts"
 import { makeSweepBrokers } from "./sweep-brokers.ts"
-import { WAKES, makeWakes, type Wake } from "./wakes.ts"
+import { WAKES, makeWakes, type Tried, type Wake } from "./wakes.ts"
 import {
   mergedLivePrice,
   stockbitLivePrices,
@@ -1652,13 +1652,14 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
     yield* arm(DateTime.addDuration(yield* DateTime.now, INGEST_TOKEN_DEADLINE))
   })
 
-  // A duty that failed is due again a minute later.
-  const retried = (wake: Wake, message: string, now: DateTime.Utc) =>
-    Effect.catchCause((cause: Cause.Cause<unknown>) =>
-      Effect.logError(message, cause).pipe(
-        Effect.andThen(wakes.set(wake, DateTime.add(now, { minutes: 1 })))
+  // A duty run with its next try stored first, which a failure leaves as it is.
+  const tried =
+    (wake: Tried, message: string, now: DateTime.Utc) =>
+    (duty: Effect.Effect<unknown, unknown, WorkerEnv>) =>
+      Effect.andThen(wakes.trying(wake, now), duty).pipe(
+        Effect.catchCause((cause) => Effect.logError(message, cause)),
+        Effect.asVoid
       )
-    )
 
   // Each due wake's duty, its precondition checked first: one that no
   // longer holds drops the wake, or moves it where it will.
@@ -1675,13 +1676,18 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
       if (!sealed) {
         if (source === "unknown" || (source === "walk" && !(yield* buildable)))
           return yield* wakes.set("seal", undefined)
-        yield* seal(now).pipe(retried("seal", "Day not sealed", now))
-        if (!sealed) return
       }
-      yield* finishSeal(now).pipe(
-        Effect.andThen(wakes.set("seal", undefined)),
-        retried("seal", "Seal not finished", now)
-      )
+      yield* Effect.gen(function* () {
+        if (!sealed)
+          yield* seal(now).pipe(
+            Effect.catchCause((cause) =>
+              Effect.logError("Day not sealed", cause)
+            )
+          )
+        if (!sealed) return
+        yield* finishSeal(now)
+        yield* wakes.set("seal", undefined)
+      }).pipe(tried("seal", "Seal not finished", now))
     }),
     // A build that failed keeps the day's fact as it was.
     build: Effect.fnUntraced(function* (now) {
@@ -1689,7 +1695,7 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
         return yield* wakes.set("build", undefined)
       yield* buildTotals(options.brokerTotalsDb).pipe(
         Effect.andThen(wakes.set("build", undefined)),
-        retried("build", "Broker totals not built", now)
+        tried("build", "Broker totals not built", now)
       )
       if ((yield* wakes.deadline("build")) === undefined) yield* moveAfter
     }),
@@ -1702,8 +1708,9 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
       yield* checkConditions
     }),
     // One step of the move a run, the next due at once; a failed step is
-    // run again a minute later. A move not yet started that is no longer
-    // due (a batch made its build pending) waits for the build to set it.
+    // run again later (`wakes.trying`). A move not yet started that is no
+    // longer due (a batch made its build pending) waits for the build to set
+    // it.
     move: Effect.fnUntraced(function* (now) {
       const stored = yield* store.fact(Fact.move)
       if (
@@ -1714,7 +1721,7 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
       const cold = options.cold
       if (cold.anyHour === undefined || !(yield* cold.anyHour)) {
         const at = yield* outsideStreaming(now)
-        if (DateTime.isLessThan(now, at)) return yield* wakes.set("move", at)
+        if (DateTime.isLessThan(now, at)) return yield* wakes.defer("move", at)
       }
       yield* Effect.gen(function* () {
         const progress: MoveProgress =
@@ -1735,14 +1742,14 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
         }
         yield* store.setFact(Fact.move, yield* encodeMove(next))
         yield* wakes.set("move", now)
-      }).pipe(retried("move", "Day not moved", now))
+      }).pipe(tried("move", "Day not moved", now))
     }),
   }
 
-  // The alarm, set for the seal at 17:00 WIB, never fails: a seal
-  // that didn't land sets the alarm a minute later, as the runner answers a
-  // failure as handled, so Cloudflare would not retry it and nothing else
-  // wakes the object. Every alarm sweeps the ingest sockets first. See
+  // The alarm, set for the seal at 17:00 WIB, never fails: a seal that didn't
+  // land sets the alarm for its next try, as the runner answers a failure as
+  // handled, so Cloudflare would not retry it and nothing else wakes the
+  // object. Every alarm sweeps the ingest sockets first. See
   // apinrdw/kumora#157.
   const alarm = Effect.gen(function* () {
     armed = undefined

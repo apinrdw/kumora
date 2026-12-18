@@ -276,6 +276,11 @@ export const Fact = {
   buildWake: "build-wake",
   moveWake: "move-wake",
   conditionsWake: "conditions-wake",
+  // How many times each alarm duty was tried since one last landed
+  // (wakes.ts); none while it has none.
+  sealTries: "seal-tries",
+  buildTries: "build-tries",
+  moveTries: "move-tries",
   // A sealed day's move to R2 (cold-days.ts, `MoveProgress`): where it
   // stopped, as JSON; none until it starts.
   move: "move",

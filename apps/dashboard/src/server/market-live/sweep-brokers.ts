@@ -9,7 +9,6 @@ import { gunzipSync, gzipSync } from "node:zlib"
 
 import {
   TradeNumber,
-  decodeSweepBrokersText,
   encodeSweepBrokersText,
   sweepsOf,
   type BrokerCode,
@@ -52,15 +51,15 @@ const SCHEMA = `CREATE TABLE IF NOT EXISTS sweep_brokers (
 // own writes, so a row that fails to encode or decode is a defect.
 const sweepsText = (sweeps: ReadonlyArray<SweepBrokers>) =>
   Effect.orDie(encodeSweepBrokersText(sweeps))
-const sweepsFromText = (text: string) =>
-  Effect.orDie(decodeSweepBrokersText(text))
 
 // Decision: a sweep brokers row is a gzipped BLOB
 // (apps/dashboard/docs/adr/0099-new-sweep-brokers-rows-are-gzipped-blobs.md)
 const storedSweeps = (text: string) =>
   Effect.sync(() => new Uint8Array(gzipSync(text)))
+const plainText = (stored: SqlValue | undefined) =>
+  new TextDecoder().decode(gunzipSync(stored as Uint8Array))
 const textOf = (stored: SqlValue | undefined) =>
-  Effect.sync(() => new TextDecoder().decode(gunzipSync(stored as Uint8Array)))
+  Effect.sync(() => plainText(stored))
 
 // One member trade's broker on one side of a sweep, with its investor type
 // and the trade's lots.
@@ -544,17 +543,28 @@ export const makeSweepBrokers = Effect.fnUntraced(function* (options: {
     )
   })
 
-  // One code's whole sweeps and auction matches with their pieces, in
-  // trade order.
-  const brokersOf = Effect.fnUntraced(function* (code: StockCode) {
-    const sweeps: Array<SweepBrokers> = []
-    for (const row of sql.exec(
-      "SELECT sweeps FROM sweep_brokers WHERE code = ? ORDER BY minute",
-      code
-    ))
-      sweeps.push(...(yield* sweepsFromText(yield* textOf(row.sweeps))))
-    return sweeps
-  })
+  // One code's whole sweeps and auction matches with their pieces, in trade
+  // order, as the JSON list the answer holds: a piece a minute, gunzipped
+  // once it is asked for. The rows are read here, still gzipped, so a
+  // recompute while the list is read changes none of it.
+  // Decision: a sweep brokers answer streams its rows' text, never decoded
+  // (apps/dashboard/docs/adr/0182-a-sweep-brokers-answer-streams-its-rows-text.md)
+  const listOf = (code: StockCode) =>
+    Effect.sync(() => {
+      const rows = sql.exec(
+        "SELECT sweeps FROM sweep_brokers WHERE code = ? ORDER BY minute",
+        code
+      )
+      return function* () {
+        let separator = "["
+        for (const row of rows) {
+          // The row's own list, without its brackets.
+          yield separator + plainText(row.sweeps).slice(1, -1)
+          separator = ","
+        }
+        yield separator === "[" ? "[]" : "]"
+      }
+    })
 
   return {
     recompute,
@@ -562,7 +572,7 @@ export const makeSweepBrokers = Effect.fnUntraced(function* (options: {
     persisting,
     builtFirst,
     storage,
-    brokersOf,
+    listOf,
   }
 })
 
