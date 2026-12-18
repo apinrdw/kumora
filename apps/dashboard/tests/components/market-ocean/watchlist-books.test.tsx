@@ -84,22 +84,25 @@ const render = (
   }
   const host = document.body.appendChild(document.createElement("div"))
   root = createRoot(host)
-  act(() =>
-    root!.render(
-      <WatchlistBooks
-        codes={codes}
-        pinned={pinned}
-        list={list}
-        {...stores}
-        recorded={recorded}
-        onAdd={handlers.onAdd ?? (() => {})}
-        onRemove={handlers.onRemove ?? (() => {})}
-        onTogglePin={handlers.onTogglePin ?? (() => {})}
-        onSelect={handlers.onSelect ?? (() => {})}
-      />
+  const show = (shownCodes: ReadonlyArray<StockCode>) =>
+    act(() =>
+      root!.render(
+        <WatchlistBooks
+          codes={shownCodes}
+          pinned={pinned}
+          list={list}
+          {...stores}
+          recorded={recorded}
+          onAdd={handlers.onAdd ?? (() => {})}
+          onRemove={handlers.onRemove ?? (() => {})}
+          onTogglePin={handlers.onTogglePin ?? (() => {})}
+          onSelect={handlers.onSelect ?? (() => {})}
+        />
+      )
     )
-  )
-  return { host, stores }
+  show(codes)
+  // Renders the same pane again with the watchlist now `codes`.
+  return { host, stores, rerender: show }
 }
 
 const shown = (host: HTMLElement, code: string) =>
@@ -690,7 +693,7 @@ test("Enter in an empty Watchlist filter selects nothing, even when the watchlis
 test("adding a code through the picker clears the Watchlist filter, so the new watched book shows", async () => {
   const added: Array<StockCode> = []
   const agent = createAgent()
-  const { host } = render(
+  const { host, rerender } = render(
     [BBCA, TLKM],
     { onAdd: (code) => added.push(code) },
     [],
@@ -711,7 +714,9 @@ test("adding a code through the picker clears the Watchlist filter, so the new w
   )
   expect(added).toEqual([GOTO])
   expect(field(host)?.value).toBe("")
-  expect(order(host)).toEqual(["BBCA", "TLKM"])
+  // The page adds it to the watchlist.
+  rerender([BBCA, TLKM, GOTO])
+  expect(order(host)).toEqual(["BBCA", "GOTO", "TLKM"])
 })
 
 test("an empty watchlist has no Watchlist filter", () => {
