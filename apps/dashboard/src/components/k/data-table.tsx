@@ -45,6 +45,11 @@ export type KColumn<TRow extends object> = {
   sortable?: boolean
   /** Methodology note, shown as the header tooltip. */
   description?: string
+  /**
+   * A function cell reads only its row, or values captured when a new
+   * `columns` array was built: rows skip re-rendering while their fields and
+   * `columns` hold, so anything else it reads shows stale.
+   */
   cell?: CellKind | ((row: TRow) => ReactNode)
 }
 
@@ -359,9 +364,10 @@ function DataRow<TRow extends object>({
 
 type DataRowProps<TRow extends object> = ComponentProps<typeof DataRow<TRow>>
 
-// A live table renders fresh row objects on each update: a row whose fields
-// all hold the same values renders as it did, so only the changed rows
-// re-render (CODING_STANDARDS.md, "Live tables").
+// A table fed fresh row objects on each update, such as the Breadth lists,
+// which the market strip rebuilds each second from the market flow rather than
+// a keyed store (CODING_STANDARDS.md, "Live tables"): a row whose fields all
+// hold the same values renders as it did, so only the changed rows re-render.
 const sameRow = <TRow extends object>(
   a: DataRowProps<TRow>,
   b: DataRowProps<TRow>

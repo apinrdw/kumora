@@ -19,7 +19,8 @@ import {
 import { makeSchemaStoredValue } from "@/lib/stored-value"
 
 // Each group's order until a sort is picked (spec apinrdw/kumora#1022,
-// "Default sorts"): the strongest movers first, and the busiest flat codes.
+// "Default sorts"): the biggest gains first, the biggest losses first, and the
+// busiest flat codes first.
 const DEFAULT_SORT: Record<BreadthGroup, KSort<BreadthRow>> = {
   up: { key: "changePercent", dir: "desc" },
   down: { key: "changePercent", dir: "asc" },
