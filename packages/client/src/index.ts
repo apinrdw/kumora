@@ -17,6 +17,8 @@ export {
   CODES_RECHECK,
   fetchBubbles,
   fetchDayStrip,
+  fetchOrderQueue,
+  OrderQueueTimedOut,
   fetchRecordedBookChunk,
   fetchRecordedCandles,
   fetchRecordedGaps,

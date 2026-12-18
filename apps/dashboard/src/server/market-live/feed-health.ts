@@ -358,8 +358,35 @@ export const makeFeedHealth = Effect.fnUntraced(function* (options: {
     return downs
   })
 
+  // Since when a feed has been down, from its down stretches, which a
+  // restarted object reads back: none while it is up, or when it was never
+  // seen today (its first stretch, from the record's start, still open).
+  const downSince = (feed: Feed) =>
+    Effect.sync(() => {
+      const { downs } = tracks[feed]
+      const last = downs.at(-1)
+      return last === undefined ||
+        last.to !== undefined ||
+        (downs.length === 1 && DateTime.Equivalence(last.from, options.since))
+        ? undefined
+        : last.from
+    })
+
+  // Whether no lag is still inside its window at `now`: past that, a feed's
+  // lag turns only with a new trade.
+  const lagsSettled = (now: DateTime.Utc) =>
+    Effect.sync(() =>
+      FEEDS.every((feed) =>
+        tracks[feed].lags.every(
+          (timed) => timed.arrived < millis(now) - LAG_WINDOW
+        )
+      )
+    )
+
   return {
     recordLags,
+    lagsSettled,
+    downSince,
     sign,
     closed,
     online,

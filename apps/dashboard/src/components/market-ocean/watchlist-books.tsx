@@ -1,4 +1,4 @@
-import { IconPin, IconPinFilled, IconX } from "@tabler/icons-react"
+import { IconFilter, IconPin, IconPinFilled, IconX } from "@tabler/icons-react"
 import type { BookLevel, StockCode, WatchedBook } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
@@ -8,11 +8,14 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
+  useState,
   useSyncExternalStore,
 } from "react"
 
 import { Delta } from "@/components/k/delta"
 import { KIconButton } from "@/components/k/button"
+import { KEmptyState } from "@/components/k/empty-state"
+import { KInput } from "@/components/k/input"
 import { ImbalanceBar } from "@/components/market-live/book-readout"
 import type { BookReadingsStore } from "@/components/market-live/book-readings-store"
 import type { BookFiguresStore } from "@/components/market-live/book-figures-store"
@@ -26,7 +29,10 @@ import { useAuctionIndicative } from "@/components/market-live/market-conditions
 import { priceTone } from "@/components/market-live/price-tone"
 import type { StockCodeList } from "@/components/market-live/use-stock-code-list"
 import type { WatchedBooksStore } from "@/components/market-live/watched-books-store"
-import { WatchlistFrame } from "@/components/market-live/watchlist"
+import {
+  WATCHLIST_FIELD,
+  WatchlistFrame,
+} from "@/components/market-live/watchlist"
 import {
   CHANGE_TONE,
   NONE,
@@ -338,7 +344,10 @@ function useReorderMotion(order: ReadonlyArray<StockCode>) {
  * adds a code; a watched book's × removes it; a click on a watched book selects it. The
  * watchlist is the browser's own, shared with Live Waves. A watched book's pin
  * keeps its code at the front: pinned codes first, then the rest, each in
- * code order; a book that moves for it slides to its new place.
+ * code order; a book that moves for it slides to its new place. The Watchlist
+ * filter (spec apinrdw/kumora#1019) shows only the codes whose stock code or
+ * company name holds its text, in that order; its text is this pane's own
+ * state, kept across a resize by `components/use-rehomed.tsx`.
  */
 export function WatchlistBooks({
   codes,
@@ -377,17 +386,76 @@ export function WatchlistBooks({
       ...inCodeOrder.filter((code) => !pinned.includes(code)),
     ]
   }, [codes, pinned])
-  const grid = useReorderMotion(sorted)
-  const names =
-    list._tag === "Ready"
-      ? new Map(list.codes.map((listed) => [listed.code, listed.name]))
-      : undefined
+  const names = useMemo(
+    () =>
+      list._tag === "Ready"
+        ? new Map(list.codes.map((listed) => [listed.code, listed.name]))
+        : undefined,
+    [list]
+  )
+  const [text, setText] = useState("")
+  const field = useRef<HTMLInputElement>(null)
+  const query = text.trim().toLowerCase()
+  const shown = useMemo(
+    () =>
+      query === ""
+        ? sorted
+        : sorted.filter(
+            (code) =>
+              code.toLowerCase().includes(query) ||
+              names?.get(code)?.toLowerCase().includes(query) === true
+          ),
+    [sorted, names, query]
+  )
+  const grid = useReorderMotion(shown)
   return (
     <WatchlistFrame
       codes={codes}
       list={list}
       store={dayStates}
-      onAdd={onAdd}
+      onAdd={(code) => {
+        setText("")
+        onAdd(code)
+      }}
+      controls={
+        codes.length > 0 && (
+          <>
+            <span
+              aria-live="polite"
+              className="text-[11px] whitespace-nowrap text-muted-foreground tabular-nums"
+            >
+              {query !== "" && `${shown.length} of ${codes.length}`}
+            </span>
+            <KInput
+              ref={field}
+              type="search"
+              label="Filter watchlist"
+              hideLabel
+              placeholder="Filter watchlist"
+              icon={IconFilter}
+              clearLabel="Clear filter"
+              autoComplete="off"
+              spellCheck={false}
+              value={text}
+              onValueChange={setText}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                  // Clears the field only, never the panel or page around it.
+                  event.preventDefault()
+                  event.stopPropagation()
+                  setText("")
+                } else if (event.key === "Enter") {
+                  event.preventDefault()
+                  const [only, ...rest] = shown
+                  if (query !== "" && only !== undefined && rest.length === 0)
+                    onSelect(only)
+                }
+              }}
+              className={WATCHLIST_FIELD}
+            />
+          </>
+        )
+      }
       className="min-h-0 flex-1"
       headerClassName="flex-wrap gap-x-3 gap-y-2"
     >
@@ -399,7 +467,23 @@ export function WatchlistBooks({
             stale && "opacity-50"
           )}
         >
-          {sorted.map((code) => (
+          {shown.length === 0 && (
+            <KEmptyState
+              kind="no-result"
+              title="No codes match"
+              description="No watched stock code or company name holds that text."
+              action={{
+                label: "Clear",
+                onClick: () => {
+                  setText("")
+                  field.current?.focus()
+                },
+              }}
+              bare
+              className="col-span-full py-4"
+            />
+          )}
+          {shown.map((code) => (
             <WatchedBookView
               key={code}
               code={code}

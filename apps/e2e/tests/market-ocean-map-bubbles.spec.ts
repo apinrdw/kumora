@@ -255,7 +255,11 @@ test("a large bubble draws its logo from the dashboard's own origin, and the map
   await page.goto(pageAt())
   await mapLive(page)
 
-  const code = freshCode("BL")
+  // Four letters, as the market's codes are: a logo shows only when the code,
+  // its metric and its size figure fit beside it, and a fresh code's ten
+  // characters fit only past a radius the map's cap never reaches. No other
+  // test trades it, and a run that finds it traded before only draws it larger.
+  const code = "BLGO"
   const served = page.waitForResponse((response) =>
     response.url().endsWith(`/logos/${code}`)
   )

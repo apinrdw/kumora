@@ -1,6 +1,6 @@
 # Relay
 
-What the relay extension and the dashboard Worker must agree on: the IDX trading schedule, the ingest envelope, and the viewer protocol's version. Words from `apps/dashboard/GLOSSARY.md`: **relay**, **feed**, **market phase**, **trade number**, **stock code**, **recorded day**, **Day state**, **VWAP**, **Net flow**, **Relative volume**, **Volume baseline**.
+What the relay extension and the dashboard Worker must agree on: the IDX trading schedule, the ingest envelope, and the viewer protocol's version. Words from `apps/dashboard/GLOSSARY.md`: **relay**, **feed**, **market phase**, **trade number**, **stock code**, **recorded day**, **Day state**, **VWAP**, **Net flow**, **Relative volume**, **Volume baseline**, **Order queue**, **Queue lot**, **Replay cursor**, **Cold day**, **Move**.
 
 ## Language
 

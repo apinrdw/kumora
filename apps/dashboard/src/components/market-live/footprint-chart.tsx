@@ -23,6 +23,7 @@ import type { RelayGap } from "@workspace/relay"
 import type { BookEventStore } from "./book-event-store"
 import type { CandleStore } from "./candle-store"
 import type { ChartPair } from "./chart-pair"
+import { SUBGRID } from "./chart-stack"
 import { FootprintHeader, makeHeaderStore } from "./footprint-header"
 import { useMergedStale } from "./market-conditions"
 import type { ReplayCursor } from "./replay-cursor"
@@ -32,7 +33,7 @@ import { useChartSettings } from "./use-chart-settings"
 // (apps/dashboard/docs/adr/0025-lightweight-charts-runs-only-in-the-browser.md)
 const FootprintCanvas = lazy(() => import("./footprint-canvas"))
 
-const CHART_HEIGHT = "h-[380px] lg:h-auto lg:min-h-[380px] lg:flex-1"
+const CHART_HEIGHT = "h-[420px] lg:h-auto lg:min-h-[420px] lg:flex-1"
 
 // What the canvas shows, in words: how many footprint minutes there are, and
 // the exact Vol, Δ and CVD of the latest one (at or before the cursor on a
@@ -182,7 +183,7 @@ export function FootprintChart({
     <section
       aria-label="Footprint"
       data-stale={stale || undefined}
-      className="flex min-w-0 flex-col gap-2 lg:flex-[1.25_1_auto]"
+      className={`flex min-w-0 flex-col gap-2 lg:row-span-2 ${SUBGRID}`}
     >
       <header className="flex flex-col gap-1">
         <div className="flex flex-wrap items-center gap-3">

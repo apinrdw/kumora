@@ -337,7 +337,8 @@ describe("bubbles", () => {
         )
         assert.strictEqual(untr?.last, 95)
         assert.closeTo(untr!.dayChange!, -5, 1e-9)
-        expect(yield* marketStrip(page.flow)).toMatchObject({ up: 0, down: 1 })
+        const { breadth } = yield* marketStrip(page.flow)
+        expect([breadth.up.length, breadth.down.length]).toEqual([0, 1])
       })
   )
 

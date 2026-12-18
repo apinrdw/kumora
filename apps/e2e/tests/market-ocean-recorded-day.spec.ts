@@ -256,7 +256,7 @@ test("a recorded day's Order book shows its day figures, VWAP, Net flow and RVOL
   // Five recorded days before today, as the strip lists them: the code
   // traded 5 lots in the first trade's minute on each, so its baseline is 5
   // lots from that minute on. The Test stage keeps no earlier day, so their
-  // candles are answered here.
+  // candles and relay gaps, none, are answered here.
   const earlier = [1, 2, 3, 4, 5].map((back) =>
     WibDate.make(
       new Date(Date.parse(`${day}T00:00:00Z`) - back * 86_400_000)
@@ -307,6 +307,11 @@ test("a recorded day's Order book shows its day figures, VWAP, Net flow and RVOL
       (url) => url.pathname === new URL(path, DASHBOARD).pathname,
       (route) =>
         route.fulfill({ body, headers: { "Content-Type": "application/json" } })
+    )
+    const gapsPath = Effect.runSync(recordedDayPath(each, { _tag: "Gaps" }))
+    await page.route(
+      (url) => url.pathname === new URL(gapsPath, DASHBOARD).pathname,
+      (route) => route.fulfill({ json: { gaps: [] } })
     )
   }
   await page.setViewportSize({ width: 5120, height: 1440 })

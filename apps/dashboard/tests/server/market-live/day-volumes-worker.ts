@@ -70,6 +70,7 @@ const fold = (text: string) =>
           )
         ),
         dayVolumes: () => Effect.sync(() => new Response(text)),
+        dayGaps: () => Effect.sync(() => new Response('{"gaps":[]}')),
       },
     })
     yield* baselines.load

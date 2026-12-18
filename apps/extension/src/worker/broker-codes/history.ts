@@ -25,7 +25,7 @@ const FIRST_HISTORY_DAY = WibDate.make("2025-10-01")
 // Production's History walk position, kept across restarts (settings.ts).
 export const HistoryPosition = Schema.Struct({
   // Every day from this one on is done: the older days' walk and, up to
-  // extension 0.0.72, a History walk that went newest first reached it.
+  // extension 0.0.75, a History walk that went newest first reached it.
   oldest: WibDate,
   // The newest day done of those before `oldest`, walked oldest first; none
   // until the first is.

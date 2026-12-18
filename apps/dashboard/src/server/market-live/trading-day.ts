@@ -111,6 +111,7 @@ import { makeGaps } from "./gaps.ts"
 import { makeMarketConditions } from "./market-conditions.ts"
 import { makeOnDemand } from "./on-demand.ts"
 import { makeOrderBooks } from "./order-books.ts"
+import { makeOrderQueue } from "./order-queue.ts"
 import { makeRecordedBooks } from "./recorded-books.ts"
 import { makeSessionBooks } from "./session-books.ts"
 import { chunkSlices, endBookOf, heldChunkOf } from "./heat-rows.ts"
@@ -127,6 +128,7 @@ import {
   takenUnwritten,
   type ColdDay,
   type DayToMove,
+  type MovedResource,
 } from "./cold-days.ts"
 import { leavingAt, outsideStreaming, pastWindow } from "./cold-window.ts"
 import {
@@ -683,6 +685,20 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
   const onDemand = yield* makeOnDemand({ viewers: options.viewers, ingests })
   const feedLags = yield* makeFeedLagLog
   const market = yield* makeMarketConditions(options.date)
+  // Fetched on the live day only; recorded ones are asked by replay time.
+  const orderQueue = yield* makeOrderQueue({
+    sql: options.sql,
+    ingests,
+    live: Effect.sync(() => today && !sealed),
+    sealed: Effect.sync(() => sealed),
+    stockbit: Effect.gen(function* () {
+      const { feeds } = yield* market.conditions
+      return {
+        connected: feeds.Stockbit !== "unavailable",
+        downSince: yield* market.downSince("Stockbit"),
+      }
+    }),
+  })
   // Each code's newest `liveprice` frame, merged over the ones before it, and
   // the codes' whose changed since the last flush.
   const lastLivePrices = new Map<StockCode, LivePrice>()
@@ -1221,8 +1237,15 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
   // feed or a phase turn reaches viewers without a frame. With no viewer it
   // stops: freshness and gaps come from frame and close instants, not these
   // checks. See apinrdw/kumora#157.
-  const checkConditions: Effect.Effect<void> = Effect.suspend(() => {
-    if (checking) return Effect.void
+  // Decision: the conditions check runs only while time alone can turn the conditions
+  // (apps/dashboard/docs/adr/0179-the-conditions-check-runs-only-while-time-can-turn-the-conditions.md)
+  //
+  // A check that finds them quiet stops too, its conditions wake set for
+  // when they can turn next, so the object can hibernate off-hours.
+  const checkConditions: Effect.Effect<void> = Effect.gen(function* () {
+    // `checking` is read past the viewers, which another start may run beside.
+    const watched = (yield* options.viewers).length > 0
+    if (!watched || checking) return
     checking = true
     const loop: Effect.Effect<void> = Effect.gen(function* () {
       yield* Effect.sleep(CONDITIONS_INTERVAL)
@@ -1231,16 +1254,30 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
         return
       }
       // One failed check is logged; the next still runs.
-      yield* turn
-        .withPermit(scheduleDelta)
+      const quiet = yield* turn
+        .withPermit(
+          Effect.gen(function* () {
+            yield* scheduleDelta
+            const until = yield* market.quietUntil
+            if (until !== undefined && gone === undefined)
+              yield* wakes.set("conditions", until)
+            return until
+          })
+        )
         .pipe(
           Effect.catchCause((cause) =>
-            Effect.logError("Conditions not checked", cause)
+            Effect.logError("Conditions not checked", cause).pipe(
+              Effect.as(undefined)
+            )
           )
         )
+      if (quiet !== undefined) {
+        checking = false
+        return
+      }
       yield* loop
     })
-    return loop.pipe(Effect.forkIn(scope), Effect.asVoid)
+    yield* Effect.forkIn(loop, scope)
   })
 
   // Writes what the day recorded since the last flush in one transaction,
@@ -1656,6 +1693,14 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
       )
       if ((yield* wakes.deadline("build")) === undefined) yield* moveAfter
     }),
+    // The conditions can turn now: the check starts again for the viewers
+    // still connected, and sets the wake again once they are quiet. An
+    // emptied day has no store to write.
+    conditions: Effect.fnUntraced(function* () {
+      if (gone !== undefined) return
+      yield* wakes.set("conditions", undefined)
+      yield* checkConditions
+    }),
     // One step of the move a run, the next due at once; a failed step is
     // run again a minute later. A move not yet started that is no longer
     // due (a batch made its build pending) waits for the build to set it.
@@ -1869,6 +1914,8 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
         return yield* socket.close(IngestCloseCode.RejectedToken, "Bad token")
       }
       const message = yield* decodeIngestUp(text)
+      if (message._tag === "OrderQueuePage")
+        return yield* orderQueue.page(message)
       // Decision: a day's code list is fixed once taken; only a missing one is filled
       // (apps/dashboard/docs/adr/0120-a-day-s-code-list-is-fixed-once-taken.md)
       if (!(yield* takesIngest)) {
@@ -1896,6 +1943,8 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
       if (message._tag === "Frames") yield* framesIn(message)
       yield* scheduleDelta
       yield* armFlush
+      // A trade's lag can turn the conditions for its window, off-hours too.
+      yield* checkConditions
     },
     (effect, socket) =>
       Effect.catchTag(effect, "ProtocolVersionMismatch", (error) =>
@@ -2104,7 +2153,7 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
   // A walk day answers bubbles as a past day does, 404, even on its
   // own date: Market Ocean Bubbles is live only, and a History walk sends no live
   // tape, so its bubble book never fills. See apinrdw/kumora#436.
-  const recorded = (resource: RecordedResource) =>
+  const recorded = (resource: MovedResource) =>
     resource._tag === "Bubbles"
       ? Effect.flatMap(dayEnded, (ended) =>
           bubblesAnswer(
@@ -2194,6 +2243,7 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
       complete: brokerCodes.codesComplete,
     },
     books: { codes: store.bookCodes, chunksOf: store.storedChunksOf },
+    orderQueues: orderQueue,
   } satisfies DayToMove
 
   // Whether the day is due to move: sealed, no build pending, and its walk
@@ -2312,8 +2362,18 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
     viewerClosed: (socket: Peer) => turned(viewerClosed(socket), nothing),
     ingestClosed: (socket: Peer) => turned(ingestClosed(socket), nothing),
     endSessions: (held: HeldSessions) => turned(endSessions(held), nothing),
+    // An Order queue is asked in the turn and waits for its page outside it,
+    // so the page can come up through the turn.
+    // Decision: on-demand fetches ride the ingest socket with a request id
+    // (packages/relay/docs/adr/0035-on-demand-fetches-ride-the-ingest-socket-with-a-request-id.md)
     recorded: (resource: RecordedResource) =>
-      turned(recorded(resource), (emptied) => emptied.recorded(resource)),
+      resource._tag === "OrderQueue"
+        ? Effect.flatten(
+            turned(orderQueue.ask(resource), (emptied) =>
+              Effect.succeed(emptied.recorded(resource))
+            )
+          )
+        : turned(recorded(resource), (emptied) => emptied.recorded(resource)),
     // A newer day's seal, or the reconcile cron, asks the day to move:
     // whether it moves.
     move: turned(startMove, () => Effect.succeed(false)),

@@ -18,6 +18,7 @@ import {
   MERGE_WINDOW,
   marketNow,
   untilMarketTime,
+  untilMinuteHasRoom,
   wibTime,
 } from "../support/clock"
 import {
@@ -32,6 +33,10 @@ import { expect, test } from "../support/test"
 
 const PAGE = "/market-ocean"
 
+// Room for the page to open and take its first snapshot, with spare: the
+// open is waited for up to 10 s on CI.
+const PAGE_OPENS_WITHIN = 15_000
+
 test.use({ storageState: MEMBER.storageState })
 
 test("the selected code's book heatmap shades behind the candle chart's candles, live and on a recorded day", async ({
@@ -43,6 +48,11 @@ test("the selected code's book heatmap shades behind the candle chart's candles,
   // books.
   const code = freshCode("HM")
   const base = freshTradeNumbers()
+  // The page's first snapshot must fall in the trade's minute: the chart
+  // shades only a minute it draws, the trade's candle is the only one, and no
+  // slice of the code is recorded before a page views it (apinrdw/kumora#1011).
+  test.setTimeout(test.info().timeout + PAGE_OPENS_WITHIN)
+  await page.waitForTimeout(untilMinuteHasRoom(PAGE_OPENS_WITHIN))
   const sentAt = marketNow()
   const relay = await openIngest()
   // Ajaib's book, served while Stockbit has none of the code, and one trade

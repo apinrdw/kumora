@@ -25,6 +25,11 @@ const RING = "rgb(1, 2, 3)"
 // What the canvas was last told to stroke, in the ring's colour.
 let rings: Array<{ x: number; y: number; r: number }> = []
 let boxRings = 0
+// The text it was last told to write, and a glyph's width as it measures one.
+let written: Array<string> = []
+let glyph = 6
+// The page's fonts, which happy-dom doesn't have: their loading events.
+let fonts: EventTarget
 
 const surfaceContext = () => {
   let arc = { x: 0, y: 0, r: 0 }
@@ -34,6 +39,7 @@ const surfaceContext = () => {
     clearRect: () => {
       rings = []
       boxRings = 0
+      written = []
     },
     beginPath: () => {
       boxed = false
@@ -49,7 +55,10 @@ const surfaceContext = () => {
       if (boxed) boxRings++
       else rings.push(arc)
     },
-    measureText: (text: string) => ({ width: text.length * 6 }),
+    fillText: (text: string) => {
+      written.push(text)
+    },
+    measureText: (text: string) => ({ width: text.length * glyph }),
     createRadialGradient: () => ({ addColorStop: () => undefined }),
   }
   return new Proxy(held, {
@@ -220,6 +229,9 @@ const focus = (el: HTMLElement) => act(async () => el.focus())
 beforeEach(async () => {
   vi.stubGlobal("open", openTab)
   reduced = false
+  glyph = 6
+  fonts = new EventTarget()
+  Object.defineProperty(document, "fonts", { value: fonts, configurable: true })
   canvasAt = { x: FRAME.left, y: FRAME.top }
   vi.spyOn(window, "matchMedia").mockImplementation(
     (media) =>
@@ -263,6 +275,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await act(async () => root.unmount())
   host.remove()
+  Reflect.deleteProperty(document, "fonts")
   vi.useRealTimers()
   vi.restoreAllMocks()
   vi.clearAllMocks()
@@ -306,6 +319,25 @@ describe("the nodes", () => {
     await draw(MARKET.slice(0, 1))
     expect(host.querySelectorAll("a")).toHaveLength(1)
     expect(label("Financials")).toBeNull()
+  })
+})
+
+describe("the bubbles' lines", () => {
+  test("a font that finishes loading has them measured again", async () => {
+    // Measured in the fallback font, before the page's font arrived.
+    expect(written).toContain("AAAA")
+    // The loaded font's glyphs are far wider: no line fits its bubble now.
+    // It loaded wholly between two frames, as in a background tab.
+    glyph = 60_000
+    fonts.dispatchEvent(new Event("loadingdone"))
+    await frames(2)
+    expect(written).not.toContain("AAAA")
+  })
+
+  test("the canvas stops listening for fonts when it leaves", async () => {
+    const stopped = vi.spyOn(fonts, "removeEventListener")
+    await act(async () => root.render(null))
+    expect(stopped).toHaveBeenCalledWith("loadingdone", expect.any(Function))
   })
 })
 
@@ -828,17 +860,20 @@ describe("under reduced motion", () => {
   })
 
   test("a recompute draws its bubbles at rest and places their links there, with no frame between", async () => {
-    const before = await ringed("AAAA")
-    await draw([figuresOf("AAAA", 400), ...MARKET.slice(1)], { search: "AAAA" })
+    // DDDD, the smallest, grows: AAAA, the largest, is already at the cap.
+    const before = await ringed("DDDD")
+    await draw([...MARKET.slice(0, 3), figuresOf("DDDD", 40)], {
+      search: "DDDD",
+    })
     const drawn = rings[0]!
     expect(drawn.r).toBeGreaterThan(before.r)
-    const at = placeOf(link("AAAA"))
+    const at = placeOf(link("DDDD"))
     expect(Math.hypot(at.x - drawn.x, at.y - drawn.y)).toBeLessThan(1)
     const placed = all()
     const labelled = placeOf(host.querySelector<HTMLElement>("button")!)
     await frames(60)
     expect(rings[0]).toEqual(drawn)
-    await draw([figuresOf("AAAA", 400), ...MARKET.slice(1)])
+    await draw([...MARKET.slice(0, 3), figuresOf("DDDD", 40)])
     expect(all()).toEqual(placed)
     expect(placeOf(host.querySelector<HTMLElement>("button")!)).toEqual(
       labelled
@@ -927,7 +962,8 @@ describe("under reduced motion", () => {
       )
     )
     await draw(MARKET.filter(({ code }) => !gone.has(code)))
-    expect(byNearness(was)[0]).not.toBe(byNearness({ x: 0, y: 0 })[0])
+    // Not merely whichever node is nearest the frame's far corner.
+    expect(byNearness(was)[0]).not.toBe(byNearness({ x: 10_000, y: 10_000 })[0])
     expect(document.activeElement).toBe(byNearness(was)[0])
   })
 })

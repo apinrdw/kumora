@@ -5,7 +5,7 @@
 import type { SectorName, StockCode } from "@workspace/relay"
 import { Effect } from "effect"
 
-import { codeFontSize, LABEL_RADII } from "@/lib/bubbles"
+import { bubbleLabel, LABEL_LINES, type LabelLine } from "@/lib/bubbles"
 
 import {
   LABEL_EDGE,
@@ -48,11 +48,18 @@ const GLOWING = 120
 // What a search leaves of a code that doesn't match it.
 const DIMMED = 0.18
 
-// A logo's width, as a share of its bubble's radius up to a cap, and the
-// gap below it, as a share of its width.
-const LOGO_SHARE = 0.55
-const LOGO_MAX = 64
-const LOGO_GAP = 0.12
+// Each line's weight and colour: the code, its metric %, its size figure.
+const LINE_STYLES = {
+  code: { weight: 800, colour: "label" },
+  metric: { weight: 700, colour: "labelSecondary" },
+  figure: { weight: 600, colour: "labelMuted" },
+} as const satisfies Record<LabelLine, unknown>
+
+// How many measured widths the painter keeps before it starts over: three
+// lines for each of All's 900-odd codes, with room for the figures that
+// change as the day moves.
+const WIDTHS_KEPT = 8192
+const FONT_EVENTS = ["loadingdone", "loadingerror"] as const
 
 export const makeBubblePainter = Effect.fnUntraced(function* (
   surface: HTMLCanvasElement,
@@ -112,50 +119,64 @@ export const makeBubblePainter = Effect.fnUntraced(function* (
       : undefined
   }
 
-  // How wide a bubble draws its logo, or 0 without one.
-  const logoWidth = (body: Body, radius: number) =>
-    radius >= LABEL_RADII.logo && logoOf(body.code) !== undefined
-      ? Math.min(radius * LOGO_SHARE, LOGO_MAX)
-      : 0
+  // Each text's width at a 1 px font, by weight and text, so a steady frame
+  // measures nothing. A font that finishes loading, or fails to, starts it
+  // over: a width measured in the fallback must not outlive it.
+  const widths = new Map<string, number>()
+  const forget = () => widths.clear()
+  for (const type of FONT_EVENTS) document.fonts.addEventListener(type, forget)
 
-  // The code's width at a 1 px font, measured at 100 px for precision.
-  const codeWidth = (code: string) => {
-    context.font = `800 100px ${palette.font}`
-    return context.measureText(code).width / 100
+  // A line's width at a 1 px font in its weight, measured at 100 px for
+  // precision.
+  const widthAt = (weight: number, text: string) => {
+    const key = `${weight} ${text}`
+    const kept = widths.get(key)
+    if (kept !== undefined) return kept
+    context.font = `${weight} 100px ${palette.font}`
+    const width = context.measureText(text).width / 100
+    if (widths.size >= WIDTHS_KEPT) widths.clear()
+    widths.set(key, width)
+    return width
   }
 
+  // The bubble's lines and logo, as bubbleLabel lays them out.
   const label = (body: Body, radius: number) => {
-    const size = Effect.runSync(codeFontSize(radius, codeWidth(body.code)))
-    if (size === undefined) return
-    const lines =
-      radius >= LABEL_RADII.figure ? 3 : radius >= LABEL_RADII.metric ? 2 : 1
-    const lineHeight = size * 0.95
-    // The logo sits above the code, and the whole block stays centred.
-    const across = logoWidth(body, radius)
-    const above = across * (1 + LOGO_GAP)
-    const top = body.y - (lines - 1) * lineHeight * 0.5 + above / 2
-    if (across > 0)
+    const texts: Record<LabelLine, string> = {
+      code: body.code,
+      metric: body.labels.metric,
+      figure: body.labels.size,
+    }
+    const lineWidths = Object.fromEntries(
+      LABEL_LINES.map((line) => [
+        line,
+        widthAt(LINE_STYLES[line].weight, texts[line]),
+      ])
+    ) as Record<LabelLine, number>
+    // A logo is asked for only once its bubble has room for it, so the
+    // small bubbles load none.
+    const withLogo = Effect.runSync(
+      bubbleLabel(radius, lineWidths, { hasLogo: true })
+    )
+    const logo = withLogo.logo === undefined ? undefined : logoOf(body.code)
+    const shown =
+      withLogo.logo === undefined || logo !== undefined
+        ? withLogo
+        : Effect.runSync(bubbleLabel(radius, lineWidths, { hasLogo: false }))
+    if (shown.logo !== undefined && logo !== undefined)
       context.drawImage(
-        logoOf(body.code)!,
-        body.x - across / 2,
-        top - lineHeight * 0.5 - above,
-        across,
-        across
+        logo,
+        body.x - shown.logo.size / 2,
+        body.y + shown.logo.y,
+        shown.logo.size,
+        shown.logo.size
       )
     context.textAlign = "center"
     context.textBaseline = "middle"
-    context.fillStyle = palette.label
-    context.font = `800 ${size}px ${palette.font}`
-    context.fillText(body.code, body.x, top)
-    if (lines >= 2) {
-      context.font = `700 ${size * 0.58}px ${palette.font}`
-      context.fillStyle = palette.labelSecondary
-      context.fillText(body.labels.metric, body.x, top + lineHeight * 0.9)
-    }
-    if (lines >= 3) {
-      context.font = `600 ${size * 0.5}px ${palette.font}`
-      context.fillStyle = palette.labelMuted
-      context.fillText(body.labels.size, body.x, top + lineHeight * 1.65)
+    for (const { line, size, y } of shown.lines) {
+      const { weight, colour } = LINE_STYLES[line]
+      context.font = `${weight} ${size}px ${palette.font}`
+      context.fillStyle = palette[colour]
+      context.fillText(texts[line], body.x, body.y + y)
     }
   }
 
@@ -322,6 +343,11 @@ export const makeBubblePainter = Effect.fnUntraced(function* (
   }
 
   return {
+    // Stops listening for the page's fonts.
+    dispose: Effect.sync(() => {
+      for (const type of FONT_EVENTS)
+        document.fonts.removeEventListener(type, forget)
+    }),
     // The canvas's pixels, for its size and the display's.
     resize: (size: Room) =>
       Effect.sync(() => {

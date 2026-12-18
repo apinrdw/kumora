@@ -54,3 +54,14 @@ export const MERGE_WINDOW = 5_000
 /** Milliseconds until `at` on the market clock has passed, 500 ms to spare. */
 export const untilMarketTime = (at: number) =>
   Math.max(0, at + 500 - marketNow())
+
+const MINUTE = 60_000
+
+/**
+ * Milliseconds until the market clock's current minute has `room` left: 0
+ * when it has, else until the next minute starts.
+ */
+export const untilMinuteHasRoom = (room: number) => {
+  const left = MINUTE - (marketNow() % MINUTE)
+  return left >= room ? 0 : left
+}

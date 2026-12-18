@@ -9,7 +9,7 @@ import {
 } from "@workspace/ui/components/table"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect, Schema } from "effect"
-import { useState } from "react"
+import { memo, useCallback, useLayoutEffect, useRef, useState } from "react"
 import type { ComponentProps, ReactNode } from "react"
 
 import { asOf, compactIdr, idr, shares } from "@/lib/format"
@@ -45,6 +45,11 @@ export type KColumn<TRow extends object> = {
   sortable?: boolean
   /** Methodology note, shown as the header tooltip. */
   description?: string
+  /**
+   * A function cell reads only its row, or values captured when a new
+   * `columns` array was built: rows skip re-rendering while their fields and
+   * `columns` hold, so anything else it reads shows stale.
+   */
   cell?: CellKind | ((row: TRow) => ReactNode)
 }
 
@@ -357,6 +362,34 @@ function DataRow<TRow extends object>({
   )
 }
 
+type DataRowProps<TRow extends object> = ComponentProps<typeof DataRow<TRow>>
+
+// A table fed fresh row objects on each update, such as the Breadth lists,
+// which the market strip rebuilds each second from the market flow rather than
+// a keyed store (CODING_STANDARDS.md, "Live tables"): a row whose fields all
+// hold the same values renders as it did, so only the changed rows re-render.
+const sameRow = <TRow extends object>(
+  a: DataRowProps<TRow>,
+  b: DataRowProps<TRow>
+) => {
+  if (
+    a.selected !== b.selected ||
+    a.rowHeight !== b.rowHeight ||
+    a.stickyFirst !== b.stickyFirst ||
+    a.columns !== b.columns ||
+    a.onRowClick !== b.onRowClick
+  )
+    return false
+  if (a.row === b.row) return true
+  const keys = Object.keys(a.row) as Array<keyof TRow>
+  return (
+    keys.length === Object.keys(b.row).length &&
+    keys.every((key) => Object.is(a.row[key], b.row[key]))
+  )
+}
+
+const LiveRow = memo(DataRow, sameRow) as typeof DataRow
+
 type TableRowsProps<TRow extends object> = Pick<
   KDataTableProps<TRow>,
   "columns" | "getRowId" | "density" | "selectedId" | "onRowClick"
@@ -376,6 +409,13 @@ function TableRows<TRow extends object>({
   state,
   stickyFirst,
 }: TableRowsProps<TRow>) {
+  // The rows keep one click handler that calls the newest `onRowClick`, so a
+  // page's fresh handler on each render doesn't re-render every row.
+  const latestClick = useRef(onRowClick)
+  useLayoutEffect(() => {
+    latestClick.current = onRowClick
+  })
+  const click = useCallback((row: TRow) => latestClick.current?.(row), [])
   const body = Effect.runSync(bodyState(state, rows.length))
   if (body) {
     return (
@@ -398,14 +438,14 @@ function TableRows<TRow extends object>({
       {(row) => {
         const id = getRowId(row)
         return (
-          <DataRow
+          <LiveRow
             key={id}
             row={row}
             columns={columns}
             selected={selectedId === id}
             rowHeight={rowHeight}
             stickyFirst={stickyFirst}
-            onRowClick={onRowClick}
+            onRowClick={onRowClick && click}
           />
         )
       }}
