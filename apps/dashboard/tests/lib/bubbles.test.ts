@@ -920,6 +920,15 @@ describe("radii and labels", () => {
       })
   )
 
+  it.effect("never caps below 60 px, room for a logo and all three lines", () =>
+    Effect.gen(function* () {
+      // A 2560 px desktop's map pane: a fifteenth of it is about 30 px.
+      const scale = yield* bubbleScale([400, 100, 50], 542, 369)
+      expect(radiusOf(scale, 400)).toBeCloseTo(60)
+      expect(radiusOf(scale, 400) / radiusOf(scale, 100)).toBeCloseTo(2)
+    })
+  )
+
   it.effect("scales every bubble to nothing on a canvas with no room", () =>
     Effect.gen(function* () {
       // A hidden tab's canvas, under the label band.
