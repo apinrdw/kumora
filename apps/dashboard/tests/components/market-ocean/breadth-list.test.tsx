@@ -319,6 +319,8 @@ test("its code search narrows the rows by code, and clearing it shows every row"
   expect(codesShown(container)).toEqual(["BBRI", "BBCA"])
   search(container, " tlk ")
   expect(codesShown(container)).toEqual(["TLKM"])
+  search(container, "dr")
+  expect(codesShown(container)).toEqual(["ADRO"])
   search(container, "")
   expect(codesShown(container)).toEqual(["ADRO", "TLKM", "BBRI", "BBCA"])
 })
