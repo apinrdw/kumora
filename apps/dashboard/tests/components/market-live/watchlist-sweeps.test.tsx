@@ -64,26 +64,38 @@ const delta = (sweeps: ReadonlyArray<Sweep>): ViewerDown => ({
   ],
 })
 
-// The live Watchlist sweeps tab over UNTR, as a page load mounts it.
+// The live Watchlist sweeps tab over UNTR, as a page load mounts it; `show`
+// renders it again for a recorded `day` or other watched `codes`.
 const mount = () => {
   const host = document.createElement("div")
   document.body.append(host)
   const root = createRoot(host)
   let store: WatchlistSweepsStore | undefined
   const standouts = Effect.runSync(makeStandoutStore)
-  function Page() {
+  function Page({
+    day,
+    codes,
+  }: {
+    day: WibDate | undefined
+    codes: ReadonlyArray<StockCode>
+  }) {
     const watchlist = useWatchlistSweeps({
-      day: undefined,
+      day,
       cursor: undefined,
       today: WibDate.make("2026-11-09"),
-      codes: CODES,
+      codes,
       standouts,
       onSelect: () => {},
     })
     store = watchlist.store
     return watchlist.tab(true)
   }
-  act(() => root.render(<Page />))
+  const show = ({
+    day,
+    codes = CODES,
+  }: { day?: WibDate; codes?: ReadonlyArray<StockCode> } = {}) =>
+    act(() => root.render(<Page day={day} codes={codes} />))
+  show()
   const bigOnly = () =>
     host.querySelector<HTMLButtonElement>('[role="switch"]')!
   const radios = () => [
@@ -92,17 +104,26 @@ const mount = () => {
     ),
   ]
   return {
+    show,
+    store: () => store!,
     apply: (message: ViewerDown) => act(() => store!.apply(message)),
     // The page's standout store hears `sweep` as a standout at `level`.
-    standout: (level: StandoutLevel, standing: Sweep) =>
+    standout: (level: StandoutLevel, standing: Sweep, code = UNTR) =>
       act(() =>
         standouts.apply({
           ...delta([]),
           standoutSweeps: [
-            { code: UNTR, level, sweep: { ...standing, side: "buy" } },
+            { code, level, sweep: { ...standing, side: "buy" } },
           ],
         })
       ),
+    // Each row's sweep alert side: none when it set off none.
+    marks: () =>
+      [...host.querySelectorAll("ol li button")].map((row) =>
+        row.getAttribute("data-sweep-alert")
+      ),
+    // Whether the picker shows.
+    picker: () => radios().length > 0,
     // The picker's levels, and the one checked.
     levels: () => radios().map((radio) => radio.textContent),
     level: () =>
@@ -400,5 +421,122 @@ test("each level lists only the standouts at or under it, and the header counts 
   expect(page.shown()).toBe("showing 3")
   page.pick("All")
   expect(page.rowLevels()).toStrictEqual(["1", null, "10", "5"])
+  page.unmount()
+})
+
+test("a level and Big only stack, and an empty list says no sweep reached the level", () => {
+  const page = mount()
+  rank(page)
+  page.pick("10%")
+  page.toggle()
+  expect(page.rowLevels()).toStrictEqual(["1", "5"])
+  expect(page.shown()).toBe("showing 2")
+  expect(page.bigShown()).toBe("Big 2")
+  page.toggle()
+  page.unmount()
+
+  const quiet = mount()
+  quiet.apply(delta(ranked))
+  quiet.standout(10, ranked[2]!)
+  quiet.pick("5%")
+  expect(quiet.listed()).toBe(0)
+  expect(quiet.empty()).toBe(
+    "No sweep of the watchlist's codes reached their top 5% yet today."
+  )
+  quiet.pick("10%")
+  quiet.toggle()
+  expect(quiet.listed()).toBe(0)
+  expect(quiet.empty()).toBe(
+    "No Big trade of the watchlist's codes reached their top 10% yet today."
+  )
+  quiet.unmount()
+})
+
+test("the picked level survives a reload, apart from All codes' level", () => {
+  const first = mount()
+  first.pick("5%")
+  first.unmount()
+  expect(window.localStorage.getItem("kumora:market-live:standout-level")).toBe(
+    null
+  )
+  window.localStorage.setItem("kumora:market-live:standout-level", "10")
+  const reloaded = mount()
+  rank(reloaded)
+  expect(reloaded.level()).toBe("5%")
+  expect(reloaded.rowLevels()).toStrictEqual(["1", "5"])
+  reloaded.pick("All")
+  reloaded.unmount()
+  expect(window.localStorage.getItem("kumora:market-live:standout-level")).toBe(
+    "10"
+  )
+  const again = mount()
+  expect(again.level()).toBe("All")
+  again.unmount()
+})
+
+test("a recorded day hides the picker and lists every sweep, and live applies the stored level again", () => {
+  const page = mount()
+  page.pick("1%")
+  page.show({ day: WibDate.make("2026-11-06") })
+  expect(page.picker()).toBe(false)
+  const recorded = page.store()
+  act(() => {
+    for (const load of recorded.awaiting())
+      recorded.answer(load, { code: load.code, sweeps: ranked })
+  })
+  expect(page.listed()).toBe(4)
+  page.show()
+  rank(page)
+  expect(page.level()).toBe("1%")
+  expect(page.rowLevels()).toStrictEqual(["1"])
+  page.unmount()
+})
+
+test("a standout arriving live, or a code just added, joins the picked level", () => {
+  const page = mount()
+  page.pick("5%")
+  page.apply(delta(ranked))
+  expect(page.listed()).toBe(0)
+  page.standout(5, ranked[1]!)
+  expect(page.rowLevels()).toStrictEqual(["5"])
+
+  // BBCA joins the watchlist with a 1% standout of its day so far.
+  const BBCA = StockCode.make("BBCA")
+  const early = sweep(9, 5, 10)
+  page.standout(1, early, BBCA)
+  page.show({ codes: [UNTR, BBCA] })
+  const store = page.store()
+  act(() => {
+    for (const load of store.awaiting())
+      if (load.code === BBCA)
+        store.answer(load, { code: BBCA, sweeps: [early] })
+  })
+  expect(page.rowLevels()).toStrictEqual(["5", "1"])
+  // And leaves it.
+  page.show()
+  expect(page.rowLevels()).toStrictEqual(["5"])
+  page.unmount()
+})
+
+test("an alerted row keeps its mark at a wider level", () => {
+  const page = mount()
+  rank(page)
+  // UNTR's trade 4 set off a buy alert.
+  page.apply({
+    _tag: "Delta",
+    at: DateTime.makeUnsafe(0),
+    tape: [],
+    candles: [],
+    sweepAlerts: [
+      {
+        code: UNTR,
+        side: "buy",
+        lots: 20_000,
+        tradeNumbers: [TradeNumber.make("4")],
+      },
+    ],
+  })
+  page.pick("10%")
+  expect(page.marks()).toStrictEqual(["buy", null, null])
   page.unmount()
 })
