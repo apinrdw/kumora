@@ -20,12 +20,12 @@ const moves = (page: Page) => table(page).locator("tbody tr[data-move]")
 const stock = (page: Page, code: string) =>
   table(page).locator(`tbody[data-stock="${code}"]`)
 
-const stripDay = (page: Page, day: RegExp) =>
+const tapePeriod = (page: Page, day: RegExp) =>
   page.getByRole("button", { name: day })
 
-const tile = (page: Page, code: string) =>
+const rankedTide = (page: Page, code: string) =>
   page
-    .getByRole("group", { name: "Tide map" })
+    .getByRole("region", { name: "Ranked tides list" })
     .getByRole("button", { name: new RegExp(`^${code} tide `) })
 
 const searchBox = (page: Page) =>
@@ -76,7 +76,7 @@ test.describe("Investor Tides", () => {
     await page.getByRole("link", { name: "Investor Tides" }).first().click()
     await expect(page).toHaveURL(INVESTOR_TIDES)
     await expect(page).toHaveTitle("Investor Tides · KUMORA Terminal")
-    // It opens on the newest parsed day: the strip's last, pressed.
+    // It opens on the newest parsed day: the tape's last, pressed.
     await expect(
       page.getByRole("button", { name: /^\d+ \w{3} 2026: / }).last()
     ).toHaveAttribute("aria-pressed", "true")
@@ -86,7 +86,7 @@ test.describe("Investor Tides", () => {
     // The newest day when no other spec seeded a later one.
     await page.goto(`${INVESTOR_TIDES}?day=2026-11-20`)
     await expect(headline(page)).toContainText(
-      "4 holders above 5% moved across 3 stocks on 20 Nov 2026, against 19 Nov 2026."
+      "4 holder moves in 3 stocks, 20 Nov 2026 vs 19 Nov"
     )
     await expect(moves(page)).toHaveCount(4)
     await expect(
@@ -97,13 +97,13 @@ test.describe("Investor Tides", () => {
     await expect(stock(page, "ASRI")).toHaveCount(0)
 
     // 19 Nov, against 25 Jun.
-    await clickUntil(stripDay(page, /^19 Nov 2026: in /), () =>
+    await clickUntil(tapePeriod(page, /^19 Nov 2026: in /), () =>
       expect(page).toHaveURL(/\/investor-tides\?day=2026-11-19$/, {
         timeout: 1000,
       })
     )
     await expect(headline(page)).toContainText(
-      "13 holders above 5% moved across 5 stocks on 19 Nov 2026, against 25 Jun 2026. The tide ran "
+      /^13 holder moves in 5 stocks, 19 Nov 2026 vs 25 Jun\s*Biggest (in|out) /
     )
     await expect(
       table(page)
@@ -112,8 +112,8 @@ test.describe("Investor Tides", () => {
         .first()
     ).toBeVisible()
 
-    // A tile picks its stock, which the URL keeps.
-    await clickUntil(tile(page, "ENRG"), () =>
+    // A ranked tide picks its stock, which the URL keeps.
+    await clickUntil(rankedTide(page, "ENRG"), () =>
       expect(page).toHaveURL(/[?&]stock=ENRG/, { timeout: 1000 })
     )
     await expect(stock(page, "ENRG")).toHaveAttribute("data-picked", "true")
@@ -169,7 +169,7 @@ test.describe("Investor Tides", () => {
     )
     // The newest parsed month, against the one before.
     await expect(headline(page)).toContainText(
-      "15 holders above 1% moved across 5 stocks in Oct 2026, against Sep 2026."
+      "15 holder moves in 5 stocks, Oct 2026 vs Sep"
     )
     await expect(table(page).locator("thead th")).toHaveText(
       ["Holder", "Move", "Value", "Lots", "Stake", "Trend"],
@@ -183,17 +183,17 @@ test.describe("Investor Tides", () => {
         .filter({ hasText: /^DANANTARA ASSET MANAGEMENTNew/ })
     ).toContainText("under 1% → 52.16%")
 
-    await stripDay(page, /^Sep 2026: /).click()
+    await tapePeriod(page, /^Sep 2026: /).click()
     await expect(page).toHaveURL(/[?&]month=2026-09/)
     await expect(headline(page)).toContainText(
-      "8 holders above 1% moved across 5 stocks in Sep 2026, against Aug 2026."
+      "8 holder moves in 5 stocks, Sep 2026 vs Aug"
     )
 
     // Each kind comes back on the period picked in it.
     await kindToggle(page, "Daily").click()
-    await expect(headline(page)).toContainText("on 19 Nov 2026")
+    await expect(headline(page)).toContainText("19 Nov 2026 vs")
     await kindToggle(page, "Monthly").click()
-    await expect(headline(page)).toContainText("in Sep 2026")
+    await expect(headline(page)).toContainText("Sep 2026 vs")
 
     // The stock opens TLKM's Major holders in that month.
     await stock(page, "TLKM")

@@ -270,3 +270,94 @@ export const visibleStocks = Effect.fnUntraced(function* (
   }
   return shown
 })
+
+/**
+ * The value a strip's bars reach full length at: two and a half times the
+ * 80th percentile of `values` (made positive), at most their largest. A
+ * block-deal period's bar runs past it, clipped, instead of flattening the
+ * rest.
+ */
+export const stripScale = (values: ReadonlyArray<number>) =>
+  Effect.sync(() => {
+    const sorted = values
+      .map(Math.abs)
+      .filter((value) => value > 0)
+      .sort((a, b) => a - b)
+    const largest = sorted.at(-1)
+    if (largest === undefined) return 1
+    const typical = sorted[Math.floor(sorted.length * 0.8)] ?? largest
+    return Math.min(largest, typical * 2.5)
+  })
+
+const linesOf = (stocks: ReadonlyArray<StockTide>) =>
+  stocks.flatMap(({ lines }) => lines)
+
+const bySize =
+  <A>(size: (item: A) => number | undefined) =>
+  (a: A, b: A) =>
+    Math.abs(size(b) ?? 0) - Math.abs(size(a) ?? 0)
+
+// The `limit` lines of `stocks` with a value, the largest either way first.
+export const largestMoves = (stocks: ReadonlyArray<StockTide>, limit: number) =>
+  Effect.sync(() =>
+    linesOf(stocks)
+      .filter(({ value }) => value !== undefined)
+      .sort(bySize(({ value }) => value))
+      .slice(0, limit)
+  )
+
+// A broker's share of the shown tides: the values of the moves it led, and
+// how many.
+interface BrokerTide {
+  readonly broker: BrokerCode | "custodian"
+  readonly value: number
+  readonly moves: number
+}
+
+// The `limit` brokers of `stocks`' valued moves, the largest net value
+// either way first. A move's whole value counts toward its first broker,
+// the account of its largest change: the view keeps no split of a value
+// across a holder's accounts, so one through several brokers isn't divided.
+export const brokerTides = (stocks: ReadonlyArray<StockTide>, limit: number) =>
+  Effect.sync(() => {
+    const brokers = new Map<BrokerCode | "custodian", BrokerTide>()
+    for (const { through, value } of linesOf(stocks)) {
+      const broker = through[0]
+      if (broker === undefined || value === undefined) continue
+      const was = brokers.get(broker)
+      brokers.set(broker, {
+        broker,
+        value: (was?.value ?? 0) + value,
+        moves: (was?.moves ?? 0) + 1,
+      })
+    }
+    return [...brokers.values()]
+      .sort(bySize(({ value }) => value))
+      .slice(0, limit)
+  })
+
+// The `limit` lines of `stocks` whose stake changed, the largest change in
+// percent either way first.
+export const stakeChanges = (stocks: ReadonlyArray<StockTide>, limit: number) =>
+  Effect.sync(() =>
+    linesOf(stocks)
+      .filter(
+        ({ percentageChange }) =>
+          percentageChange !== undefined && percentageChange !== 0
+      )
+      .sort(bySize(({ percentageChange }) => percentageChange))
+      .slice(0, limit)
+  )
+
+// The `limit` lines of `stocks` that crossed the threshold, New or Off list,
+// the largest value first and those without one last.
+export const crossingLines = (
+  stocks: ReadonlyArray<StockTide>,
+  limit: number
+) =>
+  Effect.sync(() =>
+    linesOf(stocks)
+      .filter(({ move }) => move === "new" || move === "off list")
+      .sort(bySize(({ value }) => value))
+      .slice(0, limit)
+  )

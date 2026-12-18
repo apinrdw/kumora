@@ -711,7 +711,7 @@ The stock page's panel that lists a stock's above-5% holders for one trading day
 _Avoid_: Block holders, ≥5% holders (Holder size's band), Major holders
 
 **Investor Tides**:
-The page that shows, across every stock, the holders that moved in one period: above-5% holders against the trading day before (Daily), or ≥1% holders against the month before (Monthly). It leads with each stock's tide, as a map and a strip of the last periods' tides, then lists the stocks by stock code with their holders' moves. Each daily holder move names the brokers it went through.
+The page that shows, across every stock, the holders that moved in one period: above-5% holders against the trading day before (Daily), or ≥1% holders against the month before (Monthly). It leads with a tape of the last periods' tides, then lists the stocks by stock code with their holders' moves, beside the shown stocks' tides ranked and their largest holder moves, brokers, stake changes and crossings. A broker there counts the whole value of each move whose largest account change went through it. Each daily holder move names the brokers it went through.
 _Avoid_: Holder moves (the page's former name; holder moves are its rows' changes), 5% holders page, block-holder feed
 
 **Holder move**:
