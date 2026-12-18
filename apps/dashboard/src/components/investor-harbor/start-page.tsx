@@ -26,6 +26,7 @@ import { dayDateLabel, monthLabel } from "@/lib/stock-page-display"
 import { ValueChange } from "./holder-moves"
 import { KIND_SHAPE, ORIGIN_COLOR } from "./map-scene"
 import { RefocusLink } from "./refocus-link"
+import { StartLayoutPrototype } from "./start-page.prototype"
 import { Swatch } from "./swatch"
 import type { FocusListState } from "./use-focus-list"
 
@@ -88,14 +89,21 @@ export function StartPage({
         )}
       </header>
       <search className="w-full max-w-[40rem]">{children}</search>
-      {/* The table's columns need about 62rem: the stocks most held go
-          under it until there is room beside it, and on a wide screen (the
-          150rem and 225rem steps of wide.ts) the table stops growing and the
-          ranking takes columns instead. */}
-      <div className="mt-2 grid grid-cols-1 items-start gap-4 min-[120rem]:grid-cols-[minmax(0,1fr)_20rem] min-[150rem]:grid-cols-[minmax(0,90rem)_minmax(0,1fr)]">
-        <DayHolderMoves map={map} onRefocus={onRefocus} />
-        <MostHeld map={map} />
-      </div>
+      {/* PROTOTYPE: ?variant= swaps the layout below (start-page.prototype.tsx). */}
+      <StartLayoutPrototype
+        map={map}
+        columns={COLUMNS}
+        moves={(props) => (
+          <DayHolderMoves map={map} onRefocus={onRefocus} {...props} />
+        )}
+        mostHeld={(props) => <MostHeld map={map} {...props} />}
+        current={
+          <div className="mt-2 grid grid-cols-1 items-start gap-4 min-[120rem]:grid-cols-[minmax(0,1fr)_20rem] min-[150rem]:grid-cols-[minmax(0,90rem)_minmax(0,1fr)]">
+            <DayHolderMoves map={map} onRefocus={onRefocus} />
+            <MostHeld map={map} />
+          </div>
+        }
+      />
     </div>
   )
 }
@@ -192,15 +200,19 @@ const COLUMNS: ReadonlyArray<KColumn<MoveRow>> = [
 function DayHolderMoves({
   map,
   onRefocus,
+  columns = COLUMNS,
+  className,
 }: {
   map: InvestorHarborView
   onRefocus: (refocus: Refocus) => void
+  columns?: ReadonlyArray<KColumn<MoveRow>>
+  className?: string
 }) {
   const { day, dayHolderMoves } = map
   return (
     <section
       aria-labelledby="day-holder-moves"
-      className={cn(kCard, "flex min-w-0 flex-col gap-3")}
+      className={cn(kCard, "flex min-w-0 flex-col gap-3", className)}
     >
       <div className="flex flex-wrap items-baseline justify-between gap-x-3">
         <h2 id="day-holder-moves" className="text-[15px] font-semibold">
@@ -223,7 +235,7 @@ function DayHolderMoves({
         // Scrolls sideways on its own where it is wider than the card.
         <KDataTable
           label="Day's holder moves"
-          columns={COLUMNS}
+          columns={columns}
           rows={dayHolderMoves.map((move) => ({
             ...move,
             id: `${move.code} ${move.holder}`,
@@ -240,13 +252,21 @@ function DayHolderMoves({
 
 // The stocks with the most ≥1% holders in the month, ranked, each with a
 // bar of its count against the first's.
-function MostHeld({ map }: { map: InvestorHarborView }) {
+function MostHeld({
+  map,
+  listClassName = "gap-x-8 sm:columns-2 min-[64rem]:columns-3 min-[120rem]:columns-1 min-[150rem]:columns-2 min-[225rem]:columns-4",
+  className,
+}: {
+  map: InvestorHarborView
+  listClassName?: string
+  className?: string
+}) {
   const { month, mostHeld } = map
   const most = mostHeld[0]?.holders ?? 1
   return (
     <section
       aria-labelledby="most-held"
-      className={cn(kCard, "flex min-w-0 flex-col gap-3")}
+      className={cn(kCard, "flex min-w-0 flex-col gap-3", className)}
     >
       <div className="flex flex-wrap items-baseline justify-between gap-x-3">
         <h2 id="most-held" className="text-[15px] font-semibold">
@@ -266,10 +286,7 @@ function MostHeld({ map }: { map: InvestorHarborView }) {
           Search a stock to start.
         </p>
       ) : (
-        <ol
-          aria-label="Most held stocks"
-          className="gap-x-8 sm:columns-2 min-[64rem]:columns-3 min-[120rem]:columns-1 min-[150rem]:columns-2 min-[225rem]:columns-4"
-        >
+        <ol aria-label="Most held stocks" className={listClassName}>
           {mostHeld.map(({ code, issuerName, holders }) => (
             <li
               key={code}
