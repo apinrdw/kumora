@@ -571,7 +571,10 @@ const previousSide = Effect.fnUntraced(function* (
   return yield* resolveSide(block, PREVIOUS, combined, percentage, listedShares)
 })
 
-// One account's row, its Perubahan checked against its resolved shares.
+// One account's row, its Perubahan checked against its resolved shares, or,
+// with its investor unlisted the previous day, against its own count then.
+// Decision: an account listed the day before its unlisted investor is kept
+// (apps/dashboard/docs/adr/0179-an-account-listed-the-day-before-its-unlisted-investor-is-kept.md)
 const accountRecord = Effect.fnUntraced(function* (
   block: Block,
   index: number,
@@ -581,14 +584,12 @@ const accountRecord = Effect.fnUntraced(function* (
   const account = block.accounts[index]
   if (account === undefined)
     return yield* unreadable(`${block.name} has no account ${index + 1}`)
-  if (previous === undefined && account.previous !== undefined)
-    return yield* failAt(
-      account.at,
-      PREVIOUS.shares,
-      "is listed while its investor isn't on the previous day"
-    )
   const now = current.shares[index] ?? 0
-  const change = now - (previous?.shares[index] ?? 0)
+  const changes = (
+    previous === undefined
+      ? (account.previous ?? [])
+      : [previous.shares[index] ?? 0]
+  ).map((before) => now - before)
   const unlisted =
     account.previous === undefined || account.current === undefined
   if (unlisted && account.change !== undefined)
@@ -597,11 +598,14 @@ const accountRecord = Effect.fnUntraced(function* (
       CHANGE,
       "isn't `-` beside a `-` share count"
     )
-  if (!unlisted && !(account.change ?? []).includes(change))
+  if (
+    !unlisted &&
+    !changes.some((change) => (account.change ?? []).includes(change))
+  )
     return yield* failAt(
       account.at,
       CHANGE,
-      `isn't ${change.toLocaleString("en-US")}, the report date's shares minus the previous day's`
+      `isn't ${changes.map((change) => change.toLocaleString("en-US")).join(" or ")}, the report date's shares minus the previous day's`
     )
   return {
     stock_code: block.stock,
