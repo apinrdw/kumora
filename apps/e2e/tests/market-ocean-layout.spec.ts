@@ -274,7 +274,7 @@ test("from 2560 px, the Market group fills the right column and the readout and 
   const { market, code, column } = bars(page)
   // Hydrated: the map's feed is live.
   await expect(all.Map).toHaveAttribute("data-flow", "live")
-  await expect(market.getByRole("tab")).toHaveText(["Map", "Sonar"])
+  await expect(market.getByRole("tab")).toHaveText(["Map", "Sonar", "Breadth"])
   await expect(code.getByRole("tab")).toHaveText([
     "Sweeps",
     "All codes",
@@ -352,7 +352,7 @@ test("from 2560 px, the Market group fills the right column and the readout and 
   expect(await isMarked(all.Map)).toBe(true)
 
   // The arrow keys, Home and End move along each bar.
-  await keysMove(page, market, ["Map", "Sonar"])
+  await keysMove(page, market, ["Map", "Sonar", "Breadth"])
   await keysMove(page, code, ["Sweeps", "All codes", "Watchlist sweeps"])
 
   // A reload opens the tabs the URL names.
@@ -417,7 +417,12 @@ test("from 1280 px, the Market group fills the right column with an Events tab, 
   await expect(all.Book).toBeVisible()
   // Hydrated: the map's feed is live.
   await expect(all.Map).toHaveAttribute("data-flow", "live")
-  await expect(market.getByRole("tab")).toHaveText(["Map", "Sonar", "Events"])
+  await expect(market.getByRole("tab")).toHaveText([
+    "Map",
+    "Sonar",
+    "Events",
+    "Breadth",
+  ])
   await expect(code.getByRole("tab")).toHaveText([
     "Sweeps",
     "All codes",
@@ -480,7 +485,7 @@ test("from 1280 px, the Market group fills the right column with an Events tab, 
   for (const always of ["Watchlist", "Book", "Readout"] as const)
     await expect(all[always]).toBeVisible()
 
-  await keysMove(page, market, ["Map", "Sonar", "Events"])
+  await keysMove(page, market, ["Map", "Sonar", "Events", "Breadth"])
   await keysMove(page, code, ["Sweeps", "All codes", "Watchlist sweeps"])
 
   // A reload opens the tabs the URL names. Hydrated first: before, the
@@ -724,7 +729,12 @@ test.describe("on a phone", () => {
     // Hydrated: the map's feed is live.
     await expect(all.Map).toHaveAttribute("data-flow", "live")
     await expect(column.getByRole("tab")).toHaveText(["Watchlist", "Book"])
-    await expect(market.getByRole("tab")).toHaveText(["Map", "Sonar", "Events"])
+    await expect(market.getByRole("tab")).toHaveText([
+      "Map",
+      "Sonar",
+      "Events",
+      "Breadth",
+    ])
     await expect(code.getByRole("tab")).toHaveText([
       "Sweeps",
       "All codes",
@@ -786,7 +796,7 @@ test.describe("on a phone", () => {
       expect((await boxOf(shown)).width).toBeLessThanOrEqual(391)
 
     await keysMove(page, column, ["Watchlist", "Book"])
-    await keysMove(page, market, ["Map", "Sonar", "Events"])
+    await keysMove(page, market, ["Map", "Sonar", "Events", "Breadth"])
     await keysMove(page, code, ["Sweeps", "All codes", "Watchlist sweeps"])
   })
 })
