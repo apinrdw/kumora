@@ -7,7 +7,7 @@
 // front. The watchlist goes down the relay's ingest socket as the Ajaib
 // on-demand set, whose PRICE frames stand in while Stockbit is lost, as on
 // Market Live Waves (seam (b) of spec apinrdw/kumora#138).
-import type { Page } from "@playwright/test"
+import type { Locator, Page } from "@playwright/test"
 
 import { DASHBOARD, MEMBER } from "../support/accounts"
 import { marketNow } from "../support/clock"
@@ -320,6 +320,58 @@ test("the Watchlist filter narrows the watched books by company name, counts the
   await field.press("Escape")
   await expect(field).toHaveValue("")
   await expect.poll(order).toEqual(["AMAG", "BBCA", "BBRI", "BREN", "GOTO"])
+})
+
+// What surrounds a KInput's field: ui-sdk's default input-group look (its own
+// height, padding, border, background and focus outline) would draw a second
+// box around the field's own (apinrdw/kumora#1024).
+const fieldFrame = (field: Locator) =>
+  field.evaluate((input) => {
+    const frame = input.parentElement!
+    const style = getComputedStyle(frame)
+    return {
+      height: frame.getBoundingClientRect().height,
+      fieldHeight: input.getBoundingClientRect().height,
+      border: style.borderTopWidth,
+      padding: `${style.paddingLeft} ${style.paddingRight}`,
+      background: style.backgroundColor,
+      outline: style.outlineStyle,
+    }
+  })
+
+test("the Watchlist filter and the Add code picker each draw one 36 px field, and the filter's clear button empties it", async ({
+  page,
+}) => {
+  await page.addInitScript(
+    ([key, seeded]) => window.localStorage.setItem(key, JSON.stringify(seeded)),
+    [WATCHLIST_KEY, ["BBCA", "BBRI"]] as const
+  )
+  await open(page)
+  const watchlist = page.getByRole("region", { name: "Watchlist" })
+  const filter = watchlist.getByRole("searchbox", { name: "Filter watchlist" })
+  const add = watchlist.getByRole("combobox", { name: "Add code…" })
+  const bare = {
+    height: 36,
+    fieldHeight: 36,
+    border: "0px",
+    padding: "0px 0px",
+    background: "rgba(0, 0, 0, 0)",
+    outline: "none",
+  }
+  for (const field of [add, filter]) {
+    await field.focus()
+    expect(await fieldFrame(field)).toEqual(bare)
+  }
+  await add.press("Escape")
+
+  await filter.fill("bank")
+  const clear = watchlist.getByRole("button", { name: "Clear filter" })
+  await expect(clear).toBeVisible()
+  expect(await fieldFrame(filter)).toEqual(bare)
+  await clear.click()
+  await expect(filter).toHaveValue("")
+  await expect(filter).toBeFocused()
+  await expect(clear).toBeHidden()
 })
 
 test("a watched book's last price fills from Ajaib's PRICE while Stockbit is lost, and the relay is asked for its code", async ({
