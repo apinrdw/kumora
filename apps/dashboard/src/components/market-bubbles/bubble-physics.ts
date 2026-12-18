@@ -15,7 +15,7 @@ import {
   type Velocity,
 } from "@/lib/bubble-drag"
 import { packSectors } from "@/lib/bubble-sectors"
-import { bubbleScale, type BubbleFigures } from "@/lib/bubbles"
+import { bubbleRadius, bubbleScale, type BubbleFigures } from "@/lib/bubbles"
 
 import { LABEL_BAND, type BubbleLabels } from "./bubble-labels"
 
@@ -466,7 +466,7 @@ export const makeBubblePhysics = Effect.sync(() => {
   ) {
     if (!(yield* hasRoom(room))) return false
     const { width, height } = room
-    const { k, minRadius } = yield* bubbleScale(
+    const scale = yield* bubbleScale(
       targets.map(({ figures }) => figures.size),
       width,
       height - LABEL_BAND
@@ -477,7 +477,7 @@ export const makeBubblePhysics = Effect.sync(() => {
       yield* retargetOne(
         bodies,
         target,
-        Math.max(minRadius, k * Math.sqrt(target.figures.size)),
+        bubbleRadius(scale, target.figures.size),
         anchors.get(target.sector) ?? { x: width / 2, y: height / 2 }
       )
     }

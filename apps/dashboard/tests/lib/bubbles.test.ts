@@ -17,6 +17,7 @@ import {
   applyTrades,
   BUBBLE_WINDOWS,
   bubbleLabel,
+  bubbleRadius,
   bubbleScale,
   bubbleTone,
   bubblesOf,
@@ -831,11 +832,17 @@ describe("radii and labels", () => {
     "sizes by the root of the metric to fill about 34 % of the canvas, with a floor",
     () =>
       Effect.gen(function* () {
-        const { k, minRadius } = yield* bubbleScale([400, 100], 1000, 500)
-        const area = (size: number) => Math.PI * (k * Math.sqrt(size)) ** 2
-        expect((area(400) + area(100)) / (1000 * 500)).toBeCloseTo(0.34)
-        expect(k * Math.sqrt(400)).toBeCloseTo(2 * k * Math.sqrt(100))
-        expect(minRadius).toBe(18)
+        const sizes = [400, ...Array.from({ length: 100 }, () => 100)]
+        const scale = yield* bubbleScale(sizes, 1000, 500)
+        const area = sizes.reduce(
+          (total, size) => total + Math.PI * bubbleRadius(scale, size) ** 2,
+          0
+        )
+        expect(area / (1000 * 500)).toBeCloseTo(0.34)
+        expect(bubbleRadius(scale, 400)).toBeCloseTo(
+          2 * bubbleRadius(scale, 100)
+        )
+        expect(scale.minRadius).toBe(18)
         expect(
           (yield* bubbleScale(
             Array.from({ length: 301 }, () => 1),
@@ -850,14 +857,20 @@ describe("radii and labels", () => {
     "takes the floored bubbles' area from the larger ones, which shrink",
     () =>
       Effect.gen(function* () {
-        // One code far larger than 99 small ones, all of which floor.
-        const sizes = [10_000, ...Array.from({ length: 99 }, () => 1)]
-        const { k, minRadius } = yield* bubbleScale(sizes, 1000, 500)
-        const largest = k * Math.sqrt(10_000)
-        const unfloored = Math.sqrt((0.34 * 1000 * 500) / (Math.PI * 10_099))
-        expect(largest).toBeLessThan(unfloored * 100)
-        // The canvas's FILL holds the floored bubbles and the larger one.
-        const area = Math.PI * largest ** 2 + 99 * Math.PI * minRadius ** 2
+        // Twenty mid-size codes beside 80 small ones, all of which floor.
+        const sizes = [
+          ...Array.from({ length: 20 }, () => 10_000),
+          ...Array.from({ length: 80 }, () => 1),
+        ]
+        const scale = yield* bubbleScale(sizes, 1000, 500)
+        expect(bubbleRadius(scale, 1)).toBe(scale.minRadius)
+        const mid = bubbleRadius(scale, 10_000)
+        expect(mid).toBeLessThan(scale.maxRadius)
+        const unfloored = Math.sqrt((0.34 * 1000 * 500) / (Math.PI * 200_080))
+        expect(mid).toBeLessThan(unfloored * 100)
+        // The canvas's FILL holds the floored bubbles and the larger ones.
+        const area =
+          20 * Math.PI * mid ** 2 + 80 * Math.PI * scale.minRadius ** 2
         expect(area / (1000 * 500)).toBeCloseTo(0.34)
       })
   )
@@ -866,9 +879,44 @@ describe("radii and labels", () => {
     Effect.gen(function* () {
       // One code far larger than the rest, on Market Live Waves' short panel.
       const sizes = [1_000_000, 1, 1]
-      const { k } = yield* bubbleScale(sizes, 1300, 278)
-      expect(2 * k * Math.sqrt(1_000_000)).toBeCloseTo(278)
+      const scale = yield* bubbleScale(sizes, 1300, 278)
+      expect(2 * bubbleRadius(scale, 1_000_000)).toBeLessThanOrEqual(278)
     })
+  )
+
+  it.effect(
+    "caps a bubble's radius at a fifteenth of the canvas's mean side",
+    () =>
+      Effect.gen(function* () {
+        // A phone's map: BBRI and BMRI far larger than the rest, drawn no
+        // larger than INET.
+        const sizes = [
+          1_350,
+          1_340,
+          394,
+          ...Array.from({ length: 97 }, (_, i) => 5 + i),
+        ]
+        const scale = yield* bubbleScale(sizes, 963, 1690)
+        const cap = Math.sqrt(963 * 1690) / 15
+        expect(bubbleRadius(scale, 1_350)).toBeCloseTo(cap)
+        expect(bubbleRadius(scale, 1_340)).toBeCloseTo(cap)
+        for (const size of sizes)
+          expect(bubbleRadius(scale, size)).toBeLessThanOrEqual(cap + 1e-9)
+      })
+  )
+
+  it.effect(
+    "scales the whole map down when more than a tenth would reach the cap",
+    () =>
+      Effect.gen(function* () {
+        // A few codes, each of which would fill past the cap.
+        const scale = yield* bubbleScale([100, 60, 30, 10], 800, 600)
+        const cap = Math.sqrt(800 * 600) / 15
+        expect(bubbleRadius(scale, 100)).toBeCloseTo(cap)
+        expect(bubbleRadius(scale, 100) / bubbleRadius(scale, 60)).toBeCloseTo(
+          Math.sqrt(100 / 60)
+        )
+      })
   )
 
   it.effect("scales every bubble to nothing on a canvas with no room", () =>

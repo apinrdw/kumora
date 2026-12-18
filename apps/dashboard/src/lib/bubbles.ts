@@ -872,22 +872,51 @@ const FILL = 0.34
 // code at 10 px, read across a 5120 px screen.
 const MIN_RADIUS = 18
 
+// The largest radius a bubble is drawn at, as a share of the canvas's mean
+// side √(width·height): about INET's on a phone's Top 100 map, so one or two
+// codes far larger than the rest don't take the map from the others.
+const MAX_SHARE = 1 / 15
+// The share of the bubbles the cap may clip. When more would reach it, the
+// whole map scales down instead, so a map of a few codes keeps their sizes
+// apart.
+const CLIPPED_SHARE = 0.1
+
+// How a bubble's size becomes its radius: k·√size, held between the floor
+// and the cap.
+type BubbleScale = {
+  readonly k: number
+  readonly minRadius: number
+  readonly maxRadius: number
+}
+
+// A bubble's radius (px) at `scale`.
+export const bubbleRadius = (
+  { k, minRadius, maxRadius }: BubbleScale,
+  size: number
+) => Math.min(maxRadius, Math.max(minRadius, k * Math.sqrt(size)))
+
 // The radius scale: a bubble's radius is k·√size, so the bubbles of `sizes`
 // fill FILL of a `width` × `height` canvas (px), but no smaller than the
 // floor, which is smaller when more than 300 are shown. The floored bubbles'
 // area comes out of the larger ones', so the larger shrink to make room for
-// the small ones' codes. One code far larger than the rest on a short canvas
-// would outgrow it: the largest bubble's diameter is at most the height. A
-// canvas with no room, as a hidden tab's, scales every bubble to nothing.
+// the small ones' codes. No bubble is larger than the cap, at most half the
+// height: the largest tenth may be clipped to it, and when more would reach
+// it, every bubble shrinks until only they do. A canvas with no room, as a
+// hidden tab's, scales every bubble to nothing.
 export const bubbleScale = (
   sizes: ReadonlyArray<number>,
   width: number,
   height: number
 ) =>
-  Effect.sync(() => {
+  Effect.sync((): BubbleScale => {
     const minRadius = sizes.length > 300 ? 4 : MIN_RADIUS
+    const maxRadius = Math.max(
+      minRadius,
+      Math.min(MAX_SHARE * Math.sqrt(Math.max(0, width * height)), height / 2)
+    )
     const total = sizes.reduce((held, size) => held + size, 0)
-    if (total <= 0 || width <= 0 || height <= 0) return { k: 0, minRadius }
+    if (total <= 0 || width <= 0 || height <= 0)
+      return { k: 0, minRadius, maxRadius }
     const room = FILL * width * height
     let k = Math.sqrt(room / (Math.PI * total))
     // Each pass floors more bubbles and shrinks k, so it ends by the count.
@@ -896,8 +925,11 @@ export const bubbleScale = (
       if (next >= k) break
       k = next
     }
-    const largest = Math.max(...sizes)
-    return { k: Math.min(k, height / 2 / Math.sqrt(largest)), minRadius }
+    // The largest bubble the cap may not clip.
+    const ranked = [...sizes].sort((a, b) => b - a)
+    const unclipped = ranked[Math.floor(sizes.length * CLIPPED_SHARE)] ?? 0
+    if (unclipped > 0) k = Math.min(k, maxRadius / Math.sqrt(unclipped))
+    return { k, minRadius, maxRadius }
   })
 
 // The scale at which the bubbles above the floor at `k` fill what the
@@ -937,8 +969,8 @@ type BubbleLabel = {
   readonly logo: { readonly size: number; readonly y: number } | undefined
 }
 
-// The dashboard's smallest text, the font size of the `micro` utility in
-// styles.css (DESIGN.md); no line is written smaller.
+// The `micro` size, the design system's smallest text style: the font size
+// of the `micro` utility in styles.css (DESIGN.md); no line is written smaller.
 const TEXT_FLOOR = 11
 // The share of the circle's width at its height a line may take.
 const WIDTH_SHARE = 0.86
@@ -964,7 +996,8 @@ type LabelRow = {
 
 // The rows stacked under a logo of side `logo` (none at 0), centred in a
 // bubble of `radius`; undefined when any of them leaves the circle's width
-// at its height.
+// at its height. Plain, not an Effect: the painter lays out every bubble's
+// lines each frame (the map canvas's exemption in CODING_STANDARDS.md).
 const stack = (radius: number, rows: ReadonlyArray<LabelRow>, logo: number) => {
   const room = (from: number, to: number) => {
     const y = Math.max(Math.abs(from), Math.abs(to))
