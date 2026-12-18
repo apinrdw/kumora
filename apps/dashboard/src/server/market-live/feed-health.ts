@@ -372,8 +372,20 @@ export const makeFeedHealth = Effect.fnUntraced(function* (options: {
         : last.from
     })
 
+  // Whether no lag is still inside its window at `now`: past that, a feed's
+  // lag turns only with a new trade.
+  const lagsSettled = (now: DateTime.Utc) =>
+    Effect.sync(() =>
+      FEEDS.every((feed) =>
+        tracks[feed].lags.every(
+          (timed) => timed.arrived < millis(now) - LAG_WINDOW
+        )
+      )
+    )
+
   return {
     recordLags,
+    lagsSettled,
     downSince,
     sign,
     closed,

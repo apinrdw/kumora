@@ -53,6 +53,7 @@ import {
   type StockbitRow,
 } from "./protobuf"
 import { ajaibBefore, stockbitBefore } from "./lagged"
+import type { Sql } from "@/server/market-live/day-store"
 import { memorySql } from "./sql"
 import { everySplit } from "../../interleaved"
 import { AccountId, SessionId } from "@/server/market-live/routes"
@@ -168,7 +169,7 @@ const tradingDay = Effect.fnUntraced(function* (
       selected: StockCode.make(selected),
       watchlist: [],
     }).pipe(Effect.flatMap((text) => day.viewerMessage(socket, text)))
-  return { day, ingest, viewer, select, open, relays, alarms, alarm }
+  return { day, ingest, viewer, select, open, relays, alarms, alarm, viewers }
 })
 
 const token = (value: string) =>
@@ -564,6 +565,101 @@ describe("the day's end", () => {
         yield* select(page)
         assert.strictEqual(page.closedWith, ViewerCloseCode.DayEnded)
         assert.lengthOf(page.sent, 0)
+      })
+  )
+})
+
+describe("the conditions check off-hours", () => {
+  const wib = (time: string) => DateTime.makeUnsafe(`2026-11-09T${time}+07:00`)
+  const midnight = DateTime.makeUnsafe("2026-11-10T00:00:00+07:00")
+  // When the stored conditions wake is due, none while the check runs.
+  const conditionsWake = (sql: Sql) => {
+    const [row] = sql.exec(
+      "SELECT value FROM facts WHERE key = 'conditions-wake'"
+    )
+    return row === undefined
+      ? undefined
+      : DateTime.makeUnsafe(Number(row["value"]))
+  }
+  const deltasOf = (page: FakeSocket) =>
+    Effect.map(page.received, (received) =>
+      received.flatMap((message) => (message._tag === "Delta" ? [message] : []))
+    )
+
+  it.effect(
+    "a viewer after Streaming hours stops the check at its first, its wake set for midnight",
+    () =>
+      Effect.gen(function* () {
+        const sql = memorySql()
+        yield* TestClock.setTime(DateTime.toEpochMillis(wib("17:30:00")))
+        const { viewer, select } = yield* tradingDay(undefined, sql)
+        const page = yield* viewer()
+        yield* select(page)
+        assert.isUndefined(conditionsWake(sql))
+        // The first check sends the conditions; nothing turns after it.
+        yield* TestClock.adjust("1 second")
+        yield* TestClock.adjust("250 millis")
+        assert.deepStrictEqual(conditionsWake(sql), midnight)
+        const sent = (yield* deltasOf(page)).length
+        yield* TestClock.adjust("1 hour")
+        assert.lengthOf(yield* deltasOf(page), sent)
+      })
+  )
+
+  it.effect(
+    "a viewer before 08:40 gets the 08:45 pre-opening from the alarm, through a restart of the object",
+    () =>
+      Effect.gen(function* () {
+        const sql = memorySql()
+        yield* TestClock.setTime(DateTime.toEpochMillis(wib("07:00:00")))
+        const before = yield* tradingDay(undefined, sql)
+        const page = yield* before.viewer()
+        yield* before.select(page)
+        yield* TestClock.adjust("1 second")
+        assert.deepStrictEqual(conditionsWake(sql), wib("08:40:00"))
+        assert.isTrue(
+          before.alarms.some((at) => DateTime.Equivalence(at, wib("08:40:00")))
+        )
+
+        // Hibernated and evicted, the object starts again at its alarm.
+        const after = yield* tradingDay(undefined, sql)
+        after.viewers.push(page)
+        yield* TestClock.setTime(DateTime.toEpochMillis(wib("08:40:00")))
+        yield* after.alarm
+        assert.isUndefined(conditionsWake(sql))
+        yield* TestClock.adjust("5 minutes")
+        yield* TestClock.adjust("1 second")
+        const phases = (yield* deltasOf(page)).map(
+          (delta) => delta.conditions?.phase
+        )
+        assert.include(phases, "pre-opening")
+      })
+  )
+
+  it.effect(
+    "a check running at 16:35 stops, its wake set for midnight; the relay going offline still reaches the viewer",
+    () =>
+      Effect.gen(function* () {
+        const sql = memorySql()
+        yield* TestClock.setTime(DateTime.toEpochMillis(wib("16:34:58.500")))
+        const { ingest, viewer, select, day } = yield* tradingDay(
+          undefined,
+          sql
+        )
+        const socket = yield* relay(ingest)
+        const page = yield* viewer()
+        yield* select(page)
+        yield* TestClock.adjust("1 second")
+        assert.isUndefined(conditionsWake(sql))
+        yield* TestClock.adjust("1 second")
+        assert.deepStrictEqual(conditionsWake(sql), midnight)
+
+        const sent = (yield* deltasOf(page)).length
+        yield* day.ingestClosed(socket).pipe(Effect.provide(env))
+        yield* TestClock.adjust("250 millis")
+        const deltas = yield* deltasOf(page)
+        assert.lengthOf(deltas, sent + 1)
+        assert.isFalse(deltas.at(-1)?.conditions?.relayOnline)
       })
   )
 })

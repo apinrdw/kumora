@@ -1237,8 +1237,15 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
   // feed or a phase turn reaches viewers without a frame. With no viewer it
   // stops: freshness and gaps come from frame and close instants, not these
   // checks. See apinrdw/kumora#157.
-  const checkConditions: Effect.Effect<void> = Effect.suspend(() => {
-    if (checking) return Effect.void
+  // Decision: the conditions check runs only while time alone can turn the conditions
+  // (apps/dashboard/docs/adr/0179-the-conditions-check-runs-only-while-time-can-turn-the-conditions.md)
+  //
+  // A check that finds them quiet stops too, its conditions wake set for
+  // when they can turn next, so the object can hibernate off-hours.
+  const checkConditions: Effect.Effect<void> = Effect.gen(function* () {
+    // `checking` is read past the viewers, which another start may run beside.
+    const watched = (yield* options.viewers).length > 0
+    if (!watched || checking) return
     checking = true
     const loop: Effect.Effect<void> = Effect.gen(function* () {
       yield* Effect.sleep(CONDITIONS_INTERVAL)
@@ -1247,16 +1254,30 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
         return
       }
       // One failed check is logged; the next still runs.
-      yield* turn
-        .withPermit(scheduleDelta)
+      const quiet = yield* turn
+        .withPermit(
+          Effect.gen(function* () {
+            yield* scheduleDelta
+            const until = yield* market.quietUntil
+            if (until !== undefined && gone === undefined)
+              yield* wakes.set("conditions", until)
+            return until
+          })
+        )
         .pipe(
           Effect.catchCause((cause) =>
-            Effect.logError("Conditions not checked", cause)
+            Effect.logError("Conditions not checked", cause).pipe(
+              Effect.as(undefined)
+            )
           )
         )
+      if (quiet !== undefined) {
+        checking = false
+        return
+      }
       yield* loop
     })
-    return loop.pipe(Effect.forkIn(scope), Effect.asVoid)
+    yield* Effect.forkIn(loop, scope)
   })
 
   // Writes what the day recorded since the last flush in one transaction,
@@ -1672,6 +1693,14 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
       )
       if ((yield* wakes.deadline("build")) === undefined) yield* moveAfter
     }),
+    // The conditions can turn now: the check starts again for the viewers
+    // still connected, and sets the wake again once they are quiet. An
+    // emptied day has no store to write.
+    conditions: Effect.fnUntraced(function* () {
+      if (gone !== undefined) return
+      yield* wakes.set("conditions", undefined)
+      yield* checkConditions
+    }),
     // One step of the move a run, the next due at once; a failed step is
     // run again a minute later. A move not yet started that is no longer
     // due (a batch made its build pending) waits for the build to set it.
@@ -1914,6 +1943,8 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
       if (message._tag === "Frames") yield* framesIn(message)
       yield* scheduleDelta
       yield* armFlush
+      // A trade's lag can turn the conditions for its window, off-hours too.
+      yield* checkConditions
     },
     (effect, socket) =>
       Effect.catchTag(effect, "ProtocolVersionMismatch", (error) =>
