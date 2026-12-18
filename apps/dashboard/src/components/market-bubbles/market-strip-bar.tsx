@@ -13,10 +13,11 @@ import { ihsgChange, marketStrip, type MarketStrip } from "@/lib/market-strip"
 const REFRESH_MS = 1000
 
 // The market's figures each second, and the market's clock: `clockOffset`
-// ms ahead of the browser's.
-function useStripNow(flow: MarketFlow, clockOffset: number) {
+// ms ahead of the browser's. None while there is no `flow` to read.
+export function useStripNow(flow: MarketFlow | undefined, clockOffset: number) {
   const [held, setHeld] = useState<{ figures: MarketStrip; now: number }>()
   useEffect(() => {
+    if (flow === undefined) return
     const read = () =>
       setHeld({
         figures: Effect.runSync(marketStrip(flow)),
@@ -26,7 +27,7 @@ function useStripNow(flow: MarketFlow, clockOffset: number) {
     const timer = setInterval(read, REFRESH_MS)
     return () => clearInterval(timer)
   }, [flow, clockOffset])
-  return held
+  return flow === undefined ? undefined : held
 }
 
 function Figure({
@@ -70,25 +71,18 @@ function FlowFigures({ figures }: { figures: MarketStrip }) {
 }
 
 /**
- * The market's figures as the header strip shows them, each second, for a
- * page whose strip has the rest: Market Ocean's.
+ * The market's `figures` as the header strip shows them, for a page whose
+ * strip has the rest and reads them each second (useStripNow): Market
+ * Ocean's, whose Breadth pane reads the same figures.
  */
-export function MarketFlowFigures({
-  flow,
-  clockOffset,
-}: {
-  flow: MarketFlow
-  clockOffset: number
-}) {
-  const held = useStripNow(flow, clockOffset)
-  if (held === undefined) return null
+export function MarketFlowFigures({ figures }: { figures: MarketStrip }) {
   return (
     <div
       role="group"
       aria-label="Market figures"
       className="flex flex-wrap items-baseline gap-x-3.5 gap-y-1 text-xs min-[160rem]:text-base"
     >
-      <FlowFigures figures={held.figures} />
+      <FlowFigures figures={figures} />
     </div>
   )
 }

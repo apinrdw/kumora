@@ -37,11 +37,12 @@ const useWidth = (): Width | undefined =>
   useSyncExternalStore(onWidth, widthNow, noWidth)
 
 // Each bar's tabs at each width: no Events tab from 2560 px, where the
-// Sonar holds the events. The Code bar's are the same at every width.
+// Sonar holds the events; Breadth at every width. The Code bar's are the
+// same at every width.
 const MARKET: Record<Width, ReadonlyArray<MarketTab>> = {
-  narrow: ["map", "sonar", "events"],
-  mid: ["map", "sonar", "events"],
-  wide: ["map", "sonar"],
+  narrow: ["map", "sonar", "events", "breadth"],
+  mid: ["map", "sonar", "events", "breadth"],
+  wide: ["map", "sonar", "breadth"],
 }
 const CODE: ReadonlyArray<CodeTab> = ["sweeps", "allCodes", "watchlistSweeps"]
 const COLUMN: ReadonlyArray<ColumnTab> = ["watchlist", "book"]
@@ -51,6 +52,7 @@ const NAMES: Record<Tab, string> = {
   map: "Map",
   sonar: "Sonar",
   events: "Events",
+  breadth: "Breadth",
   sweeps: "Sweeps",
   allCodes: "All codes",
   watchlistSweeps: "Watchlist sweeps",
@@ -181,13 +183,13 @@ const NARROW = {
 
 // The fixed cells, each a grid area of its own.
 type Cell = "strip" | "charts" | "watchlistBooks" | "book" | "readout"
-type Content = Cell | "map" | "events"
+type Content = Cell | "map" | "events" | "breadth"
 
 /**
  * Market Ocean's layout (spec apinrdw/kumora#908, "Layout", and
  * apinrdw/kumora#983): one CSS grid placed by width, with two tab groups
  * that hold the same panes at every width, Market (the map, the Sonar and
- * its events) and Code (the selected code's sweep log, All codes,
+ * its events, and Breadth) and Code (the selected code's sweep log, All codes,
  * and Watchlist sweeps), and a Watchlist · Book bar below
  * 1280 px. The readout sits right under the book at every width (spec
  * apinrdw/kumora#996). From 2560 px, four columns under the strip: the
@@ -383,6 +385,7 @@ export function OceanLayout({
           </>,
           "[grid-area:market] max-[80rem]:h-[min(75svh,48rem)] min-[80rem]:contain-size"
         )}
+        {panel("breadth", panes.breadth, cn("[grid-area:market]", SIZED))}
       </Tabs>
       <Tabs
         value={shown.pane}

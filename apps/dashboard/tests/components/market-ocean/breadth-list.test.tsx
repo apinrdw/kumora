@@ -1,0 +1,190 @@
+// @vitest-environment happy-dom
+import { StockCode } from "@workspace/relay"
+import { act } from "react"
+import { createRoot, type Root } from "react-dom/client"
+import { afterEach, expect, test, vi } from "vitest"
+
+import { BreadthList } from "@/components/market-ocean/breadth-list"
+import type { BreadthRow } from "@/lib/market-strip"
+
+// React's `act` warns outside a test environment that declares itself.
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+
+let root: Root | undefined
+
+afterEach(() => {
+  act(() => root?.unmount())
+  root = undefined
+  document.body.innerHTML = ""
+})
+
+const mount = (node: React.ReactNode) => {
+  const container = document.createElement("div")
+  document.body.append(container)
+  root = createRoot(container)
+  act(() => root?.render(node))
+  return container
+}
+
+// A Breadth row of `code` at `changePercent` from a previous close of 1,000,
+// that traded `value` Rp.
+const row = (code: string, changePercent: number, value = 1e9): BreadthRow => {
+  const change = changePercent * 10
+  return {
+    code: StockCode.make(code),
+    last: 1_000 + change,
+    previousClose: 1_000,
+    change,
+    changePercent,
+    value,
+    volume: value / ((1_000 + change) * 100),
+    frequency: 100,
+  }
+}
+
+// The codes in the table, top to bottom.
+const codesShown = (container: HTMLElement) =>
+  [...container.querySelectorAll("tbody tr")].map(
+    (tr) => tr.querySelector("td")?.textContent
+  )
+
+const noSelect = () => {}
+
+test("lists Up biggest gain first, ties by code A to Z", () => {
+  const container = mount(
+    <BreadthList
+      group="up"
+      rows={[row("BBRI", 2), row("ADRO", 5), row("TLKM", 5), row("ASII", 1)]}
+      selected={StockCode.make("BBCA")}
+      onSelect={noSelect}
+    />
+  )
+  expect(codesShown(container)).toEqual(["ADRO", "TLKM", "BBRI", "ASII"])
+})
+
+test("lists Down biggest loss first, ties by code A to Z", () => {
+  const container = mount(
+    <BreadthList
+      group="down"
+      rows={[
+        row("BBRI", -2),
+        row("TLKM", -5),
+        row("ADRO", -5),
+        row("ASII", -1),
+      ]}
+      selected={StockCode.make("BBCA")}
+      onSelect={noSelect}
+    />
+  )
+  expect(codesShown(container)).toEqual(["ADRO", "TLKM", "BBRI", "ASII"])
+})
+
+test("lists Unchanged highest value first, ties by code A to Z", () => {
+  const container = mount(
+    <BreadthList
+      group="unchanged"
+      rows={[
+        row("BBRI", 0, 2e9),
+        row("TLKM", 0, 9e9),
+        row("ASII", 0, 2e9),
+        row("ADRO", 0, 1e8),
+      ]}
+      selected={StockCode.make("BBCA")}
+      onSelect={noSelect}
+    />
+  )
+  expect(codesShown(container)).toEqual(["TLKM", "ASII", "BBRI", "ADRO"])
+})
+
+test("shows each row's code, last, change, change %, value, volume in lots and frequency", () => {
+  const container = mount(
+    <BreadthList
+      group="up"
+      rows={[
+        {
+          code: StockCode.make("BBCA"),
+          last: 10_000,
+          previousClose: 9_500,
+          change: 500,
+          changePercent: 5.26,
+          value: 5e9,
+          volume: 5_000,
+          frequency: 1_234,
+        },
+      ]}
+      selected={StockCode.make("TLKM")}
+      onSelect={noSelect}
+    />
+  )
+  const headers = [...container.querySelectorAll("th")].map(
+    (th) => th.textContent
+  )
+  expect(headers).toEqual([
+    "Code",
+    "Last",
+    "Change",
+    "Change %",
+    "Value",
+    "Volume (lot)",
+    "Freq",
+  ])
+  const cells = [...container.querySelectorAll("tbody td")].map(
+    (td) => td.textContent
+  )
+  expect(cells).toEqual([
+    "BBCA",
+    "10,000",
+    // Only the % change carries a triangle; the rupiah change keeps its colour.
+    "500",
+    "▲ 5.26% naik",
+    "Rp5 B",
+    "5 K",
+    "1,234",
+  ])
+})
+
+test("a row click selects its code", () => {
+  const onSelect = vi.fn<(code: string) => void>()
+  const container = mount(
+    <BreadthList
+      group="up"
+      rows={[row("BBRI", 2), row("ADRO", 5)]}
+      selected={StockCode.make("BBCA")}
+      onSelect={onSelect}
+    />
+  )
+  const bbri = [...container.querySelectorAll("tbody tr")].find((tr) =>
+    tr.textContent?.startsWith("BBRI")
+  )
+  act(() => {
+    bbri?.dispatchEvent(new MouseEvent("click", { bubbles: true }))
+  })
+  expect(onSelect).toHaveBeenCalledWith("BBRI")
+})
+
+test("marks the selected code's row", () => {
+  const container = mount(
+    <BreadthList
+      group="up"
+      rows={[row("BBRI", 2), row("ADRO", 5)]}
+      selected={StockCode.make("BBRI")}
+      onSelect={noSelect}
+    />
+  )
+  const marked = [
+    ...container.querySelectorAll("tbody tr[aria-selected='true']"),
+  ].map((tr) => tr.querySelector("td")?.textContent)
+  expect(marked).toEqual(["BBRI"])
+})
+
+test("says so when its group has no codes", () => {
+  const container = mount(
+    <BreadthList
+      group="down"
+      rows={[]}
+      selected={StockCode.make("BBRI")}
+      onSelect={noSelect}
+    />
+  )
+  expect(container.textContent).toContain("No codes are down")
+})

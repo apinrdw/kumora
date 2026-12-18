@@ -24,7 +24,7 @@ describe("the Market Ocean search params", () => {
 
   it.effect("keeps the Market bar's tab", () =>
     Effect.gen(function* () {
-      for (const market of ["map", "sonar", "events"])
+      for (const market of ["map", "sonar", "events", "breadth"])
         expect((yield* parseMarketOceanSearch({ market })).market).toBe(market)
     })
   )

@@ -14,7 +14,7 @@ import {
 import { parseMarketLiveSearch } from "@/lib/market-live-search"
 
 // The Market bar's tabs.
-const MarketTab = Schema.Literals(["map", "sonar", "events"])
+const MarketTab = Schema.Literals(["map", "sonar", "events", "breadth"])
 export type MarketTab = typeof MarketTab.Type
 // The Market tabs an old link's `pane` could name: there was no Events tab.
 const OldMarket = Schema.Literals(["map", "sonar"])
