@@ -37,6 +37,35 @@ export class ScheduleYearMissing extends Schema.TaggedError<ScheduleYearMissing>
 // plus any mid-year announcement. A year with no entry fails with
 // ScheduleYearMissing. See apinrdw/kumora#56.
 const holidays: Readonly<Record<number, ReadonlySet<string>>> = {
+  // Peng-00213/BEI.POP/10-2024, plus 18 August from Peng-00149/BEI.POP/08-2025:
+  // 25 holidays, 236 trading days.
+  2025: new Set([
+    "01-01",
+    "01-27",
+    "01-28",
+    "01-29",
+    "03-28",
+    "03-31",
+    "04-01",
+    "04-02",
+    "04-03",
+    "04-04",
+    "04-07",
+    "04-18",
+    "05-01",
+    "05-12",
+    "05-13",
+    "05-29",
+    "05-30",
+    "06-06",
+    "06-09",
+    "06-27",
+    "08-18",
+    "09-05",
+    "12-25",
+    "12-26",
+    "12-31",
+  ]),
   // Peng-00171/BEI.POP/09-2025: 22 holidays, 239 trading days.
   2026: new Set([
     "01-01",
@@ -107,7 +136,9 @@ const closing: ReadonlyArray<Stretch> = [
 // Session times from IDX Rule II-A, Kep-00158/BEI/10-2026 (in force
 // 20 Oct 2026), section IV.2. Only Friday differs, with a longer break; there
 // are no Ramadan hours and no half days. Pre-closing runs through the closing
-// match. See apinrdw/kumora#56.
+// match. See apinrdw/kumora#56. Kep-00003/BEI/04-2025 before it set the same
+// hours, but shorter ones in Ramadan: 2025's Ramadan weeks read as regular
+// days here.
 const mondayToThursday: ReadonlyArray<Stretch> = [
   ...opening,
   { phase: "session-1", first: "09:00:00", last: "12:00:00" },

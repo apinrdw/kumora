@@ -51,7 +51,7 @@ describe("trading days", () => {
   )
 
   // IDX's announcements give the count, so a mistyped or missing date shows.
-  it.effect("2026 has 239 trading days and 2027 has 241", () =>
+  it.effect("2025 has 236 trading days, 2026 has 239 and 2027 has 241", () =>
     Effect.gen(function* () {
       const count = Effect.fnUntraced(function* (year: number) {
         let days = 0
@@ -65,6 +65,7 @@ describe("trading days", () => {
         }
         return days
       })
+      assert.strictEqual(yield* count(2025), 236)
       assert.strictEqual(yield* count(2026), 239)
       assert.strictEqual(yield* count(2027), 241)
     })

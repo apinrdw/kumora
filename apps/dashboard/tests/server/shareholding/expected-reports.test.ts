@@ -65,10 +65,10 @@ describe("a daily kind's absent reports", () => {
 
   it.effect("judge no day of a year with no trading calendar", () =>
     Effect.gen(function* () {
-      // 2025 has none; of 2026, 1 January is a holiday and 3 and 4 a weekend.
+      // 2024 has none; of 2025, 1 January is a holiday and 4 and 5 a weekend.
       assert.deepStrictEqual(
-        yield* absentDates(DAILY_REPORTS, ["2025-12-15", "2026-01-05"]),
-        ["2026-01-02"]
+        yield* absentDates(DAILY_REPORTS, ["2024-12-16", "2025-01-06"]),
+        ["2025-01-02", "2025-01-03"]
       )
       assert.deepStrictEqual(
         yield* absentDates(DAILY_REPORTS, ["2028-01-03", "2028-01-31"]),
