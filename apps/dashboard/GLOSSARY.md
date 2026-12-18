@@ -174,7 +174,7 @@ A candle's lots split by price and aggressor side: at each price it traded, the 
 _Avoid_: Cluster chart, volume profile (that is the whole day by price)
 
 **Charts**:
-Market Ocean's footprint chart over its candle chart, for the selected stock code.
+Market Ocean's footprint chart over its candle chart, for the selected stock code, the two plots the same height.
 _Avoid_: Waves, Market Live Waves (the retired page)
 
 **Footprint chart**:
