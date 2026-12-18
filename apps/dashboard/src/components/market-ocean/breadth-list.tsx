@@ -1,10 +1,13 @@
 import type { StockCode } from "@workspace/client"
 import { clientRuntime } from "@workspace/client"
 import { Effect, Schema } from "effect"
-import { useSyncExternalStore } from "react"
+import { IconSearch } from "@tabler/icons-react"
+import { useState, useSyncExternalStore } from "react"
 
 import { KDataTable, type KColumn } from "@/components/k/data-table"
 import { Delta } from "@/components/k/delta"
+import type { KDataState } from "@/components/k/empty-state"
+import { KInput } from "@/components/k/input"
 import { sortRows, type KSort } from "@/components/k/sort"
 import { compact, plain, price, rupiah, toneClass } from "@/lib/format"
 import type { BreadthGroup, BreadthRow } from "@/lib/market-strip"
@@ -118,52 +121,107 @@ const NAMES: Record<BreadthGroup, string> = {
   unchanged: "Unchanged",
 }
 
+// The rows whose code holds `search`, any case; a blank search keeps them all.
+const matching = (rows: ReadonlyArray<BreadthRow>, search: string) => {
+  const needle = search.trim().toUpperCase()
+  return needle === "" ? rows : rows.filter((r) => r.code.includes(needle))
+}
+
+const stateOf = (
+  group: BreadthGroup,
+  rows: ReadonlyArray<BreadthRow>,
+  shown: ReadonlyArray<BreadthRow>,
+  search: string
+): KDataState =>
+  rows.length === 0
+    ? {
+        status: "empty",
+        kind: "no-data",
+        title: `No codes are ${NAMES[group].toLowerCase()}`,
+        description:
+          "A code lists here once it trades today against a known previous close.",
+      }
+    : shown.length === 0
+      ? {
+          status: "empty",
+          kind: "no-result",
+          title: `No ${NAMES[group].toLowerCase()} codes match ${search.trim().toUpperCase()}`,
+          description: "Clear the search to see every code.",
+        }
+      : { status: "ready" }
+
 /**
- * A Breadth group's codes (spec apinrdw/kumora#1022), in its default sort:
- * each row's figures, the `selected` code's row marked. Clicking a row
- * selects its code.
+ * A Breadth group's codes (spec apinrdw/kumora#1022): each row's figures, in
+ * the sort picked in any Breadth list or else the group's default, the
+ * `selected` code's row marked. Clicking a row selects its code. Given a
+ * `search`, it lists the codes that match it; without one it offers its own
+ * code search.
  */
 export function BreadthList({
   group,
   rows,
   selected,
   onSelect,
+  search,
 }: {
   group: BreadthGroup
   rows: ReadonlyArray<BreadthRow>
   selected: StockCode
   onSelect: (code: StockCode) => void
+  search?: string
 }) {
+  const [ownSearch, setOwnSearch] = useState("")
   const picked = useSyncExternalStore(
     pickedSort.subscribe,
     pickedSort.snapshot,
     () => null
   )
   const sort = picked ?? DEFAULT_SORT[group]
-  const sorted = Effect.runSync(breadthOrder(rows, sort))
-  return (
+  const query = search ?? ownSearch
+  const shown = matching(rows, query)
+  const table = (
     <KDataTable
       label={`${NAMES[group]} codes`}
       columns={COLUMNS}
-      rows={sorted}
+      rows={Effect.runSync(breadthOrder(shown, sort))}
       sort={sort}
       onSort={pick}
       getRowId={(row) => row.code}
       selectedId={selected}
       onRowClick={(row) => onSelect(row.code)}
       stickyFirst
-      state={
-        rows.length === 0
-          ? {
-              status: "empty",
-              kind: "no-data",
-              title: `No codes are ${NAMES[group].toLowerCase()}`,
-              description:
-                "A code lists here once it trades today against a known previous close.",
-            }
-          : { status: "ready" }
-      }
+      state={stateOf(group, rows, shown, query)}
       className="min-h-0 overflow-auto"
+    />
+  )
+  if (search !== undefined) return table
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
+      <CodeSearch value={ownSearch} onChange={setOwnSearch} />
+      {table}
+    </div>
+  )
+}
+
+/** A Breadth list's search box: narrows the rows by code. */
+export function CodeSearch({
+  value,
+  onChange,
+}: {
+  value: string
+  onChange: (value: string) => void
+}) {
+  return (
+    <KInput
+      type="search"
+      label="Find a code"
+      hideLabel
+      icon={IconSearch}
+      placeholder="Find a code"
+      value={value}
+      enterKeyHint="search"
+      onChange={(event) => onChange(event.target.value)}
+      className="w-40"
     />
   )
 }

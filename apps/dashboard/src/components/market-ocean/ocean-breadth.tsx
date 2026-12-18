@@ -1,10 +1,10 @@
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs"
 import type { StockCode } from "@workspace/client"
 import { cn } from "@workspace/ui/lib/utils"
-import type { ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 
 import { kFocus } from "@/components/k/styles"
-import { BreadthList } from "@/components/market-ocean/breadth-list"
+import { BreadthList, CodeSearch } from "@/components/market-ocean/breadth-list"
 import type { Breadth, BreadthGroup } from "@/lib/market-strip"
 
 const GROUPS: ReadonlyArray<{ group: BreadthGroup; name: string }> = [
@@ -22,8 +22,8 @@ const TONE: Record<BreadthGroup, string> = {
 /**
  * Market Ocean's Breadth pane (spec apinrdw/kumora#1022, "Breadth tab"):
  * Up / Down / Unchanged sub-tabs, each with its count, over the picked
- * group's Breadth list. `breadth` is the header strip's, so the counts are
- * the header's.
+ * group's Breadth list, and one code search that narrows every group's list.
+ * `breadth` is the header strip's, so the counts are the header's.
  */
 export function OceanBreadth({
   breadth,
@@ -36,13 +36,14 @@ export function OceanBreadth({
   onSelect: (code: StockCode) => void
   freshness?: ReactNode
 }) {
+  const [search, setSearch] = useState("")
   return (
     <section
       aria-label="Breadth"
       className="flex min-h-0 flex-col gap-2 rounded-lg border border-border bg-card p-2.5"
     >
       <Tabs defaultValue="up" className="contents">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <TabsList
             aria-label="Breadth groups"
             className="flex gap-0.5 rounded-md border border-border bg-sidebar p-0.5 text-[13px]"
@@ -64,6 +65,7 @@ export function OceanBreadth({
               </TabsTab>
             ))}
           </TabsList>
+          <CodeSearch value={search} onChange={setSearch} />
           <div className="ml-auto">{freshness}</div>
         </div>
         {GROUPS.map(({ group }) => (
@@ -77,6 +79,7 @@ export function OceanBreadth({
               rows={breadth[group]}
               selected={selected}
               onSelect={onSelect}
+              search={search}
             />
           </TabsPanel>
         ))}

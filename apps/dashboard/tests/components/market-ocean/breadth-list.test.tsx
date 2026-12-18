@@ -292,3 +292,63 @@ test("a stored sort this list cannot read falls back to the defaults", () => {
   )
   expect(codesShown(container)).toEqual(["ADRO", "BBRI", "TLKM"])
 })
+
+// Types `text` into the list's code search.
+const search = (container: HTMLElement, text: string) => {
+  const input = [...container.querySelectorAll("input")].find(
+    (field) => field.labels?.[0]?.textContent === "Find a code"
+  )
+  if (input === undefined) throw new Error("no code search")
+  act(() => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value"
+    )?.set?.call(input, text)
+    input.dispatchEvent(new Event("input", { bubbles: true }))
+  })
+}
+
+test("its code search narrows the rows by code, and clearing it shows every row", () => {
+  const container = mount(
+    <BreadthList
+      group="up"
+      rows={[row("BBRI", 2), row("ADRO", 5), row("BBCA", 1), row("TLKM", 3)]}
+      selected={StockCode.make("BBCA")}
+      onSelect={noSelect}
+    />
+  )
+  search(container, "bb")
+  expect(codesShown(container)).toEqual(["BBRI", "BBCA"])
+  search(container, " tlk ")
+  expect(codesShown(container)).toEqual(["TLKM"])
+  search(container, "")
+  expect(codesShown(container)).toEqual(["ADRO", "TLKM", "BBRI", "BBCA"])
+})
+
+test("a code search that matches nothing says so", () => {
+  const container = mount(
+    <BreadthList
+      group="up"
+      rows={[row("BBRI", 2)]}
+      selected={StockCode.make("BBCA")}
+      onSelect={noSelect}
+    />
+  )
+  search(container, "ZZZ")
+  expect(container.querySelector("tbody")?.textContent).not.toContain("BBRI")
+  expect(container.textContent).toContain("No up codes match ZZZ")
+})
+
+test("given a search, it shows no search of its own and lists the codes that match", () => {
+  const container = mount(
+    <BreadthList
+      group="up"
+      rows={[row("BBRI", 2), row("ADRO", 5)]}
+      selected={StockCode.make("BBCA")}
+      onSelect={noSelect}
+      search="adr"
+    />
+  )
+  expect(container.querySelector("input")).toBeNull()
+  expect(codesShown(container)).toEqual(["ADRO"])
+})
