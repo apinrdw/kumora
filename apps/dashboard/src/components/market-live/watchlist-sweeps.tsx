@@ -4,7 +4,6 @@ import {
   type StockCode,
 } from "@workspace/client"
 import { STANDOUT_LEVELS, type WibDate } from "@workspace/relay"
-import { cn } from "@workspace/ui/lib/utils"
 import { Effect, Exit, Option } from "effect"
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react"
 
@@ -13,15 +12,16 @@ import { makeStoredSwitch } from "@/lib/stored-value"
 import { CodeSweepList, RowCounts, type CodeSweep } from "./code-sweep-list"
 import { runLoad } from "./recorded-day"
 import {
+  HeaderChip,
   makeLevelSetting,
   StandoutLevelPicker,
   useStoredLevel,
+  type LevelFilter,
 } from "./standout-level-picker"
 import type { ReplayCursor } from "./replay-cursor"
 import type { StandoutStore } from "./standout-store"
 import {
   makeWatchlistSweepsStore,
-  type LevelFilter,
   type WatchlistSweepsStore,
 } from "./watchlist-sweeps-store"
 
@@ -31,9 +31,9 @@ const unheard = () => () => undefined
 const NO_ROWS: ReadonlyArray<CodeSweep> = []
 
 // A recorded day's standouts: none.
-const NO_LEVELS: Pick<StandoutStore, "level" | "shown" | "subscribe"> = {
+const NO_LEVELS: Pick<StandoutStore, "level" | "heldUpTo" | "subscribe"> = {
   level: () => undefined,
-  shown: () => [],
+  heldUpTo: () => [],
   subscribe: () => () => {},
 }
 
@@ -58,9 +58,8 @@ const bigOnlySetting = Effect.runSync(
 )
 
 // Unpicked, every sweep. Its key is apart from All codes' level's.
-const levelSetting = makeLevelSetting(
-  "kumora:market-live:watchlist-standout-level",
-  "all"
+const levelSetting = Effect.runSync(
+  makeLevelSetting("kumora:market-live:watchlist-standout-level", "all")
 )
 
 const LEVEL_OPTIONS: ReadonlyArray<LevelFilter> = ["all", ...STANDOUT_LEVELS]
@@ -148,10 +147,16 @@ function useRows(
   return useSyncExternalStore(shown ? store.subscribe : unheard, listed, listed)
 }
 
-// What the list holds, as its header says it, and what its empty list
-// says: before `when` unless a level is picked, which is only live.
-const listed = (bigOnly: boolean, level: LevelFilter, when: string) => {
-  if (level === "all")
+// What the list holds, as its header says it, and what its empty list says.
+// A picked level is only live, so its empty list says "yet today" and
+// ignores `when`; at All, the empty list ends with `when`.
+const listing = (bigOnly: boolean, level: LevelFilter, when: string) =>
+  Effect.sync(() => {
+    if (level !== "all")
+      return {
+        held: `${bigOnly ? "Big trades" : "Sweeps"} of the watchlist's codes in their top ${level}%`,
+        none: `No ${bigOnly ? "Big trade" : "sweep"} of the watchlist's codes reached their top ${level}% yet today.`,
+      }
     return bigOnly
       ? {
           held: "Big trades of the watchlist's codes",
@@ -161,11 +166,7 @@ const listed = (bigOnly: boolean, level: LevelFilter, when: string) => {
           held: "Every sweep of the watchlist's codes",
           none: `No sweeps of the watchlist's codes ${when}`,
         }
-  return {
-    held: `${bigOnly ? "Big trades" : "Sweeps"} of the watchlist's codes in their top ${level}%`,
-    none: `No ${bigOnly ? "Big trade" : "sweep"} of the watchlist's codes reached their top ${level}% yet today.`,
-  }
-}
+  })
 
 // The tab's title, its standout level picker live, its Big only switch,
 // and what it lists with the rows' counts.
@@ -193,19 +194,14 @@ function Header({
             setting={levelSetting}
           />
         )}
-        <button
-          type="button"
-          role="switch"
-          aria-checked={bigOnly}
+        <HeaderChip
+          kind="switch"
+          checked={bigOnly}
           onClick={() => clientRuntime.runSync(bigOnlySetting.write(!bigOnly))}
-          className={cn(
-            !live && "ml-auto",
-            "rounded-md border border-border px-1.5 py-px text-[11px] font-normal",
-            bigOnly ? "border-primary text-primary" : "hover:bg-elevated"
-          )}
+          className={live ? undefined : "ml-auto"}
         >
           Big only
-        </button>
+        </HeaderChip>
       </div>
       <p className="mt-0.5 text-[11px] text-muted-foreground tabular-nums">
         {held} · <RowCounts rows={rows} />
@@ -253,10 +249,12 @@ function WatchlistSweeps({
     store.watching,
     store.watching
   )
-  const { held, none } = listed(
-    bigOnly,
-    level,
-    cursor === undefined ? "yet today." : "by this time."
+  const { held, none } = Effect.runSync(
+    listing(
+      bigOnly,
+      level,
+      cursor === undefined ? "yet today." : "by this time."
+    )
   )
   return (
     <CodeSweepList

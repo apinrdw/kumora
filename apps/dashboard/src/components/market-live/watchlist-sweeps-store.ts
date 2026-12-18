@@ -1,6 +1,5 @@
 import {
   INDEX_CODES,
-  STANDOUT_LEVELS,
   sweepKey,
   TradeNumberOrder,
   wibDateAt,
@@ -19,6 +18,7 @@ import { DateTime, Effect } from "effect"
 import { isBigSweep, sweepMinute } from "@/lib/sweeps"
 
 import type { CodeSweep } from "./code-sweep-list"
+import type { LevelFilter } from "./standout-level-picker"
 import type { StandoutStore } from "./standout-store"
 
 // A day load the store waits for: `code`'s day so far from the per-code
@@ -27,9 +27,6 @@ export interface DayLoad {
   readonly code: StockCode
   readonly ask: number
 }
-
-// A standout level a row's must be at or under, or every row.
-export type LevelFilter = StandoutLevel | "all"
 
 export interface WatchlistSweepsStore {
   // The watchlist's codes; an index has no sweeps and is passed over. A new
@@ -83,6 +80,13 @@ interface Order {
   readonly times: Array<number>
 }
 
+// A read of the rows, kept until the next change or another `at`.
+interface Read {
+  readonly version: number
+  readonly at: number
+  readonly rows: ReadonlyArray<CodeSweep>
+}
+
 // A day load's sweeps by minute.
 const byMinute = Effect.fnUntraced(function* (sweeps: ReadonlyArray<Sweep>) {
   const minutes = new Map<number, Array<Sweep>>()
@@ -120,12 +124,12 @@ const byMinute = Effect.fnUntraced(function* (sweeps: ReadonlyArray<Sweep>) {
 //
 // A live row joins its level from `standouts`, the page's standout store; a
 // recorded day's holds none. A level's rows are the sweeps `standouts`
-// holds at or under it: a read finds them by their sweep times, as a day
-// can hold far more sweeps than standouts. A sweep alert marks the row of the sweep its
-// first trade starts, as the object names an alert's trades from its sweep's
-// first (candles.test.ts pins it). A snapshot keeps the marks: a restarted
-// object's holds only the alerts it decided since. A snapshot of another WIB
-// day drops them.
+// holds at or under it (`heldUpTo`): a read finds them by their sweep
+// times, as a day can hold far more sweeps than standouts. A sweep alert
+// marks the row of the sweep its first trade starts, as the object names an
+// alert's trades from its sweep's first (candles.test.ts pins it). A
+// snapshot keeps the marks: a restarted object's holds only the alerts it
+// decided since. A snapshot of another WIB day drops them.
 // Decision: a changed minute's sweeps go out whole and the page replaces them
 // (apps/dashboard/docs/adr/0064-a-changed-minute-s-sweeps-go-out-whole.md)
 //
@@ -135,7 +139,7 @@ const byMinute = Effect.fnUntraced(function* (sweeps: ReadonlyArray<Sweep>) {
 // Decision: a socket's nth snapshot answers its nth Select
 // (packages/relay/docs/adr/0032-a-socket-s-nth-snapshot-answers-its-nth-select.md)
 export const makeWatchlistSweepsStore = (
-  standouts: Pick<StandoutStore, "level" | "shown" | "subscribe">
+  standouts: Pick<StandoutStore, "level" | "heldUpTo" | "subscribe">
 ) =>
   Effect.sync((): WatchlistSweepsStore => {
     const codes = new Map<StockCode, Held>()
@@ -148,17 +152,13 @@ export const makeWatchlistSweepsStore = (
       [false, { slots: new Map(), times: [] }],
       [true, { slots: new Map(), times: [] }],
     ])
-    // Each change's number, and by Big only and level the last read of the
-    // rows.
+    // Each change's number, and by Big only, then by level, the last read of
+    // the rows.
     let version = 0
-    const reads = new Map<
-      string,
-      {
-        readonly version: number
-        readonly at: number
-        readonly rows: ReadonlyArray<CodeSweep>
-      }
-    >()
+    const reads = new Map<boolean, Map<LevelFilter, Read>>([
+      [false, new Map()],
+      [true, new Map()],
+    ])
     // Each sweep's last row, kept while its level and alert stay, so an
     // unchanged row stays the same object.
     const made = new WeakMap<SidedSweep, CodeSweep>()
@@ -271,22 +271,19 @@ export const makeWatchlistSweepsStore = (
       return rows
     }
     // The newest ROWS of `order` up to `at` at or under `level`: the
-    // watched codes' standouts `standouts` holds at a level at or under it,
-    // as each level shows its own newest, found at their sweep times. A
-    // sweep past every such list has no level the page holds, and drops out.
+    // watched codes' standouts `standouts` holds up to it, found at their
+    // sweep times. A sweep no level's list keeps drops out.
     // Decision: each standout level keeps its newest 500 sweeps
     // (packages/relay/docs/adr/0027-each-standout-level-keeps-its-newest-500-sweeps.md)
     const standoutsUpTo = (order: Order, at: number, level: StandoutLevel) => {
       const keys = new Set<string>()
       const times = new Set<number>()
-      for (const under of STANDOUT_LEVELS)
-        if (under <= level)
-          for (const standout of standouts.shown(under)) {
-            const time = DateTime.toEpochMillis(standout.sweep.time)
-            if (!codes.has(standout.code) || time > at) continue
-            keys.add(Effect.runSync(sweepKey(standout)))
-            times.add(time)
-          }
+      for (const standout of standouts.heldUpTo(level)) {
+        const time = DateTime.toEpochMillis(standout.sweep.time)
+        if (!codes.has(standout.code) || time > at) continue
+        keys.add(Effect.runSync(sweepKey(standout)))
+        times.add(time)
+      }
       return upTo(
         order,
         at,
@@ -392,13 +389,13 @@ export const makeWatchlistSweepsStore = (
       },
       rows: (bigOnly, at = Number.POSITIVE_INFINITY, level = "all") => {
         hear()
-        const asked = `${bigOnly} ${level}`
-        const read = reads.get(asked)
+        const byLevel = reads.get(bigOnly)!
+        const read = byLevel.get(level)
         if (read?.version === version && read.at === at) return read.rows
         const order = orders.get(bigOnly)!
         const rows =
           level === "all" ? upTo(order, at) : standoutsUpTo(order, at, level)
-        reads.set(asked, { version, at, rows })
+        byLevel.set(level, { version, at, rows })
         return rows
       },
       apply: (message, answered) => {

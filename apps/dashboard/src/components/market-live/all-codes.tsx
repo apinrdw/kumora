@@ -16,7 +16,7 @@ import { makeStandoutStore, type StandoutStore } from "./standout-store"
 const KEY = "kumora:market-live:standout-level"
 
 // Unpicked, ALERT_LEVEL, which lists the sweeps that alert.
-const levelSetting = makeLevelSetting(KEY, ALERT_LEVEL)
+const levelSetting = Effect.runSync(makeLevelSetting(KEY, ALERT_LEVEL))
 
 /**
  * The All codes tab (spec apinrdw/kumora#705): the standout sweeps of every
