@@ -30,7 +30,6 @@ const mount = (node: React.ReactNode) => {
 const row = (code: string, change: number): BreadthRow => ({
   code: StockCode.make(code),
   last: 1_000 + change,
-  previousClose: 1_000,
   change,
   changePercent: change / 10,
   value: 1e9,

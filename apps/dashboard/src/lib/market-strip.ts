@@ -1,24 +1,40 @@
 // Market Ocean Bubbles' header strip (spec apinrdw/kumora#427, "The header
 // strip"): the day's regular-board value and frequency over every code, the
 // Breadth groups, and IHSG's change.
-import type { RecordedDay, StockCode, WibDate } from "@workspace/relay"
-import { Effect } from "effect"
+import { StockCode, type RecordedDay, type WibDate } from "@workspace/relay"
+import { Effect, Schema } from "effect"
 
 import { lastPrice, type MarketFlow } from "@/lib/bubbles"
 
 /** A code's figures in a Breadth list; volume in lots, as the flow holds it. */
-export interface BreadthRow {
-  readonly code: StockCode
-  readonly last: number
-  readonly previousClose: number
-  readonly change: number
-  readonly changePercent: number
-  readonly value: number
-  readonly volume: number
-  readonly frequency: number
-}
+const BreadthRow = Schema.Struct({
+  code: StockCode,
+  last: Schema.Number,
+  change: Schema.Number,
+  changePercent: Schema.Number,
+  value: Schema.Number,
+  volume: Schema.Number,
+  frequency: Schema.Number,
+})
+export type BreadthRow = typeof BreadthRow.Type
 
-export type BreadthGroup = "up" | "down" | "unchanged"
+/** A Breadth row's figures by name: what a Breadth list sorts by. */
+export const BreadthColumn = Schema.Literals(
+  Object.keys(BreadthRow.fields) as Array<keyof BreadthRow>
+)
+
+/** The Breadth groups, in the order every page lists them. */
+export const BreadthGroup = Schema.Literals(["up", "down", "unchanged"])
+export type BreadthGroup = typeof BreadthGroup.Type
+
+/** Each Breadth group's name, and the colour its count takes. */
+export const BREADTH_GROUPS: Readonly<
+  Record<BreadthGroup, { readonly name: string; readonly tone: string }>
+> = {
+  up: { name: "Up", tone: "text-up" },
+  down: { name: "Down", tone: "text-down" },
+  unchanged: { name: "Unchanged", tone: "" },
+}
 
 // Spec apinrdw/kumora#1022: a group's count is its rows' length, so the
 // header's counts and the Breadth lists never disagree.
@@ -51,7 +67,6 @@ export const marketStrip = (flow: MarketFlow) =>
       const row: BreadthRow = {
         code,
         last,
-        previousClose,
         change,
         changePercent: previousClose === 0 ? 0 : (change / previousClose) * 100,
         value: day.value,

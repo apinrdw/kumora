@@ -74,7 +74,6 @@ describe("the header strip's market figures", () => {
         expect(row).toMatchObject({
           code: "BBCA",
           last: 10_000,
-          previousClose: 9_500,
           change: 500,
           value: 5e9,
           volume: 5_000,

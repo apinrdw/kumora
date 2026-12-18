@@ -35,7 +35,6 @@ const row = (code: string, changePercent: number, value = 1e9): BreadthRow => {
   return {
     code: StockCode.make(code),
     last: 1_000 + change,
-    previousClose: 1_000,
     change,
     changePercent,
     value,
@@ -106,7 +105,6 @@ test("shows each row's code, last, change, change %, value, volume in lots and f
         {
           code: StockCode.make("BBCA"),
           last: 10_000,
-          previousClose: 9_500,
           change: 500,
           changePercent: 5.26,
           value: 5e9,

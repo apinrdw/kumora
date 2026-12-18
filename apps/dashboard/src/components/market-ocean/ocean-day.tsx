@@ -4,7 +4,7 @@ import { IHSG, type RecordedDay, type WibDate } from "@workspace/relay"
 import { Effect } from "effect"
 import { useCallback, useEffect, useMemo } from "react"
 
-import { useStripNow } from "@/components/market-bubbles/market-strip-bar"
+import { useStripNow } from "@/components/market-bubbles/use-strip-now"
 import type { MarketClock } from "@/components/market-bubbles/use-market-flow"
 import { useCodeNames } from "@/components/market-bubbles/use-bubble-frame"
 import { useBubbleView } from "@/components/market-bubbles/use-bubble-view"
