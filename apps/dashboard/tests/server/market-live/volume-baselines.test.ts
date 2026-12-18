@@ -425,13 +425,15 @@ describe("today's volume baselines", () => {
             "2026-11-04",
             () => gapsAnswer("2026-11-04", [["10:00:00", "10:01:30"]]),
           ],
-          // 59 s, and a long one in the break: kept.
+          // 59 s, a long one in the break, and one across it with 30 s of
+          // each session: kept.
           [
             "2026-11-05",
             () =>
               gapsAnswer("2026-11-05", [
                 ["09:10:00", "09:10:59"],
                 ["12:05:00", "13:25:00"],
+                ["11:59:31", "13:30:30"],
               ]),
           ],
         ])
@@ -467,17 +469,16 @@ describe("today's volume baselines", () => {
       })
   )
 
-  it.effect("a day without relay gaps is a day not kept, with a warning", () =>
-    withLines("A recorded day has no relay gaps; not kept", (lines) =>
+  it.effect(
+    "a day without relay gaps stored has none known, as the replay reads it",
+    () =>
       Effect.gen(function* () {
         const gaps = new Map([
           ["2026-11-04", () => new Response(null, { status: 404 })],
         ])
         const live = yield* today(memorySql(), earlier(SIX_DAYS, [], gaps))
-        assert.strictEqual((yield* live.untr)?.baselineVolume, 36)
-        assert.deepStrictEqual(lines, [{ date: "2026-11-04" }])
+        assert.strictEqual((yield* live.untr)?.baselineVolume, 35)
       })
-    )
   )
 
   it.effect(
@@ -490,7 +491,7 @@ describe("today's volume baselines", () => {
           ])
           const live = yield* today(memorySql(), earlier(SIX_DAYS, [], gaps))
           assert.strictEqual((yield* live.untr)?.baselineVolume, 36)
-          assert.strictEqual(lines.length, 1)
+          assert.deepStrictEqual(lines, [{ date: "2026-11-04" }])
         })
       )
   )

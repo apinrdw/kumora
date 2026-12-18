@@ -414,17 +414,16 @@ describe("a recorded day's volume baseline of one code", () => {
           [thursday, [gap(thursday, "10:00:00", "10:01:00")]],
           // Still open at the seal, from 15:49 in session 2.
           [wednesday, [gap(wednesday, "15:49:00")]],
-          // 30 s at session 1's end and 30 s at session 2's start: a
-          // minute inside them.
-          [tuesday, [gap(tuesday, "11:59:31", "13:30:30")]],
-          // 59 s, a few seconds' blips, and a long one in the break and
-          // after the close: kept.
+          // A minute from 13:30, session 2's first second.
+          [tuesday, [gap(tuesday, "13:29:00", "13:31:00")]],
+          // 59 s, a few seconds' blips, one across the break with 30 s of
+          // each session, and one after the close: kept.
           [
             monday,
             [
               gap(monday, "09:10:00", "09:10:59"),
               gap(monday, "14:00:00", "14:00:04"),
-              gap(monday, "12:01:00", "13:29:00"),
+              gap(monday, "11:59:31", "13:30:30"),
               gap(monday, "15:50:00", "16:30:00"),
             ],
           ],

@@ -113,7 +113,8 @@ const SCHEMA = `CREATE TABLE IF NOT EXISTS volume_baselines (
   curve TEXT NOT NULL
 ) WITHOUT ROWID`
 
-// An earlier day's object answered neither its lots or relay gaps nor 404.
+// An earlier day's object answered its lots or relay gaps with an error
+// other than 404.
 class EarlierDayRefused extends Schema.TaggedError<EarlierDayRefused>()(
   "EarlierDayRefused",
   {
@@ -150,20 +151,16 @@ class BaselinesNotStored extends Schema.TaggedError<BaselinesNotStored>()(
 ) {}
 
 // Whether a day's relay gaps keep it in the baselines: not a partial day,
-// nor one whose gaps were never stored or don't decode, each logged.
-// Decision: a Volume baseline leaves out partial days
+// nor one whose gaps don't decode, logged. A day without them stored has
+// none known, as the replay reads it (fetchRecordedGaps).
+// Decision: today's volume baselines fold at most 40 recorded days, once a day
 // (packages/relay/docs/adr/0031-today-s-object-keeps-every-code-s-volume-baseline.md)
 const keptForGaps = Effect.fnUntraced(function* (
   earlier: EarlierDays,
   date: WibDate
 ) {
   const response = yield* earlier.dayGaps(date)
-  if (response.status === 404) {
-    yield* Effect.logWarning("A recorded day has no relay gaps; not kept").pipe(
-      Effect.annotateLogs({ date })
-    )
-    return false
-  }
+  if (response.status === 404) return true
   if (!response.ok)
     return yield* new EarlierDayRefused({
       date,
@@ -172,7 +169,9 @@ const keptForGaps = Effect.fnUntraced(function* (
     })
   const gaps = yield* dayGapsOf(response)
   if (gaps !== undefined) return !(yield* isPartialDay(date, gaps))
-  yield* Effect.logWarning("A day's relay gaps don't decode; not kept", date)
+  yield* Effect.logWarning("A day's relay gaps don't decode; not kept").pipe(
+    Effect.annotateLogs({ date })
+  )
   return false
 })
 

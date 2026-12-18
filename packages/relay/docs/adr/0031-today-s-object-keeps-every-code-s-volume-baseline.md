@@ -6,7 +6,7 @@ Each sealed day's trading-day object (`apps/dashboard`) answers a new path, `Obj
 
 Once a day, on the relay's token, today's object lists the recorded days from the day index, takes the newest 40 before today, and asks each day's object for its lots, newest first. A 404 is a day the terminal didn't keep, and is skipped with a warning naming the day: the index lists it, so it shortens every baseline. Each code counts a day it traded on until it holds 20; a code with fewer than 5 has no baseline. The object keeps the result in a table of its own, `volume_baselines`, one row per code: its day count and its running total of lots by minute. Then it writes the `volume-baselines` fact, the days it read. With the fact present, the object never reads again that day, a restart included. The read runs in a fiber of its own, outside the object's turn, so trades, books and viewers never wait on it. A failure that asking again can cure fails the whole read: the day index or a day's object can't be reached or answers an error, or storage refuses the result. It is logged, nothing is kept, and the read runs again a minute later. Each reaches the retry as a typed error, never a defect, which the retry would not see. A day whose answer doesn't decode is a day not kept, logged and skipped like a 404: the day would answer the same text again.
 
-A partial day is left out of every baseline, as a day the code didn't trade is (ticket apinrdw/kumora#1006): a recorded day with a relay gap that covers a minute or more of session 1 and 2, counted together, a gap still open at the seal running to their end. Its lots miss what traded in the gap, so counting it pulls the baseline down and pushes Relative volume up. Before a day's lots, the read asks the day's object for its recorded Gaps answer, at its recorded-day path; a cold day's is its stored gzip, inflated unless the fetch already did. A partial day's lots are never asked for. A Gaps answer of 404 or one that doesn't decode is a day not kept, logged and skipped like its lots; any other error fails the read, which runs again. `isPartialDay` in `apps/dashboard/src/lib/volume-baseline.ts` holds the rule for both folds.
+A partial day is left out of every baseline, as a day the code didn't trade is (ticket apinrdw/kumora#1006): a recorded day with a relay gap that covers a minute or more of session 1, or of session 2, a gap still open at the seal running to the session's end. Its lots miss what traded in the gap, so counting it pulls the baseline down and pushes Relative volume up. Before a day's lots, the read asks the day's object for its recorded Gaps answer, at its recorded-day path; a cold day's is its stored gzip, inflated unless the fetch already did. A partial day's lots are never asked for. A Gaps answer of 404 is a day with no gaps known, as the replay reads it; one that doesn't decode is a day not kept, logged and skipped like its lots; any other error fails the read, which runs again. `isPartialDay` in `apps/dashboard/src/lib/volume-baseline.ts` holds the rule for both folds.
 
 Book figures carry `baselineVolume`, the code's baseline at the minute the message was sent, and the page divides. The baseline moves each minute with no candle changing, so a new minute, or a read landing, schedules a delta that compares book figures again. Viewer protocol 13 carries it (`packages/relay/docs/adr/0030-book-figures-count-the-trades-still-inside-their-merge-window.md`).
 
@@ -24,13 +24,12 @@ Rejected:
 - Retrying an answer that doesn't decode: it fails the same way each minute, and no code gets a baseline that day.
 - Sending each watched code's whole curve to the page: a few hundred numbers per code where one does.
 - Leaving out every day whose index row carries the `gap` flag: its gaps are usually a few seconds long, so nearly every day would go.
-- Measuring each gap against session 1 and session 2 apart: a gap across the break that hides 30 s of each misses as many lots as one minute inside either.
+- Leaving out a day whose gaps can't be read: every hot day answers them, and every cold day stored them at its move, so a 404 is not a sign of missing lots.
 
 Undoing it means the books lose RVOL, or another source for every code's minute volumes over 20 days.
 
 Sites:
 
-- `apps/dashboard/src/components/market-live/recorded-day.tsx`
 - `apps/dashboard/src/lib/recorded-day.ts`
 - `apps/dashboard/src/lib/volume-baseline.ts`
 - `apps/dashboard/src/server/market-live/cold-bucket.ts`
