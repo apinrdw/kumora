@@ -218,6 +218,16 @@ const UNTIDED: Record<Untided, string> = {
 // How many rows each panel beside the stocks lists.
 const PANEL_ROWS = 40
 
+// The four panels under Ranked tides, as the picker between them names them
+// where only one shows.
+const PANELS = [
+  { value: "holders", label: "Largest moves" },
+  { value: "brokers", label: "Brokers" },
+  { value: "stakes", label: "Stakes" },
+  { value: "crossings", label: "Crossings" },
+] as const
+type PanelKey = (typeof PANELS)[number]["value"]
+
 // A tide or a holder's value as a screen reader names it, with its sign.
 const idr = (value: number) => Effect.runSync(compactIdr(value))
 
@@ -560,7 +570,8 @@ interface Picking {
 // Beside the stocks: their tides ranked, then the four panels drawn from the
 // same stocks. A wide screen keeps it in view as the list scrolls, each panel
 // scrolling on its own: a column at 100rem, three columns at 160rem, five in
-// a row at 240rem. Narrower, it follows the list.
+// a row at 240rem. Narrower, it follows the list. In the one column the four
+// can't share its height, so a picker shows one of them at a time.
 function Rail({
   moves,
   stocks,
@@ -569,6 +580,7 @@ function Rail({
   onHover,
 }: Picking & { moves: InvestorTides; stocks: ReadonlyArray<StockTide> }) {
   const { kind } = moves
+  const [panel, setPanel] = useState<PanelKey>("holders")
   const holders = Effect.runSync(largestMoves(stocks, PANEL_ROWS))
   const stakes = Effect.runSync(stakeChanges(stocks, PANEL_ROWS))
   const crossings = Effect.runSync(crossingLines(stocks, PANEL_ROWS))
@@ -602,7 +614,19 @@ function Rail({
         />
       </Panel>
       <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,22rem),1fr))] gap-4 min-[100rem]:flex min-[100rem]:min-h-0 min-[100rem]:flex-[3_1_0] min-[100rem]:flex-col min-[160rem]:contents">
-        <Panel title="Largest holder moves" note="By value, either way">
+        <div className="hidden text-[12.5px] min-[100rem]:max-[160rem]:block [&_[role=radio]]:flex-1">
+          <KSegmentedControl
+            label="Panel"
+            options={PANELS}
+            value={panel}
+            onPick={setPanel}
+          />
+        </div>
+        <Panel
+          title="Largest holder moves"
+          note="By value, either way"
+          off={panel !== "holders"}
+        >
           <Board
             rows={holders.map(lineRow((line) => MOVE_LABEL[line.move]))}
             onPick={onPick}
@@ -611,6 +635,7 @@ function Rail({
         </Panel>
         <Panel
           title="Brokers"
+          off={panel !== "brokers"}
           note={
             kind === "daily"
               ? "Net value through each move's largest broker"
@@ -638,7 +663,11 @@ function Rail({
             </p>
           )}
         </Panel>
-        <Panel title="Biggest stake changes" note="By change in percent">
+        <Panel
+          title="Biggest stake changes"
+          note="By change in percent"
+          off={panel !== "stakes"}
+        >
           <Board
             rows={stakes.map((line) => ({
               ...lineRow((each) =>
@@ -655,6 +684,7 @@ function Rail({
         <Panel
           title="Crossings"
           note={`Holders that crossed the ${THRESHOLDS[kind]} line`}
+          off={panel !== "crossings"}
         >
           <Board
             rows={crossings.map(lineRow((line) => MOVE_LABEL[line.move]))}
@@ -674,6 +704,7 @@ function Panel({
   note,
   className,
   viewport = "max-h-80",
+  off = false,
   footer,
   children,
 }: {
@@ -682,6 +713,8 @@ function Panel({
   className?: string
   // The rows' height where the rail follows the list.
   viewport?: string
+  // Whether the picker shows another panel, where it shows one at a time.
+  off?: boolean
   footer?: ReactNode
   children: ReactNode
 }) {
@@ -689,9 +722,10 @@ function Panel({
   return (
     <section
       aria-labelledby={id}
+      data-off={off || undefined}
       className={cn(
         kCard,
-        "flex min-h-0 min-w-0 flex-col gap-2 overflow-hidden min-[100rem]:flex-1",
+        "flex min-h-0 min-w-0 flex-col gap-2 overflow-hidden min-[100rem]:flex-1 min-[100rem]:max-[160rem]:data-off:hidden",
         className
       )}
     >

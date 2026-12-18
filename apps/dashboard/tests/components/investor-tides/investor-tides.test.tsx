@@ -463,6 +463,30 @@ describe("Investor Tides", () => {
     ).toBe(true)
   })
 
+  test("picks the one panel shown where the rail is one column", async () => {
+    await render(MOVES)
+    // Which panels the picker hides at 100rem to 160rem.
+    const off = () =>
+      [...container.querySelectorAll("section[data-off] h2")].map(
+        (each) => each.textContent
+      )
+    expect(
+      radios("Panel").map(({ label, checked }) => [label, checked])
+    ).toEqual([
+      ["Largest moves", true],
+      ["Brokers", false],
+      ["Stakes", false],
+      ["Crossings", false],
+    ])
+    expect(off()).toEqual(["Brokers", "Biggest stake changes", "Crossings"])
+    await radio("Panel", "Brokers").click()
+    expect(off()).toEqual([
+      "Largest holder moves",
+      "Biggest stake changes",
+      "Crossings",
+    ])
+  })
+
   test("has no brokers in a month, whose report lists no accounts", async () => {
     await render(MONTHLY)
     expect(panel("Brokers")).toEqual([])
