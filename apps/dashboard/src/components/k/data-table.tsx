@@ -9,7 +9,7 @@ import {
 } from "@workspace/ui/components/table"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect, Schema } from "effect"
-import { useState } from "react"
+import { memo, useCallback, useLayoutEffect, useRef, useState } from "react"
 import type { ComponentProps, ReactNode } from "react"
 
 import { asOf, compactIdr, idr, shares } from "@/lib/format"
@@ -357,6 +357,33 @@ function DataRow<TRow extends object>({
   )
 }
 
+type DataRowProps<TRow extends object> = ComponentProps<typeof DataRow<TRow>>
+
+// A live table renders fresh row objects on each update: a row whose fields
+// all hold the same values renders as it did, so only the changed rows
+// re-render (CODING_STANDARDS.md, "Live tables").
+const sameRow = <TRow extends object>(
+  a: DataRowProps<TRow>,
+  b: DataRowProps<TRow>
+) => {
+  if (
+    a.selected !== b.selected ||
+    a.rowHeight !== b.rowHeight ||
+    a.stickyFirst !== b.stickyFirst ||
+    a.columns !== b.columns ||
+    a.onRowClick !== b.onRowClick
+  )
+    return false
+  if (a.row === b.row) return true
+  const keys = Object.keys(a.row) as Array<keyof TRow>
+  return (
+    keys.length === Object.keys(b.row).length &&
+    keys.every((key) => Object.is(a.row[key], b.row[key]))
+  )
+}
+
+const LiveRow = memo(DataRow, sameRow) as typeof DataRow
+
 type TableRowsProps<TRow extends object> = Pick<
   KDataTableProps<TRow>,
   "columns" | "getRowId" | "density" | "selectedId" | "onRowClick"
@@ -376,6 +403,13 @@ function TableRows<TRow extends object>({
   state,
   stickyFirst,
 }: TableRowsProps<TRow>) {
+  // The rows keep one click handler that calls the newest `onRowClick`, so a
+  // page's fresh handler on each render doesn't re-render every row.
+  const latestClick = useRef(onRowClick)
+  useLayoutEffect(() => {
+    latestClick.current = onRowClick
+  })
+  const click = useCallback((row: TRow) => latestClick.current?.(row), [])
   const body = Effect.runSync(bodyState(state, rows.length))
   if (body) {
     return (
@@ -398,14 +432,14 @@ function TableRows<TRow extends object>({
       {(row) => {
         const id = getRowId(row)
         return (
-          <DataRow
+          <LiveRow
             key={id}
             row={row}
             columns={columns}
             selected={selectedId === id}
             rowHeight={rowHeight}
             stickyFirst={stickyFirst}
-            onRowClick={onRowClick}
+            onRowClick={onRowClick && click}
           />
         )
       }}
