@@ -271,8 +271,11 @@ export const makeWatchlistSweepsStore = (
       return rows
     }
     // The newest ROWS of `order` up to `at` at or under `level`: the
-    // watched codes' standouts `standouts` holds there, each level's list
-    // its own (ADR 0027), found at their sweep times.
+    // watched codes' standouts `standouts` holds at a level at or under it,
+    // as each level shows its own newest, found at their sweep times. A
+    // sweep past every such list has no level the page holds, and drops out.
+    // Decision: each standout level keeps its newest 500 sweeps
+    // (packages/relay/docs/adr/0027-each-standout-level-keeps-its-newest-500-sweeps.md)
     const standoutsUpTo = (order: Order, at: number, level: StandoutLevel) => {
       const keys = new Set<string>()
       const times = new Set<number>()

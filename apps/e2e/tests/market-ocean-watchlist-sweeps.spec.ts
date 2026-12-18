@@ -1,7 +1,8 @@
 // Market Ocean's Watchlist sweeps tab (spec apinrdw/kumora#996, tickets
 // apinrdw/kumora#999 and apinrdw/kumora#1000): every sweep of the
 // watchlist's stock codes, newest first, its day so far loaded when the page
-// opens and the rest live from the deltas, or a recorded day's; a row's
+// opens and the rest live from the deltas, or a recorded day's, or live the
+// standouts at or under a picked level alone (apinrdw/kumora#1032); a row's
 // click selects its code.
 import type { Page } from "@playwright/test"
 import { WibDate } from "@workspace/relay"
@@ -21,6 +22,7 @@ import {
   wibToday,
 } from "../support/ingest"
 import { untilRecorded } from "../support/recorded-day"
+import { standingOut } from "../support/standouts"
 import { expect, test } from "../support/test"
 import { WATCHLIST_KEY } from "../support/watchlist"
 
@@ -259,6 +261,61 @@ test("Watchlist sweeps' Big only switch lists the Big trades alone and survives 
   await expect(rows).toHaveCount(2)
   await bigOnly.click()
   await expect(rows).toHaveCount(4)
+  // An open relay keeps a later test's close from flushing (trading-day.ts).
+  relay.close()
+})
+
+// Ticket apinrdw/kumora#1032: live, a standout level picker, All until
+// picked, lists the standout sweeps at or under its level alone; this
+// browser keeps it across a reload, apart from All codes' level.
+test("Watchlist sweeps' standout level lists the standouts at or under it alone and survives a reload, apart from All codes' level", async ({
+  page,
+}) => {
+  const relay = await openIngest()
+  const base = freshTradeNumbers()
+  const watched = freshCode("WL")
+  const { tabs, list } = await openWatchlistSweeps(page, watched, [watched])
+  const picker = list.getByRole("radiogroup", { name: "Standout level" })
+  await expect(picker.getByRole("radio", { checked: true })).toHaveText("All")
+
+  // Live: the warm-up's sweeps, then buys of 95, 97 and 99 lots that reach
+  // the top 10%, 5% and 1%.
+  await relay.sendAjaib(standingOut(watched, base))
+  const rows = list.locator("button[data-code]")
+  // All lists the standouts and the sweeps that stand out at no level.
+  await expect(list.locator('button[data-level="1"]')).toContainText("99 @ 500")
+  await expect(rows.filter({ hasText: "50 @ 500" })).not.toHaveAttribute(
+    "data-level"
+  )
+
+  await picker.getByRole("radio", { name: "5%" }).click()
+  await expect(rows).toHaveCount(2)
+  await expect(rows.nth(0)).toContainText("99 @ 500")
+  await expect(rows.nth(0)).toHaveAttribute("data-level", "1")
+  await expect(rows.nth(1)).toContainText("97 @ 500")
+  await expect(rows.nth(1)).toHaveAttribute("data-level", "5")
+  await expect(list.getByLabel("Rows shown")).toHaveText("showing 2")
+
+  await picker.getByRole("radio", { name: "10%" }).click()
+  await expect(rows).toHaveCount(3)
+  await expect(rows.nth(2)).toContainText("95 @ 500")
+
+  // A row's click still selects its code.
+  await rows.nth(2).click()
+  await expect(tabs.getByRole("tab", { selected: true })).toHaveText(
+    "Watchlist sweeps"
+  )
+
+  await page.reload()
+  await expect(picker.getByRole("radio", { checked: true })).toHaveText("10%")
+  await expect(rows).toHaveCount(3)
+  await tabs.getByRole("tab", { name: "All codes" }).click()
+  await expect(
+    page
+      .getByRole("region", { name: "All codes" })
+      .getByRole("radiogroup", { name: "Standout level" })
+      .getByRole("radio", { checked: true })
+  ).toHaveText("1%")
   // An open relay keeps a later test's close from flushing (trading-day.ts).
   relay.close()
 })
