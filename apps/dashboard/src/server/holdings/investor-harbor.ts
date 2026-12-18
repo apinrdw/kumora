@@ -2,8 +2,7 @@
 // one trading day, the focus's links in two bands, the day's above-5%
 // holders and the ≥1% holders of the newest above-1% month on or before
 // it, and the links a hop beyond: a focus stock's holders' other stocks, or
-// a focus holder's stocks' other holders. With no focus, the stocks with
-// the most ≥1% holders and the Day's holder moves.
+// a focus holder's stocks' other holders. With no focus, only its days.
 import { StockCode, WibDate } from "@workspace/relay"
 import { Effect, Schema } from "effect"
 
@@ -18,11 +17,6 @@ import type { BrokerTotalsDb } from "../broker-totals/db.ts"
 import { decodeRows } from "../d1.ts"
 import { HoldingsDb, type HoldingsDbError } from "./db.ts"
 import { closesInView } from "./investor-harbor-closes.ts"
-import {
-  DAY_HOLDER_MOVES_ROWS,
-  dayHolderMovesOf,
-  valuedDayHolderMoves,
-} from "./investor-harbor-day-holder-moves.ts"
 import {
   custodianLinks,
   custodianNames,
@@ -86,9 +80,6 @@ import {
   stockLinks,
 } from "./investor-harbor-stocks.ts"
 import { UNDRAWN, undrawnOf } from "./investor-harbor-undrawn.ts"
-
-// The stocks the landing view lists.
-const MOST_HELD = 20
 
 // The stocks a focus's map reads, `in_view`, from ?2: a stock focus's code
 // and every stock its holders hold in either band, or every stock a focus
@@ -239,28 +230,6 @@ const IN_VIEW_ROWS: ReadonlyArray<Budgeted> = [
 const DayRow = Schema.Struct({ data_date: WibDate })
 
 const FirstListedRow = Schema.Struct({ stock_code: StockCode })
-
-const MostHeldRow = Schema.Struct({
-  stock_code: StockCode,
-  issuer_name: Schema.String,
-  holders: Schema.Number,
-})
-
-// The landing view's stocks most held.
-//
-// Decision: a stock's holders are read from its newest periods that fit a
-// row budget (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md)
-const MOST_HELD_SQL = {
-  sql: `${PERIODS}
-  SELECT stock_code, MAX(issuer_name) AS issuer_name,
-    COUNT(DISTINCT holder_key) AS holders
-  FROM above_1_holding
-  WHERE data_date = (SELECT month FROM band_month) AND ${DRAWABLE_HOLDING}
-  GROUP BY stock_code
-  ORDER BY holders DESC, stock_code
-  LIMIT ${MOST_HELD}`,
-  rows: MOST_HELD,
-} satisfies Budgeted
 
 // The as-of picker's days: the newest that fit a day's rows at the cap,
 // over 30 years of trading days, oldest first.
@@ -430,22 +399,14 @@ const askOf = Effect.fnUntraced(function* (
 })
 
 // The statements a focus reads after the periods and the days: the stocks
-// most held and the Day's holder moves with none, else the stocks in view, the focus's Off list, a
-// stock focus's register report, and the stocks reporting the focus holder or
-// its owners.
+// in view, the focus's Off list, a stock focus's register report, and the
+// stocks reporting the focus holder or its owners; none without a focus.
 const focusStatements = Effect.fnUntraced(function* (
   focus: Focus | undefined,
   asked: WibDate | null,
   spellings: ReadonlyArray<string>
 ) {
-  if (focus === undefined)
-    return [
-      { ...MOST_HELD_SQL, params: [asked] },
-      ...DAY_HOLDER_MOVES_ROWS.map((statement) => ({
-        ...statement,
-        params: [asked],
-      })),
-    ]
+  if (focus === undefined) return []
   const params = [asked, yield* focusParam(focus, spellings)]
   return [
     ...IN_VIEW_ROWS.map(({ sql, rows }) => ({
@@ -458,19 +419,6 @@ const focusStatements = Effect.fnUntraced(function* (
     ...UNDRAWN[focus.kind].map((statement) => ({ ...statement, params })),
     ...REPORTED[focus.kind].map((statement) => ({ ...statement, params })),
   ]
-})
-
-// The landing view's stocks most held.
-const mostHeldOf = Effect.fnUntraced(function* (
-  rows: ReadonlyArray<Record<string, unknown>>
-) {
-  return (yield* storedRows(MostHeldRow)(rows)).map(
-    ({ stock_code, issuer_name, holders }) => ({
-      code: stock_code,
-      issuerName: issuer_name,
-      holders,
-    })
-  )
 })
 
 // A focus as it is read: a key of several words is one holder in every stock,
@@ -544,8 +492,6 @@ const emptyRead = Effect.fnUntraced(function* (
     reportedCut: false,
     undrawnRows: [],
     unreadReport: undefined,
-    mostHeld: [],
-    dayHolderMoves: [],
   } satisfies HoldingsRead as HoldingsRead
 })
 
@@ -607,7 +553,7 @@ const ownerRead = Effect.fnUntraced(function* (
   } satisfies HoldingsRead as HoldingsRead
 })
 
-// The map of a focus, or the landing view, without its closes, in one batch, so
+// The map of a focus, or its dates alone with none, without its closes, in one batch, so
 // a parse run replacing a period mid-read can't mix two versions of it.
 const focusRead = Effect.fnUntraced(function* (
   focus: Focus | undefined,
@@ -620,12 +566,7 @@ const focusRead = Effect.fnUntraced(function* (
       ...(yield* focusStatements(focus, asked, spellings)),
     ])
   const read = yield* emptyRead(day, periodRows, dayRows)
-  if (focus === undefined)
-    return {
-      ...read,
-      mostHeld: yield* mostHeldOf(rest[0] ?? []),
-      dayHolderMoves: yield* dayHolderMovesOf(read.day, rest.slice(1)),
-    }
+  if (focus === undefined) return read
   const { links, issuers, custodians, folded, holderIn } = yield* linksInView(
     read,
     rest.slice(0, IN_VIEW_ROWS.length)
@@ -723,7 +664,6 @@ export const investorHarborRead = Effect.fnUntraced(function* (
   return InvestorHarborRead.make({
     ...read,
     closes: yield* closesInView(read),
-    dayHolderMoves: yield* valuedDayHolderMoves(read.day, read.dayHolderMoves),
   })
 })
 

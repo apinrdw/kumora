@@ -7,14 +7,10 @@ import { Effect } from "effect"
 import { describe, expect, test } from "vitest"
 
 import { HolderMoves } from "@/components/investor-harbor/holder-moves"
-import { StartPage } from "@/components/investor-harbor/start-page"
 import { ROWS_SHOWN } from "@/components/k/bounded-rows"
 import { HolderKey } from "@/domain/holdings"
 import { investorHarborView } from "@/lib/investor-harbor"
-import {
-  DAY_ROWS,
-  type InvestorHarborDayHolderMove,
-} from "@/server/holdings/investor-harbor-schema"
+import { DAY_ROWS } from "@/server/holdings/investor-harbor-schema"
 
 import { renderAt } from "../../support/render-at"
 
@@ -26,50 +22,6 @@ const count = (html: string, tag: string) => html.split(`<${tag}`).length - 1
 const nothing = () => undefined
 
 describe("Investor Harbor's server render at the read's cap", () => {
-  test(
-    "renders the first rows of the start page's Day's holder moves",
-    { timeout: 60_000 },
-    async () => {
-      // The read's budget: the day's lines and its leavings.
-      const moves = Array.from(
-        { length: 2 * DAY_ROWS },
-        (_, at): InvestorHarborDayHolderMove => ({
-          code: StockCode.make(`S${at % 2_000}`),
-          issuerName: "PT EMITEN",
-          holder: `HOLDER ${at}`,
-          name: `HOLDER ${at}`,
-          origin: "local",
-          move: "up",
-          shareChange: 1_000,
-          percentageChange: 10,
-          stakeBefore: 500,
-          stakeNow: 510,
-          valueChange: 1_000_000,
-        })
-      )
-      const html = await renderAt("/investor-harbor", () => (
-        <StartPage
-          map={{
-            day: DAY,
-            month: MONTH,
-            refused: undefined,
-            days: [DAY],
-            focus: undefined,
-            mostHeld: [],
-            dayHolderMoves: moves,
-          }}
-          list={{ _tag: "Loading" }}
-          onDay={nothing}
-          onRefocus={nothing}
-        >
-          {null}
-        </StartPage>
-      ))
-      // Its header and the first rows.
-      expect(count(html, "tr")).toBe(1 + ROWS_SHOWN)
-    }
-  )
-
   test(
     "renders the first rows of a focus's holder moves",
     { timeout: 60_000 },
@@ -111,8 +63,6 @@ describe("Investor Harbor's server render at the read's cap", () => {
           reportedCut: false,
           undrawnRows: [],
           unreadReport: undefined,
-          mostHeld: [],
-          dayHolderMoves: [],
         })
       )
       const moves = view.focus?.moves ?? []

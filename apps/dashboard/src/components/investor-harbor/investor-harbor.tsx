@@ -2,8 +2,8 @@
 // #735, #736, #737, #738, #739, #893): a stock and holder search and an as-of day
 // picker, then the focus's holdings as of one trading day, drawn as a map
 // beside a side panel of its overview, or of the details of a node selected,
-// under one bar of its title, the day and the search; or, with no focus, the
-// start page (start-page.tsx). A stock focus's holdings are its holders, a
+// under one bar of its title, the day and the search. A URL naming no focus
+// opens the default stock's (`defaultFocus`). A stock focus's holdings are its holders, a
 // holder focus's its stocks, and a custodian focus's book its holders and
 // stocks.
 import type { WibDate } from "@workspace/relay"
@@ -22,14 +22,18 @@ import {
   mapDrawn,
   type Refocus,
 } from "@/lib/investor-harbor-graph"
-import { type FocusMatch, pickOf } from "@/lib/investor-harbor-search"
+import { plain } from "@/lib/format"
+import {
+  type FocusList,
+  type FocusMatch,
+  pickOf,
+} from "@/lib/investor-harbor-search"
 import { dayDateLabel, monthLabel } from "@/lib/stock-page-display"
 
 import { FocusPicker } from "./focus-picker"
 import { InvestorHarborGraph } from "./investor-harbor-graph"
 import { makePointing, PointingContext } from "./pointing"
 import { kindLabel, Panel } from "./side-panel"
-import { listedLine, StartPage } from "./start-page"
 import type { FocusListState } from "./use-focus-list"
 
 export type InvestorHarborPageProps = {
@@ -45,6 +49,16 @@ export type InvestorHarborPageProps = {
   showOwners: boolean
   onShowOwners: (shown: boolean) => void
 }
+
+// How many holders and stocks the search lists.
+const listedLine = Effect.fnUntraced(function* ({
+  holders,
+  stocks,
+}: FocusList) {
+  const held = yield* plain(holders.length)
+  const of = yield* plain(stocks.length)
+  return `${held} ${holders.length === 1 ? "holder" : "holders"} · ${of} ${stocks.length === 1 ? "stock" : "stocks"}`
+})
 
 const NONE: ReadonlySet<Filter> = new Set()
 const CHOSEN: ReadonlyMap<Filter, boolean> = new Map()
@@ -204,18 +218,7 @@ function Page({
   )
   const drawn =
     focus !== undefined && Effect.runSync(mapDrawn(focus.graph.nodes))
-  const start = map.refused === undefined && focus === undefined
-  const picker = (
-    <FocusPicker state={list} onPick={onPick} shortcut={drawn} large={start} />
-  )
-  if (start)
-    return (
-      <div className={START}>
-        <StartPage map={map} list={list} onDay={onDay} onRefocus={onRefocus}>
-          {picker}
-        </StartPage>
-      </div>
-    )
+  const picker = <FocusPicker state={list} onPick={onPick} shortcut={drawn} />
   return (
     <div
       // Takes the shell's padding off (shell/app-shell.tsx).
@@ -353,8 +356,6 @@ function FocusBar({
 // wider, for its columns (wide.ts).
 const DRAWN =
   "grid grid-cols-1 grid-rows-[auto_max(12rem,calc(100svh-var(--header-h)-var(--nav-h)-11rem-var(--banner-h,0px)))_auto] md:h-[calc(100svh-var(--header-h)-var(--banner-h,0px))] md:min-h-120 md:grid-cols-[minmax(0,1fr)_min(490px,45%)] md:grid-rows-[auto_minmax(0,1fr)] min-[150rem]:grid-cols-[minmax(0,1fr)_900px] min-[225rem]:grid-cols-[minmax(0,1fr)_1340px]"
-// The start page: its sections in columns on a wide screen, not larger.
-const START = "mx-auto w-full max-w-[120rem] py-2 min-[150rem]:max-w-none"
 // And with no map drawn: a column.
 const UNDRAWN =
   "mx-auto flex w-full max-w-[1080px] flex-wrap items-center gap-x-2 gap-y-4 py-2 min-[150rem]:max-w-none"

@@ -135,73 +135,26 @@ test.describe.serial("Investor Harbor", () => {
 
   test("opens from its former path, search kept", async ({ page }) => {
     await page.goto(`${DASHBOARD}/holder-map?day=2026-11-20`)
-    await expect(page).toHaveURL(`${INVESTOR_HARBOR}?day=2026-11-20`)
+    await expect(page).toHaveURL(
+      /\/investor-harbor\?(?=.*stock=BBCA)(?=.*day=2026-11-20)/
+    )
   })
 
-  test("opens the map from the nav on the stocks most held", async ({
+  test("opens BBCA's map from the nav, in place of the bare URL", async ({
     page,
   }) => {
     await page.goto(`${DASHBOARD}/`)
     await page.getByRole("link", { name: "Investor Harbor" }).first().click()
-    await expect(page).toHaveURL(INVESTOR_HARBOR)
+    await expect(page).toHaveURL(`${INVESTOR_HARBOR}?stock=BBCA`)
     await expect(page).toHaveTitle("Investor Harbor · KUMORA Terminal")
-    const mostHeld = page.getByRole("region", { name: "Most ≥1% holders" })
-    await expect(mostHeld).toContainText("Oct 2026")
+    // The parsed fixtures list no BBCA holder.
+    await expect(page.getByText(/^No holders of BBCA on /)).toBeVisible()
     await expect(
-      mostHeld
-        .getByRole("list", { name: "Most held stocks" })
-        .getByRole("link")
-        .filter({ hasText: /^FLMC/ })
-    ).toContainText("13 holders")
-  })
-
-  test("starts with the day's holder moves, each opening its stock's map", async ({
-    page,
-  }) => {
-    await page.goto(`${INVESTOR_HARBOR}?day=2026-11-19`)
-    await expect(
-      page.getByText(
-        "The 5% band is 19 Nov 2026's above-5% report; the 1% band is Oct 2026's above-1% report."
-      )
-    ).toBeVisible()
-    // Investor Tides' 19 Nov: 13 holders above 5% across 5 stocks.
-    const moves = page
-      .getByRole("table", { name: "Day's holder moves" })
-      .locator("tbody tr")
-    await expect(moves).toHaveCount(13)
-    // A change in value is a change: never signed (ADR 0168).
-    await expect(moves.filter({ hasText: /[+−]Rp/ })).toHaveCount(0)
-    // A change in % marked ▲ or ▼; a New or Off list move shown by its
-    // chip alone.
-    await expect(
-      moves.filter({ hasText: "PT SAMUEL INTERNATIONAL" })
-    ).toContainText(/Down\s*▼\s*0\.22%/)
-    const left = moves.filter({ hasText: "PT SAMUEL TUMBUH BERSAMA" })
-    await expect(left).toContainText(/^NSSS.*Off list/)
-    await expect(moves.filter({ hasText: /Into 5%|Out of 5%/ })).toHaveCount(0)
-    await expect(
-      moves.filter({ hasText: "CGS INTERNATIONAL SECURITIES HONG KONG" })
-    ).toContainText(/New\s*—.*7\.28%$/)
-
-    await until(
-      () => left.getByText("PT SAMUEL TUMBUH BERSAMA").click(),
-      () => expect(page).toHaveURL(/stock=NSSS/, { timeout: 1000 })
-    )
-    await expect(page).toHaveURL(
-      /\/investor-harbor\?(?=.*stock=NSSS)(?=.*day=2026-11-19)/
-    )
-    await expect(mapOf(page, "NSSS")).toBeVisible()
-  })
-
-  test("says so on a day no above-5% holder moved", async ({ page }) => {
-    // 11 Jun, the first parsed day: nothing to move against.
-    await page.goto(`${INVESTOR_HARBOR}?day=2026-06-11`)
-    await expect(
-      page.getByText("No above-5% holder moved on 11 Jun 2026.")
-    ).toBeVisible()
-    await expect(
-      page.getByRole("table", { name: "Day's holder moves" })
+      page.getByRole("heading", { name: "Most ≥1% holders" })
     ).toHaveCount(0)
+    // The bare URL is replaced, not kept behind it.
+    await page.goBack()
+    await expect(page).toHaveURL(`${DASHBOARD}/`)
   })
 
   test("searches a stock and lists its two bands", async ({ page }) => {
@@ -707,16 +660,10 @@ test.describe.serial("Investor Harbor", () => {
     ).toBeFocused()
   })
 
-  test("refocuses from the stocks most held and the search, and back and forward restore each focus", async ({
+  test("refocuses from the search, and back and forward restore each focus", async ({
     page,
   }) => {
-    await page.goto(INVESTOR_HARBOR)
-    await page
-      .getByRole("list", { name: "Most held stocks" })
-      .getByRole("link")
-      .filter({ hasText: /^FLMC/ })
-      .click()
-    await expect(page).toHaveURL(/\/investor-harbor\?stock=FLMC$/)
+    await page.goto(`${INVESTOR_HARBOR}?stock=FLMC`)
     await expect(mapOf(page, "FLMC", 13)).toBeVisible()
 
     await pick(page, "TRUE", page.getByRole("option", { name: /^TRUE/ }))
@@ -1005,23 +952,6 @@ test.describe.serial("Investor Harbor", () => {
     await expect(day).toHaveValue("2026-06-25")
   })
 
-  test("keeps the picked day on the stocks most held", async ({ page }) => {
-    await page.goto(`${INVESTOR_HARBOR}?day=2026-11-19`)
-    const first = page
-      .getByRole("list", { name: "Most held stocks" })
-      .getByRole("link")
-      .first()
-    const code = (await first.innerText()).split(/\s/)[0] ?? ""
-    await first.click()
-    await expect(page).toHaveURL(
-      new RegExp(`/investor-harbor\\?(?=.*stock=${code})(?=.*day=2026-11-19)`)
-    )
-    await expect(
-      page.getByRole("combobox", { name: "Trading day" })
-    ).toHaveValue("2026-11-19")
-    await expect(mapOf(page, code)).toBeVisible()
-  })
-
   test("refuses a day without an above-5% report", async ({ page }) => {
     await page.goto(`${INVESTOR_HARBOR}?stock=TRUE&day=2026-06-13`)
     await expect(
@@ -1168,9 +1098,7 @@ test.describe.serial("Investor Harbor", () => {
       page.getByRole("heading", { name: `${BPJS} Holder` })
     ).toBeVisible()
     await page.goto(`${INVESTOR_HARBOR}?stock=TRUE&holder=DJONI`)
-    await expect(
-      page.getByRole("heading", { name: "Most ≥1% holders" })
-    ).toBeVisible()
+    await expect(page).toHaveURL(`${INVESTOR_HARBOR}?stock=BBCA`)
   })
 
   test("moves through the map by where its nodes are, and refocuses with Enter", async ({
@@ -2259,9 +2187,7 @@ test.describe.serial("Investor Harbor", () => {
 
     // Naming a custodian and a stock names neither.
     await page.goto(`${INVESTOR_HARBOR}?custodian=YP&stock=TRUE`)
-    await expect(
-      page.getByRole("heading", { name: "Most ≥1% holders" })
-    ).toBeVisible()
+    await expect(page).toHaveURL(`${INVESTOR_HARBOR}?stock=BBCA`)
   })
 
   test("shows an empty state for a code no report lists", async ({ page }) => {

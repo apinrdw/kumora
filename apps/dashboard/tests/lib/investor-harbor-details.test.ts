@@ -85,8 +85,6 @@ const readOf = (
   reportedCut: false,
   undrawnRows: [],
   unreadReport: undefined,
-  mostHeld: [],
-  dayHolderMoves: [],
   ...read,
 })
 

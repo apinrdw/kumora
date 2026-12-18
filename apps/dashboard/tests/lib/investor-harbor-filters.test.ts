@@ -77,8 +77,6 @@ const read = (of: Partial<InvestorHarborRead>): InvestorHarborRead => ({
   reportedCut: false,
   undrawnRows: [],
   unreadReport: undefined,
-  mostHeld: [],
-  dayHolderMoves: [],
   ...of,
 })
 

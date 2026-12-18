@@ -248,35 +248,6 @@ const InvestorHarborFocus = Schema.Union([
 ])
 export type InvestorHarborFocus = typeof InvestorHarborFocus.Type
 
-// An above-5% holder's move on the as-of trading day, in any stock, against
-// the stock's trading day before, as its stock's map moves it: a line of the
-// Day's holder moves (investor-harbor-day-holder-moves.ts).
-const InvestorHarborDayHolderMove = Schema.Struct({
-  code: StockCode,
-  issuerName: Schema.String,
-  // Its holder key.
-  holder: Schema.String,
-  // Its first block's name that day, or its last listing's when Off list.
-  name: Schema.String,
-  // Its blocks' accounts', mixed when they differ; undefined when none is
-  // found.
-  origin: InvestorHarborLink.fields.origin,
-  move: Schema.Literals(["new", "up", "down", "transfer", "off list"]),
-  // In shares: a New holder's whole holding, an Off-list holder's last,
-  // negative.
-  shareChange: Schema.UndefinedOr(Schema.Number),
-  // % × 100: the change, and the stake the day before and that day, each
-  // undefined where it isn't listed.
-  percentageChange: Schema.UndefinedOr(Schema.Number),
-  stakeBefore: Schema.UndefinedOr(Schema.Number),
-  stakeNow: Schema.UndefinedOr(Schema.Number),
-  // The change in value: the change in shares at the stock's close that
-  // day, in rupiah; undefined with no close.
-  valueChange: Schema.UndefinedOr(Schema.Number),
-})
-export type InvestorHarborDayHolderMove =
-  typeof InvestorHarborDayHolderMove.Type
-
 export const InvestorHarborRead = Schema.Struct({
   // The 5% band's trading day: the one asked for, else the newest;
   // undefined when it is refused or no above-5% day is parsed.
@@ -329,18 +300,6 @@ export const InvestorHarborRead = Schema.Struct({
   // A stock focus's newest register report by the day, when it couldn't be
   // read: `registerReport` is then an older one, or none.
   unreadReport: Schema.UndefinedOr(InvestorHarborUnreadReport),
-  // With no focus, the stocks with the most ≥1% holders in the month; none
-  // with a focus.
-  mostHeld: Schema.Array(
-    Schema.Struct({
-      code: StockCode,
-      issuerName: Schema.String,
-      holders: Schema.Number,
-    })
-  ),
-  // With no focus, the Day's holder moves, the largest change in value
-  // first; none with a focus.
-  dayHolderMoves: Schema.Array(InvestorHarborDayHolderMove),
 })
 export type InvestorHarborRead = typeof InvestorHarborRead.Type
 

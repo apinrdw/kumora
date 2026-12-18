@@ -169,19 +169,17 @@ describe("Investor Harbor's closes", () => {
     })
   )
 
-  it.effect(
-    "are a custodian focus's stocks', and none for the landing view",
-    () =>
-      Effect.gen(function* () {
-        const { layer } = yield* built
-        const custodian = yield* mapOf(ofCustodian, layer)
-        assert.deepStrictEqual(custodian.closes, [
-          { code: AAAA, close: 110 },
-          { code: BBBB, close: 210 },
-          { code: CCCC, close: 310 },
-        ])
-        assert.deepStrictEqual((yield* mapOf(undefined, layer)).closes, [])
-      })
+  it.effect("are a custodian focus's stocks', and none with no focus", () =>
+    Effect.gen(function* () {
+      const { layer } = yield* built
+      const custodian = yield* mapOf(ofCustodian, layer)
+      assert.deepStrictEqual(custodian.closes, [
+        { code: AAAA, close: 110 },
+        { code: BBBB, close: 210 },
+        { code: CCCC, close: 310 },
+      ])
+      assert.deepStrictEqual((yield* mapOf(undefined, layer)).closes, [])
+    })
   )
 
   // A selected holder's details on a custodian's map read every figure a
