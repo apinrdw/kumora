@@ -597,7 +597,7 @@ test("while the Watchlist filter has text, the header says how many watched book
 })
 
 const field = (host: HTMLElement) =>
-  host.querySelector<HTMLInputElement>('input[aria-label="Filter watchlist"]')
+  host.querySelector<HTMLInputElement>('input[type="search"]')
 
 test("when nothing matches, 'No codes match' replaces the watched books, and its Clear brings every one back", async () => {
   const agent = createAgent()

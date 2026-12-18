@@ -146,6 +146,9 @@ export function WatchlistCells({
   )
 }
 
+// The width the header's picker and any field beside it share.
+export const WATCHLIST_FIELD = "w-[180px] min-w-0"
+
 /**
  * A watchlist pane's frame: the "Watchlist" heading, Stale while both feeds
  * are down, Ajaib when `store`'s figures are its fallback, the pane's own
@@ -200,7 +203,7 @@ export function WatchlistFrame({
             label="Add code…"
             placeholder="Add code…"
             onPick={onAdd}
-            className="w-[180px] min-w-0"
+            className={WATCHLIST_FIELD}
           />
         </div>
       </header>
