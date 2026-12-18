@@ -1,11 +1,13 @@
 import {
   INDEX_CODES,
+  STANDOUT_LEVELS,
   sweepKey,
   TradeNumberOrder,
   wibDateAt,
   type AlertSide,
   type RecordedSweeps,
   type SidedSweep,
+  type StandoutLevel,
   type StockCode,
   type Sweep,
   type ViewerDown,
@@ -26,6 +28,9 @@ export interface DayLoad {
   readonly ask: number
 }
 
+// A standout level a row's must be at or under, or every row.
+export type LevelFilter = StandoutLevel | "all"
+
 export interface WatchlistSweepsStore {
   // The watchlist's codes; an index has no sweeps and is passed over. A new
   // code awaits its day load, and a removed code's rows leave.
@@ -37,9 +42,13 @@ export interface WatchlistSweepsStore {
   readonly answer: (load: DayLoad, answer: RecordedSweeps) => void
   // Every watched code's sweeps up to `at` (epoch ms: a recorded day's
   // cursor; live, the end of time), newest first, the newest ROWS of them,
-  // or with `bigOnly` its Big trades alone: the same list until they or `at`
-  // change.
-  readonly rows: (bigOnly: boolean, at?: number) => ReadonlyArray<CodeSweep>
+  // with `bigOnly` its Big trades alone, and at a `level` the standouts at
+  // or under it alone: the same list until they or the arguments change.
+  readonly rows: (
+    bigOnly: boolean,
+    at?: number,
+    level?: LevelFilter
+  ) => ReadonlyArray<CodeSweep>
   // `answered`: what a snapshot answers, its Select and whether it is the
   // first on its socket (`Answered`, market-live-socket.ts).
   readonly apply: (message: ViewerDown, answered?: Answered) => void
@@ -110,7 +119,9 @@ const byMinute = Effect.fnUntraced(function* (sweeps: ReadonlyArray<Sweep>) {
 // newest ROWS from the order, unread until a listener reads it.
 //
 // A live row joins its level from `standouts`, the page's standout store; a
-// recorded day's holds none. A sweep alert marks the row of the sweep its
+// recorded day's holds none. A level's rows are the sweeps `standouts`
+// holds at or under it: a read finds them by their sweep times, as a day
+// can hold far more sweeps than standouts. A sweep alert marks the row of the sweep its
 // first trade starts, as the object names an alert's trades from its sweep's
 // first (candles.test.ts pins it). A snapshot keeps the marks: a restarted
 // object's holds only the alerts it decided since. A snapshot of another WIB
@@ -124,7 +135,7 @@ const byMinute = Effect.fnUntraced(function* (sweeps: ReadonlyArray<Sweep>) {
 // Decision: a socket's nth snapshot answers its nth Select
 // (packages/relay/docs/adr/0032-a-socket-s-nth-snapshot-answers-its-nth-select.md)
 export const makeWatchlistSweepsStore = (
-  standouts: Pick<StandoutStore, "level" | "subscribe">
+  standouts: Pick<StandoutStore, "level" | "shown" | "subscribe">
 ) =>
   Effect.sync((): WatchlistSweepsStore => {
     const codes = new Map<StockCode, Held>()
@@ -137,10 +148,11 @@ export const makeWatchlistSweepsStore = (
       [false, { slots: new Map(), times: [] }],
       [true, { slots: new Map(), times: [] }],
     ])
-    // Each change's number, and by Big only the last read of the rows.
+    // Each change's number, and by Big only and level the last read of the
+    // rows.
     let version = 0
     const reads = new Map<
-      boolean,
+      string,
       {
         readonly version: number
         readonly at: number
@@ -177,6 +189,11 @@ export const makeWatchlistSweepsStore = (
         else high = middle
       }
       return low
+    }
+    // `times` up to `at`, newest first.
+    function* descending(times: ReadonlyArray<number>, at: number) {
+      for (let place = after(times, at) - 1; place >= 0; place--)
+        yield times[place]!
     }
     const put = (order: Order, entry: Entry) => {
       const time = DateTime.toEpochMillis(entry.sweep.time)
@@ -237,19 +254,45 @@ export const makeWatchlistSweepsStore = (
       made.set(sweep, next)
       return next
     }
-    // The newest ROWS of `order` up to `at`.
-    const upTo = (order: Order, at: number) => {
+    // The newest ROWS of `order` up to `at`, of `times` (descending) when
+    // given, whose entries pass `kept`.
+    const upTo = (
+      order: Order,
+      at: number,
+      times: Iterable<number> = descending(order.times, at),
+      kept: (entry: Entry) => boolean = () => true
+    ) => {
       const rows: Array<CodeSweep> = []
-      for (
-        let place = after(order.times, at) - 1;
-        place >= 0 && rows.length < ROWS;
-        place--
-      )
-        for (const entry of order.slots.get(order.times[place]!)!) {
-          if (rows.length === ROWS) break
-          rows.push(row(entry))
+      for (const time of times)
+        for (const entry of order.slots.get(time) ?? []) {
+          if (rows.length === ROWS) return rows
+          if (kept(entry)) rows.push(row(entry))
         }
       return rows
+    }
+    // The newest ROWS of `order` up to `at` at or under `level`: the
+    // watched codes' standouts `standouts` holds at a level at or under it,
+    // as each level shows its own newest, found at their sweep times. A
+    // sweep past every such list has no level the page holds, and drops out.
+    // Decision: each standout level keeps its newest 500 sweeps
+    // (packages/relay/docs/adr/0027-each-standout-level-keeps-its-newest-500-sweeps.md)
+    const standoutsUpTo = (order: Order, at: number, level: StandoutLevel) => {
+      const keys = new Set<string>()
+      const times = new Set<number>()
+      for (const under of STANDOUT_LEVELS)
+        if (under <= level)
+          for (const standout of standouts.shown(under)) {
+            const time = DateTime.toEpochMillis(standout.sweep.time)
+            if (!codes.has(standout.code) || time > at) continue
+            keys.add(Effect.runSync(sweepKey(standout)))
+            times.add(time)
+          }
+      return upTo(
+        order,
+        at,
+        [...times].sort((a, b) => b - a),
+        (entry) => keys.has(Effect.runSync(sweepKey(entry)))
+      )
     }
     const mark = (message: ViewerDown) => {
       if (message._tag === "Snapshot") {
@@ -347,12 +390,15 @@ export const makeWatchlistSweepsStore = (
         held.answered = answered
         changed()
       },
-      rows: (bigOnly, at = Number.POSITIVE_INFINITY) => {
+      rows: (bigOnly, at = Number.POSITIVE_INFINITY, level = "all") => {
         hear()
-        const read = reads.get(bigOnly)
+        const asked = `${bigOnly} ${level}`
+        const read = reads.get(asked)
         if (read?.version === version && read.at === at) return read.rows
-        const rows = upTo(orders.get(bigOnly)!, at)
-        reads.set(bigOnly, { version, at, rows })
+        const order = orders.get(bigOnly)!
+        const rows =
+          level === "all" ? upTo(order, at) : standoutsUpTo(order, at, level)
+        reads.set(asked, { version, at, rows })
         return rows
       },
       apply: (message, answered) => {

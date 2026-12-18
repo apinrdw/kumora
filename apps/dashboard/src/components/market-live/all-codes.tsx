@@ -1,36 +1,22 @@
-import { clientRuntime, type StockCode } from "@workspace/client"
-import {
-  ALERT_LEVEL,
-  STANDOUT_LEVELS,
-  type StandoutLevel,
-  type WibDate,
-} from "@workspace/relay"
-import { cn } from "@workspace/ui/lib/utils"
+import type { StockCode } from "@workspace/client"
+import { ALERT_LEVEL, STANDOUT_LEVELS, type WibDate } from "@workspace/relay"
 import { Effect } from "effect"
 import { useCallback, useState, useSyncExternalStore } from "react"
 
-import { makeStoredValue } from "@/lib/stored-value"
-
 import { CodeSweepList, RowCounts } from "./code-sweep-list"
+import {
+  makeLevelSetting,
+  StandoutLevelPicker,
+  useStoredLevel,
+} from "./standout-level-picker"
 import { makeStandoutStore, type StandoutStore } from "./standout-store"
 
 // Decision: each browser keeps its own settings in localStorage
 // (apps/dashboard/docs/adr/0021-each-browser-keeps-its-own-settings-in-localstorage.md)
 const KEY = "kumora:market-live:standout-level"
 
-// Anything but a stored level reads as ALERT_LEVEL, which lists the sweeps
-// that alert.
-const levelSetting = Effect.runSync(
-  makeStoredValue<StandoutLevel>({
-    key: KEY,
-    parse: (raw) =>
-      Effect.succeed(
-        STANDOUT_LEVELS.find((level) => String(level) === raw) ?? ALERT_LEVEL
-      ),
-    serialize: (level) =>
-      Effect.succeed(level === ALERT_LEVEL ? null : String(level)),
-  })
-)
+// Unpicked, ALERT_LEVEL, which lists the sweeps that alert.
+const levelSetting = makeLevelSetting(KEY, ALERT_LEVEL)
 
 /**
  * The All codes tab (spec apinrdw/kumora#705): the standout sweeps of every
@@ -44,11 +30,7 @@ function AllCodes({
   store: StandoutStore
   onSelect: (code: StockCode) => void
 }) {
-  const level = useSyncExternalStore(
-    levelSetting.subscribe,
-    levelSetting.snapshot,
-    () => ALERT_LEVEL
-  )
+  const level = useStoredLevel(levelSetting, ALERT_LEVEL)
   const shown = useCallback(() => store.shown(level), [store, level])
   const rows = useSyncExternalStore(store.subscribe, shown, shown)
   return (
@@ -62,31 +44,11 @@ function AllCodes({
         <>
           <div className="flex flex-wrap items-center gap-2 text-[13px] font-semibold">
             <h2>Standout sweeps · All codes</h2>
-            <div
-              role="radiogroup"
-              aria-label="Standout level"
-              className="ml-auto flex gap-0.5 text-[11px] font-normal"
-            >
-              {STANDOUT_LEVELS.map((option) => (
-                <button
-                  key={option}
-                  type="button"
-                  role="radio"
-                  aria-checked={option === level}
-                  onClick={() =>
-                    clientRuntime.runSync(levelSetting.write(option))
-                  }
-                  className={cn(
-                    "rounded-md border border-border px-1.5 py-px tabular-nums",
-                    option === level
-                      ? "border-primary text-primary"
-                      : "hover:bg-elevated"
-                  )}
-                >
-                  {option}%
-                </button>
-              ))}
-            </div>
+            <StandoutLevelPicker
+              options={STANDOUT_LEVELS}
+              level={level}
+              setting={levelSetting}
+            />
           </div>
           <p className="mt-0.5 text-[11px] text-muted-foreground tabular-nums">
             Top {level}% of each code's sweeps by side ·{" "}
