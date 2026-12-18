@@ -1,9 +1,9 @@
-import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs"
+import { Tabs, TabsPanel } from "@ui-sdk/react/tabs"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 import { useSyncExternalStore, type ReactNode } from "react"
 
-import { kFocus } from "@/components/k/styles"
+import { KTabBar } from "@/components/k/tab-bar"
 import { useFillViewport } from "@/components/market-live/use-fill-viewport"
 import { useHome, useRehomed, type HomeSlot } from "@/components/use-rehomed"
 import type {
@@ -106,35 +106,16 @@ function Bar<T extends Tab>({
 }: {
   label: string
   tabs: ReadonlyArray<T>
-  // A tab pressed, the shown one too, which ui-sdk doesn't report.
   onPress: (tab: T) => void
   className: string
 }) {
   return (
-    <TabsList
-      aria-label={label}
-      className={cn(
-        "flex gap-0.5 overflow-x-auto rounded-md border border-border bg-sidebar p-0.5 text-[13px]",
-        className
-      )}
-    >
-      {tabs.map((tab) => (
-        // ui-sdk marks the selected tab `data-selected=""`, which the
-        // project's `data-selected:` variant (`="true"`) misses.
-        <TabsTab
-          key={tab}
-          value={tab}
-          onClick={() => onPress(tab)}
-          className={cn(
-            "data-[selected]:bg-elevated m-0 block h-auto min-w-0 flex-auto cursor-pointer truncate rounded-sm border-0 px-2 py-1 text-center text-[13px] font-normal whitespace-nowrap text-muted-foreground hover:text-foreground data-[selected]:text-foreground",
-            kFocus,
-            "focus-visible:-outline-offset-2"
-          )}
-        >
-          {NAMES[tab]}
-        </TabsTab>
-      ))}
-    </TabsList>
+    <KTabBar
+      label={label}
+      tabs={tabs.map((tab) => ({ value: tab, label: NAMES[tab] }))}
+      onPress={onPress}
+      className={className}
+    />
   )
 }
 
