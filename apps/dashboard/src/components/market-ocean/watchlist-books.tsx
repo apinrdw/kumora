@@ -397,7 +397,10 @@ function WatchlistFilter({
  * adds a code; a watched book's × removes it; a click on a watched book selects it. The
  * watchlist is the browser's own, shared with Live Waves. A watched book's pin
  * keeps its code at the front: pinned codes first, then the rest, each in
- * code order; a book that moves for it slides to its new place.
+ * code order; a book that moves for it slides to its new place. The Watchlist
+ * filter (spec apinrdw/kumora#1019) shows only the codes whose stock code or
+ * company name holds its text, in that order; its text is this pane's own
+ * state, which a resize keeps since the pane is re-homed, not remounted.
  */
 export function WatchlistBooks({
   codes,
