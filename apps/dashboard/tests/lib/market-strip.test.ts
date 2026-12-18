@@ -29,7 +29,7 @@ const traded = (
 
 describe("the header strip's market figures", () => {
   it.effect(
-    "sums the day's value and frequency over every code, and counts each code against its previous close",
+    "sums the day's value and frequency over every code, and puts each code in Up, Down or Unchanged against its previous close",
     () =>
       Effect.gen(function* () {
         const flow = yield* makeMarketFlow()
@@ -44,13 +44,94 @@ describe("the header strip's market figures", () => {
             traded("NEWS", 1e8, 10, 500),
           ],
         })
-        expect(yield* marketStrip(flow)).toEqual({
-          value: 8.5e9,
-          frequency: 1_140,
-          up: 2,
-          down: 1,
-          unchanged: 1,
+        const strip = yield* marketStrip(flow)
+        expect(strip.value).toBe(8.5e9)
+        expect(strip.frequency).toBe(1_140)
+        expect(strip.breadth.up.map((row) => row.code).sort()).toEqual([
+          "BBCA",
+          "GOTO",
+        ])
+        expect(strip.breadth.down.map((row) => row.code)).toEqual(["BBRI"])
+        expect(strip.breadth.unchanged.map((row) => row.code)).toEqual(["TLKM"])
+      })
+  )
+
+  it.effect(
+    "gives each Breadth row its last, change, change %, value, volume in lots and frequency",
+    () =>
+      Effect.gen(function* () {
+        const flow = yield* makeMarketFlow()
+        yield* applyBubbles(flow, {
+          settledBefore: T0,
+          // 5e9 Rp at 10,000 is 500,000 shares: 5,000 lots.
+          codes: [traded("BBCA", 5e9, 120, 10_000, 9_500)],
         })
+        const {
+          breadth: { up },
+        } = yield* marketStrip(flow)
+        expect(up).toHaveLength(1)
+        const [row] = up
+        expect(row).toMatchObject({
+          code: "BBCA",
+          last: 10_000,
+          previousClose: 9_500,
+          change: 500,
+          value: 5e9,
+          volume: 5_000,
+          frequency: 120,
+        })
+        expect(row?.changePercent).toBeCloseTo(5.263, 3)
+      })
+  )
+
+  it.effect(
+    "leaves a code with no trade today, or no previous close, out of every group",
+    () =>
+      Effect.gen(function* () {
+        const flow = yield* makeMarketFlow()
+        yield* applyBubbles(flow, {
+          settledBefore: T0,
+          codes: [
+            traded("NEWS", 1e8, 10, 500),
+            {
+              code: StockCode.make("IDLE"),
+              previousClose: 1_000,
+              day: [0, 0, 0, 0, 0],
+              minutes: [],
+            },
+          ],
+        })
+        const { breadth } = yield* marketStrip(flow)
+        expect(breadth).toEqual({ up: [], down: [], unchanged: [] })
+      })
+  )
+
+  it.effect(
+    "moves a code to Down once its last price crosses under its previous close",
+    () =>
+      Effect.gen(function* () {
+        const flow = yield* makeMarketFlow()
+        yield* applyBubbles(flow, {
+          settledBefore: T0,
+          codes: [traded("BBCA", 5e9, 120, 9_300, 9_250)],
+        })
+        expect((yield* marketStrip(flow)).breadth.up).toHaveLength(1)
+        yield* applyBubbles(flow, {
+          settledBefore: T0 + 60_000,
+          codes: [
+            {
+              ...traded("BBCA", 5e9, 120, 9_300, 9_250),
+              day: [6e9, 6e9 / 920_000, 130, 0, 0],
+              minutes: [
+                [T0, 5e9, 5e9 / 930_000, 120, 0, 0, 9_300],
+                [T0 + 60_000, 1e9, 1e9 / 920_000, 10, 0, 0, 9_200],
+              ],
+            },
+          ],
+        })
+        const { breadth } = yield* marketStrip(flow)
+        expect(breadth.up).toEqual([])
+        expect(breadth.down.map((row) => row.code)).toEqual(["BBCA"])
       })
   )
 
@@ -60,9 +141,7 @@ describe("the header strip's market figures", () => {
       expect(yield* marketStrip(flow)).toEqual({
         value: 0,
         frequency: 0,
-        up: 0,
-        down: 0,
-        unchanged: 0,
+        breadth: { up: [], down: [], unchanged: [] },
       })
     })
   )

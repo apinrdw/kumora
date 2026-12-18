@@ -57,13 +57,13 @@ function FlowFigures({ figures }: { figures: MarketStrip }) {
         <b className="num">{Effect.runSync(compact(figures.frequency))}</b>
       </Figure>
       <Figure label="Up">
-        <b className="num text-up">{figures.up}</b>
+        <b className="num text-up">{figures.breadth.up.length}</b>
       </Figure>
       <Figure label="Down">
-        <b className="num text-down">{figures.down}</b>
+        <b className="num text-down">{figures.breadth.down.length}</b>
       </Figure>
       <Figure label="Unchanged">
-        <b className="num">{figures.unchanged}</b>
+        <b className="num">{figures.breadth.unchanged.length}</b>
       </Figure>
     </>
   )

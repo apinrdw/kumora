@@ -1,41 +1,68 @@
 // Market Ocean Bubbles' header strip (spec apinrdw/kumora#427, "The header
 // strip"): the day's regular-board value and frequency over every code, the
-// up / down / unchanged counts, and IHSG's change.
-import type { RecordedDay, WibDate } from "@workspace/relay"
+// Breadth groups, and IHSG's change.
+import type { RecordedDay, StockCode, WibDate } from "@workspace/relay"
 import { Effect } from "effect"
 
 import { lastPrice, type MarketFlow } from "@/lib/bubbles"
 
+/** A code's figures in a Breadth list; volume in lots, as the flow holds it. */
+export interface BreadthRow {
+  readonly code: StockCode
+  readonly last: number
+  readonly previousClose: number
+  readonly change: number
+  readonly changePercent: number
+  readonly value: number
+  readonly volume: number
+  readonly frequency: number
+}
+
+export type BreadthGroup = "up" | "down" | "unchanged"
+
+// Spec apinrdw/kumora#1022: a group's count is its rows' length, so the
+// header's counts and the Breadth lists never disagree.
+export type Breadth = Readonly<Record<BreadthGroup, ReadonlyArray<BreadthRow>>>
+
 export interface MarketStrip {
   readonly value: number
   readonly frequency: number
-  readonly up: number
-  readonly down: number
-  readonly unchanged: number
+  readonly breadth: Breadth
 }
 
-// The day so far over every code `flow` holds. A code counts up, down or
-// unchanged against its previous close; one with none known, or with no
-// last price yet, is left out of the counts.
+// The day so far over every code `flow` holds. A code is Up, Down or
+// Unchanged against its previous close; one with none known, or with no
+// trade today, is in no group.
 export const marketStrip = (flow: MarketFlow) =>
   Effect.sync((): MarketStrip => {
     let value = 0
     let frequency = 0
-    let up = 0
-    let down = 0
-    let unchanged = 0
-    for (const code of flow.codes.values()) {
-      const { day, previousClose } = code
+    const up: Array<BreadthRow> = []
+    const down: Array<BreadthRow> = []
+    const unchanged: Array<BreadthRow> = []
+    for (const [code, held] of flow.codes) {
+      const { day, previousClose } = held
       value += day.value
       frequency += day.frequency
-      const last = lastPrice(code)
+      const last = lastPrice(held)
       if (day.frequency === 0 || previousClose === undefined) continue
       if (last === undefined) continue
-      if (last > previousClose) up++
-      else if (last < previousClose) down++
-      else unchanged++
+      const change = last - previousClose
+      const row: BreadthRow = {
+        code,
+        last,
+        previousClose,
+        change,
+        changePercent: previousClose === 0 ? 0 : (change / previousClose) * 100,
+        value: day.value,
+        volume: day.volume,
+        frequency: day.frequency,
+      }
+      if (change > 0) up.push(row)
+      else if (change < 0) down.push(row)
+      else unchanged.push(row)
     }
-    return { value, frequency, up, down, unchanged }
+    return { value, frequency, breadth: { up, down, unchanged } }
   })
 
 // IHSG's change % at `last`, against the newest sealed day before `today`
