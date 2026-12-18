@@ -28,9 +28,8 @@ let boxRings = 0
 // The text it was last told to write, and a glyph's width as it measures one.
 let written: Array<string> = []
 let glyph = 6
-// The page's fonts, which happy-dom doesn't have: whether any is loading,
-// and the events ui-sdk listens for.
-let fonts: EventTarget & { status: "loading" | "loaded" }
+// The page's fonts, which happy-dom doesn't have: their loading events.
+let fonts: EventTarget
 
 const surfaceContext = () => {
   let arc = { x: 0, y: 0, r: 0 }
@@ -231,7 +230,7 @@ beforeEach(async () => {
   vi.stubGlobal("open", openTab)
   reduced = false
   glyph = 6
-  fonts = Object.assign(new EventTarget(), { status: "loading" as const })
+  fonts = new EventTarget()
   Object.defineProperty(document, "fonts", { value: fonts, configurable: true })
   canvasAt = { x: FRAME.left, y: FRAME.top }
   vi.spyOn(window, "matchMedia").mockImplementation(
@@ -325,13 +324,20 @@ describe("the nodes", () => {
 
 describe("the bubbles' lines", () => {
   test("a font that finishes loading has them measured again", async () => {
-    // Measured in the fallback font while the page's font loads.
+    // Measured in the fallback font, before the page's font arrived.
     expect(written).toContain("AAAA")
     // The loaded font's glyphs are far wider: no line fits its bubble now.
+    // It loaded wholly between two frames, as in a background tab.
     glyph = 60_000
-    fonts.status = "loaded"
+    fonts.dispatchEvent(new Event("loadingdone"))
     await frames(2)
     expect(written).not.toContain("AAAA")
+  })
+
+  test("the canvas stops listening for fonts when it leaves", async () => {
+    const stopped = vi.spyOn(fonts, "removeEventListener")
+    await act(async () => root.render(null))
+    expect(stopped).toHaveBeenCalledWith("loadingdone", expect.any(Function))
   })
 })
 
