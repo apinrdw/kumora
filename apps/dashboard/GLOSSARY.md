@@ -30,6 +30,10 @@ _Avoid_: Favourites, portfolio
 A watchlist code the user keeps at the front of Market Ocean's watchlist: pinned codes come first, then the rest, each group in code order. A code stops being pinned when it leaves the watchlist. Each browser keeps its own.
 _Avoid_: Favourite, starred code
 
+**Watchlist filter**:
+Text typed above Market Ocean's watchlist that narrows its watched books to the codes whose stock code or company name contains it, ignoring case, pinned codes too, and says how many of the watchlist it shows. It narrows only what is shown: the watchlist, its pins and Watchlist sweeps keep every code. Adding a code clears it, and a reload forgets it.
+_Avoid_: Watchlist search (search adds codes), code picker (picks a code to add or select)
+
 **Big trade**:
 A running trade worth at least Rp1 B (one billion rupiah). A sweep worth that much is marked big too, with ◆ and a tint, in the sweep log, the All codes tab and Watchlist sweeps, and each header counts the big rows it shows.
 _Avoid_: Whale trade
