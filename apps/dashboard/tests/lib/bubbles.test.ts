@@ -16,10 +16,10 @@ import {
   applyMessage,
   applyTrades,
   BUBBLE_WINDOWS,
+  bubbleLabel,
   bubbleScale,
   bubbleTone,
   bubblesOf,
-  codeFontSize,
   makeMarketFlow,
   missingFromBackfill,
   sizeFigure,
@@ -879,38 +879,126 @@ describe("radii and labels", () => {
     })
   )
 
-  // A code's width at a 1 px font, about four capitals in the map's bold.
+  // Each line's width at a 1 px font: four capitals in the map's bold, a
+  // metric such as +12.34 % and a size figure such as Rp60.82 M.
   const FOUR_CAPITALS = 2.6
+  const WIDTHS = { code: FOUR_CAPITALS, metric: 3.6, figure: 4.9 }
+  const written = (radius: number, hasLogo = false, widths = WIDTHS) =>
+    Effect.map(bubbleLabel(radius, widths, hasLogo), ({ lines, logo }) => ({
+      lines: lines.map(({ line }) => line),
+      sizes: lines.map(({ size }) => size),
+      logo: logo !== undefined,
+    }))
 
-  it.effect("writes the code of every bubble from the map's 18 px floor", () =>
+  it.effect("writes a four-capital code and nothing else at the floor", () =>
     Effect.gen(function* () {
-      expect(yield* codeFontSize(18, FOUR_CAPITALS)).toBeDefined()
-      // Only All's 4 px floor, over 300 codes, leaves a bubble unwritten.
-      expect(yield* codeFontSize(17.9, FOUR_CAPITALS)).toBeUndefined()
+      expect(yield* written(18)).toEqual({
+        lines: ["code"],
+        sizes: [11],
+        logo: false,
+      })
+    })
+  )
+
+  it.effect("writes the code and its metric in a bubble of about 30 px", () =>
+    Effect.gen(function* () {
+      expect(yield* written(30)).toEqual({
+        lines: ["code", "metric"],
+        sizes: [11, 11],
+        logo: false,
+      })
     })
   )
 
   it.effect(
-    "writes a code at a readable size that fits within its bubble",
+    "gives up the size figure first, then the metric, then the code",
     () =>
       Effect.gen(function* () {
-        // Four capitals at the floor read at 10 px, as on a larger bubble.
-        expect(yield* codeFontSize(18, FOUR_CAPITALS)).toBe(10)
-        for (const radius of [18, 20, 24, 28]) {
-          const size = (yield* codeFontSize(radius, FOUR_CAPITALS))!
-          expect(size * FOUR_CAPITALS).toBeLessThanOrEqual(2 * radius * 0.86)
-          expect(size).toBeGreaterThanOrEqual(7)
-        }
-        // A larger bubble keeps the size it had, a third of its radius.
-        expect(yield* codeFontSize(50, FOUR_CAPITALS)).toBe(18)
-        expect(yield* codeFontSize(120, FOUR_CAPITALS)).toBe(30)
+        const shown = []
+        for (let radius = 80; radius >= 0; radius -= 0.5)
+          shown.push((yield* written(radius)).lines.join(" "))
+        expect([...new Set(shown)]).toEqual([
+          "code metric figure",
+          "code metric",
+          "code",
+          "",
+        ])
       })
   )
 
-  it.effect("writes no code smaller than 7 px", () =>
+  it.effect("writes no line under 11 px at any radius", () =>
     Effect.gen(function* () {
-      // Six wide capitals at the floor would need a font under 7 px.
-      expect(yield* codeFontSize(18, 4.6)).toBeUndefined()
+      for (let radius = 0; radius <= 200; radius += 0.25)
+        for (const hasLogo of [false, true])
+          for (const size of (yield* written(radius, hasLogo)).sizes)
+            expect(size).toBeGreaterThanOrEqual(11)
+    })
+  )
+
+  it.effect("writes nothing in a bubble whose code is too wide at 11 px", () =>
+    Effect.gen(function* () {
+      // Six wide capitals, like ANDA-W, at the floor: once shrunk to 7 px.
+      expect(yield* written(18, false, { ...WIDTHS, code: 4.6 })).toEqual({
+        lines: [],
+        sizes: [],
+        logo: false,
+      })
+    })
+  )
+
+  it.effect("shrinks a long code to its bubble's width, not below 11 px", () =>
+    Effect.gen(function* () {
+      // A third of 50 px is 18 px, but seven wide capitals fit at about 15 px.
+      const { lines, sizes } = yield* written(50, false, {
+        ...WIDTHS,
+        code: 5.5,
+      })
+      expect(lines[0]).toBe("code")
+      expect(sizes[0]).toBeGreaterThan(15)
+      expect(sizes[0]).toBeLessThan(16)
+    })
+  )
+
+  it.effect(
+    "draws the logo only when the code, metric and figure all fit",
+    () =>
+      Effect.gen(function* () {
+        // At 40 px the three lines fit, but not with a logo above them.
+        expect(yield* written(40, true)).toMatchObject({
+          lines: ["code", "metric", "figure"],
+          logo: false,
+        })
+        expect((yield* written(80, true)).logo).toBe(true)
+        expect((yield* written(80, false)).logo).toBe(false)
+        // A bubble that gives up its figure gives up its logo too.
+        for (let radius = 0; radius <= 200; radius += 0.5) {
+          const label = yield* written(radius, true)
+          if (label.logo) expect(label.lines).toHaveLength(3)
+        }
+      })
+  )
+
+  it.effect("stacks the logo and lines apart, inside the bubble", () =>
+    Effect.gen(function* () {
+      for (let radius = 10; radius <= 200; radius += 0.5) {
+        const { lines, logo } = yield* bubbleLabel(radius, WIDTHS, true)
+        // Each line's em box, and the logo's square, top to bottom.
+        const boxes = lines.map(({ y, size }) => [y - size / 2, y + size / 2])
+        if (logo !== undefined) boxes.unshift([logo.y, logo.y + logo.size])
+        for (const [i, [top, bottom]] of boxes.entries()) {
+          expect(top).toBeGreaterThanOrEqual(-radius)
+          expect(bottom).toBeLessThanOrEqual(radius)
+          if (i > 0) expect(top).toBeGreaterThanOrEqual(boxes[i - 1]![1]!)
+        }
+      }
+    })
+  )
+
+  it.effect("keeps the code's 30 px cap and the lines' 0.58 and 0.5", () =>
+    Effect.gen(function* () {
+      expect((yield* written(50)).sizes[0]).toBe(18)
+      expect((yield* written(120)).sizes).toEqual([30, 17.4, 15])
+      expect((yield* written(300, true)).sizes).toEqual([30, 17.4, 15])
     })
   )
 

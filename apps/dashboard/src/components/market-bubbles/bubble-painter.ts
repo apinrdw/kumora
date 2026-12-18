@@ -5,7 +5,7 @@
 import type { SectorName, StockCode } from "@workspace/relay"
 import { Effect } from "effect"
 
-import { codeFontSize, LABEL_RADII } from "@/lib/bubbles"
+import { bubbleLabel } from "@/lib/bubbles"
 
 import {
   LABEL_EDGE,
@@ -48,11 +48,12 @@ const GLOWING = 120
 // What a search leaves of a code that doesn't match it.
 const DIMMED = 0.18
 
-// A logo's width, as a share of its bubble's radius up to a cap, and the
-// gap below it, as a share of its width.
-const LOGO_SHARE = 0.55
-const LOGO_MAX = 64
-const LOGO_GAP = 0.12
+// Each line's weight and colour: the code, its metric %, its size figure.
+const LINE_STYLES = {
+  code: { weight: 800, colour: "label" },
+  metric: { weight: 700, colour: "labelSecondary" },
+  figure: { weight: 600, colour: "labelMuted" },
+} as const
 
 export const makeBubblePainter = Effect.fnUntraced(function* (
   surface: HTMLCanvasElement,
@@ -112,50 +113,48 @@ export const makeBubblePainter = Effect.fnUntraced(function* (
       : undefined
   }
 
-  // How wide a bubble draws its logo, or 0 without one.
-  const logoWidth = (body: Body, radius: number) =>
-    radius >= LABEL_RADII.logo && logoOf(body.code) !== undefined
-      ? Math.min(radius * LOGO_SHARE, LOGO_MAX)
-      : 0
-
-  // The code's width at a 1 px font, measured at 100 px for precision.
-  const codeWidth = (code: string) => {
-    context.font = `800 100px ${palette.font}`
-    return context.measureText(code).width / 100
+  // A line's width at a 1 px font in its weight, measured at 100 px for
+  // precision.
+  const widthAt = (weight: number, text: string) => {
+    context.font = `${weight} 100px ${palette.font}`
+    return context.measureText(text).width / 100
   }
 
+  // The bubble's lines and logo, as bubbleLabel lays them out.
   const label = (body: Body, radius: number) => {
-    const size = Effect.runSync(codeFontSize(radius, codeWidth(body.code)))
-    if (size === undefined) return
-    const lines =
-      radius >= LABEL_RADII.figure ? 3 : radius >= LABEL_RADII.metric ? 2 : 1
-    const lineHeight = size * 0.95
-    // The logo sits above the code, and the whole block stays centred.
-    const across = logoWidth(body, radius)
-    const above = across * (1 + LOGO_GAP)
-    const top = body.y - (lines - 1) * lineHeight * 0.5 + above / 2
-    if (across > 0)
+    const texts = {
+      code: body.code,
+      metric: body.labels.metric,
+      figure: body.labels.size,
+    }
+    const widths = {
+      code: widthAt(LINE_STYLES.code.weight, texts.code),
+      metric: widthAt(LINE_STYLES.metric.weight, texts.metric),
+      figure: widthAt(LINE_STYLES.figure.weight, texts.figure),
+    }
+    // A logo is asked for only once its bubble has room for it, so the
+    // small bubbles load none.
+    const roomy = Effect.runSync(bubbleLabel(radius, widths, true))
+    const logo = roomy.logo === undefined ? undefined : logoOf(body.code)
+    const laid =
+      roomy.logo === undefined || logo !== undefined
+        ? roomy
+        : Effect.runSync(bubbleLabel(radius, widths, false))
+    if (laid.logo !== undefined && logo !== undefined)
       context.drawImage(
-        logoOf(body.code)!,
-        body.x - across / 2,
-        top - lineHeight * 0.5 - above,
-        across,
-        across
+        logo,
+        body.x - laid.logo.size / 2,
+        body.y + laid.logo.y,
+        laid.logo.size,
+        laid.logo.size
       )
     context.textAlign = "center"
     context.textBaseline = "middle"
-    context.fillStyle = palette.label
-    context.font = `800 ${size}px ${palette.font}`
-    context.fillText(body.code, body.x, top)
-    if (lines >= 2) {
-      context.font = `700 ${size * 0.58}px ${palette.font}`
-      context.fillStyle = palette.labelSecondary
-      context.fillText(body.labels.metric, body.x, top + lineHeight * 0.9)
-    }
-    if (lines >= 3) {
-      context.font = `600 ${size * 0.5}px ${palette.font}`
-      context.fillStyle = palette.labelMuted
-      context.fillText(body.labels.size, body.x, top + lineHeight * 1.65)
+    for (const { line, size, y } of laid.lines) {
+      const { weight, colour } = LINE_STYLES[line]
+      context.font = `${weight} ${size}px ${palette.font}`
+      context.fillStyle = palette[colour]
+      context.fillText(texts[line], body.x, body.y + y)
     }
   }
 
