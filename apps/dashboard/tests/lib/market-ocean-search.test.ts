@@ -29,6 +29,20 @@ describe("the Market Ocean search params", () => {
     })
   )
 
+  it.effect(
+    "keeps the Breadth pane's group, and drops one it doesn't know",
+    () =>
+      Effect.gen(function* () {
+        for (const breadth of ["up", "down", "unchanged"])
+          expect((yield* parseMarketOceanSearch({ breadth })).breadth).toBe(
+            breadth
+          )
+        expect(
+          (yield* parseMarketOceanSearch({ breadth: "flat" })).breadth
+        ).toBeUndefined()
+      })
+  )
+
   it.effect("keeps the phone's Watchlist · Book tab", () =>
     Effect.gen(function* () {
       for (const column of ["watchlist", "book"])
@@ -144,6 +158,7 @@ describe("the Market Ocean search params", () => {
             pane: "nowhere",
             market: "bubbles",
             column: "readout",
+            breadth: "sideways",
             event: "",
             panel: "tape",
             big: true,
@@ -156,6 +171,7 @@ describe("the Market Ocean search params", () => {
           pane: undefined,
           market: undefined,
           column: undefined,
+          breadth: undefined,
           event: undefined,
           size: undefined,
           colour: undefined,

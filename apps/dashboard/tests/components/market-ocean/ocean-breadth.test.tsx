@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
 import { StockCode } from "@workspace/relay"
-import { act } from "react"
+import { act, useState, type ComponentProps } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, expect, test } from "vitest"
 
 import { OceanBreadth } from "@/components/market-ocean/ocean-breadth"
-import type { BreadthRow } from "@/lib/market-strip"
+import type { BreadthGroup, BreadthRow } from "@/lib/market-strip"
 
 // React's `act` warns outside a test environment that declares itself.
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
@@ -30,13 +30,20 @@ const mount = (node: React.ReactNode) => {
 const row = (code: string, change: number): BreadthRow => ({
   code: StockCode.make(code),
   last: 1_000 + change,
-  previousClose: 1_000,
   change,
   changePercent: change / 10,
   value: 1e9,
   volume: 10_000,
   frequency: 100,
 })
+
+// The pane as its page holds it: the picked group kept, as the URL keeps it.
+function Picked(
+  props: Omit<ComponentProps<typeof OceanBreadth>, "group" | "onGroup">
+) {
+  const [group, setGroup] = useState<BreadthGroup>("up")
+  return <OceanBreadth {...props} group={group} onGroup={setGroup} />
+}
 
 const BREADTH = {
   up: [row("BBCA", 50), row("TLKM", 10)],
@@ -54,7 +61,7 @@ const codesShown = (container: HTMLElement) =>
 
 test("offers Up, Down and Unchanged sub-tabs, each with its count, Up first", () => {
   const container = mount(
-    <OceanBreadth
+    <Picked
       breadth={BREADTH}
       selected={StockCode.make("BBCA")}
       onSelect={() => {}}
@@ -66,7 +73,7 @@ test("offers Up, Down and Unchanged sub-tabs, each with its count, Up first", ()
 
 test("a sub-tab shows its group's codes", () => {
   const container = mount(
-    <OceanBreadth
+    <Picked
       breadth={BREADTH}
       selected={StockCode.make("BBCA")}
       onSelect={() => {}}
@@ -83,7 +90,7 @@ test("a sub-tab shows its group's codes", () => {
 
 test("follows the newest figures, a code moving from Up to Down", () => {
   const container = mount(
-    <OceanBreadth
+    <Picked
       breadth={BREADTH}
       selected={StockCode.make("BBCA")}
       onSelect={() => {}}
@@ -91,7 +98,7 @@ test("follows the newest figures, a code moving from Up to Down", () => {
   )
   act(() =>
     root?.render(
-      <OceanBreadth
+      <Picked
         breadth={{
           ...BREADTH,
           up: [row("TLKM", 10)],
@@ -104,6 +111,22 @@ test("follows the newest figures, a code moving from Up to Down", () => {
   )
   expect(tabs(container)).toEqual(["Up 1", "Down 2", "Unchanged 3"])
   expect(codesShown(container)).toEqual(["TLKM"])
+})
+
+test("shows the group it is given, and hands up the group picked", () => {
+  const picked: Array<BreadthGroup> = []
+  const container = mount(
+    <OceanBreadth
+      breadth={BREADTH}
+      selected={StockCode.make("BBCA")}
+      onSelect={() => {}}
+      group="down"
+      onGroup={(group) => picked.push(group)}
+    />
+  )
+  expect(codesShown(container)).toEqual(["BBRI"])
+  pickTab(container, "Unchanged")
+  expect(picked).toEqual(["unchanged"])
 })
 
 const pickTab = (container: HTMLElement, name: string) => {
@@ -127,7 +150,7 @@ const searchFor = (input: HTMLInputElement | undefined, text: string) =>
 
 test("one code search narrows every sub-tab's list, and the counts stay the group's", () => {
   const container = mount(
-    <OceanBreadth
+    <Picked
       breadth={{
         up: [row("BBCA", 50), row("TLKM", 10)],
         down: [row("BBRI", -20), row("ASII", -10)],

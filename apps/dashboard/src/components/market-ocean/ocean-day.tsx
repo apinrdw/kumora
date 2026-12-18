@@ -39,7 +39,7 @@ import type { HomeSlot } from "@/components/use-rehomed"
 import { eventKey } from "@/lib/book-events"
 import { rememberStock } from "@/lib/last-stock"
 import type { MarketOceanSearch } from "@/lib/market-ocean-search"
-import type { Breadth } from "@/lib/market-strip"
+import type { Breadth, BreadthGroup } from "@/lib/market-strip"
 import type { MarketEvent } from "@/lib/order-flow-events"
 import type { ClosedMarket } from "@/server/market-live/closed-market"
 
@@ -141,6 +141,17 @@ function useMarketPanes(
     market === "past" ? undefined : bubbles.flow,
     clockOffset
   )
+  // Switching the Breadth group, a view as a bar's tab is, replaces the
+  // entry; Up, the default, leaves the URL.
+  const pickGroup = (group: BreadthGroup) =>
+    void route.navigate({
+      search: (previous) => ({
+        ...previous,
+        breadth: group === "up" ? undefined : group,
+      }),
+      replace: true,
+      resetScroll: false,
+    })
   if (market === "past")
     return {
       figures: undefined,
@@ -167,6 +178,8 @@ function useMarketPanes(
         breadth={strip?.figures.breadth ?? NO_BREADTH}
         selected={view.selected}
         onSelect={view.select}
+        group={route.search.breadth ?? "up"}
+        onGroup={pickGroup}
         freshness={mapFreshness}
       />
     ),
