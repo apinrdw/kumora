@@ -18,7 +18,11 @@ import {
   stockbitOrderBookFrame,
 } from "../support/stockbit"
 import { expect, test } from "../support/test"
-import { WATCHLIST_KEY } from "../support/watchlist"
+import {
+  lastOnDemandCodes,
+  openMarketOcean,
+  WATCHLIST_KEY,
+} from "../support/watchlist"
 
 const PAGE = "/market-ocean"
 
@@ -38,23 +42,6 @@ async function recordSelects(page: Page) {
   return { last: () => selects.at(-1) }
 }
 
-// The Ajaib on-demand set the relay was last sent.
-const lastOnDemandCodes = (received: ReadonlyArray<string>) =>
-  received
-    .map((text) => JSON.parse(text))
-    .filter((message) => message._tag === "OnDemandCodes")
-    .at(-1)?.codes
-
-// Loads the page on BBCA and waits until it is hydrated: its viewer socket
-// opens from an effect.
-async function open(page: Page) {
-  const live = page.waitForEvent("websocket", (socket) =>
-    socket.url().endsWith("/market-live/live")
-  )
-  await page.goto(`${DASHBOARD}${PAGE}?code=BBCA`)
-  await live
-}
-
 test.use({ storageState: MEMBER.storageState })
 
 test.beforeEach(({ request }) => storeRecordedCodeList(request))
@@ -69,7 +56,7 @@ test("a watched book shows dashes, then its best 5 levels a side with Freq colou
     ([key, seeded]) => window.localStorage.setItem(key, JSON.stringify(seeded)),
     [WATCHLIST_KEY, [code]] as const
   )
-  await open(page)
+  await openMarketOcean(page)
   const shown = page
     .getByRole("region", { name: "Watchlist" })
     .locator(`[data-code="${code}"]`)
@@ -148,7 +135,7 @@ test("the header picker adds a watched book and sends it in the next Select, × 
   page,
 }) => {
   const socket = await recordSelects(page)
-  await open(page)
+  await openMarketOcean(page)
   const watchlist = page.getByRole("region", { name: "Watchlist" })
   await expect(watchlist).toContainText("No codes yet. Add one above.")
 
@@ -206,7 +193,7 @@ test("at 5120 px the watched books flow side by side, about 330 px each, and wra
     ([key, seeded]) => window.localStorage.setItem(key, JSON.stringify(seeded)),
     [WATCHLIST_KEY, codes] as const
   )
-  await open(page)
+  await openMarketOcean(page)
   const books = page
     .getByRole("region", { name: "Watchlist" })
     .locator("article[data-code]")
@@ -240,7 +227,7 @@ test("a pinned code's watched book moves to the front, pinned codes A to Z befor
     },
     [WATCHLIST_KEY, ["BBCA", "TLKM", "ASII", "BREN"]] as const
   )
-  await open(page)
+  await openMarketOcean(page)
   const watchlist = page.getByRole("region", { name: "Watchlist" })
   const books = watchlist.locator("article[data-code]")
   const order = () =>
@@ -283,7 +270,7 @@ test("the Watchlist filter narrows the watched books by company name, counts the
     ([key, seeded]) => window.localStorage.setItem(key, JSON.stringify(seeded)),
     [WATCHLIST_KEY, ["BBCA", "BBRI", "BREN", "GOTO", "AMAG"]] as const
   )
-  await open(page)
+  await openMarketOcean(page)
   const watchlist = page.getByRole("region", { name: "Watchlist" })
   const books = watchlist.locator("article[data-code]")
   const order = () =>
@@ -346,7 +333,7 @@ test("the Watchlist filter and the Add code picker each draw one 36 px field, an
     ([key, seeded]) => window.localStorage.setItem(key, JSON.stringify(seeded)),
     [WATCHLIST_KEY, ["BBCA", "BBRI"]] as const
   )
-  await open(page)
+  await openMarketOcean(page)
   const watchlist = page.getByRole("region", { name: "Watchlist" })
   const filter = watchlist.getByRole("searchbox", { name: "Filter watchlist" })
   const add = watchlist.getByRole("combobox", { name: "Add code…" })
@@ -385,7 +372,7 @@ test("a watched book's last price fills from Ajaib's PRICE while Stockbit is los
     ([key, seeded]) => window.localStorage.setItem(key, JSON.stringify(seeded)),
     [WATCHLIST_KEY, [code]] as const
   )
-  await open(page)
+  await openMarketOcean(page)
   const book = page
     .getByRole("region", { name: "Watchlist" })
     .locator(`article[data-code="${code}"]`)
@@ -421,31 +408,6 @@ test("a watched book's last price fills from Ajaib's PRICE while Stockbit is los
   ])
   await expect(book.getByLabel("Last price")).toHaveText("4,120")
   await expect(book).toContainText("1.73%")
-  relay.close()
-})
-
-// 3,000 codes serialize past the 16 KiB a socket attachment may hold.
-test("a watchlist larger than a socket attachment reaches the relay whole as the on-demand set", async ({
-  page,
-}) => {
-  const relay = await openIngest()
-  const codes = Array.from(
-    { length: 3_000 },
-    (_, index) => `W${String(index).padStart(4, "0")}`
-  )
-  await page.addInitScript(
-    ([key, seeded]) => window.localStorage.setItem(key, JSON.stringify(seeded)),
-    [WATCHLIST_KEY, codes] as const
-  )
-  await open(page)
-  await expect(
-    page
-      .getByRole("region", { name: "Watchlist" })
-      .locator("article[data-code]")
-  ).toHaveCount(codes.length)
-  await expect
-    .poll(() => lastOnDemandCodes(relay.received))
-    .toEqual(expect.arrayContaining(codes))
   relay.close()
 })
 
