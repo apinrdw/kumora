@@ -5,7 +5,7 @@
 import type { SectorName, StockCode } from "@workspace/relay"
 import { Effect } from "effect"
 
-import { bubbleLabel } from "@/lib/bubbles"
+import { bubbleLabel, LABEL_LINES, type LabelLine } from "@/lib/bubbles"
 
 import {
   LABEL_EDGE,
@@ -53,7 +53,12 @@ const LINE_STYLES = {
   code: { weight: 800, colour: "label" },
   metric: { weight: 700, colour: "labelSecondary" },
   figure: { weight: 600, colour: "labelMuted" },
-} as const
+} as const satisfies Record<LabelLine, unknown>
+
+// How many measured widths the painter keeps before it starts over: three
+// lines for each of All's 900-odd codes, with room for the figures that
+// change as the day moves.
+const WIDTHS_KEPT = 8192
 
 export const makeBubblePainter = Effect.fnUntraced(function* (
   surface: HTMLCanvasElement,
@@ -113,44 +118,57 @@ export const makeBubblePainter = Effect.fnUntraced(function* (
       : undefined
   }
 
+  // Each text's width at a 1 px font, by weight and text, so a steady frame
+  // measures nothing.
+  const widths = new Map<string, number>()
+
   // A line's width at a 1 px font in its weight, measured at 100 px for
   // precision.
   const widthAt = (weight: number, text: string) => {
+    const key = `${weight} ${text}`
+    const kept = widths.get(key)
+    if (kept !== undefined) return kept
     context.font = `${weight} 100px ${palette.font}`
-    return context.measureText(text).width / 100
+    const width = context.measureText(text).width / 100
+    if (widths.size >= WIDTHS_KEPT) widths.clear()
+    widths.set(key, width)
+    return width
   }
 
   // The bubble's lines and logo, as bubbleLabel lays them out.
   const label = (body: Body, radius: number) => {
-    const texts = {
+    const texts: Record<LabelLine, string> = {
       code: body.code,
       metric: body.labels.metric,
       figure: body.labels.size,
     }
-    const widths = {
-      code: widthAt(LINE_STYLES.code.weight, texts.code),
-      metric: widthAt(LINE_STYLES.metric.weight, texts.metric),
-      figure: widthAt(LINE_STYLES.figure.weight, texts.figure),
-    }
+    const lineWidths = Object.fromEntries(
+      LABEL_LINES.map((line) => [
+        line,
+        widthAt(LINE_STYLES[line].weight, texts[line]),
+      ])
+    ) as Record<LabelLine, number>
     // A logo is asked for only once its bubble has room for it, so the
     // small bubbles load none.
-    const roomy = Effect.runSync(bubbleLabel(radius, widths, true))
-    const logo = roomy.logo === undefined ? undefined : logoOf(body.code)
-    const laid =
-      roomy.logo === undefined || logo !== undefined
-        ? roomy
-        : Effect.runSync(bubbleLabel(radius, widths, false))
-    if (laid.logo !== undefined && logo !== undefined)
+    const withLogo = Effect.runSync(
+      bubbleLabel(radius, lineWidths, { hasLogo: true })
+    )
+    const logo = withLogo.logo === undefined ? undefined : logoOf(body.code)
+    const shown =
+      withLogo.logo === undefined || logo !== undefined
+        ? withLogo
+        : Effect.runSync(bubbleLabel(radius, lineWidths, { hasLogo: false }))
+    if (shown.logo !== undefined && logo !== undefined)
       context.drawImage(
         logo,
-        body.x - laid.logo.size / 2,
-        body.y + laid.logo.y,
-        laid.logo.size,
-        laid.logo.size
+        body.x - shown.logo.size / 2,
+        body.y + shown.logo.y,
+        shown.logo.size,
+        shown.logo.size
       )
     context.textAlign = "center"
     context.textBaseline = "middle"
-    for (const { line, size, y } of laid.lines) {
+    for (const { line, size, y } of shown.lines) {
       const { weight, colour } = LINE_STYLES[line]
       context.font = `${weight} ${size}px ${palette.font}`
       context.fillStyle = palette[colour]

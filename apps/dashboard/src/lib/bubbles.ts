@@ -919,23 +919,26 @@ const flooredK = (
 
 // The lines a bubble writes, the first given up last: its code, its metric %,
 // then its size figure.
-const LABEL_LINES = ["code", "metric", "figure"] as const
-type LabelLine = (typeof LABEL_LINES)[number]
+export const LABEL_LINES = ["code", "metric", "figure"] as const
+export type LabelLine = (typeof LABEL_LINES)[number]
 
-// What a bubble writes: each line with its font size (px) and the offset of
-// its middle from the bubble's centre, and its logo, if drawn, with its side
-// and the offset of its top.
-interface BubbleLabel {
-  readonly lines: ReadonlyArray<{
-    readonly line: LabelLine
-    readonly size: number
-    readonly y: number
-  }>
+// A written line: its font size (px) and the offset of its middle from the
+// bubble's centre.
+type WrittenLine = {
+  readonly line: LabelLine
+  readonly size: number
+  readonly y: number
+}
+
+// What a bubble writes: its lines, and its logo, if drawn, with its side and
+// the offset of its top.
+type BubbleLabel = {
+  readonly lines: ReadonlyArray<WrittenLine>
   readonly logo: { readonly size: number; readonly y: number } | undefined
 }
 
-// The dashboard's smallest text, its micro size (DESIGN.md); no line is
-// written smaller.
+// The dashboard's smallest text, the font size of the `micro` utility in
+// styles.css (DESIGN.md); no line is written smaller.
 const TEXT_FLOOR = 11
 // The share of the circle's width at its height a line may take.
 const WIDTH_SHARE = 0.86
@@ -971,7 +974,7 @@ const stack = (radius: number, rows: ReadonlyArray<LabelRow>, logo: number) => {
   )
   const top = -height / 2
   if (logo > 0 && logo > room(top, top + logo)) return undefined
-  const lines: Array<BubbleLabel["lines"][number]> = []
+  const lines: Array<WrittenLine> = []
   let at = top + above
   for (const { line, size, width } of rows) {
     const next = at + size * LINE_HEIGHT
@@ -990,14 +993,14 @@ const stack = (radius: number, rows: ReadonlyArray<LabelRow>, logo: number) => {
 export const bubbleLabel = (
   radius: number,
   widths: Readonly<Record<LabelLine, number>>,
-  hasLogo: boolean
+  { hasLogo }: { readonly hasLogo: boolean }
 ) =>
   Effect.sync((): BubbleLabel => {
     // The largest code that fits alone: w·s = 2·share·√(r² − (s·height/2)²).
-    const alone =
+    const codeAloneMax =
       (2 * WIDTH_SHARE * radius) /
       Math.hypot(widths.code, WIDTH_SHARE * LINE_HEIGHT)
-    const code = Math.min(30, radius * 0.36, alone)
+    const code = Math.min(30, radius * 0.36, codeAloneMax)
     const rows = LABEL_LINES.map((line) => ({
       line,
       width: widths[line],

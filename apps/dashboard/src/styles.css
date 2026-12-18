@@ -204,6 +204,8 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Its font size is also TEXT_FLOOR in src/lib/bubbles.ts, the smallest
+   text a market bubble writes. */
 @utility micro {
   font-size: 11px;
   line-height: 16px;

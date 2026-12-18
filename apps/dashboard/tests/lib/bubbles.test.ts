@@ -884,7 +884,7 @@ describe("radii and labels", () => {
   const FOUR_CAPITALS = 2.6
   const WIDTHS = { code: FOUR_CAPITALS, metric: 3.6, figure: 4.9 }
   const written = (radius: number, hasLogo = false, widths = WIDTHS) =>
-    Effect.map(bubbleLabel(radius, widths, hasLogo), ({ lines, logo }) => ({
+    Effect.map(bubbleLabel(radius, widths, { hasLogo }), ({ lines, logo }) => ({
       lines: lines.map(({ line }) => line),
       sizes: lines.map(({ size }) => size),
       logo: logo !== undefined,
@@ -981,7 +981,9 @@ describe("radii and labels", () => {
   it.effect("stacks the logo and lines apart, inside the bubble", () =>
     Effect.gen(function* () {
       for (let radius = 10; radius <= 200; radius += 0.5) {
-        const { lines, logo } = yield* bubbleLabel(radius, WIDTHS, true)
+        const { lines, logo } = yield* bubbleLabel(radius, WIDTHS, {
+          hasLogo: true,
+        })
         // Each line's em box, and the logo's square, top to bottom.
         const boxes = lines.map(({ y, size }) => [y - size / 2, y + size / 2])
         if (logo !== undefined) boxes.unshift([logo.y, logo.y + logo.size])
