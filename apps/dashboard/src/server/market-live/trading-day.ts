@@ -1755,6 +1755,8 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
         if (DateTime.isLessThan(now, at)) return yield* wakes.defer("move", at)
       }
       // Read before `tried` counts this try: a try of this step failed.
+      // Decision: a retried cold move step puts only the objects its failed tries didn't
+      // (apps/dashboard/docs/adr/0187-a-retried-cold-move-step-puts-only-what-its-failed-tries-didn-t.md)
       const retry = (yield* wakes.tries("move")) > 0
       yield* Effect.gen(function* () {
         const progress: MoveProgress =

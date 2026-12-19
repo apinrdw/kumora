@@ -161,7 +161,7 @@ const filesStep = Effect.sync((): StepConfig => ({
 // VERSION_CONCURRENCY at a time, then the index's held versions, its insert
 // and the day's record: 2 × ceil(size / VERSION_CONCURRENCY) + 3 calls, so
 // at most 2 × MAX_DAY_DISCLOSURES / VERSION_CONCURRENCY + 5 a page over the
-// day. ~183 minutes; a usual day's ~400 versions take ~2 at
+// day. ~5 hours; a usual day's ~400 versions take ~2 at
 // STORE_SLOWEST_ANSWER, but an annual-report deadline a run backfills would
 // take ~18, past the runtime's 10: IDX listed 1,773 disclosures in each
 // language on 2024-04-30.

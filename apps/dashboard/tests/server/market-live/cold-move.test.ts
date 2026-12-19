@@ -354,6 +354,18 @@ describe("a sealed day's move to R2", () => {
       })
   )
 
+  it.effect("puts each object once over a move that never fails", () =>
+    Effect.gen(function* () {
+      const { day, days } = yield* sealedDay()
+      yield* at("2026-11-24T00:00:00")
+      assert.isTrue(yield* day.move)
+      yield* dueAlarms(day)
+      assert.isTrue(yield* day.emptied)
+      assert.isNotEmpty(days.puts)
+      assert.strictEqual(new Set(days.puts).size, days.puts.length)
+    })
+  )
+
   // apinrdw/kumora#1087: a retried step rewrote every object its failed try
   // had written, about 5 puts a key in Production.
   it.effect(

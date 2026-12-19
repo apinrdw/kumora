@@ -8,7 +8,7 @@ import { NonRetryable } from "@workspace/server"
 import { Effect, Schema } from "effect"
 import { HttpClient } from "effect/http"
 
-import { collectCapped } from "../archive/capped-body.ts"
+import { collectCapped, parseJson } from "../archive/capped-body.ts"
 import { runError } from "../archive/run.ts"
 import {
   type DisclosureKey,
@@ -37,7 +37,10 @@ export const MAX_DAY_DISCLOSURES = 5000
 // The most pages one day's listing in one language asks for, those over
 // MAX_PAGE_BYTES included: 10 full pages read MAX_DAY_DISCLOSURES, and the
 // worst day seen, 2024-10-03 in English, took 33 as pages shrink and grow.
-export const MAX_DAY_REQUESTS = 50
+// A stretch of replies too big for a full page takes ~18 (9 refused as the
+// page halves to one reply, 9 as it grows back), so a day of under
+// MAX_DAY_DISCLOSURES with five such stretches still lists.
+export const MAX_DAY_REQUESTS = 100
 
 // The longest attachment path kept: it is part of the attachment's key in
 // the bucket and of each step result that names it.
@@ -291,13 +294,7 @@ const readPage = Effect.fnUntraced(function* (
       collectCapped(response.stream, MAX_PAGE_BYTES, () => new PageOverCap())
     ),
     Effect.flatMap((bytes) =>
-      Effect.try({
-        try: (): unknown => JSON.parse(new TextDecoder().decode(bytes)),
-        catch: () =>
-          new NonRetryable({
-            message: `IDX's disclosures of ${day} (${language}) aren't JSON`,
-          }),
-      })
+      parseJson(bytes, `IDX's disclosures of ${day} (${language})`)
     ),
     Effect.catchTag("HttpClientError", ({ reason }) =>
       Effect.fail(

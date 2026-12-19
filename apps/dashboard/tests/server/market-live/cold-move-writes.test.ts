@@ -8,7 +8,11 @@ import { StockCode, WibDate } from "@workspace/relay"
 import type { WorkerEnv } from "@workspace/server"
 import { Effect } from "effect"
 
-import { answerKey, type DayBucket } from "@/server/market-live/cold-bucket"
+import {
+  answerKey,
+  dayKeys,
+  type DayBucket,
+} from "@/server/market-live/cold-bucket"
 import {
   moveStep,
   type DayToMove,
@@ -111,7 +115,7 @@ describe("a move's step", () => {
         assert.propertyVal(failed, "_tag", "MoveStepFailed")
         assert.match(
           String((failed as { message: string }).message),
-          /^Answers after C000: \d+ written, 0 already stored, last days\/2026-11-09\//
+          /^Answers after C000: \d+ written, 0 already stored, last put days\/2026-11-09\//
         )
         assert.isFalse(days.objects.has(refused))
         const firstTry = days.puts.length
@@ -131,6 +135,49 @@ describe("a move's step", () => {
         yield* step(clean.bucket, { _tag: "Answers", after: CODES[0]! })
         assert.deepStrictEqual(days.objects, clean.objects)
         assert.deepStrictEqual([...days.puts].sort(), [...clean.puts].sort())
+      })
+  )
+
+  // Each code's book and each Order queue level is its own object, put one
+  // at a time.
+  it.live(
+    "puts each book and each Order queue level once over a failed try and its retry",
+    () =>
+      Effect.gen(function* () {
+        const days = slowBucket()
+        const codes = CODES.slice(0, 5)
+        const levels = codes.map((code) => ({ code, price: 100 }))
+        const moving: DayToMove = {
+          ...day,
+          books: {
+            codes: Effect.succeed(codes),
+            chunksOf: () => Effect.succeed([]),
+          },
+          orderQueues: {
+            levels: (after, limit) =>
+              Effect.succeed(
+                levels
+                  .filter(
+                    (level) => after === undefined || level.code > after.code
+                  )
+                  .slice(0, limit)
+              ),
+            snapshotsOf: () => Effect.succeed([]),
+          },
+        }
+        const keys = yield* dayKeys(DAY)
+        for (const [progress, refused] of [
+          [{ _tag: "Books" }, keys.book(codes[2]!)],
+          [{ _tag: "OrderQueues" }, keys.orderQueue(codes[2]!, 100)],
+        ] as const) {
+          days.refused.add(refused)
+          const failed = yield* Effect.flip(step(days.bucket, progress, moving))
+          assert.propertyVal(failed, "_tag", "MoveStepFailed")
+          days.refused.clear()
+          yield* step(days.bucket, progress, moving, true)
+        }
+        assert.lengthOf(days.puts, 2 * codes.length)
+        assert.strictEqual(new Set(days.puts).size, days.puts.length)
       })
   )
 

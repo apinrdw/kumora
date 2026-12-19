@@ -9,5 +9,6 @@ Storing finer progress, a fact per code or per segment, was the alternative. It 
 Sites:
 
 - `apps/dashboard/src/server/market-live/cold-days.ts`
+- `apps/dashboard/src/server/market-live/trading-day.ts`
 
 Source: apinrdw/kumora#1087
