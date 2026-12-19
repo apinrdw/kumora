@@ -7,7 +7,7 @@ import { assert, describe, it } from "@effect/vitest"
 import { StockCode } from "@workspace/relay"
 import { Effect, Layer } from "effect"
 
-import { KSEI_TYPES } from "@/domain/holdings"
+import { KSEI_TYPES, Month } from "@/domain/holdings"
 import { scrip } from "@/lib/stock-composition"
 import { RunId } from "@/server/archive/run"
 import { parseClassificationMonth } from "@/server/holdings/classification"
@@ -89,9 +89,10 @@ const parsed = Effect.gen(function* () {
 const read = (code: string, month?: string) =>
   Effect.gen(function* () {
     const layer = yield* parsed
-    return yield* stockPage(StockCode.make(code), month).pipe(
-      Effect.provide(layer)
-    )
+    return yield* stockPage(
+      StockCode.make(code),
+      month === undefined ? undefined : Month.make(month)
+    ).pipe(Effect.provide(layer))
   })
 
 const sum = (values: ReadonlyArray<number | undefined>) =>
@@ -233,23 +234,45 @@ describe("the stock page read", () => {
     })
   )
 
-  it.effect("marks a month without the stock, and falls back past it", () =>
-    Effect.gen(function* () {
-      const page = yield* read("WBSA", "2026-03")
-      assert.strictEqual(page.issuerName, "BSA LOGISTICS INDONESIA Tbk")
-      assert.deepStrictEqual(
-        page.months.map(({ held }) => held),
-        [false, true, true, true]
-      )
-      // March has no row for WBSA: the newest month opens instead.
-      assert.strictEqual(page.composition?.month.dataDate, "2026-10-30")
-      // So do a month not archived and one that doesn't parse.
-      for (const month of ["2026-04", "May 2026"])
+  it.effect(
+    "marks a month without the stock, and reads the newest at or before the one asked for",
+    () =>
+      Effect.gen(function* () {
+        const page = yield* read("WBSA", "2026-03")
+        assert.strictEqual(page.issuerName, "BSA LOGISTICS INDONESIA Tbk")
+        assert.deepStrictEqual(
+          page.months.map(({ held }) => held),
+          [false, true, true, true]
+        )
+        // March has no row for WBSA, and no month before it does.
+        assert.isUndefined(page.composition)
+        // A month not archived shows the newest held one before it.
         assert.strictEqual(
-          (yield* read("WBSA", month)).composition?.month.dataDate,
+          (yield* read("WBSA", "2026-06")).composition?.month.dataDate,
+          "2026-05-29"
+        )
+        // A month after the newest shows the newest.
+        assert.strictEqual(
+          (yield* read("WBSA", "2027-01")).composition?.month.dataDate,
           "2026-10-30"
         )
-    })
+      })
+  )
+
+  it.effect(
+    "reads the composition at the Holdings month a month before every report's opens on",
+    () =>
+      Effect.gen(function* () {
+        // BBCA's first month in any monthly report is the classification
+        // report's Mar 2026, so the Holdings month for Jan 2010 is March.
+        assert.strictEqual(
+          (yield* read("BBCA", "2010-01")).composition?.month.dataDate,
+          "2026-03-31"
+        )
+        // AADI's opens on the investor-type report's Nov 2025, before its
+        // first classification month.
+        assert.isUndefined((yield* read("AADI", "2010-01")).composition)
+      })
   )
 
   it.effect("reads listed shares from KSEI's report of the same date", () =>

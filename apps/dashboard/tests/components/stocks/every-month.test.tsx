@@ -1,14 +1,17 @@
 // @vitest-environment happy-dom
+import { StockCode } from "@workspace/relay"
 import { act } from "react"
 import { createRoot } from "react-dom/client"
-import { renderToString } from "react-dom/server"
 import { afterEach, describe, expect, test } from "vitest"
 
-import { EveryMonth } from "@/components/stocks/every-month"
+import { Month } from "@/domain/holdings"
+import { MajorHolders } from "@/components/stocks/major-holders"
 import type {
   Above1Holder,
   MajorHoldersMonth,
 } from "@/server/holdings/stock-page"
+
+import { mountAt } from "../../support/render-at"
 
 // React's `act` warns outside a test environment that declares itself.
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
@@ -76,27 +79,56 @@ document.body.append(container)
 const root = createRoot(container)
 afterEach(() => act(() => root.render(null)))
 
-const render = (selected: string) =>
-  act<void>(() =>
-    root.render(<EveryMonth months={MONTHS} selected={selected} />)
+// Every report month of MONTHS a Holdings month.
+const EVERY = ["2026-07", "2026-08", "2026-09", "2026-10"].map((each) =>
+  Month.make(each)
+)
+
+const panel = (
+  months: ReadonlyArray<MajorHoldersMonth>,
+  holdingsMonth: string,
+  onMonth: (month: string) => void,
+  holdingsMonths: ReadonlyArray<Month>
+) => (
+  <MajorHolders
+    code={StockCode.make("AADI")}
+    months={months}
+    holdingsMonth={Month.make(holdingsMonth)}
+    pick={{ months: holdingsMonths, onMonth }}
+  />
+)
+
+const render = (
+  holdingsMonth: string,
+  months: ReadonlyArray<MajorHoldersMonth> = MONTHS,
+  onMonth: (month: string) => void = () => {},
+  holdingsMonths: ReadonlyArray<Month> = EVERY
+) =>
+  mountAt(root, "/stocks/AADI", () =>
+    panel(months, holdingsMonth, onMonth, holdingsMonths)
   )
 
-const grid = () => container.querySelector('table[aria-label="Every month"]')
+const table = (within: ParentNode = container) =>
+  within.querySelector('table[aria-label="Major holders"]')
 
 const header = () =>
-  [...(grid()?.querySelectorAll("thead th") ?? [])].map((th) => th.textContent)
+  [...(table()?.querySelectorAll("thead th[data-month]") ?? [])].map(
+    (th) => th.textContent
+  )
 
-const rows = () =>
-  [...(grid()?.querySelectorAll("tbody tr") ?? [])].map((tr) => [
-    tr.querySelector("th")?.textContent,
-    ...[...tr.querySelectorAll("td")].map((cell) => cell.textContent),
+// Each row's holder name, then its month cells.
+const rows = (within: ParentNode = container) =>
+  [...(table(within)?.querySelectorAll("tbody tr") ?? [])].map((tr) => [
+    tr.querySelector("[data-holder-name]")?.textContent,
+    ...[...tr.querySelectorAll("td[data-month]")].map(
+      (cell) => cell.textContent
+    ),
   ])
 
-describe("Every month", () => {
-  test("has a row per holder of any month and a column per month, each cell its summed %", async () => {
-    await render("2026-10-30")
-    expect(container.querySelector("h3")?.textContent).toBe("Every month")
-    expect(header()).toEqual(["Holder", "Jul 26", "Aug 26", "Sep 26", "Oct 26"])
+describe("the Major holders table's month columns", () => {
+  test("give each holder of any month its summed % in every month", async () => {
+    await render("2026-10")
+    expect(header()).toEqual(["Jul 26", "Aug 26", "Sep 26", "Oct 26"])
     expect(rows()).toEqual([
       ["ADARO STRATEGIC INVESTMENTS", "·", "41.00", "41.10▲", "41.10"],
       ["PT PARAGA ARTAMIDA", "·", "·", "5.20", "6.00▲"],
@@ -105,76 +137,85 @@ describe("Every month", () => {
     ])
   })
   test("marks a holder back on the list with a small dot, not one listed for the first time", async () => {
-    await render("2026-10-30")
-    const marks = [...(grid()?.querySelectorAll("tbody td span") ?? [])].map(
-      (mark) => [mark.textContent, mark.getAttribute("title")]
-    )
+    await render("2026-10")
+    const marks = [
+      ...(table()?.querySelectorAll("tbody td[data-month] span") ?? []),
+    ].map((mark) => [mark.textContent, mark.getAttribute("title")])
     expect(marks).toContainEqual(["•", "New, back after a month not listed"])
-    expect(
-      container.querySelector(".text-muted-foreground")?.textContent
-    ).toContain(
-      "A dot is a month the holder was not listed: sold out or fell below 1%."
-    )
+    expect(marks.filter(([text]) => text === "•")).toHaveLength(1)
   })
-  test("server-renders as many rows as fit 6,000 cells, fewer of more months, and every row once hydrated", async () => {
-    // 100 months of 2 holders no other month has: 200 rows of 100 cells.
+  test("renders every row once hydrated, past the server's 60 of 100 months", async () => {
+    // 100 months, the newest 61 each with a holder no other month has.
     const months = Array.from({ length: 100 }, (_, at) =>
-      month(new Date(Date.UTC(2020, at, 28)).toISOString().slice(0, 10), [
-        holder(`A${at}`, [row(`ALPHA ${at}`, 300, 300)]),
-        holder(`B${at}`, [row(`BETA ${at}`, 200, 200)]),
-      ])
-    )
-    const last = months.at(-1)?.dataDate ?? ""
-    const server = document.createElement("div")
-    server.innerHTML = renderToString(
-      <EveryMonth months={months} selected={last} />
-    )
-    expect(server.querySelectorAll("tbody tr")).toHaveLength(60)
-    await act<void>(() =>
-      root.render(<EveryMonth months={months} selected={last} />)
-    )
-    expect(
-      rows()
-        .slice(0, 2)
-        .map(([name]) => name)
-    ).toEqual(["ALPHA 99", "BETA 99"])
-    expect(rows()).toHaveLength(200)
-  })
-
-  test("shades every cell the lightest when every holder holds 0%", async () => {
-    await act<void>(() =>
-      root.render(
-        <EveryMonth
-          months={[month("2026-10-30", [holder("ZERO", [row("ZERO", 1, 0)])])]}
-          selected="2026-10-30"
-        />
+      month(
+        new Date(Date.UTC(2020, at, 28)).toISOString().slice(0, 10),
+        at < 39 ? [] : [holder(`A${at}`, [row(`ALPHA ${at}`, 300, 300)])]
       )
     )
-    const cell = grid()?.querySelector<HTMLElement>("tbody td")
+    await render("2028-04", months)
+    expect(rows()[0]?.[0]).toBe("ALPHA 99")
+    expect(rows()).toHaveLength(61)
+  })
+  test("shades every cell the lightest when every holder holds 0%", async () => {
+    await render("2026-10", [
+      month("2026-10-30", [holder("ZERO", [row("ZERO", 1, 0)])]),
+    ])
+    const cell = table()?.querySelector<HTMLElement>("tbody td[data-month]")
     expect(cell?.style.getPropertyValue("--shade")).toBe("8%")
   })
-  test("outlines the selected month and sorts by it, holders not listed in it last and greyed", async () => {
-    await render("2026-09-30")
+  test("outline the shown month, and list a holder listed only later last, greyed, from its first month", async () => {
+    await render("2026-08")
     expect(
-      grid()?.querySelector('thead th[aria-current="true"]')?.textContent
-    ).toBe("Sep 26")
-    expect(rows().map(([name, ...cells]) => [name, cells[2]])).toEqual([
-      ["ADARO STRATEGIC INVESTMENTS", "41.10▲"],
-      ["PT PARAGA ARTAMIDA", "5.20"],
-      ["DELTA FUND", "1.20▼"],
-      ["GAMMA CAPITAL", "·"],
+      table()?.querySelector('thead th[aria-current="true"]')?.textContent
+    ).toBe("Aug 26")
+    expect(rows().map(([name, ...cells]) => [name, cells[1]])).toEqual([
+      ["ADARO STRATEGIC INVESTMENTS", "41.00"],
+      ["GAMMA CAPITAL", "2.00"],
+      ["DELTA FUND", "1.50"],
+      ["PT PARAGA ARTAMIDA", "·"],
     ])
-    const unlisted = [
-      ...(grid()?.querySelectorAll("tbody tr[data-unlisted]") ?? []),
-    ].map((tr) => tr.querySelector("th")?.textContent)
-    expect(unlisted).toEqual(["GAMMA CAPITAL"])
-    // Only the Sep column is outlined, one cell per row.
-    const outlined = [...(grid()?.querySelectorAll("tbody tr") ?? [])].map(
+    const later = table()?.querySelector("tbody tr[data-later]")
+    expect(later?.textContent).toContain(
+      "PT PARAGA ARTAMIDAFirst listed Sep 2026"
+    )
+    // Only the Aug column is outlined, one cell per row.
+    const outlined = [...(table()?.querySelectorAll("tbody tr") ?? [])].map(
       (tr) =>
-        [...tr.querySelectorAll("td")].findIndex((cell) =>
+        [...tr.querySelectorAll("td[data-month]")].findIndex((cell) =>
           cell.hasAttribute("data-selected")
         )
     )
-    expect(outlined).toEqual([2, 2, 2, 2])
+    expect(outlined).toEqual([1, 1, 1, 1])
+  })
+  test("set the Holdings month from a month's header", async () => {
+    const picked: Array<string> = []
+    await render("2026-10", MONTHS, (picks) => picked.push(picks))
+    for (const button of table()?.querySelectorAll<HTMLButtonElement>(
+      "thead th[data-month] button"
+    ) ?? [])
+      await act<void>(() => button.click())
+    expect(picked).toEqual(["2026-07", "2026-08", "2026-09", "2026-10"])
+  })
+  test("offer only the Holdings months: another month's header is plain text", async () => {
+    // Jul has no rows for the stock, so no report makes it a Holdings month.
+    const picked: Array<string> = []
+    await render(
+      "2026-10",
+      MONTHS,
+      (picks) => picked.push(picks),
+      EVERY.slice(1)
+    )
+    const jul = table()?.querySelector<HTMLElement>(
+      'thead th[data-month="2026-07-31"]'
+    )
+    expect(jul?.textContent).toBe("Jul 26")
+    expect(jul?.querySelector("button, [tabindex]")).toBeNull()
+    expect(jul?.outerHTML).not.toContain("cursor-pointer")
+    await act<void>(() => jul?.click())
+    for (const button of table()?.querySelectorAll<HTMLButtonElement>(
+      "thead th[data-month] button"
+    ) ?? [])
+      await act<void>(() => button.click())
+    expect(picked).toEqual(["2026-08", "2026-09", "2026-10"])
   })
 })

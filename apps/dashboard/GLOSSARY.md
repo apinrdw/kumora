@@ -631,7 +631,7 @@ One of the 39 categories a KSEI account holder assigns an investor through know-
 _Avoid_: Investor type, which is KSEI's 9
 
 **Origin**:
-Whether holdings are **local**, **foreign**, or **combined**. A month whose report doesn't split local from foreign (IDX's classification reports before September 2026) has combined holdings only; a split month also has combined, their sum.
+Whether holdings are **local**, **foreign**, or **combined**. A month whose report doesn't split local from foreign (IDX's classification reports before September 2026) has combined holdings only; a split month also has combined, their sum. The Holdings tab's origin switch labels combined **All** (`?origin` left out), and a panel's note says "all holdings" or "all scripless shares" for it.
 _Avoid_: Domicile
 
 **Classification holding**:
@@ -693,6 +693,10 @@ _Avoid_: Free float, which is a different measure
 **Stock page**:
 The page of one stock, `/stocks/<code>`, open to every signed-in member: its broker inventory first, then who holds the stock, from parsed holdings.
 _Avoid_: Ownership page, stock detail
+
+**Holdings month**:
+The one month the stock page's holdings panels show, chosen from every month any of their reports has, the newest by default, with one origin beside it. Each monthly panel shows its own report's month at or before it, and says so when that is an earlier month; a panel with no month at or before it shows it has none. Daily holders keeps its own trading day.
+_Avoid_: As-of month, page month, period
 
 **Shareholders composition**:
 The stock page's panel of one classification report month: the stock's total scripless shares, scrip against scripless, retail against institution, and each KSEI investor type's share of an origin, against the month before.

@@ -695,9 +695,9 @@ describe("Investor Tides, Monthly", () => {
         link.getAttribute("href")
       )
     ).toEqual([
-      "/stocks/TLKM?tab=holdings&holdersMonth=2026-08#major-holders",
+      "/stocks/TLKM?tab=holdings&month=2026-08#major-holders",
       "/investor-harbor?stock=TLKM",
-      "/stocks/TRUE?tab=holdings&holdersMonth=2026-08#major-holders",
+      "/stocks/TRUE?tab=holdings&month=2026-08#major-holders",
       "/investor-harbor?stock=TRUE",
     ])
   })

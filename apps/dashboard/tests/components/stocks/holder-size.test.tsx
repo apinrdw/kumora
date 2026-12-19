@@ -8,7 +8,7 @@ import {
   HolderSize,
   type HolderSizeProps,
 } from "@/components/stocks/holder-size"
-import { KSEI_TYPES, type KseiType } from "@/domain/holdings"
+import { KSEI_TYPES, type KseiType, Month } from "@/domain/holdings"
 import type { Holding } from "@/lib/holder-size"
 import type {
   InvestorTypeHolding,
@@ -65,12 +65,10 @@ const render = (props: Partial<HolderSizeProps>) =>
       <HolderSize
         code={StockCode.make("BBCA")}
         months={[]}
-        month={undefined}
+        holdingsMonth={Month.make("2099-12")}
         origin="all"
         denominator="outstanding"
         view="bars"
-        onMonth={() => {}}
-        onOrigin={() => {}}
         onDenominator={() => {}}
         onView={() => {}}
         {...props}

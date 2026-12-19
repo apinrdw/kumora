@@ -4,7 +4,7 @@ import { runServerEffect } from "@workspace/server"
 import { WibDate } from "@workspace/relay"
 import { Effect, Layer, Schema } from "effect"
 
-import { InvestorHarborQuery, MovesSelection } from "@/domain/holdings"
+import { InvestorHarborQuery, Month, MovesSelection } from "@/domain/holdings"
 import { RANGE_PRESETS } from "@/lib/broker-inventory"
 import { safeRedirect } from "@/lib/redirect"
 import { Auth } from "@/server/auth/auth"
@@ -25,7 +25,7 @@ const services = Layer.mergeAll(Auth.layer, holdingsDbD1, brokerTotalsDbD1)
 const decodeStockPage = Schema.decodeUnknownSync(
   Schema.Struct({
     code: Schema.String,
-    month: Schema.optional(Schema.String),
+    month: Schema.optional(Month),
   })
 )
 
