@@ -2328,13 +2328,20 @@ test.describe.serial("the Broker inventory tab", () => {
   }) => {
     await page.setViewportSize({ width: 1440, height: 900 })
     const days = tradingDaysBeforeToday(80)
-    await page.goto(`${DASHBOARD}/stocks/BBCA?range=1Y&brokers=`)
+    // ZZ never traded: its flat line is pinned on top with no figures, and
+    // the rows below are the segment's.
+    await page.goto(`${DASHBOARD}/stocks/BBCA?range=1Y&brokers=ZZ`)
+    const rest = () => summaryOrder(page).then((codes) => codes.slice(1))
     const RANGE = ["Buyers 6", "Sellers 6", "All 12"]
     await expect.poll(() => segmentCounts(page)).toStrictEqual(RANGE)
     // Both days' x measured before a click pins one: the crosshair stays
     // on a pinned day.
-    const gap = await dayX(page, days, days[55] ?? "")
-    const late = await dayX(page, days, days[75] ?? "")
+    // Retried until hydration lets the pointer mark a day.
+    let [gap, late] = [0, 0]
+    await expect(async () => {
+      gap = await dayX(page, days, days[55] ?? "")
+      late = await dayX(page, days, days[75] ?? "")
+    }).toPass()
     const y = hoverY(await chartArea(page))
     // The gap day: nobody traded, so neither count holds anyone.
     await expect(async () => {
@@ -2352,18 +2359,18 @@ test.describe.serial("the Broker inventory tab", () => {
     await expect(copyLine(page, /day:/)).toHaveText(/^Pinned day:/)
     await segment(page, "Buyers").click()
     await expect
-      .poll(() => summaryOrder(page))
+      .poll(() => rest())
       .toStrictEqual(["NI", "YP", "PD", "CC", "KZ", "AK"])
     await segment(page, "Sellers").click()
     await expect
-      .poll(() => summaryOrder(page))
+      .poll(() => rest())
       .toStrictEqual(["MG", "BK", "ZP", "RX", "CS", "DX"])
     // Cleared, the Range's sellers, most negative first.
     await statusLine(page)
       .getByRole("button", { name: "Clear the pinned day" })
       .click()
     await expect
-      .poll(() => summaryOrder(page))
+      .poll(() => rest())
       .toStrictEqual(["BK", "ZP", "RX", "CS", "DX", "NI"])
     // The gap day pinned: every broker under All, with a dash for each
     // figure, and none under Buyers.
@@ -2374,11 +2381,11 @@ test.describe.serial("the Broker inventory tab", () => {
       .poll(() => segmentCounts(page))
       .toStrictEqual(["Buyers 0", "Sellers 0", "All 12"])
     await segment(page, "All").click()
-    await expect.poll(() => summaryOrder(page)).toHaveLength(12)
+    await expect.poll(() => rest()).toHaveLength(12)
     await expect(summaryRow(page, "YP").locator("td").nth(1)).toHaveText("–")
     await expect(summaryRow(page, "YP").locator("td").last()).toHaveText("–")
     await segment(page, "Buyers").click()
-    await expect.poll(() => summaryOrder(page)).toStrictEqual([])
+    await expect.poll(() => rest()).toStrictEqual([])
     await expect(summaryTable(page)).toContainText("No other net buyers")
   })
 
