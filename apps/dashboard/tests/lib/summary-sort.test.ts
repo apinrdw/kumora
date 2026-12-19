@@ -41,15 +41,17 @@ const brokers = (rows: ReadonlyArray<SummaryRow>) =>
   rows.map(({ broker }) => broker)
 
 describe("sortSummary", () => {
-  it.effect("sorts by net, highest first, by default", () =>
-    Effect.gen(function* () {
-      expect(DEFAULT_SUMMARY_SORT).toEqual({ column: "net", dir: "desc" })
-      const sorted = yield* sortSummary(
-        [...ROWS].reverse(),
-        DEFAULT_SUMMARY_SORT
-      )
-      expect(brokers(sorted)).toEqual(["AK", "YP", "CC", "BK"])
-    })
+  it.effect(
+    "sorts by default net buyers largest first, then net sellers most negative first",
+    () =>
+      Effect.gen(function* () {
+        expect(DEFAULT_SUMMARY_SORT).toEqual({ column: "net", dir: "desc" })
+        const sorted = yield* sortSummary(
+          [...ROWS].reverse(),
+          DEFAULT_SUMMARY_SORT
+        )
+        expect(brokers(sorted)).toEqual(["AK", "BK", "CC", "YP"])
+      })
   )
 
   it.effect("sorts by a column either way", () =>

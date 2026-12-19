@@ -10,7 +10,7 @@ import {
   lineOf,
   plottedLines,
   plottedValues,
-  pressedRows,
+  plotRow,
   rangeStart,
   brokersToDate,
   avgLines,
@@ -20,7 +20,7 @@ import {
   statusFigures,
   type SummaryRow,
   summaryFooter,
-  toggleRow,
+  summaryRead,
   topBrokers,
 } from "@/lib/broker-inventory"
 import type { BrokerInventoryRead } from "@/server/broker-totals/inventory"
@@ -315,62 +315,17 @@ describe("the plotted lines", () => {
   )
 })
 
-describe("a summary row's click", () => {
-  const week = read(
-    WEEK,
-    [],
-    [
-      [0, "AA", "F", 50, 0],
-      [0, "AA", "D", 40, 0],
-      [0, "YP", "D", 10, 0],
-    ]
-  )
+describe("an unplotted summary row's click", () => {
   const AA = BrokerCode.make("AA")
-  const row = (summary: ReadonlyArray<SummaryRow>, key: string) =>
-    Effect.fromNullishOr(summary.find((each) => each.key === key))
 
-  it.effect(
-    "adds its pair under All and its code under a filter, and a second click removes it",
-    () =>
-      Effect.gen(function* () {
-        const all = yield* brokerSummary(week, LOTS)
-        const added = yield* toggleRow(
-          ["buy"],
-          yield* row(all, "AA.D"),
-          LOTS,
-          all
-        )
-        expect(added).toStrictEqual(["buy", "AA.D"])
-        expect(yield* pressedRows(added, all)).toStrictEqual(new Set(["AA.D"]))
-        expect(
-          yield* toggleRow(added, yield* row(all, "AA.D"), LOTS, all)
-        ).toStrictEqual(["buy"])
-        const foreign = yield* brokerSummary(week, FOREIGN)
-        const kept = yield* toggleRow(
-          [],
-          yield* row(foreign, "AA.F"),
-          FOREIGN,
-          foreign
-        )
-        expect(kept).toStrictEqual(["AA"])
-        expect(
-          yield* toggleRow(kept, yield* row(foreign, "AA.F"), FOREIGN, foreign)
-        ).toStrictEqual([])
-      })
-  )
-
-  it.effect(
-    "under All, takes one type's line off a bare code's chip and keeps the other's",
-    () =>
-      Effect.gen(function* () {
-        const all = yield* brokerSummary(week, LOTS)
-        expect(yield* pressedRows([AA, "sell"], all)).toStrictEqual(
-          new Set(["AA.F", "AA.D"])
-        )
-        expect(
-          yield* toggleRow([AA, "sell"], yield* row(all, "AA.F"), LOTS, all)
-        ).toStrictEqual(["AA.D", "sell"])
-      })
+  it.effect("adds its pair under All and its code under a filter", () =>
+    Effect.gen(function* () {
+      expect(yield* plotRow(["buy"], lineAt("AA.D"), LOTS)).toStrictEqual([
+        "buy",
+        "AA.D",
+      ])
+      expect(yield* plotRow([], lineAt("AA.F"), FOREIGN)).toStrictEqual([AA])
+    })
   )
 })
 
@@ -457,10 +412,13 @@ describe("the Broker summary's pinned rows", () => {
       Effect.gen(function* () {
         // Over Monday alone, PD didn't trade, and CC never did.
         const monday = yield* brokerSummary(week, LOTS, [0, 0])
-        const table = yield* pinSummary(monday, lines("ZZ.D", "PD.F", "CC"), {
-          column: "broker",
-          dir: "asc",
-        })
+        const range = yield* brokerSummary(week, LOTS)
+        const table = yield* pinSummary(
+          { rows: monday, range },
+          lines("ZZ.D", "PD.F", "CC"),
+          { column: "broker", dir: "asc" },
+          "all"
+        )
         expect(
           table.pinned.map(({ line, row }) => [line.key, row?.net])
         ).toStrictEqual([
@@ -468,15 +426,51 @@ describe("the Broker summary's pinned rows", () => {
           ["PD.F", undefined],
           ["CC", undefined],
         ])
-        expect(table.rest.map(({ key }) => key)).toStrictEqual(["AA.F", "YP.D"])
+        expect(table.rest.map(({ line }) => line.key)).toStrictEqual([
+          "AA.F",
+          "YP.D",
+        ])
         // The sort orders only the rows below.
-        const byNet = yield* pinSummary(monday, lines("ZZ.D"), {
-          column: "net",
-          dir: "asc",
-        })
+        const byNet = yield* pinSummary(
+          { rows: monday, range: monday },
+          lines("ZZ.D"),
+          { column: "net", dir: "asc" },
+          "all"
+        )
         expect(byNet.pinned.map(({ line }) => line.key)).toStrictEqual(["ZZ.D"])
-        expect(byNet.rest.map(({ key }) => key)).toStrictEqual(["YP.D", "AA.F"])
+        expect(byNet.rest.map(({ line }) => line.key)).toStrictEqual([
+          "YP.D",
+          "AA.F",
+        ])
       })
+  )
+})
+
+describe("what the Broker summary reads", () => {
+  const week = read(
+    WEEK,
+    [],
+    [
+      [0, "AA", "F", 50, 0],
+      [1, "YP", "D", 0, 10],
+      [1, "AA", "F", 0, 20],
+    ]
+  )
+
+  it.effect("reads the marked day, else the range", () =>
+    Effect.gen(function* () {
+      const rows = yield* brokerSummary(week, LOTS)
+      const range = { rows, footer: yield* summaryFooter(week, rows) }
+      expect(yield* summaryRead(week, LOTS, range, { marked: undefined })).toBe(
+        range
+      )
+      const tuesday = yield* summaryRead(week, LOTS, range, { marked: 1 })
+      expect(tuesday.rows.map(({ key, net }) => [key, net])).toStrictEqual([
+        ["YP.D", -10],
+        ["AA.F", -20],
+      ])
+      expect(tuesday.footer.brokers).toBe(2)
+    })
   )
 })
 
