@@ -158,6 +158,14 @@ const SEGMENTS_PER_RUN = 50
 const BOOKS_PER_RUN = 20
 const ORDER_QUEUE_LEVELS_PER_RUN = 100
 
+// A put to R2 from the day's object takes most of a second, so one at a
+// time kept a moving day awake for hours (apinrdw/kumora#1042). A step's
+// code views, nearly all of a day's objects, are written this many at once:
+// each streams into its own gzipped body, so a step holds at most this many
+// on the 128 MB isolate. Books and Order queues stay serial: each is packed
+// whole in memory, and they are a few dozen objects a day.
+const WRITES_AT_ONCE = 8
+
 // The codes after `after`, at most `limit`, and whether any is left past
 // them.
 const slice = (
@@ -252,12 +260,19 @@ const writeAnswers = Effect.fnUntraced(function* (
   // (apps/dashboard/docs/adr/0069-cold-events-are-stored-only-for-codes-with-one.md)
   const withEvents = new Set(yield* day.bookEvents.codes)
   const withFlow = new Set(yield* day.orderFlowEvents.codes)
-  for (const code of run) {
-    for (const _tag of CODE_VIEWS) yield* writeAnswer({ _tag, code })
-    if (withEvents.has(code)) yield* writeAnswer({ _tag: "BookEvents", code })
-    if (withFlow.has(code))
-      yield* writeAnswer({ _tag: "OrderFlowEvents", code })
-  }
+  // A refused write fails the whole step, so its progress never passes an
+  // object left unwritten.
+  yield* Effect.forEach(
+    run.flatMap((code): ReadonlyArray<MovedResource> => [
+      ...CODE_VIEWS.map((_tag) => ({ _tag, code })),
+      ...(withEvents.has(code) ? [{ _tag: "BookEvents", code } as const] : []),
+      ...(withFlow.has(code)
+        ? [{ _tag: "OrderFlowEvents", code } as const]
+        : []),
+    ]),
+    writeAnswer,
+    { concurrency: WRITES_AT_ONCE, discard: true }
+  )
   const next: MoveProgress = more
     ? { _tag: "Answers", after: run.at(-1)! }
     : { _tag: "Tape", tape: { segments: [] } }
