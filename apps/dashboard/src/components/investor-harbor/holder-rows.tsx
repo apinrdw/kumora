@@ -27,7 +27,11 @@ import {
 } from "@/lib/investor-harbor-graph"
 import { nodeId } from "@/lib/investor-harbor-ids"
 
-import { accountsByHolding, accountsOf, AccountLines } from "./account-lines"
+import {
+  securitiesAccountsByHolding,
+  securitiesAccountsOf,
+  SecuritiesAccountLines,
+} from "./securities-account-lines"
 import { dotOf } from "./map-scene"
 import { crossingText, ShownMoveChip } from "./move-chip"
 import { usePoints } from "./pointing"
@@ -40,14 +44,14 @@ type Focus = FocusView & { readonly kind: "stock" | "holder" }
 // its securities accounts and how many of them the server renders, which
 // share one bound as the rows do theirs.
 const rankedOf = Effect.fnUntraced(function* ({ bands, accounts }: Focus) {
-  const byHolding = yield* accountsByHolding(accounts)
+  const byHolding = yield* securitiesAccountsByHolding(accounts)
   const ranked = bands
     .flatMap(({ holders }) => holders)
     .sort((one, other) => other.percentageHundredths - one.percentageHundredths)
   let left = ROWS_SHOWN
   const rows: Array<Ranked> = []
   for (const holder of ranked) {
-    const lines = yield* accountsOf(holder, byHolding)
+    const lines = yield* securitiesAccountsOf(holder, byHolding)
     rows.push({ holder, accounts: lines, bound: left })
     left = Math.max(0, left - lines.length)
   }
@@ -56,7 +60,7 @@ const rankedOf = Effect.fnUntraced(function* ({ bands, accounts }: Focus) {
 
 interface Ranked {
   readonly holder: BandHolder
-  readonly accounts: Effect.Success<ReturnType<typeof accountsOf>>
+  readonly accounts: Effect.Success<ReturnType<typeof securitiesAccountsOf>>
   readonly bound: number
 }
 
@@ -216,7 +220,11 @@ function HolderRow({
         <span>{`${meta} ·`}</span>
         <Move holder={holder} />
       </div>
-      <AccountLines accounts={accounts} bound={bound} className={ACCOUNTS} />
+      <SecuritiesAccountLines
+        accounts={accounts}
+        bound={bound}
+        className={ACCOUNTS}
+      />
     </li>
   )
 }

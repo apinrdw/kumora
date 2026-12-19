@@ -13,7 +13,7 @@ import type { InvestorHarborCustodianLink } from "@/server/holdings/investor-har
 
 import { usePoints } from "./pointing"
 
-type Account = Pick<
+type SecuritiesAccount = Pick<
   InvestorHarborCustodianLink,
   "custodian" | "broker" | "name" | "shares"
 >
@@ -23,14 +23,15 @@ const holdingOf = ({ code, holder }: Pick<BandHolder, "code" | "holder">) =>
 
 // Each above-5% holding's accounts, each custodian once, most shares first,
 // by `holdingOf`: one pass over the links, however many holdings.
-export const accountsByHolding = (
+export const securitiesAccountsByHolding = (
   links: ReadonlyArray<InvestorHarborCustodianLink>
 ) =>
   Effect.gen(function* () {
-    const byHolding = new Map<string, Map<string, Account>>()
+    const byHolding = new Map<string, Map<string, SecuritiesAccount>>()
     for (const link of links) {
       const holding = yield* holdingOf(link)
-      const byId = byHolding.get(holding) ?? new Map<string, Account>()
+      const byId =
+        byHolding.get(holding) ?? new Map<string, SecuritiesAccount>()
       byHolding.set(holding, byId)
       const known = byId.get(link.custodian)
       byId.set(link.custodian, {
@@ -39,25 +40,28 @@ export const accountsByHolding = (
       })
     }
     return new Map(
-      Array.from(byHolding, ([holding, byId]): [string, Array<Account>] => [
-        holding,
-        [...byId.values()].sort(
-          (a, b) => b.shares - a.shares || a.name.localeCompare(b.name)
-        ),
-      ])
+      Array.from(
+        byHolding,
+        ([holding, byId]): [string, Array<SecuritiesAccount>] => [
+          holding,
+          [...byId.values()].sort(
+            (a, b) => b.shares - a.shares || a.name.localeCompare(b.name)
+          ),
+        ]
+      )
     )
   })
 
-// A holder's accounts in `accountsByHolding`: an above-5% holding's alone.
-export const accountsOf = (
+// A holder's accounts in `securitiesAccountsByHolding`: an above-5% holding's alone.
+export const securitiesAccountsOf = (
   holder: BandHolder,
-  byHolding: ReadonlyMap<string, ReadonlyArray<Account>>
+  byHolding: ReadonlyMap<string, ReadonlyArray<SecuritiesAccount>>
 ) =>
   Effect.map(holdingOf(holder), (holding) =>
     holder.band === "5%" ? (byHolding.get(holding) ?? []) : []
   )
 
-function AccountLine({ account }: { account: Account }) {
+function SecuritiesAccountLine({ account }: { account: SecuritiesAccount }) {
   const points = usePoints(
     Effect.runSync(nodeId("custodian", account.custodian))
   )
@@ -79,13 +83,13 @@ function AccountLine({ account }: { account: Account }) {
   )
 }
 
-export function AccountLines({
+export function SecuritiesAccountLines({
   accounts,
   bound,
   className,
 }: {
-  // The holding's, from `accountsOf`.
-  accounts: ReadonlyArray<Account>
+  // The holding's, from `securitiesAccountsOf`.
+  accounts: ReadonlyArray<SecuritiesAccount>
   // How many the server renders: what the rows above left of their one bound.
   bound: number
   className?: string
@@ -97,7 +101,7 @@ export function AccountLines({
           (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md) */}
       <BoundedRows rows={accounts} bound={bound}>
         {(account): ReactNode => (
-          <AccountLine key={account.custodian} account={account} />
+          <SecuritiesAccountLine key={account.custodian} account={account} />
         )}
       </BoundedRows>
     </ul>

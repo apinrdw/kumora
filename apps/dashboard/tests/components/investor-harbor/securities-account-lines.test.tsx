@@ -95,11 +95,11 @@ const accountsOf = (li: Element) =>
     textOf
   )
 
-const allAccounts = () => [
+const allSecuritiesAccounts = () => [
   ...holders().querySelectorAll('ul[aria-label="Securities accounts"] > li'),
 ]
 
-describe("The account lines around a stock", () => {
+describe("The securities account lines around a stock", () => {
   test("list GOTO's above-5% holders' accounts in it, a broker's code in a chip", async () => {
     await mount("goto")
     expect(accountsOf(row("7.65% SVF GT SUBCO"))).toEqual([
@@ -111,7 +111,7 @@ describe("The account lines around a stock", () => {
     expect(accountsOf(row("7.13% PT GOTO GOJEK TOKOPEDIA TBK"))).toEqual([
       "KI CIPTADANA SEKURITAS ASIA 84.87 B shares",
     ])
-    expect(allAccounts()).toHaveLength(3)
+    expect(allSecuritiesAccounts()).toHaveLength(3)
   })
 
   test("give the broker's code alone a chip, and name no kind of custodian", async () => {
@@ -129,7 +129,9 @@ describe("The account lines around a stock", () => {
 
   test("point at their custodian's node", async () => {
     await mount("goto")
-    expect(allAccounts().map((li) => li.getAttribute("data-points"))).toEqual([
+    expect(
+      allSecuritiesAccounts().map((li) => li.getAttribute("data-points"))
+    ).toEqual([
       "custodian:NAME:AG BANK BUT DEUTSCHE",
       "custodian:NAME:A CITIBANK N",
       "custodian:KI",
@@ -141,12 +143,12 @@ describe("The account lines around a stock", () => {
     async (name) => {
       await mount(name)
       expect(rows().length).toBeGreaterThan(1)
-      expect(allAccounts()).toEqual([])
+      expect(allSecuritiesAccounts()).toEqual([])
     }
   )
 })
 
-describe("The account lines around a holder", () => {
+describe("The securities account lines around a holder", () => {
   test("list each above-5% stock's accounts in that stock, most shares first", async () => {
     await mount("dwimuria")
     expect(accountsOf(row("10.24% SSIA"))).toEqual([
@@ -157,6 +159,6 @@ describe("The account lines around a holder", () => {
     expect(accountsOf(row("7.45% TOWR"))).toEqual([
       "SQ BCA SEKURITAS 4.4 B shares",
     ])
-    expect(allAccounts()).toHaveLength(4)
+    expect(allSecuritiesAccounts()).toHaveLength(4)
   })
 })

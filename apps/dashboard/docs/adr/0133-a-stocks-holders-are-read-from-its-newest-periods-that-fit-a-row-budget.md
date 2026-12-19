@@ -76,7 +76,7 @@ Sites:
 - `apps/dashboard/src/components/admin/disclosures/day-detail.tsx`
 - `apps/dashboard/src/components/admin/disclosures/needs-attention.tsx`
 - `apps/dashboard/src/components/admin/disclosures/run-log.tsx`
-- `apps/dashboard/src/components/investor-harbor/account-lines.tsx`
+- `apps/dashboard/src/components/investor-harbor/securities-account-lines.tsx`
 - `apps/dashboard/src/components/investor-harbor/holder-moves.tsx`
 - `apps/dashboard/src/components/investor-harbor/holder-rows.tsx`
 - `apps/dashboard/src/components/investor-harbor/owners.tsx`
