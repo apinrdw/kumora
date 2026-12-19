@@ -2,7 +2,9 @@ import { Effect } from "effect"
 
 import { compactIdr, directionTone } from "@/lib/format"
 
-/** A net is a balance: its sign and colour, no triangle (dashboard ADR 0168). */
+// Decision: a change shows ▲/▼ and no sign; a balance keeps its +/− sign
+// (apps/dashboard/docs/adr/0168-only-a-change-gets-a-triangle-a-balance-keeps-its-sign.md)
+/** A net is a balance: its sign and colour, no triangle. */
 export function Net({ value }: { value: number }) {
   return (
     <span className={Effect.runSync(directionTone(value))}>

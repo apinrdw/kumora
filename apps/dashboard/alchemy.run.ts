@@ -78,6 +78,9 @@ const BrokerTotalsDb = apacDatabase(
 // so Production's survives a stack destroy. apps/e2e/reset-test-stage.ts
 // reads its state file, DayCloseDb.json, by this id, and
 // apps/e2e/support/day-close.ts seeds its tables by it.
+// Decision: a data set gets a D1 of its own, read replication off
+// (apps/dashboard/docs/adr/0001-each-data-set-gets-its-own-d1-with-read-replication-off.md)
+//
 // Decision: a Day close is kept at the seal, in a D1 of its own
 // (apps/dashboard/docs/adr/0184-a-day-close-is-kept-at-the-seal-in-a-d1-of-its-own.md)
 //

@@ -10,5 +10,6 @@ Sites:
 - `apps/dashboard/src/server/archive/report-index.ts`
 - `apps/dashboard/src/server/disclosures/disclosure-index.ts`
 - `apps/dashboard/src/server/register-reports/store.ts`
+- `apps/dashboard/src/server/day-close/db.ts`
 
 Source: apinrdw/kumora#355, apinrdw/kumora#419, apinrdw/kumora#659

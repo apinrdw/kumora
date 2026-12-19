@@ -16,5 +16,6 @@ Sites:
 - `apps/dashboard/src/components/market-live/footprint-canvas.tsx`
 - `apps/dashboard/src/components/market-ocean/breadth-list.tsx`
 - `apps/dashboard/src/components/market-ocean/watchlist-books.tsx`
+- `apps/dashboard/src/components/market-summary/net.tsx`
 
 Source: none
