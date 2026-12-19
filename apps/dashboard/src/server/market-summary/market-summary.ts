@@ -12,7 +12,9 @@ import { DateTime, Effect } from "effect"
 
 import {
   breadthOf,
+  gainersAndLosersOf,
   ihsgOf,
+  mostActiveOf,
   sectorsOf,
   type MarketSummary,
   type Part,
@@ -72,6 +74,8 @@ export const marketSummaryRead = Effect.fnUntraced(function* (
       sectorsOf(latest.closes, (code) => map.sectors[code]?.sector)
     ),
   ])
+  const gainersAndLosers = yield* gainersAndLosersOf(latest.closes)
+  const mostActive = yield* mostActiveOf(latest.closes)
   return {
     _tag: "Day",
     day: latest.day,
@@ -80,6 +84,8 @@ export const marketSummaryRead = Effect.fnUntraced(function* (
     parts: {
       ihsg: partOf(ihsg),
       breadth: ready(breadth),
+      gainersAndLosers: ready(gainersAndLosers),
+      mostActive: ready(mostActive),
       sectors: ready(sectors),
     },
   } satisfies MarketSummary

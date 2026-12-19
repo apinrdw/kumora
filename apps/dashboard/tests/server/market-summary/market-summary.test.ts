@@ -42,6 +42,24 @@ const close = (
   regularValue: 2e9,
 })
 
+// A code as a ranked list holds it, with `close`'s figures.
+const ranked = (code: string, last: number, changePercent: number) => ({
+  code: StockCode.make(code),
+  last,
+  changePercent,
+  value: 2e9,
+  volume: 1_000,
+  frequency: 50,
+})
+
+// Every code ties under each ranking, so Most active lists them A to Z.
+const activeOrder = [
+  ranked("ASII", 5_000, 0),
+  ranked("BBCA", 8_100, 1.25),
+  ranked("BBRI", 4_200, 5),
+  ranked("TLKM", 2_850, -5),
+]
+
 const sealed = (
   day: WibDate,
   ihsgClose: number,
@@ -92,6 +110,24 @@ describe("Market Summary's day", () => {
             breadth: {
               state: "ready",
               value: { up: 2, down: 1, unchanged: 1 },
+            },
+            gainersAndLosers: {
+              state: "ready",
+              value: {
+                gainers: [
+                  ranked("BBRI", 4_200, 5),
+                  ranked("BBCA", 8_100, 1.25),
+                ],
+                losers: [ranked("TLKM", 2_850, -5)],
+              },
+            },
+            mostActive: {
+              state: "ready",
+              value: {
+                value: activeOrder,
+                volume: activeOrder,
+                frequency: activeOrder,
+              },
             },
             sectors: {
               state: "ready",

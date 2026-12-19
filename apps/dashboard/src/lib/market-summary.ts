@@ -113,6 +113,105 @@ export const sectorsOf = Effect.fnUntraced(function* (
   )
 })
 
+/**
+ * A code as a ranked list shows it: its last price, its change % against
+ * the exchange's previous close (none without one), and its day's value in
+ * rupiah, volume in lots and frequency over every board.
+ */
+export interface RankedCode {
+  readonly code: StockCode
+  readonly last: number
+  readonly changePercent?: number
+  readonly value: number
+  readonly volume: number
+  readonly frequency: number
+}
+
+const RANKED = 10
+
+const rankedOf = ({
+  code,
+  last,
+  previousClose,
+  value,
+  volume,
+  frequency,
+}: DayClose): RankedCode => ({
+  code,
+  last,
+  ...(previousClose === undefined || previousClose === 0
+    ? {}
+    : { changePercent: ((last - previousClose) / previousClose) * 100 }),
+  value,
+  volume,
+  frequency,
+})
+
+// The first ten of `rows` by `by`, largest first, ties by code A to Z.
+const topTen = (
+  rows: ReadonlyArray<RankedCode>,
+  by: (row: RankedCode) => number
+) =>
+  [...rows]
+    .sort(
+      (a, b) =>
+        by(b) - by(a) || (a.code < b.code ? -1 : a.code > b.code ? 1 : 0)
+    )
+    .slice(0, RANKED)
+
+/** The regular-board value, in rupiah, a code needs to be a Top gainer or loser. */
+export const GAINERS_FLOOR = 1e9
+
+/** Top gainers and Top losers: ten codes each. */
+export interface GainersAndLosers {
+  readonly gainers: ReadonlyArray<RankedCode>
+  readonly losers: ReadonlyArray<RankedCode>
+}
+
+/**
+ * The ten codes that rose most and the ten that fell most by change %, ties
+ * by code A to Z, among codes that traded at least `GAINERS_FLOOR` on the
+ * regular board, so an illiquid code jumping on a few lots stays out.
+ */
+export const gainersAndLosersOf = (closes: ReadonlyArray<DayClose>) =>
+  Effect.sync(() => {
+    const moved = closes
+      .filter(({ regularValue }) => regularValue >= GAINERS_FLOOR)
+      .map(rankedOf)
+    const change = (row: RankedCode) => row.changePercent ?? 0
+    return {
+      gainers: topTen(
+        moved.filter((row) => change(row) > 0),
+        change
+      ),
+      losers: topTen(
+        moved.filter((row) => change(row) < 0),
+        (row) => -change(row)
+      ),
+    } satisfies GainersAndLosers
+  })
+
+/** What Most active can rank by: value, volume in lots, or frequency. */
+export type ActiveBy = "value" | "volume" | "frequency"
+
+/** Most active: ten codes under each ranking. */
+export type MostActive = Readonly<Record<ActiveBy, ReadonlyArray<RankedCode>>>
+
+/**
+ * The ten codes with the most value, the most volume and the most
+ * frequency over every board, ties by code A to Z; a code that didn't trade
+ * is in none.
+ */
+export const mostActiveOf = (closes: ReadonlyArray<DayClose>) =>
+  Effect.sync(() => {
+    const traded = closes.filter(({ frequency }) => frequency > 0).map(rankedOf)
+    return {
+      value: topTen(traded, (row) => row.value),
+      volume: topTen(traded, (row) => row.volume),
+      frequency: topTen(traded, (row) => row.frequency),
+    } satisfies MostActive
+  })
+
 /** IHSG's close, and its change from the trading day before when known. */
 export interface IhsgClose {
   readonly close: number
@@ -179,6 +278,8 @@ export type Part<A> =
 export interface SummaryParts {
   readonly ihsg: Part<IhsgClose>
   readonly breadth: Part<BreadthCounts>
+  readonly gainersAndLosers: Part<GainersAndLosers>
+  readonly mostActive: Part<MostActive>
   readonly sectors: Part<ReadonlyArray<SectorChange>>
 }
 
