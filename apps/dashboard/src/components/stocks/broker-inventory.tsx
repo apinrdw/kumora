@@ -54,6 +54,7 @@ import {
   pressedRows,
   RANGE_PRESETS,
   type RangePreset,
+  type Scale,
   summaryFooter,
   toggleRow,
 } from "@/lib/broker-inventory"
@@ -126,6 +127,11 @@ const INVESTORS: ReadonlyArray<{ value: Investor; label: string }> = [
   { value: "domestic", label: "Domestic" },
 ]
 
+const SCALES: ReadonlyArray<{ value: Scale; label: string }> = [
+  { value: "own", label: "Own range" },
+  { value: "shared", label: "Shared" },
+]
+
 const decodeDate = Schema.decodeUnknownOption(WibDate)
 
 // Everything the tab shows under `lens` with `chips` plotted: the summary
@@ -194,6 +200,8 @@ export function BrokerInventory({
   onSelection,
   sort,
   onSort,
+  scale,
+  onScale,
 }: {
   code: StockCode
   read: BrokerInventoryRead
@@ -209,6 +217,9 @@ export function BrokerInventory({
   // The Broker summary's sort, from the URL.
   sort: SummarySort
   onSort: (sort: SummarySort) => void
+  // How the plotted lines share the chart's height, from the URL.
+  scale: Scale
+  onScale: (scale: Scale) => void
 }) {
   const view = useMemo(
     () => Effect.runSync(inventoryView(read, lens, chips)),
@@ -239,6 +250,8 @@ export function BrokerInventory({
       onChips={onChips}
       allAvg={allAvg}
       onAllAvg={setAllAvg}
+      scale={scale}
+      onScale={onScale}
     />
   )
   return (
@@ -264,6 +277,7 @@ export function BrokerInventory({
           read={read}
           view={view}
           measure={lens.measure}
+          scale={scale}
           selection={selection}
           onSelection={onSelection}
           avgLines={shown}
@@ -374,8 +388,8 @@ function Field({ label, children }: { label: ReactNode; children: ReactNode }) {
   )
 }
 
-// The Range, with the days it covers, the Measure, the Investor and the
-// plotted-brokers chips, over the chart.
+// The Range, with the days it covers, the Measure, the Investor, the
+// plotted-brokers chips and the Scale, over the chart.
 function FilterStrip({
   read,
   window,
@@ -387,6 +401,8 @@ function FilterStrip({
   onChips,
   allAvg,
   onAllAvg,
+  scale,
+  onScale,
 }: {
   read: BrokerInventoryRead
   window: InventoryWindow
@@ -399,6 +415,8 @@ function FilterStrip({
   // "Avg lines: all": every plotted line's Avg lines on the price axis.
   allAvg: boolean
   onAllAvg: (all: boolean) => void
+  scale: Scale
+  onScale: (scale: Scale) => void
 }) {
   const choice: RangeChoice = "range" in window ? window.range : "custom"
   // A picked date that parses, From kept before To.
@@ -480,6 +498,14 @@ function FilterStrip({
             <AllAvgSwitch on={allAvg} onSwitch={onAllAvg} />
           </div>
         </Field>
+        <Field label="Scale">
+          <Picks
+            label="Scale"
+            options={SCALES}
+            value={scale}
+            onPick={onScale}
+          />
+        </Field>
       </div>
       {read.pending !== undefined && (
         <p className="text-warning text-[12px]">
@@ -533,6 +559,7 @@ function ChartAndLegend({
   read,
   view,
   measure,
+  scale,
   selection,
   onSelection,
   avgLines: shownAvg,
@@ -545,6 +572,7 @@ function ChartAndLegend({
   read: BrokerInventoryRead
   view: InventoryView
   measure: Measure
+  scale: Scale
   selection: DaySpan | undefined
   onSelection: (span: DaySpan | undefined) => void
   // The Avg lines shown, and the line a legend row or tag has the pointer.
@@ -591,7 +619,7 @@ function ChartAndLegend({
               built={read.built}
               candles={read.candles}
               lines={view.lines}
-              measure={measure}
+              netAxis={{ measure, scale }}
               marked={marked}
               pinned={pinned !== undefined}
               selection={selection}

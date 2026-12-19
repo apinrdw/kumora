@@ -28,7 +28,7 @@ import type {
   DaySpan,
   Line,
   LineKey,
-  Measure,
+  NetAxis,
 } from "@/lib/broker-inventory"
 import type { PlotBox } from "@/components/stocks/broker-inventory-canvas"
 import { viewInRange } from "@/lib/days-in-view"
@@ -88,7 +88,7 @@ export function BrokerInventoryChart({
   built,
   candles,
   lines,
-  measure,
+  netAxis,
   marked,
   pinned,
   selection,
@@ -106,8 +106,9 @@ export function BrokerInventoryChart({
   built: ReadonlyArray<boolean>
   candles: CandleColumns
   lines: ReadonlyArray<InventoryLine>
-  // What the lines' nets count, for the text copy's last values.
-  measure: Measure
+  // How the lines share the plot's height, and what their nets count, for
+  // the text copy's last values.
+  netAxis: NetAxis
   // The hovered or pinned day, marked with a crosshair.
   marked: number | undefined
   pinned: boolean
@@ -143,6 +144,7 @@ export function BrokerInventoryChart({
               built={built}
               candles={candles}
               lines={lines}
+              scale={netAxis.scale}
               marked={marked}
               pinned={pinned}
               selection={selection}
@@ -167,7 +169,7 @@ export function BrokerInventoryChart({
         built={built}
         candles={candles}
         lines={lines}
-        measure={measure}
+        netAxis={netAxis}
         marked={marked}
         pinned={pinned}
         selection={selection}

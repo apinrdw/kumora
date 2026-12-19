@@ -97,7 +97,25 @@ export const DEFAULT_LENS = {
 // lowest and highest net over the range, or all on one net axis, to compare
 // sizes.
 export type Scale = "own" | "shared"
-export const DEFAULT_SCALE: Scale = "own"
+export const DEFAULT_SCALE = "own" satisfies Scale
+
+// What the chart's net axis reads: what its nets count, and how its lines
+// share it.
+export interface NetAxis {
+  readonly measure: Measure
+  readonly scale: Scale
+}
+
+// A line's running nets as the chart plots them under `scale`: as they are
+// on the one net axis, or under Own range from 0 at its lowest to 1 at its
+// highest, a flat line at the middle. Its tag still prints the raw net.
+export const plottedValues = (values: ReadonlyArray<number>, scale: Scale) =>
+  Effect.sync((): ReadonlyArray<number> => {
+    if (scale === "shared") return values
+    const low = Math.min(...values)
+    const span = Math.max(...values) - low
+    return values.map((value) => (span === 0 ? 0.5 : (value - low) / span))
+  })
 
 // The investor type a foreign or domestic filter keeps.
 const INVESTOR_TYPE = {

@@ -10,7 +10,12 @@ import BrokerInventoryCanvas, {
   type PlotBox,
 } from "@/components/stocks/broker-inventory-canvas"
 import type { ShownAvgLine } from "@/components/stocks/broker-inventory-chart"
-import { BrokerPair, type DaySpan, type LineKey } from "@/lib/broker-inventory"
+import {
+  BrokerPair,
+  type DaySpan,
+  type LineKey,
+  type Scale,
+} from "@/lib/broker-inventory"
 import type { CandleColumns } from "@/server/broker-totals/inventory"
 
 // React's `act` warns outside a test environment that declares itself.
@@ -332,6 +337,8 @@ interface Props {
   readonly days?: ReadonlyArray<WibDate>
   readonly range?: readonly [from: WibDate, to: WibDate]
   readonly lines?: typeof LINES
+  // Shared unless a test says: the net axis' own behaviour.
+  readonly scale?: Scale
   readonly candles?: CandleColumns
   readonly onPlot?: (box: PlotBox) => void
   readonly avgLines?: ReadonlyArray<ShownAvgLine>
@@ -395,6 +402,7 @@ function Harness({ initial }: { initial: Props }) {
       built={BUILT}
       candles={props.candles ?? CANDLES}
       lines={props.lines ?? LINES}
+      scale={props.scale ?? "shared"}
       marked={props.marked}
       pinned={props.pinned ?? false}
       selection={props.selection}
@@ -773,6 +781,84 @@ describe("BrokerInventoryCanvas", () => {
       "AK [F] −2.37K",
       "YP [D] +400",
     ])
+  })
+
+  describe("under Own range", () => {
+    // Each line's tag text and the y it is drawn at.
+    const tagsDrawn = () =>
+      netLines().flatMap((series) =>
+        series.primitives.flatMap((primitive) => {
+          primitive.updateAllViews?.()
+          return (primitive.priceAxisViews?.() ?? []).map((view) => ({
+            text: view.text(),
+            y: view.coordinate(),
+          }))
+        })
+      )
+
+    test("stretches each line from its own lowest net to its highest, however small", async () => {
+      await mount({ scale: "own" })
+      expect(
+        netLines().map(({ data }) => data.map(({ value }) => value))
+      ).toStrictEqual([
+        [0, 1 / 3, 1 / 3, 1],
+        [1, 370 / 2_270, 370 / 2_270, 0],
+      ])
+      // Still one net scale, whose coordinates the tags read.
+      expect(
+        netLines().map(({ options }) => options.priceScaleId)
+      ).toStrictEqual(["right", "right"])
+    })
+
+    test("blanks the net axis' labels and draws no zero line, but each tag prints its raw net", async () => {
+      await mount({ scale: "own" })
+      const [line] = netLines()
+      const format = line?.options.priceFormat as
+        | { formatter: (value: number) => string }
+        | undefined
+      expect(format?.formatter(0.5)).toBe("")
+      expect(line?.priceLines).toStrictEqual([])
+      expect(line?.options.autoscaleInfoProvider).toBeUndefined()
+      expect(
+        tagsDrawn()
+          .map(({ text }) => text)
+          .sort()
+      ).toStrictEqual(["AK [F] −2.37K", "YP [D] +400"])
+    })
+
+    test("draws a tag where its stretched line ends, not at its net", async () => {
+      // YP ends at its lowest, +100, and AK at its highest, −100: under
+      // Shared YP's tag would sit above AK's.
+      const [yp, ak] = LINES
+      if (yp === undefined || ak === undefined) throw new Error("no lines")
+      await mount({
+        scale: "own",
+        lines: [
+          { ...yp, values: [400, 200, 200, 100] },
+          { ...ak, values: [-2_370, -2_000, -2_000, -100] },
+        ],
+      })
+      const tags = tagsDrawn()
+      const y = (text: string) =>
+        tags.find((tag) => tag.text === text)?.y ?? Number.NaN
+      expect(y("AK [F] −100")).toBeLessThan(y("YP [D] +100"))
+    })
+
+    test("Shared puts the lines back at their nets, over the zero line", async () => {
+      await mount({ scale: "own" })
+      act(() => rerender({ scale: "shared" }))
+      const [line] = netLines()
+      expect(line?.data.map(({ value }) => value)).toStrictEqual([
+        100, 200, 200, 400,
+      ])
+      expect(line?.priceLines).toContainEqual(
+        expect.objectContaining({ price: 0 })
+      )
+      const format = line?.options.priceFormat as
+        | { formatter: (value: number) => string }
+        | undefined
+      expect(format?.formatter(400)).toBe("+400")
+    })
   })
 
   test("reports the plot's box, right of the price axis, left of the net axis and as tall as its pane, where the legend lies, once drawn", async () => {
