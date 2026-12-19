@@ -969,6 +969,76 @@ test.describe.serial("Investor Harbor", () => {
     ).toBeVisible()
   })
 
+  test("labels each holder in full with its stake, never under 12 px, and a satellite only round its holder selected", async ({
+    page,
+  }) => {
+    // A shown label's lines, as a reader sees them.
+    const linesOf = (label: Locator) => label.locator("tspan").allTextContents()
+    const shown = (map: Locator) =>
+      map.locator("[data-label]").filter({ visible: true })
+    // The smallest type of the labels shown, in px.
+    const smallest = (map: Locator) =>
+      shown(map)
+        .locator("tspan")
+        .evaluateAll((all) =>
+          Math.min(
+            ...all.map((el) => parseFloat(getComputedStyle(el).fontSize))
+          )
+        )
+    for (const width of [1920, 5120]) {
+      await page.setViewportSize({ width, height: 1080 })
+      await page.goto(`${INVESTOR_HARBOR}?stock=TRUE`)
+      const map = mapOf(page, "TRUE", 4)
+      await expect(map).toBeVisible()
+      await atRest(map)
+      const perintis = shown(map).filter({ hasText: "PERINTIS" })
+      await expect(perintis).toHaveCount(1)
+      expect(await linesOf(perintis)).toEqual([
+        "PT PERINTIS TRINITI",
+        "PROPERTI TBK",
+        "6.95%",
+      ])
+      expect(
+        await linesOf(shown(map).filter({ hasText: "AGUNG PERKASA" }))
+      ).toEqual(["PT AGUNG PERKASA", "INVESTINDO", "52.83%"])
+      await expect(shown(map).filter({ hasText: "…" })).toHaveCount(0)
+      expect(await smallest(map)).toBeGreaterThanOrEqual(12)
+    }
+
+    // Round a holder, its stocks by code and issuer, and the other holders
+    // circling each named only while that stock is selected.
+    await page.setViewportSize({ width: 1920, height: 1080 })
+    await page.goto(
+      `${INVESTOR_HARBOR}?holder=${encodeURIComponent("DJS HARI JAMINAN KETENAGAKERJAAN PROGRAM TUA")}`
+    )
+    const map = page.getByRole("group", {
+      name: new RegExp(`^Investor Harbor of ${BPJS}: `),
+    })
+    await expect(map).toBeVisible()
+    await atRest(map)
+    expect(await linesOf(shown(map).filter({ hasText: "SERPONG" }))).toEqual([
+      "BSDE BUMI",
+      "SERPONG DAMAI Tbk",
+      "2.70%",
+    ])
+    const ekacentra = map
+      .locator("[data-label]")
+      .filter({ hasText: "EKACENTRA" })
+    await expect(ekacentra).toBeHidden()
+    const bsde = nodeOf(map, /^BSDE · /)
+    await bsde.hover()
+    await expect(nodeOf(map, /EKACENTRA/)).not.toHaveAttribute("opacity", "0")
+    await expect(ekacentra).toBeHidden()
+    await until(
+      () => bsde.click(),
+      () => expect(ekacentra).toBeVisible({ timeout: 1000 })
+    )
+    await page.mouse.move(1, 1)
+    await expect(ekacentra).toBeVisible()
+    await page.keyboard.press("Escape")
+    await expect(ekacentra).toBeHidden()
+  })
+
   test("refocuses from a holder to its stocks and back through the side panel and the URL", async ({
     page,
   }) => {
