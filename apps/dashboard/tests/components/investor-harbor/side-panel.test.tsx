@@ -266,9 +266,9 @@ const textOf = (el: Element | null | undefined) =>
 // Its overview, or a node's details.
 const panel = () => host.querySelector("[data-scroll-restoration-id]")
 
-const tiles = () =>
-  [...(panel()?.querySelectorAll("dl > div") ?? [])].map((tile) =>
-    [...tile.children].map(textOf)
+const figures = () =>
+  [...(panel()?.querySelectorAll("dl > div") ?? [])].map((item) =>
+    [...item.children].map(textOf)
   )
 
 // The Holders section's rows, ranked by stake, a stock's Under 1% last.
@@ -298,13 +298,13 @@ const hrefsOf = (el: Element) =>
 describe("The side panel's Holdings summary", () => {
   test("are none around a stock, whose Control bar leads instead", async () => {
     await mount(stock)
-    expect(tiles()).toEqual([])
+    expect(figures()).toEqual([])
     expect(panel()?.querySelector("h3")?.textContent).toBe("Control bar")
   })
 
   test("are a holder focus's Holdings summary: its value, stocks and largest stake", async () => {
     await mount(holder)
-    expect(tiles()).toEqual([
+    expect(figures()).toEqual([
       ["Value held", "—", "No close that day"],
       ["Stocks", "3", "1 at 5% and above"],
       ["Largest stake", "6.95%", "TRUE"],
@@ -313,7 +313,7 @@ describe("The side panel's Holdings summary", () => {
 
   test("are a custodian's Holdings summary, with no band", async () => {
     await mount(custodian)
-    expect(tiles()).toEqual([
+    expect(figures()).toEqual([
       ["Value through it", "—", "No close that day"],
       ["Stocks", "2", "2 holders"],
       ["Holdings", "2", "Holder-and-stock pairs"],
@@ -457,11 +457,11 @@ describe("The side panel's ultimate beneficial owners", () => {
     expect(textOf(holderRow("RISEN"))).not.toContain("beneficial")
   })
 
-  test("change no tile, and no holder rows' order", async () => {
+  test("change no lead figure, and no holder rows' order", async () => {
     await mount(stock)
-    const before = [tiles(), holderRows().length]
+    const before = [figures(), holderRows().length]
     await mount(viewOf(ownedRead))
-    expect([tiles(), holderRows().length]).toEqual(before)
+    expect([figures(), holderRows().length]).toEqual(before)
   })
 
   test("are listed for a stock with no holders", async () => {
@@ -731,7 +731,7 @@ describe("The side panel's values", () => {
         closes: [close("TRUE", 150), close("TLKM", 2_800)],
       })
     )
-    expect(tiles()[0]).toEqual([
+    expect(figures()[0]).toEqual([
       "Value held",
       "Rp776.25 B",
       "At the close of 20 Nov 2026",
@@ -749,7 +749,7 @@ describe("The side panel's values", () => {
 
   test("leave the stocks of no close out of a holder's sum, and name them", async () => {
     await mount(viewOf({ ...holderRead, closes: [close("TRUE", 150)] }))
-    expect(tiles()[0]).toEqual([
+    expect(figures()[0]).toEqual([
       "Value held",
       "Rp104.25 B",
       "At the close of 20 Nov 2026",
@@ -924,7 +924,7 @@ describe("The side panel's selection", () => {
     )
     await choose("holder:DJONI")
     const moved = [...(panel()?.querySelectorAll("dl > div") ?? [])].find(
-      (tile) => tile.firstElementChild?.textContent === "Holder move"
+      (item) => item.firstElementChild?.textContent === "Holder move"
     )
     expect(textOf(moved)).toMatch(
       /^Holder move ?Down ?▼ 0\.77% turun · ▼ 50,000 turun lots · Rp750 M$/
@@ -955,10 +955,10 @@ describe("The side panel's selection", () => {
       "Local · Corporate · 5% and above in TLKM"
     )
     expect(textOf(panel())).not.toContain("DJONI ")
-    const figures = [...(panel()?.querySelectorAll("dl > div") ?? [])].map(
-      (tile) => [...tile.children].map(textOf)
+    const shown = [...(panel()?.querySelectorAll("dl > div") ?? [])].map(
+      (item) => [...item.children].map(textOf)
     )
-    expect(figures).toEqual([
+    expect(shown).toEqual([
       ["Stake in TLKM", "10.00%"],
       ["Value at the close", "Rp2,800 B"],
       ["Shares", "1 B shares"],
@@ -1072,7 +1072,7 @@ describe("A crossing that moved today", () => {
         ?.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 }))
     })
     const moved = [...(panel()?.querySelectorAll("dl > div") ?? [])].find(
-      (tile) => tile.firstElementChild?.textContent === "Holder move"
+      (item) => item.firstElementChild?.textContent === "Holder move"
     )
     expect(textOf(moved)).toMatch(
       /^Holder move ?Up into 5% ?4\.50% at month-end$/
@@ -1335,7 +1335,7 @@ describe("The side panel's stocks that report a focus", () => {
       ["/investor-harbor?stock=EMAS", "https://www.idx.id/StaticData/EMAS.pdf"],
       ["/investor-harbor?stock=TRUE", "https://www.idx.id/StaticData/TRUE.pdf"],
     ])
-    expect(tiles()[0]).toEqual(["Value held", "—", "No close that day"])
+    expect(figures()[0]).toEqual(["Value held", "—", "No close that day"])
     expect(textOf(holderRow("TRUE"))).toContain("Ultimate beneficial owner")
     expect(textOf(holderRow("TLKM"))).not.toContain("beneficial")
     expect(toggles()).toEqual(["Show on map: ultimate beneficial owners"])
