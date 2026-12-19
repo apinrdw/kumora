@@ -24,6 +24,8 @@ import {
   inventoryWindow,
   lensOf,
   lensSearch,
+  scaleOf,
+  scaleSearch,
   parseStockSearch,
   pickerSearch,
   selectionOf,
@@ -158,6 +160,7 @@ function StockPageView() {
           ),
     [inventory, search.selFrom, search.selTo]
   )
+  const scale = Effect.runSync(scaleOf({ scale: search.scale }))
   const range = Effect.runSync(inventoryWindow(search))
   const list = useStockList(`/stocks/${code}`)
   // Bare /stocks opens it next time.
@@ -247,6 +250,8 @@ function StockPageView() {
           onChips={(next) => setSearch(Effect.runSync(chipsSearch(next)))}
           sort={sort}
           onSort={(next) => setSearch(Effect.runSync(summarySortSearch(next)))}
+          scale={scale}
+          onScale={(next) => setSearch(Effect.runSync(scaleSearch(next)))}
           onSelection={(span) =>
             setSearch({
               selFrom: span && inventory.days[span[0]],

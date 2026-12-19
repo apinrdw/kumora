@@ -1,6 +1,7 @@
 // The Broker inventory chart on Lightweight Charts (spec apinrdw/kumora#938):
 // pane 0 holds the lines on a right net scale and the candles, hollow when
-// up, on the left price scale; pane 1 holds the volume. Gap days stay on
+// up, on the left price scale (under Own range each line is stretched by its
+// own low and high, and the net scale's labels are blank); pane 1 holds the volume. Gap days stay on
 // the time axis, so a day's logical index is its axis index and a gap is a
 // band. The pointer reads days off the time scale: hovering one, a click on
 // empty space pinning it, a drag selecting days, a click on a candle's body
@@ -49,6 +50,8 @@ import {
   gapRuns,
   lastClose,
   type LineKey,
+  plottedValues,
+  type Scale,
 } from "@/lib/broker-inventory"
 import { type View, clampView, daysInView, showsAll } from "@/lib/days-in-view"
 import { shortDay } from "@/lib/format"
@@ -115,6 +118,12 @@ const dayLabel = (time: Time) =>
 
 /** −1.2K, +350 */
 const netLabel = (net: number) => Effect.runSync(signedNet(net))
+// Under Own range the net axis' labels: a stretched line's value is no net.
+// The lines stay on the right scale with its labels blank, rather than each
+// on an overlay scale with the right one hidden: Lightweight Charts 5.2.1
+// draws an overlay series' tags on every visible axis, the price axis too,
+// and a hidden axis draws none.
+const blank = () => ""
 
 // A tag's padding and the axis' tick and border beside its text, in px.
 const TAG_PADDING = 22
@@ -427,14 +436,17 @@ function useMarker(
   }, [drawing, days, marked, pinned])
 }
 
-// One line series per plotted line on the right net scale, a point a day.
-// A point's colour is its segment to the next day's: a segment that touches
+// One line series per plotted line on the right net scale, a point a day,
+// under Shared at its net, over a zero line, and under Own range stretched
+// by its own low and high, the axis' labels blank: no one net reads off it.
+// The tags print the raw nets either way. A point's colour is its segment to the next day's: a segment that touches
 // a gap day is transparent, and `GapCrossings` dots it.
 function useLines(
   drawing: Drawing | undefined,
   days: ReadonlyArray<WibDate>,
   built: ReadonlyArray<boolean>,
-  lines: ReadonlyArray<InventoryLine>
+  lines: ReadonlyArray<InventoryLine>,
+  scale: Scale
 ) {
   // The lines' tags, for the pointer to find one on the axis.
   const tags = useRef<LineTagsOf>(undefined)
@@ -471,8 +483,10 @@ function useLines(
     fitAxis()
     timeScale.subscribeVisibleLogicalRangeChange(fitAxis)
     const added: Array<ISeriesApi<SeriesType, Time>> = []
+    const shared = scale === "shared"
     const tagged = lines.map((line) => {
       const color = Effect.runSync(resolveColor(colors, line.color))
+      const plotted = Effect.runSync(plottedValues(line.values, scale))
       const series = chart.addSeries(LineSeries, {
         color,
         lineWidth: 2,
@@ -480,13 +494,15 @@ function useLines(
         lastValueVisible: false,
         priceLineVisible: false,
         crosshairMarkerVisible: false,
-        priceFormat: { type: "custom", minMove: 1, formatter: netLabel },
-        autoscaleInfoProvider: withZero,
+        priceFormat: shared
+          ? { type: "custom", minMove: 1, formatter: netLabel }
+          : { type: "custom", minMove: 1e-9, formatter: blank },
+        ...(shared && { autoscaleInfoProvider: withZero }),
       })
       series.setData(
         days.map((time, day) => ({
           time,
-          value: line.values[day] ?? 0,
+          value: plotted[day] ?? 0,
           color:
             day === days.length - 1 || (built[day] && built[day + 1])
               ? color
@@ -494,13 +510,14 @@ function useLines(
         }))
       )
       series.attachPrimitive(
-        Effect.runSync(makeGapCrossings(built, line.values, color))
+        Effect.runSync(makeGapCrossings(built, plotted, color))
       )
       added.push(series)
       return {
         key: line.key,
         tag: (net: number) => Effect.runSync(lineTag(line, net)),
         values: line.values,
+        plotted,
         color,
       }
     })
@@ -509,14 +526,15 @@ function useLines(
     // the pane's last place.
     drawing.candles.setSeriesOrder(Number.MAX_SAFE_INTEGER)
     const [first] = added
-    first?.createPriceLine({
-      price: 0,
-      color: Effect.runSync(withAlpha(colors.muted, 0.6)),
-      lineStyle: LineStyle.Solid,
-      lineWidth: 1,
-      axisLabelVisible: false,
-      title: "",
-    })
+    if (shared)
+      first?.createPriceLine({
+        price: 0,
+        color: Effect.runSync(withAlpha(colors.muted, 0.6)),
+        lineStyle: LineStyle.Solid,
+        lineWidth: 1,
+        axisLabelVisible: false,
+        title: "",
+      })
     tags.current = Effect.runSync(makeLineTags(tagged, colors.canvas))
     first?.attachPrimitive(tags.current)
     return () => {
@@ -525,7 +543,7 @@ function useLines(
       if (drawing.removed()) return
       for (const series of added) chart.removeSeries(series)
     }
-  }, [drawing, days, built, lines])
+  }, [drawing, days, built, lines, scale])
   return tags
 }
 
@@ -777,6 +795,7 @@ interface CanvasProps {
   readonly built: ReadonlyArray<boolean>
   readonly candles: CandleColumns
   readonly lines: ReadonlyArray<InventoryLine>
+  readonly scale: Scale
   readonly marked: number | undefined
   readonly pinned: boolean
   readonly selection: DaySpan | undefined
@@ -907,7 +926,7 @@ export default function BrokerInventoryCanvas(props: CanvasProps) {
     return made.remove
   }, [])
   useCandles(drawing, days, candles)
-  const tags = useLines(drawing, days, props.built, props.lines)
+  const tags = useLines(drawing, days, props.built, props.lines, props.scale)
   useAvgLines(drawing, props.avgLines)
   useTagFocus(drawing, host, tags, props.onFocus)
   useBands(drawing, props.built, drag ?? props.selection)

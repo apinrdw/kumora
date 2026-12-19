@@ -4,8 +4,8 @@
 // month, origin, denominator and view (spec apinrdw/kumora#402), the Major
 // holders panel's month (spec apinrdw/kumora#479), the Daily holders panel's
 // day (apinrdw/kumora#677), and the open tab and the
-// Broker inventory tab's range, measure, investor filter, chips and drag
-// selection (spec apinrdw/kumora#437, "Dashboard: the stock page"). Each is
+// Broker inventory tab's range, measure, investor filter, chips, Scale and
+// drag selection (spec apinrdw/kumora#437, "Dashboard: the stock page"). Each is
 // left out at its default, so a plain link stays short.
 import { BrokerCode, WibDate } from "@workspace/relay"
 import { Effect, Option, Schema } from "effect"
@@ -20,12 +20,14 @@ import {
   DEFAULT_CHIPS,
   DEFAULT_LENS,
   DEFAULT_RANGE,
+  DEFAULT_SCALE,
   type InventoryWindow,
   DEFAULT_SUMMARY_SORT,
   FIRST_DIR,
   isGroup,
   type Lens,
   RANGE_PRESETS,
+  type Scale,
   SortDir,
   SummaryColumn,
   type SummarySort,
@@ -60,6 +62,9 @@ const MeasureParam = Schema.Literals(["value"])
 
 // Foreign or domestic sides only; absent for all.
 const InvestorParam = Schema.Literals(["foreign", "domestic"])
+
+// Shared; absent for Own range.
+const ScaleParam = Schema.Literals(["shared"])
 
 // The Broker summary's sort column; absent for net.
 const SortParam = Schema.Literals(
@@ -101,6 +106,7 @@ export interface StockSearch {
   // Empty for no chips; absent for both groups. The URL
   // holds them comma-separated (lib/search-url.ts).
   readonly brokers?: ReadonlyArray<Chip> | undefined
+  readonly scale?: typeof ScaleParam.Type | undefined
   // The drag selection's first and last days, both or neither. The pinned
   // hover day is never in the URL.
   readonly selFrom?: WibDate | undefined
@@ -204,6 +210,9 @@ export const parseStockSearch = (
         Schema.decodeUnknownOption(InvestorParam)(raw.investor)
       ),
       brokers: yield* parseChips(raw.brokers),
+      scale: Option.getOrUndefined(
+        Schema.decodeUnknownOption(ScaleParam)(raw.scale)
+      ),
       selFrom: selection?.from,
       selTo: selection?.to,
       ...(yield* summarySortSearch(yield* parseSummarySort(raw))),
@@ -356,6 +365,16 @@ export const lensSearch = ({ measure, investor }: Lens) =>
     investor: investor === DEFAULT_LENS.investor ? undefined : investor,
   })
 
+// How the plotted lines share the chart's height.
+export const scaleOf = (search: StockSearch) =>
+  Effect.succeed<Scale>(search.scale ?? DEFAULT_SCALE)
+
+// The search param that names `scale`.
+export const scaleSearch = (scale: Scale) =>
+  Effect.succeed<StockSearch>({
+    scale: scale === DEFAULT_SCALE ? undefined : scale,
+  })
+
 // The Broker summary's sort.
 export const summarySortOf = (search: StockSearch) =>
   Effect.succeed<SummarySort>({
@@ -376,7 +395,7 @@ export const chipsOf = (search: StockSearch) =>
   Effect.succeed(search.brokers ?? DEFAULT_CHIPS)
 
 // What the Stock picker carries to the next stock: the tab, the range, the
-// measure, the filter, the group chips and the summary's sort. Single
+// measure, the filter, the group chips, the Scale and the summary's sort. Single
 // brokers, the selection and the holdings panels' months are the stock's
 // own.
 export const pickerSearch = Effect.fnUntraced(function* (search: StockSearch) {
@@ -389,6 +408,7 @@ export const pickerSearch = Effect.fnUntraced(function* (search: StockSearch) {
     measure: search.measure,
     investor: search.investor,
     brokers: (yield* chipsSearch(groups)).brokers,
+    scale: search.scale,
     sort: search.sort,
     sortDir: search.sortDir,
   } satisfies StockSearch

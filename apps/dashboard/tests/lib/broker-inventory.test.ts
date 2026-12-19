@@ -9,6 +9,7 @@ import {
   type Line,
   lineOf,
   plottedLines,
+  plottedValues,
   pressedRows,
   rangeStart,
   brokersToDate,
@@ -1146,4 +1147,40 @@ describe("the hover day and the selection", () => {
       })
     )
   })
+})
+
+describe("a plotted line's values under the Scale", () => {
+  it.effect("Shared plots the raw nets, on the one net axis", () =>
+    Effect.gen(function* () {
+      expect(yield* plottedValues([-5, 0, 420_581], "shared")).toEqual([
+        -5, 0, 420_581,
+      ])
+    })
+  )
+
+  it.effect(
+    "Own range stretches a line from its own lowest net to its highest, whatever its size",
+    () =>
+      Effect.gen(function* () {
+        // A small broker's course spans the height as a large one's does.
+        expect(yield* plottedValues([-20, -10, 0, 20], "own")).toEqual([
+          0, 0.25, 0.5, 1,
+        ])
+        expect(
+          yield* plottedValues([100_000, 300_000, 500_000], "own")
+        ).toEqual([0, 0.5, 1])
+        // A wrong rule, the share of the largest net, would leave this line
+        // flat near the top.
+        expect(yield* plottedValues([400, 410, 420], "own")).toEqual([
+          0, 0.5, 1,
+        ])
+      })
+  )
+
+  it.effect("Own range holds a flat line at the middle of the height", () =>
+    Effect.gen(function* () {
+      expect(yield* plottedValues([7, 7, 7], "own")).toEqual([0.5, 0.5, 0.5])
+      expect(yield* plottedValues([], "own")).toEqual([])
+    })
+  )
 })

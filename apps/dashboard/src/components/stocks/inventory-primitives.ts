@@ -256,7 +256,10 @@ class DayMarker extends Drawn {
 interface TaggedLine {
   readonly key: string
   readonly tag: (net: number) => string
+  // Its raw nets, which the tag prints, and the values it is drawn at on
+  // the net scale: the same under Shared, stretched under Own range.
   readonly values: ReadonlyArray<number>
+  readonly plotted: ReadonlyArray<number>
   readonly color: string
 }
 
@@ -295,7 +298,7 @@ class LineTags implements ISeriesPrimitive<Time> {
     const [, day] = Effect.runSync(daysInView(range, days))
     const shown = this.lines.flatMap((line) => {
       const net = line.values[day] ?? 0
-      const y = series.priceToCoordinate(net)
+      const y = series.priceToCoordinate(line.plotted[day] ?? 0)
       return y === null ? [] : [{ line, net, y }]
     })
     this.height = Effect.runSync(lineTagHeight(window.devicePixelRatio || 1))

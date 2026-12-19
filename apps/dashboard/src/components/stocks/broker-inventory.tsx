@@ -51,10 +51,12 @@ import {
   legendFigures,
   lineOf,
   type Measure,
+  type NetAxis,
   plottedLines,
   pressedRows,
   RANGE_PRESETS,
   type RangePreset,
+  type Scale,
   statusFigures,
   summaryFooter,
   toggleRow,
@@ -128,6 +130,11 @@ const INVESTORS: ReadonlyArray<{ value: Investor; label: string }> = [
   { value: "domestic", label: "Domestic" },
 ]
 
+const SCALES: ReadonlyArray<{ value: Scale; label: string }> = [
+  { value: "own", label: "Own range" },
+  { value: "shared", label: "Shared" },
+]
+
 const decodeDate = Schema.decodeUnknownOption(WibDate)
 
 // Everything the tab shows under `lens` with `chips` plotted: the summary
@@ -196,6 +203,8 @@ export function BrokerInventory({
   onSelection,
   sort,
   onSort,
+  scale,
+  onScale,
 }: {
   code: StockCode
   read: BrokerInventoryRead
@@ -211,6 +220,9 @@ export function BrokerInventory({
   // The Broker summary's sort, from the URL.
   sort: SummarySort
   onSort: (sort: SummarySort) => void
+  // How the plotted lines share the chart's height, from the URL.
+  scale: Scale
+  onScale: (scale: Scale) => void
 }) {
   const view = useMemo(
     () => Effect.runSync(inventoryView(read, lens, chips)),
@@ -241,6 +253,8 @@ export function BrokerInventory({
       onChips={onChips}
       allAvg={allAvg}
       onAllAvg={setAllAvg}
+      scale={scale}
+      onScale={onScale}
     />
   )
   return (
@@ -265,7 +279,7 @@ export function BrokerInventory({
           code={code}
           read={read}
           view={view}
-          measure={lens.measure}
+          netAxis={{ measure: lens.measure, scale }}
           selection={selection}
           onSelection={onSelection}
           avgLines={shown}
@@ -376,8 +390,8 @@ function Field({ label, children }: { label: ReactNode; children: ReactNode }) {
   )
 }
 
-// The Range, with the days it covers, the Measure, the Investor and the
-// plotted-brokers chips, over the chart.
+// The Range, with the days it covers, the Measure, the Investor, the
+// plotted-brokers chips and the Scale, over the chart.
 function FilterStrip({
   read,
   window,
@@ -389,6 +403,8 @@ function FilterStrip({
   onChips,
   allAvg,
   onAllAvg,
+  scale,
+  onScale,
 }: {
   read: BrokerInventoryRead
   window: InventoryWindow
@@ -401,6 +417,8 @@ function FilterStrip({
   // "Avg lines: all": every plotted line's Avg lines on the price axis.
   allAvg: boolean
   onAllAvg: (all: boolean) => void
+  scale: Scale
+  onScale: (scale: Scale) => void
 }) {
   const choice: RangeChoice = "range" in window ? window.range : "custom"
   // A picked date that parses, From kept before To.
@@ -482,6 +500,14 @@ function FilterStrip({
             <AllAvgSwitch on={allAvg} onSwitch={onAllAvg} />
           </div>
         </Field>
+        <Field label="Scale">
+          <Picks
+            label="Scale"
+            options={SCALES}
+            value={scale}
+            onPick={onScale}
+          />
+        </Field>
       </div>
       {read.pending !== undefined && (
         <p className="text-warning text-[12px]">
@@ -535,7 +561,7 @@ function ChartAndLegend({
   code,
   read,
   view,
-  measure,
+  netAxis,
   selection,
   onSelection,
   avgLines: shownAvg,
@@ -547,7 +573,8 @@ function ChartAndLegend({
   code: StockCode
   read: BrokerInventoryRead
   view: InventoryView
-  measure: Measure
+  // The Measure the net axis plots, and how the lines share its height.
+  netAxis: NetAxis
   selection: DaySpan | undefined
   onSelection: (span: DaySpan | undefined) => void
   // The Avg lines shown, and the line a legend row or tag has the pointer.
@@ -604,7 +631,7 @@ function ChartAndLegend({
               built={read.built}
               candles={read.candles}
               lines={view.lines}
-              measure={measure}
+              netAxis={netAxis}
               marked={marked}
               pinned={pinned !== undefined}
               selection={selection}
@@ -622,7 +649,7 @@ function ChartAndLegend({
                   code={code}
                   legend={legend}
                   lines={view.lines}
-                  measure={measure}
+                  measure={netAxis.measure}
                   pinned={pinned !== undefined}
                   onClear={() => onSelection(undefined)}
                   onFocus={onFocus}
