@@ -87,14 +87,19 @@ describe("BrokerSummaryDock", () => {
     pointer("pointermove", 2000)
     pointer("pointerup", 2000)
     expect(width()).toBe("380px")
+    // A drag the browser cancels keeps the width it reached.
+    pointer("pointerdown", 1000)
+    pointer("pointermove", 900)
+    pointer("pointercancel", 900)
+    expect(window.localStorage.getItem(KEY)).toBe("480")
     // A pointer that moves without pressing first resizes nothing.
     pointer("pointermove", 100)
-    expect(width()).toBe("380px")
+    expect(width()).toBe("480px")
     // Mounted again, as after a reload, it opens at the width it was left.
     act(() => root.unmount())
     root = createRoot(container)
     mount()
-    expect(width()).toBe("380px")
+    expect(width()).toBe("480px")
   })
 
   test("the arrow keys resize it from its edge too", () => {

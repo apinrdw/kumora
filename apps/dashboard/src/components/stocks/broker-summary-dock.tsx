@@ -60,33 +60,43 @@ function useDockWidth() {
     () => undefined
   )
   const [dragged, setDragged] = useState<number>()
-  const drag = useRef<{ x: number; width: number }>(undefined)
+  // Where the drag started, and the width it last gave: a pointerup can
+  // come before React renders the last pointermove.
+  const drag = useRef<{ x: number; from: number; to?: number }>(undefined)
   const width = dragged ?? stored
   const keep = (next: number) =>
     Effect.runSync(storedWidth.write(clampWidth(next)))
+  // The drag ends, by release or cancel, keeping the width it gave.
+  const end = () => {
+    const to = drag.current?.to
+    drag.current = undefined
+    if (to !== undefined) keep(to)
+    setDragged(undefined)
+  }
   return {
     width,
     grip: {
       onPointerDown: (event: PointerEvent<HTMLElement>) => {
+        // No text selection or native drag, which would cancel the pointer.
+        event.preventDefault()
         event.currentTarget.setPointerCapture?.(event.pointerId)
         drag.current = {
           x: event.clientX,
-          width:
+          from:
             width ??
             event.currentTarget.parentElement?.getBoundingClientRect().width ??
             MIN_WIDTH,
         }
       },
       onPointerMove: (event: PointerEvent<HTMLElement>) => {
-        const from = drag.current
-        if (from !== undefined)
-          setDragged(clampWidth(from.width - (event.clientX - from.x)))
+        const at = drag.current
+        if (at === undefined) return
+        at.to = clampWidth(at.from - (event.clientX - at.x))
+        setDragged(at.to)
       },
-      onPointerUp: () => {
-        drag.current = undefined
-        if (dragged !== undefined) keep(dragged)
-        setDragged(undefined)
-      },
+      onPointerUp: end,
+      onPointerCancel: end,
+      onLostPointerCapture: end,
       onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
         const step =
           event.key === "ArrowLeft"

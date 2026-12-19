@@ -2483,6 +2483,83 @@ test.describe.serial("the Broker inventory tab", () => {
     await expect.poll(() => plotted(page)).toStrictEqual([...sellers, "MG"])
   })
 
+  test("widening the docked Broker summary by its edge reveals Buy and Sell, and Running net while a day is marked; the width survives a reload, out of the URL", async ({
+    page,
+  }) => {
+    // Wide enough for the Broker summary to be docked open.
+    await page.setViewportSize({ width: 1440, height: 900 })
+    const days = tradingDaysBeforeToday(80)
+    await page.goto(`${DASHBOARD}/stocks/BBCA?range=1Y`)
+    const header = (name: string) =>
+      summaryTable(page).getByRole("columnheader", { name, exact: true })
+    const region = brokerInventory(page).getByRole("region", {
+      name: "Broker summary",
+    })
+    const grip = brokerInventory(page).getByRole("separator", {
+      name: "Resize Broker summary",
+    })
+    // Its compact columns, none clipped.
+    for (const name of ["Broker", "Avg buy", "Avg sell", "Net lots", "Freq"])
+      await expect(header(name), name).toBeVisible()
+    for (const name of ["Buy lots", "Sell lots"])
+      await expect(header(name), name).toBeHidden()
+    await expect(header("Running net")).toHaveCount(0)
+    await expect
+      .poll(() =>
+        summaryTable(page).evaluate((table) => {
+          const box = table.parentElement
+          return box !== null && box.scrollWidth <= box.clientWidth
+        })
+      )
+      .toBe(true)
+    const width = async () => (await region.boundingBox())?.width ?? 0
+    const narrow = await width()
+    expect(narrow).toBeLessThan(600)
+    // Dragged 200px to the left, it widens past 600px.
+    const drag = async (by: number) => {
+      const box = await grip.boundingBox()
+      if (box === null) throw new Error("no grip")
+      const [x, y] = [box.x + box.width / 2, box.y + box.height / 2]
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      await page.mouse.move(x + by / 2, y)
+      await page.mouse.move(x + by, y)
+      await page.mouse.up()
+    }
+    await expect(async () => {
+      await drag(-200)
+      await expect.poll(width, { timeout: 1000 }).toBeGreaterThan(600)
+    }).toPass()
+    for (const name of ["Buy lots", "Sell lots"])
+      await expect(header(name), name).toBeVisible()
+    await expect(header("Running net")).toHaveCount(0)
+    // A marked day adds Running net: YP's 100 lots a day through it, the
+    // gap day (55) skipped, beside that day's own +100.
+    const day = days[60] ?? ""
+    await expect(async () => {
+      await page.mouse.move(
+        await dayX(page, days, day),
+        hoverY(await chartArea(page))
+      )
+      await expect(header("Running net")).toBeVisible({ timeout: 1000 })
+    }).toPass()
+    await expect(summaryRow(page, "YP")).toContainText("+6,000")
+    await expect(summaryRow(page, "YP")).toContainText("+100")
+    // Off the plot, the Range again: no Running net.
+    await page.mouse.move(1, 1)
+    await expect(header("Running net")).toHaveCount(0)
+    // The width is this browser's, not the link's.
+    const wide = await width()
+    await expect(page).toHaveURL(/\/stocks\/BBCA\?range=1Y$/)
+    await page.reload()
+    await expect.poll(width).toBe(wide)
+    await expect(header("Buy lots")).toBeVisible()
+    // Dragged back right, the wide columns go again.
+    await drag(300)
+    await expect.poll(width).toBeLessThan(600)
+    await expect(header("Buy lots")).toBeHidden()
+  })
+
   test("from 1100px the Broker summary is docked open on the chart's right edge, beside the plot, the Net buyers and Net sellers below", async ({
     page,
   }) => {
