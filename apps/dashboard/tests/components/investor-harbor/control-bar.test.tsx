@@ -67,10 +67,15 @@ const controlBar = async (map: InvestorHarborView) => {
   ].find((h) => textOf(h) === "Control bar")
   const section = heading?.closest("section")
   const items = [
-    ...(section?.querySelectorAll('[aria-label="Segments"] li') ?? []),
+    ...(section?.querySelectorAll<HTMLElement>('[aria-label="Segments"] li') ??
+      []),
   ]
+  const axis = section?.querySelector(":scope > [aria-hidden]")
   return {
     segments: items.map(textOf),
+    // Each segment's flex weight: its width's share of the track.
+    weights: items.map((li) => Number(li.style.flexGrow)),
+    axis: [...(axis?.children ?? [])].map(textOf),
     // Each segment's own classes: a padding there would widen it past its
     // share.
     padded: items.filter((li) => /(^|\s)p[xlr]?-/.test(li.className)),
@@ -81,6 +86,39 @@ const controlBar = async (map: InvestorHarborView) => {
 
 const percents = (segments: ReadonlyArray<string | undefined>) =>
   segments.map((segment) => Number(/([\d.]+)%$/.exec(segment ?? "")?.[1]))
+
+// Each segment's width as the axis reads it, % of listed shares: its share
+// of the track times what the track's end stands for.
+const drawn = ({
+  weights,
+  axis,
+}: {
+  weights: ReadonlyArray<number>
+  axis: ReadonlyArray<string | undefined>
+}) => {
+  const end = Number(/^([\d.]+)%/.exec(axis.at(-1) ?? "")?.[1])
+  const sum = weights.reduce((total, weight) => total + weight, 0)
+  return weights.map((weight) => (weight / sum) * end)
+}
+
+// GOTO's read with no above-1% month: only its 5% band is read.
+const gotoNoMonth = () =>
+  Effect.runSync(investorHarborView({ ...readOf("goto"), month: undefined }))
+
+// GOTO's read with each above-5% holder at 30% and each of the 1% to 5%
+// band at 1%: the bands sum to 106%, as overlapping reports can.
+const gotoOver = () => {
+  const read = readOf("goto")
+  return Effect.runSync(
+    investorHarborView({
+      ...read,
+      links: read.links.map((link) => ({
+        ...link,
+        percentageHundredths: link.band === "5%" ? 3000 : 100,
+      })),
+    })
+  )
+}
 
 describe("The Control bar", () => {
   test("splits BBCA into PT Dwimuria, the rest of the 1% to 5% band, and Under 1%", async () => {
@@ -93,6 +131,45 @@ describe("The Control bar", () => {
     expect(
       percents(segments).reduce((sum, figure) => sum + figure, 0)
     ).toBeCloseTo(100, 6)
+  })
+
+  test("draws each of BBCA's segments at the size its figure says, on a track of 100%", async () => {
+    const bar = await controlBar(viewOf("bbca"))
+    expect(bar.axis.at(-1)).toBe("100% of listed shares")
+    drawn(bar).forEach((width, i) =>
+      expect(width).toBeCloseTo(percents(bar.segments)[i]!, 6)
+    )
+  })
+
+  test("names what's left of GOTO with no above-1% month not broken down below 5%, never Under 1%", async () => {
+    const bar = await controlBar(gotoNoMonth())
+    expect(bar.segments).toEqual([
+      "SVF GT SUBCO (SINGAPORE) PTE. LTD. 7.65%",
+      "TAOBAO CHINA HOLDING LIMITED 7.43%",
+      "PT GOTO GOJEK TOKOPEDIA TBK 7.13%",
+      "Not broken down below 5% 77.79%",
+    ])
+    expect(bar.aside).toBe(
+      "≥5% holders 22.21% · Not broken down below 5% 77.79%"
+    )
+    drawn(bar).forEach((width, i) =>
+      expect(width).toBeCloseTo(percents(bar.segments)[i]!, 6)
+    )
+  })
+
+  test("draws GOTO's bands summing to 106% at the size each figure says, and says they overlap", async () => {
+    const bar = await controlBar(gotoOver())
+    expect(bar.segments.at(-1)).toBe(
+      "Rest of the 1% to 5% band, 16 holders 16.00%"
+    )
+    expect(bar.aside).toBe("≥1% holders 106.00% · past 100%")
+    expect(bar.axis.at(-1)).toBe("106.00%, the stakes' sum")
+    expect(bar.lines.at(-1)).toBe(
+      "Its reports' stakes sum to 106.00%, past its listed shares, as their periods overlap: the bar is drawn to that sum."
+    )
+    drawn(bar).forEach((width, i) =>
+      expect(width).toBeCloseTo(percents(bar.segments)[i]!, 6)
+    )
   })
 
   test("names BBCA's largest holder, Robert Budi Hartono behind it by the register report's month and publish day, and the close", async () => {

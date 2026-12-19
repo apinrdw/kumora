@@ -1,14 +1,19 @@
 // @vitest-environment happy-dom
+import { Effect } from "effect"
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 
 import { InvestorHarborPage } from "@/components/investor-harbor/investor-harbor"
+import {
+  investorHarborView,
+  type InvestorHarborView,
+} from "@/lib/investor-harbor"
 import type { Layout } from "@/lib/investor-harbor-layout"
 
 import { mountAt } from "../../support/render-at"
 import { prefersReducedMotion } from "./motion"
-import { viewOf } from "./reads/reads"
+import { readOf, viewOf } from "./reads/reads"
 
 // The Holders section's ranked rows (spec apinrdw/kumora#1053, "Holder
 // rows"), from production reads of GOTO, BBCA and PT Dwimuria.
@@ -45,10 +50,10 @@ afterEach(async () => {
   vi.unstubAllGlobals()
 })
 
-const mount = (name: Parameters<typeof viewOf>[0]) =>
+const mount = (name: Parameters<typeof viewOf>[0] | InvestorHarborView) =>
   mountAt(root, "/investor-harbor", () => (
     <InvestorHarborPage
-      map={viewOf(name)}
+      map={typeof name === "string" ? viewOf(name) : name}
       list={{ _tag: "Loading" }}
       onRefocus={() => undefined}
       showOffList
@@ -115,6 +120,35 @@ describe("The Holders section around a stock", () => {
     await mount("goto")
     expect(rows().at(-1)).toBe(
       "48.08% Under 1% What no ≥1% holder holds. The reports list no one in it."
+    )
+  })
+
+  test("ends GOTO's with no above-1% month in what's not broken down below 5%, never Under 1%", async () => {
+    await mount(
+      Effect.runSync(
+        investorHarborView({ ...readOf("goto"), month: undefined })
+      )
+    )
+    expect(rows().at(-1)).toBe(
+      "77.79% Not broken down below 5% What no above-5% holder holds. With no above-1% month read, it may hold ≥1% holders."
+    )
+  })
+
+  test("ends GOTO's with bands summing to 106% in a rest not known", async () => {
+    const read = readOf("goto")
+    await mount(
+      Effect.runSync(
+        investorHarborView({
+          ...read,
+          links: read.links.map((link) => ({
+            ...link,
+            percentageHundredths: link.band === "5%" ? 3000 : 100,
+          })),
+        })
+      )
+    )
+    expect(rows().at(-1)).toBe(
+      "Rest not known Its reports' stakes sum to 106.00%, past its listed shares, as their periods overlap."
     )
   })
 
