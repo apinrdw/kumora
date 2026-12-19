@@ -15,12 +15,21 @@ const RANKED = 3
 // A holding the summary counts: a holder's stake in a stock, or a holder's
 // shares in a stock through a custodian.
 interface SummaryHolding {
-  readonly key: string
-  // The holder's name around a custodian, the stock's issuer around a holder.
-  readonly name: string | undefined
+  readonly holder: HolderKey
   readonly code: StockCode
   // In rupiah; undefined when its stock has no close.
   readonly value: number | undefined
+}
+
+// One the summary ranks: a holder's stock, or a holder through a custodian.
+interface SummaryRanked {
+  readonly key: string
+  // The holder's name around a custodian, the stock's issuer around a holder.
+  readonly name: string | undefined
+  // Its stock, or the stocks the holder holds through the custodian.
+  readonly codes: ReadonlyArray<StockCode>
+  // In rupiah.
+  readonly value: number
 }
 
 export interface HoldingsSummary {
@@ -33,14 +42,13 @@ export interface HoldingsSummary {
   readonly largest: BandHolder | undefined
   // The values there are, summed; undefined when none has one.
   readonly value: number | undefined
-  // The largest by value, most first.
-  readonly ranked: ReadonlyArray<SummaryHolding>
+  // The largest by value, most first: a holder's stocks, or the holders
+  // through a custodian, each its value through it summed.
+  readonly ranked: ReadonlyArray<SummaryRanked>
   // The holdings with no value, and their stocks by code.
   readonly without: number
   readonly unvalued: ReadonlyArray<StockCode>
 }
-
-type Holding = SummaryHolding & { readonly holder: HolderKey }
 
 // A holder's stakes in both bands, or the holder-and-stock pairs held
 // through a custodian, each its shares there summed over its accounts.
@@ -49,15 +57,12 @@ type Holding = SummaryHolding & { readonly holder: HolderKey }
 const holdingsOf = Effect.fnUntraced(function* (focus: FocusView) {
   if (focus.kind !== "custodian")
     return focus.bands.flatMap(({ holders }) =>
-      holders.map(({ holder, code, issuerName, value }): Holding => ({
-        key: code,
+      holders.map(({ holder, code, value }): SummaryHolding => ({
         holder,
-        name: issuerName,
         code,
         value,
       }))
     )
-  const names = new Map(focus.book.holders.map(({ key, name }) => [key, name]))
   const pairs = new Map<
     string,
     { holder: HolderKey; code: StockCode; shares: number }
@@ -71,17 +76,40 @@ const holdingsOf = Effect.fnUntraced(function* (focus: FocusView) {
       shares: (pairs.get(key)?.shares ?? 0) + shares,
     })
   }
-  const holdings: Array<Holding> = []
-  for (const [key, { holder, code, shares }] of pairs)
+  const holdings: Array<SummaryHolding> = []
+  for (const { holder, code, shares } of pairs.values())
     holdings.push({
-      key,
       holder,
-      name: names.get(holder) ?? holder,
       code,
       value: yield* valueOf({ code, shares }, focus.stocks.closes),
     })
   return holdings
 })
+
+// The largest by value: a holder's stocks, or the holders through a
+// custodian, in its book's order.
+const rankedOf = (focus: FocusView) =>
+  Effect.sync((): ReadonlyArray<SummaryRanked> => {
+    const ranked =
+      focus.kind === "custodian"
+        ? focus.book.holders.flatMap(({ key, name, stocks, value }) =>
+            value === undefined ? [] : [{ key, name, codes: stocks, value }]
+          )
+        : focus.bands
+            .flatMap(({ holders }) => holders)
+            .flatMap(({ code, issuerName, value }) =>
+              value === undefined
+                ? []
+                : [{ key: code, name: issuerName, codes: [code], value }]
+            )
+            .sort(
+              (a, b) =>
+                b.value - a.value ||
+                (a.name ?? "").localeCompare(b.name ?? "") ||
+                a.key.localeCompare(b.key)
+            )
+    return ranked.slice(0, RANKED)
+  })
 
 export const holdingsSummaryOf = Effect.fnUntraced(function* (
   focus: FocusView
@@ -99,15 +127,7 @@ export const holdingsSummaryOf = Effect.fnUntraced(function* (
       valued.length === 0
         ? undefined
         : valued.reduce((sum, { value = 0 }) => sum + value, 0),
-    ranked: valued
-      .sort(
-        (a, b) =>
-          (b.value ?? 0) - (a.value ?? 0) ||
-          (a.name ?? "").localeCompare(b.name ?? "") ||
-          a.code.localeCompare(b.code)
-      )
-      .slice(0, RANKED)
-      .map(({ key, name, code, value }) => ({ key, name, code, value })),
+    ranked: yield* rankedOf(focus),
     without: unvalued.length,
     unvalued: [...new Set(unvalued.map(({ code }) => code))].sort(),
   } satisfies HoldingsSummary as HoldingsSummary

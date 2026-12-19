@@ -87,18 +87,21 @@ function Figures({
 }
 
 // The largest by value: a holder's stocks, or the holders through a
-// custodian, each with its stock.
+// custodian, each with its stocks there.
 function Ranked({ focus, summary }: { focus: Around; summary: Summary }) {
   if (summary.ranked.length === 0) return null
   return (
     <div className="flex flex-col gap-1">
       <h4 className="text-[11px] tracking-[0.04em] text-muted-foreground uppercase">
-        Largest stakes by value
+        {focus.kind === "custodian"
+          ? "Largest holders by value"
+          : "Largest stakes by value"}
       </h4>
       <ol className="flex flex-col">
-        {summary.ranked.map(({ key, name, code, value }, at) => {
+        {summary.ranked.map(({ key, name, codes, value }, at) => {
+          const stocks = codes.join(" ")
           const [first, second]: [ReactNode, ReactNode] =
-            focus.kind === "custodian" ? [name, code] : [code, name]
+            focus.kind === "custodian" ? [name, stocks] : [stocks, name]
           return (
             <li
               key={key}
@@ -109,9 +112,7 @@ function Ranked({ focus, summary }: { focus: Around; summary: Summary }) {
                 <span className="font-semibold">{first}</span>{" "}
                 <span className="text-muted-foreground">{second}</span>
               </span>
-              <span className="num">
-                {value === undefined ? "—" : Effect.runSync(rupiah(value))}
-              </span>
+              <span className="num">{Effect.runSync(rupiah(value))}</span>
             </li>
           )
         })}

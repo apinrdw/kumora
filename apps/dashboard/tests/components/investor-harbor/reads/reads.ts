@@ -15,7 +15,7 @@ import goto from "./goto.json"
 
 const READS = { bbca, bbri, goto, dwimuria, bcaSekuritas }
 
-const readOf = (name: keyof typeof READS) =>
+export const readOf = (name: keyof typeof READS) =>
   ({
     registerReport: undefined,
     unreadReport: undefined,

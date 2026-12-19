@@ -85,12 +85,16 @@ export interface BandSection {
 
 // A custodian focus's book: what it holds, for whom.
 export interface CustodianBook {
-  // Most shares first, then by name.
+  // The most value first, those with none last; then most shares, then by
+  // name.
   readonly holders: ReadonlyArray<{
     readonly key: HolderKey
     readonly name: string
     // Held through it, in every stock.
     readonly shares: number
+    // Those shares at their stocks' closes, summed; undefined when none has
+    // one.
+    readonly value: number | undefined
     // By code.
     readonly stocks: ReadonlyArray<StockCode>
   }>
@@ -341,60 +345,70 @@ const custodiansOf = (links: ReadonlyArray<InvestorHarborCustodianLink>) =>
   })
 
 // A custodian focus's book, from its own links.
-const bookOf = (
+// Decision: a stake is valued at the as-of day's close, and no other
+// (apps/dashboard/docs/adr/0149-a-stake-is-valued-at-the-as-of-days-close-and-no-other.md)
+const bookOf = Effect.fnUntraced(function* (
   id: CustodianId,
   custodians: ReadonlyArray<InvestorHarborCustodianLink>,
   holdings: ReadonlyArray<InvestorHarborLink>,
-  issuers: ReadonlyMap<StockCode, string>
-) =>
-  Effect.sync((): CustodianBook => {
-    const names = new Map(
-      holdings.map((holding) => [holding.holder, holding.name])
-    )
-    const holders = new Map<
-      HolderKey,
-      { shares: number; stocks: Set<StockCode> }
-    >()
-    const stocks = new Map<
-      StockCode,
-      { shares: number; holders: Set<HolderKey> }
-    >()
-    for (const link of custodians) {
-      if (link.custodian !== id) continue
-      const holder = holders.get(link.holder) ?? {
-        shares: 0,
-        stocks: new Set<StockCode>(),
-      }
-      holder.shares += link.shares
-      holder.stocks.add(link.code)
-      holders.set(link.holder, holder)
-      const stock = stocks.get(link.code) ?? {
-        shares: 0,
-        holders: new Set<HolderKey>(),
-      }
-      stock.shares += link.shares
-      stock.holders.add(link.holder)
-      stocks.set(link.code, stock)
+  { issuers, closes }: Stocks
+) {
+  const names = new Map(
+    holdings.map((holding) => [holding.holder, holding.name])
+  )
+  const holders = new Map<
+    HolderKey,
+    { shares: number; value: number | undefined; stocks: Set<StockCode> }
+  >()
+  const stocks = new Map<
+    StockCode,
+    { shares: number; holders: Set<HolderKey> }
+  >()
+  for (const link of custodians) {
+    if (link.custodian !== id) continue
+    const holder = holders.get(link.holder) ?? {
+      shares: 0,
+      value: undefined,
+      stocks: new Set<StockCode>(),
     }
-    return {
-      holders: [...holders]
-        .map(([key, { shares, stocks: of }]) => ({
-          key,
-          name: names.get(key) ?? key,
-          shares,
-          stocks: [...of].sort(),
-        }))
-        .sort((a, b) => b.shares - a.shares || a.name.localeCompare(b.name)),
-      stocks: [...stocks]
-        .map(([code, { shares, holders: of }]) => ({
-          code,
-          issuerName: issuers.get(code),
-          shares,
-          holders: of.size,
-        }))
-        .sort((a, b) => b.shares - a.shares || a.code.localeCompare(b.code)),
+    const value = yield* valueOf(link, closes)
+    holder.shares += link.shares
+    if (value !== undefined) holder.value = (holder.value ?? 0) + value
+    holder.stocks.add(link.code)
+    holders.set(link.holder, holder)
+    const stock = stocks.get(link.code) ?? {
+      shares: 0,
+      holders: new Set<HolderKey>(),
     }
-  })
+    stock.shares += link.shares
+    stock.holders.add(link.holder)
+    stocks.set(link.code, stock)
+  }
+  return {
+    holders: [...holders]
+      .map(([key, { shares, value, stocks: of }]) => ({
+        key,
+        name: names.get(key) ?? key,
+        shares,
+        value,
+        stocks: [...of].sort(),
+      }))
+      .sort(
+        (a, b) =>
+          (b.value ?? -1) - (a.value ?? -1) ||
+          b.shares - a.shares ||
+          a.name.localeCompare(b.name)
+      ),
+    stocks: [...stocks]
+      .map(([code, { shares, holders: of }]) => ({
+        code,
+        issuerName: issuers.get(code),
+        shares,
+        holders: of.size,
+      }))
+      .sort((a, b) => b.shares - a.shares || a.code.localeCompare(b.code)),
+  } satisfies CustodianBook as CustodianBook
+})
 
 // What changed of a stock's or holder's bands: each holding with a holder
 // move or a crossing of 5%, and each the focus left in its band's own period,
@@ -432,7 +446,7 @@ const holderMovesOf = Effect.fnUntraced(function* (
 const focusOf = Effect.fnUntraced(function* (
   read: InvestorHarborRead,
   focus: NonNullable<InvestorHarborRead["focus"]>,
-  issuers: ReadonlyMap<StockCode, string>
+  stocks: Stocks
 ) {
   if (focus.kind === "stock")
     return {
@@ -455,7 +469,7 @@ const focusOf = Effect.fnUntraced(function* (
     broker: focus.broker,
     name: focus.name,
     title: focus.name ?? focus.id,
-    book: yield* bookOf(focus.id, read.custodians, read.links, issuers),
+    book: yield* bookOf(focus.id, read.custodians, read.links, stocks),
   }
 })
 
@@ -502,7 +516,7 @@ export const investorHarborView = Effect.fnUntraced(function* (
       a.name.localeCompare(b.name) ||
       a.code.localeCompare(b.code)
   )
-  const named = yield* focusOf(read, focus, issuers)
+  const named = yield* focusOf(read, focus, stocks)
   const custodians = (yield* custodiansOf(read.custodians)).filter(
     ({ id }) => focus.kind !== "custodian" || id !== focus.id
   )
