@@ -1292,4 +1292,38 @@ describe("whether a sealed day is unbuildable", () => {
         assert.isFalse(yield* day.unbuildable)
       })
   )
+
+  // A built day a later end pushed past 0.1% missing, its figures lost on
+  // the rebuild that found it unbuildable.
+  const lostDay = Effect.fnUntraced(function* (
+    db: ReturnType<typeof memoryBrokerTotalsDb>,
+    sql = memorySql()
+  ) {
+    const day = yield* sealedDay(db, sql)
+    yield* at("17:30:00")
+    yield* day.brokerCodes("Ajaib", [...CODES, ...walkRows(8, [N])], N - 1)
+    yield* day.alarm
+    yield* at("18:00:00")
+    yield* day.brokerCodes("Stockbit", [], N + 1)
+    yield* at("18:05:00")
+    yield* day.alarm
+    assert.deepStrictEqual(yield* builds(db), [])
+    assert.isTrue(yield* day.unbuildable)
+    return day
+  })
+
+  it.effect(
+    "no longer says so from the batch that arms the rebuild of a day that lost its figures, before the rebuild runs",
+    () =>
+      Effect.gen(function* () {
+        const db = memoryBrokerTotalsDb()
+        const day = yield* lostDay(db)
+
+        yield* at("18:30:00")
+        yield* day.brokerCodes("Ajaib", [[N, "AK F CC D", WALKED]])
+        assert.deepStrictEqual(day.alarms.at(-1), wib("18:35:00"))
+        assert.isFalse(yield* day.unbuildable)
+        assert.deepStrictEqual(yield* builds(db), [])
+      })
+  )
 })
