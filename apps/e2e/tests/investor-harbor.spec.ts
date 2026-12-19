@@ -2327,6 +2327,13 @@ test.describe.serial("Investor Harbor", () => {
           expect(await short(page)).toEqual([])
         }
       }
+      // A custodian's book at a wide phone, where its rows keep one line.
+      await page.setViewportSize({ width: 700, height: 844 })
+      await page.goto(`${INVESTOR_HARBOR}?custodian=YP`)
+      await expect(
+        page.getByRole("table", { name: "Holders through it" })
+      ).toBeVisible()
+      expect(await short(page)).toEqual([])
     })
   })
 
