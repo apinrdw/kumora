@@ -13,11 +13,14 @@ export function Picks<Value extends string>({
   options,
   value,
   onPick,
+  className,
 }: {
   label: string
   options: ReadonlyArray<{ value: Value; label: string }>
   value: Value
   onPick: (value: Value) => void
+  // Each option's, over the chip's own.
+  className?: string
 }) {
   return (
     <div
@@ -30,6 +33,7 @@ export function Picks<Value extends string>({
           key={option.value}
           selected={option.value === value}
           onSelectedChange={() => onPick(option.value)}
+          className={className}
         >
           {option.label}
         </KChip>

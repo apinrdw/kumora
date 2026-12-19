@@ -4,7 +4,7 @@ import { describe, expect, test, vi } from "vitest"
 
 import { renderAt } from "../../support/render-at"
 import { BrokerInventoryChart } from "@/components/stocks/broker-inventory-chart"
-import { BrokerPair, type DaySpan } from "@/lib/broker-inventory"
+import { BrokerPair, type DaySpan, type Scale } from "@/lib/broker-inventory"
 import type { CandleColumns } from "@/server/broker-totals/inventory"
 
 // The server render must never load Lightweight Charts (ADR 0025).
@@ -32,6 +32,7 @@ interface Handlers {
   readonly onHover?: (day: number | undefined) => void
   readonly onPin?: (day: number) => void
   readonly onSelect?: (span: DaySpan) => void
+  readonly scale?: Scale
 }
 
 const chart = (
@@ -48,11 +49,11 @@ const chart = (
     marked={marked}
     pinned={false}
     selection={selection}
-    measure="lots"
+    netAxis={{ measure: "lots", scale: handlers.scale ?? "own" }}
     onHover={handlers.onHover ?? (() => undefined)}
     onPin={handlers.onPin ?? (() => undefined)}
     onSelect={handlers.onSelect ?? (() => undefined)}
-    legend={null}
+    focus={undefined}
     code={StockCode.make("BBCA")}
     days={days}
     range={[WibDate.make("2026-11-10"), WibDate.make("2026-11-13")]}
@@ -128,6 +129,24 @@ describe("BrokerInventoryChart's text copy", () => {
     ).toBe("YP [D] +400")
   })
 
+  test("names the Scale: Own range, or Shared", async () => {
+    const scaleOf = async (scale: Scale) => {
+      const host = document.createElement("div")
+      host.innerHTML = await renderAt("/stocks/BBCA", () =>
+        chart(undefined, undefined, DAYS, BUILT, CANDLES, { scale })
+      )
+      return [...textCopy(host).querySelectorAll("p")]
+        .map(({ textContent }) => textContent)
+        .find((text) => text.startsWith("Scale:"))
+    }
+    expect(await scaleOf("own")).toBe(
+      "Scale: Own range, each line from its own low to its high"
+    )
+    expect(await scaleOf("shared")).toBe(
+      "Scale: Shared, every line on the net axis"
+    )
+  })
+
   test("names the gap days, each a dated time", async () => {
     const copy = textCopy(await parse())
     expect(texts(copy, "p")).toContain("Gap days: Nov 12")
@@ -187,14 +206,14 @@ describe("BrokerInventoryChart's text copy", () => {
         built={BUILT}
         candles={CANDLES}
         lines={[]}
-        measure="lots"
+        netAxis={{ measure: "lots", scale: "own" }}
         marked={3}
         pinned
         selection={undefined}
         onHover={() => undefined}
         onPin={() => undefined}
         onSelect={() => undefined}
-        legend={null}
+        focus={undefined}
       />
     ))
     expect(texts(textCopy(host), "p")).toContain("Pinned day: Nov 13")
