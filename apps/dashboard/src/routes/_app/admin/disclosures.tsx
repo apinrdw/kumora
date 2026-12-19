@@ -17,6 +17,7 @@ import { DisclosureOtherJobs } from "@/components/admin/disclosures/other-jobs"
 import { DisclosureRecentDaysCard } from "@/components/admin/disclosures/recent-days-card"
 import { RegisterReportCoverageCard } from "@/components/admin/disclosures/register-report-coverage-card"
 import type {
+  ReadAttachmentMigrationRun,
   ReadDisclosureRun,
   ReadRegisterReportRun,
 } from "@/components/admin/disclosures/run-detail"
@@ -33,6 +34,7 @@ import {
   parseLogFilterSearch,
 } from "@/lib/log-filter-search"
 import { RunLogFilter } from "@/lib/disclosure-run-log"
+import { attachmentMigrationRunFn } from "@/server/admin/attachment-migration.functions"
 import { disclosureDayFn } from "@/server/admin/disclosure-days.functions"
 import {
   disclosureRunFn,
@@ -82,13 +84,18 @@ const readRun: ReadDisclosureRun = ({ id }) =>
 const readRegisterReportRun: ReadRegisterReportRun = ({ id }) =>
   loadServerFn(() => registerReportRunFn({ data: { id } }))
 
+const readAttachmentMigrationRun: ReadAttachmentMigrationRun = ({ id }) =>
+  loadServerFn(() => attachmentMigrationRunFn({ data: { id } }))
+
 function DisclosuresPage() {
   const search = Route.useSearch()
   const navigate = Route.useNavigate()
   const heading = useRef<HTMLHeadingElement>(null)
   const {
+    attachmentMigrationRun,
     coverage,
     now,
+    recentAttachmentMigrationRuns,
     recentDays,
     recentRegisterReportRuns,
     recentRuns,
@@ -99,11 +106,14 @@ function DisclosuresPage() {
   } = useLivePage(Route.useLoaderData(), {
     inProgress: (page) =>
       page.status.runs.running !== null ||
-      page.registerReportRun.lastRun?.inProgress === true,
+      page.registerReportRun.lastRun?.inProgress === true ||
+      page.attachmentMigrationRun.lastRun?.inProgress === true,
     unrecorded: (page) =>
-      [...page.recentRuns, ...page.recentRegisterReportRuns].some(
-        ({ outcome }) => outcome === "running"
-      ),
+      [
+        ...page.recentRuns,
+        ...page.recentRegisterReportRuns,
+        ...page.recentAttachmentMigrationRuns,
+      ].some(({ outcome }) => outcome === "running"),
     // Only Production has a schedule.
     nextRun: ({ status: { schedule } }) =>
       schedule === null ? undefined : nextDisclosureRun,
@@ -157,6 +167,10 @@ function DisclosuresPage() {
           <DisclosureRunLog
             runs={recentRuns}
             registerReportRuns={recentRegisterReportRuns}
+            attachmentMigrations={{
+              runs: recentAttachmentMigrationRuns,
+              read: readAttachmentMigrationRun,
+            }}
             now={now}
             recentFrom={coverage.recentFrom}
             readOlder={readOlderRuns}
@@ -181,6 +195,7 @@ function DisclosuresPage() {
             />
             <DisclosureOtherJobs
               registerReportRun={registerReportRun}
+              attachmentMigrationRun={attachmentMigrationRun}
               now={now}
             />
             <RegisterReportCoverageCard coverage={registerReports.coverage} />

@@ -1,10 +1,10 @@
 // The stock page's Holder size panel (spec apinrdw/kumora#402, "Holder size
-// panel"; apinrdw/kumora#398's layout B with C's chart): an origin and a
-// denominator switch, then one of two views. Bars shows one investor-type
-// report month, picked by month tabs: a bar of scrip, ≥5% holders and <5%
-// holders and a table of the 9 KSEI investor types, each against the month
-// before. Table shows every month as a stacked column, then the types
-// holding ≥5% month by month.
+// panel"; apinrdw/kumora#398's layout B with C's chart), in the Holdings
+// tab's origin: a denominator switch, then one of two views. Bars shows the
+// investor-type report's month at or before the Holdings month: a bar of
+// scrip, ≥5% holders and <5% holders and a table of the 9 KSEI investor
+// types, each against the month before. Table shows every month as a
+// stacked column, then the types holding ≥5% month by month.
 import type { StockCode } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
@@ -12,9 +12,11 @@ import { Effect } from "effect"
 import { Delta } from "@/components/k/delta"
 import { kCard, kFocus } from "@/components/k/styles"
 import { KTooltip } from "@/components/k/tooltip"
-import { Choice, MonthTabs, Picks } from "@/components/stocks/choice"
-import type { KseiType } from "@/domain/holdings"
+import { Choice, Picks } from "@/components/stocks/choice"
+import { NoMonth, NoSplit, PanelHead } from "@/components/stocks/panel-head"
+import type { KseiType, Month } from "@/domain/holdings"
 import { compact } from "@/lib/format"
+import { atOrBefore } from "@/lib/holdings-month"
 import {
   type HolderSize as Figures,
   type HolderSizeColumn,
@@ -27,12 +29,6 @@ import {
 import { monthLabel, percent, shortMonth } from "@/lib/stock-page-display"
 import type { ChartView, OriginShown, SizeBase } from "@/lib/stock-search"
 import type { HolderSizeMonth } from "@/server/holdings/stock-page"
-
-const ORIGINS: ReadonlyArray<{ value: OriginShown; label: string }> = [
-  { value: "all", label: "All" },
-  { value: "local", label: "Local" },
-  { value: "foreign", label: "Foreign" },
-]
 
 const DENOMINATORS: ReadonlyArray<{ value: SizeBase; label: string }> = [
   { value: "outstanding", label: "Shares outstanding" },
@@ -66,21 +62,33 @@ type HeldMonth = HolderSizeMonth & { readonly holding: Holding }
 export type HolderSizeProps = {
   code: StockCode
   months: ReadonlyArray<HolderSizeMonth>
-  // The URL's `YYYY-MM`; a month the stock has no row in shows its newest.
-  month: string | undefined
+  holdingsMonth: Month
   origin: OriginShown
   denominator: SizeBase
   view: ChartView
-  onMonth: (dataDate: string) => void
-  onOrigin: (origin: OriginShown) => void
   onDenominator: (denominator: SizeBase) => void
   onView: (view: ChartView) => void
 }
 
+const NOTES = (
+  <>
+    <p className="m-0">
+      IDX's monthly investor-type report. IDX counts a holder as ≥5% when one
+      investor holds at least 5% of shares outstanding in scripless form. A big
+      holder spread across types can show part of its stake as &lt;5%, so the
+      split by type is approximate.
+    </p>
+    <p className="m-0">
+      Its local/foreign split is IDX's, from Jan 2026. Scrip isn't split by
+      origin, so local and foreign are of their own scripless shares.
+    </p>
+  </>
+)
+
 export function HolderSize({
   code,
   months,
-  month,
+  holdingsMonth,
   view,
   onView,
   ...shown
@@ -88,64 +96,60 @@ export function HolderSize({
   const held = months.filter(
     (each): each is HeldMonth => each.holding !== undefined
   )
-  const selected =
-    held.find(({ dataDate }) => dataDate.slice(0, 7) === month) ?? held.at(-1)
+  const selected = Effect.runSync(
+    atOrBefore(held, ({ dataDate }) => dataDate, holdingsMonth)
+  )
   return (
     <section
       aria-labelledby="holder-size"
       className={cn(kCard, "flex flex-col gap-3")}
     >
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 id="holder-size" className="text-[15px] font-semibold">
-          Holder size
-        </h2>
-        {selected && (
-          <div className="flex flex-wrap items-center gap-3">
-            {view === "bars" && (
-              <span className="text-[13px] text-muted-foreground">
-                {Effect.runSync(monthLabel(selected.dataDate))}
-              </span>
-            )}
+      <PanelHead
+        id="holder-size"
+        title="Holder size"
+        shown={view === "bars" ? selected?.dataDate : undefined}
+        holdingsMonth={view === "bars" ? holdingsMonth : undefined}
+        controls={
+          held.length > 0 && (
             <Picks label="View" options={VIEWS} value={view} onPick={onView} />
-          </div>
-        )}
-      </div>
-      {selected === undefined ? (
+          )
+        }
+        notes={NOTES}
+      />
+      {held.length === 0 ? (
         <p className="text-muted-foreground">
           {code} isn't in IDX's investor-type report, so its holder size isn't
           shown.
         </p>
-      ) : view === "bars" ? (
-        <Month code={code} months={months} selected={selected} {...shown} />
-      ) : (
+      ) : view === "table" ? (
         <Months code={code} months={months} {...shown} />
-      )}
-      {selected && (
-        <p className="text-[12px] text-muted-foreground">
-          IDX counts a holder as ≥5% when one investor holds at least 5% of
-          shares outstanding in scripless form. A big holder spread across types
-          can show part of its stake as &lt;5%, so the split by type is
-          approximate.
-        </p>
+      ) : selected === undefined ? (
+        <NoMonth
+          report="IDX's investor-type report"
+          holdingsMonth={holdingsMonth}
+          first={held[0]?.dataDate}
+        />
+      ) : (
+        <SelectedMonth
+          code={code}
+          months={months}
+          selected={selected}
+          {...shown}
+        />
       )}
     </section>
   )
 }
 
-type Shown = Pick<
-  HolderSizeProps,
-  "origin" | "denominator" | "onMonth" | "onOrigin" | "onDenominator"
->
+type Shown = Pick<HolderSizeProps, "origin" | "denominator" | "onDenominator">
 
 // The Bars view of the selected month.
-function Month({
+function SelectedMonth({
   code,
   months,
   selected,
   origin,
   denominator,
-  onMonth,
-  onOrigin,
   onDenominator,
 }: Shown & {
   code: StockCode
@@ -159,19 +163,10 @@ function Month({
   )
   return (
     <>
-      <MonthTabs
-        code={code}
-        months={months.map((each) => ({
-          dataDate: each.dataDate,
-          held: each.holding !== undefined,
-        }))}
-        selected={selected.dataDate}
-        onMonth={onMonth}
-      />
       <Controls
         figures={figures}
-        split={selected.split}
-        onOrigin={onOrigin}
+        asked={origin}
+        month={Effect.runSync(monthLabel(selected.dataDate))}
         onDenominator={onDenominator}
       />
       <Bars figures={figures} />
@@ -188,7 +183,6 @@ function Months({
   months,
   origin,
   denominator,
-  onOrigin,
   onDenominator,
 }: Shown & { code: StockCode; months: ReadonlyArray<HolderSizeMonth> }) {
   const table = Effect.runSync(holderSizeTable(months, origin, denominator))
@@ -196,8 +190,8 @@ function Months({
     <>
       <Controls
         figures={table}
-        split={months.some(({ split }) => split)}
-        onOrigin={onOrigin}
+        asked={origin}
+        month={undefined}
         onDenominator={onDenominator}
       />
       <Columns table={table} />
@@ -206,43 +200,29 @@ function Months({
   )
 }
 
-// The origin and denominator switches. Local and Foreign are unavailable
-// without a split; shares outstanding is for all only.
+// The denominator switch, shares outstanding for all only, and why the
+// origin shown isn't the tab's when the report has no split.
 function Controls({
   figures,
-  split,
-  onOrigin,
+  asked,
+  month,
   onDenominator,
 }: {
   figures: Pick<Figures, "origin" | "denominator">
-  split: boolean
-  onOrigin: (origin: OriginShown) => void
+  asked: OriginShown
+  // The month shown, or none for the Table view's every month.
+  month: string | undefined
   onDenominator: (denominator: SizeBase) => void
 }) {
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-      <div
-        role="group"
-        aria-label="Origin"
-        className="flex flex-wrap items-center gap-2"
-      >
-        <span className="text-[12px] text-muted-foreground">IDX's split</span>
-        {ORIGINS.map(({ value, label }) => (
-          <Choice
-            key={value}
-            pressed={figures.origin === value}
-            unavailable={
-              value !== "all" && !split
-                ? `${label}: Not reported before Jan 2026`
-                : undefined
-            }
-            onPick={() => onOrigin(value)}
-            className={CHOICE}
-          >
-            {label}
-          </Choice>
-        ))}
-      </div>
+    <div className="flex flex-col gap-2">
+      {figures.origin !== asked && (
+        <NoSplit
+          month={month}
+          report="IDX's investor-type report"
+          shown="all holdings"
+        />
+      )}
       <div
         role="group"
         aria-label="Share of"

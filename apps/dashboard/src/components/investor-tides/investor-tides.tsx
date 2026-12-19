@@ -160,7 +160,9 @@ const KINDS: Record<
       return {
         search: {
           ...(yield* tabSearch("holdings")),
-          holdersMonth: yield* monthOf(period),
+          // Decision: the Holdings tab's monthly panels share one month and one origin
+          // (apps/dashboard/docs/adr/0186-the-holdings-tabs-monthly-panels-share-one-month-and-one-origin.md)
+          month: yield* monthOf(period),
         },
         hash: "major-holders",
       }

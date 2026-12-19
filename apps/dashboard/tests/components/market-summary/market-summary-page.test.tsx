@@ -1,0 +1,116 @@
+// @vitest-environment happy-dom
+import type * as Client from "@workspace/client"
+import {
+  IHSG,
+  WibDate,
+  type Candle,
+  type RecordedCandles,
+  type RelayGap,
+} from "@workspace/relay"
+import { DateTime, Effect, Option } from "effect"
+import { act } from "react"
+import { createRoot } from "react-dom/client"
+import { afterEach, describe, expect, test, vi } from "vitest"
+
+import { MarketSummaryPage } from "@/components/market-summary/market-summary-page"
+import type { MarketSummary } from "@/lib/market-summary"
+
+// React's `act` warns outside a test environment that declares itself.
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+
+const mocks = vi.hoisted(() => ({
+  gaps: undefined as unknown as Effect.Effect<ReadonlyArray<RelayGap>, unknown>,
+  candles: undefined as unknown as Effect.Effect<
+    Option.Option<RecordedCandles>,
+    unknown
+  >,
+}))
+
+// The day's recorded GETs, answered here.
+vi.mock("@workspace/client", async (importOriginal) => ({
+  ...(await importOriginal<typeof Client>()),
+  fetchRecordedGaps: () => Effect.suspend(() => mocks.gaps),
+  fetchRecordedCandles: () => Effect.suspend(() => mocks.candles),
+}))
+
+const DAY = WibDate.make("2026-11-09")
+
+// An instant of DAY at a WIB clock time.
+const at = (time: string) => DateTime.makeUnsafe(`${DAY}T${time}:00+07:00`)
+
+const candleAt = (time: string): Candle => ({
+  code: IHSG,
+  minute: at(time),
+  open: 7_000,
+  high: 7_000,
+  low: 7_000,
+  close: 7_000,
+  volume: 0,
+  value: 0,
+  buyValue: 0,
+  sellValue: 0,
+  frequency: 0,
+})
+
+const unavailable = { state: "unavailable" } as const
+
+const SUMMARY: MarketSummary = {
+  _tag: "Day",
+  day: DAY,
+  todayPending: false,
+  refreshIn: 60_000,
+  parts: {
+    ihsg: { state: "ready", value: { close: 7_000 } },
+    breadth: unavailable,
+    gainersAndLosers: unavailable,
+    mostActive: unavailable,
+    sectors: unavailable,
+    foreignFlow: unavailable,
+    topBrokers: unavailable,
+  },
+}
+
+let unmount = () => {}
+
+afterEach(() => unmount())
+
+const mount = () => {
+  const container = document.createElement("div")
+  document.body.append(container)
+  const root = createRoot(container)
+  act(() => root.render(<MarketSummaryPage summary={SUMMARY} />))
+  unmount = () => {
+    act(() => root.unmount())
+    container.remove()
+  }
+  return container
+}
+
+describe("Market Summary's recorded GETs", () => {
+  test("a failed IHSG candles GET still shows the partial-day banner", async () => {
+    mocks.gaps = Effect.succeed([{ from: at("10:05"), to: at("10:20") }])
+    mocks.candles = Effect.fail("recorded day not served")
+    const page = mount()
+    await vi.waitFor(() =>
+      expect(page.querySelector("output")?.textContent).toContain(
+        "The relay missed 10:05–10:20 WIB."
+      )
+    )
+  })
+
+  test("a failed gaps GET still draws IHSG's line", async () => {
+    mocks.gaps = Effect.fail("recorded day not served")
+    mocks.candles = Effect.succeed(
+      Option.some({
+        code: IHSG,
+        candles: [candleAt("09:00"), candleAt("09:01")],
+      })
+    )
+    const page = mount()
+    await vi.waitFor(() =>
+      expect(page.querySelector("figcaption")?.textContent).toContain(
+        "2 one-minute closes"
+      )
+    )
+  })
+})

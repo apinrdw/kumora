@@ -4,6 +4,7 @@ import type { Feature } from "@/server/auth/policy"
 
 const NAME = {
   "market-live": "Market Ocean",
+  "market-summary": "Market Summary",
   stocks: "stock pages",
   account: "your account",
   admin: "the admin pages",

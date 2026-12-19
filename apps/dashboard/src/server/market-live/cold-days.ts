@@ -26,7 +26,7 @@ import {
   type WibDate,
 } from "@workspace/relay"
 import type { WorkerEnv } from "@workspace/server"
-import { DateTime, Effect, Option, Schema } from "effect"
+import { Cause, DateTime, Effect, Option, Schema } from "effect"
 
 import {
   answerKey,
@@ -157,6 +157,10 @@ const CODES_PER_RUN = 250
 const SEGMENTS_PER_RUN = 50
 const BOOKS_PER_RUN = 20
 const ORDER_QUEUE_LEVELS_PER_RUN = 100
+// A put to R2 from the day's object takes most of a second, so a step
+// writes its code views, nearly all of a day's objects, this many at once.
+// Each holds its view's JSON and gzipped body until its put ends.
+const WRITES_AT_ONCE = 8
 
 // The codes after `after`, at most `limit`, and whether any is left past
 // them.
@@ -171,38 +175,132 @@ const slice = (
     return { run: from.slice(0, limit), more: from.length > limit }
   })
 
+// A move's step failed: which step, from where, and what it had put.
+class MoveStepFailed extends Schema.TaggedError<MoveStepFailed>()(
+  "MoveStepFailed",
+  { message: Schema.String, cause: Schema.Defect() }
+) {}
+
+// What a step put, for its failure's message.
+interface StepTally {
+  written: number
+  alreadyStored: number
+  lastPut: string | undefined
+}
+
+// `bucket` for one step, counting its puts into `tally`; when `skipStored`,
+// a key the bucket already holds is passed over, a head (Class B) instead of
+// a put (Class A).
+// Decision: a retried cold move step puts only the objects its failed tries didn't
+// (apps/dashboard/docs/adr/0188-a-retried-cold-move-step-puts-only-what-its-failed-tries-didn-t.md)
+const stepBucket = (bucket: DayBucket, tally: StepTally, skipStored: boolean) =>
+  Effect.sync((): DayBucket => ({
+    ...bucket,
+    put: (key, body, options) => {
+      const write = () =>
+        bucket.put(key, body, options).then(() => {
+          tally.written += 1
+          tally.lastPut = key
+        })
+      return skipStored
+        ? bucket.head(key).then((held) => {
+            if (held === null) return write()
+            tally.alreadyStored += 1
+          })
+        : write()
+    },
+  }))
+
+// The step `progress` names: what its failure calls it, and its run.
+const stepAt = (
+  step: MoveStep,
+  progress: MoveProgress,
+  markCold: ColdTarget["markCold"]
+) =>
+  Effect.sync(
+    (): {
+      readonly label: string
+      readonly run: Effect.Effect<MoveProgress | "Cold", unknown, WorkerEnv>
+    } => {
+      switch (progress._tag) {
+        case "Answers":
+          return {
+            label: `Answers after ${progress.after ?? "no code"}`,
+            run: writeAnswers(step, progress.after),
+          }
+        case "Tape":
+          return {
+            label: `Tape after ${progress.tape.segments.length} segments`,
+            run: writeTape(step, progress.tape),
+          }
+        case "Books":
+          return {
+            label: `Books after ${progress.after ?? "no code"}`,
+            run: writeBooks(step, progress.after),
+          }
+        case "OrderQueues":
+          return {
+            label:
+              progress.after === undefined
+                ? "OrderQueues after no level"
+                : `OrderQueues after ${progress.after.code} at ${progress.after.price}`,
+            run: writeOrderQueues(step, progress.after),
+          }
+        case "Finish":
+          return { label: "Finish", run: finish(step, markCold) }
+      }
+    }
+  )
+
 // One step of a sealed day's move to R2 from `progress`, answering where
 // the next starts; "Cold" once the index marked it. The steps: the day's
 // answers and each code's views, the tape's blocks and index (cold-tape.ts),
 // each code's book (cold-books.ts), each Order queue level's snapshots,
 // then `status.json` and
 // `day-values.json`, then `manifest.json`, then the index marks the day
-// cold. Each step rewrites
-// the same keys, so a move that fails partway leaves the day hot, and a
-// retry is safe. An answer that isn't a 200 (a day with no code list) is
-// not written, so the cold read answers it 404.
+// cold. A move that fails partway leaves the day hot. A `retry` (a try of
+// this step failed) passes over the keys the bucket holds, except in the
+// last step, so `manifest.json` is still written last. A failure names the
+// step and what it put. An answer that isn't a 200 (a day with no code
+// list) is not written, so the cold read answers it 404.
 // Decision: a cold day stores views for each code listed, traded or booked
 // (apps/dashboard/docs/adr/0068-cold-views-are-stored-for-each-listed-traded-or-booked-code.md)
 export const moveStep = (
   date: WibDate,
   target: ColdTarget,
   day: DayToMove,
-  progress: MoveProgress
-) => {
-  const step = { date, bucket: target.bucket, day }
-  switch (progress._tag) {
-    case "Answers":
-      return writeAnswers(step, progress.after)
-    case "Tape":
-      return writeTape(step, progress.tape)
-    case "Books":
-      return writeBooks(step, progress.after)
-    case "OrderQueues":
-      return writeOrderQueues(step, progress.after)
-    case "Finish":
-      return finish(step, target.markCold)
-  }
-}
+  progress: MoveProgress,
+  retry: boolean
+) =>
+  Effect.gen(function* () {
+    const tally: StepTally = {
+      written: 0,
+      alreadyStored: 0,
+      lastPut: undefined,
+    }
+    const bucket = yield* stepBucket(
+      target.bucket,
+      tally,
+      retry && progress._tag !== "Finish"
+    )
+    const { label, run } = yield* stepAt(
+      { date, bucket, day },
+      progress,
+      target.markCold
+    )
+    return yield* run.pipe(
+      Effect.catchCause((cause) =>
+        Cause.hasInterruptsOnly(cause)
+          ? Effect.failCause(cause)
+          : Effect.fail(
+              new MoveStepFailed({
+                message: `${label}: ${tally.written} written, ${tally.alreadyStored} already stored, last put ${tally.lastPut ?? "none"}`,
+                cause: Cause.squash(cause),
+              })
+            )
+      )
+    )
+  })
 
 // What each step of a move writes from and to.
 interface MoveStep {
@@ -252,12 +350,19 @@ const writeAnswers = Effect.fnUntraced(function* (
   // (apps/dashboard/docs/adr/0069-cold-events-are-stored-only-for-codes-with-one.md)
   const withEvents = new Set(yield* day.bookEvents.codes)
   const withFlow = new Set(yield* day.orderFlowEvents.codes)
-  for (const code of run) {
-    for (const _tag of CODE_VIEWS) yield* writeAnswer({ _tag, code })
-    if (withEvents.has(code)) yield* writeAnswer({ _tag: "BookEvents", code })
-    if (withFlow.has(code))
-      yield* writeAnswer({ _tag: "OrderFlowEvents", code })
-  }
+  // A refused write fails the whole step, so its progress never passes an
+  // object left unwritten.
+  yield* Effect.forEach(
+    run.flatMap((code): ReadonlyArray<MovedResource> => [
+      ...CODE_VIEWS.map((_tag) => ({ _tag, code })),
+      ...(withEvents.has(code) ? [{ _tag: "BookEvents", code } as const] : []),
+      ...(withFlow.has(code)
+        ? [{ _tag: "OrderFlowEvents", code } as const]
+        : []),
+    ]),
+    writeAnswer,
+    { concurrency: WRITES_AT_ONCE, discard: true }
+  )
   const next: MoveProgress = more
     ? { _tag: "Answers", after: run.at(-1)! }
     : { _tag: "Tape", tape: { segments: [] } }

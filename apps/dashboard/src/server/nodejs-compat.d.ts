@@ -20,5 +20,5 @@ declare module "node:crypto" {
     readonly update: (data: Uint8Array) => Hash
     readonly digest: (encoding: "hex") => string
   }
-  export function createHash(algorithm: "md5"): Hash
+  export function createHash(algorithm: "md5" | "sha256"): Hash
 }

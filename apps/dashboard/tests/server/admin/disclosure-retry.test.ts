@@ -24,6 +24,7 @@ import {
   storeAttachment,
 } from "@/server/disclosures/store-attachment"
 import { RegisterReportParseWorkflow } from "@/server/register-reports/runs"
+import { AttachmentMigrationWorkflow } from "@/server/attachment-migration/runs"
 
 import { fakeWorkflow } from "../archive/fake-workflow.ts"
 import { localSteps } from "../archive/local-steps.ts"
@@ -31,7 +32,7 @@ import {
   memoryArchiveDb,
   type MemoryArchiveDb,
 } from "../archive/memory-archive-db.ts"
-import { memoryBucket } from "../archive/memory-bucket.ts"
+import { type MemoryBucket, memoryBucket } from "../archive/memory-bucket.ts"
 import {
   ADMIN_EMAIL,
   cookiesFrom,
@@ -141,6 +142,10 @@ const archive = () => {
         RegisterReportParseWorkflow,
         Effect.service(ArchiveWorkflow)
       ).pipe(Layer.provide(fakeWorkflow().layer)),
+      Layer.effect(
+        AttachmentMigrationWorkflow,
+        Effect.service(ArchiveWorkflow)
+      ).pipe(Layer.provide(fakeWorkflow().layer)),
       idx.layer
     ),
   }
@@ -181,6 +186,11 @@ const indexed = (db: MemoryArchiveDb) => ({
 
 const FIRST_COPY = "the first copy"
 
+// The pointers written, in order: a blob of other bytes may be written
+// beside them, and is never read.
+const pointerPuts = ({ puts }: MemoryBucket) =>
+  puts.filter((key) => !key.startsWith("blobs/"))
+
 // GONE's row once the first copy was stored at RETRIED.
 const FIRST_STORED = {
   stored_at: iso(RETRIED),
@@ -201,7 +211,7 @@ describe("trying an unavailable attachment again", () => {
 
       assert.deepStrictEqual(outcome, { stored: true })
       assert.deepStrictEqual(idx.requests, [`https://www.idx.id${GONE.path}`])
-      assert.strictEqual(bucket.objects.get(OBJECT)?.body, bodyOf(GONE.path))
+      assert.strictEqual(bucket.fileAt(OBJECT)?.body, bodyOf(GONE.path))
       assert.deepStrictEqual(yield* listed(admin), {
         total: 0,
         newly: 0,
@@ -303,7 +313,7 @@ describe("trying an unavailable attachment again", () => {
 
         assert.deepStrictEqual(outcome, { stored: true })
         assert.deepStrictEqual(idx.requests, [])
-        assert.strictEqual(bucket.objects.get(OBJECT)?.body, "held")
+        assert.strictEqual(bucket.fileAt(OBJECT)?.body, "held")
         assert.strictEqual((yield* listed(admin)).total, 0)
       }).pipe(Effect.provide(layer))
     }
@@ -416,7 +426,7 @@ describe("trying an unavailable attachment again", () => {
       // The run listed its days.
       assert.isAbove(idx.requests.length, 1)
       assert.deepStrictEqual(fileRequests(idx), [GONE.path])
-      assert.deepStrictEqual(bucket.puts, [OBJECT])
+      assert.deepStrictEqual(pointerPuts(bucket), [OBJECT])
       assert.strictEqual((yield* listed(admin)).total, 0)
     }).pipe(Effect.provide(layer))
   })
@@ -477,8 +487,8 @@ describe("trying an unavailable attachment again", () => {
         assert.deepStrictEqual(first, { stored: true })
         assert.deepStrictEqual(outcome, { stored: true })
         assert.deepStrictEqual(fileRequests(idx), [GONE.path, GONE.path])
-        assert.deepStrictEqual(bucket.puts, [OBJECT])
-        assert.strictEqual(bucket.objects.get(OBJECT)?.body, FIRST_COPY)
+        assert.deepStrictEqual(pointerPuts(bucket), [OBJECT])
+        assert.strictEqual(bucket.fileAt(OBJECT)?.body, FIRST_COPY)
         assert.deepStrictEqual(indexed(db), FIRST_STORED)
         assert.strictEqual((yield* listed(admin)).total, 0)
       }).pipe(Effect.provide(layer))
@@ -505,7 +515,7 @@ describe("trying an unavailable attachment again", () => {
         )
 
         assert.deepStrictEqual(outcome, { stored: true })
-        assert.strictEqual(bucket.objects.get(OBJECT)?.body, FIRST_COPY)
+        assert.strictEqual(bucket.fileAt(OBJECT)?.body, FIRST_COPY)
         assert.deepStrictEqual(indexed(db), FIRST_STORED)
         assert.strictEqual((yield* listed(admin)).total, 0)
       }).pipe(Effect.provide(layer))
@@ -532,7 +542,7 @@ describe("trying an unavailable attachment again", () => {
         )
 
         assert.deepStrictEqual(outcome, { stored: true })
-        assert.strictEqual(bucket.objects.get(OBJECT)?.body, FIRST_COPY)
+        assert.strictEqual(bucket.fileAt(OBJECT)?.body, FIRST_COPY)
         assert.deepStrictEqual(indexed(db), FIRST_STORED)
       }).pipe(Effect.provide(layer))
     }
@@ -561,8 +571,8 @@ describe("trying an unavailable attachment again", () => {
 
         assert.deepStrictEqual(step, { stored: true })
         assert.deepStrictEqual(outcome, { stored: true })
-        assert.deepStrictEqual(bucket.puts, [OBJECT])
-        assert.strictEqual(bucket.objects.get(OBJECT)?.body, FIRST_COPY)
+        assert.deepStrictEqual(pointerPuts(bucket), [OBJECT])
+        assert.strictEqual(bucket.fileAt(OBJECT)?.body, FIRST_COPY)
         assert.deepStrictEqual(indexed(db), FIRST_STORED)
       }).pipe(Effect.provide(layer))
     }
@@ -588,7 +598,7 @@ describe("trying an unavailable attachment again", () => {
         )
 
         assert.deepStrictEqual(step, { stored: true })
-        assert.strictEqual(bucket.objects.get(OBJECT)?.body, FIRST_COPY)
+        assert.strictEqual(bucket.fileAt(OBJECT)?.body, FIRST_COPY)
         assert.deepStrictEqual(indexed(db), FIRST_STORED)
       }).pipe(Effect.provide(layer))
     }

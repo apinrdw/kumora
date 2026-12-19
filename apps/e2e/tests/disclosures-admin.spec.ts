@@ -1479,3 +1479,76 @@ test.describe.serial("an admin's register reports", () => {
     await expect(row.getByRole("button", { name: "Parse now" })).toBeDisabled()
   })
 })
+
+// An attachment migration run that moved its budget's worth and left more.
+const MIGRATION_PARTIAL = {
+  id: "admin-1795100000000",
+  trigger: "admin",
+  startedAt: "2026-11-13T03:00:00.000Z",
+  finishedAt: "2026-11-13T09:00:00.000Z",
+  outcome: "partial",
+  attachmentsMoved: 99_999,
+  attachmentsFailed: 1,
+  failures: [
+    {
+      disclosure: "20261110101500-E009/BTEL",
+      path: "/StaticData/gone.pdf",
+      message: "The bucket has no object at its key",
+    },
+  ],
+  more: true,
+  error: null,
+} as const
+
+const migrations = (page: Page) =>
+  page.getByRole("rowgroup", { name: "Attachment migration", exact: true })
+
+// Each test makes its own run the Test stage's last attachment migration run.
+test.describe.serial("an admin's attachment migration", () => {
+  test.use({ storageState: ADMIN.storageState })
+
+  test("a run shows its counts, and opens in the run log to its whole record", async ({
+    page,
+  }) => {
+    const started = Math.floor(Date.now() / 1000) * 1000 - 2 * DAY
+    const run = {
+      ...MIGRATION_PARTIAL,
+      id: `admin-${started}`,
+      startedAt: new Date(started).toISOString(),
+      finishedAt: new Date(started + 390_000).toISOString(),
+    } as const
+    seedRunRow("disclosure", "migrate-attachments", run, { latest: true })
+    await page.goto(DISCLOSURES)
+    const row = migrations(page)
+    await expect(row).toContainText("Partial")
+    await expect(row).toContainText("99,999 moved, 1 failed")
+    await expect(row).toContainText("More attachments wait for the next run")
+    await expect(row.getByRole("button", { name: "Migrate now" })).toBeEnabled()
+    const log = page.getByRole("region", { name: "Run log", exact: true })
+    // A closed day still shows it: one attachment wasn't moved.
+    const logged = log
+      .getByRole("button")
+      .filter({ has: page.locator(`time[datetime="${run.startedAt}"]`) })
+    await expect(logged).toContainText(
+      /Partial\s*Attachment migration run: 99,999 attachments moved, 1 attachment not moved/
+    )
+    await logged.press("Enter")
+    const detail = log.getByRole("region", {
+      name: `Attachment migration run ${run.id} detail`,
+    })
+    await expect(detail).toContainText(/Attachments moved\s*99,999/)
+    await expect(detail).toContainText(
+      "/StaticData/gone.pdf (20261110101500-E009/BTEL): The bucket has no object at its key"
+    )
+  })
+
+  test("Migrate now starts a run over the archive", async ({ page }) => {
+    await page.goto(DISCLOSURES)
+    const row = migrations(page)
+    await row.getByRole("button", { name: "Migrate now" }).click()
+    await expect(row).toContainText(/Started admin-\d+\./)
+    // The run ends on its own, and the page follows it there.
+    await expect(row).toContainText(/Complete|Partial/, { timeout: 25_000 })
+    await expect(row.getByRole("button", { name: "Migrate now" })).toBeEnabled()
+  })
+})

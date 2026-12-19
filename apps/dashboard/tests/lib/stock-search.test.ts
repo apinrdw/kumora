@@ -10,30 +10,90 @@ import {
   chipsOf,
   chipsSearch,
   inventoryWindow,
+  legacyHoldings,
   lensOf,
   lensSearch,
   parseStockSearch,
   pickerSearch,
+  scaleOf,
+  scaleSearch,
   selectionOf,
   stockHref,
   strayTab,
+  summarySegmentOf,
+  summarySegmentSearch,
   summarySortOf,
   summarySortSearch,
   tabSearch,
   windowSearch,
 } from "@/lib/stock-search"
 
-describe("Major holders' month in the URL", () => {
-  it.effect("keeps a `YYYY-MM` and drops anything else", () =>
-    Effect.gen(function* () {
-      expect(
-        (yield* parseStockSearch({ holdersMonth: "2026-09" })).holdersMonth
-      ).toBe("2026-09")
-      for (const holdersMonth of ["2026-13", "2026-09-30", "Sep", 202609])
+describe("the Holdings month and origin in the URL", () => {
+  it.effect(
+    "keeps a `YYYY-MM` month and an origin, and drops anything else",
+    () =>
+      Effect.gen(function* () {
         expect(
-          (yield* parseStockSearch({ holdersMonth })).holdersMonth
-        ).toBeUndefined()
-    })
+          yield* parseStockSearch({ month: "2026-09", origin: "foreign" })
+        ).toMatchObject({ month: "2026-09", origin: "foreign" })
+        for (const month of ["2026-13", "2026-09-30", "Sep", 202609])
+          expect((yield* parseStockSearch({ month })).month).toBeUndefined()
+        for (const origin of ["all", "Local", "scripless", 1])
+          expect((yield* parseStockSearch({ origin })).origin).toBeUndefined()
+      })
+  )
+
+  it.effect(
+    "reads an old link's panel month and origin as the Holdings month and origin",
+    () =>
+      Effect.gen(function* () {
+        expect(
+          yield* parseStockSearch({ holdersMonth: "2026-09" })
+        ).toMatchObject({ tab: "holdings", month: "2026-09" })
+        expect((yield* parseStockSearch({ sizeMonth: "2026-03" })).month).toBe(
+          "2026-03"
+        )
+        // `month` first, then Major holders', then Holder size's.
+        expect(
+          (yield* parseStockSearch({
+            month: "2026-01",
+            holdersMonth: "2026-09",
+            sizeMonth: "2026-03",
+          })).month
+        ).toBe("2026-01")
+        expect(
+          (yield* parseStockSearch({
+            holdersMonth: "Sep",
+            sizeMonth: "2026-03",
+          })).month
+        ).toBe("2026-03")
+        for (const raw of [
+          { panel: "local" },
+          { sizeOrigin: "local" },
+          { chart: "local" },
+        ])
+          expect((yield* parseStockSearch(raw)).origin).toBe("local")
+        expect(
+          (yield* parseStockSearch({ panel: "foreign", chart: "local" })).origin
+        ).toBe("foreign")
+        // The old params leave the URL.
+        expect(
+          stringifySearch(
+            yield* parseStockSearch({
+              tab: "holdings",
+              holdersMonth: "2026-09",
+              panel: "local",
+              sizeOrigin: "foreign",
+              chart: "foreign",
+              sizeMonth: "2026-03",
+            })
+          )
+        ).toBe("?tab=holdings&month=2026-09&origin=local")
+        expect(yield* legacyHoldings({ holdersMonth: "2026-09" })).toBe(true)
+        expect(
+          yield* legacyHoldings({ month: "2026-09", origin: "local" })
+        ).toBe(false)
+      })
   )
 })
 
@@ -60,9 +120,9 @@ describe("the stock page's Broker inventory search params", () => {
       // The tab leads the URL, before the panels' params.
       expect(
         stringifySearch(
-          yield* parseStockSearch({ panel: "local", tab: "holdings" })
+          yield* parseStockSearch({ origin: "local", tab: "holdings" })
         )
-      ).toBe("?tab=holdings&panel=local")
+      ).toBe("?tab=holdings&origin=local")
       for (const range of ["2W", "1M", "6M", "YTD", "1Y"])
         expect((yield* parseStockSearch({ range })).range).toBe(range)
       expect(
@@ -115,6 +175,7 @@ describe("the stock page's Broker inventory search params", () => {
     Effect.gen(function* () {
       for (const raw of [
         { month: "2026-03" },
+        { origin: "local" },
         { panel: "local" },
         { chart: "foreign" },
         { view: "table" },
@@ -254,6 +315,7 @@ describe("the Broker inventory range in the URL", () => {
             panel: "foreign",
             sort: "avgBuy",
             sortDir: "asc",
+            segment: "sellers",
           })
         )
       ).toStrictEqual({
@@ -264,8 +326,10 @@ describe("the Broker inventory range in the URL", () => {
         measure: undefined,
         investor: undefined,
         brokers: undefined,
+        scale: undefined,
         sort: "avgBuy",
         sortDir: "asc",
+        segment: "sellers",
       })
     })
   )
@@ -292,8 +356,10 @@ describe("the Broker inventory range in the URL", () => {
           measure: "value",
           investor: "foreign",
           brokers: ["sell"],
+          scale: undefined,
           sort: undefined,
           sortDir: undefined,
+          segment: undefined,
         })
         // Both groups are the default; single brokers alone leave no chips.
         expect((yield* carried({ brokers: "buy,YP,sell" })).brokers).toBe(
@@ -535,45 +601,140 @@ describe("the drag selection in the URL", () => {
 })
 
 describe("the Broker summary's sort in the URL", () => {
-  it.effect("keeps a column and direction, at their defaults left out", () =>
+  it.effect(
+    "keeps a column and direction, the column's first direction left out, and no column for the default order",
+    () =>
+      Effect.gen(function* () {
+        const sortOf = (raw: Record<string, unknown>) =>
+          Effect.flatMap(parseStockSearch(raw), (search) =>
+            summarySortOf(search)
+          )
+        expect(yield* sortOf({})).toBeUndefined()
+        expect(yield* sortOf({ sort: "net" })).toEqual({
+          column: "net",
+          dir: "desc",
+        })
+        expect(yield* sortOf({ sort: "broker" })).toEqual({
+          column: "broker",
+          dir: "asc",
+        })
+        expect(yield* sortOf({ sort: "avgSell", sortDir: "asc" })).toEqual({
+          column: "avgSell",
+          dir: "asc",
+        })
+        // A link from before Net could be picked: a direction alone is Net's.
+        expect(yield* sortOf({ sortDir: "asc" })).toEqual({
+          column: "net",
+          dir: "asc",
+        })
+        // A column or direction that doesn't parse is dropped.
+        for (const raw of [{ sort: "Net" }, { sort: "x" }, { sortDir: "up" }])
+          expect(yield* sortOf(raw)).toBeUndefined()
+        expect(stringifySearch(yield* summarySortSearch(undefined))).toBe("")
+        for (const [sort, url] of [
+          [{ column: "net", dir: "desc" }, "?sort=net"],
+          [{ column: "net", dir: "asc" }, "?sort=net&sortDir=asc"],
+          [{ column: "broker", dir: "asc" }, "?sort=broker"],
+          [{ column: "broker", dir: "desc" }, "?sort=broker&sortDir=desc"],
+          [{ column: "freq", dir: "desc" }, "?sort=freq"],
+        ] as const)
+          expect(stringifySearch(yield* summarySortSearch(sort))).toBe(url)
+        expect(
+          stringifySearch(
+            yield* parseStockSearch({ sort: "net", sortDir: "desc" })
+          )
+        ).toBe("?sort=net")
+        expect(
+          stringifySearch(yield* parseStockSearch({ sortDir: "asc" }))
+        ).toBe("?sort=net&sortDir=asc")
+        expect(
+          stringifySearch(
+            yield* parseStockSearch({ sort: "broker", sortDir: "asc" })
+          )
+        ).toBe("?sort=broker")
+      })
+  )
+})
+
+describe("the Broker summary's segment in the URL", () => {
+  it.effect(
+    "keeps Buyers or Sellers, and opens on All for a link with none or a value it doesn't know",
+    () =>
+      Effect.gen(function* () {
+        const segmentIn = (raw: Record<string, unknown>) =>
+          Effect.flatMap(parseStockSearch(raw), (search) =>
+            summarySegmentOf(search)
+          )
+        expect(yield* segmentIn({})).toBe("all")
+        expect(yield* segmentIn({ segment: "buyers" })).toBe("buyers")
+        expect(yield* segmentIn({ segment: "sellers" })).toBe("sellers")
+        for (const segment of ["all", "Buyers", "x", 1])
+          expect(yield* segmentIn({ segment })).toBe("all")
+        expect(
+          stringifySearch(yield* parseStockSearch({ segment: "all" }))
+        ).toBe("")
+        for (const [segment, url] of [
+          ["all", ""],
+          ["buyers", "?segment=buyers"],
+          ["sellers", "?segment=sellers"],
+        ] as const)
+          expect(stringifySearch(yield* summarySegmentSearch(segment))).toBe(
+            url
+          )
+      })
+  )
+})
+
+describe("the Broker inventory Scale in the URL", () => {
+  const scaleIn = (raw: Record<string, unknown>) =>
+    Effect.flatMap(parseStockSearch(raw), (search) => scaleOf(search))
+
+  it.effect(
+    "opens on Own range for a link with no Scale, as one from before it",
+    () =>
+      Effect.gen(function* () {
+        expect(yield* scaleIn({})).toBe("own")
+        expect(yield* scaleIn({ range: "1Y", measure: "value" })).toBe("own")
+      })
+  )
+
+  it.effect(
+    "keeps Shared, and opens on Own range for a value it doesn't know",
+    () =>
+      Effect.gen(function* () {
+        expect(yield* scaleIn({ scale: "shared" })).toBe("shared")
+        for (const scale of ["own", "Shared", "log", "", 1])
+          expect(yield* scaleIn({ scale })).toBe("own")
+        expect(stringifySearch(yield* parseStockSearch({ scale: "log" }))).toBe(
+          ""
+        )
+      })
+  )
+
+  it.effect("writes Shared to the URL and leaves Own range out", () =>
     Effect.gen(function* () {
-      const sortOf = (raw: Record<string, unknown>) =>
-        Effect.flatMap(parseStockSearch(raw), (search) => summarySortOf(search))
-      expect(yield* sortOf({})).toEqual({ column: "net", dir: "desc" })
-      expect(yield* sortOf({ sort: "broker" })).toEqual({
-        column: "broker",
-        dir: "asc",
-      })
-      expect(yield* sortOf({ sort: "avgSell", sortDir: "asc" })).toEqual({
-        column: "avgSell",
-        dir: "asc",
-      })
-      expect(yield* sortOf({ sortDir: "asc" })).toEqual({
-        column: "net",
-        dir: "asc",
-      })
-      // A column or direction that doesn't parse is dropped.
-      for (const raw of [{ sort: "Net" }, { sort: "x" }, { sortDir: "up" }])
-        expect(yield* sortOf(raw)).toEqual({ column: "net", dir: "desc" })
-      // Each at its default stays out of the URL.
-      for (const [sort, url] of [
-        [{ column: "net", dir: "desc" }, ""],
-        [{ column: "net", dir: "asc" }, "?sortDir=asc"],
-        [{ column: "broker", dir: "asc" }, "?sort=broker"],
-        [{ column: "broker", dir: "desc" }, "?sort=broker&sortDir=desc"],
-        [{ column: "freq", dir: "desc" }, "?sort=freq"],
-      ] as const)
-        expect(stringifySearch(yield* summarySortSearch(sort))).toBe(url)
+      expect(stringifySearch(yield* scaleSearch("shared"))).toBe(
+        "?scale=shared"
+      )
+      expect(stringifySearch(yield* scaleSearch("own"))).toBe("")
       expect(
-        stringifySearch(
-          yield* parseStockSearch({ sort: "net", sortDir: "desc" })
-        )
-      ).toBe("")
+        stringifySearch(yield* parseStockSearch({ scale: "shared" }))
+      ).toBe("?scale=shared")
+      // A URL's Scale reads back as it was written.
       expect(
-        stringifySearch(
-          yield* parseStockSearch({ sort: "broker", sortDir: "asc" })
+        yield* scaleIn(
+          defaultParseSearch(stringifySearch(yield* scaleSearch("shared")))
         )
-      ).toBe("?sort=broker")
+      ).toBe("shared")
+    })
+  )
+
+  it.effect("goes with the picker to the next stock", () =>
+    Effect.gen(function* () {
+      expect(
+        (yield* pickerSearch(yield* parseStockSearch({ scale: "shared" })))
+          .scale
+      ).toBe("shared")
     })
   )
 })

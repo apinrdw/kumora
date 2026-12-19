@@ -8,7 +8,7 @@ import { NonRetryable } from "@workspace/server"
 import { Effect, Schema } from "effect"
 import { HttpClient } from "effect/http"
 
-import { readCappedJson } from "../archive/capped-body.ts"
+import { collectCapped, parseJson } from "../archive/capped-body.ts"
 import { runError } from "../archive/run.ts"
 import {
   type DisclosureKey,
@@ -21,17 +21,26 @@ const ANNOUNCEMENTS = "https://www.idx.id/primary/ListedCompany/GetAnnouncement"
 // Replies a page asks for: IDX answers up to 500.
 export const PAGE_SIZE = 500
 
-// The most bytes a page's response may take; past it, the listing fails
-// before decoding it. A reply with six attachments took ~3.5 KB on
-// 2026-11-26, so a full page takes ~1.75 MB, and a step holds one page at a
-// time. One reply may take any part of it: a reply goes to the bucket, never
-// into a step result.
-const MAX_PAGE_BYTES = 8 * 1024 * 1024
+// The most bytes a page's response may take; past it, the page is asked for
+// again with half as many replies, and only a reply over it alone fails the
+// listing. A reply with six attachments took ~3.5 KB on 2026-11-26, so a
+// full page takes ~1.75 MB, and a step holds one page at a time. One reply
+// may take any part of it: a reply goes to the bucket, never into a step
+// result. IDX's English listing repeats one reply of up to 4.6 MB several
+// times in a row (2024-10-03), so a full page there is 40 MB.
+export const MAX_PAGE_BYTES = 8 * 1024 * 1024
 
-// The most pages one day's listing in one language reads: 5,000 disclosures,
-// against ~200 on a usual day and 1,773 on 2024-04-30, an annual-report
-// deadline. A step holds one page at a time.
-export const MAX_DAY_PAGES = 10
+// The most disclosures one day's listing in one language reads, against
+// ~200 on a usual day and 1,773 on 2024-04-30, an annual-report deadline.
+export const MAX_DAY_DISCLOSURES = 5000
+
+// The most pages one day's listing in one language asks for, those over
+// MAX_PAGE_BYTES included: 10 full pages read MAX_DAY_DISCLOSURES, and the
+// worst day seen, 2024-10-03 in English, took 33 as pages shrink and grow.
+// A stretch of replies too big for a full page takes ~18 (9 refused as the
+// page halves to one reply, 9 as it grows back), so a day of under
+// MAX_DAY_DISCLOSURES with five such stretches still lists.
+export const MAX_DAY_REQUESTS = 100
 
 // The longest attachment path kept: it is part of the attachment's key in
 // the bucket and of each step result that names it.
@@ -124,10 +133,17 @@ class ListingUnreadable extends Schema.TaggedError<ListingUnreadable>()(
   { message: Schema.String }
 ) {}
 
+// A page's response was over MAX_PAGE_BYTES.
+class PageOverCap extends Schema.TaggedError<PageOverCap>()(
+  "PageOverCap",
+  {}
+) {}
+
 const listingUrl = Effect.fnUntraced(function* (
   day: WibDate,
   language: DisclosureLanguage,
-  indexFrom: number
+  indexFrom: number,
+  pageSize: number
 ) {
   const date = day.replaceAll("-", "")
   const url = new URL(ANNOUNCEMENTS)
@@ -135,7 +151,7 @@ const listingUrl = Effect.fnUntraced(function* (
     ["kodeEmiten", ""],
     ["emitenType", "*"],
     ["indexFrom", String(indexFrom)],
-    ["pageSize", String(PAGE_SIZE)],
+    ["pageSize", String(pageSize)],
     ["dateFrom", date],
     ["dateTo", date],
     ["lang", language],
@@ -262,18 +278,23 @@ const versionOf = Effect.fnUntraced(function* (
   return { version, skipped }
 })
 
-// One page of `day`'s listing in `language`, from `indexFrom`, how many
-// replies it held, and how many the whole listing holds.
+// One page of at most `pageSize` replies of `day`'s listing in `language`,
+// from `indexFrom`, how many replies it held, and how many the whole listing
+// holds; PageOverCap when its response is over MAX_PAGE_BYTES.
 const readPage = Effect.fnUntraced(function* (
   day: WibDate,
   language: DisclosureLanguage,
-  indexFrom: number
+  indexFrom: number,
+  pageSize: number
 ) {
-  const url = yield* listingUrl(day, language, indexFrom)
+  const url = yield* listingUrl(day, language, indexFrom, pageSize)
   const client = HttpClient.filterStatusOk(yield* HttpClient.HttpClient)
   const raw = yield* client.get(url).pipe(
     Effect.flatMap((response) =>
-      readCappedJson(response, MAX_PAGE_BYTES, `IDX's disclosures of ${day}`)
+      collectCapped(response.stream, MAX_PAGE_BYTES, () => new PageOverCap())
+    ),
+    Effect.flatMap((bytes) =>
+      parseJson(bytes, `IDX's disclosures of ${day} (${language})`)
     ),
     Effect.catchTag("HttpClientError", ({ reason }) =>
       Effect.fail(
@@ -312,21 +333,39 @@ const readPage = Effect.fnUntraced(function* (
 
 // Every version IDX lists for `day` in `language`, a page at a time: `each`
 // takes each page before the next page is read, so a step holds one page at
-// most.
+// most. A page over MAX_PAGE_BYTES is asked for again with half as many
+// replies, down to one; each page read whole lets the next ask for twice as
+// many, up to PAGE_SIZE.
 export const forEachListedPage = Effect.fnUntraced(function* <E, R>(
   day: WibDate,
   language: DisclosureLanguage,
   each: (page: ListedPage) => Effect.Effect<void, E, R>
 ) {
   let read = 0
-  for (let page = 0; ; page++) {
-    if (page === MAX_DAY_PAGES)
+  let pageSize = PAGE_SIZE
+  for (let requests = 0; ; requests++) {
+    if (read >= MAX_DAY_DISCLOSURES)
       return yield* new NonRetryable({
-        message: `IDX lists more than ${MAX_DAY_PAGES * PAGE_SIZE} disclosures on ${day} (${language}), more than a disclosure run reads`,
+        message: `IDX lists more than ${MAX_DAY_DISCLOSURES} disclosures on ${day} (${language}), more than a disclosure run reads`,
       })
-    const listed = yield* readPage(day, language, read)
+    if (requests === MAX_DAY_REQUESTS)
+      return yield* new NonRetryable({
+        message: `IDX's disclosures of ${day} (${language}) took more than ${MAX_DAY_REQUESTS} pages, more than a disclosure run reads`,
+      })
+    const listed = yield* readPage(day, language, read, pageSize).pipe(
+      Effect.catchTag("PageOverCap", () => Effect.succeed(undefined))
+    )
+    if (listed === undefined) {
+      if (pageSize === 1)
+        return yield* new NonRetryable({
+          message: `IDX's disclosure of ${day} (${language}) at index ${read} is over ${MAX_PAGE_BYTES} bytes`,
+        })
+      pageSize = Math.floor(pageSize / 2)
+      continue
+    }
     yield* each(listed.read)
     read += listed.replies
     if (listed.replies === 0 || read >= listed.total) return read
+    pageSize = Math.min(PAGE_SIZE, pageSize * 2)
   }
 })

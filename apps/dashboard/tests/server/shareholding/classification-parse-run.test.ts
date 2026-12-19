@@ -6,6 +6,7 @@ import { StockCode } from "@workspace/relay"
 import { Effect, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
 
+import { Month } from "@/domain/holdings"
 import { RunId } from "@/server/archive/run"
 import { ParseRunResult } from "@/server/holdings/parse-run-result"
 import { stockPage } from "@/server/holdings/stock-page"
@@ -108,7 +109,10 @@ const runRecord = ({ bucket }: World, id: string) =>
   )
 
 const page = ({ holdings }: World, code: string, month?: string) =>
-  stockPage(StockCode.make(code), month).pipe(Effect.provide(holdings.layer))
+  stockPage(
+    StockCode.make(code),
+    month === undefined ? undefined : Month.make(month)
+  ).pipe(Effect.provide(holdings.layer))
 
 // The stock's month of `dataDate` on its stock page; undefined when that
 // month's report has no row for it.

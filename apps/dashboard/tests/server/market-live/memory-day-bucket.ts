@@ -1,6 +1,7 @@
 // The recorded days bucket (cold-days.ts) in memory: `objects` holds each
 // key's stored bytes, and a key in `refused` fails its put, as R2 down.
-// `reads` lists each get, in order: its key and, for a range read, the range.
+// `reads` lists each get, in order: its key and, for a range read, the range;
+// `puts` lists each key a put stored, in order.
 // A listing pages `page` keys at a time, as R2 pages its 1,000.
 import { gunzipSync } from "node:zlib"
 
@@ -12,12 +13,14 @@ export const memoryDayBucket = (page = 1000) => {
   const objects = new Map<string, Uint8Array<ArrayBuffer>>()
   const refused = new Set<string>()
   const reads: Array<string> = []
+  const puts: Array<string> = []
   const bucket: ListedDayBucket = {
     put: (key, body) =>
       Effect.runPromise(
         refused.has(key)
           ? Effect.die(new Error("R2 is unavailable"))
           : Effect.sync(() => {
+              puts.push(key)
               objects.set(
                 key,
                 typeof body === "string"
@@ -25,6 +28,13 @@ export const memoryDayBucket = (page = 1000) => {
                   : body.slice()
               )
             })
+      ),
+    head: (key) =>
+      Effect.runPromise(
+        Effect.sync(() => {
+          const stored = objects.get(key)
+          return stored === undefined ? null : { size: stored.length }
+        })
       ),
     // A range past the object's end is cut to it, as R2 does.
     get: (key, options) =>
@@ -67,5 +77,5 @@ export const memoryDayBucket = (page = 1000) => {
     if (stored === undefined) return undefined
     return new TextDecoder().decode(gzipped ? gunzipSync(stored) : stored)
   }
-  return { bucket, objects, refused, reads, text }
+  return { bucket, objects, refused, reads, puts, text }
 }

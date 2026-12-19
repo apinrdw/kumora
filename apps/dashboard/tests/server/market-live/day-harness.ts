@@ -515,6 +515,8 @@ export const tradingDay = Effect.fnUntraced(function* (
     }),
     // The reconcile cron's poke: whether the day will build.
     reconcile: day.brokerTotals.reconcile,
+    // Market Summary's ask: whether the sealed day was found unbuildable.
+    unbuildable: day.brokerTotals.unbuildable,
     // The object evicted: its timers stop, so the clock can move days on.
     evicted: Scope.close(scope, Exit.void),
   }

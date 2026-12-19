@@ -196,15 +196,15 @@ describe("the stock page's Major holders read", () => {
   )
 })
 
-// A stock's months as the most Major holders can make of them. The panel
-// renders a tab and an Every month column for each month read, and the
-// grid a cell for each holder in each: the window reads at most its
-// `periods` of months, and the grid renders its first rows.
+// A stock's months as the most Major holders can make of them. The panel's
+// table renders a column for each month read and a cell for each holder in
+// each: the window reads at most its `periods` of months, and the table
+// renders as many rows as fit its month cells.
 describe("the stock page's Major holders read and render", () => {
   const { periods = 0 } = MONTHLY_WINDOW
 
   // 29,760 rows: every month's holders are new, so each is a row of the
-  // table and of the grid, 240 cells wide.
+  // table, 240 month cells wide.
   it.effect(
     "show the most months read, each of 124 new holders, in 96 MiB of heap",
     () =>
@@ -214,7 +214,7 @@ describe("the stock page's Major holders read and render", () => {
           yield* pageInBoundedHeap({
             months: { dates: monthsOf(periods), holders, churn: true },
           }),
-          `0 days of 0, ${periods} months of ${holders}; daily none, 0 earlier; major ${holders} holders hold: ${holders} new, 0 up, 0 down, ${holders} off list; ${TABLE_ROWS + 1 + 25} rows`
+          `0 days of 0, ${periods} months of ${holders}; daily none, 0 earlier; major ${holders} holders hold: ${holders} new, 0 up, 0 down, ${holders} off list; ${1 + 25} rows`
         )
       }),
     { timeout: 120_000 }
@@ -230,7 +230,7 @@ describe("the stock page's Major holders read and render", () => {
           yield* pageInBoundedHeap({
             months: { dates: monthsOf(periods + 60), holders: 1, churn: true },
           }),
-          `0 days of 0, ${periods} months of 1; daily none, 0 earlier; major 1 holder holds: 1 new, 0 up, 0 down, 1 off list; ${TABLE_ROWS + 1 + 25} rows`
+          `0 days of 0, ${periods} months of 1; daily none, 0 earlier; major 1 holder holds: 1 new, 0 up, 0 down, 1 off list; ${1 + 25} rows`
         )
       }),
     { timeout: 120_000 }
@@ -257,7 +257,7 @@ describe("the stock page's read and render of both Daily holders and Major holde
       Effect.gen(function* () {
         assert.strictEqual(
           yield* both(3, ABOVE_5_DAY_ROWS, 3, ABOVE_1_MONTH_ROWS),
-          `0 days of 0, 2 months of ${ABOVE_1_MONTH_ROWS}; daily none, 0 earlier; ${MONTHS_AT_CAP}; ${2 * TABLE_ROWS} rows`
+          `0 days of 0, 2 months of ${ABOVE_1_MONTH_ROWS}; daily none, 0 earlier; ${MONTHS_AT_CAP}; ${TABLE_ROWS} rows`
         )
       }),
     { timeout: 120_000 }
@@ -274,7 +274,7 @@ describe("the stock page's read and render of both Daily holders and Major holde
         )
         assert.strictEqual(
           yield* both(3, blocks, 3, ABOVE_1_MONTH_ROWS),
-          `2 days of ${blocks}, 2 months of ${ABOVE_1_MONTH_ROWS}; daily ${blocks} holders hold: 0 new, ${blocks} up, 0 down, 0 off list, 0 earlier; ${MONTHS_AT_CAP}; ${3 * TABLE_ROWS} rows`
+          `2 days of ${blocks}, 2 months of ${ABOVE_1_MONTH_ROWS}; daily ${blocks} holders hold: 0 new, ${blocks} up, 0 down, 0 off list, 0 earlier; ${MONTHS_AT_CAP}; ${2 * TABLE_ROWS} rows`
         )
       }),
     { timeout: 120_000 }
@@ -287,7 +287,7 @@ describe("the stock page's read and render of both Daily holders and Major holde
         const holders = (PAGE_BUDGET - DAILY_WINDOW.budget) / 2 - 1
         assert.strictEqual(
           yield* both(3, ABOVE_5_DAY_ROWS, 2, holders),
-          `2 days of ${ABOVE_5_DAY_ROWS}, 2 months of ${holders}; daily ${ABOVE_5_DAY_ROWS} holders hold: 0 new, ${ABOVE_5_DAY_ROWS} up, 0 down, 0 off list, 0 earlier; major ${holders} holders hold: ${holders} new, 0 up, 0 down, ${holders} off list; ${3 * TABLE_ROWS} rows`
+          `2 days of ${ABOVE_5_DAY_ROWS}, 2 months of ${holders}; daily ${ABOVE_5_DAY_ROWS} holders hold: 0 new, ${ABOVE_5_DAY_ROWS} up, 0 down, 0 off list, 0 earlier; major ${holders} holders hold: ${holders} new, 0 up, 0 down, ${holders} off list; ${2 * TABLE_ROWS} rows`
         )
       }),
     { timeout: 120_000 }

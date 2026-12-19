@@ -4,6 +4,7 @@ import { runServerEffect } from "@workspace/server"
 import { Effect, Layer } from "effect"
 
 import { archiveDbD1 } from "@/server/archive/archive-db"
+import { attachmentMigrationWorkflowBinding } from "@/server/attachment-migration/bindings"
 import { Auth } from "@/server/auth/auth"
 import {
   disclosureBucketR2,
@@ -18,7 +19,8 @@ const services = Layer.mergeAll(
   archiveDbD1,
   disclosureBucketR2,
   disclosureWorkflowBinding,
-  registerReportParseWorkflowBinding
+  registerReportParseWorkflowBinding,
+  attachmentMigrationWorkflowBinding
 )
 
 export const disclosureArchiveFn = createServerFn({ method: "GET" }).handler(

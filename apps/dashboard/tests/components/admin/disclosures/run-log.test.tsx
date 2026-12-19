@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 
 import type {
   ReadDisclosureRun,
+  ReadAttachmentMigrationRun,
   ReadRegisterReportRun,
 } from "@/components/admin/disclosures/run-detail"
 import {
@@ -23,6 +24,7 @@ import type {
   DisclosureRunResult,
   DisclosureRunSummary,
 } from "@/server/disclosures/run-result"
+import type { AttachmentMigrationSummary } from "@/server/attachment-migration/run-result"
 import type { RegisterReportSummary } from "@/server/register-reports/run-result"
 
 import {
@@ -98,6 +100,8 @@ const log = (
     readRun = unopened,
     registerReportRuns = [],
     readRegisterReportRun = unopened,
+    migrationRuns = [],
+    readAttachmentMigrationRun = unopened,
   }: {
     readonly now?: string
     readonly recentFrom?: string
@@ -105,6 +109,8 @@ const log = (
     readonly readRun?: ReadDisclosureRun
     readonly registerReportRuns?: ReadonlyArray<RegisterReportSummary>
     readonly readRegisterReportRun?: ReadRegisterReportRun
+    readonly migrationRuns?: ReadonlyArray<AttachmentMigrationSummary>
+    readonly readAttachmentMigrationRun?: ReadAttachmentMigrationRun
   } = {}
 ) => (
   <Log
@@ -115,6 +121,10 @@ const log = (
     readOlder={readOlder}
     readRun={readRun}
     readRegisterReportRun={readRegisterReportRun}
+    attachmentMigrations={{
+      runs: migrationRuns,
+      read: readAttachmentMigrationRun,
+    }}
   />
 )
 
@@ -935,6 +945,96 @@ describe("a register-report parse run", () => {
       "Register reports failed: 2The first 1:The PDF has over 100 pages: BTEL",
       "Passed over: 3",
       "Left: More register reports wait for the next run: it read as many as one run reads, the newest first.",
+    ])
+  })
+})
+
+describe("an attachment migration run", () => {
+  const migration = (
+    startedAt: string,
+    fields: Partial<AttachmentMigrationSummary> = {}
+  ): AttachmentMigrationSummary => ({
+    id: RunId.make(`admin-${Date.parse(startedAt)}`),
+    trigger: "admin",
+    startedAt,
+    finishedAt: startedAt,
+    outcome: "complete",
+    attachmentsMoved: 0,
+    attachmentsFailed: 0,
+    more: false,
+    error: null,
+    ...fields,
+  })
+
+  test("is listed among the disclosure runs of its day, and one that only spent its budget is no problem", async () => {
+    await show(
+      log([run("2026-12-01T03:00:00.000Z", "complete", { versionsAdded: 4 })], {
+        migrationRuns: [
+          migration("2026-12-01T02:00:00.000Z", {
+            outcome: "partial",
+            attachmentsMoved: 100_000,
+            more: true,
+          }),
+          migration("2026-12-01T01:00:00.000Z", {
+            outcome: "partial",
+            attachmentsMoved: 9,
+            attachmentsFailed: 1,
+          }),
+        ],
+      })
+    )
+    expect(text()).toContain("3 runs. 4 versions, 100,009 attachments moved")
+    expect(rows()).toEqual([
+      "10:00 Complete 4 versions",
+      "09:00 Partial, budget spent Attachment migration run: 100,000 attachments moved",
+      "08:00 Partial Attachment migration run: 9 attachments moved, 1 attachment not moved",
+    ])
+    await press(/^Not complete/)
+    expect(rows()).toEqual([
+      "08:00 Partial Attachment migration run: 9 attachments moved, 1 attachment not moved",
+    ])
+  })
+
+  test("opens to its whole record", async () => {
+    const summary = migration("2026-12-01T02:00:00.000Z", {
+      outcome: "partial",
+      attachmentsMoved: 9,
+      attachmentsFailed: 1,
+    })
+    const read = vi.fn<ReadAttachmentMigrationRun>(() =>
+      Effect.succeed({
+        run: {
+          result: {
+            ...summary,
+            failures: [
+              {
+                disclosure: DisclosureKey.make("20261119090000-A/1"),
+                path: "/gone.pdf",
+                message: "The bucket has no object at its key",
+              },
+            ],
+          },
+          inProgress: false,
+          workflowStatus: null,
+        },
+        now: NOW,
+      })
+    )
+    await show(
+      log([], { migrationRuns: [summary], readAttachmentMigrationRun: read })
+    )
+    await press(/^09:00/)
+    expect(read).toHaveBeenCalledOnce()
+    expect(
+      [...container.querySelectorAll("dt")]
+        .map(
+          (term) =>
+            `${term.textContent}: ${term.nextElementSibling?.textContent ?? ""}`
+        )
+        .slice(4)
+    ).toEqual([
+      "Attachments moved: 9",
+      "Not moved: 1/gone.pdf (20261119090000-A/1): The bucket has no object at its key",
     ])
   })
 })

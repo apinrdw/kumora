@@ -2,6 +2,7 @@ import { expect, test } from "vitest"
 
 import { DisclosureOtherJobs } from "@/components/admin/disclosures/other-jobs"
 import { RunId } from "@/server/archive/run"
+import type { AttachmentMigrationResult } from "@/server/attachment-migration/run-result"
 import type { RegisterReportResult } from "@/server/register-reports/run-result"
 
 import { renderAt } from "../../../support/render-at.tsx"
@@ -23,7 +24,8 @@ const COMPLETE: RegisterReportResult = {
 const row = async (
   result: RegisterReportResult | undefined,
   nextRun: string | null = null,
-  inProgress = false
+  inProgress = false,
+  migration?: AttachmentMigrationResult
 ) =>
   (
     await renderAt("/", () => (
@@ -34,6 +36,12 @@ const row = async (
               ? undefined
               : { result, inProgress, workflowStatus: null },
           nextRun,
+        }}
+        attachmentMigrationRun={{
+          lastRun:
+            migration === undefined
+              ? undefined
+              : { result: migration, inProgress: false, workflowStatus: null },
         }}
         now="2026-12-01T14:00:48.000Z"
       />
@@ -73,4 +81,25 @@ test("says how a running run stands, and that it holds off another", async () =>
   )
   expect(text).toContain("Running Dec 01, 21:00 WIB Running for 48 s")
   expect(text).toContain("A run is in progress")
+})
+
+test("has the attachment migration run, with Migrate now and no schedule", async () => {
+  expect(await row(undefined)).toContain(
+    "Last run Never Result \u2014 Migrate now Attachment migration"
+  )
+  const text = await row(COMPLETE, null, false, {
+    id: RunId.make("admin-1796137200000"),
+    trigger: "admin",
+    startedAt: "2026-12-01T13:00:00.000Z",
+    finishedAt: "2026-12-01T14:00:00.000Z",
+    outcome: "partial",
+    attachmentsMoved: 100_000,
+    attachmentsFailed: 2,
+    failures: [],
+    more: true,
+    error: null,
+  })
+  expect(text).toContain("Partial Dec 01, 20:00 WIB")
+  expect(text).toContain("100,000 moved, 2 failed")
+  expect(text).toContain("More attachments wait for the next run")
 })

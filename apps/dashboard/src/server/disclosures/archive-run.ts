@@ -65,10 +65,10 @@ import { type DisclosureKey, DisclosureLanguage, versionKey } from "./key.ts"
 import {
   forEachListedPage,
   type ListedVersion,
-  MAX_DAY_PAGES,
+  MAX_DAY_DISCLOSURES,
+  MAX_DAY_REQUESTS,
   MAX_KEY_LENGTH,
   MAX_PATH_LENGTH,
-  PAGE_SIZE,
   storedContent,
   storedFields,
 } from "./listing.ts"
@@ -156,18 +156,21 @@ const filesStep = Effect.sync((): StepConfig => ({
       3 * Duration.toMillis(STORE_SLOWEST_ANSWER)),
 }))
 
-// A `list:` step's timeout: both languages' MAX_DAY_PAGES pages in turn,
-// each a request and its versions' check and put, VERSION_CONCURRENCY at a
-// time, then the index's held versions, its insert and the day's record.
-// ~89 minutes; a usual day's ~400 versions take ~2 at STORE_SLOWEST_ANSWER,
-// but an annual-report deadline a run backfills would take ~18, past the
-// runtime's 10: IDX listed 1,773 disclosures in each language on 2024-04-30.
+// A `list:` step's timeout: both languages' MAX_DAY_REQUESTS requests in
+// turn, and for each page read, its versions' check and put,
+// VERSION_CONCURRENCY at a time, then the index's held versions, its insert
+// and the day's record: 2 × ceil(size / VERSION_CONCURRENCY) + 3 calls, so
+// at most 2 × MAX_DAY_DISCLOSURES / VERSION_CONCURRENCY + 5 a page over the
+// day. ~5 hours; a usual day's ~400 versions take ~2 at
+// STORE_SLOWEST_ANSWER, but an annual-report deadline a run backfills would
+// take ~18, past the runtime's 10: IDX listed 1,773 disclosures in each
+// language on 2024-04-30.
 const listStep = Effect.sync((): StepConfig => ({
   timeout:
     DisclosureLanguage.literals.length *
-    MAX_DAY_PAGES *
-    (Duration.toMillis(IDX_REQUEST_TIMEOUT) +
-      (2 * Math.ceil(PAGE_SIZE / VERSION_CONCURRENCY) + 3) *
+    (MAX_DAY_REQUESTS * Duration.toMillis(IDX_REQUEST_TIMEOUT) +
+      (2 * Math.ceil(MAX_DAY_DISCLOSURES / VERSION_CONCURRENCY) +
+        5 * MAX_DAY_REQUESTS) *
         Duration.toMillis(STORE_SLOWEST_ANSWER)),
 }))
 

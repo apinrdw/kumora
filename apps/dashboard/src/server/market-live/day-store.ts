@@ -264,6 +264,13 @@ export const Fact = {
   // The day's broker totals build (broker-totals.ts): BROKER_TOTALS_DUE once
   // the sealed day is buildable, then the build version that wrote them.
   brokerTotals: "broker-totals",
+  // Decision: a sealed day records that it is unbuildable; Market Summary asks it
+  // (apps/dashboard/docs/adr/0185-a-sealed-day-records-that-it-is-unbuildable-for-market-summary-to-ask.md)
+  //
+  // When the reconcile poke or a build last found the sealed day
+  // unbuildable (an ISO instant); none once a build lands. It stands only
+  // while no build is armed (trading-day.ts, `unbuildable`).
+  unbuildable: "unbuildable",
   // Every code's value on the previous trading day (previous-values.ts),
   // as its object answered it, once a day.
   previousValues: "previous-values",
@@ -673,6 +680,26 @@ export const makeDayStore = (sql: Sql) =>
           storedCandleOf
         )
       )
+
+    // Every code's candles folded into its day, by code: the first
+    // minute's open, the last's close, the range and the sums. A stock's
+    // candles hold its regular-board trades; an index's, its frames.
+    const candleDays = Effect.sync(() =>
+      sql
+        .exec(
+          "SELECT code, MIN(low) AS low, MAX(high) AS high, SUM(volume) AS volume, SUM(value) AS value, SUM(frequency) AS frequency, (SELECT open FROM candles AS first WHERE first.code = candles.code ORDER BY minute LIMIT 1) AS open, (SELECT close FROM candles AS last WHERE last.code = candles.code ORDER BY minute DESC LIMIT 1) AS close FROM candles GROUP BY code"
+        )
+        .map((row) => ({
+          code: StockCode.make(String(row.code)),
+          open: Number(row.open),
+          high: Number(row.high),
+          low: Number(row.low),
+          close: Number(row.close),
+          volume: Number(row.volume),
+          value: Number(row.value),
+          frequency: Number(row.frequency),
+        }))
+    )
 
     // One code's candles as an order flow restart replays them
     // (order-flow.ts, `restore`), ascending by minute: each one's range,
@@ -1182,6 +1209,7 @@ export const makeDayStore = (sql: Sql) =>
       storedCandle,
       storedCandlesOf,
       storedRangesOf,
+      candleDays,
       storedBubbles,
       candlesOf,
       minuteVolumesOf,

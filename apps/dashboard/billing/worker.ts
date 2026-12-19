@@ -212,6 +212,7 @@ const listedGets = (bucket: R2Bucket) =>
   Effect.sync(() => {
     const gets: Array<string> = []
     const listed: DayBucket = {
+      head: (key) => bucket.head(key),
       put: (key, body, options) => bucket.put(key, body, options),
       get: (key, options) => {
         const range = options?.range

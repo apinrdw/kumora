@@ -1,5 +1,6 @@
-// What the Disclosures page's run log shows: the disclosure runs and the
-// register-report parse runs by WIB day, which of
+// What the Disclosures page's run log shows: the disclosure runs, the
+// register-report parse runs and the attachment migration runs by WIB day,
+// which of
 // them a closed day still shows, which an open day folds away, and how each
 // reads (spec apinrdw/kumora#854, "Run log").
 import { type WibDate, wibDateAt } from "@workspace/relay"
@@ -13,6 +14,7 @@ import {
   isBudgetSpent,
   MAX_NOT_STORED_SHOWN,
 } from "@/server/disclosures/run-result"
+import type { AttachmentMigrationSummary } from "@/server/attachment-migration/run-result"
 import type { RegisterReportSummary } from "@/server/register-reports/run-result"
 
 export const RunLogFilter = Schema.Literals(["all", "not-complete"])
@@ -25,14 +27,21 @@ export const DISCLOSURE_RUN_NAME = "Disclosure run"
 export const REGISTER_REPORT_JOB = "Register reports"
 export const REGISTER_REPORT_RUN_NAME = "Register-report parse run"
 
+/** The job that moves attachments onto their files stored once, and what
+ * its runs are called. */
+export const ATTACHMENT_MIGRATION_JOB = "Attachment migration"
+export const ATTACHMENT_MIGRATION_RUN_NAME = "Attachment migration run"
+
 export type RunLogRun =
   | (DisclosureRunSummary & { readonly kind: "archive" })
   | (RegisterReportSummary & { readonly kind: "parse-register-report" })
+  | (AttachmentMigrationSummary & { readonly kind: "migrate-attachments" })
 
-/** Both kinds' runs as one list, newest first. */
+/** Every kind's runs as one list, newest first. */
 export const mergedRuns = Effect.fnUntraced(function* (
   disclosures: ReadonlyArray<DisclosureRunSummary>,
-  registerReports: ReadonlyArray<RegisterReportSummary>
+  registerReports: ReadonlyArray<RegisterReportSummary>,
+  migrations: ReadonlyArray<AttachmentMigrationSummary>
 ) {
   return [
     ...disclosures.map((run): RunLogRun => ({ ...run, kind: "archive" })),
@@ -40,14 +49,17 @@ export const mergedRuns = Effect.fnUntraced(function* (
       ...run,
       kind: "parse-register-report",
     })),
+    ...migrations.map((run): RunLogRun => ({
+      ...run,
+      kind: "migrate-attachments",
+    })),
   ].sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt))
 })
 
 /** `runs` that started on `day` in WIB or since, and those before. */
-export const sinceDay = Effect.fnUntraced(function* (
-  runs: ReadonlyArray<RegisterReportSummary>,
-  day: WibDate
-) {
+export const sinceDay = Effect.fnUntraced(function* <
+  Summary extends { readonly startedAt: string },
+>(runs: ReadonlyArray<Summary>, day: WibDate) {
   const started = yield* Effect.forEach(runs, (run) =>
     Effect.map(wibDateAt(DateTime.makeUnsafe(run.startedAt)), (date) => ({
       run,
@@ -90,7 +102,9 @@ const didSomething = (run: RunLogRun) =>
   Effect.succeed(
     run.kind === "archive"
       ? run.versionsAdded > 0 || run.attachmentsStored > 0
-      : run.reportsParsed > 0
+      : run.kind === "parse-register-report"
+        ? run.reportsParsed > 0
+        : run.attachmentsMoved > 0
   )
 
 // The versions and attachments stored, those above 0.
@@ -148,10 +162,52 @@ const reportPhrases = Effect.fnUntraced(function* ({
   ]
 })
 
+const movedPhrases = Effect.fnUntraced(function* ({
+  attachmentsMoved,
+  attachmentsFailed,
+}: AttachmentMigrationSummary) {
+  return [
+    ...(attachmentsMoved === 0
+      ? []
+      : [
+          `${yield* figure(attachmentsMoved, "attachment", "attachments")} moved`,
+        ]),
+    ...(attachmentsFailed === 0
+      ? []
+      : [
+          `${yield* figure(attachmentsFailed, "attachment", "attachments")} not moved`,
+        ]),
+  ]
+})
+
 const phrasesOf = Effect.fnUntraced(function* (run: RunLogRun) {
-  return run.kind === "archive"
-    ? [...(yield* storedPhrases(run)), ...(yield* missedPhrases(run))]
-    : yield* reportPhrases(run)
+  switch (run.kind) {
+    case "archive":
+      return [...(yield* storedPhrases(run)), ...(yield* missedPhrases(run))]
+    case "parse-register-report":
+      return yield* reportPhrases(run)
+    case "migrate-attachments":
+      return yield* movedPhrases(run)
+  }
+})
+
+const NOTHING_DONE: Record<RunLogRun["kind"], string> = {
+  archive: "Nothing stored",
+  "parse-register-report": "Nothing parsed",
+  "migrate-attachments": "Nothing moved",
+}
+
+// A partial run that only spent its budget: a migration run that left more
+// with nothing failed.
+const spentBudget = Effect.fnUntraced(function* (run: RunLogRun) {
+  if (run.kind === "archive") return yield* isBudgetSpent(run)
+  return (
+    run.kind === "migrate-attachments" &&
+    run.outcome === "partial" &&
+    run.more &&
+    run.attachmentsFailed === 0 &&
+    run.error === null
+  )
 })
 
 // A run still running, or that ended without recording how, has recorded no
@@ -162,11 +218,11 @@ const resultText = Effect.fnUntraced(function* (run: RunLogRun) {
   const phrases = yield* phrasesOf(run)
   if (phrases.length > 0) return phrases.join(", ")
   if (run.outcome !== "failed") return "Nothing new"
-  return run.kind === "archive" ? "Nothing stored" : "Nothing parsed"
+  return NOTHING_DONE[run.kind]
 })
 
 const logRun = Effect.fnUntraced(function* (run: RunLogRun) {
-  const budgetSpent = run.kind === "archive" && (yield* isBudgetSpent(run))
+  const budgetSpent = yield* spentBudget(run)
   return {
     run,
     key: yield* dayLogKey(run),
@@ -186,7 +242,13 @@ const dayOf = Effect.fnUntraced(function* (
     run.kind === "archive" ? [run] : []
   )
   const parsed = runs.reduce(
-    (sum, { run }) => sum + (run.kind === "archive" ? 0 : run.reportsParsed),
+    (sum, { run }) =>
+      sum + (run.kind === "parse-register-report" ? run.reportsParsed : 0),
+    0
+  )
+  const moved = runs.reduce(
+    (sum, { run }) =>
+      sum + (run.kind === "migrate-attachments" ? run.attachmentsMoved : 0),
     0
   )
   const did = [
@@ -205,6 +267,9 @@ const dayOf = Effect.fnUntraced(function* (
       : [
           `${yield* figure(parsed, "register report", "register reports")} parsed`,
         ]),
+    ...(moved === 0
+      ? []
+      : [`${yield* figure(moved, "attachment", "attachments")} moved`]),
   ]
   return {
     date,
@@ -253,14 +318,20 @@ export const unfoldedRows = (
   open: boolean
 ) => Effect.succeed(filter === "all" && open ? shown : problems)
 
+/** What each kind's runs are called. */
+export const RUN_NAMES: Record<RunLogRun["kind"], string> = {
+  archive: DISCLOSURE_RUN_NAME,
+  "parse-register-report": REGISTER_REPORT_RUN_NAME,
+  "migrate-attachments": ATTACHMENT_MIGRATION_RUN_NAME,
+}
+
 /** `run` as its end is announced. */
 export const announcedRun = Effect.fnUntraced(function* (run: RunLogRun) {
   const { budgetSpent, result } = yield* logRun(run)
   return {
     kind: run.kind,
     id: run.id,
-    name:
-      run.kind === "archive" ? DISCLOSURE_RUN_NAME : REGISTER_REPORT_RUN_NAME,
+    name: RUN_NAMES[run.kind],
     outcome: run.outcome,
     result: budgetSpent
       ? `Budget spent, ${result.charAt(0).toLowerCase()}${result.slice(1)}`

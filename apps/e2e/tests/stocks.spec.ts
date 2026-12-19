@@ -368,16 +368,32 @@ const holder = (page: Page, label: string) =>
     .getByRole("listitem")
     .filter({ hasText: label })
 
-const monthTab = (page: Page, label: string) =>
-  panel(page).getByRole("group", { name: "Month" }).getByRole("button", {
-    name: label,
-  })
+// The Holdings tab's bar: the Holdings month and the origin every monthly
+// panel shows.
+const holdingsBar = (page: Page) =>
+  page.getByRole("group", { name: "Holdings month and origin" })
+
+const holdingsMonth = (page: Page) =>
+  holdingsBar(page).getByRole("combobox", { name: "Holdings month" })
+
+// Picks the Holdings month from the bar's menu, retried since a click
+// before hydration opens nothing.
+const pickMonth = async (page: Page, label: string) => {
+  await expect(async () => {
+    await holdingsMonth(page).click()
+    await expect(page.getByRole("option", { name: label })).toBeVisible({
+      timeout: 1000,
+    })
+  }).toPass()
+  await page.getByRole("option", { name: label }).click()
+  await expect(holdingsMonth(page)).toHaveText(label)
+}
 
 const origin = (page: Page, label: string) =>
-  panel(page).getByRole("group", { name: "Origin" }).getByRole("button", {
-    name: label,
-    exact: true,
-  })
+  holdingsBar(page).getByRole("radio", { name: label, exact: true })
+
+// The report month a panel shows, beside its title.
+const panelMonth = (region: Locator) => region.locator("[data-panel-month]")
 
 const chart = (page: Page) =>
   page.getByRole("region", { name: "Holding composition (scripless)" })
@@ -507,6 +523,26 @@ const ABOVE_5_DAYS = {
         },
       ],
     },
+    // A stock in no monthly report, only IDX's daily one.
+    DAYO: {
+      issuer: "DAILY ONLY Tbk",
+      holders: [
+        {
+          name: "PT DAILY HOLDER",
+          holderKey: "DAILY HOLDER",
+          hundredths: 2500,
+          accounts: [
+            {
+              custodian: "PT BCA SEKURITAS",
+              name: "DAILY HOLDER, PT",
+              origin: "local" as const,
+              domicile: "INDONESIA",
+              scripless: 1_000_000_000,
+            },
+          ],
+        },
+      ],
+    },
   },
 }
 
@@ -516,11 +552,12 @@ const dailyHolders = (page: Page) =>
 const majorHolders = (page: Page) =>
   page.getByRole("region", { name: "Major holders" })
 
-const holdersTab = (page: Page, label: string) =>
-  majorHolders(page).getByRole("group", { name: "Month" }).getByRole("button", {
-    name: label,
-    exact: true,
-  })
+// A month column's header in the holder table, which sets the Holdings
+// month.
+const monthColumn = (page: Page, label: string) =>
+  majorHolders(page)
+    .getByRole("table", { name: "Major holders" })
+    .getByRole("button", { name: label, exact: true })
 
 // A row of the holder table, by the holder's name.
 const holderRow = (page: Page, name: string) =>
@@ -529,10 +566,10 @@ const holderRow = (page: Page, name: string) =>
     .getByRole("row")
     .filter({ hasText: name })
 
-// The Every month grid's rows, its header row first.
-const everyMonthRows = (page: Page) =>
+// The holder table's rows, its header row first.
+const holderRows = (page: Page) =>
   majorHolders(page)
-    .getByRole("table", { name: "Every month" })
+    .getByRole("table", { name: "Major holders" })
     .getByRole("row")
 
 const stockSearch = (page: Page) =>
@@ -568,10 +605,10 @@ test.describe.serial("the stock page", () => {
       await expect(
         page.getByRole("navigation", { name: /breadcrumb/i })
       ).toContainText("Stocks")
-      await expect(monthTab(page, "Oct 2026")).toHaveAttribute(
-        "aria-pressed",
-        "true"
-      )
+      // The newest month any report has the stock in.
+      await expect(holdingsMonth(page)).toHaveText("Oct 2026")
+      await expect(origin(page, "All")).toBeChecked()
+      await expect(panelMonth(panel(page))).toHaveText("Oct 2026")
       await expect(holder(page, "Individual")).toContainText("12.5 B")
       await expect(holder(page, "Individual")).toContainText(
         "63.16% → ▲ 65.79%"
@@ -596,7 +633,7 @@ test.describe.serial("the stock page", () => {
       await expect(async () => {
         await origin(page, "Local").click()
         await expect(page).toHaveURL(
-          /\/stocks\/BBCA\?tab=holdings&panel=local$/,
+          /\/stocks\/BBCA\?tab=holdings&origin=local$/,
           {
             timeout: 1000,
           }
@@ -607,16 +644,12 @@ test.describe.serial("the stock page", () => {
       )
       await expect(panel(page)).toContainText("Total scripless shares (local)")
 
-      await monthTab(page, "May 2026").click()
+      await pickMonth(page, "May 2026")
       await expect(page).toHaveURL(/month=2026-05/)
-      // May doesn't split: Local is unavailable, and All shows.
-      await expect(origin(page, "Local")).toHaveAttribute(
-        "aria-disabled",
-        "true"
-      )
-      await expect(origin(page, "All scripless")).toHaveAttribute(
-        "aria-pressed",
-        "true"
+      // May doesn't split: the tab keeps Local, and the panel shows all.
+      await expect(origin(page, "Local")).toBeChecked()
+      await expect(panel(page)).toContainText(
+        "May 2026 has no local/foreign split, so all scripless shares are shown."
       )
       await expect(holder(page, "Individual")).toContainText(
         "55.56% → ▲ 59.46%"
@@ -629,49 +662,153 @@ test.describe.serial("the stock page", () => {
 
       await page.reload()
       await expect(page).toHaveURL(/month=2026-05/)
-      await expect(monthTab(page, "May 2026")).toHaveAttribute(
-        "aria-pressed",
-        "true"
-      )
-      // Back on a split month, the URL's origin shows again.
-      await expect(async () => {
-        await monthTab(page, "Oct 2026").click()
-        await expect(page).toHaveURL(
-          /\/stocks\/BBCA\?tab=holdings&panel=local$/,
-          {
-            timeout: 1000,
-          }
-        )
-      }).toPass()
-      await expect(origin(page, "Local")).toHaveAttribute(
-        "aria-pressed",
-        "true"
+      await expect(holdingsMonth(page)).toHaveText("May 2026")
+      // Back on the newest month, its split shows the URL's origin again,
+      // and the URL leaves the month out.
+      await pickMonth(page, "Oct 2026")
+      await expect(page).toHaveURL(/\/stocks\/BBCA\?tab=holdings&origin=local$/)
+      await expect(origin(page, "Local")).toBeChecked()
+      await expect(holder(page, "Individual")).toContainText(
+        "92.31% → ▲ 92.59%"
       )
     })
 
-    test("disables a month the stock isn't in", async ({ page }) => {
-      await page.goto(`${DASHBOARD}/stocks/WBSA?tab=holdings&month=2026-03`)
-      // March has no WBSA row: its newest month opens.
-      await expect(monthTab(page, "Oct 2026")).toHaveAttribute(
-        "aria-pressed",
-        "true"
-      )
-      const march = monthTab(page, "Mar 2026")
-      await expect(march).toHaveAttribute("aria-disabled", "true")
-      // The page has just loaded: retry until hydration shows the tooltip.
-      await expect(async () => {
-        await page.mouse.move(0, 0)
-        await march.hover()
-        await expect(
-          page.getByText("WBSA isn't in Mar 2026's report.")
-        ).toBeVisible({ timeout: 1000 })
-      }).toPass()
-      await expect(async () => {
-        await monthTab(page, "May 2026").click()
-        await expect(page).toHaveURL(/month=2026-05/, { timeout: 1000 })
-      }).toPass()
+    test("steps the Holdings month, each panel showing its report's month at or before it", async ({
+      page,
+    }) => {
+      // Holder size has Apr 2026; the classification report has Mar, not Apr.
+      await page.goto(`${DASHBOARD}/stocks/BBCA?tab=holdings&month=2026-04`)
+      await expect(holdingsMonth(page)).toHaveText("Apr 2026")
+      await expect(panelMonth(panel(page))).toHaveText("Mar 2026")
+      await expect(panel(page)).toContainText("Apr 2026 not in this report")
       await expect(panel(page)).toContainText("First month in the report.")
       await expect(holder(page, "Individual")).not.toContainText("→")
+      await expect(panelMonth(holderSize(page))).toHaveText("Apr 2026")
+      await expect(holderSize(page)).not.toContainText("not in this report")
+      // Before a report's first month, its panel says when it starts.
+      await expect(majorHolders(page)).toContainText(
+        "IDX's above-1% report has no month at or before Apr 2026. It starts in Aug 2026."
+      )
+
+      // Retried, since a click before hydration does nothing.
+      await expect(async () => {
+        await holdingsBar(page)
+          .getByRole("button", { name: "Next month" })
+          .click()
+        await expect(page).toHaveURL(/month=2026-05/, { timeout: 1000 })
+      }).toPass()
+      await expect(panelMonth(panel(page))).toHaveText("May 2026")
+      await expect(panel(page)).not.toContainText("not in this report")
+      await expect(panelMonth(holderSize(page))).toHaveText("Apr 2026")
+      await expect(holderSize(page)).toContainText(
+        "May 2026 not in this report"
+      )
+
+      // A month before them all opens the first.
+      await page.goto(`${DASHBOARD}/stocks/BBCA?tab=holdings&month=2025-11`)
+      await expect(holdingsMonth(page)).toHaveText("Mar 2026")
+      await expect(
+        holdingsBar(page).getByRole("button", { name: "Previous month" })
+      ).toBeDisabled()
+      // Shareholders composition reads that first month, not the URL's.
+      await expect(panelMonth(panel(page))).toHaveText("Mar 2026")
+      await expect(panel(page).locator("[data-no-month]")).toHaveCount(0)
+    })
+
+    test("keeps the bar in view, uncovered, as the page scrolls", async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 1280, height: 800 })
+      await page.goto(`${DASHBOARD}/stocks/BBCA?tab=holdings`)
+      await dailyHolders(page).scrollIntoViewIfNeeded()
+      await expect(majorHolders(page)).not.toBeInViewport()
+      await expect(holdingsBar(page)).toBeInViewport()
+      // Nothing, the Shell header included, sits over its month.
+      const box = await holdingsMonth(page).boundingBox()
+      if (box === null) throw new Error("The Holdings month has no box")
+      const covered = await holdingsMonth(page).evaluate(
+        (select, [x, y]) =>
+          !select.contains(document.elementFromPoint(x ?? 0, y ?? 0)),
+        [box.x + box.width / 2, box.y + box.height / 2]
+      )
+      expect(covered).toBe(false)
+    })
+
+    // Each panel's box at a width: one column on a phone, two from 80rem,
+    // three from 160rem, Major holders first.
+    for (const { width, layout } of [
+      { width: 390, layout: "one column" },
+      { width: 1280, layout: "two columns" },
+      { width: 2560, layout: "three columns" },
+    ] as const)
+      test(`lays the panels out in ${layout} at ${width}px`, async ({
+        page,
+      }) => {
+        await page.setViewportSize({ width, height: 900 })
+        await page.goto(`${DASHBOARD}/stocks/BBCA?tab=holdings`)
+        const boxOf = async (region: Locator) => {
+          const box = await region.boundingBox()
+          if (box === null) throw new Error("A panel has no box")
+          return box
+        }
+        const [major, composition, size, holding, daily] = await Promise.all(
+          [
+            majorHolders(page),
+            panel(page),
+            holderSize(page),
+            chart(page),
+            dailyHolders(page),
+          ].map(boxOf)
+        )
+        if (!major || !composition || !size || !holding || !daily)
+          throw new Error("A panel is missing")
+        const near = (a: number, b: number) => Math.abs(a - b) <= 2
+        // Daily holders spans the grid; the others are fractions of it.
+        const full = daily.width
+        if (layout === "one column") {
+          for (const each of [major, composition, size, holding])
+            expect(near(each.width, full)).toBe(true)
+          const tops = [major, composition, size, holding, daily].map(
+            ({ y }) => y
+          )
+          expect(tops).toEqual([...tops].sort((a, b) => a - b))
+        } else if (layout === "two columns") {
+          expect(near(major.width, full)).toBe(true)
+          expect(near(holding.width, full)).toBe(true)
+          expect(near(composition.y, size.y)).toBe(true)
+          expect(composition.x).toBeLessThan(size.x)
+          expect(composition.width).toBeLessThan(full / 2)
+          expect(major.y).toBeLessThan(composition.y)
+          expect(size.y).toBeLessThan(holding.y)
+          expect(holding.y).toBeLessThan(daily.y)
+        } else {
+          // Major holders takes two of three columns, Shareholders
+          // composition the third; then Holder size, and Holding
+          // composition across the other two.
+          expect(near(major.y, composition.y)).toBe(true)
+          expect(major.x).toBeLessThan(composition.x)
+          expect(major.width).toBeGreaterThan(full / 2)
+          expect(composition.width).toBeLessThan(full / 2)
+          expect(near(size.x, major.x)).toBe(true)
+          expect(near(size.y, holding.y)).toBe(true)
+          expect(size.x).toBeLessThan(holding.x)
+          expect(near(holding.width, major.width)).toBe(true)
+          expect(holding.y).toBeLessThan(daily.y)
+        }
+      })
+
+    test("folds an old link's panel month and origin into the Holdings month and origin", async ({
+      page,
+    }) => {
+      await page.goto(
+        `${DASHBOARD}/stocks/BBCA?tab=holdings&holdersMonth=2026-08&panel=local&chart=foreign`
+      )
+      await expect(page).toHaveURL(
+        /\/stocks\/BBCA\?tab=holdings&month=2026-08&origin=local$/
+      )
+      await expect(holdingsMonth(page)).toHaveText("Aug 2026")
+      await expect(origin(page, "Local")).toBeChecked()
+      await expect(panelMonth(majorHolders(page))).toHaveText("Aug 2026")
     })
 
     test("switches stock with the picker", async ({ page }) => {
@@ -731,12 +868,9 @@ test.describe.serial("the stock page", () => {
 
     test("says a stock only KSEI has isn't in the report", async ({ page }) => {
       await page.goto(`${DASHBOARD}/stocks/APOL?tab=holdings`)
-      await expect(
-        page.getByText(
-          "APOL isn't in IDX's classification report, so its shareholders composition isn't shown."
-        )
-      ).toBeVisible()
-      await expect(panel(page)).toHaveCount(0)
+      await expect(panel(page)).toContainText(
+        "APOL isn't in IDX's classification report, so its shareholders composition isn't shown."
+      )
       await expect(holderSize(page)).toContainText(
         "APOL isn't in IDX's investor-type report, so its holder size isn't shown."
       )
@@ -800,23 +934,16 @@ test.describe.serial("the stock page", () => {
       page,
     }) => {
       await page.goto(`${DASHBOARD}/stocks/BBCA?tab=holdings`)
-      // Between the two composition panels, Major holders then Daily
-      // holders last.
+      // Major holders first, beside the two composition panels, then
+      // Holding composition, Daily holders last.
       await expect(page.getByRole("heading", { level: 2 })).toHaveText([
+        "Major holders",
         "Shareholders composition",
         "Holder size",
         "Holding composition (scripless)",
-        "Major holders",
         "Daily holders",
       ])
-      await expect(sizeChoice(page, "Month", "Oct 2026")).toHaveAttribute(
-        "aria-pressed",
-        "true"
-      )
-      await expect(sizeChoice(page, "Month", "Nov 2025")).toHaveAttribute(
-        "aria-disabled",
-        "true"
-      )
+      await expect(panelMonth(holderSize(page))).toHaveText("Oct 2026")
       await expect(sizeBar(page)).toContainText(
         /Scrip\s*50\.00%\s*0\.00% tidak berubah/
       )
@@ -834,9 +961,18 @@ test.describe.serial("the stock page", () => {
         /Insurance\s*0\.00%\s*0\.00% tidak berubah\s*0\.00%\s*0\.00% tidak berubah\s*–/
       )
       await expect(holderSize(page)).toContainText("Changes are from Apr 2026.")
-      await expect(holderSize(page)).toContainText(
-        "IDX counts a holder as ≥5% when one investor holds at least 5% of shares outstanding in scripless form."
-      )
+      // Its notes sit behind the (i) button.
+      await expect(async () => {
+        await holderSize(page)
+          .getByRole("button", { name: "About Holder size" })
+          .click()
+        await expect(
+          page.getByRole("dialog", { name: "About Holder size" })
+        ).toContainText(
+          "IDX counts a holder as ≥5% when one investor holds at least 5% of shares outstanding in scripless form.",
+          { timeout: 1000 }
+        )
+      }).toPass()
     })
 
     test("switches denominator and origin in the URL, and keeps them on reload", async ({
@@ -856,8 +992,8 @@ test.describe.serial("the stock page", () => {
       await expect(sizeBar(page)).not.toContainText(/Scrip\s*\d/)
       await expect(sizeBar(page)).toContainText(/≥5% holders\s*32\.00%/)
 
-      await sizeChoice(page, "Origin", "Local").click()
-      await expect(page).toHaveURL(/sizeOrigin=local/)
+      await origin(page, "Local").click()
+      await expect(page).toHaveURL(/origin=local/)
       // Local is always of local scripless.
       await expect(
         sizeChoice(page, "Share of", "Shares outstanding")
@@ -867,55 +1003,31 @@ test.describe.serial("the stock page", () => {
       )
 
       await page.reload()
-      await expect(sizeChoice(page, "Origin", "Local")).toHaveAttribute(
-        "aria-pressed",
-        "true"
-      )
+      await expect(origin(page, "Local")).toBeChecked()
       await expect(sizeBar(page)).toContainText(/≥5% holders\s*41\.67%/)
     })
 
-    test("opens the newest month the stock has, a gap disabled, and its first month", async ({
+    test("shows the Holdings month's report, the change against the one before, and all holdings for a month without a split", async ({
       page,
     }) => {
       // shareholding-admin.spec.ts's classification Parse now may give AADI
       // a Dec 2025 classification month, so its other panels aren't checked.
       await page.goto(`${DASHBOARD}/stocks/AADI?tab=holdings`)
-      await expect(sizeChoice(page, "Month", "Oct 2026")).toHaveAttribute(
-        "aria-pressed",
-        "true"
-      )
-      await expect(sizeChoice(page, "Month", "Apr 2026")).toHaveAttribute(
-        "aria-disabled",
-        "true"
-      )
+      await expect(panelMonth(holderSize(page))).toHaveText("Oct 2026")
       await expect(holderSize(page)).toContainText(
         "AADI isn't in Apr 2026's report, so no change is shown."
       )
-      await expect(async () => {
-        await sizeChoice(page, "Month", "Nov 2025").click()
-        await expect(page).toHaveURL(
-          /\/stocks\/AADI\?tab=holdings&sizeMonth=2025-11$/,
-          {
-            timeout: 1000,
-          }
-        )
-      }).toPass()
+      await page.goto(
+        `${DASHBOARD}/stocks/AADI?tab=holdings&month=2025-11&origin=local`
+      )
+      await expect(panelMonth(holderSize(page))).toHaveText("Nov 2025")
       // Nov 2025 doesn't split local from foreign.
-      const local = sizeChoice(page, "Origin", "Local")
-      await expect(local).toHaveAttribute("aria-disabled", "true")
-      await local.hover()
-      await expect(
-        page.getByText("Local: Not reported before Jan 2026")
-      ).toBeVisible()
+      await expect(holderSize(page)).toContainText(
+        "Nov 2025 has no local/foreign split in IDX's investor-type report, so all holdings are shown."
+      )
       await expect(holderSize(page)).toContainText("First month in the report.")
       await expect(sizeBar(page)).toContainText(/≥5% holders\s*62\.30%/)
       await expect(holderSize(page)).not.toContainText("pts")
-
-      await page.reload()
-      await expect(sizeChoice(page, "Month", "Nov 2025")).toHaveAttribute(
-        "aria-pressed",
-        "true"
-      )
     })
 
     test("switches to a Table of every month, kept in the URL on reload", async ({
@@ -956,7 +1068,7 @@ test.describe.serial("the stock page", () => {
       page,
     }) => {
       await page.goto(
-        `${DASHBOARD}/stocks/AADI?tab=holdings&sizeView=table&sizeOrigin=local`
+        `${DASHBOARD}/stocks/AADI?tab=holdings&origin=local&sizeView=table`
       )
       await expectColumns(page, [
         "Nov 2025: n/a, not split by origin",
@@ -971,7 +1083,7 @@ test.describe.serial("the stock page", () => {
       )
 
       await expect(async () => {
-        await sizeChoice(page, "Origin", "All").click()
+        await origin(page, "All").click()
         await expect(page).toHaveURL(
           /\/stocks\/AADI\?tab=holdings&sizeView=table$/,
           {
@@ -1002,7 +1114,6 @@ test.describe.serial("the stock page", () => {
       page,
     }) => {
       await page.goto(`${DASHBOARD}/stocks/BBCA?tab=holdings`)
-      await expect(chart(page)).toContainText("KSEI")
       await expect(chart(page).getByLabel("Local share")).toHaveText("32.78%")
       await expect(chart(page).getByLabel("Foreign share")).toHaveText("67.22%")
       await expect(chart(page)).toContainText("As of Oct 2026.")
@@ -1046,6 +1157,15 @@ test.describe.serial("the stock page", () => {
         "Jul 2026: No data, KSEI's report has no row for this month."
       )
       await expect(bars(page)).toContainText("No data")
+      // Its source sits behind the (i) button.
+      await chart(page)
+        .getByRole("button", { name: "About Holding composition (scripless)" })
+        .click()
+      await expect(
+        page.getByRole("dialog", {
+          name: "About Holding composition (scripless)",
+        })
+      ).toContainText("KSEI")
     })
 
     test("Escape hides the Bars tooltip and the next arrow key brings it back", async ({
@@ -1129,12 +1249,14 @@ test.describe.serial("the stock page", () => {
           "box-shadow",
         ].map((property) => `${property}: ${style.getPropertyValue(property)}`)
       }
-      // May doesn't split, so the Local origin is a KTooltip trigger.
-      await page.goto(`${DASHBOARD}/stocks/BBCA?tab=holdings&month=2026-05`)
+      // Major holders' Off list chip is a KTooltip trigger.
+      await page.goto(`${DASHBOARD}/stocks/BBCA?tab=holdings`)
       const kTooltip = page.locator('[data-slot="tooltip-content"][data-open]')
       await expect(async () => {
         await page.mouse.move(0, 0)
-        await origin(page, "Local").hover()
+        await holderRow(page, "GAMMA FUND LTD")
+          .getByRole("button", { name: "Off list" })
+          .hover()
         await expect(kTooltip).toBeVisible({ timeout: 1000 })
       }).toPass()
       const kLook = await kTooltip.evaluate(look)
@@ -1177,9 +1299,9 @@ test.describe.serial("the stock page", () => {
     }) => {
       await page.goto(`${DASHBOARD}/stocks/BBCA?tab=holdings`)
       await expect(async () => {
-        await chartChoice(page, "Chart origin", "Foreign").click()
+        await origin(page, "Foreign").click()
         await expect(page).toHaveURL(
-          /\/stocks\/BBCA\?tab=holdings&chart=foreign$/,
+          /\/stocks\/BBCA\?tab=holdings&origin=foreign$/,
           {
             timeout: 1000,
           }
@@ -1200,9 +1322,11 @@ test.describe.serial("the stock page", () => {
         "aria-pressed",
         "true"
       )
-      // One Tab from the origin picks reaches the chart, and the next leaves
-      // it for the legend.
-      await chartChoice(page, "Chart origin", "Foreign").focus()
+      // One Tab from the panel's (i) button reaches the chart, and the next
+      // leaves it for the legend.
+      await chart(page)
+        .getByRole("button", { name: "About Holding composition (scripless)" })
+        .focus()
       await page.keyboard.press("Tab")
       await expect(bars(page)).toBeFocused()
       await expect(barsTooltip(page)).toBeVisible()
@@ -1226,11 +1350,11 @@ test.describe.serial("the stock page", () => {
     })
 
     test("switches to a table, kept in the URL on reload", async ({ page }) => {
-      await page.goto(`${DASHBOARD}/stocks/BBCA?tab=holdings&chart=foreign`)
+      await page.goto(`${DASHBOARD}/stocks/BBCA?tab=holdings&origin=foreign`)
       await expect(async () => {
         await chartChoice(page, "View", "Table").click()
         await expect(page).toHaveURL(
-          /\/stocks\/BBCA\?tab=holdings&chart=foreign&view=table$/,
+          /\/stocks\/BBCA\?tab=holdings&origin=foreign&view=table$/,
           { timeout: 1000 }
         )
       }).toPass()
@@ -1245,9 +1369,30 @@ test.describe.serial("the stock page", () => {
       await expect(table.getByRole("row", { name: /Jul 2026/ })).toHaveText(
         /No data/
       )
-      await expect(
-        chartChoice(page, "Chart origin", "Foreign")
-      ).toHaveAttribute("aria-pressed", "true")
+      await expect(origin(page, "Foreign")).toBeChecked()
+    })
+
+    test("a click on a month sets the Holdings month, outlined in the chart", async ({
+      page,
+    }) => {
+      await page.goto(`${DASHBOARD}/stocks/BBCA?tab=holdings`)
+      await focusNewest(page, "Oct 2026")
+      const box = await bars(page).boundingBox()
+      if (box === null) throw new Error("The Bars chart has no box")
+      // Leftwards from October's column to the first point on September's.
+      let x = box.width - 22
+      await expect(async () => {
+        x -= 8
+        await bars(page).hover({ position: { x, y: 120 } })
+        await expect(barsTooltip(page)).toContainText("Sep 2026", {
+          timeout: 200,
+        })
+      }).toPass()
+      await bars(page).click({ position: { x, y: 120 } })
+      await expect(page).toHaveURL(/month=2026-09$/)
+      await expect(holdingsMonth(page)).toHaveText("Sep 2026")
+      await expect(panelMonth(chart(page))).toHaveText("Sep 2026")
+      await expect(panelMonth(panel(page))).toHaveText("Sep 2026")
     })
   })
 
@@ -1309,6 +1454,23 @@ test.describe.serial("the stock page", () => {
       )
     })
 
+    test("shows Daily holders alone for a stock in no monthly report", async ({
+      page,
+    }) => {
+      await page.goto(`${DASHBOARD}/stocks/DAYO?tab=holdings`)
+      await expect(
+        dailyHolders(page)
+          .getByRole("table", { name: "Daily holders" })
+          .getByRole("row")
+          .filter({ hasText: "PT DAILY HOLDER" })
+          .first()
+      ).toBeVisible()
+      await expect(holdingsBar(page)).toHaveCount(0)
+      await expect(panel(page)).toHaveCount(0)
+      await expect(majorHolders(page)).toHaveCount(0)
+      await expect(page.getByText(/No holdings data/)).toHaveCount(0)
+    })
+
     test("says so for a stock without an above-5% holder", async ({ page }) => {
       await page.goto(`${DASHBOARD}/stocks/BBRI?tab=holdings`)
       await expect(dailyHolders(page)).toContainText(
@@ -1324,13 +1486,11 @@ test.describe.serial("the stock page", () => {
       page,
     }) => {
       await page.goto(`${DASHBOARD}/stocks/BBCA?tab=holdings`)
-      await expect(holdersTab(page, "Sep 2026")).toHaveAttribute(
-        "aria-pressed",
-        "true"
-      )
-      await expect(holdersTab(page, "Jul 2026")).toHaveAttribute(
-        "aria-disabled",
-        "true"
+      // The Holdings month is Oct 2026, which the above-1% report hasn't
+      // reached: its newest month before it shows, and says so.
+      await expect(panelMonth(majorHolders(page))).toHaveText("Sep 2026")
+      await expect(majorHolders(page)).toContainText(
+        "Oct 2026 not in this report"
       )
       await expect(majorHolders(page)).toContainText(
         "4 holders hold 59.14% of listed shares · vs Aug 2026: 1 new, 1 up, 1 down, 1 off list"
@@ -1372,12 +1532,18 @@ test.describe.serial("the stock page", () => {
       await expect(async () => {
         await page.mouse.move(0, 0)
         await gamma.getByRole("button", { name: "Off list" }).hover()
-        // Exact, as the Every month caption says it too.
+        // Exact, as the notes say it inside a longer line.
         await expect(
           page.getByText("Sold out or fell below 1%", { exact: true })
         ).toBeVisible({ timeout: 1000 })
       }).toPass()
-      await expect(majorHolders(page)).toContainText(
+      await page.mouse.move(0, 0)
+      await majorHolders(page)
+        .getByRole("button", { name: "About Major holders" })
+        .click()
+      await expect(
+        page.getByRole("dialog", { name: "About Major holders" })
+      ).toContainText(
         "Percent of listed shares, scrip included, as IDX publishes it. Holders under 1% are not listed."
       )
     })
@@ -1426,13 +1592,9 @@ test.describe.serial("the stock page", () => {
         "Gold = controller or affiliate",
       ])
 
-      // The bar follows the panel's month tabs.
-      await expect(async () => {
-        await holdersTab(page, "Aug 2026").click()
-        await expect(page).toHaveURL(/holdersMonth=2026-08$/, {
-          timeout: 1000,
-        })
-      }).toPass()
+      // The bar follows the Holdings month.
+      await pickMonth(page, "Aug 2026")
+      await expect(page).toHaveURL(/month=2026-08$/)
       await expectBar([
         [
           "PT DWIMURIA INVESTAMA ANDALAN 54.94% · 677,299,500 lots",
@@ -1451,15 +1613,10 @@ test.describe.serial("the stock page", () => {
       page,
     }) => {
       await page.goto(`${DASHBOARD}/stocks/BBCA?tab=holdings`)
-      await expect(async () => {
-        await holdersTab(page, "Aug 2026").click()
-        await expect(page).toHaveURL(
-          /\/stocks\/BBCA\?tab=holdings&holdersMonth=2026-08$/,
-          {
-            timeout: 1000,
-          }
-        )
-      }).toPass()
+      await pickMonth(page, "Aug 2026")
+      await expect(page).toHaveURL(
+        /\/stocks\/BBCA\?tab=holdings&month=2026-08$/
+      )
       const firstMonth =
         "4 holders hold 58.94% of listed shares · First month reported, nothing to compare"
       await expect(majorHolders(page)).toContainText(firstMonth)
@@ -1470,21 +1627,18 @@ test.describe.serial("the stock page", () => {
         ).not.toContainText(chip)
 
       await page.reload()
-      await expect(holdersTab(page, "Aug 2026")).toHaveAttribute(
-        "aria-pressed",
-        "true"
-      )
+      await expect(holdingsMonth(page)).toHaveText("Aug 2026")
       await expect(majorHolders(page)).toContainText(firstMonth)
     })
 
-    test("grids every month's holders, outlining and sorting by the month picked", async ({
+    test("gives each holder a column per month, outlining the month a header picks", async ({
       page,
     }) => {
       await page.goto(`${DASHBOARD}/stocks/BBCA?tab=holdings`)
-      const rows = everyMonthRows(page)
+      const rows = holderRows(page)
       // Jul has BBRI only, so its column is all dots.
       await expect(rows.first()).toContainText(
-        /Holder.*Jul 26\s*Aug 26\s*Sep 26$/
+        /Holder.*In scrip\s*Jul 26\s*Aug 26\s*Sep 26$/
       )
       const outlined = rows.first().locator('th[aria-current="true"]')
       await expect(outlined).toHaveText("Sep 26")
@@ -1493,19 +1647,24 @@ test.describe.serial("the stock page", () => {
       )
       // Gamma left the list in Sep: a dot, greyed at the bottom.
       await expect(rows.last()).toContainText(/GAMMA FUND LTD.*1\.20·$/)
-      await expect(rows.last()).toHaveAttribute("data-unlisted", "true")
+      await expect(rows.last()).toHaveAttribute("data-off-list", "true")
 
+      // A month's header sets the Holdings month.
       await expect(async () => {
-        await holdersTab(page, "Aug 2026").click()
+        await monthColumn(page, "Aug 26").click()
         await expect(outlined).toHaveText("Aug 26", { timeout: 1000 })
       }).toPass()
-      // Salim joined in Sep, so in Aug it is the holder not listed. Its Sep is
-      // a first listing, which no mark flags.
-      await expect(rows.last()).toContainText(/PT\. SALIM GROUP.*·1\.50$/)
-      await expect(rows.last()).toHaveAttribute("data-unlisted", "true")
+      await expect(page).toHaveURL(/month=2026-08$/)
+      await expect(holdingsMonth(page)).toHaveText("Aug 2026")
+      // Salim joined in Sep, so in Aug it is listed only later, greyed last.
+      // Its Sep is a first listing, which no mark flags.
+      await expect(rows.last()).toContainText(
+        /PT\. SALIM GROUP\s*First listed Sep 2026\s*··1\.50$/
+      )
+      await expect(rows.last()).toHaveAttribute("data-later", "true")
       await expect(
         rows.filter({ hasText: "GAMMA FUND LTD" })
-      ).not.toHaveAttribute("data-unlisted")
+      ).not.toHaveAttribute("data-off-list")
     })
   })
 
@@ -1685,24 +1844,6 @@ const SPLIT_DAYS: ReadonlyArray<SeededDay> = BROKER_DAYS.map(
   })
 )
 
-// BMRI on BBCA's built days: 30 brokers, AA to BD, each buying a few lots a
-// day, to plot more lines than a short plot holds rows for in its legend.
-const MANY_BROKERS = Array.from(
-  { length: 30 },
-  (_, k) =>
-    `${String.fromCodePoint(65 + Math.floor(k / 26))}${String.fromCodePoint(65 + (k % 26))}`
-)
-const MANY_DAYS: ReadonlyArray<SeededDay> = BROKER_DAYS.map(({ day }) => ({
-  day,
-  price: 4_000,
-  flows: MANY_BROKERS.map((broker, k) => ({
-    broker,
-    investorType: "D" as const,
-    buyLots: 10 + k,
-    sellLots: 0,
-  })),
-}))
-
 const brokerInventory = (page: Page) =>
   page.getByRole("region", { name: "Broker inventory" })
 
@@ -1773,33 +1914,23 @@ const summaryRow = (page: Page, broker: string) =>
       has: page.getByRole("rowheader", { name: new RegExp(`^${broker}`) }),
     })
 
-// The tab the docked Broker summary collapses to, on the chart's right edge.
-const summaryTab = (page: Page) =>
-  brokerInventory(page).getByRole("button", {
-    name: "Broker summary",
-    exact: true,
-  })
+// The Broker summary's region: its heading, segments, table and footer.
+const summaryRegion = (page: Page) =>
+  brokerInventory(page).getByRole("region", { name: "Broker summary" })
 
-// Opens the docked Broker summary from its tab, where it is collapsed, once
-// the page has hydrated.
-const openSummary = async (page: Page) => {
-  await expect(async () => {
-    if (await summaryTab(page).isVisible()) await summaryTab(page).click()
-    await expect(summaryTable(page)).toBeVisible({ timeout: 1000 })
-  }).toPass()
-}
+// One of the Broker summary's Buyers / Sellers / All segments, by its
+// label before the count.
+const segment = (page: Page, label: "Buyers" | "Sellers" | "All") =>
+  brokerInventory(page)
+    .getByRole("group", { name: "Segment" })
+    .getByRole("button", { name: new RegExp(`^${label} \\d+$`) })
 
-// A Net buyers or Net sellers table.
-const netTable = (page: Page, side: "Net buyers" | "Net sellers") =>
-  brokerInventory(page).getByRole("table", { name: side })
-
-// A Net buyers or Net sellers table's brokers, in its order: each row header's code, without
-// its [F] or [D].
-const ranked = (page: Page, side: "Net buyers" | "Net sellers") =>
-  netTable(page, side)
-    .locator("tbody th")
-    .allInnerTexts()
-    .then((codes) => codes.map((code) => code.replace(/\W*\[[FD]\]$/, "")))
+// The segments' labels with their counts: `["Buyers 6", "Sellers 6", "All 12"]`.
+const segmentCounts = (page: Page) =>
+  brokerInventory(page)
+    .getByRole("group", { name: "Segment" })
+    .getByRole("button")
+    .allTextContents()
 
 // A table row's last cell: its Freq.
 const freqCell = (row: Locator) => row.locator("td").last()
@@ -1812,18 +1943,17 @@ const lensPick = (page: Page, group: string, label: string) =>
     .getByRole("group", { name: group })
     .getByRole("button", { name: label, exact: true })
 
-// The legend on the chart's plot: the hovered or pinned day, else the drag
-// selection, else the Range.
-const legend = (page: Page) =>
-  brokerInventory(page).getByRole("region", { name: "Chart legend" })
+// The Broker summary's rows' broker codes, top to bottom: the plotted ones
+// pinned first.
+const summaryOrder = (page: Page) =>
+  summaryTable(page)
+    .getByRole("rowheader")
+    .evaluateAll((cells) => cells.map((cell) => cell.textContent?.slice(0, 2)))
 
-// A legend row, by its broker code.
-const legendRow = (page: Page, broker: string) =>
-  legend(page)
-    .getByRole("row")
-    .filter({
-      has: page.getByRole("rowheader", { name: new RegExp(`^${broker}`) }),
-    })
+// The status line across the top of the chart and the Broker summary: the
+// hovered or pinned day, else the drag selection, else the Range.
+const statusLine = (page: Page) =>
+  brokerInventory(page).getByRole("region", { name: "Status line" })
 
 // The Avg lines the chart draws on the price axis, by their tags, as the
 // text copy lists them: `AK [F] avg buy 1,175`.
@@ -1836,6 +1966,23 @@ const avgLinesShown = async (page: Page) => {
 
 const allAvgSwitch = (page: Page) =>
   brokerInventory(page).getByRole("switch", { name: "Avg lines: all" })
+
+// The toolbar's controls in the order it reads: Range, Measure, Investor,
+// the plotted-brokers chips, then Scale and Avg lines.
+const toolbar = (page: Page) => [
+  brokerInventory(page).getByRole("group", { name: "Range" }),
+  brokerInventory(page).getByRole("group", { name: "Measure" }),
+  brokerInventory(page).getByRole("group", { name: "Investor" }),
+  chips(page),
+  brokerInventory(page).getByRole("group", { name: "Scale" }),
+  allAvgSwitch(page),
+]
+
+const boxOf = async (locator: Locator) => {
+  const box = await locator.boundingBox()
+  if (box === null) throw new Error("not laid out")
+  return box
+}
 
 // The chart's box, scrolled into view: its height follows the screen's, so
 // part of it can sit under the fold, where the mouse reaches nothing.
@@ -1868,8 +2015,7 @@ const readAt = async <A>(
 }
 
 // The height the cases point at the chart: 60% of the way down, over the
-// net plot, below the legend's rows, whose tags take the pointer to focus
-// a broker, and above the flat candles at 9,000.
+// net plot, and above the flat candles at 9,000.
 const hoverY = (box: { y: number; height: number }) => box.y + box.height * 0.6
 
 // An x inside `day`'s column, one of `days`: read off the crosshair at two
@@ -1978,13 +2124,13 @@ const zoomIn = async (page: Page, most: number) => {
   return inView(page)
 }
 
-// The legend's date links, each opening its day in Market Ocean.
-const LEGEND_DAY_LINK = /in Market Ocean$/
+// The status line's date links, each opening its day in Market Ocean.
+const DAY_LINK = /in Market Ocean$/
 
-// The day the legend's first date link opens.
+// The day the status line's first date link opens.
 const linkedDay = (side: Locator) =>
   side
-    .getByRole("link", { name: LEGEND_DAY_LINK })
+    .getByRole("link", { name: DAY_LINK })
     .first()
     .getAttribute("href")
     .then((href) => href?.replace(/.*day=/, ""))
@@ -1994,7 +2140,6 @@ test.describe.serial("the Broker inventory tab", () => {
     seedBrokerTotals({
       BBCA: BROKER_DAYS,
       WBSA: SPLIT_DAYS,
-      BMRI: MANY_DAYS,
     })
     // The header's issuer name, the same months "the stock page" seeds.
     seedClassificationMonths(MONTHS)
@@ -2037,143 +2182,160 @@ test.describe.serial("the Broker inventory tab", () => {
     await expect(brokerInventory(page)).toContainText(
       /Range\s*\w{3} \d{1,2} – \w{3} \d{1,2}, \d{4} · \d+ trading days/
     )
-    // Before any hover or drag, the legend reads the whole Range.
-    await expect(legend(page)).toContainText(/Range.+\d+ days/)
+    // Before any hover or drag, the status line reads the whole Range.
+    await expect(statusLine(page)).toContainText(/Range.+\d+ days/)
   })
 
-  test("has no rail at any width: the legend sits on the plot, right of the price axis and, but on a phone, clear of the net axis' tags", async ({
+  test("lays nothing over the plot: the plotted brokers are pinned on top of the Broker summary, in plotted order, each in its line's colour", async ({
     page,
   }) => {
     for (const width of [626, 1440, 5120]) {
       await page.setViewportSize({ width, height: 900 })
       await page.goto(`${DASHBOARD}/stocks/BBCA`)
-      await expect(legend(page)).toBeVisible()
+      await expect(summaryTable(page)).toBeVisible()
       await expect(
-        brokerInventory(page).getByRole("complementary", {
-          name: "Day and selection",
-        })
+        brokerInventory(page).getByRole("region", { name: "Chart legend" })
       ).toHaveCount(0)
-      // Inside the chart's box, at its top, past the price axis; on a plot
-      // wider than a phone's, short of the net axis on the right too.
-      const tagRoom = width >= 1440 ? 40 : 0
+      // Over 3M MG is a net buyer and NI a net seller, both unplotted.
       await expect
-        .poll(async () => {
-          const chartBox = await inventoryChart(page).boundingBox()
-          const box = await legend(page).boundingBox()
-          if (chartBox === null || box === null) return "hidden"
-          return {
-            top: box.y >= chartBox.y && box.y - chartBox.y <= 16,
-            pastAxis: box.x - chartBox.x >= 40,
-            inside: box.x + box.width <= chartBox.x + chartBox.width - tagRoom,
-          }
-        })
-        .toStrictEqual({ top: true, pastAxis: true, inside: true })
+        .poll(() => summaryOrder(page))
+        .toStrictEqual([...TOP_3M, "MG", "NI"])
     }
-  })
-
-  test("keeps every legend figure in reach on a phone: its table scrolls sideways inside the plot", async ({
-    page,
-  }) => {
-    for (const width of [360, 626]) {
-      await page.setViewportSize({ width, height: 800 })
-      await page.goto(`${DASHBOARD}/stocks/BBCA`)
-      const table = legend(page).getByRole("table", { name: "Legend figures" })
-      await expect(table).toBeVisible()
-      const area = await chartArea(page)
-      // Once the canvas draws its price axis, the legend sits past it.
-      await expect
-        .poll(async () => ((await legend(page).boundingBox())?.x ?? 0) - area.x)
-        .toBeGreaterThanOrEqual(40)
-      // A wheel sideways over the first line's name, as a trackpad's swipe,
-      // brings the table's last column into the legend, inside the plot.
-      await legend(page).scrollIntoViewIfNeeded()
-      await expect(async () => {
-        const box = await table.getByRole("rowheader").first().boundingBox()
-        if (box === null) throw new Error("no legend row")
-        await page.mouse.move(box.x + 8, box.y + box.height / 2)
-        await page.mouse.wheel(2000, 0)
-        const plot = await inventoryChart(page).boundingBox()
-        const shown = await legend(page).boundingBox()
-        const freq = await table
-          .getByRole("columnheader", { name: "Freq" })
-          .boundingBox()
-        if (plot === null || shown === null || freq === null)
-          throw new Error("no legend")
-        expect({
-          inLegend:
-            freq.x >= shown.x && freq.x + freq.width <= shown.x + shown.width,
-          inPlot:
-            freq.x >= plot.x && freq.x + freq.width <= plot.x + plot.width,
-        }).toStrictEqual({ inLegend: true, inPlot: true })
-      }).toPass()
-      // The page itself never scrolled from under it.
-      expect(await page.evaluate(() => window.scrollX)).toBe(0)
-    }
-  })
-
-  test("keeps every row of a tall legend in reach at any width: its table scrolls inside the plot, by wheel or by keyboard", async ({
-    page,
-  }) => {
-    // At 5120 the legend has more than 28rem of room; at 1440 the docked
-    // Broker summary leaves it less, as a phone does.
-    for (const width of [5120, 1440, 360]) {
-      // The shortest chart: 22.5rem tall, a plot of about 17rem.
-      await page.setViewportSize({ width, height: 540 })
-      await page.goto(
-        `${DASHBOARD}/stocks/BMRI?range=3M&brokers=${MANY_BROKERS.join("%2C")}`
+    // Each pinned row's stripe is its line's colour, two lines never alike;
+    // an unplotted row has none.
+    const stripes = await summaryTable(page)
+      .locator("tbody [data-swatch]")
+      .evaluateAll((swatches) =>
+        swatches.map((swatch) => getComputedStyle(swatch).backgroundColor)
       )
-      const table = legend(page).getByRole("table", { name: "Legend figures" })
-      await expect(table.getByRole("rowheader")).toHaveCount(30)
-      const area = await chartArea(page)
-      await expect
-        .poll(async () => ((await legend(page).boundingBox())?.x ?? 0) - area.x)
-        .toBeGreaterThanOrEqual(40)
-      // The legend stays inside the plot, above the time axis. Boxes are
-      // read together: the page can still move under them.
-      const bounded = async () => {
-        const plot = await inventoryChart(page).boundingBox()
-        const shown = await legend(page).boundingBox()
-        if (plot === null || shown === null) throw new Error("no legend")
-        return shown.y + shown.height <= plot.y + plot.height - 28
+    const transparent = "rgba(0, 0, 0, 0)"
+    expect(stripes.slice(TOP_3M.length)).toStrictEqual([
+      transparent,
+      transparent,
+    ])
+    expect(new Set(stripes.slice(0, TOP_3M.length)).size).toBe(TOP_3M.length)
+    expect(stripes.slice(0, TOP_3M.length)).not.toContain(transparent)
+  })
+
+  test("the toolbar reads Range, Measure, Investor, the plotted brokers, then Scale and Avg lines, wrapping within the tab, its targets 30 px tall, and the summary's text 11.5 px or larger", async ({
+    page,
+  }) => {
+    for (const width of [390, 1440, 5120]) {
+      await page.setViewportSize({ width, height: 900 })
+      await page.goto(`${DASHBOARD}/stocks/BBCA`)
+      const controls = toolbar(page)
+      const boxes = await Promise.all(controls.map(boxOf))
+      // Each after the one before it: right of it on its row, or on a row below.
+      for (const [at, box] of boxes.entries()) {
+        const before = boxes[at - 1]
+        if (before === undefined) continue
+        expect(
+          box.y >= before.y + before.height - 1 ||
+            (box.x >= before.x + before.width - 1 &&
+              box.y < before.y + before.height),
+          `toolbar control ${at} at ${width} px`
+        ).toBe(true)
       }
-      await expect.poll(bounded).toBe(true)
-      // A wheel over the first line's name brings the last row into the
-      // legend, inside the plot.
-      const last = table.getByRole("rowheader").last()
-      // The legend may sit under the fold, where the wheel scrolls the page.
-      // The pointer stays where the first row starts: the row scrolls away.
-      await legend(page).scrollIntoViewIfNeeded()
-      const box = await table.getByRole("rowheader").first().boundingBox()
-      if (box === null) throw new Error("no legend row")
-      await expect(async () => {
-        await page.mouse.move(box.x + 8, box.y + box.height / 2)
-        await page.mouse.wheel(0, 2000)
-        const row = await last.boundingBox()
-        const now = await legend(page).boundingBox()
-        const plot = await inventoryChart(page).boundingBox()
-        if (row === null || now === null || plot === null)
-          throw new Error("no legend")
-        expect({
-          inLegend: row.y >= now.y && row.y + row.height <= now.y + now.height,
-          inPlot: row.y + row.height <= plot.y + plot.height,
-        }).toStrictEqual({ inLegend: true, inPlot: true })
-      }).toPass()
-      // The scroller is a region the keyboard reaches: Home takes it back
-      // to its first row.
-      const scroller = legend(page).getByRole("region", {
-        name: "Legend figures, scrollable",
-      })
-      await scroller.focus()
-      await expect(scroller).toBeFocused()
-      await page.keyboard.press("Home")
-      await expect
-        .poll(() => scroller.evaluate((element) => element.scrollTop))
-        .toBe(0)
-      await page.keyboard.press("End")
-      await expect
-        .poll(() => scroller.evaluate((element) => element.scrollTop))
-        .toBeGreaterThan(0)
+      // Nothing runs past the tab's edge.
+      for (const box of boxes)
+        expect(box.x + box.width).toBeLessThanOrEqual(width)
+      const targets = [
+        ...(await Promise.all(
+          ["Range", "Measure", "Investor", "Scale"].map((name) =>
+            brokerInventory(page)
+              .getByRole("group", { name })
+              .getByRole("button")
+              .all()
+          )
+        )),
+        await chips(page).getByRole("listitem").all(),
+        [allAvgSwitch(page)],
+      ].flat()
+      for (const target of targets)
+        expect((await boxOf(target)).height).toBeGreaterThanOrEqual(30)
+      if (width < 1440) continue
+      await expect(summaryTable(page)).toBeVisible()
+      for (const chip of await brokerInventory(page)
+        .getByRole("group", { name: "Segment" })
+        .getByRole("button")
+        .all())
+        expect((await boxOf(chip)).height).toBeGreaterThanOrEqual(30)
+      const sizes = await summaryTable(page)
+        .locator("th, td, th *, td *")
+        .evaluateAll((cells) =>
+          cells
+            .filter((cell) => cell.textContent?.trim())
+            .map((cell) => Number.parseFloat(getComputedStyle(cell).fontSize))
+        )
+      expect(Math.min(...sizes)).toBeGreaterThanOrEqual(11.5)
     }
+  })
+
+  test("a pinned row hides and shows its line, keeping its chip, and stops plotting it: a single broker's chip goes, a Top 5 line is hidden", async ({
+    page,
+  }) => {
+    // Wide enough for the Broker summary to be docked open.
+    await page.setViewportSize({ width: 1440, height: 900 })
+    const url = `${DASHBOARD}/stocks/BBCA?range=1Y&brokers=buy%2CMG.D`
+    await page.goto(url)
+    await expect
+      .poll(() => plotted(page))
+      .toStrictEqual([...TOP_3M.slice(0, 5), "MG"])
+    await expect
+      .poll(() => summaryOrder(page).then((order) => order.slice(0, 6)))
+      .toStrictEqual([...TOP_3M.slice(0, 5), "MG"])
+    const control = (name: string) =>
+      summaryTable(page).getByRole("button", { name, exact: true })
+    // Before hydration a click is lost: come back to it each try.
+    await expect(async () => {
+      await control("Hide PD [D] line").click()
+      await expect
+        .poll(() => plotted(page), { timeout: 1000 })
+        .toStrictEqual(["YP", "CC", "KZ", "AK", "MG"])
+    }).toPass()
+    // Hidden, it stays pinned, and its chip stays.
+    await expect(summaryRow(page, "PD")).toBeVisible()
+    await expect(
+      chips(page).getByRole("button", { name: "Remove Top 5 net buy" })
+    ).toBeVisible()
+    await expect(page).toHaveURL(url)
+    await control("Show PD [D] line").click()
+    await expect
+      .poll(() => plotted(page))
+      .toStrictEqual([...TOP_3M.slice(0, 5), "MG"])
+    // Stop plotting a single broker's line takes its chip off.
+    await control("Stop plotting MG [D]").click()
+    await expect(page).toHaveURL(/[?&]brokers=buy$/)
+    await expect.poll(() => plotted(page)).toStrictEqual(TOP_3M.slice(0, 5))
+    await expect
+      .poll(() => summaryOrder(page).then((order) => order.slice(0, 6)))
+      .toStrictEqual([...TOP_3M.slice(0, 5), "MG"])
+    // A Top 5 line's group chip stays: its line is hidden instead.
+    await control("Stop plotting YP [D]").click()
+    await expect
+      .poll(() => plotted(page))
+      .toStrictEqual(["PD", "CC", "KZ", "AK"])
+    await expect(page).toHaveURL(/[?&]brokers=buy$/)
+    await expect(control("Show YP [D] line")).toBeVisible()
+  })
+
+  test("stopping one type's line of a bare code's chip under All leaves the other type's line plotted, as its pair's chip", async ({
+    page,
+  }) => {
+    // Wide enough for the Broker summary to be docked open.
+    await page.setViewportSize({ width: 1440, height: 900 })
+    // 1Y holds all 79 built days; AK traded for both investor types.
+    await page.goto(`${DASHBOARD}/stocks/WBSA?range=1Y&brokers=AK`)
+    await expect.poll(() => plotted(page)).toStrictEqual(["AK", "AK"])
+    const control = (name: string) =>
+      summaryTable(page).getByRole("button", { name, exact: true })
+    // Before hydration a click is lost: come back to it each try. The chip
+    // count stays one, AK for AK.D.
+    await expect(async () => {
+      await control("Stop plotting AK [F]").click()
+      await expect(page).toHaveURL(/[?&]brokers=AK\.D$/, { timeout: 1000 })
+    }).toPass()
+    await expect.poll(() => plottedLines(page)).toStrictEqual(["AK [D] −3,950"])
   })
 
   test("lands an old ?tab=brokers link on the URL without it, its other params kept", async ({
@@ -2335,80 +2497,144 @@ test.describe.serial("the Broker inventory tab", () => {
     await expect.poll(() => plotted(page)).toStrictEqual(TOP_3M)
   })
 
-  test("ranks Net buyers above 0 and Net sellers at or below it, and re-ranks for the Range and the Investor filter", async ({
+  test("the Broker summary's Buyers rank nets above 0 and its Sellers those at or below it, and re-rank for the Range and the Investor filter", async ({
     page,
   }) => {
-    await page.goto(`${DASHBOARD}/stocks/BBCA`)
+    // Wide enough for the Broker summary to be docked open, and nothing
+    // plotted, so no row is pinned above the segment's.
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto(`${DASHBOARD}/stocks/BBCA?brokers=`)
+    const ranked = async (label: "Buyers" | "Sellers") => {
+      await segment(page, label).click()
+      return summaryOrder(page)
+    }
     // Over 3M, as in the Top 5 chips, then MG a buyer and NI a seller.
     await expect
-      .poll(() => ranked(page, "Net buyers"))
+      .poll(() => ranked("Buyers"))
       .toStrictEqual(["YP", "PD", "CC", "KZ", "AK", "MG"])
     await expect
-      .poll(() => ranked(page, "Net sellers"))
+      .poll(() => ranked("Sellers"))
       .toStrictEqual(["BK", "ZP", "RX", "CS", "DX", "NI"])
+    await expect
+      .poll(() => segmentCounts(page))
+      .toStrictEqual(["Buyers 6", "Sellers 6", "All 12"])
+    // All: the buyers largest first, then the sellers most negative first.
+    await segment(page, "All").click()
+    await expect
+      .poll(() => summaryOrder(page))
+      .toStrictEqual(
+        ["YP", "PD", "CC", "KZ", "AK", "MG"].concat([
+          "BK",
+          "ZP",
+          "RX",
+          "CS",
+          "DX",
+          "NI",
+        ])
+      )
     // KZ trades for foreign investors, YP for domestic ones; a net keeps
     // its sign and never takes a triangle.
-    const kz = netTable(page, "Net buyers").getByRole("row", {
-      name: /^KZ/,
-    })
-    await expect(kz.getByRole("rowheader")).toHaveText("KZ[F]")
-    await expect(kz).toContainText(/\+[\d,]+/)
-    await expect(kz).not.toContainText(/[▲▼]/)
-    await expect(
-      netTable(page, "Net buyers").getByRole("rowheader", { name: /^YP/ })
-    ).toHaveText("YP[D]")
-    await expect(
-      netTable(page, "Net sellers").getByRole("row", { name: /^BK/ })
-    ).toContainText(/−[\d,]+/)
+    await expect(summaryRow(page, "KZ").getByRole("rowheader")).toHaveText(
+      "KZ[F]"
+    )
+    await expect(summaryRow(page, "KZ")).toContainText(/\+[\d,]+/)
+    await expect(summaryRow(page, "KZ")).not.toContainText(/[▲▼]/)
+    await expect(summaryRow(page, "YP").getByRole("rowheader")).toHaveText(
+      "YP[D]"
+    )
+    await expect(summaryRow(page, "BK")).toContainText(/−[\d,]+/)
     // Over 2W, NI's late buying and MG's late selling swap their sides.
     await expect(async () => {
       await rangePreset(page, "2W").click()
       await expect(page).toHaveURL(/[?&]range=2W/, { timeout: 1000 })
     }).toPass()
     await expect
-      .poll(() => ranked(page, "Net buyers"))
+      .poll(() => ranked("Buyers"))
       .toStrictEqual(["NI", "YP", "PD", "CC", "KZ", "AK"])
     await expect
-      .poll(() => ranked(page, "Net sellers"))
+      .poll(() => ranked("Sellers"))
       .toStrictEqual(["MG", "BK", "ZP", "RX", "CS", "DX"])
     await lensPick(page, "Investor", "Foreign").click()
     await expect(page).toHaveURL(/[?&]investor=foreign/)
-    await expect.poll(() => ranked(page, "Net buyers")).toStrictEqual(["KZ"])
-    await expect.poll(() => ranked(page, "Net sellers")).toStrictEqual(["BK"])
+    await expect.poll(() => ranked("Buyers")).toStrictEqual(["KZ"])
+    await expect.poll(() => ranked("Sellers")).toStrictEqual(["BK"])
+    // The segment is in the URL, so a reload keeps it; All leaves it out.
+    await expect(page).toHaveURL(/[?&]segment=sellers/)
+    await page.reload()
+    await expect(segment(page, "Sellers")).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+    await expect.poll(() => summaryOrder(page)).toStrictEqual(["BK"])
+    await expect(async () => {
+      await segment(page, "All").click()
+      await expect(page).not.toHaveURL(/segment=/, { timeout: 1000 })
+    }).toPass()
   })
 
-  test("shows each Net buyers and Net sellers table's Freq whole at 1440 and on the foldables", async ({
+  test("the Broker summary's segments and counts follow the hovered or pinned day, a broker that didn't trade in neither, and return to the Range's", async ({
     page,
   }) => {
-    for (const [width, height] of [
-      [1440, 900],
-      [1224, 924],
-      [984, 1092],
-      [884, 1028],
-      [626, 890],
-    ] as const) {
-      await page.setViewportSize({ width, height })
-      await page.goto(`${DASHBOARD}/stocks/BBCA`)
-      for (const side of ["Net buyers", "Net sellers"] as const) {
-        const table = netTable(page, side)
-        const freq = table.getByRole("columnheader", { name: "Freq" })
-        await freq.scrollIntoViewIfNeeded()
-        await expect(freq, `${side} at ${width}`).toBeInViewport({ ratio: 1 })
-        // The table fits its card: nothing scrolls sideways out of sight.
-        await expect
-          .poll(
-            () =>
-              table.evaluate((element) => {
-                const scroller = element.parentElement
-                return scroller === null
-                  ? false
-                  : scroller.scrollWidth <= scroller.clientWidth
-              }),
-            { message: `${side} at ${width}` }
-          )
-          .toBe(true)
-      }
-    }
+    await page.setViewportSize({ width: 1440, height: 900 })
+    const days = tradingDaysBeforeToday(80)
+    // ZZ never traded: its flat line is pinned on top with no figures, and
+    // the rows below are the segment's.
+    await page.goto(`${DASHBOARD}/stocks/BBCA?range=1Y&brokers=ZZ`)
+    const rest = () => summaryOrder(page).then((codes) => codes.slice(1))
+    const RANGE = ["Buyers 6", "Sellers 6", "All 12"]
+    await expect.poll(() => segmentCounts(page)).toStrictEqual(RANGE)
+    // Both days' x measured up front.
+    // Retried until hydration lets the pointer mark a day.
+    let [gap, late] = [0, 0]
+    await expect(async () => {
+      gap = await dayX(page, days, days[55] ?? "")
+      late = await dayX(page, days, days[75] ?? "")
+    }).toPass()
+    const y = hoverY(await chartArea(page))
+    // The gap day: nobody traded, so neither count holds anyone.
+    await expect(async () => {
+      await page.mouse.move(gap, y)
+      await expect
+        .poll(() => segmentCounts(page), { timeout: 1000 })
+        .toStrictEqual(["Buyers 0", "Sellers 0", "All 12"])
+    }).toPass()
+    // Off the plot, the Range's again.
+    await page.mouse.move(1, 1)
+    await expect.poll(() => segmentCounts(page)).toStrictEqual(RANGE)
+    // A late day pinned: NI the biggest buyer, MG the biggest seller.
+    await page.mouse.move(late, y)
+    await page.mouse.click(late, y)
+    await expect(copyLine(page, /day:/)).toHaveText(/^Pinned day:/)
+    await segment(page, "Buyers").click()
+    await expect
+      .poll(() => rest())
+      .toStrictEqual(["NI", "YP", "PD", "CC", "KZ", "AK"])
+    await segment(page, "Sellers").click()
+    await expect
+      .poll(() => rest())
+      .toStrictEqual(["MG", "BK", "ZP", "RX", "CS", "DX"])
+    // Cleared, the Range's sellers, most negative first.
+    await statusLine(page)
+      .getByRole("button", { name: "Clear the pinned day" })
+      .click()
+    await expect
+      .poll(() => rest())
+      .toStrictEqual(["BK", "ZP", "RX", "CS", "DX", "NI"])
+    // The gap day pinned: every broker under All, with a dash for each
+    // figure, and none under Buyers.
+    await page.mouse.move(gap, y)
+    await page.mouse.click(gap, y)
+    await expect(copyLine(page, /day:/)).toHaveText(/^Pinned day:/)
+    await expect
+      .poll(() => segmentCounts(page))
+      .toStrictEqual(["Buyers 0", "Sellers 0", "All 12"])
+    await segment(page, "All").click()
+    await expect.poll(() => rest()).toHaveLength(12)
+    await expect(summaryRow(page, "YP").locator("td").nth(1)).toHaveText("–")
+    await expect(summaryRow(page, "YP").locator("td").last()).toHaveText("–")
+    await segment(page, "Buyers").click()
+    await expect.poll(() => rest()).toStrictEqual([])
+    await expect(summaryTable(page)).toContainText("No other net buyers")
   })
 
   test("the investor filter and measure reshape the summary and lines, and a reload keeps them", async ({
@@ -2472,8 +2698,6 @@ test.describe.serial("the Broker inventory tab", () => {
     // Over 1Y, as over 3M, MG is a net buyer outside the Top 5.
     await page.goto(`${DASHBOARD}/stocks/BBCA?range=1Y`)
     await expect.poll(() => plotted(page)).toStrictEqual(TOP_3M)
-    // Below 1100px the docked summary opens from its tab.
-    await openSummary(page)
     await expect(async () => {
       await summaryRow(page, "MG").click()
       await expect(page).toHaveURL(/[?&]brokers=buy%2Csell%2CMG\.D$/, {
@@ -2481,9 +2705,10 @@ test.describe.serial("the Broker inventory tab", () => {
       })
     }).toPass()
     await expect.poll(() => plotted(page)).toStrictEqual([...TOP_3M, "MG"])
-    await expect(
-      brokerInventory(page).getByRole("list", { name: "Net buy" })
-    ).toContainText("MG[D]")
+    // MG is pinned under the Top 5 lines.
+    await expect
+      .poll(() => summaryOrder(page).then((order) => order.slice(0, 11)))
+      .toStrictEqual([...TOP_3M, "MG"])
     await chips(page)
       .getByRole("button", { name: "Remove Top 5 net sell" })
       .click()
@@ -2513,52 +2738,143 @@ test.describe.serial("the Broker inventory tab", () => {
   }) => {
     // Wide enough for the summary to be docked open.
     await page.setViewportSize({ width: 1440, height: 900 })
-    await page.goto(`${DASHBOARD}/stocks/BBCA`)
+    // The Top 5 net sell lines stay pinned on top whatever the sort.
+    await page.goto(`${DASHBOARD}/stocks/BBCA?brokers=sell`)
+    const sellers = TOP_3M.slice(5)
     const header = (name: string) =>
       summaryTable(page).getByRole("columnheader", { name })
-    // Each row's broker code, top to bottom.
-    const order = () =>
-      summaryTable(page)
-        .getByRole("rowheader")
-        .evaluateAll((cells) =>
-          cells.map((cell) => cell.textContent?.slice(0, 2))
-        )
-    await expect(header("Net lots")).toHaveAttribute("aria-sort", "descending")
+    // The rows below the pinned ones, top to bottom.
+    const order = async () => {
+      const all = await summaryOrder(page)
+      expect(all.slice(0, sellers.length)).toStrictEqual(sellers)
+      return all.slice(sellers.length)
+    }
+    // The default order, buyers then sellers, marks no header sorted.
+    await expect(header("Net lots")).toHaveAttribute("aria-sort", "none")
     await expect(header("Broker")).toHaveAttribute("aria-sort", "none")
     await expect.poll(async () => (await order())[0]).toBe("YP")
+    // Net picked runs highest first, then flips.
     await expect(async () => {
       await header("Net lots").getByRole("button").click()
       await expect(header("Net lots")).toHaveAttribute(
         "aria-sort",
-        "ascending",
+        "descending",
         { timeout: 1000 }
       )
     }).toPass()
-    await expect.poll(async () => (await order())[0]).toBe("BK")
+    await expect(page).toHaveURL(/[?&]sort=net(?:&|$)/)
+    await expect.poll(async () => (await order())[0]).toBe("YP")
+    await header("Net lots").getByRole("button").click()
+    await expect(header("Net lots")).toHaveAttribute("aria-sort", "ascending")
+    await expect.poll(async () => (await order())[0]).toBe("NI")
     await header("Broker").getByRole("button").click()
     await expect(header("Broker")).toHaveAttribute("aria-sort", "ascending")
     await expect(header("Net lots")).toHaveAttribute("aria-sort", "none")
-    const codes = [...TOP_3M, "NI", "MG"].sort()
+    const codes = [...TOP_3M.slice(0, 5), "NI", "MG"].sort()
     await expect.poll(order).toStrictEqual(codes)
     await header("Broker").getByRole("button").click()
     await expect(header("Broker")).toHaveAttribute("aria-sort", "descending")
     await expect.poll(order).toStrictEqual([...codes].reverse())
     // The sort is in the URL, so a reload keeps it.
-    await expect(page).toHaveURL(/\/stocks\/BBCA\?sort=broker&sortDir=desc$/)
+    await expect(page).toHaveURL(/[?&]sort=broker&sortDir=desc/)
     await page.reload()
     await expect(header("Broker")).toHaveAttribute("aria-sort", "descending")
     await expect.poll(order).toStrictEqual([...codes].reverse())
     // A row still adds its broker, once the reloaded page has hydrated.
     await expect(async () => {
       await summaryRow(page, "MG").click()
-      await expect(page).toHaveURL(/[?&]brokers=buy%2Csell%2CMG\.D$/, {
+      await expect(page).toHaveURL(/[?&]brokers=sell%2CMG\.D/, {
         timeout: 1000,
       })
     }).toPass()
-    await expect.poll(() => plotted(page)).toStrictEqual([...TOP_3M, "MG"])
+    await expect.poll(() => plotted(page)).toStrictEqual([...sellers, "MG"])
   })
 
-  test("from 1100px the Broker summary is docked open on the chart's right edge, beside the plot, the Net buyers and Net sellers below", async ({
+  test("widening the docked Broker summary by its edge reveals Buy and Sell, and Running net while a day is marked; the width survives a reload, out of the URL", async ({
+    page,
+  }) => {
+    // Wide enough for the Broker summary to be docked open.
+    await page.setViewportSize({ width: 1440, height: 900 })
+    const days = tradingDaysBeforeToday(80)
+    await page.goto(`${DASHBOARD}/stocks/BBCA?range=1Y`)
+    const header = (name: string) =>
+      summaryTable(page).getByRole("columnheader", { name, exact: true })
+    const region = brokerInventory(page).getByRole("region", {
+      name: "Broker summary",
+    })
+    const grip = brokerInventory(page).getByRole("separator", {
+      name: "Resize Broker summary",
+    })
+    // Its compact columns, none clipped.
+    for (const name of [
+      "Broker",
+      "Inventory",
+      "Net lots",
+      "Avg buy",
+      "Avg sell",
+      "Freq",
+    ])
+      await expect(header(name), name).toBeVisible()
+    for (const name of ["Buy lots", "Sell lots"])
+      await expect(header(name), name).toBeHidden()
+    await expect(header("Running net")).toHaveCount(0)
+    await expect
+      .poll(() =>
+        summaryTable(page).evaluate((table) => {
+          const box = table.parentElement
+          return box !== null && box.scrollWidth <= box.clientWidth
+        })
+      )
+      .toBe(true)
+    const width = async () => (await region.boundingBox())?.width ?? 0
+    const narrow = await width()
+    expect(narrow).toBeLessThan(600)
+    // Dragged 200px to the left, it widens past 600px.
+    const drag = async (by: number) => {
+      const box = await grip.boundingBox()
+      if (box === null) throw new Error("no grip")
+      const [x, y] = [box.x + box.width / 2, box.y + box.height / 2]
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      await page.mouse.move(x + by / 2, y)
+      await page.mouse.move(x + by, y)
+      await page.mouse.up()
+    }
+    await expect(async () => {
+      await drag(-200)
+      await expect.poll(width, { timeout: 1000 }).toBeGreaterThan(600)
+    }).toPass()
+    for (const name of ["Buy lots", "Sell lots"])
+      await expect(header(name), name).toBeVisible()
+    await expect(header("Running net")).toHaveCount(0)
+    // A marked day adds Running net: YP's 100 lots a day through it, the
+    // gap day (55) skipped, beside that day's own +100.
+    const day = days[60] ?? ""
+    await expect(async () => {
+      await page.mouse.move(
+        await dayX(page, days, day),
+        hoverY(await chartArea(page))
+      )
+      await expect(header("Running net")).toBeVisible({ timeout: 1000 })
+    }).toPass()
+    await expect(summaryRow(page, "YP")).toContainText("+6,000")
+    await expect(summaryRow(page, "YP")).toContainText("+100")
+    // Off the plot, the Range again: no Running net.
+    await page.mouse.move(1, 1)
+    await expect(header("Running net")).toHaveCount(0)
+    // The width is this browser's, not the link's.
+    const wide = await width()
+    await expect(page).toHaveURL(/\/stocks\/BBCA\?range=1Y$/)
+    await page.reload()
+    await expect.poll(width).toBe(wide)
+    await expect(header("Buy lots")).toBeVisible()
+    // Dragged back right, the wide columns go again.
+    await drag(300)
+    await expect.poll(width).toBeLessThan(600)
+    await expect(header("Buy lots")).toBeHidden()
+  })
+
+  test("from 1100px the Broker summary is docked open on the chart's right edge, beside the plot, with no tables below and nothing to collapse it", async ({
     page,
   }) => {
     for (const [width, height] of [
@@ -2568,89 +2884,157 @@ test.describe.serial("the Broker inventory tab", () => {
       await page.setViewportSize({ width, height })
       await page.goto(`${DASHBOARD}/stocks/BBCA`)
       await expect(summaryTable(page), `at ${width}`).toBeVisible()
-      await expect(summaryTab(page), `at ${width}`).toBeHidden()
       // Right of the plot, inside the chart's card, from the plot's top
-      // down to its bottom; the tables below the plot.
+      // down to its bottom.
       await expect
         .poll(
           async () => {
             const chartBox = await inventoryChart(page).boundingBox()
-            const box = await brokerInventory(page)
-              .getByRole("region", { name: "Broker summary" })
-              .boundingBox()
-            const buyers = await netTable(page, "Net buyers").boundingBox()
-            if (!chartBox || !box || !buyers) return "hidden"
+            const box = await summaryRegion(page).boundingBox()
+            if (!chartBox || !box) return "hidden"
             return {
               right: box.x >= chartBox.x + chartBox.width,
               top: Math.abs(box.y - chartBox.y) <= 24,
               tall: box.y + box.height <= chartBox.y + chartBox.height + 24,
-              below: buyers.y >= chartBox.y + chartBox.height,
             }
           },
           { message: `at ${width}` }
         )
-        .toStrictEqual({ right: true, top: true, tall: true, below: true })
+        .toStrictEqual({ right: true, top: true, tall: true })
+      await expect(
+        brokerInventory(page).getByRole("separator", {
+          name: "Resize Broker summary",
+        }),
+        `at ${width}`
+      ).toBeVisible()
+      // No Net buyers or Net sellers tables under the chart any more.
+      await expect(brokerInventory(page).getByRole("table")).toHaveCount(1)
+      // No tab and no button collapses it, at any width.
+      await expect(
+        brokerInventory(page).getByRole("button", {
+          name: /^(Broker summary|Collapse Broker summary)$/,
+        })
+      ).toHaveCount(0)
     }
-    // Collapsed, the plot takes its width back; opened, it narrows again.
-    const plotWidth = async () =>
-      (await inventoryChart(page).boundingBox())?.width ?? 0
-    const open = await plotWidth()
-    await expect(async () => {
-      await brokerInventory(page)
-        .getByRole("button", { name: "Collapse Broker summary" })
-        .click()
-      await expect(summaryTable(page)).toBeHidden({ timeout: 1000 })
-    }).toPass()
-    await expect.poll(plotWidth).toBeGreaterThan(open + 200)
-    await summaryTab(page).click()
-    await expect(summaryTable(page)).toBeVisible()
-    await expect.poll(plotWidth).toBe(open)
   })
 
-  test("below 1100px the Broker summary is collapsed to a tab that opens it, where sorting and a row's click work", async ({
+  test("below 1100px the Broker summary sits full width under the chart, always shown, where sorting and a row's click work", async ({
     page,
   }) => {
     for (const [width, height] of [
       [984, 1092],
       [626, 890],
+      [390, 844],
     ] as const) {
       await page.setViewportSize({ width, height })
       await page.goto(`${DASHBOARD}/stocks/BBCA`)
-      await expect(summaryTab(page), `at ${width}`).toBeVisible()
-      await expect(summaryTab(page)).toHaveAttribute("aria-expanded", "false")
-      await expect(summaryTable(page), `at ${width}`).toBeHidden()
-      await openSummary(page)
-      // Inside the chart's frame.
-      const chartBox = await inventoryChart(page).boundingBox()
-      const box = await summaryTable(page).boundingBox()
-      expect(chartBox).not.toBeNull()
-      expect(box).not.toBeNull()
-      if (chartBox && box) {
-        expect(box.x, `at ${width}`).toBeGreaterThanOrEqual(chartBox.x - 1)
-        expect(box.x, `at ${width}`).toBeLessThan(chartBox.x + chartBox.width)
-      }
-      await brokerInventory(page)
-        .getByRole("button", { name: "Collapse Broker summary" })
-        .click()
-      await expect(summaryTable(page)).toBeHidden()
-      await expect(summaryTab(page)).toBeVisible()
+      await expect(summaryTable(page), `at ${width}`).toBeVisible()
+      // Under the plot, as wide as it.
+      await expect
+        .poll(
+          async () => {
+            const chartBox = await inventoryChart(page).boundingBox()
+            const box = await summaryRegion(page).boundingBox()
+            if (!chartBox || !box) return "hidden"
+            return {
+              under: box.y >= chartBox.y + chartBox.height,
+              left: Math.abs(box.x - chartBox.x) <= 24,
+              wide: Math.abs(box.width - chartBox.width) <= 48,
+            }
+          },
+          { message: `at ${width}` }
+        )
+        .toStrictEqual({ under: true, left: true, wide: true })
+      // No tab, no collapse button, no grip: nothing resizes or hides it.
+      await expect(
+        brokerInventory(page).getByRole("button", {
+          name: /^(Broker summary|Collapse Broker summary)$/,
+        })
+      ).toHaveCount(0)
+      await expect(
+        brokerInventory(page).getByRole("separator", {
+          name: "Resize Broker summary",
+        })
+      ).toBeHidden()
+      // The page never scrolls sideways; a narrow table scrolls in its box.
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= window.innerWidth
+        ),
+        `at ${width}`
+      ).toBe(true)
     }
-    // Opened at a phone's width, a header sorts and a row adds its chip.
-    await openSummary(page)
+    // Full width at 984px, the summary is past 600px: Buy and Sell show.
+    await page.setViewportSize({ width: 984, height: 1092 })
+    await page.goto(`${DASHBOARD}/stocks/BBCA`)
+    for (const name of ["Buy lots", "Sell lots", "Avg buy", "Avg sell", "Freq"])
+      await expect(
+        summaryTable(page).getByRole("columnheader", { name, exact: true })
+      ).toBeVisible()
+    // At a phone's width, a header sorts and a row adds its chip.
+    await page.setViewportSize({ width: 390, height: 844 })
     const header = summaryTable(page).getByRole("columnheader", {
       name: "Broker",
     })
-    await header.getByRole("button").click()
-    await expect(header).toHaveAttribute("aria-sort", "ascending")
+    await expect(async () => {
+      await header.getByRole("button").click()
+      await expect(header).toHaveAttribute("aria-sort", "ascending", {
+        timeout: 1000,
+      })
+    }).toPass()
     // Ascending is the column's first sort, left out of the URL.
     await expect(page).toHaveURL(/[?&]sort=broker(?:&|$)/)
     await summaryRow(page, "MG").click()
     await expect(page).toHaveURL(/[?&]brokers=buy%2Csell%2CMG\.D/)
     await expect.poll(() => plotted(page)).toStrictEqual([...TOP_3M, "MG"])
     // The footer reads under the table.
-    await expect(
-      brokerInventory(page).getByRole("region", { name: "Broker summary" })
-    ).toContainText(/\d+ brokers · .+ lots traded/)
+    await expect(summaryRegion(page)).toContainText(
+      /\d+ brokers · .+ lots traded/
+    )
+  })
+
+  test("the Broker summary moves from beside the chart to under it and back as the tab crosses 1100px, keeping focus, and ignores its stored width below it", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto(`${DASHBOARD}/stocks/BBCA`)
+    const place = async () => {
+      const chartBox = await inventoryChart(page).boundingBox()
+      const box = await summaryRegion(page).boundingBox()
+      if (!chartBox || !box) return "hidden"
+      if (box.x >= chartBox.x + chartBox.width) return "beside"
+      if (box.y >= chartBox.y + chartBox.height) return "under"
+      return "over"
+    }
+    await expect.poll(place).toBe("beside")
+    const net = summaryTable(page)
+      .getByRole("columnheader", { name: "Net lots" })
+      .getByRole("button")
+    await net.focus()
+    const focused = () =>
+      page.evaluate(() => document.activeElement?.textContent?.trim())
+    const before = await focused()
+    await page.setViewportSize({ width: 1000, height: 900 })
+    await expect.poll(place).toBe("under")
+    expect(await focused()).toBe(before)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await expect.poll(place).toBe("beside")
+    expect(await focused()).toBe(before)
+    // A width the member gave the dock is the docked panel's only. The key
+    // is WIDTH_KEY in apps/dashboard/src/components/stocks/broker-summary-dock.tsx.
+    await page.evaluate(() =>
+      window.localStorage.setItem("kumora:stocks:broker-summary-width", "400")
+    )
+    await page.setViewportSize({ width: 1000, height: 900 })
+    await page.reload()
+    await expect.poll(place).toBe("under")
+    await expect
+      .poll(async () => {
+        const chartBox = await inventoryChart(page).boundingBox()
+        const box = await summaryRegion(page).boundingBox()
+        return Math.abs((box?.width ?? 0) - (chartBox?.width ?? 0)) <= 48
+      })
+      .toBe(true)
   })
 
   test("under All, gives a broker that traded for both investor types a row and a line for each, with its own figures and tag; Foreign one", async ({
@@ -2672,15 +3056,10 @@ test.describe.serial("the Broker inventory tab", () => {
     await expect(brokerInventory(page)).toContainText(
       "2 brokers · 3.95 K lots traded"
     )
+    // AK's foreign row and YP buy, AK's domestic row sells.
     await expect
-      .poll(() => ranked(page, "Net buyers"))
-      .toStrictEqual(["AK", "YP"])
-    await expect(
-      netTable(page, "Net buyers").getByRole("rowheader").first()
-    ).toHaveText("AK[F]")
-    await expect(
-      netTable(page, "Net sellers").getByRole("rowheader")
-    ).toHaveText(["AK[D]"])
+      .poll(() => segmentCounts(page))
+      .toStrictEqual(["Buyers 2", "Sellers 1", "All 3"])
     // Top 5 net buy plots AK's foreign line, Top 5 net sell its domestic.
     const lines = () =>
       plottedLines(page).then((each) =>
@@ -2690,26 +3069,27 @@ test.describe.serial("the Broker inventory tab", () => {
     await expect
       .poll(() => plottedLines(page))
       .toStrictEqual(["AK [F] +2,370", "YP [D] +1,580", "AK [D] −3,950"])
-    // The legend has a row for each, with no day hovered over the Range: AK
-    // bought 30 lots a day for foreign investors and sold 50 for domestic
-    // ones at 1,175 on average, a trade every 5 lots, over 79 built days.
-    await expect(legend(page)).toContainText(/Range.+80 days/)
-    await expect(legend(page).getByRole("rowheader")).toHaveText([
+    // The Broker summary pins a row for each, in plotted order, with no day
+    // hovered over the Range: AK bought 30 lots a day for foreign investors
+    // and sold 50 for domestic ones at 1,175 on average, a trade every 5
+    // lots, over 79 built days. The dock is compact: Inventory, Net, Avg
+    // buy, Avg sell and Freq.
+    await expect(statusLine(page)).toContainText(/Range.+80 days/)
+    await expect(rows.getByRole("rowheader")).toHaveText([
       "AK[F]",
       "YP[D]",
       "AK[D]",
     ])
-    const rangeRow = (tag: string) =>
-      legend(page)
-        .getByRole("row")
-        .filter({ has: page.getByRole("rowheader").getByText(tag) })
-    await expect(rangeRow("AK[F]").getByRole("cell")).toHaveText([
+    // Each row's first cell is its Inventory sparkline, which has no text.
+    await expect(row("AK[F]").getByRole("cell")).toHaveText([
+      "",
       "+2,370",
       "1,175",
       "–",
       "474",
     ])
-    await expect(rangeRow("AK[D]").getByRole("cell")).toHaveText([
+    await expect(row("AK[D]").getByRole("cell")).toHaveText([
+      "",
       "−3,950",
       "–",
       "1,175",
@@ -2728,7 +3108,7 @@ test.describe.serial("the Broker inventory tab", () => {
     await expect.poll(lines).toStrictEqual(["AK.F"])
   })
 
-  test("hovering a summary row or a legend row draws that broker's Avg lines over the Range, plotted or not, and leaves the URL alone", async ({
+  test("hovering a summary row, pinned or not, draws that broker's Avg lines over the Range, plotted or not, and leaves the URL alone", async ({
     page,
   }) => {
     // Wide enough for the Broker summary to be docked open.
@@ -2751,12 +3131,6 @@ test.describe.serial("the Broker inventory tab", () => {
       .poll(() => avgLinesShown(page))
       .toStrictEqual(["YP [D] avg buy 9,000", "YP [D] avg sell 9,000"])
     // Off the rows, nothing is focused.
-    await page.mouse.move(1, 1)
-    await expect.poll(() => avgLinesShown(page)).toStrictEqual([])
-    await legendRow(page, "YP").getByRole("rowheader").hover()
-    await expect
-      .poll(() => avgLinesShown(page))
-      .toStrictEqual(["YP [D] avg buy 9,000", "YP [D] avg sell 9,000"])
     await page.mouse.move(1, 1)
     await expect.poll(() => avgLinesShown(page)).toStrictEqual([])
     await expect(page).toHaveURL(url)
@@ -2788,6 +3162,46 @@ test.describe.serial("the Broker inventory tab", () => {
     await expect(copyLine(page, /^Avg lines:/)).toHaveText("Avg lines: none")
   })
 
+  test("opens on Own range, switches to Shared, kept on reload, and the lines' nets read the same under either", async ({
+    page,
+  }) => {
+    const url = `${DASHBOARD}/stocks/BBCA`
+    await page.goto(url)
+    const scale = copyLine(page, /^Scale:/)
+    await expect(lensPick(page, "Scale", "Own range")).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+    await expect(scale).toHaveText(
+      "Scale: Own range, each line from its own low to its high"
+    )
+    await expect.poll(() => plottedLines(page)).not.toStrictEqual([])
+    const nets = await plottedLines(page)
+    await expect(page).toHaveURL(url)
+    // The page has just loaded: retry until hydration lets it switch.
+    await expect(async () => {
+      await lensPick(page, "Scale", "Shared").click()
+      await expect(page).toHaveURL(/[?&]scale=shared/, { timeout: 1000 })
+    }).toPass()
+    await expect(scale).toHaveText("Scale: Shared, every line on the net axis")
+    await expect.poll(() => plottedLines(page)).toStrictEqual(nets)
+    await page.reload()
+    await expect(lensPick(page, "Scale", "Shared")).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+    await expect(scale).toHaveText("Scale: Shared, every line on the net axis")
+    // Own range leaves the URL, and a Scale it doesn't know opens on it.
+    await expect(async () => {
+      await lensPick(page, "Scale", "Own range").click()
+      await expect(page).toHaveURL(url, { timeout: 1000 })
+    }).toPass()
+    await page.goto(`${url}?scale=log`)
+    await expect(scale).toHaveText(
+      "Scale: Own range, each line from its own low to its high"
+    )
+  })
+
   test("a selection gives the Avg lines its own averages", async ({ page }) => {
     const days = tradingDaysBeforeToday(80)
     // Wide enough for the Broker summary to be docked open.
@@ -2813,7 +3227,9 @@ test.describe.serial("the Broker inventory tab", () => {
         "YP [D] avg buy 1,000",
         "AK [D] avg sell 1,000",
       ])
-    await legend(page).getByRole("button", { name: "Clear" }).click()
+    await statusLine(page)
+      .getByRole("button", { name: "Clear the selection" })
+      .click()
     await expect
       .poll(() => avgLinesShown(page))
       .toStrictEqual([
@@ -2898,18 +3314,20 @@ test.describe.serial("the Broker inventory tab", () => {
     }).toPass()
   })
 
-  test("hovering reads a day; a click on empty space pins it, Esc or another click unpins, and the URL never changes", async ({
+  test("hovering reads a day; a click on empty space pins it, another day hovered reads over it, Esc or another click unpins, and the URL never changes", async ({
     page,
   }) => {
+    // Wide enough for the Broker summary to be docked open.
+    await page.setViewportSize({ width: 1440, height: 900 })
     const days = tradingDaysBeforeToday(80)
     const [first, second, third] = [days[60], days[65], days[70]]
     const url = `${DASHBOARD}/stocks/BBCA?range=1Y`
     await page.goto(url)
-    // With nothing hovered, no day is marked, and the legend reads the
+    // With nothing hovered, no day is marked, and the status line reads the
     // Range, through the newest day.
-    await expect(legend(page)).toContainText("Range")
+    await expect(statusLine(page)).toContainText("Range")
     await expect(
-      legend(page).getByRole("link", { name: LEGEND_DAY_LINK }).last()
+      statusLine(page).getByRole("link", { name: DAY_LINK }).last()
     ).toHaveAttribute("href", new RegExp(`day=${days.at(-1)}$`))
     await expect.poll(() => markedDay(page)).toBeUndefined()
     // A third of the way down: empty space, above the flat candles.
@@ -2924,7 +3342,7 @@ test.describe.serial("the Broker inventory tab", () => {
     ]
     await expect(async () => {
       // Measured each try: until the page hydrates, the chart is drawn at
-      // its default width. All before the pin, which holds the marked day.
+      // its default width.
       ;[elsewhere, last, empty] = [
         await at(second),
         await at(third),
@@ -2936,17 +3354,20 @@ test.describe.serial("the Broker inventory tab", () => {
       })
       await expect.poll(() => markedDay(page), { timeout: 1000 }).toBe(first)
     }).toPass()
-    // YP buys a steady 100 lots a day: day 60 is its 60th built day, 0 to 59
-    // less the gap at 55, so 60 × 100 by then. It buys 120 lots a day, a
-    // trade every 5 lots: a Freq of 24.
-    await expect.poll(() => linkedDay(legend(page))).toBe(first)
+    await expect.poll(() => linkedDay(statusLine(page))).toBe(first)
     // The day's candle, as the old SVG chart's tooltip read it before the
     // chart moved to Lightweight Charts.
-    await expect(legend(page)).toContainText("O 9,000 H 9,000 L 9,000 C 9,000")
-    const ypDay = legendRow(page, "YP")
+    await expect(statusLine(page)).toContainText(
+      /O 9,000\s*H 9,000\s*L 9,000\s*C 9,000/
+    )
+    // YP's pinned summary row reads the day: it buys 120 lots and sells 20,
+    // both at 9,000, a net of 100, a trade every 5 lots bought: a Freq of
+    // 24. The compact dock shows Inventory, Net, Avg buy, Avg sell and
+    // Freq; the Inventory sparkline cell has no text.
+    const ypDay = summaryRow(page, "YP")
     await expect(ypDay.getByRole("rowheader")).toHaveText("YP[D]")
     await expect(ypDay.getByRole("cell")).toHaveText([
-      "+6,000",
+      "",
       "+100",
       "9,000",
       "9,000",
@@ -2955,12 +3376,19 @@ test.describe.serial("the Broker inventory tab", () => {
     await page.mouse.click(empty.x, empty.y)
     await expect(copyLine(page, /day:/)).toHaveText(/^Pinned day:/)
     expect(await markedDay(page)).toBe(first)
+    // Another day hovered reads while one is pinned; off the plot, the
+    // pinned day returns.
     await page.mouse.move(elsewhere.x, elsewhere.y)
-    await expect.poll(() => markedDay(page)).toBe(first)
-    await page.keyboard.press("Escape")
+    await expect.poll(() => markedDay(page)).toBe(second)
     await expect(copyLine(page, /day:/)).toHaveText(/^Hovered day:/)
+    await page.mouse.move(1, 1)
+    await expect.poll(() => markedDay(page)).toBe(first)
+    await expect(copyLine(page, /day:/)).toHaveText(/^Pinned day:/)
+    await page.keyboard.press("Escape")
+    await expect.poll(() => markedDay(page)).toBeUndefined()
     await page.mouse.move(elsewhere.x + 1, elsewhere.y)
     await expect.poll(() => markedDay(page)).toBe(second)
+    await expect(copyLine(page, /day:/)).toHaveText(/^Hovered day:/)
     // Another click unpins too.
     await page.mouse.click(elsewhere.x, elsewhere.y)
     await expect(copyLine(page, /day:/)).toHaveText(/^Pinned day:/)
@@ -2973,32 +3401,35 @@ test.describe.serial("the Broker inventory tab", () => {
     await expect(page).toHaveURL(url)
   })
 
-  test("the docked Broker summary reads the hovered day, keeps a pinned one, and its Range button unpins it", async ({
+  test("the docked Broker summary reads the hovered day, over a pinned one, which it keeps off the plot until the status line's Clear unpins it", async ({
     page,
   }) => {
     // Wide enough for the Broker summary to be docked open.
     await page.setViewportSize({ width: 1440, height: 900 })
     const days = tradingDaysBeforeToday(80)
-    const day = days[60] ?? ""
-    const label = new Intl.DateTimeFormat("en-US", {
-      weekday: "short",
-      month: "short",
-      day: "numeric",
-      timeZone: "UTC",
-    }).format(new Date(`${day}T00:00:00Z`))
+    const [day, other] = [days[60] ?? "", days[65] ?? ""]
+    const labelOf = (date: string) =>
+      new Intl.DateTimeFormat("en-US", {
+        weekday: "short",
+        month: "short",
+        day: "numeric",
+        timeZone: "UTC",
+      }).format(new Date(`${date}T00:00:00Z`))
+    const label = labelOf(day)
     await page.goto(`${DASHBOARD}/stocks/BBCA?range=1Y`)
     const region = brokerInventory(page).getByRole("region", {
       name: "Broker summary",
     })
-    const range = region.getByRole("button", {
-      name: "Show the Range in the Broker summary",
+    const clear = statusLine(page).getByRole("button", {
+      name: "Clear the pinned day",
     })
     // The Range: YP's 79 built days, and the gap day skipped.
     await expect(summaryRow(page, "YP")).toContainText("+7,900")
     await expect(region).toContainText("1 gap day skipped")
     await expect(region).not.toContainText(label)
-    let at = { x: 0, y: 0 }
+    let [at, otherX] = [{ x: 0, y: 0 }, 0]
     await expect(async () => {
+      otherX = await dayX(page, days, other)
       at = {
         x: await dayX(page, days, day),
         y: hoverY(await chartArea(page)),
@@ -3009,7 +3440,7 @@ test.describe.serial("the Broker inventory tab", () => {
     // That day alone: YP's 100 lots, and no gap.
     await expect(summaryRow(page, "YP")).toContainText("+100")
     await expect(region).toContainText("0 gap days skipped")
-    await expect(range).toBeHidden()
+    await expect(clear).toHaveCount(0)
     // Off the plot, it reads the Range again.
     await page.mouse.move(1, 1)
     await expect(region).not.toContainText(label)
@@ -3019,13 +3450,101 @@ test.describe.serial("the Broker inventory tab", () => {
     await expect(region).toContainText(label)
     await page.mouse.click(at.x, at.y)
     await expect(copyLine(page, /day:/)).toHaveText(/^Pinned day:/)
+    // Another day hovered reads over the pinned one.
+    await page.mouse.move(otherX, at.y)
+    await expect(region).toContainText(labelOf(other))
+    await expect(region).not.toContainText(label)
     await summaryRow(page, "YP").hover()
     await expect(region).toContainText(label)
     await expect(summaryRow(page, "YP")).toContainText("+100")
-    await range.click()
+    await clear.click()
     await expect(region).not.toContainText(label)
     await expect(summaryRow(page, "YP")).toContainText("+7,900")
     await expect(copyLine(page, /^Pinned day:/)).toHaveCount(0)
+  })
+
+  test("the status line spans the chart and the Broker summary, reads the hovered day's candle, change and volume, over a pinned one, which it keeps with Clear, and the Range otherwise", async ({
+    page,
+  }) => {
+    // Wide enough for the Broker summary to be docked open.
+    await page.setViewportSize({ width: 1440, height: 900 })
+    const days = tradingDaysBeforeToday(80)
+    const [day, other] = [days[60] ?? "", days[65] ?? ""]
+    const labelOf = (date: string) =>
+      new Intl.DateTimeFormat("en-US", {
+        weekday: "short",
+        month: "short",
+        day: "numeric",
+        timeZone: "UTC",
+      }).format(new Date(`${date}T00:00:00Z`))
+    const label = labelOf(day)
+    await page.goto(`${DASHBOARD}/stocks/BBCA?range=1Y`)
+    const status = statusLine(page)
+    const clear = status.getByRole("button", { name: "Clear the pinned day" })
+    // The Range: its first and last days, its days, and the price change
+    // from the first open, 11,000, to the last close, 9,900.
+    await expect(status).toHaveText(
+      /^Range\s*\w{3}, \w{3} \d{1,2}\s*–\s*\w{3}, \w{3} \d{1,2}\s*\d+ days\s*price\s*▼\s*10\.00%/
+    )
+    await expect(clear).toHaveCount(0)
+    // From the plot's left edge to the docked summary's right edge.
+    const region = brokerInventory(page).getByRole("region", {
+      name: "Broker summary",
+    })
+    await expect(async () => {
+      const [line, plot, summary] = await Promise.all([
+        status.boundingBox(),
+        inventoryChart(page).boundingBox(),
+        region.boundingBox(),
+      ])
+      if (line === null || plot === null || summary === null)
+        throw new Error("no status line, plot or summary")
+      expect(line.x).toBeLessThanOrEqual(plot.x + 1)
+      expect(line.x + line.width).toBeGreaterThanOrEqual(
+        summary.x + summary.width - 1
+      )
+    }).toPass()
+    let [at, otherX] = [{ x: 0, y: 0 }, 0]
+    await expect(async () => {
+      otherX = await dayX(page, days, other)
+      at = {
+        x: await dayX(page, days, day),
+        y: hoverY(await chartArea(page)),
+      }
+      await page.mouse.move(at.x, at.y)
+      await expect(status).toContainText(label, { timeout: 1000 })
+    }).toPass()
+    // The day's flat candle, no change from the day before's close, and the
+    // 650 lots its brokers bought.
+    await expect(status).toHaveText(
+      new RegExp(
+        `^Hovered\\s*${label}\\s*O 9,000\\s*H 9,000\\s*L 9,000\\s*C 9,000\\s*0\\.00%.*Vol 650$`
+      )
+    )
+    await expect(clear).toHaveCount(0)
+    // Off the plot, it reads the Range again.
+    await page.mouse.move(1, 1)
+    await expect(status).toHaveText(/^Range/)
+    // Another day hovered reads over a pinned one; off the plot, the pinned
+    // day returns, with Clear.
+    await page.mouse.move(at.x, at.y)
+    await expect(status).toContainText(label)
+    await page.mouse.click(at.x, at.y)
+    await expect(status).toHaveText(
+      new RegExp(`^Pinned\\s*${label}\\s*O 9,000`)
+    )
+    await page.mouse.move(otherX, at.y)
+    await expect.poll(() => markedDay(page)).toBe(other)
+    await expect(status).toHaveText(new RegExp(`^Hovered\\s*${labelOf(other)}`))
+    await page.mouse.move(1, 1)
+    await expect(status).toHaveText(
+      new RegExp(`^Pinned\\s*${label}\\s*O 9,000`)
+    )
+    await clear.click()
+    await expect(copyLine(page, /^Pinned day:/)).toHaveCount(0)
+    await page.mouse.move(1, 1)
+    await expect(status).toHaveText(/^Range/)
+    await expect(clear).toHaveCount(0)
   })
 
   test("a drag selects days, a reload keeps them, and a date opens Market Ocean with Back restoring them", async ({
@@ -3054,26 +3573,19 @@ test.describe.serial("the Broker inventory tab", () => {
     expect(await copyDays(selected)).toStrictEqual([from, to])
     // A drag neither pins nor opens a day.
     await expect(copyLine(page, /^Pinned day:/)).toHaveCount(0)
-    // Off the chart, the legend reads the selection, not a hovered day.
+    // Off the chart, the status line reads the selection, not a hovered day.
     await page.mouse.move(1, 1)
-    const selection = legend(page)
+    const selection = statusLine(page)
     await expect(selection).toContainText(/Selection.+10 days/)
     await expect(selection).toContainText("0.00%")
-    await expect(selection.locator("tbody tr")).toHaveCount(10)
-    // Over the 10 days: YP's steady 100 a day, BK's −100.
-    await expect(legendRow(page, "YP")).toContainText("YP[D]+1,000")
-    await expect(legendRow(page, "BK")).toContainText("BK[F]−1,000")
-    // YP's buys and BK's sells, a trade every 5 lots.
-    await expect(freqCell(legendRow(page, "YP"))).toHaveText("240")
-    await expect(freqCell(legendRow(page, "BK"))).toHaveText("240")
     await page.reload()
     await expect(selected).toHaveText(/, 10 days$/)
     expect(await copyDays(selected)).toStrictEqual([from, to])
-    await expect(legend(page)).toContainText(/Selection.+10 days/)
-    await expect.poll(() => linkedDay(legend(page))).toBe(from)
+    await expect(statusLine(page)).toContainText(/Selection.+10 days/)
+    await expect.poll(() => linkedDay(statusLine(page))).toBe(from)
     await expect(async () => {
-      await legend(page)
-        .getByRole("link", { name: LEGEND_DAY_LINK })
+      await statusLine(page)
+        .getByRole("link", { name: DAY_LINK })
         .first()
         .click()
       await expect(page).toHaveURL(
@@ -3086,13 +3598,116 @@ test.describe.serial("the Broker inventory tab", () => {
     await expect(selected).toHaveText(/, 10 days$/)
     // Back may reload the page, which may not have hydrated yet.
     await expect(async () => {
-      await legend(page).getByRole("button", { name: "Clear" }).click()
+      await statusLine(page)
+        .getByRole("button", { name: "Clear the selection" })
+        .click()
       await expect(page).toHaveURL(`${DASHBOARD}/stocks/BBCA?range=1Y`, {
         timeout: 1000,
       })
     }).toPass()
     await expect(selected).toHaveText("Selection: none")
-    await expect(legend(page)).toContainText(/Range.+\d+ days/)
+    await expect(statusLine(page)).toContainText(/Range.+\d+ days/)
+  })
+
+  test("the Broker summary and the status line read a drag's selection, a hovered day winning, until Escape clears a pinned day then the selection", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    const days = tradingDaysBeforeToday(80)
+    const [from, inside, to] = [days[70], days[75], days[79]]
+    // The days as the summary's heading names them: Nov 3.
+    const named = (day: string | undefined) =>
+      new Intl.DateTimeFormat("en-US", {
+        month: "short",
+        day: "numeric",
+        timeZone: "UTC",
+      }).format(new Date(`${day}T00:00:00Z`))
+    const summary = brokerInventory(page).getByRole("region", {
+      name: "Broker summary",
+    })
+    const status = statusLine(page)
+    // The first row below the pinned Top 5 lines.
+    const firstUnpinned = async () =>
+      (await summaryOrder(page)).find(
+        (code) => code !== undefined && !TOP_3M.includes(code)
+      )
+    // Nothing plotted would leave the newest day at the canvas's edge,
+    // where `dayX` can't probe around it; the Top 5 lines stay plotted.
+    await page.goto(`${DASHBOARD}/stocks/BBCA?range=1Y`)
+    // Over 1Y, MG bought until the last 10 days and leads the unpinned rows;
+    // NI sold until then.
+    await expect.poll(firstUnpinned).toBe("MG")
+    await expect(summaryRow(page, "NI")).toContainText("1,900")
+    let [start, end, mid] = [0, 0, 0]
+    const y = async () => hoverY(await chartArea(page))
+    await expect(async () => {
+      // Measured each try, as the page hydrates.
+      ;[start, mid, end] = [
+        await dayX(page, days, from ?? ""),
+        await dayX(page, days, inside ?? ""),
+        await dayX(page, days, to ?? ""),
+      ]
+      await page.mouse.move(start, await y())
+      await page.mouse.down()
+      await page.mouse.move(end, await y(), { steps: 8 })
+      await page.mouse.up()
+      await expect(page).toHaveURL(
+        new RegExp(`[?&]selFrom=${from}&selTo=${to}`),
+        { timeout: 1000 }
+      )
+    }).toPass()
+    // Letting go never pins a day.
+    await expect(copyLine(page, /^Pinned day:/)).toHaveCount(0)
+    await page.mouse.move(1, 1)
+    // The selection's span: its first open, highest high, lowest low and
+    // last close, its change and its volume, with Clear.
+    await expect(status).toHaveText(
+      /^Selection.+10 days\s*O 9,000\s*H 9,900\s*L 9,000\s*C 9,900.+10\.00%.+Vol [\d,]+\s*Clear$/
+    )
+    // The summary's heading names the selected days, and its rows cover
+    // them: NI bought 500 a day, and leads the unpinned rows.
+    await expect(summary).toContainText(`${named(from)} – ${named(to)}`)
+    await expect.poll(firstUnpinned).toBe("NI")
+    await expect(summaryRow(page, "NI")).toContainText("+5,000")
+    // Each sparkline shades the selection.
+    await expect(summaryRow(page, "NI").locator("svg rect")).toHaveCount(1)
+    // A day hovered inside it wins, and moving off returns to the selection.
+    await page.mouse.move(mid, await y())
+    await expect(status).toHaveText(/^Hovered/)
+    await expect.poll(() => markedDay(page)).toBe(inside)
+    await expect(summaryRow(page, "NI")).toContainText("+500")
+    await page.mouse.move(1, 1)
+    await expect(status).toHaveText(/^Selection/)
+    await expect(summaryRow(page, "NI")).toContainText("+5,000")
+    // Escape clears a pinned day first, then the selection.
+    await page.mouse.click(mid, await y())
+    await expect(copyLine(page, /day:/)).toHaveText(/^Pinned day:/)
+    await page.mouse.move(1, 1)
+    await expect(status).toHaveText(/^Pinned/)
+    await page.keyboard.press("Escape")
+    await expect(status).toHaveText(/^Selection/)
+    await expect(page).toHaveURL(new RegExp(`[?&]selFrom=${from}`))
+    await page.keyboard.press("Escape")
+    await expect(status).toHaveText(/^Range/)
+    await expect(page).not.toHaveURL(/selFrom/)
+    await expect.poll(firstUnpinned).toBe("MG")
+    await expect(summaryRow(page, "NI").locator("svg rect")).toHaveCount(0)
+  })
+
+  test("the Broker summary's segments and counts follow the selection", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    const gap = tradingDaysBeforeToday(80)[55]
+    // A selection of the gap day alone: nobody traded in it.
+    await page.goto(
+      `${DASHBOARD}/stocks/BBCA?range=1Y&brokers=&selFrom=${gap}&selTo=${gap}`
+    )
+    await expect(statusLine(page)).toHaveText(/^Selection.+1 day\s*No candle/)
+    await expect
+      .poll(() => segmentCounts(page))
+      .toStrictEqual(["Buyers 0", "Sellers 0", "All 12"])
+    await expect(summaryRow(page, "YP").locator("td").nth(1)).toHaveText("–")
   })
 
   test("a screen reader reaches a candle's day as a link to it in Market Ocean", async ({
@@ -3302,6 +3917,6 @@ test.describe.serial("the Broker inventory tab", () => {
       `${DASHBOARD}/stocks/BBCA?range=2W&selFrom=${from}&selTo=${to}`
     )
     await expect(page).toHaveURL(`${DASHBOARD}/stocks/BBCA?range=2W`)
-    await expect(legend(page)).toContainText(/Range.+\d+ days/)
+    await expect(statusLine(page)).toContainText(/Range.+\d+ days/)
   })
 })

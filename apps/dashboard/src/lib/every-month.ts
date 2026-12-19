@@ -1,7 +1,7 @@
-// The Major holders panel's Every month grid (spec apinrdw/kumora#479,
-// "Major holders panel"; apinrdw/kumora#474's amendment): each holder of
-// any month of the stock, its summed % in every month, sorted by the month
-// selected in the panel's tabs.
+// The Major holders table's month columns (spec apinrdw/kumora#479, "Major
+// holders panel"; apinrdw/kumora#474's amendment), once the Every month
+// grid: each holder of any month of the stock, its summed % in every month,
+// sorted by the panel's month.
 import { Effect } from "effect"
 
 import type { HolderId } from "@/lib/holder-identity"
@@ -16,7 +16,7 @@ import type {
 // holder new for the first time, or unchanged, has none.
 type Move = "up" | "down" | "return"
 
-interface Cell {
+export interface MonthCell {
   readonly hundredths: number
   readonly shares: number
   readonly move: Move | undefined
@@ -28,6 +28,8 @@ interface GridRow {
   readonly name: string
   // Listed in the selected month.
   readonly listed: boolean
+  // Listed only after the selected month.
+  readonly later: boolean
 }
 
 // `selected` is the panel's month's data date. Rows listed in it come
@@ -43,26 +45,37 @@ export const everyMonth = Effect.fnUntraced(function* (
   const cells = moves.map(
     ({ listed }) =>
       new Map(
-        listed.map(({ holder, now, move, returning }): [HolderId, Cell] => [
-          holder,
-          {
-            hundredths: now.percentageHundredths,
-            shares: now.total,
-            move:
-              move === "up" || move === "down"
-                ? move
-                : move === "new" && returning
-                  ? "return"
-                  : undefined,
-          },
-        ])
+        listed.map(
+          ({ holder, now, move, returning }): [HolderId, MonthCell] => [
+            holder,
+            {
+              hundredths: now.percentageHundredths,
+              shares: now.total,
+              move:
+                move === "up" || move === "down"
+                  ? move
+                  : move === "new" && returning
+                    ? "return"
+                    : undefined,
+            },
+          ]
+        )
       )
   )
   const newest = new Map<HolderId, Above1Holder>()
   for (const { listed } of moves)
     for (const { holder, now } of listed) newest.set(holder, now)
-  const current =
-    cells[months.findIndex(({ dataDate }) => dataDate === selected)]
+  const at = months.findIndex(({ dataDate }) => dataDate === selected)
+  const current = cells[at]
+  // Listed in no month up to the selected one: a scan, not a set of every
+  // holder, which the server render's heap can't spare.
+  // Decision: a stock's holders are read from its newest periods that fit a
+  // row budget (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md)
+  const later = (holder: HolderId) => {
+    for (let month = 0; month <= at; month++)
+      if (cells[month]?.has(holder)) return false
+    return true
+  }
   const shown = new Map(
     moves
       .find(({ period }) => period === selected)
@@ -78,6 +91,7 @@ export const everyMonth = Effect.fnUntraced(function* (
           holder,
           name: (yield* largestRow(now)).name,
           listed: current?.has(holder) ?? false,
+          later: later(holder),
         } satisfies GridRow,
         hundredths: now.percentageHundredths,
       }

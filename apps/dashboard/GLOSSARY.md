@@ -1,6 +1,6 @@
 # Dashboard
 
-The market terminal for the Indonesian stock exchange. Today it has the shell, sign-in and accounts, Market Ocean, the stock pages, Investor Tides and Investor Harbor, `/account` and the admin pages.
+The market terminal for the Indonesian stock exchange. Today it has the shell, sign-in and accounts, Market Ocean, Market Summary, the stock pages, Investor Tides and Investor Harbor, `/account` and the admin pages.
 
 ## Language
 
@@ -333,9 +333,37 @@ _Avoid_: Heatmap, bubble chart, Market Ocean Bubbles (the retired page)
 The span of trading a bubble's figures cover: the last 30 seconds, the current minute plus the minutes before it (1m, 5m, 15m, 30m, 1h), or the day so far (D). Out of session it ends at the day's last trade.
 _Avoid_: Timeframe, period
 
+**Market Summary**:
+The page that sums up the whole market's latest sealed trading day: IHSG, breadth, top gainers and losers, the most active codes, sectors, foreign flow and the top brokers. Until today's seal it shows the trading day before. Each part appears once its figures exist, so the parts built from broker totals can come later than the rest, or say they aren't available for a day that is never buildable. On a partial day it names the relay gaps above the parts. Its feature is `market-summary`.
+_Avoid_: Recap, EOD report, Broker summary (that is one stock code's brokers over a range of days)
+
 **Breadth**:
-Today's stock codes split into Up, Down and Unchanged by their last price against their previous close; a code with no trade today or no previous close is in none of them. Market Ocean's header counts each, and its Breadth pane, a tab of its Market group, lists each one's codes. Today only.
+One trading day's stock codes split into Up, Down and Unchanged by their last price against their previous close; a code with no trade that day or no previous close is in none of them. Market Ocean's header counts each for today, and its Breadth pane, a tab of its Market group, lists each one's codes; Market Summary counts them for its day, whole and per sector.
 _Avoid_: Movers, advancers / decliners
+
+**Day close**:
+Each stock code's figures as one trading day sealed them: its last price, the exchange's previous close, open, high, low, value, volume and frequency. Kept for good once the day seals, so its change is always against the exchange's own previous close, right across splits and rights issues and after days a code didn't trade. Market Summary reads it.
+_Avoid_: Closing prices, EOD candle (the broker totals' candle is regular board only and has no previous close)
+
+**Top gainers**, **Top losers**:
+Market Summary's ten codes that rose most and ten that fell most by their day close's change, among codes that traded at least Rp1 B on the regular board that day.
+_Avoid_: Movers (that reads as breadth), top movers
+
+**Foreign flow**:
+Foreign investors' buy value, sell value and net in rupiah over one trading day, from its broker totals' foreign rows: regular-board trades and auction matches, never negotiated crossings. Market Summary shows it for the whole market and lists the ten codes with the largest foreign net buy and the ten with the largest net sell.
+_Avoid_: Foreign net (alone), asing, net flow (that is the live aggressor figure)
+
+**Top brokers**:
+Market Summary's ten broker codes with the most value bought plus sold across every stock code that day, each with its buy, sell and net, split into its domestic and foreign parts.
+_Avoid_: Broker ranking, broker summary (that is one stock code's)
+
+**Most active**:
+Market Summary's ten codes with the most value, volume or frequency that day, one ranking at a time, value by default, counting every board.
+_Avoid_: Top volume, hot stocks
+
+**Sector change**:
+A sector's day move on Market Summary: its codes' changes weighted by each one's value traded that day. Not IDX's sector index, which the terminal doesn't record.
+_Avoid_: Sector index, sector performance
 
 **Buy/Sell delta %**:
 Buy-aggressor value minus sell-aggressor value, over their sum, for one stock code or sector in a window. It is in rupiah, unlike Delta, which is in lots.
@@ -350,23 +378,27 @@ One broker code's running sum of net lots or value (bought minus sold) for one i
 _Avoid_: Position, holdings (those are what KSEI reports), net flow
 
 **Broker summary**:
-Each broker code's lots and value bought and sold for each investor type in one stock code over a range of days, its net, its average buy and sell price weighted by lots, and its Freq, from the same trades broker inventory counts. A broker code that traded for both investor types has a row for each; no figure adds the two. It docks on the Broker inventory chart's right edge: open beside the plot from 1100px of the tab's width, collapsed below that to a tab that opens it. Docked, it reads the day the chart marks, hovered or pinned, while there is one, and the range otherwise; the plotted lines and the Net buyers and Net sellers stay the range's.
-_Avoid_: Broker ranking, done summary
+Each broker code's lots and value bought and sold for each investor type in one stock code over a range of days, its net, its average buy and sell price weighted by lots, and its Freq, from the same trades broker inventory counts. A broker code that traded for both investor types has a row for each; no figure adds the two. From 1100px of the tab's width it docks beside the plot on the Broker inventory chart's right edge; below that it sits full width under the chart. It is always shown: nothing collapses it. It reads the hovered day, else the pinned day, else the drag selection, else the range, and its heading names the days it reads when they aren't the range; its figures, its Buyers / Sellers / All segments with their counts, and its default order (net buyers largest first, then net sellers most negative first) follow what it reads, while the plotted lines stay the range's. Each row has an Inventory sparkline: its broker inventory over the range, with a dot on the marked day and the drag selection shaded. It does the work of the chart's old legend too: each plotted line is pinned at its top in plotted order, in its line's colour, with a dash for each figure where it didn't trade, and with a control to hide or show the line (its chip kept) and one to stop plotting it (a single broker's chip goes; a line a Top 5 chip plots is hidden instead). A click on any other row plots it. Its columns are Broker, Inventory, Net, Avg buy, Avg sell and Freq; a drag on the docked panel's left edge sets its width, between 380px and 900px, which the browser keeps, and from 600px Buy and Sell (lots or value by the Measure) join, each before its average, and Running net, a row's broker inventory through the marked day, after Net while a day is marked. Any header but Inventory sorts the rows below the pinned ones; the default order marks no header, and Net picked sorts strictly by net. The URL keeps the sort and the segment picked, All left out; a hidden line is not kept in it.
+_Avoid_: Broker ranking, done summary, legend (the overlay on the plot it replaced)
 
 **Net buyers**, **Net sellers**:
-The broker summary's rows, each a broker code and investor type, split by their net over the range: a net above 0 is a net buyer, largest first; a net of 0 or below is a net seller, most negative first.
-_Avoid_: Top buyers, Top sellers (those are the chart's Top 5 chips)
+The Broker summary's Buyers and Sellers segments, each row a broker code and investor type, split by its net over what the summary reads (the marked day, else the drag selection, else the range): a net above 0 is a net buyer, largest first; one that traded there with a net of 0 or below is a net seller, most negative first. A broker that didn't trade there is neither, and shows under All with a dash for its net. Both segments' counts count the pinned plotted rows too; the pinned rows stay on top under every segment.
+_Avoid_: Top buyers, Top sellers (those are the chart's Top 5 chips), Net buyers table, Net sellers table (the tables under the chart they replaced)
 
-**Broker inventory legend**:
-The figures over the Broker inventory chart's plot, a row per plotted line: its net, average buy and sell price, and Freq. While a day is hovered or pinned they are that day's: the running net, the day's own net, the averages from the start of the range through that day, and that day's Freq. Otherwise they cover the drag selection, or the whole range with none, with its first and last days and how many days it holds.
-_Avoid_: Rail, Day row, Selection row (the column beside the chart it replaced), tooltip
+**Status line**:
+The row across the top of the Broker inventory chart and the docked Broker summary that names what they read. With a day hovered or pinned, the hovered one winning, it shows that day's open, high, low and close, its change from the close before and its volume in lots, with Clear while it reads the pinned day; otherwise the drag selection's first and last days, how many days it holds, its first open, highest high, lowest low and last close, its price change from that open to that close and its total volume, with Clear, or with no selection the range's first and last days, days and price change. Escape clears a pinned day first, then the selection.
+_Avoid_: Header, legend heading, tooltip
+
+**Scale**:
+How the Broker inventory chart sets the height of its plotted broker lines. **Own range**, the default, stretches each line across the chart's height by its own lowest and highest net over the range, so every broker's timing reads against the price whatever its size; the right net axis then carries no labels. **Shared** puts every line on one net axis to compare sizes. Each line's tag prints its raw net under either. Only Shared is written to the URL.
+_Avoid_: Axis mode, normalize, log scale
 
 **Avg lines**:
-Dashed lines across the Broker inventory chart's price axis at a broker's average buy and average sell price, in its line's colour and tagged `AK [F] avg buy 1,245`, over the drag selection, or the whole range with none, as the Broker inventory legend reads them with no day marked. Where the plot can't hold every label whole, each label shrinks to its compact form, `AK [F] B 1,245`, and past that the labels that still don't fit fold into one `+N more` marker; the Broker inventory legend and the chart's text copy keep every whole figure. A side the period never traded has none. They show for the focused broker, and with "Avg lines: all" for every plotted line too. Neither is kept in the URL.
+Dashed lines across the Broker inventory chart's price axis at a broker's average buy and average sell price, in its line's colour and tagged `AK [F] avg buy 1,245`, over the drag selection, or the whole range with none. Where the plot can't hold every label whole, each label shrinks to its compact form, `AK [F] B 1,245`, and past that the labels that still don't fit fold into one `+N more` marker; the chart's text copy keeps every whole figure. A side the period never traded has none. They show for the focused broker, and with "Avg lines: all" for every plotted line not hidden too. Neither is kept in the URL.
 _Avoid_: Price lines (the library's name for any horizontal line), average bands
 
 **Focused broker**:
-The broker code and investor type whose Broker summary row, Broker inventory legend row or line tag on the net axis has the pointer, which the chart draws Avg lines for, plotted or not. Moving off it unfocuses it.
+The broker code and investor type whose Broker summary row, pinned or not, or line tag on the net axis has the pointer, which the chart draws Avg lines for, plotted or not; a plotted one's line stands out and the others dim. Moving off it unfocuses it.
 _Avoid_: Selected broker, highlighted line, pinned broker
 
 **Broker totals**:
@@ -505,12 +537,16 @@ A disclosure a company files each month of who holds its securities, which IDX t
 _Avoid_: LBRE in text, monthly report; report, which is a file of the shareholding or KSEI archive
 
 **Disclosure archive**:
-Every disclosure the dashboard has kept, both versions and every attachment of each. Nothing in it is ever overwritten or removed. It is separate from the shareholding and KSEI archives.
+Every disclosure the dashboard has kept, both versions and every attachment of each. Each distinct file is stored once, however many attachments list it. Nothing a disclosure listed is ever lost or changed. It is separate from the shareholding and KSEI archives.
 _Avoid_: Announcement archive, IDX archive
 
 **Disclosure run**:
 One pass that compares IDX's Keterbukaan Informasi list with the disclosure archive and stores any disclosure, version or attachment the archive lacks, newest first: the recent days first, then the older days not yet complete, those already begun before any other, back toward IDX's first disclosure day. The schedule starts one every 15 minutes, and an admin can start one when none is in progress. It ends **complete**, **partial** or **failed** (IDX's list of a recent day could not be read; an older day's is left for the next run, and the run ends partial).
 _Avoid_: Archive run, which is the shareholding archive's; backfill run; sync, scrape
+
+**Attachment migration run**:
+One pass that moves the attachments the disclosure archive stored before each distinct file was kept once: each one's file is stored once, then the copy at its path gives way to a pointer to that file. It takes them in a fixed order, a bounded number a run, and leaves the rest for the next run. Only an admin starts one, when none is in progress; the schedule never does. It ends **complete** (none is left), **partial** (more wait, one couldn't be moved, or a step failed) or **failed**.
+_Avoid_: Dedup run, blob migration, backfill (which is the disclosure days')
 
 **Disclosure day**:
 The disclosures IDX published on one Jakarta date. A day older than the recent days is **complete** once every disclosure, version and attachment IDX listed for it is stored or unavailable; runs never list it again.
@@ -541,7 +577,7 @@ What the disclosure archive as a whole asks of an admin. **Nothing archived**: i
 _Avoid_: Archive status, which is the shareholding archive's; health
 
 **Run log**:
-The disclosure runs and the register-report parse runs by WIB day, newest first: the disclosure archive's day log, under the name its page gives it. It differs from a day log in what it shows first and what it folds. It shows the recent days, and the rest of the 30 once asked. Today starts open and every earlier day closed; a closed day still shows its runs that are not complete, except a partial run that only spent its budget. An open day, today too, folds its runs that stored or parsed nothing and are complete or only spent their budget. Its Not complete filter leaves out the partial runs that only spent their budget, and it lists no run the schedule is still to start.
+The disclosure runs, the register-report parse runs and the attachment migration runs by WIB day, newest first: the disclosure archive's day log, under the name its page gives it. It differs from a day log in what it shows first and what it folds. It shows the recent days, and the rest of the 30 once asked. Today starts open and every earlier day closed; a closed day still shows its runs that are not complete, except a partial run that only spent its budget. An open day, today too, folds its runs that stored, parsed or moved nothing and are complete or only spent their budget. Its Not complete filter leaves out the partial runs that only spent their budget, and it lists no run the schedule is still to start.
 _Avoid_: Day log, which is the shareholding and KSEI archives'; recent runs, history
 
 ### Profile snapshots
@@ -631,7 +667,7 @@ One of the 39 categories a KSEI account holder assigns an investor through know-
 _Avoid_: Investor type, which is KSEI's 9
 
 **Origin**:
-Whether holdings are **local**, **foreign**, or **combined**. A month whose report doesn't split local from foreign (IDX's classification reports before September 2026) has combined holdings only; a split month also has combined, their sum.
+Whether holdings are **local**, **foreign**, or **combined**. A month whose report doesn't split local from foreign (IDX's classification reports before September 2026) has combined holdings only; a split month also has combined, their sum. The Holdings tab's origin switch labels combined **All** (`?origin` left out), and a panel's note says "all holdings" or "all scripless shares" for it.
 _Avoid_: Domicile
 
 **Classification holding**:
@@ -693,6 +729,10 @@ _Avoid_: Free float, which is a different measure
 **Stock page**:
 The page of one stock, `/stocks/<code>`, open to every signed-in member: its broker inventory first, then who holds the stock, from parsed holdings.
 _Avoid_: Ownership page, stock detail
+
+**Holdings month**:
+The one month the stock page's holdings panels show, chosen from every month any of their reports has, the newest by default, with one origin beside it. Each monthly panel shows its own report's month at or before it, and says so when that is an earlier month; a panel with no month at or before it shows it has none. Daily holders keeps its own trading day.
+_Avoid_: As-of month, page month, period
 
 **Shareholders composition**:
 The stock page's panel of one classification report month: the stock's total scripless shares, scrip against scripless, retail against institution, and each KSEI investor type's share of an origin, against the month before.
