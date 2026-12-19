@@ -7,7 +7,11 @@
 import { StockCode, WibDate } from "@workspace/relay"
 import { Effect, Schema } from "effect"
 
-import { type CustodianId, HolderKey } from "@/domain/holdings"
+import {
+  type CustodianId,
+  HolderKey,
+  REPORT_THRESHOLD,
+} from "@/domain/holdings"
 import { placeOf } from "@/lib/investor-harbor-ids"
 
 import { type Account, custodianOf } from "./investor-harbor-custodians.ts"
@@ -25,7 +29,7 @@ import {
 } from "./investor-harbor-schema.ts"
 
 // The 5% band's threshold, % × 100.
-const FIVE_PERCENT = 500
+const FIVE_PERCENT = REPORT_THRESHOLD.daily * 100
 
 // A holding's leaving of its list: an above-5% day's or an above-1%
 // month's Off-list line.

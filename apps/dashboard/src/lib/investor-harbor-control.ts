@@ -3,6 +3,8 @@
 // with no data of its own.
 import { Effect } from "effect"
 
+import { REPORT_THRESHOLD } from "@/domain/holdings"
+
 import {
   type BandHolder,
   type FocusView,
@@ -11,7 +13,8 @@ import {
 } from "./investor-harbor"
 import type { MapOwner } from "./investor-harbor-owners"
 
-const FIVE_PERCENT = 500
+// The 5% band's threshold, % × 100.
+const FIVE_PERCENT = REPORT_THRESHOLD.daily * 100
 // The holders at 5% or more the bar draws a segment each: about 20 can be.
 // Any after them share one, as the stock page's ownership bar's do.
 //
