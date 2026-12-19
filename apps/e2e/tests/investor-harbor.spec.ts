@@ -9,6 +9,10 @@ const INVESTOR_HARBOR = `${DASHBOARD}/investor-harbor`
 
 const search = (page: Page) => page.getByRole("combobox", { name: "Focus" })
 
+// The header's chips of the bands' as-of day and month.
+const asOf = (page: Page) =>
+  page.getByRole("list", { name: "As of" }).getByRole("listitem")
+
 const band = (page: Page, name: "5% and above" | "1% to 5%") =>
   page.getByRole("list", { name, exact: true }).getByRole("listitem")
 
@@ -147,11 +151,16 @@ test.describe.serial("Investor Harbor", () => {
     await expect(
       page.getByRole("heading", { name: /^TRUE TRINITI DINAMIK/ })
     ).toBeVisible()
+    // The header: its code at title size, its bands' as-of chips, and its
+    // own page beside the search.
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("TRUE")
+    await expect(asOf(page)).toHaveText([
+      "5% and above · 20 Nov 2026",
+      "1% to 5% · Oct 2026",
+    ])
     await expect(
-      page.getByText(
-        "5% band as of 20 Nov 2026 · 1% band from Oct 2026's report"
-      )
-    ).toBeVisible()
+      page.getByRole("link", { name: "Open stock page" })
+    ).toHaveAttribute("href", /\/stocks\/TRUE$/)
 
     // 20 Nov's above-5% holders, then Oct's other ≥1% holders: Perintis,
     // in both reports, shows once, in the 5% band.
@@ -479,7 +488,9 @@ test.describe.serial("Investor Harbor", () => {
     await page.locator("section ol button").first().focus()
     await expect(page.locator("section ol button:focus")).toHaveCount(1)
     await lowered(telkom)
-    await page.keyboard.press("Shift+Tab")
+    // Out of the panel, to the header's link: not back to the map, whose
+    // tab stop is a node of its own to emphasise.
+    await page.getByRole("link", { name: "Open stock page" }).focus()
     await full(telkom)
 
     // The other way round, though the row is out of the panel's view.
@@ -580,10 +591,12 @@ test.describe.serial("Investor Harbor", () => {
         await page.keyboard.press("Tab")
       },
       () =>
-        expect(entry(page, "5% and above")).toBeFocused({
-          timeout: 1000,
-        })
+        expect(page.getByRole("link", { name: "Open stock page" })).toBeFocused(
+          { timeout: 1000 }
+        )
     )
+    await page.keyboard.press("Tab")
+    await expect(entry(page, "5% and above")).toBeFocused()
     for (const name of ["1% to 5%", "Broker", "Off list", "Local"]) {
       await page.keyboard.press("Tab")
       await expect(entry(page, name)).toBeFocused()
@@ -595,8 +608,8 @@ test.describe.serial("Investor Harbor", () => {
     await expect(tabStop(map)).toBeFocused()
     await page.keyboard.press("Tab")
     await expect(
-      page.getByRole("link", { name: "Open stock page" })
-    ).toBeFocused()
+      page.locator("[data-scroll-restoration-id] :focus")
+    ).toHaveCount(1)
   })
 
   test("picks a search match with Enter, and steps the view buttons with the arrows", async ({
@@ -861,11 +874,10 @@ test.describe.serial("Investor Harbor", () => {
     await page.goto(`${DASHBOARD}/`)
     await page.goto(`${INVESTOR_HARBOR}?stock=TRUE&day=2026-06-25&offList=hide`)
     await expect(page).toHaveURL(`${INVESTOR_HARBOR}?stock=TRUE&offList=hide`)
-    await expect(
-      page.getByText(
-        "5% band as of 20 Nov 2026 · 1% band from Oct 2026's report"
-      )
-    ).toBeVisible()
+    await expect(asOf(page)).toHaveText([
+      "5% and above · 20 Nov 2026",
+      "1% to 5% · Oct 2026",
+    ])
     await expect(band(page, "5% and above")).toHaveCount(2)
     // No date picker, nor its steps.
     await expect(
@@ -907,7 +919,7 @@ test.describe.serial("Investor Harbor", () => {
     await page.goto(`${DASHBOARD}/investor-tides?day=2026-11-19`)
     await mapLink("ENRG").click()
     await expect(page).toHaveURL(/\/investor-harbor\?stock=ENRG$/)
-    await expect(page.getByText(/^5% band as of 20 Nov 2026 · /)).toBeVisible()
+    await expect(asOf(page).first()).toHaveText("5% and above · 20 Nov 2026")
 
     // A Monthly row's month isn't a trading day: the newest.
     await page.goto(`${DASHBOARD}/investor-tides?kind=monthly&month=2026-09`)
@@ -930,6 +942,15 @@ test.describe.serial("Investor Harbor", () => {
     await expect(
       page.getByRole("heading", { name: `${BPJS} Holder` })
     ).toBeVisible()
+    // Its header: its name, both bands' chips, and no stock page.
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(BPJS)
+    await expect(asOf(page)).toHaveText([
+      "5% and above · 20 Nov 2026",
+      "1% to 5% · Oct 2026",
+    ])
+    await expect(
+      page.getByRole("link", { name: "Open stock page" })
+    ).toHaveCount(0)
     // Its stocks in Oct's report, each with its issuer.
     await expect(band(page, "1% to 5%")).toHaveCount(2)
     await expect(band(page, "1% to 5%").nth(0)).toContainText(
@@ -949,6 +970,76 @@ test.describe.serial("Investor Harbor", () => {
         name: `Investor Harbor of ${BPJS}: 2 stocks, 10 other holders a hop beyond. The side panel lists each.`,
       })
     ).toBeVisible()
+  })
+
+  test("labels each holder in full with its stake, never under 12 px, and a satellite only round its holder selected", async ({
+    page,
+  }) => {
+    // A shown label's lines, as a reader sees them.
+    const linesOf = (label: Locator) => label.locator("tspan").allTextContents()
+    const shown = (map: Locator) =>
+      map.locator("[data-label]").filter({ visible: true })
+    // The smallest type of the labels shown, in px.
+    const smallest = (map: Locator) =>
+      shown(map)
+        .locator("tspan")
+        .evaluateAll((all) =>
+          Math.min(
+            ...all.map((el) => parseFloat(getComputedStyle(el).fontSize))
+          )
+        )
+    for (const width of [1920, 5120]) {
+      await page.setViewportSize({ width, height: 1080 })
+      await page.goto(`${INVESTOR_HARBOR}?stock=TRUE`)
+      const map = mapOf(page, "TRUE", 4)
+      await expect(map).toBeVisible()
+      await atRest(map)
+      const perintis = shown(map).filter({ hasText: "PERINTIS" })
+      await expect(perintis).toHaveCount(1)
+      expect(await linesOf(perintis)).toEqual([
+        "PT PERINTIS TRINITI",
+        "PROPERTI TBK",
+        "6.95%",
+      ])
+      expect(
+        await linesOf(shown(map).filter({ hasText: "AGUNG PERKASA" }))
+      ).toEqual(["PT AGUNG PERKASA", "INVESTINDO", "52.83%"])
+      await expect(shown(map).filter({ hasText: "…" })).toHaveCount(0)
+      expect(await smallest(map)).toBeGreaterThanOrEqual(12)
+    }
+
+    // Round a holder, its stocks by code and issuer, and the other holders
+    // circling each named only while that stock is selected.
+    await page.setViewportSize({ width: 1920, height: 1080 })
+    await page.goto(
+      `${INVESTOR_HARBOR}?holder=${encodeURIComponent("DJS HARI JAMINAN KETENAGAKERJAAN PROGRAM TUA")}`
+    )
+    const map = page.getByRole("group", {
+      name: new RegExp(`^Investor Harbor of ${BPJS}: `),
+    })
+    await expect(map).toBeVisible()
+    await atRest(map)
+    expect(await linesOf(shown(map).filter({ hasText: "SERPONG" }))).toEqual([
+      "BSDE BUMI",
+      "SERPONG DAMAI Tbk",
+      "2.70%",
+    ])
+    const ekacentra = map
+      .locator("[data-label]")
+      .filter({ hasText: "EKACENTRA" })
+    await expect(ekacentra).toBeHidden()
+    const bsde = nodeOf(map, /^BSDE · /)
+    await bsde.hover()
+    await expect(nodeOf(map, /EKACENTRA/)).not.toHaveAttribute("opacity", "0")
+    await expect(ekacentra).toBeHidden()
+    await until(
+      () => bsde.click(),
+      () => expect(ekacentra).toBeVisible({ timeout: 1000 })
+    )
+    await page.mouse.move(1, 1)
+    await expect(ekacentra).toBeVisible()
+    await page.keyboard.press("Escape")
+    await expect(ekacentra).toBeHidden()
   })
 
   test("refocuses from a holder to its stocks and back through the side panel and the URL", async ({
@@ -1998,9 +2089,15 @@ test.describe.serial("Investor Harbor", () => {
       mapOf(page, "TRUE").getByRole("button", { name: new RegExp(MIRAE) })
     ).toHaveCount(0)
 
-    // A link to it still opens it.
+    // A link to it still opens it, its header its name and its book's
+    // 5% band's day alone.
     await page.goto(`${INVESTOR_HARBOR}?custodian=YP`)
     await expect(heading).toBeVisible()
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(MIRAE)
+    await expect(asOf(page)).toHaveText(["5% and above · 20 Nov 2026"])
+    await expect(
+      page.getByRole("link", { name: "Open stock page" })
+    ).toHaveCount(0)
     // Its own Custodians section: its holders keep no other account in view.
     await expect(
       page.getByRole("heading", { name: "Custodians", exact: true })

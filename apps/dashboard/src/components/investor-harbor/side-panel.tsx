@@ -162,13 +162,16 @@ function OwnersToggle({
   )
 }
 
-// What the focus is, and a stock's own page.
+// What the focus is, and a stock's own page with no map, whose bar
+// (`FocusBar` in investor-harbor.tsx) has it beside the map.
 function Heading({
   focus,
   heading,
+  beside,
 }: {
   focus: FocusView
   heading: Ref<HTMLHeadingElement>
+  beside: boolean
 }) {
   return (
     <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -183,7 +186,7 @@ function Heading({
           {Effect.runSync(kindLabel(focus))}
         </span>
       </h2>
-      {focus.kind === "stock" && (
+      {focus.kind === "stock" && !beside && (
         <Link
           to="/stocks/$code"
           params={{ code: focus.code }}
@@ -293,6 +296,7 @@ export function Panel({
           {...overview}
           focus={focus}
           heading={heading}
+          beside={beside}
           columns={columns}
           onSelect={choose}
         />
@@ -370,6 +374,7 @@ type OverviewProps = Pick<
   | "focus"
   | "day"
   | "month"
+  | "beside"
   | "showOffList"
   | "onShowOffList"
   | "showOwners"
@@ -550,6 +555,7 @@ function Overview({
   day,
   month,
   heading,
+  beside,
   columns,
   onSelect,
   showOffList,
@@ -566,7 +572,7 @@ function Overview({
   )
   return (
     <>
-      <Heading focus={focus} heading={heading} />
+      <Heading focus={focus} heading={heading} beside={beside} />
       {day !== undefined && month === undefined && (
         <p role="note" className="text-[13px] text-muted-foreground">
           {`No above-1% report is parsed on or before ${Effect.runSync(dayDateLabel(day))}, so the map shows the 5% band only.`}
