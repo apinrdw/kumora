@@ -277,11 +277,14 @@ export const largestOf = (bands: ReadonlyArray<BandSection>) =>
 // the above-5%. Then either the rest, which no holder they cover holds
 // (Under 1%, or not broken down below 5%), or, when their stakes sum past
 // 100% as a day's and a month's reports overlap, that, with no rest.
+// All of a stock's listed shares, % × 100.
+export const ALL_SHARES = 10_000
+
 export type Coverage = {
   readonly from: Band
   readonly heldHundredths: number
 } & (
-  | { readonly kind: "rest"; readonly restHundredths: number }
+  | { readonly kind: "left"; readonly leftHundredths: number }
   | { readonly kind: "over" }
 )
 
@@ -299,13 +302,13 @@ export const coverageOf = (bands: ReadonlyArray<BandSection>) =>
       (sum, { totalHundredths }) => sum + totalHundredths,
       0
     )
-    return heldHundredths > 10_000
+    return heldHundredths > ALL_SHARES
       ? { kind: "over", from, heldHundredths }
       : {
-          kind: "rest",
+          kind: "left",
           from,
           heldHundredths,
-          restHundredths: 10_000 - heldHundredths,
+          leftHundredths: ALL_SHARES - heldHundredths,
         }
   })
 

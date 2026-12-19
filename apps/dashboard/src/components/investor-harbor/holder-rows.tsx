@@ -241,16 +241,16 @@ function Left({ coverage }: { coverage: Coverage }) {
   return (
     <li className={ROW}>
       <div className={PERCENT}>
-        {coverage.kind === "rest" &&
-          Effect.runSync(percentOf(coverage.restHundredths))}
+        {coverage.kind === "left" &&
+          Effect.runSync(percentOf(coverage.leftHundredths))}
       </div>
       <div className="text-secondary-text text-[13px] leading-[22px] font-semibold">
         {name}
       </div>
       <div />
-      {coverage.kind === "rest" ? (
+      {coverage.kind === "left" ? (
         <Track
-          hundredths={coverage.restHundredths}
+          hundredths={coverage.leftHundredths}
           color="var(--border-strong)"
         />
       ) : (

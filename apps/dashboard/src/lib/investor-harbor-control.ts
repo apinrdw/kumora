@@ -6,6 +6,7 @@ import { Effect } from "effect"
 import { REPORT_THRESHOLD } from "@/domain/holdings"
 
 import {
+  ALL_SHARES,
   type BandHolder,
   type Coverage,
   coverageOf,
@@ -95,12 +96,12 @@ export const controlBarOf = Effect.fnUntraced(function* (focus: FocusView) {
           hundredths: sum(big.slice(SEGMENTS)),
         },
         { kind: "rest" as const, holders: rest.length, hundredths: sum(rest) },
-        ...(coverage.kind === "rest"
+        ...(coverage.kind === "left"
           ? [
               {
                 kind: "left" as const,
                 from: coverage.from,
-                hundredths: coverage.restHundredths,
+                hundredths: coverage.leftHundredths,
               },
             ]
           : []),
@@ -111,7 +112,7 @@ export const controlBarOf = Effect.fnUntraced(function* (focus: FocusView) {
         : segment.hundredths > 0
     ),
     coverage,
-    trackHundredths: Math.max(10_000, coverage.heldHundredths),
+    trackHundredths: Math.max(ALL_SHARES, coverage.heldHundredths),
     largest,
     owners: (focus.owners?.owners ?? []).filter(({ rows }) =>
       rows.some(({ through }) => through?.key === largest.holder)

@@ -25,7 +25,10 @@ const holderRows = (page: Page) =>
 const band = (page: Page, name: "5% and above" | "1% to 5%") =>
   name === "5% and above"
     ? holderRows(page).filter({ hasText: "5% and above" })
-    : holderRows(page).filter({ hasNotText: /5% and above|Under 1%/ })
+    : holderRows(page).filter({
+        hasNotText:
+          /5% and above|Under 1%|Not broken down below 5%|Rest not known/,
+      })
 
 // A figure of the Holdings summary that leads the side panel.
 const summaryFigure = (page: Page, name: "Value held" | "Stocks") =>

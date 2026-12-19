@@ -8,7 +8,12 @@ import { Effect } from "effect"
 
 import { percentOf } from "@/components/stocks/holder-cells"
 import { count, idr, listed, rupiah } from "@/lib/format"
-import { type Coverage, type FocusView, LEFT_NAME } from "@/lib/investor-harbor"
+import {
+  ALL_SHARES,
+  type Coverage,
+  type FocusView,
+  LEFT_NAME,
+} from "@/lib/investor-harbor"
 import { BAND_TITLE } from "@/lib/investor-harbor-graph"
 import {
   type ControlBar as Bar,
@@ -88,20 +93,26 @@ export const overText = (heldHundredths: number) =>
       `Its reports' stakes sum to ${sum}, past its listed shares, as their periods overlap`
   )
 
+// Whom the bands' stakes are of, by whom they cover.
+const HELD_NAME = {
+  "1%": "≥1% holders",
+  "5%": "Above-5% holders",
+} as const
+
 // The figures beside the heading: what the bands hold, then what they leave
 // or that they sum past 100%.
 const asideOf = (coverage: Coverage) =>
   Effect.gen(function* () {
-    const held = `≥${coverage.from} holders ${yield* percentOf(coverage.heldHundredths)}`
+    const held = `${HELD_NAME[coverage.from]} ${yield* percentOf(coverage.heldHundredths)}`
     return coverage.kind === "over"
       ? `${held} · past 100%`
-      : `${held} · ${LEFT_NAME[coverage.from]} ${yield* percentOf(coverage.restHundredths)}`
+      : `${held} · ${LEFT_NAME[coverage.from]} ${yield* percentOf(coverage.leftHundredths)}`
   })
 
 // The axis under the track: its start, middle and end.
 const axisOf = (trackHundredths: number) =>
   Effect.gen(function* () {
-    if (trackHundredths === 10_000)
+    if (trackHundredths === ALL_SHARES)
       return ["0%", "50%", "100% of listed shares"] as const
     return [
       "0%",

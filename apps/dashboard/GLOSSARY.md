@@ -731,7 +731,7 @@ The page that draws, around one stock, one holder or one custodian, who holds wh
 _Avoid_: Holder map (its former name), investor map, ownership graph, network
 
 **Control bar**:
-What leads Investor Harbor's side panel around a stock: one bar of the stock's listed shares, split into the holders at 5% or more, each its own segment wherever its band puts it (past the first 100, the rest share one segment), then the rest of the 1%-to-5% band, then Under 1%, or Not broken down below 5% when no above-1% month is read. When the bands' stakes sum past 100%, as a day's and a month's reports overlap, it says so and draws them on a track of their sum, with no rest; the holder rows end in "Rest not known". Under the bar it names the largest holder and the ultimate beneficial owner it is held for, when the register report names one.
+What leads Investor Harbor's side panel around a stock: one bar of the stock's listed shares, split into the holders at 5% or more, each its own segment wherever its band puts it (past the first 100, the rest share one segment), then the rest of the 1%-to-5% band, then Under 1%, or Not broken down below 5% when no above-1% month is read. When the bands' stakes sum past 100%, as a day's and a month's reports overlap, it says so and draws them on a track of their sum, with nothing left over; the holder rows end in "Rest not known". Under the bar it names the largest holder and the ultimate beneficial owner it is held for, when the register report names one.
 _Avoid_: Ownership bar, band bar, stat tiles
 
 **Under 1%**:
