@@ -1,18 +1,28 @@
 // The stock page's Major holders panel (spec apinrdw/kumora#479, "Major
-// holders panel"; apinrdw/kumora#474's layout A): one above-1% report month,
-// picked by its own month tabs, as layout B's ownership bar and a table of the
+// holders panel"; apinrdw/kumora#474's layout A): the above-1% report's month
+// at or before the Holdings month, as layout B's ownership bar and a table of the
 // stock's ≥1% holders, each against the report month before, off-list holders
 // greyed below them, then every earlier holder as Off list since the month it
-// left, then every month's holders in a grid.
+// left, then every holder listed only later; each row carries its % in every
+// month, in columns whose headers pick the Holdings month.
 import type { StockCode } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
-import { Fragment, useState } from "react"
+import {
+  Fragment,
+  type ReactNode,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react"
 
-import { BoundedRows } from "@/components/k/bounded-rows"
+import { BoundedRows, ROWS_SHOWN } from "@/components/k/bounded-rows"
 import { kCard, kFocus } from "@/components/k/styles"
-import { MonthTabs } from "@/components/stocks/choice"
-import { EveryMonth } from "@/components/stocks/every-month"
+import {
+  CELLS_SHOWN,
+  MonthCells,
+  MonthHeads,
+} from "@/components/stocks/every-month"
 import {
   ChangeUnder,
   lotsChangeSize,
@@ -22,10 +32,14 @@ import {
   percentChangeSize,
   percentOf,
 } from "@/components/stocks/holder-cells"
+import { NoMonth, PanelHead } from "@/components/stocks/panel-head"
+import type { Month } from "@/domain/holdings"
+import { everyMonth } from "@/lib/every-month"
 import { count, lotsOfShares } from "@/lib/format"
+import { atOrBefore, type MonthPick } from "@/lib/holdings-month"
 import {
   type HolderLine,
-  majorHolders,
+  majorHoldersOn,
   type MonthHolders,
   monthReports,
 } from "@/lib/major-holders"
@@ -35,57 +49,79 @@ import type { MajorHoldersMonth } from "@/server/holdings/stock-page"
 export type MajorHoldersProps = {
   code: StockCode
   months: ReadonlyArray<MajorHoldersMonth>
-  // The URL's `YYYY-MM`; a month with no report the stock is in shows its
-  // newest.
-  month: string | undefined
-  onMonth: (dataDate: string) => void
+  holdingsMonth: Month
+  // Sets the Holdings month from a month column's header.
+  pick: MonthPick
 }
+
+const NOTES = (
+  <>
+    <p className="m-0">
+      IDX's monthly above-1% report. Percent of listed shares, scrip included,
+      as IDX publishes it. Holders under 1% are not listed.
+    </p>
+    <p className="m-0">
+      The month columns: % of listed shares. A dot is a month the holder was not
+      listed: sold out or fell below 1%. A small dot marks a holder back on the
+      list. The shown month is outlined; pick a month's header to show it.
+    </p>
+  </>
+)
 
 export function MajorHolders({
   code,
   months,
-  month,
-  onMonth,
+  holdingsMonth,
+  pick,
 }: MajorHoldersProps) {
-  const holders = Effect.runSync(majorHolders(months, month))
+  const reports = Effect.runSync(monthReports(months)).filter(
+    ({ held }) => held
+  )
+  const report = Effect.runSync(
+    atOrBefore(reports, ({ dataDate }) => dataDate, holdingsMonth)
+  )
+  const holders =
+    report === undefined
+      ? undefined
+      : Effect.runSync(majorHoldersOn(months, report.dataDate))
   return (
     <section
       aria-labelledby="major-holders"
       className={cn(kCard, "flex flex-col gap-3")}
     >
       <div className="flex flex-col gap-1">
-        <div className="flex items-baseline gap-3">
-          <h2 id="major-holders" className="text-[15px] font-semibold">
-            Major holders
-          </h2>
-          <OpenInvestorHarborLink search={{ stock: code }} />
-        </div>
+        <PanelHead
+          id="major-holders"
+          title="Major holders"
+          shown={holders?.dataDate}
+          holdingsMonth={holdingsMonth}
+          links={<OpenInvestorHarborLink search={{ stock: code }} />}
+          notes={NOTES}
+        />
         {holders && (
-          <p className="text-[13px] text-muted-foreground">
+          <p
+            data-summary="major-holders"
+            className="text-[13px] text-muted-foreground"
+          >
             {Effect.runSync(summary(code, holders))}
           </p>
         )}
       </div>
-      {holders === undefined ? (
+      {reports.length === 0 ? (
         <p className="text-muted-foreground">
           {code} isn't in any IDX above-1% report, so its ≥1% holders aren't
           shown.
         </p>
+      ) : holders === undefined ? (
+        <NoMonth
+          report="IDX's above-1% report"
+          holdingsMonth={holdingsMonth}
+          first={reports[0]?.dataDate}
+        />
       ) : (
         <>
-          <MonthTabs
-            code={code}
-            months={Effect.runSync(monthReports(months))}
-            selected={holders.dataDate}
-            onMonth={onMonth}
-          />
           <MonthBar holders={holders} />
-          <HoldersTable holders={holders} />
-          <p className="text-[12px] text-muted-foreground">
-            Percent of listed shares, scrip included, as IDX publishes it.
-            Holders under 1% are not listed.
-          </p>
-          <EveryMonth months={months} selected={holders.dataDate} />
+          <HoldersTable months={months} holders={holders} pick={pick} />
         </>
       )}
     </section>
@@ -139,7 +175,18 @@ function ChangeChip({ line }: { line: HolderLine }) {
   )
 }
 
-function HoldersTable({ holders }: { holders: MonthHolders }) {
+const STICKY =
+  "sticky left-0 z-1 min-w-56 max-w-72 bg-surface [overflow-wrap:anywhere]"
+
+function HoldersTable({
+  months,
+  holders,
+  pick,
+}: {
+  months: ReadonlyArray<MajorHoldersMonth>
+  holders: MonthHolders
+  pick: MonthPick
+}) {
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set())
   const toggle = (key: string) =>
     setOpen((keys) => {
@@ -147,16 +194,41 @@ function HoldersTable({ holders }: { holders: MonthHolders }) {
       if (!next.delete(key)) next.add(key)
       return next
     })
-  const { comparison } = holders
+  const { comparison, dataDate } = holders
+  const grid = Effect.runSync(everyMonth(months, dataDate))
+  // The month's holders, the month before's and earlier ones, then those
+  // listed only later.
+  const rows = [
+    ...holders.listed,
+    ...holders.offList,
+    ...holders.history,
+    ...grid.rows.filter(({ later }) => later),
+  ]
+  // The shown month's column in view, as the newest sits past the right edge.
+  const scroller = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const box = scroller.current
+    const column = box?.querySelector<HTMLElement>(
+      `thead th[data-month="${dataDate}"]`
+    )
+    if (!box || !column) return
+    const sticky = box.querySelector<HTMLElement>("thead th")?.offsetWidth ?? 0
+    const left = column.offsetLeft - sticky
+    const right = column.offsetLeft + column.offsetWidth
+    // Centred in the width beside the sticky Holder column.
+    if (left < box.scrollLeft || right > box.scrollLeft + box.clientWidth)
+      box.scrollLeft =
+        left - (box.clientWidth - sticky - column.offsetWidth) / 2
+  }, [dataDate])
   return (
-    <div className="overflow-x-auto">
+    <div ref={scroller} className="overflow-x-auto">
       <table
         aria-label="Major holders"
         className="w-full text-[13px] [&_td]:px-2 [&_td]:py-1.5 [&_td]:align-top [&_th]:px-2 [&_th]:py-1.5 [&_th]:align-top [&_tr]:border-b [&_tr]:border-border"
       >
         <thead className="[&_th]:font-medium [&_th]:whitespace-nowrap [&_th]:text-muted-foreground">
           <tr>
-            <th scope="col" className="text-left">
+            <th scope="col" className={cn(STICKY, "text-left")}>
               Holder
             </th>
             <th scope="col" className="text-left">
@@ -171,25 +243,50 @@ function HoldersTable({ holders }: { holders: MonthHolders }) {
             <th scope="col" className="text-right">
               Lots
             </th>
-            <th scope="col" className="text-right">
+            <th scope="col" className="border-r border-border text-right">
               In scrip
             </th>
+            <MonthHeads months={months} selected={dataDate} pick={pick} />
           </tr>
         </thead>
         <tbody>
           {/* Decision: a page renders a list of stored rows through BoundedRows
               (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md) */}
           <BoundedRows
-            rows={[...holders.listed, ...holders.offList, ...holders.history]}
-          >
-            {(line) => (
-              <HolderRow
-                key={line.holder}
-                line={line}
-                open={open.has(line.holder)}
-                onToggle={() => toggle(line.holder)}
-              />
+            rows={rows}
+            bound={Math.max(
+              1,
+              Math.min(ROWS_SHOWN, Math.floor(CELLS_SHOWN / months.length))
             )}
+          >
+            {(row) => {
+              const { holder } = row
+              const cells = Effect.runSync(grid.cellsOf(holder))
+              const monthCells = (
+                <MonthCells
+                  cells={cells}
+                  months={months}
+                  selected={dataDate}
+                  largest={grid.largest}
+                />
+              )
+              return "change" in row ? (
+                <HolderRow
+                  key={holder}
+                  line={row}
+                  open={open.has(holder)}
+                  onToggle={() => toggle(holder)}
+                  months={monthCells}
+                />
+              ) : (
+                <LaterRow
+                  key={holder}
+                  name={row.name}
+                  first={months[cells.findIndex((cell) => cell !== undefined)]}
+                  months={monthCells}
+                />
+              )
+            }}
           </BoundedRows>
         </tbody>
       </table>
@@ -197,14 +294,41 @@ function HoldersTable({ holders }: { holders: MonthHolders }) {
   )
 }
 
+// A holder listed only after the shown month, greyed.
+function LaterRow({
+  name,
+  first,
+  months,
+}: {
+  name: string
+  first: MajorHoldersMonth | undefined
+  months: ReactNode
+}) {
+  return (
+    <tr data-later className="text-muted-foreground">
+      <th scope="row" className={cn(STICKY, "text-left font-normal")}>
+        <div data-holder-name className="font-medium">
+          {name}
+        </div>
+      </th>
+      <td colSpan={4} className="border-r border-border text-[12px]">
+        {first && `First listed ${Effect.runSync(monthLabel(first.dataDate))}`}
+      </td>
+      {months}
+    </tr>
+  )
+}
+
 function HolderRow({
   line,
   open,
   onToggle,
+  months,
 }: {
   line: HolderLine
   open: boolean
   onToggle: () => void
+  months: ReactNode
 }) {
   const off = line.change === "off list"
   return (
@@ -212,7 +336,7 @@ function HolderRow({
       data-off-list={off || undefined}
       className={cn(off && "text-muted-foreground")}
     >
-      <th scope="row" className="text-left font-normal">
+      <th scope="row" className={cn(STICKY, "text-left font-normal")}>
         <div data-holder-name className="font-medium">
           {line.name}
         </div>
@@ -257,11 +381,12 @@ function HolderRow({
         <div>{off ? "—" : Effect.runSync(lotsOfShares(line.total))}</div>
         {!off && <ChangeUnder value={line.shareChange} size={lotsChangeSize} />}
       </td>
-      <td className="num text-right whitespace-nowrap">
+      <td className="num border-r border-border text-right whitespace-nowrap">
         {off || line.inScrip === undefined
           ? "—"
           : `${Math.round(line.inScrip * 100)}%`}
       </td>
+      {months}
     </tr>
   )
 }

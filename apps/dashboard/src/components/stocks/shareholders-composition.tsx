@@ -1,6 +1,7 @@
 // The stock page's Shareholders composition panel (spec apinrdw/kumora#363,
-// stories 13–27; prototype variant D): month tabs, an origin switch, the
-// totals, and one row per KSEI investor type or investor classification.
+// stories 13–27; prototype variant D): the classification report's month at
+// or before the Holdings month, in the Holdings tab's origin, as the totals
+// and one row per KSEI investor type or investor classification.
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 import { useState } from "react"
@@ -8,7 +9,8 @@ import { useState } from "react"
 import { KChip } from "@/components/k/chip"
 import { Moved } from "@/components/k/delta"
 import { kCard } from "@/components/k/styles"
-import { Choice, MonthTabs } from "@/components/stocks/choice"
+import { NoMonth, NoSplit, PanelHead } from "@/components/stocks/panel-head"
+import type { Month } from "@/domain/holdings"
 import { compact } from "@/lib/format"
 import {
   type Composition,
@@ -21,75 +23,93 @@ import { monthLabel, percent, TYPE_COLOR } from "@/lib/stock-page-display"
 import type { OriginShown } from "@/lib/stock-search"
 import type { CompositionMonth, StockPage } from "@/server/holdings/stock-page"
 
-const NOT_SPLIT = "not reported before Sep 2026"
-
-const ORIGINS: ReadonlyArray<{ value: OriginShown; label: string }> = [
-  { value: "all", label: "All scripless" },
-  { value: "local", label: "Local" },
-  { value: "foreign", label: "Foreign" },
-]
-
 type Composed = NonNullable<StockPage["composition"]>
 
 export type ShareholdersCompositionProps = {
-  page: StockPage & { readonly composition: Composed }
+  page: StockPage
   origin: OriginShown
-  onMonth: (dataDate: string) => void
-  onOrigin: (origin: OriginShown) => void
+  holdingsMonth: Month
 }
+
+const NOTES = (
+  <>
+    <p className="m-0">
+      IDX's monthly classification report: each of the stock's 39 investor
+      classifications, grouped into KSEI's 9 investor types.
+    </p>
+    <p className="m-0">
+      Scrip is listed shares less scripless shares, both from KSEI's Securities
+      holdings report of the same date. Retail is the Individual type;
+      institution is every other type.
+    </p>
+    <p className="m-0">
+      IDX splits local from foreign from Sep 2026; an earlier month shows all
+      scripless.
+    </p>
+  </>
+)
 
 export function ShareholdersComposition({
   page,
   origin,
-  onMonth,
-  onOrigin,
+  holdingsMonth,
 }: ShareholdersCompositionProps) {
-  const [level, setLevel] = useState<Level>("types")
-  const { month, previous } = page.composition
-  // An unsplit month shows all scripless; the URL keeps the origin for a
-  // split month picked next.
-  const shown = month.split ? origin : "all"
-  const rows = Effect.runSync(composition(month, previous, shown, level))
+  const composed = page.composition
+  const first = page.months.find(({ held }) => held)?.dataDate
   return (
     <section
       aria-labelledby="shareholders-composition"
       className={cn(kCard, "flex flex-col gap-3")}
     >
-      <div className="flex items-baseline justify-between gap-3">
-        <h2 id="shareholders-composition" className="text-[15px] font-semibold">
-          Shareholders composition
-        </h2>
-        <span className="text-[13px] text-muted-foreground">
-          {Effect.runSync(monthLabel(month.dataDate))}
-        </span>
-      </div>
-      <MonthTabs
-        code={page.code}
-        months={page.months}
-        selected={month.dataDate}
-        onMonth={onMonth}
+      <PanelHead
+        id="shareholders-composition"
+        title="Shareholders composition"
+        shown={composed?.month.dataDate}
+        holdingsMonth={holdingsMonth}
+        notes={NOTES}
       />
-      <div
-        role="group"
-        aria-label="Origin"
-        className="flex flex-wrap items-center gap-2"
-      >
-        {ORIGINS.map(({ value, label }) => (
-          <Choice
-            key={value}
-            pressed={shown === value}
-            unavailable={
-              value !== "all" && !month.split
-                ? `${label}: ${NOT_SPLIT}`
-                : undefined
-            }
-            onPick={() => onOrigin(value)}
-            className="h-7 rounded-full px-3 text-[13px]"
-          >
-            {label}
-          </Choice>
-        ))}
-      </div>
+      {first === undefined ? (
+        <p className="text-muted-foreground">
+          {page.code} isn't in IDX's classification report, so its shareholders
+          composition isn't shown.
+        </p>
+      ) : composed === undefined ? (
+        <NoMonth
+          report="IDX's classification report"
+          holdingsMonth={holdingsMonth}
+          first={first}
+        />
+      ) : (
+        <CompositionBody
+          page={{ ...page, composition: composed }}
+          origin={origin}
+        />
+      )}
+    </section>
+  )
+}
+
+function CompositionBody({
+  page,
+  origin,
+}: {
+  page: StockPage & { readonly composition: Composed }
+  origin: OriginShown
+}) {
+  const [level, setLevel] = useState<Level>("types")
+  const { month, previous } = page.composition
+  // An unsplit month shows all scripless; the tab keeps its origin for a
+  // split month picked next.
+  const shown = month.split ? origin : "all"
+  const rows = Effect.runSync(composition(month, previous, shown, level))
+  return (
+    <>
+      {shown !== origin && (
+        <NoSplit
+          month={Effect.runSync(monthLabel(month.dataDate))}
+          shown="all scripless shares"
+        />
+      )}
       <Totals month={month} shown={rows} origin={shown} />
       <ul aria-label="Holders" className="flex flex-col">
         {rows.rows.map((row) => (
@@ -107,7 +127,7 @@ export function ShareholdersComposition({
           Show all 39 classes
         </KChip>
       </div>
-    </section>
+    </>
   )
 }
 

@@ -2,7 +2,12 @@
 // 29–42): KSEI's holdings of a stock per month, as shares of one origin.
 import { Effect } from "effect"
 
-import { KSEI_TYPE_LABELS, KSEI_TYPES, type KseiType } from "@/domain/holdings"
+import {
+  KSEI_TYPE_LABELS,
+  KSEI_TYPES,
+  type KseiType,
+  type Month,
+} from "@/domain/holdings"
 import type { SeriesMonth, TypeHoldings } from "@/server/holdings/stock-page"
 
 import { split } from "./split.ts"
@@ -17,8 +22,7 @@ export interface ChartSeries {
 }
 
 export interface ChartColumn {
-  // `YYYY-MM`.
-  readonly month: string
+  readonly month: Month
   // Each series' share of the origin, 0 to 1, in the chart's series order;
   // undefined for a month KSEI has no data for.
   readonly shares: ReadonlyArray<number> | undefined
@@ -101,8 +105,7 @@ export const holdingChart = Effect.fnUntraced(function* (
 // One month's share of one shown series, a row for the Bars' stacked
 // columns.
 export interface HoldingRow {
-  // `YYYY-MM`.
-  readonly month: string
+  readonly month: Month
   readonly key: SeriesKey
   readonly label: string
   readonly share: number
@@ -135,13 +138,13 @@ export const holdingRows = (
 // series' share in that month, or why there is none to compare with.
 export type MonthChange =
   | { readonly _tag: "From"; readonly was: ReadonlyMap<SeriesKey, number> }
-  // `month` is the gap's, `YYYY-MM`.
-  | { readonly _tag: "NoData"; readonly month: string }
+  // `month` is the gap's.
+  | { readonly _tag: "NoData"; readonly month: Month }
   | { readonly _tag: "First" }
 
 export const monthChange = Effect.fnUntraced(function* (
   { series, columns }: HoldingChart,
-  month: string,
+  month: Month,
   shown: ReadonlyArray<SeriesKey>
 ): Effect.fn.Return<MonthChange> {
   const index = columns.findIndex((column) => column.month === month)
