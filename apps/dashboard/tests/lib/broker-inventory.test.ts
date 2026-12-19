@@ -13,9 +13,9 @@ import {
   rangeStart,
   brokersToDate,
   avgLines,
-  hoverDay,
   type Lens,
-  legendFigures,
+  pinSummary,
+  removeLine,
   statusFigures,
   type SummaryRow,
   summaryFooter,
@@ -369,6 +369,112 @@ describe("a summary row's click", () => {
         expect(
           yield* toggleRow([AA, "sell"], yield* row(all, "AA.F"), LOTS, all)
         ).toStrictEqual(["AA.D", "sell"])
+      })
+  )
+})
+
+describe("a plotted row's Remove", () => {
+  const week = read(
+    WEEK,
+    [],
+    [
+      [0, "AA", "F", 50, 0],
+      [0, "AA", "D", 40, 0],
+      [0, "YP", "D", 10, 0],
+    ]
+  )
+  const AA = BrokerCode.make("AA")
+  const remove = (
+    chips: Parameters<typeof removeLine>[0],
+    key: string,
+    lens: Lens = LOTS
+  ) =>
+    Effect.flatMap(brokerSummary(week, lens), (summary) =>
+      removeLine(chips, lineAt(key), lens, summary)
+    )
+
+  it.effect(
+    "drops a pair's chip, and a broker code's chip for its one line",
+    () =>
+      Effect.gen(function* () {
+        expect(
+          yield* remove(["sell", BrokerPair.make("YP.D")], "YP.D")
+        ).toStrictEqual({ chips: ["sell"], hide: false })
+        expect(yield* remove([AA], "AA.F", FOREIGN)).toStrictEqual({
+          chips: [],
+          hide: false,
+        })
+        // A broker the lens saw no side of is its chip's flat line.
+        expect(yield* remove([BrokerCode.make("CC")], "CC")).toStrictEqual({
+          chips: [],
+          hide: false,
+        })
+      })
+  )
+
+  it.effect(
+    "under All, takes one type's line off a bare code's chip and keeps the other's",
+    () =>
+      Effect.gen(function* () {
+        expect(yield* remove([AA, "sell"], "AA.F")).toStrictEqual({
+          chips: ["AA.D", "sell"],
+          hide: false,
+        })
+      })
+  )
+
+  it.effect(
+    "hides a line a Top 5 chip plots, its chips kept, even when a single chip named it too",
+    () =>
+      Effect.gen(function* () {
+        expect(yield* remove(["buy"], "YP.D")).toStrictEqual({
+          chips: ["buy"],
+          hide: true,
+        })
+        expect(
+          yield* remove(["buy", BrokerPair.make("YP.D")], "YP.D")
+        ).toStrictEqual({ chips: ["buy"], hide: true })
+      })
+  )
+})
+
+describe("the Broker summary's pinned rows", () => {
+  const week = read(
+    WEEK,
+    [],
+    [
+      [0, "AA", "F", 50, 0],
+      [0, "YP", "D", 10, 0],
+      [0, "ZZ", "D", 0, 30],
+      [1, "PD", "F", 20, 0],
+    ]
+  )
+
+  it.effect(
+    "pins each plotted line on top in plotted order, with its row or none, and sorts the others below",
+    () =>
+      Effect.gen(function* () {
+        // Over Monday alone, PD didn't trade, and CC never did.
+        const monday = yield* brokerSummary(week, LOTS, [0, 0])
+        const table = yield* pinSummary(monday, lines("ZZ.D", "PD.F", "CC"), {
+          column: "broker",
+          dir: "asc",
+        })
+        expect(
+          table.pinned.map(({ line, row }) => [line.key, row?.net])
+        ).toStrictEqual([
+          ["ZZ.D", -30],
+          ["PD.F", undefined],
+          ["CC", undefined],
+        ])
+        expect(table.rest.map(({ key }) => key)).toStrictEqual(["AA.F", "YP.D"])
+        // The sort orders only the rows below.
+        const byNet = yield* pinSummary(monday, lines("ZZ.D"), {
+          column: "net",
+          dir: "asc",
+        })
+        expect(byNet.pinned.map(({ line }) => line.key)).toStrictEqual(["ZZ.D"])
+        expect(byNet.rest.map(({ key }) => key)).toStrictEqual(["YP.D", "AA.F"])
       })
   )
 })
@@ -795,7 +901,7 @@ describe("the broker inventory range", () => {
   )
 })
 
-describe("the hover day and the selection", () => {
+describe("the status line and the Avg lines", () => {
   // YP buys Monday and Tuesday at rising prices and sells some Friday; PD
   // is its other side, in other trades bought and sold. Wednesday is a gap, with no
   // candle.
@@ -824,198 +930,6 @@ describe("the hover day and the selection", () => {
     },
   } satisfies BrokerInventoryRead
 
-  it.effect(
-    "shows the day's candle and each broker's running net, day net and averages to that day",
-    () =>
-      Effect.gen(function* () {
-        const toDate = yield* brokersToDate(week, LOTS, lines("YP.D", "PD.D"))
-        expect(yield* hoverDay(week, toDate, 1)).toStrictEqual({
-          day: "2026-11-03",
-          candle: { open: 1000, high: 1110, low: 990, close: 1100 },
-          rows: [
-            {
-              key: "YP.D",
-              broker: "YP",
-              investorType: "D",
-              net: 200,
-              dayNet: 100,
-              avgBuy: 1050,
-              avgSell: undefined,
-              freq: 12,
-            },
-            {
-              key: "PD.D",
-              broker: "PD",
-              investorType: "D",
-              net: -200,
-              dayNet: -100,
-              avgBuy: undefined,
-              avgSell: 1050,
-              freq: 9,
-            },
-          ],
-        })
-        // Friday: YP sold 50 at 1,200; its buys still average 1,050.
-        expect((yield* hoverDay(week, toDate, 4)).rows[0]).toStrictEqual({
-          key: "YP.D",
-          broker: "YP",
-          investorType: "D",
-          net: 150,
-          dayNet: -50,
-          avgBuy: 1050,
-          avgSell: 1200,
-          freq: 3,
-        })
-      })
-  )
-
-  it.effect(
-    "gives each broker's Freq on the day: its trades on the side it leaned that day",
-    () =>
-      Effect.gen(function* () {
-        const toDate = yield* brokersToDate(week, LOTS, lines("YP.D", "PD.D"))
-        // Tuesday YP bought in 12 trades and PD sold in 9.
-        expect(
-          (yield* hoverDay(week, toDate, 1)).rows.map(({ freq }) => freq)
-        ).toStrictEqual([12, 9])
-        // Friday they turned: YP sold in 3 trades, PD bought in 4.
-        expect(
-          (yield* hoverDay(week, toDate, 4)).rows.map(({ freq }) => freq)
-        ).toStrictEqual([3, 4])
-        // Thursday the stock didn't trade: no trades.
-        expect(
-          (yield* hoverDay(week, toDate, 3)).rows.map(({ freq }) => freq)
-        ).toStrictEqual([0, 0])
-      })
-  )
-
-  it.effect("shows a gap with no candle, no day net and no Freq", () =>
-    Effect.gen(function* () {
-      const toDate = yield* brokersToDate(week, LOTS, lines("YP.D"))
-      expect(yield* hoverDay(week, toDate, 2)).toStrictEqual({
-        day: "2026-11-04",
-        candle: undefined,
-        rows: [
-          {
-            key: "YP.D",
-            broker: "YP",
-            investorType: "D",
-            net: 200,
-            dayNet: 0,
-            avgBuy: 1050,
-            avgSell: undefined,
-            freq: 0,
-          },
-        ],
-      })
-    })
-  )
-
-  it.effect(
-    "has the legend read the hovered or pinned day over any selection",
-    () =>
-      Effect.gen(function* () {
-        const toDate = yield* brokersToDate(week, LOTS, lines("YP.D", "PD.D"))
-        const legend = yield* legendFigures(week, toDate, {
-          marked: 1,
-          selection: [0, 4],
-        })
-        expect(legend).toStrictEqual({
-          kind: "day",
-          ...(yield* hoverDay(week, toDate, 1)),
-        })
-        expect(legend).toMatchObject({
-          day: "2026-11-03",
-          candle: { close: 1100 },
-        })
-      })
-  )
-
-  it.effect(
-    "has the legend total the selection's days per line, in the lines' order, with the price change",
-    () =>
-      Effect.gen(function* () {
-        const toDate = yield* brokersToDate(week, LOTS, lines("PD.D", "YP.D"))
-        // Tuesday to Friday: Tuesday opened at 1,000, Friday closed at 1,200.
-        const legend = yield* legendFigures(week, toDate, {
-          marked: undefined,
-          selection: [1, 4],
-        })
-        expect(legend).toStrictEqual({
-          kind: "selection",
-          from: "2026-11-03",
-          to: "2026-11-06",
-          days: 4,
-          change: 20,
-          rows: [
-            {
-              key: "PD.D",
-              broker: "PD",
-              investorType: "D",
-              net: -50,
-              avgBuy: 1200,
-              avgSell: 1100,
-              freq: 9,
-            },
-            {
-              key: "YP.D",
-              broker: "YP",
-              investorType: "D",
-              net: 50,
-              avgBuy: 1100,
-              avgSell: 1200,
-              freq: 12,
-            },
-          ],
-        })
-      })
-  )
-
-  it.effect(
-    "has the legend total the whole Range with nothing hovered or selected",
-    () =>
-      Effect.gen(function* () {
-        const toDate = yield* brokersToDate(week, LOTS, lines("YP.D"))
-        // Monday opened at 990, Friday closed at 1,200.
-        const legend = yield* legendFigures(week, toDate, {
-          marked: undefined,
-          selection: undefined,
-        })
-        expect(legend).toMatchObject({
-          kind: "range",
-          from: "2026-11-02",
-          to: "2026-11-06",
-          days: 5,
-          rows: [
-            {
-              key: "YP.D",
-              net: 150,
-              avgBuy: 1050,
-              avgSell: 1200,
-              freq: 22,
-            },
-          ],
-        })
-        expect(legend.kind === "range" && legend.change).toBeCloseTo(21.21, 2)
-      })
-  )
-
-  it.effect("has no price change for a selection with no candle", () =>
-    Effect.gen(function* () {
-      const toDate = yield* brokersToDate(week, LOTS, lines("YP.D"))
-      expect(
-        yield* legendFigures(week, toDate, {
-          marked: undefined,
-          selection: [2, 2],
-        })
-      ).toMatchObject({
-        kind: "selection",
-        days: 1,
-        change: undefined,
-        rows: [{ net: 0, avgBuy: undefined, avgSell: undefined, freq: 0 }],
-      })
-    })
-  )
   describe("the status line", () => {
     it.effect(
       "shows a marked day's candle, its change from the previous close and its volume",
@@ -1071,46 +985,69 @@ describe("the hover day and the selection", () => {
           expect(status.kind === "range" && status.change).toBeCloseTo(21.21, 2)
         })
     )
+
+    it.effect(
+      "shows the drag selection's first and last days, day count and change while no day is marked",
+      () =>
+        Effect.gen(function* () {
+          // Tuesday opened at 1,000, Thursday closed at 1,150.
+          expect(
+            yield* statusFigures(week, { marked: undefined, selection: [1, 3] })
+          ).toStrictEqual({
+            kind: "selection",
+            from: "2026-11-03",
+            to: "2026-11-05",
+            days: 3,
+            change: 15,
+          })
+          // A selection with no candle has no change.
+          expect(
+            yield* statusFigures(week, { marked: undefined, selection: [2, 2] })
+          ).toMatchObject({ kind: "selection", days: 1, change: undefined })
+          // A marked day wins over the selection.
+          expect(
+            (yield* statusFigures(week, { marked: 4, selection: [1, 3] })).kind
+          ).toBe("day")
+        })
+    )
   })
 
   describe("the Avg lines", () => {
-    it.effect(
-      "draw each line's Avg buy and Avg sell over the selection, as the legend reads them",
-      () =>
-        Effect.gen(function* () {
-          const toDate = yield* brokersToDate(week, LOTS, lines("PD.D", "YP.D"))
-          // Tuesday to Friday, the legend's selection figures.
-          expect(yield* avgLines(week, toDate, [1, 4])).toStrictEqual([
-            {
-              key: "PD.D",
-              side: "buy",
-              price: 1200,
-              label: "PD [D] avg buy 1,200",
-              compact: "PD [D] B 1,200",
-            },
-            {
-              key: "PD.D",
-              side: "sell",
-              price: 1100,
-              label: "PD [D] avg sell 1,100",
-              compact: "PD [D] S 1,100",
-            },
-            {
-              key: "YP.D",
-              side: "buy",
-              price: 1100,
-              label: "YP [D] avg buy 1,100",
-              compact: "YP [D] B 1,100",
-            },
-            {
-              key: "YP.D",
-              side: "sell",
-              price: 1200,
-              label: "YP [D] avg sell 1,200",
-              compact: "YP [D] S 1,200",
-            },
-          ])
-        })
+    it.effect("draw each line's Avg buy and Avg sell over the selection", () =>
+      Effect.gen(function* () {
+        const toDate = yield* brokersToDate(week, LOTS, lines("PD.D", "YP.D"))
+        // Tuesday to Friday.
+        expect(yield* avgLines(week, toDate, [1, 4])).toStrictEqual([
+          {
+            key: "PD.D",
+            side: "buy",
+            price: 1200,
+            label: "PD [D] avg buy 1,200",
+            compact: "PD [D] B 1,200",
+          },
+          {
+            key: "PD.D",
+            side: "sell",
+            price: 1100,
+            label: "PD [D] avg sell 1,100",
+            compact: "PD [D] S 1,100",
+          },
+          {
+            key: "YP.D",
+            side: "buy",
+            price: 1100,
+            label: "YP [D] avg buy 1,100",
+            compact: "YP [D] B 1,100",
+          },
+          {
+            key: "YP.D",
+            side: "sell",
+            price: 1200,
+            label: "YP [D] avg sell 1,200",
+            compact: "YP [D] S 1,200",
+          },
+        ])
+      })
     )
 
     it.effect("draw them over the whole Range with nothing selected", () =>
