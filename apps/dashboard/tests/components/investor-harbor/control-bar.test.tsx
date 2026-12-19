@@ -95,10 +95,10 @@ describe("The Control bar", () => {
     ).toBeCloseTo(100, 6)
   })
 
-  test("names BBCA's largest holder, Robert Budi Hartono behind it, and the close", async () => {
+  test("names BBCA's largest holder, Robert Budi Hartono behind it by the register report's month and publish day, and the close", async () => {
     const { lines, aside } = await controlBar(viewOf("bbca"))
     expect(lines).toEqual([
-      "Largest holder PT DWIMURIA INVESTAMA ANDALAN 54.94%, worth Rp379,287.72 B. Held for Robert Budi Hartono, its ultimate beneficial owner by Nov 2026's register report.",
+      "Largest holder PT DWIMURIA INVESTAMA ANDALAN 54.94%, worth Rp379,287.72 B. Held for Robert Budi Hartono, its ultimate beneficial owner by Nov 2026's register report, published 9 Dec 2026.",
       "Values at the close of 17 Dec 2026, Rp5,600.",
     ])
     expect(aside).toBe("≥1% holders 58.18% · Under 1% 41.82%")
@@ -119,7 +119,7 @@ describe("The Control bar", () => {
   test("says when GOTO's report names no ultimate beneficial owner behind its largest holder", async () => {
     const { lines } = await controlBar(viewOf("goto"))
     expect(lines).toEqual([
-      "Largest holder SVF GT SUBCO (SINGAPORE) PTE. LTD. 7.65%, worth Rp2,095.35 B. Nov 2026's register report names no ultimate beneficial owner through it.",
+      "Largest holder SVF GT SUBCO (SINGAPORE) PTE. LTD. 7.65%, worth Rp2,095.35 B. Nov 2026's register report, published 9 Dec 2026, names no ultimate beneficial owner through it.",
       "Values at the close of 17 Dec 2026, Rp23.",
     ])
   })
@@ -150,7 +150,7 @@ describe("The Control bar", () => {
       )
     )
     expect(lines).toEqual([
-      "Largest holder DANANTARA ASSET MANAGEMENT 53.08%, worth Rp230,070.56 B. Nov 2026's register report names it its own ultimate beneficial owner.",
+      "Largest holder DANANTARA ASSET MANAGEMENT 53.08%, worth Rp230,070.56 B. Nov 2026's register report, published 10 Dec 2026, names it its own ultimate beneficial owner.",
       "Values at the close of 17 Dec 2026, Rp2,860.",
     ])
   })
@@ -179,7 +179,7 @@ describe("The Control bar", () => {
       )
     )
     expect(lines[0]).toBe(
-      "Largest holder PT DWIMURIA INVESTAMA ANDALAN 54.94%, worth Rp379,287.72 B. Held for Robert Budi Hartono, its ultimate beneficial owner by Nov 2026's register report. It names it its own too."
+      "Largest holder PT DWIMURIA INVESTAMA ANDALAN 54.94%, worth Rp379,287.72 B. Held for Robert Budi Hartono, its ultimate beneficial owner by Nov 2026's register report, published 9 Dec 2026. It names it its own too."
     )
   })
 
