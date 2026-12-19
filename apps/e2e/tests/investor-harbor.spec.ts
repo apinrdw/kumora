@@ -2222,9 +2222,12 @@ test.describe.serial("Investor Harbor", () => {
 
     // Each control a finger can't hit along 44 px of its middle, on the
     // page, not the map's own nodes: hit-tested, so a neighbour drawn over it
-    // counts too.
-    const short = (page: Page) =>
-      page.evaluate(() => {
+    // counts too. Once the map is drawn, as till then its zoom takes no tap.
+    const short = async (page: Page) => {
+      await expect(
+        page.getByRole("button", { name: "Fit to view" })
+      ).toBeEnabled()
+      return page.evaluate(() => {
         const controls = [
           ...document.querySelectorAll<HTMLElement>(
             "main :is(button, a[href], input, [role=button])"
@@ -2237,17 +2240,22 @@ test.describe.serial("Investor Harbor", () => {
           el.scrollIntoView({ block: "center", inline: "center" })
           const { left, width, top, height } = el.getBoundingClientRect()
           const [x, y] = [left + width / 2, top + height / 2]
-          const hit = (dy: number) => {
+          // What a finger lands on above, at and below its middle, where
+          // that isn't it.
+          const over = [-21.5, 0, 21.5].flatMap((dy) => {
             const at = document.elementFromPoint(x, y + dy)
             return at !== null && (el === at || el.contains(at))
-          }
-          return [-21.5, 0, 21.5].every(hit)
+              ? []
+              : [`${dy} ${at?.tagName} ${at?.textContent?.trim().slice(0, 20)}`]
+          })
+          return over.length === 0
             ? []
             : [
-                `${el.tagName} ${Math.round(height)} ${(el.getAttribute("aria-label") ?? el.textContent ?? "").trim().slice(0, 40)}`,
+                `${el.tagName} ${Math.round(height)} ${(el.getAttribute("aria-label") ?? el.textContent ?? "").trim().slice(0, 40)} under ${over.join(", ")}`,
               ]
         })
       })
+    }
 
     test("fits its chip bar, Control bar and holder rows on the screen, every control a finger's height", async ({
       page,

@@ -657,15 +657,24 @@ function Book({ book }: { book: CustodianBook }) {
 
 const ROW = "data-on:bg-selected hover:bg-muted/50"
 
+// A book's row on a phone, past the 44 px its links' taps take (phone.ts):
+// rows just that tall abut their taps, which a pixel's rounding overlaps.
+// Decision: on a phone, Investor Harbor's controls take a 44 px tap
+// (apps/dashboard/docs/adr/0185-on-a-phone-investor-harbors-controls-take-a-44-px-tap.md)
+const BOOK_ROW = cn(ROW, "max-md:h-12")
+
 function BookHolder({ holder }: { holder: CustodianBook["holders"][number] }) {
   const points = usePoints(Effect.runSync(nodeId("holder", holder.key)))
   return (
-    <tr {...points} className={ROW}>
+    <tr {...points} className={BOOK_ROW}>
       <th scope="row" className="text-left font-medium">
         <RefocusLink to={{ holder: holder.key }}>{holder.name}</RefocusLink>
       </th>
       <td className="text-right">
-        <span className="flex flex-wrap justify-end gap-x-2">
+        {/* Its codes' lines 44 px apart on a phone, as its rows are.
+            Decision: on a phone, Investor Harbor's controls take a 44 px tap
+            (apps/dashboard/docs/adr/0185-on-a-phone-investor-harbors-controls-take-a-44-px-tap.md) */}
+        <span className="flex flex-wrap justify-end gap-x-2 max-md:gap-y-7">
           {holder.stocks.map((code) => (
             <RefocusLink
               key={code}
@@ -687,7 +696,7 @@ function BookHolder({ holder }: { holder: CustodianBook["holders"][number] }) {
 function BookStock({ stock }: { stock: CustodianBook["stocks"][number] }) {
   const points = usePoints(Effect.runSync(nodeId("stock", stock.code)))
   return (
-    <tr {...points} className={ROW}>
+    <tr {...points} className={BOOK_ROW}>
       <th scope="row" className="text-left font-normal">
         <div className="font-medium">
           <RefocusLink to={{ stock: stock.code }}>{stock.code}</RefocusLink>

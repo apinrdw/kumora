@@ -31,7 +31,11 @@ export function RefocusLink({
       search={(previous) => Effect.runSync(refocused(previous, to))}
       data-cut={cut ? "" : undefined}
       data-points={points}
-      className={cn(kFocus, TAP, className)}
+      // On a phone a box of its own, which a name wrapped over lines fills
+      // whole: inline, the tap past it would sit on one line's ends.
+      // Decision: on a phone, Investor Harbor's controls take a 44 px tap
+      // (apps/dashboard/docs/adr/0185-on-a-phone-investor-harbors-controls-take-a-44-px-tap.md)
+      className={cn(kFocus, TAP, "max-md:inline-block", className)}
     >
       {children}
     </Link>
