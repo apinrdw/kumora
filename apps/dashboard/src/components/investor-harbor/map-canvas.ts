@@ -130,7 +130,7 @@ type Drawn = Picture &
     readonly leavingParts: MapParts
   }
 
-const OVER_NOTHING: Over = { top: 0, corner: { width: 0, height: 0 } }
+const OVER_NOTHING: Over = { top: 0 }
 const NOTHING: Scene = { rings: [], nodes: [], links: [] }
 const UNSHOWN: Shown = { places: new Map(), presence: new Map() }
 
@@ -196,14 +196,8 @@ const resized = (was: Size | undefined, now: Size) =>
   Effect.succeed(was?.width !== now.width || was.height !== now.height)
 
 // Whether something else lies over the map than did.
-const uncovered = (
-  was: Over = OVER_NOTHING,
-  { top, corner }: Over = OVER_NOTHING
-) =>
-  Effect.map(
-    resized(was.corner, corner),
-    (changed) => changed || was.top !== top
-  )
+const uncovered = (was: Over = OVER_NOTHING, now: Over = OVER_NOTHING) =>
+  Effect.succeed(was.top !== now.top)
 
 // What of the options changed that a fit goes by: what it fits, or the frame it
 // fits it in.
