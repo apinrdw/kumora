@@ -20,11 +20,6 @@ const REVEAL_PADDING = 32
 
 export type Size = { readonly width: number; readonly height: number }
 
-// What lies over the frame, in px: so much of its top.
-export interface Over {
-  readonly top: number
-}
-
 type Dot = Pick<SceneNode, "id" | "x" | "y" | "radius" | "minRadius"> &
   Partial<Pick<SceneNode, "label" | "lines" | "stake" | "labelled" | "code">>
 
@@ -146,7 +141,8 @@ const within = (extent: CanvasRect, { width, height }: Size, top: number) =>
 export const fitted = Effect.fnUntraced(function* (
   extent: CanvasRect,
   size: Size,
-  { top }: Over,
+  // The px of the frame's top that something lies over.
+  top: number,
   dots: ReadonlyArray<Dot>,
   moved: ReadonlyMap<string, Place>
 ) {
@@ -168,7 +164,7 @@ const shiftInto = (at: number, radius: number, low: number, high: number) =>
 export const revealed = Effect.fnUntraced(function* (
   viewport: Viewport,
   size: Size,
-  { top }: Over,
+  top: number,
   dot: Dot
 ) {
   const { zoom } = viewport

@@ -597,7 +597,7 @@ const labelText = (node: MapNode) =>
   Effect.succeed(
     node.kind === "stock" && node.hop === 1 && node.issuerName !== undefined
       ? `${node.name} ${node.issuerName}`
-      : node.label
+      : node.name
   )
 
 // The stake under a label: one of the focus's own, a custodian focus's with

@@ -999,7 +999,6 @@ describe("investorHarborView", () => {
       const view = yield* investorHarborView(read([link("1%", name, 200)]))
       const holder = view.focus?.graph.nodes[1]
       expect(holder?.name).toBe(name)
-      expect(holder?.label).toBe(name)
     })
   )
 

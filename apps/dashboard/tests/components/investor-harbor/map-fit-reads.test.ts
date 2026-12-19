@@ -47,7 +47,7 @@ const drawnAt = (
     const { x, y, zoom } = yield* fitted(
       extent,
       size,
-      { top: TOP },
+      TOP,
       scene.nodes,
       new Map()
     )

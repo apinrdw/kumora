@@ -24,7 +24,7 @@ const fit = (
   dots: ReadonlyArray<ReturnType<typeof dot>> = RING,
   size = SIZE,
   moved: ReadonlyMap<string, { x: number; y: number }> = new Map()
-) => fitted(EXTENT, size, { top: 0 }, dots, moved)
+) => fitted(EXTENT, size, 0, dots, moved)
 // The ring with a name of 40 letters under its rightmost dot.
 const NAMED = RING.map((each) =>
   each.id === "0"
@@ -57,9 +57,11 @@ describe("fitted", () => {
 
   it.effect("centres what it fits, below what lies over the top", () =>
     Effect.gen(function* () {
-      expect(yield* fitted(EXTENT, SIZE, { top: 60 }, RING, new Map())).toEqual(
-        { x: 400, y: 330, zoom: 0.9 }
-      )
+      expect(yield* fitted(EXTENT, SIZE, 60, RING, new Map())).toEqual({
+        x: 400,
+        y: 330,
+        zoom: 0.9,
+      })
     })
   )
 
@@ -105,10 +107,10 @@ describe("fitted", () => {
 describe("revealed", () => {
   // At the frame's origin, so a dot is on screen where it is.
   const VIEWPORT = { x: 0, y: 0, zoom: 1 }
-  const OVER = { top: 60 }
+  const OVER_TOP = 60
   // Where a dot at (x, y) is, revealed: its radius is 14.
   const at = (x: number, y: number, size = SIZE) =>
-    Effect.map(revealed(VIEWPORT, size, OVER, dot("a", x, y)), (to) => [
+    Effect.map(revealed(VIEWPORT, size, OVER_TOP, dot("a", x, y)), (to) => [
       x + to.x,
       y + to.y,
     ])
@@ -119,7 +121,7 @@ describe("revealed", () => {
     ["just inside the left edge", 46, 300],
   ] as const)("moves nothing for a dot %s", ([, x, y]) =>
     Effect.gen(function* () {
-      expect(yield* revealed(VIEWPORT, SIZE, OVER, dot("a", x, y))).toEqual(
+      expect(yield* revealed(VIEWPORT, SIZE, OVER_TOP, dot("a", x, y))).toEqual(
         VIEWPORT
       )
     })

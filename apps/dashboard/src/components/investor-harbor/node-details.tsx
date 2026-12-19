@@ -89,7 +89,7 @@ function Actions({
             onRefocus(refocus)
           }}
         >
-          Center on {node.kind === "stock" ? node.name : node.label}
+          Center on {node.name}
         </KButton>
       )}
       {refocus !== undefined && "stock" in refocus && (

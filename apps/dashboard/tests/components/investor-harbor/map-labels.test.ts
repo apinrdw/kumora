@@ -32,7 +32,6 @@ const node = (over: Partial<MapNode> & Pick<MapNode, "id" | "name">) =>
   ({
     kind: "holder",
     issuerName: undefined,
-    label: over.name,
     inside: undefined,
     band: "5%",
     origin: "local",

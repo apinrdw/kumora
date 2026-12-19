@@ -2456,7 +2456,7 @@ describe("InvestorHarborGraph's morph of a hub", () => {
         nodes: Array.from({ length: size }, (_, n) => {
           const node = nodes[n] ?? nodes[1]
           if (node === undefined) throw new Error("no nodes")
-          const nameless = { ...node, label: "" }
+          const nameless = { ...node, name: "", issuerName: undefined }
           return n < nodes.length ? nameless : { ...nameless, id: `stock:${n}` }
         }),
       },

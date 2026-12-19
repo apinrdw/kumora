@@ -60,7 +60,6 @@ export function hub(size: number, which: 0 | 1, kind: HubFocus): Focus {
       id: `holder:HOLDER ${key(at)}`,
       kind: "holder",
       name: `HOLDER NUMBER ${key(at)} PT`,
-      label: `HOLDER NUMBER ${key(at)}`,
       origin: ORIGINS[at % 4],
       radius: 18,
     }) satisfies MapNode as MapNode
@@ -72,7 +71,6 @@ export function hub(size: number, which: 0 | 1, kind: HubFocus): Focus {
       kind: "stock",
       name: code,
       issuerName: `ISSUER ${code} Tbk`,
-      label: code,
       inside: code,
       radius: 18,
     } satisfies MapNode as MapNode
@@ -85,7 +83,6 @@ export function hub(size: number, which: 0 | 1, kind: HubFocus): Focus {
       kind,
       name: focusCode,
       issuerName: `FOCUS ${which} Tbk`,
-      label: focusCode,
       inside: kind === "stock" ? focusCode : undefined,
       radius: 34,
       focus: true,

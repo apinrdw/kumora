@@ -39,7 +39,6 @@ const holder = (move: MapNode["move"]): MapNode => ({
   issuerName: undefined,
   holding: row("TRUE", "PT PERINTIS TRINITI PROPERTI TBK"),
   name: "PT PERINTIS TRINITI PROPERTI TBK",
-  label: "PT PERINTIS TRINITI PROPERTI…",
   inside: undefined,
   band: "5%",
   origin: "local",
@@ -191,7 +190,6 @@ describe("mapScene", () => {
     kind: "stock",
     hop: 0,
     name: "BSDE",
-    label: "BSDE",
     inside: "BSDE",
     band: undefined,
     move: undefined,
@@ -206,7 +204,6 @@ describe("mapScene", () => {
     hop: 3,
     focus: false,
     name: "MIRAE",
-    label: "MIRAE",
     inside: "YP",
   }
   const link = (
@@ -512,7 +509,6 @@ describe("mapScene", () => {
           ...stock,
           id: "stock:TLKM",
           name: "TLKM",
-          label: "TLKM",
           inside: "TLKM",
           hop: 2,
           focus: false,

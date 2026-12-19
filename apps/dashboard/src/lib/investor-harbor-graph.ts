@@ -66,8 +66,6 @@ export interface MapNode {
   readonly name: string
   // A stock's issuer name; undefined on a holder.
   readonly issuerName: string | undefined
-  // The name under the dot, whole: the map wraps it (map-scene.ts).
-  readonly label: string
   // What the dot prints inside: a stock's code, a custodian's broker code.
   readonly inside: string | undefined
   // Its holding's band, filled or outlined; undefined on the focus and a
@@ -286,7 +284,6 @@ const bare = Effect.fnUntraced(function* (
     kind,
     name,
     issuerName: undefined,
-    label: name,
     inside: undefined,
     band: undefined,
     origin: undefined,
