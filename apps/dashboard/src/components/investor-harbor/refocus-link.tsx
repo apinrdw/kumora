@@ -7,7 +7,9 @@ import { kFocus } from "@/components/k/styles"
 import type { Refocus } from "@/lib/investor-harbor-graph"
 import { refocused } from "@/lib/investor-harbor-search"
 
-// A link to the map refocused, keeping the day picked.
+import { TAP } from "./phone"
+
+// A link to the map refocused, keeping its filters.
 export function RefocusLink({
   to,
   children,
@@ -29,7 +31,7 @@ export function RefocusLink({
       search={(previous) => Effect.runSync(refocused(previous, to))}
       data-cut={cut ? "" : undefined}
       data-points={points}
-      className={cn(kFocus, className)}
+      className={cn(kFocus, TAP, className)}
     >
       {children}
     </Link>

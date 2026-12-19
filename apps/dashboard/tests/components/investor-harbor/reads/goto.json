@@ -1,0 +1,1311 @@
+{
+  "day": "2026-12-17",
+  "month": "2026-11-30",
+  "focus": {
+    "kind": "stock",
+    "code": "GOTO",
+    "issuerName": "GOTO GOJEK TOKOPEDIA Tbk, PT"
+  },
+  "links": [
+    {
+      "code": "GOTO",
+      "band": "5%",
+      "holder": "GOJEK GOTO TOKOPEDIA",
+      "name": "PT GOTO GOJEK TOKOPEDIA TBK",
+      "percentageHundredths": 713,
+      "shares": 84870078403,
+      "origin": "local",
+      "investorType": "CP",
+      "move": {
+        "kind": "up",
+        "shareChange": 470000000,
+        "percentageChange": 4
+      }
+    },
+    {
+      "code": "GOTO",
+      "band": "5%",
+      "holder": "CHINA HOLDING LIMITED TAOBAO",
+      "name": "TAOBAO CHINA HOLDING LIMITED",
+      "percentageHundredths": 743,
+      "shares": 88531124993,
+      "origin": "foreign",
+      "investorType": "CP"
+    },
+    {
+      "code": "GOTO",
+      "band": "5%",
+      "holder": "GT LTD PTE SINGAPORE SUBCO SVF",
+      "name": "SVF GT SUBCO (SINGAPORE) PTE. LTD.",
+      "percentageHundredths": 765,
+      "shares": 91102207128,
+      "origin": "foreign",
+      "investorType": "OT"
+    },
+    {
+      "code": "GOTO",
+      "band": "1%",
+      "holder": "ANAK BANGSA SAHAM",
+      "name": "PT SAHAM ANAK BANGSA",
+      "percentageHundredths": 226,
+      "shares": 26888988841,
+      "origin": "local",
+      "investorType": "CP"
+    },
+    {
+      "code": "GOTO",
+      "band": "1%",
+      "holder": "SELULAR TELEKOMUNIKASI TELKOMSEL",
+      "name": "PT TELEKOMUNIKASI SELULAR (TELKOMSEL)",
+      "percentageHundredths": 199,
+      "shares": 23722133875,
+      "origin": "local",
+      "investorType": "CP"
+    },
+    {
+      "code": "GOTO",
+      "band": "1%",
+      "holder": "CAPITAL INDONESIA PROVIDENT",
+      "name": "PT PROVIDENT CAPITAL INDONESIA",
+      "percentageHundredths": 125,
+      "shares": 14844128666,
+      "origin": "local",
+      "investorType": "CP"
+    },
+    {
+      "code": "GOTO",
+      "band": "1%",
+      "holder": "INVESTMENTS IV PARTNERS PEAK XV",
+      "name": "PEAK XV PARTNERS INVESTMENTS IV",
+      "percentageHundredths": 153,
+      "shares": 18218289347,
+      "origin": "foreign",
+      "investorType": "CP"
+    },
+    {
+      "code": "GOTO",
+      "band": "1%",
+      "holder": "CAPRET LTD PTE SG",
+      "name": "CAPRET (SG) PTE LTD",
+      "percentageHundredths": 198,
+      "shares": 23589991904,
+      "origin": "foreign",
+      "investorType": "IB"
+    },
+    {
+      "code": "GOTO",
+      "band": "1%",
+      "holder": "GOTO HOLDINGS INVESTMENT PARTNERS PEAK XV",
+      "name": "PEAK XV PARTNERS GOTO INVESTMENT HOLDINGS",
+      "percentageHundredths": 242,
+      "shares": 28869001349,
+      "origin": "foreign",
+      "investorType": "CP"
+    },
+    {
+      "code": "GOTO",
+      "band": "1%",
+      "holder": "2018 B LIMITED ORCHID PLATINUM RSC",
+      "name": "PLATINUM ORCHID B 2018 RSC LIMITED",
+      "percentageHundredths": 128,
+      "shares": 15214216163,
+      "origin": "foreign",
+      "investorType": "CP"
+    },
+    {
+      "code": "GOTO",
+      "band": "1%",
+      "holder": "22 A BHINNEKA CITIBANK HOLDINGS HONG KONG LIMITED S",
+      "name": "CITIBANK HONG KONG S/A BHINNEKA HOLDINGS (22) LIMITED",
+      "percentageHundredths": 143,
+      "shares": 17045733334,
+      "origin": "foreign",
+      "investorType": "CP"
+    },
+    {
+      "code": "GOTO",
+      "band": "1%",
+      "holder": "FUND GOTO PEOPLEVERSE",
+      "name": "GOTO PEOPLEVERSE FUND",
+      "percentageHundredths": 165,
+      "shares": 19699422278,
+      "origin": "foreign",
+      "investorType": "OT",
+      "move": {
+        "kind": "down",
+        "shareChange": -272024464,
+        "percentageChange": -3
+      }
+    },
+    {
+      "code": "GOTO",
+      "band": "1%",
+      "holder": "B INVESTMENTS V VI WP",
+      "name": "WP INVESTMENTS VI B.V.",
+      "percentageHundredths": 146,
+      "shares": 17382075034,
+      "origin": "foreign",
+      "investorType": "CP"
+    },
+    {
+      "code": "GOTO",
+      "band": "1%",
+      "holder": "AND CO INTERNATIONAL MORGAN PLC STANLEY",
+      "name": "MORGAN STANLEY AND CO INTERNATIONAL PLC",
+      "percentageHundredths": 332,
+      "shares": 39563528719,
+      "origin": "foreign",
+      "investorType": "CP",
+      "move": {
+        "kind": "down",
+        "shareChange": -5597601200,
+        "percentageChange": -47
+      }
+    },
+    {
+      "code": "GOTO",
+      "band": "1%",
+      "holder": "LIMITED MOBILITY TENCENT",
+      "name": "TENCENT MOBILITY LIMITED",
+      "percentageHundredths": 248,
+      "shares": 29599381207,
+      "origin": "foreign",
+      "investorType": "CP"
+    },
+    {
+      "code": "GOTO",
+      "band": "1%",
+      "holder": "CGS INTERNATIONAL LTD PTE SECURITIES SINGAPORE",
+      "name": "CGS INTERNATIONAL SECURITIES SINGAPORE PTE LTD",
+      "percentageHundredths": 110,
+      "shares": 13117465343,
+      "origin": "foreign",
+      "investorType": "IB",
+      "move": {
+        "kind": "down",
+        "shareChange": -112359700,
+        "percentageChange": -1
+      }
+    },
+    {
+      "code": "GOTO",
+      "band": "1%",
+      "holder": "AG LONDON UBS",
+      "name": "UBS AG, LONDON",
+      "percentageHundredths": 164,
+      "shares": 19483921425,
+      "origin": "foreign",
+      "investorType": "IB",
+      "move": {
+        "kind": "down",
+        "shareChange": -982435280,
+        "percentageChange": -8
+      }
+    },
+    {
+      "code": "GOTO",
+      "band": "1%",
+      "holder": "AG HONGKONG UBS",
+      "name": "UBS AG HONGKONG",
+      "percentageHundredths": 268,
+      "shares": 31954740264,
+      "origin": "foreign",
+      "investorType": "IB"
+    },
+    {
+      "code": "GOTO",
+      "band": "1%",
+      "holder": "TANUWIJAYA WILLIAM",
+      "name": "WILLIAM TANUWIJAYA",
+      "percentageHundredths": 124,
+      "shares": 14719458973,
+      "origin": "local",
+      "investorType": "ID"
+    }
+  ],
+  "hops": [
+    {
+      "code": "ABDA",
+      "band": "1%",
+      "holder": "CGS INTERNATIONAL LTD PTE SECURITIES SINGAPORE",
+      "name": "CGS INTERNATIONAL SECURITIES SINGAPORE PTE LTD",
+      "percentageHundredths": 500,
+      "shares": 31022100,
+      "origin": "foreign",
+      "investorType": "IB",
+      "gap": true
+    },
+    {
+      "code": "BALI",
+      "band": "1%",
+      "holder": "AG HONGKONG UBS",
+      "name": "UBS AG HONGKONG",
+      "percentageHundredths": 165,
+      "shares": 65000000,
+      "origin": "foreign",
+      "investorType": "IB",
+      "gap": false
+    },
+    {
+      "code": "BCIC",
+      "band": "1%",
+      "holder": "CGS INTERNATIONAL LTD PTE SECURITIES SINGAPORE",
+      "name": "CGS INTERNATIONAL SECURITIES SINGAPORE PTE LTD",
+      "percentageHundredths": 485,
+      "shares": 878377587,
+      "origin": "foreign",
+      "investorType": "IB",
+      "gap": false
+    },
+    {
+      "code": "BDMN",
+      "band": "1%",
+      "holder": "AG LONDON UBS",
+      "name": "UBS AG, LONDON",
+      "percentageHundredths": 161,
+      "shares": 157219368,
+      "origin": "foreign",
+      "investorType": "IB",
+      "gap": false
+    },
+    {
+      "code": "BIPI",
+      "band": "1%",
+      "holder": "AND CO INTERNATIONAL MORGAN PLC STANLEY",
+      "name": "MORGAN STANLEY AND CO INTERNATIONAL PLC",
+      "percentageHundredths": 196,
+      "shares": 1250000000,
+      "origin": "foreign",
+      "investorType": "CP",
+      "gap": false
+    },
+    {
+      "code": "BIRD",
+      "band": "1%",
+      "holder": "GOJEK GOTO TOKOPEDIA",
+      "name": "PT GOTO GOJEK TOKOPEDIA TBK",
+      "percentageHundredths": 432,
+      "shares": 108207016,
+      "origin": "local",
+      "investorType": "CP",
+      "gap": false
+    },
+    {
+      "code": "BISI",
+      "band": "1%",
+      "holder": "AG HONGKONG UBS",
+      "name": "UBS AG HONGKONG",
+      "percentageHundredths": 207,
+      "shares": 62119500,
+      "origin": "foreign",
+      "investorType": "IB",
+      "gap": false
+    },
+    {
+      "code": "BSML",
+      "band": "1%",
+      "holder": "AG LONDON UBS",
+      "name": "UBS AG, LONDON",
+      "percentageHundredths": 137,
+      "shares": 25344400,
+      "origin": "foreign",
+      "investorType": "IB",
+      "move": {
+        "kind": "down",
+        "shareChange": -8719400,
+        "percentageChange": -47
+      },
+      "gap": false
+    },
+    {
+      "code": "BTEL",
+      "band": "1%",
+      "holder": "AG LONDON UBS",
+      "name": "UBS AG, LONDON",
+      "percentageHundredths": 209,
+      "shares": 1293561470,
+      "origin": "foreign",
+      "investorType": "IB",
+      "gap": false
+    },
+    {
+      "code": "BTPN",
+      "band": "1%",
+      "holder": "AG LONDON UBS",
+      "name": "UBS AG, LONDON",
+      "percentageHundredths": 376,
+      "shares": 400000063,
+      "origin": "foreign",
+      "investorType": "IB",
+      "gap": false
+    },
+    {
+      "code": "CBUT",
+      "band": "1%",
+      "holder": "CGS INTERNATIONAL LTD PTE SECURITIES SINGAPORE",
+      "name": "CGS INTERNATIONAL SECURITIES SINGAPORE PTE LTD",
+      "percentageHundredths": 493,
+      "shares": 154041000,
+      "origin": "foreign",
+      "investorType": "IB",
+      "gap": false
+    },
+    {
+      "code": "CPRO",
+      "band": "1%",
+      "holder": "CGS INTERNATIONAL LTD PTE SECURITIES SINGAPORE",
+      "name": "CGS INTERNATIONAL SECURITIES SINGAPORE PTE LTD",
+      "percentageHundredths": 467,
+      "shares": 2780701600,
+      "origin": "foreign",
+      "investorType": "IB",
+      "gap": false
+    },
+    {
+      "code": "DEWI",
+      "band": "1%",
+      "holder": "AG LONDON UBS",
+      "name": "UBS AG, LONDON",
+      "percentageHundredths": 172,
+      "shares": 34421600,
+      "origin": "foreign",
+      "investorType": "IB",
+      "move": {
+        "kind": "down",
+        "shareChange": -12499300,
+        "percentageChange": -63
+      },
+      "gap": false
+    },
+    {
+      "code": "ELSA",
+      "band": "1%",
+      "holder": "AG LONDON UBS",
+      "name": "UBS AG, LONDON",
+      "percentageHundredths": 103,
+      "shares": 75131196,
+      "origin": "foreign",
+      "investorType": "IB",
+      "move": {
+        "kind": "new",
+        "shareChange": 75131196
+      },
+      "gap": false
+    },
+    {
+      "code": "EMAS",
+      "band": "1%",
+      "holder": "AND CO INTERNATIONAL MORGAN PLC STANLEY",
+      "name": "MORGAN STANLEY AND CO INTERNATIONAL PLC",
+      "percentageHundredths": 101,
+      "shares": 148306400,
+      "origin": "foreign",
+      "investorType": "CP",
+      "gap": false
+    },
+    {
+      "code": "EXCL",
+      "band": "1%",
+      "holder": "CGS INTERNATIONAL LTD PTE SECURITIES SINGAPORE",
+      "name": "CGS INTERNATIONAL SECURITIES SINGAPORE PTE LTD",
+      "percentageHundredths": 250,
+      "shares": 455864014,
+      "origin": "foreign",
+      "investorType": "IB",
+      "gap": false
+    },
+    {
+      "code": "FILM",
+      "band": "5%",
+      "holder": "AND CO INTERNATIONAL MORGAN PLC STANLEY",
+      "name": "MORGAN STANLEY AND CO INTERNATIONAL PLC",
+      "percentageHundredths": 1043,
+      "shares": 1135602610,
+      "origin": "foreign",
+      "investorType": "CP",
+      "move": {
+        "kind": "down",
+        "shareChange": -259800,
+        "percentageChange": 0
+      },
+      "gap": false
+    },
+    {
+      "code": "FORE",
+      "band": "1%",
+      "holder": "CGS INTERNATIONAL LTD PTE SECURITIES SINGAPORE",
+      "name": "CGS INTERNATIONAL SECURITIES SINGAPORE PTE LTD",
+      "percentageHundredths": 298,
+      "shares": 265957000,
+      "origin": "foreign",
+      "investorType": "IB",
+      "gap": false
+    },
+    {
+      "code": "GOTOM",
+      "band": "5%",
+      "holder": "ANAK BANGSA SAHAM",
+      "name": "PT SAHAM ANAK BANGSA",
+      "percentageHundredths": 5317,
+      "shares": 26888988841,
+      "origin": "local",
+      "gap": false
+    },
+    {
+      "code": "GOTOM",
+      "band": "5%",
+      "holder": "TANUWIJAYA WILLIAM",
+      "name": "WILLIAM TANUWIJAYA",
+      "percentageHundredths": 2489,
+      "shares": 12588634432,
+      "origin": "local",
+      "gap": false
+    },
+    {
+      "code": "HILL",
+      "band": "1%",
+      "holder": "AND CO INTERNATIONAL MORGAN PLC STANLEY",
+      "name": "MORGAN STANLEY AND CO INTERNATIONAL PLC",
+      "percentageHundredths": 147,
+      "shares": 216766000,
+      "origin": "foreign",
+      "investorType": "CP",
+      "gap": false
+    },
+    {
+      "code": "INCO",
+      "band": "1%",
+      "holder": "AND CO INTERNATIONAL MORGAN PLC STANLEY",
+      "name": "MORGAN STANLEY AND CO INTERNATIONAL PLC",
+      "percentageHundredths": 148,
+      "shares": 155567887,
+      "origin": "foreign",
+      "investorType": "CP",
+      "move": {
+        "kind": "down",
+        "shareChange": -12942611,
+        "percentageChange": -12
+      },
+      "gap": false
+    },
+    {
+      "code": "JIHD",
+      "band": "1%",
+      "holder": "AG HONGKONG UBS",
+      "name": "UBS AG HONGKONG",
+      "percentageHundredths": 194,
+      "shares": 45100000,
+      "origin": "foreign",
+      "investorType": "IB",
+      "gap": false
+    },
+    {
+      "code": "JSPT",
+      "band": "1%",
+      "holder": "AND CO INTERNATIONAL MORGAN PLC STANLEY",
+      "name": "MORGAN STANLEY AND CO INTERNATIONAL PLC",
+      "percentageHundredths": 151,
+      "shares": 34914500,
+      "origin": "foreign",
+      "investorType": "CP",
+      "gap": false
+    },
+    {
+      "code": "KAYU",
+      "band": "1%",
+      "holder": "CGS INTERNATIONAL LTD PTE SECURITIES SINGAPORE",
+      "name": "CGS INTERNATIONAL SECURITIES SINGAPORE PTE LTD",
+      "percentageHundredths": 405,
+      "shares": 26949400,
+      "origin": "foreign",
+      "investorType": "IB",
+      "gap": false
+    },
+    {
+      "code": "LPKR",
+      "band": "1%",
+      "holder": "AND CO INTERNATIONAL MORGAN PLC STANLEY",
+      "name": "MORGAN STANLEY AND CO INTERNATIONAL PLC",
+      "percentageHundredths": 124,
+      "shares": 875640302,
+      "origin": "foreign",
+      "investorType": "CP",
+      "move": {
+        "kind": "up",
+        "shareChange": 1008000,
+        "percentageChange": 1
+      },
+      "gap": false
+    },
+    {
+      "code": "LUCK",
+      "band": "1%",
+      "holder": "CGS INTERNATIONAL LTD PTE SECURITIES SINGAPORE",
+      "name": "CGS INTERNATIONAL SECURITIES SINGAPORE PTE LTD",
+      "percentageHundredths": 247,
+      "shares": 17675100,
+      "origin": "foreign",
+      "investorType": "IB",
+      "move": {
+        "kind": "up",
+        "shareChange": 1170000,
+        "percentageChange": 16
+      },
+      "gap": false
+    },
+    {
+      "code": "MARK",
+      "band": "1%",
+      "holder": "CGS INTERNATIONAL LTD PTE SECURITIES SINGAPORE",
+      "name": "CGS INTERNATIONAL SECURITIES SINGAPORE PTE LTD",
+      "percentageHundredths": 409,
+      "shares": 155286100,
+      "origin": "foreign",
+      "investorType": "IB",
+      "move": {
+        "kind": "down",
+        "shareChange": -18069400,
+        "percentageChange": -47
+      },
+      "gap": false
+    },
+    {
+      "code": "MDLN",
+      "band": "5%",
+      "holder": "CGS INTERNATIONAL LTD PTE SECURITIES SINGAPORE",
+      "name": "CGS INTERNATIONAL SECURITIES SINGAPORE PTE LTD",
+      "percentageHundredths": 659,
+      "shares": 825600100,
+      "origin": "foreign",
+      "investorType": "IB",
+      "gap": false
+    },
+    {
+      "code": "NAYZ",
+      "band": "1%",
+      "holder": "CGS INTERNATIONAL LTD PTE SECURITIES SINGAPORE",
+      "name": "CGS INTERNATIONAL SECURITIES SINGAPORE PTE LTD",
+      "percentageHundredths": 591,
+      "shares": 150600100,
+      "origin": "foreign",
+      "investorType": "IB",
+      "move": {
+        "kind": "new",
+        "shareChange": 150600100
+      },
+      "gap": true,
+      "crossing": {
+        "kind": "down out of 5%",
+        "since": "2026-12-08"
+      }
+    },
+    {
+      "code": "PALM",
+      "band": "5%",
+      "holder": "CAPITAL INDONESIA PROVIDENT",
+      "name": "PT PROVIDENT CAPITAL INDONESIA",
+      "percentageHundredths": 5802,
+      "shares": 9127783531,
+      "origin": "local",
+      "investorType": "CP",
+      "gap": false
+    },
+    {
+      "code": "PLAS",
+      "band": "5%",
+      "holder": "AG LONDON UBS",
+      "name": "UBS AG, LONDON",
+      "percentageHundredths": 849,
+      "shares": 100500000,
+      "origin": "foreign",
+      "gap": false
+    },
+    {
+      "code": "POLY",
+      "band": "1%",
+      "holder": "AND CO INTERNATIONAL MORGAN PLC STANLEY",
+      "name": "MORGAN STANLEY AND CO INTERNATIONAL PLC",
+      "percentageHundredths": 233,
+      "shares": 53878384,
+      "origin": "foreign",
+      "investorType": "CP",
+      "gap": false
+    },
+    {
+      "code": "PURA",
+      "band": "5%",
+      "holder": "CGS INTERNATIONAL LTD PTE SECURITIES SINGAPORE",
+      "name": "CGS INTERNATIONAL SECURITIES SINGAPORE PTE LTD",
+      "percentageHundredths": 549,
+      "shares": 346128700,
+      "origin": "foreign",
+      "investorType": "IB",
+      "gap": false
+    },
+    {
+      "code": "PWON",
+      "band": "1%",
+      "holder": "AND CO INTERNATIONAL MORGAN PLC STANLEY",
+      "name": "MORGAN STANLEY AND CO INTERNATIONAL PLC",
+      "percentageHundredths": 165,
+      "shares": 794094510,
+      "origin": "foreign",
+      "investorType": "CP",
+      "move": {
+        "kind": "up",
+        "shareChange": 6585358,
+        "percentageChange": 1
+      },
+      "gap": false
+    },
+    {
+      "code": "RAAM",
+      "band": "1%",
+      "holder": "CGS INTERNATIONAL LTD PTE SECURITIES SINGAPORE",
+      "name": "CGS INTERNATIONAL SECURITIES SINGAPORE PTE LTD",
+      "percentageHundredths": 174,
+      "shares": 118694200,
+      "origin": "foreign",
+      "investorType": "IB",
+      "gap": false
+    },
+    {
+      "code": "SMLE",
+      "band": "1%",
+      "holder": "CGS INTERNATIONAL LTD PTE SECURITIES SINGAPORE",
+      "name": "CGS INTERNATIONAL SECURITIES SINGAPORE PTE LTD",
+      "percentageHundredths": 343,
+      "shares": 79918300,
+      "origin": "foreign",
+      "investorType": "IB",
+      "gap": false
+    },
+    {
+      "code": "SQMI",
+      "band": "5%",
+      "holder": "CGS INTERNATIONAL LTD PTE SECURITIES SINGAPORE",
+      "name": "CGS INTERNATIONAL SECURITIES SINGAPORE PTE LTD",
+      "percentageHundredths": 1602,
+      "shares": 2489183129,
+      "origin": "foreign",
+      "investorType": "IB",
+      "move": {
+        "kind": "up",
+        "shareChange": 43842000,
+        "percentageChange": 28
+      },
+      "gap": false
+    },
+    {
+      "code": "SSMS",
+      "band": "1%",
+      "holder": "CGS INTERNATIONAL LTD PTE SECURITIES SINGAPORE",
+      "name": "CGS INTERNATIONAL SECURITIES SINGAPORE PTE LTD",
+      "percentageHundredths": 380,
+      "shares": 361798750,
+      "origin": "foreign",
+      "investorType": "IB",
+      "move": {
+        "kind": "up",
+        "shareChange": 5276200,
+        "percentageChange": 6
+      },
+      "gap": false
+    },
+    {
+      "code": "SULI",
+      "band": "1%",
+      "holder": "AG HONGKONG UBS",
+      "name": "UBS AG HONGKONG",
+      "percentageHundredths": 266,
+      "shares": 168000000,
+      "origin": "foreign",
+      "investorType": "IB",
+      "gap": false
+    },
+    {
+      "code": "TAMA",
+      "band": "1%",
+      "holder": "AG LONDON UBS",
+      "name": "UBS AG, LONDON",
+      "percentageHundredths": 107,
+      "shares": 12829100,
+      "origin": "foreign",
+      "investorType": "IB",
+      "gap": false
+    },
+    {
+      "code": "TBLA",
+      "band": "1%",
+      "holder": "CGS INTERNATIONAL LTD PTE SECURITIES SINGAPORE",
+      "name": "CGS INTERNATIONAL SECURITIES SINGAPORE PTE LTD",
+      "percentageHundredths": 373,
+      "shares": 224846300,
+      "origin": "foreign",
+      "investorType": "IB",
+      "gap": false
+    },
+    {
+      "code": "TLDN",
+      "band": "1%",
+      "holder": "AG LONDON UBS",
+      "name": "UBS AG, LONDON",
+      "percentageHundredths": 350,
+      "shares": 453262100,
+      "origin": "foreign",
+      "investorType": "IB",
+      "gap": false
+    },
+    {
+      "code": "VIVA",
+      "band": "5%",
+      "holder": "AG HONGKONG UBS",
+      "name": "UBS AG HONGKONG",
+      "percentageHundredths": 503,
+      "shares": 828013500,
+      "origin": "foreign",
+      "investorType": "IB",
+      "gap": false
+    },
+    {
+      "code": "WINS",
+      "band": "1%",
+      "holder": "CGS INTERNATIONAL LTD PTE SECURITIES SINGAPORE",
+      "name": "CGS INTERNATIONAL SECURITIES SINGAPORE PTE LTD",
+      "percentageHundredths": 457,
+      "shares": 206678936,
+      "origin": "foreign",
+      "investorType": "IB",
+      "gap": false
+    },
+    {
+      "code": "INPC",
+      "band": "1%",
+      "holder": "CGS INTERNATIONAL LTD PTE SECURITIES SINGAPORE",
+      "name": "CGS INTERNATIONAL SECURITIES SINGAPORE PTE LTD",
+      "percentageHundredths": 470,
+      "shares": 950000100,
+      "origin": "foreign",
+      "investorType": "IB",
+      "gap": false
+    },
+    {
+      "code": "MAPA",
+      "band": "1%",
+      "holder": "AND CO INTERNATIONAL MORGAN PLC STANLEY",
+      "name": "MORGAN STANLEY AND CO INTERNATIONAL PLC",
+      "percentageHundredths": 146,
+      "shares": 416324013,
+      "origin": "foreign",
+      "investorType": "CP",
+      "move": {
+        "kind": "up",
+        "shareChange": 2197633,
+        "percentageChange": 1
+      },
+      "gap": false
+    },
+    {
+      "code": "WBSA",
+      "band": "1%",
+      "holder": "CGS INTERNATIONAL LTD PTE SECURITIES SINGAPORE",
+      "name": "CGS INTERNATIONAL SECURITIES SINGAPORE PTE LTD",
+      "percentageHundredths": 119,
+      "shares": 103144200,
+      "origin": "foreign",
+      "investorType": "IB",
+      "gap": false
+    }
+  ],
+  "custodians": [
+    {
+      "code": "GOTO",
+      "holder": "CHINA HOLDING LIMITED TAOBAO",
+      "custodian": "NAME:A CITIBANK N",
+      "name": "CITIBANK, N. A",
+      "shares": 88531124993
+    },
+    {
+      "code": "GOTO",
+      "holder": "GOJEK GOTO TOKOPEDIA",
+      "custodian": "KI",
+      "broker": "KI",
+      "name": "CIPTADANA SEKURITAS ASIA",
+      "shares": 84870078403
+    },
+    {
+      "code": "GOTO",
+      "holder": "GT LTD PTE SINGAPORE SUBCO SVF",
+      "custodian": "NAME:AG BANK BUT DEUTSCHE",
+      "name": "BUT DEUTSCHE BANK AG",
+      "shares": 91102207128
+    }
+  ],
+  "issuers": [
+    {
+      "code": "ABDA",
+      "issuerName": "ASURANSI BINA DANA ARTA Tbk, PT"
+    },
+    {
+      "code": "BALI",
+      "issuerName": "BALI TOWERINDO SENTRA Tbk, PT"
+    },
+    {
+      "code": "BCIC",
+      "issuerName": "BANK JTRUST INDONESIA Tbk, PT"
+    },
+    {
+      "code": "BDMN",
+      "issuerName": "BANK DANAMON INDONESIA Tbk , PT"
+    },
+    {
+      "code": "BIPI",
+      "issuerName": "ASTRINDO NUSANTARA INFRASTRUKTUR Tbk , PT"
+    },
+    {
+      "code": "BIRD",
+      "issuerName": "BLUE BIRD Tbk, PT"
+    },
+    {
+      "code": "BISI",
+      "issuerName": "BISI INTERNATIONAL Tbk, PT"
+    },
+    {
+      "code": "BSML",
+      "issuerName": "BINTANG SAMUDERA MANDIRI LINES Tbk, PT"
+    },
+    {
+      "code": "BTEL",
+      "issuerName": "BAKRIE TELECOM Tbk, PT"
+    },
+    {
+      "code": "BTPN",
+      "issuerName": "BANK SMBC INDONESIA Tbk, PT"
+    },
+    {
+      "code": "CBUT",
+      "issuerName": "CITRA BORNEO UTAMA Tbk, PT"
+    },
+    {
+      "code": "CPRO",
+      "issuerName": "CENTRAL PROTEINAPRIMA Tbk, PT"
+    },
+    {
+      "code": "DEWI",
+      "issuerName": "DEWI SHRI FARMINDO Tbk, PT"
+    },
+    {
+      "code": "ELSA",
+      "issuerName": "ELNUSA Tbk, PT"
+    },
+    {
+      "code": "EMAS",
+      "issuerName": "MERDEKA GOLD RESOURCES Tbk, PT"
+    },
+    {
+      "code": "EXCL",
+      "issuerName": "XLSMART TELECOM SEJAHTERA Tbk, PT"
+    },
+    {
+      "code": "FILM",
+      "issuerName": "MD ENTERTAINMENT Tbk, PT"
+    },
+    {
+      "code": "FORE",
+      "issuerName": "FORE KOPI INDONESIA Tbk, PT"
+    },
+    {
+      "code": "GOTO",
+      "issuerName": "GOTO GOJEK TOKOPEDIA Tbk, PT"
+    },
+    {
+      "code": "GOTOM",
+      "issuerName": "GOTO GOJEK TOKOPEDIA Tbk, PT"
+    },
+    {
+      "code": "HILL",
+      "issuerName": "HILLCON Tbk, PT"
+    },
+    {
+      "code": "INCO",
+      "issuerName": "VALE INDONESIA Tbk, PT"
+    },
+    {
+      "code": "INPC",
+      "issuerName": "BANK ARTHA GRAHA INTERNASIONAL Tbk"
+    },
+    {
+      "code": "JIHD",
+      "issuerName": "JAKARTA INTERNATIONAL HOTELS & DEVELOPMENT Tbk, PT"
+    },
+    {
+      "code": "JSPT",
+      "issuerName": "JAKARTA SETIABUDI INTERNASIONAL Tbk, PT"
+    },
+    {
+      "code": "KAYU",
+      "issuerName": "DARMI BERSAUDARA Tbk, PT"
+    },
+    {
+      "code": "LPKR",
+      "issuerName": "PT. LIPPO KARAWACI Tbk"
+    },
+    {
+      "code": "LUCK",
+      "issuerName": "SENTRAL MITRA INFORMATIKA Tbk, PT"
+    },
+    {
+      "code": "MAPA",
+      "issuerName": "MAP AKTIF ADIPERKASA Tbk"
+    },
+    {
+      "code": "MARK",
+      "issuerName": "MARK DYNAMICS INDONESIA Tbk, PT"
+    },
+    {
+      "code": "MDLN",
+      "issuerName": "MODERNLAND REALTY Tbk, PT"
+    },
+    {
+      "code": "NAYZ",
+      "issuerName": "HASSANA BOGA SEJAHTERA Tbk, PT"
+    },
+    {
+      "code": "PALM",
+      "issuerName": "PT. PROVIDENT INVESTASI BERSAMA Tbk"
+    },
+    {
+      "code": "PLAS",
+      "issuerName": "POLARIS INVESTAMA TBK, PT."
+    },
+    {
+      "code": "POLY",
+      "issuerName": "ASIA PACIFIC FIBERS Tbk, PT"
+    },
+    {
+      "code": "PURA",
+      "issuerName": "PUTRA RAJAWALI KENCANA Tbk, PT"
+    },
+    {
+      "code": "PWON",
+      "issuerName": "PT. PAKUWON JATI Tbk"
+    },
+    {
+      "code": "RAAM",
+      "issuerName": "TRIPAR MULTIVSION PLUS Tbk, PT"
+    },
+    {
+      "code": "SMLE",
+      "issuerName": "SINERGI MULTI LESTARINDO Tbk, PT"
+    },
+    {
+      "code": "SQMI",
+      "issuerName": "WILTON MAKMUR INDONESIA Tbk, PT"
+    },
+    {
+      "code": "SSMS",
+      "issuerName": "SAWIT SUMBERMAS SARANA Tbk, PT"
+    },
+    {
+      "code": "SULI",
+      "issuerName": "SLJ GLOBAL Tbk"
+    },
+    {
+      "code": "TAMA",
+      "issuerName": "LANCARTAMA SEJATI Tbk, PT"
+    },
+    {
+      "code": "TBLA",
+      "issuerName": "TUNAS BARU LAMPUNG Tbk, PT"
+    },
+    {
+      "code": "TLDN",
+      "issuerName": "TELADAN PRIMA AGRO Tbk, PT"
+    },
+    {
+      "code": "VIVA",
+      "issuerName": "VISI MEDIA ASIA Tbk, PT"
+    },
+    {
+      "code": "WBSA",
+      "issuerName": "BSA LOGISTICS INDONESIA Tbk"
+    },
+    {
+      "code": "WINS",
+      "issuerName": "WINTERMAR OFFSHORE MARINE Tbk, PT"
+    }
+  ],
+  "closes": [
+    {
+      "code": "ABDA",
+      "close": 4600
+    },
+    {
+      "code": "BALI",
+      "close": 1160
+    },
+    {
+      "code": "BCIC",
+      "close": 102
+    },
+    {
+      "code": "BDMN",
+      "close": 4660
+    },
+    {
+      "code": "BIPI",
+      "close": 75
+    },
+    {
+      "code": "BIRD",
+      "close": 1430
+    },
+    {
+      "code": "BISI",
+      "close": 585
+    },
+    {
+      "code": "BSML",
+      "close": 142
+    },
+    {
+      "code": "CBUT",
+      "close": 810
+    },
+    {
+      "code": "CPRO",
+      "close": 30
+    },
+    {
+      "code": "DEWI",
+      "close": 290
+    },
+    {
+      "code": "ELSA",
+      "close": 570
+    },
+    {
+      "code": "EMAS",
+      "close": 4780
+    },
+    {
+      "code": "EXCL",
+      "close": 1850
+    },
+    {
+      "code": "FILM",
+      "close": 352
+    },
+    {
+      "code": "FORE",
+      "close": 545
+    },
+    {
+      "code": "GOTO",
+      "close": 23
+    },
+    {
+      "code": "INCO",
+      "close": 3460
+    },
+    {
+      "code": "INPC",
+      "close": 104
+    },
+    {
+      "code": "JIHD",
+      "close": 302
+    },
+    {
+      "code": "JSPT",
+      "close": 1170
+    },
+    {
+      "code": "LPKR",
+      "close": 37
+    },
+    {
+      "code": "LUCK",
+      "close": 78
+    },
+    {
+      "code": "MAPA",
+      "close": 570
+    },
+    {
+      "code": "MARK",
+      "close": 980
+    },
+    {
+      "code": "MDLN",
+      "close": 31
+    },
+    {
+      "code": "NAYZ",
+      "close": 51
+    },
+    {
+      "code": "PALM",
+      "close": 210
+    },
+    {
+      "code": "PURA",
+      "close": 18
+    },
+    {
+      "code": "PWON",
+      "close": 310
+    },
+    {
+      "code": "RAAM",
+      "close": 104
+    },
+    {
+      "code": "SMLE",
+      "close": 116
+    },
+    {
+      "code": "SQMI",
+      "close": 49
+    },
+    {
+      "code": "SSMS",
+      "close": 950
+    },
+    {
+      "code": "SULI",
+      "close": 58
+    },
+    {
+      "code": "TAMA",
+      "close": 140
+    },
+    {
+      "code": "TBLA",
+      "close": 505
+    },
+    {
+      "code": "TLDN",
+      "close": 505
+    },
+    {
+      "code": "VIVA",
+      "close": 25
+    },
+    {
+      "code": "WBSA",
+      "close": 432
+    },
+    {
+      "code": "WINS",
+      "close": 492
+    }
+  ],
+  "offList": [
+    {
+      "code": "GOTO",
+      "band": "1%",
+      "holder": "ACCOUNT AND CLIENT CO LLC MORGAN STANLEY",
+      "name": "MORGAN STANLEY AND CO. LLC-CLIENT ACCOUNT",
+      "since": "2026-11-30",
+      "percentageHundredths": 108
+    },
+    {
+      "code": "GOTO",
+      "band": "1%",
+      "holder": "ASIA GOOGLE LTD PACIFIC PTE",
+      "name": "GOOGLE ASIA PACIFIC PTE. LTD",
+      "since": "2026-10-30",
+      "percentageHundredths": 232
+    },
+    {
+      "code": "GOTO",
+      "band": "1%",
+      "holder": "ASTRA INTERNATIONAL",
+      "name": "PT ASTRA INTERNATIONAL TBK",
+      "since": "2026-10-30",
+      "percentageHundredths": 156
+    },
+    {
+      "code": "GOTO",
+      "band": "1%",
+      "holder": "AG HONG KONG UBS",
+      "name": "UBS AG HONG KONG",
+      "since": "2026-06-30",
+      "percentageHundredths": 268
+    }
+  ],
+  "offListCut": false,
+  "registerReport": {
+    "period": "2026-11",
+    "day": "2026-12-09",
+    "url": "https://www.idx.id/StaticData/NewsAndAnnouncement/ANNOUNCEMENTSTOCK/From_EREP/202612/20261209_GOTO_E009_950fb2cc-6235-4a60-b56f-fac22f879c5b-20261209173617.pdf"
+  },
+  "owners": [
+    {
+      "code": "GOTO",
+      "holder": "ANDRE SOELISTYO",
+      "name": "Andre Soelistyo",
+      "direct": true,
+      "percentage": "0,57",
+      "thousandths": 570
+    },
+    {
+      "code": "GOTO",
+      "holder": "ALUWI BRYAN KEVIN",
+      "name": "Kevin Bryan Aluwi",
+      "direct": true,
+      "percentage": "0,27",
+      "thousandths": 270
+    },
+    {
+      "code": "GOTO",
+      "holder": "TANUWIJAYA WILLIAM",
+      "name": "William Tanuwijaya",
+      "direct": true,
+      "percentage": "1,24",
+      "thousandths": 1240
+    },
+    {
+      "code": "GOTO",
+      "holder": "JUMINTO MELISSA SISKA",
+      "name": "Melissa Siska Juminto",
+      "direct": true,
+      "percentage": "0,36",
+      "thousandths": 360
+    },
+    {
+      "code": "GOTO",
+      "holder": "ANDRE SOELISTYO",
+      "name": "Andre Soelistyo",
+      "direct": false,
+      "through": "ANAK BANGSA SAHAM",
+      "route": "PT Saham Anak Bangsa",
+      "percentage": "2,26",
+      "thousandths": 2260
+    },
+    {
+      "code": "GOTO",
+      "holder": "ALUWI BRYAN KEVIN",
+      "name": "Kevin Bryan Aluwi",
+      "direct": false,
+      "through": "ANAK BANGSA SAHAM",
+      "route": "PT Saham Anak Bangsa",
+      "percentage": "2,26",
+      "thousandths": 2260
+    },
+    {
+      "code": "GOTO",
+      "holder": "TANUWIJAYA WILLIAM",
+      "name": "William Tanuwijaya",
+      "direct": false,
+      "through": "ANAK BANGSA SAHAM",
+      "route": "PT Saham Anak Bangsa",
+      "percentage": "2,26",
+      "thousandths": 2260
+    }
+  ],
+  "reported": [],
+  "reportedCut": false,
+  "undrawnRows": []
+}

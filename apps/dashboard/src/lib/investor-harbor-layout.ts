@@ -594,6 +594,45 @@ export const investorHarborLayout = Effect.fnUntraced(function* (
   return { positions, rings, orbits } satisfies Layout as Layout
 })
 
+// Where a band's annulus meets the next, as a part of the way between their
+// rings; and the least room of the outermost beyond its ring, and of the
+// innermost inside it, in layout units.
+const BAND_EDGE = 0.5
+const OUTER_ROOM = 60
+const INNER_PART = 0.42
+
+// Each band's annulus round `rings`, from the centre out: from its inner edge
+// to its outer, in layout units.
+// Decision: Investor Harbor's holders keep band rings and their satellites circle them
+// (apps/dashboard/docs/adr/0162-investor-harbors-holders-keep-band-rings-and-their-satellites-circle-them.md)
+export const annuliOf = (rings: ReadonlyArray<Layout["rings"][number]>) =>
+  Effect.sync(() => {
+    const bands: Array<{ ring: Ring; inside: number; outside: number }> = []
+    for (const { ring, radius } of rings) {
+      const band = bands.find((each) => each.ring === ring)
+      if (band === undefined)
+        bands.push({ ring, inside: radius, outside: radius })
+      else {
+        band.inside = Math.min(band.inside, radius)
+        band.outside = Math.max(band.outside, radius)
+      }
+    }
+    const edges = bands.map(({ inside }, at) => {
+      const before = bands[at - 1]
+      return before === undefined
+        ? inside * INNER_PART
+        : before.outside + (inside - before.outside) * BAND_EDGE
+    })
+    return bands.map(({ ring, inside, outside }, at) => {
+      const inner = edges[at] ?? 0
+      return {
+        ring,
+        inner,
+        outer: edges[at + 1] ?? outside + Math.max(OUTER_ROOM, inside - inner),
+      }
+    })
+  })
+
 // What fit-to-view shows of `layout`: the nodes shown, each dot plus a
 // margin for its label, and the rings they are on. A filter changes what is
 // shown, never the layout, so the map refits without moving a node. A
@@ -626,17 +665,26 @@ export const fitExtent = Effect.fnUntraced(function* (
     const ring = yield* ringOf(node)
     if (ring !== undefined) shown.add(ring)
   }
-  // An empty band's ring, whose note is shown with the other band.
-  const banded = shown.has("5%") || shown.has("1%")
-  for (const { ring, radius, empty } of layout.rings)
-    if (shown.has(ring) || (empty && banded)) cover(0, 0, radius)
   // With no ring to go by, as with all but the focus hidden, the room of the
   // first: a dot alone would fill the frame.
   if (shown.size === 0) cover(0, 0, FIRST_AWAY)
+  x0 -= MARGIN
+  x1 += MARGIN
+  y0 -= MARGIN
+  y1 += MARGIN
+  // The bands' annuli, to the outermost's edge: an empty band's ring is
+  // shown with the other band.
+  const banded = shown.has("5%") || shown.has("1%")
+  const bands = yield* annuliOf(
+    layout.rings.filter(
+      ({ ring, empty }) => shown.has(ring) || (empty === true && banded)
+    )
+  )
+  cover(0, 0, bands.at(-1)?.outer ?? 0)
   return {
-    left: x0 - MARGIN,
-    top: y0 - MARGIN,
-    right: x1 + MARGIN,
-    bottom: y1 + MARGIN,
+    left: x0,
+    top: y0,
+    right: x1,
+    bottom: y1,
   } satisfies CanvasRect as CanvasRect
 })

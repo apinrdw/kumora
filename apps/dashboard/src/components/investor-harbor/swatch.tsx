@@ -1,5 +1,5 @@
-// The dots that stand for the map's beside a text: the legend's entries', and
-// the side panel's tiles' and rungs'.
+// The dots that stand for the map's beside a text: the chip bar's chips', the
+// as-of strip's, and the side panel's holder rows' and node rows'.
 import { cn } from "@workspace/ui/lib/utils"
 
 import type { Band } from "@/lib/investor-harbor-graph"

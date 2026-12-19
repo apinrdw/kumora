@@ -40,7 +40,6 @@ import {
 } from "@/components/stocks/holder-cells"
 import { monthOf, type MoveKind, TREND_PERIODS } from "@/domain/holdings"
 import { changeText, compactIdr, count, rupiah } from "@/lib/format"
-import { investorHarborMoveSearch } from "@/lib/investor-harbor-search"
 import {
   brokerTides,
   crossingLines,
@@ -1121,11 +1120,7 @@ function StockRows({
                 Crossings {crossings.in} in · {crossings.out} out
               </span>
             )}
-            <OpenInvestorHarborLink
-              search={Effect.runSync(
-                investorHarborMoveSearch(moves.kind, stock.code, moves.period)
-              )}
-            />
+            <OpenInvestorHarborLink search={{ stock: stock.code }} />
             <button
               type="button"
               aria-pressed={picked}

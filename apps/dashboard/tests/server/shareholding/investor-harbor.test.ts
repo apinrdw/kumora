@@ -55,13 +55,15 @@ const mapOf = Effect.fnUntraced(function* (
   day?: string
 ) {
   return yield* investorHarborView(
-    yield* investorHarborRead({
-      focus:
-        code === undefined
-          ? undefined
-          : { kind: "stock", code: StockCode.make(code) },
-      day: day === undefined ? undefined : WibDate.make(day),
-    }).pipe(Effect.provide(layerOf(w)))
+    yield* investorHarborRead(
+      {
+        focus:
+          code === undefined
+            ? undefined
+            : { kind: "stock", code: StockCode.make(code) },
+      },
+      day === undefined ? undefined : WibDate.make(day)
+    ).pipe(Effect.provide(layerOf(w)))
   )
 })
 
@@ -309,33 +311,27 @@ describe("Investor Harbor, holder moves", () => {
   )
 })
 
-describe("Investor Harbor, gap holders", () => {
+describe("Investor Harbor, ≥1% holders at 5% or more", () => {
   it.effect(
-    "marks a 1%-band holder at 5% or more that the day's above-5% list misses",
+    "draws a 1%-band holder at 5% or more that the day's above-5% list misses in the 1% band, as any other",
     () =>
       Effect.gen(function* () {
         const [, april] =
           (yield* mapOf(yield* parsed, "TRUE", "2026-06-25")).focus?.bands ?? []
         assert.deepStrictEqual(
-          (april?.holders ?? []).map(({ name, gap }) => [name, gap]),
+          (april?.holders ?? []).map(({ name }) => name),
           [
-            ["PT PERINTIS TRINITI PROPERTI TBK", true],
-            ["PT PANCA AGUNG GEMILANG", true],
-            ["DJONI", true],
-            ["VALTOS GLOBALINDO PT", false],
-            ["VINCENT YO", false],
+            "PT PERINTIS TRINITI PROPERTI TBK",
+            "PT PANCA AGUNG GEMILANG",
+            "DJONI",
+            "VALTOS GLOBALINDO PT",
+            "VINCENT YO",
           ]
         )
+        assert.isTrue(
+          (april?.holders ?? []).every((holder) => !("gap" in holder))
+        )
       })
-  )
-
-  it.effect("marks no holder the day lists", () =>
-    Effect.gen(function* () {
-      const bands = (yield* mapOf(yield* parsed, "TRUE")).focus?.bands ?? []
-      assert.isTrue(
-        bands.every(({ holders }) => holders.every(({ gap }) => !gap))
-      )
-    })
   )
 })
 
@@ -385,16 +381,12 @@ describe("Investor Harbor, band crossing", () => {
           since: WibDate.make("2026-11-20"),
         }
         assert.deepStrictEqual(
-          (above1?.holders ?? []).map(({ name, crossing, gap }) => [
-            name,
-            crossing,
-            gap,
-          ]),
+          (above1?.holders ?? []).map(({ name, crossing }) => [name, crossing]),
           [
-            ["PT AGUNG PERKASA INVESTINDO", down, true],
-            ["PT PERINTIS TRINITI PROPERTI TBK", down, true],
-            ["VALTOS GLOBALINDO PT", undefined, false],
-            ["VINCENT YO", undefined, false],
+            ["PT AGUNG PERKASA INVESTINDO", down],
+            ["PT PERINTIS TRINITI PROPERTI TBK", down],
+            ["VALTOS GLOBALINDO PT", undefined],
+            ["VINCENT YO", undefined],
           ]
         )
         assert.deepStrictEqual(
@@ -482,16 +474,17 @@ const holderReadOf = Effect.fnUntraced(function* (
   name: string,
   day?: string
 ) {
-  return yield* investorHarborRead({
-    focus: { kind: "holder", key: HolderKey.make(yield* holderKey(name)) },
-    day: day === undefined ? undefined : WibDate.make(day),
-  }).pipe(Effect.provide(layerOf(w)))
+  return yield* investorHarborRead(
+    {
+      focus: { kind: "holder", key: HolderKey.make(yield* holderKey(name)) },
+    },
+    day === undefined ? undefined : WibDate.make(day)
+  ).pipe(Effect.provide(layerOf(w)))
 })
 
 const stockReadOf = (w: World, code: string) =>
   investorHarborRead({
     focus: { kind: "stock", code: StockCode.make(code) },
-    day: undefined,
   }).pipe(Effect.provide(layerOf(w)))
 
 // Links as a reader sees them: stock, band, name, %.
@@ -673,10 +666,12 @@ describe("Investor Harbor, holder focus", () => {
 
 // The read of a custodian focus, by its id.
 const custodianReadOf = (w: World, id: string, day?: string) =>
-  investorHarborRead({
-    focus: { kind: "custodian", id: CustodianId.make(id) },
-    day: day === undefined ? undefined : WibDate.make(day),
-  }).pipe(Effect.provide(layerOf(w)))
+  investorHarborRead(
+    {
+      focus: { kind: "custodian", id: CustodianId.make(id) },
+    },
+    day === undefined ? undefined : WibDate.make(day)
+  ).pipe(Effect.provide(layerOf(w)))
 
 // Custodian links as a reader sees them: stock, holder key, custodian id
 // and name, shares through it.
@@ -712,6 +707,70 @@ const MAYBANK = "INDONESIA MAYBANK SEKURITAS"
 const MANUNGGAL = "DEVELOPMENT MANUNGGAL PRIME"
 
 describe("Investor Harbor, custodians", () => {
+  it.effect(
+    "lists around a stock only its own above-5% holders' accounts in it, none of their other stocks",
+    () =>
+      Effect.gen(function* () {
+        const w = yield* parsed
+        // ASRI's above-5% holders hold ENRG above 5% too, at custodians of
+        // their own there.
+        const codes = w.holdings.database
+          .prepare("SELECT DISTINCT stock_code FROM above_5_holder")
+          .all()
+          .map(({ stock_code }) => String(stock_code))
+        let beyond = 0
+        for (const code of codes) {
+          const read = yield* stockReadOf(w, code)
+          const own = new Set(
+            read.links
+              .filter((link) => link.band === "5%")
+              .map(({ holder }) => holder)
+          )
+          beyond += read.hops.filter(({ band }) => band === "5%").length
+          for (const link of read.custodians) {
+            assert.strictEqual(link.code, code)
+            assert.isTrue(own.has(link.holder))
+          }
+        }
+        // Some stock's map draws an above-5% holding a hop beyond, whose
+        // custodians it leaves out.
+        assert.isAbove(beyond, 0)
+      })
+  )
+
+  it.effect(
+    "lists no custodian around a stock with no above-5% holder, though a ≥1% holder of it keeps accounts in another",
+    () =>
+      Effect.gen(function* () {
+        const w = yield* parsed
+        // As BBCA: TLKM has ≥1% holders alone. Agung, above 5% of TRUE at
+        // Mirae, also holds 2.00% of TLKM in Oct.
+        assert.deepStrictEqual(
+          w.holdings.database
+            .prepare(
+              "SELECT 1 FROM above_5_holder WHERE stock_code = 'TLKM' LIMIT 1"
+            )
+            .all(),
+          []
+        )
+        w.holdings.database
+          .prepare(
+            `INSERT INTO above_1_holding VALUES ('2026-10-30', 'TLKM', 999,
+              'TELKOM INDONESIA (PERSERO) Tbk', 'AGUNG PERKASA INVESTINDO, PT',
+              ?, NULL, 'CP', 'local', NULL, NULL, NULL, 2000000, 0, 2000000,
+              200)`
+          )
+          .run(yield* holderKey("PT AGUNG PERKASA INVESTINDO"))
+        const read = yield* stockReadOf(w, "TLKM")
+        // TLKM's map reaches Agung's TRUE holding a hop beyond, but none of
+        // its accounts.
+        assert.includeDeepMembers(linksOf(read.hops), [
+          ["TRUE", "5%", "PT AGUNG PERKASA INVESTINDO", 5283],
+        ])
+        assert.deepStrictEqual(read.custodians, [])
+      })
+  )
+
   it.effect(
     "links a stock focus's above-5% holders to their custodians by broker code",
     () =>
@@ -1559,39 +1618,22 @@ describe("Investor Harbor, no focus", () => {
   )
 })
 
-describe("Investor Harbor, as-of day", () => {
-  it.effect("lists every above-5% day to pick from, oldest first", () =>
+describe("Investor Harbor, as of a day", () => {
+  it.effect("draws the latest above-5% day when none is pinned", () =>
     Effect.gen(function* () {
-      const map = yield* mapOf(yield* parsed, "TRUE", "2026-06-25")
-      assert.deepStrictEqual<ReadonlyArray<string>>(map.days, [
-        "2026-06-11",
-        "2026-06-12",
-        "2026-06-24",
-        "2026-06-25",
-        "2026-11-19",
-        "2026-11-20",
-      ])
-      assert.isUndefined(map.refused)
+      const map = yield* mapOf(yield* parsed, "TRUE")
+      assert.strictEqual(map.day, "2026-11-20")
     })
   )
 
-  it.effect("refuses a day without an above-5% report, keeping the focus", () =>
+  it.effect("draws nothing as of a pinned day without an above-5% report", () =>
     Effect.gen(function* () {
       // A Saturday: IDX publishes no above-5% report.
       const map = yield* mapOf(yield* parsed, "TRUE", "2026-06-13")
-      assert.strictEqual(map.refused, "2026-06-13")
       assert.isUndefined(map.day)
       assert.isUndefined(map.month)
       assert.strictEqual(map.focus?.title, "TRUE")
       assert.deepStrictEqual(map.focus?.bands, [])
-      assert.lengthOf(map.days, 6)
-    })
-  )
-
-  it.effect("refuses a day without a report with no focus too", () =>
-    Effect.gen(function* () {
-      const map = yield* mapOf(yield* parsed, undefined, "2026-06-13")
-      assert.strictEqual(map.refused, "2026-06-13")
     })
   )
 

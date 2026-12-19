@@ -9,11 +9,29 @@ const INVESTOR_HARBOR = `${DASHBOARD}/investor-harbor`
 
 const search = (page: Page) => page.getByRole("combobox", { name: "Focus" })
 
-const band = (page: Page, name: "5% and above" | "1% to 5%") =>
-  page.getByRole("list", { name, exact: true }).getByRole("listitem")
+// The header's chips of the bands' as-of day and month.
+const asOf = (page: Page) =>
+  page.getByRole("list", { name: "As of" }).getByRole("listitem")
 
-// The side panel's tile of a band.
-const tile = (page: Page, name: "5% and above" | "1% to 5%" | "Value held") =>
+// The Holders section's rows (a holder's "Stocks it holds"), ranked by
+// stake, a stock's Under 1% last. Its own rows, not their account lines.
+const holderRows = (page: Page) =>
+  page
+    .getByRole("list", { name: /^(Holders|Stocks it holds)$/ })
+    .locator(":scope > li")
+
+// Those of a band, in their rank: the above-5% holders' carry its tag, the
+// 1% to 5% band's none.
+const band = (page: Page, name: "5% and above" | "1% to 5%") =>
+  name === "5% and above"
+    ? holderRows(page).filter({ hasText: "5% and above" })
+    : holderRows(page).filter({
+        hasNotText:
+          /5% and above|Under 1%|Not broken down below 5%|Rest not known/,
+      })
+
+// A figure of the Holdings summary that leads the side panel.
+const summaryFigure = (page: Page, name: "Value held" | "Stocks") =>
   page.locator("dl > div").filter({ hasText: name })
 
 // The map, named by its focus and how many holders and Off list
@@ -36,21 +54,6 @@ const mapOf = (
             )
           : `Investor Harbor of ${code}: ${holders} holders${offList === 0 ? "" : ` and ${offList} Off list`}${beyond === undefined ? "" : `, ${beyond} a hop beyond`}. The side panel lists each.`,
   })
-
-// The side panel's tab of `name`, which lists it below 2400 px.
-const tab = (page: Page, name: string) =>
-  page.getByRole("tab", { name: new RegExp(`^${name}\\b`) })
-
-// Opens the tab of `name`, retried as a click before hydration does nothing.
-async function openTab(page: Page, name: string) {
-  await until(
-    () => tab(page, name).click(),
-    () =>
-      expect(tab(page, name)).toHaveAttribute("aria-selected", "true", {
-        timeout: 1000,
-      })
-  )
-}
 
 // A row's name in the side panel, which selects its node.
 const rowOf = (page: Page, name: string) =>
@@ -91,29 +94,25 @@ async function until(act: () => Promise<void>, then: () => Promise<void>) {
   }).toPass()
 }
 
+// A chip of the map's chip bar, by its label, whatever count follows it.
 const entry = (page: Page, name: string) =>
-  page.getByRole("checkbox", { name, exact: true })
+  page
+    .getByRole("list", { name: "Filters" })
+    .getByRole("button", { name: new RegExp(`^${name}( \\d+)?$`) })
 
 // The dots shown, not those drawn only round the node emphasised.
 const DOTS = '[data-node]:not([opacity="0"]) :is(polygon, circle)'
 
-// How many of `dots` the legend lies over.
-async function underLegend(page: Page, dots: Locator) {
-  const over = await page
-    .getByRole("button", { name: "Legend" })
-    .evaluate((el) => {
-      let box: Element = el
-      while (getComputedStyle(box).position !== "absolute")
-        box = box.parentElement!
-      const { right, top } = box.getBoundingClientRect()
-      return { right, top }
-    })
+// How many of `dots` reach up under the chip bar, which is above the map.
+async function underChipBar(page: Page, dots: Locator) {
+  const bottom = await page
+    .getByRole("list", { name: "Filters" })
+    .locator("..")
+    .evaluate((el) => el.getBoundingClientRect().bottom)
   return dots.evaluateAll(
-    (all, { right, top }) =>
-      all
-        .map((dot) => dot.getBoundingClientRect())
-        .filter((dot) => dot.left < right && dot.bottom > top).length,
-    over
+    (all, edge) =>
+      all.filter((dot) => dot.getBoundingClientRect().top < edge).length,
+    bottom
   )
 }
 
@@ -133,11 +132,11 @@ async function pick(page: Page, typed: string, option: Locator) {
 test.describe.serial("Investor Harbor", () => {
   test.use({ storageState: MEMBER.storageState })
 
-  test("opens from its former path, search kept", async ({ page }) => {
-    await page.goto(`${DASHBOARD}/holder-map?day=2026-11-20`)
-    await expect(page).toHaveURL(
-      /\/investor-harbor\?(?=.*stock=BBCA)(?=.*day=2026-11-20)/
-    )
+  test("opens from its former path, search kept but a day", async ({
+    page,
+  }) => {
+    await page.goto(`${DASHBOARD}/holder-map?stock=TRUE&day=2026-11-20`)
+    await expect(page).toHaveURL(`${INVESTOR_HARBOR}?stock=TRUE`)
   })
 
   test("opens BBCA's map from the nav, in place of the bare URL", async ({
@@ -158,19 +157,22 @@ test.describe.serial("Investor Harbor", () => {
   })
 
   test("searches a stock and lists its two bands", async ({ page }) => {
-    await page.goto(`${INVESTOR_HARBOR}?day=2026-11-20`)
+    await page.goto(`${INVESTOR_HARBOR}`)
     await pick(page, "triniti", page.getByRole("option", { name: /^TRUE/ }))
-    await expect(page).toHaveURL(
-      /\/investor-harbor\?(?=.*stock=TRUE)(?=.*day=2026-11-20)/
-    )
+    await expect(page).toHaveURL(/\/investor-harbor\?(?=.*stock=TRUE)/)
     await expect(
       page.getByRole("heading", { name: /^TRUE TRINITI DINAMIK/ })
     ).toBeVisible()
+    // The header: its code at title size, its bands' as-of chips, and its
+    // own page beside the search.
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("TRUE")
+    await expect(asOf(page)).toHaveText([
+      "5% and above · 20 Nov 2026",
+      "1% to 5% · Oct 2026",
+    ])
     await expect(
-      page.getByText(
-        "5% band as of 20 Nov 2026 · 1% band from Oct 2026's report"
-      )
-    ).toBeVisible()
+      page.getByRole("link", { name: "Open stock page" })
+    ).toHaveAttribute("href", /\/stocks\/TRUE$/)
 
     // 20 Nov's above-5% holders, then Oct's other ≥1% holders: Perintis,
     // in both reports, shows once, in the 5% band.
@@ -188,33 +190,106 @@ test.describe.serial("Investor Harbor", () => {
     await expect(band(page, "1% to 5%").nth(1)).toContainText(
       /1\.42%.*VINCENT YO.*Local · Individual/
     )
+    // The Control bar leads: both above-5% holders, the rest of the 1% to
+    // 5% band, then Under 1%, summing to 100%.
     await expect(
-      page.getByRole("region", { name: "5% and above" })
-    ).toContainText("20 Nov 2026")
-    await expect(tile(page, "5% and above")).toContainText(
-      /59\.78%\s*2 holders/
-    )
-    await expect(page.getByRole("region", { name: "1% to 5%" })).toContainText(
-      "Oct 2026"
-    )
-    await expect(tile(page, "1% to 5%")).toContainText(/4\.14%\s*2 holders/)
+      page.getByRole("list", { name: "Segments" }).getByRole("listitem")
+    ).toHaveText([
+      "PT AGUNG PERKASA INVESTINDO 52.83%",
+      "PT PERINTIS TRINITI PROPERTI TBK 6.95%",
+      "Rest of the 1% to 5% band, 2 holders 4.14%",
+      "Under 1% 36.08%",
+    ])
+    await expect(
+      page.getByText(
+        "Largest holder PT AGUNG PERKASA INVESTINDO 52.83%. No register report by 20 Nov 2026 names its ultimate beneficial owner."
+      )
+    ).toBeVisible()
   })
 
-  test("draws the focus and its holders as a map with a legend", async ({
+  test("lists each above-5% holder's securities accounts under its row, and none under the others", async ({
     page,
   }) => {
-    await page.goto(`${INVESTOR_HARBOR}?stock=TRUE&day=2026-11-20`)
+    await page.goto(`${INVESTOR_HARBOR}?stock=TRUE`)
+    await expect(mapOf(page, "TRUE")).toBeVisible()
+    // Both of TRUE's above-5% holders hold it through Mirae, broker YP: its
+    // code in a chip, its name, its shares, and no word for its kind.
+    const accounts = holderRows(page).getByRole("list", {
+      name: "Securities accounts",
+    })
+    await expect(accounts).toHaveCount(2)
+    for (const holder of [0, 1])
+      await expect(
+        band(page, "5% and above")
+          .nth(holder)
+          .getByRole("list", { name: "Securities accounts" })
+          .getByRole("listitem")
+      ).toHaveText([
+        /^YP\s*MIRAE ASSET SEKURITAS INDONESIA\s*[\d.]+ [BMK] shares$/,
+      ])
+    await expect(
+      band(page, "1% to 5%").getByRole("list", { name: "Securities accounts" })
+    ).toHaveCount(0)
+    await expect(
+      page.getByRole("list", { name: "Holders", exact: true })
+    ).not.toContainText(/Broker|Custodian bank/)
+  })
+
+  test("ranks a stock's holders in one list, tags only the above-5% ones, and ends in Under 1%", async ({
+    page,
+  }) => {
+    await page.goto(`${INVESTOR_HARBOR}?stock=TRUE`)
+    await expect(mapOf(page, "TRUE", 4, 2)).toBeVisible()
+    await expect(
+      page
+        .getByRole("region", { name: "Holders" })
+        .getByText("4 holders at 1% or more")
+    ).toBeVisible()
+    await expect(holderRows(page)).toHaveText([
+      /^52\.83%\s*PT AGUNG PERKASA INVESTINDO\s*5% and above.*Local · Corporate · in \d+ stocks? · [\d.]+\s[BM]\sshares ·\s*Unchanged\s*YP\s*MIRAE ASSET SEKURITAS INDONESIA\s*4 B shares$/,
+      /^6\.95%\s*PT PERINTIS TRINITI PROPERTI TBK\s*5% and above.*Local · Corporate · .*Down/,
+      /^2\.72%\s*VALTOS GLOBALINDO PT\s*Local · Type unknown · /,
+      /^1\.42%\s*VINCENT YO\s*Local · Individual · /,
+      /^36\.08%\s*Under 1%\s*What no ≥1% holder holds\. The reports list no one in it\.$/,
+    ])
+    // A row's name selects its holder, whose details take the panel.
+    await until(
+      () =>
+        holderRows(page)
+          .nth(2)
+          .getByRole("button", { name: "VALTOS GLOBALINDO PT" })
+          .click(),
+      () => expect(details(page)).toBeVisible({ timeout: 1000 })
+    )
+  })
+
+  test("ranks a holder's stocks in the same rows, with no Under 1%", async ({
+    page,
+  }) => {
+    await page.goto(
+      `${INVESTOR_HARBOR}?holder=${encodeURIComponent("DJS HARI JAMINAN KETENAGAKERJAAN PROGRAM TUA")}`
+    )
+    await expect(holderRows(page)).toHaveText([
+      /^2\.70%\s*BSDE\s*BUMI SERPONG DAMAI Tbk\s*.*shares ·\s*\S/,
+      /^2\.40%\s*TLKM\s*TELKOM INDONESIA \(PERSERO\) Tbk\s*.*shares ·\s*\S/,
+    ])
+  })
+
+  test("draws the focus and its holders as a map under its chip bar", async ({
+    page,
+  }) => {
+    await page.goto(`${INVESTOR_HARBOR}?stock=TRUE`)
     // One node per holder the side panel lists.
     const map = mapOf(page, "TRUE", 4, 2)
     await expect(map).toBeVisible()
     await expect(
-      page.getByRole("list", { name: "Legend" }).getByRole("listitem")
+      page.getByRole("list", { name: "Filters" }).getByRole("listitem")
     ).toHaveText([
       "5% and above",
       "1% to 5%",
       // Mirae, the custodian of both its above-5% holders.
       "Broker",
-      "Off list",
+      "Off list 2",
       "Local",
     ])
     // Each kind in its shape: the stock a rounded square, a holder a circle,
@@ -248,7 +323,7 @@ test.describe.serial("Investor Harbor", () => {
   test("counts in its header what the search lists for the day", async ({
     page,
   }) => {
-    await page.goto(`${INVESTOR_HARBOR}?stock=TRUE&day=2026-11-20`)
+    await page.goto(`${INVESTOR_HARBOR}?stock=TRUE`)
     await expect(page.getByText(/^\d+ holders · \d+ stocks?$/)).toBeVisible()
   })
 
@@ -301,7 +376,7 @@ test.describe.serial("Investor Harbor", () => {
     expect(end.y + end.height).toBeLessThanOrEqual((nav?.y ?? NaN) + 1)
   })
 
-  test("lays a wide screen's side panel in columns, not larger, its tabs as columns, under one bar, nothing scrolling the page", async ({
+  test("lays the side panel in one column 480 to 720 px wide, and a second from 2560 px, under one bar, nothing scrolling the page", async ({
     page,
   }) => {
     const panel = page.locator("[data-scroll-restoration-id]")
@@ -314,13 +389,12 @@ test.describe.serial("Investor Harbor", () => {
           document.documentElement
         return [scrollWidth - clientWidth, scrollHeight - clientHeight]
       })
-    // The left edges of the holder moves, the bands and the custodians.
+    // The left edges of the first column's holder moves and the Off list.
     const lefts = async () =>
       Promise.all(
         [
           panel.getByRole("heading", { name: "Holder moves" }),
-          panel.getByRole("heading", { name: "5% and above" }),
-          panel.getByRole("heading", { name: "Custodians" }),
+          panel.getByRole("heading", { name: "Off list" }),
         ].map(async (heading) =>
           Math.round((await heading.boundingBox())?.x ?? NaN)
         )
@@ -329,20 +403,19 @@ test.describe.serial("Investor Harbor", () => {
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.goto(`${INVESTOR_HARBOR}?stock=FLMC`)
     await expect(mapOf(page, "FLMC")).toBeVisible()
-    await expect(page.getByRole("tablist", { name: "Overview" })).toBeVisible()
     const size = await sizeOf(row)
 
     for (const [width, height, side, columns] of [
-      [2400, 1350, 900, 2],
-      [3600, 1440, 1340, 3],
-      [5120, 2160, 1340, 3],
+      [1440, 900, 480, 1],
+      [1920, 1080, 634, 1],
+      [2400, 1350, 720, 1],
+      [2560, 1440, 1440, 2],
+      [5120, 2160, 1440, 2],
     ] as const) {
       await page.setViewportSize({ width, height })
       await page.goto(`${INVESTOR_HARBOR}?stock=FLMC`)
       const map = mapOf(page, "FLMC")
       await expect(map).toBeVisible()
-      // No tabs: each is a column's.
-      await expect(page.getByRole("tablist")).toHaveCount(0)
       const [drawn, box, field, title] = await Promise.all([
         map.boundingBox(),
         panel.boundingBox(),
@@ -357,11 +430,9 @@ test.describe.serial("Investor Harbor", () => {
       expect(field.y + field.height).toBeLessThanOrEqual(drawn.y)
       expect(title.y + title.height).toBeLessThanOrEqual(box.y)
       expect(Math.round(drawn.y + drawn.height)).toBe(height)
-      const [moves, bands, custodians] = await lefts()
-      expect(bands).toBeGreaterThan((moves ?? NaN) + 300)
-      if (columns === 3)
-        expect(custodians).toBeGreaterThan((bands ?? NaN) + 300)
-      else expect(custodians).toBe(moves)
+      const [moves, offList] = await lefts()
+      if (columns === 2) expect(offList).toBeGreaterThan((moves ?? NaN) + 300)
+      else expect(offList).toBe(moves)
       expect(await sizeOf(row)).toBe(size)
       expect(await overflow()).toEqual([0, 0])
     }
@@ -371,11 +442,11 @@ test.describe.serial("Investor Harbor", () => {
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 600 })
-    await page.goto(`${INVESTOR_HARBOR}?stock=BSDE&day=2026-11-20`)
+    await page.goto(`${INVESTOR_HARBOR}?stock=BSDE`)
     await expect(mapOf(page, "BSDE", 7, 4, "1 other stock")).toBeVisible()
     const panel = page.locator("[data-scroll-restoration-id]")
     const place = () => panel.evaluate((el) => el.scrollTop)
-    // The legend's, as the panel's is in the Off list's tab. Clicked where
+    // The chip bar's, as the panel's is in the Off list's tab. Clicked where
     // it is, so nothing scrolls it into view.
     const toggle = () =>
       entry(page, "Off list").evaluate((el) => (el as HTMLElement).click())
@@ -421,12 +492,12 @@ test.describe.serial("Investor Harbor", () => {
     expect(await place()).toBe(0)
   })
 
-  test("lists each holding in two lines, wrapped on a phone, what a row cuts off in its tooltip", async ({
+  // A name cut off at a narrower panel shows whole in its tooltip: the side
+  // panel's component tests ("show the name a row cuts off whole").
+  test("lists each holding in a ranked row, every name whole beside the map and wrapped on a phone", async ({
     page,
   }) => {
-    const rows = page.locator("section ol > li")
-    const heights = () =>
-      rows.evaluateAll((all) => all.map((row) => row.clientHeight))
+    const rows = holderRows(page)
     const cut = () =>
       rows
         .locator("[data-cut]")
@@ -435,41 +506,29 @@ test.describe.serial("Investor Harbor", () => {
             scrollWidth > clientWidth ? [textContent] : []
           )
         )
+    const overflowing = () =>
+      rows.evaluateAll((all) =>
+        all.filter(({ scrollWidth, clientWidth }) => scrollWidth > clientWidth)
+      )
     await page.setViewportSize({ width: 1280, height: 800 })
-    await page.goto(`${INVESTOR_HARBOR}?stock=BSDE&day=2026-11-20`)
+    await page.goto(`${INVESTOR_HARBOR}?stock=BSDE`)
     await expect(mapOf(page, "BSDE", 7, 4, "1 other stock")).toBeVisible()
-    await expect(rows).toHaveCount(7)
-    // Two lines of 20 and 18 px, and the row's padding.
-    expect(Math.max(...(await heights()))).toBeLessThanOrEqual(52)
-    const [first] = await cut()
-    expect(first).toBeDefined()
-    const row = rows.filter({ hasText: first ?? "" }).first()
-    const tooltip = page.getByRole("tooltip")
-    await until(
-      async () => {
-        await page.mouse.move(4, 4)
-        await row.hover()
-      },
-      () => expect(tooltip).toContainText(first ?? "", { timeout: 1000 })
-    )
-    await page.mouse.move(4, 4)
-    await expect(tooltip).toHaveCount(0)
+    // Its 7 holders, then Under 1%.
+    await expect(rows).toHaveCount(8)
+    expect(await cut()).toEqual([])
+    expect(await overflowing()).toEqual([])
 
     await page.setViewportSize({ width: 360, height: 740 })
     await expect(mapOf(page, "BSDE", 7, 4, "1 other stock")).toBeVisible()
     expect(await cut()).toEqual([])
-    expect(
-      await rows.evaluateAll((all) =>
-        all.filter(({ scrollWidth, clientWidth }) => scrollWidth > clientWidth)
-      )
-    ).toEqual([])
+    expect(await overflowing()).toEqual([])
   })
 
   test("emphasises a row's node, and marks a node's row, without scrolling the panel", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 480 })
-    await page.goto(`${INVESTOR_HARBOR}?stock=BSDE&day=2026-11-20`)
+    await page.goto(`${INVESTOR_HARBOR}?stock=BSDE`)
     const map = mapOf(page, "BSDE", 7, 4, "1 other stock")
     await expect(map).toBeVisible()
     const ekacentra = nodeOf(map, /EKACENTRA/)
@@ -502,7 +561,9 @@ test.describe.serial("Investor Harbor", () => {
     await page.locator("section ol button").first().focus()
     await expect(page.locator("section ol button:focus")).toHaveCount(1)
     await lowered(telkom)
-    await page.keyboard.press("Shift+Tab")
+    // Out of the panel, to the header's link: not back to the map, whose
+    // tab stop is a node of its own to emphasise.
+    await page.getByRole("link", { name: "Open stock page" }).focus()
     await full(telkom)
 
     // The other way round, though the row is out of the panel's view.
@@ -526,12 +587,22 @@ test.describe.serial("Investor Harbor", () => {
     await full(telkom)
   })
 
-  test("leads the overview with its figures and holder moves, then tabs", async ({
+  test("leads the overview with its figures, then its sections in order", async ({
     page,
   }) => {
-    await page.goto(`${INVESTOR_HARBOR}?stock=TRUE&day=2026-11-20`)
+    const panel = page.locator("[data-scroll-restoration-id]")
+    const sections = panel.getByRole("heading", { level: 3 })
+    const ORDER = [
+      "Control bar",
+      "Holders",
+      "Ultimate beneficial owners",
+      "Holder moves",
+      "Off list",
+    ]
+    await page.goto(`${INVESTOR_HARBOR}?stock=TRUE`)
     await expect(mapOf(page, "TRUE", 4, 2)).toBeVisible()
-    await expect(tile(page, "Value held")).toBeVisible()
+    await expect(sections).toHaveText(ORDER)
+    await expect(page.getByRole("tablist")).toHaveCount(0)
     // Perintis is down on 19 Nov.
     const moves = page
       .getByRole("list", { name: "Holder moves" })
@@ -539,38 +610,20 @@ test.describe.serial("Investor Harbor", () => {
     await expect(moves.first()).toContainText(
       /Down\s*PT PERINTIS TRINITI PROPERTI TBK\s*—\s*▼\s*0\.77%.* lots · now 6\.95%/
     )
-    const tabs = page.getByRole("tablist", { name: "Overview" })
-    await expect(tabs.getByRole("tab")).toHaveText([
-      /^Holders\s*4$/,
-      /^Custodians\s*1$/,
-      /^Off list\s*2$/,
-      /^Owners\s*0$/,
-    ])
-    await expect(band(page, "5% and above")).toHaveCount(2)
-    await until(
-      () => tab(page, "Custodians").click(),
-      () =>
-        expect(page.getByRole("table", { name: "Custodians" })).toBeVisible({
-          timeout: 1000,
-        })
-    )
-    await expect(band(page, "5% and above")).toHaveCount(0)
-    // The arrows step the tabs.
-    await page.keyboard.press("ArrowRight")
-    await expect(tab(page, "Off list")).toBeFocused()
     await expect(
       page.getByRole("list", { name: "Off list holders" })
     ).toBeVisible()
-    await page.keyboard.press("ArrowRight")
     await expect(
       page.getByText(
         "No register report of TRUE is parsed on or before 20 Nov 2026"
       )
     ).toBeVisible()
     // A row selects its node, its details in the panel's place, and the
-    // tab is kept for the overview.
-    await openTab(page, "Holders")
-    await rowOf(page, "PT PERINTIS TRINITI PROPERTI TBK").first().click()
+    // overview comes back with its sections.
+    await until(
+      () => rowOf(page, "PT PERINTIS TRINITI PROPERTI TBK").first().click(),
+      () => expect(details(page)).toBeVisible({ timeout: 1000 })
+    )
     await expect(details(page)).toHaveText("PT PERINTIS TRINITI PROPERTI TBK")
     await expect(
       mapOf(page, "TRUE").getByRole("button", { name: /^PT PERINTIS/ })
@@ -578,14 +631,15 @@ test.describe.serial("Investor Harbor", () => {
     await expect(
       page.getByRole("list", { name: "Securities accounts" })
     ).toContainText(/YP\s*MIRAE ASSET SEKURITAS INDONESIA/)
-    await page.getByRole("button", { name: "Overview" }).click()
-    await expect(tab(page, "Holders")).toHaveAttribute("aria-selected", "true")
+    await page.keyboard.press("Escape")
+    await expect(details(page)).toHaveCount(0)
+    await expect(sections).toHaveText(ORDER)
   })
 
   test("focuses the search on /, which the shell's stock search keeps elsewhere", async ({
     page,
   }) => {
-    await page.goto(`${INVESTOR_HARBOR}?stock=TRUE&day=2026-11-20`)
+    await page.goto(`${INVESTOR_HARBOR}?stock=TRUE`)
     await expect(mapOf(page, "TRUE", 4, 2)).toBeVisible()
     await until(
       async () => {
@@ -600,7 +654,7 @@ test.describe.serial("Investor Harbor", () => {
   test("goes from the search to the map to its side panel with Tab", async ({
     page,
   }) => {
-    await page.goto(`${INVESTOR_HARBOR}?stock=TRUE&day=2026-11-20`)
+    await page.goto(`${INVESTOR_HARBOR}?stock=TRUE`)
     const map = mapOf(page, "TRUE", 4, 2)
     await expect(map).toBeVisible()
     await until(
@@ -609,34 +663,31 @@ test.describe.serial("Investor Harbor", () => {
         await page.keyboard.press("Tab")
       },
       () =>
-        expect(page.getByRole("button", { name: "Zoom in" })).toBeFocused({
-          timeout: 1000,
-        })
+        expect(page.getByRole("link", { name: "Open stock page" })).toBeFocused(
+          { timeout: 1000 }
+        )
     )
     await page.keyboard.press("Tab")
-    await expect(tabStop(map)).toBeFocused()
-    await page.keyboard.press("Tab")
-    await expect(page.getByRole("button", { name: "Legend" })).toBeFocused()
-    for (const name of [
-      "5% and above",
-      "1% to 5%",
-      "Broker",
-      "Off list",
-      "Local",
-    ]) {
+    await expect(entry(page, "5% and above")).toBeFocused()
+    for (const name of ["1% to 5%", "Broker", "Off list", "Local"]) {
       await page.keyboard.press("Tab")
       await expect(entry(page, name)).toBeFocused()
     }
+    // The view's buttons, one tab stop at the chip bar's end.
+    await page.keyboard.press("Tab")
+    await expect(page.getByRole("button", { name: "Zoom out" })).toBeFocused()
+    await page.keyboard.press("Tab")
+    await expect(tabStop(map)).toBeFocused()
     await page.keyboard.press("Tab")
     await expect(
-      page.getByRole("link", { name: "Open stock page" })
-    ).toBeFocused()
+      page.locator("[data-scroll-restoration-id] :focus")
+    ).toHaveCount(1)
   })
 
   test("picks a search match with Enter, and steps the view buttons with the arrows", async ({
     page,
   }) => {
-    await page.goto(`${INVESTOR_HARBOR}?day=2026-11-20`)
+    await page.goto(`${INVESTOR_HARBOR}`)
     const option = page.getByRole("option", { name: /^TRUE/ })
     await until(
       async () => {
@@ -650,10 +701,10 @@ test.describe.serial("Investor Harbor", () => {
     await expect(search(page)).toHaveValue("")
 
     const view = page.getByRole("toolbar", { name: "Map view" })
-    await expect(view.getByRole("button", { name: "Zoom in" })).toBeEnabled()
-    await view.getByRole("button", { name: "Zoom in" }).focus()
+    await expect(view.getByRole("button", { name: "Zoom out" })).toBeEnabled()
+    await view.getByRole("button", { name: "Zoom out" }).focus()
     await page.keyboard.press("ArrowRight")
-    await expect(view.getByRole("button", { name: "Zoom out" })).toBeFocused()
+    await expect(view.getByRole("button", { name: "Zoom in" })).toBeFocused()
     await page.keyboard.press("End")
     await expect(
       view.getByRole("button", { name: "Fit to view" })
@@ -681,15 +732,14 @@ test.describe.serial("Investor Harbor", () => {
   test("shows each holder's move and hides the Off list on its toggle", async ({
     page,
   }) => {
-    await page.goto(`${INVESTOR_HARBOR}?stock=TRUE&day=2026-11-20`)
+    await page.goto(`${INVESTOR_HARBOR}?stock=TRUE`)
     // Perintis is down on 19 Nov; Agung holds as it did.
     await expect(band(page, "5% and above").nth(0)).toContainText("Unchanged")
     await expect(band(page, "5% and above").nth(1)).toContainText(
-      /▼ 0\.77% turun.*Down.* lots/
+      /Down\s*▼ 0\.77% turun\s*▼ [\d,]+ turun lots/
     )
 
     // Panca left Sep's ≥1% list and Djoni Aug's.
-    await openTab(page, "Off list")
     const offList = page.getByRole("list", { name: "Off list holders" })
     await expect(offList.getByRole("listitem")).toHaveCount(2)
     await expect(offList.getByRole("listitem").nth(0)).toContainText(
@@ -718,11 +768,9 @@ test.describe.serial("Investor Harbor", () => {
     await expect(offList).toHaveCount(0)
 
     // The URL alone hides it, and a refocus keeps it hidden.
-    await page.goto(`${INVESTOR_HARBOR}?stock=TRUE&day=2026-11-20&offList=hide`)
+    await page.goto(`${INVESTOR_HARBOR}?stock=TRUE&offList=hide`)
     await expect(mapOf(page, "TRUE", 4, 0)).toBeVisible()
-    await openTab(page, "Off list")
     await expect(toggle).toHaveAttribute("aria-pressed", "false")
-    await openTab(page, "Holders")
     await until(
       () => rowOf(page, "PT AGUNG PERKASA INVESTINDO").click(),
       () => expect(details(page)).toBeVisible({ timeout: 1000 })
@@ -784,10 +832,9 @@ test.describe.serial("Investor Harbor", () => {
     const fading = (seen: Awaited<ReturnType<typeof toggled>>) =>
       seen.filter((look) => look && look.opacity > 0 && look.opacity < 1)
 
-    await page.goto(`${INVESTOR_HARBOR}?stock=TRUE&day=2026-11-20`)
+    await page.goto(`${INVESTOR_HARBOR}?stock=TRUE`)
     const toggle = page.getByRole("button", { name: /^Show Off list/ })
     await expect(mapOf(page, "TRUE", 4, 2)).toBeVisible()
-    await openTab(page, "Off list")
     await until(
       () => toggle.click(),
       () => expect(mapOf(page, "TRUE", 4, 0)).toBeVisible({ timeout: 1_000 })
@@ -828,7 +875,7 @@ test.describe.serial("Investor Harbor", () => {
   test("lists the hop beyond in its hub's details, each a link refocusing the map", async ({
     page,
   }) => {
-    await page.goto(`${INVESTOR_HARBOR}?stock=BSDE&day=2026-11-20`)
+    await page.goto(`${INVESTOR_HARBOR}?stock=BSDE`)
     await expect(mapOf(page, "BSDE", 7, 4, "1 other stock")).toBeVisible()
     // BPJS's other stock, TLKM: the ring stock the map draws.
     await until(
@@ -848,14 +895,12 @@ test.describe.serial("Investor Harbor", () => {
       )
     ).toBeVisible()
     await other.getByRole("link", { name: "TLKM" }).click()
-    await expect(page).toHaveURL(
-      /\/investor-harbor\?(?=.*stock=TLKM)(?=.*day=2026-11-20)/
-    )
+    await expect(page).toHaveURL(/\/investor-harbor\?(?=.*stock=TLKM)/)
 
     // A holder focus lists each stock's other holders: BSDE's six and
     // TLKM's four.
     await page.goto(
-      `${INVESTOR_HARBOR}?holder=${encodeURIComponent("DJS HARI JAMINAN KETENAGAKERJAAN PROGRAM TUA")}&day=2026-11-20`
+      `${INVESTOR_HARBOR}?holder=${encodeURIComponent("DJS HARI JAMINAN KETENAGAKERJAAN PROGRAM TUA")}`
     )
     const others = page
       .getByRole("list", { name: "Its other holders" })
@@ -877,7 +922,7 @@ test.describe.serial("Investor Harbor", () => {
   test("labels a searched node the map draws in place, and refocuses on one it doesn't", async ({
     page,
   }) => {
-    await page.goto(`${INVESTOR_HARBOR}?stock=BSDE&day=2026-11-20`)
+    await page.goto(`${INVESTOR_HARBOR}?stock=BSDE`)
     await expect(mapOf(page, "BSDE", 7, 4, "1 other stock")).toBeVisible()
     // TLKM rings the map: picking it labels it, and keeps the focus.
     await pick(page, "TLKM", page.getByRole("option", { name: /^TLKM/ }))
@@ -889,88 +934,33 @@ test.describe.serial("Investor Harbor", () => {
 
     await pick(page, "TLKM", page.getByRole("option", { name: /^TLKM/ }))
     await page.getByRole("button", { name: "Focus it" }).click()
-    await expect(page).toHaveURL(
-      /\/investor-harbor\?(?=.*stock=TLKM)(?=.*day=2026-11-20)/
-    )
+    await expect(page).toHaveURL(/\/investor-harbor\?(?=.*stock=TLKM)/)
     // TRUE isn't on TLKM's map: picking it refocuses.
     await pick(page, "TRUE", page.getByRole("option", { name: /^TRUE/ }))
     await expect(page).toHaveURL(/stock=TRUE/)
   })
 
-  test("marks a ≥1% holder at 5% or more missing from the day's above-5% list", async ({
+  test("opens a link naming another day on the latest, its focus and filters kept, in place", async ({
     page,
   }) => {
-    await page.goto(`${INVESTOR_HARBOR}?stock=TRUE&day=2026-06-25`)
-    await expect(band(page, "1% to 5%").nth(0)).toContainText(
-      /PT PERINTIS TRINITI PROPERTI TBK.*≥5% at month-end.*not on 25 Jun 2026's above-5% list/
-    )
-    await expect(band(page, "1% to 5%").nth(3)).not.toContainText(
-      "≥5% at month-end"
-    )
-  })
-
-  test("picks the as-of day, keeping the focus, and restores it on back", async ({
-    page,
-  }) => {
-    await page.goto(`${INVESTOR_HARBOR}?stock=TRUE`)
-    const day = page.getByRole("combobox", { name: "Trading day" })
-    await expect(day).toHaveValue("2026-11-20")
-    await until(
-      () => day.selectOption("2026-06-25").then(() => undefined),
-      () => expect(page).toHaveURL(/day=2026-06-25/, { timeout: 1000 })
-    )
-    await expect(page).toHaveURL(
-      /\/investor-harbor\?(?=.*stock=TRUE)(?=.*day=2026-06-25)/
-    )
+    await page.goto(`${DASHBOARD}/`)
+    await page.goto(`${INVESTOR_HARBOR}?stock=TRUE&day=2026-06-25&offList=hide`)
+    await expect(page).toHaveURL(`${INVESTOR_HARBOR}?stock=TRUE&offList=hide`)
+    await expect(asOf(page)).toHaveText([
+      "5% and above · 20 Nov 2026",
+      "1% to 5% · Oct 2026",
+    ])
+    await expect(band(page, "5% and above")).toHaveCount(2)
+    // No date picker, nor its steps.
     await expect(
-      page.getByText(
-        "5% band as of 25 Jun 2026 · 1% band from Apr 2026's report"
-      )
-    ).toBeVisible()
-    await expect(band(page, "5% and above")).toHaveCount(1)
-    await expect(band(page, "5% and above").nth(0)).toContainText(
-      "PT AGUNG PERKASA INVESTINDO"
-    )
-
-    await page.getByRole("button", { name: "Next trading day" }).click()
-    await expect(page).toHaveURL(
-      /\/investor-harbor\?(?=.*stock=TRUE)(?=.*day=2026-11-19)/
-    )
-    await expect(day).toHaveValue("2026-11-19")
-
-    await page.goBack()
-    await expect(page).toHaveURL(/day=2026-06-25/)
-    await expect(day).toHaveValue("2026-06-25")
-    await expect(
-      page.getByRole("heading", { name: /^TRUE TRINITI DINAMIK/ })
-    ).toBeVisible()
-    await page.goBack()
-    await expect(page).toHaveURL(`${INVESTOR_HARBOR}?stock=TRUE`)
-    await expect(day).toHaveValue("2026-11-20")
-    await page.goForward()
-    await expect(page).toHaveURL(/day=2026-06-25/)
-    await expect(day).toHaveValue("2026-06-25")
-  })
-
-  test("refuses a day without an above-5% report", async ({ page }) => {
-    await page.goto(`${INVESTOR_HARBOR}?stock=TRUE&day=2026-06-13`)
-    await expect(
-      page.getByText("No above-5% report on 13 Jun 2026")
-    ).toBeVisible()
-    await expect(page.getByRole("table")).toHaveCount(0)
-    const day = page.getByRole("combobox", { name: "Trading day" })
-    await expect(day).toHaveValue("2026-06-13")
-    await until(
-      () => day.selectOption("2026-06-12").then(() => undefined),
-      () => expect(page).toHaveURL(/day=2026-06-12/, { timeout: 1000 })
-    )
-    await expect(page).toHaveURL(/stock=TRUE/)
-    await expect(
-      page.getByText("No above-5% report on 13 Jun 2026")
+      page.getByRole("combobox", { name: "Trading day" })
     ).toHaveCount(0)
     await expect(
-      page.getByRole("heading", { name: /^TRUE TRINITI DINAMIK/ })
-    ).toBeVisible()
+      page.getByRole("button", { name: /trading day$/ })
+    ).toHaveCount(0)
+    // The link's own entry is replaced, not kept behind the latest's.
+    await page.goBack()
+    await expect(page).toHaveURL(`${DASHBOARD}/`)
   })
 
   test("opens from the stock page's Major holders and Daily holders", async ({
@@ -989,7 +979,7 @@ test.describe.serial("Investor Harbor", () => {
     }
   })
 
-  test("opens from an Investor Tides row, a Daily row as of its day", async ({
+  test("opens from an Investor Tides row on the latest day, a Daily row's too", async ({
     page,
   }) => {
     const mapLink = (code: string) =>
@@ -1000,10 +990,8 @@ test.describe.serial("Investor Harbor", () => {
 
     await page.goto(`${DASHBOARD}/investor-tides?day=2026-11-19`)
     await mapLink("ENRG").click()
-    await expect(page).toHaveURL(
-      /\/investor-harbor\?(?=.*stock=ENRG)(?=.*day=2026-11-19)/
-    )
-    await expect(page.getByText(/^5% band as of 19 Nov 2026 · /)).toBeVisible()
+    await expect(page).toHaveURL(/\/investor-harbor\?stock=ENRG$/)
+    await expect(asOf(page).first()).toHaveText("5% and above · 20 Nov 2026")
 
     // A Monthly row's month isn't a trading day: the newest.
     await page.goto(`${DASHBOARD}/investor-tides?kind=monthly&month=2026-09`)
@@ -1015,18 +1003,26 @@ test.describe.serial("Investor Harbor", () => {
   test("focuses a holder through the search, its stocks and their other holders drawn", async ({
     page,
   }) => {
-    await page.goto(`${INVESTOR_HARBOR}?day=2026-11-20`)
+    await page.goto(`${INVESTOR_HARBOR}`)
     await pick(
       page,
       "jaminan hari",
       page.getByRole("option", { name: new RegExp(`^${BPJS}\\s*Holder`) })
     )
     await expect(page).toHaveURL(BPJS_PARAM)
-    await expect(page).toHaveURL(/day=2026-11-20/)
     await expect(page).not.toHaveURL(/stock=/)
     await expect(
       page.getByRole("heading", { name: `${BPJS} Holder` })
     ).toBeVisible()
+    // Its header: its name, both bands' chips, and no stock page.
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(BPJS)
+    await expect(asOf(page)).toHaveText([
+      "5% and above · 20 Nov 2026",
+      "1% to 5% · Oct 2026",
+    ])
+    await expect(
+      page.getByRole("link", { name: "Open stock page" })
+    ).toHaveCount(0)
     // Its stocks in Oct's report, each with its issuer.
     await expect(band(page, "1% to 5%")).toHaveCount(2)
     await expect(band(page, "1% to 5%").nth(0)).toContainText(
@@ -1035,10 +1031,10 @@ test.describe.serial("Investor Harbor", () => {
     await expect(band(page, "1% to 5%").nth(1)).toContainText(
       /2\.40%.*TLKM\s*TELKOM INDONESIA \(PERSERO\) Tbk/
     )
-    await expect(page.getByRole("region", { name: "1% to 5%" })).toContainText(
-      "Oct 2026"
+    // Its Holdings summary leads the panel.
+    await expect(summaryFigure(page, "Stocks")).toContainText(
+      /2\s*0 at 5% or more/
     )
-    await expect(tile(page, "1% to 5%")).toContainText(/2\s*stocks/)
     // BSDE's six other ≥1% holders and TLKM's four.
     await expect(
       page.getByRole("group", {
@@ -1047,10 +1043,164 @@ test.describe.serial("Investor Harbor", () => {
     ).toBeVisible()
   })
 
+  test("labels each holder in full with its stake, never under 12 px, and a satellite only round its holder selected", async ({
+    page,
+  }) => {
+    // A shown label's lines, as a reader sees them.
+    const linesOf = (label: Locator) => label.locator("tspan").allTextContents()
+    const shown = (map: Locator) =>
+      map.locator("[data-label]").filter({ visible: true })
+    // The smallest type of the labels shown, in px.
+    const smallest = (map: Locator) =>
+      shown(map)
+        .locator("tspan")
+        .evaluateAll((all) =>
+          Math.min(
+            ...all.map((el) => parseFloat(getComputedStyle(el).fontSize))
+          )
+        )
+    for (const width of [1920, 5120]) {
+      await page.setViewportSize({ width, height: 1080 })
+      await page.goto(`${INVESTOR_HARBOR}?stock=TRUE`)
+      const map = mapOf(page, "TRUE", 4)
+      await expect(map).toBeVisible()
+      await atRest(map)
+      const perintis = shown(map).filter({ hasText: "PERINTIS" })
+      await expect(perintis).toHaveCount(1)
+      expect(await linesOf(perintis)).toEqual([
+        "PT PERINTIS TRINITI",
+        "PROPERTI TBK",
+        "6.95%",
+      ])
+      expect(
+        await linesOf(shown(map).filter({ hasText: "AGUNG PERKASA" }))
+      ).toEqual(["PT AGUNG PERKASA", "INVESTINDO", "52.83%"])
+      await expect(shown(map).filter({ hasText: "…" })).toHaveCount(0)
+      expect(await smallest(map)).toBeGreaterThanOrEqual(12)
+    }
+
+    // Round a holder, its stocks by code and issuer, and the other holders
+    // circling each named only while that stock is selected.
+    await page.setViewportSize({ width: 1920, height: 1080 })
+    await page.goto(
+      `${INVESTOR_HARBOR}?holder=${encodeURIComponent("DJS HARI JAMINAN KETENAGAKERJAAN PROGRAM TUA")}`
+    )
+    const map = page.getByRole("group", {
+      name: new RegExp(`^Investor Harbor of ${BPJS}: `),
+    })
+    await expect(map).toBeVisible()
+    await atRest(map)
+    expect(await linesOf(shown(map).filter({ hasText: "SERPONG" }))).toEqual([
+      "BSDE BUMI",
+      "SERPONG DAMAI Tbk",
+      "2.70%",
+    ])
+    const ekacentra = map
+      .locator("[data-label]")
+      .filter({ hasText: "EKACENTRA" })
+    await expect(ekacentra).toBeHidden()
+    const bsde = nodeOf(map, /^BSDE · /)
+    await bsde.hover()
+    await expect(nodeOf(map, /EKACENTRA/)).not.toHaveAttribute("opacity", "0")
+    await expect(ekacentra).toBeHidden()
+    await until(
+      () => bsde.click(),
+      () => expect(ekacentra).toBeVisible({ timeout: 1000 })
+    )
+    await page.mouse.move(1, 1)
+    await expect(ekacentra).toBeVisible()
+    await page.keyboard.press("Escape")
+    await expect(ekacentra).toBeHidden()
+  })
+
+  test("fits its drawing to the map's area: a sparse stock's rings fill a 5120 px screen, larger named, and a 1280 px one shows every node and name", async ({
+    page,
+  }) => {
+    // Boxes on screen of the outermost band's disc, the dots and the names
+    // shown.
+    const boxesOf = (map: Locator) =>
+      map.evaluate((svg) => {
+        const box = (el: Element) => {
+          const { left, right, top, bottom } = el.getBoundingClientRect()
+          return { left, right, top, bottom }
+        }
+        const shown = (el: Element) =>
+          el.getBoundingClientRect().width > 0 &&
+          getComputedStyle(el).display !== "none" &&
+          el.closest('[display="none"]') === null
+        const discs = [...svg.querySelectorAll('[data-circle^="band "]')]
+          .filter((el) => el.getAttribute("data-circle") !== "band hole")
+          .map(box)
+          .sort(
+            (one, other) => other.right - other.left - (one.right - one.left)
+          )
+        return {
+          frame: box(svg),
+          disc: discs[0],
+          dots: [...svg.querySelectorAll("[data-node]")].filter(shown).map(box),
+          names: [...svg.querySelectorAll("[data-label] text")]
+            .filter(shown)
+            .map(box),
+          // A name's type on screen: its size, times the scale its SVG's
+          // `viewBox` draws it at (map-paint.ts).
+          size: Math.max(
+            ...[...svg.querySelectorAll<SVGTextElement>("[data-label] text")]
+              .filter(shown)
+              .map(
+                (el) =>
+                  parseFloat(getComputedStyle(el).fontSize) *
+                  (el.getScreenCTM()?.a ?? 1)
+              )
+          ),
+        }
+      })
+    type Box = { left: number; right: number; top: number; bottom: number }
+    const outside = (boxes: ReadonlyArray<Box | undefined>, frame: Box) =>
+      boxes.filter(
+        (box) =>
+          box === undefined ||
+          box.left < frame.left - 1 ||
+          box.right > frame.right + 1 ||
+          box.top < frame.top - 1 ||
+          box.bottom > frame.bottom + 1
+      )
+
+    await page.setViewportSize({ width: 5120, height: 1440 })
+    await page.goto(`${INVESTOR_HARBOR}?stock=TRUE`)
+    const sparse = mapOf(page, "TRUE", 4)
+    await expect(sparse).toBeVisible()
+    await atRest(sparse)
+    const wide = await boxesOf(sparse)
+    expect(outside([wide.disc], wide.frame)).toEqual([])
+    const { disc } = wide
+    // Its height or its width, but the notes' room along the top.
+    expect(
+      Math.max(
+        (disc.bottom - disc.top) / (wide.frame.bottom - wide.frame.top - 60),
+        (disc.right - disc.left) / (wide.frame.right - wide.frame.left)
+      )
+    ).toBeGreaterThan(0.97)
+    // Larger than a name's 13 px at a zoom of 1.
+    expect(wide.size).toBeGreaterThan(13)
+
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.goto(`${INVESTOR_HARBOR}?stock=BSDE`)
+    const dense = mapOf(page, "BSDE", 7)
+    await expect(dense).toBeVisible()
+    await atRest(dense)
+    const narrow = await boxesOf(dense)
+    expect(narrow.dots.length).toBeGreaterThan(7)
+    expect(narrow.names.length).toBeGreaterThan(0)
+    expect(
+      outside([narrow.disc, ...narrow.dots, ...narrow.names], narrow.frame)
+    ).toEqual([])
+    expect(narrow.size).toBeLessThan(14)
+  })
+
   test("refocuses from a holder to its stocks and back through the side panel and the URL", async ({
     page,
   }) => {
-    await page.goto(`${INVESTOR_HARBOR}?stock=BSDE&day=2026-11-20`)
+    await page.goto(`${INVESTOR_HARBOR}?stock=BSDE`)
     // BPJS's other stock, TLKM, rings the map.
     await expect(mapOf(page, "BSDE", 7, 4, "1 other stock")).toBeVisible()
     await until(
@@ -1060,7 +1210,6 @@ test.describe.serial("Investor Harbor", () => {
     await expect(page).toHaveURL(/stock=BSDE/)
     await centerOn(page)
     await expect(page).toHaveURL(BPJS_PARAM)
-    await expect(page).toHaveURL(/day=2026-11-20/)
     await expect(page).not.toHaveURL(/stock=/)
     await expect(
       page.getByRole("heading", { name: `${BPJS} Holder` })
@@ -1070,9 +1219,7 @@ test.describe.serial("Investor Harbor", () => {
     await expect(details(page)).toContainText("TLKM")
     await page.getByRole("link", { name: "Stock page" }).focus()
     await centerOn(page)
-    await expect(page).toHaveURL(
-      /\/investor-harbor\?(?=.*stock=TLKM)(?=.*day=2026-11-20)/
-    )
+    await expect(page).toHaveURL(/\/investor-harbor\?(?=.*stock=TLKM)/)
     await expect(page).not.toHaveURL(/holder=/)
     await expect(mapOf(page, "TLKM")).toBeVisible()
     await expect(
@@ -1104,7 +1251,7 @@ test.describe.serial("Investor Harbor", () => {
   test("moves through the map by where its nodes are, and refocuses with Enter", async ({
     page,
   }) => {
-    await page.goto(`${INVESTOR_HARBOR}?stock=BSDE&day=2026-11-20`)
+    await page.goto(`${INVESTOR_HARBOR}?stock=BSDE`)
     const map = mapOf(page, "BSDE", 7, 4, "1 other stock")
     await expect(map).toBeVisible()
     const tooltip = page.getByRole("tooltip")
@@ -1168,15 +1315,13 @@ test.describe.serial("Investor Harbor", () => {
     await page.keyboard.press("Enter")
     await page.getByRole("button", { name: "Center on TLKM" }).focus()
     await page.keyboard.press("Enter")
-    await expect(page).toHaveURL(
-      /\/investor-harbor\?(?=.*stock=TLKM)(?=.*day=2026-11-20)/
-    )
+    await expect(page).toHaveURL(/\/investor-harbor\?(?=.*stock=TLKM)/)
   })
 
   test("selects a node clicked, refocuses on one double-clicked, and draws the same picture on a reload", async ({
     page,
   }) => {
-    await page.goto(`${INVESTOR_HARBOR}?stock=BSDE&day=2026-11-20`)
+    await page.goto(`${INVESTOR_HARBOR}?stock=BSDE`)
     const map = mapOf(page, "BSDE", 7, 4, "1 other stock")
     await expect(map).toBeVisible()
     const picture = () =>
@@ -1231,15 +1376,13 @@ test.describe.serial("Investor Harbor", () => {
     await expect(page).toHaveURL(/\/investor-harbor\?(?=.*stock=BSDE)/)
     await bpjs.hover()
     await telkom.dblclick()
-    await expect(page).toHaveURL(
-      /\/investor-harbor\?(?=.*stock=TLKM)(?=.*day=2026-11-20)/
-    )
+    await expect(page).toHaveURL(/\/investor-harbor\?(?=.*stock=TLKM)/)
   })
 
   test("refocuses on a node picked with the keyboard after the map was panned", async ({
     page,
   }) => {
-    await page.goto(`${INVESTOR_HARBOR}?stock=BSDE&day=2026-11-20`)
+    await page.goto(`${INVESTOR_HARBOR}?stock=BSDE`)
     const map = mapOf(page, "BSDE", 7, 4, "1 other stock")
     await expect(map).toBeVisible()
     const box = await map.boundingBox()
@@ -1266,15 +1409,13 @@ test.describe.serial("Investor Harbor", () => {
     await page.keyboard.press("Enter")
     await expect(details(page)).toHaveText(/^TLKM /)
     await centerOn(page)
-    await expect(page).toHaveURL(
-      /\/investor-harbor\?(?=.*stock=TLKM)(?=.*day=2026-11-20)/
-    )
+    await expect(page).toHaveURL(/\/investor-harbor\?(?=.*stock=TLKM)/)
   })
 
   test("zooms by wheel, pinch and key, and drags from empty map, a press in place on a node selecting it", async ({
     page,
   }) => {
-    await page.goto(`${INVESTOR_HARBOR}?stock=BSDE&day=2026-11-20`)
+    await page.goto(`${INVESTOR_HARBOR}?stock=BSDE`)
     const map = mapOf(page, "BSDE", 7, 4, "1 other stock")
     await expect(map).toBeVisible()
     await atRest(map)
@@ -1440,15 +1581,13 @@ test.describe.serial("Investor Harbor", () => {
     await expect(details(page)).toHaveText(/^TLKM /)
     await expect(page).toHaveURL(/stock=BSDE/)
     await page.mouse.dblclick(end.x + 2, end.y + 1)
-    await expect(page).toHaveURL(
-      /\/investor-harbor\?(?=.*stock=TLKM)(?=.*day=2026-11-20)/
-    )
+    await expect(page).toHaveURL(/\/investor-harbor\?(?=.*stock=TLKM)/)
   })
 
   test("drags a node with its fan, keeps it through the Off list toggle, and fits it back", async ({
     page,
   }) => {
-    await page.goto(`${INVESTOR_HARBOR}?stock=BSDE&day=2026-11-20`)
+    await page.goto(`${INVESTOR_HARBOR}?stock=BSDE`)
     const map = mapOf(page, "BSDE")
     await expect(map).toBeVisible()
     await atRest(map)
@@ -1515,7 +1654,6 @@ test.describe.serial("Investor Harbor", () => {
       return [(x / size).toFixed(3), (y / size).toFixed(3)]
     }
     const place = await placeOf()
-    await openTab(page, "Off list")
     const off = page.getByRole("button", { name: /^Show Off list/ })
     await off.click()
     await expect(off).toHaveAttribute("aria-pressed", "false")
@@ -1595,7 +1733,7 @@ test.describe.serial("Investor Harbor", () => {
         .toBe(true)
       return (await seen()).slice(before)
     }
-    await page.goto(`${INVESTOR_HARBOR}?stock=BSDE&day=2026-11-20`)
+    await page.goto(`${INVESTOR_HARBOR}?stock=BSDE`)
     const map = mapOf(page, "BSDE", 7, 4, "1 other stock")
     await expect(map).toBeVisible()
     await page.waitForTimeout(500)
@@ -1626,7 +1764,7 @@ test.describe.serial("Investor Harbor", () => {
     expect(await frames(() => page.keyboard.press("0"))).toEqual([fitted])
   })
 
-  test("morphs to a refocus and to another trading day, the focus kept on the map, unless motion is reduced", async ({
+  test("morphs to a refocus and back, the focus kept on the map, unless motion is reduced", async ({
     page,
   }) => {
     // Frame by frame since `restart`: where each node of the map was, how
@@ -1703,7 +1841,7 @@ test.describe.serial("Investor Harbor", () => {
     })
 
     // Center on a node: it glides to the centre, the focus on it.
-    await page.goto(`${INVESTOR_HARBOR}?stock=BSDE&day=2026-11-20`)
+    await page.goto(`${INVESTOR_HARBOR}?stock=BSDE`)
     const map = mapOf(page, "BSDE", 7, 4, "1 other stock")
     await expect(map).toBeVisible()
     // EKACENTRA, TLKM below it, and BPJS, which it circles, above that.
@@ -1729,36 +1867,12 @@ test.describe.serial("Investor Harbor", () => {
     await expect(map).toBeVisible()
     expect((await morph("stock:BSDE")).places.size).toBeGreaterThan(4)
 
-    // ASRI's Maybank, on November's list and not June's, leaves with its
-    // day: the focus it had stays on the map.
-    await page.goto(`${INVESTOR_HARBOR}?stock=ASRI&day=2026-06-25`)
-    const asri = mapOf(page, "ASRI")
-    await expect(asri).toBeVisible()
-    const day = page.getByRole("combobox", { name: "Trading day" })
-    await until(
-      () => day.selectOption("2026-11-20").then(() => undefined),
-      () => expect(page).toHaveURL(/day=2026-11-20/, { timeout: 1000 })
-    )
-    const maybank = nodeOf(asri, /^MAYBANK SEKURITAS INDONESIA, /)
-    await expect(maybank).toBeVisible()
-    await page.waitForTimeout(800)
-    await maybank.focus()
-    await restart()
-    await page.goBack()
-    await expect(page).toHaveURL(/day=2026-06-25/)
-    await expect(day).toHaveValue("2026-06-25")
-    await expect(maybank).toHaveCount(0)
-    const june = await morph("stock:ASRI")
-    expect(june.left).toBeGreaterThan(0)
-    expect(june.most).toBeGreaterThan(4)
-    await expect(nodeOf(asri, /^ASRI · /)).toBeFocused()
-
     // Forward again, at once.
     await page.emulateMedia({ reducedMotion: "reduce" })
     await restart()
     await page.goForward()
-    await expect(maybank).toBeVisible()
-    const jumped = await morph("stock:ASRI")
+    await expect(bpjsMap).toBeVisible()
+    const jumped = await morph(BPJS_NODE)
     expect(jumped.left).toBe(0)
     // Where it was and where it is at the most: the rings may not have moved,
     // and what arrives is in its place from the first.
@@ -1794,7 +1908,7 @@ test.describe.serial("Investor Harbor", () => {
       await then()
       return (await count()) - before
     }
-    await page.goto(`${INVESTOR_HARBOR}?stock=TRUE&day=2026-11-20`)
+    await page.goto(`${INVESTOR_HARBOR}?stock=TRUE`)
     const map = mapOf(page, "TRUE", 4, 2)
     await expect(map).toBeVisible()
     const perintis = nodeOf(map, /PERINTIS/)
@@ -1846,7 +1960,7 @@ test.describe.serial("Investor Harbor", () => {
 
     // Searched, its code printed, so labelled only so: it stays found under
     // a hover, until cleared.
-    await page.goto(`${INVESTOR_HARBOR}?stock=BSDE&day=2026-11-20`)
+    await page.goto(`${INVESTOR_HARBOR}?stock=BSDE`)
     const hub = mapOf(page, "BSDE", 7, 4, "1 other stock")
     await expect(hub).toBeVisible()
     const telkom = nodeOf(hub, /^TLKM · /)
@@ -1885,70 +1999,65 @@ test.describe.serial("Investor Harbor", () => {
     ).toBe(1)
   })
 
-  test("hides and shows nodes by the legend, the Off list in the URL and the panel", async ({
+  test("hides and shows nodes by the chip bar, the Off list in the URL and the panel", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1680, height: 1050 })
-    await page.goto(`${INVESTOR_HARBOR}?stock=TRUE&day=2026-11-20`)
+    await page.goto(`${INVESTOR_HARBOR}?stock=TRUE`)
     const map = mapOf(page, "TRUE", 4, 2)
     await expect(map).toBeVisible()
-    // Open, and clear of every node.
-    await expect(page.getByRole("button", { name: "Legend" })).toHaveAttribute(
-      "aria-expanded",
-      "true"
-    )
+    // Over no node.
     await atRest(map)
-    expect(await underLegend(page, map.locator(DOTS))).toBe(0)
+    expect(await underChipBar(page, map.locator(DOTS))).toBe(0)
 
     const five = entry(page, "5% and above")
     const mirae = page.getByRole("img", { name: /^MIRAE/ })
-    await expect(five).toBeChecked()
+    await expect(five).toHaveAttribute("aria-pressed", "true")
     await expect(mirae).toHaveCount(1)
     await until(
       () => five.click(),
-      () => expect(five).not.toBeChecked({ timeout: 1000 })
+      () =>
+        expect(five).toHaveAttribute("aria-pressed", "false", { timeout: 1000 })
     )
     // Mirae goes with the holders it is the custodian of.
     const fewer = mapOf(page, "TRUE", 2, 2)
     await expect(fewer).toBeVisible()
     await expect(mirae).toHaveCount(0)
     await atRest(fewer)
-    expect(await underLegend(page, fewer.locator(DOTS))).toBe(0)
+    expect(await underChipBar(page, fewer.locator(DOTS))).toBe(0)
     await expect(band(page, "5% and above")).toHaveCount(2)
 
     // From the keyboard: the Off list is the panel's toggle and the URL's.
     const off = entry(page, "Off list")
     const toggle = page.getByRole("button", { name: /^Show Off list/ })
-    await openTab(page, "Off list")
     await off.focus()
     await page.keyboard.press("Space")
-    await expect(off).not.toBeChecked()
+    await expect(off).toHaveAttribute("aria-pressed", "false")
     await expect(off).toBeFocused()
     await expect(toggle).toHaveAttribute("aria-pressed", "false")
     await expect(page).toHaveURL(/offList=hide/)
     await expect(mapOf(page, "TRUE", 2, 0)).toBeVisible()
     await page.goBack()
-    await expect(off).toBeChecked()
-    await openTab(page, "Off list")
+    await expect(off).toHaveAttribute("aria-pressed", "true")
     await expect(toggle).toHaveAttribute("aria-pressed", "true")
     await page.goForward()
-    await expect(off).not.toBeChecked()
+    await expect(off).toHaveAttribute("aria-pressed", "false")
     await toggle.click()
-    await expect(off).toBeChecked()
+    await expect(off).toHaveAttribute("aria-pressed", "true")
     await toggle.click()
-    await expect(off).not.toBeChecked()
+    await expect(off).toHaveAttribute("aria-pressed", "false")
 
     // All but the focus.
     await entry(page, "1% to 5%").click()
     await expect(
-      page.getByText("The legend hides every node but TRUE")
+      page.getByText("The filters hide every node but TRUE")
     ).toBeVisible()
     await expect(mapOf(page, "TRUE", 0, 0).locator("[data-node]")).toHaveCount(
       1
     )
     await entry(page, "1% to 5%").click()
     await expect(
-      page.getByText("The legend hides every node but TRUE")
+      page.getByText("The filters hide every node but TRUE")
     ).toHaveCount(0)
 
     // A search of what is hidden refocuses, and the filters stay.
@@ -1964,7 +2073,7 @@ test.describe.serial("Investor Harbor", () => {
         name: new RegExp(`^Investor Harbor of ${agung}`),
       })
     ).toBeVisible()
-    await expect(five).not.toBeChecked()
+    await expect(five).toHaveAttribute("aria-pressed", "false")
     // Until the page is left.
     await page.getByRole("link", { name: "Investor Tides" }).first().click()
     // The URL is another before the page is.
@@ -1973,7 +2082,7 @@ test.describe.serial("Investor Harbor", () => {
     ).toBeVisible()
     await expect(five).toHaveCount(0)
     await page.goBack()
-    await expect(five).toBeChecked()
+    await expect(five).toHaveAttribute("aria-pressed", "true")
     await expect(page).toHaveURL(/offList=hide/)
   })
 
@@ -1985,44 +2094,27 @@ test.describe.serial("Investor Harbor", () => {
     ["BSDE", 1024, 768],
     ["BSDE", 768, 1024],
   ] as const)
-    test(`fits ${focus} clear of its legend at ${width} by ${height}, open as it starts and folded`, async ({
+    test(`fits ${focus} under its chip bar at ${width} by ${height}`, async ({
       page,
     }) => {
       await page.emulateMedia({ reducedMotion: "reduce" })
       await page.setViewportSize({ width, height })
-      await page.goto(`${INVESTOR_HARBOR}?stock=${focus}&day=2026-11-20`)
+      await page.goto(`${INVESTOR_HARBOR}?stock=${focus}`)
       const map = mapOf(page, focus)
       await expect(map).toBeVisible()
-      const legend = page.getByRole("button", { name: "Legend" })
-      await expect(legend).toHaveAttribute("aria-expanded", "true")
-      for (const open of ["true", "false", "true"]) {
-        await until(
-          async () => {
-            if ((await legend.getAttribute("aria-expanded")) !== open)
-              await legend.click()
-          },
-          () =>
-            expect(legend).toHaveAttribute("aria-expanded", open, {
-              timeout: 1000,
-            })
-        )
-        await expect.poll(() => underLegend(page, map.locator(DOTS))).toBe(0)
-      }
+      await atRest(map)
+      await expect.poll(() => underChipBar(page, map.locator(DOTS))).toBe(0)
     })
 
-  test("reveals a node focused from the keyboard clear of its legend and its view's buttons", async ({
+  test("reveals a node focused from the keyboard under its chip bar", async ({
     page,
   }) => {
     await page.emulateMedia({ reducedMotion: "reduce" })
     await page.setViewportSize({ width: 1280, height: 720 })
-    await page.goto(`${INVESTOR_HARBOR}?stock=BSDE&day=2026-11-20`)
+    await page.goto(`${INVESTOR_HARBOR}?stock=BSDE`)
     const map = mapOf(page, "BSDE")
     await expect(map).toBeVisible()
     await atRest(map)
-    await expect(page.getByRole("button", { name: "Legend" })).toHaveAttribute(
-      "aria-expanded",
-      "true"
-    )
     // Into the map's bottom left, then its top left.
     await tabStop(map).focus()
     for (let zoom = 0; zoom < 6; zoom++) await page.keyboard.press("+")
@@ -2035,17 +2127,19 @@ test.describe.serial("Investor Harbor", () => {
         seen.add(await focused.getAttribute("data-node"))
         const dots = focused.locator("polygon, circle")
         expect(
-          await underLegend(page, dots),
-          `under the legend after ${arrow}`
+          await underChipBar(page, dots),
+          `under the chip bar after ${arrow}`
         ).toBe(0)
-        const [dot, over] = [
+        const [dot, frame] = [
           await dots.first().boundingBox(),
-          await page.getByRole("toolbar", { name: "Map view" }).boundingBox(),
+          await map.boundingBox(),
         ]
         expect(
-          dot?.y,
-          `under the view's buttons after ${arrow}`
-        ).toBeGreaterThan((over?.y ?? NaN) + (over?.height ?? NaN))
+          (dot?.x ?? NaN) >= (frame?.x ?? NaN) &&
+            (dot?.y ?? NaN) + (dot?.height ?? NaN) <=
+              (frame?.y ?? NaN) + (frame?.height ?? NaN),
+          `inside the map after ${arrow}`
+        ).toBe(true)
       }
     expect(seen.size).toBeGreaterThan(3)
   })
@@ -2053,12 +2147,12 @@ test.describe.serial("Investor Harbor", () => {
   test.describe("on a tablet", () => {
     test.use({ viewport: { width: 1366, height: 1024 }, hasTouch: true })
 
-    test("wraps the ladder's rows, where no tooltip shows what is cut off", async ({
+    test("wraps the holder rows' names, where no tooltip shows what is cut off", async ({
       page,
     }) => {
-      await page.goto(`${INVESTOR_HARBOR}?stock=BSDE&day=2026-11-20`)
+      await page.goto(`${INVESTOR_HARBOR}?stock=BSDE`)
       await expect(mapOf(page, "BSDE", 7, 4, "1 other stock")).toBeVisible()
-      const cut = page.locator("section ol > li [data-cut]")
+      const cut = holderRows(page).locator("[data-cut]")
       expect(await cut.count()).toBeGreaterThan(0)
       expect(
         await cut.evaluateAll((all) =>
@@ -2073,24 +2167,166 @@ test.describe.serial("Investor Harbor", () => {
   test.describe("on a phone", () => {
     test.use({ viewport: { width: 360, height: 740 }, hasTouch: true })
 
-    test("starts with its legend folded, and hides by a tap", async ({
+    test("keeps its zoom in view beside chips that scroll, and hides by a tap", async ({
       page,
     }) => {
-      await page.goto(`${INVESTOR_HARBOR}?stock=TRUE&day=2026-11-20`)
+      await page.goto(`${INVESTOR_HARBOR}?stock=TRUE`)
       const map = mapOf(page, "TRUE", 4, 2)
       await expect(map).toBeVisible()
-      const legend = page.getByRole("button", { name: "Legend" })
-      await expect(legend).toHaveAttribute("aria-expanded", "false")
       await atRest(map)
-      expect(await underLegend(page, map.locator(DOTS))).toBe(0)
-      await expect(entry(page, "Local")).toHaveCount(0)
+      expect(await underChipBar(page, map.locator(DOTS))).toBe(0)
+      await expect(
+        page.getByRole("button", { name: "Fit to view" })
+      ).toBeInViewport({ ratio: 1 })
+      // The last chip, scrolled to.
       await until(
-        () => legend.tap(),
-        () => expect(entry(page, "Local")).toBeVisible({ timeout: 1000 })
+        () => entry(page, "Local").tap(),
+        () =>
+          expect(entry(page, "Local")).toHaveAttribute(
+            "aria-pressed",
+            "false",
+            {
+              timeout: 1000,
+            }
+          )
       )
+      await expect(
+        page.getByRole("button", { name: "Fit to view" })
+      ).toBeInViewport({ ratio: 1 })
+      await entry(page, "Local").tap()
+      await expect(entry(page, "Local")).toHaveAttribute("aria-pressed", "true")
       await entry(page, "1% to 5%").tap()
-      await expect(entry(page, "1% to 5%")).not.toBeChecked()
+      await expect(entry(page, "1% to 5%")).toHaveAttribute(
+        "aria-pressed",
+        "false"
+      )
       await expect(mapOf(page, "TRUE", 2, 2)).toBeVisible()
+    })
+
+    // What of a part ends past the screen's sides, the chip bar's chips,
+    // which scroll, left to their list.
+    const past = (part: Locator) =>
+      part.evaluateAll((all) => {
+        const width = document.documentElement.clientWidth
+        return all.flatMap((root) =>
+          [root, ...root.querySelectorAll("*")].flatMap((el) => {
+            if (el.closest('[aria-label="Filters"]') !== null && el !== root)
+              return []
+            const { left, right } = el.getBoundingClientRect()
+            return left < -0.5 || right > width + 0.5
+              ? [`${el.tagName} ${el.textContent?.slice(0, 40)}`]
+              : []
+          })
+        )
+      })
+
+    // Each control a finger can't hit along 44 px of its middle, on the
+    // page, not the map's own nodes: hit-tested, so a neighbour drawn over it
+    // counts too.
+    const short = (page: Page) =>
+      page.evaluate(() => {
+        const controls = [
+          ...document.querySelectorAll<HTMLElement>(
+            "main :is(button, a[href], input, [role=button])"
+          ),
+        ].filter(
+          (el) =>
+            el.closest("svg") === null && el.getBoundingClientRect().width > 1
+        )
+        return controls.flatMap((el) => {
+          el.scrollIntoView({ block: "center", inline: "center" })
+          const { left, width, top, height } = el.getBoundingClientRect()
+          const [x, y] = [left + width / 2, top + height / 2]
+          const hit = (dy: number) => {
+            const at = document.elementFromPoint(x, y + dy)
+            return at !== null && (el === at || el.contains(at))
+          }
+          return [-21.5, 0, 21.5].every(hit)
+            ? []
+            : [
+                `${el.tagName} ${Math.round(height)} ${(el.getAttribute("aria-label") ?? el.textContent ?? "").trim().slice(0, 40)}`,
+              ]
+        })
+      })
+
+    test("fits its chip bar, Control bar and holder rows on the screen, every control a finger's height", async ({
+      page,
+    }) => {
+      for (const width of [390, 360]) {
+        await page.setViewportSize({ width, height: 844 })
+        await page.goto(`${INVESTOR_HARBOR}?stock=TRUE`)
+        const map = mapOf(page, "TRUE", 4, 2)
+        await expect(map).toBeVisible()
+        await atRest(map)
+        await expect(
+          page.getByRole("region", { name: "Control bar" })
+        ).toContainText("Largest holder PT AGUNG PERKASA INVESTINDO 52.83%")
+        await expect(holderRows(page)).toHaveCount(5)
+        await expect(
+          page.getByRole("list", { name: "Securities accounts" })
+        ).toHaveCount(2)
+        for (const part of [
+          page.getByRole("list", { name: "Filters" }),
+          page.getByRole("toolbar", { name: "Map view" }),
+          page.getByRole("region", { name: "Control bar" }),
+          page.getByRole("list", { name: "Holders", exact: true }),
+        ])
+          expect(await past(part)).toEqual([])
+        expect(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth - innerWidth
+          )
+        ).toBe(0)
+        // The stock page's link beside the search, on its row.
+        const [field, link] = await Promise.all([
+          search(page).boundingBox(),
+          page.getByRole("link", { name: "Open stock page" }).boundingBox(),
+        ])
+        expect(link?.y).toBeGreaterThanOrEqual(field?.y ?? NaN)
+        expect((link?.y ?? NaN) + (link?.height ?? NaN)).toBeLessThanOrEqual(
+          (field?.y ?? NaN) + (field?.height ?? NaN) + 1
+        )
+        expect(await short(page)).toEqual([])
+
+        // A holder's details, tapped from its row.
+        await rowOf(page, "PT AGUNG PERKASA INVESTINDO").tap()
+        await expect(details(page)).toHaveText("PT AGUNG PERKASA INVESTINDO")
+        expect(await short(page)).toEqual([])
+
+        // A holder, its long name whole, and a custodian.
+        for (const query of [
+          `holder=${encodeURIComponent("DJS HARI JAMINAN KETENAGAKERJAAN PROGRAM TUA")}`,
+          "custodian=YP",
+        ]) {
+          await page.goto(`${INVESTOR_HARBOR}?${query}`)
+          await expect(
+            page.getByRole("group", { name: /^Investor Harbor of / })
+          ).toBeVisible()
+          await expect(page.getByRole("heading", { level: 1 })).toBeInViewport({
+            ratio: 1,
+          })
+          expect(
+            await page.evaluate(
+              () => document.documentElement.scrollWidth - innerWidth
+            )
+          ).toBe(0)
+          expect(
+            await past(page.getByRole("list", { name: "Filters" }))
+          ).toEqual([])
+          // Its Holdings summary's figures and notes whole, none cut.
+          expect(
+            await page
+              .getByRole("region", { name: "Holdings summary" })
+              .locator("dl *")
+              .evaluateAll((all) =>
+                all.flatMap((el) =>
+                  el.scrollWidth > el.clientWidth ? [el.textContent] : []
+                )
+              )
+          ).toEqual([])
+          expect(await short(page)).toEqual([])
+        }
+      }
     })
   })
 
@@ -2101,29 +2337,27 @@ test.describe.serial("Investor Harbor", () => {
     const heading = page.getByRole("heading", {
       name: `${MIRAE} Custodian · YP`,
     })
-    await page.goto(`${INVESTOR_HARBOR}?stock=TRUE&day=2026-11-20`)
-    // Both of TRUE's above-5% holders hold through Mirae, broker YP.
-    await openTab(page, "Custodians")
-    const custodians = page.getByRole("table", { name: "Custodians" })
-    await expect(custodians.locator("tbody tr")).toHaveCount(1)
-    await expect(custodians).toContainText(/YP\s*2\s*45,259,395\.84/)
+    await page.goto(`${INVESTOR_HARBOR}?stock=TRUE`)
+    // Both of TRUE's above-5% holders hold through Mirae, broker YP, which
+    // the map draws, and the side panel lists under its holders alone.
     await expect(
-      page.getByRole("list", { name: "Legend" }).getByText("Broker")
+      page.getByRole("list", { name: "Filters" }).getByText("Broker")
     ).toBeVisible()
-    await expect(custodians.getByText(MIRAE)).toBeVisible()
-    await expect(custodians.getByRole("link")).toHaveCount(0)
+    await expect(page.getByRole("heading", { name: /Custodians/ })).toHaveCount(
+      0
+    )
     // Its node shows its tooltip, and a click on it opens and selects
     // nothing.
     const node = mapOf(page, "TRUE").getByRole("img", {
       name: new RegExp(`^${MIRAE} · YP`),
     })
     // Drawn round a holder it holds for as that is hovered, or for all as
-    // the legend shows its brokers.
+    // the chip bar shows its brokers.
     const broker = entry(page, "Broker")
-    await expect(broker).not.toBeChecked()
+    await expect(broker).toHaveAttribute("aria-pressed", "false")
     await expect(node).toHaveAttribute("opacity", "0")
     await broker.click()
-    await expect(broker).toBeChecked()
+    await expect(broker).toHaveAttribute("aria-pressed", "true")
     await expect(node).not.toHaveAttribute("opacity", "0")
     await node.hover()
     await expect(page.getByRole("tooltip")).toContainText(`${MIRAE} · YP`)
@@ -2136,9 +2370,24 @@ test.describe.serial("Investor Harbor", () => {
       mapOf(page, "TRUE").getByRole("button", { name: new RegExp(MIRAE) })
     ).toHaveCount(0)
 
-    // A link to it still opens it.
-    await page.goto(`${INVESTOR_HARBOR}?custodian=YP&day=2026-11-20`)
+    // A link to it still opens it, its header its name and its book's
+    // 5% band's day alone.
+    await page.goto(`${INVESTOR_HARBOR}?custodian=YP`)
     await expect(heading).toBeVisible()
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(MIRAE)
+    await expect(asOf(page)).toHaveText(["5% and above · 20 Nov 2026"])
+    await expect(
+      page.getByRole("link", { name: "Open stock page" })
+    ).toHaveCount(0)
+    // Its own Custodians section: its holders keep no other account in view.
+    await expect(
+      page.getByRole("heading", { name: "Custodians", exact: true })
+    ).toBeVisible()
+    await expect(
+      page.getByText(
+        "No custodian on the above-5% holders' securities accounts."
+      )
+    ).toBeVisible()
     // Its book: the two holders, and TRUE, with the lots held through it.
     await expect(
       page
@@ -2158,9 +2407,7 @@ test.describe.serial("Investor Harbor", () => {
 
     // Its stock refocuses the map; back and forward restore each focus.
     await stocks.getByRole("link", { name: "TRUE" }).click()
-    await expect(page).toHaveURL(
-      /\/investor-harbor\?(?=.*stock=TRUE)(?=.*day=2026-11-20)/
-    )
+    await expect(page).toHaveURL(/\/investor-harbor\?(?=.*stock=TRUE)/)
     await expect(page).not.toHaveURL(/custodian=/)
     await page.goBack()
     await expect(page).toHaveURL(/custodian=YP/)
@@ -2204,7 +2451,7 @@ test.describe.serial("Investor Harbor", () => {
     page.getByRole("button", {
       name: /^Show on map ?: ultimate beneficial owners$/,
     })
-  const AADI = `${INVESTOR_HARBOR}?stock=AADI&day=2026-11-20`
+  const AADI = `${INVESTOR_HARBOR}?stock=AADI`
   const AADI_OWNED =
     "Investor Harbor of AADI: 10 holders, 1 other stock a hop beyond, 9 ultimate beneficial owners with no stake on it. The side panel lists each."
   const AADI_HIDDEN =
@@ -2220,7 +2467,6 @@ test.describe.serial("Investor Harbor", () => {
     await expect(
       band(page, "1% to 5%").filter({ hasText: "EDWIN SOERYADJAYA" })
     ).toContainText(/3\.52%.*Ultimate beneficial owner/)
-    await openTab(page, "Owners")
     const region = page.getByRole("region", OWNERS)
     await expect(region).toContainText(
       "Oct 2026's register report, published 10 Nov 2026"
@@ -2247,7 +2493,7 @@ test.describe.serial("Investor Harbor", () => {
       })
     ).toContainText(/EMAS.*Edwin Soeryadjaya.*which holds 64,868\s%/)
     await expect(
-      page.getByRole("list", { name: "Legend" }).getByRole("listitem")
+      page.getByRole("list", { name: "Filters" }).getByRole("listitem")
     ).toHaveText([
       "Stock",
       "1% to 5%",
@@ -2257,7 +2503,7 @@ test.describe.serial("Investor Harbor", () => {
     ])
   })
 
-  test("hides the ultimate beneficial owners on the map by the panel's toggle and the legend, kept in the URL", async ({
+  test("hides the ultimate beneficial owners on the map by the panel's toggle and the chip bar, kept in the URL", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1440, height: 900 })
@@ -2265,7 +2511,6 @@ test.describe.serial("Investor Harbor", () => {
     const shown = page.getByRole("group", { name: AADI_OWNED })
     const hidden = page.getByRole("group", { name: AADI_HIDDEN })
     await expect(shown).toBeVisible()
-    await openTab(page, "Owners")
     await expect(onMap(page)).toHaveAttribute("aria-pressed", "true")
     await until(
       () => onMap(page).click(),
@@ -2273,8 +2518,8 @@ test.describe.serial("Investor Harbor", () => {
     )
     await expect(page).toHaveURL(/owners=hide/)
     await expect(onMap(page)).toHaveAttribute("aria-pressed", "false")
-    const legend = entry(page, "Ultimate beneficial owner")
-    await expect(legend).not.toBeChecked()
+    const chip = entry(page, "Ultimate beneficial owner")
+    await expect(chip).toHaveAttribute("aria-pressed", "false")
     await expect(hidden.locator("[data-mark]")).toHaveCount(0)
     await expect(nodeOf(hidden, /EDWIN SOERYADJAYA/)).toHaveCount(1)
     await expect(nodeOf(hidden, /ultimate beneficial owner/)).toHaveCount(0)
@@ -2284,21 +2529,20 @@ test.describe.serial("Investor Harbor", () => {
     await expect(shown).toBeVisible()
     await expect(onMap(page)).toHaveAttribute("aria-pressed", "true")
 
-    // From the keyboard, by the legend.
-    await legend.focus()
+    // From the keyboard, by the chip bar.
+    await chip.focus()
     await page.keyboard.press("Space")
-    await expect(legend).not.toBeChecked()
-    await expect(legend).toBeFocused()
+    await expect(chip).toHaveAttribute("aria-pressed", "false")
+    await expect(chip).toBeFocused()
     await expect(hidden).toBeVisible()
     await page.keyboard.press("Space")
     await expect(shown).toBeVisible()
     await expect(page).not.toHaveURL(/owners=/)
 
-    // The URL alone hides them, beside the Off list's, and a refocus and a day
-    // keep it.
+    // The URL alone hides them, beside the Off list's, and a refocus keeps
+    // it.
     await page.goto(`${AADI}&owners=hide&offList=hide`)
     await expect(hidden).toBeVisible()
-    await openTab(page, "Owners")
     await until(
       () =>
         owners(page)
@@ -2314,7 +2558,6 @@ test.describe.serial("Investor Harbor", () => {
     await expect(edwin("")).toBeVisible()
     // EMAS, which only reports them, with their mark.
     await expect(edwin("").locator("[data-mark]")).toHaveCount(0)
-    await openTab(page, "Owners")
     await expect(
       page.getByRole("list", { name: "Ultimate beneficial owner of" })
     ).toContainText("EMAS")
@@ -2328,9 +2571,7 @@ test.describe.serial("Investor Harbor", () => {
   test("leaves the map of an owner who holds nothing whole with the owners hidden", async ({
     page,
   }) => {
-    await page.goto(
-      `${INVESTOR_HARBOR}?holder=MEITY+SUBIANTO&day=2026-11-20&owners=hide`
-    )
+    await page.goto(`${INVESTOR_HARBOR}?holder=MEITY+SUBIANTO&owners=hide`)
     await expect(
       page.getByRole("group", {
         name: "Investor Harbor of Meity Subianto: 0 stocks, 1 stock that reports it as an ultimate beneficial owner. The side panel lists each.",
@@ -2344,7 +2585,6 @@ test.describe.serial("Investor Harbor", () => {
   }) => {
     await page.goto(`${AADI}&owners=hide`)
     await expect(page.getByRole("group", { name: AADI_HIDDEN })).toBeVisible()
-    await openTab(page, "Owners")
     await until(
       async () => {
         await onMap(page).focus()
@@ -2375,7 +2615,7 @@ test.describe.serial("Investor Harbor", () => {
   test("searches ultimate beneficial owners, and focuses one and its stocks", async ({
     page,
   }) => {
-    await page.goto(`${INVESTOR_HARBOR}?stock=TRUE&day=2026-11-20`)
+    await page.goto(`${INVESTOR_HARBOR}?stock=TRUE`)
     await pick(
       page,
       "meity",
@@ -2384,7 +2624,6 @@ test.describe.serial("Investor Harbor", () => {
       })
     )
     await expect(page).toHaveURL(/holder=MEITY(%20|\+)SUBIANTO/)
-    await expect(page).toHaveURL(/day=2026-11-20/)
     await expect(
       page.getByRole("heading", {
         name: "Meity Subianto Ultimate beneficial owner",
@@ -2393,7 +2632,6 @@ test.describe.serial("Investor Harbor", () => {
     await expect(
       page.getByText("No stock held at 1% or more on 20 Nov 2026.")
     ).toBeVisible()
-    await openTab(page, "Owners")
     const of = page.getByRole("list", { name: "Ultimate beneficial owner of" })
     await expect(of.getByRole("listitem")).toHaveCount(1)
     await of.getByRole("link", { name: "AADI", exact: true }).click()
@@ -2416,7 +2654,6 @@ test.describe.serial("Investor Harbor", () => {
       })
     ).toBeVisible()
     await expect(band(page, "1% to 5%")).toHaveCount(1)
-    await openTab(page, "Owners")
     await expect(of.getByRole("listitem")).toHaveCount(2)
 
     // A one-word name is its stock's alone.
@@ -2433,36 +2670,25 @@ test.describe.serial("Investor Harbor", () => {
         name: "Rudy Ultimate beneficial owner of CPGT",
       })
     ).toBeVisible()
-    await openTab(page, "Owners")
     await expect(of.getByRole("listitem")).toHaveCount(1)
     await expect(of).toContainText("CPGT")
   })
 
-  test("picks the register report by the as-of day", async ({ page }) => {
-    await page.goto(`${INVESTOR_HARBOR}?stock=NSSS&day=2026-11-19`)
-    await openTab(page, "Owners")
+  test("picks the latest register report, a correction over the report it corrects", async ({
+    page,
+  }) => {
+    // NSSS's 10 Nov report names Rudy, its 20 Nov correction Budi Contoh.
+    await page.goto(`${INVESTOR_HARBOR}?stock=NSSS`)
     const region = page.getByRole("region", OWNERS)
-    await expect(region).toContainText("published 10 Nov 2026")
-    await expect(owners(page)).toHaveText([/^Rudy\s*Directly: 30,31\s%$/])
-    // Its one-word owner's link names the stock.
-    await expect(
-      owners(page).getByRole("link", { name: "Rudy" })
-    ).toHaveAttribute("href", /(?=.*holder=RUDY)(?=.*of=NSSS)/)
-    // Its correction, from its own publish day on.
-    await page.goto(`${INVESTOR_HARBOR}?stock=NSSS&day=2026-11-20`)
-    await openTab(page, "Owners")
     await expect(region).toContainText("published 20 Nov 2026")
     await expect(owners(page)).toHaveText([
       /^Budi Contoh\s*Directly: 30,31\s%$/,
     ])
-
-    await page.goto(`${INVESTOR_HARBOR}?stock=AADI&day=2026-06-25`)
-    await openTab(page, "Owners")
-    await expect(region).toContainText(
-      "No register report of AADI is parsed on or before 25 Jun 2026"
-    )
-    await expect(owners(page)).toHaveCount(0)
-    await expect(onMap(page)).toHaveCount(0)
+    // A one-word owner's link names the stock.
+    await page.goto(`${INVESTOR_HARBOR}?stock=CPGT`)
+    await expect(
+      owners(page).getByRole("link", { name: "Rudy" })
+    ).toHaveAttribute("href", /(?=.*holder=RUDY)(?=.*of=CPGT)/)
   })
 
   test("says why a stock has no ultimate beneficial owner, and lists the rows not drawn", async ({
@@ -2474,20 +2700,17 @@ test.describe.serial("Investor Harbor", () => {
       ["BTEL", "The register report's table is empty"],
       ["RALS", "register report, published 10 Nov 2026, couldn't be read"],
     ]) {
-      await page.goto(`${INVESTOR_HARBOR}?stock=${stock}&day=2026-11-20`)
-      await openTab(page, "Owners")
+      await page.goto(`${INVESTOR_HARBOR}?stock=${stock}`)
       await expect(region).toContainText(text ?? "")
       await expect(onMap(page)).toHaveCount(0)
     }
-    await page.goto(`${INVESTOR_HARBOR}?stock=NRCA&day=2026-11-20`)
-    await openTab(page, "Owners")
+    await page.goto(`${INVESTOR_HARBOR}?stock=NRCA`)
     await expect(
       page.getByRole("list", { name: "Rows not drawn" }).getByRole("listitem")
     ).toHaveText([
       /^Masyarakat \(Pemegang Saham dari PT Surya Semesta Internusa Tbk\)\s*Through a holder it doesn't name: no readable percentage$/,
     ])
-    await page.goto(`${INVESTOR_HARBOR}?stock=AMMN&day=2026-11-20`)
-    await openTab(page, "Owners")
+    await page.goto(`${INVESTOR_HARBOR}?stock=AMMN`)
     await expect(owners(page)).toHaveText([
       /^AGOES PROJOSASMITO\s*Directly: no readable percentage$/,
     ])
@@ -2499,7 +2722,7 @@ test.describe.serial("Investor Harbor", () => {
     browser,
   }) => {
     // What a member's refocus onto AADI asks the server.
-    await page.goto(`${INVESTOR_HARBOR}?stock=TRUE&day=2026-11-20`)
+    await page.goto(`${INVESTOR_HARBOR}?stock=TRUE`)
     const answered = page.waitForResponse(
       async (response) =>
         response.request().resourceType() === "fetch" &&
@@ -2540,39 +2763,45 @@ test.describe.serial("Investor Harbor", () => {
     // A holder of several stocks, one of them untraded that day.
     seedCloses("2026-11-20", { TRUE: 150, BSDE: 1_000 })
     await page.setViewportSize({ width: 1280, height: 800 })
-    const closeOf = page.getByText("Values are at the close of 20 Nov 2026.")
-    await page.goto(`${INVESTOR_HARBOR}?stock=TRUE&day=2026-11-20`)
+    await page.goto(`${INVESTOR_HARBOR}?stock=TRUE`)
     const map = mapOf(page, "TRUE", 4, 2)
     await expect(map).toBeVisible()
-    await expect(closeOf).toHaveCount(1)
+    // A stock's Control bar names the close, and its largest holder's value.
+    await expect(page.getByText(/at the close of 20 Nov 2026/i)).toHaveText([
+      "Values at the close of 20 Nov 2026, Rp150.",
+    ])
+    await expect(
+      page.getByText(
+        /^Largest holder PT AGUNG PERKASA INVESTINDO 52\.83%, worth Rp600 B\./
+      )
+    ).toBeVisible()
     await expect(band(page, "5% and above").first()).toContainText(
-      /4\sB\sshares · Rp600\sB/
+      /Rp600\sB.*4\sB\sshares/
     )
     // The month's shares at the same day's close.
     await expect(band(page, "1% to 5%").first()).toContainText(
-      /205\.59\sM\sshares · Rp30\.84\sB/
+      /Rp30\.84\sB.*205\.59\sM\sshares/
     )
     await expect(
       nodeOf(map, /52\.83% of TRUE · Rp600 B, Local · Corporate/)
     ).toHaveCount(1)
 
     await page.goto(
-      `${INVESTOR_HARBOR}?holder=${encodeURIComponent("DJS HARI JAMINAN KETENAGAKERJAAN PROGRAM TUA")}&day=2026-11-20`
+      `${INVESTOR_HARBOR}?holder=${encodeURIComponent("DJS HARI JAMINAN KETENAGAKERJAAN PROGRAM TUA")}`
     )
-    await expect(closeOf).toHaveCount(1)
-    await expect(tile(page, "1% to 5%")).toContainText(
-      /Rp\S+ [BM]\s*2 stocks, 1 without a close/
+    // Its Holdings summary sums the one with a close, and names the other.
+    await expect(summaryFigure(page, "Value held")).toContainText(
+      /Rp\S+ [BM]\s*At the close of 20 Nov 2026/
     )
+    await expect(
+      page.getByText(
+        "1 of 2 holdings has no value: TLKM has no close on 20 Nov 2026."
+      )
+    ).toBeVisible()
     await expect(band(page, "1% to 5%").nth(0)).toContainText(
-      /BSDE.*shares · Rp/
+      /BSDE.*Rp.*shares/
     )
-    await expect(band(page, "1% to 5%").nth(1)).toContainText(/TLKM.*shares$/)
-
-    // A day not built: no values, and no other day's close. 25 Jun, since
-    // the Investor Tides spec seeds 19 Nov's closes into the same database.
-    await page.goto(`${INVESTOR_HARBOR}?stock=TRUE&day=2026-06-25`)
-    await expect(mapOf(page, "TRUE")).toBeVisible()
-    await expect(page.getByText(/at the close of/)).toHaveCount(0)
-    await expect(page.getByText(/Rp\d/)).toHaveCount(0)
+    await expect(band(page, "1% to 5%").nth(1)).toContainText(/TLKM.*shares/)
+    await expect(band(page, "1% to 5%").nth(1)).not.toContainText("Rp")
   })
 })

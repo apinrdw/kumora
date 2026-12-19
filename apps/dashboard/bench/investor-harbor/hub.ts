@@ -9,7 +9,7 @@
 import { Effect } from "effect"
 
 import type { InvestorHarborView } from "@/lib/investor-harbor"
-import { legendOf } from "@/lib/investor-harbor-filters"
+import { chipsOf } from "@/lib/investor-harbor-filters"
 import type { MapGraph, MapLink, MapNode } from "@/lib/investor-harbor-graph"
 
 type Focus = NonNullable<InvestorHarborView["focus"]>
@@ -60,7 +60,6 @@ export function hub(size: number, which: 0 | 1, kind: HubFocus): Focus {
       id: `holder:HOLDER ${key(at)}`,
       kind: "holder",
       name: `HOLDER NUMBER ${key(at)} PT`,
-      label: `HOLDER NUMBER ${key(at)}`,
       origin: ORIGINS[at % 4],
       radius: 18,
     }) satisfies MapNode as MapNode
@@ -72,7 +71,6 @@ export function hub(size: number, which: 0 | 1, kind: HubFocus): Focus {
       kind: "stock",
       name: code,
       issuerName: `ISSUER ${code} Tbk`,
-      label: code,
       inside: code,
       radius: 18,
     } satisfies MapNode as MapNode
@@ -85,7 +83,6 @@ export function hub(size: number, which: 0 | 1, kind: HubFocus): Focus {
       kind,
       name: focusCode,
       issuerName: `FOCUS ${which} Tbk`,
-      label: focusCode,
       inside: kind === "stock" ? focusCode : undefined,
       radius: 34,
       focus: true,
@@ -144,6 +141,6 @@ export function hub(size: number, which: 0 | 1, kind: HubFocus): Focus {
     kind,
     title: focusCode,
     graph,
-    legend: Effect.runSync(legendOf(graph)),
+    chips: Effect.runSync(chipsOf(graph)),
   } as unknown as Focus
 }

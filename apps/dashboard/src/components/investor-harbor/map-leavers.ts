@@ -33,7 +33,14 @@ export const putUpLeavers = Effect.fnUntraced(function* (
   ) {
     const copies = new Map<string, SVGElement>()
     for (const { id } of drawn) {
-      const el = drawnOn.map((on) => on[parts].get(id)).find(Boolean)
+      // Its name, its own or the spare lent to it.
+      const el = drawnOn
+        .map(
+          (on) =>
+            on[parts].get(id) ??
+            (parts === "labels" ? on.lent?.get(id) : undefined)
+        )
+        .find(Boolean)
       if (el !== undefined) copies.set(id, yield* copyOf(el))
     }
     map

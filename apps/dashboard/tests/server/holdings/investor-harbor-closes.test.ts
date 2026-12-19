@@ -100,10 +100,12 @@ const mapOf = (
   totals: Layer.Layer<BrokerTotalsDb>,
   day?: string
 ) =>
-  investorHarborRead({
-    focus,
-    day: day === undefined ? undefined : WibDate.make(day),
-  }).pipe(Effect.provide(Layer.merge(holdings().layer, totals)))
+  investorHarborRead(
+    {
+      focus,
+    },
+    day === undefined ? undefined : WibDate.make(day)
+  ).pipe(Effect.provide(Layer.merge(holdings().layer, totals)))
 
 const ofStock = { kind: "stock", code: AAAA } as const
 
@@ -159,14 +161,16 @@ describe("Investor Harbor's closes", () => {
     })
   )
 
-  it.effect("are none on a refused day, though it is built", () =>
-    Effect.gen(function* () {
-      const db = yield* built
-      yield* build(db, "2026-01-06", { AAAA: 120 })
-      const read = yield* mapOf(ofStock, db.layer, "2026-01-06")
-      assert.strictEqual(read.refused, "2026-01-06")
-      assert.deepStrictEqual(read.closes, [])
-    })
+  it.effect(
+    "are none as of a day with no above-5% report, though it is built",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* built
+        yield* build(db, "2026-01-06", { AAAA: 120 })
+        const read = yield* mapOf(ofStock, db.layer, "2026-01-06")
+        assert.isUndefined(read.day)
+        assert.deepStrictEqual(read.closes, [])
+      })
   )
 
   it.effect("are a custodian focus's stocks', and none with no focus", () =>

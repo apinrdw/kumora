@@ -1,0 +1,1012 @@
+{
+  "day": "2026-12-17",
+  "month": "2026-11-30",
+  "focus": {
+    "kind": "stock",
+    "code": "BBRI",
+    "issuerName": "BANK RAKYAT INDONESIA (PERSERO) Tbk"
+  },
+  "links": [
+    {
+      "code": "BBRI",
+      "band": "1%",
+      "holder": "ASSET DANANTARA MANAGEMENT",
+      "name": "DANANTARA ASSET MANAGEMENT",
+      "percentageHundredths": 5308,
+      "shares": 80444253007,
+      "origin": "local",
+      "investorType": "CP",
+      "move": {
+        "kind": "up",
+        "shareChange": 29526000,
+        "percentageChange": 2
+      }
+    },
+    {
+      "code": "BBRI",
+      "band": "1%",
+      "holder": "DJS HARI JAMINAN KETENAGAKERJAAN PROGRAM TUA",
+      "name": "DJS KETENAGAKERJAAN PROGRAM JAMINAN HARI TUA",
+      "percentageHundredths": 109,
+      "shares": 1650917514,
+      "origin": "local",
+      "investorType": "IS"
+    },
+    {
+      "code": "BBRI",
+      "band": "1%",
+      "holder": "AUTHORITY INDONESIA INVESTMENT",
+      "name": "INDONESIA INVESTMENT AUTHORITY",
+      "percentageHundredths": 363,
+      "shares": 5498021834,
+      "origin": "local",
+      "investorType": "OT"
+    },
+    {
+      "code": "BBRI",
+      "band": "1%",
+      "holder": "BOARD EMPLOYEES FUND PROVIDENT",
+      "name": "EMPLOYEES PROVIDENT FUND BOARD",
+      "percentageHundredths": 110,
+      "shares": 1667725058,
+      "origin": "foreign",
+      "investorType": "PF"
+    }
+  ],
+  "hops": [
+    {
+      "code": "AKRA",
+      "band": "1%",
+      "holder": "BOARD EMPLOYEES FUND PROVIDENT",
+      "name": "EMPLOYEES PROVIDENT FUND BOARD",
+      "percentageHundredths": 323,
+      "shares": 647500000,
+      "origin": "foreign",
+      "investorType": "PF",
+      "gap": false
+    },
+    {
+      "code": "BMRI",
+      "band": "5%",
+      "holder": "AUTHORITY INDONESIA INVESTMENT",
+      "name": "INDONESIA INVESTMENT AUTHORITY",
+      "percentageHundredths": 800,
+      "shares": 7466666666,
+      "origin": "local",
+      "investorType": "OT",
+      "gap": false
+    },
+    {
+      "code": "BMRI",
+      "band": "1%",
+      "holder": "ASSET DANANTARA MANAGEMENT",
+      "name": "DANANTARA ASSET MANAGEMENT",
+      "percentageHundredths": 5178,
+      "shares": 48325725201,
+      "origin": "local",
+      "investorType": "CP",
+      "gap": true
+    },
+    {
+      "code": "BMRI",
+      "band": "1%",
+      "holder": "DJS HARI JAMINAN KETENAGAKERJAAN PROGRAM TUA",
+      "name": "DJS KETENAGAKERJAAN PROGRAM JAMINAN HARI TUA",
+      "percentageHundredths": 136,
+      "shares": 1266740824,
+      "origin": "local",
+      "investorType": "IS",
+      "gap": false
+    },
+    {
+      "code": "BMRI",
+      "band": "1%",
+      "holder": "BOARD EMPLOYEES FUND PROVIDENT",
+      "name": "EMPLOYEES PROVIDENT FUND BOARD",
+      "percentageHundredths": 108,
+      "shares": 1011423200,
+      "origin": "foreign",
+      "investorType": "PF",
+      "move": {
+        "kind": "down",
+        "shareChange": -68761700,
+        "percentageChange": -8
+      },
+      "gap": false
+    },
+    {
+      "code": "BSDE",
+      "band": "1%",
+      "holder": "DJS HARI JAMINAN KETENAGAKERJAAN PROGRAM TUA",
+      "name": "DJS KETENAGAKERJAAN PROGRAM JAMINAN HARI TUA",
+      "percentageHundredths": 270,
+      "shares": 572129400,
+      "origin": "local",
+      "investorType": "IS",
+      "gap": false
+    },
+    {
+      "code": "CTRA",
+      "band": "1%",
+      "holder": "DJS HARI JAMINAN KETENAGAKERJAAN PROGRAM TUA",
+      "name": "DJS KETENAGAKERJAAN PROGRAM JAMINAN HARI TUA",
+      "percentageHundredths": 151,
+      "shares": 279939500,
+      "origin": "local",
+      "investorType": "IS",
+      "gap": false
+    },
+    {
+      "code": "ERAA",
+      "band": "1%",
+      "holder": "DJS HARI JAMINAN KETENAGAKERJAAN PROGRAM TUA",
+      "name": "DJS KETENAGAKERJAAN PROGRAM JAMINAN HARI TUA",
+      "percentageHundredths": 210,
+      "shares": 334452500,
+      "origin": "local",
+      "investorType": "IS",
+      "gap": false
+    },
+    {
+      "code": "GMFI",
+      "band": "5%",
+      "holder": "ASSET DANANTARA MANAGEMENT",
+      "name": "DANANTARA ASSET MANAGEMENT",
+      "percentageHundredths": 6577,
+      "shares": 82100173900,
+      "origin": "local",
+      "investorType": "CP",
+      "gap": false
+    },
+    {
+      "code": "HRUM",
+      "band": "1%",
+      "holder": "DJS HARI JAMINAN KETENAGAKERJAAN PROGRAM TUA",
+      "name": "DJS KETENAGAKERJAAN PROGRAM JAMINAN HARI TUA",
+      "percentageHundredths": 108,
+      "shares": 146519200,
+      "origin": "local",
+      "investorType": "IS",
+      "gap": false
+    },
+    {
+      "code": "INCO",
+      "band": "1%",
+      "holder": "DJS HARI JAMINAN KETENAGAKERJAAN PROGRAM TUA",
+      "name": "DJS KETENAGAKERJAAN PROGRAM JAMINAN HARI TUA",
+      "percentageHundredths": 225,
+      "shares": 237247633,
+      "origin": "local",
+      "investorType": "IS",
+      "gap": false
+    },
+    {
+      "code": "INCO",
+      "band": "1%",
+      "holder": "BOARD EMPLOYEES FUND PROVIDENT",
+      "name": "EMPLOYEES PROVIDENT FUND BOARD",
+      "percentageHundredths": 219,
+      "shares": 230998100,
+      "origin": "foreign",
+      "investorType": "PF",
+      "move": {
+        "kind": "up",
+        "shareChange": 9816100,
+        "percentageChange": 9
+      },
+      "gap": false
+    },
+    {
+      "code": "INTP",
+      "band": "1%",
+      "holder": "DJS HARI JAMINAN KETENAGAKERJAAN PROGRAM TUA",
+      "name": "DJS KETENAGAKERJAAN PROGRAM JAMINAN HARI TUA",
+      "percentageHundredths": 299,
+      "shares": 102515700,
+      "origin": "local",
+      "investorType": "IS",
+      "gap": false
+    },
+    {
+      "code": "ITMG",
+      "band": "1%",
+      "holder": "DJS HARI JAMINAN KETENAGAKERJAAN PROGRAM TUA",
+      "name": "DJS KETENAGAKERJAAN PROGRAM JAMINAN HARI TUA",
+      "percentageHundredths": 105,
+      "shares": 11847100,
+      "origin": "local",
+      "investorType": "IS",
+      "gap": false
+    },
+    {
+      "code": "KLBF",
+      "band": "1%",
+      "holder": "DJS HARI JAMINAN KETENAGAKERJAAN PROGRAM TUA",
+      "name": "DJS KETENAGAKERJAAN PROGRAM JAMINAN HARI TUA",
+      "percentageHundredths": 201,
+      "shares": 939056200,
+      "origin": "local",
+      "investorType": "IS",
+      "gap": false
+    },
+    {
+      "code": "MDKA",
+      "band": "1%",
+      "holder": "DJS HARI JAMINAN KETENAGAKERJAAN PROGRAM TUA",
+      "name": "DJS KETENAGAKERJAAN PROGRAM JAMINAN HARI TUA",
+      "percentageHundredths": 215,
+      "shares": 527100827,
+      "origin": "local",
+      "investorType": "IS",
+      "gap": false
+    },
+    {
+      "code": "SIDO",
+      "band": "1%",
+      "holder": "BOARD EMPLOYEES FUND PROVIDENT",
+      "name": "EMPLOYEES PROVIDENT FUND BOARD",
+      "percentageHundredths": 111,
+      "shares": 332623500,
+      "origin": "foreign",
+      "investorType": "PF",
+      "gap": false
+    },
+    {
+      "code": "SMRA",
+      "band": "1%",
+      "holder": "DJS HARI JAMINAN KETENAGAKERJAAN PROGRAM TUA",
+      "name": "DJS KETENAGAKERJAAN PROGRAM JAMINAN HARI TUA",
+      "percentageHundredths": 264,
+      "shares": 435978354,
+      "origin": "local",
+      "investorType": "IS",
+      "gap": false
+    },
+    {
+      "code": "TLKM",
+      "band": "1%",
+      "holder": "ASSET DANANTARA MANAGEMENT",
+      "name": "DANANTARA ASSET MANAGEMENT",
+      "percentageHundredths": 5221,
+      "shares": 51723713224,
+      "origin": "local",
+      "investorType": "CP",
+      "move": {
+        "kind": "up",
+        "shareChange": 54863700,
+        "percentageChange": 5
+      },
+      "gap": true
+    },
+    {
+      "code": "TLKM",
+      "band": "1%",
+      "holder": "DJS HARI JAMINAN KETENAGAKERJAAN PROGRAM TUA",
+      "name": "DJS KETENAGAKERJAAN PROGRAM JAMINAN HARI TUA",
+      "percentageHundredths": 240,
+      "shares": 2379601300,
+      "origin": "local",
+      "investorType": "IS",
+      "gap": false
+    },
+    {
+      "code": "TLKM",
+      "band": "1%",
+      "holder": "BOARD EMPLOYEES FUND PROVIDENT",
+      "name": "EMPLOYEES PROVIDENT FUND BOARD",
+      "percentageHundredths": 138,
+      "shares": 1366442233,
+      "origin": "foreign",
+      "investorType": "PF",
+      "move": {
+        "kind": "down",
+        "shareChange": -394377399,
+        "percentageChange": -40
+      },
+      "gap": false
+    },
+    {
+      "code": "TOWR",
+      "band": "1%",
+      "holder": "DJS HARI JAMINAN KETENAGAKERJAAN PROGRAM TUA",
+      "name": "DJS KETENAGAKERJAAN PROGRAM JAMINAN HARI TUA",
+      "percentageHundredths": 183,
+      "shares": 1079520500,
+      "origin": "local",
+      "investorType": "IS",
+      "gap": false
+    },
+    {
+      "code": "UNTR",
+      "band": "1%",
+      "holder": "DJS HARI JAMINAN KETENAGAKERJAAN PROGRAM TUA",
+      "name": "DJS KETENAGAKERJAAN PROGRAM JAMINAN HARI TUA",
+      "percentageHundredths": 288,
+      "shares": 107479000,
+      "origin": "local",
+      "investorType": "IS",
+      "gap": false
+    },
+    {
+      "code": "UNTR",
+      "band": "1%",
+      "holder": "BOARD EMPLOYEES FUND PROVIDENT",
+      "name": "EMPLOYEES PROVIDENT FUND BOARD",
+      "percentageHundredths": 133,
+      "shares": 49430000,
+      "origin": "foreign",
+      "investorType": "PF",
+      "move": {
+        "kind": "down",
+        "shareChange": -2092600,
+        "percentageChange": -5
+      },
+      "gap": false
+    },
+    {
+      "code": "AALI",
+      "band": "1%",
+      "holder": "DJS HARI JAMINAN KETENAGAKERJAAN PROGRAM TUA",
+      "name": "DJS KETENAGAKERJAAN PROGRAM JAMINAN HARI TUA",
+      "percentageHundredths": 218,
+      "shares": 41979300,
+      "origin": "local",
+      "investorType": "IS",
+      "gap": false
+    },
+    {
+      "code": "ADHI",
+      "band": "1%",
+      "holder": "ASSET DANANTARA MANAGEMENT",
+      "name": "DANANTARA ASSET MANAGEMENT",
+      "percentageHundredths": 6369,
+      "shares": 5354686054,
+      "origin": "local",
+      "investorType": "CP",
+      "gap": true
+    },
+    {
+      "code": "ANTM",
+      "band": "1%",
+      "holder": "BOARD EMPLOYEES FUND PROVIDENT",
+      "name": "EMPLOYEES PROVIDENT FUND BOARD",
+      "percentageHundredths": 245,
+      "shares": 589621400,
+      "origin": "foreign",
+      "investorType": "PF",
+      "gap": false
+    },
+    {
+      "code": "ASII",
+      "band": "1%",
+      "holder": "DJS HARI JAMINAN KETENAGAKERJAAN PROGRAM TUA",
+      "name": "DJS KETENAGAKERJAAN PROGRAM JAMINAN HARI TUA",
+      "percentageHundredths": 274,
+      "shares": 1109315600,
+      "origin": "local",
+      "investorType": "IS",
+      "gap": false
+    },
+    {
+      "code": "ASII",
+      "band": "1%",
+      "holder": "BOARD EMPLOYEES FUND PROVIDENT",
+      "name": "EMPLOYEES PROVIDENT FUND BOARD",
+      "percentageHundredths": 108,
+      "shares": 435454900,
+      "origin": "foreign",
+      "investorType": "PF",
+      "gap": false
+    },
+    {
+      "code": "BBNI",
+      "band": "1%",
+      "holder": "ASSET DANANTARA MANAGEMENT",
+      "name": "DANANTARA ASSET MANAGEMENT",
+      "percentageHundredths": 5957,
+      "shares": 22219685572,
+      "origin": "local",
+      "investorType": "CP",
+      "gap": true
+    },
+    {
+      "code": "BBNI",
+      "band": "1%",
+      "holder": "DJS HARI JAMINAN KETENAGAKERJAAN PROGRAM TUA",
+      "name": "DJS KETENAGAKERJAAN PROGRAM JAMINAN HARI TUA",
+      "percentageHundredths": 351,
+      "shares": 1308007936,
+      "origin": "local",
+      "investorType": "IS",
+      "gap": false
+    },
+    {
+      "code": "BBNI",
+      "band": "1%",
+      "holder": "BOARD EMPLOYEES FUND PROVIDENT",
+      "name": "EMPLOYEES PROVIDENT FUND BOARD",
+      "percentageHundredths": 126,
+      "shares": 471379500,
+      "origin": "foreign",
+      "investorType": "PF",
+      "gap": false
+    },
+    {
+      "code": "BBTN",
+      "band": "1%",
+      "holder": "ASSET DANANTARA MANAGEMENT",
+      "name": "DANANTARA ASSET MANAGEMENT",
+      "percentageHundredths": 5953,
+      "shares": 8355116782,
+      "origin": "local",
+      "investorType": "CP",
+      "move": {
+        "kind": "down",
+        "shareChange": -8449100,
+        "percentageChange": -6
+      },
+      "gap": true
+    },
+    {
+      "code": "BBTN",
+      "band": "1%",
+      "holder": "DJS HARI JAMINAN KETENAGAKERJAAN PROGRAM TUA",
+      "name": "DJS KETENAGAKERJAAN PROGRAM JAMINAN HARI TUA",
+      "percentageHundredths": 277,
+      "shares": 389275808,
+      "origin": "local",
+      "investorType": "IS",
+      "gap": false
+    },
+    {
+      "code": "GIAA",
+      "band": "1%",
+      "holder": "ASSET DANANTARA MANAGEMENT",
+      "name": "DANANTARA ASSET MANAGEMENT",
+      "percentageHundredths": 9111,
+      "shares": 370902553959,
+      "origin": "local",
+      "investorType": "CP",
+      "gap": true
+    },
+    {
+      "code": "ICBP",
+      "band": "1%",
+      "holder": "DJS HARI JAMINAN KETENAGAKERJAAN PROGRAM TUA",
+      "name": "DJS KETENAGAKERJAAN PROGRAM JAMINAN HARI TUA",
+      "percentageHundredths": 186,
+      "shares": 217420450,
+      "origin": "local",
+      "investorType": "IS",
+      "gap": false
+    },
+    {
+      "code": "ICBP",
+      "band": "1%",
+      "holder": "BOARD EMPLOYEES FUND PROVIDENT",
+      "name": "EMPLOYEES PROVIDENT FUND BOARD",
+      "percentageHundredths": 103,
+      "shares": 120397600,
+      "origin": "foreign",
+      "investorType": "PF",
+      "move": {
+        "kind": "down",
+        "shareChange": -405900,
+        "percentageChange": -1
+      },
+      "gap": false
+    },
+    {
+      "code": "INDF",
+      "band": "1%",
+      "holder": "DJS HARI JAMINAN KETENAGAKERJAAN PROGRAM TUA",
+      "name": "DJS KETENAGAKERJAAN PROGRAM JAMINAN HARI TUA",
+      "percentageHundredths": 374,
+      "shares": 328290631,
+      "origin": "local",
+      "investorType": "IS",
+      "gap": false
+    },
+    {
+      "code": "JSMR",
+      "band": "1%",
+      "holder": "ASSET DANANTARA MANAGEMENT",
+      "name": "DANANTARA ASSET MANAGEMENT",
+      "percentageHundredths": 6950,
+      "shares": 5044030442,
+      "origin": "local",
+      "investorType": "CP",
+      "move": {
+        "kind": "up",
+        "shareChange": 1150000,
+        "percentageChange": 2
+      },
+      "gap": true
+    },
+    {
+      "code": "JSMR",
+      "band": "1%",
+      "holder": "DJS HARI JAMINAN KETENAGAKERJAAN PROGRAM TUA",
+      "name": "DJS KETENAGAKERJAAN PROGRAM JAMINAN HARI TUA",
+      "percentageHundredths": 341,
+      "shares": 247524233,
+      "origin": "local",
+      "investorType": "IS",
+      "gap": false
+    },
+    {
+      "code": "KRAS",
+      "band": "1%",
+      "holder": "ASSET DANANTARA MANAGEMENT",
+      "name": "DANANTARA ASSET MANAGEMENT",
+      "percentageHundredths": 7920,
+      "shares": 15322346345,
+      "origin": "local",
+      "investorType": "CP",
+      "gap": true
+    },
+    {
+      "code": "LSIP",
+      "band": "1%",
+      "holder": "DJS HARI JAMINAN KETENAGAKERJAAN PROGRAM TUA",
+      "name": "DJS KETENAGAKERJAAN PROGRAM JAMINAN HARI TUA",
+      "percentageHundredths": 441,
+      "shares": 300492400,
+      "origin": "local",
+      "investorType": "IS",
+      "gap": false
+    },
+    {
+      "code": "PGAS",
+      "band": "1%",
+      "holder": "DJS HARI JAMINAN KETENAGAKERJAAN PROGRAM TUA",
+      "name": "DJS KETENAGAKERJAAN PROGRAM JAMINAN HARI TUA",
+      "percentageHundredths": 250,
+      "shares": 606218800,
+      "origin": "local",
+      "investorType": "IS",
+      "gap": false
+    },
+    {
+      "code": "PTBA",
+      "band": "1%",
+      "holder": "DJS HARI JAMINAN KETENAGAKERJAAN PROGRAM TUA",
+      "name": "DJS KETENAGAKERJAAN PROGRAM JAMINAN HARI TUA",
+      "percentageHundredths": 154,
+      "shares": 177167100,
+      "origin": "local",
+      "investorType": "IS",
+      "gap": false
+    },
+    {
+      "code": "PTPP",
+      "band": "1%",
+      "holder": "ASSET DANANTARA MANAGEMENT",
+      "name": "DANANTARA ASSET MANAGEMENT",
+      "percentageHundredths": 5049,
+      "shares": 3130328358,
+      "origin": "local",
+      "investorType": "CP",
+      "gap": true
+    },
+    {
+      "code": "PTPP",
+      "band": "1%",
+      "holder": "DJS HARI JAMINAN KETENAGAKERJAAN PROGRAM TUA",
+      "name": "DJS KETENAGAKERJAAN PROGRAM JAMINAN HARI TUA",
+      "percentageHundredths": 339,
+      "shares": 210427800,
+      "origin": "local",
+      "investorType": "IS",
+      "gap": false
+    },
+    {
+      "code": "SMGR",
+      "band": "1%",
+      "holder": "ASSET DANANTARA MANAGEMENT",
+      "name": "DANANTARA ASSET MANAGEMENT",
+      "percentageHundredths": 5069,
+      "shares": 3422452775,
+      "origin": "local",
+      "investorType": "CP",
+      "gap": true
+    },
+    {
+      "code": "SMGR",
+      "band": "1%",
+      "holder": "DJS HARI JAMINAN KETENAGAKERJAAN PROGRAM TUA",
+      "name": "DJS KETENAGAKERJAAN PROGRAM JAMINAN HARI TUA",
+      "percentageHundredths": 342,
+      "shares": 230981000,
+      "origin": "local",
+      "investorType": "IS",
+      "gap": false
+    },
+    {
+      "code": "UNVR",
+      "band": "1%",
+      "holder": "DJS HARI JAMINAN KETENAGAKERJAAN PROGRAM TUA",
+      "name": "DJS KETENAGAKERJAAN PROGRAM JAMINAN HARI TUA",
+      "percentageHundredths": 106,
+      "shares": 404210300,
+      "origin": "local",
+      "investorType": "IS",
+      "gap": false
+    },
+    {
+      "code": "WIKA",
+      "band": "1%",
+      "holder": "ASSET DANANTARA MANAGEMENT",
+      "name": "DANANTARA ASSET MANAGEMENT",
+      "percentageHundredths": 9011,
+      "shares": 35928785753,
+      "origin": "local",
+      "investorType": "CP",
+      "gap": true
+    },
+    {
+      "code": "WSKT",
+      "band": "1%",
+      "holder": "ASSET DANANTARA MANAGEMENT",
+      "name": "DANANTARA ASSET MANAGEMENT",
+      "percentageHundredths": 7460,
+      "shares": 21488577028,
+      "origin": "local",
+      "investorType": "CP",
+      "gap": true
+    },
+    {
+      "code": "WSKT",
+      "band": "1%",
+      "holder": "DJS HARI JAMINAN KETENAGAKERJAAN PROGRAM TUA",
+      "name": "DJS KETENAGAKERJAAN PROGRAM JAMINAN HARI TUA",
+      "percentageHundredths": 152,
+      "shares": 436461133,
+      "origin": "local",
+      "investorType": "IS",
+      "gap": false
+    },
+    {
+      "code": "WTON",
+      "band": "1%",
+      "holder": "DJS HARI JAMINAN KETENAGAKERJAAN PROGRAM TUA",
+      "name": "DJS KETENAGAKERJAAN PROGRAM JAMINAN HARI TUA",
+      "percentageHundredths": 280,
+      "shares": 243629400,
+      "origin": "local",
+      "investorType": "IS",
+      "gap": false
+    }
+  ],
+  "custodians": [],
+  "issuers": [
+    {
+      "code": "AALI",
+      "issuerName": "ASTRA AGRO LESTARI Tbk"
+    },
+    {
+      "code": "ADHI",
+      "issuerName": "ADHI KARYA (PERSERO) Tbk"
+    },
+    {
+      "code": "AKRA",
+      "issuerName": "AKR CORPORINDO Tbk, PT"
+    },
+    {
+      "code": "ANTM",
+      "issuerName": "ANEKA TAMBANG (PERSERO) Tbk"
+    },
+    {
+      "code": "ASII",
+      "issuerName": "ASTRA INTERNATIONAL Tbk"
+    },
+    {
+      "code": "BBNI",
+      "issuerName": "BANK NEGARA INDONESIA Tbk"
+    },
+    {
+      "code": "BBRI",
+      "issuerName": "BANK RAKYAT INDONESIA (PERSERO) Tbk"
+    },
+    {
+      "code": "BBTN",
+      "issuerName": "BANK TABUNGAN NEGARA (PERSERO) Tbk"
+    },
+    {
+      "code": "BMRI",
+      "issuerName": "BANK MANDIRI (PERSERO) Tbk, PT"
+    },
+    {
+      "code": "BSDE",
+      "issuerName": "BUMI SERPONG DAMAI, PT"
+    },
+    {
+      "code": "CTRA",
+      "issuerName": "CIPUTRA DEVELOPMENT Tbk, PT"
+    },
+    {
+      "code": "ERAA",
+      "issuerName": "ERAJAYA SWASEMBADA Tbk"
+    },
+    {
+      "code": "GIAA",
+      "issuerName": "GARUDA INDONESIA (PERSERO) Tbk"
+    },
+    {
+      "code": "GMFI",
+      "issuerName": "GARUDA MAINTENANCE FACILITY AERO ASIA Tbk, PT"
+    },
+    {
+      "code": "HRUM",
+      "issuerName": "HARUM ENERGY Tbk. PT"
+    },
+    {
+      "code": "ICBP",
+      "issuerName": "INDOFOOD CBP SUKSES MAKMUR Tbk"
+    },
+    {
+      "code": "INCO",
+      "issuerName": "VALE INDONESIA Tbk, PT"
+    },
+    {
+      "code": "INDF",
+      "issuerName": "INDOFOOD SUKSES MAKMUR Tbk"
+    },
+    {
+      "code": "INTP",
+      "issuerName": "INDOCEMENT TUNGGAL PRAKARSA Tbk, PT"
+    },
+    {
+      "code": "ITMG",
+      "issuerName": "INDO TAMBANGRAYA MEGAH Tbk, PT"
+    },
+    {
+      "code": "JSMR",
+      "issuerName": "JASA MARGA (PERSERO) Tbk"
+    },
+    {
+      "code": "KLBF",
+      "issuerName": "KALBE FARMA Tbk, PT"
+    },
+    {
+      "code": "KRAS",
+      "issuerName": "KRAKATAU STEEL Tbk"
+    },
+    {
+      "code": "LSIP",
+      "issuerName": "PP LONDON SUMATRA INDONESIA Tbk"
+    },
+    {
+      "code": "MDKA",
+      "issuerName": "MERDEKA COPPER GOLD Tbk, PT"
+    },
+    {
+      "code": "PGAS",
+      "issuerName": "PERUSAHAAN GAS NEGARA (PERSERO) Tbk"
+    },
+    {
+      "code": "PTBA",
+      "issuerName": "BUKIT ASAM (PERSERO) Tbk"
+    },
+    {
+      "code": "PTPP",
+      "issuerName": "PP (PERSERO) Tbk"
+    },
+    {
+      "code": "SIDO",
+      "issuerName": "INDUSTRI JAMU DAN FARMASI SIDO MUNCUL Tbk, PT"
+    },
+    {
+      "code": "SMGR",
+      "issuerName": "SEMEN INDONESIA (PERSERO) Tbk"
+    },
+    {
+      "code": "SMRA",
+      "issuerName": "SUMMARECON AGUNG Tbk, PT"
+    },
+    {
+      "code": "TLKM",
+      "issuerName": "TELKOM INDONESIA (PERSERO) Tbk, PT"
+    },
+    {
+      "code": "TOWR",
+      "issuerName": "SARANA MENARA NUSANTARA Tbk, PT"
+    },
+    {
+      "code": "UNTR",
+      "issuerName": "UNITED TRACTORS Tbk, PT"
+    },
+    {
+      "code": "UNVR",
+      "issuerName": "UNILEVER INDONESIA Tbk"
+    },
+    {
+      "code": "WIKA",
+      "issuerName": "WIJAYA KARYA (PERSERO) Tbk"
+    },
+    {
+      "code": "WSKT",
+      "issuerName": "WASKITA KARYA (PERSERO) Tbk"
+    },
+    {
+      "code": "WTON",
+      "issuerName": "WIJAYA KARYA BETON Tbk"
+    }
+  ],
+  "closes": [
+    {
+      "code": "AALI",
+      "close": 9475
+    },
+    {
+      "code": "AKRA",
+      "close": 1185
+    },
+    {
+      "code": "ANTM",
+      "close": 2530
+    },
+    {
+      "code": "ASII",
+      "close": 5575
+    },
+    {
+      "code": "BBNI",
+      "close": 3200
+    },
+    {
+      "code": "BBRI",
+      "close": 2860
+    },
+    {
+      "code": "BBTN",
+      "close": 895
+    },
+    {
+      "code": "BMRI",
+      "close": 3760
+    },
+    {
+      "code": "BSDE",
+      "close": 380
+    },
+    {
+      "code": "CTRA",
+      "close": 436
+    },
+    {
+      "code": "ERAA",
+      "close": 468
+    },
+    {
+      "code": "GIAA",
+      "close": 43
+    },
+    {
+      "code": "GMFI",
+      "close": 37
+    },
+    {
+      "code": "HRUM",
+      "close": 610
+    },
+    {
+      "code": "ICBP",
+      "close": 6675
+    },
+    {
+      "code": "INCO",
+      "close": 3460
+    },
+    {
+      "code": "INDF",
+      "close": 7075
+    },
+    {
+      "code": "INTP",
+      "close": 6075
+    },
+    {
+      "code": "ITMG",
+      "close": 24950
+    },
+    {
+      "code": "JSMR",
+      "close": 2770
+    },
+    {
+      "code": "KLBF",
+      "close": 730
+    },
+    {
+      "code": "KRAS",
+      "close": 175
+    },
+    {
+      "code": "LSIP",
+      "close": 1405
+    },
+    {
+      "code": "MDKA",
+      "close": 1870
+    },
+    {
+      "code": "PGAS",
+      "close": 1540
+    },
+    {
+      "code": "PTBA",
+      "close": 2910
+    },
+    {
+      "code": "SIDO",
+      "close": 328
+    },
+    {
+      "code": "SMGR",
+      "close": 1420
+    },
+    {
+      "code": "SMRA",
+      "close": 250
+    },
+    {
+      "code": "TLKM",
+      "close": 2110
+    },
+    {
+      "code": "TOWR",
+      "close": 340
+    },
+    {
+      "code": "UNTR",
+      "close": 24850
+    },
+    {
+      "code": "UNVR",
+      "close": 1465
+    },
+    {
+      "code": "WTON",
+      "close": 58
+    }
+  ],
+  "offList": [
+    {
+      "code": "BBRI",
+      "band": "1%",
+      "holder": "ASSET DANANTARA MANAGEMENT PERSEROAN PERUSAHAAN",
+      "name": "PERUSAHAAN PERSEROAN (PERSERO) PT DANANTARA ASSET MANAGEMENT",
+      "since": "2026-10-30",
+      "percentageHundredths": 5266
+    }
+  ],
+  "offListCut": false,
+  "registerReport": {
+    "period": "2026-11",
+    "day": "2026-12-10",
+    "url": "https://www.idx.id/StaticData/NewsAndAnnouncement/ANNOUNCEMENTSTOCK/From_EREP/202612/20261210_BBRI_E009_cc0a1fc2-e636-44f7-a387-a22cf1cb3661-20261210184049.pdf"
+  },
+  "owners": [
+    {
+      "code": "BBRI",
+      "holder": "GUNARDI HERY",
+      "name": "Hery Gunardi",
+      "direct": false,
+      "route": "Negara RI melalui BP BUMN",
+      "percentage": "0,53",
+      "thousandths": 530
+    },
+    {
+      "code": "BBRI",
+      "holder": "GUNARDI HERY",
+      "name": "Hery Gunardi",
+      "direct": true,
+      "percentage": "0,01",
+      "thousandths": 10
+    }
+  ],
+  "reported": [],
+  "reportedCut": false,
+  "undrawnRows": []
+}

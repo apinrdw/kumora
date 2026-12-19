@@ -171,7 +171,6 @@ describe("Investor Harbor's read of a hub", () => {
         const before = yield* retainedHeap
         const read = yield* investorHarborRead({
           focus: { kind: "holder", key: HolderKey.make(HUB) },
-          day: undefined,
         }).pipe(Effect.provide(layer))
         const view = yield* investorHarborView(read)
         const retained = ((yield* retainedHeap) - before) / 2 ** 20
@@ -210,7 +209,6 @@ describe("Investor Harbor's read of a hub", () => {
         const before = yield* retainedHeap
         const read = yield* investorHarborRead({
           focus: { kind: "holder", key: HolderKey.make(HUB) },
-          day: undefined,
         }).pipe(Effect.provide(layer))
         yield* investorHarborView(read)
         const retained = ((yield* retainedHeap) - before) / 2 ** 20
@@ -240,7 +238,6 @@ describe("Investor Harbor's read of a hub", () => {
             kind: "custodian",
             id: CustodianId.make("NAME:CUSTODIAN HUB"),
           },
-          day: undefined,
         }).pipe(Effect.provide(layer))
         const view = yield* investorHarborView(read)
         const retained = ((yield* retainedHeap) - before) / 2 ** 20
@@ -286,7 +283,6 @@ describe("Investor Harbor's read of a hub", () => {
             kind: "custodian",
             id: CustodianId.make("NAME:CUSTODIAN HUB"),
           },
-          day: undefined,
         }).pipe(Effect.provide(layer))
         const view = yield* investorHarborView(read)
         const retained = ((yield* retainedHeap) - before) / 2 ** 20
@@ -325,7 +321,6 @@ describe("Investor Harbor's read of a hub", () => {
         const before = yield* retainedHeap
         const read = yield* investorHarborRead({
           focus: { kind: "stock", code: StockCode.make("S0000") },
-          day: undefined,
         }).pipe(Effect.provide(layer))
         const view = yield* investorHarborView(read)
         const retained = ((yield* retainedHeap) - before) / 2 ** 20
@@ -353,7 +348,6 @@ describe("Investor Harbor's read of a hub", () => {
         const before = yield* retainedHeap
         const read = yield* investorHarborRead({
           focus: { kind: "stock", code: StockCode.make("S0000") },
-          day: undefined,
         }).pipe(Effect.provide(layer))
         const view = yield* investorHarborView(read)
         const retained = ((yield* retainedHeap) - before) / 2 ** 20
@@ -415,7 +409,6 @@ describe("Investor Harbor's read of a hub", () => {
           FROM register_report`)
         const undrawn = yield* investorHarborRead({
           focus: { kind: "stock", code: StockCode.make("S0000") },
-          day: undefined,
         }).pipe(Effect.provide(budgeted(db).layer))
         assert.strictEqual(undrawn.undrawnRows.length, MAX_OWNER_ROWS)
         assert.strictEqual(undrawn.owners.length, 0)
@@ -426,7 +419,6 @@ describe("Investor Harbor's read of a hub", () => {
         const start = performance.now()
         const read = yield* investorHarborRead({
           focus: { kind: "stock", code: StockCode.make("S0000") },
-          day: undefined,
         }).pipe(Effect.provide(layer))
         const seconds = (performance.now() - start) / 1_000
         const view = yield* investorHarborView(read)
@@ -503,7 +495,7 @@ describe("Investor Harbor's read of a hub", () => {
           const db = hub()
           reportsOf(db, keys)
           const { over, layer } = budgeted(db)
-          const reading = investorHarborRead({ focus, day: undefined }).pipe(
+          const reading = investorHarborRead({ focus }).pipe(
             Effect.provide(layer)
           )
           // What the first read alone compiles isn't the read's to hold.
@@ -589,9 +581,7 @@ describe("Investor Harbor's read of a hub", () => {
             DROP TABLE word;`)
           const { over, layer } = budgeted(db)
           const { value: read, seconds } = yield* timed(
-            investorHarborRead({ focus, day: undefined }).pipe(
-              Effect.provide(layer)
-            )
+            investorHarborRead({ focus }).pipe(Effect.provide(layer))
           )
           assert.deepStrictEqual(over, [])
           assert.isBelow(seconds, 10, `${seconds.toFixed(1)} s`)
@@ -649,7 +639,6 @@ describe("Investor Harbor's read of a hub", () => {
             kind: "custodian",
             id: CustodianId.make("NAME:CUSTODIAN HUB"),
           },
-          day: undefined,
         }).pipe(Effect.provide(layer))
         const view = yield* investorHarborView(read)
         const retained = ((yield* retainedHeap) - before) / 2 ** 20
@@ -696,7 +685,6 @@ describe("Investor Harbor's read of a hub", () => {
         const before = yield* retainedHeap
         const read = yield* investorHarborRead({
           focus: { kind: "stock", code: StockCode.make("S0000") },
-          day: undefined,
         }).pipe(Effect.provide(layer))
         const view = yield* investorHarborView(read)
         const held = yield* investorHarborRead({
@@ -704,7 +692,6 @@ describe("Investor Harbor's read of a hub", () => {
             kind: "holder",
             key: HolderKey.make(read.links[1]?.holder ?? ""),
           },
-          day: undefined,
         }).pipe(Effect.provide(layer))
         const retained = ((yield* retainedHeap) - before) / 2 ** 20
         assert.deepStrictEqual(over, [])
@@ -733,7 +720,7 @@ describe("Investor Harbor's read of a hub", () => {
   )
 
   it.effect(
-    "lists the picker's days and the search's stocks and holders in each statement's budget",
+    "reads the latest day and the search's stocks and holders in each statement's budget, past more parsed days than a day's rows",
     () =>
       Effect.gen(function* () {
         const db = hub()
@@ -748,15 +735,12 @@ describe("Investor Harbor's read of a hub", () => {
         const { over, layer } = budgeted(db)
         const read = yield* investorHarborRead({
           focus: undefined,
-          day: undefined,
         }).pipe(Effect.provide(layer))
         const list = yield* investorHarborSearchList(undefined).pipe(
           Effect.provide(layer)
         )
         assert.deepStrictEqual(over, [])
-        // The newest days that fit, oldest first, up to the map's.
-        assert.strictEqual(read.days.length, ABOVE_5_DAY_ROWS)
-        assert.strictEqual(read.days.at(-1), DAY)
+        assert.strictEqual(read.day, DAY)
         assert.strictEqual(list.stocks.length, STOCKS.length)
       }),
     { timeout: 120_000 }
@@ -804,7 +788,6 @@ describe("Investor Harbor's Off list in time", () => {
                 kind: "custodian",
                 id: CustodianId.make("NAME:CUSTODIAN HUB"),
               },
-              day: undefined,
             }).pipe(Effect.provide(budgeted(db).layer))
           )
           assert.isNotEmpty(read.offList)
@@ -836,7 +819,6 @@ describe("Investor Harbor's Off list in time", () => {
               kind: "custodian",
               id: CustodianId.make("NAME:CUSTODIAN HUB"),
             },
-            day: undefined,
           }).pipe(Effect.provide(budgeted(db).layer))
         )
         assert.isTrue(read.offListCut)
@@ -863,7 +845,6 @@ describe("Investor Harbor's Off list in time", () => {
         const { value: read, seconds } = yield* timed(
           investorHarborRead({
             focus: { kind: "holder", key: HolderKey.make(HUB) },
-            day: undefined,
           }).pipe(Effect.provide(budgeted(db).layer))
         )
         assert.isTrue(read.offListCut)

@@ -1,9 +1,12 @@
 // Investor Harbor's read (spec apinrdw/kumora#733, "Holder map read"): as of
-// one trading day, the focus's links in two bands, the day's above-5%
+// the latest trading day, the focus's links in two bands, the day's above-5%
 // holders and the ≥1% holders of the newest above-1% month on or before
 // it, and the links a hop beyond: a focus stock's holders' other stocks, or
-// a focus holder's stocks' other holders. With no focus, only its days.
-import { StockCode, WibDate } from "@workspace/relay"
+// a focus holder's stocks' other holders. With no focus, only its periods.
+//
+// Decision: Investor Harbor shows only the latest trading day
+// (apps/dashboard/docs/adr/0184-investor-harbor-shows-only-the-latest-trading-day.md)
+import { StockCode, type WibDate } from "@workspace/relay"
 import { Effect, Schema } from "effect"
 
 import {
@@ -227,22 +230,7 @@ const IN_VIEW_ROWS: ReadonlyArray<Budgeted> = [
   },
 ]
 
-const DayRow = Schema.Struct({ data_date: WibDate })
-
 const FirstListedRow = Schema.Struct({ stock_code: StockCode })
-
-// The as-of picker's days: the newest that fit a day's rows at the cap,
-// over 30 years of trading days, oldest first.
-//
-// Decision: a stock's holders are read from its newest periods that fit a
-// row budget (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md)
-const DAYS_SQL = {
-  sql: `SELECT data_date FROM (
-    SELECT data_date FROM above_5_day ORDER BY data_date DESC LIMIT ${DAY_ROWS}
-  )
-  ORDER BY data_date`,
-  rows: DAY_ROWS,
-} satisfies Budgeted
 
 // ?2 of a focus's statements: a stock code, a holder key, or a custodian's
 // spellings of the day as a JSON array.
@@ -382,9 +370,9 @@ const hopsOf = Effect.fnUntraced(function* (
   }
 })
 
-// The day asked for and a custodian focus's spellings: a custodian focus
-// reads its spellings first (`custodianSpellings`), then the map as of the
-// day they are of.
+// The day the map is read as of, null for the latest, and a custodian focus's
+// spellings: a custodian focus reads its spellings first
+// (`custodianSpellings`), then the map as of the day they are of.
 const askOf = Effect.fnUntraced(function* (
   focus: Focus | undefined,
   day: WibDate | undefined
@@ -398,7 +386,7 @@ const askOf = Effect.fnUntraced(function* (
   return { asked, spellings }
 })
 
-// The statements a focus reads after the periods and the days: the stocks
+// The statements a focus reads after the periods: the stocks
 // in view, the focus's Off list, a stock focus's register report, and the
 // stocks reporting the focus holder or its owners; none without a focus.
 const focusStatements = Effect.fnUntraced(function* (
@@ -458,26 +446,13 @@ const resolvedKey = (
 
 type HoldingsRead = Omit<InvestorHarborRead, "closes">
 
-// Every read's first two statements.
-const datesOf = (asked: WibDate | null) => [
-  { ...PERIODS_SQL, params: [asked] },
-  { ...DAYS_SQL, params: [] },
-]
-
-// A map of their rows with nothing on it.
+// A map of its periods' rows with nothing on it.
 const emptyRead = Effect.fnUntraced(function* (
-  day: WibDate | undefined,
-  periodRows: ReadonlyArray<Record<string, unknown>>,
-  dayRows: ReadonlyArray<Record<string, unknown>>
+  periodRows: ReadonlyArray<Record<string, unknown>>
 ) {
   const [periods] = yield* decodeRows(PeriodsRow)(periodRows)
-  const shownDay = periods?.day ?? undefined
   return {
-    day: shownDay,
-    refused: shownDay === undefined ? day : undefined,
-    days: (yield* decodeRows(DayRow)(dayRows)).map(
-      ({ data_date }) => data_date
-    ),
+    day: periods?.day ?? undefined,
     month: periods?.month ?? undefined,
     focus: undefined,
     links: [],
@@ -516,20 +491,19 @@ const ownerRead = Effect.fnUntraced(function* (
 ) {
   const asked = day ?? null
   const ofStock = linkRows("stock_code = ?2")
-  const [periodRows = [], dayRows = [], ...rest] =
-    yield* (yield* HoldingsDb).batch([
-      ...datesOf(asked),
-      ...ofStock.map(({ sql, rows }) => ({
-        sql: `${PERIODS} ${sql}`,
-        params: [asked, focus.of],
-        rows,
-      })),
-      ...OWNER_REPORTED.map((statement) => ({
-        ...statement,
-        params: [asked, focus.of, focus.key],
-      })),
-    ])
-  const read = yield* emptyRead(day, periodRows, dayRows)
+  const [periodRows = [], ...rest] = yield* (yield* HoldingsDb).batch([
+    { ...PERIODS_SQL, params: [asked] },
+    ...ofStock.map(({ sql, rows }) => ({
+      sql: `${PERIODS} ${sql}`,
+      params: [asked, focus.of],
+      rows,
+    })),
+    ...OWNER_REPORTED.map((statement) => ({
+      ...statement,
+      params: [asked, focus.of, focus.key],
+    })),
+  ])
+  const read = yield* emptyRead(periodRows)
   const { issuers, holderIn } = yield* linksInView(
     read,
     rest.slice(0, ofStock.length)
@@ -560,12 +534,11 @@ const focusRead = Effect.fnUntraced(function* (
   day: WibDate | undefined
 ): Effect.fn.Return<HoldingsRead, HoldingsDbError, HoldingsDb> {
   const { asked, spellings } = yield* askOf(focus, day)
-  const [periodRows = [], dayRows = [], ...rest] =
-    yield* (yield* HoldingsDb).batch([
-      ...datesOf(asked),
-      ...(yield* focusStatements(focus, asked, spellings)),
-    ])
-  const read = yield* emptyRead(day, periodRows, dayRows)
+  const [periodRows = [], ...rest] = yield* (yield* HoldingsDb).batch([
+    { ...PERIODS_SQL, params: [asked] },
+    ...(yield* focusStatements(focus, asked, spellings)),
+  ])
+  const read = yield* emptyRead(periodRows)
   if (focus === undefined) return read
   const { links, issuers, custodians, folded, holderIn } = yield* linksInView(
     read,
@@ -605,7 +578,11 @@ const focusRead = Effect.fnUntraced(function* (
     return yield* focusRead({ kind: "holder", key: into }, day)
   for (const [code, issuer] of [...reportedIssuers, ...offRead.issuers])
     if (!issuers.has(code)) issuers.set(code, issuer)
-  const inView = yield* placesOf([...first, ...second])
+  // Around a stock, the custodians of its own above-5% holders' accounts in
+  // it alone, never of their other stocks; around a holder, of both hops'.
+  const inView = yield* placesOf(
+    focus.kind === "stock" ? first : [...first, ...second]
+  )
   const custodiansInView: Array<InvestorHarborCustodianLink> = []
   for (const link of custodians)
     if (inView.has(yield* placeOf(link.code, link.holder)))
@@ -638,11 +615,11 @@ const focusRead = Effect.fnUntraced(function* (
   }
 })
 
-// The map of `query` without its closes.
-const holdingsRead = Effect.fnUntraced(function* ({
-  focus: query,
-  day,
-}: InvestorHarborQuery) {
+// The map of `query` as of `day`, without its closes.
+const holdingsRead = Effect.fnUntraced(function* (
+  { focus: query }: InvestorHarborQuery,
+  day: WibDate | undefined
+) {
   const focus = yield* readAs(query)
   if (focus?.kind !== "owner") return yield* focusRead(focus, day)
   const owned = yield* ownerRead(focus, day)
@@ -651,16 +628,19 @@ const holdingsRead = Effect.fnUntraced(function* ({
     : owned
 })
 
-// The map of `query`, with the closes of its stocks on the day it is drawn
-// as of.
+// The map of `query` as of the latest trading day, with the closes of its
+// stocks on that day. `day` draws it as of an earlier one instead: the page
+// never asks for one (ADR 0184), but the read is the same, as a custodian
+// focus pins the day its spellings are of, and the tests' worlds pin theirs.
 export const investorHarborRead = Effect.fnUntraced(function* (
-  query: InvestorHarborQuery
+  query: InvestorHarborQuery,
+  day?: WibDate
 ): Effect.fn.Return<
   InvestorHarborRead,
   HoldingsDbError,
   HoldingsDb | BrokerTotalsDb
 > {
-  const read = yield* holdingsRead(query)
+  const read = yield* holdingsRead(query, day)
   return InvestorHarborRead.make({
     ...read,
     closes: yield* closesInView(read),

@@ -72,7 +72,6 @@ const link = (name: string): InvestorHarborLink => ({
   origin: "local",
   investorType: "CP",
   move: undefined,
-  gap: false,
   crossing: undefined,
 })
 
@@ -82,8 +81,6 @@ const graphOf = (names: ReadonlyArray<string>) => {
     investorHarborView({
       day: WibDate.make("2026-11-20"),
       month: WibDate.make("2026-10-30"),
-      refused: undefined,
-      days: [WibDate.make("2026-11-20")],
       focus: {
         kind: "stock",
         code: StockCode.make("TRUE"),

@@ -1,7 +1,11 @@
 // What /investor-harbor reads from its URL (spec apinrdw/kumora#733, "Route"):
-// the focus and the as-of trading day, each left out when absent, so a plain
-// link opens the default stock's map on the newest day.
-import { StockCode, WibDate } from "@workspace/relay"
+// the focus and the filters, each left out when absent, so a plain link opens
+// the default stock's map. The map is of the latest trading day alone, and a
+// URL naming another day is sent on without it (routes/_app/investor-harbor.tsx).
+//
+// Decision: Investor Harbor shows only the latest trading day
+// (apps/dashboard/docs/adr/0184-investor-harbor-shows-only-the-latest-trading-day.md)
+import { StockCode, type WibDate } from "@workspace/relay"
 import { Effect, Schema } from "effect"
 
 import {
@@ -9,7 +13,6 @@ import {
   HolderKey,
   type InvestorHarborQuery,
   isOneWord,
-  type MoveKind,
 } from "@/domain/holdings"
 
 import type { InvestorHarborRead } from "@/server/holdings/investor-harbor-schema"
@@ -34,7 +37,9 @@ export interface InvestorHarborSearch {
   readonly of?: StockCode | undefined
   // The focus custodian, by its broker code or its name's key.
   readonly custodian?: CustodianId | undefined
-  // The as-of trading day; absent for the newest parsed.
+  // Always undefined: the router lays the parsed search over the raw one, so
+  // only a day set undefined drops a URL's, and the route sends it on
+  // without one (tests/routes/investor-harbor.test.tsx).
   readonly day?: WibDate | undefined
   // The Off list filter: `hide` hides the Off list's nodes and rows;
   // absent shows them.
@@ -52,7 +57,7 @@ const stockField = (raw: unknown) =>
 
 /**
  * Keeps the fields that parse and drops anything else, an `of` with no
- * one-word holder too; a stock code and a custodian as typed in any case. A URL naming two foci names none,
+ * one-word holder and a day too; a stock code and a custodian as typed in any case. A URL naming two foci names none,
  * and the route opens the default stock's map (`defaultFocus`). A
  * dropped one is set `undefined`: the router lays the validated search
  * over the raw one, which would keep it.
@@ -78,7 +83,7 @@ export const parseInvestorHarborSearch = Effect.fnUntraced(function* (
     holder: one ? holder : undefined,
     of: within ? yield* stockField(raw.of) : undefined,
     custodian: one ? custodian : undefined,
-    day: yield* field(WibDate, raw.day),
+    day: undefined,
     offList: yield* field(HideParam, raw.offList),
     owners: yield* field(HideParam, raw.owners),
   }
@@ -89,7 +94,7 @@ export const parseInvestorHarborSearch = Effect.fnUntraced(function* (
 const DEFAULT_STOCK = StockCode.make("BBCA")
 
 // The search a URL naming no focus is sent on to: the default stock's, with
-// its day and filters kept; undefined when it names one.
+// its filters kept; undefined when it names one.
 export const defaultFocus = (search: InvestorHarborSearch) =>
   Effect.sync(() =>
     search.stock === undefined &&
@@ -100,7 +105,7 @@ export const defaultFocus = (search: InvestorHarborSearch) =>
   )
 
 // A refocus's search over the one before: the new focus, the others
-// cleared, the day and the filters kept.
+// cleared, the filters kept.
 export const refocused = (previous: InvestorHarborSearch, focus: Refocus) =>
   Effect.succeed<InvestorHarborSearch>({
     stock: undefined,
@@ -108,24 +113,9 @@ export const refocused = (previous: InvestorHarborSearch, focus: Refocus) =>
     of: undefined,
     custodian: undefined,
     ...focus,
-    day: previous.day,
     offList: previous.offList,
     owners: previous.owners,
   })
-
-/**
- * Where an Investor Tides row opens the map (spec apinrdw/kumora#733, "Links
- * in"): its stock, as of the row's day for a Daily row; a Monthly row's month
- * isn't a trading day, so it opens the newest.
- */
-export const investorHarborMoveSearch = (
-  kind: MoveKind,
-  stock: StockCode,
-  period: WibDate
-) =>
-  Effect.succeed<InvestorHarborSearch>(
-    kind === "daily" ? { stock, day: period } : { stock }
-  )
 
 // What the map's search offers (server/holdings/investor-harbor-search-list.ts,
 // `investorHarborSearchList`).
@@ -248,7 +238,7 @@ const isMatch = ({ refocus }: MapNode, match: FocusMatch) =>
  * a match the map draws, but its focus, is highlighted in place, labelled
  * though the map draws too many nodes to label each; any other refocuses
  * the map on it, so the search still reaches what is out of view. A node
- * the legend's filters hide isn't shown; one drawn on demand is, round its hub.
+ * the chip bar's filters hide isn't shown; one drawn on demand is, round its hub.
  */
 export const pickOf = Effect.fnUntraced(function* (
   graph: Pick<MapGraph, "nodes" | "links"> | undefined,
@@ -287,7 +277,6 @@ export const queryOf = ({
   holder,
   of,
   custodian,
-  day,
 }: InvestorHarborSearch) =>
   Effect.succeed<InvestorHarborQuery>({
     focus:
@@ -298,5 +287,4 @@ export const queryOf = ({
           : custodian !== undefined
             ? { kind: "custodian", id: custodian }
             : undefined,
-    day,
   })

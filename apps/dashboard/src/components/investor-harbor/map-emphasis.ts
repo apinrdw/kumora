@@ -33,6 +33,9 @@ export interface Emphasis {
   // From 0 to 1, as the satellites round any of them, or round what it
   // circles, are shown: those drawn only on demand appear (map-paint.ts).
   readonly revealed: ReadonlyMap<string, number>
+  // From 0 to 1, as the satellites round the node selected alone, or round
+  // what it circles, are named (spec apinrdw/kumora#1053, "Map labels").
+  readonly named: ReadonlyMap<string, number>
 }
 
 // What is emphasised: the node hovered, else focused from the keyboard, the
@@ -51,6 +54,7 @@ export const REST: Emphasis = {
   searched: NONE,
   selected: NONE,
   revealed: NONE,
+  named: NONE,
 }
 
 // The satellites shown round `picked`: round each, or what it circles.
@@ -114,6 +118,7 @@ export const emphasisOf = Effect.fnUntraced(function* (
     searched: found === undefined ? NONE : new Map([[found, 1]]),
     selected: chosen === undefined ? NONE : new Map([[chosen, 1]]),
     revealed: yield* revealedOf(scene, [on, found, chosen]),
+    named: yield* revealedOf(scene, [chosen]),
   } satisfies Emphasis as Emphasis
 })
 
@@ -145,6 +150,7 @@ export const blend = Effect.fnUntraced(function* (
     searched: yield* blendMap(from.searched, to.searched, done),
     selected: yield* blendMap(from.selected, to.selected, done),
     revealed: yield* blendMap(from.revealed, to.revealed, done),
+    named: yield* blendMap(from.named, to.named, done),
   } satisfies Emphasis as Emphasis
 })
 

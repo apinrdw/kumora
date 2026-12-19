@@ -17,8 +17,6 @@ import { renderAt } from "../../support/render-at"
 const unfocused: InvestorHarborView = {
   day: WibDate.make("2026-06-25"),
   month: WibDate.make("2026-04-30"),
-  refused: undefined,
-  days: [WibDate.make("2026-06-25"), WibDate.make("2026-11-20")],
   focus: undefined,
 }
 
@@ -40,7 +38,6 @@ const at = (map: InvestorHarborView, list: FocusListState) =>
       map={map}
       list={list}
       onRefocus={() => undefined}
-      onDay={() => undefined}
       showOffList
       onShowOffList={() => undefined}
       showOwners
@@ -53,10 +50,14 @@ describe("InvestorHarborPage's header", () => {
     expect(await at(unfocused, listed)).toContain("1,234 holders · 1 stock")
   })
 
-  test("counts nothing until the list loads, or on a refused day", async () => {
+  test("counts nothing until the list loads", async () => {
     expect(await at(unfocused, { _tag: "Loading" })).not.toMatch(/\d holders ·/)
-    const refused = { ...unfocused, refused: WibDate.make("2026-06-27") }
-    expect(await at(refused, listed)).not.toMatch(/\d holders ·/)
+  })
+
+  test("draws no date picker, the latest trading day alone", async () => {
+    const html = await at(unfocused, listed)
+    expect(html).not.toMatch(/trading day/i)
+    expect(html).not.toContain("<select")
   })
 })
 
@@ -64,8 +65,6 @@ const throughCustodian = Effect.runSync(
   investorHarborView({
     day: WibDate.make("2026-11-20"),
     month: WibDate.make("2026-10-30"),
-    refused: undefined,
-    days: [WibDate.make("2026-11-20")],
     focus: {
       kind: "stock",
       code: StockCode.make("TRUE"),
@@ -83,7 +82,6 @@ const throughCustodian = Effect.runSync(
         investorType: "ID",
         move: undefined,
         crossing: undefined,
-        gap: false,
       },
     ],
     hops: [],
@@ -110,21 +108,23 @@ const throughCustodian = Effect.runSync(
   })
 )
 
-test("InvestorHarborPage lists custodians without a link", async () => {
+// Around a stock, its above-5% holders' custodians are listed under their
+// rows (spec apinrdw/kumora#1053, "Holder rows"), and never a link.
+test("InvestorHarborPage lists a custodian under its holder's row, without a link", async () => {
   const html = await renderAt("/investor-harbor?stock=TRUE", () => (
     <InvestorHarborPage
       map={throughCustodian}
       list={{ _tag: "Loading" }}
       onRefocus={() => undefined}
-      onDay={() => undefined}
       showOffList
       onShowOffList={() => undefined}
       showOwners
       onShowOwners={() => undefined}
     />
   ))
-  expect(html).toContain("MIRAE")
+  expect(html).toContain(">MIRAE</span>")
   expect(html).toContain(">DJONI</button>")
+  expect(html.indexOf(">DJONI</button>")).toBeLessThan(html.indexOf("MIRAE"))
   expect(html).not.toContain("custodian=")
 })
 
@@ -133,10 +133,10 @@ test("InvestorHarborPage puts the search before the map, and the map before its 
   const places = [
     'role="combobox"',
     'id="investor-harbor-graph"',
+    'aria-label="Filters"',
     'aria-label="Map view"',
-    ">Legend<",
     'id="investor-harbor-focus"',
-    'id="band-5"',
+    'id="holders"',
   ].map((each) => html.indexOf(each))
   expect(places).not.toContain(-1)
   expect(places).toEqual([...places].sort((one, other) => one - other))
@@ -148,8 +148,6 @@ const leftEverything = Effect.runSync(
   investorHarborView({
     day: WibDate.make("2026-11-20"),
     month: WibDate.make("2026-10-30"),
-    refused: undefined,
-    days: [WibDate.make("2026-11-20")],
     focus: { kind: "holder", key: HolderKey.make("DJONI"), name: "DJONI" },
     links: [],
     hops: [],
@@ -181,7 +179,6 @@ const leftPage = (showOffList: boolean) => () => (
     map={leftEverything}
     list={{ _tag: "Loading" }}
     onRefocus={() => undefined}
-    onDay={() => undefined}
     showOffList={showOffList}
     onShowOffList={() => undefined}
     showOwners
@@ -196,7 +193,7 @@ describe("InvestorHarborPage's focus with only Off list holdings", () => {
     expect(html).toContain("No stocks held by DJONI")
   })
 
-  test("draws it with the Off list hidden too, for the legend to show it again", async () => {
+  test("draws it with the Off list hidden too, for the chip bar to show it again", async () => {
     const html = await renderAt(
       "/investor-harbor?holder=DJONI&offList=hide",
       leftPage(false)
@@ -238,8 +235,6 @@ const cutEmpty = Effect.runSync(
   investorHarborView({
     day: WibDate.make("2026-11-20"),
     month: WibDate.make("2026-10-30"),
-    refused: undefined,
-    days: [WibDate.make("2026-11-20")],
     focus: { kind: "holder", key: HolderKey.make("DJONI"), name: "DJONI" },
     links: [],
     hops: [],
@@ -262,7 +257,6 @@ const cutEmptyPage = (showOffList: boolean) => () => (
     map={cutEmpty}
     list={{ _tag: "Loading" }}
     onRefocus={() => undefined}
-    onDay={() => undefined}
     showOffList={showOffList}
     onShowOffList={() => undefined}
     showOwners

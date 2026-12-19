@@ -23,6 +23,7 @@ const node = (id: string, x: number, y = 0): SceneNode => ({
   color: "red",
   code: undefined,
   label: id,
+  lines: [id],
   labelled: false,
   focus: false,
   opens: false,
