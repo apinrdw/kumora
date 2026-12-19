@@ -13,8 +13,10 @@ const band = (page: Page, name: "5% and above" | "1% to 5%") =>
   page.getByRole("list", { name, exact: true }).getByRole("listitem")
 
 // The side panel's tile of a band.
-const tile = (page: Page, name: "5% and above" | "1% to 5%" | "Value held") =>
-  page.locator("dl > div").filter({ hasText: name })
+const tile = (
+  page: Page,
+  name: "5% and above" | "1% to 5%" | "Value held" | "Stocks"
+) => page.locator("dl > div").filter({ hasText: name })
 
 // The map, named by its focus and how many holders and Off list
 // holders it draws; never its pixels. Off list left out matches any, and
@@ -939,7 +941,8 @@ test.describe.serial("Investor Harbor", () => {
     await expect(page.getByRole("region", { name: "1% to 5%" })).toContainText(
       "Oct 2026"
     )
-    await expect(tile(page, "1% to 5%")).toContainText(/2\s*stocks/)
+    // Its Holdings summary leads the panel.
+    await expect(tile(page, "Stocks")).toContainText(/2\s*0 at 5% and above/)
     // BSDE's six other ≥1% holders and TLKM's four.
     await expect(
       page.getByRole("group", {
@@ -2401,10 +2404,15 @@ test.describe.serial("Investor Harbor", () => {
     await page.goto(
       `${INVESTOR_HARBOR}?holder=${encodeURIComponent("DJS HARI JAMINAN KETENAGAKERJAAN PROGRAM TUA")}`
     )
-    await expect(closeOf).toHaveCount(1)
-    await expect(tile(page, "1% to 5%")).toContainText(
-      /Rp\S+ [BM]\s*2 stocks, 1 without a close/
+    // Its Holdings summary sums the one with a close, and names the other.
+    await expect(tile(page, "Value held")).toContainText(
+      /Rp\S+ [BM]\s*At the close of 20 Nov 2026/
     )
+    await expect(
+      page.getByText(
+        "1 of 2 holdings has no value: TLKM has no close on 20 Nov 2026."
+      )
+    ).toBeVisible()
     await expect(band(page, "1% to 5%").nth(0)).toContainText(
       /BSDE.*shares · Rp/
     )
