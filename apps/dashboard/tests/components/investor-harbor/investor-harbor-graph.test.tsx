@@ -2578,12 +2578,14 @@ describe("InvestorHarborGraph's morph of a hub", () => {
     expect(host.querySelectorAll('[data-leaving="node"] > *')).toHaveLength(1)
   })
 
-  // DJONI's map with `size` nodes drawn, TRUE on the Off list.
+  // DJONI's map with `size` nodes drawn, TRUE on the Off list. A zoom's
+  // frame writes every dot: one that jumps takes its fit along, as a new
+  // layout's does.
   test.for([
-    [700, 0],
-    [701, 1],
+    [700, 0, "eases"],
+    [701, 1, "jumps with it"],
   ] as const)(
-    "the Off list toggle of %i nodes starts at %i, and its refit eases",
+    "the Off list toggle of %i nodes starts at %i, and its refit %s",
     { timeout: 20_000 },
     async ([size, start]) => {
       const whole = hub(size)
@@ -2604,16 +2606,19 @@ describe("InvestorHarborGraph's morph of a hub", () => {
       expect(zoom).toBeCloseTo(fitted(hidden).zoom)
       await render(true, whole)
       expect(Number(nodeOf(TRUE).getAttribute("opacity") ?? 1)).toBe(start)
-      expect(drawn().zoom).toBe(zoom)
+      const end = fitted(whole?.graph.nodes ?? []).zoom
+      expect(end).toBeLessThan(zoom)
+      // How far the refit is, from 0 to 1: as far as its nodes are in.
+      const refit = () => (zoom - drawn().zoom) / (zoom - end)
+      expect(refit()).toBeCloseTo(start)
       await act(async () => {
         passes(16)
       })
       await act(async () => {
         passes(64)
       })
-      const end = fitted(whole?.graph.nodes ?? []).zoom
-      expect(drawn().zoom).toBeLessThan(zoom)
-      expect(drawn().zoom).toBeGreaterThan(end)
+      expect(refit()).toBeGreaterThan(0)
+      expect(refit() < 1 - 1e-6).toBe(start === 0)
       await act(async () => {
         passes(1_000)
       })
